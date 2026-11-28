@@ -2291,8 +2291,18 @@
       }
 
       /* Debtor KYC layers share the Finance dialog, table and control styles. */
-      .ei-kyc-trigger.ei-ctl { background: var(--mis-accent-soft); border-color: var(--mis-accent-soft-border); color: var(--mis-accent); }
-      .ei-kyc-trigger.ei-ctl:is(:hover, :focus-visible) { border-color: var(--mis-accent); }
+      /* Debtor KYC lives in the module header: solid accent fill, label on desktop, icon only on phones. Export (beside Ageing) takes the info tokens. */
+      .header-actions .ei-kyc-trigger { width: auto; gap: 6px; padding: 0 12px; background: var(--mis-accent); border-color: var(--mis-accent); color: var(--mis-on-accent); font: inherit; font-size: var(--ei-fs-sm); font-weight: var(--sasv-fw-semibold); cursor: pointer; }
+      .header-actions .ei-kyc-trigger[hidden] { display: none; }
+      .header-actions .ei-kyc-trigger:is(:hover, :focus-visible) { background: var(--sasv-action-primary-hover, var(--mis-accent)); border-color: var(--sasv-action-primary-hover, var(--mis-accent)); color: var(--mis-on-accent); }
+      .header-actions .ei-kyc-trigger:focus-visible { outline: 2px solid var(--mis-focus-ring); outline-offset: 2px; }
+      .ei-export-btn.ei-ctl { background: var(--mis-info-bg); border-color: var(--mis-info-border); color: var(--mis-info); }
+      .ei-export-btn.ei-ctl:is(:hover, :focus-visible) { background: var(--mis-info-bg); border-color: var(--mis-info); color: var(--mis-info); }
+      .ei-export-btn.ei-ctl:disabled { cursor: progress; opacity: 0.6; }
+      @media (max-width: 640px) {
+        .header-actions .ei-kyc-trigger { width: var(--sasv-control-md, 36px); min-width: var(--sasv-control-md, 36px); padding: 6px; }
+        .ei-kyc-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+      }
       :is(#financeFilterDrawer, #debtorFilterDrawer) .ei-drawer-title { font-size: var(--ei-fs-md); }
       :is(#financeFilterDrawer, #debtorFilterDrawer) :is(.ei-field, legend, .finance-filter-section-title) { font-size: var(--ei-fs-xs); }
       :is(#financeFilterDrawer, #debtorFilterDrawer) :is(select, option, .finance-filter-list label, .ei-ctl) { font-size: var(--ei-fs-sm); }
@@ -2382,6 +2392,7 @@
       .ei-kyc-alias { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
       .ei-kyc-alias-name { flex: 1 1 140px; min-width: 0; }
       .ei-kyc-alias .ei-ctl { height: 28px; font-size: var(--ei-fs-xs); }
+      .ei-kyc-money { color: var(--mis-text); }
       .ei-kyc-static { display: block; padding: 5px 0 0; color: var(--mis-text); font-size: var(--ei-fs-sm); font-weight: var(--sasv-fw-regular); }
       .ei-kyc-reason { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--ei-fs-sm); }
       .ei-kyc-scheme { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -2454,17 +2465,14 @@
         .ei-kyc-register tbody tr:nth-child(even) { background: var(--sasv-surface-soft); }
         .ei-kyc-register tbody .ei-kyc-profile-row:is(:focus-within, :hover) { background: var(--sasv-selection-soft); }
         /* Register card: name and amount lead; chip and bill count share the second line; classification meta spans the foot. */
-        .ei-kyc-register tr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "party amount" "status bills" "meta meta"; align-items: center; }
-        .ei-kyc-register tr:not(:has(.ei-kyc-meta)) { grid-template-areas: "party amount" "status bills"; }
+        .ei-kyc-register tr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "party status" "meta meta"; align-items: start; }
+        .ei-kyc-register tr:not(:has(.ei-kyc-meta)) { grid-template-areas: "party status"; }
         .ei-kyc-register td.ei-kyc-c-party { display: contents; }
         .ei-kyc-register .ei-kyc-party { grid-area: party; align-self: start; min-width: 0; font-weight: var(--sasv-fw-medium); }
         .ei-kyc-register .ei-kyc-party input { width: 18px; height: 18px; }
         .ei-kyc-register .ei-kyc-meta { grid-area: meta; margin: 0; font-size: var(--ei-fs-xs); line-height: 1.35; overflow-wrap: anywhere; }
         .ei-kyc-register :is(td.ei-kyc-c-state, th.ei-kyc-h-state) { display: none; }
-        .ei-kyc-register td.ei-kyc-c-status { grid-area: status; min-width: 0; }
-        .ei-kyc-register td.ei-kyc-c-bills { grid-area: bills; text-align: right; white-space: nowrap; font-size: var(--ei-fs-xs); color: var(--mis-text-secondary); }
-        .ei-kyc-register td.ei-kyc-c-amount { grid-area: amount; align-self: start; text-align: right; font-size: var(--ei-fs-md); font-weight: var(--sasv-fw-medium); white-space: nowrap; }
-        .ei-kyc-register td.ei-kyc-c-amount::before { display: block; font-size: var(--ei-fs-2xs); font-weight: var(--sasv-fw-regular); line-height: 1.3; }
+        .ei-kyc-register td.ei-kyc-c-status { grid-area: status; min-width: 0; justify-self: end; max-width: 100%; }
         .ei-kyc-table tr .ei-kyc-wide-cell { grid-column: 1 / -1; }
       }
     </style>
@@ -2485,6 +2493,10 @@
           <div class="page-sub">Performance, position and management insights</div>
         </div>
         <div class="header-actions">
+          <button id="openDebtorKyc" type="button" class="icon-btn ei-kyc-trigger" hidden aria-haspopup="dialog" aria-label="Debtor KYC" title="Debtor KYC" data-act="open-kyc">
+            <svg class="sasv-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M6 16a3 3 0 0 1 6 0m3-6h3m-3 3h3"/></svg>
+            <span class="ei-kyc-label">Debtor KYC</span>
+          </button>
           <button
             id="refreshBtn"
             type="button"
@@ -2609,6 +2621,6 @@
       </div>
     </div>
 
-    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-7"></script>
+    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-8"></script>
   </body>
 </html>

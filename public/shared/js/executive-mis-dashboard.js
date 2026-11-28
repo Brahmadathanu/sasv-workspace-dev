@@ -1,5 +1,5 @@
 import { CLASS_DIMENSIONS, KYC_ROUTE, INCOMPLETE_KYC_ROUTE, isKycRoute, roleAccess, classificationArgs, changeClassification, collectBillPages, debtorError } from "./ei-debtor-contract.js?kyc=2";
-import { mountDebtorWorkspace, classificationFields, swapFields } from "./ei-debtor-workspace.js?kyc=7";
+import { mountDebtorWorkspace, classificationFields, swapFields } from "./ei-debtor-workspace.js?kyc=8";
 import { supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
@@ -1118,6 +1118,8 @@ function openKpiPopover(button, toggle = true) {
 const visibleLenses = () => (ACCESS.state === "sales-only" ? LENSES.filter((l) => l.id === "sales") : LENSES);
 
 function renderDetailTabs() {
+  const kycButton = $("openDebtorKyc");
+  if (kycButton) kycButton.hidden = !ACCESS.executive; // header control: every lens, executive access only
   if (detailTabs) {
     detailTabs.innerHTML = visibleLenses().map(
       (tab) => `
@@ -1269,7 +1271,7 @@ function openDebtorKyc(hash, trigger) {
       KYC_HASH = "";
       window.history.replaceState(null, "", `#${ACTIVE_TAB}`);
     }
-    if (trigger && !trigger.isConnected) (ACTIVE_TAB === "finance" ? $("openDebtorKyc") : tabPanel)?.focus({ preventScroll: true });
+    if (trigger && !trigger.isConnected) $("openDebtorKyc")?.focus({ preventScroll: true });
   } });
   kycDialog = modal.el;
   const dispose = mountDebtorWorkspace(modal.body, {
@@ -1537,11 +1539,10 @@ function ageingControlsHtml() {
 // The settings open as an in-page dialog (a full-page dialog on phones), like the other overlays, so the table below never moves.
 const ageingPanelHtml = () => "";
 
-function debtorKycControlHtml() {
-  // Match the Ageing control's size and responsive label treatment.
-  return `<button id="openDebtorKyc" type="button" class="ei-ctl fin-age-btn ei-kyc-trigger" aria-haspopup="dialog" aria-label="Debtor KYC" title="Debtor KYC" data-act="open-kyc">
-    <svg class="sasv-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M6 16a3 3 0 0 1 6 0m3-6h3m-3 4h3"/></svg>
-    <span class="fin-age-btn-label">Debtor KYC</span></button>`;
+function financeExportControlHtml() {
+  // Same size and label treatment as the Ageing control beside it; the label is visually hidden on phones.
+  return `<button id="financeExportBtn" type="button" class="ei-ctl fin-age-btn ei-export-btn" aria-label="Export bills" title="Export bills" data-act="bill-export" data-list="finance">
+    ${iconHtml("download", { size: 16 })}<span class="fin-age-btn-label">Export</span></button>`;
 }
 let AGE_DLG = null; // { overlay, trigger }
 function ageBandSummaryText(text) {
@@ -1895,7 +1896,7 @@ function listToolbarHtml(L) {
           <ul class="${p}-filter-list">
             ${f.options.map((o) => `<li><label><input type="radio" name="${p}Filter" value="${escapeHtml(o.value)}" ${st.filter === o.value ? "checked" : ""} ${o.disabled ? "disabled" : ""} /> ${escapeHtml(o.label)}</label></li>`).join("")}
           </ul>
-          ${p === "finance" ? `<div id="financeClassFields"></div><button class="ei-ctl" type="button" data-act="bill-export" data-list="finance">Export bills</button><p id="financeExportStatus" role="status"></p>` : ""}
+          ${p === "finance" ? `<div id="financeClassFields"></div>` : ""}
           ${f.note ? `<div class="ei-drawer-note">${escapeHtml(f.note)}</div>` : ""}
         </div>
       </div>`
@@ -1909,9 +1910,9 @@ function listToolbarHtml(L) {
         <input id="${p}Search" type="text" value="${escapeHtml(st.search)}" placeholder="${escapeHtml(L.placeholder)}" aria-label="${escapeHtml(L.placeholder)}" />
         <button id="${p}SearchClear" type="button" class="input-clear-btn" title="Clear search" aria-label="Clear search" data-act="search-clear" data-list="${p}" style="${st.search ? "" : "display:none"}">${ICON_X}</button>
       </div>
-      ${p === "finance" ? ageingControlsHtml() + debtorKycControlHtml() : ""}
+      ${p === "finance" ? ageingControlsHtml() + financeExportControlHtml() : ""}
     </div>
-    ${p === "finance" ? ageingPanelHtml() : ""}`;
+    ${p === "finance" ? `${ageingPanelHtml()}<p id="financeExportStatus" class="ei-note" role="status"></p>` : ""}`;
 }
 
 function renderListToolbar(p) {
@@ -3747,6 +3748,7 @@ function wireEvents() {
     const m = /^(finance|inventory|fg)Filter$/.exec(ev.target?.name || "");
     if (m) setListFilter(m[1], ev.target.value);
   });
+  $("openDebtorKyc")?.addEventListener("click", (ev) => { ev.preventDefault(); openDebtorKyc(KYC_ROUTE, ev.currentTarget); });
   tabPanel?.addEventListener("click", (ev) => {
     if (ACTIVE_TAB === "sales" && handleSalesClick(ev)) return;
     if (ev.target.closest("[data-pv-asof-clear]")) {

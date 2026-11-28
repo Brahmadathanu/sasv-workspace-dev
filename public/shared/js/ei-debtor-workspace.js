@@ -75,7 +75,7 @@ export function classificationFields(esc, lookups, values, { disabled = false, k
   }).join("");
 }
 
-export function mountDebtorWorkspace(host, { read, permissions, partition, esc, money, onChange, openDialog, glyph, trapTab }) {
+export function mountDebtorWorkspace(host, { read, permissions, partition, esc, money: money_, onChange, openDialog, glyph, trapTab }) {
   const { kyc, commercial } = permissions;
   let lookups, cleanup = () => {};
   let view = "register";
@@ -262,7 +262,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     setStatus(message);
   }
 
-  function openProfile(id, label) {
+  function openProfile(id, label, financial) {
     const { el, body } = dialog(label);
     const reload = loadInto(body, () => read("ei_debtor_profile", { p_id: id }), (data) => {
       if (!data) { body.textContent = "Debtor profile unavailable."; return; }
@@ -275,9 +275,12 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
         : statusLabel(data.status);
       const classificationLabel = data.classification_valid ? "Complete"
         : data.status === "ACTIVE" ? "Invalid classification" : "Incomplete classification";
+      // Read-only, taken from the register row the profile was opened from (same amount semantics as the register); never stored with the profile.
+      const bills = Number(financial?.bill_count ?? 0);
+      const money = financial ? `<dl class="ei-kyc-facts ei-kyc-money" aria-label="Financial summary"><div><dt>Signed outstanding</dt><dd>${esc(money_(financial.signed_amount ?? 0))}</dd></div><div><dt>Bills</dt><dd>${bills ? esc(bills) : "None outstanding"}</dd></div></dl>` : "";
       const state = sec("Debtor identity and status", `<div class="ei-context ei-kyc-profile-state">${badge(lifecycleLabel, data.status === "DRAFT")}
         ${badge(classificationLabel, !data.classification_valid)}${kyc.edit ? "" : badge("View only")}</div>
-        <dl class="ei-kyc-facts"><div><dt>Debtor ID</dt><dd>${esc(id)}</dd></div><div><dt>Revision</dt><dd>${esc(data.revision ?? "—")}</dd></div></dl>`, { cls: "ei-kyc-identity", aria: "Debtor identity" });
+        <dl class="ei-kyc-facts"><div><dt>Debtor ID</dt><dd>${esc(id)}</dd></div><div><dt>Revision</dt><dd>${esc(data.revision ?? "—")}</dd></div></dl>${money}`, { cls: "ei-kyc-identity", aria: "Debtor identity" });
       const audits = Object.entries(DEBTOR_AUDIT).map(([key, label]) => button(label + " history", `data-audit="${key}"`)).join("");
       const verification = ["UNVERIFIED", "VERIFIED", "REVIEW"].map((key) => [key, statusLabel(key)]);
       const attributes = { email: "type=email", phone: "type=tel", alternate_phone: "type=tel" };
@@ -340,7 +343,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     const { el, body } = dialog("Register debtor");
     form(body, `<div class="ei-kyc-grid">${input("party", "Observed ledger name", row.ledger_name, "readonly", "ei-span-2")}${reason()}</div>`, [["register", "Register"]], async (payload) => {
       const id = await read("ei_debtor_register", { p_party: row.ledger_name, p_reason: payload.reason.trim() });
-      el.close(); changed("Debtor registered."); openProfile(id, row.ledger_name);
+      el.close(); changed("Debtor registered."); openProfile(id, row.ledger_name, row);
     });
   }
 
@@ -444,7 +447,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
         ${kyc.view ? "Select a debtor to open their KYC profile." : "KYC profile details require the Debtor KYC role."}</p>`;
       cleanup = paged(panel, load, (container, rows) => {
         if (!rows.length) return;
-        if (!container.firstElementChild) container.innerHTML = '<table class="finance-table ei-kyc-table ei-kyc-register"><thead><tr><th scope="col">Debtor</th><th scope="col" class="ei-kyc-h-state">State / UT</th><th scope="col">Status</th><th scope="col" class="num">Bills</th><th scope="col" class="num">Signed outstanding</th></tr></thead><tbody></tbody></table>';
+        if (!container.firstElementChild) container.innerHTML = '<table class="finance-table ei-kyc-table ei-kyc-register"><thead><tr><th scope="col">Debtor</th><th scope="col" class="ei-kyc-h-state">State / UT</th><th scope="col">Status</th></tr></thead><tbody></tbody></table>';
         const table = container.querySelector("tbody");
         for (const row of rows) {
           const tr = document.createElement("tr");
@@ -456,8 +459,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
             : kyc.edit ? `${name} ${button("Register", "data-register")}` : name;
           tr.innerHTML = `<td class="ei-kyc-c-party"><div class="ei-kyc-party">${kyc.edit && row.debtor_id ? `<input type="checkbox" aria-label="Select ${name}" ${selected.has(row.debtor_id) ? "checked" : ""}>` : ""}${open}</div>${classification ? `<small class="ei-cell-sub ei-kyc-meta">${esc(classification)}</small>` : ""}</td>
             <td class="ei-kyc-c-state">${esc(stateLabel || "—")}</td>
-            <td class="ei-kyc-c-status">${badge(registerStatus(row.kyc_status), ["DRAFT", "INVALID", "UNMAPPED"].includes(row.kyc_status))}</td>
-            <td class="num ei-kyc-c-bills" data-label="Bills">${esc(row.bill_count)}</td><td class="num ei-kyc-c-amount" data-label="Signed outstanding">${esc(money(row.signed_amount))}</td>`;
+            <td class="ei-kyc-c-status">${badge(registerStatus(row.kyc_status), ["DRAFT", "INVALID", "UNMAPPED"].includes(row.kyc_status))}</td>`;
           const check = tr.querySelector("input");
           if (check) check.onchange = () => { if (check.checked) selected.set(row.debtor_id, row); else selected.delete(row.debtor_id); syncSelection(); };
           const profile = tr.querySelector("[data-profile]");
@@ -466,7 +468,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
             tr.onclick = (event) => {
               if (event.target.closest("button, input, label, a") && !profile.contains(event.target)) return;
               profile.focus({ preventScroll: true });
-              openProfile(row.debtor_id, row.ledger_name);
+              openProfile(row.debtor_id, row.ledger_name, row);
             };
           }
           const add = tr.querySelector("[data-register]");

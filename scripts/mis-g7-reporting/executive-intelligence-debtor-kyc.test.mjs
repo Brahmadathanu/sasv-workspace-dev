@@ -56,9 +56,9 @@ test("bill export restarts mixed snapshots and rejects duplicate IDs", async () 
 
 test("PWA serves new exact asset versions with old cache present", async () => {
   const page = "/shared/executive-mis-dashboard.html";
-  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-7", "/shared/js/executive-intelligence-model.js?ei-r8=3",
-    "/shared/js/ei-debtor-contract.js?kyc=2", "/shared/js/ei-debtor-workspace.js?kyc=7"];
-  const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-6", { value: "previous preview" }],
+  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-8", "/shared/js/executive-intelligence-model.js?ei-r8=3",
+    "/shared/js/ei-debtor-contract.js?kyc=2", "/shared/js/ei-debtor-workspace.js?kyc=8"];
+  const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-7", { value: "previous preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=3", { value: "previous preview" }],
     ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-2", { value: "prior modal preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=2", { value: "prior modal preview" }],["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-1", { value: "prior preview" }],
@@ -130,7 +130,7 @@ for (const engine of ["chromium", "webkit"]) {
             fs.mkdirSync(out, { recursive: true });
             await page.screenshot({ path: `${out}/${engine}-${width}-${name}.png` });
           };
-          const controls = await page.locator("#openDebtorKyc").evaluate((button) => {
+          const controls = await page.locator("#financeExportBtn").evaluate((button) => {
             const age = document.querySelector("#financeAgeBtn");
             const bounds = button.getBoundingClientRect();
             const label = button.querySelector("span");
@@ -146,7 +146,14 @@ for (const engine of ["chromium", "webkit"]) {
               fits: bounds.right <= toolbar.getBoundingClientRect().right - parseFloat(getComputedStyle(toolbar).paddingRight) + 1,
             };
           });
-          assert.deepEqual(controls, { sameToolbar: true, sameHeight: true, sameLine: true, labelClipped: width <= 640, hasIcon: true, name: "Debtor KYC", title: "Debtor KYC", fits: true });
+          assert.deepEqual(controls, { sameToolbar: true, sameHeight: true, sameLine: true, labelClipped: width <= 640, hasIcon: true, name: "Export bills", title: "Export bills", fits: true });
+          const header = await page.locator("#openDebtorKyc").evaluate((button) => {
+            const refresh = document.querySelector("#refreshBtn");
+            const label = button.querySelector(".ei-kyc-label");
+            return { visible: !button.hidden && button.getBoundingClientRect().width > 0, beforeRefresh: button.nextElementSibling === refresh, inHeader: !!button.closest(".header-actions"), icon: !!button.querySelector('svg[aria-hidden="true"]'), name: button.getAttribute("aria-label"), title: button.title, labelClipped: getComputedStyle(label).position === "absolute", sameHeight: button.getBoundingClientRect().height === refresh.getBoundingClientRect().height, filled: getComputedStyle(button).backgroundColor !== getComputedStyle(refresh).backgroundColor, onFinance: !!document.querySelector("#financeToolbar #openDebtorKyc") };
+          });
+          assert.deepEqual(header, { visible: true, beforeRefresh: true, inHeader: true, icon: true, name: "Debtor KYC", title: "Debtor KYC", labelClipped: width <= 640, sameHeight: true, filled: true, onFinance: false });
+          assert.equal(await page.locator("#financeFilterDrawer").getByRole("button", { name: /export/i }).count(), 0);
           await page.locator("#financeAgeBtn").click();
           await page.getByRole("dialog", { name: "Ageing analysis" }).waitFor();
           await capture("01-finance-ageing");
@@ -719,5 +726,72 @@ for (const engine of ["chromium", "webkit"]) {
       assert.equal(await page.getByRole("button", { name: "Add record", exact: true }).count(), 0);
       assert.deepEqual(await page.evaluate(() => window.selectFocus), [], "no programmatic select focus after a choice");
     }
+  });
+}
+
+for (const engine of ["chromium", "webkit"]) {
+  test(`${engine}: header Debtor KYC opens over any lens and restores state; permissions hide it`, { skip: !playwright }, async (t) => {
+    const { page } = await scenario(t, "editor", "sales", 390, engine);
+    const trigger = page.locator("#openDebtorKyc");
+    await trigger.waitFor();
+    await trigger.click();
+    await page.getByRole("dialog", { name: "Debtor KYC", exact: true }).locator("tbody tr").first().waitFor();
+    assert.equal(new URL(page.url()).hash, "#sales");
+    await page.keyboard.press("Escape");
+    await page.locator(".ei-kyc-workspace").waitFor({ state: "detached" });
+    assert.equal(new URL(page.url()).hash, "#sales");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "openDebtorKyc");
+    const denied = await scenario(t, "unauthorized", "finance", 1440, engine);
+    assert.equal(await denied.page.locator("#openDebtorKyc").isVisible(), false);
+  });
+
+  test(`${engine}: register rows carry no amounts; the profile shows the financial summary for every scope`, { skip: !playwright }, async (t) => {
+    const { page } = await scenario(t, "editor", "finance/debtor-kyc", 390, engine);
+    const modal = page.getByRole("dialog", { name: "Debtor KYC", exact: true });
+    await modal.locator("tbody tr").first().waitFor();
+    const text = await modal.locator("tbody").innerText();
+    assert.doesNotMatch(text, /₹|Bills|Signed outstanding/);
+    assert.equal(await modal.locator("th").filter({ hasText: /Bills|Signed/ }).count(), 0);
+    await command(page, "Fixture Debtor 10").first().click();
+    const summary = visibleDialog(page).getByLabel("Financial summary");
+    assert.match(await summary.innerText(), /Signed outstanding\s*-₹110\.00/);
+    assert.match(await summary.innerText(), /Bills\s*1/);
+    assert.equal((await calls(page, "ei_debtor_profile")).every(({ args }) => Object.keys(args).join() === "p_id"), true);
+    await page.keyboard.press("Escape");
+    await modal.getByRole("button", { name: "Filters", exact: true }).click();
+    const drawer = modal.getByRole("dialog", { name: "Debtor register filters" });
+    await drawer.getByLabel("Sort by").selectOption("balance_asc");
+    await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_debtor_register_page" && c.args.p_sort === "balance_asc"));
+    await page.keyboard.press("Escape");
+    await command(page, "Fixture Debtor 55").first().waitFor();
+    await command(page, "Fixture Debtor 55").first().click();
+    assert.match(await visibleDialog(page).getByLabel("Financial summary").innerText(), /Signed outstanding\s*₹0\.00[\s\S]*None outstanding/);
+    await page.keyboard.press("Escape");
+    await modal.getByRole("button", { name: "Filters", exact: true }).click();
+    await drawer.getByLabel("Scope").selectOption("outstanding");
+    await drawer.getByLabel("Sort by").selectOption("balance_desc");
+    await page.keyboard.press("Escape");
+    await modal.locator("tbody tr", { hasText: "Fixture Debtor 1" }).first().waitFor();
+    await command(page, "Fixture Debtor 1").first().click();
+    assert.match(await visibleDialog(page).getByLabel("Financial summary").innerText(), /-₹300\.00/);
+  });
+
+  test(`${engine}: Export beside Ageing keeps filters, ageing, classification and bill scope`, { skip: !playwright }, async (t) => {
+    const { page } = await scenario(t, "editor", "finance", 1440, engine);
+    await page.locator("#financeFilterBtn").click();
+    const host = page.locator("#financeClassFields");
+    await host.getByLabel("Region", { exact: true }).selectOption("2");
+    await host.getByLabel("Godown", { exact: true }).selectOption("11");
+    await host.getByLabel("State / UT", { exact: true }).selectOption("28");
+    await command(page, "Apply classification").click();
+    await page.getByText("Filtered receivables", { exact: true }).waitFor();
+    const download = page.waitForEvent("download");
+    await page.locator("#financeExportBtn").click();
+    const csv = fs.readFileSync(await (await download).path(), "utf8");
+    assert.match(csv, /Fixture 501/);
+    await page.locator("#financeExportStatus").getByText("Export ready.").waitFor();
+    const pages = (await calls(page, "get_mis_finance_bill_page")).filter(({ args }) => args.p_limit === 500);
+    assert.equal(pages.length > 0 && pages.every(({ args }) => args.p_state_id === 28 && args.p_region_id === 2 && args.p_godown_id === 11 && args.p_group_filter === "receivables"), true);
+    assert.match(csv, /Region Fixture offset region/);
   });
 }
