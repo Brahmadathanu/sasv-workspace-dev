@@ -49,9 +49,11 @@ test("bill export restarts mixed snapshots and rejects duplicate IDs", async () 
 
 test("PWA serves new exact asset versions with old cache present", async () => {
   const page = "/shared/executive-mis-dashboard.html";
-  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-3", "/shared/js/executive-intelligence-model.js?ei-r8=3",
-    "/shared/js/ei-debtor-contract.js?kyc=1", "/shared/js/ei-debtor-workspace.js?kyc=3"];
-  const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-2", { value: "prior modal preview" }],
+  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-4", "/shared/js/executive-intelligence-model.js?ei-r8=3",
+    "/shared/js/ei-debtor-contract.js?kyc=1", "/shared/js/ei-debtor-workspace.js?kyc=4"];
+  const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-3", { value: "previous preview" }],
+    ["/shared/js/ei-debtor-workspace.js?kyc=3", { value: "previous preview" }],
+    ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-2", { value: "prior modal preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=2", { value: "prior modal preview" }],["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-1", { value: "prior preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=1", { value: "prior preview" }],["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-n1-20261127", { value: "old" }],
     ["/shared/js/executive-intelligence-model.js?ei-r8=2", { value: "old" }]]);
@@ -88,6 +90,21 @@ const visibleDialog = (page) => page.locator("dialog[open]").last();
 const fillReason = (page, value = "Fixture validation") => visibleDialog(page).getByLabel("Reason", { exact: true }).fill(value);
 const profile = (page) => command(page, "Fixture Debtor 1").first().click();
 
+async function checkDrawerType(drawer) {
+  const type = await drawer.evaluate((el) => {
+    const size = (selector) => {
+      const element = el.querySelector(selector);
+      return element ? parseFloat(getComputedStyle(element).fontSize) : null;
+    };
+    return { heading: size(".ei-drawer-title"), label: size(".ei-field"), select: size("select"), option: size("option"), action: size(".ei-ctl") };
+  });
+  assert.ok(type.heading >= type.select);
+  assert.ok(type.label <= type.select);
+  assert.ok(type.select <= 14);
+  assert.ok(type.option <= 14);
+  if (type.action !== null) assert.ok(type.action <= 14);
+}
+
 const kycTab = (page, name) => page.getByRole("tab", { name, exact: true });
 
 for (const engine of ["chromium", "webkit"]) {
@@ -106,11 +123,30 @@ for (const engine of ["chromium", "webkit"]) {
             fs.mkdirSync(out, { recursive: true });
             await page.screenshot({ path: `${out}/${engine}-${width}-${name}.png` });
           };
+          const controls = await page.locator("#openDebtorKyc").evaluate((button) => {
+            const age = document.querySelector("#financeAgeBtn");
+            const bounds = button.getBoundingClientRect();
+            const label = button.querySelector("span");
+            const toolbar = button.closest("#financeToolbar");
+            return {
+              sameToolbar: age.parentElement === button.parentElement,
+              sameHeight: age.getBoundingClientRect().height === bounds.height,
+              sameLine: age.getBoundingClientRect().top === bounds.top,
+              labelClipped: getComputedStyle(label).position === "absolute",
+              hasIcon: !!button.querySelector('svg[aria-hidden="true"]'),
+              name: button.getAttribute("aria-label"),
+              title: button.title,
+              fits: bounds.right <= toolbar.getBoundingClientRect().right - parseFloat(getComputedStyle(toolbar).paddingRight) + 1,
+            };
+          });
+          assert.deepEqual(controls, { sameToolbar: true, sameHeight: true, sameLine: true, labelClipped: width <= 640, hasIcon: true, name: "Debtor KYC", title: "Debtor KYC", fits: true });
           await page.locator("#financeAgeBtn").click();
           await page.getByRole("dialog", { name: "Ageing analysis" }).waitFor();
           await capture("01-finance-ageing");
           await page.keyboard.press("Escape");
           await page.locator("#financeFilterBtn").click();
+          await page.locator("#financeClassFields select").first().waitFor();
+          await checkDrawerType(page.locator("#financeFilterDrawer"));
           await page.locator('input[name="financeFilter"][value="receivables"]').check();
           const finance = page.locator("#financeSearch");
           await finance.fill("Fixture");
@@ -137,6 +173,13 @@ for (const engine of ["chromium", "webkit"]) {
             const register = modal.locator("#debtorPanel");
             await register.evaluate((el) => { el.scrollTop = el.scrollHeight; });
             await page.waitForFunction(() => window.__mis.calls.some((call) => call.name === "ei_debtor_register_page" && call.args.p_offset === 50));
+            await modal.locator("tbody tr").nth(50).waitFor();
+            if (width === 320) {
+              const colors = await modal.locator("tbody").evaluate((body) =>
+                [0, 1, 49, 50, 51].map((index) => getComputedStyle(body.rows[index]).backgroundColor));
+              assert.notEqual(colors[0], colors[1]);
+              assert.deepEqual(colors.slice(2), [colors[1], colors[0], colors[1]]);
+            }
             await register.evaluate((el) => { el.scrollTop = 0; });
             await modal.getByRole("button", { name: "Close", exact: true }).focus();
             await page.keyboard.press("Shift+Tab");
@@ -147,14 +190,20 @@ for (const engine of ["chromium", "webkit"]) {
           const drawer = modal.getByRole("dialog", { name: "Debtor register filters" });
           await drawer.getByLabel("Scope").selectOption("outstanding");
           await drawer.getByLabel("Status").selectOption("DRAFT");
+          await checkDrawerType(drawer);
           await capture("04-debtor-filters");
           await page.keyboard.press("Escape");
           await drawer.waitFor({ state: "hidden" });
           assert.equal(await filter.evaluate((el) => document.activeElement === el), true);
-          await modal.getByRole("button", { name: "Sort register" }).click();
-          await modal.getByRole("radio", { name: "Debtor name" }).check();
-          assert.equal(await modal.getByRole("button", { name: "Sort register" }).getAttribute("aria-expanded"), "false");
-          await profile(page);
+          await modal.getByText("Ordered by outstanding balance, highest first.", { exact: false }).waitFor();
+          assert.equal(await modal.getByRole("button", { name: "Sort register" }).count(), 0);
+          const firstRow = modal.locator("tbody tr.ei-kyc-profile-row").first();
+          const checkBox = firstRow.getByRole("checkbox");
+          await checkBox.check();
+          assert.equal(await page.locator("dialog[open]").count(), 1);
+          await checkBox.uncheck();
+          await firstRow.locator("td").last().click();
+          await visibleDialog(page).getByText("Missing KYC profile", { exact: true }).waitFor();
           await capture("05-debtor-profile");
           await visibleDialog(page).getByRole("button", { name: "Add alias" }).click();
           assert.equal(await page.locator("dialog[open]").count(), 3);
@@ -207,6 +256,8 @@ test("Alerts link opens unclassified workspace and KYC/commercial roles stay ind
   const alert = page.getByRole("link", { name: "Outstanding debtors without active KYC" });
   await alert.click();
   await page.getByText("Fixture Unmapped").waitFor();
+  await page.getByText("KYC profile details require the Debtor KYC role.", { exact: false }).waitFor();
+  assert.equal(await page.locator("[data-profile]").count(), 0);
   assert.deepEqual(await last(page, "get_mis_finance_party_page"), { p_search: "", p_group_filter: "receivables", p_limit: 50, p_offset: 0, p_partition: "unclassified" });
   assert.equal(await kycTab(page, "Classification Masters").count(), 0);
   assert.equal(await kycTab(page, "Commercial Policies").count(), 0);
@@ -224,7 +275,7 @@ test("Alerts link opens unclassified workspace and KYC/commercial roles stay ind
   await direct.page.keyboard.press("Escape");
   await direct.page.locator(".ei-kyc-workspace").waitFor({ state: "detached" });
   assert.equal(new URL(direct.page.url()).hash, "#finance");
-  for (const [role, masters, commercial] of [["kyc-viewer", true, false], ["kyc-editor", true, false], ["commercial-viewer", false, true], ["commercial-editor", false, true], ["unauthorized", false, false]]) {
+  for (const [role, masters, commercial] of [["kyc-viewer", true, false], ["kyc-editor", true, false], ["kyc-edit-only", true, false], ["commercial-viewer", false, true], ["commercial-editor", false, true], ["commercial-edit-only", false, true], ["unauthorized", false, false]]) {
     const instance = await scenario(t, role, "finance/debtor-kyc");
     if (role === "unauthorized") {
       await instance.page.locator("#statusArea").getByText(/permission/).waitFor();
@@ -237,13 +288,15 @@ test("Alerts link opens unclassified workspace and KYC/commercial roles stay ind
     if (masters) {
       await profile(instance.page);
       await visibleDialog(instance.page).getByLabel("Business name").waitFor();
-      assert.equal(await visibleDialog(instance.page).getByRole("button", { name: "Save draft" }).count(), role.endsWith("editor") ? 1 : 0);
+      assert.equal(await visibleDialog(instance.page).getByLabel("Business name").isEditable(), !role.endsWith("viewer"));
+      assert.equal(await visibleDialog(instance.page).getByLabel("Region", { exact: true }).isEnabled(), !role.endsWith("viewer"));
+      assert.equal(await visibleDialog(instance.page).getByRole("button", { name: "Save draft" }).count(), role.endsWith("viewer") ? 0 : 1);
     } else {
       await kycTab(instance.page, "Commercial Policies").click();
       await instance.page.getByLabel("Debtor type").selectOption("40");
       await instance.page.getByLabel("Region").selectOption("1");
       await instance.page.getByText("No matching records").waitFor();
-      assert.equal(await command(instance.page, "Add default").count(), role.endsWith("editor") ? 1 : 0);
+      assert.equal(await command(instance.page, "Add default").count(), role.endsWith("viewer") ? 0 : 1);
     }
   }
 });
@@ -252,13 +305,21 @@ test("KYC lifecycle, stale revisions, alias conflicts, bulk preview, audits and 
   const { page } = await scenario(t, "editor", "finance/debtor-kyc");
   await profile(page);
   let modal = visibleDialog(page);
+  const optional = modal.getByRole("group", { name: "Optional profile details" });
+  for (const label of ["Business name", "Contact person", "Phone", "Alternate phone", "Email", "Address line 1", "Address line 2", "Postal code", "Locality", "State", "Country", "GSTIN", "Verification status", "Notes"]) {
+    assert.equal(await optional.getByLabel(label, { exact: true }).count(), 1, label);
+  }
   await modal.getByLabel("Business name").fill("Synthetic contact");
+  await modal.getByLabel("Notes").fill("Fixture notes");
   await fillReason(page);
   await modal.getByRole("button", { name: "Save draft" }).click();
   await page.getByText("Profile saved.").waitFor();
+  assert.equal((await last(page, "ei_debtor_save")).p_profile.notes, "Fixture notes");
   await profile(page);
+  await visibleDialog(page).getByText("Draft", { exact: true }).waitFor();
   modal = visibleDialog(page);
   await modal.getByLabel("Business name").fill("");
+  await modal.getByLabel("Notes").fill("");
   await fillReason(page);
   await modal.getByRole("button", { name: "Activate", exact: true }).click();
   await modal.getByText(/violate a classification/).waitFor();
@@ -267,7 +328,9 @@ test("KYC lifecycle, stale revisions, alias conflicts, bulk preview, audits and 
   }
   await modal.getByRole("button", { name: "Activate", exact: true }).click();
   await page.getByText("Debtor activated.").waitFor();
-  assert.equal((await last(page, "ei_debtor_save")).p_profile.business_name, null);
+  const activated = (await last(page, "ei_debtor_save")).p_profile;
+  assert.equal(activated.verification_status, "UNVERIFIED");
+  assert.ok(Object.entries(activated).every(([key, value]) => key === "verification_status" || value === null));
   await profile(page);
   await visibleDialog(page).getByRole("button", { name: "Inactivate debtor" }).click();
   await fillReason(page);
@@ -395,4 +458,65 @@ test("classified Finance retains company groups, handles negative subtotal and e
   assert.match(csv, /On account[^\r\n]*,30,-30,-30/);
   assert.equal((await calls(page, "get_mis_finance_bill_page")).some(({ args }) => args.p_offset === 500 && args.p_limit === 500), true);
   assert.doesNotMatch(csv, /contact_person|verification_status|actor_user_id/);
+});
+
+test("Admin Console discovers both registry roles and submits canonical view and use grants", { skip: !playwright }, async () => {
+  const srv = await startServer();
+  let browser;
+  try {
+    browser = await playwright.chromium.launch();
+    const page = await browser.newPage();
+    await page.route("**/*", (route) => route.request().url().startsWith(srv.base + "/") ? route.continue() : route.abort());
+    const targets = [
+      { key: "role:ei-debtor-kyc", kind: "role", label: "Executive Intelligence — Debtor KYC", is_assignable: true },
+      { key: "role:ei-debtor-commercial", kind: "role", label: "Executive Intelligence — Debtor commercial terms", is_assignable: true },
+    ];
+    await page.addInitScript((rows) => {
+      const ok = (data) => ({ data, error: null });
+      window.adminGrants = [];
+      window.adminTargetReads = [];
+      window.supabase = {
+        auth: { getSession: async () => ok({ session: { user: { id: "fixture-admin", email: "admin@example.invalid" } } }) },
+        from: (table) => {
+          const request = {
+            select: () => request,
+            eq: (column, value) => { window.adminTargetReads.push({ table, column, value }); return request; },
+            order: () => request,
+            limit: () => request,
+            then: (resolve) => resolve(ok(table === "permission_targets" ? rows : [])),
+          };
+          return request;
+        },
+        rpc: async (name, args) => {
+          if (name === "get_user_permissions") return ok([{ target: "module:admin-console", can_view: true, can_edit: true }]);
+          if (name === "set_user_access_by_email_key") window.adminGrants.push(args);
+          return ok([]);
+        },
+      };
+    }, targets);
+    await page.goto(srv.base + "/utilities-hub/admin.html");
+    await page.getByRole("tab", { name: "User Access" }).click();
+    const grant = page.locator("#grant-utility");
+    const selectedRoles = await grant.locator('optgroup[label="Roles"] option').evaluateAll((options) => options.map((opt) => [opt.value, opt.textContent]));
+    assert.deepEqual(selectedRoles, targets.map(({ key, label }) => [key, label]));
+    const lookupRoles = await page.locator('#target-lookup-select optgroup[label="Roles (Capability Grants)"] option').evaluateAll((options) => options.map((opt) => opt.value));
+    assert.deepEqual(lookupRoles, targets.map(({ key }) => key));
+    assert.deepEqual(await page.evaluate(() => window.adminTargetReads.find(({ table }) => table === "permission_targets")),
+      { table: "permission_targets", column: "is_assignable", value: true });
+    const expected = [];
+    for (const { key } of targets) {
+      for (const p_level of ["view", "use"]) {
+        await page.locator("#grant-email").fill("fixture@example.invalid");
+        await grant.selectOption(key);
+        await page.locator("#grant-level").selectOption(p_level);
+        await page.locator("#grantBtn").click();
+        expected.push({ p_email: "fixture@example.invalid", p_utility_key: key, p_level });
+        await page.waitForFunction((count) => window.adminGrants.length === count, expected.length);
+      }
+    }
+    assert.deepEqual(await page.evaluate(() => window.adminGrants), expected);
+  } finally {
+    await browser?.close();
+    srv.server.close();
+  }
 });

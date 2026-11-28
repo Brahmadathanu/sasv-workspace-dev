@@ -54,11 +54,11 @@ const EI_R8_N1_CLIENT_BLOBS = Object.freeze({
 // Debtor KYC client uses the existing Executive Intelligence shell and PWA delivery rules.
 export const EI_DEBTOR_KYC_CLIENT_BRANCH = "codex/r8-debtor-kyc-client";
 export const EI_DEBTOR_KYC_CLIENT_BLOBS = Object.freeze({
-  "public/shared/executive-mis-dashboard.html": "b47dda9bf1eab816c68ede31dc3e3c280dfd41bb",
-  "public/shared/js/executive-mis-dashboard.js": "625368427cac7a3cb2cde135766bc5bc55b0c7f8",
+  "public/shared/executive-mis-dashboard.html": "4a8e6b32ea5621fc2e1e88e4b3eba9a0d884fee8",
+  "public/shared/js/executive-mis-dashboard.js": "c2daea057c900dc165cdeb8d5ef7ca83536b132b",
   "public/shared/js/executive-intelligence-model.js": "4324624bdd26dc41300caa5dbae57dd18194e174",
   "public/shared/js/ei-debtor-contract.js": "f0a01cf1caffecb5fe70f6d101ab30c9e9cc16e0",
-  "public/shared/js/ei-debtor-workspace.js": "a296d4636def05daf8b3bf83891e43e5cd63d2bc",
+  "public/shared/js/ei-debtor-workspace.js": "d8b4bfa6243df5340b22666f39770ac60129be59",
 });
 export const EI_REGISTRY_BASE = "f78f3ba6d1a403cf4b588afc5d285f48df962361";
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {

@@ -2291,7 +2291,12 @@
       }
 
       /* Debtor KYC layers share the Finance dialog, table and control styles. */
-      .ei-kyc-launch { display: flex; justify-content: end; }
+      .ei-kyc-trigger.ei-ctl { background: var(--mis-accent-soft); border-color: var(--mis-accent-soft-border); color: var(--mis-accent); }
+      .ei-kyc-trigger.ei-ctl:is(:hover, :focus-visible) { border-color: var(--mis-accent); }
+      :is(#financeFilterDrawer, #debtorFilterDrawer) .ei-drawer-title { font-size: var(--ei-fs-md); }
+      :is(#financeFilterDrawer, #debtorFilterDrawer) :is(.ei-field, legend, .finance-filter-section-title) { font-size: var(--ei-fs-xs); }
+      :is(#financeFilterDrawer, #debtorFilterDrawer) :is(select, option, .finance-filter-list label, .ei-ctl) { font-size: var(--ei-fs-sm); }
+      :is(#financeFilterDrawer, #debtorFilterDrawer) :is(select, option) { font-weight: var(--sasv-fw-regular); }
       #financeClassFields fieldset { margin: 6px 0; padding: 8px; }
       #financeFilterDrawer { max-height: min(70dvh, 520px); overflow-y: auto; }
       #financeExportStatus:empty, #financeBillTotals:empty { display: none; }
@@ -2317,7 +2322,7 @@
       .ei-kyc-workspace [data-register-tools][hidden] { display: none; }
       .ei-kyc-dialog .input-clear-btn[hidden] { display: none; }
       .ei-kyc-workspace .finance-search-wrap { flex: 1 1 200px; max-width: none; }
-      .ei-kyc-workspace .finance-filter-drawer, .ei-kyc-workspace .ei-sort-panel { max-height: var(--debtor-drawer-room, 55dvh); overflow-y: auto; }
+      .ei-kyc-workspace .finance-filter-drawer { max-height: var(--debtor-drawer-room, 55dvh); overflow-y: auto; }
       .ei-kyc-notice { flex: 0 0 auto; margin-bottom: 8px; }
       .ei-kyc-notice:empty, .ei-kyc-dialog-body [data-form-error]:empty { display: none; }
       .ei-kyc-dialog .ei-state { margin-bottom: 4px; }
@@ -2329,6 +2334,14 @@
       .ei-kyc-form fieldset { margin: 0; min-width: 0; border: 1px solid var(--mis-border); border-radius: var(--sasv-radius-sm, 6px); padding: 8px; }
       .ei-kyc-form legend { font-size: var(--ei-fs-sm); font-weight: var(--sasv-fw-semibold); }
       .ei-kyc-form p { margin: 0 0 4px; }
+      .ei-kyc-profile-state { gap: 6px; }
+      .ei-kyc-notes { display: flex; margin-top: 8px; }
+      .ei-kyc-notes textarea { box-sizing: border-box; min-width: 0; max-width: 100%; padding: 6px 8px; border: 1px solid var(--mis-search-border); border-radius: var(--sasv-radius-sm, 6px); background: var(--mis-search-bg); color: var(--mis-text); font: inherit; font-size: var(--ei-fs-sm); }
+      .ei-kyc-notes textarea:focus-visible { outline: 2px solid var(--mis-accent); outline-offset: 1px; }
+      .ei-kyc-register-note { margin: 0 0 6px; }
+      .ei-kyc-profile-row { cursor: pointer; }
+      .ei-kyc-profile-row [data-profile] { display: inline-flex; align-items: center; gap: 3px; }
+      .ei-kyc-profile-row [data-profile] svg { color: var(--mis-accent); flex: 0 0 auto; }
       .ei-kyc-actions, .ei-kyc-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
       .ei-kyc-toolbar { align-items: end; margin-bottom: 8px; }
       .ei-kyc-effective, .ei-kyc-content [data-policy-actions]:not(:empty) { margin-bottom: 8px; }
@@ -2347,6 +2360,7 @@
       .ei-kyc-picker-item button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
       .ei-kyc-dialog [data-more]:empty { height: 1px; }
       @media (max-width: 640px) {
+        #financeToolbar .finance-search-wrap { min-width: 0; }
         #financeFilterDrawer { max-height: none; }
         .ei-kyc-dialog.modal-window { width: 100%; max-width: none; max-height: 100dvh; border: 0; border-radius: 0; }
         .ei-kyc-workspace.modal-window { height: 100vh; height: 100dvh; }
@@ -2358,7 +2372,7 @@
         .ei-kyc-workspace [data-register-tools] { flex-wrap: wrap; }
         .ei-kyc-workspace .finance-search-wrap { flex: 1 1 100px; min-width: 100px; }
         .ei-kyc-workspace [data-bulk] { height: 32px; }
-        .ei-kyc-workspace .finance-filter-drawer.open, .ei-kyc-workspace .ei-sorthost.is-open .ei-sort-panel {
+        .ei-kyc-workspace .finance-filter-drawer.open {
           z-index: 20; max-height: none;
           padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
         }
@@ -2368,6 +2382,9 @@
         .ei-kyc-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 6px; padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-md, 8px); background: var(--mis-surface); }
         .ei-kyc-table.finance-table tbody tr td { border: 0; padding: 0; background: transparent; }
         .ei-kyc-table td[data-label]::before { content: attr(data-label) " "; color: var(--mis-muted); font-size: var(--ei-fs-xs); }
+        .ei-kyc-register tbody tr:nth-child(even) { background: var(--sasv-surface-soft); }
+        .ei-kyc-register tbody .ei-kyc-profile-row:is(:focus-within, :hover) { background: var(--sasv-selection-soft); }
+        .ei-kyc-notes textarea { font-size: var(--ei-fs-input-phone); }
         .ei-kyc-register td:nth-child(2) { text-align: right; }
         .ei-kyc-register td.num:nth-child(3) { text-align: left; }
         .ei-kyc-register td:last-child::before { display: block; }
@@ -2515,6 +2532,6 @@
       </div>
     </div>
 
-    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-3"></script>
+    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-4"></script>
   </body>
 </html>

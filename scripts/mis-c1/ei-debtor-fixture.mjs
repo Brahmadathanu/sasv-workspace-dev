@@ -5,7 +5,7 @@ export function debtorFixture(mode = "editor") {
   const ok = (data) => ({ data, error: null });
   const fail = (code) => ({ data: null, error: { code } });
   const access = (role) => mode === "editor" || mode === "viewer" || mode.startsWith(role);
-  const edit = (role) => mode === "editor" || mode === role + "-editor";
+  const edit = (role) => mode === "editor" || mode === role + "-editor" || mode === role + "-edit-only";
   const protect = (role, write, run) => (args) => (write ? edit(role) : access(role)) ? run(args) : fail("42501");
   const lookups = {
     regions: [{ id: 1, name: "Fixture region" }, { id: 2, name: "Fixture offset region" }],
@@ -39,8 +39,8 @@ export function debtorFixture(mode = "editor") {
   Object.assign(mis.handlers, {
     get_user_permissions: () => ok([
       { target: "module:executive-mis-dashboard", can_view: mis.permission === "granted", can_edit: false },
-      { target: "role:ei-debtor-kyc", can_view: access("kyc"), can_edit: edit("kyc") },
-      { target: "role:ei-debtor-commercial", can_view: access("commercial"), can_edit: edit("commercial") },
+      { target: "role:ei-debtor-kyc", can_view: access("kyc") && mode !== "kyc-edit-only", can_edit: edit("kyc") },
+      { target: "role:ei-debtor-commercial", can_view: access("commercial") && mode !== "commercial-edit-only", can_edit: edit("commercial") },
     ]),
     ei_debtor_lookups: () => ok(lookups),
     get_mis_finance_party_page: (args) => {

@@ -1,5 +1,5 @@
 import { CLASS_DIMENSIONS, KYC_ROUTE, INCOMPLETE_KYC_ROUTE, isKycRoute, roleAccess, classificationArgs, changeClassification, collectBillPages, debtorError } from "./ei-debtor-contract.js?kyc=1";
-import { mountDebtorWorkspace, classificationFields } from "./ei-debtor-workspace.js?kyc=3";
+import { mountDebtorWorkspace, classificationFields } from "./ei-debtor-workspace.js?kyc=4";
 import { supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
@@ -1275,7 +1275,7 @@ function openDebtorKyc(hash, trigger) {
   const dispose = mountDebtorWorkspace(modal.body, {
     read: readDebtorRpc, permissions: KYC_PERMISSIONS, esc: escapeHtml, money: formatCurrencyINR,
     partition: hash === INCOMPLETE_KYC_ROUTE ? "unclassified" : "all",
-    openDialog: openFinanceLayer, glyph: GLYPH, sortIcons: ICON_SORT, trapTab,
+    openDialog: openFinanceLayer, glyph: GLYPH, trapTab,
     onChange: () => { financeClassificationChanged = true; financeLookups = null; },
   });
 }
@@ -1536,6 +1536,13 @@ function ageingControlsHtml() {
 }
 // The settings open as an in-page dialog (a full-page dialog on phones), like the other overlays, so the table below never moves.
 const ageingPanelHtml = () => "";
+
+function debtorKycControlHtml() {
+  // Match the Ageing control's size and responsive label treatment.
+  return `<button id="openDebtorKyc" type="button" class="ei-ctl fin-age-btn ei-kyc-trigger" aria-haspopup="dialog" aria-label="Debtor KYC" title="Debtor KYC" data-act="open-kyc">
+    <svg class="sasv-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M6 16a3 3 0 0 1 6 0m3-6h3m-3 4h3"/></svg>
+    <span class="fin-age-btn-label">Debtor KYC</span></button>`;
+}
 let AGE_DLG = null; // { overlay, trigger }
 function ageBandSummaryText(text) {
   const b = parseAgeBounds(text);
@@ -1902,7 +1909,7 @@ function listToolbarHtml(L) {
         <input id="${p}Search" type="text" value="${escapeHtml(st.search)}" placeholder="${escapeHtml(L.placeholder)}" aria-label="${escapeHtml(L.placeholder)}" />
         <button id="${p}SearchClear" type="button" class="input-clear-btn" title="Clear search" aria-label="Clear search" data-act="search-clear" data-list="${p}" style="${st.search ? "" : "display:none"}">${ICON_X}</button>
       </div>
-      ${p === "finance" ? ageingControlsHtml() : ""}
+      ${p === "finance" ? ageingControlsHtml() + debtorKycControlHtml() : ""}
     </div>
     ${p === "finance" ? ageingPanelHtml() : ""}`;
 }
@@ -1925,7 +1932,7 @@ function renderListShell(p) {
   host.innerHTML = `
     <div class="ei-lens ei-lens-${p}">
       ${L.host ? "" : lensHeadHtml(L.title)}
-      ${p === "finance" ? `<div class="ei-kyc-launch"><button id="openDebtorKyc" type="button" class="ei-ctl" aria-haspopup="dialog" data-act="open-kyc">Debtor KYC</button></div><div id="financeMetrics" class="ei-metrics-host"></div><div id="financeAgeing" class="fin-ageing-host"></div>` : ""}
+      ${p === "finance" ? `<div id="financeMetrics" class="ei-metrics-host"></div><div id="financeAgeing" class="fin-ageing-host"></div>` : ""}
       <div id="${p}ScopeNote" class="${p}-scope-note ei-scope"></div>
       <div id="${p}Toolbar"></div>
       <div class="${p}-table-shell">
@@ -3478,7 +3485,8 @@ async function showFinanceClassFields(focus) {
   }
   const draft = financeFilterDraft;
   host.innerHTML = `<fieldset class="ei-kyc-grid"><legend>Debtor classification</legend>
-    <label>Partition<select name="partition" aria-label="Partition">${["all", "classified", "unclassified"].map((key) => `<option ${draft.partition === key ? "selected" : ""}>${key}</option>`).join("")}</select></label>
+    <label class="ei-field">Partition<select name="partition" aria-label="Partition">${["all", "classified", "unclassified"].map((key) =>
+      `<option value="${key}" ${draft.partition === key ? "selected" : ""}>${key[0].toUpperCase() + key.slice(1)}</option>`).join("")}</select></label>
     ${classificationFields(escapeHtml, financeLookups, draft, { disabled: draft.partition === "unclassified", keepInactive: true })}
     <button class="ei-ctl" type="button" data-act="finance-class-apply">Apply classification</button></fieldset>`;
   if (focus) host.querySelector(`[name="${focus}"]`)?.focus();
