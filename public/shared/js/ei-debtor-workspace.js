@@ -53,8 +53,8 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
   const childDialogs = new Set();
 
   const button = (label, extra = "") => `<button type="button" class="ei-ctl" ${extra}>${esc(label)}</button>`;
-  const input = (key, label, value = "", attrs = "") => `<label class="ei-field">${label}<input name="${key}" value="${esc(value ?? "")}" ${attrs}></label>`;
-  const select = (key, label, options, current = "", placeholder = "Select…", disabled = false) => `<label class="ei-field">${label}<select name="${key}" aria-label="${esc(label)}" ${disabled ? "disabled" : ""}>${placeholder ? `<option value="">${placeholder}</option>` : ""}${options.map(([value, text]) => `<option value="${esc(value)}" ${String(value) === String(current) ? "selected" : ""}>${esc(text)}</option>`).join("")}</select></label>`;
+  const input = (key, label, value = "", attrs = "", cls = "") => `<label class="ei-field ${cls}">${/\brequired\b/.test(attrs) ? `<span class="ei-req">${label}</span>` : label}<input name="${key}" value="${esc(value ?? "")}" ${attrs}></label>`;
+  const select = (key, label, options, current = "", placeholder = "Select…", disabled = false, cls = "") => `<label class="ei-field ${cls}">${label}<select name="${key}" aria-label="${esc(label)}" ${disabled ? "disabled" : ""}>${placeholder ? `<option value="">${placeholder}</option>` : ""}${options.map(([value, text]) => `<option value="${esc(value)}" ${String(value) === String(current) ? "selected" : ""}>${esc(text)}</option>`).join("")}</select></label>`;
   const choices = (key, name, all = false) => (lookups?.[key] || []).filter((row) => all || row.is_active !== false).map((row) => [row.id, row[name] + (row.is_active === false ? " (inactive)" : "")]);
   const nameFor = (key, id, name) => lookups?.[key]?.find((row) => String(row.id) === String(id))?.[name] ?? id ?? "—";
   const classNames = (record) => CLASS_DIMENSIONS.map(([key, , list, name]) => record[key] && nameFor(list, record[key], name)).filter(Boolean).join(" · ");
@@ -89,7 +89,8 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     return dispose;
   }
   const setStatus = (message) => { const el = host.querySelector(".ei-kyc-notice"); if (el) el.textContent = message; };
-  const reason = () => input("reason", "Reason", "", "required maxlength=2000");
+  const reason = () => input("reason", "Reason", "", 'required maxlength=2000 placeholder="Recorded in audit history"', "ei-span-2");
+  const sec = (title, inner, { tag = "", note = "", cls = "", aria = title } = {}) => `<section class="ei-kyc-sec ${cls}" ${aria ? `role="group" aria-label="${esc(aria)}"` : ""}><header class="ei-kyc-sec-head"><h4 class="ei-kyc-sec-title">${esc(title)}</h4>${tag ? `<span class="ei-kyc-tag ${tag === "Required" ? "is-required" : ""}">${tag}</span>` : ""}</header>${note ? `<p class="ei-note ei-kyc-sec-note">${note}</p>` : ""}${inner}</section>`;
   const classKeys = CLASS_DIMENSIONS.map(([key]) => key);
   const classChanged = (event, next, update) => {
     if (!classKeys.includes(event.target.name)) return;
@@ -164,8 +165,8 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     body.nextElementSibling?.remove();
     const formId = `debtor-form-${++formSequence}`;
     body.innerHTML = `<form id="${formId}" class="ei-kyc-form">${fields}<div class="ei-state error" role="alert" data-form-error></div></form>`;
-    const actionsHtml = actions.map(([key, label]) => `<button class="ei-ctl" type="submit" form="${formId}" value="${key}">${label}</button>`).join("");
-    body.insertAdjacentHTML("afterend", `<footer class="fin-age-footer"><div class="fin-age-footer-main">${actionsHtml}</div></footer>`);
+    const actionsHtml = actions.map(([key, label, variant], index) => `<button class="ei-ctl ${(variant ?? (index === actions.length - 1 ? "primary" : "")) === "primary" ? "ei-primary" : ""}" type="submit" form="${formId}" value="${key}">${label}</button>`).join("");
+    body.insertAdjacentHTML("afterend", `<footer class="fin-age-footer ei-kyc-footer"><div class="ei-kyc-footer-aux"></div><div class="fin-age-footer-main">${actionsHtml}</div></footer>`);
     const el = body.firstElementChild;
     el.onsubmit = async (event) => {
       event.preventDefault();
@@ -217,25 +218,26 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
       const profile = data.profile || {};
       let values = { ...data.classification };
       const initial = { ...values };
-      const aliasHtml = (data.aliases || []).map((alias, index) => `<li>${esc(alias.source_name)} · ${alias.is_primary ? "Primary" : alias.is_active ? "Active" : "Inactive"} ${kyc.edit && !alias.is_primary ? button(alias.is_active ? "Inactivate alias" : "Reactivate alias", `data-alias="${index}"`) : ""}</li>`).join("");
+      const aliasHtml = (data.aliases || []).map((alias, index) => `<li class="ei-kyc-alias"><span class="ei-kyc-alias-name">${esc(alias.source_name)}</span>${badge(alias.is_primary ? "Primary" : alias.is_active ? "Active" : "Inactive", !alias.is_primary && !alias.is_active)}${kyc.edit && !alias.is_primary ? button(alias.is_active ? "Inactivate alias" : "Reactivate alias", `data-alias="${index}"`) : ""}</li>`).join("");
       const lifecycleLabel = data.status === "DRAFT"
         ? data.profile ? "Draft" : "Missing KYC profile"
         : statusLabel(data.status);
       const classificationLabel = data.classification_valid ? "Complete"
         : data.status === "ACTIVE" ? "Invalid classification" : "Incomplete classification";
-      const state = `<div class="ei-context ei-kyc-profile-state">${badge(lifecycleLabel, data.status === "DRAFT")}
-        ${badge(classificationLabel, !data.classification_valid)}${kyc.edit ? "" : badge("View only")}</div>`;
+      const state = sec("Debtor identity and status", `<div class="ei-context ei-kyc-profile-state">${badge(lifecycleLabel, data.status === "DRAFT")}
+        ${badge(classificationLabel, !data.classification_valid)}${kyc.edit ? "" : badge("View only")}</div>
+        <dl class="ei-kyc-facts"><div><dt>Debtor ID</dt><dd>${esc(id)}</dd></div><div><dt>Revision</dt><dd>${esc(data.revision ?? "—")}</dd></div></dl>`, { cls: "ei-kyc-identity", aria: "Debtor identity" });
       const audits = Object.entries(DEBTOR_AUDIT).map(([key, label]) => button(label + " history", `data-audit="${key}"`)).join("");
       const verification = ["UNVERIFIED", "VERIFIED", "REVIEW"].map((key) => [key, statusLabel(key)]);
       const attributes = { email: "type=email", phone: "type=tel", alternate_phone: "type=tel" };
-      const fields = `${state}<fieldset><legend>Classification</legend>
-        <p class="ei-note">Region, godown, district, area and debtor type are required for activation.</p>
-        <div class="ei-kyc-grid" data-class>${classificationFields(esc, lookups, values, { keepInactive: true, disabled: !kyc.edit })}</div></fieldset>
-        <fieldset><legend>Optional profile details</legend>
-        <div class="ei-kyc-grid">${Object.entries(PROFILE).filter(([key]) => key !== "notes").map(([key, title]) =>
-          input(key, title, profile[key], `${attributes[key] || ""} ${kyc.edit ? "" : "readonly"}`)).join("")}
-        ${select("verification_status", "Verification status", verification, profile.verification_status || "UNVERIFIED", "", !kyc.edit)}</div>
-        <label class="ei-field ei-kyc-notes">Notes<textarea name="notes" rows="2" ${kyc.edit ? "" : "readonly"}>${esc(profile.notes || "")}</textarea></label></fieldset>`;
+      const ro = kyc.edit ? "" : "readonly";
+      const field = (key, span = "") => input(key, PROFILE[key], profile[key], `${attributes[key] || ""} ${ro}`, span);
+      const fields = `${state}
+        ${sec("Classification", `<div class="ei-kyc-grid ei-kyc-cls" data-class>${classificationFields(esc, lookups, values, { keepInactive: true, disabled: !kyc.edit })}</div>`, { tag: "Required", note: "All five dimensions are required to activate. A draft may stay incomplete.", cls: "ei-kyc-required" })}
+        ${sec("Business and contact", `<div class="ei-kyc-grid">${field("business_name", "ei-span-2")}${field("contact_person", "ei-span-2")}${field("phone")}${field("alternate_phone")}${field("email", "ei-span-2")}</div>`, { tag: "Optional" })}
+        ${sec("Address", `<div class="ei-kyc-grid">${field("address_line_1", "ei-span-2")}${field("address_line_2", "ei-span-2")}${field("locality")}${field("postal_code")}${field("state_name")}${field("country_name")}</div>`, { tag: "Optional" })}
+        ${sec("GSTIN and verification", `<div class="ei-kyc-grid">${field("gstin", "ei-span-2")}${select("verification_status", "Verification status", verification, profile.verification_status || "UNVERIFIED", "", !kyc.edit, "ei-span-2")}</div>`, { tag: "Optional" })}
+        ${sec(kyc.edit ? "Notes and change reason" : "Notes", `<div class="ei-kyc-grid"><label class="ei-field ei-kyc-notes ei-span-all">Notes<textarea name="notes" rows="2" ${ro}>${esc(profile.notes || "")}</textarea></label>${kyc.edit ? reason() : ""}</div>`, { tag: kyc.edit ? "" : "Optional", aria: "" })}`;
       const save = async (payload, action) => {
         const p_class = Object.fromEntries(classKeys.map((key) => [key, numberOrNull(values[key])]));
         const classPatch = classKeys.some((key) => numberOrNull(initial[key]) !== p_class[key]) ? p_class : null;
@@ -246,13 +248,14 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
         changed(action === "ACTIVATE" ? "Debtor activated." : "Profile saved.");
       };
       if (kyc.edit) {
-        const actions = [["SAVE", data.status === "DRAFT" ? "Save draft" : "Save changes"]];
-        if (data.status !== "ACTIVE") actions.push(["ACTIVATE", data.status === "INACTIVE" ? "Reactivate" : "Activate"]);
-        form(body, fields + reason(), actions, save, reload);
-        if (data.status === "ACTIVE") body.nextElementSibling.querySelector(".fin-age-footer-main")
-          .insertAdjacentHTML("afterbegin", button("Inactivate debtor", "data-inactivate"));
+        const active = data.status === "ACTIVE";
+        const actions = [["SAVE", data.status === "DRAFT" ? "Save draft" : "Save changes", active ? "primary" : ""]];
+        if (!active) actions.push(["ACTIVATE", data.status === "INACTIVE" ? "Reactivate" : "Activate", "primary"]);
+        form(body, fields, actions, save, reload);
+        if (active) body.nextElementSibling.querySelector(".ei-kyc-footer-aux")
+          .insertAdjacentHTML("afterbegin", button("Inactivate debtor", "data-inactivate").replace('class="ei-ctl"', 'class="ei-ctl ei-danger"'));
       } else body.innerHTML = `<div class="ei-kyc-form">${fields}</div>`;
-      body.insertAdjacentHTML("beforeend", `<section><h4>Ledger aliases</h4><ul>${aliasHtml}</ul>${kyc.edit ? button("Add alias", "data-add-alias") : ""}</section><div class="ei-kyc-actions">${audits}</div>`);
+      body.insertAdjacentHTML("beforeend", `<div class="ei-kyc-form ei-kyc-after">${sec("Ledger aliases", `<ul class="ei-kyc-list">${aliasHtml}</ul>${kyc.edit ? `<div class="ei-kyc-actions">${button("Add alias", "data-add-alias")}</div>` : ""}`)}${sec("History", `<div class="ei-kyc-actions">${audits}</div>`)}</div>`);
       const classHost = body.querySelector("[data-class]");
       classHost.onchange = (event) => classChanged(event, values, (next) => {
         values = next;
@@ -261,7 +264,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
       body.querySelectorAll("[data-audit]").forEach((item) => { item.onclick = () => audit(item.dataset.audit, id); });
       const alias = (existing) => {
         const modal = dialog(existing ? "Change alias status" : "Add ledger alias");
-        form(modal.body, input("party", "Observed ledger name", existing?.source_name, existing ? "readonly" : "required") + reason(), [["save", "Confirm"]], async (payload) => {
+        form(modal.body, `<div class="ei-kyc-grid">${input("party", "Observed ledger name", existing?.source_name, existing ? "readonly" : "required", "ei-span-2")}${reason()}</div>`, [["save", "Confirm"]], async (payload) => {
           await read("ei_debtor_alias_set", { p_id: id, p_party: payload.party.trim(), p_active: existing ? !existing.is_active : true, p_revision: existing?.revision ?? 0, p_reason: payload.reason.trim() });
           modal.el.close();
           changed("Ledger alias updated.");
@@ -274,7 +277,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
       const inactivate = el.querySelector("[data-inactivate]");
       if (inactivate) inactivate.onclick = () => {
         const modal = dialog("Inactivate debtor");
-        form(modal.body, reason(), [["save", "Confirm inactivation"]], async (payload) => {
+        form(modal.body, '<p class="ei-kyc-lead">Inactivate this debtor. The reason is recorded in the audit history.</p><div class="ei-kyc-grid">' + reason() + "</div>", [["save", "Confirm inactivation"]], async (payload) => {
           await read("ei_debtor_save", { p_id: id, p_revision: data.revision, p_class: null, p_profile: null, p_action: "INACTIVATE", p_reason: payload.reason.trim() });
           modal.el.close(); el.close(); changed("Debtor inactivated.");
         }, () => { modal.el.close(); reload(); });
@@ -284,7 +287,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
 
   function register(row) {
     const { el, body } = dialog("Register debtor");
-    form(body, input("party", "Observed ledger name", row.ledger_name, "readonly") + reason(), [["register", "Register"]], async (payload) => {
+    form(body, `<div class="ei-kyc-grid">${input("party", "Observed ledger name", row.ledger_name, "readonly", "ei-span-2")}${reason()}</div>`, [["register", "Register"]], async (payload) => {
       const id = await read("ei_debtor_register", { p_party: row.ledger_name, p_reason: payload.reason.trim() });
       el.close(); changed("Debtor registered."); openProfile(id, row.ledger_name);
     });
@@ -295,19 +298,24 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     const { body } = dialog("Bulk classification");
     let assignment = {};
     let action = "ACTIVATE";
-    const setup = form(body, `<p>${entries.length} debtors selected.</p><div class="ei-kyc-grid" data-class>${classificationFields(esc, lookups, assignment)}</div>${select("action", "Lifecycle action", [["ACTIVATE", "Activate"], ["SAVE", "Save classification"]], action, "")}${reason()}`, [["preview", "Preview"]], async (payload) => {
+    const setup = form(body, `<p class="ei-kyc-lead"><strong>${entries.length}</strong> ${entries.length === 1 ? "debtor" : "debtors"} selected.</p>
+      ${sec("Classification to apply", `<div class="ei-kyc-grid ei-kyc-cls" data-class>${classificationFields(esc, lookups, assignment)}</div>`, { tag: "Required", note: "Activation needs all five dimensions.", cls: "ei-kyc-required" })}
+      ${sec("Lifecycle and reason", `<div class="ei-kyc-grid">${select("action", "Lifecycle action", [["ACTIVATE", "Activate"], ["SAVE", "Save classification"]], action, "", false, "ei-span-2")}${reason()}</div>`)}`, [["preview", "Preview"]], async (payload) => {
       action = payload.action;
       const p_class = Object.fromEntries(classKeys.map((key) => [key, numberOrNull(assignment[key])]));
       if (action === "ACTIVATE" && classKeys.some((key) => p_class[key] === null)) {
         setup.querySelector("[data-form-error]").textContent = "Select all five dimensions to activate."; return;
       }
       const profiles = await Promise.allSettled(entries.map((row) => read("ei_debtor_profile", { p_id: row.debtor_id })));
-      const scope = CLASS_DIMENSIONS.map(([key, title, list, name]) => `<li>${title}: ${esc(nameFor(list, p_class[key], name))}</li>`).join("");
+      const scope = CLASS_DIMENSIONS.map(([key, title, list, name]) => `<div><dt>${title}</dt><dd>${esc(nameFor(list, p_class[key], name))}</dd></div>`).join("");
       const targets = entries.map((row, index) => {
         const result = profiles[index];
         return `<li>${esc(row.ledger_name)} · ${result.status === "fulfilled" && result.value ? statusLabel(result.value.status) : "Unavailable"}</li>`;
       }).join("");
-      form(body, `<p>${action === "ACTIVATE" ? "Activate" : "Save classification for"} the selected debtors.</p><ul>${scope}</ul><ul>${targets}</ul><p>Reason: ${esc(payload.reason)}</p>`, [["confirm", "Confirm bulk classification"]], async () => {
+      form(body, `<p class="ei-kyc-lead">${action === "ACTIVATE" ? "Activate" : "Save classification for"} the selected debtors.</p>
+        ${sec("Classification to apply", `<dl class="ei-kyc-facts ei-kyc-facts-cls">${scope}</dl>`, { cls: "ei-kyc-required" })}
+        ${sec(`Selected debtors (${entries.length})`, `<ul class="ei-kyc-list">${targets}</ul>`)}
+        ${sec("Reason", `<p class="ei-kyc-reason">${esc(payload.reason)}</p>`)}`, [["confirm", "Confirm bulk classification"]], async () => {
         const results = [];
         for (const [index, row] of entries.entries()) {
           const profile = profiles[index];
@@ -318,7 +326,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
           } catch (error) { results.push([row.ledger_name, debtorError(error)]); }
         }
         body.nextElementSibling?.remove();
-        body.innerHTML = `<ul>${results.map(([name, message]) => `<li>${esc(name)} · ${esc(message)}</li>`).join("")}</ul>`;
+        body.innerHTML = `<div class="ei-kyc-form">${sec("Result", `<ul class="ei-kyc-list">${results.map(([name, message]) => `<li class="${message === "Saved" ? "" : "is-failed"}">${esc(name)} · ${esc(message)}</li>`).join("")}</ul>`)}</div>`;
         changed("Bulk classification finished.");
       });
     });
@@ -384,11 +392,11 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
           const name = esc(row.ledger_name);
           const classification = outstanding ? classNames(row) : "";
           const canOpen = kyc.view && row.debtor_id;
-          const open = canOpen ? `<button type="button" class="ei-text-link" data-profile aria-haspopup="dialog" title="Open KYC profile">${name}${glyph("chevron-right", 14)}</button>`
+          const open = canOpen ? `<button type="button" class="ei-text-link" data-profile aria-haspopup="dialog" title="Open KYC profile"><span class="ei-kyc-name">${name}</span>${glyph("chevron-right", 14)}</button>`
             : kyc.edit ? `${name} ${button("Register", "data-register")}` : name;
-          tr.innerHTML = `<td><div class="ei-kyc-party">${kyc.edit && row.debtor_id ? `<input type="checkbox" aria-label="Select ${name}" ${selected.has(row.debtor_id) ? "checked" : ""}>` : ""}${open}</div>${classification ? `<small class="ei-cell-sub">${esc(classification)}</small>` : ""}</td>
-            <td>${badge(registerStatus(row.kyc_status), ["DRAFT", "INVALID", "UNMAPPED"].includes(row.kyc_status))}</td>
-            <td class="num" data-label="Bills">${esc(row.bill_count)}</td><td class="num" data-label="Signed outstanding">${esc(money(row.signed_amount))}</td>`;
+          tr.innerHTML = `<td class="ei-kyc-c-party"><div class="ei-kyc-party">${kyc.edit && row.debtor_id ? `<input type="checkbox" aria-label="Select ${name}" ${selected.has(row.debtor_id) ? "checked" : ""}>` : ""}${open}</div>${classification ? `<small class="ei-cell-sub ei-kyc-meta">${esc(classification)}</small>` : ""}</td>
+            <td class="ei-kyc-c-status">${badge(registerStatus(row.kyc_status), ["DRAFT", "INVALID", "UNMAPPED"].includes(row.kyc_status))}</td>
+            <td class="num ei-kyc-c-bills" data-label="Bills">${esc(row.bill_count)}</td><td class="num ei-kyc-c-amount" data-label="Signed outstanding">${esc(money(row.signed_amount))}</td>`;
           const check = tr.querySelector("input");
           if (check) check.onchange = () => { if (check.checked) selected.set(row.debtor_id, row); else selected.delete(row.debtor_id); syncSelection(); };
           const profile = tr.querySelector("[data-profile]");
@@ -471,7 +479,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     const parents = kind === "district" ? [["region_id", "Region", "regions", "name"]] : kind === "area" ? [["district_id", "District", "districts", "district_name"]] : kind === "coverage" ? [["godown_id", "Godown", "godowns", "name"], ["district_id", "District", "districts", "district_name"]] : [];
     const fields = parents.map(([key, label, list, name]) => select(key, label, choices(list, name, !!row), row?.[key], "Select…", !!row)).join("") +
       Object.entries(definition.fields).map(([key, label]) => input(key, label, row?.[key], row && key === "code" ? "readonly" : key === "code" ? 'required pattern="[A-Z][A-Z0-9_]*"' : "required")).join("");
-    const edit = form(body, `<div class="ei-kyc-grid">${fields}${select("is_active", "Status", [["true", "Active"], ["false", "Inactive"]], active, "")}</div><p>Inactivating a master can make existing debtor classifications invalid.</p>${reason()}`, [["save", "Save"]], async (payload) => {
+    const edit = form(body, `${sec("Master record", `<div class="ei-kyc-grid">${fields}${select("is_active", "Status", [["true", "Active"], ["false", "Inactive"]], active, "")}</div>`, { note: "Inactivating a master can make existing debtor classifications invalid." })}${sec("Change reason", `<div class="ei-kyc-grid">${reason()}</div>`)}`, [["save", "Save"]], async (payload) => {
       if (parents.some(([key]) => !row && !payload[key])) { edit.querySelector("[data-form-error]").textContent = "Select the required parent values."; return; }
       const p_data = { is_active: payload.is_active === "true" };
       for (const key of Object.keys(definition.fields)) if (!row || key !== "code") p_data[key] = payload[key].trim();
@@ -551,9 +559,10 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
   function termsEditor(scope, revision, withdraw, reload) {
     const { el, body } = dialog(withdraw ? "Withdraw debtor override" : "Add commercial policy");
     let scheme = null;
-    const fields = withdraw ? input("date", "Withdrawal date", today(), "type=date required") :
-      `${input("date", "Effective from", today(), "type=date required")}${input("discount", "Discount (%)", "", 'type=number min=0 max=100 step=any placeholder="Inherit"')}${button("Select scheme", "data-scheme")}${button("Clear scheme", "data-clear-scheme")}<span data-scheme-name>Scheme inherits</span>`;
-    const edit = form(body, fields + reason(), [["save", withdraw ? "Confirm withdrawal" : "Save policy"]], async (payload) => {
+    const fields = withdraw ? sec("Withdrawal", `<div class="ei-kyc-grid">${input("date", "Withdrawal date", today(), "type=date required", "ei-span-2")}</div>`) :
+      sec("Commercial terms", `<div class="ei-kyc-grid">${input("date", "Effective from", today(), "type=date required")}${input("discount", "Discount (%)", "", 'type=number min=0 max=100 step=any placeholder="Inherit"')}
+        <div class="ei-kyc-scheme ei-span-2"><span class="ei-kyc-scheme-label">Scheme</span><span data-scheme-name class="ei-kyc-scheme-name">Scheme inherits</span><span class="ei-kyc-actions">${button("Select scheme", "data-scheme")}${button("Clear scheme", "data-clear-scheme")}</span></div></div>`);
+    const edit = form(body, fields + sec("Change reason", `<div class="ei-kyc-grid">${reason()}</div>`), [["save", withdraw ? "Confirm withdrawal" : "Save policy"]], async (payload) => {
       const discount = numberOrNull(payload.discount);
       if (!withdraw && discount === null && !scheme) { edit.querySelector("[data-form-error]").textContent = "Enter a discount, select a scheme, or supply both."; return; }
       if (withdraw) await read("ei_debtor_terms_withdraw", { p_debtor: scope.p_debtor, p_revision: revision, p_to: payload.date, p_reason: payload.reason.trim() });
@@ -588,7 +597,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     const idButton = panel.querySelector("[data-debtor-id]");
     if (idButton) idButton.onclick = () => {
       const { el, body } = dialog("Open commercial history by debtor ID");
-      const lookup = form(body, input("id", "Debtor ID", "", 'inputmode=numeric required pattern="[1-9][0-9]*"'), [["open", "Open"]], async ({ id }) => {
+      const lookup = form(body, `<div class="ei-kyc-grid">${input("id", "Debtor ID", "", 'inputmode=numeric required pattern="[1-9][0-9]*"', "ei-span-2")}</div>`, [["open", "Open"]], async ({ id }) => {
         const data = await read("ei_debtor_terms_get", { p_id: id, p_date: termsDate });
         if (!data) { lookup.querySelector("[data-form-error]").textContent = "No debtor was found with that ID."; return; }
         el.close();

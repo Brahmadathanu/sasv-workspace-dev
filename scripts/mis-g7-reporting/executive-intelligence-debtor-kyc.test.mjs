@@ -49,9 +49,9 @@ test("bill export restarts mixed snapshots and rejects duplicate IDs", async () 
 
 test("PWA serves new exact asset versions with old cache present", async () => {
   const page = "/shared/executive-mis-dashboard.html";
-  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-4", "/shared/js/executive-intelligence-model.js?ei-r8=3",
-    "/shared/js/ei-debtor-contract.js?kyc=1", "/shared/js/ei-debtor-workspace.js?kyc=4"];
-  const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-3", { value: "previous preview" }],
+  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-5", "/shared/js/executive-intelligence-model.js?ei-r8=3",
+    "/shared/js/ei-debtor-contract.js?kyc=1", "/shared/js/ei-debtor-workspace.js?kyc=5"];
+  const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-4", { value: "previous preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=3", { value: "previous preview" }],
     ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-2", { value: "prior modal preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=2", { value: "prior modal preview" }],["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-1", { value: "prior preview" }],
@@ -305,10 +305,12 @@ test("KYC lifecycle, stale revisions, alias conflicts, bulk preview, audits and 
   const { page } = await scenario(t, "editor", "finance/debtor-kyc");
   await profile(page);
   let modal = visibleDialog(page);
-  const optional = modal.getByRole("group", { name: "Optional profile details" });
-  for (const label of ["Business name", "Contact person", "Phone", "Alternate phone", "Email", "Address line 1", "Address line 2", "Postal code", "Locality", "State", "Country", "GSTIN", "Verification status", "Notes"]) {
-    assert.equal(await optional.getByLabel(label, { exact: true }).count(), 1, label);
+  const sections = { "Business and contact": ["Business name", "Contact person", "Phone", "Alternate phone", "Email"], Address: ["Address line 1", "Address line 2", "Postal code", "Locality", "State", "Country"], "GSTIN and verification": ["GSTIN", "Verification status"], Classification: ["Region", "Godown", "District", "Area", "Debtor type"] };
+  for (const [group, labels] of Object.entries(sections)) {
+    for (const label of labels) assert.equal(await modal.getByRole("group", { name: group, exact: true }).getByLabel(label, { exact: true }).count(), 1, `${group}: ${label}`);
   }
+  await modal.getByRole("group", { name: "Debtor identity" }).waitFor();
+  for (const label of ["Notes", "Reason"]) assert.equal(await modal.getByLabel(label, { exact: true }).count(), 1, label);
   await modal.getByLabel("Business name").fill("Synthetic contact");
   await modal.getByLabel("Notes").fill("Fixture notes");
   await fillReason(page);
