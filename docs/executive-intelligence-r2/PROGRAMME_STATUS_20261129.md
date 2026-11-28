@@ -29,3 +29,7 @@ This is a whole-programme checkpoint, not a declaration of final R8 acceptance. 
 
 ## Handover
 Continue from main; do not rerun already deployed migrations or recreate merged client work. Read this status, R8_LIVE_REFINEMENT.md, debtor-kyc/STATE_SORTING_CLIENT_CONTRACT_20261128.md, debtor-kyc/CLIENT_PWA_ACCEPTANCE_20261128.md and original server receipts. Owner prefers consolidated execution packages rather than inspection-only stops. Codex for bulk engineering, Claude for necessary visual work, ChatGPT for coordination and governed server/master-data work. Confirm current repository and production facts at execution time.
+
+## Final KYC placement and export refinement — 29 November
+
+Owner explicitly verified and accepted the PR #557 preview. Hosted EI/C1 46200574475, WP10 46200574472 and PEC 46200574477 all passed. PR #557 squash merged at e491099a9b7c14b246a8dbcffd0b2b94dc7f6f96 (accepted head 968eb7e64dad01ab98cb06d56f1d13838bd35195). Net 11 files; no migration changes. Header Debtor KYC immediately before Refresh on every authorized lens; read-only signed outstanding and bill count moved into debtor profile; Finance Export beside Ageing, responsive icon-only controls. Assets ei-r8-kyc-8 / kyc=8. The earlier PR #555 checkpoint is superseded for client assets. Owner acceptance of preview is confirmed; production hosting and installed-PWA smoke are not independently confirmed here. Next substantive package is governed data backfill per the sequence above. No data writes, Electron publication or Sales Viewer retirement in this merge.
