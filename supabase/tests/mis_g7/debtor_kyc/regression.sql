@@ -1,4 +1,4 @@
-\set metadata '''{debtor_id,region_id,godown_id,district_id,area_id,type_id,kyc_status}''::text[]'
+\set metadata '''{debtor_id,region_id,godown_id,district_id,area_id,type_id,kyc_status,state_id,state_name}''::text[]'
 select fixture.check('PostgreSQL 17 fixture',current_setting('server_version_num')::int/10000=17);
 select fixture.check('historical identities only',
   (select count(*) from public.ei_debtor)=4 and (select count(*) from public.ei_debtor_alias)=4
@@ -72,7 +72,7 @@ select id from public.ei_debtor_district where district_name='Thrissur' \gset ik
 select id from public.ei_debtor_type where code='AGENCY' \gset type_
 select fixture.denied('cross-region coverage rejected',
   format('select public.ei_debtor_master_set(''coverage'',%s,20,0,''{}'',''test'')',:ik_id),'23514');
-select public.ei_debtor_master_set('district',null,null,0,'{"region_id":2,"state_name":"Test State","district_name":"Test District"}','fixture') as ok \gset
+select public.ei_debtor_master_set('district',null,null,0,'{"region_id":2,"state_name":"Tamil Nadu","district_name":"Test District"}','fixture') as ok \gset
 select (:'ok'::jsonb->>'id')::bigint as id \gset ok_
 select public.ei_debtor_master_set('coverage',:ik_id,10,0,'{}','fixture');
 select public.ei_debtor_master_set('coverage',:ok_id,20,0,'{}','fixture');

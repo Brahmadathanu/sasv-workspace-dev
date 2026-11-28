@@ -261,11 +261,21 @@ export const REVIEWED_EI_DEBTOR_KYC_TESTS = Object.freeze({
   "supabase/tests/mis_g7/debtor_kyc/run.sh": Object.freeze({ sha256: "f0ec948e9a24185e446062802b8ae823cb558c9dc35bfef6c1d0df4a5212de28", heads: DEBTOR_KYC_HEAD }),
 });
 
+// State and sorting uses the same exact-content, committed server-lane boundary.
+const STATE_SORTING_HEAD = Object.freeze(["server/ei-r8-state-sorting"]);
+export const REVIEWED_EI_STATE_SORTING_FILES = Object.freeze({
+  "supabase/migrations/20261128153420_ei_r8_state_sorting.sql": Object.freeze({ sha256: "d0ca12958852c9d1e1bfb222596b4509770d4e4515f07f1b3544aba411aa3f9d", heads: STATE_SORTING_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/regression.sql": Object.freeze({ sha256: "ec6ce4ea662afe2446ded4377eaa65e7c826e0457b05c6c2df1d6862bef50dd5", heads: STATE_SORTING_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/run.sh": Object.freeze({ sha256: "e546d8fa0e0d94c25b7f122ac6aca883d5274af383d3c9b55b11d4f4adad5632", heads: STATE_SORTING_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/state_sorting.sql": Object.freeze({ sha256: "045c88be95853e372e69e21e335b24002e995c26b6880a1f6da4f344017645e4", heads: STATE_SORTING_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/state_sorting_receipt.sql": Object.freeze({ sha256: "2d39739362dcfa49d160746e054f11e2dd858ce0d6b714c59fe4943b3b90a45b", heads: STATE_SORTING_HEAD }),
+});
+
 const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });

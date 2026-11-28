@@ -2,7 +2,7 @@
 // Mutation-sensitive PEC integration protected-file policy verification.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { rejectedProtectedPaths, INTEGRATION_PROTECTED_PATHS, REVIEWED_SERVER_MIGRATIONS, REVIEWED_WP08_G2_1_PINS, REVIEWED_WP11_V394_PINS, REVIEWED_PEC_V650_PINS, REVIEWED_PEC_V651_PINS, REVIEWED_EI_DEBTOR_KYC_TESTS } from "./lib/pec-protected-path-guard.mjs";
+import { rejectedProtectedPaths, INTEGRATION_PROTECTED_PATHS, REVIEWED_SERVER_MIGRATIONS, REVIEWED_WP08_G2_1_PINS, REVIEWED_WP11_V394_PINS, REVIEWED_PEC_V650_PINS, REVIEWED_PEC_V651_PINS, REVIEWED_EI_DEBTOR_KYC_TESTS, REVIEWED_EI_STATE_SORTING_FILES } from "./lib/pec-protected-path-guard.mjs";
 import fs from "node:fs";
 let passed = 0;
 function test(name, changed, integration, expected) {
@@ -428,12 +428,23 @@ assert.deepEqual(Object.keys(REVIEWED_SERVER_MIGRATIONS), [...eiR8.map(([file])=
 for (const [file, pin] of Object.entries(REVIEWED_EI_DEBTOR_KYC_TESTS)) {
   const content = fs.readFileSync(file, "utf8");
   assert.deepEqual(pin.heads, ["server/ei-debtor-kyc-foundation"]);
+  if (Object.hasOwn(REVIEWED_EI_STATE_SORTING_FILES,file)) continue;
   assert.equal(createHash("sha256").update(content.replace(/\r\n/g,"\n")).digest("hex"), pin.sha256);
   const ctx = { headBranch: pin.heads[0], readText: () => content };
   t2("Debtor KYC exact committed fixture accepted: " + file, [file], [], ctx);
   t2("Debtor KYC changed fixture rejected: " + file, [file], [file], { ...ctx, readText: () => content + "\n" });
   t2("Debtor KYC fixture on another branch rejected: " + file, [file], [file], { ...ctx, headBranch: "main" });
   t2("Debtor KYC uncommitted fixture rejected: " + file, [file], [file], null);
+}
+for (const [file, pin] of Object.entries(REVIEWED_EI_STATE_SORTING_FILES)) {
+  const content = fs.readFileSync(file, "utf8");
+  assert.deepEqual(pin.heads, ["server/ei-r8-state-sorting"]);
+  assert.equal(createHash("sha256").update(content.replace(/\r\n/g,"\n")).digest("hex"), pin.sha256);
+  const ctx = { headBranch: pin.heads[0], readText: () => content };
+  t2("State sorting accepts exact committed content: " + file,[file],[],ctx);
+  t2("State sorting rejects changed content: " + file,[file],[file],{ ...ctx, readText: () => content + "\n" });
+  t2("State sorting rejects another branch: " + file,[file],[file],{ ...ctx, headBranch: "server/ei-debtor-kyc-foundation" });
+  t2("State sorting rejects an uncommitted path: " + file,[file],[file],null);
 }
 t2("Debtor KYC lane rejects unlisted fixtures and SW", ["supabase/tests/mis_g7/debtor_kyc/extra.sql",sw],
   ["supabase/tests/mis_g7/debtor_kyc/extra.sql",sw], { headBranch:"server/ei-debtor-kyc-foundation",readText:()=>"" });
