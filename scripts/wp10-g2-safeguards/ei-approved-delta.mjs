@@ -60,9 +60,18 @@ export const EI_DEBTOR_KYC_CLIENT_BLOBS = Object.freeze({
   "public/shared/js/ei-debtor-contract.js": "bfd8864fed70ba2bccfff8171e9dde2f19f574f9",
   "public/shared/js/ei-debtor-workspace.js": "c372ac1f58c350646100af19a2b883abb9e55296",
 });
+export const EI_KYC_PLACEMENT_BRANCH = "claude/ei-r8-kyc-placement-export";
+// Owner-directed Debtor KYC placement (module header) and Finance Export relocation: exact client blobs only.
+export const EI_KYC_PLACEMENT_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "e96059da32b288c6395f2ef6a6e1b6562d99ba58",
+  "public/shared/js/executive-mis-dashboard.js": "c8919981845aa863767cb010dde70e99f21047ee",
+  "public/shared/js/executive-intelligence-model.js": "4324624bdd26dc41300caa5dbae57dd18194e174",
+  "public/shared/js/ei-debtor-contract.js": "bfd8864fed70ba2bccfff8171e9dde2f19f574f9",
+  "public/shared/js/ei-debtor-workspace.js": "1c532a4d7be5ddda1a84fea437789100d799239b"
+});
 export const EI_REGISTRY_BASE = "f78f3ba6d1a403cf4b588afc5d285f48df962361";
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
- const pins = branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
+ const pins = branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob === pins[path] && workingBlob === committedBlob;
 }
 export function eiRegistryApproved(path, branch, committedBlob, workingBlob, baseBlob) {
