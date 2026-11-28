@@ -23,6 +23,42 @@ const today = () => {
   return ["year", "month", "day"].map((key) => parts.find((part) => part.type === key).value).join("-");
 };
 
+/*
+ * Update a container's fields in place. Rebuilding the <select> the user just changed (and calling focus() on its replacement) makes
+ * WebKit and mobile Chromium reopen the picker straight after a choice. Selects and inputs are therefore diffed rather than recreated:
+ * they keep their node and focus, and only options, value and disabled state change. Buttons and anything structurally different are
+ * replaced so no stale handler survives.
+ */
+const REPLACED = new Set(["BUTTON", "A", "DETAILS", "SUMMARY", "TABLE", "FORM"]);
+function syncAttributes(from, to) {
+  for (const { name } of [...from.attributes]) if (!to.hasAttribute(name)) from.removeAttribute(name);
+  for (const { name, value } of [...to.attributes]) if (from.getAttribute(name) !== value && !(name === "value" && from.tagName !== "OPTION")) from.setAttribute(name, value);
+}
+function morph(current, next) {
+  if (current.nodeType !== next.nodeType || current.nodeName !== next.nodeName || REPLACED.has(next.nodeName)) { current.replaceWith(next); return; }
+  if (current.nodeType === Node.TEXT_NODE) { if (current.data !== next.data) current.data = next.data; return; }
+  syncAttributes(current, next);
+  if (current.tagName === "SELECT") {
+    const value = next.value;
+    current.replaceChildren(...next.children);
+    current.value = value;
+    return;
+  }
+  if (current.tagName === "INPUT" || current.tagName === "TEXTAREA") return;
+  morphChildren(current, next);
+}
+function morphChildren(current, next) {
+  const from = [...current.childNodes];
+  const to = [...next.childNodes];
+  to.forEach((node, index) => { if (from[index]) morph(from[index], node); else current.append(node); });
+  from.slice(to.length).forEach((node) => node.remove());
+}
+export function swapFields(container, html) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  morphChildren(container, template.content);
+}
+
 export function classificationFields(esc, lookups, values, { disabled = false, keepInactive = false, lockState = false } = {}) {
   const kerala = lockState ? fixedState(lookups, values) : null;
   return CLASS_DIMENSIONS.map(([key, label, list, name]) => {
@@ -57,6 +93,8 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
   const childDialogs = new Set();
 
   const button = (label, extra = "") => `<button type="button" class="ei-ctl" ${extra}>${esc(label)}</button>`;
+  // Same responsive convention as the Ageing and Debtor KYC controls: icon with label on desktop, icon only on phones (.ei-ctl-text), name and tooltip always present.
+  const iconButton = (icon, label, extra = "") => `<button type="button" class="ei-ctl" aria-label="${esc(label)}" title="${esc(label)}" ${extra}>${glyph(icon, 16)}<span class="ei-ctl-text">${esc(label)}</span></button>`;
   const input = (key, label, value = "", attrs = "", cls = "") => `<label class="ei-field ${cls}">${/\brequired\b/.test(attrs) ? `<span class="ei-req">${label}</span>` : label}<input name="${key}" value="${esc(value ?? "")}" ${attrs}></label>`;
   const select = (key, label, options, current = "", placeholder = "Select…", disabled = false, cls = "") => `<label class="ei-field ${cls}">${label}<select name="${key}" aria-label="${esc(label)}" ${disabled ? "disabled" : ""}>${placeholder ? `<option value="">${placeholder}</option>` : ""}${options.map(([value, text]) => `<option value="${esc(value)}" ${String(value) === String(current) ? "selected" : ""}>${esc(text)}</option>`).join("")}</select></label>`;
   const choices = (key, name, all = false) => (lookups?.[key] || []).filter((row) => all || row.is_active !== false).map((row) => [row.id, row[name] + (row.is_active === false ? " (inactive)" : "")]);
@@ -102,7 +140,6 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     if (!classKeys.includes(event.target.name)) return;
     const key = event.target.name;
     update(changeClassification(next, key, event.target.value, lookups, fix));
-    event.currentTarget.querySelector(`[name="${key}"]`)?.focus();
   };
 
   function dialog(title) {
@@ -273,7 +310,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
       const classHost = body.querySelector("[data-class]");
       classHost.onchange = (event) => classChanged(event, values, (next) => {
         values = next;
-        classHost.innerHTML = classificationFields(esc, lookups, values, { keepInactive: true, lockState: true });
+        swapFields(classHost, classificationFields(esc, lookups, values, { keepInactive: true, lockState: true }));
       });
       body.querySelectorAll("[data-audit]").forEach((item) => { item.onclick = () => audit(item.dataset.audit, id); });
       const alias = (existing) => {
@@ -346,7 +383,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     });
     const classHost = setup.querySelector("[data-class]");
     classHost.onchange = (event) => classChanged(event, assignment, (next) => {
-      assignment = next; classHost.innerHTML = classificationFields(esc, lookups, assignment, { lockState: true });
+      assignment = next; swapFields(classHost, classificationFields(esc, lookups, assignment, { lockState: true }));
     });
   }
 
@@ -484,8 +521,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
       else if (name === "sort") sort = value;
       else filters = changeClassification(filters, name, value, lookups, false);
       search = searchInput.value.trim();
-      filterDrawer.querySelector("[data-fields]").innerHTML = registerFilters();
-      filterDrawer.querySelector(`[name="${name}"]`)?.focus();
+      swapFields(filterDrawer.querySelector("[data-fields]"), registerFilters());
       markFilters();
       draw();
     };
@@ -541,9 +577,9 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     const panel = section();
     const definition = MASTER[masterKind];
     const rows = lookups[definition.list] || [];
-    panel.innerHTML = `<div class="ei-toolbar ei-kyc-toolbar">${select("master", "Master", Object.entries(MASTER).map(([kind, item]) => [kind, item.label]), masterKind, "")}
-      ${kyc.edit && masterKind !== "state" ? button("Add record", "data-add") : ""}</div><div data-masters></div>`;
-    panel.querySelector("select").onchange = (event) => { masterKind = event.target.value; renderView(); section().querySelector("select").focus(); };
+    swapFields(panel, `<div class="ei-toolbar ei-kyc-toolbar">${select("master", "Master", Object.entries(MASTER).map(([kind, item]) => [kind, item.label]), masterKind, "")}
+      ${kyc.edit && masterKind !== "state" ? iconButton("plus", "Add record", "data-add") : ""}</div><div data-masters></div>`);
+    panel.querySelector("select").onchange = (event) => { masterKind = event.target.value; renderView(); };
     const add = panel.querySelector("[data-add]");
     if (add) add.onclick = () => masterEditor(masterKind);
     const list = panel.querySelector("[data-masters]");
@@ -611,11 +647,11 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
 
   function renderTerms() {
     const panel = section();
-    panel.innerHTML = `<div class="ei-toolbar ei-kyc-toolbar">${select("type", "Debtor type", choices("types", "name", true), termsScope.p_type)}
+    swapFields(panel, `<div class="ei-toolbar ei-kyc-toolbar">${select("type", "Debtor type", choices("types", "name", true), termsScope.p_type)}
       ${select("region", "Region", choices("regions", "name", true), termsScope.p_region)}
       ${button(debtorName || "Choose debtor", "data-debtor")}
       ${!kyc.view && !debtorName ? button("Open by debtor ID", "data-debtor-id") : ""}
-      ${debtorName ? button("Clear debtor", "data-clear") + input("date", "Effective on", termsDate, "type=date required") : ""}</div><div data-effective></div><div data-policy-actions class="ei-kyc-actions"></div><div data-history></div>`;
+      ${debtorName ? button("Clear debtor", "data-clear") + input("date", "Effective on", termsDate, "type=date required") : ""}</div><div data-effective></div><div data-policy-actions class="ei-kyc-actions"></div><div data-history></div>`);
     const selectScope = () => {
       debtorName = "";
       termsScope = { p_debtor: null, p_type: numberOrNull(panel.querySelector("[name=type]").value), p_region: numberOrNull(panel.querySelector("[name=region]").value) };

@@ -56,9 +56,9 @@ test("bill export restarts mixed snapshots and rejects duplicate IDs", async () 
 
 test("PWA serves new exact asset versions with old cache present", async () => {
   const page = "/shared/executive-mis-dashboard.html";
-  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-6", "/shared/js/executive-intelligence-model.js?ei-r8=3",
-    "/shared/js/ei-debtor-contract.js?kyc=2", "/shared/js/ei-debtor-workspace.js?kyc=6"];
-  const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-5", { value: "previous preview" }],
+  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-7", "/shared/js/executive-intelligence-model.js?ei-r8=3",
+    "/shared/js/ei-debtor-contract.js?kyc=2", "/shared/js/ei-debtor-workspace.js?kyc=7"];
+  const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-6", { value: "previous preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=3", { value: "previous preview" }],
     ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-2", { value: "prior modal preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=2", { value: "prior modal preview" }],["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-1", { value: "prior preview" }],
@@ -674,5 +674,50 @@ for (const engine of ["chromium", "webkit"]) {
     await command(page, "Fixture Debtor 14").first().click();
     await visibleDialog(page).getByLabel("State / UT", { exact: true }).waitFor();
     assert.match(await visibleDialog(page).getByLabel("State / UT", { exact: true }).locator("option:checked").innerText(), /Fixture OK state \(unavailable\)/);
+  });
+}
+
+for (const engine of ["chromium", "webkit"]) {
+  test(`${engine}: dropdowns keep the chosen control, never re-focus it, and Add record follows the icon convention`, { skip: !playwright }, async (t) => {
+    for (const width of [390, 1440]) {
+      const { page } = await scenario(t, "editor", "finance/debtor-kyc", width, engine);
+      // Programmatic focus() on a <select> reopens the native picker on WebKit and mobile Chromium; record every call.
+      await page.evaluate(() => {
+        window.selectFocus = [];
+        const original = HTMLElement.prototype.focus;
+        HTMLElement.prototype.focus = function (...args) { if (this.tagName === "SELECT") window.selectFocus.push(this.name); return original.apply(this, args); };
+      });
+      const choose = async (locator, value) => {
+        const handle = await locator.elementHandle();
+        await handle.evaluate((el) => { el.__survivor = "yes"; });
+        await locator.focus();
+        await locator.selectOption(value);
+        const state = await handle.evaluate((el) => ({ connected: el.isConnected, survivor: el.__survivor, active: document.activeElement === el }));
+        assert.deepEqual(state, { connected: true, survivor: "yes", active: true }, `${width}px ${engine}: ${await handle.evaluate((el) => el.name)} stays mounted and focused`);
+      };
+      await profile(page);
+      await choose(classField(page, "Region"), "2");
+      await choose(classField(page, "Godown"), "11");
+      await choose(classField(page, "State / UT"), "28");
+      await choose(classField(page, "District"), "21");
+      assert.equal(await classField(page, "Area").isEnabled(), true, "downstream options still update");
+      await choose(classField(page, "State / UT"), "29");
+      assert.equal(await classField(page, "District").inputValue(), "", "downstream reset still applies");
+      await page.keyboard.press("Escape");
+      await page.getByRole("checkbox", { name: "Select Fixture Debtor 2", exact: true }).check();
+      await command(page, "Bulk classification").click();
+      await choose(visibleDialog(page).getByLabel("Region", { exact: true }), "1");
+      assert.equal(await visibleDialog(page).getByLabel("State / UT", { exact: true }).inputValue(), "1");
+      await page.keyboard.press("Escape");
+      await kycTab(page, "Classification Masters").click();
+      const add = page.getByRole("button", { name: "Add record", exact: true });
+      const label = await add.evaluate((el) => ({ svg: !!el.querySelector("svg"), title: el.title, name: el.getAttribute("aria-label"), textShown: getComputedStyle(el.querySelector(".ei-ctl-text")).display !== "none", sameRow: el.parentElement.classList.contains("ei-kyc-toolbar") }));
+      assert.deepEqual(label, { svg: true, title: "Add record", name: "Add record", textShown: width > 640, sameRow: true });
+      await choose(page.getByLabel("Master", { exact: true }), "area");
+      assert.equal(await add.count(), 1, "Add record follows the area master");
+      await choose(page.getByLabel("Master", { exact: true }), "state");
+      assert.equal(await page.getByRole("button", { name: "Add record", exact: true }).count(), 0);
+      assert.deepEqual(await page.evaluate(() => window.selectFocus), [], "no programmatic select focus after a choice");
+    }
   });
 }

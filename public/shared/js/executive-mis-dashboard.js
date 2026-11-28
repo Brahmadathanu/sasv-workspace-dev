@@ -1,5 +1,5 @@
 import { CLASS_DIMENSIONS, KYC_ROUTE, INCOMPLETE_KYC_ROUTE, isKycRoute, roleAccess, classificationArgs, changeClassification, collectBillPages, debtorError } from "./ei-debtor-contract.js?kyc=2";
-import { mountDebtorWorkspace, classificationFields } from "./ei-debtor-workspace.js?kyc=6";
+import { mountDebtorWorkspace, classificationFields, swapFields } from "./ei-debtor-workspace.js?kyc=7";
 import { supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
@@ -3484,12 +3484,11 @@ async function showFinanceClassFields(focus) {
     if (!host.isConnected || !financeFilterDraft) return;
   }
   const draft = financeFilterDraft;
-  host.innerHTML = `<fieldset class="ei-kyc-grid"><legend>Debtor classification</legend>
+  swapFields(host, `<fieldset class="ei-kyc-grid"><legend>Debtor classification</legend>
     <label class="ei-field">Partition<select name="partition" aria-label="Partition">${["all", "classified", "unclassified"].map((key) =>
       `<option value="${key}" ${draft.partition === key ? "selected" : ""}>${key[0].toUpperCase() + key.slice(1)}</option>`).join("")}</select></label>
     ${classificationFields(escapeHtml, financeLookups, draft, { disabled: draft.partition === "unclassified", keepInactive: true })}
-    <button class="ei-ctl" type="button" data-act="finance-class-apply">Apply classification</button></fieldset>`;
-  if (focus) host.querySelector(`[name="${focus}"]`)?.focus();
+    <button class="ei-ctl" type="button" data-act="finance-class-apply">Apply classification</button></fieldset>`);
 }
 
 function applyFinanceClassification() {
