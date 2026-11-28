@@ -84,8 +84,17 @@ export const EI_DEBTOR_KYC_SERVER_BLOBS = Object.freeze({
   "supabase/tests/mis_g7/debtor_kyc/regression.sql": "c999e0cce4fab4c6b17d3fed68db92cb873eda51",
   "supabase/tests/mis_g7/debtor_kyc/run.sh": "9669980fb33b5b717620748f6920990e6ecb63ca"
 });
+export const EI_STATE_SORTING_BRANCH = "server/ei-r8-state-sorting";
+export const EI_STATE_SORTING_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261128153420_ei_r8_state_sorting.sql": "071a9c83af3cd377b29d5231572b2104deb89d9f",
+  "supabase/tests/mis_g7/debtor_kyc/regression.sql": "245e32c4e76f5059513064ea3592e10667e1c456",
+  "supabase/tests/mis_g7/debtor_kyc/run.sh": "869ac16a1aa6cd454fa90acb1083ad4020f2a296",
+  "supabase/tests/mis_g7/debtor_kyc/state_sorting.sql": "2ed2ecc3460d38331f66c77da8907d1f475df85f",
+  "supabase/tests/mis_g7/debtor_kyc/state_sorting_receipt.sql": "429ce0c423fae138ecd92edd644bb3994abfb75f",
+});
 export function eiServerApproved(path,branch,committedBlob,workingBlob) {
  const pins = branch === EI_DEBTOR_KYC_BRANCH ? EI_DEBTOR_KYC_SERVER_BLOBS
+   : branch === EI_STATE_SORTING_BRANCH ? EI_STATE_SORTING_SERVER_BLOBS
    : [EI_BRANCH,"fix/executive-intelligence-r1-server",EI_R8_BRANCH].includes(branch) ? EI_SERVER_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob===pins[path] && workingBlob===committedBlob;
 }

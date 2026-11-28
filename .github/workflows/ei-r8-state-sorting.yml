@@ -1,0 +1,35 @@
+name: EI R8 State and sorting
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ei-r8-state-sorting.yml'
+      - 'supabase/migrations/*_ei_r8_state_sorting.sql'
+      - 'supabase/tests/mis_g7/debtor_kyc/**'
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-and-protected-paths:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: PostgreSQL 17 debtor regression
+        run: bash supabase/tests/mis_g7/debtor_kyc/run.sh
+      - name: Pin the PR comparison base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git fetch --no-tags origin "+${BASE_SHA}:refs/remotes/origin/${GITHUB_BASE_REF}"
+      - name: Finance ageing and protected path checks
+        run: |
+          node --test scripts/mis-g7-reporting/finance-ageing-parity.test.mjs
+          node --test scripts/wp10-g2-safeguards/{source,phase1-registration,phase1-inventory}.test.mjs
+          node --test scripts/pec-protected-path-guard.test.mjs
+          node scripts/pec-erp-c1-static-smoke.mjs
+          node scripts/pec-r10-migration-hash-audit.mjs
