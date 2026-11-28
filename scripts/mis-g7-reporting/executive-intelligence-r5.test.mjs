@@ -223,7 +223,7 @@ test("Canonical controls: filter, then sort, then search — shared glyphs, one 
   for (const [lens, p] of [["finance", "finance"], ["inventory", "inventory"], ["finished-goods", "fg"]]) {
     const { page } = await open({ lens, width: 1280 }); await page.waitForSelector(`#${p}FilterBtn`);
     const order = await page.$$eval(`.${p}-toolbar > *`, (e) => e.map((x) => x.id || x.className.split(" ")[0]));
-    assert.deepEqual(order, [`${p}FilterWrapper`, `${p}-search-wrap`, ...(p === "finance" ? ["financeAgeBtn", "openDebtorKyc"] : [])], `${lens} order ${order}`);
+    assert.deepEqual(order, [`${p}FilterWrapper`, `${p}-search-wrap`, ...(p === "finance" ? ["financeAgeBtn", "financeExportBtn"] : [])], `${lens} order ${order}`);
     assert.equal(strip(await page.$eval(`#${p}FilterBtn svg`, (s) => s.outerHTML)), strip(iconHtml("filter", 16)), `${lens} uses the shared filter glyph`);
     assert.equal(strip(await page.$eval(`#${p}Search`, (i) => i.parentElement.querySelector(".ei-search-icon svg").outerHTML)).replace(/width="14" height="14"/, 'width="16" height="16"'), strip(iconHtml("search", 16)));
     const sz = await page.$eval(`#${p}FilterBtn`, (b) => [b.getBoundingClientRect().width, b.getBoundingClientRect().height]); assert.deepEqual(sz, [36, 36], lens);
