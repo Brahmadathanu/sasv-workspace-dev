@@ -2382,6 +2382,7 @@
       .ei-kyc-alias { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
       .ei-kyc-alias-name { flex: 1 1 140px; min-width: 0; }
       .ei-kyc-alias .ei-ctl { height: 28px; font-size: var(--ei-fs-xs); }
+      .ei-kyc-static { display: block; padding: 5px 0 0; color: var(--mis-text); font-size: var(--ei-fs-sm); font-weight: var(--sasv-fw-regular); }
       .ei-kyc-reason { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--ei-fs-sm); }
       .ei-kyc-scheme { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
       .ei-kyc-scheme-label { color: var(--mis-muted); font-size: var(--ei-fs-xs); font-weight: var(--sasv-fw-medium); }
@@ -2410,6 +2411,7 @@
       .ei-kyc-party input { margin-top: 1px; }
       .ei-kyc-party button:not(.ei-ctl) { white-space: normal; overflow-wrap: anywhere; }
       .ei-kyc-table td.num { font-variant-numeric: tabular-nums; }
+      .ei-kyc-register .ei-kyc-c-state { color: var(--mis-text-secondary); }
       .ei-kyc-table .ei-note { display: block; margin: 2px 0 0; }
       /* Status chips: the cell must grow with the chip (the shared table cell is one-line and clipped), so the border always has clearance. */
       .ei-kyc-dialog .ei-badge { display: inline-flex; align-items: center; box-sizing: border-box; max-width: 100%; min-height: 20px; padding: 2px 8px; font-size: var(--ei-fs-2xs); line-height: 1.25; white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
@@ -2431,7 +2433,6 @@
         .ei-kyc-dialog .modal-header { padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left)); }
         .ei-kyc-dialog .modal-content, .ei-kyc-dialog .fin-age-footer { padding: 8px max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
         .ei-kyc-grid, .ei-kyc-grid.ei-kyc-cls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-        .ei-kyc-grid.ei-kyc-cls > .ei-field:last-child:nth-child(odd) { grid-column: 1 / -1; }
         .ei-kyc-dialog .ei-field :is(input, select), .ei-kyc-dialog .ei-kyc-notes textarea { font-size: var(--ei-fs-sm); }
         .ei-kyc-dialog .ei-field :is(input, select) { min-height: 36px; }
         .ei-kyc-footer-aux { flex: 0 1 auto; }
@@ -2459,6 +2460,7 @@
         .ei-kyc-register .ei-kyc-party { grid-area: party; align-self: start; min-width: 0; font-weight: var(--sasv-fw-medium); }
         .ei-kyc-register .ei-kyc-party input { width: 18px; height: 18px; }
         .ei-kyc-register .ei-kyc-meta { grid-area: meta; margin: 0; font-size: var(--ei-fs-xs); line-height: 1.35; overflow-wrap: anywhere; }
+        .ei-kyc-register :is(td.ei-kyc-c-state, th.ei-kyc-h-state) { display: none; }
         .ei-kyc-register td.ei-kyc-c-status { grid-area: status; min-width: 0; }
         .ei-kyc-register td.ei-kyc-c-bills { grid-area: bills; text-align: right; white-space: nowrap; font-size: var(--ei-fs-xs); color: var(--mis-text-secondary); }
         .ei-kyc-register td.ei-kyc-c-amount { grid-area: amount; align-self: start; text-align: right; font-size: var(--ei-fs-md); font-weight: var(--sasv-fw-medium); white-space: nowrap; }
@@ -2607,6 +2609,6 @@
       </div>
     </div>
 
-    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-5"></script>
+    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-6"></script>
   </body>
 </html>

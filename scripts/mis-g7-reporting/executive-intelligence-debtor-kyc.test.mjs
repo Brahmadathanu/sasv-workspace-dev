@@ -19,8 +19,15 @@ test("classification paths and roles use independent, exact named arguments", ()
   assert.deepEqual(classificationArgs({ partition: "all" }), {});
   assert.deepEqual(classificationArgs({ partition: "classified", region_id: "1", type_id: "4" }), { p_partition: "classified", p_region_id: 1, p_type_id: 4 });
   assert.deepEqual(classificationArgs({ partition: "unclassified", region_id: "1" }), { p_partition: "unclassified" });
-  assert.deepEqual(changeClassification({ region_id: "1", godown_id: "2", district_id: "3", area_id: "4", type_id: "5" }, "godown_id", "6"),
-    { region_id: "1", godown_id: "6", district_id: null, area_id: null, type_id: "5" });
+  const full = { region_id: "1", godown_id: "2", state_id: "7", district_id: "3", area_id: "4", type_id: "5" };
+  assert.deepEqual(changeClassification(full, "godown_id", "6"), { ...full, godown_id: "6", district_id: null, area_id: null });
+  assert.deepEqual(changeClassification(full, "state_id", "8"), { ...full, state_id: "8", district_id: null, area_id: null });
+  assert.deepEqual(changeClassification(full, "region_id", "9"), { region_id: "9", godown_id: null, state_id: null, district_id: null, area_id: null, type_id: "5" });
+  assert.deepEqual(classificationArgs({ partition: "all", region_id: "2", state_id: "28" }), { p_region_id: 2, p_state_id: 28 });
+  const lookups = { regions: [{ id: 1, code: "IK" }, { id: 2, code: "OK" }], states: [{ id: 5, region_id: 1, state_name: "Kerala", is_active: true }, { id: 6, region_id: 2, is_active: true }] };
+  assert.equal(contract.changeClassification({}, "region_id", "1", lookups, true).state_id, 5);
+  assert.equal(contract.changeClassification({ state_id: 5 }, "region_id", "2", lookups, true).state_id, null);
+  assert.deepEqual(contract.classificationOptions({ ...lookups, districts: [{ id: 1, region_id: 2, state_id: 6, is_active: true }, { id: 2, region_id: 2, state_id: 9, is_active: true }], coverage: [{ godown_id: 3, district_id: 1, is_active: true }, { godown_id: 3, district_id: 2, is_active: true }] }, "district_id", { region_id: "2", godown_id: "3", state_id: "6" }).map((row) => row.id), [1]);
   const roles = [{ target: "role:ei-debtor-commercial", can_view: false, can_edit: true }];
   assert.deepEqual(roleAccess(roles, "role:ei-debtor-commercial"), { view: true, edit: true });
   assert.deepEqual(roleAccess(roles, "role:ei-debtor-kyc"), { view: false, edit: false });
@@ -49,9 +56,9 @@ test("bill export restarts mixed snapshots and rejects duplicate IDs", async () 
 
 test("PWA serves new exact asset versions with old cache present", async () => {
   const page = "/shared/executive-mis-dashboard.html";
-  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-5", "/shared/js/executive-intelligence-model.js?ei-r8=3",
-    "/shared/js/ei-debtor-contract.js?kyc=1", "/shared/js/ei-debtor-workspace.js?kyc=5"];
-  const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-4", { value: "previous preview" }],
+  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-6", "/shared/js/executive-intelligence-model.js?ei-r8=3",
+    "/shared/js/ei-debtor-contract.js?kyc=2", "/shared/js/ei-debtor-workspace.js?kyc=6"];
+  const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-5", { value: "previous preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=3", { value: "previous preview" }],
     ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-2", { value: "prior modal preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=2", { value: "prior modal preview" }],["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-1", { value: "prior preview" }],
@@ -242,10 +249,11 @@ for (const engine of ["chromium", "webkit"]) {
   });
 }
 
-async function scenario(t, mode, lens = "finance", width) {
+async function scenario(t, mode, lens = "finance", width, engine = "chromium") {
   const server = await startServer();
-  const browser = await playwright.chromium.launch();
-  t.after(async () => { await browser.close(); server.server.close(); });
+  let browser;
+  t.after(async () => { await browser?.close(); server.server.close(); });
+  browser = await playwright[engine].launch();
   const instance = await openDashboard(browser, server.base, { lens, width, init: fixtureInit(mode), permission: mode === "unauthorized" ? "denied" : "granted" });
   instance.page.setDefaultTimeout(8000);
   return instance;
@@ -305,7 +313,7 @@ test("KYC lifecycle, stale revisions, alias conflicts, bulk preview, audits and 
   const { page } = await scenario(t, "editor", "finance/debtor-kyc");
   await profile(page);
   let modal = visibleDialog(page);
-  const sections = { "Business and contact": ["Business name", "Contact person", "Phone", "Alternate phone", "Email"], Address: ["Address line 1", "Address line 2", "Postal code", "Locality", "State", "Country"], "GSTIN and verification": ["GSTIN", "Verification status"], Classification: ["Region", "Godown", "District", "Area", "Debtor type"] };
+  const sections = { "Business and contact": ["Business name", "Contact person", "Phone", "Alternate phone", "Email"], Address: ["Address line 1", "Address line 2", "Postal code", "Locality", "State", "Country"], "GSTIN and verification": ["GSTIN", "Verification status"], Classification: ["Region", "Godown", "State / UT", "District", "Area", "Debtor type"] };
   for (const [group, labels] of Object.entries(sections)) {
     for (const label of labels) assert.equal(await modal.getByRole("group", { name: group, exact: true }).getByLabel(label, { exact: true }).count(), 1, `${group}: ${label}`);
   }
@@ -522,3 +530,149 @@ test("Admin Console discovers both registry roles and submits canonical view and
     srv.server.close();
   }
 });
+
+const classField = (page, label) => visibleDialog(page).getByLabel(label, { exact: true });
+const optionValues = (locator) => locator.locator("option").evaluateAll((items) => items.map((item) => item.value).filter(Boolean));
+
+for (const engine of ["chromium", "webkit"]) {
+  test(`${engine}: State cascade, IK Kerala, OK State-only drafts, invalid hierarchy and audit`, { skip: !playwright }, async (t) => {
+    const { page } = await scenario(t, "editor", "finance/debtor-kyc", 390, engine);
+    await profile(page);
+    await classField(page, "Region").selectOption("1");
+    assert.equal(await classField(page, "State / UT").inputValue(), "1");
+    assert.equal(await classField(page, "State / UT").isDisabled(), true);
+    await classField(page, "Godown").selectOption("10");
+    assert.deepEqual(await optionValues(classField(page, "District")), ["20"]);
+    await classField(page, "Region").selectOption("2");
+    assert.equal(await classField(page, "State / UT").isEnabled(), true);
+    assert.equal(await classField(page, "State / UT").inputValue(), "");
+    assert.equal(await classField(page, "Godown").inputValue(), "");
+    assert.deepEqual(await optionValues(classField(page, "State / UT")), ["28", "29"]);
+    assert.equal(await classField(page, "District").isDisabled(), true);
+    await classField(page, "Godown").selectOption("11");
+    await classField(page, "State / UT").selectOption("28");
+    assert.deepEqual(await optionValues(classField(page, "District")), ["21"]);
+    await classField(page, "District").selectOption("21");
+    await classField(page, "Area").selectOption("31");
+    await classField(page, "State / UT").selectOption("29");
+    assert.equal(await classField(page, "District").inputValue(), "");
+    assert.equal(await classField(page, "Area").inputValue(), "");
+    assert.equal(await classField(page, "Godown").inputValue(), "11", "godown is independent of State");
+    await fillReason(page);
+    await visibleDialog(page).getByRole("button", { name: "Save draft" }).click();
+    await page.getByText("Profile saved.").waitFor();
+    assert.deepEqual((await last(page, "ei_debtor_save")).p_class, { region_id: 2, godown_id: 11, state_id: 29, district_id: null, area_id: null, type_id: null });
+    await profile(page);
+    assert.equal(await classField(page, "State / UT").inputValue(), "29");
+    await fillReason(page);
+    await visibleDialog(page).getByRole("button", { name: "Activate", exact: true }).click();
+    await visibleDialog(page).getByText(/violate a classification/).waitFor();
+    await classField(page, "State / UT").selectOption("28");
+    await classField(page, "District").selectOption("21");
+    await classField(page, "Area").selectOption("31");
+    await classField(page, "Debtor type").selectOption("40");
+    await setHandler(page, "ei_debtor_save", () => ({ data: null, error: { code: "23514" } }));
+    await visibleDialog(page).getByRole("button", { name: "Activate", exact: true }).click();
+    await visibleDialog(page).getByText(/Region, Godown, State, District and Area hierarchy/).waitFor();
+    assert.deepEqual((await last(page, "ei_debtor_save")).p_class, { region_id: 2, godown_id: 11, state_id: 28, district_id: 21, area_id: 31, type_id: 40 });
+  });
+
+  test(`${engine}: State is filterable and carried through Finance ageing, drill-down and export`, { skip: !playwright }, async (t) => {
+    const { page } = await scenario(t, "editor", "finance", undefined, engine);
+    await page.locator("#financeFilterBtn").click();
+    const host = page.locator("#financeClassFields");
+    await host.getByLabel("Region", { exact: true }).selectOption("2");
+    await host.getByLabel("Godown", { exact: true }).selectOption("11");
+    await host.getByLabel("State / UT", { exact: true }).selectOption("28");
+    await command(page, "Apply classification").click();
+    await page.getByText("Filtered receivables", { exact: true }).waitFor();
+    const summary = await last(page, "get_mis_finance_ageing_summary");
+    assert.equal(summary.p_state_id, 28);
+    const party = await last(page, "get_mis_finance_party_page");
+    assert.deepEqual([party.p_region_id, party.p_godown_id, party.p_state_id], [2, 11, 28]);
+    await page.locator("#financePartyTableWrap tbody tr").first().click();
+    await page.locator("#financeBillTotals").getByText(/502 bills/).waitFor();
+    assert.equal((await last(page, "get_mis_finance_bill_page")).p_state_id, 28);
+    const download = page.waitForEvent("download");
+    await page.locator("#financeBillExport").click();
+    await download;
+    assert.equal((await calls(page, "get_mis_finance_bill_page")).filter(({ args }) => args.p_limit === 500).every(({ args }) => args.p_state_id === 28 && args.p_region_id === 2), true);
+  });
+
+  test(`${engine}: Debtor KYC drawer filters State and applies global server sorting across pages`, { skip: !playwright }, async (t) => {
+    const { page } = await scenario(t, "editor", "finance/debtor-kyc", 1440, engine);
+    const modal = page.getByRole("dialog", { name: "Debtor KYC", exact: true });
+    await modal.locator("tbody tr").first().waitFor();
+    assert.deepEqual((await calls(page, "ei_debtor_register_page"))[0].args, { p_search: "", p_limit: 50, p_offset: 0 });
+    const register = modal.locator("#debtorPanel");
+    const names = () => modal.locator("tbody tr .ei-kyc-name, tbody tr .ei-kyc-party").evaluateAll((items) => items.map((item) => item.textContent.trim()));
+    const rows = async () => modal.locator("tbody tr").count();
+    await register.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await modal.locator("tbody tr").nth(50).waitFor();
+    await modal.getByRole("button", { name: "Filters", exact: true }).click();
+    const drawer = modal.getByRole("dialog", { name: "Debtor register filters" });
+    await drawer.getByLabel("Sort by").selectOption("name_desc");
+    await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_debtor_register_page" && c.args.p_sort === "name_desc" && c.args.p_offset === 0));
+    assert.equal(await rows(), 50, "paging restarts and earlier rows are discarded");
+    assert.match((await names())[0], /^Fixture Unmapped/);
+    assert.match((await names())[1], /Fixture Debtor 9$/);
+    await register.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await modal.locator("tbody tr").nth(50).waitFor();
+    const sorted = (await calls(page, "ei_debtor_register_page")).filter(({ args }) => args.p_sort === "name_desc");
+    assert.deepEqual(sorted.map(({ args }) => args.p_offset), [0, 50]);
+    assert.equal(sorted.every(({ args }) => args.p_search === "" && args.p_limit === 50), true);
+    await drawer.getByLabel("Sort by").selectOption("balance_desc");
+    await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_debtor_register_page" && c.args.p_sort === "balance_desc"));
+    await modal.locator("tbody tr").first().getByText("Fixture Debtor 1", { exact: true }).waitFor();
+    await drawer.getByLabel("Sort by").selectOption("balance_asc");
+    await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_debtor_register_page" && c.args.p_sort === "balance_asc"));
+    await modal.locator("tbody tr").first().getByText("Fixture Debtor 55", { exact: true }).waitFor();
+    await drawer.getByLabel("Scope").selectOption("outstanding");
+    await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "get_mis_finance_party_page" && c.args.p_sort === "balance_asc" && c.args.p_group_filter === "receivables"));
+    await page.waitForFunction(() => document.querySelector("#debtorPanel tbody tr")?.textContent.includes("Fixture Unmapped"));
+    await drawer.getByLabel("Sort by").selectOption("balance_desc");
+    await modal.locator("tbody tr").first().getByText("Fixture Debtor 1", { exact: true }).waitFor();
+    await drawer.getByLabel("Region", { exact: true }).selectOption("2");
+    await drawer.getByLabel("Godown", { exact: true }).selectOption("11");
+    await drawer.getByLabel("State / UT", { exact: true }).selectOption("28");
+    await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "get_mis_finance_party_page" && c.args.p_state_id === 28));
+    const filtered = await last(page, "get_mis_finance_party_page");
+    assert.deepEqual([filtered.p_region_id, filtered.p_godown_id, filtered.p_state_id, filtered.p_sort], [2, 11, 28, "balance_desc"]);
+    await page.waitForFunction(() => document.querySelectorAll("#debtorPanel tbody tr").length === 7);
+    assert.equal(await modal.locator("tbody tr .ei-kyc-c-state").first().innerText(), "Fixture OK state");
+    await drawer.getByLabel("Classification", { exact: true }).selectOption("unclassified");
+    await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "get_mis_finance_party_page" && c.args.p_partition === "unclassified" && !("p_state_id" in c.args)));
+  });
+
+  test(`${engine}: State master toggles under revision, Kerala is protected and historical labels remain`, { skip: !playwright }, async (t) => {
+    const { page } = await scenario(t, "editor", "finance/debtor-kyc", 1440, engine);
+    await kycTab(page, "Classification Masters").click();
+    await page.getByLabel("Master", { exact: true }).selectOption("state");
+    assert.equal(await command(page, "Add record").count(), 0);
+    const kerala = page.locator("tbody tr", { hasText: "Kerala" });
+    await kerala.getByRole("button", { name: "Edit" }).click();
+    assert.deepEqual(await optionValues(visibleDialog(page).getByLabel("Status")), ["true"]);
+    await page.keyboard.press("Escape");
+    await page.locator("tbody tr", { hasText: "Fixture OK state" }).getByRole("button", { name: "Edit" }).click();
+    await visibleDialog(page).getByLabel("Status").selectOption("false");
+    await fillReason(page, "Retire state");
+    await visibleDialog(page).getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByText("Master record saved.").waitFor();
+    assert.deepEqual((await last(page, "ei_debtor_master_set")), { p_kind: "state", p_id: 28, p_godown_id: null, p_revision: 1, p_data: { is_active: false }, p_reason: "Retire state" });
+    await page.locator("tbody tr", { hasText: "Fixture OK state" }).getByRole("button", { name: "Audit history" }).click();
+    await visibleDialog(page).getByText(/Retire state/).waitFor({ state: "attached" });
+    assert.equal((await last(page, "ei_debtor_audit_page")).p_entity, "ei_debtor_state");
+    await page.keyboard.press("Escape");
+    await setHandler(page, "ei_debtor_master_set", () => ({ data: null, error: { code: "23514" } }));
+    await page.locator("tbody tr", { hasText: "Fixture OK territory" }).getByRole("button", { name: "Edit" }).click();
+    await visibleDialog(page).getByLabel("Status").selectOption("false");
+    await fillReason(page);
+    await visibleDialog(page).getByRole("button", { name: "Save", exact: true }).click();
+    await visibleDialog(page).locator("[data-form-error]").getByText(/Kerala cannot be deactivated/).waitFor();
+    await page.keyboard.press("Escape");
+    await kycTab(page, "Debtor Register").click();
+    await command(page, "Fixture Debtor 14").first().click();
+    await visibleDialog(page).getByLabel("State / UT", { exact: true }).waitFor();
+    assert.match(await visibleDialog(page).getByLabel("State / UT", { exact: true }).locator("option:checked").innerText(), /Fixture OK state \(unavailable\)/);
+  });
+}

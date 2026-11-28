@@ -1,4 +1,4 @@
-import { CLASS_DIMENSIONS, classificationArgs, classificationOptions, changeClassification, debtorError } from "./ei-debtor-contract.js?kyc=1";
+import { CLASS_DIMENSIONS, SORTS, classificationArgs, classificationOptions, changeClassification, fixedState, withFixedState, debtorError } from "./ei-debtor-contract.js?kyc=2";
 
 const PROFILE = {
   business_name: "Business name", contact_person: "Contact person", phone: "Phone", alternate_phone: "Alternate phone",
@@ -6,13 +6,14 @@ const PROFILE = {
   postal_code: "Postal code", state_name: "State", country_name: "Country", gstin: "GSTIN", notes: "Notes",
 };
 const MASTER = {
-  district: { label: "Districts", list: "districts", fields: { state_name: "State", district_name: "District name" } },
+  state: { label: "States / Union Territories", list: "states", fields: {} },
+  district: { label: "Districts", list: "districts", fields: { district_name: "District name" } },
   coverage: { label: "Godown–district coverage", list: "coverage", fields: {} },
   area: { label: "Areas", list: "areas", fields: { area_name: "Area name" } },
   type: { label: "Debtor types", list: "types", fields: { code: "Code", name: "Name", definition: "Definition" } },
 };
 const DEBTOR_AUDIT = { ei_debtor: "Identity", ei_debtor_alias: "Aliases", ei_debtor_classification: "Classification", ei_debtor_kyc: "KYC profile" };
-const MASTER_AUDIT = { district: "ei_debtor_district", coverage: "ei_debtor_godown_district", area: "ei_debtor_area", type: "ei_debtor_type" };
+const MASTER_AUDIT = { state: "ei_debtor_state", district: "ei_debtor_district", coverage: "ei_debtor_godown_district", area: "ei_debtor_area", type: "ei_debtor_type" };
 const STATUSES = ["ACTIVE", "DRAFT", "INACTIVE", "INVALID", "UNMAPPED"];
 const statusLabel = (status) => STATUSES.includes(status) || ["UNVERIFIED", "VERIFIED", "REVIEW"].includes(status) ? status[0] + status.slice(1).toLowerCase() : "—";
 const registerStatus = (status) => ({ DRAFT: "Missing / draft KYC", INVALID: "Invalid classification", UNMAPPED: "Unmapped ledger" })[status] || statusLabel(status);
@@ -22,13 +23,15 @@ const today = () => {
   return ["year", "month", "day"].map((key) => parts.find((part) => part.type === key).value).join("-");
 };
 
-export function classificationFields(esc, lookups, values, { disabled = false, keepInactive = false } = {}) {
+export function classificationFields(esc, lookups, values, { disabled = false, keepInactive = false, lockState = false } = {}) {
+  const kerala = lockState ? fixedState(lookups, values) : null;
   return CLASS_DIMENSIONS.map(([key, label, list, name]) => {
     const choices = classificationOptions(lookups, key, values);
+    const locked = key === "state_id" && !!kerala;
     const current = values[key];
     const missing = keepInactive && current && !choices.some((row) => String(row.id) === String(current));
     const old = missing && lookups?.[list]?.find((row) => String(row.id) === String(current));
-    return `<label class="ei-field">${label}<select name="${key}" aria-label="${esc(label)}" ${disabled || (!choices.length && !missing) ? "disabled" : ""}>
+    return `<label class="ei-field">${label}<select name="${key}" aria-label="${esc(label)}" ${disabled || locked || (!choices.length && !missing) ? "disabled" : ""} ${locked ? 'title="Kerala is fixed for IK"' : ""}>
       <option value="">${keepInactive ? "Not set" : "Any"}</option>
       ${missing ? `<option value="${esc(current)}" selected>${esc(old?.[name] || current)} (unavailable)</option>` : ""}
       ${choices.map((row) => `<option value="${esc(row.id)}" ${String(row.id) === String(current) ? "selected" : ""}>${esc(row[name])}</option>`).join("")}
@@ -44,6 +47,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
   let filters = { partition };
   let search = "";
   let lifecycle = "";
+  let sort = ""; // "" keeps each scope's server default; a chosen value is sent on every page request
   let masterKind = "district";
   let selected = new Map();
   let termsScope = { p_debtor: null, p_type: null, p_region: null };
@@ -92,10 +96,12 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
   const reason = () => input("reason", "Reason", "", 'required maxlength=2000 placeholder="Recorded in audit history"', "ei-span-2");
   const sec = (title, inner, { tag = "", note = "", cls = "", aria = title } = {}) => `<section class="ei-kyc-sec ${cls}" ${aria ? `role="group" aria-label="${esc(aria)}"` : ""}><header class="ei-kyc-sec-head"><h4 class="ei-kyc-sec-title">${esc(title)}</h4>${tag ? `<span class="ei-kyc-tag ${tag === "Required" ? "is-required" : ""}">${tag}</span>` : ""}</header>${note ? `<p class="ei-note ei-kyc-sec-note">${note}</p>` : ""}${inner}</section>`;
   const classKeys = CLASS_DIMENSIONS.map(([key]) => key);
-  const classChanged = (event, next, update) => {
+  // State is omitted when empty: the server derives it for IK and districts, and treats omission as "no State intent" in an unbound OK draft.
+  const classPayload = (values) => Object.fromEntries(classKeys.map((key) => [key, numberOrNull(values[key])]).filter(([key, value]) => key !== "state_id" || value !== null));
+  const classChanged = (event, next, update, fix = true) => {
     if (!classKeys.includes(event.target.name)) return;
     const key = event.target.name;
-    update(changeClassification(next, key, event.target.value));
+    update(changeClassification(next, key, event.target.value, lookups, fix));
     event.currentTarget.querySelector(`[name="${key}"]`)?.focus();
   };
 
@@ -195,10 +201,18 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     return el;
   }
 
+  // Completed classifications resolve State through the audited district; drafts saved before a district carry draft_state_id.
+  function auditState(row) {
+    const record = row.new_record || row.old_record;
+    if (row.entity_name !== "ei_debtor_classification" || !record) return "";
+    const stateId = record.state_id ?? record.draft_state_id ?? lookups?.districts?.find((item) => String(item.id) === String(record.district_id))?.state_id;
+    return stateId ? `<dt>State / UT</dt><dd>${esc(nameFor("states", stateId, "state_name"))}</dd>` : "";
+  }
+
   function audit(entity, id, title = "Audit history") {
     const { el, body } = dialog(title);
     const stop = paged(body, (offset) => read("ei_debtor_audit_page", { p_entity: entity, p_id: id, p_limit: 50, p_offset: offset }), (results, rows) => {
-      results.insertAdjacentHTML("beforeend", rows.map((row) => `<details class="finance-modal-note fin-about ei-kyc-card"><summary>${esc(row.event_at)} · ${esc(row.operation)} · ${esc(row.reason)}</summary><dl><dt>Actor</dt><dd>${esc(row.actor_user_id)}</dd><dt>Previous</dt><dd><pre>${esc(JSON.stringify(row.old_record, null, 2))}</pre></dd><dt>Current</dt><dd><pre>${esc(JSON.stringify(row.new_record, null, 2))}</pre></dd></dl></details>`).join(""));
+      results.insertAdjacentHTML("beforeend", rows.map((row) => `<details class="finance-modal-note fin-about ei-kyc-card"><summary>${esc(row.event_at)} · ${esc(row.operation)} · ${esc(row.reason)}</summary><dl><dt>Actor</dt><dd>${esc(row.actor_user_id)}</dd>${auditState(row)}<dt>Previous</dt><dd><pre>${esc(JSON.stringify(row.old_record, null, 2))}</pre></dd><dt>Current</dt><dd><pre>${esc(JSON.stringify(row.new_record, null, 2))}</pre></dd></dl></details>`).join(""));
     });
     el.addEventListener("close", stop, { once: true });
   }
@@ -216,7 +230,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     const reload = loadInto(body, () => read("ei_debtor_profile", { p_id: id }), (data) => {
       if (!data) { body.textContent = "Debtor profile unavailable."; return; }
       const profile = data.profile || {};
-      let values = { ...data.classification };
+      let values = withFixedState(lookups, { ...data.classification });
       const initial = { ...values };
       const aliasHtml = (data.aliases || []).map((alias, index) => `<li class="ei-kyc-alias"><span class="ei-kyc-alias-name">${esc(alias.source_name)}</span>${badge(alias.is_primary ? "Primary" : alias.is_active ? "Active" : "Inactive", !alias.is_primary && !alias.is_active)}${kyc.edit && !alias.is_primary ? button(alias.is_active ? "Inactivate alias" : "Reactivate alias", `data-alias="${index}"`) : ""}</li>`).join("");
       const lifecycleLabel = data.status === "DRAFT"
@@ -233,13 +247,13 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
       const ro = kyc.edit ? "" : "readonly";
       const field = (key, span = "") => input(key, PROFILE[key], profile[key], `${attributes[key] || ""} ${ro}`, span);
       const fields = `${state}
-        ${sec("Classification", `<div class="ei-kyc-grid ei-kyc-cls" data-class>${classificationFields(esc, lookups, values, { keepInactive: true, disabled: !kyc.edit })}</div>`, { tag: "Required", note: "All five dimensions are required to activate. A draft may stay incomplete.", cls: "ei-kyc-required" })}
+        ${sec("Classification", `<div class="ei-kyc-grid ei-kyc-cls" data-class>${classificationFields(esc, lookups, values, { keepInactive: true, disabled: !kyc.edit, lockState: true })}</div>`, { tag: "Required", note: "Region, Godown, State, District and Area are required to activate. IK selects Kerala automatically; an OK draft may keep a State only.", cls: "ei-kyc-required" })}
         ${sec("Business and contact", `<div class="ei-kyc-grid">${field("business_name", "ei-span-2")}${field("contact_person", "ei-span-2")}${field("phone")}${field("alternate_phone")}${field("email", "ei-span-2")}</div>`, { tag: "Optional" })}
         ${sec("Address", `<div class="ei-kyc-grid">${field("address_line_1", "ei-span-2")}${field("address_line_2", "ei-span-2")}${field("locality")}${field("postal_code")}${field("state_name")}${field("country_name")}</div>`, { tag: "Optional" })}
         ${sec("GSTIN and verification", `<div class="ei-kyc-grid">${field("gstin", "ei-span-2")}${select("verification_status", "Verification status", verification, profile.verification_status || "UNVERIFIED", "", !kyc.edit, "ei-span-2")}</div>`, { tag: "Optional" })}
         ${sec(kyc.edit ? "Notes and change reason" : "Notes", `<div class="ei-kyc-grid"><label class="ei-field ei-kyc-notes ei-span-all">Notes<textarea name="notes" rows="2" ${ro}>${esc(profile.notes || "")}</textarea></label>${kyc.edit ? reason() : ""}</div>`, { tag: kyc.edit ? "" : "Optional", aria: "" })}`;
       const save = async (payload, action) => {
-        const p_class = Object.fromEntries(classKeys.map((key) => [key, numberOrNull(values[key])]));
+        const p_class = classPayload(values);
         const classPatch = classKeys.some((key) => numberOrNull(initial[key]) !== p_class[key]) ? p_class : null;
         const p_profile = Object.fromEntries(Object.keys(PROFILE).map((key) => [key, payload[key]?.trim() || null]));
         p_profile.verification_status = payload.verification_status;
@@ -259,7 +273,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
       const classHost = body.querySelector("[data-class]");
       classHost.onchange = (event) => classChanged(event, values, (next) => {
         values = next;
-        classHost.innerHTML = classificationFields(esc, lookups, values, { keepInactive: true });
+        classHost.innerHTML = classificationFields(esc, lookups, values, { keepInactive: true, lockState: true });
       });
       body.querySelectorAll("[data-audit]").forEach((item) => { item.onclick = () => audit(item.dataset.audit, id); });
       const alias = (existing) => {
@@ -299,12 +313,12 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     let assignment = {};
     let action = "ACTIVATE";
     const setup = form(body, `<p class="ei-kyc-lead"><strong>${entries.length}</strong> ${entries.length === 1 ? "debtor" : "debtors"} selected.</p>
-      ${sec("Classification to apply", `<div class="ei-kyc-grid ei-kyc-cls" data-class>${classificationFields(esc, lookups, assignment)}</div>`, { tag: "Required", note: "Activation needs all five dimensions.", cls: "ei-kyc-required" })}
+      ${sec("Classification to apply", `<div class="ei-kyc-grid ei-kyc-cls" data-class>${classificationFields(esc, lookups, assignment, { lockState: true })}</div>`, { tag: "Required", note: "Activation needs Region, Godown, State, District, Area and Debtor type. IK selects Kerala automatically.", cls: "ei-kyc-required" })}
       ${sec("Lifecycle and reason", `<div class="ei-kyc-grid">${select("action", "Lifecycle action", [["ACTIVATE", "Activate"], ["SAVE", "Save classification"]], action, "", false, "ei-span-2")}${reason()}</div>`)}`, [["preview", "Preview"]], async (payload) => {
       action = payload.action;
-      const p_class = Object.fromEntries(classKeys.map((key) => [key, numberOrNull(assignment[key])]));
+      const p_class = classPayload(assignment);
       if (action === "ACTIVATE" && classKeys.some((key) => p_class[key] === null)) {
-        setup.querySelector("[data-form-error]").textContent = "Select all five dimensions to activate."; return;
+        setup.querySelector("[data-form-error]").textContent = "Select all six classification fields to activate."; return;
       }
       const profiles = await Promise.allSettled(entries.map((row) => read("ei_debtor_profile", { p_id: row.debtor_id })));
       const scope = CLASS_DIMENSIONS.map(([key, title, list, name]) => `<div><dt>${title}</dt><dd>${esc(nameFor(list, p_class[key], name))}</dd></div>`).join("");
@@ -332,7 +346,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     });
     const classHost = setup.querySelector("[data-class]");
     classHost.onchange = (event) => classChanged(event, assignment, (next) => {
-      assignment = next; classHost.innerHTML = classificationFields(esc, lookups, assignment);
+      assignment = next; classHost.innerHTML = classificationFields(esc, lookups, assignment, { lockState: true });
     });
   }
 
@@ -343,12 +357,19 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     return container.querySelector("tbody");
   }
 
+  function orderNote(outstanding) {
+    const key = sort || (outstanding ? "balance_desc" : "name_asc");
+    if (key.startsWith("balance")) return `Ordered by outstanding balance, ${key === "balance_desc" ? "highest" : "lowest"} first.`;
+    return key === "name_desc" ? "Ordered by debtor name, Z–A." : "Ordered by debtor name.";
+  }
+
   function registerFilters() {
     return `<div class="ei-kyc-grid">
       ${kyc.view ? select("registerMode", "Scope", [["history", "Current and historical"], ["outstanding", "Current outstanding"]], registerMode, "") : ""}
-      ${registerMode === "outstanding" ? select("partition", "Classification", [["all", "All"], ["classified", "Classified"], ["unclassified", "Unclassified"]], filters.partition, "") : ""}
+      ${select("sort", "Sort by", SORTS, sort || (registerMode === "outstanding" ? "balance_desc" : "name_asc"), "")}
+      ${select("partition", "Classification", [["all", "All"], ["classified", "Classified"], ["unclassified", "Unclassified"]], filters.partition, "")}
       ${select("lifecycle", "Status", STATUSES.map((value) => [value, registerStatus(value)]), lifecycle, "All statuses")}
-      ${registerMode === "outstanding" ? classificationFields(esc, lookups, filters, { disabled: filters.partition === "unclassified" }) : ""}
+      ${classificationFields(esc, lookups, filters, { disabled: filters.partition === "unclassified" })}
     </div>`;
   }
 
@@ -377,24 +398,27 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
       panel.scrollTop = 0;
       const outstanding = registerMode === "outstanding";
       const load = async (offset) => {
-        if (!outstanding) return read("ei_debtor_register_page", { p_search: search, p_limit: 50, p_offset: offset });
-        const rows = await read("get_mis_finance_party_page", { p_search: search, p_group_filter: "receivables", p_limit: 50, p_offset: offset, ...classificationArgs(filters) });
+        const order = sort ? { p_sort: sort } : {};
+        if (!outstanding) return read("ei_debtor_register_page", { p_search: search, p_limit: 50, p_offset: offset, ...order, ...classificationArgs(filters) });
+        const rows = await read("get_mis_finance_party_page", { p_search: search, p_group_filter: "receivables", p_limit: 50, p_offset: offset, ...order, ...classificationArgs(filters) });
         return { total_rows: rows[0]?.total_rows ?? offset, rows: rows.map((row) => ({ ...row, ledger_name: row.party_name, signed_amount: row.signed_outstanding_tally_value })) };
       };
-      const hint = `<p class="ei-note ei-kyc-register-note">${outstanding ? "Ordered by outstanding balance, highest first." : "Ordered by debtor name."}
+      const hint = `<p class="ei-note ei-kyc-register-note">${orderNote(outstanding)}
         ${kyc.view ? "Select a debtor to open their KYC profile." : "KYC profile details require the Debtor KYC role."}</p>`;
       cleanup = paged(panel, load, (container, rows) => {
         if (!rows.length) return;
-        if (!container.firstElementChild) container.innerHTML = '<table class="finance-table ei-kyc-table ei-kyc-register"><thead><tr><th scope="col">Debtor</th><th scope="col">Status</th><th scope="col" class="num">Bills</th><th scope="col" class="num">Signed outstanding</th></tr></thead><tbody></tbody></table>';
+        if (!container.firstElementChild) container.innerHTML = '<table class="finance-table ei-kyc-table ei-kyc-register"><thead><tr><th scope="col">Debtor</th><th scope="col" class="ei-kyc-h-state">State / UT</th><th scope="col">Status</th><th scope="col" class="num">Bills</th><th scope="col" class="num">Signed outstanding</th></tr></thead><tbody></tbody></table>';
         const table = container.querySelector("tbody");
         for (const row of rows) {
           const tr = document.createElement("tr");
           const name = esc(row.ledger_name);
-          const classification = outstanding ? classNames(row) : "";
+          const classification = classNames(row);
+          const stateLabel = row.state_name || (row.state_id ? nameFor("states", row.state_id, "state_name") : "");
           const canOpen = kyc.view && row.debtor_id;
           const open = canOpen ? `<button type="button" class="ei-text-link" data-profile aria-haspopup="dialog" title="Open KYC profile"><span class="ei-kyc-name">${name}</span>${glyph("chevron-right", 14)}</button>`
             : kyc.edit ? `${name} ${button("Register", "data-register")}` : name;
           tr.innerHTML = `<td class="ei-kyc-c-party"><div class="ei-kyc-party">${kyc.edit && row.debtor_id ? `<input type="checkbox" aria-label="Select ${name}" ${selected.has(row.debtor_id) ? "checked" : ""}>` : ""}${open}</div>${classification ? `<small class="ei-cell-sub ei-kyc-meta">${esc(classification)}</small>` : ""}</td>
+            <td class="ei-kyc-c-state">${esc(stateLabel || "—")}</td>
             <td class="ei-kyc-c-status">${badge(registerStatus(row.kyc_status), ["DRAFT", "INVALID", "UNMAPPED"].includes(row.kyc_status))}</td>
             <td class="num ei-kyc-c-bills" data-label="Bills">${esc(row.bill_count)}</td><td class="num ei-kyc-c-amount" data-label="Signed outstanding">${esc(money(row.signed_amount))}</td>`;
           const check = tr.querySelector("input");
@@ -457,7 +481,8 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
       if (name === "registerMode") registerMode = value;
       else if (name === "lifecycle") lifecycle = value;
       else if (name === "partition") filters = value === "unclassified" ? { partition: value } : { ...filters, partition: value };
-      else filters = changeClassification(filters, name, value);
+      else if (name === "sort") sort = value;
+      else filters = changeClassification(filters, name, value, lookups, false);
       search = searchInput.value.trim();
       filterDrawer.querySelector("[data-fields]").innerHTML = registerFilters();
       filterDrawer.querySelector(`[name="${name}"]`)?.focus();
@@ -465,7 +490,7 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
       draw();
     };
     const markFilters = () => filterDrawer.parentElement.firstElementChild.classList.toggle("finance-filter-btn--active",
-      Boolean(lifecycle || Object.keys(classificationArgs(filters)).length || (kyc.view && registerMode === "outstanding")));
+      Boolean(lifecycle || sort || Object.keys(classificationArgs(filters)).length || (kyc.view && registerMode === "outstanding")));
     markFilters();
     if (bulkButton) bulkButton.onclick = bulk;
     syncSelection();
@@ -476,14 +501,21 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     const { el, body } = dialog(row ? "Edit master record" : "Add master record");
     const definition = MASTER[kind];
     const active = !row || row.is_active;
-    const parents = kind === "district" ? [["region_id", "Region", "regions", "name"]] : kind === "area" ? [["district_id", "District", "districts", "district_name"]] : kind === "coverage" ? [["godown_id", "Godown", "godowns", "name"], ["district_id", "District", "districts", "district_name"]] : [];
-    const fields = parents.map(([key, label, list, name]) => select(key, label, choices(list, name, !!row), row?.[key], "Select…", !!row)).join("") +
+    const parents = kind === "district" ? [["region_id", "Region", "regions", "name"], ["state_id", "State / UT", "states", "state_name"]] : kind === "area" ? [["district_id", "District", "districts", "district_name"]] : kind === "coverage" ? [["godown_id", "Godown", "godowns", "name"], ["district_id", "District", "districts", "district_name"]] : [];
+    const stateChoices = (lookups.states || []).filter((item) => item.is_active !== false || (row && row.state_id === item.id)).map((item) => [item.id, `${item.state_name} (${nameFor("regions", item.region_id, "name")})`]);
+    const kerala = kind === "state" && row?.state_name === "Kerala";
+    const stateFacts = kind === "state" ? `<div class="ei-field ei-span-2">State / UT<span class="ei-kyc-static">${esc(row.state_name)} · ${row.state_kind === "UNION_TERRITORY" ? "Union Territory" : "State"} · ${esc(nameFor("regions", row.region_id, "name"))}</span></div>` : "";
+    const fields = stateFacts + parents.map(([key, label, list, name]) => select(key, label, key === "state_id" ? stateChoices : choices(list, name, !!row), row?.[key], "Select…", !!row)).join("") +
       Object.entries(definition.fields).map(([key, label]) => input(key, label, row?.[key], row && key === "code" ? "readonly" : key === "code" ? 'required pattern="[A-Z][A-Z0-9_]*"' : "required")).join("");
-    const edit = form(body, `${sec("Master record", `<div class="ei-kyc-grid">${fields}${select("is_active", "Status", [["true", "Active"], ["false", "Inactive"]], active, "")}</div>`, { note: "Inactivating a master can make existing debtor classifications invalid." })}${sec("Change reason", `<div class="ei-kyc-grid">${reason()}</div>`)}`, [["save", "Save"]], async (payload) => {
+    const edit = form(body, `${sec("Master record", `<div class="ei-kyc-grid">${fields}${select("is_active", "Status", kerala ? [["true", "Active"]] : [["true", "Active"], ["false", "Inactive"]], active, "")}</div>`, { note: kind === "state" ? "The State and Union Territory catalogue is fixed. Only availability can change; deactivating one can make existing debtor classifications invalid. Kerala cannot be deactivated." : "Inactivating a master can make existing debtor classifications invalid." })}${sec("Change reason", `<div class="ei-kyc-grid">${reason()}</div>`)}`, [["save", "Save"]], async (payload) => {
       if (parents.some(([key]) => !row && !payload[key])) { edit.querySelector("[data-form-error]").textContent = "Select the required parent values."; return; }
       const p_data = { is_active: payload.is_active === "true" };
       for (const key of Object.keys(definition.fields)) if (!row || key !== "code") p_data[key] = payload[key].trim();
-      if (!row && kind === "district") p_data.region_id = Number(payload.region_id);
+      if (!row && kind === "district") {
+        p_data.region_id = Number(payload.region_id);
+        p_data.state_id = Number(payload.state_id);
+        if (lookups.states.find((item) => item.id === p_data.state_id)?.region_id !== p_data.region_id) { edit.querySelector("[data-form-error]").textContent = "Choose a State / UT that belongs to the selected Region."; return; }
+      }
       if (!row && kind === "area") p_data.district_id = Number(payload.district_id);
       await read("ei_debtor_master_set", { p_kind: kind, p_id: kind === "coverage" ? row?.district_id ?? Number(payload.district_id) : row?.id ?? null, p_godown_id: kind === "coverage" ? row?.godown_id ?? Number(payload.godown_id) : null, p_revision: row?.revision ?? 0, p_data, p_reason: payload.reason.trim() });
       el.close();
@@ -510,17 +542,18 @@ export function mountDebtorWorkspace(host, { read, permissions, partition, esc, 
     const definition = MASTER[masterKind];
     const rows = lookups[definition.list] || [];
     panel.innerHTML = `<div class="ei-toolbar ei-kyc-toolbar">${select("master", "Master", Object.entries(MASTER).map(([kind, item]) => [kind, item.label]), masterKind, "")}
-      ${kyc.edit ? button("Add record", "data-add") : ""}</div><div data-masters></div>`;
+      ${kyc.edit && masterKind !== "state" ? button("Add record", "data-add") : ""}</div><div data-masters></div>`;
     panel.querySelector("select").onchange = (event) => { masterKind = event.target.value; renderView(); section().querySelector("select").focus(); };
     const add = panel.querySelector("[data-add]");
     if (add) add.onclick = () => masterEditor(masterKind);
     const list = panel.querySelector("[data-masters]");
+    if (masterKind === "state") list.insertAdjacentHTML("beforeend", '<p class="ei-note">The catalogue is fixed. Authorized users can change availability only.</p>');
     if (masterKind === "district") list.insertAdjacentHTML("beforeend", `<p class="ei-note">Regions: ${esc(choices("regions", "name", true).map(([, label]) => label).join(", "))}</p>`);
     if (masterKind === "coverage") list.insertAdjacentHTML("beforeend", `<p class="ei-note">Godowns: ${esc(choices("godowns", "name", true).map(([, label]) => label).join(", "))}</p>`);
     const table = rows.length ? recordTable(list, ["Record", "Status", "Actions"]) : null;
     for (const row of rows) {
-      const title = masterKind === "coverage" ? `${nameFor("godowns", row.godown_id, "name")} · ${nameFor("districts", row.district_id, "district_name")}` : row.district_name || row.area_name || row.name;
-      const detail = masterKind === "district" ? `${row.state_name} · ${nameFor("regions", row.region_id, "name")}` : masterKind === "area" ? nameFor("districts", row.district_id, "district_name") : masterKind === "type" ? `${row.code} · ${row.definition}` : "";
+      const title = masterKind === "coverage" ? `${nameFor("godowns", row.godown_id, "name")} · ${nameFor("districts", row.district_id, "district_name")}` : row.state_name && masterKind === "state" ? row.state_name : row.district_name || row.area_name || row.name;
+      const detail = masterKind === "state" ? `${row.state_kind === "UNION_TERRITORY" ? "Union Territory" : "State"} · ${nameFor("regions", row.region_id, "name")}` : masterKind === "district" ? `${row.state_name} · ${nameFor("regions", row.region_id, "name")}` : masterKind === "area" ? nameFor("districts", row.district_id, "district_name") : masterKind === "type" ? `${row.code} · ${row.definition}` : "";
       const record = table.insertRow();
       record.innerHTML = `<td><strong>${esc(title)}</strong>${detail ? `<span class="ei-note">${esc(detail)}</span>` : ""}</td>
         <td>${badge(row.is_active ? "Active" : "Inactive")}</td>

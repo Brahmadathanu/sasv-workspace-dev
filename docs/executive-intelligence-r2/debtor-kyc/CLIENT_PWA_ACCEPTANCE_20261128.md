@@ -76,3 +76,17 @@ Client-only; no server contract, database object or permission change. Assets ar
 - **Tests.** The browser suite's field-group assertion now follows the new section names (`Business and contact`, `Address`, `GSTIN and verification`, `Classification`).
 
 Before/after captures (375 px): [`visual-refinement/`](visual-refinement/).
+
+## State classification and global sorting (client integration)
+
+Client-only; it uses the deployed contract in [`STATE_SORTING_CLIENT_CONTRACT_20261128.md`](STATE_SORTING_CLIENT_CONTRACT_20261128.md) (server `6d5af50b`, migration `20261128153420`). There is no client-side State list or geographic rule beyond what the lookups return. Assets are versioned `ei-r8-kyc-6`, `ei-debtor-workspace.js?kyc=6` and `ei-debtor-contract.js?kyc=2`.
+
+- **Cascade.** `CLASS_DIMENSIONS` is Region → Godown → State / UT → District → Area, with Debtor type independent. Changing Region clears Godown, State, District and Area. Changing Godown or State clears District and Area, since State depends only on Region. Districts are offered only if active, in the selected State and covered by the selected Godown. Areas are offered by District. Selectors list active rows only. A saved inactive value stays visible as "(unavailable)".
+- **IK / OK.** A region with code `IK` selects its active Kerala State and locks the control. OK offers the active States and Union Territories of the region. An OK draft can persist a State alone and reloads it. `state_id` is omitted from `p_class` when empty, and it is always sent consistent with the derived value.
+- **Profile and Bulk.** Both use the same fields, the same cascade and the same IK lock. Activation needs all six dimensions. Hierarchy errors (`23514`) show the Region, Godown, State, District and Area message.
+- **Filters.** The Debtor KYC drawer gains **Sort by** (Name A–Z / Z–A, Balance low–high / high–low), the classification partition and State in both scopes. The Finance drawer gains State through the shared dimension list. `p_state_id` flows to the party page, ageing summary, ageing party page, bill drill-down and export, with the other dimensions. Company totals and the filtered receivables subtotal remain side by side. The export columns are unchanged.
+- **Sorting.** The register and the current-outstanding scope send `p_sort` to the server on every page. Changing sort, filters or scope restarts the list at offset 0 and discards loaded rows. The default is sent as no `p_sort`, so the deployed default order is preserved. Rows are never sorted client-side.
+- **Masters.** **States / Union Territories** lists the fixed catalogue, with its audit under `ei_debtor_state`. Authorized editors toggle availability only, with revision and reason. Kerala offers no inactive option, and there is no add control. Districts are created with a State of the selected Region.
+- **Labels.** Desktop gains a State / UT column. Mobile cards carry State in the classification line. The profile shows it, and classification audit cards show the resolved State.
+- **Tests.** The Debtor KYC browser suite adds, for both Chromium and WebKit, the State cascade, persisted OK drafts, invalid hierarchy, State master lifecycle and audit, State filtering through Finance, and multi-page global sorting. The fixture RPCs enforce the contract rules.
+- **CI base.** The protected-path and byte-identity tests need `EI_PROTECTED_BASE` and `EI_R5_BASE` set to the pull request's base (`main` once PR #556 merged), as the hosted workflow does.

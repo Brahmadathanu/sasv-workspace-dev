@@ -1,10 +1,19 @@
 export const CLASS_DIMENSIONS = [
   ["region_id", "Region", "regions", "name"],
   ["godown_id", "Godown", "godowns", "name"],
+  ["state_id", "State / UT", "states", "state_name"],
   ["district_id", "District", "districts", "district_name"],
   ["area_id", "Area", "areas", "area_name"],
   ["type_id", "Debtor type", "types", "name"],
 ];
+// A change to a key clears only the selections that depend on it (Godown and State are siblings under Region).
+const DEPENDENTS = {
+  region_id: ["godown_id", "state_id", "district_id", "area_id"],
+  godown_id: ["district_id", "area_id"],
+  state_id: ["district_id", "area_id"],
+  district_id: ["area_id"],
+};
+export const SORTS = [["name_asc", "Name A–Z"], ["name_desc", "Name Z–A"], ["balance_asc", "Balance low–high"], ["balance_desc", "Balance high–low"]];
 
 export const KYC_ROUTE = "#finance/debtor-kyc";
 export const INCOMPLETE_KYC_ROUTE = KYC_ROUTE + "?partition=unclassified";
@@ -14,13 +23,20 @@ export const roleAccess = (permissions, target) => {
   return { view: !!(role?.can_view || role?.can_edit), edit: !!role?.can_edit };
 };
 
+const regionOf = (lookups, values) => (lookups?.regions || []).find((row) => String(row.id) === String(values.region_id));
+// IK always resolves to the active Kerala State record; the server derives and enforces it.
+export const fixedState = (lookups, values) => {
+  if (regionOf(lookups, values)?.code !== "IK") return null;
+  return (lookups.states || []).find((row) => row.is_active !== false && String(row.region_id) === String(values.region_id)) || null;
+};
+
 export function classificationOptions(lookups, key, values) {
   const dimension = CLASS_DIMENSIONS.find(([id]) => id === key);
   return (lookups?.[dimension[2]] || []).filter((row) => {
     if (row.is_active === false) return false;
-    if (key === "godown_id") return String(row.region_id) === String(values.region_id) && !!values.region_id;
+    if (key === "godown_id" || key === "state_id") return String(row.region_id) === String(values.region_id) && !!values.region_id;
     if (key === "district_id") {
-      return String(row.region_id) === String(values.region_id) && !!values.godown_id &&
+      return String(row.state_id) === String(values.state_id) && !!values.state_id && !!values.godown_id &&
         (lookups.coverage || []).some((link) => link.is_active && String(link.godown_id) === String(values.godown_id) && String(link.district_id) === String(row.id));
     }
     if (key === "area_id") return String(row.district_id) === String(values.district_id) && !!values.district_id;
@@ -28,11 +44,16 @@ export function classificationOptions(lookups, key, values) {
   });
 }
 
-export function changeClassification(values, key, value) {
-  const path = CLASS_DIMENSIONS.slice(0, 4).map(([id]) => id);
+export const withFixedState = (lookups, values) => {
+  const kerala = fixedState(lookups, values);
+  return kerala ? { ...values, state_id: kerala.id } : values;
+};
+
+// `fix` applies the IK → Kerala rule for forms; filters leave State as chosen.
+export function changeClassification(values, key, value, lookups, fix = false) {
   const next = { ...values, [key]: value || null };
-  if (path.includes(key)) for (const child of path.slice(path.indexOf(key) + 1)) next[child] = null;
-  return next;
+  for (const child of DEPENDENTS[key] || []) next[child] = null;
+  return fix ? withFixedState(lookups, next) : next;
 }
 
 export function classificationArgs(values) {
@@ -45,7 +66,8 @@ export function classificationArgs(values) {
 export function debtorError(error) {
   if (error?.code === "40001") return "This record changed. Reload the current version and reconcile your edits.";
   if (error?.code === "23505") return "This identity or master key is already assigned.";
-  if (error?.code === "23514") return "The values violate a classification or policy constraint.";
+  if (error?.code === "23514") return "The values violate a classification or policy constraint. Check the Region, Godown, State, District and Area hierarchy; Kerala cannot be deactivated.";
+  if (error?.code === "22023") return "The request was rejected as invalid. Check the filters, sort and values.";
   if (error?.code === "23P01") return "The effective dates overlap an existing policy.";
   if (error?.code === "42501" || error?.status === 403) return "Your account does not have permission for this action.";
   return "The request failed. Check the values and retry.";
