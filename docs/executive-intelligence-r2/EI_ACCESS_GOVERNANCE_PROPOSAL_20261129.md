@@ -1,0 +1,26 @@
+# Executive Intelligence access governance — proposal for owner approval
+
+## Baseline
+Live permission_targets inspected 29 November: module:executive-mis-dashboard, role:ei-debtor-kyc, role:ei-debtor-commercial are assignable; no dedicated EI lens targets. Existing legacy Sales Viewer access remains separate pending retirement. Do not implement permission changes until owner approves capability boundaries and rollout.
+
+## Canonical design
+Use existing permission_targets, canonical user permission assignments and effective permission evaluation, not parallel ACLs or new auth identities. Module entry prerequisite, independent lens grants, specialized capability grants. Full Use includes View Only for the same target, never unrelated targets. Deny by default for newly introduced capabilities after controlled transition; preserve existing users during explicit migration, no silent broad grants. Proposed keys are subject to existing registry conventions and contract audit.
+
+Lens targets: overview, materials inventory, finished goods, production performance, sales performance, finance, management alerts. Overview and alerts must filter source sections, counts, summaries, drilldowns and exports by originating lens permission, never leak denied lens data. Shared lookups, refresh, deep links, reports, downloads and RPCs require appropriate source permission. Read-only analytical lenses may have identical View and Full Use until actual authorized actions exist; no source transaction mutation via EI.
+
+Special capabilities:
+- Existing debtor KYC: View profile/contact details; Full Use create/update profile and classification assignment. Separate lifecycle authorization for activation/inactivation and verification status change; ordinary profile editors cannot silently activate, inactivate or certify records. No physical deletion of historical debtor identity/profile.
+- Classification master: View master management; Full Use add/edit/deactivate permitted type/area/coverage records, preserve immutable IDs and authoritative state/district restrictions. No physical deletion of referenced masters. Operational classification lookup access for authorized KYC/filter users does not confer master-management rights.
+- Identity governance: separate authorization for alias add/change/deactivate, identity registration/merge decisions; historical ledger links and audit retained. Avoid duplicate registration. Define which registration action belongs to ordinary KYC creation versus restricted identity reconciliation before implementation.
+- Existing commercial terms: View and Full Use independently of KYC; distinguish type defaults and individual overrides if owners assign different responsibilities; effective dates and audit mandatory.
+- Audit history: separately gated; KYC/terms audit visibility requires corresponding data access, redact unrelated domains.
+- Export: separate explicit capability for sensitive data extraction, plus source lens/data permission; ordinary analytics export policy to be owner-approved. No PII or commercial terms export via Finance alone.
+- Alert handling: View through source lens; acknowledgement/resolution only for separately authorized handling; preserve source-generated alerts and history. Refresh/view not equivalent to mutating source or configuring jobs.
+- Future administrative controls: refresh-job configuration, threshold/rule configuration, bulk import, master governance and permission administration independent of ordinary lens Full Use. Admin Console remains canonical permission assignment authority.
+- Scope: design for future region/godown/area restrictions using canonical scope representation only after contract review; no implied row scope from KYC assigned geography, actual selling godown remains distinct. Explicit decision needed on all-scope vs restricted assignments.
+
+## Role bundles
+Illustrative only: executive reviewer, production reviewer, inventory reviewer, marketing reviewer, finance reviewer, KYC operator, KYC supervisor, classification administrator, commercial policy administrator, access administrator. Bundles are convenience presets of canonical grants, not a parallel role system or automatic grants. Explicit approval needed for assignments and separation of verification/activation, exports, default/override rights.
+
+## Implementation gates
+Inventory every EI RPC/view/function and client permission check; include legacy sales-only route, service-role refresh, dashboard overview summaries, alerts, exports, caches and deep links. Design a canonical capability response for UI, enforce at server boundaries, no direct confidential grants. Test no-access, each lens alone, mixed scope, view/full-use, each special capability, direct RPC bypass, unauthorized cross-lens summary/alert/export, existing account compatibility, revocation and stale cache, authenticated saves, service jobs. Stage migration and explicit user grant mapping, owner review, rollback rehearsal, hosted tests and authenticated PWA acceptance. No production permission changes or client changes under this proposal. Claude implementation only after approved server contract; combine compact master selector UI requirements from debtor-kyc/KYC_REFINEMENT_CLIENT_ASSIGNMENT_20261129.md.
