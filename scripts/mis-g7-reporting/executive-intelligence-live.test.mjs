@@ -9,7 +9,7 @@ import {
   HIERARCHY_LEVELS, emptyHierarchy, hierarchyOptions, reconcileHierarchy, hierarchyArgs, hierarchyActive, hierarchyLabels, exportScopeLine,
   refreshJobModel, refreshFreshnessModel, facilityModel, HISTORY_GROUPS,
 } from "../../public/shared/js/executive-intelligence-model.js";
-import { launchBrowser, openDashboard, startServer, calls, WIDTHS } from "../mis-c1/mis-harness.mjs";
+import { launchBrowser, openDashboard, startServer, calls, WIDTHS, salesView } from "../mis-c1/mis-harness.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8").replace(/\r\n/g, "\n"); // line-ending neutral: a Windows checkout may hold CRLF
@@ -173,7 +173,7 @@ const lastArgs = async (page, name) => (await calls(page, name)).at(-1)?.args;
 const fopen = async (page) => { if ((await page.$eval("#salesFilterToggle", (e) => e.getAttribute("aria-expanded"))) !== "true") await page.click("#salesFilterToggle"); };
 const setSort = async (page, value) => { await page.click("#salesSortBtn"); await page.check(`input[name="salesSort"][value="${value}"]`); };
 const H0 = { p_category: null, p_subcategory: null, p_group_id: null, p_subgroup: null };
-const salesOpen = async (o) => { const r = await open(o); await r.page.waitForSelector(".ei-subnav"); await r.page.waitForSelector("#salesCmp .ei-table, #salesCmp .ei-rc"); return r; };
+const salesOpen = async (o) => { const r = await open(o); await r.page.waitForSelector("#salesTabs", { state: "attached" }); await r.page.waitForSelector("#salesCmp .ei-metric"); return r; };
 const countCalls = (page, name) => page.evaluate((n) => window.__mis.calls.filter((c) => c.name === n).length, name);
 
 test("hierarchy filters cascade in the UI: parent narrows children, change clears below, pagination resets, exact request signatures", { skip: SK }, async () => {
@@ -190,12 +190,12 @@ test("hierarchy filters cascade in the UI: parent narrows children, change clear
   assert.deepEqual(await lastArgs(page, "ei_sales_window_totals"), { p_anchor: null, p_region: null, p_godown: null, p_product: null, p_sku: null, p_active_only: false, p_category: 1, p_subcategory: 11, p_group_id: 111, p_subgroup: 1112 });
   assert.match(await page.getAttribute("#salesFilterToggle", "aria-label"), /^Filters, 4 active$/);
   // History: page 2 then a parent change resets to page 1; p_group stays the grouping, p_group_id the hierarchy id
-  await page.click('[data-sales-view="history"]'); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
+  await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   assert.deepEqual([(await lastArgs(page, "ei_sales_history")).p_category, (await lastArgs(page, "ei_sales_history")).p_group_id], [1, 111]);
-  await page.selectOption("#salesHistGroup", "group_month"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_group === "group_month");
-  await page.selectOption("#salesHistGroup", "subgroup"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_group === "subgroup");
+  await page.selectOption("#salesHistDim", "group"); await page.selectOption("#salesHistLayout", "monthly"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_group === "group_month");
+  await page.selectOption("#salesHistDim", "subgroup"); await page.selectOption("#salesHistLayout", "ranked"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_group === "subgroup");
   await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
-  await page.$eval("#salesHistResults .ei-table-wrap", (e) => { e.scrollTop = e.scrollHeight; }); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
+  await page.$eval("#salesView", (e) => { e.scrollTop = e.scrollHeight; }); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
   assert.equal((await lastArgs(page, "ei_sales_history")).p_offset, 50);
   await fopen(page); await page.selectOption("#salesHier-category", "2");
   await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_category === 2);
@@ -204,12 +204,12 @@ test("hierarchy filters cascade in the UI: parent narrows children, change clear
   assert.match(await text(page, ".ei-filter-note"), /Subcategory, Group, Subgroup cleared because the level above changed/);
   assert.deepEqual(await page.$$eval("#salesHier-subcategory option", (o) => o.map((x) => x.textContent)), ["All subcategories", "Oils"]);
   // exceptions carry the same hierarchy; coverage / facility / refresh take none
-  await page.click('[data-sales-view="exceptions"]'); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
+  await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   assert.deepEqual(await lastArgs(page, "ei_sales_exceptions"), { p_anchor: null, p_region: null, p_godown: null, p_search: null, p_limit: 50, p_offset: 0, ...H0, p_category: 2 });
-  await page.click('[data-sales-view="coverage"]'); await page.waitForSelector("#salesCov .ei-table");
+  await salesView(page, "coverage"); await page.waitForSelector("#salesCov .ei-table");
   assert.deepEqual(await lastArgs(page, "ei_sales_coverage"), { p_anchor: null }); assert.deepEqual(await lastArgs(page, "ei_sales_refresh_status"), {});
   assert.equal(await page.$("#salesHier-category"), null, "coverage has no hierarchy filter");
-  await page.click('[data-sales-view="history"]'); await fopen(page); await page.click("#salesFilterReset");
+  await salesView(page, "history"); await fopen(page); await page.click("#salesFilterReset");
   await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_category === null);
   assert.equal(await page.$eval("#salesHier-category", (e) => e.value), "");
   await page.context().close();
@@ -234,7 +234,7 @@ test("hierarchy: a remembered choice the server no longer lists is dropped and t
 test("MTD runs on the installed ei_* contracts for BOTH roles with the exact (p_search, p_limit, p_offset) signature and never the legacy executive objects", { skip: SK }, async () => {
   for (const permission of ["granted", "sales-only"]) {
     const { page } = await salesOpen({ permission });
-    await page.click('[data-sales-view="mtd"]'); await page.waitForSelector(".sales-table td"); await page.waitForSelector(".ei-metric-group");
+    await salesView(page, "products"); await page.waitForSelector(".sales-table td"); await page.waitForSelector("#salesPos .ei-metric");
     assert.deepEqual(await lastArgs(page, "ei_sales_mtd_product_page"), { p_search: "", p_limit: 25, p_offset: 0 }, permission);
     assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 1, permission);
     const names = new Set((await calls(page)).map((c) => c.name)); assert.equal(names.has("get_mis_sales_product_page"), false); assert.equal(names.has("v_mis_sales_tab_summary"), false);
@@ -247,7 +247,7 @@ test("MTD runs on the installed ei_* contracts for BOTH roles with the exact (p_
 test("Month-to-date unavailable / denied states fail closed with no executive fallback", { skip: SK }, async () => {
   const { page } = await salesOpen({ permission: "sales-only" });
   await page.evaluate(() => { const f = (code, message) => () => ({ data: null, error: { code, message } }); window.__mis.handlers.v_ei_sales_mtd_summary = f("42883", "does not exist"); window.__mis.handlers.ei_sales_mtd_product_page = f("42501", "Sales access denied"); });
-  await page.click('[data-sales-view="mtd"]'); await page.waitForSelector("#salesScopeNote .ei-state.error, #salesProductTableWrap *");
+  await salesView(page, "products"); await page.waitForSelector("#salesScopeNote .ei-state.error, #salesProductTableWrap *");
   await page.waitForFunction(() => !document.querySelector(".sales-table td"));
   assert.equal(await page.$(".sales-table td"), null, "no rows are shown for a denied contract");
   assert.equal((await calls(page, "get_mis_sales_product_page")).length, 0);
@@ -258,7 +258,7 @@ test("Facility reconciliation: scope classification, review counts, unresolved g
   for (const permission of ["granted", "sales-only"]) {
     const { page } = await salesOpen({ permission });
     assert.equal((await calls(page, "ei_facility_sales_scope")).length, 0, "not requested until the view is opened");
-    await page.click('[data-sales-view="facility"]'); await page.waitForSelector("#salesFac .ei-table");
+    await salesView(page, "facility"); await page.waitForSelector("#salesFac .ei-table");
     assert.deepEqual(await lastArgs(page, "ei_facility_sales_scope"), { p_anchor: null, p_months: 1 });
     const metrics = await page.$$eval("#salesFac .ei-metric", (m) => m.map((x) => [x.querySelector(".ei-metric-label").textContent, x.querySelector(".ei-metric-value").textContent]));
     assert.deepEqual(metrics.map((x) => x[0]), ["Facility rows recorded", "Facility billed value", "Rows with unresolved godown", "Needs classification review"]);
@@ -272,7 +272,7 @@ test("Facility reconciliation: scope classification, review counts, unresolved g
     assert.equal(by("SASV sample")[4], "₹1,000.00"); assert.equal(by("SASV canonical product")[5], "18", "unresolved godown rows is its own column");
     assert.equal(await page.$$eval("#salesFac tr.ei-review-row", (r) => r.length), 2);
     assert.match(await text(page, "#salesFac"), /Facility sales and product sales are different measures/); assert.match(await text(page, "#salesFac"), /no difference between them is derived here/);
-    assert.match(await text(page, "#salesFac"), /Classification assignment and approval are not available on this page/);
+    assert.match(await text(page, "#salesView .ei-basis"), /Classification assignment and approval are not available on this page/);
     assert.equal(await page.$$eval("#salesFac button, #salesFac input[type=checkbox]", (e) => e.length), 0, "no classification admin affordance");
     await fopen(page); await page.selectOption("#salesFacMonths", "12"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_facility_sales_scope").at(-1).args.p_months === 12);
     await fopen(page); await page.fill("#salesAnchor", "2026-11-10"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_facility_sales_scope").at(-1).args.p_anchor === "2026-11-10");
@@ -292,7 +292,7 @@ test("Facility reconciliation: not-installed / denied / error / no-data / unreco
     [{ data: { coverage: "NO_RAW_DATA", rows: [] }, error: null }, /No raw sales vouchers are available/],
     [{ data: { anchor: "2026-11-25" }, error: null }, /unrecognised facility response/],
   ];
-  await page.click('[data-sales-view="facility"]'); await page.waitForSelector("#salesFac .ei-table");
+  await salesView(page, "facility"); await page.waitForSelector("#salesFac .ei-table");
   for (const [resp, re] of states) {
     await page.evaluate((r) => { window.__mis.handlers.ei_facility_sales_scope = () => r; }, resp);
     await fopen(page); await page.selectOption("#salesFacMonths", String(2 + states.indexOf(states.find((s) => s[0] === resp))));
@@ -307,7 +307,7 @@ test("Facility reconciliation: not-installed / denied / error / no-data / unreco
 
 test("Refresh intelligence: job status, started/finished, daily vs monthly freshness; failure, disabled and missing job are never shown as success", { skip: SK }, async () => {
   const { page } = await salesOpen();
-  await page.click('[data-sales-view="coverage"]'); await page.waitForSelector("#salesRefresh .ei-dl");
+  await salesView(page, "coverage"); await page.waitForSelector("#salesRefresh .ei-dl");
   assert.match(await text(page, "#salesRefresh"), /Monthly refresh job\s*Last run succeeded/); assert.equal(await page.$$eval("#salesRefresh .ei-job-ok", (e) => e.length), 1);
   assert.match(await text(page, "#salesRefresh"), /Load orderDaily source was loaded after the monthly aggregate/);
   assert.equal(await page.$$eval("#salesRefresh [class*=badge-clear], #salesCov [class*=badge-clear]", (e) => e.length), 0, "no all-clear badge");
@@ -336,7 +336,7 @@ test("Sales-only: no stale 'Loading...' status line, only the Sales sub-views, n
   const { page } = await salesOpen({ permission: "sales-only", width: 390 });
   assert.equal(await page.$eval("#statusArea", (e) => e.textContent.trim() === "" || getComputedStyle(e).display === "none"), true, "initial Loading... is cleared");
   assert.notEqual(await page.$eval("#lastRefreshed", (e) => getComputedStyle(e).display), "none", "R5: the freshness indicator is shown to sales-only (sales freshness only)");
-  assert.deepEqual(await page.$$eval("[data-sales-view]", (b) => b.map((x) => x.dataset.salesView)), ["overview", "mtd", "history", "exceptions", "facility", "coverage"]);
+  assert.deepEqual(await page.$$eval("[data-sales-view]", (b) => b.map((x) => x.dataset.salesView)), ["summary", "products", "history", "territory", "exceptions", "health"]);
   await page.context().close();
 });
 
@@ -410,7 +410,7 @@ test("Responsive: sales sub-views at 320..1440 never overflow the page; HOME is 
   for (const width of WIDTHS) {
     const { page } = await salesOpen({ width, height: 900 });
     for (const view of ["overview", "mtd", "history", "exceptions", "facility", "coverage"]) {
-      if (view !== "overview") { await page.click(`[data-sales-view="${view}"]`); }
+      if (view !== "overview") { await salesView(page, view); }
       await page.waitForTimeout(250);
       const o = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, bw: document.body.scrollWidth }));
       assert.ok(o.sw <= o.cw + 1 && o.bw <= o.cw + 1, `${view} @${width}: ${JSON.stringify(o)}`);
@@ -425,7 +425,7 @@ test("Responsive: sales sub-views at 320..1440 never overflow the page; HOME is 
 test("Stale responses: a hierarchy change drops the older response; a view switch cannot be repainted by a late facility result", { skip: SK }, async () => {
   const { page } = await salesOpen();
   await page.evaluate(() => { const m = window.__mis; m.slow = []; m.handlers.ei_sales_history = () => { const d = m.defer(); m.slow.push(d); return d.promise; }; });
-  await page.click('[data-sales-view="history"]'); await page.waitForFunction(() => window.__mis.slow.length === 1);
+  await salesView(page, "history"); await page.waitForFunction(() => window.__mis.slow.length === 1);
   await fopen(page); await page.selectOption("#salesHier-category", "1"); await page.waitForFunction(() => window.__mis.slow.length === 2);
   const rows = (name) => ({ data: { anchor: "2026-11-24", start_date: "2025-12-01", total: 1, rows: [{ dimension_id: "N", dimension_name: name, sales_value: 1, source_reported_amount: 1, coverage: "OBSERVED_NOT_CERTIFIED" }] }, error: null });
   await page.evaluate((r) => window.__mis.slow[1].resolve(r), rows("NEWER"));
@@ -433,11 +433,11 @@ test("Stale responses: a hierarchy change drops the older response; a view switc
   await page.evaluate((r) => window.__mis.slow[0].resolve(r), rows("OLDER-STALE")); await page.waitForTimeout(150);
   assert.doesNotMatch(await text(page, "#salesHistResults"), /OLDER-STALE/);
   await page.evaluate(() => { window.__mis.handlers.ei_facility_sales_scope = () => (window.__mis.late = window.__mis.defer()).promise; });
-  await page.click('[data-sales-view="facility"]'); await page.waitForFunction(() => !!window.__mis.late);
-  await page.click('[data-sales-view="coverage"]'); await page.waitForSelector("#salesCov .ei-table");
+  await salesView(page, "facility"); await page.waitForFunction(() => !!window.__mis.late);
+  await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   await page.evaluate(() => window.__mis.late.resolve({ data: { anchor: "x", rows: [{ scope: "UNCLASSIFIED", recorded_rows: 1 }], facility: { recorded_rows: 99999 } }, error: null })); await page.waitForTimeout(150);
   assert.doesNotMatch(await text(page, "#tabPanel"), /99,999/);
-  const n = await countCalls(page, "ei_sales_history"); await page.click('[data-sales-view="history"]'); await page.waitForTimeout(150);
+  const n = await countCalls(page, "ei_sales_history"); await salesView(page, "history"); await page.waitForTimeout(150);
   assert.ok((await countCalls(page, "ei_sales_history")) <= n + 1, "no duplicate expensive request on revisit");
   await page.context().close();
 });
@@ -445,17 +445,19 @@ test("Stale responses: a hierarchy change drops the older response; a view switc
 test("Export parity: history and exceptions export one page with scope, filters, total and has_more; MTD and facility add no whole-dataset export", { skip: SK }, async () => {
   const { page } = await salesOpen();
   await fopen(page); await page.selectOption("#salesHier-category", "1"); await fopen(page); await page.selectOption("#salesRegion", "1");
-  await page.click('[data-sales-view="history"]'); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
+  await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-sales-export="hist"]')]);
   const lines = fs.readFileSync(await dl.path(), "utf8").replace(/^﻿/, "").trim().split("\r\n");
   assert.match(lines[0], /LOADED ROWS ONLY: 50 rows loaded so far/); assert.match(lines[0], /60 rows match the filters/); assert.match(lines[0], /has_more=true/);
   assert.match(lines[0], /Region: Inside Kerala; Category: Medicines/); assert.equal(lines.length, 52);
-  await page.click('[data-sales-view="exceptions"]'); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
+  await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   const [dl2] = await Promise.all([page.waitForEvent("download"), page.click('[data-sales-export="exc"]')]);
   assert.match(dl2.suggestedFilename(), /^executive-intelligence-sales-exceptions-loaded-rows\.csv$/);
   const l2 = fs.readFileSync(await dl2.path(), "utf8").replace(/^﻿/, "").trim().split("\r\n");
   assert.match(l2[0], /LOADED ROWS ONLY: 3 rows loaded so far/); assert.match(l2[0], /has_more=false/); assert.match(l2[0], /Category: Medicines/); assert.equal(l2.length, 5);
-  for (const v of ["mtd", "facility", "coverage"]) { await page.click(`[data-sales-view="${v}"]`); await page.waitForTimeout(200); assert.equal(await page.$("[data-sales-export]"), null, `${v} has no export`); }
+  // R8: Products and Data Health gain a loaded-rows export; it is always named as such, never as a whole-dataset export. Summary has none.
+  await salesView(page, "summary"); await page.waitForTimeout(200); assert.equal(await page.$("[data-sales-export]"), null, "Summary has no export");
+  for (const [v, kind] of [["products", "prod"], ["health", "cov"]]) { await salesView(page, v); await page.waitForSelector(`[data-sales-export="${kind}"]`); assert.match(await page.getAttribute(`[data-sales-export="${kind}"]`, "aria-label"), /^Export loaded rows as CSV$/, `${v} export is a loaded-rows export`); assert.equal(await page.$$eval("[data-sales-export]", (e) => e.length), 1, `${v}: one export control`); }
   await page.context().close();
 });
 
