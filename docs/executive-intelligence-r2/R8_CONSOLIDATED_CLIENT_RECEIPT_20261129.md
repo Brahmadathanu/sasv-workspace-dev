@@ -28,3 +28,26 @@ Client only. Base: main `e799bfb` plus the Sales Performance R8 Phases 1–3 imp
 - Admin Console is DB-registry driven; this repository holds no Admin Console client, so only the registry targets and labels were verified (migration). Live assign/revoke needs the authenticated preview.
 - Account switch is implemented via the auth-state event; the fixture stub has no sign-in, so it is covered by the contract tests and code path, not a browser test.
 - Sales Phase 4/5 server-dependent enhancements (share/growth, State/District/Area/Type attribution) remain pending as already marked in the Sales views.
+
+## Owner-approved pins (WP10 EI approved-delta)
+Owner approved the seven exact client blobs (29 November 2026). Pinned in `scripts/wp10-g2-safeguards/ei-approved-delta.mjs` as `EI_ACCESS_CLIENT_BLOBS`, branch `claude/charming-franklin-aayrjy` only; the guard's strict branch, committed-blob and working-blob equality is unchanged (no exemption added, no check loosened).
+
+| File | Git blob |
+|---|---|
+| `public/shared/executive-mis-dashboard.html` | `3f65a4227e85224074bc2ca051394a17f67df7ee` |
+| `public/shared/js/executive-mis-dashboard.js` | `cbbadaf987ac543de3198449925ccd02486d913c` |
+| `public/shared/js/executive-intelligence-model.js` | `05fb78cd4c2afe02c52d80b5588c660f1a6364a6` |
+| `public/shared/js/ei-debtor-contract.js` | `e17474346ca5453cffad8ea60bdb66fae0fa4070` |
+| `public/shared/js/ei-debtor-workspace.js` | `0fcd541be351cffef71653504e71913e9511da40` |
+| `public/shared/js/ei-capabilities.js` | `802e9d6233a7ec169a56f5853e0ebe5c87a6540a` |
+| `public/shared/js/ei-debtor-fields.js` | `2cea79ec9009591ce0bfdbaf8d830dc2cc9057e2` |
+
+## Integration ancestry
+main `e799bfb` → merge of `claude/intelligent-euler-9hsk7l` `7a3c6f7` (Sales Performance R8 Phases 1–3, draft PR #559, unchanged) → client commit `8d0e847` → merge of main `561f9cc` (docs only; programme documentation preserved) → pin and receipt commit. No migration, server, service-worker, Electron or Sales Viewer change; unrelated CRLF migration changes untouched.
+
+## Evidence
+- Local (Chromium): `mis-c1` + `mis-g7-reporting` 293 tests, 283 pass, 9 WebKit-only failures (browser not installed in the sandbox), 1 skipped; WP10 safeguards 220/220 after pinning.
+- Hosted Chromium, WebKit, WP10 and PEC results: see the PR checks (recorded in the PR description).
+
+## Remaining acceptance
+Owner visual acceptance of the consolidated client (and of PR #559's Sales views, which it contains); authenticated preview with real role accounts and Admin Console assign/revoke; hosted WebKit; no partial-access rollout, PWA publication, Electron release or Sales Viewer retirement until accepted. Minor UX refinements follow in the owner-led tab-wise cycle, not in this package.
