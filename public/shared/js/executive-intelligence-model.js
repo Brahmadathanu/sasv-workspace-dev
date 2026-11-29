@@ -288,15 +288,15 @@ export const HISTORY_SORTS = Object.freeze([{ value: "value_desc", label: "Highe
 export const isMonthGrouping = (g) => g === "month" || String(g).endsWith("_month");
 
 export const COVERAGE_LABELS = Object.freeze({
-  NO_RECORDED_ROWS: "No recorded rows", MISSING_MEASURES: "Missing measures", OBSERVED_NOT_CERTIFIED: "Observed, not certified",
+  NO_RECORDED_ROWS: "No recorded rows", MISSING_MEASURES: "Missing measures", OBSERVED_NOT_CERTIFIED: "Recorded rows",
   MISSING_OR_AMBIGUOUS_MEASURES: "Missing or ambiguous measures", NO_MAPPED_DATA: "No mapped data",
-  NO_RAW_ROWS_NOT_CERTIFIED: "No raw rows (not certified)", NO_MAPPED_ROWS: "No mapped rows", MAPPING_COUNT_MISMATCH: "Raw and mapped counts differ", MISSING_AMOUNTS: "Missing amounts",
+  NO_RAW_ROWS_NOT_CERTIFIED: "No raw rows", NO_MAPPED_ROWS: "No mapped rows", MAPPING_COUNT_MISMATCH: "Raw and mapped counts differ", MISSING_AMOUNTS: "Missing amounts",
 });
 export const ELIGIBILITY_LABELS = Object.freeze({
   CURRENT_ELIGIBLE: "Listed now", INACTIVE_CURRENT_MASTER: "Inactive now", NOT_CURRENTLY_LISTED: "Not listed now", ELIGIBILITY_UNKNOWN: "Unknown",
 });
 export const ACTIVITY_LABELS = Object.freeze({
-  NO_RECORDED_SALES_COVERAGE_UNCERTIFIED: "No recorded rows (coverage not certified; not a certified zero seller)",
+  NO_RECORDED_SALES_COVERAGE_UNCERTIFIED: "No sales recorded for selected period",
   MISSING_MEASURES: "Missing measures", BILLED_SALES_OFFSET_BY_RETURNS: "Sales offset by returns", ZERO_NET_BILLED_OTHER_ACTIVITY: "Zero net billed, other activity",
   NET_RETURNS: "Net returns", NET_POSITIVE_BILLED: "Net positive",
 });
@@ -398,7 +398,7 @@ export function exportScopeLine({ title, rowsOnPage, page, size, total, anchor, 
     anchor ? `anchor ${anchor}` : "",
     filters.length ? `filters: ${filters.join("; ")}` : "filters: none",
     note,
-    "import completeness not certified",
+    "import coverage not independently verified",
   ].filter(Boolean).join(" | ");
 }
 
@@ -525,7 +525,7 @@ export const FRESHNESS_GROUP_LABELS = Object.freeze({ snapshot: "Snapshot genera
 
 // Activity (exceptions): a short badge label plus the explanatory note, so a long sentence never sits in a single table cell.
 export const ACTIVITY_SHORT = Object.freeze({
-  NO_RECORDED_SALES_COVERAGE_UNCERTIFIED: { label: "No recorded rows", note: "Coverage not certified; not a certified zero seller" },
+  NO_RECORDED_SALES_COVERAGE_UNCERTIFIED: { label: "No sales recorded", note: "No sales recorded for selected period; import coverage is not independently verified" },
 });
 export function activityParts(key, fullLabels) {
   const short = ACTIVITY_SHORT[key];
@@ -673,7 +673,7 @@ export function exportLoadedScopeLine({ title, rowsLoaded, total, anchor, filter
     anchor ? `anchor ${anchor}` : "",
     filters.length ? `filters: ${filters.join("; ")}` : "filters: none",
     note,
-    "import completeness not certified",
+    "import coverage not independently verified",
   ].filter(Boolean).join(" | ");
 }
 // Compact record card from a rendered record: spec items are header labels (or column indexes). Every field is also returned so the

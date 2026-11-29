@@ -54,7 +54,7 @@ import {
   DEFAULT_SALES_VIEW, salesRoute, salesHash, salesViewList, SALES_FILTER_SUPPORT, salesFilterDisclosure,
   HISTORY_DIMENSIONS, TERRITORY_DIMENSIONS, HISTORY_LAYOUTS, layoutsFor, normalizeLayout, historyGroupArg,
   lineChartModel, formatAxisINR,
-} from "./executive-intelligence-model.js?ei-r8=5";
+} from "./executive-intelligence-model.js?ei-r8=6";
 
 const MODULE_ID = "executive-mis-dashboard";
 const PLAN_WARNING_STATUS =
@@ -98,6 +98,7 @@ let LIVE_PIPELINE_INFLIGHT = null;
 let LAST_SUMMARY_ROW = null;
 // Canonical inventory summary for the Overview (same view and same analysis as the Materials Inventory lens).
 let OVERVIEW_TREND = { status: "idle", data: null };
+let OVERVIEW_CLASS = { status: "idle", data: null };
 let OVERVIEW_INV = { status: "idle", data: null, asOf: null, message: "" };
 // Executive-summary snapshot (mv_mis_executive_summary). status: idle | loading | ok | empty | error. Own latest-wins key.
 let SUMMARY_STATE = { status: "idle", row: null, message: "" };
@@ -121,6 +122,8 @@ const REQUEST_SEQ = Object.create(null);
 const TAB_REQUEST_KEYS = [
   "finance:summary",
   "finance:age-sum",
+  "finance:class",
+  "overview:class",
   "finance:page",
   "finance:modal",
   "sales:summary",
@@ -333,11 +336,13 @@ function discardData(lost) {
   LIVE_PIPELINE = { status: "idle", data: null, asOf: null, message: "" };
   OVERVIEW_INV = { status: "idle", data: null, asOf: null, message: "" };
   OVERVIEW_TREND = { status: "idle", data: null };
+  OVERVIEW_CLASS = { status: "idle", data: null };
   if (gone("finance") || gone("source:finance")) {
     reset("finance", "payables");
     financeClass = { partition: "all" };
     financeLookups = null;
     AGE.sum = { status: "idle", data: null, error: "", missing: false };
+    CLS.on = false; CLS.st = { status: "idle", data: null, error: "" };
     AGE_DETAIL.clear();
     closeFinanceModal();
     if (AGE_DLG) closeAgeingDialog({ restoreFocus: false });
@@ -476,7 +481,7 @@ async function loadExecutiveSummary({ reloadLens = true } = {}) {
     updateFreshnessIndicator();
     // Refresh = one new live pipeline request (supersedes any older one) running beside the snapshot read.
     // A summary-only retry does not touch the pipeline.
-    if (reloadLens) { loadLivePipeline({ force: true }); if (ACTIVE_TAB === "overview") { loadOverviewInventory({ force: true }); loadOverviewTrend({ force: true }); } }
+    if (reloadLens) { loadLivePipeline({ force: true }); if (ACTIVE_TAB === "overview") { loadOverviewInventory({ force: true }); loadOverviewTrend({ force: true }); loadOverviewClass({ force: true }); } }
     else loadLivePipeline();
     if (ACTIVE_TAB === "overview") renderOverview();
     else if (reloadLens) loadActiveTab();
@@ -544,7 +549,7 @@ function overviewTrendHtml() {
   const t = OVERVIEW_TREND.status === "ok" ? monthlyTrend(OVERVIEW_TREND.data, { group: "month" }) : { reason: "unavailable" };
   const link = `<button type="button" class="ei-text-link ei-inline-link" data-lens-link="sales" data-focus-key="link-sales-trend">Sales Performance</button>`;
   if (!t.months) return `<div class="ei-bars-note">No monthly trend is drawn here (the full month series was not available). Matched periods and history are on ${link}.</div>`;
-  return `${trendHtml(t, { compact: true, label: "Monthly sales, last 12 months", format: formatCurrencyINR, unit: "* partial month; gaps are not zero; not certified.", asOf: `To ${formatDateIN(OVERVIEW_TREND.data.anchor)}` })}<div class="ei-bars-note">Matched periods and exports: ${link}.</div>`;
+  return `${trendHtml(t, { compact: true, label: "Monthly sales, last 12 months", format: formatCurrencyINR, unit: "* partial month; gaps are not zero. Recorded sales.", asOf: `To ${formatDateIN(OVERVIEW_TREND.data.anchor)}` })}<div class="ei-bars-note">Matched periods and exports: ${link}.</div>`;
 }
 
 function renderSummaryConsumers() {
@@ -709,7 +714,7 @@ function compositionHtml(parts, { title, fmt, unit }) {
     <ul class="ei-seg-legend ei-seg-legend-rows">${parts.map((p) => `<li><span class="ei-seg-key ei-seg-${p.cls}" aria-hidden="true"></span> <span class="ei-seg-name">${escapeHtml(p.label)}</span> <b>${escapeHtml(fmt(p.value))}</b> <em>${pct(p.value)}%</em></li>`).join("")}</ul>
     ${unit ? `<figcaption class="ei-bars-note">${escapeHtml(unit)}</figcaption>` : ""}</figure>`;
 }
-function receivablesCoverHtml(row) {
+function receivablesCoverHtml(row, note = "") {
   const rec = Math.abs(Number(row.receivables_sundry_debtors)), pay = Math.abs(Number(row.payables_sundry_creditors));
   if (!Number.isFinite(rec) || !Number.isFinite(pay) || !(pay > 0) || row.receivables_sundry_debtors === null || row.payables_sundry_creditors === null) return "";
   const cover = Math.round((rec / pay) * 1000) / 10;
@@ -717,7 +722,7 @@ function receivablesCoverHtml(row) {
   const tip = `Receivables cover ${cover}% of payables`;
   return `<figure class="ei-chart">${chartHead("Receivables cover of payables")}
     <div class="ei-cover" role="img" aria-label="${escapeHtml(tip)}"><span class="ei-cover-track" aria-hidden="true"><span class="ei-cover-fill" style="width:${w}%"></span></span><b class="ei-cover-value">${cover}%</b></div>
-    <figcaption class="ei-bars-note">Receivables as a share of payables; 100% is fully covered.</figcaption></figure>`;
+    <figcaption class="ei-bars-note"${note ? ` title="Receivables as a share of payables; 100% is fully covered."` : ""}>${note || "Receivables as a share of payables; 100% is fully covered."}</figcaption></figure>`;
 }
 function overdueMeterHtml(share) {
   if (!share) return "";
@@ -738,7 +743,7 @@ function trendHtml(t, { label, format, unit, asOf = "", compact = false }) {
   const gid = "eiTrendFill" + ++TREND_SEQ;
   const points = t.months.map((m, i) => {
     const name = monthName(m.key) + (m.partial ? " (partial month, to the anchor date)" : "");
-    const value = m.state === "ok" ? format(m.value) : m.state === "unavailable" ? "Unavailable" + (m.reported !== null ? "; source reported " + format(m.reported) + ", not certified" : "") : "No row returned (not zero)";
+    const value = m.state === "ok" ? format(m.value) : m.state === "unavailable" ? "Unavailable" + (m.reported !== null ? "; source-reported " + format(m.reported) : "") : "No sales recorded for selected period";
     return { m, i, name, value, x: x(i), y: m.state === "ok" ? y(m.value) : null };
   });
   const valued = t.months.filter((m) => m.state === "ok");
@@ -1042,7 +1047,7 @@ function renderOverview() {
     // loaded (no new request). Finance: how far receivables cover payables. Stock: composition of the known materials value. Production:
     // where batches sit across stages and what share of work in process is overdue. Sales: the monthly line.
     const pipeData = LIVE_PIPELINE.status === "ok" ? LIVE_PIPELINE.data : null;
-    const vizFinance = row ? receivablesCoverHtml(row) : "";
+    const vizFinance = row ? receivablesCoverHtml(row, overviewClassNote()) : "";
     const vizStock = invAnalysis?.state === "ok" ? compositionHtml(invAnalysis.groups.filter((g) => g.known !== null && g.known > 0).map((g, i) => ({ label: g.label, value: g.known, cls: ["d", "b", "e"][i] || "e" })), { title: "Materials by category", fmt: formatCurrencyINR, unit: "Known materials value; finished goods use another basis." }) : "";
     const stageSeries = pipeData ? pipelineBars(pipeData) : null;
     const overdueShare = pipeData ? subsetShare(pipeData.work_in_process_batch_count, pipeData.overdue_work_in_process_batch_count) : null;
@@ -1341,7 +1346,7 @@ function loadActiveTab() {
   if (ACTIVE_TAB === "overview") {
     renderOverview();
     // Reuses the shared live response when fresh; never a private duplicate request.
-    return Promise.all([loadLivePipeline(), loadOverviewInventory(), loadOverviewTrend()]);
+    return Promise.all([loadLivePipeline(), loadOverviewInventory(), loadOverviewTrend(), loadOverviewClass()]);
   }
   if (ACTIVE_TAB === "finance") {
     // Without Overview there is no executive summary; the Finance position then comes from the Finance view itself.
@@ -1692,6 +1697,159 @@ function ageingControlsHtml() {
 // The settings open as an in-page dialog (a full-page dialog on phones), like the other overlays, so the table below never moves.
 const ageingPanelHtml = () => "";
 
+// ---------------------------------------------------------------------------
+// Finance classification analysis. A compact analytical view of receivables, grouped by the CURRENT ACTIVE debtor classification, from the
+// canonical read-only server function ei_finance_classification_breakdown. It reuses the Finance filters, search and (when on) ageing
+// settings; it adds no data source of its own and never aggregates or infers in the browser. It replaces the ledger within the same content
+// region (no extra row, no second scroll region); a group drills back to the canonical ledger through the existing classification filter.
+// ---------------------------------------------------------------------------
+const CLS_RPC = "ei_finance_classification_breakdown";
+const CLS_DIMS = CLASS_DIMENSIONS.map(([key, label]) => [key.replace(/_id$/, ""), label, key]);
+const CLS_SORTS = [["outstanding", "Outstanding"], ["share", "Share"], ["name", "Name"], ["bills", "Bills"], ["age", "Oldest age"]];
+const CLS = { on: false, dimension: "region", sort: "outstanding", dir: "desc", st: { status: "idle", data: null, error: "" } };
+const classAvailable = () => can("finance") && financeGroupScope() === "receivables";
+function classControlHtml() {
+  if (!can("finance")) return "";
+  return `<button id="financeClassBtn"${classAvailable() ? "" : " hidden"} type="button" class="ei-ctl fin-age-btn fin-class-btn${CLS.on ? " is-active" : ""}" data-act="class-toggle" data-list="finance" aria-pressed="${CLS.on}" aria-label="Classification analysis" title="Classification analysis">${iconHtml("layers", { size: 16 })}</button>`;
+}
+const classArgs = () => ({
+  p_dimension: CLS.dimension, p_search: LISTS.finance.st.search, p_partition: "all", ...financeClassArgs(),
+  p_as_of: AGE.on ? AGE.asOf || null : null, p_bounds: AGE.bounds, p_age_min: AGE.on ? AGE.min : null, p_age_max: AGE.on ? AGE.max : null,
+});
+function syncClassView() {
+  const host = $("financeClassView"), wrap = $("financePartyTableWrap");
+  if (!host || !wrap) return;
+  host.hidden = !CLS.on;
+  wrap.hidden = CLS.on;
+  if (CLS.on) renderClassView();
+}
+function enterClassView() {
+  if (!classAvailable()) return;
+  CLS.on = true;
+  CLS.st = { status: "idle", data: null, error: "" };
+  renderFinanceAgeing();
+  renderListToolbar("finance");
+  syncClassView();
+  loadClassView();
+}
+function leaveClassView() {
+  CLS.on = false;
+  beginRequest("finance:class");
+  CLS.st = { status: "idle", data: null, error: "" };
+  renderFinanceAgeing();
+  if ((AGE.on || financeClassActive()) && AGE.sum.status === "idle") loadAgeingSummary();
+  renderListToolbar("finance");
+  syncClassView();
+}
+async function loadClassView() {
+  if (!CLS.on) return;
+  const token = beginRequest("finance:class");
+  CLS.st = { status: "loading", data: null, error: "" };
+  renderClassView();
+  const { data, error } = await settle(supabase.rpc(CLS_RPC, classArgs()));
+  if (!isLatestRequest("finance:class", token) || !CLS.on) return;
+  if (error) {
+    const denied = error.code === "42501" || error.status === 403;
+    CLS.st = { status: denied ? "denied" : "error", data: null, error: denied ? "Your account does not have permission to view this analysis." : error.code === "22023" ? "These filters cannot be analysed together. Adjust the filters and try again." : errorMessage(error) };
+  } else if (!data || typeof data !== "object" || !Array.isArray(data.groups) || !data.totals) {
+    CLS.st = { status: "error", data: null, error: "The server returned an unexpected response." };
+  } else CLS.st = { status: "ok", data, error: "" };
+  renderClassView();
+}
+function drillClassGroup(gid) {
+  const dim = CLS_DIMS.find(([d]) => d === CLS.st.data?.dimension) || CLS_DIMS.find(([d]) => d === CLS.dimension);
+  if (!dim) return;
+  financeClass = gid === "" ? { partition: "unclassified" } : changeClassification(financeClass.partition === "unclassified" ? { partition: "all" } : financeClass, dim[2], gid, financeLookups, false);
+  CLS.on = false;
+  beginRequest("finance:class");
+  CLS.st = { status: "idle", data: null, error: "" };
+  syncClassView();
+  commitFinanceFilters();
+  renderListToolbar("finance");
+  $("financeClassBtn")?.focus();
+}
+const classNum = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+const classPct = (v) => { const n = classNum(v); return n === null ? "–" : `${(Math.round(n * 10) / 10).toLocaleString("en-IN")}%`; };
+function sortedClassGroups(groups) {
+  const val = { outstanding: (g) => classNum(g.outstanding), share: (g) => classNum(g.share_percent), name: (g) => String(g.group_label || "").toLowerCase(), bills: (g) => classNum(g.bill_count), age: (g) => classNum(g.oldest_age) }[CLS.sort] || ((g) => classNum(g.outstanding));
+  const sign = CLS.dir === "desc" ? -1 : 1;
+  return [...groups].sort((a, b) => {
+    const x = val(a), y = val(b);
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1; // missing values always last
+    return (x < y ? -1 : x > y ? 1 : 0) * sign || String(a.group_label).localeCompare(String(b.group_label));
+  });
+}
+function classGroupHtml(g, labels, top) {
+  const gid = g.group_id === null || g.group_id === undefined ? "" : String(g.group_id);
+  const name = g.group_label || (gid === "" ? "Unclassified" : "Group");
+  const share = classNum(g.share_percent);
+  const w = share === null ? 0 : Math.max(0, Math.min(100, share));
+  const amts = Array.isArray(g.bucket_amounts) ? g.bucket_amounts : [], cnts = Array.isArray(g.bucket_bill_counts) ? g.bucket_bill_counts : [];
+  const match = amts.length === labels.length;
+  const buckets = match ? labels.map((l, i) => `<li><span>${escapeHtml(l)} days</span><b>${escapeHtml(formatCurrencyINR(amts[i]))}</b><em>${escapeHtml(formatIntegerIN(cnts[i] ?? 0))} bills</em></li>`).join("") : `<li>The ageing bands returned do not match the bands asked for.</li>`;
+  const age = (v) => (classNum(v) === null ? "–" : `${formatIntegerIN(Math.round(Number(v)))} days`);
+  const undated = classNum(g.undated_count) ? `<li><span>No usable bill date</span><b>${escapeHtml(formatCurrencyINR(g.undated_amount))}</b><em>${escapeHtml(formatIntegerIN(g.undated_count))} bills</em></li>` : "";
+  return `<li class="fin-class-row${gid === "" ? " is-unclassified" : ""}" data-group-id="${escapeHtml(gid)}">
+    <div class="fin-class-main">
+      <button type="button" class="ei-text-link fin-class-name" data-act="class-drill" data-list="finance" data-gid="${escapeHtml(gid)}" title="Show these debtors in the ledger" aria-label="Show ${escapeHtml(name)} in the ledger">${escapeHtml(name)}</button>
+      <b class="fin-class-amt">${escapeHtml(formatCurrencyINR(g.outstanding))}</b>
+      <span class="fin-class-share" title="Signed net as a share of the total; may be negative or exceed 100% where credits offset">
+        <span class="fin-class-bar" aria-hidden="true"><span style="width:${w}%"></span></span><span class="fin-class-pct">${escapeHtml(classPct(g.share_percent))}</span></span>
+    </div>
+    <div class="fin-class-counts"><span>${escapeHtml(formatIntegerIN(g.bill_count))} bills</span><span>${escapeHtml(formatIntegerIN(g.ledger_count))} ledgers</span><span>${escapeHtml(formatIntegerIN(g.debtor_count))} debtors</span><span>Oldest ${escapeHtml(age(g.oldest_age))}</span></div>
+    <details class="fin-class-detail"><summary>Ageing detail</summary>
+      <p class="fin-class-sub">Signed ${escapeHtml(formatCurrencyINR(g.signed_amount))} · average age ${escapeHtml(age(g.weighted_age))}</p>
+      <ul class="fin-class-buckets">${buckets}${undated}</ul></details>
+  </li>`;
+}
+function classViewHtml() {
+  const st = CLS.st;
+  if (st.status === "idle" || st.status === "loading") return `<div class="ei-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading classification analysis...</div>`;
+  if (st.status === "denied") return `<div class="ei-state error" role="alert">${escapeHtml(st.error)}</div>`;
+  if (st.status === "error") return `<div class="ei-state error" role="alert">${escapeHtml(st.error)} <button type="button" class="mis-retry-btn" data-act="class-retry" data-list="finance">Retry</button></div>`;
+  const d = st.data, t = d.totals || {};
+  const labels = ageLabels((Array.isArray(d.bounds) && d.bounds.length ? d.bounds : AGE.bounds).map(Number));
+  const range = AGE.on && (AGE.min !== null || AGE.max !== null) ? ` · bills aged ${AGE.min ?? 0}${AGE.max !== null ? `–${AGE.max}` : "+"} days only` : "";
+  const basis = `<div class="ei-asof-row"><span>Receivables as of ${escapeHtml(d.report_date ? formatDateIN(d.report_date) : "–")}</span><span>Current active classification</span><span>Aged from bill date to ${escapeHtml(d.age_as_of ? formatDateIN(d.age_as_of) : "–")}${escapeHtml(range)}</span></div>`;
+  const totals = `<p class="fin-class-total"><span>Outstanding <b>${escapeHtml(formatCurrencyINR(t.outstanding))}</b></span><span>Classified <b>${escapeHtml(formatCurrencyINR(t.classified_amount))}</b></span><span>Unclassified <b>${escapeHtml(formatCurrencyINR(t.unclassified_amount))}</b></span><span>${escapeHtml(formatIntegerIN(t.bill_count))} bills · ${escapeHtml(formatIntegerIN(t.ledger_count))} ledgers · ${escapeHtml(formatIntegerIN(t.debtor_count))} debtors</span></p>`;
+  const groups = sortedClassGroups(d.groups);
+  return `${basis}${totals}${groups.length ? `<ul class="fin-class-list">${groups.map((g) => classGroupHtml(g, labels)).join("")}</ul>` : `<div class="ei-state ei-state-unavailable" role="status">No receivables match this scope.</div>`}`;
+}
+function renderClassView() {
+  const host = $("financeClassView");
+  if (!host || !CLS.on) return;
+  const open = [...host.querySelectorAll("details[open]")].map((el) => el.closest("[data-group-id]")?.getAttribute("data-group-id"));
+  const top = host.scrollTop;
+  const opt = (list, cur) => list.map(([v, l]) => `<option value="${escapeHtml(v)}"${v === cur ? " selected" : ""}>${escapeHtml(l)}</option>`).join("");
+  host.innerHTML = `<div class="fin-class-controls">
+    <label>Group by <select name="classDimension" aria-label="Group by">${opt(CLS_DIMS, CLS.dimension)}</select></label>
+    <label>Sort <select name="classSort" aria-label="Sort groups">${opt(CLS_SORTS, CLS.sort)}</select></label>
+    <button type="button" class="ei-ctl fin-class-dir" data-act="class-sort-dir" data-list="finance" aria-label="${CLS.dir === "desc" ? "Descending; switch to ascending" : "Ascending; switch to descending"}" title="${CLS.dir === "desc" ? "Descending" : "Ascending"}">${iconHtml(CLS.dir === "desc" ? "chevron-down" : "chevron-up", { size: 14 })}</button>
+  </div>${classViewHtml()}`;
+  host.querySelectorAll("[data-group-id]").forEach((el) => { if (open.includes(el.getAttribute("data-group-id"))) el.querySelector("details")?.setAttribute("open", ""); });
+  host.scrollTop = top;
+  const active = document.activeElement;
+  if (active && active.tagName === "BODY") host.querySelector("select")?.focus?.();
+}
+// Overview: one compact classified / unclassified line in the existing Finance chart caption (no new card, no extra height).
+function loadOverviewClass({ force = false } = {}) {
+  if (!can("overview") || !can("finance") || !source("finance")) return Promise.resolve();
+  if (!force && (OVERVIEW_CLASS.status === "ok" || OVERVIEW_CLASS.status === "loading")) return Promise.resolve();
+  const token = beginRequest("overview:class");
+  OVERVIEW_CLASS = { status: "loading", data: null };
+  return (async () => {
+    const { data, error } = await settle(supabase.rpc(CLS_RPC, { p_dimension: "region" }));
+    if (!isLatestRequest("overview:class", token)) return;
+    OVERVIEW_CLASS = error || !data?.totals ? { status: "unavailable", data: null } : { status: "ok", data };
+    if (ACTIVE_TAB === "overview") renderOverview();
+  })();
+}
+function overviewClassNote() {
+  const t = OVERVIEW_CLASS.status === "ok" ? OVERVIEW_CLASS.data.totals : null;
+  if (!t || classNum(t.classified_amount) === null || classNum(t.unclassified_amount) === null) return "";
+  return `Classified ${escapeHtml(formatCurrencyINR(t.classified_amount))} · Unclassified ${escapeHtml(formatCurrencyINR(t.unclassified_amount))}${can("finance") ? ` · <button type="button" class="ei-text-link ei-inline-link" data-lens-link="finance" data-class-open data-focus-key="link-finance-class">Analysis</button>` : ""}`;
+}
+
 function financeExportControlHtml() {
   if (!CAPS.controls.finance_export) return ""; // Export needs the Export right as well as Finance
   // Same size and label treatment as the Ageing control beside it; the label is visually hidden on phones.
@@ -1798,7 +1956,7 @@ function renderFinanceAgeing() {
   if (host) host.innerHTML = financeAgeingHtml();
 }
 function financeAgeingHtml() {
-  if (!AGE.on && !financeClassActive()) return "";
+  if (CLS.on || (!AGE.on && !financeClassActive())) return ""; // the analytic view carries its own ageing detail
   const s = AGE.sum;
   if (s.status === "idle" || s.status === "loading") return `<div class="ei-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading ageing...</div>`;
   if (s.status === "error") return `<div class="ei-state ${s.missing ? "ei-state-unavailable" : "error"}" role="${s.missing ? "status" : "alert"}">${escapeHtml(s.missing ? AGE_MISSING_TEXT : `Ageing could not be loaded. ${s.error}`)}${s.missing ? "" : ` <button type="button" class="mis-retry-btn" data-act="age-retry" data-list="finance">Retry</button>`}</div>`;
@@ -2065,7 +2223,7 @@ function listToolbarHtml(L) {
         <input id="${p}Search" type="text" value="${escapeHtml(st.search)}" placeholder="${escapeHtml(L.placeholder)}" aria-label="${escapeHtml(L.placeholder)}" />
         <button id="${p}SearchClear" type="button" class="input-clear-btn" title="Clear search" aria-label="Clear search" data-act="search-clear" data-list="${p}" style="${st.search ? "" : "display:none"}">${ICON_X}</button>
       </div>
-      ${p === "finance" ? ageingControlsHtml() + financeExportControlHtml() + `<span id="financeRowCount" class="ei-rowcount" role="status" aria-live="polite" aria-label="Matching parties">${financeRowCountHtml()}</span>` : p === "sales" ? salesExportBtnHtml("prod", "Export loaded rows as CSV") : ""}
+      ${p === "finance" ? classControlHtml() + ageingControlsHtml() + financeExportControlHtml() + `<span id="financeRowCount" class="ei-rowcount" role="status" aria-live="polite" aria-label="Matching parties">${financeRowCountHtml()}</span>` : p === "sales" ? salesExportBtnHtml("prod", "Export loaded rows as CSV") : ""}
     </div>
     ${p === "finance" ? `${ageingPanelHtml()}<p id="financeExportStatus" class="ei-note" role="status"></p>` : ""}`;
 }
@@ -2092,13 +2250,15 @@ function renderListShell(p) {
       <div id="${p}ScopeNote" class="${p}-scope-note ei-scope"></div>
       <div id="${p}Toolbar"></div>
       <div class="${p}-table-shell">
-        <div id="${L.wrapId}" class="${p}-table-wrap"></div>
+        <div id="${L.wrapId}" class="${p}-table-wrap"${p === "finance" && CLS.on ? " hidden" : ""}></div>
+        ${p === "finance" ? `<div id="financeClassView" class="finance-table-wrap fin-class-view"${CLS.on ? "" : " hidden"}></div>` : ""}
       </div>
     </div>`;
   if (p === "finance") { renderFinanceMetrics(); renderFinanceAgeing(); if ((AGE.on || financeClassActive()) && AGE.sum.status === "idle") loadAgeingSummary(); }
   renderListSummary(p);
   renderListToolbar(p);
   renderListTable(p);
+  if (p === "finance") syncClassView();
 }
 
 async function loadListTab(p) {
@@ -2146,7 +2306,7 @@ async function loadList(p, { append = false, retry = false } = {}) {
     st.more = { loading: false, error: "" };
     st.loading = true;
     st.error = "";
-    if (p === "finance") syncFinanceRowCount();
+    if (p === "finance") { syncFinanceRowCount(); if (CLS.on) loadClassView(); }
   }
   const token = beginRequest(key);
   if (append) renderListTable(p);
@@ -2754,7 +2914,6 @@ function renderSalesScope() {
   const shown = applied.filter(([k]) => !(dated && k === "anchor"));
   shown.forEach(([k, t]) => parts.push(`<span class="sx-chip">${escapeHtml(t)}<button type="button" class="sx-chip-x" data-sx-clear="${escapeHtml(k)}" aria-label="Remove filter: ${escapeHtml(t)}">${X_CHIP}</button></span>`));
   if (applied.length > 1) parts.push(`<button type="button" class="sx-chip sx-chip-btn" data-sx-clear="all">Reset all</button>`);
-  if (dated) parts.push(`<span class="sx-chip sx-chip-warn" title="The server does not certify that every source row was imported. Figures are as observed.">Not certified</span>`);
   host.innerHTML = parts.join("");
   renderSalesNotice();
 }
@@ -2825,22 +2984,22 @@ const BASIS = {
   summary: [
     "Each period runs from its month start to the same elapsed calendar day, capped at that month's end. A comparison percentage is only shown when the server has a positive prior value and a complete current value.",
     "Quantities are net package counts, not physical quantity; different units are never added. ASP is sales value divided by the net package count shown in its column header.",
-    "A blank figure means a measure was missing in the source for that period; it is not zero. Import completeness is not certified.",
+    "A blank figure means a measure was missing in the source for that period; it is not zero. Import coverage is not independently verified.",
     "Active-SKU filtering uses the current SKU master (current master).",
     "Windows are the preceding complete calendar months before the anchor month. A window is only valued when every month is present and no source amount is missing or zero-ambiguous; otherwise sales value is unavailable.",
-    "The reported amount is the source's own sum, shown for reference. It is not a certified value and is never substituted for sales value.",
+    "The source-reported amount is the source's own sum, shown for reference and never substituted for sales value.",
     "ASP is the window sales value divided by net packages, never an average of monthly ratios.",
   ],
   history: [
-    "Sales value is only shown when every contributing source amount is present and unambiguous. Otherwise it is Unavailable; the reported amount beside it is the source's own sum, not a certified value.",
+    "Sales value is only shown when every contributing source amount is present and unambiguous. Otherwise it is Unavailable; the source-reported amount beside it is the source's own sum.",
     "Quantities are net package counts and are never added across different units. Category, subcategory, group and subgroup filters narrow by the product's current place in the product hierarchy; the Group by choice is a grouping, not a filter.",
   ],
   territory: [
-    "Territory reads the same history contract as History, grouped by region or selling godown. Values are not certified and use the same missing-value rules as History.",
+    "Territory reads the same history contract as History, grouped by region or selling godown. Values use the same missing-value rules as History.",
     "No share of total or matched-period growth is shown: the server does not provide them by region or godown, and the browser does not calculate them.",
   ],
   exceptions: [
-    "“No recorded rows” means nothing was found in the mapped data for that SKU and period. Because import coverage is not certified, it is not a certified zero seller.",
+    "“No recorded rows” means nothing was found in the mapped data for that SKU and period. Import coverage is not independently verified, so this is not proof of zero sales.",
     "Sales offset by returns, missing measures and no recorded rows are different situations and are kept apart.",
   ],
   health: [
@@ -2848,8 +3007,8 @@ const BASIS = {
     "Raw and mapped counts are compared per day; a difference is reported as a mismatch, never explained away.",
     "The job status is the latest run of the monthly sales refresh job as recorded by the database scheduler. A finished run shows that a run completed; it does not show that the source import was complete or that figures are correct.",
     "Closed months in history come from the monthly aggregate and the anchor month from daily data. A difference between the two aggregates is reported as is and is not explained away.",
-    "Each voucher row is assigned to exactly one scope. Conflicts are excluded from certified product scope.",
-    "Billed value is only shown when no row in that scope is missing an amount; otherwise it is Unavailable and the source's own reported sum is shown separately as not certified.",
+    "Each voucher row is assigned to exactly one scope. Conflicts are excluded from product scope.",
+    "Billed value is only shown when no row in that scope is missing an amount; otherwise it is Unavailable and the source's own reported sum is shown separately as the source-reported amount.",
     "Unresolved godown is a separate diagnostic across scopes, not a classification scope. Classification assignment and approval are not available on this page.",
   ],
 };
@@ -2930,7 +3089,7 @@ function windowTotalsHtml(res) {
   return `
     <h3 class="ei-section-title">Trailing complete months <span class="ei-asof">excluding the anchor month</span></h3>
     <div class="ei-table-wrap"><table class="ei-table ei-detail-table" aria-label="Trailing window totals">
-      <thead><tr>${thx("Window")}${thx("Months observed", { num: true })}${thx("Sales value", { num: true })}${thx("Average per month", { num: true })}${thx("Reported amount (not certified)", { num: true, opt: true })}${thx("Net actual packages", { num: true, opt: true })}${thx("Net billed packages", { num: true, opt: true })}${thx("ASP per actual package", { num: true, opt: true })}${thx("ASP per billed package", { num: true, opt: true })}${thDet}</tr></thead>
+      <thead><tr>${thx("Window")}${thx("Months observed", { num: true })}${thx("Sales value", { num: true })}${thx("Average per month", { num: true })}${thx("Source-reported amount", { num: true, opt: true })}${thx("Net actual packages", { num: true, opt: true })}${thx("Net billed packages", { num: true, opt: true })}${thx("ASP per actual package", { num: true, opt: true })}${thx("ASP per billed package", { num: true, opt: true })}${thDet}</tr></thead>
       <tbody>${wins.map((w, wi) => {
         const unavailable = !hasValue(w.sales_value);
         return `
@@ -2957,7 +3116,7 @@ function historyColumns() {
     { label: SX.hist.dim === "month" ? "Scope" : "Name", get: (r) => r.dimension_name },
     ...(monthly ? [{ label: "Month", get: (r) => r.month }] : []),
     { label: "Sales value", get: (r) => (hasValue(r.sales_value) ? r.sales_value : "Unavailable") },
-    { label: "Reported amount (not certified)", get: (r) => r.source_reported_amount },
+    { label: "Source-reported amount", get: (r) => r.source_reported_amount },
     { label: "Net actual packages", get: (r) => (hasValue(r.actual_packages) ? r.actual_packages : "Unavailable") },
     { label: "Net billed packages", get: (r) => (hasValue(r.billed_packages) ? r.billed_packages : "Unavailable") },
     { label: "ASP per actual package", get: (r) => r.asp_actual_package },
@@ -2969,7 +3128,7 @@ function historyColumns() {
 function rankedTableHtml(rows, { slot, label, nameLabel, monthly, drill, ariaLabel }) {
   const max = Math.max(0, ...rows.filter((r) => hasValue(r.sales_value)).map((r) => Number(r.sales_value)));
   return `<div class="ei-table-wrap"><table class="ei-table ei-detail-table" aria-label="${escapeHtml(ariaLabel)}">
-      <thead><tr>${thx(nameLabel)}${monthly ? thx("Month") : ""}${thx("Sales value", { num: true })}${thx("Net billed packages", { num: true })}${thx("ASP per billed package", { num: true })}${thx("Coverage")}${thx("Reported amount (not certified)", { num: true, opt: true })}${thx("Net actual packages", { num: true, opt: true })}${thx("ASP per actual package", { num: true, opt: true })}${drill ? thx("") : ""}${thDet}</tr></thead>
+      <thead><tr>${thx(nameLabel)}${monthly ? thx("Month") : ""}${thx("Sales value", { num: true })}${thx("Net billed packages", { num: true })}${thx("ASP per billed package", { num: true })}${thx("Coverage")}${thx("Source-reported amount", { num: true, opt: true })}${thx("Net actual packages", { num: true, opt: true })}${thx("ASP per actual package", { num: true, opt: true })}${drill ? thx("") : ""}${thDet}</tr></thead>
       <tbody>${rows.map((r) => `<tr>
         <td>${escapeHtml(r.dimension_name || "Unmapped")}</td>
         ${monthly ? `<td>${escapeHtml(r.month ? String(r.month).slice(0, 7) : "-")}</td>` : ""}
@@ -2991,7 +3150,7 @@ function gridHtml(rows, slot) {
       <tbody>${g.rows.map((r) => `<tr><td>${escapeHtml(r.name || "Unmapped")}</td>${g.months.map((m) => {
         const c = r.cells[m];
         if (!c) return `<td class="num ei-missing" title="Not returned yet; not zero">—</td>`;
-        return hasValue(c.sales_value) ? `<td class="num">${escapeHtml(formatCurrencyINR(c.sales_value))}</td>` : `<td class="num ei-reported" title="Source reported amount, not certified">${escapeHtml(hasValue(c.source_reported_amount) ? `${formatCurrencyINR(c.source_reported_amount)} reported` : "Unavailable")}</td>`;
+        return hasValue(c.sales_value) ? `<td class="num">${escapeHtml(formatCurrencyINR(c.sales_value))}</td>` : `<td class="num ei-reported" title="Source-reported amount">${escapeHtml(hasValue(c.source_reported_amount) ? `${formatCurrencyINR(c.source_reported_amount)} source-reported` : "Unavailable")}</td>`;
       }).join("")}</tr>`).join("")}</tbody></table>${moreHtml(slot, sxMoreState(slot))}</div>
       <div class="ei-note ei-grid-hint">Month grid: a genuine matrix, so it scrolls sideways inside its own panel (swipe or scroll to see every month).</div>
       <div class="ei-note">The grid shows only rows returned on this page. A dash means the cell was not returned, not zero; page through to see further rows.</div>`;
@@ -3080,7 +3239,7 @@ function coverageHtml(res) {
     return `<li class="${f}" title="${escapeHtml(t)}" aria-label="${escapeHtml(t)}"></li>`;
   }).join("")}</ul><p class="ei-note sx-strip-key">Grey: no difference reported by the server (not a completeness claim) · amber: missing amounts · red: raw and mapped counts differ or nothing mapped</p>` : "";
   return `
-    <div class="ei-asof-row"><span>Latest mapped day <b>${escapeHtml(formatDateIN(d.latest_mapped_date))}</b></span><span>Latest raw voucher day ${escapeHtml(formatDateIN(d.latest_raw_date))}</span><span>${escapeHtml(formatIntegerIN(d.observed_raw_dates))} raw days · ${escapeHtml(formatIntegerIN(d.observed_mapped_dates))} mapped days observed</span><span>Import completeness not certified</span></div>
+    <div class="ei-asof-row"><span>Latest mapped day <b>${escapeHtml(formatDateIN(d.latest_mapped_date))}</b></span><span>Latest raw voucher day ${escapeHtml(formatDateIN(d.latest_raw_date))}</span><span>${escapeHtml(formatIntegerIN(d.observed_raw_dates))} raw days · ${escapeHtml(formatIntegerIN(d.observed_mapped_dates))} mapped days observed</span></div>
     ${strip}
     <div class="ei-table-wrap"><table class="ei-table" aria-label="Daily coverage">
       <thead><tr>${th("Date")}${th("Raw rows", true)}${th("Mapped rows", true)}${th("Source keys", true)}${th("Missing amounts", true)}${th("Last ETL job")}${th("Job finished")}${th("State")}</tr></thead>
@@ -3111,7 +3270,7 @@ function refreshStatusHtml(res) {
       </dl>`;
   return `
     ${jobBlock}
-    <h4 class="sx-sub-title">Daily and monthly freshness <span class="ei-asof">Not certified</span></h4>
+    <h4 class="sx-sub-title">Daily and monthly freshness</h4>
     <dl class="ei-dl">
       ${row("Latest monthly aggregate month", d.monthly_latest_month ? formatDateIN(d.monthly_latest_month) : "Unavailable")}
       ${row("Monthly source last loaded", fmtWhen(d.monthly_source_max_inserted_at))}
@@ -3145,7 +3304,7 @@ function renderHealthStatus() {
     const flagged = cov.data.days.filter((r) => COV_FLAG[r.state]).length;
     sub.push(flagged ? `${formatIntegerIN(flagged)} day${flagged === 1 ? "" : "s"} flagged by the server` : "no days flagged by the server");
   }
-  sub.push("import completeness not certified");
+  sub.push("import coverage not independently verified");
   host.innerHTML = `<div class="sx-status-line">${bits.join("")}</div><div class="sx-status-sub">${escapeHtml(sub.join(" · "))}</div>`;
 }
 
@@ -3169,7 +3328,7 @@ function facilityHtml(res) {
     ? `${m.review.map((r) => `${escapeHtml(r.label)}: ${escapeHtml(n(r.recorded))} rows`).join(" · ")}`
     : "No rows in the unclassified or conflict scopes for this period";
   return `
-    <div class="ei-asof-row"><span>${escapeHtml(formatDateIN(m.startDate))} to anchor ${escapeHtml(formatDateIN(m.anchor))}</span><span>Latest raw voucher day ${escapeHtml(formatDateIN(m.latestRawDate))}</span><span>Import completeness ${escapeHtml(String(m.importCompleteness).replace(/_/g, " ").toLowerCase())}</span></div>
+    <div class="ei-asof-row"><span>${escapeHtml(formatDateIN(m.startDate))} to anchor ${escapeHtml(formatDateIN(m.anchor))}</span><span>Latest raw voucher day ${escapeHtml(formatDateIN(m.latestRawDate))}</span></div>
     ${f ? `<div id="salesPos" class="ei-metrics-host"><div class="ei-metrics ei-metrics-facility">
       ${metric({ label: "Facility rows recorded", value: n(f.recorded), sub: "Every voucher row, incl. unresolved godowns" })}
       ${metric({ label: "Facility billed value", value: money(f.billed), sub: f.missing > 0 ? `${formatIntegerIN(f.missing)} rows missing an amount` : "No missing amounts" })}
@@ -3178,7 +3337,7 @@ function facilityHtml(res) {
     </div></div>` : ""}
     <h4 class="sx-sub-title">Classification by scope <span class="ei-asof">Each voucher row is classified once</span></h4>
     <div class="ei-table-wrap"><table class="ei-table" aria-label="Facility sales by classification scope">
-      <thead><tr>${th("Scope")}${th("Rows", true)}${th("Missing amounts", true)}${th("Billed value", true)}${th("Reported amount (not certified)", true)}${th("Unresolved godown rows", true)}</tr></thead>
+      <thead><tr>${th("Scope")}${th("Rows", true)}${th("Missing amounts", true)}${th("Billed value", true)}${th("Source-reported amount", true)}${th("Unresolved godown rows", true)}</tr></thead>
       <tbody>${m.rows.map(rowHtml).join("") || `<tr><td colspan="6">The server returned no scope rows.</td></tr>`}</tbody>
     </table></div>
     <div class="ei-state ei-state-unavailable" role="note">Facility sales and product sales are different measures. The facility figure includes every recorded voucher row, including rows whose godown is not resolved, while product sales analytics needs a resolved SKU and a resolved godown. They are not expected to be equal and no difference between them is derived here.</div>`;
@@ -3199,14 +3358,14 @@ function salesLineChartHtml(trend, { label, asOf }) {
   const peak = complete.reduce((a, m) => (a === null || m.value > a.value ? m : a), null);
   const low = complete.reduce((a, m) => (a === null || m.value < a.value ? m : a), null);
   const stat = (k, m) => (m ? `<li><span>${k} · ${escapeHtml(monthName(m.key))}</span><b>${escapeHtml(formatCurrencyINR(m.value))}</b></li>` : "");
-  const values = trend.months.map((m) => `<li>${escapeHtml(monthName(m.key))}${m.partial ? " (partial month, to the anchor date)" : ""}: ${escapeHtml(m.state === "ok" ? formatCurrencyINR(m.value) : m.state === "unavailable" ? `Unavailable${m.reported !== null ? `; source reported ${formatCurrencyINR(m.reported)}, not certified` : ""}` : "No row returned (not zero)")}</li>`).join("");
+  const values = trend.months.map((m) => `<li>${escapeHtml(monthName(m.key))}${m.partial ? " (partial month, to the anchor date)" : ""}: ${escapeHtml(m.state === "ok" ? formatCurrencyINR(m.value) : m.state === "unavailable" ? `Unavailable${m.reported !== null ? `; source-reported ${formatCurrencyINR(m.reported)}` : ""}` : "No sales recorded for selected period")}</li>`).join("");
   const gaps = model ? model.gaps : 0;
   const summary = `${monthName(trend.months[0].key)} to ${monthName(trend.months[trend.months.length - 1].key)}${gaps ? ` · ${gaps} month(s) without a value (gaps, not zero)` : ""}${model?.single ? " · one month has a value" : ""}`;
   return `<figure class="ei-chart ei-lc">${chartHead(label, asOf)}
     <div class="ei-lc-plot" data-lc="${id}" role="group" aria-label="${escapeHtml(`${label}. ${summary}`)}"></div>
     <ul class="ei-lc-legend" aria-hidden="true"><li><i class="k-line"></i>Complete month</li><li><i class="k-part"></i>Partial month, to the anchor date</li><li><i class="k-gap">&times;</i>No value (a gap, never zero)</li></ul>
     <ul class="ei-lc-stats"><li class="ei-lc-stat-note">Complete months only</li>${stat("Latest", latest)}${stat("Peak", peak)}${stat("Lowest", low)}${partial ? `<li><span>${escapeHtml(monthName(partial.key))} to date (partial)</span><b>${escapeHtml(formatCurrencyINR(partial.value))}</b></li>` : ""}</ul>
-    <p class="ei-bars-note">Chronological complete calendar months from the shared monthly aggregate; the anchor month is partial. Not certified: import completeness is not verified.</p>
+    <p class="ei-bars-note">Chronological complete calendar months from the shared monthly aggregate; the anchor month is partial.</p>
     <p class="ei-lc-axis">${escapeHtml(summary)}${model && model.baselineNonZero ? ` · The value axis starts at ${escapeHtml(formatAxisINR(model.scale.min))}, not zero.` : ""}</p>
     <details class="ei-trend-values"><summary>Monthly values (text)</summary><ul>${values}</ul></details>
   </figure>`;
@@ -3226,7 +3385,7 @@ function paintLine(el) {
   const x = (i) => padL + ((i + 0.5) * pw) / n;
   const y = (v) => padT + ((max - v) / (max - min)) * ph;
   const name = (m) => monthName(m.key) + (m.partial ? " (partial month, to the anchor date)" : "");
-  const txt = (m) => (m.state === "ok" ? formatCurrencyINR(m.value) : m.state === "unavailable" ? "Unavailable" + (m.reported !== null ? `; source reported ${formatCurrencyINR(m.reported)}, not certified` : "") : "No row returned (not zero)");
+  const txt = (m) => (m.state === "ok" ? formatCurrencyINR(m.value) : m.state === "unavailable" ? "Unavailable" + (m.reported !== null ? `; source-reported ${formatCurrencyINR(m.reported)}` : "") : "No sales recorded for selected period");
   const grid = model.scale.ticks.map((t, k) => `<line class="lc-grid${t === 0 && min < 0 ? " lc-zero" : ""}" x1="${padL}" x2="${W - padR}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="lc-tick" x="${padL - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${escapeHtml(tickTxt[k])}</text>`).join("");
   const segs = trend.months.slice(1).map((m, i) => {
     const a = trend.months[i];
@@ -4215,6 +4374,9 @@ function syncFinanceRowCount() {
 // One commit for any change of the Finance drawer selections.
 function commitFinanceFilters() {
   LISTS.finance.st.page = 1;
+  if (CLS.on && !classAvailable()) leaveClassView();
+  const classBtn = $("financeClassBtn"); // the toolbar is not rebuilt while the drawer is open
+  if (classBtn) classBtn.hidden = !classAvailable();
   if (AGE.on || financeClassActive()) loadAgeingSummary();
   else { beginRequest("finance:age-sum"); renderFinanceAgeing(); }
   syncFinanceBadge();
@@ -4486,6 +4648,10 @@ function wireEvents() {
       onProductionValueControlChange(ev);
       return;
     }
+    if (ev.target.name === "classDimension" || ev.target.name === "classSort") {
+      if (ev.target.name === "classSort") { CLS.sort = ev.target.value; renderClassView(); } else { CLS.dimension = ev.target.value; loadClassView(); }
+      return;
+    }
     if (ev.target.closest("#financeClassFields")) {
       changeFinanceClass(ev.target.name, ev.target.value);
       return;
@@ -4512,6 +4678,7 @@ function wireEvents() {
     const link = ev.target.closest("[data-lens-link]");
     if (link) {
       ev.preventDefault();
+      if (link.hasAttribute("data-class-open") && can("finance")) { LISTS.finance.st.filter = "receivables"; CLS.on = true; CLS.st = { status: "idle", data: null, error: "" }; }
       selectTab(link.getAttribute("data-lens-link"));
       focusLensPanel();
       return;
@@ -4549,6 +4716,10 @@ function wireEvents() {
         if (AGE_DLG) closeAgeingDialog(); else openAgeingDialog();
         break;
       case "age-retry": loadAgeingSummary(); break;
+      case "class-toggle": if (CLS.on) leaveClassView(); else enterClassView(); $("financeClassBtn")?.focus(); break;
+      case "class-retry": loadClassView(); break;
+      case "class-sort-dir": CLS.dir = CLS.dir === "desc" ? "asc" : "desc"; renderClassView(); break;
+      case "class-drill": drillClassGroup(act.getAttribute("data-gid")); break;
       case "age-detail": openAgeBreakdown(act.getAttribute("data-group")); break;
       default:
     }

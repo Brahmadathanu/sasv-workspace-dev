@@ -32,7 +32,7 @@ test("freshness model: executive carries snapshot + client load + source refresh
 
 test("activity parts: the long 'no recorded rows' sentence is split into a short label and a note; other states unchanged", () => {
   const a = activityParts("NO_RECORDED_SALES_COVERAGE_UNCERTIFIED", ACTIVITY_LABELS);
-  assert.deepEqual(a, { label: "No recorded rows", note: "Coverage not certified; not a certified zero seller" });
+  assert.deepEqual(a, { label: "No sales recorded", note: "No sales recorded for selected period; import coverage is not independently verified" });
   assert.deepEqual(activityParts("BILLED_SALES_OFFSET_BY_RETURNS", ACTIVITY_LABELS), { label: "Sales offset by returns", note: "" });
   assert.equal(activityParts(null, ACTIVITY_LABELS).label, "Unknown");
 });
@@ -208,7 +208,7 @@ test("Exceptions > Activity this month: computed font of the cell and every desc
       return { all, text: td.textContent, tdW: td.getBoundingClientRect().width };
     });
     assert.ok(cell.all.every(([, f]) => ["11px", "12px"].includes(f)), `${width}: ${JSON.stringify(cell.all)}`);
-    assert.match(cell.text, /^No recorded rowsCoverage not certified; not a certified zero seller$/);
+    assert.match(cell.text, /^No sales recordedNo sales recorded for selected period; import coverage is not independently verified$/);
     const box = await page.$eval("#salesExcResults tbody tr:first-child .ei-activity-box", (e) => e.getBoundingClientRect().width);
     assert.ok(box <= 261, `${width}: activity content ${box}px is bounded (was one 480px line)`);
     const th = await page.$eval("#salesExcResults th:nth-child(5)", (e) => e.textContent); assert.equal(th, "Activity this month");
@@ -223,7 +223,7 @@ test("Canonical controls: filter, then sort, then search — shared glyphs, one 
   for (const [lens, p] of [["finance", "finance"], ["inventory", "inventory"], ["finished-goods", "fg"]]) {
     const { page } = await open({ lens, width: 1280 }); await page.waitForSelector(`#${p}FilterBtn`);
     const order = await page.$$eval(`.${p}-toolbar > *`, (e) => e.map((x) => x.id || x.className.split(" ")[0]));
-    assert.deepEqual(order, [`${p}FilterWrapper`, `${p}-search-wrap`, ...(p === "finance" ? ["financeAgeBtn", "financeExportBtn", "financeRowCount"] : [])], `${lens} order ${order}`);
+    assert.deepEqual(order, [`${p}FilterWrapper`, `${p}-search-wrap`, ...(p === "finance" ? ["financeClassBtn", "financeAgeBtn", "financeExportBtn", "financeRowCount"] : [])], `${lens} order ${order}`);
     assert.equal(strip(await page.$eval(`#${p}FilterBtn svg`, (s) => s.outerHTML)), strip(iconHtml("filter", 16)), `${lens} uses the shared filter glyph`);
     assert.equal(strip(await page.$eval(`#${p}Search`, (i) => i.parentElement.querySelector(".ei-search-icon svg").outerHTML)).replace(/width="14" height="14"/, 'width="16" height="16"'), strip(iconHtml("search", 16)));
     const sz = await page.$eval(`#${p}FilterBtn`, (b) => [b.getBoundingClientRect().width, b.getBoundingClientRect().height]); assert.deepEqual(sz, [36, 36], lens);
