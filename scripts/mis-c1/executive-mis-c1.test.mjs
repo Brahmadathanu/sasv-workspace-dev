@@ -139,6 +139,10 @@ test("Finance: filter, search, infinite scroll, server totals, modal", { skip },
     const f = (await calls(page, "get_mis_finance_party_page")).at(-1).args;
     assert.equal(f.p_group_filter, "receivables"); assert.equal(f.p_offset, 0);
     assert.equal(await page.$eval("#financeFilterBtn", (b) => b.classList.contains("finance-filter-btn--active")), true);
+    // R8: the selection applied at once and the drawer stays open; the inline count is the server total, not the number loaded
+    assert.equal(await page.$eval("#financeFilterDrawer", (e) => e.classList.contains("open")), true);
+    assert.equal((await page.getAttribute("#financeRowCount", "aria-label")), "60 matching parties");
+    await page.keyboard.press("Escape");
     // search is server-side, debounced once, resets page, total comes from the server (3, not the page length)
     await scrollMore(page, "#financePartyTableWrap", "#financePartyTableWrap tbody tr", 50);
     const n = (await calls(page, "get_mis_finance_party_page")).length;
@@ -959,7 +963,7 @@ test("permission denied or unverifiable: module data is never loaded; message di
       assert.match(await page.textContent("#statusArea"), text);
       await page.waitForTimeout(200);
       const names = (await calls(page)).map((c) => c.name);
-      assert.deepEqual([...new Set(names)], ["get_user_permissions", "ei_sales_access"], "only the permission lookup and the fail-closed capability probe may run");
+      assert.deepEqual([...new Set(names)], ["ei_capabilities"], "only the one capability contract read may run");
       assert.equal(await page.$eval(".detail-section", (e) => getComputedStyle(e).display), "none");
       assert.equal(await page.$eval(".tabs-card", (e) => getComputedStyle(e).display), "none");
       assert.equal(await page.$("#kpiGrid"), null, "no indicators are rendered for a denied user");

@@ -1,5 +1,9 @@
-import { CLASS_DIMENSIONS, KYC_ROUTE, INCOMPLETE_KYC_ROUTE, isKycRoute, roleAccess, classificationArgs, changeClassification, collectBillPages, debtorError } from "./ei-debtor-contract.js?kyc=2";
-import { mountDebtorWorkspace, classificationFields, swapFields } from "./ei-debtor-workspace.js?kyc=8";
+import { CLASS_DIMENSIONS, KYC_ROUTE, INCOMPLETE_KYC_ROUTE, isKycRoute, classificationArgs, changeClassification, collectBillPages, debtorError } from "./ei-debtor-contract.js?kyc=3";
+import { mountDebtorWorkspace, classificationFields, swapFields } from "./ei-debtor-workspace.js?kyc=9";
+import {
+  emptyCapabilities, capabilitiesFromResponse, canLens, canSource, canEnterKyc, kycOnly, hasAnyAccess, landingTab, visibleTabIds, workspaceRights,
+  capabilitySignature, lostRights, isPermissionDenied,
+} from "./ei-capabilities.js?ei-r8=1";
 import { supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
@@ -23,7 +27,6 @@ import {
   shouldResetPage,
   inventoryCoverage,
   classifyApiError,
-  salesAccessFromResponse,
   HISTORY_GROUPS,
   HISTORY_SORTS,
   isMonthGrouping,
@@ -51,28 +54,32 @@ import {
   DEFAULT_SALES_VIEW, salesRoute, salesHash, salesViewList, SALES_FILTER_SUPPORT, salesFilterDisclosure,
   HISTORY_DIMENSIONS, TERRITORY_DIMENSIONS, HISTORY_LAYOUTS, layoutsFor, normalizeLayout, historyGroupArg,
   lineChartModel, formatAxisINR,
-} from "./executive-intelligence-model.js?ei-r8=4";
+} from "./executive-intelligence-model.js?ei-r8=5";
 
 const MODULE_ID = "executive-mis-dashboard";
 const PLAN_WARNING_STATUS =
   "CURRENT_MONTH_PLAN_NOT_AVAILABLE_USING_NEXT_AVAILABLE_PLAN_MONTH";
 
-let PERM_CAN_VIEW = false;
 let DATA_REFRESH_TIME = null;
 let ACTIVE_INFO_BUTTON = null;
 let ACTIVE_POPOVER = null;
 let POPOVER_OPENED_BY_HOVER = false;
-// Capability discovered from the server (ei_sales_access) for users without the executive permission. Hiding lenses is a
-// convenience only: every server contract enforces its own authorization and denied/unavailable responses fail closed.
-let ACCESS = { state: "checking", executive: false, sales: false };
+// The server's effective capability contract (ei_capabilities), read at sign-in, session restore, account switch, re-entry and on any
+// denial. It is the only permission input: hiding lenses or controls is a convenience, and every server contract enforces its own
+// authorisation, so a denied or unavailable response fails closed and denied data is never shown as zero.
+let CAPS = emptyCapabilities();
+let CAPS_STATE = "checking"; // checking | ok | denied | unavailable | error
+let CAPS_USER = "";
+let CAPS_READ_AT = 0;
+const can = (tabId) => canLens(CAPS, tabId);
+const source = (section) => canSource(CAPS, section);
+const rights = () => workspaceRights(CAPS);
 let KYC_HASH = isKycRoute(window.location.hash) ? window.location.hash : "";
 let ACTIVE_TAB = KYC_HASH ? "finance" : lensFromHash(window.location.hash);
-let KYC_PERMISSIONS = { kyc: { view: false, edit: false }, commercial: { view: false, edit: false } };
 let kycDialog;
 let financeClassificationChanged = false;
 let financeLookups;
 let financeClass = { partition: "all" };
-let financeFilterDraft;
 let stopBillMore;
 const financeClassArgs = () => classificationArgs(financeClass);
 const financeClassActive = () => Object.keys(financeClassArgs()).length > 0;
@@ -154,11 +161,14 @@ function invalidateTabRequests() {
 // A rejected/thrown request must still settle into the error state rather
 // than leaving the loading mask up forever.
 async function settle(promise) {
+  let result;
   try {
-    return await promise;
+    result = await promise;
   } catch (e) {
-    return { data: null, error: e instanceof Error ? e : new Error(String(e)) };
+    result = { data: null, error: e instanceof Error ? e : new Error(String(e)) };
   }
+  if (result?.error) noteDenial(result.error);
+  return result;
 }
 
 function errorMessage(error) {
@@ -299,34 +309,139 @@ function relativeTimeLabel(value) {
   return `${Math.floor(elapsedHr / 24)}d ago`;
 }
 
-// Returns "granted" | "denied" | "error". Only the server-supplied can_view
-// flag grants access; a failed lookup never opens the module.
-async function loadPermissions(sessionUserId) {
-  PERM_CAN_VIEW = false;
-  let outcome = "error";
-  try {
-    const { data: perms, error: permsErr } = await supabase.rpc(
-      "get_user_permissions",
-      { p_user_id: sessionUserId },
-    );
-    if (!permsErr && Array.isArray(perms)) {
-      const p = perms.find((r) => r && r.target === `module:${MODULE_ID}`);
-      if (p) PERM_CAN_VIEW = !!p.can_view;
-      KYC_PERMISSIONS = {
-        kyc: roleAccess(perms, "role:ei-debtor-kyc"),
-        commercial: roleAccess(perms, "role:ei-debtor-commercial"),
-      };
-      outcome = PERM_CAN_VIEW ? "granted" : "denied";
-    } else {
-      console.warn(
-        "[MIS] Permission RPC failed",
-        permsErr || "unexpected non-array result",
-      );
-    }
-  } catch (e) {
-    console.warn("[MIS] Permission RPC failed", e);
+// ---- permission contract (ei_capabilities) ----------------------------------------------------------------------------
+// One read of the server's effective capability contract. Entry, lenses, source sections and specialised rights all come from it;
+// no second permission lookup exists. A failed or malformed read never opens the module.
+let CAPS_INFLIGHT = null;
+const ALL_REQUEST_KEYS = ["summary", "pipeline", "overview:trend", "overview:inventory"];
+function retireAllRequests() {
+  [...new Set([...TAB_REQUEST_KEYS, ...ALL_REQUEST_KEYS, ...Object.keys(REQUEST_SEQ)])].forEach((key) => beginRequest(key));
+  LIVE_PIPELINE_INFLIGHT = null;
+  disposeAllMore();
+}
+
+// Forget locally held data for rights that are gone ("all" on an account switch). In-flight work is invalidated first so a late
+// response cannot repopulate a lens the account may no longer read.
+function discardData(lost) {
+  retireAllRequests();
+  const all = lost === "all";
+  const gone = (id) => all || lost.has(id) || lost.has("entry");
+  const reset = (key, filter) => { const L = LISTS[key]; L.st = newListState(filter); L.sum = { status: "idle", data: null, error: "" }; };
+  SUMMARY_STATE = { status: "idle", row: null, message: "" };
+  LAST_SUMMARY_ROW = null;
+  DATA_REFRESH_TIME = null;
+  LIVE_PIPELINE = { status: "idle", data: null, asOf: null, message: "" };
+  OVERVIEW_INV = { status: "idle", data: null, asOf: null, message: "" };
+  OVERVIEW_TREND = { status: "idle", data: null };
+  if (gone("finance") || gone("source:finance")) {
+    reset("finance", "payables");
+    financeClass = { partition: "all" };
+    financeLookups = null;
+    AGE.sum = { status: "idle", data: null, error: "", missing: false };
+    AGE_DETAIL.clear();
+    closeFinanceModal();
+    if (AGE_DLG) closeAgeingDialog({ restoreFocus: false });
+    if (AGE_BRK) closeAgeBreakdown({ restoreFocus: false });
   }
-  return outcome;
+  if (gone("control:finance_export") && !all) $("financeExportStatus")?.replaceChildren();
+  if (gone("inventory") || gone("source:materials")) reset("inventory", "all");
+  if (gone("finished-goods") || gone("source:finished_goods")) reset("fg", "all");
+  if (gone("sales") || gone("source:sales")) {
+    reset("sales", null);
+    SX.res = freshSalesResults();
+    SX.more = { hist: idleMore(), terr: idleMore(), exc: idleMore() };
+    SX.loadedAt = null;
+    SX.productsStale = true;
+    SX.scroll = {};
+  }
+  if (gone("production") || gone("source:production")) {
+    PRODUCTION_VALUE = { status: "loading", data: null, message: "" };
+    PRODUCTION_VALUE_REQUESTED = "";
+  }
+  if (gone("alerts")) ALERTS = { status: "idle", data: null, message: "" };
+  if (all || [...lost].some((id) => id.startsWith("specialized:") || id === "entry")) {
+    financeLookups = null;
+    if (kycDialog?.open) kycDialog.close();
+  }
+  closeAllFilterDrawers();
+  closeKpiPopover();
+  tabPanel?.replaceChildren();
+}
+
+async function readCapabilities() {
+  const r = await settle(supabase.rpc("ei_capabilities"));
+  return capabilitiesFromResponse(r.data, r.error);
+}
+
+// Refresh the capability contract and reconcile the screen with it. Sign-in, session restore, account switch, re-entry and any
+// permission denial all come through here. Concurrent callers share one read. `initial` fails closed on any error; a later read that
+// fails (offline, timeout) keeps what was granted rather than blanking the module, because the server enforces every request anyway.
+function refreshCapabilities({ initial = false } = {}) {
+  if (CAPS_INFLIGHT) return CAPS_INFLIGHT;
+  CAPS_INFLIGHT = (async () => {
+    try {
+      const { data: { session } = {} } = await settle(supabase.auth.getSession());
+      const userId = session?.user?.id || "";
+      const result = userId ? await readCapabilities() : { status: "denied", caps: emptyCapabilities() };
+      if (!initial && (result.status === "error" || result.status === "unavailable") && userId && userId === CAPS_USER) return { changed: false, status: result.status };
+      const before = CAPS;
+      const switched = !!CAPS_USER && userId !== CAPS_USER;
+      const changed = switched || CAPS_STATE !== result.status || capabilitySignature(before) !== capabilitySignature(result.caps);
+      if (changed && !initial) discardData(switched || result.status !== "ok" ? "all" : lostRights(before, result.caps));
+      CAPS = result.caps;
+      CAPS_STATE = result.status;
+      CAPS_USER = userId;
+      CAPS_READ_AT = Date.now();
+      return { changed, status: result.status };
+    } finally {
+      CAPS_INFLIGHT = null;
+    }
+  })();
+  return CAPS_INFLIGHT;
+}
+
+// Called whenever the contract changed after first load: show the denied screen, or land on a permitted lens and reload.
+function reconcileAccess() {
+  const body = document.body;
+  body.classList.toggle("ei-kyc-only", kycOnly(CAPS));
+  if (!hasAnyAccess(CAPS)) {
+    body.classList.add("mis-denied");
+    if (kycDialog?.open) kycDialog.close();
+    setStatus(CAPS_STATE === "error" ? "Could not verify your access to this module. Please refresh the page or try again shortly." : "You do not have permission to view this module.", "error");
+    renderDetailTabs();
+    return false;
+  }
+  body.classList.remove("mis-denied");
+  clearStatus();
+  if (kycOnly(CAPS)) ACTIVE_TAB = "kyc";
+  else if (ACTIVE_TAB === "kyc" || !can(ACTIVE_TAB)) ACTIVE_TAB = landingTab(CAPS, can(lensFromHash(window.location.hash)) ? lensFromHash(window.location.hash) : "overview");
+  renderDetailTabs();
+  updateFreshnessIndicator();
+  return true;
+}
+
+// Entry point used after a change of rights: renders what is permitted and loads only that.
+async function startAccessibleView() {
+  if (!reconcileAccess()) return;
+  if (can("overview") || (can("finance") && ACTIVE_TAB === "finance")) return loadExecutiveSummary();
+  if (can("finance")) loadExecutiveSummary({ reloadLens: false });
+  return loadActiveTab();
+}
+
+let CAPS_RECHECK = 0;
+async function recheckAccess({ force = false } = {}) {
+  if (CAPS_STATE === "checking") return;
+  if (!force && Date.now() - CAPS_READ_AT < 20000) return;
+  const { changed } = await refreshCapabilities();
+  if (changed) await startAccessibleView();
+}
+// A permission refusal from a request: refetch the contract once (coalesced), invalidate in-flight work and drop data for lost rights.
+function noteDenial(error) {
+  if (!isPermissionDenied(error) || CAPS_STATE === "checking") return;
+  const now = Date.now();
+  if (now - CAPS_RECHECK < 5000) return;
+  CAPS_RECHECK = now;
+  recheckAccess({ force: true });
 }
 
 const FMT = {
@@ -348,7 +463,10 @@ function planningNoticeHtml(row) {
 
 // Executive-summary snapshot. Independent latest-wins key ("summary"); the active lens never waits for it.
 async function loadExecutiveSummary({ reloadLens = true } = {}) {
-  if (!ACCESS.executive) return; // executive-only contract: never requested for a sales-only session
+  // Overview readers use the executive summary snapshot; a Finance-only reader gets the Finance position from its own guarded view.
+  // Nobody else requests either, so no denied total is ever fetched or shown as zero.
+  const overview = can("overview");
+  if (!overview && !can("finance")) { if (reloadLens) loadActiveTab(); return; }
   const token = beginRequest("summary");
   try {
     if (refreshBtn) refreshBtn.disabled = true;
@@ -364,15 +482,18 @@ async function loadExecutiveSummary({ reloadLens = true } = {}) {
     else if (reloadLens) loadActiveTab();
     else renderSummaryConsumers();
 
-    const { data, error } = await settle(
-      supabase.from("mv_mis_executive_summary").select("*").eq("mis_summary_id", 1).single(),
-    );
+    const { data: raw, error } = await settle(overview
+      ? supabase.from("mv_mis_executive_summary").select("*").eq("mis_summary_id", 1).single()
+      : supabase.from("v_mis_financial_position").select("*").single());
     if (!isLatestRequest("summary", token)) return;
+    const data = raw && !overview
+      ? { financial_position_date: raw.report_date, payables_sundry_creditors: raw.payables_sundry_creditors, receivables_sundry_debtors: raw.receivables_sundry_debtors, net_sundry_position: raw.net_sundry_position }
+      : raw;
 
     if (error && error.code === "PGRST116") {
       SUMMARY_STATE = { status: "empty", row: null, message: "No MIS executive summary data is available." };
     } else if (error) {
-      console.error("[MIS] mv_mis_executive_summary load failed", error);
+      console.error("[MIS] executive summary load failed", error);
       SUMMARY_STATE = { status: "error", row: null, message: errorMessage(error) };
       if (ACTIVE_TAB === "overview") ACTIVE_TAB_FAILED = true;
     } else if (!data) {
@@ -391,7 +512,7 @@ async function loadExecutiveSummary({ reloadLens = true } = {}) {
 
 // Canonical inventory summary for the Overview: own latest-wins key, reused for 30 s like the shared pipeline.
 function loadOverviewInventory({ force = false } = {}) {
-  if (!ACCESS.executive) return Promise.resolve();
+  if (!can("overview") || !source("materials")) return Promise.resolve();
   if (!force && OVERVIEW_INV.status === "ok" && OVERVIEW_INV.asOf && Date.now() - OVERVIEW_INV.asOf.getTime() < LIVE_PIPELINE_REUSE_MS) return Promise.resolve();
   const token = beginRequest("overview:inventory");
   OVERVIEW_INV = { status: "loading", data: null, asOf: null, message: "" };
@@ -407,7 +528,7 @@ function loadOverviewInventory({ force = false } = {}) {
 // Overview sales trend: ONE bounded call on the existing authorised history contract (12 months, group = month), reused from the same
 // request each time the Overview opens inside the reuse window; drawn only when the whole month series arrives in that response.
 function loadOverviewTrend({ force = false } = {}) {
-  if (!ACCESS.sales) return Promise.resolve();
+  if (!can("overview") || !source("sales")) return Promise.resolve();
   if (!force && (OVERVIEW_TREND.status === "ok" || OVERVIEW_TREND.status === "loading")) return Promise.resolve();
   const token = beginRequest("overview:trend");
   OVERVIEW_TREND = { status: "loading", data: null };
@@ -452,7 +573,7 @@ function renderLivePipelineConsumers() {
 // Single reader of v_mis_batch_pipeline. Concurrent callers share one in-flight promise; `force` (refresh/retry) starts a new request
 // that supersedes any older one; a late older response can never overwrite a newer one (own latest-wins key, tab-independent).
 function loadLivePipeline({ force = false } = {}) {
-  if (!ACCESS.executive) return Promise.resolve();
+  if (!source("production")) return Promise.resolve();
   if (!force) {
     if (LIVE_PIPELINE_INFLIGHT) return LIVE_PIPELINE_INFLIGHT;
     if (LIVE_PIPELINE.status === "ok" && LIVE_PIPELINE.asOf && Date.now() - LIVE_PIPELINE.asOf.getTime() < LIVE_PIPELINE_REUSE_MS) return Promise.resolve();
@@ -841,7 +962,7 @@ function overviewGroup({ id, title, lens, lensLabel, asOf, cards, extra = "", vi
       <header class="ei-group-head">
         <h3 class="ei-group-title" id="eiGroup-${id}">${escapeHtml(title)}</h3>
         ${asOf ? `<span class="ei-asof">${escapeHtml(asOf)}</span>` : ""}
-        <button type="button" class="ei-link" data-lens-link="${lens}" data-focus-key="link-${lens}" aria-label="Open ${escapeHtml(lensLabel)}">${escapeHtml(lensLabel)}<span aria-hidden="true"> &rsaquo;</span></button>
+        ${can(lens) ? `<button type="button" class="ei-link" data-lens-link="${lens}" data-focus-key="link-${lens}" aria-label="Open ${escapeHtml(lensLabel)}">${escapeHtml(lensLabel)}<span aria-hidden="true"> &rsaquo;</span></button>` : ""}
       </header>
       <div class="ei-indicators">${cards}</div>
       <div class="ei-viz">${viz}</div>
@@ -886,9 +1007,9 @@ function buildOverviewCards(row) {
       c({ title: "Month-to-Date Sales", value: snap(r.sales_value_month_to_date, formatCurrencyINR), basis: "Month to date", note: "Sales from first day of the month up to latest available sales date.", source: salesDate, detail: "Month-to-date sales value for the current reporting month." }),
     ].join(""),
     stock: [
-      c({ title: "Materials Stock Value", value: invValue, basis: invBasis, note: `Canonical manufacturing materials valuation (Raw Material, Packing Material, Indirect Materials & Utilities), the same figure and coverage as the Materials Inventory lens. ${invCov ? invCov.detail + "." : ""}`, source: inventoryDate, detail: "Known values exclude rows without a usable valuation; when coverage is incomplete this is not a certified total.", state: invA?.state === "ok" && !invA.certified ? "caution" : "" }),
-      c({ title: "Finished Goods Inventory Value", value: snap(r.fg_inventory_value_overall, formatCurrencyINR), basis: "Current position", note: "Finished goods stock value from Inside Kerala, Kozhikode, and Outside Kerala stock.", source: inventoryDate, detail: "Overall finished goods inventory value across included locations." }),
-    ].join(""),
+      source("materials") && c({ title: "Materials Stock Value", value: invValue, basis: invBasis, note: `Canonical manufacturing materials valuation (Raw Material, Packing Material, Indirect Materials & Utilities), the same figure and coverage as the Materials Inventory lens. ${invCov ? invCov.detail + "." : ""}`, source: inventoryDate, detail: "Known values exclude rows without a usable valuation; when coverage is incomplete this is not a certified total.", state: invA?.state === "ok" && !invA.certified ? "caution" : "" }),
+      source("finished_goods") && c({ title: "Finished Goods Inventory Value", value: snap(r.fg_inventory_value_overall, formatCurrencyINR), basis: "Current position", note: "Finished goods stock value from Inside Kerala, Kozhikode, and Outside Kerala stock.", source: inventoryDate, detail: "Overall finished goods inventory value across included locations." }),
+    ].filter(Boolean).join(""),
     live: [
       c({ title: "Active Pipeline Batches", value: livePipelineValue("active_pipeline_batch_count"), basis: "Live now", note: "Batches currently in Not Initiated, Work in Process, Finished Goods Bulk, or Bottled Stock stages. Live count: same source as the Production Performance lens.", source: livePipelineSource(), detail: "Live count of active batches in the production pipeline (not the executive-summary snapshot)." }),
       c({ title: "Work in Process Batches", value: livePipelineValue("work_in_process_batch_count"), basis: "Live now", note: "Batches currently in Work in Process stage. Live count: same source as the Production Performance lens.", source: livePipelineSource(), detail: "Live subset of active pipeline batches currently in WIP (not the executive-summary snapshot)." }),
@@ -914,7 +1035,9 @@ function renderOverview() {
     const row = st.status === "ok" ? st.row : null;
     const cards = buildOverviewCards(row);
     const invAnalysis = OVERVIEW_INV.status === "ok" ? analyzeInventorySummary(OVERVIEW_INV.data) : null;
-    const narrative = overviewNarrative(row, LIVE_PIPELINE, FMT, invAnalysis);
+    const NARRATIVE_SOURCE = { finance: "finance", sales: "sales", inventory: "materials", production: "production", "finished-goods": "finished_goods" };
+    // Only authorised source sections are narrated; a denied section is absent, never a zero.
+    const narrative = overviewNarrative(row, LIVE_PIPELINE, FMT, invAnalysis).filter((n) => source(NARRATIVE_SOURCE[n.lens] || n.lens));
     // R8.10: each domain card carries one visual that adds information the indicator rows do not already show, drawn from figures already
     // loaded (no new request). Finance: how far receivables cover payables. Stock: composition of the known materials value. Production:
     // where batches sit across stages and what share of work in process is overdue. Sales: the monthly line.
@@ -945,17 +1068,17 @@ function renderOverview() {
             : ""
         }
         <div class="ei-groups" id="kpiGrid" aria-live="polite">
-          ${overviewGroup({ id: "finance", viz: vizFinance, title: "Finance", lens: "finance", lensLabel: "Finance", asOf: row?.financial_position_date ? `Position ${formatDateIN(row.financial_position_date)}` : "", cards: cards.finance, extra: `<div class="ei-bars-note">Bars compare the size of the two balances; the signed figures are shown.</div>` })}
-          ${overviewGroup({ id: "sales", title: "Sales", lens: "sales", lensLabel: "Sales Performance", asOf: row?.sales_position_date ? `To ${formatDateIN(row.sales_position_date)}` : "", cards: cards.sales, viz: overviewTrendHtml() })}
-          ${overviewGroup({ id: "stock", viz: vizStock, title: "Stock on hand", lens: "inventory", lensLabel: "Materials Inventory", asOf: row?.report_generated_date ? `Report ${formatDateIN(row.report_generated_date)}` : "", cards: cards.stock, extra: `<div class="ei-bars-note">Bars compare size only: materials and finished goods are different valuation bases and are never added.</div><button type="button" class="ei-link ei-link-inline" data-lens-link="finished-goods" data-focus-key="link-finished-goods">Finished Goods <span aria-hidden="true">&rsaquo;</span></button>` })}
-          ${overviewGroup({ id: "production", viz: vizProduction, title: "Production", lens: "production", lensLabel: "Production Performance", asOf: LIVE_PIPELINE.status === "ok" && LIVE_PIPELINE.asOf ? `Live ${formatDateTimeIN(LIVE_PIPELINE.asOf)}` : "", cards: cards.live + cards.flow, extra: `<div class="ei-bars-note">Bars: stage size against FG bulk and bottled stock (stages do not overlap); the overdue bar is its share of work in process, a subset.</div>` })}
-          <section class="ei-group" data-domain="alerts" aria-labelledby="eiGroup-alerts">
+          ${source("finance") ? overviewGroup({ id: "finance", viz: vizFinance, title: "Finance", lens: "finance", lensLabel: "Finance", asOf: row?.financial_position_date ? `Position ${formatDateIN(row.financial_position_date)}` : "", cards: cards.finance, extra: `<div class="ei-bars-note">Bars compare the size of the two balances; the signed figures are shown.</div>` }) : ""}
+          ${source("sales") ? overviewGroup({ id: "sales", title: "Sales", lens: "sales", lensLabel: "Sales Performance", asOf: row?.sales_position_date ? `To ${formatDateIN(row.sales_position_date)}` : "", cards: cards.sales, viz: overviewTrendHtml() }) : ""}
+          ${(source("materials") || source("finished_goods")) ? overviewGroup({ id: "stock", viz: vizStock, title: "Stock on hand", lens: "inventory", lensLabel: "Materials Inventory", asOf: row?.report_generated_date ? `Report ${formatDateIN(row.report_generated_date)}` : "", cards: cards.stock, extra: `<div class="ei-bars-note">Bars compare size only: materials and finished goods are different valuation bases and are never added.</div>${can("finished-goods") ? `<button type="button" class="ei-link ei-link-inline" data-lens-link="finished-goods" data-focus-key="link-finished-goods">Finished Goods <span aria-hidden="true">&rsaquo;</span></button>` : ""}` }) : ""}
+          ${source("production") ? overviewGroup({ id: "production", viz: vizProduction, title: "Production", lens: "production", lensLabel: "Production Performance", asOf: LIVE_PIPELINE.status === "ok" && LIVE_PIPELINE.asOf ? `Live ${formatDateTimeIN(LIVE_PIPELINE.asOf)}` : "", cards: cards.live + cards.flow, extra: `<div class="ei-bars-note">Bars: stage size against FG bulk and bottled stock (stages do not overlap); the overdue bar is its share of work in process, a subset.</div>` }) : ""}
+          ${can("alerts") ? `<section class="ei-group" data-domain="alerts" aria-labelledby="eiGroup-alerts">
             <header class="ei-group-head">
               <h3 class="ei-group-title" id="eiGroup-alerts">Management alerts</h3>
-              <button type="button" class="ei-link" data-lens-link="alerts" data-focus-key="link-alerts">Management Alerts<span aria-hidden="true"> &rsaquo;</span></button>
+              ${can("alerts") ? `<button type="button" class="ei-link" data-lens-link="alerts" data-focus-key="link-alerts">Management Alerts<span aria-hidden="true"> &rsaquo;</span></button>` : ""}
             </header>
             <div class="ei-viz"><p class="ei-unavailable">Not connected yet. No alert figures are shown, and none are implied.</p></div>
-          </section>
+          </section>` : ""}
         </div>
       </div>`;
   });
@@ -971,7 +1094,8 @@ function renderProductionPlanNotice() {
 // refresh timestamps. It only reflects data this page has already loaded (no extra request, nothing executive for sales-only).
 function freshInput() {
   return {
-    executive: ACCESS.executive,
+    executive: can("overview") && ["finance", "sales", "materials", "finished_goods", "production"].every(source),
+    productionSource: source("production"),
     summary: { status: SUMMARY_STATE.status, at: DATA_REFRESH_TIME, message: SUMMARY_STATE.message },
     pipeline: { status: LIVE_PIPELINE.status, asOf: LIVE_PIPELINE.asOf },
     sales: { loadedAt: SX.loadedAt, status: SX.res?.dims?.status, refresh: SX.res?.refresh },
@@ -1120,11 +1244,14 @@ function openKpiPopover(button, toggle = true) {
 
 // Lens navigation. Compact tabs on wide screens; on narrow screens an always-reachable select. Both reflect ACTIVE_TAB.
 // The URL hash is kept in step with replaceState so Back/Home semantics are unchanged (no extra history entries).
-const visibleLenses = () => (ACCESS.state === "sales-only" ? LENSES.filter((l) => l.id === "sales") : LENSES);
+const visibleLenses = () => LENSES.filter((l) => can(l.id));
 
 function renderDetailTabs() {
   const kycButton = $("openDebtorKyc");
-  if (kycButton) kycButton.hidden = !ACCESS.executive; // header control: every lens, executive access only
+  if (kycButton) kycButton.hidden = !canEnterKyc(CAPS); // header control: every lens; needs only a Debtor KYC right, never Finance
+  document.body.classList.toggle("ei-sales-only", visibleLenses().length === 1 && visibleLenses()[0].id === "sales" && !canEnterKyc(CAPS));
+  document.body.classList.toggle("ei-single-lens", visibleLenses().length <= 1);
+  document.body.classList.toggle("ei-kyc-only", kycOnly(CAPS));
   if (detailTabs) {
     detailTabs.innerHTML = visibleLenses().map(
       (tab) => `
@@ -1152,7 +1279,7 @@ function renderDetailTabs() {
     tabPanel.setAttribute("aria-labelledby", `lensTab-${ACTIVE_TAB}`);
   }
   try {
-    if (ACTIVE_TAB === "sales" && ACCESS.sales) salesSyncFromHash(); // a #sales/<view> link or reload lands on that view
+    if (ACTIVE_TAB === "sales" && can("sales")) salesSyncFromHash(); // a #sales/<view> link or reload lands on that view
     const want = KYC_HASH && ACTIVE_TAB === "finance" ? KYC_HASH : ACTIVE_TAB === "sales" ? salesHash(SX.view) : `#${ACTIVE_TAB}`;
     if (window.location.hash !== want) window.history.replaceState(null, "", want);
   } catch {
@@ -1164,12 +1291,44 @@ function lensHeadHtml(title, asOfHtml = "") {
   return `<div class="ei-lens-head"><h2 class="ei-sr">${escapeHtml(title)}</h2>${asOfHtml ? `<div class="ei-asof-row">${asOfHtml}</div>` : ""}</div>`;
 }
 
+// KYC-only accounts have no analytical lens: the page shows a plain Debtor KYC home and opens the workspace from it. Nothing else loads.
+function renderKycHome() {
+  if (!tabPanel) return;
+  tabPanel.classList.remove("production-panel", "overview-panel");
+  tabPanel.removeAttribute("aria-busy");
+  if (!canEnterKyc(CAPS)) { tabPanel.replaceChildren(); return; }
+  tabPanel.innerHTML = `<div class="ei-lens ei-kyc-home">${lensHeadHtml("Debtor KYC")}
+    <section class="ei-kyc-home-card" aria-label="Debtor KYC">
+      <h3 class="ei-section-title">Debtor KYC</h3>
+      <p>Review and maintain debtor classification and KYC profiles. Outstanding balances, bills and exports appear only for accounts that also have Finance access.</p>
+      <button type="button" class="ei-ctl ei-primary" data-act="open-kyc" data-route="all">Open Debtor KYC</button>
+    </section></div>`;
+  if (KYC_HASH && !kycDialog?.open) openDebtorKyc(KYC_HASH, $("openDebtorKyc"));
+}
+
+// Re-entry: permissions can change while the page is open. Re-read the contract when the person returns, and when the signed-in
+// account changes. Rights lost are discarded; rights gained appear without reloading the page.
+function watchAccess() {
+  const back = () => { if (document.visibilityState !== "hidden") recheckAccess(); };
+  document.addEventListener("visibilitychange", back);
+  window.addEventListener("pageshow", back);
+  window.addEventListener("online", () => recheckAccess({ force: true }));
+  try {
+    supabase.auth.onAuthStateChange?.((event, session) => {
+      if (event === "TOKEN_REFRESHED" || event === "INITIAL_SESSION") return;
+      if (event === "SIGNED_OUT" || (session?.user?.id || "") !== CAPS_USER) recheckAccess({ force: true });
+    });
+  } catch { /* the visibility and denial paths still apply */ }
+}
+
 // Single entry point for (re)loading the active tab. Retires every in-flight
 // tab query first so a late response can never repaint the wrong panel.
 function loadActiveTab() {
   // Strict permission isolation: a sales-only session can only ever load the Sales lens, whatever the hash or a stale call says.
-  if (!ACCESS.executive && ACTIVE_TAB !== "sales") ACTIVE_TAB = "sales";
-  if (!ACCESS.sales) return Promise.resolve();
+  // Strict isolation: only a permitted lens (or the KYC-only home) ever loads, whatever the hash or a stale call says.
+  if (ACTIVE_TAB !== "kyc" && !can(ACTIVE_TAB)) ACTIVE_TAB = kycOnly(CAPS) ? "kyc" : landingTab(CAPS) || "kyc";
+  if (ACTIVE_TAB === "kyc") { renderKycHome(); return Promise.resolve(); }
+  if (!hasAnyAccess(CAPS)) return Promise.resolve();
   SX.filtersOpen = false; SX.sortOpen = false; SX.navOpen = false;
   document.body.classList.remove("ei-sheet-lock");
   ACTIVE_TAB_FAILED = false;
@@ -1185,6 +1344,8 @@ function loadActiveTab() {
     return Promise.all([loadLivePipeline(), loadOverviewInventory(), loadOverviewTrend()]);
   }
   if (ACTIVE_TAB === "finance") {
+    // Without Overview there is no executive summary; the Finance position then comes from the Finance view itself.
+    if (!can("overview") && SUMMARY_STATE.status === "idle") loadExecutiveSummary({ reloadLens: false });
     if (financeClassificationChanged || AGE.sum.status === "loading") {
       AGE.sum = { status: "idle" };
       financeClassificationChanged = false;
@@ -1208,6 +1369,7 @@ function renderActiveTab() {
 // Choosing the tab that is already showing is a no-op (no duplicate request)
 // unless its last load failed, in which case it acts as a retry.
 function selectTab(tabId) {
+  if (!visibleLenses().length) return;
   const next = visibleLenses().some((l) => l.id === tabId) ? tabId : visibleLenses()[0].id;
   if (next === ACTIVE_TAB && !ACTIVE_TAB_FAILED) {
     if (detailTabSelect) detailTabSelect.value = ACTIVE_TAB;
@@ -1266,7 +1428,7 @@ function openFinanceLayer(title, { trigger = document.activeElement, workspace =
 }
 
 function openDebtorKyc(hash, trigger) {
-  if (!ACCESS.executive || kycDialog?.open) return;
+  if (!canEnterKyc(CAPS) || kycDialog?.open) return;
   closeAllFilterDrawers();
   closeKpiPopover();
   const modal = openFinanceLayer("Debtor KYC", { workspace: true, trigger, onClose: () => {
@@ -1281,7 +1443,7 @@ function openDebtorKyc(hash, trigger) {
   } });
   kycDialog = modal.el;
   const dispose = mountDebtorWorkspace(modal.body, {
-    read: readDebtorRpc, permissions: KYC_PERMISSIONS, esc: escapeHtml, money: formatCurrencyINR,
+    read: readDebtorRpc, rights: rights(), esc: escapeHtml, money: formatCurrencyINR,
     partition: hash === INCOMPLETE_KYC_ROUTE ? "unclassified" : "all",
     openDialog: openFinanceLayer, glyph: GLYPH, trapTab,
     onChange: () => { financeClassificationChanged = true; financeLookups = null; },
@@ -1531,6 +1693,7 @@ function ageingControlsHtml() {
 const ageingPanelHtml = () => "";
 
 function financeExportControlHtml() {
+  if (!CAPS.controls.finance_export) return ""; // Export needs the Export right as well as Finance
   // Same size and label treatment as the Ageing control beside it; the label is visually hidden on phones.
   return `<button id="financeExportBtn" type="button" class="ei-ctl fin-age-btn ei-export-btn" aria-label="Export bills" title="Export bills" data-act="bill-export" data-list="finance">
     ${iconHtml("download", { size: 16 })}<span class="fin-age-btn-label">Export</span></button>`;
@@ -1902,7 +2065,7 @@ function listToolbarHtml(L) {
         <input id="${p}Search" type="text" value="${escapeHtml(st.search)}" placeholder="${escapeHtml(L.placeholder)}" aria-label="${escapeHtml(L.placeholder)}" />
         <button id="${p}SearchClear" type="button" class="input-clear-btn" title="Clear search" aria-label="Clear search" data-act="search-clear" data-list="${p}" style="${st.search ? "" : "display:none"}">${ICON_X}</button>
       </div>
-      ${p === "finance" ? ageingControlsHtml() + financeExportControlHtml() : p === "sales" ? salesExportBtnHtml("prod", "Export loaded rows as CSV") : ""}
+      ${p === "finance" ? ageingControlsHtml() + financeExportControlHtml() + `<span id="financeRowCount" class="ei-rowcount" role="status" aria-live="polite" aria-label="Matching parties">${financeRowCountHtml()}</span>` : p === "sales" ? salesExportBtnHtml("prod", "Export loaded rows as CSV") : ""}
     </div>
     ${p === "finance" ? `${ageingPanelHtml()}<p id="financeExportStatus" class="ei-note" role="status"></p>` : ""}`;
 }
@@ -1940,7 +2103,7 @@ function renderListShell(p) {
 
 async function loadListTab(p) {
   if (!tabPanel) return;
-  if (p !== "sales" && !ACCESS.executive) return; // finance / materials / finished goods are executive-only lenses
+  if (!can(p === "fg" ? "finished-goods" : p)) return; // each list lens needs its own view right
   const L = LISTS[p];
   L.st.rows = [];
   L.st.total = 0;
@@ -1983,6 +2146,7 @@ async function loadList(p, { append = false, retry = false } = {}) {
     st.more = { loading: false, error: "" };
     st.loading = true;
     st.error = "";
+    if (p === "finance") syncFinanceRowCount();
   }
   const token = beginRequest(key);
   if (append) renderListTable(p);
@@ -1995,6 +2159,8 @@ async function loadList(p, { append = false, retry = false } = {}) {
   if (!isLatestRequest(key, token)) return; // a newer query owns the state
 
   if (!append) { setTableLoading(L.shell, false); st.loading = false; }
+  if (p === "finance" && error && !append) st.error = errorMessage(error);
+  if (p === "finance" && !append) syncFinanceRowCount();
   if (error) {
     console.error(`[MIS] ${L.title} page load failed`, error);
     if (append) {
@@ -2014,6 +2180,7 @@ async function loadList(p, { append = false, retry = false } = {}) {
   st.rows = merged.rows;
   st.total = parsed.total;
   st.more = { loading: false, error: "" };
+  if (p === "finance") syncFinanceRowCount();
   st.done = listIsDone({ held: st.rows.length, total: parsed.total, chunk: parsed.rows.length, size: st.size, added: merged.added });
   if (!append) renderToolbarUnlessTyping(`${p}Search`, () => renderListToolbar(p));
   renderListTable(p);
@@ -2032,9 +2199,11 @@ function setListFilter(p, value) {
   const canon = p === "inventory" && L.sum.status === "ok" ? inventoryCanonicalAvailable(L.sum.data) : null;
   L.st.filter = p === "inventory" ? sanitizeInventoryFilter(value, canon) : value || L.defaultFilter;
   L.st.page = 1;
-  if (p === "finance" && value !== "receivables") {
-    financeClass = { partition: "all" };
-    if (!AGE.on) beginRequest("finance:age-sum");
+  if (p === "finance") {
+    // Choosing Creditors or All clears every classification value and omits its arguments in the same step; the drawer stays open.
+    if (value !== "receivables") financeClass = { partition: "all" };
+    commitFinanceFilters();
+    return;
   }
   closeAllFilterDrawers();
   renderListToolbar(p);
@@ -2207,7 +2376,7 @@ const loadFinishedGoodsTab = () => loadListTab("fg");
 // result keys; the browser never aggregates, infers coverage or substitutes reported for certified. A filter that a view's contract cannot
 // honour is DISCLOSED on that view (whole-business figures); it is never simulated in the browser.
 // ---------------------------------------------------------------------------
-const salesViews = () => salesViewList(ACCESS.executive);
+const salesViews = () => salesViewList(can("sales"));
 const idleRes = () => ({ status: "idle", data: null, message: "" });
 const freshSalesResults = () => ({ dims: idleRes(), cmp: idleRes(), win: idleRes(), hist: idleRes(), terr: idleRes(), exc: idleRes(), cov: idleRes(), refresh: idleRes(), fac: idleRes() });
 const idleMore = () => ({ loading: false, error: "", done: false });
@@ -3441,7 +3610,7 @@ let ALERTS = { status: "idle", data: null, message: "" };
 
 async function loadAlertsLens() {
   if (!tabPanel) return;
-  if (!ACCESS.executive) { ALERTS = { status: "denied", data: null, message: "" }; renderAlertsLens(); return; } // never requested without executive access
+  if (!can("alerts")) { ALERTS = { status: "denied", data: null, message: "" }; renderAlertsLens(); return; } // never requested without the Alerts right
   const token = beginRequest("alerts");
   ALERTS = { status: "loading", data: null, message: "" };
   renderAlertsLens();
@@ -3469,7 +3638,7 @@ function renderAlertsLens() {
       ${segmentsHtml(alertSegments(vm.items), { label: "Checks by state", noun: "checks", cls: { REVIEW: "c", CLEAR: "d", UNAVAILABLE: "a" }, unit: `Counts of checks, not of findings. Unavailable is its own state and is never counted as clear${vm.partial ? "; the catalogue is partial, so no all-clear is implied" : ""}.` })}
       ${vm.items.length ? `<div class="ei-table-wrap"><table class="ei-table" aria-label="Management alerts">
         <thead><tr>${th("Check")}${th("State")}${th("Findings", true)}${th("Evidence date")}${th("Severity")}</tr></thead>
-        <tbody>${vm.items.map((a) => `<tr><td>${a.debtorKyc ? `<a class="ei-link" href="${INCOMPLETE_KYC_ROUTE}" aria-haspopup="dialog" data-act="open-kyc" data-route="unclassified">${escapeHtml(a.label)}</a>${a.exposureAmount === null ? "" : `<small class="ei-kyc-alert-exposure ei-cell-sub">${escapeHtml(formatCurrencyINR(a.exposureAmount))} exposure</small>`}` : escapeHtml(a.label)}</td><td><span class="ei-badge ei-badge-${a.state.toLowerCase()}">${escapeHtml(labelOf({ REVIEW: "Needs review", CLEAR: "No findings", UNAVAILABLE: "Unavailable" }, a.state))}</span></td>
+        <tbody>${vm.items.map((a) => `<tr><td>${a.debtorKyc && canEnterKyc(CAPS) && CAPS.specialized.kyc.view ? `<a class="ei-link" href="${INCOMPLETE_KYC_ROUTE}" aria-haspopup="dialog" data-act="open-kyc" data-route="unclassified">${escapeHtml(a.label)}</a>${a.exposureAmount === null ? "" : `<small class="ei-kyc-alert-exposure ei-cell-sub">${escapeHtml(formatCurrencyINR(a.exposureAmount))} exposure</small>`}` : escapeHtml(a.label)}</td><td><span class="ei-badge ei-badge-${a.state.toLowerCase()}">${escapeHtml(labelOf({ REVIEW: "Needs review", CLEAR: "No findings", UNAVAILABLE: "Unavailable" }, a.state))}</span></td>
           <td class="num">${escapeHtml(a.findings === null ? "Unavailable" : formatIntegerIN(a.findings))}</td><td>${escapeHtml(a.evidenceDate ? formatDateIN(a.evidenceDate) : "-")}</td><td>${escapeHtml(a.severity.replace(/_/g, " ").toLowerCase())}</td></tr>`).join("")}</tbody></table></div>` : `<div class="ei-state ei-state-unavailable" role="status">${escapeHtml(vm.title)}. This is a partial catalogue, so it is not an all-clear.</div>`}
       ${vm.partial ? `<div class="ei-note">This is a partial catalogue. “No findings” means nothing was found by that check only; it is not an all-clear for the business.</div>` : ""}`;
   } else {
@@ -3480,7 +3649,7 @@ function renderAlertsLens() {
       ${lensHeadHtml("Management Alerts")}
       <section class="ei-alerts" aria-label="Management alerts">
         ${body}
-        <p class="ei-note">This lens only reports; it has no acknowledgement or other action controls. Historical not-verified evidence signatures on the Production Performance lens are not confirmed operational failures and are not raised as alerts here.</p>
+        <p class="ei-note">Only checks for the data you are permitted to view are listed, so an absent check is not a clear result. This lens only reports; alert handling is not supported and it has no acknowledgement or other action controls. Historical not-verified evidence signatures on the Production Performance lens are not confirmed operational failures and are not raised as alerts here.</p>
       </section>
     </div>`;
 }
@@ -3520,7 +3689,7 @@ function renderProductionShell() {
 }
 
 async function loadProductionTab() {
-  if (!ACCESS.executive) return; // executive-only contract
+  if (!can("production")) return;
   if (!tabPanel) return;
   if (!PRODUCTION_VALUE_MONTH) PRODUCTION_VALUE_MONTH = `${istToday().slice(0, 7)}-01`;
   renderProductionShell();
@@ -3531,7 +3700,7 @@ async function loadProductionTab() {
 }
 
 async function loadProductionCounts({ force = false } = {}) {
-  if (!ACCESS.executive) return; // executive-only contract
+  if (!can("production")) return;
   // The lens reads the shared live pipeline (also feeding the headline cards); no private request of its own.
   renderProductionCountsBody();
   await loadLivePipeline({ force });
@@ -3601,7 +3770,7 @@ function classifyValueError(error) {
 }
 
 async function loadProductionValue() {
-  if (!ACCESS.executive) return; // executive-only contract
+  if (!can("production")) return;
   if (!PRODUCTION_VALUE_MONTH) PRODUCTION_VALUE_MONTH = `${istToday().slice(0, 7)}-01`;
   const token = beginRequest("production:value");
   PRODUCTION_VALUE = { status: "loading", data: null, message: "" };
@@ -3955,7 +4124,6 @@ function closeFilterDrawer(p, { restoreFocus = false } = {}) {
   btn.setAttribute("aria-expanded", "false");
   if (!openFilterDrawerList()) document.body.classList.remove("ei-sheet-open");
   if (restoreFocus || hadFocus) btn.focus();
-  if (p === "finance") financeFilterDraft = null;
 }
 
 function closeAllFilterDrawers(exceptP = "") {
@@ -3969,10 +4137,7 @@ function openFilterDrawer(p) {
   if (!drawer || !btn) return;
   closeAllFilterDrawers(p);
   drawer.classList.add("open");
-  if (p === "finance") {
-    financeFilterDraft = { ...financeClass };
-    showFinanceClassFields();
-  }
+  if (p === "finance") renderFinanceClassFields();
   btn.setAttribute("aria-expanded", "true");
   const sheet = isPhoneSheet();
   drawer.setAttribute("aria-modal", sheet ? "true" : "false");
@@ -3995,9 +4160,13 @@ function isFinanceModalOpen() {
   return !!financeModalOverlay && !financeModalOverlay.classList.contains("hidden");
 }
 
-async function showFinanceClassFields(focus) {
+// Finance classification filters (Debtors only). Every selection applies at once: one change commits one reset of paging and one
+// refresh of the list, the ageing summary and the row count. Stale responses are ignored by the existing latest-wins request keys.
+const financeDebtors = () => LISTS.finance.st.filter === "receivables";
+
+async function renderFinanceClassFields() {
   const host = $("financeClassFields");
-  if (!host || !financeFilterDraft) return;
+  if (!host) return;
   if (!financeLookups) {
     host.textContent = "Loading classification filters…";
     try { financeLookups = await readDebtorRpc("ei_debtor_lookups"); }
@@ -4005,26 +4174,68 @@ async function showFinanceClassFields(focus) {
       if (host.isConnected) host.innerHTML = `<p role="alert">${escapeHtml(debtorError(error))}</p><button class="ei-ctl" type="button" data-act="finance-class-retry">Retry</button>`;
       return;
     }
-    if (!host.isConnected || !financeFilterDraft) return;
+    if (!host.isConnected) return;
   }
-  const draft = financeFilterDraft;
-  swapFields(host, `<fieldset class="ei-kyc-grid"><legend>Debtor classification</legend>
-    <label class="ei-field">Partition<select name="partition" aria-label="Partition">${["all", "classified", "unclassified"].map((key) =>
-      `<option value="${key}" ${draft.partition === key ? "selected" : ""}>${key[0].toUpperCase() + key.slice(1)}</option>`).join("")}</select></label>
-    ${classificationFields(escapeHtml, financeLookups, draft, { disabled: draft.partition === "unclassified", keepInactive: true })}
-    <button class="ei-ctl" type="button" data-act="finance-class-apply">Apply classification</button></fieldset>`);
+  const debtors = financeDebtors();
+  swapFields(host, `<fieldset class="ei-class-fieldset" ${debtors ? "" : "disabled"}><legend>Debtor classification</legend>
+    <div class="ei-kyc-grid">
+    <label class="ei-field">Classification status<select name="partition" aria-label="Classification status" ${debtors ? "" : "disabled"}>${["all", "classified", "unclassified"].map((key) =>
+      `<option value="${key}" ${financeClass.partition === key ? "selected" : ""}>${key[0].toUpperCase() + key.slice(1)}</option>`).join("")}</select></label>
+    ${classificationFields(escapeHtml, financeLookups, financeClass, { disabled: !debtors || financeClass.partition === "unclassified" })}
+    </div>${debtors ? "" : '<p class="ei-class-note">Classification applies to debtors only. Choose Receivables — Sundry Debtors to use it.</p>'}</fieldset>
+    <div class="ei-drawer-actions"><button class="ei-ctl" type="button" data-act="finance-clear">Clear all</button></div>`);
 }
 
-function applyFinanceClassification() {
-  if (!financeFilterDraft) return;
-  financeClass = financeFilterDraft;
-  if (financeClassActive()) LISTS.finance.st.filter = "receivables";
-  closeFilterDrawer("finance", { restoreFocus: true });
-  renderListToolbar("finance");
-  $("financeFilterBtn")?.focus();
+function syncFinanceBadge() {
+  const L = LISTS.finance;
+  const active = L.activeFilters(L.st);
+  const btn = $("financeFilterBtn");
+  btn?.classList.toggle("finance-filter-btn--active", !!active);
+  const badge = btn?.querySelector(".finance-filter-badge");
+  if (badge) { badge.textContent = active || ""; badge.style.display = active ? "" : "none"; }
+}
+
+// Total rows matching the current filters and search (from the server, never the number loaded). While a new query is running or has
+// failed the previous figure is not shown as current.
+function financeRowCountHtml() {
+  const st = LISTS.finance.st;
+  if (st.error) return `<span title="The count could not be loaded">–</span>`;
+  if (st.loading) return `<span title="Counting matching parties">…</span>`;
+  const word = st.total === 1 ? "party" : "parties";
+  return `<span class="ei-rowcount-num">${escapeHtml(formatIntegerIN(st.total))}</span><span class="ei-rowcount-word"> ${word}</span>`;
+}
+function syncFinanceRowCount() {
+  const el = $("financeRowCount");
+  if (!el) return;
+  el.innerHTML = financeRowCountHtml();
+  const st = LISTS.finance.st;
+  el.setAttribute("aria-label", st.error ? "Count unavailable" : st.loading ? "Counting matching parties" : `${formatIntegerIN(st.total)} matching ${st.total === 1 ? "party" : "parties"}`);
+}
+
+// One commit for any change of the Finance drawer selections.
+function commitFinanceFilters() {
+  LISTS.finance.st.page = 1;
   if (AGE.on || financeClassActive()) loadAgeingSummary();
   else { beginRequest("finance:age-sum"); renderFinanceAgeing(); }
+  syncFinanceBadge();
+  renderFinanceClassFields();
   loadList("finance");
+}
+
+function changeFinanceClass(name, value) {
+  if (!financeDebtors()) return;
+  financeClass = name === "partition"
+    ? value === "unclassified" ? { partition: value } : { ...financeClass, partition: value }
+    : changeClassification(financeClass, name, value, financeLookups, false);
+  commitFinanceFilters();
+}
+
+function clearFinanceFilters() {
+  const L = LISTS.finance;
+  L.st.filter = L.defaultFilter;
+  financeClass = { partition: "all" };
+  $("financeFilterDrawer")?.querySelectorAll('input[name="financeFilter"]').forEach((radio) => { radio.checked = radio.value === L.st.filter; });
+  commitFinanceFilters();
 }
 
 const billScope = (row) => ({
@@ -4035,6 +4246,7 @@ const billScope = (row) => ({
 });
 
 async function exportFinanceBills(button, row) {
+  if (!CAPS.controls.finance_export) return;
   button.disabled = true;
   const status = row ? $("financeBillStatus") : $("financeExportStatus");
   if (status) status.textContent = "Preparing export…";
@@ -4077,7 +4289,7 @@ function financeBillBands(row, labels) {
 }
 
 function openFinancePartyDetails(row) {
-  if (!ACCESS.executive) return;
+  if (!can("finance")) return;
   if (!financeModalContent) return;
   stopBillMore?.();
   const token = beginRequest("finance:modal");
@@ -4093,13 +4305,14 @@ function openFinancePartyDetails(row) {
   const aged = AGE.on;
   const labels = ageLabels(AGE.bounds);
   const scope = billScope(row);
-  financeModalContent.innerHTML = `<div class="ei-kyc-actions"><button type="button" class="ei-ctl" id="financeBillExport">Export bills</button><span id="financeBillStatus" role="status"></span></div>
+  financeModalContent.innerHTML = `<div class="ei-kyc-actions">${CAPS.controls.finance_export ? `<button type="button" class="ei-ctl" id="financeBillExport">Export bills</button>` : ""}<span id="financeBillStatus" role="status"></span></div>
     <p id="financeBillTotals"></p><div id="financeBillBands">${aged ? financeBillBands(row, labels) : ""}</div>
     <div class="finance-table-wrap fin-bill-table"><table class="finance-table finance-modal-table ${aged ? "is-aged" : "is-plain"}">
     <colgroup><col class="fm-date"><col class="fm-ref">${aged ? '<col class="fm-age"><col class="fm-band">' : ""}<col class="fm-amt"><col class="fm-amt"></colgroup>
     <thead><tr>${th("Bill date")}${th("Bill ref")}${aged ? th("Age (days)", true) + th("Band") : ""}${th("Tally Signed Amount", true)}${th(aged ? "Party Amount" : "Line Absolute Amount", true)}</tr></thead><tbody></tbody></table></div>
     <ul class="fin-bill-cards" aria-label="Outstanding bills"></ul><div id="financeBillMore" role="status"></div>`;
-  $("financeBillExport").onclick = (event) => exportFinanceBills(event.currentTarget, row);
+  const billExport = $("financeBillExport");
+  if (billExport) billExport.onclick = (event) => exportFinanceBills(event.currentTarget, row);
   const status = $("financeBillMore");
   const tbody = financeModalContent.querySelector("tbody");
   const cards = financeModalContent.querySelector("ul");
@@ -4202,7 +4415,13 @@ function trapTab(container, ev) {
 
 function wireEvents() {
   // Sales-only users never request executive data; refresh just reloads their lens.
-  refreshBtn?.addEventListener("click", () => (ACCESS.executive ? loadExecutiveSummary() : loadActiveTab()));
+  // Refresh re-reads the capability contract first, then reloads only what is permitted.
+  refreshBtn?.addEventListener("click", async () => {
+    const { changed } = await refreshCapabilities();
+    if (changed) { await startAccessibleView(); return; }
+    if (ACTIVE_TAB === "kyc") return;
+    return can("overview") || can("finance") ? loadExecutiveSummary() : loadActiveTab();
+  });
   // Same lifecycle as Stock Checker: shared glyph/label/a11y via mountModuleHome, then Platform.goHome (PWA and Electron).
   const homeBtn = $("homeBtn");
   if (homeBtn) {
@@ -4233,10 +4452,11 @@ function wireEvents() {
   });
   window.addEventListener("hashchange", () => {
     const hash = window.location.hash;
-    if (isKycRoute(hash) && ACCESS.executive) {
+    if (isKycRoute(hash) && canEnterKyc(CAPS)) {
       KYC_HASH = hash;
-      if (ACTIVE_TAB === "finance") openDebtorKyc(hash, $("openDebtorKyc"));
-      else selectTab("finance");
+      if (ACTIVE_TAB === "finance" || ACTIVE_TAB === "kyc") openDebtorKyc(hash, $("openDebtorKyc"));
+      else if (can("finance")) selectTab("finance");
+      else { ACTIVE_TAB = "kyc"; renderDetailTabs(); loadActiveTab(); }
       return;
     }
     KYC_HASH = "";
@@ -4266,12 +4486,8 @@ function wireEvents() {
       onProductionValueControlChange(ev);
       return;
     }
-      if (ev.target.closest("#financeClassFields") && financeFilterDraft) {
-      const { name, value } = ev.target;
-      financeFilterDraft = name === "partition"
-        ? value === "unclassified" ? { partition: value } : { ...financeFilterDraft, partition: value }
-        : changeClassification(financeFilterDraft, name, value);
-      showFinanceClassFields(name);
+    if (ev.target.closest("#financeClassFields")) {
+      changeFinanceClass(ev.target.name, ev.target.value);
       return;
     }
     const m = /^(finance|inventory|fg)Filter$/.exec(ev.target?.name || "");
@@ -4315,8 +4531,8 @@ function wireEvents() {
         ev.preventDefault();
         openDebtorKyc(act.dataset.route === "unclassified" ? INCOMPLETE_KYC_ROUTE : KYC_ROUTE, act);
         break;
-      case "finance-class-retry": showFinanceClassFields(); break;
-      case "finance-class-apply": applyFinanceClassification(); break;
+      case "finance-class-retry": renderFinanceClassFields(); break;
+      case "finance-clear": clearFinanceFilters(); break;
       case "bill-export": exportFinanceBills(act); break;
       case "filter-toggle":
         ev.stopPropagation();
@@ -4387,9 +4603,11 @@ function wireEvents() {
   });
   document.addEventListener("click", (ev) => {
     // Desktop: a click outside an open filter popover closes it. (The phone sheet covers the page.)
+    // composedPath() is captured at dispatch: a control the drawer re-rendered while handling this click (Clear all) still counts as inside.
+    const inPath = ev.composedPath ? ev.composedPath() : [];
     FILTER_LISTS.forEach((p) => {
       const wrap = $(`${p}FilterWrapper`);
-      if (wrap && !wrap.contains(ev.target)) closeFilterDrawer(p);
+      if (wrap && !wrap.contains(ev.target) && !inPath.includes(wrap)) closeFilterDrawer(p);
     });
     if (!ACTIVE_POPOVER) return;
     if (ACTIVE_POPOVER.contains(ev.target)) return;
@@ -4473,41 +4691,28 @@ function cancelPendingSearches() {
     return;
   }
 
-  const permission = await loadPermissions(session.user.id);
-
-  // Capability discovery for users without the executive permission: only an explicit ei_sales_access {sales:true} opens the
-  // Sales lens, and only that lens. Any error, null or malformed answer fails closed to the denied state.
-  ACCESS = PERM_CAN_VIEW ? { state: "executive", executive: true, sales: true } : { state: "denied", executive: false, sales: false };
-  if (!PERM_CAN_VIEW) {
-    const r = await settle(supabase.rpc("ei_sales_access"));
-    ACCESS = salesAccessFromResponse(r.data, r.error);
-    if (ACCESS.executive) PERM_CAN_VIEW = true; // the server is authoritative when the permission lookup itself failed
-  }
-
-  if (!ACCESS.sales) {
+  // Sign-in / session restore: the one capability read decides everything. Any failure leaves the module closed.
+  await refreshCapabilities({ initial: true });
+  wireEvents();
+  watchAccess();
+  if (!hasAnyAccess(CAPS)) {
     // Deny by default. Access is decided server-side; the client only reflects the result and never loads module data without it.
     document.body.classList.add("mis-denied");
     setStatus(
-      permission === "error"
+      CAPS_STATE === "error" || CAPS_STATE === "unavailable"
         ? "Could not verify your access to this module. Please refresh the page or try again shortly."
         : "You do not have permission to view this module.",
       "error",
     );
     return;
   }
-
-  wireEvents();
-  if (ACCESS.state === "sales-only") {
-    // No executive navigation, no executive requests: only the Sales lens, loaded directly.
-    document.body.classList.add("ei-sales-only");
-    updateFreshnessIndicator();
-    clearStatus(); // the executive summary load normally clears the initial "Loading..." line; a sales-only session never runs it
-    ACTIVE_TAB = "sales";
-    renderDetailTabs();
-    await loadActiveTab();
-    return;
-  }
+  const hashTab = lensFromHash(window.location.hash);
+  if (KYC_HASH) ACTIVE_TAB = can("finance") ? "finance" : "kyc";
+  else ACTIVE_TAB = kycOnly(CAPS) ? "kyc" : can(hashTab) && /^#[a-z-]/i.test(window.location.hash) ? hashTab : landingTab(CAPS);
+  document.body.classList.remove("mis-denied");
   renderDetailTabs();
   updateFreshnessIndicator();
-  await loadExecutiveSummary();
+  if (can("overview") || (can("finance") && ACTIVE_TAB === "finance")) { await loadExecutiveSummary(); return; }
+  clearStatus();
+  await loadActiveTab();
 })();

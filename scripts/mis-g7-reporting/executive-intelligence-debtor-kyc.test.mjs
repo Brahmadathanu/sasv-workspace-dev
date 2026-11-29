@@ -37,11 +37,12 @@ test("bill export restarts mixed snapshots and rejects duplicate IDs", async () 
   const offsets = [];
   const bill = (bill_id, report_date) => ({ bill_id, report_date });
   const scope = { p_partition: "unclassified", p_group_filter: "receivables" };
+  const sent = { ...scope, p_export: true }; // every dedicated export page asks for the Export right
   const result = await contract.collectBillPages(async (name, args) => {
     assert.equal(name, "get_mis_finance_bill_page");
     const { p_offset, p_limit, ...rest } = args;
     assert.equal(p_limit, 500);
-    assert.deepEqual(rest, scope);
+    assert.deepEqual(rest, sent);
     offsets.push(p_offset);
     const report = offsets.length === 1 ? "2026-11-27" : "2026-11-28";
     return { rows: [bill(p_offset + 1, report)], total_rows: 2, groups: [{ bill_count: 2 }] };
@@ -56,8 +57,8 @@ test("bill export restarts mixed snapshots and rejects duplicate IDs", async () 
 
 test("PWA serves new exact asset versions with old cache present", async () => {
   const page = "/shared/executive-mis-dashboard.html";
-  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-sales-1", "/shared/js/executive-intelligence-model.js?ei-r8=4",
-    "/shared/js/ei-debtor-contract.js?kyc=2", "/shared/js/ei-debtor-workspace.js?kyc=8"];
+  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-access-1", "/shared/js/executive-intelligence-model.js?ei-r8=5",
+    "/shared/js/ei-debtor-contract.js?kyc=3", "/shared/js/ei-debtor-workspace.js?kyc=9"];
   const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-7", { value: "previous preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=3", { value: "previous preview" }],
     ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-2", { value: "prior modal preview" }],
@@ -267,24 +268,27 @@ async function scenario(t, mode, lens = "finance", width, engine = "chromium") {
 }
 
 test("Alerts link opens unclassified workspace and KYC/commercial roles stay independent", { skip: !playwright }, async (t) => {
-  const { page } = await scenario(t, "executive", "alerts");
+  // R8: an Executive Intelligence reader without Debtor KYC sees the alert as plain text (the server returns no deep link) and no header control.
+  const plain = await scenario(t, "executive", "alerts");
+  await plain.page.getByText("Outstanding debtors without active KYC").waitFor();
+  assert.equal(await plain.page.getByRole("link", { name: "Outstanding debtors without active KYC" }).count(), 0);
+  assert.equal(await plain.page.locator("#openDebtorKyc").isHidden(), true);
+  const { page } = await scenario(t, "kyc-viewer", "alerts");
   const alert = page.getByRole("link", { name: "Outstanding debtors without active KYC" });
   await alert.click();
   await page.getByText("Fixture Unmapped").waitFor();
-  await page.getByText("KYC profile details require the Debtor KYC role.", { exact: false }).waitFor();
-  assert.equal(await page.locator("[data-profile]").count(), 0);
   assert.deepEqual(await last(page, "get_mis_finance_party_page"), { p_search: "", p_group_filter: "receivables", p_limit: 50, p_offset: 0, p_partition: "unclassified" });
-  assert.equal(await kycTab(page, "Classification Masters").count(), 0);
+  assert.equal(await kycTab(page, "Classification Masters").count(), 1, "master view is its own right, granted here with KYC view");
   assert.equal(await kycTab(page, "Commercial Policies").count(), 0);
   assert.equal(await calls(page, "ei_debtor_profile").then((value) => value.length), 0);
   assert.equal(await page.locator("#tabPanel .ei-alerts").count(), 1);
   await page.keyboard.press("Escape");
   await page.locator(".ei-kyc-workspace").waitFor({ state: "detached" });
   assert.equal(await alert.evaluate((el) => el === document.activeElement), true);
-  const narrow = await scenario(t, "executive", "alerts", 390);
+  const narrow = await scenario(t, "kyc-viewer", "alerts", 390);
   await narrow.page.getByRole("button", { name: "Open unclassified Debtor KYC" }).click();
   await narrow.page.getByText("Fixture Unmapped").waitFor();
-  const direct = await scenario(t, "executive", "finance/debtor-kyc?partition=unclassified");
+  const direct = await scenario(t, "kyc-viewer", "finance/debtor-kyc?partition=unclassified");
   await direct.page.getByText("Fixture Unmapped").waitFor();
   assert.equal(await direct.page.locator("#tabPanel .ei-lens-finance").count(), 1);
   await direct.page.keyboard.press("Escape");
@@ -450,8 +454,8 @@ test("classified Finance retains company groups, handles negative subtotal and e
   const { page } = await scenario(t, "editor");
   assert.deepEqual(await last(page, "get_mis_finance_party_page"), { p_group_filter: "payables", p_search: "", p_limit: 25, p_offset: 0 });
   await page.locator("#financeFilterBtn").click();
+  await page.locator('input[name="financeFilter"][value="receivables"]').check();
   await page.locator("#financeClassFields").getByLabel("Region", { exact: true }).selectOption("1");
-  await command(page, "Apply classification").click();
   await page.getByText("Filtered receivables", { exact: true }).waitFor();
   assert.match(await page.locator("#financeAgeing").innerText(), /-₹30/);
   const args = await last(page, "get_mis_finance_party_page");
@@ -587,11 +591,12 @@ for (const engine of ["chromium", "webkit"]) {
   test(`${engine}: State is filterable and carried through Finance ageing, drill-down and export`, { skip: !playwright }, async (t) => {
     const { page } = await scenario(t, "editor", "finance", undefined, engine);
     await page.locator("#financeFilterBtn").click();
+    await page.locator('input[name="financeFilter"][value="receivables"]').check();
     const host = page.locator("#financeClassFields");
     await host.getByLabel("Region", { exact: true }).selectOption("2");
     await host.getByLabel("Godown", { exact: true }).selectOption("11");
     await host.getByLabel("State / UT", { exact: true }).selectOption("28");
-    await command(page, "Apply classification").click();
+    await page.keyboard.press("Escape");
     await page.getByText("Filtered receivables", { exact: true }).waitFor();
     const summary = await last(page, "get_mis_finance_ageing_summary");
     assert.equal(summary.p_state_id, 28);
@@ -779,11 +784,12 @@ for (const engine of ["chromium", "webkit"]) {
   test(`${engine}: Export beside Ageing keeps filters, ageing, classification and bill scope`, { skip: !playwright }, async (t) => {
     const { page } = await scenario(t, "editor", "finance", 1440, engine);
     await page.locator("#financeFilterBtn").click();
+    await page.locator('input[name="financeFilter"][value="receivables"]').check();
     const host = page.locator("#financeClassFields");
     await host.getByLabel("Region", { exact: true }).selectOption("2");
     await host.getByLabel("Godown", { exact: true }).selectOption("11");
     await host.getByLabel("State / UT", { exact: true }).selectOption("28");
-    await command(page, "Apply classification").click();
+    await page.keyboard.press("Escape");
     await page.getByText("Filtered receivables", { exact: true }).waitFor();
     const download = page.waitForEvent("download");
     await page.locator("#financeExportBtn").click();

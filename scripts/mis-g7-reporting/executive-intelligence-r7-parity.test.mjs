@@ -94,7 +94,7 @@ test("colour parity: ink, muted text and surfaces resolve from the shared semant
 });
 
 test("authorization regression: legacy Sales Viewer permission alone is denied; executive granted; neither denied (simulated roles)", { skip: SK }, async () => {
-  const legacy = await open({ width: 1280, lens: "overview", init: () => { window.__mis.handlers = window.__mis.handlers || {}; window.__mis.handlers.get_user_permissions = () => ({ data: [{ target: "module:sales-data-viewer", can_view: true, can_edit: false }], error: null }); window.__mis.handlers.ei_sales_access = () => ({ data: null, error: { code: "42501", message: "Sales access denied" } }); } });
+  const legacy = await open({ width: 1280, lens: "overview", init: () => { window.__mis.handlers = window.__mis.handlers || {}; window.__mis.caps = "none"; /* legacy Sales Viewer rights are not EI rights */ } });
   await legacy.page.waitForTimeout(1200);
   const txt = await legacy.page.textContent("body"); assert.match(txt, /permission|not available|denied|access/i);
   for (const n of ["mv_mis_executive_summary", "ei_sales_history", "get_mis_finance_party_page", "ei_sales_comparison"]) assert.equal((await calls(legacy.page, n)).length, 0, `legacy-only never reads ${n}`);
@@ -102,7 +102,7 @@ test("authorization regression: legacy Sales Viewer permission alone is denied; 
   const ex = await open({ width: 1280, lens: "overview" }); await ex.page.waitForSelector(".ei-overview .kpi-card"); assert.ok((await calls(ex.page, "mv_mis_executive_summary")).length >= 1); await ex.context.close();
   const no = await open({ width: 1280, lens: "overview", permission: "denied" }); await no.page.waitForTimeout(800);
   assert.equal((await calls(no.page, "mv_mis_executive_summary")).length, 0); await no.context.close();
-  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /target === `module:\$\{MODULE_ID\}`/, "only the Executive Intelligence permission target is accepted");
+  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /supabase\.rpc\("ei_capabilities"\)/, "the server capability contract is the only permission input");
   assert.doesNotMatch(read("public/shared/js/executive-mis-dashboard.js"), /sales-data-viewer|sales-viewer/, "no legacy permission fallback in the client");
 });
 

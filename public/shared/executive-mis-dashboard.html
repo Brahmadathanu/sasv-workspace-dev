@@ -2673,6 +2673,32 @@
         #salesPos .sx-detail-btn { grid-column: 1 / -1; }
       }
       @media (max-width: 360px) { .sx-tools .fin-age-btn-label { display: none; } }
+
+      /* R8 consolidated client: capability-aware shell, KYC fields, Classification Master selector, Finance filter grid and row count. */
+      body.ei-single-lens .tabs-card, body.ei-kyc-only .tabs-card { display: none; }
+      .ei-kyc-home { display: grid; gap: 10px; }
+      .ei-kyc-home-card { display: grid; gap: 8px; justify-items: start; padding: 14px; border: 1px solid var(--mis-border); border-radius: var(--sasv-radius-lg, 10px); background: var(--mis-surface); max-width: 560px; }
+      .ei-kyc-home-card p { margin: 0; color: var(--mis-muted); font-size: var(--ei-fs-sm); }
+      .ei-field-error { color: var(--mis-danger); font-size: var(--ei-fs-2xs); font-weight: var(--sasv-fw-medium); line-height: 1.3; }
+      .ei-field-error:empty { display: none; }
+      .ei-kyc-dialog .ei-field :is(input, select)[aria-invalid="true"] { border-color: var(--mis-danger); }
+      .ei-kyc-ledger { display: block; }
+      /* Classification Master selector: one compact row, equal 36px controls, focus ring drawn inside so no viewport edge clips it. */
+      .ei-master-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 3px; margin-bottom: 8px; min-width: 0; }
+      .ei-master-bar .ei-master-select { flex: 1 1 0; min-width: 0; width: 100%; max-width: 100%; height: 36px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--mis-search-border); border-radius: var(--sasv-radius-md, 8px); background: var(--mis-search-bg); color: var(--mis-text); font: inherit; font-size: var(--sasv-text-sm, 0.8125rem); text-overflow: ellipsis; }
+      .ei-master-bar .ei-master-select:focus-visible { outline: 2px solid var(--mis-focus-ring); outline-offset: -2px; }
+      .ei-master-bar .ei-ctl { flex: 0 0 auto; height: 36px; box-sizing: border-box; }
+      @media (min-width: 641px) { .ei-master-bar .ei-master-select { flex: 0 1 320px; } }
+      /* Finance filter drawer: compact multi-column grid on wide screens; single column on phones (the sheet is already full width). */
+      .finance-filter-drawer { width: min(640px, calc(100vw - 40px)); max-width: none; box-sizing: border-box; }
+      .finance-filter-drawer .ei-kyc-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+      .finance-filter-drawer .ei-class-fieldset { border: 0; margin: 8px 0 0; padding: 0; min-width: 0; }
+      .finance-filter-drawer .ei-class-fieldset legend { padding: 0 0 6px; color: var(--mis-muted); font-size: var(--ei-fs-2xs); font-weight: var(--sasv-fw-semibold); letter-spacing: 0.05em; }
+      .finance-filter-drawer .ei-class-note { margin: 6px 0 0; color: var(--mis-muted); font-size: var(--ei-fs-2xs); }
+      .finance-filter-drawer .ei-drawer-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+      .ei-rowcount { margin-left: auto; align-self: center; color: var(--mis-muted); font-size: var(--ei-fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+      @media (max-width: 640px) { .finance-filter-drawer .ei-kyc-grid { grid-template-columns: minmax(0, 1fr); } .ei-rowcount { flex: 0 0 auto; font-size: var(--ei-fs-2xs); } .ei-rowcount-word { display: none; } }
+      @media (max-width: 480px) { .finance-toolbar { flex-wrap: wrap; } .finance-toolbar .finance-search-wrap { flex: 1 1 0; min-width: 100px; } .finance-toolbar .ei-rowcount { flex: 1 0 100%; margin: -2px 0 0; text-align: right; } .finance-toolbar .ei-rowcount-word { display: inline; } }
     </style>
   </head>
   <body>
@@ -2819,6 +2845,6 @@
       </div>
     </div>
 
-    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-sales-1"></script>
+    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-access-1"></script>
   </body>
 </html>

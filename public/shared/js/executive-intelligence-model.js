@@ -213,7 +213,7 @@ export function alertsViewModel(source) {
   const unavailable = { state: "unavailable", title: "Management Alerts are not connected yet", body: "No governed alert source is available on this server yet, so no alert counts are shown. The absence of figures here does not mean there is nothing to review." };
   if (source == null || source.status === "unavailable" || source.status === "idle") return unavailable;
   if (source.status === "loading") return { state: "loading", title: "Loading alerts", body: "" };
-  if (source.status === "denied") return { state: "denied", title: "Alerts are not available to your account", body: "Management Alerts require executive access." };
+  if (source.status === "denied") return { state: "denied", title: "Alerts are not available to your account", body: "Management Alerts require the Management Alerts permission." };
   if (source.status === "expired") return { state: "expired", title: "Your session has expired", body: "Sign in again, then retry." };
   if (source.status === "error") return { state: "error", title: "Alerts could not be loaded", body: String(source.message || "") };
   const d = source.data;
@@ -481,7 +481,7 @@ export function facilityModel(d) {
 // no completeness is inferred: states are only loading, ok, error or unknown.
 // input: { executive, summary:{status,at,message}, pipeline:{status,asOf}, sales:{loadedAt,status,refresh:{status,data}} }
 // ---------------------------------------------------------------------------------------------------------------------
-export function freshnessModel({ executive = false, summary = {}, pipeline = {}, sales = {} } = {}) {
+export function freshnessModel({ executive = false, productionSource = executive, summary = {}, pipeline = {}, sales = {} } = {}) {
   const rows = [];
   const add = (kind, key, label, value, state = "ok") => rows.push({ kind, key, label, value: value ?? null, state });
   const bad = (st) => st === "error" || st === "denied" || st === "expired" || st === "unavailable" || st === "invalid";
@@ -492,6 +492,11 @@ export function freshnessModel({ executive = false, summary = {}, pipeline = {},
     if (summary.at) anyTime = true;
     add("snapshot", "snapshot", "Executive summary snapshot generated", summary.at || null, summary.at ? "ok" : summary.status === "error" ? "error" : summary.status === "loading" || summary.status === "idle" ? "loading" : "unknown");
     if (pipeline.status === "loading" || pipeline.status === "idle") loading = true;
+    if (pipeline.status === "error") error = true;
+    if (pipeline.asOf) anyTime = true;
+    add("client", "pipeline", "Production counts loaded (live read)", pipeline.asOf || null, pipeline.asOf ? "ok" : pipeline.status === "error" ? "error" : "loading");
+  } else if (productionSource) {
+    // Partial access: only the authorised production read is reported; the combined snapshot is not.
     if (pipeline.status === "error") error = true;
     if (pipeline.asOf) anyTime = true;
     add("client", "pipeline", "Production counts loaded (live read)", pipeline.asOf || null, pipeline.asOf ? "ok" : pipeline.status === "error" ? "error" : "loading");
@@ -511,7 +516,7 @@ export function freshnessModel({ executive = false, summary = {}, pipeline = {},
   }
   // The headline is the snapshot generation time (executive) or the sales load time (sales-only). While that is still loading the state
   // is "loading" even if another read has already finished; the other read then only serves as a fallback time.
-  const headlineAt = executive ? summary.at || null : sales.loadedAt || null;
+  const headlineAt = executive ? summary.at || null : sales.loadedAt || (productionSource ? pipeline.asOf || null : null);
   const fallbackAt = headlineAt || (executive ? pipeline.asOf || null : null);
   const state = error ? "error" : loading && !headlineAt ? "loading" : anyTime ? "ok" : "unknown";
   return { state, headlineAt, fallbackAt, rows, groups: ["snapshot", "client", "source"].map((k) => ({ kind: k, rows: rows.filter((r) => r.kind === k) })).filter((g) => g.rows.length) };
