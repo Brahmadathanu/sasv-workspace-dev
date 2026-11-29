@@ -12,7 +12,7 @@ import { rejectedProtectedPaths, REVIEWED_MIS_G7_FILES } from "../lib/pec-protec
 import { misG7ClientFileApproved, misG7PinnedFileApproved } from "./mis-g7-reporting-approved-delta.mjs";
 import { pmBomDeltaApproved, normaliseApprovedSwDelta, WP11_PM_BOM_PATH } from "./wp11-approved-delta.mjs";
 
-import { eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS } from "./ei-approved-delta.mjs";
+import { EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS } from "./ei-approved-delta.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8").replace(/\r\n/g, "\n");
@@ -160,6 +160,16 @@ test("EI owner-approved delta rejects unreviewed blobs, branches, paths and base
  assert.equal(eiClientApproved(f,EI_BRANCH,blob,"dirty"),false);
  assert.equal(eiClientApproved(f,EI_BRANCH,"other","other"),false);
  assert.equal(eiClientApproved("public/sw.js",EI_BRANCH,blob,blob),false);
+});
+
+test("R8 governance permits only the reviewed migration and its fixture on the draft branch", () => {
+  for (const [file, blob] of Object.entries(EI_ACCESS_GOVERNANCE_SERVER_BLOBS)) {
+    assert.equal(eiServerApproved(file, EI_ACCESS_GOVERNANCE_BRANCH, blob, blob), true);
+    assert.equal(eiServerApproved(file, EI_ACCESS_GOVERNANCE_BRANCH, blob, "dirty"), false);
+    assert.equal(eiServerApproved(file, EI_BRANCH, blob, blob), false);
+    assert.equal(eiServerApproved(file + ".copy", EI_ACCESS_GOVERNANCE_BRANCH, blob, blob), false);
+  }
+  assert.equal(eiServerApproved("public/sw.js", EI_ACCESS_GOVERNANCE_BRANCH, "x", "x"), false);
 });
 
 test("EI registered migration and fixture permits reject drift and other branches",()=>{for(const [f,blob] of Object.entries(EI_SERVER_BLOBS)){assert.ok(eiServerApproved(f,EI_BRANCH,blob,blob));assert.equal(eiServerApproved(f,EI_BRANCH,blob,"dirty"),false);assert.equal(eiServerApproved(f,"other",blob,blob),false);}assert.equal(eiServerApproved("public/sw.js",EI_BRANCH,"x","x"),false);});
