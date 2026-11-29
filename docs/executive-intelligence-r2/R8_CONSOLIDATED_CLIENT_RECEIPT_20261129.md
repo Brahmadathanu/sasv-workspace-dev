@@ -47,7 +47,7 @@ main `e799bfb` → merge of `claude/intelligent-euler-9hsk7l` `7a3c6f7` (Sales P
 
 ## Evidence
 - Local (Chromium): `mis-c1` + `mis-g7-reporting` 293 tests, 283 pass, 9 WebKit-only failures (browser not installed in the sandbox), 1 skipped; WP10 safeguards 220/220 after pinning.
-- Hosted Chromium, WebKit, WP10 and PEC results: see the PR checks (recorded in the PR description).
+- Hosted (PR #560, head `258ae1c`): `EI reporting and C1 regression` (Chromium and WebKit, 9 WebKit cases) 307 tests, 307 pass, 0 fail, 0 skipped; `wp10-offline` success; `integrated-pec` success. An earlier head (`41bacd9`) failed the protected-files test only because a local WP10 test run had regenerated 12 WP10 evidence screenshots that were committed by mistake; they were restored to main in `258ae1c`, and no pinned client blob changed.
 
 ## Remaining acceptance
 Owner visual acceptance of the consolidated client (and of PR #559's Sales views, which it contains); authenticated preview with real role accounts and Admin Console assign/revoke; hosted WebKit; no partial-access rollout, PWA publication, Electron release or Sales Viewer retirement until accepted. Minor UX refinements follow in the owner-led tab-wise cycle, not in this package.
