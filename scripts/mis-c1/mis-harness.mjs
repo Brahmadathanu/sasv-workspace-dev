@@ -20,10 +20,43 @@ export const SUPABASE_STUB = `
 const user = { id: "00000000-0000-0000-0000-000000000000", email: "mis-test@example.invalid" };
 const session = { access_token: "stub", user };
 const mis = (window.__mis = window.__mis || {});
+try { const q = new URLSearchParams(window.location.search).get("caps"); if (q) mis.caps = q; } catch {}
 mis.calls = [];
 mis.handlers = mis.handlers || {};
 mis.permission = mis.permission || "granted"; // granted | denied | error | sales-only
 mis.defer = () => { let resolve; const promise = new Promise((r) => (resolve = r)); return { promise, resolve }; };
+// R8 capability presets (shape of docs/executive-intelligence-r2/EI_ACCESS_GOVERNANCE_CLIENT_CONTRACT.md). Used by the fixture preview (?caps=name) and tests.
+const LENS_KEYS = ["overview", "materials", "finished_goods", "production", "sales", "finance", "alerts"];
+const SPEC_KEYS = ["kyc", "commercial", "lifecycle", "master", "identity", "audit", "export"];
+const SOURCE_KEYS = ["finance", "finished_goods", "materials", "production", "sales"];
+mis.capsBuild = ({ entry = [true, false], lenses = {}, specialized = {}, controls = {} } = {}) => {
+  const flag = (pair) => ({ view: !!(pair && pair[0]), edit: !!(pair && pair[1]) });
+  const out = { entry: flag(entry), scope: "all", lenses: {}, specialized: {}, alert_handling_supported: false };
+  LENS_KEYS.forEach((k) => (out.lenses[k] = flag(lenses[k])));
+  SPEC_KEYS.forEach((k) => (out.specialized[k] = flag(specialized[k])));
+  out.allowed_source_sections = out.entry.view ? SOURCE_KEYS.filter((k) => out.lenses[k].view) : [];
+  out.controls = { finance_export: false, debtor_lifecycle: false, debtor_balance: false, ...controls };
+  return out;
+};
+mis.capsPreset = (name) => {
+  const all = Object.fromEntries(LENS_KEYS.map((k) => [k, [true, true]]));
+  const only = (keys, edit = false) => Object.fromEntries(keys.map((k) => [k, [true, edit]]));
+  const presets = {
+    full: { entry: [true, true], lenses: all, specialized: { kyc: [1, 1], commercial: [1, 1], lifecycle: [1, 1], master: [1, 1], identity: [1, 1], audit: [1, 0], export: [1, 0] }, controls: { finance_export: true, debtor_lifecycle: true, debtor_balance: true } },
+    finance: { lenses: only(["finance"]) },
+    "finance-export": { lenses: only(["finance"]), specialized: { export: [1, 0] }, controls: { finance_export: true } },
+    sales: { lenses: only(["sales"], true) },
+    kyc: { specialized: { kyc: [1, 1] } },
+    "kyc-finance": { lenses: only(["finance"]), specialized: { kyc: [1, 1] }, controls: { debtor_balance: true } },
+    "kyc-readonly": { specialized: { kyc: [1, 0] } },
+    "view-only": { lenses: only(["overview", "production", "alerts"]) },
+    "full-no-master-edit": { entry: [true, true], lenses: all, specialized: { kyc: [1, 1], commercial: [1, 1], lifecycle: [1, 1], master: [1, 0], identity: [1, 1], audit: [1, 0], export: [1, 0] }, controls: { finance_export: true, debtor_lifecycle: true, debtor_balance: true } },
+    "full-no-lifecycle": { entry: [true, true], lenses: all, specialized: { kyc: [1, 1], commercial: [1, 1], lifecycle: [1, 0], master: [1, 1], identity: [1, 1], audit: [1, 0], export: [1, 0] }, controls: { finance_export: true, debtor_balance: true } },
+    "module-only": {},
+    none: { entry: [false, false] },
+  };
+  return mis.capsBuild(presets[name] || presets.none);
+};
 const names = (n, make) => Array.from({ length: n }, (_, i) => make(i));
 const page = (total, args, make) => {
   const off = args.p_offset || 0, lim = args.p_limit || 25;
@@ -40,6 +73,14 @@ const fixtures = {
       ? { data: [{ target: "module:sales-data-viewer", can_view: true, can_edit: false }], error: null }
       : { data: [{ target: "module:executive-mis-dashboard", can_view: mis.permission === "granted", can_edit: false }], error: null },
   // R3 capability discovery (pinned contract: R3_R4_SERVER_CANDIDATE.sql). Fixture adapters only; shapes are the SQL result keys.
+  // The one permission contract. Tests and the preview choose a preset (mis.caps / ?caps=) or a full object; otherwise the legacy
+  // mis.permission switch maps to full / sales-only / none / lookup failure.
+  ei_capabilities: () => {
+    if (mis.capsError) return { data: null, error: mis.capsError };
+    if (mis.caps) return { data: typeof mis.caps === "string" ? mis.capsPreset(mis.caps) : mis.caps, error: null };
+    return mis.permission === "error" ? { data: null, error: { message: "capability lookup failed" } }
+      : { data: mis.capsPreset(mis.permission === "granted" ? "full" : mis.permission === "sales-only" ? "sales" : "none"), error: null };
+  },
   ei_sales_access: () => mis.permission === "granted" ? { data: { executive: true, sales: true }, error: null }
     : mis.permission === "sales-only" ? { data: { executive: false, sales: true }, error: null }
     : { data: null, error: { code: "42501", message: "Sales access denied" } },
@@ -165,6 +206,7 @@ export function startServer({ port = 0, fixture } = {}) {
 export async function openDashboard(browser, base, { width = 1280, height = 800, permission = "granted", init, noWait = false, lens = "finance", deviceScaleFactor = 1, hasTouch = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor, hasTouch, timezoneId: "UTC" }); // fixed zone: formatted timestamps do not depend on the machine running the test
   const page = await context.newPage();
+  if (process.env.EI_TEST_TIMEOUT) page.setDefaultTimeout(Number(process.env.EI_TEST_TIMEOUT)); // local fast-fail only; CI keeps Playwright's default
   const consoleErrors = [];
   page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
   page.on("pageerror", (e) => consoleErrors.push("pageerror: " + e.message));
@@ -183,3 +225,17 @@ export async function openDashboard(browser, base, { width = 1280, height = 800,
 
 export const calls = (page, name) => page.evaluate((n) => window.__mis.calls.filter((c) => !n || c.name === n).map((c) => ({ name: c.name, args: c.args, chain: c.chain })), name);
 export const setHandler = (page, name, fn) => page.evaluate(([n, src]) => { window.__mis.handlers[n] = (0, eval)("(" + src + ")"); }, [name, fn.toString()]);
+
+// Sales Performance R8: choose a view the way the width allows (segmented tab, or the selector and its list sheet on narrow screens).
+// Legacy ids still work: overview -> summary, mtd -> products, facility/coverage -> Data Health (and open that section).
+const SALES_LEGACY = { overview: "summary", mtd: "products", facility: "health", coverage: "health" };
+export async function salesView(page, id) {
+  const target = SALES_LEGACY[id] || id;
+  if (await page.evaluate(() => matchMedia("(max-width: 700px)").matches)) { await page.click("#salesNavBtn"); await page.click(`[data-sales-opt="${target}"]`); }
+  else await page.click(`[data-sales-view="${target}"]`);
+  if (id === "facility" || id === "coverage") {
+    const sec = id === "facility" ? "facility" : "coverage";
+    await page.waitForSelector(`[data-sx-sec="${sec}"]`);
+    if ((await page.getAttribute(`[data-sx-sec="${sec}"]`, "aria-expanded")) !== "true") await page.click(`[data-sx-sec="${sec}"]`);
+  }
+}

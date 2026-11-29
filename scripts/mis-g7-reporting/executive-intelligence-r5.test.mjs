@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { freshnessModel, activityParts, FRESHNESS_GROUP_LABELS, ACTIVITY_LABELS } from "../../public/shared/js/executive-intelligence-model.js";
 import { iconHtml } from "../../public/shared/js/ui-icons.js";
-import { launchBrowser, openDashboard, startServer, calls, WIDTHS } from "../mis-c1/mis-harness.mjs";
+import { launchBrowser, openDashboard, startServer, calls, WIDTHS, salesView } from "../mis-c1/mis-harness.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8").replace(/\r\n/g, "\n");
@@ -79,7 +79,7 @@ const SK = skip || !browser ? "browser unavailable" : false;
 test.after(async () => { await browser?.close(); srv?.server.close(); });
 const open = (o) => openDashboard(browser, srv.base, { noWait: true, ...o });
 const text = (page, sel) => page.textContent(sel);
-const salesOpen = async (o) => { const r = await open({ lens: "sales", ...o }); await r.page.waitForSelector(".ei-subnav"); await r.page.waitForSelector("#salesCmp .ei-table, #salesCmp .ei-rc"); return r; };
+const salesOpen = async (o) => { const r = await open({ lens: "sales", ...o }); await r.page.waitForSelector("#salesTabs", { state: "attached" }); await r.page.waitForSelector("#salesCmp .ei-metric"); return r; };
 const overviewOpen = async (o) => { const r = await open({ lens: "overview", ...o }); await r.page.waitForSelector(".ei-overview .kpi-card"); await r.page.waitForFunction(() => [...document.querySelectorAll(".kpi-card")].every((c) => !/Loading/.test(c.textContent))); return r; };
 const inView = (r, vw, vh) => r.left >= -0.5 && r.top >= -0.5 && r.right <= vw + 0.5 && r.bottom <= vh + 0.5;
 
@@ -163,7 +163,7 @@ test("Freshness (sales-only): only authorised sales freshness, no executive requ
   assert.deepEqual(await page.$$eval("#eiFreshPanel .ei-fresh-group h3", (h) => h.map((x) => x.textContent)), ["Loaded by this page", "Source refresh"]);
   assert.doesNotMatch(await text(page, "#eiFreshPanel"), /Executive summary snapshot|Production counts/);
   await page.keyboard.press("Escape");
-  await page.click('[data-sales-view="coverage"]'); await page.waitForSelector("#salesRefresh .ei-dl");
+  await salesView(page, "coverage"); await page.waitForSelector("#salesRefresh .ei-dl");
   await page.click("#lastRefreshed"); await page.waitForSelector("#eiFreshPanel");
   const rows = await page.$$eval("#eiFreshPanel .ei-fresh-row", (r) => r.map((x) => [x.querySelector("dt").textContent, x.querySelector("dd").textContent]));
   assert.deepEqual(rows.map((r) => r[0]).slice(1, 4), ["Sales monthly source last loaded", "Sales daily source last loaded", "Monthly refresh job: Last run succeeded"]);
@@ -198,7 +198,7 @@ test("Freshness panel is viewport-contained at 320..1440, opens toward available
 test("Exceptions > Activity this month: computed font of the cell and every descendant is the compact token; long text is a badge plus a small note", { skip: SK }, async () => {
   for (const width of [1280, 390]) {
     const { page } = await salesOpen({ width });
-    await page.click('[data-sales-view="exceptions"]'); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
+    await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
     if (width === 390) { // phones: the activity is the card's single critical status chip (compact token), the long note lives in the detail dialog
       assert.equal(await page.$eval("#salesExcResults .ei-rc-status", (e) => getComputedStyle(e).fontSize), "12px"); // R7: 12px is the reference minimum (Stock Checker / PEC badges)
       assert.equal(await page.$$eval("#salesExcResults table", (t) => t.length), 0); await page.context().close(); continue;
@@ -223,7 +223,7 @@ test("Canonical controls: filter, then sort, then search — shared glyphs, one 
   for (const [lens, p] of [["finance", "finance"], ["inventory", "inventory"], ["finished-goods", "fg"]]) {
     const { page } = await open({ lens, width: 1280 }); await page.waitForSelector(`#${p}FilterBtn`);
     const order = await page.$$eval(`.${p}-toolbar > *`, (e) => e.map((x) => x.id || x.className.split(" ")[0]));
-    assert.deepEqual(order, [`${p}FilterWrapper`, `${p}-search-wrap`, ...(p === "finance" ? ["financeAgeBtn", "financeExportBtn"] : [])], `${lens} order ${order}`);
+    assert.deepEqual(order, [`${p}FilterWrapper`, `${p}-search-wrap`, ...(p === "finance" ? ["financeAgeBtn", "financeExportBtn", "financeRowCount"] : [])], `${lens} order ${order}`);
     assert.equal(strip(await page.$eval(`#${p}FilterBtn svg`, (s) => s.outerHTML)), strip(iconHtml("filter", 16)), `${lens} uses the shared filter glyph`);
     assert.equal(strip(await page.$eval(`#${p}Search`, (i) => i.parentElement.querySelector(".ei-search-icon svg").outerHTML)).replace(/width="14" height="14"/, 'width="16" height="16"'), strip(iconHtml("search", 16)));
     const sz = await page.$eval(`#${p}FilterBtn`, (b) => [b.getBoundingClientRect().width, b.getBoundingClientRect().height]); assert.deepEqual(sz, [36, 36], lens);
@@ -235,8 +235,8 @@ test("Canonical controls: filter, then sort, then search — shared glyphs, one 
   // sales: history has filter -> sort -> search; exceptions filter -> search; overview/facility/coverage filter only; MTD search only
   const { page } = await salesOpen({ width: 1280 });
   const row = () => page.$$eval("#salesCtlBar button, #salesCtlBar input", (e) => e.filter((x) => x.offsetParent).map((x) => x.id));
-  await page.click('[data-sales-view="history"]'); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
-  assert.deepEqual(await row(), ["salesFilterToggle", "salesSortBtn", "salesHistSearch"]);
+  await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
+  assert.deepEqual(await row(), ["salesFilterToggle", "salesSortBtn", "salesHistSearch", "salesExportBtn"], "filter, sort, search, then export");
   assert.deepEqual(await page.$eval("#salesFilterToggle", (b) => { const r = b.getBoundingClientRect(); return [r.width, r.height]; }), [36, 36]);
   assert.equal(await page.$eval("#salesSortBtn", (b) => b.getBoundingClientRect().height), 36);
   assert.equal(strip(await page.$eval("#salesFilterToggle svg", (s) => s.outerHTML)), strip(iconHtml("filter", 16)));
@@ -260,17 +260,17 @@ test("Canonical controls: filter, then sort, then search — shared glyphs, one 
   await page.keyboard.press("Escape"); assert.equal(await page.getAttribute("#salesFilterToggle", "aria-expanded"), "false");
   assert.equal(await page.evaluate(() => document.activeElement.id), "salesFilterToggle");
   await page.click("#salesFilterToggle"); await page.click("#salesHistResults"); assert.equal(await page.getAttribute("#salesFilterToggle", "aria-expanded"), "false", "outside click closes");
-  await page.click('[data-sales-view="exceptions"]'); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
-  assert.deepEqual(await row(), ["salesFilterToggle", "salesExcSearch"]); assert.equal(await page.$("#salesSortBtn"), null);
-  for (const v of ["facility", "coverage"]) { await page.click(`[data-sales-view="${v}"]`); await page.waitForTimeout(150); assert.deepEqual(await row(), ["salesFilterToggle"], v); }
-  await page.click('[data-sales-view="mtd"]'); await page.waitForSelector(".sales-table td");
-  assert.deepEqual(await page.$$eval("#salesView .sales-toolbar > *", (e) => e.map((x) => x.className.split(" ")[0])), ["sales-search-wrap"], "MTD: search only (no filter or sort exists for it)");
+  await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
+  assert.deepEqual(await row(), ["salesFilterToggle", "salesExcSearch", "salesExportBtn"]); assert.equal(await page.$("#salesSortBtn"), null);
+  for (const v of ["summary", "health"]) { await salesView(page, v); await page.waitForTimeout(150); assert.deepEqual(await row(), v === "summary" ? ["salesFilterToggle"] : ["salesFilterToggle", "salesExportBtn"], v); }
+  await salesView(page, "products"); await page.waitForSelector(".sales-table td");
+  assert.deepEqual(await page.$$eval("#salesView .sales-toolbar > *", (e) => e.map((x) => x.className.split(" ")[0])), ["sales-search-wrap", "ei-ctl"], "Products: search then export (no filter or sort exists for it)");
   await page.context().close();
 });
 
 test("Canonical controls on phones: 40px touch targets, 16px inputs, icon-only sort, sort and filter open as full-page sheets with Escape and focus return", { skip: SK }, async () => {
   const { page } = await salesOpen({ width: 390 });
-  await page.click('[data-sales-view="history"]'); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
+  await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   assert.deepEqual(await page.$eval("#salesFilterToggle", (b) => { const r = b.getBoundingClientRect(); return [r.width, r.height]; }), [40, 40]);
   assert.equal(await page.$eval("#salesSortBtn .ei-ctl-text", (e) => getComputedStyle(e).display), "none", "icon-only on phones; name and state stay in aria-label/title");
   assert.equal(await page.$eval("#salesHistSearch", (e) => getComputedStyle(e).fontSize), "16px");
@@ -313,11 +313,11 @@ test("Whole-module audit: every lens and sales sub-view has no page overflow, bo
 test("Sales-only and denied are unchanged: no executive chrome, no extra requests from the new controls", { skip: SK }, async () => {
   const { page } = await salesOpen({ permission: "sales-only", width: 1280 });
   await page.click("#lastRefreshed"); await page.waitForSelector("#eiFreshPanel"); await page.keyboard.press("Escape");
-  await page.click('[data-sales-view="history"]'); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc"); await setSort(page, "key");
+  await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc"); await setSort(page, "key");
   assert.deepEqual([...new Set((await calls(page)).map((c) => c.name))].filter((n) => /_mis_|mv_mis|v_mis|alerts/.test(n)), []);
   assert.equal(await page.$eval("#homeBtn", (b) => b.className), "sasv-home-btn");
   await page.context().close();
   const d = await open({ lens: "sales", permission: "denied" }); await d.page.waitForFunction(() => /permission/.test(document.querySelector("#statusArea").textContent));
-  assert.equal(await d.page.$(".ei-subnav"), null); await d.page.context().close();
+  assert.equal(await d.page.$("#salesTabs"), null); await d.page.context().close();
 });
 async function setSort(page, value) { await page.click("#salesSortBtn"); await page.check(`input[name="salesSort"][value="${value}"]`); }

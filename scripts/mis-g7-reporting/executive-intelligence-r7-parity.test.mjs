@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { launchBrowser, openDashboard, startServer, calls } from "../mis-c1/mis-harness.mjs";
+import { launchBrowser, openDashboard, startServer, calls, salesView } from "../mis-c1/mis-harness.mjs";
 
 const read = (p) => fs.readFileSync(new URL(`../../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const html = read("public/shared/executive-mis-dashboard.html");
@@ -37,7 +37,7 @@ async function reference(ctx, path, sel, width = 1280) {
 }
 
 test("computed parity: title, subtitle, table header, button and font family equal the reference modules (Stock Checker, PEC, Cost Sheet Review)", { skip: SK }, async () => {
-  const { page, context } = await open({ width: 1280, lens: "sales" }); await page.waitForSelector(".ei-subnav"); await page.click('[data-sales-view="history"]'); await page.waitForSelector("#salesHistResults th");
+  const { page, context } = await open({ width: 1280, lens: "sales" }); await page.waitForSelector("#salesTabs", { state: "attached" }); await salesView(page, "history"); await page.waitForSelector("#salesHistResults th");
   const mine = async (sel) => { const v = await page.evaluate(grab, [sel, PROPS]); assert.ok(v, `EI element ${sel} not found`); return v; };
   const refs = { pec: "/shared/procurement-execution-console.html", stock: "/shared/stock-checker.html", costsheet: "/shared/cost-sheet-review.html" };
   // R8 owner selects Stock & Purchase Explorer as primary shell reference; retain previous table/control comparisons.
@@ -48,7 +48,8 @@ test("computed parity: title, subtitle, table header, button and font family equ
   const th = await mine("#salesHistResults th"), sth = await reference(context, refs.stock, "table th");
   for (const k of ["fontFamily", "fontSize", "fontWeight", "letterSpacing", "textTransform", "color", "backgroundColor"]) assert.equal(th[k], sth[k], `table header ${k} vs Stock Checker`);
   // button: PEC / Cost Sheet Review secondary button
-  const b = await mine(".mis-retry-btn"), pb = await reference(context, refs.costsheet, "button.btn, button:not(#homeBtn)");
+  await page.click("#salesFilterToggle");
+  const b = await mine("#salesFilterDone"), pb = await reference(context, refs.costsheet, "button.btn, button:not(#homeBtn)");
   for (const k of ["fontFamily", "fontSize", "fontWeight"]) assert.equal(b[k], pb[k], `button ${k} vs Cost Sheet Review`);
   // R8.2: primary tab = Explorer segmented tab (.tab-btn.active), the owner-selected primary reference (PEC solid-fill tab retired for EI)
   const tab = await mine("#detailTabs .pill.active"), ptab = await reference(context, explorer, ".tab-btn.active");
@@ -60,9 +61,13 @@ test("module-wide: every visible text element uses Inter and is at least 12px at
   const lenses = ["overview", "finance", "inventory", "finished-goods", "production", "alerts", "sales"];
   for (const width of [1280, 390]) for (const lens of lenses) {
     const { page, context } = await open({ width, height: 900, lens }); await page.waitForSelector(".ei-lens, .ei-overview"); await page.waitForTimeout(500);
-    const views = lens === "sales" ? ["overview", "mtd", "history", "exceptions", "facility", "coverage"] : [null];
+    const views = lens === "sales" ? ["summary", "products", "history", "territory", "exceptions", "health"] : [null];
     for (const v of views) {
-      if (v) { await page.click(`[data-sales-view="${v}"]`); await page.waitForTimeout(500); }
+      if (v) {
+        if (await page.evaluate(() => matchMedia("(max-width: 700px)").matches)) { await page.click("#salesNavBtn"); await page.click(`[data-sales-opt="${v}"]`); } else await salesView(page, v);
+        await page.waitForTimeout(500);
+        if (v === "health") { await page.click('[data-sx-sec="facility"]'); await page.waitForTimeout(500); }
+      }
       const bad = await page.evaluate(() => {
         const out = [];
         for (const e of document.querySelectorAll("#tabPanel *, header *, .page-header *")) {
@@ -89,7 +94,7 @@ test("colour parity: ink, muted text and surfaces resolve from the shared semant
 });
 
 test("authorization regression: legacy Sales Viewer permission alone is denied; executive granted; neither denied (simulated roles)", { skip: SK }, async () => {
-  const legacy = await open({ width: 1280, lens: "overview", init: () => { window.__mis.handlers = window.__mis.handlers || {}; window.__mis.handlers.get_user_permissions = () => ({ data: [{ target: "module:sales-data-viewer", can_view: true, can_edit: false }], error: null }); window.__mis.handlers.ei_sales_access = () => ({ data: null, error: { code: "42501", message: "Sales access denied" } }); } });
+  const legacy = await open({ width: 1280, lens: "overview", init: () => { window.__mis.handlers = window.__mis.handlers || {}; window.__mis.caps = "none"; /* legacy Sales Viewer rights are not EI rights */ } });
   await legacy.page.waitForTimeout(1200);
   const txt = await legacy.page.textContent("body"); assert.match(txt, /permission|not available|denied|access/i);
   for (const n of ["mv_mis_executive_summary", "ei_sales_history", "get_mis_finance_party_page", "ei_sales_comparison"]) assert.equal((await calls(legacy.page, n)).length, 0, `legacy-only never reads ${n}`);
@@ -97,7 +102,7 @@ test("authorization regression: legacy Sales Viewer permission alone is denied; 
   const ex = await open({ width: 1280, lens: "overview" }); await ex.page.waitForSelector(".ei-overview .kpi-card"); assert.ok((await calls(ex.page, "mv_mis_executive_summary")).length >= 1); await ex.context.close();
   const no = await open({ width: 1280, lens: "overview", permission: "denied" }); await no.page.waitForTimeout(800);
   assert.equal((await calls(no.page, "mv_mis_executive_summary")).length, 0); await no.context.close();
-  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /target === `module:\$\{MODULE_ID\}`/, "only the Executive Intelligence permission target is accepted");
+  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /supabase\.rpc\("ei_capabilities"\)/, "the server capability contract is the only permission input");
   assert.doesNotMatch(read("public/shared/js/executive-mis-dashboard.js"), /sales-data-viewer|sales-viewer/, "no legacy permission fallback in the client");
 });
 

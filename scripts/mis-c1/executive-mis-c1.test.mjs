@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { WIDTHS, calls, launchBrowser, openDashboard, setHandler, startServer } from "./mis-harness.mjs";
+import { WIDTHS, calls, launchBrowser, openDashboard, setHandler, startServer, salesView } from "./mis-harness.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const html = fs.readFileSync(path.join(root, "public/shared/executive-mis-dashboard.html"), "utf8").replace(/\r\n/g, "\n");
@@ -93,7 +93,7 @@ const tabClick = (page, id) => page.evaluate((t) => {
   if (getComputedStyle(select.closest(".tab-select-wrap")).display !== "none") {
     select.value = t; select.dispatchEvent(new Event("change", { bubbles: true }));
   } else document.querySelector(`[data-tab="${t}"]`).click();
-  if (t === "sales") document.querySelector('[data-sales-view="mtd"]')?.click(); // legacy month-to-date table lives in this sub-view
+  if (t === "sales") document.querySelector('[data-sales-view="products"]')?.click(); // legacy month-to-date table lives in this sub-view
 }, id);
 const settleTimers = (page, ms = 450) => page.waitForTimeout(ms); // > 250 ms search debounce
 const maskVisible = (page, shell) => page.evaluate((s) => { const m = document.querySelector(`${s} .table-loading-mask`); return !!m && !m.hidden; }, shell);
@@ -139,6 +139,10 @@ test("Finance: filter, search, infinite scroll, server totals, modal", { skip },
     const f = (await calls(page, "get_mis_finance_party_page")).at(-1).args;
     assert.equal(f.p_group_filter, "receivables"); assert.equal(f.p_offset, 0);
     assert.equal(await page.$eval("#financeFilterBtn", (b) => b.classList.contains("finance-filter-btn--active")), true);
+    // R8: the selection applied at once and the drawer stays open; the inline count is the server total, not the number loaded
+    assert.equal(await page.$eval("#financeFilterDrawer", (e) => e.classList.contains("open")), true);
+    assert.equal((await page.getAttribute("#financeRowCount", "aria-label")), "60 matching parties");
+    await page.keyboard.press("Escape");
     // search is server-side, debounced once, resets page, total comes from the server (3, not the page length)
     await scrollMore(page, "#financePartyTableWrap", "#financePartyTableWrap tbody tr", 50);
     const n = (await calls(page, "get_mis_finance_party_page")).length;
@@ -168,7 +172,7 @@ test("Finance: filter, search, infinite scroll, server totals, modal", { skip },
 test("Sales: request args, infinite scroll, search", { skip }, async () => {
   const { page } = await open();
   try {
-    await page.click('[data-tab="sales"]'); await page.click('[data-sales-view="mtd"]');
+    await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-table");
     assert.deepEqual((await calls(page, "ei_sales_mtd_product_page"))[0].args, { p_search: "", p_limit: 25, p_offset: 0 });
     await scrollMore(page, "#salesProductTableWrap", "#salesProductTableWrap tbody tr", 50);
@@ -380,7 +384,7 @@ test("Production value: latest response wins and a response after leaving the ta
     // leave the tab while a new request is pending: late arrival cannot repaint
     await page.selectOption("#pvMonth", { index: 0 });
     await page.waitForFunction(() => window.__mis.q.length === 3);
-    await page.click('[data-tab="sales"]'); await page.click('[data-sales-view="mtd"]');
+    await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-table");
     await page.evaluate((r) => window.__mis.q[2].d.resolve(r), mk("2026-11-01", 333));
     await page.waitForTimeout(150);
@@ -491,7 +495,7 @@ test("independence: tab switch and Refresh with both requests in flight retire s
   const { page } = await openProductionDeferred();
   try {
     // 1) leave the tab with both in flight; the late value answer must not repaint Sales
-    await page.click('[data-tab="sales"]'); await page.click('[data-sales-view="mtd"]');
+    await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-table");
     await resolveQ(page, "value", 0, okValue("2026-11-01", 111));
     await page.waitForTimeout(200);
@@ -835,7 +839,7 @@ test("race: a response for a tab the user left cannot repaint the current panel"
     });
     await page.click('[data-tab="inventory"]');
     await page.waitForFunction(() => !!window.__mis.invDeferred);
-    await page.click('[data-tab="sales"]'); await page.click('[data-sales-view="mtd"]');
+    await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-table");
     await page.evaluate(() => window.__mis.invDeferred.resolve({ data: [{ item_name: "INV-STALE", total_rows: 1 }], error: null }));
     await page.waitForTimeout(150);
@@ -854,7 +858,7 @@ test("a tab switch during the initial summary load does not trigger a duplicate 
   });
   try {
     await page.waitForFunction(() => !!window.__mis.mvDeferred);
-    await page.click('[data-tab="sales"]'); await page.click('[data-sales-view="mtd"]');
+    await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-table");
     const before = (await calls(page, "ei_sales_mtd_product_page")).length;
     await page.evaluate(() => window.__mis.mvDeferred.resolve({ data: { mis_summary_id: 1, mv_refreshed_at: new Date().toISOString() }, error: null }));
@@ -879,7 +883,7 @@ test("a pending debounced search typed before a tab switch never fires", { skip 
   const { page } = await open();
   try {
     await page.fill("#financeSearch", "late");
-    await page.click('[data-tab="sales"]'); await page.click('[data-sales-view="mtd"]'); // within the 250 ms window
+    await page.click('[data-tab="sales"]'); await salesView(page, "products"); // within the 250 ms window
     await settleTimers(page);
     assert.equal((await calls(page, "get_mis_finance_party_page")).some((c) => c.args.p_search === "late"), false);
   } finally { await page.context().close(); }
@@ -930,7 +934,7 @@ test("loading, empty, error and populated states are distinct (with Retry)", { s
     await page.waitForSelector(`${wrap} .finance-table`);
     // a rejected (thrown) request also settles into the error state, never a stuck mask
     await setHandler(page, "ei_sales_mtd_product_page", () => Promise.reject(new Error("network down")));
-    await page.click('[data-tab="sales"]'); await page.click('[data-sales-view="mtd"]');
+    await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-status.error");
     assert.match(await page.textContent("#salesProductTableWrap"), /network down/);
     assert.equal(await maskVisible(page, ".sales-table-shell"), false);
@@ -959,7 +963,7 @@ test("permission denied or unverifiable: module data is never loaded; message di
       assert.match(await page.textContent("#statusArea"), text);
       await page.waitForTimeout(200);
       const names = (await calls(page)).map((c) => c.name);
-      assert.deepEqual([...new Set(names)], ["get_user_permissions", "ei_sales_access"], "only the permission lookup and the fail-closed capability probe may run");
+      assert.deepEqual([...new Set(names)], ["ei_capabilities"], "only the one capability contract read may run");
       assert.equal(await page.$eval(".detail-section", (e) => getComputedStyle(e).display), "none");
       assert.equal(await page.$eval(".tabs-card", (e) => getComputedStyle(e).display), "none");
       assert.equal(await page.$("#kpiGrid"), null, "no indicators are rendered for a denied user");

@@ -78,7 +78,8 @@ export async function collectBillPages(read, scope) {
     const rows = new Map();
     let date, total, groups, offset = 0;
     do {
-      const page = await read("get_mis_finance_bill_page", { ...scope, p_limit: 500, p_offset: offset });
+      // p_export marks a dedicated export page (requires the Export right); ordinary drill-down requests keep the default.
+      const page = await read("get_mis_finance_bill_page", { ...scope, p_export: true, p_limit: 500, p_offset: offset });
       const pageDate = page.rows[0]?.report_date;
       if (offset === 0) {
         date = pageDate;

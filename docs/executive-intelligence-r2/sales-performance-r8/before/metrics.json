@@ -1,0 +1,325 @@
+[
+ {
+  "name": "01-overview",
+  "w": 1440,
+  "vw": 1440,
+  "docScrollW": 1440,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "01-overview",
+  "w": 768,
+  "vw": 768,
+  "docScrollW": 768,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "01-overview",
+  "w": 390,
+  "vw": 390,
+  "docScrollW": 390,
+  "subnavH": 33,
+  "subnavOverflowPx": 299,
+  "vScrollers": [
+   "tabPanel"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "01-overview",
+  "w": 320,
+  "vw": 320,
+  "docScrollW": 320,
+  "subnavH": 33,
+  "subnavOverflowPx": 369,
+  "vScrollers": [
+   "tabPanel"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "02-mtd",
+  "w": 1440,
+  "vw": 1440,
+  "docScrollW": 1440,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [
+   "tabPanel",
+   "salesProductTableWrap"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "02-mtd",
+  "w": 768,
+  "vw": 768,
+  "docScrollW": 768,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [
+   "tabPanel",
+   "salesProductTableWrap"
+  ],
+  "overflowRight": [
+   "sales-table:990",
+   "THEAD:990",
+   "TR:990",
+   "num:805"
+  ]
+ },
+ {
+  "name": "02-mtd",
+  "w": 390,
+  "vw": 390,
+  "docScrollW": 390,
+  "subnavH": 33,
+  "subnavOverflowPx": 299,
+  "vScrollers": [
+   "tabPanel"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "02-mtd",
+  "w": 320,
+  "vw": 320,
+  "docScrollW": 320,
+  "subnavH": 33,
+  "subnavOverflowPx": 369,
+  "vScrollers": [
+   "tabPanel"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "03-history-month",
+  "w": 1440,
+  "vw": 1440,
+  "docScrollW": 1440,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "03-history-month",
+  "w": 768,
+  "vw": 768,
+  "docScrollW": 768,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "03-history-month",
+  "w": 390,
+  "vw": 390,
+  "docScrollW": 390,
+  "subnavH": 33,
+  "subnavOverflowPx": 299,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "03-history-month",
+  "w": 320,
+  "vw": 320,
+  "docScrollW": 320,
+  "subnavH": 33,
+  "subnavOverflowPx": 369,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "04-history-product",
+  "w": 1440,
+  "vw": 1440,
+  "docScrollW": 1440,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [
+   "tabPanel",
+   "ei-table-wrap"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "04-history-product",
+  "w": 768,
+  "vw": 768,
+  "docScrollW": 768,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [
+   "tabPanel",
+   "ei-table-wrap"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "04-history-product",
+  "w": 390,
+  "vw": 390,
+  "docScrollW": 390,
+  "subnavH": 33,
+  "subnavOverflowPx": 299,
+  "vScrollers": [
+   "tabPanel",
+   "ei-table-wrap"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "04-history-product",
+  "w": 320,
+  "vw": 320,
+  "docScrollW": 320,
+  "subnavH": 33,
+  "subnavOverflowPx": 369,
+  "vScrollers": [
+   "tabPanel",
+   "ei-table-wrap"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "05-exceptions",
+  "w": 1440,
+  "vw": 1440,
+  "docScrollW": 1440,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "05-exceptions",
+  "w": 768,
+  "vw": 768,
+  "docScrollW": 768,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "05-exceptions",
+  "w": 390,
+  "vw": 390,
+  "docScrollW": 390,
+  "subnavH": 33,
+  "subnavOverflowPx": 299,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "05-exceptions",
+  "w": 320,
+  "vw": 320,
+  "docScrollW": 320,
+  "subnavH": 33,
+  "subnavOverflowPx": 369,
+  "vScrollers": [
+   "tabPanel"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "06-facility",
+  "w": 1440,
+  "vw": 1440,
+  "docScrollW": 1440,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "06-facility",
+  "w": 768,
+  "vw": 768,
+  "docScrollW": 768,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "06-facility",
+  "w": 390,
+  "vw": 390,
+  "docScrollW": 390,
+  "subnavH": 33,
+  "subnavOverflowPx": 299,
+  "vScrollers": [
+   "tabPanel",
+   "ei-table-wrap"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "06-facility",
+  "w": 320,
+  "vw": 320,
+  "docScrollW": 320,
+  "subnavH": 33,
+  "subnavOverflowPx": 369,
+  "vScrollers": [
+   "tabPanel",
+   "ei-table-wrap"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "07-coverage",
+  "w": 1440,
+  "vw": 1440,
+  "docScrollW": 1440,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "07-coverage",
+  "w": 768,
+  "vw": 768,
+  "docScrollW": 768,
+  "subnavH": 33,
+  "subnavOverflowPx": 0,
+  "vScrollers": [],
+  "overflowRight": []
+ },
+ {
+  "name": "07-coverage",
+  "w": 390,
+  "vw": 390,
+  "docScrollW": 390,
+  "subnavH": 33,
+  "subnavOverflowPx": 299,
+  "vScrollers": [
+   "tabPanel"
+  ],
+  "overflowRight": []
+ },
+ {
+  "name": "07-coverage",
+  "w": 320,
+  "vw": 320,
+  "docScrollW": 320,
+  "subnavH": 33,
+  "subnavOverflowPx": 369,
+  "vScrollers": [
+   "tabPanel"
+  ],
+  "overflowRight": []
+ }
+]

@@ -95,11 +95,22 @@ export function debtorFixture(mode = "editor") {
   const matched = (items, date) => items.rows.find((row) => row.effective_from <= date && (!row.effective_to || row.effective_to > date));
   const schemes = [{ id: 1, scheme_name: "No Scheme" }, { id: 2, scheme_name: "Fixture scheme" }];
   Object.assign(mis.handlers, {
-    get_user_permissions: () => ok([
-      { target: "module:executive-mis-dashboard", can_view: mis.permission === "granted", can_edit: false },
-      { target: "role:ei-debtor-kyc", can_view: access("kyc") && mode !== "kyc-edit-only", can_edit: edit("kyc") },
-      { target: "role:ei-debtor-commercial", can_view: access("commercial") && mode !== "commercial-edit-only", can_edit: edit("commercial") },
-    ]),
+    // Permission contract (ei_capabilities). Fixture modes map onto the same shape the server returns; ?caps= / mis.caps overrides.
+    ei_capabilities: () => {
+      if (mis.capsError) return fail(mis.capsError.code || "XX000");
+      if (mis.caps) return ok(typeof mis.caps === "string" ? mis.capsPreset(mis.caps) : mis.caps);
+      if (mis.permission !== "granted") return ok(mis.capsPreset("none"));
+      const kycView = access("kyc");
+      const commercialView = access("commercial");
+      const kycEdit = edit("kyc");
+      const base = mis.capsPreset("full");
+      return ok(mis.capsBuild({
+        entry: [true, false],
+        lenses: Object.fromEntries(Object.keys(base.lenses).map((key) => [key, [true, false]])),
+        specialized: { kyc: [kycView, kycEdit], commercial: [commercialView, edit("commercial")], lifecycle: [kycView, kycEdit], master: [kycView, kycEdit], identity: [kycView, kycEdit], audit: [kycView || commercialView, false], export: [true, false] },
+        controls: { finance_export: true, debtor_lifecycle: kycEdit, debtor_balance: true },
+      }));
+    },
     ei_debtor_lookups: () => ok(lookups),
     get_mis_finance_party_page: (args) => {
       const payables = [{ party_name: "Fixture Creditor", mis_group_name: "Sundry Creditors", bill_count: 1, signed_outstanding_tally_value: 400, outstanding_amount_mis_value: 400 }];
