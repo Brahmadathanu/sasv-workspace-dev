@@ -27,3 +27,9 @@ Live migration 20261129085156_ei_r8_kyc_structured_fields removes address_line_3
 
 ### Delivery
 Consolidated bounded branch/PR with focused automated tests, fixture screenshots 320/390/768/1440 and authenticated production smoke after approval. No Electron release before full acceptance. Report changed files, tests, unresolved blockers and exact head.
+
+### Classification Master compact selector — additional owner requirements
+- Remove visible `Master` label above master-type dropdown; retain accessible name via aria-label or equivalent.
+- Align master selector and existing + Add Record button in one compact row with identical control heights. Preserve icon-only mobile Add Record and existing permission gating.
+- Fix clipped green focus outline at narrow viewport edges: constrain flex child with min-width:0 and appropriate inset spacing/outline offset; do not suppress keyboard focus indication. Test focused dropdown and opened popover at 320/390/768/1440px, no horizontal overflow or clipped focus ring.
+- Treat this as part of consolidated Claude UI package, not separate release.
