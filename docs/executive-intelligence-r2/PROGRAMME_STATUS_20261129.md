@@ -33,3 +33,7 @@ Continue from main; do not rerun already deployed migrations or recreate merged 
 ## Final KYC placement and export refinement — 29 November
 
 Owner explicitly verified and accepted the PR #557 preview. Hosted EI/C1 46200574475, WP10 46200574472 and PEC 46200574477 all passed. PR #557 squash merged at e491099a9b7c14b246a8dbcffd0b2b94dc7f6f96 (accepted head 968eb7e64dad01ab98cb06d56f1d13838bd35195). Net 11 files; no migration changes. Header Debtor KYC immediately before Refresh on every authorized lens; read-only signed outstanding and bill count moved into debtor profile; Finance Export beside Ageing, responsive icon-only controls. Assets ei-r8-kyc-8 / kyc=8. The earlier PR #555 checkpoint is superseded for client assets. Owner acceptance of preview is confirmed; production hosting and installed-PWA smoke are not independently confirmed here. Next substantive package is governed data backfill per the sequence above. No data writes, Electron publication or Sales Viewer retirement in this merge.
+
+## Sales Performance R8 (draft PR, awaiting owner acceptance)
+
+Owner approved O-1, O-2, O-3 and O-6 (line chart retained). Phases 1-3 implemented client-only on the installed contracts: see `SALES_PERFORMANCE_R8_IMPLEMENTATION_20261129.md`. Phase 4 server extensions and Phase 5 customer attribution remain with the server team. No merge, publication, Electron or Sales Viewer change.

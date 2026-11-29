@@ -18,7 +18,7 @@ const series = (page) => page.evaluate((v) => {
 }, vals);
 const shots = [
   ["summary", async () => {}], ["products", async () => {}], ["history", async () => {}], ["territory", async () => {}],
-  ["exceptions", async () => {}], ["health", async (p) => { await p.click('[data-sx-sec="facility"]'); await p.waitForSelector("#salesFac .ei-table"); }],
+  ["exceptions", async () => {}], ["health", async (p) => { await p.click('[data-sx-sec="facility"]'); await p.waitForSelector("#salesFac .ei-table, #salesFac .ei-rc"); }],
 ];
 for (const w of [1440, 768, 390, 320]) for (const [v, prep] of shots) {
   const { page, context } = await openDashboard(browser, srv.base, { width: w, height: w < 600 ? 800 : 900, lens: "sales", noWait: true });
