@@ -455,7 +455,9 @@ test("Export parity: history and exceptions export one page with scope, filters,
   assert.match(dl2.suggestedFilename(), /^executive-intelligence-sales-exceptions-loaded-rows\.csv$/);
   const l2 = fs.readFileSync(await dl2.path(), "utf8").replace(/^﻿/, "").trim().split("\r\n");
   assert.match(l2[0], /LOADED ROWS ONLY: 3 rows loaded so far/); assert.match(l2[0], /has_more=false/); assert.match(l2[0], /Category: Medicines/); assert.equal(l2.length, 5);
-  for (const v of ["mtd", "facility", "coverage"]) { await salesView(page, v); await page.waitForTimeout(200); assert.equal(await page.$("[data-sales-export]"), null, `${v} has no export`); }
+  // R8: Products and Data Health gain a loaded-rows export; it is always named as such, never as a whole-dataset export. Summary has none.
+  await salesView(page, "summary"); await page.waitForTimeout(200); assert.equal(await page.$("[data-sales-export]"), null, "Summary has no export");
+  for (const [v, kind] of [["products", "prod"], ["health", "cov"]]) { await salesView(page, v); await page.waitForSelector(`[data-sales-export="${kind}"]`); assert.match(await page.getAttribute(`[data-sales-export="${kind}"]`, "aria-label"), /^Export loaded rows as CSV$/, `${v} export is a loaded-rows export`); assert.equal(await page.$$eval("[data-sales-export]", (e) => e.length), 1, `${v}: one export control`); }
   await page.context().close();
 });
 
