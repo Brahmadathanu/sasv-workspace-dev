@@ -224,6 +224,7 @@ for (const engine of ["chromium", "webkit"]) {
           assert.equal(await page.locator("dialog[open]").count(), 3);
           await page.keyboard.press("Escape");
           await page.waitForFunction(() => document.querySelectorAll("dialog[open]").length === 2);
+          await page.getByRole("dialog", { name: "Add ledger alias", exact: true, includeHidden: true }).waitFor({ state: "detached" });
           assert.equal(await visibleDialog(page).getByRole("button", { name: "Add alias" }).evaluate((el) => el === document.activeElement), true);
           const fits = await page.evaluate(() => {
             const dialogs = [...document.querySelectorAll("dialog[open]")];
@@ -233,7 +234,7 @@ for (const engine of ["chromium", "webkit"]) {
           });
           assert.ok(fits, `${engine} at ${width}px fits without horizontal overflow`);
           await page.keyboard.press("Escape");
-          await page.locator(".ei-kyc-dialog:not(.ei-kyc-workspace)").waitFor({ state: "detached" });
+          await page.waitForFunction(() => document.querySelectorAll(".ei-kyc-dialog:not(.ei-kyc-workspace)").length === 0);
           await kycTab(page, "Debtor Register").focus();
           await page.keyboard.press("ArrowRight");
           assert.equal(await kycTab(page, "Classification Masters").getAttribute("aria-selected"), "true");
