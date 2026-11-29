@@ -15,7 +15,7 @@ export const DEFAULT_LENS = "overview";
 
 // Unknown/forged hash values fall back to the default; a lens is never invented from user input.
 export function lensFromHash(hash) {
-  const id = String(hash || "").replace(/^#/, "").trim().toLowerCase();
+  const id = String(hash || "").replace(/^#/, "").trim().toLowerCase().split("/")[0];
   return LENSES.some((l) => l.id === id) ? id : DEFAULT_LENS;
 }
 
@@ -752,4 +752,105 @@ export function ageBillsForParty(bills, { asOf, bounds, min = null, max = null }
   });
   rows.sort((x, y) => (y.age ?? -Infinity) - (x.age ?? -Infinity));
   return { net, orient, bands, undated, rows };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Sales Performance R8 information architecture (pure, DOM-free; covered by sales-performance-r8.test.mjs).
+// Six views in two groups. Every view maps onto an installed ei_sales_* contract; nothing here adds a request or a permission.
+// ---------------------------------------------------------------------------------------------------------------------
+export const SALES_VIEWS = Object.freeze([
+  { id: "summary", label: "Summary", group: "Analyse", purpose: "Month to date, comparisons, trailing months" },
+  { id: "products", label: "Products", group: "Analyse", purpose: "Product ranking, whole business" },
+  { id: "history", label: "History", group: "Analyse", purpose: "Monthly series and groupings" },
+  { id: "territory", label: "Territory", group: "Analyse", purpose: "Region and godown ranking" },
+  { id: "exceptions", label: "Exceptions", group: "Review", purpose: "SKUs needing attention" },
+  { id: "health", label: "Data Health", group: "Review", purpose: "Coverage, refresh, facility reconciliation" },
+]);
+export const DEFAULT_SALES_VIEW = "summary";
+// Pre-R8 routes keep working: the six legacy sub-views map onto their new homes (facility and coverage open their Data Health section).
+export const SALES_VIEW_ALIASES = Object.freeze({ overview: "summary", mtd: "products", facility: "health", coverage: "health", "data-health": "health" });
+export const HEALTH_SECTIONS = Object.freeze(["refresh", "coverage", "facility"]);
+export function salesRoute(hash) {
+  const parts = String(hash || "").replace(/^#/, "").trim().toLowerCase().split("/").filter(Boolean);
+  if (parts[0] !== "sales") return null;
+  const raw = parts[1] || "";
+  const view = SALES_VIEWS.some((v) => v.id === raw) ? raw : SALES_VIEW_ALIASES[raw] || null;
+  const legacySection = raw === "facility" || raw === "coverage" ? raw : null;
+  const named = HEALTH_SECTIONS.includes(parts[2]) ? parts[2] : null;
+  return { view, section: view === "health" ? legacySection || named : null };
+}
+export const salesHash = (view, section = null) => `#sales/${view}${section ? `/${section}` : ""}`;
+export const salesViewList = (isExecutive = true) => SALES_VIEWS.filter((v) => !v.executiveOnly || isExecutive);
+
+// Which filters each view's installed contract can honour. A filter that is set but not honoured is DISCLOSED on the view; it is never
+// simulated in the browser. (ei_sales_comparison/window/history take anchor, region, godown, product, sku, active-only and the four
+// hierarchy ids; ei_sales_exceptions has no active-only or item; coverage/facility take only an anchor; the product page takes none.)
+export const SALES_FILTER_FIELDS = Object.freeze({ anchor: "As-of date", region: "Region", godown: "Godown", hier: "Product hierarchy", active: "Active SKUs only", item: "Product or SKU" });
+const ALL_FILTERS = ["anchor", "region", "godown", "hier", "active", "item"];
+export const SALES_FILTER_SUPPORT = Object.freeze({
+  summary: ALL_FILTERS, products: [], history: ALL_FILTERS, territory: ALL_FILTERS,
+  exceptions: ["anchor", "region", "godown", "hier"], health: ["anchor"],
+});
+export function salesFilterDisclosure(view, active) {
+  const ok = SALES_FILTER_SUPPORT[view] || [];
+  return Object.keys(SALES_FILTER_FIELDS).filter((k) => active && active[k] && !ok.includes(k)).map((k) => SALES_FILTER_FIELDS[k]);
+}
+
+// Analytical grouping is separate from presentation layout. p_group is derived in exactly one place.
+export const HISTORY_DIMENSIONS = Object.freeze([
+  ["month", "All sales"], ["category", "Category"], ["subcategory", "Subcategory"], ["group", "Group"], ["subgroup", "Subgroup"], ["product", "Product"], ["sku", "SKU"],
+].map(([value, label]) => ({ value, label })));
+export const TERRITORY_DIMENSIONS = Object.freeze([["region", "Region"], ["godown", "Selling godown"]].map(([value, label]) => ({ value, label })));
+export const HISTORY_LAYOUTS = Object.freeze([["ranked", "Ranked totals"], ["monthly", "By month, list"], ["grid", "By month, grid"]].map(([value, label]) => ({ value, label })));
+export const layoutsFor = (dim) => (dim === "month" ? ["chart"] : HISTORY_LAYOUTS.map((l) => l.value));
+export const normalizeLayout = (dim, layout) => (dim === "month" ? "chart" : HISTORY_LAYOUTS.some((l) => l.value === layout) ? layout : "ranked");
+export function historyGroupArg(dim, layout) {
+  if (dim === "month") return "month";
+  return normalizeLayout(dim, layout) === "ranked" ? dim : `${dim}_month`;
+}
+
+// ---- monetary axis for the History line chart ------------------------------------------------------------------------
+// Round tick values over [lo, hi]. Handles a constant or single value, negatives and very large magnitudes.
+export function niceScale(lo, hi, target = 4) {
+  let a = Number(lo), b = Number(hi);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  if (a > b) [a, b] = [b, a];
+  if (!(b - a > 0)) { const pad = Math.abs(b) * 0.1 || 1; a -= pad; b += pad; }
+  const rough = (b - a) / Math.max(1, target);
+  const mag = 10 ** Math.floor(Math.log10(rough));
+  const n = rough / mag;
+  const step = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag;
+  const min = Math.floor(a / step + 1e-9) * step, max = Math.ceil(b / step - 1e-9) * step;
+  const ticks = [];
+  for (let v = min, i = 0; v <= max + step / 2 && i < 12; v += step, i++) ticks.push(Number(v.toPrecision(12)));
+  return { min: ticks[0], max: ticks[ticks.length - 1], step, ticks };
+}
+// Axis tick text in lakh/crore (the module's INR convention); full precision stays in tooltips, summary tiles and the text list.
+export function formatAxisINR(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "";
+  const sign = n < 0 ? "\u2212" : "";
+  const a = Math.abs(n);
+  const trim = (x) => String(Number(x.toFixed(2)));
+  if (a >= 1e7) return `${sign}\u20B9${trim(a / 1e7)} Cr`;
+  if (a >= 1e5) return `${sign}\u20B9${trim(a / 1e5)} L`;
+  if (a >= 1e3) return `${sign}\u20B9${trim(a / 1e3)} K`;
+  return `${sign}\u20B9${trim(a)}`;
+}
+// Chart geometry independent of the DOM: scale, baseline disclosure, label thinning, runs of valued months.
+export function lineChartModel(trend, { width = 600, minLabelPx = 30 } = {}) {
+  if (!trend || !Array.isArray(trend.months) || !trend.months.length) return null;
+  const vals = trend.months.filter((m) => m.state === "ok").map((m) => m.value);
+  if (!vals.length) return null;
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  // Zero joins the domain when it is a natural neighbour (all non-negative and the low is under 40% of the high) or the series crosses zero.
+  const includeZero = lo < 0 || hi < 0 || (lo >= 0 && lo <= hi * 0.4);
+  const scale = niceScale(includeZero ? Math.min(0, lo) : lo, includeZero ? Math.max(0, hi) : hi, 4);
+  const n = trend.months.length;
+  const labelStep = Math.max(1, Math.ceil(minLabelPx / Math.max(1, width / n)));
+  const runs = [];
+  let cur = [];
+  trend.months.forEach((m, i) => { if (m.state === "ok") cur.push(i); else { if (cur.length) runs.push(cur); cur = []; } });
+  if (cur.length) runs.push(cur);
+  return { scale, baselineNonZero: scale.min > 0, labelStep, runs, single: vals.length === 1, valued: vals.length, gaps: n - vals.length };
 }

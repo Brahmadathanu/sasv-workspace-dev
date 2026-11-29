@@ -48,7 +48,10 @@ import {
   FRESHNESS_GROUP_LABELS,
   activityParts,
   AGE_MAX_BOUNDS, ageLabels, parseAgeBounds, parseAgeInt,
-} from "./executive-intelligence-model.js?ei-r8=3";
+  DEFAULT_SALES_VIEW, salesRoute, salesHash, salesViewList, SALES_FILTER_SUPPORT, salesFilterDisclosure,
+  HISTORY_DIMENSIONS, TERRITORY_DIMENSIONS, HISTORY_LAYOUTS, layoutsFor, normalizeLayout, historyGroupArg,
+  lineChartModel, formatAxisINR,
+} from "./executive-intelligence-model.js?ei-r8=4";
 
 const MODULE_ID = "executive-mis-dashboard";
 const PLAN_WARNING_STATUS =
@@ -672,13 +675,13 @@ function moreHtml(key, { loading, error, done }) {
     : noObserver ? `<button type="button" class="mis-retry-btn" data-more-retry="${key}">Load more</button>` : "";
   return `<div class="ei-more${error ? " error" : ""}" data-more="${key}" role="status">${inner}</div>`;
 }
-function armMore(root, key, load) {
+function armMore(root, key, load, scrollerOverride) {
   disposeMore(key);
   const sentinel = root?.querySelector(`[data-more="${key}"]`);
   if (!sentinel || sentinel.classList.contains("error") || typeof IntersectionObserver !== "function") return;
   // The scroll root is the list wrap where it scrolls (desktop) and the tab panel where the panel is the single scroller (phones).
   const oy = getComputedStyle(root).overflowY;
-  const scroller = oy === "auto" || oy === "scroll" ? root : root.closest("#tabPanel") || root;
+  const scroller = scrollerOverride || (oy === "auto" || oy === "scroll" ? root : root.closest("#tabPanel") || root);
   const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) load(); }, { root: scroller, rootMargin: "160px", threshold: 0 });
   io.observe(sentinel);
   MORE_OBS.set(key, io);
@@ -699,6 +702,7 @@ const CARD_META = {
   "Period comparison": { title: "Period", sub: ["Dates"], measure: "Sales value", chips: ["Net billed packages"], status: "Coverage" },
   "Trailing window totals": { title: "Window", measure: "Sales value", chips: ["Months observed", "Average per month"] },
   "Sales history": { title: 0, sub: ["Month"], measure: "Sales value", chips: ["Net billed packages"], status: "Coverage" },
+  "Territory ranking": { title: 0, sub: ["Month"], measure: "Sales value", chips: ["Net billed packages"], status: "Coverage" },
   "Sales exceptions": { title: "Product", sub: ["Pack", "SKU"], measure: "Net billed", chips: ["Eligibility now"], status: "Activity this month" },
   "Daily coverage": { title: "Date", measure: "Mapped rows", chips: ["Raw rows", "Missing amounts"], status: "State" },
   "Facility sales by classification scope": { title: "Scope", measure: "Billed value", chips: ["Rows"] },
@@ -730,10 +734,11 @@ function cardifyTable(t) {
   const meta = cardMetaFor(t);
   const head = t.tHead?.rows[0];
   if (!meta || !head) return;
-  const labels = Array.from(head.cells).map((c) => c.textContent.trim());
+  const keep = Array.from(head.cells).map((c) => !c.classList.contains("ei-det-cell")); // a row's own Details button is replaced by the card itself
+  const labels = Array.from(head.cells).filter((c, i) => keep[i]).map((c) => c.textContent.trim());
   const rows = Array.from(t.tBodies[0]?.rows || []);
-  if (!rows.length || rows.some((r) => r.cells.length !== labels.length)) return; // placeholder rows stay as they are
-  const recs = rows.map((tr) => ({ party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), cells: Array.from(tr.cells).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML })) }));
+  if (!rows.length || rows.some((r) => r.cells.length !== keep.length)) return; // placeholder rows stay as they are
+  const recs = rows.map((tr) => ({ party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML })) }));
   const models = recs.map((r) => {
     const m = recordCardModel(labels, r.cells.map((c) => c.text), meta);
     const tn = r.cells[labels.indexOf(typeof meta.title === "number" ? labels[meta.title] : meta.title)]?.note;
@@ -823,9 +828,9 @@ document.addEventListener("click", (ev) => {
 // Breakpoint crossing: records are re-rendered by their own renderers from the state already held (no request).
 function rerenderRecords() {
   closeRecordDetails({ restoreFocus: false });
-  const list = { finance: "finance", inventory: "inventory", "finished-goods": "fg" }[ACTIVE_TAB] || (ACTIVE_TAB === "sales" && SX.view === "mtd" ? "sales" : "");
+  const list = { finance: "finance", inventory: "inventory", "finished-goods": "fg" }[ACTIVE_TAB] || (ACTIVE_TAB === "sales" && SX.view === "products" ? "sales" : "");
   if (list && LISTS[list].st.rows.length) renderListTable(list);
-  else if (ACTIVE_TAB === "sales" && SX_SLOTS_FOR_VIEW[SX.view]) SX_SLOTS_FOR_VIEW[SX.view].forEach((sl) => SX_RENDER[sl] && renderSalesResults(sl));
+  else if (ACTIVE_TAB === "sales") sxSlotsFor(SX.view).forEach((sl) => SX_RENDER[sl] && renderSalesResults(sl));
   else if (ACTIVE_TAB === "alerts") renderAlertsLens();
 }
 phoneMQ?.addEventListener?.("change", rerenderRecords);
@@ -1147,7 +1152,8 @@ function renderDetailTabs() {
     tabPanel.setAttribute("aria-labelledby", `lensTab-${ACTIVE_TAB}`);
   }
   try {
-    const want = KYC_HASH && ACTIVE_TAB === "finance" ? KYC_HASH : `#${ACTIVE_TAB}`;
+    if (ACTIVE_TAB === "sales" && ACCESS.sales) salesSyncFromHash(); // a #sales/<view> link or reload lands on that view
+    const want = KYC_HASH && ACTIVE_TAB === "finance" ? KYC_HASH : ACTIVE_TAB === "sales" ? salesHash(SX.view) : `#${ACTIVE_TAB}`;
     if (window.location.hash !== want) window.history.replaceState(null, "", want);
   } catch {
     /* hash sync is a convenience only */
@@ -1164,7 +1170,7 @@ function loadActiveTab() {
   // Strict permission isolation: a sales-only session can only ever load the Sales lens, whatever the hash or a stale call says.
   if (!ACCESS.executive && ACTIVE_TAB !== "sales") ACTIVE_TAB = "sales";
   if (!ACCESS.sales) return Promise.resolve();
-  SX.filtersOpen = false; SX.sortOpen = false;
+  SX.filtersOpen = false; SX.sortOpen = false; SX.navOpen = false;
   document.body.classList.remove("ei-sheet-lock");
   ACTIVE_TAB_FAILED = false;
   invalidateTabRequests();
@@ -1379,32 +1385,17 @@ function salesSummaryHtml(L) {
   const c = (v) => orWord(v, formatCurrencyINR, "Not reported");
   return `
     <div class="ei-asof-row"><span>Latest mapped sales day <b>${escapeHtml(formatDateIN(m.latestDate))}</b></span><span>Month to date ${escapeHtml(period)}</span></div>
-    <div class="ei-metric-groups">
-      <section class="ei-metric-group" aria-label="Latest mapped day">
-        <h3 class="ei-metric-group-title">Latest day</h3>
-        <div class="ei-metrics">
-          ${metric({ label: "Billed sales value", value: c(m.latest.value) })}
-          ${metric({ label: "Actual units", value: n(m.latest.units) })}
-          ${metric({ label: "Billed units", value: n(m.latest.billed) })}
-        </div>
-      </section>
-      <section class="ei-metric-group" aria-label="Month to date">
-        <h3 class="ei-metric-group-title">Month to date</h3>
-        <div class="ei-metrics">
-          ${metric({ label: "Billed sales value", value: c(m.mtd.value) })}
-          ${metric({ label: "Actual units", value: n(m.mtd.units) })}
-          ${metric({ label: "Billed units", value: n(m.mtd.billed) })}
-          ${metric({ label: "Average per sales day", value: c(m.avgPerDay), sub: m.days != null ? `over ${formatIntegerIN(m.days)} sales days in the month` : "", title: "Month-to-date billed sales divided by the days in the month that have mapped sales" })}
-          ${metric({ label: "Products sold", value: n(m.products) })}
-          ${metric({ label: "SKUs sold", value: n(m.skus) })}
-        </div>
-      </section>
-    </div>
+    <div id="salesPos" class="ei-metrics-host" aria-label="Latest day and month to date"><div class="ei-metrics">
+      ${metric({ label: "Latest day: billed sales value", value: c(m.latest.value), sub: `Actual units ${n(m.latest.units)} · Billed units ${n(m.latest.billed)}` })}
+      ${metric({ label: "Month to date: billed sales value", value: c(m.mtd.value), sub: `Actual units ${n(m.mtd.units)} · Billed units ${n(m.mtd.billed)}` })}
+      ${metric({ label: "Average per sales day", value: c(m.avgPerDay), sub: m.days != null ? `over ${formatIntegerIN(m.days)} sales days in the month` : "", state: "info", title: "Month-to-date billed sales divided by the days in the month that have mapped sales" })}
+      ${metric({ label: "Products sold", value: n(m.products), sub: `SKUs sold ${n(m.skus)}`, state: "info" })}
+    </div></div>
     ${basisDetails([
       "Month to date runs from the first day of the latest mapped sales month to the latest mapped sales date; it does not use today's date.",
       "Billed sales value is the signed billed amount, so returns reduce it. Actual units and billed units are separate source measures and can differ.",
       "Average per sales day divides month-to-date billed sales by the days in the month that have mapped sales. In the product table, each product's average divides by the days that product itself sold.",
-      "No historical series or comparison with earlier periods is shown here.",
+      "This view is whole-business: the product contract accepts search only, so region, godown, hierarchy and date filters do not apply and nothing is filtered in the browser. No historical series or comparison with earlier periods is shown here.",
     ])}`;
 }
 
@@ -1824,6 +1815,7 @@ const LISTS = {
     args: (st) => ({ p_search: st.search, p_limit: st.size, p_offset: st.offset }),
     parse: arrParse, summaryHtml: salesSummaryHtml, key: (r) => String(r.product_id ?? r.product_name),
     emptyText: "No products found.", loadErrText: "Failed to load sales products.", loadingText: "Preparing sales table...",
+    onSummary() { renderSalesScope(); },
   },
   inventory: {
     p: "inventory", title: "Materials Inventory", noun: "items", rpc: "get_mis_inventory_item_page", wrapId: "inventoryItemTableWrap",
@@ -1910,7 +1902,7 @@ function listToolbarHtml(L) {
         <input id="${p}Search" type="text" value="${escapeHtml(st.search)}" placeholder="${escapeHtml(L.placeholder)}" aria-label="${escapeHtml(L.placeholder)}" />
         <button id="${p}SearchClear" type="button" class="input-clear-btn" title="Clear search" aria-label="Clear search" data-act="search-clear" data-list="${p}" style="${st.search ? "" : "display:none"}">${ICON_X}</button>
       </div>
-      ${p === "finance" ? ageingControlsHtml() + financeExportControlHtml() : ""}
+      ${p === "finance" ? ageingControlsHtml() + financeExportControlHtml() : p === "sales" ? salesExportBtnHtml("prod", "Export loaded rows as CSV") : ""}
     </div>
     ${p === "finance" ? `${ageingPanelHtml()}<p id="financeExportStatus" class="ei-note" role="status"></p>` : ""}`;
 }
@@ -2146,8 +2138,8 @@ const TABLES = {
       </tbody>
     </table>`,
   sales: (rows) => `
-    <table class="sales-table">
-      <thead><tr>${th("Product")}${th("SKUs", true)}${th("MTD billed sales", true)}${th("MTD actual units", true)}${th("MTD billed units", true)}${th("Latest day sales", true)}${th("Latest day units", true)}${th("Avg per product sales day", true, "Month-to-date billed sales divided by the days this product had sales")}</tr></thead>
+    <table class="sales-table ei-detail-table">
+      <thead><tr>${thx("Product")}${thx("SKUs", { num: true })}${thx("MTD billed sales", { num: true })}${thx("MTD actual units", { num: true })}${thx("MTD billed units", { num: true, opt: true })}${thx("Latest day sales", { num: true })}${thx("Latest day units", { num: true, opt: true })}${thx("Avg per product sales day", { num: true, opt: true, title: "Month-to-date billed sales divided by the days this product had sales" })}${thDet}</tr></thead>
       <tbody>
         ${rows.map((row) => `
           <tr>
@@ -2155,10 +2147,11 @@ const TABLES = {
             <td class="num">${escapeHtml(formatIntegerIN(row.sku_count))}</td>
             <td class="num">${escapeHtml(orWord(row.sales_value, formatCurrencyINR, "Not reported"))}</td>
             <td class="num">${escapeHtml(orWord(row.sales_units, formatNumberIN, "Not reported"))}</td>
-            <td class="num">${escapeHtml(orWord(row.billed_units, formatNumberIN, "Not reported"))}</td>
+            <td class="num ei-opt">${escapeHtml(orWord(row.billed_units, formatNumberIN, "Not reported"))}</td>
             <td class="num">${escapeHtml(orWord(row.latest_day_sales_value, formatCurrencyINR, "No sales"))}</td>
-            <td class="num">${escapeHtml(orWord(row.latest_day_sales_units, formatNumberIN, "No sales"))}</td>
-            <td class="num">${escapeHtml(orWord(row.average_daily_sales_value, formatCurrencyINR, "Not reported"))}</td>
+            <td class="num ei-opt">${escapeHtml(orWord(row.latest_day_sales_units, formatNumberIN, "No sales"))}</td>
+            <td class="num ei-opt">${escapeHtml(orWord(row.average_daily_sales_value, formatCurrencyINR, "Not reported"))}</td>
+            ${tdDet(row.product_name || "product")}
           </tr>`).join("")}
       </tbody>
     </table>`,
@@ -2208,57 +2201,61 @@ const loadInventoryTab = () => loadListTab("inventory");
 const loadFinishedGoodsTab = () => loadListTab("fg");
 
 // ---------------------------------------------------------------------------
-// Sales Performance (R3). Capability-gated read-only analytics over the frozen ei_sales_* contracts. Every slot is its own
-// latest-wins request (keys sales:*), invalidated on a lens switch, so a late response can never repaint another view/lens.
-// Field names are the SQL result keys; the browser never aggregates, infers coverage or substitutes reported for certified.
+// Sales Performance (R3). Capability-gated read-only analytics over the installed ei_sales_* contracts, presented (R8) as six views in two
+// groups (R8): Analyse (Summary, Products, History, Territory) and Review (Exceptions, Data Health). Every slot is its own latest-wins
+// request (keys sales:*), invalidated on a lens switch, so a late response can never repaint another view/lens. Field names are the SQL
+// result keys; the browser never aggregates, infers coverage or substitutes reported for certified. A filter that a view's contract cannot
+// honour is DISCLOSED on that view (whole-business figures); it is never simulated in the browser.
 // ---------------------------------------------------------------------------
-const SALES_VIEWS = [
-  { id: "overview", label: "Overview" },
-  { id: "mtd", label: "Month to date" },
-  { id: "history", label: "History" },
-  { id: "exceptions", label: "Exceptions" },
-  { id: "facility", label: "Facility reconciliation" },
-  { id: "coverage", label: "Coverage & refresh" },
-];
-const salesViews = () => SALES_VIEWS.filter((v) => !v.executiveOnly || ACCESS.executive);
+const salesViews = () => salesViewList(ACCESS.executive);
 const idleRes = () => ({ status: "idle", data: null, message: "" });
-const freshSalesResults = () => ({ dims: idleRes(), cmp: idleRes(), win: idleRes(), hist: idleRes(), exc: idleRes(), cov: idleRes(), refresh: idleRes(), fac: idleRes() });
+const freshSalesResults = () => ({ dims: idleRes(), cmp: idleRes(), win: idleRes(), hist: idleRes(), terr: idleRes(), exc: idleRes(), cov: idleRes(), refresh: idleRes(), fac: idleRes() });
+const idleMore = () => ({ loading: false, error: "", done: false });
 const SX = {
-  loadedAt: null, sortOpen: false, view: "overview", anchor: "", region: "", godown: "", activeOnly: false, notice: "", hier: emptyHierarchy(), filtersOpen: false, facMonths: 1,
-  hist: { group: "month", months: 12, sort: "value_desc", search: "", page: 1, size: 50, product: "", sku: "", grid: false },
-  exc: { search: "", page: 1, size: 50 },
+  loadedAt: null, view: DEFAULT_SALES_VIEW, anchor: "", region: "", godown: "", activeOnly: false, notice: "", hier: emptyHierarchy(), facMonths: 1,
+  filtersOpen: false, sortOpen: false, navOpen: false, productsStale: true,
+  hist: { dim: "month", layout: "chart", months: 12, sort: "value_desc", search: "", size: 50, product: "", sku: "" },
+  terr: { dim: "region", layout: "ranked", months: 3, sort: "value_desc", search: "", size: 50 },
+  exc: { search: "", size: 50 },
+  health: { open: { refresh: true, coverage: true, facility: false } },
+  scroll: {},
   res: freshSalesResults(),
-  more: { hist: { loading: false, error: "", done: false }, exc: { loading: false, error: "", done: false } },
+  more: { hist: idleMore(), terr: idleMore(), exc: idleMore() },
 };
-const SX_KEYS = { dims: "sales:dims", cmp: "sales:cmp", win: "sales:win", hist: "sales:hist", exc: "sales:exc", cov: "sales:cov", refresh: "sales:refresh", fac: "sales:fac" };
+const SX_KEYS = { dims: "sales:dims", cmp: "sales:cmp", win: "sales:win", hist: "sales:hist", terr: "sales:terr", exc: "sales:exc", cov: "sales:cov", refresh: "sales:refresh", fac: "sales:fac" };
 const intOrNull = (v) => (v === "" || v == null || !Number.isFinite(Number(v)) ? null : Math.trunc(Number(v)));
+const sxView = () => salesViews().find((v) => v.id === SX.view) || salesViews()[0];
 
 function salesCommonArgs() {
   return { p_anchor: SX.anchor || null, p_region: intOrNull(SX.region), p_godown: intOrNull(SX.godown) };
 }
 // Hierarchy ids (p_category, p_subcategory, p_group_id, p_subgroup). NOT the history `p_group` grouping choice.
 const hierArgs = () => hierarchyArgs(SX.hier);
+// History and Territory both read ei_sales_history: p_group is derived from (dimension, layout) in one place (historyGroupArg).
+const histArgs = (st) => ({
+  ...salesCommonArgs(), p_months: st.months, p_group: historyGroupArg(st.dim, st.layout), p_product: intOrNull(SX.hist.product), p_sku: intOrNull(SX.hist.sku),
+  p_active_only: SX.activeOnly, p_search: st.search || null, p_sort: st.sort, p_limit: st.size, p_offset: 0, ...hierArgs(),
+});
 // Exact parameter lists of the INSTALLED contracts (migration 20261126102211_executive_intelligence_r3_r4_reporting_parity.sql, final
-// signatures); nothing else is sent. Comparison, window totals, history and exceptions accept the four hierarchy ids; coverage,
-// refresh status and dimensions take none; the facility contract takes only anchor and months.
+// signatures); nothing else is sent. Comparison, window totals, history and exceptions accept the four hierarchy ids; coverage, refresh
+// status and dimensions take none; the facility contract takes only anchor and months.
 const SX_CALLS = {
   dims: () => ["ei_sales_dimensions", {}],
   cmp: () => ["ei_sales_comparison", { ...salesCommonArgs(), p_product: intOrNull(SX.hist.product), p_sku: intOrNull(SX.hist.sku), p_active_only: SX.activeOnly, ...hierArgs() }],
   win: () => ["ei_sales_window_totals", { ...salesCommonArgs(), p_product: intOrNull(SX.hist.product), p_sku: intOrNull(SX.hist.sku), p_active_only: SX.activeOnly, ...hierArgs() }],
-  hist: () => ["ei_sales_history", {
-    ...salesCommonArgs(), p_months: SX.hist.months, p_group: SX.hist.group, p_product: intOrNull(SX.hist.product), p_sku: intOrNull(SX.hist.sku),
-    p_active_only: SX.activeOnly, p_search: SX.hist.search || null, p_sort: SX.hist.sort, p_limit: SX.hist.size, p_offset: 0, ...hierArgs(),
-  }],
+  hist: () => ["ei_sales_history", histArgs(SX.hist)],
+  terr: () => ["ei_sales_history", histArgs(SX.terr)],
   exc: () => ["ei_sales_exceptions", { ...salesCommonArgs(), p_search: SX.exc.search || null, p_limit: SX.exc.size, p_offset: 0, ...hierArgs() }],
   cov: () => ["ei_sales_coverage", { p_anchor: SX.anchor || null }],
   refresh: () => ["ei_sales_refresh_status", {}],
   fac: () => ["ei_facility_sales_scope", { p_anchor: SX.anchor || null, p_months: SX.facMonths }],
 };
+const sxPageSize = (slot) => (slot === "exc" ? SX.exc.size : slot === "terr" ? SX.terr.size : SX.hist.size);
 
 async function sxFetch(slot) {
   const key = SX_KEYS[slot];
   const token = beginRequest(key);
-  if (SX.more[slot]) SX.more[slot] = { loading: false, error: "", done: false }; // a reset advances the same token: an older chunk is ignored
+  if (SX.more[slot]) SX.more[slot] = idleMore(); // a reset advances the same token: an older chunk is ignored
   SX.res[slot] = { status: "loading", data: null, message: "" };
   renderSalesResults(slot);
   const [rpc, args] = SX_CALLS[slot]();
@@ -2276,29 +2273,31 @@ async function sxFetch(slot) {
     SX.res[slot] = { status: "error", data: null, message: "The server returned an unexpected response." };
   }
   renderSalesResults(slot);
+  if (slot !== "dims") renderSalesScope(); // the as-of chip names the date the server actually used
   updateFreshnessIndicator();
   if (slot === "dims") {
     // A remembered hierarchy choice the server no longer lists is dropped; anything already loaded with it is reloaded.
     const r = SX.res.dims.status === "ok" ? reconcileHierarchy(SX.res.dims.data, SX.hier) : { sel: SX.hier, cleared: [] };
     if (r.cleared.length) {
-      SX.hier = r.sel; SX.hist.page = 1; SX.exc.page = 1;
+      SX.hier = r.sel;
       SX.notice = `${r.cleared.map((k) => HIERARCHY_LEVELS.find((l) => l.key === k).label).join(", ")} filter cleared because it is no longer a valid choice.`;
       sxInvalidateFilterDependents();
       renderSalesFilters();
+      renderSalesScope();
       return sxEnsureView();
     }
     renderSalesFilters();
+    renderSalesScope();
   }
 }
 
-const SX_ROW_KEY = { hist: (r) => `${r.dimension_id}|${r.month ?? ""}`, exc: (r) => String(r.sku_id) };
+const SX_ROW_KEY = { hist: (r) => `${r.dimension_id}|${r.month ?? ""}`, terr: (r) => `${r.dimension_id}|${r.month ?? ""}`, exc: (r) => String(r.sku_id) };
 // Done for the first chunk is derived from what the server reported; later chunks record it explicitly.
 function sxMoreState(slot) {
   const m = SX.more[slot];
   const d = SX.res[slot].data;
   const held = d?.rows?.length || 0;
-  const size = slot === "hist" ? SX.hist.size : SX.exc.size;
-  return { ...m, done: m.done || (!m.loading && (held < size || (hasValue(d?.total) && held >= Number(d.total)))) };
+  return { ...m, done: m.done || (!m.loading && (held < sxPageSize(slot) || (hasValue(d?.total) && held >= Number(d.total)))) };
 }
 async function sxLoadMore(slot, { retry = false } = {}) {
   const res = SX.res[slot];
@@ -2317,61 +2316,143 @@ async function sxLoadMore(slot, { retry = false } = {}) {
   } else {
     const merged = mergeRows(res.data.rows, data.rows, SX_ROW_KEY[slot]);
     res.data = { ...res.data, rows: merged.rows, total: data.total };
-    const size = slot === "hist" ? SX.hist.size : SX.exc.size;
-    SX.more[slot] = { loading: false, error: "", done: listIsDone({ held: merged.rows.length, total: data.total, chunk: data.rows.length, size, added: merged.added }) };
+    SX.more[slot] = { loading: false, error: "", done: listIsDone({ held: merged.rows.length, total: data.total, chunk: data.rows.length, size: sxPageSize(slot), added: merged.added }) };
     SX.loadedAt = new Date();
   }
   renderSalesResults(slot);
 }
 
-const SX_SLOTS_FOR_VIEW = { overview: ["cmp", "win"], history: ["hist"], exceptions: ["exc"], facility: ["fac"], coverage: ["cov", "refresh"], mtd: [] };
+// Data each view reads. Products reads through the list engine (summary view + product page); Data Health loads its facility section
+// only once that section is opened (the facility contract is the slow one).
+const sxSlotsFor = (view) => ({
+  summary: ["cmp", "win"], history: ["hist"], territory: ["terr"], exceptions: ["exc"],
+  health: ["refresh", "cov", ...(SX.health.open.facility ? ["fac"] : [])], products: [],
+}[view] || []);
 
+function showProducts() {
+  const L = LISTS.sales;
+  if (!SX.productsStale && L.sum.status === "ok" && L.st.rows.length) { renderListShell("sales"); return Promise.resolve(); }
+  SX.productsStale = false;
+  return loadListTab("sales");
+}
 function sxEnsureView() {
-  if (SX.view === "mtd") return loadListTab("sales");
-  return Promise.all(SX_SLOTS_FOR_VIEW[SX.view].filter((s) => SX.res[s].status === "idle").map((s) => sxFetch(s)));
+  if (SX.view === "products") return showProducts();
+  return Promise.all(sxSlotsFor(SX.view).filter((s) => SX.res[s].status === "idle").map((s) => sxFetch(s)));
+}
+function sxInvalidateFilterDependents() {
+  ["cmp", "win", "hist", "terr", "exc", "cov", "fac"].forEach((s) => { SX.res[s] = idleRes(); beginRequest(SX_KEYS[s]); });
 }
 
-function sxInvalidateFilterDependents() {
-  ["cmp", "win", "hist", "exc", "cov", "fac"].forEach((s) => { SX.res[s] = idleRes(); beginRequest(SX_KEYS[s]); });
+// URL hash <-> view. A legacy route (#sales/overview, /mtd, /facility, /coverage) lands on its new home.
+function salesSyncFromHash() {
+  const r = salesRoute(window.location.hash);
+  if (!r) return false;
+  const id = r.view && salesViews().some((v) => v.id === r.view) ? r.view : null;
+  if (id) SX.view = id;
+  if (r.section) SX.health.open[r.section] = true;
+  return !!id;
+}
+function salesWriteHash({ push = false } = {}) {
+  const want = salesHash(SX.view);
+  try {
+    if (window.location.hash === want) return;
+    if (push) window.history.pushState(null, "", want);
+    else window.history.replaceState(null, "", want);
+  } catch { /* hash sync is a convenience only */ }
 }
 
 function loadSalesLens() {
   if (!tabPanel) return Promise.resolve();
   SX.res = freshSalesResults();
-  if (!salesViews().some((v) => v.id === SX.view)) SX.view = "overview";
+  SX.more = { hist: idleMore(), terr: idleMore(), exc: idleMore() };
+  SX.productsStale = true;
+  SX.filtersOpen = false; SX.sortOpen = false; SX.navOpen = false;
+  salesSyncFromHash();
+  if (!salesViews().some((v) => v.id === SX.view)) SX.view = DEFAULT_SALES_VIEW;
   renderSalesShell();
+  salesWriteHash();
   return Promise.all([sxFetch("dims"), sxEnsureView()]);
+}
+
+// ---- shell: navigation, scope, tools, notices, view ---------------------------------------------------------------------
+const ICON_CHEV = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_CHECK = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+function salesNavHtml() {
+  const views = salesViews();
+  const groups = [...new Set(views.map((v) => v.group))];
+  const cur = sxView();
+  const idx = views.findIndex((v) => v.id === cur.id) + 1;
+  const tabs = groups.map((g) => `<span class="sx-seg-group" role="presentation"><span class="sx-seg-cap" aria-hidden="true">${escapeHtml(g)}</span>${views.filter((v) => v.group === g).map((v) => {
+    const on = v.id === cur.id;
+    return `<button type="button" role="tab" id="salesTab-${v.id}" class="sx-tab${on ? " active" : ""}" data-sales-view="${v.id}" aria-selected="${on}" aria-controls="salesView" tabindex="${on ? "0" : "-1"}">${escapeHtml(v.label)}</button>`;
+  }).join("")}</span>`).join("");
+  const options = groups.map((g) => `<li class="sx-sheet-group" role="presentation">${escapeHtml(g)}</li>${views.filter((v) => v.group === g).map((v) => {
+    const on = v.id === cur.id;
+    return `<li role="option" id="salesOpt-${v.id}" class="sx-opt${on ? " active" : ""}" data-sales-opt="${v.id}" aria-selected="${on}" tabindex="-1"><span class="sx-opt-txt"><b>${escapeHtml(v.label)}</b><small>${escapeHtml(v.purpose)}</small></span>${on ? ICON_CHECK : ""}</li>`;
+  }).join("")}`).join("");
+  return `
+    <div class="sx-seg" id="salesTabs" role="tablist" aria-label="Sales views">${tabs}</div>
+    <div class="sx-sel" id="salesSel">
+      <button type="button" class="sx-sel-btn" id="salesNavBtn" aria-haspopup="listbox" aria-expanded="${SX.navOpen}" aria-controls="salesNavList" aria-label="Sales view: ${escapeHtml(cur.label)}, ${escapeHtml(cur.group)} group, ${idx} of ${views.length}. Change view">
+        <span class="sx-sel-txt"><small>${escapeHtml(cur.group)}</small><b>${escapeHtml(cur.label)}</b></span>${ICON_CHEV}
+      </button>
+      <div class="sx-sheet" id="salesNavSheet"${SX.navOpen ? "" : " hidden"}>
+        <div class="sx-sheet-head"><strong id="salesNavTitle">Sales views</strong><button type="button" class="ei-ctl ei-ctl-close" id="salesNavClose" aria-label="Close view list" title="Close">${ICON_X}</button></div>
+        <ul class="sx-list" id="salesNavList" role="listbox" aria-labelledby="salesNavTitle">${options}</ul>
+      </div>
+    </div>`;
 }
 
 function renderSalesShell() {
   tabPanel.innerHTML = `
-    <div class="ei-lens ei-lens-sales">
+    <div class="ei-lens sx-lens">
       ${lensHeadHtml("Sales Performance")}
-      <div class="ei-subnav" role="tablist" aria-label="Sales views">
-        ${salesViews().map((v) => `<button type="button" role="tab" class="ei-subtab ${v.id === SX.view ? "active" : ""}" data-sales-view="${v.id}" aria-selected="${v.id === SX.view}" tabindex="${v.id === SX.view ? "0" : "-1"}">${escapeHtml(v.label)}</button>`).join("")}
+      <div class="sx-top">
+        <div class="sx-nav" id="salesNav">${salesNavHtml()}</div>
+        <div class="sx-tools" id="salesCtlBar"><div id="salesFilters" class="ei-filters"></div><div id="salesToolExtra" class="ei-toolextra"></div></div>
+        <div class="sx-scope" id="salesScope" aria-label="Scope of this view"></div>
       </div>
-      <div class="ei-toolbar ei-toolbar-sales" id="salesCtlBar"><div id="salesFilters" class="ei-filters"></div><div id="salesToolExtra" class="ei-toolextra"></div></div>
       <div id="salesNotice" class="ei-notice-host"></div>
-      <div id="salesView" class="ei-view"></div>
-    </div>`;
+      <div id="salesView" class="ei-view sx-body" role="tabpanel" aria-labelledby="salesTab-${sxView().id}" tabindex="-1"></div>
+    </div>
+    <div class="sx-backdrop" id="salesBackdrop" hidden></div>`;
   renderSalesFilters();
+  renderSalesScope();
   renderSalesViewShell();
 }
+function renderSalesNav() {
+  const host = $("salesNav");
+  if (!host) return;
+  host.innerHTML = salesNavHtml();
+  $("salesView")?.setAttribute("aria-labelledby", `salesTab-${sxView().id}`);
+}
 
-const SX_FILTERS = {
-  overview: ["anchor", "region", "godown", "hier", "active"], history: ["anchor", "region", "godown", "hier", "active"], exceptions: ["anchor", "region", "godown", "hier"],
-  facility: ["anchor", "facmonths"], coverage: ["anchor"], mtd: [],
+// What each view's toolbar carries, in the canonical order: filter, sort, search, then export. Products brings its own list toolbar.
+const SX_TOOLS = {
+  summary: { filter: true }, products: {}, history: { filter: true, sort: "hist", search: "hist", exp: "hist" },
+  territory: { filter: true, sort: "terr", search: "terr", exp: "terr" }, exceptions: { filter: true, search: "exc", exp: "exc" }, health: { filter: true, exp: "cov" },
 };
+const sxTools = () => SX_TOOLS[SX.view] || {};
+const SX_SORT_OWNER = () => (SX.view === "territory" ? SX.terr : SX.hist);
 const isPhoneFilters = () => !!window.matchMedia?.("(max-width: 640px)").matches;
-const activeSalesFilterCount = () => (SX.anchor ? 1 : 0) + (SX.region ? 1 : 0) + (SX.godown ? 1 : 0) + (SX.activeOnly ? 1 : 0) + hierarchyActive(SX.hier);
+const isNarrowNav = () => !!window.matchMedia?.("(max-width: 700px)").matches;
 
 function renderSalesFilters() {
+  const tools = sxTools();
+  const bar = $("salesCtlBar");
   const host = $("salesFilters");
-  if (!host) return;
-  const show = SX_FILTERS[SX.view] || [];
-  const noticeHost = $("salesNotice");
-  host.hidden = !show.length;
-  if (!show.length) { host.innerHTML = ""; host.classList.remove("is-open"); if (noticeHost) noticeHost.innerHTML = ""; return; }
+  if (!host || !bar) return;
+  const show = SALES_FILTER_SUPPORT[SX.view] || [];
+  const hasFilter = !!tools.filter && show.length > 0;
+  const hasSearch = !!tools.search;
+  const hasAny = hasFilter || hasSearch || !!tools.exp;
+  bar.hidden = !hasAny;
+  bar.classList.toggle("sx-tools-lite", hasAny && !hasSearch);
+  bar.classList.toggle("sx-tools-full", hasSearch);
+  host.hidden = !hasFilter;
+  if (!hasFilter) { host.innerHTML = ""; host.classList.remove("is-open"); return; }
+  const focusId = document.activeElement?.id && host.contains(document.activeElement) ? document.activeElement.id : "";
   const dims = SX.res.dims;
   const ok = dims.status === "ok";
   const d = ok ? dims.data : {};
@@ -2381,110 +2462,232 @@ function renderSalesFilters() {
   const dis = ok ? "" : " disabled";
   const hierSelect = (l) => {
     const rows = ok ? hierarchyOptions(d, SX.hier, l.key) : [];
-    return `<label class="ei-field"><span>${escapeHtml(l.label)}</span><select id="salesHier-${l.key}"${dis}>${opts(rows, SX.hier[l.key], ok ? l.all : "Unavailable")}</select></label>`;
+    const blocked = ok && l.parent && !SX.hier[l.parent[0]];
+    return `<label class="ei-field"><span>${escapeHtml(l.label)}</span><select id="salesHier-${l.key}"${dis}${blocked ? " disabled" : ""}>${opts(rows, SX.hier[l.key], ok ? l.all : "Unavailable")}</select>${blocked ? `<small class="ei-field-hint">Choose ${escapeHtml(HIERARCHY_LEVELS.find((x) => x.key === l.parent[0]).label)} first</small>` : ""}</label>`;
   };
-  const n = activeSalesFilterCount();
+  const n = sxChips().filter(([k]) => show.includes(k.split(":")[0])).length;
   const open = !!SX.filtersOpen;
   host.classList.toggle("is-open", open);
+  const territory = show.includes("region") || show.includes("godown");
   host.innerHTML = `
-    <button type="button" class="ei-ctl ei-ctl-filter${n ? " is-active" : ""}" id="salesFilterToggle" title="Filters${n ? ` (${n} active)` : ""}" aria-label="Filters${n ? `, ${n} active` : ""}" aria-haspopup="dialog" aria-expanded="${open}" aria-controls="salesFilterFields">${GLYPH("filter")}${n ? `<span class="ei-ctl-badge" aria-hidden="true">${n}</span>` : ""}</button>
-    <div id="salesFilterFields" class="ei-filter-fields ei-pop" role="dialog" aria-label="Sales filters">
-      <div class="ei-filter-sheet-head"><strong>Filters</strong><button type="button" class="ei-ctl ei-ctl-close" id="salesFilterClose" aria-label="Close filters" title="Close">${ICON_X}</button></div>
-      ${show.includes("anchor") ? `<label class="ei-field"><span>As of</span><input type="date" id="salesAnchor" value="${escapeHtml(SX.anchor)}"${ok && d.first_mapped_date ? ` min="${escapeHtml(d.first_mapped_date)}"` : ""}${ok && d.last_mapped_date ? ` max="${escapeHtml(d.last_mapped_date)}"` : ""} aria-label="As-of date (latest mapped day when empty)" /></label>` : ""}
-      ${show.includes("facmonths") ? `<label class="ei-field"><span>Months</span><select id="salesFacMonths">${Array.from({ length: 12 }, (_, i) => i + 1).map((m) => `<option value="${m}"${m === SX.facMonths ? " selected" : ""}>${m}</option>`).join("")}</select></label>` : ""}
-      ${show.includes("region") ? `<label class="ei-field"><span>Region</span><select id="salesRegion"${dis}>${opts(regions, SX.region, ok ? "All regions" : "Unavailable")}</select></label>` : ""}
-      ${show.includes("godown") ? `<label class="ei-field"><span>Godown</span><select id="salesGodown"${dis}>${opts(godowns, SX.godown, ok ? "All godowns" : "Unavailable")}</select></label>` : ""}
-      ${show.includes("hier") ? HIERARCHY_LEVELS.map(hierSelect).join("") : ""}
+    <button type="button" class="ei-ctl ei-ctl-filter${n ? " is-active" : ""}" id="salesFilterToggle" title="Filters${n ? ` (${n} active)` : ""}" aria-label="Filters${n ? `, ${n} active` : ""}" aria-haspopup="dialog" aria-expanded="${open}" aria-controls="salesFilterFields">${GLYPH("filter", 16)}${n ? `<span class="ei-ctl-badge" aria-hidden="true">${n}</span>` : ""}</button>
+    <div id="salesFilterFields" class="ei-filter-fields ei-pop" role="dialog" aria-labelledby="salesFilterTitle" tabindex="-1">
+      <div class="ei-filter-sheet-head"><strong id="salesFilterTitle" tabindex="-1">Filters</strong><button type="button" class="ei-ctl ei-ctl-close" id="salesFilterClose" aria-label="Close filters" title="Close">${ICON_X}</button></div>
+      ${show.includes("anchor") ? `<div class="ei-filter-group">Period</div><label class="ei-field"><span>As of</span><input type="date" id="salesAnchor" value="${escapeHtml(SX.anchor)}"${ok && d.first_mapped_date ? ` min="${escapeHtml(d.first_mapped_date)}"` : ""}${ok && d.last_mapped_date ? ` max="${escapeHtml(d.last_mapped_date)}"` : ""} aria-label="As-of date (latest mapped day when empty)" /></label>` : ""}
+      ${territory ? `<div class="ei-filter-group">Territory</div>
+      <label class="ei-field"><span>Region</span><select id="salesRegion"${dis}>${opts(regions, SX.region, ok ? "All regions" : "Unavailable")}</select></label>
+      <label class="ei-field"><span>Godown (selling)</span><select id="salesGodown"${dis}>${opts(godowns, SX.godown, ok ? "All godowns" : "Unavailable")}</select></label>` : ""}
+      ${show.includes("hier") ? `<div class="ei-filter-group">Product</div>${HIERARCHY_LEVELS.map(hierSelect).join("")}` : ""}
       ${show.includes("active") ? `<label class="ei-check"><input type="checkbox" id="salesActive"${SX.activeOnly ? " checked" : ""} /> Active SKUs only <span class="ei-asof">(current master)</span></label>` : ""}
       <div class="ei-filter-foot"><button type="button" class="mis-retry-btn" id="salesFilterReset">Reset</button><button type="button" class="mis-retry-btn ei-primary" id="salesFilterDone">Done</button></div>
     </div>`;
-  if (noticeHost) noticeHost.innerHTML = `
-    ${SX.notice ? `<div class="ei-filter-note" role="status">${escapeHtml(SX.notice)}</div>` : ""}
-    ${!ok && dims.status !== "idle" && dims.status !== "loading" ? `<div class="ei-filter-note" role="status">Region, godown, hierarchy and date bounds are unavailable (${escapeHtml(dims.status === "unavailable" ? "contract not installed yet" : dims.message || dims.status)}); views run unfiltered.</div>` : ""}
-    ${SX.hist.product || SX.hist.sku ? `<div class="ei-filter-note">Filtered to ${SX.hist.product ? `product ${escapeHtml(SX.hist.product)}` : ""}${SX.hist.sku ? ` SKU ${escapeHtml(SX.hist.sku)}` : ""} <button type="button" class="mis-retry-btn" data-sales-clear-item>Clear</button></div>` : ""}`;
+  if (focusId) $(focusId)?.focus?.({ preventScroll: true });
+  renderSalesNotice();
 }
 
 // Filter popover (desktop, bounded under its button) / full-page sheet (phone). Escape, Done, outside click and the close glyph close it
-// and focus returns to the toggle.
+// and focus returns to the toggle. Opening moves focus to the sheet title, never to the first input: a date input would launch the
+// native picker on touch devices.
 function setSalesFiltersOpen(open, { restoreFocus = false } = {}) {
   SX.filtersOpen = !!open;
-  if (open) SX.sortOpen = false;
+  if (open) { SX.sortOpen = false; setSalesNavOpen(false); }
   const host = $("salesFilters");
   if (!host) return;
   host.classList.toggle("is-open", SX.filtersOpen);
   $("salesFilterToggle")?.setAttribute("aria-expanded", String(SX.filtersOpen));
-  document.body.classList.toggle("ei-sheet-lock", SX.filtersOpen && isPhoneFilters());
-  if (SX.filtersOpen) { renderSalesSort(); $("salesFilterFields")?.querySelector("select,input")?.focus?.(); }
+  document.body.classList.toggle("ei-sheet-lock", (SX.filtersOpen || SX.sortOpen) && isPhoneFilters());
+  if (SX.filtersOpen) {
+    renderSalesSort();
+    const t = $("salesFilterTitle");
+    (t && t.offsetParent ? t : $("salesFilterFields"))?.focus?.({ preventScroll: true });
+  }
   else if (restoreFocus) $("salesFilterToggle")?.focus?.();
 }
 
-// ---- canonical sort control (history only: the only contract with a server sort) -------------------------------------------------------
+// ---- canonical sort control (History and Territory: the contracts with a server sort) ------------------------------------------------
 function renderSalesSort() {
   const host = $("salesSortHost");
   if (!host) return;
-  const h = SX.hist;
+  const h = SX_SORT_OWNER();
   const cur = HISTORY_SORTS.find((o) => o.value === h.sort) || HISTORY_SORTS[0];
   const dir = h.sort === "value_desc" ? "highest first" : h.sort === "value_asc" ? "lowest first" : "by name / month";
   host.classList.toggle("is-open", !!SX.sortOpen);
   host.innerHTML = `
     <button type="button" class="ei-ctl ei-ctl-sort" id="salesSortBtn" title="Sort: ${escapeHtml(cur.label)}" aria-label="Sort, currently ${escapeHtml(cur.label)} (${dir})" aria-haspopup="dialog" aria-expanded="${!!SX.sortOpen}" aria-controls="salesSortPanel" data-sort-state="${escapeHtml(h.sort)}">${ICON_SORT[h.sort] || ICON_SORT.key}<span class="ei-ctl-text">${escapeHtml(cur.label)}</span></button>
-    <div id="salesSortPanel" class="ei-sort-panel ei-pop" role="dialog" aria-label="Sort history">
+    <div id="salesSortPanel" class="ei-sort-panel ei-pop" role="dialog" aria-label="Sort ${escapeHtml(sxView().label.toLowerCase())}">
       <div class="ei-filter-sheet-head"><strong>Sort</strong><button type="button" class="ei-ctl ei-ctl-close" id="salesSortClose" aria-label="Close sort" title="Close">${ICON_X}</button></div>
       <ul class="ei-sort-list">${HISTORY_SORTS.map((o) => `<li><label><input type="radio" name="salesSort" value="${o.value}"${o.value === h.sort ? " checked" : ""} /> ${ICON_SORT[o.value] || ICON_SORT.key}<span>${escapeHtml(o.label)}</span></label></li>`).join("")}</ul>
     </div>`;
 }
 function setSalesSortOpen(open, { restoreFocus = false } = {}) {
   SX.sortOpen = !!open;
-  if (open && SX.filtersOpen) setSalesFiltersOpen(false);
+  if (open) { if (SX.filtersOpen) setSalesFiltersOpen(false); setSalesNavOpen(false); }
   renderSalesSort();
-  document.body.classList.toggle("ei-sheet-lock", SX.sortOpen && isPhoneFilters());
+  document.body.classList.toggle("ei-sheet-lock", (SX.filtersOpen || SX.sortOpen) && isPhoneFilters());
   if (SX.sortOpen) $("salesSortPanel")?.querySelector("input:checked,input")?.focus?.();
   else if (restoreFocus) $("salesSortBtn")?.focus?.();
 }
+const searchboxHtml = (id, value, placeholder, label) => `<div class="ei-searchbox"><span class="ei-search-icon" aria-hidden="true">${GLYPH("search", 14)}</span><input id="${id}" type="text" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(label)}" autocomplete="off" /></div>`;
+const salesExportBtnHtml = (kind, label) => `<button type="button" id="salesExportBtn" class="ei-ctl fin-age-btn ei-export-btn" data-sales-export="${kind}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${iconHtml("download", { size: 16 })}<span class="fin-age-btn-label">Export</span></button>`;
+
 function renderSalesToolExtra() {
   const host = $("salesToolExtra");
   if (!host) return;
-  if (SX.view === "history") {
-    host.innerHTML = `<div id="salesSortHost" class="ei-sorthost"></div>${searchboxHtml("salesHistSearch", SX.hist.search, "Search name or id", "Search history by name or id")}`;
-    renderSalesSort();
-  } else if (SX.view === "exceptions") host.innerHTML = searchboxHtml("salesExcSearch", SX.exc.search, "Search product or SKU id", "Search exceptions by product or SKU id");
-  else host.innerHTML = "";
+  const t = sxTools();
+  const parts = [];
+  if (t.sort) parts.push(`<div id="salesSortHost" class="ei-sorthost"></div>`);
+  if (t.search === "hist") parts.push(searchboxHtml("salesHistSearch", SX.hist.search, "Search name or id", "Search history by name or id"));
+  if (t.search === "terr") parts.push(searchboxHtml("salesTerrSearch", SX.terr.search, "Search region or godown", "Search territory by name"));
+  if (t.search === "exc") parts.push(searchboxHtml("salesExcSearch", SX.exc.search, "Search product or SKU id", "Search exceptions by product or SKU id"));
+  if (t.exp) parts.push(salesExportBtnHtml(t.exp, "Export loaded rows as CSV"));
+  host.innerHTML = parts.join("");
+  if (t.sort) renderSalesSort();
 }
-const searchboxHtml = (id, value, placeholder, label) => `<div class="ei-searchbox"><span class="ei-search-icon" aria-hidden="true">${GLYPH("search", 14)}</span><input id="${id}" type="text" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(label)}" /></div>`;
+
+// ---- scope: what this view shows, which filters apply, and which cannot ---------------------------------------------------------
+const sxActive = () => ({ anchor: !!SX.anchor, region: !!SX.region, godown: !!SX.godown, hier: hierarchyActive(SX.hier) > 0, active: SX.activeOnly, item: !!(SX.hist.product || SX.hist.sku) });
+function sxChips() {
+  const dims = SX.res.dims.status === "ok" ? SX.res.dims.data : null;
+  const nm = (rows, id) => { const r = (rows || []).find((x) => String(x.id) === String(id)); return r && (r.name || r.code) ? r.name || r.code : `#${id}`; };
+  const out = [];
+  if (SX.anchor) out.push(["anchor", `As of ${formatDateIN(SX.anchor)}`]);
+  if (SX.region) out.push(["region", `Region: ${nm(dims?.regions, SX.region)}`]);
+  if (SX.godown) out.push(["godown", `Godown: ${nm(dims?.godowns, SX.godown)}`]);
+  HIERARCHY_LEVELS.forEach((l) => { if (SX.hier[l.key]) out.push([`hier:${l.key}`, `${l.label}: ${nm(dims?.[l.dims], SX.hier[l.key])}`]); });
+  if (SX.activeOnly) out.push(["active", "Active SKUs only"]);
+  if (SX.hist.product) out.push(["item", `Product #${SX.hist.product}`]);
+  if (SX.hist.sku) out.push(["item-sku", `SKU #${SX.hist.sku}`]);
+  return out;
+}
+const chipField = (k) => (k === "item-sku" ? "item" : k.split(":")[0]);
+function sxAsOf() {
+  const r = SX.res;
+  const d = r.cmp.data?.anchor || r.hist.data?.anchor || r.terr.data?.anchor || r.exc.data?.anchor || r.cov.data?.anchor || r.fac.data?.anchor;
+  return d ? formatDateIN(d) : SX.anchor ? formatDateIN(SX.anchor) : "latest mapped day";
+}
+function sxProductsDate() {
+  const L = LISTS.sales;
+  const m = L.sum.status === "ok" ? analyzeSalesSummary(L.sum.data) : null;
+  return m && m.state === "ok" && m.latestDate ? formatDateIN(m.latestDate) : "";
+}
+const X_CHIP = `<svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+function renderSalesScope() {
+  const host = $("salesScope");
+  if (!host) return;
+  const ok = SALES_FILTER_SUPPORT[SX.view] || [];
+  const applied = sxChips().filter(([k]) => ok.includes(chipField(k)));
+  const parts = [];
+  // The leading chip states the basis of the view. Where it already carries the as-of date, the anchor filter is not repeated as a chip.
+  const dated = !["products", "health"].includes(SX.view);
+  if (SX.view === "products") parts.push(`<span class="sx-chip sx-chip-info">Whole business · latest mapped day${sxProductsDate() ? ` <b>${escapeHtml(sxProductsDate())}</b>` : ""}</span>`);
+  else if (SX.view === "health") parts.push(`<span class="sx-chip sx-chip-info">Daily and monthly sales sources</span>`);
+  else parts.push(`<span class="sx-chip sx-chip-info">As of <b>${escapeHtml(sxAsOf())}</b></span>`);
+  const shown = applied.filter(([k]) => !(dated && k === "anchor"));
+  shown.forEach(([k, t]) => parts.push(`<span class="sx-chip">${escapeHtml(t)}<button type="button" class="sx-chip-x" data-sx-clear="${escapeHtml(k)}" aria-label="Remove filter: ${escapeHtml(t)}">${X_CHIP}</button></span>`));
+  if (applied.length > 1) parts.push(`<button type="button" class="sx-chip sx-chip-btn" data-sx-clear="all">Reset all</button>`);
+  if (dated) parts.push(`<span class="sx-chip sx-chip-warn" title="The server does not certify that every source row was imported. Figures are as observed.">Not certified</span>`);
+  host.innerHTML = parts.join("");
+  renderSalesNotice();
+}
+function renderSalesNotice() {
+  const host = $("salesNotice");
+  if (!host) return;
+  const dims = SX.res.dims;
+  const unsupported = salesFilterDisclosure(SX.view, sxActive());
+  const dimsDown = SX.view !== "products" && SX.view !== "health" && dims.status !== "ok" && dims.status !== "idle" && dims.status !== "loading";
+  host.innerHTML = `
+    ${SX.notice ? `<div class="ei-filter-note" role="status">${escapeHtml(SX.notice)}</div>` : ""}
+    ${unsupported.length ? `<div class="ei-state ei-state-unavailable sx-disclose" role="status"><b>${escapeHtml(unsupported.join(", "))}</b> ${unsupported.length > 1 ? "are" : "is"} set but cannot be applied here, so this view shows whole-business figures. ${SX.view === "products" ? "The product contract accepts search only; it is not filtered in the browser." : "Nothing is filtered in the browser."}</div>` : ""}
+    ${dimsDown ? `<div class="ei-filter-note" role="status">Region, godown, hierarchy and date bounds are unavailable (${escapeHtml(dims.status === "unavailable" ? "contract not installed yet" : dims.message || dims.status)}); views run unfiltered. <button type="button" class="mis-retry-btn" data-sales-retry="dims">Retry</button></div>` : ""}`;
+}
+
+// ---- view shells ------------------------------------------------------------------------------------------------------------
+const histOptsHtml = (kind) => {
+  const st = kind === "terr" ? SX.terr : SX.hist;
+  const pre = kind === "terr" ? "salesTerr" : "salesHist";
+  const dimsList = kind === "terr" ? TERRITORY_DIMENSIONS : HISTORY_DIMENSIONS;
+  const layouts = layoutsFor(st.dim);
+  const layoutOpts = st.dim === "month" ? [{ value: "chart", label: "Chart and list" }] : HISTORY_LAYOUTS;
+  return `<div class="sx-opts">
+    <label class="ei-field"><span>Group by</span><select id="${pre}Dim">${dimsList.map((g) => `<option value="${g.value}"${g.value === st.dim ? " selected" : ""}>${escapeHtml(g.label)}</option>`).join("")}</select></label>
+    <label class="ei-field"><span>Months</span><select id="${pre}Months">${Array.from({ length: 12 }, (_, i) => i + 1).map((n) => `<option value="${n}"${n === st.months ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+    <label class="ei-field"><span>Layout</span><select id="${pre}Layout"${layouts.length < 2 ? " disabled" : ""}>${layoutOpts.map((l) => `<option value="${l.value}"${l.value === normalizeLayout(st.dim, st.layout) ? " selected" : ""}>${escapeHtml(l.label)}</option>`).join("")}</select></label>
+  </div>`;
+};
+
+const HEALTH_SECTIONS_META = [
+  { id: "refresh", title: "Refresh status and freshness", note: "Latest run only; not a completeness certificate", host: "salesRefresh" },
+  { id: "coverage", title: "Daily coverage", note: "Raw rows against mapped rows, per day", host: "salesCov" },
+  { id: "facility", title: "Facility reconciliation", note: "Each voucher row is classified once", host: "salesFac" },
+];
+function healthShellHtml() {
+  return `<div id="salesHealthStatus" class="sx-status"></div>
+    ${HEALTH_SECTIONS_META.map((s) => {
+      const open = !!SX.health.open[s.id === "refresh" ? "refresh" : s.id];
+      return `<section class="sx-sec" id="salesSec-${s.id}"><h3 class="sx-sec-h"><button type="button" class="sx-sec-btn" data-sx-sec="${s.id}" aria-expanded="${open}" aria-controls="salesSecBody-${s.id}">${ICON_CHEV}<span class="sx-sec-title">${escapeHtml(s.title)}</span><small>${escapeHtml(s.note)}</small></button></h3>
+        <div class="sx-sec-body" id="salesSecBody-${s.id}"${open ? "" : " hidden"}>${s.id === "facility" ? `<div class="sx-opts"><label class="ei-field"><span>Months</span><select id="salesFacMonths">${Array.from({ length: 12 }, (_, i) => i + 1).map((m) => `<option value="${m}"${m === SX.facMonths ? " selected" : ""}>${m}</option>`).join("")}</select></label></div>` : ""}<div id="${s.host}"></div></div></section>`;
+    }).join("")}
+    ${basisDetails(BASIS.health)}`;
+}
 
 function renderSalesViewShell() {
   const host = $("salesView");
   if (!host) return;
   renderSalesToolExtra();
-  if (SX.view === "overview") host.innerHTML = `<div id="salesCmp"></div><div id="salesWin"></div>`;
-  else if (SX.view === "history") host.innerHTML = `<div id="salesHistControls">${historyControlsHtml()}</div><div id="salesHistResults"></div>`;
-  else if (SX.view === "exceptions") host.innerHTML = `<div id="salesExcControls">${exceptionControlsHtml()}</div><div id="salesExcResults"></div>`;
-  else if (SX.view === "facility") host.innerHTML = `<div id="salesFac"></div>`;
-  else if (SX.view === "coverage") host.innerHTML = `<div id="salesRefresh"></div><div id="salesCov"></div>`;
-  else if (SX.view === "mtd") { host.innerHTML = ""; return; }
-  SX_SLOTS_FOR_VIEW[SX.view].forEach((s) => renderSalesResults(s));
+  host.classList.toggle("sx-body-list", SX.view === "products");
+  host.classList.toggle("sx-body-scroll", SX.view !== "products");
+  const v = SX.view;
+  if (v === "summary") host.innerHTML = `<div id="salesCmp"></div><div id="salesWin"></div>${basisDetails(BASIS.summary)}`;
+  else if (v === "history") host.innerHTML = `<div id="salesHistControls">${histOptsHtml("hist")}</div><div id="salesHistResults"></div>${basisDetails(BASIS.history)}`;
+  else if (v === "territory") host.innerHTML = `<div class="sx-territory-note" id="salesTerrBasis">${territoryBasisHtml()}</div><div id="salesTerrControls">${histOptsHtml("terr")}</div><div id="salesTerrResults"></div>${basisDetails(BASIS.territory)}`;
+  else if (v === "exceptions") host.innerHTML = `<div id="salesExcResults"></div>${basisDetails(BASIS.exceptions)}`;
+  else if (v === "health") host.innerHTML = healthShellHtml();
+  else if (v === "products") { host.innerHTML = ""; return; }
+  sxSlotsFor(v).forEach((s) => renderSalesResults(s));
+  if (v === "health") renderHealthStatus();
 }
 
-function selectSalesView(id) {
-  if (!salesViews().some((v) => v.id === id) || id === SX.view) return;
-  SX.view = id;
-  SX.filtersOpen = false; SX.sortOpen = false;
-  document.body.classList.remove("ei-sheet-lock");
-  cancelPendingSearches();
-  tabPanel.querySelectorAll("[data-sales-view]").forEach((b) => {
-    const on = b.getAttribute("data-sales-view") === id;
-    b.classList.toggle("active", on);
-    b.setAttribute("aria-selected", String(on));
-    b.setAttribute("tabindex", on ? "0" : "-1");
-  });
-  renderSalesFilters();
-  renderSalesViewShell();
-  sxEnsureView();
+function territoryBasisHtml() {
+  return `<p class="sx-basis-line"><b>Selling godown</b> is the godown that billed the sale (taken from the voucher), not the godown a customer is assigned to. Bars show size against the largest row, not share of the total.</p>
+    <p class="sx-basis-line">State, District, Area and Debtor Type need customer-level sales attribution, which is not available yet. Godown coverage and outstanding balances are never used to allocate sales.</p>`;
 }
+
+const BASIS = {
+  summary: [
+    "Each period runs from its month start to the same elapsed calendar day, capped at that month's end. A comparison percentage is only shown when the server has a positive prior value and a complete current value.",
+    "Quantities are net package counts, not physical quantity; different units are never added. ASP is sales value divided by the net package count shown in its column header.",
+    "A blank figure means a measure was missing in the source for that period; it is not zero. Import completeness is not certified.",
+    "Active-SKU filtering uses the current SKU master (current master).",
+    "Windows are the preceding complete calendar months before the anchor month. A window is only valued when every month is present and no source amount is missing or zero-ambiguous; otherwise sales value is unavailable.",
+    "The reported amount is the source's own sum, shown for reference. It is not a certified value and is never substituted for sales value.",
+    "ASP is the window sales value divided by net packages, never an average of monthly ratios.",
+  ],
+  history: [
+    "Sales value is only shown when every contributing source amount is present and unambiguous. Otherwise it is Unavailable; the reported amount beside it is the source's own sum, not a certified value.",
+    "Quantities are net package counts and are never added across different units. Category, subcategory, group and subgroup filters narrow by the product's current place in the product hierarchy; the Group by choice is a grouping, not a filter.",
+  ],
+  territory: [
+    "Territory reads the same history contract as History, grouped by region or selling godown. Values are not certified and use the same missing-value rules as History.",
+    "No share of total or matched-period growth is shown: the server does not provide them by region or godown, and the browser does not calculate them.",
+  ],
+  exceptions: [
+    "“No recorded rows” means nothing was found in the mapped data for that SKU and period. Because import coverage is not certified, it is not a certified zero seller.",
+    "Sales offset by returns, missing measures and no recorded rows are different situations and are kept apart.",
+  ],
+  health: [
+    "A recorded job status describes the last run for that day. It is not proof that the import was complete.",
+    "Raw and mapped counts are compared per day; a difference is reported as a mismatch, never explained away.",
+    "The job status is the latest run of the monthly sales refresh job as recorded by the database scheduler. A finished run shows that a run completed; it does not show that the source import was complete or that figures are correct.",
+    "Closed months in history come from the monthly aggregate and the anchor month from daily data. A difference between the two aggregates is reported as is and is not explained away.",
+    "Each voucher row is assigned to exactly one scope. Conflicts are excluded from certified product scope.",
+    "Billed value is only shown when no row in that scope is missing an amount; otherwise it is Unavailable and the source's own reported sum is shown separately as not certified.",
+    "Unresolved godown is a separate diagnostic across scopes, not a classification scope. Classification assignment and approval are not available on this page.",
+  ],
+};
 
 // ---- result states -------------------------------------------------------------------------------------------------
 function sxState(res, what, slot) {
-  if (res.status === "idle" || res.status === "loading") return `<div class="ei-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading ${escapeHtml(what)}...</div>`;
+  if (res.status === "idle" || res.status === "loading") return `<div class="ei-state sx-skel" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading ${escapeHtml(what)}...</div>`;
   if (res.status === "ok") return "";
   const text = {
     unavailable: `${what} is not available on this server yet: the Executive Intelligence sales contract is not installed. Nothing is estimated in its place.`,
@@ -2500,10 +2703,25 @@ function sxState(res, what, slot) {
 const money = (v, word = "Unavailable") => orWord(v, formatCurrencyINR, word);
 const qty = (v, word = "Unavailable") => orWord(v, formatNumberIN, word);
 const pct = (v) => (hasValue(v) ? `${Number(v) > 0 ? "+" : ""}${formatNumberIN(v)}%` : "Not available");
-const periodLabel = { CURRENT: "Current", PREVIOUS_MONTH: "Previous month", PREVIOUS_YEAR: "Previous year" };
+const periodLabel = { CURRENT: "Month to date", PREVIOUS_MONTH: "Previous month, same days", PREVIOUS_YEAR: "Previous year, same days" };
 const dateRange = (a, b) => (a && b ? `${formatDateIN(a)} to ${formatDateIN(b)}` : "-");
 const covText = (c) => labelOf(COVERAGE_LABELS, c);
+const detailBtn = (key, label) => `<button type="button" class="sx-detail-btn" data-sx-detail="${escapeHtml(key)}" aria-haspopup="dialog" aria-label="All measures: ${escapeHtml(label)}">Details<span aria-hidden="true"> &rsaquo;</span></button>`;
+const thx = (label, { num = false, opt = false, title = "" } = {}) => `<th class="${[num ? "num" : "", opt ? "ei-opt" : ""].filter(Boolean).join(" ")}"${title ? ` title="${escapeHtml(title)}"` : ""} scope="col">${escapeHtml(label)}</th>`;
+const thDet = `<th class="ei-det-cell" scope="col"><span class="ei-sr">Details</span></th>`;
+const tdDet = (name) => `<td class="ei-det-cell"><button type="button" class="sx-detail-btn" data-sx-rowdet aria-haspopup="dialog" aria-label="All measures: ${escapeHtml(name)}">Details<span aria-hidden="true"> &rsaquo;</span></button></td>`;
 
+// ---- Summary -------------------------------------------------------------------------------------------------------
+function periodPairs(p, d) {
+  return [
+    ["Period", periodLabel[p.label] || labelOf({}, p.label)], ["Dates", dateRange(p.start_date, p.end_date)], ["Sales value", money(p.sales_value)],
+    ["Net actual packages", qty(p.actual_packages)], ["Net billed packages", qty(p.billed_packages)],
+    ["ASP per actual package", `${money(p.asp_actual_package, "Not available")} (sales value divided by net actual packages)`], ["ASP per billed package", `${money(p.asp_billed_package, "Not available")} (sales value divided by net billed packages)`],
+    ["Observed days", formatIntegerIN(p.observed_dates)], ["Coverage", covText(p.coverage)],
+    ["Return rows", hasValue(p.negative_rows) ? formatIntegerIN(p.negative_rows) : "None recorded"],
+    ["Latest mapped day", formatDateIN(d.latest_mapped_date)],
+  ];
+}
 function comparisonHtml(res) {
   const wait = sxState(res, "Period comparison", "cmp");
   if (wait) return wait;
@@ -2511,30 +2729,26 @@ function comparisonHtml(res) {
   const periods = Array.isArray(d.periods) ? d.periods : [];
   if (d.coverage === "NO_MAPPED_DATA" || !periods.length) return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available, so no comparison is shown.</div>`;
   const cb = comparisonBars(d);
-  return `
-    <div class="ei-asof-row"><span>Anchor <b>${escapeHtml(formatDateIN(d.anchor))}</b></span><span>Latest mapped day ${escapeHtml(formatDateIN(d.latest_mapped_date))}</span><span>Matched calendar day, capped at month end</span></div>
-    <div class="ei-table-wrap"><table class="ei-table" aria-label="Period comparison">
-      <thead><tr>${th("Period")}${th("Dates")}${th("Sales value", true)}${th("Net actual packages", true)}${th("Net billed packages", true)}${th("ASP per actual package", true, "Sales value divided by net actual packages")}${th("ASP per billed package", true, "Sales value divided by net billed packages")}${th("Observed days", true)}${th("Coverage")}</tr></thead>
-      <tbody>${periods.map((p, pi) => `
-        <tr>
-          <td>${escapeHtml(periodLabel[p.label] || labelOf({}, p.label))}</td>
-          <td>${escapeHtml(dateRange(p.start_date, p.end_date))}</td>
-          <td class="num">${escapeHtml(money(p.sales_value))}${dbar(cb?.rows[pi]?.pct ?? null, "Size vs the other matched periods")}</td>
-          <td class="num">${escapeHtml(qty(p.actual_packages))}</td>
-          <td class="num">${escapeHtml(qty(p.billed_packages))}</td>
-          <td class="num">${escapeHtml(money(p.asp_actual_package, "Not available"))}</td>
-          <td class="num">${escapeHtml(money(p.asp_billed_package, "Not available"))}</td>
-          <td class="num">${escapeHtml(formatIntegerIN(p.observed_dates))}</td>
-          <td>${escapeHtml(covText(p.coverage))}${hasValue(p.negative_rows) && Number(p.negative_rows) > 0 ? `<div class="ei-cell-sub">${escapeHtml(formatIntegerIN(p.negative_rows))} return rows</div>` : ""}</td>
-        </tr>`).join("")}</tbody>
-    </table></div>
-    <div class="ei-compare-line"><span>Month on month <b>${escapeHtml(pct(d.mom_pct))}</b></span><span>Year on year <b>${escapeHtml(pct(d.yoy_pct))}</b></span></div>
-    ${basisDetails([
-      "Each period runs from its month start to the same elapsed calendar day, capped at that month's end. A comparison percentage is only shown when the server has a positive prior value and a complete current value.",
-      "Quantities are net package counts, not physical quantity; different units are never added. ASP is sales value divided by the net package count shown in its column header.",
-      "A blank figure means a measure was missing in the source for that period; it is not zero. Import completeness is not certified.",
-      `Active-SKU filtering uses the current SKU master (${d.active_filter_basis ? String(d.active_filter_basis).replace(/_/g, " ").toLowerCase() : "current master"}).`,
-    ])}`;
+  const delta = (v) => {
+    if (!hasValue(v)) return `<span class="sx-delta">Not available</span>`;
+    const up = Number(v) > 0, flat = Number(v) === 0;
+    return `<span class="sx-delta ${flat ? "" : up ? "up" : "dn"}">${flat ? "" : up ? "&#9650; " : "&#9660; "}${escapeHtml(pct(v))}</span>`;
+  };
+  const cards = periods.map((p, i) => {
+    const valued = hasValue(p.sales_value);
+    const lead = p.label === "PREVIOUS_MONTH" ? `Month on month ${delta(d.mom_pct)} · ` : p.label === "PREVIOUS_YEAR" ? `Year on year ${delta(d.yoy_pct)} · ` : "";
+    const days = hasValue(p.observed_dates) && Number(p.observed_dates) > 0 ? ` · ${formatIntegerIN(p.observed_dates)} sales days` : "";
+    const ret = hasValue(p.negative_rows) && Number(p.negative_rows) > 0 ? ` · ${formatIntegerIN(p.negative_rows)} return rows` : "";
+    const sub = `${lead}${escapeHtml(dateRange(p.start_date, p.end_date))}${days}${ret}${valued ? "" : ` · ${escapeHtml(covText(p.coverage))} (not zero)`}`;
+    return `<div class="ei-metric${p.label === "PREVIOUS_MONTH" ? " info" : ""}${valued ? "" : " na"}">
+      <div class="ei-metric-label">${escapeHtml(periodLabel[p.label] || labelOf({}, p.label))}</div>
+      <div class="ei-metric-value">${escapeHtml(money(p.sales_value))}</div>
+      <div class="ei-metric-sub">${sub}</div>
+      ${cb?.rows[i]?.pct != null ? dbar(cb.rows[i].pct, "Size against the other matched periods, not against a target") : ""}
+      ${detailBtn(`cmp:${i}`, periodLabel[p.label] || "Period")}</div>`;
+  }).join("");
+  return `<div id="salesPos" class="ei-metrics-host" aria-label="Matched-day comparison"><div class="ei-metrics">${cards}</div></div>
+    <div class="ei-asof-row"><span>Latest mapped day <b>${escapeHtml(formatDateIN(d.latest_mapped_date))}</b></span><span>Matched calendar day, capped at month end</span></div>`;
 }
 
 function windowTotalsHtml(res) {
@@ -2546,46 +2760,32 @@ function windowTotalsHtml(res) {
   const wb = windowBars(d);
   return `
     <h3 class="ei-section-title">Trailing complete months <span class="ei-asof">excluding the anchor month</span></h3>
-    <div class="ei-table-wrap"><table class="ei-table" aria-label="Trailing window totals">
-      <thead><tr>${th("Window")}${th("Months observed", true)}${th("Sales value", true)}${th("Reported amount (not certified)", true)}${th("Average per month", true)}${th("Net actual packages", true)}${th("Net billed packages", true)}${th("ASP per actual package", true)}${th("ASP per billed package", true)}</tr></thead>
+    <div class="ei-table-wrap"><table class="ei-table ei-detail-table" aria-label="Trailing window totals">
+      <thead><tr>${thx("Window")}${thx("Months observed", { num: true })}${thx("Sales value", { num: true })}${thx("Average per month", { num: true })}${thx("Reported amount (not certified)", { num: true, opt: true })}${thx("Net actual packages", { num: true, opt: true })}${thx("Net billed packages", { num: true, opt: true })}${thx("ASP per actual package", { num: true, opt: true })}${thx("ASP per billed package", { num: true, opt: true })}${thDet}</tr></thead>
       <tbody>${wins.map((w, wi) => {
         const unavailable = !hasValue(w.sales_value);
         return `
         <tr>
           <td>Last ${escapeHtml(w.n)} months<div class="ei-cell-sub">${escapeHtml(dateRange(w.start_date, w.end_date))}</div></td>
           <td class="num">${escapeHtml(formatIntegerIN(w.observed_months))} of ${escapeHtml(w.n)}</td>
-          <td class="num">${escapeHtml(unavailable ? "Unavailable" : formatCurrencyINR(w.sales_value))}${dbar(wb?.rows[wi]?.pct ?? null, "Average per month, size vs the other windows")}${unavailable ? `<div class="ei-cell-sub">${Number(w.observed_months) < Number(w.n) ? "months missing" : "ambiguous source amounts"}</div>` : ""}</td>
-          <td class="num">${escapeHtml(money(w.source_reported_amount, "None"))}</td>
-          <td class="num">${escapeHtml(money(w.average_monthly_sales, "Not available"))}</td>
-          <td class="num">${escapeHtml(qty(w.actual_packages))}</td>
-          <td class="num">${escapeHtml(qty(w.billed_packages))}</td>
-          <td class="num">${escapeHtml(money(w.asp_actual_package, "Not available"))}</td>
-          <td class="num">${escapeHtml(money(w.asp_billed_package, "Not available"))}</td>
+          <td class="num">${escapeHtml(unavailable ? "Unavailable" : formatCurrencyINR(w.sales_value))}${unavailable ? `<div class="ei-cell-sub">${Number(w.observed_months) < Number(w.n) ? "months missing" : "ambiguous source amounts"}</div>` : ""}</td>
+          <td class="num">${escapeHtml(money(w.average_monthly_sales, "Not available"))}${dbar(wb?.rows[wi]?.pct ?? null, "Average per month, size against the other windows")}</td>
+          <td class="num ei-opt">${escapeHtml(money(w.source_reported_amount, "None"))}</td>
+          <td class="num ei-opt">${escapeHtml(qty(w.actual_packages))}</td>
+          <td class="num ei-opt">${escapeHtml(qty(w.billed_packages))}</td>
+          <td class="num ei-opt">${escapeHtml(money(w.asp_actual_package, "Not available"))}</td>
+          <td class="num ei-opt">${escapeHtml(money(w.asp_billed_package, "Not available"))}</td>
+          ${tdDet(`Last ${w.n} months`)}
         </tr>`;
       }).join("")}</tbody>
-    </table></div>
-    ${basisDetails([
-      "Windows are the preceding complete calendar months before the anchor month. A window is only valued when every month is present and no source amount is missing or zero-ambiguous; otherwise sales value is unavailable.",
-      "The reported amount is the source's own sum, shown for reference. It is not a certified value and is never substituted for sales value.",
-      "ASP is the window sales value divided by net packages, never an average of monthly ratios.",
-    ])}`;
+    </table></div>`;
 }
 
-// ---- history ------------------------------------------------------------------------------------------------------
-function historyControlsHtml() {
-  const h = SX.hist;
-  // View options (what to group and how far back). Filter, sort and search live in the canonical toolbar above.
-  return `
-    <div class="ei-viewopts">
-      <label class="ei-field"><span>Group by</span><select id="salesHistGroup">${HISTORY_GROUPS.map((g) => `<option value="${g.value}"${g.value === h.group ? " selected" : ""}>${escapeHtml(g.label)}</option>`).join("")}</select></label>
-      <label class="ei-field"><span>Months</span><select id="salesHistMonths">${Array.from({ length: 12 }, (_, i) => i + 1).map((n) => `<option value="${n}"${n === h.months ? " selected" : ""}>${n}</option>`).join("")}</select></label>
-    </div>`;
-}
-
+// ---- History (monthly line chart, ranked/monthly lists, month grid) ----------------------------------------------------------------------
 function historyColumns() {
-  const monthly = isMonthGrouping(SX.hist.group);
+  const monthly = isMonthGrouping(historyGroupArg(SX.hist.dim, SX.hist.layout));
   return [
-    { label: SX.hist.group === "month" ? "Scope" : "Name", get: (r) => r.dimension_name },
+    { label: SX.hist.dim === "month" ? "Scope" : "Name", get: (r) => r.dimension_name },
     ...(monthly ? [{ label: "Month", get: (r) => r.month }] : []),
     { label: "Sales value", get: (r) => (hasValue(r.sales_value) ? r.sales_value : "Unavailable") },
     { label: "Reported amount (not certified)", get: (r) => r.source_reported_amount },
@@ -2596,102 +2796,123 @@ function historyColumns() {
     { label: "Coverage", get: (r) => covText(r.coverage) },
   ];
 }
+// One ranked/monthly table for History and Territory: the primary measures are columns, the rest open from Details.
+function rankedTableHtml(rows, { slot, label, nameLabel, monthly, drill, ariaLabel }) {
+  const max = Math.max(0, ...rows.filter((r) => hasValue(r.sales_value)).map((r) => Number(r.sales_value)));
+  return `<div class="ei-table-wrap"><table class="ei-table ei-detail-table" aria-label="${escapeHtml(ariaLabel)}">
+      <thead><tr>${thx(nameLabel)}${monthly ? thx("Month") : ""}${thx("Sales value", { num: true })}${thx("Net billed packages", { num: true })}${thx("ASP per billed package", { num: true })}${thx("Coverage")}${thx("Reported amount (not certified)", { num: true, opt: true })}${thx("Net actual packages", { num: true, opt: true })}${thx("ASP per actual package", { num: true, opt: true })}${drill ? thx("") : ""}${thDet}</tr></thead>
+      <tbody>${rows.map((r) => `<tr>
+        <td>${escapeHtml(r.dimension_name || "Unmapped")}</td>
+        ${monthly ? `<td>${escapeHtml(r.month ? String(r.month).slice(0, 7) : "-")}</td>` : ""}
+        <td class="num">${hasValue(r.sales_value) ? `${escapeHtml(formatCurrencyINR(r.sales_value))}${monthly ? "" : dbar(inlineBarPct(r.sales_value, max), "Size against the largest value among the rows loaded so far; not a share of the total")}` : `Unavailable${Number(r.ambiguous_amount_groups) > 0 ? `<div class="ei-cell-sub">${escapeHtml(formatIntegerIN(r.ambiguous_amount_groups))} ambiguous source group${Number(r.ambiguous_amount_groups) === 1 ? "" : "s"}</div>` : ""}`}</td>
+        <td class="num">${escapeHtml(qty(r.billed_packages))}</td>
+        <td class="num">${escapeHtml(money(r.asp_billed_package, "Not available"))}</td>
+        <td>${escapeHtml(covText(r.coverage))}</td>
+        <td class="num ei-reported ei-opt">${escapeHtml(money(r.source_reported_amount, "None"))}</td>
+        <td class="num ei-opt">${escapeHtml(qty(r.actual_packages))}</td>
+        <td class="num ei-opt">${escapeHtml(money(r.asp_actual_package, "Not available"))}</td>
+        ${drill ? `<td>${drill(r)}</td>` : ""}
+        ${tdDet(r.dimension_name || "row")}
+      </tr>`).join("")}</tbody></table>${moreHtml(slot, sxMoreState(slot))}</div>`;
+}
+function gridHtml(rows, slot) {
+  const g = pivotMonthGrid(rows);
+  return `<div class="ei-table-wrap ei-grid-wrap"><table class="ei-table ei-grid" aria-label="Month grid for this page">
+      <thead><tr>${th("Name")}${g.months.map((m) => th(m.slice(0, 7), true)).join("")}</tr></thead>
+      <tbody>${g.rows.map((r) => `<tr><td>${escapeHtml(r.name || "Unmapped")}</td>${g.months.map((m) => {
+        const c = r.cells[m];
+        if (!c) return `<td class="num ei-missing" title="Not returned yet; not zero">—</td>`;
+        return hasValue(c.sales_value) ? `<td class="num">${escapeHtml(formatCurrencyINR(c.sales_value))}</td>` : `<td class="num ei-reported" title="Source reported amount, not certified">${escapeHtml(hasValue(c.source_reported_amount) ? `${formatCurrencyINR(c.source_reported_amount)} reported` : "Unavailable")}</td>`;
+      }).join("")}</tr>`).join("")}</tbody></table>${moreHtml(slot, sxMoreState(slot))}</div>
+      <div class="ei-note ei-grid-hint">Month grid: a genuine matrix, so it scrolls sideways inside its own panel (swipe or scroll to see every month).</div>
+      <div class="ei-note">The grid shows only rows returned on this page. A dash means the cell was not returned, not zero; page through to see further rows.</div>`;
+}
+const exportNote = () => `<p id="salesExportStatus" class="ei-note" role="status"></p>`;
 
 function historyResultsHtml(res) {
   const wait = sxState(res, "Sales history", "hist");
   if (wait) return wait;
   const d = res.data;
   const rows = Array.isArray(d.rows) ? d.rows : [];
-  const total = Number(d.total) || 0;
   if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available.</div>`;
-  const monthly = isMonthGrouping(SX.hist.group);
-  const note = `<div class="ei-asof-row"><span>${escapeHtml(formatDateIN(d.start_date))} to anchor ${escapeHtml(formatDateIN(d.anchor))}</span><span>Closed months from the shared monthly aggregate; the anchor month from daily data</span><span>Import completeness not certified</span></div>`;
-  const toolbar = `<div class="ei-viewbar">
-      ${monthly && SX.hist.group !== "month" ? `<button type="button" class="mis-retry-btn" data-hist-grid aria-pressed="${SX.hist.grid}">${SX.hist.grid ? "Table view" : "Month grid view"}</button>` : ""}
-      <button type="button" class="mis-retry-btn" data-sales-export="hist" ${rows.length ? "" : "disabled"}>Export loaded rows (CSV)</button>
-      <span class="ei-asof">Exports only the rows loaded so far${rows.length >= total ? "" : " (more rows exist; keep scrolling to load them)"}, not the whole dataset.</span>
-    </div>`;
-  const trend = monthlyTrend(d, { group: SX.hist.group, search: SX.hist.search });
+  const group = historyGroupArg(SX.hist.dim, SX.hist.layout);
+  const monthly = isMonthGrouping(group);
+  const note = `<div class="ei-asof-row"><span>${escapeHtml(formatDateIN(d.start_date))} to anchor ${escapeHtml(formatDateIN(d.anchor))}</span><span>Closed months from the shared monthly aggregate; the anchor month from daily data</span></div>`;
+  const trend = monthlyTrend(d, { group, search: SX.hist.search });
   const visuals = trend.months
-    ? trendHtml(trend, { label: "Monthly sales value, all sales", format: formatCurrencyINR, unit: "Chronological complete calendar months from the shared monthly aggregate; the anchor month is partial. Not certified: import completeness is not verified.", asOf: `To ${formatDateIN(d.anchor)}` })
-    : monthly && SX.hist.group === "month" ? `<div class="ei-note">No monthly trend is drawn: it needs the full month series in one response, and the current page or search does not give that.</div>`
- : "";
+    ? salesLineChartHtml(trend, { label: "Monthly sales value, all sales", asOf: `To ${formatDateIN(d.anchor)}` })
+    : SX.hist.dim === "month" ? `<div class="ei-note">No monthly trend is drawn: it needs the full month series in one response, and the current page or search does not give that.</div>` : "";
   if (!rows.length) return `${note}<div class="ei-state ei-state-unavailable" role="status">${SX.hist.search ? `No rows match "${escapeHtml(SX.hist.search)}".` : "The server returned no rows for these filters."}</div>`;
-  let body;
-  if (SX.hist.grid && monthly && SX.hist.group !== "month") {
-    const g = pivotMonthGrid(rows);
-    body = `<div class="ei-table-wrap"><table class="ei-table ei-grid" aria-label="Month grid for this page">
-      <thead><tr>${th("Name")}${g.months.map((m) => th(m.slice(0, 7), true)).join("")}</tr></thead>
-      <tbody>${g.rows.map((r) => `<tr><td>${escapeHtml(r.name || "Unmapped")}</td>${g.months.map((m) => {
-        const c = r.cells[m];
-        if (!c) return `<td class="num ei-missing" title="Not returned on this page; not zero">—</td>`;
-        return hasValue(c.sales_value) ? `<td class="num">${escapeHtml(formatCurrencyINR(c.sales_value))}</td>` : `<td class="num ei-reported" title="Source reported amount, not certified">${escapeHtml(hasValue(c.source_reported_amount) ? `${formatCurrencyINR(c.source_reported_amount)} reported` : "Unavailable")}</td>`;
-      }).join("")}</tr>`).join("")}</tbody></table>${moreHtml("hist", sxMoreState("hist"))}</div>
-      <div class="ei-note ei-grid-hint">Month grid: a genuine matrix, so it scrolls sideways inside its own panel (swipe or scroll to see every month).</div>
-      <div class="ei-note">The grid shows only rows returned on this page. A dash means the cell was not returned, not zero; page through to see further rows.</div>`;
-  } else {
-    const histMax = Math.max(0, ...rows.filter((r) => hasValue(r.sales_value)).map((r) => Number(r.sales_value)));
-    const drill = SX.hist.group === "product" || SX.hist.group === "product_month";
-    body = `<div class="ei-table-wrap"><table class="ei-table" aria-label="Sales history">
-      <thead><tr>${historyColumns().map((c, i) => th(c.label, i >= (monthly ? 2 : 1) && i < historyColumns().length - 1)).join("")}${drill ? th("") : ""}</tr></thead>
-      <tbody>${rows.map((r) => `<tr>
-        <td>${escapeHtml(r.dimension_name || "Unmapped")}</td>
-        ${monthly ? `<td>${escapeHtml(r.month ? String(r.month).slice(0, 7) : "-")}</td>` : ""}
-        <td class="num">${hasValue(r.sales_value) ? `${escapeHtml(formatCurrencyINR(r.sales_value))}${monthly ? "" : dbar(inlineBarPct(r.sales_value, histMax), "Size vs the largest value among the rows loaded so far; not a share of the total")}` : `Unavailable${Number(r.ambiguous_amount_groups) > 0 ? `<div class="ei-cell-sub">${escapeHtml(formatIntegerIN(r.ambiguous_amount_groups))} ambiguous source group${Number(r.ambiguous_amount_groups) === 1 ? "" : "s"}</div>` : ""}`}</td>
-        <td class="num ei-reported">${escapeHtml(money(r.source_reported_amount, "None"))}</td>
-        <td class="num">${escapeHtml(qty(r.actual_packages))}</td>
-        <td class="num">${escapeHtml(qty(r.billed_packages))}</td>
-        <td class="num">${escapeHtml(money(r.asp_actual_package, "Not available"))}</td>
-        <td class="num">${escapeHtml(money(r.asp_billed_package, "Not available"))}</td>
-        <td>${escapeHtml(covText(r.coverage))}</td>
-        ${drill ? `<td><button type="button" class="ei-link" data-hist-drill="${escapeHtml(r.dimension_id)}">SKUs</button></td>` : ""}
-      </tr>`).join("")}</tbody></table>${moreHtml("hist", sxMoreState("hist"))}</div>`;
-  }
-  return `${note}${visuals}${toolbar}${body}
-    ${basisDetails([
-      "Sales value is only shown when every contributing source amount is present and unambiguous. Otherwise it is Unavailable; the reported amount beside it is the source's own sum, not a certified value.",
-      "Quantities are net package counts and are never added across different units. Category, subcategory, group and subgroup filters narrow by the product's current place in the product hierarchy; the Group by choice is a grouping, not a filter.",
-    ])}`;
+  const body = SX.hist.dim !== "month" && SX.hist.layout === "grid" && monthly
+    ? gridHtml(rows, "hist")
+    : rankedTableHtml(rows, {
+      slot: "hist", nameLabel: SX.hist.dim === "month" ? "Scope" : "Name", monthly, ariaLabel: "Sales history",
+      drill: SX.hist.dim === "product" ? (r) => `<button type="button" class="ei-link" data-hist-drill="${escapeHtml(r.dimension_id)}">SKUs</button>` : null,
+    });
+  return `${note}${visuals}${body}${exportNote()}`;
 }
 
-function exceptionControlsHtml() { return ""; }
+// ---- Territory (Region and selling Godown on the installed history contract) --------------------------------------------------------
+function territoryResultsHtml(res) {
+  const wait = sxState(res, "Territory sales", "terr");
+  if (wait) return wait;
+  const d = res.data;
+  const rows = Array.isArray(d.rows) ? d.rows : [];
+  if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available.</div>`;
+  const group = historyGroupArg(SX.terr.dim, SX.terr.layout);
+  const monthly = isMonthGrouping(group);
+  const note = `<div class="ei-asof-row"><span>${escapeHtml(formatDateIN(d.start_date))} to anchor ${escapeHtml(formatDateIN(d.anchor))}</span><span>${SX.terr.dim === "region" ? "By region" : "By selling godown"}${SX.region ? " · region filter applied" : ""}</span></div>`;
+  if (!rows.length) return `${note}<div class="ei-state ei-state-unavailable" role="status">${SX.terr.search ? `No rows match "${escapeHtml(SX.terr.search)}".` : "The server returned no rows for these filters."}</div>`;
+  const body = SX.terr.layout === "grid" && monthly
+    ? gridHtml(rows, "terr")
+    : rankedTableHtml(rows, {
+      slot: "terr", nameLabel: SX.terr.dim === "region" ? "Region" : "Selling godown", monthly, ariaLabel: "Territory ranking",
+      drill: SX.terr.dim === "region" ? (r) => (r.dimension_id ? `<button type="button" class="ei-link" data-terr-drill="${escapeHtml(r.dimension_id)}" aria-label="Show godowns in ${escapeHtml(r.dimension_name || "region")}">Godowns</button>` : "") : null,
+    });
+  return `${note}${body}${exportNote()}`;
+}
 
+// ---- Exceptions ----------------------------------------------------------------------------------------------------------------
 function exceptionsResultsHtml(res) {
   const wait = sxState(res, "Sales exceptions", "exc");
   if (wait) return wait;
   const d = res.data;
   const rows = Array.isArray(d.rows) ? d.rows : [];
-  const total = Number(d.total) || 0;
-  const head = `<div class="ei-asof-row"><span>${escapeHtml(formatDateIN(d.start_date))} to ${escapeHtml(formatDateIN(d.anchor))}</span><span>Eligibility is from the current SKU master, not what was listed historically</span><span>Import completeness not certified</span></div>`;
+  const head = `<div class="ei-asof-row"><span>${escapeHtml(formatDateIN(d.start_date))} to ${escapeHtml(formatDateIN(d.anchor))}</span><span>Eligibility is from the current SKU master, not what was listed historically</span></div>`;
   if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available.</div>`;
   if (!rows.length) return `${head}<div class="ei-state ei-state-unavailable" role="status">${SX.exc.search ? `No exceptions match "${escapeHtml(SX.exc.search)}".` : "The server reported no exception rows for this scope."}</div>`;
-  const exportBar = `<div class="ei-viewbar"><button type="button" class="mis-retry-btn" data-sales-export="exc">Export loaded rows (CSV)</button><span class="ei-asof">Exports only the rows loaded so far${rows.length >= total ? "" : " (more rows exist; keep scrolling to load them)"}, not the whole dataset.</span></div>`;
-  return `${head}${exportBar}<div class="ei-table-wrap"><table class="ei-table" aria-label="Sales exceptions">
-    <thead><tr>${th("Product")}${th("SKU", true)}${th("Pack")}${th("Eligibility now")}${th("Activity this month")}${th("Net billed", true)}${th("Sales rows", true)}${th("Return rows", true)}${th("Rows missing a measure", true)}</tr></thead>
+  return `${head}<div class="ei-table-wrap"><table class="ei-table ei-detail-table" aria-label="Sales exceptions">
+    <thead><tr>${thx("Product")}${thx("SKU", { num: true })}${thx("Pack")}${thx("Eligibility now")}${thx("Activity this month")}${thx("Net billed", { num: true })}${thx("Sales rows", { num: true, opt: true })}${thx("Return rows", { num: true, opt: true })}${thx("Rows missing a measure", { num: true, opt: true })}${thDet}</tr></thead>
     <tbody>${rows.map((r) => `<tr>
       <td>${escapeHtml(r.product_name || "-")}</td><td class="num">${escapeHtml(r.sku_id)}</td>
       <td>${escapeHtml([r.pack_size, r.uom].filter((v) => v != null && v !== "").join(" ") || "-")}</td>
       <td>${escapeHtml(labelOf(ELIGIBILITY_LABELS, r.eligibility))}</td>
       <td class="ei-activity">${(() => { const a = activityParts(r.activity_state, ACTIVITY_LABELS); return `<div class="ei-activity-box"><span class="ei-activity-label">${escapeHtml(a.label)}</span>${a.note ? `<div class="ei-cell-sub">${escapeHtml(a.note)}</div>` : ""}</div>`; })()}</td>
       <td class="num">${escapeHtml(qty(r.net_billed, "No rows"))}</td>
-      <td class="num">${escapeHtml(orWord(r.positive_rows, formatIntegerIN, "No rows"))}</td>
-      <td class="num">${escapeHtml(orWord(r.return_rows, formatIntegerIN, "No rows"))}</td>
-      <td class="num">${escapeHtml(orWord(r.missing_rows, formatIntegerIN, "No rows"))}</td>
-    </tr>`).join("")}</tbody></table>${moreHtml("exc", sxMoreState("exc"))}</div>
-    ${basisDetails([
-      "“No recorded rows” means nothing was found in the mapped data for that SKU and period. Because import coverage is not certified, it is not a certified zero seller.",
-      "Sales offset by returns, missing measures and no recorded rows are different situations and are kept apart.",
-    ])}`;
+      <td class="num ei-opt">${escapeHtml(orWord(r.positive_rows, formatIntegerIN, "No rows"))}</td>
+      <td class="num ei-opt">${escapeHtml(orWord(r.return_rows, formatIntegerIN, "No rows"))}</td>
+      <td class="num ei-opt">${escapeHtml(orWord(r.missing_rows, formatIntegerIN, "No rows"))}</td>
+      ${tdDet(r.product_name || "SKU")}
+    </tr>`).join("")}</tbody></table>${moreHtml("exc", sxMoreState("exc"))}</div>${exportNote()}`;
 }
 
+// ---- Data Health: status, coverage, refresh, facility reconciliation --------------------------------------------------------------------
+const COV_FLAG = { MAPPING_COUNT_MISMATCH: "bad", NO_MAPPED_ROWS: "bad", MISSING_AMOUNTS: "warn" };
 function coverageHtml(res) {
   const wait = sxState(res, "Data coverage", "cov");
   if (wait) return wait;
   const d = res.data;
   const days = Array.isArray(d.days) ? d.days : [];
   if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available.</div>`;
+  const recent = [...days].sort((a, b) => String(a.transaction_date).localeCompare(String(b.transaction_date))).slice(-14);
+  const strip = recent.length ? `<ul class="sx-strip" aria-label="Last ${recent.length} days. Grey means no difference reported, never complete.">${recent.map((r) => {
+    const f = COV_FLAG[r.state] || "";
+    const t = `${formatDateIN(r.transaction_date)}: ${covText(r.state)}`;
+    return `<li class="${f}" title="${escapeHtml(t)}" aria-label="${escapeHtml(t)}"></li>`;
+  }).join("")}</ul><p class="ei-note sx-strip-key">Grey: no difference reported by the server (not a completeness claim) · amber: missing amounts · red: raw and mapped counts differ or nothing mapped</p>` : "";
   return `
     <div class="ei-asof-row"><span>Latest mapped day <b>${escapeHtml(formatDateIN(d.latest_mapped_date))}</b></span><span>Latest raw voucher day ${escapeHtml(formatDateIN(d.latest_raw_date))}</span><span>${escapeHtml(formatIntegerIN(d.observed_raw_dates))} raw days · ${escapeHtml(formatIntegerIN(d.observed_mapped_dates))} mapped days observed</span><span>Import completeness not certified</span></div>
+    ${strip}
     <div class="ei-table-wrap"><table class="ei-table" aria-label="Daily coverage">
       <thead><tr>${th("Date")}${th("Raw rows", true)}${th("Mapped rows", true)}${th("Source keys", true)}${th("Missing amounts", true)}${th("Last ETL job")}${th("Job finished")}${th("State")}</tr></thead>
       <tbody>${days.map((r) => `<tr>
@@ -2699,8 +2920,7 @@ function coverageHtml(res) {
         <td class="num">${escapeHtml(orWord(r.raw_rows, formatIntegerIN, "None"))}</td><td class="num">${escapeHtml(orWord(r.mapped_rows, formatIntegerIN, "None"))}</td>
         <td class="num">${escapeHtml(orWord(r.distinct_source_keys, formatIntegerIN, "None"))}</td><td class="num">${escapeHtml(orWord(r.missing_amount_rows, formatIntegerIN, "None"))}</td>
         <td>${escapeHtml(r.latest_job_status || "No job recorded")}</td><td>${escapeHtml(r.latest_job_finished_at ? formatDateTimeIN(r.latest_job_finished_at) : "-")}</td>
-        <td>${escapeHtml(covText(r.state))}</td></tr>`).join("")}</tbody></table></div>
-    ${basisDetails(["A recorded job status describes the last run for that day. It is not proof that the import was complete.", "Raw and mapped counts are compared per day; a difference is reported as a mismatch, never explained away."])}`;
+        <td>${escapeHtml(covText(r.state))}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
 const fmtWhen = (v) => (v ? formatDateTimeIN(v) : "Unavailable");
@@ -2721,9 +2941,8 @@ function refreshStatusHtml(res) {
         ${row("Last finished", job.finishedAt ? fmtWhen(job.finishedAt) : job.status === "running" ? "Still running" : "Unavailable")}
       </dl>`;
   return `
-    <h3 class="ei-section-title">Refresh status <span class="ei-asof">Latest run only; not a completeness certificate</span></h3>
     ${jobBlock}
-    <h3 class="ei-section-title">Daily and monthly freshness <span class="ei-asof">Not certified</span></h3>
+    <h4 class="sx-sub-title">Daily and monthly freshness <span class="ei-asof">Not certified</span></h4>
     <dl class="ei-dl">
       ${row("Latest monthly aggregate month", d.monthly_latest_month ? formatDateIN(d.monthly_latest_month) : "Unavailable")}
       ${row("Monthly source last loaded", fmtWhen(d.monthly_source_max_inserted_at))}
@@ -2733,14 +2952,34 @@ function refreshStatusHtml(res) {
       ${row("Monthly reported amount", money(d.monthly_reported_amount))}
       ${row("Daily reported amount", money(d.daily_reported_amount))}
       ${row("Difference (daily minus monthly)", money(d.amount_difference, "Not available"))}
-    </dl>
-    ${basisDetails([
-      "The job status is the latest run of the monthly sales refresh job as recorded by the database scheduler. A finished run shows that a run completed; it does not show that the source import was complete or that figures are correct.",
-      "Closed months in history come from the monthly aggregate and the anchor month from daily data. A difference between the two aggregates is reported as is and is not explained away.",
-    ])}`;
+    </dl>`;
 }
 
-// ---- facility classification and reconciliation -----------------------------------------------------------------------
+// Headline of what the server reports. Never a green "healthy" signal: completeness is not inferred.
+function renderHealthStatus() {
+  const host = $("salesHealthStatus");
+  if (!host) return;
+  const { cov, refresh } = SX.res;
+  const bits = [];
+  if (cov.status === "ok" && cov.data?.latest_mapped_date) bits.push(`<b>Data through ${escapeHtml(formatDateIN(cov.data.latest_mapped_date))}</b>`);
+  else if (cov.status === "loading" || cov.status === "idle") bits.push(`<b>Loading data status...</b>`);
+  else bits.push(`<b>Data coverage ${cov.status === "unavailable" ? "is not available on this server yet" : "could not be loaded"}</b>`);
+  const sub = [];
+  if (refresh.status === "ok") {
+    const job = refreshJobModel(refresh.data);
+    const fr = refreshFreshnessModel(refresh.data);
+    if (job.state !== "unavailable" && job.state !== "missing") sub.push(`Latest refresh job: ${job.label}`);
+    const order = { daily_newer: "daily source loaded after the monthly aggregate", monthly_newer: "monthly aggregate loaded after the daily source", same: "daily and monthly sources loaded together" }[fr.order];
+    if (order) sub.push(order);
+  }
+  if (cov.status === "ok" && Array.isArray(cov.data?.days)) {
+    const flagged = cov.data.days.filter((r) => COV_FLAG[r.state]).length;
+    sub.push(flagged ? `${formatIntegerIN(flagged)} day${flagged === 1 ? "" : "s"} flagged by the server` : "no days flagged by the server");
+  }
+  sub.push("import completeness not certified");
+  host.innerHTML = `<div class="sx-status-line">${bits.join("")}</div><div class="sx-status-sub">${escapeHtml(sub.join(" · "))}</div>`;
+}
+
 function facilityHtml(res) {
   const wait = sxState(res, "Facility sales classification", "fac");
   if (wait) return wait;
@@ -2754,7 +2993,7 @@ function facilityHtml(res) {
   const rowHtml = (r) => `<tr${r.review ? ' class="ei-review-row"' : ""}>
       <td>${escapeHtml(r.label)}${r.inProductAnalytics ? `<div class="ei-cell-sub">Counted in product analytics when the godown is also resolved</div>` : ""}${r.review ? `<div class="ei-cell-sub">Needs classification review (not a product-analytics figure)</div>` : ""}</td>
       <td class="num">${escapeHtml(n(r.recorded))}</td><td class="num">${escapeHtml(n(r.missing))}</td>
-      <td class="num">${escapeHtml(money(r.billed, r.missing > 0 ? "Unavailable (amounts missing)" : "Unavailable"))}${dbar(facilityPct(r), "Billed value, size vs the other scopes")}</td>
+      <td class="num">${escapeHtml(money(r.billed, r.missing > 0 ? "Unavailable (amounts missing)" : "Unavailable"))}${dbar(facilityPct(r), "Billed value, size against the other scopes")}</td>
       <td class="num ei-reported">${escapeHtml(money(r.reported, "None"))}</td>
       <td class="num">${escapeHtml(n(r.unresolvedGodown))}</td></tr>`;
   const reviewLine = m.review.length
@@ -2762,54 +3001,370 @@ function facilityHtml(res) {
     : "No rows in the unclassified or conflict scopes for this period";
   return `
     <div class="ei-asof-row"><span>${escapeHtml(formatDateIN(m.startDate))} to anchor ${escapeHtml(formatDateIN(m.anchor))}</span><span>Latest raw voucher day ${escapeHtml(formatDateIN(m.latestRawDate))}</span><span>Import completeness ${escapeHtml(String(m.importCompleteness).replace(/_/g, " ").toLowerCase())}</span></div>
-    ${f ? `<div class="ei-metrics ei-metrics-facility">
+    ${f ? `<div id="salesPos" class="ei-metrics-host"><div class="ei-metrics ei-metrics-facility">
       ${metric({ label: "Facility rows recorded", value: n(f.recorded), sub: "Every voucher row, incl. unresolved godowns" })}
       ${metric({ label: "Facility billed value", value: money(f.billed), sub: f.missing > 0 ? `${formatIntegerIN(f.missing)} rows missing an amount` : "No missing amounts" })}
-      ${metric({ label: "Rows with unresolved godown", value: n(f.unresolvedGodown), sub: "Independent diagnostic" })}
-      ${metric({ label: "Needs classification review", value: m.reviewRowCount === null ? "Unavailable" : formatIntegerIN(m.reviewRowCount), sub: reviewLine })}
-    </div>` : ""}
-    <h3 class="ei-section-title">Classification by scope <span class="ei-asof">Each voucher row is classified once</span></h3>
+      ${metric({ label: "Rows with unresolved godown", value: n(f.unresolvedGodown), sub: "Independent diagnostic", state: Number(f.unresolvedGodown) > 0 ? "caution" : "" })}
+      ${metric({ label: "Needs classification review", value: m.reviewRowCount === null ? "Unavailable" : formatIntegerIN(m.reviewRowCount), sub: reviewLine, state: Number(m.reviewRowCount) > 0 ? "caution" : "" })}
+    </div></div>` : ""}
+    <h4 class="sx-sub-title">Classification by scope <span class="ei-asof">Each voucher row is classified once</span></h4>
     <div class="ei-table-wrap"><table class="ei-table" aria-label="Facility sales by classification scope">
       <thead><tr>${th("Scope")}${th("Rows", true)}${th("Missing amounts", true)}${th("Billed value", true)}${th("Reported amount (not certified)", true)}${th("Unresolved godown rows", true)}</tr></thead>
       <tbody>${m.rows.map(rowHtml).join("") || `<tr><td colspan="6">The server returned no scope rows.</td></tr>`}</tbody>
     </table></div>
-    <div class="ei-state ei-state-unavailable" role="note">Facility sales and product sales are different measures. The facility figure includes every recorded voucher row, including rows whose godown is not resolved, while product sales analytics needs a resolved SKU and a resolved godown. They are not expected to be equal and no difference between them is derived here.</div>
-    ${basisDetails([
-      m.scopeNote || "Each voucher row is assigned to exactly one scope. Conflicts are excluded from certified product scope.",
-      "Billed value is only shown when no row in that scope is missing an amount; otherwise it is Unavailable and the source's own reported sum is shown separately as not certified.",
-      "Unresolved godown is a separate diagnostic across scopes, not a classification scope. Classification assignment and approval are not available on this page.",
-    ])}`;
+    <div class="ei-state ei-state-unavailable" role="note">Facility sales and product sales are different measures. The facility figure includes every recorded voucher row, including rows whose godown is not resolved, while product sales analytics needs a resolved SKU and a resolved godown. They are not expected to be equal and no difference between them is derived here.</div>`;
 }
 
+// ---- History line chart (R8) -----------------------------------------------------------------------------------------------------------
+// Built in JS at the container's pixel width so type and strokes never scale with a viewBox. Monetary axis with round ticks; no area fill;
+// the baseline is disclosed when it is not zero; partial months are hollow and dashed; a month without a value is a gap marked "x", never zero.
+const LC = { seq: 0, reg: new Map(), ro: null, timer: 0 };
+function salesLineChartHtml(trend, { label, asOf }) {
+  const id = `lc${++LC.seq}`;
+  LC.reg.set(id, { trend });
+  const model = lineChartModel(trend);
+  const valued = trend.months.filter((m) => m.state === "ok");
+  const complete = valued.filter((m) => !m.partial);
+  const partial = valued.find((m) => m.partial);
+  const latest = complete[complete.length - 1] || null;
+  const peak = complete.reduce((a, m) => (a === null || m.value > a.value ? m : a), null);
+  const low = complete.reduce((a, m) => (a === null || m.value < a.value ? m : a), null);
+  const stat = (k, m) => (m ? `<li><span>${k} · ${escapeHtml(monthName(m.key))}</span><b>${escapeHtml(formatCurrencyINR(m.value))}</b></li>` : "");
+  const values = trend.months.map((m) => `<li>${escapeHtml(monthName(m.key))}${m.partial ? " (partial month, to the anchor date)" : ""}: ${escapeHtml(m.state === "ok" ? formatCurrencyINR(m.value) : m.state === "unavailable" ? `Unavailable${m.reported !== null ? `; source reported ${formatCurrencyINR(m.reported)}, not certified` : ""}` : "No row returned (not zero)")}</li>`).join("");
+  const gaps = model ? model.gaps : 0;
+  const summary = `${monthName(trend.months[0].key)} to ${monthName(trend.months[trend.months.length - 1].key)}${gaps ? ` · ${gaps} month(s) without a value (gaps, not zero)` : ""}${model?.single ? " · one month has a value" : ""}`;
+  return `<figure class="ei-chart ei-lc">${chartHead(label, asOf)}
+    <div class="ei-lc-plot" data-lc="${id}" role="group" aria-label="${escapeHtml(`${label}. ${summary}`)}"></div>
+    <ul class="ei-lc-legend" aria-hidden="true"><li><i class="k-line"></i>Complete month</li><li><i class="k-part"></i>Partial month, to the anchor date</li><li><i class="k-gap">&times;</i>No value (a gap, never zero)</li></ul>
+    <ul class="ei-lc-stats"><li class="ei-lc-stat-note">Complete months only</li>${stat("Latest", latest)}${stat("Peak", peak)}${stat("Lowest", low)}${partial ? `<li><span>${escapeHtml(monthName(partial.key))} to date (partial)</span><b>${escapeHtml(formatCurrencyINR(partial.value))}</b></li>` : ""}</ul>
+    <p class="ei-bars-note">Chronological complete calendar months from the shared monthly aggregate; the anchor month is partial. Not certified: import completeness is not verified.</p>
+    <p class="ei-lc-axis">${escapeHtml(summary)}${model && model.baselineNonZero ? ` · The value axis starts at ${escapeHtml(formatAxisINR(model.scale.min))}, not zero.` : ""}</p>
+    <details class="ei-trend-values"><summary>Monthly values (text)</summary><ul>${values}</ul></details>
+  </figure>`;
+}
+function paintLine(el) {
+  const spec = LC.reg.get(el.getAttribute("data-lc"));
+  const W = Math.floor(el.clientWidth);
+  if (!spec || W < 90) return;
+  const { trend } = spec;
+  const model = lineChartModel(trend, { width: W });
+  if (!model) { el.innerHTML = ""; return; }
+  const H = W < 420 ? 170 : W < 760 ? 200 : 230;
+  const tickTxt = model.scale.ticks.map(formatAxisINR);
+  const padL = Math.ceil(Math.max(...tickTxt.map((t) => t.length)) * 7.2) + 10, padR = 14, padT = 14, padB = 24;
+  const pw = W - padL - padR, ph = H - padT - padB, n = trend.months.length;
+  const { min, max } = model.scale;
+  const x = (i) => padL + ((i + 0.5) * pw) / n;
+  const y = (v) => padT + ((max - v) / (max - min)) * ph;
+  const name = (m) => monthName(m.key) + (m.partial ? " (partial month, to the anchor date)" : "");
+  const txt = (m) => (m.state === "ok" ? formatCurrencyINR(m.value) : m.state === "unavailable" ? "Unavailable" + (m.reported !== null ? `; source reported ${formatCurrencyINR(m.reported)}, not certified` : "") : "No row returned (not zero)");
+  const grid = model.scale.ticks.map((t, k) => `<line class="lc-grid${t === 0 && min < 0 ? " lc-zero" : ""}" x1="${padL}" x2="${W - padR}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="lc-tick" x="${padL - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${escapeHtml(tickTxt[k])}</text>`).join("");
+  const segs = trend.months.slice(1).map((m, i) => {
+    const a = trend.months[i];
+    if (a.state !== "ok" || m.state !== "ok") return "";
+    return `<line class="lc-seg${a.partial || m.partial ? " lc-seg-part" : ""}" x1="${x(i).toFixed(1)}" y1="${y(a.value).toFixed(1)}" x2="${x(i + 1).toFixed(1)}" y2="${y(m.value).toFixed(1)}"/>`;
+  }).join("");
+  const complete = trend.months.filter((m) => m.state === "ok" && !m.partial);
+  const peak = complete.reduce((a, m) => (a === null || m.value > a.value ? m : a), null);
+  const marks = trend.months.map((m, i) => {
+    const d = escapeHtml(`${name(m)}: ${txt(m)}`);
+    if (m.state !== "ok") return `<text class="lc-gap" x="${x(i).toFixed(1)}" y="${(padT + ph - 6).toFixed(1)}" text-anchor="middle" tabindex="0" role="img" aria-label="${d}"><title>${d}</title>&times;</text>`;
+    const isPeak = peak && m.key === peak.key && model.valued > 1;
+    return `${isPeak ? `<circle class="lc-ring" cx="${x(i).toFixed(1)}" cy="${y(m.value).toFixed(1)}" r="7"/>` : ""}<circle class="lc-pt${m.partial ? " lc-pt-part" : ""}" cx="${x(i).toFixed(1)}" cy="${y(m.value).toFixed(1)}" r="${m.partial ? 4 : 3.5}" tabindex="0" role="img" aria-label="${d}"><title>${d}</title></circle>`;
+  }).join("");
+  const step = Math.max(1, Math.ceil(36 / (pw / n))); // thin by the real column width so month labels never touch
+  const labels = trend.months.map((m, i) => {
+    const show = i === n - 1 || (i % step === 0 && n - 1 - i >= step);
+    return show ? `<text class="lc-xl" x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${escapeHtml(MONTH_SHORT[Number(m.key.slice(5, 7)) - 1])}${m.partial ? "*" : ""}</text>` : "";
+  }).join("");
+  el.innerHTML = `<svg class="lc-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" focusable="false">${grid}${segs}${marks}${labels}</svg>`;
+}
+function paintLines(root) {
+  LC.ro?.disconnect();
+  const els = [...(root || document).querySelectorAll("[data-lc]")];
+  els.forEach(paintLine);
+  if (typeof ResizeObserver === "function" && els.length) {
+    LC.ro = new ResizeObserver(() => { clearTimeout(LC.timer); LC.timer = setTimeout(() => document.querySelectorAll("[data-lc]").forEach(paintLine), 60); });
+    els.forEach((e) => LC.ro.observe(e));
+  }
+}
+
+// ---- results dispatch ----------------------------------------------------------------------------------------------------------------
 const SX_RENDER = {
-  cmp: ["salesCmp", comparisonHtml], win: ["salesWin", windowTotalsHtml], hist: ["salesHistResults", historyResultsHtml],
+  cmp: ["salesCmp", comparisonHtml], win: ["salesWin", windowTotalsHtml], hist: ["salesHistResults", historyResultsHtml], terr: ["salesTerrResults", territoryResultsHtml],
   exc: ["salesExcResults", exceptionsResultsHtml], cov: ["salesCov", coverageHtml], refresh: ["salesRefresh", refreshStatusHtml], fac: ["salesFac", facilityHtml],
 };
+const SX_VIEW_OF_SLOT = { cmp: "summary", win: "summary", hist: "history", terr: "territory", exc: "exceptions", cov: "health", refresh: "health", fac: "health" };
+// The one vertical scroller of the active view: the view body where it scrolls (desktop, tablet), the tab panel on phones.
+function salesScroller() {
+  const b = $("salesView");
+  const oy = b ? getComputedStyle(b).overflowY : "";
+  return b && (oy === "auto" || oy === "scroll") ? b : tabPanel;
+}
 function renderSalesResults(slot) {
   const r = SX_RENDER[slot];
-  if (!r) return;
+  if (!r || SX_VIEW_OF_SLOT[slot] !== SX.view) return;
   const host = $(r[0]);
   if (!host) return;
-  const top = host.querySelector(".ei-table-wrap")?.scrollTop || 0; // appends never jump the scroll position
+  const sc = salesScroller();
+  const top = sc?.scrollTop || 0; // appends and re-renders never jump the scroll position
   host.innerHTML = r[1](SX.res[slot]);
   applyRecordCards(host);
+  paintLines(host);
+  if (SX.view === "health") renderHealthStatus();
+  if (sc) sc.scrollTop = top;
   const wrap = host.querySelector(".ei-table-wrap");
-  if (wrap) wrap.scrollTop = top;
-  if (SX.more[slot] && wrap) armMore(wrap, slot, () => sxLoadMore(slot)); else disposeMore(slot);
+  if (SX.more[slot] && wrap) armMore(wrap, slot, () => sxLoadMore(slot), sc); else disposeMore(slot);
 }
 
-// ---- interaction ---------------------------------------------------------------------------------------------------
-const debouncedSalesHistSearch = debounce((v) => { const n = String(v || "").trim(); if (n === SX.hist.search) return; SX.hist.search = n; SX.hist.page = 1; sxFetch("hist"); }, 250);
-const debouncedSalesExcSearch = debounce((v) => { const n = String(v || "").trim(); if (n === SX.exc.search) return; SX.exc.search = n; SX.exc.page = 1; sxFetch("exc"); }, 250);
+// ---- navigation ------------------------------------------------------------------------------------------------------------------
+function setSalesNavOpen(open, { restoreFocus = false } = {}) {
+  SX.navOpen = !!open;
+  const sheet = $("salesNavSheet");
+  const btn = $("salesNavBtn");
+  if (!sheet || !btn) return;
+  if (SX.navOpen) { if (SX.filtersOpen) setSalesFiltersOpen(false); if (SX.sortOpen) setSalesSortOpen(false); }
+  sheet.hidden = !SX.navOpen;
+  btn.setAttribute("aria-expanded", String(SX.navOpen));
+  const bd = $("salesBackdrop");
+  if (bd) bd.hidden = !(SX.navOpen && isPhoneFilters());
+  document.body.classList.toggle("ei-sheet-lock", (SX.navOpen || SX.filtersOpen || SX.sortOpen) && isPhoneFilters());
+  if (SX.navOpen) $(`salesOpt-${SX.view}`)?.focus?.({ preventScroll: true });
+  else if (restoreFocus) btn.focus();
+}
+
+const salesScrollTop = () => salesScroller()?.scrollTop || 0;
+function selectSalesView(id, { push = true, section = null } = {}) {
+  if (!salesViews().some((v) => v.id === id)) return Promise.resolve();
+  if (section && id === "health") SX.health.open[section] = true;
+  const changed = id !== SX.view;
+  const focusTab = changed && document.activeElement?.closest?.("#salesTabs");
+  const focusSel = changed && document.activeElement?.closest?.("#salesSel");
+  if (changed) {
+    SX.scroll[SX.view] = salesScrollTop();
+    SX.view = id;
+    SX.filtersOpen = false; SX.sortOpen = false; SX.navOpen = false;
+    document.body.classList.remove("ei-sheet-lock");
+    cancelPendingSearches();
+    closeRecordDetails({ restoreFocus: false });
+    renderSalesNav();
+    renderSalesFilters();
+    renderSalesScope();
+    renderSalesViewShell();
+    if (focusTab) $(`salesTab-${id}`)?.focus?.({ preventScroll: true });
+    else if (focusSel) $("salesNavBtn")?.focus?.({ preventScroll: true });
+    const bd = $("salesBackdrop");
+    if (bd) bd.hidden = true;
+  } else if (section && id === "health") renderSalesViewShell();
+  salesWriteHash({ push: push && changed });
+  const p = sxEnsureView();
+  if (changed) {
+    const top = SX.scroll[id] || 0;
+    Promise.resolve(p).then(() => { const sc = salesScroller(); if (sc) sc.scrollTop = top; });
+  }
+  return p;
+}
+
+function toggleHealthSection(id) {
+  const open = !SX.health.open[id];
+  SX.health.open[id] = open;
+  $(`salesSec-${id}`)?.querySelector("[data-sx-sec]")?.setAttribute("aria-expanded", String(open));
+  const body = $(`salesSecBody-${id}`);
+  if (body) body.hidden = !open;
+  if (open) sxEnsureView(); // lazy: the facility contract is only requested once its section is opened
+}
+
+function handleSalesKey(ev) {
+  const t = ev.target;
+  if (t.closest?.("#salesTabs")) {
+    const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
+    if (!keys.includes(ev.key)) return false;
+    const tabs = [...$("salesTabs").querySelectorAll(".sx-tab")];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return false;
+    ev.preventDefault();
+    const next = ev.key === "Home" ? 0 : ev.key === "End" ? tabs.length - 1 : (i + (ev.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    tabs.forEach((b, k) => b.setAttribute("tabindex", k === next ? "0" : "-1"));
+    tabs[next].focus();
+    return true;
+  }
+  if (t.id === "salesNavBtn" && (ev.key === "ArrowDown" || ev.key === "ArrowUp")) { ev.preventDefault(); setSalesNavOpen(true); return true; }
+  if (t.closest?.("#salesNavList")) {
+    const opts = [...$("salesNavList").querySelectorAll(".sx-opt")];
+    const i = opts.indexOf(document.activeElement);
+    if (ev.key === "Tab") { ev.preventDefault(); setSalesNavOpen(false, { restoreFocus: true }); return true; }
+    if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); setSalesNavOpen(false, { restoreFocus: true }); return true; }
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      const id = document.activeElement?.getAttribute?.("data-sales-opt");
+      setSalesNavOpen(false, { restoreFocus: true });
+      if (id) selectSalesView(id);
+      return true;
+    }
+    let next = -1;
+    if (ev.key === "ArrowDown") next = (i + 1) % opts.length;
+    else if (ev.key === "ArrowUp") next = (i - 1 + opts.length) % opts.length;
+    else if (ev.key === "Home") next = 0;
+    else if (ev.key === "End") next = opts.length - 1;
+    else if (ev.key.length === 1 && /\S/.test(ev.key)) {
+      const c = ev.key.toLowerCase();
+      const start = i + 1;
+      next = [...opts.slice(start), ...opts.slice(0, start)].findIndex((o) => o.textContent.trim().toLowerCase().startsWith(c));
+      next = next < 0 ? -1 : (start + next) % opts.length;
+    }
+    if (next >= 0) { ev.preventDefault(); opts[next].focus(); return true; }
+  }
+  return false;
+}
+
+// ---- details dialog (the existing in-page record dialog) ------------------------------------------------------------------------------
+function openSalesDetail(trigger, title, pairs) {
+  const overlay = recOverlay();
+  overlay.querySelector("#eiRecTitle").textContent = title;
+  overlay.querySelector("#eiRecBody").innerHTML = pairs.map(([k, v]) => `<div class="ei-rec-row"><dt>${escapeHtml(k)}</dt><dd>${v}</dd></div>`).join("");
+  overlay.hidden = false;
+  document.body.classList.add("ei-sheet-open");
+  REC_OPEN = { overlay, trigger, list: null, index: -1, pushed: false };
+  try { history.pushState({ eiRec: 1 }, ""); REC_OPEN.pushed = true; } catch { /* history unavailable */ }
+  overlay.querySelector("[data-rec-close]").focus();
+}
+function openRowDetail(btn) {
+  const tr = btn.closest("tr");
+  const table = tr?.closest("table");
+  if (!tr || !table) return;
+  const heads = [...table.tHead.rows[0].cells];
+  const pairs = [];
+  [...tr.cells].forEach((td, i) => {
+    if (td.classList.contains("ei-det-cell")) return;
+    const c = td.cloneNode(true);
+    c.querySelectorAll(".ei-dbar").forEach((e) => e.remove());
+    pairs.push([heads[i]?.textContent.trim() || "", c.innerHTML]);
+  });
+  openSalesDetail(btn, flat(tr.cells[0].textContent) || "Details", pairs.filter(([k]) => k));
+}
+
+// ---- export (loaded rows only; the scope is stated in the file and on screen) ------------------------------------------------------------
+function downloadCsv(name, csv) {
+  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function salesExportFilters() {
+  const dims = SX.res.dims.status === "ok" ? SX.res.dims.data : null;
+  const name = (rows, id) => { const r = (rows || []).find((x) => String(x.id) === String(id)); return r && (r.name || r.code) ? r.name || r.code : `#${id}`; };
+  return [
+    SX.region && `Region: ${name(dims?.regions, SX.region)}`,
+    SX.godown && `Godown: ${name(dims?.godowns, SX.godown)}`,
+    ...hierarchyLabels(dims, SX.hier),
+    SX.activeOnly && "Active SKUs only (current master)",
+    SX.hist.product && `Product #${SX.hist.product}`,
+    SX.hist.sku && `SKU #${SX.hist.sku}`,
+  ].filter(Boolean);
+}
+function exportStatus(rows, total) {
+  const el = $("salesExportStatus") || $("salesNotice");
+  const text = rows >= total
+    ? `Exported all ${formatIntegerIN(rows)} rows that match the current scope.`
+    : `Exported the ${formatIntegerIN(rows)} rows loaded so far, out of ${formatIntegerIN(total)}. The other rows are not in this file; keep scrolling to load them before exporting again.`;
+  if (el && el.id === "salesExportStatus") el.textContent = text;
+  else if (el) { const p = document.createElement("p"); p.className = "ei-note"; p.setAttribute("role", "status"); p.textContent = text; el.appendChild(p); }
+}
+function exportSalesPage(kind) {
+  if (kind === "prod") {
+    const L = LISTS.sales;
+    const rows = L.st.rows;
+    if (!rows.length) return;
+    const cols = [
+      { label: "Product", get: (r) => r.product_name }, { label: "SKUs", get: (r) => r.sku_count }, { label: "MTD billed sales", get: (r) => (hasValue(r.sales_value) ? r.sales_value : "Not reported") },
+      { label: "MTD actual units", get: (r) => (hasValue(r.sales_units) ? r.sales_units : "Not reported") }, { label: "MTD billed units", get: (r) => (hasValue(r.billed_units) ? r.billed_units : "Not reported") },
+      { label: "Latest day sales", get: (r) => (hasValue(r.latest_day_sales_value) ? r.latest_day_sales_value : "No sales") }, { label: "Latest day units", get: (r) => (hasValue(r.latest_day_sales_units) ? r.latest_day_sales_units : "No sales") },
+      { label: "Avg per product sales day", get: (r) => (hasValue(r.average_daily_sales_value) ? r.average_daily_sales_value : "Not reported") },
+    ];
+    const total = Number(rows[0]?.total_rows) || rows.length;
+    const filters = L.st.search ? [`Search: ${L.st.search}`] : [];
+    const scope = exportLoadedScopeLine({ title: "sales products, month to date (whole business; filters do not apply)", rowsLoaded: rows.length, total, anchor: rows[0]?.report_date, filters, note: "latest mapped day" });
+    downloadCsv("executive-intelligence-sales-products-loaded-rows.csv", buildPageCsv(cols, rows, scope));
+    exportStatus(rows.length, total);
+    return;
+  }
+  if (kind === "cov") {
+    const d = SX.res.cov.data;
+    const rows = Array.isArray(d?.days) ? d.days : [];
+    if (SX.res.cov.status !== "ok" || !rows.length) return;
+    const cols = [
+      { label: "Date", get: (r) => r.transaction_date }, { label: "Raw rows", get: (r) => r.raw_rows }, { label: "Mapped rows", get: (r) => r.mapped_rows }, { label: "Source keys", get: (r) => r.distinct_source_keys },
+      { label: "Missing amounts", get: (r) => r.missing_amount_rows }, { label: "Last ETL job", get: (r) => r.latest_job_status || "No job recorded" }, { label: "Job finished", get: (r) => r.latest_job_finished_at || "" }, { label: "State", get: (r) => covText(r.state) },
+    ];
+    const scope = exportLoadedScopeLine({ title: "sales daily coverage", rowsLoaded: rows.length, total: rows.length, anchor: d.latest_mapped_date, filters: SX.anchor ? [`As of ${SX.anchor}`] : [], note: "state is as reported by the server; not a completeness certificate" });
+    downloadCsv("executive-intelligence-sales-coverage-loaded-rows.csv", buildPageCsv(cols, rows, scope));
+    exportStatus(rows.length, rows.length);
+    return;
+  }
+  const slot = kind === "exc" ? "exc" : kind === "terr" ? "terr" : "hist";
+  const d = SX.res[slot].data;
+  const rows = Array.isArray(d?.rows) ? d.rows : [];
+  if (SX.res[slot].status !== "ok" || !rows.length) return;
+  const st = slot === "exc" ? SX.exc : slot === "terr" ? SX.terr : SX.hist;
+  const filters = salesExportFilters();
+  if (st.search) filters.push(`Search: ${st.search}`);
+  if (slot !== "exc") {
+    const group = historyGroupArg(st.dim, st.layout);
+    const cols = slot === "hist" ? historyColumns() : historyColumns().map((c, i) => (i === 0 ? { ...c, label: st.dim === "region" ? "Region" : "Selling godown" } : c));
+    const monthly = isMonthGrouping(group);
+    const useCols = slot === "terr" && !monthly ? cols.filter((c) => c.label !== "Month") : cols;
+    const scope = exportLoadedScopeLine({ title: slot === "terr" ? "sales by territory (selling godown basis)" : "sales history", rowsLoaded: rows.length, total: d.total, anchor: d.anchor, filters, note: `grouped by ${group}; ${st.months} months; order ${st.sort}` });
+    downloadCsv(`executive-intelligence-sales-${slot === "terr" ? "territory" : "history"}-loaded-rows.csv`, buildPageCsv(useCols, rows, scope));
+    exportStatus(rows.length, Number(d.total) || rows.length);
+    return;
+  }
+  const cols = [
+    { label: "Product", get: (r) => r.product_name }, { label: "SKU", get: (r) => r.sku_id }, { label: "Pack", get: (r) => [r.pack_size, r.uom].filter((v) => v != null && v !== "").join(" ") },
+    { label: "Eligibility now", get: (r) => labelOf(ELIGIBILITY_LABELS, r.eligibility) }, { label: "Activity this month", get: (r) => labelOf(ACTIVITY_LABELS, r.activity_state) },
+    { label: "Net billed", get: (r) => (hasValue(r.net_billed) ? r.net_billed : "No rows") }, { label: "Sales rows", get: (r) => (hasValue(r.positive_rows) ? r.positive_rows : "No rows") },
+    { label: "Return rows", get: (r) => (hasValue(r.return_rows) ? r.return_rows : "No rows") }, { label: "Rows missing a measure", get: (r) => (hasValue(r.missing_rows) ? r.missing_rows : "No rows") },
+  ];
+  const scope = exportLoadedScopeLine({ title: "sales exceptions", rowsLoaded: rows.length, total: d.total, anchor: d.anchor, filters, note: "eligibility from the current SKU master" });
+  downloadCsv(`executive-intelligence-sales-exceptions-loaded-rows.csv`, buildPageCsv(cols, rows, scope));
+  exportStatus(rows.length, Number(d.total) || rows.length);
+}
+
+// ---- interaction ---------------------------------------------------------------------------------------------------------------------------
+const debouncedSalesHistSearch = debounce((v) => { const n = String(v || "").trim(); if (n === SX.hist.search) return; SX.hist.search = n; sxFetch("hist"); }, 250);
+const debouncedSalesTerrSearch = debounce((v) => { const n = String(v || "").trim(); if (n === SX.terr.search) return; SX.terr.search = n; sxFetch("terr"); }, 250);
+const debouncedSalesExcSearch = debounce((v) => { const n = String(v || "").trim(); if (n === SX.exc.search) return; SX.exc.search = n; sxFetch("exc"); }, 250);
 
 function salesFilterChanged() {
-  SX.hist.page = 1; SX.exc.page = 1;
   sxInvalidateFilterDependents();
   renderSalesFilters();
+  renderSalesScope();
   renderSalesViewShell();
   sxEnsureView();
 }
-
+function clearSalesFilter(key) {
+  if (key === "all") {
+    Object.assign(SX, { anchor: "", region: "", godown: "", activeOnly: false, notice: "", hier: emptyHierarchy() });
+    SX.hist.product = ""; SX.hist.sku = "";
+  } else if (key === "anchor") SX.anchor = "";
+  else if (key === "region") SX.region = "";
+  else if (key === "godown") SX.godown = "";
+  else if (key === "active") SX.activeOnly = false;
+  else if (key === "item") SX.hist.product = "";
+  else if (key === "item-sku") SX.hist.sku = "";
+  else if (key.startsWith("hier:")) {
+    const k = key.slice(5);
+    const r = reconcileHierarchy(SX.res.dims.status === "ok" ? SX.res.dims.data : null, { ...SX.hier, [k]: "" }, k);
+    SX.hier = r.sel;
+  }
+  SX.notice = "";
+  salesFilterChanged();
+}
+function setHistState(st, patch) {
+  Object.assign(st, patch);
+  st.layout = normalizeLayout(st.dim, st.layout);
+}
 function handleSalesChange(ev) {
   const id = ev.target?.id;
   if (id === "salesAnchor") {
@@ -2826,86 +3381,54 @@ function handleSalesChange(ev) {
   else if (id === "salesActive") SX.activeOnly = !!ev.target.checked;
   else if (id === "salesFacMonths") { SX.facMonths = Math.min(12, Math.max(1, Number(ev.target.value) || 1)); return void sxFetch("fac"); }
   else if (id && id.startsWith("salesHier-")) {
-    // Cascading hierarchy: a choice clears every level below it, then pagination resets with the refreshed request.
+    // Cascading hierarchy: a choice clears every level below it, then the request is refreshed.
     const key = id.slice("salesHier-".length);
     if (!HIERARCHY_LEVELS.some((l) => l.key === key)) return;
     const next = { ...SX.hier, [key]: ev.target.value };
     const r = reconcileHierarchy(SX.res.dims.status === "ok" ? SX.res.dims.data : null, next, key);
     SX.hier = r.sel;
     SX.notice = r.cleared.length ? `${r.cleared.map((k) => HIERARCHY_LEVELS.find((l) => l.key === k).label).join(", ")} cleared because the level above changed.` : "";
-  }
-  else if (id === "salesHistGroup") { SX.hist.group = ev.target.value; SX.hist.page = 1; if (!isMonthGrouping(SX.hist.group)) SX.hist.grid = false; return void sxFetch("hist"); }
-  else if (id === "salesHistMonths") { SX.hist.months = Number(ev.target.value) || 12; SX.hist.page = 1; return void sxFetch("hist"); }
+  } else if (id === "salesHistDim" || id === "salesTerrDim") { const st = id === "salesHistDim" ? SX.hist : SX.terr; setHistState(st, { dim: ev.target.value, layout: st.layout }); const slot = st === SX.hist ? "hist" : "terr"; renderSalesViewShell(); return void sxFetch(slot); }
+  else if (id === "salesHistMonths" || id === "salesTerrMonths") { const st = id === "salesHistMonths" ? SX.hist : SX.terr; st.months = Math.min(12, Math.max(1, Number(ev.target.value) || (st === SX.hist ? 12 : 3))); return void sxFetch(st === SX.hist ? "hist" : "terr"); }
+  else if (id === "salesHistLayout" || id === "salesTerrLayout") { const st = id === "salesHistLayout" ? SX.hist : SX.terr; setHistState(st, { layout: ev.target.value }); return void sxFetch(st === SX.hist ? "hist" : "terr"); }
   else return;
   salesFilterChanged();
-}
-function renderSalesHistControls() { const h = $("salesHistControls"); if (h) h.innerHTML = historyControlsHtml(); renderSalesSort(); }
-
-function downloadCsv(name, csv) {
-  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-// Bounded export: only the page currently returned, with a scope line that states the filters, the total and has_more.
-function salesExportFilters() {
-  const dims = SX.res.dims.status === "ok" ? SX.res.dims.data : null;
-  const name = (rows, id) => { const r = (rows || []).find((x) => String(x.id) === String(id)); return r && (r.name || r.code) ? r.name || r.code : `#${id}`; };
-  return [
-    SX.region && `Region: ${name(dims?.regions, SX.region)}`,
-    SX.godown && `Godown: ${name(dims?.godowns, SX.godown)}`,
-    ...hierarchyLabels(dims, SX.hier),
-    SX.activeOnly && "Active SKUs only (current master)",
-    SX.hist.product && `Product #${SX.hist.product}`,
-    SX.hist.sku && `SKU #${SX.hist.sku}`,
-  ].filter(Boolean);
-}
-function exportSalesPage(kind) {
-  const slot = kind === "exc" ? "exc" : "hist";
-  const d = SX.res[slot].data;
-  const rows = Array.isArray(d?.rows) ? d.rows : [];
-  if (SX.res[slot].status !== "ok" || !rows.length) return;
-  const st = slot === "exc" ? SX.exc : SX.hist;
-  const filters = salesExportFilters();
-  if (st.search) filters.push(`Search: ${st.search}`);
-  if (slot === "hist") {
-    const scope = exportLoadedScopeLine({ title: "sales history", rowsLoaded: rows.length, total: d.total, anchor: d.anchor, filters, note: `grouped by ${SX.hist.group}; ${SX.hist.months} months; order ${SX.hist.sort}` });
-    downloadCsv(`executive-intelligence-sales-history-loaded-rows.csv`, buildPageCsv(historyColumns(), rows, scope));
-    return;
-  }
-  const cols = [
-    { label: "Product", get: (r) => r.product_name }, { label: "SKU", get: (r) => r.sku_id }, { label: "Pack", get: (r) => [r.pack_size, r.uom].filter((v) => v != null && v !== "").join(" ") },
-    { label: "Eligibility now", get: (r) => labelOf(ELIGIBILITY_LABELS, r.eligibility) }, { label: "Activity this month", get: (r) => labelOf(ACTIVITY_LABELS, r.activity_state) },
-    { label: "Net billed", get: (r) => (hasValue(r.net_billed) ? r.net_billed : "No rows") }, { label: "Sales rows", get: (r) => (hasValue(r.positive_rows) ? r.positive_rows : "No rows") },
-    { label: "Return rows", get: (r) => (hasValue(r.return_rows) ? r.return_rows : "No rows") }, { label: "Rows missing a measure", get: (r) => (hasValue(r.missing_rows) ? r.missing_rows : "No rows") },
-  ];
-  const scope = exportLoadedScopeLine({ title: "sales exceptions", rowsLoaded: rows.length, total: d.total, anchor: d.anchor, filters, note: "eligibility from the current SKU master" });
-  downloadCsv(`executive-intelligence-sales-exceptions-loaded-rows.csv`, buildPageCsv(cols, rows, scope));
 }
 
 function handleSalesClick(ev) {
   const t = ev.target;
   const view = t.closest("[data-sales-view]");
   if (view) { selectSalesView(view.getAttribute("data-sales-view")); return true; }
+  if (t.closest("#salesNavBtn")) { setSalesNavOpen(!SX.navOpen); return true; }
+  if (t.closest("#salesNavClose") || t.id === "salesBackdrop") { setSalesNavOpen(false, { restoreFocus: true }); return true; }
+  const opt = t.closest("[data-sales-opt]");
+  if (opt) { const id = opt.getAttribute("data-sales-opt"); setSalesNavOpen(false, { restoreFocus: true }); selectSalesView(id); return true; }
+  const sec = t.closest("[data-sx-sec]");
+  if (sec) { toggleHealthSection(sec.getAttribute("data-sx-sec")); return true; }
+  const clr = t.closest("[data-sx-clear]");
+  if (clr) { clearSalesFilter(clr.getAttribute("data-sx-clear")); return true; }
+  const det = t.closest("[data-sx-detail]");
+  if (det) {
+    const [slot, i] = det.getAttribute("data-sx-detail").split(":");
+    const d = SX.res[slot]?.data;
+    const p = slot === "cmp" ? d?.periods?.[Number(i)] : null;
+    if (p) openSalesDetail(det, periodLabel[p.label] || "Period", periodPairs(p, d).map(([k, v]) => [k, escapeHtml(v)]));
+    return true;
+  }
+  if (t.closest("[data-sx-rowdet]")) { openRowDetail(t.closest("[data-sx-rowdet]")); return true; }
   const retry = t.closest("[data-sales-retry]");
-  if (retry) { sxFetch(retry.getAttribute("data-sales-retry")); if (retry.getAttribute("data-sales-retry") === "dims") renderSalesFilters(); return true; }
-  if (t.closest("[data-hist-grid]")) { SX.hist.grid = !SX.hist.grid; renderSalesResults("hist"); return true; }
+  if (retry) { sxFetch(retry.getAttribute("data-sales-retry")); return true; }
+  const terr = t.closest("[data-terr-drill]");
+  if (terr) { SX.region = terr.getAttribute("data-terr-drill"); SX.godown = ""; setHistState(SX.terr, { dim: "godown" }); SX.notice = ""; closeRecordDetails({ restoreFocus: false }); salesFilterChanged(); return true; }
   const drill = t.closest("[data-hist-drill]");
-  if (drill) { SX.hist.product = drill.getAttribute("data-hist-drill"); SX.hist.group = "sku"; SX.hist.page = 1; renderSalesHistControls(); salesFilterChanged(); return true; }
-  if (t.closest("[data-sales-clear-item]")) { SX.hist.product = ""; SX.hist.sku = ""; SX.hist.page = 1; salesFilterChanged(); return true; }
+  if (drill) { SX.hist.product = drill.getAttribute("data-hist-drill"); setHistState(SX.hist, { dim: "sku", layout: "ranked" }); salesFilterChanged(); return true; }
   if (t.closest("#salesFilterToggle")) { setSalesFiltersOpen(!SX.filtersOpen); return true; }
   if (t.closest("#salesFilterClose") || t.closest("#salesFilterDone")) { setSalesFiltersOpen(false, { restoreFocus: true }); return true; }
   if (t.closest("#salesSortBtn")) { setSalesSortOpen(!SX.sortOpen); return true; }
   if (t.closest("#salesSortClose")) { setSalesSortOpen(false, { restoreFocus: true }); return true; }
-  if (t.closest("#salesFilterReset")) { Object.assign(SX, { anchor: "", region: "", godown: "", activeOnly: false, notice: "", hier: emptyHierarchy() }); SX.hist.product = ""; SX.hist.sku = ""; renderSalesHistControls(); salesFilterChanged(); return true; }
+  if (t.closest("#salesFilterReset")) { clearSalesFilter("all"); return true; }
   const exp = t.closest("[data-sales-export]");
-  if (exp) {
-    exportSalesPage(exp.getAttribute("data-sales-export"));
-    return true;
-  }
+  if (exp) { exportSalesPage(exp.getAttribute("data-sales-export")); return true; }
   return false;
 }
 
@@ -3719,17 +4242,23 @@ function wireEvents() {
     KYC_HASH = "";
     kycDialog?.close();
     const next = lensFromHash(hash);
+    if (next === "sales" && ACTIVE_TAB === "sales") {
+      const r = salesRoute(hash);
+      if (r?.view) selectSalesView(r.view, { push: false, section: r.section });
+      return;
+    }
     if (next !== ACTIVE_TAB && visibleLenses().some((l) => l.id === next)) selectTab(next);
     else if (next !== ACTIVE_TAB) renderDetailTabs();
   });
   tabPanel?.addEventListener("change", (ev) => {
-    if (ACTIVE_TAB === "sales" && /^sales(Anchor|Region|Godown|Active|FacMonths|Hier-(category|subcategory|group|subgroup)|Hist(Group|Months))$/.test(ev.target?.id || "")) {
+    if (ACTIVE_TAB === "sales" && /^sales(Anchor|Region|Godown|Active|FacMonths|Hier-(category|subcategory|group|subgroup)|Hist(Dim|Months|Layout)|Terr(Dim|Months|Layout))$/.test(ev.target?.id || "")) {
       handleSalesChange(ev);
       return;
     }
     if (ACTIVE_TAB === "sales" && ev.target?.name === "salesSort") {
       const v = ev.target.value;
-      if (HISTORY_SORTS.some((o) => o.value === v) && v !== SX.hist.sort) { SX.hist.sort = v; SX.hist.page = 1; sxFetch("hist"); }
+      const owner = SX_SORT_OWNER();
+      if (HISTORY_SORTS.some((o) => o.value === v) && v !== owner.sort) { owner.sort = v; sxFetch(owner === SX.terr ? "terr" : "hist"); }
       setSalesSortOpen(false, { restoreFocus: true });
       return;
     }
@@ -3808,8 +4337,10 @@ function wireEvents() {
       default:
     }
   });
+  tabPanel?.addEventListener("keydown", (ev) => { if (ACTIVE_TAB === "sales") handleSalesKey(ev); });
   tabPanel?.addEventListener("input", (ev) => {
     if (ev.target?.id === "salesHistSearch") return debouncedSalesHistSearch(ev.target.value);
+    if (ev.target?.id === "salesTerrSearch") return debouncedSalesTerrSearch(ev.target.value);
     if (ev.target?.id === "salesExcSearch") return debouncedSalesExcSearch(ev.target.value);
     const m = /^(finance|sales|inventory|fg)Search$/.exec(ev.target?.id || "");
     if (!m) return;
@@ -3850,6 +4381,7 @@ function wireEvents() {
     // Sales filter and sort popovers: an outside click closes them (the phone sheets cover the page, so this only matters on desktop).
     // composedPath() is captured at dispatch, so a control that re-rendered itself while handling this click still counts as inside.
     const path = ev.composedPath ? ev.composedPath() : [];
+    if (SX.navOpen && !path.includes($("salesSel"))) setSalesNavOpen(false);
     if (SX.filtersOpen && !path.includes($("salesFilters"))) setSalesFiltersOpen(false);
     if (SX.sortOpen && !path.includes($("salesSortHost"))) setSalesSortOpen(false);
   });
@@ -3871,6 +4403,7 @@ function wireEvents() {
         trapTab(financeModalOverlay, ev);
         return;
       }
+      if (SX.navOpen && $("salesNavSheet") && isPhoneFilters()) { trapTab($("salesNavSheet"), ev); return; }
       if (SX.filtersOpen && $("salesFilterFields") && isPhoneFilters()) { trapTab($("salesFilterFields"), ev); return; }
       if (SX.sortOpen && $("salesSortPanel") && isPhoneFilters()) { trapTab($("salesSortPanel"), ev); return; }
       const open = openFilterDrawerList();
@@ -3886,6 +4419,7 @@ function wireEvents() {
       closeFinanceModal();
       return;
     }
+    if (SX.navOpen) { setSalesNavOpen(false, { restoreFocus: true }); return; }
     if (SX.sortOpen) { setSalesSortOpen(false, { restoreFocus: true }); return; }
     if (SX.filtersOpen) {
       setSalesFiltersOpen(false, { restoreFocus: true });
@@ -3905,7 +4439,7 @@ function wireEvents() {
   window.addEventListener("resize", closeKpiPopover);
   window.addEventListener("resize", positionFreshPanel);
   window.addEventListener("scroll", (ev) => { if (FRESH_PANEL && !FRESH_PANEL.contains(ev.target)) closeFreshPanel(); }, { passive: true, capture: true });
-  window.addEventListener("resize", () => document.body.classList.toggle("ei-sheet-lock", (SX.filtersOpen || SX.sortOpen) && isPhoneFilters()));
+  window.addEventListener("resize", () => document.body.classList.toggle("ei-sheet-lock", (SX.filtersOpen || SX.sortOpen || SX.navOpen) && isPhoneFilters()));
   window.addEventListener("scroll", closeKpiPopover, { passive: true });
   setInterval(updateFreshnessIndicator, 60000);
 }
@@ -3925,6 +4459,7 @@ function debounce(fn, wait) {
 function cancelPendingSearches() {
   Object.values(DEBOUNCED_SEARCH).forEach((d) => d.cancel());
   debouncedSalesHistSearch.cancel();
+  debouncedSalesTerrSearch.cancel();
   debouncedSalesExcSearch.cancel();
 }
 

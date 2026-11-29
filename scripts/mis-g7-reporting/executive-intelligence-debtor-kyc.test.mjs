@@ -56,7 +56,7 @@ test("bill export restarts mixed snapshots and rejects duplicate IDs", async () 
 
 test("PWA serves new exact asset versions with old cache present", async () => {
   const page = "/shared/executive-mis-dashboard.html";
-  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-8", "/shared/js/executive-intelligence-model.js?ei-r8=3",
+  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-sales-1", "/shared/js/executive-intelligence-model.js?ei-r8=4",
     "/shared/js/ei-debtor-contract.js?kyc=2", "/shared/js/ei-debtor-workspace.js?kyc=8"];
   const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-7", { value: "previous preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=3", { value: "previous preview" }],
@@ -736,10 +736,10 @@ for (const engine of ["chromium", "webkit"]) {
     await trigger.waitFor();
     await trigger.click();
     await page.getByRole("dialog", { name: "Debtor KYC", exact: true }).locator("tbody tr").first().waitFor();
-    assert.equal(new URL(page.url()).hash, "#sales");
+    assert.equal(new URL(page.url()).hash, "#sales/summary");
     await page.keyboard.press("Escape");
     await page.locator(".ei-kyc-workspace").waitFor({ state: "detached" });
-    assert.equal(new URL(page.url()).hash, "#sales");
+    assert.equal(new URL(page.url()).hash, "#sales/summary");
     assert.equal(await page.evaluate(() => document.activeElement.id), "openDebtorKyc");
     const denied = await scenario(t, "unauthorized", "finance", 1440, engine);
     assert.equal(await denied.page.locator("#openDebtorKyc").isVisible(), false);

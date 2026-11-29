@@ -165,6 +165,7 @@ export function startServer({ port = 0, fixture } = {}) {
 export async function openDashboard(browser, base, { width = 1280, height = 800, permission = "granted", init, noWait = false, lens = "finance", deviceScaleFactor = 1, hasTouch = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor, hasTouch, timezoneId: "UTC" }); // fixed zone: formatted timestamps do not depend on the machine running the test
   const page = await context.newPage();
+  if (process.env.EI_TEST_TIMEOUT) page.setDefaultTimeout(Number(process.env.EI_TEST_TIMEOUT)); // local fast-fail only; CI keeps Playwright's default
   const consoleErrors = [];
   page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
   page.on("pageerror", (e) => consoleErrors.push("pageerror: " + e.message));
@@ -183,3 +184,17 @@ export async function openDashboard(browser, base, { width = 1280, height = 800,
 
 export const calls = (page, name) => page.evaluate((n) => window.__mis.calls.filter((c) => !n || c.name === n).map((c) => ({ name: c.name, args: c.args, chain: c.chain })), name);
 export const setHandler = (page, name, fn) => page.evaluate(([n, src]) => { window.__mis.handlers[n] = (0, eval)("(" + src + ")"); }, [name, fn.toString()]);
+
+// Sales Performance R8: choose a view the way the width allows (segmented tab, or the selector and its list sheet on narrow screens).
+// Legacy ids still work: overview -> summary, mtd -> products, facility/coverage -> Data Health (and open that section).
+const SALES_LEGACY = { overview: "summary", mtd: "products", facility: "health", coverage: "health" };
+export async function salesView(page, id) {
+  const target = SALES_LEGACY[id] || id;
+  if (await page.evaluate(() => matchMedia("(max-width: 700px)").matches)) { await page.click("#salesNavBtn"); await page.click(`[data-sales-opt="${target}"]`); }
+  else await page.click(`[data-sales-view="${target}"]`);
+  if (id === "facility" || id === "coverage") {
+    const sec = id === "facility" ? "facility" : "coverage";
+    await page.waitForSelector(`[data-sx-sec="${sec}"]`);
+    if ((await page.getAttribute(`[data-sx-sec="${sec}"]`, "aria-expanded")) !== "true") await page.click(`[data-sx-sec="${sec}"]`);
+  }
+}

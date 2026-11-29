@@ -8,6 +8,10 @@ Planning package for the whole Sales Performance lens and its six existing sub-l
 
 ---
 
+> **Owner decisions recorded 29 November 2026 (they override anything below that conflicts).** O-1 approved: the six-view arrangement. O-2 approved: Facility reconciliation and Coverage & refresh combine into Data Health. O-3 approved: narrow-screen selector with an accessible list sheet. **O-6 decided differently from the recommendation: the monthly line chart is retained and refined, not replaced by columns** (§6.6 below describes the superseded column proposal; the implemented chart is a refined line, see `SALES_PERFORMANCE_R8_IMPLEMENTATION_20261129.md`). Phases 1–3 are implemented in one package; Phases 4–5 stay with the server work.
+
+---
+
 ## 1. Summary and recommendation
 
 **What the owner values stays.** Every figure, caveat and drill-down in the six sub-lenses has a named destination in §4.3. Missing-data-is-not-zero, not-certified wording, sales-only isolation and bounded exports are preserved as rules, not decoration.

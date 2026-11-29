@@ -2,8 +2,32 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync } from "node:fs";
-import { openDashboard, startServer } from "../mis-c1/mis-harness.mjs";
+import { openDashboard, startServer, salesView } from "../mis-c1/mis-harness.mjs";
 
+// R8 Sales History line chart (pixel-sized SVG): same overflow guarantees as the shared chart, plus nothing outside the plot.
+async function lcFits(figure) {
+  const problems = await figure.evaluate((fig) => {
+    const out = [];
+    const box = fig.getBoundingClientRect();
+    const inside = (r, o, what) => { if (r.left < o.left - 1 || r.right > o.right + 1) out.push(`${what}: ${r.left}-${r.right} outside ${o.left}-${o.right}`); };
+    inside(box, fig.parentElement.getBoundingClientRect(), "figure");
+    for (const el of [document.documentElement, document.body, document.getElementById("tabPanel"), fig, ...fig.querySelectorAll(".ei-chart-head, .ei-lc-plot, .ei-lc-legend, .ei-lc-stats, .ei-lc-stats li, .ei-lc-axis, .ei-trend-values")]) {
+      if (el.clientWidth && el.scrollWidth > el.clientWidth + 1) out.push(`scroll width: ${el.className} (${el.scrollWidth} > ${el.clientWidth})`);
+      if (fig.contains(el) && el.getClientRects().length) inside(el.getBoundingClientRect(), box, String(el.className));
+    }
+    const svg = fig.querySelector("svg");
+    const sr = svg.getBoundingClientRect();
+    for (const e of svg.querySelectorAll("circle, text, line")) {
+      const r = e.getBoundingClientRect();
+      if (r.left < sr.left - 0.5 || r.right > sr.right + 0.5 || r.top < sr.top - 0.5 || r.bottom > sr.bottom + 0.5) out.push(`mark outside plot: ${e.tagName}.${e.getAttribute("class")}`);
+    }
+    const labels = [...svg.querySelectorAll(".lc-xl")].map((e) => e.getBoundingClientRect());
+    labels.forEach((l, i) => { if (i && l.left < labels[i - 1].right) out.push("overlapping month labels"); });
+    if (labels.length < 2) out.push("too few month labels");
+    return out;
+  });
+  assert.deepEqual(problems, []);
+}
 const require = createRequire(import.meta.url);
 const widths = [320, 375, 390, 414, 430, 768, 1440];
 const screenshots = process.env.EI_N1_SCREENSHOTS;
@@ -101,12 +125,32 @@ for (const engine of ["chromium", "webkit"]) {
               await locator.screenshot({ path: `${screenshots}/${name}-${width}-${theme}.png` });
             }
           };
-          const chart = page.locator(".ei-trend");
           for (const lens of ["overview", "history"]) {
             if (lens === "history") {
               await selectLens("sales");
-              await page.locator('[data-sales-view="history"]').click();
+              await salesView(page, "history");
+              const lc = page.locator(".ei-lc");
+              await lc.waitFor();
+              await page.waitForSelector(".ei-lc .lc-svg");
+              await lcFits(lc);
+              assert.match(await lc.locator(".ei-asof").innerText(), /To 24 Dec 2026/);
+              assert.equal(await lc.locator("svg [role=img]").count(), 12, "ten valued months plus two gaps");
+              assert.equal(await lc.locator(".lc-gap").count(), 2, "unavailable and missing months are marked gaps");
+              assert.equal(await lc.locator(".lc-pt-part").count(), 1, "the anchor month is a hollow partial point");
+              assert.equal(await lc.locator(".lc-tick").count() >= 3, true, "labelled monetary axis");
+              assert.equal(await lc.locator("path, linearGradient").count(), 0, "no area fill");
+              const labels = await lc.locator(".lc-xl").count();
+              if (width <= 430) assert.ok(labels < 12, "dense axes show fewer labels");
+              if (width === 1440) assert.equal(labels, 12, "wide charts show each month");
+              await capture(lc, lens);
+              await lc.locator("summary").click();
+              const values = lc.locator(".ei-trend-values li");
+              assert.equal(await values.count(), 12);
+              assert.match(await values.first().innerText(), /1,29,87,654\.32/);
+              await lcFits(lc);
+              continue;
             }
+            const chart = page.locator(".ei-trend");
             await chart.waitFor();
             await chartFits(chart);
             assert.match(await chart.locator(".ei-asof").innerText(), /To 24 Dec 2026/);
