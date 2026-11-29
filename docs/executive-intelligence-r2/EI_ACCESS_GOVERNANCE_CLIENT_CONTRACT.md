@@ -57,16 +57,70 @@ Sales-only account with Full Use on the Sales lens and View Only on EI entry.
 }
 ```
 
-Other payload examples are shown as fields with a true permission. Every omitted permission is `{"view":false,"edit":false}`. Controls are in the order `finance_export`, `debtor_lifecycle`, `debtor_balance`.
+<details>
+<summary>Full executive, Finance-only, KYC-only, view-only, module-only and no-access payloads</summary>
 
-| Account | Entry | Lens permissions | Specialized permissions | `allowed_source_sections` | Controls |
-| --- | --- | --- | --- | --- | --- |
-| Full executive with KYC and commercial operator grants | both | all seven both | KYC, lifecycle, master, identity, commercial both. Audit and export view. | `["finance","finished_goods","materials","production","sales"]` | `[true,true,true]` |
-| Finance-only | view | Finance view | none | `["finance"]` | `[false,false,false]` |
-| KYC-only within EI | view | none | KYC both | `[]` | `[false,false,false]` |
-| View-only reviewer | view | Overview, production and alerts view | none | `["production"]` | `[false,false,false]` |
-| Module-only | view | none | none | `[]` | `[false,false,false]` |
-| Signed-in user without EI entry | neither | none | none | `[]` | `[false,false,false]` |
+```json
+{
+  "full_executive": {
+    "entry": {"view":true,"edit":true},
+    "scope": "all",
+    "lenses": {"overview":{"view":true,"edit":true},"materials":{"view":true,"edit":true},"finished_goods":{"view":true,"edit":true},"production":{"view":true,"edit":true},"sales":{"view":true,"edit":true},"finance":{"view":true,"edit":true},"alerts":{"view":true,"edit":true}},
+    "specialized": {"kyc":{"view":true,"edit":true},"commercial":{"view":true,"edit":true},"lifecycle":{"view":true,"edit":true},"master":{"view":true,"edit":true},"identity":{"view":true,"edit":true},"audit":{"view":true,"edit":false},"export":{"view":true,"edit":false}},
+    "allowed_source_sections": ["finance","finished_goods","materials","production","sales"],
+    "controls": {"finance_export":true,"debtor_lifecycle":true,"debtor_balance":true},
+    "alert_handling_supported": false
+  },
+  "finance_only": {
+    "entry": {"view":true,"edit":false},
+    "scope": "all",
+    "lenses": {"overview":{"view":false,"edit":false},"materials":{"view":false,"edit":false},"finished_goods":{"view":false,"edit":false},"production":{"view":false,"edit":false},"sales":{"view":false,"edit":false},"finance":{"view":true,"edit":false},"alerts":{"view":false,"edit":false}},
+    "specialized": {"kyc":{"view":false,"edit":false},"commercial":{"view":false,"edit":false},"lifecycle":{"view":false,"edit":false},"master":{"view":false,"edit":false},"identity":{"view":false,"edit":false},"audit":{"view":false,"edit":false},"export":{"view":false,"edit":false}},
+    "allowed_source_sections": ["finance"],
+    "controls": {"finance_export":false,"debtor_lifecycle":false,"debtor_balance":false},
+    "alert_handling_supported": false
+  },
+  "kyc_only": {
+    "entry": {"view":true,"edit":false},
+    "scope": "all",
+    "lenses": {"overview":{"view":false,"edit":false},"materials":{"view":false,"edit":false},"finished_goods":{"view":false,"edit":false},"production":{"view":false,"edit":false},"sales":{"view":false,"edit":false},"finance":{"view":false,"edit":false},"alerts":{"view":false,"edit":false}},
+    "specialized": {"kyc":{"view":true,"edit":true},"commercial":{"view":false,"edit":false},"lifecycle":{"view":false,"edit":false},"master":{"view":false,"edit":false},"identity":{"view":false,"edit":false},"audit":{"view":false,"edit":false},"export":{"view":false,"edit":false}},
+    "allowed_source_sections": [],
+    "controls": {"finance_export":false,"debtor_lifecycle":false,"debtor_balance":false},
+    "alert_handling_supported": false
+  },
+  "view_only_reviewer": {
+    "entry": {"view":true,"edit":false},
+    "scope": "all",
+    "lenses": {"overview":{"view":true,"edit":false},"materials":{"view":false,"edit":false},"finished_goods":{"view":false,"edit":false},"production":{"view":true,"edit":false},"sales":{"view":false,"edit":false},"finance":{"view":false,"edit":false},"alerts":{"view":true,"edit":false}},
+    "specialized": {"kyc":{"view":false,"edit":false},"commercial":{"view":false,"edit":false},"lifecycle":{"view":false,"edit":false},"master":{"view":false,"edit":false},"identity":{"view":false,"edit":false},"audit":{"view":false,"edit":false},"export":{"view":false,"edit":false}},
+    "allowed_source_sections": ["production"],
+    "controls": {"finance_export":false,"debtor_lifecycle":false,"debtor_balance":false},
+    "alert_handling_supported": false
+  },
+  "module_only": {
+    "entry": {"view":true,"edit":false},
+    "scope": "all",
+    "lenses": {"overview":{"view":false,"edit":false},"materials":{"view":false,"edit":false},"finished_goods":{"view":false,"edit":false},"production":{"view":false,"edit":false},"sales":{"view":false,"edit":false},"finance":{"view":false,"edit":false},"alerts":{"view":false,"edit":false}},
+    "specialized": {"kyc":{"view":false,"edit":false},"commercial":{"view":false,"edit":false},"lifecycle":{"view":false,"edit":false},"master":{"view":false,"edit":false},"identity":{"view":false,"edit":false},"audit":{"view":false,"edit":false},"export":{"view":false,"edit":false}},
+    "allowed_source_sections": [],
+    "controls": {"finance_export":false,"debtor_lifecycle":false,"debtor_balance":false},
+    "alert_handling_supported": false
+  },
+  "no_access": {
+    "entry": {"view":false,"edit":false},
+    "scope": "all",
+    "lenses": {"overview":{"view":false,"edit":false},"materials":{"view":false,"edit":false},"finished_goods":{"view":false,"edit":false},"production":{"view":false,"edit":false},"sales":{"view":false,"edit":false},"finance":{"view":false,"edit":false},"alerts":{"view":false,"edit":false}},
+    "specialized": {"kyc":{"view":false,"edit":false},"commercial":{"view":false,"edit":false},"lifecycle":{"view":false,"edit":false},"master":{"view":false,"edit":false},"identity":{"view":false,"edit":false},"audit":{"view":false,"edit":false},"export":{"view":false,"edit":false}},
+    "allowed_source_sections": [],
+    "controls": {"finance_export":false,"debtor_lifecycle":false,"debtor_balance":false},
+    "alert_handling_supported": false
+  }
+}
+```
+
+</details>
+
 
 ## Reading and rendering
 

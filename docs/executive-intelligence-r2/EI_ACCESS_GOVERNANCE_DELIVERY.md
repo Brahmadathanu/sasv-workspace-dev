@@ -26,3 +26,29 @@ Explicitly review **Lifecycle**, **Master**, **Identity** and **Audit** inherita
 The PostgreSQL replay uses sanitized upstream source rows, captured reporting definitions, registered reporting and KYC migrations, and the captured Admin Console assignment and revocation routines. Production-only historical fingerprint guards were omitted from the synthetic R3/R4 and R6 build. Local tests do not render the new capability-aware UI. That client work and production registration, hosted smoke, cron receipts and live rollback verification remain separate acceptance steps.
 
 The preflight and signed-in staging smoke must verify the operational source allowlists and all scheduled and originating clients. The G7 operational transaction tables retain their existing independent access policies. Some of those policies allow broad authenticated transaction reads, covering source entries from which a separate consumer can derive figures. The EI lens boundary governs EI datasets and the listed shared reporting sources. Any further restriction on transaction visibility must be reviewed against the originating workflow and write policies.
+
+## Local verification receipt
+
+PostgreSQL 17.4 (Debian 17.4-1.pgdg120+2, x86_64) ran in disposable local clusters. Node v24.22.3 ran the Node suites. The migration's LF SHA-256 is `4eaf6a2db072bd3447646365f57ebdb594f50ea2e395c208113fa20964a93475`.
+
+| Verification | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Governance, R3/R4 access and G7 exception reconciliation | 20 | 0 | 0 |
+| Registered KYC and State/sorting, including concurrent writers | 134 assertions | 0 | 0 |
+| Remaining G7, R3/R4 and S7 PostgreSQL suites | 176 | 0 | 43 |
+| PEC purchase allocations PostgreSQL fixture | 109 assertions | 0 | 0 |
+| PEC regression and real SQL export adapter | 83 | 0 | 0 |
+| WP10 database guard, horizon, preview and provenance | 4 files, 148 assertions | 0 | 0 |
+| WP10 client, source guard and Finance ageing | 96 | 0 | 0 |
+| EI reporting and client regression, initial host run | 176 | 10 | 1 |
+| WebKit retry covering all ten initial launch failures | 24 | 0 | 0 |
+
+Of the 43 G7 skips, 41 require the protected production catalog packet and supplement, one requires live definitions and owner authorization, and one marks production-equivalent business-flow self-tests as unavailable. The test substitute for the production valuation data reaches the authorized no-approved-cost branch. The governed stage should exercise the approved-cost result and all originating clients.
+
+The governance harness runs the migration with ROLLBACK before the committed test pass and verifies the canonical lens targets and capability RPC are absent afterwards. A colliding target returns `23505`. An anomalous edit-only legacy entry fails with `23514`. Its two eligible synthetic legacy assignments produced 14 lens assignments and two export views. The synthetic KYC editor received lifecycle, master and identity edits. Both eligible KYC/commercial principals received the audit view.
+
+The negative tests exercise each lens, module-only access, anonymous JWTs, private helper calls, missing source permissions, direct classifications and profiles, raw Finance and stock snapshots, private materializations, ETL logs, alias and master writes, unauthorized lifecycle transitions, stale profile revision, independent commercial and audit access, and verification after Admin Console revocation. Denied set-returning reports and authorized report projections were checked separately. The WP10 source guard pins the three changed server files to their exact blobs and this branch. Its mutation checks reject changed paths, working blobs, other branches and the service worker.
+
+Reproduce the governance replay with `node --test supabase/tests/mis_g7/ei_r3_r4_access_pg.test.mjs scripts/mis-g7-reporting/reconcile.pg.test.mjs` and the legacy KYC/State regression with `bash supabase/tests/mis_g7/debtor_kyc/run.sh`. The G7 run included `supabase/tests/mis_g7/{prod_equivalent,s7}/*.test.mjs`. The PEC export adapter was fed by the existing PostgreSQL fixture and export scripts. All test records used synthetic identities and data.
+
+The initial combined EI run reported ten WebKit launch failures because browser runtime libraries were absent and skipped the PostgreSQL reconciliation test on the browser host. After supplying the libraries in a disposable browser directory, the targeted WebKit retry passed all ten cases, including fourteen nested viewport/theme checks. The skipped SQL reconciliation case passed in the PostgreSQL run above. The broader combined C1/WP10/PEC run yielded 350 passes, five failures and eight skips. Its four missing-PostgreSQL WP10 suites passed in the disposable PostgreSQL run, its pre-commit source-guard failure passed against the committed exact pins, and its eight skipped PEC export parity cases passed with the real fixture export.
