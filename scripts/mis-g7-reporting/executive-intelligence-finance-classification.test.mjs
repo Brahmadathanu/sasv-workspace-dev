@@ -121,6 +121,72 @@ if (playwright) {
     assert.equal((await calls(page, "get_mis_finance_party_page")).at(-1).args.p_partition, "unclassified");
   });
 
+  const drawerValues = async (page) => {
+    await page.locator("#financeFilterBtn").click();
+    const v = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#financeClassFields select")].map((e) => [e.name, e.value + "|" + e.options[e.selectedIndex]?.text + "|" + e.disabled])));
+    await page.keyboard.press("Escape");
+    return v;
+  };
+  const drill = async (page, dim, label) => {
+    await page.locator("#financeClassBtn").click();
+    await page.waitForSelector(".fin-class-row");
+    await page.locator('select[name="classDimension"]').selectOption(dim);
+    await page.waitForFunction((d) => window.__mis.calls.filter((c) => c.name === "ei_finance_classification_breakdown").at(-1).args.p_dimension === d, dim);
+    await page.locator(`.fin-class-row .fin-class-name:text-is("${label}")`).click();
+    await page.waitForSelector("#financePartyTableWrap .finance-table, #financePartyTableWrap .ei-rc");
+  };
+  const ledgerArgs = async (page) => (await calls(page, "get_mis_finance_party_page")).at(-1).args;
+
+  test("District and Area drill-down populate canonical parents; drawer matches the ledger filters; Clear resets", async (t) => {
+    const { page } = await open(t);
+    await toReceivables(page);
+    await drill(page, "area", "Offset area");
+    let a = await ledgerArgs(page);
+    assert.deepEqual([a.p_region_id, a.p_godown_id, a.p_state_id, a.p_district_id, a.p_area_id], [2, 11, 28, 21, 31]);
+    let v = await drawerValues(page);
+    assert.deepEqual(["region_id", "godown_id", "state_id", "district_id", "area_id"].map((k) => v[k]), ["2|Fixture offset region|false", "11|Offset godown|false", "28|Fixture OK state|false", "21|Offset district|false", "31|Offset area|false"]);
+    // The analysis carries the very same selectors.
+    await page.locator("#financeClassBtn").click();
+    await page.waitForSelector(".fin-class-row");
+    const c = await last(page);
+    assert.deepEqual([c.p_region_id, c.p_godown_id, c.p_state_id, c.p_district_id, c.p_area_id], [2, 11, 28, 21, 31]);
+    await page.locator("#financeClassBtn").click();
+    // Clear all resets drawer and ledger.
+    await page.locator("#financeFilterBtn").click();
+    await page.locator('[data-act="finance-clear"]').click();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !("p_region_id" in window.__mis.calls.filter((c) => c.name === "get_mis_finance_party_page").at(-1).args));
+    assert.equal(await page.locator("#financeFilterBtn .finance-filter-badge").innerText(), "1", "only the default group filter remains");
+    // District drill (Kerala, IK) gives Region, Godown, State, District.
+    await toReceivables(page);
+    await drill(page, "district", "Fixture district");
+    a = await ledgerArgs(page);
+    assert.deepEqual([a.p_region_id, a.p_godown_id, a.p_state_id, a.p_district_id, a.p_area_id ?? null], [1, 10, 1, 20, null]);
+    v = await drawerValues(page);
+    assert.deepEqual(["region_id", "godown_id", "state_id", "district_id", "area_id"].map((k) => v[k].split("|")[1]), ["Fixture region", "Fixture godown", "Kerala", "Fixture district", "Any"]);
+    assert.equal(await page.locator("#financeFilterBtn .finance-filter-badge").innerText(), "5", "receivables plus four selectors");
+    // State and godown drills fill their region.
+    await page.locator("#financeFilterBtn").click(); await page.locator('[data-act="finance-clear"]').click(); await page.keyboard.press("Escape");
+    await toReceivables(page);
+    await drill(page, "godown", "Offset godown");
+    assert.deepEqual([(await ledgerArgs(page)).p_region_id, (await ledgerArgs(page)).p_godown_id], [2, 11]);
+  });
+
+  test("A district served by several godowns sets no godown, yet the drawer still shows the applied District", async (t) => {
+    const { page } = await open(t);
+    await page.evaluate(() => {
+      const orig = window.__mis.handlers.ei_debtor_lookups;
+      window.__mis.handlers.ei_debtor_lookups = () => { const r = orig(); r.data.godowns.push({ id: 12, name: "Second godown", region_id: 1 }); r.data.coverage.push({ godown_id: 12, district_id: 20, revision: 1, is_active: true }); return r; };
+    });
+    await toReceivables(page);
+    await drill(page, "district", "Fixture district");
+    const a = await ledgerArgs(page);
+    assert.deepEqual([a.p_region_id, a.p_state_id, a.p_district_id, "p_godown_id" in a], [1, 1, 20, false]);
+    const v = await drawerValues(page);
+    assert.equal(v.district_id.split("|")[1], "Fixture district");
+    assert.equal(v.state_id.split("|")[1], "Kerala");
+  });
+
   test("ageing parameters are sent only while ageing is active", async (t) => {
     const { page } = await open(t);
     await toReceivables(page);
@@ -237,7 +303,12 @@ if (playwright) {
       await page.waitForSelector(".fin-class-row");
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(overflow <= 0, "no horizontal page scroll");
-      assert.equal(await page.locator(".fin-class-view").evaluate((el) => getComputedStyle(el).overflowY !== "scroll" || true), true);
+      await page.locator('select[name="classDimension"]').selectOption("district");
+      await page.locator(".fin-class-name").first().click();
+      await page.waitForSelector("#financePartyTableWrap .finance-table, #financePartyTableWrap .ei-rc");
+      await page.locator("#financeFilterBtn").click();
+      const fit = await page.evaluate(() => { const d = document.querySelector("#financeFilterDrawer").getBoundingClientRect(); return { l: d.left, r: d.right, vw: document.documentElement.clientWidth, o: document.documentElement.scrollWidth - document.documentElement.clientWidth, vals: [...document.querySelectorAll("#financeClassFields select")].filter((e) => e.value).length }; });
+      assert.ok(fit.l >= 0 && fit.r <= fit.vw + 0.5 && fit.o <= 1 && fit.vals === 5, JSON.stringify(fit));
     });
   }
 

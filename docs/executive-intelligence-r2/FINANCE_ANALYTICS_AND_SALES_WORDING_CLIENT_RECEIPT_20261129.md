@@ -21,7 +21,9 @@ Removed the "Not certified" chip and column/tooltip wording on Overview trend, S
 `node --test scripts/mis-c1/*.test.mjs scripts/mis-g7-reporting/*.test.mjs`: 307 run, 295 pass, 1 skipped, 11 fail on the first full run. Nine failures were WebKit, which is not installed in this container (`Executable doesn't exist`); two were genuine and are fixed (toolbar order expectation, 320px search width). Re-run after the fixes: new, R5 and R8-access suites 56 of 56 pass. WebKit, hosted CI, authenticated preview and installed PWA are not evidenced here.
 
 ## Limitations and owner decisions
-- WP10: the three client blobs below need the owner-governed pin; a self-pin was declined by the environment, so `ei-approved-delta.mjs` is untouched. `html d7a38de016f4dde0eaba3748e31a563ac57c4e73`, `executive-mis-dashboard.js 50826e49ae555d9e443aad35284f84cb1da6ed26`, `executive-intelligence-model.js 09ca386412e0045f57ffdd200a07592face9d16e` (re-hash if the head changes).
+- WP10: pins are owner-governed and not added. Final client blobs: html `d7a38de016f4dde0eaba3748e31a563ac57c4e73`, dashboard js `94d171654a4dd92419dfa9ae8937ac6704cf9db0`, model js `09ca386412e0045f57ffdd200a07592face9d16e`.
 - At 360px and below the icon joins the row-count line (24px) instead of squeezing search: that line is about 9px taller, only on receivables.
-- Drilling into district or area sets only that selector; the drawer's dependent selects may show it as unselected because they list options by parent.
 - Live preview not run (needs an authenticated session); fixture preview: `node scripts/mis-c1/serve-ei-preview.mjs fixture`.
+
+## Correction: drill-down parents
+Drilling into godown, state, district or area now fills Region, Godown, State and District from the canonical `ei_debtor_lookups` records only (each record's own parent keys). Godown is set only when exactly one active coverage link serves the district; otherwise it stays unset and the drawer still shows the applied District. The drawer always mirrors the ledger filters; Clear all resets both. Tests: drill (area, district, godown), analysis carries the same selectors, Clear, multi-godown district, drawer fit at 320/390/768/1440. Chromium pass; WebKit not installed here.

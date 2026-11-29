@@ -1756,10 +1756,35 @@ async function loadClassView() {
   } else CLS.st = { status: "ok", data, error: "" };
   renderClassView();
 }
-function drillClassGroup(gid) {
+// Parents of a drilled group, from the canonical lookup contract only: each record carries its own parent keys; Godown is set only when
+// exactly one active coverage link serves the district (every classified debtor in that district then has that godown, so the ledger
+// is not narrowed). Nothing else is inferred.
+function classParents(lookups, key, id) {
+  const find = (list, v) => (lookups?.[list] || []).find((row) => String(row.id) === String(v));
+  const out = {};
+  let area = key === "area_id" ? find("areas", id) : null;
+  if (area) out.district_id = String(area.district_id);
+  const district = find("districts", out.district_id ?? (key === "district_id" ? id : null));
+  if (district) {
+    out.state_id = String(district.state_id); out.region_id = String(district.region_id);
+    const godowns = (lookups.coverage || []).filter((l) => l.is_active && String(l.district_id) === String(district.id) && find("godowns", l.godown_id)?.region_id === district.region_id);
+    if (godowns.length === 1) out.godown_id = String(godowns[0].godown_id);
+  }
+  const godown = key === "godown_id" ? find("godowns", id) : null;
+  if (godown) out.region_id = String(godown.region_id);
+  const state = key === "state_id" ? find("states", id) : null;
+  if (state) out.region_id = String(state.region_id);
+  return out;
+}
+async function drillClassGroup(gid) {
   const dim = CLS_DIMS.find(([d]) => d === CLS.st.data?.dimension) || CLS_DIMS.find(([d]) => d === CLS.dimension);
   if (!dim) return;
-  financeClass = gid === "" ? { partition: "unclassified" } : changeClassification(financeClass.partition === "unclassified" ? { partition: "all" } : financeClass, dim[2], gid, financeLookups, false);
+  if (gid !== "" && ["godown_id", "state_id", "district_id", "area_id"].includes(dim[2]) && !financeLookups) {
+    try { financeLookups = await readDebtorRpc("ei_debtor_lookups"); } catch { /* parents then stay unset; the filter itself still applies */ }
+    if (!CLS.on) return; // left the view while the lookups loaded
+  }
+  const base = financeClass.partition === "unclassified" ? { partition: "all" } : financeClass;
+  financeClass = gid === "" ? { partition: "unclassified" } : { ...changeClassification(base, dim[2], gid, financeLookups, false), ...(financeLookups ? classParents(financeLookups, dim[2], gid) : {}) };
   CLS.on = false;
   beginRequest("finance:class");
   CLS.st = { status: "idle", data: null, error: "" };
@@ -4343,6 +4368,19 @@ async function renderFinanceClassFields() {
     ${classificationFields(escapeHtml, financeLookups, financeClass, { disabled: !debtors || financeClass.partition === "unclassified" })}
     </div>${debtors ? "" : '<p class="ei-class-note">Classification applies to debtors only. Choose Receivables — Sundry Debtors to use it.</p>'}</fieldset>
     <div class="ei-drawer-actions"><button class="ei-ctl" type="button" data-act="finance-clear">Clear all</button></div>`);
+  showSelectedClass(host);
+}
+
+// A selection whose option list is empty (e.g. a district with several serving godowns) still shows the applied value, never a blank.
+function showSelectedClass(host) {
+  for (const [key, , list, name] of CLASS_DIMENSIONS) {
+    const sel = host.querySelector(`select[name="${key}"]`), v = financeClass[key];
+    if (!sel || !v || [...sel.options].some((o) => o.value === String(v))) continue;
+    const row = (financeLookups?.[list] || []).find((r) => String(r.id) === String(v));
+    if (!row) continue;
+    sel.add(new Option(row[name], String(v), true, true));
+    sel.disabled = financeClass.partition === "unclassified" || !financeDebtors();
+  }
 }
 
 function syncFinanceBadge() {
