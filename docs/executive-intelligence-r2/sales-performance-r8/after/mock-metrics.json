@@ -1,0 +1,205 @@
+[
+ {
+  "v": "summary",
+  "w": 1440,
+  "sw": 1440,
+  "vw": 1440,
+  "overflow": false
+ },
+ {
+  "v": "summary",
+  "w": 768,
+  "sw": 768,
+  "vw": 768,
+  "overflow": false
+ },
+ {
+  "v": "summary",
+  "w": 390,
+  "sw": 390,
+  "vw": 390,
+  "overflow": false
+ },
+ {
+  "v": "summary",
+  "w": 320,
+  "sw": 320,
+  "vw": 320,
+  "overflow": false
+ },
+ {
+  "v": "products",
+  "w": 1440,
+  "sw": 1440,
+  "vw": 1440,
+  "overflow": false
+ },
+ {
+  "v": "products",
+  "w": 768,
+  "sw": 768,
+  "vw": 768,
+  "overflow": false
+ },
+ {
+  "v": "products",
+  "w": 390,
+  "sw": 390,
+  "vw": 390,
+  "overflow": false
+ },
+ {
+  "v": "products",
+  "w": 320,
+  "sw": 320,
+  "vw": 320,
+  "overflow": false
+ },
+ {
+  "v": "history",
+  "w": 1440,
+  "sw": 1440,
+  "vw": 1440,
+  "overflow": false
+ },
+ {
+  "v": "history",
+  "w": 768,
+  "sw": 768,
+  "vw": 768,
+  "overflow": false
+ },
+ {
+  "v": "history",
+  "w": 390,
+  "sw": 390,
+  "vw": 390,
+  "overflow": false
+ },
+ {
+  "v": "history",
+  "w": 320,
+  "sw": 320,
+  "vw": 320,
+  "overflow": false
+ },
+ {
+  "v": "territory",
+  "w": 1440,
+  "sw": 1440,
+  "vw": 1440,
+  "overflow": false
+ },
+ {
+  "v": "territory",
+  "w": 768,
+  "sw": 768,
+  "vw": 768,
+  "overflow": false
+ },
+ {
+  "v": "territory",
+  "w": 390,
+  "sw": 390,
+  "vw": 390,
+  "overflow": false
+ },
+ {
+  "v": "territory",
+  "w": 320,
+  "sw": 320,
+  "vw": 320,
+  "overflow": false
+ },
+ {
+  "v": "territory-drill",
+  "w": 1440,
+  "sw": 1440,
+  "vw": 1440,
+  "overflow": false
+ },
+ {
+  "v": "territory-drill",
+  "w": 390,
+  "sw": 390,
+  "vw": 390,
+  "overflow": false
+ },
+ {
+  "v": "territory-future",
+  "w": 1440,
+  "sw": 1440,
+  "vw": 1440,
+  "overflow": false
+ },
+ {
+  "v": "territory-future",
+  "w": 390,
+  "sw": 390,
+  "vw": 390,
+  "overflow": false
+ },
+ {
+  "v": "exceptions",
+  "w": 1440,
+  "sw": 1440,
+  "vw": 1440,
+  "overflow": false
+ },
+ {
+  "v": "exceptions",
+  "w": 390,
+  "sw": 390,
+  "vw": 390,
+  "overflow": false
+ },
+ {
+  "v": "health",
+  "w": 1440,
+  "sw": 1440,
+  "vw": 1440,
+  "overflow": false
+ },
+ {
+  "v": "health",
+  "w": 390,
+  "sw": 390,
+  "vw": 390,
+  "overflow": false
+ },
+ {
+  "v": "filters",
+  "w": 1440,
+  "sw": 1440,
+  "vw": 1440,
+  "overflow": false
+ },
+ {
+  "v": "filters",
+  "w": 390,
+  "sw": 390,
+  "vw": 390,
+  "overflow": false
+ },
+ {
+  "v": "states",
+  "w": 1440,
+  "sw": 1440,
+  "vw": 1440,
+  "overflow": false
+ },
+ {
+  "v": "states",
+  "w": 390,
+  "sw": 390,
+  "vw": 390,
+  "overflow": false
+ },
+ {
+  "v": "nav",
+  "w": 1440,
+  "sw": 1440,
+  "vw": 1440,
+  "overflow": false
+ }
+]
