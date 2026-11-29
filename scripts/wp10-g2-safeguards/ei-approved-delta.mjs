@@ -110,8 +110,17 @@ export const EI_STATE_SORTING_SERVER_BLOBS = Object.freeze({
   "supabase/tests/mis_g7/debtor_kyc/state_sorting.sql": "2ed2ecc3460d38331f66c77da8907d1f475df85f",
   "supabase/tests/mis_g7/debtor_kyc/state_sorting_receipt.sql": "429ce0c423fae138ecd92edd644bb3994abfb75f",
 });
+// Owner-approved R8 access governance draft. These pins admit the exact PR
+// payload to the source guard. Production registration is governed separately.
+export const EI_ACCESS_GOVERNANCE_BRANCH = "codex/ei-r8-access-governance";
+export const EI_ACCESS_GOVERNANCE_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261129104045_ei_r8_access_governance.sql": "70863a11d262a5363b21acc5ff3c8823b100094c",
+  "supabase/tests/mis_g7/ei_access_governance_fixture.sql": "62618cf09447c9957b352ac2c5f0a9896bfbdc10",
+  "supabase/tests/mis_g7/ei_r3_r4_access_pg.test.mjs": "b7ee223659fdb2803b1b68e314fd95605221d59d",
+});
 export function eiServerApproved(path,branch,committedBlob,workingBlob) {
- const pins = branch === EI_DEBTOR_KYC_BRANCH ? EI_DEBTOR_KYC_SERVER_BLOBS
+ const pins = branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
+   : branch === EI_DEBTOR_KYC_BRANCH ? EI_DEBTOR_KYC_SERVER_BLOBS
    : branch === EI_STATE_SORTING_BRANCH ? EI_STATE_SORTING_SERVER_BLOBS
    : [EI_BRANCH,"fix/executive-intelligence-r1-server",EI_R8_BRANCH].includes(branch) ? EI_SERVER_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob===pins[path] && workingBlob===committedBlob;

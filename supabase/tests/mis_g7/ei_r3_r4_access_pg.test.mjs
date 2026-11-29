@@ -10,13 +10,21 @@ const snapshot=(uid)=>Object.fromEntries([...views,...calls].map(n=>[n,q("select
 let old;
 before(()=>{
  pg=startPg();assert.ok(pg,'PostgreSQL required');pg.createDb(db);
- q(`CREATE ROLE authenticated; CREATE ROLE anon; CREATE ROLE service_role;
+ q(`CREATE ROLE authenticated; CREATE ROLE anon; CREATE ROLE service_role BYPASSRLS;
  CREATE SCHEMA auth;
  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
  CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$SELECT coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;
  CREATE FUNCTION public.app_has_permission(t text,m text) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT (auth.uid()='00000000-0000-0000-0000-000000000001' AND t='module:executive-mis-dashboard') OR (auth.uid()='00000000-0000-0000-0000-000000000002' AND t='module:sales-data-viewer') OR (auth.uid()='00000000-0000-0000-0000-000000000004' AND t='module:sales-item-classification')$$;
  GRANT USAGE ON SCHEMA auth TO authenticated,service_role;`);
- q(fs.readFileSync(new URL('./ei_access_live_catalog_fixture.sql',import.meta.url),'utf8'));
+ const catalog=fs.readFileSync(new URL('./ei_access_live_catalog_fixture.sql',import.meta.url),'utf8')
+  .replace('NULL::integer AS mis_summary_id','1 AS mis_summary_id')
+  .replace('NULL::date AS financial_position_date','CURRENT_DATE AS financial_position_date')
+  .replace('NULL::numeric AS payables_sundry_creditors','975::numeric AS payables_sundry_creditors')
+  .replace('NULL::numeric AS sales_value_month_to_date','89::numeric AS sales_value_month_to_date');
+ const upstream=['v_stock_checker','v_stock_current_by_item','v_fg_transfer_reconciliation','v_batch_canonical_in_process_keyed'];
+ q(upstream.reduce((sql,name)=>sql.replace(new RegExp(`CREATE TABLE public\\.${name} \\([^\\n]+;`),definition=>
+   definition.replace('public.','app_private.')+
+     `\nCREATE VIEW public.${name} WITH (security_invoker=true) AS SELECT * FROM app_private.${name};`),catalog));
  q(`insert into public.v_stock_current_by_item(source_kind,inv_stock_item_id,name,qty_value,avg_rate_value,category_code) values('rm',1,'Fixture',2,10,'RM');
  insert into public.v_stock_checker(product_id,item,sku_id,stock_ik,stock_value_overall) values(1,'Fixture',1,2,20);
  insert into public.products(id,item) values(1,'Fixture');
@@ -167,4 +175,224 @@ test('combined installation: same effective date revisions resolve once, includi
   assert.equal(x.rows.find(r=>r.scope==='SASV_CANONICAL_PRODUCT').source_reported_amount,70);
   assert.equal(q("select count(*) from public.ei_sales_product_rows(current_date,current_date)",sales),'3');
  }finally{q("delete from public.tally_sales_vreg_snapshot where tally_item_name='FUTURE LABEL'; delete from public.sku_aliases where alias_text='FUTURE LABEL';");}
+});
+
+test('R8 governance runs against the registered reporting and structured KYC contracts', async (t) => {
+ const migration=(name)=>fs.readFileSync(new URL('../../migrations/'+name+'.sql',import.meta.url),'utf8');
+ const uid=(id)=>'00000000-0000-0000-0000-'+String(id).padStart(12,'0');
+ const execSql=(s,actor)=>pg.psql(db,'\\set VERBOSITY verbose\n'+s,{uid:actor});
+ const deny=(s,actor,state='42501')=>{
+  const r=execSql(s,actor);
+  assert.notEqual(r.status,0,s);
+  assert.match(r.err,new RegExp('ERROR:  '+state+':'),s);
+ };
+ const json=(s,actor)=>JSON.parse(q(s,actor));
+ const perm=(actor,target,canView=true,canEdit=false)=>
+  `INSERT INTO public.user_permissions_canonical(user_id,target,can_view,can_edit) VALUES ('${uid(actor)}','${target}',${canView},${canEdit})`;
+ const entry=(actor)=>perm(actor,'module:executive-mis-dashboard');
+ const lens=(actor,key)=>perm(actor,'role:ei-lens-'+key);
+ const fixture=fs.readFileSync(new URL('./ei_access_governance_fixture.sql',import.meta.url),'utf8');
+ q(fixture);
+ // Only the production fingerprint guard is omitted from this sanitized baseline.
+ q(migration('20261127044401_ei_r6_independent_authorization').replace(/DO \$guard\$[\s\S]*?END \$guard\$;/,''));
+ for (const name of [
+  '20261127144051_ei_r8_finance_ageing',
+  '20261128084946_ei_r8_debtor_kyc_canonical',
+  '20261128153420_ei_r8_state_sorting',
+  '20261129081907_ei_r8_kyc_canonical_refinement',
+  '20261129082939_ei_r8_kyc_register_permission_fix',
+  '20261129085156_ei_r8_kyc_structured_fields'
+ ])q(migration(name));
+ const debtor=Number(q("SELECT id FROM public.ei_debtor WHERE ledger_name='Acme Co. LTD'"));
+ assert.ok(debtor);
+ q([perm(1,'role:ei-debtor-kyc',true,true),entry(6),perm(6,'role:ei-debtor-commercial'),perm(7,'role:ei-debtor-kyc',true,true)].join(';'));
+ const governance=fs.readdirSync(new URL('../../migrations/',import.meta.url))
+  .find(name=>name.endsWith('_ei_r8_access_governance.sql'));
+ const sql=migration(governance.slice(0,-4));
+ // Production value summary exists with this ACL before cutover.
+ q(`CREATE FUNCTION public.get_mis_production_value_summary(p_report_month date,p_as_of_date date DEFAULT NULL)
+    RETURNS jsonb LANGUAGE sql AS $$SELECT NULL::jsonb$$;
+    REVOKE ALL ON FUNCTION public.get_mis_production_value_summary(date,date) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.get_mis_production_value_summary(date,date) TO authenticated;`);
+ q(sql.replace(/COMMIT;\s*$/, 'ROLLBACK;'));
+ assert.equal(q("SELECT count(*) FROM public.permission_targets WHERE key LIKE 'role:ei-lens-%'"),'0');
+ assert.equal(q("SELECT to_regprocedure('public.ei_capabilities()') IS NULL"),'t');
+ q(perm(8,'module:executive-mis-dashboard',false,true));
+ deny(sql,undefined,'23514');
+ q(`DELETE FROM public.user_permissions_canonical WHERE user_id='${uid(8)}'`);
+ q(sql);
+ await t.test('transition maintains historical modes and rejects target collisions',()=>{
+  assert.equal(q("SELECT count(*) FROM public.user_permissions_canonical WHERE target LIKE 'role:ei-lens-%'"),'14');
+  const legacy=json('SELECT public.ei_capabilities()',uid(1));
+  assert.equal(legacy.specialized.lifecycle.edit,true);
+  assert.equal(legacy.specialized.audit.view,true);
+  assert.equal(legacy.controls.finance_export,true);
+  assert.equal(legacy.lenses.finance.edit,false);
+  assert.equal(json('SELECT public.ei_capabilities()',uid(6)).specialized.audit.view,true);
+  assert.equal(json('SELECT public.ei_capabilities()',uid(7)).specialized.kyc.view,false);
+  assert.equal(json('SELECT public.ei_capabilities()',sales).entry.view,false);
+  deny(sql,undefined,'23505');
+ });
+ const lenses=['overview','materials','finished-goods','production','sales','finance','alerts'];
+ const surfaces=[
+  'mv_mis_executive_summary','v_mis_inventory_tab_summary','v_mis_finished_goods_tab_summary',
+  'v_mis_batch_pipeline','v_ei_sales_mtd_summary','v_mis_finance_outstanding_detail'
+ ];
+ q(lenses.flatMap((key,i)=>[entry(i+20),lens(i+20,key)]).join(';'));
+ await t.test('each isolated lens allows only its own EI views and RPCs',()=>{
+  lenses.forEach((key,i)=>{
+   const actor=i+20;
+   const cap=json('SELECT public.ei_capabilities()',uid(actor));
+   assert.deepEqual(Object.keys(cap.lenses).filter(n=>cap.lenses[n].view),[key.replace('-','_')]);
+   surfaces.forEach((surface,index)=>{
+    const count=Number(q('SELECT count(*) FROM public.'+surface,uid(actor)));
+    if(i!==index)assert.equal(count,0,key+'/'+surface);
+    else if(index!==0)assert.ok(count>0,key+'/'+surface);
+   });
+   if(key==='production')assert.equal(json("SELECT public.get_mis_production_value_summary(date_trunc('month',current_date)::date)",uid(actor)).status,'NO_PREVIOUS_MONTH_APPROVED_COST');
+   else deny('SELECT public.get_mis_production_value_summary(current_date)',uid(actor));
+   if(key==='sales'){
+    assert.equal(json('SELECT public.ei_sales_access()',uid(actor)).sales,true);
+    assert.equal(json('SELECT app_private.ei_sales_refresh_job_status()',uid(actor)).status,'succeeded');
+    assert.ok(json('SELECT public.ei_sales_coverage()',uid(actor)).days.length>0);
+    assert.equal(q('SELECT count(*) FROM public.etl_jobs',uid(actor)),'0');
+   }else{
+    deny('SELECT public.ei_sales_access()',uid(actor));
+    deny('SELECT app_private.ei_sales_refresh_job_status()',uid(actor));
+   }
+   if(key==='alerts')assert.deepEqual(json('SELECT public.ei_management_alerts()',uid(actor)).rows,[]);
+   else deny('SELECT public.ei_management_alerts()',uid(actor));
+  });
+ });
+ await t.test('overview and alerts expose authorized sources only; Finance private helpers and raw data are gated',()=>{
+  q(lens(20,'sales')+';'+lens(26,'finance'));
+  const overview=json('SELECT to_jsonb(v) FROM public.mv_mis_executive_summary v',uid(20));
+  assert.equal(overview.sales_value_month_to_date,89);
+  assert.equal(overview.payables_sundry_creditors,null);
+  assert.equal(overview.financial_position_date,null);
+  const alerts=json('SELECT public.ei_management_alerts()',uid(26)).rows;
+  assert.deepEqual(alerts.map(row=>row.key),['finance.debtor_kyc_incomplete']);
+  assert.equal(alerts[0].deep_link,null);
+  const fullAlerts=json('SELECT public.ei_management_alerts()',uid(1)).rows;
+  assert.deepEqual(fullAlerts.map(row=>row.key),['fg.missing_log','finance.debtor_kyc_incomplete',
+   'inventory.duplicate_identity','inventory.missing_identity','inventory.unclassified',
+   'inventory.valuation_gap','production.overdue_wip']);
+  assert.equal(fullAlerts.find(row=>row.key==='finance.debtor_kyc_incomplete').deep_link.panel,'debtor-kyc');
+  deny('SELECT app_private.ei_debtor_ageing_date(NULL,\'bill_date\',ARRAY[30],NULL,NULL)',uid(20));
+  assert.equal(q("SELECT count(*) FROM app_private.ei_debtor_ageing_bills(current_date,ARRAY[30],NULL,NULL,'all','',NULL,NULL,NULL,NULL,NULL,NULL,'all',NULL)",uid(20)),'0');
+  assert.equal(q('SELECT count(*) FROM public.tally_group_outstanding_snapshot',uid(20)),'0');
+  assert.equal(q('SELECT count(*) FROM public.tally_sales_vreg_snapshot',uid(25)),'0');
+  deny('SELECT * FROM app_private.sales_monthly',uid(20));
+  deny('SELECT * FROM app_private.mv_tally_fg_transfer_snapshot_latest',uid(20));
+  assert.equal(q('SELECT count(*) FROM public.tally_rm_stock_snapshot',uid(20)),'0');
+  assert.equal(q('SELECT count(*) FROM public.tally_rm_stock_snapshot',uid(21)),'1');
+  assert.equal(q('SELECT count(*) FROM public.sku_stock_snapshot',uid(21)),'0');
+  assert.equal(q('SELECT count(*) FROM public.sku_stock_snapshot',uid(22)),'1');
+  deny('SELECT * FROM app_private.mv_mis_executive_summary',uid(20));
+  assert.equal(q('SELECT count(*) FROM public.v_stock_checker',uid(20)),'0');
+  assert.equal(q('SELECT count(*) FROM public.v_stock_current_by_item',uid(20)),'0');
+  assert.equal(q('SELECT count(*) FROM public.v_sales_item_classification',uid(25)),'0');
+  assert.ok(Number(q('SELECT count(*) FROM public.sales_monthly',sales))>0);
+  deny('SELECT public.ei_sales_access()',sales);
+ });
+ await t.test('Finance-only ageing works without Overview; bulk flag requires export plus Finance',()=>{
+  deny('SELECT reason FROM public.ei_debtor_classification',uid(25));
+  assert.equal(q('SELECT count(*) FROM public.tally_group_outstanding_snapshot',uid(25)),'0');
+  assert.ok(Number(q('SELECT count(*) FROM public.v_mis_financial_position',uid(25)))>0);
+  deny('SELECT * FROM public.ei_debtor_alias',uid(25));
+  const summary=json('SELECT public.get_mis_finance_ageing_summary()',uid(25));
+  assert.ok(summary.as_of);
+  assert.ok(json('SELECT public.get_mis_finance_bill_page()',uid(25)).rows.length>0);
+  deny('SELECT public.get_mis_finance_bill_page(p_export=>true)',uid(25));
+  q(perm(25,'role:ei-export')+';'+perm(24,'role:ei-export'));
+  assert.ok(json('SELECT public.get_mis_finance_bill_page(p_export=>true)',uid(25)).rows.length>0);
+  deny('SELECT public.get_mis_finance_bill_page(p_export=>true)',uid(24));
+ });
+ await t.test('KYC-only register works with redaction and two-line KYC writes preserve revision and case',()=>{
+  q(entry(30)+';'+perm(30,'role:ei-debtor-kyc',true,true)+';'+entry(31)+';'+perm(31,'role:ei-debtor-kyc'));
+  const page=json("SELECT public.ei_debtor_register_page(p_search=>'Acme')",uid(30));
+  assert.equal(page.total_rows,1);
+  assert.equal(page.rows[0].signed_amount,null);
+  assert.equal(page.rows[0].report_date,null);
+  assert.equal(page.rows[0].bill_count,null);
+  deny("SELECT public.ei_debtor_register_page(p_sort=>'balance_asc')",uid(30));
+  deny('SELECT phone FROM public.ei_debtor_kyc',uid(30));
+  deny(`SELECT public.ei_debtor_save(${debtor},0,NULL,NULL,'SAVE','view-only')`,uid(31));
+  deny(`SELECT app_private.ei_debtor_save(${debtor},0,NULL,NULL,'ACTIVATE','denied')`,uid(30));
+  deny(`SELECT public.ei_debtor_save(${debtor},0,NULL,NULL,'INACTIVATE','denied')`,uid(30));
+  deny(`SELECT public.ei_debtor_save(${debtor},0,NULL,'{"verification_status":"VERIFIED"}','SAVE','denied')`,uid(30));
+  deny(`SELECT public.ei_debtor_save(${debtor},0,NULL,'{"address_line_3":"forbidden"}','SAVE','fixture')`,uid(30),'22023');
+  const save=`SELECT public.ei_debtor_save(${debtor},0,NULL,'{"business_name":"Acme Co. LTD","address_line_1":"Unit 1","address_line_2":"PO North","phone":"+91 2345678901"}','SAVE','fixture')`;
+  assert.equal(json(save,uid(30)).revision,1);
+  deny(save,uid(30),'40001');
+  const profile=json(`SELECT app_private.ei_debtor_profile(${debtor})`,uid(31));
+  assert.equal(profile.profile.business_name,'Acme Co. LTD');
+  assert.equal(profile.profile.address_line_1,'Unit 1');
+  assert.equal(profile.profile.address_line_2,'PO North');
+  assert.equal(profile.profile.phone,'+912345678901');
+  assert.equal(profile.aliases,null);
+  q(perm(30,'role:ei-debtor-lifecycle',true,true));
+  assert.equal(json(`SELECT public.ei_debtor_save(${debtor},1,NULL,'{"verification_status":"REVIEW"}','SAVE','fixture')`,uid(30)).revision,2);
+  deny(`SELECT public.ei_debtor_save(${debtor},2,NULL,NULL,'ACTIVATE','missing classification')`,uid(30),'23514');
+  assert.ok(json("SELECT public.ei_debtor_register_page(p_search=>'Acme')",uid(1)).rows[0].bill_count>0);
+ });
+ await t.test('specialized write and audit grants are independently enforced',()=>{
+  const makeMaster=`SELECT app_private.ei_debtor_master_set('type',NULL,NULL,0,'{"code":"FIXTURE","name":"Fixture","definition":"Test"}','fixture')`;
+  q(`INSERT INTO public.tally_group_outstanding_snapshot(id,as_of_date,group_name,vendor_name)
+      VALUES(903,current_date,'Sundry Debtors','New Alias')`);
+  const alias=`SELECT app_private.ei_debtor_alias_set(${debtor},'New Alias',true,0,'fixture')`;
+  deny(makeMaster,uid(30));
+  deny(alias,uid(30));
+  deny(`SELECT app_private.ei_debtor_audit_page('ei_debtor_kyc',${debtor},25,0)`,uid(30));
+  assert.ok(json('SELECT public.ei_debtor_lookups()',uid(30)).states.length>0);
+  q(entry(32)+';'+perm(32,'role:ei-debtor-master',true,true)+';'+perm(32,'role:ei-debtor-audit'));
+  assert.ok(json(makeMaster,uid(32)));
+  assert.ok(json("SELECT public.ei_debtor_audit_page('ei_debtor_type')",uid(32)).total_rows>0);
+  deny("SELECT public.ei_debtor_audit_page('ei_debtor_kyc')",uid(32));
+  deny("SELECT public.ei_debtor_audit_page('ei_debtor_terms_override')",uid(32));
+  deny('SELECT * FROM public.ei_debtor_audit',uid(32));
+  assert.ok(json(`SELECT public.ei_debtor_terms_get(${debtor},current_date)`,uid(6)));
+  deny(`SELECT public.ei_debtor_profile(${debtor})`,uid(6));
+  deny(`SELECT public.ei_debtor_terms_get(${debtor},current_date)`,uid(30));
+  assert.ok(json("SELECT public.ei_debtor_audit_page('ei_debtor_terms_override')",uid(6)));
+  q(entry(33)+';'+perm(33,'role:ei-debtor-identity',false,true)+';'+perm(33,'role:ei-debtor-audit'));
+  assert.ok(json(alias,uid(33)));
+  assert.ok(json("SELECT public.ei_debtor_audit_page('ei_debtor_alias')",uid(33)).total_rows>0);
+  deny(`SELECT public.ei_debtor_save(${debtor},2,NULL,NULL,'SAVE','identity-only')`,uid(33));
+  const district=Number(q("SELECT min(id) FROM public.ei_debtor_district WHERE state_name='Kerala'"));
+  const type=Number(q("SELECT id FROM public.ei_debtor_type WHERE code='FIXTURE'"));
+  q(`SELECT public.ei_debtor_master_set('coverage',${district},41,0,'{"is_active":true}','fixture')`,uid(32));
+  const area=json(`SELECT public.ei_debtor_master_set('area',NULL,NULL,0,
+    '{"district_id":${district},"area_name":"Fixture Area"}','fixture')`,uid(32));
+  const activation=`SELECT public.ei_debtor_save(${debtor},2,
+    '{"region_id":17,"godown_id":41,"district_id":${district},"area_id":${area.id},"type_id":${type}}',
+    NULL,'ACTIVATE','fixture')`;
+  assert.equal(json(activation,uid(30)).status,'ACTIVE');
+  assert.equal(json(`SELECT public.ei_debtor_save(${debtor},3,NULL,NULL,'INACTIVATE','fixture')`,uid(30)).status,'INACTIVE');
+ });
+ await t.test('module-only, forged anonymous session, service jobs, canonical assignment and revocation',()=>{
+  q(entry(40));
+  const cap=json('SELECT public.ei_capabilities()',uid(40));
+  assert.equal(cap.entry.view,true);
+  assert.deepEqual(cap.allowed_source_sections,[]);
+  deny('SELECT public.ei_sales_access()',uid(40));
+  deny('SET ROLE anon; SELECT public.ei_capabilities()',undefined);
+  deny('SELECT set_config(\'request.jwt.claims\',\'{"is_anonymous":true}\',false); SELECT public.ei_management_alerts()',uid(1));
+  deny('SELECT public.refresh_sales_monthly()',uid(1));
+  assert.equal(q("SET ROLE service_role; SELECT app_private.ei_read_lens('finance')"),'t');
+  deny('SET ROLE service_role; SELECT public.ei_debtor_profile(1)',undefined);
+  q('SELECT public.refresh_sales_monthly()');
+  deny(lens(40,'sales'),uid(40));
+  const assign="SELECT public.set_user_access_by_email_key('ei-test-user@example.test','role:ei-lens-sales','use')";
+  deny(assign,uid(40),'P0001');
+  q(assign,uid(99));
+  assert.deepEqual(json('SELECT public.ei_capabilities()',uid(40)).lenses.sales,{view:true,edit:true});
+  q(`SELECT public.revoke_user_access('${uid(40)}','role:ei-lens-sales')`,uid(99));
+  assert.equal(q('SELECT count(*) FROM public.admin_audit'),'2');
+  q("INSERT INTO public.permission_targets(key,kind,label) VALUES ('module:operations-control','module','Operations Control')");
+  q(perm(42,'module:operations-control'));
+  assert.equal(q('SELECT count(*) FROM public.etl_jobs',uid(42)),'1');
+  assert.equal(q('SELECT count(*) FROM public.etl_jobs',uid(98)),'1');
+  deny('SELECT public.ei_sales_access()',uid(40));
+ });
 });
