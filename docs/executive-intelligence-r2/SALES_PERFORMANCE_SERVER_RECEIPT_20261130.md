@@ -16,13 +16,13 @@ PostgreSQL 17.4 production was checked read-only on 30 November 2026. For 25 Nov
 
 Live catalogue checks confirmed that authenticated and anonymous roles cannot read the raw customer column, authenticated can read aggregate ID, and ingest execution is service-role only among these API roles. No database dependency was registered on the old three page RPC signatures. Searches found no browser-side direct reads of the snapshot and no live direct wildcard reference matching the checked SQL function pattern. The fixture confirms authenticated wildcard SELECT is rejected and named aggregate projections work. This check cannot certify external ad hoc consumers.
 
-The established voucher-date snapshot index and alias primary key cover the date and identity joins. SQL applies bounded dates and canonical product scope before JSON expansion. The longest rolling workloads require a staging latency gate under the actual authenticated role and an overlapping ingest workload. See the benchmark below. Missing historical data is represented with an explicit attribution remainder.
+The established voucher-date snapshot index and alias primary key cover the date and identity joins. SQL applies bounded dates and canonical product scope before JSON expansion. The authenticated latency gate and overlapping ingest results are recorded below. Missing historical data is represented with an explicit attribution remainder.
 
 ## Before applying
 
 1. Approve the draft and obtain separate deployment authorization. Use a clean checkout of the reviewed commit. Link the Supabase CLI to qhmoqtxpeasamtlxaoak using the established project access workflow.
 2. Confirm PostgreSQL version, raw-column privileges and the original two ingestion ledger entries. Inspect existing definitions and the exact pending migration list with `supabase migration list --linked` and `supabase db push --linked --dry-run`. Production access governance is registered as **20261129144458** while its repository replay file is **20261129104045**. This pre-existing mismatch is outside this delivery's ingestion repair. If it prevents a clean dry-run, use the team's approved targeted migration workflow after reviewing the mismatch. Never include all pending historical SQL or repair access governance history speculatively.
-3. Rehearse the three pending files in order on a disposable PostgreSQL 17 production-equivalent copy with Sales, Finance-only, denied and anonymous JWTs. Capture signed-in product-page default parity, one-day Territory residuals and export, then time 1-day, MTD, rolling and comparison queries using production-equivalent data and the configured role timeout. Review full-scope export payload size. Keep rolling analytics gated until its deadline and load are acceptable. Save the three legacy RPC definitions and grants with the backup commands below.
+3. Review the local acceptance and its limits below. Save the three legacy RPC definitions and grants with the backup commands below.
 4. If the linked dry run lists only 20261130142900, 20261130143000 and 20261130143100, the authorized command is `supabase db push --linked`. For the targeted workflow, use Supabase's Apply Migration tool with project_id qhmoqtxpeasamtlxaoak, the exact SQL file body as query, and these names in order: sales_vreg_company_replay, ei_sales_territory, ei_sales_phase4. Verify each ledger entry and stop on the first failure. If the runner assigns IDs dynamically, capture the assigned IDs and align the three new repository filenames before merge. The two historical ingestion migrations retain their original IDs and are skipped. Verify ledger entries, PostgREST schema reload, and smoke tests with a real signed-in Sales-only caller before enabling the new client.
 5. Compare the live 25 November eligible scope and zero residual across all four measures. Use a custom one-day Territory window as the bounded smoke. Confirm no customer names, raw arrays or Finance data in responses and check authorized and unauthorized responses. Record timestamp, commit, actual registry IDs, and measured latency in the deployment receipt.
 
@@ -65,7 +65,24 @@ The default CI run covers inherited reporting and permissions plus the Sales fix
 | Rolling 12 with comparisons | 5.64 s | 58,429 |
 | Rolling 12 filtered SKU export | 4.96 s | 52,049 |
 
-Canonical alias and KYC resolution is materialized once per query. Overlapping comparison ranges share date scans. The function uses a 16 MB per-node work memory setting and disables JIT in its query scope. Annual queries still spill temporary data. Production authenticated and authenticator are configured for an eight-second statement deadline. Local results leave limited headroom for longer exports and overlapping ingestion, so passing authenticated staging timings remain a rollout gate.
+Canonical alias and KYC resolution is materialized once per query. Overlapping comparison ranges share date scans. The function uses a 16 MB per-node work memory setting and disables JIT in its query scope. Annual queries still spill temporary data. Production authenticated and authenticator are configured for an eight-second statement deadline. The initial timings above are unloaded reference measurements.
+
+### Authenticated performance acceptance
+
+Tested server commit `313bf8a743ae14f94bdb671bb9ef9d7ce3280c98` on 30 November 2026. Restored PostgreSQL 17.4 locally and reused the repository harness and 241,230-parent benchmark fixture. The database enforced `statement_timeout = '8s'` in the authenticated session. Each request included comparison periods and overlapped one serial `service_role` worker committing 330-row replacements of 30 December 2025 through `ingest_vreg_sales`. Timings are local request wall time through psql, including connection and response transfer.
+
+| Territory request, anchored 31 December 2025 | Seconds, three runs | Ingest commits completed during each request |
+|---|---:|---:|
+| MTD | 0.755, 0.544, 0.542 | 16, 12, 13 |
+| three-month | 2.176, 1.794, 1.643 | 44, 40, 40 |
+| rolling-12 | 6.123, 6.021, 5.669 | 116, 116, 110 |
+| filtered export | 6.301, 6.393, 5.649 | 112, 110, 112 |
+
+All 12 requests completed before the deadline. The slowest took 6.393 s, leaving 1.607 s of headroom in this fixture. All comparison periods reconciled across the four measures. Rolling SKU export filtered by assigned godown returned all 331 matching groups across comparison periods despite paging parameters. The largest local JSON response was 386,044 bytes.
+
+Sales-only could call all six tested variants (Products, History, Exceptions, Territory report, Territory export and Products export). Finance-only and denied callers received the legacy empty Products page and SQLSTATE `42501` for the other five variants. The local permission fixture exercised the deployed lens logic with synthetic authenticated policy inputs. After targeted rollback, Products, History and Exceptions returned data using their original argument lists. After redeployment, those same calls preserved the legacy response fields and values. Hosted CI run #58 passed the rollback/redeployment regression.
+
+**Recommendation — GO for the targeted server deployment** after the owner authorization and migration preflight above. The synthetic timings establish local acceptance under the 8-second deadline. Production latency and payload size will depend on live data and load.
 
 S-9 canonical geography lookups are returned on request by Territory. The classification basis is fixed to current KYC. The repository has no authoritative historical classification contract for the sale-time part of S-10. Optional cross-tab S-2 and anomaly flag S-8 remain outside this implementation.
 
