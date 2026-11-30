@@ -1,0 +1,55 @@
+# R8 Sales Performance server receipt and deployment runbook
+
+## Delivery and live reconciliation
+
+The source branch adds Territory and completes Phase 4 S-1/S-3/S-4/S-6/S-7. It uses the installed KYC lifecycle, canonical aliases and effective current classification. No customer sales fact, Territory mapping table, new index, parser change, Tally action, cron change, backfill mutation, release or production schema write is part of this delivery.
+
+| Migration | Status and action |
+|---|---|
+| 20261130105645 | Already registered in production. Repository copy recovered from the ledger. Adds nullable customer_breakdown and the historical shape constraint (NOT VALID). |
+| 20261130110146 | Already registered in production. Repository copy recovered from the ledger. Installs ingest_vreg_sales and restricts raw column and execution privileges. |
+| 20261130142900 | Pending. Restores the observed vreg_company_for_date prerequisite when missing on baseline replay. Production already has this function, with no matching creation statement found in migration history. |
+| 20261130143000 | Pending. Public invoker and guarded private definer for ei_sales_territory. |
+| 20261130143100 | Pending. Extends ei_sales_mtd_product_page, ei_sales_history and ei_sales_exceptions with trailing defaults, and adds ei_sales_mtd_product_export. No overloads. |
+
+PostgreSQL 17.4 production was checked read-only on 30 November 2026. For 25 November, the 355 raw rows and 552 customer entries each totalled ₹658,366.13 signed, ₹667,418.71 absolute, 8,127 actual and 7,486 billed packages. There were 50 source ledger keys. The full raw partition had 548 mapped entries across 49 canonical identities and 236 active and valid KYC entries. In the eligible scope, 348 parent rows had ₹640,245.62 signed, 7,519 actual and 6,898 billed packages. Seven raw rows totalling ₹18,120.51 were outside the eligible product scope. The eligible attribution partitions were 225 classified entries at ₹211,425.46, 306 mapped but incomplete or invalid at ₹428,202.80, and four unmapped at ₹617.36. The one-day fixture had no differing godowns among classified entries. Synthetic tests cover that distinction.
+
+Live catalogue checks confirmed that authenticated and anonymous roles cannot read the raw customer column, authenticated can read aggregate ID, and ingest execution is service-role only among these API roles. No database dependency was registered on the old three page RPC signatures. Searches found no browser-side direct reads of the snapshot and no live direct wildcard reference matching the checked SQL function pattern. The fixture confirms authenticated wildcard SELECT is rejected and named aggregate projections work. This check cannot certify external ad hoc consumers.
+
+The established voucher-date snapshot index and alias primary key cover the date and identity joins. SQL applies bounded dates and canonical product scope before JSON expansion. The longest rolling workloads require a staging latency gate under the actual authenticated role and an overlapping ingest workload. See the benchmark below. Missing historical data is represented with an explicit attribution remainder.
+
+## Before applying
+
+1. Approve the draft and obtain separate deployment authorization. Use a clean checkout of the reviewed commit. Link the Supabase CLI to qhmoqtxpeasamtlxaoak using the established project access workflow.
+2. Confirm PostgreSQL version, raw-column privileges and the original two ingestion ledger entries. Inspect existing definitions and the exact pending migration list with `supabase migration list --linked` and `supabase db push --linked --dry-run`. Production access governance is registered as **20261129144458** while its repository replay file is **20261129104045**. This pre-existing mismatch is outside this delivery's ingestion repair. If it prevents a clean dry-run, use the team's approved targeted migration workflow after reviewing the mismatch. Never include all pending historical SQL or repair access governance history speculatively.
+3. Rehearse the three pending files in order on a disposable PostgreSQL 17 production-equivalent copy with Sales, Finance-only, denied and anonymous JWTs. Capture signed-in product-page default parity, one-day Territory residuals and export, then time 1-day, MTD, rolling and comparison queries using production-equivalent data and the configured role timeout. Review full-scope export payload size. Keep rolling analytics gated until its deadline and load are acceptable. Save the three legacy RPC definitions and grants with the backup commands below.
+4. If the linked dry run lists only 20261130142900, 20261130143000 and 20261130143100, the authorized command is `supabase db push --linked`. If using the targeted migration workflow instead, submit the exact contents of those three files in that order as individually registered migrations. If the runner assigns IDs dynamically, capture the assigned IDs and align the three new repository filenames before merge. The two historical ingestion migrations retain their original IDs and are skipped. Verify ledger entries, PostgREST schema reload, and smoke tests with a real signed-in Sales-only caller before enabling the new client.
+5. Compare the live 25 November eligible scope and zero residual across all four measures. Use a custom one-day Territory window as the bounded smoke. Confirm no customer names, raw arrays or Finance data in responses and check authorized and unauthorized responses. Record timestamp, commit, actual registry IDs, and measured latency in the deployment receipt.
+
+## Rollback and recovery
+
+Before deployment, using the approved read/write connection supplied out of band, save the precise server definitions of these RPCs and their ACLs. This query is read-only.
+
+```sh
+psql "$SASV_APPROVED_DB_URL" -X -A -t -v ON_ERROR_STOP=1 > sales-phase4-pre.sql <<'SQL'
+select pg_get_functiondef(p.oid)||E';\n'
+from pg_proc p
+where p.oid in (
+ 'public.ei_sales_history(date,integer,text,integer,integer,bigint,integer,boolean,text,text,integer,integer,integer,integer,integer,integer)'::regprocedure,
+ 'public.ei_sales_exceptions(date,integer,integer,text,integer,integer,integer,integer,integer,integer)'::regprocedure,
+ 'public.ei_sales_mtd_product_page(text,integer,integer)'::regprocedure)
+order by p.proname;
+SQL
+```
+
+Save each function's owner and proacl from pg_proc alongside that file. Rehearse recovery on the staging checkpoint. If a deployment fails inside a migration, inspect which transactions were registered and recover only applied changes. If Phase 4 needs rollback, submit a new governed migration that drops the four changed/new public signatures with RESTRICT, restores the captured definitions, owners and grants, and reloads the PostgREST schema. The three extended signatures and the export signature are recorded at the end of 20261130143100. If Territory must be removed, drop the public wrapper, then the matching app_private function with RESTRICT. The baseline helper, ingestion functions and customer breakdown data stay in service. Roll back the client to the accepted six-view baseline before removing any RPC used by a released client. Verify the legacy Products, History and Exceptions calls and the original ingestion privileges after recovery.
+
+## Local PostgreSQL validation
+
+The default CI run covers inherited reporting and permissions plus the Sales fixture. To run the deterministic volume probe as well, use `EI_SALES_BENCHMARK=1 PG_BIN=/usr/lib/postgresql/17/bin node --test supabase/tests/mis_g7/ei_r8_sales_performance_pg.test.mjs`. The volume fixture contains 241,230 added sales parents across two calendar years and expands two customers per attributed parent. It reports EXPLAIN ANALYZE execution time, shared-hit blocks and temporary writes. These are local compatibility and load observations. The new RPCs have not run on the live catalogue.
+
+S-9 canonical geography lookups are returned on request by Territory. The classification basis is fixed to current KYC. The repository has no authoritative historical classification contract for the sale-time part of S-10. Optional cross-tab S-2 and anomaly flag S-8 remain outside this implementation.
+
+## Client handoff
+
+Use the exact contracts and consolidated Claude prompt in SALES_PERFORMANCE_SERVER_CONTRACT_20261130.md after server acceptance.

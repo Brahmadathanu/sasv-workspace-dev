@@ -1,0 +1,189 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { startPg } from './pg_harness.mjs';
+
+const db = 'sales_performance';
+const read = name => fs.readFileSync(new URL(name, import.meta.url), 'utf8');
+const migration = name => read('../../migrations/' + name);
+let pg;
+function query(sql) {
+  const result = pg.psql(db, sql);
+  assert.equal(result.status, 0, result.err);
+  return result.out;
+}
+function json(sql, role = "SET ROLE authenticated; SET fixture.sales='yes';") {
+  return JSON.parse(query(role + '\n' + sql));
+}
+const sales = (parameters = '') => "select public.ei_sales_territory(" + parameters + ')';
+const asOf = "p_to => date '2024-02-29'";
+const customer = (party, actual_qty, billed_qty, billed_amount, billed_amount_abs = Math.abs(billed_amount)) =>
+  ({ party, actual_qty, billed_qty, billed_amount, billed_amount_abs });
+
+before(() => {
+  pg = startPg();
+  assert.ok(pg, 'PostgreSQL required');
+  pg.createDb(db);
+  query(read('./sales_performance/fixture.sql'));
+  query(migration('20261126103241_executive_intelligence_product_rows_type_fix.sql'));
+  const previous = migration('20261126102211_executive_intelligence_r3_r4_reporting_parity.sql');
+  for (const name of ['ei_sales_history', 'ei_sales_exceptions']) {
+    const start = previous.lastIndexOf('CREATE FUNCTION public.' + name + '(');
+    query(previous.slice(start, previous.indexOf('END $$;', start) + 7));
+  }
+  let start = previous.lastIndexOf('CREATE OR REPLACE FUNCTION public.ei_sales_mtd_product_page(');
+  let end = previous.indexOf('$function$;', start);
+  query(previous.slice(start, end + 11));
+  const access = migration('20261129104045_ei_r8_access_governance.sql');
+  start = access.indexOf('CREATE OR REPLACE FUNCTION public.ei_sales_access()');
+  query(access.slice(start, access.indexOf('END;', start)) + 'END;\n$$;');
+  const kyc = migration('20261128084946_ei_r8_debtor_kyc_canonical.sql');
+  start = kyc.indexOf('create function app_private.ei_debtor_effective_status');
+  query(kyc.slice(start, kyc.indexOf('$$;', start) + 3));
+  for (const name of [
+    '20261130105645_sales_customer_breakdown_column.sql',
+    '20261130110146_sales_customer_breakdown_atomic_ingestion.sql',
+    '20261130142900_sales_vreg_company_replay.sql',
+    '20261130143000_ei_sales_territory.sql',
+    '20261130143100_ei_sales_phase4.sql',
+  ]) query(migration(name));
+  const entries = [
+    customer('  ONE ', 2, 2, 10), customer('second alias', -1, -1, -3), customer(null, 0, 0, 5),
+    customer('unknown', 1, 1, 8), customer('inactive', 1, 1, 2), customer('draft', 1, 1, 3),
+    customer('invalid', 1, 1, 4), customer('no class', 1, 1, 6), customer('other', 1, 1, 7),
+  ];
+  query(`insert into public.tally_sales_vreg_snapshot(voucher_date,godown_label,tally_item_name,
+     act_qty_value,bill_qty_value,billed_amount_value,billed_amount_abs,customer_breakdown) values
+     ('2024-02-29','selling','item',7,7,42,48,'${JSON.stringify(entries)}'),
+     ('2024-02-10','selling','old item',2,1,21,21,NULL),
+     ('2024-02-29','selling','excluded',1,1,999,999,NULL),
+     ('2024-02-29','unknown depot','item',1,1,998,998,NULL),
+     ('2024-02-29','selling','unknown item',1,1,997,997,NULL),
+     ('2024-01-05','selling','item',1,1,-10,10,'${JSON.stringify([customer('one', 1, 1, -10)])}'),
+     ('2024-01-05','selling','old item',0,0,0,0,'${JSON.stringify([customer('other', 0, 0, 0)])}'),
+     ('2024-01-31','selling','leap item',1,1,200,200,NULL),
+     ('2023-02-28','selling','item',1,1,4,4,'${JSON.stringify([customer('one', 1, 1, 4)])}')`);
+  console.log(pg.serverVersion);
+});
+after(() => pg?.stop());
+
+test('attribution reconciles all measures without multiplying parents or losing historical sales', () => {
+  const data = json(sales(asOf));
+  const [current, prior, year] = data.periods;
+  assert.deepEqual(current.residual, { sales_value: 0, absolute_sales_value: 0, actual_packages: 0, billed_packages: 0 });
+  assert.equal(current.scope.sales_value, 63);
+  assert.equal(current.scope.parent_rows, 2);
+  assert.equal(current.selection.source_ledgers, 8);
+  assert.equal(current.selection.purchasing_customers, 5);
+  assert.deepEqual(Object.keys(current.statuses).sort(), [
+    'ALIAS_INACTIVE', 'ATTRIBUTION_UNAVAILABLE', 'CLASSIFICATION_INVALID', 'CLASSIFICATION_MISSING',
+    'CLASSIFIED', 'IDENTITY_MISSING', 'IDENTITY_UNMAPPED', 'KYC_INCOMPLETE',
+  ]);
+  assert.equal(current.statuses.ATTRIBUTION_UNAVAILABLE.sales_value, 21);
+  assert.equal(current.statuses.IDENTITY_MISSING.sales_value, 5);
+  assert.equal(current.statuses.CLASSIFIED.mapped_customers, 2);
+  assert.equal(current.attribution.mapped_ledgers, 6);
+  assert.equal(prior.to, '2024-01-29');
+  assert.equal(year.to, '2023-02-28');
+  for (const row of data.rows.filter(row => row.key !== null)) assert.equal(row.preceding_growth_pct, null);
+  assert.equal(data.rows.find(row => row.key === '1').year_ago_delta, 3);
+});
+
+test('independent selling/assigned godown filters, hierarchy validation, consistent paging and export', () => {
+  const filtered = json(sales(asOf + ', p_filters => \'{"assigned_godown":11,"selling_godown":22}\''));
+  assert.equal(filtered.periods[0].selection.sales_value, 7);
+  assert.equal(filtered.periods[0].scope.sales_value, 63);
+  assert.equal(filtered.periods[0].scope_statuses.IDENTITY_MISSING.sales_value, 5);
+  const dimensions = json(sales(asOf + ',p_include_dimensions=>true')).dimensions;
+  assert.deepEqual(dimensions.godown_districts, [
+    { godown_id: 11, district_id: 1 }, { godown_id: 33, district_id: 2 },
+  ]);
+  assert.equal(json(sales(asOf + ",p_group=>'all'")).rows[0].current.sales_value, 63);
+  const page = json(sales(asOf + ',p_limit=>1'));
+  const second = json(sales(asOf + ',p_limit=>1,p_offset=>1'));
+  const exported = json(sales(asOf + ',p_export=>true,p_limit=>1,p_offset=>2'));
+  assert.equal(exported.export_scope, 'ALL_FILTERED');
+  assert.equal(exported.rows.length, page.total);
+  const searched = json(sales(asOf + ",p_search=>'Inside',p_export=>true"));
+  assert.equal(searched.total, 1);
+  assert.equal(searched.rows[0].label, 'Inside');
+  assert.equal(searched.periods[0].scope.sales_value, 63);
+  assert.deepEqual(exported.rows.slice(0, 2), [...page.rows, ...second.rows]);
+  for (const params of [
+    asOf + ',p_filters=>\'{"assigned_godown":11,"district":2}\'',
+    asOf + ',p_filters=>\'{"selling_godown":22,"selling_region":1}\'',
+    asOf + ',p_filters=>\'{"product":1,"sku":2}\'',
+    asOf + ',p_period=>\'custom\',p_from=>date \'2022-01-01\'',
+  ]) assert.match(pg.psql(db, sales(params)).err, /Invalid|conflicting/);
+});
+
+test('canonical Phase 4 contracts preserve defaults and expose scope totals, filters and export', () => {
+  const history = json("select public.ei_sales_history('2024-02-29',1,'product',p_limit=>1,p_export=>true)");
+  assert.equal(history.scope_total.sales_value, 63);
+  assert.equal(history.export_scope, 'ALL_FILTERED');
+  const exception = json("select public.ei_sales_exceptions('2024-02-29',p_activity=>'NET_POSITIVE_BILLED',p_export=>true)");
+  assert.equal(exception.activity_counts.NET_POSITIVE_BILLED, 1);
+  assert.equal(exception.rows[0].sku_id, 1);
+  const products = json("select jsonb_agg(p) from public.ei_sales_mtd_product_page(p_anchor=>'2024-02-29',p_godown=>22,p_export=>true) p");
+  assert.equal(products.length, 1);
+  assert.equal(products[0].sales_value, 63);
+  assert.equal(products[0].latest_day_sales_value, 42);
+  const complete = json("select public.ei_sales_mtd_product_export(p_anchor=>'2024-02-29',p_godown=>22)");
+  assert.equal(complete.export_scope, 'ALL_FILTERED');
+  assert.equal(complete.rows[0].sales_value, 63);
+});
+
+test('authenticated access boundary and historical raw projection remain intact', () => {
+  assert.match(pg.psql(db, 'SET ROLE anon; ' + sales(asOf)).err, /permission denied/);
+  assert.match(pg.psql(db, 'SET ROLE authenticated; ' + sales(asOf)).err, /Sales access denied/);
+  assert.match(pg.psql(db, 'SET ROLE authenticated; SELECT * FROM public.tally_sales_vreg_snapshot;').err, /permission denied/);
+  assert.equal(query("SET ROLE authenticated; SELECT count(id) FROM public.tally_sales_vreg_snapshot;"), '9');
+  assert.equal(query("select has_function_privilege('authenticated','public.ingest_vreg_sales(date,text,jsonb,text,text,text,jsonb,boolean)','execute')"), 'f');
+  assert.equal(query("select has_function_privilege('service_role','public.ingest_vreg_sales(date,text,jsonb,text,text,text,jsonb,boolean)','execute')"), 't');
+});
+
+test('atomic ingestion replays with its original grants and fiscal-company resolver', () => {
+  const payload = JSON.stringify([{
+    godown_label: 'selling', tally_item_name: 'item',
+    act_qty_value: 2, bill_qty_value: 1, canonical_qty_value: 1,
+    billed_amount_value: 10, billed_amount_abs: 10,
+    customer_breakdown: [customer('one', 2, 1, 10)],
+  }]);
+  const ingest = rows => `select public.ingest_vreg_sales('2024-02-29','SASV 2023-2024','${rows}',
+    'fixture','Fixture','v2.1-customer-summary','{}',true)`;
+  assert.equal(json(ingest(payload), 'SET ROLE service_role;').accepted, true);
+  assert.match(pg.psql(db, 'SET ROLE service_role; ' + ingest('[]')).err, /Refusing empty replacement/);
+  assert.equal(query("select count(*) from public.tally_sales_vreg_snapshot where voucher_date='2024-02-29'"), '4');
+});
+
+if (process.env.EI_SALES_BENCHMARK === '1') {
+  test('bounded performance evidence on a synthetic annual sales workload', () => {
+    query(`
+      insert into public.product_skus
+      select i,1,i,'g',true,true,true from generate_series(1001,1330) i;
+      insert into public.sku_aliases
+      select 'perf-'||i,i from generate_series(1001,1330) i;
+      insert into public.tally_sales_vreg_snapshot(voucher_date,godown_label,tally_item_name,
+        act_qty_value,bill_qty_value,billed_amount_value,billed_amount_abs,customer_breakdown)
+      select date '2024-01-01'+d,'selling','perf-'||i,2,2,2,2,
+        case when d%4<>0 then '[{"party":"one","actual_qty":1,"billed_qty":1,"billed_amount":1,"billed_amount_abs":1},
+                               {"party":"other","actual_qty":1,"billed_qty":1,"billed_amount":1,"billed_amount_abs":1}]'::jsonb end
+      from generate_series(0,730) d cross join generate_series(1001,1330) i;
+      analyze public.tally_sales_vreg_snapshot; analyze public.sku_aliases; analyze public.product_skus;`);
+    const anchor = "p_to=>'2025-12-31'";
+    for (const [label, args] of [
+      ['one day', ",p_from=>'2025-12-31',p_period=>'custom'"],
+      ['MTD and comparisons', ''],
+      ['three months', ",p_from=>'2025-10-01',p_period=>'custom'"],
+      ['rolling 12 months', ",p_period=>'rolling_12'"],
+      ['rolling filtered export', ",p_period=>'rolling_12',p_group=>'sku',p_filters=>'{\"assigned_godown\":11}',p_export=>true"],
+    ]) {
+      const sql = sales(anchor + args);
+      const measured = query("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql);
+      const [plan] = JSON.parse(measured);
+      console.log(label, JSON.stringify({ execution_ms: plan['Execution Time'],
+        shared_hits: plan.Plan['Shared Hit Blocks'], temp_written: plan.Plan['Temp Written Blocks'] }));
+      assert.equal(json(sql).periods[0].residual.sales_value, 0);
+    }
+  });
+}

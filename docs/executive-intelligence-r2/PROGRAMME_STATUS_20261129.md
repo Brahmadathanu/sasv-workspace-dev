@@ -103,3 +103,7 @@ PR #561 accepted by owner, final head 90337279fafb7ff73a446005483ca834449ba5aa, 
 
 ## Next execution sequence — Sales Performance, 30 November 2026
 Owner confirmed Sales is next refinement lens, but server Phase 4/5 and customer Territory attribution must precede client extension and final visual refinement. Controlling handover: NEW_CHAT_HANDOVER_SALES_SERVER_20261130.md. Existing Region/actual selling Godown available; customer assigned geography and debtor type blocked on authoritative voucher-line/customer source and reconciled canonical attribution. No guessed allocation. Complete independent Phase 4 while resolving upstream dependency. Keep primary visual acceptance 3/10, prior accepted Finance/Overview unchanged. No server implementation or client change in this handover update.
+
+## 30 November Sales server review candidate
+
+Sales Phase 4 and current-KYC Territory reporting are implemented on the server review branch. The two live ingestion migrations are recorded under their original IDs. Production reporting deployment and signed-in acceptance remain pending. See [server receipt and deployment runbook](SALES_PERFORMANCE_SERVER_RECEIPT_20261130.md) and [RPC contract and Claude handoff](SALES_PERFORMANCE_SERVER_CONTRACT_20261130.md).
