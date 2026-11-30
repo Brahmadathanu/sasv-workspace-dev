@@ -7,6 +7,14 @@ const db = 'sales_performance';
 const read = name => fs.readFileSync(new URL(name, import.meta.url), 'utf8');
 const migration = name => read('../../migrations/' + name);
 let pg;
+let legacyDefinitions;
+const legacySignatures = ["ei_sales_history(date,integer,text,integer,integer,bigint,integer,boolean,text,text,integer,integer,integer,integer,integer,integer)","ei_sales_exceptions(date,integer,integer,text,integer,integer,integer,integer,integer,integer)","ei_sales_mtd_product_page(text,integer,integer)"];
+const phase4Signatures = ["ei_sales_history(date,integer,text,integer,integer,bigint,integer,boolean,text,text,integer,integer,integer,integer,integer,integer,boolean)","ei_sales_exceptions(date,integer,integer,text,integer,integer,integer,integer,integer,integer,text,text,boolean)","ei_sales_mtd_product_page(text,integer,integer,date,integer,integer,integer,integer,integer,integer,boolean,text,boolean)","ei_sales_mtd_product_export(text,date,integer,integer,integer,integer,integer,integer,boolean,text)"];
+const territorySignature = 'ei_sales_territory(date,date,text,text,jsonb,text,integer,integer,boolean,boolean,text)';
+function captureLegacy() {
+  return legacySignatures.map(signature => query(`SELECT jsonb_build_object('definition',pg_get_functiondef(p.oid),'owner',pg_get_userbyid(p.proowner),'grants',coalesce((SELECT jsonb_agg(jsonb_build_object('grantee',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END,'privilege',a.privilege_type,'grantable',a.is_grantable) ORDER BY a.grantee,a.privilege_type) FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a),'[]'::jsonb)) FROM pg_proc p WHERE p.oid='public.${signature}'::regprocedure`)).map(JSON.parse);
+}
+
 function query(sql) {
   const result = pg.psql(db, sql);
   assert.equal(result.status, 0, result.err);
@@ -40,6 +48,7 @@ before(() => {
   const kyc = migration('20261128084946_ei_r8_debtor_kyc_canonical.sql');
   start = kyc.indexOf('create function app_private.ei_debtor_effective_status');
   query(kyc.slice(start, kyc.indexOf('$$;', start) + 3));
+  legacyDefinitions = captureLegacy();
   for (const name of [
     '20261130105645_sales_customer_breakdown_column.sql',
     '20261130110146_sales_customer_breakdown_atomic_ingestion.sql',
@@ -154,6 +163,24 @@ test('atomic ingestion replays with its original grants and fiscal-company resol
   assert.equal(json(ingest(payload), 'SET ROLE service_role;').accepted, true);
   assert.match(pg.psql(db, 'SET ROLE service_role; ' + ingest('[]')).err, /Refusing empty replacement/);
   assert.equal(query("select count(*) from public.tally_sales_vreg_snapshot where voucher_date='2024-02-29'"), '4');
+});
+
+
+test('rehearse targeted rollback and redeployment, preserving legacy definitions and grants', () => {
+  const restored = legacyDefinitions.map((item,i) => {
+    const signature = 'public.' + legacySignatures[i];
+    const owner = '"' + item.owner.replaceAll('"','""') + '"';
+    return item.definition + ';\nALTER FUNCTION ' + signature + ' OWNER TO ' + owner + ';\nREVOKE ALL ON FUNCTION ' + signature + ' FROM PUBLIC, anon, authenticated, service_role;\n' + item.grants.map(g => 'GRANT ' + g.privilege + ' ON FUNCTION ' + signature + ' TO ' + g.grantee + (g.grantable ? ' WITH GRANT OPTION' : '') + ';').join('\n');
+  });
+  query('BEGIN;\n' + phase4Signatures.slice().reverse().map(s => 'DROP FUNCTION public.' + s + ' RESTRICT;').join('\n') + '\n' + restored.join('\n') + '\nDROP FUNCTION public.' + territorySignature + ' RESTRICT;\nDROP FUNCTION app_private.' + territorySignature + ' RESTRICT;\nCOMMIT;');
+  assert.deepEqual(captureLegacy(),legacyDefinitions);
+  assert.equal(query("SELECT to_regprocedure('public." + territorySignature + "') IS NULL"),'t');
+  assert.equal(query("SELECT count(id) FROM public.tally_sales_vreg_snapshot"),'9');
+  assert.equal(query("SELECT has_function_privilege('service_role','public.ingest_vreg_sales(date,text,jsonb,text,text,text,jsonb,boolean)','execute')"),'t');
+  assert.equal(query("SELECT has_function_privilege('authenticated','public.ingest_vreg_sales(date,text,jsonb,text,text,text,jsonb,boolean)','execute')"),'f');
+  for(const name of ['20261130142900_sales_vreg_company_replay.sql','20261130143000_ei_sales_territory.sql','20261130143100_ei_sales_phase4.sql']) query(migration(name));
+  assert.equal(json(sales(asOf)).periods[0].residual.sales_value,0);
+  assert.equal(json("select public.ei_sales_mtd_product_export(p_anchor=>'2024-02-29')").rows[0].sales_value,63);
 });
 
 if (process.env.EI_SALES_BENCHMARK === '1') {
