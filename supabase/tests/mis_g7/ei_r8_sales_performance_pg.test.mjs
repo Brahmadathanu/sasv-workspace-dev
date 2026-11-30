@@ -52,9 +52,9 @@ before(() => {
   for (const name of [
     '20261130105645_sales_customer_breakdown_column.sql',
     '20261130110146_sales_customer_breakdown_atomic_ingestion.sql',
-    '20261130142900_sales_vreg_company_replay.sql',
-    '20261130143000_ei_sales_territory.sql',
-    '20261130143100_ei_sales_phase4.sql',
+    '20261130160802_sales_vreg_company_replay.sql',
+    '20261130160810_ei_sales_territory.sql',
+    '20261130160821_ei_sales_phase4.sql',
   ]) query(migration(name));
   const entries = [
     customer('  ONE ', 2, 2, 10), customer('second alias', -1, -1, -3), customer(null, 0, 0, 5),
@@ -178,7 +178,7 @@ test('rehearse targeted rollback and redeployment, preserving legacy definitions
   assert.equal(query("SELECT count(id) FROM public.tally_sales_vreg_snapshot"),'9');
   assert.equal(query("SELECT has_function_privilege('service_role','public.ingest_vreg_sales(date,text,jsonb,text,text,text,jsonb,boolean)','execute')"),'t');
   assert.equal(query("SELECT has_function_privilege('authenticated','public.ingest_vreg_sales(date,text,jsonb,text,text,text,jsonb,boolean)','execute')"),'f');
-  for(const name of ['20261130142900_sales_vreg_company_replay.sql','20261130143000_ei_sales_territory.sql','20261130143100_ei_sales_phase4.sql']) query(migration(name));
+  for(const name of ['20261130160802_sales_vreg_company_replay.sql','20261130160810_ei_sales_territory.sql','20261130160821_ei_sales_phase4.sql']) query(migration(name));
   assert.equal(json(sales(asOf)).periods[0].residual.sales_value,0);
   assert.equal(json("select public.ei_sales_mtd_product_export(p_anchor=>'2024-02-29')").rows[0].sales_value,63);
 });
