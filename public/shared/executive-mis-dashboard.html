@@ -2034,6 +2034,39 @@
       .finance-modal .finance-table-wrap { overflow-x: auto; }
       /* ageing: controls */
       .fin-age-btn { width: auto; padding: 0 10px; flex: 0 0 auto; }
+      .fin-class-btn { width: var(--sasv-control-md, 36px); min-width: var(--sasv-control-md, 36px); padding: 0; flex: 0 0 auto; }
+      .fin-class-view[hidden], .finance-table-wrap[hidden], .fin-class-btn[hidden] { display: none; }
+      .fin-class-view { display: flex; flex-direction: column; gap: 6px; padding: 2px 2px 6px; }
+      .fin-class-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: var(--ei-fs-xs); color: var(--mis-muted); }
+      .fin-class-controls label { display: inline-flex; gap: 6px; align-items: center; }
+      .fin-class-controls select { min-height: 30px; max-width: 150px; }
+      .fin-class-dir { width: 30px; min-width: 30px; height: 30px; padding: 0; }
+      .fin-class-total { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; font-size: var(--ei-fs-xs); color: var(--mis-muted); font-variant-numeric: tabular-nums; }
+      .fin-class-total b { color: var(--sasv-text, inherit); }
+      .fin-class-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+      .fin-class-row { border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-md, 8px); background: var(--sasv-surface); padding: 6px 10px; }
+      .fin-class-row.is-unclassified { border-style: dashed; }
+      .fin-class-main { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(96px, 150px); gap: 10px; align-items: center; }
+      .fin-class-name { justify-self: start; text-align: left; overflow-wrap: anywhere; font-weight: 600; }
+      .fin-class-amt { font-variant-numeric: tabular-nums; text-align: right; }
+      .fin-class-share { display: flex; align-items: center; gap: 6px; }
+      .fin-class-bar { flex: 1 1 auto; height: 6px; border-radius: 3px; background: var(--mis-accent-soft); overflow: hidden; }
+      .fin-class-bar > span { display: block; height: 100%; background: var(--mis-accent); }
+      .fin-class-pct { min-width: 44px; text-align: right; font-size: var(--ei-fs-xs); font-variant-numeric: tabular-nums; }
+      .fin-class-counts { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--ei-fs-2xs); color: var(--mis-muted); }
+      .fin-class-detail summary { cursor: pointer; font-size: var(--ei-fs-2xs); color: var(--mis-accent); }
+      .fin-class-sub { margin: 4px 0; font-size: var(--ei-fs-2xs); color: var(--mis-muted); }
+      .fin-class-buckets { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 2px 12px; font-size: var(--ei-fs-2xs); }
+      .fin-class-buckets li { display: flex; justify-content: space-between; gap: 6px; }
+      .fin-class-buckets em { color: var(--mis-muted); font-style: normal; }
+      /* On the narrowest phones the fifth control would squeeze the search box, so it joins the row-count line instead of adding a row. */
+      @media (max-width: 360px) {
+        .finance-toolbar .fin-class-btn { order: 7; width: 24px; min-width: 24px; height: 24px; }
+        .finance-toolbar .ei-rowcount { order: 8; }
+        #financeToolbar .finance-toolbar:has(.fin-class-btn:not([hidden])) .finance-search-wrap.ei-searchbox { min-width: 100px; }
+        .finance-toolbar:has(.fin-class-btn:not([hidden])) .ei-rowcount { flex: 1 1 0; min-width: 0; }
+      }
+      @media (max-width: 640px) { .fin-class-main { grid-template-columns: minmax(0, 1fr) auto; } .fin-class-share { grid-column: 1 / -1; } }
       .fin-age-btn.is-active { background: var(--mis-accent-soft); border-color: var(--mis-accent-soft-border); color: var(--mis-accent); }
       .fin-age-presets { display: flex; flex-wrap: wrap; gap: 6px; }
       .fin-age-preset { min-height: 32px; padding: 0 10px; border: 1px solid var(--sasv-control-border); border-radius: var(--sasv-radius-sm, 6px); background: var(--sasv-surface-soft); color: var(--sasv-text-secondary); font: inherit; font-size: var(--ei-fs-sm); cursor: pointer; }
@@ -2845,6 +2878,6 @@
       </div>
     </div>
 
-    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-access-1"></script>
+    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-class-1"></script>
   </body>
 </html>

@@ -185,7 +185,7 @@ test("Finance reporting reads the installed contracts and keeps KYC writes out o
   const js = read("public/shared/js/executive-mis-dashboard.js");
   const names = new Set([...js.matchAll(/["']((?:get_mis|v_mis|v_ei|mv_mis|ei)_[a-z_]+)["']/g)].map((m) => m[1]));
   assert.deepEqual([...names].sort(), [
-    "ei_capabilities", "ei_debtor_lookups", "ei_facility_sales_scope", "ei_management_alerts", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_mtd_product_page", "ei_sales_refresh_status", "ei_sales_window_totals",
+    "ei_capabilities", "ei_debtor_lookups", "ei_facility_sales_scope", "ei_finance_classification_breakdown", "ei_management_alerts", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_mtd_product_page", "ei_sales_refresh_status", "ei_sales_window_totals",
     "get_mis_finance_ageing_party_page", "get_mis_finance_ageing_summary", "get_mis_finance_bill_page", "get_mis_finance_party_page", "get_mis_finished_goods_sku_page", "get_mis_inventory_item_page", "get_mis_production_value_summary",
     "mv_mis_executive_summary", "v_ei_sales_mtd_summary", "v_mis_batch_pipeline", "v_mis_finance_tab_summary", "v_mis_financial_position", "v_mis_finished_goods_tab_summary",
     "v_mis_inventory_tab_summary",
@@ -245,8 +245,8 @@ test("Overview is the default lens: grouped indicators, narrative, real comparis
   assert.deepEqual(await page.$$eval(".ei-group-title", (e) => e.map((x) => x.textContent.trim())), ["Finance", "Sales", "Stock on hand", "Production", "Management alerts"]);
   assert.equal(await page.$$eval(".ei-narrative li", (e) => e.length), 4);
   const names = (await calls(page)).map((c) => c.name);
-  assert.deepEqual([...new Set(names)].sort(), ["ei_capabilities", "ei_sales_history", "mv_mis_executive_summary", "v_mis_batch_pipeline", "v_mis_inventory_tab_summary"], "Overview needs exactly the summary, the shared live pipeline, the canonical inventory summary and ONE bounded monthly-history call for the trend");
-  for (const n of ["v_mis_batch_pipeline", "mv_mis_executive_summary", "v_mis_inventory_tab_summary", "ei_sales_history"]) assert.equal(names.filter((x) => x === n).length, 1, n);
+  assert.deepEqual([...new Set(names)].sort(), ["ei_capabilities", "ei_finance_classification_breakdown", "ei_sales_history", "mv_mis_executive_summary", "v_mis_batch_pipeline", "v_mis_inventory_tab_summary"], "Overview needs exactly the summary, the shared live pipeline, the canonical inventory summary, ONE bounded monthly-history call for the trend and ONE canonical classification aggregate");
+  for (const n of ["v_mis_batch_pipeline", "mv_mis_executive_summary", "v_mis_inventory_tab_summary", "ei_sales_history", "ei_finance_classification_breakdown"]) assert.equal(names.filter((x) => x === n).length, 1, n);
   const o = await text(page, ".ei-overview");
   assert.doesNotMatch(o, /target|achievement|month-on-month|\bMoM\b|\bYoY\b/i, "no fabricated targets or comparisons (the monthly trend is real data from the existing history contract)");
   assert.deepEqual(await page.$$eval(".ei-group[data-domain=finance] .kpi-card", (c) => c.slice(0, 2).map((x) => x.querySelector(".kpi-value").textContent)), ["-₹100.00", "₹200.00"], "the signed figures stay in the indicators");
@@ -522,12 +522,12 @@ test("Sales Summary: matched-period position cards, explicit ASP denominators in
   assert.match(await text(page, "#salesCmp .ei-asof-row"), /Matched calendar day, capped at month end/);
   await page.click('[data-sx-detail="cmp:0"]');
   const det = async () => (await page.$$eval("#eiRecBody .ei-rec-row", (r) => r.map((x) => [x.querySelector("dt").textContent, x.querySelector("dd").textContent])));
-  const d0 = Object.fromEntries(await det()); assert.equal(d0["Net actual packages"], "1,16,179"); assert.equal(d0["Net billed packages"], "1,08,098"); assert.match(d0["ASP per actual package"], /^₹97\.48 /); assert.equal(d0["Observed days"], "21"); assert.match(d0.Coverage, /Observed, not certified/);
+  const d0 = Object.fromEntries(await det()); assert.equal(d0["Net actual packages"], "1,16,179"); assert.equal(d0["Net billed packages"], "1,08,098"); assert.match(d0["ASP per actual package"], /^₹97\.48 /); assert.equal(d0["Observed days"], "21"); assert.match(d0.Coverage, /Recorded rows/);
   assert.match(await text(page, "#eiRecBody"), /sales value divided by net actual packages/); assert.match(await text(page, "#eiRecBody"), /sales value divided by net billed packages/);
   await page.keyboard.press("Escape"); await page.click('[data-sx-detail="cmp:2"]');
   const d2 = Object.fromEntries(await det()); assert.deepEqual([d2["Sales value"], d2["Net actual packages"], d2["Net billed packages"], d2["Observed days"]], ["Unavailable", "Unavailable", "Unavailable", "0"]); assert.match(d2["ASP per actual package"], /^Not available /); assert.match(d2["ASP per billed package"], /^Not available /);
   assert.match(d2.Coverage, /No recorded rows/); await page.keyboard.press("Escape");
-  await page.click("#salesView .ei-basis > summary"); assert.match(await text(page, "#salesView .ei-basis"), /net package counts, not physical quantity/); assert.match(await text(page, "#salesView .ei-basis"), /Import completeness is not certified/);
+  await page.click("#salesView .ei-basis > summary"); assert.match(await text(page, "#salesView .ei-basis"), /net package counts, not physical quantity/); assert.match(await text(page, "#salesView .ei-basis"), /Import coverage is not independently verified/);
   const w = await page.$$eval("#salesWin tbody tr", (r) => r.map((x) => [...x.children].map((c) => c.textContent.trim())));
   assert.equal(w[0][2], "₹3,60,00,000.00"); assert.equal(w[0][1], "3 of 3");
   assert.match(w[1][2], /^Unavailable/); assert.match(w[1][2], /months missing/); assert.equal(w[1][4], "₹15,00,00,000.00", "the reported amount is shown only in its own column");
@@ -571,11 +571,11 @@ test("Sales History: bounded grouped pages, stable paging, search, top/bottom, a
   assert.deepEqual(await lastArgs(page, "ei_sales_history"), { p_anchor: null, p_region: null, p_godown: null, p_months: 12, p_group: "month", p_product: null, p_sku: null, p_active_only: false, p_search: null, p_sort: "value_desc", p_limit: 50, p_offset: 0, ...H0 });
   assert.equal(await page.$$eval("#salesGroupX", (e) => e.length), 0);
   assert.equal(await page.$$eval("#salesHistDim option", (o) => o.length), 7, "grouping is its own control (7 dimensions); the by-month variants are a layout");
-  assert.match(await text(page, "#salesHistResults .ei-asof-row"), /Closed months from the shared monthly aggregate/); assert.match(await text(page, "#salesScope"), /Not certified/);
+  assert.match(await text(page, "#salesHistResults .ei-asof-row"), /Closed months from the shared monthly aggregate/); assert.doesNotMatch(await text(page, "#salesScope"), /Not certified/);
   const rows = await page.$$eval("#salesHistResults tbody tr", (r) => r.map((x) => [...x.children].map((c) => c.textContent.trim())));
   assert.equal(rows[1][2].startsWith("Unavailable"), true, "NULL certified value is Unavailable"); assert.match(rows[1][2], /2 ambiguous source groups/); assert.equal(rows[1][6], "₹999.00", "source reported amount shown separately");
   assert.equal(rows[0][2], "₹1,000.00"); assert.equal(rows[1][8], "Not available");
-  assert.match(await page.textContent('#salesHistResults th:nth-child(7)'), /Reported amount \(not certified\)/);
+  assert.match(await page.textContent('#salesHistResults th:nth-child(7)'), /Source-reported amount/);
   assert.equal(await page.$$eval("#salesHistResults tbody tr", (r) => r.length), 50);
   await page.selectOption("#salesHistDim", "product"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
   await page.$eval("#salesView", (e) => { e.scrollTop = e.scrollHeight; }); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
@@ -612,8 +612,8 @@ test("Sales History export: this page only, scope stated, formula injection neut
   assert.match(dl.suggestedFilename(), /^executive-intelligence-sales-history-loaded-rows\.csv$/);
   const csv = (await import("node:fs")).readFileSync(await dl.path(), "utf8").replace(/^﻿/, "");
   const lines = csv.trim().split("\r\n");
-  assert.match(lines[0], /LOADED ROWS ONLY: 2 rows loaded so far/); assert.match(lines[0], /120 rows match the filters/); assert.match(lines[0], /has_more=true/); assert.match(lines[0], /filters: none/); assert.match(lines[0], /import completeness not certified/);
-  assert.match(lines[1], /^Scope,Month,Sales value,Reported amount \(not certified\)/);
+  assert.match(lines[0], /LOADED ROWS ONLY: 2 rows loaded so far/); assert.match(lines[0], /120 rows match the filters/); assert.match(lines[0], /has_more=true/); assert.match(lines[0], /filters: none/); assert.match(lines[0], /import coverage not independently verified/);
+  assert.match(lines[1], /^Scope,Month,Sales value,Source-reported amount/);
   assert.ok(lines[2].startsWith(`"'=HYPERLINK(""http://evil"",""x"")",,10,10`), lines[2]);
   assert.ok(lines[3].startsWith(`"'+cmd|' /C calc'!A0, ""quoted""",,Unavailable,5`), lines[3]);
   assert.equal(lines.length, 4, "only the returned rows");
@@ -626,7 +626,7 @@ test("Sales Exceptions: current-master eligibility is separate from activity; no
   assert.deepEqual(await lastArgs(page, "ei_sales_exceptions"), { p_anchor: null, p_region: null, p_godown: null, p_search: null, p_limit: 50, p_offset: 0, ...H0 });
   assert.match(await text(page, "#salesExcResults .ei-asof-row"), /current SKU master, not what was listed historically/);
   const r = await page.$$eval("#salesExcResults tbody tr", (x) => x.map((t) => [...t.children].map((c) => c.textContent.trim())));
-  assert.equal(r[0][3], "Listed now"); assert.match(r[0][4], /No recorded rows.*Coverage not certified; not a certified zero seller/); assert.deepEqual(r[0].slice(5, 9), ["No rows", "No rows", "No rows", "No rows"], "no fake zero counts");
+  assert.equal(r[0][3], "Listed now"); assert.match(r[0][4], /No sales recorded.*No sales recorded for selected period/); assert.deepEqual(r[0].slice(5, 9), ["No rows", "No rows", "No rows", "No rows"], "no fake zero counts");
   assert.equal(r[1][4], "Sales offset by returns"); assert.deepEqual(r[1].slice(5, 9), ["0", "1", "1", "0"]);
   assert.equal(r[2][3], "Inactive now"); assert.equal(r[2][4], "Missing measures");
   assert.equal(new Set(r.map((x) => x[4])).size, 3, "three different situations stay apart");
@@ -642,9 +642,9 @@ test("Sales Exceptions: current-master eligibility is separate from activity; no
 
 test("Sales Coverage: raw vs mapped per day, ETL status without inferred success, refresh status states what the contract cannot see", { skip: SK }, async () => {
   const { page } = await salesOpen(); await salesView(page, "coverage"); await page.waitForSelector("#salesCov .ei-table"); await page.waitForSelector("#salesRefresh .ei-dl");
-  const c = await text(page, "#salesCov .ei-asof-row"); assert.match(c, /Latest mapped day 24 Nov 2026/); assert.match(c, /2 raw days · 2 mapped days observed/); assert.match(c, /Import completeness not certified/);
+  const c = await text(page, "#salesCov .ei-asof-row"); assert.match(c, /Latest mapped day 24 Nov 2026/); assert.match(c, /2 raw days · 2 mapped days observed/); assert.doesNotMatch(c, /not certified/i);
   const d = await page.$$eval("#salesCov tbody tr", (r) => r.map((x) => [...x.children].map((t) => t.textContent.trim())));
-  assert.equal(d[0][7], "Observed, not certified"); assert.equal(d[1][7], "Raw and mapped counts differ"); assert.equal(d[1][5], "No job recorded"); assert.deepEqual(d[1].slice(1, 3), ["120", "118"]);
+  assert.equal(d[0][7], "Recorded rows"); assert.equal(d[1][7], "Raw and mapped counts differ"); assert.equal(d[1][5], "No job recorded"); assert.deepEqual(d[1].slice(1, 3), ["120", "118"]);
   assert.match(await text(page, "#salesCov .ei-basis").catch(() => ""), /^$|Basis/);
   const r = await text(page, "#salesRefresh");
   assert.match(r, /Monthly refresh job\s*Last run succeeded/); assert.match(r, /Last started\s*2[56]-Nov-2026/); assert.match(r, /Daily source was loaded after the monthly aggregate/); assert.match(await text(page, '[data-sx-sec="refresh"]'), /not a completeness certificate/); assert.match(r, /Difference \(daily minus monthly\)\s*-₹2\.00/);

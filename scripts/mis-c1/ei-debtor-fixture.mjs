@@ -129,6 +129,38 @@ export function debtorFixture(mode = "editor") {
       const groups = [group("payables", "Payables — Sundry Creditors", 400), group("receivables", "Receivables — Sundry Debtors", 120)];
       return ok({ bounds, as_of: args.p_as_of || "2026-11-28", groups, filtered_receivables: dims.some((key) => args[key] != null) || args.p_partition ? group("receivables", "Receivables — Sundry Debtors", -30) : undefined });
     },
+    // Canonical classification analytics contract (read-only). Groups the receivable ledgers by CURRENT ACTIVE classification.
+    ei_finance_classification_breakdown: (args) => {
+      const dimension = args.p_dimension ?? "region";
+      if (!["region", "godown", "state", "district", "area", "type"].includes(dimension)) return fail("22023");
+      const bounds = args.p_bounds || [30, 60, 90];
+      const eligible = scoped(debtorRows().filter((r) => r.bill_count && search(r.ledger_name, args.p_search)), args);
+      if (!eligible) return fail("22023");
+      const nameOf = { region: (id) => lookups.regions.find((r) => r.id === id)?.name, godown: (id) => lookups.godowns.find((r) => r.id === id)?.name,
+        state: (id) => stateOf(id)?.state_name, district: (id) => lookups.districts.find((r) => r.id === id)?.district_name,
+        area: (id) => lookups.areas.find((r) => r.id === id)?.area_name, type: (id) => lookups.types.find((r) => r.id === id)?.name }[dimension];
+      const buckets = new Map();
+      for (const r of eligible) {
+        const id = r.kyc_status === "ACTIVE" ? r[dimension + "_id"] ?? null : null;
+        buckets.set(id, [...(buckets.get(id) || []), r]);
+      }
+      const oriented = (r) => -r.signed_amount;
+      const sum = (rows, f) => rows.reduce((a, r) => a + f(r), 0);
+      const total = sum(eligible, oriented);
+      const groups = [...buckets].map(([id, rows]) => {
+        const signed = sum(rows, oriented);
+        const bucket_amounts = bounds.map(() => 0).concat(sum(rows, (r) => Math.abs(r.signed_amount)));
+        return { group_id: id, group_label: id === null ? "Unclassified" : nameOf(id) ?? "Group " + id, bill_count: sum(rows, (r) => r.bill_count), ledger_count: rows.length,
+          debtor_count: new Set(rows.map((r) => r.debtor_id ?? "x" + r.ledger_name)).size, signed_amount: signed, outstanding: sum(rows, (r) => Math.abs(r.signed_amount)),
+          oldest_age: 3, weighted_age: 3, undated_amount: 0, undated_count: 0, share_percent: total > 0 ? (signed / total) * 100 : null,
+          bucket_amounts, bucket_bill_counts: bounds.map(() => 0).concat(sum(rows, (r) => r.bill_count)) };
+      });
+      const classified = eligible.filter((r) => r.kyc_status === "ACTIVE");
+      return ok({ dimension, classification_basis: "current_active", report_date: "2026-11-28", age_as_of: args.p_as_of || "2026-11-28", age_basis: "bill_date", bounds,
+        totals: { outstanding: sum(eligible, (r) => Math.abs(r.signed_amount)), signed_amount: total, bill_count: sum(eligible, (r) => r.bill_count), ledger_count: eligible.length,
+          debtor_count: new Set(eligible.map((r) => r.debtor_id ?? "x" + r.ledger_name)).size, classified_ledger_count: classified.length, unclassified_ledger_count: eligible.length - classified.length,
+          classified_amount: sum(classified, oriented), unclassified_amount: total - sum(classified, oriented) }, groups });
+    },
     get_mis_finance_bill_page: (args) => {
       const rows = Array.from({ length: 502 }, (_, i) => ({
         bill_id: i + 1, report_date: "2026-11-28", party_name: args.p_party || "Fixture Debtor 1", mis_group_name: "Sundry Debtors",

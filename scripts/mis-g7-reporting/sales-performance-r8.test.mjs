@@ -303,7 +303,7 @@ test("Summary: three Finance-style position cards, every measure reachable in De
   assert.match(win, /Trailing complete months/); assert.match(win, /Unavailable/);
   await page.click('#salesWin [data-sx-rowdet]');
   const wd = await page.textContent("#eiRecBody");
-  for (const k of ["Reported amount \\(not certified\\)", "Net actual packages", "Net billed packages", "ASP per actual package"]) assert.match(wd, new RegExp(k), k);
+  for (const k of ["Source-reported amount", "Net actual packages", "Net billed packages", "ASP per actual package"]) assert.match(wd, new RegExp(k), k);
   assert.ok((await page.textContent("#salesView")).includes("Basis and definitions"));
   assert.equal(await page.$$eval("#salesView .ei-basis", (e) => e.length), 1, "one Basis drawer per view");
 });
@@ -451,7 +451,7 @@ test("Data Health: facility is lazy, every diagnostic is kept, no green complete
   assert.equal(await page.getAttribute('[data-sx-sec="facility"]', "aria-expanded"), "false");
   assert.deepEqual(await page.$$eval("[data-sx-sec]", (b) => b.map((x) => x.getAttribute("data-sx-sec"))), ["refresh", "coverage", "facility"]);
   const status = (await page.textContent("#salesHealthStatus")).replace(/\s+/g, " ");
-  assert.match(status, /Data through 24 Nov 2026/); assert.match(status, /import completeness not certified/); assert.doesNotMatch(status, /healthy|complete\b(?! not)|all good|OK\b/i);
+  assert.match(status, /Data through 24 Nov 2026/); assert.match(status, /import coverage not independently verified/); assert.doesNotMatch(status, /healthy|complete\b(?! not)|all good|OK\b/i);
   const refresh = (await page.textContent("#salesRefresh")).replace(/\s+/g, " ");
   for (const k of ["Monthly refresh job", "Last started", "Last finished", "Latest monthly aggregate month", "Monthly source last loaded", "Daily source last loaded", "Load order", "Last daily date in that month", "Monthly reported amount", "Daily reported amount", "Difference \\(daily minus monthly\\)"]) assert.match(refresh, new RegExp(k), k);
   assert.deepEqual(await page.$$eval("#salesCov th", (h) => h.map((x) => x.textContent.trim())), ["Date", "Raw rows", "Mapped rows", "Source keys", "Missing amounts", "Last ETL job", "Job finished", "State"]);
@@ -459,7 +459,7 @@ test("Data Health: facility is lazy, every diagnostic is kept, no green complete
   await page.click('[data-sx-sec="facility"]'); await page.waitForSelector("#salesFac .ei-table");
   assert.equal(await count(page, "ei_facility_sales_scope"), 1);
   const fac = (await page.textContent("#salesFac")).replace(/\s+/g, " ");
-  for (const k of ["Facility rows recorded", "Facility billed value", "Rows with unresolved godown", "Needs classification review", "Classification by scope", "Reported amount \\(not certified\\)", "Unresolved godown rows", "Facility sales and product sales are different measures"]) assert.match(fac, new RegExp(k), k);
+  for (const k of ["Facility rows recorded", "Facility billed value", "Rows with unresolved godown", "Needs classification review", "Classification by scope", "Source-reported amount", "Unresolved godown rows", "Facility sales and product sales are different measures"]) assert.match(fac, new RegExp(k), k);
   await page.selectOption("#salesFacMonths", "3"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_facility_sales_scope").at(-1).args.p_months === 3);
   assert.equal(await page.$$eval("#salesView .ei-basis", (e) => e.length), 1);
   assert.match(await page.textContent("#salesView .ei-basis"), /not proof that the import was complete/);

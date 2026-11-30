@@ -80,7 +80,7 @@ test("hierarchy: options follow the parent; choosing a level clears everything b
 test("export scope line: page only, filters, total and has_more are always disclosed", () => {
   const a = exportScopeLine({ title: "sales history", rowsOnPage: 50, page: 1, size: 50, total: 120, anchor: "2026-11-25", filters: ["Region: Kerala", "Category: Medicines"], note: "grouped by sku" });
   assert.match(a, /PAGE ONLY: 50 rows from page 1 \(page size 50\); not the whole dataset/); /* legacy page-scope helper kept for compatibility; the UI now uses exportLoadedScopeLine */ assert.match(a, /120 rows match the filters/); assert.match(a, /has_more=true/);
-  assert.match(a, /filters: Region: Kerala; Category: Medicines/); assert.match(a, /import completeness not certified/);
+  assert.match(a, /filters: Region: Kerala; Category: Medicines/); assert.match(a, /import coverage not independently verified/);
   assert.match(exportScopeLine({ title: "x", rowsOnPage: 1, page: 3, size: 50, total: 101 }), /has_more=false/, "last page");
   assert.match(exportScopeLine({ title: "x", rowsOnPage: 1, page: 1, size: 50, total: null }), /total rows unknown \| has_more unknown/);
   assert.match(exportScopeLine({ title: "x", rowsOnPage: 1, page: 1, size: 50, total: 1 }), /filters: none/);
