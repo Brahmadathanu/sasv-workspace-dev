@@ -31,7 +31,7 @@ The established voucher-date snapshot index and alias primary key cover the date
 Before deployment, using the approved read/write connection supplied out of band, save the precise server definitions of these RPCs and their ACLs. This query is read-only.
 
 ```sh
-psql "$SASV_APPROVED_DB_URL" -X -A -t -v ON_ERROR_STOP=1 > sales-phase4-pre.sql <<'SQL'
+psql "$SASV_APPROVED_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 > sales-phase4-pre.sql <<'SQL'
 SET search_path=pg_catalog;
 WITH snapshot AS (
  SELECT p.* FROM pg_proc p WHERE p.oid in (
