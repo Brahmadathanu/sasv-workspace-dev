@@ -32,21 +32,40 @@ Before deployment, using the approved read/write connection supplied out of band
 
 ```sh
 psql "$SASV_APPROVED_DB_URL" -X -A -t -v ON_ERROR_STOP=1 > sales-phase4-pre.sql <<'SQL'
-select pg_get_functiondef(p.oid)||E';\n'
-from pg_proc p
-where p.oid in (
+SET search_path=pg_catalog;
+WITH snapshot AS (
+ SELECT p.* FROM pg_proc p WHERE p.oid in (
  'public.ei_sales_history(date,integer,text,integer,integer,bigint,integer,boolean,text,text,integer,integer,integer,integer,integer,integer)'::regprocedure,
  'public.ei_sales_exceptions(date,integer,integer,text,integer,integer,integer,integer,integer,integer)'::regprocedure,
  'public.ei_sales_mtd_product_page(text,integer,integer)'::regprocedure)
-order by p.proname;
+)
+SELECT pg_get_functiondef(p.oid)||E';\n'
+ || format('ALTER FUNCTION %s OWNER TO %I;',p.oid::regprocedure,pg_get_userbyid(p.proowner))||E'\n'
+ || format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role;',p.oid::regprocedure)||E'\n'
+ || coalesce((SELECT string_agg(format('GRANT %s ON FUNCTION %s TO %s%s;',
+       a.privilege_type,p.oid::regprocedure,
+       CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END,
+       CASE WHEN a.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END), E'\n')
+     FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a), '')
+FROM snapshot p ORDER BY p.proname;
 SQL
 ```
 
-Save each function's owner and proacl from pg_proc alongside that file. Rehearse recovery on the staging checkpoint. If a deployment fails inside a migration, inspect which transactions were registered and recover only applied changes. If Phase 4 needs rollback, submit a new governed migration that drops the four changed/new public signatures with RESTRICT, restores the captured definitions, owners and grants, and reloads the PostgREST schema. The three extended signatures and the export signature are recorded at the end of 20261130143100. If Territory must be removed, drop the public wrapper, then the matching app_private function with RESTRICT. The baseline helper, ingestion functions and customer breakdown data stay in service. Roll back the client to the accepted six-view baseline before removing any RPC used by a released client. Verify the legacy Products, History and Exceptions calls and the original ingestion privileges after recovery.
+The file contains the prior definitions, owners and execute grants. Rehearse recovery on the staging checkpoint. If a deployment fails inside a migration, inspect which transactions were registered and recover only applied changes. If Phase 4 needs rollback, submit a new governed migration that drops the four changed/new public signatures with RESTRICT, restores the captured definitions, owners and grants, and reloads the PostgREST schema. The three extended signatures and the export signature are recorded at the end of 20261130143100. If Territory must be removed, drop the public wrapper, then the matching app_private function with RESTRICT. The baseline helper, ingestion functions and customer breakdown data stay in service. Roll back the client to the accepted six-view baseline before removing any RPC used by a released client. Verify the legacy Products, History and Exceptions calls and the original ingestion privileges after recovery.
 
 ## Local PostgreSQL validation
 
 The default CI run covers inherited reporting and permissions plus the Sales fixture. To run the deterministic volume probe as well, use `EI_SALES_BENCHMARK=1 PG_BIN=/usr/lib/postgresql/17/bin node --test supabase/tests/mis_g7/ei_r8_sales_performance_pg.test.mjs`. The volume fixture contains 241,230 added sales parents across two calendar years and expands two customers per attributed parent. It reports EXPLAIN ANALYZE execution time, shared-hit blocks and temporary writes. These are local compatibility and load observations. The new RPCs have not run on the live catalogue.
+
+| Bounded request | PostgreSQL 17.4 execution | Temp blocks written |
+|---|---:|---:|
+| One day | 50 ms | 24 |
+| MTD with comparison periods | 536 ms | 515 |
+| Three months with comparisons | 1.74 s | 13,422 |
+| Rolling 12 with comparisons | 5.64 s | 58,429 |
+| Rolling 12 filtered SKU export | 4.96 s | 52,049 |
+
+Canonical alias and KYC resolution is materialized once per query. Overlapping comparison ranges share date scans. The function uses a 16 MB per-node work memory setting and disables JIT in its query scope. Annual queries still spill temporary data. Production authenticated and authenticator are configured for an eight-second statement deadline. Local results leave limited headroom for longer exports and overlapping ingestion, so passing authenticated staging timings remain a rollout gate.
 
 S-9 canonical geography lookups are returned on request by Territory. The classification basis is fixed to current KYC. The repository has no authoritative historical classification contract for the sale-time part of S-10. Optional cross-tab S-2 and anomaly flag S-8 remain outside this implementation.
 

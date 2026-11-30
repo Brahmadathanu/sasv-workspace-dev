@@ -97,22 +97,29 @@ BEGIN
      AND (f.category IS NULL OR h.category_id=f.category) AND (f.subcategory IS NULL OR h.subcategory_id=f.subcategory)
      AND (f."group" IS NULL OR h.group_id=f."group") AND (f.subgroup IS NULL OR h.subgroup_id=f.subgroup)
      AND (NOT coalesce(f.active_only,false) OR k.is_active)
- ), entries AS (
-   SELECT p.period_keys,p.raw_row_id,p.sales_date,p.sku_id,p.product_id,p.godown_id,p.region_id,
-     p.category_id,p.subcategory_id,p.group_id,p.subgroup_id,
-     x.party_key,x.has_entry,x.actual,x.billed,x.signed,x.absolute,
-     CASE WHEN al.is_active THEN al.debtor_id END AS debtor_id,
+ ), identities AS MATERIALIZED (
+   -- Resolve the small canonical alias register once per query. Keep inactive
+   -- aliases in this lookup solely to report their separate exception state.
+   SELECT al.party_key,CASE WHEN al.is_active THEN al.debtor_id END AS debtor_id,
      c.region_id AS assigned_region,c.godown_id AS assigned_godown,c.state_id,c.district_id,c.area_id,c.type_id,
      CASE
-       WHEN NOT x.has_entry THEN 'ATTRIBUTION_UNAVAILABLE'
-       WHEN x.party_key IS NULL THEN 'IDENTITY_MISSING'
-       WHEN al.party_key IS NULL THEN 'IDENTITY_UNMAPPED'
        WHEN al.is_active IS NOT TRUE THEN 'ALIAS_INACTIVE'
        WHEN c.debtor_id IS NULL THEN 'CLASSIFICATION_MISSING'
        WHEN app_private.ei_debtor_effective_status(k.lifecycle_status,c.is_valid)='INVALID' THEN 'CLASSIFICATION_INVALID'
        WHEN app_private.ei_debtor_effective_status(k.lifecycle_status,c.is_valid)='ACTIVE' THEN 'CLASSIFIED'
        ELSE 'KYC_INCOMPLETE'
      END AS status
+   FROM public.ei_debtor_alias al
+   LEFT JOIN public.ei_debtor_kyc k ON k.debtor_id=al.debtor_id AND al.is_active
+   LEFT JOIN app_private.ei_debtor_classification_effective c ON c.debtor_id=al.debtor_id AND al.is_active
+ ), entries AS (
+   SELECT p.period_keys,p.raw_row_id,p.sales_date,p.sku_id,p.product_id,p.godown_id,p.region_id,
+     p.category_id,p.subcategory_id,p.group_id,p.subgroup_id,
+     x.party_key,x.has_entry,x.actual,x.billed,x.signed,x.absolute,
+     i.debtor_id,i.assigned_region,i.assigned_godown,i.state_id,i.district_id,i.area_id,i.type_id,
+     CASE WHEN NOT x.has_entry THEN 'ATTRIBUTION_UNAVAILABLE'
+          WHEN x.party_key IS NULL THEN 'IDENTITY_MISSING'
+          ELSE coalesce(i.status,'IDENTITY_UNMAPPED') END AS status
    FROM parents p
    CROSS JOIN LATERAL (
      SELECT nullif(lower(btrim(j.party)),'') AS party_key,true AS has_entry,
@@ -122,9 +129,7 @@ BEGIN
      SELECT NULL,false,p.qty_units,p.qty_billed,p.billed_amount,p.billed_amount_abs
      WHERE coalesce(jsonb_array_length(p.customer_breakdown),0)=0
    ) x
-   LEFT JOIN public.ei_debtor_alias al ON al.party_key=x.party_key
-   LEFT JOIN public.ei_debtor_kyc k ON k.debtor_id=al.debtor_id AND al.is_active
-   LEFT JOIN app_private.ei_debtor_classification_effective c ON c.debtor_id=al.debtor_id AND al.is_active
+   LEFT JOIN identities i ON i.party_key=x.party_key
  ), marked AS MATERIALIZED (
    SELECT w.period,e.raw_row_id,e.sales_date,e.party_key,e.debtor_id,e.has_entry,
      e.actual,e.billed,e.signed,e.absolute,e.status,
