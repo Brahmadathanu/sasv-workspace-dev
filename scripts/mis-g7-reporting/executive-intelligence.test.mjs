@@ -623,7 +623,7 @@ test("Sales History export: complete filtered set from one request, scope stated
 });
 test("Sales Exceptions: current-master eligibility is separate from activity; no recorded rows is not a certified zero seller; bad scope is stated", { skip: SK }, async () => {
   const { page } = await salesOpen(); await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
-  assert.deepEqual(await lastArgs(page, "ei_sales_exceptions"), { p_anchor: null, p_region: null, p_godown: null, p_search: null, p_limit: 50, p_offset: 0, ...H0, p_eligibility: null, p_activity: null });
+  assert.deepEqual((await calls(page, "ei_sales_exceptions")).filter((c) => c.args.p_limit !== 1).at(-1)?.args, { p_anchor: null, p_region: null, p_godown: null, p_search: null, p_limit: 50, p_offset: 0, ...H0, p_eligibility: null, p_activity: null });
   assert.match(await text(page, "#salesExcResults .ei-asof-row"), /current SKU master, not what was listed historically/);
   const r = await page.$$eval("#salesExcResults tbody tr", (x) => x.map((t) => [...t.children].map((c) => c.textContent.trim())));
   assert.equal(r[0][3], "Listed now"); assert.match(r[0][4], /No sales recorded.*No sales recorded for selected period/); assert.deepEqual(r[0].slice(5, 9), ["No rows", "No rows", "No rows", "No rows"], "no fake zero counts");

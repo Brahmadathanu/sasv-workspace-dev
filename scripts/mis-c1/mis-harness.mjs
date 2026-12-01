@@ -157,12 +157,19 @@ const TERR_ROWS = {
   selling_region: [["1", "Inside Kerala", 150000, 90000, 100000, 75], ["2", "Outside Kerala", 50000, 15000, 50000, 25]],
   status: [["CLASSIFIED", "Classified", 70000, null, null, 35], ["KYC_INCOMPLETE", "KYC incomplete", 90000, null, null, 45], ["CLASSIFICATION_MISSING", "Classification missing", 36000, null, null, 18], ["IDENTITY_UNMAPPED", "Customer not mapped", 4000, null, null, 2]],
 };
+// Varied synthetic measures for ranking, growth, decline and exclusion states (no baseline, non-positive baseline, material decline).
+const rich = (i, n) => {
+  const cur = n > 50 ? 400000 - i * 3200 : 400000 - i * 60000, decline = i % 6 === 1;
+  const pre = i % 9 === 4 ? null : Math.round(cur * (0.75 + ((i * 37) % 50) / 100));
+  const ya = i % 5 === 0 ? null : decline ? Math.round(cur * 1.7 + 15000) : i % 11 === 3 ? 0 : Math.round(cur * (0.6 + ((i * 53) % 80) / 100));
+  return [cur, pre, ya, Math.round((cur / (n > 50 ? 25000000 : 1200000)) * 1000) / 10];
+};
 fixtures.ei_sales_territory = (a) => {
   const group = a.p_group || "region", period = a.p_period || "mtd";
   const custom = period === "custom";
   const to = custom ? a.p_to : a.p_to || "2026-11-25";
   const span = { mtd: ["2026-11-01", to], ytd: ["2026-04-01", to], rolling_12: ["2025-12-01", to], custom: [a.p_from, to] }[period];
-  const base = TERR_ROWS[group] || Array.from({ length: group === "sku" || group === "product" ? 120 : 4 }, (_, i) => [String(100 + i), (group === "month" ? "2026-" + String((i % 12) + 1).padStart(2, "0") : "Item " + (i + 1)), 9000 - i * 10, 8000, null, 1]);
+  const base = TERR_ROWS[group] || Array.from({ length: group === "sku" || group === "product" ? 120 : 4 }, (_, i) => [String(100 + i), (group === "month" ? "2026-" + String((i % 12) + 1).padStart(2, "0") : "Item " + (i + 1)), ...(group === "month" ? [9000 - i * 10, 8000, null, 1] : rich(i, group === "sku" || group === "product" ? 120 : 4))]);
   let list = base.filter(([, l]) => !a.p_search || String(l).toLowerCase().includes(String(a.p_search).toLowerCase()));
   const total = list.length;
   const off = a.p_offset || 0, lim = a.p_limit || 50;
@@ -179,6 +186,9 @@ fixtures.ei_sales_territory = (a) => {
     dimensions: a.p_include_dimensions ? TERR_DIMS : undefined, total, has_more: !a.p_export && off + rows.length < total, export_scope: a.p_export ? "ALL_FILTERED" : "CURRENT_PAGE", rows,
     periods: [mkPeriod("CURRENT", span[0], span[1]), mkPeriod("PRECEDING", "2026-10-01", "2026-10-25"), mkPeriod("YEAR_AGO", "2025-11-01", "2025-11-25")] }, error: null };
 };
+// Review indicator requests (limit 1 with an activity) carry the filtered SKU total only.
+const excBase = fixtures.ei_sales_exceptions;
+fixtures.ei_sales_exceptions = (a) => { const r = excBase(a); if (a.p_limit === 1 && a.p_activity) { r.data = { ...r.data, total: a.p_activity === "NET_RETURNS" ? 4 : 7, rows: [] }; } return r; };
 fixtures.ei_sales_mtd_product_export = (a) => { const all = names(60, (i) => ({ report_date: "2026-11-25", product_id: i + 1, product_name: (a.p_search ? "Sprod " : "Product ") + (i + 1), sku_count: 2, sales_value: 10, sales_units: 3, billed_units: 3, latest_day_sales_value: 1, latest_day_sales_units: 1, average_daily_sales_value: 1 }));
   const rows = a.p_search ? all.slice(0, 4) : all; return { data: { total: rows.length, export_scope: "ALL_FILTERED", rows: rows.map((r) => ({ ...r, total_rows: rows.length })) }, error: null }; };
 function respond(kind, name, args, chain) {

@@ -22,6 +22,14 @@ const runs = [
   ["products page", "ei_sales_mtd_product_page", { p_limit: 5, ...(anchor ? { p_anchor: anchor } : {}) }],
   ["history scope total", "ei_sales_history", { p_group: "month", p_months: 3, p_limit: 1, ...(anchor ? { p_anchor: anchor } : {}) }],
   ["exceptions counts", "ei_sales_exceptions", { p_limit: 1, ...(anchor ? { p_anchor: anchor } : {}) }],
+  // Sales Intelligence analytics (the exact bounded requests the client sends; read-only)
+  ["rank: product top 10, MTD (server sort)", "ei_sales_territory", { p_group: "product", p_period: "mtd", p_sort: "value_desc", p_limit: 10, ...to }],
+  ["rank: product complete set, MTD (export)", "ei_sales_territory", { p_group: "product", p_period: "mtd", p_sort: "value_desc", p_limit: 200, p_export: true, ...to }],
+  ["rank: product complete set, YTD (export)", "ei_sales_territory", { p_group: "product", p_period: "ytd", p_sort: "value_desc", p_limit: 200, p_export: true, ...to }],
+  ["rank: sku complete set, MTD (export)", "ei_sales_territory", { p_group: "sku", p_period: "mtd", p_sort: "value_desc", p_limit: 200, p_export: true, ...to }],
+  ["rank: group leader, MTD", "ei_sales_territory", { p_group: "group", p_period: "mtd", p_sort: "value_desc", p_limit: 1, ...to }],
+  ["review: net returns SKU total", "ei_sales_exceptions", { p_limit: 1, p_activity: "NET_RETURNS", ...(anchor ? { p_anchor: anchor } : {}) }],
+  ["review: eligible SKUs, no recorded sales", "ei_sales_exceptions", { p_limit: 1, p_eligibility: "CURRENT_ELIGIBLE", p_activity: "NO_RECORDED_SALES_COVERAGE_UNCERTIFIED", ...(anchor ? { p_anchor: anchor } : {}) }],
 ];
 let failed = 0;
 for (const [label, name, args] of runs) {
@@ -29,6 +37,7 @@ for (const [label, name, args] of runs) {
   const cur = Array.isArray(r.body?.periods) ? r.body.periods.find((p) => p.key === "CURRENT") : null;
   const note = cur ? `residual ${JSON.stringify(cur.residual)} · classified ${cur.coverage_pct?.absolute_sales_classified ?? "n/a"}%` : r.status === 200 ? "" : String(r.body?.message || r.body?.code || "").slice(0, 120);
   if (r.status !== 200) failed++;
-  console.log(`${r.status === 200 ? "OK " : "ERR"} ${label.padEnd(36)} ${String(r.ms).padStart(6)} ms ${String(r.bytes).padStart(8)} B  ${note}`);
+  const set = r.body && r.body.export_scope ? ` · export_scope ${r.body.export_scope}, rows ${Array.isArray(r.body.rows) ? r.body.rows.length : "n/a"} of ${r.body.total ?? "n/a"}` : "";
+  console.log(`${r.status === 200 ? "OK " : "ERR"} ${label.padEnd(36)} ${String(r.ms).padStart(6)} ms ${String(r.bytes).padStart(8)} B  ${note}${set}`);
 }
 process.exit(failed ? 1 : 0);

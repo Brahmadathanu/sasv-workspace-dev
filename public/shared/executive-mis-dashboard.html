@@ -2738,6 +2738,69 @@
       .ei-rowcount { margin-left: auto; align-self: center; color: var(--mis-muted); font-size: var(--ei-fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
       @media (max-width: 640px) { .finance-filter-drawer .ei-kyc-grid { grid-template-columns: minmax(0, 1fr); } .ei-rowcount { flex: 0 0 auto; font-size: var(--ei-fs-2xs); } .ei-rowcount-word { display: none; } }
       @media (max-width: 480px) { .finance-toolbar { flex-wrap: wrap; } .finance-toolbar .finance-search-wrap { flex: 1 1 0; min-width: 100px; } .finance-toolbar .ei-rowcount { flex: 1 0 100%; margin: -2px 0 0; text-align: right; } .finance-toolbar .ei-rowcount-word { display: inline; } }
+      /* Sales Intelligence: rankings, product analysis, review indicators, comparison charts (shared tokens only) */
+      .sx-lb { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 6px; }
+      .sx-lb-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(120px, 34%); gap: 4px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--mis-divider); min-width: 0; }
+      .sx-lb-rank { color: var(--mis-muted); font-size: var(--ei-fs-xs); text-align: right; font-variant-numeric: tabular-nums; }
+      .sx-lb-main { display: grid; gap: 4px; min-width: 0; }
+      .sx-lb-name { appearance: none; border: 0; background: none; padding: 0; font: inherit; font-weight: var(--sasv-fw-semibold); color: var(--mis-text); text-align: left; overflow-wrap: anywhere; }
+      button.sx-lb-name { color: var(--mis-accent); cursor: pointer; min-height: 24px; }
+      button.sx-lb-name:hover { text-decoration: underline; }
+      button.sx-lb-name:focus-visible { outline: 2px solid var(--mis-accent); outline-offset: 2px; border-radius: 4px; }
+      .sx-lb-bars { display: grid; gap: 2px; }
+      .sx-lb-bar { display: block; height: 6px; border-radius: 3px; min-width: 2px; }
+      .sx-lb-bar.cur { background: var(--mis-accent); }
+      .sx-lb-bar.cmp { background: var(--mis-muted); opacity: 0.55; height: 4px; }
+      .sx-lb-bar.neg { background: repeating-linear-gradient(45deg, var(--mis-warning) 0 3px, transparent 3px 6px); border: 1px solid var(--mis-warning); }
+      .sx-lb-fig { display: grid; gap: 1px; text-align: right; min-width: 0; font-variant-numeric: tabular-nums; }
+      .sx-lb-fig b { font-weight: var(--sasv-fw-semibold); color: var(--mis-text); }
+      .sx-lb-fig small { color: var(--mis-muted); font-size: var(--ei-fs-2xs); line-height: 1.35; overflow-wrap: anywhere; }
+      .sx-lb-key { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 2px 0 8px; color: var(--mis-muted); font-size: var(--ei-fs-2xs); }
+      .sx-lb-key i { display: inline-block; width: 18px; height: 6px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+      .sx-lb-key i.cur { background: var(--mis-accent); }
+      .sx-lb-key i.cmp { background: var(--mis-muted); opacity: 0.55; }
+      .sx-lb-ctl { margin-bottom: 6px; }
+      .sx-rank-line, .sx-conc, .sx-limit { margin: 4px 0; }
+      .sx-pa { margin: 0 0 8px; }
+      .sx-pa-body { padding: 6px 0 0; max-height: 62vh; overflow: auto; }
+      .sx-quad { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 6px 0; }
+      .sx-quad-cell { border: 1px solid var(--mis-divider); border-radius: var(--sasv-radius-md, 8px); padding: 8px 10px; min-width: 0; background: var(--mis-surface); }
+      .sx-quad-cell h4 { margin: 0 0 2px; font-size: var(--ei-fs-sm); display: flex; justify-content: space-between; gap: 8px; }
+      .sx-quad-n { color: var(--mis-muted); font-variant-numeric: tabular-nums; }
+      .sx-quad-cell ul { margin: 4px 0 0; padding-left: 16px; font-size: var(--ei-fs-xs); }
+      .sx-quad-cell li { overflow-wrap: anywhere; }
+      .sx-quad-cell small { color: var(--mis-muted); }
+      .sx-rv { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 8px; }
+      .sx-rv-item { border: 1px solid var(--mis-divider); border-radius: var(--sasv-radius-md, 8px); padding: 8px 10px; min-width: 0; background: var(--mis-surface); }
+      .sx-rv-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+      .sx-rv-count { color: var(--mis-text-secondary); font-size: var(--ei-fs-sm); }
+      .sx-rv-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 4px 0; color: var(--mis-muted); font-size: var(--ei-fs-2xs); line-height: 1.4; }
+      .sx-rv-list { margin: 4px 0; padding-left: 16px; font-size: var(--ei-fs-xs); }
+      .sx-rv-list small { color: var(--mis-muted); }
+      .sx-rv-act { margin: 4px 0 0; }
+      .sx-rv-sum { margin: 4px 0; }
+      .sx-fold { color: var(--mis-muted); font-size: var(--sasv-text-xs, 0.75rem); margin: 4px 0; }
+      .sx-fold > summary { cursor: pointer; font-weight: var(--sasv-fw-semibold); color: var(--mis-text-secondary); width: fit-content; }
+      .sx-fold > summary:focus-visible { outline: 2px solid var(--mis-accent); outline-offset: 2px; }
+      .sx-rv-list small, .sx-quad-cell small { font-size: var(--ei-fs-2xs); }
+      .sx-trend-list { margin: 2px 0; padding-left: 18px; font-size: var(--ei-fs-xs); }
+      .sx-ms-svg { display: block; width: 100%; height: auto; max-width: 100%; }
+      .sx-ms { stroke-width: 2; stroke-linecap: round; }
+      .sx-ms-0, .sx-mp-0 { stroke: var(--mis-accent); fill: var(--mis-accent); }
+      .sx-ms-1, .sx-mp-1 { stroke: var(--mis-info); fill: var(--mis-info); }
+      .sx-ms-2, .sx-mp-2 { stroke: var(--mis-warning); fill: var(--mis-warning); }
+      .sx-ms-3, .sx-mp-3 { stroke: var(--sasv-success, var(--mis-text-secondary)); fill: var(--sasv-success, var(--mis-text-secondary)); }
+      .sx-ms-4, .sx-mp-4 { stroke: var(--mis-text-secondary); fill: var(--mis-text-secondary); }
+      .sx-mp { stroke: none; }
+      .ei-ovins { margin-top: 8px; }
+      .ei-insights-list { margin: 2px 0; padding-left: 18px; font-size: var(--ei-fs-sm); line-height: 1.5; }
+      .ei-alerts-sales { margin-top: var(--sasv-space-4, 16px); }
+      @media (max-width: 640px) {
+        .sx-lb-row { grid-template-columns: 20px minmax(0, 1fr); }
+        .sx-lb-fig { grid-column: 2; text-align: left; }
+        .sx-quad { grid-template-columns: minmax(0, 1fr); }
+        .sx-pa-body { max-height: none; }
+      }
     </style>
   </head>
   <body>
@@ -2884,6 +2947,6 @@
       </div>
     </div>
 
-    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-terr-1"></script>
+    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-intel-1"></script>
   </body>
 </html>

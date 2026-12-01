@@ -56,7 +56,10 @@ import {
   lineChartModel, formatAxisINR,
   TERRITORY_GROUPS, TERRITORY_PERIODS, PRODUCT_SORTS, territoryGroupKind, ASSIGNED_KEYS, ASSIGNED_LABELS, emptyAssigned, assignedOptions, reconcileAssigned,
   territoryFilters, territoryArgs, ATTRIBUTION_STATUS_LABELS, ATTRIBUTION_STATUS_ORDER, COVERAGE_PCT_LABELS, RESIDUAL_LABELS, residualState, EXPORT_CAP, exportCompleteScopeLine,
-} from "./executive-intelligence-model.js?ei-r8=7";
+  LB_DIMENSIONS, LB_PERIODS, LB_SIZES, LB_METRICS, lbMetric, lbIsServerRanked, isCompleteSet, isLimitExceeded, rankRows, concentration, QUADRANT_CELLS, QUADRANT_DEFAULTS, quadrantModel,
+  parseThreshold, leaderboardDrill, territoryDrill, REVIEW_DEFAULTS, REVIEW_PERIOD, REVIEW_STATE_LABELS, salesReviewIndicators, reviewSummary, salesInsights, parseSalesParams, salesLinkHash,
+  trendReview, seasonalityNote, comparisonSeries, niceScale,
+} from "./executive-intelligence-model.js?ei-r8=8";
 
 const MODULE_ID = "executive-mis-dashboard";
 const PLAN_WARNING_STATUS =
@@ -1087,7 +1090,7 @@ function renderOverview() {
         }
         <div class="ei-groups" id="kpiGrid" aria-live="polite">
           ${source("finance") ? overviewGroup({ id: "finance", viz: vizFinance, title: "Finance", lens: "finance", lensLabel: "Finance", asOf: row?.financial_position_date ? `Position ${formatDateIN(row.financial_position_date)}` : "", cards: cards.finance, extra: `<div class="ei-bars-note">Bars compare the size of the two balances; the signed figures are shown.</div>` }) : ""}
-          ${source("sales") ? overviewGroup({ id: "sales", title: "Sales", lens: "sales", lensLabel: "Sales Performance", asOf: row?.sales_position_date ? `To ${formatDateIN(row.sales_position_date)}` : "", cards: cards.sales, viz: overviewTrendHtml() }) : ""}
+          ${source("sales") ? overviewGroup({ id: "sales", title: "Sales", lens: "sales", lensLabel: "Sales Performance", asOf: row?.sales_position_date ? `To ${formatDateIN(row.sales_position_date)}` : "", cards: cards.sales, viz: overviewTrendHtml(), extra: overviewInsightsHtml() }) : ""}
           ${(source("materials") || source("finished_goods")) ? overviewGroup({ id: "stock", viz: vizStock, title: "Stock on hand", lens: "inventory", lensLabel: "Materials Inventory", asOf: row?.report_generated_date ? `Report ${formatDateIN(row.report_generated_date)}` : "", cards: cards.stock, extra: `<div class="ei-bars-note">Bars compare size only: materials and finished goods are different valuation bases and are never added.</div>${can("finished-goods") ? `<button type="button" class="ei-link ei-link-inline" data-lens-link="finished-goods" data-focus-key="link-finished-goods">Finished Goods <span aria-hidden="true">&rsaquo;</span></button>` : ""}` }) : ""}
           ${source("production") ? overviewGroup({ id: "production", viz: vizProduction, title: "Production", lens: "production", lensLabel: "Production Performance", asOf: LIVE_PIPELINE.status === "ok" && LIVE_PIPELINE.asOf ? `Live ${formatDateTimeIN(LIVE_PIPELINE.asOf)}` : "", cards: cards.live + cards.flow, extra: `<div class="ei-bars-note">Bars: stage size against FG bulk and bottled stock (stages do not overlap); the overdue bar is its share of work in process, a subset.</div>` }) : ""}
           ${can("alerts") ? `<section class="ei-group" data-domain="alerts" aria-labelledby="eiGroup-alerts">
@@ -2291,6 +2294,7 @@ function renderListShell(p) {
     <div class="ei-lens ei-lens-${p}">
       ${L.host ? "" : lensHeadHtml(L.title)}
       ${p === "finance" ? `<div id="financeMetrics" class="ei-metrics-host"></div><div id="financeAgeing" class="fin-ageing-host"></div>` : ""}
+      ${p === "sales" ? `<div id="salesProdAnalysis"></div>` : ""}
       <div id="${p}ScopeNote" class="${p}-scope-note ei-scope"></div>
       <div id="${p}Toolbar"></div>
       <div class="${p}-table-shell">
@@ -2303,6 +2307,7 @@ function renderListShell(p) {
   renderListToolbar(p);
   renderListTable(p);
   if (p === "finance") syncClassView();
+  if (p === "sales") renderProdAnalysisShell();
 }
 
 async function loadListTab(p) {
@@ -2582,13 +2587,16 @@ const loadFinishedGoodsTab = () => loadListTab("fg");
 // ---------------------------------------------------------------------------
 const salesViews = () => salesViewList(can("sales"));
 const idleRes = () => ({ status: "idle", data: null, message: "" });
-const freshSalesResults = () => ({ dims: idleRes(), cmp: idleRes(), win: idleRes(), sumt: idleRes(), sumc: idleRes(), hist: idleRes(), terr: idleRes(), exc: idleRes(), excs: idleRes(), attr: idleRes(), cov: idleRes(), refresh: idleRes(), fac: idleRes() });
+const freshSalesResults = () => ({ dims: idleRes(), cmp: idleRes(), win: idleRes(), sumt: idleRes(), sumc: idleRes(), hist: idleRes(), terr: idleRes(), exc: idleRes(), excs: idleRes(), attr: idleRes(), cov: idleRes(), refresh: idleRes(), fac: idleRes(), lb: idleRes(), pq: idleRes(), rvdec: idleRes(), rvret: idleRes(), rvnos: idleRes() });
 const idleMore = () => ({ loading: false, error: "", done: false });
 const SX = {
   loadedAt: null, view: DEFAULT_SALES_VIEW, anchor: "", region: "", godown: "", activeOnly: false, notice: "", hier: emptyHierarchy(), facMonths: 1,
   filtersOpen: false, sortOpen: false, navOpen: false, productsStale: "all",
   hist: { dim: "month", layout: "chart", months: 12, sort: "value_desc", search: "", size: 50, product: "", sku: "" },
-  terr: { group: "region", period: "mtd", from: "", to: "", sort: "value_desc", search: "", size: 50, assigned: emptyAssigned() },
+  terr: { group: "region", period: "mtd", from: "", to: "", sort: "value_desc", search: "", size: 50, assigned: emptyAssigned(), cmp: "year_ago" },
+  lb: { dim: "product", metric: "value", direction: "top", n: 10, period: "mtd", cmp: "year_ago" }, lbShown: [],
+  pa: { open: false, group: "product", period: "mtd", metric: "value", n: 10, cmp: "year_ago", growthPct: QUADRANT_DEFAULTS.growthPct, sharePct: QUADRANT_DEFAULTS.sharePct }, paShown: [],
+  rv: { declinePct: REVIEW_DEFAULTS.declinePct, declineMinAbs: REVIEW_DEFAULTS.declineMinAbs, focus: false },
   tdims: null, // canonical Territory lookups, requested with the first Territory response of a session
   sum: { period: "ytd" },
   prod: { sort: "value_desc" },
@@ -2598,7 +2606,9 @@ const SX = {
   res: freshSalesResults(),
   more: { hist: idleMore(), terr: idleMore(), exc: idleMore() },
 };
-const SX_KEYS = { dims: "sales:dims", cmp: "sales:cmp", win: "sales:win", sumt: "sales:sumt", sumc: "sales:sumc", hist: "sales:hist", terr: "sales:terr", exc: "sales:exc", excs: "sales:excs", attr: "sales:attr", cov: "sales:cov", refresh: "sales:refresh", fac: "sales:fac" };
+const SX_KEYS = { dims: "sales:dims", cmp: "sales:cmp", win: "sales:win", sumt: "sales:sumt", sumc: "sales:sumc", hist: "sales:hist", terr: "sales:terr", exc: "sales:exc", excs: "sales:excs", attr: "sales:attr", cov: "sales:cov", refresh: "sales:refresh", fac: "sales:fac", lb: "sales:lb", pq: "sales:pq", rvdec: "sales:rvdec", rvret: "sales:rvret", rvnos: "sales:rvnos" };
+// Analytical slots share the cached, de-duplicated, sequenced request path (sxCached).
+const SX_CACHED = new Set(["lb", "pq", "rvdec", "rvret", "rvnos", "excs", "attr"]);
 const intOrNull = (v) => (v === "" || v == null || !Number.isFinite(Number(v)) ? null : Math.trunc(Number(v)));
 const sxView = () => salesViews().find((v) => v.id === SX.view) || salesViews()[0];
 
@@ -2633,11 +2643,19 @@ const SX_CALLS = {
   cov: () => ["ei_sales_coverage", { p_anchor: SX.anchor || null }],
   refresh: () => ["ei_sales_refresh_status", {}],
   fac: () => ["ei_facility_sales_scope", { p_anchor: SX.anchor || null, p_months: SX.facMonths }],
+  lb: () => {
+    const L = SX.lb, server = lbIsServerRanked(L.metric);
+    return ["ei_sales_territory", territoryArgs({ group: L.dim, period: L.period, anchor: SX.anchor, filters: terrFilters(false), sort: server && L.direction === "bottom" ? "value_asc" : "value_desc", limit: server ? L.n : 200, exportAll: !server })];
+  },
+  pq: () => ["ei_sales_territory", territoryArgs({ group: SX.pa.group, period: SX.pa.period, anchor: SX.anchor, filters: territoryFilters({ sellingRegion: SX.region, sellingGodown: SX.godown, hier: SX.hier, activeOnly: SX.activeOnly }), sort: "value_desc", limit: 200, exportAll: true })],
+  rvdec: () => reviewCalls(reviewScope(), SX.anchor).decline,
+  rvret: () => reviewCalls(reviewScope(), SX.anchor).returns,
+  rvnos: () => reviewCalls(reviewScope(), SX.anchor).nosales,
 };
 const excArgs = () => ({ ...salesCommonArgs(), p_search: SX.exc.search || null, p_limit: SX.exc.size, p_offset: 0, ...hierArgs(), p_eligibility: SX.exc.eligibility || null, p_activity: SX.exc.activity || null });
 const sxPageSize = (slot) => (slot === "exc" ? SX.exc.size : slot === "terr" ? SX.terr.size : SX.hist.size);
 
-async function sxFetch(slot) {
+async function sxFetch(slot, { force = false } = {}) {
   const key = SX_KEYS[slot];
   const token = beginRequest(key);
   if (SX.more[slot]) SX.more[slot] = idleMore(); // a reset advances the same token: an older chunk is ignored
@@ -2649,7 +2667,7 @@ async function sxFetch(slot) {
     renderSalesResults(slot);
     return;
   }
-  const { data, error } = await settle(supabase.rpc(rpc, args));
+  const { data, error } = await (SX_CACHED.has(slot) ? sxCached(rpc, args, { force }) : settle(supabase.rpc(rpc, args)));
   if (!isLatestRequest(key, token)) return;
   if (error) {
     const status = classifyApiError(error);
@@ -2717,7 +2735,7 @@ async function sxLoadMore(slot, { retry = false } = {}) {
 // Data each view reads. Products reads through the list engine (summary view + product page); Data Health loads its facility section
 // only once that section is opened (the facility contract is the slow one).
 const sxSlotsFor = (view) => ({
-  summary: ["cmp", "win", "sumt", "sumc"], history: ["hist"], territory: ["terr"], exceptions: ["exc", "excs"],
+  summary: ["cmp", "win", "sumt", "sumc", "lb"], history: ["hist"], territory: ["terr"], exceptions: ["exc", "excs", "rvdec", "rvret", "rvnos"],
   health: [...(SX.health.open.attribution ? ["attr"] : []), "refresh", "cov", ...(SX.health.open.facility ? ["fac"] : [])], products: [],
 }[view] || []);
 
@@ -2738,11 +2756,15 @@ function reloadProducts() {
   return loadList("sales");
 }
 function sxEnsureView() {
-  if (SX.view === "products") return SX.productsStale === true && LISTS.sales.sum.status === "ok" ? reloadProducts() : showProducts();
+  if (SX.view === "products") {
+    const p = SX.productsStale === true && LISTS.sales.sum.status === "ok" ? reloadProducts() : showProducts();
+    if (SX.pa.open && SX.res.pq.status === "idle") sxFetch("pq");
+    return p;
+  }
   return Promise.all(sxSlotsFor(SX.view).filter((s) => SX.res[s].status === "idle").map((s) => sxFetch(s)));
 }
 function sxInvalidateFilterDependents() {
-  ["cmp", "win", "sumt", "sumc", "hist", "terr", "exc", "excs", "attr", "cov", "fac"].forEach((s) => { SX.res[s] = idleRes(); beginRequest(SX_KEYS[s]); });
+  ["cmp", "win", "sumt", "sumc", "lb", "pq", "rvdec", "rvret", "rvnos", "hist", "terr", "exc", "excs", "attr", "cov", "fac"].forEach((s) => { SX.res[s] = idleRes(); beginRequest(SX_KEYS[s]); });
   SX.productsStale = true;
 }
 
@@ -2751,9 +2773,29 @@ function salesSyncFromHash() {
   const r = salesRoute(window.location.hash);
   if (!r) return false;
   const id = r.view && salesViews().some((v) => v.id === r.view) ? r.view : null;
-  if (id) SX.view = id;
+  if (id) { SX.view = id; salesApplyParams(parseSalesParams(window.location.hash), id); }
   if (r.section) SX.health.open[r.section] = true;
   return !!id;
+}
+// Deep-link parameters (whitelisted and validated by parseSalesParams) set analysis choices only; they never add a permission and are
+// ignored outside the view they belong to. The affected slots are reset so the next ensure reloads them.
+function salesApplyParams(p, view) {
+  if (!p || !Object.keys(p).length) return;
+  const reset = (...slots) => slots.forEach((x) => { SX.res[x] = idleRes(); beginRequest(SX_KEYS[x]); });
+  if (view === "summary") {
+    if (p.lb) SX.lb.dim = p.lb;
+    if (p.metric) { SX.lb.metric = p.metric; const b = lbMetric(p.metric).basis; if (b === "preceding" || b === "year_ago") SX.lb.cmp = b; }
+    if (p.period) SX.lb.period = p.period;
+    if (p.lb || p.metric || p.period) reset("lb");
+  } else if (view === "exceptions") {
+    if (p.eligibility && Object.keys(ELIGIBILITY_LABELS).includes(p.eligibility)) SX.exc.eligibility = p.eligibility;
+    if (p.activity && Object.keys(ACTIVITY_LABELS).includes(p.activity)) SX.exc.activity = p.activity;
+    if (p.review) SX.rv.focus = true;
+    if (p.eligibility || p.activity) reset("exc");
+  } else if (view === "territory") {
+    if (p.group) { SX.terr.group = p.group; reset("terr"); }
+    if (p.period && SX.terr.period !== p.period) { SX.terr.period = p.period; reset("terr"); }
+  }
 }
 function salesWriteHash({ push = false } = {}) {
   const want = salesHash(SX.view);
@@ -2771,6 +2813,7 @@ function loadSalesLens() {
   SX.more = { hist: idleMore(), terr: idleMore(), exc: idleMore() };
   SX.productsStale = "all";
   SX.filtersOpen = false; SX.sortOpen = false; SX.navOpen = false;
+  SXC.map.clear();
   salesSyncFromHash();
   if (!salesViews().some((v) => v.id === SX.view)) SX.view = DEFAULT_SALES_VIEW;
   renderSalesShell();
@@ -3062,10 +3105,10 @@ function renderSalesViewShell() {
   host.classList.toggle("sx-body-list", SX.view === "products");
   host.classList.toggle("sx-body-scroll", SX.view !== "products");
   const v = SX.view;
-  if (v === "summary") host.innerHTML = `<div id="salesCmp"></div><h3 class="ei-section-title">Matched periods <span class="ei-asof">server-calculated growth and contribution</span></h3>${sumPeriodOptsHtml()}<div id="salesMatched"></div><div id="salesContrib"></div><div id="salesWin"></div>${basisDetails(BASIS.summary)}`;
+  if (v === "summary") host.innerHTML = `<div id="salesCmp"></div><h3 class="ei-section-title">Matched periods <span class="ei-asof">server-calculated growth and contribution</span></h3>${sumPeriodOptsHtml()}<div id="salesMatched"></div><div id="salesContrib"></div><h3 class="ei-section-title">Rankings <span class="ei-asof">server-ranked value; other measures over the complete set</span></h3><div id="salesLbControls">${lbControlsHtml()}</div><div id="salesLb"></div><div id="salesWin"></div>${basisDetails(BASIS.summary)}`;
   else if (v === "history") host.innerHTML = `<div id="salesHistControls">${histOptsHtml("hist")}</div><div id="salesHistResults"></div>${basisDetails(BASIS.history)}`;
   else if (v === "territory") host.innerHTML = `<div class="sx-territory-note" id="salesTerrBasis">${territoryBasisHtml()}</div><div id="salesTerrControls">${terrOptsHtml()}</div><div id="salesTerrResults"></div>${basisDetails(BASIS.territory)}`;
-  else if (v === "exceptions") host.innerHTML = `<div id="salesExcStatus"></div><div id="salesExcResults"></div>${basisDetails(BASIS.exceptions)}`;
+  else if (v === "exceptions") host.innerHTML = `<div id="salesReviewHead">${reviewHeadHtml()}</div><div id="salesReview"></div><div id="salesExcStatus"></div><div id="salesExcResults"></div>${basisDetails(BASIS.exceptions)}`;
   else if (v === "health") host.innerHTML = healthShellHtml();
   else if (v === "products") { host.innerHTML = ""; return; }
   sxSlotsFor(v).forEach((s) => renderSalesResults(s));
@@ -3273,13 +3316,15 @@ function historyResultsHtml(res) {
     ? salesLineChartHtml(trend, { label: "Monthly sales value, all sales", asOf: `To ${formatDateIN(d.anchor)}` })
     : SX.hist.dim === "month" ? `<div class="ei-note">No monthly trend is drawn: it needs the full month series in one response, and the current page or search does not give that.</div>` : "";
   if (!rows.length) return `${note}${scopeLine}<div class="ei-state ei-state-unavailable" role="status">${SX.hist.search ? `No rows match "${escapeHtml(SX.hist.search)}".` : "The server returned no rows for these filters."}</div>`;
+  const cs = SX.hist.dim !== "month" && monthly ? comparisonSeries(rows, { max: 5, total: d.total }) : null;
+  const extras = `${trend.months ? trendReviewHtml(trend) : ""}${cs ? comparisonChartHtml(cs, { label: `Monthly sales value by ${(HISTORY_DIMENSIONS.find((x) => x.value === SX.hist.dim) || {}).label || "group"}` }) : ""}`;
   const body = SX.hist.dim !== "month" && SX.hist.layout === "grid" && monthly
     ? gridHtml(rows, "hist")
     : rankedTableHtml(rows, {
       slot: "hist", nameLabel: SX.hist.dim === "month" ? "Scope" : "Name", monthly, ariaLabel: "Sales history",
       drill: SX.hist.dim === "product" ? (r) => `<button type="button" class="ei-link" data-hist-drill="${escapeHtml(r.dimension_id)}">SKUs</button>` : null,
     });
-  return `${note}${scopeLine}${visuals}${body}${exportNote()}`;
+  return `${note}${scopeLine}${visuals}${extras}${body}${exportNote()}`;
 }
 
 // ---- Territory (ei_sales_territory) ---------------------------------------------------------------------------------------------------
@@ -3300,14 +3345,15 @@ function territoryRowName(r) {
   const unresolved = r.key === null || r.key === undefined;
   return `${escapeHtml(r.label || (unresolved ? "Unresolved" : String(r.key)))}${unresolved ? `<div class="ei-cell-sub">Not resolved to a group (kept in scope)</div>` : ""}`;
 }
-function territoryTableHtml(rows, { slot, nameLabel, ariaLabel, compact = false, withMore = true }) {
+function territoryTableHtml(rows, { slot, nameLabel, ariaLabel, compact = false, withMore = true, drill = false }) {
   const head = `${thx(nameLabel)}${thx("Sales value", { num: true })}${thx("Contribution", { num: true })}${compact ? "" : `${thx("vs preceding", { num: true })}${thx("vs year ago", { num: true })}${thx("Billed packages", { num: true, opt: true })}${thx("ASP per billed package", { num: true, opt: true })}${thx("Purchasing customers", { num: true, opt: true })}${thx("Absolute sales value", { num: true, opt: true })}${thx("Preceding value", { num: true, opt: true })}${thx("Year-ago value", { num: true, opt: true })}${thx("Actual packages", { num: true, opt: true })}${thx("ASP per actual package", { num: true, opt: true })}${thx("Observed days", { num: true, opt: true })}`}${compact ? "" : thDet}`;
   const max = Math.max(0, ...rows.map((r) => Number(measureOf(r, "current")?.sales_value)).filter((n) => Number.isFinite(n) && n > 0));
-  const body = rows.map((r) => {
+  const body = rows.map((r, ri) => {
     const c = measureOf(r, "current"), pr = measureOf(r, "preceding"), ya = measureOf(r, "year_ago");
     const value = c && hasValue(c.sales_value) ? `${escapeHtml(formatCurrencyINR(c.sales_value))}${compact ? "" : dbar(inlineBarPct(c.sales_value, max), "Size against the largest value among the rows loaded so far; not a share of the total")}` : "No observations";
+    const drillBtn = drill && r.key !== null && r.key !== undefined && (SX.res.terr.data?.group || SX.terr.group) !== "month" ? `<div><button type="button" class="sx-detail-btn" data-terr-drill="${ri}" aria-label="Drill into ${escapeHtml(r.label || String(r.key))}">Drill in<span aria-hidden="true"> &rsaquo;</span></button></div>` : "";
     return `<tr>
-      <td>${territoryRowName(r)}</td>
+      <td>${territoryRowName(r)}${drillBtn}</td>
       <td class="num">${value}</td>
       <td class="num">${escapeHtml(contributionText(r.contribution_pct))}</td>
       ${compact ? "" : `<td class="num">${growthHtml(r.preceding_growth_pct, r.preceding_delta, { base: !!pr })}</td>
@@ -3364,7 +3410,7 @@ function territoryResultsHtml(res) {
   const disclosure = `<details class="ei-basis sx-attr"><summary>Attribution coverage and reconciliation</summary>${attributionHtml(cur)}</details>`;
   if (!rows.length) return `${note}<div class="ei-state ei-state-unavailable" role="status">${SX.terr.search ? `No rows match "${escapeHtml(SX.terr.search)}".` : "The server returned no rows for these filters."}</div>${disclosure}`;
   const label = (TERRITORY_GROUPS.find((g) => g.value === group) || {}).label || "Group";
-  return `${note}${territoryTableHtml(rows, { slot: "terr", nameLabel: label, ariaLabel: "Territory ranking" })}${exportNote()}${disclosure}`;
+  return `${note}${terrBarsHtml(rows, group)}${territoryTableHtml(rows, { slot: "terr", nameLabel: label, ariaLabel: "Territory ranking", drill: true })}${exportNote()}${disclosure}`;
 }
 
 // ---- Summary: matched periods and contribution (ei_sales_territory, group all / selling_region) ------------------------------------------
@@ -3397,6 +3443,7 @@ const terrOptsHtml = () => {
   const kinds = [["assigned", "Assigned classification (current KYC)"], ["selling", "Selling geography (transaction)"], ["product", "Product"], ["time", "Time"]];
   return `<div class="sx-opts">
     <label class="ei-field"><span>Group by</span><select id="salesTerrGroup">${kinds.map(([k, l]) => `<optgroup label="${escapeHtml(l)}">${TERRITORY_GROUPS.filter((g) => g.kind === k).map((g) => `<option value="${g.value}"${g.value === st.group ? " selected" : ""}>${escapeHtml(g.label)}</option>`).join("")}</optgroup>`).join("")}</select></label>
+    ${selectHtml("salesTerrCmp", "Compare with", CMP_OPTIONS, st.cmp)}
     <label class="ei-field"><span>Period</span><select id="salesTerrPeriod">${TERRITORY_PERIODS.map((x) => `<option value="${x.value}"${x.value === st.period ? " selected" : ""}>${escapeHtml(x.label)}</option>`).join("")}</select></label>
     ${st.period === "custom" ? `<label class="ei-field"><span>From</span><input type="date" id="salesTerrFrom" value="${escapeHtml(st.from)}" /></label><label class="ei-field"><span>To</span><input type="date" id="salesTerrTo" value="${escapeHtml(st.to)}" /></label>` : ""}
   </div>`;
@@ -3643,10 +3690,11 @@ function paintLines(root) {
 // ---- results dispatch ----------------------------------------------------------------------------------------------------------------
 const SX_RENDER = {
   cmp: ["salesCmp", comparisonHtml], win: ["salesWin", windowTotalsHtml], sumt: ["salesMatched", summaryMatchedHtml], sumc: ["salesContrib", summaryContribHtml],
+  lb: ["salesLb", leaderboardHtml], pq: ["salesPaResults", prodAnalysisResultsHtml], rvdec: ["salesReview", reviewPanelHtml], rvret: ["salesReview", reviewPanelHtml], rvnos: ["salesReview", reviewPanelHtml],
   excs: ["salesExcStatus", excStatusHtml], attr: ["salesAttr", attrHealthHtml], hist: ["salesHistResults", historyResultsHtml], terr: ["salesTerrResults", territoryResultsHtml],
   exc: ["salesExcResults", exceptionsResultsHtml], cov: ["salesCov", coverageHtml], refresh: ["salesRefresh", refreshStatusHtml], fac: ["salesFac", facilityHtml],
 };
-const SX_VIEW_OF_SLOT = { cmp: "summary", win: "summary", sumt: "summary", sumc: "summary", hist: "history", terr: "territory", exc: "exceptions", excs: "exceptions", attr: "health", cov: "health", refresh: "health", fac: "health" };
+const SX_VIEW_OF_SLOT = { lb: "summary", pq: "products", rvdec: "exceptions", rvret: "exceptions", rvnos: "exceptions", cmp: "summary", win: "summary", sumt: "summary", sumc: "summary", hist: "history", terr: "territory", exc: "exceptions", excs: "exceptions", attr: "health", cov: "health", refresh: "health", fac: "health" };
 // The one vertical scroller of the active view: the view body where it scrolls (desktop, tablet), the tab panel on phones.
 function salesScroller() {
   const b = $("salesView");
@@ -3667,6 +3715,394 @@ function renderSalesResults(slot) {
   if (sc) sc.scrollTop = top;
   const wrap = host.querySelector(".ei-table-wrap");
   if (SX.more[slot] && wrap) armMore(wrap, slot, () => sxLoadMore(slot), sc); else disposeMore(slot);
+  if (slot === "excs") renderSalesResults("rvdec"); // attribution coverage is the fourth review input
+  if (slot === "rvdec" && SX.rv.focus && SX.res.rvdec.status !== "loading") { SX.rv.focus = false; $("salesReviewTitle")?.scrollIntoView?.({ block: "start" }); }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Sales Intelligence: rankings, product analysis, review indicators, trend and territory comparisons (presentation over server results).
+// One cached, de-duplicated and SEQUENCED request path (sxCached) serves every analytical slot and the two embeds (Overview, Management
+// Alerts): identical scoped requests are answered once, expensive complete-set requests never run concurrently, and nothing here raises the
+// server timeout (a 57014 is reported with a retry). Ranking by value is server-sorted; every other metric ranks only over the complete
+// ALL_FILTERED result (never a first page). The browser does not aggregate financial values or invent a denominator.
+// ---------------------------------------------------------------------------------------------------------------------------------
+const SXC = { map: new Map(), inflight: Object.create(null), queue: Promise.resolve() };
+const SXC_TTL = 5 * 60 * 1000;
+const sxKeyOf = (rpc, args) => `${rpc}|${JSON.stringify(args)}`;
+function sxPeek(rpc, args) {
+  const hit = SXC.map.get(sxKeyOf(rpc, args));
+  return hit && Date.now() - hit.at < SXC_TTL ? hit.res : null;
+}
+function sxCached(rpc, args, { force = false } = {}) {
+  const key = sxKeyOf(rpc, args);
+  const hit = SXC.map.get(key);
+  if (!force && hit && Date.now() - hit.at < SXC_TTL) return Promise.resolve(hit.res);
+  if (!force && SXC.inflight[key]) return SXC.inflight[key];
+  const run = SXC.queue.then(async () => {
+    const res = await settle(supabase.rpc(rpc, args));
+    if (!res.error) SXC.map.set(key, { at: Date.now(), res });
+    return res;
+  });
+  SXC.queue = run.catch(() => {});
+  const p = run.finally(() => { if (SXC.inflight[key] === p) delete SXC.inflight[key]; });
+  SXC.inflight[key] = p;
+  return p;
+}
+function sxToRes(rpc, { data, error }) {
+  if (error) {
+    const status = classifyApiError(error);
+    if (status !== "unavailable") console.error(`[MIS] ${rpc} failed`, error);
+    return { status, data: null, message: errorMessage(error) };
+  }
+  return data && typeof data === "object" && !Array.isArray(data) ? { status: "ok", data, message: "" } : { status: "error", data: null, message: "The server returned an unexpected response." };
+}
+const emptyScope = () => ({ region: "", godown: "", hier: emptyHierarchy() });
+const reviewScope = () => ({ region: SX.region, godown: SX.godown, hier: SX.hier });
+// The bounded canonical requests behind every review indicator (Sales Exceptions and Management Alerts use exactly these):
+// decline = one complete product set (matched year-ago values); returns / no-sales = SKU totals from Exceptions; attribution = coverage.
+function reviewCalls(scope, anchor) {
+  const filters = territoryFilters({ sellingRegion: scope.region, sellingGodown: scope.godown, hier: scope.hier });
+  const ex = (eligibility, activity) => ({ p_anchor: anchor || null, p_region: intOrNull(scope.region), p_godown: intOrNull(scope.godown), p_search: null, p_limit: 1, p_offset: 0, ...hierarchyArgs(scope.hier), p_eligibility: eligibility, p_activity: activity });
+  return {
+    decline: ["ei_sales_territory", territoryArgs({ group: "product", period: REVIEW_PERIOD, anchor, filters, sort: "value_desc", limit: 200, exportAll: true })],
+    returns: ["ei_sales_exceptions", ex(null, "NET_RETURNS")],
+    nosales: ["ei_sales_exceptions", ex("CURRENT_ELIGIBLE", "NO_RECORDED_SALES_COVERAGE_UNCERTIFIED")],
+    attribution: ["ei_sales_territory", territoryArgs({ group: "status", period: REVIEW_PERIOD, anchor, filters, limit: 20 })],
+  };
+}
+
+// ---- shared pieces --------------------------------------------------------------------------------------------------------------
+const CMP_OPTIONS = [["year_ago", "Year ago"], ["preceding", "Preceding period"]];
+const cmpField = (cmp) => (cmp === "preceding" ? { m: "preceding", g: "preceding_growth_pct", d: "preceding_delta", name: "preceding period" } : { m: "year_ago", g: "year_ago_growth_pct", d: "year_ago_delta", name: "year ago" });
+const selectHtml = (id, label, opts, cur) => `<label class="ei-field"><span>${escapeHtml(label)}</span><select id="${id}">${opts.map(([v, l]) => `<option value="${escapeHtml(v)}"${String(v) === String(cur) ? " selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select></label>`;
+const limitNote = (cur) => `<p class="ei-note sx-limit">${cur ? `${escapeHtml(attrSummaryLine(cur))} · ` : ""}Import coverage is not independently verified; figures describe what was observed. <a class="ei-text-link" href="#sales/health/attribution">Open Data Health</a></p>`;
+function metricText(metric, row) {
+  const m = lbMetric(metric);
+  if (m.value === "value") return signedMoney(measureOf(row, "current")?.sales_value, "No observations");
+  if (m.value === "contribution") return contributionText(row.contribution_pct);
+  return m.kind === "pct" ? pct(m.read(row)) : signedMoney(m.read(row), "Not available");
+}
+// Current-versus-comparison bars: scale is the largest absolute value shown (presentation only, not a share of anything). Negative signed
+// values are drawn with a distinct class and their sign is in the text. Every number is also in the accessible text of the row.
+function cmpBarsHtml(items, { cmp, metric = "value", drill = "", ariaLabel }) {
+  const f = cmpField(cmp);
+  const mx = Math.max(0, ...items.flatMap(({ row }) => [measureOf(row, "current")?.sales_value, measureOf(row, f.m)?.sales_value]).filter(hasValue).map((v) => Math.abs(Number(v))));
+  const w = (v) => (hasValue(v) && mx > 0 ? Math.max(1, Math.round((Math.abs(Number(v)) / mx) * 100)) : 0);
+  const li = items.map(({ row, rank }, i) => {
+    const c = measureOf(row, "current")?.sales_value, o = measureOf(row, f.m);
+    const name = escapeHtml(row.label || String(row.key));
+    const head = drill ? `<button type="button" class="sx-lb-name" data-${drill}="${i}" title="Open ${name}">${name}</button>` : `<span class="sx-lb-name">${name}</span>`;
+    const second = `${metric === "value" ? "" : `Sales value ${signedMoney(c, "No observations")} · `}${escapeHtml(f.name)} ${o ? signedMoney(o.sales_value) : "no observations"}${hasValue(row[f.g]) ? ` · ${pct(row[f.g])}` : ` · growth not available`}`;
+    return `<li class="sx-lb-row"><span class="sx-lb-rank" aria-hidden="true">${rank ?? i + 1}</span>
+      <span class="sx-lb-main">${head}<span class="sx-lb-bars" aria-hidden="true"><span class="sx-lb-bar cur${Number(c) < 0 ? " neg" : ""}" style="width:${w(c)}%"></span>${o && hasValue(o.sales_value) ? `<span class="sx-lb-bar cmp${Number(o.sales_value) < 0 ? " neg" : ""}" style="width:${w(o.sales_value)}%"></span>` : ""}</span></span>
+      <span class="sx-lb-fig"><b>${escapeHtml(metricText(metric, row))}</b><small>${escapeHtml(second)}</small></span></li>`;
+  }).join("");
+  return `<ol class="sx-lb" aria-label="${escapeHtml(ariaLabel)}">${li}</ol>
+    <p class="sx-lb-key" aria-hidden="true"><i class="cur"></i>Current <i class="cmp"></i>${escapeHtml(f.name[0].toUpperCase() + f.name.slice(1))} <span>Bars share one scale; negative values are hatched.</span></p>`;
+}
+function rankSummaryLine(rk, { total, direction, n, metric, complete }) {
+  const of = complete || !hasValue(total) ? rk.eligible : Number(total);
+  const bits = [`${direction === "bottom" ? "Bottom" : "Top"} ${Math.min(n, rk.eligible)} of ${formatIntegerIN(of)} ranked by ${lbMetric(metric).label.toLowerCase()}`];
+  if (rk.excluded) bits.push(`${formatIntegerIN(rk.excluded)} without an observation or a positive baseline for this measure are excluded, not ranked as zero`);
+  if (rk.unresolved) bits.push(`${formatIntegerIN(rk.unresolved)} unresolved group excluded`);
+  if (!complete) bits.push("ranked by the server over the whole matching set");
+  return bits.join(" · ");
+}
+function concentrationHtml(rows, { complete }) {
+  const c = concentration(rows, { k: 5, complete });
+  return c
+    ? `<p class="ei-note sx-conc">Concentration: the largest ${c.k} account for <b>${escapeHtml(formatNumberIN(c.pct))}%</b> of eligible-scope sales (server contribution; signed current value against the positive current eligible-scope total, before assigned filters).</p>`
+    : `<p class="ei-note sx-conc">Concentration is not shown: it needs the complete largest-first set and a defined server contribution for each group.</p>`;
+}
+function setNotComplete(d) {
+  return isLimitExceeded(d)
+    ? `The matching set is larger than the server export limit (${formatIntegerIN(EXPORT_CAP)}), so this ranking is not shown. Narrow the scope in the filter drawer.`
+    : "The server did not return the complete matching set, so this ranking is not shown rather than ranking a partial page.";
+}
+
+// ---- Summary: leaderboard ------------------------------------------------------------------------------------------------------
+function lbControlsHtml() {
+  const L = SX.lb;
+  return `<div class="sx-opts sx-lb-ctl">
+    ${selectHtml("salesLbDim", "Rank", LB_DIMENSIONS.map((x) => [x.value, x.label]), L.dim)}
+    ${selectHtml("salesLbMetric", "By", LB_METRICS.map((x) => [x.value, x.label]), L.metric)}
+    ${selectHtml("salesLbDir", "Show", [["top", "Top"], ["bottom", "Bottom"]], L.direction)}
+    ${selectHtml("salesLbN", "Rows", LB_SIZES.map((n) => [String(n), String(n)]), String(L.n))}
+    ${selectHtml("salesLbPeriod", "Period", LB_PERIODS.map((x) => [x.value, x.label]), L.period)}
+    ${selectHtml("salesLbCmp", "Compare with", CMP_OPTIONS, L.cmp)}
+  </div>`;
+}
+function leaderboardHtml(res) {
+  const L = SX.lb;
+  const wait = sxState(res, "Rankings", "lb");
+  if (wait) return wait;
+  const d = res.data;
+  if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available.</div>`;
+  const server = lbIsServerRanked(L.metric);
+  if (!server && !isCompleteSet(d)) return `<div class="ei-state ei-state-unavailable" role="status">${escapeHtml(setNotComplete(d))}</div>`;
+  const rows = Array.isArray(d.rows) ? d.rows : [];
+  const rk = rankRows(rows, L.metric, { direction: L.direction, n: L.n });
+  const cur = periodOf(d, "CURRENT"), cmpP = periodOf(d, cmpField(L.cmp).m === "preceding" ? "PRECEDING" : "YEAR_AGO");
+  const dimLabel = (LB_DIMENSIONS.find((x) => x.value === L.dim) || {}).label || "Group";
+  const asOf = `<div class="ei-asof-row"><span>Current <b>${escapeHtml(periodSpan(cur))}</b></span><span>${escapeHtml(cmpField(L.cmp).name[0].toUpperCase() + cmpField(L.cmp).name.slice(1))} ${escapeHtml(periodSpan(cmpP))} (matched dates)</span><span>${escapeHtml(L.dim === "product" || LB_DIMENSIONS.findIndex((x) => x.value === L.dim) < 5 ? "Product hierarchy from the current Sales master" : "Selling geography from the transaction")}</span></div>`;
+  if (!rk.ranked.length) return `${asOf}<div class="ei-state ei-state-unavailable" role="status">${rows.length ? "No group has an observation for this measure and comparison, so nothing is ranked." : "The server returned no rows for this scope."}</div>${limitNote(cur)}`;
+  SX.lbShown = rk.ranked.map((x) => x.row);
+  const table = territoryTableHtml(rk.ranked.map((x) => x.row), { slot: "lb", nameLabel: dimLabel, ariaLabel: `${dimLabel} ranking`, withMore: false });
+  return `${asOf}<p class="ei-note sx-rank-line">${escapeHtml(rankSummaryLine(rk, { total: d.total, direction: L.direction, n: L.n, metric: L.metric, complete: isCompleteSet(d) }))}</p>
+    ${cmpBarsHtml(rk.ranked, { cmp: L.cmp, metric: L.metric, drill: "lb-drill", ariaLabel: `${dimLabel} ranking by ${lbMetric(L.metric).label}` })}
+    ${concentrationHtml(rows, { complete: isCompleteSet(d) || (server && L.direction === "top") })}
+    <details class="sx-fold"><summary>Table view and more measures</summary>${table}</details>${limitNote(cur)}`;
+}
+const SX_VIEW_PARAMS = { summary: ["lb", "metric", "period"] };
+
+// ---- drill-through (rankings, Territory rows, review candidates) ------------------------------------------------------------------
+function sxApplyPatch(patch, { view, notice }) {
+  if (patch.hier) SX.hier = patch.hier;
+  if (patch.region !== undefined) { SX.region = patch.region; if (patch.godown === undefined) SX.godown = ""; }
+  if (patch.godown !== undefined) SX.godown = patch.godown;
+  if (patch.product !== undefined) SX.hist.product = patch.product;
+  if (patch.sku !== undefined) SX.hist.sku = patch.sku;
+  if (patch.assigned) SX.terr.assigned = patch.assigned;
+  if (patch.nextGroup) SX.terr.group = patch.nextGroup;
+  if (patch.period) SX.terr.period = patch.period;
+  SX.notice = notice || "";
+  sxInvalidateFilterDependents();
+  renderSalesFilters();
+  renderSalesScope();
+  if (view === SX.view) { renderSalesViewShell(); return sxEnsureView(); }
+  return selectSalesView(view);
+}
+function lbDrill(i) {
+  const row = SX.lbShown?.[Number(i)];
+  const dims = SX.res.dims.status === "ok" ? SX.res.dims.data : null;
+  const dr = leaderboardDrill(SX.lb.dim, row, dims);
+  if (!dr) { SX.notice = "This row cannot be opened as a filter (no resolvable key or master hierarchy)."; renderSalesNotice(); return; }
+  const { view, ...patch } = dr;
+  if (view === "territory") patch.period = SX.lb.period;
+  sxApplyPatch(patch, { view, notice: `Filtered to ${row.label || row.key} from Rankings.` });
+}
+function terrDrillRow(i) {
+  const row = SX.res.terr.data?.rows?.[Number(i)];
+  const patch = territoryDrill(SX.res.terr.data?.group || SX.terr.group, row, SX.tdims, SX.res.dims.status === "ok" ? { ...SX.res.dims.data, godowns: SX.tdims?.godowns || SX.res.dims.data?.godowns } : null);
+  if (!patch) { SX.notice = "This row cannot be drilled into (unresolved, month, or lookups not loaded)."; renderSalesNotice(); return; }
+  sxApplyPatch(patch, { view: "territory", notice: `Drilled into ${row.label || row.key}; the Group by choice now ranks ${patch.nextGroup === "product" ? "products" : "regions"} inside it.` });
+}
+
+// ---- Products: analysis panel (collapsed; the MTD register below is unchanged) ---------------------------------------------------------
+const PA_GROUPS = [["product", "Product"], ["sku", "SKU"]];
+function renderProdAnalysisShell() {
+  const host = $("salesProdAnalysis");
+  if (!host) return;
+  const pa = SX.pa;
+  host.innerHTML = `<div class="sx-pa"><h3 class="sx-sec-h"><button type="button" class="sx-sec-btn" data-pa-toggle aria-expanded="${pa.open}" aria-controls="salesPaBody">${ICON_CHEV}<span class="sx-sec-title">Product performance analysis</span><small>Choose its own period; the month-to-date register below is unchanged</small></button></h3>
+    <div class="sx-pa-body" id="salesPaBody"${pa.open ? "" : " hidden"}>
+      <div class="sx-opts">
+        ${selectHtml("salesPaGroup", "Level", PA_GROUPS, pa.group)}
+        ${selectHtml("salesPaPeriod", "Analysis period", LB_PERIODS.map((x) => [x.value, x.label]), pa.period)}
+        ${selectHtml("salesPaMetric", "Rank by", LB_METRICS.map((x) => [x.value, x.label]), pa.metric)}
+        ${selectHtml("salesPaN", "Rows", LB_SIZES.map((n) => [String(n), String(n)]), String(pa.n))}
+        ${selectHtml("salesPaCmp", "Compare with", CMP_OPTIONS, pa.cmp)}
+        <label class="ei-field"><span>Growth threshold (%)</span><input type="number" id="salesPaGrowth" step="1" value="${escapeHtml(pa.growthPct)}" inputmode="decimal" /></label>
+        <label class="ei-field"><span>Share threshold (%)</span><input type="number" id="salesPaShare" step="0.5" min="0" value="${escapeHtml(pa.sharePct)}" inputmode="decimal" /></label>
+      </div>
+      <div id="salesPaResults"></div>
+    </div></div>`;
+  if (pa.open) renderSalesResults("pq");
+}
+function quadrantHtml(q, d) {
+  const cell = (key) => {
+    const c = QUADRANT_CELLS.find((x) => x.key === key);
+    const list = q.cells[key];
+    return `<section class="sx-quad-cell" data-quad="${key}"><h4>${escapeHtml(c.label)} <span class="sx-quad-n">${formatIntegerIN(list.length)}</span></h4><p class="ei-note">${escapeHtml(c.note)}</p>
+      ${list.length ? `<ul>${list.slice(0, 5).map((r) => `<li>${escapeHtml(r.label)} <small>${escapeHtml(contributionText(r.contribution_pct))} share · ${escapeHtml(pct(r[cmpField(q.basis).g]))}</small></li>`).join("")}</ul>${list.length > 5 ? `<p class="ei-note">and ${formatIntegerIN(list.length - 5)} more</p>` : ""}` : `<p class="ei-note">None.</p>`}</section>`;
+  };
+  const ex = q.excluded;
+  return `<div class="sx-quad" role="group" aria-label="Growth and share quadrant">${["slow", "lead", "watch", "emerging"].map(cell).join("")}</div>
+    <p class="ei-note">Growth against ${escapeHtml(cmpField(q.basis).name)} (server, matched dates) at or above ${escapeHtml(formatNumberIN(q.growthPct))}%; share (server contribution) at or above ${escapeHtml(formatNumberIN(q.sharePct))}%. Thresholds are analysis settings, not targets. Placed ${formatIntegerIN(q.placed)}; excluded: ${formatIntegerIN(ex.noGrowth)} without a positive comparison baseline (growth undefined, not zero), ${formatIntegerIN(ex.noContribution)} without a defined contribution, ${formatIntegerIN(ex.unresolved)} unresolved.</p>`;
+}
+function prodAnalysisResultsHtml(res) {
+  const pa = SX.pa;
+  const wait = sxState(res, "Product analysis", "pq");
+  if (wait) return wait;
+  const d = res.data;
+  if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available.</div>`;
+  if (!isCompleteSet(d)) return `<div class="ei-state ei-state-unavailable" role="status">${escapeHtml(setNotComplete(d))}</div>`;
+  const rows = d.rows;
+  const rk = rankRows(rows, pa.metric, { direction: "top", n: pa.n });
+  const cur = periodOf(d, "CURRENT");
+  const label = pa.group === "sku" ? "SKU" : "Product";
+  const q = quadrantModel(rows, { basis: pa.cmp, growthPct: pa.growthPct, sharePct: pa.sharePct });
+  const info = `<div class="ei-asof-row"><span>${escapeHtml((LB_PERIODS.find((x) => x.value === pa.period) || {}).label)} <b>${escapeHtml(periodSpan(cur))}</b></span><span>${escapeHtml(label)} level; same selling region, godown, hierarchy and active-only scope as the register</span></div>`;
+  if (!rk.ranked.length) return `${info}<div class="ei-state ei-state-unavailable" role="status">${rows.length ? "No row has an observation for this measure and comparison, so nothing is ranked." : "The server returned no rows for this scope."}</div>${limitNote(cur)}`;
+  SX.paShown = rk.ranked.map((x) => x.row);
+  return `${info}<p class="ei-note sx-rank-line">${escapeHtml(rankSummaryLine(rk, { total: d.total, direction: "top", n: pa.n, metric: pa.metric, complete: true }))}</p>
+    ${cmpBarsHtml(rk.ranked, { cmp: pa.cmp, metric: pa.metric, drill: "pa-drill", ariaLabel: `${label} ranking by ${lbMetric(pa.metric).label}` })}
+    <p class="ei-note">Packages are net package counts. Different pack sizes are not equivalent physical volume and are not compared as volume; ASP is only shown where net packages are positive.</p>
+    <details class="sx-fold"><summary>Table view: packages, ASP, purchasing customers</summary>${territoryTableHtml(rk.ranked.map((x) => x.row), { slot: "pq", nameLabel: label, ariaLabel: `${label} performance`, withMore: false })}</details>
+    <h4 class="sx-sub-title">Growth and share quadrant <span class="ei-asof">${escapeHtml(formatIntegerIN(rows.length))} ${pa.group === "sku" ? "SKUs" : "products"} in scope</span></h4>${quadrantHtml(q, d)}${limitNote(cur)}`;
+}
+function paDrill(i) {
+  const row = SX.paShown?.[Number(i)];
+  if (!row || row.key === null || row.key === undefined) return;
+  sxApplyPatch(SX.pa.group === "sku" ? { sku: String(row.key), product: "", nextGroup: "region", period: SX.pa.period } : { product: String(row.key), sku: "", nextGroup: "region", period: SX.pa.period }, { view: "territory", notice: `Filtered to ${row.label || row.key}; Territory ranks regions for it.` });
+}
+
+// ---- Sales review indicators (Exceptions panel and Management Alerts share one derivation and one renderer) -------------------------------
+const REVIEW_SLOT = { decline: "rvdec", returns: "rvret", nosales: "rvnos", attribution: "excs" };
+function reviewItemHtml(it, { retry = false, max = 5, drillCandidates = false } = {}) {
+  const lead = it.state === "finding" || it.state === "partial" || it.state === "clear"
+    ? (it.id === "attribution"
+      ? `${formatNumberIN(it.classifiedPct)}% of absolute sales classified${it.attributedPct === null ? "" : ` · ${formatNumberIN(it.attributedPct)}% attributed`} · ${formatIntegerIN(it.count)} unresolved partition${it.count === 1 ? "" : "s"}`
+      : it.state === "clear" ? `No ${it.unit} matched` : `${it.state === "partial" ? "At least " : ""}${formatIntegerIN(it.count)} ${it.unit}`)
+    : "";
+  const ev = it.evidence || {};
+  const evidence = ev.anchor || ev.from ? `Evidence anchor ${ev.anchor ? formatDateIN(ev.anchor) : "not reported"}${ev.from && ev.to ? ` · period ${dateRange(ev.from, ev.to)}` : ""}` : "Evidence date not available";
+  const cands = it.id === "decline" && (it.state === "finding" || it.state === "partial") && it.items.length
+    ? `<ul class="sx-rv-list">${it.items.slice(0, max).map((r) => `<li>${drillCandidates ? `<button type="button" class="sx-lb-name" data-rv-product="${escapeHtml(r.key)}" title="Rank territories for this product">${escapeHtml(r.label)}</button>` : escapeHtml(r.label)} <small>${escapeHtml(signedMoney(r.year_ago_delta))} (${escapeHtml(pct(r.year_ago_growth_pct))}) vs year ago</small></li>`).join("")}</ul>${it.items.length > max ? `<p class="ei-note">and ${formatIntegerIN(it.items.length - max)} more; the ${formatIntegerIN(it.items.length)} are all in this review.</p>` : ""}` : "";
+  const na = it.id === "decline" && it.notAssessed ? `<p class="ei-note">${formatIntegerIN(it.notAssessed)} product${it.notAssessed === 1 ? " has" : "s have"} no positive year-ago baseline and could not be assessed (not treated as zero).</p>` : "";
+  const why = it.why ? `<p class="ei-note">${escapeHtml(it.why)}</p>` : "";
+  const cls = it.state === "finding" ? "review" : it.state === "clear" ? "clear" : "unavailable";
+  return `<li class="sx-rv-item" data-rv="${it.id}" data-state="${it.state}">
+    <div class="sx-rv-head"><span class="ei-badge ei-badge-${cls}">${escapeHtml(REVIEW_STATE_LABELS[it.state])}</span><b>${escapeHtml(it.label)}</b><span class="sx-rv-count">${escapeHtml(lead)}</span></div>
+    <p class="sx-rv-meta"><span>Threshold: ${escapeHtml(it.threshold)}</span><span>Basis: ${escapeHtml(it.basis)}</span><span>${escapeHtml(evidence)}</span><span>Review priority: ${escapeHtml(it.priority)}</span></p>
+    ${why}${cands}${na}
+    <p class="sx-rv-act"><a class="ei-text-link" href="${escapeHtml(it.link)}">Open in Sales</a>${retry && (it.state === "unavailable") ? ` <button type="button" class="mis-retry-btn" data-sales-retry="${REVIEW_SLOT[it.id]}">Retry</button>` : ""}</p></li>`;
+}
+function reviewListHtml(items, opts = {}) {
+  const s = reviewSummary(items);
+  const parts = [`${s.checks} checks`, `${s.finding} for review`, `${s.clear} with no findings`, ...(s.partial ? [`${s.partial} partial`] : []), `${s.unavailable} unavailable`, ...(s.loading ? [`${s.loading} loading`] : [])];
+  return `<p class="ei-note sx-rv-sum">${escapeHtml(parts.join(" · "))}. Counts use different units (products, SKUs, partitions) and are not added. Unavailable and partial checks are never an all-clear.</p>
+    <ul class="sx-rv">${items.map((it) => reviewItemHtml(it, opts)).join("")}</ul>`;
+}
+const reviewThr = () => ({ declinePct: SX.rv.declinePct, declineMinAbs: SX.rv.declineMinAbs });
+function reviewHeadHtml() {
+  return `<h3 class="ei-section-title" id="salesReviewTitle">Sales review indicators <span class="ei-asof">month to date, derived on this page</span></h3>
+    <p class="ei-note">These are review prompts from canonical Sales results, not server alerts and not persisted notifications. Thresholds are initial analytical defaults, not approved business targets. No cause, stock-out, profitability or promotion recommendation is implied.</p>
+    <div class="sx-opts"><label class="ei-field"><span>Decline of at least (%)</span><input type="number" id="salesRvPct" min="1" max="100" step="1" value="${escapeHtml(SX.rv.declinePct)}" inputmode="decimal" /></label>
+    <label class="ei-field"><span>and signed decrease of at least (INR)</span><input type="number" id="salesRvMin" min="0" step="1000" value="${escapeHtml(SX.rv.declineMinAbs)}" inputmode="numeric" /></label></div>`;
+}
+function reviewPanelHtml() {
+  const items = salesReviewIndicators({ decline: SX.res.rvdec, returns: SX.res.rvret, nosales: SX.res.rvnos, attribution: SX.res.excs, thr: reviewThr() });
+  return reviewListHtml(items, { retry: true, max: 10, drillCandidates: true });
+}
+
+// ---- History: comparison chart and trend review -----------------------------------------------------------------------------------
+const CMP_DASH = ["", "7 3", "2 3", "8 3 2 3", "1 4"];
+function comparisonChartHtml(cs, { label }) {
+  const W = 600, H = 220, L = 52, R = 10, T = 10, B = 24;
+  const vals = cs.series.flatMap((s) => Object.values(s.points)).filter((v) => v !== null);
+  if (!vals.length) return "";
+  const sc = niceScale(Math.min(0, ...vals), Math.max(0, ...vals), 4);
+  const x = (i) => L + (cs.months.length === 1 ? 0 : (i * (W - L - R)) / (cs.months.length - 1));
+  const y = (v) => T + (1 - (v - sc.min) / (sc.max - sc.min || 1)) * (H - T - B);
+  const grid = sc.ticks.map((t) => `<line class="lc-grid" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text class="lc-tick" x="${L - 6}" y="${y(t) + 3}" text-anchor="end">${escapeHtml(formatAxisINR(t))}</text>`).join("");
+  const step = Math.max(1, Math.ceil(cs.months.length / 8));
+  const xl = cs.months.map((m, i) => (i % step === 0 || i === cs.months.length - 1 ? `<text class="lc-xl" x="${x(i)}" y="${H - 6}" text-anchor="middle">${escapeHtml(monthName(m))}</text>` : "")).join("");
+  const lines = cs.series.map((s, k) => {
+    const segs = []; let cur = [];
+    cs.months.forEach((m, i) => { const v = s.points[m]; if (v === null || v === undefined) { if (cur.length) segs.push(cur); cur = []; } else cur.push([x(i), y(v), m, v]); });
+    if (cur.length) segs.push(cur);
+    return segs.map((sg) => `<polyline class="sx-ms sx-ms-${k}" fill="none" ${CMP_DASH[k] ? `stroke-dasharray="${CMP_DASH[k]}"` : ""} points="${sg.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}"/>${sg.map((p) => `<circle class="sx-mp sx-mp-${k}" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.6"><title>${escapeHtml(`${s.name}, ${monthName(p[2])}: ${formatCurrencyINR(p[3])}`)}</title></circle>`).join("")}`).join("");
+  }).join("");
+  const legend = cs.series.map((s, k) => `<li><svg width="26" height="8" aria-hidden="true"><line class="sx-ms sx-ms-${k}" x1="0" x2="26" y1="4" y2="4" ${CMP_DASH[k] ? `stroke-dasharray="${CMP_DASH[k]}"` : ""}/></svg> ${escapeHtml(s.name)}</li>`).join("");
+  const text = cs.series.map((s) => `<li>${escapeHtml(s.name)}: ${cs.months.map((m) => `${monthName(m)} ${s.points[m] === null || s.points[m] === undefined ? "no value" : formatCurrencyINR(s.points[m])}`).join("; ")}</li>`).join("");
+  return `<figure class="ei-chart ei-lc sx-cmpchart"><figcaption class="ei-chart-head"><b>${escapeHtml(label)}</b></figcaption>
+    <svg class="sx-ms-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(`${label}: ${cs.series.map((s) => s.name).join(", ")}, ${monthName(cs.months[0])} to ${monthName(cs.months[cs.months.length - 1])}. Values are in the text list below.`)}" preserveAspectRatio="xMidYMid meet">${grid}${xl}${lines}</svg>
+    <ul class="ei-lc-legend">${legend}</ul>
+    <p class="ei-bars-note">Showing ${formatIntegerIN(cs.series.length)} of ${formatIntegerIN(cs.dimensionsLoaded)} loaded groups, ordered by their value in ${escapeHtml(monthName(cs.latest))} (the latest month loaded); ${cs.partial ? "more rows load as you scroll, so the set may change; " : ""}a gap is a month without a usable value, not zero. The axis starts at ${escapeHtml(formatAxisINR(sc.min))}.</p>
+    <details class="ei-trend-values"><summary>Values (text)</summary><ul>${text}</ul></details></figure>`;
+}
+function trendReviewHtml(trend) {
+  const t = trendReview(trend);
+  if (!t) return "";
+  const m = (x) => `${monthName(x.key)} ${formatCurrencyINR(x.value)}`;
+  const note = seasonalityNote(t.months);
+  return `<div class="sx-trend"><h4 class="sx-sub-title">Trend review</h4>${t.usable
+    ? `<ul class="sx-trend-list"><li>Highest closed month: <b>${escapeHtml(m(t.highest))}</b></li><li>Lowest closed month: <b>${escapeHtml(m(t.lowest))}</b></li><li>Latest closed month: <b>${escapeHtml(m(t.latest))}</b>, ranked ${t.latestRank} of ${t.closed} closed months</li></ul>`
+    : `<p class="ei-note">Fewer than two closed months have a usable value, so no trend is reviewed.</p>`}
+    ${t.missing ? `<p class="ei-note">${formatIntegerIN(t.missing)} month${t.missing === 1 ? "" : "s"} without a usable value are left out, not counted as zero.</p>` : ""}${note ? `<p class="ei-note">${escapeHtml(note)}</p>` : ""}</div>`;
+}
+
+// ---- Territory: current-versus-comparison bars for the loaded rows -----------------------------------------------------------------
+function terrBarsHtml(rows, group) {
+  if (group === "month" || !rows.length) return "";
+  const shown = rows.filter((r) => r && measureOf(r, "current") && hasValue(measureOf(r, "current").sales_value)).slice(0, 10);
+  if (shown.length < 2) return "";
+  return `<h4 class="sx-sub-title">Current against ${escapeHtml(cmpField(SX.terr.cmp).name)} <span class="ei-asof">first ${shown.length} rows in the current sort</span></h4>${cmpBarsHtml(shown.map((row, i) => ({ row, rank: i + 1 })), { cmp: SX.terr.cmp, drill: "terr-drill", ariaLabel: "Territory comparison" })}`;
+}
+
+// ---- Overview: compact Sales insights (lazy; reuses the review product set when it is already cached) --------------------------------------
+const OVINS = { status: "idle", products: null, groups: null, message: "" };
+const ovInsightCalls = () => ({ products: reviewCalls(emptyScope(), "").decline, groups: ["ei_sales_territory", territoryArgs({ group: "group", period: REVIEW_PERIOD, anchor: "", filters: {}, sort: "value_desc", limit: 1 })] });
+function ovInsightsPeek() {
+  if (OVINS.status === "ok" || OVINS.status === "loading") return;
+  const c = ovInsightCalls();
+  const p = sxPeek(...c.products), g = sxPeek(...c.groups);
+  if (p) { OVINS.status = "ok"; OVINS.products = sxToRes(c.products[0], p); OVINS.groups = g ? sxToRes(c.groups[0], g) : null; }
+}
+async function loadOverviewInsights() {
+  if (!can("sales") || OVINS.status === "loading") return;
+  const token = beginRequest("overview:insights");
+  OVINS.status = "loading";
+  renderOverview();
+  const c = ovInsightCalls();
+  const [p, g] = await Promise.all([sxCached(...c.products), sxCached(...c.groups)]);
+  if (!isLatestRequest("overview:insights", token)) return;
+  OVINS.products = sxToRes(c.products[0], p);
+  OVINS.groups = sxToRes(c.groups[0], g);
+  OVINS.status = OVINS.products.status === "ok" || OVINS.groups.status === "ok" ? "ok" : "error";
+  OVINS.message = OVINS.products.message || OVINS.groups.message || "";
+  renderOverview();
+}
+function overviewInsightsHtml() {
+  if (!can("sales")) return "";
+  ovInsightsPeek();
+  const head = `<div class="ei-ovins"><h4 class="sx-sub-title">Sales insights <span class="ei-asof">month to date</span></h4>`;
+  if (OVINS.status === "idle") return `${head}<button type="button" class="ei-link ei-link-inline" data-ov-insights data-focus-key="ov-insights">Load Sales insights</button></div>`;
+  if (OVINS.status === "loading") return `${head}<p class="ei-note" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading Sales insights...</p></div>`;
+  if (OVINS.status === "error") return `${head}<p class="ei-note" role="alert">Sales insights could not be loaded. ${escapeHtml(OVINS.message)} <button type="button" class="mis-retry-btn" data-ov-insights>Retry</button></p></div>`;
+  const items = salesInsights({ products: OVINS.products?.status === "ok" ? OVINS.products.data : null, groups: OVINS.groups?.status === "ok" ? OVINS.groups.data : null });
+  if (!items.length) return `${head}<p class="ei-note">No product or group figures are available for this period, so no insight is stated.</p></div>`;
+  const line = (i) => {
+    if (i.kind === "lead") return `<li><a class="ei-text-link" href="${salesLinkHash("summary", { lb: i.noun, metric: "value", period: "mtd" })}">Leading ${i.noun}: <b>${escapeHtml(i.label)}</b> ${escapeHtml(formatCurrencyINR(i.value))}${i.share !== null ? ` (${escapeHtml(formatNumberIN(i.share))}% of eligible sales)` : ""}</a></li>`;
+    if (i.kind === "growth") return `<li><a class="ei-text-link" href="${salesLinkHash("summary", { lb: "product", metric: "delta_ya", period: "mtd" })}">Largest increase vs year ago: <b>${escapeHtml(i.label)}</b> +${escapeHtml(formatCurrencyINR(i.delta))} (${escapeHtml(pct(i.pct))})</a></li>`;
+    return `<li><a class="ei-text-link" href="#sales/exceptions?review=decline">${formatIntegerIN(i.count)} product${i.count === 1 ? "" : "s"} for decline review, largest: <b>${escapeHtml(i.label)}</b> ${escapeHtml(formatCurrencyINR(i.delta))} (${escapeHtml(pct(i.pct))})</a></li>`;
+  };
+  return `${head}<ul class="ei-insights-list">${items.map(line).join("")}</ul><p class="ei-note">Matched dates; review prompts, not conclusions. Needs Sales access.</p></div>`;
+}
+
+// ---- Management Alerts: Sales review indicators (separate request state; never blocks the existing catalogue) ---------------------------
+const freshAlertsSales = (status = "idle") => ({ status, decline: idleRes(), returns: idleRes(), nosales: idleRes(), attribution: idleRes() });
+let ALERTS_SALES = freshAlertsSales();
+const alertsSalesAllowed = () => can("alerts") && can("sales");
+async function loadAlertsSales({ force = false } = {}) {
+  if (!alertsSalesAllowed()) return;
+  const token = beginRequest("alerts:sales");
+  const calls = reviewCalls(emptyScope(), "");
+  ALERTS_SALES = freshAlertsSales("loading");
+  Object.keys(calls).forEach((k) => { ALERTS_SALES[k] = { status: "loading", data: null, message: "" }; });
+  renderAlertsSales();
+  for (const k of Object.keys(calls)) { // the shared queue runs these one after another
+    const [rpc, args] = calls[k];
+    sxCached(rpc, args, { force }).then((r) => {
+      if (!isLatestRequest("alerts:sales", token)) return;
+      ALERTS_SALES[k] = sxToRes(rpc, r);
+      renderAlertsSales();
+    });
+  }
+}
+function alertsSalesHtml() {
+  if (!alertsSalesAllowed()) return "";
+  const items = salesReviewIndicators({ ...Object.fromEntries(Object.keys(ALERTS_SALES).filter((k) => k !== "status").map((k) => [k, ALERTS_SALES[k]])), thr: REVIEW_DEFAULTS });
+  const anyBad = items.some((i) => i.state === "unavailable");
+  return `<h3 class="ei-section-title" id="eiAlertsSalesTitle">Sales review indicators <span class="ei-asof">derived on this page; not server alerts</span></h3>
+    <p class="ei-note">Month-to-date review prompts from the same canonical Sales results as Sales Exceptions. They are not part of the server alert catalogue, are not persisted or acknowledged, and send no notifications. Thresholds are initial analytical defaults, not approved targets. Only shown to accounts with both Management Alerts and Sales access.</p>
+    ${reviewListHtml(items)}${anyBad ? `<p class="ei-note"><button type="button" class="mis-retry-btn" data-mis-retry="alerts-sales">Retry unavailable Sales checks</button> A Sales timeout does not affect the alert checks above.</p>` : ""}`;
+}
+function renderAlertsSales() {
+  if (ACTIVE_TAB !== "alerts") return;
+  const host = $("alertsSales");
+  if (host) host.innerHTML = alertsSalesHtml();
 }
 
 // ---- navigation ------------------------------------------------------------------------------------------------------------------
@@ -3992,6 +4428,33 @@ function handleSalesChange(ev) {
   else if (id === "salesTerrGroup") { SX.terr.group = ev.target.value; return void sxFetch("terr"); }
   else if (id === "salesTerrPeriod") { SX.terr.period = ev.target.value; renderSalesViewShell(); return void sxFetch("terr"); }
   else if (id === "salesTerrFrom" || id === "salesTerrTo") { SX.terr[id === "salesTerrFrom" ? "from" : "to"] = ev.target.value; return void sxFetch("terr"); }
+  else if (id && /^salesLb(Dim|Metric|Dir|N|Period|Cmp)$/.test(id)) {
+    const k = { Dim: "dim", Metric: "metric", Dir: "direction", N: "n", Period: "period", Cmp: "cmp" }[id.slice(7)];
+    const v = ev.target.value;
+    SX.lb[k] = k === "n" ? Number(v) : v;
+    if (k === "metric") { const b = lbMetric(v).basis; if (b === "preceding" || b === "year_ago") { SX.lb.cmp = b; const c = $("salesLbCmp"); if (c) c.value = b; } }
+    return void sxFetch("lb");
+  }
+  else if (id && /^salesPa(Group|Period|Metric|N|Cmp)$/.test(id)) {
+    const k = { Group: "group", Period: "period", Metric: "metric", N: "n", Cmp: "cmp" }[id.slice(7)];
+    const v = ev.target.value;
+    SX.pa[k] = k === "n" ? Number(v) : v;
+    if (k === "metric") { const b = lbMetric(v).basis; if (b === "preceding" || b === "year_ago") { SX.pa.cmp = b; const c = $("salesPaCmp"); if (c) c.value = b; } }
+    return void sxFetch("pq");
+  }
+  else if (id === "salesPaGrowth" || id === "salesPaShare") {
+    if (id === "salesPaGrowth") SX.pa.growthPct = parseThreshold(ev.target.value, QUADRANT_DEFAULTS.growthPct, { min: -100, max: 10000 });
+    else SX.pa.sharePct = parseThreshold(ev.target.value, QUADRANT_DEFAULTS.sharePct, { min: 0, max: 100 });
+    ev.target.value = id === "salesPaGrowth" ? SX.pa.growthPct : SX.pa.sharePct;
+    return void renderSalesResults("pq");
+  }
+  else if (id === "salesRvPct" || id === "salesRvMin") {
+    if (id === "salesRvPct") SX.rv.declinePct = parseThreshold(ev.target.value, REVIEW_DEFAULTS.declinePct, { min: 1, max: 100 });
+    else SX.rv.declineMinAbs = parseThreshold(ev.target.value, REVIEW_DEFAULTS.declineMinAbs, { min: 0, max: 1e12 });
+    ev.target.value = id === "salesRvPct" ? SX.rv.declinePct : SX.rv.declineMinAbs;
+    return void renderSalesResults("rvdec");
+  }
+  else if (id === "salesTerrCmp") { SX.terr.cmp = ev.target.value; return void renderSalesResults("terr"); }
   else if (id === "salesFacMonths") { SX.facMonths = Math.min(12, Math.max(1, Number(ev.target.value) || 1)); return void sxFetch("fac"); }
   else if (id && id.startsWith("salesHier-")) {
     // Cascading hierarchy: a choice clears every level below it, then the request is refreshed.
@@ -4030,7 +4493,21 @@ function handleSalesClick(ev) {
   }
   if (t.closest("[data-sx-rowdet]")) { openRowDetail(t.closest("[data-sx-rowdet]")); return true; }
   const retry = t.closest("[data-sales-retry]");
-  if (retry) { sxFetch(retry.getAttribute("data-sales-retry")); return true; }
+  if (retry) { sxFetch(retry.getAttribute("data-sales-retry"), { force: true }); return true; }
+  const lbd = t.closest("[data-lb-drill]");
+  if (lbd) { lbDrill(lbd.getAttribute("data-lb-drill")); return true; }
+  const pad = t.closest("[data-pa-drill]");
+  if (pad) { paDrill(pad.getAttribute("data-pa-drill")); return true; }
+  const trd = t.closest("[data-terr-drill]");
+  if (trd) { terrDrillRow(trd.getAttribute("data-terr-drill")); return true; }
+  const rvp = t.closest("[data-rv-product]");
+  if (rvp) { sxApplyPatch({ product: rvp.getAttribute("data-rv-product"), sku: "", nextGroup: "region", period: "mtd" }, { view: "territory", notice: "Filtered to the selected product; Territory ranks regions for it." }); return true; }
+  if (t.closest("[data-pa-toggle]")) {
+    SX.pa.open = !SX.pa.open;
+    renderProdAnalysisShell();
+    if (SX.pa.open && SX.res.pq.status === "idle") sxFetch("pq");
+    return true;
+  }
   const drill = t.closest("[data-hist-drill]");
   if (drill) { SX.hist.product = drill.getAttribute("data-hist-drill"); setHistState(SX.hist, { dim: "sku", layout: "ranked" }); salesFilterChanged(); return true; }
   if (t.closest("#salesFilterToggle")) { setSalesFiltersOpen(!SX.filtersOpen); return true; }
@@ -4056,6 +4533,7 @@ async function loadAlertsLens() {
   const token = beginRequest("alerts");
   ALERTS = { status: "loading", data: null, message: "" };
   renderAlertsLens();
+  loadAlertsSales(); // separate request state: a Sales timeout never delays or hides the catalogue
   const { data, error } = await settle(supabase.rpc("ei_management_alerts"));
   if (!isLatestRequest("alerts", token)) return;
   if (error) {
@@ -4093,6 +4571,7 @@ function renderAlertsLens() {
         ${body}
         <p class="ei-note">Only checks for the data you are permitted to view are listed, so an absent check is not a clear result. This lens only reports; alert handling is not supported and it has no acknowledgement or other action controls. Historical not-verified evidence signatures on the Production Performance lens are not confirmed operational failures and are not raised as alerts here.</p>
       </section>
+      ${alertsSalesAllowed() ? `<section class="ei-alerts-sales" id="alertsSales" aria-labelledby="eiAlertsSalesTitle">${alertsSalesHtml()}</section>` : ""}
     </div>`;
 }
 
@@ -4922,14 +5401,14 @@ function wireEvents() {
     const next = lensFromHash(hash);
     if (next === "sales" && ACTIVE_TAB === "sales") {
       const r = salesRoute(hash);
-      if (r?.view) selectSalesView(r.view, { push: false, section: r.section });
+      if (r?.view) { salesApplyParams(parseSalesParams(hash), r.view); renderSalesFilters(); renderSalesScope(); renderSalesViewShell(); selectSalesView(r.view, { push: false, section: r.section }); }
       return;
     }
     if (next !== ACTIVE_TAB && visibleLenses().some((l) => l.id === next)) selectTab(next);
     else if (next !== ACTIVE_TAB) renderDetailTabs();
   });
   tabPanel?.addEventListener("change", (ev) => {
-    if (ACTIVE_TAB === "sales" && /^sales(Anchor|Region|Godown|Active|FacMonths|Hier-(category|subcategory|group|subgroup)|Assigned-[a-z_]+|ExcElig|ExcAct|SumPeriod|AttrPeriod|Hist(Dim|Months|Layout)|Terr(Group|Period|From|To))$/.test(ev.target?.id || "")) {
+    if (ACTIVE_TAB === "sales" && /^sales(Anchor|Region|Godown|Active|FacMonths|Hier-(category|subcategory|group|subgroup)|Assigned-[a-z_]+|ExcElig|ExcAct|SumPeriod|AttrPeriod|Hist(Dim|Months|Layout)|Terr(Group|Period|From|To|Cmp)|Lb(Dim|Metric|Dir|N|Period|Cmp)|Pa(Group|Period|Metric|N|Cmp|Growth|Share)|Rv(Pct|Min))$/.test(ev.target?.id || "")) {
       handleSalesChange(ev);
       return;
     }
@@ -4968,9 +5447,11 @@ function wireEvents() {
       if (retryKey === "production-value") loadProductionValue();
       else if (retryKey === "production-counts") loadProductionCounts({ force: true });
       else if (retryKey === "summary") loadExecutiveSummary({ reloadLens: false });
+      else if (retryKey === "alerts-sales") loadAlertsSales({ force: true });
       else loadActiveTab();
       return;
     }
+    if (ev.target.closest("[data-ov-insights]")) { loadOverviewInsights(); return; }
     const link = ev.target.closest("[data-lens-link]");
     if (link) {
       ev.preventDefault();

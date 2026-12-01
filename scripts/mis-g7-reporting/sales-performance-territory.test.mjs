@@ -64,8 +64,9 @@ const terrData = (over = {}) => ({ data: { anchor: "2026-11-25", group: "region"
 test("Summary: matched periods and contribution come from ei_sales_territory (group all / selling_region); the period switch refetches", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 }); await ready(page);
   await page.waitForSelector("#salesMatched tbody tr"); await page.waitForSelector("#salesContrib tbody tr");
-  const a = await last(page, "ei_sales_territory");
-  const all = (await calls(page, "ei_sales_territory")).map((c) => [c.args.p_group, c.args.p_period, c.args.p_limit]);
+  await page.waitForSelector("#salesLb .sx-lb-row"); // the ranking request (group product, MTD) is the Rankings section, not a matched-period request
+  const a = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group !== "product").at(-1)?.args;
+  const all = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group !== "product").map((c) => [c.args.p_group, c.args.p_period, c.args.p_limit]);
   assert.deepEqual(all.sort(), [["all", "ytd", 1], ["selling_region", "ytd", 10]].sort());
   const rows = await page.$$eval("#salesMatched tbody tr", (r) => r.map((x) => [...x.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim())));
   assert.match(rows[0][0], /Current/); assert.match(rows[0][1], /₹2,00,000\.00/); assert.equal(rows[0][2], "—");
@@ -74,8 +75,8 @@ test("Summary: matched periods and contribution come from ei_sales_territory (gr
   assert.match(norm(await page.textContent("#salesContrib")), /Inside Kerala.*75%.*Outside Kerala.*25%/);
   assert.equal(await page.$$eval("#salesCmp .ei-metric", (m) => m.length), 3, "the accepted comparison cards are kept");
   await page.selectOption("#salesSumPeriod", "mtd");
-  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_period === "mtd").length === 2);
-  assert.deepEqual(Object.keys(await last(page, "ei_sales_territory")).sort(), ["p_export", "p_filters", "p_group", "p_include_dimensions", "p_limit", "p_offset", "p_period", "p_sort"]);
+  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_period === "mtd" && c.args.p_group !== "product").length === 2);
+  assert.deepEqual(Object.keys((await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group !== "product").at(-1).args).sort(), ["p_export", "p_filters", "p_group", "p_include_dimensions", "p_limit", "p_offset", "p_period", "p_sort"]);
 });
 
 test("Products: server filters, sort and pagination; position cards are not reloaded by a filter", { skip: SK }, async () => {
@@ -110,18 +111,18 @@ test("Exceptions: eligibility and activity filters, counts under the filters, ag
   assert.match(counts, /EligibilityListed now 2Inactive now 1Activity.*Sales offset by returns 1/);
   const st = norm(await page.textContent("#salesExcStatus"));
   assert.match(st, /KYC incomplete/); assert.match(st, /Classification missing/); assert.match(st, /Customer not mapped/); assert.doesNotMatch(st, /Classified/, "only unresolved partitions are listed as exceptions");
-  assert.deepEqual([(await last(page, "ei_sales_territory")).p_group, (await last(page, "ei_sales_territory")).p_period], ["status", "mtd"]);
+  { const st0 = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "status").at(-1).args; assert.deepEqual([st0.p_group, st0.p_period], ["status", "mtd"]); }
   await page.click("#salesFilterToggle"); await page.selectOption("#salesExcElig", "CURRENT_ELIGIBLE"); await page.selectOption("#salesExcAct", "NET_RETURNS");
-  await page.waitForFunction(() => { const a = window.__mis.calls.filter((c) => c.name === "ei_sales_exceptions").at(-1).args; return a.p_eligibility === "CURRENT_ELIGIBLE" && a.p_activity === "NET_RETURNS"; });
+  await page.waitForFunction(() => { const a = window.__mis.calls.filter((c) => c.name === "ei_sales_exceptions" && c.args.p_limit !== 1).at(-1).args; return a.p_eligibility === "CURRENT_ELIGIBLE" && a.p_activity === "NET_RETURNS"; });
   await page.click("#salesFilterDone");
   assert.match(await page.textContent("#salesScope"), /Eligibility: Listed now/); assert.match(await page.textContent("#salesScope"), /Activity: Net returns/);
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#salesExportBtn")]);
   const csv = fs.readFileSync(await dl.path(), "utf8");
-  const e = await last(page, "ei_sales_exceptions");
+  const e = (await calls(page, "ei_sales_exceptions")).filter((c) => c.args.p_limit !== 1).at(-1).args;
   assert.deepEqual([e.p_export, e.p_eligibility, e.p_activity], [true, "CURRENT_ELIGIBLE", "NET_RETURNS"]);
   assert.match(csv, /COMPLETE FILTERED EXPORT: 3 rows.*filters: Eligibility: Listed now; Activity: Net returns/);
   await page.click('[data-sx-clear="exc:activity"]');
-  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_exceptions").at(-1).args.p_activity === null);
+  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_exceptions" && c.args.p_limit !== 1).at(-1).args.p_activity === null);
 });
 
 test("Data Health: partial attribution, undefined coverage and unknown residuals are shown as they are; period selector; facility scope note", { skip: SK }, async () => {
