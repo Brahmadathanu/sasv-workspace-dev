@@ -1,6 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { startPg } from './pg_harness.mjs';
 
 const db = 'sales_performance';
@@ -8,6 +9,8 @@ const read = name => fs.readFileSync(new URL(name, import.meta.url), 'utf8');
 const migration = name => read('../../migrations/' + name);
 let pg;
 let legacyDefinitions;
+const correction = '20261201153000_ei_sales_analytical_performance.sql';
+const authenticated = "SET ROLE authenticated; SET fixture.sales='yes'; SET statement_timeout='8s';";
 const legacySignatures = ["ei_sales_history(date,integer,text,integer,integer,bigint,integer,boolean,text,text,integer,integer,integer,integer,integer,integer)","ei_sales_exceptions(date,integer,integer,text,integer,integer,integer,integer,integer,integer)","ei_sales_mtd_product_page(text,integer,integer)"];
 const phase4Signatures = ["ei_sales_history(date,integer,text,integer,integer,bigint,integer,boolean,text,text,integer,integer,integer,integer,integer,integer,boolean)","ei_sales_exceptions(date,integer,integer,text,integer,integer,integer,integer,integer,integer,text,text,boolean)","ei_sales_mtd_product_page(text,integer,integer,date,integer,integer,integer,integer,integer,integer,boolean,text,boolean)","ei_sales_mtd_product_export(text,date,integer,integer,integer,integer,integer,integer,boolean,text)"];
 const territorySignature = 'ei_sales_territory(date,date,text,text,jsonb,text,integer,integer,boolean,boolean,text)';
@@ -20,7 +23,7 @@ function query(sql) {
   assert.equal(result.status, 0, result.err);
   return result.out;
 }
-function json(sql, role = "SET ROLE authenticated; SET fixture.sales='yes';") {
+function json(sql, role = authenticated) {
   return JSON.parse(query(role + '\n' + sql));
 }
 const sales = (parameters = '') => "select public.ei_sales_territory(" + parameters + ')';
@@ -39,6 +42,8 @@ before(() => {
     const start = previous.lastIndexOf('CREATE FUNCTION public.' + name + '(');
     query(previous.slice(start, previous.indexOf('END $$;', start) + 7));
   }
+  const months = previous.lastIndexOf('CREATE OR REPLACE FUNCTION public.ei_sales_verified_months(');
+  query(previous.slice(months, previous.indexOf('END $$;', months) + 7));
   let start = previous.lastIndexOf('CREATE OR REPLACE FUNCTION public.ei_sales_mtd_product_page(');
   let end = previous.indexOf('$function$;', start);
   query(previous.slice(start, end + 11));
@@ -183,34 +188,107 @@ test('rehearse targeted rollback and redeployment, preserving legacy definitions
   assert.equal(json("select public.ei_sales_mtd_product_export(p_anchor=>'2024-02-29')").rows[0].sales_value,63);
 });
 
+test('analytical correction preserves full responses, current classification and recovery', () => {
+  const signatures = [
+    'app_private.' + territorySignature,
+    'public.' + phase4Signatures[0],
+    'public.ei_sales_product_rows(date,date)',
+    'public.ei_sales_verified_months(date,date,integer,integer,bigint,integer)',
+  ];
+  const capture = () => signatures.map(signature => JSON.parse(query(`
+    SELECT jsonb_build_object('body',pg_get_functiondef(oid),'acl',proacl,'owner',proowner)
+    FROM pg_proc WHERE oid='${signature}'::regprocedure`)));
+  const original = capture();
+  // Null measures, duplicate canonical identity aliases, signed returns and partial periods.
+  query(`INSERT INTO public.tally_sales_vreg_snapshot(voucher_date,godown_label,tally_item_name,
+    act_qty_value,bill_qty_value,billed_amount_value,billed_amount_abs,customer_breakdown) VALUES
+    ('2024-01-06','selling','item',NULL,2,12,18,'[
+      {"party":"one","actual_qty":null,"billed_qty":1,"billed_amount":15,"billed_amount_abs":15},
+      {"party":"second alias","actual_qty":1,"billed_qty":1,"billed_amount":-3,"billed_amount_abs":3}
+    ]'), ('2024-01-07','selling','sale b',NULL,NULL,NULL,NULL,'[]')`);
+  const requests = [
+    ...['all','status','product','selling_godown','region','month'].map(group =>
+      sales(asOf + `,p_group=>'${group}',p_period=>'rolling_12',p_export=>true`)),
+    sales(asOf + `,p_group=>'sku',p_filters=>'{"assigned_godown":11}',p_export=>true`),
+    sales("p_to=>'2024-01-29',p_group=>'all',p_period=>'rolling_12'"),
+    "select public.ei_sales_history('2024-02-29',12,'month',p_export=>true)",
+    "select public.ei_sales_history('2024-02-29',12,'product',p_search=>'product a',p_export=>true)",
+    "select public.ei_sales_history('2024-02-29',12,'category_month',p_search=>'no matches')",
+    "select public.ei_sales_mtd_product_export(p_anchor=>'2024-02-29')",
+  ];
+  const outputs = () => requests.map(sql => json(sql));
+  const before = outputs();
+  query(migration(correction));
+  assert.deepEqual(outputs(), before);
+  assert.deepEqual(capture().map(({ acl, owner }) => ({ acl, owner })),
+    original.map(({ acl, owner }) => ({ acl, owner })));
+  assert.match(pg.psql(db, 'SET ROLE authenticated; ' + sales(asOf)).err, /Sales access denied/);
+  assert.match(pg.psql(db, 'SET ROLE authenticated; SELECT customer_breakdown FROM public.tally_sales_vreg_snapshot;').err, /permission denied/);
+  query("UPDATE public.ei_debtor_kyc SET lifecycle_status='DRAFT' WHERE debtor_id=1");
+  assert.equal(json(sales(asOf)).periods[0].statuses.CLASSIFIED.mapped_customers, 1);
+  query("UPDATE public.ei_debtor_kyc SET lifecycle_status='ACTIVE' WHERE debtor_id=1");
+  query('BEGIN;\n' + original.map(item => item.body + ';').join('\n') + '\nCOMMIT;');
+  assert.deepEqual(capture(), original);
+  assert.deepEqual(outputs(), before);
+  query(migration(correction));
+});
+
 if (process.env.EI_SALES_BENCHMARK === '1') {
-  test('bounded performance evidence on a synthetic annual sales workload', () => {
-    query(`
-      insert into public.product_skus
-      select i,1,i,'g',true,true,true from generate_series(1001,1330) i;
-      insert into public.sku_aliases
-      select 'perf-'||i,i from generate_series(1001,1330) i;
-      insert into public.tally_sales_vreg_snapshot(voucher_date,godown_label,tally_item_name,
-        act_qty_value,bill_qty_value,billed_amount_value,billed_amount_abs,customer_breakdown)
-      select date '2024-01-01'+d,'selling','perf-'||i,2,2,2,2,
-        case when d%4<>0 then '[{"party":"one","actual_qty":1,"billed_qty":1,"billed_amount":1,"billed_amount_abs":1},
-                               {"party":"other","actual_qty":1,"billed_qty":1,"billed_amount":1,"billed_amount_abs":1}]'::jsonb end
-      from generate_series(0,730) d cross join generate_series(1001,1330) i;
-      analyze public.tally_sales_vreg_snapshot; analyze public.sku_aliases; analyze public.product_skus;`);
-    const anchor = "p_to=>'2025-12-31'";
-    for (const [label, args] of [
-      ['one day', ",p_from=>'2025-12-31',p_period=>'custom'"],
-      ['MTD and comparisons', ''],
-      ['three months', ",p_from=>'2025-10-01',p_period=>'custom'"],
-      ['rolling 12 months', ",p_period=>'rolling_12'"],
-      ['rolling filtered export', ",p_period=>'rolling_12',p_group=>'sku',p_filters=>'{\"assigned_godown\":11}',p_export=>true"],
-    ]) {
-      const sql = sales(anchor + args);
-      const measured = query("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql);
-      const [plan] = JSON.parse(measured);
-      console.log(label, JSON.stringify({ execution_ms: plan['Execution Time'],
-        shared_hits: plan.Plan['Shared Hit Blocks'], temp_written: plan.Plan['Temp Written Blocks'] }));
-      assert.equal(json(sql).periods[0].residual.sales_value, 0);
+  test('authenticated analytical calls complete within 8 seconds during serial ingestion', async () => {
+    query(read('./sales_performance/volume.sql'));
+    assert.equal(query("SELECT count(*) FROM public.tally_sales_vreg_snapshot"), '439288');
+    assert.equal(query(`SELECT count(*) || '/' || sum(jsonb_array_length(customer_breakdown))
+      FROM public.tally_sales_vreg_snapshot WHERE voucher_date BETWEEN '2025-12-01' AND '2026-11-30'`), '110415/197166');
+
+    const payload = query(`SELECT quote_literal(jsonb_agg(to_jsonb(s))) FROM (
+      SELECT godown_label,tally_item_name,act_qty_value,bill_qty_value,canonical_qty_value,
+        billed_amount_value,billed_amount_abs,customer_breakdown
+      FROM public.tally_sales_vreg_snapshot WHERE voucher_date='2026-11-29'
+    ) s`);
+    let stop = false;
+    let commits = 0;
+    const ingestion = (async () => {
+      while (!stop) {
+        const result = await pg.psqlAsync(db, `SET ROLE service_role;
+          SELECT public.ingest_vreg_sales('2026-11-29','SASV 2026-2027',${payload},
+            'fixture','Fixture','v2.1-customer-summary','{}',false);`);
+        assert.equal(result.status, 0, result.err);
+        assert.equal(JSON.parse(result.out).validate_only, false);
+        commits++;
+        await delay(75);
+      }
+    })();
+    // Attach a handler now so an ingestion error is surfaced even during an in-flight report.
+    ingestion.catch(() => {});
+    try {
+      const anchor = "p_to=>'2026-11-30'";
+      const cases = [
+        ['MTD all', sales(anchor + ",p_group=>'all'")],
+        ['YTD product', sales(anchor + ",p_group=>'product',p_period=>'ytd'")],
+        ['YTD selling godown', sales(anchor + ",p_group=>'selling_godown',p_period=>'ytd'")],
+        ['YTD all', sales(anchor + ",p_group=>'all',p_period=>'ytd'")],
+        ['Rolling product', sales(anchor + ",p_group=>'product',p_period=>'rolling_12'")],
+        ['Rolling selling godown', sales(anchor + ",p_group=>'selling_godown',p_period=>'rolling_12'")],
+        ['Rolling all', sales(anchor + ",p_group=>'all',p_period=>'rolling_12'")],
+        ['Monthly trend', "select public.ei_sales_history(p_anchor=>'2026-11-30',p_group=>'month')"],
+      ];
+      for (const [label, sql] of cases) {
+        const before = commits;
+        const result = await pg.psqlAsync(db, authenticated + '\n' + sql);
+        assert.equal(result.status, 0, label + ' — ' + result.err.split('\n')[0]);
+        const data = JSON.parse(result.out);
+        assert.ok(data.rows.length > 0);
+        for (const period of data.periods ?? []) {
+          assert.deepEqual(period.residual, {
+            sales_value: 0, absolute_sales_value: 0, actual_packages: 0, billed_packages: 0,
+          });
+        }
+        assert.ok(commits > before, 'At least one serial replacement committed during ' + label);
+        console.log(label, JSON.stringify({ wall_ms: result.ms, overlapping_commits: commits - before }));
+      }
+    } finally {
+      stop = true;
+      await ingestion;
     }
   });
 }
