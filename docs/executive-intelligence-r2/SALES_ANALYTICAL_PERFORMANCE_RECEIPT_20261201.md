@@ -1,6 +1,53 @@
 # EI R8 Sales analytical performance receipt
 
-## 1 December server completion continuation
+## Final server correction after the reversible production failure
+
+Implementation commit `55732fc4afb0401f4ee82aea551aba47b64a5ba3` uses the canonical snapshot and live mappings. The reviewed SQL is in [cached analytics](candidates/20261201_ei_sales_cached_analytics.sql). The two applied-and-reverted migrations retain their exact Git blobs. Production remains on the restored definitions. This assignment used catalog reads and non-executing plans only. The new candidate requires an authorised authenticated production canary.
+
+### Plan evidence
+
+- The failed canary reported SQLSTATE 57014 at the eight-second deadline with transaction-local 24 MB work memory. Production PostgreSQL 17.4 runs with 3,500 kB default work memory, random page cost 1.1, effective cache 768 MB, one parallel worker per gather and JIT off. The deployed Territory core has 16 MB function-local work memory. The production management role cannot impose a temporary-file cap. Dashboard disk utilisation of 53% does not establish instantaneous backend temp headroom.
+- A read-only, non-executing plan of the failed YTD Product query body estimated 2,267 parents per parameterised slice, five matching SKU keys and one godown key. Before JSON, it estimated as few as one parent at the mapping joins and put wide snapshot payloads on the build side of a hash. A separate literal annual date predicate estimated 114,119 parents versus 110,415 observed. On the new fixture the first cached prototype still put the godown lookup outside the fact path and scanned 185,063 YTD comparison parents three times (12 bitmap scans). The same shape after fencing rejects unmatched aliases outside the mapping subquery and scans the four disjoint ranges once each. The rolling Product nested plan read 222,778 parents across two scans and normalized 690 unique item names and seven labels with Memoize. PostgreSQL estimated 100 elements per JSON expansion. The fixture expanded roughly 1.76 entries per eligible parent. The correction expands eligible parents after mapping and keeps a single period-mask tuplestore for comparisons.
+- The real authenticated snapshot plan contained `is_etl_admin((InitPlan 1).col1) OR (InitPlan 2).col1`. Only the UUID was cached, leaving the stable, security-definer permission lookup on the per-row path. The new policy caches the complete boolean for both `USING` and `WITH CHECK`. It retains the role, command, predicate, grants and read-policy alternatives. Territory's existing `ei_sales_access()` still guards its definer core. The duplicate Sales permission predicate in the core's fact query is removed.
+- Product and History reuse normalized raw keys through parameterized lookups. Territory uses hash aggregation for monetary and quantity totals and carries only identity keys and a purchasing flag into the per-period exact DISTINCT sorts. The two aggregate results join by period, grouping level and exact keys. Audit totals and ledger coverage share one exact ledger grouping. Null propagation and signed amounts follow the original rules. The Territory-only sort budget is 8 MB per operation, half the deployed setting. Caller defaults and timeouts stay in place. There is no analytical table, index, trigger or ingestion change. The previously measured child-table projection remains outside this change.
+
+### Isolated verification
+
+The fixture matches all 24 recent monthly parent counts, 440,431 total rows, 110,415 recent annual parents, 690 distinct source item names, seven source depot labels, three mapped depot aliases and the production master sizes. It uses a skewed JSON fanout based on a 2% production page sample, a shuffled heap, real normalization, the latest-date mapping joins, snapshot RLS with fixture identity data, and the production planner settings above. Production date correlation was -0.094 and total snapshot footprint was about 433 MiB. The fixture has 194,894 annual JSON entries, a 464 MiB snapshot and date correlation of +0.026 in the correction run. The fixture models role data, KYC classification, collation, cache and storage. Genuine authenticated requests and storage pressure remain production acceptance checks.
+
+The paired runs used the same synthetic workload on isolated PostgreSQL 17.4, at the 30 November anchor, with the authenticated role, an 8 s deadline, 3,500 kB ambient work memory and a 96 MiB simultaneous temporary-file cap per backend. One service-role worker replaced a 298-parent day serially with a 75 ms delay between commits. Each cell records client wall time in seconds and cumulative 8 KiB temp blocks written in a separate `EXPLAIN ANALYZE` execution. Cumulative writes can exceed the cap as PostgreSQL recycles files.
+
+| Request | Prior bounded candidate (s / blocks) | Correction (s / blocks) |
+|---|---:|---:|
+| MTD All | 0.833 / 1,154 | 0.494 / 751 |
+| MTD Product | 1.389 / 1,178 | 1.116 / 753 |
+| MTD Selling Godown | 0.757 / 1,148 | 0.592 / 746 |
+| YTD Product | 7.314 / 32,012 | 4.462 / 12,121 |
+| YTD Selling Godown | 6.105 / 31,282 | 3.480 / 12,076 |
+| YTD All | 5.468 / 26,835 | 3.188 / 8,572 |
+| Rolling Product | 8 s timeout / unavailable | 4.905 / 13,153 |
+| Rolling Selling Godown | 6.646 / 40,032 | 4.127 / 13,098 |
+| Rolling All | 6.319 / 35,583 | 3.290 / 9,597 |
+| Monthly History | 1.711 / 3,374 | 0.335 / 1,717 |
+
+The correction met all ten client wall-time gates and every probe completed under the temporary-file cap. Cumulative writes fell 62% for YTD Product and 67% for rolling Selling Godown. The separately instrumented rolling Product plan took 5.028 s. An independent targeted repeat completed in 4.790 s (13,153 temp blocks). This is the narrowest latency margin. Every Territory period had zero signed value, absolute value, actual quantity and billed quantity residuals. In 25 standalone serial replacements, median and p95 client latencies were 36/56 ms before and 34/45 ms after, including connection and commit. Reads overlapped 6–76 committed replacements across the measured explain and response pair.
+
+The 43-test PostgreSQL suite passed, including full response parity for all grouping contracts, signed and null measures, 500-entry parents, filtering, export, current KYC, alias merging, Sales access denial, raw customer-column isolation, and service-role ingest execution. Snapshot RLS tests exercise Sales-only read, origin read, unauthorized access, and allowed/denied administrator writes. Recovery replays the immutable pair and restores the four definitions, settings, owners, grants and the exact snapshot policy expressions. The complete benchmark and its seven functional tests passed. Production latency for the revised SQL remains unverified.
+
+```sh
+EI_SALES_BENCHMARK=1 PG_BIN=/usr/lib/postgresql/17/bin \
+  node --test supabase/tests/mis_g7/ei_r8_sales_performance_pg.test.mjs
+```
+
+Add `EI_SALES_BOUNDED_BASELINE=1` to reproduce the prior candidate, or `EI_SALES_PLAN_LOG=1` to capture the isolated nested plans with `auto_explain`.
+
+### Deployment and recovery
+
+1. For a separately authorised acceptance window, capture the four exact live function definitions, owner, grants and settings using the catalogue query below. Capture `pg_get_expr(polqual,polrelid)` and `pg_get_expr(polwithcheck,polrelid)` for `tally_sales_vreg_snapshot_etl_admin_write`. Verify migration history and that the three private mapping views are absent. Confirm physical temp headroom with the database owner. Register any approved apply under a new migration ID using the reviewed candidate.
+2. At the 30 November 2026 anchor, run MTD, YTD and rolling-12 for All, Product and Selling Godown, plus monthly History through genuine authenticated PostgREST. Use the existing deadline and normal ingestion overlap. Record latency, errors, four reconciliation residuals, financial and quantity totals, coverage, access negatives and ingestion. Require each call to meet the 2/5/5/2 second limits and require zero residuals and no timeout or disk error.
+3. On any failure, restore the captured function definitions in a corrective transaction. Restore the original policy with `USING (public.is_etl_admin((SELECT auth.uid()))) WITH CHECK (public.is_etl_admin((SELECT auth.uid())))` on the same named policy. Drop the three candidate mapping views after the functions are restored. Check definitions, ACLs and policy expressions, then repeat authenticated MTD and History smoke checks. Record the corrective migration ID.
+
+## Historical bounded candidate before the final correction
 
 **Hold production deployment.** The new exact SQL candidate passed the functional suite but missed annual latency in the bounded benchmark. It is under [candidates](candidates/20261201173500_ei_sales_bounded_analytics.sql). Both prior applied migration files retain their original bytes and versions.
 
