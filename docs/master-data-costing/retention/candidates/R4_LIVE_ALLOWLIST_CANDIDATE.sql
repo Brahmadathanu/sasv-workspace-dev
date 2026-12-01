@@ -72,4 +72,28 @@ SELECT v.*,current_setting('costing_retention.seed_reviewed_by') FROM (VALUES
  ('costing_retention','purge_step_receipt','refresh_run_id','PERMANENT','R4 purge receipts: per-step and final counts plus residual proof; the durable record that a run was purged.')
 ) v(table_schema,table_name,run_column,classification,note)
 ON CONFLICT(table_schema,table_name) DO NOTHING;
+
+-- The Industries view picks latest qualifying September evidence per SKU,
+-- independently of the costing approval selector. Hold every contributing run.
+WITH latest_loaded AS (
+ SELECT DISTINCT ON (sku_id) refresh_run_id
+ FROM costing.sku_internal_loaded_cost_snapshot
+ WHERE period_start='2026-09-01' AND internal_loaded_cost_per_sku IS NOT NULL
+   AND internal_loaded_cost_status='REVIEW_REQUIRED'
+ ORDER BY sku_id,refreshed_at DESC,id DESC
+)
+INSERT INTO costing_retention.consumer_hold(refresh_run_id,consumer,reason)
+SELECT DISTINCT refresh_run_id,'public.v_industries_sku_canonical_rate',
+  'September SKU rate fallback requires frozen costing detail'
+FROM latest_loaded WHERE refresh_run_id IS NOT NULL
+ON CONFLICT (refresh_run_id,consumer) DO NOTHING;
+
+-- Historical MIS uses the prior calendar month approved run as reference.
+INSERT INTO costing_retention.consumer_hold(refresh_run_id,consumer,reason)
+SELECT s.approved_run_id,'public.get_mis_production_value_summary',
+  'Historical production valuation reads prior-month approved costing details'
+FROM costing.v_costing_period_run_status s
+CROSS JOIN costing_retention.retention_policy pol
+WHERE s.period_start<pol.first_authoritative_month AND s.approved_run_id IS NOT NULL
+ON CONFLICT (refresh_run_id,consumer) DO NOTHING;
 COMMIT;
