@@ -1,6 +1,6 @@
 # EI R8 Sales analytical performance receipt
 
-**Hold deployment.** The focused pass clears the eight-second authenticated deadline in the isolated fixture. MTD, monthly History and rolling-12 totals meet their latency targets. YTD and rolling-12 product and selling-geography calls still need more headroom. The accepted checkpoint was `9d8642ad26ad8d5288409c1bc2ab38e273acc001`.
+**Retain the SQL-only correction and hold general deployment pending controlled production acceptance.** The typed projection improved several long-window calls, but YTD and rolling-12 product still exceeded their targets and ingestion became slower. The earlier SQL optimization pass started at `9d8642ad26ad8d5288409c1bc2ab38e273acc001`.
 
 ## Findings and correction
 
@@ -32,18 +32,33 @@ EI_SALES_BENCHMARK=1 PG_BIN=/usr/lib/postgresql/17/bin \
   node --test supabase/tests/mis_g7/ei_r8_sales_performance_pg.test.mjs
 ```
 
-## Smallest derived option
+## Typed projection experiment
 
-If the latency targets remain release gates, prototype one private, typed child relation at the source-entry grain. Keep `tally_sales_vreg_snapshot` authoritative for parent measures and the original attribution payload. Store the parent ID, entry ordinal, normalized source alias, and four nullable numeric measures. A session-local storage sample of 370,873 entries used about 30 MiB for the heap and 11 MiB for the `(parent_id, ordinal)` primary key. Budget additional space for ingestion churn and retention growth.
+Compared the SQL-only checkpoint `f2f0abfeac9df3450814a270947551cd634402b6` against one private child table at source-entry grain. The raw Tally snapshot remained authoritative. The child stored parent ID, ordinal, normalized source alias and four nullable numeric measures. Statement triggers populated inserts and updated changed arrays, and the foreign key cascaded parent deletes. Backfill took a write-excluding lock so the reader switch, trigger installation and copy committed together. Empty or missing arrays still produced the parent fallback. Aliases and current KYC resolved at read time, and exact distinct counts used the existing grouping rules.
 
-Maintain the projection synchronously in the existing parent replacement transaction, with cascading deletion and transactional insert/update projection. Backfill by voucher date under the existing replacement lock and reconcile before enabling reads. Statements then see parent and child rows from the same MVCC snapshot. Empty or missing arrays retain the parent fallback. Resolve aliases and current KYC at query time, and deduplicate canonical debtor IDs across the requested grouping and window. Keep source aliases for exact coverage and unmapped counts. Daily totals cannot supply these distinct counts or reflect KYC edits without rebuilding history.
+The regression verified bidirectional row parity after backfill, full RPC payload parity for signed and null measures, partial attribution, alias merging and fallback rows, private-table access denial, current KYC edits, replacement and rollback, and restoration of the SQL-only function. The volume exercise checked zero reconciliation residuals during overlapping service-role replacements and compared all child rows against the raw source after ingestion.
 
-The prototype should measure ingestion overhead and prove the latency targets before adoption. Typed entries remove repeated JSON parsing, while exact distinct aggregation still has a cost. No derived relation is included in this migration.
+The prototype stored 370,873 rows in **41.1 MiB** including the primary key, of which 29.9 MiB was heap and 11.2 MiB was index. At the recent rolling-year density of 197,166 entries per 110,415 parents, 439,288 fully attributed parents would yield about 784,000 entries and **87 MiB** at the measured bytes per entry. This is a planning estimate before churn or any extra indexes. The local bulk backfill took approximately 3.5 s. That isolated lock duration is hardware- and data-dependent.
 
-## Deployment and recovery
+The ordinary join ran out of temporary disk during YTD product in the first trial. The same prototype with primary-key-bounded child lookups passed all eight tests. The table compares one read of each shape under overlapping serial ingestion in separately initialized copies of the same fixture. Every final read kept the eight-second timeout and overlapped 2–42 committed replacements.
 
-1. Keep the draft out of deployment until representative testing confirms acceptable YTD and rolling-12 headroom. Recheck authenticated PostgREST calls with owner-authorized access before any client release. The isolated fixture already meets the basic eight-second gate under its tested ingestion cadence.
-2. Before any authorized deployment, verify the linked catalogue and ledger against the previous server receipt. Use the established targeted migration process for the exact reviewed SQL if the known ledger mismatch prevents a clean linked dry run. Capture precise definitions from the target before applying:
+| Request | SQL-only | Indexed projection |
+|---|---:|---:|
+| MTD all | 0.25 s | 0.24 s |
+| YTD product | 4.68 s | 3.57 s |
+| YTD selling godown | 3.76 s | 2.69 s |
+| YTD all | 2.75 s | 2.21 s |
+| Rolling-12 product | 4.04 s | 3.81 s |
+| Rolling-12 selling godown | 3.72 s | 2.96 s |
+| Rolling-12 all | 3.11 s | 2.38 s |
+| Monthly History trend | 0.29 s | 0.31 s |
+
+For 25 serial replacements of 303 parents without a concurrent reader, client wall time rose from 27 to 33 ms at the median and from 31 to 39 ms at p95, including the connection and commit. The remaining product latency, additional storage and approximately 22% higher median replacement time do not justify adopting the projection. PR #564 retains the SQL-only checkpoint, including its existing timeout and public contracts. The experiment ran only in the isolated fixture.
+
+## Controlled production acceptance and recovery
+
+1. Retain the SQL-only migration and hold general deployment. Obtain separate authorization for a staffed acceptance window with the database owner and an existing production Sales role. Record a fixed anchor, the existing 8 s deadline, the deployed definitions and a small set of authenticated PostgREST baseline requests. Use representative MTD, YTD and rolling-12 calls grouped by total, product and selling godown plus the monthly History trend. Record HTTP wall time, database time where available, errors, result counts and reconciliation totals. Use production's ordinary ingestion cadence and capture whether requests overlap a normal replacement.
+2. Verify the catalogue and ledger against the previous server receipt. Use the established targeted migration process for the exact reviewed SQL if the known ledger mismatch prevents a clean linked dry run. Capture precise definitions before any authorized apply:
 
    ```sql
    SET search_path = pg_catalog;
@@ -56,4 +71,5 @@ The prototype should measure ingestion overhead and prove the latency targets be
    ) AS functions(sig);
    ```
 
-3. For rollback, restore the captured `CREATE OR REPLACE FUNCTION` statements in one corrective transaction. The capture includes function-scoped settings. Drop the three private mapping views after restoring the old functions. Verify definitions and execute grants, then rerun the bounded reconciliation smoke and the History and Products calls under an authorized Sales role.
+3. After an authorized SQL-only apply, run the same bounded calls from an authenticated session with current ingestion and compare response invariants and latency. Stop the canary on a timeout, mismatch or clear latency regression. Require MTD and trend under 1 s, YTD under 2 s and rolling-12 under 3 s in the acceptance run before general rollout. Track tail latency in normal traffic if sample counts support it.
+4. For rollback, restore the captured `CREATE OR REPLACE FUNCTION` statements in one corrective transaction. The capture includes function-scoped settings. Drop the three private mapping views after restoring the old functions. Verify definitions and execute grants, then rerun the bounded reconciliation smoke and the History and Products calls under an authorized Sales role.
