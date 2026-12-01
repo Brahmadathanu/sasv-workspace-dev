@@ -37,7 +37,7 @@ test("static: no paginator remnants, one pagination-free list path, cache keys a
   const html = read("public/shared/executive-mis-dashboard.html"), js = read("public/shared/js/executive-mis-dashboard.js");
   assert.doesNotMatch(js, /Previous page|Next page|data-sales-page|goListPage|listPaginationHtml|renderListPagination|pagerHtml|PrevPage|NextPage|Showing \$\{/);
   assert.doesNotMatch(js, /Page \$\{formatIntegerIN\(page\)\}/);
-  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-class-1/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=6/);
+  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-terr-1/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=7/);
   const css = html.slice(html.indexOf("EI-R5 maturity"));
   assert.ok(css.length > 2500); assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
 });
@@ -100,15 +100,15 @@ test("infinite scroll (Sales History/Exceptions): append, accurate loaded-rows e
   assert.equal(await page.$$eval("[data-sales-page], .ei-pager", (e) => e.length), 0);
   await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   await page.selectOption("#salesHistDim", "product"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
-  assert.match(await page.getAttribute("[data-sales-export=hist]", "aria-label"), /Export loaded rows as CSV/);
+  assert.match(await page.getAttribute("[data-sales-export=hist]", "aria-label"), /Export all matching rows as CSV/);
   const [dl0] = await Promise.all([page.waitForEvent("download"), page.click("[data-sales-export=hist]")]);
-  assert.match(fs.readFileSync(await dl0.path(), "utf8"), /LOADED ROWS ONLY: 50 rows loaded so far/); assert.match(await page.textContent("#salesExportStatus"), /Exported the 50 rows loaded so far, out of 60\. The other rows are not in this file/);
+  assert.match(fs.readFileSync(await dl0.path(), "utf8"), /COMPLETE FILTERED EXPORT: 60 rows of 60 matching/); assert.match(await page.textContent("#salesExportStatus"), /Exported all 60 rows that match the current scope/);
   assert.deepEqual(await page.evaluate(() => { const b = document.getElementById("salesView"); return [getComputedStyle(b).overflowY, document.querySelector("#salesHistResults .ei-table-wrap").scrollHeight <= document.querySelector("#salesHistResults .ei-table-wrap").clientHeight + 2]; }), ["auto", true], "the view body is the one scroller; the table does not scroll on its own");
   await scrollEnd(page, "#salesView"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click("[data-sales-export=hist]")]);
   assert.match(await page.textContent("#salesExportStatus"), /Exported all 60 rows that match the current scope/);
-  const csv = fs.readFileSync(await dl.path(), "utf8"); assert.match(csv, /LOADED ROWS ONLY: 60 rows loaded so far/); assert.match(csv, /60 rows match/); assert.equal((csv.match(/\n/g) || []).length >= 61, true);
-  assert.deepEqual((await calls(page, "ei_sales_history")).filter((c) => c.args.p_group === "product").map((c) => c.args.p_offset), [0, 50], "one chunk per scroll, no re-fetch on re-render");
+  const csv = fs.readFileSync(await dl.path(), "utf8"); assert.match(csv, /COMPLETE FILTERED EXPORT: 60 rows of 60 matching/); assert.equal((csv.match(/\n/g) || []).length >= 61, true);
+  assert.deepEqual((await calls(page, "ei_sales_history")).filter((c) => c.args.p_group === "product" && !c.args.p_export).map((c) => c.args.p_offset), [0, 50], "one chunk per scroll, no re-fetch on re-render");
   // rapid reset: sort changes advance the token; rows come from the latest sort only
   await page.selectOption("#salesHistDim", "month");
   await context.close();

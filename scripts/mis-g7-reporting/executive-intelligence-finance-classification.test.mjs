@@ -66,7 +66,7 @@ if (playwright) {
     const text = await page.locator("#financeClassView").innerText();
     assert.match(text, /Current active classification/);
     assert.match(text, /Receivables as of 28 Nov 2026/);
-    assert.match(text, /Aged from bill date to 28 Nov 2026/);
+    assert.match(text, /Ageing basis: Bill date\s*·\s*to 28 Nov 2026/);
     assert.match(text, /bills/); assert.match(text, /ledgers/); assert.match(text, /debtors/);
     assert.ok(await page.locator(".fin-class-row.is-unclassified").count(), "unclassified group is explicit");
     for (const dim of ["godown", "state", "district", "area", "type", "region"]) {

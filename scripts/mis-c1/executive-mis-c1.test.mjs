@@ -174,7 +174,7 @@ test("Sales: request args, infinite scroll, search", { skip }, async () => {
   try {
     await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-table");
-    assert.deepEqual((await calls(page, "ei_sales_mtd_product_page"))[0].args, { p_search: "", p_limit: 25, p_offset: 0 });
+    assert.deepEqual((await calls(page, "ei_sales_mtd_product_page"))[0].args, { p_search: "", p_limit: 25, p_offset: 0, p_anchor: null, p_region: null, p_godown: null, p_category: null, p_subcategory: null, p_group_id: null, p_subgroup: null, p_active_only: false, p_sort: "value_desc" });
     await scrollMore(page, "#salesProductTableWrap", "#salesProductTableWrap tbody tr", 50);
     assert.equal((await calls(page, "ei_sales_mtd_product_page")).at(-1).args.p_offset, 25);
     await page.fill("#salesSearch", "arishta");

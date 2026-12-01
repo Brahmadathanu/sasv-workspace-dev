@@ -185,7 +185,7 @@ test("Finance reporting reads the installed contracts and keeps KYC writes out o
   const js = read("public/shared/js/executive-mis-dashboard.js");
   const names = new Set([...js.matchAll(/["']((?:get_mis|v_mis|v_ei|mv_mis|ei)_[a-z_]+)["']/g)].map((m) => m[1]));
   assert.deepEqual([...names].sort(), [
-    "ei_capabilities", "ei_debtor_lookups", "ei_facility_sales_scope", "ei_finance_classification_breakdown", "ei_management_alerts", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_mtd_product_page", "ei_sales_refresh_status", "ei_sales_window_totals",
+    "ei_capabilities", "ei_debtor_lookups", "ei_facility_sales_scope", "ei_finance_classification_breakdown", "ei_management_alerts", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_mtd_product_export", "ei_sales_mtd_product_page", "ei_sales_refresh_status", "ei_sales_territory", "ei_sales_window_totals",
     "get_mis_finance_ageing_party_page", "get_mis_finance_ageing_summary", "get_mis_finance_bill_page", "get_mis_finance_party_page", "get_mis_finished_goods_sku_page", "get_mis_inventory_item_page", "get_mis_production_value_summary",
     "mv_mis_executive_summary", "v_ei_sales_mtd_summary", "v_mis_batch_pipeline", "v_mis_finance_tab_summary", "v_mis_financial_position", "v_mis_finished_goods_tab_summary",
     "v_mis_inventory_tab_summary",
@@ -602,28 +602,28 @@ test("Sales History: bounded grouped pages, stable paging, search, top/bottom, a
   await page.context().close();
 });
 
-test("Sales History export: this page only, scope stated, formula injection neutralised, escaped content, no whole-dataset claim", { skip: SK }, async () => {
-  const { page } = await salesOpen(); await page.evaluate(() => { window.__mis.handlers.ei_sales_history = (a) => ({ data: { anchor: "2026-11-24", start_date: "2025-12-01", total: 120, limit: 50, offset: 0, rows: [
+test("Sales History export: complete filtered set from one request, scope stated, formula injection neutralised, escaped content", { skip: SK }, async () => {
+  const { page } = await salesOpen(); await page.evaluate(() => { window.__mis.handlers.ei_sales_history = (a) => ({ data: { anchor: "2026-11-24", start_date: "2025-12-01", total: 2, limit: 50, offset: 0, has_more: false, export_scope: a.p_export ? "ALL_FILTERED" : "CURRENT_PAGE", scope_total: { source_groups: 4, sales_value: 10, source_reported_amount: 15, actual_packages: 1, billed_packages: 2, ambiguous_amount_groups: 1 }, rows: [
     { dimension_id: "1", dimension_name: '=HYPERLINK("http://evil","x")', month: null, sales_value: 10, source_reported_amount: 10, actual_packages: 1, billed_packages: 1, asp_actual_package: 10, asp_billed_package: 10, coverage: "OBSERVED_NOT_CERTIFIED", ambiguous_amount_groups: 0 },
     { dimension_id: "2", dimension_name: "+cmd|' /C calc'!A0, \"quoted\"", month: null, sales_value: null, source_reported_amount: 5, actual_packages: null, billed_packages: 1, asp_actual_package: null, asp_billed_package: null, coverage: "MISSING_OR_AMBIGUOUS_MEASURES", ambiguous_amount_groups: 1 }] }, error: null }); });
   await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
-  assert.match(await page.getAttribute("#salesExportBtn", "aria-label"), /Export loaded rows as CSV/); assert.doesNotMatch(await text(page, "#salesView"), /full export|all rows exported|entire dataset/i);
+  assert.match(await text(page, "#salesHistResults .sx-scope-total"), /Scope total ₹10\.00.*4 source groups.*1 with ambiguous amounts.*Source-reported ₹15\.00/);
+  assert.match(await page.getAttribute("#salesExportBtn", "aria-label"), /Export all matching rows as CSV/); assert.doesNotMatch(await text(page, "#salesView"), /entire dataset/i);
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click("[data-sales-export]")]);
-  assert.match(dl.suggestedFilename(), /^executive-intelligence-sales-history-loaded-rows\.csv$/);
+  assert.match(dl.suggestedFilename(), /^executive-intelligence-history-complete\.csv$/);
+  assert.equal((await calls(page, "ei_sales_history")).at(-1).args.p_export, true);
   const csv = (await import("node:fs")).readFileSync(await dl.path(), "utf8").replace(/^﻿/, "");
   const lines = csv.trim().split("\r\n");
-  assert.match(lines[0], /LOADED ROWS ONLY: 2 rows loaded so far/); assert.match(lines[0], /120 rows match the filters/); assert.match(lines[0], /has_more=true/); assert.match(lines[0], /filters: none/); assert.match(lines[0], /import coverage not independently verified/);
+  assert.match(lines[0], /COMPLETE FILTERED EXPORT: 2 rows of 2 matching; scope ALL_FILTERED/); assert.match(lines[0], /filters: none/); assert.match(lines[0], /import coverage not independently verified/);
   assert.match(lines[1], /^Scope,Month,Sales value,Source-reported amount/);
   assert.ok(lines[2].startsWith(`"'=HYPERLINK(""http://evil"",""x"")",,10,10`), lines[2]);
   assert.ok(lines[3].startsWith(`"'+cmd|' /C calc'!A0, ""quoted""",,Unavailable,5`), lines[3]);
-  assert.equal(lines.length, 4, "only the returned rows");
-  assert.match(await text(page, "#salesExportStatus"), /Exported the 2 rows loaded so far, out of 120\. The other rows are not in this file/);
+  assert.equal(lines.length, 4, "scope line, header and every row");
   await page.context().close();
 });
-
 test("Sales Exceptions: current-master eligibility is separate from activity; no recorded rows is not a certified zero seller; bad scope is stated", { skip: SK }, async () => {
   const { page } = await salesOpen(); await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
-  assert.deepEqual(await lastArgs(page, "ei_sales_exceptions"), { p_anchor: null, p_region: null, p_godown: null, p_search: null, p_limit: 50, p_offset: 0, ...H0 });
+  assert.deepEqual(await lastArgs(page, "ei_sales_exceptions"), { p_anchor: null, p_region: null, p_godown: null, p_search: null, p_limit: 50, p_offset: 0, ...H0, p_eligibility: null, p_activity: null });
   assert.match(await text(page, "#salesExcResults .ei-asof-row"), /current SKU master, not what was listed historically/);
   const r = await page.$$eval("#salesExcResults tbody tr", (x) => x.map((t) => [...t.children].map((c) => c.textContent.trim())));
   assert.equal(r[0][3], "Listed now"); assert.match(r[0][4], /No sales recorded.*No sales recorded for selected period/); assert.deepEqual(r[0].slice(5, 9), ["No rows", "No rows", "No rows", "No rows"], "no fake zero counts");
@@ -692,7 +692,7 @@ test("Sales-only entry: capability discovered via ei_capabilities, only the Sale
   const { page, consoleErrors } = await open({ lens: "finance", permission: "sales-only", noWait: true });
   await page.waitForSelector("#salesTabs", { state: "attached" }); await page.waitForSelector("#salesCmp .ei-metric");
   const names = [...new Set((await calls(page)).map((c) => c.name))].sort();
-  assert.deepEqual(names, ["ei_capabilities", "ei_sales_comparison", "ei_sales_dimensions", "ei_sales_window_totals"], "no summary, pipeline, inventory, finance or legacy sales request");
+  assert.deepEqual(names, ["ei_capabilities", "ei_sales_comparison", "ei_sales_dimensions", "ei_sales_territory", "ei_sales_window_totals"], "no summary, pipeline, inventory, finance or legacy sales request");
   assert.equal(await page.evaluate(() => document.body.classList.contains("ei-sales-only")), true);
   assert.equal(await page.$eval(".tabs-card", (e) => getComputedStyle(e).display), "none"); assert.deepEqual(await page.$$eval("#detailTabSelect option", (o) => o.map((x) => x.value)), ["sales"]);
   assert.deepEqual(await page.$$eval("[data-sales-view]", (b) => b.map((x) => x.dataset.salesView)), ["summary", "products", "history", "territory", "exceptions", "health"], "Month to date (now Products) runs on the ei_* contracts for both authorised roles");

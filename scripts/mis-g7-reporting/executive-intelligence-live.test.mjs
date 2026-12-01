@@ -208,7 +208,7 @@ test("hierarchy filters cascade in the UI: parent narrows children, change clear
   assert.deepEqual(await page.$$eval("#salesHier-subcategory option", (o) => o.map((x) => x.textContent)), ["All subcategories", "Oils"]);
   // exceptions carry the same hierarchy; coverage / facility / refresh take none
   await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
-  assert.deepEqual(await lastArgs(page, "ei_sales_exceptions"), { p_anchor: null, p_region: null, p_godown: null, p_search: null, p_limit: 50, p_offset: 0, ...H0, p_category: 2 });
+  assert.deepEqual(await lastArgs(page, "ei_sales_exceptions"), { p_anchor: null, p_region: null, p_godown: null, p_search: null, p_limit: 50, p_offset: 0, ...H0, p_category: 2, p_eligibility: null, p_activity: null });
   await salesView(page, "coverage"); await page.waitForSelector("#salesCov .ei-table");
   assert.deepEqual(await lastArgs(page, "ei_sales_coverage"), { p_anchor: null }); assert.deepEqual(await lastArgs(page, "ei_sales_refresh_status"), {});
   assert.equal(await page.$("#salesHier-category"), null, "coverage has no hierarchy filter");
@@ -238,7 +238,7 @@ test("MTD runs on the installed ei_* contracts for BOTH roles with the exact (p_
   for (const permission of ["granted", "sales-only"]) {
     const { page } = await salesOpen({ permission });
     await salesView(page, "products"); await page.waitForSelector(".sales-table td"); await page.waitForSelector("#salesPos .ei-metric");
-    assert.deepEqual(await lastArgs(page, "ei_sales_mtd_product_page"), { p_search: "", p_limit: 25, p_offset: 0 }, permission);
+    assert.deepEqual(await lastArgs(page, "ei_sales_mtd_product_page"), { p_search: "", p_limit: 25, p_offset: 0, p_anchor: null, p_region: null, p_godown: null, p_category: null, p_subcategory: null, p_group_id: null, p_subgroup: null, p_active_only: false, p_sort: "value_desc" }, permission);
     assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 1, permission);
     const names = new Set((await calls(page)).map((c) => c.name)); assert.equal(names.has("get_mis_sales_product_page"), false); assert.equal(names.has("v_mis_sales_tab_summary"), false);
     await page.fill("#salesSearch", "Sprod"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_mtd_product_page").at(-1).args.p_search === "Sprod");
@@ -451,16 +451,16 @@ test("Export parity: history and exceptions export one page with scope, filters,
   await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-sales-export="hist"]')]);
   const lines = fs.readFileSync(await dl.path(), "utf8").replace(/^﻿/, "").trim().split("\r\n");
-  assert.match(lines[0], /LOADED ROWS ONLY: 50 rows loaded so far/); assert.match(lines[0], /60 rows match the filters/); assert.match(lines[0], /has_more=true/);
-  assert.match(lines[0], /Region: Inside Kerala; Category: Medicines/); assert.equal(lines.length, 52);
+  assert.match(lines[0], /COMPLETE FILTERED EXPORT: 60 rows of 60 matching; scope ALL_FILTERED/); assert.equal((await calls(page, "ei_sales_history")).at(-1).args.p_export, true);
+  assert.match(lines[0], /Region: Inside Kerala; Category: Medicines/); assert.equal(lines.length, 62);
   await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   const [dl2] = await Promise.all([page.waitForEvent("download"), page.click('[data-sales-export="exc"]')]);
-  assert.match(dl2.suggestedFilename(), /^executive-intelligence-sales-exceptions-loaded-rows\.csv$/);
+  assert.match(dl2.suggestedFilename(), /^executive-intelligence-exceptions-complete\.csv$/);
   const l2 = fs.readFileSync(await dl2.path(), "utf8").replace(/^﻿/, "").trim().split("\r\n");
-  assert.match(l2[0], /LOADED ROWS ONLY: 3 rows loaded so far/); assert.match(l2[0], /has_more=false/); assert.match(l2[0], /Category: Medicines/); assert.equal(l2.length, 5);
-  // R8: Products and Data Health gain a loaded-rows export; it is always named as such, never as a whole-dataset export. Summary has none.
+  assert.match(l2[0], /COMPLETE FILTERED EXPORT: 3 rows of 3 matching; scope ALL_FILTERED/); assert.match(l2[0], /Category: Medicines/); assert.equal(l2.length, 5);
+  // R8: Products export is complete and server-side; the Data Health daily-coverage export stays a loaded-rows export and is named as such. Summary has none.
   await salesView(page, "summary"); await page.waitForTimeout(200); assert.equal(await page.$("[data-sales-export]"), null, "Summary has no export");
-  for (const [v, kind] of [["products", "prod"], ["health", "cov"]]) { await salesView(page, v); await page.waitForSelector(`[data-sales-export="${kind}"]`); assert.match(await page.getAttribute(`[data-sales-export="${kind}"]`, "aria-label"), /^Export loaded rows as CSV$/, `${v} export is a loaded-rows export`); assert.equal(await page.$$eval("[data-sales-export]", (e) => e.length), 1, `${v}: one export control`); }
+  for (const [v, kind, label] of [["products", "prod", /^Export all matching rows as CSV$/], ["health", "cov", /^Export loaded rows as CSV$/]]) { await salesView(page, v); await page.waitForSelector(`[data-sales-export="${kind}"]`); assert.match(await page.getAttribute(`[data-sales-export="${kind}"]`, "aria-label"), label, `${v} export is named for what it exports`); assert.equal(await page.$$eval("[data-sales-export]", (e) => e.length), 1, `${v}: one export control`); }
   await page.context().close();
 });
 

@@ -57,7 +57,7 @@ test("bill export restarts mixed snapshots and rejects duplicate IDs", async () 
 
 test("PWA serves new exact asset versions with old cache present", async () => {
   const page = "/shared/executive-mis-dashboard.html";
-  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-class-1", "/shared/js/executive-intelligence-model.js?ei-r8=6",
+  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-terr-1", "/shared/js/executive-intelligence-model.js?ei-r8=7",
     "/shared/js/ei-debtor-contract.js?kyc=3", "/shared/js/ei-debtor-workspace.js?kyc=9"];
   const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-7", { value: "previous preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=3", { value: "previous preview" }],

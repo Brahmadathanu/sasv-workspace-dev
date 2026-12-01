@@ -268,6 +268,7 @@ export function classifyApiError(error) {
   if (code === "42501" || code === "403" || /denied|permission required/i.test(msg)) return "denied";
   if (code === "401" || code === "PGRST301" || /jwt|not authenticated|authentication required/i.test(msg)) return "expired";
   if (code === "22023") return "invalid";
+  if (code === "57014" || /statement timeout|canceling statement|timed out|timeout/i.test(msg)) return "timeout";
   return "error";
 }
 
@@ -765,16 +766,16 @@ export function ageBillsForParty(bills, { asOf, bounds, min = null, max = null }
 // ---------------------------------------------------------------------------------------------------------------------
 export const SALES_VIEWS = Object.freeze([
   { id: "summary", label: "Summary", group: "Analyse", purpose: "Month to date, comparisons, trailing months" },
-  { id: "products", label: "Products", group: "Analyse", purpose: "Product ranking, whole business" },
+  { id: "products", label: "Products", group: "Analyse", purpose: "Product ranking, filters and complete export" },
   { id: "history", label: "History", group: "Analyse", purpose: "Monthly series and groupings" },
-  { id: "territory", label: "Territory", group: "Analyse", purpose: "Region and godown ranking" },
+  { id: "territory", label: "Territory", group: "Analyse", purpose: "Assigned and selling geography, growth, contribution" },
   { id: "exceptions", label: "Exceptions", group: "Review", purpose: "SKUs needing attention" },
-  { id: "health", label: "Data Health", group: "Review", purpose: "Coverage, refresh, facility reconciliation" },
+  { id: "health", label: "Data Health", group: "Review", purpose: "Attribution, coverage, refresh, reconciliation" },
 ]);
 export const DEFAULT_SALES_VIEW = "summary";
 // Pre-R8 routes keep working: the six legacy sub-views map onto their new homes (facility and coverage open their Data Health section).
 export const SALES_VIEW_ALIASES = Object.freeze({ overview: "summary", mtd: "products", facility: "health", coverage: "health", "data-health": "health" });
-export const HEALTH_SECTIONS = Object.freeze(["refresh", "coverage", "facility"]);
+export const HEALTH_SECTIONS = Object.freeze(["attribution", "refresh", "coverage", "facility"]);
 export function salesRoute(hash) {
   const parts = String(hash || "").replace(/^#/, "").trim().toLowerCase().split("/").filter(Boolean);
   if (parts[0] !== "sales") return null;
@@ -790,11 +791,11 @@ export const salesViewList = (isExecutive = true) => SALES_VIEWS.filter((v) => !
 // Which filters each view's installed contract can honour. A filter that is set but not honoured is DISCLOSED on the view; it is never
 // simulated in the browser. (ei_sales_comparison/window/history take anchor, region, godown, product, sku, active-only and the four
 // hierarchy ids; ei_sales_exceptions has no active-only or item; coverage/facility take only an anchor; the product page takes none.)
-export const SALES_FILTER_FIELDS = Object.freeze({ anchor: "As-of date", region: "Region", godown: "Godown", hier: "Product hierarchy", active: "Active SKUs only", item: "Product or SKU" });
+export const SALES_FILTER_FIELDS = Object.freeze({ anchor: "As-of date", region: "Region", godown: "Godown", hier: "Product hierarchy", active: "Active SKUs only", item: "Product or SKU", assigned: "Assigned classification", exc: "Eligibility or activity" });
 const ALL_FILTERS = ["anchor", "region", "godown", "hier", "active", "item"];
 export const SALES_FILTER_SUPPORT = Object.freeze({
-  summary: ALL_FILTERS, products: [], history: ALL_FILTERS, territory: ALL_FILTERS,
-  exceptions: ["anchor", "region", "godown", "hier"], health: ["anchor"],
+  summary: ALL_FILTERS, products: ["anchor", "region", "godown", "hier", "active"], history: ALL_FILTERS, territory: [...ALL_FILTERS, "assigned"],
+  exceptions: ["anchor", "region", "godown", "hier", "exc"], health: ["anchor"],
 });
 export function salesFilterDisclosure(view, active) {
   const ok = SALES_FILTER_SUPPORT[view] || [];
@@ -858,4 +859,92 @@ export function lineChartModel(trend, { width = 600, minLabelPx = 30 } = {}) {
   trend.months.forEach((m, i) => { if (m.state === "ok") cur.push(i); else { if (cur.length) runs.push(cur); cur = []; } });
   if (cur.length) runs.push(cur);
   return { scale, baselineNonZero: scale.min > 0, labelStep, runs, single: vals.length === 1, valued: vals.length, gaps: n - vals.length };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Territory (ei_sales_territory) and the complete-export contracts. Pure rules only: the server calculates every measure, growth,
+// contribution and coverage figure; nothing here aggregates, resolves identities or fills a missing value.
+// ---------------------------------------------------------------------------------------------------------------------
+export const TERRITORY_GROUPS = Object.freeze([
+  ["region", "Assigned region", "assigned"], ["assigned_godown", "Assigned godown", "assigned"], ["state", "State / UT", "assigned"], ["district", "District", "assigned"],
+  ["area", "Area", "assigned"], ["debtor_type", "Debtor type", "assigned"], ["selling_region", "Selling region", "selling"], ["selling_godown", "Selling godown", "selling"],
+  ["category", "Category", "product"], ["subcategory", "Subcategory", "product"], ["group", "Group", "product"], ["subgroup", "Subgroup", "product"],
+  ["product", "Product", "product"], ["sku", "SKU", "product"], ["month", "Month (current period)", "time"],
+].map(([value, label, kind]) => ({ value, label, kind })));
+export const TERRITORY_PERIODS = Object.freeze([["mtd", "Month to date"], ["ytd", "Year to date"], ["rolling_12", "Rolling 12 months"], ["custom", "Custom dates"]].map(([value, label]) => ({ value, label })));
+export const PRODUCT_SORTS = Object.freeze([{ value: "value_desc", label: "Highest value" }, { value: "value_asc", label: "Lowest value" }, { value: "name", label: "Name" }]);
+export const territoryGroupKind = (g) => (TERRITORY_GROUPS.find((x) => x.value === g) || {}).kind || "";
+// Assigned-classification filter keys, in cascade order. A change clears only what depends on it (as the Debtor classification contract).
+export const ASSIGNED_KEYS = Object.freeze(["region", "assigned_godown", "state", "district", "area", "debtor_type"]);
+const ASSIGNED_DEPENDENTS = { region: ["assigned_godown", "state", "district", "area"], assigned_godown: ["district", "area"], state: ["district", "area"], district: ["area"] };
+export const emptyAssigned = () => Object.fromEntries(ASSIGNED_KEYS.map((k) => [k, ""]));
+const sameId = (a, b) => String(a) === String(b);
+// Options per level from the canonical lookups of ei_sales_territory (regions, godowns[region_id], states[region_id], districts[state_id],
+// areas[district_id], debtor_types, godown_districts[godown_id, district_id]). District needs a State and is narrowed by the Godown's
+// coverage edges when one is chosen; Area needs a District. Debtor Type is independent.
+export function assignedOptions(dims, sel, key) {
+  const d = dims || {};
+  const list = (n) => (Array.isArray(d[n]) ? d[n] : []);
+  if (key === "region") return list("regions");
+  if (key === "debtor_type") return list("debtor_types");
+  if (key === "assigned_godown") return list("godowns").filter((g) => !sel.region || sameId(g.region_id, sel.region));
+  if (key === "state") return list("states").filter((r) => !sel.region || sameId(r.region_id, sel.region));
+  if (key === "district") {
+    if (!sel.state) return [];
+    const covered = sel.assigned_godown ? new Set(list("godown_districts").filter((e) => sameId(e.godown_id, sel.assigned_godown)).map((e) => String(e.district_id))) : null;
+    return list("districts").filter((r) => sameId(r.state_id, sel.state) && (!covered || covered.has(String(r.id))));
+  }
+  if (key === "area") return sel.district ? list("areas").filter((r) => sameId(r.district_id, sel.district)) : [];
+  return [];
+}
+export const ASSIGNED_LABELS = Object.freeze({ region: "Region", assigned_godown: "Godown (assigned)", state: "State / UT", district: "District", area: "Area", debtor_type: "Debtor type" });
+export function reconcileAssigned(dims, sel, changedKey = null) {
+  const next = { ...emptyAssigned(), ...sel };
+  const cleared = [];
+  if (changedKey) for (const k of ASSIGNED_DEPENDENTS[changedKey] || []) if (next[k]) { next[k] = ""; cleared.push(k); }
+  if (dims) for (const k of ASSIGNED_KEYS) if (next[k] && !assignedOptions(dims, next, k).some((r) => sameId(r.id, next[k]))) { next[k] = ""; cleared.push(k); }
+  return { sel: next, cleared };
+}
+const posInt = (v) => { const n = Number(v); return v !== "" && v != null && Number.isInteger(n) && n > 0 ? n : null; };
+// p_filters: only keys with a positive integer id; unused keys are omitted. active_only is sent only when set.
+export function territoryFilters({ assigned = {}, sellingRegion = "", sellingGodown = "", hier = {}, product = "", sku = "", activeOnly = false } = {}) {
+  const f = {};
+  const put = (k, v) => { const n = posInt(v); if (n !== null) f[k] = n; };
+  ASSIGNED_KEYS.forEach((k) => put(k, assigned[k]));
+  put("selling_region", sellingRegion); put("selling_godown", sellingGodown);
+  for (const l of HIERARCHY_LEVELS) put(l.key, hier[l.key]);
+  put("product", product); put("sku", sku);
+  if (activeOnly) f.active_only = true;
+  return f;
+}
+// Request arguments for one ei_sales_territory call; returns null when a custom window is incomplete (nothing is requested).
+export function territoryArgs({ group = "region", period = "mtd", from = "", to = "", anchor = "", filters = {}, sort = "value_desc", search = "", limit = 50, offset = 0, exportAll = false, dimensions = false } = {}) {
+  const custom = period === "custom";
+  if (custom && (!from || !to || from > to)) return null;
+  const a = { p_group: group, p_period: period, p_filters: filters, p_sort: sort, p_limit: limit, p_offset: offset, p_export: !!exportAll, p_include_dimensions: !!dimensions };
+  if (custom) { a.p_from = from; a.p_to = to; } else if (anchor) a.p_to = anchor;
+  if (search) a.p_search = search;
+  return a;
+}
+export const ATTRIBUTION_STATUS_LABELS = Object.freeze({
+  ATTRIBUTION_UNAVAILABLE: "Attribution unavailable", IDENTITY_MISSING: "Customer identity missing", IDENTITY_UNMAPPED: "Customer not mapped", ALIAS_INACTIVE: "Alias inactive",
+  CLASSIFICATION_MISSING: "Classification missing", CLASSIFICATION_INVALID: "Classification invalid", KYC_INCOMPLETE: "KYC incomplete", CLASSIFIED: "Classified",
+});
+export const ATTRIBUTION_STATUS_ORDER = Object.freeze(["CLASSIFIED", "KYC_INCOMPLETE", "CLASSIFICATION_MISSING", "CLASSIFICATION_INVALID", "IDENTITY_UNMAPPED", "ALIAS_INACTIVE", "IDENTITY_MISSING", "ATTRIBUTION_UNAVAILABLE"]);
+export const COVERAGE_PCT_LABELS = Object.freeze({
+  parents_attributed: "Sales rows attributed to a customer", source_ledgers_mapped: "Source ledgers mapped to a customer", absolute_sales_attributed: "Absolute sales attributed",
+  absolute_sales_mapped: "Absolute sales mapped to a customer", absolute_sales_classified: "Absolute sales classified",
+});
+export const RESIDUAL_LABELS = Object.freeze({ sales_value: "Sales value", actual_packages: "Actual packages", billed_packages: "Billed packages", absolute_sales_value: "Absolute sales value" });
+// A residual is exactly zero (reconciled), non-zero (shown signed, never hidden) or null (unknown, never read as zero).
+export const residualState = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? "unknown" : Number(v) === 0 ? "reconciled" : "residual");
+export const EXPORT_CAP = 20000;
+// Context line for a complete (server-side) export. LIMIT_EXCEEDED yields no rows and is reported, never silently truncated.
+export function exportCompleteScopeLine({ title, rows, total, exportScope, anchor, period = "", group = "", sort = "", filters = [], note = "" }) {
+  return [
+    `Executive Intelligence ${title}`,
+    `COMPLETE FILTERED EXPORT: ${rows} row${rows === 1 ? "" : "s"}${total === null || total === undefined ? "" : ` of ${total} matching`}; scope ${exportScope || "ALL_FILTERED"}; row cap ${EXPORT_CAP}`,
+    anchor ? `anchor ${anchor}` : "", period ? `period ${period}` : "", group ? `group ${group}` : "", sort ? `order ${sort}` : "",
+    filters.length ? `filters: ${filters.join("; ")}` : "filters: none", note, "import coverage not independently verified",
+  ].filter(Boolean).join(" | ");
 }
