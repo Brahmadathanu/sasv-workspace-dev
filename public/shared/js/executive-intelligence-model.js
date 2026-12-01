@@ -794,7 +794,7 @@ export const salesViewList = (isExecutive = true) => SALES_VIEWS.filter((v) => !
 export const SALES_FILTER_FIELDS = Object.freeze({ anchor: "As-of date", region: "Region", godown: "Godown", hier: "Product hierarchy", active: "Active SKUs only", item: "Product or SKU", assigned: "Assigned classification", exc: "Eligibility or activity" });
 const ALL_FILTERS = ["anchor", "region", "godown", "hier", "active", "item"];
 export const SALES_FILTER_SUPPORT = Object.freeze({
-  summary: ALL_FILTERS, products: ["anchor", "region", "godown", "hier", "active"], history: ALL_FILTERS, territory: [...ALL_FILTERS, "assigned"],
+  summary: ["anchor"], products: ["anchor", "region", "godown", "hier", "active"], history: ALL_FILTERS, territory: [...ALL_FILTERS, "assigned"],
   exceptions: ["anchor", "region", "godown", "hier", "exc"], health: ["anchor"],
 });
 export function salesFilterDisclosure(view, active) {

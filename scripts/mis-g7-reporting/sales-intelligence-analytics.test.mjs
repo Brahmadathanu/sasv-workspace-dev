@@ -157,60 +157,9 @@ async function go(page, id) {
   await page.waitForFunction((v) => location.hash.startsWith(`#sales/${v}`), id);
 }
 
-test("Summary rankings: value is server-ranked; other measures use ONE complete export request; direction/N switch reuses the cache", { skip: SK }, async () => {
-  const { page, consoleErrors } = await open({ width: 1440 });
-  await page.waitForSelector("#salesLb .sx-lb-row");
-  let terr = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "product");
-  assert.equal(terr.length, 1);
-  assert.deepEqual([terr[0].args.p_sort, terr[0].args.p_limit, terr[0].args.p_export, terr[0].args.p_period], ["value_desc", 10, false, "mtd"], "economical MTD default; value ranked by the server");
-  assert.equal(await page.$$eval("#salesLb .sx-lb-row", (r) => r.length), 10);
-  await page.selectOption("#salesLbMetric", "growth_ya");
-  await page.waitForFunction(() => /growth vs year ago/i.test(document.querySelector("#salesLb .sx-rank-line")?.textContent || ""));
-  terr = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "product");
-  assert.equal(terr.length, 2); assert.equal(terr.at(-1).args.p_export, true, "growth ranking needs the full ALL_FILTERED set");
-  const line = norm(await page.textContent("#salesLb .sx-rank-line"));
-  assert.match(line, /Top 10 of 88 ranked by growth vs year ago/); assert.match(line, /32 without an observation or a positive baseline for this measure are excluded, not ranked as zero/);
-  await page.selectOption("#salesLbDir", "bottom"); await page.selectOption("#salesLbN", "5");
-  await page.waitForFunction(() => document.querySelectorAll("#salesLb .sx-lb-row").length === 5);
-  assert.equal((await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "product").length, 2, "direction and N re-rank the cached complete set; no further request");
-  await page.selectOption("#salesLbMetric", "value"); await page.selectOption("#salesLbDir", "bottom");
-  await page.waitForFunction(async () => true);
-  const last = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "product").at(-1).args;
-  assert.deepEqual([last.p_sort, last.p_limit, last.p_export], ["value_asc", 5, false]);
-  assert.deepEqual(consoleErrors, []);
-});
-test("Rankings: an incomplete or over-limit set is not ranked, and a timeout is reported with a retry that keeps the same request", { skip: SK }, async () => {
-  const { page } = await open({ width: 1280, init: () => { window.__mis.handlers = window.__mis.handlers || {}; } });
-  await page.waitForSelector("#salesLb .sx-lb-row");
-  await setHandler(page, "ei_sales_territory", (a) => ({ data: { anchor: "2026-11-25", group: a.p_group, total: 30000, has_more: false, export_scope: "LIMIT_EXCEEDED", rows: [], periods: [] }, error: null }));
-  await page.selectOption("#salesLbMetric", "delta_ya");
-  await page.waitForSelector("#salesLb .ei-state-unavailable");
-  assert.match(norm(await page.textContent("#salesLb")), /larger than the server export limit \(20,000\).*not shown/);
-  let n = 0;
-  await setHandler(page, "ei_sales_territory", () => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }));
-  await page.selectOption("#salesLbPeriod", "ytd"); // a different scope: the cached over-limit answer above is not reused
-  await page.selectOption("#salesLbMetric", "growth_pre");
-  await page.waitForSelector('#salesLb [data-sales-retry="lb"]');
-  assert.match(norm(await page.textContent("#salesLb")), /longer than the server allows.*not changed from this page/);
-  const before = (await calls(page, "ei_sales_territory")).at(-1).args;
-  const nBefore = (await calls(page, "ei_sales_territory")).length;
-  await page.click('#salesLb [data-sales-retry="lb"]');
-  await page.waitForFunction((n) => window.__mis.calls.filter((c) => c.name === "ei_sales_territory").length > n, nBefore);
-  assert.deepEqual((await calls(page, "ei_sales_territory")).at(-1).args, before, "retry resends the identical request: no larger limit");
-});
-test("Rankings drill through: product opens Territory ranked by region; hierarchy opens Products with a valid chain", { skip: SK }, async () => {
-  const { page } = await open({ width: 1440 });
-  await page.waitForSelector("#salesLb .sx-lb-row");
-  await page.click("#salesLb [data-lb-drill='0']");
-  await page.waitForSelector("#salesTerrResults .sx-lb-row, #salesTerrResults table");
-  assert.match(await page.evaluate(() => location.hash), /^#sales\/territory/);
-  const a = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "region").at(-1).args;
-  assert.equal(a.p_filters.product, 100);
-  assert.match(norm(await page.textContent("#salesScope")), /Product #100|product/i);
-});
 test("Products analysis: collapsed and not requested until opened; one complete request; quadrant explains exclusions; register scope unchanged", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await page.waitForSelector("#salesLb .sx-lb-row");
+  await page.waitForSelector("#salesSumDash .sd-sum");
   await go(page, "products");
   await page.waitForSelector("#salesProdAnalysis [data-pa-toggle]");
   assert.equal((await calls(page, "ei_sales_territory")).filter((c) => c.args.p_export === true).length, 0, "nothing heavy before opening");
@@ -231,7 +180,7 @@ test("Products analysis: collapsed and not requested until opened; one complete 
 });
 test("Exceptions review: four canonical inputs, sequential, thresholds re-derive without a request, deep link focuses the panel", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await page.waitForSelector("#salesLb .sx-lb-row");
+  await page.waitForSelector("#salesSumDash .sd-sum");
   await go(page, "exceptions");
   await page.waitForFunction(() => document.querySelectorAll("#salesReview .sx-rv-item").length === 4 && document.querySelector('#salesReview [data-rv="attribution"]')?.dataset.state === "finding");
   const items = await page.$$eval("#salesReview .sx-rv-item", (r) => r.map((x) => [x.dataset.rv, x.dataset.state]));
@@ -251,9 +200,8 @@ test("Exceptions review: four canonical inputs, sequential, thresholds re-derive
   assert.deepEqual(await page.$$eval("#salesReview a.ei-text-link", (r) => r.map((a) => a.getAttribute("href"))), ["#sales/exceptions?review=decline", "#sales/exceptions?activity=NET_RETURNS", "#sales/exceptions?eligibility=CURRENT_ELIGIBLE&activity=NO_RECORDED_SALES_COVERAGE_UNCERTIFIED", "#sales/health/attribution"]);
 });
 test("Exceptions review: a failed input is unavailable with retry, never an all-clear; the existing exceptions list is not blocked", { skip: SK }, async () => {
-  const { page } = await open({ width: 1280 });
-  await page.waitForSelector("#salesLb .sx-lb-row");
-  await setHandler(page, "ei_sales_exceptions", (a) => (a.p_limit === 1 ? { data: null, error: { code: "57014", message: "timeout" } } : { data: { anchor: "2026-11-24", start_date: "2026-11-01", total: 0, limit: 50, offset: 0, has_more: false, export_scope: "CURRENT_PAGE", eligibility_counts: {}, activity_counts: {}, rows: [] }, error: null }));
+  // Installed before the first request so the Summary headline cannot cache a healthy answer for the same scope that the Exceptions view then reuses.
+  const { page } = await open({ width: 1280, init: () => { const h = (window.__mis.handlers = window.__mis.handlers || {}); h.ei_sales_exceptions = (a) => (a.p_limit === 1 ? { data: null, error: { code: "57014", message: "timeout" } } : { data: { anchor: "2026-11-24", start_date: "2026-11-01", total: 0, limit: 50, offset: 0, has_more: false, export_scope: "CURRENT_PAGE", eligibility_counts: {}, activity_counts: {}, rows: [] }, error: null }); } });
   await go(page, "exceptions");
   await page.waitForFunction(() => document.querySelector('#salesReview [data-rv="returns"]')?.dataset.state === "unavailable");
   assert.equal(await page.getAttribute('#salesReview [data-rv="nosales"]', "data-state"), "unavailable");
@@ -263,18 +211,17 @@ test("Exceptions review: a failed input is unavailable with retry, never an all-
 });
 test("Deep links: a returns link sets the Exceptions filter, and Overview/Alerts link into Sales views", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await page.waitForSelector("#salesLb .sx-lb-row");
+  await page.waitForSelector("#salesSumDash .sd-sum");
   await page.evaluate(() => { location.hash = "#sales/exceptions?activity=NET_RETURNS"; });
   await page.waitForSelector("#salesExcResults");
   await page.waitForFunction(() => (window.__mis.calls.filter((c) => c.name === "ei_sales_exceptions" && c.args.p_activity === "NET_RETURNS" && c.args.p_limit > 1).length) >= 1);
   assert.match(norm(await page.textContent("#salesScope")), /NET_RETURNS|Net returns|Activity/i);
-  await page.evaluate(() => { location.hash = "#sales/summary?lb=category&metric=delta_ya&period=ytd"; });
-  await page.waitForFunction(() => document.querySelector("#salesLbDim")?.value === "category" && document.querySelector("#salesLbMetric")?.value === "delta_ya" && document.querySelector("#salesLbCmp")?.value === "year_ago");
-  assert.equal(await page.inputValue("#salesLbPeriod"), "ytd");
+  await page.evaluate(() => { location.hash = "#sales/summary?lb=category&metric=delta_ya&period=ytd"; }); // the retired Rankings deep link still opens Summary and sets nothing
+  await page.waitForSelector("#salesSumDash .sd-sum"); assert.equal(await page.inputValue("#salesSumPDim"), "product"); assert.equal(await page.inputValue("#salesSumPeriod"), "mtd");
 });
 test("Territory: comparison bars and drill-in; History: comparison chart and trend review with a seasonality limit", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await page.waitForSelector("#salesLb .sx-lb-row");
+  await page.waitForSelector("#salesSumDash .sd-sum");
   await go(page, "territory");
   await page.waitForSelector("#salesTerrResults .sx-lb-row");
   assert.match(norm(await page.textContent("#salesTerrResults")), /Current against year ago/);
@@ -295,20 +242,6 @@ test("Territory: comparison bars and drill-in; History: comparison chart and tre
   await page.selectOption("#salesHistDim", "product"); await page.selectOption("#salesHistLayout", "monthly");
   await page.waitForSelector(".sx-cmpchart svg[role='img']");
   assert.match(norm(await page.textContent(".sx-cmpchart .ei-bars-note")), /Showing \d+ of \d+ loaded groups.*not zero/);
-});
-test("Overview insights: Sales-authorised only, lazy, and a second load reuses the cache", { skip: SK }, async () => {
-  const { page } = await openDashboard(browser, srv.base, { lens: "overview", noWait: true, width: 1440 });
-  await page.waitForSelector("[data-ov-insights]");
-  assert.equal((await calls(page, "ei_sales_territory")).length, 0, "no Sales request before the owner asks for insights");
-  await page.click("[data-ov-insights]");
-  await page.waitForSelector(".ei-insights-list");
-  const reqs = (await calls(page, "ei_sales_territory")).map((c) => [c.args.p_group, c.args.p_export]);
-  assert.deepEqual(reqs.sort(), [["group", false], ["product", true]].sort());
-  assert.match(norm(await page.textContent(".ei-ovins")), /Leading product.*Leading group.*Largest increase vs year ago.*product.*for decline review/);
-  const links = await page.$$eval(".ei-insights-list a", (a) => a.map((x) => x.getAttribute("href")));
-  assert.ok(links.every((h) => h.startsWith("#sales/")));
-  await page.click('[data-lens-link="sales"]'); await page.waitForSelector("#salesTabs");
-  await page.click('[data-lens-link]').catch(() => {});
 });
 test("Overview without Sales access shows no insight and makes no Sales request", { skip: SK }, async () => {
   const { page } = await openDashboard(browser, srv.base, { lens: "overview", noWait: true, width: 1280, init: () => { window.__mis.caps = "view-only"; } });
@@ -346,7 +279,7 @@ test("Management Alerts: a Sales timeout does not block the existing catalogue a
 test("layout: no horizontal overflow at 320 and 1440 on Rankings, Product analysis, Review indicators and the Alerts section", { skip: SK }, async () => {
   for (const width of [320, 1440]) {
     const { page } = await open({ width, height: 900 });
-    await page.waitForSelector("#salesLb .sx-lb-row");
+    await page.waitForSelector("#salesSumDash .sd-sum");
     const over = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok((await over()) <= 0, `summary @${width}`);
     await go(page, "products"); await page.waitForSelector("[data-pa-toggle]"); await page.click("[data-pa-toggle]"); await page.waitForSelector("#salesPaResults .sx-quad");

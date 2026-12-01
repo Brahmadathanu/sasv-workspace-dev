@@ -176,21 +176,21 @@ const lastArgs = async (page, name) => (await calls(page, name)).at(-1)?.args;
 const fopen = async (page) => { if ((await page.$eval("#salesFilterToggle", (e) => e.getAttribute("aria-expanded"))) !== "true") await page.click("#salesFilterToggle"); };
 const setSort = async (page, value) => { await page.click("#salesSortBtn"); await page.check(`input[name="salesSort"][value="${value}"]`); };
 const H0 = { p_category: null, p_subcategory: null, p_group_id: null, p_subgroup: null };
-const salesOpen = async (o) => { const r = await open(o); await r.page.waitForSelector("#salesTabs", { state: "attached" }); await r.page.waitForSelector("#salesCmp .ei-metric"); return r; };
+const salesOpen = async (o) => { const r = await open(o); await r.page.waitForSelector("#salesTabs", { state: "attached" }); await r.page.waitForSelector("#salesSumDash .sd-sum"); return r; };
 const countCalls = (page, name) => page.evaluate((n) => window.__mis.calls.filter((c) => c.name === n).length, name);
 
 test("hierarchy filters cascade in the UI: parent narrows children, change clears below, pagination resets, exact request signatures", { skip: SK }, async () => {
   const { page } = await salesOpen();
+  await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   assert.equal(await page.$eval("#salesFilterFields", (e) => getComputedStyle(e).display), "none", "filters sit behind the canonical filter control until opened");
   assert.deepEqual(await page.$$eval("#salesHier-category option", (o) => o.map((x) => x.textContent)), ["All categories", "Medicines", "Cosmetics"]);
   assert.deepEqual(await page.$$eval("#salesHier-subcategory option", (o) => o.map((x) => x.textContent)), ["All subcategories", "Kashayam", "Arishtam", "Oils"]);
   await fopen(page); await page.selectOption("#salesHier-category", "1");
   assert.deepEqual(await page.$$eval("#salesHier-subcategory option", (o) => o.map((x) => x.textContent)), ["All subcategories", "Kashayam", "Arishtam"]);
   await fopen(page); await page.selectOption("#salesHier-subcategory", "11"); await fopen(page); await page.selectOption("#salesHier-group", "111"); await fopen(page); await page.selectOption("#salesHier-subgroup", "1112");
-  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_comparison").at(-1).args.p_subgroup === 1112);
-  const cmp = await lastArgs(page, "ei_sales_comparison");
+  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_subgroup === 1112);
+  const cmp = await lastArgs(page, "ei_sales_history");
   assert.deepEqual([cmp.p_category, cmp.p_subcategory, cmp.p_group_id, cmp.p_subgroup], [1, 11, 111, 1112]);
-  assert.deepEqual(await lastArgs(page, "ei_sales_window_totals"), { p_anchor: null, p_region: null, p_godown: null, p_product: null, p_sku: null, p_active_only: false, p_category: 1, p_subcategory: 11, p_group_id: 111, p_subgroup: 1112 });
   assert.match(await page.getAttribute("#salesFilterToggle", "aria-label"), /^Filters, 4 active$/);
   // History: page 2 then a parent change resets to page 1; p_group stays the grouping, p_group_id the hierarchy id
   await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
@@ -220,6 +220,7 @@ test("hierarchy filters cascade in the UI: parent narrows children, change clear
 
 test("hierarchy: a remembered choice the server no longer lists is dropped and the view reloads without it", { skip: SK }, async () => {
   const { page } = await salesOpen();
+  await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   await fopen(page); await page.selectOption("#salesHier-category", "1");
   await page.evaluate(() => { const h = window.__mis.handlers; const base = h.ei_sales_dimensions; window.__mis.handlers.ei_sales_dimensions = (a) => { const r = (base || (() => ({ data: {} })))(a); return r; }; });
   // Simulate the server dropping category 1 from the dimensions, then reopening the lens
@@ -229,7 +230,7 @@ test("hierarchy: a remembered choice the server no longer lists is dropped and t
     document.querySelector("#refreshBtn").click();
   });
   await page.waitForFunction(() => /Category filter cleared because it is no longer a valid choice/.test(document.querySelector("#salesNotice").textContent));
-  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_comparison").at(-1).args.p_category === null);
+  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_category === null);
   assert.equal(await page.$eval("#salesHier-category", (e) => e.value), "");
   await page.context().close();
 });
@@ -354,6 +355,7 @@ test("Management alerts: sales-only never requests them (fails closed); executiv
 
 test("Phone filters: compact toggle opens a full-page sheet; Escape and Done close it and restore focus; keyboard trapped inside", { skip: SK }, async () => {
   const { page } = await salesOpen({ width: 390 });
+  await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   assert.equal(await page.$eval("#salesFilterFields", (e) => getComputedStyle(e).display), "none", "fields collapsed on a phone");
   assert.equal(await page.$eval("#salesFilterToggle", (e) => e.getAttribute("aria-expanded")), "false");
   await page.click("#salesFilterToggle");
@@ -368,7 +370,7 @@ test("Phone filters: compact toggle opens a full-page sheet; Escape and Done clo
   assert.equal(await page.evaluate(() => document.activeElement.id), "salesFilterToggle", "focus returns to the toggle");
   assert.equal(await page.evaluate(() => document.body.classList.contains("ei-sheet-lock")), false);
   await page.click("#salesFilterToggle"); await page.selectOption("#salesHier-category", "1");
-  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_comparison").at(-1).args.p_category === 1);
+  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_category === 1);
   assert.equal(await page.$eval("#salesFilterToggle", (e) => e.getAttribute("aria-expanded")), "true", "sheet stays open across a filter change");
   await page.click("#salesFilterClose");
   assert.equal(await page.getAttribute("#salesFilterToggle", "aria-label"), "Filters, 1 active", "the control states how many filters are active");
@@ -396,7 +398,7 @@ test("Typography: every visible text node uses the compact ladder at desktop and
           if (![11, 12, 13, 14, 16, 18].includes(px)) out.set(`${el.className || el.tagName}:${cs.fontSize}`, px);
           // 16px is reserved for hero figures and (on phones) form controls; labels, buttons, tables and notes never inherit it.
           const phoneControl = window.innerWidth <= 640 && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName);
-          if (px === 16 && !phoneControl && !el.closest(".kpi-value, .pv-kpi-value, .ei-metric-value, .production-summary-value, .ei-filter-sheet-head, .ei-drawer-title, .ei-insight-figure, .ei-cover-value")) out.set(`inherited16:${el.tagName}.${el.className}`, px);
+          if (px === 16 && !phoneControl && !el.closest(".kpi-value, .pv-kpi-value, .ei-metric-value, .production-summary-value, .ei-filter-sheet-head, .ei-drawer-title, .ei-insight-figure, .ei-cover-value, .sd-stat-v, .sd-hero-v")) out.set(`inherited16:${el.tagName}.${el.className}`, px);
         }
         return [...out.entries()];
       });
@@ -447,12 +449,12 @@ test("Stale responses: a hierarchy change drops the older response; a view switc
 
 test("Export parity: history and exceptions export one page with scope, filters, total and has_more; MTD and facility add no whole-dataset export", { skip: SK }, async () => {
   const { page } = await salesOpen();
-  await fopen(page); await page.selectOption("#salesHier-category", "1"); await fopen(page); await page.selectOption("#salesRegion", "1");
-  await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
+  await salesView(page, "history");
+  await fopen(page); await page.selectOption("#salesHier-category", "1"); await fopen(page); await page.selectOption("#salesRegion", "1"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-sales-export="hist"]')]);
   const lines = fs.readFileSync(await dl.path(), "utf8").replace(/^﻿/, "").trim().split("\r\n");
-  assert.match(lines[0], /COMPLETE FILTERED EXPORT: 60 rows of 60 matching; scope ALL_FILTERED/); assert.equal((await calls(page, "ei_sales_history")).at(-1).args.p_export, true);
-  assert.match(lines[0], /Region: Inside Kerala; Category: Medicines/); assert.equal(lines.length, 62);
+  assert.match(lines[0], /COMPLETE FILTERED EXPORT: 12 rows of 12 matching; scope ALL_FILTERED/); assert.equal((await calls(page, "ei_sales_history")).at(-1).args.p_export, true);
+  assert.match(lines[0], /Region: Inside Kerala; Category: Medicines/); assert.equal(lines.length, 14);
   await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   const [dl2] = await Promise.all([page.waitForEvent("download"), page.click('[data-sales-export="exc"]')]);
   assert.match(dl2.suggestedFilename(), /^executive-intelligence-exceptions-complete\.csv$/);

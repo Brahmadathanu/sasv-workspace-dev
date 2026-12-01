@@ -20,7 +20,7 @@ import {
   analyzeSalesSummary,
   financeBars,
   pipelineBars,
-  comparisonBars, windowBars, monthlyTrend, facilityBars, subsetShare, alertSegments, fgStatusSegments, materialFgBars,
+  monthlyTrend, facilityBars, subsetShare, alertSegments, fgStatusSegments, materialFgBars,
   mergeRows, listIsDone, exportLoadedScopeLine, recordCardModel, inlineBarPct,
   overviewNarrative,
   alertsViewModel,
@@ -56,9 +56,8 @@ import {
   lineChartModel, formatAxisINR,
   TERRITORY_GROUPS, TERRITORY_PERIODS, PRODUCT_SORTS, territoryGroupKind, ASSIGNED_KEYS, ASSIGNED_LABELS, emptyAssigned, assignedOptions, reconcileAssigned,
   territoryFilters, territoryArgs, ATTRIBUTION_STATUS_LABELS, ATTRIBUTION_STATUS_ORDER, COVERAGE_PCT_LABELS, RESIDUAL_LABELS, residualState, EXPORT_CAP, exportCompleteScopeLine,
-  LB_DIMENSIONS, LB_PERIODS, LB_SIZES, LB_METRICS, lbMetric, lbIsServerRanked, isCompleteSet, isLimitExceeded, rankRows, concentration, QUADRANT_CELLS, QUADRANT_DEFAULTS, quadrantModel,
-  parseThreshold, leaderboardDrill, territoryDrill, REVIEW_DEFAULTS, REVIEW_PERIOD, REVIEW_STATE_LABELS, salesReviewIndicators, reviewSummary, salesInsights, parseSalesParams, salesLinkHash,
-  trendReview, seasonalityNote, comparisonSeries, niceScale,
+  LB_PERIODS, LB_SIZES, LB_METRICS, lbMetric, isCompleteSet, isLimitExceeded, rankRows, QUADRANT_CELLS, QUADRANT_DEFAULTS, quadrantModel,
+  parseThreshold, territoryDrill, REVIEW_DEFAULTS, REVIEW_PERIOD, REVIEW_STATE_LABELS, salesReviewIndicators, reviewSummary, parseSalesParams, trendReview, seasonalityNote, comparisonSeries, niceScale,
 } from "./executive-intelligence-model.js?ei-r8=8";
 
 const MODULE_ID = "executive-mis-dashboard";
@@ -142,11 +141,14 @@ const TAB_REQUEST_KEYS = [
   "overview:inventory",
   "sales:dims",
   "sales:cmp",
-  "sales:win",
   "sales:hist",
   "sales:terr",
   "sales:sumt",
-  "sales:sumc",
+  "sales:lb",
+  "sales:lt",
+  "sales:sumh",
+  "sales:sumrt",
+  "sales:sumns",
   "sales:excs",
   "sales:attr",
   "sales:export",
@@ -544,13 +546,17 @@ function loadOverviewInventory({ force = false } = {}) {
 
 // Overview sales trend: ONE bounded call on the existing authorised history contract (12 months, group = month), reused from the same
 // request each time the Overview opens inside the reuse window; drawn only when the whole month series arrives in that response.
+// The 12-month, whole-business monthly history. Overview and Summary build it here, so identical requests share one cached answer.
+function histMonthlyArgs(anchor = "") {
+  return { p_months: 12, p_group: "month", p_sort: "key", p_limit: 50, p_offset: 0, ...(anchor ? { p_anchor: anchor } : {}) };
+}
 function loadOverviewTrend({ force = false } = {}) {
   if (!can("overview") || !source("sales")) return Promise.resolve();
   if (!force && (OVERVIEW_TREND.status === "ok" || OVERVIEW_TREND.status === "loading")) return Promise.resolve();
   const token = beginRequest("overview:trend");
   OVERVIEW_TREND = { status: "loading", data: null };
   return (async () => {
-    const { data, error } = await settle(supabase.rpc("ei_sales_history", { p_months: 12, p_group: "month", p_sort: "key", p_limit: 50, p_offset: 0 }));
+    const { data, error } = await sxCached("ei_sales_history", histMonthlyArgs(), { force });
     if (!isLatestRequest("overview:trend", token)) return;
     OVERVIEW_TREND = error || !data || typeof data !== "object" ? { status: "unavailable", data: null } : { status: "ok", data };
     if (ACTIVE_TAB === "overview") renderOverview();
@@ -743,6 +749,23 @@ function overdueMeterHtml(share) {
     <div class="ei-cover ei-cover-late" role="img" aria-label="${escapeHtml(tip)}"><span class="ei-cover-track" aria-hidden="true"><span class="ei-cover-fill" style="width:${Math.min(100, share.pct)}%"></span></span><b class="ei-cover-value">${share.pct}%</b></div>
     <figcaption class="ei-bars-note">Share of work in process beyond the expected window.</figcaption></figure>`;
 }
+// Smooth line (monotone cubic, Fritsch-Carlson): passes through every point and never overshoots, so a month is never drawn above its peak or below
+// its low. Returns one cubic segment per pair of neighbouring points: [x0, y0, c1x, c1y, c2x, c2y, x1, y1].
+function smoothSegments(pts) {
+  const n = pts.length, dx = [], m = [], t = new Array(n).fill(0);
+  for (let i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0] || 1; m[i] = (pts[i + 1][1] - pts[i][1]) / dx[i]; }
+  t[0] = m[0]; t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+    const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+    if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+  }
+  return pts.slice(0, -1).map((p, i) => { const q = pts[i + 1], h = dx[i]; return [p[0], p[1], p[0] + h / 3, p[1] + (t[i] * h) / 3, q[0] - h / 3, q[1] - (t[i + 1] * h) / 3, q[0], q[1]]; });
+}
+const curveF = (v) => Number(v).toFixed(1);
+const curveD = (c) => `M${curveF(c[0])} ${curveF(c[1])} C${curveF(c[2])} ${curveF(c[3])} ${curveF(c[4])} ${curveF(c[5])} ${curveF(c[6])} ${curveF(c[7])}`;
+const curveAreaD = (pts, base) => `M${curveF(pts[0][0])} ${curveF(base)} L${curveF(pts[0][0])} ${curveF(pts[0][1])} ${smoothSegments(pts).map((c) => `C${curveF(c[2])} ${curveF(c[3])} ${curveF(c[4])} ${curveF(c[5])} ${curveF(c[6])} ${curveF(c[7])}`).join(" ")} L${curveF(pts[pts.length - 1][0])} ${curveF(base)} Z`;
 let TREND_SEQ = 0;
 function trendHtml(t, { label, format, unit, asOf = "", compact = false }) {
   if (!t || !t.months?.length) return "";
@@ -768,12 +791,8 @@ function trendHtml(t, { label, format, unit, asOf = "", compact = false }) {
   let cur = [];
   for (const p of points) { if (p.y === null) { if (cur.length) runs.push(cur); cur = []; } else cur.push(p); }
   if (cur.length) runs.push(cur);
-  const area = runs.filter((r) => r.length > 1).map((r) => `<path class="ei-line-area" d="M${r[0].x} ${bottom} ${r.map((p) => "L" + p.x + " " + p.y).join(" ")} L${r[r.length - 1].x} ${bottom} Z" fill="url(#${gid})"/>`).join("");
-  const segments = points.slice(1).map((p, i) => {
-    const prev = points[i];
-    if (prev.y === null || p.y === null) return "";
-    return `<line class="ei-line-segment${p.m.partial || prev.m.partial ? " ei-line-partial" : ""}" x1="${prev.x}" y1="${prev.y}" x2="${p.x}" y2="${p.y}"/>`;
-  }).join("");
+  const area = runs.filter((r) => r.length > 1).map((r) => `<path class="ei-line-area" d="${curveAreaD(r.map((p) => [p.x, p.y]), bottom)}" fill="url(#${gid})"/>`).join("");
+  const segments = runs.filter((r) => r.length > 1).map((r) => smoothSegments(r.map((p) => [p.x, p.y])).map((c, i) => `<path class="ei-line-segment${r[i].m.partial || r[i + 1].m.partial ? " ei-line-partial" : ""}" d="${curveD(c)}"/>`).join("")).join("");
   const marks = points.map((p) => {
     const desc = escapeHtml(p.name + ": " + p.value);
     if (p.y === null) return `<text class="ei-line-gap" x="${p.x}" y="${bottom - 6}" text-anchor="middle" tabindex="0" role="img" aria-label="${desc}"><title>${desc}</title>${p.m.state === "missing" ? "–" : "n/a"}</text>`;
@@ -789,7 +808,7 @@ function trendHtml(t, { label, format, unit, asOf = "", compact = false }) {
   const summary = monthName(t.months[0].key) + " to " + monthName(t.months[t.months.length - 1].key) + (gaps ? " · " + gaps + " month(s) without a value (shown as gaps, not zero)" : "");
   return `<figure class="ei-chart ei-trend">${chartHead(label, asOf)}
     <svg class="ei-line-plot" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="${escapeHtml(label)}">
-      <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--mis-accent);stop-opacity:.22"/><stop offset="1" style="stop-color:var(--mis-accent);stop-opacity:0"/></linearGradient></defs>
+      <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--ei-trend, var(--mis-accent));stop-opacity:.22"/><stop offset="1" style="stop-color:var(--ei-trend, var(--mis-accent));stop-opacity:0"/></linearGradient></defs>
       ${grid}${zero}${area}${segments}${marks}
     </svg><ol class="ei-cols" aria-hidden="true">${labels}</ol>
     <ul class="ei-trend-stats">${stat("Latest", latest)}${stat("Peak", peak)}${stat("Lowest", low)}</ul>
@@ -1090,7 +1109,7 @@ function renderOverview() {
         }
         <div class="ei-groups" id="kpiGrid" aria-live="polite">
           ${source("finance") ? overviewGroup({ id: "finance", viz: vizFinance, title: "Finance", lens: "finance", lensLabel: "Finance", asOf: row?.financial_position_date ? `Position ${formatDateIN(row.financial_position_date)}` : "", cards: cards.finance, extra: `<div class="ei-bars-note">Bars compare the size of the two balances; the signed figures are shown.</div>` }) : ""}
-          ${source("sales") ? overviewGroup({ id: "sales", title: "Sales", lens: "sales", lensLabel: "Sales Performance", asOf: row?.sales_position_date ? `To ${formatDateIN(row.sales_position_date)}` : "", cards: cards.sales, viz: overviewTrendHtml(), extra: overviewInsightsHtml() }) : ""}
+          ${source("sales") ? overviewGroup({ id: "sales", title: "Sales", lens: "sales", lensLabel: "Sales Performance", asOf: row?.sales_position_date ? `To ${formatDateIN(row.sales_position_date)}` : "", cards: cards.sales, viz: overviewTrendHtml() }) : ""}
           ${(source("materials") || source("finished_goods")) ? overviewGroup({ id: "stock", viz: vizStock, title: "Stock on hand", lens: "inventory", lensLabel: "Materials Inventory", asOf: row?.report_generated_date ? `Report ${formatDateIN(row.report_generated_date)}` : "", cards: cards.stock, extra: `<div class="ei-bars-note">Bars compare size only: materials and finished goods are different valuation bases and are never added.</div>${can("finished-goods") ? `<button type="button" class="ei-link ei-link-inline" data-lens-link="finished-goods" data-focus-key="link-finished-goods">Finished Goods <span aria-hidden="true">&rsaquo;</span></button>` : ""}` }) : ""}
           ${source("production") ? overviewGroup({ id: "production", viz: vizProduction, title: "Production", lens: "production", lensLabel: "Production Performance", asOf: LIVE_PIPELINE.status === "ok" && LIVE_PIPELINE.asOf ? `Live ${formatDateTimeIN(LIVE_PIPELINE.asOf)}` : "", cards: cards.live + cards.flow, extra: `<div class="ei-bars-note">Bars: stage size against FG bulk and bottled stock (stages do not overlap); the overdue bar is its share of work in process, a subset.</div>` }) : ""}
           ${can("alerts") ? `<section class="ei-group" data-domain="alerts" aria-labelledby="eiGroup-alerts">
@@ -2587,18 +2606,17 @@ const loadFinishedGoodsTab = () => loadListTab("fg");
 // ---------------------------------------------------------------------------
 const salesViews = () => salesViewList(can("sales"));
 const idleRes = () => ({ status: "idle", data: null, message: "" });
-const freshSalesResults = () => ({ dims: idleRes(), cmp: idleRes(), win: idleRes(), sumt: idleRes(), sumc: idleRes(), hist: idleRes(), terr: idleRes(), exc: idleRes(), excs: idleRes(), attr: idleRes(), cov: idleRes(), refresh: idleRes(), fac: idleRes(), lb: idleRes(), pq: idleRes(), rvdec: idleRes(), rvret: idleRes(), rvnos: idleRes() });
+const freshSalesResults = () => ({ dims: idleRes(), cmp: idleRes(), sumt: idleRes(), sumh: idleRes(), lt: idleRes(), sumrt: idleRes(), sumns: idleRes(), hist: idleRes(), terr: idleRes(), exc: idleRes(), excs: idleRes(), attr: idleRes(), cov: idleRes(), refresh: idleRes(), fac: idleRes(), lb: idleRes(), pq: idleRes(), rvdec: idleRes(), rvret: idleRes(), rvnos: idleRes() });
 const idleMore = () => ({ loading: false, error: "", done: false });
 const SX = {
   loadedAt: null, view: DEFAULT_SALES_VIEW, anchor: "", region: "", godown: "", activeOnly: false, notice: "", hier: emptyHierarchy(), facMonths: 1,
   filtersOpen: false, sortOpen: false, navOpen: false, productsStale: "all",
   hist: { dim: "month", layout: "chart", months: 12, sort: "value_desc", search: "", size: 50, product: "", sku: "" },
   terr: { group: "region", period: "mtd", from: "", to: "", sort: "value_desc", search: "", size: 50, assigned: emptyAssigned(), cmp: "year_ago" },
-  lb: { dim: "product", metric: "value", direction: "top", n: 10, period: "mtd", cmp: "year_ago" }, lbShown: [],
-  pa: { open: false, group: "product", period: "mtd", metric: "value", n: 10, cmp: "year_ago", growthPct: QUADRANT_DEFAULTS.growthPct, sharePct: QUADRANT_DEFAULTS.sharePct }, paShown: [],
+    pa: { open: false, group: "product", period: "mtd", metric: "value", n: 10, cmp: "year_ago", growthPct: QUADRANT_DEFAULTS.growthPct, sharePct: QUADRANT_DEFAULTS.sharePct }, paShown: [],
   rv: { declinePct: REVIEW_DEFAULTS.declinePct, declineMinAbs: REVIEW_DEFAULTS.declineMinAbs, focus: false },
   tdims: null, // canonical Territory lookups, requested with the first Territory response of a session
-  sum: { period: "ytd" },
+  sum: { period: "mtd", pdim: "product", tdim: "selling_region" },
   prod: { sort: "value_desc" },
   exc: { search: "", size: 50, eligibility: "", activity: "" },
   health: { open: { attribution: true, refresh: true, coverage: true, facility: false }, period: "mtd" },
@@ -2606,9 +2624,9 @@ const SX = {
   res: freshSalesResults(),
   more: { hist: idleMore(), terr: idleMore(), exc: idleMore() },
 };
-const SX_KEYS = { dims: "sales:dims", cmp: "sales:cmp", win: "sales:win", sumt: "sales:sumt", sumc: "sales:sumc", hist: "sales:hist", terr: "sales:terr", exc: "sales:exc", excs: "sales:excs", attr: "sales:attr", cov: "sales:cov", refresh: "sales:refresh", fac: "sales:fac", lb: "sales:lb", pq: "sales:pq", rvdec: "sales:rvdec", rvret: "sales:rvret", rvnos: "sales:rvnos" };
+const SX_KEYS = { dims: "sales:dims", cmp: "sales:cmp", sumt: "sales:sumt", sumh: "sales:sumh", lt: "sales:lt", sumrt: "sales:sumrt", sumns: "sales:sumns", hist: "sales:hist", terr: "sales:terr", exc: "sales:exc", excs: "sales:excs", attr: "sales:attr", cov: "sales:cov", refresh: "sales:refresh", fac: "sales:fac", lb: "sales:lb", pq: "sales:pq", rvdec: "sales:rvdec", rvret: "sales:rvret", rvnos: "sales:rvnos" };
 // Analytical slots share the cached, de-duplicated, sequenced request path (sxCached).
-const SX_CACHED = new Set(["lb", "pq", "rvdec", "rvret", "rvnos", "excs", "attr"]);
+const SX_CACHED = new Set(["lb", "lt", "sumt", "sumh", "sumrt", "sumns", "pq", "rvdec", "rvret", "rvnos", "excs", "attr"]);
 const intOrNull = (v) => (v === "" || v == null || !Number.isFinite(Number(v)) ? null : Math.trunc(Number(v)));
 const sxView = () => salesViews().find((v) => v.id === SX.view) || salesViews()[0];
 
@@ -2631,10 +2649,11 @@ const terrFilters = (assigned = true) => territoryFilters({ assigned: assigned ?
 const terrBase = (period, extra) => ({ period, anchor: SX.anchor, ...extra });
 const SX_CALLS = {
   dims: () => ["ei_sales_dimensions", {}],
-  cmp: () => ["ei_sales_comparison", { ...salesCommonArgs(), p_product: intOrNull(SX.hist.product), p_sku: intOrNull(SX.hist.sku), p_active_only: SX.activeOnly, ...hierArgs() }],
-  win: () => ["ei_sales_window_totals", { ...salesCommonArgs(), p_product: intOrNull(SX.hist.product), p_sku: intOrNull(SX.hist.sku), p_active_only: SX.activeOnly, ...hierArgs() }],
-  sumt: () => ["ei_sales_territory", territoryArgs(terrBase(SX.sum.period, { group: "all", filters: terrFilters(false), limit: 1 }))],
-  sumc: () => ["ei_sales_territory", territoryArgs(terrBase(SX.sum.period, { group: "selling_region", filters: terrFilters(false), limit: 10 }))],
+  cmp: () => ["ei_sales_comparison", { p_anchor: SX.anchor || null, p_region: null, p_godown: null, p_product: null, p_sku: null, p_active_only: false, ...hierarchyArgs(emptyHierarchy()) }],
+  sumh: () => ["ei_sales_history", histMonthlyArgs(SX.anchor)],
+  sumrt: () => reviewCalls(emptyScope(), SX.anchor).returns,
+  sumns: () => reviewCalls(emptyScope(), SX.anchor).nosales,
+  sumt: () => ["ei_sales_territory", territoryArgs(terrBase(SX.sum.period, { group: "all", filters: {}, limit: 1 }))],
   hist: () => ["ei_sales_history", histArgs(SX.hist)],
   terr: () => ["ei_sales_territory", territoryArgs({ group: SX.terr.group, period: SX.terr.period, from: SX.terr.from, to: SX.terr.to, anchor: SX.anchor, filters: terrFilters(true), sort: SX.terr.sort, search: SX.terr.search, limit: SX.terr.size, dimensions: !SX.tdims })],
   exc: () => ["ei_sales_exceptions", excArgs()],
@@ -2643,10 +2662,8 @@ const SX_CALLS = {
   cov: () => ["ei_sales_coverage", { p_anchor: SX.anchor || null }],
   refresh: () => ["ei_sales_refresh_status", {}],
   fac: () => ["ei_facility_sales_scope", { p_anchor: SX.anchor || null, p_months: SX.facMonths }],
-  lb: () => {
-    const L = SX.lb, server = lbIsServerRanked(L.metric);
-    return ["ei_sales_territory", territoryArgs({ group: L.dim, period: L.period, anchor: SX.anchor, filters: terrFilters(false), sort: server && L.direction === "bottom" ? "value_asc" : "value_desc", limit: server ? L.n : 200, exportAll: !server })];
-  },
+  lb: () => ["ei_sales_territory", territoryArgs({ group: SX.sum.pdim, period: SX.sum.period, anchor: SX.anchor, filters: {}, sort: "value_desc", limit: 7 })],
+  lt: () => ["ei_sales_territory", territoryArgs({ group: SX.sum.tdim, period: SX.sum.period, anchor: SX.anchor, filters: {}, sort: "value_desc", limit: 7 })],
   pq: () => ["ei_sales_territory", territoryArgs({ group: SX.pa.group, period: SX.pa.period, anchor: SX.anchor, filters: territoryFilters({ sellingRegion: SX.region, sellingGodown: SX.godown, hier: SX.hier, activeOnly: SX.activeOnly }), sort: "value_desc", limit: 200, exportAll: true })],
   rvdec: () => reviewCalls(reviewScope(), SX.anchor).decline,
   rvret: () => reviewCalls(reviewScope(), SX.anchor).returns,
@@ -2735,7 +2752,7 @@ async function sxLoadMore(slot, { retry = false } = {}) {
 // Data each view reads. Products reads through the list engine (summary view + product page); Data Health loads its facility section
 // only once that section is opened (the facility contract is the slow one).
 const sxSlotsFor = (view) => ({
-  summary: ["cmp", "win", "sumt", "sumc", "lb"], history: ["hist"], territory: ["terr"], exceptions: ["exc", "excs", "rvdec", "rvret", "rvnos"],
+  summary: ["cmp", "sumh", "lb", "lt", "sumt", "sumrt", "sumns"], history: ["hist"], territory: ["terr"], exceptions: ["exc", "excs", "rvdec", "rvret", "rvnos"],
   health: [...(SX.health.open.attribution ? ["attr"] : []), "refresh", "cov", ...(SX.health.open.facility ? ["fac"] : [])], products: [],
 }[view] || []);
 
@@ -2761,10 +2778,11 @@ function sxEnsureView() {
     if (SX.pa.open && SX.res.pq.status === "idle") sxFetch("pq");
     return p;
   }
+  if (SX.view === "summary") return sxLoadSummary();
   return Promise.all(sxSlotsFor(SX.view).filter((s) => SX.res[s].status === "idle").map((s) => sxFetch(s)));
 }
 function sxInvalidateFilterDependents() {
-  ["cmp", "win", "sumt", "sumc", "lb", "pq", "rvdec", "rvret", "rvnos", "hist", "terr", "exc", "excs", "attr", "cov", "fac"].forEach((s) => { SX.res[s] = idleRes(); beginRequest(SX_KEYS[s]); });
+  ["cmp", "sumt", "sumh", "lt", "sumrt", "sumns", "lb", "pq", "rvdec", "rvret", "rvnos", "hist", "terr", "exc", "excs", "attr", "cov", "fac"].forEach((s) => { SX.res[s] = idleRes(); beginRequest(SX_KEYS[s]); });
   SX.productsStale = true;
 }
 
@@ -2782,12 +2800,7 @@ function salesSyncFromHash() {
 function salesApplyParams(p, view) {
   if (!p || !Object.keys(p).length) return;
   const reset = (...slots) => slots.forEach((x) => { SX.res[x] = idleRes(); beginRequest(SX_KEYS[x]); });
-  if (view === "summary") {
-    if (p.lb) SX.lb.dim = p.lb;
-    if (p.metric) { SX.lb.metric = p.metric; const b = lbMetric(p.metric).basis; if (b === "preceding" || b === "year_ago") SX.lb.cmp = b; }
-    if (p.period) SX.lb.period = p.period;
-    if (p.lb || p.metric || p.period) reset("lb");
-  } else if (view === "exceptions") {
+  if (view === "exceptions") {
     if (p.eligibility && Object.keys(ELIGIBILITY_LABELS).includes(p.eligibility)) SX.exc.eligibility = p.eligibility;
     if (p.activity && Object.keys(ACTIVITY_LABELS).includes(p.activity)) SX.exc.activity = p.activity;
     if (p.review) SX.rv.focus = true;
@@ -2813,7 +2826,7 @@ function loadSalesLens() {
   SX.more = { hist: idleMore(), terr: idleMore(), exc: idleMore() };
   SX.productsStale = "all";
   SX.filtersOpen = false; SX.sortOpen = false; SX.navOpen = false;
-  SXC.map.clear();
+  { const keep = sxKeyOf("ei_sales_history", histMonthlyArgs()).slice(0, -1); const kept = [...SXC.map].filter(([k]) => k.startsWith(keep)); SXC.map.clear(); kept.forEach(([k, v]) => SXC.map.set(k, v)); } // the shared monthly history stays within its TTL
   salesSyncFromHash();
   if (!salesViews().some((v) => v.id === SX.view)) SX.view = DEFAULT_SALES_VIEW;
   renderSalesShell();
@@ -2877,7 +2890,7 @@ function renderSalesNav() {
 
 // What each view's toolbar carries, in the canonical order: filter, sort, search, then export. Products brings its own list toolbar.
 const SX_TOOLS = {
-  summary: { filter: true }, products: { filter: true, sort: "prod" }, history: { filter: true, sort: "hist", search: "hist", exp: "hist" },
+  summary: {}, products: { filter: true, sort: "prod" }, history: { filter: true, sort: "hist", search: "hist", exp: "hist" },
   territory: { filter: true, sort: "terr", search: "terr", exp: "terr" }, exceptions: { filter: true, search: "exc", exp: "exc" }, health: { filter: true, exp: "cov" },
 };
 const sxTools = () => SX_TOOLS[SX.view] || {};
@@ -3049,7 +3062,12 @@ function renderSalesScope() {
   const dated = SX.view !== "health";
   if (SX.view === "products") parts.push(`<span class="sx-chip sx-chip-info">Month to date · as of <b>${escapeHtml(SX.anchor ? formatDateIN(SX.anchor) : sxProductsDate() || "latest mapped day")}</b></span>`);
   else if (SX.view === "health") parts.push(`<span class="sx-chip sx-chip-info">Daily and monthly sales sources</span>`);
-  else parts.push(`<span class="sx-chip sx-chip-info">As of <b>${escapeHtml(sxAsOf())}</b></span>`);
+  else if (SX.view === "summary") {
+    const dd = SX.res.dims.status === "ok" ? SX.res.dims.data : {};
+    const iso = SX.anchor || (SX.res.cmp.data && SX.res.cmp.data.latest_mapped_date) || dd.last_mapped_date || "";
+    parts.push(`<label class="sx-chip sx-chip-info sx-chip-date" title="Change the as-of date">As of <input type="date" id="salesAnchor" value="${escapeHtml(String(iso).slice(0, 10))}"${dd.first_mapped_date ? ` min="${escapeHtml(dd.first_mapped_date)}"` : ""}${dd.last_mapped_date ? ` max="${escapeHtml(dd.last_mapped_date)}"` : ""} aria-label="As-of date (latest mapped day when empty)" /></label>`);
+    parts.push(`<label class="sx-chip sx-chip-info sx-chip-date sx-chip-period" title="Period for the leaderboards and the customer and top-group figures">Period <select id="salesSumPeriod" aria-label="Period">${TERRITORY_PERIODS.filter((x) => x.value !== "custom").map((x) => `<option value="${x.value}"${x.value === SX.sum.period ? " selected" : ""}>${escapeHtml(x.label)}</option>`).join("")}</select></label>`);
+  } else parts.push(`<span class="sx-chip sx-chip-info">As of <b>${escapeHtml(sxAsOf())}</b></span>`);
   const shown = applied.filter(([k]) => !(dated && k === "anchor"));
   shown.forEach(([k, t]) => parts.push(`<span class="sx-chip">${escapeHtml(t)}<button type="button" class="sx-chip-x" data-sx-clear="${escapeHtml(k)}" aria-label="Remove filter: ${escapeHtml(t)}">${X_CHIP}</button></span>`));
   if (applied.length > 1) parts.push(`<button type="button" class="sx-chip sx-chip-btn" data-sx-clear="all">Reset all</button>`);
@@ -3060,8 +3078,8 @@ function renderSalesNotice() {
   const host = $("salesNotice");
   if (!host) return;
   const dims = SX.res.dims;
-  const unsupported = salesFilterDisclosure(SX.view, sxActive());
-  const dimsDown = SX.view !== "products" && SX.view !== "health" && dims.status !== "ok" && dims.status !== "idle" && dims.status !== "loading";
+  const unsupported = SX.view === "summary" ? [] : salesFilterDisclosure(SX.view, sxActive());
+  const dimsDown = SX.view !== "products" && SX.view !== "health" && SX.view !== "summary" && dims.status !== "ok" && dims.status !== "idle" && dims.status !== "loading";
   host.innerHTML = `
     ${SX.notice ? `<div class="ei-filter-note" role="status">${escapeHtml(SX.notice)}</div>` : ""}
     ${unsupported.length ? `<div class="ei-state ei-state-unavailable sx-disclose" role="status"><b>${escapeHtml(unsupported.join(", "))}</b> ${unsupported.length > 1 ? "are" : "is"} set but cannot be applied here, so this view does not use ${unsupported.length > 1 ? "them" : "it"}. ${SX.view === "products" ? "The product contract does not take a product or SKU filter; it is not filtered in the browser." : "Nothing is filtered in the browser."}</div>` : ""}
@@ -3105,7 +3123,7 @@ function renderSalesViewShell() {
   host.classList.toggle("sx-body-list", SX.view === "products");
   host.classList.toggle("sx-body-scroll", SX.view !== "products");
   const v = SX.view;
-  if (v === "summary") host.innerHTML = `<div id="salesCmp"></div><h3 class="ei-section-title">Matched periods <span class="ei-asof">server-calculated growth and contribution</span></h3>${sumPeriodOptsHtml()}<div id="salesMatched"></div><div id="salesContrib"></div><h3 class="ei-section-title">Rankings <span class="ei-asof">server-ranked value; other measures over the complete set</span></h3><div id="salesLbControls">${lbControlsHtml()}</div><div id="salesLb"></div><div id="salesWin"></div>${basisDetails(BASIS.summary)}`;
+  if (v === "summary") host.innerHTML = `<div id="salesSumDash" class="sd"></div>`;
   else if (v === "history") host.innerHTML = `<div id="salesHistControls">${histOptsHtml("hist")}</div><div id="salesHistResults"></div>${basisDetails(BASIS.history)}`;
   else if (v === "territory") host.innerHTML = `<div class="sx-territory-note" id="salesTerrBasis">${territoryBasisHtml()}</div><div id="salesTerrControls">${terrOptsHtml()}</div><div id="salesTerrResults"></div>${basisDetails(BASIS.territory)}`;
   else if (v === "exceptions") host.innerHTML = `<div id="salesReviewHead">${reviewHeadHtml()}</div><div id="salesReview"></div><div id="salesExcStatus"></div><div id="salesExcResults"></div>${basisDetails(BASIS.exceptions)}`;
@@ -3177,7 +3195,6 @@ const pct = (v) => (hasValue(v) ? `${Number(v) > 0 ? "+" : ""}${formatNumberIN(v
 const periodLabel = { CURRENT: "Month to date", PREVIOUS_MONTH: "Previous month, same days", PREVIOUS_YEAR: "Previous year, same days" };
 const dateRange = (a, b) => (a && b ? `${formatDateIN(a)} to ${formatDateIN(b)}` : "-");
 const covText = (c) => labelOf(COVERAGE_LABELS, c);
-const detailBtn = (key, label) => `<button type="button" class="sx-detail-btn" data-sx-detail="${escapeHtml(key)}" aria-haspopup="dialog" aria-label="All measures: ${escapeHtml(label)}">Details<span aria-hidden="true"> &rsaquo;</span></button>`;
 const thx = (label, { num = false, opt = false, title = "" } = {}) => `<th class="${[num ? "num" : "", opt ? "ei-opt" : ""].filter(Boolean).join(" ")}"${title ? ` title="${escapeHtml(title)}"` : ""} scope="col">${escapeHtml(label)}</th>`;
 const thDet = `<th class="ei-det-cell" scope="col"><span class="ei-sr">Details</span></th>`;
 const tdDet = (name) => `<td class="ei-det-cell"><button type="button" class="sx-detail-btn" data-sx-rowdet aria-haspopup="dialog" aria-label="All measures: ${escapeHtml(name)}">Details<span aria-hidden="true"> &rsaquo;</span></button></td>`;
@@ -3192,64 +3209,6 @@ function periodPairs(p, d) {
     ["Return rows", hasValue(p.negative_rows) ? formatIntegerIN(p.negative_rows) : "None recorded"],
     ["Latest mapped day", formatDateIN(d.latest_mapped_date)],
   ];
-}
-function comparisonHtml(res) {
-  const wait = sxState(res, "Period comparison", "cmp");
-  if (wait) return wait;
-  const d = res.data;
-  const periods = Array.isArray(d.periods) ? d.periods : [];
-  if (d.coverage === "NO_MAPPED_DATA" || !periods.length) return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available, so no comparison is shown.</div>`;
-  const cb = comparisonBars(d);
-  const delta = (v) => {
-    if (!hasValue(v)) return `<span class="sx-delta">Not available</span>`;
-    const up = Number(v) > 0, flat = Number(v) === 0;
-    return `<span class="sx-delta ${flat ? "" : up ? "up" : "dn"}">${flat ? "" : up ? "&#9650; " : "&#9660; "}${escapeHtml(pct(v))}</span>`;
-  };
-  const cards = periods.map((p, i) => {
-    const valued = hasValue(p.sales_value);
-    const lead = p.label === "PREVIOUS_MONTH" ? `Month on month ${delta(d.mom_pct)} · ` : p.label === "PREVIOUS_YEAR" ? `Year on year ${delta(d.yoy_pct)} · ` : "";
-    const days = hasValue(p.observed_dates) && Number(p.observed_dates) > 0 ? ` · ${formatIntegerIN(p.observed_dates)} sales days` : "";
-    const ret = hasValue(p.negative_rows) && Number(p.negative_rows) > 0 ? ` · ${formatIntegerIN(p.negative_rows)} return rows` : "";
-    const sub = `${lead}${escapeHtml(dateRange(p.start_date, p.end_date))}${days}${ret}${valued ? "" : ` · ${escapeHtml(covText(p.coverage))} (not zero)`}`;
-    return `<div class="ei-metric${p.label === "PREVIOUS_MONTH" ? " info" : ""}${valued ? "" : " na"}">
-      <div class="ei-metric-label">${escapeHtml(periodLabel[p.label] || labelOf({}, p.label))}</div>
-      <div class="ei-metric-value">${escapeHtml(money(p.sales_value))}</div>
-      <div class="ei-metric-sub">${sub}</div>
-      ${cb?.rows[i]?.pct != null ? dbar(cb.rows[i].pct, "Size against the other matched periods, not against a target") : ""}
-      ${detailBtn(`cmp:${i}`, periodLabel[p.label] || "Period")}</div>`;
-  }).join("");
-  return `<div id="salesPos" class="ei-metrics-host" aria-label="Matched-day comparison"><div class="ei-metrics">${cards}</div></div>
-    <div class="ei-asof-row"><span>Latest mapped day <b>${escapeHtml(formatDateIN(d.latest_mapped_date))}</b></span><span>Matched calendar day, capped at month end</span></div>`;
-}
-
-function windowTotalsHtml(res) {
-  const wait = sxState(res, "Trailing window totals", "win");
-  if (wait) return wait;
-  const d = res.data;
-  const wins = Array.isArray(d.windows) ? d.windows : [];
-  if (d.coverage === "NO_MAPPED_DATA" || !wins.length) return `<div class="ei-state ei-state-unavailable" role="status">No trailing window totals are available.</div>`;
-  const wb = windowBars(d);
-  return `
-    <h3 class="ei-section-title">Trailing complete months <span class="ei-asof">excluding the anchor month</span></h3>
-    <div class="ei-table-wrap"><table class="ei-table ei-detail-table" aria-label="Trailing window totals">
-      <thead><tr>${thx("Window")}${thx("Months observed", { num: true })}${thx("Sales value", { num: true })}${thx("Average per month", { num: true })}${thx("Source-reported amount", { num: true, opt: true })}${thx("Net actual packages", { num: true, opt: true })}${thx("Net billed packages", { num: true, opt: true })}${thx("ASP per actual package", { num: true, opt: true })}${thx("ASP per billed package", { num: true, opt: true })}${thDet}</tr></thead>
-      <tbody>${wins.map((w, wi) => {
-        const unavailable = !hasValue(w.sales_value);
-        return `
-        <tr>
-          <td>Last ${escapeHtml(w.n)} months<div class="ei-cell-sub">${escapeHtml(dateRange(w.start_date, w.end_date))}</div></td>
-          <td class="num">${escapeHtml(formatIntegerIN(w.observed_months))} of ${escapeHtml(w.n)}</td>
-          <td class="num">${escapeHtml(unavailable ? "Unavailable" : formatCurrencyINR(w.sales_value))}${unavailable ? `<div class="ei-cell-sub">${Number(w.observed_months) < Number(w.n) ? "months missing" : "ambiguous source amounts"}</div>` : ""}</td>
-          <td class="num">${escapeHtml(money(w.average_monthly_sales, "Not available"))}${dbar(wb?.rows[wi]?.pct ?? null, "Average per month, size against the other windows")}</td>
-          <td class="num ei-opt">${escapeHtml(money(w.source_reported_amount, "None"))}</td>
-          <td class="num ei-opt">${escapeHtml(qty(w.actual_packages))}</td>
-          <td class="num ei-opt">${escapeHtml(qty(w.billed_packages))}</td>
-          <td class="num ei-opt">${escapeHtml(money(w.asp_actual_package, "Not available"))}</td>
-          <td class="num ei-opt">${escapeHtml(money(w.asp_billed_package, "Not available"))}</td>
-          ${tdDet(`Last ${w.n} months`)}
-        </tr>`;
-      }).join("")}</tbody>
-    </table></div>`;
 }
 
 // ---- History (monthly line chart, ranked/monthly lists, month grid) ----------------------------------------------------------------------
@@ -3412,32 +3371,165 @@ function territoryResultsHtml(res) {
   const label = (TERRITORY_GROUPS.find((g) => g.value === group) || {}).label || "Group";
   return `${note}${terrBarsHtml(rows, group)}${territoryTableHtml(rows, { slot: "terr", nameLabel: label, ariaLabel: "Territory ranking", drill: true })}${exportNote()}${disclosure}`;
 }
-
-// ---- Summary: matched periods and contribution (ei_sales_territory, group all / selling_region) ------------------------------------------
-function summaryMatchedHtml(res) {
-  const wait = sxState(res, "Matched-period totals", "sumt");
-  if (wait) return wait;
-  const d = res.data;
-  const r = Array.isArray(d.rows) ? d.rows[0] : null;
-  if (d.coverage === "NO_MAPPED_DATA" || !r) return `<div class="ei-state ei-state-unavailable" role="status">No sales are recorded for the selected period.</div>`;
-  const lines = [["CURRENT", "Current", measureOf(r, "current")], ["PRECEDING", "Preceding", measureOf(r, "preceding")], ["YEAR_AGO", "Year ago", measureOf(r, "year_ago")]];
-  const body = lines.map(([k, name, m]) => {
-    const p = periodOf(d, k);
-    const change = k === "CURRENT" ? "" : k === "PRECEDING" ? growthHtml(r.preceding_growth_pct, r.preceding_delta, { base: !!m }) : growthHtml(r.year_ago_growth_pct, r.year_ago_delta, { base: !!m });
-    return `<tr><td>${name}<div class="ei-cell-sub">${escapeHtml(periodSpan(p))}</div></td><td class="num">${escapeHtml(m ? signedMoney(m.sales_value) : "No observations")}</td><td class="num">${change || "—"}</td><td class="num">${escapeHtml(m ? qty(m.billed_packages, "Not recorded") : "No observations")}</td><td class="num ei-opt">${escapeHtml(m ? cust(m) : "No observations")}</td></tr>`;
+// ---- Summary dashboard (R8 refinement): a light, glanceable page. Bounded, sequenced requests (comparison and monthly trend first;
+// top groups, purchasing customers and two review counts afterwards). Nothing here filters, drills or exports: detail lives in Products,
+// History, Territory and Exceptions. A request that fails shows one quiet line, never a technical warning.
+// Cards and information popovers reuse the Overview pieces (kpi-card, kpi-info-btn, the shared KPI popover).
+const SD_QUIET = "Detailed comparison unavailable here. See Territory or History.";
+const sdOk = (s) => SX.res[s].status === "ok" && SX.res[s].data && typeof SX.res[s].data === "object";
+const sdWaiting = (s) => SX.res[s].status === "idle" || SX.res[s].status === "loading";
+const sdQuiet = (slot, text = SD_QUIET) => `<p class="sd-quiet" role="status">${escapeHtml(text)} <a class="ei-text-link" href="#sales/territory">Territory</a> &middot; <a class="ei-text-link" href="#sales/history">History</a>${SX.res[slot].status === "denied" || SX.res[slot].status === "unavailable" ? "" : ` <button type="button" class="sd-retry" data-sales-retry="${slot}">Retry</button>`}</p>`;
+const sdSkel = (h = 64) => `<div class="sd-skel" style="min-height:${h}px" role="status" aria-label="Loading"></div>`;
+let SD_INFO_SEQ = 0;
+const sdInfoBtn = (title, note, source = "", detail = "") => `<button class="kpi-info-btn" type="button" aria-label="Show details for ${escapeHtml(title)}" aria-expanded="false" data-kpi-index="sd${++SD_INFO_SEQ}" data-kpi-info="${encodeURIComponent(JSON.stringify({ title, note, source, detail }))}" data-focus-key="sd-info-${SD_INFO_SEQ}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg></button>`;
+const sdDelta = (v) => {
+  if (!hasValue(v)) return `<span class="sd-delta">n/a</span>`;
+  const n = Number(v);
+  return `<span class="sd-delta ${n === 0 ? "" : n > 0 ? "up" : "dn"}">${n === 0 ? "" : n > 0 ? "&#9650; " : "&#9660; "}${escapeHtml(pct(v))}</span>`;
+};
+const sdDots = `<span class="sd-dots">&hellip;</span>`;
+const sdPanel = (title, info, body, { aside = "" } = {}) => `<section class="sd-panel" aria-label="${escapeHtml(title)}"><header class="sd-panel-head"><h3 class="sd-panel-title">${escapeHtml(title)}</h3>${sdInfoBtn(title, info.note, info.source, info.detail)}${aside ? `<span class="sd-aside">${aside}</span>` : ""}</header><div class="sd-panel-body">${body}</div></section>`;
+// Summary headline: one hero figure (sales to date with its two comparisons as pills) beside three concise stats. Server figures only.
+// The summary headline is always month to date; Purchasing customers, Top and Best growth follow the Period chip, so they name it when it is not MTD.
+const sdPerTag = () => ({ ytd: "YTD", rolling_12: "Rolling 12 mo" }[SX.sum.period] || "");
+const sdPerTitle = (t) => (sdPerTag() ? `${t} · ${sdPerTag()}` : t);
+const sdPill = (v, tag, tip) => {
+  if (!hasValue(v)) return `<span class="sd-pill" title="${escapeHtml(`${tag}: no comparison available`)}">${escapeHtml(tag)} n/a</span>`;
+  const n = Number(v);
+  return `<span class="sd-pill ${n === 0 ? "" : n > 0 ? "up" : "dn"}" title="${escapeHtml(tip)}">${n === 0 ? "" : n > 0 ? "&#9650;" : "&#9660;"} ${escapeHtml(pct(v).replace(/^[+-]/, ""))} <em>${escapeHtml(tag)}</em></span>`;
+};
+const sdStat = (title, value, sub, info, extra = "") => `<div class="sd-stat"><div class="sd-stat-l"><span>${escapeHtml(title)}</span>${sdInfoBtn(title, info.note, info.source, info.detail)}</div><div class="sd-stat-r"><span class="sd-stat-v">${value}</span>${extra}<span class="sd-stat-s">${sub || ""}</span></div></div>`;
+function sdKpisHtml() {
+  if (sdWaiting("cmp")) return `<section class="sd-panel sd-sum" aria-label="Sales summary"><div class="sd-sum-body">${sdSkel(46)}</div></section>`;
+  if (!sdOk("cmp") || SX.res.cmp.data.coverage === "NO_MAPPED_DATA" || !Array.isArray(SX.res.cmp.data.periods) || !SX.res.cmp.data.periods.length) return sdQuiet("cmp", "Sales figures are unavailable right now.");
+  const d = SX.res.cmp.data;
+  const cur = d.periods.find((p) => !/^PREVIOUS/.test(String(p.label))) || d.periods[0];
+  const ya = d.periods.find((p) => p.label === "PREVIOUS_YEAR"), pm = d.periods.find((p) => p.label === "PREVIOUS_MONTH");
+  const to = formatDateIN(cur.end_date || d.latest_mapped_date);
+  const full = money(cur.sales_value);
+  const heroInfo = { note: "Sales value from the start of the month to the latest mapped day, with growth against the same calendar days last year and last month.", source: `To ${to}`, detail: "Matched calendar days; growth is shown only when the baseline is positive. Calculated by the server from mapped sales. Import coverage is not independently verified." };
+  const yaTip = `vs same days last year${ya && hasValue(ya.sales_value) ? ` (${formatCurrencyINR(ya.sales_value)})` : ""}`;
+  const pmTip = `vs same days last month${pm && hasValue(pm.sales_value) ? ` (${formatCurrencyINR(pm.sales_value)})` : ""}`;
+  const hero = `<div class="sd-hero"><div class="sd-stat-l"><span>Sales, month to date</span>${sdInfoBtn("Sales, month to date", heroInfo.note, heroInfo.source, heroInfo.detail)}</div><div class="sd-hero-v" title="${escapeHtml(full)}">${hasValue(cur.sales_value) ? escapeHtml(sdCompact(cur.sales_value)) : "&ndash;"}</div><div class="sd-hero-p">${sdPill(d.yoy_pct, "YoY", yaTip)}${sdPill(d.mom_pct, "MoM", pmTip)}</div></div>`;
+  const r = sdOk("sumt") && Array.isArray(SX.res.sumt.data.rows) ? SX.res.sumt.data.rows[0] : null;
+  const c = r ? measureOf(r, "current") : null;
+  const buying = c && hasValue(c.purchasing_customers) ? Number(c.purchasing_customers) : null, mapped = c && hasValue(c.mapped_customers) ? Number(c.mapped_customers) : null;
+  const bar = buying !== null && mapped > 0 ? `<div class="sd-meter" aria-hidden="true"><i style="width:${Math.min(100, Math.round((buying / mapped) * 100))}%"></i></div>` : "";
+  const cust = sdStat(sdPerTitle("Purchasing customers"), sdWaiting("sumt") ? sdDots : buying !== null ? escapeHtml(formatIntegerIN(buying)) : "&ndash;", mapped !== null ? `of ${escapeHtml(formatIntegerIN(mapped))} mapped` : "", { note: "Distinct customers with a purchase in the selected period.", source: sdPeriodLabel(), detail: "Counted by the server over canonical customers with a positive quantity or value." }, bar);
+  const dimWord = sdDimLabel(SD_PDIMS, SX.sum.pdim).toLowerCase();
+  const top = sdOk("lb") && Array.isArray(SX.res.lb.data.rows) ? SX.res.lb.data.rows.find((x) => x.key !== null && x.key !== undefined) : null;
+  const topCard = sdStat(sdPerTitle(`Top ${dimWord}`), sdWaiting("lb") ? sdDots : top ? `<span class="sd-top">${escapeHtml(top.label || String(top.key))}</span>` : "&ndash;", top ? `${escapeHtml(contributionText(top.contribution_pct))} of sales` : "", { note: `The ${dimWord} with the highest sales value in the selected period.`, source: sdPeriodLabel(), detail: "Ranked and apportioned by the server." });
+  const lead = sdBoardRows("lb").filter((x) => !sdIsUnresolved(x)).slice(0, 6);
+  const bg = lead.filter((x) => hasValue(x.year_ago_growth_pct)).sort((x, y) => Number(y.year_ago_growth_pct) - Number(x.year_ago_growth_pct))[0];
+  const growth = sdStat(sdPerTitle(`Best growth, top ${lead.length || 6}`), sdWaiting("lb") ? sdDots : bg ? `<span class="sd-top">${escapeHtml(bg.label || String(bg.key))}</span>` : "&ndash;", bg ? `${sdPill(bg.year_ago_growth_pct, "YoY", "Growth against the same days last year")}` : "", { note: `The ${dimWord} with the highest growth against the same days last year, among the ${lead.length || 6} leading ${dimWord}s by sales only.`, source: sdPeriodLabel(), detail: "This is not a ranking across the whole business: groups outside the leading sales rows are not compared. Only groups with a positive year-ago baseline count; growth is calculated by the server." });
+  return `<section class="sd-panel sd-sum" aria-label="Sales summary"><div class="sd-sum-body">${hero}${cust}${topCard}${growth}</div></section>`;
+}
+function sdTrendHtml() {
+  const title = "Monthly sales";
+  const info = { note: "Sales value for each of the last 12 months.", source: "", detail: "The latest month is partial (to the anchor date). A month without a value is a gap, never zero." };
+  if (sdWaiting("sumh")) return sdPanel(title, info, sdSkel(190));
+  if (!sdOk("sumh")) return sdPanel(title, info, sdQuiet("sumh", "Trend unavailable here."));
+  const t = monthlyTrend(SX.res.sumh.data, { group: "month" });
+  if (!t.months) return sdPanel(title, info, `<p class="sd-quiet">The full month series is not available here. See <a class="ei-text-link" href="#sales/history">History</a>.</p>`);
+  const id = `lc${++LC.seq}`;
+  LC.reg.set(id, { trend: t, area: true, compact: true });
+  const done = t.months.filter((m) => m.state === "ok" && !m.partial);
+  const last = done[done.length - 1];
+  return sdPanel(title, info, `<div class="ei-lc-plot" data-lc="${id}" role="img" aria-label="${escapeHtml(`Monthly sales, ${monthName(t.months[0].key)} to ${monthName(t.months[t.months.length - 1].key)}`)}"></div>${last ? `<p class="sd-cap">Last complete month, ${escapeHtml(monthName(last.key))}: <b>${escapeHtml(formatCurrencyINR(last.value))}</b> &middot; <a class="ei-text-link" href="#sales/history">History</a></p>` : ""}`);
+}
+// Leaderboards: ONE generic panel for two data sources. The grouping dropdown only picks which dimension the next request asks for
+// (server-ranked by value, six leading rows plus one spare row to expose an unresolved group); nothing else is preloaded.
+const SD_PDIMS = [["category", "Category"], ["subcategory", "Subcategory"], ["group", "Group"], ["subgroup", "Subgroup"], ["product", "Product"], ["sku", "SKU"]];
+const SD_TDIMS = [["selling_region", "Selling region", "Sales location"], ["selling_godown", "Selling godown", "Sales location"], ["region", "Customer region", "Customer classification"], ["assigned_godown", "Customer godown", "Customer classification"], ["state", "State", "Customer classification"], ["district", "District", "Customer classification"], ["area", "Area", "Customer classification"], ["debtor_type", "Debtor Type", "Customer classification"]];
+// Options grouped under headings when a list carries them: Sales location = where the sale was made (transaction); Customer classification = the customer's current valid active KYC.
+const sdOptionsHtml = (dims, cur) => {
+  const opt = ([v, l]) => `<option value="${v}"${v === cur ? " selected" : ""}>${escapeHtml(l)}</option>`;
+  if (!dims.some((d) => d[2])) return dims.map(opt).join("");
+  const groups = [];
+  dims.forEach((d) => { let g = groups.find((x) => x[0] === d[2]); if (!g) groups.push((g = [d[2], []])); g[1].push(d); });
+  return groups.map(([g, list]) => `<optgroup label="${escapeHtml(g)}">${list.map(opt).join("")}</optgroup>`).join("");
+};
+const sdDimLabel = (list, v) => (list.find((x) => x[0] === v) || [v, v])[1];
+const sdPeriodLabel = () => (TERRITORY_PERIODS.find((x) => x.value === SX.sum.period) || {}).label || "";
+const sdIsUnresolved = (r) => r.key === null || r.key === undefined;
+function sdBoardRows(slot) {
+  const rows = sdOk(slot) && Array.isArray(SX.res[slot].data.rows) ? SX.res[slot].data.rows : [];
+  return rows.filter((r) => measureOf(r, "current") && hasValue(measureOf(r, "current").sales_value));
+}
+// Leaderboard visual: a share ribbon over a ranked list. The ribbon's segments are the server's contribution % per group (the pale remainder is
+// everything not shown, never computed here); each row repeats its segment's tint, a slim bar sized against the largest row, a compact value
+// (full value on hover) and the share. One calm colour family (the theme accent); names wrap rather than truncate. Geometry only: the browser
+// adds nothing and invents no remainder or denominator.
+const sdTint = (i, n) => `color-mix(in srgb, var(--mis-accent) ${Math.round(100 - (i * 58) / Math.max(1, n - 1))}%, var(--mis-surface))`;
+const SD_NEUTRAL = "color-mix(in srgb, var(--mis-muted) 45%, var(--mis-surface))";
+const sdVal = (r) => Number(measureOf(r, "current").sales_value);
+const sdName = (r) => r.label || String(r.key);
+// Indian compact money: crore / lakh, whole rupees below a lakh. Presentation only; the full figure is in the tooltip.
+function sdCompact(v) {
+  const n = Number(v), a = Math.abs(n), sign = n < 0 ? "-" : "";
+  if (a >= 1e7) return `${sign}₹${(a / 1e7).toFixed(2)} Cr`;
+  if (a >= 1e5) return `${sign}₹${(a / 1e5).toFixed(2)} L`;
+  return `${sign}₹${Math.round(a).toLocaleString("en-IN")}`;
+}
+function sdRankHtml(rows, unres) {
+  const list = unres ? [...rows, unres] : rows;
+  const mx = Math.max(...list.map((r) => Math.abs(sdVal(r))), 1);
+  const color = (r, i) => (unres && r === unres ? SD_NEUTRAL : sdTint(i, rows.length));
+  const segs = list.filter((r) => hasValue(r.contribution_pct) && Number(r.contribution_pct) > 0);
+  const ribbon = segs.length ? `<div class="sd-ribbon" aria-hidden="true">${segs.map((r) => `<i style="width:${Math.min(100, Number(r.contribution_pct)).toFixed(2)}%;background:${color(r, list.indexOf(r))}" title="${escapeHtml(`${unres && r === unres ? "Unresolved" : sdName(r)}: ${contributionText(r.contribution_pct)}`)}"></i>`).join("")}</div>` : "";
+  const li = list.map((r, i) => {
+    const v = sdVal(r), un = unres && r === unres, name = un ? "Unresolved" : sdName(r);
+    return `<li class="sd-rk-row" title="${escapeHtml(`${name}: ${formatCurrencyINR(v)} (${contributionText(r.contribution_pct)})`)}"><span class="sd-rk-dot" style="background:${color(r, i)}"></span><span class="sd-rk-n">${escapeHtml(name)}</span><span class="sd-rk-t" aria-hidden="true"><i class="${v < 0 ? "neg" : ""}" style="width:${Math.max(3, Math.round((Math.abs(v) / mx) * 100))}%;background:${v < 0 ? "var(--mis-warning)" : color(r, i)}"></i></span><span class="sd-rk-v">${escapeHtml(sdCompact(v))}<small>${escapeHtml(contributionText(r.contribution_pct))}</small></span></li>`;
   }).join("");
-  return `<div class="ei-table-wrap"><table class="ei-table ei-detail-table" aria-label="Matched periods"><thead><tr>${thx("Period")}${thx("Sales value", { num: true })}${thx("Current vs this period", { num: true })}${thx("Billed packages", { num: true })}${thx("Purchasing customers", { num: true, opt: true })}</tr></thead><tbody>${body}</tbody></table></div>
-    <div class="ei-asof-row"><span>${escapeHtml(attrSummaryLine(periodOf(d, "CURRENT")))}</span><span>Matched calendar dates; growth needs a positive baseline</span></div>`;
+  return `${ribbon}<ul class="sd-rank">${li}</ul>`;
 }
-function summaryContribHtml(res) {
-  const wait = sxState(res, "Contribution by selling region", "sumc");
-  if (wait) return wait;
-  const d = res.data;
-  const rows = Array.isArray(d.rows) ? d.rows : [];
-  if (d.coverage === "NO_MAPPED_DATA" || !rows.length) return "";
-  return territoryTableHtml(rows, { slot: "sumc", nameLabel: "Selling region", ariaLabel: "Contribution by selling region", compact: true, withMore: false });
+function sdBoardHtml({ slot, selId, dims, cur, title, noun, coverage = false }) {
+  const label = sdDimLabel(dims, cur);
+  const info = { note: `Sales value and share of sales for the leading ${label.toLowerCase()} groups in the selected period.`, source: sdPeriodLabel(), detail: "Server-ranked by value; shares are calculated by the server. The ribbon shows each group's share of the whole, and the pale remainder is everything not listed. Row bars are sized against the largest row. Values are shown in lakh and crore; hover a row for the full figure. The grouping choice changes this panel only." };
+  const aside = `<label class="sd-per"><span class="sx-sr">Group ${escapeHtml(noun)} by</span><select id="${selId}" aria-label="Group ${escapeHtml(noun)} by">${sdOptionsHtml(dims, cur)}</select></label>`;
+  if (sdWaiting(slot)) return sdPanel(title, info, sdSkel(150), { aside });
+  if (!sdOk(slot)) return sdPanel(title, info, sdQuiet(slot), { aside });
+  const all = sdBoardRows(slot);
+  const rows = all.filter((r) => !sdIsUnresolved(r)).slice(0, 6);
+  const unres = all.find(sdIsUnresolved);
+  if (!rows.length && !unres) return sdPanel(title, info, `<p class="sd-quiet">No sales recorded for this period.</p>`, { aside });
+  const cp = coverage ? periodOf(SX.res[slot].data, "CURRENT")?.coverage_pct : null;
+  const cov = cp && hasValue(cp.absolute_sales_attributed) ? `${formatNumberIN(cp.absolute_sales_attributed)}% attributed${hasValue(cp.absolute_sales_classified) ? ` · ${formatNumberIN(cp.absolute_sales_classified)}% classified` : ""}` : "";
+  return sdPanel(title, info, `${sdRankHtml(rows, unres)}${cov ? `<p class="sd-cap sd-unres">${escapeHtml(cov)}</p>` : ""}`, { aside });
 }
-const sumPeriodOptsHtml = () => `<div class="sx-opts"><label class="ei-field"><span>Matched period</span><select id="salesSumPeriod">${TERRITORY_PERIODS.filter((x) => x.value !== "custom").map((x) => `<option value="${x.value}"${x.value === SX.sum.period ? " selected" : ""}>${escapeHtml(x.label)}</option>`).join("")}</select></label></div>`;
+const sdProductBoardHtml = () => sdBoardHtml({ slot: "lb", selId: "salesSumPDim", dims: SD_PDIMS, cur: SX.sum.pdim, title: "Product performance", noun: "products" });
+const sdTerritoryBoardHtml = () => sdBoardHtml({ slot: "lt", selId: "salesSumTDim", dims: SD_TDIMS, cur: SX.sum.tdim, title: "Territory performance", noun: "territory", coverage: true });
+function sdMoversHtml() {
+  const title = "Movers vs last year";
+  const info = { note: "Among the top groups shown, the change in sales against the same days last year.", source: "", detail: "Ordered by the size of the change. Growth is shown only when the year-ago baseline is positive." };
+  if (sdWaiting("lb")) return sdPanel(title, info, sdSkel(110));
+  if (!sdOk("lb")) return sdPanel(title, info, sdQuiet("lb"));
+  const mv = sdBoardRows("lb").filter((r) => !sdIsUnresolved(r)).slice(0, 6).filter((r) => hasValue(r.year_ago_growth_pct)).sort((a, b) => Math.abs(Number(b.year_ago_delta) || 0) - Math.abs(Number(a.year_ago_delta) || 0)).slice(0, 4);
+  if (!mv.length) return sdPanel(title, info, `<p class="sd-quiet">No year-ago comparison available.</p>`);
+  return sdPanel(title, info, `<ul class="sd-list">${mv.map((r) => `<li><span class="sd-l-n">${escapeHtml(r.label || String(r.key))}</span>${sdDelta(r.year_ago_growth_pct)}</li>`).join("")}</ul><p class="sd-cap">Among the leading ${escapeHtml(sdDimLabel(SD_PDIMS, SX.sum.pdim).toLowerCase())}s by sales${sdPerTag() ? ` · ${sdPerTag()}` : ""}</p>`);
+}
+function sdReviewHtml() {
+  const title = "Review";
+  const info = { note: "Counts of products that may need a look.", source: "", detail: "From the Sales exceptions contract. Open Exceptions for the lists." };
+  if (sdWaiting("sumrt") || sdWaiting("sumns")) return sdPanel(title, info, sdSkel(80));
+  const items = salesReviewIndicators({ decline: idleRes(), attribution: idleRes(), returns: SX.res.sumrt, nosales: SX.res.sumns, thr: reviewThr() }).filter((it) => it.id === "returns" || it.id === "nosales");
+  const live = items.filter((it) => ["finding", "partial", "clear"].includes(it.state));
+  if (!live.length) return sdPanel(title, info, sdQuiet("sumrt", "Review counts unavailable here."));
+  return sdPanel(title, info, `<ul class="sd-list">${live.map((it) => `<li><span class="sd-l-n">${escapeHtml(it.label)}</span><b class="${it.state === "clear" ? "" : "sd-flag"}">${it.state === "clear" ? "None" : `${it.state === "partial" ? "&ge; " : ""}${escapeHtml(formatIntegerIN(it.count))}`}</b></li>`).join("")}</ul><p class="sd-cap"><a class="ei-text-link" href="#sales/exceptions">Open Exceptions</a></p>`);
+}
+function summaryDashHtml() {
+  closeKpiPopover();
+  return `${sdKpisHtml()}<div class="sd-row2">${sdTrendHtml()}${sdProductBoardHtml()}${sdTerritoryBoardHtml()}</div><div class="sd-grid sd-grid-b">${sdMoversHtml()}${sdReviewHtml()}</div>`;
+}
+// Strictly sequenced, one request at a time (the 12-month history is the slowest, so it follows the KPI and leaderboard reads). A view change stops the chain.
+async function sxLoadSummary() {
+  const idle = (s) => SX.res[s].status === "idle";
+  if (idle("cmp")) await sxFetch("cmp");
+  for (const s of ["lb", "lt", "sumt", "sumh", "sumrt", "sumns"]) {
+    if (SX.view !== "summary") return;
+    if (idle(s)) await sxFetch(s);
+  }
+}
 const terrOptsHtml = () => {
   const st = SX.terr;
   const kinds = [["assigned", "Assigned classification (current KYC)"], ["selling", "Selling geography (transaction)"], ["product", "Product"], ["time", "Time"]];
@@ -3617,9 +3709,9 @@ function facilityHtml(res) {
 // Built in JS at the container's pixel width so type and strokes never scale with a viewBox. Monetary axis with round ticks; no area fill;
 // the baseline is disclosed when it is not zero; partial months are hollow and dashed; a month without a value is a gap marked "x", never zero.
 const LC = { seq: 0, reg: new Map(), ro: null, timer: 0 };
-function salesLineChartHtml(trend, { label, asOf }) {
+function salesLineChartHtml(trend, { label, asOf, area = false }) {
   const id = `lc${++LC.seq}`;
-  LC.reg.set(id, { trend });
+  LC.reg.set(id, { trend, area });
   const model = lineChartModel(trend);
   const valued = trend.months.filter((m) => m.state === "ok");
   const complete = valued.filter((m) => !m.partial);
@@ -3644,10 +3736,10 @@ function paintLine(el) {
   const spec = LC.reg.get(el.getAttribute("data-lc"));
   const W = Math.floor(el.clientWidth);
   if (!spec || W < 90) return;
-  const { trend } = spec;
+  const { trend, area, compact } = spec;
   const model = lineChartModel(trend, { width: W });
   if (!model) { el.innerHTML = ""; return; }
-  const H = W < 420 ? 170 : W < 760 ? 200 : 230;
+  const H = compact ? (W < 420 ? 130 : 138) : W < 420 ? 170 : W < 760 ? 200 : 230;
   const tickTxt = model.scale.ticks.map(formatAxisINR);
   const padL = Math.ceil(Math.max(...tickTxt.map((t) => t.length)) * 7.2) + 10, padR = 14, padT = 14, padB = 24;
   const pw = W - padL - padR, ph = H - padT - padB, n = trend.months.length;
@@ -3657,11 +3749,18 @@ function paintLine(el) {
   const name = (m) => monthName(m.key) + (m.partial ? " (partial month, to the anchor date)" : "");
   const txt = (m) => (m.state === "ok" ? formatCurrencyINR(m.value) : m.state === "unavailable" ? "Unavailable" + (m.reported !== null ? `; source-reported ${formatCurrencyINR(m.reported)}` : "") : "No sales recorded for selected period");
   const grid = model.scale.ticks.map((t, k) => `<line class="lc-grid${t === 0 && min < 0 ? " lc-zero" : ""}" x1="${padL}" x2="${W - padR}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="lc-tick" x="${padL - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${escapeHtml(tickTxt[k])}</text>`).join("");
-  const segs = trend.months.slice(1).map((m, i) => {
-    const a = trend.months[i];
-    if (a.state !== "ok" || m.state !== "ok") return "";
-    return `<line class="lc-seg${a.partial || m.partial ? " lc-seg-part" : ""}" x1="${x(i).toFixed(1)}" y1="${y(a.value).toFixed(1)}" x2="${x(i + 1).toFixed(1)}" y2="${y(m.value).toFixed(1)}"/>`;
-  }).join("");
+  // History keeps straight segments; the Summary chart (area flag) is the smooth, shaded variant.
+  let segs;
+  if (area) {
+    const lcRuns = []; { let r = []; trend.months.forEach((m, i) => { if (m.state === "ok") r.push({ x: x(i), y: y(m.value), part: !!m.partial }); else { if (r.length) lcRuns.push(r); r = []; } }); if (r.length) lcRuns.push(r); }
+    segs = lcRuns.filter((r) => r.length > 1).map((r) => smoothSegments(r.map((p) => [p.x, p.y])).map((c, i) => `<path class="lc-seg${r[i].part || r[i + 1].part ? " lc-seg-part" : ""}" fill="none" d="${curveD(c)}"/>`).join("")).join("");
+  } else {
+    segs = trend.months.slice(1).map((m, i) => {
+      const a = trend.months[i];
+      if (a.state !== "ok" || m.state !== "ok") return "";
+      return `<line class="lc-seg${a.partial || m.partial ? " lc-seg-part" : ""}" x1="${x(i).toFixed(1)}" y1="${y(a.value).toFixed(1)}" x2="${x(i + 1).toFixed(1)}" y2="${y(m.value).toFixed(1)}"/>`;
+    }).join("");
+  }
   const complete = trend.months.filter((m) => m.state === "ok" && !m.partial);
   const peak = complete.reduce((a, m) => (a === null || m.value > a.value ? m : a), null);
   const marks = trend.months.map((m, i) => {
@@ -3675,7 +3774,18 @@ function paintLine(el) {
     const show = i === n - 1 || (i % step === 0 && n - 1 - i >= step);
     return show ? `<text class="lc-xl" x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${escapeHtml(MONTH_SHORT[Number(m.key.slice(5, 7)) - 1])}${m.partial ? "*" : ""}</text>` : "";
   }).join("");
-  el.innerHTML = `<svg class="lc-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" focusable="false">${grid}${segs}${marks}${labels}</svg>`;
+  // Optional soft shading under each unbroken run of valued months (a gap breaks it; a missing month is never drawn as zero).
+  let shade = "", defs = "";
+  if (area) {
+    const gid = `lcg${el.getAttribute("data-lc")}`;
+    const runs = []; let run = [];
+    trend.months.forEach((m, i) => { if (m.state === "ok") run.push([x(i), y(m.value)]); else { if (run.length) runs.push(run); run = []; } });
+    if (run.length) runs.push(run);
+    const base = y(Math.max(min, Math.min(0, max)));
+    defs = `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--mis-info, var(--mis-accent));stop-opacity:.22"/><stop offset="1" style="stop-color:var(--mis-info, var(--mis-accent));stop-opacity:0"/></linearGradient></defs>`;
+    shade = runs.filter((r) => r.length > 1).map((r) => `<path class="lc-area" d="${curveAreaD(r, base)}" fill="url(#${gid})"/>`).join("");
+  }
+  el.innerHTML = `<svg class="lc-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" focusable="false">${defs}${grid}${shade}${segs}${marks}${labels}</svg>`;
 }
 function paintLines(root) {
   LC.ro?.disconnect();
@@ -3689,12 +3799,12 @@ function paintLines(root) {
 
 // ---- results dispatch ----------------------------------------------------------------------------------------------------------------
 const SX_RENDER = {
-  cmp: ["salesCmp", comparisonHtml], win: ["salesWin", windowTotalsHtml], sumt: ["salesMatched", summaryMatchedHtml], sumc: ["salesContrib", summaryContribHtml],
-  lb: ["salesLb", leaderboardHtml], pq: ["salesPaResults", prodAnalysisResultsHtml], rvdec: ["salesReview", reviewPanelHtml], rvret: ["salesReview", reviewPanelHtml], rvnos: ["salesReview", reviewPanelHtml],
+  cmp: ["salesSumDash", summaryDashHtml], sumh: ["salesSumDash", summaryDashHtml], sumt: ["salesSumDash", summaryDashHtml], sumrt: ["salesSumDash", summaryDashHtml], sumns: ["salesSumDash", summaryDashHtml],
+  lb: ["salesSumDash", summaryDashHtml], lt: ["salesSumDash", summaryDashHtml], pq: ["salesPaResults", prodAnalysisResultsHtml], rvdec: ["salesReview", reviewPanelHtml], rvret: ["salesReview", reviewPanelHtml], rvnos: ["salesReview", reviewPanelHtml],
   excs: ["salesExcStatus", excStatusHtml], attr: ["salesAttr", attrHealthHtml], hist: ["salesHistResults", historyResultsHtml], terr: ["salesTerrResults", territoryResultsHtml],
   exc: ["salesExcResults", exceptionsResultsHtml], cov: ["salesCov", coverageHtml], refresh: ["salesRefresh", refreshStatusHtml], fac: ["salesFac", facilityHtml],
 };
-const SX_VIEW_OF_SLOT = { lb: "summary", pq: "products", rvdec: "exceptions", rvret: "exceptions", rvnos: "exceptions", cmp: "summary", win: "summary", sumt: "summary", sumc: "summary", hist: "history", terr: "territory", exc: "exceptions", excs: "exceptions", attr: "health", cov: "health", refresh: "health", fac: "health" };
+const SX_VIEW_OF_SLOT = { lt: "summary", sumh: "summary", sumrt: "summary", sumns: "summary", lb: "summary", pq: "products", rvdec: "exceptions", rvret: "exceptions", rvnos: "exceptions", cmp: "summary", sumt: "summary", hist: "history", terr: "territory", exc: "exceptions", excs: "exceptions", attr: "health", cov: "health", refresh: "health", fac: "health" };
 // The one vertical scroller of the active view: the view body where it scrolls (desktop, tablet), the tab panel on phones.
 function salesScroller() {
   const b = $("salesView");
@@ -3729,10 +3839,6 @@ function renderSalesResults(slot) {
 const SXC = { map: new Map(), inflight: Object.create(null), queue: Promise.resolve() };
 const SXC_TTL = 5 * 60 * 1000;
 const sxKeyOf = (rpc, args) => `${rpc}|${JSON.stringify(args)}`;
-function sxPeek(rpc, args) {
-  const hit = SXC.map.get(sxKeyOf(rpc, args));
-  return hit && Date.now() - hit.at < SXC_TTL ? hit.res : null;
-}
 function sxCached(rpc, args, { force = false } = {}) {
   const key = sxKeyOf(rpc, args);
   const hit = SXC.map.get(key);
@@ -3808,52 +3914,11 @@ function rankSummaryLine(rk, { total, direction, n, metric, complete }) {
   if (!complete) bits.push("ranked by the server over the whole matching set");
   return bits.join(" · ");
 }
-function concentrationHtml(rows, { complete }) {
-  const c = concentration(rows, { k: 5, complete });
-  return c
-    ? `<p class="ei-note sx-conc">Concentration: the largest ${c.k} account for <b>${escapeHtml(formatNumberIN(c.pct))}%</b> of eligible-scope sales (server contribution; signed current value against the positive current eligible-scope total, before assigned filters).</p>`
-    : `<p class="ei-note sx-conc">Concentration is not shown: it needs the complete largest-first set and a defined server contribution for each group.</p>`;
-}
 function setNotComplete(d) {
   return isLimitExceeded(d)
     ? `The matching set is larger than the server export limit (${formatIntegerIN(EXPORT_CAP)}), so this ranking is not shown. Narrow the scope in the filter drawer.`
     : "The server did not return the complete matching set, so this ranking is not shown rather than ranking a partial page.";
 }
-
-// ---- Summary: leaderboard ------------------------------------------------------------------------------------------------------
-function lbControlsHtml() {
-  const L = SX.lb;
-  return `<div class="sx-opts sx-lb-ctl">
-    ${selectHtml("salesLbDim", "Rank", LB_DIMENSIONS.map((x) => [x.value, x.label]), L.dim)}
-    ${selectHtml("salesLbMetric", "By", LB_METRICS.map((x) => [x.value, x.label]), L.metric)}
-    ${selectHtml("salesLbDir", "Show", [["top", "Top"], ["bottom", "Bottom"]], L.direction)}
-    ${selectHtml("salesLbN", "Rows", LB_SIZES.map((n) => [String(n), String(n)]), String(L.n))}
-    ${selectHtml("salesLbPeriod", "Period", LB_PERIODS.map((x) => [x.value, x.label]), L.period)}
-    ${selectHtml("salesLbCmp", "Compare with", CMP_OPTIONS, L.cmp)}
-  </div>`;
-}
-function leaderboardHtml(res) {
-  const L = SX.lb;
-  const wait = sxState(res, "Rankings", "lb");
-  if (wait) return wait;
-  const d = res.data;
-  if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available.</div>`;
-  const server = lbIsServerRanked(L.metric);
-  if (!server && !isCompleteSet(d)) return `<div class="ei-state ei-state-unavailable" role="status">${escapeHtml(setNotComplete(d))}</div>`;
-  const rows = Array.isArray(d.rows) ? d.rows : [];
-  const rk = rankRows(rows, L.metric, { direction: L.direction, n: L.n });
-  const cur = periodOf(d, "CURRENT"), cmpP = periodOf(d, cmpField(L.cmp).m === "preceding" ? "PRECEDING" : "YEAR_AGO");
-  const dimLabel = (LB_DIMENSIONS.find((x) => x.value === L.dim) || {}).label || "Group";
-  const asOf = `<div class="ei-asof-row"><span>Current <b>${escapeHtml(periodSpan(cur))}</b></span><span>${escapeHtml(cmpField(L.cmp).name[0].toUpperCase() + cmpField(L.cmp).name.slice(1))} ${escapeHtml(periodSpan(cmpP))} (matched dates)</span><span>${escapeHtml(L.dim === "product" || LB_DIMENSIONS.findIndex((x) => x.value === L.dim) < 5 ? "Product hierarchy from the current Sales master" : "Selling geography from the transaction")}</span></div>`;
-  if (!rk.ranked.length) return `${asOf}<div class="ei-state ei-state-unavailable" role="status">${rows.length ? "No group has an observation for this measure and comparison, so nothing is ranked." : "The server returned no rows for this scope."}</div>${limitNote(cur)}`;
-  SX.lbShown = rk.ranked.map((x) => x.row);
-  const table = territoryTableHtml(rk.ranked.map((x) => x.row), { slot: "lb", nameLabel: dimLabel, ariaLabel: `${dimLabel} ranking`, withMore: false });
-  return `${asOf}<p class="ei-note sx-rank-line">${escapeHtml(rankSummaryLine(rk, { total: d.total, direction: L.direction, n: L.n, metric: L.metric, complete: isCompleteSet(d) }))}</p>
-    ${cmpBarsHtml(rk.ranked, { cmp: L.cmp, metric: L.metric, drill: "lb-drill", ariaLabel: `${dimLabel} ranking by ${lbMetric(L.metric).label}` })}
-    ${concentrationHtml(rows, { complete: isCompleteSet(d) || (server && L.direction === "top") })}
-    <details class="sx-fold"><summary>Table view and more measures</summary>${table}</details>${limitNote(cur)}`;
-}
-const SX_VIEW_PARAMS = { summary: ["lb", "metric", "period"] };
 
 // ---- drill-through (rankings, Territory rows, review candidates) ------------------------------------------------------------------
 function sxApplyPatch(patch, { view, notice }) {
@@ -3871,15 +3936,6 @@ function sxApplyPatch(patch, { view, notice }) {
   renderSalesScope();
   if (view === SX.view) { renderSalesViewShell(); return sxEnsureView(); }
   return selectSalesView(view);
-}
-function lbDrill(i) {
-  const row = SX.lbShown?.[Number(i)];
-  const dims = SX.res.dims.status === "ok" ? SX.res.dims.data : null;
-  const dr = leaderboardDrill(SX.lb.dim, row, dims);
-  if (!dr) { SX.notice = "This row cannot be opened as a filter (no resolvable key or master hierarchy)."; renderSalesNotice(); return; }
-  const { view, ...patch } = dr;
-  if (view === "territory") patch.period = SX.lb.period;
-  sxApplyPatch(patch, { view, notice: `Filtered to ${row.label || row.key} from Rankings.` });
 }
 function terrDrillRow(i) {
   const row = SX.res.terr.data?.rows?.[Number(i)];
@@ -4029,46 +4085,6 @@ function terrBarsHtml(rows, group) {
   const shown = rows.filter((r) => r && measureOf(r, "current") && hasValue(measureOf(r, "current").sales_value)).slice(0, 10);
   if (shown.length < 2) return "";
   return `<h4 class="sx-sub-title">Current against ${escapeHtml(cmpField(SX.terr.cmp).name)} <span class="ei-asof">first ${shown.length} rows in the current sort</span></h4>${cmpBarsHtml(shown.map((row, i) => ({ row, rank: i + 1 })), { cmp: SX.terr.cmp, drill: "terr-drill", ariaLabel: "Territory comparison" })}`;
-}
-
-// ---- Overview: compact Sales insights (lazy; reuses the review product set when it is already cached) --------------------------------------
-const OVINS = { status: "idle", products: null, groups: null, message: "" };
-const ovInsightCalls = () => ({ products: reviewCalls(emptyScope(), "").decline, groups: ["ei_sales_territory", territoryArgs({ group: "group", period: REVIEW_PERIOD, anchor: "", filters: {}, sort: "value_desc", limit: 1 })] });
-function ovInsightsPeek() {
-  if (OVINS.status === "ok" || OVINS.status === "loading") return;
-  const c = ovInsightCalls();
-  const p = sxPeek(...c.products), g = sxPeek(...c.groups);
-  if (p) { OVINS.status = "ok"; OVINS.products = sxToRes(c.products[0], p); OVINS.groups = g ? sxToRes(c.groups[0], g) : null; }
-}
-async function loadOverviewInsights() {
-  if (!can("sales") || OVINS.status === "loading") return;
-  const token = beginRequest("overview:insights");
-  OVINS.status = "loading";
-  renderOverview();
-  const c = ovInsightCalls();
-  const [p, g] = await Promise.all([sxCached(...c.products), sxCached(...c.groups)]);
-  if (!isLatestRequest("overview:insights", token)) return;
-  OVINS.products = sxToRes(c.products[0], p);
-  OVINS.groups = sxToRes(c.groups[0], g);
-  OVINS.status = OVINS.products.status === "ok" || OVINS.groups.status === "ok" ? "ok" : "error";
-  OVINS.message = OVINS.products.message || OVINS.groups.message || "";
-  renderOverview();
-}
-function overviewInsightsHtml() {
-  if (!can("sales")) return "";
-  ovInsightsPeek();
-  const head = `<div class="ei-ovins"><h4 class="sx-sub-title">Sales insights <span class="ei-asof">month to date</span></h4>`;
-  if (OVINS.status === "idle") return `${head}<button type="button" class="ei-link ei-link-inline" data-ov-insights data-focus-key="ov-insights">Load Sales insights</button></div>`;
-  if (OVINS.status === "loading") return `${head}<p class="ei-note" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading Sales insights...</p></div>`;
-  if (OVINS.status === "error") return `${head}<p class="ei-note" role="alert">Sales insights could not be loaded. ${escapeHtml(OVINS.message)} <button type="button" class="mis-retry-btn" data-ov-insights>Retry</button></p></div>`;
-  const items = salesInsights({ products: OVINS.products?.status === "ok" ? OVINS.products.data : null, groups: OVINS.groups?.status === "ok" ? OVINS.groups.data : null });
-  if (!items.length) return `${head}<p class="ei-note">No product or group figures are available for this period, so no insight is stated.</p></div>`;
-  const line = (i) => {
-    if (i.kind === "lead") return `<li><a class="ei-text-link" href="${salesLinkHash("summary", { lb: i.noun, metric: "value", period: "mtd" })}">Leading ${i.noun}: <b>${escapeHtml(i.label)}</b> ${escapeHtml(formatCurrencyINR(i.value))}${i.share !== null ? ` (${escapeHtml(formatNumberIN(i.share))}% of eligible sales)` : ""}</a></li>`;
-    if (i.kind === "growth") return `<li><a class="ei-text-link" href="${salesLinkHash("summary", { lb: "product", metric: "delta_ya", period: "mtd" })}">Largest increase vs year ago: <b>${escapeHtml(i.label)}</b> +${escapeHtml(formatCurrencyINR(i.delta))} (${escapeHtml(pct(i.pct))})</a></li>`;
-    return `<li><a class="ei-text-link" href="#sales/exceptions?review=decline">${formatIntegerIN(i.count)} product${i.count === 1 ? "" : "s"} for decline review, largest: <b>${escapeHtml(i.label)}</b> ${escapeHtml(formatCurrencyINR(i.delta))} (${escapeHtml(pct(i.pct))})</a></li>`;
-  };
-  return `${head}<ul class="ei-insights-list">${items.map(line).join("")}</ul><p class="ei-note">Matched dates; review prompts, not conclusions. Needs Sales access.</p></div>`;
 }
 
 // ---- Management Alerts: Sales review indicators (separate request state; never blocks the existing catalogue) ---------------------------
@@ -4423,18 +4439,12 @@ function handleSalesChange(ev) {
     SX.notice = r.cleared.length ? `${r.cleared.map((k) => ASSIGNED_LABELS[k]).join(", ")} cleared because the level above changed.` : "";
   } else if (id === "salesExcElig") SX.exc.eligibility = ev.target.value;
   else if (id === "salesExcAct") SX.exc.activity = ev.target.value;
-  else if (id === "salesSumPeriod") { SX.sum.period = ev.target.value; ["sumt", "sumc"].forEach((x) => { SX.res[x] = idleRes(); beginRequest(SX_KEYS[x]); }); return void sxEnsureView(); }
+  else if (id === "salesSumPeriod") { SX.sum.period = ev.target.value; ["sumt", "lb", "lt"].forEach((x) => { SX.res[x] = idleRes(); beginRequest(SX_KEYS[x]); }); return void sxEnsureView(); }
+  else if (id === "salesSumPDim" || id === "salesSumTDim") { const p = id === "salesSumPDim"; const v = ev.target.value; if (!(p ? SD_PDIMS : SD_TDIMS).some((d) => d[0] === v)) return; if (p) SX.sum.pdim = v; else SX.sum.tdim = v; const x = p ? "lb" : "lt"; SX.res[x] = idleRes(); beginRequest(SX_KEYS[x]); return void sxEnsureView(); }
   else if (id === "salesAttrPeriod") { SX.health.period = ev.target.value; SX.res.attr = idleRes(); beginRequest(SX_KEYS.attr); return void sxEnsureView(); }
   else if (id === "salesTerrGroup") { SX.terr.group = ev.target.value; return void sxFetch("terr"); }
   else if (id === "salesTerrPeriod") { SX.terr.period = ev.target.value; renderSalesViewShell(); return void sxFetch("terr"); }
   else if (id === "salesTerrFrom" || id === "salesTerrTo") { SX.terr[id === "salesTerrFrom" ? "from" : "to"] = ev.target.value; return void sxFetch("terr"); }
-  else if (id && /^salesLb(Dim|Metric|Dir|N|Period|Cmp)$/.test(id)) {
-    const k = { Dim: "dim", Metric: "metric", Dir: "direction", N: "n", Period: "period", Cmp: "cmp" }[id.slice(7)];
-    const v = ev.target.value;
-    SX.lb[k] = k === "n" ? Number(v) : v;
-    if (k === "metric") { const b = lbMetric(v).basis; if (b === "preceding" || b === "year_ago") { SX.lb.cmp = b; const c = $("salesLbCmp"); if (c) c.value = b; } }
-    return void sxFetch("lb");
-  }
   else if (id && /^salesPa(Group|Period|Metric|N|Cmp)$/.test(id)) {
     const k = { Group: "group", Period: "period", Metric: "metric", N: "n", Cmp: "cmp" }[id.slice(7)];
     const v = ev.target.value;
@@ -4494,8 +4504,6 @@ function handleSalesClick(ev) {
   if (t.closest("[data-sx-rowdet]")) { openRowDetail(t.closest("[data-sx-rowdet]")); return true; }
   const retry = t.closest("[data-sales-retry]");
   if (retry) { sxFetch(retry.getAttribute("data-sales-retry"), { force: true }); return true; }
-  const lbd = t.closest("[data-lb-drill]");
-  if (lbd) { lbDrill(lbd.getAttribute("data-lb-drill")); return true; }
   const pad = t.closest("[data-pa-drill]");
   if (pad) { paDrill(pad.getAttribute("data-pa-drill")); return true; }
   const trd = t.closest("[data-terr-drill]");
@@ -5408,7 +5416,7 @@ function wireEvents() {
     else if (next !== ACTIVE_TAB) renderDetailTabs();
   });
   tabPanel?.addEventListener("change", (ev) => {
-    if (ACTIVE_TAB === "sales" && /^sales(Anchor|Region|Godown|Active|FacMonths|Hier-(category|subcategory|group|subgroup)|Assigned-[a-z_]+|ExcElig|ExcAct|SumPeriod|AttrPeriod|Hist(Dim|Months|Layout)|Terr(Group|Period|From|To|Cmp)|Lb(Dim|Metric|Dir|N|Period|Cmp)|Pa(Group|Period|Metric|N|Cmp|Growth|Share)|Rv(Pct|Min))$/.test(ev.target?.id || "")) {
+    if (ACTIVE_TAB === "sales" && /^sales(Anchor|Region|Godown|Active|FacMonths|Hier-(category|subcategory|group|subgroup)|Assigned-[a-z_]+|ExcElig|ExcAct|SumPeriod|SumPDim|SumTDim|AttrPeriod|Hist(Dim|Months|Layout)|Terr(Group|Period|From|To|Cmp)|Lb(Dim|Metric|Dir|N|Period|Cmp)|Pa(Group|Period|Metric|N|Cmp|Growth|Share)|Rv(Pct|Min))$/.test(ev.target?.id || "")) {
       handleSalesChange(ev);
       return;
     }
@@ -5451,7 +5459,6 @@ function wireEvents() {
       else loadActiveTab();
       return;
     }
-    if (ev.target.closest("[data-ov-insights]")) { loadOverviewInsights(); return; }
     const link = ev.target.closest("[data-lens-link]");
     if (link) {
       ev.preventDefault();

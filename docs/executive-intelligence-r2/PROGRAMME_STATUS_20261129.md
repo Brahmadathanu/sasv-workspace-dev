@@ -116,3 +116,8 @@ PR #562 merged at d42bec8cc2117846a391b59b2834fdd043c4f136. Phase 4 and Phase 5 
 
 Client implementation of the deployed Sales server contracts on main `09ec50d6`: Summary matched periods and contribution, Products filters/sort/complete export, History scope total and complete export, Territory on `ei_sales_territory` with the canonical cascade, Exceptions filters/counts/export plus aggregate attribution exceptions, Data Health attribution coverage and reconciliation; plus the Finance "Ageing basis: Bill date" clarification (presentation and export metadata only). See `SALES_PERFORMANCE_CLIENT_RECEIPT_20261201.md`. Live authenticated RPC compatibility, latency and reconciliation, WebKit and hosted CI remain outstanding; WP10 client pins are owner-governed and not added. No merge, release, Electron change or Sales Viewer retirement.
 
+
+
+## Sales Summary checkpoint (draft PR #563, awaiting WP10 blob approval)
+
+Owner accepted the Summary design as an incremental PWA release checkpoint. Client-only; geography labels, period naming, shared History cache, no automatic timeout retry, retired Summary controls and Overview Sales insights removed, regression expectations updated, mobile and accessibility checked. Receipt: `SALES_PERFORMANCE_R8_IMPLEMENTATION_20261129.md` (Summary checkpoint). Annual-period timeouts are with server PR #564; no client workaround. No WP10 pin, merge or release. Products and the remaining Sales tabs follow in later refinement sessions.

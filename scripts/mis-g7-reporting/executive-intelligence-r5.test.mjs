@@ -79,7 +79,7 @@ const SK = skip || !browser ? "browser unavailable" : false;
 test.after(async () => { await browser?.close(); srv?.server.close(); });
 const open = (o) => openDashboard(browser, srv.base, { noWait: true, ...o });
 const text = (page, sel) => page.textContent(sel);
-const salesOpen = async (o) => { const r = await open({ lens: "sales", ...o }); await r.page.waitForSelector("#salesTabs", { state: "attached" }); await r.page.waitForSelector("#salesCmp .ei-metric"); return r; };
+const salesOpen = async (o) => { const r = await open({ lens: "sales", ...o }); await r.page.waitForSelector("#salesTabs", { state: "attached" }); await r.page.waitForSelector("#salesSumDash .sd-sum"); return r; };
 const overviewOpen = async (o) => { const r = await open({ lens: "overview", ...o }); await r.page.waitForSelector(".ei-overview .kpi-card"); await r.page.waitForFunction(() => [...document.querySelectorAll(".kpi-card")].every((c) => !/Loading/.test(c.textContent))); return r; };
 const inView = (r, vw, vh) => r.left >= -0.5 && r.top >= -0.5 && r.right <= vw + 0.5 && r.bottom <= vh + 0.5;
 
@@ -262,7 +262,7 @@ test("Canonical controls: filter, then sort, then search — shared glyphs, one 
   await page.click("#salesFilterToggle"); await page.click("#salesHistResults"); assert.equal(await page.getAttribute("#salesFilterToggle", "aria-expanded"), "false", "outside click closes");
   await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   assert.deepEqual(await row(), ["salesFilterToggle", "salesExcSearch", "salesExportBtn"]); assert.equal(await page.$("#salesSortBtn"), null);
-  for (const v of ["summary", "health"]) { await salesView(page, v); await page.waitForTimeout(150); assert.deepEqual(await row(), v === "summary" ? ["salesFilterToggle"] : ["salesFilterToggle", "salesExportBtn"], v); }
+  for (const v of ["summary", "health"]) { await salesView(page, v); await page.waitForTimeout(150); assert.deepEqual(await row(), v === "summary" ? [] : ["salesFilterToggle", "salesExportBtn"], v); }
   await salesView(page, "products"); await page.waitForSelector(".sales-table td");
   assert.deepEqual(await page.$$eval("#salesView .sales-toolbar > *", (e) => e.map((x) => x.className.split(" ")[0])), ["sales-search-wrap", "ei-ctl"], "Products: search then export (no filter or sort exists for it)");
   await page.context().close();

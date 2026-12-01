@@ -57,27 +57,9 @@ async function go(page, id) {
   if (await narrow(page)) { await page.click("#salesNavBtn"); await page.click(`[data-sales-opt="${id}"]`); } else await page.click(`[data-sales-view="${id}"]`);
   await page.waitForFunction((v) => location.hash === `#sales/${v}`, id);
 }
-const ready = async (page) => { await page.waitForSelector("#salesTabs", { state: "attached" }); await page.waitForSelector("#salesCmp .ei-metric"); };
+const ready = async (page) => { await page.waitForSelector("#salesTabs", { state: "attached" }); await page.waitForSelector("#salesSumDash .sd-sum"); };
 const norm = (t) => t.replace(/\s+/g, " ").trim();
 const terrData = (over = {}) => ({ data: { anchor: "2026-11-25", group: "region", total: 1, has_more: false, export_scope: "CURRENT_PAGE", rows: [], periods: [], ...over }, error: null });
-
-test("Summary: matched periods and contribution come from ei_sales_territory (group all / selling_region); the period switch refetches", { skip: SK }, async () => {
-  const { page } = await open({ width: 1440 }); await ready(page);
-  await page.waitForSelector("#salesMatched tbody tr"); await page.waitForSelector("#salesContrib tbody tr");
-  await page.waitForSelector("#salesLb .sx-lb-row"); // the ranking request (group product, MTD) is the Rankings section, not a matched-period request
-  const a = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group !== "product").at(-1)?.args;
-  const all = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group !== "product").map((c) => [c.args.p_group, c.args.p_period, c.args.p_limit]);
-  assert.deepEqual(all.sort(), [["all", "ytd", 1], ["selling_region", "ytd", 10]].sort());
-  const rows = await page.$$eval("#salesMatched tbody tr", (r) => r.map((x) => [...x.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim())));
-  assert.match(rows[0][0], /Current/); assert.match(rows[0][1], /₹2,00,000\.00/); assert.equal(rows[0][2], "—");
-  assert.match(rows[1][2], /\+90\.5%.*Change ₹95,000\.00/); assert.match(rows[2][2], /\+33\.3%/);
-  assert.match(norm(await page.textContent("#salesMatched")), /33\.15% classified/);
-  assert.match(norm(await page.textContent("#salesContrib")), /Inside Kerala.*75%.*Outside Kerala.*25%/);
-  assert.equal(await page.$$eval("#salesCmp .ei-metric", (m) => m.length), 3, "the accepted comparison cards are kept");
-  await page.selectOption("#salesSumPeriod", "mtd");
-  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_period === "mtd" && c.args.p_group !== "product").length === 2);
-  assert.deepEqual(Object.keys((await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group !== "product").at(-1).args).sort(), ["p_export", "p_filters", "p_group", "p_include_dimensions", "p_limit", "p_offset", "p_period", "p_sort"]);
-});
 
 test("Products: server filters, sort and pagination; position cards are not reloaded by a filter", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 }); await ready(page); await go(page, "products");

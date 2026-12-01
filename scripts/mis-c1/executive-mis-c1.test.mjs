@@ -106,7 +106,7 @@ test("tab navigation: seven lenses, aria-selected, Alerts explicitly unavailable
     await page.click('[data-tab="finance"]'); // already active
     await settleTimers(page, 150);
     assert.equal((await calls(page, "get_mis_finance_party_page")).length, before, "re-selecting the active tab must not refetch");
-    for (const [tab, sel] of [["sales", ".ei-table"], ["inventory", ".inventory-table"], ["finished-goods", ".fg-table"], ["production", ".production-summary-grid"]]) {
+    for (const [tab, sel] of [["sales", ".sd-sum"], ["inventory", ".inventory-table"], ["finished-goods", ".fg-table"], ["production", ".production-summary-grid"]]) {
       await page.click(`[data-tab="${tab}"]`);
       await page.waitForSelector(`#tabPanel ${sel}`);
       assert.equal(await page.getAttribute(`[data-tab="${tab}"]`, "aria-selected"), "true");

@@ -194,7 +194,7 @@ test("roles: Finance with Export shows the export control and requests p_export 
 
 test("roles: Sales-only sees only Sales, requests no other contract and has no KYC control", { skip }, async (t) => {
   const { page } = await session(t, { caps: "sales", lens: "finance" });
-  await page.waitForSelector("#salesCmp .ei-metric");
+  await page.waitForSelector("#salesSumDash .sd-sum");
   assert.deepEqual(await tabs(page), ["sales"]);
   assert.equal(await page.locator("#openDebtorKyc").isHidden(), true);
   assert.deepEqual((await names(page)).filter((n) => EXEC_READS.test(n) && !/ei_sales_/.test(n)), []);
@@ -262,18 +262,18 @@ test("roles: revoke and account switch discard data and drop the lens", { skip }
   assert.deepEqual(await tabs(page), ["sales"]);
   assert.equal(await page.locator("#financePartyTableWrap").count(), 0, "revoked Finance data is gone from the page");
   assert.equal(await page.locator("#openDebtorKyc").isHidden(), true);
-  await page.waitForSelector("#salesCmp .ei-metric");
+  await page.waitForSelector("#salesSumDash .sd-sum");
   assert.equal(await page.getAttribute("#tabPanel", "aria-labelledby"), "lensTab-sales");
   // a permission refusal on any request re-reads the contract (denial path)
   await page.evaluate(() => { window.__mis.caps = "none"; window.__mis.handlers.ei_sales_comparison = () => ({ data: null, error: { code: "42501", message: "denied" } }); });
   await page.click("#refreshBtn");
   await page.waitForFunction(() => /permission/.test(document.querySelector("#statusArea").textContent));
-  assert.equal(await page.$("#salesCmp"), null, "nothing is retained after the last right is lost");
+  assert.equal(await page.$("#salesSumDash .sd-sum"), null, "nothing is retained after the last right is lost");
 });
 
 test("roles: a grant appears on refresh without reloading the page", { skip }, async (t) => {
   const { page } = await session(t, { caps: "sales", lens: "sales" });
-  await page.waitForSelector("#salesCmp .ei-metric");
+  await page.waitForSelector("#salesSumDash .sd-sum");
   await page.evaluate(() => { window.__mis.caps = "full"; });
   await page.click("#refreshBtn");
   await page.waitForFunction(() => document.querySelectorAll("#detailTabs .pill").length === 7);
