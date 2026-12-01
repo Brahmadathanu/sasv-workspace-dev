@@ -1,5 +1,30 @@
 BEGIN;
 
+-- Shared invoker mappings keep the public product projection and private
+-- attribution scan on the same alias cardinality and date-effective scope.
+CREATE VIEW app_private.ei_sales_sku_keys WITH (security_invoker=true) AS
+  SELECT public.normalize_key(a.alias_text) AS key,min(k.id) AS sku_id,min(k.product_id)::bigint AS product_id,bool_or(k.is_active) AS is_active,count(*) AS matches
+  FROM public.sku_aliases a JOIN public.product_skus k ON k.id=a.sku_id
+  GROUP BY 1;
+
+CREATE VIEW app_private.ei_sales_godown_keys WITH (security_invoker=true) AS
+  SELECT public.normalize_key(a.alias_text) AS key,min(g.id) AS godown_id,min(g.region_id) AS region_id,count(*) AS matches
+  FROM public.godown_aliases a JOIN public.godowns g ON g.id=a.godown_id
+  GROUP BY 1;
+
+CREATE VIEW app_private.ei_sales_scope_periods WITH (security_invoker=true) AS
+ WITH scope_events AS (
+  SELECT DISTINCT ON(c.alias_key,c.effective_from) c.alias_key,c.effective_from,c.scope
+  FROM public.sales_item_scope c ORDER BY c.alias_key,c.effective_from,c.id DESC
+ )
+  SELECT e.alias_key,e.effective_from,lead(e.effective_from) OVER(PARTITION BY e.alias_key ORDER BY e.effective_from) AS next_effective_from,e.scope
+  FROM scope_events e;
+
+REVOKE ALL ON app_private.ei_sales_sku_keys, app_private.ei_sales_godown_keys,
+ app_private.ei_sales_scope_periods FROM PUBLIC,anon,authenticated;
+GRANT SELECT ON app_private.ei_sales_sku_keys, app_private.ei_sales_godown_keys,
+ app_private.ei_sales_scope_periods TO authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.ei_sales_product_rows(p_from date,p_to date)
 RETURNS TABLE(sales_date date,sku_id integer,product_id bigint,godown_id integer,region_id integer,
  qty_units numeric,qty_billed numeric,billed_amount numeric,source_key text,inserted_at timestamptz,raw_row_id bigint)
@@ -12,20 +37,10 @@ BEGIN
  RETURN QUERY
  -- Resolve alias cardinality once. Filter the mapped rows after the joins so
  -- a low uniqueness estimate cannot drive repeated scans of the date slice.
- WITH sku_keys AS MATERIALIZED (
-  SELECT public.normalize_key(a.alias_text) AS key,min(k.id) AS sku_id,min(k.product_id)::bigint AS product_id,count(*) AS matches
-  FROM public.sku_aliases a JOIN public.product_skus k ON k.id=a.sku_id
-  GROUP BY 1
- ), godown_keys AS MATERIALIZED (
-  SELECT public.normalize_key(a.alias_text) AS key,min(g.id) AS godown_id,min(g.region_id) AS region_id,count(*) AS matches
-  FROM public.godown_aliases a JOIN public.godowns g ON g.id=a.godown_id
-  GROUP BY 1
- ), scope_events AS MATERIALIZED (
-  SELECT DISTINCT ON(c.alias_key,c.effective_from) c.alias_key,c.effective_from,c.scope
-  FROM public.sales_item_scope c WHERE c.effective_from<=p_to ORDER BY c.alias_key,c.effective_from,c.id DESC
- ), scope_periods AS MATERIALIZED (
-  SELECT e.alias_key,e.effective_from,lead(e.effective_from) OVER(PARTITION BY e.alias_key ORDER BY e.effective_from) AS next_effective_from,e.scope
-  FROM scope_events e
+ WITH sku_keys AS MATERIALIZED (SELECT * FROM app_private.ei_sales_sku_keys),
+ godown_keys AS MATERIALIZED (SELECT * FROM app_private.ei_sales_godown_keys),
+ scope_periods AS MATERIALIZED (
+   SELECT * FROM app_private.ei_sales_scope_periods WHERE effective_from<=p_to
  )
  SELECT s.voucher_date,k.sku_id::integer,k.product_id,g.godown_id,g.region_id,s.act_qty_value,s.bill_qty_value,s.billed_amount_value,s.source_key,s.inserted_at,s.id
  FROM public.tally_sales_vreg_snapshot s
@@ -109,6 +124,12 @@ BEGIN
  IF NOT isfinite(start_date) OR start_date<date '1902-01-01' OR a<start_date OR a-start_date>365
  THEN RAISE EXCEPTION 'Invalid bounded Territory period' USING ERRCODE='22023'; END IF;
 
+ -- Long comparisons spill several sorts with the short-window budget.
+ -- The function's SET clause restores the caller's setting on exit.
+ IF a-start_date>=89 THEN
+   PERFORM set_config('work_mem','32MB',true);
+ END IF;
+
  WITH requested_periods AS MATERIALIZED (
    SELECT 'CURRENT' AS period,start_date AS starts,a AS ends
    UNION ALL SELECT 'PRECEDING',
@@ -132,18 +153,50 @@ BEGIN
    SELECT s.starts,s.ends,array_agg(p.period) AS period_keys
    FROM segments s JOIN periods p ON s.starts BETWEEN p.starts AND p.ends
    WHERE s.ends IS NOT NULL GROUP BY s.starts,s.ends
+ ), sku_map AS MATERIALIZED (
+   -- Index the small master lookups once. This avoids sorting wide snapshot
+   -- rows for the alias joins and avoids fetching the snapshot by parent ID.
+   SELECT jsonb_object_agg(key,jsonb_build_array(sku_id,product_id,is_active)) AS keys
+   FROM app_private.ei_sales_sku_keys WHERE matches=1 AND key IS NOT NULL
+ ), godown_map AS MATERIALIZED (
+   SELECT jsonb_object_agg(key,jsonb_build_array(godown_id,region_id)) AS keys
+   FROM app_private.ei_sales_godown_keys WHERE matches=1 AND key IS NOT NULL
+ ), mapped_parents AS (
+   SELECT w.period_keys,r.id,r.voucher_date,r.act_qty_value,r.bill_qty_value,r.billed_amount_value,
+     r.inserted_at,r.customer_breakdown,r.billed_amount_abs,
+     sk.keys->public.normalize_key(r.tally_item_name) AS sku,
+     g.keys->public.normalize_key(r.godown_label) AS depot,
+     public.normalize_key(r.tally_item_name) AS sku_key
+   FROM scan_windows w
+   CROSS JOIN sku_map sk CROSS JOIN godown_map g
+   CROSS JOIN LATERAL (
+     SELECT s.id,s.voucher_date,s.tally_item_name,s.godown_label,s.act_qty_value,s.bill_qty_value,
+       s.billed_amount_value,s.inserted_at,s.customer_breakdown,s.billed_amount_abs
+     FROM public.tally_sales_vreg_snapshot s
+     WHERE s.voucher_date BETWEEN w.starts AND w.ends
+       AND s.tally_item_name IS NOT NULL AND s.godown_label IS NOT NULL
+     OFFSET 0
+   ) r
+ ), scope_periods AS MATERIALIZED (
+   SELECT * FROM app_private.ei_sales_scope_periods WHERE effective_from<=a
  ), parents AS (
-   SELECT w.period_keys,s.raw_row_id,s.sales_date,s.sku_id,s.product_id,s.godown_id,s.region_id,
-     s.qty_units,s.qty_billed,s.billed_amount,s.inserted_at,r.customer_breakdown,r.billed_amount_abs,h.category_id,h.subcategory_id,h.group_id,h.subgroup_id
-   FROM scan_windows w CROSS JOIN LATERAL public.ei_sales_product_rows(w.starts,w.ends) s
-   JOIN public.tally_sales_vreg_snapshot r ON r.id=s.raw_row_id
-   JOIN public.product_skus k ON k.id=s.sku_id
-   LEFT JOIN public.v_ei_sales_product_hierarchy h ON h.product_id=s.product_id
-   WHERE (f.selling_region IS NULL OR s.region_id=f.selling_region) AND (f.selling_godown IS NULL OR s.godown_id=f.selling_godown)
-     AND (f.product IS NULL OR s.product_id=f.product) AND (f.sku IS NULL OR s.sku_id=f.sku)
+   SELECT r.period_keys,r.id AS raw_row_id,r.voucher_date AS sales_date,
+     (r.sku->>0)::integer AS sku_id,(r.sku->>1)::bigint AS product_id,
+     (r.depot->>0)::integer AS godown_id,(r.depot->>1)::integer AS region_id,
+     r.act_qty_value AS qty_units,r.bill_qty_value AS qty_billed,r.billed_amount_value AS billed_amount,
+     r.inserted_at,r.customer_breakdown,r.billed_amount_abs,
+     h.category_id,h.subcategory_id,h.group_id,h.subgroup_id
+   FROM mapped_parents r
+   LEFT JOIN scope_periods c ON c.alias_key=r.sku_key AND c.effective_from<=r.voucher_date
+     AND (c.next_effective_from IS NULL OR r.voucher_date<c.next_effective_from)
+   LEFT JOIN public.v_ei_sales_product_hierarchy h ON h.product_id=(r.sku->>1)::bigint
+   WHERE public.ei_can_read_sales() AND r.sku IS NOT NULL AND r.depot IS NOT NULL
+     AND (c.scope IS NULL OR c.scope IN ('UNCLASSIFIED','SASV_HISTORICAL_PACK','SASV_SAMPLE'))
+     AND (f.selling_region IS NULL OR (r.depot->>1)::integer=f.selling_region) AND (f.selling_godown IS NULL OR (r.depot->>0)::integer=f.selling_godown)
+     AND (f.product IS NULL OR (r.sku->>1)::bigint=f.product) AND (f.sku IS NULL OR (r.sku->>0)::integer=f.sku)
      AND (f.category IS NULL OR h.category_id=f.category) AND (f.subcategory IS NULL OR h.subcategory_id=f.subcategory)
      AND (f."group" IS NULL OR h.group_id=f."group") AND (f.subgroup IS NULL OR h.subgroup_id=f.subgroup)
-     AND (NOT coalesce(f.active_only,false) OR k.is_active)
+     AND (NOT coalesce(f.active_only,false) OR (r.sku->>2)::boolean)
  ), identities AS MATERIALIZED (
    -- Resolve the small canonical alias register once per query. Keep inactive
    -- aliases in this lookup solely to report their separate exception state.
@@ -220,13 +273,32 @@ BEGIN
      CASE WHEN count(absolute)=count(*) THEN sum(absolute) END AS absolute_sales_value,
      CASE WHEN count(actual)=count(*) THEN sum(actual) END AS actual_packages,
      CASE WHEN count(billed)=count(*) THEN sum(billed) END AS billed_packages
-   FROM marked WHERE selected
+   FROM marked WHERE selected AND p_group NOT IN ('all','status')
    GROUP BY period,GROUPING SETS ((dimension_key),(status),())
+   UNION ALL
+   -- ALL and status rows reuse the corresponding selection buckets.
+   SELECT period,NULL::text,status,2+grouping(status) AS grouping_level,
+     count(*) AS analytical_rows,count(*) FILTER(WHERE has_entry) AS customer_entries,
+     count(DISTINCT raw_row_id) AS parent_rows,count(DISTINCT sales_date) AS observed_days,
+     count(DISTINCT party_key) AS source_ledgers,count(DISTINCT debtor_id) AS mapped_customers,
+     count(DISTINCT debtor_id) FILTER(WHERE actual>0 OR billed>0 OR signed>0) AS purchasing_customers,
+     CASE WHEN count(signed)=count(*) THEN sum(signed) END AS sales_value,
+     CASE WHEN count(absolute)=count(*) THEN sum(absolute) END AS absolute_sales_value,
+     CASE WHEN count(actual)=count(*) THEN sum(actual) END AS actual_packages,
+     CASE WHEN count(billed)=count(*) THEN sum(billed) END AS billed_packages
+   FROM marked WHERE selected AND p_group IN ('all','status')
+   GROUP BY period,GROUPING SETS ((status),())
  ), measures AS (
    SELECT p.period,m.dimension_key,m.status,m.grouping_level,m.analytical_rows,m.customer_entries,
      m.parent_rows,m.observed_days,m.source_ledgers,m.mapped_customers,m.purchasing_customers,
      m.sales_value,m.absolute_sales_value,m.actual_packages,m.billed_packages
    FROM work_measures m JOIN period_map p ON p.work_period=m.period
+   UNION ALL
+   SELECT p.period,CASE WHEN p_group='all' THEN 'ALL' ELSE m.status END,NULL,1,
+     m.analytical_rows,m.customer_entries,m.parent_rows,m.observed_days,m.source_ledgers,
+     m.mapped_customers,m.purchasing_customers,m.sales_value,m.absolute_sales_value,m.actual_packages,m.billed_packages
+   FROM work_measures m JOIN period_map p ON p.work_period=m.period
+   WHERE (p_group='all' AND m.grouping_level=3) OR (p_group='status' AND m.grouping_level=2)
  ), scope_days AS (
    SELECT period,sales_date,count(*) AS parent_rows,
      count(*) FILTER(WHERE has_entry) AS attributed_parent_rows,

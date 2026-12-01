@@ -1,31 +1,29 @@
 # EI R8 Sales analytical performance receipt
 
-**Hold deployment.** The isolated PG17.4 run met the eight-second authenticated deadline for all eight requests during serial ingestion. MTD and monthly History met their latency goals. YTD and rolling-12 Territory still need more headroom before deployment. Main at investigation start was `09ec50d654190f4e6e2c170b63649a88fdabeb68`.
+**Hold deployment.** The focused pass clears the eight-second authenticated deadline in the isolated fixture. MTD, monthly History and rolling-12 totals meet their latency targets. YTD and rolling-12 product and selling-geography calls still need more headroom. The accepted checkpoint was `9d8642ad26ad8d5288409c1bc2ab38e273acc001`.
 
 ## Findings and correction
 
-Nested `auto_explain` plans on PostgreSQL 17.4 used 439,288 synthetic live parents, 83,930 dead tuples, and 110,415 rolling-year parents with 197,166 customer entries. The fixture models selling skew, aliases, returns and KYC coverage. Master cardinalities, production RLS, the latest-date view and PostgREST are represented by fixture schema and direct SQL, so these results establish local behavior.
+Nested plans on PostgreSQL 17.4 used 439,288 live parents, 83,930 dead tuples, and 110,415 rolling-year parents with 197,166 customer entries. Selling, alias and KYC distributions are modeled. The fixture uses direct SQL and shims the latest-date view and parts of production RLS.
 
-- **Canonical product rows.** The baseline History plan rescanned its 101,355-row raw CTE five times for the depot join. The revised query resolves alias cardinality in the master lookups and scans the bounded snapshot directly. Date-effective eligibility and ambiguous alias exclusion retain their original rules.
-- **Territory.** The baseline YTD product query expanded 183,615 parents, sorted 374,780 comparison entries, and wrote 36,245 temporary blocks. The corrected plan streams parents into one lateral JSON expansion, carries authoritative parent values on one expanded row, and counts attribution ledgers from grouped keys. It reuses the response aggregates for identical comparison dates. YTD product temporary writes fell to 16,872 blocks. A rolling-12 selling-godown plan sorted 382,873 expanded rows across two unique windows and wrote 16,957 blocks. Exact distinct aggregation and the raw ID lookups remain material costs.
-- **History.** One grouping pass produces the search-filtered scope and the grouped rows. Almost all remaining spill in the initial rewrite occurred below `ei_sales_verified_months`, including a merge-join sort in its canonical input and the monthly sort. The migration scopes a 16 MB per-node budget to verified months and retains the original monthly grouping and null rules. The final monthly plan wrote zero temporary blocks, down from 2,887 on baseline.
-
-A maintained daily totals table would discard the identities needed for exact counts across days and the customer-level data needed for current-KYC reassignment. A viable derived design would need transactionally consistent customer-level state or exact mergeable identity sets and a freshness/recovery design. The SQL correction continues to read the current canonical snapshot.
+- Territory now scans each disjoint voucher-date range directly. Private invoker views share the alias-cardinality and effective-scope rules with the public product helper. In-memory master lookups avoid both parent-ID probes and a merge join that otherwise sorted wide raw rows and wrote 21,292 temporary blocks in the rolling selling-godown experiment.
+- Overall and status groups reuse the existing selection and status aggregates. Exact distinct counts still operate on each relevant bucket. Separate scans for distinct rollups made the YTD product probe slower, at about 6.0 s. Long windows use 32 MB `work_mem` per sort, scoped to the Territory function. Neither the authenticated deadline nor the short-window setting changed.
+- The final plans still expanded 374,780 comparison entries for YTD product and 382,873 for rolling selling godown. Temporary writes fell from 16,872 to 15,264 blocks and from 16,957 to 15,390 respectively, compared with the checkpoint. Expanded-row exact aggregation still dominates those requests. The monthly History plan retained zero temporary writes.
 
 ## Verification
 
-Each cell is one request in the same synthetic workload. Baseline calls ran without ingestion. Candidate calls overlapped a single worker repeatedly replacing a 303-parent day through the existing service-role ingestion RPC, with 75 ms between transactions. The authenticated deadline remained eight seconds.
+Each timing is one PG17.4 request under an eight-second authenticated deadline, with a single service-role worker replacing a 303-parent day and waiting 75 ms between transactions. Checkpoint and candidate columns are separate runs.
 
-| Request | Baseline, idle | Candidate with ingestion | Completed replacements | Target |
+| Request | Checkpoint | Candidate | Candidate replacements | Target |
 |---|---:|---:|---:|---:|
-| MTD all | 0.54 s | 0.33 s | 3 | <1 s |
-| YTD product | 7.07 s | 4.22 s | 37 | <2 s |
-| YTD selling godown | — | 3.76 s | 33 | <2 s |
-| YTD all | — | 3.43 s | 30 | <2 s |
-| Rolling-12 product | — | 4.35 s | 39 | <3 s |
-| Rolling-12 selling godown | 57014 | 3.76 s | 34 | <3 s |
-| Rolling-12 all | 57014 | 4.08 s | 36 | <3 s |
-| Monthly History trend | 0.42 s | 0.36 s | 3 | <1 s |
+| MTD all | 0.33 s | 0.20 s | 2 | <1 s |
+| YTD product | 4.22 s | 4.41 s | 39 | <2 s |
+| YTD selling godown | 3.76 s | 3.76 s | 34 | <2 s |
+| YTD all | 3.43 s | 2.67 s | 24 | <2 s |
+| Rolling-12 product | 4.35 s | 3.82 s | 35 | <3 s |
+| Rolling-12 selling godown | 3.76 s | 3.80 s | 33 | <3 s |
+| Rolling-12 all | 4.08 s | 2.83 s | 26 | <3 s |
+| Monthly History trend | 0.36 s | 0.30 s | 3 | <1 s |
 
 The regression suite compares full before/after JSON, including exports, missing and signed measures, merged aliases, current KYC edits, period comparisons and empty search results. It also verifies grants, raw-column isolation, reconciliation under ingestion and restoration of all four original definitions. All eight tests passed. Run the same suite on PostgreSQL 17.4.
 
@@ -33,6 +31,14 @@ The regression suite compares full before/after JSON, including exports, missing
 EI_SALES_BENCHMARK=1 PG_BIN=/usr/lib/postgresql/17/bin \
   node --test supabase/tests/mis_g7/ei_r8_sales_performance_pg.test.mjs
 ```
+
+## Smallest derived option
+
+If the latency targets remain release gates, prototype one private, typed child relation at the source-entry grain. Keep `tally_sales_vreg_snapshot` authoritative for parent measures and the original attribution payload. Store the parent ID, entry ordinal, normalized source alias, and four nullable numeric measures. A session-local storage sample of 370,873 entries used about 30 MiB for the heap and 11 MiB for the `(parent_id, ordinal)` primary key. Budget additional space for ingestion churn and retention growth.
+
+Maintain the projection synchronously in the existing parent replacement transaction, with cascading deletion and transactional insert/update projection. Backfill by voucher date under the existing replacement lock and reconcile before enabling reads. Statements then see parent and child rows from the same MVCC snapshot. Empty or missing arrays retain the parent fallback. Resolve aliases and current KYC at query time, and deduplicate canonical debtor IDs across the requested grouping and window. Keep source aliases for exact coverage and unmapped counts. Daily totals cannot supply these distinct counts or reflect KYC edits without rebuilding history.
+
+The prototype should measure ingestion overhead and prove the latency targets before adoption. Typed entries remove repeated JSON parsing, while exact distinct aggregation still has a cost. No derived relation is included in this migration.
 
 ## Deployment and recovery
 
@@ -50,4 +56,4 @@ EI_SALES_BENCHMARK=1 PG_BIN=/usr/lib/postgresql/17/bin \
    ) AS functions(sig);
    ```
 
-3. For rollback, restore the captured `CREATE OR REPLACE FUNCTION` statements in one corrective transaction. The capture includes function-scoped settings. Verify definitions and execute grants, then rerun the bounded reconciliation smoke and the History and Products calls under an authorized Sales role.
+3. For rollback, restore the captured `CREATE OR REPLACE FUNCTION` statements in one corrective transaction. The capture includes function-scoped settings. Drop the three private mapping views after restoring the old functions. Verify definitions and execute grants, then rerun the bounded reconciliation smoke and the History and Products calls under an authorized Sales role.

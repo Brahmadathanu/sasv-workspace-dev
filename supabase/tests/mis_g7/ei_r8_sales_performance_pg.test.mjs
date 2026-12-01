@@ -209,6 +209,7 @@ test('analytical correction preserves full responses, current classification and
   const requests = [
     ...['all','status','product','selling_godown','region','month'].map(group =>
       sales(asOf + `,p_group=>'${group}',p_period=>'rolling_12',p_export=>true`)),
+    sales(asOf + `,p_group=>'selling_region',p_filters=>'{"active_only":true,"selling_godown":22}'`),
     sales(asOf + `,p_group=>'sku',p_filters=>'{"assigned_godown":11}',p_export=>true`),
     sales("p_to=>'2024-01-29',p_group=>'all',p_period=>'rolling_12'"),
     "select public.ei_sales_history('2024-02-29',12,'month',p_export=>true)",
@@ -227,7 +228,8 @@ test('analytical correction preserves full responses, current classification and
   query("UPDATE public.ei_debtor_kyc SET lifecycle_status='DRAFT' WHERE debtor_id=1");
   assert.equal(json(sales(asOf)).periods[0].statuses.CLASSIFIED.mapped_customers, 1);
   query("UPDATE public.ei_debtor_kyc SET lifecycle_status='ACTIVE' WHERE debtor_id=1");
-  query('BEGIN;\n' + original.map(item => item.body + ';').join('\n') + '\nCOMMIT;');
+  query('BEGIN;\n' + original.map(item => item.body + ';').join('\n') +
+    '\nDROP VIEW app_private.ei_sales_sku_keys, app_private.ei_sales_godown_keys, app_private.ei_sales_scope_periods;\nCOMMIT;');
   assert.deepEqual(capture(), original);
   assert.deepEqual(outputs(), before);
   query(migration(correction));
