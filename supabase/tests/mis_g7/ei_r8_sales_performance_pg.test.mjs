@@ -9,7 +9,9 @@ const read = name => fs.readFileSync(new URL(name, import.meta.url), 'utf8');
 const migration = name => read('../../migrations/' + name);
 let pg;
 let legacyDefinitions;
-const correction = '20261201161941_ei_sales_analytical_performance.sql';
+const failedMigration = '20261201161941_ei_sales_analytical_performance.sql';
+const productionRollback = '20261201162349_ei_sales_analytical_performance_acceptance_rollback.sql';
+const correction = read('../../../docs/executive-intelligence-r2/candidates/20261201173500_ei_sales_bounded_analytics.sql');
 const authenticated = "SET ROLE authenticated; SET fixture.sales='yes'; SET statement_timeout='8s';";
 const legacySignatures = ["ei_sales_history(date,integer,text,integer,integer,bigint,integer,boolean,text,text,integer,integer,integer,integer,integer,integer)","ei_sales_exceptions(date,integer,integer,text,integer,integer,integer,integer,integer,integer)","ei_sales_mtd_product_page(text,integer,integer)"];
 const phase4Signatures = ["ei_sales_history(date,integer,text,integer,integer,bigint,integer,boolean,text,text,integer,integer,integer,integer,integer,integer,boolean)","ei_sales_exceptions(date,integer,integer,text,integer,integer,integer,integer,integer,integer,text,text,boolean)","ei_sales_mtd_product_page(text,integer,integer,date,integer,integer,integer,integer,integer,integer,boolean,text,boolean)","ei_sales_mtd_product_export(text,date,integer,integer,integer,integer,integer,integer,boolean,text)"];
@@ -206,9 +208,19 @@ test('analytical correction preserves full responses, current classification and
       {"party":"one","actual_qty":null,"billed_qty":1,"billed_amount":15,"billed_amount_abs":15},
       {"party":"second alias","actual_qty":1,"billed_qty":1,"billed_amount":-3,"billed_amount_abs":3}
     ]'), ('2024-01-07','selling','sale b',NULL,NULL,NULL,NULL,'[]')`);
+  query(`INSERT INTO public.tally_sales_vreg_snapshot(voucher_date,godown_label,tally_item_name,
+    act_qty_value,bill_qty_value,billed_amount_value,billed_amount_abs,customer_breakdown)
+    SELECT '2024-01-08','selling','item',500,500,500,500,
+      jsonb_agg(jsonb_build_object('party',CASE i%4 WHEN 0 THEN 'one'
+        WHEN 1 THEN 'second alias' WHEN 2 THEN 'other' ELSE 'unmapped '||i END,
+        'actual_qty',1,'billed_qty',1,'billed_amount',1,'billed_amount_abs',1))
+    FROM generate_series(1,500) s(i)`);
   const requests = [
-    ...['all','status','product','selling_godown','region','month'].map(group =>
+    ...['all','status','product','selling_godown','selling_region','region','assigned_godown',
+      'state','district','area','debtor_type','category','subcategory','group','subgroup','sku','month'].map(group =>
       sales(asOf + `,p_group=>'${group}',p_period=>'rolling_12',p_export=>true`)),
+    sales(asOf + ",p_group=>'product',p_period=>'ytd'"),
+    sales(asOf + ",p_group=>'all',p_period=>'mtd'"),
     sales(asOf + `,p_group=>'selling_region',p_filters=>'{"active_only":true,"selling_godown":22}'`),
     sales(asOf + `,p_group=>'sku',p_filters=>'{"assigned_godown":11}',p_export=>true`),
     sales("p_to=>'2024-01-29',p_group=>'all',p_period=>'rolling_12'"),
@@ -219,7 +231,10 @@ test('analytical correction preserves full responses, current classification and
   ];
   const outputs = () => requests.map(sql => json(sql));
   const before = outputs();
-  query(migration(correction));
+  query(migration(failedMigration));
+  query(migration(productionRollback));
+  assert.deepEqual(capture(), original);
+  query(correction);
   assert.deepEqual(outputs(), before);
   assert.deepEqual(capture().map(({ acl, owner }) => ({ acl, owner })),
     original.map(({ acl, owner }) => ({ acl, owner })));
@@ -232,11 +247,11 @@ test('analytical correction preserves full responses, current classification and
     '\nDROP VIEW app_private.ei_sales_sku_keys, app_private.ei_sales_godown_keys, app_private.ei_sales_scope_periods;\nCOMMIT;');
   assert.deepEqual(capture(), original);
   assert.deepEqual(outputs(), before);
-  query(migration(correction));
+  query(correction);
 });
 
 if (process.env.EI_SALES_BENCHMARK === '1') {
-  test('authenticated analytical calls complete within 8 seconds during serial ingestion', async () => {
+  test('authenticated analytical calls meet latency and spill ceilings during serial ingestion', async () => {
     query(read('./sales_performance/volume.sql'));
     assert.equal(query("SELECT count(*) FROM public.tally_sales_vreg_snapshot"), '439288');
     assert.equal(query(`SELECT count(*) || '/' || sum(jsonb_array_length(customer_breakdown))
@@ -247,6 +262,10 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
         billed_amount_value,billed_amount_abs,customer_breakdown
       FROM public.tally_sales_vreg_snapshot WHERE voucher_date='2026-11-29'
     ) s`);
+    if (process.env.EI_SALES_FAILED_BASELINE === '1') {
+      query(migration(productionRollback));
+      query(migration(failedMigration));
+    }
     let stop = false;
     let commits = 0;
     const ingestion = (async () => {
@@ -263,9 +282,12 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
     // Attach a handler now so an ingestion error is surfaced even during an in-flight report.
     ingestion.catch(() => {});
     try {
+      const failures = [];
       const anchor = "p_to=>'2026-11-30'";
       const cases = [
         ['MTD all', sales(anchor + ",p_group=>'all'")],
+        ['MTD product', sales(anchor + ",p_group=>'product'")],
+        ['MTD selling godown', sales(anchor + ",p_group=>'selling_godown'")],
         ['YTD product', sales(anchor + ",p_group=>'product',p_period=>'ytd'")],
         ['YTD selling godown', sales(anchor + ",p_group=>'selling_godown',p_period=>'ytd'")],
         ['YTD all', sales(anchor + ",p_group=>'all',p_period=>'ytd'")],
@@ -276,8 +298,25 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
       ];
       for (const [label, sql] of cases) {
         const before = commits;
-        const result = await pg.psqlAsync(db, authenticated + '\n' + sql);
-        assert.equal(result.status, 0, label + ' — ' + result.err.split('\n')[0]);
+        const memory = process.env.EI_SALES_CONSTRAINED === '1' ? '4MB' :
+          process.env.EI_SALES_WORK_MEM_24 === '1' ? '24MB' : '16MB';
+        const session = `SET work_mem='${memory}'; SET temp_file_limit='96MB';` + authenticated;
+        const explain = await pg.psqlAsync(db, session +
+          '\nEXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ' + sql);
+        if (explain.status !== 0) {
+          failures.push(label + ' — ' + explain.err.split('\n')[0]);
+          console.log(failures.at(-1));
+          continue;
+        }
+        const [plan] = JSON.parse(explain.out);
+        const result = await pg.psqlAsync(db, session + '\n' + sql);
+        if (result.status !== 0) {
+          failures.push(label + ' — ' + result.err.split('\n')[0]);
+          console.log(failures.at(-1));
+          continue;
+        }
+        const ceiling = label.startsWith('MTD') || label === 'Monthly trend' ? 2000 : 5000;
+        if (result.ms > ceiling) failures.push(`${label} — ${result.ms} ms exceeds ${ceiling} ms`);
         const data = JSON.parse(result.out);
         assert.ok(data.rows.length > 0);
         for (const period of data.periods ?? []) {
@@ -286,8 +325,11 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
           });
         }
         assert.ok(commits > before, 'At least one serial replacement committed during ' + label);
-        console.log(label, JSON.stringify({ wall_ms: result.ms, overlapping_commits: commits - before }));
+        console.log(label, JSON.stringify({ wall_ms: result.ms, overlapping_commits: commits - before,
+          db_ms: plan['Execution Time'], temp_blocks_written: plan.Plan['Temp Written Blocks'],
+          shared_blocks_read: plan.Plan['Shared Read Blocks'] }));
       }
+      assert.deepEqual(failures, []);
     } finally {
       stop = true;
       await ingestion;

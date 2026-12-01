@@ -1,6 +1,42 @@
 # EI R8 Sales analytical performance receipt
 
-**Retain the SQL-only correction and hold general deployment pending controlled production acceptance.** The typed projection improved several long-window calls, but YTD and rolling-12 product still exceeded their targets and ingestion became slower. The earlier SQL optimization pass started at `9d8642ad26ad8d5288409c1bc2ab38e273acc001`.
+## 1 December server completion continuation
+
+**Hold production deployment.** The new exact SQL candidate passed the functional suite but missed annual latency in the bounded benchmark. It is under [candidates](candidates/20261201173500_ei_sales_bounded_analytics.sql). Both prior applied migration files retain their original bytes and versions.
+
+The Territory reader builds typed SKU and godown lookup hashes and keeps compact status and period membership keys on a single set of expanded facts. Each comparison is aggregated separately from the disjoint source segments, with exact DISTINCT counts. This removes the repeated materialization of overlapping windows and bounds the largest sort to a single period. The aggregate keeps the existing reconciliations, current KYC, output schema, canonical source, RPC grants and ingestion. No persistent data copy was added.
+
+### PostgreSQL 17.4 measurements
+
+The fixture has 439,288 parents, 83,930 dead tuples and 197,166 entries across 110,415 rolling-year parents. One service-role worker replaced a 303-parent day serially while each read ran. The authenticated deadline was 8 s. The temporary file limit was 96 MiB per backend. Normal test work memory was 16 MiB. The historical SQL retained its original function-scoped 16/32 MiB settings. Each cell is client wall seconds / temporary blocks written by a separate `EXPLAIN ANALYZE (BUFFERS)` execution of the same request. PostgreSQL reports cumulative writes in 8 KiB blocks. This can exceed the backend's simultaneous on-disk limit as temporary files are recycled.
+
+| Shape | Historical failed SQL | Candidate, 16 MiB | Candidate, 4 MiB |
+|---|---:|---:|---:|
+| MTD all | 0.416 / 0 | 0.470 / 0 | 0.386 / 417 |
+| MTD product | 0.724 / 0 | 0.767 / 0 | 0.655 / 406 |
+| MTD selling godown | 0.363 / 0 | 0.464 / 0 | 0.385 / 403 |
+| YTD product | temp limit | 5.230 / 4,354 | 4.546 / 11,524 |
+| YTD selling godown | temp limit | 4.483 / 4,328 | 4.070 / 11,498 |
+| YTD all | 3.792 / 10,400 | 3.809 / 4,361 | 3.449 / 7,946 |
+| Rolling product | temp limit | 4.814 / 12,389 | 5.415 / 14,621 |
+| Rolling selling godown | temp limit | 5.489 / 12,359 | timeout |
+| Rolling all | 4.173 / 10,463 | 4.495 / 8,767 | 3.772 / 10,987 |
+| Monthly trend | 0.449 / 0 | 0.559 / 0 | 0.472 / 0 |
+
+At 16 MiB, all ten candidate requests returned with zero reconciliation residuals wherever reconciliation is part of the response. YTD all temporary writes fell 58%, from 10,400 to 4,361 blocks. Rolling all fell 16%, from 10,463 to 8,767. The historical SQL exceeded the cap in four grouped annual probes. The candidate stayed within it at 16 MiB, but YTD product and rolling selling godown missed 5 s. At 24 MiB, rolling product, selling godown and all completed in 4.620 s, 4.713 s and 3.788 s with 5,144, 5,113 and 5,144 blocks written. All ten requests returned, but YTD product still took 5.138 s. The 4 MiB run had an annual product ceiling miss and a rolling selling-godown timeout. Local workloads and I/O model production cardinality rather than the exact production alias and KYC distributions, hardware or free storage. The benchmark also reports shared blocks read. For example, the 16 MiB YTD product and rolling product plans read 4,369 and 1,688 shared blocks respectively.
+
+The full PostgreSQL acceptance suite passed 43/43. The functional fixture verifies complete JSON parity, signed and null data, high fanout with 500 entries on one parent, overlapping comparisons, filtering, export, current KYC edits, permission negatives, and exact replay and rollback of the historical migration pair. Both historical migration bodies were exercised exclusively in the fixture.
+
+### Sequence and recovery
+
+1. Production is already on `20261201162349_ei_sales_analytical_performance_acceptance_rollback.sql`, which follows `20261201161941_ei_sales_analytical_performance.sql`. Keep them as immutable history. The new SQL stays outside the migration queue.
+2. Resolve the remaining annual latency and constrained-memory failure. Require the complete PostgreSQL 17.4 acceptance run and validate host temporary-storage headroom before assigning a new production migration ID. Capture the actual four pre-deploy function definitions with their settings, owners and ACLs.
+3. For a separately staffed production canary, compare nine genuine authenticated Territory requests and the History trend at the 30 November anchor against the recorded baseline. Require zero reconciliation residuals, preserved coverage and access boundaries, and the owner-agreed 2/5/5/2 second ceilings. Check ordinary ingestion overlap and absence of SQLSTATE 57014 and 53100.
+4. For an authorized rollback, restore the four captured definitions in a new corrective transaction and remove the three private mapping views after the functions are restored. Verify owners, ACLs, reconciliation and authenticated RPC access. Record the actual corrective migration ID.
+
+## Historical isolated evaluation before the failed production canary
+
+The following section records the earlier SQL-only and typed projection comparison. The production failure and rollback are recorded below it.
 
 ## Findings and correction
 

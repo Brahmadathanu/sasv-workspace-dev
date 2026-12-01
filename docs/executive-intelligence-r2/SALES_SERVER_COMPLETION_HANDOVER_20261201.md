@@ -1,5 +1,9 @@
 # Sales server completion — controlling handover, 1 December 2026 IST
 
+## Latest engineering result
+
+The [updated acceptance receipt](SALES_ANALYTICAL_PERFORMANCE_RECEIPT_20261201.md) records the PostgreSQL 17.4 candidate, exact migration replay and measured storage reduction. The candidate remains outside the migration queue because the annual latency and constrained-memory gates remain open. The execution and production controls below still apply.
+
 ## Priority and state
 Owner explicitly directed server completion as the next target. Products and remaining Sales visual refinements are deferred until server acceptance. Repository Brahmadathanu/sasv-workspace-dev; production Supabase qhmoqtxpeasamtlxaoak, PostgreSQL 17.4. PR #563 merged at 57eb0d08aea295713e5aa375c91607aebb1d6eb9, approved client head 4d02303e43d6ac4dfda0cd0720148390592f269f. EI regression #39, WP10 #298 and PEC #448 passed. Actual Netlify publication and installed PWA acceptance not verified. Existing MTD remains operational. No Electron release, old Sales Viewer retirement or wider access rollout.
 
