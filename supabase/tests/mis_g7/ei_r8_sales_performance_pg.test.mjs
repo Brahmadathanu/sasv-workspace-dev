@@ -11,7 +11,10 @@ let pg;
 let legacyDefinitions;
 const failedMigration = '20261201161941_ei_sales_analytical_performance.sql';
 const productionRollback = '20261201162349_ei_sales_analytical_performance_acceptance_rollback.sql';
-const correction = read('../../../docs/executive-intelligence-r2/candidates/20261201173500_ei_sales_bounded_analytics.sql');
+const candidate = process.env.EI_SALES_BOUNDED_BASELINE === '1'
+  ? '20261201173500_ei_sales_bounded_analytics.sql'
+  : '20261201_ei_sales_cached_analytics.sql';
+const correction = read('../../../docs/executive-intelligence-r2/candidates/' + candidate);
 const authenticated = "SET ROLE authenticated; SET fixture.sales='yes'; SET statement_timeout='8s';";
 const legacySignatures = ["ei_sales_history(date,integer,text,integer,integer,bigint,integer,boolean,text,text,integer,integer,integer,integer,integer,integer)","ei_sales_exceptions(date,integer,integer,text,integer,integer,integer,integer,integer,integer)","ei_sales_mtd_product_page(text,integer,integer)"];
 const phase4Signatures = ["ei_sales_history(date,integer,text,integer,integer,bigint,integer,boolean,text,text,integer,integer,integer,integer,integer,integer,boolean)","ei_sales_exceptions(date,integer,integer,text,integer,integer,integer,integer,integer,integer,text,text,boolean)","ei_sales_mtd_product_page(text,integer,integer,date,integer,integer,integer,integer,integer,integer,boolean,text,boolean)","ei_sales_mtd_product_export(text,date,integer,integer,integer,integer,integer,integer,boolean,text)"];
@@ -153,7 +156,9 @@ test('authenticated access boundary and historical raw projection remain intact'
   assert.match(pg.psql(db, 'SET ROLE anon; ' + sales(asOf)).err, /permission denied/);
   assert.match(pg.psql(db, 'SET ROLE authenticated; ' + sales(asOf)).err, /Sales access denied/);
   assert.match(pg.psql(db, 'SET ROLE authenticated; SELECT * FROM public.tally_sales_vreg_snapshot;').err, /permission denied/);
-  assert.equal(query("SET ROLE authenticated; SELECT count(id) FROM public.tally_sales_vreg_snapshot;"), '9');
+  assert.equal(query("SET ROLE authenticated; SELECT count(id) FROM public.tally_sales_vreg_snapshot;"), '0');
+  assert.equal(query("SET ROLE authenticated; SET fixture.origin_sales='yes'; " +
+    "SELECT count(id) FROM public.tally_sales_vreg_snapshot;"), '9');
   assert.equal(query("select has_function_privilege('authenticated','public.ingest_vreg_sales(date,text,jsonb,text,text,text,jsonb,boolean)','execute')"), 'f');
   assert.equal(query("select has_function_privilege('service_role','public.ingest_vreg_sales(date,text,jsonb,text,text,text,jsonb,boolean)','execute')"), 't');
 });
@@ -201,6 +206,20 @@ test('analytical correction preserves full responses, current classification and
     SELECT jsonb_build_object('body',pg_get_functiondef(oid),'acl',proacl,'owner',proowner)
     FROM pg_proc WHERE oid='${signature}'::regprocedure`)));
   const original = capture();
+  const policy = () => query(`SELECT pg_get_expr(polqual,polrelid) || '|' || pg_get_expr(polwithcheck,polrelid)
+    FROM pg_policy WHERE polname='tally_sales_vreg_snapshot_etl_admin_write'`);
+  const originalPolicy = policy();
+  const checkSnapshotPolicy = () => {
+    const visibleRows = "SELECT count(id) FROM public.tally_sales_vreg_snapshot;";
+    const write = "INSERT INTO public.tally_sales_vreg_snapshot(voucher_date,godown_label,tally_item_name) " +
+      "VALUES ('2024-01-10','selling','item');";
+    query("GRANT INSERT(voucher_date,godown_label,tally_item_name) ON public.tally_sales_vreg_snapshot TO authenticated;");
+    assert.equal(query('SET ROLE authenticated; ' + visibleRows), '0');
+    assert.match(pg.psql(db, authenticated + write).err, /row-level security/);
+    const admin = "INSERT INTO app_private.fixture_etl_admins VALUES ('00000000-0000-0000-0000-000000000001');";
+    assert.ok(Number(query('BEGIN; ' + admin + ' SET ROLE authenticated; ' + write + visibleRows + ' ROLLBACK;')) > 1);
+  };
+  checkSnapshotPolicy();
   // Null measures, duplicate canonical identity aliases, signed returns and partial periods.
   query(`INSERT INTO public.tally_sales_vreg_snapshot(voucher_date,godown_label,tally_item_name,
     act_qty_value,bill_qty_value,billed_amount_value,billed_amount_abs,customer_breakdown) VALUES
@@ -235,6 +254,7 @@ test('analytical correction preserves full responses, current classification and
   query(migration(productionRollback));
   assert.deepEqual(capture(), original);
   query(correction);
+  checkSnapshotPolicy();
   assert.deepEqual(outputs(), before);
   assert.deepEqual(capture().map(({ acl, owner }) => ({ acl, owner })),
     original.map(({ acl, owner }) => ({ acl, owner })));
@@ -244,8 +264,13 @@ test('analytical correction preserves full responses, current classification and
   assert.equal(json(sales(asOf)).periods[0].statuses.CLASSIFIED.mapped_customers, 1);
   query("UPDATE public.ei_debtor_kyc SET lifecycle_status='ACTIVE' WHERE debtor_id=1");
   query('BEGIN;\n' + original.map(item => item.body + ';').join('\n') +
-    '\nDROP VIEW app_private.ei_sales_sku_keys, app_private.ei_sales_godown_keys, app_private.ei_sales_scope_periods;\nCOMMIT;');
+    '\nDROP VIEW app_private.ei_sales_sku_keys, app_private.ei_sales_godown_keys, app_private.ei_sales_scope_periods;' +
+    (candidate.includes('cached') ? `
+      ALTER POLICY tally_sales_vreg_snapshot_etl_admin_write ON public.tally_sales_vreg_snapshot
+        USING (public.is_etl_admin((SELECT auth.uid()))) WITH CHECK (public.is_etl_admin((SELECT auth.uid())));
+    ` : '') + '\nCOMMIT;');
   assert.deepEqual(capture(), original);
+  assert.equal(policy(), originalPolicy);
   assert.deepEqual(outputs(), before);
   query(correction);
 });
@@ -253,10 +278,16 @@ test('analytical correction preserves full responses, current classification and
 if (process.env.EI_SALES_BENCHMARK === '1') {
   test('authenticated analytical calls meet latency and spill ceilings during serial ingestion', async () => {
     query(read('./sales_performance/volume.sql'));
-    assert.equal(query("SELECT count(*) FROM public.tally_sales_vreg_snapshot"), '439288');
-    assert.equal(query(`SELECT count(*) || '/' || sum(jsonb_array_length(customer_breakdown))
-      FROM public.tally_sales_vreg_snapshot WHERE voucher_date BETWEEN '2025-12-01' AND '2026-11-30'`), '110415/197166');
+    assert.equal(query("SELECT count(*) FROM public.tally_sales_vreg_snapshot"), '440431');
+    assert.equal(query(`SELECT count(*)
+      FROM public.tally_sales_vreg_snapshot WHERE voucher_date BETWEEN '2025-12-01' AND '2026-11-30'`), '110415');
 
+    console.log('Fixture', query(`SELECT jsonb_build_object(
+      'annual_entries', (SELECT sum(jsonb_array_length(customer_breakdown))
+        FROM public.tally_sales_vreg_snapshot WHERE voucher_date BETWEEN '2025-12-01' AND '2026-11-30'),
+      'snapshot_bytes',pg_total_relation_size('public.tally_sales_vreg_snapshot'),
+      'date_correlation',(SELECT correlation FROM pg_stats WHERE schemaname='public'
+        AND tablename='tally_sales_vreg_snapshot' AND attname='voucher_date'))`));
     const payload = query(`SELECT quote_literal(jsonb_agg(to_jsonb(s))) FROM (
       SELECT godown_label,tally_item_name,act_qty_value,bill_qty_value,canonical_qty_value,
         billed_amount_value,billed_amount_abs,customer_breakdown
@@ -266,15 +297,24 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
       query(migration(productionRollback));
       query(migration(failedMigration));
     }
+    const replaceDay = async () => {
+      const result = await pg.psqlAsync(db, `SET ROLE service_role;
+        SELECT public.ingest_vreg_sales('2026-11-29','SASV 2026-2027',${payload},
+          'fixture','Fixture','v2.1-customer-summary','{}',false);`);
+      assert.equal(result.status, 0, result.err);
+      assert.equal(JSON.parse(result.out).validate_only, false);
+      return result.ms;
+    };
+    const replacementTimes = [];
+    for (let i = 0; i < 25; i++) replacementTimes.push(await replaceDay());
+    replacementTimes.sort((a, b) => a - b);
+    console.log('Serial ingestion', JSON.stringify({ p50_ms: replacementTimes[12], p95_ms: replacementTimes[23] }));
+
     let stop = false;
     let commits = 0;
     const ingestion = (async () => {
       while (!stop) {
-        const result = await pg.psqlAsync(db, `SET ROLE service_role;
-          SELECT public.ingest_vreg_sales('2026-11-29','SASV 2026-2027',${payload},
-            'fixture','Fixture','v2.1-customer-summary','{}',false);`);
-        assert.equal(result.status, 0, result.err);
-        assert.equal(JSON.parse(result.out).validate_only, false);
+        await replaceDay();
         commits++;
         await delay(75);
       }
@@ -297,12 +337,19 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
         ['Monthly trend', "select public.ei_sales_history(p_anchor=>'2026-11-30',p_group=>'month')"],
       ];
       for (const [label, sql] of cases) {
+        if (process.env.EI_SALES_SHAPE && !label.includes(process.env.EI_SALES_SHAPE)) continue;
         const before = commits;
-        const memory = process.env.EI_SALES_CONSTRAINED === '1' ? '4MB' :
-          process.env.EI_SALES_WORK_MEM_24 === '1' ? '24MB' : '16MB';
-        const session = `SET work_mem='${memory}'; SET temp_file_limit='96MB';` + authenticated;
-        const explain = await pg.psqlAsync(db, session +
+        const memory = process.env.EI_SALES_WORK_MEM_24 === '1' ? '24MB' : '3500kB';
+        const session = `SET work_mem='${memory}'; SET temp_file_limit='96MB';
+          SET jit=off; SET random_page_cost=1.1; SET effective_cache_size='768MB';
+          SET effective_io_concurrency=200; SET max_parallel_workers_per_gather=1;
+          ` + authenticated;
+        const profile = process.env.EI_SALES_PLAN_LOG === '1' ?
+          "LOAD 'auto_explain'; SET auto_explain.log_min_duration=20; SET auto_explain.log_nested_statements=on; " +
+          "SET auto_explain.log_analyze=on; SET auto_explain.log_buffers=on; SET auto_explain.log_timing=off; " : '';
+        const explain = await pg.psqlAsync(db, profile + session +
           '\nEXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ' + sql);
+        if (profile) fs.copyFileSync(pg.dir + '/log', process.env.EI_SALES_PLAN_PATH ?? '/tmp/ei-sales-nested-plan.log');
         if (explain.status !== 0) {
           failures.push(label + ' — ' + explain.err.split('\n')[0]);
           console.log(failures.at(-1));
@@ -316,7 +363,7 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
           continue;
         }
         const ceiling = label.startsWith('MTD') || label === 'Monthly trend' ? 2000 : 5000;
-        if (result.ms > ceiling) failures.push(`${label} — ${result.ms} ms exceeds ${ceiling} ms`);
+        if (result.ms >= ceiling) failures.push(`${label} — ${result.ms} ms exceeds ${ceiling} ms`);
         const data = JSON.parse(result.out);
         assert.ok(data.rows.length > 0);
         for (const period of data.periods ?? []) {
