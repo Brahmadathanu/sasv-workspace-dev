@@ -23,10 +23,19 @@ CREATE TABLE costing_retention.retention_policy (
  time_zone text NOT NULL DEFAULT 'Asia/Kolkata' CHECK (time_zone='Asia/Kolkata'),
  max_runs_per_tick integer NOT NULL DEFAULT 1 CHECK (max_runs_per_tick BETWEEN 1 AND 5),
  step_batch_rows integer NOT NULL DEFAULT 20000 CHECK (step_batch_rows BETWEEN 1 AND 200000),
- purge_enabled boolean NOT NULL DEFAULT false,      -- master switch: nothing is deleted unless an owner sets this true
+ purge_enabled boolean NOT NULL DEFAULT false,
+ pilot_run_id bigint REFERENCES costing.costing_refresh_run(id) ON DELETE RESTRICT,
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 INSERT INTO costing_retention.retention_policy(first_authoritative_month,window_previous_months) VALUES ('2026-11-01',3);
+CREATE TABLE costing_retention.consumer_hold (
+ refresh_run_id bigint NOT NULL REFERENCES costing.costing_refresh_run(id) ON DELETE RESTRICT,
+ consumer text NOT NULL CHECK (btrim(consumer) <> ''),
+ reason text NOT NULL CHECK (btrim(reason) <> ''),
+ held_by text NOT NULL DEFAULT session_user,
+ held_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY (refresh_run_id,consumer)
+);
 CREATE TABLE costing_retention.retention_month_release (   -- explicit owner release of an unapproved month that would otherwise be a HOLD
  period_start date PRIMARY KEY CHECK (period_start=date_trunc('month',period_start)::date),
  reason text NOT NULL CHECK (length(btrim(reason))>=10), released_by text NOT NULL, released_at timestamptz NOT NULL DEFAULT clock_timestamp()
@@ -51,6 +60,25 @@ REVOKE ALL ON ALL TABLES IN SCHEMA costing_retention FROM PUBLIC,anon,authentica
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA costing_retention FROM PUBLIC,anon,authenticated,service_role;
 ALTER TABLE costing_retention.purge_allowlist ENABLE ROW LEVEL SECURITY;
 
+-- Require every FK column among the leading key columns. Included, partial,
+-- expression and unfinished indexes cannot establish this coverage.
+CREATE FUNCTION costing_retention.fn_fk_index_covers(p_relation oid,p_columns smallint[])
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ SELECT EXISTS (
+   SELECT 1
+   FROM pg_index i JOIN pg_class idx ON idx.oid=i.indexrelid
+   JOIN pg_am am ON am.oid=idx.relam
+   WHERE i.indrelid=p_relation AND i.indisvalid AND i.indisready AND i.indislive
+     AND i.indpred IS NULL AND am.amname='btree' AND i.indnkeyatts>=cardinality(p_columns)
+     AND ARRAY(SELECT k FROM unnest(i.indkey) WITH ORDINALITY x(k,n)
+               WHERE n<=cardinality(p_columns) ORDER BY k)
+       = ARRAY(SELECT k FROM unnest(p_columns) x(k) ORDER BY k)
+ ) $$;
+
+INSERT INTO costing_retention.purge_allowlist(table_schema,table_name,run_column,classification,note,reviewed_by) VALUES
+ ('costing_retention','retention_policy','pilot_run_id','PERMANENT','Owner-controlled pilot selection','R4 engine migration'),
+ ('costing_retention','consumer_hold','refresh_run_id','PERMANENT','Unresolved consumer holds','R4 engine migration');
+
 -- Catalog inventory of every relation directly linked to a run header by a single-column FK (+ multi-column = drift).
 CREATE FUNCTION costing_retention.fn_run_linked_inventory()
 RETURNS TABLE(table_schema text,table_name text,run_column text,fk_name text,fk_columns int,classification text,
@@ -58,7 +86,7 @@ RETURNS TABLE(table_schema text,table_name text,run_column text,fk_name text,fk_
 LANGUAGE sql STABLE SET search_path=pg_catalog,costing_retention AS $$
  SELECT n.nspname::text,c.relname::text,coalesce(a.attname::text,'<multi>'),con.conname::text,array_length(con.conkey,1),
    coalesce(al.classification,'UNCLASSIFIED'),
-   EXISTS(SELECT 1 FROM pg_index i WHERE i.indrelid=c.oid AND i.indisvalid AND i.indkey[0]=con.conkey[1]),
+   costing_retention.fn_fk_index_covers(c.oid,con.conkey),
    pg_total_relation_size(c.oid),
    EXISTS(SELECT 1 FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal AND t.tgenabled<>'D'),
    NOT EXISTS(SELECT 1 FROM pg_constraint pk WHERE pk.contype='p' AND pk.conrelid=c.oid)
@@ -102,7 +130,7 @@ BEGIN
    JOIN costing_retention.purge_allowlist pal ON pal.table_schema=pn.nspname AND pal.table_name=pc.relname AND pal.classification IN ('SNAPSHOT_PURGEABLE','CACHE_PURGEABLE')
    JOIN costing_retention.purge_allowlist cal ON cal.table_schema=cn.nspname AND cal.table_name=cc.relname
    WHERE k.contype='f' AND k.confrelid<>'costing.costing_refresh_run'::regclass
-     AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid=cc.oid AND i.indisvalid AND i.indkey[0]=k.conkey[1])
+     AND NOT costing_retention.fn_fk_index_covers(cc.oid,k.conkey)
      AND cal.index_waiver_reason IS NULL AND pg_total_relation_size(cc.oid)>8*1024*1024;
  -- legacy acceptance->snapshot FKs (R2C) must be gone
  RETURN QUERY SELECT 'R2C_NOT_APPLIED',cn.nspname||'.'||cc.relname||'.'||k.conname FROM pg_constraint k JOIN pg_class cc ON cc.oid=k.conrelid
@@ -181,6 +209,8 @@ BEGIN
  SELECT * INTO l FROM costing.costing_run_retention_ledger WHERE refresh_run_id=p_run;
  SELECT * INTO r FROM costing.costing_refresh_run WHERE id=p_run;
  IF l.refresh_run_id IS NULL OR r.id IS NULL THEN RETURN QUERY SELECT 'RUN_NOT_FOUND',p_run::text; RETURN; END IF;
+ RETURN QUERY SELECT 'UNRESOLVED_CONSUMER',h.consumer||': '||h.reason
+   FROM costing_retention.consumer_hold h WHERE h.refresh_run_id=p_run;
  IF l.detail_state='DETAILS_PURGED' THEN RETURN QUERY SELECT 'ALREADY_PURGED',p_run::text; END IF;
  IF r.overall_status IN ('QUEUED','RUNNING') THEN RETURN QUERY SELECT 'RUN_NOT_TERMINAL',r.overall_status; END IF;
  -- Pointer-derived verdicts (pricing authority, retained final, designated-without-final, displayed-in-window) are evaluated only
@@ -192,12 +222,11 @@ BEGIN
  v_ws:=costing_retention.fn_window_start();
  IF costing_retention.fn_is_active_pricing_authority(p_run)
   THEN RETURN QUERY SELECT 'ACTIVE_PRICING_AUTHORITY','approved run in use for pricing (latest approved period, or authoritative-month cutover still pending)'; END IF;
+ IF r.period_start>=v_first AND v_appr IS NULL
+    AND NOT EXISTS(SELECT 1 FROM costing_retention.retention_month_release rel WHERE rel.period_start=r.period_start)
+  THEN RETURN QUERY SELECT 'MONTH_WITHOUT_FINAL_APPROVAL',r.period_start::text; END IF;
  -- final approved run of a retained authoritative month is kept; earlier approvals/references are removable only once that final run exists
  IF v_appr=p_run AND r.period_start>=v_ws THEN RETURN QUERY SELECT 'RETAINED_FINAL_APPROVED',p_run::text; END IF;
- IF v_appr IS DISTINCT FROM p_run AND r.period_start>=v_first AND v_appr IS NULL
-    AND NOT EXISTS(SELECT 1 FROM costing_retention.retention_month_release rel WHERE rel.period_start=r.period_start)
-    AND EXISTS(SELECT 1 FROM costing.costing_run_designation d WHERE d.refresh_run_id=p_run)
-  THEN RETURN QUERY SELECT 'DESIGNATED_NO_FINAL_SELECTION','earlier approvals/references are kept until the month has a final approved run'; END IF;
  -- the displayed (non-approved) run of a month inside the retention window is protected; before the first authoritative month
  -- (development-era data) or beyond the window an unapproved displayed draft may go, leaving an explicit "no current run" (R3).
  IF v_disp=p_run AND v_appr IS DISTINCT FROM p_run AND r.period_start>=v_ws
@@ -308,12 +337,17 @@ BEGIN
  -- serialise with approval / lock / supersession of the same period (same key as public.rpc_costing_approve_run) and other purges
  PERFORM pg_advisory_xact_lock(hashtextextended('cost-period-governance:'||r.period_start::text,0));
  PERFORM pg_advisory_xact_lock(hashtextextended('costing-retention-purge:'||p_run::text,0));
+ LOCK TABLE costing_retention.retention_policy, costing_retention.consumer_hold,
+   costing_retention.purge_allowlist IN SHARE MODE;
  SELECT * INTO l FROM costing.costing_run_retention_ledger WHERE refresh_run_id=p_run FOR UPDATE;
  FOR b IN SELECT * FROM costing_retention.fn_purge_run_blockers(p_run) WHERE NOT (blocker='ALREADY_PURGED') LOOP
   -- a run already PURGE_IN_PROGRESS keeps being blocked only by hard blockers; none of them is state-based
   RAISE EXCEPTION 'PURGE_BLOCKED run %: % (%)',p_run,b.blocker,b.detail USING errcode='P0001';
  END LOOP;
  IF l.detail_state='DETAILS_PURGED' THEN RETURN jsonb_build_object('run',p_run,'done',true,'already_purged',true); END IF;
+ IF NOT EXISTS (SELECT 1 FROM costing_retention.retention_policy pol
+                WHERE pol.purge_enabled OR pol.pilot_run_id=p_run)
+ THEN RAISE EXCEPTION 'PURGE_DISABLED_FOR_RUN %',p_run; END IF;
  IF l.detail_state NOT IN ('PURGE_IN_PROGRESS','DETAILS_UNVERIFIED','DETAILS_AVAILABLE','DETAILS_INCOMPLETE') THEN RAISE EXCEPTION 'PURGE_BAD_STATE %',l.detail_state; END IF;
  IF l.detail_state<>'PURGE_IN_PROGRESS' THEN UPDATE costing.costing_run_retention_ledger SET detail_state='PURGE_IN_PROGRESS',retention_decision='ELIGIBLE',last_blocker=NULL WHERE refresh_run_id=p_run; END IF;
  v_rcpt:=coalesce((SELECT s.purge_receipt_id FROM costing_retention.purge_step_receipt s WHERE s.refresh_run_id=p_run ORDER BY s.id LIMIT 1),gen_random_uuid());
@@ -346,7 +380,7 @@ BEGIN
    removed_row_counts=v_removed,verification_digest=v_digest,retention_reason='Verified zero residual detail; governance and run identity preserved' WHERE refresh_run_id=p_run;
  RETURN jsonb_build_object('run',p_run,'done',true,'total_deleted',v_total,'removed',v_removed,'receipt',v_rcpt,'verification_digest',v_digest);
 END $$;
-REVOKE ALL ON FUNCTION costing_retention.fn_today_ist(),costing_retention.fn_run_linked_inventory(),costing_retention.fn_purge_structural_blockers(),costing_retention.fn_purge_order(),
+REVOKE ALL ON FUNCTION costing_retention.fn_fk_index_covers(oid,smallint[]),costing_retention.fn_today_ist(),costing_retention.fn_run_linked_inventory(),costing_retention.fn_purge_structural_blockers(),costing_retention.fn_purge_order(),
  costing_retention.fn_purge_run_specific_blockers(bigint),costing_retention.fn_purge_run_blockers(bigint),costing_retention.fn_purge_run_preview(bigint),costing_retention.purge_run_step(bigint,integer)
  FROM PUBLIC,anon,authenticated,service_role;
 DO $$ BEGIN

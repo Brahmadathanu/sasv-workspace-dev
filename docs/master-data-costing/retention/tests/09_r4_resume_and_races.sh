@@ -38,3 +38,6 @@ out="$($Q -c "SELECT costing_retention.purge_run_step(170)" 2>&1)"; echo "$out" 
 [ "$($Q -c "SELECT count(*) FROM costing.marketing_signed_billed_sales_evidence_snapshot WHERE refresh_run_id=170")" = 5 ] || fail "newly approved run lost rows"
 $Q -c "DELETE FROM costing.costing_run_designation WHERE reason='approved after the stale preview was taken'" >/dev/null
 echo "PASS stale-preview-recomputed-at-execution"
+
+# R5 must prove its initial disabled posture independently of the R4 fixture.
+$Q -c "UPDATE costing_retention.retention_policy SET purge_enabled=false" >/dev/null

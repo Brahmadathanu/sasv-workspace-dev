@@ -3,6 +3,8 @@
 ## Authority and scope
 Issue #539, draft PR #491, branch `docs/costing-closure-storage-retention-handover-20261120`; production Supabase project qhmoqtxpeasamtlxaoak. Owner is final approval authority. Retention programme OPEN; separate from formal WP00–WP12 closure. Do not reopen completed work or unrelated eAushadhi (#538) / V1 security residual. Owner requests bulk execution, minimal checkpoints, conserve Claude weekly credits; use ChatGPT connected tools and GitHub Actions first. Escalate only real blockers. No merge without explicit owner approval; no unsafe production deletion, approval promotion, permissions bypass or unrelated changes.
 
+The [1 December engineering checkpoint](LIVE_DEPLOYMENT_CHECKPOINT_2026-11-26.md#1-december-2026-engineering-checkpoint) records the latest test, catalog and rollout evidence. The execution queue below describes the 26 November starting point.
+
 ## Settled policy
 November 2026 first authoritative month. Remove pre-Nov development-era heavyweight snapshots, including Sep/Oct approvals after active pricing authority is safely transferred. No run-87 archive prerequisite. Keep permanent run identities, acceptance/approval evidence and compact retention receipts, never artificial residual snapshot fragments. Current month plus preceding three calendar months maximum; completed retained months final approved details only; promptly remove eligible drafts/superseded runs; missing final approval or active consumer = HOLD. Do not silently promote November draft or fallback. Keep essential promotional viability; Scheme Comparison retirement requires separate dependency-aware implementation. No new architectural approval required for development/testing.
 

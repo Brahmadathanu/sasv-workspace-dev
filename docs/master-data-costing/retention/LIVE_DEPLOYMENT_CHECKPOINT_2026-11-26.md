@@ -2,6 +2,31 @@
 
 Supersedes all earlier no-production-deployment statements. Draft PR #491, issue #539. Tested code checkpoint dcbb97122482c239f223a13310cbecc87a3f1221; all eight PR workflows green including PG17 retention run 45803809401. Earlier full engineering code b6571e2c, CI 45795140687, PG17 23/23, client 26/26. Live PostgreSQL 17.4.
 
+
+## 1 December 2026 engineering checkpoint
+
+Local PostgreSQL 17.4 replayed the retained governance, availability, purge and planner suite. The separate live-definition rehearsal installed 20 reader patches in an isolated synthetic database using read-only catalog captures. Production still has zero installed reader receipts. The reader release and authentic owner UI capture are outstanding.
+
+### Read-only production evidence
+
+- 130 ledger rows, 120 pre-November. At the check no run was queued or running. Run 122 and active pricing run 143 remain held pending authoritative approval and legitimate pricing cutover. November has no final approval in the controlling checkpoint. Completed authoritative months without approval or explicit release now block direct execution as well as planning.
+- All 66 current direct FK rows match the proposed live allowlist by relation and column. Its only additional relation is the R4 receipt table that installation creates. The R4 engine also classifies its new policy and consumer-hold records as permanent. Three existing CASCADE constraints still block purge: SKU QC allocation to product QC allocation, QC method workload to product workload, and pricing bridge profit to pricing bridge. Resolve writer compatibility before any constraint change. Two out-of-FK tables, `default_volume_cap_log` and `route_step_load_provenance_snapshot`, have run ID columns but no run-header FK. Their rows remain outside deletion scope pending consumer and provenance review.
+- Zero governance source findings, zero post-baseline capture events. R2C now requires an INSERT or UPDATE evidence event in addition to source parity and valid permanent FKs. The owner must provide an authentic acceptance event and verify its evidence before cutover. The three original legacy FKs stay in place until then.
+- The public Scheme Comparison view has one dependent view, `public.v_costing_pricing_sku_status_diagnosis`, with seven column dependencies. The R7 candidate moves the existing invoker view into the private retention schema so the dependency and the underlying permissions stay attached to the same object. Live API roles lack USAGE on that schema. The public diagnosis view, selected-scheme viability and stage-03 writers remain available through their established paths. Release and check the client and confirm the retention schema is excluded from PostgREST before R7.
+
+### Storage and recovery
+
+| Relation | Rows pre-Nov excluding approved runs 122 and 143 | Total allocated GiB | Proportional allocation GiB |
+|---|---:|---:|---:|
+| Cost sheet line traceability | 1,319,414 | 3.79 | 3.13 |
+| Regional sales evidence | 5,452,705 | 3.37 | 2.80 |
+| Signed/billed sales evidence | 5,561,954 | 2.95 | 2.46 |
+| Monthly cost sheet lines | 1,319,414 | 1.40 | 1.16 |
+
+The 9.55 GiB total scales whole-relation bytes (heap, TOAST and indexes) by historical row share. It includes candidates still subject to protection and consumer checks. It is a footprint estimate, with zero bytes of physical reclamation established. Page density, row-size skew, TOAST and existing bloat make those bytes unsuitable as a maintenance guarantee. Measure reusable and physically returned bytes after the pilot, then evaluate rewrite locks, headroom, WAL and replica impact separately.
+
+The engine installs disabled. A governed manual pilot requires the owner's explicit run ID in `retention_policy.pilot_run_id`. New unresolved consumers can hold a run with an owner-written `costing_retention.consumer_hold` row. Before a step the executor serializes with period governance, locks the run ledger and rechecks policy, allowlist, consumer holds and FK coverage. A failed transaction rolls back its rows and receipt together. After committed partial deletion, pause by clearing the pilot run and disabling automation. Once the blocker is resolved, resume the same run and receipt. Restoring committed deletions requires the separately verified recovery source. Moving the retired view back to `public` restores that API with the original OID and ACL.
+
 ## Applied migrations (independently re-queried from production migration history)
 | Version | Name |
 |---|---|

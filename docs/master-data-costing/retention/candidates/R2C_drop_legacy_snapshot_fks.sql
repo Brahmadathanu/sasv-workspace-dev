@@ -23,6 +23,9 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='a_governance_evidence_prepare' AND tgrelid='costing.regional_marketing_evidence_acceptance'::regclass AND tgenabled='O')
   OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='a_governance_evidence_prepare' AND tgrelid='costing.sales_allocation_quantity_driver_acceptance'::regclass AND tgenabled='O')
  THEN RAISE EXCEPTION 'R2C requires enabled R2B capture triggers'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM costing.governance_evidence_event
+                 WHERE event_kind IN ('INSERT','UPDATE'))
+ THEN RAISE EXCEPTION 'R2C requires post-baseline governance capture evidence'; END IF;
  IF EXISTS (SELECT 1 FROM costing_retention.fn_acceptance_source_findings() WHERE severity='BLOCKER')
  THEN RAISE EXCEPTION 'R2C source parity failure (%)',(SELECT count(*) FROM costing_retention.fn_acceptance_source_findings() WHERE severity='BLOCKER'); END IF;
  IF EXISTS (SELECT 1 FROM costing.regional_marketing_evidence_acceptance a JOIN costing.governance_evidence_event e ON e.id=a.governance_event_id
@@ -38,8 +41,8 @@ BEGIN
  THEN RAISE EXCEPTION 'R2C consumer audit: function(s) join acceptance rows to snapshot ids; review PREFLIGHT_02_r2c.sql output'; END IF;
  IF EXISTS (SELECT 1 FROM pg_depend d JOIN pg_rewrite r ON r.oid=d.objid JOIN pg_class v ON v.oid=r.ev_class
     JOIN pg_attribute att ON att.attrelid=d.refobjid AND att.attnum=d.refobjsubid
-   WHERE d.refobjid IN ('costing.regional_marketing_evidence_acceptance'::regclass,'costing.sales_allocation_quantity_driver_acceptance'::regclass)
-     AND att.attname IN ('source_snapshot_id','regional_basis_snapshot_id','regional_marketing_snapshot_id') AND v.relkind='v')
+   WHERE d.classid='pg_rewrite'::regclass AND d.refclassid='pg_class'::regclass AND d.refobjid IN ('costing.regional_marketing_evidence_acceptance'::regclass,'costing.sales_allocation_quantity_driver_acceptance'::regclass)
+     AND att.attname IN ('source_snapshot_id','regional_basis_snapshot_id','regional_marketing_snapshot_id') AND v.relkind IN ('v','m'))
  THEN RAISE EXCEPTION 'R2C consumer audit: a view references an acceptance snapshot-id column'; END IF;
 END $$;
 ALTER TABLE costing.regional_marketing_evidence_acceptance DROP CONSTRAINT regional_marketing_evidence_a_regional_marketing_snapshot__fkey;

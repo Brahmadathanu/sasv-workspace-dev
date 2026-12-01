@@ -71,6 +71,31 @@ DO $$ DECLARE b text; BEGIN
  ASSERT NOT EXISTS (SELECT 1 FROM costing_retention.fn_purge_run_blockers(87)),'run 87 (undesignated September draft, month closed) is eligible: '||coalesce((SELECT string_agg(blocker,',') FROM costing_retention.fn_purge_run_blockers(87)),'');
  ASSERT NOT EXISTS (SELECT 1 FROM costing_retention.fn_purge_run_blockers(148)),'run 148 October draft eligible by technical rules';
 END $$;
+DO $$ BEGIN
+ PERFORM t.fails('SELECT costing_retention.purge_run_step(87)','PURGE_DISABLED_FOR_RUN');
+END $$;
+UPDATE costing_retention.retention_policy SET pilot_run_id=87;
+INSERT INTO costing_retention.consumer_hold(refresh_run_id,consumer,reason)
+ VALUES (87,'fixture consumer','Pending reader acceptance');
+DO $$ BEGIN
+ PERFORM t.fails('SELECT costing_retention.purge_run_step(87)','UNRESOLVED_CONSUMER');
+ PERFORM t.fails('SELECT costing_retention.purge_run_step(148)','PURGE_DISABLED_FOR_RUN');
+END $$;
+DELETE FROM costing_retention.consumer_hold WHERE refresh_run_id=87;
+-- Subsequent synthetic cases exercise the executor across multiple runs.
+UPDATE costing_retention.retention_policy SET purge_enabled=true,pilot_run_id=NULL;
+CREATE TABLE t.index_probe(a integer,b integer);
+CREATE INDEX ON t.index_probe(a) INCLUDE (b);
+CREATE INDEX ON t.index_probe(a,b) WHERE b IS NOT NULL;
+DO $$ BEGIN
+ ASSERT NOT costing_retention.fn_fk_index_covers('t.index_probe'::regclass,'{1,2}'),
+   'included and partial indexes do not prove full FK coverage';
+END $$;
+CREATE INDEX ON t.index_probe(b,a);
+DO $$ BEGIN
+ ASSERT costing_retention.fn_fk_index_covers('t.index_probe'::regclass,'{1,2}'),
+   'all leading equality keys cover the FK in either order';
+END $$;
 -- 4. preview (read only) and authority model
 DO $$ DECLARE n int; BEGIN
  SELECT count(*) INTO n FROM costing_retention.fn_purge_run_preview(87);

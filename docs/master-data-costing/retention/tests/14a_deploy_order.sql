@@ -6,6 +6,19 @@
 \i ../candidates/R2B_governance_evidence_capture.sql
 \i ../candidates/R3_run_detail_availability.sql
 \i ../candidates/R3B_exact_run_read_guards_and_verification.sql
+\set ON_ERROR_STOP off
+\i ../candidates/R2C_drop_legacy_snapshot_fks.sql
+\set ON_ERROR_STOP on
+DO $$ BEGIN
+ ASSERT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='sales_allocation_quantity_driver_accept_source_snapshot_id_fkey'),
+ 'baseline-only evidence must leave the legacy FK installed';
+END $$;
+SET ROLE authenticated;
+SELECT t.as_user('00000000-0000-0000-0000-000000000001');
+\o /dev/null
+SELECT costing.rpc_accept_sales_allocation_quantity_driver_review(122,3,'fixture post-baseline evidence');
+\o
+RESET ROLE;
 \i ../candidates/R2C_drop_legacy_snapshot_fks.sql
 \i ../candidates/R4_guarded_purge.sql
 -- R4 is installed WITHOUT the planner: the planner is not an R4 dependency, and R4 alone cannot select candidates
@@ -19,7 +32,7 @@ END $$;
 \set ON_ERROR_STOP off
 \i ../candidates/R4_PROPOSED_ALLOWLIST_SEED.sql
 \set ON_ERROR_STOP on
-DO $$ BEGIN ASSERT (SELECT count(*) FROM costing_retention.purge_allowlist)=0,'seed without a reviewer wrote nothing'; END $$;
+DO $$ BEGIN ASSERT (SELECT count(*) FROM costing_retention.purge_allowlist WHERE reviewed_by<>'R4 engine migration')=0,'seed without a reviewer wrote nothing'; END $$;
 SELECT set_config('costing_retention.seed_reviewed_by','fixture reviewer',false);
 \i ../candidates/R4_PROPOSED_ALLOWLIST_SEED.sql
 DO $$ BEGIN
@@ -35,6 +48,7 @@ CREATE TABLE costing_retention.test_clock(fixed_today date NOT NULL); INSERT INT
 DO $$ DECLARE j jsonb; BEGIN
  PERFORM t.fails($q$SELECT costing_retention.purge_run_step(122)$q$,'ACTIVE_PRICING_AUTHORITY');     -- Sep approved: still pricing authority
  PERFORM t.fails($q$SELECT costing_retention.purge_run_step(153)$q$,'PURGE_BLOCKED');                  -- November protected
+ UPDATE costing_retention.retention_policy SET pilot_run_id=87;
  LOOP j:=costing_retention.purge_run_step(87,2); EXIT WHEN (j->>'done')::boolean; END LOOP;
  ASSERT (SELECT detail_state FROM costing.costing_run_retention_ledger WHERE refresh_run_id=87)='DETAILS_PURGED','pilot run purged with R4 only';
 END $$;
