@@ -1,5 +1,14 @@
 # R8 Sales Performance server receipt and deployment runbook
 
+## Production deployment receipt — 30 November 2026; closure 1 December 2026
+
+Owner explicitly authorized targeted deployment. All three exact reviewed SQL migrations applied successfully and independently verified in the production ledger: 20261130160802 sales_vreg_company_replay, 20261130160810 ei_sales_territory, 20261130160821 ei_sales_phase4. Original ingestion entries 20261130105645 and 20261130110146 were not replayed. Repository filenames and regression references aligned at d11de05f946d51c08a4f321e5cd4bfd107040142; hosted PostgreSQL CI run 46458630881 (#61) passed. Recovery definitions and ACLs saved at 73b768ffc8db035538b3ec8636c93de1e3b52ac1 in recovery/SALES_PHASE4_PRE_DEPLOY_20261130.sql.
+
+Live bounded management-connection Territory smoke, 25 November: 348 eligible parents, signed INR 640245.62, absolute INR 649298.20, actual 7519, billed 6898; all four residuals zero. Signed partitions: CLASSIFIED 211425.46, CLASSIFICATION_MISSING 268218.75, KYC_INCOMPLETE 159984.05, IDENTITY_UNMAPPED 617.36. Parent attribution 100%; absolute mapped 99.90%, classified 33.15%. Catalogue confirms anon cannot execute reporting endpoints and authenticated cannot execute ingestion or select raw customer JSON. No parallel RPC overloads observed.
+
+Production permission inventory: five module users with both Sales and Finance; nineteen without module/Sales/Finance; no Sales-only or Finance-only assignments. Do not change staff permissions for testing. Genuine browser/PostgREST signed-in smoke and production request latency remain release gates, to be performed in the consolidated client assignment with owner-authorized existing sign-in. Isolated PG17.4 role tests and concurrent-load gate passed; do not represent them as live browser acceptance. Server migration merge can proceed; no PWA/Electron release or Sales Viewer retirement authorized by this receipt. No paid staging, historical ETL mutation, Tally extraction or cron changes. Pre-existing access-governance replay ID mismatch remains outside scope.
+
+
 ## Delivery and live reconciliation
 
 The source branch adds Territory and completes Phase 4 S-1/S-3/S-4/S-6/S-7. It uses the installed KYC lifecycle, canonical aliases and effective current classification. No customer sales fact, Territory mapping table, new index, parser change, Tally action, cron change, backfill mutation, release or production schema write is part of this delivery.
