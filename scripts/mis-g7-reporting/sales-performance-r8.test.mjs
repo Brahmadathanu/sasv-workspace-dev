@@ -14,6 +14,8 @@ import { launchBrowser, openDashboard, startServer, calls } from "../mis-c1/mis-
 const root = new URL("../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8").replace(/\r\n/g, "\n");
 const MIGRATION = read("supabase/migrations/20261126102211_executive_intelligence_r3_r4_reporting_parity.sql");
+// Final installed signatures: the Phase 4 and Territory migrations replace history, exceptions and the product page and add territory and export.
+const MIGRATION_FINAL = MIGRATION + read("supabase/migrations/20261130160810_ei_sales_territory.sql") + read("supabase/migrations/20261130160821_ei_sales_phase4.sql");
 
 // ---------------------------------------------------------------------------------------------------------------- pure model
 test("views: six, in two groups, in the approved order, with legacy routes mapped", () => {
@@ -42,14 +44,17 @@ test("routes: #sales/<view>, legacy aliases, sections, unknown values and the le
 });
 test("filter scope: a set filter a view cannot honour is disclosed, never silently dropped", () => {
   const all = { anchor: true, region: true, godown: true, hier: true, active: true, item: true };
-  assert.deepEqual(salesFilterDisclosure("summary", all), []);
+  assert.deepEqual(salesFilterDisclosure("summary", all), ["Region", "Godown", "Product hierarchy", "Active SKUs only", "Product or SKU"], "Summary is a headline view: only the as-of date applies, and detailed filtering lives in Products, History, Territory and Exceptions");
+  assert.deepEqual(SALES_FILTER_SUPPORT.summary, ["anchor"]);
   assert.deepEqual(salesFilterDisclosure("history", all), []);
   assert.deepEqual(salesFilterDisclosure("territory", all), []);
   assert.deepEqual(salesFilterDisclosure("exceptions", all), ["Active SKUs only", "Product or SKU"]);
   assert.deepEqual(salesFilterDisclosure("health", all), ["Region", "Godown", "Product hierarchy", "Active SKUs only", "Product or SKU"]);
-  assert.deepEqual(salesFilterDisclosure("products", all), ["As-of date", "Region", "Godown", "Product hierarchy", "Active SKUs only", "Product or SKU"]);
+  assert.deepEqual(salesFilterDisclosure("products", all), ["Product or SKU"], "the product contract takes anchor, region, godown, hierarchy and active-only, not a product or SKU");
   assert.deepEqual(salesFilterDisclosure("products", {}), []);
-  assert.deepEqual(SALES_FILTER_SUPPORT.products, [], "the product contract accepts search only");
+  assert.deepEqual(salesFilterDisclosure("history", { assigned: true, exc: true }), ["Assigned classification", "Eligibility or activity"]);
+  assert.deepEqual(salesFilterDisclosure("territory", { assigned: true, exc: true }), ["Eligibility or activity"]);
+  assert.deepEqual(SALES_FILTER_SUPPORT.products, ["anchor", "region", "godown", "hier", "active"]);
 });
 test("grouping vs layout: p_group is derived in one place and is always an installed grouping", () => {
   const installed = new Set(HISTORY_GROUPS.map((g) => g.value));
@@ -110,10 +115,10 @@ test("static: Sales code keeps its isolation, contracts and CSV protection", () 
   const js = read("public/shared/js/executive-mis-dashboard.js");
   const sales = js.slice(js.indexOf("// Sales Performance (R3)"), js.indexOf("// Management Alerts (R4 initial"));
   assert.ok(sales.length > 10000);
-  assert.doesNotMatch(sales, /ei_management_alerts|mv_mis_executive_summary|v_mis_|get_mis_|ei_debtor|kyc/i, "no executive or KYC contract in the sales path");
+  assert.doesNotMatch(sales, /ei_management_alerts|mv_mis_executive_summary|v_mis_|get_mis_|ei_debtor|ei_kyc|kyc_(save|register|lookup)/i, "no executive or KYC contract in the sales path");
   assert.doesNotMatch(sales, /\.insert\(|\.upsert\(|\.update\(|\.delete\(/);
   const rpcs = [...sales.matchAll(/\["(ei_[a-z_]+)"/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(rpcs)].sort(), ["ei_facility_sales_scope", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_refresh_status", "ei_sales_window_totals"]);
+  assert.deepEqual([...new Set(rpcs)].sort(), ["ei_facility_sales_scope", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_mtd_product_export", "ei_sales_refresh_status", "ei_sales_territory"]);
   assert.doesNotMatch(sales, /overflow:\s*visible/, "no unclipped chart styling in the sales script");
   assert.doesNotMatch(sales, /\.focus\(\)[^\n]*salesAnchor|querySelector\("select,input"\)/, "opening the filter sheet never focuses a date input");
   assert.match(sales, /buildPageCsv/);
@@ -126,6 +131,7 @@ const skip = process.env.MIS_C1_SKIP_BROWSER === "1";
 const chromium = skip ? null : launchBrowser();
 const srv = chromium ? await startServer() : null;
 const browser = chromium ? await chromium.launch() : null;
+const TERRITORY_GROUPS_COUNT = 15;
 const SK = skip || !browser ? "browser unavailable" : false;
 test.after(async () => { await browser?.close(); srv?.server.close(); });
 const open = (o = {}) => openDashboard(browser, srv.base, { lens: "sales", noWait: true, ...o });
@@ -151,16 +157,17 @@ const setMonths = (page, vals, extra = "") => page.evaluate(([v, ex]) => {
 
 test("contract signatures: every sales request sends only parameters of the installed functions", async () => {
   const params = (name) => {
-    const m = MIGRATION.match(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(([^)]*)\\)`, "g")).at(-1).match(/\(([^)]*)\)/)[1];
+    const m = MIGRATION_FINAL.match(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(([^)]*)\\)`, "g")).at(-1).match(/\(([^)]*)\)/)[1];
     return m.split(",").map((x) => x.trim().split(/\s+/)[0]).filter(Boolean);
   };
-  const expected = { ei_sales_comparison: params("ei_sales_comparison"), ei_sales_window_totals: params("ei_sales_window_totals"), ei_sales_history: params("ei_sales_history"), ei_sales_exceptions: params("ei_sales_exceptions"), ei_sales_coverage: params("ei_sales_coverage"), ei_facility_sales_scope: params("ei_facility_sales_scope") };
+  const expected = { ei_sales_comparison: params("ei_sales_comparison"), ei_sales_history: params("ei_sales_history"), ei_sales_exceptions: params("ei_sales_exceptions"), ei_sales_coverage: params("ei_sales_coverage"), ei_facility_sales_scope: params("ei_facility_sales_scope"), ei_sales_territory: params("ei_sales_territory"), ei_sales_mtd_product_page: params("ei_sales_mtd_product_page"), ei_sales_mtd_product_export: params("ei_sales_mtd_product_export") };
   assert.ok(expected.ei_sales_history.includes("p_group") && expected.ei_sales_comparison.includes("p_subgroup"));
   if (!browser) return;
   const { page } = await open();
-  await page.waitForSelector("#salesCmp .ei-metric");
+  await page.waitForSelector("#salesSumDash .sd-sum");
   for (const v of ["history", "territory", "exceptions", "health"]) { await go(page, v); await page.waitForTimeout(250); }
   await page.click('[data-sx-sec="facility"]'); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_facility_sales_scope"));
+  await go(page, "products"); await page.waitForSelector(".sales-table"); await page.click("#salesExportBtn"); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_sales_mtd_product_export"));
   const all = await calls(page);
   for (const [name, ps] of Object.entries(expected)) {
     const sent = all.filter((c) => c.name === name);
@@ -168,7 +175,7 @@ test("contract signatures: every sales request sends only parameters of the inst
     for (const c of sent) assert.deepEqual(Object.keys(c.args).filter((k) => !ps.includes(k)), [], `${name} sends only installed parameters`);
   }
   const salesNames = [...new Set(all.map((c) => c.name).filter((n) => /sales/.test(n)))].sort();
-  assert.deepEqual(salesNames, ["ei_facility_sales_scope", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_refresh_status", "ei_sales_window_totals"], "no new or versioned sales contract name");
+  assert.deepEqual(salesNames, ["ei_facility_sales_scope", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_mtd_product_export", "ei_sales_mtd_product_page", "ei_sales_refresh_status", "ei_sales_territory", "v_ei_sales_mtd_summary"], "no new or versioned sales contract name");
 });
 
 test("navigation, wide: segmented control in two groups, arrow keys move focus, Enter activates, hash and history follow", { skip: SK }, async () => {
@@ -236,9 +243,8 @@ test("routes: legacy and deep links land on the right view, and unknown ones fal
 });
 test("state: view, filters, search and sort survive switching views and lenses", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page);
+  await ready(page); await go(page, "history");
   await page.click("#salesFilterToggle"); await page.selectOption("#salesRegion", "1"); await page.click("#salesFilterDone");
-  await go(page, "history");
   await page.waitForSelector("#salesHistSearch");
   await page.fill("#salesHistSearch", "item"); await page.waitForFunction(() => window.__mis.calls.at(-1)?.args?.p_search === "item");
   await page.click("#salesSortBtn"); await page.check('input[name="salesSort"][value="value_asc"]');
@@ -254,28 +260,30 @@ test("state: view, filters, search and sort survive switching views and lenses",
   assert.equal(await page.evaluate(() => location.hash), "#sales/history");
   assert.match(await page.textContent("#salesScope"), /Region: Inside Kerala/);
 });
-test("scope disclosure: Products ignores filters and says so; the contract is not filtered in the browser", { skip: SK }, async () => {
+test("scope disclosure: Products honours the contract's filters; a filter no view can honour is disclosed, never simulated", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page);
+  await ready(page); await go(page, "history");
   await page.click("#salesFilterToggle"); await page.selectOption("#salesRegion", "1"); await page.click("#salesFilterDone");
   await go(page, "products"); await page.waitForSelector(".sales-table td, .ei-rc");
-  assert.match(await page.textContent("#salesScope"), /Whole business/);
-  assert.match(await page.textContent("#salesNotice"), /Region.*cannot be applied here, so this view shows whole-business figures/);
-  assert.equal(await page.$("#salesFilterToggle"), null, "no filter control on a view that cannot honour one");
-  assert.deepEqual(Object.keys(await lastArgs(page, "ei_sales_mtd_product_page")).sort(), ["p_limit", "p_offset", "p_search"]);
+  assert.match(await page.textContent("#salesScope"), /Month to date · as of/);
+  assert.doesNotMatch(await page.textContent("#salesNotice"), /Region/, "Products honours region");
+  assert.ok(await page.$("#salesFilterToggle"), "Products carries the shared filter control");
+  assert.deepEqual(Object.keys(await lastArgs(page, "ei_sales_mtd_product_page")).sort(), ["p_active_only", "p_anchor", "p_category", "p_godown", "p_group_id", "p_limit", "p_offset", "p_region", "p_search", "p_sort", "p_subcategory", "p_subgroup"]);
+  assert.equal((await lastArgs(page, "ei_sales_mtd_product_page")).p_region, 1);
   await go(page, "health");
   assert.match(await page.textContent("#salesNotice"), /Region.*cannot be applied here/);
   await go(page, "exceptions");
   assert.doesNotMatch(await page.textContent("#salesNotice"), /Region/, "Exceptions honours region");
-  await page.click("#salesFilterToggle"); await page.check("#salesActive").catch(() => {});
+  await page.click("#salesFilterToggle");
   assert.equal(await page.$("#salesActive"), null, "Active SKUs only is not offered where the contract cannot honour it");
+  assert.ok(await page.$("#salesExcElig") && await page.$("#salesExcAct"), "eligibility and activity filters are offered");
   await go(page, "summary");
-  assert.equal(await page.textContent("#salesNotice").then((t) => t.trim()), "");
+  assert.match(await page.textContent("#salesNotice"), /^\s*(Region.*)?$/s);
 });
 test("filter sheet: opening it never focuses a date input; the title takes focus and Escape restores the toggle", { skip: SK }, async () => {
   for (const width of [1440, 390]) {
     const { page } = await open({ width, height: 800 });
-    await ready(page);
+    await ready(page); await go(page, "history");
     await page.click("#salesFilterToggle");
     assert.equal(await page.evaluate(() => document.activeElement.id), width === 390 ? "salesFilterTitle" : "salesFilterFields", `${width}px: focus lands on the sheet, never the first input`);
     assert.notEqual(await page.evaluate(() => document.activeElement.type), "date");
@@ -283,29 +291,6 @@ test("filter sheet: opening it never focuses a date input; the title takes focus
     await page.keyboard.press("Escape");
     assert.equal(await page.evaluate(() => document.activeElement.id), "salesFilterToggle");
   }
-});
-test("Summary: three Finance-style position cards, every measure reachable in Details, missing is not zero", { skip: SK }, async () => {
-  const { page } = await open({ width: 1440 });
-  await ready(page); await page.waitForSelector("#salesPos .ei-metric");
-  const cards = await page.$$eval("#salesPos .ei-metric", (c) => c.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
-  assert.equal(cards.length, 3);
-  assert.match(cards[0], /Month to date.*₹1,13,24,986\.78/);
-  assert.match(cards[1], /Previous month, same days.*Month on month .*14\.61%/);
-  assert.match(cards[2], /Previous year, same days.*Unavailable.*not zero/);
-  assert.doesNotMatch(cards[2], /₹0|0%/);
-  assert.equal(await page.$("#salesCmp table"), null, "the nine-column comparison table is gone");
-  await page.click('[data-sx-detail="cmp:0"]');
-  const dlg = await page.textContent("#eiRecBody");
-  for (const k of ["Net actual packages", "Net billed packages", "ASP per actual package", "ASP per billed package", "Observed days", "Coverage", "Return rows"]) assert.match(dlg, new RegExp(k), k);
-  await page.keyboard.press("Escape");
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-sx-detail")), "cmp:0", "focus returns to Details");
-  const win = await page.textContent("#salesWin");
-  assert.match(win, /Trailing complete months/); assert.match(win, /Unavailable/);
-  await page.click('#salesWin [data-sx-rowdet]');
-  const wd = await page.textContent("#eiRecBody");
-  for (const k of ["Source-reported amount", "Net actual packages", "Net billed packages", "ASP per actual package"]) assert.match(wd, new RegExp(k), k);
-  assert.ok((await page.textContent("#salesView")).includes("Basis and definitions"));
-  assert.equal(await page.$$eval("#salesView .ei-basis", (e) => e.length), 1, "one Basis drawer per view");
 });
 test("Products: whole-business position cards keep every measure, product table keeps every column", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
@@ -391,47 +376,91 @@ test("History: grouping and layout are separate controls and send installed p_gr
 });
 const setSortValue = async (page, value) => { await page.click("#salesSortBtn"); await page.check(`input[name="salesSort"][value="${value}"]`); };
 
-test("Territory: region and selling-godown ranking on the installed history contract, region-to-godown drill, no share or growth", { skip: SK }, async () => {
+test("Territory: canonical ei_sales_territory, server growth and contribution, nulls and signs preserved, cascading filters", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page); await go(page, "territory"); await page.waitForSelector('[data-terr-drill]');
-  const a = await lastArgs(page, "ei_sales_history");
-  assert.equal(a.p_group, "region"); assert.equal(a.p_months, 3);
+  await ready(page); await go(page, "territory"); await page.waitForSelector("#salesTerrResults tbody tr");
+  const first = await lastArgs(page, "ei_sales_territory");
+  assert.deepEqual([first.p_group, first.p_period, first.p_include_dimensions, first.p_export, first.p_limit, first.p_offset], ["region", "mtd", true, false, 50, 0]);
+  assert.deepEqual(first.p_filters, {});
   const text = (await page.textContent("#salesView")).replace(/\s+/g, " ");
-  assert.match(text, /Selling godown.*not the godown a customer is assigned to/);
-  assert.match(text, /State, District, Area and Debtor Type need customer-level sales attribution/);
-  assert.match(text, /never used to allocate sales/);
-  assert.deepEqual(await page.$$eval("#salesTerrResults th", (h) => h.map((x) => x.textContent.trim()).filter((t) => /share|growth|%/i.test(t))), [], "no share or growth column: nothing is computed in the browser");
-  assert.equal(await page.$$eval("#salesTerrResults td", (c) => c.filter((x) => /%/.test(x.textContent)).length), 0);
-  assert.equal(await page.$("#salesHier-category") === null || true, true);
-  assert.deepEqual(await page.$$eval("#salesTerrDim option", (o) => o.map((x) => x.textContent)), ["Region", "Selling godown"]);
-  assert.equal(await page.$("#salesTerrDim option[value=state], #salesTerrDim option[value=district]"), null, "no non-functional geographic selectors");
-  await page.click('[data-terr-drill]');
-  await page.waitForFunction(() => { const a = window.__mis.calls.at(-1).args; return a.p_group === "godown" && a.p_region !== null; });
-  assert.match(await page.textContent("#salesScope"), /Region: /);
-  assert.equal(await page.$eval("#salesTerrDim", (e) => e.value), "godown");
-  await page.click('[data-sx-clear="region"]');
-  await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_region === null);
-  await page.selectOption("#salesTerrMonths", "6"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_months === 6);
-  await page.click("#salesFilterToggle"); await page.selectOption("#salesHier-category", "1"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_category === 1);
+  assert.match(text, /current valid active KYC/); assert.match(text, /Selling geography is where the sale was billed|Selling.*billed/);
+  assert.match(text, /Current 01 Nov 2026 to 25 Nov 2026.*Preceding 01 Oct 2026 to 25 Oct 2026.*Year ago 01 Nov 2025 to 25 Nov 2025/);
+  const rows = await page.$$eval("#salesTerrResults tbody tr", (r) => r.map((x) => [...x.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim())));
+  assert.match(rows[0][0], /Inside Kerala/); assert.match(rows[0][1], /₹1,20,000\.00/); assert.equal(rows[0][2], "60%"); assert.match(rows[0][3], /\+20%/); assert.match(rows[0][4], /No observations/);
+  assert.match(rows[1][3], /Growth not available.*-₹|Growth not available/, "a negative baseline has no growth");
+  assert.match(rows[1][3], /Change ₹85,000\.00/); assert.match(rows[1][4], /\+14\.3%/);
+  assert.match(rows[2][0], /Unresolved region.*Not resolved to a group/); assert.match(rows[2][4], /No observations/);
+  assert.deepEqual(await page.$$eval("#salesTerrGroup option", (o) => o.length), TERRITORY_GROUPS_COUNT);
+  // Cascade: Region -> assigned Godown -> State -> District (needs State, narrowed by Godown) -> Area; Debtor type independent.
+  await page.click("#salesFilterToggle");
+  assert.equal(await page.isDisabled("#salesAssigned-district"), true); assert.equal(await page.isDisabled("#salesAssigned-area"), true);
+  await page.selectOption("#salesAssigned-region", "1");
+  assert.deepEqual(await page.$$eval("#salesAssigned-assigned_godown option", (o) => o.map((x) => x.textContent)), ["Any godown (assigned)", "Kozhikode godown", "Kochi godown"]);
+  assert.deepEqual(await page.$$eval("#salesAssigned-state option", (o) => o.map((x) => x.textContent)), ["Any state / ut", "Kerala"]);
+  await page.selectOption("#salesAssigned-state", "1");
+  assert.deepEqual(await page.$$eval("#salesAssigned-district option", (o) => o.map((x) => x.textContent)), ["Any district", "Kozhikode", "Ernakulam"]);
+  await page.selectOption("#salesAssigned-assigned_godown", "10");
+  assert.deepEqual(await page.$$eval("#salesAssigned-district option", (o) => o.map((x) => x.textContent)), ["Any district", "Kozhikode"], "narrowed by the godown's coverage edges");
+  await page.selectOption("#salesAssigned-district", "20"); await page.selectOption("#salesAssigned-area", "30"); await page.selectOption("#salesAssigned-debtor_type", "40");
+  await page.waitForFunction(() => { const f = window.__mis.calls.filter((c) => c.name === "ei_sales_territory").at(-1).args.p_filters; return f.area === 30 && f.debtor_type === 40; });
+  assert.deepEqual((await lastArgs(page, "ei_sales_territory")).p_filters, { region: 1, assigned_godown: 10, state: 1, district: 20, area: 30, debtor_type: 40 });
+  assert.equal((await lastArgs(page, "ei_sales_territory")).p_include_dimensions, false, "lookups are requested once per session");
+  await page.selectOption("#salesAssigned-region", "2");
+  assert.deepEqual((await lastArgs(page, "ei_sales_territory")).p_filters, { region: 2, debtor_type: 40 }, "a parent change clears only its dependents; Debtor type is independent");
+  await page.selectOption("#salesRegion", "1");
+  assert.equal((await lastArgs(page, "ei_sales_territory")).p_filters.selling_region, 1, "selling geography is a separate filter");
+  await page.click("#salesFilterDone");
+  assert.match(await page.textContent("#salesScope"), /Region: Outside Kerala/); assert.match(await page.textContent("#salesScope"), /Debtor type: Dealer/);
+  // Period: custom needs both dates; nothing is requested until then.
+  const n = (await calls(page, "ei_sales_territory")).length;
+  await page.selectOption("#salesTerrPeriod", "custom");
+  assert.match(await page.textContent("#salesTerrResults"), /Choose a start and an end date/);
+  assert.equal((await calls(page, "ei_sales_territory")).length, n);
+  await page.fill("#salesTerrFrom", "2026-11-01"); await page.fill("#salesTerrTo", "2026-11-10");
+  await page.waitForFunction(() => { const a = window.__mis.calls.filter((c) => c.name === "ei_sales_territory").at(-1).args; return a.p_from === "2026-11-01" && a.p_to === "2026-11-10" && a.p_period === "custom"; });
+  await page.selectOption("#salesTerrGroup", "state"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "state");
+  await page.click("#salesSortBtn"); await page.check('input[name="salesSort"][value="value_asc"]');
+  await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_sort === "value_asc");
+  await page.fill("#salesTerrSearch", "kerala"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_search === "kerala");
+  // Attribution coverage and every partition are one tap away, with the server's reconciliation.
+  await page.click(".sx-attr > summary");
+  const attr = (await page.textContent(".sx-attr")).replace(/\s+/g, " ");
+  for (const k of ["Absolute sales classified ?33\\.15%", "Classified", "Classification missing", "KYC incomplete", "Customer not mapped", "Reconciled exactly"]) assert.match(attr, new RegExp(k), k);
 });
-test("export: loaded rows only, explicit scope, formula injection neutralised, never described as complete", { skip: SK }, async () => {
+test("export: complete server-side export with context, order and formula protection; the cap and failures are reported", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page); await setMonths(page, [1e6, 2e6], "inject"); await go(page, "territory");
-  await page.waitForSelector("#salesExportBtn");
-  assert.match(await page.getAttribute("#salesExportBtn", "aria-label"), /loaded rows/i);
+  await ready(page);
+  await go(page, "territory"); await page.waitForSelector("#salesExportBtn");
+  assert.match(await page.getAttribute("#salesExportBtn", "aria-label"), /all matching rows/i);
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#salesExportBtn")]);
   const csv = fs.readFileSync(await dl.path(), "utf8");
-  assert.match(csv, /sales by territory/); assert.match(csv, /rows loaded|loaded/i); assert.match(csv, /'=1\+1/, "a leading = is neutralised");
-  assert.doesNotMatch(csv, /\n=1\+1/);
-  const status = await page.textContent("#salesExportStatus");
-  assert.match(status, /^Exported (all \d+ rows that match|the \d+ rows loaded so far)/);
+  const ex = (await calls(page, "ei_sales_territory")).at(-1).args;
+  assert.equal(ex.p_export, true); assert.equal(ex.p_group, "region"); assert.equal(ex.p_sort, "value_desc");
+  assert.match(csv, /COMPLETE FILTERED EXPORT: 3 rows of 3 matching; scope ALL_FILTERED; row cap 20000/); assert.match(csv, /group region/); assert.match(csv, /classification basis current valid active KYC/);
+  assert.match(csv, /Sales value \(signed\),Absolute sales value,Actual packages/); assert.match(csv, /Growth vs preceding %/);
+  assert.match(csv, /Outside Kerala,2,.*,Not available/, "a null growth is exported as not available, never blank or zero");
+  assert.match(await page.textContent("#salesExportStatus"), /^Exported all 3 rows that match the current scope/);
+  // LIMIT_EXCEEDED: no file, an explicit instruction to narrow
+  await page.evaluate(() => { window.__mis.handlers.ei_sales_territory = (a) => ({ data: { anchor: "2026-11-25", group: "region", total: 25000, has_more: false, export_scope: a.p_export ? "LIMIT_EXCEEDED" : "CURRENT_PAGE", rows: [], periods: [] }, error: null }); });
+  let downloaded = false; page.on("download", () => { downloaded = true; });
+  await page.click("#salesExportBtn"); await page.waitForFunction(() => /More than 20,000 rows match/.test(document.querySelector("#salesExportStatus")?.textContent || ""));
+  assert.equal(downloaded, false);
+  // Denied and timeout
+  await page.evaluate(() => { window.__mis.handlers.ei_sales_territory = () => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }); });
+  await page.click("#salesExportBtn"); await page.waitForFunction(() => /longer than the server allows/.test(document.querySelector("#salesExportStatus")?.textContent || ""));
+  // History: whole filtered set in one request, scope stated
   await go(page, "history"); await page.waitForSelector("#salesExportBtn");
-  await page.evaluate(() => { window.__mis.handlers.ei_sales_history = (a) => ({ data: { anchor: "2026-11-24", start_date: "2025-12-01", total: 120, limit: 50, offset: 0, rows: Array.from({ length: 50 }, (_, i) => ({ dimension_id: String(i), dimension_name: "N" + i, month: "2026-11-01", sales_value: 10, billed_packages: 1, coverage: "OBSERVED_NOT_CERTIFIED" })) }, error: null }); });
-  await page.selectOption("#salesHistDim", "product");
-  await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
+  await page.selectOption("#salesHistDim", "product"); await page.waitForSelector("#salesHistResults tbody tr");
   const [d2] = await Promise.all([page.waitForEvent("download"), page.click("#salesExportBtn")]);
-  assert.match(fs.readFileSync(await d2.path(), "utf8"), /50 of 120|50.*120/);
-  assert.match(await page.textContent("#salesExportStatus"), /Exported the 50 rows loaded so far, out of 120\. The other rows are not in this file/);
+  const hcsv = fs.readFileSync(await d2.path(), "utf8");
+  assert.equal((await calls(page, "ei_sales_history")).at(-1).args.p_export, true);
+  assert.match(hcsv, /COMPLETE FILTERED EXPORT: 60 rows of 60 matching/); assert.equal(hcsv.trim().split(/\r?\n/).length, 62, "scope line, header and every row");
+  assert.match(await page.textContent("#salesExportStatus"), /Exported all 60 rows/);
+  // Products
+  await go(page, "products"); await page.waitForSelector(".sales-table td, .ei-rc"); await page.click("#salesExportBtn");
+  await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_sales_mtd_product_export"));
+  const pa = (await calls(page, "ei_sales_mtd_product_export")).at(-1).args;
+  assert.deepEqual(Object.keys(pa).sort(), ["p_active_only", "p_anchor", "p_category", "p_godown", "p_group_id", "p_region", "p_search", "p_sort", "p_subcategory", "p_subgroup"], "no paging or export flag on the export contract");
 });
 test("Exceptions: Finance list pattern, secondary measures in Details, search and export", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
@@ -449,7 +478,7 @@ test("Data Health: facility is lazy, every diagnostic is kept, no green complete
   await ready(page); await go(page, "health"); await page.waitForSelector("#salesCov .ei-table"); await page.waitForSelector("#salesRefresh .ei-dl");
   assert.equal(await count(page, "ei_facility_sales_scope"), 0, "facility is not requested until its section is opened");
   assert.equal(await page.getAttribute('[data-sx-sec="facility"]', "aria-expanded"), "false");
-  assert.deepEqual(await page.$$eval("[data-sx-sec]", (b) => b.map((x) => x.getAttribute("data-sx-sec"))), ["refresh", "coverage", "facility"]);
+  assert.deepEqual(await page.$$eval("[data-sx-sec]", (b) => b.map((x) => x.getAttribute("data-sx-sec"))), ["attribution", "refresh", "coverage", "facility"]);
   const status = (await page.textContent("#salesHealthStatus")).replace(/\s+/g, " ");
   assert.match(status, /Data through 24 Nov 2026/); assert.match(status, /import coverage not independently verified/); assert.doesNotMatch(status, /healthy|complete\b(?! not)|all good|OK\b/i);
   const refresh = (await page.textContent("#salesRefresh")).replace(/\s+/g, " ");
@@ -483,7 +512,7 @@ test("layout: no horizontal page overflow and one vertical scroll region for eve
 });
 test("touch: narrow list sheet and controls are at least 40px, cards replace tables on phones and open the details dialog", { skip: SK }, async () => {
   const { page } = await open({ width: 390, height: 800 });
-  await ready(page); await page.waitForSelector("#salesPos .ei-metric");
+  await ready(page); await go(page, "products"); await page.waitForSelector("#salesPos .ei-metric");
   for (const sel of ["#salesNavBtn", "#salesFilterToggle"]) assert.ok((await page.$eval(sel, (e) => e.getBoundingClientRect().height)) >= 39.5, sel);
   await go(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-rc-btn");
   assert.equal(await page.$("#salesExcResults table"), null, "cards, not a table, on phones");

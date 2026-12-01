@@ -13,7 +13,7 @@ const init = (caps) => new Function(`window.__mis = window.__mis || {}; window._
 const shot = async (page, name, width) => page.screenshot({ path: path.join(out, `${name}-${width}.png`) });
 for (const width of [320, 390, 768, 1440]) {
   const open = (caps, lens, wait = true) => openDashboard(browser, srv.base, { width, height: width < 700 ? 800 : 900, lens, noWait: !wait, init: init(caps) });
-  for (const [caps, lens, ready, name] of [["view-only", "overview", ".ei-overview .kpi-card", "role-view-only"], ["sales", "sales", "#salesCmp .ei-metric", "role-sales-only"], ["kyc", "finance", 'button:has-text("Open Debtor KYC")', "role-kyc-only"], ["module-only", "overview", "#statusArea", "role-module-only"]]) {
+  for (const [caps, lens, ready, name] of [["view-only", "overview", ".ei-overview .kpi-card", "role-view-only"], ["sales", "sales", "#salesSumDash .sd-sum", "role-sales-only"], ["kyc", "finance", 'button:has-text("Open Debtor KYC")', "role-kyc-only"], ["module-only", "overview", "#statusArea", "role-module-only"]]) {
     const { page, context } = await open(caps, lens, false);
     await page.waitForSelector(ready).catch(() => {}); await page.waitForTimeout(400);
     await shot(page, name, width); await context.close();
