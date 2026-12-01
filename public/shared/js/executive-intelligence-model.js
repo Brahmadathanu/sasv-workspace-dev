@@ -15,7 +15,7 @@ export const DEFAULT_LENS = "overview";
 
 // Unknown/forged hash values fall back to the default; a lens is never invented from user input.
 export function lensFromHash(hash) {
-  const id = String(hash || "").replace(/^#/, "").trim().toLowerCase().split("/")[0];
+  const id = String(hash || "").replace(/^#/, "").trim().toLowerCase().split("?")[0].split("/")[0];
   return LENSES.some((l) => l.id === id) ? id : DEFAULT_LENS;
 }
 
@@ -268,6 +268,7 @@ export function classifyApiError(error) {
   if (code === "42501" || code === "403" || /denied|permission required/i.test(msg)) return "denied";
   if (code === "401" || code === "PGRST301" || /jwt|not authenticated|authentication required/i.test(msg)) return "expired";
   if (code === "22023") return "invalid";
+  if (code === "57014" || /statement timeout|canceling statement|timed out|timeout/i.test(msg)) return "timeout";
   return "error";
 }
 
@@ -765,18 +766,18 @@ export function ageBillsForParty(bills, { asOf, bounds, min = null, max = null }
 // ---------------------------------------------------------------------------------------------------------------------
 export const SALES_VIEWS = Object.freeze([
   { id: "summary", label: "Summary", group: "Analyse", purpose: "Month to date, comparisons, trailing months" },
-  { id: "products", label: "Products", group: "Analyse", purpose: "Product ranking, whole business" },
+  { id: "products", label: "Products", group: "Analyse", purpose: "Product ranking, filters and complete export" },
   { id: "history", label: "History", group: "Analyse", purpose: "Monthly series and groupings" },
-  { id: "territory", label: "Territory", group: "Analyse", purpose: "Region and godown ranking" },
+  { id: "territory", label: "Territory", group: "Analyse", purpose: "Assigned and selling geography, growth, contribution" },
   { id: "exceptions", label: "Exceptions", group: "Review", purpose: "SKUs needing attention" },
-  { id: "health", label: "Data Health", group: "Review", purpose: "Coverage, refresh, facility reconciliation" },
+  { id: "health", label: "Data Health", group: "Review", purpose: "Attribution, coverage, refresh, reconciliation" },
 ]);
 export const DEFAULT_SALES_VIEW = "summary";
 // Pre-R8 routes keep working: the six legacy sub-views map onto their new homes (facility and coverage open their Data Health section).
 export const SALES_VIEW_ALIASES = Object.freeze({ overview: "summary", mtd: "products", facility: "health", coverage: "health", "data-health": "health" });
-export const HEALTH_SECTIONS = Object.freeze(["refresh", "coverage", "facility"]);
+export const HEALTH_SECTIONS = Object.freeze(["attribution", "refresh", "coverage", "facility"]);
 export function salesRoute(hash) {
-  const parts = String(hash || "").replace(/^#/, "").trim().toLowerCase().split("/").filter(Boolean);
+  const parts = String(hash || "").replace(/^#/, "").split("?")[0].trim().toLowerCase().split("/").filter(Boolean);
   if (parts[0] !== "sales") return null;
   const raw = parts[1] || "";
   const view = SALES_VIEWS.some((v) => v.id === raw) ? raw : SALES_VIEW_ALIASES[raw] || null;
@@ -790,11 +791,11 @@ export const salesViewList = (isExecutive = true) => SALES_VIEWS.filter((v) => !
 // Which filters each view's installed contract can honour. A filter that is set but not honoured is DISCLOSED on the view; it is never
 // simulated in the browser. (ei_sales_comparison/window/history take anchor, region, godown, product, sku, active-only and the four
 // hierarchy ids; ei_sales_exceptions has no active-only or item; coverage/facility take only an anchor; the product page takes none.)
-export const SALES_FILTER_FIELDS = Object.freeze({ anchor: "As-of date", region: "Region", godown: "Godown", hier: "Product hierarchy", active: "Active SKUs only", item: "Product or SKU" });
+export const SALES_FILTER_FIELDS = Object.freeze({ anchor: "As-of date", region: "Region", godown: "Godown", hier: "Product hierarchy", active: "Active SKUs only", item: "Product or SKU", assigned: "Assigned classification", exc: "Eligibility or activity" });
 const ALL_FILTERS = ["anchor", "region", "godown", "hier", "active", "item"];
 export const SALES_FILTER_SUPPORT = Object.freeze({
-  summary: ALL_FILTERS, products: [], history: ALL_FILTERS, territory: ALL_FILTERS,
-  exceptions: ["anchor", "region", "godown", "hier"], health: ["anchor"],
+  summary: ["anchor"], products: ["anchor", "region", "godown", "hier", "active"], history: ALL_FILTERS, territory: [...ALL_FILTERS, "assigned"],
+  exceptions: ["anchor", "region", "godown", "hier", "exc"], health: ["anchor"],
 });
 export function salesFilterDisclosure(view, active) {
   const ok = SALES_FILTER_SUPPORT[view] || [];
@@ -858,4 +859,402 @@ export function lineChartModel(trend, { width = 600, minLabelPx = 30 } = {}) {
   trend.months.forEach((m, i) => { if (m.state === "ok") cur.push(i); else { if (cur.length) runs.push(cur); cur = []; } });
   if (cur.length) runs.push(cur);
   return { scale, baselineNonZero: scale.min > 0, labelStep, runs, single: vals.length === 1, valued: vals.length, gaps: n - vals.length };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Territory (ei_sales_territory) and the complete-export contracts. Pure rules only: the server calculates every measure, growth,
+// contribution and coverage figure; nothing here aggregates, resolves identities or fills a missing value.
+// ---------------------------------------------------------------------------------------------------------------------
+export const TERRITORY_GROUPS = Object.freeze([
+  ["region", "Assigned region", "assigned"], ["assigned_godown", "Assigned godown", "assigned"], ["state", "State / UT", "assigned"], ["district", "District", "assigned"],
+  ["area", "Area", "assigned"], ["debtor_type", "Debtor type", "assigned"], ["selling_region", "Selling region", "selling"], ["selling_godown", "Selling godown", "selling"],
+  ["category", "Category", "product"], ["subcategory", "Subcategory", "product"], ["group", "Group", "product"], ["subgroup", "Subgroup", "product"],
+  ["product", "Product", "product"], ["sku", "SKU", "product"], ["month", "Month (current period)", "time"],
+].map(([value, label, kind]) => ({ value, label, kind })));
+export const TERRITORY_PERIODS = Object.freeze([["mtd", "Month to date"], ["ytd", "Year to date"], ["rolling_12", "Rolling 12 months"], ["custom", "Custom dates"]].map(([value, label]) => ({ value, label })));
+export const PRODUCT_SORTS = Object.freeze([{ value: "value_desc", label: "Highest value" }, { value: "value_asc", label: "Lowest value" }, { value: "name", label: "Name" }]);
+export const territoryGroupKind = (g) => (TERRITORY_GROUPS.find((x) => x.value === g) || {}).kind || "";
+// Assigned-classification filter keys, in cascade order. A change clears only what depends on it (as the Debtor classification contract).
+export const ASSIGNED_KEYS = Object.freeze(["region", "assigned_godown", "state", "district", "area", "debtor_type"]);
+const ASSIGNED_DEPENDENTS = { region: ["assigned_godown", "state", "district", "area"], assigned_godown: ["district", "area"], state: ["district", "area"], district: ["area"] };
+export const emptyAssigned = () => Object.fromEntries(ASSIGNED_KEYS.map((k) => [k, ""]));
+const sameId = (a, b) => String(a) === String(b);
+// Options per level from the canonical lookups of ei_sales_territory (regions, godowns[region_id], states[region_id], districts[state_id],
+// areas[district_id], debtor_types, godown_districts[godown_id, district_id]). District needs a State and is narrowed by the Godown's
+// coverage edges when one is chosen; Area needs a District. Debtor Type is independent.
+export function assignedOptions(dims, sel, key) {
+  const d = dims || {};
+  const list = (n) => (Array.isArray(d[n]) ? d[n] : []);
+  if (key === "region") return list("regions");
+  if (key === "debtor_type") return list("debtor_types");
+  if (key === "assigned_godown") return list("godowns").filter((g) => !sel.region || sameId(g.region_id, sel.region));
+  if (key === "state") return list("states").filter((r) => !sel.region || sameId(r.region_id, sel.region));
+  if (key === "district") {
+    if (!sel.state) return [];
+    const covered = sel.assigned_godown ? new Set(list("godown_districts").filter((e) => sameId(e.godown_id, sel.assigned_godown)).map((e) => String(e.district_id))) : null;
+    return list("districts").filter((r) => sameId(r.state_id, sel.state) && (!covered || covered.has(String(r.id))));
+  }
+  if (key === "area") return sel.district ? list("areas").filter((r) => sameId(r.district_id, sel.district)) : [];
+  return [];
+}
+export const ASSIGNED_LABELS = Object.freeze({ region: "Region", assigned_godown: "Godown (assigned)", state: "State / UT", district: "District", area: "Area", debtor_type: "Debtor type" });
+export function reconcileAssigned(dims, sel, changedKey = null) {
+  const next = { ...emptyAssigned(), ...sel };
+  const cleared = [];
+  if (changedKey) for (const k of ASSIGNED_DEPENDENTS[changedKey] || []) if (next[k]) { next[k] = ""; cleared.push(k); }
+  if (dims) for (const k of ASSIGNED_KEYS) if (next[k] && !assignedOptions(dims, next, k).some((r) => sameId(r.id, next[k]))) { next[k] = ""; cleared.push(k); }
+  return { sel: next, cleared };
+}
+const posInt = (v) => { const n = Number(v); return v !== "" && v != null && Number.isInteger(n) && n > 0 ? n : null; };
+// p_filters: only keys with a positive integer id; unused keys are omitted. active_only is sent only when set.
+export function territoryFilters({ assigned = {}, sellingRegion = "", sellingGodown = "", hier = {}, product = "", sku = "", activeOnly = false } = {}) {
+  const f = {};
+  const put = (k, v) => { const n = posInt(v); if (n !== null) f[k] = n; };
+  ASSIGNED_KEYS.forEach((k) => put(k, assigned[k]));
+  put("selling_region", sellingRegion); put("selling_godown", sellingGodown);
+  for (const l of HIERARCHY_LEVELS) put(l.key, hier[l.key]);
+  put("product", product); put("sku", sku);
+  if (activeOnly) f.active_only = true;
+  return f;
+}
+// Request arguments for one ei_sales_territory call; returns null when a custom window is incomplete (nothing is requested).
+export function territoryArgs({ group = "region", period = "mtd", from = "", to = "", anchor = "", filters = {}, sort = "value_desc", search = "", limit = 50, offset = 0, exportAll = false, dimensions = false } = {}) {
+  const custom = period === "custom";
+  if (custom && (!from || !to || from > to)) return null;
+  const a = { p_group: group, p_period: period, p_filters: filters, p_sort: sort, p_limit: limit, p_offset: offset, p_export: !!exportAll, p_include_dimensions: !!dimensions };
+  if (custom) { a.p_from = from; a.p_to = to; } else if (anchor) a.p_to = anchor;
+  if (search) a.p_search = search;
+  return a;
+}
+export const ATTRIBUTION_STATUS_LABELS = Object.freeze({
+  ATTRIBUTION_UNAVAILABLE: "Attribution unavailable", IDENTITY_MISSING: "Customer identity missing", IDENTITY_UNMAPPED: "Customer not mapped", ALIAS_INACTIVE: "Alias inactive",
+  CLASSIFICATION_MISSING: "Classification missing", CLASSIFICATION_INVALID: "Classification invalid", KYC_INCOMPLETE: "KYC incomplete", CLASSIFIED: "Classified",
+});
+export const ATTRIBUTION_STATUS_ORDER = Object.freeze(["CLASSIFIED", "KYC_INCOMPLETE", "CLASSIFICATION_MISSING", "CLASSIFICATION_INVALID", "IDENTITY_UNMAPPED", "ALIAS_INACTIVE", "IDENTITY_MISSING", "ATTRIBUTION_UNAVAILABLE"]);
+export const COVERAGE_PCT_LABELS = Object.freeze({
+  parents_attributed: "Sales rows attributed to a customer", source_ledgers_mapped: "Source ledgers mapped to a customer", absolute_sales_attributed: "Absolute sales attributed",
+  absolute_sales_mapped: "Absolute sales mapped to a customer", absolute_sales_classified: "Absolute sales classified",
+});
+export const RESIDUAL_LABELS = Object.freeze({ sales_value: "Sales value", actual_packages: "Actual packages", billed_packages: "Billed packages", absolute_sales_value: "Absolute sales value" });
+// A residual is exactly zero (reconciled), non-zero (shown signed, never hidden) or null (unknown, never read as zero).
+export const residualState = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? "unknown" : Number(v) === 0 ? "reconciled" : "residual");
+export const EXPORT_CAP = 20000;
+// Context line for a complete (server-side) export. LIMIT_EXCEEDED yields no rows and is reported, never silently truncated.
+export function exportCompleteScopeLine({ title, rows, total, exportScope, anchor, period = "", group = "", sort = "", filters = [], note = "" }) {
+  return [
+    `Executive Intelligence ${title}`,
+    `COMPLETE FILTERED EXPORT: ${rows} row${rows === 1 ? "" : "s"}${total === null || total === undefined ? "" : ` of ${total} matching`}; scope ${exportScope || "ALL_FILTERED"}; row cap ${EXPORT_CAP}`,
+    anchor ? `anchor ${anchor}` : "", period ? `period ${period}` : "", group ? `group ${group}` : "", sort ? `order ${sort}` : "",
+    filters.length ? `filters: ${filters.join("; ")}` : "filters: none", note, "import coverage not independently verified",
+  ].filter(Boolean).join(" | ");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Sales Intelligence analytics (pure, DOM-free; covered by sales-intelligence-analytics.test.mjs).
+// Presentation rules over server results only: ranking by a returned measure, thresholds, labelling. The server calculates every value,
+// growth, contribution and coverage figure; nothing here aggregates financial values, resolves identities or fills a missing observation.
+// A missing observation is excluded and counted; it is never read as zero. Every ordering is deterministic (value, then label, then key).
+// ---------------------------------------------------------------------------------------------------------------------
+export const LB_DIMENSIONS = Object.freeze([["product", "Product"], ["category", "Category"], ["subcategory", "Subcategory"], ["group", "Group"], ["subgroup", "Subgroup"], ["selling_region", "Selling region"], ["selling_godown", "Selling godown"]].map(([value, label]) => ({ value, label })));
+export const LB_PERIODS = Object.freeze([["mtd", "Month to date"], ["ytd", "Year to date"], ["rolling_12", "Rolling 12 months"]].map(([value, label]) => ({ value, label })));
+export const LB_SIZES = Object.freeze([5, 10, 20, 50]);
+// metric: how a row is read. `server` marks the one metric the server ranks (p_sort); the others rank only over the full ALL_FILTERED set.
+export const LB_METRICS = Object.freeze([
+  { value: "value", label: "Sales value", kind: "money", server: true, read: (r) => numOrNull(r?.current?.sales_value), basis: "current" },
+  { value: "growth_pre", label: "Growth vs preceding period", kind: "pct", read: (r) => numOrNull(r?.preceding_growth_pct), basis: "preceding" },
+  { value: "growth_ya", label: "Growth vs year ago", kind: "pct", read: (r) => numOrNull(r?.year_ago_growth_pct), basis: "year_ago" },
+  { value: "delta_pre", label: "Change vs preceding period", kind: "money", read: (r) => numOrNull(r?.preceding_delta), basis: "preceding" },
+  { value: "delta_ya", label: "Change vs year ago", kind: "money", read: (r) => numOrNull(r?.year_ago_delta), basis: "year_ago" },
+  { value: "contribution", label: "Contribution to eligible sales", kind: "pct", read: (r) => numOrNull(r?.contribution_pct), basis: "current" },
+]);
+function numOrNull(v) { return hasValue(v) ? Number(v) : null; }
+export const lbMetric = (v) => LB_METRICS.find((m) => m.value === v) || LB_METRICS[0];
+export const lbIsServerRanked = (metric) => !!lbMetric(metric).server;
+// A set is complete only when the server says it returned every matching group (ALL_FILTERED, within the cap) and the rows match the total.
+export function isCompleteSet(d) {
+  if (!d || !Array.isArray(d.rows)) return false;
+  return d.export_scope === "ALL_FILTERED" && d.has_more !== true && (!hasValue(d.total) || d.rows.length === Number(d.total));
+}
+export const isLimitExceeded = (d) => !!d && d.export_scope === "LIMIT_EXCEEDED";
+const cmpText = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // code-unit order: deterministic, locale independent
+const rowText = (r) => String(r?.label ?? "");
+const rowKey = (r) => String(r?.key ?? "");
+// Top/Bottom N by one metric. Rows without an observation for the metric, and the unresolved (null key) group, are excluded and counted.
+export function rankRows(rows, metric, { direction = "top", n = 10 } = {}) {
+  const m = lbMetric(metric);
+  const list = Array.isArray(rows) ? rows : [];
+  const unresolved = list.filter((r) => r && (r.key === null || r.key === undefined)).length;
+  const named = list.filter((r) => r && r.key !== null && r.key !== undefined);
+  const valued = named.map((r) => ({ r, v: m.read(r) })).filter((x) => x.v !== null);
+  const sign = direction === "bottom" ? 1 : -1;
+  valued.sort((a, b) => sign * (a.v - b.v) || cmpText(rowText(a.r), rowText(b.r)) || cmpText(rowKey(a.r), rowKey(b.r)));
+  const size = Math.max(1, Math.trunc(Number(n)) || 10);
+  return { ranked: valued.slice(0, size).map((x, i) => ({ rank: i + 1, value: x.v, row: x.r })), eligible: valued.length, excluded: named.length - valued.length, unresolved, rows: list.length };
+}
+// Concentration: share of the eligible scope held by the K largest groups by signed current value. Valid only over a complete set whose top K
+// all carry the server's contribution; otherwise null (undefined denominator or incomplete set), never an estimate.
+export function concentration(rows, { k = 5, complete = true } = {}) {
+  if (!complete) return null;
+  const named = (Array.isArray(rows) ? rows : []).filter((r) => r && r.key !== null && r.key !== undefined && hasValue(r.current?.sales_value));
+  named.sort((a, b) => Number(b.current.sales_value) - Number(a.current.sales_value) || cmpText(rowText(a), rowText(b)) || cmpText(rowKey(a), rowKey(b)));
+  const top = named.slice(0, k);
+  if (!top.length || top.some((r) => !hasValue(r.contribution_pct))) return null;
+  return { k: top.length, pct: top.reduce((s, r) => s + Number(r.contribution_pct), 0), names: top.map((r) => r.label) };
+}
+// Growth/contribution quadrant with explicit thresholds. Missing growth (no positive baseline) or missing contribution is excluded and explained.
+export const QUADRANT_DEFAULTS = Object.freeze({ growthPct: 0, sharePct: 2 });
+export const QUADRANT_CELLS = Object.freeze([
+  { key: "lead", label: "Larger share, growing", note: "At or above both thresholds" },
+  { key: "slow", label: "Larger share, not growing", note: "Share at or above its threshold; growth below its threshold" },
+  { key: "emerging", label: "Smaller share, growing", note: "Growth at or above its threshold; share below its threshold" },
+  { key: "watch", label: "Smaller share, not growing", note: "Below both thresholds" },
+]);
+export function quadrantModel(rows, { basis = "year_ago", growthPct = QUADRANT_DEFAULTS.growthPct, sharePct = QUADRANT_DEFAULTS.sharePct } = {}) {
+  const g = basis === "preceding" ? "preceding_growth_pct" : "year_ago_growth_pct";
+  const cells = { lead: [], slow: [], emerging: [], watch: [] };
+  const excluded = { noGrowth: 0, noContribution: 0, unresolved: 0 };
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!r) continue;
+    if (r.key === null || r.key === undefined) { excluded.unresolved++; continue; }
+    if (!hasValue(r[g])) { excluded.noGrowth++; continue; }
+    if (!hasValue(r.contribution_pct)) { excluded.noContribution++; continue; }
+    const big = Number(r.contribution_pct) >= sharePct, up = Number(r[g]) >= growthPct;
+    cells[big ? (up ? "lead" : "slow") : up ? "emerging" : "watch"].push(r);
+  }
+  for (const k of Object.keys(cells)) cells[k].sort((a, b) => Number(b.contribution_pct) - Number(a.contribution_pct) || cmpText(rowText(a), rowText(b)) || cmpText(rowKey(a), rowKey(b)));
+  const placed = Object.values(cells).reduce((s, c) => s + c.length, 0);
+  return { cells, excluded, placed, basis, growthPct, sharePct };
+}
+// Parse a threshold typed by a person: finite, within bounds, else the fallback (never NaN into a request or a rule).
+export function parseThreshold(v, fallback, { min = 0, max = 1e9 } = {}) {
+  const n = Number(String(v ?? "").trim());
+  return String(v ?? "").trim() !== "" && Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+}
+
+// ---- hierarchy drill-through: filling the ancestors so the compound filter is a valid chain for the server ----------------------------
+export function hierarchyChain(dims, level, id) {
+  const sel = { category: "", subcategory: "", group: "", subgroup: "" };
+  let lvl = HIERARCHY_LEVELS.findIndex((l) => l.key === level);
+  if (lvl < 0 || id === null || id === undefined || id === "") return null;
+  sel[level] = String(id);
+  while (lvl > 0) {
+    const l = HIERARCHY_LEVELS[lvl];
+    const row = (dims && Array.isArray(dims[l.dims]) ? dims[l.dims] : []).find((r) => String(r.id) === sel[l.key]);
+    if (!row || !hasValue(row[l.parent[1]])) return null; // parent unknown: a partial chain would be rejected by the server
+    sel[l.parent[0]] = String(row[l.parent[1]]);
+    lvl--;
+  }
+  return sel;
+}
+// Where a leaderboard row leads. Selling geography and hierarchy rows open Products (their register understands those filters);
+// a product opens Territory ranked by region for that product.
+export function leaderboardDrill(dimension, row, dims) {
+  if (!row || row.key === null || row.key === undefined) return null;
+  if (dimension === "product") return { view: "territory", product: String(row.key), group: "region" };
+  if (dimension === "selling_region") return { view: "products", region: String(row.key) };
+  if (dimension === "selling_godown") return { view: "products", godown: String(row.key) };
+  const chain = hierarchyChain(dims, dimension, row.key);
+  return chain ? { view: "products", hier: chain } : null;
+}
+
+// ---- Sales review indicators (the one derivation used by Sales Exceptions and Management Alerts) ----------------------------------
+// Initial analytical review defaults: implementation proposals, NOT approved business targets.
+export const REVIEW_DEFAULTS = Object.freeze({ declinePct: 20, declineMinAbs: 10000 });
+export const REVIEW_PERIOD = "mtd";
+export const REVIEW_PRIORITY = Object.freeze({ decline: "Higher", returns: "Standard", attribution: "Standard", nosales: "Lower" });
+// source = { status: idle|loading|ok|denied|unavailable|timeout|error|invalid|expired, data?, message? }
+const bad = (s) => !!s && !["idle", "loading", "ok"].includes(s.status);
+const pending = (s) => !s || s.status === "idle" || s.status === "loading";
+const periodCur = (d) => (Array.isArray(d?.periods) ? d.periods.find((p) => p.key === "CURRENT") : null) || null;
+const evidenceOf = (d) => ({ anchor: d?.anchor || null, from: periodCur(d)?.from || null, to: periodCur(d)?.to || null });
+const unavailable = (base, why) => ({ ...base, state: "unavailable", count: null, why });
+const shell = (id, label, link) => ({ id, label, priority: REVIEW_PRIORITY[id], link, count: null, state: "loading", why: "", items: [], threshold: "", basis: "", evidence: { anchor: null, from: null, to: null }, unit: "" });
+export function declineCandidates(d, thr = REVIEW_DEFAULTS) {
+  const rows = Array.isArray(d?.rows) ? d.rows : [];
+  const hits = rows.filter((r) => r && r.key !== null && r.key !== undefined && hasValue(r.year_ago_growth_pct) && hasValue(r.year_ago_delta)
+    && Number(r.year_ago_growth_pct) <= -Math.abs(thr.declinePct) && Number(r.year_ago_delta) <= -Math.abs(thr.declineMinAbs));
+  hits.sort((a, b) => Number(a.year_ago_delta) - Number(b.year_ago_delta) || cmpText(rowText(a), rowText(b)) || cmpText(rowKey(a), rowKey(b)));
+  const notAssessed = rows.filter((r) => r && r.key !== null && r.key !== undefined && !hasValue(r.year_ago_growth_pct)).length;
+  return { hits, notAssessed };
+}
+export function salesReviewIndicators({ decline, returns, nosales, attribution, thr = REVIEW_DEFAULTS } = {}) {
+  const out = [];
+  // 1. Material decline (products, matched year-ago dates). Needs the complete ranking set; a partial set can never be an all-clear.
+  {
+    const it = shell("decline", "Material decline vs year ago (products)", "#sales/exceptions?review=decline");
+    it.threshold = `Decline of at least ${thr.declinePct}% against a positive matched year-ago baseline and a signed decrease of at least INR ${Number(thr.declineMinAbs).toLocaleString("en-IN")}`;
+    it.basis = "Month to date against the same dates one year earlier, by product. Server growth and change; client thresholds only";
+    it.unit = "products";
+    if (pending(decline)) out.push(it);
+    else if (bad(decline)) out.push(unavailable(it, decline.message || decline.status));
+    else if (decline.data?.coverage === "NO_MAPPED_DATA") out.push(unavailable(it, "No mapped sales data is available."));
+    else {
+      it.evidence = evidenceOf(decline.data);
+      if (isLimitExceeded(decline.data)) { out.push(unavailable(it, "The product set is larger than the server export limit, so decline could not be assessed. Narrow the scope in Sales Exceptions.")); }
+      else {
+        const { hits, notAssessed } = declineCandidates(decline.data, thr);
+        it.items = hits;
+        it.notAssessed = notAssessed;
+        if (!isCompleteSet(decline.data)) { it.state = "partial"; it.count = hits.length; it.why = "The full product set was not returned, so this is not an all-clear."; }
+        else { it.count = hits.length; it.state = hits.length ? "finding" : "clear"; }
+        out.push(it);
+      }
+    }
+  }
+  // 2. Net returns (SKU activity as classified by the server)
+  {
+    const it = shell("returns", "SKUs with net returns", "#sales/exceptions?activity=NET_RETURNS");
+    it.threshold = "Server activity state NET_RETURNS";
+    it.basis = "Month to date, SKU level, as classified by the server";
+    it.unit = "SKUs";
+    if (pending(returns)) out.push(it);
+    else if (bad(returns)) out.push(unavailable(it, returns.message || returns.status));
+    else if (returns.data?.coverage === "NO_MAPPED_DATA" || !hasValue(returns.data?.total)) out.push(unavailable(it, "No mapped sales data is available."));
+    else { it.evidence = evidenceOf(returns.data); it.count = Number(returns.data.total); it.state = it.count ? "finding" : "clear"; out.push(it); }
+  }
+  // 3. Current-eligible SKUs with no recorded sales (coverage is uncertified: never asserted as zero demand)
+  {
+    const it = shell("nosales", "Active SKUs with no recorded sales", "#sales/exceptions?eligibility=CURRENT_ELIGIBLE&activity=NO_RECORDED_SALES_COVERAGE_UNCERTIFIED");
+    it.threshold = "Current-eligible SKU with no recorded sales rows in the period";
+    it.basis = "Month to date, SKU level. Import coverage is not certified, so this does not show zero demand";
+    it.unit = "SKUs";
+    if (pending(nosales)) out.push(it);
+    else if (bad(nosales)) out.push(unavailable(it, nosales.message || nosales.status));
+    else if (nosales.data?.coverage === "NO_MAPPED_DATA" || !hasValue(nosales.data?.total)) out.push(unavailable(it, "No mapped sales data is available."));
+    else { it.evidence = evidenceOf(nosales.data); it.count = Number(nosales.data.total); it.state = it.count ? "finding" : "clear"; out.push(it); }
+  }
+  // 4. Attribution / classification gap (server coverage). A percentage, not a count; no severity escalation.
+  {
+    const it = shell("attribution", "Attribution and classification gap", "#sales/health/attribution");
+    it.threshold = "Server coverage below 100% of absolute sales classified";
+    it.basis = "Month to date, current valid active KYC. Unresolved sales stay in scope";
+    it.unit = "partitions";
+    if (pending(attribution)) out.push(it);
+    else if (bad(attribution)) out.push(unavailable(it, attribution.message || attribution.status));
+    else {
+      const cur = periodCur(attribution.data);
+      const c = cur?.coverage_pct || {};
+      it.evidence = evidenceOf(attribution.data);
+      if (attribution.data?.coverage === "NO_MAPPED_DATA" || !cur) out.push(unavailable(it, "No mapped sales data is available."));
+      else if (!hasValue(c.absolute_sales_classified)) out.push(unavailable(it, "Classification coverage is undefined for this period (no denominator)."));
+      else {
+        const st = cur.scope_statuses && typeof cur.scope_statuses === "object" ? cur.scope_statuses : {};
+        it.items = Object.keys(st).filter((k) => k !== "CLASSIFIED");
+        it.count = it.items.length;
+        it.classifiedPct = Number(c.absolute_sales_classified);
+        it.attributedPct = hasValue(c.absolute_sales_attributed) ? Number(c.absolute_sales_attributed) : null;
+        it.state = it.classifiedPct < 100 ? "finding" : "clear";
+        out.push(it);
+      }
+    }
+  }
+  return out;
+}
+export function reviewSummary(items) {
+  const n = (s) => items.filter((i) => i.state === s).length;
+  return { checks: items.length, finding: n("finding"), clear: n("clear"), partial: n("partial"), unavailable: n("unavailable"), loading: n("loading") };
+}
+export const REVIEW_STATE_LABELS = Object.freeze({ finding: "For review", clear: "No findings", partial: "Partial", unavailable: "Unavailable", loading: "Loading" });
+
+// ---- Overview insight (leading product / group, meaningful growth and decline) --------------------------------------------------------
+// leaders: territory rows already sorted by the server (value_desc). complete: the same ALL_FILTERED product set used by the review.
+export function salesInsights({ products, groups, thr = REVIEW_DEFAULTS } = {}) {
+  const out = [];
+  const lead = (d, noun) => {
+    const r = Array.isArray(d?.rows) ? d.rows.find((x) => x && x.key !== null && x.key !== undefined && hasValue(x.current?.sales_value)) : null;
+    return r ? { kind: "lead", noun, label: r.label, value: Number(r.current.sales_value), share: hasValue(r.contribution_pct) ? Number(r.contribution_pct) : null } : null;
+  };
+  const lp = lead(products, "product"), lg = lead(groups, "group");
+  if (lp) out.push(lp);
+  if (lg) out.push(lg);
+  if (products && isCompleteSet(products)) {
+    const up = rankRows(products.rows.filter((r) => r && hasValue(r.year_ago_growth_pct)), "delta_ya", { direction: "top", n: 1 }).ranked[0]; // growth needs a positive baseline
+    const { hits } = declineCandidates(products, thr);
+    if (up && up.value > 0 && hasValue(up.row.year_ago_growth_pct)) out.push({ kind: "growth", noun: "product", label: up.row.label, delta: up.value, pct: Number(up.row.year_ago_growth_pct) });
+    if (hits[0]) out.push({ kind: "decline", noun: "product", label: hits[0].label, delta: Number(hits[0].year_ago_delta), pct: Number(hits[0].year_ago_growth_pct), count: hits.length });
+  }
+  return out;
+}
+
+// ---- deep links ------------------------------------------------------------------------------------------------------------------
+// #sales/<view>[/section]?key=value&... Only whitelisted keys with validated values are honoured; anything else is ignored.
+export function parseSalesParams(hash) {
+  const q = String(hash || "").split("?")[1] || "";
+  const p = {};
+  for (const [k, v] of new URLSearchParams(q)) {
+    if (k === "activity" && /^[A-Z_]{3,60}$/.test(v)) p.activity = v;
+    else if (k === "eligibility" && /^[A-Z_]{3,60}$/.test(v)) p.eligibility = v;
+    else if (k === "review" && v === "decline") p.review = v;
+    else if (k === "group" && TERRITORY_GROUPS.some((g) => g.value === v)) p.group = v;
+    else if (k === "lb" && LB_DIMENSIONS.some((g) => g.value === v)) p.lb = v;
+    else if (k === "metric" && LB_METRICS.some((g) => g.value === v)) p.metric = v;
+    else if (k === "period" && LB_PERIODS.some((g) => g.value === v)) p.period = v;
+  }
+  return p;
+}
+export const salesLinkHash = (view, params = {}) => {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== "" && v != null)).toString();
+  return `#sales/${view}${q ? `?${q}` : ""}`;
+};
+
+// ---- Territory drill-through: ancestors are filled from the canonical lookups so the compound filter is always a valid chain -----------
+const dimRow = (dims, name, id) => (dims && Array.isArray(dims[name]) ? dims[name] : []).find((r) => String(r.id) === String(id)) || null;
+export function assignedChain(dims, key, id) {
+  const sel = emptyAssigned();
+  sel[key] = String(id);
+  if (key === "area") { const a = dimRow(dims, "areas", id); if (!a) return null; sel.district = String(a.district_id); }
+  if (key === "district" || key === "area") { const dist = dimRow(dims, "districts", sel.district || id); if (!dist) return null; sel.district = String(dist.id); sel.state = String(dist.state_id); }
+  if (key === "state" || sel.state) { const s = dimRow(dims, "states", sel.state || id); if (!s) return null; sel.state = String(s.id); sel.region = String(s.region_id); }
+  if (key === "assigned_godown") { const g = dimRow(dims, "godowns", id); if (!g) return null; sel.region = String(g.region_id); }
+  return sel;
+}
+// Where a Territory row leads: a geography row ranks products inside it; a product or hierarchy row ranks regions for it. Null when the row
+// cannot be drilled (month, unresolved) or the lookups are not loaded (never a partial, rejectable chain).
+export function territoryDrill(group, row, dims, hierDims) {
+  if (!row || row.key === null || row.key === undefined || group === "month") return null;
+  const key = String(row.key);
+  if (["region", "assigned_godown", "state", "district", "area", "debtor_type"].includes(group)) {
+    if (group === "debtor_type") return { assigned: { ...emptyAssigned(), debtor_type: key }, nextGroup: "product" };
+    if (group === "region") return { assigned: { ...emptyAssigned(), region: key }, nextGroup: "product" };
+    const chain = assignedChain(dims, group, key);
+    return chain ? { assigned: chain, nextGroup: "product" } : null;
+  }
+  if (group === "selling_region") return { region: key, godown: "", nextGroup: "product" };
+  if (group === "selling_godown") { const g = dimRow(hierDims, "godowns", key); return { region: g ? String(g.region_id) : "", godown: key, nextGroup: "product" }; }
+  if (group === "product") return { product: key, sku: "", nextGroup: "region" };
+  if (group === "sku") return { sku: key, product: "", nextGroup: "region" };
+  const chain = hierarchyChain(hierDims, group, key);
+  return chain ? { hier: chain, nextGroup: "region" } : null;
+}
+
+// ---- History: trend review and bounded multi-series comparison -----------------------------------------------------------------------
+// trend = monthlyTrend() output. Observations only (extremes and the latest closed month's standing); no forecast, no seasonality claim.
+export function trendReview(trend) {
+  if (!trend || !Array.isArray(trend.months)) return null;
+  const closed = trend.months.filter((m) => m.state === "ok" && !m.partial);
+  const missing = trend.months.filter((m) => m.state !== "ok").length;
+  const base = { closed: closed.length, months: trend.months.length, missing, partialAnchor: trend.months.some((m) => m.partial), seasonality: "none" };
+  if (closed.length < 2) return { ...base, usable: false };
+  const byVal = [...closed].sort((a, b) => b.value - a.value || cmpText(a.key, b.key));
+  const latest = closed[closed.length - 1];
+  return { ...base, usable: true, highest: byVal[0], lowest: byVal[byVal.length - 1], latest, latestRank: byVal.findIndex((m) => m.key === latest.key) + 1 };
+}
+export const SEASONALITY_MIN_MONTHS = 24;
+export const seasonalityNote = (months) => (months >= SEASONALITY_MIN_MONTHS ? "" : `This view holds ${months} month${months === 1 ? "" : "s"}; a seasonal pattern needs at least ${SEASONALITY_MIN_MONTHS} comparable months, so none is implied. Months with gaps or a partial anchor month are not compared as complete.`);
+// rows: ei_sales_history rows grouped by <dimension>_month. Picks at most `max` dimensions by their value in the latest month present in the
+// loaded rows (a presentation choice, disclosed by the caller); points keep null for a month with no usable value (a gap, never zero).
+export function comparisonSeries(rows, { max = 5, total = null } = {}) {
+  const list = (Array.isArray(rows) ? rows : []).filter((r) => r && r.dimension_id !== null && r.dimension_id !== undefined && /^\d{4}-\d{2}/.test(String(r.month || "")));
+  if (!list.length) return null;
+  const months = [...new Set(list.map((r) => String(r.month).slice(0, 7)))].sort();
+  const dims = new Map();
+  for (const r of list) {
+    const id = String(r.dimension_id);
+    if (!dims.has(id)) dims.set(id, { id, name: r.dimension_name || id, points: {} });
+    dims.get(id).points[String(r.month).slice(0, 7)] = hasValue(r.sales_value) ? Number(r.sales_value) : null;
+  }
+  if (dims.size < 2 || months.length < 2) return null;
+  const latest = months[months.length - 1];
+  const ranked = [...dims.values()].sort((a, b) => (b.points[latest] ?? -Infinity) - (a.points[latest] ?? -Infinity) || cmpText(a.name, b.name) || cmpText(a.id, b.id));
+  return { months, series: ranked.slice(0, max), dimensionsLoaded: dims.size, rowsLoaded: list.length, partial: total !== null && Number(total) > list.length, latest };
 }

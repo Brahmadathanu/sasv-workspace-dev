@@ -106,7 +106,7 @@ test("tab navigation: seven lenses, aria-selected, Alerts explicitly unavailable
     await page.click('[data-tab="finance"]'); // already active
     await settleTimers(page, 150);
     assert.equal((await calls(page, "get_mis_finance_party_page")).length, before, "re-selecting the active tab must not refetch");
-    for (const [tab, sel] of [["sales", ".ei-table"], ["inventory", ".inventory-table"], ["finished-goods", ".fg-table"], ["production", ".production-summary-grid"]]) {
+    for (const [tab, sel] of [["sales", ".sd-sum"], ["inventory", ".inventory-table"], ["finished-goods", ".fg-table"], ["production", ".production-summary-grid"]]) {
       await page.click(`[data-tab="${tab}"]`);
       await page.waitForSelector(`#tabPanel ${sel}`);
       assert.equal(await page.getAttribute(`[data-tab="${tab}"]`, "aria-selected"), "true");
@@ -174,7 +174,7 @@ test("Sales: request args, infinite scroll, search", { skip }, async () => {
   try {
     await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-table");
-    assert.deepEqual((await calls(page, "ei_sales_mtd_product_page"))[0].args, { p_search: "", p_limit: 25, p_offset: 0 });
+    assert.deepEqual((await calls(page, "ei_sales_mtd_product_page"))[0].args, { p_search: "", p_limit: 25, p_offset: 0, p_anchor: null, p_region: null, p_godown: null, p_category: null, p_subcategory: null, p_group_id: null, p_subgroup: null, p_active_only: false, p_sort: "value_desc" });
     await scrollMore(page, "#salesProductTableWrap", "#salesProductTableWrap tbody tr", 50);
     assert.equal((await calls(page, "ei_sales_mtd_product_page")).at(-1).args.p_offset, 25);
     await page.fill("#salesSearch", "arishta");

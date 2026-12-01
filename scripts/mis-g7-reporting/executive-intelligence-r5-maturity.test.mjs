@@ -35,9 +35,9 @@ test("loaded-scope export never claims the whole dataset; card model keeps every
 
 test("static: no paginator remnants, one pagination-free list path, cache keys advanced, bounded edit scope, tokens only", () => {
   const html = read("public/shared/executive-mis-dashboard.html"), js = read("public/shared/js/executive-mis-dashboard.js");
-  assert.doesNotMatch(js, /Previous page|Next page|data-sales-page|goListPage|listPaginationHtml|renderListPagination|pagerHtml|PrevPage|NextPage|Showing \$\{/);
+  assert.doesNotMatch(js, /Previous page|Next page|data-sales-page|goListPage|listPaginationHtml|renderListPagination|pagerHtml|PrevPage|NextPage|Showing \$\{(?!formatIntegerIN\(cs\.series\.length\))/); // the History comparison-chart note ("Showing n of m loaded groups") is not a list pager
   assert.doesNotMatch(js, /Page \$\{formatIntegerIN\(page\)\}/);
-  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-class-1/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=6/);
+  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-intel-1/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=8/);
   const css = html.slice(html.indexOf("EI-R5 maturity"));
   assert.ok(css.length > 2500); assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
 });
@@ -95,20 +95,20 @@ test("infinite scroll: reset on filter/search ignores a slow stale chunk; failed
 });
 
 test("infinite scroll (Sales History/Exceptions): append, accurate loaded-rows export scope, rapid sort/filter reset, lens switch stops loading", { skip: SK }, async () => {
-  const { page, context } = await open({ width: 1280, lens: "sales" }); await page.waitForSelector("#salesCmp .ei-metric");
+  const { page, context } = await open({ width: 1280, lens: "sales" }); await page.waitForSelector("#salesSumDash .sd-sum");
   await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   assert.equal(await page.$$eval("[data-sales-page], .ei-pager", (e) => e.length), 0);
   await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   await page.selectOption("#salesHistDim", "product"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
-  assert.match(await page.getAttribute("[data-sales-export=hist]", "aria-label"), /Export loaded rows as CSV/);
+  assert.match(await page.getAttribute("[data-sales-export=hist]", "aria-label"), /Export all matching rows as CSV/);
   const [dl0] = await Promise.all([page.waitForEvent("download"), page.click("[data-sales-export=hist]")]);
-  assert.match(fs.readFileSync(await dl0.path(), "utf8"), /LOADED ROWS ONLY: 50 rows loaded so far/); assert.match(await page.textContent("#salesExportStatus"), /Exported the 50 rows loaded so far, out of 60\. The other rows are not in this file/);
+  assert.match(fs.readFileSync(await dl0.path(), "utf8"), /COMPLETE FILTERED EXPORT: 60 rows of 60 matching/); assert.match(await page.textContent("#salesExportStatus"), /Exported all 60 rows that match the current scope/);
   assert.deepEqual(await page.evaluate(() => { const b = document.getElementById("salesView"); return [getComputedStyle(b).overflowY, document.querySelector("#salesHistResults .ei-table-wrap").scrollHeight <= document.querySelector("#salesHistResults .ei-table-wrap").clientHeight + 2]; }), ["auto", true], "the view body is the one scroller; the table does not scroll on its own");
   await scrollEnd(page, "#salesView"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click("[data-sales-export=hist]")]);
   assert.match(await page.textContent("#salesExportStatus"), /Exported all 60 rows that match the current scope/);
-  const csv = fs.readFileSync(await dl.path(), "utf8"); assert.match(csv, /LOADED ROWS ONLY: 60 rows loaded so far/); assert.match(csv, /60 rows match/); assert.equal((csv.match(/\n/g) || []).length >= 61, true);
-  assert.deepEqual((await calls(page, "ei_sales_history")).filter((c) => c.args.p_group === "product").map((c) => c.args.p_offset), [0, 50], "one chunk per scroll, no re-fetch on re-render");
+  const csv = fs.readFileSync(await dl.path(), "utf8"); assert.match(csv, /COMPLETE FILTERED EXPORT: 60 rows of 60 matching/); assert.equal((csv.match(/\n/g) || []).length >= 61, true);
+  assert.deepEqual((await calls(page, "ei_sales_history")).filter((c) => c.args.p_group === "product" && !c.args.p_export).map((c) => c.args.p_offset), [0, 50], "one chunk per scroll, no re-fetch on re-render");
   // rapid reset: sort changes advance the token; rows come from the latest sort only
   await page.selectOption("#salesHistDim", "month");
   await context.close();
@@ -143,7 +143,7 @@ test("record cards: Finance cards open the existing bill drilldown; desktop tabl
   assert.ok((await overflow(page)) <= 0); await context.close();
   const d = await open({ width: 1280, lens: "inventory" }); await d.page.waitForSelector(".inventory-table tbody tr");
   assert.equal(await d.page.$$eval(".ei-rc", (e) => e.length), 0); assert.equal(await d.page.$eval(".inventory-table", (t) => getComputedStyle(t).display), "table"); await d.context.close();
-  const g = await open({ width: 390, height: 800, lens: "sales" }); await g.page.waitForSelector("#salesCmp");
+  const g = await open({ width: 390, height: 800, lens: "sales" }); await g.page.waitForSelector("#salesSumDash .sd-sum");
   await salesView(g.page, "history"); await g.page.waitForSelector("#salesHistResults .ei-rc");
   await g.page.selectOption("#salesHistDim", "product"); await g.page.selectOption("#salesHistLayout", "grid"); await g.page.waitForSelector(".ei-grid");
   assert.equal(await g.page.$$eval(".ei-grid", (t) => t.length), 1); assert.ok((await overflow(g.page)) <= 0); await g.context.close();
@@ -165,7 +165,7 @@ test("integrated visuals: no chart block repeats the KPI chips; bars live inside
   const f = await open({ width: 1280, lens: "finance" }); await f.page.waitForSelector(".finance-table"); assert.equal(await f.page.$$eval("#financeMetrics .ei-dbar", (e) => e.length), 2); assert.equal(await f.page.$$eval("figure.ei-chart", (e) => e.length), 0, "no repeated chart under the chips"); await f.context.close();
   const pr = await open({ width: 1280, lens: "production" }); await pr.page.waitForSelector("#productionCounts .production-summary-card");
   assert.ok((await pr.page.$$eval("#productionCounts .ei-dbar", (e) => e.length)) >= 3); assert.equal(await pr.page.$$eval("#productionCounts .ei-bars, #productionCounts .ei-subset", (e) => e.length), 0); await pr.context.close();
-  const so = await open({ width: 1280, permission: "sales-only", lens: "sales" }); await so.page.waitForSelector("#salesCmp");
+  const so = await open({ width: 1280, permission: "sales-only", lens: "sales" }); await so.page.waitForSelector("#salesSumDash .sd-sum");
   assert.equal((await calls(so.page, "mv_mis_executive_summary")).length, 0); await so.context.close();
   const dn = await open({ width: 1280, permission: "denied", lens: "overview" }); await dn.page.waitForTimeout(400); assert.equal((await calls(dn.page, "ei_sales_history")).length, 0, "denied: no trend request"); await dn.context.close();
 });

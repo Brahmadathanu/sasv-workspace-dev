@@ -90,12 +90,12 @@ export const EI_ACCESS_CLIENT_BLOBS = Object.freeze({
   "public/shared/js/ei-debtor-fields.js": "2cea79ec9009591ce0bfdbaf8d830dc2cc9057e2"
 });
 export const EI_REGISTRY_BASE = "f78f3ba6d1a403cf4b588afc5d285f48df962361";
-// Owner-approved PR #561 exact client delta; no broad exemptions.
+// Owner-approved PR #563 Sales Summary checkpoint (supersedes PR #561 on the same branch); exact client blobs only.
 export const EI_FINANCE_ANALYTICS_BRANCH = "claude/kind-tesla-e7my36";
 export const EI_FINANCE_ANALYTICS_BLOBS = Object.freeze({
-  "public/shared/executive-mis-dashboard.html": "d7a38de016f4dde0eaba3748e31a563ac57c4e73",
-  "public/shared/js/executive-mis-dashboard.js": "94d171654a4dd92419dfa9ae8937ac6704cf9db0",
-  "public/shared/js/executive-intelligence-model.js": "09ca386412e0045f57ffdd200a07592face9d16e"
+  "public/shared/executive-mis-dashboard.html": "9b29848c31091e26bc44a142b95659f069fbc4ad",
+  "public/shared/js/executive-mis-dashboard.js": "10bf77ee029e1ed67fee707bc3654ae30a3fbff3",
+  "public/shared/js/executive-intelligence-model.js": "6a233f98f9eb9cbbebd56bc86602a3884c25173f"
 });
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
  const pins = branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
