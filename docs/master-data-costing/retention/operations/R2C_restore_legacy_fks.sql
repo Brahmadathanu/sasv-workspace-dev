@@ -1,0 +1,20 @@
+-- Use before any committed detail deletion or after a verified restore of the source rows.
+-- Transactional validation prevents leaving a half-restored set.
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL lock_timeout='5s';
+ALTER TABLE costing.regional_marketing_evidence_acceptance
+ ADD CONSTRAINT regional_marketing_evidence_a_regional_marketing_snapshot__fkey
+ FOREIGN KEY (regional_marketing_snapshot_id) REFERENCES costing.sku_regional_marketing_expense_allocation_snapshot(id) NOT VALID,
+ ADD CONSTRAINT regional_marketing_evidence_acc_regional_basis_snapshot_id_fkey
+ FOREIGN KEY (regional_basis_snapshot_id) REFERENCES costing.sku_regional_marketing_allocation_basis_snapshot(id) NOT VALID;
+ALTER TABLE costing.sales_allocation_quantity_driver_acceptance
+ ADD CONSTRAINT sales_allocation_quantity_driver_accept_source_snapshot_id_fkey
+ FOREIGN KEY (source_snapshot_id) REFERENCES costing.sku_sales_allocation_basis_snapshot(id) NOT VALID;
+ALTER TABLE costing.regional_marketing_evidence_acceptance
+ VALIDATE CONSTRAINT regional_marketing_evidence_a_regional_marketing_snapshot__fkey;
+ALTER TABLE costing.regional_marketing_evidence_acceptance
+ VALIDATE CONSTRAINT regional_marketing_evidence_acc_regional_basis_snapshot_id_fkey;
+ALTER TABLE costing.sales_allocation_quantity_driver_acceptance
+ VALIDATE CONSTRAINT sales_allocation_quantity_driver_accept_source_snapshot_id_fkey;
+COMMIT;

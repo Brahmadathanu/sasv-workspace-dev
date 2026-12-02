@@ -38,8 +38,12 @@ test("shell wires the redirect with an explicit notice; control-center risk dril
   assert.equal(/drillToLens\("scheme-comparison"/.test(cc), false);
   assert.match(cc, /drillToLens\("sku-cost-sheet", \{\s*status: \["BLOCKED", "REVIEW_REQUIRED"\]/);
 });
-test("selected-scheme viability evidence is untouched: cost-sheet scheme drawer tab and the shared snapshot readers remain", () => {
+test("the selected-scheme drawer uses exact-run cost sheet lines after Scheme Comparison retirement", () => {
   const shell = read("public/shared/js/costing-suite-shell.js");
-  assert.match(shell, /id: "scheme", label: "Scheme Comparison"/, "SKU drawer scheme tab (selected-scheme IK/OK viability evidence) preserved");
+  assert.match(shell, /id: "scheme", label: "Selected Scheme"/);
+  const drawer = shell.slice(shell.indexOf("async function fetchSkuSchemes"), shell.indexOf("async function fetchSkuDiagnostics"));
+  assert.match(drawer, /v_costing_pricing_printable_cost_sheet_lines/);
+  assert.ok(drawer.includes('.eq("refresh_run_id", row.refresh_run_id)'));
+  assert.doesNotMatch(drawer, /SCHEME_COMPARISON_VIEW/);
   assert.ok(fs.existsSync(new URL("../../public/shared/js/costing-suite-scheme-comparison.js", import.meta.url)), "controller module retained: dead-code removal is a follow-on after browser proof");
 });

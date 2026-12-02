@@ -1,4 +1,5 @@
 -- Canonical reader bodies, synthetic run/permission data and narrow readiness leaf stubs.
+\i lib.sql
 BEGIN;
 CREATE TABLE public.products(id bigint PRIMARY KEY,item text,status text,uom_base text,conversion_to_base numeric);
 CREATE TABLE public.product_skus(id bigint PRIMARY KEY,product_id bigint,pack_size numeric,uom text,is_active boolean,is_sample boolean);
@@ -71,7 +72,8 @@ DO $$ DECLARE c record; BEGIN
  END LOOP;
  ASSERT (public.rpc_get_route_family_onboarding_status(1,NULL,NULL,NULL)->'run')='null'::jsonb;
  ASSERT (public.rpc_get_route_family_onboarding_status(1,'2026-09-01','2026-09-20',122)->>'run')='122';
- PERFORM * FROM public.rpc_get_regional_marketing_evidence_review_queue(122,'NORTH',ARRAY[1]::bigint[]);
+ ASSERT (SELECT array_agg(refresh_run_id)
+   FROM public.rpc_get_regional_marketing_evidence_review_queue(122,'IK',ARRAY[1]::bigint[]))=ARRAY[122::bigint];
  PERFORM t.fails($q$SELECT * FROM public.rpc_get_regional_marketing_evidence_review_queue(NULL,'NORTH',ARRAY[1]::bigint[])$q$,'Refresh run and region are required');
  PERFORM t.fails($q$SELECT * FROM public.rpc_get_monthly_allocation_driver_trace('2026-10-01','2026-09-20',122,1)$q$,'does not match refresh run');
  PERFORM t.fails($q$SELECT public.rpc_get_route_workload_management_explain_core('2026-10-01','2026-09-20',122,1)$q$,'Explain context does not match');

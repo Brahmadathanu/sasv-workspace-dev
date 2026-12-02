@@ -46,6 +46,9 @@ DO $$ DECLARE j jsonb; BEGIN
 END $$;
 -- C. enabled: ticks purge exactly the eligible runs, oldest month first, one step per tick; protected runs untouched
 UPDATE costing_retention.retention_policy SET purge_enabled=true,step_batch_rows=3;
+DO $$ BEGIN
+ PERFORM t.fails('SELECT costing_retention.retention_tick(NULL)','RETENTION_BAD_MODE');
+END $$;
 DO $$ DECLARE j jsonb; i int:=0; BEGIN
  LOOP i:=i+1; j:=costing_retention.retention_tick('EXECUTE'); EXIT WHEN j->>'outcome'='NOTHING_ELIGIBLE'; ASSERT i<300,'tick loop guard'; ASSERT j->>'outcome' IN ('PURGE_STEP','RUN_PURGED'),'unexpected '||j::text; END LOOP;
  ASSERT (SELECT array_agg(refresh_run_id ORDER BY refresh_run_id) FROM costing.costing_run_retention_ledger WHERE detail_state='DETAILS_PURGED' AND refresh_run_id>=170)=ARRAY[170,200,201,202,203,204,206,208,209]::bigint[],'exactly the eligible runs were purged';

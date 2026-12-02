@@ -1,6 +1,7 @@
 name: Costing retention R1-R5 isolated PostgreSQL 17
 # Synthetic fixture only. No production secrets, no network access to Supabase. Fixture password is a literal throw-away.
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "docs/master-data-costing/retention/**"

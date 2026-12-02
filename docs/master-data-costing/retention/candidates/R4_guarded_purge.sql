@@ -75,6 +75,25 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
        = ARRAY(SELECT k FROM unnest(p_columns) x(k) ORDER BY k)
  ) $$;
 
+-- These production FKs retain their existing writer behaviour. The executor
+-- proves its selected parent rows have zero matching children before any delete.
+CREATE FUNCTION costing_retention.fn_is_pinned_cascade(p_constraint oid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ SELECT EXISTS (
+  SELECT 1 FROM pg_constraint k
+  JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+  JOIN (VALUES
+   ('product_qc_method_workload_snapshot','product_qc_method_workload_sn_product_workload_snapshot_id_fkey',
+    'FOREIGN KEY (product_workload_snapshot_id) REFERENCES costing.product_qc_workload_snapshot(id) ON DELETE CASCADE'),
+   ('sku_pricing_bridge_profit_snapshot','sku_pricing_bridge_profit_snaps_pricing_bridge_snapshot_id_fkey',
+    'FOREIGN KEY (pricing_bridge_snapshot_id) REFERENCES costing.sku_pricing_bridge_snapshot(id) ON DELETE CASCADE'),
+   ('sku_qc_allocation_snapshot','sku_qc_allocation_snapshot_product_qc_allocation_snapshot__fkey',
+    'FOREIGN KEY (product_qc_allocation_snapshot_id) REFERENCES costing.product_qc_allocation_snapshot(id) ON DELETE CASCADE')
+  ) pin(child_name,constraint_name,definition) ON c.relname=pin.child_name AND k.conname=pin.constraint_name
+  WHERE k.oid=p_constraint AND n.nspname='costing' AND k.contype='f' AND k.confdeltype='c'
+    AND k.convalidated AND k.conparentid=0 AND pg_get_constraintdef(k.oid)=pin.definition
+ ) $$;
+
 INSERT INTO costing_retention.purge_allowlist(table_schema,table_name,run_column,classification,note,reviewed_by) VALUES
  ('costing_retention','retention_policy','pilot_run_id','PERMANENT','Owner-controlled pilot selection','R4 engine migration'),
  ('costing_retention','consumer_hold','refresh_run_id','PERMANENT','Unresolved consumer holds','R4 engine migration');
@@ -116,11 +135,12 @@ BEGIN
  RETURN QUERY SELECT 'SELF_REFERENCING_PURGEABLE_FK',cn.nspname||'.'||cc.relname FROM pg_constraint k JOIN pg_class cc ON cc.oid=k.conrelid
    JOIN pg_namespace cn ON cn.oid=cc.relnamespace JOIN costing_retention.purge_allowlist pal ON pal.table_schema=cn.nspname AND pal.table_name=cc.relname
    AND pal.classification IN ('SNAPSHOT_PURGEABLE','CACHE_PURGEABLE') WHERE k.contype='f' AND k.conrelid=k.confrelid;
- -- non-cascading only
+ -- Existing production CASCADE edges are only safe with the per-batch zero-child proof.
  RETURN QUERY SELECT 'CASCADING_FK_ON_PURGEABLE',cn.nspname||'.'||cc.relname||'.'||k.conname FROM pg_constraint k JOIN pg_class cc ON cc.oid=k.conrelid
    JOIN pg_namespace cn ON cn.oid=cc.relnamespace JOIN pg_class pc ON pc.oid=k.confrelid JOIN pg_namespace pn ON pn.oid=pc.relnamespace
    JOIN costing_retention.purge_allowlist pal ON pal.table_schema=pn.nspname AND pal.table_name=pc.relname AND pal.classification IN ('SNAPSHOT_PURGEABLE','CACHE_PURGEABLE')
-   WHERE k.contype='f' AND k.confdeltype IN ('c','n','d');
+   WHERE k.contype='f' AND k.confdeltype IN ('c','n','d')
+     AND NOT costing_retention.fn_is_pinned_cascade(k.oid);
  -- unindexed run column or unindexed child FK edge without an explicit waiver
  RETURN QUERY SELECT 'UNINDEXED_RUN_COLUMN_NO_WAIVER',i.table_schema||'.'||i.table_name FROM costing_retention.fn_run_linked_inventory() i
    JOIN costing_retention.purge_allowlist al ON al.table_schema=i.table_schema AND al.table_name=i.table_name
@@ -330,6 +350,7 @@ CREATE FUNCTION costing_retention.purge_run_step(p_run bigint,p_max_rows integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,costing,costing_retention AS $$
 DECLARE r costing.costing_refresh_run; l costing.costing_run_retention_ledger; o record; v_n bigint; v_del bigint; b record; v_rcpt uuid;
         v_removed jsonb; v_digest text; v_total bigint:=0;
+        v_batch tid[]; v_parent oid; v_has_child boolean; edge record;
 BEGIN
  IF p_max_rows IS NULL OR p_max_rows<1 OR p_max_rows>500000 THEN RAISE EXCEPTION 'PURGE_BAD_BATCH'; END IF;
  SELECT * INTO r FROM costing.costing_refresh_run WHERE id=p_run;
@@ -354,10 +375,34 @@ BEGIN
  FOR o IN SELECT * FROM costing_retention.fn_purge_order() LOOP
   EXECUTE format('SELECT count(*) FROM (SELECT 1 FROM %I.%I WHERE %I=$1 LIMIT 1) q',o.table_schema,o.table_name,o.run_column) INTO v_n USING p_run;
   CONTINUE WHEN v_n=0;
+  -- Pin this parent relation against concurrent constraint changes. The child
+  -- lock drains earlier writes and prevents new matching rows between proof and delete.
+  EXECUTE format('LOCK TABLE %I.%I IN ROW EXCLUSIVE MODE',o.table_schema,o.table_name);
+  v_parent:=to_regclass(format('%I.%I',o.table_schema,o.table_name));
+  EXECUTE format('SELECT ARRAY(SELECT ctid FROM %I.%I WHERE %I=$1 LIMIT $2 FOR UPDATE)',
+    o.table_schema,o.table_name,o.run_column) INTO v_batch USING p_run,p_max_rows;
+  FOR edge IN
+   SELECT k.oid,k.conname,n.nspname,cc.relname,ca.attname child_key,pa.attname parent_key
+   FROM pg_constraint k JOIN pg_class cc ON cc.oid=k.conrelid
+   JOIN pg_namespace n ON n.oid=cc.relnamespace
+   JOIN pg_attribute ca ON ca.attrelid=k.conrelid AND ca.attnum=k.conkey[1]
+   JOIN pg_attribute pa ON pa.attrelid=k.confrelid AND pa.attnum=k.confkey[1]
+   WHERE k.contype='f' AND k.confrelid=v_parent AND k.confdeltype IN ('c','n','d')
+   ORDER BY k.conrelid,k.oid
+  LOOP
+   IF NOT costing_retention.fn_is_pinned_cascade(edge.oid)
+      OR current_setting('transaction_isolation') <> 'read committed'
+   THEN RAISE EXCEPTION 'PURGE_UNSAFE_CASCADE %',edge.conname; END IF;
+   EXECUTE format('LOCK TABLE %I.%I IN SHARE MODE',edge.nspname,edge.relname);
+   EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I.%I p JOIN %I.%I c ON c.%I=p.%I WHERE p.ctid=ANY($1))',
+     o.table_schema,o.table_name,edge.nspname,edge.relname,edge.child_key,edge.parent_key)
+     INTO v_has_child USING v_batch;
+   IF v_has_child THEN RAISE EXCEPTION 'PURGE_CASCADE_CHILD_PRESENT %',edge.conname; END IF;
+  END LOOP;
   INSERT INTO costing_retention.purge_context(backend_pid,transaction_id,refresh_run_id,table_name)
    VALUES(pg_backend_pid(),pg_current_xact_id(),p_run,o.table_name);
-  EXECUTE format('WITH d AS (DELETE FROM %I.%I WHERE ctid = ANY(ARRAY(SELECT ctid FROM %I.%I WHERE %I=$1 LIMIT $2 FOR UPDATE)) AND %I=$1 RETURNING 1) SELECT count(*) FROM d',
-    o.table_schema,o.table_name,o.table_schema,o.table_name,o.run_column,o.run_column) INTO v_del USING p_run,p_max_rows;
+  EXECUTE format('WITH d AS (DELETE FROM %I.%I WHERE ctid=ANY($2) AND %I=$1 RETURNING 1) SELECT count(*) FROM d',
+    o.table_schema,o.table_name,o.run_column) INTO v_del USING p_run,v_batch;
   DELETE FROM costing_retention.purge_context WHERE backend_pid=pg_backend_pid() AND transaction_id=pg_current_xact_id();
   IF v_del=0 THEN   -- a guard (possibly a silent-skip BEFORE trigger) prevented deletion although rows exist: fail closed
    RAISE EXCEPTION 'PURGE_NO_PROGRESS: % rows exist for run % in %.% but none could be deleted',v_n,p_run,o.table_schema,o.table_name; END IF;
@@ -380,7 +425,7 @@ BEGIN
    removed_row_counts=v_removed,verification_digest=v_digest,retention_reason='Verified zero residual detail; governance and run identity preserved' WHERE refresh_run_id=p_run;
  RETURN jsonb_build_object('run',p_run,'done',true,'total_deleted',v_total,'removed',v_removed,'receipt',v_rcpt,'verification_digest',v_digest);
 END $$;
-REVOKE ALL ON FUNCTION costing_retention.fn_fk_index_covers(oid,smallint[]),costing_retention.fn_today_ist(),costing_retention.fn_run_linked_inventory(),costing_retention.fn_purge_structural_blockers(),costing_retention.fn_purge_order(),
+REVOKE ALL ON FUNCTION costing_retention.fn_is_pinned_cascade(oid),costing_retention.fn_fk_index_covers(oid,smallint[]),costing_retention.fn_today_ist(),costing_retention.fn_run_linked_inventory(),costing_retention.fn_purge_structural_blockers(),costing_retention.fn_purge_order(),
  costing_retention.fn_purge_run_specific_blockers(bigint),costing_retention.fn_purge_run_blockers(bigint),costing_retention.fn_purge_run_preview(bigint),costing_retention.purge_run_step(bigint,integer)
  FROM PUBLIC,anon,authenticated,service_role;
 DO $$ BEGIN

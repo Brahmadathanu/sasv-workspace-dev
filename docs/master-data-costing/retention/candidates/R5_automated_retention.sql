@@ -106,7 +106,7 @@ CREATE FUNCTION costing_retention.retention_tick(p_mode text DEFAULT 'DRY_RUN') 
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,costing,costing_retention AS $$
 DECLARE pol costing_retention.retention_policy; v_today date:=costing_retention.fn_today_ist(); v_run bigint; j jsonb; v_out text; v_counts jsonb;
 BEGIN
- IF p_mode NOT IN ('DRY_RUN','EXECUTE') THEN RAISE EXCEPTION 'RETENTION_BAD_MODE'; END IF;
+ IF p_mode IS NULL OR p_mode NOT IN ('DRY_RUN','EXECUTE') THEN RAISE EXCEPTION 'RETENTION_BAD_MODE'; END IF;
  IF NOT pg_try_advisory_xact_lock(hashtextextended('costing-retention-tick',0)) THEN
   INSERT INTO costing_retention.retention_job_log(today_ist,mode,outcome) VALUES(v_today,p_mode,'LOCKED'); RETURN jsonb_build_object('outcome','LOCKED'); END IF;
  SELECT * INTO STRICT pol FROM costing_retention.retention_policy;

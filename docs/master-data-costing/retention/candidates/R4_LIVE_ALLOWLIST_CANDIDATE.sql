@@ -1,4 +1,4 @@
--- Proposed production-specific allowlist; no purge authorization. Requires external consumer and structural sign-off.
+-- Reviewed against the 2 December live FK graph. Installation requires the execution gate and a named reviewer.
 BEGIN;
 DO $$ BEGIN IF coalesce(current_setting('costing_retention.seed_reviewed_by',true),'')='' THEN RAISE EXCEPTION 'named reviewer required'; END IF; END $$;
 INSERT INTO costing_retention.purge_allowlist(table_schema,table_name,run_column,classification,note,reviewed_by)
@@ -70,8 +70,7 @@ SELECT v.*,current_setting('costing_retention.seed_reviewed_by') FROM (VALUES
  ('costing','governance_evidence_event','source_refresh_run_id','PERMANENT','R2 append-only acceptance evidence events replacing the dropped snapshot FKs (R2C); never deleted.'),
  ('costing','costing_run_retention_ledger','refresh_run_id','PERMANENT','R1 compact run ledger: identity, status, retention state and receipt reference for every run (header stays, detail goes).'),
  ('costing_retention','purge_step_receipt','refresh_run_id','PERMANENT','R4 purge receipts: per-step and final counts plus residual proof; the durable record that a run was purged.')
-) v(table_schema,table_name,run_column,classification,note)
-ON CONFLICT(table_schema,table_name) DO NOTHING;
+) v(table_schema,table_name,run_column,classification,note);
 
 -- The Industries view picks latest qualifying September evidence per SKU,
 -- independently of the costing approval selector. Hold every contributing run.
