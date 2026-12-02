@@ -77,12 +77,12 @@ async function getEnv(t) {
 }
 test.after(async () => { await env?.close(); });
 
-async function open(e, rel, { flag = false, width = 1280 } = {}) {
+async function open(e, rel, { flag = false, width = 1280, fixture = {} } = {}) {
   const context = await e.browser.newContext({ viewport: { width, height: 900 } });
   const data = {
     period: PERIOD,
-    views: { v_costing_pricing_sku_scheme_comparison: SCHEME_ROWS },
-    rpc: { rpc_get_qc_action_queue: [{ row_data: [QC_ROW], total_count: 1 }], rpc_get_materials_stores_action_queue: [{ row_data: [MS_ROW], total_count: 1 }] },
+    views: { v_costing_pricing_sku_scheme_comparison: SCHEME_ROWS, ...fixture.views },
+    rpc: { rpc_get_qc_action_queue: [{ row_data: [QC_ROW], total_count: 1 }], rpc_get_materials_stores_action_queue: [{ row_data: [MS_ROW], total_count: 1 }], ...fixture.rpc },
   };
   await context.addInitScript(({ d, f }) => {
     window.__xlinkData = d;
@@ -183,4 +183,34 @@ test("Action Queues: existing remediation button (QC absorption → PPM) still p
   assert.equal(pu.searchParams.get("period_start"), PERIOD);
   assert.equal(pu.searchParams.get("product_id"), "7");
   await context.close();
+});
+
+test("SKU drawer renders selected-scheme figures without the retired API", async (t) => {
+  const e = await getEnv(t); if (!e) return;
+  const sku = { period_start: PERIOD, sku_id: 30, product_id: 3, product_name: "Gamma", sku_display_name: "G 1kg", cost_sheet_status: "READY" };
+  const fixture = {
+    views: {
+      v_costing_pricing_sku_selector: [sku],
+      v_costing_pricing_sku_detailed_cost_sheet: [{ ...sku, refresh_run_id: 5 }],
+      v_costing_pricing_printable_cost_sheet_lines: [
+        { refresh_run_id: 5, line_order: 290, line_label: "Selected Scheme: IK", value_type: "text", value_text: "IK approved plan" },
+        { refresh_run_id: 5, line_order: 470, line_label: "Selected Scheme: OK", value_type: "text", value_text: "OK approved plan" },
+      ],
+    },
+    rpc: { rpc_costing_run_detail_availability: { state: "AVAILABLE", available: true, refresh_run_id: 5 } },
+  };
+  const { context, page, errors } = await open(e, "shared/cost-sheet-review.html?lens=sku-cost-sheet&period_start=" + PERIOD, { fixture });
+  try {
+    await page.locator("#tableBody tr[data-row-index]").first().click({ timeout: 6000 });
+    await page.getByRole("button", { name: "Selected Scheme", exact: true }).click({ timeout: 6000 });
+    await page.getByText("IK approved plan", { exact: true }).waitFor({ timeout: 6000 });
+    assert.match(await page.locator("#drawerContent").innerText(), /OK approved plan/);
+    const observed = await mock(page);
+    assert.ok(observed.from.includes("v_costing_pricing_printable_cost_sheet_lines"));
+    assert.ok(!observed.from.includes("v_costing_pricing_sku_scheme_comparison"));
+    assert.ok(observed.rpc.some(({name,args}) => name === "rpc_costing_run_detail_availability" && args.p_refresh_run_id === 5));
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
 });

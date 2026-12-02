@@ -85,7 +85,10 @@ test("rpc gating: only exact-run read families; writers, approval and the probe 
   const before = sb.log.rpc.length;
   await g.rpc("rpc_costing_approve_run", { p_refresh_run_id: 87 });           // server-side gate owns approval
   await g.rpc("rpc_refresh_sku_prime_cost_snapshot", { p_refresh_run_id: 87 }); // writer: never guarded here
-  assert.equal(sb.log.rpc.length, before + 2);
+  for (const rpc of ["rpc_get_costing_refresh_context", "rpc_get_costing_refresh_status"]) {
+    assert.equal((await g.rpc(rpc, { p_refresh_run_id: 87 })).error, null);
+  }
+  assert.equal(sb.log.rpc.length, before + 4);
   const nullCtx = await g.rpc("rpc_get_material_rate_rm_cost_trace", { p_period_start: "2026-11-01", p_refresh_run_id: null });
   assert.equal(nullCtx.error, null);
   const probe = await g.rpc("rpc_costing_run_detail_availability", { p_refresh_run_id: 87 });
@@ -115,4 +118,18 @@ test("queries without a run filter are untouched; isRunReadable semantics", asyn
   assert.equal(isRunReadable(parseRunDetailAvailability({ available: true, state: "AVAILABLE" })), true);
   assert.equal(isRunReadable(parseRunDetailAvailability({ available: false, state: "DETAILS_PURGED" })), false);
   assert.equal(isRunReadable(null), false);
+});
+
+test("an empty protected projection rechecks cached availability before reporting no rows", async () => {
+  const states = { 5: av(5, "AVAILABLE") };
+  const rows = { 5: [{ refresh_run_id: 5 }] };
+  const sb = fakeSupabase({ states, rows });
+  const g = createRunGuard({ supabase: sb, now: () => 0 });
+  assert.equal((await g.from("v").select("*").eq("refresh_run_id", 5)).data.length, 1);
+  states[5] = av(5, "PURGE_IN_PROGRESS");
+  rows[5] = [];
+  const hidden = await g.from("v").select("*").eq("refresh_run_id", 5);
+  assert.equal(hidden.error.code, RUN_GUARD_ERROR_CODES.UNAVAILABLE);
+  assert.equal(hidden.data, null);
+  assert.equal(sb.log.avail, 2);
 });

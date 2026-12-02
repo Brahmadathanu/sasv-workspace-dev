@@ -56,6 +56,12 @@ BEGIN
  ), 'purge order puts every child before its parent';
 END $$;
 
+CREATE TABLE costing.route_step_load_provenance_snapshot(refresh_run_id bigint PRIMARY KEY);
+INSERT INTO costing.route_step_load_provenance_snapshot VALUES (152);
+DO $$ BEGIN
+ ASSERT EXISTS (SELECT 1 FROM costing_retention.fn_purge_run_blockers(152) WHERE blocker='IMMUTABLE_ROUTE_PROVENANCE');
+END $$;
+
 INSERT INTO costing.product_qc_workload_snapshot(id,refresh_run_id) VALUES(1001,80),(1002,80);
 INSERT INTO costing.product_qc_method_workload_snapshot(id,refresh_run_id,product_workload_snapshot_id)
  VALUES(1001,80,1001),(1002,122,1002);

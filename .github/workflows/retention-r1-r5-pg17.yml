@@ -7,6 +7,7 @@ on:
       - "docs/master-data-costing/retention/**"
       - "public/shared/js/costing-run-detail-availability.js"
       - "scripts/costing-retention/**"
+      - "scripts/costing-cross-links/cross-links-browser.test.mjs"
       - "scripts/costing-approval/**"
       - "scripts/costing-nav-groups/**"
       - "scripts/costing-wp05-closure/**"
@@ -99,3 +100,12 @@ jobs:
           echo "failing at head: $(wc -l < "$RUNNER_TEMP/head-fail.txt"); failing at pre-R3/R7 checkpoint: $(wc -l < "$RUNNER_TEMP/base-fail.txt")"
           NEWFAIL="$(comm -23 "$RUNNER_TEMP/head-fail.txt" "$RUNNER_TEMP/base-fail.txt")"
           if [ -n "$NEWFAIL" ]; then echo "NEW FAILURES vs checkpoint:"; echo "$NEWFAIL"; exit 1; fi
+
+      - name: Install isolated costing browser fixture dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/costing-browser" --no-save --no-audit --no-fund playwright@1.62.1
+          "$RUNNER_TEMP/costing-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Browser acceptance for costing deep links and selected-scheme details
+        env:
+          NODE_PATH: ${{ runner.temp }}/costing-browser/node_modules
+        run: node --test scripts/costing-cross-links/cross-links-browser.test.mjs

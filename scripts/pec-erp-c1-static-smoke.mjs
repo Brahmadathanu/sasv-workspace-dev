@@ -144,7 +144,7 @@ ok(/origin === "indent"/.test(js) && /indentAllowsVendorSelection/.test(js), "in
 // Protected paths: inspect the CURRENT PR delta, never skip inherited paths.
 // Fetch the explicit base ref in CI; fail closed if it is missing.
 const gitTry = (command) => { try { return sh(command).trim(); } catch { return ""; } };
-const headBranch = process.env.GITHUB_HEAD_REF || gitTry("git branch --show-current");
+const headBranch = process.env.GITHUB_HEAD_REF || process.env.PEC_TEST_HEAD_BRANCH || gitTry("git branch --show-current");
 // CI supplies the exact PR base. Local worktrees derive the base from
 // integration ancestry instead of a hard-coded list of branch names.
 // This only selects the comparison tree: descendant branches NEVER receive

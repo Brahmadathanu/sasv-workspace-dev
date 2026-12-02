@@ -14,6 +14,11 @@ on:
       - "scripts/lib/pec-*.mjs"
       - ".github/workflows/pec-integrated-browser-acceptance.yml"
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Test the PR merge tree for the selected head branch"
+        type: number
+        required: false
 
 permissions:
   contents: read
@@ -24,6 +29,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.pr_number && format('refs/pull/{0}/merge', inputs.pr_number) || github.sha }}
+          fetch-depth: 2
+      - name: Verify manually selected PR merge tree
+        if: ${{ inputs.pr_number }}
+        env:
+          EXPECTED_HEAD: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -33,6 +46,9 @@ jobs:
           base="${GITHUB_BASE_REF:-main}"
           git fetch --no-tags --depth=1 origin "refs/heads/${base}:refs/remotes/origin/${base}"
           git rev-parse --verify "refs/remotes/origin/${base}"
+          if [ "${{ inputs.pr_number || 0 }}" != 0 ]; then
+            test "$(git rev-parse HEAD^1)" = "$(git rev-parse "refs/remotes/origin/${base}")"
+          fi
       - name: Report exact reviewed R10 migration SHA-256 values
         run: node scripts/pec-r10-migration-hash-audit.mjs
       - name: Mutation-sensitive protected SQL and SW guard
@@ -55,6 +71,7 @@ jobs:
           node scripts/pec-release-provenance-check.mjs --local >/dev/null
       - name: Run PEC integrated browser and contract checks
         env:
+          PEC_TEST_HEAD_BRANCH: ${{ inputs.pr_number && github.ref_name || '' }}
           NODE_PATH: ${{ runner.temp }}/pecdeps/node_modules
           PEC_JSPDF_ROOT: ${{ runner.temp }}/pecdeps/node_modules
         run: |

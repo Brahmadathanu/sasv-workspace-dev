@@ -15,7 +15,10 @@ export const RUN_GUARD_ERROR_CODES = Object.freeze({
 const BLOCKED_READ_STATES = new Set(["DETAILS_PURGED", "PURGE_IN_PROGRESS"]);
 // Exact-run READ rpc families only. Writers, refresh, approval and the availability probe itself are never gated here.
 const GUARDED_RPC = /^rpc_(get|export|preview)_/;
-const NEVER_GUARD_RPC = new Set(["rpc_costing_run_detail_availability"]);
+const RUN_METADATA_RPCS = new Set([
+  "rpc_get_costing_refresh_context",
+  "rpc_get_costing_refresh_status",
+]);
 
 export function isRunReadable(av) {
   if (!av || av.state === "UNKNOWN" || av.state === "UNKNOWN_RUN") return false;
@@ -30,10 +33,10 @@ export function createRunGuard({ supabase, ttlMs = 15000, now = () => Date.now()
   const cache = new Map(); // runId -> { at, value }
   const inflight = new Map();
 
-  async function check(runId) {
+  async function check(runId, { fresh = false } = {}) {
     const key = String(runId);
     const hit = cache.get(key);
-    if (hit && now() - hit.at < ttlMs) return hit.value;
+    if (!fresh && hit && now() - hit.at < ttlMs) return hit.value;
     if (inflight.has(key)) return inflight.get(key);
     const p = (async () => {
       let av;
@@ -52,9 +55,9 @@ export function createRunGuard({ supabase, ttlMs = 15000, now = () => Date.now()
     return p;
   }
 
-  async function gate(runId) {
+  async function gate(runId, options) {
     if (runId === null || runId === undefined || runId === "") return null;
-    const av = await check(runId);
+    const av = await check(runId, options);
     if (isRunReadable(av)) return null;
     const unconfirmed = av.state === "UNKNOWN" || av.state === "UNKNOWN_RUN";
     return guardError(
@@ -83,7 +86,14 @@ export function createRunGuard({ supabase, ttlMs = 15000, now = () => Date.now()
                   if (blocked) return { data: null, error: blocked };
                 }
                 const res = await target;
-                if (run.id !== null && !res?.error && rowsMismatch(res?.data, run.id)) return mismatchResult(run.id);
+                if (run.id !== null && !res?.error) {
+                  if (rowsMismatch(res?.data, run.id)) return mismatchResult(run.id);
+                  if (Array.isArray(res?.data) && !res.data.length) {
+                    // A projection may have hidden this run after the cached availability check.
+                    const blocked = await gate(run.id, { fresh: true });
+                    if (blocked) return { data: null, error: blocked };
+                  }
+                }
                 return res;
               })().then(resolve, reject);
           }
@@ -104,8 +114,9 @@ export function createRunGuard({ supabase, ttlMs = 15000, now = () => Date.now()
   async function rpc(name, params, options = null) {
     const runId = params && params.p_refresh_run_id != null ? params.p_refresh_run_id : null;
     let query;
+    const guarded = runId !== null && GUARDED_RPC.test(String(name)) && !RUN_METADATA_RPCS.has(name);
     const exec = async () => {
-      if (runId !== null && GUARDED_RPC.test(String(name)) && !NEVER_GUARD_RPC.has(String(name))) {
+      if (guarded) {
         const blocked = await gate(runId);
         if (blocked) return { data: null, error: blocked };
       }
@@ -114,7 +125,7 @@ export function createRunGuard({ supabase, ttlMs = 15000, now = () => Date.now()
         query = query.range(Number(options.rangeFrom), Number(options.rangeTo));
       }
       const res = await query;
-      if (runId !== null && GUARDED_RPC.test(String(name)) && !res?.error && rowsMismatch(res?.data, runId)) return mismatchResult(runId);
+      if (guarded && !res?.error && rowsMismatch(res?.data, runId)) return mismatchResult(runId);
       return res;
     };
     return exec();

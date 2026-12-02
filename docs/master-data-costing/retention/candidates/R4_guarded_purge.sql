@@ -231,6 +231,12 @@ BEGIN
  IF l.refresh_run_id IS NULL OR r.id IS NULL THEN RETURN QUERY SELECT 'RUN_NOT_FOUND',p_run::text; RETURN; END IF;
  RETURN QUERY SELECT 'UNRESOLVED_CONSUMER',h.consumer||': '||h.reason
    FROM costing_retention.consumer_hold h WHERE h.refresh_run_id=p_run;
+ -- The append-only AU-9 provenance is outside the FK inventory. A populated
+ -- run holds until that evidence has a governed retention disposition.
+ IF to_regclass('costing.route_step_load_provenance_snapshot') IS NOT NULL THEN
+  EXECUTE 'SELECT EXISTS(SELECT 1 FROM costing.route_step_load_provenance_snapshot WHERE refresh_run_id=$1)' INTO x USING p_run;
+  IF x THEN RETURN QUERY SELECT 'IMMUTABLE_ROUTE_PROVENANCE','AU-9 provenance requires a governed disposition'; END IF;
+ END IF;
  IF l.detail_state='DETAILS_PURGED' THEN RETURN QUERY SELECT 'ALREADY_PURGED',p_run::text; END IF;
  IF r.overall_status IN ('QUEUED','RUNNING') THEN RETURN QUERY SELECT 'RUN_NOT_TERMINAL',r.overall_status; END IF;
  -- Pointer-derived verdicts (pricing authority, retained final, designated-without-final, displayed-in-window) are evaluated only
