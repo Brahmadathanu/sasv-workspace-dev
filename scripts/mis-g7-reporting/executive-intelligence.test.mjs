@@ -234,7 +234,7 @@ const open = (o) => openDashboard(browser, srv.base, { lens: "overview", ...o })
 const text = (page, sel) => page.textContent(sel);
 const setSummary = (page, name, patch) => page.evaluate(([n, p]) => { const prev = window.__mis.handlers[n]; window.__mis.handlers[n] = () => ({ data: p, error: null }); return prev; }, [name, patch]);
 const mtd = async (page) => { await salesView(page, "products"); await page.waitForSelector(".sales-table"); };
-const lensTab = async (page, id, ready) => { await page.evaluate((t) => { const sel = document.querySelector("#detailTabSelect"); if (getComputedStyle(sel.closest(".tab-select-wrap")).display !== "none") { sel.value = t; sel.dispatchEvent(new Event("change", { bubbles: true })); } else document.querySelector(`[data-tab="${t}"]`).click(); if (t === "sales") document.querySelector('[data-sales-view="products"]')?.click(); }, id); if (ready) await page.waitForSelector(ready); };
+const lensTab = async (page, id, ready) => { await page.evaluate((t) => { const wrap = document.querySelector("#lensSelWrap"); if (wrap && getComputedStyle(wrap).display !== "none") { document.querySelector("#lensSelBtn").click(); document.querySelector(`#lensSheetList [data-lens="${t}"]`).click(); } else document.querySelector(`[data-tab="${t}"]`).click(); if (t === "sales") document.querySelector('[data-sales-view="products"]')?.click(); }, id); if (ready) await page.waitForSelector(ready); };
 
 test("Overview is the default lens: grouped indicators, narrative, real comparisons, bounded requests, no detail-lens traffic", { skip: SK }, async () => {
   const { page, consoleErrors } = await open({ lens: null, noWait: true });
@@ -283,27 +283,29 @@ test("Overview links reach the right lens without adding history entries; hash d
   assert.equal(await f.page.evaluate(() => location.hash), "#overview"); await f.page.context().close();
 });
 
-test("lens selector: wide screens use compact tabs with arrow-key focus; narrow screens use an always-reachable select", { skip: SK }, async () => {
+test("lens navigation: >=1100 primary rail with arrow-key focus; 700-1099 icon rail; phones use an always-reachable selector and sheet", { skip: SK }, async () => {
   const w = await open({ width: 1280 });
-  assert.equal(await w.page.$eval("#detailTabs", (e) => getComputedStyle(e).display !== "none"), true); assert.equal(await w.page.$eval(".tab-select-wrap", (e) => getComputedStyle(e).display), "none");
+  assert.equal(await w.page.$eval("#lensRail", (e) => getComputedStyle(e).display !== "none"), true); assert.equal(await w.page.$eval("#lensSelWrap", (e) => getComputedStyle(e).display), "none");
   assert.equal(await w.page.$eval('[data-tab="overview"]', (e) => e.getAttribute("tabindex")), "0"); assert.equal(await w.page.$eval('[data-tab="finance"]', (e) => e.getAttribute("tabindex")), "-1");
-  await w.page.focus('[data-tab="overview"]'); await w.page.keyboard.press("ArrowRight");
+  await w.page.focus('[data-tab="overview"]'); await w.page.keyboard.press("ArrowDown");
   assert.equal(await w.page.evaluate(() => document.activeElement.dataset.tab), "finance");
   assert.equal(await w.page.getAttribute('[data-tab="overview"]', "aria-selected"), "true", "arrows move focus; Enter/Space selects");
   await w.page.keyboard.press("End"); assert.equal(await w.page.evaluate(() => document.activeElement.dataset.tab), "alerts");
   await w.page.keyboard.press("Enter"); await w.page.waitForSelector(".ei-alerts");
   assert.equal(await w.page.getAttribute("#tabPanel", "role"), "tabpanel"); assert.equal(await w.page.getAttribute("#tabPanel", "aria-labelledby"), "lensTab-alerts");
   await w.page.context().close();
-  for (const width of [375, 768]) {
-    const n = await open({ width });
-    assert.equal(await n.page.$eval("#detailTabs", (e) => getComputedStyle(e).display), "none", `${width}: pills hidden`);
-    const r = await n.page.$eval("#detailTabSelect", (e) => { const b = e.getBoundingClientRect(); return { w: b.width, h: b.height, v: getComputedStyle(e.closest(".tab-select-wrap")).display }; });
-    assert.ok(r.v !== "none" && r.h >= 38 && r.w >= width - 40, `${width}: select ${JSON.stringify(r)}`);
-    assert.deepEqual(await n.page.$$eval("#detailTabSelect option", (o) => o.map((x) => x.textContent)), LENSES.map((l) => l.label));
-    await n.page.selectOption("#detailTabSelect", "sales"); await n.page.waitForSelector("#salesTabs", { state: "attached" });
-    assert.equal(await n.page.evaluate(() => location.hash), "#sales/summary");
-    await n.page.context().close();
-  }
+  const t = await open({ width: 768 });
+  assert.equal(await t.page.$eval("#lensRail", (e) => Math.round(e.getBoundingClientRect().width)), 52, "768: icon rail");
+  await t.page.context().close();
+  const n = await open({ width: 375 });
+  assert.equal(await n.page.$eval("#lensRail", (e) => getComputedStyle(e).display), "none", "375: no rail");
+  const r = await n.page.$eval("#lensSelBtn", (e) => { const b = e.getBoundingClientRect(); return { w: b.width, h: b.height }; });
+  assert.ok(r.h >= 38 && r.w >= 375 - 40, `375: selector ${JSON.stringify(r)}`);
+  await n.page.click("#lensSelBtn");
+  assert.deepEqual(await n.page.$$eval("#lensSheetList [role=option]", (o) => o.map((x) => x.textContent.trim())), LENSES.map((l) => l.label));
+  await n.page.click('#lensSheetList [data-lens="sales"]'); await n.page.waitForSelector("#salesTabs, #salesNavBtn", { state: "attached" });
+  assert.equal(await n.page.evaluate(() => location.hash), "#sales/summary");
+  await n.page.context().close();
 });
 
 test("Sales Performance / Month to date (executive): latest day vs month to date, actual vs billed units, both denominators labelled, missing is never zero", { skip: SK }, async () => {
@@ -665,7 +667,7 @@ test("Sales-only entry: capability discovered via ei_capabilities, only the Sale
   const names = [...new Set((await calls(page)).map((c) => c.name))].sort();
   assert.deepEqual(names, ["ei_capabilities", "ei_sales_comparison", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_territory"], "no summary, pipeline, inventory, finance or legacy sales request");
   assert.equal(await page.evaluate(() => document.body.classList.contains("ei-sales-only")), true);
-  assert.equal(await page.$eval(".tabs-card", (e) => getComputedStyle(e).display), "none"); assert.deepEqual(await page.$$eval("#detailTabSelect option", (o) => o.map((x) => x.value)), ["sales"]);
+  assert.equal(await page.$eval("#lensRail", (e) => getComputedStyle(e).display), "none"); assert.deepEqual(await page.$$eval("#lensSheetList [role=option]", (o) => o.map((x) => x.dataset.lens)), ["sales"]);
   assert.deepEqual(await page.$$eval("[data-sales-view]", (b) => b.map((x) => x.dataset.salesView)), ["summary", "products", "history", "territory", "exceptions", "health"], "Month to date (now Products) runs on the ei_* contracts for both authorised roles");
   assert.equal(await page.evaluate(() => location.hash), "#sales/summary", "a forged #finance hash cannot select an executive lens");
   assert.equal(await page.$(".kpi-card"), null); assert.match(await text(page, "h1"), /Executive Intelligence/);

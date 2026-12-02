@@ -2922,6 +2922,97 @@
         .sx-quad { grid-template-columns: minmax(0, 1fr); }
         .sx-pa-body { max-height: none; }
       }
+
+      /* ---- R8 primary Executive Intelligence lens navigation (shell). Semantic SASV tokens only; the primary-active token gives a distinctive
+         background that separates primary navigation from the secondary Sales views and the content surface. ---- */
+      .ei-shell { display: flex; align-items: flex-start; gap: var(--sasv-space-3, 12px); margin-top: var(--sasv-space-2, 8px); min-width: 0; }
+      .ei-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+      .ei-main > .detail-section { margin-top: 0; }
+      .ei-rail { --rail-bg: var(--sasv-action-primary-active, var(--mis-accent)); --rail-fg: var(--sasv-text-on-primary, #fff);
+        flex: 0 0 auto; width: 232px; box-sizing: border-box; padding: 8px; border-radius: var(--sasv-radius-md, 8px); background: var(--rail-bg); color: var(--rail-fg);
+        border: 1px solid color-mix(in srgb, var(--rail-fg) 14%, var(--rail-bg)); box-shadow: var(--sasv-shadow-sm); position: sticky; top: 8px; align-self: flex-start; z-index: 5; }
+      .ei-rail-list { display: flex; flex-direction: column; gap: 2px; }
+      .ei-rail .pill { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 6px 10px; border-radius: var(--sasv-radius-sm, 6px);
+        color: color-mix(in srgb, var(--rail-fg) 82%, transparent); font-size: var(--sasv-text-sm, 0.8125rem); font-weight: 500; cursor: pointer; border: 1px solid transparent; position: relative; }
+      .ei-rail .pill .sasv-icon { flex: none; }
+      .ei-rail .pill .ei-rail-lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ei-rail .pill:hover:not(.active) { background: color-mix(in srgb, var(--rail-fg) 12%, transparent); color: var(--rail-fg); }
+      .ei-rail .pill.active { background: color-mix(in srgb, var(--rail-fg) 24%, transparent); color: var(--rail-fg); font-weight: 600; border-color: color-mix(in srgb, var(--rail-fg) 28%, transparent); }
+      .ei-rail .pill.active::before { content: ""; position: absolute; left: -9px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--rail-fg); }
+      .ei-rail .pill:focus-visible, .ei-rail-toggle:focus-visible { outline: 2px solid var(--rail-fg); outline-offset: 2px; }
+      .ei-rail-toggle { all: unset; box-sizing: border-box; display: none; align-items: center; justify-content: center; width: 100%; min-height: 36px; margin-bottom: 4px; border-radius: var(--sasv-radius-sm, 6px); color: var(--rail-fg); cursor: pointer; }
+      .ei-rail-toggle:hover { background: color-mix(in srgb, var(--rail-fg) 12%, transparent); }
+      .ei-rail-scrim { position: fixed; inset: 0; background: color-mix(in srgb, var(--sasv-text, #152528) 40%, transparent); z-index: 40; }
+      .ei-rail-scrim[hidden], .ei-lens-sheet[hidden] { display: none; }
+      .ei-lenssel { display: none; margin-bottom: var(--sasv-space-2, 8px); }
+      .ei-lenssel-btn { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 12px; border-radius: var(--sasv-radius-md, 8px); cursor: pointer;
+        background: var(--sasv-action-primary-active, var(--mis-accent)); color: var(--sasv-text-on-primary, #fff); font-size: var(--ei-fs-input-phone, 0.9375rem); font-weight: 600; }
+      .ei-lenssel-btn .ei-lenssel-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ei-lenssel-btn:focus-visible { outline: 2px solid var(--mis-focus-ring); outline-offset: 2px; }
+      .ei-lens-sheet { position: fixed; left: 8px; right: 8px; bottom: 8px; max-height: calc(100dvh - 16px); overflow: auto; z-index: 50; padding: 8px; border-radius: var(--sasv-radius-lg, 12px);
+        background: var(--sasv-surface); color: var(--mis-text); border: 1px solid var(--sasv-border); box-shadow: var(--sasv-shadow-lg, 0 10px 30px color-mix(in srgb, var(--sasv-text, #152528) 25%, transparent)); }
+      .ei-lens-sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 8px; }
+      .ei-lens-sheet-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+      .ei-lens-sheet-list [role="option"] { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 12px; border-radius: var(--sasv-radius-sm, 6px); cursor: pointer; color: var(--mis-text-secondary, var(--mis-text)); font-weight: 500; }
+      .ei-lens-sheet-list [role="option"][aria-selected="true"] { background: var(--sasv-action-primary-active, var(--mis-accent)); color: var(--sasv-text-on-primary, #fff); font-weight: 600; }
+      .ei-lens-sheet-list [role="option"]:focus-visible { outline: 2px solid var(--mis-focus-ring); outline-offset: 1px; }
+      @media (min-width: 700px) and (max-width: 1099px) {
+        .ei-rail { width: 52px; padding: 6px; }
+        .ei-rail-toggle { display: flex; }
+        .ei-rail .pill { justify-content: center; padding: 6px; }
+        .ei-rail .pill .ei-rail-lb { display: none; }
+        .ei-rail .pill.active::before { left: -7px; }
+        .ei-rail.is-open { position: fixed; top: 8px; left: 8px; bottom: 8px; width: 244px; z-index: 50; overflow: auto; box-shadow: 0 10px 30px color-mix(in srgb, var(--sasv-text, #152528) 35%, transparent); }
+        .ei-rail.is-open .pill { justify-content: flex-start; padding: 6px 10px; }
+        .ei-rail.is-open .pill .ei-rail-lb { display: block; }
+        .ei-rail.is-open .pill.active::before { left: -9px; }
+      }
+      @media (max-width: 699px) {
+        .ei-rail { display: none; }
+        .ei-shell { display: block; margin-top: 0; }
+        .ei-lenssel { display: block; }
+      }
+      body.ei-single-lens .ei-rail, body.ei-kyc-only .ei-rail, body.ei-single-lens .ei-lenssel, body.ei-kyc-only .ei-lenssel, .mis-denied .ei-rail, .mis-denied .ei-lenssel { display: none; }
+      body.ei-single-lens .ei-shell, body.ei-kyc-only .ei-shell { display: block; }
+
+      /* ---- R8 Products: one scoped model; mode control is subordinate to the Sales view control and the primary lens rail. ---- */
+      .prd-bar { margin: 0 0 8px; }
+      .prd-seg { display: inline-flex; }
+      .prd-seg .sx-tab { min-width: 84px; }
+      .prd .kpi-info-btn { position: static; transform: none; margin: 0 0 0 4px; vertical-align: middle; }
+      .prd-kpis { margin: 0 0 8px; }
+      .sx-chip .kpi-info-btn { position: static; transform: none; margin: 0 0 0 4px; vertical-align: middle; }
+      .prd-wb { margin: 0 0 8px; border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-md, 8px); background: var(--sasv-surface); }
+      .prd-wb > summary, .prd-fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 6px 12px; cursor: pointer; font-weight: var(--sasv-fw-semibold); font-size: var(--ei-fs-sm); color: var(--mis-text-secondary); }
+      .prd-wb > summary small { color: var(--mis-muted); font-weight: 400; font-size: var(--ei-fs-xs); }
+      .prd-wb > summary:focus-visible, .prd-fold > summary:focus-visible { outline: 2px solid var(--mis-focus-ring); outline-offset: 2px; }
+      .prd-wb-body { padding: 4px 12px 10px; display: grid; gap: 8px; }
+      .prd-grid { display: block; }
+      .prd-grid.is-wide { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 12px; align-items: start; }
+      .prd-side { margin-top: 8px; }
+      .prd-grid.is-wide .prd-side { margin-top: 0; }
+      .prd-side .sd-panel { margin-bottom: 8px; }
+      .prd-fold { border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-md, 8px); background: var(--sasv-surface); }
+      .prd-fold[open] > summary { border-bottom: 1px solid var(--sasv-border); }
+      .prd-fold > .sd-panel { margin: 8px; }
+      .prd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+      .prd-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 8px; font-size: var(--ei-fs-sm); }
+      .prd-li-name { overflow-wrap: anywhere; }
+      .prd-li-fig { font-weight: var(--sasv-fw-medium, 500); white-space: nowrap; }
+      .prd-list small { grid-column: 1 / -1; color: var(--mis-muted); font-size: var(--ei-fs-xs); }
+      .prd-quad { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      .prd-quad-cell { border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-md, 8px); padding: 6px 8px; background: var(--sasv-surface-soft); }
+      .prd-quad-cell b { display: block; font-size: var(--ei-fs-md); font-weight: var(--sasv-fw-medium, 500); }
+      .prd-quad-cell small { color: var(--mis-muted); font-size: var(--ei-fs-xs); }
+      .prd-act { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 2px; }
+      .prd-wait, .prd-na { color: var(--mis-muted); font-size: var(--ei-fs-sm); font-weight: 400; }
+      .prd-foot { margin: 6px 2px 0; }
+      @media (max-width: 640px) {
+        .prd-seg { display: flex; width: 100%; }
+        .prd-seg .sx-tab { flex: 1 1 0; min-width: 0; }
+        .prd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .prd-kpis .ei-metric-value { font-size: var(--ei-fs-md); }
+      }
     </style>
   </head>
   <body>
@@ -2981,37 +3072,25 @@
 
     <div id="statusArea" class="status">Loading...</div>
 
-    <div class="tabs-card">
-      <div class="tab-select-wrap">
-        <select
-          id="detailTabSelect"
-          class="tab-select"
-          aria-label="Select Executive Intelligence lens"
-        ></select>
-        <svg
-          class="tab-select-icon"
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <polyline
-            points="6 9 12 15 18 9"
-            stroke="currentColor"
-            stroke-width="2"
-            fill="none"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          ></polyline>
-        </svg>
+    <div class="ei-shell" id="eiShell">
+      <nav class="ei-rail" id="lensRail" aria-label="Executive Intelligence lenses">
+        <button type="button" class="ei-rail-toggle" id="lensRailToggle" aria-label="Show lens names" aria-expanded="false" aria-controls="lensRail" title="Lenses"></button>
+        <div id="detailTabs" class="ei-rail-list" role="tablist" aria-orientation="vertical" aria-label="Executive Intelligence lenses"></div>
+      </nav>
+      <div class="ei-main">
+        <div class="ei-lenssel" id="lensSelWrap">
+          <button type="button" class="ei-lenssel-btn" id="lensSelBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="lensSheet"></button>
+        </div>
+        <section class="detail-section table-card" aria-label="Executive Intelligence details">
+          <div id="tabPanel" class="tab-panel"></div>
+        </section>
       </div>
-      <div id="detailTabs" class="lens-pills" role="tablist" aria-label="Executive Intelligence lenses"></div>
     </div>
-
-    <section class="detail-section table-card" aria-label="Executive Intelligence details">
-      <div id="tabPanel" class="tab-panel"></div>
-    </section>
+    <div class="ei-rail-scrim" id="lensScrim" hidden></div>
+    <div class="ei-lens-sheet" id="lensSheet" role="dialog" aria-modal="true" aria-label="Executive Intelligence lenses" hidden>
+      <div class="ei-lens-sheet-head"><strong id="lensSheetTitle">Lenses</strong><button type="button" class="ei-ctl ei-ctl-close" id="lensSheetClose" aria-label="Close lens list" title="Close">&times;</button></div>
+      <ul class="ei-lens-sheet-list" id="lensSheetList" role="listbox" aria-labelledby="lensSheetTitle"></ul>
+    </div>
 
     <div
       id="financeModalOverlay"
@@ -3068,6 +3147,6 @@
       </div>
     </div>
 
-    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-intel-1"></script>
+    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-1"></script>
   </body>
 </html>

@@ -89,11 +89,10 @@ test.after(async () => {
 
 const open = (opts) => openDashboard(browser, srv.base, opts);
 const tabClick = (page, id) => page.evaluate((t) => {
-  const select = document.querySelector("#detailTabSelect");
-  if (getComputedStyle(select.closest(".tab-select-wrap")).display !== "none") {
-    select.value = t; select.dispatchEvent(new Event("change", { bubbles: true }));
-  } else document.querySelector(`[data-tab="${t}"]`).click();
-  if (t === "sales") document.querySelector('[data-sales-view="products"]')?.click(); // legacy month-to-date table lives in this sub-view
+  const wrap = document.querySelector("#lensSelWrap");
+  if (wrap && getComputedStyle(wrap).display !== "none") { document.querySelector("#lensSelBtn").click(); document.querySelector(`#lensSheetList [data-lens="${t}"]`).click(); } // phones: the lens sheet
+  else document.querySelector(`[data-tab="${t}"]`).click(); // rail or icon rail
+  if (t === "sales") document.querySelector('[data-sales-view="products"]')?.click();
 }, id);
 const settleTimers = (page, ms = 450) => page.waitForTimeout(ms); // > 250 ms search debounce
 const maskVisible = (page, shell) => page.evaluate((s) => { const m = document.querySelector(`${s} .table-loading-mask`); return !!m && !m.hidden; }, shell);

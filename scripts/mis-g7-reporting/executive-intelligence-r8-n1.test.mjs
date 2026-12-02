@@ -116,8 +116,8 @@ for (const engine of ["chromium", "webkit"]) {
             }
           ` });
           const selectLens = async (lens) => {
-            const select = page.locator("#detailTabSelect");
-            if (await select.isVisible()) await select.selectOption(lens);
+            const sel = page.locator("#lensSelBtn");
+            if (await sel.isVisible()) { await sel.click(); await page.locator(`#lensSheetList [data-lens="${lens}"]`).click(); }
             else await page.locator(`#detailTabs [data-tab="${lens}"]`).click();
           };
           const capture = async (locator, name) => {

@@ -169,7 +169,7 @@ fixtures.ei_sales_territory = (a) => {
   const custom = period === "custom";
   const to = custom ? a.p_to : a.p_to || "2026-11-25";
   const span = { mtd: ["2026-11-01", to], ytd: ["2026-04-01", to], rolling_12: ["2025-12-01", to], custom: [a.p_from, to] }[period];
-  const base = TERR_ROWS[group] || Array.from({ length: group === "sku" || group === "product" ? 120 : 4 }, (_, i) => [String(100 + i), (group === "month" ? "2026-" + String((i % 12) + 1).padStart(2, "0") : "Item " + (i + 1)), ...(group === "month" ? [9000 - i * 10, 8000, null, 1] : rich(i, group === "sku" || group === "product" ? 120 : 4))]);
+  const base = group === "all" ? [["ALL", "All", 2000000, 1800000, 1700000, 100]] : TERR_ROWS[group] || Array.from({ length: group === "sku" || group === "product" ? 120 : 4 }, (_, i) => [String(100 + i), (group === "month" ? "2026-" + String((i % 12) + 1).padStart(2, "0") : "Item " + (i + 1)), ...(group === "month" ? [9000 - i * 10, 8000, null, 1] : rich(i, group === "sku" || group === "product" ? 120 : 4))]);
   let list = base.filter(([, l]) => !a.p_search || String(l).toLowerCase().includes(String(a.p_search).toLowerCase()));
   const total = list.length;
   const off = a.p_offset || 0, lim = a.p_limit || 50;
