@@ -133,3 +133,7 @@ PR #564 contains the SQL-only correction at `55732fc4afb0401f4ee82aea551aba47b64
 ## Sales indexed projection engineering
 
 The final cached SQL-only production canary failed on YTD Product and rolled back. PR #564 now carries a staged indexed customer-entry projection, with exact data and response parity and an isolated recovery rehearsal. Production adoption requires independent authenticated acceptance and verified storage and WAL headroom. [Indexed projection receipt](SALES_INDEXED_PROJECTION_RECEIPT_20261202.md)
+
+## Sales server closure and owner PWA confirmation — 2 December 2026
+
+PR #564 merged at `4bd4789c02ced23689d6e4fe1ba676dd7a7db3d5`. Final authenticated acceptance 21/21 shapes, 63/63 requests, zero RPC errors and zero Territory residuals; owner subsequently confirmed PWA works. Sales server phase closed, Summary design previously accepted; Products next, followed by History, Territory, Exceptions and Data Health. See [current controlling client handover](SALES_CLIENT_REFINEMENT_HANDOVER_20261202.md) for evidence, scope, outstanding migration provenance and release gates. This supersedes earlier pending Sales server statements, not wider R8 acceptance. No database change or Electron release.
