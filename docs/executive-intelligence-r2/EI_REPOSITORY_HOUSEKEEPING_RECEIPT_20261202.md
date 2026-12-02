@@ -1,10 +1,40 @@
 # EI R8 repository housekeeping receipt — 2 December 2026 IST
 
-## Baseline and review gate
+## Targeted closure after independent review
+
+[PR #565](https://github.com/Brahmadathanu/sasv-workspace-dev/pull/565) was independently approved and squash-merged at `501ec51aea074a793084dabf63df88aa2cdbdf1f`. The six merged receipt files matched the reviewed PR head byte for byte. GitHub no longer advertises `refs/heads/codex/ei-r8-housekeeping-20261202`. The original local worktrees were preserved.
+
+- **Deleted** `refs/heads/docs/mis-final-refinement-20261125` at `e714b7014cb10ad34dcba4f6185041752f47e647`. First, [the handover update](https://github.com/Brahmadathanu/sasv-workspace-dev/commit/b5a40a53f79411deb775110bf233a05a14ab8d00) landed on main and replaced both branch-name dependencies with commit-pinned links. The remaining branch-name mentions on main are receipt and inventory records. A fresh bare fetch independently verified all four archive refs and all 106 manifest entries. It also retrieved the three exact documents linked by the handovers. The unchanged branch tip had no open PR using it as head or base, no open issue references, no Cloud checkout or upstream tracking branch, and no recorded GitHub Actions run or deployment. The active Claude plan contains no dependency on the ref. The exact-ref deletion used an expected-SHA lease, and GitHub readback confirmed the ref is absent.
+- **Retained** `refs/heads/server/ei-r8-finance-ageing` at `19c88f259f232176ba6c226fde8030e3e5f5ce8c`. It had 0 unique commits and was 334 behind at the handover commit. No open PR, GitHub workflow run, deployment or Cloud worktree used it. The owner-side Windows worktree and any external automation configured there remain unavailable for verification from Cloud. The historical Sales freshness receipt records its provenance.
+- **Retained outside active R8 Sales client refinement** [draft #485](https://github.com/Brahmadathanu/sasv-workspace-dev/pull/485) and `docs/executive-mis-workflow-20261119` at `ae647c867b8f343a83510ce46ef3d4fac8d74e4f`, and [draft #517](https://github.com/Brahmadathanu/sasv-workspace-dev/pull/517) and `feat/mis-g7-etl-provenance-offline-20261123` at `c26ad5f1cdc400ab1a694a33c86579c3f32927f8`. Both PRs were rechecked as open. #521 still depends on the historical G7 evidence, and #517 retains the unfinished independent ETL provenance work. The archive remains available for both.
+- **Preserved active planning** on `claude/zen-lovelace-e6fog6` at `4b36ceaa06c39731a241ac397ebb06476b41c3fc`. The verified head contains the primary EI lens sidebar revision and legacy Products information preservation. For the clean Claude baseline, fetch current `origin/main` and use the commit containing this closure entry or its verified successor. Reconcile the existing plan with that base, honoring the current Products and navigation planning gates. The closure changes are documentation only.
+
+### Remaining Finance ageing gate on Windows
+
+Run from the owner repository in PowerShell. Inspect every listed worktree and local upstream, including the existing Claude preview. Check any owner-configured preview or automation that could consume the ref. Proceed with the last two commands only after those checks show no active consumer.
+
+```powershell
+$ref = 'refs/heads/server/ei-r8-finance-ageing'
+$expected = '19c88f259f232176ba6c226fde8030e3e5f5ce8c'
+git fetch --no-tags origin main
+if ($LASTEXITCODE -ne 0) { throw 'Fetch failed' }
+git worktree list --porcelain
+git branch -vv
+$actual = git ls-remote --exit-code origin $ref
+if ($LASTEXITCODE -ne 0 -or ($actual -split '\s+')[0] -ne $expected) { throw 'Branch missing or tip changed' }
+git merge-base --is-ancestor $expected origin/main
+if ($LASTEXITCODE -ne 0) { throw 'Tip is not reachable on main' }
+git push "--force-with-lease=${ref}:${expected}" origin ":${ref}"
+git ls-remote --exit-code origin $ref
+```
+
+Exit code 2 on the final read means the remote ref is absent. The lease makes the deletion conditional on the exact expected tip.
+
+## Original audit baseline and review gate
 
 Repository `Brahmadathanu/sasv-workspace-dev`. Assignment start `7937fd505be06708674509fa4689788beb52a437`. Initial remote snapshot `001dfd91f6c94bde9f0856ec865374b33d1170e5`. Fetched audit base `377375d0f0464d67c6099c6476ff01fbd2333832`. Final observed `origin/main` **`fa3b82cb8174b488205d506fbe50dc4d0a91e9d3`**. Five commits from the assignment start to the audit base added the housekeeping and Products planning assignments and three out-of-scope retention documentation changes. Three arrived between the initial remote snapshot and the explicit main fetch. The sixth, after the audit, adds only the owner-approved Products navigation scope clarification. That single added document leaves the audited PR and archive paths unchanged. [Draft PR #565](https://github.com/Brahmadathanu/sasv-workspace-dev/pull/565) uses `codex/ei-r8-housekeeping-20261202` from the audit base. The historical comparison tables use that base; the remote disposition table also records final drift.
 
-**Disposition.** Four historical archive tags published. Zero PRs closed and zero branches deleted in this package. The two open EI drafts have outstanding dependencies or engineering work. The two other legacy branches have specific deletion gates below. All already merged PRs in the inventory already lacked their remote head branches. The receipt is for independent ChatGPT review before merge.
+**At the original review gate.** Four historical archive tags published. Zero PRs closed and zero branches deleted in this package. The two open EI drafts have outstanding dependencies or engineering work. The two other legacy branches have specific deletion gates below. All already merged PRs in the inventory already lacked their remote head branches. The receipt is for independent ChatGPT review before merge.
 
 Controlling sources were the [housekeeping assignment](EI_CODEX_HOUSEKEEPING_ASSIGNMENT_20261202.md), [Sales handover](SALES_CLIENT_REFINEMENT_HANDOVER_20261202.md), [programme status](PROGRAMME_STATUS_20261129.md), [R8 live refinement log](R8_LIVE_REFINEMENT.md), [Claude packaging and credit governance](CLAUDE_PACKAGING_AND_CREDIT_GOVERNANCE.md), [final Sales acceptance](SALES_AUTHENTICATED_ACCEPTANCE_FINAL_20261202.md), [month-state acceptance](SALES_AUTHENTICATED_ACCEPTANCE_MONTH_STATE_20261202.md), [Products planning assignment](SALES_PRODUCTS_CLAUDE_PLANNING_ASSIGNMENT_20261202.md), and [repository readme](../../readme.md). The older G7 documentation is interpreted against the current [owner decisions](../executive-mis-g7-server/MIS_REPORTING_OWNER_DECISIONS_LIVE_RECEIPT_20261125.md), [reporting-only package](../executive-mis-g7-server/MIS_REPORTING_ONLY_CLOSURE_PACKAGE_20261124.md), and [deployment map](../executive-mis-g7-server/MIGRATION_DEPLOYMENT_MAP.md).
 
@@ -53,7 +83,7 @@ git cat-file blob 'refs/tags/archive/ei-r8-20261202/pr-485:docs/executive-mis/EX
 
 Formal G7 remains **OPEN 7/11** in the later G7 record, with G8 parked and independent PWL recorded at 0/7. Keep D3 frozen planning, remaining D2/G8 governance and threshold acceptance, immutable C1–C3/T1–T3 reporting, ETL provenance and formal G7 acceptance open under their existing governance. D4 completed-production value remains deferred to PWL and D5 route stewardship remains with PRM/PWL. The G7 receipts describe AUDIT mode and the core acceptance gate. Housekeeping supplies no new operational acceptance evidence.
 
-## Ref disposition and dependency checks
+## Original ref disposition and dependency checks
 
 - [PR #485](https://github.com/Brahmadathanu/sasv-workspace-dev/pull/485) stays open as a draft. The old active workflow is superseded for R8. [Open issue #521](https://github.com/Brahmadathanu/sasv-workspace-dev/issues/521) still names #485 and its branch as a dependency. #517 also points to a review-only #485 contract. Resolve those ongoing references and the keep-open decision before closure or branch deletion. The archival checkpoint supports that review.
 - [PR #517](https://github.com/Brahmadathanu/sasv-workspace-dev/pull/517) stays open as a draft, with its branch preserved for the unresolved ETL proof above. Its age and later operational receipt discovery do not establish independent claim certification.
@@ -76,6 +106,6 @@ The Cloud checkout `/workspace/work/sasv-workspace-dev` was on local `main` at `
 
 The Windows Claude preview `D:\claude-sessions\sasv-wt-ei-r8-preview` is documented but unavailable in the selected Cloud checkout. Its current branch, worktree state, and branch consumers could not be verified here. Keep it intact. The existing primary checkout and its seven changes were preserved and rechecked. No application tests or manual CI dispatch were needed for this documentation package. Verification was Git object/tree comparison, archive retrieval, exact staged-path checking and final GitHub ref/PR readback.
 
-## Claude handoff
+## Original Claude handoff
 
 The verified current code baseline is **`origin/main@fa3b82cb8174b488205d506fbe50dc4d0a91e9d3`** and contains the accepted #563 and #564 integrations. After independent review and authorized merge of the receipt, fetch `origin/main` anew and reconcile that SHA with the existing Products **planning** branch `claude/zen-lovelace-e6fog6`. The owner directs revision of the existing plan for primary EI lens sidebar navigation. Use the [Products assignment](SALES_PRODUCTS_CLAUDE_PLANNING_ASSIGNMENT_20261202.md) with the [navigation scope clarification](https://github.com/Brahmadathanu/sasv-workspace-dev/blob/fa3b82cb8174b488205d506fbe50dc4d0a91e9d3/docs/executive-intelligence-r2/SALES_PRODUCTS_NAVIGATION_SCOPE_CLARIFICATION_20261202.md). Verify the owner-side preview branch and local status, and isolate planning from the seven CRLF changes. Products comes first, followed by History, Territory, Exceptions and Data Health under the handover's review sequence. The five unmatched production migration IDs remain a separately governed read-only provenance task.
