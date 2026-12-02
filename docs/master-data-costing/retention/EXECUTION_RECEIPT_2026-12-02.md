@@ -133,3 +133,34 @@ Connected runner advanced to 71/102 final receipts, run 82 in progress, 2,170,69
 ### Owner-authorised overhead deployment and Codex handover
 Owner subsequently authorised deployment of tested Production Overhead correction and any further narrowly scoped R4 compatibility corrections subject to positive and negative safety tests and preservation of all normal write protections, protected data and permanent evidence. Proceed without routine approvals through bulk cleanup, ordinary vacuum and final verification. Overhead candidate deployed; live function MD5 bc3e579741f93277b50b32141105e65a; all three triggers enabled; rollback rehearsal preserved 1414 rows prior to real deletion. Runs 82,86,87,88,89 sealed thereafter. Latest independently reconciled live checkpoint: 76/102 final receipts, 26 remaining including run 90 in progress; 3,892,810 bulk rows deleted, 8,722,498 remaining. All six integrity flags true; 130 run identities, 973 governance events; zero structural blockers, active refreshes, unauthorized receipts, retained SET grants; selector NULL, global purge false. Database bytes 21,497,400,467, WAL interval 2,794,123,328 including ambient activity. No further deletion performed in handover turn.
 Codex should use connected Supabase execute_sql, not local password/URI or direct PG connectivity. Proven top-level DO with independent COMMIT works through connector; execute operations/R4_PACKAGE2_SQL_EDITOR_REFINED.sql alone, one invocation at a time, then operations/R4_PACKAGE2_SQL_EDITOR_STATUS.sql. Keep 5000 rows/transaction, 50 steps/invocation, 45-second soft cap, 256 MiB WAL soft cap; after timeout reconcile receipts and ensure no active runner before retry. Check resource/archiver headroom regularly. Continue until 102/102, 12,615,308 rows, zero residual, then ordinary VACUUM (ANALYZE, INDEX_CLEANUP ON, TRUNCATE FALSE) outside transaction per affected relation. If connector cannot execute VACUUM, supply exact SQL Editor commands as fallback. Do not enable scheduler, global purge or physical rewrite. Verify protected baselines and receipt digests, retained summaries, grants, resource footprint, migration registration and document limitations. Codex connector access must be verified; no claim of dispatch or background execution.
+
+### Codex production reconciliation and execution blocker — 2 December 2026
+
+The connected Supabase project reported ACTIVE_HEALTHY. A standalone, non-mutating top-level DO block with two COMMIT statements succeeded. Full invocations of the unchanged refined runner repeatedly lost their tool session before returning a result. After each loss, an independent check found no active runner and no new committed receipts. The latest canonical status check still shows **76 of 102** bulk FINAL receipts, run **90** in progress, **3,892,810** bulk rows deleted and **8,722,498** expected rows outstanding from the approved total of **12,615,308**. The outstanding row figure is the approved total less committed STEP receipts. Exact final residual and digest reconciliation remains pending.
+
+All six canonical baseline checks passed, including 1,377 exact protected-run relation counts and the narrowly normalized governed period display states. Production retains 130 run headers, 973 governance events, 728 regional acceptances and 245 sales acceptances. The reviewed allowlist retains 15 PERMANENT, 3 SUMMARY_KEEP and 51 SNAPSHOT_PURGEABLE relations. There were zero structural blockers, active refreshes, out-of-scope receipts and retained executor SET or INHERIT grants. The pilot selector was NULL and automatic purge was disabled.
+
+The Stage-05 guard matched `5973cbd3211710f65d387a7035486b61` with eight enabled triggers. The Production Overhead guard matched `bc3e579741f93277b50b32141105e65a` with three enabled triggers. Neither payload was found in the live migration statements. The deployed definitions correspond to the [Stage-05 candidate](candidates/R4_STAGE05_RETENTION_GUARD_CANDIDATE.sql) and [Production Overhead candidate](candidates/R4_PRODUCTION_OVERHEAD_GUARD_CANDIDATE.sql). Canonical migration creation and registration remain open. The candidate scripts pin the original definitions, so replaying them verbatim against already-corrected production would fail those checks.
+
+Database allocation at the latest status check was **21,499,063,443 bytes**, with **4,773,825,144 bytes** of WAL generated since the bulk baseline, including ambient activity. At the preceding resource sample, no replication slots or streaming standbys were visible, the archiver was current and its two cumulative failures still dated to September. The dashboard SQL Editor redirected to sign-in. Fresh provider disk, compute and I/O readings were unavailable. Ordinary vacuum is pending completion of deletion. Reusable storage and provisioned disk recovery remain unmeasured.
+
+Resume with the [refined runner](operations/R4_PACKAGE2_SQL_EDITOR_REFINED.sql) as a standalone statement on a working execution session, then independently reconcile with the [status query](operations/R4_PACKAGE2_SQL_EDITOR_STATUS.sql). For vacuum, reconcile the reviewed inventory against distinct positive STEP receipt relation names after final sealing, including pilot 123. At this checkpoint 47 distinct touched relations matched the reviewed purgeable allowlist with zero unmatched. A post-seal SQL Editor query can render the individual maintenance statements from that intersection after all receipts have been verified:
+
+```sql
+SELECT format(
+  'VACUUM (ANALYZE, INDEX_CLEANUP ON, TRUNCATE FALSE) %I.%I;',
+  a.table_schema, a.table_name
+) AS vacuum_command
+FROM costing_retention.purge_allowlist a
+WHERE a.classification = 'SNAPSHOT_PURGEABLE'
+  AND EXISTS (
+    SELECT 1
+    FROM costing_retention.purge_step_receipt r
+    WHERE r.kind = 'STEP'
+      AND r.deleted_rows > 0
+      AND r.table_name = a.table_name
+  )
+ORDER BY a.table_schema, a.table_name;
+```
+
+Run each generated statement individually outside transaction blocks, taking before and after statistics and relation allocation measurements. An ordinary vacuum with truncation disabled makes space available for PostgreSQL reuse. Measure Supabase disk consumption separately.
