@@ -1,0 +1,65 @@
+# Costing retention execution receipt · 2 December 2026
+
+Production PostgreSQL 17.4 reported 21,148,298,387 database bytes at 02:21 UTC. IST has rolled into December, with no December costing period row yet and no queued or running refresh. November is OPEN with draft 158 and no approval. October 143 remains the active pricing authority. September 122 remains approved. All three ledgers remain DETAILS_UNVERIFIED. November stays on governance hold after turnover. Preserve current-month details when its runs are created.
+
+The six November migrations and 20261201173901 are installed and match the LF SHA-256 of their registered SQL. The 20 installed reader receipts match live function hashes. [R3B rollback](evidence/R3B_PRE_INSTALL_RECOVERY_20261201.sql) restores all 21 original hashes in one transaction, preserves installed receipts and appends 20 rollback receipts. It requires an unused engine and no removed details. Ten additional material trace, QC and Materials/Stores RPCs delegate to the guarded resolvers. Two run-context and refresh-status RPCs expose permanent metadata. Four exact-run public views are protected by the [R3C candidate](candidates/R3C_LIVE_EXACT_PROJECTION_GUARDS.sql) before any deletion. Their [rollback](operations/R3C_restore_exact_projections.sql) contains the canonical catalog text. Direct view reads suppress partial and purged rows. The availability RPC provides explicit state, and the client rechecks empty exact-run reads if eligibility may have changed mid-request.
+
+## Historical deletion scope
+
+- The [live review](evidence/R4_LIVE_FK_TOPOLOGY_20261202.json) covers 127 FK edges. The original 64 direct links are now 66 after the governance event and ledger links. The [allowlist](candidates/R4_LIVE_ALLOWLIST_CANDIDATE.sql) covers all 66 plus the new purge receipt. R4 adds permanent policy and consumer-hold links. Stage and approval acknowledgement records, governance evidence, summaries and run identities remain.
+- The three permanent-to-purgeable edges are the [R2C](candidates/R2C_drop_legacy_snapshot_fks.sql) acceptance FKs. All are live and validated. Counts are 727 regional and 245 sales acceptances, 972 baseline events and zero post-baseline events. R2C requires genuine owner acceptance through the business UI and verified evidence capture. [Restore the FKs](operations/R2C_restore_legacy_fks.sql) before committed deletion or after recovery of the referenced rows.
+- Three CASCADE FKs retain native writer behavior. The executor pins their definitions, locks the current batch and referencing child relation, and proves zero child matches before deleting parent rows at READ COMMITTED. Unknown cascades still block. The 127-edge isolated fixture exercises the production topology, child-first accounting, native writer cascade and cross-run rejection.
+- MIS prior-month valuation holds 122 and 143 independently of pricing transfer. The Industries September canonical rate consumes contributions from 85, 97, 100, 101, 105, 106 and 122. The allowlist seeds both independent holds so unrelated historical IDs can proceed. Release needs parity for the same historical business date and SKU.
+- Volume cap log contains 44 compact audit rows, 28 historical, with zero unmatched headers. Keep that decision evidence. Route-step provenance is empty, is written only from November onward and has an immutable trigger. Its existing policy stays in force. R4 must hold any future populated run until provenance has a governed disposition.
+- [Index decisions](evidence/R4_LIVE_INDEX_REVIEW_20261202.tsv) cover all 52 required keys under the 8 MiB R4 threshold. All are uncovered. The audit requires valid, ready, live, nonpartial B-tree full leading keys. INCLUDE columns do not qualify. The catalog has no other uncovered large deletion edge. Skip any listed build if a subsequent recheck finds equivalent coverage.
+
+## Rollout order and gates
+
+1. Recheck installed hashes, availability, active pricing and period pointers. Apply the approved R3C projection payload before any historical deletion.
+2. Release the client only under the owner gate. Verify selected-scheme drawer, exact-run errors and approval verification. Once compatible PWA/Electron clients are in use, the [R7 candidate](candidates/R7_retire_all_scheme_comparison_api.sql) moves the public view into the private schema. Verify diagnosis and selected-scheme output before and after, and confirm API roles lack schema usage. Roll back by moving the same view back into public.
+3. Capture genuine R2B acceptance through the existing UI. Rerun source parity and consumer checks before separately authorized R2C. Provision the [least-privilege executor](operations/R4_provision_executor.sql) before R4, verify negative DML and approval permissions.
+4. Install [R4](candidates/R4_guarded_purge.sql) disabled. Save the [original trigger definitions and rollback](operations/R4_restore_preinstall.sql). With verified disk and WAL budget, build necessary [indexes](candidates/R4_LIVE_INDEX_CANDIDATES.sql) singly outside transactions. Apply the live allowlist with a named reviewer. Confirm fn_purge_structural_blockers() returns zero rows. Hold any run with a run-specific blocker.
+5. Authorize one pre-November pilot. Run 19 is a shortlist entry from live metadata (July FAILED, no consumed refresh authorization). Confirm payload, measured disk/WAL and zero run blockers before choosing it. Exercise pause/retry and reconcile counts, receipts and protected evidence. Only then authorize bulk IDs.
+6. After pilot acceptance, install [R5](candidates/R5_automated_retention.sql) with execution disabled. Verify IST rollover and two clean dry-run days. The [scheduler operations](operations/) register dry-run only by default. Enablement requires separate authorization, successful receipts, verified executor connectivity, a quiet UTC schedule and no structural blockers.
+7. After logical cleanup, run ordinary vacuum per touched relation and measure before assessing a physical rewrite.
+
+## Bounded pilot and bulk execution
+
+Configure discrete owner and executor psql services on the same approved database. Run from this directory. The example is an owner authorization payload, starting with the shortlisted ID only after pilot approval. Save receipts outside the repository.
+
+~~~bash
+set -euo pipefail
+run_id=19
+psql 'service=retention_owner' -X -v run_id="$run_id" \
+  -f operations/R4_verify_historical_run.sql > "run-$run_id-before.txt"
+psql 'service=retention_owner' -X -v run_id="$run_id" \
+  -f operations/R4_select_historical_run.sql
+PGSERVICE=retention_executor bash operations/R4_run_historical_batches.sh "$run_id" 1000 20 \
+  | tee "run-$run_id-steps.jsonl"
+psql 'service=retention_owner' -X -v run_id="$run_id" \
+  -f operations/R4_assert_final_receipt.sql
+psql 'service=retention_owner' -X -v run_id="$run_id" \
+  -f operations/R4_verify_historical_run.sql > "run-$run_id-after.txt"
+psql 'service=retention_owner' -X -v run_id="$run_id" \
+  -f operations/R4_release_historical_run.sql
+~~~
+
+Each successful call commits one relation batch. Exit 75 means the invocation reached its step ceiling. Review committed receipts and WAL, then resume the same ID and receipt. Release the selector to pause safely. A final receipt must agree with step totals and exact post-counts must all be zero. Match protected headers, authority and acceptance evidence against the preflight. Committed deletion requires a separately verified recovery source to reverse.
+
+Save exact protected-run counts before and after the pilot with operations/R4_verify_protected_runs.sql. For bulk cleanup, give the runner an owner-approved newline-separated ID file. It checks final receipts, compares protected counts and stops before selecting the next run on failure.
+
+~~~bash
+RETENTION_OWNER_SERVICE=retention_owner RETENTION_EXECUTOR_SERVICE=retention_executor \
+  bash operations/R4_bulk_historical_runs.sh approved-run-ids.txt bulk-receipts
+~~~
+
+The bulk runner caps each invocation at 5,000 rows and 50 steps per run. The batch helper enforces ceilings of 20,000 rows and 200 steps. Resume an interrupted run through the pilot sequence before handing off to the remaining approved IDs.
+
+## Storage and maintenance
+
+The largest-four historical footprint estimate is **9.55 GiB** before excluding additional MIS and Industries holds. It scales allocated heap, TOAST and indexes by row share. Actual reusable space depends on row density and vacuum. **Physical bytes returned are currently zero established.**
+
+- The 52 index estimates total **671,401,981 bytes (640 MiB)**. The largest is **51.4 MiB**. For one build budget up to 3× the largest index (154 MiB) plus persistent growth, retained WAL and workload reserve. Measure the first build. Check for invalid indexes on interruption. Stop if storage, replication or lock budgets are breached.
+- Bounded DELETE needs no staging copy or archive. At 8 KiB per modified page, 1,000 individual heap full-page images are approximately 7.8 MiB, and 5,000 are approximately 39 MiB before TOAST and other WAL. Traversal of indexed relations can still spill if the planner chooses a wide join. Watch temporary file growth during rehearsals. Sample pg_current_wal_insert_lsn() before and after each pilot step, use pg_wal_lsn_diff, and account for ambient WAL. No slot rows were present in the captured view. Verify provider-level free disk and replication retention independently.
+- VACUUM (ANALYZE, INDEX_CLEANUP ON, TRUNCATE FALSE) cleans index entries and makes heap space reusable per relation. Record pg_relation_size, pg_indexes_size, pg_total_relation_size and n_dead_tup before and after. Tail truncation can return physical bytes and may briefly require an exclusive lock.
+- The largest live relation allocation is **3.79 GiB**. For initial rewrite screening, reserve one full current allocation for replacement files, another for WAL and a 20% uncertainty margin, about **8.34 GiB** plus ordinary workload and replication reserves. This planning floor requires a representative rehearsal and verified provider free disk. Separately authorize any physical rewrite after verifying recovery, expected WAL and the ACCESS EXCLUSIVE window. Measure actual provider disk reduction. No rewrite headroom was established from catalog reads.

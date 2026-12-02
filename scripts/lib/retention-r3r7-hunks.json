@@ -1,0 +1,108 @@
+{
+ "public/shared/js/costing-suite-shell.js": [
+  [
+   "  createCostSheetController,\n  isCostSheetLens,\n} from \"./costing-suite-cost-sheet.js\";\nimport { createRunGuard } from \"./costing-run-guard.js\";\nimport {\n  createSchemeComparisonController,\n  isSchemeComparisonLens,\n",
+   "  createCostSheetController,\n  isCostSheetLens,\n} from \"./costing-suite-cost-sheet.js\";\nimport {\n  createSchemeComparisonController,\n  isSchemeComparisonLens,\n"
+  ],
+  [
+   "  normalizeCostingRouteModuleKey,\n  resolveActiveRouteConfig,\n  resolveRelocatedPricingPolicyTarget,\n  resolveRetiredLensRedirect,\n  buildSchemeComparisonRedirectParams,\n} from \"./costing-route-config.js\";\n\n",
+   "  normalizeCostingRouteModuleKey,\n  resolveActiveRouteConfig,\n  resolveRelocatedPricingPolicyTarget,\n  buildSchemeComparisonRedirectParams,\n} from \"./costing-route-config.js\";\n\n"
+  ],
+  [
+   "\nfunction applyRouteLaunchParams() {\n  const qp = new URLSearchParams(window.location.search);\n  let lens = qp.get(\"lens\")?.trim();\n  // R7: retired lens deep links land on the replacement lens with an explicit notice (never a silent blank view).\n  const retiredLens = resolveRetiredLensRedirect(lens);\n  if (retiredLens.retired) {\n    lens = retiredLens.lens;\n    showToast(\n      \"Scheme Comparison has been retired. Showing SKU Cost Details; selected-scheme viability is unchanged.\",\n      \"info\",\n      6500,\n    );\n  }\n\n  if (paramsFromQuery(qp, \"status\")) {\n    ACTIVE_FILTERS.status = paramsFromQuery(qp, \"status\");\n",
+   "\nfunction applyRouteLaunchParams() {\n  const qp = new URLSearchParams(window.location.search);\n  const lens = qp.get(\"lens\")?.trim();\n\n  if (paramsFromQuery(qp, \"status\")) {\n    ACTIVE_FILTERS.status = paramsFromQuery(qp, \"status\");\n"
+  ],
+  [
+   "const PERIOD_PICKER_DISABLED_TITLE =\n  \"Period selection is not available on this tab\";\n\n// R3: every explicit-run read goes through one guard (purged/purging runs are an explicit error, never an empty result).\nconst costingRunGuard = createRunGuard({ supabase });\nfunction costingFrom(viewName) {\n  return costingRunGuard.from(viewName);\n}\n\nconst runStatusBadge = createRunStatusBadge({ supabase, anchor: lastRefreshed });\n",
+   "const PERIOD_PICKER_DISABLED_TITLE =\n  \"Period selection is not available on this tab\";\n\nfunction costingFrom(viewName) {\n  return supabase.from(viewName);\n}\n\nconst runStatusBadge = createRunStatusBadge({ supabase, anchor: lastRefreshed });\n"
+  ],
+  [
+   "});\n\nasync function costingRpc(name, params, options = null) {\n  return costingRunGuard.rpc(name, params, options);\n}\n\nfunction sleepMs(ms) {\n",
+   "});\n\nasync function costingRpc(name, params, options = null) {\n  let query = supabase.rpc(name, params);\n  if (\n    options &&\n    Number.isFinite(Number(options.rangeFrom)) &&\n    Number.isFinite(Number(options.rangeTo))\n  ) {\n    query = query.range(Number(options.rangeFrom), Number(options.rangeTo));\n  }\n  return query;\n}\n\nfunction sleepMs(ms) {\n"
+  ],
+  [
+   "    ? costingStatusDisplayLabel(status)\n    : status;\n  return `<span class=\"status-chip ${cls} cp-status-chip-compact\">${text(label)}</span>`;\n}\n\nfunction issueCodeLabel(code) {\n",
+   "    ? costingStatusDisplayLabel(status)\n    : status;\n  return `<span class=\"status-chip ${cls} cp-status-chip-compact\">${text(label)}</span>`;\n}\n\nfunction marginBandChip(value) {\n  if (!value) return '<span class=\"status-chip gray\">--</span>';\n  const v = normalizeStatus(value);\n  const cls =\n    v.includes(\"NEG\") || v.includes(\"LOW\") || v.includes(\"LOSS\")\n      ? \"red\"\n      : v.includes(\"WATCH\") || v.includes(\"MID\")\n        ? \"amber\"\n        : \"green\";\n  return `<span class=\"status-chip ${cls}\">${text(value)}</span>`;\n}\n\nfunction issueCodeLabel(code) {\n"
+  ],
+  [
+   "async function fetchSkuDetail(row) {\n  const skuId = row.sku_id;\n  if (!skuId) return row;\n  let query = costingFrom(\"v_costing_pricing_sku_detailed_cost_sheet\")\n    .select(\"*\")\n    .eq(\"period_start\", row.period_start || ACTIVE_PERIOD_START)\n    .eq(\"sku_id\", skuId);\n  if (row.refresh_run_id != null) query = query.eq(\"refresh_run_id\", row.refresh_run_id);\n  const { data, error } = await query.limit(1);\n  if (error) throw error;\n  if (!data?.length && row.refresh_run_id != null) {\n    throw new Error(\"Cost sheet details are unavailable for this refresh run.\");\n  }\n  return data?.[0] || row;\n}\n\nasync function fetchSkuSchemes(row) {\n  if (!row.sku_id || row.refresh_run_id == null) return [];\n  // Selected-scheme values are frozen in the printable cost sheet for this run.\n  const { data, error } = await costingFrom(\"v_costing_pricing_printable_cost_sheet_lines\")\n    .select(\"refresh_run_id,line_order,line_label,value_numeric,value_text,value_type\")\n    .eq(\"period_start\", row.period_start || ACTIVE_PERIOD_START)\n    .eq(\"refresh_run_id\", row.refresh_run_id)\n    .eq(\"sku_id\", row.sku_id)\n    .in(\"line_order\", [290, 300, 310, 470, 480, 490, 510, 520, 540, 550])\n    .order(\"line_order\");\n  if (error) throw error;\n  return data || [];\n}\n",
+   "async function fetchSkuDetail(row) {\n  const skuId = row.sku_id;\n  if (!skuId) return row;\n  const { data, error } = await costingFrom(\n    \"v_costing_pricing_sku_detailed_cost_sheet\",\n  )\n    .select(\"*\")\n    .eq(\"period_start\", ACTIVE_PERIOD_START)\n    .eq(\"sku_id\", skuId)\n    .limit(1);\n  if (error) throw error;\n  return data?.[0] || row;\n}\n\nasync function fetchSkuSchemes(row) {\n  if (!row.sku_id) return [];\n  const { data, error } = await costingFrom(SCHEME_COMPARISON_VIEW)\n    .select(\"*\")\n    .eq(\"period_start\", ACTIVE_PERIOD_START)\n    .eq(\"sku_id\", row.sku_id)\n    .limit(500);\n  if (error) throw error;\n  return data || [];\n}\n"
+  ],
+  [
+   "    );\n  }\n  if (tabId === \"scheme\") {\n    const rows = await fetchSkuSchemes(detail);\n    if (!rows.length) {\n      return diagnosisPanel + '<div class=\"status\">Selected-scheme details are unavailable for this refresh run.</div>';\n    }\n    return diagnosisPanel + simpleTable(\n      [\"Selected-scheme metric\", \"Value\"],\n      rows,\n      (row) => {\n        const value = row.value_type === \"percent\"\n          ? formatPercent(row.value_numeric)\n          : row.value_type === \"currency\"\n            ? formatMoney(row.value_numeric)\n            : text(row.value_text);\n        return `<tr><td>${text(row.line_label)}</td><td class=\"c-right\">${value}</td></tr>`;\n      },\n    );\n  }\n  const d = await fetchSkuDiagnostics(SELECTED_ROW);\n",
+   "    );\n  }\n  if (tabId === \"scheme\") {\n    const rows = await fetchSkuSchemes(SELECTED_ROW);\n    return (\n      diagnosisPanel +\n      simpleTable(\n        [\n          \"Scheme\",\n          \"IK Effective SP\",\n          \"IK Net Sales\",\n          \"IK Margin\",\n          \"IK Margin %\",\n          \"IK Scheme Margin Band\",\n          \"OK Effective SP\",\n          \"OK Net Sales\",\n          \"OK Margin\",\n          \"OK Margin %\",\n          \"OK Scheme Margin Band\",\n          \"Scheme Calculation Status\",\n        ],\n        rows,\n        (r) =>\n          `<tr><td>${text(r.scheme_name)}</td><td class=\"c-right\">${formatMoney(r.ik_scheme_effective_selling_price)}</td><td class=\"c-right\">${formatMoney(r.ik_net_sales_realisation)}</td><td class=\"c-right\">${formatMoney(r.ik_margin_amount_after_scheme)}</td><td class=\"c-right\">${formatPercent(r.ik_margin_percent_after_scheme)}</td><td>${marginBandChip(r.ik_scheme_margin_band)}</td><td class=\"c-right\">${formatMoney(r.ok_scheme_effective_selling_price)}</td><td class=\"c-right\">${formatMoney(r.ok_net_sales_realisation)}</td><td class=\"c-right\">${formatMoney(r.ok_margin_amount_after_scheme)}</td><td class=\"c-right\">${formatPercent(r.ok_margin_percent_after_scheme)}</td><td>${marginBandChip(r.ok_scheme_margin_band)}</td><td>${compactStatusText(r.scheme_viability_status)}</td></tr>`,\n      )\n    );\n  }\n  const d = await fetchSkuDiagnostics(SELECTED_ROW);\n"
+  ],
+  [
+   "        { id: \"overview\", label: \"Overview\" },\n        { id: \"cost-layers\", label: \"Cost Layers\" },\n        { id: \"selling-price\", label: \"Selling Price\" },\n        { id: \"scheme\", label: \"Selected Scheme\" },\n        { id: \"diagnostics\", label: \"Diagnostics\" },\n      ],\n      active,\n",
+   "        { id: \"overview\", label: \"Overview\" },\n        { id: \"cost-layers\", label: \"Cost Layers\" },\n        { id: \"selling-price\", label: \"Selling Price\" },\n        { id: \"scheme\", label: \"Scheme Comparison\" },\n        { id: \"diagnostics\", label: \"Diagnostics\" },\n      ],\n      active,\n"
+  ]
+ ],
+ "public/shared/js/costing-approval-screen.js": [
+  [
+   "import { formatIst } from \"./costing-run-status-badge.js\";\nimport { parseRunDetailAvailability } from \"./costing-run-detail-availability.js\";\nimport { isRunReadable } from \"./costing-run-guard.js\";\n",
+   "import { formatIst } from \"./costing-run-status-badge.js\";\n"
+  ],
+  [
+   "        const reviewBtn = draft && canEdit() === true\n          ? `<button type=\"button\" class=\"cas-action\" data-cas-review=\"${escapeHtml(String(id))}\">Review for approval</button>\n             <button type=\"button\" class=\"cas-action\" data-cas-verify=\"${escapeHtml(String(id))}\">Verify run details</button>`\n          : draft",
+   "        const reviewBtn = draft && canEdit() === true\n          ? `<button type=\"button\" class=\"cas-action\" data-cas-review=\"${escapeHtml(String(id))}\">Review for approval</button>`\n          : draft"
+  ],
+  [
+   "\n  // R3: explicit run-detail state before any approval preview. Purged/purging/unconfirmed runs never open a preview.\n  async function readRunDetailState(numericId) {\n    try {\n      const { data, error } = await costingRpc(\"rpc_costing_run_detail_availability\", { p_refresh_run_id: numericId });\n      return error ? parseRunDetailAvailability(null) : parseRunDetailAvailability(data);\n    } catch {\n      return parseRunDetailAvailability(null);\n    }\n  }\n\n  async function verifyRunDetails(runId) {\n    if (canEdit() !== true) {\n      showToast?.(\"Verifying run details requires Costing Control Center edit permission.\", \"warn\");\n      return;\n    }\n    const numericId = Number(runId);\n    if (!Number.isFinite(numericId)) return;\n    try {\n      const { data, error } = await costingRpc(\"rpc_costing_verify_run_details\", { p_refresh_run_id: numericId });\n      if (error) throw error;\n      const res = unwrapRpcJson(data) || {};\n      showToast?.(\n        res.verified === true\n          ? `Run ${numericId}: details verified from captured evidence.`\n          : `Run ${numericId}: not verified — ${res.reason || \"evidence missing or mismatched\"}. It cannot be approved.`,\n        res.verified === true ? \"info\" : \"warn\",\n      );\n    } catch (err) {\n      showToast?.(`Run ${numericId}: verification failed — ${String(err?.message || err)}`, \"warn\");\n    }\n  }\n\n  async function openPreviewForRun(runId) {",
+   "\n  async function openPreviewForRun(runId) {"
+  ],
+  [
+   "    if (!Number.isFinite(numericId)) return;\n    const detailState = await readRunDetailState(numericId);\n    if (!isRunReadable(detailState)) {\n      showToast?.(`Run ${numericId}: ${detailState.message || \"details are not available\"} It cannot be reviewed for approval.`, \"warn\");\n      return;\n    }\n    if (detailState.state === \"AVAILABLE_UNVERIFIED\") {\n      showToast?.(`Run ${numericId}: details are not yet verified. Use “Verify run details”; approval is blocked until verified.`, \"warn\");\n    }\n    state.selectedRunId = numericId;",
+   "    if (!Number.isFinite(numericId)) return;\n    state.selectedRunId = numericId;"
+  ],
+  [
+   "  function onPanelClick(event) {\n    const vbtn = event.target.closest?.(\"[data-cas-verify]\");\n    if (vbtn) {\n      event.preventDefault();\n      void verifyRunDetails(vbtn.getAttribute(\"data-cas-verify\"));\n      return;\n    }\n    const btn = event.target.closest?.(\"[data-cas-review]\");",
+   "  function onPanelClick(event) {\n    const btn = event.target.closest?.(\"[data-cas-review]\");"
+  ]
+ ],
+ "public/shared/js/costing-route-config.js": [
+  [
+   "      \"cost-comparison\",\n      \"qc-action-queue\",",
+   "      \"cost-comparison\",\n      \"scheme-comparison\",\n      \"qc-action-queue\","
+  ],
+  [
+   "/**\n * R7: lenses retired from the Costing Suite. The all-scheme x all-SKU Scheme Comparison lens is removed from navigation;\n * old deep links land on SKU Cost Details with an explicit notice. Selected-scheme IK/OK viability (pricing, KPI, scheme\n * master register, cost-sheet evidence) is NOT part of this lens and is untouched.\n */\nexport const RETIRED_LENS_REDIRECTS = Object.freeze({\n  \"scheme-comparison\": \"sku-cost-sheet\",\n});\n\nexport function resolveRetiredLensRedirect(lensId) {\n  const id = String(lensId || \"\").trim().toLowerCase();\n  return Object.prototype.hasOwnProperty.call(RETIRED_LENS_REDIRECTS, id)\n    ? { retired: true, from: id, lens: RETIRED_LENS_REDIRECTS[id] }\n    : { retired: false };\n}\n\n/**\n * SC5: detect legacy Pricing Policy Manager Scheme Comparison targets that",
+   "/**\n * SC5: detect legacy Pricing Policy Manager Scheme Comparison targets that"
+  ],
+  [
+   "    moduleKey: \"cost-sheet-review\",\n    lens: RETIRED_LENS_REDIRECTS[\"scheme-comparison\"],\n  };",
+   "    moduleKey: \"cost-sheet-review\",\n    lens: \"scheme-comparison\",\n  };"
+  ],
+  [
+   "export function buildSchemeComparisonRedirectParams(qp) {\n  const params = { lens: RETIRED_LENS_REDIRECTS[\"scheme-comparison\"] };\n  if (!qp || typeof qp.get !== \"function\") return params;",
+   "export function buildSchemeComparisonRedirectParams(qp) {\n  const params = { lens: \"scheme-comparison\" };\n  if (!qp || typeof qp.get !== \"function\") return params;"
+  ]
+ ],
+ "public/shared/js/costing-suite-registry.js": [
+  [
+   "      \"cost-comparison\",\n      \"qc-action-queue\",",
+   "      \"cost-comparison\",\n      \"scheme-comparison\",\n      \"qc-action-queue\","
+  ],
+  [
+   "    description: \"SKU selling policy, scheme policy, and scheme rule register.\",\n  },",
+   "    description: \"SKU selling policy, scheme policy, and scheme rule register.\",\n  },\n  \"scheme-comparison\": {\n    id: \"scheme-comparison\",\n    label: \"Scheme Comparison\",\n    // SC1: canonical suite owner is Cost Sheet Review (period analysis).\n    suiteId: \"cost-sheet-review\",\n    periodScoped: true,\n    description: \"Scheme viability and margin comparison by SKU.\",\n  },"
+  ]
+ ],
+ "public/shared/js/costing-nav-groups.js": [
+  [
+   "  \"cost-sheet-review\": [\n    { id: \"review\", label: \"Review\", contextLabel: \"Read-only cost analysis\", lensIds: [\"sku-cost-sheet\", \"cost-comparison\"] },\n    { id: \"documents\", label: \"Documents\", contextLabel: \"Printable cost sheet\", lensIds: [\"printable-cost-sheet\"] },",
+   "  \"cost-sheet-review\": [\n    { id: \"review\", label: \"Review\", contextLabel: \"Read-only cost analysis\", lensIds: [\"sku-cost-sheet\", \"scheme-comparison\", \"cost-comparison\"] },\n    { id: \"documents\", label: \"Documents\", contextLabel: \"Printable cost sheet\", lensIds: [\"printable-cost-sheet\"] },"
+  ]
+ ],
+ "public/shared/js/costing-run-status-badge.js": [
+  [
+   "  \"cost-comparison\",\n  \"sku-control-status\",",
+   "  \"cost-comparison\",\n  \"scheme-comparison\",\n  \"sku-control-status\","
+  ]
+ ],
+ "public/shared/js/costing-suite-control-center.js": [
+  [
+   "      if (action === \"scheme-risk\") {\n        await drillToLens(\"sku-cost-sheet\", {\n          status: [\"BLOCKED\", \"REVIEW_REQUIRED\"],",
+   "      if (action === \"scheme-risk\") {\n        await drillToLens(\"scheme-comparison\", {\n          status: [\"BLOCKED\", \"REVIEW_REQUIRED\"],"
+  ]
+ ]
+}
