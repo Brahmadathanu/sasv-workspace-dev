@@ -30,6 +30,7 @@ function monthBackfill() {
 // item-dimension rows have no customer counts, territory-dimension rows no parent/day counts, statuses neither.
 const territoryGroups = new Set(['region', 'assigned_godown', 'state', 'district', 'area', 'debtor_type']);
 function normalizeFast(data) {
+  if (data.group === 'status') return data;   // attribution-status partition: every measure is exact
   const omit = territoryGroups.has(data.group) ? ['parent_rows', 'observed_days'] : ['source_ledgers', 'mapped_customers', 'purchasing_customers'];
   for (const row of data.rows ?? []) for (const key of ['current', 'preceding', 'year_ago']) {
     if (row[key]) for (const field of omit) delete row[key][field];
@@ -425,14 +426,13 @@ test('month state: exact fast reader, maintained under every write, dispatch, re
   query('ANALYZE app_private.ei_sales_month_cell; ANALYZE app_private.ei_sales_month_party');
   const eligible = [];
   for (const anchor of ['2024-02-29', '2024-02-17', '2024-01-12', '2023-03-02'])
-    for (const group of ['all', 'product', 'sku', 'selling_godown', 'selling_region', 'category', 'month', 'region', 'assigned_godown', 'state', 'district', 'area', 'debtor_type'])
+    for (const group of ['all', 'status', 'product', 'sku', 'selling_godown', 'selling_region', 'category', 'month', 'region', 'assigned_godown', 'state', 'district', 'area', 'debtor_type'])
       for (const period of ['mtd', 'ytd', 'rolling_12'])
         eligible.push(`p_to=>'${anchor}',p_group=>'${group}',p_period=>'${period}',p_limit=>200`);
   eligible.push("p_from=>'2024-01-05',p_to=>'2024-02-20',p_group=>'product',p_period=>'custom'",
     "p_to=>'2024-02-29',p_group=>'product',p_sort=>'value_asc',p_offset=>1,p_limit=>2,p_search=>'item'",
     "p_to=>'2024-02-29',p_group=>'all',p_include_dimensions=>true");
   const ineligible = [
-    "p_to=>'2024-02-29',p_group=>'status',p_period=>'ytd'",
     "p_to=>'2024-02-29',p_group=>'product',p_filters=>'{\"selling_godown\":22}'",
     "p_to=>'2024-02-29',p_group=>'product',p_export=>true",
   ];
@@ -450,6 +450,7 @@ test('month state: exact fast reader, maintained under every write, dispatch, re
     GRANT EXECUTE ON FUNCTION public.ei_sales_verified_months(date,date,integer,integer,bigint,integer) TO authenticated,service_role;`);
   const original = definitions();
   query(monthActivate);
+  console.log('FAST_FN_MD5', query(`SELECT md5(pg_get_functiondef('app_private.ei_sales_territory_fast(${ts})'::regprocedure))`));
   const compare = args => {
     const fast = JSON.parse(query(authenticated + 'select ' + `public.ei_sales_territory(${args})`));
     const legacy = JSON.parse(legacyJson.get(args));

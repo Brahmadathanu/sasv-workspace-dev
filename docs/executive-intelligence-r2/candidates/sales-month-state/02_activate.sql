@@ -21,7 +21,7 @@ CREATE FUNCTION app_private.ei_sales_territory(
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
  IF p_filters = '{}'::jsonb AND p_export IS NOT TRUE AND p_include_dimensions IS NOT NULL
-    AND p_group IN ('all','product','sku','category','subcategory','group','subgroup','selling_region','selling_godown','month',
+    AND p_group IN ('all','status','product','sku','category','subcategory','group','subgroup','selling_region','selling_godown','month',
                     'region','assigned_godown','state','district','area','debtor_type')
     AND p_period IN ('mtd','ytd','rolling_12','custom')
     AND p_sort IN ('value_desc','value_asc','key') AND p_limit BETWEEN 1 AND 200 AND p_offset BETWEEN 0 AND 20000

@@ -306,6 +306,22 @@ BEGIN
    SELECT pp.*,CASE WHEN pp.party_id=-1 THEN 8 WHEN pp.party_id=0 THEN 7 ELSE coalesce(i.status,6) END::smallint AS status,i.debtor_id,
      i.assigned_region,i.assigned_godown,i.state_id,i.district_id,i.area_id,i.type_id
    FROM pp LEFT JOIN identities i ON i.party_id=pp.party_id AND pp.party_id>0
+ ), excl AS MATERIALIZED (
+   SELECT l.id AS item_id,c.effective_from,c.next_effective_from
+   FROM app_private.ei_sales_scope_periods c JOIN app_private.ei_sales_label l ON l.kind='I' AND l.key=c.alias_key
+   WHERE c.scope IS NOT NULL AND c.scope NOT IN ('UNCLASSIFIED','SASV_HISTORICAL_PACK','SASV_SAMPLE')
+ ), st_cnt AS (
+   -- Attribution-status partition only: exact distinct parents and days per status, read from the fact
+   -- (a distinct count cannot be composed from month cells). Empty and skipped for every other group.
+   SELECT s.period_bit,s.status,count(DISTINCT s.parent_id) AS parent_rows,count(DISTINCT s.voucher_date) AS observed_days
+   FROM (SELECT p.period_bit,f.parent_id,f.voucher_date,
+           CASE WHEN f.ordinality=0 THEN 8 WHEN f.party_id IS NULL THEN 7 ELSE coalesce(i.status,6) END::smallint AS status
+         FROM periods p JOIN app_private.ei_sales_fact f ON f.voucher_date BETWEEN p.starts AND p.ends
+         JOIN items it ON it.item_id=f.item_id JOIN depots dp ON dp.depot_id=f.depot_id
+         LEFT JOIN identities i ON i.party_id=f.party_id
+         WHERE p_group='status' AND NOT EXISTS (SELECT 1 FROM excl e WHERE e.item_id=f.item_id AND e.effective_from<=f.voucher_date
+           AND (e.next_effective_from IS NULL OR f.voucher_date<e.next_effective_from))) s
+   GROUP BY 1,2
  ), l2 AS (
    SELECT period_bit,status,sum(n_rows) AS analytical_rows,sum(n_entries) AS customer_entries,
      count(*) FILTER(WHERE party_id>0) AS source_ledgers,count(DISTINCT debtor_id) AS mapped_customers,
@@ -353,9 +369,9 @@ BEGIN
      d.sales_value,d.absolute_sales_value,d.actual_packages,d.billed_packages
    FROM terr_dk d JOIN pnames pn ON pn.period_bit=d.period_bit
    UNION ALL
-   SELECT pn.period,NULL,x.status,2,x.analytical_rows,x.customer_entries,NULL,NULL,x.source_ledgers,x.mapped_customers,x.purchasing_customers,
+   SELECT pn.period,NULL,x.status,2,x.analytical_rows,x.customer_entries,sc.parent_rows,sc.observed_days,x.source_ledgers,x.mapped_customers,x.purchasing_customers,
      x.sales_value,x.absolute_sales_value,x.actual_packages,x.billed_packages
-   FROM l2 x JOIN pnames pn ON pn.period_bit=x.period_bit
+   FROM l2 x LEFT JOIN st_cnt sc ON sc.period_bit=x.period_bit AND sc.status=x.status JOIN pnames pn ON pn.period_bit=x.period_bit
    UNION ALL
    SELECT pn.period,NULL,NULL,3,t.analytical_rows,t.customer_entries,t.parent_rows,ad.observed_days,
      c.source_ledgers,c.mapped_customers,c.purchasing_customers,
@@ -370,10 +386,10 @@ BEGIN
    FROM work_measures m JOIN pnames pn ON pn.period=m.period JOIN period_map p ON p.work_period=pn.period
    WHERE m.grouping_level IN (1,2,3) AND (m.grouping_level<>1 OR p_group NOT IN ('all','status'))
    UNION ALL
-   SELECT p.period,'ALL',NULL,1,m.analytical_rows,m.customer_entries,m.parent_rows,m.observed_days,m.source_ledgers,
+   SELECT p.period,CASE WHEN p_group='all' THEN 'ALL' ELSE status_labels[m.status] END,NULL,1,m.analytical_rows,m.customer_entries,m.parent_rows,m.observed_days,m.source_ledgers,
      m.mapped_customers,m.purchasing_customers,m.sales_value,m.absolute_sales_value,m.actual_packages,m.billed_packages
    FROM work_measures m JOIN pnames pn ON pn.period=m.period JOIN period_map p ON p.work_period=pn.period
-   WHERE p_group='all' AND m.grouping_level=3
+   WHERE (p_group='all' AND m.grouping_level=3) OR (p_group='status' AND m.grouping_level=2)
  ), scope AS (
    SELECT pn.period,t.parent_rows,t.p_attr::bigint AS attributed_parent_rows,ad.observed_days,t.p_ins AS source_max_inserted_at,
      t.p_sales AS sales_value,t.p_abs AS absolute_sales_value,t.p_act AS actual_packages,t.p_bil AS billed_packages
