@@ -4,6 +4,7 @@ on:
     paths:
       - 'docs/executive-mis-g7-server/R3*.sql'
       - 'docs/executive-intelligence-r2/candidates/*_analytics.sql'
+      - 'docs/executive-intelligence-r2/candidates/sales-indexed-projection/*.sql'
       - 'supabase/tests/mis_g7/ei_r3_r4*.mjs'
       - 'supabase/tests/mis_g7/ei_r8_sales_performance_pg.test.mjs'
       - 'supabase/tests/mis_g7/sales_performance/**'

@@ -28,7 +28,7 @@ function findBin() {
   return null;
 }
 
-export function startPg() {
+export function startPg({ durable = false } = {}) {
   const bin = findBin();
   if (!bin) return null;
   let own = {};
@@ -46,13 +46,22 @@ export function startPg() {
   const run = (cmd, args) => spawnSync(path.join(bin, cmd), args, { ...own, encoding: 'utf8', env: { ...process.env, LANG: 'C' } });
   let r = run('initdb', ['-D', data, '-A', 'trust', '-U', 'postgres', '--no-sync']);
   if (r.status !== 0) { console.error(r.stderr); return null; }
-  r = run('pg_ctl', ['-D', data, '-o', `-p ${port} -k ${sock} -c listen_addresses= -c fsync=off -c max_connections=50`, '-l', path.join(dir, 'log'), '-w', 'start']);
+  const start = () => run('pg_ctl', ['-D', data, '-o',
+    `-p ${port} -k ${sock} -c listen_addresses= -c fsync=${durable ? 'on' : 'off'} -c max_connections=50`,
+    '-l', path.join(dir, 'log'), '-w', 'start']);
+  r = start();
   if (r.status !== 0) { console.error(r.stderr, r.stdout); return null; }
   const psqlArgs = (db) => ['-h', sock, '-p', port, '-U', 'postgres', '-d', db, '-X', '-A', '-t', '-q'];
   const env = { ...process.env, PGOPTIONS: '' };
   const api = {
     bin, dir, serverVersion: spawnSync(path.join(bin, 'postgres'), ['--version'], { ...own, encoding: 'utf8' }).stdout.trim(),
     url(db) { return `postgresql://postgres@localhost/${db}?host=${encodeURIComponent(sock)}&port=${port}`; },
+    crashRestart() {
+      const stopped = run('pg_ctl', ['-D', data, '-m', 'immediate', '-w', 'stop']);
+      if (stopped.status !== 0) throw new Error(stopped.stderr);
+      const restarted = start();
+      if (restarted.status !== 0) throw new Error(restarted.stderr);
+    },
     stop() { run('pg_ctl', ['-D', data, '-m', 'immediate', '-w', 'stop']); fs.rmSync(dir, { recursive: true, force: true }); },
     // synchronous script execution; returns {out, err, status}
     psql(db, script, { uid, vc, noStop } = {}) {
