@@ -249,13 +249,9 @@ BEGIN
           WHEN x.party_key IS NULL THEN 7
           ELSE coalesce(i.status,6) END::smallint AS status
    FROM parents p
-   -- Each mapped parent probes one contiguous range of the projection's
-   -- primary key. Keep that bound when date-window estimates are low.
-   LEFT JOIN LATERAL (
-     SELECT e.ordinality,e.party_key,e.actual_qty,e.billed_qty,e.billed_amount,e.billed_amount_abs
-     FROM app_private.ei_sales_customer_entry e WHERE e.parent_id=p.raw_row_id
-     OFFSET 0
-   ) j ON true
+   -- Allow the custom plan to select an indexed lookup for narrow periods
+   -- or a set-based join for broad periods; preserve the parent fallback.
+   LEFT JOIN app_private.ei_sales_customer_entry j ON j.parent_id=p.raw_row_id
    CROSS JOIN LATERAL (
      SELECT j.party_key,j.ordinality IS NOT NULL AS has_entry,
        CASE WHEN j.ordinality IS NULL THEN p.qty_units ELSE j.actual_qty END AS actual,
