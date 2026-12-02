@@ -25,6 +25,20 @@ export const INTEGRATION_PROTECTED_PATHS = new Set([
 // migration is still rejected. Working-tree (uncommitted) changes are NEVER
 // exempt: callers pass a context only for committed paths.
 export const REVIEWED_SERVER_MIGRATIONS = Object.freeze({
+  // R8 Debtor KYC server registration. This exact payload is already installed.
+  "supabase/migrations/20261128084946_ei_r8_debtor_kyc_canonical.sql": Object.freeze({
+    sha256: "6d700fe90731f667a69f99fdfea1df664db9888afb48ec8dd944f085efc4af4a",
+    heads: Object.freeze(["server/ei-debtor-kyc-foundation"]),
+  }),
+  // R8 intermediate release: exact owner-approved production registrations; never replay.
+  "supabase/migrations/20261127144051_ei_r8_finance_ageing.sql": Object.freeze({
+    sha256: "00586d9900870b91662e65c8122bf486a67a0822e7fc01b575cc41ecbf38868f",
+    heads: Object.freeze(["fix/executive-intelligence-r8-shell"]),
+  }),
+  "supabase/migrations/20261127154330_ei_guarded_summary_refresh.sql": Object.freeze({
+    sha256: "ecf90871aaa3c15e06548525092f290193fe398b3f03dfb10250b5f442dcf427",
+    heads: Object.freeze(["fix/executive-intelligence-r8-shell"]),
+  }),
   // PEC S5 unified planning: owner-authorized live migration version 20261122191542.
   // Exact GitHub source on the named S5 server branch only, LF-SHA256 pinned.
   "supabase/migrations/20261122191542_pec_s5_unified_planning_ind_source_and_pr_reason.sql": Object.freeze({
@@ -236,6 +250,27 @@ export const REVIEWED_MIS_G7_FILES = Object.freeze({
   "supabase/tests/mis_g7/s7/route_engine_fixture.sql": Object.freeze({ sha256: "877f75071b10d7a63b51930fc566383ea23b69e697ebc8649f0c54d5699e79ea", heads: MIS_HEAD }),
 });
 
+// Only committed regression payloads from the Debtor KYC server branch.
+const DEBTOR_KYC_HEAD = Object.freeze(["server/ei-debtor-kyc-foundation"]);
+export const REVIEWED_EI_DEBTOR_KYC_TESTS = Object.freeze({
+  "supabase/tests/mis_g7/debtor_kyc/baseline.sql": Object.freeze({ sha256: "a5fee18380ced18fc88e15c9df7c70b5d9036f228b85658d44e23ced4635b40c", heads: DEBTOR_KYC_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/capture.sql": Object.freeze({ sha256: "3f9acde4d6d11d53612308e6563d1bbdad37656afd9fcc4a346aa9cffc840f7d", heads: DEBTOR_KYC_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/production_authenticated.sql": Object.freeze({ sha256: "6fcc5aee3fe440cc5f1f7fe239b741effe0c73808ce3e0bbabd64c1c1c3d3898", heads: DEBTOR_KYC_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/production_receipt.sql": Object.freeze({ sha256: "cd22986ba75cbfaaac58ab9d08b62821fbc42e8c5c6b249bc44a3f137362fb0b", heads: DEBTOR_KYC_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/regression.sql": Object.freeze({ sha256: "fc7a257c3fa21fd453588ac35845c4f31ad3cf73693f4a2a17f4d11e5bcba028", heads: DEBTOR_KYC_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/run.sh": Object.freeze({ sha256: "f0ec948e9a24185e446062802b8ae823cb558c9dc35bfef6c1d0df4a5212de28", heads: DEBTOR_KYC_HEAD }),
+});
+
+// State and sorting uses the same exact-content, committed server-lane boundary.
+const STATE_SORTING_HEAD = Object.freeze(["server/ei-r8-state-sorting"]);
+export const REVIEWED_EI_STATE_SORTING_FILES = Object.freeze({
+  "supabase/migrations/20261128153420_ei_r8_state_sorting.sql": Object.freeze({ sha256: "d0ca12958852c9d1e1bfb222596b4509770d4e4515f07f1b3544aba411aa3f9d", heads: STATE_SORTING_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/regression.sql": Object.freeze({ sha256: "ec6ce4ea662afe2446ded4377eaa65e7c826e0457b05c6c2df1d6862bef50dd5", heads: STATE_SORTING_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/run.sh": Object.freeze({ sha256: "e546d8fa0e0d94c25b7f122ac6aca883d5274af383d3c9b55b11d4f4adad5632", heads: STATE_SORTING_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/state_sorting.sql": Object.freeze({ sha256: "045c88be95853e372e69e21e335b24002e995c26b6880a1f6da4f344017645e4", heads: STATE_SORTING_HEAD }),
+  "supabase/tests/mis_g7/debtor_kyc/state_sorting_receipt.sql": Object.freeze({ sha256: "2d39739362dcfa49d160746e054f11e2dd858ce0d6b714c59fe4943b3b90a45b", heads: STATE_SORTING_HEAD }),
+});
+
 // Costing retention #539: exact production-registered SQL for draft PR #491.
 // Keep working-tree changes, other branches, and other protected paths rejected.
 const RETENTION_HEAD = Object.freeze(["docs/costing-closure-storage-retention-handover-20261120"]);
@@ -253,7 +288,7 @@ const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });

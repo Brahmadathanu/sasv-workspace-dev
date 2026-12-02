@@ -1,0 +1,11 @@
+// Evidence helper (not a CI test). Fixture-only: drives the real client against the in-page Supabase stub, or renders the mockup page. Run from the repository root: node docs/executive-intelligence-r2/sales-performance-r8/tools/<script>.mjs <outDir>. cap-mock/measure need Playwright on NODE_PATH.
+import { launchBrowser, openDashboard, startServer, setHandler } from "../../../../scripts/mis-c1/mis-harness.mjs";
+const chromium = launchBrowser(); const srv = await startServer(); const browser = await chromium.launch(); const out={};
+for (const w of [390,320]) {
+ let {page,context}=await openDashboard(browser,srv.base,{width:w,height:800,lens:"sales",noWait:true}); await page.waitForSelector("#salesCmp .ei-rc, #salesCmp .ei-table",{timeout:10000}).catch(()=>{}); await page.waitForTimeout(500);
+ out["overview-"+w]=await page.evaluate(()=>{const h=document.querySelector("h1,.mis-title,header")||document.body; const top=h.getBoundingClientRect().top; return Math.round(document.querySelector("#salesCmp").getBoundingClientRect().top-top)}); await context.close();
+ ({page,context}=await openDashboard(browser,srv.base,{width:w,height:800,lens:"sales",noWait:true})); await page.waitForSelector("[data-sales-view]"); await page.waitForTimeout(600);
+ await setHandler(page,"ei_sales_history",()=>{const vals=[9.1e6,10.2e6,9.8e6,11.4e6,12.9e6,null,13.7e6,12.1e6,11.8e6,13.3e6,13.26e6,11.3e6]; const rows=vals.map((v,i)=>({dimension_id:"ALL",dimension_name:"All sales",month:`${i<1?2025:2026}-${String(((i+11)%12)+1).padStart(2,"0")}-01`,sales_value:v,source_reported_amount:v,actual_packages:1,billed_packages:1,coverage:"OBSERVED_NOT_CERTIFIED"})); return {data:{anchor:"2026-11-24",start_date:"2025-12-01",total:12,limit:50,offset:0,rows},error:null};});
+ await page.click('[data-sales-view="history"]'); await page.waitForSelector(".ei-trend",{timeout:8000}).catch(()=>{}); await page.waitForTimeout(400);
+ out["history-chart-"+w]=await page.evaluate(()=>{const h=document.querySelector("h1,.mis-title,header")||document.body; const t=document.querySelector(".ei-trend"); return t?Math.round(t.getBoundingClientRect().top-h.getBoundingClientRect().top):null; }); await context.close(); }
+console.log(JSON.stringify(out)); await browser.close(); srv.server.close();

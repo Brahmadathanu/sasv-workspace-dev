@@ -11,31 +11,32 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { WIDTHS, calls, launchBrowser, openDashboard, setHandler, startServer } from "./mis-harness.mjs";
+import { WIDTHS, calls, launchBrowser, openDashboard, setHandler, startServer, salesView } from "./mis-harness.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const html = fs.readFileSync(path.join(root, "public/shared/executive-mis-dashboard.html"), "utf8");
-const js = fs.readFileSync(path.join(root, "public/shared/js/executive-mis-dashboard.js"), "utf8");
+const html = fs.readFileSync(path.join(root, "public/shared/executive-mis-dashboard.html"), "utf8").replace(/\r\n/g, "\n");
+const js = fs.readFileSync(path.join(root, "public/shared/js/executive-mis-dashboard.js"), "utf8").replace(/\r\n/g, "\n");
 
 // ---------------------------------------------------------------- static contracts (always run)
 test("server contracts are consumed unchanged (names and parameters)", () => {
   for (const obj of [
-    "mv_mis_executive_summary", "v_mis_finance_tab_summary", "get_mis_finance_party_page", "v_mis_sales_tab_summary",
-    "get_mis_sales_product_page", "v_mis_inventory_tab_summary", "get_mis_inventory_item_page",
+    "mv_mis_executive_summary", "v_mis_finance_tab_summary", "get_mis_finance_party_page", "v_ei_sales_mtd_summary",
+    "ei_sales_mtd_product_page", "v_mis_inventory_tab_summary", "get_mis_inventory_item_page",
     "v_mis_finished_goods_tab_summary", "get_mis_finished_goods_sku_page", "v_mis_batch_pipeline",
-    "get_mis_production_value_summary",
+    "get_mis_production_value_summary", "get_mis_finance_ageing_party_page", "get_mis_finance_ageing_summary",
   ]) assert.ok(js.includes(`"${obj}"`), obj);
   for (const p of ["p_group_filter", "p_search", "p_limit", "p_offset", "p_source_kind", "p_mos_filter"]) assert.ok(js.includes(p), p);
   // The FG filter value stays `shaded`; only the label is "Same IK/OK MRP".
-  assert.match(js, /value="shaded"[^>]*\/> Same IK\/OK MRP/);
+  assert.match(js, /value: "shaded", label: "Same IK\/OK MRP"/);
   assert.ok(!/Shaded</.test(js));
-  assert.equal(/\.rpc\(\s*"get_mis_(?!finance_party_page|sales_product_page|inventory_item_page|finished_goods_sku_page|production_value_summary)/.test(js), false);
+  assert.equal(/\.rpc\(\s*"get_mis_(?!finance_party_page|finance_ageing_party_page|finance_ageing_summary|sales_product_page|inventory_item_page|finished_goods_sku_page|production_value_summary)/.test(js), false);
 });
 
 test("no polling or timers were added (only the existing 60 s freshness label tick)", () => {
   assert.equal((js.match(/setInterval\(/g) || []).length, 1);
   assert.match(js, /setInterval\(updateFreshnessIndicator, 60000\)/);
-  assert.equal((js.match(/debounce\(\(value\) => \{[\s\S]*?\}, 250\)/g) || []).length, 4, "four 250 ms search debounces preserved");
+  assert.equal((js.match(/debounce\(\(value\) => setListSearch\(p, value\), 250\)/g) || []).length, 1, "one 250 ms search debounce, created per list");
+  assert.equal((js.match(/^  (finance|sales|inventory|fg): \{$/gm) || []).length, 4, "...for exactly the four server-paged lists");
 });
 
 test("production secondary cards use semantic tokens, not hard-coded palette values", () => {
@@ -50,7 +51,8 @@ test("production secondary cards use semantic tokens, not hard-coded palette val
 
 test("production value is presentation-only: sole canonical RPC, no browser arithmetic or source queries", () => {
   const a = js.indexOf("const PV_STATUS_LABELS");
-  const b = js.indexOf("function renderProductionTab");
+  const b = js.indexOf("function renderProductionCountsBody");
+  assert.ok(a >= 0 && b > a);
   const code = js.slice(a, b) + js.slice(js.indexOf("async function loadProductionValue"), js.indexOf("const PV_STATUS_LABELS"));
   assert.doesNotMatch(code, /[\w)\]]\s+[*\/]\s+[\w(]/, "no multiplication/division in the value code");
   assert.doesNotMatch(code, /Number\([^)]*\)\s*[+\-]\s*Number\(/, "no summation of server figures");
@@ -91,110 +93,115 @@ const tabClick = (page, id) => page.evaluate((t) => {
   if (getComputedStyle(select.closest(".tab-select-wrap")).display !== "none") {
     select.value = t; select.dispatchEvent(new Event("change", { bubbles: true }));
   } else document.querySelector(`[data-tab="${t}"]`).click();
+  if (t === "sales") document.querySelector('[data-sales-view="products"]')?.click(); // legacy month-to-date table lives in this sub-view
 }, id);
 const settleTimers = (page, ms = 450) => page.waitForTimeout(ms); // > 250 ms search debounce
 const maskVisible = (page, shell) => page.evaluate((s) => { const m = document.querySelector(`${s} .table-loading-mask`); return !!m && !m.hidden; }, shell);
 
-test("tab navigation: six tabs, aria-selected, Alerts placeholder, no refetch on the active tab", { skip }, async () => {
+test("tab navigation: seven lenses, aria-selected, Alerts explicitly unavailable, no refetch on the active tab", { skip }, async () => {
   const { page, consoleErrors } = await open();
   try {
-    assert.deepEqual(await page.$$eval("#detailTabs .pill", (b) => b.map((x) => x.textContent.trim())), ["Finance", "Sales", "Inventory", "Finished Goods", "Production", "Alerts"]);
+    assert.deepEqual(await page.$$eval("#detailTabs .pill", (b) => b.map((x) => x.textContent.trim())), ["Overview", "Finance", "Sales Performance", "Materials Inventory", "Finished Goods", "Production Performance", "Management Alerts"]);
     const before = (await calls(page, "get_mis_finance_party_page")).length;
     await page.click('[data-tab="finance"]'); // already active
     await settleTimers(page, 150);
     assert.equal((await calls(page, "get_mis_finance_party_page")).length, before, "re-selecting the active tab must not refetch");
-    for (const [tab, sel] of [["sales", ".sales-table"], ["inventory", ".inventory-table"], ["finished-goods", ".fg-table"], ["production", ".production-summary-grid"]]) {
+    for (const [tab, sel] of [["sales", ".sd-sum"], ["inventory", ".inventory-table"], ["finished-goods", ".fg-table"], ["production", ".production-summary-grid"]]) {
       await page.click(`[data-tab="${tab}"]`);
       await page.waitForSelector(`#tabPanel ${sel}`);
       assert.equal(await page.getAttribute(`[data-tab="${tab}"]`, "aria-selected"), "true");
     }
     await page.click('[data-tab="alerts"]');
-    assert.match(await page.textContent("#tabPanel"), /This section will be added in the next phase/);
+    assert.match(await page.textContent("#tabPanel"), /Management Alerts[\s\S]*Partial catalogue/);
+    await page.click('[data-tab="overview"]');
+    await page.waitForSelector(".ei-overview .kpi-card");
+    assert.equal(await page.getAttribute('[data-tab="overview"]', "aria-selected"), "true");
     assert.deepEqual(consoleErrors, []);
   } finally { await page.context().close(); }
 });
 
-test("Finance: filter, search, pagination, server totals, modal", { skip }, async () => {
+// Infinite scroll: scroll the list's own container to its end and wait for the appended chunk (replaces the retired paginator).
+const scrollMore = async (page, wrapSel, rowSel, n) => { await page.$eval(wrapSel, (e) => { e.scrollTop = e.scrollHeight; }); await page.waitForFunction(([s, k]) => document.querySelectorAll(s).length === k, [rowSel, n]); };
+
+test("Finance: filter, search, infinite scroll, server totals, modal", { skip }, async () => {
   const { page } = await open();
   try {
     assert.deepEqual(await page.$$eval('input[name="financeFilter"]', (r) => r.map((x) => x.value)), ["payables", "receivables", "all"]);
     assert.deepEqual((await calls(page, "get_mis_finance_party_page"))[0].args, { p_group_filter: "payables", p_search: "", p_limit: 25, p_offset: 0 });
-    assert.match(await page.textContent("#financePagination"), /Showing 1-25 of 60 parties/);
-    // pagination
-    await page.click("#financeNextPage");
-    await page.waitForFunction(() => /Page 2 \/ 3/.test(document.querySelector("#financePagination").textContent));
+    assert.equal(await page.$$eval("#financePartyTableWrap tbody tr", (r) => r.length), 25);
+    // infinite scroll appends the next chunk by offset
+    await scrollMore(page, "#financePartyTableWrap", "#financePartyTableWrap tbody tr", 50);
     assert.equal((await calls(page, "get_mis_finance_party_page")).at(-1).args.p_offset, 25);
-    assert.match(await page.textContent("#financePagination"), /Showing 26-50 of 60 parties/);
     // filter resets to page 1 and sends the unchanged filter value
     await page.click("#financeFilterBtn");
     await page.check('input[name="financeFilter"][value="receivables"]');
-    await page.waitForFunction(() => /Page 1 \/ 3/.test(document.querySelector("#financePagination").textContent));
+    await page.waitForFunction(() => document.querySelectorAll("#financePartyTableWrap tbody tr").length === 25);
     const f = (await calls(page, "get_mis_finance_party_page")).at(-1).args;
     assert.equal(f.p_group_filter, "receivables"); assert.equal(f.p_offset, 0);
     assert.equal(await page.$eval("#financeFilterBtn", (b) => b.classList.contains("finance-filter-btn--active")), true);
+    // R8: the selection applied at once and the drawer stays open; the inline count is the server total, not the number loaded
+    assert.equal(await page.$eval("#financeFilterDrawer", (e) => e.classList.contains("open")), true);
+    assert.equal((await page.getAttribute("#financeRowCount", "aria-label")), "60 matching parties");
+    await page.keyboard.press("Escape");
     // search is server-side, debounced once, resets page, total comes from the server (3, not the page length)
-    await page.click("#financeNextPage");
-    await page.waitForFunction(() => /Page 2/.test(document.querySelector("#financePagination").textContent));
+    await scrollMore(page, "#financePartyTableWrap", "#financePartyTableWrap tbody tr", 50);
     const n = (await calls(page, "get_mis_finance_party_page")).length;
     await page.fill("#financeSearch", "asha");
     await settleTimers(page);
     const after = await calls(page, "get_mis_finance_party_page");
     assert.equal(after.length, n + 1, "one debounced request for one burst of input");
     assert.equal(after.at(-1).args.p_search, "asha"); assert.equal(after.at(-1).args.p_offset, 0);
-    assert.match(await page.textContent("#financePagination"), /of 3 parties/);
     assert.equal(await page.$$eval("#financePartyTableWrap tbody tr", (r) => r.length), 3);
     // modal: opens, focus moves in, Escape closes and focus returns to the row
     const row = page.locator("#financePartyTableWrap tbody tr").first();
     await row.focus();
     await page.keyboard.press("Enter");
-    await page.waitForSelector("#financeModalContent .finance-table");
+    await page.waitForFunction(() => [...document.querySelectorAll("#financeModalContent .finance-table, #financeModalContent .fin-bill-card")].some((e) => e.offsetParent !== null)); /* phones show the bills as a card list */
     assert.equal(await page.evaluate(() => document.activeElement?.id), "financeModalClose");
     await page.keyboard.press("Escape");
     assert.equal(await page.$eval("#financeModalOverlay", (e) => e.classList.contains("hidden")), true);
     assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TR");
     // click-open and overlay-click close
     await row.click();
-    await page.waitForSelector("#financeModalContent .finance-table");
+    await page.waitForFunction(() => [...document.querySelectorAll("#financeModalContent .finance-table, #financeModalContent .fin-bill-card")].some((e) => e.offsetParent !== null)); /* phones show the bills as a card list */
     await page.click("#financeModalClose");
     assert.equal(await page.$eval("#financeModalOverlay", (e) => e.getAttribute("aria-hidden")), "true");
   } finally { await page.context().close(); }
 });
 
-test("Sales: request args, pagination, search", { skip }, async () => {
+test("Sales: request args, infinite scroll, search", { skip }, async () => {
   const { page } = await open();
   try {
-    await page.click('[data-tab="sales"]');
+    await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-table");
-    assert.deepEqual((await calls(page, "get_mis_sales_product_page"))[0].args, { p_search: "", p_limit: 25, p_offset: 0 });
-    await page.click("#salesNextPage");
-    await page.waitForFunction(() => /Page 2 \/ 3/.test(document.querySelector("#salesPagination").textContent));
-    assert.equal((await calls(page, "get_mis_sales_product_page")).at(-1).args.p_offset, 25);
+    assert.deepEqual((await calls(page, "ei_sales_mtd_product_page"))[0].args, { p_search: "", p_limit: 25, p_offset: 0, p_anchor: null, p_region: null, p_godown: null, p_category: null, p_subcategory: null, p_group_id: null, p_subgroup: null, p_active_only: false, p_sort: "value_desc" });
+    await scrollMore(page, "#salesProductTableWrap", "#salesProductTableWrap tbody tr", 50);
+    assert.equal((await calls(page, "ei_sales_mtd_product_page")).at(-1).args.p_offset, 25);
     await page.fill("#salesSearch", "arishta");
     await settleTimers(page);
-    const last = (await calls(page, "get_mis_sales_product_page")).at(-1).args;
+    const last = (await calls(page, "ei_sales_mtd_product_page")).at(-1).args;
     assert.deepEqual([last.p_search, last.p_offset], ["arishta", 0]);
-    assert.match(await page.textContent("#salesPagination"), /of 4 products/);
+    assert.equal(await page.$$eval("#salesProductTableWrap tbody tr", (r) => r.length), 4);
   } finally { await page.context().close(); }
 });
 
-test("Inventory: filter values, search, pagination", { skip }, async () => {
+test("Inventory: filter values, search, infinite scroll", { skip }, async () => {
   const { page } = await open();
   try {
     await page.click('[data-tab="inventory"]');
     await page.waitForSelector(".inventory-table");
-    assert.deepEqual(await page.$$eval('input[name="inventoryFilter"]', (r) => r.map((x) => x.value)), ["all", "rm", "plm", "consumable", "fuel"]);
-    await page.click("#inventoryNextPage");
-    await page.waitForFunction(() => /Page 2/.test(document.querySelector("#inventoryPagination").textContent));
+    assert.deepEqual(await page.$$eval('input[name="inventoryFilter"]', (r) => r.map((x) => x.value)), ["all", "RM", "PM", "IND"]);
+    await scrollMore(page, "#inventoryItemTableWrap", "#inventoryItemTableWrap tbody tr", 50);
     await page.click("#inventoryFilterBtn");
-    await page.check('input[name="inventoryFilter"][value="rm"]');
-    await page.waitForFunction(() => /Page 1/.test(document.querySelector("#inventoryPagination").textContent));
+    await page.check('input[name="inventoryFilter"][value="RM"]');
+    await page.waitForFunction(() => document.querySelectorAll("#inventoryItemTableWrap tbody tr").length === 25);
     let a = (await calls(page, "get_mis_inventory_item_page")).at(-1).args;
-    assert.deepEqual([a.p_source_kind, a.p_offset], ["rm", 0]);
+    assert.deepEqual([a.p_source_kind, a.p_offset], ["RM", 0]);
     await page.fill("#inventorySearch", "oil");
     await settleTimers(page);
     a = (await calls(page, "get_mis_inventory_item_page")).at(-1).args;
-    assert.deepEqual([a.p_source_kind, a.p_search, a.p_offset], ["rm", "oil", 0]);
-    assert.match(await page.textContent("#inventoryPagination"), /of 5 items/);
+    assert.deepEqual([a.p_source_kind, a.p_search, a.p_offset], ["RM", "oil", 0]);
+    assert.equal(await page.$$eval("#inventoryItemTableWrap tbody tr", (r) => r.length), 5);
   } finally { await page.context().close(); }
 });
 
@@ -209,7 +216,7 @@ test("Finished Goods: filter values/labels and status labels (RPC value stays 's
     assert.deepEqual(statuses, ["Zero Stock", "Below 1 Month", "1 to 3 Months", "Above 6 Months", "Normal"]);
     await page.click("#fgFilterBtn");
     await page.check('input[name="fgFilter"][value="shaded"]');
-    await page.waitForFunction(() => document.querySelector("#fgPagination").textContent.includes("Page 1"));
+    await page.waitForFunction(() => document.querySelectorAll("#fgSkuTableWrap tbody tr").length === 25);
     assert.equal((await calls(page, "get_mis_finished_goods_sku_page")).at(-1).args.p_mos_filter, "shaded");
   } finally { await page.context().close(); }
 });
@@ -251,8 +258,8 @@ test("Production value: four cards, covered subtotal, unavailable plan/completio
     // counts: six server counts, labelled as the live current state, no diagnostics/mixed-unit/plan strip
     assert.deepEqual(await page.$$eval(".production-summary-card .production-summary-title", (t) => t.map((x) => x.textContent)), ["Active Pipeline Batches", "Work in Process Batches", "Overdue WIP Batches", "FG Bulk Batches", "Bottled Stock Batches", "Total Canonical Batches"]);
     assert.deepEqual(await page.$$eval(".production-summary-card .production-summary-value", (t) => t.map((x) => x.textContent)), ["412", "100", "59", "7", "8", "2,581"]);
-    assert.match(await countsText(page), /Live batch pipeline — current state/);
-    assert.match(await countsText(page), /not tied to the report month/);
+    assert.match(await countsText(page), /Batches as they stand now/);
+    assert.match(await countsText(page), /Not tied to the report month/);
     const panel = await countsText(page);
     assert.equal(await page.$(".production-diagnostics"), null);
     assert.doesNotMatch(panel, /Achievement|mixed base units|Planning month|Source diagnostics|base quantity|Kg|Nos/);
@@ -377,7 +384,7 @@ test("Production value: latest response wins and a response after leaving the ta
     // leave the tab while a new request is pending: late arrival cannot repaint
     await page.selectOption("#pvMonth", { index: 0 });
     await page.waitForFunction(() => window.__mis.q.length === 3);
-    await page.click('[data-tab="sales"]');
+    await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-table");
     await page.evaluate((r) => window.__mis.q[2].d.resolve(r), mk("2026-11-01", 333));
     await page.waitForTimeout(150);
@@ -488,7 +495,7 @@ test("independence: tab switch and Refresh with both requests in flight retire s
   const { page } = await openProductionDeferred();
   try {
     // 1) leave the tab with both in flight; the late value answer must not repaint Sales
-    await page.click('[data-tab="sales"]');
+    await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-table");
     await resolveQ(page, "value", 0, okValue("2026-11-01", 111));
     await page.waitForTimeout(200);
@@ -560,17 +567,19 @@ for (const width of [390, 1280]) {
   });
 }
 
-test("top-level Transferred-to-FG KPI is labelled as the executive-summary source, distinct from the Tally book card", { skip }, async () => {
+test("Overview Transferred-to-FG indicator is labelled as the executive-summary source, distinct from the Tally book card", { skip }, async () => {
   const { page } = await openProduction();
   try {
-    const src = await page.evaluate(() => [...document.querySelectorAll(".kpi-card")].map((c) => c.textContent).find((t) => /Transferred to Finished Goods Value/.test(t)) || "");
-    assert.ok(src, "KPI present");
     await page.click(".pv-notes summary");
-    assert.match(await page.textContent(".pv-notes"), /top-of-page "Transferred to Finished Goods Value" card comes from the executive summary snapshot/);
+    assert.match(await page.textContent(".pv-notes"), /Overview "Transferred to Finished Goods Value" indicator comes from the executive summary snapshot/);
     assert.match((await pvCards(page))[3].badge, /Tally book basis/);
-    // the KPI popover/detail text names its source
-    const js_ = await page.evaluate(async () => (await (await fetch("/shared/js/executive-mis-dashboard.js")).text()));
-    assert.match(js_, /A separate source from the Production tab's Tally book figure/);
+    await page.click('[data-tab="overview"]');
+    await page.waitForSelector(".ei-overview .kpi-card");
+    const src = await page.evaluate(() => [...document.querySelectorAll(".kpi-card")].map((c) => c.textContent).find((t) => /Transferred to Finished Goods Value/.test(t)) || "");
+    assert.ok(src, "indicator present on the Overview");
+    assert.match(src, /Snapshot period flow/);
+    const info = await page.$$eval(".kpi-card", (cs) => cs.filter((c) => /Transferred to Finished Goods Value/.test(c.textContent)).map((c) => decodeURIComponent(c.querySelector("[data-kpi-info]").getAttribute("data-kpi-info"))));
+    assert.match(info[0], /A separate source from the Production Performance Tally book figure/);
   } finally { await page.context().close(); }
 });
 
@@ -600,7 +609,7 @@ test("counts source at runtime: one pipeline query, six fields only, no legacy/o
     await page.waitForFunction(() => document.querySelector("#productionValueBody").getAttribute("aria-busy") === "false");
     assert.equal((await calls(page, "v_mis_batch_pipeline")).length, 1, "month selection never re-queries counts");
     assert.deepEqual(await page.$$eval(".production-summary-card .production-summary-value", (t) => t.map((x) => x.textContent)), ["412", "100", "59", "7", "8", "2,581"], "counts unchanged by month");
-    assert.match(await countsText(page), /current state/);
+    assert.match(await countsText(page), /stand now/);
   } finally { await page.context().close(); }
 });
 
@@ -804,7 +813,6 @@ test("race: a stale search response never overwrites or unmasks the latest query
     await page.waitForTimeout(100);
     assert.doesNotMatch(await page.textContent("#financePartyTableWrap"), /STALE-A/);
     assert.equal(await maskVisible(page, ".finance-table-shell"), true, "stale completion must not remove the newer request's mask");
-    assert.doesNotMatch(await page.textContent("#financePagination"), /99/);
     await page.evaluate(() => window.__mis.slow["ab"].resolve({ data: [{ party_name: "LATEST-AB", mis_group_name: "G", bill_count: 1, outstanding_amount_mis_value: 1, signed_outstanding_tally_value: 1, total_rows: 1 }], error: null }));
     await page.waitForFunction(() => document.querySelector("#financePartyTableWrap").textContent.includes("LATEST-AB"));
     assert.equal(await maskVisible(page, ".finance-table-shell"), false);
@@ -819,53 +827,8 @@ test("race: a stale search response never overwrites or unmasks the latest query
   } finally { await page.context().close(); }
 });
 
-test("race: stale pagination and filter responses are dropped (Sales, Inventory, FG)", { skip }, async () => {
-  const { page } = await open();
-  try {
-    await page.evaluate(() => {
-      const m = window.__mis; m.slow = {};
-      const row = (n, tot) => ({ item: n, product_name: n, item_name: n, total_rows: tot });
-      for (const name of ["get_mis_sales_product_page", "get_mis_inventory_item_page", "get_mis_finished_goods_sku_page"]) {
-        m.handlers[name] = (a) => {
-          const key = name + ":" + (a.p_offset || 0) + ":" + (a.p_source_kind || a.p_mos_filter || "");
-          if (!(a.p_offset > 0) && !(a.p_source_kind && a.p_source_kind !== "all") && !(a.p_mos_filter && a.p_mos_filter !== "all")) return { data: [row("BASE", 60)], error: null };
-          const d = (m.slow[key] = m.defer()); return d.promise;
-        };
-      }
-    });
-    // Sales: activate Next twice quickly -> pages 2 and 3 in flight; page-2 response arrives last and must be ignored.
-    await page.click('[data-tab="sales"]');
-    await page.waitForSelector(".sales-table");
-    // (the loading mask blocks pointer input over the pager, so drive it by keyboard like a fast double activation)
-    await page.focus("#salesNextPage"); await page.keyboard.press("Enter"); await page.keyboard.press("Enter");
-    await page.evaluate(() => { const s = window.__mis.slow; s["get_mis_sales_product_page:50:"].resolve({ data: [{ product_name: "P3", total_rows: 60 }], error: null }); });
-    await page.waitForFunction(() => document.querySelector("#salesProductTableWrap").textContent.includes("P3"));
-    await page.evaluate(() => { window.__mis.slow["get_mis_sales_product_page:25:"].resolve({ data: [{ product_name: "P2-STALE", total_rows: 60 }], error: null }); });
-    await page.waitForTimeout(100);
-    assert.doesNotMatch(await page.textContent("#salesProductTableWrap"), /P2-STALE/);
-    assert.match(await page.textContent("#salesPagination"), /Page 3 \/ 3/);
-    assert.equal(await maskVisible(page, ".sales-table-shell"), false);
-    // Inventory: switch filter rm then fuel; rm (older) resolves last and is ignored.
-    await page.click('[data-tab="inventory"]');
-    await page.waitForSelector(".inventory-table");
-    for (const v of ["rm", "fuel"]) { await page.click("#inventoryFilterBtn"); await page.check(`input[name="inventoryFilter"][value="${v}"]`); }
-    await page.evaluate(() => window.__mis.slow["get_mis_inventory_item_page:0:fuel"].resolve({ data: [{ item_name: "FUEL-ROW", total_rows: 1 }], error: null }));
-    await page.waitForFunction(() => document.querySelector("#inventoryItemTableWrap").textContent.includes("FUEL-ROW"));
-    await page.evaluate(() => window.__mis.slow["get_mis_inventory_item_page:0:rm"].resolve({ data: [{ item_name: "RM-STALE", total_rows: 5 }], error: null }));
-    await page.waitForTimeout(100);
-    assert.doesNotMatch(await page.textContent("#inventoryItemTableWrap"), /RM-STALE/);
-    assert.match(await page.textContent("#inventoryPagination"), /of 1 items/);
-    // FG likewise
-    await page.click('[data-tab="finished-goods"]');
-    await page.waitForSelector(".fg-table");
-    for (const v of ["zero_stock", "shaded"]) { await page.click("#fgFilterBtn"); await page.check(`input[name="fgFilter"][value="${v}"]`); }
-    await page.evaluate(() => window.__mis.slow["get_mis_finished_goods_sku_page:0:shaded"].resolve({ data: [{ item: "SHADED-ROW", total_rows: 1 }], error: null }));
-    await page.waitForFunction(() => document.querySelector("#fgSkuTableWrap").textContent.includes("SHADED-ROW"));
-    await page.evaluate(() => window.__mis.slow["get_mis_finished_goods_sku_page:0:zero_stock"].resolve({ data: [{ item: "ZERO-STALE", total_rows: 9 }], error: null }));
-    await page.waitForTimeout(100);
-    assert.doesNotMatch(await page.textContent("#fgSkuTableWrap"), /ZERO-STALE/);
-  } finally { await page.context().close(); }
-});
+// (retired) "stale pagination and filter responses": the paginator no longer exists. Stale-chunk, reset and retry behaviour for every list is covered
+// by executive-intelligence-r5-maturity.test.mjs (infinite scroll).
 
 test("race: a response for a tab the user left cannot repaint the current panel", { skip }, async () => {
   const { page } = await open();
@@ -876,7 +839,7 @@ test("race: a response for a tab the user left cannot repaint the current panel"
     });
     await page.click('[data-tab="inventory"]');
     await page.waitForFunction(() => !!window.__mis.invDeferred);
-    await page.click('[data-tab="sales"]');
+    await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-table");
     await page.evaluate(() => window.__mis.invDeferred.resolve({ data: [{ item_name: "INV-STALE", total_rows: 1 }], error: null }));
     await page.waitForTimeout(150);
@@ -895,14 +858,13 @@ test("a tab switch during the initial summary load does not trigger a duplicate 
   });
   try {
     await page.waitForFunction(() => !!window.__mis.mvDeferred);
-    await page.click('[data-tab="sales"]');
+    await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-table");
-    const before = (await calls(page, "get_mis_sales_product_page")).length;
+    const before = (await calls(page, "ei_sales_mtd_product_page")).length;
     await page.evaluate(() => window.__mis.mvDeferred.resolve({ data: { mis_summary_id: 1, mv_refreshed_at: new Date().toISOString() }, error: null }));
-    await page.waitForSelector(".kpi-card");
     await page.waitForTimeout(300);
-    assert.equal((await calls(page, "get_mis_sales_product_page")).length, before, "no duplicate page request");
-    assert.equal((await calls(page, "v_mis_sales_tab_summary")).length, 1);
+    assert.equal((await calls(page, "ei_sales_mtd_product_page")).length, before, "no duplicate page request");
+    assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 1);
   } finally { await page.context().close(); }
 });
 
@@ -921,7 +883,7 @@ test("a pending debounced search typed before a tab switch never fires", { skip 
   const { page } = await open();
   try {
     await page.fill("#financeSearch", "late");
-    await page.click('[data-tab="sales"]'); // within the 250 ms window
+    await page.click('[data-tab="sales"]'); await salesView(page, "products"); // within the 250 ms window
     await settleTimers(page);
     assert.equal((await calls(page, "get_mis_finance_party_page")).some((c) => c.args.p_search === "late"), false);
   } finally { await page.context().close(); }
@@ -964,15 +926,15 @@ test("loading, empty, error and populated states are distinct (with Retry)", { s
     await page.click(`${wrap} .mis-retry-btn`);
     await page.waitForSelector(`${wrap} .finance-empty`);
     assert.match(await page.textContent(wrap), /No parties found/);
-    assert.match(await page.textContent("#financePagination"), /Showing 0-0 of 0 parties/);
+    assert.equal(await page.$$eval(`${wrap} .ei-more`, (e) => e.length), 0, "empty result shows no footer or counter");
     // populated
     await page.evaluate(() => { delete window.__mis.handlers.get_mis_finance_party_page; });
     await page.click("#financeSearchClear").catch(() => {});
     await page.fill("#financeSearch", "q"); await settleTimers(page);
     await page.waitForSelector(`${wrap} .finance-table`);
     // a rejected (thrown) request also settles into the error state, never a stuck mask
-    await setHandler(page, "get_mis_sales_product_page", () => Promise.reject(new Error("network down")));
-    await page.click('[data-tab="sales"]');
+    await setHandler(page, "ei_sales_mtd_product_page", () => Promise.reject(new Error("network down")));
+    await page.click('[data-tab="sales"]'); await salesView(page, "products");
     await page.waitForSelector(".sales-status.error");
     assert.match(await page.textContent("#salesProductTableWrap"), /network down/);
     assert.equal(await maskVisible(page, ".sales-table-shell"), false);
@@ -982,11 +944,11 @@ test("loading, empty, error and populated states are distinct (with Retry)", { s
 test("Finance modal: a late bill-detail response cannot repopulate a closed modal", { skip }, async () => {
   const { page } = await open();
   try {
-    await page.evaluate(() => { const m = window.__mis; m.handlers.v_mis_finance_outstanding_detail = () => (m.bills = m.defer()).promise; });
+    await page.evaluate(() => { const m = window.__mis; m.handlers.get_mis_finance_bill_page = () => (m.bills = m.defer()).promise; });
     await page.locator("#financePartyTableWrap tbody tr").first().click();
     await page.waitForFunction(() => !!window.__mis.bills);
     await page.keyboard.press("Escape");
-    await page.evaluate(() => window.__mis.bills.resolve({ data: [{ bill_ref: "LATE", bill_date_text: "x", outstanding_amount_tally_value: 1, outstanding_amount_abs_line_value: 1 }], error: null }));
+    await page.evaluate(() => window.__mis.bills.resolve({ data: { total_rows: 1, groups: [], rows: [{ bill_id: 1, bill_ref: "LATE", bill_date_text: "x", outstanding_amount_tally_value: 1, party_amount: 1 }] }, error: null }));
     await page.waitForTimeout(100);
     assert.equal(await page.$eval("#financeModalContent", (e) => e.innerHTML), "");
     assert.equal(await page.$eval("#financeModalOverlay", (e) => e.classList.contains("hidden")), true);
@@ -1001,9 +963,10 @@ test("permission denied or unverifiable: module data is never loaded; message di
       assert.match(await page.textContent("#statusArea"), text);
       await page.waitForTimeout(200);
       const names = (await calls(page)).map((c) => c.name);
-      assert.deepEqual([...new Set(names)], ["get_user_permissions"], "only the permission lookup may run");
+      assert.deepEqual([...new Set(names)], ["ei_capabilities"], "only the one capability contract read may run");
       assert.equal(await page.$eval(".detail-section", (e) => getComputedStyle(e).display), "none");
-      assert.equal(await page.$eval("#kpiGrid", (e) => getComputedStyle(e).display), "none");
+      assert.equal(await page.$eval(".tabs-card", (e) => getComputedStyle(e).display), "none");
+      assert.equal(await page.$("#kpiGrid"), null, "no indicators are rendered for a denied user");
     } finally { await page.context().close(); }
   }
 });
@@ -1020,22 +983,19 @@ for (const width of WIDTHS) {
 
       for (const [tab, wrapSel, tableSel, pagSel] of [["finance", ".finance-table-wrap", ".finance-table", "#financePagination"], ["sales", ".sales-table-wrap", ".sales-table", "#salesPagination"], ["inventory", ".inventory-table-wrap", ".inventory-table", "#inventoryPagination"], ["finished-goods", ".fg-table-wrap", ".fg-table", "#fgPagination"]]) {
         await tabClick(page, tab);
-        await page.waitForSelector(`#tabPanel ${tableSel}`);
+        await page.waitForSelector(`#tabPanel ${tableSel}, #tabPanel ${wrapSel} .ei-rc`);
         await noPageOverflow(tab);
         // the table's own container scrolls horizontally instead of the page
         const wrap = await page.$eval(wrapSel, (e) => ({ sw: e.scrollWidth, cw: e.clientWidth, ox: getComputedStyle(e).overflowX }));
-        assert.match(wrap.ox, /auto|scroll/, `${tab} wrap must own horizontal scrolling`);
-        if (width <= 520) assert.ok(wrap.sw > wrap.cw, `${tab} wide table should scroll inside its wrap at ${width}: ${JSON.stringify(wrap)}`);
+        if (width <= 640) { assert.equal(await page.$$eval(`${wrapSel} ${tableSel}`, (t) => t.length), 0, `${tab} table is replaced by compact cards at phone width`); assert.ok(await page.$(`${wrapSel} .ei-rc`)); assert.ok(wrap.sw <= wrap.cw + 1, `${tab} cards must not scroll sideways at ${width}`); }
+        else assert.match(wrap.ox, /auto|scroll/, `${tab} wrap must own horizontal scrolling`);
+        if (width > 640 && width <= 520) assert.ok(wrap.sw > wrap.cw, `${tab} wide table should scroll inside its wrap at ${width}: ${JSON.stringify(wrap)}`);
         // usable height (regression: was 2px at 320 / 74px at 390)
         const shell = await page.$eval(wrapSel, (e) => e.getBoundingClientRect().height);
         assert.ok(shell >= 120, `${tab} table area too short at ${width}: ${shell}`);
-        // pagination visible, inside the viewport horizontally, controls reachable
-        await page.locator(pagSel).scrollIntoViewIfNeeded();
-        const [pg] = await rects(pagSel);
-        assert.ok(pg.l >= -0.5 && pg.r <= vw + 0.5 && pg.h > 20, `${tab} pagination clipped: ${JSON.stringify(pg)}`);
-        for (const r of await rects(`${pagSel} button`)) assert.ok(r.r <= vw + 0.5 && r.w >= 28 && r.h >= 28, `${tab} pager button too small/clipped ${JSON.stringify(r)}`);
+        assert.equal(await page.$$eval(`#${tab === "finished-goods" ? "fg" : tab}Pagination, .${tab === "finished-goods" ? "fg" : tab}-page-controls`, (e) => e.length), 0, `${tab} has no paginator`);
         // sticky header stays at the top of the scrolling container
-        const sticky = await page.$eval(wrapSel, (w) => { w.scrollTop = 0; const before = w.querySelector("th").getBoundingClientRect().top - w.getBoundingClientRect().top; w.scrollTop = 120; const after = w.querySelector("th").getBoundingClientRect().top - w.getBoundingClientRect().top; return { before, after, pos: getComputedStyle(w.querySelector("th")).position }; });
+        const sticky = width <= 640 ? { pos: "sticky", before: 0, after: 0 } : await page.$eval(wrapSel, (w) => { w.scrollTop = 0; const before = w.querySelector("th").getBoundingClientRect().top - w.getBoundingClientRect().top; w.scrollTop = 120; const after = w.querySelector("th").getBoundingClientRect().top - w.getBoundingClientRect().top; return { before, after, pos: getComputedStyle(w.querySelector("th")).position }; });
         assert.equal(sticky.pos, "sticky"); assert.ok(Math.abs(sticky.after - sticky.before) < 1, `${tab} header moved ${JSON.stringify(sticky)}`);
         // search + filter usable (visible, inside viewport, real touch size on small screens)
         const searchId = { finance: "#financeSearch", sales: "#salesSearch", inventory: "#inventorySearch", "finished-goods": "#fgSearch" }[tab];
@@ -1044,21 +1004,37 @@ for (const width of WIDTHS) {
         if (width <= 640) assert.ok(s.h >= 34, `${tab} search target height ${s.h}`);
       }
 
-      // filter drawer: inside viewport, closes on Escape and on outside click, focus returns to its button
+      // filter drawer: anchored popover on wide screens, full-page sheet on phones. Closes on Escape; focus returns to its button.
       await tabClick(page, "finance");
-      await page.waitForSelector(".finance-table");
+      await page.waitForSelector(".finance-table, .ei-rc");
       await page.click("#financeFilterBtn");
       let [d] = await rects("#financeFilterDrawer");
       assert.ok(d.l >= 0 && d.r <= vw + 0.5, `filter drawer clipped ${JSON.stringify(d)}`);
+      if (width <= 640) {
+        const vh = await page.evaluate(() => window.innerHeight);
+        assert.ok(d.w >= vw - 1 && d.h >= vh - 1, `phone filter sheet should fill the page ${JSON.stringify(d)}`);
+        assert.ok(await page.$eval("#financeFilterDrawer .ei-drawer-close", (b) => b.getBoundingClientRect().width >= 36), "sheet has a touch-size close button");
+        assert.equal(await page.evaluate(() => document.activeElement?.name), "financeFilter", "focus moves into the sheet");
+        await page.click("#financeFilterDrawer .ei-drawer-close");
+        assert.equal(await page.$eval("#financeFilterDrawer", (e) => e.classList.contains("open")), false, "close button closes the sheet");
+        assert.equal(await page.evaluate(() => document.activeElement?.id), "financeFilterBtn");
+        await page.click("#financeFilterBtn");
+      }
       await page.focus('input[name="financeFilter"]');
       await page.keyboard.press("Escape");
       assert.equal(await page.$eval("#financeFilterDrawer", (e) => e.classList.contains("open")), false);
       assert.equal(await page.evaluate(() => document.activeElement?.id), "financeFilterBtn");
-      await page.click("#financeFilterBtn");
-      await page.mouse.click(2, vw > 600 ? 790 : 730);
-      assert.equal(await page.$eval("#financeFilterDrawer", (e) => e.classList.contains("open")), false, "outside click closes drawer");
+      if (width > 640) {
+        await page.click("#financeFilterBtn");
+        await page.mouse.click(2, 790);
+        assert.equal(await page.$eval("#financeFilterDrawer", (e) => e.classList.contains("open")), false, "outside click closes the anchored popover");
+      }
 
-      // KPI popover stays inside the viewport and closes on Escape / outside click
+      // Overview: no page overflow, groups inside the viewport, indicator popovers stay in the viewport and close on Escape
+      await tabClick(page, "overview");
+      await page.waitForSelector(".ei-overview .kpi-card");
+      await noPageOverflow("overview");
+      for (const r of await rects(".ei-group, .kpi-card")) assert.ok(r.l >= -0.5 && r.r <= vw + 0.5, `overview block clipped ${JSON.stringify(r)}`);
       await page.evaluate(() => window.scrollTo(0, 0));
       for (const idx of [0, 9]) {
         const btn = page.locator(`.kpi-info-btn[data-kpi-index="${idx}"]`);
@@ -1071,20 +1047,26 @@ for (const width of WIDTHS) {
         await page.keyboard.press("Escape");
         assert.equal(await page.$(".kpi-popover"), null);
       }
+      await tabClick(page, "alerts");
+      await page.waitForSelector(".ei-alerts");
+      await noPageOverflow("alerts");
+      await tabClick(page, "finance");
+      await page.waitForSelector(".finance-table, .ei-rc");
 
       // Finance modal fits the viewport, closes on Escape, restores focus
-      await page.locator("#financePartyTableWrap tbody tr").first().click();
-      await page.waitForSelector("#financeModalContent .finance-table");
+      await page.locator("#financePartyTableWrap tbody tr, #financePartyTableWrap .ei-rc-btn").first().click(); // phones: the card opens the same bill dialog
+      await page.waitForFunction(() => [...document.querySelectorAll("#financeModalContent .finance-table, #financeModalContent .fin-bill-card")].some((e) => e.offsetParent !== null)); /* phones show the bills as a card list */
       const [mw] = await rects(".modal-window");
       assert.ok(mw.l >= 0 && mw.r <= vw + 0.5, `modal clipped ${JSON.stringify(mw)}`);
       await page.keyboard.press("Escape");
       assert.equal(await page.$eval("#financeModalOverlay", (e) => e.classList.contains("hidden")), true);
 
       // HOME convention: label on desktop, SVG-only at <= 520px; accessible name preserved either way
-      const home = await page.$eval("#homeBtn", (b) => ({ label: getComputedStyle(b.querySelector(".home-label")).display, aria: b.getAttribute("aria-label"), svg: !!b.querySelector("svg"), h: b.getBoundingClientRect().height, w: b.getBoundingClientRect().width }));
-      assert.equal(home.svg, true); assert.equal(home.aria, "Home");
-      assert.equal(home.label === "none", width <= 520, `HOME label display at ${width}: ${home.label}`);
-      if (width <= 640) assert.ok(home.h >= 34 && home.w >= 34, `HOME target ${home.h}x${home.w}`);
+      // R5: HOME is the shared Stock Checker component (mountModuleHome + shared sasv-home-btn rules): the label is visually hidden (clipped), not display:none.
+      const home = await page.$eval("#homeBtn", (b) => { const l = b.querySelector(".home-label"); const cs = getComputedStyle(l); return { hidden: cs.position === "absolute" && parseFloat(cs.width) <= 1, aria: b.getAttribute("aria-label"), title: b.getAttribute("title"), svg: !!b.querySelector("svg"), h: b.getBoundingClientRect().height, w: b.getBoundingClientRect().width }; });
+      assert.equal(home.svg, true); assert.equal(home.aria, "HOME"); assert.equal(home.title, "HOME");
+      assert.equal(home.hidden, width <= 520, `HOME label visually hidden at ${width}: ${home.hidden}`);
+      if (width <= 640) assert.ok(home.h >= 34 && home.w >= 30, `HOME target ${home.h}x${home.w} (shared Stock Checker dimensions)`);
       await page.evaluate(() => window.scrollTo(0, 0));
       for (const r of await rects(".header-actions > *")) assert.ok(r.r <= vw + 0.5 && r.l >= 0, `header action clipped ${JSON.stringify(r)}`);
 

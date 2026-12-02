@@ -1,0 +1,154 @@
+// Owner-approved EI delta, 26 Nov 2026. Exact Git blobs, exact branch, no dirty/untracked exemptions.
+export const EI_BRANCH = "claude/upbeat-lovelace-tdc1jm";
+export const EI_CLIENT_BLOBS = Object.freeze({
+  "public/shared/js/mis-evidence-report.js": "96f58acccfa706c63ccc73cbc9838ff2cb44f41d",
+  "public/shared/js/module-registry.js": "817b493389a8a0d1730cfe19b2952a5b65ea59fc",
+  "public/shared/executive-mis-dashboard.html": "b3515e9ce71f3b0baa37675329c66fed230b15fb",
+  "public/shared/js/executive-mis-dashboard.js": "4910e1dfb0d2570cb7966c9f8660f9da884312a7",
+  "public/shared/js/executive-intelligence-model.js": "4ccc27d7dadb43fbe4aef08aafe5d891c45c947e"
+});
+// R5 owner-directed UX harmonisation; only three exact page-local client blobs.
+export const EI_R5_BRANCH = "fix/executive-intelligence-r5-production-ux";
+export const EI_R5_CLIENT_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "9b79bb69676694195dfe9adb7cfcff19088be9d8",
+  "public/shared/js/executive-mis-dashboard.js": "22a5f593ba09c986a539ee1dfa00d56265ae5140",
+  "public/shared/js/executive-intelligence-model.js": "5528eebcdad9a546eb8fa4f639cca233f4324b47"
+});
+// Owner-directed R5 dashboard maturity, exact page-local content only.
+export const EI_MATURITY_BRANCH = "fix/executive-intelligence-r5-dashboard-maturity";
+export const EI_MATURITY_CLIENT_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "d8f402f41ab8f9e82f64a5127f20f710d728bd27",
+  "public/shared/js/executive-mis-dashboard.js": "af183657b22ab7ff03776442a6e51c91732e6126",
+  "public/shared/js/executive-intelligence-model.js": "27dd46ad870cd9c4ed9cabaa19eaf55cf8c439b5"
+});
+// Final owner cosmetic refinements, two exact client blobs only.
+export const EI_COSMETIC_BRANCH = "fix/executive-intelligence-final-cosmetics";
+export const EI_COSMETIC_CLIENT_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "40e6537d746f9b9122abf204b4f7d4f0200c3bb5",
+  "public/shared/js/executive-mis-dashboard.js": "99e3c3b8ec902100960a1ca6d4b0ac87ea04d8f7"
+});
+export const EI_R6_BRANCH = "fix/executive-intelligence-r6-retirement";
+export const EI_R6_CLIENT_BLOBS = Object.freeze({
+  "public/shared/js/module-registry.js": "f78f3ba6d1a403cf4b588afc5d285f48df962361",
+  "public/shared/sales-viewer.html": "8e137302da17a20254d7af18c070726f82ecb5b8",
+  "public/shared/js/sales-viewer.js": "abea8c67082baf547280e920a7df769a7c38f124"
+});
+// Owner-directed R7 design-language parity (27 Nov 2026): one exact page-local blob; JS and model are unchanged by R7.
+export const EI_R7_BRANCH = "fix/executive-intelligence-r7-design-parity";
+export const EI_R7_CLIENT_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "2080c2b5f8c130d85b683e46c1242e0b86fb0380"
+});
+export const EI_R8_BRANCH = "fix/executive-intelligence-r8-shell";
+// R8 intermediate release (27 Nov 2026): the three exact page-local client blobs; no registry, permission or service-worker change.
+export const EI_R8_CLIENT_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "98a10d4bc043c8bb3472d998e42d2dcb2673ed11",
+  "public/shared/js/executive-mis-dashboard.js": "8fef6d45af965a665b6419aa5474d29407a8f0cb",
+  "public/shared/js/executive-intelligence-model.js": "292ab388f06cd056eb1188e8062ae6954f419009"
+});
+// R8 narrow-screen correction: allow only the two page-local client blobs on the N1 branch.
+const EI_R8_N1_BRANCH = "fix/ei-r8-narrow-screen-n1";
+const EI_R8_N1_CLIENT_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "73cc5ff03d7f6f8b1ebf187acc28c885effa65ac",
+  "public/shared/js/executive-mis-dashboard.js": "bb00be62f073530676e3d93dc08f21ab80943608",
+});
+// Debtor KYC client uses the existing Executive Intelligence shell and PWA delivery rules.
+export const EI_DEBTOR_KYC_CLIENT_BRANCH = "codex/r8-debtor-kyc-client";
+export const EI_DEBTOR_KYC_CLIENT_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "dacbc8351743b87b2662e52fda8bc1023a4c87c6",
+  "public/shared/js/executive-mis-dashboard.js": "c823c22e413b795b55d4d5b3f7e7e9c76d21f263",
+  "public/shared/js/executive-intelligence-model.js": "4324624bdd26dc41300caa5dbae57dd18194e174",
+  "public/shared/js/ei-debtor-contract.js": "bfd8864fed70ba2bccfff8171e9dde2f19f574f9",
+  "public/shared/js/ei-debtor-workspace.js": "c372ac1f58c350646100af19a2b883abb9e55296",
+});
+export const EI_KYC_PLACEMENT_BRANCH = "claude/ei-r8-kyc-placement-export";
+// Owner-directed Debtor KYC placement (module header) and Finance Export relocation: exact client blobs only.
+export const EI_KYC_PLACEMENT_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "e96059da32b288c6395f2ef6a6e1b6562d99ba58",
+  "public/shared/js/executive-mis-dashboard.js": "c8919981845aa863767cb010dde70e99f21047ee",
+  "public/shared/js/executive-intelligence-model.js": "4324624bdd26dc41300caa5dbae57dd18194e174",
+  "public/shared/js/ei-debtor-contract.js": "bfd8864fed70ba2bccfff8171e9dde2f19f574f9",
+  "public/shared/js/ei-debtor-workspace.js": "1c532a4d7be5ddda1a84fea437789100d799239b"
+});
+export const EI_SALES_R8_BRANCH = "claude/intelligent-euler-9hsk7l";
+// Sales Performance R8 phases 1-3: exact client blobs only (no server, registry, permission or service-worker change).
+export const EI_SALES_R8_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "23e446f98a9efaa894fc15174251932aa343d152",
+  "public/shared/js/executive-mis-dashboard.js": "e4a4837bf37e3316eb6e301208dcfc5a93c86550",
+  "public/shared/js/executive-intelligence-model.js": "a7f6d2828b34dfea637a9031c7b0497b322b01e4",
+  "public/shared/js/ei-debtor-contract.js": "bfd8864fed70ba2bccfff8171e9dde2f19f574f9",
+  "public/shared/js/ei-debtor-workspace.js": "1c532a4d7be5ddda1a84fea437789100d799239b"
+});
+export const EI_ACCESS_CLIENT_BRANCH = "claude/charming-franklin-aayrjy";
+// R8 consolidated client (owner-approved pins): exact full blobs, this branch only, committed and working blob must both match.
+export const EI_ACCESS_CLIENT_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "3f65a4227e85224074bc2ca051394a17f67df7ee",
+  "public/shared/js/executive-mis-dashboard.js": "cbbadaf987ac543de3198449925ccd02486d913c",
+  "public/shared/js/executive-intelligence-model.js": "05fb78cd4c2afe02c52d80b5588c660f1a6364a6",
+  "public/shared/js/ei-debtor-contract.js": "e17474346ca5453cffad8ea60bdb66fae0fa4070",
+  "public/shared/js/ei-debtor-workspace.js": "0fcd541be351cffef71653504e71913e9511da40",
+  "public/shared/js/ei-capabilities.js": "802e9d6233a7ec169a56f5853e0ebe5c87a6540a",
+  "public/shared/js/ei-debtor-fields.js": "2cea79ec9009591ce0bfdbaf8d830dc2cc9057e2"
+});
+export const EI_REGISTRY_BASE = "f78f3ba6d1a403cf4b588afc5d285f48df962361";
+// Owner-approved PR #563 Sales Summary checkpoint (supersedes PR #561 on the same branch); exact client blobs only.
+export const EI_FINANCE_ANALYTICS_BRANCH = "claude/kind-tesla-e7my36";
+export const EI_FINANCE_ANALYTICS_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "9b29848c31091e26bc44a142b95659f069fbc4ad",
+  "public/shared/js/executive-mis-dashboard.js": "10bf77ee029e1ed67fee707bc3654ae30a3fbff3",
+  "public/shared/js/executive-intelligence-model.js": "6a233f98f9eb9cbbebd56bc86602a3884c25173f"
+});
+export function eiClientApproved(path, branch, committedBlob, workingBlob) {
+ const pins = branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
+ return !!pins && Object.hasOwn(pins,path) && committedBlob === pins[path] && workingBlob === committedBlob;
+}
+export function eiRegistryApproved(path, branch, committedBlob, workingBlob, baseBlob) {
+ return path === "public/shared/js/module-registry.js" && (baseBlob === EI_REGISTRY_BASE || (branch === EI_R6_BRANCH && baseBlob === EI_CLIENT_BLOBS[path])) && eiClientApproved(path,branch,committedBlob,workingBlob);
+}
+
+export const EI_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261125152054_executive_intelligence_r1_sales_inventory_registry.sql": "5b7b88d1087e986659af76b4ce618dd6e600384b",
+  "supabase/migrations/20261126102211_executive_intelligence_r3_r4_reporting_parity.sql": "35c1f2f38a79fef25db03a3238d25737c601b935",
+  "supabase/migrations/20261126103241_executive_intelligence_product_rows_type_fix.sql": "f03b4b87dff7f0edf8314b5d2f584b6ab822dd19",
+  "supabase/migrations/20261126103624_executive_intelligence_facility_latency_fix.sql": "4536897f5ba091aec39e6ee50c106038bae29fbd",
+  "supabase/tests/mis_g7/ei_access_live_catalog_fixture.sql": "172aee12360990ac88d26b04d55b6b20e25cfb6f",
+  "supabase/tests/mis_g7/ei_r3_r4_access_pg.test.mjs": "f35c094c2e9b8fbafeb15c37023250cd4303130c",
+  "supabase/tests/mis_g7/ei_r3_r4_extended_pg.test.mjs": "93d6db88d14d28214ed619fac3123abbc74e75a4",
+  "supabase/tests/mis_g7/ei_r3_r4_pg.test.mjs": "3f4cc4a84c38e048a3a59e7a2d6d7ae60234a64a",
+  "supabase/tests/mis_g7/mis_r1_reporting_pg.test.mjs": "6928a12ebd84ded192343df4af68740083c09c9b",
+  // R8 server registrations, already applied in production (do not replay): Finance ageing and the guarded summary refresh.
+  "supabase/migrations/20261127144051_ei_r8_finance_ageing.sql": "8342ff9e9e77085f2cf5398e7e9f993a09628d1d",
+  "supabase/migrations/20261127154330_ei_guarded_summary_refresh.sql": "d754470b5797bd1928e65e624365382a2cdedce6"
+});
+export const EI_DEBTOR_KYC_BRANCH = "server/ei-debtor-kyc-foundation";
+export const EI_DEBTOR_KYC_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261128084946_ei_r8_debtor_kyc_canonical.sql": "246158727c11ca935b3ada07000620e6306b8e53",
+  "supabase/tests/mis_g7/debtor_kyc/baseline.sql": "0a3140d6a0e7daabd7a2d9ed7531135395a36923",
+  "supabase/tests/mis_g7/debtor_kyc/capture.sql": "7c95d61d4248277b7b1ca55f18984e61dc0b74a3",
+  "supabase/tests/mis_g7/debtor_kyc/production_authenticated.sql": "bd6de7b2ee633431923a77595ff78099bf1facf5",
+  "supabase/tests/mis_g7/debtor_kyc/production_receipt.sql": "ee930fe4354d992fd0f5a814b05c761b1cbd6a16",
+  "supabase/tests/mis_g7/debtor_kyc/regression.sql": "c999e0cce4fab4c6b17d3fed68db92cb873eda51",
+  "supabase/tests/mis_g7/debtor_kyc/run.sh": "9669980fb33b5b717620748f6920990e6ecb63ca"
+});
+export const EI_STATE_SORTING_BRANCH = "server/ei-r8-state-sorting";
+export const EI_STATE_SORTING_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261128153420_ei_r8_state_sorting.sql": "071a9c83af3cd377b29d5231572b2104deb89d9f",
+  "supabase/tests/mis_g7/debtor_kyc/regression.sql": "245e32c4e76f5059513064ea3592e10667e1c456",
+  "supabase/tests/mis_g7/debtor_kyc/run.sh": "869ac16a1aa6cd454fa90acb1083ad4020f2a296",
+  "supabase/tests/mis_g7/debtor_kyc/state_sorting.sql": "2ed2ecc3460d38331f66c77da8907d1f475df85f",
+  "supabase/tests/mis_g7/debtor_kyc/state_sorting_receipt.sql": "429ce0c423fae138ecd92edd644bb3994abfb75f",
+});
+// Owner-approved R8 access governance draft. These pins admit the exact PR
+// payload to the source guard. Production registration is governed separately.
+export const EI_ACCESS_GOVERNANCE_BRANCH = "codex/ei-r8-access-governance";
+export const EI_ACCESS_GOVERNANCE_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261129104045_ei_r8_access_governance.sql": "70863a11d262a5363b21acc5ff3c8823b100094c",
+  "supabase/tests/mis_g7/ei_access_governance_fixture.sql": "62618cf09447c9957b352ac2c5f0a9896bfbdc10",
+  "supabase/tests/mis_g7/ei_r3_r4_access_pg.test.mjs": "b7ee223659fdb2803b1b68e314fd95605221d59d",
+});
+export function eiServerApproved(path,branch,committedBlob,workingBlob) {
+ const pins = branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
+   : branch === EI_DEBTOR_KYC_BRANCH ? EI_DEBTOR_KYC_SERVER_BLOBS
+   : branch === EI_STATE_SORTING_BRANCH ? EI_STATE_SORTING_SERVER_BLOBS
+   : [EI_BRANCH,"fix/executive-intelligence-r1-server",EI_R8_BRANCH].includes(branch) ? EI_SERVER_BLOBS : null;
+ return !!pins && Object.hasOwn(pins,path) && committedBlob===pins[path] && workingBlob===committedBlob;
+}

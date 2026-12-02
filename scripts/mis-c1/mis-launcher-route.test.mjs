@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n"); // line-ending neutral (Windows checkouts may hold CRLF)
 
 // module-registry.js imports the Supabase client; load it with that import stubbed out.
 const src = read("public/shared/js/module-registry.js").replace(/^import .*supabaseClient\.js";\n/m, "const supabase = null;\n");
@@ -25,7 +25,7 @@ test("publish root is public/, so the dashboard URL is /shared/... and /public/s
   assert.equal(reg.normalizeClientRoute("public/shared/executive-mis-dashboard.html", "electron"), "public/shared/executive-mis-dashboard.html");
   // page-relative asset references resolve under the same root
   const html = read("public/shared/executive-mis-dashboard.html");
-  assert.match(html, /src="js\/executive-mis-dashboard\.js"/);
+  assert.match(html, /src="js\/executive-mis-dashboard\.js(?:\?[^"]*)?"/);
   assert.ok(fs.existsSync(path.join(root, "public/shared/css/style.css")));
 });
 

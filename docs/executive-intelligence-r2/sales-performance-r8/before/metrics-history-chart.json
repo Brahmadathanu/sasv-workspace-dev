@@ -1,0 +1,122 @@
+[
+ {
+  "w": 1440,
+  "svgLeft": 240,
+  "svgRight": 1200,
+  "svgW": 960,
+  "svgH": 269,
+  "pointMinLeft": 273,
+  "pointMaxRight": 1167,
+  "panelRight": 1423,
+  "figRight": 1411,
+  "statsX": [
+   [
+    240,
+    552
+   ],
+   [
+    564,
+    876
+   ],
+   [
+    888,
+    1200
+   ]
+  ],
+  "labelW": [
+   80,
+   80,
+   80
+  ]
+ },
+ {
+  "w": 768,
+  "svgLeft": 40,
+  "svgRight": 728,
+  "svgW": 688,
+  "svgH": 193,
+  "pointMinLeft": 64,
+  "pointMaxRight": 704,
+  "panelRight": 751,
+  "figRight": 739,
+  "statsX": [
+   [
+    40,
+    261
+   ],
+   [
+    273,
+    495
+   ],
+   [
+    507,
+    728
+   ]
+  ],
+  "labelW": [
+   57,
+   57,
+   57
+  ]
+ },
+ {
+  "w": 390,
+  "svgLeft": 30,
+  "svgRight": 360,
+  "svgW": 330,
+  "svgH": 92,
+  "pointMinLeft": 41,
+  "pointMaxRight": 349,
+  "panelRight": 381,
+  "figRight": 369,
+  "statsX": [
+   [
+    30,
+    189
+   ],
+   [
+    201,
+    360
+   ],
+   [
+    30,
+    189
+   ]
+  ],
+  "labelW": [
+   28,
+   28,
+   28
+  ]
+ },
+ {
+  "w": 320,
+  "svgLeft": 30,
+  "svgRight": 290,
+  "svgW": 260,
+  "svgH": 73,
+  "pointMinLeft": 39,
+  "pointMaxRight": 281,
+  "panelRight": 311,
+  "figRight": 299,
+  "statsX": [
+   [
+    30,
+    154
+   ],
+   [
+    166,
+    290
+   ],
+   [
+    30,
+    154
+   ]
+  ],
+  "labelW": [
+   22,
+   22,
+   22
+  ]
+ }
+]
