@@ -4412,6 +4412,8 @@ function prdKeys(ev) {
   $(`prdMode-${SX.prd.mode}`)?.focus?.();
   return true;
 }
+// Row actions also live inside the phone detail dialog (appended to the page body, outside the lens panel).
+document.addEventListener("click", (ev) => { if (ev.target.closest?.("#eiRecOverlay [data-prd-skus], #eiRecOverlay [data-prd-terr]")) prdAction(ev.target); });
 window.addEventListener("resize", () => {
   if (ACTIVE_TAB !== "sales" || SX.view !== "products" || !$("prdSide")) return;
   const wide = prdWide();

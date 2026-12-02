@@ -431,3 +431,15 @@ test("shell light and dark: rail text, hover and selected states keep WCAG AA co
     await context.close();
   }
 });
+
+test("products phone card: row actions are reachable from the detail dialog (View SKUs)", { skip: SK }, async () => {
+  const { page, context } = await open({ width: 390 });
+  await toProducts(page);
+  await page.click("#prdReg .ei-rc-btn");
+  await page.waitForSelector("#eiRecOverlay:not([hidden]) [data-prd-skus]");
+  assert.ok(!/View SKUs/.test(await page.$eval("#prdReg .ei-rc-title", (e) => e.textContent)), "card title carries no action text");
+  await page.click("#eiRecOverlay [data-prd-skus]");
+  await page.waitForFunction(() => document.querySelector("#salesScope [data-sx-clear='prd-product']"));
+  assert.equal((await terr(page)).filter((x) => x.p_group === "sku").length >= 1, true);
+  await context.close();
+});
