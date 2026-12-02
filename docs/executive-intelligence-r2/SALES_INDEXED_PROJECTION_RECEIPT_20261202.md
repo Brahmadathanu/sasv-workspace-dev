@@ -85,3 +85,9 @@ Production state before probing: projection populated (high_water=last_parent=63
 Nothing else was executed, and there was no spill beyond 8.8 MB. The full request needs three such periods plus per-period DISTINCT sorts, the daily scope rollup, status rollup and per-ledger audit over the expanded rows. The measured cost of the first two stages alone is roughly 2.4 s for the parent mapping plus 3-4 s for the child join across 185k parents, before any aggregation. The 5 s annual ceiling cannot be met by this single-pass design on this hardware. The projection removes JSON decoding but not the join, repeated DISTINCT sorting, or three-period fan-out. Not a pass or failure of the candidate reader, which was not executed in full.
 
 Direction supported by the evidence: replace per-request recomputation of exact DISTINCT/ledger measures with reusable exact per-day aggregate state, or restrict annual interactive requests to precomputed monthly state. This is a design change requiring owner approval; no reader switch, activation migration or authenticated acceptance has occurred, and none is claimed. Costing, Tally jobs and the staged projection are unchanged. The staged projection continues to be maintained by its two capture triggers.
+
+## Superseded (2 December)
+
+The typed customer-entry projection described here is superseded by the integer-keyed analytical fact; see
+[SALES_ANALYTICAL_FACT_RECEIPT_20261202.md](SALES_ANALYTICAL_FACT_RECEIPT_20261202.md). Its candidate directory is kept for
+history; `sales-analytical-fact/01_stage.sql` drops the projection when deployed.

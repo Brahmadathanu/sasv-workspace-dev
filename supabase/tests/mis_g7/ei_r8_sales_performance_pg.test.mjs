@@ -15,7 +15,7 @@ const candidate = process.env.EI_SALES_BOUNDED_BASELINE === '1'
   ? '20261201173500_ei_sales_bounded_analytics.sql'
   : '20261201_ei_sales_cached_analytics.sql';
 const correction = read('../../../docs/executive-intelligence-r2/candidates/' + candidate);
-const projection = name => read('../../../docs/executive-intelligence-r2/candidates/sales-indexed-projection/' + name + '.sql');
+const projection = name => read('../../../docs/executive-intelligence-r2/candidates/sales-analytical-fact/' + name + '.sql');
 const stage = projection('01_stage');
 const activate = projection('02_activate');
 const remove = projection('03_remove');
@@ -23,12 +23,12 @@ const useProjection = process.env.EI_SALES_CACHED_BASELINE !== '1' && process.en
   process.env.EI_SALES_FAILED_BASELINE !== '1';
 const wal = () => query('SELECT pg_current_wal_insert_lsn()');
 const walBytes = start => Number(query(`SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'${start}')`));
-function backfill(batch = 5000) {
+function backfill(batch = 14) {
   const times = [];
   let complete;
   do {
     const start = performance.now();
-    complete = query(`SELECT app_private.ei_sales_backfill_entries(${batch})`);
+    complete = query(`SELECT app_private.ei_sales_backfill_fact(${batch})`);
     times.push(Math.round(performance.now() - start));
   } while (complete === 'f');
   return times;
@@ -39,6 +39,7 @@ function assertProjectionParity() {
     .replaceAll(":'last_parent'", "'9223372036854775807'");
   assert.equal(query(queryText), '0');
 }
+const partyRows = (key, extra = '') => `(SELECT count(*) FROM app_private.ei_sales_fact f JOIN app_private.ei_sales_label l ON l.id=f.party_id AND l.kind='P' WHERE l.key='${key}'${extra})`;
 const percentile = (values, fraction) =>
   [...values].sort((a,b) => a-b)[Math.ceil(values.length * fraction) - 1];
 const authenticated = "SET ROLE authenticated; SET fixture.sales='yes'; SET statement_timeout='8s';";
@@ -291,6 +292,7 @@ test('cached and indexed analytics preserve full responses, current classificati
   query("UPDATE public.ei_debtor_kyc SET lifecycle_status='ACTIVE' WHERE debtor_id=1");
   const restore = 'BEGIN;\n' + original.map(item => item.body + ';').join('\n') +
     '\nDROP VIEW app_private.ei_sales_sku_keys, app_private.ei_sales_godown_keys, app_private.ei_sales_scope_periods;' +
+    '\nDROP TYPE IF EXISTS app_private.ei_sales_measure;' +
     `
       ALTER POLICY tally_sales_vreg_snapshot_etl_admin_write ON public.tally_sales_vreg_snapshot
         USING (public.is_etl_admin((SELECT auth.uid()))) WITH CHECK (public.is_etl_admin((SELECT auth.uid())));
@@ -309,8 +311,8 @@ test('cached and indexed analytics preserve full responses, current classificati
     checkSnapshotPolicy();
     assert.deepEqual(outputs(), before);
     for (const role of ['anon','authenticated','service_role']) {
-      assert.match(pg.psql(db,`SET ROLE ${role}; SELECT * FROM app_private.ei_sales_customer_entry;`).err, /permission denied/);
-      assert.match(pg.psql(db,`SET ROLE ${role}; SELECT app_private.ei_sales_backfill_entries(1);`).err, /permission denied/);
+      assert.match(pg.psql(db,`SET ROLE ${role}; SELECT * FROM app_private.ei_sales_fact;`).err, /permission denied/);
+      assert.match(pg.psql(db,`SET ROLE ${role}; SELECT app_private.ei_sales_backfill_fact(1);`).err, /permission denied/);
       assert.equal(query(`SELECT has_function_privilege('${role}','app_private.ei_sales_decode_entries(jsonb)','EXECUTE')`), 'f');
     }
     assert.match(pg.psql(db, 'SET ROLE authenticated; ' + sales(asOf)).err, /Sales access denied/);
@@ -327,10 +329,10 @@ test('cached and indexed analytics preserve full responses, current classificati
 
 test('projection captures concurrent writes, restarts backfill and crash-recovers atomically', async () => {
   query(stage);
-  query('BEGIN; SELECT app_private.ei_sales_backfill_entries(1); ROLLBACK;');
-  assert.equal(query('SELECT last_parent IS NULL FROM app_private.ei_sales_projection_progress'), 't');
-  assert.equal(query('SELECT count(*) FROM app_private.ei_sales_customer_entry'), '0');
-  assert.equal(query('SELECT app_private.ei_sales_backfill_entries(1)'), 'f');
+  query('BEGIN; SELECT app_private.ei_sales_backfill_fact(1); ROLLBACK;');
+  assert.equal(query('SELECT last_date IS NULL FROM app_private.ei_sales_fact_progress'), 't');
+  assert.equal(query('SELECT count(*) FROM app_private.ei_sales_fact'), '0');
+  assert.equal(query('SELECT app_private.ei_sales_backfill_fact(1)'), 'f');
   const row = (day, party) => `INSERT INTO public.tally_sales_vreg_snapshot
     (voucher_date,godown_label,tally_item_name,customer_breakdown)
     VALUES ('${day}','selling','item','[{"party":"${party}","actual_qty":-2,"billed_amount":null}]');`;
@@ -346,31 +348,34 @@ test('projection captures concurrent writes, restarts backfill and crash-recover
     assert.fail('Writer did not reach the concurrency checkpoint');
   };
   await waitForWriter(58401);
-  assert.equal(query("SELECT count(*) FROM app_private.ei_sales_customer_entry WHERE party_key='captured'"), '0');
-  const batch = await pg.psqlAsync(db, 'SELECT app_private.ei_sales_backfill_entries(8);');
+  assert.equal(query('SELECT ' + partyRows('captured')), '0');
+  const batch = await pg.psqlAsync(db, 'SELECT app_private.ei_sales_backfill_fact(8);');
   assert.equal(batch.status, 0, batch.err);
   assert.equal((await writer).status, 0);
   backfill(3);
-  query('SELECT app_private.ei_sales_backfill_entries(1);');
+  query('SELECT app_private.ei_sales_backfill_fact(1);');
   assertProjectionParity();
-  assert.equal(query("SELECT count(*) FROM app_private.ei_sales_customer_entry WHERE party_key='captured'"), '1');
+  assert.equal(query('SELECT ' + partyRows('captured')), '1');
   // A writer's same-named temp table must not replace a trigger transition table.
   query("BEGIN; SET LOCAL ROLE service_role; CREATE TEMP TABLE new_rows(id bigint,customer_breakdown jsonb); " +
     "INSERT INTO new_rows VALUES (1,'[]'); " + row('2024-01-15','Transition') + " COMMIT;");
-  assert.equal(query("SELECT count(*) FROM app_private.ei_sales_customer_entry WHERE party_key='transition'"), '1');
+  assert.equal(query('SELECT ' + partyRows('transition')), '1');
   assertProjectionParity();
 
   const parentId = query("SELECT id FROM public.tally_sales_vreg_snapshot WHERE voucher_date='2024-01-12'");
   query(`SET ROLE service_role; UPDATE public.tally_sales_vreg_snapshot SET id=DEFAULT WHERE id=${parentId};`);
-  assert.equal(query(`SELECT count(*) FROM app_private.ei_sales_customer_entry WHERE parent_id=${parentId}`), '0');
+  assert.equal(query(`SELECT count(*) FROM app_private.ei_sales_fact WHERE parent_id=${parentId}`), '0');
   assertProjectionParity();
-  const childVersion = query("SELECT xmin FROM app_private.ei_sales_customer_entry WHERE party_key='captured'");
+  const factXmin = () => query("SELECT f.xmin FROM app_private.ei_sales_fact f JOIN app_private.ei_sales_label l ON l.id=f.party_id AND l.kind='P' WHERE l.key='captured'");
+  const childVersion = factXmin();
+  query("SET ROLE service_role; UPDATE public.tally_sales_vreg_snapshot SET source_desc='touched' WHERE voucher_date='2024-01-12';");
+  assert.equal(factXmin(), childVersion);
   query("SET ROLE service_role; UPDATE public.tally_sales_vreg_snapshot SET inserted_at=now() WHERE voucher_date='2024-01-12';");
-  assert.equal(query("SELECT xmin FROM app_private.ei_sales_customer_entry WHERE party_key='captured'"), childVersion);
+  assert.notEqual(factXmin(), childVersion);
   query("BEGIN; SET LOCAL ROLE service_role; DELETE FROM public.tally_sales_vreg_snapshot WHERE voucher_date='2024-01-12'; ROLLBACK;");
   assertProjectionParity();
   query("SET ROLE service_role; DELETE FROM public.tally_sales_vreg_snapshot WHERE voucher_date='2024-01-12';");
-  assert.equal(query("SELECT count(*) FROM app_private.ei_sales_customer_entry WHERE party_key='captured'"), '0');
+  assert.equal(query('SELECT ' + partyRows('captured')), '0');
 
   if (process.env.EI_SALES_BENCHMARK !== '1') {
     assert.equal(query('SHOW fsync'), 'on');
@@ -380,12 +385,12 @@ test('projection captures concurrent writes, restarts backfill and crash-recover
     await waitForWriter(58402);
     pg.crashRestart();
     assert.notEqual((await uncommitted).status, 0);
-    assert.equal(query("SELECT count(*) FROM app_private.ei_sales_customer_entry WHERE party_key='durable'"), '1');
+    assert.equal(query('SELECT ' + partyRows('durable')), '1');
     assert.equal(query("SELECT count(*) FROM public.tally_sales_vreg_snapshot WHERE voucher_date='2024-01-14'"), '0');
     assertProjectionParity();
   }
   query('BEGIN;' + remove + 'COMMIT;');
-  assert.equal(query("SELECT to_regclass('app_private.ei_sales_customer_entry') IS NULL"), 't');
+  assert.equal(query("SELECT to_regclass('app_private.ei_sales_fact') IS NULL"), 't');
 });
 
 if (process.env.EI_SALES_BENCHMARK === '1') {
@@ -431,18 +436,18 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
       const stageMs = Math.round(performance.now() - start);
       const batchTimes = backfill();
       const backfillWalBytes = walBytes(startWal);
-      query('ANALYZE app_private.ei_sales_customer_entry');
+      query('ANALYZE app_private.ei_sales_fact; ANALYZE app_private.ei_sales_label');
       assertProjectionParity();
       const cutover = performance.now();
       query(activate);
       console.log('Projection', query(`SELECT jsonb_build_object(
-        'rows',(SELECT count(*) FROM app_private.ei_sales_customer_entry),
+        'rows',(SELECT count(*) FROM app_private.ei_sales_fact),
         'heap_bytes',pg_relation_size(c.oid),'index_bytes',pg_indexes_size(c.oid),
         'toast_bytes',pg_total_relation_size(c.reltoastrelid),'total_bytes',pg_total_relation_size(c.oid),
         'stage_ms',${stageMs},'backfill_batches',${batchTimes.length},'backfill_max_batch_ms',${Math.max(...batchTimes)},
         'backfill_ms',${batchTimes.reduce((sum,ms) => sum+ms,0)},'backfill_wal_bytes',${backfillWalBytes},
         'activate_ms',${Math.round(performance.now()-cutover)})
-        FROM pg_class c WHERE c.oid='app_private.ei_sales_customer_entry'::regclass`));
+        FROM pg_class c WHERE c.oid='app_private.ei_sales_fact'::regclass`));
     }
     const memory = process.env.EI_SALES_WORK_MEM_24 === '1' ? '24MB' : '3500kB';
     const session = `SET work_mem='${memory}'; SET temp_file_limit='96MB';
@@ -547,7 +552,7 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
       console.log('Projection after replacements', query(`SELECT jsonb_build_object(
         'total_bytes',pg_total_relation_size(relid),'dead_rows_estimate',n_dead_tup,
         'concurrent_replacements',${commits})
-        FROM pg_stat_all_tables WHERE relid='app_private.ei_sales_customer_entry'::regclass`));
+        FROM pg_stat_all_tables WHERE relid='app_private.ei_sales_fact'::regclass`));
     }
     assert.deepEqual(failures, []);
   });
