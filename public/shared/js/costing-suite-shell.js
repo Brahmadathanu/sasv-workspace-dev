@@ -21,6 +21,7 @@ import {
   createCostSheetController,
   isCostSheetLens,
 } from "./costing-suite-cost-sheet.js";
+import { createRunGuard } from "./costing-run-guard.js";
 import {
   createSchemeComparisonController,
   isSchemeComparisonLens,
@@ -122,6 +123,7 @@ import {
   normalizeCostingRouteModuleKey,
   resolveActiveRouteConfig,
   resolveRelocatedPricingPolicyTarget,
+  resolveRetiredLensRedirect,
   buildSchemeComparisonRedirectParams,
 } from "./costing-route-config.js";
 
@@ -2230,7 +2232,17 @@ function syncPortfolioReadinessFilterChrome() {
 
 function applyRouteLaunchParams() {
   const qp = new URLSearchParams(window.location.search);
-  const lens = qp.get("lens")?.trim();
+  let lens = qp.get("lens")?.trim();
+  // R7: retired lens deep links land on the replacement lens with an explicit notice (never a silent blank view).
+  const retiredLens = resolveRetiredLensRedirect(lens);
+  if (retiredLens.retired) {
+    lens = retiredLens.lens;
+    showToast(
+      "Scheme Comparison has been retired. Showing SKU Cost Details; selected-scheme viability is unchanged.",
+      "info",
+      6500,
+    );
+  }
 
   if (paramsFromQuery(qp, "status")) {
     ACTIVE_FILTERS.status = paramsFromQuery(qp, "status");
@@ -2472,8 +2484,10 @@ const VIEW_BY_LENS = {
 const PERIOD_PICKER_DISABLED_TITLE =
   "Period selection is not available on this tab";
 
+// R3: every explicit-run read goes through one guard (purged/purging runs are an explicit error, never an empty result).
+const costingRunGuard = createRunGuard({ supabase });
 function costingFrom(viewName) {
-  return supabase.from(viewName);
+  return costingRunGuard.from(viewName);
 }
 
 const runStatusBadge = createRunStatusBadge({ supabase, anchor: lastRefreshed });
@@ -2488,15 +2502,7 @@ const recalculationCtrl = createRecalculationController({
 });
 
 async function costingRpc(name, params, options = null) {
-  let query = supabase.rpc(name, params);
-  if (
-    options &&
-    Number.isFinite(Number(options.rangeFrom)) &&
-    Number.isFinite(Number(options.rangeTo))
-  ) {
-    query = query.range(Number(options.rangeFrom), Number(options.rangeTo));
-  }
-  return query;
+  return costingRunGuard.rpc(name, params, options);
 }
 
 function sleepMs(ms) {
@@ -3334,18 +3340,6 @@ function compactStatusText(status) {
     ? costingStatusDisplayLabel(status)
     : status;
   return `<span class="status-chip ${cls} cp-status-chip-compact">${text(label)}</span>`;
-}
-
-function marginBandChip(value) {
-  if (!value) return '<span class="status-chip gray">--</span>';
-  const v = normalizeStatus(value);
-  const cls =
-    v.includes("NEG") || v.includes("LOW") || v.includes("LOSS")
-      ? "red"
-      : v.includes("WATCH") || v.includes("MID")
-        ? "amber"
-        : "green";
-  return `<span class="status-chip ${cls}">${text(value)}</span>`;
 }
 
 function issueCodeLabel(code) {
@@ -7637,24 +7631,29 @@ function simpleTable(headers, rows, renderer) {
 async function fetchSkuDetail(row) {
   const skuId = row.sku_id;
   if (!skuId) return row;
-  const { data, error } = await costingFrom(
-    "v_costing_pricing_sku_detailed_cost_sheet",
-  )
+  let query = costingFrom("v_costing_pricing_sku_detailed_cost_sheet")
     .select("*")
-    .eq("period_start", ACTIVE_PERIOD_START)
-    .eq("sku_id", skuId)
-    .limit(1);
+    .eq("period_start", row.period_start || ACTIVE_PERIOD_START)
+    .eq("sku_id", skuId);
+  if (row.refresh_run_id != null) query = query.eq("refresh_run_id", row.refresh_run_id);
+  const { data, error } = await query.limit(1);
   if (error) throw error;
+  if (!data?.length && row.refresh_run_id != null) {
+    throw new Error("Cost sheet details are unavailable for this refresh run.");
+  }
   return data?.[0] || row;
 }
 
 async function fetchSkuSchemes(row) {
-  if (!row.sku_id) return [];
-  const { data, error } = await costingFrom(SCHEME_COMPARISON_VIEW)
-    .select("*")
-    .eq("period_start", ACTIVE_PERIOD_START)
+  if (!row.sku_id || row.refresh_run_id == null) return [];
+  // Selected-scheme values are frozen in the printable cost sheet for this run.
+  const { data, error } = await costingFrom("v_costing_pricing_printable_cost_sheet_lines")
+    .select("refresh_run_id,line_order,line_label,value_numeric,value_text,value_type")
+    .eq("period_start", row.period_start || ACTIVE_PERIOD_START)
+    .eq("refresh_run_id", row.refresh_run_id)
     .eq("sku_id", row.sku_id)
-    .limit(500);
+    .in("line_order", [290, 300, 310, 470, 480, 490, 510, 520, 540, 550])
+    .order("line_order");
   if (error) throw error;
   return data || [];
 }
@@ -7817,28 +7816,21 @@ async function renderSkuTab(tabId) {
     );
   }
   if (tabId === "scheme") {
-    const rows = await fetchSkuSchemes(SELECTED_ROW);
-    return (
-      diagnosisPanel +
-      simpleTable(
-        [
-          "Scheme",
-          "IK Effective SP",
-          "IK Net Sales",
-          "IK Margin",
-          "IK Margin %",
-          "IK Scheme Margin Band",
-          "OK Effective SP",
-          "OK Net Sales",
-          "OK Margin",
-          "OK Margin %",
-          "OK Scheme Margin Band",
-          "Scheme Calculation Status",
-        ],
-        rows,
-        (r) =>
-          `<tr><td>${text(r.scheme_name)}</td><td class="c-right">${formatMoney(r.ik_scheme_effective_selling_price)}</td><td class="c-right">${formatMoney(r.ik_net_sales_realisation)}</td><td class="c-right">${formatMoney(r.ik_margin_amount_after_scheme)}</td><td class="c-right">${formatPercent(r.ik_margin_percent_after_scheme)}</td><td>${marginBandChip(r.ik_scheme_margin_band)}</td><td class="c-right">${formatMoney(r.ok_scheme_effective_selling_price)}</td><td class="c-right">${formatMoney(r.ok_net_sales_realisation)}</td><td class="c-right">${formatMoney(r.ok_margin_amount_after_scheme)}</td><td class="c-right">${formatPercent(r.ok_margin_percent_after_scheme)}</td><td>${marginBandChip(r.ok_scheme_margin_band)}</td><td>${compactStatusText(r.scheme_viability_status)}</td></tr>`,
-      )
+    const rows = await fetchSkuSchemes(detail);
+    if (!rows.length) {
+      return diagnosisPanel + '<div class="status">Selected-scheme details are unavailable for this refresh run.</div>';
+    }
+    return diagnosisPanel + simpleTable(
+      ["Selected-scheme metric", "Value"],
+      rows,
+      (row) => {
+        const value = row.value_type === "percent"
+          ? formatPercent(row.value_numeric)
+          : row.value_type === "currency"
+            ? formatMoney(row.value_numeric)
+            : text(row.value_text);
+        return `<tr><td>${text(row.line_label)}</td><td class="c-right">${value}</td></tr>`;
+      },
     );
   }
   const d = await fetchSkuDiagnostics(SELECTED_ROW);
@@ -8149,7 +8141,7 @@ function openDetails(row, preferredTab) {
         { id: "overview", label: "Overview" },
         { id: "cost-layers", label: "Cost Layers" },
         { id: "selling-price", label: "Selling Price" },
-        { id: "scheme", label: "Scheme Comparison" },
+        { id: "scheme", label: "Selected Scheme" },
         { id: "diagnostics", label: "Diagnostics" },
       ],
       active,
