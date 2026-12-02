@@ -845,10 +845,7 @@ function armMore(root, key, load, scrollerOverride) {
   // The scroll root is the list wrap where it scrolls (desktop) and the tab panel where the panel is the single scroller (phones).
   const oy = getComputedStyle(root).overflowY;
   const scroller = scrollerOverride || (oy === "auto" || oy === "scroll" ? root : root.closest("#tabPanel") || root);
-  // A container that is not actually bounded (the page itself scrolls beside the lens rail) must not be the observer root: its sentinel would
-  // always intersect and every page would load at once. Fall back to the viewport.
-  const bounded = scroller && scroller !== document.documentElement && scroller.scrollHeight > scroller.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(scroller).overflowY);
-  const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) load(); }, { root: bounded ? scroller : null, rootMargin: "160px", threshold: 0 });
+  const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) load(); }, { root: scroller, rootMargin: "160px", threshold: 0 });
   io.observe(sentinel);
   MORE_OBS.set(key, io);
 }

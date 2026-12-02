@@ -2925,12 +2925,12 @@
 
       /* ---- R8 primary Executive Intelligence lens navigation (shell). Semantic SASV tokens only; the primary-active token gives a distinctive
          background that separates primary navigation from the secondary Sales views and the content surface. ---- */
-      .ei-shell { display: flex; align-items: flex-start; gap: var(--sasv-space-3, 12px); margin-top: var(--sasv-space-2, 8px); min-width: 0; }
+      .ei-shell { display: flex; align-items: stretch; gap: var(--sasv-space-3, 12px); margin-top: var(--sasv-space-2, 8px); min-width: 0; flex: 1 1 auto; min-height: 0; }
       .ei-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
       .ei-main > .detail-section { margin-top: 0; }
       .ei-rail { --rail-bg: var(--sasv-action-primary-active, var(--mis-accent)); --rail-fg: var(--sasv-text-on-primary, #fff);
         flex: 0 0 auto; width: 232px; box-sizing: border-box; padding: 8px; border-radius: var(--sasv-radius-md, 8px); background: var(--rail-bg); color: var(--rail-fg);
-        border: 1px solid color-mix(in srgb, var(--rail-fg) 14%, var(--rail-bg)); box-shadow: var(--sasv-shadow-sm); position: sticky; top: 8px; align-self: flex-start; z-index: 5; }
+        border: 1px solid color-mix(in srgb, var(--rail-fg) 14%, var(--rail-bg)); box-shadow: var(--sasv-shadow-sm); align-self: flex-start; max-height: 100%; overflow-y: auto; z-index: 5; }
       .ei-rail-list { display: flex; flex-direction: column; gap: 2px; }
       .ei-rail .pill { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 6px 10px; border-radius: var(--sasv-radius-sm, 6px);
         color: color-mix(in srgb, var(--rail-fg) 82%, transparent); font-size: var(--sasv-text-sm, 0.8125rem); font-weight: 500; cursor: pointer; border: 1px solid transparent; position: relative; }
@@ -2969,11 +2969,11 @@
       }
       @media (max-width: 699px) {
         .ei-rail { display: none; }
-        .ei-shell { display: block; margin-top: 0; }
+        .ei-shell { flex-direction: column; margin-top: 0; gap: 0; }
         .ei-lenssel { display: block; }
       }
       body.ei-single-lens .ei-rail, body.ei-kyc-only .ei-rail, body.ei-single-lens .ei-lenssel, body.ei-kyc-only .ei-lenssel, .mis-denied .ei-rail, .mis-denied .ei-lenssel { display: none; }
-      body.ei-single-lens .ei-shell, body.ei-kyc-only .ei-shell { display: block; }
+      body.ei-single-lens .ei-shell, body.ei-kyc-only .ei-shell { flex-direction: column; }
 
       /* ---- R8 Products: one scoped model; mode control is subordinate to the Sales view control and the primary lens rail. ---- */
       .prd-bar { margin: 0 0 8px; }
