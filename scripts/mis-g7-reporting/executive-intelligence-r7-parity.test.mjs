@@ -53,7 +53,9 @@ test("computed parity: title, subtitle, table header, button and font family equ
   for (const k of ["fontFamily", "fontSize", "fontWeight"]) assert.equal(b[k], pb[k], `button ${k} vs Cost Sheet Review`);
   // R8.2: primary tab = Explorer segmented tab (.tab-btn.active), the owner-selected primary reference (PEC solid-fill tab retired for EI)
   const tab = await mine("#detailTabs .pill.active"), ptab = await reference(context, explorer, ".tab-btn.active");
-  for (const k of ["fontFamily", "fontSize", "fontWeight", "color", "backgroundColor", "borderRadius", "borderColor"]) assert.equal(tab[k], ptab[k], `primary tab ${k} vs Explorer`);
+  // R8 shell: the primary lens navigation is a vertical rail on the primary-active background (owner direction), so the colour pair is intentionally
+  // not the Explorer segmented tab. Type, weight and radius still match it; colours come from the semantic tokens (asserted in sales-shell-products.test.mjs).
+  for (const k of ["fontFamily", "fontSize", "fontWeight", "borderRadius"]) assert.equal(tab[k], ptab[k], `primary tab ${k} vs Explorer`);
   await context.close();
 });
 

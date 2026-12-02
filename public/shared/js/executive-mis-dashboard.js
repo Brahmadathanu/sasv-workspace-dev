@@ -4214,7 +4214,7 @@ function prdSideHtml() {
     const rows = full.ok ? full.rows.filter((r) => r.key !== null && r.key !== undefined && prdCur(r) && hasValue(r[f.d]) && prdStatus(r, SX.prd.cmp) !== "comparison_only") : [];
     const up = rows.filter((r) => Number(r[f.d]) > 0).sort((a, b) => Number(b[f.d]) - Number(a[f.d])).slice(0, 4);
     const dn = rows.filter((r) => Number(r[f.d]) < 0).sort((a, b) => Number(a[f.d]) - Number(b[f.d])).slice(0, 4);
-    const body = (list, none) => (full.ok ? (list.length ? prdList(list, { fig: (r) => signedMoney(r[f.d]), sub: (r) => `${pct(r[f.g])} · against ${f.name}` }) : `<p class="ei-note">${none}</p>`) : `<p class="ei-note">${fullWait}</p>`);
+    const body = (list, none) => (full.ok ? (list.length ? prdList(list, { fig: (r) => signedMoney(r[f.d]), sub: (r) => `${hasValue(r[f.g]) ? pct(r[f.g]) : "Growth not comparable"} · against ${f.name}` }) : `<p class="ei-note">${none}</p>`) : `<p class="ei-note">${fullWait}</p>`);
     return sdPanel(`Largest gains · ${g.plural}`, PRD_INFO.gain, body(up, "No rise against the compared period.")) + sdPanel(`Largest declines · ${g.plural}`, PRD_INFO.gain, body(dn, "No decline against the compared period."));
   }
   let quad;
@@ -4313,6 +4313,7 @@ async function prdStep() {
   if (wantTop && need("ptop")) await sxFetch("ptop");
   if (!live() || PRD_DIRTY) return;
   if ((mode === "growth" || mode === "portfolio") && need("pfull")) await sxFetch("pfull");
+  if (SX.prd.wbOpen && need("pwb")) await prdFetchWb();
 }
 function prdEnsure() {
   if (SX.view !== "products") return Promise.resolve();

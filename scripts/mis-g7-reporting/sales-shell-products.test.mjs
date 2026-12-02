@@ -270,7 +270,7 @@ test("products search, sort, pagination: server value orders, search narrows the
   const { page, context } = await open({ width: 1440 });
   await toProducts(page);
   assert.equal((await terr(page)).filter((x) => x.p_group === "product" && x.p_limit === 50).length, 1, "the next page is not loaded until the end of the list is reached");
-  await page.evaluate(() => window.scrollTo(0, 1e6));
+  await page.evaluate(() => { const v = document.querySelector("#salesView"); v.scrollTop = v.scrollHeight; });
   await page.waitForFunction(() => document.querySelectorAll("#prdReg tbody tr").length > 50, null, { timeout: 8000 });
   const pages = (await terr(page)).filter((x) => x.p_group === "product" && x.p_limit === 50);
   assert.deepEqual(pages.slice(0, 2).map((x) => x.p_offset), [0, 50]);

@@ -118,7 +118,7 @@ test("static: Sales code keeps its isolation, contracts and CSV protection", () 
   assert.doesNotMatch(sales, /ei_management_alerts|mv_mis_executive_summary|v_mis_|get_mis_|ei_debtor|ei_kyc|kyc_(save|register|lookup)/i, "no executive or KYC contract in the sales path");
   assert.doesNotMatch(sales, /\.insert\(|\.upsert\(|\.update\(|\.delete\(/);
   const rpcs = [...sales.matchAll(/\["(ei_[a-z_]+)"/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(rpcs)].sort(), ["ei_facility_sales_scope", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_mtd_product_export", "ei_sales_refresh_status", "ei_sales_territory"]);
+  assert.deepEqual([...new Set(rpcs)].sort(), ["ei_facility_sales_scope", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_refresh_status", "ei_sales_territory"]);
   assert.doesNotMatch(sales, /overflow:\s*visible/, "no unclipped chart styling in the sales script");
   assert.doesNotMatch(sales, /\.focus\(\)[^\n]*salesAnchor|querySelector\("select,input"\)/, "opening the filter sheet never focuses a date input");
   assert.match(sales, /buildPageCsv/);
@@ -160,14 +160,14 @@ test("contract signatures: every sales request sends only parameters of the inst
     const m = MIGRATION_FINAL.match(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(([^)]*)\\)`, "g")).at(-1).match(/\(([^)]*)\)/)[1];
     return m.split(",").map((x) => x.trim().split(/\s+/)[0]).filter(Boolean);
   };
-  const expected = { ei_sales_comparison: params("ei_sales_comparison"), ei_sales_history: params("ei_sales_history"), ei_sales_exceptions: params("ei_sales_exceptions"), ei_sales_coverage: params("ei_sales_coverage"), ei_facility_sales_scope: params("ei_facility_sales_scope"), ei_sales_territory: params("ei_sales_territory"), ei_sales_mtd_product_page: params("ei_sales_mtd_product_page"), ei_sales_mtd_product_export: params("ei_sales_mtd_product_export") };
+  const expected = { ei_sales_comparison: params("ei_sales_comparison"), ei_sales_history: params("ei_sales_history"), ei_sales_exceptions: params("ei_sales_exceptions"), ei_sales_coverage: params("ei_sales_coverage"), ei_facility_sales_scope: params("ei_facility_sales_scope"), ei_sales_territory: params("ei_sales_territory") };
   assert.ok(expected.ei_sales_history.includes("p_group") && expected.ei_sales_comparison.includes("p_subgroup"));
   if (!browser) return;
   const { page } = await open();
   await page.waitForSelector("#salesSumDash .sd-sum");
   for (const v of ["history", "territory", "exceptions", "health"]) { await go(page, v); await page.waitForTimeout(250); }
   await page.click('[data-sx-sec="facility"]'); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_facility_sales_scope"));
-  await go(page, "products"); await page.waitForSelector(".sales-table"); await page.click("#salesExportBtn"); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_sales_mtd_product_export"));
+  await go(page, "products"); await page.waitForSelector("#prdReg tbody tr"); await page.click("#prdWb > summary"); await page.waitForSelector("#prdWbBody .ei-metric"); await page.click("#salesExportBtn"); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_sales_territory" && c.args.p_export === true && c.args.p_group === "product"));
   const all = await calls(page);
   for (const [name, ps] of Object.entries(expected)) {
     const sent = all.filter((c) => c.name === name);
@@ -175,7 +175,7 @@ test("contract signatures: every sales request sends only parameters of the inst
     for (const c of sent) assert.deepEqual(Object.keys(c.args).filter((k) => !ps.includes(k)), [], `${name} sends only installed parameters`);
   }
   const salesNames = [...new Set(all.map((c) => c.name).filter((n) => /sales/.test(n)))].sort();
-  assert.deepEqual(salesNames, ["ei_facility_sales_scope", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_mtd_product_export", "ei_sales_mtd_product_page", "ei_sales_refresh_status", "ei_sales_territory", "v_ei_sales_mtd_summary"], "no new or versioned sales contract name");
+  assert.deepEqual(salesNames, ["ei_facility_sales_scope", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_refresh_status", "ei_sales_territory", "v_ei_sales_mtd_summary"], "no new or versioned sales contract name");
 });
 
 test("navigation, wide: segmented control in two groups, arrow keys move focus, Enter activates, hash and history follow", { skip: SK }, async () => {
@@ -264,12 +264,13 @@ test("scope disclosure: Products honours the contract's filters; a filter no vie
   const { page } = await open({ width: 1440 });
   await ready(page); await go(page, "history");
   await page.click("#salesFilterToggle"); await page.selectOption("#salesRegion", "1"); await page.click("#salesFilterDone");
-  await go(page, "products"); await page.waitForSelector(".sales-table td, .ei-rc");
-  assert.match(await page.textContent("#salesScope"), /Month to date · as of/);
+  await go(page, "products"); await page.waitForSelector("#prdReg tbody tr, #prdReg .ei-rc");
+  assert.match(await page.textContent("#salesScope"), /As of .*Period.*Month to date/s);
   assert.doesNotMatch(await page.textContent("#salesNotice"), /Region/, "Products honours region");
   assert.ok(await page.$("#salesFilterToggle"), "Products carries the shared filter control");
-  assert.deepEqual(Object.keys(await lastArgs(page, "ei_sales_mtd_product_page")).sort(), ["p_active_only", "p_anchor", "p_category", "p_godown", "p_group_id", "p_limit", "p_offset", "p_region", "p_search", "p_sort", "p_subcategory", "p_subgroup"]);
-  assert.equal((await lastArgs(page, "ei_sales_mtd_product_page")).p_region, 1);
+  const last = (await calls(page, "ei_sales_territory")).map((c) => c.args).filter((x) => x.p_group === "product" && x.p_limit === 50).at(-1);
+  assert.deepEqual(Object.keys(last).sort(), ["p_export", "p_filters", "p_group", "p_include_dimensions", "p_limit", "p_offset", "p_period", "p_sort", "p_to"]);
+  assert.equal(last.p_filters.selling_region, 1);
   await go(page, "health");
   assert.match(await page.textContent("#salesNotice"), /Region.*cannot be applied here/);
   await go(page, "exceptions");
@@ -294,16 +295,17 @@ test("filter sheet: opening it never focuses a date input; the title takes focus
 });
 test("Products: whole-business position cards keep every measure, product table keeps every column", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page); await go(page, "products"); await page.waitForSelector(".sales-table td");
-  const pos = (await page.textContent("#salesPos")).replace(/\s+/g, " ");
+  await ready(page); await go(page, "products"); await page.waitForSelector("#prdReg tbody td");
+  await page.click("#prdWb > summary"); await page.waitForSelector("#prdWbBody .ei-metric");
+  const pos = (await page.textContent("#prdWbBody")).replace(/\s+/g, " ");
   for (const k of ["Latest day", "Month to date", "billed sales value", "Actual units", "Billed units", "Average per sales day", "Products sold", "SKUs sold"]) assert.match(pos, new RegExp(k, "i"), k);
-  assert.deepEqual(await page.$$eval(".sales-table th:not(.ei-det-cell)", (h) => h.map((x) => x.textContent.trim())), ["Product", "SKUs", "MTD billed sales", "MTD actual units", "MTD billed units", "Latest day sales", "Latest day units", "Avg per product sales day"], "every column is still in the table");
-  assert.deepEqual(await page.$$eval(".sales-table th:not(.ei-opt):not(.ei-det-cell)", (h) => h.map((x) => x.textContent.trim())), ["Product", "SKUs", "MTD billed sales", "MTD actual units", "Latest day sales"]);
-  await page.click(".sales-table [data-sx-rowdet]");
+  assert.deepEqual(await page.$$eval("#prdReg thead th:not(.ei-det-cell)", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Contribution", "Billed packages", "Average value per package", "Actual packages", "Mapped purchasing customers", "Absolute sales value", "Observed days"], "every Sales-mode measure is still in the table");
+  assert.deepEqual(await page.$$eval("#prdReg thead th:not(.ei-opt):not(.ei-det-cell)", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Contribution", "Billed packages", "Average value per package"]);
+  await page.click("#prdReg [data-sx-rowdet]");
   const pd = await page.textContent("#eiRecBody");
-  for (const k of ["MTD billed units", "Latest day units", "Avg per product sales day"]) assert.match(pd, new RegExp(k), k);
+  for (const k of ["Actual packages", "Mapped purchasing customers", "Observed days"]) assert.match(pd, new RegExp(k), k);
   await page.keyboard.press("Escape");
-  assert.equal(await page.$$eval("#salesView .ei-basis", (e) => e.length), 1);
+  assert.equal(await page.$$eval("#prdWbBody .ei-basis", (e) => e.length), 1);
   assert.ok(await page.$("#salesExportBtn"), "export beside search");
 });
 
@@ -457,10 +459,11 @@ test("export: complete server-side export with context, order and formula protec
   assert.match(hcsv, /COMPLETE FILTERED EXPORT: 60 rows of 60 matching/); assert.equal(hcsv.trim().split(/\r?\n/).length, 62, "scope line, header and every row");
   assert.match(await page.textContent("#salesExportStatus"), /Exported all 60 rows/);
   // Products
-  await go(page, "products"); await page.waitForSelector(".sales-table td, .ei-rc"); await page.click("#salesExportBtn");
-  await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_sales_mtd_product_export"));
-  const pa = (await calls(page, "ei_sales_mtd_product_export")).at(-1).args;
-  assert.deepEqual(Object.keys(pa).sort(), ["p_active_only", "p_anchor", "p_category", "p_godown", "p_group_id", "p_region", "p_search", "p_sort", "p_subcategory", "p_subgroup"], "no paging or export flag on the export contract");
+  await page.evaluate(() => { delete window.__mis.handlers.ei_sales_territory; }); // Products reads the same contract: restore it after the failure cases above
+  await go(page, "products"); await page.waitForSelector("#prdReg tbody td, #prdReg .ei-rc"); await page.click("#salesExportBtn");
+  await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_sales_territory" && c.args.p_export === true && c.args.p_group === "product"));
+  const pa = (await calls(page, "ei_sales_territory")).map((c) => c.args).filter((x) => x.p_export === true && x.p_group === "product").at(-1);
+  assert.deepEqual(Object.keys(pa).sort(), ["p_export", "p_filters", "p_group", "p_include_dimensions", "p_limit", "p_offset", "p_period", "p_sort", "p_to"], "the visible register's arguments with the export flag");
 });
 test("Exceptions: Finance list pattern, secondary measures in Details, search and export", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
@@ -512,7 +515,7 @@ test("layout: no horizontal page overflow and one vertical scroll region for eve
 });
 test("touch: narrow list sheet and controls are at least 40px, cards replace tables on phones and open the details dialog", { skip: SK }, async () => {
   const { page } = await open({ width: 390, height: 800 });
-  await ready(page); await go(page, "products"); await page.waitForSelector("#salesPos .ei-metric");
+  await ready(page); await go(page, "products"); await page.waitForSelector("#prdKpis .ei-metric");
   for (const sel of ["#salesNavBtn", "#salesFilterToggle"]) assert.ok((await page.$eval(sel, (e) => e.getBoundingClientRect().height)) >= 39.5, sel);
   await go(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-rc-btn");
   assert.equal(await page.$("#salesExcResults table"), null, "cards, not a table, on phones");

@@ -115,7 +115,7 @@ test("infinite scroll (Sales History/Exceptions): append, accurate loaded-rows e
 });
 
 test("record cards (phone): compact cards replace tables for every record list; complete record in a detail dialog; keyboard and focus", { skip: SK }, async () => {
-  const LENS = [["inventory", ".inventory-table-wrap", null, "Item 1"], ["finished-goods", ".fg-table-wrap", null, "SKU 1"], ["sales", ".sales-table-wrap", "mtd", "Product 1"], ["sales", "#salesExcResults", "exceptions", "Alpha"], ["alerts", ".ei-alerts", null, "FG transfer groups"]];
+  const LENS = [["inventory", ".inventory-table-wrap", null, "Item 1"], ["finished-goods", ".fg-table-wrap", null, "SKU 1"], ["sales", "#prdReg", "products", "Item 1"], ["sales", "#salesExcResults", "exceptions", "Alpha"], ["alerts", ".ei-alerts", null, "FG transfer groups"]];
   for (const [lens, wrap, view, title] of LENS) for (const w of [320, 390, 520]) {
     const { page, context } = await open({ width: w, height: 800, lens });
     await page.waitForSelector(".ei-lens, .inventory-table, .fg-table"); if (view) await salesView(page, view);
