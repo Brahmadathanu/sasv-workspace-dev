@@ -236,11 +236,24 @@ export const REVIEWED_MIS_G7_FILES = Object.freeze({
   "supabase/tests/mis_g7/s7/route_engine_fixture.sql": Object.freeze({ sha256: "877f75071b10d7a63b51930fc566383ea23b69e697ebc8649f0c54d5699e79ea", heads: MIS_HEAD }),
 });
 
+// Costing retention #539: exact production-registered SQL for draft PR #491.
+// Keep working-tree changes, other branches, and other protected paths rejected.
+const RETENTION_HEAD = Object.freeze(["docs/costing-closure-storage-retention-handover-20261120"]);
+const REVIEWED_COSTING_RETENTION_FILES = Object.freeze({
+  "supabase/migrations/20261126104006_costing_retention_r1_run_ledger.sql": Object.freeze({ sha256: "bcc1a8038b20cb216f46b68928c93bb500403d3838aba443eca93442847ded25", heads: RETENTION_HEAD }),
+  "supabase/migrations/20261126104022_costing_retention_r2a_governance_evidence.sql": Object.freeze({ sha256: "2e3bfdff864bc71230bc8e1c28ce453ee539e08fc64c134dd9516ddbeacb8a5d", heads: RETENTION_HEAD }),
+  "supabase/migrations/20261126104029_costing_retention_r2b_governance_capture.sql": Object.freeze({ sha256: "467c46611cee64e2407e1052d8578582340a6398009f7c3d1042d2d28e89c741", heads: RETENTION_HEAD }),
+  "supabase/migrations/20261126105630_costing_retention_r3_run_detail_availability_ci040.sql": Object.freeze({ sha256: "2af9e8ab8dc1c01ddb844d66a314417c00941a0d0247c4093ee82ca50b35c897", heads: RETENTION_HEAD }),
+  "supabase/migrations/20261126105646_costing_retention_r3b_verification_manifest_ci040.sql": Object.freeze({ sha256: "c9a46e495dcd0132775125a5d58de242212b73c140020de18df0a84679465b30", heads: RETENTION_HEAD }),
+  "supabase/migrations/20261126105703_costing_retention_r3b_live_manifest_pins.sql": Object.freeze({ sha256: "de58f44c16c3ce3936b53e84898520ea1c68dc85517a1ac8d2a53da00fa55f66", heads: RETENTION_HEAD }),
+  "supabase/migrations/20261201173901_costing_retention_r3b_live_reader_guards.sql": Object.freeze({ sha256: "b77d0c50c5c51afc46cd27f74f7869ee66ab908b1cce0ce59f18ad5248a15267", heads: RETENTION_HEAD }),
+});
+
 const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_MIS_G7_FILES[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });
