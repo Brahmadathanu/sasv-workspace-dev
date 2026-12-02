@@ -28,7 +28,13 @@ BEGIN
     AND length(coalesce(p_search,''))<=120
     AND coalesce((SELECT ready FROM app_private.ei_sales_month_state),false)
  THEN
-   RETURN app_private.ei_sales_territory_fast(p_from,p_to,p_group,p_period,p_filters,p_sort,p_limit,p_offset,p_export,p_include_dimensions,p_search);
+   BEGIN
+     RETURN app_private.ei_sales_territory_fast(p_from,p_to,p_group,p_period,p_filters,p_sort,p_limit,p_offset,p_export,p_include_dimensions,p_search);
+   EXCEPTION WHEN OTHERS THEN
+     -- Validation, permission and timeout errors are the caller's answer; anything else falls back to the exact reader.
+     IF SQLSTATE IN ('22023','42501','57014') THEN RAISE; END IF;
+     RAISE WARNING 'Sales month-state reader failed (%); using the exact legacy reader',SQLERRM;
+   END;
  END IF;
  RETURN app_private.ei_sales_territory_legacy(p_from,p_to,p_group,p_period,p_filters,p_sort,p_limit,p_offset,p_export,p_include_dimensions,p_search);
 END $$;
