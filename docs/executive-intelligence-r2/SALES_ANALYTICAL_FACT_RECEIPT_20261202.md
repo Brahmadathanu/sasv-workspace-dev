@@ -1,8 +1,7 @@
 # Sales analytical fact: engineering receipt (2 December 2026)
 
-Status: engineering complete and verified in isolation; **not deployed to production and not accepted**. Production
-holds only the earlier typed projection (migration 20261202023651, populated and in sync). Authenticated acceptance and
-the production performance margin remain open, see "Open items".
+Status: engineering complete; **staged, backfilled, parity-verified and activated in production on 2 December**; authenticated
+acceptance (all ten RPC timings against the 2/5/5/2 s ceilings) is pending and PR #564 must not merge before it passes.
 
 ## Why the indexed projection was superseded
 
@@ -87,3 +86,33 @@ abandoned with no leftover objects (verified).
   counts, or reusable month-level identity state), not further tuning of this reader.
 * Production holds the earlier projection; replacing it with the fact is a deployment step awaiting that decision.
 * Costing R3C is unchanged and independent.
+
+## Production deployment record (2 December)
+
+* Hosted CI (`isolated-postgres` 16 and 17) green on `492380c`. Headroom before staging: no replication slots, WAL archiver
+  healthy with no backlog (failed_count 2, last failure 16 Sep), WAL dir 1.0 GB against `max_wal_size` 4 GB and no growth
+  during the backfill, temp dir empty, nothing else running; net storage change about +15 MB (the 104 MB projection was retired).
+* Old projection state recorded before retirement: 804,343 rows over 440,384 parents.
+* Migrations registered: `20261202114023_ei_sales_analytical_fact_stage`, `20261202121040_ei_sales_analytical_fact_activate`.
+* Backfill: 20 batches of at most 60 days, 1.4-7.8 s each, every batch its own transaction (2 s lock / 50 s statement
+  limits); 804,343 fact rows (no fallback rows: every parent has entries), 3,153 dictionary keys, 122 MB; `ANALYZE` of fact and
+  dictionary done.
+* Parity: 23 inclusive id chunks of 20,000 over 5,923,071-6,383,070 (the whole source), text-key comparison of every field,
+  **0 mismatches**. Zero parents without fact rows, zero orphans.
+* Security and integrity: only `ei_sales_fact`, `ei_sales_label`, `ei_sales_fact_progress` exist (old projection tables and
+  functions absent); RLS on; `anon`/`authenticated`/`service_role` have no table or function access; four foreign keys
+  validated; both capture triggers enabled. A rolled-back probe proved insert (2 rows), update (replaced to 1 row, amount 30)
+  and delete (cascade to 0) through the live triggers.
+* Activation: one DDL-only transaction (source lock for milliseconds; no analytical request ran under it). Reader owner,
+  ACLs, SECURITY DEFINER/INVOKER and settings preserved; the snapshot policy statement is a no-op in production (already in
+  that form).
+* Recovery: `recovery/SALES_CACHED_ANALYTICS_PRE_DEPLOY_20261202.sql` restores the exact pre-activation readers (hashes match
+  those captured live); `recovery/SALES_ANALYTICAL_FACT_ROLLBACK_20261202.sql` drops the views and measure type and documents
+  removal of the fact and rebuilding of the retired projection.
+
+## Authenticated acceptance (owner)
+
+Open the signed-in PWA (or local build) on the Executive MIS page, open the browser console, paste
+`candidates/sales-analytical-fact/authenticated-acceptance.js` and press Enter. Wait for the table and the
+`ACCEPTANCE_RESULT {...}` line (about 1 minute) and send that line back. Pass = every row within its ceiling (MTD and history
+< 2000 ms, annual < 5000 ms, none >= 8000 ms), `max_abs_residual` 0 and no errors.
