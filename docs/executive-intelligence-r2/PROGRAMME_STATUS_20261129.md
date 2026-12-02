@@ -129,3 +129,7 @@ PR #563 merged at 57eb0d08aea295713e5aa375c91607aebb1d6eb9; exact owner-approved
 ## Sales server correction after reversible canary
 
 PR #564 contains the SQL-only correction at `55732fc4afb0401f4ee82aea551aba47b64a5ba3`. The isolated PostgreSQL 17.4 benchmark met all ten response latency gates under a 96 MiB per-backend temp cap, with zero Territory reconciliation residuals and 43/43 functional and security regressions passing. Production acceptance remains pending an authorised genuine-session canary with verified temporary-storage headroom. [Performance and recovery receipt](SALES_ANALYTICAL_PERFORMANCE_RECEIPT_20261201.md)
+
+## Sales indexed projection engineering
+
+The final cached SQL-only production canary failed on YTD Product and rolled back. PR #564 now carries a staged indexed customer-entry projection, with exact data and response parity and an isolated recovery rehearsal. Production adoption requires independent authenticated acceptance and verified storage and WAL headroom. [Indexed projection receipt](SALES_INDEXED_PROJECTION_RECEIPT_20261202.md)
