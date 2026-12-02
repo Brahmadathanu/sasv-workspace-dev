@@ -2,7 +2,8 @@ ref	head_sha	ahead	behind	related_PRs	disposition
 refs/heads/docs/executive-mis-workflow-20261119	ae647c867b8f343a83510ce46ef3d4fac8d74e4f	211	657	485,517	Retain. Open draft and active #521/#517 references. Full source archived.
 refs/heads/feat/mis-g7-etl-provenance-offline-20261123	c26ad5f1cdc400ab1a694a33c86579c3f32927f8	4	488	517	Retain. Independent ETL provenance remains unfinished. Full source archived.
 refs/heads/docs/mis-final-refinement-20261125	e714b7014cb10ad34dcba4f6185041752f47e647	2	435		Retain through review. Two absent paths archived. Historical handovers still use the branch name.
-refs/heads/server/ei-r8-finance-ageing	19c88f259f232176ba6c226fde8030e3e5f5ce8c	0	331		Retain pending worktree dependency verification. Entire head reachable on main. No open PR, recorded GitHub workflow run or deployment for the ref.
-refs/heads/main	377375d0f0464d67c6099c6476ff01fbd2333832	0	0		Current review and Products planning base.
+refs/heads/server/ei-r8-finance-ageing	19c88f259f232176ba6c226fde8030e3e5f5ce8c	0	331		Retain pending worktree dependency verification. Entire head reachable on main. 0 ahead and 332 behind final main. No open PR, recorded GitHub workflow run or deployment for the ref.
+refs/heads/main	fa3b82cb8174b488205d506fbe50dc4d0a91e9d3	0	0		Final observed main. Audit comparisons use 377375d0f0464d67c6099c6476ff01fbd2333832.
 refs/tags/v6.6.0	6babbdd945ad36975bd0d133238ed3e41c79bbff			537,546	Retain original release tag. Read-only audit.
 refs/tags/v6.6.1	db59d0b687683e8013cf7eaf6386f5b7113a9a88			549,550	Retain original release tag. Read-only audit; #550 is adjacent PEC history.
+refs/heads/claude/zen-lovelace-e6fog6	73bad8a81da1d62ce6eb993ac91b4e04afae3ea5	1	4		Retain active Products design planning branch. Counts against final main. Plan and 14 fixture or prototype artefacts under docs/executive-intelligence-r2/. No PR found.
