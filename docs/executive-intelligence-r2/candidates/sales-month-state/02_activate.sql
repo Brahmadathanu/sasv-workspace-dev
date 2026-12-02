@@ -47,7 +47,7 @@ ALTER FUNCTION public.ei_sales_verified_months(date,date,integer,integer,bigint,
 REVOKE EXECUTE ON FUNCTION public.ei_sales_verified_months_legacy(date,date,integer,integer,bigint,integer) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION public.ei_sales_verified_months(p_from date, p_to date, p_region integer DEFAULT NULL::integer, p_godown integer DEFAULT NULL::integer, p_product bigint DEFAULT NULL::bigint, p_sku integer DEFAULT NULL::integer)
  RETURNS TABLE(month_start date, sku_id integer, product_id bigint, region_id integer, godown_id integer, qty_units numeric, qty_billed numeric, billed_amount numeric, source_max_inserted_at timestamp with time zone, amount_ambiguous boolean)
- LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp'
+ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' SET enable_nestloop TO 'off'
 AS $function$
 BEGIN
  PERFORM public.ei_sales_access();
@@ -58,19 +58,22 @@ BEGIN
   RETURN;
  END IF;
  RETURN QUERY
- SELECT c.month,k.sku_id::integer,k.product_id,g.region_id,g.godown_id,
+ WITH sk AS MATERIALIZED (
+  SELECT l.id AS item_id,k.sku_id AS m_sku,k.product_id AS m_product
+  FROM app_private.ei_sales_label l JOIN app_private.ei_sales_sku_keys k ON k.key=l.key AND k.matches=1 WHERE l.kind='I'
+ ), gd AS MATERIALIZED (
+  SELECT l.id AS depot_id,g.region_id AS m_region,g.godown_id AS m_godown
+  FROM app_private.ei_sales_label l JOIN app_private.ei_sales_godown_keys g ON g.key=l.key AND g.matches=1 WHERE l.kind='D'
+ )
+ SELECT c.month,sk.m_sku::integer,sk.m_product,gd.m_region,gd.m_godown,
   CASE WHEN sum(c.p_cac)=sum(c.p_rows) THEN sum(c.p_sac) END,
   CASE WHEN sum(c.p_cb)=sum(c.p_rows) THEN sum(c.p_sb) END,
   sum(c.p_ss),max(c.p_ins),(sum(c.p_rows)-sum(c.p_cs))>0
- FROM app_private.ei_sales_month_cell c
- JOIN app_private.ei_sales_label li ON li.id=c.item_id AND li.kind='I'
- JOIN app_private.ei_sales_sku_keys k ON k.key=li.key AND k.matches=1
- JOIN app_private.ei_sales_label ld ON ld.id=c.depot_id AND ld.kind='D'
- JOIN app_private.ei_sales_godown_keys g ON g.key=ld.key AND g.matches=1
+ FROM app_private.ei_sales_month_cell c JOIN sk ON sk.item_id=c.item_id JOIN gd ON gd.depot_id=c.depot_id
  WHERE c.month>=p_from AND c.month<p_to
-  AND (p_region IS NULL OR g.region_id=p_region) AND (p_godown IS NULL OR g.godown_id=p_godown)
-  AND (p_product IS NULL OR k.product_id=p_product) AND (p_sku IS NULL OR k.sku_id=p_sku)
- GROUP BY c.month,k.sku_id,k.product_id,g.region_id,g.godown_id;
+  AND (p_region IS NULL OR gd.m_region=p_region) AND (p_godown IS NULL OR gd.m_godown=p_godown)
+  AND (p_product IS NULL OR sk.m_product=p_product) AND (p_sku IS NULL OR sk.m_sku=p_sku)
+ GROUP BY c.month,sk.m_sku,sk.m_product,gd.m_region,gd.m_godown;
 END $function$;
 REVOKE ALL ON FUNCTION public.ei_sales_verified_months(date,date,integer,integer,bigint,integer) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.ei_sales_verified_months(date,date,integer,integer,bigint,integer) TO authenticated,service_role;

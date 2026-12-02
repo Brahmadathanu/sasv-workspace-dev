@@ -5,6 +5,8 @@
 // Pass = every request inside its ceiling, no error, and for Territory responses a PRESENT, ZERO reconciliation
 // residual on every period (missing evidence fails). It prints a table and one ACCEPTANCE_RESULT JSON line.
 // Targeted retest of Data Health plus regression smoke checks: set  window.EI_ACCEPT_MODE = 'data-health'  first.
+// Final retest (Summary totals, History, Data Health and regression checks, initial requests kept, nothing warmed or
+// discarded): set  window.EI_ACCEPT_MODE = 'final'  first. Reload the page first for a genuinely cold session.
 (async () => {
   const MODE = globalThis.EI_ACCEPT_MODE || 'full';
   const RUNS = 3, DEADLINE_MS = 8000, FIXED_ANCHOR = '2026-11-30';
@@ -39,7 +41,10 @@
   }
   slots.push(['Comparison (cmp)', 'mtd', 'ei_sales_comparison', { p_anchor: null, p_region: null, p_godown: null, p_product: null, p_sku: null, p_active_only: false }]);
   const SMOKE = /^(Data health|Summary totals|Territory region mtd|Territory product ytd|History monthly)/;
-  if (MODE === 'data-health') for (let i = slots.length - 1; i >= 0; i--) if (!SMOKE.test(slots[i][0])) slots.splice(i, 1);
+  const FINAL = /^(Summary|History|Data health|Territory region mtd|Territory product ytd|Territory all rolling_12)/;
+  const KEEP = MODE === 'data-health' ? SMOKE : MODE === 'final' ? FINAL : null;
+  if (KEEP) for (let i = slots.length - 1; i >= 0; i--) if (!KEEP.test(slots[i][0])) slots.splice(i, 1);
+  if (MODE === 'final') slots.sort((a, b) => (/^Summary totals/.test(a[0]) ? 0 : 1) - (/^Summary totals/.test(b[0]) ? 0 : 1));   // first requests of the session
   const absMax = o => Object.values(o ?? {}).reduce((m, v) => Math.max(m, Math.abs(Number(v) || 0)), 0);
   const out = [];
   for (const [label, kind, rpc, args] of slots) {
@@ -61,11 +66,15 @@
     const max = Math.max(...samples), sorted = [...samples].sort((a, b) => a - b);
     const ceiling = CEILING[kind];
     const ok = !errors.length && max < ceiling && max < DEADLINE_MS && evidence && (residual ?? 0) === 0;
-    out.push({ label, kind, rpc, samples, p50_ms: sorted[Math.floor(sorted.length / 2)], max_ms: max, ceiling_ms: ceiling, rows, total,
+    out.push({ label, kind, rpc, samples, first_ms: samples[0], p50_ms: sorted[Math.floor(sorted.length / 2)], max_ms: max, ceiling_ms: ceiling, rows, total,
       max_abs_residual: residual, reconciliation_evidence: evidence, errors: [...new Set(errors)], ok });
   }
+  // Connection/auth/network baseline, measured AFTER the shapes (never used to warm them): a trivial read RPC.
+  const base = [];
+  for (let i = 0; i < 5; i++) { const t0 = performance.now(); await supabase.rpc('ei_capabilities'); base.push(Math.round(performance.now() - t0)); }
+  console.log('BASELINE_TRIVIAL_RPC_MS ' + base.join('/') + ' (rtt hint: ' + (navigator.connection?.rtt ?? 'n/a') + ' ms)');
   console.table(out.map(({ errors, samples, ...r }) => ({ ...r, samples: (samples ?? []).join('/'), errors: (errors ?? []).length })));
   const verdict = out.every(r => r.ok);
-  console.log('ACCEPTANCE_RESULT ' + JSON.stringify({ at: new Date().toISOString(), mode: MODE, fixed_anchor: FIXED_ANCHOR, verdict, failed: out.filter(r => !r.ok).map(r => r.label), results: out }));
+  console.log('ACCEPTANCE_RESULT ' + JSON.stringify({ at: new Date().toISOString(), mode: MODE, baseline_trivial_rpc_ms: base, fixed_anchor: FIXED_ANCHOR, verdict, failed: out.filter(r => !r.ok).map(r => r.label), results: out }));
   return verdict;
 })();

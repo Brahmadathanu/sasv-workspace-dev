@@ -21,7 +21,8 @@ const activate = projection('02_activate');
 const remove = projection('03_remove');
 const monthFile = name => read('../../../docs/executive-intelligence-r2/candidates/sales-month-state/' + name + '.sql');
 const monthStage = monthFile('01_stage'), monthActivate = monthFile('02_activate'),
-  monthRollback = monthFile('03_rollback'), monthRemove = monthFile('04_remove');
+  monthRollback = monthFile('03_rollback'), monthRemove = monthFile('04_remove'),
+  monthHistory = monthFile('06_history_current_month'), historyRollback = monthFile('07_history_rollback');
 function monthBackfill() {
   let n = 0;
   while (query('SELECT app_private.ei_sales_month_backfill(6)') === 'f') assert.ok(++n < 50);
@@ -417,6 +418,7 @@ test('projection captures concurrent writes, restarts backfill and crash-recover
 
 test('month state: exact fast reader, maintained under every write, dispatch, recovery and removal', () => {
   const ts = 'date,date,text,text,jsonb,text,integer,integer,boolean,boolean,text';
+  const hs = 'date,integer,text,integer,integer,bigint,integer,boolean,text,text,integer,integer,integer,integer,integer,integer,boolean';
   query(correction);
   query(stage); backfill(); query('ANALYZE app_private.ei_sales_fact; ANALYZE app_private.ei_sales_label');
   query(monthStage);
@@ -438,18 +440,27 @@ test('month state: exact fast reader, maintained under every write, dispatch, re
   ];
   const legacyJson = new Map();
   for (const args of [...eligible, ...ineligible]) legacyJson.set(args, query(authenticated + 'select ' + `public.ei_sales_territory(${args})`));
-  const legacyHistory = query(authenticated + "select public.ei_sales_history(p_anchor=>'2024-02-29',p_group=>'product_month')");
+  const historyArgs = ["p_anchor=>'2024-02-29',p_group=>'product_month'", "p_anchor=>'2024-02-17',p_group=>'month'",
+    "p_anchor=>'2024-02-29',p_group=>'sku',p_sort=>'value_asc'", "p_anchor=>'2024-01-12',p_group=>'region_month',p_months=>3",
+    "p_anchor=>'2024-02-29',p_group=>'godown',p_search=>'sell'", "p_anchor=>'2024-02-29',p_group=>'category_month',p_region=>1",
+    "p_anchor=>'2024-02-10',p_group=>'product',p_limit=>2,p_offset=>1", "p_anchor=>'2024-02-29',p_group=>'month',p_export=>true", "p_group=>'month'"];
+  const legacyHistories = new Map(historyArgs.map(args => [args, query(authenticated + `select public.ei_sales_history(${args})`)]));
   const monthsBefore = query("SELECT jsonb_agg(to_jsonb(m) ORDER BY month_start,sku_id,godown_id) FROM public.ei_sales_verified_months(date '2023-04-01',date '2024-02-01') m");
   const definitions = () => query(`SELECT md5(pg_get_functiondef('app_private.ei_sales_territory(${ts})'::regprocedure))||'|'||
     (SELECT proacl::text FROM pg_proc WHERE oid='app_private.ei_sales_territory(${ts})'::regprocedure)||'|'||
     md5(pg_get_functiondef('public.ei_sales_verified_months(date,date,integer,integer,bigint,integer)'::regprocedure))||'|'||
-    (SELECT proacl::text FROM pg_proc WHERE oid='public.ei_sales_verified_months(date,date,integer,integer,bigint,integer)'::regprocedure)`);
+    (SELECT proacl::text FROM pg_proc WHERE oid='public.ei_sales_verified_months(date,date,integer,integer,bigint,integer)'::regprocedure)||'|'||
+    md5(pg_get_functiondef('public.ei_sales_history(${hs})'::regprocedure))||'|'||
+    (SELECT proacl::text FROM pg_proc WHERE oid='public.ei_sales_history(${hs})'::regprocedure)`);
   // Production's live readers carry explicit ACLs; give the oracle the same before capturing it.
   query(`REVOKE ALL ON FUNCTION app_private.ei_sales_territory(${ts}) FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION app_private.ei_sales_territory(${ts}) TO authenticated;
     REVOKE ALL ON FUNCTION public.ei_sales_verified_months(date,date,integer,integer,bigint,integer) FROM PUBLIC,anon;
-    GRANT EXECUTE ON FUNCTION public.ei_sales_verified_months(date,date,integer,integer,bigint,integer) TO authenticated,service_role;`);
+    GRANT EXECUTE ON FUNCTION public.ei_sales_verified_months(date,date,integer,integer,bigint,integer) TO authenticated,service_role;
+    REVOKE ALL ON FUNCTION public.ei_sales_history(${hs}) FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION public.ei_sales_history(${hs}) TO authenticated,service_role;`);
   const original = definitions();
   query(monthActivate);
+  query(monthHistory);
+  console.log('HISTORY_FN_MD5', query(`SELECT md5(pg_get_functiondef('public.ei_sales_history(${hs})'::regprocedure))||' '||md5(pg_get_functiondef('public.ei_sales_period_groups(date,date,integer,integer,bigint,integer)'::regprocedure))||' '||md5(pg_get_functiondef('public.ei_sales_verified_months(date,date,integer,integer,bigint,integer)'::regprocedure))`));
   console.log('FAST_FN_MD5', query(`SELECT md5(pg_get_functiondef('app_private.ei_sales_territory_fast(${ts})'::regprocedure))`));
   const compare = args => {
     const fast = JSON.parse(query(authenticated + 'select ' + `public.ei_sales_territory(${args})`));
@@ -458,7 +469,7 @@ test('month state: exact fast reader, maintained under every write, dispatch, re
   };
   for (const args of eligible) compare(args);
   for (const args of ineligible) assert.equal(query(authenticated + 'select ' + `public.ei_sales_territory(${args})`), legacyJson.get(args), args);
-  assert.equal(query(authenticated + "select public.ei_sales_history(p_anchor=>'2024-02-29',p_group=>'product_month')"), legacyHistory);
+  for (const [args, expected] of legacyHistories) assert.equal(query(authenticated + `select public.ei_sales_history(${args})`), expected, args);
   assert.equal(query("SELECT jsonb_agg(to_jsonb(m) ORDER BY month_start,sku_id,godown_id) FROM public.ei_sales_verified_months(date '2023-04-01',date '2024-02-01') m"), monthsBefore);
   // Invalid requests raise the same errors from either path.
   for (const bad of ["p_to=>'2099-01-01',p_group=>'product'", "p_to=>'2024-02-29',p_group=>'product',p_period=>'custom'"]) {
@@ -484,8 +495,15 @@ test('month state: exact fast reader, maintained under every write, dispatch, re
   const legacyNow = args => JSON.parse(query("GRANT EXECUTE ON FUNCTION app_private.ei_sales_territory_legacy(" + ts + ") TO authenticated;" +
     authenticated + 'select ' + `app_private.ei_sales_territory_legacy(NULL,date '${args.to}','${args.group}','${args.period}','{}','value_desc',200,0,false,false,NULL)` +
     ";RESET ROLE; REVOKE EXECUTE ON FUNCTION app_private.ei_sales_territory_legacy(" + ts + ") FROM authenticated;").split('\n').find(line => line.startsWith('{')));
+  const legacyHistoryNow = args => query(`GRANT EXECUTE ON FUNCTION public.ei_sales_history_legacy(${hs}) TO authenticated;` +
+    authenticated + `select public.ei_sales_history_legacy(${args});RESET ROLE; REVOKE EXECUTE ON FUNCTION public.ei_sales_history_legacy(${hs}) FROM authenticated;`).split('\n').find(line => line.startsWith('{'));
   const check = () => {
     exact();
+    const latestDay = query('SELECT max(sales_date) FROM public.v_sales_daily_normalized');
+    for (const group of ['month', 'product_month', 'sku']) for (const anchor of [latestDay, '2024-02-29', '2024-02-17']) {
+      const args = `p_anchor=>'${anchor}',p_group=>'${group}'`;
+      assert.equal(query(authenticated + `select public.ei_sales_history(${args})`), legacyHistoryNow(args), args);
+    }
     const latest = query('SELECT max(sales_date) FROM public.v_sales_daily_normalized');
     for (const args of [{ to: latest, group: 'product', period: 'ytd' }, { to: latest, group: 'all', period: 'rolling_12' }, { to: '2024-02-29', group: 'selling_godown', period: 'mtd' }, { to: latest, group: 'month', period: 'mtd' }]) {
       const fast = JSON.parse(query(authenticated + 'select ' + `public.ei_sales_territory(p_to=>'${args.to}',p_group=>'${args.group}',p_period=>'${args.period}')`));
@@ -507,10 +525,12 @@ test('month state: exact fast reader, maintained under every write, dispatch, re
   query("DELETE FROM public.sku_aliases WHERE alias_text='old item'"); check();                           // alias eligibility edit
   query(`INSERT INTO public.sku_aliases(alias_text,sku_id) SELECT 'old item',min(k.id) FROM public.product_skus k`); check();
   // Recovery: rollback restores the exact legacy definitions and ACLs; removal leaves only the fact and its triggers.
+  query(historyRollback);
   query(monthRollback);
   assert.equal(definitions(), original);
   assert.equal(query(authenticated + "select public.ei_sales_history(p_anchor=>'2024-02-29',p_group=>'product_month')").length > 0, true);
-  query(monthActivate);                                                   // redeployable
+  query(monthActivate); query(monthHistory);                              // redeployable
+  query(historyRollback);
   query(monthRollback);
   // The test oracle (cached candidate) owns the three mapping views, which production does not have.
   query(monthRemove.replace(/DROP VIEW[^;]*;/,''));
@@ -578,6 +598,7 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
         'build_ms',${Math.round(performance.now() - monthStart)})`));
       const cutover = performance.now();
       query(monthActivate);
+      query(monthHistory);
       console.log('Projection', query(`SELECT jsonb_build_object(
         'rows',(SELECT count(*) FROM app_private.ei_sales_fact),
         'heap_bytes',pg_relation_size(c.oid),'index_bytes',pg_indexes_size(c.oid),
@@ -605,6 +626,13 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
       query('GRANT EXECUTE ON FUNCTION public.ei_sales_verified_months_legacy(date,date,integer,integer,bigint,integer) TO authenticated');
       assert.equal(query(vm('ei_sales_verified_months')), query(vm('ei_sales_verified_months_legacy')), 'verified months');
       query('REVOKE EXECUTE ON FUNCTION public.ei_sales_verified_months_legacy(date,date,integer,integer,bigint,integer) FROM authenticated');
+      const hs = 'date,integer,text,integer,integer,bigint,integer,boolean,text,text,integer,integer,integer,integer,integer,integer,boolean';
+      query(`GRANT EXECUTE ON FUNCTION public.ei_sales_history_legacy(${hs}) TO authenticated`);
+      for (const args of ["p_anchor=>'2026-11-30',p_group=>'month'", "p_anchor=>'2026-11-19',p_group=>'product_month'", "p_anchor=>'2026-11-30',p_group=>'sku',p_limit=>200"]) {
+        const digest = fn => query(session + authenticated + `select md5(public.${fn}(${args})::text)`);
+        assert.equal(digest('ei_sales_history'), digest('ei_sales_history_legacy'), args);
+      }
+      query(`REVOKE EXECUTE ON FUNCTION public.ei_sales_history_legacy(${hs}) FROM authenticated`);
       console.log('Volume JSON parity', cases.length);
     }
     const replaceDay = async () => {
