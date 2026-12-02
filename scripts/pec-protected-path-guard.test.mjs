@@ -449,4 +449,16 @@ for (const [file, pin] of Object.entries(REVIEWED_EI_STATE_SORTING_FILES)) {
 t2("Debtor KYC lane rejects unlisted fixtures and SW", ["supabase/tests/mis_g7/debtor_kyc/extra.sql",sw],
   ["supabase/tests/mis_g7/debtor_kyc/extra.sql",sw], { headBranch:"server/ei-debtor-kyc-foundation",readText:()=>"" });
 
+// Costing retention registration is scoped to the draft PR's exact reviewed SQL.
+for (const file of fs.readdirSync("supabase/migrations").filter((name) =>
+  /^(20261126104006|20261126104022|20261126104029|20261126105630|20261126105646|20261126105703|20261201173901)_costing_retention_/.test(name)
+)) {
+  const path = "supabase/migrations/" + file;
+  const sql = fs.readFileSync(path, "utf8");
+  const ctx = { headBranch: "docs/costing-closure-storage-retention-handover-20261120", readText: () => sql };
+  t2("Costing retention accepts pinned " + file, [path], [], ctx);
+  t2("Costing retention rejects a byte change", [path], [path], { ...ctx, readText: () => sql + " " });
+  t2("Costing retention rejects another branch", [path], [path], { ...ctx, headBranch: "main" });
+  t2("Costing retention rejects working-tree changes", [path], [path], null);
+}
 console.log(`pec-protected-path-guard: ${passed}/${passed} PASS`);
