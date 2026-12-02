@@ -1,6 +1,8 @@
 CREATE ROLE anon;
 CREATE ROLE authenticated;
-CREATE ROLE service_role;
+CREATE ROLE service_role BYPASSRLS;
+CREATE SCHEMA auth;
+GRANT USAGE ON SCHEMA auth TO authenticated;
 CREATE SCHEMA app_private;
 CREATE SCHEMA supabase_migrations;
 CREATE TABLE supabase_migrations.schema_migrations(version text, name text);
@@ -23,7 +25,6 @@ CREATE TABLE public.tally_sales_vreg_snapshot(id bigint GENERATED ALWAYS AS IDEN
  godown_label text,tally_item_name text,act_qty_value numeric,bill_qty_value numeric,canonical_qty_value numeric,
  billed_amount_value numeric,billed_amount_abs numeric,source_key text,source_desc text,parser_version text,parser_settings jsonb,
  inserted_at timestamptz DEFAULT now(), UNIQUE(voucher_date,godown_label,tally_item_name));
-CREATE VIEW public.v_sales_daily_normalized AS SELECT voucher_date AS sales_date FROM public.tally_sales_vreg_snapshot;
 CREATE TABLE public.ei_debtor_alias(party_key text PRIMARY KEY, debtor_id bigint, is_active boolean);
 CREATE TABLE public.ei_debtor_kyc(debtor_id bigint PRIMARY KEY, lifecycle_status text);
 CREATE TABLE public.ei_debtor_state(id bigint PRIMARY KEY,region_id integer,is_active boolean,state_name text);
@@ -33,12 +34,41 @@ CREATE TABLE public.ei_debtor_area(id bigint PRIMARY KEY,district_id bigint,is_a
 CREATE TABLE public.ei_debtor_type(id bigint PRIMARY KEY,is_active boolean,name text);
 CREATE TABLE app_private.ei_debtor_classification_effective(debtor_id bigint PRIMARY KEY,region_id integer,
  godown_id integer,state_id bigint,district_id bigint,area_id bigint,type_id bigint,is_valid boolean);
-CREATE FUNCTION public.normalize_key(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(btrim(t)) $$;
+CREATE FUNCTION public.normalize_key(t text) RETURNS text LANGUAGE sql IMMUTABLE
+SET search_path=pg_catalog,public,pg_temp AS $$
+ SELECT lower(regexp_replace(translate(btrim(t),'–—−‐-‒﹘﹣⸺⸻','----------'),'\s+',' ','g'))
+$$;
+CREATE INDEX idx_vreg_item ON public.tally_sales_vreg_snapshot(tally_item_name);
+CREATE INDEX idx_vreg_voucher_godown ON public.tally_sales_vreg_snapshot(voucher_date,godown_label);
+CREATE INDEX idx_tally_sales_vreg_snapshot_voucher_date ON public.tally_sales_vreg_snapshot(voucher_date);
+CREATE INDEX fixture_sku_key ON public.sku_aliases(public.normalize_key(alias_text));
+CREATE INDEX fixture_godown_key ON public.godown_aliases(public.normalize_key(alias_text));
+CREATE VIEW public.v_sales_daily_normalized WITH (security_invoker=true) AS
+ SELECT s.voucher_date AS sales_date FROM public.tally_sales_vreg_snapshot s
+ JOIN public.sku_aliases a ON public.normalize_key(a.alias_text)=public.normalize_key(s.tally_item_name)
+ JOIN public.product_skus k ON k.id=a.sku_id
+ JOIN public.godown_aliases ga ON public.normalize_key(ga.alias_text)=public.normalize_key(s.godown_label)
+ JOIN public.godowns g ON g.id=ga.godown_id;
 CREATE FUNCTION app_private.ei_read_lens(text) RETURNS boolean LANGUAGE sql STABLE AS $$
  SELECT current_setting('role')='none' OR (current_setting('role')='authenticated' AND coalesce(current_setting('fixture.sales',true)='yes',false))
 $$;
 CREATE FUNCTION app_private.ei_has_capability(text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT app_private.ei_read_lens('sales') $$;
 CREATE FUNCTION public.ei_can_read_sales() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce(app_private.ei_read_lens('sales'),false) $$;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+ SELECT CASE WHEN current_setting('role')='authenticated' THEN '00000000-0000-0000-0000-000000000001'::uuid END
+$$;
+CREATE TABLE app_private.fixture_etl_admins(user_id uuid PRIMARY KEY);
+CREATE FUNCTION public.is_etl_admin(p_user uuid) RETURNS boolean
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT EXISTS (SELECT FROM app_private.fixture_etl_admins a WHERE a.user_id=p_user)
+$$;
+ALTER TABLE public.tally_sales_vreg_snapshot ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tally_sales_vreg_snapshot_authenticated_read ON public.tally_sales_vreg_snapshot
+ FOR SELECT TO authenticated USING ((SELECT app_private.ei_read_lens('sales')
+  OR coalesce(current_setting('fixture.origin_sales',true)='yes',false)));
+CREATE POLICY tally_sales_vreg_snapshot_etl_admin_write ON public.tally_sales_vreg_snapshot
+ FOR ALL TO authenticated USING (public.is_etl_admin((SELECT auth.uid())))
+ WITH CHECK (public.is_etl_admin((SELECT auth.uid())));
 CREATE VIEW public.v_ei_sales_product_hierarchy AS
  SELECT p.id AS product_id,c.id AS category_id,sc.id AS subcategory_id,pg.id AS group_id,sg.id AS subgroup_id
  FROM public.products p LEFT JOIN public.sub_groups sg ON sg.id=p.sub_group_id

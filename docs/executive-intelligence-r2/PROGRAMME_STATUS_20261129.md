@@ -125,3 +125,11 @@ Owner accepted the Summary design as an incremental PWA release checkpoint. Clie
 ## 1 December 2026 — merged Summary and server completion priority
 
 PR #563 merged at 57eb0d08aea295713e5aa375c91607aebb1d6eb9; exact owner-approved WP10 pins commit 4d02303e; hosted EI #39, WP10 #298, PEC #448 all passed. This supersedes earlier draft/unpinned/unmerged wording. Netlify publication and genuine installed PWA acceptance remain unverified. Server PR #564 candidate applied then rolled back on production SQLSTATE 53100 temporary disk exhaustion; original MTD and four function definitions/ACL verified restored. Actual migration IDs 20261201161941 and 20261201162349 recorded on draft #564 (head a4c79650); no net production optimisation. Owner directs server completion next; defer Products/other Sales visual refinement. Controlling execution package: [SALES_SERVER_COMPLETION_HANDOVER_20261201.md](SALES_SERVER_COMPLETION_HANDOVER_20261201.md). No costing purge, extra Tally jobs, permission or timeout changes, paid infrastructure, Electron release or Sales Viewer retirement.
+
+## Sales server correction after reversible canary
+
+PR #564 contains the SQL-only correction at `55732fc4afb0401f4ee82aea551aba47b64a5ba3`. The isolated PostgreSQL 17.4 benchmark met all ten response latency gates under a 96 MiB per-backend temp cap, with zero Territory reconciliation residuals and 43/43 functional and security regressions passing. Production acceptance remains pending an authorised genuine-session canary with verified temporary-storage headroom. [Performance and recovery receipt](SALES_ANALYTICAL_PERFORMANCE_RECEIPT_20261201.md)
+
+## Sales indexed projection engineering
+
+The final cached SQL-only production canary failed on YTD Product and rolled back. PR #564 now carries a staged indexed customer-entry projection, with exact data and response parity and an isolated recovery rehearsal. Production adoption requires independent authenticated acceptance and verified storage and WAL headroom. [Indexed projection receipt](SALES_INDEXED_PROJECTION_RECEIPT_20261202.md)
