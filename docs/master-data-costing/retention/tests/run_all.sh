@@ -16,6 +16,7 @@ receipt="${RETENTION_RECEIPT:-/tmp/retention-pg-receipt.txt}"
 } 2>&1 | tee "$receipt"
 grep -q '^server_version=17\.' "$receipt"
 grep -q '^PASS 16_r3b_live_reader_behavior$' "$receipt"
+grep -q '^PASS 16_r3b_live_reader_rollback$' "$receipt"
 grep -q '^PASS 16_r3c_exact_projections$' "$receipt"
 grep -q '^PASS 17_r4_live_topology$' "$receipt"
 test "$(grep -c '^RETENTION_PG_TESTS_DONE$' "$receipt")" -eq 3

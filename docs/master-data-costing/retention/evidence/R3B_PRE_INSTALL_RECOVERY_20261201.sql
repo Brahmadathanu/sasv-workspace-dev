@@ -1,6 +1,27 @@
 -- Exact pre-install recovery. Restore only if installation needs reversal; verify no dependent purge occurred.
+\set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL lock_timeout='5s';
+DO $check$
+BEGIN
+ IF to_regclass('costing_retention.retention_policy') IS NOT NULL
+    OR EXISTS (SELECT FROM costing.costing_run_retention_ledger WHERE detail_state IN ('PURGE_IN_PROGRESS','DETAILS_PURGED')) THEN
+  RAISE EXCEPTION 'Reader rollback requires an unused retention engine and no removed details';
+ END IF;
+ IF md5(pg_get_functiondef('costing_retention.fn_verify_run_details(bigint,boolean)'::regprocedure))
+      IS DISTINCT FROM '7877b7aa4df9701894d7711fa12bd040' THEN
+  RAISE EXCEPTION 'Reader rollback verifier drift';
+ END IF;
+ IF (SELECT count(*) FROM costing_retention.read_guard_manifest)<>20 OR
+    (SELECT count(*) FROM costing_retention.read_guard_manifest m
+     JOIN pg_namespace n ON n.nspname=m.schema_name
+     JOIN pg_proc p ON p.pronamespace=n.oid AND p.proname=m.function_name
+     WHERE EXISTS (SELECT FROM costing_retention.read_guard_receipt r
+         WHERE r.schema_name=m.schema_name AND r.function_name=m.function_name
+           AND r.identity_args=pg_get_function_identity_arguments(p.oid) AND r.outcome='INSTALLED'
+           AND r.md5_after=md5(pg_get_functiondef(p.oid))))<>20
+ THEN RAISE EXCEPTION 'Reader rollback installed definitions drifted'; END IF;
+END $check$;
 -- costing.fn_resolve_material_trace_selected_run(p_period_start date, p_valuation_date date, p_refresh_run_id bigint); owner=postgres; acl={postgres=X/postgres}; md5=2ca2eca38312b9431e4e653579925532
 CREATE OR REPLACE FUNCTION costing.fn_resolve_material_trace_selected_run(p_period_start date, p_valuation_date date DEFAULT NULL::date, p_refresh_run_id bigint DEFAULT NULL::bigint)
  RETURNS TABLE(period_start date, valuation_date date, refresh_run_id bigint)
@@ -2108,7 +2129,27 @@ begin
 end;
 $function$;
 DROP FUNCTION public.rpc_assert_regional_run_details(bigint);
-DELETE FROM costing_retention.read_guard_receipt WHERE outcome='INSTALLED' AND (schema_name,function_name) IN (SELECT schema_name,function_name FROM costing_retention.read_guard_manifest);
+-- Preserve install receipts. Fail the whole rollback if any original changed.
+DO $receipt$
+DECLARE restored integer;
+BEGIN
+ WITH previous_install AS (
+  SELECT DISTINCT ON (r.schema_name,r.function_name) r.*
+  FROM costing_retention.read_guard_receipt r
+  JOIN costing_retention.read_guard_manifest m USING (schema_name,function_name)
+  WHERE r.outcome='INSTALLED'
+  ORDER BY r.schema_name,r.function_name,r.id DESC
+ )
+ INSERT INTO costing_retention.read_guard_receipt(schema_name,function_name,identity_args,md5_before,md5_after,outcome)
+ SELECT r.schema_name,r.function_name,r.identity_args,r.md5_after,r.md5_before,'ROLLED_BACK'
+ FROM previous_install r JOIN pg_namespace n ON n.nspname=r.schema_name
+ JOIN pg_proc p ON p.pronamespace=n.oid AND p.proname=r.function_name
+ WHERE pg_get_function_identity_arguments(p.oid)=r.identity_args AND md5(pg_get_functiondef(p.oid))=r.md5_before;
+ GET DIAGNOSTICS restored=ROW_COUNT;
+ IF restored<>20 OR md5(pg_get_functiondef('costing_retention.fn_verify_run_details(bigint,boolean)'::regprocedure))
+      IS DISTINCT FROM '4e15d21a7ce711906d58c7b477b1e2b9'
+ THEN RAISE EXCEPTION 'Restored original definition drift (% of 20 readers)',restored; END IF;
+END $receipt$;
 DELETE FROM costing_retention.read_guard_manifest WHERE schema_name='public' AND function_name IN ('rpc_get_monthly_allocation_driver_trace','rpc_get_route_workload_management_explain_core');
 UPDATE costing_retention.read_guard_manifest SET status='DEFERRED' WHERE schema_name='public' AND function_name='rpc_get_route_family_onboarding_status';
 UPDATE costing_retention.read_guard_manifest SET status='DEFERRED' WHERE schema_name='public' AND function_name='rpc_get_product_sku_readiness';

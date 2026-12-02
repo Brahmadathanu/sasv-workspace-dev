@@ -32,6 +32,16 @@ psql -X -q -v ON_ERROR_STOP=1 \
   -f ../candidates/R3B_LIVE_MANIFEST_PINS.sql \
   -f ../candidates/R3B_LIVE_READER_GUARDS_CORRECTION.sql \
   -f 16_r3b_live_reader_behavior.sql
+psql -X -q -v ON_ERROR_STOP=1 -f ../evidence/R3B_PRE_INSTALL_RECOVERY_20261201.sql
+psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+DO $$ BEGIN
+ ASSERT (SELECT count(*) FROM costing_retention.read_guard_receipt WHERE outcome='INSTALLED')=20;
+ ASSERT (SELECT count(*) FROM costing_retention.read_guard_receipt WHERE outcome='ROLLED_BACK')=20;
+ ASSERT (SELECT count(*) FROM costing_retention.read_guard_manifest)=18;
+ ASSERT to_regprocedure('public.rpc_assert_regional_run_details(bigint)') IS NULL;
+END $$;
+\echo PASS 16_r3b_live_reader_rollback
+SQL
 python3 - <<'PY' | psql -X -q -v ON_ERROR_STOP=1
 from pathlib import Path
 import re
