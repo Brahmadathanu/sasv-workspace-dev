@@ -26,7 +26,7 @@ const DATA = window.__xlinkData || {};
 function chain(view) {
   let from = 0;
   const result = () => ({ data: from > 0 ? [] : (DATA.views?.[view] ?? (view === "v_costing_pricing_control_dashboard_snapshot" ? [{ period_start: DATA.period }] : [])), error: null, count: 0 });
-  const proxy = new Proxy(function () {}, {
+  const proxy = new Proxy({}, {
     get(_t, p) {
       if (p === "then") return (res, rej) => Promise.resolve(result()).then(res, rej);
       if (p === "catch" || p === "finally") return () => proxy;
@@ -34,7 +34,6 @@ function chain(view) {
       if (p === "range") return (a) => { from = Number(a) || 0; return proxy; };
       return () => proxy;
     },
-    apply: () => proxy,
   });
   return proxy;
 }
@@ -202,7 +201,7 @@ test("SKU drawer renders selected-scheme figures without the retired API", async
   const { context, page, errors } = await open(e, "shared/cost-sheet-review.html?lens=sku-cost-sheet&period_start=" + PERIOD, { fixture });
   try {
     await page.locator("#tableBody tr[data-row-index]").first().click({ timeout: 6000 });
-    await page.getByRole("button", { name: "Selected Scheme", exact: true }).click({ timeout: 6000 });
+    await page.locator('#drawerTabs [data-tab="scheme"]').filter({ hasText: "Selected Scheme" }).click({ timeout: 6000 });
     await page.getByText("IK approved plan", { exact: true }).waitFor({ timeout: 6000 });
     assert.match(await page.locator("#drawerContent").innerText(), /OK approved plan/);
     const observed = await mock(page);

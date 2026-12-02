@@ -37,6 +37,8 @@ psql 'service=retention_owner' -X -v run_id="$run_id" \
 PGSERVICE=retention_executor bash operations/R4_run_historical_batches.sh "$run_id" 1000 20 \
   | tee "run-$run_id-steps.jsonl"
 psql 'service=retention_owner' -X -v run_id="$run_id" \
+  -f operations/R4_assert_final_receipt.sql
+psql 'service=retention_owner' -X -v run_id="$run_id" \
   -f operations/R4_verify_historical_run.sql > "run-$run_id-after.txt"
 psql 'service=retention_owner' -X -v run_id="$run_id" \
   -f operations/R4_release_historical_run.sql
@@ -44,7 +46,14 @@ psql 'service=retention_owner' -X -v run_id="$run_id" \
 
 Each successful call commits one relation batch. Exit 75 means the invocation reached its step ceiling. Review committed receipts and WAL, then resume the same ID and receipt. Release the selector to pause safely. A final receipt must agree with step totals and exact post-counts must all be zero. Match protected headers, authority and acceptance evidence against the preflight. Committed deletion requires a separately verified recovery source to reverse.
 
-For bulk cleanup, feed the owner-approved newline-separated ID file to the same sequence, with one before/after pair per ID. Set 5,000 rows and 50 steps per invocation after the pilot WAL budget is accepted. The helper enforces ceilings of 20,000 rows and 200 steps. Stop on any nonzero exit, unresolved blocker or unverified final receipt. Select each ID explicitly with automation disabled.
+Save exact protected-run counts before and after the pilot with operations/R4_verify_protected_runs.sql. For bulk cleanup, give the runner an owner-approved newline-separated ID file. It checks final receipts, compares protected counts and stops before selecting the next run on failure.
+
+~~~bash
+RETENTION_OWNER_SERVICE=retention_owner RETENTION_EXECUTOR_SERVICE=retention_executor \
+  bash operations/R4_bulk_historical_runs.sh approved-run-ids.txt bulk-receipts
+~~~
+
+The bulk runner caps each invocation at 5,000 rows and 50 steps per run. The batch helper enforces ceilings of 20,000 rows and 200 steps. Resume an interrupted run through the pilot sequence before handing off to the remaining approved IDs.
 
 ## Storage and maintenance
 

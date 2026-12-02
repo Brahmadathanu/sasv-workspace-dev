@@ -428,7 +428,7 @@ BEGIN
  INSERT INTO costing_retention.purge_step_receipt(purge_receipt_id,refresh_run_id,table_name,deleted_rows,residual_after,kind)
   VALUES(v_rcpt,p_run,'*',v_total,0,'FINAL');
  UPDATE costing.costing_run_retention_ledger SET detail_state='DETAILS_PURGED',details_purged_at=clock_timestamp(),purge_receipt_id=v_rcpt,
-   removed_row_counts=v_removed,verification_digest=v_digest,retention_reason='Verified zero residual detail; governance and run identity preserved' WHERE refresh_run_id=p_run;
+   removed_row_counts=v_removed,verification_digest=v_digest,retention_decision='RETAIN',retention_reason='Verified zero residual detail; governance and run identity preserved' WHERE refresh_run_id=p_run;
  RETURN jsonb_build_object('run',p_run,'done',true,'total_deleted',v_total,'removed',v_removed,'receipt',v_rcpt,'verification_digest',v_digest);
 END $$;
 REVOKE ALL ON FUNCTION costing_retention.fn_is_pinned_cascade(oid),costing_retention.fn_fk_index_covers(oid,smallint[]),costing_retention.fn_today_ist(),costing_retention.fn_run_linked_inventory(),costing_retention.fn_purge_structural_blockers(),costing_retention.fn_purge_order(),

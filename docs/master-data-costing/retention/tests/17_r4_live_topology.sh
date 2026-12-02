@@ -37,7 +37,10 @@ SET ROLE authenticated;
 SELECT costing.rpc_accept_sales_allocation_quantity_driver_review(122,3,'Isolated topology fixture acceptance');
 RESET ROLE;
 SQL
-"${p[@]}" -f ../candidates/R2C_drop_legacy_snapshot_fks.sql -f ../candidates/R4_guarded_purge.sql
+"${p[@]}" -f ../candidates/R2C_drop_legacy_snapshot_fks.sql \
+  -f ../operations/R2C_restore_legacy_fks.sql -f ../candidates/R2C_drop_legacy_snapshot_fks.sql \
+  -f ../candidates/R4_guarded_purge.sql -f ../operations/R4_restore_preinstall.sql \
+  -f ../candidates/R4_guarded_purge.sql
 "${p[@]}" -f ../candidates/R4_LIVE_INDEX_CANDIDATES.sql
 "${p[@]}" <<'SQL'
 SET costing_retention.seed_reviewed_by='Production topology fixture';
@@ -80,7 +83,7 @@ SELECT costing_retention.purge_run_step(80,1);
 SELECT costing_retention.purge_run_step(80,1);
 \o
 DO $$ BEGIN
- ASSERT (SELECT detail_state FROM costing.costing_run_retention_ledger WHERE refresh_run_id=80)='DETAILS_PURGED';
+ ASSERT (SELECT (detail_state,retention_decision) FROM costing.costing_run_retention_ledger WHERE refresh_run_id=80)=('DETAILS_PURGED'::text,'RETAIN'::text);
  ASSERT (SELECT count(*) FROM costing_retention.purge_step_receipt WHERE refresh_run_id=80 AND kind='STEP' AND deleted_rows=1)=2;
  ASSERT (SELECT count(DISTINCT transaction_id) FROM costing_retention.purge_step_receipt WHERE refresh_run_id=80)=3;
 END $$;
