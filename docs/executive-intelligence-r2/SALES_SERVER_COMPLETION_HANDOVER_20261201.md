@@ -1,5 +1,7 @@
 # Sales server completion — controlling handover, 1 December 2026 IST
 
+> **Superseded 2 December 2026:** Sales server accepted and PR #564 merged; owner confirmed PWA works. Continue with [Sales client refinement handover](SALES_CLIENT_REFINEMENT_HANDOVER_20261202.md). The content below is historical and must not be interpreted as a new deployment assignment.
+
 ## Latest engineering result
 
 The cached SQL-only production canary again reached the eight-second deadline on YTD Product and rolled back. The owner subsequently authorised isolated indexed projection engineering. The [indexed projection receipt](SALES_INDEXED_PROJECTION_RECEIPT_20261202.md) controls the new candidate, benchmarks, integrity checks and recovery. Live adoption remains subject to a separately authorised authenticated production canary and measured resource headroom.
