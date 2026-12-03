@@ -20,9 +20,21 @@ const stage = projection('01_stage');
 const activate = projection('02_activate');
 const remove = projection('03_remove');
 const monthFile = name => read('../../../docs/executive-intelligence-r2/candidates/sales-month-state/' + name + '.sql');
+const productsFile = name => read('../../../docs/executive-intelligence-r2/candidates/sales-products-server/' + name + '.sql');
+const productsMigration = productsFile('migration'), productsRollback = productsFile('rollback');
+const statusPatch = migration('20261202131949_ei_sales_month_state_status_group.sql');
+const currentDispatcher = statusPatch.slice(statusPatch.indexOf('CREATE OR REPLACE FUNCTION app_private.ei_sales_territory('), statusPatch.indexOf('COMMIT;'));
 const monthStage = monthFile('01_stage'), monthActivate = monthFile('02_activate'),
   monthRollback = monthFile('03_rollback'), monthRemove = monthFile('04_remove'),
   monthHistory = monthFile('06_history_current_month'), historyRollback = monthFile('07_history_rollback');
+// Use the production recovery definitions as the full-response oracle.
+const liveExact = migration('20261202122409_ei_sales_reader_recovery_1_territory.sql');
+const liveProductRows = migration('20261202122511_ei_sales_reader_recovery_2_history_rows_cleanup.sql');
+function installLiveOracle() {
+  const start = liveProductRows.indexOf('CREATE OR REPLACE FUNCTION public.ei_sales_product_rows(');
+  query(liveProductRows.slice(start, liveProductRows.indexOf('END $function$;', start) + 'END $function$;'.length));
+  query(liveExact.slice(liveExact.indexOf('CREATE OR REPLACE FUNCTION')));
+}
 function monthBackfill() {
   let n = 0;
   while (query('SELECT app_private.ei_sales_month_backfill(6)') === 'f') assert.ok(++n < 50);
@@ -471,6 +483,69 @@ test('month state: exact fast reader, maintained under every write, dispatch, re
   for (const args of ineligible) assert.equal(query(authenticated + 'select ' + `public.ei_sales_territory(${args})`), legacyJson.get(args), args);
   for (const [args, expected] of legacyHistories) assert.equal(query(authenticated + `select public.ei_sales_history(${args})`), expected, args);
   assert.equal(query("SELECT jsonb_agg(to_jsonb(m) ORDER BY month_start,sku_id,godown_id) FROM public.ei_sales_verified_months(date '2023-04-01',date '2024-02-01') m"), monthsBefore);
+  // Exercise the installed status patch and exact Products route against the original reader.
+  query(currentDispatcher);
+  const productCall = args => query(authenticated + sales(args));
+  const productShapes = [];
+  for (const anchor of ["p_to=>'2024-02-29',", "p_to=>'2024-02-17',", ''])
+    for (const period of ['mtd', 'ytd', 'rolling_12'])
+      for (const group of ['all', 'product', 'sku'])
+        for (const filter of [{}, { selling_region: 2, selling_godown: 22 },
+          { category: 1, subcategory: 1, group: 1, subgroup: 1, active_only: true },
+          { product: 1 }, { sku: 2 }, { selling_region: 1 },
+          { region: 1 }, { assigned_godown: 11, district: 1, debtor_type: 1, selling_godown: 22 }]) {
+          const base = anchor + `p_group=>'${group}',p_period=>'${period}',p_filters=>'${JSON.stringify(filter)}'`;
+          productShapes.push(base + ",p_export=>true,p_limit=>200", base + ",p_export=>true,p_search=>' Product '");
+          if (Object.keys(filter).length) productShapes.push(base + ",p_limit=>6", base + ",p_limit=>1,p_offset=>1,p_sort=>'value_asc'");
+        }
+  for (const group of ['region', 'assigned_godown', 'state', 'district', 'area', 'debtor_type', 'month', 'status'])
+    productShapes.push(`p_group=>'${group}',p_period=>'rolling_12',p_filters=>'{"region":1}',p_include_dimensions=>true`);
+  const dispatcherHash = () => query(`SELECT md5(pg_get_functiondef('app_private.ei_sales_territory(${ts})'::regprocedure))`);
+  const beforeProducts = dispatcherHash();
+  function savedDefinition(signature) {
+    return query(`SELECT pg_get_functiondef('${signature}'::regprocedure)`);
+  }
+  const cachedRows = savedDefinition('public.ei_sales_product_rows(date,date)');
+  const cachedLegacy = savedDefinition(`app_private.ei_sales_territory_legacy(${ts})`);
+  const startRows = liveProductRows.indexOf('CREATE OR REPLACE FUNCTION public.ei_sales_product_rows(');
+  query(liveProductRows.slice(startRows, liveProductRows.indexOf('END $function$;', startRows) + 'END $function$;'.length));
+  query(liveExact.slice(liveExact.indexOf('CREATE OR REPLACE FUNCTION'))
+    .replace('FUNCTION app_private.ei_sales_territory(', 'FUNCTION app_private.ei_sales_territory_legacy('));
+  const acceptedDefaults = new Map(eligible.map(args => [args, productCall(args)]));
+  const productExpected = new Map(productShapes.map(args => [args, productCall(args)]));
+  query(productsMigration);
+  for (const [args, expected] of acceptedDefaults) assert.equal(productCall(args), expected, args);
+  for (const [args, expected] of productExpected) assert.equal(productCall(args), expected, args);
+  for (const role of ['anon', 'authenticated', 'service_role'])
+    assert.equal(query(`SELECT has_function_privilege('${role}','app_private.ei_sales_territory_products(${ts})','EXECUTE')`), 'f');
+  const protectedArgs = `p_group=>'sku',p_export=>true,p_filters=>'{"product":1}'`;
+  assert.match(pg.psql(db, "SET ROLE authenticated; SET fixture.sales='no';" + sales(protectedArgs)).err, /denied/i);
+  for (const invalid of ['{"godown":22}', '{"product":0}', '{"active_only":"true"}', '{"selling_region":1,"selling_godown":22}']) {
+    assert.match(pg.psql(db, authenticated + sales(`p_group=>'sku',p_export=>true,p_filters=>'${invalid}'`)).err, /Invalid Territory filters|Unknown or conflicting Territory filters/);
+  }
+  const capRequest = `WITH data AS (SELECT public.ei_sales_territory(p_to=>'2024-02-29',p_group=>'sku',
+    p_export=>true,p_filters=>'{"product":900}') AS response)
+    SELECT concat_ws('|',response->>'export_scope',response->>'total',jsonb_array_length(response->'rows')) FROM data;`;
+  const cap = query(`BEGIN;
+    INSERT INTO public.products VALUES (900,'Export boundary',1);
+    INSERT INTO public.product_skus SELECT i,900,i,'g',true,true,false FROM generate_series(50001,70001) i;
+    INSERT INTO public.sku_aliases SELECT 'export-boundary-'||i,i FROM generate_series(50001,70001) i;
+    INSERT INTO public.tally_sales_vreg_snapshot(voucher_date,godown_label,tally_item_name,act_qty_value,bill_qty_value,billed_amount_value,billed_amount_abs)
+      SELECT '2024-02-28','selling','export-boundary-'||i,1,1,10,10 FROM generate_series(50001,70000) i;
+    ${authenticated}
+    ${capRequest}
+    RESET ROLE;
+    INSERT INTO public.tally_sales_vreg_snapshot(voucher_date,godown_label,tally_item_name,act_qty_value,bill_qty_value,billed_amount_value,billed_amount_abs)
+      VALUES ('2024-02-28','selling','export-boundary-70001',1,1,10,10);
+    ${authenticated}
+    ${capRequest}
+    ROLLBACK;`);
+  assert.equal(cap, 'ALL_FILTERED|20000|20000\nLIMIT_EXCEEDED|20001|0');
+  assert.equal(query("SELECT count(*) FROM public.products WHERE id=900"), '0');
+  query(productsRollback);
+  assert.equal(dispatcherHash(), beforeProducts);
+  assert.equal(query(`SELECT to_regprocedure('app_private.ei_sales_territory_products(${ts})') IS NULL`), 't');
+  query(productsMigration);
   // Invalid requests raise the same errors from either path.
   for (const bad of ["p_to=>'2099-01-01',p_group=>'product'", "p_to=>'2024-02-29',p_group=>'product',p_period=>'custom'"]) {
     const message = text => text.split('\n').find(line => /ERROR/.test(line));
@@ -499,6 +574,11 @@ test('month state: exact fast reader, maintained under every write, dispatch, re
     authenticated + `select public.ei_sales_history_legacy(${args});RESET ROLE; REVOKE EXECUTE ON FUNCTION public.ei_sales_history_legacy(${hs}) FROM authenticated;`).split('\n').find(line => line.startsWith('{'));
   const check = () => {
     exact();
+    const args = `p_group=>'sku',p_period=>'rolling_12',p_export=>true,p_filters=>'{"selling_godown":22}'`;
+    const candidateValue = productCall(args);
+    query(productsRollback);
+    assert.equal(candidateValue, productCall(args));
+    query(productsMigration);
     const latestDay = query('SELECT max(sales_date) FROM public.v_sales_daily_normalized');
     for (const group of ['month', 'product_month', 'sku']) for (const anchor of [latestDay, '2024-02-29', '2024-02-17']) {
       const args = `p_anchor=>'${anchor}',p_group=>'${group}'`;
@@ -524,6 +604,8 @@ test('month state: exact fast reader, maintained under every write, dispatch, re
   query("DELETE FROM public.sales_item_scope WHERE scope='EXCLUDED_TEST'"); check();
   query("DELETE FROM public.sku_aliases WHERE alias_text='old item'"); check();                           // alias eligibility edit
   query(`INSERT INTO public.sku_aliases(alias_text,sku_id) SELECT 'old item',min(k.id) FROM public.product_skus k`); check();
+  query(productsRollback);
+  query(cachedRows); query(cachedLegacy);
   // Recovery: rollback restores the exact legacy definitions and ACLs; removal leaves only the fact and its triggers.
   query(historyRollback);
   query(monthRollback);
@@ -568,6 +650,28 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
       ['Rolling debtor type', sales(anchor + ",p_group=>'debtor_type',p_period=>'rolling_12'")],
       ['Monthly trend', "select public.ei_sales_history(p_anchor=>'2026-11-30',p_group=>'month')"],
     ];
+    const productsBenchmark = process.env.EI_SALES_PRODUCTS_BENCHMARK === '1';
+    if (productsBenchmark) {
+      cases.length = 0;
+      const scopes = [
+        ['product register', "p_group=>'product',p_limit=>50"],
+        ['SKU register page 2', "p_group=>'sku',p_limit=>50,p_offset=>50,p_sort=>'value_asc'"],
+        ['filtered totals', `p_group=>'all',p_limit=>1,p_filters=>'{"selling_region":2,"category":1,"active_only":true}'`],
+        ['filtered top six', `p_group=>'product',p_limit=>6,p_filters=>'{"selling_godown":22}'`],
+        ['product complete set', "p_group=>'product',p_export=>true,p_limit=>200"],
+        ['SKU complete set', "p_group=>'sku',p_export=>true,p_limit=>200"],
+        ['filtered searched CSV', `p_group=>'product',p_export=>true,p_sort=>'key',p_search=>'Product 1',p_filters=>'{"selling_godown":22,"active_only":true}'`],
+        ['SKU drill complete set', `p_group=>'sku',p_export=>true,p_filters=>'{"product":1200}'`],
+        ['assigned region', `p_group=>'region',p_filters=>'{"assigned_godown":11}'`],
+        ['assigned and selling', `p_group=>'product',p_export=>true,p_filters=>'{"assigned_godown":11,"selling_godown":22}'`],
+      ];
+      for (const period of ['mtd', 'ytd', 'rolling_12'])
+        for (const [label, options] of scopes) {
+          const prefix = { mtd: 'MTD', ytd: 'YTD', rolling_12: 'Rolling' }[period];
+          const day = period === 'rolling_12' ? "p_to=>'2026-11-19'" : anchor;
+          cases.push([`${prefix} ${label}`, sales(`${day},p_period=>'${period}',${options}`)]);
+        }
+    }
     const payload = query(`SELECT quote_literal(jsonb_agg(to_jsonb(s))) FROM (
       SELECT godown_label,tally_item_name,act_qty_value,bill_qty_value,canonical_qty_value,
         billed_amount_value,billed_amount_abs,customer_breakdown
@@ -596,6 +700,7 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
         'party_cells',(SELECT count(*) FROM app_private.ei_sales_month_party),
         'bytes',pg_total_relation_size('app_private.ei_sales_month_cell')+pg_total_relation_size('app_private.ei_sales_month_party'),
         'build_ms',${Math.round(performance.now() - monthStart)})`));
+      if (productsBenchmark) installLiveOracle();
       const cutover = performance.now();
       query(monthActivate);
       query(monthHistory);
@@ -607,6 +712,10 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
         'backfill_ms',${batchTimes.reduce((sum,ms) => sum+ms,0)},'backfill_wal_bytes',${backfillWalBytes},
         'activate_ms',${Math.round(performance.now()-cutover)})
         FROM pg_class c WHERE c.oid='app_private.ei_sales_fact'::regclass`));
+    }
+    if (productsBenchmark) {
+      assert.ok(useProjection, 'Products benchmark needs month state');
+      query(currentDispatcher);
     }
     const memory = process.env.EI_SALES_WORK_MEM_24 === '1' ? '24MB' : '3500kB';
     const session = `SET work_mem='${memory}'; SET temp_file_limit='96MB';
@@ -643,11 +752,28 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
       assert.equal(JSON.parse(result.out).validate_only, false);
       return result.ms;
     };
+    const storage = () => +query(`SELECT sum(pg_total_relation_size(c.oid))
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='app_private' AND c.relkind='r' AND c.relname LIKE 'ei_sales_%'`);
+    async function ingestSample(label) {
+      const times = [];
+      const lsn = wal();
+      for (let i = 0; i < 25; i++) times.push(await replaceDay());
+      console.log(label, JSON.stringify({ p50_ms: percentile(times, 0.5), p95_ms: percentile(times, 0.95),
+        max_ms: Math.max(...times), wal_bytes_per_replacement: Math.round(walBytes(lsn)/25) }));
+    }
+    if (productsBenchmark) {
+      await ingestSample('Baseline ingestion');
+      const bytes = storage();
+      query(productsMigration);
+      assert.equal(storage(), bytes);
+      console.log('Candidate Sales relation bytes', bytes);
+    }
     const replacementTimes = [];
     const replaceWal = wal();
     for (let i = 0; i < 25; i++) replacementTimes.push(await replaceDay());
     replacementTimes.sort((a, b) => a - b);
-    console.log('Serial ingestion', JSON.stringify({ p50_ms: replacementTimes[12], p95_ms: replacementTimes[23], wal_bytes_per_replacement: Math.round(walBytes(replaceWal)/25) }));
+    console.log('Serial ingestion', JSON.stringify({ p50_ms: replacementTimes[12], p95_ms: replacementTimes[23], max_ms: replacementTimes.at(-1), wal_bytes_per_replacement: Math.round(walBytes(replaceWal)/25) }));
 
     let stop = false;
     let commits = 0;
@@ -665,7 +791,8 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
       for (const [label, sql] of cases) {
         if (process.env.EI_SALES_SHAPE && !label.includes(process.env.EI_SALES_SHAPE)) continue;
         const before = commits;
-        const profile = process.env.EI_SALES_PLAN_LOG === '1' ?
+        const profile = (process.env.EI_SALES_PLAN_LOG === '1' ||
+          (productsBenchmark && label === 'YTD product complete set')) ?
           "LOAD 'auto_explain'; SET auto_explain.log_min_duration=20; SET auto_explain.log_nested_statements=on; " +
           "SET auto_explain.log_analyze=on; SET auto_explain.log_buffers=on; SET auto_explain.log_timing=off; " : '';
         let peakTempBytes = 0;
@@ -682,7 +809,17 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
         } finally {
           clearInterval(timer);
         }
-        if (profile) fs.copyFileSync(pg.dir + '/log', process.env.EI_SALES_PLAN_PATH ?? '/tmp/ei-sales-nested-plan.log');
+        if (profile) {
+          const planLog = fs.readFileSync(pg.dir + '/log', 'utf8');
+          if (productsBenchmark) {
+            const memoryLines = planLog.split('\n').filter(line => /Memory Usage:|Sort Method:/.test(line));
+            console.log(label + ' nested memory', JSON.stringify(memoryLines.map(line => line.trim())));
+            const exactPlan = /CTE exact_entries\n([\s\S]*?)CTE party_cells/.exec(planLog)?.[1] ?? '';
+            const factScans = exactPlan.split('\n').filter(line => line.includes('Scan using ei_sales_fact_voucher_date'));
+            console.log(label + ' exact fact scans', JSON.stringify(factScans.map(line => line.trim())));
+          }
+          fs.copyFileSync(pg.dir + '/log', process.env.EI_SALES_PLAN_PATH ?? '/tmp/ei-sales-nested-plan.log');
+        }
         if (explain.status !== 0) {
           failures.push(label + ' — ' + explain.err.split('\n')[0]);
           console.log(failures.at(-1));
@@ -692,6 +829,7 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
         const times = [];
         const samples = Number(process.env.EI_SALES_SAMPLES ?? (/^(YTD|Rolling) (product|selling)/.test(label) ? 5 : 3));
         const ceiling = label.startsWith('MTD') || label === 'Monthly trend' ? 2000 : 5000;
+        if (productsBenchmark && explain.ms >= ceiling) failures.push(`${label} — first request ${explain.ms} ms exceeds ${ceiling} ms`);
         for (let sample = 0; sample < samples; sample++) {
           const result = await pg.psqlAsync(db, session + authenticated + '\n' + sql);
           if (result.status !== 0) {
@@ -702,17 +840,25 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
           times.push(result.ms);
           if (result.ms >= ceiling) failures.push(`${label} — ${result.ms} ms exceeds ${ceiling} ms`);
           const data = JSON.parse(result.out);
-          assert.ok(data.rows.length > 0);
+          assert.ok(data.rows.length > 0, label);
+          if (productsBenchmark && sql.includes('p_export=>true')) {
+            assert.equal(data.export_scope, 'ALL_FILTERED', label);
+            assert.equal(data.rows.length, data.total, label);
+          }
           for (const period of data.periods ?? []) {
+            // A comparison window can be empty in a drill. The legacy contract
+            // reports unavailable residuals for that window.
+            const residual = productsBenchmark && period.scope === null ? null : 0;
             assert.deepEqual(period.residual, {
-              sales_value: 0, absolute_sales_value: 0, actual_packages: 0, billed_packages: 0,
-            });
+              sales_value: residual, absolute_sales_value: residual,
+              actual_packages: residual, billed_packages: residual,
+            }, label + ' ' + period.key);
           }
         }
         assert.ok(commits > before, 'At least one serial replacement committed during ' + label);
         console.log(label, JSON.stringify({ samples: times, p50_ms: percentile(times,0.5),
           p95_ms: percentile(times,0.95), overlapping_commits: commits - before,
-          db_ms: plan['Execution Time'], temp_blocks_written: plan.Plan['Temp Written Blocks'],
+          first_ms: explain.ms, max_ms: Math.max(explain.ms,...times), db_ms: plan['Execution Time'], temp_blocks_written: plan.Plan['Temp Written Blocks'],
           sampled_peak_temp_bytes: peakTempBytes, shared_blocks_read: plan.Plan['Shared Read Blocks'] }));
       }
     } finally {
@@ -725,6 +871,29 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
         'total_bytes',pg_total_relation_size(relid),'dead_rows_estimate',n_dead_tup,
         'concurrent_replacements',${commits})
         FROM pg_stat_all_tables WHERE relid='app_private.ei_sales_fact'::regclass`));
+    }
+    if (productsBenchmark) {
+      const expected = [];
+      for (const [label, sql] of cases) {
+        const result = await pg.psqlAsync(db, session + authenticated + sql);
+        assert.equal(result.status, 0, result.err);
+        expected.push([label, sql, result.out]);
+      }
+      query(productsRollback);
+      // The original raw reader exceeds the candidate's synthetic temp cap on
+      // annual exports. Give the isolated oracle separate temp space to compare
+      // values, with the same eight-second statement deadline.
+      let comparisons = 0;
+      for (const [label, sql, candidate] of expected) {
+        const legacy = await pg.psqlAsync(db, session + "SET temp_file_limit='512MB';" + authenticated + sql);
+        if (legacy.status !== 0) {
+          failures.push(label + ' legacy parity — ' + legacy.err.split('\n')[0]);
+          continue;
+        }
+        assert.ok(candidate === legacy.out, label + ' full response differs');
+        comparisons++;
+      }
+      console.log('Volume full-response comparisons', comparisons);
     }
     assert.deepEqual(failures, []);
   });
