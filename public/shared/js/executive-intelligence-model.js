@@ -1358,3 +1358,26 @@ export function prdSortComplete(rows, sort, cmp) {
     return cmpText(rowText(a), rowText(b)) || cmpText(rowKey(a), rowKey(b));
   });
 }
+
+// ---- presentation helpers (display only; never used for values, sorting or export) -------------------------------------------------------
+// A formatted figure keeps its text exactly; only the fractional part may be drawn smaller by the page (`.ei-frac`).
+export const NUM_TEXT_RE = /^[\s−\-+▲▼]*(?:₹\s?)?[−\-]?\d[\d,]*(?:\.\d+)?(?:\s?%)?(?:\s?[A-Za-z]{1,6}\.?)?$/;
+export const DATE_TEXT_RE = /^(?:\d{1,2} [A-Z][a-z]{2} \d{4}|\d{4}-\d{2}(?:-\d{2})?|\d{1,2}-\d{1,2}-\d{4}|[A-Z][a-z]{2} \d{4})$/;
+export function fractionHtml(escaped) { return String(escaped).replace(/(\d)(\.\d+)/g, '$1<span class="ei-frac">$2</span>'); }
+export function cellKind(text) {
+  const t = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!t) return "empty";
+  if (NUM_TEXT_RE.test(t)) return "num";
+  if (DATE_TEXT_RE.test(t)) return "date";
+  return "text";
+}
+// Column alignment from the kinds of its cells: numeric measures right, dates centre, everything else (names, descriptions, classifications) left.
+// Unavailable-data words ("Not recorded") in a numeric column do not change its alignment.
+export function columnAlign(kinds) {
+  const k = kinds.filter((x) => x !== "empty");
+  if (!k.length) return "text";
+  const share = (t) => k.filter((x) => x === t).length / k.length;
+  if (share("num") >= 0.6) return "num";
+  if (share("date") >= 0.6) return "date";
+  return "text";
+}

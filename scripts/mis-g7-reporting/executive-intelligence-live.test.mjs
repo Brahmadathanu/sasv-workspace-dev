@@ -130,7 +130,9 @@ test("static: typography is one token ladder; no hardcoded font sizes, palette o
   const literal = sizes.filter((v) => !/^var\(--(ei-fs-[a-z0-9-]+|sasv-text-(xs|sm|md|lg|xl))(,[^)]*)?\)$/.test(v));
   assert.deepEqual(literal, [], "every font-size resolves to a typography token");
   const px = { "ei-fs-2xs": 11, "ei-fs-xs": 12, "ei-fs-sm": 13, "ei-fs-md": 14, "ei-fs-lg": 16, "ei-fs-title": 18, "ei-fs-input-phone": 16, "sasv-text-xs": 12, "sasv-text-sm": 13, "sasv-text-md": 14, "sasv-text-lg": 16 };
-  const resolved = new Set(sizes.map((v) => px[v.match(/--(ei-fs-[a-z0-9-]+|sasv-text-[a-z]+)/)[1]]));
+  // The fractional part of a figure is 80% of its own integer part (a relative size, not a ladder step), so it is excluded from the ladder.
+  const ladder = sizes.filter((v) => !v.includes("--ei-fs-frac"));
+  const resolved = new Set(ladder.map((v) => px[v.match(/--(ei-fs-[a-z0-9-]+|sasv-text-[a-z]+)/)[1]]));
   assert.deepEqual([...resolved].sort((a, b) => a - b), [11, 12, 13, 14, 16, 18], "the whole page resolves to a six-step ladder (no 20px+ text)");
   const root = style.slice(style.indexOf("Executive Intelligence typography scale"));
   for (const t of ["--ei-fs-2xs", "--ei-fs-xs", "--ei-fs-sm", "--ei-fs-md", "--ei-fs-lg", "--ei-fs-title", "--ei-fs-input-phone"]) assert.match(root, new RegExp(`${t}:`));

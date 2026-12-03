@@ -28,7 +28,9 @@ test("shell static: tokens only, existing icon registry, distinctive primary-act
   assert.doesNotMatch(css, /rgba?\(|hsla?\(/, "no literal colour functions in the shell CSS");
   assert.doesNotMatch(css.replace(/var\([^)]*\)/g, ""), /#[0-9a-fA-F]{3,8}\b/, "no literal hex outside var() fallbacks");
   const js = read("public/shared/js/executive-mis-dashboard.js");
-  assert.match(js, /iconHtml\(LENS_ICONS\[tab\.id\]/);
+  assert.match(js, /lensIconHtml\(tab\.id/);
+  assert.match(js, /iconHtml\(LENS_ICONS\[id\] \|\| "layout-grid"/, "every lens except Finance keeps its registry glyph");
+  assert.match(js, /const iconInr = /, "Finance uses the inline INR glyph (the shared registry is untouched)");
   const model = read("public/shared/js/executive-intelligence-model.js");
   for (const id of ["overview", "finance", "sales", "inventory", "finished-goods", "production", "alerts"]) assert.match(model, new RegExp(`LENS_ICONS = [^;]*"?${id}"?:`));
 });
@@ -39,7 +41,7 @@ test("shell desktop (1440): primary rail in LENSES order with icons, selected st
   assert.deepEqual(await page.$$eval("#detailTabs .pill", (e) => e.map((x) => x.querySelector(".ei-rail-lb").textContent)), LENS_ORDER);
   assert.equal(await page.$$eval("#detailTabs .pill svg.sasv-icon", (e) => e.length), 7, "one registry icon per lens");
   assert.equal(await page.getAttribute("#detailTabs .pill.active", "aria-current"), "page");
-  assert.equal(await page.$eval("#lensRail", (e) => Math.round(e.getBoundingClientRect().width)), 232);
+  assert.equal(await page.$eval("#lensRail", (e) => Math.round(e.getBoundingClientRect().width)), 104);
   assert.equal(await page.$eval("#lensSelWrap", (e) => getComputedStyle(e).display), "none", "no phone selector on desktop");
   assert.equal(await page.$eval("#lensRailToggle", (e) => getComputedStyle(e).display), "none");
   const bg = await page.$eval("#lensRail", (e) => getComputedStyle(e).backgroundColor);
@@ -80,7 +82,7 @@ test("shell breakpoints: <700 selector, 700-1099 icon rail, >=1100 full rail", {
     const st = await page.evaluate(() => ({ rail: getComputedStyle(document.getElementById("lensRail")).display, sel: getComputedStyle(document.getElementById("lensSelWrap")).display, w: Math.round(document.getElementById("lensRail").getBoundingClientRect().width), lb: getComputedStyle(document.querySelector("#detailTabs .ei-rail-lb")).display, over: document.documentElement.scrollWidth > document.documentElement.clientWidth }));
     if (kind === "sel") assert.deepEqual([st.rail, st.sel], ["none", "block"], `${w}px`);
     if (kind === "icon") { assert.equal(st.rail, "block"); assert.equal(st.sel, "none"); assert.equal(st.w, 52); assert.equal(st.lb, "none"); }
-    if (kind === "full") { assert.equal(st.w, 232); assert.notEqual(st.lb, "none"); }
+    if (kind === "full") { assert.equal(st.w, 104); assert.notEqual(st.lb, "none"); }
     assert.equal(st.over, false, `${w}px has no horizontal scroll`);
     await context.close();
   }
