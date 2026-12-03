@@ -30,3 +30,10 @@ Governance suites were not part of this package's change surface (the three clie
 - `public/shared/executive-mis-dashboard.html` `b1ababf67b6a3895b2cff31c6c9d6e681392c791`
 - `public/shared/js/executive-mis-dashboard.js` `29fb973f28e40dd684bca62ab72c775607962c71`
 - `public/shared/js/executive-intelligence-model.js` `09ccce0d07ebe134a0ffd657392effc96369572b`
+
+## Independent integration — 3 December 2026
+Reviewed original head 6cb83bc63f02f16c08960426b17ce5a09b3e298f, all three original blobs matched. Service worker unchanged; EI scripts are cache-first, so advance dashboard to ei-r8-shell-2 and model to ei-r8=10. Five existing cache assertions updated, including previous-release cache entries in the PWA test. Exact branch-only WP10 pins registered with committed/working equality unchanged. Final blobs (supersede earlier receipt):
+- public/shared/executive-mis-dashboard.html 3c05faafcc0a1e8cb4f596f0ddfa016f45f5416b
+- public/shared/js/executive-mis-dashboard.js c5f8251e7c30f9f8eb4953595fa5b8bb8df5a1ed
+- public/shared/js/executive-intelligence-model.js 09ccce0d07ebe134a0ffd657392effc96369572b
+Hosted regression and WP10 checks required on this integration commit before merge. No authenticated browser or production deployment verified by reviewer yet.
