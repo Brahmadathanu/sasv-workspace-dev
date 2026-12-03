@@ -283,8 +283,9 @@ test("Facility reconciliation: scope classification, review counts, unresolved g
     assert.match(await text(page, "#salesFac"), /Facility sales and product sales are different measures/); assert.match(await text(page, "#salesFac"), /no difference between them is derived here/);
     assert.match(await text(page, "#salesView .ei-basis"), /Classification assignment and approval are not available on this page/);
     assert.equal(await page.$$eval("#salesFac button, #salesFac input[type=checkbox]", (e) => e.length), 0, "no classification admin affordance");
-    await fopen(page); await page.selectOption("#salesFacMonths", "12"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_facility_sales_scope").at(-1).args.p_months === 12);
-    await fopen(page); await page.fill("#salesAnchor", "2026-11-10"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_facility_sales_scope").at(-1).args.p_anchor === "2026-11-10");
+    await page.selectOption("#salesFacMonths", "12"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_facility_sales_scope").at(-1).args.p_months === 12);
+    assert.equal(await page.$("#salesFilterToggle"), null, "Data Health has no filter drawer (its only date-dependent scope is the as-of pill)");
+    await page.fill("#salesAnchor", "2026-11-10"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_facility_sales_scope").at(-1).args.p_anchor === "2026-11-10");
     assert.deepEqual(await lastArgs(page, "ei_facility_sales_scope"), { p_anchor: "2026-11-10", p_months: 12 });
     assert.equal(await page.$("#salesHier-category"), null, "the facility contract takes no hierarchy filter");
     assert.equal((await calls(page, "sales_item_scope_review")).length + (await calls(page, "sales_item_scope_approve")).length, 0, "no classification reader or writer is called");
@@ -304,12 +305,12 @@ test("Facility reconciliation: not-installed / denied / error / no-data / unreco
   await salesView(page, "facility"); await page.waitForSelector("#salesFac .ei-table");
   for (const [resp, re] of states) {
     await page.evaluate((r) => { window.__mis.handlers.ei_facility_sales_scope = () => r; }, resp);
-    await fopen(page); await page.selectOption("#salesFacMonths", String(2 + states.indexOf(states.find((s) => s[0] === resp))));
+    await page.selectOption("#salesFacMonths", String(2 + states.indexOf(states.find((s) => s[0] === resp))));
     await page.waitForFunction((r) => new RegExp(r).test(document.getElementById("salesFac").textContent), re.source);
     assert.equal(await page.$("#salesFac .ei-table"), null, "no figures in place of a failed contract");
   }
   await page.evaluate(() => { window.__mis.handlers.ei_facility_sales_scope = () => ({ data: { anchor: "2026-11-25", start_date: "2026-11-01", latest_raw_date: "2026-11-25", facility: { recorded_rows: 5, missing_amount_rows: 0, source_reported_amount: 9, billed_value: 9, godown_unresolved_rows: 0 }, rows: [{ scope: "SASV_CANONICAL_PRODUCT", recorded_rows: 5, missing_amount_rows: 0, source_reported_amount: 9, billed_value: 9, godown_unresolved_rows: 0 }] }, error: null }); });
-  await fopen(page); await page.selectOption("#salesFacMonths", "9"); await page.waitForSelector("#salesFac .ei-table");
+  await page.selectOption("#salesFacMonths", "9"); await page.waitForSelector("#salesFac .ei-table");
   assert.match(await text(page, "#salesFac"), /No rows in the unclassified or conflict scopes for this period/);
   await page.context().close();
 });

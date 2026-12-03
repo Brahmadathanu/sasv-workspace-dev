@@ -70,13 +70,13 @@ test("Products: server filters, sort and pagination; one scope; the whole-busine
   await page.click("#prdWbBtn"); await page.waitForSelector("#prdWbBody .ei-metric");
   assert.equal(await sums(), 1);
   await page.click("#eiRecOverlay [data-rec-close]");
-  await page.click("#salesFilterToggle"); await page.selectOption("#salesRegion", "1"); await page.selectOption("#salesHier-category", "1"); await page.check("#salesActive");
-  await page.fill("#salesAnchor", "2026-11-20"); await page.dispatchEvent("#salesAnchor", "change"); await page.click("#salesFilterDone");
+  await page.fill("#salesAnchor", "2026-11-20"); await page.dispatchEvent("#salesAnchor", "change");
+  await page.click("#salesFilterToggle"); await page.selectOption("#salesRegion", "1"); await page.selectOption("#salesHier-category", "1"); await page.check("#salesActive"); await page.click("#salesFilterDone");
   await page.waitForFunction(() => { const a = window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_group === "product" && c.args.p_limit === 50).at(-1)?.args; return a && a.p_filters.selling_region === 1 && a.p_filters.category === 1 && a.p_filters.active_only === true && a.p_to === "2026-11-20"; });
   const scope = (await terrArgs()).filter((a) => a.p_group === "all").at(-1);
   assert.deepEqual([scope.p_filters, scope.p_to], [(await lastProduct()).p_filters, "2026-11-20"], "KPIs and register share one scope");
   assert.equal(await sums(), 1, "the whole-business position is not refetched by a filter");
-  assert.match(await page.textContent("#salesScope"), /As of .*20 Nov 2026/);
+  assert.equal(await page.inputValue("#salesAnchor"), "2026-11-20");
   await page.click("#salesSortBtn"); await page.check('input[name="salesSort"][value="value_asc"]');
   await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_group === "product").at(-1).args.p_sort === "value_asc");
   assert.deepEqual((await page.$$eval('input[name="salesSort"]', (i) => i.map((x) => x.value))), ["value_desc", "value_asc", "name"]);

@@ -107,7 +107,7 @@ test("presentation CSS: token-sized fraction, tabular non-wrapping figures, alig
   // every Sales view that shows an as-of / period scope renders it through the shared control row
   const scope = js.slice(js.indexOf("function renderSalesScope"), js.indexOf("function renderSalesNotice"));
   assert.equal((scope.match(/class="sx-ctls"/g) || []).length + (scope.match(/class="sx-ctls" data-n/g) || []).length >= 1, true);
-  assert.match(scope, /sx-ctl sx-ctl-asof/);
+  assert.match(js, /sx-ctl sx-ctl-asof/); assert.ok((scope.match(/asOfPill\(/g) || []).length >= 4, "every dated view renders the one shared as-of pill");
 });
 
 test("column semantics come from the header, never from the data: numeric measures right, descriptors and identifiers left, dates and status centre", () => {

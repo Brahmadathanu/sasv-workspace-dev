@@ -3259,6 +3259,18 @@
       :is(.ei-table, .finance-table, .inventory-table, .fg-table, .sales-table) :is(th, td).col-ctr { text-align: center; }
       :is(.ei-table, .finance-table, .inventory-table, .fg-table, .sales-table) td.col-ctr .ei-badge { margin-inline: auto; }
       .ei-detail-table .ei-det-cell { text-align: center; }
+
+      /* ---- scope and territory closure: editable date pill in every dated view, wider bounded drawer ---- */
+      .sx-ctl-lab { display: flex; align-items: center; flex: 1 1 auto; gap: 12px; min-width: 0; cursor: pointer; }
+      .sx-ctl-lab .sx-ctl-l { flex: none; }
+      .sx-ctl-lab input { flex: 1 1 auto; min-width: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: var(--sasv-fw-medium, 500); text-align: right; cursor: pointer; }
+      .sx-ctl-lab input:disabled { cursor: not-allowed; opacity: 0.6; }
+      .sx-ctls .sx-ctl-asof { gap: 8px; }
+      .sx-ctl-latest { flex: none; min-height: 24px; padding: 0 8px; border: 1px solid var(--mis-info-border); border-radius: var(--sasv-radius-pill, 999px); background: var(--mis-surface); color: var(--mis-info); font: inherit; font-size: var(--ei-fs-xs); font-weight: var(--sasv-fw-semibold); cursor: pointer; }
+      .sx-ctl-latest:hover { background: var(--mis-accent-soft); }
+      .sx-ctl-latest:focus-visible { outline: 2px solid var(--mis-accent); outline-offset: 1px; }
+      .ei-field-note { margin: 6px 0 0; color: var(--mis-text-secondary); font-size: var(--ei-fs-xs); }
+      @media (min-width: 641px) { #salesFilterFields { width: min(680px, calc(100vw - 150px)); } }
     </style>
   </head>
   <body>

@@ -897,7 +897,7 @@ export function assignedOptions(dims, sel, key) {
   if (key === "area") return sel.district ? list("areas").filter((r) => sameId(r.district_id, sel.district)) : [];
   return [];
 }
-export const ASSIGNED_LABELS = Object.freeze({ region: "Region", assigned_godown: "Godown (assigned)", state: "State / UT", district: "District", area: "Area", debtor_type: "Debtor type" });
+export const ASSIGNED_LABELS = Object.freeze({ region: "Assigned region", assigned_godown: "Assigned godown", state: "State / UT", district: "District", area: "Area", debtor_type: "Debtor type" });
 export function reconcileAssigned(dims, sel, changedKey = null) {
   const next = { ...emptyAssigned(), ...sel };
   const cleared = [];
