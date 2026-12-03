@@ -116,8 +116,8 @@ for (const engine of ["chromium", "webkit"]) {
             }
           ` });
           const selectLens = async (lens) => {
-            const select = page.locator("#detailTabSelect");
-            if (await select.isVisible()) await select.selectOption(lens);
+            const sel = page.locator("#lensSelBtn");
+            if (await sel.isVisible()) { await sel.click(); await page.locator(`#lensSheetList [data-lens="${lens}"]`).click(); }
             else await page.locator(`#detailTabs [data-tab="${lens}"]`).click();
           };
           const capture = async (locator, name) => {
@@ -141,7 +141,11 @@ for (const engine of ["chromium", "webkit"]) {
               assert.equal(await lc.locator("path, linearGradient").count(), 0, "no area fill");
               const labels = await lc.locator(".lc-xl").count();
               if (width <= 430) assert.ok(labels < 12, "dense axes show fewer labels");
-              if (width === 1440) assert.equal(labels, 12, "wide charts show each month");
+              // R8 shell: at 1440 the lens content sits beside the 232px primary rail, so the Overview card can be narrower than before; the label rule
+              // (36px per label) is asserted against the chart actually drawn, not against the viewport.
+              const plotW = await lc.locator("svg").first().evaluate((e) => e.getBoundingClientRect().width);
+              if (width === 1440 && plotW >= 12 * 40) assert.equal(labels, 12, "wide charts show each month");
+              else if (width === 1440) assert.ok(labels >= 6 && labels <= 12, `narrower card shows thinned labels (${labels} at ${Math.round(plotW)}px)`);
               await capture(lc, lens);
               await lc.locator("summary").click();
               const values = lc.locator(".ei-trend-values li");
@@ -159,7 +163,9 @@ for (const engine of ["chromium", "webkit"]) {
             assert.equal(await chart.locator(".ei-trend-stats li").count(), 3);
             const visible = await chart.locator(".ei-col-label span:visible").count();
             if (width <= 430) assert.ok(visible < 12, "dense axes show fewer labels");
-            if (width === 1440) assert.equal(visible, 12, "wide charts show each month");
+            const trendW = await chart.locator("svg").first().evaluate((e) => e.getBoundingClientRect().width); // beside the R8 primary rail the card can be narrower
+            if (width === 1440 && trendW >= 12 * 40) assert.equal(visible, 12, "wide charts show each month");
+            else if (width === 1440) assert.ok(visible >= 6 && visible <= 12, `narrower card shows thinned labels (${visible} at ${Math.round(trendW)}px)`);
             await capture(chart, lens);
             await chart.locator("summary").click();
             const values = chart.locator(".ei-trend-values li");

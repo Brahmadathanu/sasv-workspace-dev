@@ -1,0 +1,98 @@
+// DISPOSABLE shell + Products prototype. Injects synthetic markup into the real fixture page (real theme/CSS/icons). Not application code.
+import path from "node:path";
+import { createRequire } from "node:module";
+const R="/home/user/sasv-workspace-dev/scripts/mis-c1/mis-harness.mjs";
+const { openDashboard, startServer, salesView } = await import(R);
+const { chromium } = createRequire(R)("playwright");
+const out=process.argv[2];
+const LENS=[["overview","Overview","layout-grid"],["finance","Finance","calculator"],["sales","Sales Performance","chart"],["inventory","Materials Inventory","package"],["finished-goods","Finished Goods","layers"],["production","Production Performance","factory"],["alerts","Management Alerts","alert-triangle"]];
+const P=[["Product A",18.4,12.1],["Product B",14.2,11.8],["Product C",11.0,11.7],["Product D",9.3,7.4],["Product E",6.1,6.2],["Product F",4.8,2.9],["Product G",3.9,4.4],["Product H",2.2,null],["Product I",1.7,1.1],["Product J",1.2,1.46]];
+const TOT=P.reduce((s,x)=>s+x[1],0);
+const g=(r)=>r[2]==null?null:(r[1]-r[2])/r[2]*100; const gs=(r)=>g(r)==null?"Not comparable":(g(r)>=0?"+":"-")+Math.abs(g(r)).toFixed(1)+"%";
+const lk=(v)=>"₹"+v.toFixed(2)+" L";
+const info=(t)=>`<button class="kpi-info-btn" type="button" aria-label="Show details for ${t}" style="position:static;transform:none;margin:0 0 0 4px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button>`;
+const K={sales:[["Sales value","₹1,13.25 L","MTD, 1–31 May 2026"],["Purchasing customers","1,284","Distinct, server count"],["Billed packages","1,08,098","Actual packages 1,16,179"],["Avg selling value","₹97.4 / pkg","Net billed packages > 0"]],
+ growth:[["Sales value","₹1,13.25 L","1–31 May 2026"],["Change vs last year","+₹9.84 L","+9.5% · vs 1–31 May 2025"],["Growing · Declining","6 · 3","Not comparable 1"],["Largest gain","Product D","+₹1.90 L"]],
+ portfolio:[["Top 5 products","59.9%","Share of sales value"],["Largest product","Product A","25.3% of sales"],["Larger share, growing","3","Share ≥ 2%, growth ≥ 0%"],["Smaller share, declining","2","Below both settings"]]};
+const C={sales:["Product","Sales value","Contribution","Billed pkgs","Actual pkgs","Avg value / pkg","Customers"],growth:["Product","Sales value","Last year","Change","Growth","Status"],portfolio:["Product","Sales value","Contribution","Running total","Growth","Group"]};
+const grp=(r)=>{const sh=r[1]/TOT*100,gg=g(r);return gg==null?"Not comparable":(sh>=2?"Larger share":"Smaller share")+", "+(gg>=0?"growing":"declining")};
+const cell=(m,r,i)=>{const sh=(r[1]/TOT*100).toFixed(1)+"%";const cum=(P.slice(0,i+1).reduce((s,x)=>s+x[1],0)/TOT*100).toFixed(1)+"%";const d=r[2]==null?null:r[1]-r[2];
+ if(m==="sales")return[r[0],lk(r[1]),sh,String(120000-i*9000),String(128000-i*9500),"₹"+(90+i*3),String(300-i*20)];
+ if(m==="growth")return[r[0],lk(r[1]),r[2]==null?"Not recorded":lk(r[2]),d==null?"Not comparable":(d>=0?"+":"−")+"₹"+Math.abs(d).toFixed(2)+" L",gs(r),g(r)==null?"Not comparable":g(r)>0?"Growing":"Declining"];
+ return[r[0],lk(r[1]),sh,cum,gs(r),grp(r)];};
+const mkBar=(l,v,mx,u="")=>`<div style="display:flex;align-items:center;gap:6px;margin:3px 0;font-size:12px"><span style="width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${l}</span><span style="flex:1;background:var(--sasv-surface-soft);height:8px;border-radius:4px"><i style="display:block;height:8px;border-radius:4px;background:var(--mis-accent);width:${(v/mx*100).toFixed(0)}%"></i></span><span style="width:46px;text-align:right">${v.toFixed(1)}${u}</span></div>`;
+const panel=(t,b)=>`<section class="sd-panel" style="margin-bottom:8px"><header class="sd-panel-head"><h3 class="sd-panel-title">${t}</h3>${info(t)}</header><div class="sd-panel-body">${b}</div></section>`;
+function products(m,cw){
+ const phone=cw<560, wide=cw>=1080;
+ const modes=[["sales","Sales"],["growth","Growth"],["portfolio","Portfolio"]];
+ const seg=`<div class="sx-seg" role="tablist" aria-label="Products analysis" style="display:inline-flex;${phone?"display:flex;width:100%":""}">${modes.map(([k,l])=>`<button class="sx-tab ${k===m?"active":""}" role="tab" style="${phone?"flex:1":"min-width:84px"}">${l}</button>`).join("")}</div>`;
+ const chips=`<span class="sx-chip sx-chip-info">As of <b>31 May 2026</b></span><span class="sx-chip sx-chip-info">Period <b>Month to date</b></span>${m!=="sales"?`<span class="sx-chip sx-chip-info">Compare <b>Last year</b></span>`:""}<span class="sx-chip">Selling region: North ×</span>`;
+ const kp=`<div class="ei-metrics" style="margin:0 0 8px;${phone?"grid-template-columns:1fr 1fr":""}">${K[m].map(([a,b,c])=>`<div class="ei-metric" style="${phone?"padding:6px 8px":""}"><div class="ei-metric-label">${a}${info(a)}</div><div class="ei-metric-value" style="${phone?"font-size:15px":""}">${b}</div><div class="ei-metric-sub">${c}</div></div>`).join("")}</div>`;
+ const cols=C[m].filter((c,i)=>!(cw<900&&m==="sales"&&i>4));
+ const nC=cols.length;
+ const reg=phone?`<ul class="ei-rc-list">${P.slice(0,5).map((r,i)=>{const v=cell(m,r,i);return `<li class="ei-rc"><div class="ei-rc-btn"><div class="ei-rc-top"><span class="ei-rc-title">${v[0]}</span><span class="ei-rc-measure"><b>${v[1]}</b><i>Sales value</i></span></div><div class="ei-rc-meta"><span class="ei-rc-chip"><i>${C[m][2]}</i> ${v[2]}</span><span class="ei-rc-chip"><i>${C[m][3]}</i> ${v[3]}</span></div></div></li>`}).join("")}</ul>`
+ :`<div class="sales-table-shell" style="height:auto;max-height:none"><table class="sales-table ei-detail-table" style="table-layout:fixed;width:100%"><thead><tr>${cols.map((c,i)=>`<th class="${i?"num":""}" scope="col">${c}</th>`).join("")}<th></th></tr></thead><tbody>${P.map((r,i)=>`<tr>${cell(m,r,i).slice(0,nC).map((c,j)=>`<td class="${j?"num":""}" style="white-space:normal;overflow-wrap:anywhere">${c}</td>`).join("")}<td class="ei-det-cell"><button type="button" class="sx-detail-btn">Details<span aria-hidden="true"> &rsaquo;</span></button></td></tr>`).join("")}</tbody></table></div>`;
+ const tools=`<div class="ei-toolbar" style="display:flex;gap:8px;margin:0 0 8px;align-items:center"><div class="ei-searchbox" style="flex:1"><input placeholder="Search product" aria-label="Search product" style="width:100%"></div><button class="ei-ctl" style="height:34px;padding:0 10px">Export</button></div>`;
+ const side={sales:panel("Leading products",P.slice(0,5).map(r=>mkBar(r[0],r[1],18.4)).join(""))+panel("Not in this view",`<p class="ei-note" style="margin:0">Products sold and SKUs sold are in Details and the register footer.</p>`),
+  growth:panel("Largest gains",P.filter(r=>g(r)>0).sort((a,b)=>(b[1]-b[2])-(a[1]-a[2])).slice(0,4).map(r=>mkBar(r[0],r[1]-r[2],4)).join(""))+panel("Largest declines",P.filter(r=>g(r)<0).sort((a,b)=>(a[1]-a[2])-(b[1]-b[2])).slice(0,3).map(r=>mkBar(r[0],r[2]-r[1],4)).join("")),
+  portfolio:panel("Growth and share",`<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12px">${[["Larger share, growing","3"],["Larger share, declining","3"],["Smaller share, growing","2"],["Smaller share, declining","1"]].map(([a,b])=>`<div style="border:1px solid var(--sasv-border);border-radius:8px;padding:6px"><b style="font-weight:500">${b}</b><br><small style="color:var(--mis-muted)">${a}</small></div>`).join("")}</div><p class="ei-note">Not comparable 1</p>`)+panel("Top products",P.slice(0,5).map(r=>mkBar(r[0],r[1]/TOT*100,26,"%")).join(""))};
+ const sd=wide?`<aside style="width:290px;flex:none">${side[m]}</aside>`:`<details class="ei-basis" style="margin-top:8px"><summary>${m==="sales"?"Leading products":m==="growth"?"Largest gains and declines":"Growth and share"}</summary>${side[m]}</details>`;
+ const bn=`<div style="font:600 11px Inter;color:#9a3412;background:#fff7ed;border:1px dashed #c2410c;border-radius:6px;padding:3px 8px;margin-bottom:8px">SYNTHETIC PROTOTYPE · illustrative, not reconciled · not live data</div>`;
+ return `<div style="padding:6px">${bn}<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">${seg}<span style="display:flex;gap:6px;flex-wrap:wrap">${chips}</span></div>${kp}${tools}<div style="display:flex;gap:12px;align-items:flex-start"><div style="flex:1;min-width:0">${reg}${wide?"":sd}</div>${wide?sd:""}</div></div>`;
+}
+const navCss=`
+.pn{background:var(--sasv-surface);border:1px solid var(--sasv-border);border-radius:var(--sasv-radius-md,8px);padding:6px;display:flex;flex-direction:column;gap:2px;box-sizing:border-box}
+.pn button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;min-height:36px;padding:6px 10px;border-radius:var(--sasv-radius-sm,6px);color:var(--sasv-text-muted);font:500 var(--sasv-text-sm,13px) Inter,sans-serif;cursor:pointer;border:1px solid transparent;white-space:nowrap}
+.pn button:hover:not(.on){background:var(--sasv-action-primary-soft,var(--sasv-selection-soft));color:var(--sasv-text)}
+.pn button.on{background:var(--sasv-selection-soft);color:var(--sasv-action-primary-active);border-color:var(--sasv-border);font-weight:600}
+.pn button:focus-visible{outline:3px solid var(--sasv-focus-ring);outline-offset:2px}
+.pn svg{flex:none}.pn.mini{width:52px}.pn.mini button{justify-content:center;padding:6px}.pn.mini .lb{display:none}
+.pn-cap{font:600 10px Inter;letter-spacing:.08em;color:var(--mis-muted);padding:4px 10px 6px;text-transform:uppercase}
+.sheet{position:fixed;left:8px;right:8px;bottom:8px;background:var(--sasv-surface);border:1px solid var(--sasv-border);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:8px;z-index:50}
+.sheet button{min-height:44px;width:100%}
+.scrim{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:40}`;
+async function shell(page,{lens,mode,w,state,content}){
+ await page.evaluate(async([LENS,navCss,lens,w,state])=>{
+  const {iconHtml}=await import(new URL("js/ui-icons.js",location.href).href);
+  const st=document.createElement("style");st.textContent=navCss;document.head.appendChild(st);
+  const tabs=document.querySelector(".tabs-card"); tabs.style.display="none";
+  const sec=document.querySelector(".detail-section");
+  const btn=(l)=>`<button type="button" class="${l[0]===lens?"on":""}" aria-label="${l[1]}" ${l[0]===lens?'aria-current="page"':""} title="${l[1]}">${iconHtml(l[2],18)}<span class="lb">${l[1]}</span></button>`;
+  const rail=(mini)=>`<nav class="pn ${mini?"mini":""}" aria-label="Executive Intelligence lenses" style="${mini?"":"width:216px"}">${LENS.map(btn).join("")}</nav>`;
+  const cur=LENS.find(l=>l[0]===lens);
+  const host=document.createElement("div"); host.style.cssText="display:flex;gap:12px;align-items:flex-start;margin-top:8px;min-height:0";
+  sec.parentNode.insertBefore(host,sec);
+  const main=document.createElement("div"); main.style.cssText="flex:1;min-width:0"; main.appendChild(sec); sec.style.marginTop="0";
+  if(w>=1100){host.innerHTML=rail(false);}
+  else if(w>=700){host.innerHTML=rail(true);}
+  else{ // phone: closed selector in the tabs position
+    const sel=document.createElement("div"); sel.style.cssText="margin-bottom:6px";
+    sel.innerHTML=`<button type="button" class="pn" aria-haspopup="listbox" aria-expanded="${state==="open"}" style="all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:6px 12px;border:1px solid var(--mis-accent-soft-border,var(--sasv-border));border-radius:8px;background:var(--mis-search-bg,var(--sasv-surface));font:500 14px Inter;color:var(--mis-text)">${iconHtml(cur[2],18)}<span style="flex:1">${cur[1]}</span>${iconHtml("chevron-down",16)}</button>`;
+    host.parentNode.insertBefore(sel,host);
+    if(state==="open"){document.body.insertAdjacentHTML("beforeend",`<div class="scrim"></div><div class="sheet" role="listbox" aria-label="Executive Intelligence lenses"><div class="pn-cap">Lenses</div><div class="pn" style="border:0;padding:0">${LENS.map(btn).join("")}</div></div>`);}
+  }
+  host.appendChild(main);
+  if(w>=700&&w<1100&&state==="open"){document.body.insertAdjacentHTML("beforeend",`<div class="scrim"></div><div class="sheet" style="left:8px;right:auto;top:8px;bottom:8px;width:240px" role="dialog" aria-label="Executive Intelligence lenses"><div class="pn-cap">Executive Intelligence</div><div class="pn" style="border:0;padding:0">${LENS.map(btn).join("")}</div></div>`);}
+ },[LENS,navCss,lens,w,state]);
+}
+const srv=await startServer(); const browser=await chromium.launch();
+const jobs=[ // [w,lens,mode,state,name]
+ [1440,"finance",null,null,"shell-finance-1440"],[1440,"sales","growth",null,"shell-products-growth-1440"],[1440,"sales","sales",null,"shell-products-sales-1440"],[1440,"sales","portfolio",null,"shell-products-portfolio-1440"],
+ [768,"sales","growth",null,"shell-products-growth-768-closed"],[768,"sales","growth","open","shell-products-growth-768-open"],
+ [390,"sales","growth",null,"shell-products-growth-390-closed"],[390,"sales","growth","open","shell-products-growth-390-open"],[320,"sales","growth",null,"shell-products-growth-320-closed"],[390,"finance",null,null,"shell-finance-390"]];
+for(const [w,lens,mode,state,name] of jobs){
+ const {page,context}=await openDashboard(browser,srv.base,{lens:lens==="sales"?"sales":"finance",noWait:true,width:w,height:w<700?800:900});
+ await page.waitForTimeout(800);
+ if(lens==="sales"){await salesView(page,"products"); await page.waitForTimeout(400);
+  const cw= w>=1100? w-216-48 : w>=700? w-52-48 : w-32;
+  await page.evaluate(([h])=>{const v=document.getElementById("salesView"); v.innerHTML=h; v.style.overflow="auto";},[products(mode,cw)]);}
+ else await page.waitForTimeout(600);
+ await shell(page,{lens,mode,w,state});
+ await page.waitForTimeout(300);
+ await page.mouse.move(2,2); await page.waitForTimeout(150);
+ const ov=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth);
+ console.log(name,"hOverflow:",ov);
+ await page.screenshot({path:path.join(out,name+".png")});
+ await context.close();
+}
+await browser.close(); srv.server.close();

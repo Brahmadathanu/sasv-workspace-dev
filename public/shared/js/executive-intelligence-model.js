@@ -1258,3 +1258,142 @@ export function comparisonSeries(rows, { max = 5, total = null } = {}) {
   const ranked = [...dims.values()].sort((a, b) => (b.points[latest] ?? -Infinity) - (a.points[latest] ?? -Infinity) || cmpText(a.name, b.name) || cmpText(a.id, b.id));
   return { months, series: ranked.slice(0, max), dimensionsLoaded: dims.size, rowsLoaded: list.length, partial: total !== null && Number(total) > list.length, latest };
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// R8 shell and Products (presentation rules over ei_sales_territory results; the browser never invents a financial value).
+// ---------------------------------------------------------------------------------------------------------------------
+// Primary lens navigation icons: names from the shared ui-icons registry (24-unit stroke grammar).
+export const LENS_ICONS = Object.freeze({ overview: "layout-grid", finance: "calculator", sales: "chart", inventory: "package", "finished-goods": "layers", production: "factory", alerts: "alert-triangle" });
+
+export const PRD_MODES = Object.freeze([{ value: "sales", label: "Sales", purpose: "What was sold" }, { value: "growth", label: "Growth", purpose: "Change against an earlier period" }, { value: "portfolio", label: "Portfolio", purpose: "Who carries the sales" }]);
+export const PRD_GROUPS = Object.freeze([{ value: "product", label: "Product", plural: "products" }, { value: "sku", label: "SKU", plural: "SKUs" }]);
+export const PRD_CMP = Object.freeze([{ value: "year_ago", label: "Last year" }, { value: "preceding", label: "Previous period" }]);
+// Server sorts exist for value only (ei_sales_territory: value_desc, value_asc, key). Every other order needs the complete filtered set.
+export const PRD_SORTS = Object.freeze([
+  { value: "value_desc", label: "Highest value", complete: false }, { value: "value_asc", label: "Lowest value", complete: false },
+  { value: "name", label: "Name", complete: true },
+  { value: "gain_desc", label: "Largest gain", complete: true, growth: true }, { value: "gain_asc", label: "Largest decline", complete: true, growth: true },
+  { value: "growth_desc", label: "Highest growth %", complete: true, growth: true },
+]);
+export const prdSortsFor = (mode) => PRD_SORTS.filter((s) => mode === "growth" || !s.growth);
+export const prdSortNeedsComplete = (sort) => !!PRD_SORTS.find((s) => s.value === sort)?.complete;
+export const prdSortServer = (sort) => (sort === "value_asc" ? "value_asc" : "value_desc");
+export const prdCmpField = (cmp) => (cmp === "preceding" ? { m: "preceding", g: "preceding_growth_pct", d: "preceding_delta", name: "the previous period", short: "Previous period" } : { m: "year_ago", g: "year_ago_growth_pct", d: "year_ago_delta", name: "last year", short: "Last year" });
+export const PRD_STATUS_LABELS = Object.freeze({ growing: "Growing", declining: "Declining", nochange: "No change", notcomparable: "Not comparable", comparison_only: "No sales this period", unavailable: "Not recorded" });
+const curOf = (r) => (r && r.current && typeof r.current === "object" ? r.current : null);
+// One row's growth status. Comparison-only groups (no current observation) are never read as zero sales.
+export function prdStatus(row, cmp) {
+  const f = prdCmpField(cmp);
+  const c = curOf(row);
+  if (!c) return "comparison_only";
+  if (!hasValue(c.sales_value)) return "unavailable";
+  const b = row[f.m] && typeof row[f.m] === "object" ? row[f.m] : null;
+  if (!b || !hasValue(row[f.g])) return "notcomparable";
+  const g = Number(row[f.g]);
+  return g > 0 ? "growing" : g < 0 ? "declining" : "nochange";
+}
+const isResolved = (r) => r && r.key !== null && r.key !== undefined;
+// Counts and extremes over the COMPLETE filtered set (caller verifies isCompleteSet). Unresolved rows are counted apart, never ranked.
+export function prdCompleteStats(rows, cmp, { growthPct = QUADRANT_DEFAULTS.growthPct, sharePct = QUADRANT_DEFAULTS.sharePct } = {}) {
+  const f = prdCmpField(cmp);
+  const st = { growing: 0, declining: 0, nochange: 0, notcomparable: 0, comparison_only: 0, unavailable: 0 };
+  let active = 0, unresolved = 0, gain = null, decline = null;
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!isResolved(r)) { unresolved++; continue; }
+    const s = prdStatus(r, cmp);
+    st[s]++;
+    if (curOf(r)) active++;
+    const d = hasValue(r[f.d]) ? Number(r[f.d]) : null;
+    if (s !== "comparison_only" && d !== null) {
+      if (d > 0 && (!gain || d > Number(gain[f.d]))) gain = r;
+      if (d < 0 && (!decline || d < Number(decline[f.d]))) decline = r;
+    }
+  }
+  return { statuses: st, active, unresolved, gain, decline, quad: quadrantModel(Array.isArray(rows) ? rows : [], { basis: cmp, growthPct, sharePct }), total: Array.isArray(rows) ? rows.length : 0 };
+}
+export const PRD_GROUP_CELLS = Object.freeze([
+  { key: "lead", label: "Larger share, growing or steady" }, { key: "slow", label: "Larger share, declining" },
+  { key: "emerging", label: "Smaller share, growing or steady" }, { key: "watch", label: "Smaller share, declining" },
+]);
+export function prdRowGroup(row, cmp, { growthPct = QUADRANT_DEFAULTS.growthPct, sharePct = QUADRANT_DEFAULTS.sharePct } = {}) {
+  if (!isResolved(row)) return null;
+  const g = row[prdCmpField(cmp).g];
+  if (!curOf(row) || !hasValue(g) || !hasValue(row.contribution_pct)) return null;
+  const big = Number(row.contribution_pct) >= sharePct, up = Number(g) >= growthPct;
+  return big ? (up ? "lead" : "slow") : up ? "emerging" : "watch";
+}
+// Top N products by value from a pre-search, value-descending request. Unresolved and comparison-only rows are skipped; fewer than N valid
+// rows report the actual number; a missing contribution makes the share unavailable (never zero).
+export function prdTopShare(rows, n = 5) {
+  const valid = (Array.isArray(rows) ? rows : []).filter((r) => isResolved(r) && curOf(r) && hasValue(curOf(r).sales_value));
+  const take = valid.slice(0, n);
+  if (!take.length) return { state: "none", count: 0, share: null, rows: [] };
+  if (take.some((r) => !hasValue(r.contribution_pct))) return { state: "unavailable", count: take.length, share: null, rows: take };
+  return { state: "ok", count: take.length, share: take.reduce((s, r) => s + Number(r.contribution_pct), 0), rows: take };
+}
+// Running total of the server's signed contribution over resolved rows in loaded value-descending order. Null (not shown) when any needed
+// contribution is missing. Callers show it only for the unsearched highest-value order.
+export function prdRunningTotals(rows) {
+  const out = [];
+  let sum = 0;
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!isResolved(r) || !curOf(r)) { out.push(null); continue; }
+    if (!hasValue(r.contribution_pct)) return null;
+    sum += Number(r.contribution_pct);
+    out.push(sum);
+  }
+  return out;
+}
+// Client order over the complete set, for the orders the server cannot sort. Missing values last; unresolved always last; ties by label then key.
+export function prdSortComplete(rows, sort, cmp) {
+  const f = prdCmpField(cmp);
+  const val = { name: (r) => rowText(r), gain_desc: (r) => (curOf(r) && hasValue(r[f.d]) ? Number(r[f.d]) : null), gain_asc: (r) => (curOf(r) && hasValue(r[f.d]) ? Number(r[f.d]) : null), growth_desc: (r) => (curOf(r) && hasValue(r[f.g]) ? Number(r[f.g]) : null) }[sort];
+  if (!val) return Array.isArray(rows) ? rows.slice() : [];
+  const dir = sort === "gain_asc" || sort === "name" ? 1 : -1;
+  return (Array.isArray(rows) ? rows.slice() : []).sort((a, b) => {
+    const ua = !isResolved(a), ub = !isResolved(b);
+    if (ua !== ub) return ua ? 1 : -1;
+    const x = val(a), y = val(b);
+    if (x === null || y === null) { if (x !== y) return x === null ? 1 : -1; } else if (x !== y) return (x < y ? -1 : 1) * dir;
+    return cmpText(rowText(a), rowText(b)) || cmpText(rowKey(a), rowKey(b));
+  });
+}
+
+// ---- presentation helpers (display only; never used for values, sorting or export) -------------------------------------------------------
+// A formatted figure keeps its text exactly; only the fractional part may be drawn smaller by the page (`.ei-frac`).
+export const NUM_TEXT_RE = /^[\s−\-+▲▼]*(?:₹\s?)?[−\-]?\d[\d,]*(?:\.\d+)?(?:\s?%)?(?:\s?[A-Za-z]{1,6}\.?)?$/;
+export const DATE_TEXT_RE = /^(?:\d{1,2} [A-Z][a-z]{2} \d{4}|\d{4}-\d{2}(?:-\d{2})?|\d{1,2}-\d{1,2}-\d{4}|[A-Z][a-z]{2} \d{4})$/;
+export function fractionHtml(escaped) { return String(escaped).replace(/(\d)(\.\d+)/g, '$1<span class="ei-frac">$2</span>'); }
+export function cellKind(text) {
+  const t = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!t) return "empty";
+  if (NUM_TEXT_RE.test(t)) return "num";
+  if (DATE_TEXT_RE.test(t)) return "date";
+  return "text";
+}
+// Column alignment from the kinds of its cells: numeric measures right, dates centre, everything else (names, descriptions, classifications) left.
+// Unavailable-data words ("Not recorded") in a numeric column do not change its alignment.
+export function columnAlign(kinds) {
+  const k = kinds.filter((x) => x !== "empty");
+  if (!k.length) return "text";
+  const share = (t) => k.filter((x) => x === t).length / k.length;
+  if (share("num") >= 0.6) return "num";
+  if (share("date") >= 0.6) return "date";
+  return "text";
+}
+
+// Semantic column alignment. The header (the column definition) decides, never the current rows: a numeric column stays right-aligned when every
+// value is "Not recorded", and a descriptor such as a pack, code or SKU id stays left-aligned however much its text resembles a number.
+// Order of authority: the renderer's explicit `num` class, then this registry, then (only for columns neither names) the first column as a name,
+// and finally content inference (`columnAlign`) as a fallback for genuinely unclassified columns.
+export const COL_TEXT_RE = /^(sku|sku id|id|code|pack|item|name|product|party|group|category|subcategory|subgroup|classification|description|source|scope|partition|window|period|dates?|coverage|eligibility(?: now)?|activity(?: this month)?|check|ledger|region|godown|territory|dimension|assigned .+|selling .+)$/i;
+export const COL_CTR_RE = /^(status|state|severity|month|evidence date|as of|date)$/i;
+export const COL_NUM_RE = /(value|amount|balance|outstanding|bills|stock|quantity|rate|forecast|\bmos\b|packages|units|customers|entries|contribution|growth|change|share|rows|days|findings|\basp\b|vs preceding|vs year ago|last year|previous period|running total|preceding|year-ago|net billed|oldest)/i;
+export function columnSemantic(label) {
+  const t = String(label ?? "").replace(/\s+/g, " ").trim();
+  if (!t) return null;
+  if (COL_CTR_RE.test(t)) return "ctr";
+  if (COL_TEXT_RE.test(t)) return "text";
+  if (COL_NUM_RE.test(t)) return "num";
+  return null;
+}

@@ -53,7 +53,9 @@ test("computed parity: title, subtitle, table header, button and font family equ
   for (const k of ["fontFamily", "fontSize", "fontWeight"]) assert.equal(b[k], pb[k], `button ${k} vs Cost Sheet Review`);
   // R8.2: primary tab = Explorer segmented tab (.tab-btn.active), the owner-selected primary reference (PEC solid-fill tab retired for EI)
   const tab = await mine("#detailTabs .pill.active"), ptab = await reference(context, explorer, ".tab-btn.active");
-  for (const k of ["fontFamily", "fontSize", "fontWeight", "color", "backgroundColor", "borderRadius", "borderColor"]) assert.equal(tab[k], ptab[k], `primary tab ${k} vs Explorer`);
+  // R8 shell: the primary lens navigation is a vertical rail on the primary-active background (owner direction), so the colour pair is intentionally
+  // not the Explorer segmented tab. Type, weight and radius still match it; colours come from the semantic tokens (asserted in sales-shell-products.test.mjs).
+  for (const k of ["fontFamily", "fontSize", "fontWeight", "borderRadius"]) assert.equal(tab[k], ptab[k], `primary tab ${k} vs Explorer`);
   await context.close();
 });
 
@@ -72,7 +74,7 @@ test("module-wide: every visible text element uses Inter and is at least 12px at
         const out = [];
         for (const e of document.querySelectorAll("#tabPanel *, header *, .page-header *")) {
           if (!e.childNodes.length || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
-          if (e.closest(".ei-sr, [hidden], .ei-col-label") || !e.offsetParent) continue;
+          if (e.closest(".ei-sr, [hidden], .ei-col-label, .ei-frac") || !e.offsetParent) continue; // .ei-frac: owner-directed 80% fractional digits; the integer part is still checked
           const cs = getComputedStyle(e);
           if (!/^Inter/.test(cs.fontFamily.replace(/["']/g, ""))) out.push(["family", e.tagName + "." + e.className, cs.fontFamily]);
           if (parseFloat(cs.fontSize) < 12) out.push(["size", e.tagName + "." + e.className, cs.fontSize]);

@@ -259,12 +259,12 @@ test("Canonical controls: filter, then sort, then search — shared glyphs, one 
   assert.equal(await text(page, "#salesFilterToggle .ei-ctl-badge"), "1");
   await page.keyboard.press("Escape"); assert.equal(await page.getAttribute("#salesFilterToggle", "aria-expanded"), "false");
   assert.equal(await page.evaluate(() => document.activeElement.id), "salesFilterToggle");
-  await page.click("#salesFilterToggle"); await page.click("#salesHistResults"); assert.equal(await page.getAttribute("#salesFilterToggle", "aria-expanded"), "false", "outside click closes");
+  await page.click("#salesFilterToggle"); await page.mouse.click(700, 24); /* page header, always outside the popover (an applied-filter chip row moves the popover down) */ assert.equal(await page.getAttribute("#salesFilterToggle", "aria-expanded"), "false", "outside click closes");
   await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   assert.deepEqual(await row(), ["salesFilterToggle", "salesExcSearch", "salesExportBtn"]); assert.equal(await page.$("#salesSortBtn"), null);
   for (const v of ["summary", "health"]) { await salesView(page, v); await page.waitForTimeout(150); assert.deepEqual(await row(), v === "summary" ? [] : ["salesFilterToggle", "salesExportBtn"], v); }
-  await salesView(page, "products"); await page.waitForSelector(".sales-table td");
-  assert.deepEqual(await page.$$eval("#salesView .sales-toolbar > *", (e) => e.map((x) => x.className.split(" ")[0])), ["sales-search-wrap", "ei-ctl"], "Products: search then export (no filter or sort exists for it)");
+  await salesView(page, "products"); await page.waitForSelector("#prdReg tbody tr");
+  assert.deepEqual(await row(), ["salesFilterToggle", "salesSortBtn", "salesPrdSearch", "salesExportBtn"], "Products: filter, sort, search, then export");
   await page.context().close();
 });
 
@@ -289,7 +289,7 @@ test("Summary strips: every metric value is unchanged and the vertical footprint
   const pc = await measure(1280, "production", ".production-summary-grid");
   assert.deepEqual(pc.t.map((x) => x.replace(/^\D+/, "")), ["412", "100", "59", "7", "8", "2,581"], "production counts keep their six values"); assert.ok(pc.h <= 76, `production counts strip ${pc.h}px (was 58px cards in a wrapping grid; 146px at 390)`);
   const pcp = await measure(390, "production", ".production-summary-grid"); assert.ok(pcp.h <= 170, `390 production counts ${pcp.h}px (was 146px)`);
-  const pv = await measure(1280, "production", ".pv-kpi-grid"); assert.equal(pv.t.length, 4); assert.ok(pv.h <= 110, `value strip ${pv.h}`);
+  const pv = await measure(1440, "production", ".pv-kpi-grid"); /* R8 shell: the 232px lens rail narrows the content column, so the four-card value strip is measured at 1440 (same content width as before) */ assert.equal(pv.t.length, 4); assert.ok(pv.h <= 110, `value strip ${pv.h}`);
   assert.match(pv.t[1], /₹32,04,140\.56.*Partial coverage/); assert.match(pv.t[3], /₹25,00,000\.00.*Tally book basis.*Not reconciled to batch log/, "value, status badge and basis text all retained");
   const pvp = await measure(390, "production", ".pv-kpi-grid"); assert.ok(pvp.h <= 304, /* R7: the reference minimum text size is 12px, so the phone strip is 298px; still no taller than the 304px it was before R5 */ `390 value strip ${pvp.h}px (was 304px)`);
   const fin = await measure(390, "finance", "#financeMetrics"); assert.ok(fin.h <= 160, `finance ${fin.h}`); /* R8.18 owner-directed tinted position chips: compact one-line rows on phones (was 140px as a strip) */

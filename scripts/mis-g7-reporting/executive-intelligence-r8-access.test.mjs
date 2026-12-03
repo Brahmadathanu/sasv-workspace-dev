@@ -216,7 +216,7 @@ test("roles: module-only and no-access get the denied state and load nothing", {
     const { page } = await session(t, { caps: preset });
     await page.waitForFunction(() => /permission/.test(document.querySelector("#statusArea").textContent));
     assert.deepEqual(await names(page), ["ei_capabilities"], preset);
-    assert.equal(await page.$eval(".tabs-card", (e) => getComputedStyle(e).display), "none");
+    assert.equal(await page.$eval("#lensRail", (e) => getComputedStyle(e).display), "none");
     assert.equal(await page.$("#kpiGrid"), null);
   }
   const failed = await session(t, { init: () => { window.__mis.capsError = { message: "network" }; } });
@@ -228,7 +228,7 @@ test("roles: KYC-only entry works without Finance or any analytical lens", { ski
   const { page } = await session(t, { caps: "kyc", lens: "finance" });
   await page.getByRole("button", { name: "Open Debtor KYC" }).waitFor();
   assert.deepEqual(await tabs(page), []);
-  assert.equal(await page.$eval(".tabs-card", (e) => getComputedStyle(e).display), "none");
+  assert.equal(await page.$eval("#lensRail", (e) => getComputedStyle(e).display), "none");
   assert.equal(await page.locator("#openDebtorKyc").isVisible(), true);
   assert.deepEqual((await names(page)).filter((n) => EXEC_READS.test(n)), [], "no analytical request is made");
   await page.getByRole("button", { name: "Open Debtor KYC" }).click();
@@ -510,6 +510,6 @@ test("Finance filters: drawer fits and keeps focus behaviour at 320, 390, 768 an
 
 test("shell: no unrelated module or server file is touched by this package", () => {
   const html = fs.readFileSync(new URL("../../public/shared/executive-mis-dashboard.html", import.meta.url), "utf8");
-  assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-intel-1/);
+  assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-shell-1/);
   assert.equal(fs.existsSync(new URL("../../supabase/migrations/20261129104045_ei_r8_access_governance.sql", import.meta.url)), true);
 });

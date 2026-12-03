@@ -185,7 +185,7 @@ test("Finance reporting reads the installed contracts and keeps KYC writes out o
   const js = read("public/shared/js/executive-mis-dashboard.js");
   const names = new Set([...js.matchAll(/["']((?:get_mis|v_mis|v_ei|mv_mis|ei)_[a-z_]+)["']/g)].map((m) => m[1]));
   assert.deepEqual([...names].sort(), [
-    "ei_capabilities", "ei_debtor_lookups", "ei_facility_sales_scope", "ei_finance_classification_breakdown", "ei_management_alerts", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_mtd_product_export", "ei_sales_mtd_product_page", "ei_sales_refresh_status", "ei_sales_territory",
+    "ei_capabilities", "ei_debtor_lookups", "ei_facility_sales_scope", "ei_finance_classification_breakdown", "ei_management_alerts", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_mtd_product_page", "ei_sales_refresh_status", "ei_sales_territory",
     "get_mis_finance_ageing_party_page", "get_mis_finance_ageing_summary", "get_mis_finance_bill_page", "get_mis_finance_party_page", "get_mis_finished_goods_sku_page", "get_mis_inventory_item_page", "get_mis_production_value_summary",
     "mv_mis_executive_summary", "v_ei_sales_mtd_summary", "v_mis_batch_pipeline", "v_mis_finance_tab_summary", "v_mis_financial_position", "v_mis_finished_goods_tab_summary",
     "v_mis_inventory_tab_summary",
@@ -233,8 +233,8 @@ test.after(async () => { await browser?.close(); srv?.server.close(); });
 const open = (o) => openDashboard(browser, srv.base, { lens: "overview", ...o });
 const text = (page, sel) => page.textContent(sel);
 const setSummary = (page, name, patch) => page.evaluate(([n, p]) => { const prev = window.__mis.handlers[n]; window.__mis.handlers[n] = () => ({ data: p, error: null }); return prev; }, [name, patch]);
-const mtd = async (page) => { await salesView(page, "products"); await page.waitForSelector(".sales-table"); };
-const lensTab = async (page, id, ready) => { await page.evaluate((t) => { const sel = document.querySelector("#detailTabSelect"); if (getComputedStyle(sel.closest(".tab-select-wrap")).display !== "none") { sel.value = t; sel.dispatchEvent(new Event("change", { bubbles: true })); } else document.querySelector(`[data-tab="${t}"]`).click(); if (t === "sales") document.querySelector('[data-sales-view="products"]')?.click(); }, id); if (ready) await page.waitForSelector(ready); };
+const mtd = async (page) => { await salesView(page, "products"); await page.waitForSelector("#prdReg tbody tr, #prdReg .ei-rc"); };
+const lensTab = async (page, id, ready) => { await page.evaluate((t) => { const wrap = document.querySelector("#lensSelWrap"); if (wrap && getComputedStyle(wrap).display !== "none") { document.querySelector("#lensSelBtn").click(); document.querySelector(`#lensSheetList [data-lens="${t}"]`).click(); } else document.querySelector(`[data-tab="${t}"]`).click(); if (t === "sales") document.querySelector('[data-sales-view="products"]')?.click(); }, id); if (ready) await page.waitForSelector(ready); };
 
 test("Overview is the default lens: grouped indicators, narrative, real comparisons, bounded requests, no detail-lens traffic", { skip: SK }, async () => {
   const { page, consoleErrors } = await open({ lens: null, noWait: true });
@@ -283,65 +283,78 @@ test("Overview links reach the right lens without adding history entries; hash d
   assert.equal(await f.page.evaluate(() => location.hash), "#overview"); await f.page.context().close();
 });
 
-test("lens selector: wide screens use compact tabs with arrow-key focus; narrow screens use an always-reachable select", { skip: SK }, async () => {
+test("lens navigation: >=1100 primary rail with arrow-key focus; 700-1099 icon rail; phones use an always-reachable selector and sheet", { skip: SK }, async () => {
   const w = await open({ width: 1280 });
-  assert.equal(await w.page.$eval("#detailTabs", (e) => getComputedStyle(e).display !== "none"), true); assert.equal(await w.page.$eval(".tab-select-wrap", (e) => getComputedStyle(e).display), "none");
+  assert.equal(await w.page.$eval("#lensRail", (e) => getComputedStyle(e).display !== "none"), true); assert.equal(await w.page.$eval("#lensSelWrap", (e) => getComputedStyle(e).display), "none");
   assert.equal(await w.page.$eval('[data-tab="overview"]', (e) => e.getAttribute("tabindex")), "0"); assert.equal(await w.page.$eval('[data-tab="finance"]', (e) => e.getAttribute("tabindex")), "-1");
-  await w.page.focus('[data-tab="overview"]'); await w.page.keyboard.press("ArrowRight");
+  await w.page.focus('[data-tab="overview"]'); await w.page.keyboard.press("ArrowDown");
   assert.equal(await w.page.evaluate(() => document.activeElement.dataset.tab), "finance");
   assert.equal(await w.page.getAttribute('[data-tab="overview"]', "aria-selected"), "true", "arrows move focus; Enter/Space selects");
   await w.page.keyboard.press("End"); assert.equal(await w.page.evaluate(() => document.activeElement.dataset.tab), "alerts");
   await w.page.keyboard.press("Enter"); await w.page.waitForSelector(".ei-alerts");
   assert.equal(await w.page.getAttribute("#tabPanel", "role"), "tabpanel"); assert.equal(await w.page.getAttribute("#tabPanel", "aria-labelledby"), "lensTab-alerts");
   await w.page.context().close();
-  for (const width of [375, 768]) {
-    const n = await open({ width });
-    assert.equal(await n.page.$eval("#detailTabs", (e) => getComputedStyle(e).display), "none", `${width}: pills hidden`);
-    const r = await n.page.$eval("#detailTabSelect", (e) => { const b = e.getBoundingClientRect(); return { w: b.width, h: b.height, v: getComputedStyle(e.closest(".tab-select-wrap")).display }; });
-    assert.ok(r.v !== "none" && r.h >= 38 && r.w >= width - 40, `${width}: select ${JSON.stringify(r)}`);
-    assert.deepEqual(await n.page.$$eval("#detailTabSelect option", (o) => o.map((x) => x.textContent)), LENSES.map((l) => l.label));
-    await n.page.selectOption("#detailTabSelect", "sales"); await n.page.waitForSelector("#salesTabs", { state: "attached" });
-    assert.equal(await n.page.evaluate(() => location.hash), "#sales/summary");
-    await n.page.context().close();
-  }
+  const t = await open({ width: 768 });
+  assert.equal(await t.page.$eval("#lensRail", (e) => Math.round(e.getBoundingClientRect().width)), 52, "768: icon rail");
+  await t.page.context().close();
+  const n = await open({ width: 375 });
+  assert.equal(await n.page.$eval("#lensRail", (e) => getComputedStyle(e).display), "none", "375: no rail");
+  const r = await n.page.$eval("#lensSelBtn", (e) => { const b = e.getBoundingClientRect(); return { w: b.width, h: b.height }; });
+  assert.ok(r.h >= 38 && r.w >= 375 - 40, `375: selector ${JSON.stringify(r)}`);
+  await n.page.click("#lensSelBtn");
+  assert.deepEqual(await n.page.$$eval("#lensSheetList [role=option]", (o) => o.map((x) => x.textContent.trim())), LENSES.map((l) => l.label));
+  await n.page.click('#lensSheetList [data-lens="sales"]'); await n.page.waitForSelector("#salesTabs, #salesNavBtn", { state: "attached" });
+  assert.equal(await n.page.evaluate(() => location.hash), "#sales/summary");
+  await n.page.context().close();
 });
 
-test("Sales Performance / Month to date (executive): latest day vs month to date, actual vs billed units, both denominators labelled, missing is never zero", { skip: SK }, async () => {
+test("Sales Performance / Products whole-business position (executive): on demand, latest day vs month to date, actual vs billed units, both denominators labelled, missing is never zero", { skip: SK }, async () => {
   const { page } = await open({ lens: "sales" });
-  await mtd(page); await page.waitForSelector("#salesPos .ei-metric");
-  const cards = await page.$$eval("#salesPos .ei-metric", (m) => m.map((x) => [x.querySelector(".ei-metric-label").textContent, x.querySelector(".ei-metric-value").textContent, x.querySelector(".ei-metric-sub")?.textContent || ""]));
-  assert.deepEqual(cards.map((c) => c.slice(0, 2)), [["Latest day: billed sales value", "₹3,96,645.05"], ["Month to date: billed sales value", "₹1,13,24,986.78"], ["Average per sales day", "₹5,39,285.08"], ["Products sold", "409"]]);
+  await mtd(page);
+  assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 0, "not requested until the panel is opened");
+  await page.click("#prdWbBtn"); await page.waitForSelector("#prdWbBody .ei-metric");
+  const cards = await page.$$eval("#prdWbBody .ei-metric", (m) => m.map((x) => [x.querySelector(".ei-metric-label").textContent, x.querySelector(".ei-metric-value").textContent, x.querySelector(".ei-metric-sub")?.textContent || ""]));
+  assert.deepEqual(cards.map((c) => c.slice(0, 2)), [["Latest sales day", "₹3,96,645.05"], ["Month to date", "₹1,13,24,986.78"], ["Average per sales day", "₹5,39,285.08"], ["Products sold", "409"]]);
   assert.equal(cards[0][2], "Actual units 4,019 · Billed units 3,710"); assert.equal(cards[1][2], "Actual units 1,16,179 · Billed units 1,08,098"); assert.equal(cards[3][2], "SKUs sold 518");
-  assert.match(await text(page, ".ei-asof-row"), /Latest mapped sales day 31 May 2026/); assert.match(await text(page, ".ei-asof-row"), /Month to date 01 May 2026 to 31 May 2026/);
+  assert.match(await text(page, "#prdWbBody .ei-asof-row"), /Latest mapped sales day 31 May 2026/); assert.match(await text(page, "#prdWbBody .ei-asof-row"), /Month to date 01 May 2026 to 31 May 2026/);
   assert.match(cards[2][2], /over 21 sales days in the month/);
-  await page.click(".sales-scope-note .ei-basis > summary");
-  const basis = await text(page, ".sales-scope-note .ei-basis");
-  assert.match(basis, /does not use today's date/); assert.match(basis, /returns reduce it/); assert.match(basis, /each product's average divides by the days that product itself sold/); assert.match(basis, /No historical series/);
-  assert.deepEqual(await page.$$eval(".sales-table th:not(.ei-det-cell)", (h) => h.map((x) => x.textContent)), ["Product", "SKUs", "MTD billed sales", "MTD actual units", "MTD billed units", "Latest day sales", "Latest day units", "Avg per product sales day"]);
-  assert.match(await page.getAttribute(".sales-table th:nth-child(8)", "title"), /days this product had sales/);
+  assert.equal(await text(page, "#eiRecTitle"), "Company totals");
+  const basis = await text(page, "#prdWbBody .prd-modal-note");
+  assert.match(basis, /ignores this page's filters/); assert.match(basis, /returns reduce them/); assert.match(basis, /runs to the latest mapped day/);
   // NULLs: no fake zero anywhere
   await setSummary(page, "v_ei_sales_mtd_summary", { report_date: "2026-11-24", month_start: "2026-11-01", month_upto_date: "2026-11-24", latest_day_sales_value: null, latest_day_sales_units: null, latest_day_billed_units: null, month_to_date_sales_value: -20, month_to_date_sales_units: null, month_to_date_billed_units: null, sales_days_available_in_month: 0, average_daily_sales_value: null });
-  await page.click("#refreshBtn"); await page.waitForFunction(() => /24 Nov 2026/.test(document.querySelector("#salesScopeNote").textContent));
-  const s = await text(page, "#salesScopeNote");
-  assert.match(s, /-₹20\.00/); assert.equal((s.match(/Not reported/g) || []).length >= 7, true, s); assert.doesNotMatch(s.replace("-₹20.00", ""), /₹0\.00|\b0\b(?! sales days)/);
+  await page.click("#eiRecOverlay [data-rec-close]"); await page.click("#refreshBtn"); await page.click("#prdWbBtn"); await page.waitForFunction(() => /24 Nov 2026/.test(document.querySelector("#prdWbBody")?.textContent || ""));
+  const sNull = await text(page, "#prdWbBody");
+  assert.match(sNull, /-₹20\.00/); assert.equal((sNull.match(/Not reported/g) || []).length >= 7, true, sNull); assert.doesNotMatch(sNull.replace("-₹20.00", ""), /₹0\.00|\b0\b(?! sales days)/);
   await page.context().close();
 });
 
-test("Sales: summary failure is independent of the product table; 401/403/503 are stated with Retry that recovers; out-of-range page resets once", { skip: SK }, async () => {
+test("Products: a whole-business position failure is independent of the register; 401/403/503 are stated with Retry that recovers; an empty chunk is terminal", { skip: SK }, async () => {
   const { page } = await open({ lens: "sales" });
   await mtd(page);
+  await page.click("#prdWbBtn");
   for (const [code, msg] of [["401", "JWT expired"], ["403", "permission denied for view v_ei_sales_mtd_summary"], ["503", "Service Unavailable"]]) {
     await page.evaluate(([c, m]) => { window.__mis.fail = true; window.__mis.handlers.v_ei_sales_mtd_summary = () => (window.__mis.fail ? { data: null, error: { code: c, message: m } } : { data: { report_date: "2026-05-31", month_upto_date: "2026-05-31", month_to_date_sales_value: 1 }, error: null }); }, [code, msg]);
-    await page.click("#refreshBtn");
-    await page.waitForSelector("#salesScopeNote .ei-state.error");
-    assert.match(await text(page, "#salesScopeNote"), new RegExp(msg.split(" ")[0])); assert.ok(await page.$(".sales-table"), "product table still loads when only the summary failed");
+    await page.click("#eiRecOverlay [data-rec-close]"); await page.click("#refreshBtn"); await page.click("#prdWbBtn");
+    await page.waitForSelector("#prdWbBody .ei-state.error");
+    assert.match(await text(page, "#prdWbBody"), new RegExp(msg.split(" ")[0])); assert.ok(await page.$("#prdReg tbody tr"), "the register still loads when only the whole-business position failed");
     await page.evaluate(() => { window.__mis.fail = false; });
-    await page.click('#salesScopeNote [data-mis-retry="sales"]'); await page.waitForSelector("#salesPos .ei-metric");
-    assert.equal(await page.$("#salesScopeNote .ei-state.error"), null);
+    await page.click("#prdWbBody [data-prd-wb-retry]"); await page.waitForSelector("#prdWbBody .ei-metric");
+    assert.equal(await page.$("#prdWbBody .ei-state.error"), null);
   }
-  await page.evaluate(() => { window.__mis.handlers.ei_sales_mtd_product_page = (a) => (a.p_offset > 0 ? { data: [], error: null } : { data: [{ product_name: "First", total_rows: 60 }], error: null }); });
-  await page.$eval("#salesProductTableWrap", (e) => { e.scrollTop = e.scrollHeight; }); await page.waitForFunction(() => !document.querySelector("#salesProductTableWrap .ei-more"));
-  const offs = (await calls(page, "ei_sales_mtd_product_page")).slice(-1).map((c) => c.args.p_offset); assert.deepEqual(offs, [25], "an empty chunk is terminal: it neither loops nor clears the rows already loaded");
+  await page.evaluate(() => {
+    const m = (v) => ({ sales_value: v, absolute_sales_value: v, actual_packages: 1, billed_packages: 1, purchasing_customers: null, mapped_customers: null, observed_days: 1 });
+    const per = (k) => ({ key: k, from: "2026-11-01", to: "2026-11-25", scope: {}, selection: {}, attribution: {}, coverage_pct: {}, scope_statuses: {}, statuses: {}, residual: {} });
+    window.__mis.handlers.ei_sales_territory = (a) => {
+      const all = a.p_group === "all";
+      const rows = all ? [{ key: "ALL", label: "All", current: m(1000), preceding: m(900), year_ago: m(800), asp_billed_package: 10 }] : a.p_offset > 0 ? [] : Array.from({ length: Math.min(a.p_limit || 50, 50) }, (_, i) => ({ key: String(i + 1), label: `P${i + 1}`, current: m(100 - i), preceding: null, year_ago: null, contribution_pct: 1 }));
+      return { data: { anchor: "2026-11-25", group: a.p_group, total: all ? 1 : 120, has_more: !all && !a.p_offset, export_scope: "CURRENT_PAGE", rows, periods: [per("CURRENT"), per("PRECEDING"), per("YEAR_AGO")] }, error: null };
+    };
+  });
+  await page.selectOption("#salesPrdPeriod", "ytd"); await page.waitForSelector("#prdReg tbody tr");
+  await page.evaluate(() => { const v = document.querySelector("#prdReg"); v.scrollTop = v.scrollHeight; });
+  await page.waitForFunction(() => !document.querySelector("#prdReg .ei-more"));
+  assert.ok((await page.$$eval("#prdReg tbody tr", (r) => r.length)) >= 1, "rows already loaded are kept");
   await page.context().close();
 });
 
@@ -480,7 +493,7 @@ test("returned content is escaped in every lens", { skip: SK }, async () => {
   const evil = '<img src=x onerror="window.__pwn=1">';
   const { page } = await open({ lens: "finance" });
   await page.evaluate((e) => { const m = window.__mis.handlers; m.get_mis_finance_party_page = () => ({ data: [{ party_name: e, mis_group_name: e, bill_count: 1, outstanding_amount_mis_value: 1, signed_outstanding_tally_value: 1, total_rows: 1 }], error: null }); m.ei_sales_mtd_product_page = () => ({ data: [{ product_name: e, total_rows: 1 }], error: null }); m.get_mis_finished_goods_sku_page = () => ({ data: [{ item: e, classification: e, total_rows: 1 }], error: null }); m.v_mis_finance_tab_summary = () => ({ data: { finance_scope_note: e }, error: null }); }, evil);
-  for (const [tab, sel] of [["finance", ".finance-table td"], ["sales", ".sales-table td"], ["finished-goods", ".fg-table td"]]) { await lensTab(page, tab, null); await page.waitForSelector(sel); await page.waitForTimeout(50); }
+  for (const [tab, sel] of [["finance", ".finance-table td"], ["sales", "#prdReg tbody td"], ["finished-goods", ".fg-table td"]]) { await lensTab(page, tab, null); await page.waitForSelector(sel); await page.waitForTimeout(50); }
   await lensTab(page, "finance", ".finance-table td"); await page.click(".finance-scope-note .ei-basis > summary");
   assert.match(await text(page, ".finance-scope-note"), /<img src=x/);
   assert.equal(await page.evaluate(() => window.__pwn), undefined); assert.equal(await page.$("#tabPanel img"), null);
@@ -639,7 +652,7 @@ test("Sales contract not installed / denied / expired / 503: honest per-view sta
   await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-state.error");
   assert.match(await text(page, "#salesExcResults"), /Sign in again, then retry/);
   assert.match(await text(page, "#salesNotice"), /Region, godown, hierarchy and date bounds are unavailable \(contract not installed yet\)/); assert.equal(await page.$eval("#salesRegion", (e) => e.disabled), true);
-  await salesView(page, "products"); await page.waitForSelector(".sales-table"); assert.ok(await page.$(".sales-table td"), "the legacy executive path still works");
+  await salesView(page, "products"); await page.waitForSelector("#prdReg tbody tr"); assert.ok(await page.$("#prdReg tbody td"), "Products still load: they use ei_sales_territory, not the failed contracts");
   await page.context().close();
 });
 
@@ -665,7 +678,7 @@ test("Sales-only entry: capability discovered via ei_capabilities, only the Sale
   const names = [...new Set((await calls(page)).map((c) => c.name))].sort();
   assert.deepEqual(names, ["ei_capabilities", "ei_sales_comparison", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_territory"], "no summary, pipeline, inventory, finance or legacy sales request");
   assert.equal(await page.evaluate(() => document.body.classList.contains("ei-sales-only")), true);
-  assert.equal(await page.$eval(".tabs-card", (e) => getComputedStyle(e).display), "none"); assert.deepEqual(await page.$$eval("#detailTabSelect option", (o) => o.map((x) => x.value)), ["sales"]);
+  assert.equal(await page.$eval("#lensRail", (e) => getComputedStyle(e).display), "none"); assert.deepEqual(await page.$$eval("#lensSheetList [role=option]", (o) => o.map((x) => x.dataset.lens)), ["sales"]);
   assert.deepEqual(await page.$$eval("[data-sales-view]", (b) => b.map((x) => x.dataset.salesView)), ["summary", "products", "history", "territory", "exceptions", "health"], "Month to date (now Products) runs on the ei_* contracts for both authorised roles");
   assert.equal(await page.evaluate(() => location.hash), "#sales/summary", "a forged #finance hash cannot select an executive lens");
   assert.equal(await page.$(".kpi-card"), null); assert.match(await text(page, "h1"), /Executive Intelligence/);
@@ -730,7 +743,7 @@ test("Overview aligns with the canonical Materials lens: same figure, same certi
 });
 
 test("zero values draw zero-width bars and inventory composition bars; the Overview lists compact summary rows, not oversize cards", { skip: SK }, async () => {
-  const { page } = await open({ lens: null, noWait: true, init: () => { window.__mis.handlers = window.__mis.handlers || {}; window.__mis.handlers.v_mis_batch_pipeline = () => ({ data: { active_pipeline_batch_count: 5, work_in_process_batch_count: 5, overdue_work_in_process_batch_count: 0, finished_goods_bulk_batch_count: 0, bottled_stock_batch_count: 0, total_canonical_batch_count: 9 }, error: null }); } });
+  const { page } = await open({ lens: null, noWait: true, width: 1440, init: () => { window.__mis.handlers = window.__mis.handlers || {}; window.__mis.handlers.v_mis_batch_pipeline = () => ({ data: { active_pipeline_batch_count: 5, work_in_process_batch_count: 5, overdue_work_in_process_batch_count: 0, finished_goods_bulk_batch_count: 0, bottled_stock_batch_count: 0, total_canonical_batch_count: 9 }, error: null }); } });
   await page.waitForSelector(".kpi-card .ei-dbar");
   const w = await page.$$eval(".kpi-card .ei-dbar > span", (f) => f.map((x) => x.style.width)); assert.ok(w.includes("100%"), "the only non-zero stage fills its indicator bar"); assert.ok(w.every((x) => x === "100%" || x === "0%" || /^\d+%$/.test(x)));
   const h = await page.$$eval(".kpi-card", (c) => Math.max(...c.map((x) => x.getBoundingClientRect().height))); assert.ok(h <= 68, `indicator row height ${h}`);

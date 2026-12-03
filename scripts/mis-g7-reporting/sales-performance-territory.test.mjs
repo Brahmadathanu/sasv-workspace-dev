@@ -61,29 +61,35 @@ const ready = async (page) => { await page.waitForSelector("#salesTabs", { state
 const norm = (t) => t.replace(/\s+/g, " ").trim();
 const terrData = (over = {}) => ({ data: { anchor: "2026-11-25", group: "region", total: 1, has_more: false, export_scope: "CURRENT_PAGE", rows: [], periods: [], ...over }, error: null });
 
-test("Products: server filters, sort and pagination; position cards are not reloaded by a filter", { skip: SK }, async () => {
+test("Products: server filters, sort and pagination; one scope; the whole-business position is not reloaded by a filter", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 }); await ready(page); await go(page, "products");
-  await page.waitForSelector(".sales-table tbody tr");
+  await page.waitForSelector("#prdReg tbody tr");
+  const terrArgs = () => page.evaluate(() => window.__mis.calls.filter((c) => c.name === "ei_sales_territory").map((c) => c.args));
+  const lastProduct = async () => (await terrArgs()).filter((a) => a.p_group === "product" && a.p_limit === 50).at(-1);
   const sums = () => page.evaluate(() => window.__mis.calls.filter((c) => c.name === "v_ei_sales_mtd_summary").length);
+  await page.click("#prdWbBtn"); await page.waitForSelector("#prdWbBody .ei-metric");
   assert.equal(await sums(), 1);
+  await page.click("#eiRecOverlay [data-rec-close]");
   await page.click("#salesFilterToggle"); await page.selectOption("#salesRegion", "1"); await page.selectOption("#salesHier-category", "1"); await page.check("#salesActive");
   await page.fill("#salesAnchor", "2026-11-20"); await page.dispatchEvent("#salesAnchor", "change"); await page.click("#salesFilterDone");
-  await page.waitForFunction(() => { const a = window.__mis.calls.filter((c) => c.name === "ei_sales_mtd_product_page").at(-1).args; return a.p_region === 1 && a.p_category === 1 && a.p_active_only === true && a.p_anchor === "2026-11-20"; });
-  assert.equal(await sums(), 1, "only the product page is refetched");
-  assert.match(await page.textContent("#salesScope"), /Month to date · as of 20 Nov 2026/);
-  await page.click("#salesSortBtn"); await page.check('input[name="salesSort"][value="name"]');
-  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_mtd_product_page").at(-1).args.p_sort === "name");
+  await page.waitForFunction(() => { const a = window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_group === "product" && c.args.p_limit === 50).at(-1)?.args; return a && a.p_filters.selling_region === 1 && a.p_filters.category === 1 && a.p_filters.active_only === true && a.p_to === "2026-11-20"; });
+  const scope = (await terrArgs()).filter((a) => a.p_group === "all").at(-1);
+  assert.deepEqual([scope.p_filters, scope.p_to], [(await lastProduct()).p_filters, "2026-11-20"], "KPIs and register share one scope");
+  assert.equal(await sums(), 1, "the whole-business position is not refetched by a filter");
+  assert.match(await page.textContent("#salesScope"), /As of .*20 Nov 2026/);
+  await page.click("#salesSortBtn"); await page.check('input[name="salesSort"][value="value_asc"]');
+  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_group === "product").at(-1).args.p_sort === "value_asc");
   assert.deepEqual((await page.$$eval('input[name="salesSort"]', (i) => i.map((x) => x.value))), ["value_desc", "value_asc", "name"]);
-  await page.fill("#salesProductsSearch, #salesSearch", "x").catch(() => {});
   // infinite scroll continues with the same filters and sort
-  const n0 = (await calls(page, "ei_sales_mtd_product_page")).length;
-  await page.evaluate(() => { const w = document.querySelector("#salesProductTableWrap"); w.scrollTop = w.scrollHeight; });
-  await page.waitForFunction((n) => window.__mis.calls.filter((c) => c.name === "ei_sales_mtd_product_page").length > n, n0);
-  const more = await last(page, "ei_sales_mtd_product_page");
-  assert.deepEqual([more.p_region, more.p_sort, more.p_offset > 0], [1, "name", true]);
-  // chip removal restores the unfiltered product page
+  const n0 = (await terrArgs()).length;
+  await page.evaluate(() => { const v = document.querySelector("#prdReg"); v.scrollTop = v.scrollHeight; });
+  await page.waitForFunction((n) => window.__mis.calls.filter((c) => c.name === "ei_sales_territory").length > n, n0);
+  const more = await lastProduct();
+  assert.deepEqual([more.p_filters.selling_region, more.p_sort, more.p_offset > 0, more.p_to], [1, "value_asc", true, "2026-11-20"]);
+  // chip removal restores the unfiltered register
   await page.click('[data-sx-clear="all"]');
-  await page.waitForFunction(() => { const a = window.__mis.calls.filter((c) => c.name === "ei_sales_mtd_product_page").at(-1).args; return a.p_region === null && a.p_active_only === false && a.p_offset === 0; });
+  await page.waitForFunction(() => { const a = window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_group === "product" && c.args.p_limit === 50).at(-1).args; return a.p_filters.selling_region === undefined && a.p_filters.active_only === undefined && a.p_offset === 0; });
+  await page.context().close();
 });
 
 test("Exceptions: eligibility and activity filters, counts under the filters, aggregate attribution exceptions, complete export", { skip: SK }, async () => {

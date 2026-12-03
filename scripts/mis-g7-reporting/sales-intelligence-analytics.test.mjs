@@ -157,25 +157,25 @@ async function go(page, id) {
   await page.waitForFunction((v) => location.hash.startsWith(`#sales/${v}`), id);
 }
 
-test("Products analysis: collapsed and not requested until opened; one complete request; quadrant explains exclusions; register scope unchanged", { skip: SK }, async () => {
+test("Products Growth and Portfolio: complete set not requested until needed; one complete request; groups explain exclusions; register scope unchanged", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
   await page.waitForSelector("#salesSumDash .sd-sum");
   await go(page, "products");
-  await page.waitForSelector("#salesProdAnalysis [data-pa-toggle]");
-  assert.equal((await calls(page, "ei_sales_territory")).filter((c) => c.args.p_export === true).length, 0, "nothing heavy before opening");
-  await page.click("[data-pa-toggle]");
-  await page.waitForSelector("#salesPaResults .sx-quad");
+  await page.waitForSelector("#prdModes");
+  assert.equal((await calls(page, "ei_sales_territory")).filter((c) => c.args.p_export === true).length, 0, "nothing heavy in Sales mode");
+  await page.click('[data-prd-mode="growth"]');
+  await page.waitForFunction(() => /growing/i.test(document.querySelector("#prdKpis")?.textContent || "") && !/Loading/.test(document.querySelector("#prdKpis")?.textContent || ""));
   const pq = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_export === true);
   assert.equal(pq.length, 1); assert.deepEqual([pq[0].args.p_group, pq[0].args.p_period, pq[0].args.p_sort], ["product", "mtd", "value_desc"]);
-  const txt = norm(await page.textContent("#salesPaResults"));
-  assert.match(txt, /excluded: 32 without a positive comparison baseline \(growth undefined, not zero\)/);
-  assert.match(txt, /not equivalent physical volume|Different pack sizes are not equivalent physical volume/);
-  await page.fill("#salesPaGrowth", "50"); await page.press("#salesPaGrowth", "Tab");
-  await page.waitForFunction(() => /at or above 50%/.test(document.querySelector("#salesPaResults")?.textContent || ""));
-  assert.equal((await calls(page, "ei_sales_territory")).filter((c) => c.args.p_export === true).length, 1, "thresholds are presentation only: no request");
-  await page.fill("#salesPaGrowth", ""); await page.press("#salesPaGrowth", "Tab");
-  assert.equal(await page.inputValue("#salesPaGrowth"), "0", "an invalid threshold falls back, never NaN");
-  await page.selectOption("#salesPaPeriod", "ytd");
+  await page.click('[data-prd-mode="portfolio"]');
+  await page.click("#prdInsBtn"); // supporting analysis lives in the Insights dialog
+  await page.waitForSelector("#prdSide .prd-quad");
+  const txt = norm(await page.textContent("#prdSide"));
+  assert.match(txt, /Not placed: \d+ without a positive comparison or a current sale, \d+ without a valid contribution, \d+ unresolved/);
+  assert.match(txt, /Share ≥ 2%; growth ≥ 0% \(includes unchanged\)/);
+  assert.equal((await calls(page, "ei_sales_territory")).filter((c) => c.args.p_export === true).length, 1, "mode changes reuse the complete set");
+  await page.click("#eiRecOverlay [data-rec-close]");
+  await page.selectOption("#salesPrdPeriod", "ytd");
   await page.waitForFunction(() => (window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_export && c.args.p_period === "ytd").length) === 1);
 });
 test("Exceptions review: four canonical inputs, sequential, thresholds re-derive without a request, deep link focuses the panel", { skip: SK }, async () => {
@@ -282,8 +282,11 @@ test("layout: no horizontal overflow at 320 and 1440 on Rankings, Product analys
     await page.waitForSelector("#salesSumDash .sd-sum");
     const over = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok((await over()) <= 0, `summary @${width}`);
-    await go(page, "products"); await page.waitForSelector("[data-pa-toggle]"); await page.click("[data-pa-toggle]"); await page.waitForSelector("#salesPaResults .sx-quad");
-    assert.ok((await over()) <= 0, `products analysis @${width}`);
+    await go(page, "products"); await page.waitForSelector("#prdModes"); await page.click('[data-prd-mode="portfolio"]'); await page.click("#prdInsBtn"); await page.waitForSelector("#prdSide .prd-quad", { state: "attached" });
+    assert.ok((await over()) <= 0, `products portfolio insights dialog @${width}`);
+    assert.ok(await page.$eval("#eiRecOverlay .ei-rec-dialog", (e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), `insights dialog fits @${width}`);
+    await page.click("#eiRecOverlay [data-rec-close]");
+    assert.ok((await over()) <= 0, `products portfolio @${width}`);
     await go(page, "exceptions"); await page.waitForFunction(() => document.querySelectorAll("#salesReview .sx-rv-item").length === 4 && !document.querySelector("#salesReview [data-state='loading']"));
     assert.ok((await over()) <= 0, `review @${width}`);
     const a = await open({ width, height: 900, lens: "alerts" });

@@ -130,7 +130,9 @@ test("static: typography is one token ladder; no hardcoded font sizes, palette o
   const literal = sizes.filter((v) => !/^var\(--(ei-fs-[a-z0-9-]+|sasv-text-(xs|sm|md|lg|xl))(,[^)]*)?\)$/.test(v));
   assert.deepEqual(literal, [], "every font-size resolves to a typography token");
   const px = { "ei-fs-2xs": 11, "ei-fs-xs": 12, "ei-fs-sm": 13, "ei-fs-md": 14, "ei-fs-lg": 16, "ei-fs-title": 18, "ei-fs-input-phone": 16, "sasv-text-xs": 12, "sasv-text-sm": 13, "sasv-text-md": 14, "sasv-text-lg": 16 };
-  const resolved = new Set(sizes.map((v) => px[v.match(/--(ei-fs-[a-z0-9-]+|sasv-text-[a-z]+)/)[1]]));
+  // The fractional part of a figure is 80% of its own integer part (a relative size, not a ladder step), so it is excluded from the ladder.
+  const ladder = sizes.filter((v) => !v.includes("--ei-fs-frac"));
+  const resolved = new Set(ladder.map((v) => px[v.match(/--(ei-fs-[a-z0-9-]+|sasv-text-[a-z]+)/)[1]]));
   assert.deepEqual([...resolved].sort((a, b) => a - b), [11, 12, 13, 14, 16, 18], "the whole page resolves to a six-step ladder (no 20px+ text)");
   const root = style.slice(style.indexOf("Executive Intelligence typography scale"));
   for (const t of ["--ei-fs-2xs", "--ei-fs-xs", "--ei-fs-sm", "--ei-fs-md", "--ei-fs-lg", "--ei-fs-title", "--ei-fs-input-phone"]) assert.match(root, new RegExp(`${t}:`));
@@ -235,25 +237,28 @@ test("hierarchy: a remembered choice the server no longer lists is dropped and t
   await page.context().close();
 });
 
-test("MTD runs on the installed ei_* contracts for BOTH roles with the exact (p_search, p_limit, p_offset) signature and never the legacy executive objects", { skip: SK }, async () => {
+test("Products runs on the installed ei_sales_territory contract for BOTH roles with exact scoped arguments and never the legacy executive objects", { skip: SK }, async () => {
   for (const permission of ["granted", "sales-only"]) {
     const { page } = await salesOpen({ permission });
-    await salesView(page, "products"); await page.waitForSelector(".sales-table td"); await page.waitForSelector("#salesPos .ei-metric");
-    assert.deepEqual(await lastArgs(page, "ei_sales_mtd_product_page"), { p_search: "", p_limit: 25, p_offset: 0, p_anchor: null, p_region: null, p_godown: null, p_category: null, p_subcategory: null, p_group_id: null, p_subgroup: null, p_active_only: false, p_sort: "value_desc" }, permission);
-    assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 1, permission);
+    await salesView(page, "products"); await page.waitForSelector("#prdReg tbody tr"); await page.waitForSelector("#prdKpis .ei-metric");
+    const reg = (await calls(page, "ei_sales_territory")).map((c) => c.args).find((x) => x.p_group === "product" && x.p_limit === 50);
+    assert.deepEqual(reg, { p_group: "product", p_period: "mtd", p_filters: {}, p_sort: "value_desc", p_limit: 50, p_offset: 0, p_export: false, p_include_dimensions: false, p_to: "2026-11-25" }, permission);
+    assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 0, `${permission}: whole-business position only on demand`);
+    assert.equal((await calls(page, "ei_sales_mtd_product_page")).length, 0, permission);
     const names = new Set((await calls(page)).map((c) => c.name)); assert.equal(names.has("get_mis_sales_product_page"), false); assert.equal(names.has("v_mis_sales_tab_summary"), false);
-    await page.fill("#salesSearch", "Sprod"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_mtd_product_page").at(-1).args.p_search === "Sprod");
-    assert.equal((await lastArgs(page, "ei_sales_mtd_product_page")).p_offset, 0);
+    await page.fill("#salesPrdSearch", "Sprod"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_group === "product").at(-1).args.p_search === "Sprod");
+    assert.equal((await calls(page, "ei_sales_territory")).map((c) => c.args).filter((x) => x.p_group === "product").at(-1).p_offset, 0);
     await page.context().close();
   }
 });
 
-test("Month-to-date unavailable / denied states fail closed with no executive fallback", { skip: SK }, async () => {
+test("Products unavailable / denied states fail closed with no executive fallback", { skip: SK }, async () => {
   const { page } = await salesOpen({ permission: "sales-only" });
-  await page.evaluate(() => { const f = (code, message) => () => ({ data: null, error: { code, message } }); window.__mis.handlers.v_ei_sales_mtd_summary = f("42883", "does not exist"); window.__mis.handlers.ei_sales_mtd_product_page = f("42501", "Sales access denied"); });
-  await salesView(page, "products"); await page.waitForSelector("#salesScopeNote .ei-state.error, #salesProductTableWrap *");
-  await page.waitForFunction(() => !document.querySelector(".sales-table td"));
-  assert.equal(await page.$(".sales-table td"), null, "no rows are shown for a denied contract");
+  await page.evaluate(() => { const f = (code, message) => () => ({ data: null, error: { code, message } }); window.__mis.handlers.ei_sales_territory = f("42501", "Sales access denied"); });
+  await salesView(page, "products"); await page.waitForSelector("#prdReg .ei-state, #prdKpis .ei-state");
+  assert.equal(await page.$("#prdReg tbody td"), null, "no rows are shown for a denied contract");
+  assert.match(await text(page, "#prdReg"), /does not have access/);
+  assert.equal(await page.$("#prdReg [data-sales-retry]"), null, "denied has no retry");
   assert.equal((await calls(page, "get_mis_sales_product_page")).length, 0);
   await page.context().close();
 });
@@ -392,7 +397,7 @@ test("Typography: every visible text node uses the compact ladder at desktop and
         const out = new Map();
         for (const el of document.body.querySelectorAll("*")) {
           if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
-          if (el.closest(".ei-sr, option, script, style")) continue;
+          if (el.closest(".ei-sr, option, script, style, .ei-frac")) continue; // .ei-frac: the fractional digits of a figure are 80% of the integer part by owner direction; the integer part obeys the ladder
           const cs = getComputedStyle(el); if (cs.display === "none" || cs.visibility === "hidden") continue;
           const px = parseFloat(cs.fontSize);
           if (![11, 12, 13, 14, 16, 18].includes(px)) out.set(`${el.className || el.tagName}:${cs.fontSize}`, px);
@@ -447,7 +452,7 @@ test("Stale responses: a hierarchy change drops the older response; a view switc
   await page.context().close();
 });
 
-test("Export parity: history and exceptions export one page with scope, filters, total and has_more; MTD and facility add no whole-dataset export", { skip: SK }, async () => {
+test("Export parity: history and exceptions export one page with scope, filters, total and has_more; Products exports the complete matching set; facility adds no whole-dataset export", { skip: SK }, async () => {
   const { page } = await salesOpen();
   await salesView(page, "history");
   await fopen(page); await page.selectOption("#salesHier-category", "1"); await fopen(page); await page.selectOption("#salesRegion", "1"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
@@ -462,7 +467,7 @@ test("Export parity: history and exceptions export one page with scope, filters,
   assert.match(l2[0], /COMPLETE FILTERED EXPORT: 3 rows of 3 matching; scope ALL_FILTERED/); assert.match(l2[0], /Category: Medicines/); assert.equal(l2.length, 5);
   // R8: Products export is complete and server-side; the Data Health daily-coverage export stays a loaded-rows export and is named as such. Summary has none.
   await salesView(page, "summary"); await page.waitForTimeout(200); assert.equal(await page.$("[data-sales-export]"), null, "Summary has no export");
-  for (const [v, kind, label] of [["products", "prod", /^Export all matching rows as CSV$/], ["health", "cov", /^Export loaded rows as CSV$/]]) { await salesView(page, v); await page.waitForSelector(`[data-sales-export="${kind}"]`); assert.match(await page.getAttribute(`[data-sales-export="${kind}"]`, "aria-label"), label, `${v} export is named for what it exports`); assert.equal(await page.$$eval("[data-sales-export]", (e) => e.length), 1, `${v}: one export control`); }
+  for (const [v, kind, label] of [["products", "prd", /^Export all matching rows as CSV$/], ["health", "cov", /^Export loaded rows as CSV$/]]) { await salesView(page, v); await page.waitForSelector(`[data-sales-export="${kind}"]`); assert.match(await page.getAttribute(`[data-sales-export="${kind}"]`, "aria-label"), label, `${v} export is named for what it exports`); assert.equal(await page.$$eval("[data-sales-export]", (e) => e.length), 1, `${v}: one export control`); }
   await page.context().close();
 });
 

@@ -89,11 +89,10 @@ test.after(async () => {
 
 const open = (opts) => openDashboard(browser, srv.base, opts);
 const tabClick = (page, id) => page.evaluate((t) => {
-  const select = document.querySelector("#detailTabSelect");
-  if (getComputedStyle(select.closest(".tab-select-wrap")).display !== "none") {
-    select.value = t; select.dispatchEvent(new Event("change", { bubbles: true }));
-  } else document.querySelector(`[data-tab="${t}"]`).click();
-  if (t === "sales") document.querySelector('[data-sales-view="products"]')?.click(); // legacy month-to-date table lives in this sub-view
+  const wrap = document.querySelector("#lensSelWrap");
+  if (wrap && getComputedStyle(wrap).display !== "none") { document.querySelector("#lensSelBtn").click(); document.querySelector(`#lensSheetList [data-lens="${t}"]`).click(); } // phones: the lens sheet
+  else document.querySelector(`[data-tab="${t}"]`).click(); // rail or icon rail
+  if (t === "sales") document.querySelector('[data-sales-view="products"]')?.click();
 }, id);
 const settleTimers = (page, ms = 450) => page.waitForTimeout(ms); // > 250 ms search debounce
 const maskVisible = (page, shell) => page.evaluate((s) => { const m = document.querySelector(`${s} .table-loading-mask`); return !!m && !m.hidden; }, shell);
@@ -169,19 +168,23 @@ test("Finance: filter, search, infinite scroll, server totals, modal", { skip },
   } finally { await page.context().close(); }
 });
 
-test("Sales: request args, infinite scroll, search", { skip }, async () => {
+test("Sales (Products): request args, infinite scroll, search", { skip }, async () => {
   const { page } = await open();
   try {
     await page.click('[data-tab="sales"]'); await salesView(page, "products");
-    await page.waitForSelector(".sales-table");
-    assert.deepEqual((await calls(page, "ei_sales_mtd_product_page"))[0].args, { p_search: "", p_limit: 25, p_offset: 0, p_anchor: null, p_region: null, p_godown: null, p_category: null, p_subcategory: null, p_group_id: null, p_subgroup: null, p_active_only: false, p_sort: "value_desc" });
-    await scrollMore(page, "#salesProductTableWrap", "#salesProductTableWrap tbody tr", 50);
-    assert.equal((await calls(page, "ei_sales_mtd_product_page")).at(-1).args.p_offset, 25);
-    await page.fill("#salesSearch", "arishta");
+    await page.waitForSelector("#prdReg tbody tr");
+    const t = async () => (await calls(page, "ei_sales_territory")).map((c) => c.args);
+    const first = (await t()).find((x) => x.p_group === "product" && x.p_limit === 50);
+    assert.deepEqual(first, { p_group: "product", p_period: "mtd", p_filters: {}, p_sort: "value_desc", p_limit: 50, p_offset: 0, p_export: false, p_include_dimensions: false, p_to: "2026-11-25" });
+    assert.equal((await calls(page, "ei_sales_mtd_product_page")).length, 0, "the legacy register is not requested");
+    await page.evaluate(() => { const v = document.querySelector("#prdReg"); v.scrollTop = v.scrollHeight; });
+    await page.waitForFunction(() => document.querySelectorAll("#prdReg tbody tr").length === 100);
+    assert.equal((await t()).filter((x) => x.p_group === "product" && x.p_limit === 50).at(-1).p_offset, 50);
+    await page.fill("#salesPrdSearch", "Item 12");
     await settleTimers(page);
-    const last = (await calls(page, "ei_sales_mtd_product_page")).at(-1).args;
-    assert.deepEqual([last.p_search, last.p_offset], ["arishta", 0]);
-    assert.equal(await page.$$eval("#salesProductTableWrap tbody tr", (r) => r.length), 4);
+    const last = (await t()).filter((x) => x.p_group === "product" && x.p_limit === 50).at(-1);
+    assert.deepEqual([last.p_search, last.p_offset], ["Item 12", 0]);
+    assert.equal(await page.$$eval("#prdReg tbody tr", (r) => r.length), 2);
   } finally { await page.context().close(); }
 });
 
@@ -385,7 +388,7 @@ test("Production value: latest response wins and a response after leaving the ta
     await page.selectOption("#pvMonth", { index: 0 });
     await page.waitForFunction(() => window.__mis.q.length === 3);
     await page.click('[data-tab="sales"]'); await salesView(page, "products");
-    await page.waitForSelector(".sales-table");
+    await page.waitForSelector("#prdReg tbody tr, #prdReg .ei-rc");
     await page.evaluate((r) => window.__mis.q[2].d.resolve(r), mk("2026-11-01", 333));
     await page.waitForTimeout(150);
     assert.doesNotMatch(await page.textContent("#tabPanel"), /#333|Production value/);
@@ -496,7 +499,7 @@ test("independence: tab switch and Refresh with both requests in flight retire s
   try {
     // 1) leave the tab with both in flight; the late value answer must not repaint Sales
     await page.click('[data-tab="sales"]'); await salesView(page, "products");
-    await page.waitForSelector(".sales-table");
+    await page.waitForSelector("#prdReg tbody tr, #prdReg .ei-rc");
     await resolveQ(page, "value", 0, okValue("2026-11-01", 111));
     await page.waitForTimeout(200);
     const panel = await page.textContent("#tabPanel");
@@ -840,11 +843,11 @@ test("race: a response for a tab the user left cannot repaint the current panel"
     await page.click('[data-tab="inventory"]');
     await page.waitForFunction(() => !!window.__mis.invDeferred);
     await page.click('[data-tab="sales"]'); await salesView(page, "products");
-    await page.waitForSelector(".sales-table");
+    await page.waitForSelector("#prdReg tbody tr, #prdReg .ei-rc");
     await page.evaluate(() => window.__mis.invDeferred.resolve({ data: [{ item_name: "INV-STALE", total_rows: 1 }], error: null }));
     await page.waitForTimeout(150);
     assert.equal(await page.$(".inventory-table"), null);
-    assert.ok(await page.$(".sales-table"));
+    assert.ok(await page.$("#prdReg"));
     // leaving and returning to the SAME tab discards the first load in favour of the second
     await page.click('[data-tab="finance"]');
     await page.waitForSelector(".finance-table");
@@ -859,12 +862,12 @@ test("a tab switch during the initial summary load does not trigger a duplicate 
   try {
     await page.waitForFunction(() => !!window.__mis.mvDeferred);
     await page.click('[data-tab="sales"]'); await salesView(page, "products");
-    await page.waitForSelector(".sales-table");
-    const before = (await calls(page, "ei_sales_mtd_product_page")).length;
+    await page.waitForSelector("#prdReg tbody tr, #prdReg .ei-rc");
+    const before = (await calls(page, "ei_sales_territory")).length;
     await page.evaluate(() => window.__mis.mvDeferred.resolve({ data: { mis_summary_id: 1, mv_refreshed_at: new Date().toISOString() }, error: null }));
     await page.waitForTimeout(300);
-    assert.equal((await calls(page, "ei_sales_mtd_product_page")).length, before, "no duplicate page request");
-    assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 1);
+    assert.equal((await calls(page, "ei_sales_territory")).length, before, "no duplicate page request");
+    assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 0, "the whole-business position is requested only when opened");
   } finally { await page.context().close(); }
 });
 
@@ -933,11 +936,10 @@ test("loading, empty, error and populated states are distinct (with Retry)", { s
     await page.fill("#financeSearch", "q"); await settleTimers(page);
     await page.waitForSelector(`${wrap} .finance-table`);
     // a rejected (thrown) request also settles into the error state, never a stuck mask
-    await setHandler(page, "ei_sales_mtd_product_page", () => Promise.reject(new Error("network down")));
+    await setHandler(page, "ei_sales_territory", () => Promise.reject(new Error("network down")));
     await page.click('[data-tab="sales"]'); await salesView(page, "products");
-    await page.waitForSelector(".sales-status.error");
-    assert.match(await page.textContent("#salesProductTableWrap"), /network down/);
-    assert.equal(await maskVisible(page, ".sales-table-shell"), false);
+    await page.waitForSelector("#prdReg .ei-state.error");
+    assert.match(await page.textContent("#prdReg"), /network down/);
   } finally { await page.context().close(); }
 });
 
@@ -965,7 +967,7 @@ test("permission denied or unverifiable: module data is never loaded; message di
       const names = (await calls(page)).map((c) => c.name);
       assert.deepEqual([...new Set(names)], ["ei_capabilities"], "only the one capability contract read may run");
       assert.equal(await page.$eval(".detail-section", (e) => getComputedStyle(e).display), "none");
-      assert.equal(await page.$eval(".tabs-card", (e) => getComputedStyle(e).display), "none");
+      assert.equal(await page.$eval("#lensRail", (e) => getComputedStyle(e).display), "none");
       assert.equal(await page.$("#kpiGrid"), null, "no indicators are rendered for a denied user");
     } finally { await page.context().close(); }
   }
@@ -981,7 +983,7 @@ for (const width of WIDTHS) {
       const rects = (sel) => page.$$eval(sel, (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width, h: r.height }; }));
       const noPageOverflow = async (label) => { const o = await overflow(); assert.ok(o.sw <= o.cw && o.bsw <= o.cw, `${label}: page overflow ${JSON.stringify(o)}`); };
 
-      for (const [tab, wrapSel, tableSel, pagSel] of [["finance", ".finance-table-wrap", ".finance-table", "#financePagination"], ["sales", ".sales-table-wrap", ".sales-table", "#salesPagination"], ["inventory", ".inventory-table-wrap", ".inventory-table", "#inventoryPagination"], ["finished-goods", ".fg-table-wrap", ".fg-table", "#fgPagination"]]) {
+      for (const [tab, wrapSel, tableSel, pagSel] of [["finance", ".finance-table-wrap", ".finance-table", "#financePagination"], ["sales", "#prdReg", ".ei-table", "#salesPagination"], ["inventory", ".inventory-table-wrap", ".inventory-table", "#inventoryPagination"], ["finished-goods", ".fg-table-wrap", ".fg-table", "#fgPagination"]]) {
         await tabClick(page, tab);
         await page.waitForSelector(`#tabPanel ${tableSel}, #tabPanel ${wrapSel} .ei-rc`);
         await noPageOverflow(tab);
@@ -998,7 +1000,7 @@ for (const width of WIDTHS) {
         const sticky = width <= 640 ? { pos: "sticky", before: 0, after: 0 } : await page.$eval(wrapSel, (w) => { w.scrollTop = 0; const before = w.querySelector("th").getBoundingClientRect().top - w.getBoundingClientRect().top; w.scrollTop = 120; const after = w.querySelector("th").getBoundingClientRect().top - w.getBoundingClientRect().top; return { before, after, pos: getComputedStyle(w.querySelector("th")).position }; });
         assert.equal(sticky.pos, "sticky"); assert.ok(Math.abs(sticky.after - sticky.before) < 1, `${tab} header moved ${JSON.stringify(sticky)}`);
         // search + filter usable (visible, inside viewport, real touch size on small screens)
-        const searchId = { finance: "#financeSearch", sales: "#salesSearch", inventory: "#inventorySearch", "finished-goods": "#fgSearch" }[tab];
+        const searchId = { finance: "#financeSearch", sales: "#salesPrdSearch", inventory: "#inventorySearch", "finished-goods": "#fgSearch" }[tab];
         const [s] = await rects(searchId);
         assert.ok(s.w >= 120 && s.l >= 0 && s.r <= vw + 0.5, `${tab} search ${JSON.stringify(s)}`);
         if (width <= 640) assert.ok(s.h >= 34, `${tab} search target height ${s.h}`);
