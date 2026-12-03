@@ -177,7 +177,7 @@ test("Sales (Products): request args, infinite scroll, search", { skip }, async 
     const first = (await t()).find((x) => x.p_group === "product" && x.p_limit === 50);
     assert.deepEqual(first, { p_group: "product", p_period: "mtd", p_filters: {}, p_sort: "value_desc", p_limit: 50, p_offset: 0, p_export: false, p_include_dimensions: false, p_to: "2026-11-25" });
     assert.equal((await calls(page, "ei_sales_mtd_product_page")).length, 0, "the legacy register is not requested");
-    await page.evaluate(() => { const v = document.querySelector("#salesView"); v.scrollTop = v.scrollHeight; });
+    await page.evaluate(() => { const v = document.querySelector("#prdReg"); v.scrollTop = v.scrollHeight; });
     await page.waitForFunction(() => document.querySelectorAll("#prdReg tbody tr").length === 100);
     assert.equal((await t()).filter((x) => x.p_group === "product" && x.p_limit === 50).at(-1).p_offset, 50);
     await page.fill("#salesPrdSearch", "Item 12");
@@ -983,7 +983,7 @@ for (const width of WIDTHS) {
       const rects = (sel) => page.$$eval(sel, (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width, h: r.height }; }));
       const noPageOverflow = async (label) => { const o = await overflow(); assert.ok(o.sw <= o.cw && o.bsw <= o.cw, `${label}: page overflow ${JSON.stringify(o)}`); };
 
-      for (const [tab, wrapSel, tableSel, pagSel] of [["finance", ".finance-table-wrap", ".finance-table", "#financePagination"], ["sales", ".ei-table-wrap", ".ei-table", "#salesPagination"], ["inventory", ".inventory-table-wrap", ".inventory-table", "#inventoryPagination"], ["finished-goods", ".fg-table-wrap", ".fg-table", "#fgPagination"]]) {
+      for (const [tab, wrapSel, tableSel, pagSel] of [["finance", ".finance-table-wrap", ".finance-table", "#financePagination"], ["sales", "#prdReg", ".ei-table", "#salesPagination"], ["inventory", ".inventory-table-wrap", ".inventory-table", "#inventoryPagination"], ["finished-goods", ".fg-table-wrap", ".fg-table", "#fgPagination"]]) {
         await tabClick(page, tab);
         await page.waitForSelector(`#tabPanel ${tableSel}, #tabPanel ${wrapSel} .ei-rc`);
         await noPageOverflow(tab);

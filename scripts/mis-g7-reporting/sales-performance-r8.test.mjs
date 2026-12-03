@@ -167,7 +167,7 @@ test("contract signatures: every sales request sends only parameters of the inst
   await page.waitForSelector("#salesSumDash .sd-sum");
   for (const v of ["history", "territory", "exceptions", "health"]) { await go(page, v); await page.waitForTimeout(250); }
   await page.click('[data-sx-sec="facility"]'); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_facility_sales_scope"));
-  await go(page, "products"); await page.waitForSelector("#prdReg tbody tr"); await page.click("#prdWb > summary"); await page.waitForSelector("#prdWbBody .ei-metric"); await page.click("#salesExportBtn"); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_sales_territory" && c.args.p_export === true && c.args.p_group === "product"));
+  await go(page, "products"); await page.waitForSelector("#prdReg tbody tr"); await page.click("#prdWbBtn"); await page.waitForSelector("#prdWbBody .ei-metric"); await page.click("#eiRecOverlay [data-rec-close]"); await page.click("#salesExportBtn"); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_sales_territory" && c.args.p_export === true && c.args.p_group === "product"));
   const all = await calls(page);
   for (const [name, ps] of Object.entries(expected)) {
     const sent = all.filter((c) => c.name === name);
@@ -272,7 +272,7 @@ test("scope disclosure: Products honours the contract's filters; a filter no vie
   assert.deepEqual(Object.keys(last).sort(), ["p_export", "p_filters", "p_group", "p_include_dimensions", "p_limit", "p_offset", "p_period", "p_sort", "p_to"]);
   assert.equal(last.p_filters.selling_region, 1);
   await go(page, "health");
-  assert.match(await page.textContent("#salesNotice"), /Region.*cannot be applied here/);
+  assert.match(await page.textContent("#salesNotice"), /Region.*not applied here/);
   await go(page, "exceptions");
   assert.doesNotMatch(await page.textContent("#salesNotice"), /Region/, "Exceptions honours region");
   await page.click("#salesFilterToggle");
@@ -293,19 +293,24 @@ test("filter sheet: opening it never focuses a date input; the title takes focus
     assert.equal(await page.evaluate(() => document.activeElement.id), "salesFilterToggle");
   }
 });
-test("Products: whole-business position cards keep every measure, product table keeps every column", { skip: SK }, async () => {
+test("Products: Company totals keep every measure, the register keeps every column, and a row opens its comparisons and actions", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
   await ready(page); await go(page, "products"); await page.waitForSelector("#prdReg tbody td");
-  await page.click("#prdWb > summary"); await page.waitForSelector("#prdWbBody .ei-metric");
+  await page.click("#prdWbBtn"); await page.waitForSelector("#prdWbBody .ei-metric");
   const pos = (await page.textContent("#prdWbBody")).replace(/\s+/g, " ");
-  for (const k of ["Latest day", "Month to date", "billed sales value", "Actual units", "Billed units", "Average per sales day", "Products sold", "SKUs sold"]) assert.match(pos, new RegExp(k, "i"), k);
-  assert.deepEqual(await page.$$eval("#prdReg thead th:not(.ei-det-cell)", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Contribution", "Billed packages", "Average value per package", "Actual packages", "Mapped purchasing customers", "Absolute sales value", "Observed days"], "every Sales-mode measure is still in the table");
-  assert.deepEqual(await page.$$eval("#prdReg thead th:not(.ei-opt):not(.ei-det-cell)", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Contribution", "Billed packages", "Average value per package"]);
-  await page.click("#prdReg [data-sx-rowdet]");
-  const pd = await page.textContent("#eiRecBody");
-  for (const k of ["Actual packages", "Mapped purchasing customers", "Observed days"]) assert.match(pd, new RegExp(k), k);
+  for (const k of ["Latest sales day", "Month to date", "Actual units", "Billed units", "Average per sales day", "Products sold", "SKUs sold"]) assert.match(pos, new RegExp(k, "i"), k);
+  await page.click("#eiRecOverlay [data-rec-close]");
+  assert.deepEqual(await page.$$eval("#prdReg thead th", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Contribution", "Billed packages", "Average value per package", "Actual packages", "Mapped purchasing customers", "Absolute sales value", "Observed days"], "every Sales-mode measure is still in the table");
+  assert.deepEqual(await page.$$eval("#prdReg thead th:not(.ei-opt)", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Contribution", "Billed packages", "Average value per package"]);
+  assert.ok(await page.$$eval("#prdReg thead th.ei-opt", (h) => h.every((x) => getComputedStyle(x).display !== "none")), "at 1440 the register is wide enough to show every measure itself (no Details button)");
+  assert.equal(await page.$("#prdReg [data-sx-rowdet]"), null, "no per-row Details button");
+  await page.click("#prdReg tbody tr:first-child");
+  await page.waitForSelector("#eiRecOverlay:not([hidden]) .prd-cmps");
+  assert.equal(await page.$$eval("#eiRecOverlay .prd-cmp", (e) => e.length), 2, "both comparisons");
+  for (const k of ["Last year", "Previous period", "View SKUs", "Territory"]) assert.match(await page.textContent("#eiRecOverlay"), new RegExp(k), k);
   await page.keyboard.press("Escape");
-  assert.equal(await page.$$eval("#prdWbBody .ei-basis", (e) => e.length), 1);
+  assert.equal(await page.$eval("#eiRecOverlay", (e) => e.hidden), true);
+  assert.equal(await page.$$eval("#prdWbBody .ei-basis", (e) => e.length), 0, "no expanding basis block; one short note");
   assert.ok(await page.$("#salesExportBtn"), "export beside search");
 });
 

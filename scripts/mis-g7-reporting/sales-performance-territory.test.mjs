@@ -67,8 +67,9 @@ test("Products: server filters, sort and pagination; one scope; the whole-busine
   const terrArgs = () => page.evaluate(() => window.__mis.calls.filter((c) => c.name === "ei_sales_territory").map((c) => c.args));
   const lastProduct = async () => (await terrArgs()).filter((a) => a.p_group === "product" && a.p_limit === 50).at(-1);
   const sums = () => page.evaluate(() => window.__mis.calls.filter((c) => c.name === "v_ei_sales_mtd_summary").length);
-  await page.click("#prdWb > summary"); await page.waitForSelector("#prdWbBody .ei-metric");
+  await page.click("#prdWbBtn"); await page.waitForSelector("#prdWbBody .ei-metric");
   assert.equal(await sums(), 1);
+  await page.click("#eiRecOverlay [data-rec-close]");
   await page.click("#salesFilterToggle"); await page.selectOption("#salesRegion", "1"); await page.selectOption("#salesHier-category", "1"); await page.check("#salesActive");
   await page.fill("#salesAnchor", "2026-11-20"); await page.dispatchEvent("#salesAnchor", "change"); await page.click("#salesFilterDone");
   await page.waitForFunction(() => { const a = window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_group === "product" && c.args.p_limit === 50).at(-1)?.args; return a && a.p_filters.selling_region === 1 && a.p_filters.category === 1 && a.p_filters.active_only === true && a.p_to === "2026-11-20"; });
@@ -81,7 +82,7 @@ test("Products: server filters, sort and pagination; one scope; the whole-busine
   assert.deepEqual((await page.$$eval('input[name="salesSort"]', (i) => i.map((x) => x.value))), ["value_desc", "value_asc", "name"]);
   // infinite scroll continues with the same filters and sort
   const n0 = (await terrArgs()).length;
-  await page.evaluate(() => { const v = document.querySelector("#salesView"); v.scrollTop = v.scrollHeight; });
+  await page.evaluate(() => { const v = document.querySelector("#prdReg"); v.scrollTop = v.scrollHeight; });
   await page.waitForFunction((n) => window.__mis.calls.filter((c) => c.name === "ei_sales_territory").length > n, n0);
   const more = await lastProduct();
   assert.deepEqual([more.p_filters.selling_region, more.p_sort, more.p_offset > 0, more.p_to], [1, "value_asc", true, "2026-11-20"]);

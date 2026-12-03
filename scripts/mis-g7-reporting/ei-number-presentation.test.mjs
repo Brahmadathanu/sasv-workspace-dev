@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
-  fractionHtml, cellKind, columnAlign, prdSortComplete, buildPageCsv,
+  fractionHtml, cellKind, columnAlign, columnSemantic, prdSortComplete, buildPageCsv,
 } from "../../public/shared/js/executive-intelligence-model.js";
 
 const root = new URL("../../", import.meta.url);
@@ -108,4 +108,15 @@ test("presentation CSS: token-sized fraction, tabular non-wrapping figures, alig
   const scope = js.slice(js.indexOf("function renderSalesScope"), js.indexOf("function renderSalesNotice"));
   assert.equal((scope.match(/class="sx-ctls"/g) || []).length + (scope.match(/class="sx-ctls" data-n/g) || []).length >= 1, true);
   assert.match(scope, /sx-ctl sx-ctl-asof/);
+});
+
+test("column semantics come from the header, never from the data: numeric measures right, descriptors and identifiers left, dates and status centre", () => {
+  const num = ["Sales value", "Absolute sales value", "Average value per package", "Billed packages", "Actual packages", "Mapped purchasing customers", "Observed days", "Contribution", "Growth", "Change", "Last year", "Previous period", "Running total", "Net billed", "Sales rows", "Return rows", "Rows missing a measure", "Quantity", "Average rate", "Stock value", "Stock", "Forecast", "MOS", "Outstanding", "Signed Balance", "Bills", "Findings", "vs preceding", "vs year ago", "Source-reported amount", "ASP per billed package", "Net actual packages", "Customer entries", "Mapped customers", "Preceding value", "Year-ago value", "Purchasing customers"];
+  const text = ["SKU", "Pack", "Code", "Item", "Product", "Party", "Group", "Category", "Classification", "Source", "Scope", "Partition", "Coverage", "Eligibility now", "Activity this month", "Check", "Assigned region", "Selling godown"];
+  const ctr = ["Status", "State", "Severity", "Month", "Evidence date"];
+  for (const h of num) assert.equal(columnSemantic(h), "num", h);
+  for (const h of text) assert.equal(columnSemantic(h), "text", h);
+  for (const h of ctr) assert.equal(columnSemantic(h), "ctr", h);
+  assert.equal(columnSemantic(""), null);
+  assert.equal(columnSemantic("Anything unclassified"), null, "falls back to content inference only when the header names nothing");
 });

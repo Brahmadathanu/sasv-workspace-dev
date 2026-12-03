@@ -312,19 +312,18 @@ test("Sales Performance / Products whole-business position (executive): on deman
   const { page } = await open({ lens: "sales" });
   await mtd(page);
   assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 0, "not requested until the panel is opened");
-  await page.click("#prdWb > summary"); await page.waitForSelector("#prdWbBody .ei-metric");
+  await page.click("#prdWbBtn"); await page.waitForSelector("#prdWbBody .ei-metric");
   const cards = await page.$$eval("#prdWbBody .ei-metric", (m) => m.map((x) => [x.querySelector(".ei-metric-label").textContent, x.querySelector(".ei-metric-value").textContent, x.querySelector(".ei-metric-sub")?.textContent || ""]));
-  assert.deepEqual(cards.map((c) => c.slice(0, 2)), [["Latest day: billed sales value", "₹3,96,645.05"], ["Month to date: billed sales value", "₹1,13,24,986.78"], ["Average per sales day", "₹5,39,285.08"], ["Products sold", "409"]]);
+  assert.deepEqual(cards.map((c) => c.slice(0, 2)), [["Latest sales day", "₹3,96,645.05"], ["Month to date", "₹1,13,24,986.78"], ["Average per sales day", "₹5,39,285.08"], ["Products sold", "409"]]);
   assert.equal(cards[0][2], "Actual units 4,019 · Billed units 3,710"); assert.equal(cards[1][2], "Actual units 1,16,179 · Billed units 1,08,098"); assert.equal(cards[3][2], "SKUs sold 518");
   assert.match(await text(page, "#prdWbBody .ei-asof-row"), /Latest mapped sales day 31 May 2026/); assert.match(await text(page, "#prdWbBody .ei-asof-row"), /Month to date 01 May 2026 to 31 May 2026/);
   assert.match(cards[2][2], /over 21 sales days in the month/);
-  assert.match(await text(page, "#prdWb > summary"), /not affected by the filters/);
-  await page.click("#prdWbBody .ei-basis > summary");
-  const basis = await text(page, "#prdWbBody .ei-basis");
-  assert.match(basis, /does not use today's date/); assert.match(basis, /returns reduce it/); assert.match(basis, /do not follow the region, godown, product, period, as-of date, comparison or search/);
+  assert.equal(await text(page, "#eiRecTitle"), "Company totals");
+  const basis = await text(page, "#prdWbBody .prd-modal-note");
+  assert.match(basis, /ignores this page's filters/); assert.match(basis, /returns reduce them/); assert.match(basis, /runs to the latest mapped day/);
   // NULLs: no fake zero anywhere
   await setSummary(page, "v_ei_sales_mtd_summary", { report_date: "2026-11-24", month_start: "2026-11-01", month_upto_date: "2026-11-24", latest_day_sales_value: null, latest_day_sales_units: null, latest_day_billed_units: null, month_to_date_sales_value: -20, month_to_date_sales_units: null, month_to_date_billed_units: null, sales_days_available_in_month: 0, average_daily_sales_value: null });
-  await page.click("#refreshBtn"); await page.waitForFunction(() => /24 Nov 2026/.test(document.querySelector("#prdWbBody")?.textContent || ""));
+  await page.click("#eiRecOverlay [data-rec-close]"); await page.click("#refreshBtn"); await page.click("#prdWbBtn"); await page.waitForFunction(() => /24 Nov 2026/.test(document.querySelector("#prdWbBody")?.textContent || ""));
   const sNull = await text(page, "#prdWbBody");
   assert.match(sNull, /-₹20\.00/); assert.equal((sNull.match(/Not reported/g) || []).length >= 7, true, sNull); assert.doesNotMatch(sNull.replace("-₹20.00", ""), /₹0\.00|\b0\b(?! sales days)/);
   await page.context().close();
@@ -333,10 +332,10 @@ test("Sales Performance / Products whole-business position (executive): on deman
 test("Products: a whole-business position failure is independent of the register; 401/403/503 are stated with Retry that recovers; an empty chunk is terminal", { skip: SK }, async () => {
   const { page } = await open({ lens: "sales" });
   await mtd(page);
-  await page.click("#prdWb > summary");
+  await page.click("#prdWbBtn");
   for (const [code, msg] of [["401", "JWT expired"], ["403", "permission denied for view v_ei_sales_mtd_summary"], ["503", "Service Unavailable"]]) {
     await page.evaluate(([c, m]) => { window.__mis.fail = true; window.__mis.handlers.v_ei_sales_mtd_summary = () => (window.__mis.fail ? { data: null, error: { code: c, message: m } } : { data: { report_date: "2026-05-31", month_upto_date: "2026-05-31", month_to_date_sales_value: 1 }, error: null }); }, [code, msg]);
-    await page.click("#refreshBtn");
+    await page.click("#eiRecOverlay [data-rec-close]"); await page.click("#refreshBtn"); await page.click("#prdWbBtn");
     await page.waitForSelector("#prdWbBody .ei-state.error");
     assert.match(await text(page, "#prdWbBody"), new RegExp(msg.split(" ")[0])); assert.ok(await page.$("#prdReg tbody tr"), "the register still loads when only the whole-business position failed");
     await page.evaluate(() => { window.__mis.fail = false; });
@@ -353,7 +352,7 @@ test("Products: a whole-business position failure is independent of the register
     };
   });
   await page.selectOption("#salesPrdPeriod", "ytd"); await page.waitForSelector("#prdReg tbody tr");
-  await page.evaluate(() => { const v = document.querySelector("#salesView"); v.scrollTop = v.scrollHeight; });
+  await page.evaluate(() => { const v = document.querySelector("#prdReg"); v.scrollTop = v.scrollHeight; });
   await page.waitForFunction(() => !document.querySelector("#prdReg .ei-more"));
   assert.ok((await page.$$eval("#prdReg tbody tr", (r) => r.length)) >= 1, "rows already loaded are kept");
   await page.context().close();

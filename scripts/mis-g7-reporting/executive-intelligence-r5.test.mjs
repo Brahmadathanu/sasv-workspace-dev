@@ -259,7 +259,7 @@ test("Canonical controls: filter, then sort, then search — shared glyphs, one 
   assert.equal(await text(page, "#salesFilterToggle .ei-ctl-badge"), "1");
   await page.keyboard.press("Escape"); assert.equal(await page.getAttribute("#salesFilterToggle", "aria-expanded"), "false");
   assert.equal(await page.evaluate(() => document.activeElement.id), "salesFilterToggle");
-  await page.click("#salesFilterToggle"); await page.mouse.click(700, 780); assert.equal(await page.getAttribute("#salesFilterToggle", "aria-expanded"), "false", "outside click closes");
+  await page.click("#salesFilterToggle"); await page.mouse.click(700, 24); /* page header, always outside the popover (an applied-filter chip row moves the popover down) */ assert.equal(await page.getAttribute("#salesFilterToggle", "aria-expanded"), "false", "outside click closes");
   await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   assert.deepEqual(await row(), ["salesFilterToggle", "salesExcSearch", "salesExportBtn"]); assert.equal(await page.$("#salesSortBtn"), null);
   for (const v of ["summary", "health"]) { await salesView(page, v); await page.waitForTimeout(150); assert.deepEqual(await row(), v === "summary" ? [] : ["salesFilterToggle", "salesExportBtn"], v); }

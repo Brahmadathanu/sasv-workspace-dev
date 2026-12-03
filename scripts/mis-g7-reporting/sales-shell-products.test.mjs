@@ -176,13 +176,17 @@ test("products static: one source (ei_sales_territory), no legacy register, no s
 test("products default request sequence: scope, register page, leading panel (wide); lazy complete set; filters in scope", { skip: SK }, async () => {
   const { page, context } = await open({ width: 1440 });
   await toProducts(page);
+  await page.waitForFunction(() => document.querySelector("#prdKpis .ei-metric"));
+  assert.equal((await terr(page)).filter((x) => x.p_group === "all" || x.p_group === "product").length, 2, "default entry: scope + register page; the supporting analysis is not requested until Insights is opened");
+  assert.equal(await page.$("#prdSide"), null, "no side column");
+  await page.click("#prdInsBtn");
   await page.waitForSelector("#prdSide .prd-list");
   const a = (await terr(page)).filter((x) => x.p_group === "all" || x.p_group === "product");
-  assert.equal(a.length, 3, "scope + page + leading products");
+  assert.equal(a.length, 3, "scope + page + leading products (on Insights)");
   assert.deepEqual(a.map((x) => [x.p_group, x.p_limit, x.p_sort, x.p_export]), [["all", 1, "value_desc", false], ["product", 50, "value_desc", false], ["product", 6, "value_desc", false]]);
   assert.ok(a.every((x) => x.p_period === "mtd"));
   assert.equal((await calls(page, "ei_sales_mtd_product_page")).length, 0);
-  assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 0, "the whole-business panel is on demand");
+  assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 0, "Company totals are on demand");
   assert.equal(a[0].p_to, undefined, "the first request uses the server's latest day, which is then pinned");
   assert.equal(a[1].p_to, "2026-11-25");
   assert.equal(await page.$$eval(".prd .sx-seg [role=tab]", (e) => e.map((x) => x.textContent).join("|")), "Sales|Growth|Portfolio");
@@ -263,7 +267,7 @@ test("products Portfolio: top share from a pre-search request; running total onl
   assert.match(await page.textContent("#prdReg thead"), /Running total/);
   await page.fill("#salesPrdSearch", "Item 1");
   await page.waitForFunction(() => !/Running total/.test(document.querySelector("#prdReg thead")?.textContent || "") && document.querySelector("#prdReg tbody tr"));
-  assert.match(await page.textContent("#prdFoot"), /Running total is shown for the highest-value order without a search/);
+  assert.match(await page.getAttribute("#prdRowCount", "title"), /Running total is shown for the highest-value order without a search/);
   assert.equal((await terr(page)).filter((x) => x.p_limit === 6).length, 1, "search does not refetch the headline scope");
   await context.close();
 });
@@ -272,7 +276,7 @@ test("products search, sort, pagination: server value orders, search narrows the
   const { page, context } = await open({ width: 1440 });
   await toProducts(page);
   assert.equal((await terr(page)).filter((x) => x.p_group === "product" && x.p_limit === 50).length, 1, "the next page is not loaded until the end of the list is reached");
-  await page.evaluate(() => { const v = document.querySelector("#salesView"); v.scrollTop = v.scrollHeight; });
+  await page.evaluate(() => { const v = document.querySelector("#prdReg"); v.scrollTop = v.scrollHeight; });
   await page.waitForFunction(() => document.querySelectorAll("#prdReg tbody tr").length > 50, null, { timeout: 8000 });
   const pages = (await terr(page)).filter((x) => x.p_group === "product" && x.p_limit === 50);
   assert.deepEqual(pages.slice(0, 2).map((x) => x.p_offset), [0, 50]);
@@ -307,32 +311,53 @@ test("products filters and scope: selling region/godown, hierarchy, period and g
   await page.selectOption("#salesPrdGroup", "sku");
   await page.waitForFunction(() => /SKU/.test(document.querySelector("#prdReg thead")?.textContent || ""));
   assert.equal((await terr(page)).filter((x) => x.p_group === "sku").length >= 1, true);
-  assert.match(await page.textContent("#prdSide, #prdFold"), /Leading SKUs|SKUs/);
+  await page.click("#prdInsBtn"); await page.waitForSelector("#prdSide .prd-list");
+  assert.match(await page.textContent("#prdSide"), /Leading SKUs|SKUs/);
+  await page.click("#eiRecOverlay [data-rec-close]");
+  assert.match(await page.textContent("#prdRowCount"), /^\d[\d,]* of \d[\d,]*$/, "row counter inside the search field");
   await context.close();
 });
 
-test("products View SKUs drill: product chip, SKU rows, removable; Territory drill leaves Products intact", { skip: SK }, async () => {
+test("products View SKUs and Territory drill from the row dialog: product chip, SKU rows, removable; Territory leaves Products intact", { skip: SK }, async () => {
   const { page, context } = await open({ width: 1440 });
   await toProducts(page);
-  await page.click('#prdReg tbody tr:first-child [data-prd-skus]');
+  assert.equal(await page.$$eval("#prdReg [data-prd-skus], #prdReg [data-prd-terr]", (e) => e.filter((x) => x.offsetParent).length), 0, "no visible per-row action buttons in the register");
+  const first = await page.$eval("#prdReg tbody tr:first-child td", (td) => td.childNodes[0].textContent.trim()); // the row actions inside the cell are hidden in the register and shown only in the dialog
+  await page.click("#prdReg tbody tr:first-child");
+  await page.waitForSelector("#eiRecOverlay:not([hidden]) [data-prd-skus]");
+  assert.equal((await page.textContent("#eiRecTitle")).trim(), first);
+  await page.click("#eiRecOverlay [data-prd-skus]");
   await page.waitForFunction(() => /SKU/.test(document.querySelector("#prdReg thead")?.textContent || "") && document.querySelector("#salesScope [data-sx-clear='prd-product']"));
+  assert.equal(await page.$eval("#eiRecOverlay", (e) => e.hidden), true, "the dialog closes with the action");
   const last = (await terr(page)).filter((x) => x.p_group === "sku").at(-1);
   assert.equal(typeof last.p_filters.product, "number");
   await page.click("[data-sx-clear='prd-product']");
   await page.waitForFunction(() => /Product/.test(document.querySelector("#prdReg thead")?.textContent || "") && !document.querySelector("[data-sx-clear='prd-product']"));
+  // Territory: navigates, stays on Territory (the dialog must not undo the view change), and Products is intact when we return
+  await page.click("#prdReg tbody tr:first-child");
+  await page.click("#eiRecOverlay [data-prd-terr]");
+  await page.waitForFunction(() => location.hash.startsWith("#sales/territory") && document.querySelector("#salesTabs .active")?.textContent === "Territory");
+  await page.waitForTimeout(400);
+  assert.ok((await page.evaluate(() => location.hash)).startsWith("#sales/territory"), "still on Territory after the dialog closed");
+  assert.match(await page.textContent("#salesNotice"), /Filtered to /);
+  await page.click('[data-sales-view="products"]');
+  await page.waitForSelector("#prdReg tbody tr");
   await context.close();
 });
 
-test("products whole-business panel: collapsed, on demand, labelled as unaffected by filters; error is explicit with Retry", { skip: SK }, async () => {
+test("products Company totals: on demand, labelled as unaffected by filters, one request, short note", { skip: SK }, async () => {
   const { page, context } = await open({ width: 1440 });
   await toProducts(page);
-  assert.equal(await page.$eval("#prdWb", (e) => e.open), false);
-  assert.match(await page.textContent("#prdWb > summary"), /Whole-business position.*not affected by the filters/s);
-  await page.click("#prdWb > summary");
-  await page.waitForFunction(() => /Latest day: billed sales value/.test(document.querySelector("#prdWbBody")?.textContent || ""));
+  assert.equal(await page.$("#prdWb"), null, "no inline whole-business panel");
+  assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 0, "nothing is requested until Company totals is opened");
+  await page.click("#prdWbBtn");
+  await page.waitForFunction(() => /Latest sales day/.test(document.querySelector("#prdWbBody")?.textContent || ""));
   assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 1);
   assert.match(await page.textContent("#prdWbBody"), /Products sold/);
-  assert.match(await page.textContent("#prdWbBody"), /do not follow the region, godown, product, period/);
+  assert.match(await page.textContent("#prdWbBody"), /ignores this page's filters/);
+  await page.click("#eiRecOverlay [data-rec-close]");
+  await page.click("#prdWbBtn");
+  assert.equal((await calls(page, "v_ei_sales_mtd_summary")).length, 1, "reopening reuses the loaded figures");
   await context.close();
 });
 
@@ -381,16 +406,23 @@ test("products error states: denied has no retry; timeout offers a manual Retry 
   await context.close();
 });
 
-test("products responsive: 320/390/768/1440 have no horizontal scroll; phones use cards, panels collapse; wide shows the side column", { skip: SK }, async () => {
+test("products responsive: 320/390/768/1440 have no horizontal scroll; phones use cards; the register is full width and the only scroller; Insights and Company totals are dialogs that fit", { skip: SK }, async () => {
   for (const w of [320, 390, 768, 1440]) {
     const { page, context } = await open({ width: w });
     await toProducts(page);
     assert.ok(await noHScroll(page), `${w}px: no horizontal page scroll`);
-    const wide = await page.$eval("#prdGrid", (e) => e.classList.contains("is-wide"));
-    assert.equal(wide, w === 1440, `${w}px side column`);
+    assert.equal(await page.$("#prdFold, #prdWb"), null, `${w}px no inline panels`);
     if (w <= 390) assert.ok(await page.$("#prdReg .ei-rc"), `${w}px record cards`);
-    if (w < 1440) assert.ok(await page.$("#prdFold"), `${w}px panels collapsed`);
+    else {
+      const m = await page.evaluate(() => ({ reg: getComputedStyle(document.getElementById("prdReg")).overflowY, view: getComputedStyle(document.getElementById("salesView")).overflowY, rw: document.getElementById("prdReg").getBoundingClientRect().width, vw: document.getElementById("salesView").getBoundingClientRect().width }));
+      assert.equal(m.reg, "auto", `${w}px the register scrolls`); assert.equal(m.view, "hidden", `${w}px the view body does not`); assert.ok(m.rw >= m.vw - 2, `${w}px register uses the full width`);
+    }
     assert.equal(await page.$$eval("#prdModes [role=tab]", (e) => e.length), 3);
+    for (const id of ["prdInsBtn", "prdWbBtn"]) {
+      await page.click(`#${id}`); await page.waitForSelector("#eiRecOverlay:not([hidden]) .ei-rec-dialog");
+      assert.ok(await page.$eval("#eiRecOverlay .ei-rec-dialog", (e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; }), `${w}px ${id} dialog fits`);
+      await page.keyboard.press("Escape"); assert.equal(await page.$eval("#eiRecOverlay", (e) => e.hidden), true);
+    }
     await context.close();
   }
 });

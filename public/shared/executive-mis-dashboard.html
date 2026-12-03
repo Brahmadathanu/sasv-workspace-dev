@@ -2935,7 +2935,7 @@
       .ei-rail-list { display: flex; flex-direction: column; gap: 2px; }
       /* Compact strip: icon above a short wrapped label; the full lens name stays in aria-label and title. */
       .ei-rail .pill { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px; width: 100%; min-height: 58px; padding: 8px 2px 6px; border-radius: var(--sasv-radius-sm, 6px); text-align: center;
-        color: color-mix(in srgb, var(--rail-fg) 82%, transparent); font-size: var(--ei-fs-2xs); font-weight: 500; line-height: 1.15; cursor: pointer; border: 1px solid transparent; position: relative; }
+        color: color-mix(in srgb, var(--rail-fg) 82%, transparent); font-size: var(--ei-fs-sm); font-weight: 500; line-height: 1.15; cursor: pointer; border: 1px solid transparent; position: relative; }
       .ei-rail .pill .sasv-icon { flex: none; }
       .ei-rail .pill .ei-rail-lb { display: block; max-width: 100%; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
       .ei-rail .pill:hover:not(.active) { background: color-mix(in srgb, var(--rail-fg) 12%, transparent); color: var(--rail-fg); }
@@ -3081,9 +3081,8 @@
       }
 
       /* Filter drawer (Sales views): sectioned, softly grouped, compact headings; every field, id and handler is unchanged. */
-      .ei-filters.is-open #salesFilterFields { display: flex; flex-direction: column; gap: 10px; }
-      #salesFilterFields { padding: 12px; }
-      @media (min-width: 641px) { #salesFilterFields { width: min(600px, calc(100vw - 24px)); max-height: min(80vh, 640px); } }
+      .ei-filters.is-open #salesFilterFields { display: flex; flex-direction: column; gap: 8px; }
+      #salesFilterFields { padding: 10px 12px; }
       #salesFilterFields .ei-filter-sec { margin: 0; padding: 8px 10px 10px; border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-md, 8px); background: var(--sasv-surface-soft); }
       #salesFilterFields .ei-filter-group { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; color: var(--mis-text-secondary); font-size: var(--ei-fs-2xs); font-weight: var(--sasv-fw-semibold); letter-spacing: 0.08em; text-transform: uppercase; }
       #salesFilterFields .ei-filter-group::before { content: ""; width: 3px; height: 12px; border-radius: 2px; background: var(--mis-accent); }
@@ -3095,11 +3094,12 @@
       #salesFilterFields .ei-field :is(input, select):focus-visible { outline: 2px solid var(--mis-focus-ring); outline-offset: 1px; border-color: var(--mis-accent); }
       #salesFilterFields .ei-field :is(input, select):disabled { background: var(--sasv-surface-soft); color: var(--mis-muted); cursor: not-allowed; }
       #salesFilterFields .ei-check { grid-column: 1 / -1; min-height: 32px; }
-      #salesFilterFields .ei-filter-foot { position: sticky; bottom: 0; margin: 0 -12px -12px; padding: 8px 12px; border-top: 1px solid var(--sasv-border); border-radius: 0 0 var(--sasv-radius-md, 8px) var(--sasv-radius-md, 8px); background: var(--mis-surface); }
+      #salesFilterFields .ei-filter-foot { position: sticky; bottom: 0; margin: 0 -12px -10px; padding: 8px 12px; border-top: 1px solid var(--sasv-border); border-radius: 0 0 var(--sasv-radius-md, 8px) var(--sasv-radius-md, 8px); background: var(--mis-surface); }
       @media (max-width: 640px) {
         .ei-filters.is-open #salesFilterFields { padding: var(--sasv-space-4, 16px); }
         #salesFilterFields .ei-filter-foot { margin: 0 calc(-1 * var(--sasv-space-4, 16px)) calc(-1 * var(--sasv-space-4, 16px)); padding: 8px var(--sasv-space-4, 16px); border-radius: 0; }
         #salesFilterFields .ei-filter-grid { grid-template-columns: minmax(0, 1fr); }
+        #salesFilterFields .ei-field :is(input, select) { min-height: 44px; font-size: var(--ei-fs-input-phone); }
       }
 
       /* ---- R8 owner refinement, round 2 (Products register, panels, counter; filter drawers module-wide). Tokens only. ---- */

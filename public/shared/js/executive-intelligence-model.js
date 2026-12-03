@@ -1381,3 +1381,19 @@ export function columnAlign(kinds) {
   if (share("date") >= 0.6) return "date";
   return "text";
 }
+
+// Semantic column alignment. The header (the column definition) decides, never the current rows: a numeric column stays right-aligned when every
+// value is "Not recorded", and a descriptor such as a pack, code or SKU id stays left-aligned however much its text resembles a number.
+// Order of authority: the renderer's explicit `num` class, then this registry, then (only for columns neither names) the first column as a name,
+// and finally content inference (`columnAlign`) as a fallback for genuinely unclassified columns.
+export const COL_TEXT_RE = /^(sku|sku id|id|code|pack|item|name|product|party|group|category|subcategory|subgroup|classification|description|source|scope|partition|window|period|dates?|coverage|eligibility(?: now)?|activity(?: this month)?|check|ledger|region|godown|territory|dimension|assigned .+|selling .+)$/i;
+export const COL_CTR_RE = /^(status|state|severity|month|evidence date|as of|date)$/i;
+export const COL_NUM_RE = /(value|amount|balance|outstanding|bills|stock|quantity|rate|forecast|\bmos\b|packages|units|customers|entries|contribution|growth|change|share|rows|days|findings|\basp\b|vs preceding|vs year ago|last year|previous period|running total|preceding|year-ago|net billed|oldest)/i;
+export function columnSemantic(label) {
+  const t = String(label ?? "").replace(/\s+/g, " ").trim();
+  if (!t) return null;
+  if (COL_CTR_RE.test(t)) return "ctr";
+  if (COL_TEXT_RE.test(t)) return "text";
+  if (COL_NUM_RE.test(t)) return "num";
+  return null;
+}

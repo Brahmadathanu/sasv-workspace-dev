@@ -59,7 +59,7 @@ import {
   LB_PERIODS, LB_SIZES, LB_METRICS, lbMetric, isCompleteSet, isLimitExceeded, rankRows, QUADRANT_CELLS, QUADRANT_DEFAULTS, quadrantModel,
   LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdRowGroup, prdTopShare, prdRunningTotals, prdSortComplete,
   parseThreshold, territoryDrill, REVIEW_DEFAULTS, REVIEW_PERIOD, REVIEW_STATE_LABELS, salesReviewIndicators, reviewSummary, parseSalesParams, trendReview, seasonalityNote, comparisonSeries, niceScale,
-  fractionHtml, cellKind, columnAlign,
+  fractionHtml, cellKind, columnAlign, columnSemantic,
 } from "./executive-intelligence-model.js?ei-r8=9";
 
 const MODULE_ID = "executive-mis-dashboard";
@@ -958,19 +958,23 @@ function eiPresentTable(t) {
   const body = t.tBodies[0];
   if (!head || !body) return;
   const n = head.cells.length;
-  const rows = Array.from(body.rows).filter((r) => r.cells.length === n);
-  if (!rows.length) return;
+  const rows = Array.from(body.rows).filter((r) => r.cells.length === n); // headers are classified even when no data row is present (empty, filtered-out or unavailable)
   const sample = rows.slice(0, 40);
   Array.from(head.cells).forEach((th, i) => {
     const cells = sample.map((r) => r.cells[i]);
-    const explicit = th.classList.contains("num") || cells.some((c) => c.classList.contains("num"));
-    const headless = !flat(th.textContent) || th.classList.contains("ei-det-cell");
-    const action = (headless || th.classList.contains("ei-det-cell")) && cells.every((c) => c.querySelector("button, a"));
-    const badge = cells.every((c) => !c.textContent.trim() || (c.querySelector(".ei-badge") && flat(c.textContent).length <= 16));
     const label = flat(th.textContent);
-    const statusCol = /^(status|state|severity)/i.test(label) && cells.every((c) => flat(c.textContent).length <= 22);
-    const textCol = /^(pack|code|source|item|name|product|party|group|category|classification|description|coverage|eligibility|activity|scope|partition|window|period)/i.test(label); // descriptors that can look numeric ("500 ml") stay left
-    let kind = action || statusCol || (badge && cells.some((c) => c.querySelector(".ei-badge"))) ? "ctr" : explicit ? "num" : textCol ? "text" : columnAlign(cells.map((c) => cellKind(c.textContent)));
+    // 1 renderer-declared (class on the header or on the column's cells), 2 header semantics, 3 structure (actions, badges, leading name column), 4 content fallback
+    const explicit = th.classList.contains("num") || cells.some((c) => c.classList.contains("num"));
+    const semantic = columnSemantic(label);
+    const actionCol = (!label || th.classList.contains("ei-det-cell")) && cells.every((c) => c.querySelector("button, a"));
+    const badgeCol = cells.length > 0 && cells.some((c) => c.querySelector(".ei-badge")) && cells.every((c) => !c.textContent.trim() || (c.querySelector(".ei-badge") && flat(c.textContent).length <= 16));
+    let kind;
+    if (actionCol) kind = "ctr";
+    else if (explicit) kind = "num";
+    else if (semantic) kind = semantic;
+    else if (badgeCol) kind = "ctr";
+    else if (i === 0) kind = "text";
+    else kind = columnAlign(cells.map((c) => cellKind(c.textContent)));
     if (kind === "date") kind = "ctr";
     const cls = kind === "num" ? "col-num" : kind === "ctr" ? "col-ctr" : "";
     [th, ...rows.map((r) => r.cells[i])].forEach((c) => { if (c.dataset.ca === cls) return; c.classList.remove("col-num", "col-ctr"); if (cls) c.classList.add(cls); c.dataset.ca = cls; });
@@ -3719,9 +3723,9 @@ function exceptionsResultsHtml(res) {
   if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available.</div>`;
   if (!rows.length) return `${head}<div class="ei-state ei-state-unavailable" role="status">${SX.exc.search ? `No exceptions match "${escapeHtml(SX.exc.search)}".` : "The server reported no exception rows for this scope."}</div>`;
   return `${head}<div class="ei-table-wrap"><table class="ei-table ei-detail-table" aria-label="Sales exceptions">
-    <thead><tr>${thx("Product")}${thx("SKU", { num: true })}${thx("Pack")}${thx("Eligibility now")}${thx("Activity this month")}${thx("Net billed", { num: true })}${thx("Sales rows", { num: true, opt: true })}${thx("Return rows", { num: true, opt: true })}${thx("Rows missing a measure", { num: true, opt: true })}${thDet}</tr></thead>
+    <thead><tr>${thx("Product")}${thx("SKU")}${thx("Pack")}${thx("Eligibility now")}${thx("Activity this month")}${thx("Net billed", { num: true })}${thx("Sales rows", { num: true, opt: true })}${thx("Return rows", { num: true, opt: true })}${thx("Rows missing a measure", { num: true, opt: true })}${thDet}</tr></thead>
     <tbody>${rows.map((r) => `<tr>
-      <td>${escapeHtml(r.product_name || "-")}</td><td class="num">${escapeHtml(r.sku_id)}</td>
+      <td>${escapeHtml(r.product_name || "-")}</td><td>${escapeHtml(r.sku_id)}</td>
       <td>${escapeHtml([r.pack_size, r.uom].filter((v) => v != null && v !== "").join(" ") || "-")}</td>
       <td>${escapeHtml(labelOf(ELIGIBILITY_LABELS, r.eligibility))}</td>
       <td class="ei-activity">${(() => { const a = activityParts(r.activity_state, ACTIVITY_LABELS); return `<div class="ei-activity-box"><span class="ei-activity-label">${escapeHtml(a.label)}</span>${a.note ? `<div class="ei-cell-sub">${escapeHtml(a.note)}</div>` : ""}</div>`; })()}</td>
@@ -4430,13 +4434,17 @@ function prdReset({ keepPin = true } = {}) {
   SX.prd.shown = SX.prd.size;
   if (!keepPin) SX.prd.pin = "";
 }
+// A new scope, sort or search starts the register from its first row (otherwise the old scroll offset would trigger the next page at once).
+const prdRegTop = () => { const r = $("prdReg"); if (r) r.scrollTop = 0; };
 function prdScopeChanged({ keepPin = false } = {}) {
+  prdRegTop();
   prdReset({ keepPin });
   renderSalesScope();
   renderPrd("all");
   prdEnsure();
 }
 function prdSortChanged() {
+  prdRegTop();
   SX.prd.shown = SX.prd.size;
   if (prdClientSort()) { SX.res.prowc = idleRes(); beginRequest(SX_KEYS.prowc); } else { SX.res.prow = idleRes(); beginRequest(SX_KEYS.prow); SX.more.prow = idleMore(); }
   renderPrd("all");
@@ -4446,6 +4454,7 @@ const debouncedPrdSearch = debounce((v) => {
   const n = String(v || "").trim();
   if (n === SX.prd.search) return;
   SX.prd.search = n;
+  prdRegTop();
   SX.prd.shown = SX.prd.size;
   SX.res.prow = idleRes(); SX.res.prowc = idleRes(); beginRequest(SX_KEYS.prow); beginRequest(SX_KEYS.prowc); SX.more.prow = idleMore();
   renderSalesScope();
@@ -4535,7 +4544,13 @@ function prdKeys(ev) {
   return true;
 }
 // Row actions also live inside the phone detail dialog (appended to the page body, outside the lens panel).
-document.addEventListener("click", (ev) => { if (ev.target.closest?.("#eiRecOverlay [data-prd-skus], #eiRecOverlay [data-prd-terr]")) prdAction(ev.target); });
+document.addEventListener("click", (ev) => {
+  const t = ev.target;
+  if (t.closest?.("#eiRecOverlay [data-prd-skus], #eiRecOverlay [data-prd-terr]")) prdAction(t);
+  // Retry and count controls inside the Company totals / Insights dialogs (the dialog is outside the lens panel)
+  else if (t.closest?.("#eiRecOverlay [data-prd-wb-retry], #eiRecOverlay [data-prd-count]")) prdAction(t);
+  else if (t.closest?.("#eiRecOverlay [data-sales-retry]")) { const r = t.closest("[data-sales-retry]"); sxFetch(r.getAttribute("data-sales-retry"), { force: true }); }
+});
 // ---- Sales review indicators (Exceptions panel and Management Alerts share one derivation and one renderer) -------------------------------
 const REVIEW_SLOT = { decline: "rvdec", returns: "rvret", nosales: "rvnos", attribution: "excs" };
 function reviewItemHtml(it, { retry = false, max = 5, drillCandidates = false } = {}) {

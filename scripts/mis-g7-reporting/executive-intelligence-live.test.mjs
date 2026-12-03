@@ -397,7 +397,7 @@ test("Typography: every visible text node uses the compact ladder at desktop and
         const out = new Map();
         for (const el of document.body.querySelectorAll("*")) {
           if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
-          if (el.closest(".ei-sr, option, script, style")) continue;
+          if (el.closest(".ei-sr, option, script, style, .ei-frac")) continue; // .ei-frac: the fractional digits of a figure are 80% of the integer part by owner direction; the integer part obeys the ladder
           const cs = getComputedStyle(el); if (cs.display === "none" || cs.visibility === "hidden") continue;
           const px = parseFloat(cs.fontSize);
           if (![11, 12, 13, 14, 16, 18].includes(px)) out.set(`${el.className || el.tagName}:${cs.fontSize}`, px);
