@@ -1,6 +1,6 @@
 # Sales Products server performance closure
 
-Candidate for independent ChatGPT review. Production remains on the accepted readers. The SQL under `candidates/sales-products-server/` is staged for review outside the automatic migration directory.
+The [production correction](#production-performance-correction) supersedes the original activation plan below. The original candidate and its rollback are retained as production history. The revised candidate is staged under `candidates/sales-products-server-correction/` for independent review.
 
 ## Baseline and diagnosis
 
@@ -113,3 +113,107 @@ Owner explicitly authorised activation following independent review of head 46ea
 Read-only database-side role-context checks (not browser/HTTP), existing authorised role:ei-lens-sales actor, anchor 2026-12-02, 8s statement timeout. MTD product export limit 200: 653 ms, 339/339, ALL_FILTERED, all residuals zero. YTD same shape: 57014 at 8s, stack in candidate reader. Stop on first failing annual request; rolling not attempted. Owner-authenticated browser acceptance not run. Applied reviewed rollback (blob 074d84af1390cda28e97c271f1a1859cf06dcb84) as 20261203154234_ei_sales_products_exact_reader_rollback. Original dispatcher full fingerprint fd619ce9d24576c2475be40640112587 restored, candidate absent, month state ready. Post-rollback MTD product page: 177 ms, 50/339, all residuals zero. Both applied migration identities recovered in supabase/migrations on this branch; do not replay in production. PR stays draft; no production acceptance. Client PR #567 merged separately at 6762110c99744f46e3455a4b44b0e72290ee2503.
 
 Next engineering round: diagnose production component costs using bounded read-only plans, no repeated full timeout calls. Prior isolated benchmark used 194894 entries in November-end rolling year; measure actual three-period expanded production work and plan/cardinality/spill/IO before choosing architecture. Compare narrow exact membership aggregation and state alternatives; retain exact counts and all response parity, quantify maintenance/storage if derived grain necessary. No global timeout increase or weakening of contract. Keep existing PR, preserve both registered migration files exactly, stage any new candidate separately; no activation before independent review. Target production hardware-faithful component margin as well as fixture benchmarks. The failed annual shape remains unresolved in restored baseline.
+
+## Production performance correction
+
+PR #568 continuation from `d388a1e5ff0aea2dc24c5ff338832b10e87ed47e`. The two recovered production migrations retain Git blobs `72af652c8c04b59d4262c0f3cba57310226462e0` and `074d84af1390cda28e97c271f1a1859cf06dcb84`. The correction uses a fresh private function and a separately staged rollback. The original migrations are historical records. The production dispatcher read back at `fd619ce9d24576c2475be40640112587`.
+
+### Production diagnosis
+
+Read-only PostgreSQL 17.4 probes used the failed request's 2 December anchor. The count column measures all canonical fact entries in each exact date interval before selling and item scope resolution. The three comparison windows can overlap, and each period retains its own membership. The old status component processed 399,078 eligible YTD rows after filtering.
+
+| Request | Current range and rows | Preceding range and rows | Year-ago range and rows | Expanded rows |
+| --- | --- | --- | --- | ---: |
+| Fiscal YTD | 2026-04-01 to 2026-12-02 · 131,257 | 2025-07-29 to 2026-03-31 · 136,576 | 2025-04-01 to 2025-12-02 · 138,415 | 406,248 |
+| Rolling 12 | 2026-01-01 to 2026-12-02 · 181,635 | 2025-01-30 to 2025-12-31 · 185,463 | 2025-01-01 to 2025-12-02 · 186,371 | 553,469 |
+
+- Production fact-date correlation was 0.999973 and the measured relation and indexes occupied 131,194,880 bytes. The original isolated YTD plan processed 388,033 eligible rows. The production plan estimated 88,476 eligible rows for the 399,078 it processed. Similar volume therefore did not imply the same plan.
+- The old one-month Product measures component took 171 ms. Its merge joined only on period and rejected 171,810 pairings in the dimension-key join filter. The old annual exact scan used a **Hash Right Anti Join** for scope exclusion and built its hash over 406,248 fact rows. That node read and wrote 1,815 temporary 8 KiB blocks. The old YTD status-only component took 1,555 ms and wrote 6,253 temp blocks, including a 13,288 kB external sort. The old ledger-only component was stopped by its 2.5-second statement cap. These were separate components. The failing annual RPC was left alone after rollback.
+- Replacing the reverse anti join with a streamed per-item blocked-date lookup brought the isolated YTD ledger component on production hardware to 1,342 ms. The combined measures component with the streamed lookup and full-key join took 2,508 ms. Folding ledger memberships into debtor memberships and gating off assigned work on unassigned requests brought that component to 2,184 ms and reduced temp reads from 7,215 to 4,438 blocks, comparing one sample of each variant.
+- A November membership probe found 13,628 distinct item/depot/ledger tuples from 15,317 rows with a source ledger. Of those tuples, 13,375 had a positive purchase entry. This sample implies only 11% reduction at that proposed storage grain for those rows. A stored cube would still need cross-period debtor deduplication, date-edge handling and status/parent overlap resolution. The corrected query meets the SQL targets on production hardware using the existing fact and monthly state, so this package adds no derived relation or ingestion maintenance.
+
+### Corrected reader
+
+The staged migration still pins the restored dispatcher and the existing fast reader. It uses an item-level multirange assembled at query time from the canonical exclusion intervals. The fact remains the preserved side of the excluded-date lookup, avoiding a hash build on the fact stream. The dimension rollup joins to counts on the full period/dimension key.
+
+The aggregation counts one exact source-ledger membership per period and dimension, then folds those memberships by current canonical debtor. Unmapped ledgers contribute to the source count. Only a mapped debtor with a positive entry contributes to the purchasing count. The existing monthly cells supply their original measures, including scope and contribution. The same fact and current classification supply filtered and assigned splits. Response ordering, unavailable measures, signed quantities and values, public RPC, default dispatcher routes and permission checks retain their existing contracts.
+
+### Corrected plans on production hardware
+
+The following are read-only `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)` executions of the corrected SELECT body with bound parameters. They include the JSON construction. The function was not installed. These probes measure the database execution under the observed cache conditions. Authorization, function entry, HTTP and browser timings remain part of the owner gate. Production `track_io_timing` was off, so shared buffer reads and temp block counts measure work without establishing physical disk latency. The probe caps were 2 seconds for MTD and 5 seconds for annual queries. The RPC deadline remains 8 seconds.
+
+| Corrected read-only shape | Anchor | Plan ms | Execution ms | Shared hits / reads | Temp blocks read / written |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Product MTD complete set | 2026-12-02 | 15.5 | 166.5 | 21,074 / 0 | 0 / 0 |
+| Product YTD complete set | 2026-12-02 | 15.4 | 2,252.2 | 59,157 / 0 | 4,438 / 4,439 |
+| Product rolling complete set | 2026-12-02 | 15.7 | 3,764.8 | 72,850 / 656 | 6,039 / 6,041 |
+| Product YTD complete set, selling godown 1 | 2026-12-02 | 16.1 | 1,869.9 | 44,957 / 0 | 4,880 / 2,440 |
+| Assigned region 1 rolling complete set | 2026-12-02 | 18.4 | 2,609.6 | 71,946 / 0 | 5,769 / 11,244 |
+| SKU rolling complete set | 2026-11-30 | 20.8 | 2,478.0 | 46,353 / 294 | 4,366 / 4,367 |
+
+Each row is one hardware observation, including partially uncached shared buffers in two rolling probes. The plan leaves about 1.2 seconds of database-side margin on the slowest observed request, with no demonstrated cold-cache or session guarantee. The staged `read-only-plan.py` regenerates these probes from the actual migration. For example, run `python read-only-plan.py ytd --anchor 2026-12-02` in the correction directory to emit the SQL for review.
+
+### Independent review and activation gate
+
+1. Review the revised SQL, final fixture evidence and direct production plans at this PR head. Read back the original dispatcher and fast definition fingerprints, public ACLs, readiness and absence of both candidate functions with the correction's read-only `preflight.sql`.
+2. With independent approval, register the correction under a fresh migration identity. Keep the recovered activation and rollback out of this execution. The new reader is `app_private.ei_sales_territory_products_corrected`. Verify direct execution remains denied to application roles and capture the new dispatcher fingerprint.
+3. On a fresh owner-authenticated PWA session, run `owner-annual-gate.js`. It pins the anchor returned by the first MTD complete set and ends the run on the first RPC error, latency threshold failure, missing exact customer-count fields or missing reconciliation evidence. After those three Product shapes are accepted, run the existing wider signed-in acceptance probe and the denied-account checks.
+4. On failure, apply the correction's separate `rollback.sql` through the approved rollback workflow. Confirm the original dispatcher fingerprint and grants, absence of the corrected reader, and the default MTD register readback. Production has had no DDL in this correction round.
+
+### Correction regression and volume receipt
+
+The PostgreSQL 17.4 EI suites passed 45/45 with the corrected reader. The fixture repeated the 818 exact legacy-response comparisons and unchanged default-route comparisons. It also verified the 20,000-row cap, private grants, role denial, exact rollback and the new disjoint exclusion ranges, including dates at both ends of the eligible gap. Source changes, current KYC and scope/alias edits were checked against the prior reader and canonical recomputation. The owner gate was syntax-checked and a mocked YTD 57014 verified that it stops after the first failed sample and sends no rolling request.
+
+The durable concurrent-ingestion fixture used 440,431 parents and 776,855 fact entries. For the first run, 29 cases matched the raw legacy response byte for byte after ingestion stopped. The raw rolling SKU oracle reached the eight-second deadline. The 120 timed candidate samples included the first instrumented request for each case. Maxima were **502 ms MTD** and **3,025 ms annual**. The first instrumented requests peaked at 82.9 MiB of sampled temporary files within the 96 MiB fixture cap. Candidate and legacy parity queries both used the 8-second statement deadline, with separate temp space for the offline raw oracle.
+
+Rolling SKU verification used the same durable fixture in a separate targeted run. The targeted raw oracle again reached the eight-second deadline. The corrected response matched the original staged exact reader byte for byte under the same deadline. That reader had matched raw legacy across all 30 volume cases in the original receipt. The candidate samples for that rerun were 3427 ms on the first instrumented call and 2896/2714/2714 ms on the next three calls.
+
+The Sales data relations and indexes occupied 160,309,248 bytes immediately before and after DDL. The candidate creates no data relation or maintenance trigger. 351 replacements committed during the read workload, followed by a successful canonical projection equality check. Write latency measurements are from the separate serial comparison phases, with checkpoint and page-reuse variation.
+
+| Serial ingestion phase | p50 ms | p95 ms | Max ms | WAL bytes per replacement |
+| --- | ---: | ---: | ---: | ---: |
+| Before correction, 25 writes | 201 | 285 | 326 | 2,455,016 |
+| After correction, 25 writes | 200 | 233 | 247 | 2,220,872 |
+
+| Shape | First ms | Next three ms | p50 ms | p95 ms | Max ms | First temp MiB | Overlapping writes |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| MTD product register | 247 | 177/157/158 | 158 | 247 | 247 | 0.4 | 2 |
+| MTD SKU register page 2 | 171 | 161/162/241 | 162 | 241 | 241 | 0.4 | 3 |
+| MTD filtered totals | 269 | 224/237/222 | 224 | 269 | 269 | 0.0 | 3 |
+| MTD filtered top six | 305 | 278/267/266 | 267 | 305 | 305 | 0.0 | 4 |
+| MTD product complete set | 502 | 379/326/330 | 330 | 502 | 502 | 0.0 | 5 |
+| MTD SKU complete set | 345 | 342/347/351 | 345 | 351 | 351 | 0.0 | 4 |
+| MTD filtered searched CSV | 282 | 282/345/347 | 282 | 347 | 347 | 0.0 | 4 |
+| MTD SKU drill complete set | 128 | 107/103/106 | 106 | 128 | 128 | 0.0 | 1 |
+| MTD assigned region | 265 | 268/249/249 | 249 | 268 | 268 | 0.0 | 4 |
+| MTD assigned and selling | 392 | 273/265/239 | 265 | 392 | 392 | 0.0 | 3 |
+| YTD product register | 283 | 263/268/319 | 268 | 319 | 319 | 14.5 | 4 |
+| YTD SKU register page 2 | 287 | 273/267/283 | 273 | 287 | 287 | 14.4 | 4 |
+| YTD filtered totals | 1062 | 918/984/973 | 973 | 1062 | 1062 | 28.8 | 12 |
+| YTD filtered top six | 1462 | 1380/1419/1337 | 1380 | 1462 | 1462 | 35.0 | 17 |
+| YTD product complete set | 1837 | 1937/1969/1754 | 1837 | 1969 | 1969 | 51.9 | 22 |
+| YTD SKU complete set | 1766 | 1869/2364/2438 | 1869 | 2438 | 2438 | 51.9 | 22 |
+| YTD filtered searched CSV | 1691 | 1547/1498/1557 | 1547 | 1691 | 1691 | 21.8 | 17 |
+| YTD SKU drill complete set | 372 | 390/386/511 | 386 | 511 | 511 | 0.0 | 5 |
+| YTD assigned region | 1280 | 1291/1061/1248 | 1248 | 1291 | 1291 | 28.9 | 13 |
+| YTD assigned and selling | 1003 | 1082/1011/1196 | 1011 | 1196 | 1196 | 20.1 | 13 |
+| Rolling product register | 482 | 466/473/603 | 473 | 603 | 603 | 23.0 | 6 |
+| Rolling SKU register page 2 | 505 | 466/523/722 | 505 | 722 | 722 | 23.0 | 6 |
+| Rolling filtered totals | 1773 | 1531/1740/1644 | 1644 | 1773 | 1773 | 42.0 | 18 |
+| Rolling filtered top six | 2459 | 2356/2323/2278 | 2323 | 2459 | 2459 | 59.5 | 26 |
+| Rolling product complete set | 2810 | 2919/2963/2806 | 2810 | 2963 | 2963 | 82.9 | 33 |
+| Rolling SKU complete set | 2870 | 2857/3025/2924 | 2870 | 3025 | 3025 | 82.9 | 32 |
+| Rolling filtered searched CSV | 2199 | 2315/2201/2512 | 2201 | 2512 | 2512 | 53.4 | 24 |
+| Rolling SKU drill complete set | 800 | 582/552/542 | 552 | 800 | 800 | 0.0 | 7 |
+| Rolling assigned region | 1882 | 1892/1743/1761 | 1761 | 1892 | 1892 | 65.8 | 19 |
+| Rolling assigned and selling | 1544 | 1551/1471/1693 | 1544 | 1693 | 1693 | 29.2 | 18 |
+
+The same volume command above now selects the corrected migration and rollback. The two production-history migrations are never part of the isolated fixture setup for this test.
+
+| Staged correction artifact | SHA-256 |
+| --- | --- |
+| `migration.sql` | `4ce2395d8ebbbc7ce8995399fe296a47a3fc31fc9d84eec4653f0547508b0ff0` |
+| `owner-annual-gate.js` | `5db92252f4919fd66f93ca850e10dead610569fbcbd3a7afb0038bea2fd1c421` |
+| `preflight.sql` | `0434d67dbb6378f4ae9009bd00c87d1225ed8f539106230854e786a984203e75` |
+| `read-only-plan.py` | `e57c410c23adbfe623d195409c0747d6e5f5b5c1833a66ca2a66b095a469b04b` |
+| `rollback.sql` | `8d19ef8b8770f6d58e0fda65ec59d4d145bb1b0b3abf40dc103a53cb4e26ab77` |

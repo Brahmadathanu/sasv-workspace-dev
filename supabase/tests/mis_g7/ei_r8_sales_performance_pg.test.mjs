@@ -20,8 +20,9 @@ const stage = projection('01_stage');
 const activate = projection('02_activate');
 const remove = projection('03_remove');
 const monthFile = name => read('../../../docs/executive-intelligence-r2/candidates/sales-month-state/' + name + '.sql');
-const productsFile = name => read('../../../docs/executive-intelligence-r2/candidates/sales-products-server/' + name + '.sql');
+const productsFile = name => read('../../../docs/executive-intelligence-r2/candidates/sales-products-server-correction/' + name + '.sql');
 const productsMigration = productsFile('migration'), productsRollback = productsFile('rollback');
+const priorProductsFile = name => read('../../../docs/executive-intelligence-r2/candidates/sales-products-server/' + name + '.sql');
 const statusPatch = migration('20261202131949_ei_sales_month_state_status_group.sql');
 const currentDispatcher = statusPatch.slice(statusPatch.indexOf('CREATE OR REPLACE FUNCTION app_private.ei_sales_territory('), statusPatch.indexOf('COMMIT;'));
 const monthStage = monthFile('01_stage'), monthActivate = monthFile('02_activate'),
@@ -517,7 +518,7 @@ test('month state: exact fast reader, maintained under every write, dispatch, re
   for (const [args, expected] of acceptedDefaults) assert.equal(productCall(args), expected, args);
   for (const [args, expected] of productExpected) assert.equal(productCall(args), expected, args);
   for (const role of ['anon', 'authenticated', 'service_role'])
-    assert.equal(query(`SELECT has_function_privilege('${role}','app_private.ei_sales_territory_products(${ts})','EXECUTE')`), 'f');
+    assert.equal(query(`SELECT has_function_privilege('${role}','app_private.ei_sales_territory_products_corrected(${ts})','EXECUTE')`), 'f');
   const protectedArgs = `p_group=>'sku',p_export=>true,p_filters=>'{"product":1}'`;
   assert.match(pg.psql(db, "SET ROLE authenticated; SET fixture.sales='no';" + sales(protectedArgs)).err, /denied/i);
   for (const invalid of ['{"godown":22}', '{"product":0}', '{"active_only":"true"}', '{"selling_region":1,"selling_godown":22}']) {
@@ -544,7 +545,7 @@ test('month state: exact fast reader, maintained under every write, dispatch, re
   assert.equal(query("SELECT count(*) FROM public.products WHERE id=900"), '0');
   query(productsRollback);
   assert.equal(dispatcherHash(), beforeProducts);
-  assert.equal(query(`SELECT to_regprocedure('app_private.ei_sales_territory_products(${ts})') IS NULL`), 't');
+  assert.equal(query(`SELECT to_regprocedure('app_private.ei_sales_territory_products_corrected(${ts})') IS NULL`), 't');
   query(productsMigration);
   // Invalid requests raise the same errors from either path.
   for (const bad of ["p_to=>'2099-01-01',p_group=>'product'", "p_to=>'2024-02-29',p_group=>'product',p_period=>'custom'"]) {
@@ -600,8 +601,15 @@ test('month state: exact fast reader, maintained under every write, dispatch, re
   query("SET ROLE service_role; DELETE FROM public.tally_sales_vreg_snapshot WHERE voucher_date IN ('2024-02-21','2024-03-15') AND tally_item_name='item' AND act_qty_value=1 AND bill_qty_value=1 AND billed_amount_value IN (11,-4);"); check();
   query("UPDATE public.ei_debtor_kyc SET lifecycle_status='DRAFT' WHERE debtor_id=1"); check();   // current KYC is read at query time
   query("UPDATE public.ei_debtor_kyc SET lifecycle_status='ACTIVE' WHERE debtor_id=1"); check();
-  query("INSERT INTO public.sales_item_scope(alias_key,effective_from,scope) VALUES ('item','2024-02-10','EXCLUDED_TEST')"); check();     // scope edit rebuilds the state
-  query("DELETE FROM public.sales_item_scope WHERE scope='EXCLUDED_TEST'"); check();
+  // Sales at the boundaries of two disjoint excluded ranges and their eligible gap.
+  insert('2024-02-10', 'one', 31);
+  insert('2024-02-21', 'one', 37);
+  insert('2024-02-25', 'one', 41);
+  query(`INSERT INTO public.sales_item_scope(alias_key,effective_from,scope) VALUES
+    ('item','2024-02-10','EXCLUDED_TEST'),('item','2024-02-21','UNCLASSIFIED'),
+    ('item','2024-02-25','EXCLUDED_TEST')`); check();
+  query("INSERT INTO public.sales_item_scope(alias_key,effective_from,scope) VALUES ('item','2024-02-29','SASV_SAMPLE')"); check();
+  query("DELETE FROM public.sales_item_scope WHERE alias_key='item' AND effective_from IN ('2024-02-10','2024-02-21','2024-02-25','2024-02-29')"); check();
   query("DELETE FROM public.sku_aliases WHERE alias_text='old item'"); check();                           // alias eligibility edit
   query(`INSERT INTO public.sku_aliases(alias_text,sku_id) SELECT 'old item',min(k.id) FROM public.product_skus k`); check();
   query(productsRollback);
@@ -875,6 +883,7 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
     if (productsBenchmark) {
       const expected = [];
       for (const [label, sql] of cases) {
+        if (process.env.EI_SALES_SHAPE && !label.includes(process.env.EI_SALES_SHAPE)) continue;
         const result = await pg.psqlAsync(db, session + authenticated + sql);
         assert.equal(result.status, 0, result.err);
         expected.push([label, sql, result.out]);
@@ -884,16 +893,36 @@ if (process.env.EI_SALES_BENCHMARK === '1') {
       // annual exports. Give the isolated oracle separate temp space to compare
       // values, with the same eight-second statement deadline.
       let comparisons = 0;
+      const timedOutOracle = [];
       for (const [label, sql, candidate] of expected) {
         const legacy = await pg.psqlAsync(db, session + "SET temp_file_limit='512MB';" + authenticated + sql);
         if (legacy.status !== 0) {
-          failures.push(label + ' legacy parity — ' + legacy.err.split('\n')[0]);
+          const error = legacy.err.split('\n')[0];
+          if (error.includes('canceling statement due to statement timeout')) {
+            console.log(label + ' raw legacy parity reached the eight-second deadline');
+            timedOutOracle.push([label, sql, candidate]);
+          } else {
+            failures.push(label + ' legacy parity — ' + error);
+          }
           continue;
         }
         assert.ok(candidate === legacy.out, label + ' full response differs');
         comparisons++;
       }
       console.log('Volume full-response comparisons', comparisons);
+      if (timedOutOracle.length) {
+        // The original staged reader was independently compared against the
+        // raw reader across all 30 volume shapes. Use it as a second exact
+        // oracle in this fixture only, keeping the same statement deadline.
+        query(priorProductsFile('migration'));
+        for (const [label, sql, candidate] of timedOutOracle) {
+          const prior = await pg.psqlAsync(db, session + authenticated + sql);
+          assert.equal(prior.status, 0, prior.err);
+          assert.ok(candidate === prior.out, label + ' full response differs from prior exact reader');
+        }
+        query(priorProductsFile('rollback'));
+        console.log('Volume prior exact-response comparisons', timedOutOracle.length);
+      }
     }
     assert.deepEqual(failures, []);
   });
