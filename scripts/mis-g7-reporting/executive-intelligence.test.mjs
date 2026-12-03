@@ -537,9 +537,9 @@ test("Sales filters: dynamic region/godown from the master, godown follows regio
   await fopen(page); await page.selectOption("#salesGodown", "20"); await fopen(page); await page.check("#salesActive");
   await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").length === 5);
   { const h4 = await lastArgs(page, "ei_sales_history"); assert.deepEqual([h4.p_region, h4.p_godown, h4.p_active_only], [2, 20, true]); }
-  await fopen(page); await page.fill("#salesAnchor", "2027-01-01");
+  await page.fill("#salesAnchor", "2027-01-01");
   assert.match(await text(page, ".ei-filter-note"), /outside the mapped range/); assert.equal((await lastArgs(page, "ei_sales_history")).p_anchor, null, "an out-of-range anchor is never sent");
-  await fopen(page); await page.fill("#salesAnchor", "2026-11-10");
+  await page.fill("#salesAnchor", "2026-11-10");
   await page.waitForFunction(() => window.__mis.calls.at(-1).args?.p_anchor === "2026-11-10" || window.__mis.calls.some((c) => c.args?.p_anchor === "2026-11-10"));
   assert.equal(await page.$$eval(".ei-filterbar [data-x]", (e) => e.length), 0);
   assert.equal((await calls(page, "ei_sales_coverage")).length, 0, "other views were not fetched by a filter change");
@@ -547,7 +547,7 @@ test("Sales filters: dynamic region/godown from the master, godown follows regio
   assert.deepEqual(await page.$$eval("#salesGodown option:checked", (o) => o.map((x) => x.textContent)), ["Chennai"], "filters persist across views");
   const h = await lastArgs(page, "ei_sales_history"); assert.deepEqual([h.p_anchor, h.p_region, h.p_godown, h.p_active_only], ["2026-11-10", 2, 20, true]);
   await fopen(page); await page.click("#salesFilterReset"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_region === null);
-  assert.deepEqual(await lastArgs(page, "ei_sales_history"), { ...(await lastArgs(page, "ei_sales_history")), p_anchor: null, p_region: null, p_godown: null, p_active_only: false });
+  assert.deepEqual(await lastArgs(page, "ei_sales_history"), { ...(await lastArgs(page, "ei_sales_history")), p_anchor: "2026-11-10", p_region: null, p_godown: null, p_active_only: false }, "Reset clears the filters and keeps the as-of date (scope, not a filter)");
   await page.context().close();
 });
 

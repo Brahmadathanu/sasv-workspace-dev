@@ -60,7 +60,7 @@ import {
   LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdRowGroup, prdTopShare, prdRunningTotals, prdSortComplete,
   parseThreshold, territoryDrill, REVIEW_DEFAULTS, REVIEW_PERIOD, REVIEW_STATE_LABELS, salesReviewIndicators, reviewSummary, parseSalesParams, trendReview, seasonalityNote, comparisonSeries, niceScale,
   fractionHtml, cellKind, columnAlign, columnSemantic,
-} from "./executive-intelligence-model.js?ei-r8=9";
+} from "./executive-intelligence-model.js?ei-r8=10";
 
 const MODULE_ID = "executive-mis-dashboard";
 const PLAN_WARNING_STATUS =
@@ -2866,6 +2866,7 @@ async function sxFetch(slot, { force = false } = {}) {
     if (status !== "unavailable") console.error(`[MIS] ${rpc} failed`, error);
     SX.res[slot] = { status, data: null, message: errorMessage(error) };
     if (status === "error") ACTIVE_TAB_FAILED = true;
+    if (slot === "terr" && !SX.tdims) renderSalesFilters(); // the Customer territory lookups did not load: say so and offer Retry in the drawer
   } else if (data && typeof data === "object" && !Array.isArray(data)) {
     SX.res[slot] = { status: "ok", data, message: "" };
     if (slot === "pscope" && !SX.anchor && data.anchor) SX.prd.pin = String(data.anchor).slice(0, 10); // the resolved anchor is pinned across pages and complete sets
@@ -3062,7 +3063,8 @@ function renderSalesFilters() {
   const host = $("salesFilters");
   if (!host || !bar) return;
   const show = SALES_FILTER_SUPPORT[SX.view] || [];
-  const hasFilter = !!tools.filter && show.length > 0;
+  const drawerKeys = show.filter((k) => k !== "anchor"); // the as-of date is a scope control (pill above), not a drawer filter
+  const hasFilter = !!tools.filter && drawerKeys.length > 0;
   const hasSearch = !!tools.search;
   const hasAny = hasFilter || hasSearch || !!tools.exp;
   bar.hidden = !hasAny;
@@ -3081,31 +3083,33 @@ function renderSalesFilters() {
   const hierSelect = (l) => {
     const rows = ok ? hierarchyOptions(d, SX.hier, l.key) : [];
     const blocked = ok && l.parent && !SX.hier[l.parent[0]];
-    return `<label class="ei-field"><span>${escapeHtml(l.label)}</span><select id="salesHier-${l.key}"${dis}${blocked ? " disabled" : ""}>${opts(rows, SX.hier[l.key], ok ? l.all : "Unavailable")}</select>${blocked ? `<small class="ei-field-hint">Choose ${escapeHtml(HIERARCHY_LEVELS.find((x) => x.key === l.parent[0]).label)} first</small>` : ""}</label>`;
+    return `<label class="ei-field"><span>${escapeHtml(l.label)}</span><select id="salesHier-${l.key}"${dis}${blocked ? " disabled" : ""}>${opts(rows, SX.hier[l.key], ok ? l.all : "Unavailable")}</select></label>`;
   };
-  const n = sxChips().filter(([k]) => show.includes(k.split(":")[0])).length;
+  const n = sxChips().filter(([k]) => k !== "anchor" && show.includes(k.split(":")[0])).length; // the date never counts as an active filter
   const open = !!SX.filtersOpen;
   host.classList.toggle("is-open", open);
   const territory = show.includes("region") || show.includes("godown");
-  const sellingWord = SX.view === "territory" ? "Selling " : "";
   const tdims = SX.tdims;
+  const terrRes = SX.res.terr;
+  const terrFailed = !tdims && terrRes && !["idle", "loading", "ok"].includes(terrRes.status);
   const assignedSelect = (k) => {
     const rows = assignedOptions(tdims, SX.terr.assigned, k);
     const blocked = (k === "district" && !SX.terr.assigned.state) || (k === "area" && !SX.terr.assigned.district);
-    const hint = k === "district" && blocked ? "Choose State first" : k === "area" && blocked ? "Choose District first" : "";
     const off = !tdims || blocked || (!rows.length && !SX.terr.assigned[k]);
-    return `<label class="ei-field"><span>${escapeHtml(ASSIGNED_LABELS[k])}</span><select id="salesAssigned-${k}"${off ? " disabled" : ""}>${opts(rows, SX.terr.assigned[k], tdims ? `Any ${ASSIGNED_LABELS[k].toLowerCase()}` : "Loading...")}</select>${hint ? `<small class="ei-field-hint">${hint}</small>` : ""}</label>`;
+    // A level whose parent is chosen but which has no configured children says so; a parent not yet chosen simply leaves the field disabled.
+    const none = tdims && !blocked && !rows.length && !SX.terr.assigned[k];
+    const first = !tdims ? (terrFailed ? "Unavailable" : "Loading...") : none ? "None configured" : `Any ${ASSIGNED_LABELS[k].toLowerCase().replace("ut", "UT")}`;
+    return `<label class="ei-field"><span>${escapeHtml(ASSIGNED_LABELS[k])}</span><select id="salesAssigned-${k}"${off ? " disabled" : ""}>${opts(rows, SX.terr.assigned[k], first)}</select></label>`;
   };
   const enumOpts = (labels, current, all) => `<option value="">${escapeHtml(all)}</option>${Object.keys(labels).map((k) => `<option value="${k}"${k === current ? " selected" : ""}>${escapeHtml(labels[k])}</option>`).join("")}`;
   host.innerHTML = `
     <button type="button" class="ei-ctl ei-ctl-filter${n ? " is-active" : ""}" id="salesFilterToggle" title="Filters${n ? ` (${n} active)` : ""}" aria-label="Filters${n ? `, ${n} active` : ""}" aria-haspopup="dialog" aria-expanded="${open}" aria-controls="salesFilterFields">${GLYPH("filter", 16)}${n ? `<span class="ei-ctl-badge" aria-hidden="true">${n}</span>` : ""}</button>
     <div id="salesFilterFields" class="ei-filter-fields ei-pop" role="dialog" aria-labelledby="salesFilterTitle" tabindex="-1">
       <div class="ei-filter-sheet-head"><strong id="salesFilterTitle" tabindex="-1">Filters</strong><button type="button" class="ei-ctl ei-ctl-close" id="salesFilterClose" aria-label="Close filters" title="Close">${ICON_X}</button></div>
-      ${show.includes("anchor") ? `<section class="ei-filter-sec"><h3 class="ei-filter-group">Period</h3><div class="ei-filter-grid"><label class="ei-field"><span>As of</span><input type="date" id="salesAnchor" value="${escapeHtml(SX.anchor)}"${ok && d.first_mapped_date ? ` min="${escapeHtml(d.first_mapped_date)}"` : ""}${ok && d.last_mapped_date ? ` max="${escapeHtml(d.last_mapped_date)}"` : ""} aria-label="As-of date (latest mapped day when empty)" /></label></div></section>` : ""}
-      ${territory ? `<section class="ei-filter-sec"><h3 class="ei-filter-group">Territory</h3><div class="ei-filter-grid">
-      <label class="ei-field"><span>${sellingWord}Region${sellingWord ? "" : ""}</span><select id="salesRegion"${dis}>${opts(regions, SX.region, ok ? "All regions" : "Unavailable")}</select></label>
-      <label class="ei-field"><span>${sellingWord ? "Selling godown" : "Godown (selling)"}</span><select id="salesGodown"${dis}>${opts(godowns, SX.godown, ok ? "All godowns" : "Unavailable")}</select></label></div></section>` : ""}
-      ${show.includes("assigned") ? `<section class="ei-filter-sec"><h3 class="ei-filter-group">Assigned classification <small>(current KYC)</small></h3><div class="ei-filter-grid">${ASSIGNED_KEYS.map(assignedSelect).join("")}</div></section>` : ""}
+      ${territory ? `<section class="ei-filter-sec" aria-label="Selling location"><h3 class="ei-filter-group">Selling location</h3><div class="ei-filter-grid">
+      <label class="ei-field"><span>Selling region</span><select id="salesRegion"${dis}>${opts(regions, SX.region, ok ? "All regions" : "Unavailable")}</select></label>
+      <label class="ei-field"><span>Selling godown</span><select id="salesGodown"${dis}>${opts(godowns, SX.godown, ok ? "All godowns" : "Unavailable")}</select></label></div></section>` : ""}
+      ${show.includes("assigned") ? `<section class="ei-filter-sec" aria-label="Customer territory, current valid KYC"><h3 class="ei-filter-group">Customer territory <small>(current valid KYC)</small></h3><div class="ei-filter-grid">${ASSIGNED_KEYS.map(assignedSelect).join("")}</div>${terrFailed ? `<p class="ei-field-note" role="status">Customer territory lookups did not load. <button type="button" class="mis-retry-btn" data-sales-retry="terr">Retry</button></p>` : ""}</section>` : ""}
       ${show.includes("exc") ? `<section class="ei-filter-sec"><h3 class="ei-filter-group">Exception state</h3><div class="ei-filter-grid">
       <label class="ei-field"><span>Eligibility now</span><select id="salesExcElig">${enumOpts(ELIGIBILITY_LABELS, SX.exc.eligibility, "Any eligibility")}</select></label>
       <label class="ei-field"><span>Activity this month</span><select id="salesExcAct">${enumOpts(ACTIVITY_LABELS, SX.exc.activity, "Exceptions only (default)")}</select></label></div></section>` : ""}
@@ -3113,18 +3117,28 @@ function renderSalesFilters() {
       <div class="ei-filter-foot"><button type="button" class="mis-retry-btn" id="salesFilterReset">Reset</button><button type="button" class="mis-retry-btn ei-primary" id="salesFilterDone">Done</button></div>
     </div>`;
   if (focusId) $(focusId)?.focus?.({ preventScroll: true });
+  fitSalesPopover();
   renderSalesNotice();
 }
 
 // Filter popover (desktop, bounded under its button) / full-page sheet (phone). Escape, Done, outside click and the close glyph close it
 // and focus returns to the toggle. Opening moves focus to the sheet title, never to the first input: a date input would launch the
 // native picker on touch devices.
+// The desktop popover is bounded to the room under its button, so every field (including Customer territory) is reachable on a short window.
+function fitSalesPopover() {
+  const f = $("salesFilterFields");
+  if (!f) return;
+  if (!SX.filtersOpen || isPhoneFilters()) { f.style.maxHeight = ""; return; }
+  f.style.maxHeight = `${Math.max(220, Math.min(720, Math.floor(window.innerHeight - f.getBoundingClientRect().top - 12)))}px`;
+}
+window.addEventListener("resize", () => { if (SX.filtersOpen) fitSalesPopover(); });
 function setSalesFiltersOpen(open, { restoreFocus = false } = {}) {
   SX.filtersOpen = !!open;
   if (open) { SX.sortOpen = false; setSalesNavOpen(false); }
   const host = $("salesFilters");
   if (!host) return;
   host.classList.toggle("is-open", SX.filtersOpen);
+  fitSalesPopover();
   $("salesFilterToggle")?.setAttribute("aria-expanded", String(SX.filtersOpen));
   document.body.classList.toggle("ei-sheet-lock", (SX.filtersOpen || SX.sortOpen) && isPhoneFilters());
   if (SX.filtersOpen) {
@@ -3184,8 +3198,8 @@ function sxChips() {
   const nm = (rows, id) => { const r = (rows || []).find((x) => String(x.id) === String(id)); return r && (r.name || r.code) ? r.name || r.code : `#${id}`; };
   const out = [];
   if (SX.anchor) out.push(["anchor", `As of ${formatDateIN(SX.anchor)}`]);
-  if (SX.region) out.push(["region", `Region: ${nm(dims?.regions, SX.region)}`]);
-  if (SX.godown) out.push(["godown", `Godown: ${nm(dims?.godowns, SX.godown)}`]);
+  if (SX.region) out.push(["region", `Selling region: ${nm(dims?.regions, SX.region)}`]);
+  if (SX.godown) out.push(["godown", `Selling godown: ${nm(dims?.godowns, SX.godown)}`]);
   HIERARCHY_LEVELS.forEach((l) => { if (SX.hier[l.key]) out.push([`hier:${l.key}`, `${l.label}: ${nm(dims?.[l.dims], SX.hier[l.key])}`]); });
   const tn = (key, rows) => nm(rows, SX.terr.assigned[key]);
   const AK = { region: "regions", assigned_godown: "godowns", state: "states", district: "districts", area: "areas", debtor_type: "debtor_types" };
@@ -3209,35 +3223,48 @@ function sxProductsDate() {
   return m && m.state === "ok" && m.latestDate ? formatDateIN(m.latestDate) : "";
 }
 const X_CHIP = `<svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+// ONE as-of control for every dated Sales view (the Summary pill, reused): the canonical state is SX.anchor ("" = latest mapped day);
+// the shown value is the pinned date or the resolved latest day; bounds are the mapped range; "Latest" returns to the default.
+function sxAnchorIso() {
+  const r = SX.res;
+  const dd = r.dims.status === "ok" ? r.dims.data : {};
+  const v = SX.anchor || r.pscope.data?.anchor || r.hist.data?.anchor || r.terr.data?.anchor || r.exc.data?.anchor || r.cov.data?.anchor || r.fac.data?.anchor || r.cmp.data?.latest_mapped_date || dd.last_mapped_date || "";
+  return String(v).slice(0, 10);
+}
+function asOfPill({ info = "", disabled = false, title = "Change the as-of date" } = {}) {
+  const dd = SX.res.dims.status === "ok" ? SX.res.dims.data : {};
+  const iso = disabled ? "" : sxAnchorIso();
+  return `<span class="sx-chip sx-chip-info sx-chip-date sx-ctl sx-ctl-asof" title="${escapeHtml(title)}"><label class="sx-ctl-lab"><span class="sx-ctl-l">As of</span><input type="date" id="salesAnchor" value="${escapeHtml(iso)}"${dd.first_mapped_date ? ` min="${escapeHtml(dd.first_mapped_date)}"` : ""}${dd.last_mapped_date ? ` max="${escapeHtml(dd.last_mapped_date)}"` : ""} aria-label="As-of date (latest mapped day when empty)"${disabled ? " disabled" : ""} /></label>${SX.anchor && !disabled ? `<button type="button" class="sx-ctl-latest" data-sx-latest aria-label="Use the latest mapped date" title="Use the latest mapped date">Latest</button>` : ""}${info}</span>`;
+}
 function renderSalesScope() {
   const host = $("salesScope");
   if (!host) return;
   const ok = SALES_FILTER_SUPPORT[SX.view] || [];
-  const applied = sxChips().filter(([k]) => ok.includes(chipField(k)));
+  const applied = sxChips().filter(([k]) => k !== "anchor" && ok.includes(chipField(k))); // the date is a scope control (the pill), never a filter chip
   const parts = [];
   // The leading chip states the basis of the view. Where it already carries the as-of date, the anchor filter is not repeated as a chip.
-  const dated = SX.view !== "health";
   if (SX.view === "products") {
     const sel = (id, label, opts, cur, tip) => `<label class="sx-chip sx-chip-info sx-chip-date sx-ctl" title="${escapeHtml(tip)}"><span class="sx-ctl-l">${escapeHtml(label)}</span> <select id="${id}" aria-label="${escapeHtml(label)}">${opts.map(([v, l]) => `<option value="${escapeHtml(v)}"${v === cur ? " selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select></label>`;
-    const d = SX.res.pscope.data;
-    const asof = d?.anchor ? formatDateIN(d.anchor) : SX.anchor ? formatDateIN(SX.anchor) : "latest mapped day";
     // One evenly distributed control row (As of, Period, [Compare with], Show): equal-width cells on desktop and tablet, a two-column grid on phones.
-    const ctl = [`<span class="sx-chip sx-chip-info sx-ctl sx-ctl-asof">As of <b>${escapeHtml(asof)}</b>${sdInfoBtn("Scope", PRD_INFO.scope.note, "", PRD_INFO.scope.detail)}</span>`];
+    const ctl = [asOfPill({ info: sdInfoBtn("Scope", PRD_INFO.scope.note, "", PRD_INFO.scope.detail) })];
     ctl.push(sel("salesPrdPeriod", "Period", LB_PERIODS.map((x) => [x.value, x.label]), SX.prd.period, "Period for every figure, row and export on this page"));
     if (SX.prd.mode !== "sales") ctl.push(sel("salesPrdCmp", "Compare with", PRD_CMP.map((x) => [x.value, x.label]), SX.prd.cmp, "Earlier period for change and growth"));
     ctl.push(sel("salesPrdGroup", "Show", PRD_GROUPS.map((x) => [x.value, x.label]), SX.prd.group, "Rows are products or individual SKUs"));
     parts.push(`<div class="sx-ctls" data-n="${ctl.length}">${ctl.join("")}</div>`);
   }
-  else if (SX.view === "health") parts.push(`<span class="sx-chip sx-chip-info">Daily and monthly sales sources</span>`);
+  else if (SX.view === "health") {
+    // Attribution, coverage and facility sections are date-dependent (they take the anchor); refresh status is always the latest run.
+    parts.push(`<div class="sx-ctls" data-n="1">${asOfPill({ title: "Applies to the attribution, coverage and facility sections. Refresh status always shows the latest run." })}</div>`);
+  }
   else if (SX.view === "summary") {
-    const dd = SX.res.dims.status === "ok" ? SX.res.dims.data : {};
-    const iso = SX.anchor || (SX.res.cmp.data && SX.res.cmp.data.latest_mapped_date) || dd.last_mapped_date || "";
-    const sumCtl = [];
-    sumCtl.push(`<label class="sx-chip sx-chip-info sx-chip-date sx-ctl sx-ctl-asof" title="Change the as-of date"><span class="sx-ctl-l">As of</span> <input type="date" id="salesAnchor" value="${escapeHtml(String(iso).slice(0, 10))}"${dd.first_mapped_date ? ` min="${escapeHtml(dd.first_mapped_date)}"` : ""}${dd.last_mapped_date ? ` max="${escapeHtml(dd.last_mapped_date)}"` : ""} aria-label="As-of date (latest mapped day when empty)" /></label>`);
+    const sumCtl = [asOfPill()];
     sumCtl.push(`<label class="sx-chip sx-chip-info sx-chip-date sx-ctl" title="Period for the leaderboards and the customer and top-group figures"><span class="sx-ctl-l">Period</span> <select id="salesSumPeriod" aria-label="Period">${TERRITORY_PERIODS.filter((x) => x.value !== "custom").map((x) => `<option value="${x.value}"${x.value === SX.sum.period ? " selected" : ""}>${escapeHtml(x.label)}</option>`).join("")}</select></label>`);
     parts.push(`<div class="sx-ctls" data-n="2">${sumCtl.join("")}</div>`);
-  } else parts.push(`<div class="sx-ctls" data-n="1"><span class="sx-chip sx-chip-info sx-ctl sx-ctl-asof"><span class="sx-ctl-l">As of</span> <b>${escapeHtml(sxAsOf())}</b></span></div>`);
-  const shown = applied.filter(([k]) => !(dated && k === "anchor"));
+  } else {
+    const custom = SX.view === "territory" && SX.terr.period === "custom"; // an explicit From/To range is authoritative; the date is not in use
+    parts.push(`<div class="sx-ctls" data-n="1">${asOfPill(custom ? { disabled: true, title: "The custom From/To range is in use, so the as-of date does not apply" } : {})}</div>`);
+  }
+  const shown = applied;
   shown.forEach(([k, t]) => parts.push(`<span class="sx-chip">${escapeHtml(t)}<button type="button" class="sx-chip-x" data-sx-clear="${escapeHtml(k)}" aria-label="Remove filter: ${escapeHtml(t)}">${X_CHIP}</button></span>`));
   if (SX.view === "products" && SX.prd.product) parts.push(`<span class="sx-chip">Product: ${escapeHtml(SX.prd.productName || `#${SX.prd.product}`)}<button type="button" class="sx-chip-x" data-sx-clear="prd-product" aria-label="Remove filter: Product ${escapeHtml(SX.prd.productName || SX.prd.product)}">${X_CHIP}</button></span>`);
   if (applied.length + (SX.view === "products" && SX.prd.product ? 1 : 0) > 1) parts.push(`<button type="button" class="sx-chip sx-chip-btn" data-sx-clear="all">Reset all</button>`);
@@ -4949,7 +4976,7 @@ function salesFilterChanged() {
 }
 function clearSalesFilter(key) {
   if (key === "all") {
-    Object.assign(SX, { anchor: "", region: "", godown: "", activeOnly: false, notice: "", hier: emptyHierarchy() });
+    Object.assign(SX, { region: "", godown: "", activeOnly: false, notice: "", hier: emptyHierarchy() }); // the as-of date is scope, not a filter: it survives a reset
     SX.hist.product = ""; SX.hist.sku = ""; SX.prd.product = ""; SX.prd.productName = "";
     SX.terr.assigned = emptyAssigned(); SX.exc.eligibility = ""; SX.exc.activity = "";
   } else if (key === "prd-product") { SX.prd.product = ""; SX.prd.productName = ""; SX.prd.group = "product"; }
@@ -5001,7 +5028,7 @@ function handleSalesChange(ev) {
   else if (id === "salesAttrPeriod") { SX.health.period = ev.target.value; SX.res.attr = idleRes(); beginRequest(SX_KEYS.attr); return void sxEnsureView(); }
   else if (/^salesPrd(Period|Cmp|Group)$/.test(id || "")) return void prdChange(ev);
   else if (id === "salesTerrGroup") { SX.terr.group = ev.target.value; return void sxFetch("terr"); }
-  else if (id === "salesTerrPeriod") { SX.terr.period = ev.target.value; renderSalesViewShell(); return void sxFetch("terr"); }
+  else if (id === "salesTerrPeriod") { SX.terr.period = ev.target.value; renderSalesScope(); renderSalesViewShell(); return void sxFetch("terr"); }
   else if (id === "salesTerrFrom" || id === "salesTerrTo") { SX.terr[id === "salesTerrFrom" ? "from" : "to"] = ev.target.value; return void sxFetch("terr"); }
   else if (id === "salesRvPct" || id === "salesRvMin") {
     if (id === "salesRvPct") SX.rv.declinePct = parseThreshold(ev.target.value, REVIEW_DEFAULTS.declinePct, { min: 1, max: 100 });
@@ -5036,6 +5063,7 @@ function handleSalesClick(ev) {
   if (opt) { const id = opt.getAttribute("data-sales-opt"); setSalesNavOpen(false, { restoreFocus: true }); selectSalesView(id); return true; }
   const sec = t.closest("[data-sx-sec]");
   if (sec) { toggleHealthSection(sec.getAttribute("data-sx-sec")); return true; }
+  if (t.closest("[data-sx-latest]")) { SX.anchor = ""; SX.notice = ""; salesFilterChanged(); return true; }
   const clr = t.closest("[data-sx-clear]");
   if (clr) { clearSalesFilter(clr.getAttribute("data-sx-clear")); return true; }
   const det = t.closest("[data-sx-detail]");

@@ -258,14 +258,14 @@ test("state: view, filters, search and sort survive switching views and lenses",
   assert.equal(await page.getAttribute("#salesTab-history", "aria-selected"), "true", "the selected Sales view is kept across lenses");
   assert.equal(await page.inputValue("#salesHistSearch"), "item");
   assert.equal(await page.evaluate(() => location.hash), "#sales/history");
-  assert.match(await page.textContent("#salesScope"), /Region: Inside Kerala/);
+  assert.match(await page.textContent("#salesScope"), /Selling region: Inside Kerala/);
 });
 test("scope disclosure: Products honours the contract's filters; a filter no view can honour is disclosed, never simulated", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
   await ready(page); await go(page, "history");
   await page.click("#salesFilterToggle"); await page.selectOption("#salesRegion", "1"); await page.click("#salesFilterDone");
   await go(page, "products"); await page.waitForSelector("#prdReg tbody tr, #prdReg .ei-rc");
-  assert.match(await page.textContent("#salesScope"), /As of .*Period.*Month to date/s);
+  assert.match(await page.textContent("#salesScope"), /As of\s*.*Period.*Month to date/s);
   assert.doesNotMatch(await page.textContent("#salesNotice"), /Region/, "Products honours region");
   assert.ok(await page.$("#salesFilterToggle"), "Products carries the shared filter control");
   const last = (await calls(page, "ei_sales_territory")).map((c) => c.args).filter((x) => x.p_group === "product" && x.p_limit === 50).at(-1);
@@ -402,8 +402,8 @@ test("Territory: canonical ei_sales_territory, server growth and contribution, n
   await page.click("#salesFilterToggle");
   assert.equal(await page.isDisabled("#salesAssigned-district"), true); assert.equal(await page.isDisabled("#salesAssigned-area"), true);
   await page.selectOption("#salesAssigned-region", "1");
-  assert.deepEqual(await page.$$eval("#salesAssigned-assigned_godown option", (o) => o.map((x) => x.textContent)), ["Any godown (assigned)", "Kozhikode godown", "Kochi godown"]);
-  assert.deepEqual(await page.$$eval("#salesAssigned-state option", (o) => o.map((x) => x.textContent)), ["Any state / ut", "Kerala"]);
+  assert.deepEqual(await page.$$eval("#salesAssigned-assigned_godown option", (o) => o.map((x) => x.textContent)), ["Any assigned godown", "Kozhikode godown", "Kochi godown"]);
+  assert.deepEqual(await page.$$eval("#salesAssigned-state option", (o) => o.map((x) => x.textContent)), ["Any state / UT", "Kerala"]);
   await page.selectOption("#salesAssigned-state", "1");
   assert.deepEqual(await page.$$eval("#salesAssigned-district option", (o) => o.map((x) => x.textContent)), ["Any district", "Kozhikode", "Ernakulam"]);
   await page.selectOption("#salesAssigned-assigned_godown", "10");
@@ -417,7 +417,7 @@ test("Territory: canonical ei_sales_territory, server growth and contribution, n
   await page.selectOption("#salesRegion", "1");
   assert.equal((await lastArgs(page, "ei_sales_territory")).p_filters.selling_region, 1, "selling geography is a separate filter");
   await page.click("#salesFilterDone");
-  assert.match(await page.textContent("#salesScope"), /Region: Outside Kerala/); assert.match(await page.textContent("#salesScope"), /Debtor type: Dealer/);
+  assert.match(await page.textContent("#salesScope"), /Assigned region: Outside Kerala/); assert.match(await page.textContent("#salesScope"), /Debtor type: Dealer/);
   // Period: custom needs both dates; nothing is requested until then.
   const n = (await calls(page, "ei_sales_territory")).length;
   await page.selectOption("#salesTerrPeriod", "custom");

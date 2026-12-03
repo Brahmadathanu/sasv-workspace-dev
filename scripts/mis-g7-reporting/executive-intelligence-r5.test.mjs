@@ -262,7 +262,7 @@ test("Canonical controls: filter, then sort, then search — shared glyphs, one 
   await page.click("#salesFilterToggle"); await page.mouse.click(700, 24); /* page header, always outside the popover (an applied-filter chip row moves the popover down) */ assert.equal(await page.getAttribute("#salesFilterToggle", "aria-expanded"), "false", "outside click closes");
   await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   assert.deepEqual(await row(), ["salesFilterToggle", "salesExcSearch", "salesExportBtn"]); assert.equal(await page.$("#salesSortBtn"), null);
-  for (const v of ["summary", "health"]) { await salesView(page, v); await page.waitForTimeout(150); assert.deepEqual(await row(), v === "summary" ? [] : ["salesFilterToggle", "salesExportBtn"], v); }
+  for (const v of ["summary", "health"]) { await salesView(page, v); await page.waitForTimeout(150); assert.deepEqual(await row(), v === "summary" ? [] : ["salesExportBtn"], v); /* Data Health: the date is the scope pill, so no drawer */ }
   await salesView(page, "products"); await page.waitForSelector("#prdReg tbody tr");
   assert.deepEqual(await row(), ["salesFilterToggle", "salesSortBtn", "salesPrdSearch", "salesExportBtn"], "Products: filter, sort, search, then export");
   await page.context().close();
