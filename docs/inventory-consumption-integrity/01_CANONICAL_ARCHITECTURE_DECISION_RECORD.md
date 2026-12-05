@@ -34,3 +34,6 @@ Row ≈ 0.5 KB. Observed volume: 1,448–2,165 inventory lines/day *before* scop
 
 ## Amendment / cancellation
 Daily extraction is a **replace-by-day** inside one transaction (advisory lock per company/day): edited, deleted or cancelled vouchers vanish or change automatically; `alter_id` + `line_hash` + batch `source_hash` give change evidence. Evidence that this matters: the DB snapshot for 2026-08-06 holds 4 RM lines (49.5 Kg, 138 Ltr) that the retained XML fetched 2026-08-07 09:58 does not (late-posted vouchers). Therefore recent days (≥ 7 trailing) must be re-extracted daily.
+
+## Decisions update (2026-12-05, owner)
+Varali = IND/Fuel (existing group; C5). Wastage, RMS, UOM and Receipt-Note principles are in force as the design baseline (rules are data: `inv_movement_class_rule`, `inv_tally_uom_alias`, `inv_item_tally_uom_map`). Execution path changed: inventory jobs are dispatched through the existing FETCH_XML worker (fresh subprocess per job) — see doc 04 — so no agent restart is required. Server contract v2 (companies, receipts, evidence, per-company coverage, expected-month anchoring) is in doc 05.

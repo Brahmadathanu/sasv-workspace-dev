@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from lxml import etree
 
-PARSER_VERSION = "inv-movement-v1.0"
+PARSER_VERSION = "inv-movement-v1.1"
 
 _BAD_CTRL = re.compile(r"([^\x09\x0A\x0D\x20-퟿-�])")
 _BAD_NUMREF = re.compile(r"&#(?:[0-8]|1\d|2\d|3[0-1]);")
@@ -126,7 +126,8 @@ def _s(x: Optional[Decimal]) -> Optional[str]:
 
 def _line_hash(rec: Dict[str, Any]) -> str:
     keys = ("voucher_guid", "alter_id", "line_key", "voucher_type", "entry_mode",
-            "tally_item_name", "godown", "dest_godown", "direction", "qty_raw", "amount")
+            "tally_item_name", "godown", "dest_godown", "direction", "qty_raw", "amount",
+            "voucher_shape", "tracking_no")
     h = hashlib.sha256("|".join(str(rec.get(k)) for k in keys).encode("utf-8"))
     return h.hexdigest()
 
@@ -191,6 +192,7 @@ def parse_movement_lines(
             }
             had_inv = False
             entry_idx = 0
+            first_new = len(lines)
             for child in v:
                 if child.tag not in INV_TAGS:
                     continue
@@ -212,11 +214,11 @@ def parse_movement_lines(
                         continue
                     alloc_rows.append((gd, _txt(a, "DESTINATIONGODOWNNAME"),
                                        _txt(a, "ACTUALQTY") or _txt(a, "BILLEDQTY"),
-                                       _txt(a, "BATCHNAME")))
+                                       _txt(a, "BATCHNAME"), _txt(a, "TRACKINGNUMBER")))
                 if not alloc_rows:
-                    alloc_rows = [(_txt(child, "BASICGODOWNNAME", "GODOWNNAME"), "", "", "")]
+                    alloc_rows = [(_txt(child, "BASICGODOWNNAME", "GODOWNNAME"), "", "", "", "")]
                 multi = len(alloc_rows) > 1
-                for ai, (gd, dgd, aq, bn) in enumerate(alloc_rows):
+                for ai, (gd, dgd, aq, bn, trk) in enumerate(alloc_rows):
                     # allocation qty when present; a single allocation may inherit the entry qty
                     qtxt = aq or (entry_qty_txt if not multi else "")
                     q = parse_qty(qtxt)
@@ -244,6 +246,7 @@ def parse_movement_lines(
                         "godown": gd or None,
                         "dest_godown": dgd or None,
                         "batch_name": bn or None,
+                        "tracking_no": (trk if trk and trk.lower() != "not applicable" else None),
                         "direction": direction,
                         "qty_raw": q["qty_raw"],
                         "qty_orig": _s(q["qty"]),
@@ -254,10 +257,15 @@ def parse_movement_lines(
                         "amount": _s(entry_amt),
                         "parse_flags": flags,
                     })
-                    rec["line_hash"] = _line_hash(rec)
                     lines.append(rec)
             if had_inv:
                 st["vouchers_with_inventory"] += 1
+                dirs = {r["direction"] for r in lines[first_new:]}
+                shape = ("BOTH" if {"IN", "OUT"} <= dirs else "IN_ONLY" if dirs == {"IN"}
+                         else "OUT_ONLY" if dirs == {"OUT"} else "UNKNOWN")
+                for r in lines[first_new:]:
+                    r["voucher_shape"] = shape
+                    r["line_hash"] = _line_hash(r)
             v.clear()
             while v.getprevious() is not None:
                 del v.getparent()[0]
@@ -273,12 +281,17 @@ def aggregate_census(lines: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     for r in lines:
         k = (r["voucher_type"], r["entry_mode"], r["direction"])
         a = agg.setdefault(k, {"vouchers": set(), "lines": 0, "items": set(), "uoms": set(),
-                               "godowns": set(), "flags": set(), "dest": 0})
+                               "godowns": set(), "flags": set(), "dest": 0, "dest_cross": 0, "tracking": 0})
         a["vouchers"].add(r["voucher_guid"]); a["lines"] += 1
         a["items"].add(r["tally_item_name"]); a["uoms"].add(r["uom_orig"] or "")
         a["godowns"].add(r["godown"] or ""); a["flags"].update(r["parse_flags"])
         if r["dest_godown"]:
             a["dest"] += 1
+            if r["dest_godown"] != r["godown"]:
+                a["dest_cross"] += 1
+        if r.get("tracking_no"):
+            a["tracking"] += 1
     return {k: {"vouchers": len(v["vouchers"]), "lines": v["lines"], "items": sorted(v["items"]),
                 "uoms": sorted(v["uoms"]), "godowns": sorted(v["godowns"]),
-                "flags": sorted(v["flags"]), "dest_lines": v["dest"]} for k, v in agg.items()}
+                "flags": sorted(v["flags"]), "dest_lines": v["dest"],
+                "dest_cross": v["dest_cross"], "tracking": v["tracking"]} for k, v in agg.items()}

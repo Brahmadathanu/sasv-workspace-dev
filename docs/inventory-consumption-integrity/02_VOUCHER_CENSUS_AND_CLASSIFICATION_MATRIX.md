@@ -49,3 +49,9 @@ Purchase returns (`Debit Note`, `Purchase Return`) and sales returns of RM/PM/IN
 | fallback | anything else | | | | **unclassified** | 0 | no |
 
 Open business decisions flagged for the owner (rules are data, changeable without re-extraction via `inv_reclassify_movements`): (a) whether `wastage` counts as consumption; (b) classification of RMS journals other than excess/short (currently `unclassified`); (c) whether `receipt_note` + later invoice double-counts inward (surfaces as a reconciliation residual); (d) **Varali** is IND with *no group* (only Biomass Briquette, LPG, Fire Wood, Umi are group `fuel`) — classification must be fixed in master data for fuel reporting.
+
+## Addendum 2026-12-05 — new real-data evidence (6 retained days, FY 2026-27)
+* **Stock Journal : RMS (6 vouchers):** `Excess stock` / `New stock` / `Excess stock` = IN-only adjustments (single item); `Transfer` and one blank-narration journal = paired IN+OUT of *different* items in the same godown (grade re-designation / blend) ⇒ shape-based `material_conversion`, not consumption, not adjustment.
+* **Wastage (12 vouchers):** OUT and IN of the *same item* inside one voucher (e.g. Chukku OUT 345.0 / IN 343.5 ⇒ net loss 1.5 Kg) ⇒ `wastage` = OUT − IN.
+* **Receipt/Purchase tracking:** every sampled `Receipt Note : Tvm/Kkd` (130 lines, FG), `Credit Purchase` (106) and `Purchase` (3) line has TRACKINGNUMBER/ORDERNO = `Not Applicable` ⇒ no machine-detectable Receipt-Note↔invoice link; policy = count once at the invoice.
+* Still **unobserved** on real data: purchase returns, RM/PM/IND transfers, Umi / Biomass Briquette / LPG movements. Census jobs (doc 10 step 8) will report them; do not treat those rules as verified.

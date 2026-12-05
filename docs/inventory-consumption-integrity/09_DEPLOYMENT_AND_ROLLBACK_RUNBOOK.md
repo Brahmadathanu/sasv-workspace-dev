@@ -1,30 +1,19 @@
-# 09 — Deployment and rollback runbook
+# 09 — Deployment and rollback runbook (Approval A package)
 
-Order matters. Steps marked **[GATE n]** need the approval in doc 10.
-
-0. **(optional, no gate) Complete the census** on the Tally PC (read-only): `cd C:\tally-agent` → copy `tools/tally-agent-canonical/scripts/{inv_movement_parse.py,census_vreg.py,__init__.py}` to a scratch folder (not into `scripts/`) → `python -m scripts.census_vreg out.json D:\tally-agent\work\vreg-in\voucher_register_2026-04-15.xml …` (the 8 `20261205C` days). Review voucher types not in doc 02.
-1. **Dry-run server migration** in an aborting transaction (as done in doc 05) to re-confirm the final C2+C4 files.
-2. **[GATE 1] Apply** `PREPARED_C2_…contract.sql`, then `PREPARED_C4_…health.sql` (single migration each; repo copy to `supabase/migrations/<ts>_…` in the same PR for DB–repo parity; record the migration version as the deployment receipt).
-3. **[GATE 2] Install agent** (Tally PC, agent idle or briefly stopped):
-   1. Backup: copy `scripts\agent.py`, `scripts\tally_source_validate.py` to `scripts\_bak_pre_inv_movement\`.
-   2. Copy `inv_movement_parse.py`, `inv_movement_job.py` into `scripts\`.
-   3. In a scratch copy run `git apply --check` for both patches; then apply (`git apply --ignore-whitespace patches\agent.patch patches\tally_source_validate.patch`).
-   4. `python -c "import scripts.agent"` smoke import (no dispatch), then `restart_agent_once.bat`.
-   5. Queue one `PROBE_TALLY_COMPANY` for `SASV 2026-2027`.
-4. **Pilot (still gate 2/3-limited):** `enqueue_inv_movement_range('SASV 2026-2027','2026-04-01','2026-04-07','pilot1', p_dry_run=>false)`; verify 2026-04-01 shows Fire Wood 5,600 consumption / 5,587 adjustment, `v_inv_rm_pm_issue_parity` zero diff for 04-01, 06-01, 06-05; check `v_inv_movement_unclassified`.
-5. **[GATE 3] Backfill** FY26-27 to yesterday in 31-day batches; then daily recurring job (below); then historical FYs after a successful `PROBE_TALLY_COMPANY`.
-6. **Recurring (after approval):** daily at ~02:45 UTC enqueue `enqueue_inv_movement_range(<current company>, current_date-8, current_date-1, 'daily-'||current_date, p_skip_probe=>true)` — the trailing 8 days are re-extracted because late postings change past days (doc 06 B). Health alert query: `select * from v_inv_movement_etl_health where days_behind > 2 or failed_days > 0 or unavailable_days > 0`.
-7. **[GATE 4]** downstream repoint (doc 08) only after parity/reconciliation acceptance.
-8. **[GATE 5]** retire legacy monthly source: keep table (read-only) as evidence; drop only on explicit approval.
+1. **Aborting full run** of the committed C2+C4 files (rule notes included), then the post-apply checks below.
+2. **Apply** C2, then C4, then C5 (`supabase` MCP `apply_migration`; copy the same text to `supabase/migrations/<ts>_…` in the PR for DB-repo parity; record the migration versions).
+3. **Agent files:** `python tools/tally-agent-canonical/install_agent_files.py --agent-root \\\\ASUS-PN41\\tally-agent --dry-run` then `--apply`; keep `INSTALL_RECEIPT_<ts>.json` and copy its hashes into the handover. No restart.
+4. **Probes** x3 (doc 07 section 0). Success receipts prove the active remote agent loaded and executed the new code.
+5. **Pilot** days and **census** (doc 10 steps 7-8). Collect receipts, `v_inv_movement_etl_health`, parity and reconciliation evidence.
+6. **Post-apply checks:** `select count(*) from inv_movement_company` = 3; anon/authenticated have no privileges on any `inv_movement_*` / `v_inv_*` object (`has_table_privilege`, `has_function_privilege`); Varali group = fuel; `v_inv_movement_job_diagnostics` shows the probe/pilot jobs with receipts; agent log has no new errors from existing job types.
 
 ## Rollback
-| Layer | Rollback |
+| Layer | Action |
 |---|---|
-| Agent | restore the two files from `_bak_pre_inv_movement`, delete the two new files, restart; first `delete from etl_jobs where status='queued' and job_type in ('UPSERT_INV_MOVEMENTS','PROBE_TALLY_COMPANY')` |
-| Server | `PREPARED_C2_rollback.sql` (+ drop C4 objects: `v_inv_rm_pm_issue_parity`, `v_inv_movement_etl_health`, `inv_movement_missing_days`, `enqueue_inv_movement_range`, `inv_company_fy_bounds`) — additive objects only, no legacy data touched |
-| Downstream | revert the repoint migration (kept separate for this reason) |
-Receipts to keep: migration versions, agent file hashes (before/after), first pilot `etl_jobs` ids, parity/reconciliation query outputs.
+| Agent files | `install_agent_files.py --agent-root <root> --rollback _bak_inv_movement_<ts>` (restores `fetch_xml_worker.py`, `tally_source_validate.py`; deletes the 4 new files). First: `delete from etl_jobs where job_type='FETCH_XML' and status='queued' and params->>'request_path' like 'inv\_%'` |
+| Server | `PREPARED_C2_rollback.sql` (drops C2+C4 objects only; legacy tables untouched) |
+| Varali | `update public.inv_stock_item_class_map set group_id=null where stock_item_id=978 and group_id=40` |
+Receipts to keep: migration versions, installer receipt (file hashes), probe/pilot job ids and receipt ids.
 
-## Housekeeping from this session (already in production DB)
-* 8 `FETCH_VREG_LOCAL` census jobs (`census_pkgC:*`, done) left flat XML files in `D:\tally-agent\work\vreg-in\` (28–50 MB each) — delete after census.
-* 2 probe jobs queued for 22:35 IST (doc 07).
+## If the agent itself must be restarted later
+Not required for these jobs. If the agent is ever restarted (reboot, `restart_agent_once.bat`), nothing needs reinstalling; `patches/agent.patch` is optional.

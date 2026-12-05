@@ -1,4 +1,4 @@
-import pytest, sys
+import pytest
 from scripts import inv_movement_job as job
 from scripts.tally_source_validate import TallySourceValidationError
 from test_inv_movement_parse import april_first, doc, voucher, FW
@@ -14,66 +14,80 @@ class FakeRpc:
 class FakeSb:
     def __init__(self): self.calls = []
     def rpc(self, name, args):
-        ret = (lambda a: {"lines_parsed": len(a["p_lines"]), "lines_stored": len(a["p_lines"]), "lines_out_of_scope": 0}) if name == "ingest_inv_movement_day" else None
+        ret = None
+        if name == "ingest_inv_movement_day":
+            ret = lambda a: {"lines_parsed": len(a["p_lines"]), "lines_stored": len(a["p_lines"]), "lines_evidence_only": 0,
+                             "unclassified_lines": 0, "unmapped_relevant_lines": 0, "norm_issue_lines": 0, "moved_vouchers": 0}
         return FakeRpc(self.calls, name, args, ret)
+    def names(self): return [c[0] for c in self.calls]
+    def last(self, n): return [c for c in self.calls if c[0] == n][-1][1]
 
 @pytest.fixture
 def sb(monkeypatch):
-    s = FakeSb()
-    monkeypatch.setattr(job, "supa", lambda: s)
-    monkeypatch.setattr(job.time, "sleep", lambda *_: None)
+    s = FakeSb(); monkeypatch.setattr(job, "supa", lambda: s); monkeypatch.setattr(job.time, "sleep", lambda *_: None)
     return s
 
 P = {"company": "SASV 2026-2027", "vreg_date": "2026-04-01", "run_key": "r1"}
+OK = lambda: job.require_valid_tally_source(b"")
 
-def test_success_ingests_exact_lines(sb, monkeypatch):
-    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (april_first(), job.require_valid_tally_source(b"")))
-    out = job.upsert_inv_movements(P)
-    name, args = sb.calls[-1]
-    assert name == "ingest_inv_movement_day" and args["p_stats"]["lines"] == len(args["p_lines"]) == 9 == out["lines_parsed"]
-    assert args["p_company"] == "SASV 2026-2027" and args["p_allow_empty"] is False
+def test_success_ingests_exact_lines_and_writes_receipt(sb, monkeypatch):
+    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (april_first(), OK()))
+    job.run_action("upsert", P)
+    args = sb.last("ingest_inv_movement_day")
+    assert args["p_stats"]["lines"] == len(args["p_lines"]) == 9 and args["p_company"] == "SASV 2026-2027" and args["p_allow_empty"] is False
+    r = sb.last("record_inv_movement_receipt")["p_receipt"]
+    assert r["outcome"] == "SUCCESS" and r["company"] == "SASV 2026-2027" and r["vreg_date"] == "2026-04-01"
+    assert r["parser_version"] == job.PARSER_VERSION and r["lines_parsed"] == 9 and r["source_hash"] and r["host"]
 
-def test_company_required_no_default():
+def test_company_required_no_default(sb):
     with pytest.raises(ValueError, match="company"):
-        job.upsert_inv_movements({"vreg_date": "2026-04-01"})
+        job.run_action("upsert", {"vreg_date": "2026-04-01"})
+    assert sb.last("record_inv_movement_receipt")["p_receipt"]["outcome"] == "FAILED"
 
-def test_lineerror_company_unavailable_records_unavailable_and_is_nonretryable(sb, monkeypatch):
+def test_company_unavailable_records_unavailable_receipt_and_batch(sb, monkeypatch):
     def boom(d, c): raise TallySourceValidationError("TALLY_SOURCE_ERROR_RESPONSE [TALLY_LINEERROR]: Tally response contains non-empty LINEERROR: Could not set 'SVCurrentCompany' to 'SASV 2025-2026'")
     monkeypatch.setattr(job, "_fetch_validated", boom)
-    with pytest.raises(job.CompanyUnavailable) as ei:
-        job.upsert_inv_movements({**P, "company": "SASV 2025-2026"})
-    assert isinstance(ei.value, ValueError)  # agent._is_retryable_exception -> False
-    assert sb.calls[-1][0] == "record_inv_movement_batch_failure" and sb.calls[-1][1]["p_status"] == "UNAVAILABLE"
-    assert not any(c[0] == "ingest_inv_movement_day" for c in sb.calls)
+    with pytest.raises(job.CompanyUnavailable):
+        job.run_action("upsert", {**P, "company": "SASV 2025-2026"})
+    assert sb.last("record_inv_movement_batch_failure")["p_status"] == "UNAVAILABLE"
+    r = sb.last("record_inv_movement_receipt")["p_receipt"]
+    assert r["outcome"] == "UNAVAILABLE" and "SVCurrentCompany" in r["failure_reason"] and "ingest_inv_movement_day" not in sb.names()
 
-def test_transport_error_records_failed_never_ingests(sb, monkeypatch):
-    def boom(d, c): raise ConnectionError("down")
-    monkeypatch.setattr(job, "_fetch_validated", boom)
-    with pytest.raises(ConnectionError):
-        job.upsert_inv_movements(P)
-    assert [c[0] for c in sb.calls] == ["record_inv_movement_batch_failure"] and sb.calls[0][1]["p_status"] == "FAILED"
+def test_transport_error_failed_no_ingest(sb, monkeypatch):
+    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (_ for _ in ()).throw(ConnectionError("down")))
+    with pytest.raises(ConnectionError): job.run_action("upsert", P)
+    assert "ingest_inv_movement_day" not in sb.names() and sb.last("record_inv_movement_batch_failure")["p_status"] == "FAILED"
 
-def test_parse_error_records_failed_and_is_nonretryable(sb, monkeypatch):
-    bad = doc(voucher("a", "X", [], date="20260331"))
-    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (bad, job.require_valid_tally_source(b"")))
-    with pytest.raises(ValueError):
-        job.upsert_inv_movements(P)
-    assert sb.calls[-1][1]["p_error_code"] == "PARSE_ERROR" and not any(c[0] == "ingest_inv_movement_day" for c in sb.calls)
+def test_parse_error_failed_no_ingest(sb, monkeypatch):
+    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (doc(voucher("a", "X", [], date="20260331")), OK()))
+    with pytest.raises(ValueError): job.run_action("upsert", P)
+    assert sb.last("record_inv_movement_batch_failure")["p_error_code"] == "PARSE_ERROR" and "ingest_inv_movement_day" not in sb.names()
 
-def test_empty_day_only_allowed_when_validator_confirms_zero(sb, monkeypatch):
-    r = job.require_valid_tally_source(b""); r.outcome = "SUCCESS_ZERO_ROWS_CONFIRMED"
-    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (doc(), r))
-    job.upsert_inv_movements(P)
-    assert sb.calls[-1][1]["p_allow_empty"] is True
+def test_zero_voucher_day_allowed_empty(sb, monkeypatch):
+    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (doc(), OK()))
+    job.run_action("upsert", P)
+    assert sb.last("ingest_inv_movement_day")["p_allow_empty"] is True
 
-def test_empty_lines_with_vouchers_but_unconfirmed_zero_is_not_silently_allowed(sb, monkeypatch):
-    # vouchers exist AND carry inventory but parser produced none would be a bug -> RPC refuses replace (allow_empty False)
-    only_pay = doc(voucher("p", "Payment", []))
-    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (only_pay, job.require_valid_tally_source(b"")))
-    job.upsert_inv_movements(P)  # no inventory vouchers => legitimately zero stock lines
-    assert sb.calls[-1][1]["p_allow_empty"] is True and sb.calls[-1][1]["p_stats"]["vouchers_seen"] == 1
+def test_secrets_are_redacted_from_receipts():
+    t = job.sanitize_text("fail eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.abcdefghijklmnop postgresql://u:p@h/db apikey=abc123")
+    assert "eyJ" not in t and "postgresql://" not in t and "abc123" not in t
 
-def test_probe_does_not_write(sb, monkeypatch):
-    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (b"<x/>", job.require_valid_tally_source(b"")))
-    out = job.probe_tally_company({"company": "SASV 2024-2025"})
-    assert out["available"] is True and sb.calls == []
+def test_probe_writes_receipt_only(sb, monkeypatch):
+    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (b"<x/>", OK()))
+    job.run_action("probe", {"company": "SASV 2024-2025"})
+    assert sb.names() == ["record_inv_movement_receipt"] and sb.last("record_inv_movement_receipt")["p_receipt"]["action"] == "probe"
+
+def test_census_aggregate_only_with_fuel_lines(sb, monkeypatch):
+    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (april_first(), OK()))
+    job.run_action("census", P)
+    d = sb.last("record_inv_movement_receipt")["p_receipt"]["details"]
+    assert any(c["voucher_type"] == "Firewood - Issue" and c["lines"] == 8 for c in d["combos"])
+    assert sum(1 for f in d["fuel_lines"] if f["voucher_type"] == "Firewood - Issue") == 8
+    assert "ingest_inv_movement_day" not in sb.names()
+
+def test_dispatch_exit_codes(sb, monkeypatch):
+    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (april_first(), OK()))
+    assert job.run_dispatch(r"D:\\tally-agent\\config\\requests\\inv_movement_upsert.xml", P) == 0
+    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (_ for _ in ()).throw(ConnectionError("x")))
+    assert job.run_dispatch("inv_movement_upsert.xml", P) == 1
+    assert job.run_dispatch("rm_stock_and_rate_request.xml", P) == 2
