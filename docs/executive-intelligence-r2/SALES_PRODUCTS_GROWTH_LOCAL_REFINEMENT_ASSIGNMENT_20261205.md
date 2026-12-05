@@ -1,3 +1,15 @@
+# Cloud execution override — owner approved 5 December 2026 IST
+
+This assignment is now authorised for Claude Code Cloud (Sonnet). This section supersedes every conflicting local-worktree, local-preview and no-push instruction below. All substantive Growth requirements, analytical safeguards, protected boundaries and acceptance tests remain unchanged.
+
+- Fetch latest main; use one fresh contained cloud branch and one draft PR. Inspect the accepted Summary, Products Sales and shared EI presentation directly from current source and existing evidence. No new mockup/planning round, broad redesign or repository-wide exploration.
+- Implement the three mandatory fixes and closely related recommended Growth polish in one package. Lowest growth % remains a proposed UI enhancement for owner preview acceptance. Keep shared fullscreen dialog corrections bounded to Products. Portfolio analytical redesign remains separate.
+- Use focused tests during implementation, then one consolidated actual browser regression run. Capture representative synthetic desktop/tablet/phone screenshots, including long-name KPI, directional status icons, fullscreen Insights and Company totals. Verify geometry and semantics, not screenshots alone. Report unavailable browsers and actual test outcomes. No repeated CI polling, notification subscriptions or redundant benchmark runs.
+- Advance changed page-local asset cache keys and update relevant assertions. Preserve service worker and all production/server paths. Do not self-approve WP10 pins.
+- Push final branch, open one draft PR and provide exact head, changed paths, protected blob hashes, concise receipt, screenshot locations and Netlify deploy-preview link (if available). No owner credentials or live customer data in evidence. Preview authentication availability is not guaranteed; synthetic screenshots/tests are the initial review basis. Do not alter authentication to enable preview.
+- Owner reviews the cloud preview and/or screenshots, with targeted follow-up corrections on the same branch only if needed. ChatGPT independently reviews, registers exact protected pins, verifies hosted CI, merges and coordinates production PWA acceptance. Claude must not merge, deploy production, release Electron or start Portfolio work.
+- Credit discipline: use existing components, model helpers and test harness; restrict reading to relevant files/contracts, avoid duplicated planning, unnecessary tool calls, repeated whole-suite tests, and lengthy narration. Stop at the single draft PR delivery checkpoint.
+
 # EI R8 — Products Growth local owner refinement (5 December 2026 IST)
 
 ## Authority and workflow
