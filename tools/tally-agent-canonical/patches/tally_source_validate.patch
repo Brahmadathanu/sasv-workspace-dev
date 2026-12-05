@@ -1,0 +1,43 @@
+diff --git a/scripts/tally_source_validate.py b/scripts/tally_source_validate.py
+index 601516f..249dd4d 100644
+--- a/scripts/tally_source_validate.py
++++ b/scripts/tally_source_validate.py
+@@ -161,6 +161,13 @@ def resolve_report_profile(request_path: str | None = None, report_hint: str | N
+     return PROFILE_GENERIC_EXPORT
+ 
+ 
++def _lineerror_detail(text: str) -> str:
++    """Prefix preserved; sanitized, truncated Tally message appended."""
++    snippet = re.sub(r"[\x00-\x1f]+", " ", text or "").strip()[:240]
++    base = "Tally response contains non-empty LINEERROR"
++    return f"{base}: {snippet}" if snippet else base
++
++
+ def _fail(
+     *,
+     outcome: str,
+@@ -263,6 +270,7 @@ def _stream_validate(body: bytes, profile: str) -> TallySourceValidationResult:
+     dspaccname_count = 0
+     billfixed_count = 0
+     nonempty_lineerror = False
++    lineerror_text = ""
+     errors_failure = False
+     status_list_failure = False
+ 
+@@ -311,6 +319,7 @@ def _stream_validate(body: bytes, profile: str) -> TallySourceValidationResult:
+                 text = (elem.text or "").strip()
+                 if text:
+                     nonempty_lineerror = True
++                    lineerror_text = lineerror_text or text
+ 
+             if name == "ERRORS":
+                 text = (elem.text or "").strip()
+@@ -368,7 +377,7 @@ def _stream_validate(body: bytes, profile: str) -> TallySourceValidationResult:
+             retryable=True,
+             size=size,
+             digest=digest,
+-            detail="Tally response contains non-empty LINEERROR",
++            detail=_lineerror_detail(lineerror_text),
+         )
+ 
+     if header_status == "0":
