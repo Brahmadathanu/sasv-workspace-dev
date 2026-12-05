@@ -24,11 +24,12 @@ separate transactions and committed after assertions. Restoring an earlier
 four-month dataset requires a point-in-time database copy or a separately
 retained data backup.
 
-The PR workflow runs all four original fixtures and three closure fixtures on
+The PR workflow runs all four original fixtures and four closure fixtures on
 an isolated PostgreSQL 17 instance. The closure fixtures cover regional uplift
 and statistical reforecasting, old override audit retention, year-boundary
 seasonal windows, conservation, legacy purchase-form reports, incoming-supply
-status, and scheduled versus intended packaging.
+status, scheduled versus intended packaging, and bulk carry-forward after
+active production overrides.
 
 The production Marketing submission is a private operational input.
 `prepare_marketing_import.py` validates the supplied submission and emits an
