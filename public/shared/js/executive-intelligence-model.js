@@ -1356,7 +1356,9 @@ export function prdMatrix(rows, cmp, { growthPct = QUADRANT_DEFAULTS.growthPct, 
 // ---- Finance balance direction (presentation only) ----------------------------------------------------------------------------------
 // Direction comes ONLY from the canonical group and the raw signed Tally balance (positive = credit-side for creditors as the production contract
 // reports it: creditor +x is payable, debtor -x is receivable). Never from the absolute amount, a bucket value, a selected group total or a filter.
-const FIN_GROUPS = Object.freeze({ "sundry creditors": "creditor", "sundry debtors": "debtor" });
+// Explicit accepted labels (exact match after trimming/lower-casing; never a substring test): the production party-summary view returns the long
+// forms and both the normal and ageing party RPCs read that same column; the short forms are the underlying ledger group names.
+const FIN_GROUPS = Object.freeze({ "payables — sundry creditors": "creditor", "sundry creditors": "creditor", "receivables — sundry debtors": "debtor", "sundry debtors": "debtor" });
 export const FIN_DIRECTIONS = Object.freeze({
   pay: { key: "pay", label: "To pay", short: "To pay", tone: "pay", icon: "out", note: "Payable: the party is owed this amount." },
   receive: { key: "receive", label: "To receive", short: "To receive", tone: "receive", icon: "in", note: "Receivable: the party owes this amount." },
@@ -1371,7 +1373,7 @@ export function finSignedValue(v) {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 export function finBalanceDirection(group, signed) {
-  const g = FIN_GROUPS[String(group ?? "").trim().toLowerCase()];
+  const g = FIN_GROUPS[String(group ?? "").trim().replace(/\s+/g, " ").toLowerCase()];
   const n = finSignedValue(signed);
   if (!g || n === null) return FIN_DIRECTIONS.unavailable;
   if (n === 0) return FIN_DIRECTIONS.settled;

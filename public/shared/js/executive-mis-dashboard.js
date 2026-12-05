@@ -897,7 +897,7 @@ const flat = (t) => t.replace(/\s+/g, " ").trim();
 const cardText = (td) => { const c = td.cloneNode(true); c.querySelectorAll(".ei-cell-sub, [data-card-skip]").forEach((e) => e.remove()); return flat(c.textContent); }; // the cell's own value; its small note stays in the detail view
 const cardNote = (td) => flat(Array.from(td.querySelectorAll(".ei-cell-sub")).map((e) => e.textContent).join(" "));
 function cardHtml(m, i, kycAlert) {
-  const chips = m.chips.filter((c) => c.value).map((c) => `<span class="ei-rc-chip"><i>${escapeHtml(c.label)}</i> ${escapeHtml(c.value)}</span>`).join("");
+  const chips = m.chips.filter((c) => c.value).map((c) => `<span class="ei-rc-chip"><i>${escapeHtml(c.label)}</i> ${c.ic ? `<span class="ei-rc-ic${c.icc ? ` prd-st-${c.icc}` : ""}">${c.ic}</span>` : ""}${escapeHtml(c.value)}</span>`).join("");
   return `<li class="ei-rc"><button type="button" class="ei-rc-btn" data-rc="${i}" ${kycAlert ? 'aria-haspopup="dialog" aria-label="Open unclassified Debtor KYC"' : `aria-haspopup="dialog" aria-label="${escapeHtml(`Details for ${m.title}`)}"`}>
     <span class="ei-rc-top"><span class="ei-rc-title">${escapeHtml(m.title)}</span>${m.measure ? `<span class="ei-rc-measure"><b>${escapeHtml(m.measure.value)}</b><i>${escapeHtml(m.measure.label)}</i></span>` : ""}</span>
     ${m.dirHtml ? `<span class="ei-rc-dir">${m.dirHtml}</span>` : ""}
@@ -914,12 +914,13 @@ function cardifyTable(t) {
   const labels = Array.from(head.cells).filter((c, i) => keep[i]).map((c) => c.textContent.trim());
   const rows = Array.from(t.tBodies[0]?.rows || []);
   if (!rows.length || rows.some((r) => r.cells.length !== keep.length)) return; // placeholder rows stay as they are
-  const recs = rows.map((tr) => ({ party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML, sk: td.getAttribute("data-prd-status") || "", dir: td.querySelector("[data-fin-dir]")?.outerHTML || "" })) }));
+  const recs = rows.map((tr) => ({ party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML, sk: td.getAttribute("data-prd-status") || "", dir: td.querySelector("[data-fin-dir]")?.outerHTML || "", ic: td.querySelector("svg.prd-dir")?.outerHTML || "", icc: (td.querySelector("svg.prd-dir")?.closest(".prd-st")?.className.match(/prd-st-(up|down|flat)/) || [])[1] || "" })) }));
   const models = recs.map((r) => {
     const m = recordCardModel(labels, r.cells.map((c) => c.text), meta);
     const tn = r.cells[labels.indexOf(typeof meta.title === "number" ? labels[meta.title] : meta.title)]?.note;
     m.statusKey = r.cells.find((c) => c.sk)?.sk || "";
     m.dirHtml = r.cells.find((c) => c.dir)?.dir || "";
+    for (const ch of m.chips) { const c = r.cells[labels.indexOf(ch.label)]; if (c && c.ic) { ch.ic = c.ic; ch.icc = c.icc; } } // direction marks survive table-to-card conversion
     if (tn) m.sub.push(tn); // e.g. an item's classification stays visible under its name
     return m;
   });
@@ -2699,7 +2700,7 @@ function prdShareHtml(v, { bar = true } = {}) {
   if (!hasValue(v) || !Number.isFinite(Number(v))) return `<span class="prd-share">Not available</span>`;
   const n = Number(v);
   const showBar = bar && n >= 0 && n <= 100;
-  return `<span class="prd-share${n < 0 ? " is-neg" : ""}"><span class="prd-share-t">${escapeHtml(contributionText(v))}</span>${showBar ? `<span class="prd-bar" aria-hidden="true"><i style="width:${Math.max(n, 0.5)}%"></i></span>` : ""}</span>`;
+  return `<span class="prd-share${n < 0 ? " is-neg" : ""}"><span class="prd-share-t">${escapeHtml(contributionText(v))}</span>${showBar ? `<span class="prd-bar" aria-hidden="true"><i style="width:${n}%"></i></span>` : ""}</span>`;
 }
 const PRD_GROUP_ICON = { lead: "growing", slow: "declining", emerging: "growing", watch: "declining" };
 const prdGroupLabel = (k) => PRD_GROUP_CELLS.find((x) => x.key === k).label;
@@ -4298,7 +4299,7 @@ function prdCols(mode, ctx) {
   const cols = [name, val, share];
   if (ctx.running) cols.push({ label: "Running total", num: true, html: (r, i) => { const v = ctx.running[i]; return v === null || v === undefined ? "–" : prdShareHtml(v); }, text: (r, i) => (ctx.running[i] === null || ctx.running[i] === undefined ? "–" : `${formatNumberIN(ctx.running[i])}%`), csv: (r, i) => (ctx.running[i] === null || ctx.running[i] === undefined ? "" : ctx.running[i]) });
   const growthCol = { label: "Growth", num: true, title: prdPeriodsText(SX.res.pscope.status === "ok" ? SX.res.pscope.data : null), text: growthText, csv: growthRaw, html: (r) => { const s = prdStatus(r, SX.prd.cmp); const dd = PRD_STATUS_DIRECTION[s]; return dd ? `<span class="prd-st prd-st-${dd}">${prdDirIcon(s, 13)}<span>${escapeHtml(growthText(r))}</span></span>` : escapeHtml(growthText(r)); } };
-  const groupCol = { label: "Group", text: grpText, csv: grpText, html: (r) => { const k = prdRowGroup(r, SX.prd.cmp); return k ? `<span class="prd-st prd-grp prd-st-${PRD_STATUS_DIRECTION[PRD_GROUP_ICON[k]]}" data-prd-grp="${k}">${prdDirIcon(PRD_GROUP_ICON[k], 13)}<span>${escapeHtml(grpText(r))}</span></span>` : `<span class="prd-grp-none">${escapeHtml(grpText(r))}</span>`; } };
+  const groupCol = { label: "Group", text: grpText, csv: grpText, html: (r) => { const k = prdRowGroup(r, SX.prd.cmp); const ik = k ? (Number(r[f.g]) === 0 ? "nochange" : PRD_GROUP_ICON[k]) : ""; return k ? `<span class="prd-st prd-grp prd-st-${PRD_STATUS_DIRECTION[ik]}" data-prd-grp="${k}">${prdDirIcon(ik, 13)}<span>${escapeHtml(grpText(r))}</span></span>` : `<span class="prd-grp-none">${escapeHtml(grpText(r))}</span>`; } };
   cols.push(growthCol, groupCol);
   return cols;
 }

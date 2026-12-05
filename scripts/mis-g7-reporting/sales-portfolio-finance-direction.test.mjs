@@ -21,7 +21,11 @@ const noHScroll = (page) => page.evaluate(() => document.documentElement.scrollW
 // ---------------------------------------------------------------- model
 test("model: balance direction from canonical group and raw signed balance only", () => {
   const d = (g, v) => finBalanceDirection(g, v).key;
-  assert.equal(d("Sundry Creditors", 100), "pay");
+  const CR = "Payables — Sundry Creditors", DR = "Receivables — Sundry Debtors";
+  assert.equal(d(CR, 100), "pay"); assert.equal(d(CR, -100), "excess_paid"); assert.equal(d(DR, -100), "receive"); assert.equal(d(DR, 100), "excess_received");
+  assert.equal(d(DR, 0), "settled"); assert.equal(d(CR, null), "unavailable"); assert.equal(d("  payables  —  sundry creditors ", 1), "pay");
+  for (const g of ["Payables", "Sundry", "Payables — Sundry Creditors (old)", "Receivables - Sundry Debtors", "Sundry Creditors Ltd"]) assert.equal(d(g, 5), "unavailable", `no substring inference: ${g}`);
+  assert.equal(d("Sundry Creditors", 100), "pay", "short ledger-group form still accepted");
   assert.equal(d("Sundry Creditors", -100), "excess_paid");
   assert.equal(d("Sundry Debtors", -100), "receive");
   assert.equal(d("Sundry Debtors", 100), "excess_received");
@@ -42,12 +46,12 @@ const row = (key, label, cur, prev, share, extra = {}) => ({ key, label, current
   preceding_growth_pct: cur !== null && prev > 0 ? ((cur - prev) / prev) * 100 : null, year_ago_growth_pct: cur !== null && prev > 0 ? ((cur - prev) / prev) * 100 : null, ...extra });
 const ROWS = [row("1", LONG, 5000, 1000, 40), row("2", "Alpha Large Declining", 3000, 4000, 25), row("3", "Beta Small Growing", 200, 100, 1.5), row("4", "Gamma Small Declining", 100, 200, 0.8),
   row("5", "Delta Steady Large", 900, 900, 2), row("6", "Returns Negative", -50, 100, -0.4), row("7", "Epsilon No Growth", 70, 0, 0.6), row("8", "Zeta Compared Only", null, 10, null),
-  row(null, "Unresolved", 5, null, 0.1), row("9", "Eta Missing Share", 60, 50, null), row("10", "Theta Over", 10, 5, 140)];
+  row(null, "Unresolved", 5, null, 0.1), row("9", "Eta Missing Share", 60, 50, null), row("10", "Theta Over", 10, 5, 140), row("11", "Iota Zero Share", 20, 20, 0)];
 
 test("model: matrix is mutually exclusive, matches the register group and counts every row once", () => {
   const q = prdMatrix(ROWS, "year_ago");
   assert.equal(q.placed + Object.values(q.excluded).reduce((a, b) => a + b, 0), ROWS.length);
-  assert.deepEqual(Object.fromEntries(Object.entries(q.cells).map(([k, v]) => [k, v.length])), { lead: 3, slow: 1, emerging: 1, watch: 2 });
+  assert.deepEqual(Object.fromEntries(Object.entries(q.cells).map(([k, v]) => [k, v.length])), { lead: 3, slow: 1, emerging: 2, watch: 2 });
   assert.deepEqual(q.excluded, { unresolved: 1, noCurrent: 1, noGrowth: 1, noContribution: 1 });
   for (const [k, rows] of Object.entries(q.cells)) for (const r of rows) assert.equal(prdRowGroup(r, "year_ago"), k, "same eligibility as the register Group column");
   assert.equal(prdCompleteStats(ROWS, "year_ago").quad.placed, q.placed);
@@ -94,14 +98,17 @@ test("Portfolio desktop: KPI chips with direction marks, contained long name, si
   assert.ok(!by("Theta Over").bar, "over 100 never drawn");
   assert.ok(by("Alpha").bar, "0..100 share draws a bar");
   assert.equal(by("Returns Negative").grp, "watch");
+  const z = await page.evaluate(() => { const tr = [...document.querySelectorAll("#prdReg tbody tr")].find((r) => r.cells[0].textContent.startsWith("Iota")); const gi = (n) => [...document.querySelectorAll("#prdReg tbody tr")].find((r) => r.cells[0].textContent.startsWith(n)).querySelector("[data-prd-grp] svg"); return { w: tr.querySelector(".prd-bar > i").style.width, flat: !!tr.querySelector("[data-prd-grp] .prd-dir-flat"), up: !!gi("Delta").classList.contains("prd-dir-flat"), growing: gi("Beta").classList.contains("prd-dir-up"), down: gi("Gamma").classList.contains("prd-dir-down") }; });
+  assert.equal(z.w, "0%", "a genuine zero share has no coloured bar width");
+  assert.ok(z.flat && z.up && z.growing && z.down, "unchanged growth uses the flat mark in Group; growing up; declining down");
   assert.match(reg.gt, /Current .* against .*/, "comparison period reachable from the Growth header");
   assert.ok(await noHScroll(page));
   await shot(page, "01-desktop-portfolio");
   await page.click("#prdInsBtn");
   await page.waitForSelector("#eiRecHost .prd-mx");
   const mx = await page.evaluate(() => ({ cells: [...document.querySelectorAll("#eiRecHost .prd-mx-c")].map((c) => [c.dataset.prdGrp, c.querySelector("b").textContent]), text: document.querySelector("#eiRecHost").textContent.replace(/\s+/g, " "), list: [...document.querySelectorAll("#eiRecHost .prd-list .prd-li-name")].length }));
-  assert.deepEqual(mx.cells, [["lead", "3"], ["emerging", "1"], ["slow", "1"], ["watch", "2"]]);
-  assert.match(mx.text, /7 of 11/); assert.match(mx.text, /Unresolved[^\d]*1/); assert.match(mx.text, /No valid contribution[^\d]*1/);
+  assert.deepEqual(mx.cells, [["lead", "3"], ["emerging", "2"], ["slow", "1"], ["watch", "2"]]);
+  assert.match(mx.text, /8 of 12/); assert.match(mx.text, /Unresolved[^\d]*1/); assert.match(mx.text, /No valid contribution[^\d]*1/);
   assert.match(mx.text, /Current .* against .*/); assert.match(mx.text, /not targets/); assert.match(mx.text, /Leading products/);
   assert.ok(mx.list >= 1 && mx.list <= 5);
   assert.ok((await calls(page, "ei_sales_territory")).every((c) => c.args.p_sort === undefined || ["value_desc", "value_asc"].includes(c.args.p_sort)), "no new ranking request shapes");
@@ -116,7 +123,14 @@ for (const [name, w, h] of [["tablet", 834, 1112], ["phone", 390, 844], ["320", 
     const { page, context } = await open({ width: w, height: h, hasTouch: w < 900, deviceScaleFactor: SHOTS ? 2 : 1 });
     await toPortfolio(page);
     assert.ok(await noHScroll(page), "page does not scroll sideways");
-    if (w <= 640) assert.ok((await page.$$eval("#prdReg .ei-rc", (e) => e.length)) > 0, "phone cards");
+    if (w <= 640) {
+      assert.ok((await page.$$eval("#prdReg .ei-rc", (e) => e.length)) > 0, "phone cards");
+      const ic = await page.$$eval("#prdReg .ei-rc", (cs) => cs.map((c) => [c.querySelector(".ei-rc-title")?.textContent, [...c.querySelectorAll(".ei-rc-chip")].filter((x) => /Growth|Group/.test(x.textContent)).map((x) => !!x.querySelector("svg.prd-dir"))]));
+      const by = (n) => ic.find((c) => c[0].startsWith(n))[1];
+      assert.ok(by("Alpha").includes(true), "Portfolio direction icon survives card conversion");
+      assert.ok(by("Iota").includes(true));
+      assert.equal(await page.$eval("#prdReg .ei-rc .ei-rc-chip svg.prd-dir", (e) => e.closest(".ei-rc-ic") !== null), true);
+    }
     await shot(page, `02-${name}-portfolio`);
     await page.click("#prdInsBtn");
     await page.waitForSelector("#eiRecHost .prd-mx");
@@ -128,7 +142,8 @@ for (const [name, w, h] of [["tablet", 834, 1112], ["phone", 390, 844], ["320", 
 }
 
 // ---------------------------------------------------------------- finance
-const FIN = [["Creditor A", "Sundry Creditors", 500, 500], ["Creditor B", "Sundry Creditors", 300, -300], ["Debtor C", "Sundry Debtors", 200, -200], ["Debtor D", "Sundry Debtors", 100, 100], ["Zero E", "Sundry Debtors", 0, 0], ["Unknown F", "Sundry Debtors", 50, null], ["Other G", "Misc", 10, 10]];
+const CRG = "Payables — Sundry Creditors", DRG = "Receivables — Sundry Debtors";
+const FIN = [["Creditor A", CRG, 500, 500], ["Creditor B", CRG, 300, -300], ["Debtor C", DRG, 200, -200], ["Debtor D", DRG, 100, 100], ["Zero E", DRG, 0, 0], ["Unknown F", DRG, 50, null], ["Other G", "Misc", 10, 10]];
 const finHandler = (age) => ({ toString: () => `(a) => { const rows = ${JSON.stringify(FIN)}.map(([p, g, o, s]) => ({ party_name: p, mis_group_name: g, bill_count: 2, outstanding_amount_mis_value: o, signed_outstanding_tally_value: s${age ? ", bucket_amounts: [o, 0, 0, 0], bucket_bill_counts: [2, 0, 0, 0], oldest_age_days: 10, weighted_avg_age_days: 8" : ""}, total_rows: ${FIN.length} })); return { data: rows, error: null }; }` });
 const DIRS = ["pay", "excess_paid", "receive", "excess_received", "settled", "unavailable", "unavailable"];
 
