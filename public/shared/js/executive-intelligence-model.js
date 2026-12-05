@@ -1322,8 +1322,8 @@ export function prdCompleteStats(rows, cmp, { growthPct = QUADRANT_DEFAULTS.grow
   return { statuses: st, active, unresolved, gain: gains[0] || null, decline: declines[0] || null, gains, declines, quad: prdMatrix(rows, cmp, { growthPct, sharePct }), total: Array.isArray(rows) ? rows.length : 0 };
 }
 export const PRD_GROUP_CELLS = Object.freeze([
-  { key: "lead", label: "Larger share, growing or steady" }, { key: "slow", label: "Larger share, declining" },
-  { key: "emerging", label: "Smaller share, growing or steady" }, { key: "watch", label: "Smaller share, declining" },
+  { key: "lead", label: "Core, growing" }, { key: "slow", label: "Core, declining" },
+  { key: "emerging", label: "Small, growing" }, { key: "watch", label: "Small, declining" },
 ]);
 export function prdRowGroup(row, cmp, { growthPct = QUADRANT_DEFAULTS.growthPct, sharePct = QUADRANT_DEFAULTS.sharePct } = {}) {
   if (!isResolved(row)) return null;
@@ -1388,6 +1388,18 @@ export function prdTopShare(rows, n = 5) {
   if (!take.length) return { state: "none", count: 0, share: null, rows: [] };
   if (take.some((r) => !hasValue(r.contribution_pct))) return { state: "unavailable", count: take.length, share: null, rows: take };
   return { state: "ok", count: take.length, share: take.reduce((s, r) => s + Number(r.contribution_pct), 0), rows: take };
+}
+// Concentration: the fewest products that together carry `target`% of sales, over the COMPLETE set (caller verifies isCompleteSet). Only resolved products
+// with a positive current sales value are counted; a missing share makes the figure unavailable (never zero or guessed). "notreached" when the shares of
+// those products do not add up to the target (for example returns or unresolved rows account for the rest).
+export function prdConcentration(rows, target = 80) {
+  const pos = (Array.isArray(rows) ? rows : []).filter((r) => isResolved(r) && curOf(r) && hasValue(curOf(r).sales_value) && Number(curOf(r).sales_value) > 0);
+  if (!pos.length) return { state: "none", count: 0, total: 0, share: null, target };
+  if (pos.some((r) => !hasValue(r.contribution_pct))) return { state: "unavailable", count: 0, total: pos.length, share: null, target };
+  pos.sort((a, b) => Number(curOf(b).sales_value) - Number(curOf(a).sales_value) || cmpText(rowText(a), rowText(b)) || cmpText(rowKey(a), rowKey(b)));
+  let sum = 0;
+  for (let i = 0; i < pos.length; i++) { sum += Number(pos[i].contribution_pct); if (sum >= target) return { state: "ok", count: i + 1, total: pos.length, share: sum, target }; }
+  return { state: "notreached", count: pos.length, total: pos.length, share: sum, target };
 }
 // Running total of the server's signed contribution over resolved rows in loaded value-descending order. Null (not shown) when any needed
 // contribution is missing. Callers show it only for the unsearched highest-value order.

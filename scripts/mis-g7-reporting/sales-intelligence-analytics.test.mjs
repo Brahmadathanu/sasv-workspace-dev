@@ -173,7 +173,7 @@ test("Products Growth and Portfolio: complete set not requested until needed; on
   const txt = norm(await page.textContent("#prdSide"));
   assert.match(txt, /\d+ of \d+ products placed\. Each row is counted once/);
   assert.match(txt, /Unresolved \(no group key\) ?\d+/); assert.match(txt, /No valid contribution ?\d+/); assert.match(txt, /No comparable growth/);
-  assert.match(txt, /Growing or steady ?growth ≥ 0%/); assert.match(txt, /Larger share ?≥ 2% of sales/);
+  assert.match(txt, /Growing or steady ?growth ≥ 0%/); assert.match(txt, /Core ?≥ 2% of sales/);
   assert.equal((await calls(page, "ei_sales_territory")).filter((c) => c.args.p_export === true).length, 1, "mode changes reuse the complete set");
   await page.click("#eiRecOverlay [data-rec-close]");
   await page.selectOption("#salesPrdPeriod", "ytd");

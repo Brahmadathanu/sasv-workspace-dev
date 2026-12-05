@@ -370,7 +370,7 @@ test("Phone filters: compact toggle opens a full-page sheet; Escape and Done clo
   assert.deepEqual([box.pos, box.x, box.y, box.w, box.h], ["fixed", 0, 0, 390, 800], "full-page sheet");
   assert.equal(await page.evaluate(() => document.body.classList.contains("ei-sheet-lock")), true);
   assert.ok(await page.$eval("#salesHier-category", (e) => e.getBoundingClientRect().height >= 44), "touch-sized controls");
-  const sizes = await page.$$eval("#salesFilterFields select, #salesFilterFields input:not([type=checkbox])", (e) => e.map((x) => getComputedStyle(x).fontSize)); assert.ok(sizes.every((s) => s === "16px"), "16px controls avoid iOS focus-zoom");
+  const sizes = await page.$$eval("#salesFilterFields select, #salesFilterFields input:not([type=checkbox])", (e) => e.map((x) => getComputedStyle(x).fontSize)); assert.ok(sizes.every((s) => s === "13px"), "drawer controls use the compact 13px size (owner direction; touch height stays 44px)");
   await page.keyboard.press("Escape");
   assert.equal(await page.$eval("#salesFilterToggle", (e) => e.getAttribute("aria-expanded")), "false");
   assert.equal(await page.evaluate(() => document.activeElement.id), "salesFilterToggle", "focus returns to the toggle");

@@ -300,8 +300,8 @@ test("Products: Company totals keep every measure, the register keeps every colu
   const pos = (await page.textContent("#prdWbBody")).replace(/\s+/g, " ");
   for (const k of ["Latest sales day", "Month to date", "Actual units", "Billed units", "Average per sales day", "Products sold", "SKUs sold"]) assert.match(pos, new RegExp(k, "i"), k);
   await page.click("#eiRecOverlay [data-rec-close]");
-  assert.deepEqual(await page.$$eval("#prdReg thead th", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Contribution", "Billed packages", "Average value per package", "Actual packages", "Mapped purchasing customers", "Absolute sales value", "Observed days"], "every Sales-mode measure is still in the table");
-  assert.deepEqual(await page.$$eval("#prdReg thead th:not(.ei-opt)", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Contribution", "Billed packages", "Average value per package"]);
+  assert.deepEqual(await page.$$eval("#prdReg thead th", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Share of sales", "Billed packages", "Average value per package", "Actual packages", "Mapped purchasing customers", "Absolute sales value", "Observed days"], "every Sales-mode measure is still in the table");
+  assert.deepEqual(await page.$$eval("#prdReg thead th:not(.ei-opt)", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Share of sales", "Billed packages", "Average value per package"]);
   assert.ok(await page.$$eval("#prdReg thead th.ei-opt", (h) => h.every((x) => getComputedStyle(x).display !== "none")), "at 1440 the register is wide enough to show every measure itself (no Details button)");
   assert.equal(await page.$("#prdReg [data-sx-rowdet]"), null, "no per-row Details button");
   await page.click("#prdReg tbody tr:first-child");

@@ -21,7 +21,7 @@ const aligns = (page) => page.$$eval("#prdReg table thead th", (ths) => {
   const row = t.tBodies[0].rows[0];
   return Object.fromEntries(ths.map((th, i) => [th.textContent.trim(), [getComputedStyle(th).textAlign, row?.cells[i] ? getComputedStyle(row.cells[i]).textAlign : null]]));
 });
-const NUMERIC = ["Sales value", "Contribution", "Billed packages", "Average value per package", "Actual packages", "Mapped purchasing customers", "Absolute sales value", "Observed days"];
+const NUMERIC = ["Sales value", "Share of sales", "Billed packages", "Average value per package", "Actual packages", "Mapped purchasing customers", "Absolute sales value", "Observed days"];
 const assertAligned = (a, label) => {
   assert.deepEqual(a.Product, ["left", "left"], `${label}: names left`);
   for (const h of NUMERIC) assert.deepEqual(a[h], ["right", "right"], `${label}: ${h} right`);

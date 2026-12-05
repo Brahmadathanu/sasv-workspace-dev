@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { launchBrowser, openDashboard, startServer, calls, setHandler } from "../mis-c1/mis-harness.mjs";
-import { finBalanceDirection, finSignedValue, prdMatrix, prdCompleteStats, prdRowGroup } from "../../public/shared/js/executive-intelligence-model.js";
+import { finBalanceDirection, finSignedValue, prdMatrix, prdCompleteStats, prdRowGroup, prdConcentration } from "../../public/shared/js/executive-intelligence-model.js";
 
 const skip = process.env.MIS_C1_SKIP_BROWSER === "1";
 const chromium = skip ? null : launchBrowser();
@@ -58,6 +58,15 @@ test("model: matrix is mutually exclusive, matches the register group and counts
   assert.equal(prdRowGroup(ROWS[5], "year_ago"), "watch", "a negative share is small and (growth) declining");
 });
 
+test("model: concentration is the fewest positive-sales products reaching the target share, never guessed", () => {
+  const mk = (k, v, c) => ({ key: k, label: `P${k}`, current: { sales_value: v }, contribution_pct: c });
+  const rows = [mk("1", 100, 10), mk("2", 600, 60), mk("3", 250, 25), mk("4", 50, 5), mk("5", -10, -1), mk(null, 5, 1)];
+  assert.deepEqual({ ...prdConcentration(rows, 80), }, { state: "ok", count: 2, total: 4, share: 85, target: 80 }, "60 + 25 reaches 80 with two of four selling products; unresolved and negative rows are not counted");
+  assert.equal(prdConcentration(rows, 101).state, "notreached");
+  assert.equal(prdConcentration([mk("1", 10, null)], 80).state, "unavailable", "a missing share makes it unavailable, not zero");
+  assert.equal(prdConcentration([], 80).state, "none");
+});
+
 // ---------------------------------------------------------------- portfolio
 const body = (a, rows) => {
   const all = a.p_group === "all";
@@ -74,7 +83,7 @@ const toPortfolio = async (page) => {
   await page.evaluate(() => { location.hash = "#sales/products"; });
   await page.waitForSelector("#prdReg tbody tr, #prdReg .ei-rc");
   await page.click('[data-prd-mode="portfolio"]');
-  await page.waitForFunction(() => /Larger share, growing or steady/.test(document.querySelector("#prdKpis")?.textContent || "") && /Ashwagandha/.test(document.querySelector("#prdKpis")?.textContent || ""));
+  await page.waitForFunction(() => /Core growing/.test(document.querySelector("#prdKpis")?.textContent || "") && /Ashwagandha/.test(document.querySelector("#prdKpis")?.textContent || ""));
 };
 
 test("Portfolio desktop: KPI chips with direction marks, contained long name, signed contribution, bars only 0..100, Insights 2x2", { skip: SK }, async () => {
@@ -87,18 +96,18 @@ test("Portfolio desktop: KPI chips with direction marks, contained long name, si
     return { n: !!n, within: n.getBoundingClientRect().right <= lg.getBoundingClientRect().right + 1, clamp: getComputedStyle(n).webkitLineClamp, grp: [...document.querySelectorAll("#prdKpis [data-prd-grp]")].map((e) => [e.dataset.prdGrp, e.textContent.trim(), !!e.querySelector("svg.prd-dir")]) };
   });
   assert.ok(k.n && k.within && k.clamp === "3", "Growth name control reused and contained");
-  assert.deepEqual(k.grp, [["lead", "Larger share, growing or steady 3", true], ["watch", "Smaller share, declining 2", true]]);
+  assert.deepEqual(k.grp, [["lead", "Core, growing 3", true], ["watch", "Small, declining 2", true]]);
   const reg = await page.evaluate(() => {
-    const rows = [...document.querySelectorAll("#prdReg tbody tr")].map((tr) => ({ n: tr.cells[0].textContent, share: tr.querySelector(".prd-share")?.textContent.trim(), bar: !!tr.querySelector(".prd-bar"), neg: !!tr.querySelector(".prd-share.is-neg"), grp: tr.querySelector("[data-prd-grp]")?.dataset.prdGrp || "", g: tr.cells[tr.cells.length - 2].textContent.trim(), run: tr.cells.length }));
+    const rows = [...document.querySelectorAll("#prdReg tbody tr")].map((tr) => ({ n: tr.cells[0].textContent, share: tr.querySelector(".prd-share")?.textContent.trim(), bar: !!tr.querySelector(".prd-share-track"), neg: !!tr.querySelector(".prd-share.is-neg"), grp: tr.querySelector("[data-prd-grp]")?.dataset.prdGrp || "", g: tr.cells[tr.cells.length - 2].textContent.trim(), run: tr.cells.length }));
     return { rows, heads: [...document.querySelectorAll("#prdReg thead th")].map((t) => t.textContent.trim()), gt: [...document.querySelectorAll("#prdReg thead th")].find((t) => t.textContent === "Growth")?.title };
   });
-  assert.deepEqual(reg.heads.slice(0, 4), ["Product", "Sales value", "Contribution", "Growth"], "no running total when a share is missing");
+  assert.deepEqual(reg.heads.slice(0, 4), ["Product", "Sales value", "Share of sales", "Growth"], "no running total when a share is missing");
   const by = (n) => reg.rows.find((r) => r.n.startsWith(n));
   assert.ok(by("Returns Negative").neg && !by("Returns Negative").bar, "negative share: signed, red, never a bar");
   assert.ok(!by("Theta Over").bar, "over 100 never drawn");
   assert.ok(by("Alpha").bar, "0..100 share draws a bar");
   assert.equal(by("Returns Negative").grp, "watch");
-  const z = await page.evaluate(() => { const tr = [...document.querySelectorAll("#prdReg tbody tr")].find((r) => r.cells[0].textContent.startsWith("Iota")); const gi = (n) => [...document.querySelectorAll("#prdReg tbody tr")].find((r) => r.cells[0].textContent.startsWith(n)).querySelector("[data-prd-grp] svg"); return { w: tr.querySelector(".prd-bar > i").style.width, flat: !!tr.querySelector("[data-prd-grp] .prd-dir-flat"), up: !!gi("Delta").classList.contains("prd-dir-flat"), growing: gi("Beta").classList.contains("prd-dir-up"), down: gi("Gamma").classList.contains("prd-dir-down") }; });
+  const z = await page.evaluate(() => { const tr = [...document.querySelectorAll("#prdReg tbody tr")].find((r) => r.cells[0].textContent.startsWith("Iota")); const gi = (n) => [...document.querySelectorAll("#prdReg tbody tr")].find((r) => r.cells[0].textContent.startsWith(n)).querySelector("[data-prd-grp] svg"); return { w: tr.querySelector(".prd-share-track > i").style.width, flat: !!tr.querySelector("[data-prd-grp] .prd-dir-flat"), up: !!gi("Delta").classList.contains("prd-dir-flat"), growing: gi("Beta").classList.contains("prd-dir-up"), down: gi("Gamma").classList.contains("prd-dir-down") }; });
   assert.equal(z.w, "0%", "a genuine zero share has no coloured bar width");
   assert.ok(z.flat && z.up && z.growing && z.down, "unchanged growth uses the flat mark in Group; growing up; declining down");
   assert.match(reg.gt, /Current .* against .*/, "comparison period reachable from the Growth header");
@@ -125,11 +134,11 @@ for (const [name, w, h] of [["tablet", 834, 1112], ["phone", 390, 844], ["320", 
     assert.ok(await noHScroll(page), "page does not scroll sideways");
     if (w <= 640) {
       assert.ok((await page.$$eval("#prdReg .ei-rc", (e) => e.length)) > 0, "phone cards");
-      const ic = await page.$$eval("#prdReg .ei-rc", (cs) => cs.map((c) => [c.querySelector(".ei-rc-title")?.textContent, [...c.querySelectorAll(".ei-rc-chip")].filter((x) => /Growth|Group/.test(x.textContent)).map((x) => !!x.querySelector("svg.prd-dir"))]));
-      const by = (n) => ic.find((c) => c[0].startsWith(n))[1];
-      assert.ok(by("Alpha").includes(true), "Portfolio direction icon survives card conversion");
-      assert.ok(by("Iota").includes(true));
-      assert.equal(await page.$eval("#prdReg .ei-rc .ei-rc-chip svg.prd-dir", (e) => e.closest(".ei-rc-ic") !== null), true);
+      const ic = await page.$$eval("#prdReg .ei-rc", (cs) => cs.map((c) => [c.querySelector(".ei-rc-title")?.textContent, !!c.querySelector(".ei-rc-status svg.prd-dir"), c.querySelector(".ei-rc-status")?.textContent.trim()]));
+      const by = (n) => ic.find((c) => c[0].startsWith(n));
+      assert.ok(by("Alpha")[1], "Portfolio direction icon survives card conversion, inside the group pill");
+      assert.ok(by("Iota")[1]);
+      assert.match(by("Alpha")[2], /^(Core|Small), /, "the group is a pill with its name");
     }
     await shot(page, `02-${name}-portfolio`);
     await page.click("#prdInsBtn");
@@ -157,6 +166,8 @@ test("Finance registers: direction beside magnitude, raw signed field and bill d
     await page.waitForSelector('#financePartyTableWrap [data-fin-dir="pay"]');
   });
   const dirs = await page.$$eval("#financePartyTableWrap tbody tr", (trs) => trs.map((tr) => [tr.querySelector("[data-fin-dir]")?.dataset.finDir, tr.querySelector(".fin-dir")?.textContent.trim(), tr.cells[4].textContent.trim(), !!tr.querySelector(".fin-dir svg")]));
+  const oneLine = await page.$$eval("#financePartyTableWrap tbody tr", (trs) => trs.map((tr) => { const a = tr.querySelector(".fin-amt"), v = tr.querySelector(".fin-amt-v"), d = tr.querySelector(".fin-dir"); return a.getBoundingClientRect().height <= Math.max(v.getBoundingClientRect().height, d.getBoundingClientRect().height) + 1 && d.getBoundingClientRect().right <= v.getBoundingClientRect().left + 1; }));
+  assert.ok(oneLine.length && oneLine.every(Boolean), "direction shares the amount line (to its left) and adds no row height");
   assert.deepEqual(dirs.map((d) => d[0]), DIRS);
   assert.deepEqual(dirs.slice(0, 5).map((d) => d[1]), ["To pay", "Excess paid", "To receive", "Excess received", "Settled"]);
   assert.ok(dirs.every((d) => d[3]), "every direction has an inline icon");
@@ -181,6 +192,11 @@ test("Finance aged register and mobile cards carry the same direction", { skip: 
   const cards = await page.$$eval("#financePartyTableWrap .ei-rc", (c) => c.map((e) => [e.querySelector("[data-fin-dir]")?.dataset.finDir, e.querySelector(".ei-rc-measure b")?.textContent.trim(), !!e.querySelector(".ei-rc-dir svg")]));
   assert.deepEqual(cards.map((c) => c[0]), DIRS);
   assert.ok(cards.every((c) => !/To pay|Excess|Settled|receive/i.test(c[1])), "measure keeps the amount only; direction is its own element");
+  const cg = await page.$$eval("#financePartyTableWrap .ei-rc", (c) => c.map((e) => ({ h: Math.round(e.getBoundingClientRect().height), inMeasure: !!e.querySelector(".ei-rc-measure [data-fin-dir]"), ownRow: !!e.querySelector(".ei-rc-dir") })));
+  assert.ok(cg.every((c) => c.inMeasure && !c.ownRow), "direction sits under the amount, not on its own row");
+  assert.equal(new Set(cg.map((c) => c.h)).size, 1, `every card has the same height, got ${cg.map((c) => c.h)}`);
+  const ph = await page.evaluate(() => { const i = document.querySelector("#financeSearch"); return [getComputedStyle(i).fontSize, getComputedStyle(i, "::placeholder").fontSize]; });
+  assert.ok(parseFloat(ph[1]) < parseFloat(ph[0]) || ph[1] === ph[0] && parseFloat(ph[1]) <= 13, "placeholder is not larger than needed on phones");
   assert.ok(await noHScroll(page));
   await shot(page, "06-finance-mobile-cards");
   await page.click("#financeAgeBtn");
@@ -191,5 +207,128 @@ test("Finance aged register and mobile cards carry the same direction", { skip: 
   await page.waitForSelector('#financePartyTableWrap .ei-rc [data-fin-dir="excess_paid"]');
   assert.deepEqual((await page.$$eval("#financePartyTableWrap .ei-rc", (c) => c.map((e) => e.querySelector("[data-fin-dir]")?.dataset.finDir))), DIRS);
   await shot(page, "07-finance-aged-mobile-cards");
+  await context.close();
+});
+
+// ---------------------------------------------------------------- Products navigation regression (selector collision with the contribution bar)
+const VIEWPORTS = [["desktop", 1440, 900], ["tablet", 820, 1100], ["mobile", 390, 844]];
+for (const [name, width, height] of VIEWPORTS) {
+  test(`Products ${name}: Sales / Growth / Portfolio selectors are visible, unclipped, hit-testable and switch the view`, { skip: SK }, async () => {
+    const { page, context, consoleErrors } = await open({ width, height });
+    await setHandler(page, "ei_sales_territory", handler(ROWS));
+    await page.waitForSelector("#detailTabs .pill", { state: "attached" });
+    await page.evaluate(() => { location.hash = "#sales/products"; });
+    await page.waitForSelector("#prdModes [data-prd-mode]");
+    const geo = await page.evaluate(() => {
+      const bar = document.querySelector(".prd-bar"), seg = document.getElementById("prdModes"), cs = getComputedStyle(bar);
+      const vw = document.documentElement.clientWidth;
+      const tabs = [...seg.querySelectorAll("[data-prd-mode]")].map((b) => {
+        const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { mode: b.dataset.prdMode, w: r.width, h: r.height, l: r.left, r: r.right, t: r.top, b: r.bottom, hit: hit === b || b.contains(hit), vis: getComputedStyle(b).visibility !== "hidden" && getComputedStyle(b).display !== "none" };
+      });
+      const br = bar.getBoundingClientRect();
+      return { vw, maxWidth: cs.maxWidth, height: cs.height, overflow: cs.overflow, clipH: bar.scrollHeight > bar.clientHeight + 1, clipW: bar.scrollWidth > bar.clientWidth + 1, barH: br.height, barR: br.right, tabs, onlyNav: !bar.querySelector(".prd-share-track") };
+    });
+    assert.equal(geo.maxWidth, "none", "toolbar must not inherit the contribution-bar max-width");
+    assert.notEqual(geo.overflow, "hidden", "toolbar must not clip");
+    assert.ok(geo.barH >= 28, `toolbar has real height, got ${geo.barH}`);
+    assert.ok(!geo.clipH && !geo.clipW, "no scroll-extent clipping in the toolbar");
+    assert.deepEqual(geo.tabs.map((t) => t.mode), ["sales", "growth", "portfolio"]);
+    for (const t of geo.tabs) {
+      assert.ok(t.vis && t.w >= 40 && t.h >= 24, `${t.mode} has real size (${t.w}x${t.h})`);
+      assert.ok(t.l >= 0 && t.r <= geo.vw + 0.5 && t.b <= geo.barH + geo.tabs[0].t + 1, `${t.mode} inside viewport and toolbar bounds`);
+      assert.ok(t.hit, `${t.mode} receives pointer events at its centre`);
+    }
+    assert.ok(await noHScroll(page), "no horizontal page scroll");
+    await shot(page, `09-products-selectors-${name}`);
+    for (const mode of ["growth", "portfolio", "sales"]) {
+      await page.click(`#prdModes [data-prd-mode="${mode}"]`);
+      await page.waitForFunction((md) => document.querySelector(`#prdModes [data-prd-mode="${md}"]`)?.getAttribute("aria-selected") === "true" && document.querySelectorAll('#prdModes [aria-selected="true"]').length === 1, mode);
+      const after = await page.evaluate(() => ({ panel: !!document.getElementById("prdPanel")?.textContent.trim(), tabsVisible: [...document.querySelectorAll("#prdModes [data-prd-mode]")].every((b) => b.getBoundingClientRect().height >= 24), barH: document.querySelector(".prd-bar").getBoundingClientRect().height }));
+      assert.ok(after.panel && after.tabsVisible && after.barH >= 28, `${mode}: panel rendered, selectors still visible`);
+    }
+    await page.click('#prdModes [data-prd-mode="portfolio"]');
+    await page.waitForSelector("#prdReg tbody tr, #prdReg .ei-rc");
+    const still = await page.evaluate(() => ({ trackH: getComputedStyle(document.querySelector(".prd-share-track") || document.body).height, tabsH: document.querySelector('#prdModes [data-prd-mode="sales"]').getBoundingClientRect().height }));
+    assert.ok(still.tabsH >= 24, "selectors remain visible once contribution bars are rendered");
+    assert.deepEqual(consoleErrors.filter((e) => !/favicon/.test(e)), []);
+    await context.close();
+  });
+}
+
+test("Phone: search placeholders are not enlarged to the 16px typed-text size (every Sales view)", { skip: SK }, async () => {
+  const { page, context } = await open({ width: 390, height: 844 });
+  await setHandler(page, "ei_sales_territory", handler(ROWS));
+  await page.waitForSelector("#detailTabs .pill", { state: "attached" });
+  for (const view of ["products", "territory", "history", "exceptions"]) {
+    await page.evaluate((v) => { location.hash = `#sales/${v}`; }, view);
+    await page.waitForSelector(`#sales${view[0].toUpperCase()}${view.slice(1, 4)}Search, #salesPrdSearch, #salesTerrSearch, #salesHistSearch, #salesExcSearch`, { state: "attached" });
+    const f = await page.evaluate(() => [...document.querySelectorAll("input[placeholder]")].filter((i) => i.getBoundingClientRect().width).map((i) => [i.id, parseFloat(getComputedStyle(i).fontSize), parseFloat(getComputedStyle(i, "::placeholder").fontSize)]));
+    assert.ok(f.length, `${view}: a search field is rendered`);
+    for (const [id, typed, hint] of f) { assert.equal(typed, 16, `${id} keeps 16px typed text (no iOS zoom)`); assert.ok(hint <= 13, `${id} placeholder is ${hint}px`); }
+  }
+  await context.close();
+});
+
+test("Phone: Growth status and Portfolio group are drawer filters; pills sit at the right of the cards", { skip: SK }, async () => {
+  const { page, context, consoleErrors } = await open({ width: 390, height: 844 });
+  await setHandler(page, "ei_sales_territory", handler(ROWS));
+  await page.waitForSelector("#detailTabs .pill", { state: "attached" });
+  await page.evaluate(() => { location.hash = "#sales/products"; });
+  await page.waitForSelector("#prdModes [data-prd-mode]");
+  const cards = () => page.$$eval("#prdReg .ei-rc", (c) => c.map((e) => e.querySelector(".ei-rc-title")?.textContent.trim()));
+  const openDrawer = async () => { await page.click("#salesFilterToggle"); await page.waitForSelector("#salesFilterFields", { state: "visible" }); };
+  const pillRight = () => page.$$eval("#prdReg .ei-rc", (c) => c.every((e) => { const p = e.querySelector(".ei-rc-status"); if (!p) return true; const b = e.querySelector(".ei-rc-btn").getBoundingClientRect(), r = p.getBoundingClientRect(); return b.right - r.right < 44 && r.left > b.left + b.width / 2 - 40; }));
+  // Growth: Status filter
+  await page.click('#prdModes [data-prd-mode="growth"]');
+  await page.waitForSelector("#prdReg .ei-rc .ei-rc-status");
+  const all = (await cards()).length;
+  assert.ok(await pillRight(), "growth status pills are right-aligned");
+  await openDrawer();
+  assert.equal(await page.$("#prdFGroup"), null, "Group filter is not offered in Growth");
+  await page.selectOption("#prdFStatus", "declining");
+
+  await page.waitForFunction((n) => document.querySelectorAll("#prdReg .ei-rc").length < n && [...document.querySelectorAll("#prdReg .ei-rc .ei-rc-status")].every((e) => /Declining/.test(e.textContent)), all);
+  assert.match(await page.textContent("#salesScope"), /Status: Declining/, "an applied chip is shown");
+  await page.click("#salesFilterDone");
+  // Portfolio: Group filter (status filter does not leak across modes)
+  await page.click('#prdModes [data-prd-mode="portfolio"]');
+  await page.waitForSelector("#prdReg .ei-rc");
+  assert.ok(!/Status: Declining/.test(await page.textContent("#salesScope")), "growth status is not applied in Portfolio");
+  assert.ok(await page.$$eval("#prdReg .ei-rc .ei-rc-status", (e) => e.length > 0 && e.some((x) => /Core|Small/.test(x.textContent))), "group is a pill in Portfolio cards");
+  assert.ok(await pillRight(), "group pills are right-aligned");
+  await openDrawer();
+  assert.equal(await page.$("#prdFStatus"), null, "Status filter is not offered in Portfolio");
+  await page.selectOption("#prdFGroup", "lead");
+  await page.waitForFunction(() => { const p = [...document.querySelectorAll("#prdReg .ei-rc .ei-rc-status")]; return p.length > 0 && p.every((e) => /Core, growing/.test(e.textContent)); });
+  assert.match(await page.textContent("#salesScope"), /Group: Core, growing/);
+  assert.ok(!/Cumulative share/.test(await page.textContent("#prdReg")), "cumulative share is not shown for a filtered list");
+  await page.click("#salesFilterDone"); await shot(page, "10-phone-portfolio-group-filter"); await page.click("#salesFilterToggle");
+  await page.click("#salesFilterReset");
+  await page.waitForFunction(() => document.querySelectorAll("#prdReg .ei-rc").length > 3 && !/Group: /.test(document.querySelector("#salesScope")?.textContent || ""));
+  assert.ok(await noHScroll(page));
+  assert.deepEqual(consoleErrors.filter((e) => !/favicon/.test(e)), []);
+  await context.close();
+});
+
+test("Territory: Trend filter works on the complete set, shows a chip, follows Compare with, and resets", { skip: SK }, async () => {
+  const { page, context, consoleErrors } = await open({ width: 1280, height: 900 });
+  await setHandler(page, "ei_sales_territory", handler(ROWS));
+  await page.waitForSelector("#detailTabs .pill", { state: "attached" });
+  await page.evaluate(() => { location.hash = "#sales/territory"; });
+  await page.waitForSelector("#salesTerrResults tbody tr");
+  const names = () => page.$$eval("#salesTerrResults tbody tr", (t) => t.map((r) => r.cells[0].textContent.trim()));
+  const all = (await names()).length;
+  await page.click("#salesFilterToggle");
+  await page.selectOption("#terrFTrend", "declining");
+  await page.waitForFunction((n) => { const r = document.querySelectorAll("#salesTerrResults tbody tr").length; return r > 0 && r < n; }, all);
+  const shown = await names();
+  assert.ok(shown.length >= 2 && shown.every((x) => /Declining|Negative|Gamma|Alpha/.test(x)), `only declining rows: ${shown}`);
+  assert.match(await page.textContent("#salesScope"), /Trend: Declining vs year ago/);
+  const calls1 = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "region" || c.args.p_group === "godown");
+  assert.ok(calls1.some((c) => c.args.p_export === true), "complete set requested for the filter");
+  await page.click("#salesFilterReset");
+  await page.waitForFunction((n) => document.querySelectorAll("#salesTerrResults tbody tr").length === n && !/Trend:/.test(document.querySelector("#salesScope")?.textContent || ""), all);
+  assert.deepEqual(consoleErrors.filter((e) => !/favicon/.test(e)), []);
   await context.close();
 });

@@ -163,12 +163,12 @@ test("shell permissions: sales-only and KYC-only show no navigation; the rail li
 // ===================================================================================================================
 // B — Products
 // ===================================================================================================================
-test("products static: one source (ei_sales_territory), no legacy register, no sum of distinct counts, no 80% metric", () => {
+test("products static: one source (ei_sales_territory), no legacy register, no sum of distinct counts, one Portfolio-only 80% concentration source", () => {
   const js = read("public/shared/js/executive-mis-dashboard.js");
   const prd = js.slice(js.indexOf("// ---- Products (R8)"), js.indexOf("// ---- Sales review indicators"));
   assert.doesNotMatch(prd, /ei_sales_mtd_product_page|ei_sales_mtd_product_export/, "the legacy register is not called from Products");
   assert.match(prd, /v_ei_sales_mtd_summary/, "only the on-demand whole-business panel reads the summary view");
-  assert.doesNotMatch(prd, /80\s*%|eighty/i, "no 80% concentration metric");
+  assert.equal((prd.match(/prdConcentration\(/g) || []).length, 1, "the owner-approved 80% concentration figure has one source and is Portfolio-only");
   assert.doesNotMatch(prd, /\.reduce\([^)]*purchasing_customers|\.reduce\([^)]*sku_count/, "no sum of distinct counts over rows");
   assert.match(js, /pscope: \(\) => \["ei_sales_territory", territoryArgs\(prdBase\(\{ group: "all"/);
 });
@@ -204,14 +204,14 @@ test("products modes: Growth and Portfolio request the complete set once, count 
   assert.equal(full.length, 1, "one complete-set request");
   assert.equal(full[0].p_group, "product");
   assert.equal(full[0].p_search, undefined, "headline figures ignore search");
-  assert.deepEqual(await page.$$eval("#prdReg thead th", (e) => e.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Last year", "Change", "Growth", "Status", "Contribution"]);
+  assert.deepEqual(await page.$$eval("#prdReg thead th", (e) => e.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Last year", "Change", "Growth", "Status", "Share of sales"]);
   assert.match(await page.textContent("#prdKpis"), /Largest gain/);
   await page.click('[data-prd-mode="portfolio"]');
-  await page.waitForFunction(() => /Larger share, growing or steady/.test(document.querySelector("#prdKpis")?.textContent || ""));
+  await page.waitForFunction(() => /Core growing/.test(document.querySelector("#prdKpis")?.textContent || ""));
   assert.equal((await terr(page)).filter((x) => x.p_export === true).length, 1, "the complete set is reused, not refetched");
-  assert.ok(!/80/.test(await page.textContent("#prdKpis")), "no 80% metric");
-  assert.deepEqual(await page.$$eval("#prdReg thead th", (e) => e.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Contribution", "Running total", "Growth", "Group"]);
-  assert.match(await page.textContent("#prdReg"), /Larger share, growing or steady|Smaller share|Larger share, declining/);
+  assert.match(await page.textContent("#prdKpis"), /making 80% of sales/, "Portfolio leads with the concentration figure");
+  assert.deepEqual(await page.$$eval("#prdReg thead th", (e) => e.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Share of sales", "Cumulative share", "Growth", "Group"]);
+  assert.match(await page.textContent("#prdReg"), /Core, growing|Small, declining|Core, declining|Small, growing/);
   await context.close();
 });
 
@@ -259,15 +259,15 @@ test("products Portfolio: top share from a pre-search request; running total onl
   const { page, context } = await open({ width: 1440 });
   await toProducts(page);
   await page.click('[data-prd-mode="portfolio"]');
-  await page.waitForFunction(() => /Share of sales value/.test(document.querySelector("#prdKpis")?.textContent || ""));
+  await page.waitForFunction(() => /making 80% of sales/.test(document.querySelector("#prdKpis")?.textContent || ""));
   const top = (await terr(page)).filter((x) => x.p_limit === 6);
   assert.equal(top.length, 1);
   assert.equal(top[0].p_search, undefined, "pre-search");
   assert.ok(await page.$("#prdReg thead th:nth-child(4)"));
-  assert.match(await page.textContent("#prdReg thead"), /Running total/);
+  assert.match(await page.textContent("#prdReg thead"), /Cumulative share/);
   await page.fill("#salesPrdSearch", "Item 1");
-  await page.waitForFunction(() => !/Running total/.test(document.querySelector("#prdReg thead")?.textContent || "") && document.querySelector("#prdReg tbody tr"));
-  assert.match(await page.getAttribute("#prdRowCount", "title"), /Running total is shown for the highest-value order without a search/);
+  await page.waitForFunction(() => !/Cumulative share/.test(document.querySelector("#prdReg thead")?.textContent || "") && document.querySelector("#prdReg tbody tr"));
+  assert.match(await page.getAttribute("#prdRowCount", "title"), /Cumulative share is shown for the highest-value order without a search/);
   assert.equal((await terr(page)).filter((x) => x.p_limit === 6).length, 1, "search does not refetch the headline scope");
   await context.close();
 });
@@ -371,7 +371,7 @@ test("products export: same RPC and args as the visible register, complete, visi
   const d = await dl;
   const csv = fs.readFileSync(await d.path(), "utf8");
   assert.match(d.suggestedFilename(), /products-growth-complete\.csv$/);
-  assert.match(csv, /Key,Product,Sales value,Last year,Change,Growth,Status,Contribution/);
+  assert.match(csv, /Key,Product,Sales value,Last year,Change,Growth,Status,Share of sales/);
   assert.match(csv, /Complete export|ALL_FILTERED/i);
   assert.ok(csv.split("\n").length > 100, "all 120 fixture rows");
   const ex = (await terr(page)).filter((x) => x.p_export === true).at(-1);

@@ -57,10 +57,10 @@ import {
   TERRITORY_GROUPS, TERRITORY_PERIODS, PRODUCT_SORTS, territoryGroupKind, ASSIGNED_KEYS, ASSIGNED_LABELS, emptyAssigned, assignedOptions, reconcileAssigned,
   territoryFilters, territoryArgs, ATTRIBUTION_STATUS_LABELS, ATTRIBUTION_STATUS_ORDER, COVERAGE_PCT_LABELS, RESIDUAL_LABELS, residualState, EXPORT_CAP, exportCompleteScopeLine,
   LB_PERIODS, LB_SIZES, LB_METRICS, lbMetric, isCompleteSet, isLimitExceeded, rankRows, QUADRANT_CELLS, QUADRANT_DEFAULTS, quadrantModel,
-  LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, PRD_STATUS_DIRECTION, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdRowGroup, FIN_DIRECTIONS, finBalanceDirection, finSignedValue, prdTopShare, prdRunningTotals, prdSortComplete,
+  LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, PRD_STATUS_DIRECTION, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdConcentration, prdRowGroup, FIN_DIRECTIONS, finBalanceDirection, finSignedValue, prdTopShare, prdRunningTotals, prdSortComplete,
   parseThreshold, territoryDrill, REVIEW_DEFAULTS, REVIEW_PERIOD, REVIEW_STATE_LABELS, salesReviewIndicators, reviewSummary, parseSalesParams, trendReview, seasonalityNote, comparisonSeries, niceScale,
   fractionHtml, cellKind, columnAlign, columnSemantic,
-} from "./executive-intelligence-model.js?ei-r8=12";
+} from "./executive-intelligence-model.js?ei-r8=13";
 
 const MODULE_ID = "executive-mis-dashboard";
 const PLAN_WARNING_STATUS =
@@ -870,13 +870,13 @@ const CARD_META = {
   "Period comparison": { title: "Period", sub: ["Dates"], measure: "Sales value", chips: ["Net billed packages"], status: "Coverage" },
   "Trailing window totals": { title: "Window", measure: "Sales value", chips: ["Months observed", "Average per month"] },
   "Sales history": { title: 0, sub: ["Month"], measure: "Sales value", chips: ["Net billed packages"], status: "Coverage" },
-  "Products sales": { title: 0, measure: "Sales value", chips: ["Contribution", "Billed packages"] },
+  "Products sales": { title: 0, measure: "Sales value", chips: ["Billed packages"] },
   "Products growth": { title: 0, measure: "Sales value", chips: ["Change", "Growth"], status: "Status" },
-  "Products portfolio": { title: 0, measure: "Sales value", chips: ["Contribution", "Group"] },
-  "Territory ranking": { title: 0, measure: "Sales value", chips: ["Contribution", "vs preceding"] },
+  "Products portfolio": { title: 0, measure: "Sales value", chips: ["Share of sales", "Cumulative share"], status: "Group" },
+  "Territory ranking": { title: 0, measure: "Sales value", chips: ["Share of sales", "vs preceding"] },
   "Matched periods": { title: "Period", measure: "Sales value", chips: ["Billed packages"] },
-  "Contribution by selling region": { title: "Selling region", measure: "Sales value", chips: ["Contribution"] },
-  "Attribution exceptions": { title: "Partition", measure: "Sales value", chips: ["Contribution"] },
+  "Contribution by selling region": { title: "Selling region", measure: "Sales value", chips: ["Share of sales"] },
+  "Attribution exceptions": { title: "Partition", measure: "Sales value", chips: ["Share of sales"] },
   "Attribution partitions": { title: "Partition", measure: "Sales value", chips: ["Customer entries"] },
   "Sales exceptions": { title: "Product", sub: ["Pack", "SKU"], measure: "Net billed", chips: ["Eligibility now"], status: "Activity this month" },
   "Daily coverage": { title: "Date", measure: "Mapped rows", chips: ["Raw rows", "Missing amounts"], status: "State" },
@@ -898,12 +898,12 @@ const cardText = (td) => { const c = td.cloneNode(true); c.querySelectorAll(".ei
 const cardNote = (td) => flat(Array.from(td.querySelectorAll(".ei-cell-sub")).map((e) => e.textContent).join(" "));
 function cardHtml(m, i, kycAlert) {
   const chips = m.chips.filter((c) => c.value).map((c) => `<span class="ei-rc-chip"><i>${escapeHtml(c.label)}</i> ${c.ic ? `<span class="ei-rc-ic${c.icc ? ` prd-st-${c.icc}` : ""}">${c.ic}</span>` : ""}${escapeHtml(c.value)}</span>`).join("");
-  return `<li class="ei-rc"><button type="button" class="ei-rc-btn" data-rc="${i}" ${kycAlert ? 'aria-haspopup="dialog" aria-label="Open unclassified Debtor KYC"' : `aria-haspopup="dialog" aria-label="${escapeHtml(`Details for ${m.title}`)}"`}>
-    <span class="ei-rc-top"><span class="ei-rc-title">${escapeHtml(m.title)}</span>${m.measure ? `<span class="ei-rc-measure"><b>${escapeHtml(m.measure.value)}</b><i>${escapeHtml(m.measure.label)}</i></span>` : ""}</span>
-    ${m.dirHtml ? `<span class="ei-rc-dir">${m.dirHtml}</span>` : ""}
+  const tone = (m.dirHtml.match(/fin-dir-(pay|receive|reverse)/) || [])[1] || PRD_STATUS_DIRECTION[m.statusKey] || "";
+  return `<li class="ei-rc${tone ? ` ei-rc-t-${tone}` : ""}"><button type="button" class="ei-rc-btn" data-rc="${i}" ${kycAlert ? 'aria-haspopup="dialog" aria-label="Open unclassified Debtor KYC"' : `aria-haspopup="dialog" aria-label="${escapeHtml(`Details for ${m.title}`)}"`}>
+    <span class="ei-rc-top"><span class="ei-rc-title">${escapeHtml(m.title)}</span>${m.measure ? `<span class="ei-rc-measure"><b>${escapeHtml(m.measure.value)}</b>${m.dirHtml || `<i class="ei-rc-cap">${escapeHtml(m.measure.label)}</i>`}</span>` : ""}<span class="ei-rc-go" aria-hidden="true">&rsaquo;</span></span>
+    ${m.dirHtml && !m.measure ? `<span class="ei-rc-dir">${m.dirHtml}</span>` : ""}
     ${m.sub.length ? `<span class="ei-rc-sub">${escapeHtml(m.sub.join(" · "))}</span>` : ""}
-    ${chips || m.status ? `<span class="ei-rc-meta">${chips}${m.status ? `<span class="ei-rc-status${m.statusKey && PRD_STATUS_DIRECTION[m.statusKey] ? ` prd-st-${PRD_STATUS_DIRECTION[m.statusKey]}` : ""}">${prdDirIcon(m.statusKey, 12)}${escapeHtml(m.status)}</span>` : ""}</span>` : ""}
-    <span class="ei-rc-go" aria-hidden="true">&rsaquo;</span></button></li>`;
+    ${chips || m.status ? `<span class="ei-rc-meta">${chips}${m.status ? `<span class="ei-rc-status${m.statusKey && PRD_STATUS_DIRECTION[m.statusKey] ? ` prd-st-${PRD_STATUS_DIRECTION[m.statusKey]}` : ""}">${prdDirIcon(m.statusKey, 12)}${escapeHtml(m.status)}</span>` : ""}</span>` : ""}</button></li>`;
 }
 function cardifyTable(t) {
   if (!isPhoneCards() || !t.isConnected) return;
@@ -928,6 +928,7 @@ function cardifyTable(t) {
   list.className = "ei-rc-list";
   list.setAttribute("aria-label", t.getAttribute("aria-label") || meta.title || "Records");
   list.innerHTML = models.map((model, index) => cardHtml(model, index, recs[index].kycAlert)).join("");
+  if (meta.measure && !models.some((x) => x.dirHtml)) list.setAttribute("data-measure", `Amounts show ${meta.measure.toLowerCase()}`);
   list.__rc = { labels, recs, models };
   t.replaceWith(list);
 }
@@ -2700,7 +2701,7 @@ function prdShareHtml(v, { bar = true } = {}) {
   if (!hasValue(v) || !Number.isFinite(Number(v))) return `<span class="prd-share">Not available</span>`;
   const n = Number(v);
   const showBar = bar && n >= 0 && n <= 100;
-  return `<span class="prd-share${n < 0 ? " is-neg" : ""}"><span class="prd-share-t">${escapeHtml(contributionText(v))}</span>${showBar ? `<span class="prd-bar" aria-hidden="true"><i style="width:${n}%"></i></span>` : ""}</span>`;
+  return `<span class="prd-share${n < 0 ? " is-neg" : ""}"><span class="prd-share-t">${escapeHtml(contributionText(v))}</span>${showBar ? `<span class="prd-share-track" aria-hidden="true"><i style="width:${n}%"></i></span>` : ""}</span>`;
 }
 const PRD_GROUP_ICON = { lead: "growing", slow: "declining", emerging: "growing", watch: "declining" };
 const prdGroupLabel = (k) => PRD_GROUP_CELLS.find((x) => x.key === k).label;
@@ -2810,8 +2811,8 @@ const SX = {
   loadedAt: null, view: DEFAULT_SALES_VIEW, anchor: "", region: "", godown: "", activeOnly: false, notice: "", hier: emptyHierarchy(), facMonths: 1,
   filtersOpen: false, sortOpen: false, navOpen: false, productsStale: "all",
   hist: { dim: "month", layout: "chart", months: 12, sort: "value_desc", search: "", size: 50, product: "", sku: "" },
-  terr: { group: "region", period: "mtd", from: "", to: "", sort: "value_desc", search: "", size: 50, assigned: emptyAssigned(), cmp: "year_ago" },
-  prd: { modal: "", mode: "sales", group: "product", period: "mtd", cmp: "year_ago", sort: "value_desc", search: "", size: 50, shown: 50, product: "", productName: "", pin: "", wbOpen: false, foldOpen: false },
+  terr: { group: "region", period: "mtd", from: "", to: "", sort: "value_desc", search: "", size: 50, assigned: emptyAssigned(), cmp: "year_ago", fTrend: "" },
+  prd: { modal: "", mode: "sales", group: "product", period: "mtd", cmp: "year_ago", sort: "value_desc", search: "", size: 50, shown: 50, product: "", productName: "", fStatus: "", fGroup: "", pin: "", wbOpen: false, foldOpen: false },
   rv: { declinePct: REVIEW_DEFAULTS.declinePct, declineMinAbs: REVIEW_DEFAULTS.declineMinAbs, focus: false },
   tdims: null, // canonical Territory lookups, requested with the first Territory response of a session
   sum: { period: "mtd", pdim: "product", tdim: "selling_region" },
@@ -2852,7 +2853,7 @@ const SX_CALLS = {
   sumns: () => reviewCalls(emptyScope(), SX.anchor).nosales,
   sumt: () => ["ei_sales_territory", territoryArgs(terrBase(SX.sum.period, { group: "all", filters: {}, limit: 1 }))],
   hist: () => ["ei_sales_history", histArgs(SX.hist)],
-  terr: () => ["ei_sales_territory", territoryArgs({ group: SX.terr.group, period: SX.terr.period, from: SX.terr.from, to: SX.terr.to, anchor: SX.anchor, filters: terrFilters(true), sort: SX.terr.sort, search: SX.terr.search, limit: SX.terr.size, dimensions: !SX.tdims })],
+  terr: () => ["ei_sales_territory", territoryArgs({ group: SX.terr.group, period: SX.terr.period, from: SX.terr.from, to: SX.terr.to, anchor: SX.anchor, filters: terrFilters(true), sort: SX.terr.sort, search: SX.terr.search, limit: SX.terr.size, exportAll: !!SX.terr.fTrend, dimensions: !SX.tdims })],
   exc: () => ["ei_sales_exceptions", excArgs()],
   excs: () => ["ei_sales_territory", territoryArgs(terrBase("mtd", { group: "status", filters: territoryFilters({ sellingRegion: SX.region, sellingGodown: SX.godown, hier: SX.hier }), limit: 20 }))],
   attr: () => ["ei_sales_territory", territoryArgs(terrBase(SX.health.period, { group: "status", filters: {}, limit: 20 }))],
@@ -3090,7 +3091,8 @@ function renderSalesFilters() {
   if (!host || !bar) return;
   const show = SALES_FILTER_SUPPORT[SX.view] || [];
   const drawerKeys = show.filter((k) => k !== "anchor"); // the as-of date is a scope control (pill above), not a drawer filter
-  const hasFilter = !!tools.filter && drawerKeys.length > 0;
+  const prdFilterSec = SX.view === "products" && (SX.prd.mode === "growth" || SX.prd.mode === "portfolio") ? SX.prd.mode : "";
+  const hasFilter = !!tools.filter && (drawerKeys.length > 0 || !!prdFilterSec);
   const hasSearch = !!tools.search;
   const hasAny = hasFilter || hasSearch || !!tools.exp;
   bar.hidden = !hasAny;
@@ -3111,7 +3113,7 @@ function renderSalesFilters() {
     const blocked = ok && l.parent && !SX.hier[l.parent[0]];
     return `<label class="ei-field"><span>${escapeHtml(l.label)}</span><select id="salesHier-${l.key}"${dis}${blocked ? " disabled" : ""}>${opts(rows, SX.hier[l.key], ok ? l.all : "Unavailable")}</select></label>`;
   };
-  const n = sxChips().filter(([k]) => k !== "anchor" && show.includes(k.split(":")[0])).length; // the date never counts as an active filter
+  const n = sxChips().filter(([k]) => k !== "anchor" && (show.includes(k.split(":")[0]) || k.startsWith("prd:") || k.startsWith("terr:"))).length; // the date never counts as an active filter
   const open = !!SX.filtersOpen;
   host.classList.toggle("is-open", open);
   const territory = show.includes("region") || show.includes("godown");
@@ -3136,9 +3138,16 @@ function renderSalesFilters() {
       <label class="ei-field"><span>Selling region</span><select id="salesRegion"${dis}>${opts(regions, SX.region, ok ? "All regions" : "Unavailable")}</select></label>
       <label class="ei-field"><span>Selling godown</span><select id="salesGodown"${dis}>${opts(godowns, SX.godown, ok ? "All godowns" : "Unavailable")}</select></label></div></section>` : ""}
       ${show.includes("assigned") ? `<section class="ei-filter-sec" aria-label="Customer territory, current valid KYC"><h3 class="ei-filter-group">Customer territory <small>(current valid KYC)</small></h3><div class="ei-filter-grid">${ASSIGNED_KEYS.map(assignedSelect).join("")}</div>${terrFailed ? `<p class="ei-field-note" role="status">Customer territory lookups did not load. <button type="button" class="mis-retry-btn" data-sales-retry="terr">Retry</button></p>` : ""}</section>` : ""}
+      ${SX.view === "territory" ? `<section class="ei-filter-sec" aria-label="Trend"><h3 class="ei-filter-group">Trend <small>(register only)</small></h3><div class="ei-filter-grid">
+      <label class="ei-field"><span>Against ${escapeHtml(labelOf(Object.fromEntries(CMP_OPTIONS), SX.terr.cmp).toLowerCase())}</span><select id="terrFTrend"><option value="">Any trend</option>${["growing", "declining", "nochange", "notcomparable"].map((k) => `<option value="${k}"${SX.terr.fTrend === k ? " selected" : ""}>${escapeHtml(PRD_STATUS_LABELS[k])}</option>`).join("")}</select></label></div>
+      <p class="ei-field-note">Uses the complete matching set, so it shows every matching row at once. Follows the Compare with choice; applies to the list and its export, not to the chart basis.</p></section>` : ""}
       ${show.includes("exc") ? `<section class="ei-filter-sec"><h3 class="ei-filter-group">Exception state</h3><div class="ei-filter-grid">
       <label class="ei-field"><span>Eligibility now</span><select id="salesExcElig">${enumOpts(ELIGIBILITY_LABELS, SX.exc.eligibility, "Any eligibility")}</select></label>
       <label class="ei-field"><span>Activity this month</span><select id="salesExcAct">${enumOpts(ACTIVITY_LABELS, SX.exc.activity, "Exceptions only (default)")}</select></label></div></section>` : ""}
+      ${prdFilterSec ? `<section class="ei-filter-sec" aria-label="${prdFilterSec === "growth" ? "Growth status" : "Portfolio group"}"><h3 class="ei-filter-group">${prdFilterSec === "growth" ? "Growth" : "Portfolio"} <small>(register only)</small></h3><div class="ei-filter-grid">
+      ${prdFilterSec === "growth" ? `<label class="ei-field"><span>Status</span><select id="prdFStatus"><option value="">Any status</option>${["growing", "declining", "nochange", "notcomparable", "comparison_only", "unavailable"].map((k) => `<option value="${k}"${SX.prd.fStatus === k ? " selected" : ""}>${escapeHtml(PRD_STATUS_LABELS[k])}</option>`).join("")}</select></label>`
+        : `<label class="ei-field"><span>Group</span><select id="prdFGroup"><option value="">Any group</option>${PRD_GROUP_CELLS.map((x) => `<option value="${x.key}"${SX.prd.fGroup === x.key ? " selected" : ""}>${escapeHtml(x.label)}</option>`).join("")}<option value="none"${SX.prd.fGroup === "none" ? " selected" : ""}>Not grouped</option></select></label>`}</div>
+      <p class="ei-field-note">Uses the complete matching set. Applies to the register and its export, not to the figures above.</p></section>` : ""}
       ${show.includes("hier") || show.includes("active") ? `<section class="ei-filter-sec"><h3 class="ei-filter-group">Product</h3><div class="ei-filter-grid">${show.includes("hier") ? HIERARCHY_LEVELS.map(hierSelect).join("") : ""}${show.includes("active") ? `<label class="ei-check"><input type="checkbox" id="salesActive"${SX.activeOnly ? " checked" : ""} /> Active SKUs only <span class="ei-asof">(current master)</span></label>` : ""}</div></section>` : ""}
       <div class="ei-filter-foot"><button type="button" class="mis-retry-btn" id="salesFilterReset">Reset</button><button type="button" class="mis-retry-btn ei-primary" id="salesFilterDone">Done</button></div>
     </div>`;
@@ -3232,6 +3241,9 @@ function sxChips() {
   ASSIGNED_KEYS.forEach((k) => { if (SX.terr.assigned[k]) out.push([`assigned:${k}`, `${ASSIGNED_LABELS[k]}: ${tn(k, SX.tdims?.[AK[k]])}`]); });
   if (SX.exc.eligibility) out.push(["exc:eligibility", `Eligibility: ${labelOf(ELIGIBILITY_LABELS, SX.exc.eligibility)}`]);
   if (SX.exc.activity) out.push(["exc:activity", `Activity: ${labelOf(ACTIVITY_LABELS, SX.exc.activity)}`]);
+  if (SX.view === "products" && SX.prd.mode === "growth" && SX.prd.fStatus) out.push(["prd:status", `Status: ${PRD_STATUS_LABELS[SX.prd.fStatus] || SX.prd.fStatus}`]);
+  if (SX.view === "products" && SX.prd.mode === "portfolio" && SX.prd.fGroup) out.push(["prd:group", `Group: ${SX.prd.fGroup === "none" ? "Not grouped" : (PRD_GROUP_CELLS.find((x) => x.key === SX.prd.fGroup) || {}).label || SX.prd.fGroup}`]);
+  if (SX.view === "territory" && SX.terr.fTrend) out.push(["terr:trend", `Trend: ${PRD_STATUS_LABELS[SX.terr.fTrend] || SX.terr.fTrend} vs ${labelOf(Object.fromEntries(CMP_OPTIONS), SX.terr.cmp).toLowerCase()}`]);
   if (SX.activeOnly) out.push(["active", "Active SKUs only"]);
   if (SX.hist.product) out.push(["item", `Product #${SX.hist.product}`]);
   if (SX.hist.sku) out.push(["item-sku", `SKU #${SX.hist.sku}`]);
@@ -3266,7 +3278,7 @@ function renderSalesScope() {
   const host = $("salesScope");
   if (!host) return;
   const ok = SALES_FILTER_SUPPORT[SX.view] || [];
-  const applied = sxChips().filter(([k]) => k !== "anchor" && ok.includes(chipField(k))); // the date is a scope control (the pill), never a filter chip
+  const applied = sxChips().filter(([k]) => k !== "anchor" && (ok.includes(chipField(k)) || chipField(k) === "prd" || chipField(k) === "terr")); // the date is a scope control (the pill), never a filter chip
   const parts = [];
   // The leading chip states the basis of the view. Where it already carries the as-of date, the anchor filter is not repeated as a chip.
   if (SX.view === "products") {
@@ -3529,7 +3541,7 @@ function territoryRowName(r) {
   return `${escapeHtml(r.label || (unresolved ? "Unresolved" : String(r.key)))}${unresolved ? `<div class="ei-cell-sub">Not resolved to a group (kept in scope)</div>` : ""}`;
 }
 function territoryTableHtml(rows, { slot, nameLabel, ariaLabel, compact = false, withMore = true, drill = false }) {
-  const head = `${thx(nameLabel)}${thx("Sales value", { num: true })}${thx("Contribution", { num: true })}${compact ? "" : `${thx("vs preceding", { num: true })}${thx("vs year ago", { num: true })}${thx("Billed packages", { num: true, opt: true })}${thx("ASP per billed package", { num: true, opt: true })}${thx("Purchasing customers", { num: true, opt: true })}${thx("Absolute sales value", { num: true, opt: true })}${thx("Preceding value", { num: true, opt: true })}${thx("Year-ago value", { num: true, opt: true })}${thx("Actual packages", { num: true, opt: true })}${thx("ASP per actual package", { num: true, opt: true })}${thx("Observed days", { num: true, opt: true })}`}${compact ? "" : thDet}`;
+  const head = `${thx(nameLabel)}${thx("Sales value", { num: true })}${thx("Share of sales", { num: true })}${compact ? "" : `${thx("vs preceding", { num: true })}${thx("vs year ago", { num: true })}${thx("Billed packages", { num: true, opt: true })}${thx("ASP per billed package", { num: true, opt: true })}${thx("Purchasing customers", { num: true, opt: true })}${thx("Absolute sales value", { num: true, opt: true })}${thx("Preceding value", { num: true, opt: true })}${thx("Year-ago value", { num: true, opt: true })}${thx("Actual packages", { num: true, opt: true })}${thx("ASP per actual package", { num: true, opt: true })}${thx("Observed days", { num: true, opt: true })}`}${compact ? "" : thDet}`;
   const body = rows.map((r, ri) => {
     const c = measureOf(r, "current"), pr = measureOf(r, "preceding"), ya = measureOf(r, "year_ago");
     const value = c && hasValue(c.sales_value) ? `${escapeHtml(formatCurrencyINR(c.sales_value))}` : "No observations";
@@ -3581,7 +3593,9 @@ function territoryResultsHtml(res) {
   const wait = sxState(res, "Territory sales", "terr");
   if (wait) return wait;
   const d = res.data;
-  const rows = Array.isArray(d.rows) ? d.rows : [];
+  const rowsAll = Array.isArray(d.rows) ? d.rows : [];
+  const trendOn = !!SX.terr.fTrend;
+  const rows = trendOn ? rowsAll.filter((r) => prdStatus(r, SX.terr.cmp) === SX.terr.fTrend) : rowsAll;
   if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available.</div>`;
   const group = d.group || SX.terr.group;
   const kind = territoryGroupKind(group);
@@ -3590,9 +3604,10 @@ function territoryResultsHtml(res) {
   const note = `<div class="ei-asof-row"><span>Current <b>${escapeHtml(periodSpan(cur))}</b></span><span>Preceding ${escapeHtml(periodSpan(pre))}</span><span>Year ago ${escapeHtml(periodSpan(ya))}</span></div>
     <div class="ei-asof-row"><span>${escapeHtml(basis)}</span><span>${escapeHtml(attrSummaryLine(cur))}</span></div>`;
   const disclosure = `<details class="ei-basis sx-attr"><summary>Attribution coverage and reconciliation</summary>${attributionHtml(cur)}</details>`;
-  if (!rows.length) return `${note}<div class="ei-state ei-state-unavailable" role="status">${SX.terr.search ? `No rows match "${escapeHtml(SX.terr.search)}".` : "The server returned no rows for these filters."}</div>${disclosure}`;
+  if (trendOn && !isCompleteSet(d)) return `${note}<div class="ei-state ei-state-unavailable" role="status">${escapeHtml(setNotComplete(d))}</div>${disclosure}`;
+  if (!rows.length) return `${note}<div class="ei-state ei-state-unavailable" role="status">${trendOn ? `No rows are ${PRD_STATUS_LABELS[SX.terr.fTrend].toLowerCase()} against ${labelOf(Object.fromEntries(CMP_OPTIONS), SX.terr.cmp).toLowerCase()}.` : SX.terr.search ? `No rows match "${escapeHtml(SX.terr.search)}".` : "The server returned no rows for these filters."}</div>${disclosure}`;
   const label = (TERRITORY_GROUPS.find((g) => g.value === group) || {}).label || "Group";
-  return `${note}${terrBarsHtml(rows, group)}${territoryTableHtml(rows, { slot: "terr", nameLabel: label, ariaLabel: "Territory ranking", drill: true })}${exportNote()}${disclosure}`;
+  return `${note}${terrBarsHtml(rows, group)}${territoryTableHtml(rows, { slot: "terr", nameLabel: label, ariaLabel: "Territory ranking", drill: true, withMore: !trendOn })}${exportNote()}${disclosure}`;
 }
 // ---- Summary dashboard (R8 refinement): a light, glanceable page. Bounded, sequenced requests (comparison and monthly trend first;
 // top groups, purchasing customers and two review counts afterwards). Nothing here filters, drills or exports: detail lives in Products,
@@ -4182,6 +4197,18 @@ const prdFilters = () => territoryFilters({ sellingRegion: SX.region, sellingGod
 const prdAnchor = () => SX.anchor || SX.prd.pin || "";
 const prdBase = (extra) => ({ period: SX.prd.period, anchor: prdAnchor(), filters: prdFilters(), ...extra });
 const prdClientSort = () => prdSortNeedsComplete(SX.prd.sort);
+// Status (Growth) and Group (Portfolio) are viewing filters over the COMPLETE matching set, applied in the browser to the register and its export only.
+const prdFilterActive = () => (SX.prd.mode === "growth" && !!SX.prd.fStatus) || (SX.prd.mode === "portfolio" && !!SX.prd.fGroup);
+const prdClientRows = () => prdClientSort() || prdFilterActive();
+function prdViewRows(rows) {
+  const cur = (r) => { const c = measureOf(r, "current"); return c && hasValue(c.sales_value) ? Number(c.sales_value) : null; };
+  let o = rows;
+  if (prdClientSort()) o = prdSortComplete(rows, SX.prd.sort, SX.prd.cmp);
+  else if (SX.prd.sort === "value_asc") o = rows.slice().sort((a, b) => { const x = cur(a), y = cur(b); if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1; return x - y; });
+  if (SX.prd.mode === "growth" && SX.prd.fStatus) o = o.filter((r) => prdStatus(r, SX.prd.cmp) === SX.prd.fStatus);
+  else if (SX.prd.mode === "portfolio" && SX.prd.fGroup) o = o.filter((r) => (prdRowGroup(r, SX.prd.cmp) || "none") === SX.prd.fGroup);
+  return o;
+}
 const prdPeriodLabel = () => (LB_PERIODS.find((x) => x.value === SX.prd.period) || {}).label || "Period";
 // Small inline direction mark (existing 24px stroke icon style). Only growing, declining and unchanged rows get one; the visible status text always accompanies it.
 const PRD_DIR_PATHS = { up: '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>', down: '<line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>', flat: '<line x1="5" y1="12" x2="19" y2="12"/>' };
@@ -4195,14 +4222,15 @@ const PRD_INFO = {
   customers: { note: "Customers linked to a debtor record who bought in this period.", detail: "Distinct mapped canonical debtor IDs with a positive actual or billed quantity or signed value on at least one entry. It is not all customers or people: sales not yet linked to a debtor record are not counted. Not available for individual products or SKUs." },
   billed: { note: "Billed packages are what was invoiced; actual packages are what was supplied. They can differ.", detail: "Net package counts. Packages of different pack sizes are not the same physical volume and are never added as volume." },
   asp: { note: "Sales value divided by net billed packages.", detail: "Shown only when net billed packages are above zero; otherwise Not available." },
-  contribution: { note: "This row's share of the total sales value in the same scope, before any search.", detail: "Signed: returns can make it negative. Computed by the server and only when the scope's eligible total is positive; otherwise Not available." },
+  contribution: { note: "How much of all sales this row carries: its sales value as a percentage of the total sales value in the same scope, before any search.", detail: "Signed: returns can make it negative. Computed by the server and only when the scope's eligible total is positive; otherwise Not available." },
   change: { note: "How much sales changed against the compared period, and by what percentage.", detail: "Same dates one year earlier (or the period just before). Growth needs a positive earlier value; otherwise it is Not comparable, not zero. A product with no sales in this period is shown as No sales this period, never as zero." },
   status: { note: "Growing, Declining, No change, Not comparable or No sales this period.", detail: "Not comparable means the earlier period has no positive sales to compare with. No sales this period means it sold only in the compared period." },
   growCount: { note: "How many rows grew and how many declined.", detail: "Counted over the complete matching set (not the rows loaded so far). No change, Not comparable and No sales this period are counted separately; unresolved rows are excluded." },
   gain: { note: "The largest rise in sales value against the compared period.", detail: "Largest positive change among resolved rows with sales in both periods, from the complete matching set." },
+  concentration: { note: "How few products carry most of the sales: the fewest products that together make up 80% of sales value.", detail: "Products are taken from the highest sales value down until their shares of sales add up to 80%. Only products with positive sales in this period count; the shares are the server's signed contribution over the complete matching set. Viewing figure, not a target." },
   top: { note: "The share of all sales carried by the leading rows.", detail: "Sum of the server's signed contribution for the top valid rows by value, from a request that ignores search. Unresolved and comparison-only rows are skipped. If fewer than five valid rows exist, the actual number is shown." },
-  group: { note: "Larger share means at least 2% of sales; growing or steady means growth of 0% or more.", detail: "Viewing settings, not targets. Rows without a positive comparison, without a current sale or without a valid contribution are not placed in a group." },
-  running: { note: "Share carried by this row and every higher-selling row above it.", detail: "Running total of signed contribution in highest-value order. Shown only for the highest-value order with no search and valid contributions; it is not a coverage figure." },
+  group: { note: "Core means a product carries at least 2% of sales; small means less. Growing means growth of 0% or more; declining means below 0%.", detail: "Viewing settings, not targets. Rows without a positive comparison, without a current sale or without a valid contribution are not placed in a group." },
+  running: { note: "Share of sales carried by this row and every higher-selling row above it. For example, 62% at row 10 means the top 10 products together carry 62% of sales.", detail: "Cumulative total of the signed share of sales in highest-value order. Shown only for the highest-value order with no search and valid contributions; it is not a coverage figure." },
   counts: { note: "How many rows the server returned for this scope.", detail: "The server's row count spans the current, previous and year-ago periods, so it can include products that sold only in a compared period." },
   wb: { note: "Whole-business position at the latest mapped sales day. Filters, period and as-of date do not change it.", detail: "From the existing month-to-date summary view; the same figures the Products page showed before." },
 };
@@ -4266,12 +4294,15 @@ function prdKpisHtml() {
     const wait2 = full.ok ? null : prdFullWait();
     const lead = top && top.rows[0] ? (top.rows[0].label || String(top.rows[0].key)) : "";
     const grpInfo = { note: PRD_INFO.group.note, detail: `${PRD_INFO.group.detail} ${prdPeriodsText(d)}.` };
-    const grpKpi = (label, key, icon, sub) => prdKpi(label, st ? `<span class="prd-kdir prd-st-${icon === "growing" ? "up" : "down"}" data-prd-grp="${key}">${prdDirIcon(icon, 16)}<span class="prd-sr">${escapeHtml(label)} </span>${formatIntegerIN(st.quad.cells[key].length)}</span>` : wait2, sub, grpInfo);
+    const conc = st ? prdConcentration(full.rows, 80) : null;
+    const concVal = !conc ? wait2 : conc.state === "ok" ? `<span class="prd-kconc">${formatIntegerIN(conc.count)}</span><span class="prd-kconc-of"> of ${formatIntegerIN(conc.total)}</span>` : conc.state === "none" ? "None" : conc.state === "notreached" ? "Not reached" : "Not available";
+    const concSub = !conc ? "" : conc.state === "ok" ? `${escapeHtml(g.plural)} that together carry ${escapeHtml(formatNumberIN(conc.share))}% of sales` : conc.state === "notreached" ? `Selling ${escapeHtml(g.plural)} add up to ${escapeHtml(formatNumberIN(conc.share))}% only` : `Fewest ${escapeHtml(g.plural)} carrying 80% of sales`;
+    const grpPair = st ? ["lead", "watch"].map((k) => { const ic = k === "lead" ? "growing" : "declining"; return `<span class="prd-kdir prd-st-${ic === "growing" ? "up" : "down"}" data-prd-grp="${k}">${prdDirIcon(ic, 16)}<span class="prd-sr">${escapeHtml(PRD_GROUP_CELLS.find((x) => x.key === k).label)} </span>${formatIntegerIN(st.quad.cells[k].length)}</span>`; }).join("") : wait2;
     cells.push(
-      prdKpi(top && top.count ? `Top ${top.count} ${g.plural}` : `Top ${g.plural}`, top ? (top.state === "ok" ? `${escapeHtml(formatNumberIN(top.share))}%` : top.state === "none" ? "None" : "Not available") : tw, top ? ("Share of sales value") : "", PRD_INFO.top),
+      prdKpi(`${g.plural[0].toUpperCase()}${g.plural.slice(1)} making 80% of sales`, concVal, concSub, PRD_INFO.concentration),
+      prdKpi(top && top.count ? `Top ${top.count} ${g.plural}` : `Top ${g.plural}`, top ? (top.state === "ok" ? `${escapeHtml(formatNumberIN(top.share))}%` : top.state === "none" ? "None" : "Not available") : tw, top ? "Share of sales" : "", PRD_INFO.top),
       prdKpi(`Largest ${g.label.toLowerCase()}`, top ? (lead ? `<button type="button" class="prd-kname" aria-expanded="false" title="${escapeHtml(lead)}" aria-label="${escapeHtml(`${lead}. Show the full name`)}">${escapeHtml(lead)}</button>` : "None") : tw, top && top.rows[0] ? `<span class="prd-kdelta">${escapeHtml(contributionText(top.rows[0].contribution_pct))}</span> of sales` : "", PRD_INFO.top),
-      grpKpi("Larger share, growing or steady", "lead", "growing", "Share ≥ 2% · growth ≥ 0%"),
-      grpKpi("Smaller share, declining", "watch", "declining", "Share < 2% · growth < 0%"));
+      prdKpi("Core growing · Small declining", grpPair, "Core: ≥ 2% of sales · growing: growth ≥ 0%", grpInfo));
   }
   return `<section class="sd-panel sd-sum prd-kpis" role="group" aria-label="${escapeHtml(`${PRD_MODES.find((m) => m.value === mode).label} figures`)}"><div class="sd-sum-body">${cells.join("")}</div></section>`;
 }
@@ -4285,7 +4316,7 @@ function prdCols(mode, ctx) {
   const growthText = (r) => { const s = prdStatus(r, SX.prd.cmp); return s === "growing" || s === "declining" || s === "nochange" ? pct(r[f.g]) : PRD_STATUS_LABELS[s]; };
   const name = { label: g.label, text: (r) => r.label || (r.key === null || r.key === undefined ? "Unresolved" : String(r.key)), csv: (r) => r.label ?? (r.key === null || r.key === undefined ? "Unresolved" : r.key) };
   const val = { label: "Sales value", num: true, text: (r) => { const c = prdCur(r); return c ? signedMoney(c.sales_value, "Not recorded") : prdNoCur; }, csv: (r) => { const c = prdCur(r); return c ? (hasValue(c.sales_value) ? c.sales_value : "Not recorded") : prdNoCur; } };
-  const contrib = (opt = false) => ({ label: "Contribution", num: true, opt, text: (r) => (prdCur(r) ? contributionText(r.contribution_pct) : prdNoCur), csv: (r) => (prdCur(r) ? (hasValue(r.contribution_pct) ? r.contribution_pct : "Not available") : prdNoCur) });
+  const contrib = (opt = false) => ({ label: "Share of sales", num: true, opt, text: (r) => (prdCur(r) ? contributionText(r.contribution_pct) : prdNoCur), csv: (r) => (prdCur(r) ? (hasValue(r.contribution_pct) ? r.contribution_pct : "Not available") : prdNoCur) });
   const curNum = (k, label, opt, word = "Not recorded") => ({ label, num: true, opt, text: (r) => { const c = prdCur(r); return c ? qty(c[k], word) : prdNoCur; }, csv: (r) => { const c = prdCur(r); return c ? (hasValue(c[k]) ? c[k] : word) : prdNoCur; } });
   const statusCol = { label: "Status", attr: (r) => ` data-prd-status="${prdStatus(r, SX.prd.cmp)}"`, html: (r) => { const k = prdStatus(r, SX.prd.cmp); const d = PRD_STATUS_DIRECTION[k]; return `<span class="prd-st${d ? ` prd-st-${d}` : ""}">${prdDirIcon(k, 14)}<span>${escapeHtml(PRD_STATUS_LABELS[k])}</span></span>`; }, text: (r) => PRD_STATUS_LABELS[prdStatus(r, SX.prd.cmp)], csv: (r) => PRD_STATUS_LABELS[prdStatus(r, SX.prd.cmp)] };
   if (mode === "sales") return [name, val, contrib(), curNum("billed_packages", "Billed packages"), { label: "Average value per package", num: true, text: (r) => (prdCur(r) ? money(r.asp_billed_package, "Not available") : prdNoCur), csv: (r) => (prdCur(r) ? (hasValue(r.asp_billed_package) ? r.asp_billed_package : "Not available") : prdNoCur) },
@@ -4294,28 +4325,28 @@ function prdCols(mode, ctx) {
   if (mode === "growth") return [name, val, { label: f.short, num: true, text: (r) => { const b = measureOf(r, f.m); return b ? signedMoney(b.sales_value, "Not recorded") : "No sales in that period"; }, csv: (r) => { const b = measureOf(r, f.m); return b ? (hasValue(b.sales_value) ? b.sales_value : "Not recorded") : "No sales in that period"; } },
     { label: "Change", num: true, text: (r) => (prdCur(r) && hasValue(r[f.d]) ? signedMoney(r[f.d]) : prdCur(r) ? "Not comparable" : prdNoCur), csv: (r) => (prdCur(r) && hasValue(r[f.d]) ? r[f.d] : prdCur(r) ? "Not comparable" : prdNoCur) },
     { label: "Growth", num: true, text: growthText, csv: growthRaw }, statusCol, contrib(true)];
-  const grpText = (r) => { const k = prdRowGroup(r, SX.prd.cmp); if (k) return PRD_GROUP_CELLS.find((x) => x.key === k).label; const s = prdStatus(r, SX.prd.cmp); return s === "growing" || s === "declining" || s === "nochange" ? "Not grouped (contribution not available)" : PRD_STATUS_LABELS[s]; };
+  const grpText = (r) => { const k = prdRowGroup(r, SX.prd.cmp); if (k) return PRD_GROUP_CELLS.find((x) => x.key === k).label; const s = prdStatus(r, SX.prd.cmp); return s === "growing" || s === "declining" || s === "nochange" ? "Not grouped" : PRD_STATUS_LABELS[s]; };
   const share = { ...contrib(), html: (r) => (prdCur(r) ? prdShareHtml(r.contribution_pct) : escapeHtml(prdNoCur)) };
   const cols = [name, val, share];
-  if (ctx.running) cols.push({ label: "Running total", num: true, html: (r, i) => { const v = ctx.running[i]; return v === null || v === undefined ? "–" : prdShareHtml(v); }, text: (r, i) => (ctx.running[i] === null || ctx.running[i] === undefined ? "–" : `${formatNumberIN(ctx.running[i])}%`), csv: (r, i) => (ctx.running[i] === null || ctx.running[i] === undefined ? "" : ctx.running[i]) });
+  if (ctx.running) cols.push({ label: "Cumulative share", num: true, html: (r, i) => { const v = ctx.running[i]; return v === null || v === undefined ? "–" : prdShareHtml(v); }, text: (r, i) => (ctx.running[i] === null || ctx.running[i] === undefined ? "–" : `${formatNumberIN(ctx.running[i])}%`), csv: (r, i) => (ctx.running[i] === null || ctx.running[i] === undefined ? "" : ctx.running[i]) });
   const growthCol = { label: "Growth", num: true, title: prdPeriodsText(SX.res.pscope.status === "ok" ? SX.res.pscope.data : null), text: growthText, csv: growthRaw, html: (r) => { const s = prdStatus(r, SX.prd.cmp); const dd = PRD_STATUS_DIRECTION[s]; return dd ? `<span class="prd-st prd-st-${dd}">${prdDirIcon(s, 13)}<span>${escapeHtml(growthText(r))}</span></span>` : escapeHtml(growthText(r)); } };
-  const groupCol = { label: "Group", text: grpText, csv: grpText, html: (r) => { const k = prdRowGroup(r, SX.prd.cmp); const ik = k ? (Number(r[f.g]) === 0 ? "nochange" : PRD_GROUP_ICON[k]) : ""; return k ? `<span class="prd-st prd-grp prd-st-${PRD_STATUS_DIRECTION[ik]}" data-prd-grp="${k}">${prdDirIcon(ik, 13)}<span>${escapeHtml(grpText(r))}</span></span>` : `<span class="prd-grp-none">${escapeHtml(grpText(r))}</span>`; } };
+  const groupCol = { label: "Group", text: grpText, csv: grpText, attr: (r) => { const k = prdRowGroup(r, SX.prd.cmp); return k ? ` data-prd-status="${Number(r[f.g]) === 0 ? "nochange" : PRD_GROUP_ICON[k]}"` : ""; }, html: (r) => { const k = prdRowGroup(r, SX.prd.cmp); const ik = k ? (Number(r[f.g]) === 0 ? "nochange" : PRD_GROUP_ICON[k]) : ""; return k ? `<span class="prd-st prd-grp prd-st-${PRD_STATUS_DIRECTION[ik]}" data-prd-grp="${k}">${prdDirIcon(ik, 13)}<span>${escapeHtml(grpText(r))}</span></span>` : `<span class="prd-grp-none">${escapeHtml(grpText(r))}</span>`; } };
   cols.push(growthCol, groupCol);
   return cols;
 }
 const prdRunning = () => {
-  if (SX.prd.mode !== "portfolio" || SX.prd.sort !== "value_desc" || SX.prd.search) return null;
+  if (SX.prd.mode !== "portfolio" || SX.prd.sort !== "value_desc" || SX.prd.search || prdFilterActive()) return null;
   const r = SX.res.prow;
   return r.status === "ok" && Array.isArray(r.data?.rows) ? prdRunningTotals(r.data.rows) : null;
 };
 // Rows for the register: server pages (value orders) or the complete set sorted in the browser (every other order).
 function prdRegisterRows() {
-  const client = prdClientSort();
+  const client = prdClientRows();
   const res = client ? SX.res.prowc : SX.res.prow;
   if (res.status !== "ok") return { res, rows: null };
   if (client) {
     if (!isCompleteSet(res.data)) return { res, rows: null, incomplete: setNotComplete(res.data) };
-    const sorted = prdSortComplete(res.data.rows, SX.prd.sort, SX.prd.cmp);
+    const sorted = prdViewRows(res.data.rows);
     return { res, rows: sorted.slice(0, SX.prd.shown), all: sorted.length, client: true };
   }
   return { res, rows: res.data.rows, all: res.data.total, client: false };
@@ -4323,12 +4354,12 @@ function prdRegisterRows() {
 function prdRegHtml() {
   const g = prdGroup();
   const rr = prdRegisterRows();
-  const slot = prdClientSort() ? "prowc" : "prow";
+  const slot = prdClientRows() ? "prowc" : "prow";
   if (rr.incomplete) return `<div class="ei-state ei-state-unavailable" role="status">${escapeHtml(rr.incomplete)}</div>`;
   if (!rr.rows) return sxState(rr.res, g.plural, slot) || "";
   const d = rr.res.data;
   if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available.</div>`;
-  if (!rr.rows.length) return `<div class="ei-state ei-state-unavailable" role="status">${SX.prd.search ? `No ${g.plural} match "${escapeHtml(SX.prd.search)}".` : "The server returned no rows for these filters."}</div>`;
+  if (!rr.rows.length) return `<div class="ei-state ei-state-unavailable" role="status">${SX.prd.search ? `No ${g.plural} match "${escapeHtml(SX.prd.search)}".` : prdFilterActive() ? `No ${g.plural} match the ${SX.prd.mode === "growth" ? "status" : "group"} filter.` : "The server returned no rows for these filters."}</div>`;
   const running = prdRunning();
   const cols = prdCols(SX.prd.mode, { running });
   PRD_ROWS = new Map(rr.rows.filter((r) => r.key !== null && r.key !== undefined).map((r) => [String(r.key), r]));
@@ -4358,7 +4389,7 @@ function prdCountUpdate() {
   const full = prdFull();
   if (full.ok) t += ` ${formatIntegerIN(prdCompleteStats(full.rows, SX.prd.cmp).active)} ${g.plural} have recorded sales this period.`;
   if (SX.prd.mode !== "sales") t += ` The list can include ${g.plural} that sold only in the compared period.`;
-  if (SX.prd.mode === "portfolio" && !prdRunning()) t += " Running total is shown for the highest-value order without a search.";
+  if (SX.prd.mode === "portfolio" && !prdRunning()) t += " Cumulative share is shown for the highest-value order without a search.";
   el.title = t;
 }
 // ---- supporting panels ---------------------------------------------------------------------------------------------------------------
@@ -4395,7 +4426,7 @@ function prdSideHtml() {
     const cell = (k, up) => `<td class="prd-mx-c prd-mx-${k}" data-prd-grp="${k}"><span class="prd-mx-n prd-st-${up ? "up" : "down"}">${prdDirIcon(up ? "growing" : "declining", 15)}<b>${formatIntegerIN(q.cells[k].length)}</b></span><small>${escapeHtml(g.plural)}</small></td>`;
     const ex = q.excluded;
     const exRows = [["Unresolved (no group key)", ex.unresolved], ["No sales this period (compared period only)", ex.noCurrent], ["No comparable growth (no positive earlier value, or value not recorded)", ex.noGrowth], ["No valid contribution", ex.noContribution]];
-    quad = `<table class="prd-mx" aria-label="Growth against share, counts of ${escapeHtml(g.plural)}"><thead><tr><td></td><th scope="col">Larger share<small>≥ 2% of sales</small></th><th scope="col">Smaller share<small>&lt; 2% of sales</small></th></tr></thead>
+    quad = `<table class="prd-mx" aria-label="Growth against share, counts of ${escapeHtml(g.plural)}"><thead><tr><td></td><th scope="col">Core<small>≥ 2% of sales</small></th><th scope="col">Small<small>&lt; 2% of sales</small></th></tr></thead>
       <tbody><tr><th scope="row">Growing or steady<small>growth ≥ 0%</small></th>${cell("lead", true)}${cell("emerging", true)}</tr>
       <tr><th scope="row">Declining<small>growth &lt; 0%</small></th>${cell("slow", false)}${cell("watch", false)}</tr></tbody></table>
       <p class="ei-note prd-mx-basis"><b>${formatIntegerIN(q.placed)}</b> of ${formatIntegerIN(q.total)} ${escapeHtml(g.plural)} placed. Each row is counted once; the rest are not placed:</p>
@@ -4481,7 +4512,7 @@ async function prdStep() {
   if (!live()) return;
   if (need("pscope")) await sxFetch("pscope");
   if (!live() || PRD_DIRTY) return;
-  const regSlot = prdClientSort() ? "prowc" : "prow";
+  const regSlot = prdClientRows() ? "prowc" : "prow";
   if (need(regSlot)) await sxFetch(regSlot);
   if (!live() || PRD_DIRTY) return;
   const mode = SX.prd.mode;
@@ -4502,6 +4533,7 @@ function prdSetMode(mode) {
   SX.prd.mode = mode;
   if (!prdSortsFor(mode).some((s) => s.value === SX.prd.sort)) { SX.prd.sort = "value_desc"; SX.res.prow = idleRes(); SX.res.prowc = idleRes(); beginRequest(SX_KEYS.prow); SX.more.prow = idleMore(); }
   SX.prd.shown = SX.prd.size;
+  renderSalesFilters();
   renderSalesToolExtra();
   renderSalesScope();
   const host = $("salesView");
@@ -4524,10 +4556,16 @@ function prdScopeChanged({ keepPin = false } = {}) {
   renderPrd("all");
   prdEnsure();
 }
+function prdFilterChanged() {
+  prdRegTop();
+  SX.prd.shown = SX.prd.size;
+  SX.res.prow = idleRes(); SX.res.prowc = idleRes(); beginRequest(SX_KEYS.prow); beginRequest(SX_KEYS.prowc); SX.more.prow = idleMore();
+  renderSalesFilters(); renderSalesScope(); renderPrd("all"); prdEnsure();
+}
 function prdSortChanged() {
   prdRegTop();
   SX.prd.shown = SX.prd.size;
-  if (prdClientSort()) { SX.res.prowc = idleRes(); beginRequest(SX_KEYS.prowc); } else { SX.res.prow = idleRes(); beginRequest(SX_KEYS.prow); SX.more.prow = idleMore(); }
+  if (prdClientRows()) { SX.res.prowc = idleRes(); beginRequest(SX_KEYS.prowc); } else { SX.res.prow = idleRes(); beginRequest(SX_KEYS.prow); SX.more.prow = idleMore(); }
   renderPrd("all");
   prdEnsure();
 }
@@ -4927,7 +4965,7 @@ const terrCols = (group) => {
     { label: (TERRITORY_GROUPS.find((g) => g.value === group) || {}).label || "Group", get: (r) => r.label ?? (r.key === null ? "Unresolved" : r.key) }, { label: "Key", get: (r) => (r.key === null || r.key === undefined ? "(unresolved)" : r.key) },
     { label: "Sales value (signed)", get: m("current", "sales_value") }, { label: "Absolute sales value", get: m("current", "absolute_sales_value") }, { label: "Actual packages", get: m("current", "actual_packages") },
     { label: "Billed packages", get: m("current", "billed_packages") }, { label: "Purchasing customers", get: m("current", "purchasing_customers") }, { label: "Mapped customers", get: m("current", "mapped_customers") },
-    { label: "Contribution %", get: (r) => (hasValue(r.contribution_pct) ? r.contribution_pct : "Not available") },
+    { label: "Share of sales %", get: (r) => (hasValue(r.contribution_pct) ? r.contribution_pct : "Not available") },
     { label: "Preceding sales value", get: m("preceding", "sales_value") }, { label: "Change vs preceding", get: (r) => (hasValue(r.preceding_delta) ? r.preceding_delta : "Not available") }, { label: "Growth vs preceding %", get: (r) => (hasValue(r.preceding_growth_pct) ? r.preceding_growth_pct : "Not available") },
     { label: "Year-ago sales value", get: m("year_ago", "sales_value") }, { label: "Change vs year ago", get: (r) => (hasValue(r.year_ago_delta) ? r.year_ago_delta : "Not available") }, { label: "Growth vs year ago %", get: (r) => (hasValue(r.year_ago_growth_pct) ? r.year_ago_growth_pct : "Not available") },
     { label: "ASP per actual package", get: (r) => (hasValue(r.asp_actual_package) ? r.asp_actual_package : "Not available") }, { label: "ASP per billed package", get: (r) => (hasValue(r.asp_billed_package) ? r.asp_billed_package : "Not available") },
@@ -4960,6 +4998,7 @@ async function exportSalesComplete(kind) {
     if (!data || !rows) { say("The server returned an unexpected response, so nothing was exported."); return; }
     if (kind === "prd" && data.export_scope !== "LIMIT_EXCEEDED" && !isCompleteSet(data)) { say("The server did not return the complete matching set, so nothing was exported."); return; }
     if (data.export_scope === "LIMIT_EXCEEDED") { say(`More than ${formatIntegerIN(EXPORT_CAP)} rows match, so no file was produced. Narrow the filters or search and export again.`); return; }
+    if (kind === "terr" && SX.terr.fTrend) { if (!isCompleteSet(data)) { say("The server did not return the complete matching set, so nothing was exported."); return; } rows.splice(0, rows.length, ...rows.filter((r) => prdStatus(r, SX.terr.cmp) === SX.terr.fTrend)); }
     if (!rows.length) { say("Nothing matches the current scope, so no file was produced."); return; }
     const filters = exportFilterLines(kind);
     const total = hasValue(data.total) ? Number(data.total) : rows.length;
@@ -4985,8 +5024,8 @@ async function exportSalesComplete(kind) {
       const mode = SX.prd.mode;
       const f = prdCmpField(SX.prd.cmp);
       const cur = periodOf(data, "CURRENT"), pre = periodOf(data, "PRECEDING"), ya = periodOf(data, "YEAR_AGO");
-      if (prdClientSort()) rows.splice(0, rows.length, ...prdSortComplete(rows, SX.prd.sort, SX.prd.cmp));
-      const running = mode === "portfolio" && SX.prd.sort === "value_desc" && !SX.prd.search ? prdRunningTotals(rows) : null;
+      rows.splice(0, rows.length, ...prdViewRows(rows));
+      const running = mode === "portfolio" && SX.prd.sort === "value_desc" && !SX.prd.search && !prdFilterActive() ? prdRunningTotals(rows) : null;
       const idx = new Map(rows.map((r, i) => [r, i]));
       cols = [{ label: "Key", get: (r) => (r.key === null || r.key === undefined ? "(unresolved)" : r.key) }, ...prdCols(mode, { running }).map((c) => ({ label: c.label, get: (r) => c.csv(r, idx.get(r)) }))];
       title = `sales ${prdGroup().plural} (${mode})`; file = `products-${mode}`; anchor = data.anchor || SX.anchor || "";
@@ -5036,8 +5075,11 @@ function clearSalesFilter(key) {
   if (key === "all") {
     Object.assign(SX, { region: "", godown: "", activeOnly: false, notice: "", hier: emptyHierarchy() }); // the as-of date is scope, not a filter: it survives a reset
     SX.hist.product = ""; SX.hist.sku = ""; SX.prd.product = ""; SX.prd.productName = "";
+    SX.prd.fStatus = ""; SX.prd.fGroup = ""; SX.terr.fTrend = "";
     SX.terr.assigned = emptyAssigned(); SX.exc.eligibility = ""; SX.exc.activity = "";
   } else if (key === "prd-product") { SX.prd.product = ""; SX.prd.productName = ""; SX.prd.group = "product"; }
+  else if (key === "terr:trend") { SX.terr.fTrend = ""; renderSalesFilters(); renderSalesScope(); return void sxFetch("terr"); }
+  else if (key === "prd:status" || key === "prd:group") { if (key === "prd:status") SX.prd.fStatus = ""; else SX.prd.fGroup = ""; return void prdFilterChanged(); }
   else if (key === "anchor") SX.anchor = "";
   else if (key === "region") SX.region = "";
   else if (key === "godown") SX.godown = "";
@@ -5085,6 +5127,8 @@ function handleSalesChange(ev) {
   else if (id === "salesSumPDim" || id === "salesSumTDim") { const p = id === "salesSumPDim"; const v = ev.target.value; if (!(p ? SD_PDIMS : SD_TDIMS).some((d) => d[0] === v)) return; if (p) SX.sum.pdim = v; else SX.sum.tdim = v; const x = p ? "lb" : "lt"; SX.res[x] = idleRes(); beginRequest(SX_KEYS[x]); return void sxEnsureView(); }
   else if (id === "salesAttrPeriod") { SX.health.period = ev.target.value; SX.res.attr = idleRes(); beginRequest(SX_KEYS.attr); return void sxEnsureView(); }
   else if (/^salesPrd(Period|Cmp|Group)$/.test(id || "")) return void prdChange(ev);
+  else if (id === "terrFTrend") { SX.terr.fTrend = ev.target.value; renderSalesFilters(); renderSalesScope(); return void sxFetch("terr"); }
+  else if (id === "prdFStatus" || id === "prdFGroup") { if (id === "prdFStatus") SX.prd.fStatus = ev.target.value; else SX.prd.fGroup = ev.target.value; return void prdFilterChanged(); }
   else if (id === "salesTerrGroup") { SX.terr.group = ev.target.value; return void sxFetch("terr"); }
   else if (id === "salesTerrPeriod") { SX.terr.period = ev.target.value; renderSalesScope(); renderSalesViewShell(); return void sxFetch("terr"); }
   else if (id === "salesTerrFrom" || id === "salesTerrTo") { SX.terr[id === "salesTerrFrom" ? "from" : "to"] = ev.target.value; return void sxFetch("terr"); }
@@ -6045,7 +6089,7 @@ function wireEvents() {
     else if (next !== ACTIVE_TAB) renderDetailTabs();
   });
   tabPanel?.addEventListener("change", (ev) => {
-    if (ACTIVE_TAB === "sales" && /^sales(Anchor|Region|Godown|Active|FacMonths|Hier-(category|subcategory|group|subgroup)|Assigned-[a-z_]+|ExcElig|ExcAct|SumPeriod|SumPDim|SumTDim|AttrPeriod|Hist(Dim|Months|Layout)|Terr(Group|Period|From|To|Cmp)|Prd(Period|Cmp|Group)|Lb(Dim|Metric|Dir|N|Period|Cmp)|Pa(Group|Period|Metric|N|Cmp|Growth|Share)|Rv(Pct|Min))$/.test(ev.target?.id || "")) {
+    if (ACTIVE_TAB === "sales" && /^(prdFStatus|prdFGroup|terrFTrend)$|^sales(Anchor|Region|Godown|Active|FacMonths|Hier-(category|subcategory|group|subgroup)|Assigned-[a-z_]+|ExcElig|ExcAct|SumPeriod|SumPDim|SumTDim|AttrPeriod|Hist(Dim|Months|Layout)|Terr(Group|Period|From|To|Cmp)|Prd(Period|Cmp|Group)|Lb(Dim|Metric|Dir|N|Period|Cmp)|Pa(Group|Period|Metric|N|Cmp|Growth|Share)|Rv(Pct|Min))$/.test(ev.target?.id || "")) {
       handleSalesChange(ev);
       return;
     }
