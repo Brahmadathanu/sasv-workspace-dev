@@ -3479,8 +3479,14 @@
   </body>
   <script>
     if ("serviceWorker" in navigator) {
+      // Hosting-aware: Electron's loopback server serves the repo root (pages live
+      // under /public/, SW at /public/sw.js); Netlify publishes public/ as the site
+      // root (SW at /sw.js, scope /) like the Utilities Hub.
+      var swUnderPublic = location.pathname.indexOf("/public/") === 0;
       navigator.serviceWorker
-        .register("/public/sw.js", { scope: "/public/" })
+        .register(swUnderPublic ? "/public/sw.js" : "/sw.js", {
+          scope: swUnderPublic ? "/public/" : "/",
+        })
         .catch(console.error);
     }
   </script>
