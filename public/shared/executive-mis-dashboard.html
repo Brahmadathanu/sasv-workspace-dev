@@ -3271,6 +3271,42 @@
       .sx-ctl-latest:focus-visible { outline: 2px solid var(--mis-accent); outline-offset: 1px; }
       .ei-field-note { margin: 6px 0 0; color: var(--mis-text-secondary); font-size: var(--ei-fs-xs); }
       @media (min-width: 641px) { #salesFilterFields { width: min(680px, calc(100vw - 150px)); } }
+
+      /* ---- R8 Products Growth refinement: direction marks, KPI anatomy, genuine full-page dialogs ---- */
+      .prd { --prd-up: var(--sasv-success, var(--mis-info)); --prd-down: var(--mis-danger); --prd-flat: var(--mis-muted); }
+      .prd-st { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+      .prd-st-up { color: var(--prd-up, var(--sasv-success, var(--mis-info))); }
+      .prd-st-down { color: var(--prd-down, var(--mis-danger)); }
+      .prd-st:not(.prd-st-up, .prd-st-down) .prd-dir, .prd-st .prd-dir-flat { color: var(--mis-text-secondary); }
+      .prd-st > span, .prd-st-up > span, .prd-st-down > span { color: var(--mis-text); }
+      .prd-dir { flex: none; }
+      .prd-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+      .ei-rc-status.prd-st-up, .ei-rc-status.prd-st-down { display: inline-flex; align-items: center; gap: 4px; color: var(--mis-text); }
+      .ei-rc-status .prd-dir { margin-inline-end: 4px; }
+      .ei-rc-status.prd-st-up .prd-dir { color: var(--sasv-success, var(--mis-info)); }
+      .ei-rc-status.prd-st-down .prd-dir { color: var(--mis-danger); }
+      .prd-kpis .sd-stat-v:has(.prd-kname) { flex: 1 1 100%; min-width: 0; max-width: 100%; }
+      .prd-kname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; box-sizing: border-box; max-width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--ei-fs-sm); font-weight: var(--sasv-fw-semibold); line-height: 1.3; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+      .prd-kname.is-open { display: block; overflow: visible; }
+      .prd-kname:focus-visible { outline: 2px solid var(--mis-focus-ring); outline-offset: 2px; border-radius: var(--sasv-radius-sm, 6px); }
+      .prd-kdelta { font-weight: var(--sasv-fw-semibold); font-variant-numeric: tabular-nums; }
+      .prd-kdir { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 12px; }
+      .prd-kdir:last-child { margin-inline-end: 0; }
+      .prd-kpis .sd-stat-v:has(.prd-kdir) { flex: 0 1 auto; }
+      .prd-stcounts { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 0; }
+      .prd-stcounts li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--mis-divider); font-size: var(--ei-fs-sm); }
+      .prd-stcounts b { font-weight: var(--sasv-fw-semibold); font-variant-numeric: tabular-nums; }
+      .prd-cmp .prd-cmp-r { display: block; color: var(--mis-muted); font-size: var(--ei-fs-2xs); }
+      .prd-cmp.is-selected { border-color: var(--mis-accent-soft-border); }
+      .prd-cmp small.prd-st { white-space: normal; align-items: flex-start; }
+      @media (max-width: 640px) {
+        .ei-rec-overlay { padding: 0; align-items: stretch; justify-content: stretch; }
+        .ei-rec-dialog.prd-dlg, .ei-rec-dialog.prd-dlg.is-wide { width: 100%; max-width: none; height: 100%; max-height: none; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
+        @supports (height: 100dvh) { .ei-rec-overlay { height: 100dvh; bottom: auto; } }
+        .prd-dlg .ei-rec-head { flex: none; padding-top: max(12px, env(safe-area-inset-top)); padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
+        .prd-dlg .ei-rec-body, .prd-dlg .prd-modal-host { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+        .prd-dlg .ei-rec-body[hidden], .prd-dlg .prd-modal-host[hidden] { display: none; }
+      }
     </style>
   </head>
   <body>
@@ -3405,6 +3441,6 @@
       </div>
     </div>
 
-    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-2"></script>
+    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-3"></script>
   </body>
 </html>
