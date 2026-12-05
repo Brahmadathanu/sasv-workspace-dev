@@ -235,7 +235,7 @@ test("products Growth: growth sort is client-side on the complete set only; zero
   await page.click('[data-prd-mode="growth"]');
   await page.waitForFunction(() => /Largest gain/.test(document.querySelector("#prdKpis")?.textContent || "") && /Alpha/.test(document.querySelector("#prdKpis")?.textContent || ""));
   const kpi = (await page.textContent("#prdKpis")).replace(/\s+/g, " ");
-  assert.match(kpi, /growing · declining\s*1 · 1/i, "Bravo (0%) is not counted as growing");
+  assert.match(kpi, /growing · declining\s*Growing 1\s*Declining 1/i, "Bravo (0%) is not counted as growing");
   assert.match(kpi, /No change 1 · Not comparable 0 · No sales this period 1/, "Unresolved is excluded; comparison-only is its own state");
   const rows = await page.$$eval("#prdReg tbody tr", (e) => e.map((r) => [...r.cells].map((c) => c.innerText.replace(/\s+/g, " ").trim())));
   const delta = rows.find((r) => r[0].startsWith("Delta"));

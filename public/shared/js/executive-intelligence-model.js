@@ -1274,12 +1274,15 @@ export const PRD_SORTS = Object.freeze([
   { value: "name", label: "Name", complete: true },
   { value: "gain_desc", label: "Largest gain", complete: true, growth: true }, { value: "gain_asc", label: "Largest decline", complete: true, growth: true },
   { value: "growth_desc", label: "Highest growth %", complete: true, growth: true },
+  { value: "growth_asc", label: "Lowest growth %", complete: true, growth: true },
 ]);
 export const prdSortsFor = (mode) => PRD_SORTS.filter((s) => mode === "growth" || !s.growth);
 export const prdSortNeedsComplete = (sort) => !!PRD_SORTS.find((s) => s.value === sort)?.complete;
 export const prdSortServer = (sort) => (sort === "value_asc" ? "value_asc" : "value_desc");
 export const prdCmpField = (cmp) => (cmp === "preceding" ? { m: "preceding", g: "preceding_growth_pct", d: "preceding_delta", name: "the previous period", short: "Previous period" } : { m: "year_ago", g: "year_ago_growth_pct", d: "year_ago_delta", name: "last year", short: "Last year" });
 export const PRD_STATUS_LABELS = Object.freeze({ growing: "Growing", declining: "Declining", nochange: "No change", notcomparable: "Not comparable", comparison_only: "No sales this period", unavailable: "Not recorded" });
+// Direction is drawn only for rows with a comparable growth figure; every other status has no direction (never inferred from a delta alone).
+export const PRD_STATUS_DIRECTION = Object.freeze({ growing: "up", declining: "down", nochange: "flat" });
 const curOf = (r) => (r && r.current && typeof r.current === "object" ? r.current : null);
 // One row's growth status. Comparison-only groups (no current observation) are never read as zero sales.
 export function prdStatus(row, cmp) {
@@ -1293,23 +1296,30 @@ export function prdStatus(row, cmp) {
   return g > 0 ? "growing" : g < 0 ? "declining" : "nochange";
 }
 const isResolved = (r) => r && r.key !== null && r.key !== undefined;
+// Monetary ranking over the complete set (one rule for the Largest gain KPI and the Insights lists): resolved rows with a recorded current value and a
+// finite server delta, never comparison-only rows. Growth % does not matter here. Largest change first; ties by label then key, so the order is stable.
+export function prdRankings(rows, cmp) {
+  const f = prdCmpField(cmp);
+  const ok = (Array.isArray(rows) ? rows : []).filter((r) => isResolved(r) && prdStatus(r, cmp) !== "comparison_only" && hasValue(r[f.d]) && Number.isFinite(Number(r[f.d])));
+  const tie = (a, b) => cmpText(rowText(a), rowText(b)) || cmpText(rowKey(a), rowKey(b));
+  return {
+    gains: ok.filter((r) => Number(r[f.d]) > 0).sort((a, b) => Number(b[f.d]) - Number(a[f.d]) || tie(a, b)),
+    declines: ok.filter((r) => Number(r[f.d]) < 0).sort((a, b) => Number(a[f.d]) - Number(b[f.d]) || tie(a, b)),
+  };
+}
 // Counts and extremes over the COMPLETE filtered set (caller verifies isCompleteSet). Unresolved rows are counted apart, never ranked.
 export function prdCompleteStats(rows, cmp, { growthPct = QUADRANT_DEFAULTS.growthPct, sharePct = QUADRANT_DEFAULTS.sharePct } = {}) {
   const f = prdCmpField(cmp);
   const st = { growing: 0, declining: 0, nochange: 0, notcomparable: 0, comparison_only: 0, unavailable: 0 };
-  let active = 0, unresolved = 0, gain = null, decline = null;
+  let active = 0, unresolved = 0;
   for (const r of Array.isArray(rows) ? rows : []) {
     if (!isResolved(r)) { unresolved++; continue; }
     const s = prdStatus(r, cmp);
     st[s]++;
     if (curOf(r)) active++;
-    const d = hasValue(r[f.d]) ? Number(r[f.d]) : null;
-    if (s !== "comparison_only" && d !== null) {
-      if (d > 0 && (!gain || d > Number(gain[f.d]))) gain = r;
-      if (d < 0 && (!decline || d < Number(decline[f.d]))) decline = r;
-    }
   }
-  return { statuses: st, active, unresolved, gain, decline, quad: quadrantModel(Array.isArray(rows) ? rows : [], { basis: cmp, growthPct, sharePct }), total: Array.isArray(rows) ? rows.length : 0 };
+  const { gains, declines } = prdRankings(rows, cmp);
+  return { statuses: st, active, unresolved, gain: gains[0] || null, decline: declines[0] || null, gains, declines, quad: quadrantModel(Array.isArray(rows) ? rows : [], { basis: cmp, growthPct, sharePct }), total: Array.isArray(rows) ? rows.length : 0 };
 }
 export const PRD_GROUP_CELLS = Object.freeze([
   { key: "lead", label: "Larger share, growing or steady" }, { key: "slow", label: "Larger share, declining" },
@@ -1347,9 +1357,9 @@ export function prdRunningTotals(rows) {
 // Client order over the complete set, for the orders the server cannot sort. Missing values last; unresolved always last; ties by label then key.
 export function prdSortComplete(rows, sort, cmp) {
   const f = prdCmpField(cmp);
-  const val = { name: (r) => rowText(r), gain_desc: (r) => (curOf(r) && hasValue(r[f.d]) ? Number(r[f.d]) : null), gain_asc: (r) => (curOf(r) && hasValue(r[f.d]) ? Number(r[f.d]) : null), growth_desc: (r) => (curOf(r) && hasValue(r[f.g]) ? Number(r[f.g]) : null) }[sort];
+  const val = { name: (r) => rowText(r), gain_desc: (r) => (curOf(r) && hasValue(r[f.d]) ? Number(r[f.d]) : null), gain_asc: (r) => (curOf(r) && hasValue(r[f.d]) ? Number(r[f.d]) : null), growth_desc: (r) => (curOf(r) && hasValue(r[f.g]) ? Number(r[f.g]) : null), growth_asc: (r) => (curOf(r) && hasValue(r[f.g]) ? Number(r[f.g]) : null) }[sort];
   if (!val) return Array.isArray(rows) ? rows.slice() : [];
-  const dir = sort === "gain_asc" || sort === "name" ? 1 : -1;
+  const dir = sort === "gain_asc" || sort === "growth_asc" || sort === "name" ? 1 : -1;
   return (Array.isArray(rows) ? rows.slice() : []).sort((a, b) => {
     const ua = !isResolved(a), ub = !isResolved(b);
     if (ua !== ub) return ua ? 1 : -1;

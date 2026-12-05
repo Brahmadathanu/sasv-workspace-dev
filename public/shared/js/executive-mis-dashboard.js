@@ -57,10 +57,10 @@ import {
   TERRITORY_GROUPS, TERRITORY_PERIODS, PRODUCT_SORTS, territoryGroupKind, ASSIGNED_KEYS, ASSIGNED_LABELS, emptyAssigned, assignedOptions, reconcileAssigned,
   territoryFilters, territoryArgs, ATTRIBUTION_STATUS_LABELS, ATTRIBUTION_STATUS_ORDER, COVERAGE_PCT_LABELS, RESIDUAL_LABELS, residualState, EXPORT_CAP, exportCompleteScopeLine,
   LB_PERIODS, LB_SIZES, LB_METRICS, lbMetric, isCompleteSet, isLimitExceeded, rankRows, QUADRANT_CELLS, QUADRANT_DEFAULTS, quadrantModel,
-  LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdRowGroup, prdTopShare, prdRunningTotals, prdSortComplete,
+  LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, PRD_STATUS_DIRECTION, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdRowGroup, prdTopShare, prdRunningTotals, prdSortComplete,
   parseThreshold, territoryDrill, REVIEW_DEFAULTS, REVIEW_PERIOD, REVIEW_STATE_LABELS, salesReviewIndicators, reviewSummary, parseSalesParams, trendReview, seasonalityNote, comparisonSeries, niceScale,
   fractionHtml, cellKind, columnAlign, columnSemantic,
-} from "./executive-intelligence-model.js?ei-r8=10";
+} from "./executive-intelligence-model.js?ei-r8=11";
 
 const MODULE_ID = "executive-mis-dashboard";
 const PLAN_WARNING_STATUS =
@@ -901,7 +901,7 @@ function cardHtml(m, i, kycAlert) {
   return `<li class="ei-rc"><button type="button" class="ei-rc-btn" data-rc="${i}" ${kycAlert ? 'aria-haspopup="dialog" aria-label="Open unclassified Debtor KYC"' : `aria-haspopup="dialog" aria-label="${escapeHtml(`Details for ${m.title}`)}"`}>
     <span class="ei-rc-top"><span class="ei-rc-title">${escapeHtml(m.title)}</span>${m.measure ? `<span class="ei-rc-measure"><b>${escapeHtml(m.measure.value)}</b><i>${escapeHtml(m.measure.label)}</i></span>` : ""}</span>
     ${m.sub.length ? `<span class="ei-rc-sub">${escapeHtml(m.sub.join(" · "))}</span>` : ""}
-    ${chips || m.status ? `<span class="ei-rc-meta">${chips}${m.status ? `<span class="ei-rc-status">${escapeHtml(m.status)}</span>` : ""}</span>` : ""}
+    ${chips || m.status ? `<span class="ei-rc-meta">${chips}${m.status ? `<span class="ei-rc-status${m.statusKey && PRD_STATUS_DIRECTION[m.statusKey] ? ` prd-st-${PRD_STATUS_DIRECTION[m.statusKey]}` : ""}">${prdDirIcon(m.statusKey, 12)}${escapeHtml(m.status)}</span>` : ""}</span>` : ""}
     <span class="ei-rc-go" aria-hidden="true">&rsaquo;</span></button></li>`;
 }
 function cardifyTable(t) {
@@ -913,10 +913,11 @@ function cardifyTable(t) {
   const labels = Array.from(head.cells).filter((c, i) => keep[i]).map((c) => c.textContent.trim());
   const rows = Array.from(t.tBodies[0]?.rows || []);
   if (!rows.length || rows.some((r) => r.cells.length !== keep.length)) return; // placeholder rows stay as they are
-  const recs = rows.map((tr) => ({ party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML })) }));
+  const recs = rows.map((tr) => ({ party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML, sk: td.getAttribute("data-prd-status") || "" })) }));
   const models = recs.map((r) => {
     const m = recordCardModel(labels, r.cells.map((c) => c.text), meta);
     const tn = r.cells[labels.indexOf(typeof meta.title === "number" ? labels[meta.title] : meta.title)]?.note;
+    m.statusKey = r.cells.find((c) => c.sk)?.sk || "";
     if (tn) m.sub.push(tn); // e.g. an item's classification stays visible under its name
     return m;
   });
@@ -945,7 +946,7 @@ if (typeof MutationObserver === "function") {
 // A column is classified from the explicit `num` class the renderers already set, otherwise from the content of its cells (`columnAlign`).
 // The fractional part of a figure (the ".50" of "₹1,24,560.50") is wrapped in `.ei-frac` and drawn at 80% of the integer part.
 const EI_TABLES = "table.ei-table, table.finance-table, table.inventory-table, table.fg-table, table.sales-table";
-const EI_FIGURES = ".ei-metric-value, .sd-hero-v, .sd-stat-v:not(:has(.sd-top)), .kpi-value, .prd-cmp b, .prd-li-fig, .sx-lb-fig b";
+const EI_FIGURES = ".ei-metric-value, .sd-hero-v, .sd-stat-v:not(:has(.sd-top, .prd-kname)), .kpi-value, .prd-kdelta, .prd-cmp b, .prd-li-fig, .sx-lb-fig b";
 function eiFractionIn(el) {
   if (!el) return;
   const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement?.closest(".ei-frac, button, script, style") ? NodeFilter.FILTER_REJECT : /\d\.\d/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
@@ -4157,6 +4158,12 @@ const prdAnchor = () => SX.anchor || SX.prd.pin || "";
 const prdBase = (extra) => ({ period: SX.prd.period, anchor: prdAnchor(), filters: prdFilters(), ...extra });
 const prdClientSort = () => prdSortNeedsComplete(SX.prd.sort);
 const prdPeriodLabel = () => (LB_PERIODS.find((x) => x.value === SX.prd.period) || {}).label || "Period";
+// Small inline direction mark (existing 24px stroke icon style). Only growing, declining and unchanged rows get one; the visible status text always accompanies it.
+const PRD_DIR_PATHS = { up: '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>', down: '<line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>', flat: '<line x1="5" y1="12" x2="19" y2="12"/>' };
+function prdDirIcon(statusKey, size = 14) {
+  const d = PRD_STATUS_DIRECTION[statusKey];
+  return d ? `<svg class="sasv-icon prd-dir prd-dir-${d}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${PRD_DIR_PATHS[d]}</svg>` : "";
+}
 const PRD_INFO = {
   scope: { note: "Every figure, row and export on this page follows the as-of date, period, comparison and filters shown above.", detail: "Month to date starts on the 1st of the as-of month; the as-of date is the latest mapped sales day unless chosen. Selling region and godown are where the sale was made, not the customer's assigned region. Search narrows the register only." },
   salesValue: { note: "Billed sales after returns, for the period and filters shown. Returns reduce it.", detail: "Signed billed amount (sales_value). A missing source amount is shown as Not recorded, never as zero." },
@@ -4216,10 +4223,15 @@ function prdKpisHtml() {
     const full = prdFull();
     const st = full.ok ? prdCompleteStats(full.rows, SX.prd.cmp) : null;
     const wait2 = full.ok ? null : prdFullWait();
+    const cmpP = periodOf(d, f.m === "year_ago" ? "YEAR_AGO" : "PRECEDING");
+    const chg = { note: PRD_INFO.change.note, detail: `${PRD_INFO.change.detail} Current period: ${periodSpan(cur)}. Compared period: ${periodSpan(cmpP)}.` };
+    const cnt = (k) => formatIntegerIN(st.statuses[k]);
+    const extra = st ? [st.statuses.unavailable ? `Not recorded ${cnt("unavailable")}` : "", st.unresolved ? `Unresolved ${formatIntegerIN(st.unresolved)}` : ""].filter(Boolean) : [];
+    const gainName = st && st.gain ? st.gain.label || String(st.gain.key) : "";
     cells.push(salesValue,
-      prdKpi(`Change vs ${f.short.toLowerCase()}`, row && hasValue(row[f.d]) ? money_(row[f.d]) : "Not comparable", row && hasValue(row[f.g]) ? `${escapeHtml(pct(row[f.g]))} · against ${escapeHtml(periodSpan(periodOf(d, f.m === "year_ago" ? "YEAR_AGO" : "PRECEDING")))}` : "Growth not available (no positive earlier value)", PRD_INFO.change),
-      prdKpi(`${g.plural[0].toUpperCase()}${g.plural.slice(1)} growing · declining`, st ? `${formatIntegerIN(st.statuses.growing)} · ${formatIntegerIN(st.statuses.declining)}` : wait2, st ? `No change ${formatIntegerIN(st.statuses.nochange)} · Not comparable ${formatIntegerIN(st.statuses.notcomparable)} · No sales this period ${formatIntegerIN(st.statuses.comparison_only)}` : "", PRD_INFO.growCount),
-      prdKpi("Largest gain", st ? (st.gain ? escapeHtml(st.gain.label || String(st.gain.key)) : "None") : wait2, st && st.gain ? `${escapeHtml(signedMoney(st.gain[f.d]))} against ${escapeHtml(f.name)}` : "", PRD_INFO.gain));
+      prdKpi(`Change vs ${f.short.toLowerCase()}`, row && hasValue(row[f.d]) ? money_(row[f.d]) : "Not comparable", row && hasValue(row[f.g]) ? `${escapeHtml(pct(row[f.g]))} · against ${escapeHtml(periodSpan(periodOf(d, f.m === "year_ago" ? "YEAR_AGO" : "PRECEDING")))}` : "Growth not available (no positive earlier value)", chg),
+      prdKpi(`${g.plural[0].toUpperCase()}${g.plural.slice(1)} growing · declining`, st ? `<span class="prd-kdir prd-st-up">${prdDirIcon("growing", 16)}<span class="prd-sr">Growing </span>${cnt("growing")}</span><span class="prd-kdir prd-st-down">${prdDirIcon("declining", 16)}<span class="prd-sr">Declining </span>${cnt("declining")}</span>` : wait2, st ? [`No change ${cnt("nochange")}`, `Not comparable ${cnt("notcomparable")}`, `No sales this period ${cnt("comparison_only")}`, ...extra].map(escapeHtml).join(" · ") : "", PRD_INFO.growCount),
+      prdKpi("Largest gain", st ? (st.gain ? `<button type="button" class="prd-kname" aria-expanded="false" title="${escapeHtml(gainName)}" aria-label="${escapeHtml(`${gainName}. Show the full name`)}">${escapeHtml(gainName)}</button>` : "None") : wait2, st && st.gain ? `<span class="prd-kdelta prd-st-up">+${escapeHtml(signedMoney(st.gain[f.d]).replace(/^\+/, ""))}</span> change against ${escapeHtml(f.name)}` : "", PRD_INFO.gain));
   } else {
     const t = SX.res.ptop;
     const top = t.status === "ok" ? prdTopShare(t.data.rows, 5) : null;
@@ -4247,7 +4259,7 @@ function prdCols(mode, ctx) {
   const val = { label: "Sales value", num: true, text: (r) => { const c = prdCur(r); return c ? signedMoney(c.sales_value, "Not recorded") : prdNoCur; }, csv: (r) => { const c = prdCur(r); return c ? (hasValue(c.sales_value) ? c.sales_value : "Not recorded") : prdNoCur; } };
   const contrib = (opt = false) => ({ label: "Contribution", num: true, opt, text: (r) => (prdCur(r) ? contributionText(r.contribution_pct) : prdNoCur), csv: (r) => (prdCur(r) ? (hasValue(r.contribution_pct) ? r.contribution_pct : "Not available") : prdNoCur) });
   const curNum = (k, label, opt, word = "Not recorded") => ({ label, num: true, opt, text: (r) => { const c = prdCur(r); return c ? qty(c[k], word) : prdNoCur; }, csv: (r) => { const c = prdCur(r); return c ? (hasValue(c[k]) ? c[k] : word) : prdNoCur; } });
-  const statusCol = { label: "Status", text: (r) => PRD_STATUS_LABELS[prdStatus(r, SX.prd.cmp)], csv: (r) => PRD_STATUS_LABELS[prdStatus(r, SX.prd.cmp)] };
+  const statusCol = { label: "Status", attr: (r) => ` data-prd-status="${prdStatus(r, SX.prd.cmp)}"`, html: (r) => { const k = prdStatus(r, SX.prd.cmp); const d = PRD_STATUS_DIRECTION[k]; return `<span class="prd-st${d ? ` prd-st-${d}` : ""}">${prdDirIcon(k, 14)}<span>${escapeHtml(PRD_STATUS_LABELS[k])}</span></span>`; }, text: (r) => PRD_STATUS_LABELS[prdStatus(r, SX.prd.cmp)], csv: (r) => PRD_STATUS_LABELS[prdStatus(r, SX.prd.cmp)] };
   if (mode === "sales") return [name, val, contrib(), curNum("billed_packages", "Billed packages"), { label: "Average value per package", num: true, text: (r) => (prdCur(r) ? money(r.asp_billed_package, "Not available") : prdNoCur), csv: (r) => (prdCur(r) ? (hasValue(r.asp_billed_package) ? r.asp_billed_package : "Not available") : prdNoCur) },
     curNum("actual_packages", "Actual packages", true), { label: "Mapped purchasing customers", num: true, opt: true, text: (r) => { const c = prdCur(r); return c ? (hasValue(c.purchasing_customers) ? formatIntegerIN(c.purchasing_customers) : "Not recorded") : prdNoCur; }, csv: (r) => { const c = prdCur(r); return c ? (hasValue(c.purchasing_customers) ? c.purchasing_customers : "Not recorded") : prdNoCur; } },
     { label: "Absolute sales value", num: true, opt: true, text: (r) => { const c = prdCur(r); return c ? signedMoney(c.absolute_sales_value, "Not recorded") : prdNoCur; }, csv: (r) => { const c = prdCur(r); return c ? (hasValue(c.absolute_sales_value) ? c.absolute_sales_value : "Not recorded") : prdNoCur; } }, curNum("observed_days", "Observed days", true)];
@@ -4295,7 +4307,7 @@ function prdRegHtml() {
     const acts = resolved ? `<div class="prd-act" data-card-skip>${SX.prd.group === "product" ? `<button type="button" class="sx-detail-btn" data-prd-skus="${escapeHtml(String(r.key))}">View SKUs</button>` : ""}<button type="button" class="sx-detail-btn" data-prd-terr="${escapeHtml(String(r.key))}">Territory</button></div>` : "";
     const tds = cols.map((c, k) => {
       if (k === 0) return `<td>${territoryRowName(r)}${acts}</td>`;
-      return `<td class="${[c.num ? "num" : "", c.opt ? "ei-opt" : ""].filter(Boolean).join(" ")}">${escapeHtml(c.text(r, i))}</td>`;
+      return `<td class="${[c.num ? "num" : "", c.opt ? "ei-opt" : ""].filter(Boolean).join(" ")}"${c.attr ? c.attr(r) : ""}>${c.html ? c.html(r, i) : escapeHtml(c.text(r, i))}</td>`;
     }).join("");
     return `<tr${resolved ? ` class="prd-row" data-prd-row="${escapeHtml(String(r.key))}" data-prd-i="${i}" tabindex="0" aria-haspopup="dialog"` : ""}>${tds}</tr>`;
   }).join("");
@@ -4336,11 +4348,13 @@ function prdSideHtml() {
   const full = prdFull();
   const fullWait = prdFullWait();
   if (mode === "growth") {
-    const rows = full.ok ? full.rows.filter((r) => r.key !== null && r.key !== undefined && prdCur(r) && hasValue(r[f.d]) && prdStatus(r, SX.prd.cmp) !== "comparison_only") : [];
-    const up = rows.filter((r) => Number(r[f.d]) > 0).sort((a, b) => Number(b[f.d]) - Number(a[f.d])).slice(0, 4);
-    const dn = rows.filter((r) => Number(r[f.d]) < 0).sort((a, b) => Number(a[f.d]) - Number(b[f.d])).slice(0, 4);
-    const body = (list, none) => (full.ok ? (list.length ? prdList(list, { fig: (r) => signedMoney(r[f.d]), sub: (r) => `${hasValue(r[f.g]) ? pct(r[f.g]) : "Growth not comparable"} · against ${f.name}` }) : `<p class="ei-note">${none}</p>`) : `<p class="ei-note">${fullWait}</p>`);
-    return sdPanel(`Largest gains · ${g.plural}`, PRD_INFO.gain, body(up, "No rise against the compared period.")) + sdPanel(`Largest declines · ${g.plural}`, PRD_INFO.gain, body(dn, "No decline against the compared period."));
+    const st = full.ok ? prdCompleteStats(full.rows, SX.prd.cmp) : null;
+    const note = `<p class="ei-note">Ranked by change in sales value against ${f.name}, not by growth %. Rows with no sales this period and unresolved rows are left out.</p>`;
+    const body = (list, none) => (st ? (list.length ? prdList(list.slice(0, 5), { fig: (r) => signedMoney(r[f.d]), sub: (r) => (hasValue(r[f.g]) ? `${pct(r[f.g])} growth` : "Growth % not comparable") }) : `<p class="ei-note">${none}</p>`) : `<p class="ei-note">${fullWait}</p>`);
+    const sc = SX.res.pscope.status === "ok" ? SX.res.pscope.data : null;
+    const rng = sc ? `<p class="ei-note">Current ${escapeHtml(periodSpan(periodOf(sc, "CURRENT")))} against ${escapeHtml(periodSpan(periodOf(sc, f.m === "year_ago" ? "YEAR_AGO" : "PRECEDING")))}.</p>` : "";
+    const cnts = st ? `<ul class="prd-stcounts">${["growing", "declining", "nochange", "notcomparable", "comparison_only", "unavailable"].map((k) => `<li><span class="prd-st${PRD_STATUS_DIRECTION[k] ? ` prd-st-${PRD_STATUS_DIRECTION[k]}` : ""}">${prdDirIcon(k, 14)}<span>${escapeHtml(PRD_STATUS_LABELS[k])}</span></span><b>${formatIntegerIN(st.statuses[k])}</b></li>`).join("")}<li><span class="prd-st"><span>Unresolved</span></span><b>${formatIntegerIN(st.unresolved)}</b></li></ul>` : `<p class="ei-note">${fullWait}</p>`;
+    return sdPanel(`Largest gains · ${g.plural}`, PRD_INFO.gain, body(st ? st.gains : [], "No rise against the compared period.") + note) + sdPanel(`Largest declines · ${g.plural}`, PRD_INFO.gain, body(st ? st.declines : [], "No decline against the compared period.")) + sdPanel(`Status counts · ${g.plural}`, PRD_INFO.growCount, cnts + rng);
   }
   let quad;
   if (full.ok) {
@@ -4508,7 +4522,9 @@ function prdOpenRow(tr) {
     const b = measureOf(row, f.m);
     const has = prdCur(row) && hasValue(row[f.d]);
     const gr = prdCur(row) && hasValue(row[f.g]) ? pct(row[f.g]) : "Growth not comparable";
-    return `<div class="prd-cmp"><span class="prd-cmp-l">${escapeHtml(c.label)}</span><b>${escapeHtml(b ? signedMoney(b.sales_value, "Not recorded") : "No sales in that period")}</b><small>${escapeHtml(has ? `${signedMoney(row[f.d])} · ${gr}` : gr)}</small></div>`;
+    const pr = SX.res.pscope.status === "ok" ? periodSpan(periodOf(SX.res.pscope.data, c.value === "year_ago" ? "YEAR_AGO" : "PRECEDING")) : "";
+    const sk = prdStatus(row, c.value);
+    return `<div class="prd-cmp${c.value === SX.prd.cmp ? " is-selected" : ""}"><span class="prd-cmp-l">${escapeHtml(c.label)}${c.value === SX.prd.cmp ? " (selected)" : ""}</span>${pr && pr !== "-" ? `<small class="prd-cmp-r">${escapeHtml(pr)}</small>` : ""}<b>${escapeHtml(b ? signedMoney(b.sales_value, "Not recorded") : "No sales in that period")}</b><small class="prd-st${PRD_STATUS_DIRECTION[sk] ? ` prd-st-${PRD_STATUS_DIRECTION[sk]}` : ""}">${prdDirIcon(sk, 13)}<span>${escapeHtml(has ? `${signedMoney(row[f.d])} change · ${gr}` : gr)} · ${escapeHtml(PRD_STATUS_LABELS[sk])}</span></small></div>`;
   };
   const go = (attr, icon, title, sub) => `<button type="button" class="prd-go" ${attr}="${escapeHtml(String(key))}"><span class="prd-go-i" aria-hidden="true">${GLYPH(icon, 18)}</span><span class="prd-go-t"><b>${title}</b><small>${sub}</small></span><span class="prd-go-c" aria-hidden="true">&rsaquo;</span></button>`;
   const html = `<p class="prd-kicker">Compared with</p><div class="prd-cmps">${PRD_CMP.map(cmpTile).join("")}</div>
@@ -4516,6 +4532,8 @@ function prdOpenRow(tr) {
   openPanelDialog({ title: cols[0].text(row, i), trigger: tr, hostHtml: html });
 }
 function prdAction(t) {
+  const kn = t.closest(".prd-kname");
+  if (kn) { const o = kn.classList.toggle("is-open"); kn.setAttribute("aria-expanded", String(o)); return true; }
   const m = t.closest("[data-prd-mode]");
   if (m) { prdSetMode(m.getAttribute("data-prd-mode")); $(`prdMode-${SX.prd.mode}`)?.focus?.({ preventScroll: true }); return true; }
   const sk = t.closest("[data-prd-skus]");
