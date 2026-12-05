@@ -1319,11 +1319,11 @@ export function prdCompleteStats(rows, cmp, { growthPct = QUADRANT_DEFAULTS.grow
     if (curOf(r)) active++;
   }
   const { gains, declines } = prdRankings(rows, cmp);
-  return { statuses: st, active, unresolved, gain: gains[0] || null, decline: declines[0] || null, gains, declines, quad: quadrantModel(Array.isArray(rows) ? rows : [], { basis: cmp, growthPct, sharePct }), total: Array.isArray(rows) ? rows.length : 0 };
+  return { statuses: st, active, unresolved, gain: gains[0] || null, decline: declines[0] || null, gains, declines, quad: prdMatrix(rows, cmp, { growthPct, sharePct }), total: Array.isArray(rows) ? rows.length : 0 };
 }
 export const PRD_GROUP_CELLS = Object.freeze([
-  { key: "lead", label: "Larger share, growing or steady" }, { key: "slow", label: "Larger share, declining" },
-  { key: "emerging", label: "Smaller share, growing or steady" }, { key: "watch", label: "Smaller share, declining" },
+  { key: "lead", label: "Core, growing" }, { key: "slow", label: "Core, declining" },
+  { key: "emerging", label: "Small, growing" }, { key: "watch", label: "Small, declining" },
 ]);
 export function prdRowGroup(row, cmp, { growthPct = QUADRANT_DEFAULTS.growthPct, sharePct = QUADRANT_DEFAULTS.sharePct } = {}) {
   if (!isResolved(row)) return null;
@@ -1331,6 +1331,54 @@ export function prdRowGroup(row, cmp, { growthPct = QUADRANT_DEFAULTS.growthPct,
   if (!curOf(row) || !hasValue(g) || !hasValue(row.contribution_pct)) return null;
   const big = Number(row.contribution_pct) >= sharePct, up = Number(g) >= growthPct;
   return big ? (up ? "lead" : "slow") : up ? "emerging" : "watch";
+}
+// Mutually exclusive 2x2 placement over the COMPLETE set, same eligibility as the register's Group column (prdRowGroup). Every row lands in exactly one
+// place: a matrix cell or one exclusion (checked in this order), so placed + excluded always equals the number of rows. Thresholds are viewing settings.
+export function prdMatrix(rows, cmp, { growthPct = QUADRANT_DEFAULTS.growthPct, sharePct = QUADRANT_DEFAULTS.sharePct } = {}) {
+  const f = prdCmpField(cmp);
+  const cells = { lead: [], slow: [], emerging: [], watch: [] };
+  const excluded = { unresolved: 0, noCurrent: 0, noGrowth: 0, noContribution: 0 };
+  let total = 0;
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!r) continue;
+    total++;
+    if (!isResolved(r)) { excluded.unresolved++; continue; }
+    if (!curOf(r)) { excluded.noCurrent++; continue; }
+    if (!hasValue(r[f.g])) { excluded.noGrowth++; continue; }
+    if (!hasValue(r.contribution_pct) || !Number.isFinite(Number(r.contribution_pct))) { excluded.noContribution++; continue; }
+    cells[prdRowGroup(r, cmp, { growthPct, sharePct })].push(r);
+  }
+  for (const k of Object.keys(cells)) cells[k].sort((a, b) => Number(b.contribution_pct) - Number(a.contribution_pct) || cmpText(rowText(a), rowText(b)) || cmpText(rowKey(a), rowKey(b)));
+  const placed = Object.values(cells).reduce((n, c) => n + c.length, 0);
+  return { cells, excluded, placed, total, growthPct, sharePct };
+}
+
+// ---- Finance balance direction (presentation only) ----------------------------------------------------------------------------------
+// Direction comes ONLY from the canonical group and the raw signed Tally balance (positive = credit-side for creditors as the production contract
+// reports it: creditor +x is payable, debtor -x is receivable). Never from the absolute amount, a bucket value, a selected group total or a filter.
+// Explicit accepted labels (exact match after trimming/lower-casing; never a substring test): the production party-summary view returns the long
+// forms and both the normal and ageing party RPCs read that same column; the short forms are the underlying ledger group names.
+const FIN_GROUPS = Object.freeze({ "payables — sundry creditors": "creditor", "sundry creditors": "creditor", "receivables — sundry debtors": "debtor", "sundry debtors": "debtor" });
+export const FIN_DIRECTIONS = Object.freeze({
+  pay: { key: "pay", label: "To pay", short: "To pay", tone: "pay", icon: "out", note: "Payable: the party is owed this amount." },
+  receive: { key: "receive", label: "To receive", short: "To receive", tone: "receive", icon: "in", note: "Receivable: the party owes this amount." },
+  excess_paid: { key: "excess_paid", label: "Excess paid / advance", short: "Excess paid", tone: "reverse", icon: "swap", note: "Reverse ledger balance on a creditor. It can reflect an advance or a credit adjustment; it is not a verified excess payment or a refund due." },
+  excess_received: { key: "excess_received", label: "Excess received / advance", short: "Excess received", tone: "reverse", icon: "swap", note: "Reverse ledger balance on a debtor. It can reflect an advance or a credit adjustment; it is not a verified excess receipt or a refund due." },
+  settled: { key: "settled", label: "Settled / zero balance", short: "Settled", tone: "neutral", icon: "zero", note: "Net balance is zero for the scope shown; it does not prove every transaction is settled." },
+  unavailable: { key: "unavailable", label: "Direction unavailable", short: "Unavailable", tone: "neutral", icon: "none", note: "The group or the signed balance is missing, so no direction is shown." },
+});
+export function finSignedValue(v) {
+  if (v === null || v === undefined || typeof v === "boolean") return null;
+  if (typeof v === "string") { if (v.trim() === "" || !/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(v.trim())) return null; v = Number(v.trim()); }
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+export function finBalanceDirection(group, signed) {
+  const g = FIN_GROUPS[String(group ?? "").trim().replace(/\s+/g, " ").toLowerCase()];
+  const n = finSignedValue(signed);
+  if (!g || n === null) return FIN_DIRECTIONS.unavailable;
+  if (n === 0) return FIN_DIRECTIONS.settled;
+  if (g === "creditor") return n > 0 ? FIN_DIRECTIONS.pay : FIN_DIRECTIONS.excess_paid;
+  return n < 0 ? FIN_DIRECTIONS.receive : FIN_DIRECTIONS.excess_received;
 }
 // Top N products by value from a pre-search, value-descending request. Unresolved and comparison-only rows are skipped; fewer than N valid
 // rows report the actual number; a missing contribution makes the share unavailable (never zero).
@@ -1340,6 +1388,18 @@ export function prdTopShare(rows, n = 5) {
   if (!take.length) return { state: "none", count: 0, share: null, rows: [] };
   if (take.some((r) => !hasValue(r.contribution_pct))) return { state: "unavailable", count: take.length, share: null, rows: take };
   return { state: "ok", count: take.length, share: take.reduce((s, r) => s + Number(r.contribution_pct), 0), rows: take };
+}
+// Concentration: the fewest products that together carry `target`% of sales, over the COMPLETE set (caller verifies isCompleteSet). Only resolved products
+// with a positive current sales value are counted; a missing share makes the figure unavailable (never zero or guessed). "notreached" when the shares of
+// those products do not add up to the target (for example returns or unresolved rows account for the rest).
+export function prdConcentration(rows, target = 80) {
+  const pos = (Array.isArray(rows) ? rows : []).filter((r) => isResolved(r) && curOf(r) && hasValue(curOf(r).sales_value) && Number(curOf(r).sales_value) > 0);
+  if (!pos.length) return { state: "none", count: 0, total: 0, share: null, target };
+  if (pos.some((r) => !hasValue(r.contribution_pct))) return { state: "unavailable", count: 0, total: pos.length, share: null, target };
+  pos.sort((a, b) => Number(curOf(b).sales_value) - Number(curOf(a).sales_value) || cmpText(rowText(a), rowText(b)) || cmpText(rowKey(a), rowKey(b)));
+  let sum = 0;
+  for (let i = 0; i < pos.length; i++) { sum += Number(pos[i].contribution_pct); if (sum >= target) return { state: "ok", count: i + 1, total: pos.length, share: sum, target }; }
+  return { state: "notreached", count: pos.length, total: pos.length, share: sum, target };
 }
 // Running total of the server's signed contribution over resolved rows in loaded value-descending order. Null (not shown) when any needed
 // contribution is missing. Callers show it only for the unsearched highest-value order.

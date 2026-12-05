@@ -116,7 +116,7 @@ test("Territory drawer: Selling location and Customer territory (current valid K
   await ready(page); await go(page, "territory");
   await page.waitForSelector("#salesTerrResults table, #salesTerrResults .ei-rc");
   await openDrawer(page);
-  assert.deepEqual(await page.$$eval("#salesFilterFields .ei-filter-group", (e) => e.map((x) => x.textContent.replace(/\s+/g, " ").trim())), ["Selling location", "Customer territory (current valid KYC)", "Product"]);
+  assert.deepEqual(await page.$$eval("#salesFilterFields .ei-filter-group", (e) => e.map((x) => x.textContent.replace(/\s+/g, " ").trim())), ["Selling location", "Customer territory (current valid KYC)", "Trend (register only)", "Product"]);
   assert.deepEqual(await page.$$eval('#salesFilterFields section[aria-label="Selling location"] .ei-field span', (e) => e.map((x) => x.textContent)), ["Selling region", "Selling godown"]);
   assert.deepEqual(await page.$$eval('#salesFilterFields section[aria-label^="Customer territory"] .ei-field span', (e) => e.map((x) => x.textContent)), ["Assigned region", "Assigned godown", "State / UT", "District", "Area", "Debtor type"]);
   assert.deepEqual(await opts(page, "salesAssigned-region"), ["Any assigned region", "Inside Kerala", "Outside Kerala"]);
