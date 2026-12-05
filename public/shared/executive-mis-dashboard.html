@@ -3298,6 +3298,41 @@
       .prd-stcounts b { font-weight: var(--sasv-fw-semibold); font-variant-numeric: tabular-nums; }
       .prd-cmp .prd-cmp-r { display: block; color: var(--mis-muted); font-size: var(--ei-fs-2xs); }
       .prd-cmp.is-selected { border-color: var(--mis-accent-soft-border); }
+
+      /* ---- R8 Portfolio refinement and Finance balance direction ---- */
+      .prd-share { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 3px; min-width: 56px; font-variant-numeric: tabular-nums; }
+      .prd-share.is-neg .prd-share-t { color: var(--mis-danger); }
+      .prd-bar { display: block; width: 100%; max-width: 64px; height: 3px; border-radius: 2px; background: var(--mis-divider); overflow: hidden; }
+      .prd-bar > i { display: block; height: 100%; background: var(--mis-accent, var(--mis-info)); border-radius: 2px; }
+      .prd-grp { white-space: normal; align-items: flex-start; }
+      .prd-grp .prd-dir { margin-top: 2px; }
+      .prd-grp-none { color: var(--mis-text-secondary); }
+      .prd-list .prd-li-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; min-width: 0; }
+      .prd-mx { width: 100%; border-collapse: separate; border-spacing: 6px; table-layout: fixed; }
+      .prd-mx th { font-weight: var(--sasv-fw-semibold); font-size: var(--ei-fs-xs); color: var(--mis-text-secondary); text-align: left; vertical-align: middle; }
+      .prd-mx thead th { text-align: center; }
+      .prd-mx th small { display: block; font-weight: var(--sasv-fw-regular, 400); color: var(--mis-muted); font-size: var(--ei-fs-2xs); }
+      .prd-mx thead td, .prd-mx tbody th { width: 28%; }
+      .prd-mx-c { border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-md, 8px); padding: 8px; background: var(--sasv-surface-soft); text-align: center; }
+      .prd-mx-n { display: inline-flex; align-items: center; gap: 4px; font-size: var(--ei-fs-md); font-variant-numeric: tabular-nums; }
+      .prd-mx-n b { font-weight: var(--sasv-fw-semibold); color: var(--mis-text); }
+      .prd-mx-c small { display: block; color: var(--mis-muted); font-size: var(--ei-fs-2xs); }
+      .prd-mx-basis { margin: 8px 0 2px; }
+      .prd-mx-ex { margin-bottom: 8px; }
+      .prd-mx-ex li span { min-width: 0; overflow-wrap: anywhere; }
+      @media (max-width: 420px) { .prd-mx { border-spacing: 4px; } .prd-mx-c { padding: 6px 4px; } .prd-mx tbody th { width: 30%; } }
+      .fin-amt { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+      .fin-amt-v { font-variant-numeric: tabular-nums; }
+      .fin-dir { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: var(--ei-fs-2xs, 11px); font-weight: var(--sasv-fw-semibold); line-height: 1.2; color: var(--mis-text-secondary); }
+      .fin-dir-ico { flex: none; }
+      .fin-dir-pay { color: var(--mis-danger); }
+      .fin-dir-receive { color: var(--sasv-success, var(--mis-info)); }
+      .fin-dir-reverse { color: var(--mis-warning); }
+      .fin-dir > span { color: var(--mis-text); }
+      .ei-rc-dir { display: block; margin-top: 2px; }
+      .finance-modal-subtitle .fin-dir { vertical-align: middle; margin-inline-start: 4px; font-size: var(--ei-fs-xs); }
+      .fin-dir-scope { display: block; margin-top: 4px; font-size: var(--ei-fs-xs); color: var(--mis-text-secondary); font-weight: normal; }
+      .fin-dir-scope:empty { display: none; }
       .prd-cmp small.prd-st { white-space: normal; align-items: flex-start; }
       @media (max-width: 640px) {
         .ei-rec-overlay { padding: 0; align-items: stretch; justify-content: stretch; }
@@ -3441,6 +3476,6 @@
       </div>
     </div>
 
-    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-3"></script>
+    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-4"></script>
   </body>
 </html>

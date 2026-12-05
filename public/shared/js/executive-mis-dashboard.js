@@ -57,10 +57,10 @@ import {
   TERRITORY_GROUPS, TERRITORY_PERIODS, PRODUCT_SORTS, territoryGroupKind, ASSIGNED_KEYS, ASSIGNED_LABELS, emptyAssigned, assignedOptions, reconcileAssigned,
   territoryFilters, territoryArgs, ATTRIBUTION_STATUS_LABELS, ATTRIBUTION_STATUS_ORDER, COVERAGE_PCT_LABELS, RESIDUAL_LABELS, residualState, EXPORT_CAP, exportCompleteScopeLine,
   LB_PERIODS, LB_SIZES, LB_METRICS, lbMetric, isCompleteSet, isLimitExceeded, rankRows, QUADRANT_CELLS, QUADRANT_DEFAULTS, quadrantModel,
-  LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, PRD_STATUS_DIRECTION, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdRowGroup, prdTopShare, prdRunningTotals, prdSortComplete,
+  LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, PRD_STATUS_DIRECTION, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdRowGroup, FIN_DIRECTIONS, finBalanceDirection, finSignedValue, prdTopShare, prdRunningTotals, prdSortComplete,
   parseThreshold, territoryDrill, REVIEW_DEFAULTS, REVIEW_PERIOD, REVIEW_STATE_LABELS, salesReviewIndicators, reviewSummary, parseSalesParams, trendReview, seasonalityNote, comparisonSeries, niceScale,
   fractionHtml, cellKind, columnAlign, columnSemantic,
-} from "./executive-intelligence-model.js?ei-r8=11";
+} from "./executive-intelligence-model.js?ei-r8=12";
 
 const MODULE_ID = "executive-mis-dashboard";
 const PLAN_WARNING_STATUS =
@@ -900,6 +900,7 @@ function cardHtml(m, i, kycAlert) {
   const chips = m.chips.filter((c) => c.value).map((c) => `<span class="ei-rc-chip"><i>${escapeHtml(c.label)}</i> ${escapeHtml(c.value)}</span>`).join("");
   return `<li class="ei-rc"><button type="button" class="ei-rc-btn" data-rc="${i}" ${kycAlert ? 'aria-haspopup="dialog" aria-label="Open unclassified Debtor KYC"' : `aria-haspopup="dialog" aria-label="${escapeHtml(`Details for ${m.title}`)}"`}>
     <span class="ei-rc-top"><span class="ei-rc-title">${escapeHtml(m.title)}</span>${m.measure ? `<span class="ei-rc-measure"><b>${escapeHtml(m.measure.value)}</b><i>${escapeHtml(m.measure.label)}</i></span>` : ""}</span>
+    ${m.dirHtml ? `<span class="ei-rc-dir">${m.dirHtml}</span>` : ""}
     ${m.sub.length ? `<span class="ei-rc-sub">${escapeHtml(m.sub.join(" · "))}</span>` : ""}
     ${chips || m.status ? `<span class="ei-rc-meta">${chips}${m.status ? `<span class="ei-rc-status${m.statusKey && PRD_STATUS_DIRECTION[m.statusKey] ? ` prd-st-${PRD_STATUS_DIRECTION[m.statusKey]}` : ""}">${prdDirIcon(m.statusKey, 12)}${escapeHtml(m.status)}</span>` : ""}</span>` : ""}
     <span class="ei-rc-go" aria-hidden="true">&rsaquo;</span></button></li>`;
@@ -913,11 +914,12 @@ function cardifyTable(t) {
   const labels = Array.from(head.cells).filter((c, i) => keep[i]).map((c) => c.textContent.trim());
   const rows = Array.from(t.tBodies[0]?.rows || []);
   if (!rows.length || rows.some((r) => r.cells.length !== keep.length)) return; // placeholder rows stay as they are
-  const recs = rows.map((tr) => ({ party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML, sk: td.getAttribute("data-prd-status") || "" })) }));
+  const recs = rows.map((tr) => ({ party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML, sk: td.getAttribute("data-prd-status") || "", dir: td.querySelector("[data-fin-dir]")?.outerHTML || "" })) }));
   const models = recs.map((r) => {
     const m = recordCardModel(labels, r.cells.map((c) => c.text), meta);
     const tn = r.cells[labels.indexOf(typeof meta.title === "number" ? labels[meta.title] : meta.title)]?.note;
     m.statusKey = r.cells.find((c) => c.sk)?.sk || "";
+    m.dirHtml = r.cells.find((c) => c.dir)?.dir || "";
     if (tn) m.sub.push(tn); // e.g. an item's classification stays visible under its name
     return m;
   });
@@ -1852,7 +1854,7 @@ function fgSummaryHtml(L) {
 
 function financeBasisHtml(L) {
   const note = L.sum.status === "ok" ? L.sum.data?.finance_scope_note : "";
-  return basisDetails([note, "Signed amount is the original Tally balance. The MIS total is calculated from signed balances, not by adding every absolute bill line."]);
+  return basisDetails([note, "Signed amount is the original Tally balance. The MIS total is calculated from signed balances, not by adding every absolute bill line.", "Balance direction (To pay, To receive, Excess paid / advance, Excess received / advance, Settled) comes from the party group and the original signed balance, not the absolute amount. A reverse balance can include an advance or a credit adjustment; it is not necessarily a verified excess payment or receipt. In an age range the figure is the net of the selected bills, not the full party account."]);
 }
 
 const finParse = (data) => {
@@ -2329,7 +2331,7 @@ function ageTableHtml(rows) {
   const labels = ageLabels(AGE.bounds);
   const cell = (v) => (v === null || v === undefined || Number(v) === 0 ? `<td class="num fin-age-zero">–</td>` : `<td class="num">${escapeHtml(formatCurrencyINR(v))}</td>`);
   return `<table class="finance-table finance-age-table">
-    <thead><tr>${th("Party")}${th("Group")}${th("Bills", true)}${labels.map((l, i) => `<th class="num ${ageBandClass(i, labels.length)}" data-band title="Outstanding aged ${escapeHtml(l)} days" scope="col">${escapeHtml(l)}</th>`).join("")}${th("Outstanding", true)}${th("Oldest (days)", true)}${th("Avg age (days)", true)}</tr></thead>
+    <thead><tr>${th("Party")}${th("Group")}${th("Bills", true)}${labels.map((l, i) => `<th class="num ${ageBandClass(i, labels.length)}" data-band title="Outstanding aged ${escapeHtml(l)} days" scope="col">${escapeHtml(l)}</th>`).join("")}${th("Outstanding", true, "Net of the selected bills for the age range, with the party's balance direction")}${th("Oldest (days)", true)}${th("Avg age (days)", true)}</tr></thead>
     <tbody>
       ${rows.map((row, index) => {
         const a = Array.isArray(row.bucket_amounts) && row.bucket_amounts.length === labels.length ? row.bucket_amounts : null;
@@ -2337,7 +2339,7 @@ function ageTableHtml(rows) {
           <td>${escapeHtml(row.party_name || "-")}</td><td>${escapeHtml(row.mis_group_name || "-")}</td>
           <td class="num">${escapeHtml(formatIntegerIN(row.bill_count))}</td>
           ${a ? a.map(cell).join("") : labels.map(() => `<td class="num fin-age-zero" title="Bands returned do not match the bands asked for">n/a</td>`).join("")}
-          <td class="num">${escapeHtml(formatCurrencyINR(row.outstanding_amount_mis_value))}</td>
+          <td class="num fin-amt-cell">${finMagnitudeHtml(row)}</td>
           <td class="num">${row.oldest_age_days != null ? escapeHtml(formatIntegerIN(row.oldest_age_days)) : "–"}</td>
           <td class="num">${row.weighted_avg_age_days != null ? escapeHtml(formatIntegerIN(Math.round(Number(row.weighted_avg_age_days)))) : "–"}</td>
         </tr>`;
@@ -2692,17 +2694,39 @@ function formatInventoryClassification(row) {
     .join(" › ");
 }
 
+// Signed share cell: exact text always; a restrained bar only when the share is a meaningful 0..100 value (never clipped, never for negative, over-100 or unavailable).
+function prdShareHtml(v, { bar = true } = {}) {
+  if (!hasValue(v) || !Number.isFinite(Number(v))) return `<span class="prd-share">Not available</span>`;
+  const n = Number(v);
+  const showBar = bar && n >= 0 && n <= 100;
+  return `<span class="prd-share${n < 0 ? " is-neg" : ""}"><span class="prd-share-t">${escapeHtml(contributionText(v))}</span>${showBar ? `<span class="prd-bar" aria-hidden="true"><i style="width:${Math.max(n, 0.5)}%"></i></span>` : ""}</span>`;
+}
+const PRD_GROUP_ICON = { lead: "growing", slow: "declining", emerging: "growing", watch: "declining" };
+const prdGroupLabel = (k) => PRD_GROUP_CELLS.find((x) => x.key === k).label;
+const prdPeriodsText = (d) => { const f = prdCmpField(SX.prd.cmp); return d ? `Current ${periodSpan(periodOf(d, "CURRENT"))} against ${periodSpan(periodOf(d, f.m === "year_ago" ? "YEAR_AGO" : "PRECEDING"))} (${f.name})` : ""; };
+// ---- Finance balance direction: one presentation for the registers, cards and party details (see finBalanceDirection in the model) ----
+const FIN_ICON = { out: '<line x1="7" y1="17" x2="17" y2="7"/><polyline points="8 7 17 7 17 16"/>', in: '<line x1="17" y1="7" x2="7" y2="17"/><polyline points="16 17 7 17 7 8"/>', swap: '<polyline points="17 3 21 7 17 11"/><line x1="21" y1="7" x2="9" y2="7"/><polyline points="7 21 3 17 7 13"/><line x1="3" y1="17" x2="15" y2="17"/>', zero: '<polyline points="5 12.5 10 17.5 19 7.5"/>', none: '<circle cx="12" cy="12" r="8"/><line x1="12" y1="8" x2="12" y2="12.5"/><line x1="12" y1="16" x2="12.01" y2="16"/>' };
+function finDirIcon(dir, size = 13) {
+  return `<svg class="sasv-icon fin-dir-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${FIN_ICON[dir.icon]}</svg>`;
+}
+// Compact, never colour alone: icon + short text. The long label and caveat sit in the tooltip and the page note.
+const finDirHtml = (row, { long = false } = {}) => {
+  const d = finBalanceDirection(row?.mis_group_name, row?.signed_outstanding_tally_value);
+  return `<span class="fin-dir fin-dir-${d.tone}" data-card-skip data-fin-dir="${d.key}" title="${escapeHtml(`${d.label}. ${d.note}`)}">${finDirIcon(d)}<span>${escapeHtml(long ? d.label : d.short)}</span></span>`;
+};
+const finMagnitudeHtml = (row) => `<div class="fin-amt"><span class="fin-amt-v">${escapeHtml(formatCurrencyINR(row.outstanding_amount_mis_value))}</span>${finDirHtml(row)}</div>`;
+const FIN_DIR_NOTE = "Direction comes from the party group and the original signed Tally balance, not the absolute amount. A reverse balance can include an advance or a credit adjustment; it is not necessarily a verified excess payment or receipt.";
 const TABLES = {
   finance: (rows) => AGE.on ? ageTableHtml(rows) : `
     <table class="finance-table">
-      <thead><tr>${th("Party")}${th("Group")}${th("Bills", true)}${th("Outstanding", true)}${th("Signed Balance", true)}</tr></thead>
+      <thead><tr>${th("Party")}${th("Group")}${th("Bills", true)}${th("Outstanding", true, "Absolute outstanding amount with its balance direction")}${th("Signed Balance", true)}</tr></thead>
       <tbody>
         ${rows.map((row, index) => `
           <tr data-party-index="${index}" tabindex="0" aria-haspopup="dialog" aria-label="View outstanding bills for ${escapeHtml(row.party_name || "party")}">
             <td>${escapeHtml(row.party_name || "-")}</td>
             <td>${escapeHtml(row.mis_group_name || "-")}</td>
             <td class="num">${escapeHtml(formatIntegerIN(row.bill_count))}</td>
-            <td class="num">${escapeHtml(formatCurrencyINR(row.outstanding_amount_mis_value))}</td>
+            <td class="num fin-amt-cell">${finMagnitudeHtml(row)}</td>
             <td class="num">${escapeHtml(formatCurrencyINR(row.signed_outstanding_tally_value))}</td>
           </tr>`).join("")}
       </tbody>
@@ -4239,11 +4263,14 @@ function prdKpisHtml() {
     const full = prdFull();
     const st = full.ok ? prdCompleteStats(full.rows, SX.prd.cmp) : null;
     const wait2 = full.ok ? null : prdFullWait();
+    const lead = top && top.rows[0] ? (top.rows[0].label || String(top.rows[0].key)) : "";
+    const grpInfo = { note: PRD_INFO.group.note, detail: `${PRD_INFO.group.detail} ${prdPeriodsText(d)}.` };
+    const grpKpi = (label, key, icon, sub) => prdKpi(label, st ? `<span class="prd-kdir prd-st-${icon === "growing" ? "up" : "down"}" data-prd-grp="${key}">${prdDirIcon(icon, 16)}<span class="prd-sr">${escapeHtml(label)} </span>${formatIntegerIN(st.quad.cells[key].length)}</span>` : wait2, sub, grpInfo);
     cells.push(
-      prdKpi(top && top.count ? `Top ${top.count} ${g.plural}` : `Top ${g.plural}`, top ? (top.state === "ok" ? `${escapeHtml(formatNumberIN(top.share))}%` : top.state === "none" ? "None" : "Not available") : tw, top ? "Share of sales value" : "", PRD_INFO.top),
-      prdKpi(`Largest ${g.label.toLowerCase()}`, top ? (top.rows[0] ? escapeHtml(top.rows[0].label || String(top.rows[0].key)) : "None") : tw, top && top.rows[0] ? `${escapeHtml(contributionText(top.rows[0].contribution_pct))} of sales` : "", PRD_INFO.top),
-      prdKpi("Larger share, growing or steady", st ? formatIntegerIN(st.quad.cells.lead.length) : wait2, "Share ≥ 2% and growth ≥ 0%", PRD_INFO.group),
-      prdKpi("Smaller share, declining", st ? formatIntegerIN(st.quad.cells.watch.length) : wait2, "Below 2% share and growth below 0%", PRD_INFO.group));
+      prdKpi(top && top.count ? `Top ${top.count} ${g.plural}` : `Top ${g.plural}`, top ? (top.state === "ok" ? `${escapeHtml(formatNumberIN(top.share))}%` : top.state === "none" ? "None" : "Not available") : tw, top ? ("Share of sales value") : "", PRD_INFO.top),
+      prdKpi(`Largest ${g.label.toLowerCase()}`, top ? (lead ? `<button type="button" class="prd-kname" aria-expanded="false" title="${escapeHtml(lead)}" aria-label="${escapeHtml(`${lead}. Show the full name`)}">${escapeHtml(lead)}</button>` : "None") : tw, top && top.rows[0] ? `<span class="prd-kdelta">${escapeHtml(contributionText(top.rows[0].contribution_pct))}</span> of sales` : "", PRD_INFO.top),
+      grpKpi("Larger share, growing or steady", "lead", "growing", "Share ≥ 2% · growth ≥ 0%"),
+      grpKpi("Smaller share, declining", "watch", "declining", "Share < 2% · growth < 0%"));
   }
   return `<section class="sd-panel sd-sum prd-kpis" role="group" aria-label="${escapeHtml(`${PRD_MODES.find((m) => m.value === mode).label} figures`)}"><div class="sd-sum-body">${cells.join("")}</div></section>`;
 }
@@ -4267,9 +4294,12 @@ function prdCols(mode, ctx) {
     { label: "Change", num: true, text: (r) => (prdCur(r) && hasValue(r[f.d]) ? signedMoney(r[f.d]) : prdCur(r) ? "Not comparable" : prdNoCur), csv: (r) => (prdCur(r) && hasValue(r[f.d]) ? r[f.d] : prdCur(r) ? "Not comparable" : prdNoCur) },
     { label: "Growth", num: true, text: growthText, csv: growthRaw }, statusCol, contrib(true)];
   const grpText = (r) => { const k = prdRowGroup(r, SX.prd.cmp); if (k) return PRD_GROUP_CELLS.find((x) => x.key === k).label; const s = prdStatus(r, SX.prd.cmp); return s === "growing" || s === "declining" || s === "nochange" ? "Not grouped (contribution not available)" : PRD_STATUS_LABELS[s]; };
-  const cols = [name, val, contrib()];
-  if (ctx.running) cols.push({ label: "Running total", num: true, text: (r, i) => (ctx.running[i] === null || ctx.running[i] === undefined ? "–" : `${formatNumberIN(ctx.running[i])}%`), csv: (r, i) => (ctx.running[i] === null || ctx.running[i] === undefined ? "" : ctx.running[i]) });
-  cols.push({ label: "Growth", num: true, text: growthText, csv: growthRaw }, { label: "Group", text: grpText, csv: grpText });
+  const share = { ...contrib(), html: (r) => (prdCur(r) ? prdShareHtml(r.contribution_pct) : escapeHtml(prdNoCur)) };
+  const cols = [name, val, share];
+  if (ctx.running) cols.push({ label: "Running total", num: true, html: (r, i) => { const v = ctx.running[i]; return v === null || v === undefined ? "–" : prdShareHtml(v); }, text: (r, i) => (ctx.running[i] === null || ctx.running[i] === undefined ? "–" : `${formatNumberIN(ctx.running[i])}%`), csv: (r, i) => (ctx.running[i] === null || ctx.running[i] === undefined ? "" : ctx.running[i]) });
+  const growthCol = { label: "Growth", num: true, title: prdPeriodsText(SX.res.pscope.status === "ok" ? SX.res.pscope.data : null), text: growthText, csv: growthRaw, html: (r) => { const s = prdStatus(r, SX.prd.cmp); const dd = PRD_STATUS_DIRECTION[s]; return dd ? `<span class="prd-st prd-st-${dd}">${prdDirIcon(s, 13)}<span>${escapeHtml(growthText(r))}</span></span>` : escapeHtml(growthText(r)); } };
+  const groupCol = { label: "Group", text: grpText, csv: grpText, html: (r) => { const k = prdRowGroup(r, SX.prd.cmp); return k ? `<span class="prd-st prd-grp prd-st-${PRD_STATUS_DIRECTION[PRD_GROUP_ICON[k]]}" data-prd-grp="${k}">${prdDirIcon(PRD_GROUP_ICON[k], 13)}<span>${escapeHtml(grpText(r))}</span></span>` : `<span class="prd-grp-none">${escapeHtml(grpText(r))}</span>`; } };
+  cols.push(growthCol, groupCol);
   return cols;
 }
 const prdRunning = () => {
@@ -4301,7 +4331,7 @@ function prdRegHtml() {
   const running = prdRunning();
   const cols = prdCols(SX.prd.mode, { running });
   PRD_ROWS = new Map(rr.rows.filter((r) => r.key !== null && r.key !== undefined).map((r) => [String(r.key), r]));
-  const head = cols.map((c) => thx(c.label, { num: !!c.num, opt: !!c.opt })).join("");
+  const head = cols.map((c) => thx(c.label, { num: !!c.num, opt: !!c.opt, title: c.title || "" })).join("");
   const body = rr.rows.map((r, i) => {
     const resolved = r.key !== null && r.key !== undefined;
     const acts = resolved ? `<div class="prd-act" data-card-skip>${SX.prd.group === "product" ? `<button type="button" class="sx-detail-btn" data-prd-skus="${escapeHtml(String(r.key))}">View SKUs</button>` : ""}<button type="button" class="sx-detail-btn" data-prd-terr="${escapeHtml(String(r.key))}">Territory</button></div>` : "";
@@ -4331,7 +4361,7 @@ function prdCountUpdate() {
   el.title = t;
 }
 // ---- supporting panels ---------------------------------------------------------------------------------------------------------------
-const prdList = (items, { fig, sub }) => `<ol class="prd-list">${items.map((r) => `<li><span class="prd-li-name">${escapeHtml(r.label || String(r.key))}</span><span class="prd-li-fig">${escapeHtml(fig(r))}</span>${sub ? `<small>${escapeHtml(sub(r))}</small>` : ""}</li>`).join("")}</ol>`;
+const prdList = (items, { fig, sub }) => `<ol class="prd-list">${items.map((r) => `<li><span class="prd-li-name" title="${escapeHtml(r.label || String(r.key))}">${escapeHtml(r.label || String(r.key))}</span><span class="prd-li-fig">${escapeHtml(fig(r))}</span>${sub ? `<small>${escapeHtml(sub(r))}</small>` : ""}</li>`).join("")}</ol>`;
 function prdSideHtml() {
   const g = prdGroup();
   const f = prdCmpField(SX.prd.cmp);
@@ -4342,7 +4372,7 @@ function prdSideHtml() {
     if (t.status !== "ok") return `<p class="ei-note">Not available. <button type="button" class="mis-retry-btn" data-sales-retry="ptop">Retry</button></p>`;
     const top = prdTopShare(t.data.rows, 5);
     if (!top.count) return `<p class="ei-note">No ${g.plural} with sales in this scope.</p>`;
-    return prdList(top.rows, { fig: (r) => signedMoney(prdCur(r).sales_value), sub: (r) => `${contributionText(r.contribution_pct)} of sales` }) + (top.count < 5 ? `<p class="ei-note">Only ${top.count} valid ${top.count === 1 ? g.label.toLowerCase() : g.plural} in this scope.</p>` : "");
+    return prdList(top.rows, { fig: (r) => signedMoney(prdCur(r).sales_value), sub: (r) => `${contributionText(r.contribution_pct)} of sales` }) + `<p class="ei-note">Ranked by sales value in the whole scope, ignoring the register search. Shares are signed.</p>` + (top.count < 5 ? `<p class="ei-note">Only ${top.count} valid ${top.count === 1 ? g.label.toLowerCase() : g.plural} in this scope.</p>` : "");
   };
   if (mode === "sales") return sdPanel(`Leading ${g.plural}`, PRD_INFO.top, topBody());
   const full = prdFull();
@@ -4359,10 +4389,19 @@ function prdSideHtml() {
   let quad;
   if (full.ok) {
     const st = prdCompleteStats(full.rows, SX.prd.cmp);
-    quad = `<div class="prd-quad">${PRD_GROUP_CELLS.map((c) => `<div class="prd-quad-cell"><b>${formatIntegerIN(st.quad.cells[c.key].length)}</b><small>${escapeHtml(c.label)}</small></div>`).join("")}</div>
-      <p class="ei-note">Not placed: ${formatIntegerIN(st.quad.excluded.noGrowth)} without a positive comparison or a current sale, ${formatIntegerIN(st.quad.excluded.noContribution)} without a valid contribution, ${formatIntegerIN(st.quad.excluded.unresolved)} unresolved. Share ≥ 2%; growth ≥ 0% (includes unchanged).</p>`;
+    const q = st.quad;
+    const sc2 = SX.res.pscope.status === "ok" ? SX.res.pscope.data : null;
+    const cell = (k, up) => `<td class="prd-mx-c prd-mx-${k}" data-prd-grp="${k}"><span class="prd-mx-n prd-st-${up ? "up" : "down"}">${prdDirIcon(up ? "growing" : "declining", 15)}<b>${formatIntegerIN(q.cells[k].length)}</b></span><small>${escapeHtml(g.plural)}</small></td>`;
+    const ex = q.excluded;
+    const exRows = [["Unresolved (no group key)", ex.unresolved], ["No sales this period (compared period only)", ex.noCurrent], ["No comparable growth (no positive earlier value, or value not recorded)", ex.noGrowth], ["No valid contribution", ex.noContribution]];
+    quad = `<table class="prd-mx" aria-label="Growth against share, counts of ${escapeHtml(g.plural)}"><thead><tr><td></td><th scope="col">Larger share<small>≥ 2% of sales</small></th><th scope="col">Smaller share<small>&lt; 2% of sales</small></th></tr></thead>
+      <tbody><tr><th scope="row">Growing or steady<small>growth ≥ 0%</small></th>${cell("lead", true)}${cell("emerging", true)}</tr>
+      <tr><th scope="row">Declining<small>growth &lt; 0%</small></th>${cell("slow", false)}${cell("watch", false)}</tr></tbody></table>
+      <p class="ei-note prd-mx-basis"><b>${formatIntegerIN(q.placed)}</b> of ${formatIntegerIN(q.total)} ${escapeHtml(g.plural)} placed. Each row is counted once; the rest are not placed:</p>
+      <ul class="prd-stcounts prd-mx-ex">${exRows.map(([l, n]) => `<li><span>${escapeHtml(l)}</span><b>${formatIntegerIN(n)}</b></li>`).join("")}</ul>
+      <p class="ei-note">${escapeHtml(prdPeriodsText(sc2))}${sc2 ? ". " : ""}Thresholds (2% share, 0% growth) are viewing settings, not targets; no market share is implied. Share is of total sales value, so returns can make it negative.</p>`;
   } else quad = `<p class="ei-note">${fullWait}</p>`;
-  return sdPanel(`Growth and share · ${g.plural}`, PRD_INFO.group, quad) + sdPanel(`Top ${g.plural}`, PRD_INFO.top, topBody());
+  return sdPanel(`Growth and share · ${g.plural}`, PRD_INFO.group, quad) + sdPanel(`Leading ${g.plural}`, PRD_INFO.top, topBody());
 }
 // ---- whole-business position (separate, on demand, never affected by the filters) --------------------------------------------------------
 function prdWbBodyHtml() {
@@ -5830,7 +5869,8 @@ function openFinancePartyDetails(row) {
   financeModalOverlay.classList.remove("hidden");
   financeModalOverlay.setAttribute("aria-hidden", "false");
   financeModalTitle.textContent = row.party_name || "—";
-  financeModalSubtitle.textContent = `${row.mis_group_name || "—"} | ${formatCurrencyINR(row.outstanding_amount_mis_value)}${AGE.on ? ` | aged as of ${formatDateIN(ageAsOf())}` : ""}`;
+  { const fd = finBalanceDirection(row.mis_group_name, row.signed_outstanding_tally_value);
+    financeModalSubtitle.innerHTML = `${escapeHtml(row.mis_group_name || "—")} | ${escapeHtml(formatCurrencyINR(row.outstanding_amount_mis_value))} ${finDirHtml(row, { long: true })}${AGE.on ? ` | aged as of ${escapeHtml(formatDateIN(ageAsOf()))}` : ""}<span class="fin-dir-scope">${escapeHtml(AGE.on ? "Party position in the selected age range is the net of the selected bills, not the full party account. " : "")}${escapeHtml(finSignedValue(row.signed_outstanding_tally_value) === null ? "" : `Signed balance ${formatCurrencyINR(row.signed_outstanding_tally_value)}. `)}${escapeHtml(fd.tone === "reverse" ? FIN_DIR_NOTE : "")}</span>`; }
   const aged = AGE.on;
   const labels = ageLabels(AGE.bounds);
   const scope = billScope(row);
