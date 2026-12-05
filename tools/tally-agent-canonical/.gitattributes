@@ -1,0 +1,2 @@
+patches/*.patch -text
+*.sql text eol=lf
