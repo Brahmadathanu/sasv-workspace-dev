@@ -169,10 +169,11 @@ test("Products Growth and Portfolio: complete set not requested until needed; on
   assert.equal(pq.length, 1); assert.deepEqual([pq[0].args.p_group, pq[0].args.p_period, pq[0].args.p_sort], ["product", "mtd", "value_desc"]);
   await page.click('[data-prd-mode="portfolio"]');
   await page.click("#prdInsBtn"); // supporting analysis lives in the Insights dialog
-  await page.waitForSelector("#prdSide .prd-quad");
+  await page.waitForSelector("#prdSide .prd-mx");
   const txt = norm(await page.textContent("#prdSide"));
-  assert.match(txt, /Not placed: \d+ without a positive comparison or a current sale, \d+ without a valid contribution, \d+ unresolved/);
-  assert.match(txt, /Share ≥ 2%; growth ≥ 0% \(includes unchanged\)/);
+  assert.match(txt, /\d+ of \d+ products placed\. Each row is counted once/);
+  assert.match(txt, /Unresolved \(no group key\) ?\d+/); assert.match(txt, /No valid contribution ?\d+/); assert.match(txt, /No comparable growth/);
+  assert.match(txt, /Growing or steady ?growth ≥ 0%/); assert.match(txt, /Larger share ?≥ 2% of sales/);
   assert.equal((await calls(page, "ei_sales_territory")).filter((c) => c.args.p_export === true).length, 1, "mode changes reuse the complete set");
   await page.click("#eiRecOverlay [data-rec-close]");
   await page.selectOption("#salesPrdPeriod", "ytd");
@@ -282,7 +283,7 @@ test("layout: no horizontal overflow at 320 and 1440 on Rankings, Product analys
     await page.waitForSelector("#salesSumDash .sd-sum");
     const over = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok((await over()) <= 0, `summary @${width}`);
-    await go(page, "products"); await page.waitForSelector("#prdModes"); await page.click('[data-prd-mode="portfolio"]'); await page.click("#prdInsBtn"); await page.waitForSelector("#prdSide .prd-quad", { state: "attached" });
+    await go(page, "products"); await page.waitForSelector("#prdModes"); await page.click('[data-prd-mode="portfolio"]'); await page.click("#prdInsBtn"); await page.waitForSelector("#prdSide .prd-mx", { state: "attached" });
     assert.ok((await over()) <= 0, `products portfolio insights dialog @${width}`);
     assert.ok(await page.$eval("#eiRecOverlay .ei-rec-dialog", (e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), `insights dialog fits @${width}`);
     await page.click("#eiRecOverlay [data-rec-close]");
