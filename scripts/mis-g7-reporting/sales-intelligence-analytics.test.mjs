@@ -8,7 +8,7 @@ import {
   declineCandidates, salesReviewIndicators, reviewSummary, salesInsights, parseSalesParams, salesLinkHash, salesRoute, trendReview, seasonalityNote, comparisonSeries,
   REVIEW_DEFAULTS, lbIsServerRanked,
 } from "../../public/shared/js/executive-intelligence-model.js";
-import { launchBrowser, openDashboard, startServer, calls, setHandler } from "../mis-c1/mis-harness.mjs";
+import { launchBrowser, openDashboard, startServer, calls, setHandler, histView, histGroup } from "../mis-c1/mis-harness.mjs";
 
 const m = (v) => (v === null ? null : { sales_value: v });
 const row = (key, label, cur, pre, ya, share, g1 = null, g2 = null) => ({ key, label, current: m(cur), preceding: m(pre), year_ago: m(ya), contribution_pct: share,
@@ -237,12 +237,16 @@ test("Territory: comparison bars and drill-in; History: comparison chart and tre
     return { data: { anchor: "2026-11-24", start_date: "2025-12-01", latest_mapped_date: "2026-11-24", total: rows.length, limit: 50, offset: 0, has_more: false, export_scope: "CURRENT_PAGE", rows }, error: null };
   });
   await go(page, "history");
-  await page.waitForSelector(".ei-lc");
-  assert.match(norm(await page.textContent(".sx-trend")), /Highest closed month.*Lowest closed month.*Latest closed month/);
-  assert.match(norm(await page.textContent(".sx-trend")), /needs at least 24 comparable months, so none is implied/);
-  await page.selectOption("#salesHistDim", "product"); await page.selectOption("#salesHistLayout", "monthly");
-  await page.waitForSelector(".sx-cmpchart svg[role='img']");
-  assert.match(norm(await page.textContent(".sx-cmpchart .ei-bars-note")), /Showing \d+ of \d+ loaded groups.*not zero/);
+  await page.waitForSelector(".hx-ledger tbody tr");
+  await page.click("[data-hist-basis]"); await page.waitForSelector("#eiRecOverlay:not([hidden])"); assert.match(norm(await page.textContent("#eiRecHost")), /needs at least 24 comparable months, so none is implied/); await page.keyboard.press("Escape");
+  assert.equal(await page.$(".sx-trend"), null, "the separate trend-review list is folded into the KPI strip and the columns");
+  await histGroup(page, "product"); await histView(page, "monthly");
+  await page.waitForSelector("#salesHistResults .ei-table");
+  assert.equal(await page.$(".sx-cmpchart"), null, "no repeated multi-series line chart on grouped history");
+  const before = (await calls(page, "ei_sales_history")).length;
+  await histView(page, "grid"); await page.waitForSelector(".hx-heat");
+  assert.ok((await calls(page, "ei_sales_history")).length - before <= 1, "the heatmap uses the one grouped request; no request for visual variety");
+  assert.match(norm(await page.textContent(".hx .hx-note")), /Scale:.*loaded on this page, not a ranking/);
 });
 test("Overview without Sales access shows no insight and makes no Sales request", { skip: SK }, async () => {
   const { page } = await openDashboard(browser, srv.base, { lens: "overview", noWait: true, width: 1280, init: () => { window.__mis.caps = "view-only"; } });

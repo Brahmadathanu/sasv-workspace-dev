@@ -9,7 +9,7 @@ import {
   HIERARCHY_LEVELS, emptyHierarchy, hierarchyOptions, reconcileHierarchy, hierarchyArgs, hierarchyActive, hierarchyLabels, exportScopeLine,
   refreshJobModel, refreshFreshnessModel, facilityModel, HISTORY_GROUPS,
 } from "../../public/shared/js/executive-intelligence-model.js";
-import { launchBrowser, openDashboard, startServer, calls, WIDTHS, salesView } from "../mis-c1/mis-harness.mjs";
+import { launchBrowser, openDashboard, startServer, calls, WIDTHS, salesView, histView, histGroup } from "../mis-c1/mis-harness.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8").replace(/\r\n/g, "\n"); // line-ending neutral: a Windows checkout may hold CRLF
@@ -197,8 +197,8 @@ test("hierarchy filters cascade in the UI: parent narrows children, change clear
   // History: page 2 then a parent change resets to page 1; p_group stays the grouping, p_group_id the hierarchy id
   await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   assert.deepEqual([(await lastArgs(page, "ei_sales_history")).p_category, (await lastArgs(page, "ei_sales_history")).p_group_id], [1, 111]);
-  await page.selectOption("#salesHistDim", "group"); await page.selectOption("#salesHistLayout", "monthly"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_group === "group_month");
-  await page.selectOption("#salesHistDim", "subgroup"); await page.selectOption("#salesHistLayout", "ranked"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_group === "subgroup");
+  await histGroup(page, "group"); await histView(page, "monthly"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_group === "group_month");
+  await histGroup(page, "subgroup"); await histView(page, "ranked"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_group === "subgroup");
   await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
   await page.$eval("#salesView", (e) => { e.scrollTop = e.scrollHeight; }); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
   assert.equal((await lastArgs(page, "ei_sales_history")).p_offset, 50);
@@ -459,8 +459,8 @@ test("Export parity: history and exceptions export one page with scope, filters,
   await fopen(page); await page.selectOption("#salesHier-category", "1"); await fopen(page); await page.selectOption("#salesRegion", "1"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-sales-export="hist"]')]);
   const lines = fs.readFileSync(await dl.path(), "utf8").replace(/^﻿/, "").trim().split("\r\n");
-  assert.match(lines[0], /COMPLETE FILTERED EXPORT: 12 rows of 12 matching; scope ALL_FILTERED/); assert.equal((await calls(page, "ei_sales_history")).at(-1).args.p_export, true);
-  assert.match(lines[0], /Region: Inside Kerala; Category: Medicines/); assert.equal(lines.length, 14);
+  assert.match(lines[0], /COMPLETE FILTERED EXPORT: 11 rows of 11 matching; scope ALL_FILTERED/); assert.equal((await calls(page, "ei_sales_history")).at(-1).args.p_export, true);
+  assert.match(lines[0], /Region: Inside Kerala; Category: Medicines/); assert.equal(lines.length, 13);
   await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   const [dl2] = await Promise.all([page.waitForEvent("download"), page.click('[data-sales-export="exc"]')]);
   assert.match(dl2.suggestedFilename(), /^executive-intelligence-exceptions-complete\.csv$/);

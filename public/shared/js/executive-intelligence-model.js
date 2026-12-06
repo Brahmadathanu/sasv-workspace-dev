@@ -569,7 +569,9 @@ export function windowBars(d) {
 
 // Complete chronological month series from the history contract with group = month. Valid only when every month came back in
 // one response (total <= rows, first page, no search); otherwise { reason } and the caller shows no chart.
-export function monthlyTrend(d, { group, search = "", page = 1 } = {}) {
+// The Overview line chart needs two months to draw a line (default). The History ledger is a list, so it passes { minMonths: 1, allowEmpty: true }: one returned
+// month, or months that all lack a usable value, are still honest rows; nothing is added for them.
+export function monthlyTrend(d, { group, search = "", page = 1, minMonths = 2, allowEmpty = false } = {}) {
   if (group !== "month") return { reason: "group" };
   if (!d || !Array.isArray(d.rows)) return { reason: "data" };
   if (search || page !== 1 || Number(d.total) > d.rows.length) return { reason: "partial" };
@@ -579,7 +581,7 @@ export function monthlyTrend(d, { group, search = "", page = 1 } = {}) {
     if (!/^\d{4}-\d{2}$/.test(k) || byMonth.has(k)) return { reason: "data" };
     byMonth.set(k, r);
   }
-  if (byMonth.size < 2) return { reason: "short" };
+  if (byMonth.size < minMonths || !byMonth.size) return { reason: "short" };
   const keys = [...byMonth.keys()].sort();
   const start = String(d.start_date || `${keys[0]}-01`).slice(0, 7);
   const anchorKey = String(d.anchor || "").slice(0, 7) || keys[keys.length - 1];
@@ -592,7 +594,7 @@ export function monthlyTrend(d, { group, search = "", page = 1 } = {}) {
     months.push({ key, state: !r ? "missing" : ok ? "ok" : "unavailable", value: ok ? Number(r.sales_value) : null, reported: r && hasValue(r.source_reported_amount) ? Number(r.source_reported_amount) : null, partial: key === anchorKey && key === last, coverage: r ? r.coverage || "" : "" });
   }
   const vals = months.filter((x) => x.value !== null).map((x) => x.value);
-  if (!vals.length) return { reason: "empty" };
+  if (!vals.length && !allowEmpty) return { reason: "empty" };
   return { months, hi: Math.max(0, ...vals), lo: Math.min(0, ...vals), anchor: d.anchor || null };
 }
 
@@ -1239,11 +1241,49 @@ export function trendReview(trend) {
   const latest = closed[closed.length - 1];
   return { ...base, usable: true, highest: byVal[0], lowest: byVal[byVal.length - 1], latest, latestRank: byVal.findIndex((m) => m.key === latest.key) + 1 };
 }
+// History month list (R8): every calendar month of the series with an honest status and, where analytically valid, the month-on-month change.
+// A change exists only between two COMPLETE months that both carry a server value; a partial anchor month, a gap or an unavailable month never
+// produces one (it would compare unlike spans or invent a value). The percentage needs a positive earlier month.
+export function historyMonthRows(trend) {
+  const ms = trend && Array.isArray(trend.months) ? trend.months : [];
+  return ms.map((m, i) => {
+    const prev = i > 0 ? ms[i - 1] : null;
+    const status = m.state === "missing" ? "missing" : m.state === "unavailable" ? "unavailable" : m.partial ? "partial" : "complete";
+    let mom = null, momNote = "";
+    if (status === "complete") {
+      if (!prev) momNote = "First month shown";
+      else if (prev.state === "ok" && !prev.partial) mom = { delta: m.value - prev.value, pct: prev.value > 0 ? ((m.value - prev.value) / prev.value) * 100 : null, prevKey: prev.key };
+      else momNote = prev.state === "missing" ? "No earlier month recorded" : prev.state === "unavailable" ? "Earlier month unavailable" : "Earlier month partial";
+    } else if (status === "partial") momNote = "Partial month, not compared";
+    return { ...m, status, mom, momNote };
+  });
+}
+// Headline figures for the History strip. Averages and extremes use complete valued months only; counts disclose what was left out.
+export function historyKpiStats(trend) {
+  const rows = historyMonthRows(trend);
+  const done = rows.filter((r) => r.status === "complete");
+  if (!done.length) return null;
+  const latest = done[done.length - 1];
+  const hi = done.reduce((a, r) => (r.value > a.value ? r : a), done[0]);
+  const lo = done.reduce((a, r) => (r.value < a.value ? r : a), done[0]);
+  const sum = done.reduce((a, r) => a + r.value, 0);
+  return { latest, hi, lo, average: sum / done.length, completeCount: done.length, left: rows.filter((r) => r.status === "missing" || r.status === "unavailable").length, partial: rows.find((r) => r.status === "partial") || null };
+}
 export const SEASONALITY_MIN_MONTHS = 24;
 export const seasonalityNote = (months) => (months >= SEASONALITY_MIN_MONTHS ? "" : `This view holds ${months} month${months === 1 ? "" : "s"}; a seasonal pattern needs at least ${SEASONALITY_MIN_MONTHS} comparable months, so none is implied. Months with gaps or a partial anchor month are not compared as complete.`);
 // rows: ei_sales_history rows grouped by <dimension>_month. Picks at most `max` dimensions by their value in the latest month present in the
 // loaded rows (a presentation choice, disclosed by the caller); points keep null for a month with no usable value (a gap, never zero).
-export function comparisonSeries(rows, { max = 5, total = null } = {}) {
+// Calendar months from the start month to the anchor month, inclusive ("YYYY-MM" keys).
+export function monthKeysBetween(startIso, anchorIso) {
+  const a = String(startIso || "").slice(0, 7), b = String(anchorIso || "").slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(a) || !/^\d{4}-\d{2}$/.test(b) || a > b) return [];
+  const out = [];
+  for (let [y, m] = a.split("-").map(Number); `${y}-${String(m).padStart(2, "0")}` <= b; m === 12 ? (y++, (m = 1)) : m++) out.push(`${y}-${String(m).padStart(2, "0")}`);
+  return out;
+}
+// With a partial page (total > rows loaded) and a `window`, a group is drawn only if every window month is on the page with a value: a month missing from a
+// partial page may simply not be loaded yet, so it can never be read as a gap or a zero. Returns { unavailable } when fewer than two groups qualify.
+export function comparisonSeries(rows, { max = 5, total = null, window: win = null } = {}) {
   const list = (Array.isArray(rows) ? rows : []).filter((r) => r && r.dimension_id !== null && r.dimension_id !== undefined && /^\d{4}-\d{2}/.test(String(r.month || "")));
   if (!list.length) return null;
   const months = [...new Set(list.map((r) => String(r.month).slice(0, 7)))].sort();
@@ -1252,6 +1292,13 @@ export function comparisonSeries(rows, { max = 5, total = null } = {}) {
     const id = String(r.dimension_id);
     if (!dims.has(id)) dims.set(id, { id, name: r.dimension_name || id, points: {} });
     dims.get(id).points[String(r.month).slice(0, 7)] = hasValue(r.sales_value) ? Number(r.sales_value) : null;
+  }
+  const partialPage = total !== null && Number(total) > list.length;
+  if (partialPage && win && win.length >= 2) {
+    const full = [...dims.values()].filter((d) => win.every((m) => d.points[m] !== null && d.points[m] !== undefined));
+    if (full.length < 2) return { unavailable: true, loaded: dims.size, window: win.length };
+    const ranked = full.sort((a, b) => b.points[win[win.length - 1]] - a.points[win[win.length - 1]] || cmpText(a.name, b.name) || cmpText(a.id, b.id));
+    return { months: win, series: ranked.slice(0, max), dimensionsLoaded: dims.size, eligible: full.length, rowsLoaded: list.length, partial: true, latest: win[win.length - 1] };
   }
   if (dims.size < 2 || months.length < 2) return null;
   const latest = months[months.length - 1];
