@@ -60,7 +60,7 @@ import {
   LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, PRD_STATUS_DIRECTION, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdConcentration, prdRowGroup, FIN_DIRECTIONS, finBalanceDirection, finSignedValue, prdTopShare, prdRunningTotals, prdSortComplete,
   parseThreshold, territoryDrill, REVIEW_DEFAULTS, REVIEW_PERIOD, REVIEW_STATE_LABELS, salesReviewIndicators, reviewSummary, parseSalesParams, trendReview, seasonalityNote, comparisonSeries, niceScale, historyMonthRows, historyKpiStats, monthKeysBetween,
   fractionHtml, cellKind, columnAlign, columnSemantic,
-} from "./executive-intelligence-model.js?ei-r8=14";
+} from "./executive-intelligence-model.js?ei-r8=15";
 
 const MODULE_ID = "executive-mis-dashboard";
 const PLAN_WARNING_STATUS =
@@ -3466,7 +3466,9 @@ function periodPairs(p, d) {
 }
 
 // ---- History (monthly line chart, ranked/monthly lists, month grid) ----------------------------------------------------------------------
-function historyColumns() {
+// momByKey (Monthly view only): month key -> historyMonthRows() entry. The same helper as the register decides whether a change exists, so an invalid
+// comparison (missing, unavailable or partial month, non-positive base for the percentage) is exported as "Not available", never as zero.
+function historyColumns(momByKey = null) {
   const monthly = isMonthGrouping(historyGroupArg(SX.hist.dim, SX.hist.layout));
   return [
     { label: SX.hist.dim === "month" ? "Scope" : "Name", get: (r) => r.dimension_name },
@@ -3478,6 +3480,10 @@ function historyColumns() {
     { label: "ASP per actual package", get: (r) => r.asp_actual_package },
     { label: "ASP per billed package", get: (r) => r.asp_billed_package },
     { label: "Coverage", get: (r) => covText(r.coverage) },
+    ...(momByKey ? [
+      { label: "Change vs previous month", get: (r) => { const m = momByKey.get(String(r.month || "").slice(0, 7)); return m && m.mom ? m.mom.delta : "Not available"; } },
+      { label: "Change vs previous month %", get: (r) => { const m = momByKey.get(String(r.month || "").slice(0, 7)); return m && m.mom && m.mom.pct !== null ? m.mom.pct : "Not available"; } },
+    ] : []),
   ];
 }
 // One ranked/monthly table for History and Territory: the primary measures are columns, the rest open from Details.
@@ -3637,7 +3643,7 @@ function historyLedgerHtml(trend, rows, anchor) {
     <tbody>${list.map((m) => {
       const r = byKey.get(m.key) || null;
       const has = m.status === "complete" || m.status === "partial";
-      const w = has && maxV > 0 ? Math.max(2, Math.round((Math.abs(m.value) / maxV) * 100)) : 0;
+      const w = has && maxV > 0 && m.value !== 0 ? Math.max(2, Math.round((Math.abs(m.value) / maxV) * 100)) : 0; // a genuine zero has no fill; any non-zero value keeps a visible sliver
       const sales = m.status === "missing" ? `<span class="hx-na">No sales recorded</span>` : m.status === "unavailable" ? `Unavailable${m.reported !== null ? `<div class="ei-cell-sub">Source-reported ${escapeHtml(formatCurrencyINR(m.reported))}</div>` : ""}${r && Number(r.ambiguous_amount_groups) > 0 ? `<div class="ei-cell-sub">${escapeHtml(formatIntegerIN(r.ambiguous_amount_groups))} ambiguous source group${Number(r.ambiguous_amount_groups) === 1 ? "" : "s"}</div>` : ""}` : `${escapeHtml(formatCurrencyINR(m.value))}<span class="hx-bar" aria-hidden="true"><i class="${m.status === "partial" ? "part" : m.value < 0 ? "neg" : ""}" style="width:${w}%"></i></span>`;
       const dv = m.mom && m.mom.pct !== null && maxP > 0 ? Math.max(1, Math.round((Math.abs(m.mom.pct) / maxP) * 50)) : 0;
       const mom = m.mom ? `${growthHtml(m.mom.pct, m.mom.delta)}${m.mom.pct !== null && m.mom.pct !== 0 ? `<span class="hx-div" aria-hidden="true"><i class="${m.mom.pct >= 0 ? "up" : "dn"}" style="width:${dv}%"></i></span>` : ""}` : `<span class="hx-na">${escapeHtml(m.momNote || "Not compared")}</span>`;
@@ -3646,6 +3652,24 @@ function historyLedgerHtml(trend, rows, anchor) {
     }).join("")}</tbody></table></div>`;
 }
 
+// Authoritative scope totals for the Basis dialog, shown in EVERY History view (the Monthly figures strip carries month statistics instead). Every value is the
+// server's scope_total or coverage field, formatted only; nothing is added up from the rows on this page. The scope total includes the as-of (partial) month.
+function histScopeBasisHtml(d) {
+  const stt = d.scope_total && typeof d.scope_total === "object" ? d.scope_total : null;
+  const li = (l, v) => `<li><span>${escapeHtml(l)}</span><strong>${v}</strong></li>`;
+  const cov = d.coverage ? covText(d.coverage) : "";
+  if (!stt) return `<p class="prd-kicker">Scope total</p><p class="ei-note">The server returned no scope total for this response${cov ? `. Coverage: ${escapeHtml(cov)}` : ""}.</p>`;
+  const items = [
+    li("Sales value", hasValue(stt.sales_value) ? escapeHtml(formatCurrencyINR(stt.sales_value)) : "Unavailable"),
+    li("Source-reported amount", escapeHtml(money(stt.source_reported_amount, "None"))),
+    li("Net billed packages", escapeHtml(qty(stt.billed_packages, "Not recorded"))),
+    li("Net actual packages", escapeHtml(qty(stt.actual_packages, "Not recorded"))),
+    li("Source groups", escapeHtml(orWord(stt.source_groups, formatIntegerIN, "Unknown"))),
+    li("Ambiguous-amount groups", escapeHtml(orWord(stt.ambiguous_amount_groups, formatIntegerIN, "Unknown"))),
+    ...(cov ? [li("Coverage", escapeHtml(cov))] : []),
+  ];
+  return `<p class="prd-kicker">Scope total (server)</p><ul class="hx-basis-list">${items.join("")}</ul><p class="ei-note">Includes the as-of month to ${escapeHtml(formatDateIN(d.anchor))}, which is partial. Signed billed amount where every source amount is unambiguous; the source-reported amount is shown separately and is not a substitute. Taken from the server for the whole scope, never added up from the rows shown.</p>`;
+}
 function historyResultsHtml(res) {
   const wait = sxState(res, "Sales history", "hist");
   if (wait) return wait;
@@ -3656,9 +3680,9 @@ function historyResultsHtml(res) {
   const monthly = isMonthGrouping(group);
   const anchorKey = String(d.anchor || "").slice(0, 7);
   const seasonal0 = SX.hist.dim === "month" ? seasonalityNote(Math.max(0, monthKeysBetween(d.start_date, d.anchor).length)) : "";
-  SX.histBasis = `<p class="prd-kicker">Period</p><p class="ei-note">${escapeHtml(dateRange(d.start_date, d.anchor))}</p><p class="prd-kicker">Basis</p><p class="ei-note">Closed months come from the shared monthly aggregate; the as-of month is read from daily data, so it is partial and never compared with a complete month.</p>${seasonal0 ? `<p class="ei-note">${escapeHtml(seasonal0)}</p>` : ""}`;
+  SX.histBasis = `${histScopeBasisHtml(d)}<p class="prd-kicker">Period</p><p class="ei-note">${escapeHtml(dateRange(d.start_date, d.anchor))}</p><p class="prd-kicker">Basis</p><p class="ei-note">Closed months come from the shared monthly aggregate; the as-of month is read from daily data, so it is partial and never compared with a complete month.</p>${seasonal0 ? `<p class="ei-note">${escapeHtml(seasonal0)}</p>` : ""}`;
   const basis = "";
-  const trend = monthlyTrend(d, { group, search: SX.hist.search });
+  const trend = monthlyTrend(d, { group, search: SX.hist.search, minMonths: 1, allowEmpty: true });
   const kpis = histKpisHtml(d, trend, group, rows.length);
   const visuals = !trend.months && SX.hist.dim === "month" ? `<div class="ei-note">No monthly ledger is drawn: it needs the full month series in one response, and the current page or search does not give that.</div>` : "";
   if (!rows.length) return `${kpis}${basis}<div class="ei-state ei-state-unavailable" role="status">${SX.hist.search ? `No rows match "${escapeHtml(SX.hist.search)}".` : "The server returned no rows for these filters."}</div>`;
@@ -3829,7 +3853,7 @@ function sdTrendHtml() {
   const body = rows.map(([x, label, g], i) => {
     const v = vals[i];
     const span = x ? dateRange(x.start_date, x.end_date) : "Not returned";
-    const w = v !== null && max > 0 ? Math.max(2, Math.round((Math.abs(v) / max) * 100)) : 0;
+    const w = v !== null && v !== 0 && max > 0 ? Math.max(2, Math.round((Math.abs(v) / max) * 100)) : 0; // a genuine zero has no fill
     const base = i > 0 && v !== null && v > 0;
     const delta = base && curV !== null ? curV - v : null;
     const chg = i === 0 ? `<span class="sdc-na">Current period</span>` : base && hasValue(g) ? `<span class="sx-delta ${Number(g) === 0 ? "" : Number(g) > 0 ? "up" : "dn"}">${Number(g) === 0 ? "" : Number(g) > 0 ? "&#9650; " : "&#9660; "}${escapeHtml(pct(g).replace(/^[+-]/, ""))}</span>${delta !== null ? `<span class="sdc-abs">${delta < 0 ? "-" : "+"}${escapeHtml(formatCurrencyINR(Math.abs(delta)))}</span>` : ""}` : `<span class="sdc-na">${v === null ? "No recorded sales" : "No positive base"}</span>`;
@@ -5155,7 +5179,8 @@ async function exportSalesComplete(kind) {
       note = `${territoryGroupKind(SX.terr.group) === "assigned" ? "classification basis current valid active KYC" : "selling geography from the transaction"}; ${attrSummaryLine(cur)}`;
     } else if (kind === "hist") {
       const g = historyGroupArg(SX.hist.dim, SX.hist.layout);
-      cols = historyColumns(); title = "sales history"; file = "history"; group = g; sort = SX.hist.sort; period = `${SX.hist.months} months`; note = "closed months from the monthly aggregate; the anchor month from daily data";
+      const exTrend = SX.hist.dim === "month" ? monthlyTrend(data, { group: "month", search: SX.hist.search, minMonths: 1, allowEmpty: true }) : null;
+      cols = historyColumns(SX.hist.dim === "month" ? new Map(exTrend && exTrend.months ? historyMonthRows(exTrend).map((m) => [m.key, m]) : []) : null); title = "sales history"; file = "history"; group = g; sort = SX.hist.sort; period = `${SX.hist.months} months`; note = "closed months from the monthly aggregate; the anchor month from daily data";
     } else if (kind === "exc") {
       cols = [
         { label: "Product", get: (r) => r.product_name }, { label: "SKU", get: (r) => r.sku_id }, { label: "Pack", get: (r) => [r.pack_size, r.uom].filter((v) => v != null && v !== "").join(" ") },

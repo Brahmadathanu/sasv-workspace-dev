@@ -3457,6 +3457,11 @@
       .hx-seg-b.is-on { background: var(--sasv-selection-soft); color: var(--sasv-action-primary-active, var(--mis-accent)); font-weight: var(--sasv-fw-semibold); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mis-accent) 42%, var(--mis-surface)); border-radius: 999px; }
       .hx-seg-b:focus-visible { outline: 2px solid var(--mis-focus-ring); outline-offset: -2px; }
       .hx-tabnote { margin: 4px 2px 0; color: var(--mis-muted); font-size: var(--sasv-text-xs, 0.75rem); }
+      .hx-basis-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 0; border: 1px solid var(--mis-border); border-radius: var(--sasv-radius-md, 8px); overflow: hidden; }
+      .hx-basis-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--mis-divider, var(--mis-border)); font-size: var(--sasv-text-sm, 0.8125rem); }
+      .hx-basis-list li:last-child { border-bottom: 0; }
+      .hx-basis-list span { color: var(--mis-muted); }
+      .hx-basis-list strong { font-weight: var(--sasv-fw-medium, 500); font-variant-numeric: tabular-nums; text-align: right; }
       .hx-bar, .hx-div { display: block; position: relative; height: 4px; margin-top: 3px; border-radius: 2px; background: var(--mis-divider, var(--mis-border)); overflow: hidden; }
       .hx-bar i { display: block; height: 100%; border-radius: 2px; background: var(--mis-accent); }
       .hx-bar i.part { background: transparent; box-shadow: inset 0 0 0 1px var(--mis-accent); }
@@ -3655,6 +3660,6 @@
       </div>
     </div>
 
-    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-6"></script>
+    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-7"></script>
   </body>
 </html>

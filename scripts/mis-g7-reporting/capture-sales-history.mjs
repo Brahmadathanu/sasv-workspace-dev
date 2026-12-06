@@ -27,6 +27,7 @@ for (const [w, h] of [[1440, 900], [768, 1000], [390, 800], [320, 700]]) {
   if (w === 1440) {
     await histView(page, "ledger"); await settle(page);
     await page.click("#salesHistResults tr.sx-row"); await page.waitForTimeout(300); await shot(page, "history-row-dialog-1440");
+    await page.keyboard.press("Escape"); await page.click("[data-hist-basis]"); await page.waitForSelector("#eiRecOverlay:not([hidden]) .hx-basis-list"); await page.waitForTimeout(300); await shot(page, "history-basis-scope-total-1440");
   }
   await context.close();
 }

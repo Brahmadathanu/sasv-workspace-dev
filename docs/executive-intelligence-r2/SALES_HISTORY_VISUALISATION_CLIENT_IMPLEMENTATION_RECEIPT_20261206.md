@@ -4,7 +4,7 @@ Client only. No server object, SQL migration, Supabase, permission, `public/sw.j
 
 ## Baseline
 - Base: `origin/main` `f2ff51b5` (includes Portfolio and Finance balance direction, #570). Branch `claude/ei-r8-sales-history-refinement`, rebased onto that base; five conflicts in the dashboard files and four cache-assertion tests were resolved by keeping main's content and adding this package on top.
-- The controlling History assignment document (`SALES_HISTORY_LOCAL_REFINEMENT_ASSIGNMENT_20261206.md`) is **not present in the repository**; the owner's pasted briefs and iterative local review directed the work. The Products Growth assignment was used as the delivery stand-in.
+- Controlling document: `docs/executive-intelligence-r2/SALES_HISTORY_LOCAL_REFINEMENT_ASSIGNMENT_20261206.md` (present in the repository at the submitted commit; the first version of this receipt wrongly said it was missing). Its original preference to retain the existing line chart on History is **superseded by the owner-approved coordinated visualisation brief**, which kept the Overview trend line, moved month-wise analysis to the History ledger and heat map, and removed the History line and column charts as duplicating Overview.
 
 ## Final accepted refinements (owner-reviewed locally on fixture and live previews)
 - **History controls**: As of, Period and Group by in the same shared scope pill design as Products. Group by appears only on grouped views.
@@ -20,8 +20,16 @@ Client only. No server object, SQL migration, Supabase, permission, `public/sw.j
 ## Cross-view visualisation decisions
 Overview owns the trend line; Summary owns matched-period comparison; Products owns ranking/growth/portfolio views; History owns month-wise analysis (ledger, ranking, grid) without repeating a chart. Never imply complete coverage or global ranking from a loaded page: grids and rankings state "rows loaded on this page, not a ranking"; scope totals come from the server, not the page; no estimated history and no seasonality claim without enough complete months.
 
+## Review corrections (after independent review of `2c996214`)
+1. **Authoritative scope total preserved.** A new `histScopeBasisHtml` places the server `scope_total` (sales value, source-reported amount, net billed and actual packages, source groups, ambiguous-amount groups) and the response coverage into the Basis dialog of **every** History view, labelled as including the partial as-of month and never summed from rows. The Monthly figures strip is unchanged.
+2. **Genuine zero has no fill.** History ledger bar and Summary matched-period bar use width 0 for an exact zero value; any non-zero value keeps the 2% minimum sliver.
+3. **One-month and sparse series.** `monthlyTrend` gained `minMonths` (default 2) and `allowEmpty` (default false). Overview still uses the defaults, so its behaviour is unchanged; the History ledger passes `{ minMonths: 1, allowEmpty: true }`. A single returned month renders as one row (partial, no comparison); months the server did not return stay as "No observations"; no rows is never turned into a series. The fixture now derives `start_date` from the requested number of months.
+4. **Export parity.** The complete Monthly CSV keeps all nine existing columns and appends `Change vs previous month` (signed money) and `Change vs previous month %`, computed by `historyMonthRows` over the complete export response (the same helper as the register). Missing, unavailable, partial or first months, and a percentage on a non-positive base, are exported as `Not available`, never zero. Grouped History exports are unchanged.
+5. **Receipt** corrected as above.
+6. **Shared row dialog verified.** A test compares every table header (including optional columns) with the dialog labels for History Monthly, History Ranking, Territory and Exceptions and exercises the History `View SKUs` and Territory drill actions from the dialog.
+
 ## Cache safety
-Latest main used `ei-r8-shell-5` and `ei-r8=13`; local development used `shell-4`/`12` (lower). Advanced to the next unused values: **`executive-mis-dashboard.js?mis-c1=ei-r8-shell-6`** and **`executive-intelligence-model.js?ei-r8=14`**. Assertions updated in static, r5-visual, r5-maturity, r8-access and debtor-kyc tests (the PWA stale-cache test now also seeds `shell-5` and `ei-r8=13` as old entries). `public/sw.js` untouched.
+Latest main used `ei-r8-shell-5` and `ei-r8=13`. The first PR head advanced to `shell-6`/`14`; this correction round advances to the next unused values **`executive-mis-dashboard.js?mis-c1=ei-r8-shell-7`** and **`executive-intelligence-model.js?ei-r8=15`**. (Original note: development had used `shell-4`/`12`.) Assertions updated in static, r5-visual, r5-maturity, r8-access and debtor-kyc tests (the PWA stale-cache test seeds `shell-5`/`13` and `shell-6`/`14` as old entries). `public/sw.js` untouched.
 
 ## Changed paths
 - `public/shared/executive-mis-dashboard.html`
@@ -42,10 +50,14 @@ Latest main used `ei-r8-shell-5` and `ei-r8=13`; local development used `shell-4
 - `scripts/mis-g7-reporting/sales-performance-r8.test.mjs`
 - `scripts/mis-g7-reporting/sales-summary-checkpoint.test.mjs`
 - `scripts/mis-g7-reporting/static.test.mjs`
+- Corrections round adds `scripts/mis-g7-reporting/sales-history-corrections.test.mjs` and the Basis screenshot `history-basis-scope-total-1440.png`; it also changes `scripts/mis-c1/mis-harness.mjs`, the dashboard HTML/JS, the model and the cache assertions.
 - Synthetic screenshots: `docs/executive-intelligence-r2/sales-history-implementation-20261206/` (14 PNG, fixture data only, no live business data).
 - SQL migration CRLF-only working-copy differences were excluded.
 
-## Regression results (local Windows host, Node 24.5, Chromium only; run serially)
+## Focused tests for the corrections round (local, Chromium)
+`sales-history-corrections.test.mjs`: 10/10 pass (model: one-month, sparse, zero; browser: single-month selection, sparse response, genuine-zero bars in ledger and Summary, Basis scope total in Monthly/Ranking/Heat map, Monthly CSV parity and Not available cases, grouped CSV unchanged, shared row dialog in History/Territory/Exceptions). Affected suites (`sales-performance-r8`, `sales-summary-checkpoint`, `sales-history-r8`, `static`, `executive-intelligence*`, `sales-intelligence-analytics`, `executive-mis-c1`): 231 tests, 222 pass, 9 fail — the nine `webkit:` tests only (no WebKit binary on this host). The consolidated regression below is from the first PR head; hosted CI is the final gate for this round.
+
+## Regression results (first PR head `2c996214`; local Windows host, Node 24.5, Chromium only; run serially)
 - `node --test --test-concurrency=1 scripts/mis-g7-reporting/*.test.mjs`: **367 tests, 355 pass, 10 fail, 2 skipped.** No genuine failure.
 - `node --test --test-concurrency=1 scripts/mis-c1/*.test.mjs`: **55 tests, 55 pass.**
 - **Environment-related failures (9):** every `webkit:` Debtor KYC/Finance test — no WebKit binary on this host. **Pre-existing (1 file):** `ei-number-presentation.test.mjs` fails to load under this CRLF checkout; reproduced on clean main before this work. **Pre-existing skips (2).**
@@ -57,10 +69,10 @@ Latest main used `ei-r8-shell-5` and `ei-r8=13`; local development used `shell-4
 Owner accepted the local fixture and live previews and instructed delivery on 6 Dec 2026 ("current local visual and analytical refinements are accepted").
 
 ## Protected asset blobs (`git hash-object`, LF-normalised, at the delivery head)
-- `public/shared/executive-mis-dashboard.html` `c25492c19d79204186f159b8027bea8d985443a2`
-- `public/shared/js/executive-mis-dashboard.js` `10bf010f2c4f83b9144c52c647c7604a58dc6375`
-- `public/shared/js/executive-intelligence-model.js` `7d5d8301f9b00c5845309c55cf2696bc65b9fa92`
+- `public/shared/executive-mis-dashboard.html` `a44c7cf3d8944ca95dc018c99b4c8f875c53cdee`
+- `public/shared/js/executive-mis-dashboard.js` `37e10f237559d313d983e5bf982c0b677b65d2b1`
+- `public/shared/js/executive-intelligence-model.js` `b9378b7be28f60c42ea56433158b9d3014767d9b`
 Not pinned in `ei-approved-delta.mjs`; registration is left to the reviewer.
 
 ## Outstanding limitations
-Summary comparison bars remain blue (not teal); `salesLineChartHtml`/`paintLine` are unreferenced and kept; Territory and Exceptions row dialogs follow the shared convention only; the History assignment document is missing.
+Summary comparison bars remain blue (not teal); `salesLineChartHtml`/`paintLine` are unreferenced and kept; Territory and Exceptions row dialogs follow the shared convention only.

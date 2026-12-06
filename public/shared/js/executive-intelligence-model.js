@@ -569,7 +569,9 @@ export function windowBars(d) {
 
 // Complete chronological month series from the history contract with group = month. Valid only when every month came back in
 // one response (total <= rows, first page, no search); otherwise { reason } and the caller shows no chart.
-export function monthlyTrend(d, { group, search = "", page = 1 } = {}) {
+// The Overview line chart needs two months to draw a line (default). The History ledger is a list, so it passes { minMonths: 1, allowEmpty: true }: one returned
+// month, or months that all lack a usable value, are still honest rows; nothing is added for them.
+export function monthlyTrend(d, { group, search = "", page = 1, minMonths = 2, allowEmpty = false } = {}) {
   if (group !== "month") return { reason: "group" };
   if (!d || !Array.isArray(d.rows)) return { reason: "data" };
   if (search || page !== 1 || Number(d.total) > d.rows.length) return { reason: "partial" };
@@ -579,7 +581,7 @@ export function monthlyTrend(d, { group, search = "", page = 1 } = {}) {
     if (!/^\d{4}-\d{2}$/.test(k) || byMonth.has(k)) return { reason: "data" };
     byMonth.set(k, r);
   }
-  if (byMonth.size < 2) return { reason: "short" };
+  if (byMonth.size < minMonths || !byMonth.size) return { reason: "short" };
   const keys = [...byMonth.keys()].sort();
   const start = String(d.start_date || `${keys[0]}-01`).slice(0, 7);
   const anchorKey = String(d.anchor || "").slice(0, 7) || keys[keys.length - 1];
@@ -592,7 +594,7 @@ export function monthlyTrend(d, { group, search = "", page = 1 } = {}) {
     months.push({ key, state: !r ? "missing" : ok ? "ok" : "unavailable", value: ok ? Number(r.sales_value) : null, reported: r && hasValue(r.source_reported_amount) ? Number(r.source_reported_amount) : null, partial: key === anchorKey && key === last, coverage: r ? r.coverage || "" : "" });
   }
   const vals = months.filter((x) => x.value !== null).map((x) => x.value);
-  if (!vals.length) return { reason: "empty" };
+  if (!vals.length && !allowEmpty) return { reason: "empty" };
   return { months, hi: Math.max(0, ...vals), lo: Math.min(0, ...vals), anchor: d.anchor || null };
 }
 
