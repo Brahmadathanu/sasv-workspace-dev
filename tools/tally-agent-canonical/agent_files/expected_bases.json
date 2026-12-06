@@ -1,4 +1,5 @@
 {
  "scripts/fetch_xml_worker.py": "10da66280269d2f3dab73c9abfd15033ea3acf7fb82bd80e319ac4e0e8d68ae2",
- "scripts/tally_source_validate.py": "18b7c811b82948a9840cb4064be6d73ef8362790b099e62aefea416b67a6849e"
+ "scripts/tally_source_validate.py": "18b7c811b82948a9840cb4064be6d73ef8362790b099e62aefea416b67a6849e",
+ "scripts/inv_movement_job.py": "68d4292d2c01b07cb22eb46422cdfe6b26584c3f5d81fa7bf059f599ccea130d"
 }

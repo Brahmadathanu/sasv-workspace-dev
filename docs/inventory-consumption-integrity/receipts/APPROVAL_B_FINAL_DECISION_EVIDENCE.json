@@ -1,0 +1,6997 @@
+{
+  "basis": "c865a4788e0517a5e3575cb289bb02cd2ad264a7 residual voucher registers; spot-checked against live diagnostics on 2026-12-06 IST",
+  "counts": {
+    "demand_identity_lines": 954,
+    "non_demand_identity_lines": 670,
+    "mapped_classification_lines": 565,
+    "mapped_uom_statuses_all": 75,
+    "mapped_uom_stock_movements": 73,
+    "mapped_uom_stock_equation_eligible": 72,
+    "mapped_uom_demand_signed": 41,
+    "mapped_uom_orders": 2,
+    "classification_uom_overlap": 1
+  },
+  "demand_identities": [
+    {
+      "group": [
+        "ARTIBAN FORTE (Loose)",
+        "Pcs"
+      ],
+      "lines": 118,
+      "first_date": "2024-10-12",
+      "last_date": "2025-09-22",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pcs",
+          "direction": "IN",
+          "quantity": "2130"
+        },
+        {
+          "unit": "Pcs",
+          "direction": "OUT",
+          "quantity": "1989"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-12",
+          "POS",
+          "SF/061"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-12",
+          "POS",
+          "SF/065"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-09-22",
+          "Material In",
+          "5"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Uluva: Grade 2",
+        "Kg."
+      ],
+      "lines": 115,
+      "first_date": "2024-04-09",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "22.640"
+        },
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1736.655"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-09",
+          "RM - Issue",
+          "45"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-04-18",
+          "RM - Issue",
+          "97"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Stock Journal : RMS",
+          "145"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "XXPachakarpooramXX",
+        "Kg."
+      ],
+      "lines": 48,
+      "first_date": "2024-04-08",
+      "last_date": "2024-06-29",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "0.600"
+        },
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "179.760"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-08",
+          "RM - Issue",
+          "31"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-04-09",
+          "RM - Issue",
+          "48"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-06-29",
+          "RM - Issue",
+          "865"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "YOGARAJAGULGULU (Loose)",
+        "Nos"
+      ],
+      "lines": 37,
+      "first_date": "2024-10-19",
+      "last_date": "2025-06-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "878"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "739"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-19",
+          "POS",
+          "SF/223"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-19",
+          "Stock Journal : Tvm",
+          "19"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-06-27",
+          "Material Out",
+          "3"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "REGAS (Loose)",
+        "Nos"
+      ],
+      "lines": 35,
+      "first_date": "2024-10-13",
+      "last_date": "2025-09-22",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "790"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "655"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "POS",
+          "SF/122"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "Stock Journal : Tvm",
+          "12"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-09-22",
+          "Material In",
+          "5"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "20 G HDPE Wad",
+        "Nos"
+      ],
+      "lines": 27,
+      "first_date": "2024-04-05",
+      "last_date": "2024-09-07",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "69000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-05",
+          "PM - Issue",
+          "7"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-04-06",
+          "PM - Issue",
+          "10"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-09-07",
+          "PM - Issue",
+          "906"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "ARJUN FORTE (Loose)",
+        "Nos"
+      ],
+      "lines": 26,
+      "first_date": "2024-10-13",
+      "last_date": "2025-09-22",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "740"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "630"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "POS",
+          "SF/128"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "Stock Journal : Tvm",
+          "13"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-09-22",
+          "Material In",
+          "5"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Kurunthotti - Pulverizer",
+        "Kg."
+      ],
+      "lines": 25,
+      "first_date": "2024-04-09",
+      "last_date": "2026-11-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "479.978"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-09",
+          "RM - Issue",
+          "45"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-04-09",
+          "RM - Issue",
+          "47"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-11-27",
+          "RM - Issue",
+          "2477"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Hridayarenjini 30 G - Monocarton Metallic Finish",
+        "Nos"
+      ],
+      "lines": 22,
+      "first_date": "2024-06-07",
+      "last_date": "2025-12-08",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "129616"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-07",
+          "PM - Issue",
+          "276"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-06-08",
+          "PM - Issue",
+          "281"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-12-08",
+          "PM - Issue",
+          "1160"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Uluva - Karkkidaka Kanji",
+        "Kg."
+      ],
+      "lines": 22,
+      "first_date": "2024-06-29",
+      "last_date": "2026-07-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "4431.510"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-29",
+          "RM - Issue",
+          "873"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-06-29",
+          "RM - Issue",
+          "874"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-07-31",
+          "RM - Issue",
+          "1333"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "LDPE Tube - Hridayarenjini Lepam 30 G (115 mm)",
+        "Nos"
+      ],
+      "lines": 19,
+      "first_date": "2024-06-07",
+      "last_date": "2025-12-08",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "127150"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-07",
+          "PM - Issue",
+          "276"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-06-08",
+          "PM - Issue",
+          "281"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-12-08",
+          "PM - Issue",
+          "1160"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "VATHAMARMAKAN CAP (Loose)",
+        "Nos"
+      ],
+      "lines": 19,
+      "first_date": "2024-10-15",
+      "last_date": "2025-09-22",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "450"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "370"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-15",
+          "POS",
+          "SF/174"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-15",
+          "Stock Journal : Tvm",
+          "17"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-09-22",
+          "Material In",
+          "5"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "VILWADI PILLS (Loose)",
+        "Nos"
+      ],
+      "lines": 19,
+      "first_date": "2024-11-06",
+      "last_date": "2025-06-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "514"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "334"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-06",
+          "POS",
+          "SF/676"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-11-06",
+          "Stock Journal : Tvm",
+          "26"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-06-27",
+          "Material Out",
+          "3"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "JUMBOLENE (Loose)",
+        "Nos"
+      ],
+      "lines": 18,
+      "first_date": "2024-10-15",
+      "last_date": "2025-06-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "700"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "460"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-15",
+          "POS",
+          "SF/163"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-15",
+          "Stock Journal : Tvm",
+          "16"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-06-27",
+          "Material Out",
+          "3"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "ENDOPILE (Loose)",
+        "Nos"
+      ],
+      "lines": 17,
+      "first_date": "2024-10-13",
+      "last_date": "2025-06-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "540"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "420"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "POS",
+          "SF/140"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "Stock Journal : Tvm",
+          "14"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-06-27",
+          "Material Out",
+          "3"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Jathikka Parippu: Grade 2",
+        "Kg."
+      ],
+      "lines": 15,
+      "first_date": "2026-01-01",
+      "last_date": "2026-07-23",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "0.576"
+        },
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "20.634"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2026-01-01",
+          "RM - Issue",
+          "2812"
+        ],
+        [
+          "SASV 2025-2026",
+          "2026-01-09",
+          "RM - Issue",
+          "2956"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-07-23",
+          "RM - Issue",
+          "1223"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "VETTUMARAN PILLS (Loose)",
+        "Nos"
+      ],
+      "lines": 15,
+      "first_date": "2024-12-31",
+      "last_date": "2025-06-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "350"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "316"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-12-31",
+          "POS",
+          "SF/989"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-12-31",
+          "Stock Journal : Tvm",
+          "31"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-06-27",
+          "Material Out",
+          "3"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Carton - Hridayarenjini Printed OK 30 G x 100 Nos",
+        "Nos"
+      ],
+      "lines": 13,
+      "first_date": "2024-06-07",
+      "last_date": "2025-04-17",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "674"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-07",
+          "PM - Issue",
+          "276"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-06-08",
+          "PM - Issue",
+          "281"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-04-17",
+          "PM - Issue",
+          "57"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "NL-Karkidakakanji",
+        "Nos"
+      ],
+      "lines": 13,
+      "first_date": "2024-06-16",
+      "last_date": "2025-07-11",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "58006"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-16",
+          "PM - Issue",
+          "345"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-06-29",
+          "PM - Issue",
+          "440"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-07-11",
+          "PM - Issue",
+          "430"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "SOLANUM FORTE (Loose)",
+        "Nos"
+      ],
+      "lines": 13,
+      "first_date": "2024-11-10",
+      "last_date": "2025-06-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "500"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "330"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-10",
+          "POS",
+          "SF/750"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-11-10",
+          "Stock Journal : Tvm",
+          "28"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-06-27",
+          "Material Out",
+          "3"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "NEERKOVAI MATHRAI (Loose)",
+        "Nos"
+      ],
+      "lines": 12,
+      "first_date": "2024-11-10",
+      "last_date": "2025-02-26",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "318"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "249"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-10",
+          "POS",
+          "SF/751"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-11-10",
+          "Stock Journal : Tvm",
+          "28"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-02-26",
+          "Stock Journal : Tvm",
+          "62"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "REJULIV FORTE (Loose)",
+        "Nos"
+      ],
+      "lines": 12,
+      "first_date": "2024-11-02",
+      "last_date": "2025-06-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "620"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "370"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-02",
+          "POS",
+          "SF/569"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-11-02",
+          "POS",
+          "SF/570"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-06-27",
+          "Material Out",
+          "3"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "BALASARVANGAM SG CAP (Loose)",
+        "Nos"
+      ],
+      "lines": 11,
+      "first_date": "2024-10-13",
+      "last_date": "2025-01-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "350"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "300"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "POS",
+          "SF/144"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "Stock Journal : Tvm",
+          "15"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-31",
+          "Stock Journal : Tvm",
+          "38"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "DHANWANTHARAM PILLS (Loose)",
+        "Nos"
+      ],
+      "lines": 11,
+      "first_date": "2025-01-01",
+      "last_date": "2025-01-19",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "200"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "149"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-01",
+          "POS",
+          "SF/1014"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-01",
+          "Stock Journal : Tvm",
+          "32"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-19",
+          "POS",
+          "SF/1155"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "BHAVANA KADUKKAI TABLET (Loose)",
+        "Nos"
+      ],
+      "lines": 10,
+      "first_date": "2024-11-06",
+      "last_date": "2025-06-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "194"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "158"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-06",
+          "POS",
+          "SF/673"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-11-06",
+          "Stock Journal : Tvm",
+          "26"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-06-27",
+          "Material Out",
+          "3"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "SWASANANDAM PILLS (Loose)",
+        "Nos"
+      ],
+      "lines": 10,
+      "first_date": "2025-01-05",
+      "last_date": "2025-06-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "104"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "93"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-05",
+          "POS",
+          "SF/1075"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-05",
+          "Stock Journal : Tvm",
+          "34"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-06-27",
+          "Material Out",
+          "3"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "ARTIBAN FORTE (10x10)",
+        "Pkt"
+      ],
+      "lines": 9,
+      "first_date": "2024-10-12",
+      "last_date": "2025-02-26",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pkt",
+          "direction": "IN",
+          "quantity": "8"
+        },
+        {
+          "unit": "Pkt",
+          "direction": "OUT",
+          "quantity": "18"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-12",
+          "Stock Journal : Tvm",
+          "11"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-16",
+          "Stock Journal : Tvm",
+          "18"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-02-26",
+          "Stock Journal : Tvm",
+          "62"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KARPOORADI THAILAM 200 ML",
+        "Btl"
+      ],
+      "lines": 8,
+      "first_date": "2024-10-13",
+      "last_date": "2024-10-17",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "12"
+        },
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "12"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "Material Out",
+          "15"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-17",
+          "Material In",
+          "2"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "SIDDHAKAYATHIRUMENI THAILAM 200 ML",
+        "Btl"
+      ],
+      "lines": 8,
+      "first_date": "2025-01-25",
+      "last_date": "2025-03-07",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "12"
+        },
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "12"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-25",
+          "Material Out",
+          "77"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-03-07",
+          "Material In",
+          "21"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KAISHORAGULGULU PILLS (Loose)",
+        "Nos"
+      ],
+      "lines": 7,
+      "first_date": "2024-12-31",
+      "last_date": "2025-06-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "370"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "199"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-12-31",
+          "POS",
+          "SF/985"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-12-31",
+          "Stock Journal : Tvm",
+          "30"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-06-27",
+          "Material Out",
+          "3"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Bulk Stock - Murukkanvithai Mathirai",
+        "Nos"
+      ],
+      "lines": 6,
+      "first_date": "2024-05-09",
+      "last_date": "2026-09-07",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "37848"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-05-09",
+          "RM - Issue",
+          "190"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-10-28",
+          "RM - Issue",
+          "2087"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-09-07",
+          "RM - Issue",
+          "1692"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "RM - Vazhaipoo Vatakam Podimarunnu",
+        "Kg."
+      ],
+      "lines": 6,
+      "first_date": "2024-08-08",
+      "last_date": "2026-11-03",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "44.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-08-08",
+          "RM - Issue",
+          "1417"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-12-10",
+          "RM - Issue",
+          "2940"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-11-03",
+          "RM - Issue",
+          "2303"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "30 ML PET Bottle - Natural",
+        "Nos"
+      ],
+      "lines": 5,
+      "first_date": "2024-04-17",
+      "last_date": "2025-05-09",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "16679"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-17",
+          "PM - Issue",
+          "51"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-07-01",
+          "PM - Issue",
+          "444"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-05-09",
+          "PM - Issue",
+          "133"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "YOGARAJAGULGULU 100 NOS",
+        "Btl"
+      ],
+      "lines": 5,
+      "first_date": "2024-10-19",
+      "last_date": "2025-01-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "1"
+        },
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "6"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-19",
+          "Stock Journal : Tvm",
+          "19"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-11-01",
+          "Stock Journal : Tvm",
+          "23"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-31",
+          "Stock Journal : Tvm",
+          "38"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "ARJUN FORTE (10x10)",
+        "Pkt"
+      ],
+      "lines": 4,
+      "first_date": "2024-10-13",
+      "last_date": "2025-01-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pkt",
+          "direction": "IN",
+          "quantity": "2"
+        },
+        {
+          "unit": "Pkt",
+          "direction": "OUT",
+          "quantity": "4"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "Stock Journal : Tvm",
+          "13"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-19",
+          "Stock Journal : Tvm",
+          "20"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-31",
+          "Stock Journal : Tvm",
+          "38"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "DANDYARISHTAM 450 ML",
+        "Btl"
+      ],
+      "lines": 4,
+      "first_date": "2025-01-22",
+      "last_date": "2025-01-22",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "2"
+        },
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "2"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-22",
+          "Material In",
+          "13"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "ENDOPILE (10x10)",
+        "Pkt"
+      ],
+      "lines": 4,
+      "first_date": "2024-10-13",
+      "last_date": "2025-01-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pkt",
+          "direction": "IN",
+          "quantity": "2"
+        },
+        {
+          "unit": "Pkt",
+          "direction": "OUT",
+          "quantity": "4"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "Stock Journal : Tvm",
+          "14"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-19",
+          "Stock Journal : Tvm",
+          "20"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-31",
+          "Stock Journal : Tvm",
+          "38"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KUNTHIRIKKA THAILAM 200 ML",
+        "Btl"
+      ],
+      "lines": 4,
+      "first_date": "2024-11-23",
+      "last_date": "2024-11-23",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "2"
+        },
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "2"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-23",
+          "Material In",
+          "8"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Karpooradi Thailam 5 L",
+        "Nos"
+      ],
+      "lines": 4,
+      "first_date": "2024-05-09",
+      "last_date": "2024-08-24",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "16"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-05-09",
+          "PM - Issue",
+          "147"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-06-26",
+          "PM - Issue",
+          "411"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-08-24",
+          "PM - Issue",
+          "830"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Krimishodhini Gulika (Sample) 12 Nos",
+        "Nos"
+      ],
+      "lines": 4,
+      "first_date": "2024-04-20",
+      "last_date": "2024-12-18",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "3255"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-20",
+          "PM - Issue",
+          "69"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-09-09",
+          "PM - Issue",
+          "913"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-12-18",
+          "PM - Issue",
+          "1401"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "NEELIBHRINGADI KERAM 200 ML",
+        "Btl"
+      ],
+      "lines": 4,
+      "first_date": "2026-05-05",
+      "last_date": "2026-05-05",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "6"
+        },
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "6"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-05-05",
+          "Material Out",
+          "2"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "PARANGIPATTA CHOORNAM 50 GM",
+        "Btl"
+      ],
+      "lines": 4,
+      "first_date": "2024-10-04",
+      "last_date": "2024-10-04",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "6"
+        },
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "6"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-04",
+          "Material Out",
+          "7"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "PATHYAKSHADHATHRYADI KASHAYAM 450 ML",
+        "Btl"
+      ],
+      "lines": 4,
+      "first_date": "2024-11-23",
+      "last_date": "2024-11-23",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "4"
+        },
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "4"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-23",
+          "Material In",
+          "8"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "REGAS (10x10)",
+        "Pkt"
+      ],
+      "lines": 4,
+      "first_date": "2024-10-13",
+      "last_date": "2025-01-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pkt",
+          "direction": "IN",
+          "quantity": "1"
+        },
+        {
+          "unit": "Pkt",
+          "direction": "OUT",
+          "quantity": "5"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "Stock Journal : Tvm",
+          "12"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-11-02",
+          "Stock Journal : Tvm",
+          "24"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-31",
+          "Stock Journal : Tvm",
+          "38"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "RM - Meninokki Choornam",
+        "Kg."
+      ],
+      "lines": 4,
+      "first_date": "2026-05-19",
+      "last_date": "2026-05-19",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "264.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-05-19",
+          "RM - Issue",
+          "470"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-05-19",
+          "RM - Issue",
+          "471"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-05-19",
+          "RM - Issue",
+          "473"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "SAHACHARADI KUZHAMBU 200 ML",
+        "Btl"
+      ],
+      "lines": 4,
+      "first_date": "2024-10-16",
+      "last_date": "2024-10-16",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "4"
+        },
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "4"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-16",
+          "Material Out",
+          "21"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Wip Nirgundyadi Erandam",
+        "Kg."
+      ],
+      "lines": 4,
+      "first_date": "2024-08-20",
+      "last_date": "2026-01-13",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "31.100"
+        },
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "91.700"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-08-20",
+          "Material Out",
+          "4"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-04-15",
+          "Material Out",
+          "1"
+        ],
+        [
+          "SASV 2025-2026",
+          "2026-01-13",
+          "Material Out",
+          "9"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "20.5 x 31 CM Stand-Up Pouch - Natural",
+        "Nos"
+      ],
+      "lines": 3,
+      "first_date": "2025-01-22",
+      "last_date": "2025-03-21",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "3125"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-22",
+          "PM - Issue",
+          "1501"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-23",
+          "PM - Issue",
+          "1505"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-03-21",
+          "PM - Issue",
+          "1698"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "JUMBOLENE  (10x10)",
+        "Pkt"
+      ],
+      "lines": 3,
+      "first_date": "2024-10-15",
+      "last_date": "2024-12-22",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pkt",
+          "direction": "OUT",
+          "quantity": "4"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-15",
+          "Stock Journal : Tvm",
+          "16"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-19",
+          "Stock Journal : Tvm",
+          "20"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-12-22",
+          "Stock Journal : Tvm",
+          "29"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Karkkidaka Kanji (Carry Bag Sticker) 500 G",
+        "Nos"
+      ],
+      "lines": 3,
+      "first_date": "2024-06-16",
+      "last_date": "2026-07-03",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "22409"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-16",
+          "PM - Issue",
+          "343"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-07-03",
+          "PM - Issue",
+          "469"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-07-03",
+          "PM - Issue",
+          "433"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "REJULIV FORTE (10x10)",
+        "Pkt"
+      ],
+      "lines": 3,
+      "first_date": "2024-11-02",
+      "last_date": "2025-02-26",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pkt",
+          "direction": "IN",
+          "quantity": "1"
+        },
+        {
+          "unit": "Pkt",
+          "direction": "OUT",
+          "quantity": "3"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-02",
+          "Stock Journal : Tvm",
+          "24"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-12-22",
+          "Stock Journal : Tvm",
+          "29"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-02-26",
+          "Stock Journal : Tvm",
+          "62"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "RM - Bhavana Kadukkai",
+        "Kg."
+      ],
+      "lines": 3,
+      "first_date": "2024-08-20",
+      "last_date": "2026-09-19",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "41.400"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-08-20",
+          "RM - Issue",
+          "1616"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-10-31",
+          "RM - Issue",
+          "2140"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-09-19",
+          "RM - Issue",
+          "1781"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "SOLANUM FORTE (10x10)",
+        "Pkt"
+      ],
+      "lines": 3,
+      "first_date": "2024-11-10",
+      "last_date": "2025-01-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pkt",
+          "direction": "IN",
+          "quantity": "1"
+        },
+        {
+          "unit": "Pkt",
+          "direction": "OUT",
+          "quantity": "3"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-10",
+          "Stock Journal : Tvm",
+          "28"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-12-22",
+          "Stock Journal : Tvm",
+          "29"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-31",
+          "Stock Journal : Tvm",
+          "38"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "SRM001 Sudhi",
+        "Kg."
+      ],
+      "lines": 3,
+      "first_date": "2024-04-17",
+      "last_date": "2024-06-11",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "214.310"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-17",
+          "RM - Issue",
+          "86"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-05-17",
+          "RM - Issue",
+          "289"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-06-11",
+          "RM - Issue",
+          "468"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "130 A 400 G HDPE Jar PP Wad",
+        "Nos"
+      ],
+      "lines": 2,
+      "first_date": "2024-10-29",
+      "last_date": "2024-10-29",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "918"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "918"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-29",
+          "PM - Issue",
+          "1146"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-29",
+          "Stock Journal : RMS",
+          "276"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Aattinpaal with Velichenna",
+        "Kg."
+      ],
+      "lines": 2,
+      "first_date": "2024-06-13",
+      "last_date": "2026-07-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "61.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-13",
+          "RM - Issue",
+          "495"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-07-31",
+          "RM - Issue",
+          "1339"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "BALASARVANGAM SG CAP 100 NOS",
+        "Pkt"
+      ],
+      "lines": 2,
+      "first_date": "2024-10-13",
+      "last_date": "2025-01-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pkt",
+          "direction": "IN",
+          "quantity": "1"
+        },
+        {
+          "unit": "Pkt",
+          "direction": "OUT",
+          "quantity": "2"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-13",
+          "Stock Journal : Tvm",
+          "15"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-31",
+          "Stock Journal : Tvm",
+          "38"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Bulk Stock - Venkara Podi",
+        "Kg."
+      ],
+      "lines": 2,
+      "first_date": "2025-05-10",
+      "last_date": "2026-08-14",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "3.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-05-10",
+          "RM - Issue",
+          "292"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-08-14",
+          "RM - Issue",
+          "1556"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Chayilyam Sudhi (Gulika)",
+        "Kg."
+      ],
+      "lines": 2,
+      "first_date": "2024-04-05",
+      "last_date": "2025-01-18",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "18.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-05",
+          "RM - Issue",
+          "18"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-18",
+          "RM - Issue",
+          "3230"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Dhathryarishtam 450 ML - Monocarton",
+        "Nos"
+      ],
+      "lines": 2,
+      "first_date": "2025-02-17",
+      "last_date": "2025-07-17",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "1945"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-02-17",
+          "PM - Issue",
+          "1569"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-07-17",
+          "PM - Issue",
+          "456"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KRIMISODHINI PILLS (Loose)",
+        "Nos"
+      ],
+      "lines": 2,
+      "first_date": "2025-01-10",
+      "last_date": "2025-01-11",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "12"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "2"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-10",
+          "Stock Journal : Tvm",
+          "35"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-11",
+          "POS",
+          "SF/1105"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Lakshadi Thailam 450 ML",
+        "Nos"
+      ],
+      "lines": 2,
+      "first_date": "2026-01-23",
+      "last_date": "2026-04-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "85"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2026-01-23",
+          "PM - Issue",
+          "1326"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-04-27",
+          "PM - Issue",
+          "102"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Prabhanjanavimardanam Thailam 450 ML",
+        "Nos"
+      ],
+      "lines": 2,
+      "first_date": "2026-01-23",
+      "last_date": "2026-03-21",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "195"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2026-01-23",
+          "PM - Issue",
+          "1300"
+        ],
+        [
+          "SASV 2025-2026",
+          "2026-03-21",
+          "PM - Issue",
+          "1621"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "MARMANI ASAVENNA 100ML",
+        "Btl"
+      ],
+      "lines": 2,
+      "first_date": "2024-04-30",
+      "last_date": "2025-02-04",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "61"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-30",
+          "Production Return",
+          "PR/048"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-02-04",
+          "Stock Journal : Tvm",
+          "41"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "RM - Chandraprabha Gulika",
+        "Nos"
+      ],
+      "lines": 2,
+      "first_date": "2026-06-17",
+      "last_date": "2026-06-17",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "90000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-06-17",
+          "RM - Issue",
+          "851"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-06-17",
+          "RM - Issue",
+          "852"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "RM - Sudhipathram Kashyam Tablet",
+        "Nos"
+      ],
+      "lines": 2,
+      "first_date": "2026-10-28",
+      "last_date": "2026-10-28",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "10000"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "10000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-28",
+          "Material Out",
+          "5"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "VILWADI PILLS 100 NOS",
+        "Btl"
+      ],
+      "lines": 2,
+      "first_date": "2024-11-06",
+      "last_date": "2025-01-05",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "3"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-06",
+          "Stock Journal : Tvm",
+          "26"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-01-05",
+          "Stock Journal : Tvm",
+          "33"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Wip Chathilinga Thylam",
+        "Kg."
+      ],
+      "lines": 2,
+      "first_date": "2024-12-16",
+      "last_date": "2024-12-16",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "30.000"
+        },
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "30.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-12-16",
+          "Material Out",
+          "57"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Wip Ksheerabala 101",
+        "Kg."
+      ],
+      "lines": 2,
+      "first_date": "2024-08-20",
+      "last_date": "2025-11-20",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "58.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-08-20",
+          "Material Out",
+          "3"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-11-20",
+          "Material Out",
+          "8"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "10 Kg PET Jar Cap",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2025-01-20",
+      "last_date": "2025-01-20",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "12"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-20",
+          "PM - Issue",
+          "1498"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "20 Kg LDPE Cover - Natural",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-03-12",
+      "last_date": "2026-03-12",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "8.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2026-03-12",
+          "PM - Issue",
+          "1601"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "25 MM PP Wad",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2024-06-01",
+      "last_date": "2024-06-01",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "4200"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-01",
+          "PM - Issue",
+          "240"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "5 Kg PET Jar Cap",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2025-01-20",
+      "last_date": "2025-01-20",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "20"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-20",
+          "PM - Issue",
+          "1498"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "5 x 6 Inch PP Pouch - Natural",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2025-04-17",
+      "last_date": "2025-04-17",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-04-17",
+          "PM - Issue",
+          "55"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "AGASTHYARASAYANAM 400 GM",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-01-24",
+      "last_date": "2025-01-24",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "1"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-24",
+          "Production Return",
+          "PR/218"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "AGRI WASH 300 GM",
+        "Pkt"
+      ],
+      "lines": 1,
+      "first_date": "2025-06-29",
+      "last_date": "2025-06-29",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pkt",
+          "direction": "OUT",
+          "quantity": "21"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-06-29",
+          "Production Return",
+          "PR/044"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "AMUKKURAM TABLET 100 NOS",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2026-05-13",
+      "last_date": "2026-05-13",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "1"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-05-13",
+          "Production Return",
+          "PR/012"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "AMUKKURAM-GATTA (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.785"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "ASWAGANDHADI CHOORNAM 50 GM",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-01-10",
+      "last_date": "2025-01-10",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "3"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-10",
+          "Stock Journal : Tvm",
+          "36"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "BHAVANA KADUKKAI TABLET 50 NOS",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2024-11-06",
+      "last_date": "2024-11-06",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "1"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-06",
+          "Stock Journal : Tvm",
+          "26"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "BRAHMIGHRITHAM 150 ML",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-01-10",
+      "last_date": "2025-01-10",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "1"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-10",
+          "Stock Journal : Tvm",
+          "36"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "BROKEN WHEAT (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "120.500"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/057"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Bulk Stock - Ananda Bhairava Mathirai",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-09-30",
+      "last_date": "2026-09-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "10000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-09-30",
+          "RM - Issue",
+          "1887"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Bulk Stock - Santhachandrodaya Mathirai",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2025-08-23",
+      "last_date": "2025-08-23",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "4000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-08-23",
+          "RM - Issue",
+          "1391"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Bulk Stock - Vishnuchakra Mathirai",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2025-10-01",
+      "last_date": "2025-10-01",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "5600"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-10-01",
+          "RM - Issue",
+          "1704"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "CHITTAMRITHU (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.410"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Carton - NL 1 Santhigiri Printed 5 Ply",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2025-12-10",
+      "last_date": "2025-12-10",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "426"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-12-10",
+          "PM - Issue",
+          "1171"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Cartons [Corrugated 450l 5 Ply]",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2025-12-10",
+      "last_date": "2025-12-10",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "846"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-12-10",
+          "PM - Issue",
+          "1171"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "DHANWANTHARAM PILLS 100 NOS",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-01-01",
+      "last_date": "2025-01-01",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "2"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-01",
+          "Stock Journal : Tvm",
+          "32"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Dosage Sticker - Hridayasanthi 450 ML",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2025-01-03",
+      "last_date": "2025-01-03",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "10000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-03",
+          "PM - Issue",
+          "1448"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Golden Yellow / Golden Yellow - 0 Size HG Cap Shell Tribulene",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2024-11-16",
+      "last_date": "2024-11-16",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "58577"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-16",
+          "RM - Issue",
+          "2670"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "JATHIKKA PARIPPU (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.595"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "JATHIPATHRI (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "0.655"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "JEERAKAM 1 Kg(S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "JEERAKARISHTAM 450 ML",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-01-18",
+      "last_date": "2025-01-18",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "2"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-18",
+          "Stock Journal : Tvm",
+          "37"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KABASURA KUDINEER (SAMPLE)",
+        "Pkt"
+      ],
+      "lines": 1,
+      "first_date": "2024-04-09",
+      "last_date": "2024-04-09",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pkt",
+          "direction": "OUT",
+          "quantity": "420"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-09",
+          "Production Return",
+          "PR/008"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KACHOLA KIZHANGU (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2.455"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KADUKKATHODU (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2.450"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KAISHORAGULGULU PILLS 100 NOS",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2024-12-31",
+      "last_date": "2024-12-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "2"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-12-31",
+          "Stock Journal : Tvm",
+          "30"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KARINGALI (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.365"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KARUVAPPATTA - NAADAN (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "0.945"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KASTHOORI MANJAL (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.460"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KAYARAJANKATHAILAM 10 LTR",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2024-05-18",
+      "last_date": "2024-05-18",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "3"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-05-18",
+          "Production Return",
+          "PR/059"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KOLARAKKU (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.660"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KONNA THOLI 1 KG (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "3.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KRIMISODHINI PILLS 12 NOS",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-01-10",
+      "last_date": "2025-01-10",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "1"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-10",
+          "Stock Journal : Tvm",
+          "35"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KSHEERABALA 021 AVARTHY 10 ML",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-11-23",
+      "last_date": "2025-11-23",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "1"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-11-23",
+          "Production Return",
+          "PR/093"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KURUNTHOTTI (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2.498"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "KUTA MANJAL (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "0.780"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Kakka",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2025-11-05",
+      "last_date": "2025-11-05",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "24.700"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-11-05",
+          "RM - Issue",
+          "2187"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "LAVANGAPATHRI (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "0.880"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Bala Thailam 450 ML",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-01-23",
+      "last_date": "2026-01-23",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "130"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2026-01-23",
+          "PM - Issue",
+          "1300"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Balasarvangam Mukkoottu (Sample) 10 ML",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-07-16",
+      "last_date": "2026-07-16",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "1025"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-07-16",
+          "PM - Issue",
+          "489"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Eladi Enna 450 ML",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-01-23",
+      "last_date": "2026-01-23",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "130"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2026-01-23",
+          "PM - Issue",
+          "1326"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Karingali 1000 G",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-02-27",
+      "last_date": "2026-02-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "70"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2026-02-27",
+          "PM - Issue",
+          "1537"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Karkkidaka Kanji (Carry Bag Sticker) 1000 G",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-06-17",
+      "last_date": "2026-06-17",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "230"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-06-17",
+          "PM - Issue",
+          "346"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Kumkumadi Lepam (Sticker) 15 G",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2024-08-05",
+      "last_date": "2024-08-05",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "130"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-08-05",
+          "PM - Issue",
+          "681"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Kumkumadi Lepam 200 G",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-04-24",
+      "last_date": "2026-04-24",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "40"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-04-24",
+          "PM - Issue",
+          "82"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Mahamashadi Thailam (Enna) 450 ML",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-01-23",
+      "last_date": "2026-01-23",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "245"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2026-01-23",
+          "PM - Issue",
+          "1345"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Manjishtadi Thailam 450 ML",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-01-23",
+      "last_date": "2026-01-23",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "80"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2026-01-23",
+          "PM - Issue",
+          "1350"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Prabhanjanavimardanam Thailam 100 ML",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-04-27",
+      "last_date": "2026-04-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "5"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-04-27",
+          "PM - Issue",
+          "102"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Prasarani Kuzhambu 100 ML",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-04-27",
+      "last_date": "2026-04-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "5"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-04-27",
+          "PM - Issue",
+          "102"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Prasarani Kuzhambu 450 ML",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-01-23",
+      "last_date": "2026-01-23",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "245"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2026-01-23",
+          "PM - Issue",
+          "1333"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Strobilanthes Oil (Sample) 50 ML",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2024-11-18",
+      "last_date": "2024-11-18",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "120"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-18",
+          "PM - Issue",
+          "1242"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Strobilanthes Oil 2 L",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2024-08-17",
+      "last_date": "2024-08-17",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "140"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-08-17",
+          "PM - Issue",
+          "772"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Triphaladi Kudineer Choornam 200 G",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2025-07-26",
+      "last_date": "2025-07-26",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "630"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-07-26",
+          "PM - Issue",
+          "504"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Label - Vranasanjeevi Thailam 50 ML",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2025-09-30",
+      "last_date": "2025-09-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "120"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-09-30",
+          "PM - Issue",
+          "843"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "MARMANI ASAVENNA 450 ML",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2024-04-30",
+      "last_date": "2024-04-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "1"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-30",
+          "Production Return",
+          "PR/048"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "MENI THAILAM 100 ML",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-02-26",
+      "last_date": "2025-02-26",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "2"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-02-26",
+          "Stock Journal : Tvm",
+          "62"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "MUTHANGA KIZHANGU (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2.915"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Manjal Podi - Gulika",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2024-07-13",
+      "last_date": "2024-07-13",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-07-13",
+          "RM - Issue",
+          "1065"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "NALPAMARAPATTA (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.935"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "NARUNEENDI (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2.295"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "NEELIBHRINGADI ENNA 100 ML",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-02-26",
+      "last_date": "2025-02-26",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "1"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-02-26",
+          "Stock Journal : Tvm",
+          "61"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "NEELIBHRINGADI ENNA 200 ML",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-02-26",
+      "last_date": "2025-02-26",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "1"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-02-26",
+          "Stock Journal : Tvm",
+          "61"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "NEERKOVAI MATHRAI (10x10)",
+        "Pkt"
+      ],
+      "lines": 1,
+      "first_date": "2024-11-10",
+      "last_date": "2024-11-10",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pkt",
+          "direction": "OUT",
+          "quantity": "1"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-10",
+          "Stock Journal : Tvm",
+          "28"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "NELLIKKATHODU (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "0.725"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "PACHOTTI THOLI (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2.880"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "PATHIMUKHAM (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.100"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "PONKORATI (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.805"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Precious Woods (Srilakshmi Perfumers)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-08-11",
+      "last_date": "2026-08-11",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "0.100"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-08-11",
+          "RM - Issue",
+          "1508"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Puliyarila with Pasuvin Neyyu",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2024-06-26",
+      "last_date": "2024-06-26",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "8.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-26",
+          "RM - Issue",
+          "760"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "RM - Kalyanaka Ghritham",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-02-19",
+      "last_date": "2026-02-19",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "30.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2026-02-19",
+          "RM - Issue",
+          "3859"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "RM - Mahathikthaka Ghritham",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-05-19",
+      "last_date": "2026-05-19",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "30.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-05-19",
+          "RM - Issue",
+          "475"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "RM - Panchagavya Ghritham",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-05-19",
+      "last_date": "2026-05-19",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "30.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-05-19",
+          "RM - Issue",
+          "474"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "RM - Thippili Rasayanam",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-02-14",
+      "last_date": "2026-02-14",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "770.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2026-02-14",
+          "RM - Issue",
+          "3421"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "RM - Udarasudha",
+        "Ltr"
+      ],
+      "lines": 1,
+      "first_date": "2025-11-10",
+      "last_date": "2025-11-10",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Ltr",
+          "direction": "IN",
+          "quantity": "2000.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-11-10",
+          "RM - Issue",
+          "2240"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "SATHAKUPPA (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.790"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "SOLANUM SYRUP 100 ML",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-01-10",
+      "last_date": "2025-01-10",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "5"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-10",
+          "Stock Journal : Tvm",
+          "36"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "SRM002 Sudhi",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2024-09-03",
+      "last_date": "2024-09-03",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "79.800"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-09-03",
+          "RM - Issue",
+          "1853"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "SWASANANDAM PILLS 100 NOS",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-01-05",
+      "last_date": "2025-01-05",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "1"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-05",
+          "Stock Journal : Tvm",
+          "34"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Sandal Fragrance FS (Srilakshmi Perfumers)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-08-11",
+      "last_date": "2026-08-11",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "0.100"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-08-11",
+          "RM - Issue",
+          "1508"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "THANNIKKATHODU (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "0.930"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "THAZHUTHAMA VERU (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2855.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "THIPPILI (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2.655"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Uzhunnu Maavu",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-07-31",
+      "last_date": "2026-07-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-07-31",
+          "RM - Issue",
+          "1334"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "VATHAMARMAKAN CAP (10x10)",
+        "Pkt"
+      ],
+      "lines": 1,
+      "first_date": "2024-10-15",
+      "last_date": "2024-10-15",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Pkt",
+          "direction": "OUT",
+          "quantity": "2"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-10-15",
+          "Stock Journal : Tvm",
+          "17"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "VAYAMPU (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.460"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "VEMBADAPATTA THAILAM 100 ML",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2026-11-12",
+      "last_date": "2026-11-12",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "8"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-11-12",
+          "Production Return",
+          "PR/061"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "VEPPINPATTA (S)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2026-10-30",
+      "last_date": "2026-10-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2.940"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-10-30",
+          "Production Return",
+          "PR/058"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "VETTUMARAN PILLS 100 NOS",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2024-12-31",
+      "last_date": "2024-12-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "2"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-12-31",
+          "Stock Journal : Tvm",
+          "31"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "VIDARYADI KASAHAYAM 200 ML",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-12-07",
+      "last_date": "2025-12-07",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "OUT",
+          "quantity": "6"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-12-07",
+          "Production Return",
+          "PR/107"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Vellaruku (F)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2025-08-18",
+      "last_date": "2025-08-18",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "20.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-08-18",
+          "RM - Issue",
+          "1333"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Wip Balasarvangam",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2024-06-06",
+      "last_date": "2024-06-06",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "30.000"
+        }
+      ],
+      "canonical_candidates": [],
+      "canonical_units": [],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-06",
+          "Material Out",
+          "1"
+        ]
+      ]
+    }
+  ],
+  "mapped_uom": [
+    {
+      "group": [
+        "demand_review",
+        "Kadukenna",
+        "Ltr"
+      ],
+      "lines": 24,
+      "first_date": "2024-04-13",
+      "last_date": "2026-11-30",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Ltr",
+          "direction": "IN",
+          "quantity": "9.000"
+        },
+        {
+          "unit": "Ltr",
+          "direction": "OUT",
+          "quantity": "392.000"
+        }
+      ],
+      "canonical_candidates": [
+        "Kadukenna"
+      ],
+      "canonical_units": [
+        "Kg"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-13",
+          "RM - Issue",
+          "57"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-06-05",
+          "RM - Issue",
+          "394"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-11-30",
+          "RM - Issue",
+          "2490"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "stock_or_wastage",
+        "Attin Moothram",
+        "Kg."
+      ],
+      "lines": 11,
+      "first_date": "2024-06-14",
+      "last_date": "2026-09-07",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "383.500"
+        }
+      ],
+      "canonical_candidates": [
+        "Attin Moothram"
+      ],
+      "canonical_units": [
+        "L"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-14",
+          "Credit Purchase",
+          "477/14"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-07-11",
+          "Credit Purchase",
+          "498/7"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-09-07",
+          "Credit Purchase",
+          "307/18"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "demand_review",
+        "Bulk Stock - Vatharakshasan Gulikai",
+        "Nos"
+      ],
+      "lines": 10,
+      "first_date": "2024-08-27",
+      "last_date": "2026-08-14",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "24700"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "238400"
+        }
+      ],
+      "canonical_candidates": [
+        "Bulk Stock - Vatharakshasan Gulikai"
+      ],
+      "canonical_units": [
+        "Kg"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-08-27",
+          "RM - Issue",
+          "1719"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-10-26",
+          "RM - Issue",
+          "2449"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-08-14",
+          "RM - Issue",
+          "1555"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "demand_review",
+        "Attin Moothram",
+        "Kg."
+      ],
+      "lines": 7,
+      "first_date": "2024-06-14",
+      "last_date": "2026-02-05",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "333.000"
+        }
+      ],
+      "canonical_candidates": [
+        "Attin Moothram"
+      ],
+      "canonical_units": [
+        "L"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-14",
+          "RM - Issue",
+          "510"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-07-11",
+          "RM - Issue",
+          "1020"
+        ],
+        [
+          "SASV 2025-2026",
+          "2026-02-05",
+          "RM - Issue",
+          "3313"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "stock_or_wastage",
+        "Bulk Stock - Vatharakshasan Gulikai",
+        "Nos"
+      ],
+      "lines": 7,
+      "first_date": "2024-06-12",
+      "last_date": "2026-08-14",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "213700"
+        }
+      ],
+      "canonical_candidates": [
+        "Bulk Stock - Vatharakshasan Gulikai"
+      ],
+      "canonical_units": [
+        "Kg"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-12",
+          "Stock Journal : RMS",
+          "71"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-06-10",
+          "Stock Journal : RMS",
+          "56"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-08-14",
+          "Stock Journal : RMS",
+          "94"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "stock_or_wastage",
+        "Kadukenna",
+        "Ltr"
+      ],
+      "lines": 4,
+      "first_date": "2024-06-27",
+      "last_date": "2026-03-06",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Ltr",
+          "direction": "IN",
+          "quantity": "361.000"
+        }
+      ],
+      "canonical_candidates": [
+        "Kadukenna"
+      ],
+      "canonical_units": [
+        "Kg"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-27",
+          "Credit Purchase",
+          "ASP/B2B/019"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-07-20",
+          "Credit Purchase",
+          "50"
+        ],
+        [
+          "SASV 2025-2026",
+          "2026-03-06",
+          "Credit Purchase",
+          "TIO32VJM2500019"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "stock_or_wastage",
+        "Nadan Pidakkozhi",
+        "Nos"
+      ],
+      "lines": 4,
+      "first_date": "2024-11-26",
+      "last_date": "2025-02-06",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "10"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "10"
+        }
+      ],
+      "canonical_candidates": [
+        "Nadan Pidakkozhi"
+      ],
+      "canonical_units": [
+        "Kg"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-11-26",
+          "Credit Purchase",
+          "572/11"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-11-26",
+          "Credit Purchase",
+          "572/12"
+        ],
+        [
+          "SASV 2024-2025",
+          "2025-02-06",
+          "Wastage",
+          "W/0406"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "stock_or_wastage",
+        "6 x 7 Inch PP Pouch - Natural",
+        "Kg."
+      ],
+      "lines": 2,
+      "first_date": "2025-07-09",
+      "last_date": "2025-12-12",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "3.000"
+        },
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1.000"
+        }
+      ],
+      "canonical_candidates": [
+        "6 x 7 Inch PP Pouch - Natural"
+      ],
+      "canonical_units": [
+        "Nos"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-07-09",
+          "Credit Purchase",
+          "RB000444"
+        ],
+        [
+          "SASV 2025-2026",
+          "2025-12-12",
+          "Stock Journal - Stock Adjustement",
+          "012"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "demand_review",
+        "6 x 7 Inch PP Pouch - Natural",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2025-07-26",
+      "last_date": "2025-07-26",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "2.000"
+        }
+      ],
+      "canonical_candidates": [
+        "6 x 7 Inch PP Pouch - Natural"
+      ],
+      "canonical_units": [
+        "Nos"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-07-26",
+          "PM - Issue",
+          "505"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "no_stock_effect",
+        "Kasturikalpa Rasayanam 114 ML",
+        "Btl"
+      ],
+      "lines": 1,
+      "first_date": "2025-05-27",
+      "last_date": "2025-05-27",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Btl",
+          "direction": "IN",
+          "quantity": "72"
+        }
+      ],
+      "canonical_candidates": [
+        "Kasturikalpa Rasayanam 114 ML"
+      ],
+      "canonical_units": [
+        "Nos"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-05-27",
+          "Purchase Order",
+          "25-26/062"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "no_stock_effect",
+        "Lokamayahara Kasthuri (Gulika)",
+        "Box"
+      ],
+      "lines": 1,
+      "first_date": "2025-08-22",
+      "last_date": "2025-08-22",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Box",
+          "direction": "IN",
+          "quantity": "25.00"
+        }
+      ],
+      "canonical_candidates": [
+        "Lokamayahara Kasthuri (Gulika)"
+      ],
+      "canonical_units": [
+        "Box"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-08-22",
+          "Purchase Order",
+          "25-26/156"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "stock_or_wastage",
+        "AG Rose (Srilakshmi Perfumers)",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2025-01-31",
+      "last_date": "2025-01-31",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "0.900"
+        }
+      ],
+      "canonical_candidates": [
+        "AG Rose (Srilakshmi Perfumers)"
+      ],
+      "canonical_units": [
+        "L"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2025-01-31",
+          "Stock Journal - Stock Adjustement",
+          "037"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "stock_or_wastage",
+        "Carbon Paper",
+        "Nos"
+      ],
+      "lines": 1,
+      "first_date": "2026-11-12",
+      "last_date": "2026-11-12",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "2"
+        }
+      ],
+      "canonical_candidates": [
+        "Carbon Paper"
+      ],
+      "canonical_units": [
+        "Pkt"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2026-2027",
+          "2026-11-12",
+          "Credit Purchase",
+          "B2BS857"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "stock_or_wastage",
+        "Cinnamon Leaf Oil",
+        "Kg."
+      ],
+      "lines": 1,
+      "first_date": "2025-04-28",
+      "last_date": "2025-04-28",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "2.000"
+        }
+      ],
+      "canonical_candidates": [
+        "Cinnamon Leaf Oil"
+      ],
+      "canonical_units": [
+        "L"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2025-2026",
+          "2025-04-28",
+          "Stock Journal : RMS",
+          "33"
+        ]
+      ]
+    }
+  ],
+  "mapped_classification": [
+    {
+      "group": [
+        "Stock Journal : RMS",
+        "IN"
+      ],
+      "lines": 540,
+      "first_date": "2024-04-04",
+      "last_date": "2026-11-19",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Box",
+          "direction": "IN",
+          "quantity": "0.01"
+        },
+        {
+          "unit": "Gm.",
+          "direction": "IN",
+          "quantity": "48"
+        },
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "19686.361"
+        },
+        {
+          "unit": "Ltr",
+          "direction": "IN",
+          "quantity": "42.000"
+        },
+        {
+          "unit": "Nos",
+          "direction": "IN",
+          "quantity": "129564"
+        }
+      ],
+      "canonical_candidates": [
+        "10 G PP Jar - Milky White",
+        "10 G PP Wad",
+        "10 Kg PET Jar - Natural",
+        "100 G HDPE Jar - Milky White",
+        "100 ML PET Bottle - Natural",
+        "100 ML x 70 Nos - Carton",
+        "18 MM x 65 M Adhesive Tape",
+        "2 L HDPE Jerry Can - Milky White",
+        "25 MM ROPP Cap",
+        "250 G PP Jar - Natural",
+        "250 G PP Jar Cap",
+        "250 G PP Wad",
+        "250 G x 12 Nos - Carton",
+        "28 MM ROPP Cap",
+        "400 G PP Jar with Cap - Milky White",
+        "400 G PP Wad",
+        "450 ML PET Bottle - Ribbed Amber",
+        "450 ML PET Bottle - Ribbed Natural",
+        "450 ML x 12 Nos - Carton",
+        "48 MM x 130 M Adhesive Tape",
+        "48 MM x 650 M Adhesive Tape",
+        "5 L HDPE Jerry Can - Milky White",
+        "60 ML PET Bottle - Natural",
+        "Aanachuvadi (D)",
+        "Aasali Ari (D)",
+        "Aavi Tholi (D)",
+        "Adalodaka Veru (D)",
+        "Adalodakathin Ila (D)",
+        "Akravu (D)",
+        "Amukkuram - Gatta (D)",
+        "Amukkuram - Special (D)",
+        "Anchanakkallu",
+        "Annabhedi",
+        "Arayaal Mottu (D)",
+        "Asura Nakham",
+        "Athivitayam (D)",
+        "Avanakkenna",
+        "Avanakkenna - Sudhi",
+        "Balasarvangam 25 ML - Monocarton",
+        "Black / Orange - 0 Size HG Cap Shell Rejuliv Forte",
+        "Brahmi (D)",
+        "Brewer's Yeast",
+        "Bulk Stock - Gowrichinthamani Chendooram",
+        "Bulk Stock - Mandoora Chendooram",
+        "Bulk Stock - Naka Parpam",
+        "Bulk Stock - Sanghu Parpam",
+        "Cardamom Essential Oil (Mysore Sandal Products)",
+        "Carton - 400 G x 12 Nos",
+        "Carton - CB 1 Santhigiri Printed 5 Ply",
+        "Carton - DB 1 Santhigiri Printed 5 Ply",
+        "Carton - Murivenna Balm Printed 25 G x 100 Nos",
+        "Chakkarakkolli (D)",
+        "Chandanam (D)",
+        "Changalampiranda (D)",
+        "Chavarkkaram: Grade 1",
+        "Chavarkkaram: Grade 2",
+        "Cheenappavu (D)",
+        "Chempaka Mottu (D)",
+        "Chenchalyam",
+        "Chennamukki (Nilavaka) (D)",
+        "Cherkkuru Chuttathu",
+        "Cheru Cheera (F)",
+        "Cheru Kadaladi (F)",
+        "Cheru Payar",
+        "Cheru Vazhuthina Veru (D)",
+        "Cherupunnayari (D)",
+        "Cheruthekku (D)",
+        "Chittamrithu (D)",
+        "Chitteenthal Veru (D)",
+        "Chooral Kizhangu (D)",
+        "Chukku",
+        "Churul Karuva Patta",
+        "Chuvanna Manthara Tholi (D)",
+        "Chuvannulli (F)",
+        "Clove Oil (Mysore Sandal Products)",
+        "Devadaru (D)",
+        "Eenthappazham",
+        "Elakka",
+        "Eucalyptus Oil (P Sridhar & Co)",
+        "Gandhakam",
+        "Gomatha Javvadu",
+        "Grampoovu",
+        "Grey / Yellow - 0 Size HG Cap Shell Endopile",
+        "Gulgulu - Sudhi",
+        "Hridayarenjini 30 G - Monocarton Matt Finish",
+        "Idavakam & Jeevakam (D)",
+        "Ilippa Kathal (D)",
+        "Inthuppu",
+        "Inthuppu Sudhi",
+        "Irattimadhuram (D)",
+        "Iruveli (D)",
+        "Jatamanchi (D)",
+        "Jathikka Parippu",
+        "Jathipathri",
+        "Jeerakam",
+        "Kaaruppu",
+        "Kachola Kizhangu (D)",
+        "Kadukenna",
+        "Kadukka Thodu (D)",
+        "Kadukurohini (D)",
+        "Kakoli (D)",
+        "Kalkkandam",
+        "Kanmadam - Solid",
+        "Karimkoovalam (D)",
+        "Karimkurinji Ila (F)",
+        "Karimkurinji Veru (D)",
+        "Karingali (D)",
+        "Karinochi Ila (D)",
+        "Karivelam Patta (D)",
+        "Karuna Kizhangu (D)",
+        "Karuvappatta - Naadan",
+        "Kasthoori Manjal (D)",
+        "Kattu Chena (D)",
+        "Kattu Mulaku (D)",
+        "Kattu Padavala Thandu (D)",
+        "Kattu Thippili (D)",
+        "Kayyonni (F)",
+        "Keezharnelli (D)",
+        "Keezharnelli - Meninokki",
+        "Kiriyathu (D)",
+        "Kodithoova Veru (D)",
+        "Koduveli Kizhangu (D)",
+        "Kolarakku",
+        "Konna Tholi (D)",
+        "Koova Nooru: Grade 1",
+        "Koovala Kaay (F)",
+        "Koovala Veru (F)",
+        "Koovalathin Ila (F)",
+        "Koovalathin Ila - Meninokki",
+        "Kottam (D)",
+        "Kozhi Mutta",
+        "Kozhunnu (D)",
+        "Krimisathru",
+        "Krishna Thulasi (F)",
+        "Kudakappalayari (D)",
+        "Kudangal - Bhavana Cheythathu 3X",
+        "Kumari Kizhangu (D)",
+        "Kumbil Veru (D)",
+        "Kumkumadi Lepam 15 G - Monocarton",
+        "Kunkuma Patta (D)",
+        "Kunukkittatti with Velichenna",
+        "Kuppameni (F)",
+        "Kurangu Manjal",
+        "Kurumulaku",
+        "Kurunthotti (D)",
+        "Kuta Manjal",
+        "Label - Amrithotharam Kashayam 200 ML",
+        "Label - Amukkura Choornam 100 G",
+        "Label - Amukkura Lehyam 400 G",
+        "Label - Anuthailam 10 ML",
+        "Label - Chemparathyadi Keram 200 ML",
+        "Label - Dasamoolahareethaki 250 G",
+        "Label - Dasamoolahareethaki 400 G",
+        "Label - Dasamoolajeerakarishtam 450 ML",
+        "Label - Dasamoolarishtam 450 ML",
+        "Label - Dhanwantharam Kashayam 450 ML",
+        "Label - Dhanwantharam Thailam (Enna) 100 ML",
+        "Label - Dhanwantharam Thailam (Enna) 450 ML",
+        "Label - Dhanyamlam 5 L",
+        "Label - Gandharvahasthadi Kashayam 100 ML",
+        "Label - Gandharvahasthadi Kashayam 450 ML",
+        "Label - Gulguluthikthaka Ghritham 150 ML",
+        "Label - Indukantham Kashayam 450 ML",
+        "Label - Kadaleekalpa Rasayanam 400 G",
+        "Label - Karisalayadi Panchakarpam 50 G",
+        "Label - Karpooradi Thailam 200 ML",
+        "Label - Kayathirumeni Enna (Cheruthu) 100 ML",
+        "Label - Kayathirumeni Enna (Cheruthu) 200 ML",
+        "Label - Ksheerabala Enna 100 ML",
+        "Label - Ksheerabala Enna 200 ML",
+        "Label - Ksheerabala Enna 450 ML",
+        "Label - Kungileeya Parpam 5 G",
+        "Label - Lekshmivilasam Enna 100 ML",
+        "Label - Marma Kashayam 450 ML",
+        "Label - Palandava Keram 100 ML",
+        "Label - Palandava Keram 200 ML",
+        "Label - Pathyapunarnavadi Kashayam 450 ML",
+        "Label - Sahacharadi Kuzhambu 450 ML",
+        "Label - Sahacharadi Thailam 200 ML",
+        "Label - Shashtika Thailam 200 ML",
+        "Label - Sudhi Veppenna 50 ML",
+        "Label - Sudhipathram Kashayam 100 ML",
+        "Label - Sudhipathram Kashayam 450 ML",
+        "Label - Tharari Choornam 50 G",
+        "Label - Thippili Rasayanam 100 G",
+        "Label - Thippili Rasayanam 30 G",
+        "Label - Thriphalai Choornam 50 G",
+        "Label - Uzhinja Ghritham 200 ML",
+        "Lavangapathri (D)",
+        "Lemon Essential Oil",
+        "Lemon Grass Oil (P Sridhar & Co)",
+        "Lokamayahara Kasthuri (Gulika)",
+        "Magnesium Stearate",
+        "Mailanchi Ila (D)",
+        "Mangayandi Parippu (D)",
+        "Manja Kayyonni (D)",
+        "Manja Kayyonni (F)",
+        "Manjal Podi",
+        "Mannira",
+        "Manoranjitham",
+        "Manosila",
+        "Maral Kizhangu (D)",
+        "Maramanjal Tholi (D)",
+        "Meda & Mahameda (D)",
+        "Meninokki 7 G x 30 Nos - Duplex Monocarton",
+        "Menthol: Crystal",
+        "Micro Crystalline Cellulose",
+        "Monocarton - Erandasukumaram SG Cap 100 Nos",
+        "Monocarton - Gandharvahasthadi Erandam SG Cap 100 N",
+        "Monocarton - Kadaleekalpa Rasayanam 400 G",
+        "Monocarton - Mahanarayana Thailam SG Cap 100 Nos",
+        "Monocarton - Thanurakshakan SG Cap 100 Nos",
+        "Monocarton - Vellaruku Thailam SG Cap 100 Nos",
+        "Moovila Veru (D)",
+        "Mukkutti (F)",
+        "Mulamkarpooram (D)",
+        "Muringa Ila (F)",
+        "Muringa Kuru (D)",
+        "Muthanga Kizhangu (D)",
+        "Muthira",
+        "Muthira Varuthathu",
+        "Nallenna",
+        "Nalpamara Patta (D)",
+        "Naruneendi (D)",
+        "Naruneendi (F)",
+        "Naykurana Ari (D)",
+        "Neelayamari Ila Podi",
+        "Neerin Mutta",
+        "Neermaruthin Patta (D)",
+        "Neermathalathin Tholi (D)",
+        "Nellikka (F)",
+        "Nellikkathodu (D)",
+        "Njavara Ari",
+        "Njavara Ila (D)",
+        "Njerinjampuli (D)",
+        "Njerinjil (D)",
+        "Omam (D)",
+        "Orila Veru (D)",
+        "Paalmuthakkin Kizhangu (D)",
+        "Paanchi Ila (F)",
+        "Pachakarpooram - Katta",
+        "Pachakarpooram - Podi",
+        "Pachila (D)",
+        "Pachotti Tholi (D)",
+        "Pada Kizhangu (D)",
+        "Padarchunda (D)",
+        "Panchasara",
+        "Parppadaka Pullu (D)",
+        "Paruthi Kuru (D)",
+        "Pasuvin Neyyu",
+        "Pasuvin Neyyu - Milma",
+        "Pasuvin Paal",
+        "Pathimukham (D)",
+        "Perum Jeerakam",
+        "Perunkurumpa Veru (D)",
+        "Ponkoranti (D)",
+        "Pookkaitha Veru (D)",
+        "Poovarasu Ila Poovu (D)",
+        "Pregelatinized Starch",
+        "Printed Al Foil - Erandasukumaram",
+        "Printed Al Foil - Gandharvahasthadi Erandam",
+        "Printed Al Foil - Mahanaraya Thailam (Internal)",
+        "Printed Al Foil - Regas",
+        "Printed Al Foil - Thanurakshakan",
+        "Printed Al Foil - Vellaruku Thailam",
+        "Printed Cover Roll - Meninokki",
+        "Punkenna",
+        "Punkin Tholi (D)",
+        "Pushkaramoolam (D)",
+        "Putharichunda (D)",
+        "RM - Karkkidaka Kanji Podimarunnu",
+        "RM - SP1",
+        "RM - SP2",
+        "RM - SP8",
+        "Ramacham (D)",
+        "Rasa Chendooram",
+        "Rasakarpooram Sudhi",
+        "Sambrani: Naypallan",
+        "Samudrappazham (D)",
+        "Sarkkara - Lehyam",
+        "Sathakuppa (D)",
+        "Sathavari Kizhangu (D)",
+        "Sathavari Kizhangu with Nallenna",
+        "Sivatha Veru (D)",
+        "Sodium Benzoate IP",
+        "Solanum Syrup 100 ML - Monocarton",
+        "Somalatha (D)",
+        "Soochi Gothambu",
+        "Soppin Kay (D)",
+        "Talc",
+        "Thaen",
+        "Thaen Mezhuku",
+        "Thakaram (D)",
+        "Thakkolam",
+        "Thaleesapathri (D)",
+        "Thamara Alli (D)",
+        "Thamara Ila (D)",
+        "Thamaravalayam (D)",
+        "Thannikka Thodu (D)",
+        "Tharthaval (F)",
+        "Thathiri Poovu (D)",
+        "Thavitu: Grade 2",
+        "Thazhuthama Samoolam - Meninokki",
+        "Thazhuthama Veru (D)",
+        "Thettamparal (D)",
+        "Thetti Samoolam (F)",
+        "Thippili (D)",
+        "Thurissu - Production",
+        "Thutham",
+        "Uluva Varuthathu",
+        "Uluva: Grade 1",
+        "Unakka Munthiri",
+        "Uzhunnu",
+        "Vanilla No. 1",
+        "Varali",
+        "Vayampu (D)",
+        "Velichenna",
+        "Vellaruku (D)",
+        "Veluthulli",
+        "Veppin Patta (D)",
+        "Vetiyuppu",
+        "Vetpala Ila (F)",
+        "Vizhalari (D)",
+        "Vlaar Mara Kaay (D)",
+        "Yavam"
+      ],
+      "canonical_units": [
+        "Box",
+        "Kg",
+        "L",
+        "Nos",
+        "g"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-04-04",
+          "Stock Journal : RMS",
+          "1"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-04-08",
+          "Stock Journal : RMS",
+          "3"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-11-19",
+          "Stock Journal : RMS",
+          "156"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Stock Journal : RMS",
+        "OUT"
+      ],
+      "lines": 12,
+      "first_date": "2024-06-01",
+      "last_date": "2026-09-28",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "992.059"
+        },
+        {
+          "unit": "Nos",
+          "direction": "OUT",
+          "quantity": "31868"
+        }
+      ],
+      "canonical_candidates": [
+        "150 G PP Wad",
+        "28 MM ROPP Cap",
+        "Bulk Stock - Annabhedi Chendooram",
+        "Bulk Stock - Gowrichinthamani Chendooram",
+        "Idavakam & Jeevakam (D)",
+        "Kurunthotti (F)",
+        "Label - Dasamoolahareethaki 250 G",
+        "Label - Dhanwantharam Thailam (Enna) 450 ML",
+        "Label - Thippili Rasayanam 30 G",
+        "Malli",
+        "Medical Examination Gloves Medium",
+        "Sathavari Kizhangu with Nallenna"
+      ],
+      "canonical_units": [
+        "Kg",
+        "Nos"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-06-01",
+          "Stock Journal : RMS",
+          "57"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-06-12",
+          "Stock Journal : RMS",
+          "73"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-09-28",
+          "Stock Journal : RMS",
+          "121"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Material Out",
+        "OUT"
+      ],
+      "lines": 7,
+      "first_date": "2024-07-08",
+      "last_date": "2026-10-28",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "OUT",
+          "quantity": "1806.300"
+        }
+      ],
+      "canonical_candidates": [
+        "Printed Al Foil - Chathilinga Thailam",
+        "RM - SP1",
+        "RM - SP2"
+      ],
+      "canonical_units": [
+        "Kg"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-07-08",
+          "Material Out",
+          "2"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-11-07",
+          "Material Out",
+          "49"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-10-28",
+          "Material Out",
+          "5"
+        ]
+      ]
+    },
+    {
+      "group": [
+        "Material Out",
+        "IN"
+      ],
+      "lines": 6,
+      "first_date": "2024-07-08",
+      "last_date": "2026-10-28",
+      "source_quantities_by_unit_and_direction": [
+        {
+          "unit": "Kg.",
+          "direction": "IN",
+          "quantity": "1777.000"
+        }
+      ],
+      "canonical_candidates": [
+        "RM - SP1",
+        "RM - SP2"
+      ],
+      "canonical_units": [
+        "Kg"
+      ],
+      "representative_vouchers": [
+        [
+          "SASV 2024-2025",
+          "2024-07-08",
+          "Material Out",
+          "2"
+        ],
+        [
+          "SASV 2024-2025",
+          "2024-11-07",
+          "Material Out",
+          "49"
+        ],
+        [
+          "SASV 2026-2027",
+          "2026-10-28",
+          "Material Out",
+          "5"
+        ]
+      ]
+    }
+  ],
+  "warehouse_groups": [
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Kadukka Thodu (D)",
+      "receipt_day": "2025-07-28",
+      "receipt_refs": "17",
+      "tracking": "17",
+      "receipt_lines": "2",
+      "receipt_qty": "409.000",
+      "invoice_day": "2025-07-31",
+      "invoice_refs": "51/25-26",
+      "invoice_lines": "1",
+      "invoice_qty": "409.000",
+      "status": "GROUP_TOTAL_ONLY"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Koduveli Kizhangu (F)",
+      "receipt_day": "2025-07-28",
+      "receipt_refs": "17",
+      "tracking": "17",
+      "receipt_lines": "2",
+      "receipt_qty": "470.000",
+      "invoice_day": "2025-07-31",
+      "invoice_refs": "BS-8/25-26",
+      "invoice_lines": "1",
+      "invoice_qty": "470.000",
+      "status": "GROUP_TOTAL_ONLY"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Kuta Manjal",
+      "receipt_day": "2025-07-28",
+      "receipt_refs": "17",
+      "tracking": "17",
+      "receipt_lines": "2",
+      "receipt_qty": "51.000",
+      "invoice_day": "2025-07-31",
+      "invoice_refs": "51/25-26",
+      "invoice_lines": "1",
+      "invoice_qty": "51.000",
+      "status": "GROUP_TOTAL_ONLY"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Pada Kizhangu (D)",
+      "receipt_day": "2025-07-28",
+      "receipt_refs": "17",
+      "tracking": "17",
+      "receipt_lines": "2",
+      "receipt_qty": "80.000",
+      "invoice_day": "2025-07-31",
+      "invoice_refs": "51/25-26",
+      "invoice_lines": "1",
+      "invoice_qty": "80.000",
+      "status": "GROUP_TOTAL_ONLY"
+    },
+    {
+      "company": "SASV 2026-2027",
+      "source_name": "Label - Erandasukumaram 50 ML",
+      "receipt_day": "2026-04-14",
+      "receipt_refs": "2",
+      "tracking": "2",
+      "receipt_lines": "1",
+      "receipt_qty": "5000",
+      "invoice_day": "2026-05-14",
+      "invoice_refs": "FY26-27-INV1701",
+      "invoice_lines": "1",
+      "invoice_qty": "6000",
+      "status": "QUANTITY_MISMATCH"
+    },
+    {
+      "company": "SASV 2026-2027",
+      "source_name": "Label - Hinguvachadi Choornam 50 G",
+      "receipt_day": "2026-04-14",
+      "receipt_refs": "2",
+      "tracking": "2",
+      "receipt_lines": "1",
+      "receipt_qty": "5000",
+      "invoice_day": "2026-05-14",
+      "invoice_refs": "FY26-27-INV1701",
+      "invoice_lines": "1",
+      "invoice_qty": "6000",
+      "status": "QUANTITY_MISMATCH"
+    },
+    {
+      "company": "SASV 2026-2027",
+      "source_name": "Label - Poonaikkali Choornam 50 G",
+      "receipt_day": "2026-04-14",
+      "receipt_refs": "2",
+      "tracking": "2",
+      "receipt_lines": "1",
+      "receipt_qty": "3000",
+      "invoice_day": "2026-05-14",
+      "invoice_refs": "FY26-27-INV1701",
+      "invoice_lines": "1",
+      "invoice_qty": "6000",
+      "status": "QUANTITY_MISMATCH"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Inthuppu",
+      "receipt_day": "2026-02-09",
+      "receipt_refs": "30",
+      "tracking": "30",
+      "receipt_lines": "1",
+      "receipt_qty": "95.000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Menthol: Crystal",
+      "receipt_day": "2026-02-09",
+      "receipt_refs": "30",
+      "tracking": "30",
+      "receipt_lines": "1",
+      "receipt_qty": "25.000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Van Thippili (D)",
+      "receipt_day": "2026-02-09",
+      "receipt_refs": "30",
+      "tracking": "30",
+      "receipt_lines": "1",
+      "receipt_qty": "5.000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Chukku",
+      "receipt_day": "2026-03-02",
+      "receipt_refs": "31",
+      "tracking": "31",
+      "receipt_lines": "2",
+      "receipt_qty": "1000.000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Kurumulaku",
+      "receipt_day": "2026-03-02",
+      "receipt_refs": "31",
+      "tracking": "31",
+      "receipt_lines": "1",
+      "receipt_qty": "50.000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Cardamom Essential Oil (Mysore Sandal Products)",
+      "receipt_day": "2026-03-03",
+      "receipt_refs": "32",
+      "tracking": "32",
+      "receipt_lines": "1",
+      "receipt_qty": "20.000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Clove Oil (Mysore Sandal Products)",
+      "receipt_day": "2026-03-03",
+      "receipt_refs": "32",
+      "tracking": "32",
+      "receipt_lines": "1",
+      "receipt_qty": "30.000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Asavenna 200 ML",
+      "receipt_day": "2026-03-28",
+      "receipt_refs": "34",
+      "tracking": "34",
+      "receipt_lines": "1",
+      "receipt_qty": "15000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Dasamoolahareethaki 400 G",
+      "receipt_day": "2026-03-28",
+      "receipt_refs": "34",
+      "tracking": "34",
+      "receipt_lines": "1",
+      "receipt_qty": "5000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Dhathryarishtam 450 ML",
+      "receipt_day": "2026-03-28",
+      "receipt_refs": "34",
+      "tracking": "34",
+      "receipt_lines": "1",
+      "receipt_qty": "5000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Karpooradi Thailam 100 ML",
+      "receipt_day": "2026-03-28",
+      "receipt_refs": "34",
+      "tracking": "34",
+      "receipt_lines": "1",
+      "receipt_qty": "20000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Kayarajanka Thailam 200 ML",
+      "receipt_day": "2026-03-28",
+      "receipt_refs": "34",
+      "tracking": "34",
+      "receipt_lines": "1",
+      "receipt_qty": "15000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Kesapushpam 100 ML",
+      "receipt_day": "2026-03-28",
+      "receipt_refs": "34",
+      "tracking": "34",
+      "receipt_lines": "1",
+      "receipt_qty": "10000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Kottamchukkadi Kuzhambu 200 ML",
+      "receipt_day": "2026-03-28",
+      "receipt_refs": "34",
+      "tracking": "34",
+      "receipt_lines": "1",
+      "receipt_qty": "10000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Murivenna 450 ML",
+      "receipt_day": "2026-03-28",
+      "receipt_refs": "34",
+      "tracking": "34",
+      "receipt_lines": "1",
+      "receipt_qty": "10000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Nayopayam Kashayam 450 ML",
+      "receipt_day": "2026-03-28",
+      "receipt_refs": "34",
+      "tracking": "34",
+      "receipt_lines": "1",
+      "receipt_qty": "5000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Thaleesadi Choornam 50 G",
+      "receipt_day": "2026-03-28",
+      "receipt_refs": "34",
+      "tracking": "34",
+      "receipt_lines": "1",
+      "receipt_qty": "5000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Thriphalai Choornam 100 G",
+      "receipt_day": "2026-03-28",
+      "receipt_refs": "34",
+      "tracking": "34",
+      "receipt_lines": "1",
+      "receipt_qty": "5000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Vaiswanara Choornam 50 G",
+      "receipt_day": "2026-03-28",
+      "receipt_refs": "34",
+      "tracking": "34",
+      "receipt_lines": "1",
+      "receipt_qty": "5000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "100 G HDPE Jar - Milky White",
+      "receipt_day": "2026-03-30",
+      "receipt_refs": "35",
+      "tracking": "35",
+      "receipt_lines": "1",
+      "receipt_qty": "10000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "100 G HDPE Jar (New) - Milky White",
+      "receipt_day": "2026-03-30",
+      "receipt_refs": "35",
+      "tracking": "35",
+      "receipt_lines": "1",
+      "receipt_qty": "4800",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "250 G PP Jar - Natural",
+      "receipt_day": "2026-03-30",
+      "receipt_refs": "35",
+      "tracking": "35",
+      "receipt_lines": "1",
+      "receipt_qty": "2000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "400 G 130 A HDPE Jar - Milky White",
+      "receipt_day": "2026-03-30",
+      "receipt_refs": "35",
+      "tracking": "35",
+      "receipt_lines": "1",
+      "receipt_qty": "2975",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Kurumulaku",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "37",
+      "tracking": "37",
+      "receipt_lines": "1",
+      "receipt_qty": "50.000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Asavenna 100 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Dasamoola Rasayanam 100 G",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "5000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Eladi Keram 200 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Karpasasthyadi Thailam 200 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Karuthavattu Gulika 50 Nos",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Kayathirumeni Enna (Cheruthu) 200 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Kayathirumeni Enna (Valuthu) 200 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "12000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Kottamchukkadi Thailam 200 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Krimishodhini Gulika 12 Nos",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Ksheerabala Enna 450 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Mahanarayana Thailam (Pizhichil) 450 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Mahanarayana Thailam 100 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Murivenna 200 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "40000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Neelibhringadi Keram 200 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Pinda Thailam 100 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Shashtika Thailam 200 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Siddha Kayathirumeni Enna 100 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Solanum Syrup 100 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Thippili Rasayanam 100 G",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "65000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Thriphalai Choornam 50 G",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "15000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Udwarthana Choornam 100 G",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "source_name": "Label - Vetpalai Thailam 100 ML",
+      "receipt_day": "2026-03-31",
+      "receipt_refs": "36",
+      "tracking": "36",
+      "receipt_lines": "1",
+      "receipt_qty": "6000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2026-2027",
+      "source_name": "Label - Neelibhringadi Enna 100 ML",
+      "receipt_day": "2026-04-22",
+      "receipt_refs": "4",
+      "tracking": "4",
+      "receipt_lines": "1",
+      "receipt_qty": "8000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2026-2027",
+      "source_name": "Jathikka Parippu",
+      "receipt_day": "2026-07-29",
+      "receipt_refs": "7",
+      "tracking": "7",
+      "receipt_lines": "1",
+      "receipt_qty": "62.000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    },
+    {
+      "company": "SASV 2026-2027",
+      "source_name": "Thaen",
+      "receipt_day": "2026-09-22",
+      "receipt_refs": "9",
+      "tracking": "9",
+      "receipt_lines": "1",
+      "receipt_qty": "2165.000",
+      "invoice_day": "",
+      "invoice_refs": "",
+      "invoice_lines": "",
+      "invoice_qty": "",
+      "status": "UNLINKED"
+    }
+  ]
+}

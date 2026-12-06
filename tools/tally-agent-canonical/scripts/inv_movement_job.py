@@ -38,6 +38,7 @@ from .inv_movement_parse import (
     aggregate_census,
     parse_movement_lines,
 )
+from .inv_vreg_handoff import read_completed_producer_export
 from .tally_source_validate import (
     PROFILE_VOUCHER_REGISTER,
     TallySourceValidationError,
@@ -148,9 +149,26 @@ def upsert_inv_movements(params: Dict[str, Any], sb=None) -> Dict[str, Any]:
     company, date_iso = _validate_params("UPSERT_INV_MOVEMENTS", params)
     run_key = params.get("run_key")
     sb = sb or supa()
-    raw, vres = _fetch_or_raise(sb, "upsert", company, date_iso, run_key, True)
+    producer_job = params.get("vreg_producer_job_id")
+    details = {"source_mode": "direct"}
+    lines = None
+    if producer_job:
+        try:
+            raw = read_completed_producer_export(
+                sb, LOCAL_VREG_DIR / "canonical-manifests", LOCAL_VREG_DIR,
+                company, date_iso, producer_job, params["vreg_reusable_after"],
+            )
+            vres = require_valid_tally_source(raw, report_profile=PROFILE_VOUCHER_REGISTER)
+            lines, stats = parse_movement_lines(raw, date_iso)
+        except Exception as e:  # Reuse is optional; direct extraction has its existing failure path.
+            details["reuse_rejected"] = type(e).__name__
+        else:
+            details = {"source_mode": "verified_legacy_handoff", "producer_job_id": producer_job}
+    if lines is None:
+        raw, vres = _fetch_or_raise(sb, "upsert", company, date_iso, run_key, True)
     try:
-        lines, stats = parse_movement_lines(raw, date_iso)
+        if lines is None:
+            lines, stats = parse_movement_lines(raw, date_iso)
     except InvMovementParseError as e:
         _record_failure(sb, company, date_iso, "FAILED", run_key, "PARSE_ERROR", str(e))
         raise
@@ -165,7 +183,7 @@ def upsert_inv_movements(params: Dict[str, Any], sb=None) -> Dict[str, Any]:
     out = res.data if res is not None else None
     if not isinstance(out, dict) or out.get("lines_parsed") != len(lines):
         raise RuntimeError(f"ingest acknowledgement mismatch: {out!r} vs {len(lines)} lines")
-    return {"company": company, "vreg_date": date_iso, "stats": stats, "ingest": out}
+    return {"company": company, "vreg_date": date_iso, "stats": stats, "ingest": out, "details": details}
 
 
 def probe_company(params: Dict[str, Any], sb=None) -> Dict[str, Any]:

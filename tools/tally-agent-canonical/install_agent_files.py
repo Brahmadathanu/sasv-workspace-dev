@@ -20,6 +20,7 @@ PARSER_VERSION_FILE = HERE / "scripts" / "inv_movement_parse.py"
 BASES = json.loads((HERE / "agent_files" / "expected_bases.json").read_text())
 FILES = [
     ("scripts/inv_movement_parse.py", HERE / "scripts" / "inv_movement_parse.py"),
+    ("scripts/inv_vreg_handoff.py", HERE / "scripts" / "inv_vreg_handoff.py"),
     ("scripts/inv_movement_job.py", HERE / "scripts" / "inv_movement_job.py"),
     ("scripts/fetch_xml_worker.py", HERE / "agent_files" / "scripts" / "fetch_xml_worker.py"),
     ("scripts/tally_source_validate.py", HERE / "agent_files" / "scripts" / "tally_source_validate.py"),
@@ -65,7 +66,7 @@ def main():
     rows = plan(root)
     for r in rows: print(f"{r['state']:20} {r['file']}")
     if a.dry_run or a.verify:
-        bad = [r for r in rows if r["state"] == ("PRECONDITION_FAILED" if a.dry_run else "REPLACE") or r["state"] == "NEW" and a.verify]
+        bad = [r for r in rows if r["state"] == "PRECONDITION_FAILED" or (a.verify and r["state"] != "UP_TO_DATE")]
         sys.exit(1 if bad else 0)
     if any(r["state"] == "PRECONDITION_FAILED" for r in rows):
         sys.exit("ABORT: a target file is not the expected base version; nothing changed")
