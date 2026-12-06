@@ -1,0 +1,355 @@
+{
+  "as_of_date": "2026-12-06",
+  "acquisition": {
+    "queue": [
+      {
+        "jobs": 5,
+        "oldest": "2026-12-05T16:59:02.917622+00:00",
+        "status": "done",
+        "template": "inv_company_probe",
+        "latest_finish": "2026-12-06T05:40:25+00:00"
+      },
+      {
+        "jobs": 17,
+        "oldest": "2026-12-05T16:59:29.940837+00:00",
+        "status": "done",
+        "template": "inv_movement_census",
+        "latest_finish": "2026-12-05T17:19:15+00:00"
+      },
+      {
+        "jobs": 988,
+        "oldest": "2026-12-05T17:00:12.928978+00:00",
+        "status": "done",
+        "template": "inv_movement_upsert",
+        "latest_finish": "2026-12-06T11:47:56+00:00"
+      }
+    ],
+    "coverage": [
+      {
+        "company": "SASV 2024-2025",
+        "complete": 365,
+        "expected": 365
+      },
+      {
+        "company": "SASV 2025-2026",
+        "complete": 365,
+        "expected": 365
+      },
+      {
+        "company": "SASV 2026-2027",
+        "complete": 248,
+        "expected": 248
+      }
+    ],
+    "receipts": [
+      {
+        "max": "2026-11-12",
+        "count": 17,
+        "action": "census",
+        "outcome": "SUCCESS"
+      },
+      {
+        "max": "2025-04-26",
+        "count": 1,
+        "action": "upsert",
+        "outcome": "FAILED"
+      },
+      {
+        "max": "2026-12-05",
+        "count": 988,
+        "action": "upsert",
+        "outcome": "SUCCESS"
+      },
+      {
+        "max": "2026-04-12",
+        "count": 5,
+        "action": "probe",
+        "outcome": "SUCCESS"
+      }
+    ],
+    "duplicates": 0,
+    "size_bytes": 380878848
+  },
+  "replayed": {
+    "bad_fy": 0,
+    "audit_rls": true,
+    "bottle_ok": 27,
+    "audit_bytes": 3670016,
+    "corrections": 2655,
+    "rms_writeoff": 1,
+    "duplicate_keys": 0,
+    "function_leaks": 0,
+    "correction_days": 208,
+    "line_hash_drift": 0,
+    "new_grant_leaks": null,
+    "mapped_uom_issues": 83,
+    "mapped_unclassified": 569
+  },
+  "idempotency": {
+    "days": 208,
+    "changes": "0"
+  },
+  "disposition_and_rates": {
+    "rate": [
+      {
+        "n": 2614,
+        "w3": [
+          "UNRESOLVED_IDENTITIES"
+        ],
+        "w6": [
+          "UNRESOLVED_IDENTITIES"
+        ],
+        "w12": [
+          "UNRESOLVED_IDENTITIES"
+        ],
+        "fresh": true,
+        "published": 0,
+        "authoritative": 0
+      }
+    ],
+    "audit": [
+      {
+        "n": 1049,
+        "class": "adjustment_negative",
+        "correction": "confirmed-adjustment-return-and-uom-v1",
+        "norms_changed": 0
+      },
+      {
+        "n": 1201,
+        "class": "adjustment_positive",
+        "correction": "confirmed-adjustment-return-and-uom-v1",
+        "norms_changed": 1
+      },
+      {
+        "n": 1,
+        "class": "consumption_nonproduction",
+        "correction": "confirmed-adjustment-return-and-uom-v1",
+        "norms_changed": 1
+      },
+      {
+        "n": 32,
+        "class": "consumption_production",
+        "correction": "confirmed-adjustment-return-and-uom-v1",
+        "norms_changed": 32
+      },
+      {
+        "n": 2,
+        "class": "material_conversion",
+        "correction": "confirmed-adjustment-return-and-uom-v1",
+        "norms_changed": 2
+      },
+      {
+        "n": 5,
+        "class": "purchase",
+        "correction": "confirmed-adjustment-return-and-uom-v1",
+        "norms_changed": 5
+      },
+      {
+        "n": 118,
+        "class": "purchase_return",
+        "correction": "confirmed-adjustment-return-and-uom-v1",
+        "norms_changed": 0
+      },
+      {
+        "n": 1,
+        "class": "unclassified",
+        "correction": "confirmed-adjustment-return-and-uom-v1",
+        "norms_changed": 1
+      },
+      {
+        "n": 14,
+        "class": "adjustment_negative",
+        "correction": "exact-material-identity-v1",
+        "norms_changed": 14
+      },
+      {
+        "n": 1,
+        "class": "adjustment_positive",
+        "correction": "exact-material-identity-v1",
+        "norms_changed": 1
+      },
+      {
+        "n": 14,
+        "class": "consumption_nonproduction",
+        "correction": "exact-material-identity-v1",
+        "norms_changed": 14
+      },
+      {
+        "n": 85,
+        "class": "consumption_production",
+        "correction": "exact-material-identity-v1",
+        "norms_changed": 85
+      },
+      {
+        "n": 1,
+        "class": "issue_return",
+        "correction": "exact-material-identity-v1",
+        "norms_changed": 1
+      },
+      {
+        "n": 5,
+        "class": "material_conversion",
+        "correction": "exact-material-identity-v1",
+        "norms_changed": 5
+      },
+      {
+        "n": 68,
+        "class": "purchase",
+        "correction": "exact-material-identity-v1",
+        "norms_changed": 68
+      },
+      {
+        "n": 1,
+        "class": "purchase_return",
+        "correction": "exact-material-identity-v1",
+        "norms_changed": 1
+      },
+      {
+        "n": 3,
+        "class": "unclassified",
+        "correction": "exact-material-identity-v1",
+        "norms_changed": 3
+      },
+      {
+        "n": 26,
+        "class": "wastage",
+        "correction": "exact-material-identity-v1",
+        "norms_changed": 26
+      }
+    ],
+    "fg_total": 53011,
+    "fg_by_context": [
+      {
+        "lines": 5934,
+        "names": 286,
+        "voucher_type": "POS"
+      },
+      {
+        "lines": 9382,
+        "names": 575,
+        "voucher_type": "Receipt Note : Kkd"
+      },
+      {
+        "lines": 37695,
+        "names": 700,
+        "voucher_type": "Receipt Note : Tvm"
+      }
+    ]
+  },
+  "material_register": {
+    "UNRESOLVED": {
+      "names": 282,
+      "lines": 2841
+    },
+    "MATERIAL_MAPPED": {
+      "names": 48,
+      "lines": 0
+    },
+    "PARTIAL_FINISHED_GOODS": {
+      "names": 638,
+      "lines": 18689
+    },
+    "FINISHED_GOODS_OUT_OF_SCOPE": {
+      "names": 64,
+      "lines": 0
+    },
+    "FG_CONTEXT_REVIEW": {
+      "names": 113,
+      "lines": 415
+    }
+  },
+  "canonical_fuel_kg": [
+    {
+      "company": "SASV 2024-2025",
+      "name": "Fire Wood",
+      "n": 320,
+      "q": "637151.000"
+    },
+    {
+      "company": "SASV 2024-2025",
+      "name": "Varali",
+      "n": 87,
+      "q": "21006.800"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "name": "Fire Wood",
+      "n": 301,
+      "q": "501641.000"
+    },
+    {
+      "company": "SASV 2025-2026",
+      "name": "Varali",
+      "n": 113,
+      "q": "16153.000"
+    },
+    {
+      "company": "SASV 2026-2027",
+      "name": "Fire Wood",
+      "n": 211,
+      "q": "304850.000"
+    },
+    {
+      "company": "SASV 2026-2027",
+      "name": "Varali",
+      "n": 87,
+      "q": "10456.870"
+    }
+  ],
+  "migrations": [
+    {
+      "version": "20261206141257",
+      "name": "inv_consumption_analytical_guards_approval_b",
+      "live_sql_matches": true,
+      "git_sql_matches": true
+    },
+    {
+      "version": "20261206141454",
+      "name": "inv_movement_confirmed_corrections_approval_b",
+      "live_sql_matches": true,
+      "git_sql_matches": true
+    },
+    {
+      "version": "20261206141825",
+      "name": "inv_movement_exact_material_aliases_approval_b",
+      "live_sql_matches": true,
+      "git_sql_matches": true
+    },
+    {
+      "version": "20261206142153",
+      "name": "inv_movement_finished_goods_disposition_approval_b",
+      "live_sql_matches": true,
+      "git_sql_matches": true
+    },
+    {
+      "version": "20261206142331",
+      "name": "inv_movement_retrospective_admission_approval_b",
+      "live_sql_matches": true,
+      "git_sql_matches": true
+    },
+    {
+      "version": "20261206142423",
+      "name": "inv_movement_verified_package_and_writeoff_approval_b",
+      "live_sql_matches": true,
+      "git_sql_matches": true
+    },
+    {
+      "version": "20261206142843",
+      "name": "inv_consumption_month_disposition_rollup_approval_b",
+      "live_sql_matches": true,
+      "git_sql_matches": true
+    }
+  ],
+  "rate_query_execution_ms": {
+    "before_monthly_rollup": 64786.865,
+    "after_monthly_rollup": 3598.815
+  },
+  "tests": {
+    "rate_positive_and_zero": "passed in rollback fixture",
+    "stale_with_historical_timestamp": "passed in rollback fixture",
+    "retrospective_admission_and_repeat": "passed in rollback fixture",
+    "shadow_month_and_mos": "passed in rollback fixture",
+    "production_reader_switch": "awaiting Approval C",
+    "live_retrospective_worker": "not exercised"
+  }
+}
