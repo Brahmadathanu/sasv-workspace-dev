@@ -612,6 +612,94 @@ export function facilityBars(m) {
   return barSeriesLoose(m.rows.map((r) => ({ label: r.label, value: r.billed, missing: r.missing ? "Unavailable: rows missing an amount" : "Not reported" })));
 }
 
+// ---- Data Health (R8): pure helpers over the installed coverage, refresh, attribution and facility contracts ----------------------------------------
+// Nothing here scores or certifies: a day with no reported difference is never "complete", a succeeded job is never "correct", and an exactly-zero
+// residual only means that measure reconciled for that scope.
+export const HEALTH_VIEWS = Object.freeze([
+  { id: "coverage", label: "Daily coverage", short: "Coverage", tip: "Recent daily data states, raw against mapped rows" },
+  { id: "refresh", label: "Freshness", short: "Freshness", tip: "Source load times and the monthly refresh job" },
+  { id: "attribution", label: "Attribution", short: "Attribution", tip: "Customer attribution coverage and reconciliation" },
+  { id: "facility", label: "Facility scope", short: "Facility", tip: "Every voucher row, classified once" },
+]);
+export const HEALTH_VIEW_IDS = HEALTH_VIEWS.map((v) => v.id);
+// Server coverage state -> the reading shown: flag (colour), kind (filter) and whether it is a problem the server reported.
+export const COVERAGE_KIND = Object.freeze({
+  MAPPING_COUNT_MISMATCH: { flag: "bad", kind: "mismatch" }, NO_MAPPED_ROWS: { flag: "bad", kind: "nomapped" }, MISSING_AMOUNTS: { flag: "warn", kind: "missing" },
+  NO_RAW_ROWS_NOT_CERTIFIED: { flag: "none", kind: "noraw" },
+});
+export const COVERAGE_FILTERS = Object.freeze([
+  { value: "", label: "All returned days" }, { value: "flagged", label: "Flagged by the server" }, { value: "mismatch", label: "Raw and mapped counts differ" },
+  { value: "nomapped", label: "No mapped rows" }, { value: "missing", label: "Missing amounts" }, { value: "noraw", label: "No raw rows" }, { value: "recorded", label: "No difference reported" },
+]);
+const dayKey = (v) => String(v ?? "").slice(0, 10);
+export function coverageDay(r) {
+  const k = COVERAGE_KIND[r?.state] || null;
+  const raw = hasValue(r?.raw_rows) ? Number(r.raw_rows) : null, mapped = hasValue(r?.mapped_rows) ? Number(r.mapped_rows) : null;
+  return { ...r, date: dayKey(r?.transaction_date), flag: k ? k.flag : "", kind: k ? k.kind : "recorded", flagged: !!k && k.flag !== "none", rawMinusMapped: raw !== null && mapped !== null ? raw - mapped : null };
+}
+// The returned window as a calendar run: every date between the first and last returned day, dates the server did not return are "gap" (no
+// observation), never zero and never success. Beyond 120 days the gaps are not drawn (the register still lists every returned day).
+export function coverageCalendar(days) {
+  const rows = (Array.isArray(days) ? days : []).map(coverageDay).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.date)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const counts = { returned: rows.length, flagged: rows.filter((d) => d.flagged).length, mismatch: 0, nomapped: 0, missing: 0, noraw: 0, recorded: 0, gaps: 0 };
+  for (const d of rows) counts[d.kind]++;
+  if (!rows.length) return { cells: [], counts, rows };
+  const t = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
+  const span = Math.round((t(rows[rows.length - 1].date) - t(rows[0].date)) / 864e5) + 1;
+  const by = new Map(rows.map((d) => [d.date, d]));
+  const cells = [];
+  if (span > 120) rows.forEach((d) => cells.push({ type: "day", date: d.date, day: d }));
+  else for (let i = 0; i < span; i++) { const iso = new Date(t(rows[0].date) + i * 864e5).toISOString().slice(0, 10); const d = by.get(iso); if (d) cells.push({ type: "day", date: iso, day: d }); else { cells.push({ type: "gap", date: iso }); counts.gaps++; } }
+  return { cells, counts, rows };
+}
+export function coverageFilter(days, { kind = "", search = "" } = {}) {
+  const q = String(search || "").trim().toLowerCase();
+  const m = (d) => (!kind || (kind === "flagged" ? d.flagged : d.kind === kind));
+  const text = (d) => [d.date, d.transaction_date, d.latest_job_status, d.state].filter(Boolean).join(" ").toLowerCase();
+  return (Array.isArray(days) ? days : []).map(coverageDay).filter((d) => m(d) && (!q || text(d).includes(q) || fmtDayWords(d.date).includes(q))).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const fmtDayWords = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${Number(iso.slice(8))} ${MON[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)} ${iso.slice(8)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}` : "");
+// Refresh chronology: the server's own timestamps placed on one time axis. Order only; no cause, SLA or "up to date" claim. A timestamp the server
+// did not give is listed as unavailable, never placed.
+export function refreshChronology(d) {
+  if (!d || typeof d !== "object") return { state: "missing", events: [], unavailable: [] };
+  const job = d.refresh_job && typeof d.refresh_job === "object" ? d.refresh_job : {};
+  const spec = [["monthly", "Monthly source loaded", d.monthly_source_max_inserted_at], ["daily", "Daily source loaded", d.daily_source_max_inserted_at], ["jobStart", "Refresh job started", job.last_started_at], ["jobEnd", "Refresh job finished", job.last_finished_at]];
+  const ev = [], un = [];
+  for (const [key, label, v] of spec) { const n = v ? Date.parse(v) : NaN; if (Number.isFinite(n)) ev.push({ key, label, at: v, ms: n }); else un.push({ key, label }); }
+  ev.sort((a, b) => a.ms - b.ms || (a.key < b.key ? -1 : 1));
+  const lo = ev.length ? ev[0].ms : 0, hi = ev.length ? ev[ev.length - 1].ms : 0;
+  return { state: "ok", events: ev.map((e) => ({ ...e, pct: hi > lo ? ((e.ms - lo) / (hi - lo)) * 100 : 50 })), unavailable: un, spanMs: hi - lo };
+}
+// Job reading as separate chips: the last run, and whether the schedule is active. Running, succeeded, failed, unavailable and inactive stay apart.
+export function refreshStateChips(job) {
+  if (!job || job.state === "missing" || job.state === "unavailable") return [{ key: "unavailable", label: "Status unavailable", tone: "na" }];
+  const run = job.status === "succeeded" ? { key: "succeeded", tone: "ok" } : job.status === "failed" ? { key: "failed", tone: "bad" } : ["running", "starting", "connecting", "sending"].includes(job.status) ? { key: "running", tone: "info" } : { key: "other", tone: "warn" };
+  const out = [{ ...run, label: job.label }];
+  if (job.active === false || job.status === "DISABLED") out.push({ key: "inactive", label: "Schedule inactive", tone: "warn" });
+  else if (job.active === true) out.push({ key: "active", label: "Schedule active", tone: "plain" });
+  return out;
+}
+// Reconciliation: the five coverage ratios and the four residuals, each in its own state. Undefined (null) is never zero or 100.
+export function reconciliationModel(p) {
+  if (!p || typeof p !== "object") return null;
+  const cov = p.coverage_pct && typeof p.coverage_pct === "object" ? p.coverage_pct : {};
+  const at = p.attribution && typeof p.attribution === "object" ? p.attribution : {};
+  const ratios = Object.keys(COVERAGE_PCT_LABELS).map((k) => ({ key: k, label: COVERAGE_PCT_LABELS[k], pct: hasValue(cov[k]) ? Number(cov[k]) : null }));
+  const abs = { absolute_sales_attributed: at.attributed_absolute, absolute_sales_mapped: at.mapped_absolute, absolute_sales_classified: at.classified_absolute };
+  ratios.forEach((r) => { r.abs = hasValue(abs[r.key]) ? Number(abs[r.key]) : null; });
+  const rs = p.residual && typeof p.residual === "object" ? p.residual : {};
+  const residuals = Object.keys(RESIDUAL_LABELS).map((k) => ({ key: k, label: RESIDUAL_LABELS[k], state: residualState(rs[k]), value: hasValue(rs[k]) ? Number(rs[k]) : null }));
+  return { ratios, residuals, nonzero: residuals.filter((r) => r.state === "residual").length, unknown: residuals.filter((r) => r.state === "unknown").length };
+}
+// Facility rows as one disjoint segmented bar (each voucher row is classified once, so the scopes add up). The independent unresolved-godown
+// count is never added to it.
+export function facilitySegments(m) {
+  if (!m || m.state !== "ok") return null;
+  return segmentSeries(m.rows.filter((r) => r.recorded !== null && r.recorded > 0).map((r) => ({ key: r.scope, label: r.label, value: r.recorded })));
+}
+
 // A subset drawn inside its parent: only when both are real counts and subset <= total (so it can never read as additive).
 export function subsetShare(total, subset) {
   if (!hasValue(total) || !hasValue(subset)) return null;
@@ -1076,8 +1164,86 @@ export function declineCandidates(d, thr = REVIEW_DEFAULTS) {
   const hits = rows.filter((r) => r && r.key !== null && r.key !== undefined && hasValue(r.year_ago_growth_pct) && hasValue(r.year_ago_delta)
     && Number(r.year_ago_growth_pct) <= -Math.abs(thr.declinePct) && Number(r.year_ago_delta) <= -Math.abs(thr.declineMinAbs));
   hits.sort((a, b) => Number(a.year_ago_delta) - Number(b.year_ago_delta) || cmpText(rowText(a), rowText(b)) || cmpText(rowKey(a), rowKey(b)));
-  const notAssessed = rows.filter((r) => r && r.key !== null && r.key !== undefined && !hasValue(r.year_ago_growth_pct)).length;
+  const notAssessed = rows.filter((r) => r && r.key !== null && r.key !== undefined && !(hasValue(r.year_ago_growth_pct) && hasValue(r.year_ago_delta))).length;
   return { hits, notAssessed };
+}
+// ---- Exceptions investigation workspace: pure helpers (R8) ------------------------------------------------------------------------------
+// Categories are independent checks with their own units; nothing here adds product counts, SKU counts, partitions and money together.
+export const EXC_CATEGORIES = Object.freeze([
+  { id: "decline", label: "Material decline", unit: "products" },
+  { id: "returns", label: "Net returns", unit: "SKUs" },
+  { id: "nosales", label: "No recorded sales", unit: "SKUs" },
+  { id: "attribution", label: "Customer attribution", unit: "partitions" },
+  { id: "register", label: "SKU register", unit: "SKUs" },
+]);
+export const EXC_CATEGORY_IDS = EXC_CATEGORIES.map((c) => c.id);
+// The server filters a SKU register is asked for by each category. Only the register lets a person choose eligibility and activity.
+export function excRegisterFilters(cat, user = {}) {
+  if (cat === "returns") return { eligibility: "", activity: "NET_RETURNS" };
+  if (cat === "nosales") return { eligibility: "CURRENT_ELIGIBLE", activity: "NO_RECORDED_SALES_COVERAGE_UNCERTIFIED" };
+  return { eligibility: user.eligibility || "", activity: user.activity || "" };
+}
+// A deep link (Management Alerts, Overview, Summary) opens the matching category; any other eligibility/activity combination opens the register.
+export function excCategoryFromParams(p = {}) {
+  if (p.review && EXC_CATEGORY_IDS.includes(p.review)) return { cat: p.review, eligibility: "", activity: "" };
+  if (p.activity === "NET_RETURNS" && !p.eligibility) return { cat: "returns", eligibility: "", activity: "" };
+  if (p.activity === "NO_RECORDED_SALES_COVERAGE_UNCERTIFIED" && p.eligibility === "CURRENT_ELIGIBLE") return { cat: "nosales", eligibility: "", activity: "" };
+  if (p.eligibility || p.activity) return { cat: "register", eligibility: p.eligibility || "", activity: p.activity || "" };
+  return null;
+}
+export const DECLINE_SORTS = Object.freeze([
+  { value: "delta", label: "Largest decline (amount)" }, { value: "pct", label: "Largest decline (%)" }, { value: "name", label: "Product name" },
+]);
+const decNum = (r, k) => Number(r[k]);
+const curSales = (r) => (r?.current && hasValue(r.current.sales_value) ? Number(r.current.sales_value) : null);
+const baseSales = (r) => (r?.year_ago && hasValue(r.year_ago.sales_value) ? Number(r.year_ago.sales_value) : null);
+// The decline register over ONE verified complete product set. Every row is either assessed (valid growth AND change) or listed with the reason it
+// could not be assessed; none is read as zero. Order is deterministic: the chosen measure, then name, then key (code-unit order).
+export function declineRegister(d, thr = REVIEW_DEFAULTS, { sort = "delta", search = "" } = {}) {
+  const all = Array.isArray(d?.rows) ? d.rows : [];
+  const resolved = all.filter((r) => r && r.key !== null && r.key !== undefined);
+  const unresolved = all.length - resolved.length;
+  const notAssessed = [];
+  for (const r of resolved) {
+    const g = hasValue(r.year_ago_growth_pct), dl = hasValue(r.year_ago_delta);
+    if (g && dl) continue;
+    notAssessed.push({ row: r, reason: !g && !dl ? "No positive year-ago baseline and no comparable change" : !g ? "No positive year-ago baseline (growth is not defined)" : "Change against year ago is not available" });
+  }
+  const { hits } = declineCandidates(d, thr);
+  const q = String(search || "").trim().toLowerCase();
+  const match = (r) => !q || rowText(r).toLowerCase().includes(q) || rowKey(r).toLowerCase().includes(q);
+  const rows = hits.filter(match).map((r) => ({ row: r, key: r.key, label: r.label, current: curSales(r), baseline: baseSales(r), delta: decNum(r, "year_ago_delta"), pct: decNum(r, "year_ago_growth_pct") }));
+  const by = { delta: (a, b) => a.delta - b.delta, pct: (a, b) => a.pct - b.pct, name: () => 0 }[sort] || ((a, b) => a.delta - b.delta);
+  rows.sort((a, b) => by(a, b) || cmpText(rowText(a.row), rowText(b.row)) || cmpText(rowKey(a.row), rowKey(b.row)));
+  const impact = hits.reduce((s2, r) => s2 + Number(r.year_ago_delta), 0); // monetary change of the matching products only (same unit)
+  return { rows, matched: hits.length, shown: rows.length, assessed: resolved.length - notAssessed.length, notAssessed, unresolved, impact: hits.length ? impact : null };
+}
+// Customer attribution: kinds of unresolved partition. Identity = who the customer is; mapping = ledger-to-customer link; KYC = classification.
+export const ATTRIBUTION_KIND = Object.freeze({
+  IDENTITY_MISSING: "identity", ATTRIBUTION_UNAVAILABLE: "identity", IDENTITY_UNMAPPED: "mapping", ALIAS_INACTIVE: "mapping",
+  KYC_INCOMPLETE: "kyc", CLASSIFICATION_MISSING: "kyc", CLASSIFICATION_INVALID: "kyc",
+});
+export const ATTRIBUTION_KIND_LABELS = Object.freeze({ identity: "Customer identity", mapping: "Customer mapping", kyc: "KYC classification", other: "Other" });
+// Coverage figures are the server's percentages and absolute amounts, shown as they are. A missing figure is undefined, never 0 or 100.
+export function attributionModel(d) {
+  const cur = periodCur(d);
+  if (!cur) return null;
+  const c = cur.coverage_pct && typeof cur.coverage_pct === "object" ? cur.coverage_pct : {};
+  const at = cur.attribution && typeof cur.attribution === "object" ? cur.attribution : {};
+  const sc = cur.scope && typeof cur.scope === "object" ? cur.scope : {};
+  const st = cur.scope_statuses && typeof cur.scope_statuses === "object" ? cur.scope_statuses : {};
+  const num = (v) => (hasValue(v) ? Number(v) : null);
+  const meters = [
+    { key: "attributed", label: "Attributed to a customer", pct: num(c.absolute_sales_attributed), abs: num(at.attributed_absolute) },
+    { key: "mapped", label: "Mapped to a customer record", pct: num(c.absolute_sales_mapped), abs: num(at.mapped_absolute) },
+    { key: "classified", label: "Classified by current KYC", pct: num(c.absolute_sales_classified), abs: num(at.classified_absolute) },
+  ];
+  const rows = (Array.isArray(d.rows) ? d.rows : []).filter((r) => r && r.key !== "CLASSIFIED").map((r) => {
+    const m = st[r.key] && typeof st[r.key] === "object" ? st[r.key] : {};
+    return { key: r.key, kind: ATTRIBUTION_KIND[r.key] || "other", sales: num(r.current?.sales_value), absolute: num(r.current?.absolute_sales_value), share: num(r.contribution_pct), entries: num(m.customer_entries), mapped: num(m.mapped_customers), packages: num(m.billed_packages ?? r.current?.billed_packages) };
+  });
+  rows.sort((a, b) => (b.absolute ?? -1) - (a.absolute ?? -1) || cmpText(String(a.key), String(b.key)));
+  return { period: cur, meters, rows, scopeSales: num(sc.sales_value), scopeAbsolute: num(sc.absolute_sales_value), classifiedPct: meters[2].pct, defined: meters[2].pct !== null };
 }
 export function salesReviewIndicators({ decline, returns, nosales, attribution, thr = REVIEW_DEFAULTS } = {}) {
   const out = [];
@@ -1127,7 +1293,7 @@ export function salesReviewIndicators({ decline, returns, nosales, attribution, 
   }
   // 4. Attribution / classification gap (server coverage). A percentage, not a count; no severity escalation.
   {
-    const it = shell("attribution", "Attribution and classification gap", "#sales/health/attribution");
+    const it = shell("attribution", "Attribution and classification gap", "#sales/exceptions?review=attribution");
     it.threshold = "Server coverage below 100% of absolute sales classified";
     it.basis = "Month to date, current valid active KYC. Unresolved sales stay in scope";
     it.unit = "partitions";
@@ -1186,7 +1352,7 @@ export function parseSalesParams(hash) {
   for (const [k, v] of new URLSearchParams(q)) {
     if (k === "activity" && /^[A-Z_]{3,60}$/.test(v)) p.activity = v;
     else if (k === "eligibility" && /^[A-Z_]{3,60}$/.test(v)) p.eligibility = v;
-    else if (k === "review" && v === "decline") p.review = v;
+    else if (k === "review" && EXC_CATEGORY_IDS.includes(v)) p.review = v;
     else if (k === "group" && TERRITORY_GROUPS.some((g) => g.value === v)) p.group = v;
     else if (k === "lb" && LB_DIMENSIONS.some((g) => g.value === v)) p.lb = v;
     else if (k === "metric" && LB_METRICS.some((g) => g.value === v)) p.metric = v;

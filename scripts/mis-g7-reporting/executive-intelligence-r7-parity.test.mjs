@@ -68,7 +68,7 @@ test("module-wide: every visible text element uses Inter and is at least 12px at
       if (v) {
         if (await page.evaluate(() => matchMedia("(max-width: 700px)").matches)) { await page.click("#salesNavBtn"); await page.click(`[data-sales-opt="${v}"]`); } else await salesView(page, v);
         await page.waitForTimeout(500);
-        if (v === "health") { await page.click('[data-sx-sec="facility"]'); await page.waitForTimeout(500); }
+        if (v === "health") { await page.click('[data-hl-view="facility"]'); await page.waitForTimeout(500); }
       }
       const bad = await page.evaluate(() => {
         const out = [];

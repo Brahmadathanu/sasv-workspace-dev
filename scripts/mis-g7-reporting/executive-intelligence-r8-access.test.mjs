@@ -510,6 +510,6 @@ test("Finance filters: drawer fits and keeps focus behaviour at 320, 390, 768 an
 
 test("shell: no unrelated module or server file is touched by this package", () => {
   const html = fs.readFileSync(new URL("../../public/shared/executive-mis-dashboard.html", import.meta.url), "utf8");
-  assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-shell-10/);
+  assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-shell-11/);
   assert.equal(fs.existsSync(new URL("../../supabase/migrations/20261129104045_ei_r8_access_governance.sql", import.meta.url)), true);
 });
