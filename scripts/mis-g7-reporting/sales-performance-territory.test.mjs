@@ -142,32 +142,36 @@ test("Territory states: denied, invalid, timeout (no server-limit change), retry
   await page.waitForFunction(() => /does not have access to Territory sales/.test(document.querySelector("#salesTerrResults")?.textContent || ""));
   assert.equal(await page.$("#salesTerrResults [data-sales-retry]"), null, "denied has no retry");
   await setHandler(page, "ei_sales_territory", () => ({ data: null, error: { code: "22023", message: "incompatible hierarchy" } }));
-  await page.selectOption("#salesTerrGroup", "state");
+  await pickLevel(page, "state");
   await page.waitForFunction(() => /server rejected these filters: incompatible hierarchy/.test(document.querySelector("#salesTerrResults")?.textContent || ""));
   await setHandler(page, "ei_sales_territory", () => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }));
-  await page.selectOption("#salesTerrGroup", "district");
+  await pickLevel(page, "district");
   await page.waitForFunction(() => /took longer than the server allows/.test(document.querySelector("#salesTerrResults")?.textContent || ""));
   await page.evaluate(() => { delete window.__mis.handlers.ei_sales_territory; });
   await page.click("#salesTerrResults [data-sales-retry]");
   await page.waitForSelector("#salesTerrResults tbody tr");
   await setHandler(page, "ei_sales_territory", () => ({ data: { anchor: null, group: "region", total: 0, has_more: false, coverage: "NO_MAPPED_DATA", rows: [], periods: [] }, error: null }));
-  await page.selectOption("#salesTerrGroup", "area");
+  await pickLevel(page, "area");
   await page.waitForFunction(() => /No mapped sales data is available/.test(document.querySelector("#salesTerrResults")?.textContent || ""));
 });
 
 test("Territory paging: infinite scroll continues with the same filters, sort and group; returns and negative values keep their sign", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 }); await ready(page); await go(page, "territory");
-  await page.selectOption("#salesTerrGroup", "sku"); await page.waitForFunction(() => document.querySelectorAll("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr").length >= 50);
-  for (let i = 0; i < 6 && (await page.$$eval("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr", (r) => r.length)) < 120; i++) { await page.evaluate(() => { const w = document.querySelector("#salesView"); w.scrollTop = w.scrollHeight; }); await page.waitForTimeout(300); }
+  await pickLevel(page, "product"); await pickLevel(page, "sku"); await page.waitForFunction(() => document.querySelectorAll("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr").length >= 50);
+  for (let i = 0; i < 6 && (await page.$$eval("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr", (r) => r.length)) < 120; i++) { await page.evaluate(() => { const w = document.querySelector("#salesTerrResults"); w.scrollTop = w.scrollHeight; }); await page.waitForTimeout(300); }
   await page.waitForFunction(() => document.querySelectorAll("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr").length === 120);
-  const pages = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "sku").map((c) => [c.args.p_offset, c.args.p_limit, c.args.p_sort]);
+  const pages = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "sku" && !c.args.p_export && c.args.p_limit === 50).map((c) => [c.args.p_offset, c.args.p_limit, c.args.p_sort]);
   assert.deepEqual(pages, [[0, 50, "value_desc"], [50, 50, "value_desc"], [100, 50, "value_desc"]], "each chunk continues with the same group, limit and sort");
   await setHandler(page, "ei_sales_territory", () => ({ data: { anchor: "2026-11-25", group: "region", total: 1, has_more: false, export_scope: "CURRENT_PAGE", rows: [{ key: "1", label: "Returns heavy", current: { sales_value: -2500.5, absolute_sales_value: 9000, billed_packages: -4 }, preceding: { sales_value: 100 }, year_ago: null, contribution_pct: -1.5, preceding_delta: -2600.5, year_ago_delta: null, preceding_growth_pct: -2600.5, year_ago_growth_pct: null, asp_actual_package: null, asp_billed_package: null }], periods: [{ key: "CURRENT", from: "2026-11-01", to: "2026-11-25" }] }, error: null }));
-  await page.selectOption("#salesTerrGroup", "region");
+  await pickLevel(page, "region");
   await page.waitForFunction(() => /Returns heavy/.test(document.querySelector("#salesTerrResults")?.textContent || ""));
   const r = await page.$$eval("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr td", (c) => c.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
-  assert.match(r[1], /-₹2,500\.50/); assert.equal(r[2], "-1.5%"); assert.match(r[3], /-2,600\.5%.*Change -₹2,600\.50/); assert.match(r[4], /No observations/);
-  assert.match(r[6], /Not available/, "a missing ASP is not zero"); assert.match(r[7], /Not recorded/, "missing customer counts are not zero");
+  assert.match(r[1], /-₹2,500\.50/); assert.match(r[2], /^-1\.5%$/);
+  assert.equal(r[3], "Not comparable", "no year-ago observation: the change is not comparable, never zero"); assert.equal(r[4], "Not comparable");
+  assert.match(r[5], /Not recorded/, "missing customer counts are not zero"); assert.equal(r[6], "-4", "returns keep their sign"); assert.match(r[7], /Not available/, "a missing ASP is not zero");
+  await page.selectOption("#salesTerrCmp", "preceding");
+  const q = await page.$$eval("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr td", (c) => c.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
+  assert.match(q[3], /-2,600\.5%/); assert.match(q[3], /-₹2,600\.50/); assert.equal(q[4], "Declining");
 });
 
 for (const width of [320, 390, 768, 1440]) {
@@ -218,3 +222,6 @@ test("Finance ageing basis: label and tooltip for Debtors and Creditors, in the 
   assert.match(csv.split(/\r?\n/)[0], /Ageing basis: Bill date \(original bill date, not payment due date\)/);
   assert.match(csv.split(/\r?\n/)[1], /^Group,Party,Bill date,Bill reference,Age \(days\),Bucket index,Tally signed/);
 });
+
+// Territory navigator: one button opens a grouped menu of every level.
+async function pickLevel(page, level) { await page.click("#terrNavBtn"); await page.click(`#terrMenu [data-terr-level="${level}"]`); }

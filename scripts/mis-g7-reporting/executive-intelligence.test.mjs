@@ -565,7 +565,7 @@ test("Sales History: bounded grouped pages, stable paging, search, top/bottom, a
   assert.match(rows[1][2], /%/, "an adjacent complete month pair carries a change");
   assert.equal(await page.$$eval("#salesHistResults tbody tr", (r) => r.length), 12, "all twelve months in one bounded page");
   await histGroup(page, "product"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
-  await page.$eval("#salesView", (e) => { e.scrollTop = e.scrollHeight; }); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
+  await page.$eval("#salesHistResults .ei-table-wrap", (e) => { e.scrollTop = e.scrollHeight; }); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
   assert.equal((await lastArgs(page, "ei_sales_history")).p_offset, 50);
   await setSort(page, "value_asc"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_sort === "value_asc");
   assert.equal((await lastArgs(page, "ei_sales_history")).p_offset, 0, "ranking change returns to page 1");
@@ -582,9 +582,10 @@ test("Sales History: bounded grouped pages, stable paging, search, top/bottom, a
   await histGroup(page, "sku"); await histView(page, "grid"); await page.waitForSelector(".ei-grid");
   assert.equal((await lastArgs(page, "ei_sales_history")).p_group, "sku_month", "grouping SKU with the grid layout asks the server for sku_month");
   const grid = await page.$$eval(".ei-grid tbody tr", (r) => r.map((x) => [...x.children].map((c) => c.textContent.trim())));
-  assert.deepEqual(await page.$$eval(".ei-grid th", (h) => h.map((x) => x.textContent)), ["Name", "Sep ’26", "Oct ’26"]);
+  assert.deepEqual(await page.$$eval(".ei-grid thead th", (h) => h.map((x) => x.textContent)), ["Name", "Sep ’26", "Oct ’26"]);
   assert.ok(grid.every((r) => r.slice(1).every((c) => c !== "0" && !/^₹0\.00/.test(c))), "no zero cell is ever invented");
-  assert.match(await text(page, "#salesHistResults .hx-legend"), /not returned for this page/);
+  await page.click("[data-hx-info]"); await page.waitForSelector("#eiRecOverlay:not([hidden]) .hx-legend");
+  assert.match(await text(page, "#eiRecHost .hx-legend"), /not returned for this page/); await page.keyboard.press("Escape");
   assert.equal(await page.$$eval(".ei-grid .ei-reported", (e) => e.length) >= 0, true);
   await page.context().close();
 });

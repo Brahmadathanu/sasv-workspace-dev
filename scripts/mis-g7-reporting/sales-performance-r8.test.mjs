@@ -345,13 +345,22 @@ test("History: grouped grid is a heatmap that keeps figures visible and separate
   const m = await page.evaluate(() => ({
     cells: document.querySelectorAll(".hx-heat tbody td.num").length, shaded: [...document.querySelectorAll(".hx-heat tbody td.num")].filter((c) => /color-mix/.test(c.getAttribute("style") || "")).length,
     allText: [...document.querySelectorAll(".hx-heat tbody td.num")].every((c) => c.textContent.trim().length > 0), miss: document.querySelectorAll(".hx-heat td.hx-miss").length,
-    legend: document.querySelector(".hx-legend").textContent, note: document.querySelector(".hx .hx-note").textContent, docOverflow: document.documentElement.scrollWidth > innerWidth,
+    toolbar: !!document.querySelector(".hx-heat-bar .hx-seg") && !!document.querySelector(".hx-heat-bar .hx-scale .hx-ramp") && !!document.querySelector(".hx-heat-bar [data-hx-info]"), oldNote: !!document.querySelector(".hx .hx-note"), oldLegend: !!document.querySelector(".hx > .hx-legend"),
+    firstColSticky: getComputedStyle(document.querySelector(".hx-heat tbody th.hx-name")).position, headSticky: getComputedStyle(document.querySelector(".hx-heat thead th:nth-child(2)")).position, wrapOverflow: getComputedStyle(document.querySelector("[data-hx-scroll]")).overflowX, nameTitle: document.querySelector(".hx-heat tbody th.hx-name").getAttribute("title"), docOverflow: document.documentElement.scrollWidth > innerWidth,
   }));
   assert.ok(m.cells > 0 && m.shaded > 0 && m.allText, "shaded cells still show their figure");
-  assert.ok(m.miss >= 1, "a row with an unavailable measure is hatched, not zero"); assert.match(m.legend, /Actual zero/); assert.match(m.legend, /not returned/); assert.match(m.legend, /Measure missing/);
-  assert.match(m.note, /loaded on this page, not a ranking/); assert.match(m.note, /Scale:/); assert.equal(m.docOverflow, false);
-  await page.click("[data-hx-measure=mom]"); await page.waitForFunction(() => document.querySelector(".hx-legend")?.textContent.includes("Rise"));
-  assert.match(await page.textContent(".hx .hx-note"), /adjacent complete months/);
+  assert.ok(m.miss >= 1, "a row with an unavailable measure is hatched, not zero");
+  assert.ok(m.toolbar, "one compact toolbar: measure selector, colour ramp and information button"); assert.equal(m.oldNote, false, "no explanatory paragraph above the matrix"); assert.equal(m.oldLegend, false);
+  assert.equal(m.firstColSticky, "sticky"); assert.equal(m.headSticky, "sticky"); assert.match(m.wrapOverflow, /auto|scroll/); assert.ok(m.nameTitle, "the full name is available on the frozen cell"); assert.equal(m.docOverflow, false);
+  await page.click("[data-hx-info]"); await page.waitForSelector("#eiRecOverlay:not([hidden]) .hx-legend");
+  const info = (await page.textContent("#eiRecHost")).replace(/\s+/g, " ");
+  assert.match(info, /Actual zero/); assert.match(info, /not returned/); assert.match(info, /Measure missing/); assert.match(info, /loaded on this page, not a ranking/); assert.match(info, /Shade deepens from 0 to/);
+  await page.keyboard.press("Escape"); await page.waitForSelector("#eiRecOverlay", { state: "hidden" });
+  await page.click("[data-hx-measure=mom]"); await page.waitForFunction(() => document.querySelector(".hx-ramp") && document.querySelector("[data-hx-measure=mom]").getAttribute("aria-pressed") === "true");
+  await page.click("[data-hx-info]"); await page.waitForSelector("#eiRecOverlay:not([hidden]) .hx-legend");
+  const info2 = (await page.textContent("#eiRecHost")).replace(/\s+/g, " ");
+  assert.match(info2, /Rise/); assert.match(info2, /adjacent complete months/);
+  await page.keyboard.press("Escape");
 });
 test("History: the ledger never overflows at 320-1440 and handles negatives, a single observation, huge values and constant series", { skip: SK }, async () => {
   const cases = {
@@ -382,8 +391,8 @@ test("History: four named views and one Group by control; drill, heat map, sort,
   await histView(page, "ranked"); await page.waitForSelector("#salesHistResults tbody tr");
   assert.equal((await lastArgs(page, "ei_sales_history")).p_group, "product");
   await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
-  assert.deepEqual(await scrollers(page), ["salesView"], "one vertical scroll region");
-  await page.$eval("#salesView", (e) => { e.scrollTop = e.scrollHeight; });
+  assert.deepEqual(await scrollers(page), ["ei-table-wrap"], "one vertical scroll region: the table itself");
+  await page.$eval("#salesHistResults .ei-table-wrap", (e) => { e.scrollTop = e.scrollHeight; });
   await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_offset === 50);
   await page.click("#salesHistResults tbody tr.sx-row"); await page.waitForSelector("#eiRecOverlay [data-hist-drill]"); await page.click("#eiRecOverlay [data-hist-drill]");
   await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "sku" && window.__mis.calls.at(-1).args.p_product !== null);
@@ -397,18 +406,29 @@ const setSortValue = async (page, value) => { await page.click("#salesSortBtn");
 test("Territory: canonical ei_sales_territory, server growth and contribution, nulls and signs preserved, cascading filters", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
   await ready(page); await go(page, "territory"); await page.waitForSelector("#salesTerrResults tbody tr");
-  const first = await lastArgs(page, "ei_sales_territory");
+  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_territory").length >= 4);
+  const first = (await calls(page, "ei_sales_territory")).find((c) => c.args.p_group === "region" && !c.args.p_export && c.args.p_limit === 50).args;
   assert.deepEqual([first.p_group, first.p_period, first.p_include_dimensions, first.p_export, first.p_limit, first.p_offset], ["region", "mtd", true, false, 50, 0]);
   assert.deepEqual(first.p_filters, {});
   const text = (await page.textContent("#salesView")).replace(/\s+/g, " ");
-  assert.match(text, /current valid active KYC/); assert.match(text, /Selling geography is where the sale was billed|Selling.*billed/);
-  assert.match(text, /Current 01 Nov 2026 to 25 Nov 2026.*Preceding 01 Oct 2026 to 25 Oct 2026.*Year ago 01 Nov 2025 to 25 Nov 2025/);
+  const scopeInfo = decodeURIComponent(await page.getAttribute("#terrKpis .kpi-info-btn", "data-kpi-info"));
+  assert.match(scopeInfo, /01 Nov 2026 to 25 Nov 2026/); assert.match(scopeInfo, /01 Nov 2025 to 25 Nov 2025/, "the compared period is named in the figure's information");
+  assert.match(text, /vs last year/);
+  await page.click('[data-terr-panel="basis"]'); await page.waitForSelector("#eiRecOverlay:not([hidden])");
+  const basis = (await page.textContent("#eiRecHost")).replace(/\s+/g, " ");
+  assert.match(basis, /current valid active KYC/); assert.match(basis, /Selling.*billed/);
+  await page.keyboard.press("Escape"); await page.waitForSelector("#eiRecOverlay", { state: "hidden" });
   const rows = await page.$$eval("#salesTerrResults tbody tr", (r) => r.map((x) => [...x.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim())));
-  assert.match(rows[0][0], /Inside Kerala/); assert.match(rows[0][1], /₹1,20,000\.00/); assert.equal(rows[0][2], "60%"); assert.match(rows[0][3], /\+20%/); assert.match(rows[0][4], /No observations/);
-  assert.match(rows[1][3], /Growth not available.*-₹|Growth not available/, "a negative baseline has no growth");
-  assert.match(rows[1][3], /Change ₹85,000\.00/); assert.match(rows[1][4], /\+14\.3%/);
-  assert.match(rows[2][0], /Unresolved region.*Not resolved to a group/); assert.match(rows[2][4], /No observations/);
-  assert.deepEqual(await page.$$eval("#salesTerrGroup option", (o) => o.length), TERRITORY_GROUPS_COUNT);
+  assert.match(rows[0][0], /Inside Kerala/); assert.match(rows[0][1], /₹1,20,000\.00/); assert.match(rows[0][2], /^60%$/);
+  assert.equal(rows[0][3], "Not comparable", "no year-ago observation: not comparable, never zero"); assert.equal(rows[0][4], "Not comparable");
+  assert.match(rows[1][3], /\+14\.3%/); assert.match(rows[1][3], /\+₹10,000\.00/); assert.equal(rows[1][4], "Behind scope", "grew, but slower than the whole scope (+17.6%)");
+  assert.match(rows[2][0], /Unresolved region.*Not resolved to a group/); assert.equal(rows[2][4], "Unresolved", "unresolved sales stay in the register and are not rated");
+  await page.selectOption("#salesTerrCmp", "preceding");
+  const pre = await page.$$eval("#salesTerrResults tbody tr", (r) => r.map((x) => [...x.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim())));
+  assert.match(pre[0][3], /\+20%/); assert.match(pre[1][3], /\+₹85,000\.00/); assert.equal(pre[1][3].includes("%"), false, "a negative baseline has no growth percentage"); assert.equal(pre[1][4], "Not comparable");
+  const levels = await page.$$eval("#terrMenu [data-terr-level]", (o) => o.map((x) => x.getAttribute("data-terr-level")));
+  assert.equal(levels.length, TERRITORY_GROUPS_COUNT, "every grouping stays reachable from the one navigator menu");
+  await pickLevel(page, "region"); await page.waitForSelector("#salesTerrResults tbody tr");
   // Cascade: Region -> assigned Godown -> State -> District (needs State, narrowed by Godown) -> Area; Debtor type independent.
   await page.click("#salesFilterToggle");
   assert.equal(await page.isDisabled("#salesAssigned-district"), true); assert.equal(await page.isDisabled("#salesAssigned-area"), true);
@@ -432,17 +452,19 @@ test("Territory: canonical ei_sales_territory, server growth and contribution, n
   // Period: custom needs both dates; nothing is requested until then.
   const n = (await calls(page, "ei_sales_territory")).length;
   await page.selectOption("#salesTerrPeriod", "custom");
-  assert.match(await page.textContent("#salesTerrResults"), /Choose a start and an end date/);
+  await page.waitForFunction(() => /Choose a start and an end date/.test(document.querySelector("#salesTerrResults")?.textContent || ""));
   assert.equal((await calls(page, "ei_sales_territory")).length, n);
   await page.fill("#salesTerrFrom", "2026-11-01"); await page.fill("#salesTerrTo", "2026-11-10");
   await page.waitForFunction(() => { const a = window.__mis.calls.filter((c) => c.name === "ei_sales_territory").at(-1).args; return a.p_from === "2026-11-01" && a.p_to === "2026-11-10" && a.p_period === "custom"; });
-  await page.selectOption("#salesTerrGroup", "state"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "state");
+  await pickLevel(page, "state"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "state");
   await page.click("#salesSortBtn"); await page.check('input[name="salesSort"][value="value_asc"]');
   await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_sort === "value_asc");
   await page.fill("#salesTerrSearch", "kerala"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_search === "kerala");
   // Attribution coverage and every partition are one tap away, with the server's reconciliation.
-  await page.click(".sx-attr > summary");
-  const attr = (await page.textContent(".sx-attr")).replace(/\s+/g, " ");
+  await page.selectOption("#salesTerrPeriod", "mtd");
+  await page.waitForSelector("#terrKpis .sd-sum-body");
+  await page.click('[data-terr-panel="attr"]'); await page.waitForSelector("#eiRecOverlay:not([hidden]) .ei-dl");
+  const attr = (await page.textContent("#eiRecHost")).replace(/\s+/g, " ");
   for (const k of ["Absolute sales classified ?33\\.15%", "Classified", "Classification missing", "KYC incomplete", "Customer not mapped", "Reconciled exactly"]) assert.match(attr, new RegExp(k), k);
 });
 test("export: complete server-side export with context, order and formula protection; the cap and failures are reported", { skip: SK }, async () => {
@@ -564,3 +586,6 @@ test("dropdowns: History scope selects keep their value and keyboard focus while
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => document.activeElement?.id), "salesHistMonths", "keyboard focus is kept when the scope row re-renders");
 });
+
+// Territory navigator: one button opens a grouped menu of every level.
+async function pickLevel(page, level) { await page.click("#terrNavBtn"); await page.click(`#terrMenu [data-terr-level="${level}"]`); }

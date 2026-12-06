@@ -57,10 +57,10 @@ import {
   TERRITORY_GROUPS, TERRITORY_PERIODS, PRODUCT_SORTS, territoryGroupKind, ASSIGNED_KEYS, ASSIGNED_LABELS, emptyAssigned, assignedOptions, reconcileAssigned,
   territoryFilters, territoryArgs, ATTRIBUTION_STATUS_LABELS, ATTRIBUTION_STATUS_ORDER, COVERAGE_PCT_LABELS, RESIDUAL_LABELS, residualState, EXPORT_CAP, exportCompleteScopeLine,
   LB_PERIODS, LB_SIZES, LB_METRICS, lbMetric, isCompleteSet, isLimitExceeded, rankRows, QUADRANT_CELLS, QUADRANT_DEFAULTS, quadrantModel,
-  LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, PRD_STATUS_DIRECTION, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdConcentration, prdRowGroup, FIN_DIRECTIONS, finBalanceDirection, finSignedValue, prdTopShare, prdRunningTotals, prdSortComplete,
+  LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, TERR_PERF, terrPerfKey, terrPerfCounts, PRD_STATUS_DIRECTION, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdConcentration, prdRowGroup, FIN_DIRECTIONS, finBalanceDirection, finSignedValue, prdTopShare, prdRunningTotals, prdSortComplete,
   parseThreshold, territoryDrill, REVIEW_DEFAULTS, REVIEW_PERIOD, REVIEW_STATE_LABELS, salesReviewIndicators, reviewSummary, parseSalesParams, trendReview, seasonalityNote, comparisonSeries, niceScale, historyMonthRows, historyKpiStats, monthKeysBetween,
   fractionHtml, cellKind, columnAlign, columnSemantic,
-} from "./executive-intelligence-model.js?ei-r8=15";
+} from "./executive-intelligence-model.js?ei-r8=16";
 
 const MODULE_ID = "executive-mis-dashboard";
 const PLAN_WARNING_STATUS =
@@ -874,7 +874,7 @@ const CARD_META = {
   "Products sales": { title: 0, measure: "Sales value", chips: ["Billed packages"] },
   "Products growth": { title: 0, measure: "Sales value", chips: ["Change", "Growth"], status: "Status" },
   "Products portfolio": { title: 0, measure: "Sales value", chips: ["Share of sales", "Cumulative share"], status: "Group" },
-  "Territory ranking": { title: 0, measure: "Sales value", chips: ["Share of sales", "vs preceding"] },
+  "Territory ranking": { title: 0, measure: "Sales value", chips: ["Share of sales", "Growth"], status: "Performance" },
   "Matched periods": { title: "Period", measure: "Sales value", chips: ["Billed packages"] },
   "Contribution by selling region": { title: "Selling region", measure: "Sales value", chips: ["Share of sales"] },
   "Attribution exceptions": { title: "Partition", measure: "Sales value", chips: ["Share of sales"] },
@@ -1075,7 +1075,7 @@ document.addEventListener("click", (ev) => {
   if (card) { openRecordDetails(card); return; }
   if (!REC_OPEN) return;
   if (t.closest("[data-rec-close]") || t === REC_OPEN.overlay) { closeRecordDetails(); return; }
-  if (t.closest("#eiRecOverlay [data-hist-drill], #eiRecOverlay [data-terr-drill]")) { handleSalesClick(ev); closeRecordDetails({ restoreFocus: false }); }
+  if (t.closest("#eiRecOverlay [data-hist-drill]")) { handleSalesClick(ev); closeRecordDetails({ restoreFocus: false }); }
 });
 document.addEventListener("keydown", (ev) => {
   if (!REC_OPEN) return;
@@ -1096,6 +1096,7 @@ function rerenderRecords() {
   closeRecordDetails({ restoreFocus: false });
   const list = { finance: "finance", inventory: "inventory", "finished-goods": "fg" }[ACTIVE_TAB] || "";
   if (ACTIVE_TAB === "sales" && SX.view === "products") renderPrd("all");
+  else if (ACTIVE_TAB === "sales" && SX.view === "territory") renderTerr("all");
   else if (list && LISTS[list].st.rows.length) renderListTable(list);
   else if (ACTIVE_TAB === "sales") sxSlotsFor(SX.view).forEach((sl) => SX_RENDER[sl] && renderSalesResults(sl));
   else if (ACTIVE_TAB === "alerts") renderAlertsLens();
@@ -2807,15 +2808,16 @@ const loadFinishedGoodsTab = () => loadListTab("fg");
 // ---------------------------------------------------------------------------
 const salesViews = () => salesViewList(can("sales"));
 const idleRes = () => ({ status: "idle", data: null, message: "" });
-const freshSalesResults = () => ({ dims: idleRes(), cmp: idleRes(), sumt: idleRes(), sumh: idleRes(), lt: idleRes(), sumrt: idleRes(), sumns: idleRes(), hist: idleRes(), terr: idleRes(), exc: idleRes(), excs: idleRes(), attr: idleRes(), cov: idleRes(), refresh: idleRes(), fac: idleRes(), lb: idleRes(), pscope: idleRes(), prow: idleRes(), ptop: idleRes(), pfull: idleRes(), prowc: idleRes(), pwb: idleRes(), rvdec: idleRes(), rvret: idleRes(), rvnos: idleRes() });
+const freshSalesResults = () => ({ dims: idleRes(), cmp: idleRes(), sumt: idleRes(), sumh: idleRes(), lt: idleRes(), sumrt: idleRes(), sumns: idleRes(), hist: idleRes(), terr: idleRes(), exc: idleRes(), excs: idleRes(), attr: idleRes(), cov: idleRes(), refresh: idleRes(), fac: idleRes(), lb: idleRes(), pscope: idleRes(), tscope: idleRes(), ttop: idleRes(), tfull: idleRes(), prow: idleRes(), ptop: idleRes(), pfull: idleRes(), prowc: idleRes(), pwb: idleRes(), rvdec: idleRes(), rvret: idleRes(), rvnos: idleRes() });
 const idleMore = () => ({ loading: false, error: "", done: false });
 const SX = {
   loadedAt: null, view: DEFAULT_SALES_VIEW, anchor: "", region: "", godown: "", activeOnly: false, notice: "", hier: emptyHierarchy(), facMonths: 1,
   filtersOpen: false, sortOpen: false, navOpen: false, productsStale: "all", itemView: "", histBasis: "",
   hist: { dim: "month", layout: "chart", months: 12, sort: "value_desc", search: "", size: 50, product: "", sku: "", measure: "value", group: "product", itemName: "" },
-  terr: { group: "region", period: "mtd", from: "", to: "", sort: "value_desc", search: "", size: 50, assigned: emptyAssigned(), cmp: "year_ago", fTrend: "" },
+  terr: { group: "region", period: "mtd", from: "", to: "", sort: "value_desc", search: "", size: 50, shown: 50, assigned: emptyAssigned(), cmp: "year_ago", fTrend: "", fPerf: "", pin: "", trail: [], menuOpen: false },
   prd: { modal: "", mode: "sales", group: "product", period: "mtd", cmp: "year_ago", sort: "value_desc", search: "", size: 50, shown: 50, product: "", productName: "", fStatus: "", fGroup: "", pin: "", wbOpen: false, foldOpen: false },
   rv: { declinePct: REVIEW_DEFAULTS.declinePct, declineMinAbs: REVIEW_DEFAULTS.declineMinAbs, focus: false },
+  hx: { left: null }, // heat map sideways scroll position (null until first painted)
   tdims: null, // canonical Territory lookups, requested with the first Territory response of a session
   sum: { period: "mtd", pdim: "product", tdim: "selling_region" },
   exc: { search: "", size: 50, eligibility: "", activity: "" },
@@ -2824,9 +2826,9 @@ const SX = {
   res: freshSalesResults(),
   more: { hist: idleMore(), terr: idleMore(), exc: idleMore(), prow: idleMore() },
 };
-const SX_KEYS = { dims: "sales:dims", cmp: "sales:cmp", sumt: "sales:sumt", sumh: "sales:sumh", lt: "sales:lt", sumrt: "sales:sumrt", sumns: "sales:sumns", hist: "sales:hist", terr: "sales:terr", exc: "sales:exc", excs: "sales:excs", attr: "sales:attr", cov: "sales:cov", refresh: "sales:refresh", fac: "sales:fac", lb: "sales:lb", pscope: "sales:pscope", prow: "sales:prow", ptop: "sales:ptop", pfull: "sales:pfull", prowc: "sales:prowc", pwb: "sales:pwb", rvdec: "sales:rvdec", rvret: "sales:rvret", rvnos: "sales:rvnos" };
+const SX_KEYS = { dims: "sales:dims", cmp: "sales:cmp", sumt: "sales:sumt", sumh: "sales:sumh", lt: "sales:lt", sumrt: "sales:sumrt", sumns: "sales:sumns", hist: "sales:hist", terr: "sales:terr", exc: "sales:exc", excs: "sales:excs", attr: "sales:attr", cov: "sales:cov", refresh: "sales:refresh", fac: "sales:fac", lb: "sales:lb", pscope: "sales:pscope", tscope: "sales:tscope", ttop: "sales:ttop", tfull: "sales:tfull", prow: "sales:prow", ptop: "sales:ptop", pfull: "sales:pfull", prowc: "sales:prowc", pwb: "sales:pwb", rvdec: "sales:rvdec", rvret: "sales:rvret", rvnos: "sales:rvnos" };
 // Analytical slots share the cached, de-duplicated, sequenced request path (sxCached).
-const SX_CACHED = new Set(["lb", "lt", "sumt", "sumh", "sumrt", "sumns", "pscope", "ptop", "pfull", "prowc", "rvdec", "rvret", "rvnos", "excs", "attr"]);
+const SX_CACHED = new Set(["tscope", "ttop", "tfull", "lb", "lt", "sumt", "sumh", "sumrt", "sumns", "pscope", "ptop", "pfull", "prowc", "rvdec", "rvret", "rvnos", "excs", "attr"]);
 const intOrNull = (v) => (v === "" || v == null || !Number.isFinite(Number(v)) ? null : Math.trunc(Number(v)));
 const sxView = () => salesViews().find((v) => v.id === SX.view) || salesViews()[0];
 
@@ -2855,7 +2857,10 @@ const SX_CALLS = {
   sumns: () => reviewCalls(emptyScope(), SX.anchor).nosales,
   sumt: () => ["ei_sales_territory", territoryArgs(terrBase(SX.sum.period, { group: "all", filters: {}, limit: 1 }))],
   hist: () => ["ei_sales_history", histArgs(SX.hist)],
-  terr: () => ["ei_sales_territory", territoryArgs({ group: SX.terr.group, period: SX.terr.period, from: SX.terr.from, to: SX.terr.to, anchor: SX.anchor, filters: terrFilters(true), sort: SX.terr.sort, search: SX.terr.search, limit: SX.terr.size, exportAll: !!SX.terr.fTrend, dimensions: !SX.tdims })],
+  terr: () => ["ei_sales_territory", territoryArgs(terrScope({ sort: terrSortServer(), search: SX.terr.search, limit: SX.terr.size, exportAll: terrClientRows(), dimensions: !SX.tdims }))],
+  tscope: () => ["ei_sales_territory", territoryArgs(terrScope({ group: "all", limit: 1 }))],
+  ttop: () => ["ei_sales_territory", territoryArgs(terrScope({ sort: "value_desc", limit: 6 }))],
+  tfull: () => ["ei_sales_territory", territoryArgs(terrScope({ sort: "value_desc", exportAll: true }))],
   exc: () => ["ei_sales_exceptions", excArgs()],
   excs: () => ["ei_sales_territory", territoryArgs(terrBase("mtd", { group: "status", filters: territoryFilters({ sellingRegion: SX.region, sellingGodown: SX.godown, hier: SX.hier }), limit: 20 }))],
   attr: () => ["ei_sales_territory", territoryArgs(terrBase(SX.health.period, { group: "status", filters: {}, limit: 20 }))],
@@ -2881,6 +2886,7 @@ async function sxFetch(slot, { force = false } = {}) {
   const token = beginRequest(key);
   if (SX.more[slot]) SX.more[slot] = idleMore(); // a reset advances the same token: an older chunk is ignored
   SX.res[slot] = { status: "loading", data: null, message: "" };
+  if (slot === "hist") SX.hx.left = null;
   renderSalesResults(slot);
   const [rpc, args] = SX_CALLS[slot]();
   if (!args) { // an incomplete custom window requests nothing
@@ -2899,6 +2905,7 @@ async function sxFetch(slot, { force = false } = {}) {
   } else if (data && typeof data === "object" && !Array.isArray(data)) {
     SX.res[slot] = { status: "ok", data, message: "" };
     if (slot === "pscope" && !SX.anchor && data.anchor) SX.prd.pin = String(data.anchor).slice(0, 10); // the resolved anchor is pinned across pages and complete sets
+    if (slot === "tscope" && !SX.anchor && data.anchor) SX.terr.pin = String(data.anchor).slice(0, 10);
     if (slot === "terr" && data.dimensions && typeof data.dimensions === "object") { SX.tdims = data.dimensions; renderSalesFilters(); }
     SX.loadedAt = new Date();
   } else {
@@ -2964,12 +2971,14 @@ const sxSlotsFor = (view) => ({
 
 function sxEnsureView() {
   if (SX.view === "products") return prdEnsure();
+  if (SX.view === "territory") return terrEnsure();
   if (SX.view === "summary") return sxLoadSummary();
   return Promise.all(sxSlotsFor(SX.view).filter((s) => SX.res[s].status === "idle").map((s) => sxFetch(s)));
 }
 function sxInvalidateFilterDependents() {
-  ["cmp", "sumt", "sumh", "lt", "sumrt", "sumns", "lb", "pscope", "prow", "ptop", "pfull", "prowc", "rvdec", "rvret", "rvnos", "hist", "terr", "exc", "excs", "attr", "cov", "fac"].forEach((s) => { SX.res[s] = idleRes(); beginRequest(SX_KEYS[s]); });
+  ["cmp", "sumt", "sumh", "lt", "sumrt", "sumns", "lb", "pscope", "prow", "ptop", "pfull", "prowc", "rvdec", "rvret", "rvnos", "hist", "terr", "tscope", "ttop", "tfull", "exc", "excs", "attr", "cov", "fac"].forEach((s) => { SX.res[s] = idleRes(); beginRequest(SX_KEYS[s]); });
   SX.prd.pin = ""; SX.prd.shown = SX.prd.size; SX.more.prow = idleMore();
+  SX.terr.pin = ""; SX.terr.shown = SX.terr.size; SX.more.terr = idleMore();
 }
 
 // URL hash <-> view. A legacy route (#sales/overview, /mtd, /facility, /coverage) lands on its new home.
@@ -2992,8 +3001,8 @@ function salesApplyParams(p, view) {
     if (p.review) SX.rv.focus = true;
     if (p.eligibility || p.activity) reset("exc");
   } else if (view === "territory") {
-    if (p.group) { SX.terr.group = p.group; reset("terr"); }
-    if (p.period && SX.terr.period !== p.period) { SX.terr.period = p.period; reset("terr"); }
+    if (p.group) { SX.terr.group = p.group; SX.terr.trail = []; reset("terr", "ttop", "tfull"); }
+    if (p.period && SX.terr.period !== p.period) { SX.terr.period = p.period; SX.terr.trail = []; reset("terr", "tscope", "ttop", "tfull"); }
   }
 }
 function salesWriteHash({ push = false } = {}) {
@@ -3011,6 +3020,7 @@ function loadSalesLens() {
   SX.tdims = null;
   SX.more = { hist: idleMore(), terr: idleMore(), exc: idleMore(), prow: idleMore() };
   SX.prd.pin = ""; SX.prd.shown = SX.prd.size;
+  SX.terr.pin = ""; SX.terr.shown = SX.terr.size; SX.terr.trail = [];
   SX.productsStale = "all";
   SX.filtersOpen = false; SX.sortOpen = false; SX.navOpen = false;
   { const keep = sxKeyOf("ei_sales_history", histMonthlyArgs()).slice(0, -1); const kept = [...SXC.map].filter(([k]) => k.startsWith(keep)); SXC.map.clear(); kept.forEach(([k, v]) => SXC.map.set(k, v)); } // the shared monthly history stays within its TTL
@@ -3082,7 +3092,7 @@ const SX_TOOLS = {
 };
 const sxTools = () => SX_TOOLS[SX.view] || {};
 const SX_SORT_OWNER = () => (SX.view === "territory" ? SX.terr : SX.view === "products" ? SX.prd : SX.hist);
-const sxSortOptions = () => (SX.view === "products" ? prdSortsFor(SX.prd.mode) : HISTORY_SORTS);
+const sxSortOptions = () => (SX.view === "products" ? prdSortsFor(SX.prd.mode) : SX.view === "territory" ? TERR_SORTS : HISTORY_SORTS);
 const isPhoneFilters = () => !!window.matchMedia?.("(max-width: 640px)").matches;
 const isNarrowNav = () => !!window.matchMedia?.("(max-width: 700px)").matches;
 
@@ -3142,7 +3152,7 @@ function renderSalesFilters() {
       ${show.includes("assigned") ? `<section class="ei-filter-sec" aria-label="Customer territory, current valid KYC"><h3 class="ei-filter-group">Customer territory <small>(current valid KYC)</small></h3><div class="ei-filter-grid">${ASSIGNED_KEYS.map(assignedSelect).join("")}</div>${terrFailed ? `<p class="ei-field-note" role="status">Customer territory lookups did not load. <button type="button" class="mis-retry-btn" data-sales-retry="terr">Retry</button></p>` : ""}</section>` : ""}
       ${SX.view === "territory" ? `<section class="ei-filter-sec" aria-label="Trend"><h3 class="ei-filter-group">Trend <small>(register only)</small></h3><div class="ei-filter-grid">
       <label class="ei-field"><span>Against ${escapeHtml(labelOf(Object.fromEntries(CMP_OPTIONS), SX.terr.cmp).toLowerCase())}</span><select id="terrFTrend"><option value="">Any trend</option>${["growing", "declining", "nochange", "notcomparable"].map((k) => `<option value="${k}"${SX.terr.fTrend === k ? " selected" : ""}>${escapeHtml(PRD_STATUS_LABELS[k])}</option>`).join("")}</select></label></div>
-      <p class="ei-field-note">Uses the complete matching set, so it shows every matching row at once. Follows the Compare with choice; applies to the list and its export, not to the chart basis.</p></section>` : ""}
+      <p class="ei-field-note">Uses the complete matching set, so it shows every matching row at once. Follows the Compare with choice; applies to the register and its export, not to the figures above.</p></section>` : ""}
       ${show.includes("exc") ? `<section class="ei-filter-sec"><h3 class="ei-filter-group">Exception state</h3><div class="ei-filter-grid">
       <label class="ei-field"><span>Eligibility now</span><select id="salesExcElig">${enumOpts(ELIGIBILITY_LABELS, SX.exc.eligibility, "Any eligibility")}</select></label>
       <label class="ei-field"><span>Activity this month</span><select id="salesExcAct">${enumOpts(ACTIVITY_LABELS, SX.exc.activity, "Exceptions only (default)")}</select></label></div></section>` : ""}
@@ -3221,7 +3231,7 @@ function renderSalesToolExtra() {
   if (t.sort) parts.push(`<div id="salesSortHost" class="ei-sorthost"></div>`);
   if (t.search === "hist") parts.push(searchboxHtml("salesHistSearch", SX.hist.search, "Search name or id", "Search history by name or id"));
   if (t.search === "prd") parts.push(searchboxHtml("salesPrdSearch", SX.prd.search, `Search ${prdGroup().label.toLowerCase()}`, `Search ${prdGroup().plural} by name`).replace(/<\/div>$/, `<span id="prdRowCount" class="ei-searchcount" role="status" aria-live="polite"></span></div>`));
-  if (t.search === "terr") parts.push(searchboxHtml("salesTerrSearch", SX.terr.search, "Search group name or key", "Search territory by name or key"));
+  if (t.search === "terr") parts.push(searchboxHtml("salesTerrSearch", SX.terr.search, `Search ${terrGroupLabel().toLowerCase()}`, "Search territory by name or key").replace(/<\/div>$/, `<span id="terrRowCount" class="ei-searchcount" role="status" aria-live="polite"></span></div>`));
   if (t.search === "exc") parts.push(searchboxHtml("salesExcSearch", SX.exc.search, "Search product or SKU id", "Search exceptions by product or SKU id"));
   if (t.exp) parts.push(salesExportBtnHtml(t.exp, t.exp === "cov" ? "Export loaded rows as CSV" : "Export all matching rows as CSV"));
   host.innerHTML = parts.join("");
@@ -3245,6 +3255,7 @@ function sxChips() {
   if (SX.exc.activity) out.push(["exc:activity", `Activity: ${labelOf(ACTIVITY_LABELS, SX.exc.activity)}`]);
   if (SX.view === "products" && SX.prd.mode === "growth" && SX.prd.fStatus) out.push(["prd:status", `Status: ${PRD_STATUS_LABELS[SX.prd.fStatus] || SX.prd.fStatus}`]);
   if (SX.view === "products" && SX.prd.mode === "portfolio" && SX.prd.fGroup) out.push(["prd:group", `Group: ${SX.prd.fGroup === "none" ? "Not grouped" : (PRD_GROUP_CELLS.find((x) => x.key === SX.prd.fGroup) || {}).label || SX.prd.fGroup}`]);
+  if (SX.view === "territory" && SX.terr.fPerf) out.push(["terr:perf", `Performance: ${terrPerfLabel(SX.terr.fPerf)}`]);
   if (SX.view === "territory" && SX.terr.fTrend) out.push(["terr:trend", `Trend: ${PRD_STATUS_LABELS[SX.terr.fTrend] || SX.terr.fTrend} vs ${labelOf(Object.fromEntries(CMP_OPTIONS), SX.terr.cmp).toLowerCase()}`]);
   if (SX.activeOnly) out.push(["active", "Active SKUs only"]);
   if (SX.hist.product) out.push(["item", SX.hist.itemName ? `Product: ${SX.hist.itemName}` : `Product #${SX.hist.product}`]);
@@ -3268,7 +3279,7 @@ const X_CHIP = `<svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="tru
 function sxAnchorIso() {
   const r = SX.res;
   const dd = r.dims.status === "ok" ? r.dims.data : {};
-  const v = SX.anchor || r.pscope.data?.anchor || r.hist.data?.anchor || r.terr.data?.anchor || r.exc.data?.anchor || r.cov.data?.anchor || r.fac.data?.anchor || r.cmp.data?.latest_mapped_date || dd.last_mapped_date || "";
+  const v = SX.anchor || r.pscope.data?.anchor || r.tscope.data?.anchor || r.hist.data?.anchor || r.terr.data?.anchor || r.exc.data?.anchor || r.cov.data?.anchor || r.fac.data?.anchor || r.cmp.data?.latest_mapped_date || dd.last_mapped_date || "";
   return String(v).slice(0, 10);
 }
 function asOfPill({ info = "", disabled = false, title = "Change the as-of date" } = {}) {
@@ -3299,6 +3310,18 @@ function renderSalesScope() {
     const ctl = [asOfPill({ info: sdInfoBtn("Scope", HIST_INFO.scope.note, "", HIST_INFO.scope.detail) })];
     ctl.push(sel("salesHistMonths", "Period", Array.from({ length: 12 }, (_, i) => i + 1).map((n) => [n, n === 1 ? "1 month" : `${n} months`]), h.months, "How many calendar months, ending with the as-of month, are shown"));
     if (h.dim !== "month") ctl.push(sel("salesHistDim", "Group by", HISTORY_DIMENSIONS.filter((g) => g.value !== "month").map((g) => [g.value, g.label]), h.dim, "Group the history by a product level or SKU"));
+    parts.push(`<div class="sx-ctls" data-n="${ctl.length}">${ctl.join("")}</div>`);
+  }
+  else if (SX.view === "territory") {
+    // The same evenly distributed row as Products and History: As of, Period, [From, To], Compare with, Group by.
+    const custom = SX.terr.period === "custom"; // an explicit From/To range is authoritative; the date is not in use
+    const t = SX.terr;
+    const sel = (id, label, opts, cur, tip) => `<label class="sx-chip sx-chip-info sx-chip-date sx-ctl" title="${escapeHtml(tip)}"><span class="sx-ctl-l">${escapeHtml(label)}</span> <select id="${id}" aria-label="${escapeHtml(label)}">${opts.map(([v, l]) => `<option value="${escapeHtml(v)}"${v === cur ? " selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select></label>`;
+    const date = (id, label, v) => `<label class="sx-chip sx-chip-info sx-chip-date sx-ctl" title="${escapeHtml(label)} of the custom period"><span class="sx-ctl-l">${escapeHtml(label)}</span> <input type="date" id="${id}" value="${escapeHtml(v)}" aria-label="${escapeHtml(label)} date" /></label>`;
+    const ctl = [asOfPill({ info: sdInfoBtn("Scope", TERR_INFO.scope.note, "", TERR_INFO.scope.detail), ...(custom ? { disabled: true, title: "The custom From/To range is in use, so the as-of date does not apply" } : {}) })];
+    ctl.push(sel("salesTerrPeriod", "Period", TERRITORY_PERIODS.map((x) => [x.value, x.label]), t.period, "Period for every figure, row and export on this page"));
+    if (custom) ctl.push(date("salesTerrFrom", "From", t.from), date("salesTerrTo", "To", t.to));
+    ctl.push(sel("salesTerrCmp", "Compare with", CMP_OPTIONS, t.cmp, "Earlier period for change and growth"));
     parts.push(`<div class="sx-ctls" data-n="${ctl.length}">${ctl.join("")}</div>`);
   }
   else if (SX.view === "health") {
@@ -3370,12 +3393,13 @@ function renderSalesViewShell() {
   if (!host) return;
   renderSalesToolExtra();
   host.classList.toggle("sx-body-list", false);
-  host.classList.toggle("sx-body-scroll", SX.view !== "products");
-  host.classList.toggle("sx-body-prd", SX.view === "products"); // Products: only the register scrolls (desktop, tablet); phones scroll the panel
+  const hxPinned = SX.view === "history";
+  host.classList.toggle("sx-body-scroll", SX.view !== "products" && SX.view !== "territory" && !hxPinned);
+  host.classList.toggle("sx-body-prd", SX.view === "products" || SX.view === "territory" || hxPinned); // Products and Territory: only the register scrolls (desktop, tablet); phones scroll the panel
   const v = SX.view;
   if (v === "summary") host.innerHTML = `<div id="salesSumDash" class="sd"></div>`;
   else if (v === "history") host.innerHTML = `<div id="salesHistTabs" class="hx-tabs-wrap">${histTabsHtml()}</div><div id="salesHistResults" class="hx"></div>${basisDetails(BASIS.history)}`; // the controls live in the shared scope row (renderSalesScope)
-  else if (v === "territory") host.innerHTML = `<div class="sx-territory-note" id="salesTerrBasis">${territoryBasisHtml()}</div><div id="salesTerrControls">${terrOptsHtml()}</div><div id="salesTerrResults"></div>${basisDetails(BASIS.territory)}`;
+  else if (v === "territory") { host.innerHTML = terrShellHtml(); renderTerr("all"); return; }
   else if (v === "exceptions") host.innerHTML = `<div id="salesReviewHead">${reviewHeadHtml()}</div><div id="salesReview"></div><div id="salesExcStatus"></div><div id="salesExcResults"></div>${basisDetails(BASIS.exceptions)}`;
   else if (v === "health") host.innerHTML = healthShellHtml();
   else if (v === "products") { host.innerHTML = prdShellHtml(); renderPrd("all"); return; }
@@ -3405,6 +3429,7 @@ const BASIS = {
   territory: [
     "Territory reads the canonical ei_sales_territory contract. Sales value is signed (returns reduce it); the absolute value is the source's absolute billed amount. A missing measure stays unrecorded; a missing period means no observations.",
     "Growth, change and contribution are calculated by the server. Growth needs a positive signed baseline and both observations; contribution is signed and uses the positive current eligible-scope value before assigned filters. ASP needs positive net packages.",
+    "Performance compares each row's growth with the growth of the whole scope for the same compared period: ahead (at least as fast), behind (slower) or declining (fell). It is a viewing rule, not a target, and unresolved rows are not rated.",
     "Calendar comparisons can span different numbers of dates at month end. Purchasing customers are distinct canonical customers with a positive quantity or value in the group.",
   ],
   exceptions: [
@@ -3445,7 +3470,7 @@ const pct = (v) => (hasValue(v) ? `${Number(v) > 0 ? "+" : ""}${formatNumberIN(v
 const periodLabel = { CURRENT: "Month to date", PREVIOUS_MONTH: "Previous month, same days", PREVIOUS_YEAR: "Previous year, same days" };
 const dateRange = (a, b) => (a && b ? `${formatDateIN(a)} to ${formatDateIN(b)}` : "-");
 const covText = (c) => labelOf(COVERAGE_LABELS, c);
-const thx = (label, { num = false, opt = false, title = "" } = {}) => `<th class="${[num ? "num" : "", opt ? "ei-opt" : ""].filter(Boolean).join(" ")}"${title ? ` title="${escapeHtml(title)}"` : ""} scope="col">${escapeHtml(label)}</th>`;
+const thx = (label, { num = false, opt = false, title = "", mid = false } = {}) => `<th class="${[num ? "num" : "", opt ? "ei-opt" : "", mid ? "terr-mid" : ""].filter(Boolean).join(" ")}"${title ? ` title="${escapeHtml(title)}"` : ""} scope="col">${escapeHtml(label)}</th>`;
 // Row actions live in the row's own in-page dialog (a card on narrow screens): a row opens its measures and, where it has any, a "Go to" list. No per-row buttons.
 const thDet = "";
 const tdDet = () => "";
@@ -3540,7 +3565,7 @@ function gridHtml(rows, slot, { anchorKey = "" } = {}) {
     const c = v > 0 ? "var(--mis-accent)" : "var(--mis-warning)"; // the module accent (teal) for rises and positives, amber for falls and negatives
     return ` style="background:color-mix(in srgb, ${c} ${a}%, var(--mis-surface))"`;
   };
-  const body = g.rows.map((r) => `<tr><td>${escapeHtml(r.name || "Unmapped")}</td>${g.months.map((m) => {
+  const body = g.rows.map((r) => `<tr><th scope="row" class="hx-name" title="${escapeHtml(r.name || "Unmapped")}"><span>${escapeHtml(r.name || "Unmapped")}</span></th>${g.months.map((m) => {
     const part = partialHd(m) ? " hx-partial" : "";
     const c = r.cells[m];
     if (measure === "value") {
@@ -3555,19 +3580,53 @@ function gridHtml(rows, slot, { anchorKey = "" } = {}) {
     const lab = `${monthName(mk(m))}: ${pct(mo.pct)} on ${monthName(prevMonthKey(mk(m)))}`;
     return `<td class="num${mo.pct === 0 ? " hx-zero" : ""}"${tint(mo.pct, "mom")} title="${escapeHtml(`${lab}; change ${formatCurrencyINR(mo.delta)}`)}" aria-label="${escapeHtml(lab)}">${mo.pct === 0 ? "" : mo.pct > 0 ? "&#9650; " : "&#9660; "}${escapeHtml(pct(mo.pct).replace(/^[+-]/, ""))}</td>`;
   }).join("")}</tr>`).join("");
+  // One compact toolbar: the measure selector, a colour ramp with its end values, three small swatches, the loaded-row count and an information button.
+  // The long explanations live in the information dialog (SX.hxInfo); the Basis dialog keeps the scope totals and period.
   const sw = (cls, t) => `<li><i class="hx-sw ${cls}"></i>${t}</li>`;
-  const legend = measure === "value"
-    ? `${sw("hx-sw-pos", "Positive: deeper teal is a larger value")}${sw("hx-sw-neg", "Negative: deeper amber is a larger loss")}${sw("hx-sw-zero", "Actual zero")}${sw("hx-sw-miss", "Measure missing (not zero)")}${sw("hx-sw-nr", "&mdash; not returned for this page")}${anchorKey ? sw("hx-sw-part", "* partial month, not shaded") : ""}`
-    : `${sw("hx-sw-up", "&#9650; Rise: deeper green is a larger rise")}${sw("hx-sw-dn", "&#9660; Fall: deeper amber is a larger fall")}${sw("hx-sw-zero", "0% change")}${sw("hx-sw-nr", "&mdash; no valid comparison (hover for the reason)")}`;
-  const scale = maxAbs ? (measure === "value" ? `Scale: shade deepens from 0 to ${formatCurrencyINR(maxAbs)}${capped ? ` (the 90th percentile of the loaded cells; larger values share the deepest shade)` : " (the largest loaded value)"}.` : `Scale: shade deepens from 0% to ${formatNumberIN(maxAbs)}%${capped ? ` (the 90th percentile of the loaded cells; larger changes share the deepest shade)` : " (the largest loaded change)"}.`) : "No valid cell to scale.";
+  const swList = measure === "value"
+    ? `${sw("hx-sw-pos", "Positive: a deeper teal shade is a larger value")}${sw("hx-sw-neg", "Negative: a deeper amber shade is a larger loss")}${sw("hx-sw-zero", "Actual zero")}${sw("hx-sw-miss", "Measure missing from the source (not zero)")}${sw("hx-sw-nr", "&mdash; not returned for this page (not zero)")}${anchorKey ? sw("hx-sw-part", "Dashed edge: partial month to the as-of date, not shaded") : ""}`
+    : `${sw("hx-sw-up", "&#9650; Rise: a deeper teal shade is a larger rise")}${sw("hx-sw-dn", "&#9660; Fall: a deeper amber shade is a larger fall")}${sw("hx-sw-zero", "0% change")}${sw("hx-sw-nr", "&mdash; no valid comparison (hover the cell for the reason)")}`;
+  const scale = maxAbs ? (measure === "value" ? `Shade deepens from 0 to ${formatCurrencyINR(maxAbs)}${capped ? " (the 90th percentile of the loaded cells; larger values share the deepest shade)" : " (the largest loaded value)"}.` : `Shade deepens from 0% to ${formatNumberIN(maxAbs)}% ${capped ? "(the 90th percentile of the loaded cells; larger changes share the deepest shade)" : "(the largest loaded change)"}.`) : "No valid cell to scale.";
+  const hasNeg = all.some((v) => v < 0), hasPos = all.some((v) => v > 0);
+  const endTxt = (v) => (measure === "value" ? sdCompact(v) : `${formatNumberIN(v)}%`);
+  const cap = capped ? "≥ " : "";
+  const ramp = !maxAbs ? `<span class="hx-scale-none">No valid cell to scale</span>`
+    : `<span class="hx-scale-end">${hasNeg ? `${cap}−${escapeHtml(endTxt(maxAbs))}` : "0"}</span><i class="hx-ramp${hasNeg && hasPos ? " is-div" : hasNeg ? " is-neg" : ""}" aria-hidden="true"></i><span class="hx-scale-end">${hasPos || !hasNeg ? `${cap}${escapeHtml(measure === "value" ? "" : "+")}${escapeHtml(endTxt(maxAbs))}` : "0"}</span>`;
   const btn = (v, l) => `<button type="button" class="hx-seg-b${measure === v ? " is-on" : ""}" data-hx-measure="${v}" aria-pressed="${measure === v}">${l}</button>`;
-  return `<div class="hx-heat-head"><span class="ei-chart-title">Month grid</span><div class="hx-seg" role="group" aria-label="Grid measure">${btn("value", "Sales value")}${btn("mom", "Month-on-month %")}</div></div>
-    <ul class="hx-legend">${legend}</ul>
-    <p class="ei-note hx-note">${escapeHtml(scale)} Rows are the ${formatIntegerIN(g.rows.length)} loaded on this page, not a ranking of every group; months are those returned for them. Month-on-month needs two adjacent complete months with a value and a positive earlier month.</p>
-    <div class="ei-table-wrap ei-grid-wrap"><table class="ei-table ei-grid hx-heat" aria-label="Month grid for the rows loaded on this page">
+  SX.hxInfo = `<p class="prd-kicker">Colour scale</p><p class="ei-note">${escapeHtml(scale)} Figures stay in every cell; colour only adds size and sign.</p>
+    <p class="prd-kicker">Reading the cells</p><ul class="hx-legend">${swList}</ul>
+    <p class="prd-kicker">Rows and months</p><p class="ei-note">The ${formatIntegerIN(g.rows.length)} rows are those loaded on this page, not a ranking of every group; months are those returned for them, and the scale uses only these cells.</p>
+    <p class="prd-kicker">Month-on-month</p><p class="ei-note">Needs two adjacent complete months that both have a value, and a positive earlier month. The partial as-of month is never compared.</p>`;
+  const nm = formatIntegerIN(g.rows.length);
+  return `<div class="hx-heat-bar"><div class="hx-seg" role="group" aria-label="Grid measure">${btn("value", "Sales value")}${btn("mom", "MoM change")}</div>
+      <button type="button" class="kpi-info-btn hx-info-btn" data-hx-info aria-haspopup="dialog" aria-label="How to read the heat map" title="How to read the heat map">${GLYPH("info", 15)}</button>
+      <div class="hx-scale" role="group" aria-label="Colour scale, ${escapeHtml(measure === "value" ? "sales value" : "month-on-month change")}">${ramp}<ul class="hx-mini" aria-label="Cell markers"><li title="Actual zero"><i class="hx-sw hx-sw-zero"></i>0</li><li title="Measure missing, not zero"><i class="hx-sw hx-sw-miss"></i>Missing</li><li title="Not returned or not comparable"><i class="hx-sw hx-sw-nr"></i>&mdash;</li></ul></div>
+      <span class="hx-heat-count" title="Rows loaded on this page, not a ranking of every group">${nm} row${g.rows.length === 1 ? "" : "s"}</span>
+      <span class="hx-scroll-hint" aria-hidden="true" hidden>&#8596; scroll</span></div>
+    <div class="hx-heat-frame"><div class="ei-table-wrap ei-grid-wrap hx-heat-wrap" data-hx-scroll tabindex="0" role="region" aria-label="Month grid for the rows loaded on this page; scroll sideways for more months"><table class="ei-table ei-grid hx-heat" aria-label="Month grid for the rows loaded on this page">
       <thead><tr>${th("Name")}${g.months.map((m) => th(monthName(mk(m)).replace(" 20", " ’") + (partialHd(m) ? " *" : ""), true, partialHd(m) ? "Month to the as-of date, not a complete month" : monthName(mk(m)))).join("")}</tr></thead>
-      <tbody>${body}</tbody></table>${moreHtml(slot, sxMoreState(slot))}</div>`;
+      <tbody>${body}</tbody></table>${moreHtml(slot, sxMoreState(slot))}</div></div>`;
 }
+// The heat map scrolls inside its own region. After each render the sideways position is restored; the first time on a narrow screen it opens at the
+// latest months (the first column is frozen, so earlier months are one swipe back). A hint and edge shadows appear only while the matrix overflows.
+function hxEnhance(host) {
+  const wrap = host?.querySelector?.("[data-hx-scroll]");
+  if (!wrap) return;
+  const hint = host.querySelector(".hx-scroll-hint");
+  const paint = () => {
+    const over = wrap.scrollWidth - wrap.clientWidth > 2;
+    const frame = wrap.parentElement;
+    frame.classList.toggle("can-left", over && wrap.scrollLeft > 2);
+    frame.classList.toggle("can-right", over && wrap.scrollLeft < wrap.scrollWidth - wrap.clientWidth - 2);
+    if (hint) hint.hidden = !over;
+  };
+  if (SX.hx.left === null) { SX.hx.left = isPhoneFilters() ? wrap.scrollWidth : 0; }
+  wrap.scrollLeft = SX.hx.left;
+  wrap.addEventListener("scroll", () => { SX.hx.left = wrap.scrollLeft; paint(); }, { passive: true });
+  paint();
+  if (typeof ResizeObserver === "function") new ResizeObserver(paint).observe(wrap);
+}
+function hxOpenInfo(trigger) { openPanelDialog({ title: "How to read the heat map", trigger, hostHtml: SX.hxInfo || "" }); }
 const exportNote = () => `<p id="salesExportStatus" class="ei-note" role="status"></p>`;
 
 const HIST_INFO = {
@@ -3764,26 +3823,6 @@ function attrSummaryLine(p) {
   const c = p?.coverage_pct || {};
   return `${hasValue(c.absolute_sales_attributed) ? `${formatNumberIN(c.absolute_sales_attributed)}% of absolute sales attributed` : "Attribution coverage undefined"} · ${hasValue(c.absolute_sales_classified) ? `${formatNumberIN(c.absolute_sales_classified)}% classified` : "classification coverage undefined"}`;
 }
-function territoryResultsHtml(res) {
-  const wait = sxState(res, "Territory sales", "terr");
-  if (wait) return wait;
-  const d = res.data;
-  const rowsAll = Array.isArray(d.rows) ? d.rows : [];
-  const trendOn = !!SX.terr.fTrend;
-  const rows = trendOn ? rowsAll.filter((r) => prdStatus(r, SX.terr.cmp) === SX.terr.fTrend) : rowsAll;
-  if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available.</div>`;
-  const group = d.group || SX.terr.group;
-  const kind = territoryGroupKind(group);
-  const cur = periodOf(d, "CURRENT"), pre = periodOf(d, "PRECEDING"), ya = periodOf(d, "YEAR_AGO");
-  const basis = kind === "assigned" ? "Assigned by current valid active KYC; KYC edits can move historical sales between groups" : kind === "selling" ? "Selling geography from the transaction itself" : kind === "product" ? "Product hierarchy from the current Sales master" : "Current period only";
-  const note = `<div class="ei-asof-row"><span>Current <b>${escapeHtml(periodSpan(cur))}</b></span><span>Preceding ${escapeHtml(periodSpan(pre))}</span><span>Year ago ${escapeHtml(periodSpan(ya))}</span></div>
-    <div class="ei-asof-row"><span>${escapeHtml(basis)}</span><span>${escapeHtml(attrSummaryLine(cur))}</span></div>`;
-  const disclosure = `<details class="ei-basis sx-attr"><summary>Attribution coverage and reconciliation</summary>${attributionHtml(cur)}</details>`;
-  if (trendOn && !isCompleteSet(d)) return `${note}<div class="ei-state ei-state-unavailable" role="status">${escapeHtml(setNotComplete(d))}</div>${disclosure}`;
-  if (!rows.length) return `${note}<div class="ei-state ei-state-unavailable" role="status">${trendOn ? `No rows are ${PRD_STATUS_LABELS[SX.terr.fTrend].toLowerCase()} against ${labelOf(Object.fromEntries(CMP_OPTIONS), SX.terr.cmp).toLowerCase()}.` : SX.terr.search ? `No rows match "${escapeHtml(SX.terr.search)}".` : "The server returned no rows for these filters."}</div>${disclosure}`;
-  const label = (TERRITORY_GROUPS.find((g) => g.value === group) || {}).label || "Group";
-  return `${note}${terrBarsHtml(rows, group)}${territoryTableHtml(rows, { slot: "terr", nameLabel: label, ariaLabel: "Territory ranking", drill: true, withMore: !trendOn })}${exportNote()}${disclosure}`;
-}
 // ---- Summary dashboard (R8 refinement): a light, glanceable page. Bounded, sequenced requests (comparison and monthly trend first;
 // top groups, purchasing customers and two review counts afterwards). Nothing here filters, drills or exports: detail lives in Products,
 // History, Territory and Exceptions. A request that fails shows one quiet line, never a technical warning.
@@ -3954,17 +3993,6 @@ async function sxLoadSummary() {
     if (idle(s)) await sxFetch(s);
   }
 }
-const terrOptsHtml = () => {
-  const st = SX.terr;
-  const kinds = [["assigned", "Assigned classification (current KYC)"], ["selling", "Selling geography (transaction)"], ["product", "Product"], ["time", "Time"]];
-  return `<div class="sx-opts">
-    <label class="ei-field"><span>Group by</span><select id="salesTerrGroup">${kinds.map(([k, l]) => `<optgroup label="${escapeHtml(l)}">${TERRITORY_GROUPS.filter((g) => g.kind === k).map((g) => `<option value="${g.value}"${g.value === st.group ? " selected" : ""}>${escapeHtml(g.label)}</option>`).join("")}</optgroup>`).join("")}</select></label>
-    ${selectHtml("salesTerrCmp", "Compare with", CMP_OPTIONS, st.cmp)}
-    <label class="ei-field"><span>Period</span><select id="salesTerrPeriod">${TERRITORY_PERIODS.map((x) => `<option value="${x.value}"${x.value === st.period ? " selected" : ""}>${escapeHtml(x.label)}</option>`).join("")}</select></label>
-    ${st.period === "custom" ? `<label class="ei-field"><span>From</span><input type="date" id="salesTerrFrom" value="${escapeHtml(st.from)}" /></label><label class="ei-field"><span>To</span><input type="date" id="salesTerrTo" value="${escapeHtml(st.to)}" /></label>` : ""}
-  </div>`;
-};
-
 // ---- Exceptions ----------------------------------------------------------------------------------------------------------------
 function exceptionsResultsHtml(res) {
   const wait = sxState(res, "Sales exceptions", "exc");
@@ -4225,21 +4253,22 @@ function paintLines(root) {
 const SX_RENDER = {
   cmp: ["salesSumDash", summaryDashHtml], sumh: ["salesSumDash", summaryDashHtml], sumt: ["salesSumDash", summaryDashHtml], sumrt: ["salesSumDash", summaryDashHtml], sumns: ["salesSumDash", summaryDashHtml],
   lb: ["salesSumDash", summaryDashHtml], lt: ["salesSumDash", summaryDashHtml], rvdec: ["salesReview", reviewPanelHtml], rvret: ["salesReview", reviewPanelHtml], rvnos: ["salesReview", reviewPanelHtml],
-  excs: ["salesExcStatus", excStatusHtml], attr: ["salesAttr", attrHealthHtml], hist: ["salesHistResults", historyResultsHtml], terr: ["salesTerrResults", territoryResultsHtml],
+  excs: ["salesExcStatus", excStatusHtml], attr: ["salesAttr", attrHealthHtml], hist: ["salesHistResults", historyResultsHtml],
   exc: ["salesExcResults", exceptionsResultsHtml], cov: ["salesCov", coverageHtml], refresh: ["salesRefresh", refreshStatusHtml], fac: ["salesFac", facilityHtml],
 };
-const SX_VIEW_OF_SLOT = { lt: "summary", sumh: "summary", sumrt: "summary", sumns: "summary", lb: "summary", rvdec: "exceptions", rvret: "exceptions", rvnos: "exceptions", pscope: "products", prow: "products", ptop: "products", pfull: "products", prowc: "products", pwb: "products", cmp: "summary", sumt: "summary", hist: "history", terr: "territory", exc: "exceptions", excs: "exceptions", attr: "health", cov: "health", refresh: "health", fac: "health" };
+const SX_VIEW_OF_SLOT = { lt: "summary", sumh: "summary", sumrt: "summary", sumns: "summary", lb: "summary", rvdec: "exceptions", rvret: "exceptions", rvnos: "exceptions", pscope: "products", prow: "products", ptop: "products", pfull: "products", prowc: "products", pwb: "products", cmp: "summary", sumt: "summary", hist: "history", terr: "territory", tscope: "territory", ttop: "territory", tfull: "territory", exc: "exceptions", excs: "exceptions", attr: "health", cov: "health", refresh: "health", fac: "health" };
 // The one vertical scroller of the active view: the view body where it scrolls (desktop, tablet), the tab panel on phones.
 function salesScroller() {
   const b = $("salesView");
   const oy = b ? getComputedStyle(b).overflowY : "";
   if (b && (oy === "auto" || oy === "scroll")) return b;
-  const reg = SX.view === "products" ? $("prdReg") : null; // Products: the register is the one scroller where the view body is pinned
+  const reg = SX.view === "products" ? $("prdReg") : SX.view === "territory" ? $("salesTerrResults") : null; // Products and Territory: the register is the one scroller where the view body is pinned
   if (reg) { const ry = getComputedStyle(reg).overflowY; if (ry === "auto" || ry === "scroll") return reg; }
   return tabPanel;
 }
 function renderSalesResults(slot) {
   if (PRD_SLOTS.has(slot)) return renderPrd(slot);
+  if (TERR_SLOTS.has(slot)) return renderTerr(slot);
   const r = SX_RENDER[slot];
   if (!r || SX_VIEW_OF_SLOT[slot] !== SX.view) return;
   const host = $(r[0]);
@@ -4249,6 +4278,7 @@ function renderSalesResults(slot) {
   host.innerHTML = r[1](SX.res[slot]);
   applyRecordCards(host);
   paintLines(host);
+  if (slot === "hist") hxEnhance(host);
   if (SX.view === "health") renderHealthStatus();
   if (sc) sc.scrollTop = top;
   const wrap = host.querySelector(".ei-table-wrap");
@@ -4307,33 +4337,7 @@ function reviewCalls(scope, anchor) {
 
 // ---- shared pieces --------------------------------------------------------------------------------------------------------------
 const CMP_OPTIONS = [["year_ago", "Year ago"], ["preceding", "Preceding period"]];
-const cmpField = (cmp) => (cmp === "preceding" ? { m: "preceding", g: "preceding_growth_pct", d: "preceding_delta", name: "preceding period" } : { m: "year_ago", g: "year_ago_growth_pct", d: "year_ago_delta", name: "year ago" });
-const selectHtml = (id, label, opts, cur) => `<label class="ei-field"><span>${escapeHtml(label)}</span><select id="${id}">${opts.map(([v, l]) => `<option value="${escapeHtml(v)}"${String(v) === String(cur) ? " selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select></label>`;
 const limitNote = (cur) => `<p class="ei-note sx-limit">${cur ? `${escapeHtml(attrSummaryLine(cur))} · ` : ""}Import coverage is not independently verified; figures describe what was observed. <a class="ei-text-link" href="#sales/health/attribution">Open Data Health</a></p>`;
-function metricText(metric, row) {
-  const m = lbMetric(metric);
-  if (m.value === "value") return signedMoney(measureOf(row, "current")?.sales_value, "No observations");
-  if (m.value === "contribution") return contributionText(row.contribution_pct);
-  return m.kind === "pct" ? pct(m.read(row)) : signedMoney(m.read(row), "Not available");
-}
-// Current-versus-comparison bars: scale is the largest absolute value shown (presentation only, not a share of anything). Negative signed
-// values are drawn with a distinct class and their sign is in the text. Every number is also in the accessible text of the row.
-function cmpBarsHtml(items, { cmp, metric = "value", drill = "", ariaLabel }) {
-  const f = cmpField(cmp);
-  const mx = Math.max(0, ...items.flatMap(({ row }) => [measureOf(row, "current")?.sales_value, measureOf(row, f.m)?.sales_value]).filter(hasValue).map((v) => Math.abs(Number(v))));
-  const w = (v) => (hasValue(v) && mx > 0 ? Math.max(1, Math.round((Math.abs(Number(v)) / mx) * 100)) : 0);
-  const li = items.map(({ row, rank }, i) => {
-    const c = measureOf(row, "current")?.sales_value, o = measureOf(row, f.m);
-    const name = escapeHtml(row.label || String(row.key));
-    const head = drill ? `<button type="button" class="sx-lb-name" data-${drill}="${i}" title="Open ${name}">${name}</button>` : `<span class="sx-lb-name">${name}</span>`;
-    const second = `${metric === "value" ? "" : `Sales value ${signedMoney(c, "No observations")} · `}${escapeHtml(f.name)} ${o ? signedMoney(o.sales_value) : "no observations"}${hasValue(row[f.g]) ? ` · ${pct(row[f.g])}` : ` · growth not available`}`;
-    return `<li class="sx-lb-row"><span class="sx-lb-rank" aria-hidden="true">${rank ?? i + 1}</span>
-      <span class="sx-lb-main">${head}<span class="sx-lb-bars" aria-hidden="true"><span class="sx-lb-bar cur${Number(c) < 0 ? " neg" : ""}" style="width:${w(c)}%"></span>${o && hasValue(o.sales_value) ? `<span class="sx-lb-bar cmp${Number(o.sales_value) < 0 ? " neg" : ""}" style="width:${w(o.sales_value)}%"></span>` : ""}</span></span>
-      <span class="sx-lb-fig"><b>${escapeHtml(metricText(metric, row))}</b><small>${escapeHtml(second)}</small></span></li>`;
-  }).join("");
-  return `<ol class="sx-lb" aria-label="${escapeHtml(ariaLabel)}">${li}</ol>
-    <p class="sx-lb-key" aria-hidden="true"><i class="cur"></i>Current <i class="cmp"></i>${escapeHtml(f.name[0].toUpperCase() + f.name.slice(1))} <span>Bars share one scale; negative values are hatched.</span></p>`;
-}
 function rankSummaryLine(rk, { total, direction, n, metric, complete }) {
   const of = complete || !hasValue(total) ? rk.eligible : Number(total);
   const bits = [`${direction === "bottom" ? "Bottom" : "Top"} ${Math.min(n, rk.eligible)} of ${formatIntegerIN(of)} ranked by ${lbMetric(metric).label.toLowerCase()}`];
@@ -4350,6 +4354,7 @@ function setNotComplete(d) {
 
 // ---- drill-through (rankings, Territory rows, review candidates) ------------------------------------------------------------------
 function sxApplyPatch(patch, { view, notice }) {
+  SX.terr.trail = []; // a jump from another view, or a fresh drill, starts a new path (terrDrillRow restores the path it extends)
   if (patch.hier) SX.hier = patch.hier;
   if (patch.region !== undefined) { SX.region = patch.region; if (patch.godown === undefined) SX.godown = ""; }
   if (patch.godown !== undefined) SX.godown = patch.godown;
@@ -4366,12 +4371,6 @@ function sxApplyPatch(patch, { view, notice }) {
   renderSalesScope();
   if (view === SX.view) { renderSalesViewShell(); return sxEnsureView(); }
   return selectSalesView(view);
-}
-function terrDrillRow(i) {
-  const row = SX.res.terr.data?.rows?.[Number(i)];
-  const patch = territoryDrill(SX.res.terr.data?.group || SX.terr.group, row, SX.tdims, SX.res.dims.status === "ok" ? { ...SX.res.dims.data, godowns: SX.tdims?.godowns || SX.res.dims.data?.godowns } : null);
-  if (!patch) { SX.notice = "This row cannot be drilled into (unresolved, month, or lookups not loaded)."; renderSalesNotice(); return; }
-  sxApplyPatch(patch, { view: "territory", notice: `Drilled into ${row.label || row.key}; the Group by choice now ranks ${patch.nextGroup === "product" ? "products" : "regions"} inside it.` });
 }
 
 // ---- Products (R8): ONE scoped model (period, as-of, comparison, filters) over ei_sales_territory groups all / product / sku -------------------------
@@ -4912,13 +4911,486 @@ function reviewPanelHtml() {
 
 // ---- History: trend review ---------------------------------------------------------------------------------------------------------
 
-// ---- Territory: current-versus-comparison bars for the loaded rows -----------------------------------------------------------------
-function terrBarsHtml(rows, group) {
-  if (group === "month" || !rows.length) return "";
-  const shown = rows.filter((r) => r && measureOf(r, "current") && hasValue(measureOf(r, "current").sales_value)).slice(0, 10);
-  if (shown.length < 2) return "";
-  return `<h4 class="sx-sub-title">Current against ${escapeHtml(cmpField(SX.terr.cmp).name)} <span class="ei-asof">first ${shown.length} rows in the current sort</span></h4>${cmpBarsHtml(shown.map((row, i) => ({ row, rank: i + 1 })), { cmp: SX.terr.cmp, drill: "terr-drill", ariaLabel: "Territory comparison" })}`;
+// ---- Territory (R8): ONE scoped model (period, as-of, comparison, filters) over ei_sales_territory ------------------------------------------------
+// Same anatomy as Products: scope controls, a KPI strip, one register, and Insights / Attribution / Basis dialogs. The scope total, the leading row and the
+// customer figures come from the server (group "all" and a value-ordered top request); gains, declines and counts come from the verified COMPLETE set.
+// Nothing global is read from a paginated page, and distinct customer counts are never added across rows.
+const TERR_SLOTS = new Set(["terr", "tscope", "ttop", "tfull"]);
+const TERR_NOUN = { region: "region", assigned_godown: "godown", state: "state or UT", district: "district", area: "area", debtor_type: "debtor type", selling_region: "selling region", selling_godown: "selling godown", category: "category", subcategory: "subcategory", group: "group", subgroup: "subgroup", product: "product", sku: "SKU", month: "month" };
+// The next geographical level a row can be opened into (besides products). Valid parent-child steps only; Debtor type is independent of geography.
+const TERR_CHILD = { region: "state", state: "district", district: "area", assigned_godown: "district", selling_region: "selling_godown", debtor_type: "region" };
+const TERR_SORTS = Object.freeze([
+  { value: "value_desc", label: "Highest value" }, { value: "value_asc", label: "Lowest value" }, { value: "key", label: "Name / month" },
+  { value: "gain_desc", label: "Largest gain", complete: true }, { value: "gain_asc", label: "Largest decline", complete: true },
+  { value: "growth_desc", label: "Highest growth %", complete: true }, { value: "growth_asc", label: "Lowest growth %", complete: true },
+]);
+const terrSortNeedsComplete = (s) => !!TERR_SORTS.find((o) => o.value === s)?.complete;
+// Growth orders and the trend filter need every matching row, so they ask the server for the complete set and order it here; value and name orders are the server's.
+const terrClientRows = () => terrSortNeedsComplete(SX.terr.sort) || !!SX.terr.fTrend || !!SX.terr.fPerf;
+const terrSortServer = () => (terrSortNeedsComplete(SX.terr.sort) ? "value_desc" : SX.terr.sort);
+// Territory views (the Products / History tab pattern): what the rows are. The Show control in the scope row picks the level inside the view.
+const TERR_KINDS = Object.freeze([
+  { value: "assigned", label: "Customer territory", short: "Customers", first: "region", tip: "Where customers are assigned (current valid KYC)" },
+  { value: "selling", label: "Selling location", short: "Selling", first: "selling_region", tip: "Where the sale was billed" },
+  { value: "product", label: "Product", short: "Product", first: "product", tip: "Which products sold, by hierarchy level" },
+  { value: "time", label: "Monthly", short: "Monthly", first: "month", tip: "Sales month by month in the period" },
+]);
+const terrKindNow = () => territoryGroupKind(SX.terr.group) || "assigned";
+const terrAnchor = () => SX.anchor || SX.terr.pin || "";
+const terrScope = (extra) => ({ group: SX.terr.group, period: SX.terr.period, from: SX.terr.from, to: SX.terr.to, anchor: terrAnchor(), filters: terrFilters(true), ...extra });
+const terrGroupLabel = (g = SX.terr.group) => (TERRITORY_GROUPS.find((x) => x.value === g) || {}).label || "Group";
+const terrNoun = (g = SX.terr.group) => TERR_NOUN[g] || "row";
+const terrPeriodLabel = () => (TERRITORY_PERIODS.find((x) => x.value === SX.terr.period) || {}).label || "Period";
+let TERR_ROWS = [];
+const TERR_INFO = {
+  scope: { note: "Every figure, row and export on this page follows the as-of date, period, comparison and filters shown above.", detail: "Month to date starts on the 1st of the as-of month. Selling region and godown are where the sale was billed; Customer territory (region, godown, state, district, area, debtor type) is each customer's current valid active KYC. They are independent filters, and the selling godown is not necessarily the customer's assigned godown. Search narrows the register only." },
+  salesValue: { note: "Billed sales after returns for the whole scope, including sales not yet resolved to a territory.", detail: "Server scope total (signed billed amount). A missing source amount is shown as Not recorded, never as zero. Unresolved customers stay in this total and appear as their own row." },
+  change: { note: "How much the scope's sales changed against the compared period, and by what percentage.", detail: "Same dates one year earlier, or the period just before. Growth needs a positive earlier value; otherwise it is Not comparable, not zero." },
+  leader: { note: "The row with the highest sales value in the scope, and its share of all sales.", detail: "Taken from a server-ranked request over the whole scope that ignores the register search. Unresolved rows are never named as the leader. The share is the server's signed contribution." },
+  gain: { note: "The largest rise in sales value against the compared period.", detail: "Largest positive change among resolved rows with sales in both periods, from the complete matching set. If the set is too large to verify it is not shown." },
+  customers: { note: "Customers linked to a debtor record who bought in this period, across the whole scope.", detail: "Distinct mapped canonical debtor IDs with a positive quantity or value. This is a scope figure from the server: customer counts of individual rows overlap and are never added together. Sales not yet linked to a debtor record are not counted." },
+  perf: { note: "How the row's growth compares with the growth of the whole scope.", detail: "Ahead of scope: grew at least as fast as the whole scope. Behind scope: grew, but more slowly. Declining: sales fell against the compared period. Not comparable: no positive earlier value to compare with. A viewing rule, not a target. Counts and the filter use the complete matching set." },
+  share: { note: "Each row's sales value as a percentage of the total in the same scope, before any search.", detail: "Signed server figure; returns can make it negative. It uses the eligible total before assigned-territory filters, so a filtered view shows its share of the broader scope." },
+  status: { note: "Growing, Declining, No change, Not comparable or No sales this period.", detail: "Not comparable means the earlier period has no positive sales to compare with. No sales this period means the row sold only in the compared period." },
+};
+const terrCurNum = (r, k, word = "Not recorded") => { const c = prdCur(r); return c ? qty(c[k], word) : prdNoCur; };
+const signedDelta = (v) => (hasValue(v) ? `${Number(v) > 0 ? "+" : ""}${formatCurrencyINR(v)}` : "Not available");
+// ---- complete-set access -------------------------------------------------------------------------------------------------------------
+function terrFull() {
+  const r = SX.res.tfull;
+  if (SX.terr.group === "month") return { ok: false, status: "na", message: "" };
+  if (r.status !== "ok") return { ok: false, status: r.status, message: r.message };
+  if (!isCompleteSet(r.data)) return { ok: false, status: "incomplete", message: setNotComplete(r.data) };
+  return { ok: true, rows: r.data.rows };
 }
+function terrFullWait() {
+  const f = terrFull();
+  if (f.ok) return null;
+  if (f.status === "na") return `<span class="prd-na">Not applicable to months</span>`;
+  if (f.status === "idle" || f.status === "loading") return `<span class="prd-wait" role="status">Loading…</span>`;
+  const msg = f.status === "incomplete" ? "Not available for this scope" : f.status === "timeout" ? "Took longer than the server allows" : f.status === "denied" ? "Not permitted" : "Not available";
+  return `<span class="prd-na">${escapeHtml(msg)}</span>${f.status === "incomplete" ? ` <small>${escapeHtml(f.message)}</small>` : f.status === "denied" ? "" : ` <button type="button" class="mis-retry-btn" data-sales-retry="tfull">Retry</button>`}`;
+}
+// ---- KPI strip -----------------------------------------------------------------------------------------------------------------------
+// Growth of the whole scope against the compared period: the server's figure for the "all" request (null when it has no positive earlier value).
+function terrScopeGrowth() {
+  const sc = SX.res.tscope;
+  const row = sc.status === "ok" ? (sc.data.rows || [])[0] : null;
+  const v = row ? row[prdCmpField(SX.terr.cmp).g] : null;
+  return hasValue(v) ? Number(v) : null;
+}
+const terrPerfOf = (r) => terrPerfKey(r, SX.terr.cmp, terrScopeGrowth());
+const terrPerfLabel = (key) => (key === "ahead" && terrScopeGrowth() === null ? "Growing" : (TERR_PERF.find((p) => p.key === key) || {}).label || "");
+const terrPerfChip = (key) => (key === "unresolved" ? `<span class="terr-pf terr-pf-nc">Unresolved</span>` : `<span class="terr-pf terr-pf-${key}"><i aria-hidden="true"></i>${escapeHtml(terrPerfLabel(key))}</span>`);
+// ---- headline tiles: few words, large figures --------------------------------------------------------------------------------------------
+function terrKpisHtml() {
+  const sc = SX.res.tscope;
+  if (sc.status === "needs-input") return "";
+  const wait = sxState(sc, "Territory figures", "tscope");
+  if (wait) return wait;
+  const d = sc.data;
+  if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available, so no figures are shown.</div>`;
+  const row = (d.rows || [])[0] || null;
+  const c = measureOf(row, "current");
+  const cur = periodOf(d, "CURRENT");
+  const f = prdCmpField(SX.terr.cmp);
+  const cmpP = periodOf(d, f.m === "year_ago" ? "YEAR_AGO" : "PRECEDING");
+  const noun = terrNoun();
+  const nameBtn = (name) => `<button type="button" class="prd-kname" aria-expanded="false" title="${escapeHtml(name)}" aria-label="${escapeHtml(`${name}. Show the full name`)}">${escapeHtml(name)}</button>`;
+  const t = SX.res.ttop;
+  const top = t.status === "ok" ? prdTopShare(t.data.rows, 1) : null;
+  const tw = t.status === "ok" ? null : t.status === "idle" || t.status === "loading" ? `<span class="prd-wait" role="status">Loading…</span>` : `<span class="prd-na">Not available</span> <button type="button" class="mis-retry-btn" data-sales-retry="ttop">Retry</button>`;
+  const lead = top && top.rows[0] ? top.rows[0] : null;
+  const full = terrFull();
+  const st = full.ok ? prdCompleteStats(full.rows, SX.terr.cmp) : null;
+  const gainName = st && st.gain ? st.gain.label || String(st.gain.key) : "";
+  const g = row && hasValue(row[f.g]) ? Number(row[f.g]) : null;
+  const gDir = g === null ? "" : g > 0 ? "up" : g < 0 ? "down" : "flat";
+  const growthChip = g === null ? `<span class="terr-sub">No comparison</span>` : `<span class="prd-st prd-st-${gDir}">${prdDirIcon(g > 0 ? "growing" : g < 0 ? "declining" : "nochange", 14)}<b>${escapeHtml(pct(g))}</b></span><span class="terr-sub">${row && hasValue(row[f.d]) ? `${escapeHtml(signedDelta(row[f.d]))} vs ${escapeHtml(f.short.toLowerCase())}` : ""}</span>`;
+  const salesInfo = { note: TERR_INFO.salesValue.note, detail: `${TERR_INFO.salesValue.detail} Current period: ${periodSpan(cur)}. Compared period: ${periodSpan(cmpP)}. ${TERR_INFO.change.detail}` };
+  const cells = [
+    prdKpi("Sales value", c ? escapeHtml(signedMoney(c.sales_value, "Not recorded")) : "No sales recorded", growthChip, salesInfo),
+    prdKpi(SX.terr.group === "month" ? "Highest month" : `Leading ${noun}`, top ? (lead ? nameBtn(lead.label || String(lead.key)) : "None") : tw, top && lead ? `<span class="prd-kdelta">${escapeHtml(contributionText(lead.contribution_pct))}</span> of sales` : "", TERR_INFO.leader),
+    prdKpi("Largest gain", SX.terr.group === "month" ? `<span class="prd-na">Not applicable to months</span>` : st ? (st.gain ? nameBtn(gainName) : "None") : terrFullWait(), st && st.gain ? `<span class="prd-kdelta prd-st-up">${escapeHtml(signedDelta(st.gain[f.d]))}</span>` : "", TERR_INFO.gain),
+    prdKpi("Purchasing customers", c && hasValue(c.purchasing_customers) ? escapeHtml(formatIntegerIN(c.purchasing_customers)) : "Not recorded", c && hasValue(c.mapped_customers) ? `of ${escapeHtml(formatIntegerIN(c.mapped_customers))} mapped` : "", TERR_INFO.customers),
+  ];
+  return `<section class="sd-panel sd-sum prd-kpis terr-kpis" role="group" aria-label="Territory figures"><div class="sd-sum-body">${cells.join("")}</div></section>`;
+}
+// Attribution limits that need management attention: one badge on the Attribution button (the details are in its dialog). Assigned groupings only, where
+// unresolved customers become their own row; the scope total always includes them.
+function terrAttnInfo() {
+  const sc = SX.res.tscope;
+  if (sc.status !== "ok" || territoryGroupKind(SX.terr.group) !== "assigned") return null;
+  const cur = periodOf(sc.data, "CURRENT");
+  const cov = cur && cur.coverage_pct && typeof cur.coverage_pct === "object" ? cur.coverage_pct : null;
+  if (!cov) return null;
+  const cls = cov.absolute_sales_classified, att = cov.absolute_sales_attributed;
+  const bits = [];
+  let badge = "";
+  if (!hasValue(cls)) { bits.push("Classification coverage is undefined for this scope."); badge = "?"; }
+  else if (Number(cls) < 100) { bits.push(`${formatNumberIN(cls)}% of absolute sales is classified by current KYC; the rest stays in the total as unresolved rows.`); badge = `${formatNumberIN(cls)}%`; }
+  if (hasValue(att) && Number(att) < 100) { bits.push(`${formatNumberIN(att)}% is attributed to a customer.`); if (!badge) badge = `${formatNumberIN(att)}%`; }
+  return bits.length ? { badge, text: bits.join(" ") } : null;
+}
+function terrAttrBtnHtml() {
+  const a = terrAttnInfo();
+  return `${GLYPH("layers", 16)}<span>Attribution</span>${a ? `<b class="terr-badge" title="${escapeHtml(a.text)}">${escapeHtml(a.badge)}</b>` : ""}`;
+}
+// Performance pills: how many rows are ahead of, behind or below the whole scope. Counts come from the verified complete set; a pill filters the register.
+function terrPerfHtml() {
+  if (SX.terr.group === "month") return "";
+  const full = terrFull();
+  if (!full.ok) return "";
+  const k = terrPerfCounts(full.rows, SX.terr.cmp, terrScopeGrowth());
+  const on = SX.terr.fPerf;
+  const pill = (key, label, n, cls) => `<button type="button" class="terr-pill${on === key ? " is-on" : ""} ${cls}" data-terr-perf="${key}" aria-pressed="${on === key}"${n === 0 ? " disabled" : ""}><i aria-hidden="true"></i><span>${escapeHtml(label)}</span><b>${formatIntegerIN(n)}</b></button>`;
+  return `<div class="terr-perf" role="group" aria-label="Performance against the whole scope">${TERR_PERF.map((p) => pill(p.key, terrPerfLabel(p.key), k[p.key], `terr-pf-${p.key}`)).join("")}${k.unresolved ? `<span class="terr-pill-note" title="Sales not resolved to a group stay in the total and are not rated">+ ${formatIntegerIN(k.unresolved)} unresolved</span>` : ""}</div>`;
+}
+// ---- level and drill path --------------------------------------------------------------------------------------------------------------
+function terrSnapshot() {
+  return { group: SX.terr.group, groupLabel: terrGroupLabel(), assigned: { ...SX.terr.assigned }, region: SX.region, godown: SX.godown, hier: { ...SX.hier }, product: SX.hist.product, sku: SX.hist.sku, itemName: SX.hist.itemName };
+}
+// One navigator for what the rows are: a single button names the current view and level and opens a grouped menu of every level. The drill path
+// (Back and the crumbs) sits beside it; the scope controls (As of, Period, Compare with) stay in the shared scope row.
+function terrNavHtml() {
+  const kind = TERR_KINDS.find((k) => k.value === terrKindNow());
+  const open = !!SX.terr.menuOpen;
+  const groups = TERR_KINDS.map((k) => `<div class="terr-menu-g" role="group" aria-label="${escapeHtml(k.label)}"><p class="terr-menu-h">${escapeHtml(k.label)}<small>${escapeHtml(k.tip)}</small></p>${TERRITORY_GROUPS.filter((g) => g.kind === k.value).map((g) => `<button type="button" role="option" class="terr-opt${g.value === SX.terr.group ? " is-on" : ""}" data-terr-level="${g.value}" aria-selected="${g.value === SX.terr.group}" tabindex="-1"><span>${escapeHtml(g.label)}</span>${g.value === SX.terr.group ? ICON_CHECK : ""}</button>`).join("")}</div>`).join("");
+  const here = kind.value === "time" ? "" : `<span class="terr-nav-sep" aria-hidden="true">›</span><b>${escapeHtml(terrGroupLabel())}</b>`;
+  return `<div class="terr-nav"><button type="button" class="terr-nav-btn" id="terrNavBtn" aria-haspopup="listbox" aria-expanded="${open}" aria-controls="terrMenu" aria-label="Rows shown: ${escapeHtml(kind.label)}, ${escapeHtml(terrGroupLabel())}. Change"><span class="terr-nav-k">${escapeHtml(kind.label)}</span>${here}${ICON_CHEV}</button><div class="terr-menu" id="terrMenu" role="listbox" aria-label="Rows to show"${open ? "" : " hidden"}>${groups}</div></div>`;
+}
+function terrLevelHtml() {
+  const trail = SX.terr.trail;
+  const gl = terrGroupLabel();
+  const nav = terrNavHtml();
+  if (!trail.length) return nav;
+  const items = [`<button type="button" class="terr-crumb" data-terr-back="0" title="Return to all ${escapeHtml(trail[0].snap.groupLabel.toLowerCase())}">All ${escapeHtml(trail[0].snap.groupLabel.toLowerCase())}</button>`];
+  trail.forEach((t, k) => items.push(k < trail.length - 1 ? `<button type="button" class="terr-crumb" data-terr-back="${k + 1}" title="Return to ${escapeHtml(t.label)}">${escapeHtml(t.label)}</button>` : `<span class="terr-crumb is-here" title="${escapeHtml(t.label)}">${escapeHtml(t.label)}</span>`));
+  items.push(`<span class="terr-crumb is-level" aria-current="location">${escapeHtml(gl)}</span>`);
+  return `${nav}<div class="terr-path"><button type="button" class="terr-back" data-terr-back="${trail.length - 1}" aria-label="Back to ${escapeHtml(trail.length > 1 ? trail[trail.length - 2].label : `all ${trail[0].snap.groupLabel.toLowerCase()}`)}">${GLYPH("chevron-left", 16)}<span>Back</span></button><nav class="terr-crumbs" aria-label="Drill path"><ol>${items.map((x) => `<li>${x}</li>`).join("")}</ol></nav></div>`;
+}
+function terrRestore(idx) {
+  const t = SX.terr.trail[idx];
+  if (!t) return;
+  const s = t.snap;
+  closeRecordDetails({ restoreFocus: false, fromPop: true });
+  SX.terr.trail = SX.terr.trail.slice(0, idx);
+  SX.terr.group = s.group; SX.terr.assigned = { ...s.assigned }; SX.region = s.region; SX.godown = s.godown; SX.hier = { ...s.hier };
+  SX.hist.product = s.product; SX.hist.sku = s.sku; SX.hist.itemName = s.itemName;
+  SX.notice = "";
+  sxInvalidateFilterDependents();
+  renderSalesFilters(); renderSalesScope(); renderSalesViewShell();
+  sxEnsureView();
+}
+function terrDrillRow(i, mode = "next") {
+  const row = TERR_ROWS[Number(i)];
+  const group = SX.res.terr.data?.group || SX.terr.group;
+  const patch = territoryDrill(group, row, SX.tdims, SX.res.dims.status === "ok" ? { ...SX.res.dims.data, godowns: SX.tdims?.godowns || SX.res.dims.data?.godowns } : null);
+  if (!patch || (mode === "sub" && !TERR_CHILD[group])) { closeRecordDetails({ restoreFocus: false, fromPop: true }); SX.notice = "This row cannot be opened further (unresolved, month, or lookups not loaded)."; renderSalesNotice(); return; }
+  if (mode === "sub") patch.nextGroup = TERR_CHILD[group];
+  const label = row.label || String(row.key);
+  const keep = [...SX.terr.trail, { snap: terrSnapshot(), label }];
+  closeRecordDetails({ restoreFocus: false, fromPop: true });
+  sxApplyPatch(patch, { view: "territory", notice: `Opened ${label}: ${terrGroupLabel(patch.nextGroup).toLowerCase()} within it are shown. Use Back or the path to return to the broader scope.` });
+  SX.terr.trail = keep;
+  renderTerr("level");
+}
+// ---- register ------------------------------------------------------------------------------------------------------------------------
+function terrRegCols() {
+  const f = prdCmpField(SX.terr.cmp);
+  const growthText = (r) => { const s = prdStatus(r, SX.terr.cmp); return s === "growing" || s === "declining" || s === "nochange" ? pct(r[f.g]) : PRD_STATUS_LABELS[s]; };
+  const name = { label: terrGroupLabel(), text: (r) => r.label || (r.key === null || r.key === undefined ? "Unresolved" : String(r.key)), csv: (r) => r.label ?? (r.key === null || r.key === undefined ? "Unresolved" : r.key) };
+  const val = { label: "Sales value", num: true, text: (r) => { const c = prdCur(r); return c ? signedMoney(c.sales_value, "Not recorded") : prdNoCur; } };
+  const share = { label: "Share of sales", num: true, title: TERR_INFO.share.note, text: (r) => (prdCur(r) ? contributionText(r.contribution_pct) : prdNoCur), html: (r) => (prdCur(r) ? prdShareHtml(r.contribution_pct) : escapeHtml(prdNoCur)) };
+  // Growth: the direction mark and percentage, with the signed change beneath (a note, not a figure of its own).
+  const growth = { label: "Growth", num: true, title: `Against ${f.name}`, text: growthText, attr: (r) => ` data-prd-status="${prdStatus(r, SX.terr.cmp)}"`, html: (r) => {
+    const s = prdStatus(r, SX.terr.cmp); const dd = PRD_STATUS_DIRECTION[s];
+    const sub = prdCur(r) && hasValue(r[f.d]) ? `<div class="ei-cell-sub">${escapeHtml(signedDelta(r[f.d]))}</div>` : "";
+    return `${dd ? `<span class="prd-st prd-st-${dd}">${prdDirIcon(s, 13)}<span>${escapeHtml(growthText(r))}</span></span>` : escapeHtml(growthText(r))}${sub}`;
+  } };
+  const perf = { label: "Performance", title: TERR_INFO.perf.note, text: (r) => (r.key === null || r.key === undefined ? "Unresolved" : terrPerfLabel(terrPerfOf(r))), html: (r) => terrPerfChip(r.key === null || r.key === undefined ? "unresolved" : terrPerfOf(r)) };
+  const customers = { label: "Purchasing customers", num: true, opt: true, mid: true, text: (r) => { const c = prdCur(r); return c ? (hasValue(c.purchasing_customers) ? formatIntegerIN(c.purchasing_customers) : "Not recorded") : prdNoCur; } };
+  const opt = (label, k, word) => ({ label, num: true, opt: true, text: (r) => terrCurNum(r, k, word) });
+  return [name, val, share, growth, perf, customers, opt("Billed packages", "billed_packages"),
+    { label: "Average value per package", num: true, opt: true, text: (r) => (prdCur(r) ? money(r.asp_billed_package, "Not available") : prdNoCur) },
+    opt("Actual packages", "actual_packages"),
+    { label: "Absolute sales value", num: true, opt: true, text: (r) => { const c = prdCur(r); return c ? signedMoney(c.absolute_sales_value, "Not recorded") : prdNoCur; } },
+    opt("Observed days", "observed_days")];
+}
+// Complete-set order and the trend / performance filters, in the browser, for the register and its export only.
+function terrViewRows(rows) {
+  let o = rows;
+  if (terrSortNeedsComplete(SX.terr.sort)) o = prdSortComplete(rows, SX.terr.sort, SX.terr.cmp);
+  if (SX.terr.fTrend) o = o.filter((r) => prdStatus(r, SX.terr.cmp) === SX.terr.fTrend);
+  if (SX.terr.fPerf) { const sg = terrScopeGrowth(); o = o.filter((r) => terrPerfKey(r, SX.terr.cmp, sg) === SX.terr.fPerf); }
+  return o;
+}
+function terrRegisterRows() {
+  const res = SX.res.terr;
+  if (res.status !== "ok") return { res, rows: null };
+  const d = res.data;
+  const all = Array.isArray(d.rows) ? d.rows : [];
+  if (terrClientRows()) {
+    if (!isCompleteSet(d)) return { res, rows: null, incomplete: setNotComplete(d) };
+    const sorted = terrViewRows(all);
+    return { res, rows: sorted.slice(0, SX.terr.shown), all: sorted.length, client: true };
+  }
+  return { res, rows: all, all: d.total, client: false };
+}
+function terrRegHtml() {
+  const rr = terrRegisterRows();
+  if (rr.incomplete) return `<div class="ei-state ei-state-unavailable" role="status">${escapeHtml(rr.incomplete)}</div>`;
+  if (!rr.rows) return sxState(rr.res, "Territory sales", "terr") || "";
+  const d = rr.res.data;
+  if (d.coverage === "NO_MAPPED_DATA") return `<div class="ei-state ei-state-unavailable" role="status">No mapped sales data is available.</div>`;
+  const group = d.group || SX.terr.group;
+  if (!rr.rows.length) return `<div class="ei-state ei-state-unavailable" role="status">${SX.terr.fPerf ? `No rows are rated "${escapeHtml(terrPerfLabel(SX.terr.fPerf))}".` : SX.terr.fTrend ? `No rows are ${PRD_STATUS_LABELS[SX.terr.fTrend].toLowerCase()} against ${labelOf(Object.fromEntries(CMP_OPTIONS), SX.terr.cmp).toLowerCase()}.` : SX.terr.search ? `No rows match "${escapeHtml(SX.terr.search)}".` : "The server returned no rows for these filters."}</div>`;
+  TERR_ROWS = rr.rows;
+  const cols = terrRegCols();
+  const canDrill = group !== "month";
+  const toRegions = group === "product" || group === "sku" || territoryGroupKind(group) === "product";
+  const nextLabel = TERR_CHILD[group] ? terrGroupLabel(TERR_CHILD[group]) : toRegions ? "Regions" : "Products";
+  const head = cols.map((c, k) => thx(c.label, { num: !!c.num, opt: !!c.opt, mid: !!c.mid, title: k === 0 && canDrill ? `Select a name to open ${nextLabel}; select anywhere else on a row for its details` : c.title || "" })).join("");
+  const body = rr.rows.map((r, i) => {
+    const resolved = r.key !== null && r.key !== undefined;
+    const acts = resolved && canDrill ? `<div class="prd-act" data-card-skip><button type="button" class="sx-detail-btn" data-terr-drill="${i}">${group === "product" || group === "sku" || territoryGroupKind(group) === "product" ? "Open regions" : "Open products"}</button>${TERR_CHILD[group] ? `<button type="button" class="sx-detail-btn" data-terr-sub="${i}">Open ${escapeHtml(terrGroupLabel(TERR_CHILD[group]))}</button>` : ""}</div>` : "";
+    const tds = cols.map((c, k) => {
+      if (k === 0) return `<td>${resolved && canDrill && !isPhoneCards() ? `<button type="button" class="terr-name" data-terr-go="${i}" title="${escapeHtml(`Open ${nextLabel} for ${r.label || r.key}`)}">${escapeHtml(r.label || String(r.key))}</button>` : territoryRowName(r)}${acts}</td>`;
+      return `<td class="${[c.num ? "num" : "", c.opt ? "ei-opt" : "", c.mid ? "terr-mid" : ""].filter(Boolean).join(" ")}"${c.attr ? c.attr(r) : ""}>${c.html ? c.html(r, i) : escapeHtml(c.text(r, i))}</td>`;
+    }).join("");
+    return `<tr class="prd-row" data-terr-row="${i}" tabindex="0" aria-haspopup="dialog">${tds}</tr>`;
+  }).join("");
+  const more = rr.client ? moreHtml("terrc", { loading: false, error: "", done: rr.rows.length >= rr.all }) : moreHtml("terr", sxMoreState("terr"));
+  return `<div class="ei-table-wrap"><table class="ei-table ei-detail-table" aria-label="Territory ranking"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>${more}</div>${exportNote()}`;
+}
+function terrCountUpdate() {
+  const el = $("terrRowCount");
+  if (!el) return;
+  const rr = terrRegisterRows();
+  if (!rr.rows) { el.textContent = ""; el.removeAttribute("title"); return; }
+  const total = rr.all ?? rr.rows.length;
+  el.textContent = `${formatIntegerIN(rr.rows.length)} of ${formatIntegerIN(total)}`;
+  let t = `${formatIntegerIN(rr.rows.length)} of ${formatIntegerIN(total)} rows listed${SX.terr.search ? " (matching the search)" : ""}.`;
+  if (rr.client) t += " Showing the complete matching set in the chosen order.";
+  t += " The row count spans the current, previous and year-ago periods, so it can include rows that sold only in a compared period.";
+  el.title = t;
+}
+// ---- Insights, attribution and basis dialogs --------------------------------------------------------------------------------------------
+function terrSideHtml() {
+  const f = prdCmpField(SX.terr.cmp);
+  const noun = terrNoun();
+  const group = SX.terr.group;
+  const topBody = () => {
+    const t = SX.res.ttop;
+    if (group === "month") return `<p class="ei-note">Ranking is not applicable to months.</p>`;
+    if (t.status === "idle" || t.status === "loading") return `<p class="ei-note" role="status">Loading…</p>`;
+    if (t.status !== "ok") return `<p class="ei-note">Not available. <button type="button" class="mis-retry-btn" data-sales-retry="ttop">Retry</button></p>`;
+    const top = prdTopShare(t.data.rows, 5);
+    if (!top.count) return `<p class="ei-note">No ${noun} rows with sales in this scope.</p>`;
+    return prdList(top.rows, { fig: (r) => signedMoney(prdCur(r).sales_value), sub: (r) => `${contributionText(r.contribution_pct)} of sales` }) + `<p class="ei-note">Ranked by sales value over the whole scope, ignoring the register search. Shares are signed server figures.${top.count < 5 ? ` Only ${top.count} valid row${top.count === 1 ? "" : "s"} in this scope.` : ""}</p>`;
+  };
+  const full = terrFull();
+  const st = full.ok ? prdCompleteStats(full.rows, SX.terr.cmp) : null;
+  const wait = terrFullWait();
+  const listBody = (list, none) => (st ? (list.length ? prdList(list.slice(0, 5), { fig: (r) => signedDelta(r[f.d]), sub: (r) => (hasValue(r[f.g]) ? `${pct(r[f.g])} growth` : "Growth % not comparable") }) : `<p class="ei-note">${none}</p>`) : `<p class="ei-note">${wait || ""}</p>`);
+  const sc = SX.res.tscope.status === "ok" ? SX.res.tscope.data : null;
+  const rng = sc ? `<p class="ei-note">Current ${escapeHtml(periodSpan(periodOf(sc, "CURRENT")))} against ${escapeHtml(periodSpan(periodOf(sc, f.m === "year_ago" ? "YEAR_AGO" : "PRECEDING")))}.</p>` : "";
+  const cnts = st ? `<ul class="prd-stcounts">${["growing", "declining", "nochange", "notcomparable", "comparison_only", "unavailable"].map((k) => `<li><span class="prd-st${PRD_STATUS_DIRECTION[k] ? ` prd-st-${PRD_STATUS_DIRECTION[k]}` : ""}">${prdDirIcon(k, 14)}<span>${escapeHtml(PRD_STATUS_LABELS[k])}</span></span><b>${formatIntegerIN(st.statuses[k])}</b></li>`).join("")}<li><span class="prd-st"><span>Unresolved</span></span><b>${formatIntegerIN(st.unresolved)}</b></li></ul>` : `<p class="ei-note">${wait || ""}</p>`;
+  // Customer reach: each row's own distinct count, ranked; the counts overlap between rows and are never added.
+  const reach = st ? full.rows.filter((r) => r.key !== null && r.key !== undefined && prdCur(r) && hasValue(prdCur(r).purchasing_customers)).sort((a, b) => Number(prdCur(b).purchasing_customers) - Number(prdCur(a).purchasing_customers) || String(a.label ?? "").localeCompare(String(b.label ?? ""))) : [];
+  const reachBody = !st ? `<p class="ei-note">${wait || ""}</p>` : reach.length ? prdList(reach.slice(0, 5), { fig: (r) => `${formatIntegerIN(prdCur(r).purchasing_customers)} customers`, sub: (r) => (hasValue(prdCur(r).mapped_customers) ? `of ${formatIntegerIN(prdCur(r).mapped_customers)} mapped` : "mapped count not recorded") }) + `<p class="ei-note">Each count is distinct within its own row. Counts overlap between rows, so they are not added up.</p>` : `<p class="ei-note">No customer counts were recorded for these rows.</p>`;
+  const panels = [sdPanel("Leading rows", TERR_INFO.leader, topBody())];
+  if (group !== "month") panels.push(sdPanel("Largest gains", TERR_INFO.gain, listBody(st ? st.gains : [], "No rise against the compared period.") + `<p class="ei-note">Ranked by change in sales value against ${escapeHtml(f.name)}, not by growth %. Rows with no sales this period and unresolved rows are left out.</p>`), sdPanel("Largest declines", TERR_INFO.gain, listBody(st ? st.declines : [], "No decline against the compared period.")), sdPanel("Trend counts", TERR_INFO.status, cnts + rng), sdPanel("Customer reach", TERR_INFO.customers, reachBody));
+  return panels.join("");
+}
+function terrBasisDialogHtml() {
+  const sc = SX.res.tscope.status === "ok" ? SX.res.tscope.data : null;
+  const cur = sc ? periodOf(sc, "CURRENT") : null;
+  const kind = territoryGroupKind(SX.terr.group);
+  const basis = kind === "assigned" ? "Assigned by current valid active KYC; KYC edits can move historical sales between groups." : kind === "selling" ? "Selling geography from the transaction itself." : kind === "product" ? "Product hierarchy from the current Sales master." : "Current period only.";
+  return `<p class="prd-kicker">This view</p><p class="ei-note">${escapeHtml(basis)}${cur ? ` ${escapeHtml(attrSummaryLine(cur))}.` : ""}</p>
+    ${territoryBasisHtml()}<p class="prd-kicker">Definitions</p><ul class="hx-basis-list">${BASIS.territory.map((l) => `<li><span>${escapeHtml(l)}</span></li>`).join("")}</ul>`;
+}
+function terrOpenPanel(kind, trigger) {
+  if (kind === "attr") {
+    const sc = SX.res.tscope;
+    const cur = sc.status === "ok" ? periodOf(sc.data, "CURRENT") : null;
+    openPanelDialog({ title: "Attribution coverage", trigger, wide: true, hostHtml: sc.status === "ok" ? attributionHtml(cur) : `<p class="ei-note">${sc.status === "idle" || sc.status === "loading" ? "Loading…" : "Not available for this scope."}</p>` });
+  } else if (kind === "basis") openPanelDialog({ title: "Basis and limits", trigger, hostHtml: terrBasisDialogHtml() });
+  else { openPanelDialog({ title: "Insights", trigger, wide: true, hostHtml: `<div id="terrSide" class="prd-side"></div>` }); renderTerr("side"); terrEnsure(); }
+}
+// A row opens its details and actions in the in-page dialog (the table itself carries no per-row buttons).
+function terrOpenRow(tr) {
+  const i = Number(tr.getAttribute("data-terr-row"));
+  const row = TERR_ROWS[i];
+  if (!row) return;
+  const group = SX.res.terr.data?.group || SX.terr.group;
+  const resolved = row.key !== null && row.key !== undefined;
+  const c = prdCur(row);
+  const sc = SX.res.tscope.status === "ok" ? SX.res.tscope.data : null;
+  const cmpTile = (o) => {
+    const f = prdCmpField(o.value);
+    const b = measureOf(row, f.m);
+    const has = c && hasValue(row[f.d]);
+    const gr = c && hasValue(row[f.g]) ? pct(row[f.g]) : "Growth not comparable";
+    const pr = sc ? periodSpan(periodOf(sc, o.value === "year_ago" ? "YEAR_AGO" : "PRECEDING")) : "";
+    const sk = prdStatus(row, o.value);
+    return `<div class="prd-cmp${o.value === SX.terr.cmp ? " is-selected" : ""}"><span class="prd-cmp-l">${escapeHtml(o.label)}${o.value === SX.terr.cmp ? " (selected)" : ""}</span>${pr && pr !== "-" ? `<small class="prd-cmp-r">${escapeHtml(pr)}</small>` : ""}<b>${escapeHtml(b ? signedMoney(b.sales_value, "Not recorded") : "No sales in that period")}</b><small class="prd-st${PRD_STATUS_DIRECTION[sk] ? ` prd-st-${PRD_STATUS_DIRECTION[sk]}` : ""}">${prdDirIcon(sk, 13)}<span>${escapeHtml(has ? `${signedDelta(row[o.value === "year_ago" ? "year_ago_delta" : "preceding_delta"])} change · ${gr}` : gr)} · ${escapeHtml(PRD_STATUS_LABELS[sk])}</span></small></div>`;
+  };
+  const li = (l, v) => `<li><span>${escapeHtml(l)}</span><strong>${escapeHtml(v)}</strong></li>`;
+  const measures = c ? [
+    li("Sales value", signedMoney(c.sales_value, "Not recorded")), li("Share of sales", contributionText(row.contribution_pct)),
+    li("Purchasing customers", hasValue(c.purchasing_customers) ? `${formatIntegerIN(c.purchasing_customers)}${hasValue(c.mapped_customers) ? ` of ${formatIntegerIN(c.mapped_customers)} mapped` : ""}` : "Not recorded"),
+    li("Billed packages", qty(c.billed_packages, "Not recorded")), li("Actual packages", qty(c.actual_packages, "Not recorded")),
+    li("Average value per billed package", money(row.asp_billed_package, "Not available")), li("Average value per actual package", money(row.asp_actual_package, "Not available")),
+    li("Absolute sales value", signedMoney(c.absolute_sales_value, "Not recorded")), li("Observed days", hasValue(c.observed_days) ? formatIntegerIN(c.observed_days) : "Not recorded"),
+  ].join("") : li("Sales value", prdNoCur);
+  const go = (attr, icon, title, sub) => `<button type="button" class="prd-go" ${attr}="${i}"><span class="prd-go-i" aria-hidden="true">${GLYPH(icon, 18)}</span><span class="prd-go-t"><b>${title}</b><small>${sub}</small></span><span class="prd-go-c" aria-hidden="true">&rsaquo;</span></button>`;
+  const child = TERR_CHILD[group];
+  const toProducts = group === "product" || group === "sku" || territoryGroupKind(group) === "product";
+  const gos = resolved && group !== "month"
+    ? `${go("data-terr-drill", "layers", toProducts ? "Regions" : "Products", toProducts ? `Regions that sold this ${escapeHtml(terrNoun(group))}` : `Products sold in this ${escapeHtml(terrNoun(group))}`)}${child ? go("data-terr-sub", "external", escapeHtml(terrGroupLabel(child)), `${escapeHtml(terrGroupLabel(child))} within this ${escapeHtml(terrNoun(group))}`) : ""}`
+    : "";
+  const unresolvedNote = !resolved ? `<p class="prd-kicker">Attribution</p><p class="ei-note">These sales are not resolved to a group, so they cannot be opened further. They stay in the scope total.</p><div class="prd-gos"><button type="button" class="prd-go" data-terr-attr><span class="prd-go-i" aria-hidden="true">${GLYPH("alert-triangle", 18)}</span><span class="prd-go-t"><b>Attribution coverage</b><small>How much of the scope is attributed and classified</small></span><span class="prd-go-c" aria-hidden="true">&rsaquo;</span></button></div>` : "";
+  const html = `<p class="prd-kicker">Compared with</p><div class="prd-cmps">${PRD_CMP.map(cmpTile).join("")}</div>
+    <p class="prd-kicker">This period</p><ul class="hx-basis-list">${measures}</ul>
+    ${unresolvedNote}${gos ? `<p class="prd-kicker">Go to</p><div class="prd-gos">${gos}</div>` : ""}`;
+  openPanelDialog({ title: row.label || (resolved ? String(row.key) : "Unresolved"), trigger: tr, hostHtml: html });
+}
+function terrMenu(open, { focus = false } = {}) {
+  SX.terr.menuOpen = !!open;
+  renderTerr("level");
+  if (open && focus) ($("terrMenu")?.querySelector('[aria-selected="true"]') || $("terrMenu")?.querySelector("[data-terr-level]"))?.focus?.({ preventScroll: true });
+  else if (!open && focus) $("terrNavBtn")?.focus?.({ preventScroll: true });
+}
+function terrSetLevel(v) {
+  SX.terr.menuOpen = false;
+  if (!TERRITORY_GROUPS.some((g) => g.value === v) || v === SX.terr.group) { renderTerr("level"); $("terrNavBtn")?.focus?.({ preventScroll: true }); return; }
+  SX.terr.group = v; SX.terr.trail = [];
+  terrRegTop(); terrReset({ scope: false });
+  renderSalesScope(); renderSalesToolExtra(); renderTerr("all");
+  $("terrNavBtn")?.focus?.({ preventScroll: true });
+  terrEnsure();
+}
+function terrAction(t) {
+  const pf = t.closest("[data-terr-perf]");
+  if (pf) { const k = pf.getAttribute("data-terr-perf"); SX.terr.fPerf = SX.terr.fPerf === k ? "" : k; terrRegChanged(); return true; }
+  const lv = t.closest("[data-terr-level]");
+  if (lv) { terrSetLevel(lv.getAttribute("data-terr-level")); return true; }
+  const go = t.closest("[data-terr-go]");
+  if (go) { const i = go.getAttribute("data-terr-go"); terrDrillRow(i, TERR_CHILD[SX.res.terr.data?.group || SX.terr.group] ? "sub" : "next"); return true; }
+  if (t.closest("#terrNavBtn")) { terrMenu(!SX.terr.menuOpen, { focus: !SX.terr.menuOpen }); return true; }
+  const sub = t.closest("[data-terr-sub]");
+  if (sub) { terrDrillRow(sub.getAttribute("data-terr-sub"), "sub"); return true; }
+  const dr = t.closest("[data-terr-drill]");
+  if (dr) { terrDrillRow(dr.getAttribute("data-terr-drill"), "next"); return true; }
+  const bk = t.closest("[data-terr-back]");
+  if (bk) { terrRestore(Number(bk.getAttribute("data-terr-back"))); return true; }
+  const at = t.closest("[data-terr-attr]");
+  if (at) { terrOpenPanel("attr", at); return true; }
+  const pb = t.closest("[data-terr-panel]");
+  if (pb) { terrOpenPanel(pb.getAttribute("data-terr-panel"), pb); return true; }
+  const rw = t.closest("tr[data-terr-row]");
+  if (rw && !t.closest("a, button, input, select")) { terrOpenRow(rw); return true; }
+  return false;
+}
+function terrKeys(ev) {
+  if (SX.terr.menuOpen && ev.key === "Escape" && ev.target.closest?.(".terr-nav")) { ev.preventDefault(); ev.stopPropagation(); terrMenu(false, { focus: true }); return true; }
+  const opt = ev.target.closest?.("#terrMenu [data-terr-level]");
+  if (opt && ["ArrowUp", "ArrowDown", "Home", "End"].includes(ev.key)) {
+    const opts = [...$("terrMenu").querySelectorAll("[data-terr-level]")];
+    const i = opts.indexOf(opt);
+    const n = ev.key === "Home" ? 0 : ev.key === "End" ? opts.length - 1 : (i + (ev.key === "ArrowDown" ? 1 : -1) + opts.length) % opts.length;
+    ev.preventDefault();
+    opts[n].focus();
+    return true;
+  }
+  const row = ev.target.closest?.("tr[data-terr-row]");
+  if (row && (ev.key === "Enter" || ev.key === " ") && ev.target === row) { ev.preventDefault(); terrOpenRow(row); return true; }
+  return false;
+}
+// A click outside the navigator closes its menu.
+document.addEventListener("click", (ev) => { if (SX.terr.menuOpen && !ev.target.closest?.(".terr-nav")) terrMenu(false); });
+// Row actions also live inside the phone detail dialog (appended to the page body, outside the lens panel).
+document.addEventListener("click", (ev) => {
+  if (ev.target.closest?.("#eiRecOverlay [data-terr-drill], #eiRecOverlay [data-terr-sub], #eiRecOverlay [data-terr-attr]")) terrAction(ev.target);
+});
+// ---- shell, rendering and loading -----------------------------------------------------------------------------------------------------------
+function terrShellHtml() {
+  SX.terr.menuOpen = false;
+  const attrWarn = terrAttnInfo() ? " is-warn" : "";
+  return `<div class="prd terr" id="terr">
+    <div class="prd-bar"><div class="terr-level" id="terrLevel">${terrLevelHtml()}</div>
+      <div class="prd-bar-acts">
+        <button type="button" class="ei-ctl prd-panel-btn" data-terr-panel="insights" aria-haspopup="dialog" title="Leaders, gains, declines and customer reach for the current selection">${GLYPH("chart", 16)}<span>Insights</span></button>
+        <button type="button" class="ei-ctl prd-panel-btn${attrWarn}" id="terrAttrBtn" data-terr-panel="attr" aria-haspopup="dialog" title="How much of the scope is attributed to a customer and classified">${terrAttrBtnHtml()}</button>
+        <button type="button" class="ei-ctl prd-panel-btn" data-terr-panel="basis" aria-haspopup="dialog" title="What these figures cover and what they do not">${GLYPH("info", 16)}<span>Basis</span></button>
+      </div></div>
+    <div id="terrPanel">
+      <div id="terrKpis"></div>
+      <div id="terrPerf"></div>
+      <div class="prd-grid" id="terrGrid"><div class="prd-reg"><div id="salesTerrResults"></div></div></div>
+    </div></div>`;
+}
+function renderTerr(slot) {
+  if (SX.view !== "territory") return;
+  const set = (id, html) => { const el = $(id); if (el) el.innerHTML = html; };
+  const parts = { tscope: ["kpis", "attn", "perf", "reg"], ttop: ["kpis", "side"], tfull: ["kpis", "side", "perf"], terr: ["reg", "foot"], side: ["side"], level: ["level"], foot: ["foot"], perf: ["perf"], all: ["kpis", "attn", "perf", "level", "reg", "foot", "side"] }[slot || "all"] || [];
+  const sc = salesScroller();
+  const top = sc?.scrollTop || 0;
+  if (parts.includes("kpis")) set("terrKpis", terrKpisHtml());
+  if (parts.includes("attn")) { set("terrAttrBtn", terrAttrBtnHtml()); $("terrAttrBtn")?.classList.toggle("is-warn", !!terrAttnInfo()); }
+  if (parts.includes("perf")) set("terrPerf", terrPerfHtml());
+  if (parts.includes("level")) set("terrLevel", terrLevelHtml());
+  if (parts.includes("reg")) {
+    set("salesTerrResults", terrRegHtml());
+    const host = $("salesTerrResults");
+    applyRecordCards(host);
+    disposeMore("terr"); disposeMore("terrc");
+    const sentinel = host?.querySelector("[data-more]");
+    if (sentinel) {
+      if (sentinel.getAttribute("data-more") === "terr") armMore(host, "terr", () => sxLoadMore("terr"), sc);
+      else armMore(host, "terrc", () => { SX.terr.shown += SX.terr.size; renderTerr("reg"); }, sc);
+    }
+  }
+  if (parts.includes("foot")) terrCountUpdate();
+  if (parts.includes("side")) set("terrSide", terrSideHtml());
+  if (sc) sc.scrollTop = top;
+}
+// Sequenced, single-flight loading: scope total first (it pins the anchor), then the register, then the leader and the complete set. A change made while a
+// run is in progress marks it dirty and the same run loops once more; requests never overlap and stale answers are ignored by token.
+let TERR_BUSY = null;
+let TERR_DIRTY = false;
+async function terrStep() {
+  const live = () => SX.view === "territory";
+  const need = (slot) => SX.res[slot].status === "idle";
+  if (!live()) return;
+  if (need("tscope")) await sxFetch("tscope");
+  if (!live() || TERR_DIRTY) return;
+  if (need("terr")) await sxFetch("terr");
+  if (!live() || TERR_DIRTY) return;
+  if (need("ttop")) await sxFetch("ttop");
+  if (!live() || TERR_DIRTY || SX.terr.group === "month") return; // gains, declines and counts are not defined for months
+  if (need("tfull")) await sxFetch("tfull");
+}
+function terrEnsure() {
+  if (SX.view !== "territory") return Promise.resolve();
+  if (TERR_BUSY) { TERR_DIRTY = true; return TERR_BUSY; }
+  TERR_BUSY = (async () => { do { TERR_DIRTY = false; await terrStep(); } while (TERR_DIRTY && SX.view === "territory"); })().finally(() => { TERR_BUSY = null; });
+  return TERR_BUSY;
+}
+const terrResetSlots = (...slots) => slots.forEach((s) => { SX.res[s] = idleRes(); beginRequest(SX_KEYS[s]); });
+// scope = the period, dates, filters or anchor changed (everything reloads); otherwise only the grouping and what depends on it.
+function terrReset({ scope = true } = {}) {
+  terrResetSlots(...(scope ? ["tscope"] : []), "terr", "ttop", "tfull");
+  SX.more.terr = idleMore();
+  SX.terr.shown = SX.terr.size;
+  if (scope) SX.terr.pin = "";
+}
+const terrRegTop = () => { const r = $("salesTerrResults"); if (r) r.scrollTop = 0; };
+function terrScopeChanged() { terrRegTop(); terrReset({ scope: true }); renderSalesScope(); renderTerr("all"); terrEnsure(); }
+function terrGroupChanged() { terrRegTop(); terrReset({ scope: false }); renderSalesScope(); renderSalesToolExtra(); renderTerr("all"); terrEnsure(); }
+function terrRegChanged() { terrRegTop(); terrResetSlots("terr"); SX.more.terr = idleMore(); SX.terr.shown = SX.terr.size; renderSalesFilters(); renderSalesScope(); renderTerr("reg"); renderTerr("foot"); renderTerr("perf"); terrEnsure(); }
 
 // ---- Management Alerts: Sales review indicators (separate request state; never blocks the existing catalogue) ---------------------------
 const freshAlertsSales = (status = "idle") => ({ status, decline: idleRes(), returns: idleRes(), nosales: idleRes(), attribution: idleRes() });
@@ -5019,6 +5491,7 @@ function handleSalesKey(ev) {
   const t = ev.target;
   { const sr = ev.target.closest?.("tr[data-sx-row]"); if (sr && ev.target === sr && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); openRowDetail(sr); return true; } }
   if (prdKeys(ev)) return true;
+  if (terrKeys(ev)) return true;
   if (t.closest?.("#salesTabs")) {
     const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
     if (!keys.includes(ev.key)) return false;
@@ -5137,6 +5610,7 @@ const terrCols = (group) => {
     { label: "Share of sales %", get: (r) => (hasValue(r.contribution_pct) ? r.contribution_pct : "Not available") },
     { label: "Preceding sales value", get: m("preceding", "sales_value") }, { label: "Change vs preceding", get: (r) => (hasValue(r.preceding_delta) ? r.preceding_delta : "Not available") }, { label: "Growth vs preceding %", get: (r) => (hasValue(r.preceding_growth_pct) ? r.preceding_growth_pct : "Not available") },
     { label: "Year-ago sales value", get: m("year_ago", "sales_value") }, { label: "Change vs year ago", get: (r) => (hasValue(r.year_ago_delta) ? r.year_ago_delta : "Not available") }, { label: "Growth vs year ago %", get: (r) => (hasValue(r.year_ago_growth_pct) ? r.year_ago_growth_pct : "Not available") },
+    { label: "Performance vs scope", get: (r) => (r.key === null || r.key === undefined ? "Unresolved" : terrPerfLabel(terrPerfOf(r))) },
     { label: "ASP per actual package", get: (r) => (hasValue(r.asp_actual_package) ? r.asp_actual_package : "Not available") }, { label: "ASP per billed package", get: (r) => (hasValue(r.asp_billed_package) ? r.asp_billed_package : "Not available") },
   ];
 };
@@ -5146,7 +5620,7 @@ async function exportSalesComplete(kind) {
   const spec = {
     prd: () => ["ei_sales_territory", territoryArgs(prdBase({ group: SX.prd.group, sort: prdSortServer(SX.prd.sort), search: SX.prd.search, exportAll: true }))],
     hist: () => ["ei_sales_history", { ...histArgs(SX.hist), p_offset: 0, p_export: true }],
-    terr: () => ["ei_sales_territory", territoryArgs({ group: SX.terr.group, period: SX.terr.period, from: SX.terr.from, to: SX.terr.to, anchor: SX.anchor, filters: terrFilters(true), sort: SX.terr.sort, search: SX.terr.search, exportAll: true })],
+    terr: () => ["ei_sales_territory", territoryArgs(terrScope({ sort: terrSortServer(), search: SX.terr.search, exportAll: true }))],
     exc: () => ["ei_sales_exceptions", { ...excArgs(), p_export: true }],
   }[kind];
   if (!spec) return;
@@ -5167,7 +5641,7 @@ async function exportSalesComplete(kind) {
     if (!data || !rows) { say("The server returned an unexpected response, so nothing was exported."); return; }
     if (kind === "prd" && data.export_scope !== "LIMIT_EXCEEDED" && !isCompleteSet(data)) { say("The server did not return the complete matching set, so nothing was exported."); return; }
     if (data.export_scope === "LIMIT_EXCEEDED") { say(`More than ${formatIntegerIN(EXPORT_CAP)} rows match, so no file was produced. Narrow the filters or search and export again.`); return; }
-    if (kind === "terr" && SX.terr.fTrend) { if (!isCompleteSet(data)) { say("The server did not return the complete matching set, so nothing was exported."); return; } rows.splice(0, rows.length, ...rows.filter((r) => prdStatus(r, SX.terr.cmp) === SX.terr.fTrend)); }
+    if (kind === "terr" && terrClientRows()) { if (!isCompleteSet(data)) { say("The server did not return the complete matching set, so nothing was exported."); return; } rows.splice(0, rows.length, ...terrViewRows(rows)); } // the same order and trend filter as the register
     if (!rows.length) { say("Nothing matches the current scope, so no file was produced."); return; }
     const filters = exportFilterLines(kind);
     const total = hasValue(data.total) ? Number(data.total) : rows.length;
@@ -5175,7 +5649,7 @@ async function exportSalesComplete(kind) {
     if (kind === "terr") {
       const cur = periodOf(data, "CURRENT"), pre = periodOf(data, "PRECEDING"), ya = periodOf(data, "YEAR_AGO");
       cols = terrCols(SX.terr.group); title = "sales by territory"; file = "territory";
-      period = `${SX.terr.period}: current ${periodSpan(cur)}, preceding ${periodSpan(pre)}, year ago ${periodSpan(ya)}`; group = SX.terr.group; sort = SX.terr.sort;
+      period = `${SX.terr.period}: current ${periodSpan(cur)}, preceding ${periodSpan(pre)}, year ago ${periodSpan(ya)}`; group = SX.terr.group; sort = TERR_SORTS.find((o) => o.value === SX.terr.sort)?.label || SX.terr.sort;
       note = `${territoryGroupKind(SX.terr.group) === "assigned" ? "classification basis current valid active KYC" : "selling geography from the transaction"}; ${attrSummaryLine(cur)}`;
     } else if (kind === "hist") {
       const g = historyGroupArg(SX.hist.dim, SX.hist.layout);
@@ -5230,10 +5704,11 @@ function exportSalesPage(kind) {
 
 // ---- interaction ---------------------------------------------------------------------------------------------------------------------------
 const debouncedSalesHistSearch = debounce((v) => { const n = String(v || "").trim(); if (n === SX.hist.search) return; SX.hist.search = n; sxFetch("hist"); }, 250);
-const debouncedSalesTerrSearch = debounce((v) => { const n = String(v || "").trim(); if (n === SX.terr.search) return; SX.terr.search = n; sxFetch("terr"); }, 250);
+const debouncedSalesTerrSearch = debounce((v) => { const n = String(v || "").trim(); if (n === SX.terr.search) return; SX.terr.search = n; terrRegTop(); terrResetSlots("terr"); SX.more.terr = idleMore(); SX.terr.shown = SX.terr.size; renderTerr("all"); terrEnsure(); }, 250);
 const debouncedSalesExcSearch = debounce((v) => { const n = String(v || "").trim(); if (n === SX.exc.search) return; SX.exc.search = n; sxFetch("exc"); }, 250);
 
 function salesFilterChanged() {
+  SX.terr.trail = []; // a manual change of scope ends a drill path
   if (SX.view === "products") { sxInvalidateFilterDependents(); renderSalesFilters(); renderSalesToolExtra(); renderSalesScope(); renderSalesViewShell(); return void prdEnsure(); }
   sxInvalidateFilterDependents();
   renderSalesFilters();
@@ -5246,9 +5721,10 @@ function clearSalesFilter(key) {
     Object.assign(SX, { region: "", godown: "", activeOnly: false, notice: "", hier: emptyHierarchy() }); // the as-of date is scope, not a filter: it survives a reset
     SX.hist.product = ""; SX.hist.sku = ""; SX.hist.itemName = ""; SX.itemView = ""; SX.prd.product = ""; SX.prd.productName = "";
     SX.prd.fStatus = ""; SX.prd.fGroup = ""; SX.terr.fTrend = "";
-    SX.terr.assigned = emptyAssigned(); SX.exc.eligibility = ""; SX.exc.activity = "";
+    SX.terr.assigned = emptyAssigned(); SX.exc.eligibility = ""; SX.exc.activity = ""; SX.terr.trail = []; SX.terr.fPerf = "";
   } else if (key === "prd-product") { SX.prd.product = ""; SX.prd.productName = ""; SX.prd.group = "product"; }
-  else if (key === "terr:trend") { SX.terr.fTrend = ""; renderSalesFilters(); renderSalesScope(); return void sxFetch("terr"); }
+  else if (key === "terr:perf") { SX.terr.fPerf = ""; return void terrRegChanged(); }
+  else if (key === "terr:trend") { SX.terr.fTrend = ""; return void terrRegChanged(); }
   else if (key === "prd:status" || key === "prd:group") { if (key === "prd:status") SX.prd.fStatus = ""; else SX.prd.fGroup = ""; return void prdFilterChanged(); }
   else if (key === "anchor") SX.anchor = "";
   else if (key === "region") SX.region = "";
@@ -5297,18 +5773,17 @@ function handleSalesChange(ev) {
   else if (id === "salesSumPDim" || id === "salesSumTDim") { const p = id === "salesSumPDim"; const v = ev.target.value; if (!(p ? SD_PDIMS : SD_TDIMS).some((d) => d[0] === v)) return; if (p) SX.sum.pdim = v; else SX.sum.tdim = v; const x = p ? "lb" : "lt"; SX.res[x] = idleRes(); beginRequest(SX_KEYS[x]); return void sxEnsureView(); }
   else if (id === "salesAttrPeriod") { SX.health.period = ev.target.value; SX.res.attr = idleRes(); beginRequest(SX_KEYS.attr); return void sxEnsureView(); }
   else if (/^salesPrd(Period|Cmp|Group)$/.test(id || "")) return void prdChange(ev);
-  else if (id === "terrFTrend") { SX.terr.fTrend = ev.target.value; renderSalesFilters(); renderSalesScope(); return void sxFetch("terr"); }
+  else if (id === "terrFTrend") { SX.terr.fTrend = ev.target.value; return void terrRegChanged(); }
   else if (id === "prdFStatus" || id === "prdFGroup") { if (id === "prdFStatus") SX.prd.fStatus = ev.target.value; else SX.prd.fGroup = ev.target.value; return void prdFilterChanged(); }
-  else if (id === "salesTerrGroup") { SX.terr.group = ev.target.value; return void sxFetch("terr"); }
-  else if (id === "salesTerrPeriod") { SX.terr.period = ev.target.value; renderSalesScope(); renderSalesViewShell(); return void sxFetch("terr"); }
-  else if (id === "salesTerrFrom" || id === "salesTerrTo") { SX.terr[id === "salesTerrFrom" ? "from" : "to"] = ev.target.value; return void sxFetch("terr"); }
+  else if (id === "salesTerrPeriod") { if (!TERRITORY_PERIODS.some((p) => p.value === ev.target.value)) return; SX.terr.period = ev.target.value; return void terrScopeChanged(); }
+  else if (id === "salesTerrFrom" || id === "salesTerrTo") { SX.terr[id === "salesTerrFrom" ? "from" : "to"] = ev.target.value; return void terrScopeChanged(); }
   else if (id === "salesRvPct" || id === "salesRvMin") {
     if (id === "salesRvPct") SX.rv.declinePct = parseThreshold(ev.target.value, REVIEW_DEFAULTS.declinePct, { min: 1, max: 100 });
     else SX.rv.declineMinAbs = parseThreshold(ev.target.value, REVIEW_DEFAULTS.declineMinAbs, { min: 0, max: 1e12 });
     ev.target.value = id === "salesRvPct" ? SX.rv.declinePct : SX.rv.declineMinAbs;
     return void renderSalesResults("rvdec");
   }
-  else if (id === "salesTerrCmp") { SX.terr.cmp = ev.target.value; return void renderSalesResults("terr"); }
+  else if (id === "salesTerrCmp") { if (!CMP_OPTIONS.some((o) => o[0] === ev.target.value)) return; SX.terr.cmp = ev.target.value; SX.terr.shown = SX.terr.size; renderSalesFilters(); renderSalesScope(); return void renderTerr("all"); } // every response already carries both comparisons: no new request
   else if (id === "salesFacMonths") { SX.facMonths = Math.min(12, Math.max(1, Number(ev.target.value) || 1)); return void sxFetch("fac"); }
   else if (id && id.startsWith("salesHier-")) {
     // Cascading hierarchy: a choice clears every level below it, then the request is refreshed.
@@ -5349,6 +5824,7 @@ function handleSalesClick(ev) {
   if (t.closest("[data-sx-rowdet]")) { openRowDetail(t.closest("[data-sx-rowdet]")); return true; }
   const sxr = t.closest("tr[data-sx-row]");
   if (sxr && !t.closest("a, button, input, select")) { openRowDetail(sxr); return true; }
+  if (t.closest("[data-hx-info]")) { hxOpenInfo(t.closest("[data-hx-info]")); return true; }
   if (t.closest("[data-hist-basis]")) { histOpenBasis(t.closest("[data-hist-basis]")); return true; }
   const hv = t.closest("[data-hist-view]");
   if (hv) { histSetView(hv.getAttribute("data-hist-view")); return true; }
@@ -5357,8 +5833,7 @@ function handleSalesClick(ev) {
   const retry = t.closest("[data-sales-retry]");
   if (retry) { sxFetch(retry.getAttribute("data-sales-retry"), { force: true }); return true; }
   if (prdAction(t)) return true;
-  const trd = t.closest("[data-terr-drill]");
-  if (trd) { terrDrillRow(trd.getAttribute("data-terr-drill")); return true; }
+  if (terrAction(t)) return true;
   const rvp = t.closest("[data-rv-product]");
   if (rvp) { sxApplyPatch({ product: rvp.getAttribute("data-rv-product"), sku: "", nextGroup: "region", period: "mtd" }, { view: "territory", notice: "Filtered to the selected product; Territory ranks regions for it." }); return true; }
   const drill = t.closest("[data-hist-drill]");
@@ -6266,14 +6741,14 @@ function wireEvents() {
     else if (next !== ACTIVE_TAB) renderDetailTabs();
   });
   tabPanel?.addEventListener("change", (ev) => {
-    if (ACTIVE_TAB === "sales" && /^(prdFStatus|prdFGroup|terrFTrend)$|^sales(Anchor|Region|Godown|Active|FacMonths|Hier-(category|subcategory|group|subgroup)|Assigned-[a-z_]+|ExcElig|ExcAct|SumPeriod|SumPDim|SumTDim|AttrPeriod|Hist(Dim|Months|Layout)|Terr(Group|Period|From|To|Cmp)|Prd(Period|Cmp|Group)|Lb(Dim|Metric|Dir|N|Period|Cmp)|Pa(Group|Period|Metric|N|Cmp|Growth|Share)|Rv(Pct|Min))$/.test(ev.target?.id || "")) {
+    if (ACTIVE_TAB === "sales" && /^(prdFStatus|prdFGroup|terrFTrend)$|^sales(Anchor|Region|Godown|Active|FacMonths|Hier-(category|subcategory|group|subgroup)|Assigned-[a-z_]+|ExcElig|ExcAct|SumPeriod|SumPDim|SumTDim|AttrPeriod|Hist(Dim|Months|Layout)|Terr(Period|From|To|Cmp)|Prd(Period|Cmp|Group)|Lb(Dim|Metric|Dir|N|Period|Cmp)|Pa(Group|Period|Metric|N|Cmp|Growth|Share)|Rv(Pct|Min))$/.test(ev.target?.id || "")) {
       handleSalesChange(ev);
       return;
     }
     if (ACTIVE_TAB === "sales" && ev.target?.name === "salesSort") {
       const v = ev.target.value;
       const owner = SX_SORT_OWNER();
-      if (sxSortOptions().some((o) => o.value === v) && v !== owner.sort) { owner.sort = v; if (owner === SX.prd) prdSortChanged(); else sxFetch(owner === SX.terr ? "terr" : "hist"); }
+      if (sxSortOptions().some((o) => o.value === v) && v !== owner.sort) { owner.sort = v; if (owner === SX.prd) prdSortChanged(); else if (owner === SX.terr) { terrRegTop(); terrResetSlots("terr"); SX.more.terr = idleMore(); SX.terr.shown = SX.terr.size; renderTerr("all"); terrEnsure(); } else sxFetch("hist"); }
       setSalesSortOpen(false, { restoreFocus: true });
       return;
     }
