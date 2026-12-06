@@ -15,7 +15,11 @@ test("territory performance: ahead, behind, declining and not comparable are jud
   assert.equal(terrPerfKey(row("b", 105, 100), "year_ago", 3), "ahead", "growing at least as fast as the scope");
   assert.equal(terrPerfKey(row("b", 105, 100), "year_ago", -10), "ahead", "when the whole scope shrank every growing row is ahead");
   assert.equal(terrPerfKey(row("c", 80, 100), "year_ago", -10), "declining", "a falling row is declining even if the scope fell more");
-  assert.equal(terrPerfKey(row("b", 105, 100), "year_ago", null), "ahead", "unknown scope growth: a growing row is simply growing");
+  assert.equal(terrPerfKey(row("b", 105, 100), "year_ago", null), "nc", "unknown scope growth cannot establish ahead or behind");
+  assert.equal(terrPerfKey(row("b", 100, 100), "year_ago", null), "nc");
+  assert.equal(terrPerfKey(row("b", 100, 100), "year_ago", -10), "ahead", "unchanged sales meet the zero floor");
+  assert.equal(terrPerfKey(row("b", 100, 100), "year_ago", 5), "behind");
+  assert.equal(terrPerfKey(row("b", 95, 100), "year_ago", null), "declining", "own decline needs no scope benchmark");
   assert.deepEqual(terrPerfCounts(rows, "year_ago", 17.6), { ahead: 1, behind: 1, declining: 1, nc: 3, unresolved: 1, total: 7 });
 });
 
@@ -91,6 +95,17 @@ test("Territory: an unverifiable complete set never produces a gain; the leader 
   assert.equal((await page.$$("#salesTerrResults tbody tr")).length, 2, "the register itself still lists the server page");
   await page.click('[data-terr-panel="insights"]'); await page.waitForSelector("#eiRecOverlay:not([hidden]) #terrSide");
   assert.match(norm(await page.textContent("#terrSide")), /Not available for this scope/);
+  await context.close();
+});
+
+test("Territory: default server-sorted export rejects incomplete responses", { skip: SK }, async () => {
+  const { page, context } = await open({ width: 1440 });
+  await ready(page); await go(page, "territory"); await settled(page);
+  await page.evaluate(() => { const old = window.__mis.handlers.ei_sales_territory; window.__mis.handlers.ei_sales_territory = (a) => { if (a.p_export) return { data: { anchor: "2026-11-25", group: a.p_group, total: 2, has_more: true, export_scope: "CURRENT_PAGE", rows: [{ key: "1", label: "North" }] }, error: null }; return old(a); }; });
+  let downloaded = false; page.on("download", () => { downloaded = true; });
+  await page.click("#salesExportBtn");
+  await page.waitForFunction(() => /did not return the complete matching set/.test(document.querySelector("#salesExportStatus")?.textContent || ""));
+  assert.equal(downloaded, false);
   await context.close();
 });
 

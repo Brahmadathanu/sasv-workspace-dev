@@ -47,3 +47,6 @@ Not pinned in `ei-approved-delta.mjs`; registration is left to the reviewer.
 
 ## Outstanding limitations
 Performance ratings use the server's growth for the whole scope as the yardstick (no target data exists); counts, leaders and gains need a complete set under the export cap, otherwise they are withheld; the fixture holds three Territory rows, so large-scope behaviour was exercised only through tests with crafted responses.
+
+## Independent integration correction
+Owner authorised analytical closure. Non-declining rows with unavailable scope growth are Not comparable, not ahead; their own Growth remains available. Declining remains an independent negative-growth classification. With a valid scope benchmark, unchanged sales meet a zero floor when the scope is flat or declining, but are behind positive scope growth. All Territory CSV exports now require the complete set, including default server-sorted exports. Added regression coverage for unknown and zero benchmarks and incomplete default export. Cache shell-10/model17; final protected blobs: HTML `bb1a6f0a20559176c705c244a15d3637f607fc10`, JS `baaa7eb2c0f7f274567f94fd3a03aef0bc9f222f`, model `fbcbdfeb3148b071c079a31b41c17322ed33e10a`. Prior hashes above describe the original delivery. Reviewer has not run the new tests locally; hosted CI is required. No server or other lens changes.

@@ -60,7 +60,7 @@ import {
   LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, TERR_PERF, terrPerfKey, terrPerfCounts, PRD_STATUS_DIRECTION, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdConcentration, prdRowGroup, FIN_DIRECTIONS, finBalanceDirection, finSignedValue, prdTopShare, prdRunningTotals, prdSortComplete,
   parseThreshold, territoryDrill, REVIEW_DEFAULTS, REVIEW_PERIOD, REVIEW_STATE_LABELS, salesReviewIndicators, reviewSummary, parseSalesParams, trendReview, seasonalityNote, comparisonSeries, niceScale, historyMonthRows, historyKpiStats, monthKeysBetween,
   fractionHtml, cellKind, columnAlign, columnSemantic,
-} from "./executive-intelligence-model.js?ei-r8=16";
+} from "./executive-intelligence-model.js?ei-r8=17";
 
 const MODULE_ID = "executive-mis-dashboard";
 const PLAN_WARNING_STATUS =
@@ -4949,7 +4949,7 @@ const TERR_INFO = {
   leader: { note: "The row with the highest sales value in the scope, and its share of all sales.", detail: "Taken from a server-ranked request over the whole scope that ignores the register search. Unresolved rows are never named as the leader. The share is the server's signed contribution." },
   gain: { note: "The largest rise in sales value against the compared period.", detail: "Largest positive change among resolved rows with sales in both periods, from the complete matching set. If the set is too large to verify it is not shown." },
   customers: { note: "Customers linked to a debtor record who bought in this period, across the whole scope.", detail: "Distinct mapped canonical debtor IDs with a positive quantity or value. This is a scope figure from the server: customer counts of individual rows overlap and are never added together. Sales not yet linked to a debtor record are not counted." },
-  perf: { note: "How the row's growth compares with the growth of the whole scope.", detail: "Ahead of scope: grew at least as fast as the whole scope. Behind scope: grew, but more slowly. Declining: sales fell against the compared period. Not comparable: no positive earlier value to compare with. A viewing rule, not a target. Counts and the filter use the complete matching set." },
+  perf: { note: "How the row's growth compares with the growth of the whole scope.", detail: "Ahead of scope: non-declining sales (including no change) with growth at least as high as the whole scope, using zero as the minimum benchmark. Behind scope: non-declining sales below positive scope growth. Declining: sales fell, even if the scope fell faster. Not comparable: no valid row growth or no valid scope growth for a non-declining row; its own Growth remains visible. A viewing rule, not a target. Counts and the filter use the complete matching set." },
   share: { note: "Each row's sales value as a percentage of the total in the same scope, before any search.", detail: "Signed server figure; returns can make it negative. It uses the eligible total before assigned-territory filters, so a filtered view shows its share of the broader scope." },
   status: { note: "Growing, Declining, No change, Not comparable or No sales this period.", detail: "Not comparable means the earlier period has no positive sales to compare with. No sales this period means the row sold only in the compared period." },
 };
@@ -4980,7 +4980,7 @@ function terrScopeGrowth() {
   return hasValue(v) ? Number(v) : null;
 }
 const terrPerfOf = (r) => terrPerfKey(r, SX.terr.cmp, terrScopeGrowth());
-const terrPerfLabel = (key) => (key === "ahead" && terrScopeGrowth() === null ? "Growing" : (TERR_PERF.find((p) => p.key === key) || {}).label || "");
+const terrPerfLabel = (key) => (TERR_PERF.find((p) => p.key === key) || {}).label || "";
 const terrPerfChip = (key) => (key === "unresolved" ? `<span class="terr-pf terr-pf-nc">Unresolved</span>` : `<span class="terr-pf terr-pf-${key}"><i aria-hidden="true"></i>${escapeHtml(terrPerfLabel(key))}</span>`);
 // ---- headline tiles: few words, large figures --------------------------------------------------------------------------------------------
 function terrKpisHtml() {
@@ -5641,7 +5641,7 @@ async function exportSalesComplete(kind) {
     if (!data || !rows) { say("The server returned an unexpected response, so nothing was exported."); return; }
     if (kind === "prd" && data.export_scope !== "LIMIT_EXCEEDED" && !isCompleteSet(data)) { say("The server did not return the complete matching set, so nothing was exported."); return; }
     if (data.export_scope === "LIMIT_EXCEEDED") { say(`More than ${formatIntegerIN(EXPORT_CAP)} rows match, so no file was produced. Narrow the filters or search and export again.`); return; }
-    if (kind === "terr" && terrClientRows()) { if (!isCompleteSet(data)) { say("The server did not return the complete matching set, so nothing was exported."); return; } rows.splice(0, rows.length, ...terrViewRows(rows)); } // the same order and trend filter as the register
+    if (kind === "terr") { if (!isCompleteSet(data)) { say("The server did not return the complete matching set, so nothing was exported."); return; } if (terrClientRows()) rows.splice(0, rows.length, ...terrViewRows(rows)); } // the same order and trend filter as the register
     if (!rows.length) { say("Nothing matches the current scope, so no file was produced."); return; }
     const filters = exportFilterLines(kind);
     const total = hasValue(data.total) ? Number(data.total) : rows.length;
