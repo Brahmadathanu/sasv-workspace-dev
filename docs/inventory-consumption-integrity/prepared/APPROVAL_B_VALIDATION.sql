@@ -13,7 +13,8 @@ select item::bigint inv_stock_item_id,
        (case when item=4 and i=1 then 1 else 0 end)::bigint unclassified_lines,
        0::bigint unnormalised_lines,0::bigint month_unmapped_relevant_lines,
        not(item=4 and i=1) month_valid,
-       (case when item=4 and i=1 then 'CLASSIFICATION_INCOMPLETE' when item=1 then 'VALID' else 'VERIFIED_ZERO' end)::text month_status
+       (case when item=4 and i=1 then 'CLASSIFICATION_INCOMPLETE' when item=1 then 'VALID' else 'VERIFIED_ZERO' end)::text month_status,
+       0::bigint consumption_unnormalised_lines,0::bigint month_unmapped_non_demand_lines
 from generate_series(1,4) item cross join generate_series(1,12) i
 where item<>3 or i<=2;
 do $$ begin
@@ -98,4 +99,35 @@ if exists (select 1 from v_inv_consumption_mos_shadow where candidate_mos_months
 if exists (select 1 from v_inv_consumption_mos_shadow group by stock_item_id having count(*)<>1) then raise exception 'Duplicate shadow MOS item'; end if;
 if (select count(*) from v_inv_consumption_mos_shadow)<>2614 then raise exception 'Shadow item population changed'; end if;
 end $$;
+rollback;
+
+
+begin;
+insert into public.inv_movement_company(company,fy_from,fy_to)
+values ('inventory-test-A','2000-04-01','2001-03-31'),('inventory-test-B','2000-04-01','2001-03-31');
+do $test$
+declare d date:=date '2000-07-01'; result jsonb; base_line jsonb; sample_stats jsonb;
+begin
+  base_line:='{"voucher_guid":"change-test-guid","line_key":"1","voucher_type":"RM - Issue","voucher_number":"test","entry_mode":"Stock Journal","voucher_shape":"OUT_ONLY","tally_item_name":"Fire Wood","direction":"OUT","qty_orig":5,"uom_orig":"Kg.","line_hash":"first-hash"}';
+  sample_stats:=jsonb_build_object('lines',1,'parser_version','rollback-fixture','source_size_bytes',1,'source_hash',repeat('a',64),'vouchers_seen',1,'vouchers_with_inventory',1);
+  if not exists(select 1 from public.inv_movement_missing_days('inventory-test-A') where missing_day=d) then raise exception 'Missing day not detectable'; end if;
+  perform public.ingest_inv_movement_day('inventory-test-A',d,'fixture',sample_stats,jsonb_build_array(base_line||jsonb_build_object('voucher_date',d)));
+  perform public.ingest_inv_movement_day('inventory-test-B',d,'fixture',sample_stats,jsonb_build_array(base_line||jsonb_build_object('voucher_date',d)));
+  if exists(select 1 from public.inv_movement_missing_days('inventory-test-A') where missing_day=d) then raise exception 'Successfully recovered day still missing'; end if;
+  perform public.ingest_inv_movement_day('inventory-test-A',d,'fixture-redo',sample_stats||jsonb_build_object('source_hash',repeat('b',64)),jsonb_build_array(base_line||jsonb_build_object('voucher_date',d,'qty_orig',7,'line_hash','amended-hash')));
+  if (select qty_orig from public.inv_movement_line where company='inventory-test-A' and voucher_guid='change-test-guid')<>7 then raise exception 'Amendment did not replace the voucher'; end if;
+  result:=public.ingest_inv_movement_day('inventory-test-A',d+1,'fixture-moved',sample_stats,jsonb_build_array(base_line||jsonb_build_object('voucher_date',d+1,'qty_orig',7,'line_hash','moved-hash')));
+  if (result->>'moved_vouchers')::int<>1 then raise exception 'Moved voucher did not clear original day'; end if;
+  if (select count(*) from public.inv_movement_line where company='inventory-test-B' and voucher_date=d and voucher_guid='change-test-guid')<>1 then raise exception 'Cross-company contamination'; end if;
+  if exists (select 1 from public.inv_movement_line where company='inventory-test-A' and voucher_date=d and voucher_guid='change-test-guid') then raise exception 'Old day retained moved voucher'; end if;
+  begin
+    perform public.ingest_inv_movement_day('inventory-test-A',d+1,'fixture-unconfirmed',sample_stats||'{"lines":0,"vouchers_seen":0,"vouchers_with_inventory":0}'::jsonb,'[]',false);
+    raise exception 'Unconfirmed empty replacement was accepted';
+  exception when raise_exception then
+    if SQLERRM not like 'EMPTY_REPLACE_REFUSED:%' then raise; end if;
+  end;
+  perform public.ingest_inv_movement_day('inventory-test-A',d+1,'fixture-deleted',sample_stats||'{"lines":0,"vouchers_seen":0,"vouchers_with_inventory":0}'::jsonb,'[]',true);
+  if exists (select 1 from public.inv_movement_line where company='inventory-test-A' and voucher_guid='change-test-guid') then raise exception 'Deleted voucher retained'; end if;
+end
+$test$;
 rollback;
