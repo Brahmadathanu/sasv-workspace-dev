@@ -122,7 +122,7 @@ test("shared row dialog keeps every measure, action and drill in History, Territ
   const dlg = async () => (await page.$$eval("#eiRecBody dt", (d) => d.map((x) => x.textContent.trim())));
   // History: Monthly row shows every ledger column; Ranking row shows the optional measures and its "View SKUs" action.
   await go(page, "history"); await page.waitForSelector(".hx-ledger tbody tr");
-  const hl = await labels(".hx-ledger"); await page.click(".hx-ledger tbody tr:nth-child(2)"); await page.waitForSelector("#eiRecOverlay:not([hidden])");
+  const hl = await labels(".hx-ledger"); for (const k of ["Source-reported amount", "Net actual packages", "ASP per actual package"]) assert.ok(hl.includes(k), `Monthly preserves original measure ${k}`); await page.click(".hx-ledger tbody tr:nth-child(2)"); await page.waitForSelector("#eiRecOverlay:not([hidden])");
   for (const k of hl) assert.ok((await dlg()).includes(k), `History Monthly dialog has ${k}`); await page.keyboard.press("Escape");
   await histView(page, "ranked"); await page.waitForSelector("#salesHistDim"); await page.selectOption("#salesHistDim", "product"); await page.waitForSelector("#salesHistResults tbody tr.sx-row");
   const hr = await labels("#salesHistResults"); assert.ok(hr.includes("Source-reported amount") && hr.includes("Net actual packages"), "optional measures are table columns");

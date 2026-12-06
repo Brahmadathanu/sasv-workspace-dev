@@ -3639,7 +3639,7 @@ function historyLedgerHtml(trend, rows, anchor) {
   const maxP = Math.max(0, ...list.filter((m) => m.mom && m.mom.pct !== null).map((m) => Math.abs(m.mom.pct)));
   const tags = (m) => " " + (k && m.key === k.hi.key ? `<span class="hx-tag hx-tag-hi" title="Highest complete month in this period">Highest</span>` : "") + (m.status === "partial" ? `<span class="hx-tag hx-tag-partial" title="Month to the as-of date, not a complete month">To ${escapeHtml(formatDateIN(anchor))}</span>` : m.status === "unavailable" ? `<span class="hx-tag hx-tag-gap">Unavailable</span>` : m.status === "missing" ? `<span class="hx-tag hx-tag-gap">No observations</span>` : "");
   return `<div class="ei-table-wrap hx-mlist"><table class="ei-table ei-detail-table hx-ledger" aria-label="Sales by month">
-    <thead><tr>${thx("Month")}${thx("Sales value", { num: true })}${thx("vs previous month", { num: true, title: "Only between two complete months with a recorded value" })}${thx("Net billed packages", { num: true })}${thx("ASP per billed package", { num: true })}${thx("Coverage")}</tr></thead>
+    <thead><tr>${thx("Month")}${thx("Sales value", { num: true })}${thx("vs previous month", { num: true, title: "Only between two complete months with a recorded value" })}${thx("Net billed packages", { num: true })}${thx("ASP per billed package", { num: true })}${thx("Coverage")}${thx("Source-reported amount", { num: true, opt: true })}${thx("Net actual packages", { num: true, opt: true })}${thx("ASP per actual package", { num: true, opt: true })}</tr></thead>
     <tbody>${list.map((m) => {
       const r = byKey.get(m.key) || null;
       const has = m.status === "complete" || m.status === "partial";
@@ -3648,7 +3648,7 @@ function historyLedgerHtml(trend, rows, anchor) {
       const dv = m.mom && m.mom.pct !== null && maxP > 0 ? Math.max(1, Math.round((Math.abs(m.mom.pct) / maxP) * 50)) : 0;
       const mom = m.mom ? `${growthHtml(m.mom.pct, m.mom.delta)}${m.mom.pct !== null && m.mom.pct !== 0 ? `<span class="hx-div" aria-hidden="true"><i class="${m.mom.pct >= 0 ? "up" : "dn"}" style="width:${dv}%"></i></span>` : ""}` : `<span class="hx-na">${escapeHtml(m.momNote || "Not compared")}</span>`;
       return `<tr${rowDlg()} class="sx-row hx-row-${m.status}"><td class="hx-mcell">${escapeHtml(monthName(m.key))}${tags(m)}</td><td class="num">${sales}</td><td class="num">${mom}</td>
-        <td class="num">${r ? escapeHtml(qty(r.billed_packages)) : "&mdash;"}</td><td class="num">${r ? escapeHtml(money(r.asp_billed_package, "Not available")) : "&mdash;"}</td><td>${r ? escapeHtml(covText(r.coverage)) : "&mdash;"}</td></tr>`;
+        <td class="num">${r ? escapeHtml(qty(r.billed_packages)) : "&mdash;"}</td><td class="num">${r ? escapeHtml(money(r.asp_billed_package, "Not available")) : "&mdash;"}</td><td>${r ? escapeHtml(covText(r.coverage)) : "&mdash;"}</td><td class="num ei-reported ei-opt">${r ? escapeHtml(money(r.source_reported_amount, "None")) : "Not recorded"}</td><td class="num ei-opt">${r ? escapeHtml(qty(r.actual_packages, "Not recorded")) : "Not recorded"}</td><td class="num ei-opt">${r ? escapeHtml(money(r.asp_actual_package, "Not available")) : "Not available"}</td></tr>`;
     }).join("")}</tbody></table></div>`;
 }
 

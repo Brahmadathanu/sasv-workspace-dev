@@ -69,10 +69,13 @@ Latest main used `ei-r8-shell-5` and `ei-r8=13`. The first PR head advanced to `
 Owner accepted the local fixture and live previews and instructed delivery on 6 Dec 2026 ("current local visual and analytical refinements are accepted").
 
 ## Protected asset blobs (`git hash-object`, LF-normalised, at the delivery head)
-- `public/shared/executive-mis-dashboard.html` `a44c7cf3d8944ca95dc018c99b4c8f875c53cdee`
-- `public/shared/js/executive-mis-dashboard.js` `37e10f237559d313d983e5bf982c0b677b65d2b1`
+- `public/shared/executive-mis-dashboard.html` `200d77a860f1f8f2d2076c2e64f320aa3c533beb`
+- `public/shared/js/executive-mis-dashboard.js` `686c6a31afc4a65fcbc8e1fa433b98684b1af935`
 - `public/shared/js/executive-intelligence-model.js` `b9378b7be28f60c42ea56433158b9d3014767d9b`
 Not pinned in `ei-approved-delta.mjs`; registration is left to the reviewer.
 
 ## Outstanding limitations
 Summary comparison bars remain blue (not teal); `salesLineChartHtml`/`paintLine` are unreferenced and kept; Territory and Exceptions row dialogs follow the shared convention only.
+
+## Independent integration correction
+Monthly ledger retains the three original detail measures as existing hidden optional columns, accessible in desktop row dialogs and mobile card dialogs. Regression explicitly requires those labels. Dashboard shell-8; model remains 15 because unchanged. No local test execution by reviewer; final hosted CI required. Exact branch-specific protected pins registered with this correction.
