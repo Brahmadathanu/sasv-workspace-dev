@@ -3063,16 +3063,16 @@
       @media (min-width: 641px) and (min-height: 620px) {
         .ei-lens > .sx-body-prd { flex: 1 1 auto; flex-shrink: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
         .prd { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
-        .prd > #prdPanel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-        .prd #prdPanel > * { flex: none; }
-        .prd #prdPanel > .prd-grid { flex: 1 1 auto; min-height: 240px; }
+        .prd > :is(#prdPanel, #terrPanel) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+        .prd :is(#prdPanel, #terrPanel) > * { flex: none; }
+        .prd :is(#prdPanel, #terrPanel) > .prd-grid { flex: 1 1 auto; min-height: 240px; }
         .prd-grid, .prd-grid.is-wide { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
         .prd-grid.is-wide { flex-direction: row; gap: 12px; }
         .prd-reg { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-        #prdReg { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--mis-border); border-radius: var(--sasv-radius-md, 8px); background: var(--mis-surface); }
-        #prdReg .ei-table-wrap { overflow: visible; max-height: none; border: 0; border-radius: 0; }
-        #prdReg:has(> .ei-state) { flex: none; overflow: visible; }
-        #prdReg .ei-table thead th { position: sticky; top: 0; z-index: 2; }
+        :is(#prdReg, #salesTerrResults) { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--mis-border); border-radius: var(--sasv-radius-md, 8px); background: var(--mis-surface); }
+        :is(#prdReg, #salesTerrResults) .ei-table-wrap { overflow: visible; max-height: none; border: 0; border-radius: 0; }
+        :is(#prdReg, #salesTerrResults):has(> .ei-state) { flex: none; overflow: visible; }
+        :is(#prdReg, #salesTerrResults) .ei-table thead th { position: sticky; top: 0; z-index: 2; }
         .prd-grid.is-wide .prd-side { flex: 0 0 290px; min-height: 0; margin-top: 0; overflow-y: auto; }
         .prd-grid:not(.is-wide) .prd-side { flex: none; max-height: 45%; overflow-y: auto; margin-top: 0; }
         #prdFoot { flex: none; }
@@ -3489,6 +3489,133 @@
       .hx-sw-zero { background: transparent; box-shadow: inset 0 0 0 1px var(--mis-text-secondary); }
       .hx-sw-miss { background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--mis-muted) 40%, transparent) 3px 4px); }
       .hx-sw-nr, .hx-sw-part { background: transparent; border-style: dashed; }
+
+      /* Territory (R8): level and drill-path bar, attribution strip. Everything else is the Products register, KPI strip and dialogs. */
+      .terr-level { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; flex: 1 1 260px; color: var(--mis-text-secondary); font-size: var(--ei-fs-sm); }
+      .terr-level-l { color: var(--mis-muted); font-size: var(--ei-fs-xs); text-transform: uppercase; letter-spacing: 0.06em; }
+      .terr-level-b { color: var(--mis-text); font-weight: var(--sasv-fw-semibold); overflow-wrap: anywhere; }
+      .terr-back { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 0 10px 0 6px; border: 1px solid var(--sasv-control-border, var(--mis-search-border)); border-radius: var(--sasv-radius-md, 8px); background: var(--mis-surface); color: var(--mis-text); font: inherit; font-size: var(--ei-fs-sm); cursor: pointer; }
+      .terr-back:hover { border-color: var(--mis-accent-soft-border, var(--mis-accent)); background: var(--mis-accent-soft); }
+      .terr-crumbs { min-width: 0; }
+      .terr-crumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin: 0; padding: 0; list-style: none; }
+      .terr-crumbs li { display: inline-flex; align-items: center; min-width: 0; }
+      .terr-crumbs li + li::before { content: "›"; margin: 0 6px; color: var(--mis-muted); }
+      .terr-crumb { max-width: 16rem; padding: 2px 4px; border: 0; border-radius: var(--sasv-radius-sm, 6px); background: none; color: var(--mis-text-secondary); font: inherit; font-size: var(--ei-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      button.terr-crumb { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; color: var(--sasv-action-primary-active, var(--mis-accent)); }
+      .terr-crumb.is-here { color: var(--mis-text); font-weight: var(--sasv-fw-medium, 500); }
+      .terr-crumb.is-level { color: var(--mis-text); font-weight: var(--sasv-fw-semibold); }
+      .prd-panel-btn.is-warn svg { color: var(--mis-warning); }
+      .terr-back:focus-visible, .terr-crumb:is(button):focus-visible, .terr-name:focus-visible, .terr-pill:focus-visible { outline: 2px solid var(--mis-focus-ring); outline-offset: 2px; }
+      /* Territory register: the name is the one drill action (accent, underline on hover); anywhere else on the row opens the details. */
+      .terr-name { display: block; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; color: var(--sasv-action-primary-active, var(--mis-accent)); font: inherit; font-weight: var(--sasv-fw-semibold); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+      .terr-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+      .terr-sub { color: var(--mis-muted); font-size: var(--ei-fs-xs); }
+      .terr-kpis .sd-stat-s { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+      .terr-kpis .sd-stat-s .prd-st b { font-size: var(--ei-fs-md); font-weight: var(--sasv-fw-semibold); }
+      /* Performance: a coloured dot and a short verdict. Never colour alone. */
+      .terr-pf { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: var(--ei-fs-sm); }
+      .terr-pf > i, .terr-pill > i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--mis-muted); }
+      .terr-pf-ahead > i, .terr-pill.terr-pf-ahead > i { background: var(--sasv-success, var(--mis-info)); }
+      .terr-pf-behind > i, .terr-pill.terr-pf-behind > i { background: var(--mis-warning); }
+      .terr-pf-declining > i, .terr-pill.terr-pf-declining > i { background: var(--mis-danger); }
+      .terr-perf { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+      .terr-pill { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 12px; border: 1px solid var(--sasv-control-border, var(--mis-search-border)); border-radius: var(--sasv-radius-pill, 999px); background: var(--mis-surface); color: var(--mis-text); font: inherit; font-size: var(--ei-fs-sm); cursor: pointer; }
+      .terr-pill b { font-variant-numeric: tabular-nums; font-weight: var(--sasv-fw-semibold); }
+      .terr-pill:hover:not(:disabled) { border-color: var(--mis-accent-soft-border, var(--mis-accent)); background: var(--mis-accent-soft); }
+      .terr-pill.is-on { background: var(--sasv-selection-soft); border-color: color-mix(in srgb, var(--mis-accent) 42%, var(--mis-surface)); }
+      .terr-pill:disabled { color: var(--mis-muted); cursor: default; }
+      .terr-pill-note { color: var(--mis-muted); font-size: var(--ei-fs-xs); }
+      @media (max-width: 640px) { .terr .prd-bar-acts { gap: 6px; } .terr .prd-panel-btn { min-width: 0; padding: 0 8px; gap: 4px; } .terr .prd-panel-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .terr .prd-panel-btn svg { flex: none; } }
+      @media (max-width: 400px) { .terr .prd-bar-acts { flex-wrap: nowrap; } .terr .prd-panel-btn { flex: 1 1 0; position: relative; } .terr .prd-panel-btn .terr-badge { position: absolute; top: -7px; right: -2px; padding: 0 5px; font-size: var(--ei-fs-xs); line-height: 15px; margin: 0; } }
+      .terr-badge { margin-left: 2px; padding: 0 7px; border-radius: var(--sasv-radius-pill, 999px); background: var(--mis-warning); color: var(--mis-surface); font-size: var(--ei-fs-xs); font-weight: var(--sasv-fw-semibold); line-height: 18px; }
+      @media (max-width: 640px) { .terr-pill { min-height: 40px; } .terr-perf { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; } .terr-pill { flex: none; } }
+      @media (max-width: 640px) { #eiRecOverlay .prd-act { gap: 8px; } #eiRecOverlay .prd-act .sx-detail-btn { min-height: 40px; padding: 0 12px; } }
+      /* Eleven columns would force a sideways scroll below a very wide register: the secondary measures stay in the row dialog until there is room. */
+      @container prdreg (min-width: 880px) { .terr .ei-detail-table .ei-opt { display: none; } }
+      @container prdreg (min-width: 720px) { .terr .ei-detail-table .terr-mid { display: table-cell; } }
+      @container prdreg (min-width: 1280px) { .terr .ei-detail-table .ei-opt { display: table-cell; } }
+      .terr .prd-bar { margin: 0 0 8px; }
+      @media (max-width: 640px) {
+        .terr-level { flex: 1 1 100%; }
+        .terr-back { min-height: 40px; }
+        .terr-crumb { max-width: 11rem; }
+      }
+
+      /* History heat map (R8 closure): one toolbar; a matrix that scrolls inside its own frame with a frozen name column and frozen month headers. */
+      .hx-heat-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 6px; }
+      .hx-scale { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; color: var(--mis-text-secondary); font-size: var(--ei-fs-xs); }
+      .hx-scale-end { font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .hx-scale-none { color: var(--mis-muted); }
+      .hx-ramp { display: block; flex: none; width: 88px; height: 8px; border: 1px solid var(--sasv-border, var(--mis-border)); border-radius: 4px; background: linear-gradient(90deg, var(--mis-surface), color-mix(in srgb, var(--mis-accent) 58%, var(--mis-surface))); }
+      .hx-ramp.is-div { background: linear-gradient(90deg, color-mix(in srgb, var(--mis-warning) 58%, var(--mis-surface)), var(--mis-surface) 50%, color-mix(in srgb, var(--mis-accent) 58%, var(--mis-surface))); }
+      .hx-ramp.is-neg { background: linear-gradient(90deg, color-mix(in srgb, var(--mis-warning) 58%, var(--mis-surface)), var(--mis-surface)); }
+      .hx-mini { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; margin: 0; padding: 0; list-style: none; }
+      .hx-mini li { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+      .hx-mini .hx-sw { width: 12px; height: 9px; margin: 0; }
+      .hx-heat-count { margin-left: auto; color: var(--mis-muted); font-size: var(--ei-fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .hx-scroll-hint { color: var(--mis-muted); font-size: var(--ei-fs-xs); white-space: nowrap; }
+      .hx-scroll-hint[hidden] { display: none; }
+      .hx-info-btn { position: static; transform: none; flex: none; width: 30px; height: 30px; margin: 0; }
+      .hx-legend { margin: 0; }
+      .hx-heat-frame { position: relative; }
+      .hx-heat-frame::after { content: ""; position: absolute; top: 1px; right: 1px; bottom: 1px; width: 22px; border-radius: 0 var(--sasv-radius-md, 8px) var(--sasv-radius-md, 8px) 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--mis-text) 16%, transparent)); opacity: 0; pointer-events: none; transition: opacity .15s; }
+      .hx-heat-frame.can-right::after { opacity: 1; }
+      .hx .hx-heat-wrap { max-height: none; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--mis-border); border-radius: var(--sasv-radius-md, 8px); background: var(--mis-surface); box-shadow: none; }
+      .hx .hx-heat-wrap:focus-visible { outline: 2px solid var(--mis-focus-ring); outline-offset: 1px; }
+      .hx .hx-heat { width: max-content; min-width: 0; max-width: none; border-collapse: separate; border-spacing: 0; }
+      .hx .hx-heat th, .hx .hx-heat td { padding: 5px 8px; border: 2px solid var(--mis-surface); border-radius: 6px; background-clip: padding-box; font-size: var(--ei-fs-xs); }
+      .hx .hx-heat td.num { min-width: 5.4rem; text-align: right; }
+      .hx .hx-heat thead th { position: sticky; top: 0; z-index: 2; background: var(--mis-surface); font-weight: var(--sasv-fw-semibold); text-align: right; white-space: nowrap; border-radius: 0; }
+      .hx .hx-heat tbody tr:nth-child(even) td, .hx .hx-heat tbody tr:hover td { background-color: transparent; }
+      .hx .hx-heat tbody tr:hover th.hx-name { color: var(--mis-accent); }
+      .hx .hx-heat th:first-child { position: sticky; left: 0; z-index: 1; width: clamp(7rem, 24vw, 12rem); min-width: 7rem; max-width: 12rem; text-align: left; white-space: normal; background: var(--mis-surface); box-shadow: 1px 0 0 var(--sasv-border, var(--mis-border)); border-radius: 0; }
+      .hx .hx-heat thead th:first-child { z-index: 3; }
+      .hx .hx-heat th.hx-name { font-weight: var(--sasv-fw-medium, 500); }
+      .hx .hx-heat th.hx-name span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; }
+      .hx-heat-frame.can-left .hx-heat th:first-child { box-shadow: 1px 0 0 var(--sasv-border, var(--mis-border)), 6px 0 8px -6px color-mix(in srgb, var(--mis-text) 28%, transparent); }
+      @media (max-width: 640px) {
+        .hx-heat-bar { gap: 6px 10px; }
+        .hx-heat-count { margin-left: 0; }
+        .hx-ramp { width: 64px; }
+        .hx-info-btn { width: 36px; height: 36px; }
+        .hx .hx-heat-wrap { overflow-y: clip; }
+        .hx .hx-heat th, .hx .hx-heat td { padding: 5px 6px; }
+        .hx .hx-heat th:first-child { width: 5.6rem; min-width: 5.6rem; max-width: 5.6rem; }
+        .hx .hx-heat td.num { min-width: 4.9rem; }
+        .hx .ei-table-wrap:has(.ei-grid) { box-shadow: none; }
+      }
+      /* Heat map as the one scroller: the view body is pinned (the Products mode) and the matrix fills what is left; phones and very short windows scroll the page and the matrix only scrolls sideways. */
+      @media (min-width: 641px) and (min-height: 620px) {
+        .sx-body-prd > .hx-tabs-wrap { flex: none; margin: 0 0 8px; }
+        .sx-body-prd > .hx { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+        .sx-body-prd > .hx > * { flex: none; margin: 0; }
+        .sx-body-prd > .hx > .hx-heat-frame { flex: 1 1 auto; min-height: 9rem; display: flex; flex-direction: column; }
+        .sx-body-prd > .hx > .hx-heat-frame > .hx-heat-wrap { flex: 1 1 auto; min-height: 0; }
+        .sx-body-prd > .ei-basis { flex: none; }
+        /* Every History view: the table is the scroller and its header stays put (the Products register pattern). */
+        .sx-body-prd > .hx > .ei-table-wrap:not(.hx-heat-wrap) { flex: 1 1 auto; min-height: 9rem; max-height: none; overflow: auto; border: 1px solid var(--mis-border); border-radius: var(--sasv-radius-md, 8px); background: var(--mis-surface); }
+        .sx-body-prd > .hx > .ei-table-wrap:not(.hx-heat-wrap) .ei-table thead th { position: sticky; top: 0; z-index: 2; }
+      }
+      /* Territory level chips, drill path and the open-next-level button. */
+      .terr-level { display: flex; flex: 1 1 280px; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; }
+      .terr-nav { position: relative; max-width: 100%; }
+      .terr-nav-btn { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--mis-accent) 32%, var(--mis-surface)); border-radius: var(--sasv-radius-md, 8px); background: color-mix(in srgb, var(--mis-accent) 12%, var(--mis-surface)); color: var(--mis-text); font: inherit; font-size: var(--ei-fs-sm); cursor: pointer; }
+      .terr-nav-btn b { font-weight: var(--sasv-fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .terr-nav-k { color: var(--mis-text-secondary); white-space: nowrap; }
+      .terr-nav-sep { color: var(--mis-muted); }
+      .terr-nav-btn:hover { border-color: var(--mis-accent); }
+      .terr-nav-btn:focus-visible, .terr-opt:focus-visible { outline: 2px solid var(--mis-focus-ring); outline-offset: 2px; }
+      .terr-menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 40; display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 4px 12px; width: min(760px, calc(100vw - 32px)); max-height: min(70vh, 460px); overflow: auto; padding: 10px; border: 1px solid var(--mis-border); border-radius: var(--sasv-radius-md, 8px); background: var(--mis-surface); box-shadow: var(--sasv-shadow-lg, 0 8px 28px color-mix(in srgb, var(--mis-text) 22%, transparent)); }
+      .terr-menu[hidden] { display: none; }
+      .terr-menu-g { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+      .terr-menu-h { margin: 0 0 4px; padding: 0 8px; color: var(--mis-text); font-size: var(--ei-fs-xs); font-weight: var(--sasv-fw-semibold); text-transform: uppercase; letter-spacing: 0.06em; }
+      .terr-menu-h small { display: block; margin-top: 1px; color: var(--mis-muted); font-size: var(--ei-fs-2xs); font-weight: 400; letter-spacing: 0; text-transform: none; }
+      .terr-opt { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; padding: 0 8px; border: 0; border-radius: var(--sasv-radius-sm, 6px); background: none; color: var(--mis-text); font: inherit; font-size: var(--ei-fs-sm); text-align: left; cursor: pointer; }
+      .terr-opt:hover { background: var(--mis-accent-soft); }
+      .terr-opt.is-on { background: var(--sasv-selection-soft); color: var(--sasv-action-primary-active, var(--mis-accent)); font-weight: var(--sasv-fw-semibold); }
+      @media (max-width: 900px) { .terr-menu { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      @media (max-width: 640px) { .terr-nav { width: 100%; } .terr-nav-btn { width: 100%; justify-content: space-between; min-height: 44px; } .terr-menu { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 70vh; grid-template-columns: minmax(0, 1fr); } .terr-opt { min-height: 44px; } }
+      .terr-path { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
       /* Rows open their own dialog (no per-row buttons) */
       .ei-detail-table tbody tr.sx-row { cursor: pointer; }
       .ei-detail-table tbody tr.sx-row:hover td { background: color-mix(in srgb, var(--mis-accent) 10%, var(--mis-surface)); }
@@ -3660,6 +3787,6 @@
       </div>
     </div>
 
-    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-8"></script>
+    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-10"></script>
   </body>
 </html>

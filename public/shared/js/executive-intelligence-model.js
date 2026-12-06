@@ -1400,6 +1400,28 @@ export function prdMatrix(rows, cmp, { growthPct = QUADRANT_DEFAULTS.growthPct, 
   return { cells, excluded, placed, total, growthPct, sharePct };
 }
 
+// ---- Territory performance against the whole scope (viewing rule, not a target) ---------------------------------------------------------
+// A row that grew at least as fast as the whole scope (and did not shrink) is ahead of it; one that grew more slowly is behind it; one that shrank is declining.
+// No comparable growth, no current sales or no recorded value gives no verdict ("nc"); a row without a group key is "unresolved" and is never rated.
+// Scope-relative classification requires a finite server growth benchmark. Own negative growth is independently classified as declining; zero is non-declining.
+export const TERR_PERF = Object.freeze([
+  { key: "ahead", label: "Ahead of scope" }, { key: "behind", label: "Behind scope" }, { key: "declining", label: "Declining" }, { key: "nc", label: "Not comparable" },
+]);
+export function terrPerfKey(row, cmp, scopeGrowth) {
+  if (!row || row.key === null || row.key === undefined) return "unresolved";
+  const s = prdStatus(row, cmp);
+  if (s === "comparison_only" || s === "unavailable" || s === "notcomparable") return "nc";
+  const g = Number(row[prdCmpField(cmp).g]);
+  if (g < 0) return "declining";
+  if (!hasValue(scopeGrowth) || !Number.isFinite(Number(scopeGrowth))) return "nc";
+  return g >= Math.max(0, Number(scopeGrowth)) ? "ahead" : "behind";
+}
+export function terrPerfCounts(rows, cmp, scopeGrowth) {
+  const out = { ahead: 0, behind: 0, declining: 0, nc: 0, unresolved: 0, total: 0 };
+  for (const r of Array.isArray(rows) ? rows : []) { if (!r) continue; out.total++; out[terrPerfKey(r, cmp, scopeGrowth)]++; }
+  return out;
+}
+
 // ---- Finance balance direction (presentation only) ----------------------------------------------------------------------------------
 // Direction comes ONLY from the canonical group and the raw signed Tally balance (positive = credit-side for creditors as the production contract
 // reports it: creditor +x is payable, debtor -x is receivable). Never from the absolute amount, a bucket value, a selected group total or a filter.

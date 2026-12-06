@@ -224,11 +224,15 @@ test("Territory: comparison bars and drill-in; History: comparison chart and tre
   const { page } = await open({ width: 1440 });
   await page.waitForSelector("#salesSumDash .sd-sum");
   await go(page, "territory");
-  await page.waitForSelector("#salesTerrResults .sx-lb-row");
-  assert.match(norm(await page.textContent("#salesTerrResults")), /Current against year ago/);
-  await page.click("#salesTerrResults [data-terr-drill='0']");
+  await page.waitForSelector("#salesTerrResults tbody tr.prd-row");
+  assert.match(norm(await page.textContent("#terrKpis")), /vs last year/);
+  assert.equal(await page.$("#salesTerrResults .sx-lb-row"), null, "no repeated comparison-bar chart: the register carries the comparison");
+  await page.click("#salesTerrResults tbody tr.prd-row"); await page.waitForSelector("#eiRecOverlay [data-terr-drill]");
+  await page.click("#eiRecOverlay [data-terr-drill]");
   await page.waitForFunction(() => (window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_group === "product" && c.args.p_filters && c.args.p_filters.region === 1).length) >= 1);
-  assert.equal(await page.inputValue("#salesTerrGroup"), "product");
+  assert.equal(await page.getAttribute('[data-terr-level="product"]', "aria-selected"), "true");
+  assert.match(norm(await page.textContent("#terrLevel")), /All assigned region.*Inside Kerala.*Product/, "the drill path names where the user is");
+  await page.click("#terrLevel [data-terr-back]"); await page.waitForFunction(() => document.querySelector('[data-terr-level="region"]')?.getAttribute("aria-selected") === "true" && !document.querySelector("#terrLevel [data-terr-back]"));
   await setHandler(page, "ei_sales_history", (a) => {
     const monthly = String(a.p_group).endsWith("_month"), one = a.p_group === "month";
     const months = Array.from({ length: 12 }, (_, i) => `${i < 1 ? 2025 : 2026}-${String(((i + 11) % 12) + 1).padStart(2, "0")}-01`);
@@ -246,7 +250,8 @@ test("Territory: comparison bars and drill-in; History: comparison chart and tre
   const before = (await calls(page, "ei_sales_history")).length;
   await histView(page, "grid"); await page.waitForSelector(".hx-heat");
   assert.ok((await calls(page, "ei_sales_history")).length - before <= 1, "the heatmap uses the one grouped request; no request for visual variety");
-  assert.match(norm(await page.textContent(".hx .hx-note")), /Scale:.*loaded on this page, not a ranking/);
+  await page.click("[data-hx-info]"); await page.waitForSelector("#eiRecOverlay:not([hidden]) .hx-legend");
+  assert.match(norm(await page.textContent("#eiRecHost")), /Shade deepens.*loaded on this page, not a ranking/); await page.keyboard.press("Escape");
 });
 test("Overview without Sales access shows no insight and makes no Sales request", { skip: SK }, async () => {
   const { page } = await openDashboard(browser, srv.base, { lens: "overview", noWait: true, width: 1280, init: () => { window.__mis.caps = "view-only"; } });
@@ -300,3 +305,6 @@ test("layout: no horizontal overflow at 320 and 1440 on Rankings, Product analys
     await page.context().close(); await a.context.close();
   }
 });
+
+// Territory navigator: one button opens a grouped menu of every level.
+async function pickLevel(page, level) { await page.click("#terrNavBtn"); await page.click(`#terrMenu [data-terr-level="${level}"]`); }

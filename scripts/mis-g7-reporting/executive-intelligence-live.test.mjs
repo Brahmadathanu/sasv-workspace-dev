@@ -200,7 +200,7 @@ test("hierarchy filters cascade in the UI: parent narrows children, change clear
   await histGroup(page, "group"); await histView(page, "monthly"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_group === "group_month");
   await histGroup(page, "subgroup"); await histView(page, "ranked"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_group === "subgroup");
   await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
-  await page.$eval("#salesView", (e) => { e.scrollTop = e.scrollHeight; }); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
+  await page.$eval("#salesHistResults .ei-table-wrap", (e) => { e.scrollTop = e.scrollHeight; }); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
   assert.equal((await lastArgs(page, "ei_sales_history")).p_offset, 50);
   await fopen(page); await page.selectOption("#salesHier-category", "2");
   await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_category === 2);

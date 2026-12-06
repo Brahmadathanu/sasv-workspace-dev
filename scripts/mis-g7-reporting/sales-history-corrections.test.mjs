@@ -131,10 +131,10 @@ test("shared row dialog keeps every measure, action and drill in History, Territ
   await page.click("#eiRecOverlay [data-hist-drill]"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_sku !== undefined || /sku/.test(String(window.__mis.calls.at(-1).args.p_group)));
   assert.equal(await page.$eval("#eiRecOverlay", (e) => e.hidden), true, "the dialog closes on the drill");
   // Territory
-  await go(page, "territory"); await page.waitForSelector("#salesTerrResults tbody tr.sx-row");
+  await go(page, "territory"); await page.waitForSelector("#salesTerrResults tbody tr.prd-row");
   const tl = await labels("#salesTerrResults"); assert.ok(tl.length >= 9, "territory keeps its optional measure columns");
-  await page.click("#salesTerrResults tbody tr.sx-row"); await page.waitForSelector("#eiRecOverlay:not([hidden])");
-  for (const k of tl) assert.ok((await dlg()).includes(k), `Territory dialog has ${k}`);
+  await page.click("#salesTerrResults tbody tr.prd-row"); await page.waitForSelector("#eiRecOverlay:not([hidden])");
+  for (const k of ["Sales value", "Share of sales", "Purchasing customers", "Billed packages", "Actual packages", "Absolute sales value", "Observed days", "Compared with"]) assert.ok((await page.textContent("#eiRecHost")).includes(k), `Territory dialog has ${k}`);
   const drill = await page.$("#eiRecOverlay [data-terr-drill]");
   if (drill) { const before = (await calls(page, "ei_sales_territory")).length; await drill.click(); await page.waitForFunction((n) => window.__mis.calls.filter((c) => c.name === "ei_sales_territory").length > n, before); }
   else await page.keyboard.press("Escape");
