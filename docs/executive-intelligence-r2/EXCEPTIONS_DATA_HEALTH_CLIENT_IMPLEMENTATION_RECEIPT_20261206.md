@@ -63,3 +63,6 @@ Not pinned in `ei-approved-delta.mjs`; registration is left to the reviewer.
 
 ## Independent integration corrections
 Reject all incomplete SKU exports (including default server order) and no-mapped-data exports; withhold decline and SKU headline figures on NO_MAPPED_DATA; avoid a no-flagged-days claim on unavailable or empty coverage; exclude unknown eligibility from inactive/unlisted counts and disclose it separately. No design or server changes. Added static regression guards. Shell-12/model18 (model unchanged); final blobs HTML `c488c8a46c5a55fb0a82b5d0f7e1784900d3a486`, JS `147e6f0f554b9dfd76427ddeaf75db7bbb5b1e6a`, model `2239bf2596724f5378aae8a8298ed7e445689569`. Earlier hashes refer to original delivery. New checks require hosted CI; independent local execution not performed.
+
+## Hosted regression correction
+At integration head 5be1cc904b016281cfd4c7c2051e1128be4a53e8, EI/C1 run 47687636028 reported 500/501 passing, with the only failure a stale source assertion in ei-number-presentation.test.mjs referring to removed Territory renderer syntax. Replaced with scoped assertions for the actual Territory register and detail currency paths; normalised CRLF in test source reads to fix Windows test loading. No application assets or pins changed. Final hosted verification required.
