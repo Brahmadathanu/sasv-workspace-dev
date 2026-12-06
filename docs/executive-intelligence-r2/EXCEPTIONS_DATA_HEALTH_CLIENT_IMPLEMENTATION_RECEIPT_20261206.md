@@ -60,3 +60,6 @@ Not pinned in `ei-approved-delta.mjs`; registration is left to the reviewer.
 - The attribution contract reports partitions, not debtors; no debtor-level detail is shown.
 - Data Health counts (calendar, flagged days) are for the returned window only; dates the server did not return are shown as no observation, not interpreted.
 - The fixture holds a small decline set (34 products) and 11 coverage days, so large-scope behaviour is covered only by tests with crafted responses.
+
+## Independent integration corrections
+Reject all incomplete SKU exports (including default server order) and no-mapped-data exports; withhold decline and SKU headline figures on NO_MAPPED_DATA; avoid a no-flagged-days claim on unavailable or empty coverage; exclude unknown eligibility from inactive/unlisted counts and disclose it separately. No design or server changes. Added static regression guards. Shell-12/model18 (model unchanged); final blobs HTML `c488c8a46c5a55fb0a82b5d0f7e1784900d3a486`, JS `147e6f0f554b9dfd76427ddeaf75db7bbb5b1e6a`, model `2239bf2596724f5378aae8a8298ed7e445689569`. Earlier hashes refer to original delivery. New checks require hosted CI; independent local execution not performed.

@@ -226,3 +226,13 @@ test("view tabs are plain (no counts), the search stays visible and re-enables, 
   await page.waitForSelector("#salesExcResults table tbody tr");
   assert.equal(await page.$("#salesExcResults .ei-rc-btn"), null, "wide screens never keep the phone cards");
 });
+
+// Independent integration safeguards: unavailable evidence and incomplete export are not clear findings.
+test("SKU export and decline headline reject unavailable or incomplete data", () => {
+  const js = fs.readFileSync(new URL("../../public/shared/js/executive-mis-dashboard.js", import.meta.url), "utf8");
+  assert.ok(js.includes('r.data.coverage !== "NO_MAPPED_DATA" && isCompleteSet(r.data) ? declineRegister'));
+  assert.ok(js.includes('exc.status === "ok" && exc.data.coverage !== "NO_MAPPED_DATA"'));
+  assert.ok(js.includes('(kind === "prd" || kind === "exc") && data.export_scope !== "LIMIT_EXCEEDED" && !isCompleteSet(data)'));
+  assert.ok(js.includes('kind === "exc" && data.coverage === "NO_MAPPED_DATA"'));
+  assert.ok(js.includes('cov.data?.coverage !== "NO_MAPPED_DATA" && Array.isArray(cov.data?.days) && cov.data.days.length'));
+});

@@ -4121,12 +4121,12 @@ function excKpisHtml() {
   const K = (label, value, sub, key) => prdKpi(label, value, sub, EXC_KPI_INFO[key]);
   const cnt = (it) => (it.state === "loading" ? wait : it.state === "unavailable" ? na : escapeHtml(formatIntegerIN(it.count)) + (it.state === "partial" ? "+" : ""));
   const exc = SX.res.exc;
-  const ed = exc.status === "ok" ? exc.data : null;
+  const ed = exc.status === "ok" && exc.data.coverage !== "NO_MAPPED_DATA" ? exc.data : null;
   const edWait = exc.status === "idle" || exc.status === "loading" ? wait : na;
   let cells = [];
   if (cat === "decline") {
     const it = by.decline, r = SX.res.rvdec;
-    const g = r.status === "ok" && isCompleteSet(r.data) ? declineRegister(r.data, excThr()) : null;
+    const g = r.status === "ok" && r.data.coverage !== "NO_MAPPED_DATA" && isCompleteSet(r.data) ? declineRegister(r.data, excThr()) : null;
     const top = g && g.rows.length ? g.rows.slice().sort((a, b) => a.delta - b.delta || cmpStr(a, b))[0] : null;
     const waiting = it.state === "loading";
     cells = [
@@ -4136,10 +4136,10 @@ function excKpisHtml() {
       K("Not assessed", g ? `<button type="button" class="exc-linkfig" data-exc-panel="notassessed" aria-haspopup="dialog">${escapeHtml(formatIntegerIN(g.notAssessed.length))}</button>` : waiting ? wait : na, g ? "no valid year-ago baseline" : "", "notassessed"),
     ];
   } else if (cat === "returns") {
-    const ec = ed ? ed.eligibility_counts || {} : null;
+    const ec = ed && ed.eligibility_counts && typeof ed.eligibility_counts === "object" ? ed.eligibility_counts : null;
     const listed = ec ? Number(ec.CURRENT_ELIGIBLE || 0) : null;
-    const other = ec ? Object.keys(ec).filter((k) => k !== "CURRENT_ELIGIBLE").reduce((a, k) => a + Number(ec[k] || 0), 0) : null;
-    cells = [K("SKUs with net returns", cnt(by.returns), "this month", "returns"), K("Listed now", ec ? escapeHtml(formatIntegerIN(listed)) : edWait, "current-eligible", "listed"), K("Inactive or not listed", ec ? escapeHtml(formatIntegerIN(other)) : edWait, "outside the price lists", "unlisted")];
+    const other = ec ? Number(ec.INACTIVE_CURRENT_MASTER || 0) + Number(ec.NOT_CURRENTLY_LISTED || 0) : null;
+    cells = [K("SKUs with net returns", cnt(by.returns), "this month", "returns"), K("Listed now", ec ? escapeHtml(formatIntegerIN(listed)) : edWait, "current-eligible", "listed"), K("Inactive or not listed", ec ? escapeHtml(formatIntegerIN(other)) : edWait, ec && Number(ec.ELIGIBILITY_UNKNOWN || 0) > 0 ? `${escapeHtml(formatIntegerIN(ec.ELIGIBILITY_UNKNOWN))} unknown (excluded)` : "current eligibility", "unlisted")];
   } else if (cat === "nosales") {
     const it = by.nosales;
     const rv = SX.res.rvnos.status === "ok" ? SX.res.rvnos.data : null;
@@ -4152,7 +4152,7 @@ function excKpisHtml() {
     if (!m) { const msg = r.status === "idle" || r.status === "loading" ? wait : na; cells = [K("Classified", msg, "", "classified"), K("Mapped", msg, "", "mapped"), K("Attributed", msg, "", "attributed"), K("Unresolved", msg, "", "unresolved")]; }
     else cells = [pk(m.meters[2], "classified"), pk(m.meters[1], "mapped"), pk(m.meters[0], "attributed"), K("Unresolved", escapeHtml(formatIntegerIN(m.rows.length)), "partitions, kept in scope", "unresolved")];
   } else {
-    const ac = ed ? ed.activity_counts || {} : null;
+    const ac = ed && ed.activity_counts && typeof ed.activity_counts === "object" ? ed.activity_counts : null;
     const topKey = ac ? Object.keys(ac).sort((a, b) => Number(ac[b]) - Number(ac[a]) || (a < b ? -1 : 1))[0] : null;
     const listed = ed && ed.eligibility_counts ? Number(ed.eligibility_counts.CURRENT_ELIGIBLE || 0) : null;
     cells = [K("SKUs matching", ed && hasValue(ed.total) ? escapeHtml(formatIntegerIN(ed.total)) : edWait, "current filters", "skus"), K("Most common state", ed ? (topKey ? escapeHtml(activityParts(topKey, ACTIVITY_LABELS).label) : "None") : edWait, topKey ? `${escapeHtml(formatIntegerIN(ac[topKey]))} SKUs` : "", "state"), K("Listed now", listed !== null ? escapeHtml(formatIntegerIN(listed)) : edWait, "current-eligible", "listed")];
@@ -4482,7 +4482,7 @@ document.addEventListener("change", (ev) => {
 function exportDecline() {
   const say = (text) => { const el = $("salesExportStatus"); if (el) el.textContent = text; };
   const r = SX.res.rvdec;
-  if (r.status !== "ok" || !isCompleteSet(r.data)) { say("The complete product set has not been verified, so nothing was exported."); return; }
+  if (r.status !== "ok" || r.data.coverage === "NO_MAPPED_DATA" || !isCompleteSet(r.data)) { say("The complete product set has not been verified, so nothing was exported."); return; }
   const d = r.data, t = excThr();
   const g = declineRegister(d, t, { sort: SX.exc.dsort, search: SX.exc.search });
   if (!g.rows.length) { say("No product matches the current thresholds and search, so no file was produced."); return; }
@@ -4578,7 +4578,7 @@ function hlStatusHtml() {
     const order = { daily_newer: "daily source loaded after the monthly aggregate", monthly_newer: "monthly aggregate loaded after the daily source", same: "daily and monthly sources loaded together" }[fr.order];
     if (order) sub.push(order);
   }
-  if (cov.status === "ok" && Array.isArray(cov.data?.days)) {
+  if (cov.status === "ok" && cov.data?.coverage !== "NO_MAPPED_DATA" && Array.isArray(cov.data?.days) && cov.data.days.length) {
     const flagged = cov.data.days.filter((r) => COV_FLAG[r.state]).length;
     sub.push(flagged ? `${formatIntegerIN(flagged)} day${flagged === 1 ? "" : "s"} flagged by the server` : "no days flagged by the server");
   }
@@ -6400,7 +6400,8 @@ async function exportSalesComplete(kind) {
     }
     const rows = Array.isArray(data?.rows) ? data.rows : null;
     if (!data || !rows) { say("The server returned an unexpected response, so nothing was exported."); return; }
-    if (kind === "prd" && data.export_scope !== "LIMIT_EXCEEDED" && !isCompleteSet(data)) { say("The server did not return the complete matching set, so nothing was exported."); return; }
+    if ((kind === "prd" || kind === "exc") && data.export_scope !== "LIMIT_EXCEEDED" && !isCompleteSet(data)) { say("The server did not return the complete matching set, so nothing was exported."); return; }
+    if (kind === "exc" && data.coverage === "NO_MAPPED_DATA") { say("No mapped sales data is available, so nothing was exported."); return; }
     if (data.export_scope === "LIMIT_EXCEEDED") { say(`More than ${formatIntegerIN(EXPORT_CAP)} rows match, so no file was produced. Narrow the filters or search and export again.`); return; }
     if (kind === "terr") { if (!isCompleteSet(data)) { say("The server did not return the complete matching set, so nothing was exported."); return; } if (terrClientRows()) rows.splice(0, rows.length, ...terrViewRows(rows)); } // the same order and trend filter as the register
     if (!rows.length) { say("Nothing matches the current scope, so no file was produced."); return; }
