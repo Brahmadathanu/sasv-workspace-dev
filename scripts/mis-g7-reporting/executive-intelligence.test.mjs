@@ -610,9 +610,9 @@ test("Sales History export: complete filtered set from one request, scope stated
   await page.context().close();
 });
 test("Sales Exceptions: current-master eligibility is separate from activity; no recorded rows is not a certified zero seller; bad scope is stated", { skip: SK }, async () => {
-  const { page } = await salesOpen(); await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
-  assert.deepEqual((await calls(page, "ei_sales_exceptions")).filter((c) => c.args.p_limit !== 1).at(-1)?.args, { p_anchor: null, p_region: null, p_godown: null, p_search: null, p_limit: 50, p_offset: 0, ...H0, p_eligibility: null, p_activity: null });
-  assert.match(await text(page, "#salesExcResults .ei-asof-row"), /current SKU master, not what was listed historically/);
+  const { page } = await salesOpen(); await salesView(page, "exceptions"); await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
+  assert.deepEqual((await calls(page, "ei_sales_exceptions")).filter((c) => c.args.p_limit !== 1).at(-1)?.args, { p_anchor: "2026-11-25", p_region: null, p_godown: null, p_search: null, p_limit: 50, p_offset: 0, ...H0, p_eligibility: null, p_activity: null });
+  assert.match(await text(page, "#excEvidence"), /eligibility from the current SKU master/);
   const r = await page.$$eval("#salesExcResults tbody tr", (x) => x.map((t) => [...t.children].map((c) => c.textContent.trim())));
   assert.equal(r[0][3], "Listed now"); assert.match(r[0][4], /No sales recorded.*No sales recorded for selected period/); assert.deepEqual(r[0].slice(5, 9), ["No rows", "No rows", "No rows", "No rows"], "no fake zero counts");
   assert.equal(r[1][4], "Sales offset by returns"); assert.deepEqual(r[1].slice(5, 9), ["0", "1", "1", "0"]);
@@ -629,14 +629,15 @@ test("Sales Exceptions: current-master eligibility is separate from activity; no
 });
 
 test("Sales Coverage: raw vs mapped per day, ETL status without inferred success, refresh status states what the contract cannot see", { skip: SK }, async () => {
-  const { page } = await salesOpen(); await salesView(page, "coverage"); await page.waitForSelector("#salesCov .ei-table"); await page.waitForSelector("#salesRefresh .ei-dl");
-  const c = await text(page, "#salesCov .ei-asof-row"); assert.match(c, /Latest mapped day 24 Nov 2026/); assert.match(c, /2 raw days · 2 mapped days observed/); assert.doesNotMatch(c, /not certified/i);
+  const { page } = await salesOpen(); await salesView(page, "coverage"); await page.waitForSelector("#salesCov .ei-table");
+  const c = await text(page, "#hlKpis"); assert.match(c, /Data through ?24 Nov 2026/); assert.match(c, /10 raw · 10 mapped/); assert.doesNotMatch(c, /not certified/i);
   const d = await page.$$eval("#salesCov tbody tr", (r) => r.map((x) => [...x.children].map((t) => t.textContent.trim())));
-  assert.equal(d[0][7], "Recorded rows"); assert.equal(d[1][7], "Raw and mapped counts differ"); assert.equal(d[1][5], "No job recorded"); assert.deepEqual(d[1].slice(1, 3), ["120", "118"]);
-  assert.match(await text(page, "#salesCov .ei-basis").catch(() => ""), /^$|Basis/);
+  const nov24 = d.find((x) => x[0] === "24 Nov 2026"), nov23 = d.find((x) => x[0] === "23 Nov 2026");
+  assert.match(nov23[7], /Recorded rows/); assert.match(nov24[7], /Raw and mapped counts differ/); assert.equal(nov24[5], "No job recorded"); assert.deepEqual(nov24.slice(1, 3), ["120", "118"]);
+  await page.click('[data-hl-view="refresh"]'); await page.waitForSelector("#salesRefresh .ei-dl");
   const r = await text(page, "#salesRefresh");
-  assert.match(r, /Monthly refresh job\s*Last run succeeded/); assert.match(r, /Last started\s*2[56]-Nov-2026/); assert.match(r, /Daily source was loaded after the monthly aggregate/); assert.match(await text(page, '[data-sx-sec="refresh"]'), /not a completeness certificate/); assert.match(r, /Difference \(daily minus monthly\)\s*-₹2\.00/);
-  assert.equal(await page.$$eval("#salesCov .ei-badge-clear, #salesRefresh .ei-badge, #salesCov [class*=success], #salesRefresh [class*=success]", (e) => e.length), 0, "no green/OK badge anywhere");
+  assert.match(r, /Monthly refresh job\s*Last run succeeded/); assert.match(r, /Last started\s*2[56]-Nov-2026/); assert.match(r, /Daily source was loaded after the monthly aggregate/); await page.click('[data-hl-panel="basis"]'); assert.match(await text(page, "#eiRecOverlay"), /not that amounts are correct/); await page.click("#eiRecOverlay [data-rec-close]"); assert.match(r, /Difference \(daily minus monthly\)\s*-₹2\.00/);
+  assert.equal(await page.$$eval("#hl .ei-badge-clear, #salesRefresh .ei-badge, #hl [class*=success]", (e) => e.length), 0, "no green/OK badge anywhere");
   assert.deepEqual((await calls(page)).map((x) => x.name).filter((n) => /ei_sales_(coverage|refresh)/.test(n)).sort(), ["ei_sales_coverage", "ei_sales_refresh_status"]);
   assert.deepEqual(await lastArgs(page, "ei_sales_coverage"), { p_anchor: null });
   await page.context().close();
@@ -652,7 +653,7 @@ test("Sales contract not installed / denied / expired / 503: honest per-view sta
   assert.match(await text(page, "#salesHistResults"), /Sales history could not be loaded\. Service Unavailable/);
   await page.evaluate(() => { window.__mis.handlers.ei_sales_history = (a) => window.__mis.fixtureHistory?.(a) || { data: { anchor: "2026-11-24", start_date: "2025-12-01", total: 0, rows: [] }, error: null }; });
   await page.click('#salesHistResults [data-sales-retry="hist"]'); await page.waitForSelector("#salesHistResults .ei-state-unavailable");
-  await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-state.error");
+  await salesView(page, "exceptions"); await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults .ei-state.error");
   assert.match(await text(page, "#salesExcResults"), /Sign in again, then retry/);
   assert.match(await text(page, "#salesNotice"), /Region, godown, hierarchy and date bounds are unavailable \(contract not installed yet\)/); assert.equal(await page.$eval("#salesRegion", (e) => e.disabled), true);
   await salesView(page, "products"); await page.waitForSelector("#prdReg tbody tr"); assert.ok(await page.$("#prdReg tbody td"), "Products still load: they use ei_sales_territory, not the failed contracts");

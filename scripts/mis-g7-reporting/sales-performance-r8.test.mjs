@@ -166,7 +166,7 @@ test("contract signatures: every sales request sends only parameters of the inst
   const { page } = await open();
   await page.waitForSelector("#salesSumDash .sd-sum");
   for (const v of ["history", "territory", "exceptions", "health"]) { await go(page, v); await page.waitForTimeout(250); }
-  await page.click('[data-sx-sec="facility"]'); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_facility_sales_scope"));
+  await page.click('[data-hl-view="facility"]'); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_facility_sales_scope"));
   await go(page, "products"); await page.waitForSelector("#prdReg tbody tr"); await page.click("#prdWbBtn"); await page.waitForSelector("#prdWbBody .ei-metric"); await page.click("#eiRecOverlay [data-rec-close]"); await page.click("#salesExportBtn"); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_sales_territory" && c.args.p_export === true && c.args.p_group === "product"));
   const all = await calls(page);
   for (const [name, ps] of Object.entries(expected)) {
@@ -238,7 +238,7 @@ test("routes: legacy and deep links land on the right view, and unknown ones fal
     await page.reload(); await page.waitForSelector("#salesTabs", { state: "attached" });
     await page.waitForFunction((v) => document.querySelector(`#salesTab-${v}`)?.getAttribute("aria-selected") === "true", view);
     assert.equal(await page.evaluate(() => location.hash), `#sales/${view}`, `${hash} is rewritten to the canonical route`);
-    if (fac) { await page.waitForSelector("#salesFac .ei-table"); assert.equal(await page.getAttribute('[data-sx-sec="facility"]', "aria-expanded"), "true", "legacy facility route opens its section"); }
+    if (fac) { await page.waitForSelector("#salesFac .ei-table"); assert.equal(await page.getAttribute('[data-hl-view="facility"]', "aria-selected"), "true", "legacy facility route opens its view"); }
   }
 });
 test("state: view, filters, search and sort survive switching views and lenses", { skip: SK }, async () => {
@@ -275,6 +275,7 @@ test("scope disclosure: Products honours the contract's filters; a filter no vie
   assert.match(await page.textContent("#salesNotice"), /Region.*not applied here/);
   await go(page, "exceptions");
   assert.doesNotMatch(await page.textContent("#salesNotice"), /Region/, "Exceptions honours region");
+  await page.click('[data-exc-cat="register"]');
   await page.click("#salesFilterToggle");
   assert.equal(await page.$("#salesActive"), null, "Active SKUs only is not offered where the contract cannot honour it");
   assert.ok(await page.$("#salesExcElig") && await page.$("#salesExcAct"), "eligibility and activity filters are offered");
@@ -505,10 +506,10 @@ test("export: complete server-side export with context, order and formula protec
 });
 test("Exceptions: Finance list pattern, secondary measures in Details, search and export", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page); await go(page, "exceptions"); await page.waitForSelector("#salesExcResults tbody tr");
-  assert.deepEqual(await page.$$eval("#salesExcResults th:not(.ei-opt):not(.ei-det-cell)", (h) => h.map((x) => x.textContent.trim())), ["Product", "SKU", "Pack", "Eligibility now", "Activity this month", "Net billed"]);
-  assert.equal(await page.$("#salesExcResults tbody button"), null, "no per-row buttons"); await page.click("#salesExcResults tbody tr.sx-row");
-  const d = await page.textContent("#eiRecBody");
+  await ready(page); await go(page, "exceptions"); await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults tbody tr.prd-row");
+  assert.deepEqual(await page.$$eval("#salesExcResults th:not(.ei-opt):not(.ei-det-cell)", (h) => h.map((x) => x.textContent.trim())), ["Product", "SKU", "Pack", "Eligibility now", "Activity this month", "Net billed packages"]);
+  assert.equal(await page.$("#salesExcResults tbody button >> visible=true"), null, "no visible per-row buttons"); await page.click("#salesExcResults tbody tr.prd-row");
+  const d = await page.textContent("#eiRecOverlay");
   for (const k of ["Sales rows", "Return rows", "Rows missing a measure"]) assert.match(d, new RegExp(k));
   await page.keyboard.press("Escape");
   await page.fill("#salesExcSearch", "alpha"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_search === "alpha");
@@ -516,23 +517,24 @@ test("Exceptions: Finance list pattern, secondary measures in Details, search an
 });
 test("Data Health: facility is lazy, every diagnostic is kept, no green completeness signal", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page); await go(page, "health"); await page.waitForSelector("#salesCov .ei-table"); await page.waitForSelector("#salesRefresh .ei-dl");
-  assert.equal(await count(page, "ei_facility_sales_scope"), 0, "facility is not requested until its section is opened");
-  assert.equal(await page.getAttribute('[data-sx-sec="facility"]', "aria-expanded"), "false");
-  assert.deepEqual(await page.$$eval("[data-sx-sec]", (b) => b.map((x) => x.getAttribute("data-sx-sec"))), ["attribution", "refresh", "coverage", "facility"]);
+  await ready(page); await go(page, "health"); await page.waitForSelector("#salesCov .ei-table");
+  assert.equal(await count(page, "ei_facility_sales_scope"), 0, "facility is not requested until its view is opened");
+  assert.equal(await page.getAttribute('[data-hl-view="facility"]', "aria-selected"), "false");
+  assert.deepEqual(await page.$$eval("#hlTabs [data-hl-view]", (b) => b.map((x) => x.getAttribute("data-hl-view"))), ["coverage", "refresh", "attribution", "facility"]);
   const status = (await page.textContent("#salesHealthStatus")).replace(/\s+/g, " ");
   assert.match(status, /Data through 24 Nov 2026/); assert.match(status, /import coverage not independently verified/); assert.doesNotMatch(status, /healthy|complete\b(?! not)|all good|OK\b/i);
+  assert.deepEqual(await page.$$eval("#salesCov th", (h) => h.map((x) => x.textContent.trim())), ["Date", "Raw rows", "Mapped rows", "Source keys", "Missing amounts", "Last ETL job", "Job finished", "State"]);
+  assert.ok(await page.$(".hl-cal"), "recent-days calendar"); assert.match(await page.getAttribute(".hl-calbox", "title"), /not completeness/);
+  await page.click('[data-hl-view="refresh"]'); await page.waitForSelector("#salesRefresh .ei-dl");
   const refresh = (await page.textContent("#salesRefresh")).replace(/\s+/g, " ");
   for (const k of ["Monthly refresh job", "Last started", "Last finished", "Latest monthly aggregate month", "Monthly source last loaded", "Daily source last loaded", "Load order", "Last daily date in that month", "Monthly reported amount", "Daily reported amount", "Difference \\(daily minus monthly\\)"]) assert.match(refresh, new RegExp(k), k);
-  assert.deepEqual(await page.$$eval("#salesCov th", (h) => h.map((x) => x.textContent.trim())), ["Date", "Raw rows", "Mapped rows", "Source keys", "Missing amounts", "Last ETL job", "Job finished", "State"]);
-  assert.ok(await page.$(".sx-strip"), "recent-days strip"); assert.match(await page.textContent(".sx-strip-key"), /not a completeness claim/);
-  await page.click('[data-sx-sec="facility"]'); await page.waitForSelector("#salesFac .ei-table");
+  await page.click('[data-hl-view="facility"]'); await page.waitForSelector("#salesFac .ei-table");
   assert.equal(await count(page, "ei_facility_sales_scope"), 1);
-  const fac = (await page.textContent("#salesFac")).replace(/\s+/g, " ");
-  for (const k of ["Facility rows recorded", "Facility billed value", "Rows with unresolved godown", "Needs classification review", "Classification by scope", "Source-reported amount", "Unresolved godown rows", "Facility sales and product sales are different measures"]) assert.match(fac, new RegExp(k), k);
+  const fac = (await page.textContent("#hl")).replace(/\s+/g, " ");
+  for (const k of ["Facility rows", "Facility billed value", "Unresolved godown rows", "Needs classification review", "Source-reported amount", "different scopes and are not compared"]) assert.match(fac, new RegExp(k), k);
   await page.selectOption("#salesFacMonths", "3"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_facility_sales_scope").at(-1).args.p_months === 3);
-  assert.equal(await page.$$eval("#salesView .ei-basis", (e) => e.length), 1);
-  assert.match(await page.textContent("#salesView .ei-basis"), /not proof that the import was complete/);
+  await page.click('[data-hl-panel="basis"]'); assert.match(await page.textContent("#eiRecOverlay"), /not proof that the import was complete/); await page.click("#eiRecOverlay [data-rec-close]");
+  await page.click('[data-hl-view="coverage"]');
   assert.ok(await page.$("#salesExportBtn"));
 });
 test("layout: no horizontal page overflow and one vertical scroll region for every view at 320, 375, 390, 414, 768 and 1440", { skip: SK }, async () => {
@@ -541,7 +543,7 @@ test("layout: no horizontal page overflow and one vertical scroll region for eve
     await ready(page);
     for (const v of ["summary", "products", "history", "territory", "exceptions", "health"]) {
       await go(page, v); await page.waitForTimeout(350);
-      if (v === "health") { await page.click('[data-sx-sec="facility"]').catch(() => {}); await page.waitForTimeout(250); }
+      if (v === "health") { await page.click('[data-hl-view="facility"]').catch(() => {}); await page.waitForTimeout(250); }
       const over = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth - innerWidth, body: document.body.scrollWidth - innerWidth }));
       assert.ok(over.doc <= 0 && over.body <= 0, `${v}@${width}: horizontal overflow ${JSON.stringify(over)}`);
       const sc = await scrollers(page);
@@ -555,7 +557,7 @@ test("touch: narrow list sheet and controls are at least 40px, cards replace tab
   const { page } = await open({ width: 390, height: 800 });
   await ready(page); await go(page, "products"); await page.waitForSelector("#prdKpis .ei-metric");
   for (const sel of ["#salesNavBtn", "#salesFilterToggle"]) assert.ok((await page.$eval(sel, (e) => e.getBoundingClientRect().height)) >= 39.5, sel);
-  await go(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-rc-btn");
+  await go(page, "exceptions"); await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults .ei-rc-btn");
   assert.equal(await page.$("#salesExcResults table"), null, "cards, not a table, on phones");
   await page.tap?.call(page, "#salesExcResults .ei-rc-btn").catch(() => page.click("#salesExcResults .ei-rc-btn"));
   await page.waitForSelector("#eiRecBody .ei-rec-row");

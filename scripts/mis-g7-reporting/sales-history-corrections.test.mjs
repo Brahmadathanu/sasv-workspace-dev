@@ -139,8 +139,10 @@ test("shared row dialog keeps every measure, action and drill in History, Territ
   if (drill) { const before = (await calls(page, "ei_sales_territory")).length; await drill.click(); await page.waitForFunction((n) => window.__mis.calls.filter((c) => c.name === "ei_sales_territory").length > n, before); }
   else await page.keyboard.press("Escape");
   // Exceptions
-  await go(page, "exceptions"); await page.waitForSelector("#salesExcResults tbody tr.sx-row");
-  const el = await labels("#salesExcResults"); await page.click("#salesExcResults tbody tr.sx-row"); await page.waitForSelector("#eiRecOverlay:not([hidden])");
-  for (const k of el) assert.ok((await dlg()).includes(k), `Exceptions dialog has ${k}`);
+  await go(page, "exceptions"); await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults tbody tr.prd-row");
+  const el = await labels("#salesExcResults"); await page.click("#salesExcResults tbody tr.prd-row"); await page.waitForSelector("#eiRecOverlay:not([hidden])");
+  const dtext = await page.textContent("#eiRecHost");
+  for (const k of ["Net billed packages", "Sales rows", "Return rows", "Rows missing a measure", "Eligibility now"]) assert.ok(dtext.includes(k), `Exceptions dialog has ${k}`);
+  assert.ok(el.includes("Net billed packages") && el.includes("Activity this month"));
   await page.keyboard.press("Escape");
 });

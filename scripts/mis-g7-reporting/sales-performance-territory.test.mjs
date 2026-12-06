@@ -94,10 +94,16 @@ test("Products: server filters, sort and pagination; one scope; the whole-busine
 
 test("Exceptions: eligibility and activity filters, counts under the filters, aggregate attribution exceptions, complete export", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 }); await ready(page); await go(page, "exceptions");
-  await page.waitForSelector("#salesExcResults tbody tr"); await page.waitForSelector("#salesExcStatus tbody tr");
-  const counts = norm(await page.textContent("#salesExcResults .sx-counts"));
+  await page.waitForSelector("#salesExcResults tbody tr");
+  await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults tbody tr.prd-row"); await page.waitForSelector("#excHead .sx-counts");
+  const counts = norm(await page.textContent("#excHead .sx-counts"));
   assert.match(counts, /EligibilityListed now 2Inactive now 1Activity.*Sales offset by returns 1/);
-  const st = norm(await page.textContent("#salesExcStatus"));
+  await page.click('[data-exc-cat="attribution"]'); await page.waitForSelector('#salesExcResults table[aria-label="Attribution exceptions"] tbody tr');
+  const cov = norm(await page.textContent("#excKpis"));
+  assert.match(cov, /Classified.*33.15%/); assert.match(cov, /Attributed.*100%/);
+  const st = norm(await page.textContent("#salesExcResults table tbody"));
+  assert.match(st, /Customer mapping/); assert.match(st, /KYC classification/);
+  await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults tbody tr.prd-row");
   assert.match(st, /KYC incomplete/); assert.match(st, /Classification missing/); assert.match(st, /Customer not mapped/); assert.doesNotMatch(st, /Classified/, "only unresolved partitions are listed as exceptions");
   { const st0 = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "status").at(-1).args; assert.deepEqual([st0.p_group, st0.p_period], ["status", "mtd"]); }
   await page.click("#salesFilterToggle"); await page.selectOption("#salesExcElig", "CURRENT_ELIGIBLE"); await page.selectOption("#salesExcAct", "NET_RETURNS");
@@ -108,17 +114,17 @@ test("Exceptions: eligibility and activity filters, counts under the filters, ag
   const csv = fs.readFileSync(await dl.path(), "utf8");
   const e = (await calls(page, "ei_sales_exceptions")).filter((c) => c.args.p_limit !== 1).at(-1).args;
   assert.deepEqual([e.p_export, e.p_eligibility, e.p_activity], [true, "CURRENT_ELIGIBLE", "NET_RETURNS"]);
-  assert.match(csv, /COMPLETE FILTERED EXPORT: 3 rows.*filters: Eligibility: Listed now; Activity: Net returns/);
+  assert.match(csv, /COMPLETE FILTERED EXPORT: 3 rows.*filters: .*Check: SKU register; Eligibility: Listed now; Activity: Net returns/);
   await page.click('[data-sx-clear="exc:activity"]');
   await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_exceptions" && c.args.p_limit !== 1).at(-1).args.p_activity === null);
 });
 
 test("Data Health: partial attribution, undefined coverage and unknown residuals are shown as they are; period selector; facility scope note", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 }); await ready(page); await go(page, "health");
-  await page.waitForSelector("#salesAttr .ei-dl");
-  const full = norm(await page.textContent("#salesAttr"));
-  assert.match(full, /Absolute sales classified ?33\.15%/); assert.match(full, /Reconciled exactly \(residual 0\)/);
-  assert.match(full, /eligible product scope.*different scopes/); assert.match(full, /Historical customer attribution is still being completed/);
+  await page.click('[data-hl-view="attribution"]'); await page.waitForSelector("#salesAttr tbody tr");
+  const full = norm(await page.textContent("#hl"));
+  assert.match(full, /Classified ?33\.15%/); assert.match(full, /residual 0 on all 4 measures/);
+  assert.match(full, /different scopes|current valid active KYC/);
   assert.deepEqual([(await last(page, "ei_sales_territory")).p_group, (await last(page, "ei_sales_territory")).p_period, (await last(page, "ei_sales_territory")).p_filters], ["status", "mtd", {}]);
   await page.evaluate(() => {
     const orig = window.__mis.handlers.ei_sales_territory || null;
@@ -128,10 +134,10 @@ test("Data Health: partial attribution, undefined coverage and unknown residuals
     window.__mis.handlers.ei_sales_territory = window.__mis.partial;
   });
   await page.selectOption("#salesAttrPeriod", "ytd");
-  await page.waitForFunction(() => /Undefined/.test(document.querySelector("#salesAttr")?.textContent || ""));
-  const p = norm(await page.textContent("#salesAttr"));
-  assert.match(p, /Sales rows attributed to a customer ?Undefined \(no denominator\)/); assert.match(p, /Absolute sales mapped to a customer ?0%/); assert.match(p, /Source ledgers mapped to a customer ?12\.5%/);
-  assert.match(p, /Customer not mapped.*-₹200\.00/); assert.match(p, /Sales value ?Residual ₹150\.50/); assert.match(p, /Actual packages ?Unknown \(not zero\)/); assert.match(p, /Billed packages ?Reconciled exactly/); assert.match(p, /Absolute sales value ?Residual -₹12\.00/);
+  await page.waitForFunction(() => /Undefined/.test(document.querySelector("#hlKpis")?.textContent || ""));
+  const p = norm(await page.textContent("#hl"));
+  assert.match(p, /Sales rows attributed ?Undefined/); assert.match(p, /Mapped ?0%/); assert.match(p, /Ledgers mapped ?12\.5%/);
+  assert.match(p, /Customer not mapped.*-₹200.00/); assert.match(p, /Sales value: residual ₹150.50/); assert.match(p, /Actual packages: unknown, not zero/); assert.match(p, /Absolute sales value: residual -₹12.00/); assert.match(p, /3 of 4 measures need attention/);
   assert.equal((await last(page, "ei_sales_territory")).p_period, "ytd");
 });
 

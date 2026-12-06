@@ -137,7 +137,7 @@ test("static: no client-side financial aggregation, no new RPC beyond the deploy
   assert.doesNotMatch(model.slice(model.indexOf("Sales Intelligence analytics")), /\.reduce\([^)]*sales_value/, "no financial reduce over sales_value in the analytics rules");
   const intel = js.slice(js.indexOf("Sales Intelligence: rankings"), js.indexOf("// ---- navigation"));
   const disclaimer = "No cause, stock-out, profitability or promotion recommendation is implied.";
-  assert.ok(intel.includes(disclaimer));
+  assert.ok(js.includes(disclaimer), "the Exceptions Basis keeps the no-inference statement");
   assert.doesNotMatch(intel.replace(disclaimer, ""), /promotion recommend|stock-?out|profitab/i, "only the disclaimer names them");
   assert.match(js, /supabase\.rpc\(rpc, args\)/);
 });
@@ -179,44 +179,59 @@ test("Products Growth and Portfolio: complete set not requested until needed; on
   await page.selectOption("#salesPrdPeriod", "ytd");
   await page.waitForFunction(() => (window.__mis.calls.filter((c) => c.name === "ei_sales_territory" && c.args.p_export && c.args.p_period === "ytd").length) === 1);
 });
-test("Exceptions review: four canonical inputs, sequential, thresholds re-derive without a request, deep link focuses the panel", { skip: SK }, async () => {
+const tilesReady = () => document.querySelectorAll("#excTiles [data-exc-cat]").length === 5 && !/…/.test(document.querySelector("#excTiles").textContent);
+test("Exceptions workspace: category tiles over four canonical inputs, thresholds re-derive without a request, Basis states the limits", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
   await page.waitForSelector("#salesSumDash .sd-sum");
   await go(page, "exceptions");
-  await page.waitForFunction(() => document.querySelectorAll("#salesReview .sx-rv-item").length === 4 && document.querySelector('#salesReview [data-rv="attribution"]')?.dataset.state === "finding");
-  const items = await page.$$eval("#salesReview .sx-rv-item", (r) => r.map((x) => [x.dataset.rv, x.dataset.state]));
-  assert.deepEqual(items, [["decline", "finding"], ["returns", "finding"], ["nosales", "finding"], ["attribution", "finding"]]);
+  await page.waitForFunction(tilesReady);
+  assert.deepEqual(await page.$$eval("#excTiles [data-exc-cat]", (r) => r.map((x) => x.dataset.excCat)), ["decline", "returns", "nosales", "attribution", "register"]);
+  assert.equal(await page.$$eval("#excTiles [data-exc-cat]", (r) => r.filter((x) => /for review/.test(x.getAttribute("aria-label"))).length), 4, "four checks have findings");
+  assert.equal(await page.getAttribute("#excTab-decline", "aria-selected"), "true");
   const ex = (await calls(page, "ei_sales_exceptions")).filter((c) => c.args.p_limit === 1);
   assert.deepEqual(ex.map((c) => [c.args.p_eligibility, c.args.p_activity]).sort(), [[null, "NET_RETURNS"], ["CURRENT_ELIGIBLE", "NO_RECORDED_SALES_COVERAGE_UNCERTIFIED"]]);
-  const text = norm(await page.textContent("#salesReview"));
-  assert.match(text, /Threshold: Decline of at least 20% against a positive matched year-ago baseline and a signed decrease of at least INR 10,000/);
-  assert.match(text, /not zero|not treated as zero/); assert.match(text, /does not show zero demand/);
-  assert.match(text, /Review priority: Higher/);
-  assert.match(norm(await page.textContent("#salesReviewHead")), /not server alerts and not persisted notifications.*initial analytical defaults, not approved business targets/);
+  assert.equal((await calls(page, "ei_sales_exceptions")).filter((c) => c.args.p_limit > 1).length, 0, "the SKU register is only requested when a SKU category is opened");
+  assert.ok(await page.$("#salesExcResults tbody tr.prd-row"), "the decline register lists every matching product");
+  
+  assert.match(await page.getAttribute("#excTab-decline", "aria-label"), /^Material decline, \d+ products, for review$/);
   const before = (await calls(page, "ei_sales_territory")).length;
-  const countBefore = norm(await page.textContent('#salesReview [data-rv="decline"] .sx-rv-count'));
+  const count = norm(await page.textContent("#excKpis .sd-stat-v"));
+  await page.click('[data-exc-panel="settings"]');
+  assert.match(norm(await page.textContent("#eiRecOverlay")), /initial analytical defaults, not approved business targets/);
   await page.fill("#salesRvPct", "99"); await page.press("#salesRvPct", "Tab");
-  await page.waitForFunction((c) => document.querySelector('#salesReview [data-rv="decline"] .sx-rv-count')?.textContent.trim() !== c, countBefore);
+  await page.waitForFunction((c) => document.querySelector("#excKpis .sd-stat-v")?.textContent.trim() !== c, count);
   assert.equal((await calls(page, "ei_sales_territory")).length, before, "threshold change is client-only");
-  assert.deepEqual(await page.$$eval("#salesReview a.ei-text-link", (r) => r.map((a) => a.getAttribute("href"))), ["#sales/exceptions?review=decline", "#sales/exceptions?activity=NET_RETURNS", "#sales/exceptions?eligibility=CURRENT_ELIGIBLE&activity=NO_RECORDED_SALES_COVERAGE_UNCERTIFIED", "#sales/health/attribution"]);
+  await page.fill("#salesRvPct", "500"); await page.press("#salesRvPct", "Tab");
+  assert.match(norm(await page.textContent("#excSetNote")), /percentage from 1 to 100/);
+  await page.click("[data-exc-reset]"); await page.click("#eiRecOverlay [data-rec-close]");
+  await page.click('[data-exc-panel="basis"]');
+  const basis = norm(await page.textContent("#eiRecOverlay"));
+  assert.match(basis, /never added together/); assert.match(basis, /not a verified zero/); assert.match(basis, /No cause, stock-out, profitability or promotion recommendation is implied/);
 });
-test("Exceptions review: a failed input is unavailable with retry, never an all-clear; the existing exceptions list is not blocked", { skip: SK }, async () => {
+test("Exceptions workspace: a failed input is unavailable with retry, never an all-clear; the other checks stay independent", { skip: SK }, async () => {
   // Installed before the first request so the Summary headline cannot cache a healthy answer for the same scope that the Exceptions view then reuses.
   const { page } = await open({ width: 1280, init: () => { const h = (window.__mis.handlers = window.__mis.handlers || {}); h.ei_sales_exceptions = (a) => (a.p_limit === 1 ? { data: null, error: { code: "57014", message: "timeout" } } : { data: { anchor: "2026-11-24", start_date: "2026-11-01", total: 0, limit: 50, offset: 0, has_more: false, export_scope: "CURRENT_PAGE", eligibility_counts: {}, activity_counts: {}, rows: [] }, error: null }); } });
   await go(page, "exceptions");
-  await page.waitForFunction(() => document.querySelector('#salesReview [data-rv="returns"]')?.dataset.state === "unavailable");
-  assert.equal(await page.getAttribute('#salesReview [data-rv="nosales"]', "data-state"), "unavailable");
-  assert.ok(await page.$('#salesReview [data-rv="returns"] [data-sales-retry="rvret"]'));
-  assert.match(norm(await page.textContent("#salesReview .sx-rv-sum")), /2 unavailable/);
-  assert.equal(await page.getAttribute('#salesReview [data-rv="decline"]', "data-state"), "finding", "other checks are independent");
+  await page.waitForFunction(() => /unavailable/.test(document.querySelector("#excTab-returns")?.getAttribute("aria-label") || ""));
+  assert.match(await page.getAttribute("#excTab-nosales", "aria-label"), /unavailable/);
+  assert.ok(await page.$('#excKpis [data-sales-retry="rvret"]'));
+  assert.match(norm(await page.textContent("#excKpis .exc-head")), /2 checks unavailable, so no all-clear is implied/);
+  assert.match(await page.getAttribute("#excTab-decline", "aria-label"), /for review/, "other checks are independent");
 });
-test("Deep links: a returns link sets the Exceptions filter, and Overview/Alerts link into Sales views", { skip: SK }, async () => {
+test("Deep links: returns, no-sales and register links open their Exceptions category; Overview/Alerts link into Sales views", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
   await page.waitForSelector("#salesSumDash .sd-sum");
   await page.evaluate(() => { location.hash = "#sales/exceptions?activity=NET_RETURNS"; });
   await page.waitForSelector("#salesExcResults");
   await page.waitForFunction(() => (window.__mis.calls.filter((c) => c.name === "ei_sales_exceptions" && c.args.p_activity === "NET_RETURNS" && c.args.p_limit > 1).length) >= 1);
-  assert.match(norm(await page.textContent("#salesScope")), /NET_RETURNS|Net returns|Activity/i);
+  assert.equal(await page.getAttribute("#excTab-returns", "aria-selected"), "true");
+  await page.evaluate(() => { location.hash = "#sales/exceptions?eligibility=CURRENT_ELIGIBLE&activity=NO_RECORDED_SALES_COVERAGE_UNCERTIFIED"; });
+  await page.waitForFunction(() => document.querySelector("#excTab-nosales")?.getAttribute("aria-selected") === "true");
+  await page.evaluate(() => { location.hash = "#sales/exceptions?review=attribution"; });
+  await page.waitForFunction(() => document.querySelector("#excTab-attribution")?.getAttribute("aria-selected") === "true");
+  await page.evaluate(() => { location.hash = "#sales/exceptions?eligibility=INACTIVE_CURRENT_MASTER&activity=MISSING_MEASURES"; });
+  await page.waitForFunction(() => document.querySelector("#excTab-register")?.getAttribute("aria-selected") === "true");
+  assert.match(norm(await page.textContent("#salesScope")), /Eligibility: Inactive now.*Activity: Missing measures/);
   await page.evaluate(() => { location.hash = "#sales/summary?lb=category&metric=delta_ya&period=ytd"; }); // the retired Rankings deep link still opens Summary and sets nothing
   await page.waitForSelector("#salesSumDash .sd-sum"); assert.equal(await page.inputValue("#salesSumPDim"), "product"); assert.equal(await page.inputValue("#salesSumPeriod"), "mtd");
 });
@@ -286,7 +301,7 @@ test("Management Alerts: a Sales timeout does not block the existing catalogue a
   assert.equal(rows, 4);
 });
 
-test("layout: no horizontal overflow at 320 and 1440 on Rankings, Product analysis, Review indicators and the Alerts section", { skip: SK }, async () => {
+test("layout: no horizontal overflow at 320 and 1440 on Rankings, Product analysis, the Exceptions workspace and the Alerts section", { skip: SK }, async () => {
   for (const width of [320, 1440]) {
     const { page } = await open({ width, height: 900 });
     await page.waitForSelector("#salesSumDash .sd-sum");
@@ -297,7 +312,7 @@ test("layout: no horizontal overflow at 320 and 1440 on Rankings, Product analys
     assert.ok(await page.$eval("#eiRecOverlay .ei-rec-dialog", (e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), `insights dialog fits @${width}`);
     await page.click("#eiRecOverlay [data-rec-close]");
     assert.ok((await over()) <= 0, `products portfolio @${width}`);
-    await go(page, "exceptions"); await page.waitForFunction(() => document.querySelectorAll("#salesReview .sx-rv-item").length === 4 && !document.querySelector("#salesReview [data-state='loading']"));
+    await go(page, "exceptions"); await page.waitForFunction(tilesReady);
     assert.ok((await over()) <= 0, `review @${width}`);
     const a = await open({ width, height: 900, lens: "alerts" });
     await a.page.waitForSelector("#alertsSales .sx-rv-item"); await a.page.waitForFunction(() => !document.querySelector("#alertsSales [data-state='loading']"));

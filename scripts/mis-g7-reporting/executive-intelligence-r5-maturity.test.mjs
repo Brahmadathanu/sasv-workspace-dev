@@ -37,7 +37,7 @@ test("static: no paginator remnants, one pagination-free list path, cache keys a
   const html = read("public/shared/executive-mis-dashboard.html"), js = read("public/shared/js/executive-mis-dashboard.js");
   assert.doesNotMatch(js, /Previous page|Next page|data-sales-page|goListPage|listPaginationHtml|renderListPagination|pagerHtml|PrevPage|NextPage|Showing \$\{(?!formatIntegerIN\(cs\.series\.length\))/); // the History comparison-chart note ("Showing n of m loaded groups") is not a list pager
   assert.doesNotMatch(js, /Page \$\{formatIntegerIN\(page\)\}/);
-  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-shell-10/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=17/);
+  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-shell-12/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=18/);
   const css = html.slice(html.indexOf("EI-R5 maturity"));
   assert.ok(css.length > 2500); assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
 });
@@ -96,7 +96,7 @@ test("infinite scroll: reset on filter/search ignores a slow stale chunk; failed
 
 test("infinite scroll (Sales History/Exceptions): append, accurate loaded-rows export scope, rapid sort/filter reset, lens switch stops loading", { skip: SK }, async () => {
   const { page, context } = await open({ width: 1280, lens: "sales" }); await page.waitForSelector("#salesSumDash .sd-sum");
-  await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
+  await salesView(page, "exceptions"); await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   assert.equal(await page.$$eval("[data-sales-page], .ei-pager", (e) => e.length), 0);
   await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   await histGroup(page, "product"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
@@ -118,7 +118,7 @@ test("record cards (phone): compact cards replace tables for every record list; 
   const LENS = [["inventory", ".inventory-table-wrap", null, "Item 1"], ["finished-goods", ".fg-table-wrap", null, "SKU 1"], ["sales", "#prdReg", "products", "Item 1"], ["sales", "#salesExcResults", "exceptions", "Alpha"], ["alerts", ".ei-alerts", null, "FG transfer groups"]];
   for (const [lens, wrap, view, title] of LENS) for (const w of [320, 390, 520]) {
     const { page, context } = await open({ width: w, height: 800, lens });
-    await page.waitForSelector(".ei-lens, .inventory-table, .fg-table"); if (view) await salesView(page, view);
+    await page.waitForSelector(".ei-lens, .inventory-table, .fg-table"); if (view) await salesView(page, view); if (view === "exceptions") await page.click('[data-exc-cat="register"]');
     await page.waitForSelector(`${wrap} .ei-rc`);
     assert.equal(await page.$$eval(`${wrap} table:not(.ei-grid)`, (t) => t.length), 0, `${lens}/${view}@${w}: the table is replaced, not duplicated`);
     const h = await page.$$eval(`${wrap} .ei-rc-btn`, (b) => b.map((x) => x.getBoundingClientRect().height)); assert.ok(Math.max(...h) <= 130, `${lens}/${view}@${w}: compact card height ${Math.max(...h)}`);
