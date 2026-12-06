@@ -1,0 +1,184 @@
+{
+  "checkpoint_ist": "2026-12-06 21:07",
+  "repo_start": "6d7d4ec79062e9723f6f4c6ed8b1731680ef8c4c",
+  "milestones_accepted": 8,
+  "milestones_total": 14,
+  "identity_rollup": {
+    "names": 1145,
+    "material": 432,
+    "fg": 73118,
+    "remaining": 1624,
+    "historicalFG": 1382,
+    "demandGateExcluded": 20332,
+    "demand_residual": 954,
+    "non_demand_residual": 670
+  },
+  "uom": {
+    "initial_raw": 85,
+    "initial_stock_relevant": 83,
+    "stock_relevant_after_arishtam_replay": 73,
+    "no_stock_effect": 2
+  },
+  "replay": {
+    "material_lines": 214,
+    "arishtam_box_lines": 10,
+    "derivation_receipts_at_checkpoint": 2879,
+    "rms_matched_returns": 4
+  },
+  "warehouse": [
+    {
+      "status": "EXACT_VOUCHER_AND_QUANTITY_MULTISET",
+      "receipt_lines": "227",
+      "clusters": 224,
+      "earliest_invoice_offset": 0,
+      "latest_invoice_offset": 30
+    },
+    {
+      "status": "GROUP_TOTAL_ONLY",
+      "receipt_lines": "8",
+      "clusters": 4,
+      "earliest_invoice_offset": 3,
+      "latest_invoice_offset": 3
+    },
+    {
+      "status": "QUANTITY_MISMATCH",
+      "receipt_lines": "3",
+      "clusters": 3,
+      "earliest_invoice_offset": 30,
+      "latest_invoice_offset": 30
+    },
+    {
+      "status": "UNLINKED",
+      "receipt_lines": "50",
+      "clusters": 49,
+      "earliest_invoice_offset": null,
+      "latest_invoice_offset": null
+    }
+  ],
+  "source_artifact": {
+    "job_id": "adb97eb7-2002-4714-922b-b63481f8f68b",
+    "bucket": "tally-raw",
+    "object_path": "raw/inventory-approval-b/SASV_2024_2025/2024-04-01/rm-stock-evidence_20240401_20240401.xml.gz",
+    "size_bytes": 28311
+  },
+  "migration_parity": {
+    "git": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "db": [
+      {
+        "v": "20261206151235",
+        "name": "inv_movement_fg_voucher_evidence_approval_b",
+        "exact": true
+      },
+      {
+        "v": "20261206151310",
+        "name": "inv_consumption_scope_specific_uom_approval_b",
+        "exact": true
+      },
+      {
+        "v": "20261206152317",
+        "name": "inv_movement_bom_supported_powder_aliases_approval_b",
+        "exact": true
+      },
+      {
+        "v": "20261206152552",
+        "name": "inv_movement_fg_stall_transfer_evidence_approval_b",
+        "exact": true
+      },
+      {
+        "v": "20261206152833",
+        "name": "inv_consumption_scope_specific_identity_approval_b",
+        "exact": true
+      },
+      {
+        "v": "20261206152925",
+        "name": "inv_movement_additional_bom_powder_aliases_approval_b",
+        "exact": true
+      },
+      {
+        "v": "20261206153054",
+        "name": "inv_movement_verified_arishtam_box_approval_b",
+        "exact": true
+      },
+      {
+        "v": "20261206153535",
+        "name": "inv_movement_historical_sale_fg_evidence_approval_b",
+        "exact": true
+      },
+      {
+        "v": "20261206161146",
+        "name": "inv_movement_rms_issue_reference_returns_approval_b",
+        "exact": true
+      }
+    ]
+  },
+  "operational_run_key": "redo-retro45-20261205",
+  "published_authoritative_rates": 0,
+  "final_trial": {
+    "checked_at": "2026-12-06 21:40:17.303285",
+    "queue": {
+      "n": 37,
+      "done": 37,
+      "max_attempts": 2,
+      "last_finish": "2026-12-06T15:49:56+00:00"
+    },
+    "success_dates": 37,
+    "same_hash": 37,
+    "changed_source": 0,
+    "parsed_changed": 0,
+    "stored_changed": 0,
+    "moved_vouchers": 0,
+    "total_success": 1025,
+    "baseline_coverage": 978,
+    "duplicates": 0,
+    "cron": [
+      [
+        51,
+        true
+      ],
+      [
+        72,
+        true
+      ],
+      [
+        70,
+        false
+      ],
+      [
+        71,
+        true
+      ]
+    ],
+    "recovered": [
+      [
+        "2026-10-22",
+        "ReadTimeout"
+      ],
+      [
+        "2026-10-27",
+        "ReadTimeout"
+      ]
+    ]
+  },
+  "final_trial_repeat": {
+    "decision": "ALREADY_SUCCEEDED",
+    "dates": 37
+  },
+  "final_correction_receipt": {
+    "derivation_receipts": 2883,
+    "source_drift": 0,
+    "mapped_class_open": 565,
+    "mapped_uom_stock_open": 73,
+    "repeat_older": 0,
+    "repeat_current": 0
+  }
+}

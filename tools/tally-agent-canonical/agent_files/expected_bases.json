@@ -1,0 +1,4 @@
+{
+ "scripts/fetch_xml_worker.py": "10da66280269d2f3dab73c9abfd15033ea3acf7fb82bd80e319ac4e0e8d68ae2",
+ "scripts/tally_source_validate.py": "18b7c811b82948a9840cb4064be6d73ef8362790b099e62aefea416b67a6849e"
+}
