@@ -129,29 +129,11 @@ for (const engine of ["chromium", "webkit"]) {
             if (lens === "history") {
               await selectLens("sales");
               await salesView(page, "history");
-              const lc = page.locator(".ei-lc");
-              await lc.waitFor();
-              await page.waitForSelector(".ei-lc .lc-svg");
-              await lcFits(lc);
-              assert.match(await lc.locator(".ei-asof").innerText(), /To 24 Dec 2026/);
-              assert.equal(await lc.locator("svg [role=img]").count(), 12, "ten valued months plus two gaps");
-              assert.equal(await lc.locator(".lc-gap").count(), 2, "unavailable and missing months are marked gaps");
-              assert.equal(await lc.locator(".lc-pt-part").count(), 1, "the anchor month is a hollow partial point");
-              assert.equal(await lc.locator(".lc-tick").count() >= 3, true, "labelled monetary axis");
-              assert.equal(await lc.locator("path, linearGradient").count(), 0, "no area fill");
-              const labels = await lc.locator(".lc-xl").count();
-              if (width <= 430) assert.ok(labels < 12, "dense axes show fewer labels");
-              // R8 shell: at 1440 the lens content sits beside the 232px primary rail, so the Overview card can be narrower than before; the label rule
-              // (36px per label) is asserted against the chart actually drawn, not against the viewport.
-              const plotW = await lc.locator("svg").first().evaluate((e) => e.getBoundingClientRect().width);
-              if (width === 1440 && plotW >= 12 * 40) assert.equal(labels, 12, "wide charts show each month");
-              else if (width === 1440) assert.ok(labels >= 6 && labels <= 12, `narrower card shows thinned labels (${labels} at ${Math.round(plotW)}px)`);
-              await capture(lc, lens);
-              await lc.locator("summary").click();
-              const values = lc.locator(".ei-trend-values li");
-              assert.equal(await values.count(), 12);
-              assert.match(await values.first().innerText(), /1,29,87,654\.32/);
-              await lcFits(lc);
+              await page.waitForSelector(".hx-ledger tbody tr, .ei-rc-list .ei-rc");
+              const led = await page.evaluate(() => ({ rows: document.querySelectorAll(".hx-ledger tbody tr, .ei-rc-list .ei-rc").length, bars: document.querySelectorAll(".hx-ledger .hx-bar i").length, partial: document.querySelectorAll(".hx-ledger .hx-bar i.part").length, svg: document.querySelectorAll("#salesHistResults .lc-svg, #salesHistResults .ei-chart").length, over: document.documentElement.scrollWidth > innerWidth, tabs: document.querySelectorAll(".hx-tabs [role=tab]").length, kpis: document.querySelectorAll(".hx-kpis .hx-st").length }));
+              assert.equal(led.rows, 12, "ten valued months, a gap and the partial month are all rows");
+              assert.equal(led.svg, 0, "no repeated trend chart on All sales"); assert.equal(led.over, false, "no horizontal page overflow"); assert.equal(led.tabs, 4); assert.equal(led.kpis, 4);
+              if (width > 640) { assert.equal(led.bars, 10, "a magnitude bar per valued month (the two gaps have none)"); assert.equal(led.partial, 1, "the anchor month's bar is hollow"); }
               continue;
             }
             const chart = page.locator(".ei-trend");

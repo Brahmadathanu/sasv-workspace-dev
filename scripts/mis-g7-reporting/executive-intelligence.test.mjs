@@ -9,7 +9,7 @@ import {
   sanitizeInventoryFilter, INVENTORY_CANONICAL_FILTERS, barSeries, financeBars, pipelineBars, overviewNarrative, alertsViewModel,
   analyzeSalesSummary, shouldResetPage, inventoryCoverage, classifyApiError, salesAccessFromResponse, pivotMonthGrid, csvCell, buildPageCsv, HISTORY_GROUPS, isMonthGrouping,
 } from "../../public/shared/js/executive-intelligence-model.js";
-import { launchBrowser, openDashboard, startServer, calls, WIDTHS, salesView } from "../mis-c1/mis-harness.mjs";
+import { launchBrowser, openDashboard, startServer, calls, WIDTHS, salesView, histView, histGroup } from "../mis-c1/mis-harness.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8").replace(/\r\n/g, "\n");
@@ -532,10 +532,10 @@ test("Sales filters: dynamic region/godown from the master, godown follows regio
   assert.deepEqual(await page.$$eval("#salesGodown option", (o) => o.map((x) => x.textContent)), ["All godowns", "Kozhikode", "Chennai"]);
   assert.equal(await page.getAttribute("#salesAnchor", "min"), "2024-01-01"); assert.equal(await page.getAttribute("#salesAnchor", "max"), "2026-11-24");
   await fopen(page); await page.selectOption("#salesRegion", "2"); assert.deepEqual(await page.$$eval("#salesGodown option", (o) => o.map((x) => x.textContent)), ["All godowns", "Chennai"], "godown options follow the region");
-  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").length === 3);
+  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").length === 2); // Summary no longer requests history: the History view, then the filter change
   assert.equal((await lastArgs(page, "ei_sales_history")).p_region, 2);
   await fopen(page); await page.selectOption("#salesGodown", "20"); await fopen(page); await page.check("#salesActive");
-  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").length === 5);
+  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").length === 4);
   { const h4 = await lastArgs(page, "ei_sales_history"); assert.deepEqual([h4.p_region, h4.p_godown, h4.p_active_only], [2, 20, true]); }
   await page.fill("#salesAnchor", "2027-01-01");
   assert.match(await text(page, ".ei-filter-note"), /outside the mapped range/); assert.equal((await lastArgs(page, "ei_sales_history")).p_anchor, null, "an out-of-range anchor is never sent");
@@ -555,14 +555,16 @@ test("Sales History: bounded grouped pages, stable paging, search, top/bottom, a
   const { page } = await salesOpen(); await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
   assert.deepEqual(await lastArgs(page, "ei_sales_history"), { p_anchor: null, p_region: null, p_godown: null, p_months: 12, p_group: "month", p_product: null, p_sku: null, p_active_only: false, p_search: null, p_sort: "value_desc", p_limit: 50, p_offset: 0, ...H0 });
   assert.equal(await page.$$eval("#salesGroupX", (e) => e.length), 0);
-  assert.equal(await page.$$eval("#salesHistDim option", (o) => o.length), 7, "grouping is its own control (7 dimensions); the by-month variants are a layout");
-  assert.match(await text(page, "#salesHistResults .ei-asof-row"), /Closed months from the shared monthly aggregate/); assert.doesNotMatch(await text(page, "#salesScope"), /Not certified/);
+  assert.equal(await page.$("#salesHistDim"), null, "Group by exists only on the grouped views"); assert.equal(await page.$$eval(".hx-tabs [role=tab]", (t) => t.length), 4, "four named views");
+  await page.click("[data-hist-basis]"); await page.waitForSelector("#eiRecOverlay:not([hidden])"); assert.match(await text(page, "#eiRecHost"), /Closed months come from the shared monthly aggregate/); await page.keyboard.press("Escape"); assert.doesNotMatch(await text(page, "#salesScope"), /Not certified/);
   const rows = await page.$$eval("#salesHistResults tbody tr", (r) => r.map((x) => [...x.children].map((c) => c.textContent.trim())));
-  assert.equal(rows[1][2].startsWith("Unavailable"), true, "NULL certified value is Unavailable"); assert.match(rows[1][2], /2 ambiguous source groups/); assert.equal(rows[1][6], "₹999.00", "source reported amount shown separately");
-  assert.equal(rows[0][2], "₹1,000.00"); assert.equal(rows[1][8], "Not available");
-  assert.match(await page.textContent('#salesHistResults th:nth-child(7)'), /Source-reported amount/);
+  // All sales is the monthly ledger, newest first: Month (with tags), Sales value, vs previous month, billed packages, ASP, coverage.
+  assert.match(rows[0][0], /^Nov 2026/); assert.match(rows[0][0], /To 24 Nov 2026/); assert.match(rows[0][2], /Partial month, not compared/, "the partial month is never compared");
+  assert.match(rows[6][0], /^May 2026/); assert.match(rows[6][0], /Unavailable/); assert.equal(rows[6][1].startsWith("Unavailable"), true, "NULL certified value is Unavailable"); assert.match(rows[6][1], /2 ambiguous source groups/); assert.match(rows[6][1], /Source-reported/, "source reported amount shown separately");
+  assert.match(rows[8][0], /^Mar 2026/); assert.match(rows[8][0], /No observations/, "a month the server did not return is a gap, not zero"); assert.match(rows[8][1], /No sales recorded/);
+  assert.match(rows[1][2], /%/, "an adjacent complete month pair carries a change");
   assert.equal(await page.$$eval("#salesHistResults tbody tr", (r) => r.length), 12, "all twelve months in one bounded page");
-  await page.selectOption("#salesHistDim", "product"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
+  await histGroup(page, "product"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
   await page.$eval("#salesView", (e) => { e.scrollTop = e.scrollHeight; }); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
   assert.equal((await lastArgs(page, "ei_sales_history")).p_offset, 50);
   await setSort(page, "value_asc"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_sort === "value_asc");
@@ -572,17 +574,17 @@ test("Sales History: bounded grouped pages, stable paging, search, top/bottom, a
   await page.fill("#salesHistSearch", ""); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_search === null);
   await page.selectOption("#salesHistMonths", "6"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_months === 6);
   // product drill-down narrows to that product's SKUs and is shown as a filter
-  await page.selectOption("#salesHistDim", "product"); await page.waitForSelector('[data-hist-drill]');
-  await page.click('[data-hist-drill]'); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_group === "sku");
-  assert.equal((await lastArgs(page, "ei_sales_history")).p_product, 100); assert.match(await text(page, "#salesScope"), /Product #100/);
+  await histGroup(page, "product"); await page.waitForSelector("#salesHistResults tbody tr.sx-row");
+  await page.click("#salesHistResults tbody tr.sx-row"); await page.waitForSelector("#eiRecOverlay [data-hist-drill]"); await page.click("#eiRecOverlay [data-hist-drill]"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_group === "sku");
+  assert.equal((await lastArgs(page, "ei_sales_history")).p_product, 100); assert.match(await text(page, "#salesScope"), /Product: Item 1/);
   await page.click('[data-sx-clear="item"]'); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_product === null);
   // month grid: only returned cells; a dash is "not returned", never zero
-  await page.selectOption("#salesHistDim", "sku"); await page.selectOption("#salesHistLayout", "grid"); await page.waitForSelector(".ei-grid");
+  await histGroup(page, "sku"); await histView(page, "grid"); await page.waitForSelector(".ei-grid");
   assert.equal((await lastArgs(page, "ei_sales_history")).p_group, "sku_month", "grouping SKU with the grid layout asks the server for sku_month");
   const grid = await page.$$eval(".ei-grid tbody tr", (r) => r.map((x) => [...x.children].map((c) => c.textContent.trim())));
-  assert.deepEqual(await page.$$eval(".ei-grid th", (h) => h.map((x) => x.textContent)), ["Name", "2026-09", "2026-10"]);
+  assert.deepEqual(await page.$$eval(".ei-grid th", (h) => h.map((x) => x.textContent)), ["Name", "Sep ’26", "Oct ’26"]);
   assert.ok(grid.every((r) => r.slice(1).every((c) => c !== "0" && !/^₹0\.00/.test(c))), "no zero cell is ever invented");
-  assert.match(await text(page, "#salesHistResults"), /A dash means the cell was not returned, not zero/);
+  assert.match(await text(page, "#salesHistResults .hx-legend"), /not returned for this page/);
   assert.equal(await page.$$eval(".ei-grid .ei-reported", (e) => e.length) >= 0, true);
   await page.context().close();
 });
@@ -592,7 +594,7 @@ test("Sales History export: complete filtered set from one request, scope stated
     { dimension_id: "1", dimension_name: '=HYPERLINK("http://evil","x")', month: null, sales_value: 10, source_reported_amount: 10, actual_packages: 1, billed_packages: 1, asp_actual_package: 10, asp_billed_package: 10, coverage: "OBSERVED_NOT_CERTIFIED", ambiguous_amount_groups: 0 },
     { dimension_id: "2", dimension_name: "+cmd|' /C calc'!A0, \"quoted\"", month: null, sales_value: null, source_reported_amount: 5, actual_packages: null, billed_packages: 1, asp_actual_package: null, asp_billed_package: null, coverage: "MISSING_OR_AMBIGUOUS_MEASURES", ambiguous_amount_groups: 1 }] }, error: null }); });
   await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
-  assert.match(await text(page, "#salesHistResults .sx-scope-total"), /Scope total ₹10\.00.*4 source groups.*1 with ambiguous amounts.*Source-reported ₹15\.00/);
+  { const k = await text(page, "#salesHistResults .hx-kpis"); assert.match(k, /₹10[.]00/); assert.match(k, /Scope total, not this page/); assert.match(k, /1 ambiguous/); assert.match(decodeURIComponent(await page.getAttribute("#salesHistResults .hx-kpis [data-kpi-info]", "data-kpi-info")), /Source-reported amount for the scope: ₹15[.]00/); }
   assert.match(await page.getAttribute("#salesExportBtn", "aria-label"), /Export all matching rows as CSV/); assert.doesNotMatch(await text(page, "#salesView"), /entire dataset/i);
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click("[data-sales-export]")]);
   assert.match(dl.suggestedFilename(), /^executive-intelligence-history-complete\.csv$/);
@@ -666,7 +668,7 @@ test("a sales view left mid-request cannot repaint another view, and a filter ch
   await page.evaluate(() => window.__mis.slow[0].resolve({ data: { anchor: "2026-11-24", start_date: "2025-12-01", total: 1, rows: [{ dimension_id: "O", dimension_name: "OLDER-STALE", sales_value: 1, source_reported_amount: 1, coverage: "OBSERVED_NOT_CERTIFIED" }] }, error: null }));
   await page.waitForTimeout(150); assert.doesNotMatch(await text(page, "#salesHistResults"), /OLDER-STALE/);
   await page.evaluate(() => { window.__mis.handlers.ei_sales_history = () => (window.__mis.late = window.__mis.defer()).promise; });
-  await page.selectOption("#salesHistDim", "product"); await page.waitForFunction(() => !!window.__mis.late);
+  await histGroup(page, "product"); await page.waitForFunction(() => !!window.__mis.late);
   await page.click('[data-tab="finance"]'); await page.waitForSelector(".finance-table");
   await page.evaluate(() => window.__mis.late.resolve({ data: { anchor: "x", rows: [{ dimension_name: "LATE-LEAK" }], total: 1 }, error: null })); await page.waitForTimeout(150);
   assert.doesNotMatch(await text(page, "#tabPanel"), /LATE-LEAK/); await page.context().close();
@@ -676,7 +678,7 @@ test("Sales-only entry: capability discovered via ei_capabilities, only the Sale
   const { page, consoleErrors } = await open({ lens: "finance", permission: "sales-only", noWait: true });
   await page.waitForSelector("#salesTabs", { state: "attached" }); await page.waitForSelector("#salesSumDash .sd-sum");
   const names = [...new Set((await calls(page)).map((c) => c.name))].sort();
-  assert.deepEqual(names, ["ei_capabilities", "ei_sales_comparison", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_territory"], "no summary, pipeline, inventory, finance or legacy sales request");
+  assert.deepEqual(names, ["ei_capabilities", "ei_sales_comparison", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_territory"], "no summary, pipeline, inventory, finance or legacy sales request");
   assert.equal(await page.evaluate(() => document.body.classList.contains("ei-sales-only")), true);
   assert.equal(await page.$eval("#lensRail", (e) => getComputedStyle(e).display), "none"); assert.deepEqual(await page.$$eval("#lensSheetList [role=option]", (o) => o.map((x) => x.dataset.lens)), ["sales"]);
   assert.deepEqual(await page.$$eval("[data-sales-view]", (b) => b.map((x) => x.dataset.salesView)), ["summary", "products", "history", "territory", "exceptions", "health"], "Month to date (now Products) runs on the ei_* contracts for both authorised roles");

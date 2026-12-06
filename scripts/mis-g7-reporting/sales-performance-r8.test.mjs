@@ -9,7 +9,7 @@ import {
   HISTORY_GROUPS, HISTORY_DIMENSIONS, TERRITORY_DIMENSIONS, HISTORY_LAYOUTS, layoutsFor, normalizeLayout, historyGroupArg,
   niceScale, formatAxisINR, lineChartModel, monthlyTrend, csvCell,
 } from "../../public/shared/js/executive-intelligence-model.js";
-import { launchBrowser, openDashboard, startServer, calls } from "../mis-c1/mis-harness.mjs";
+import { launchBrowser, openDashboard, startServer, calls, histView, histGroup } from "../mis-c1/mis-harness.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8").replace(/\r\n/g, "\n");
@@ -314,29 +314,46 @@ test("Products: Company totals keep every measure, the register keeps every colu
   assert.ok(await page.$("#salesExportBtn"), "export beside search");
 });
 
-test("History: line chart is clipped, pixel-sized, labelled, has no area fill and states gaps and the partial month", { skip: SK }, async () => {
+test("History: All sales is a monthly ledger (no repeated chart): every month a row with status, magnitude bar and valid change; rows open a dialog", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
   await ready(page); await setMonths(page, [9.1e6, 10.2e6, 9.8e6, 11.4e6, 12.9e6, null, 13.7e6, 12.1e6, 11.8e6, 13.3e6, 13.26e6, 11.3e6]);
-  await go(page, "history"); await page.waitForSelector(".lc-svg");
-  const m = await page.evaluate(() => {
-    const plot = document.querySelector(".ei-lc-plot"), svg = plot.querySelector("svg"), pr = plot.getBoundingClientRect(), sr = svg.getBoundingClientRect();
-    const inside = [...svg.querySelectorAll("circle,text,line")].every((e) => { const r = e.getBoundingClientRect(); return r.left >= sr.left - 0.5 && r.right <= sr.right + 0.5 && r.top >= sr.top - 0.5 && r.bottom <= sr.bottom + 0.5; });
-    return {
-      attrW: Number(svg.getAttribute("width")), plotW: Math.round(pr.width), vb: svg.getAttribute("viewBox"), inside, ticks: [...svg.querySelectorAll(".lc-tick")].map((t) => t.textContent),
-      fontPx: parseFloat(getComputedStyle(svg.querySelector(".lc-tick")).fontSize), area: svg.querySelectorAll("path, .ei-line-area, linearGradient").length,
-      gaps: svg.querySelectorAll(".lc-gap").length, partial: svg.querySelectorAll(".lc-pt-part").length, pts: svg.querySelectorAll(".lc-pt").length, overflowFig: document.querySelector(".ei-lc").scrollWidth <= document.querySelector(".ei-lc").clientWidth,
-      legend: document.querySelector(".ei-lc-legend").textContent, axis: document.querySelector(".ei-lc-axis").textContent, stats: [...document.querySelectorAll(".ei-lc-stats li")].map((x) => x.textContent.replace(/\s+/g, " ")), values: document.querySelectorAll(".ei-trend-values li").length,
-      docOverflow: document.documentElement.scrollWidth > innerWidth,
-    };
-  });
-  assert.equal(m.attrW, m.plotW); assert.equal(m.vb, `0 0 ${m.plotW} ${m.vb.split(" ")[3]}`, "the viewBox is the pixel size: nothing scales");
-  assert.equal(m.inside, true); assert.equal(m.fontPx, 12, "stable typography: 12px, the module minimum, at every width"); assert.equal(m.area, 0, "no area fill"); assert.ok(m.ticks.length >= 3 && m.ticks.every((t) => /^₹/.test(t)), "labelled monetary axis");
-  assert.equal(m.gaps, 1, "the unavailable month is a marked gap, never zero"); assert.equal(m.partial, 1, "the anchor month is a hollow partial point"); assert.equal(m.pts, 11, "ten complete months plus the partial month");
-  assert.match(m.legend, /Partial month/); assert.match(m.legend, /never zero/); assert.match(m.axis, /1 month\(s\) without a value/); assert.match(m.axis, /The value axis starts at ₹/, "non-zero baseline is disclosed");
-  assert.equal(m.values, 12, "text equivalent lists every month"); assert.ok(m.stats.some((s) => /Peak/.test(s)) && m.stats.some((s) => /Lowest/.test(s)) && m.stats.some((s) => /Latest/.test(s)));
-  assert.equal(m.overflowFig, true); assert.equal(m.docOverflow, false);
+  await go(page, "history"); await page.waitForSelector(".hx-ledger tbody tr");
+  const m = await page.evaluate(() => ({
+    rows: document.querySelectorAll(".hx-ledger tbody tr").length, bars: document.querySelectorAll(".hx-ledger .hx-bar i").length, partial: document.querySelectorAll(".hx-ledger .hx-bar i.part").length,
+    hi: document.querySelectorAll(".hx-ledger .hx-tag-hi").length, gaps: document.querySelectorAll(".hx-ledger .hx-tag-gap").length, svg: document.querySelectorAll("#salesHistResults .lc-svg, #salesHistResults .ei-chart").length,
+    btns: document.querySelectorAll(".hx-ledger tbody button").length, kpis: document.querySelectorAll(".hx-kpis .hx-st").length, docOverflow: document.documentElement.scrollWidth > innerWidth,
+    first: document.querySelector(".hx-ledger tbody tr").textContent.replace(/ +/g, " "), tabs: [...document.querySelectorAll(".hx-tabs [role=tab]")].map((t) => t.textContent), on: document.querySelector(".hx-tabs .active")?.textContent,
+  }));
+  assert.equal(m.rows, 12, "every calendar month is a row"); assert.equal(m.bars, 11, "a magnitude bar for each valued month (ten complete, one partial)"); assert.equal(m.partial, 1, "the partial month's bar is hollow");
+  assert.equal(m.hi, 1, "the highest complete month is tagged"); assert.equal(m.gaps, 1, "the unavailable month is tagged, never zero"); assert.equal(m.svg, 0, "no chart repeats the Overview trend on All sales"); assert.equal(m.btns, 0, "no per-row action buttons");
+  assert.equal(m.kpis, 4); assert.equal(m.docOverflow, false); assert.deepEqual(m.tabs, ["Monthly", "Ranking", "Month list", "Heat map"]); assert.equal(m.on, "Monthly"); assert.match(m.first, /Partial|To 24 Nov/);
+  await page.click(".hx-ledger tbody tr:nth-child(2)"); await page.waitForSelector("#eiRecOverlay:not([hidden])");
+  assert.ok((await page.textContent("#eiRecBody")).includes("Sales value")); await page.keyboard.press("Escape");
 });
-test("History: chart never overflows at 320-1440 and handles negatives, a single observation, huge values and constant series", { skip: SK }, async () => {
+test("History: the monthly ledger compares only adjacent complete months with a positive base", { skip: SK }, async () => {
+  const { page } = await open({ width: 1440 });
+  await ready(page); await setMonths(page, [10e6, 12e6, 9e6, 9e6, null, 8e6, 10e6, 5e6, 6e6, 7e6, 8e6, 4e6]);
+  await go(page, "history"); await page.waitForSelector(".hx-ledger tbody tr");
+  const m = await page.evaluate(() => ({ up: document.querySelectorAll(".hx-div i.up").length, dn: document.querySelectorAll(".hx-div i.dn").length, text: document.querySelector(".hx-ledger tbody").textContent.replace(/ +/g, " ") }));
+  assert.equal(m.up, 5); assert.equal(m.dn, 2); assert.match(m.text, /Earlier month unavailable/, "the month after a gap has no change"); assert.match(m.text, /Partial month, not compared/); assert.match(m.text, /First month shown/);
+});
+test("History: grouped grid is a heatmap that keeps figures visible and separates zero, missing, not returned and partial cells", { skip: SK }, async () => {
+  const { page } = await open({ width: 1440 });
+  await ready(page); await go(page, "history"); await page.waitForSelector(".hx-tabs");
+  await histGroup(page, "product");
+  await histView(page, "grid"); await page.waitForSelector(".hx-heat");
+  const m = await page.evaluate(() => ({
+    cells: document.querySelectorAll(".hx-heat tbody td.num").length, shaded: [...document.querySelectorAll(".hx-heat tbody td.num")].filter((c) => /color-mix/.test(c.getAttribute("style") || "")).length,
+    allText: [...document.querySelectorAll(".hx-heat tbody td.num")].every((c) => c.textContent.trim().length > 0), miss: document.querySelectorAll(".hx-heat td.hx-miss").length,
+    legend: document.querySelector(".hx-legend").textContent, note: document.querySelector(".hx .hx-note").textContent, docOverflow: document.documentElement.scrollWidth > innerWidth,
+  }));
+  assert.ok(m.cells > 0 && m.shaded > 0 && m.allText, "shaded cells still show their figure");
+  assert.ok(m.miss >= 1, "a row with an unavailable measure is hatched, not zero"); assert.match(m.legend, /Actual zero/); assert.match(m.legend, /not returned/); assert.match(m.legend, /Measure missing/);
+  assert.match(m.note, /loaded on this page, not a ranking/); assert.match(m.note, /Scale:/); assert.equal(m.docOverflow, false);
+  await page.click("[data-hx-measure=mom]"); await page.waitForFunction(() => document.querySelector(".hx-legend")?.textContent.includes("Rise"));
+  assert.match(await page.textContent(".hx .hx-note"), /adjacent complete months/);
+});
+test("History: the ledger never overflows at 320-1440 and handles negatives, a single observation, huge values and constant series", { skip: SK }, async () => {
   const cases = {
     negatives: [-5e5, 3e5, 9e5, -2e5, 4e5, 6e5, 1e5, 2e5, 3e5, 4e5, 5e5, 2e5],
     single: [null, null, null, null, null, null, null, null, null, null, 7e6, null],
@@ -346,40 +363,34 @@ test("History: chart never overflows at 320-1440 and handles negatives, a single
   for (const width of [320, 375, 390, 414, 768, 1440]) for (const [name, vals] of Object.entries(cases)) {
     const { page, context } = await open({ width, height: 800 });
     await ready(page); await setMonths(page, vals); await go(page, "history");
-    await page.waitForSelector(name === "single" ? ".ei-lc-plot svg, .ei-note" : ".ei-lc-plot svg");
-    const m = await page.evaluate(() => {
-      const svg = document.querySelector(".ei-lc-plot svg"); if (!svg) return { none: true, doc: document.documentElement.scrollWidth > innerWidth };
-      const sr = svg.getBoundingClientRect(), box = document.querySelector(".ei-lc").getBoundingClientRect();
-      const out = [...svg.querySelectorAll("circle,text,line")].filter((e) => { const r = e.getBoundingClientRect(); return r.left < sr.left - 0.5 || r.right > sr.right + 0.5 || r.top < sr.top - 0.5 || r.bottom > sr.bottom + 0.5; }).length;
-      return { out, within: sr.left >= box.left - 1 && sr.right <= box.right + 1, doc: document.documentElement.scrollWidth > innerWidth, h: sr.height, tickTexts: [...svg.querySelectorAll(".lc-tick")].map((t) => t.textContent) };
-    });
-    assert.equal(m.doc, false, `${name}@${width}: no horizontal page overflow`);
-    if (!m.none) { assert.equal(m.out, 0, `${name}@${width}: every mark inside the plot`); assert.equal(m.within, true, `${name}@${width}`); assert.ok(m.h >= 150 && m.h <= 240, `${name}@${width}: bounded height ${m.h}`); }
-    if (name === "negatives" && !m.none) assert.ok(m.tickTexts.some((t) => t.startsWith("−")) && m.tickTexts.includes("₹0"));
+    await page.waitForSelector(".hx-ledger tbody tr, .ei-rc-list .ei-rc");
+    const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth > innerWidth, rows: document.querySelectorAll(".hx-ledger tbody tr, .ei-rc-list .ei-rc").length, tabs: document.querySelector(".hx-tabs").scrollWidth <= document.querySelector(".hx-tabs").clientWidth + 1 || getComputedStyle(document.querySelector(".hx-tabs")).overflowX !== "visible" }));
+    assert.equal(m.doc, false, `${name}@${width}: no horizontal page overflow`); assert.equal(m.rows, 12, `${name}@${width}: all twelve months`); assert.equal(m.tabs, true, `${name}@${width}: the view tabs fit or scroll inside their own strip`);
     await context.close();
   }
 });
-test("History: grouping and layout are separate controls and send installed p_group values; drill, grid, sort, search and paging keep working in one scroll region", { skip: SK }, async () => {
+test("History: four named views and one Group by control; drill, heat map, sort, search and paging keep working in one scroll region", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page); await go(page, "history"); await page.waitForSelector("#salesHistDim");
-  assert.deepEqual(await page.$$eval("#salesHistDim option", (o) => o.map((x) => x.textContent)), ["All sales", "Category", "Subcategory", "Group", "Subgroup", "Product", "SKU"]);
-  assert.equal(await page.$eval("#salesHistLayout", (e) => e.disabled), true, "All sales has one layout");
-  await page.selectOption("#salesHistDim", "product"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "product");
-  assert.deepEqual(await page.$$eval("#salesHistLayout option", (o) => o.map((x) => x.value)), ["ranked", "monthly", "grid"]);
-  await page.selectOption("#salesHistLayout", "monthly"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "product_month");
-  await page.selectOption("#salesHistLayout", "grid"); await page.waitForSelector(".ei-grid");
+  await ready(page); await go(page, "history"); await page.waitForSelector(".hx-tabs");
+  assert.equal(await page.$("#salesHistDim"), null, "Group by appears only on the grouped views");
+  await histView(page, "ranked"); await page.waitForSelector("#salesHistDim");
+  assert.deepEqual(await page.$$eval("#salesHistDim option", (o) => o.map((x) => x.textContent)), ["Category", "Subcategory", "Group", "Subgroup", "Product", "SKU"]);
+  await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "product");
+  await histView(page, "monthly"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "product_month");
+  await histView(page, "grid"); await page.waitForSelector(".ei-grid");
   assert.equal((await lastArgs(page, "ei_sales_history")).p_group, "product_month");
-  await page.selectOption("#salesHistLayout", "ranked"); await page.waitForSelector("#salesHistResults tbody tr");
+  await histView(page, "ranked"); await page.waitForSelector("#salesHistResults tbody tr");
   assert.equal((await lastArgs(page, "ei_sales_history")).p_group, "product");
   await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
   assert.deepEqual(await scrollers(page), ["salesView"], "one vertical scroll region");
   await page.$eval("#salesView", (e) => { e.scrollTop = e.scrollHeight; });
   await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_offset === 50);
-  await page.click('[data-hist-drill]');
+  await page.click("#salesHistResults tbody tr.sx-row"); await page.waitForSelector("#eiRecOverlay [data-hist-drill]"); await page.click("#eiRecOverlay [data-hist-drill]");
   await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "sku" && window.__mis.calls.at(-1).args.p_product !== null);
-  assert.match(await page.textContent("#salesScope"), /Product #/);
+  assert.match(await page.textContent("#salesScope"), /Product: Item/);
   await page.click('[data-sx-clear="item"]'); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_product === null);
   await setSortValue(page, "value_asc"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_sort === "value_asc");
+  await histView(page, "ledger"); await page.waitForSelector(".hx-ledger");
 });
 const setSortValue = async (page, value) => { await page.click("#salesSortBtn"); await page.check(`input[name="salesSort"][value="${value}"]`); };
 
@@ -457,7 +468,7 @@ test("export: complete server-side export with context, order and formula protec
   await page.click("#salesExportBtn"); await page.waitForFunction(() => /longer than the server allows/.test(document.querySelector("#salesExportStatus")?.textContent || ""));
   // History: whole filtered set in one request, scope stated
   await go(page, "history"); await page.waitForSelector("#salesExportBtn");
-  await page.selectOption("#salesHistDim", "product"); await page.waitForSelector("#salesHistResults tbody tr");
+  await histGroup(page, "product"); await page.waitForSelector("#salesHistResults tbody tr");
   const [d2] = await Promise.all([page.waitForEvent("download"), page.click("#salesExportBtn")]);
   const hcsv = fs.readFileSync(await d2.path(), "utf8");
   assert.equal((await calls(page, "ei_sales_history")).at(-1).args.p_export, true);
@@ -474,7 +485,7 @@ test("Exceptions: Finance list pattern, secondary measures in Details, search an
   const { page } = await open({ width: 1440 });
   await ready(page); await go(page, "exceptions"); await page.waitForSelector("#salesExcResults tbody tr");
   assert.deepEqual(await page.$$eval("#salesExcResults th:not(.ei-opt):not(.ei-det-cell)", (h) => h.map((x) => x.textContent.trim())), ["Product", "SKU", "Pack", "Eligibility now", "Activity this month", "Net billed"]);
-  await page.click("#salesExcResults [data-sx-rowdet]");
+  assert.equal(await page.$("#salesExcResults tbody button"), null, "no per-row buttons"); await page.click("#salesExcResults tbody tr.sx-row");
   const d = await page.textContent("#eiRecBody");
   for (const k of ["Sales rows", "Return rows", "Rows missing a measure"]) assert.match(d, new RegExp(k));
   await page.keyboard.press("Escape");
@@ -542,11 +553,14 @@ test("access: a sales-only session sees the six views, requests no executive con
   assert.equal(await ex.page.evaluate(() => { const b = document.getElementById("openDebtorKyc"); return !!b && !b.hidden && getComputedStyle(b).display !== "none"; }), true, "the global Debtor KYC header control is preserved");
   assert.equal(await ex.page.$eval("#openDebtorKyc", (b) => b.compareDocumentPosition(document.getElementById("lastRefreshed") || document.body) > 0), true);
 });
-test("dropdowns: view option selects keep their node while results load (previously corrected behaviour)", { skip: SK }, async () => {
+test("dropdowns: History scope selects keep their value and keyboard focus while results load", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page); await go(page, "history"); await page.waitForSelector("#salesHistDim");
-  await page.evaluate(() => { window.__node = document.getElementById("salesHistMonths"); });
+  await ready(page); await go(page, "history"); await page.waitForSelector("#salesHistMonths");
+  await page.focus("#salesHistMonths");
   await page.selectOption("#salesHistMonths", "6"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_months === 6);
   await page.fill("#salesHistSearch", "x"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_search === "x");
-  assert.equal(await page.evaluate(() => window.__node === document.getElementById("salesHistMonths") && document.getElementById("salesHistMonths").value), "6");
+  assert.equal(await page.evaluate(() => document.getElementById("salesHistMonths").value), "6");
+  await page.focus("#salesHistMonths"); await page.selectOption("#salesHistMonths", "9"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_months === 9);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "salesHistMonths", "keyboard focus is kept when the scope row re-renders");
 });
