@@ -14,6 +14,9 @@
 -- PREFLIGHT (read-only, run first): preflight.sql. Column names marked [VERIFY] below are assumptions about the live views.
 -- ROLLBACK: rollback.sql. The installed functions are recreated from the repository definitions plus the access-governance guard.
 BEGIN;
+SET LOCAL lock_timeout='5s';
+SET LOCAL statement_timeout='90s';
+SET LOCAL search_path=public,pg_catalog;
 
 -- 0. Guard: refuse to run if the installed functions are not the expected 4-argument ones (drift).
 DO $$
@@ -22,7 +25,8 @@ BEGIN
      OR to_regprocedure('public.get_mis_finished_goods_sku_page(text,text,integer,integer)') IS NULL THEN
     RAISE EXCEPTION 'R8 stock extension: installed paged RPC signatures not found (already applied or drift)';
   END IF;
-END $$;
+  IF md5(pg_get_functiondef('public.get_mis_inventory_item_page(text,text,integer,integer)'::regprocedure)) <> '9d94e5247bd599ad5b0e27e062171f90' OR md5(pg_get_functiondef('public.get_mis_finished_goods_sku_page(text,text,integer,integer)'::regprocedure)) <> '6d33395f4dbf0ce309a5025142ae373c' THEN RAISE EXCEPTION 'Installed function definition drift'; END IF;
+END $;
 
 -- 1. Materials: canonical filtered/flagged scope ---------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION app_private.ei_inventory_scope(
@@ -39,10 +43,13 @@ LANGUAGE sql STABLE SET search_path TO 'pg_catalog','public','pg_temp' AS $f$
            CASE WHEN s.qty_value = 0 THEN 0::numeric
                 WHEN s.qty_value IS NULL OR s.avg_rate_value IS NULL OR s.avg_rate_value <= 0 THEN NULL::numeric
                 ELSE s.qty_value * s.avg_rate_value END AS stock_value,
-           s.uom,                                              -- [VERIFY] column name of the unit of measure in v_stock_current_by_item
+           u.code AS uom, -- canonical default UOM; not a conversion of source quantities
            s.category_label, s.subcategory_id, s.subcategory_label, s.group_id, s.group_label, s.subgroup_id, s.subgroup_label,  -- [VERIFY] *_id columns
            count(*) OVER (PARTITION BY s.inv_stock_item_id) AS identity_rows
     FROM public.v_stock_current_by_item s
+    LEFT JOIN public.inv_stock_item i ON i.id=s.inv_stock_item_id
+    LEFT JOIN public.inv_uom u ON u.id=i.default_uom_id
+    WHERE (SELECT app_private.ei_read_lens('materials'))
   ), flagged AS (
     SELECT b.*,
       (b.qty_value < 0) AS f_negative,
@@ -76,7 +83,7 @@ $f$;
 REVOKE ALL ON FUNCTION app_private.ei_inventory_scope(text,text,text,bigint,bigint,bigint) FROM PUBLIC, anon;
 
 -- 2. Materials paged RPC (same name, same first four arguments, same defaults, same columns + appended ones) ---------------
-DROP FUNCTION public.get_mis_inventory_item_page(text,text,integer,integer);
+DROP FUNCTION public.get_mis_inventory_item_page(text,text,integer,integer) RESTRICT;
 CREATE FUNCTION public.get_mis_inventory_item_page(
   p_source_kind text DEFAULT 'all'::text, p_search text DEFAULT ''::text, p_limit integer DEFAULT 25, p_offset integer DEFAULT 0,
   p_sort text DEFAULT 'value_desc'::text, p_exception text DEFAULT 'all'::text,
@@ -89,7 +96,7 @@ DECLARE
   v_total bigint;
   v_cap constant integer := 5000;
 BEGIN
-  IF NOT (SELECT app_private.ei_read_lens('materials')) THEN RETURN; END IF;           -- same silent-empty behaviour as the installed RPC
+  IF NOT COALESCE((SELECT app_private.ei_read_lens('materials')),false) THEN RETURN; END IF;           -- same silent-empty behaviour as the installed RPC
   IF p_sort NOT IN ('value_desc','value_asc','qty_desc','qty_asc','rate_desc','name_asc') THEN RAISE EXCEPTION 'INVALID_SORT' USING ERRCODE = '22023'; END IF;
   IF p_exception NOT IN ('all','negative_quantity','zero_quantity','missing_quantity','no_usable_rate','unclassified','duplicate_identity','missing_identity') THEN RAISE EXCEPTION 'INVALID_EXCEPTION' USING ERRCODE = '22023'; END IF;
   SELECT count(*) INTO v_total FROM app_private.ei_inventory_scope(p_source_kind, p_search, p_exception, p_subcategory_id, p_group_id, p_subgroup_id);
@@ -118,28 +125,31 @@ CREATE FUNCTION public.get_mis_inventory_scope_analytics(
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog','public','pg_temp' AS $f$
 DECLARE r jsonb;
 BEGIN
-  IF NOT (SELECT app_private.ei_read_lens('materials')) THEN RAISE EXCEPTION 'permission denied' USING ERRCODE = '42501'; END IF;
-  WITH s AS MATERIALIZED (SELECT * FROM app_private.ei_inventory_scope(p_source_kind, p_search, p_exception, p_subcategory_id, p_group_id, p_subgroup_id))
+  IF NOT COALESCE((SELECT app_private.ei_read_lens('materials')),false) THEN RAISE EXCEPTION 'permission denied' USING ERRCODE = '42501'; END IF;
+  WITH s AS MATERIALIZED (SELECT * FROM app_private.ei_inventory_scope(p_source_kind, p_search, p_exception, p_subcategory_id, p_group_id, p_subgroup_id)),
+  dates(source_kind,d) AS (SELECT 'rm',max(as_of_date) FROM public.tally_rm_stock_snapshot UNION ALL SELECT 'plm',max(as_of_date) FROM public.tally_plm_stock_snapshot UNION ALL SELECT 'consumable',max(as_of_date) FROM public.tally_consumables_stock_snapshot UNION ALL SELECT 'fuel',max(as_of_date) FROM public.tally_fuel_stock_snapshot),
+  dims AS MATERIALIZED (SELECT * FROM app_private.ei_inventory_scope())
   SELECT jsonb_build_object(
     'contract', 'inventory_scope_analytics_v1',
-    'as_of', NULL,                                  -- the stock source records no as-at time today; NULL is reported, never invented
+    'as_of', (SELECT CASE WHEN count(d)=4 AND min(d)=max(d) THEN min(d) END FROM dates),
+    'source_dates', (SELECT jsonb_object_agg(source_kind,d) FROM dates),
     'report_date', current_date,
     'scope', (SELECT jsonb_build_object('rows', count(*), 'valued_rows', count(*) FILTER (WHERE stock_value IS NOT NULL), 'known_value', sum(stock_value),
                 'zero_quantity', count(*) FILTER (WHERE f_zero), 'negative_quantity', count(*) FILTER (WHERE f_negative), 'missing_quantity', count(*) FILTER (WHERE f_missing_quantity),
                 'no_usable_rate', count(*) FILTER (WHERE f_no_usable_rate), 'unclassified', count(*) FILTER (WHERE f_unclassified),
                 'duplicate_identity_rows', count(*) FILTER (WHERE f_duplicate_identity), 'missing_identity_rows', count(*) FILTER (WHERE f_missing_identity)) FROM s),
     'by_category', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', c.code, 'label', c.label, 'rows', coalesce(g.n, 0), 'known_value', g.v, 'no_usable_rate', coalesce(g.gap, 0)) ORDER BY c.ord), '[]'::jsonb)
-                    FROM (VALUES ('RM','Raw Material',1),('PM','Packing Material',2),('IND','Indirect Materials & Utilities',3)) AS c(code,label,ord)
-                    LEFT JOIN (SELECT category_code, count(*) n, sum(stock_value) v, count(*) FILTER (WHERE f_no_usable_rate) gap FROM s GROUP BY category_code) g ON g.category_code = c.code),
+                    FROM (VALUES ('RM','Raw Material',1),('PM','Packing Material',2),('IND','Indirect Materials & Utilities',3),('UNCLASSIFIED','Unclassified',4)) AS c(code,label,ord)
+                    LEFT JOIN (SELECT CASE WHEN f_unclassified THEN 'UNCLASSIFIED' ELSE category_code END category_code, count(*) n, sum(stock_value) v, count(*) FILTER (WHERE f_no_usable_rate) gap FROM s GROUP BY 1) g ON g.category_code = c.code),
     'by_subcategory', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', subcategory_id, 'category_code', category_code, 'label', coalesce(subcategory_label,'Unclassified'), 'rows', n, 'known_value', v) ORDER BY v DESC NULLS LAST, subcategory_label), '[]'::jsonb)
                        FROM (SELECT subcategory_id, category_code, subcategory_label, count(*) n, sum(stock_value) v FROM s WHERE subcategory_id IS NOT NULL GROUP BY 1,2,3) x),
     'top', (SELECT coalesce(jsonb_agg(jsonb_build_object('inv_stock_item_id', inv_stock_item_id, 'code', code, 'item_name', item_name, 'category_label', category_label, 'source_label', source_label, 'stock_value', stock_value, 'uom', uom)
                  ORDER BY stock_value DESC, item_name, inv_stock_item_id), '[]'::jsonb)
             FROM (SELECT * FROM s WHERE stock_value > 0 ORDER BY stock_value DESC, item_name, inv_stock_item_id LIMIT 10) t),
     'dimensions', jsonb_build_object(
-      'subcategories', (SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_object('id', subcategory_id, 'category_code', category_code, 'name', subcategory_label)), '[]'::jsonb) FROM app_private.ei_inventory_scope() WHERE subcategory_id IS NOT NULL),
-      'groups',        (SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_object('id', group_id, 'subcategory_id', subcategory_id, 'name', group_label)), '[]'::jsonb) FROM app_private.ei_inventory_scope() WHERE group_id IS NOT NULL),
-      'subgroups',     (SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_object('id', subgroup_id, 'group_id', group_id, 'name', subgroup_label)), '[]'::jsonb) FROM app_private.ei_inventory_scope() WHERE subgroup_id IS NOT NULL))
+      'subcategories', (SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_object('id', subcategory_id, 'category_code', category_code, 'name', subcategory_label)), '[]'::jsonb) FROM dims WHERE subcategory_id IS NOT NULL),
+      'groups',        (SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_object('id', group_id, 'subcategory_id', subcategory_id, 'name', group_label)), '[]'::jsonb) FROM dims WHERE group_id IS NOT NULL),
+      'subgroups',     (SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_object('id', subgroup_id, 'group_id', group_id, 'name', subgroup_label)), '[]'::jsonb) FROM dims WHERE subgroup_id IS NOT NULL))
   ) INTO r;
   RETURN r;
 END;
@@ -154,17 +164,18 @@ RETURNS TABLE(category_name text, sub_category_name text, product_group_name tex
 LANGUAGE sql STABLE SET search_path TO 'pg_catalog','public','pg_temp' AS $f$
   WITH base AS (
     SELECT v.category_name, v.sub_category_name, v.product_group_name, v.sub_group_name, v.product_id, v.item, v.sku_id, v.pack_size, v.uom,
-           v.stock_ik, v.stock_kkd, v.stock_ok, coalesce(v.stock_ik,0)+coalesce(v.stock_kkd,0)+coalesce(v.stock_ok,0) AS stock_overall,
-           v.forecast_ik, v.forecast_kkd, v.forecast_ok, coalesce(v.forecast_ik,0)+coalesce(v.forecast_kkd,0)+coalesce(v.forecast_ok,0) AS forecast_overall,
+           v.stock_ik, v.stock_kkd, v.stock_ok, v.stock_ik+v.stock_kkd+v.stock_ok AS stock_overall,
+           v.forecast_ik, v.forecast_kkd, v.forecast_ok, v.forecast_ik+v.forecast_kkd+v.forecast_ok AS forecast_overall,
            v.mos_ik, v.mos_kkd, v.mos_ok, v.mos_overall, v.stock_value_ik, v.stock_value_kkd, v.stock_value_ok, v.stock_value_overall, v.shade_flag,
            concat_ws(' › ', nullif(v.category_name,''), nullif(v.sub_category_name,''), nullif(v.product_group_name,''), nullif(v.sub_group_name,'')) AS classification
     FROM public.v_stock_checker v
+    WHERE (SELECT app_private.ei_read_lens('finished-goods'))
   ), st AS (
     SELECT b.*,
       -- installed rule, kept unchanged for compatibility (NORMAL still also holds non-zero stock with unknown cover)
       CASE WHEN b.stock_overall = 0 THEN 'ZERO_STOCK' WHEN b.mos_overall < 1 THEN 'BELOW_1_MONTH' WHEN b.mos_overall >= 1 AND b.mos_overall <= 3 THEN 'ONE_TO_THREE_MONTHS' WHEN b.mos_overall > 6 THEN 'ABOVE_6_MONTHS' ELSE 'NORMAL' END AS mos_status,
       -- corrected rule: every SKU in exactly one status; unknown cover is its own status, never NORMAL
-      CASE WHEN b.stock_overall < 0 THEN 'NEGATIVE_STOCK' WHEN b.stock_overall = 0 THEN 'ZERO_STOCK' WHEN b.mos_overall IS NULL THEN 'COVER_UNAVAILABLE'
+      CASE WHEN b.stock_overall < 0 THEN 'NEGATIVE_STOCK' WHEN b.stock_overall = 0 THEN 'ZERO_STOCK' WHEN b.stock_overall IS NULL OR b.forecast_overall IS NULL OR b.forecast_overall <= 0 OR b.mos_overall IS NULL THEN 'COVER_UNAVAILABLE'
            WHEN b.mos_overall < 1 THEN 'BELOW_1_MONTH' WHEN b.mos_overall <= 3 THEN 'ONE_TO_THREE_MONTHS' WHEN b.mos_overall <= 6 THEN 'THREE_TO_SIX_MONTHS' ELSE 'ABOVE_6_MONTHS' END AS cover_status
     FROM base b
   )
@@ -187,7 +198,7 @@ LANGUAGE sql STABLE SET search_path TO 'pg_catalog','public','pg_temp' AS $f$
 $f$;
 REVOKE ALL ON FUNCTION app_private.ei_fg_scope(text,text,text) FROM PUBLIC, anon;
 
-DROP FUNCTION public.get_mis_finished_goods_sku_page(text,text,integer,integer);
+DROP FUNCTION public.get_mis_finished_goods_sku_page(text,text,integer,integer) RESTRICT;
 CREATE FUNCTION public.get_mis_finished_goods_sku_page(
   p_mos_filter text DEFAULT 'all'::text, p_search text DEFAULT ''::text, p_limit integer DEFAULT 25, p_offset integer DEFAULT 0,
   p_sort text DEFAULT 'priority'::text, p_location text DEFAULT 'all'::text, p_export boolean DEFAULT false)
@@ -201,7 +212,7 @@ DECLARE
   v_total bigint;
   v_cap constant integer := 5000;
 BEGIN
-  IF NOT (SELECT app_private.ei_read_lens('finished-goods')) THEN RETURN; END IF;
+  IF NOT COALESCE((SELECT app_private.ei_read_lens('finished-goods')),false) THEN RETURN; END IF;
   IF p_sort NOT IN ('priority','value_desc','stock_desc','forecast_desc','mos_asc','mos_desc','name_asc') THEN RAISE EXCEPTION 'INVALID_SORT' USING ERRCODE = '22023'; END IF;
   IF coalesce(p_location,'all') NOT IN ('all','ik','kkd','ok') THEN RAISE EXCEPTION 'INVALID_LOCATION' USING ERRCODE = '22023'; END IF;
   SELECT count(*) INTO v_total FROM app_private.ei_fg_scope(p_mos_filter, p_search, p_location);
@@ -229,10 +240,11 @@ CREATE FUNCTION public.get_mis_finished_goods_scope_analytics(p_mos_filter text 
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog','public','pg_temp' AS $f$
 DECLARE r jsonb;
 BEGIN
-  IF NOT (SELECT app_private.ei_read_lens('finished-goods')) THEN RAISE EXCEPTION 'permission denied' USING ERRCODE = '42501'; END IF;
+  IF NOT COALESCE((SELECT app_private.ei_read_lens('finished-goods')),false) THEN RAISE EXCEPTION 'permission denied' USING ERRCODE = '42501'; END IF;
   WITH s AS MATERIALIZED (SELECT * FROM app_private.ei_fg_scope(p_mos_filter, p_search, p_location))
   SELECT jsonb_build_object(
     'contract', 'fg_scope_analytics_v1', 'as_of', NULL, 'report_date', current_date,
+    'source_limitations', 'Stock Checker upstream normalises absent stock/forecast inputs to zero; values are source-reported, not certified absence.',
     'scope', (SELECT jsonb_build_object('skus', count(*), 'skus_with_stock', count(*) FILTER (WHERE stock_overall > 0),
                 'stock_value', jsonb_build_object('overall', sum(stock_value_overall), 'ik', sum(stock_value_ik), 'kkd', sum(stock_value_kkd), 'ok', sum(stock_value_ok)),
                 'stock_units', jsonb_build_object('overall', sum(stock_overall), 'ik', sum(stock_ik), 'kkd', sum(stock_kkd), 'ok', sum(stock_ok)),
