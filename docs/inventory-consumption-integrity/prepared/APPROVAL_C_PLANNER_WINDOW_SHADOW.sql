@@ -21,13 +21,13 @@ begin
            count(*) filter(where m.month_valid) valid,
            min(m.month_status) filter(where not m.month_valid) issue,
            sum(m.consumed_qty) filter(where m.month_valid) qty
-    from public.v_inv_consumption_month_v2 m
+    from public.v_inv_consumption_month_scoped m
     join requested r on r.item=m.inv_stock_item_id
     where m.month_start>=p_anchor_month-make_interval(months=>p_months)
       and m.month_start<p_anchor_month
     group by m.inv_stock_item_id
   ), reporting as (
-    select coalesce((select r.data_fresh from public.v_inv_consumption_rate_v2 r limit 1),false) fresh
+    select coalesce((select r.data_fresh from public.v_inv_consumption_rate_scoped r limit 1),false) fresh
   )
   select r.item,
          case
