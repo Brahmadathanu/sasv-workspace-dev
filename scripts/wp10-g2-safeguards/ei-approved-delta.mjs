@@ -146,12 +146,24 @@ export const EI_EXCEPTIONS_HEALTH_BLOBS = Object.freeze({
   "public/shared/js/executive-mis-dashboard.js": "147e6f0f554b9dfd76427ddeaf75db7bbb5b1e6a",
   "public/shared/js/executive-intelligence-model.js": "2239bf2596724f5378aae8a8298ed7e445689569"
 });
+export const EI_FINAL_RETIREMENT_BRANCH = "fix/final-sales-viewer-client-retirement";
+export const EI_FINAL_RETIREMENT_BLOBS = Object.freeze({
+  "public/shared/js/module-registry.js": "9ae5177f0b91ee25081fa53f98dedd022e2111fe",
+  "public/shared/js/launcher-presentation-contract.js": "60131a74ce1479ac34617c0fb805bf78cf5bcefd",
+});
+export const EI_FINAL_RETIREMENT_DELETIONS = Object.freeze({
+  "public/shared/sales-viewer.html": "8e137302da17a20254d7af18c070726f82ecb5b8",
+  "public/shared/js/sales-viewer.js": "abea8c67082baf547280e920a7df769a7c38f124",
+});
+export function eiRetirementDeletionApproved(path, branch, baseBlob, committedExists, workingExists) {
+ return branch === EI_FINAL_RETIREMENT_BRANCH && Object.hasOwn(EI_FINAL_RETIREMENT_DELETIONS,path) && baseBlob === EI_FINAL_RETIREMENT_DELETIONS[path] && committedExists === false && workingExists === false;
+}
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
- const pins = branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
+ const pins = branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob === pins[path] && workingBlob === committedBlob;
 }
 export function eiRegistryApproved(path, branch, committedBlob, workingBlob, baseBlob) {
- return path === "public/shared/js/module-registry.js" && (baseBlob === EI_REGISTRY_BASE || (branch === EI_R6_BRANCH && baseBlob === EI_CLIENT_BLOBS[path])) && eiClientApproved(path,branch,committedBlob,workingBlob);
+ return path === "public/shared/js/module-registry.js" && (baseBlob === EI_REGISTRY_BASE || (branch === EI_R6_BRANCH && baseBlob === EI_CLIENT_BLOBS[path]) || (branch === EI_FINAL_RETIREMENT_BRANCH && baseBlob === EI_R6_CLIENT_BLOBS[path])) && eiClientApproved(path,branch,committedBlob,workingBlob);
 }
 
 export const EI_SERVER_BLOBS = Object.freeze({
