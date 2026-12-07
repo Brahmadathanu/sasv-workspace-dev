@@ -70,6 +70,9 @@ function applyPermissionUi() {
     if (canonicalInventoryPreview) banner.textContent = "Canonical inventory preview · Read only";
   }
 
+  const jitPreview = qs("canonicalJitPreview");
+  if (jitPreview) jitPreview.hidden = !(canonicalInventoryPreview && hasAccess);
+
   const moreActions = qs("prSecondaryActions");
   if (moreActions) {
     // View-only users get no menu of writer actions at all (not merely disabled items).
@@ -9199,6 +9202,47 @@ function exportPrFormPdf(pr) {
   }
 }
 
+async function runCanonicalJitPreview(event) {
+  event.preventDefault();
+  if (!canonicalInventoryPreview || !canAccessModule()) return;
+  const form = event.currentTarget;
+  const result = qs("canonicalJitResult");
+  const rows = qs("canonicalJitRows");
+  const submit = form.querySelector('button[type="submit"]');
+  const start = form.elements.namedItem("start").value;
+  const end = form.elements.namedItem("end").value;
+  if (!start || !end || end < start) {
+    result.textContent = "Select a valid planning period.";
+    return;
+  }
+
+  submit.disabled = true;
+  rows.replaceChildren();
+  result.textContent = "Loading JIT comparison…";
+  try {
+    const { data, error } = await supabase.rpc("proc_pec_jit_mrp_plan_canonical_preview", {
+      p_start: `${start}-01`,
+      p_end: `${end}-01`,
+      p_compare_consumption: true,
+    });
+    if (error) throw error;
+    if (!canAccessModule()) return;
+    const materials = asRpcRows(data);
+    result.textContent = `${materials.length} material lines · Physical stock pending reconciliation.`;
+    rows.innerHTML = materials.map(row => `<tr>
+      <td>${esc(row.stock_item_name)} · ${esc(row.uom_code ?? "—")}</td>
+      <td>${esc(ccfPreviewNumber(row.mrp_net_qty))}</td>
+      <td>${esc(ccfPreviewNumber(row.outstanding_indent_qty))}</td>
+      <td>${esc(ccfPreviewNumber(row.usage_12m))}</td>
+      <td>${esc(row.consumption_status ?? "NO_DATA")}</td>
+    </tr>`).join("");
+  } catch (error) {
+    result.textContent = `JIT preview unavailable: ${pecErrText(error)}`;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
 // PEC S4: read-only consumption-coverage review for saved PRs.
 // This surface deliberately contains no quantity-writing action.
 let ccfPreviewRows = [];
@@ -10467,6 +10511,7 @@ function wirePrControls() {
   // PR detail modal
   qs("btnPrViewClose").addEventListener("click", closePrViewModal);
   qs("btnPrCoveragePreview")?.addEventListener("click", openCcfPreview);
+  qs("canonicalJitForm")?.addEventListener("submit", runCanonicalJitPreview);
   qs("btnCcfPreviewClose")?.addEventListener("click", closeCcfPreview);
   qs("btnCcfPreviewDone")?.addEventListener("click", closeCcfPreview);
   qs("ccfPreviewFilter")?.addEventListener("change", renderCcfPreview);
