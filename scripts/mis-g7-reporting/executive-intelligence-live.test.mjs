@@ -159,7 +159,18 @@ test("protected files: PEC, PWL, Costing, e-Aushadhi, migrations, workflows and 
   let changed;
   try { changed = execFileSync("git", ["diff", "--name-only", `${base}...HEAD`], { cwd: new URL(".", root).pathname, encoding: "utf8" }).split("\n").filter(Boolean); } catch { return; }
   const allowed = [/^public\/shared\/(executive-mis-dashboard\.html|js\/(executive-mis-dashboard|executive-intelligence-model|ei-capabilities|ei-debtor-fields|ei-debtor-contract|ei-debtor-workspace|module-registry|mis-evidence-report)\.js)$/, /^scripts\/(mis-c1|mis-g7-reporting)\//, /^scripts\/wp10-g2-safeguards\/(ei-approved-delta\.mjs|source\.test\.mjs)$/, /^docs\/executive-intelligence-r2\//, /^\.github\/workflows\/ei-/];
-  const stray = changed.filter((f) => !allowed.some((re) => re.test(f)));
+  // Owner-approved legacy Sales Viewer retirement: exact reviewed planning blobs only.
+  // Any subsequent modification to either protected file still fails this guard.
+  const approvedPlanningBlobs = new Map([
+    ["js/production-planning-workbench.js", "349dac7e8746c352f5dcc46d39d6ece3279c5148"],
+    ["public/shared/js/forecast-console.js", "4b00e15294e4ae54e9c5c82d35a3deac9ea1ebeb"],
+  ]);
+  const stray = changed.filter((f) => {
+    if (allowed.some((re) => re.test(f))) return false;
+    if (!approvedPlanningBlobs.has(f)) return true;
+    const blob = execFileSync("git", ["rev-parse", `HEAD:${f}`], { cwd: new URL(".", root).pathname, encoding: "utf8" }).trim();
+    return blob !== approvedPlanningBlobs.get(f);
+  });
   assert.deepEqual(stray, [], "only the Executive Intelligence client, its tests and its docs may change relative to the server checkpoint");
   assert.equal(changed.some((f) => /^supabase\/migrations\//.test(f)), false, "no migration is added or edited");
 });
