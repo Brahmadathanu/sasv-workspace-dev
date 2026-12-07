@@ -285,7 +285,7 @@ export async function openDashboard(browser, base, { width = 1280, height = 800,
     if (u.includes("esm.sh/@supabase/supabase-js")) return route.fulfill({ status: 200, contentType: "text/javascript", body: SUPABASE_STUB });
     return route.abort();
   });
-  await page.addInitScript({ content: `window.__mis = { permission: ${JSON.stringify(permission)} }; ${init ? "(" + init.toString() + ")();" : ""}` });
+  await page.addInitScript({ content: `window.__mis = { permission: ${JSON.stringify(permission)} }; ${init ? (typeof init === "string" ? init : "(" + init.toString() + ")();") : ""}` });
   await page.goto(base + PAGE_PATH + (lens ? `#${lens}` : ""));
   const ready = { finance: "#financePartyTableWrap .finance-table, #financePartyTableWrap .ei-rc", overview: ".ei-overview .kpi-card" }[lens];
   if (!noWait && permission === "granted" && ready) await page.waitForSelector(ready, { timeout: 8000 });

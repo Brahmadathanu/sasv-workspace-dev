@@ -1,0 +1,140 @@
+[
+ {
+  "file": "01-materials-stock-desktop.png",
+  "caption": "Materials: Stock mode (proposed contract, synthetic data)",
+  "contract": "candidate",
+  "width": 1280
+ },
+ {
+  "file": "02-materials-analysis-desktop.png",
+  "caption": "Materials: Analysis mode, valuation concentration and category split",
+  "contract": "candidate",
+  "width": 1280
+ },
+ {
+  "file": "03-materials-exceptions-desktop.png",
+  "caption": "Materials: Exceptions mode with whole-scope counts",
+  "contract": "candidate",
+  "width": 1280
+ },
+ {
+  "file": "04-finished-goods-stock-desktop.png",
+  "caption": "Finished Goods: Stock mode",
+  "contract": "candidate",
+  "width": 1280
+ },
+ {
+  "file": "05-finished-goods-coverage-desktop.png",
+  "caption": "Finished Goods: Coverage mode, seven exclusive statuses",
+  "contract": "candidate",
+  "width": 1280
+ },
+ {
+  "file": "06-finished-goods-distribution-desktop.png",
+  "caption": "Finished Goods: Distribution mode, location heatmap",
+  "contract": "candidate",
+  "width": 1280
+ },
+ {
+  "file": "07-materials-filter-drawer-desktop.png",
+  "caption": "Materials: filter drawer with review and hierarchy filters",
+  "contract": "candidate",
+  "width": 1280
+ },
+ {
+  "file": "08-materials-detail-desktop.png",
+  "caption": "Materials: item detail dialog",
+  "contract": "candidate",
+  "width": 1280
+ },
+ {
+  "file": "09-finished-goods-detail-desktop.png",
+  "caption": "Finished Goods: SKU detail with stock by location",
+  "contract": "candidate",
+  "width": 1280
+ },
+ {
+  "file": "10-materials-stock-phone.png",
+  "caption": "Materials: Stock on a 390px phone (record cards)",
+  "contract": "candidate",
+  "width": 390
+ },
+ {
+  "file": "11-materials-analysis-phone.png",
+  "caption": "Materials: Analysis on a phone",
+  "contract": "candidate",
+  "width": 390
+ },
+ {
+  "file": "12-materials-exceptions-phone.png",
+  "caption": "Materials: Exceptions on a phone",
+  "contract": "candidate",
+  "width": 390
+ },
+ {
+  "file": "13-materials-drawer-phone.png",
+  "caption": "Materials: filter drawer on a phone",
+  "contract": "candidate",
+  "width": 390
+ },
+ {
+  "file": "14-materials-detail-phone.png",
+  "caption": "Materials: detail dialog on a phone",
+  "contract": "candidate",
+  "width": 390
+ },
+ {
+  "file": "15-finished-goods-coverage-phone.png",
+  "caption": "Finished Goods: Coverage on a phone",
+  "contract": "candidate",
+  "width": 390
+ },
+ {
+  "file": "16-finished-goods-distribution-phone.png",
+  "caption": "Finished Goods: Distribution on a phone",
+  "contract": "candidate",
+  "width": 390
+ },
+ {
+  "file": "17-finished-goods-detail-phone.png",
+  "caption": "Finished Goods: SKU detail on a phone",
+  "contract": "candidate",
+  "width": 390
+ },
+ {
+  "file": "18-materials-analysis-tablet.png",
+  "caption": "Materials: Analysis at 820px",
+  "contract": "candidate",
+  "width": 820
+ },
+ {
+  "file": "19-finished-goods-distribution-tablet.png",
+  "caption": "Finished Goods: Distribution at 820px",
+  "contract": "candidate",
+  "width": 820
+ },
+ {
+  "file": "20-materials-stock-installed.png",
+  "caption": "Materials: Stock with the INSTALLED contract (no sort, export or hierarchy; says so)",
+  "contract": "installed",
+  "width": 1280
+ },
+ {
+  "file": "21-materials-exceptions-installed.png",
+  "caption": "Materials: Exceptions with the INSTALLED contract states what needs the server extension",
+  "contract": "installed",
+  "width": 1280
+ },
+ {
+  "file": "22-finished-goods-stock-installed.png",
+  "caption": "Finished Goods: Stock with the INSTALLED contract (server NORMAL annotated)",
+  "contract": "installed",
+  "width": 1280
+ },
+ {
+  "file": "23-finished-goods-coverage-installed.png",
+  "caption": "Finished Goods: Coverage with the INSTALLED contract",
+  "contract": "installed",
+  "width": 1280
+ }
+]

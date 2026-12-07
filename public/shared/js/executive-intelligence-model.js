@@ -1702,3 +1702,163 @@ export function columnSemantic(label) {
   if (COL_NUM_RE.test(t)) return "num";
   return null;
 }
+
+// =====================================================================================================================
+// R8 Materials Inventory and Finished Goods analytical lenses (current stock positions, never period flows).
+// Pure functions only. Missing values stay missing (never zero); a share or cumulative figure needs a verified denominator;
+// nothing here is derived from a partly loaded page except labelled per-row presentation.
+// =====================================================================================================================
+export const STOCK_MODES = Object.freeze({
+  inventory: Object.freeze([
+    { value: "stock", label: "Stock", purpose: "Every material with its quantity, rate and value" },
+    { value: "analysis", label: "Analysis", purpose: "Where the stock value sits: categories and the largest items" },
+    { value: "exceptions", label: "Exceptions", purpose: "Quantity, valuation and classification points to review" },
+  ]),
+  fg: Object.freeze([
+    { value: "stock", label: "Stock", purpose: "Every SKU with stock, forecast, cover and value" },
+    { value: "coverage", label: "Coverage", purpose: "How many SKUs sit in each months-of-stock status" },
+    { value: "distribution", label: "Distribution", purpose: "Stock, forecast and cover by location" },
+  ]),
+});
+export const stockModeOf = (lens, value) => (STOCK_MODES[lens] || []).find((m) => m.value === value) || (STOCK_MODES[lens] || [])[0] || null;
+
+// ---- Materials -----------------------------------------------------------------------------------------------------
+// Row-level flags from the row's OWN fields. Zero quantity is an observation, never proof of a shortage or of physical absence.
+export const INV_FLAGS = Object.freeze({
+  negative: { key: "negative", label: "Negative quantity", tone: "danger", note: "The source quantity is below zero. Review the stock movements; the value is signed." },
+  no_quantity: { key: "no_quantity", label: "Quantity missing", tone: "warn", note: "The source returned no quantity, so no value can be shown." },
+  no_rate: { key: "no_rate", label: "No usable rate", tone: "warn", note: "Stock is held but the average rate is missing or not positive, so the value is unavailable (not zero)." },
+  unclassified: { key: "unclassified", label: "Unclassified", tone: "warn", note: "The item has no canonical category." },
+  zero: { key: "zero", label: "Zero quantity", tone: "info", note: "The source shows zero quantity. This is an observation, not proof of a shortage or of physical absence." },
+  ok: { key: "ok", label: "Valued", tone: "ok", note: "Quantity and a positive rate are both recorded." },
+});
+export function inventoryRowFlags(row) {
+  const flags = [];
+  if (!row) return flags;
+  const q = hasValue(row.qty_value) ? Number(row.qty_value) : null;
+  const r = hasValue(row.avg_rate_value) ? Number(row.avg_rate_value) : null;
+  if (q === null) flags.push(INV_FLAGS.no_quantity);
+  else if (q < 0) flags.push(INV_FLAGS.negative);
+  if (q !== null && q !== 0 && (r === null || r <= 0)) flags.push(INV_FLAGS.no_rate);
+  if (!row.category_code && !String(row.category_label || "").trim()) flags.push(INV_FLAGS.unclassified);
+  if (q === 0) flags.push(INV_FLAGS.zero);
+  if (!flags.length) flags.push(INV_FLAGS.ok);
+  return flags;
+}
+export const inventoryRowStatus = (row) => inventoryRowFlags(row)[0] || INV_FLAGS.ok;
+
+// Largest items by value with share and cumulative share of the KNOWN signed total. Rows must be the server's exact top-N in
+// value order (the caller guarantees it). A share needs a positive finite denominator; non-positive or missing values are excluded
+// and counted, never treated as zero. Cumulative share stops being meaningful once an excluded row sits between ranked rows.
+export function inventoryTopShare(rows, knownTotal) {
+  const list = Array.isArray(rows) ? rows : [];
+  const total = hasValue(knownTotal) ? Number(knownTotal) : null;
+  const ranked = list.filter((r) => hasValue(r.stock_value) && Number(r.stock_value) > 0);
+  const excluded = list.length - ranked.length;
+  if (!ranked.length) return { state: "none", rows: [], excluded, total };
+  if (total === null || !(total > 0)) return { state: "no-denominator", rows: ranked.map((r) => ({ ...r, share: null, cumulative: null })), excluded, total };
+  let run = 0;
+  const out = ranked.map((r) => { const v = Number(r.stock_value); run += v; return { ...r, value: v, share: (v / total) * 100, cumulative: (run / total) * 100 }; });
+  return { state: "ok", rows: out, excluded, total, topShare: out[out.length - 1].cumulative, valueSum: run };
+}
+
+// Category breakdown with signed shares. Shares are only produced when every group value is known and non-negative and the total is positive.
+export function categoryShares(groups) {
+  const g = (groups || []).filter((x) => x && hasValue(x.known));
+  const total = g.reduce((a, x) => a + Number(x.known), 0);
+  const ok = g.length > 0 && g.length === (groups || []).filter((x) => x && x.count !== 0).length && g.every((x) => Number(x.known) >= 0) && total > 0;
+  return { total: g.length ? total : null, rows: (groups || []).map((x) => ({ ...x, share: ok && hasValue(x.known) ? (Number(x.known) / total) * 100 : null })), shareState: ok ? "ok" : "unavailable" };
+}
+
+// ---- Finished goods ------------------------------------------------------------------------------------------------
+// Installed server statuses (mos_status of get_mis_finished_goods_sku_page). NORMAL there also holds non-zero stock whose cover is unknown.
+export const FG_SERVER_STATUS = Object.freeze({
+  ZERO_STOCK: { label: "Zero stock", tone: "danger" }, BELOW_1_MONTH: { label: "Below 1 month", tone: "warn" },
+  ONE_TO_THREE_MONTHS: { label: "1 to 3 months", tone: "info" }, NORMAL: { label: "Normal", tone: "ok" }, ABOVE_6_MONTHS: { label: "Above 6 months", tone: "high" },
+});
+// Corrected, mutually exclusive cover statuses (candidate contract: cover_status). Boundaries follow the installed rule: 1 and 3 belong to "1 to 3", 6 to "3 to 6".
+export const FG_COVER = Object.freeze([
+  { key: "NEGATIVE_STOCK", label: "Negative stock", tone: "danger", filter: "negative_stock" },
+  { key: "ZERO_STOCK", label: "Zero stock", tone: "danger", filter: "zero_stock" },
+  { key: "BELOW_1_MONTH", label: "Below 1 month", tone: "warn", filter: "below_1_month" },
+  { key: "ONE_TO_THREE_MONTHS", label: "1 to 3 months", tone: "info", filter: "one_to_three_months" },
+  { key: "THREE_TO_SIX_MONTHS", label: "3 to 6 months", tone: "ok", filter: "three_to_six_months" },
+  { key: "ABOVE_6_MONTHS", label: "Above 6 months", tone: "high", filter: "above_6_months" },
+  { key: "COVER_UNAVAILABLE", label: "Cover not available", tone: "muted", filter: "cover_unavailable" },
+]);
+export const fgCoverOf = (key) => FG_COVER.find((c) => c.key === key) || null;
+
+// Row presentation of a status: the server value is shown as returned. When the installed server says NORMAL for stock without a
+// cover figure the label says so explicitly (a visible annotation, not a silent reclassification).
+export function fgRowStatus(row) {
+  if (!row) return { key: "", label: "Not available", tone: "muted", note: "" };
+  if (row.cover_status) {
+    const c = fgCoverOf(row.cover_status);
+    return c ? { key: c.key, label: c.label, tone: c.tone, note: "" } : { key: String(row.cover_status), label: String(row.cover_status), tone: "muted", note: "" };
+  }
+  const s = FG_SERVER_STATUS[row.mos_status];
+  if (!s) return { key: "", label: row.mos_status ? String(row.mos_status) : "Not available", tone: "muted", note: "" };
+  if (row.mos_status === "NORMAL" && !hasValue(row.mos_overall)) return { key: "NORMAL", label: "Normal · no cover figure", tone: "muted", note: "The installed status is NORMAL, but the source records no months-of-stock figure for this SKU, so the cover is unknown." };
+  return { key: row.mos_status, label: s.label, tone: s.tone, note: "" };
+}
+
+// One location cell of the distribution heatmap, from that location's own stock, forecast and months of stock. A zero MOS is
+// not automatically zero stock, and stock without a cover figure is "no cover figure", never a number.
+export function locationCover(stock, forecast, mos) {
+  const s = hasValue(stock) ? Number(stock) : null;
+  const f = hasValue(forecast) ? Number(forecast) : null;
+  const m = hasValue(mos) ? Number(mos) : null;
+  if (s === null) return { key: "unreported", label: "Not reported", tone: "muted", band: "x", stock: null, mos: m };
+  if (s < 0) return { key: "negative", label: "Negative stock", tone: "danger", band: "neg", stock: s, mos: m };
+  if (s === 0) return { key: "none", label: "No stock", tone: "muted", band: "none", stock: 0, mos: m };
+  if (m === null) return { key: "nocover", label: f === 0 ? "No forecast demand" : "No cover figure", tone: "muted", band: "nocover", stock: s, mos: null };
+  const band = m < 1 ? "b1" : m <= 3 ? "b2" : m <= 6 ? "b3" : "b4";
+  const label = { b1: "Below 1 month", b2: "1 to 3 months", b3: "3 to 6 months", b4: "Above 6 months" }[band];
+  return { key: band, label, tone: { b1: "warn", b2: "info", b3: "ok", b4: "high" }[band], band, stock: s, mos: m };
+}
+export const FG_LOCATIONS = Object.freeze([
+  { key: "ik", label: "IK", name: "IK stock", note: "IK as reported by the stock source; KKD is reported separately, so IK is not all of Kerala." },
+  { key: "kkd", label: "KKD", name: "KKD stock", note: "KKD as reported by the stock source, separate from IK." },
+  { key: "ok", label: "OK", name: "OK stock", note: "OK as reported by the stock source." },
+]);
+
+// Location comparison from a complete scope summary. Shares of stock value need every location known and non-negative.
+export function fgLocationTotals(s) {
+  if (!s) return null;
+  const rows = FG_LOCATIONS.map((l) => ({ ...l, units: hasValue(s[`stock_units_${l.key}`]) ? Number(s[`stock_units_${l.key}`]) : null, value: hasValue(s[`stock_value_${l.key}`]) ? Number(s[`stock_value_${l.key}`]) : null, forecast: hasValue(s[`forecast_units_${l.key}`]) ? Number(s[`forecast_units_${l.key}`]) : null }));
+  const known = rows.every((r) => r.value !== null && r.value >= 0);
+  const sum = known ? rows.reduce((a, r) => a + r.value, 0) : null;
+  const overall = hasValue(s.stock_value_overall) ? Number(s.stock_value_overall) : null;
+  // The locations must add up to the reported overall (to the paisa) before shares are drawn.
+  const reconciles = known && overall !== null && Math.abs(sum - overall) < 0.5;
+  return { rows: rows.map((r) => ({ ...r, share: reconciles && sum > 0 && r.value !== null ? (r.value / sum) * 100 : null })), overall, reconciles, max: known ? Math.max(0, ...rows.map((r) => r.value)) : null };
+}
+
+// ---- Exports -------------------------------------------------------------------------------------------------------
+// Context lines first (scope, mode, filters, sort, source time), then a header and native numeric values. Safe against formula injection.
+export function buildContextCsv(lines, columns, rows) {
+  const out = (lines || []).filter(Boolean).map((l) => csvCell(l));
+  out.push(columns.map((c) => csvCell(c.label)).join(","));
+  for (const r of rows) out.push(columns.map((c) => csvCell(c.get(r))).join(","));
+  return out.join("\r\n") + "\r\n";
+}
+const nz = (v) => (hasValue(v) ? Number(v) : "");
+export const INV_EXPORT_COLUMNS = Object.freeze([
+  { label: "Code", get: (r) => r.code ?? "" }, { label: "Item", get: (r) => r.item_name ?? "" }, { label: "Category", get: (r) => r.category_label ?? "" },
+  { label: "Subcategory", get: (r) => r.subcategory_label ?? "" }, { label: "Group", get: (r) => r.group_label ?? "" }, { label: "Subgroup", get: (r) => r.subgroup_label ?? "" },
+  { label: "Source", get: (r) => r.source_label ?? "" }, { label: "Quantity", get: (r) => nz(r.qty_value) }, { label: "Unit", get: (r) => r.uom ?? "" },
+  { label: "Average rate (INR)", get: (r) => nz(r.avg_rate_value) }, { label: "Stock value (INR)", get: (r) => nz(r.stock_value) }, { label: "Status", get: (r) => inventoryRowFlags(r).map((f) => f.label).join("; ") },
+]);
+export const FG_EXPORT_COLUMNS = Object.freeze([
+  { label: "SKU id", get: (r) => r.sku_id ?? "" }, { label: "Product id", get: (r) => r.product_id ?? "" }, { label: "Item", get: (r) => r.item ?? "" },
+  { label: "Pack size", get: (r) => nz(r.pack_size) }, { label: "Unit", get: (r) => r.uom ?? "" }, { label: "Classification", get: (r) => r.classification ?? "" },
+  ...["ik", "kkd", "ok", "overall"].flatMap((k) => [
+    { label: `Stock ${k.toUpperCase()}`, get: (r) => nz(r[`stock_${k}`]) }, { label: `Forecast ${k.toUpperCase()}`, get: (r) => nz(r[`forecast_${k}`]) },
+    { label: `Months of stock ${k.toUpperCase()}`, get: (r) => nz(r[`mos_${k}`]) }, { label: `Stock value ${k.toUpperCase()} (INR)`, get: (r) => nz(r[`stock_value_${k}`]) },
+  ]),
+  { label: "Cover status", get: (r) => fgRowStatus(r).label }, { label: "Same IK and OK MRP", get: (r) => (r.shade_flag === true ? "Yes" : r.shade_flag === false ? "No" : "") },
+]);
+// An export is accepted only when the server says it holds the complete filtered scope and the row count matches the stated total.
+export function exportIsComplete(rows, total, scope) {
+  return Array.isArray(rows) && rows.length > 0 && scope === "ALL_FILTERED" && hasValue(total) && rows.length === Number(total);
+}

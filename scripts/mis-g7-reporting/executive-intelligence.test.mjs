@@ -186,7 +186,7 @@ test("Finance reporting reads the installed contracts and keeps KYC writes out o
   const names = new Set([...js.matchAll(/["']((?:get_mis|v_mis|v_ei|mv_mis|ei)_[a-z_]+)["']/g)].map((m) => m[1]));
   assert.deepEqual([...names].sort(), [
     "ei_capabilities", "ei_debtor_lookups", "ei_facility_sales_scope", "ei_finance_classification_breakdown", "ei_management_alerts", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_mtd_product_page", "ei_sales_refresh_status", "ei_sales_territory",
-    "get_mis_finance_ageing_party_page", "get_mis_finance_ageing_summary", "get_mis_finance_bill_page", "get_mis_finance_party_page", "get_mis_finished_goods_sku_page", "get_mis_inventory_item_page", "get_mis_production_value_summary",
+    "get_mis_finance_ageing_party_page", "get_mis_finance_ageing_summary", "get_mis_finance_bill_page", "get_mis_finance_party_page", "get_mis_finished_goods_scope_analytics", "get_mis_finished_goods_sku_page", "get_mis_inventory_item_page", "get_mis_inventory_scope_analytics", "get_mis_production_value_summary",
     "mv_mis_executive_summary", "v_ei_sales_mtd_summary", "v_mis_batch_pipeline", "v_mis_finance_tab_summary", "v_mis_financial_position", "v_mis_finished_goods_tab_summary",
     "v_mis_inventory_tab_summary",
   ]);
@@ -358,26 +358,28 @@ test("Products: a whole-business position failure is independent of the register
   await page.context().close();
 });
 
-test("Materials Inventory (R1 canonical): official labels, exact figures, scope indicator, certified total, category filters all/RM/PM/IND", { skip: SK }, async () => {
+test("Materials Inventory (R1 canonical, R8 layout): official labels, exact figures, scope indicator, mode bar, category filters all/RM/PM/IND", { skip: SK }, async () => {
   const { page } = await open({ lens: "inventory" });
-  await page.waitForSelector(".ei-metrics-wide .ei-metric");
-  const tiles = await page.$$eval(".ei-metrics-wide .ei-metric", (m) => m.map((x) => [x.querySelector(".ei-metric-label").textContent, x.querySelector(".ei-metric-value").textContent, x.querySelector(".ei-metric-sub")?.textContent]));
-  assert.deepEqual(tiles, [["Stock value", "₹4,03,52,624.34", "All rows valued and classified"], ["Raw Material", "₹3,12,48,056.95", "828 items"], ["Packing Material", "₹80,51,832.75", "877 items"], ["Indirect Materials & Utilities", "₹10,52,734.64", "68 items"]]);
-  const c = await text(page, ".ei-coverage"); assert.match(c, /1,773 of 1,773 items valued/); assert.match(c, /329 with zero quantity \(valid zero\)/);
-  assert.match(await text(page, "#inventoryScopeNote"), /Raw Material · Packing Material · Indirect Materials & Utilities/);
+  await page.waitForSelector("#inventoryScopeNote .ei-metric");
+  const tiles = await page.$$eval("#inventoryScopeNote .ei-metric", (m) => m.map((x) => [x.querySelector(".ei-metric-label").textContent.trim(), x.querySelector(".ei-metric-value").textContent.trim(), x.querySelector(".ei-metric-sub")?.textContent.trim()]));
+  assert.deepEqual(tiles, [["Stock value", "₹4,03,52,624.34", "1,773 of 1,773 items valued"], ["Items", "1,773", "329 with zero quantity"], ["Needs review", "0", "Nothing flagged"], ["Largest category", "Raw Material", "₹3,12,48,056.95 · 77.4% of known value"]]);
+  assert.deepEqual(await page.$$eval("#inventoryModes [role=tab]", (t) => t.map((x) => x.textContent.trim())), ["Stock", "Analysis", "Exceptions"]);
+  assert.match(await text(page, "#inventoryScopeNote"), /Current stock position/); assert.match(await text(page, "#inventoryScopeNote"), /Whole business/);
   assert.doesNotMatch(await text(page, "#inventoryScopeNote"), /Inventory note|Consumables|Fuel/, "the old long scope note and legacy split are gone");
-  assert.equal(await page.$$eval("#inventoryScopeNote .ei-metric .ei-dbar", (e) => e.length), 3, "one inline bar per category tile (real same-unit values), not a repeated chart"); assert.equal(await page.$$eval(".ei-bars li", (e) => e.length), 0);
   assert.deepEqual(await page.$$eval('input[name="inventoryFilter"]', (r) => r.map((x) => [x.value, x.parentElement.textContent.trim(), x.disabled])), [["all", "All materials", false], ["RM", "Raw Material", false], ["PM", "Packing Material", false], ["IND", "Indirect Materials & Utilities", false]]);
   await page.click("#inventoryFilterBtn"); await page.check('input[name="inventoryFilter"][value="IND"]');
   await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "get_mis_inventory_item_page" && c.args.p_source_kind === "IND"));
   assert.equal(await page.evaluate(() => document.activeElement?.id), "inventoryFilterBtn", "focus returns to the filter button");
   assert.equal((await calls(page, "get_mis_inventory_item_page")).at(-1).args.p_offset, 0);
+  // the installed contract has no analytics RPC: it is only probed (an absent RPC is the capability signal), and no extended argument is ever sent to the installed page RPC
+  assert.ok((await calls(page, "get_mis_inventory_scope_analytics")).length <= 2, "capability probe only");
+  assert.deepEqual(Object.keys((await calls(page, "get_mis_inventory_item_page")).at(-1).args).sort(), ["p_limit", "p_offset", "p_search", "p_source_kind"]);
   await page.context().close();
 });
 
 test("Materials Inventory: gaps, unclassified, duplicates and NULL groups are disclosed; total is not certified; row values distinguish valid zero from unavailable", { skip: SK }, async () => {
   const { page } = await open({ lens: "inventory" });
-  await page.waitForSelector(".ei-metrics-wide .ei-metric");
+  await page.waitForSelector("#inventoryScopeNote .ei-metric");
   await page.evaluate((r1) => { window.__mis.handlers.v_mis_inventory_tab_summary = () => ({ data: { ...r1, canonical_pm_known_value: null, canonical_pm_valuation_gap_count: 877, valuation_gap_item_count: 877, unclassified_item_count: 3, unclassified_known_value: null, duplicate_item_row_count: 2, canonical_ind_item_count: 0, canonical_ind_known_value: null }, error: null }); }, await page.evaluate(() => window.__mis.CANONICAL_INVENTORY));
   await page.evaluate(() => { window.__mis.handlers.get_mis_inventory_item_page = () => ({ data: [
     { source_kind: "rm", source_label: "Raw Material", code: "Z", item_name: "Zero qty no rate", qty_value: 0, avg_rate_value: null, stock_value: 0, category_label: "Raw Material", total_rows: 4 },
@@ -386,17 +388,16 @@ test("Materials Inventory: gaps, unclassified, duplicates and NULL groups are di
     { source_kind: "rm", source_label: "Raw Material", code: "<b>X</b>", item_name: "<img src=x onerror=\"window.__pwn=1\">", qty_value: null, avg_rate_value: 5, stock_value: null, category_label: "Raw Material", total_rows: 4 },
   ], error: null }); });
   await page.click("#refreshBtn"); await page.waitForFunction(() => /Known stock value/.test(document.querySelector("#inventoryScopeNote").textContent));
-  const t = await page.$$eval(".ei-metrics-wide .ei-metric", (m) => m.map((x) => [x.querySelector(".ei-metric-label").textContent, x.querySelector(".ei-metric-value").textContent, x.querySelector(".ei-metric-sub")?.textContent]));
-  assert.deepEqual(t[0], ["Known stock value", "₹4,03,52,624.34", "Not a certified total"]);
-  assert.deepEqual(t.find((x) => x[0] === "Packing Material"), ["Packing Material", "Unavailable", "877 source rows · 877 without usable valuation"], "NULL known value is unavailable, never zero");
-  assert.deepEqual(t.find((x) => x[0] === "Indirect Materials & Utilities").slice(0, 2), ["Indirect Materials & Utilities", "No items"]);
-  assert.deepEqual(t.find((x) => x[0] === "Unclassified"), ["Unclassified", "Unavailable", "3 source rows"]);
-  const cov = await text(page, ".ei-coverage"); assert.match(cov, /831 of 1,708 source rows valued/); assert.match(cov, /877 source rows lack a usable valuation/); assert.match(cov, /3 unclassified/); assert.match(cov, /2 duplicate item rows/);
-  assert.equal(await page.$(".ei-bars"), null, "no composition chart when fewer than two categories have a known value");
+  const t = await page.$$eval("#inventoryScopeNote .ei-metric", (m) => m.map((x) => [x.querySelector(".ei-metric-label").textContent.trim(), x.querySelector(".ei-metric-value").textContent.trim(), x.querySelector(".ei-metric-sub")?.textContent.trim()]));
+  assert.deepEqual(t[0], ["Known stock value", "₹4,03,52,624.34", "831 of 1,708 source rows valued"], "not certified: known value, source rows, never a certified total");
+  assert.equal(t[2][0], "Needs review"); assert.equal(t[2][1], "882"); assert.match(t[2][2], /877 no usable rate/); assert.match(t[2][2], /3 unclassified/); assert.match(t[2][2], /2 duplicate/);
+  await page.click('[data-x-mode="analysis"]'); await page.waitForSelector("#inventoryScopeNote .ei-metric");
+  assert.doesNotMatch(await text(page, "#inventoryPanel"), /Packing Material[^\n]*₹0\.00/, "a NULL known value is unavailable, never zero");
+  await page.click('[data-x-mode="stock"]'); await page.waitForSelector(".inventory-table tbody tr");
   const rows = await page.$$eval(".inventory-table tbody tr", (r) => r.map((x) => [...x.children].map((c) => c.textContent.trim())));
-  assert.equal(rows[0][5], "₹0.00", "zero quantity with a missing rate is a valid zero"); assert.equal(rows[0][4], "No rate");
-  assert.equal(rows[1][5], "Unavailable"); assert.equal(rows[2][5], "Unavailable"); assert.equal(rows[2][2], "Unclassified"); assert.equal(rows[3][3], "Unavailable");
-  assert.equal(await page.evaluate(() => window.__pwn), undefined, "returned content is escaped, not executed"); assert.match(rows[3][1], /<img src=x/);
+  assert.equal(rows[0][4], "₹0.00", "zero quantity with a missing rate is a valid zero"); assert.equal(rows[0][3], "No rate");
+  assert.equal(rows[1][4], "Unavailable"); assert.equal(rows[2][4], "Unavailable"); assert.match(rows[2][1], /Unclassified/); assert.equal(rows[3][2], "Unavailable");
+  assert.equal(await page.evaluate(() => window.__pwn), undefined, "returned content is escaped, not executed"); assert.match(rows[3][0], /<img src=x/);
   await page.context().close();
 });
 
@@ -409,7 +410,7 @@ test("Materials Inventory: before install / after recovery the canonical fields 
     await page.click("#refreshBtn"); await page.waitForSelector(".ei-state-unavailable");
     const s = await text(page, "#inventoryScopeNote");
     assert.match(s, /Canonical materials valuation is unavailable/); assert.doesNotMatch(s, /₹|Consumables|Fuel|Stock value|Raw Material ·/, `${shape}: no value, no legacy split`);
-    assert.equal(await page.$(".ei-metrics-wide"), null);
+    assert.equal(await page.$("#inventoryScopeNote .ei-metric"), null);
     assert.deepEqual(await page.$$eval('input[name="inventoryFilter"]', (r) => r.map((x) => [x.value, x.disabled])), [["all", false], ["RM", true], ["PM", true], ["IND", true]]);
     assert.match(await page.textContent(".inventory-filter-drawer"), /canonical inventory contract/);
     await page.context().close();
@@ -418,7 +419,7 @@ test("Materials Inventory: before install / after recovery the canonical fields 
 
 test("Materials Inventory: a chosen category filter is reset to All (and re-requested) if the contract turns out not to be canonical", { skip: SK }, async () => {
   const { page } = await open({ lens: "inventory" });
-  await page.waitForSelector(".ei-metrics-wide .ei-metric");
+  await page.waitForSelector("#inventoryScopeNote .ei-metric");
   await page.click("#inventoryFilterBtn"); await page.check('input[name="inventoryFilter"][value="RM"]');
   await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "get_mis_inventory_item_page" && c.args.p_source_kind === "RM"));
   await page.evaluate(() => { window.__mis.handlers.v_mis_inventory_tab_summary = () => ({ data: { total_inventory_item_count: 1 }, error: null }); });
@@ -430,9 +431,10 @@ test("Materials Inventory: a chosen category filter is reset to All (and re-requ
 
 test("Finished Goods: current stock vs period flows kept apart; zero stock separate from low cover; existing filters and drilldown preserved", { skip: SK }, async () => {
   const { page } = await open({ lens: "finished-goods", noWait: true }); await page.waitForSelector(".fg-table");
-  const t = await page.$$eval("#fgScopeNote .ei-metric", (m) => m.map((x) => [x.querySelector(".ei-metric-label").textContent, x.querySelector(".ei-metric-value").textContent]));
-  assert.deepEqual(t, [["SKUs", "622"], ["Stock value", "₹100.00"]]);
-  assert.match(await text(page, "#fgScopeNote .ei-seg-legend"), /Zero stock 54.*Below 1 month 104.*Above 6 months 101/, "status counts live in the stacked bar legend, once");
+  await page.waitForSelector("#fgScopeNote .ei-metric");
+  const t = await page.$$eval("#fgScopeNote .ei-metric", (m) => m.map((x) => [x.querySelector(".ei-metric-label").textContent.trim(), x.querySelector(".ei-metric-value").textContent.trim()]));
+  assert.deepEqual(t, [["SKUs", "622"], ["Stock value", "₹100.00"], ["Zero stock", "54"], ["Below 1 month cover", "104"]]);
+  assert.deepEqual(await page.$$eval("#fgModes [role=tab]", (x) => x.map((e) => e.textContent.trim())), ["Stock", "Coverage", "Distribution"]);
   assert.match(await text(page, "#fgScopeNote"), /Current stock position/); assert.match(await text(page, "#fgScopeNote"), /Period transfers into finished goods are on the Production Performance lens/);
   await page.click('#fgScopeNote [data-lens-link="production"]'); await page.waitForSelector(".pv-kpi");
   assert.equal(await page.getAttribute('[data-tab="production"]', "aria-selected"), "true");
@@ -486,7 +488,7 @@ test("a lens left mid-request cannot repaint, and a newly opened lens shows load
   await page.waitForTimeout(150);
   assert.doesNotMatch(await text(page, "#tabPanel"), /STALE-FINANCE/);
   await page.evaluate(() => window.__mis.slow.sum.resolve({ data: { ...window.__mis.CANONICAL_INVENTORY }, error: null }));
-  await page.waitForSelector(".ei-metrics-wide .ei-metric"); await page.context().close();
+  await page.waitForSelector("#inventoryScopeNote .ei-metric"); await page.context().close();
 });
 
 test("returned content is escaped in every lens", { skip: SK }, async () => {
@@ -729,9 +731,9 @@ test("Overview aligns with the canonical Materials lens: same figure, same certi
   const ov = await card(page);
   assert.equal(ov.value, "₹4,03,52,624.34"); assert.equal(ov.basis, "Current position"); assert.match(ov.info, /1,773 of 1,773 items valued/); assert.match(ov.info, /same figure and coverage as the Materials Inventory lens/);
   assert.doesNotMatch(await text(page, ".ei-overview"), /Manufacturing Inventory Value|₹7,000/, "the legacy snapshot figure is not shown");
-  await page.click('[data-tab="inventory"]'); await page.waitForSelector(".ei-metrics-wide .ei-metric");
-  assert.equal(await page.$eval(".ei-metrics-wide .ei-metric .ei-metric-value", (e) => e.textContent), ov.value, "Overview and lens show the same number");
-  assert.match(await text(page, ".ei-coverage"), /1,773 of 1,773 items valued/);
+  await page.click('[data-tab="inventory"]'); await page.waitForSelector("#inventoryScopeNote .ei-metric");
+  assert.equal(await page.$eval("#inventoryScopeNote .ei-metric .ei-metric-value", (e) => e.textContent.trim()), ov.value, "Overview and lens show the same number");
+  assert.match(await text(page, "#inventoryScopeNote"), /1,773 of 1,773 items valued/);
   // partial coverage and missing diagnostics: both views say "not certified"; missing diagnostics never read as zero
   for (const [patch, basis] of [[{ valuation_gap_item_count: 5 }, /Known value, not certified/], [{ duplicate_item_row_count: null }, /Known value, not certified/]]) {
     await page.evaluate((p) => { window.__mis.handlers.v_mis_inventory_tab_summary = () => ({ data: { ...window.__mis.CANONICAL_INVENTORY, ...p }, error: null }); }, patch);

@@ -214,9 +214,9 @@ test("Finished Goods: filter values/labels and status labels (RPC value stays 's
     await page.click('[data-tab="finished-goods"]');
     await page.waitForSelector(".fg-table");
     const opts = await page.$$eval('input[name="fgFilter"]', (r) => r.map((x) => [x.value, x.parentElement.textContent.trim()]));
-    assert.deepEqual(opts, [["all", "All"], ["zero_stock", "Zero Stock"], ["below_1_month", "Below 1 Month"], ["one_to_three_months", "1 to 3 Months"], ["above_6_months", "Above 6 Months"], ["normal", "Normal"], ["shaded", "Same IK/OK MRP"]]);
+    assert.deepEqual(opts, [["all", "All"], ["zero_stock", "Zero stock"], ["below_1_month", "Below 1 month"], ["one_to_three_months", "1 to 3 months"], ["above_6_months", "Above 6 months"], ["normal", "Normal (3 to 6 months, or no cover figure)"], ["shaded", "Same IK/OK MRP"]]);
     const statuses = await page.$$eval(".fg-table tbody tr td:nth-child(7)", (c) => c.slice(0, 5).map((x) => x.textContent));
-    assert.deepEqual(statuses, ["Zero Stock", "Below 1 Month", "1 to 3 Months", "Above 6 Months", "Normal"]);
+    assert.deepEqual(statuses, ["Zero stock", "Below 1 month", "1 to 3 months", "Above 6 months", "Normal"]);
     await page.click("#fgFilterBtn");
     await page.check('input[name="fgFilter"][value="shaded"]');
     await page.waitForFunction(() => document.querySelectorAll("#fgSkuTableWrap tbody tr").length === 25);
