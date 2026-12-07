@@ -19,14 +19,14 @@ SET LOCAL statement_timeout='90s';
 SET LOCAL search_path=public,pg_catalog;
 
 -- 0. Guard: refuse to run if the installed functions are not the expected 4-argument ones (drift).
-DO $$
+DO $guard$
 BEGIN
   IF to_regprocedure('public.get_mis_inventory_item_page(text,text,integer,integer)') IS NULL
      OR to_regprocedure('public.get_mis_finished_goods_sku_page(text,text,integer,integer)') IS NULL THEN
     RAISE EXCEPTION 'R8 stock extension: installed paged RPC signatures not found (already applied or drift)';
   END IF;
   IF md5(pg_get_functiondef('public.get_mis_inventory_item_page(text,text,integer,integer)'::regprocedure)) <> '9d94e5247bd599ad5b0e27e062171f90' OR md5(pg_get_functiondef('public.get_mis_finished_goods_sku_page(text,text,integer,integer)'::regprocedure)) <> '6d33395f4dbf0ce309a5025142ae373c' THEN RAISE EXCEPTION 'Installed function definition drift'; END IF;
-END $;
+END $guard$;
 
 -- 1. Materials: canonical filtered/flagged scope ---------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION app_private.ei_inventory_scope(
