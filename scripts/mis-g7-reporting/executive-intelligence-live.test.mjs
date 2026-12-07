@@ -42,7 +42,7 @@ test("launcher: legacy Sales Viewer permissions never open Executive Intelligenc
   // the exception is for that one key only: no other module is opened by sales-data-viewer
   for (const key of ["finance-dashboard", "pec", "costing", "e-aushadhi", "sales-data-viewer-admin", "view-logs", "admin-console"])
     assert.equal(getModuleAccessLevel({ moduleKey: key, minNavMode: "view" }, map(["module:sales-data-viewer", true, false])), "none", key);
-  assert.equal(getModuleAccessLevel({ moduleKey: "sales-data-viewer", minNavMode: "view" }, map(["module:sales-data-viewer", true, false])), "view", "the legacy Sales Viewer stays until formal replacement");
+  assert.doesNotMatch(read("public/shared/js/module-registry.js"), /["\x27]sales-viewer["\x27]\s*:|sales_viewer\s*:/, "legacy aliases removed");
 });
 
 test("launcher: one module key, no duplicate route, no new permission target, no legacy launcher exception", () => {
