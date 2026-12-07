@@ -1,17 +1,12 @@
 # Windows handoff and opening evidence
 
-Use the agent package from the reviewed PR head during a worker maintenance interval. Run the commands locally on the Windows producer host with the same versioned checkout and Python installation used for the agent. The example root is the existing D: layout. Substitute the installed root if it differs.
+Use the agent package from the reviewed PR head during a worker maintenance interval. Run the acceptance runner on the Windows producer host from a versioned checkout.
 
 ```powershell
-$AgentRoot = 'D:\tally-agent'
-$Installer = '.\tools\tally-agent-canonical\install_agent_files.py'
-py -3 $Installer --agent-root $AgentRoot --dry-run
-if ($LASTEXITCODE -ne 0) { throw 'Unexpected agent files. Review the reported hashes.' }
-py -3 $Installer --agent-root $AgentRoot --apply
-if ($LASTEXITCODE -ne 0) { throw 'Installation failed.' }
-py -3 $Installer --agent-root $AgentRoot --verify
-if ($LASTEXITCODE -ne 0) { throw 'Installed files did not verify.' }
+py -3 .\tools\tally-agent-canonical\run_inventory_acceptance.py --agent-root 'D:\tally-agent'
 ```
+
+The runner checks installed hashes, issues one FY24–25 opening report request against the local Tally listener, records request and response hashes under the agent work directory, then installs and verifies the consumer. A failed opening probe leaves the consumer installation untouched. Set `--tally-url` only if the installed loopback listener differs from the default. After verifying FY24–25 quantities and units in Tally, use the same runner with `--company 'SASV 2025-2026'` or `--company 'SASV 2026-2027'` for subsequent boundaries.
 
 ## Producer integration and one-day acceptance
 
@@ -44,7 +39,7 @@ Acceptance requires one successful receipt with `verified_legacy_handoff`, the e
 For rollback, stop adding producer tokens, revert the versioned producer hook, and restore the installer backup recorded in its install receipt. Leave regular producer and legacy cron jobs active.
 
 ```powershell
-py -3 $Installer --agent-root $AgentRoot --rollback '<backup_dir from INSTALL_RECEIPT>'
+py -3 .\tools\tally-agent-canonical\run_inventory_acceptance.py --agent-root 'D:\tally-agent' --rollback '<backup_dir from INSTALL_RECEIPT>'
 ```
 
 ## Bounded Tally opening-balance probe

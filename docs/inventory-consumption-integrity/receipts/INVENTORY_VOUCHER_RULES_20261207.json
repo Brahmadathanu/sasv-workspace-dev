@@ -562,7 +562,7 @@
     "movement_class": "transfer_custody",
     "entry_mode_like": null,
     "item_group_code": null,
-    "narration_regex": "^For spray (powdering|drying)$",
+    "narration_regex": "^For[[:space:]]+spray[[:space:]]+(powdering|drying)$",
     "consumption_sign": 0,
     "in_stock_equation": true,
     "voucher_type_like": "Material Out",
