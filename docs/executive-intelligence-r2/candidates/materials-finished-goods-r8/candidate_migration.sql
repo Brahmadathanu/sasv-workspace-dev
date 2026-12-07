@@ -156,20 +156,76 @@ END;
 $f$;
 
 -- 4. Finished goods: canonical filtered scope with a corrected, mutually exclusive cover status ----------------------------
+-- Independent, gated read of import acceptance and canonical scope evidence.
+CREATE FUNCTION app_private.ei_fg_stock_evidence()
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $e$
+WITH day AS (SELECT max(as_of_date) d FROM public.sku_stock_snapshot WHERE as_of_date<=current_date),
+g AS (SELECT id,code FROM public.godowns WHERE code IN ('HO_IK','KKD','HO_OK')),
+raw AS MATERIALIZED (
+ SELECT t.*,v.sku_id,v.godown_id,c.scope
+ FROM public.tally_stock_by_name t JOIN day ON t.as_of_date=day.d
+ LEFT JOIN public.v_stock_to_ids v USING(as_of_date,godown_label,tally_item_name)
+ LEFT JOIN LATERAL (SELECT scope FROM public.sales_item_scope c WHERE c.alias_key=public.normalize_key(t.tally_item_name) AND c.effective_from<=t.as_of_date ORDER BY effective_from DESC,id DESC LIMIT 1)c ON true
+),
+mapped AS (SELECT godown_id,sku_id,sum(qty_units) qty,sum(stock_value) val FROM raw WHERE sku_id IS NOT NULL AND godown_id IS NOT NULL GROUP BY 1,2),
+snap AS (SELECT s.* FROM public.sku_stock_snapshot s JOIN day ON s.as_of_date=day.d),
+diff AS (SELECT coalesce(m.godown_id,s.godown_id) godown_id,count(*) FILTER(WHERE m.sku_id IS NULL OR s.sku_id IS NULL OR m.qty IS DISTINCT FROM s.qty_units OR m.val IS DISTINCT FROM s.stock_value) gaps FROM mapped m FULL JOIN snap s USING(godown_id,sku_id) GROUP BY 1),
+coverage AS (
+ SELECT g.code, EXISTS(SELECT 1 FROM public.etl_jobs j JOIN public.godown_aliases a ON a.alias_key=lower(btrim(j.params->>'godown_label')) WHERE a.godown_id=g.id AND j.job_type='PARSE_STOCK' AND j.status='done' AND j.params->>'validation_status'='ACCEPTED' AND j.params->>'as_of_date'=(SELECT d::text FROM day)) AND coalesce((SELECT gaps FROM diff WHERE godown_id=g.id),0)=0 AND EXISTS(SELECT 1 FROM raw WHERE godown_id=g.id) AND NOT EXISTS(SELECT 1 FROM raw WHERE (godown_id=g.id OR godown_id IS NULL) AND (godown_id IS NULL OR (sku_id IS NULL AND scope IS DISTINCT FROM 'OTHER_MANUFACTURING_UNIT'))) complete
+ FROM g
+)
+SELECT CASE WHEN app_private.ei_read_lens('finished-goods') THEN jsonb_build_object(
+ 'as_of',(SELECT d FROM day),
+ 'coverage',(SELECT jsonb_object_agg(code,complete) FROM coverage),
+ 'raw_value',(SELECT sum(stock_value) FROM raw),
+ 'other_unit_value',(SELECT sum(stock_value) FROM raw WHERE sku_id IS NULL AND scope='OTHER_MANUFACTURING_UNIT'),
+ 'other_unit_rows',(SELECT count(*) FROM raw WHERE sku_id IS NULL AND scope='OTHER_MANUFACTURING_UNIT'),
+ 'unclassified_rows',(SELECT count(*) FROM raw WHERE godown_id IS NULL OR (sku_id IS NULL AND scope IS DISTINCT FROM 'OTHER_MANUFACTURING_UNIT')),
+ 'unclassified_value',(SELECT sum(stock_value) FROM raw WHERE godown_id IS NULL OR (sku_id IS NULL AND scope IS DISTINCT FROM 'OTHER_MANUFACTURING_UNIT')),
+ 'inactive_value',(SELECT sum(s.stock_value) FROM snap s JOIN public.product_skus k ON k.id=s.sku_id WHERE NOT k.is_active),
+ 'inactive_rows',(SELECT count(*) FROM snap s JOIN public.product_skus k ON k.id=s.sku_id WHERE NOT k.is_active)
+ ) ELSE NULL END;
+$e$;
+REVOKE ALL ON FUNCTION app_private.ei_fg_stock_evidence() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION app_private.ei_fg_stock_evidence() TO authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION app_private.ei_fg_scope(p_mos_filter text DEFAULT 'all', p_search text DEFAULT '', p_location text DEFAULT 'all')
 RETURNS TABLE(category_name text, sub_category_name text, product_group_name text, sub_group_name text, product_id integer, item text, sku_id bigint, pack_size numeric, uom text,
               stock_ik numeric, stock_kkd numeric, stock_ok numeric, stock_overall numeric, forecast_ik numeric, forecast_kkd numeric, forecast_ok numeric, forecast_overall numeric,
               mos_ik numeric, mos_kkd numeric, mos_ok numeric, mos_overall numeric, stock_value_ik numeric, stock_value_kkd numeric, stock_value_ok numeric, stock_value_overall numeric,
               shade_flag boolean, mos_status text, cover_status text, classification text)
 LANGUAGE sql STABLE SET search_path TO 'pg_catalog','public','pg_temp' AS $f$
-  WITH base AS (
-    SELECT v.category_name, v.sub_category_name, v.product_group_name, v.sub_group_name, v.product_id, v.item, v.sku_id, v.pack_size, v.uom,
-           v.stock_ik, v.stock_kkd, v.stock_ok, v.stock_ik+v.stock_kkd+v.stock_ok AS stock_overall,
-           v.forecast_ik, v.forecast_kkd, v.forecast_ok, v.forecast_ik+v.forecast_kkd+v.forecast_ok AS forecast_overall,
-           v.mos_ik, v.mos_kkd, v.mos_ok, v.mos_overall, v.stock_value_ik, v.stock_value_kkd, v.stock_value_ok, v.stock_value_overall, v.shade_flag,
-           concat_ws(' › ', nullif(v.category_name,''), nullif(v.sub_category_name,''), nullif(v.product_group_name,''), nullif(v.sub_group_name,'')) AS classification
-    FROM public.v_stock_checker v
-    WHERE (SELECT app_private.ei_read_lens('finished-goods'))
+  WITH evidence AS MATERIALIZED (SELECT app_private.ei_fg_stock_evidence() e),
+  g AS (SELECT id,code FROM public.godowns WHERE code IN ('HO_IK','KKD','HO_OK')),
+  cells AS (
+   SELECT k.id sku_id,g.code,
+    CASE WHEN ss.sku_id IS NOT NULL THEN ss.qty_units WHEN (e.e->'coverage'->>g.code)::boolean THEN 0::numeric END stock,
+    CASE WHEN ss.sku_id IS NOT NULL THEN ss.stock_value WHEN (e.e->'coverage'->>g.code)::boolean THEN 0::numeric END val,
+    f.y_hat forecast
+   FROM public.product_skus k CROSS JOIN g CROSS JOIN evidence e
+   LEFT JOIN public.v_sku_stock_current ss ON ss.sku_id=k.id AND ss.godown_id=g.id
+   LEFT JOIN public.sku_forecast_monthly_base f ON f.sku_id=k.id AND f.godown_id=g.id AND f.month_start=(date_trunc('month',current_date)+CASE WHEN extract(day FROM current_date)>=25 THEN interval '1 month' ELSE interval '0 month' END)::date
+   WHERE k.is_active AND (SELECT app_private.ei_read_lens('finished-goods'))
+  ), pivot AS (
+    SELECT sku_id,
+    max(stock) FILTER(WHERE code='HO_IK') stock_ik,max(stock) FILTER(WHERE code='KKD') stock_kkd,max(stock) FILTER(WHERE code='HO_OK') stock_ok,
+    max(val) FILTER(WHERE code='HO_IK') stock_value_ik,max(val) FILTER(WHERE code='KKD') stock_value_kkd,max(val) FILTER(WHERE code='HO_OK') stock_value_ok,
+    max(forecast) FILTER(WHERE code='HO_IK') forecast_ik,max(forecast) FILTER(WHERE code='KKD') forecast_kkd,max(forecast) FILTER(WHERE code='HO_OK') forecast_ok
+    FROM cells GROUP BY sku_id
+  ), base AS (
+    SELECT c.category_name,sc.subcategory_name sub_category_name,pg.group_name product_group_name,sg.sub_group_name,p.id product_id,p.item,k.id sku_id,k.pack_size,k.uom,
+    a.stock_ik,a.stock_kkd,a.stock_ok,a.stock_ik+a.stock_kkd+a.stock_ok stock_overall,
+    a.forecast_ik,a.forecast_kkd,a.forecast_ok,a.forecast_ik+a.forecast_kkd+a.forecast_ok forecast_overall,
+    CASE WHEN a.forecast_ik>0 THEN round(a.stock_ik/a.forecast_ik,3) END mos_ik,
+    CASE WHEN a.forecast_kkd>0 THEN round(a.stock_kkd/a.forecast_kkd,3) END mos_kkd,
+    CASE WHEN a.forecast_ok>0 THEN round(a.stock_ok/a.forecast_ok,3) END mos_ok,
+    CASE WHEN a.forecast_ik+a.forecast_kkd+a.forecast_ok>0 THEN round((a.stock_ik+a.stock_kkd+a.stock_ok)/(a.forecast_ik+a.forecast_kkd+a.forecast_ok),3) END mos_overall,
+    a.stock_value_ik,a.stock_value_kkd,a.stock_value_ok,a.stock_value_ik+a.stock_value_kkd+a.stock_value_ok stock_value_overall,
+    coalesce(m.mrp_ik=m.mrp_ok,false) shade_flag,
+    concat_ws(' › ',nullif(c.category_name,''),nullif(sc.subcategory_name,''),nullif(pg.group_name,''),nullif(sg.sub_group_name,'')) classification
+    FROM pivot a JOIN public.product_skus k ON k.id=a.sku_id JOIN public.products p ON p.id=k.product_id
+    LEFT JOIN public.sub_groups sg ON sg.id=p.sub_group_id LEFT JOIN public.product_groups pg ON pg.id=sg.product_group_id LEFT JOIN public.sub_categories sc ON sc.id=pg.sub_category_id LEFT JOIN public.categories c ON c.id=sc.category_id
+    LEFT JOIN public.v_sku_mrp_current m ON m.sku_id=k.id
   ), st AS (
     SELECT b.*,
       -- installed rule, kept unchanged for compatibility (NORMAL still also holds non-zero stock with unknown cover)
@@ -243,8 +299,9 @@ BEGIN
   IF NOT COALESCE((SELECT app_private.ei_read_lens('finished-goods')),false) THEN RAISE EXCEPTION 'permission denied' USING ERRCODE = '42501'; END IF;
   WITH s AS MATERIALIZED (SELECT * FROM app_private.ei_fg_scope(p_mos_filter, p_search, p_location))
   SELECT jsonb_build_object(
-    'contract', 'fg_scope_analytics_v1', 'as_of', NULL, 'report_date', current_date,
-    'source_limitations', 'Stock Checker upstream normalises absent stock/forecast inputs to zero; values are source-reported, not certified absence.',
+    'contract', 'fg_scope_analytics_v1', 'as_of', (app_private.ei_fg_stock_evidence()->>'as_of'), 'report_date', current_date,
+    'whole_business_stock_evidence',app_private.ei_fg_stock_evidence(),
+    'source_limitations', 'Sparse stock omissions are zero only for accepted, reconciled godowns. Missing forecasts remain unavailable. Other-unit and inactive stock are outside active coverage.',
     'scope', (SELECT jsonb_build_object('skus', count(*), 'skus_with_stock', count(*) FILTER (WHERE stock_overall > 0),
                 'stock_value', jsonb_build_object('overall', sum(stock_value_overall), 'ik', sum(stock_value_ik), 'kkd', sum(stock_value_kkd), 'ok', sum(stock_value_ok)),
                 'stock_units', jsonb_build_object('overall', sum(stock_overall), 'ik', sum(stock_ik), 'kkd', sum(stock_kkd), 'ok', sum(stock_ok)),
