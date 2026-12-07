@@ -2586,6 +2586,22 @@
         Read-only access: workflow actions are disabled for your account.
       </div>
 
+      <details id="canonicalJitPreview" hidden>
+        <summary>Canonical JIT comparison</summary>
+        <form id="canonicalJitForm">
+          <label>From month <input type="month" name="start" required /></label>
+          <label>To month <input type="month" name="end" required /></label>
+          <button type="submit">Run comparison</button>
+        </form>
+        <p id="canonicalJitResult" role="status" aria-live="polite"></p>
+        <table aria-label="Canonical JIT comparison">
+          <thead>
+            <tr><th>Material</th><th>MRP net</th><th>Open indents</th><th>12-month use</th><th>Consumption status</th></tr>
+          </thead>
+          <tbody id="canonicalJitRows"></tbody>
+        </table>
+      </details>
+
       <div id="procSnapshotRefreshOverlay" class="pec-refresh-overlay" hidden>
         <div class="pec-refresh-card" role="status" aria-live="polite">
           <div class="pec-refresh-title">Refreshing Procurement Snapshots</div>
@@ -6793,7 +6809,7 @@
     </div>
 
     <script type="module" src="js/supabaseClient.js"></script>
-    <script type="module" src="js/procurement-execution-console.js?pec-reason=20261207-inventory-preview"></script>
+    <script type="module" src="js/procurement-execution-console.js?pec-reason=20261207-inventory-preview-b"></script>
     <script>
       /* ── pec-search-card: filter drawer + clear button wiring ──── */
       (function () {
