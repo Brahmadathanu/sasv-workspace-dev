@@ -1578,9 +1578,9 @@ async function ensureRegionCodes(ids) {
   if (!missing.length) return;
   try {
     const { data: rdata, error: rErr } = await supabase
-      .from("v_sdv_dim_godown_region")
-      .select("region_id,region_code")
-      .in("region_id", missing);
+      .from("regions")
+      .select("region_id:id,region_code:code")
+      .in("id", missing);
     if (!rErr && rdata) {
       for (const r of rdata)
         regionCodeCache.set(Number(r.region_id), r.region_code);
@@ -1595,9 +1595,9 @@ async function ensureGodownCodes(ids) {
   if (!missing.length) return;
   try {
     const { data: gdata, error: gErr } = await supabase
-      .from("v_sdv_dim_godown_region")
-      .select("godown_id,godown_code")
-      .in("godown_id", missing);
+      .from("godowns")
+      .select("godown_id:id,godown_code:code")
+      .in("id", missing);
     if (!gErr && gdata) {
       for (const g of gdata)
         godownCodeCache.set(Number(g.godown_id), g.godown_code);
@@ -1738,9 +1738,9 @@ async function loadOutputs() {
     if (regionCodeInput) {
       try {
         const { data: rdata, error: rErr } = await supabase
-          .from("v_sdv_dim_godown_region")
-          .select("region_id")
-          .ilike("region_code", `%${regionCodeInput}%`);
+          .from("regions")
+          .select("region_id:id")
+          .ilike("code", `%${regionCodeInput}%`);
         if (!rErr && rdata)
           regionIdsFromCode = rdata
             .map((r) => Number(r.region_id))
@@ -1754,9 +1754,9 @@ async function loadOutputs() {
     if (godownCodeInput) {
       try {
         const { data: gdata, error: gErr } = await supabase
-          .from("v_sdv_dim_godown_region")
-          .select("godown_id")
-          .ilike("godown_code", `%${godownCodeInput}%`);
+          .from("godowns")
+          .select("godown_id:id")
+          .ilike("code", `%${godownCodeInput}%`);
         if (!gErr && gdata)
           godownIdsFromCode = gdata
             .map((g) => Number(g.godown_id))
@@ -2077,9 +2077,9 @@ async function loadExceptions() {
       else {
         try {
           const { data: rdata, error: rErr } = await supabase
-            .from("v_sdv_dim_godown_region")
-            .select("region_id")
-            .ilike("region_code", `%${regionInput}%`)
+            .from("regions")
+            .select("region_id:id")
+            .ilike("code", `%${regionInput}%`)
             .limit(500);
           if (!rErr && rdata)
             regionIdsFromCode = rdata
@@ -2100,9 +2100,9 @@ async function loadExceptions() {
       else {
         try {
           const { data: gdata, error: gErr } = await supabase
-            .from("v_sdv_dim_godown_region")
-            .select("godown_id")
-            .ilike("godown_code", `%${godownInput}%`)
+            .from("godowns")
+            .select("godown_id:id")
+            .ilike("code", `%${godownInput}%`)
             .limit(500);
           if (!gErr && gdata)
             godownIdsFromCode = gdata
@@ -2994,9 +2994,9 @@ async function downloadBaseline(fromISO, toISO, godownId = null) {
           // fallback: query the godown code directly
           try {
             const { data: gdata, error: gerr } = await supabase
-              .from("v_sdv_dim_godown_region")
-              .select("godown_code")
-              .eq("godown_id", Number(godownId))
+              .from("godowns")
+              .select("godown_code:code")
+              .eq("id", Number(godownId))
               .limit(1);
             if (!gerr && gdata && gdata.length) {
               godownLabel = String(gdata[0].godown_code || "");
@@ -3595,26 +3595,29 @@ function wireEvents() {
         console.debug("populateFilters: sku fetch failed", skuErr);
       }
 
-      // Fetch region/godown codes
-      const { data: rgData, error: rgErr } = await supabase
-        .from("v_sdv_dim_godown_region")
-        .select("region_id,region_code,godown_id,godown_code")
-        .order("region_code", { ascending: true });
-      if (rgErr) {
-        console.debug("populateFilters: region/godown fetch failed", rgErr);
+      // Read canonical geography masters independently; keep godowns ordered
+      // by their region code, as in the previous filter presentation.
+      const [regionResult, godownResult] = await Promise.all([
+        supabase.from("regions").select("id,code").order("code", { ascending: true }),
+        supabase.from("godowns").select("id,code,region_id").order("code", { ascending: true }),
+      ]);
+      if (regionResult.error || godownResult.error) {
+        console.debug("populateFilters: region/godown fetch failed", regionResult.error || godownResult.error);
       }
 
       const skuRows = Array.isArray(skuData) ? skuData : [];
-      const rgRows = Array.isArray(rgData) ? rgData : [];
-
-      // Build unique region and godown maps
+      const regionRows = Array.isArray(regionResult.data) ? regionResult.data : [];
+      const godownRows = Array.isArray(godownResult.data) ? godownResult.data : [];
       const regionMap = new Map();
       const godownMap = new Map();
-      for (const r of rgRows) {
-        if (r.region_id && r.region_code && !regionMap.has(Number(r.region_id)))
-          regionMap.set(Number(r.region_id), String(r.region_code));
-        if (r.godown_id && r.godown_code && !godownMap.has(Number(r.godown_id)))
-          godownMap.set(Number(r.godown_id), String(r.godown_code));
+      for (const r of regionRows) {
+        if (r.id && r.code) regionMap.set(Number(r.id), String(r.code));
+      }
+      godownRows.sort((a, b) =>
+        (regionMap.get(Number(a.region_id)) || "\uffff").localeCompare(regionMap.get(Number(b.region_id)) || "\uffff")
+      );
+      for (const g of godownRows) {
+        if (g.id && g.code) godownMap.set(Number(g.id), String(g.code));
       }
 
       // Helper to populate a select preserving current selection
@@ -3982,10 +3985,10 @@ function wireEvents() {
     try {
       const code = String(codeFrag || "").trim();
       const { data: gdata, error: gerr } = await supabase
-        .from("v_sdv_dim_godown_region")
-        .select("godown_id")
+        .from("godowns")
+        .select("godown_id:id")
         // ilike without wildcards performs a case-insensitive exact match
-        .ilike("godown_code", code)
+        .ilike("code", code)
         .limit(1);
       if (gerr) throw gerr;
       if (!gdata || !gdata.length) return null;
