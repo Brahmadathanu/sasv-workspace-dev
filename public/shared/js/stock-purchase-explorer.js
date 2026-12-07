@@ -4,6 +4,7 @@ import { supabase, handleSupabaseError } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 import { mountModuleHome, mountModuleIcon } from "./sasv-module-chrome.js";
 import { iconHtml } from "./ui-icons.js";
+import { canonicalInventoryPreview, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261207";
 
 // State management
 // JS SNIPPET 1: extended state with canonical classification filters
@@ -57,6 +58,12 @@ const filtersBtn = document.getElementById("filtersBtn");
 const tabButtons = document.querySelectorAll(".tab-btn");
 const tabSelect = document.getElementById("tabSelect");
 const tableArea = document.getElementById("tableArea");
+if (canonicalInventoryPreview) {
+  const notice = document.createElement("p");
+  notice.textContent = "Canonical consumption preview. Stock and purchase tabs show recorded snapshots and financial records. MOS awaits physical stock verification.";
+  tableArea.before(notice);
+}
+
 const tableContextMeta = document.getElementById("tableContextMeta");
 const tableCard = document.querySelector(".table-card");
 const speCardsWrap = document.getElementById("spe-cards-wrap");
@@ -1331,13 +1338,34 @@ async function loadPurchaseDetails({ invStockItemId, fromDate, toDate }) {
   return { data };
 }
 
-// NEW: load monthly consumption rows for an item
+async function loadCanonicalConsumption(params) {
+  const { data, error } = await supabase.rpc("inv_explorer_consumption_canonical_preview", {
+    p_from_date: null,
+    p_to_date: null,
+    p_source_kind: null,
+    p_search: null,
+    p_category_code: null,
+    p_subcategory_code: null,
+    p_group_code: null,
+    p_subgroup_code: null,
+    p_limit: 30,
+    p_offset: 0,
+    ...params,
+  });
+  return error ? { error: handleSupabaseError(error) } : { data: data || [], count: data?.[0]?.total_count ?? 0 };
+}
+
+// Monthly consumption rows for an item
 async function loadConsumptionMonthly({ invStockItemId, fromDate, toDate }) {
   const rpcParams = {
     p_inv_stock_item_id: invStockItemId,
     p_from_date: fromDate ? toIso(fromDate) : null,
     p_to_date: toDate ? toIso(toDate) : null,
   };
+  if (canonicalInventoryPreview) {
+    const { p_inv_stock_item_id, ...dates } = rpcParams;
+    return loadCanonicalConsumption({ ...dates, p_item: p_inv_stock_item_id });
+  }
   const { data, error } = await supabase.rpc(
     "fn_consumption_monthly_filtered",
     rpcParams,
@@ -1366,6 +1394,14 @@ async function loadConsumptionSummary({
     p_offset: offset,
   };
 
+  if (canonicalInventoryPreview) {
+    return loadCanonicalConsumption({
+      ...rpcParams,
+      p_subcategory_code: state.currentSubcategoryCode,
+      p_group_code: state.currentGroupCode,
+      p_subgroup_code: state.currentSubgroupCode,
+    });
+  }
   const { data, error } = await supabase.rpc(
     "fn_consumption_summary_filtered",
     rpcParams,
@@ -1958,7 +1994,7 @@ function overviewCardHtml(row, index) {
       },
       {
         label: "Consumed:",
-        html: formatIndianNumber(row.total_consumed_qty),
+        html: consumptionDisplay(row.total_consumed_qty, row.consumption_status),
       },
     ],
   });
@@ -1998,6 +2034,10 @@ function purchaseCardHtml(row, index) {
       },
     ],
   });
+}
+
+function consumptionDisplay(qty, status) {
+  return qty == null && status ? escapeHtml(status.replaceAll("_", " ")) : formatIndianNumber(qty);
 }
 
 function consumptionCardHtml(row, index) {
@@ -2141,7 +2181,7 @@ function overviewRowHtml(row) {
       <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.current_stock_rate)}</td>
       <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.total_purchased_qty)}</td>
       <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.avg_purchase_rate)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.total_consumed_qty)}</td>
+      <td style="vertical-align:middle; text-align:right">${consumptionDisplay(row.total_consumed_qty, row.consumption_status)}</td>
       <td style="vertical-align:middle; text-align:center">${row.months_with_usage ?? "–"}</td>
       <td style="vertical-align:middle; text-align:center">${row.last_purchase_date ?? "–"}</td>
     </tr>`;
@@ -2398,6 +2438,7 @@ async function loadAndRenderConsumptionMonthly(invStockItemId) {
   }
 
   let html = `<h3 class="spe-modal-title">Monthly Consumption</h3>
+    ${canonicalInventoryPreview ? '<p data-canonical-material-rates role="status"></p>' : ""}
     <div class="modal-table-wrap">
       <table class="erp-table">
         <thead><tr>
@@ -2413,12 +2454,15 @@ async function loadAndRenderConsumptionMonthly(invStockItemId) {
       <td class="col-date">${row.month_label ?? row.month_start_date ?? "–"}</td>
       <td class="numeric">${formatIndianNumber(row.rm_pm_issue_qty)}</td>
       <td class="numeric">${formatIndianNumber(row.consumable_out_qty)}</td>
-      <td class="numeric">${formatIndianNumber(row.total_consumed_qty)}</td>
+      <td class="numeric">${consumptionDisplay(row.total_consumed_qty, row.month_status)}</td>
     </tr>`;
   });
 
   html += `</tbody></table></div>`;
   modalContent.innerHTML = html;
+  if (canonicalInventoryPreview) {
+    void renderCanonicalRates(modalContent.querySelector("[data-canonical-material-rates]"), "stock-purchase-explorer", invStockItemId);
+  }
 }
 
 // ── RM Receiving Stock tab ─────────────────────────────────────────────────

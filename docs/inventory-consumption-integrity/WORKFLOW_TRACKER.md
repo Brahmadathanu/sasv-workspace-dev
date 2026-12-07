@@ -161,3 +161,12 @@ Owner explicitly approved staged three-FY acquisition, recurring ETL preparation
 - Voucher-item capacity verified a fourth return. **78** return candidates and **551** raw mapped classification exceptions remain. The **10** stock UOM exceptions remain evidence-gated. **206** exact warehouse groups and **83** unallocated receipt lines were preserved. The tracked residual invoice cohort represents 15,391 Kg and 294,848 Nos of financial quantities with no admitted physical posting.
 - The Windows handoff now verifies separate code and data roots before a consumer install. Real producer integration, matched source digests, fallback receipt and openings await ASUS-PN41. A one-time evidence check will read the first 8 December morning job 74 runs. Jobs 51, 71, 72 and 74 are active.
 - Live JIT and CCF canonical preview RPCs passed PEC viewer IAM samples. Consumption and stock-dependent outputs remained null where held. The actual PEC CCF and JIT opt-in routes and cache version are committed. Authenticated PWA acceptance, S4/S5, Explorer, MOS and applicable MRP client integration remain open. Next dependencies are the authorised browser sessions and Windows/source evidence recorded in receipt 18.
+
+
+## 2026-12-07 — accelerated closure package
+
+- Formal progress **8/14**. [Consolidated receipt 19](19_ACCELERATED_CLOSURE_RECEIPT.md) records database and application acceptance evidence and the two remaining owner actions. Approval C remains on hold.
+- Post-change readback **980/980** expected company-days through 6 December. All 17 former global holds have a current governed disposition. **1,396 / 74 / 72** scoped rates qualify for 3/6/12 months, with **985 / 65 / 64** verified zeros. Fire Wood qualifies for all three rates. Physical stock remains withheld.
+- Six verified returns, one audited stock-excess classification and 207 verified exact warehouse settlements. Residual identities, original-issue capacity, quantities and units remain at their applicable evidence scope. Milestones 07 and 10 remain open for that reconciliation evidence and the verified opening balance.
+- The authenticated, read-only PWA package now includes S4, S5, Explorer, MOS and MRP Material Board alongside JIT and CCF. Live IAM samples and regression checks passed. Milestone 11 awaits the consolidated owner browser and installed-PWA acceptance.
+- Milestone 13 awaits one ASUS-PN41 session using the corrected runner and the scheduled first recurring cron 74 evidence. Existing readers and legacy ETL continue in place.

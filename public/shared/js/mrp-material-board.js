@@ -96,6 +96,7 @@ function switchView(view) {
 
 export {};
 import { supabase } from "./supabaseClient.js";
+import { canonicalInventoryPreview, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261207";
 import { Platform } from "./platform.js";
 import { showToast as sasvShowToast } from "./toast.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
@@ -243,6 +244,7 @@ function writeStateToUrl(replace = false) {
   if (DEBUG) console.debug("writeStateToUrl() stack trace:", new Error().stack);
 
   const p = new URLSearchParams();
+  if (canonicalInventoryPreview) p.set("inventoryPreview", "canonical");
   if (state.horizon_start) p.set("horizon_start", state.horizon_start);
   if (state.material_type) p.set("material_type", state.material_type);
   if (state.mode) p.set("mode", state.mode);
@@ -676,6 +678,13 @@ async function onStateChanged({ reload = false, replace = false } = {}) {
  * Derive consistent row flags so filtering doesn't depend on view column presence
  */
 function rowFlags(r) {
+  if (canonicalInventoryPreview) {
+    const rates = document.createElement("p");
+    rates.setAttribute("role", "status");
+    summary.append(rates);
+    void renderCanonicalRates(rates, "mrp-material-board", r.stock_item_id);
+  }
+
   const planned = Number(r.planned_total_qty) || 0;
   const issued = Number(r.issued_total_qty) || 0;
   const net = Number(r.net_requirement) || 0;
@@ -1720,6 +1729,9 @@ function populateDetailPanel(r) {
   // Configure single action button
   if (!openBtn) {
     // nothing to do
+  } else if (canonicalInventoryPreview) {
+    openBtn.hidden = true;
+    openBtn.disabled = true;
   } else if (r.material_kind === "RM") {
     // Build deep-link to RM allocation console including return_to + open flag
     const currentFullHref = window.location.href;

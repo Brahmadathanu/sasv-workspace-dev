@@ -70,8 +70,10 @@ function applyPermissionUi() {
     if (canonicalInventoryPreview) banner.textContent = "Canonical inventory preview · Read only";
   }
 
-  const jitPreview = qs("canonicalJitPreview");
-  if (jitPreview) jitPreview.hidden = !(canonicalInventoryPreview && hasAccess);
+  for (const id of ["canonicalPlannerPreview", "canonicalJitPreview"]) {
+    const panel = qs(id);
+    if (panel) panel.hidden = !(canonicalInventoryPreview && hasAccess);
+  }
 
   const moreActions = qs("prSecondaryActions");
   if (moreActions) {
@@ -9202,6 +9204,54 @@ function exportPrFormPdf(pr) {
   }
 }
 
+async function runCanonicalPlannerPreview(event) {
+  event.preventDefault();
+  if (!canonicalInventoryPreview || !canAccessModule()) return;
+
+  const form = event.currentTarget;
+  const fields = new FormData(form);
+  const status = qs("canonicalPlannerResult");
+  const results = qs("canonicalPlannerRows");
+  const submit = form.querySelector('button[type="submit"]');
+  const materialClass = Number(fields.get("materialClass"));
+  const planner = fields.get("planner");
+  results.replaceChildren();
+  if (fields.get("end") < fields.get("start")) {
+    status.textContent = "Select a valid planning range.";
+    return;
+  }
+  submit.disabled = true;
+  status.textContent = "Loading canonical planning review…";
+  try {
+    const { data, error } = await supabase.rpc("proc_pec_inventory_plan_preview", {
+      p_planner: planner,
+      p_start: `${fields.get("start")}-01`,
+      p_end: `${fields.get("end")}-01`,
+      p_class: materialClass,
+      p_rm_scope: materialClass === 1 ? fields.get("scope") : "normal",
+      p_method: fields.get("method"),
+      p_compare_history: fields.has("compare"),
+    });
+    if (error) throw error;
+    if (!canAccessModule()) return;
+
+    const materials = asRpcRows(data);
+    status.textContent = `${materials.length} material lines · Recommendations withheld pending physical stock verification.`;
+    const operationalPlan = planner === "s5" && materialClass === 5;
+    results.innerHTML = materials.map(row => `<details>
+      <summary>${esc(row.stock_item_name)} · ${esc(row.uom_code ?? "—")} · ${esc(row.consumption_status)}</summary>
+      <p>${operationalPlan ? "Operational plan" : "Recorded MRP net"} ${esc(ccfPreviewNumber(operationalPlan ? row.planned_gross_qty : row.mrp_net_qty))}
+      · Open indents ${esc(ccfPreviewNumber(row.outstanding_indent_qty))}
+      · 12-month replenishment use ${esc(ccfPreviewNumber(row.usage_12m))}
+      · Period consumption ${esc(ccfPreviewNumber(row.period_consumption))}</p>
+    </details>`).join("");
+  } catch (error) {
+    status.textContent = `Planning review unavailable: ${pecErrText(error)}`;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
 async function runCanonicalJitPreview(event) {
   event.preventDefault();
   if (!canonicalInventoryPreview || !canAccessModule()) return;
@@ -10511,6 +10561,7 @@ function wirePrControls() {
   // PR detail modal
   qs("btnPrViewClose").addEventListener("click", closePrViewModal);
   qs("btnPrCoveragePreview")?.addEventListener("click", openCcfPreview);
+  qs("canonicalPlannerForm")?.addEventListener("submit", runCanonicalPlannerPreview);
   qs("canonicalJitForm")?.addEventListener("submit", runCanonicalJitPreview);
   qs("btnCcfPreviewClose")?.addEventListener("click", closeCcfPreview);
   qs("btnCcfPreviewDone")?.addEventListener("click", closeCcfPreview);

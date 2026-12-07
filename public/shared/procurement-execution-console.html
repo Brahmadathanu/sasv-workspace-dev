@@ -2586,6 +2586,24 @@
         Read-only access: workflow actions are disabled for your account.
       </div>
 
+      <details id="canonicalPlannerPreview" hidden>
+        <summary>Canonical S4 and S5 planning review</summary>
+        <form id="canonicalPlannerForm">
+          <label>Planner <select name="planner"><option value="s5">S5</option><option value="s4">S4</option></select></label>
+          <label>From month <input type="month" name="start" required /></label>
+          <label>To month <input type="month" name="end" required /></label>
+          <label>Material class <select name="materialClass"><option value="1">RM</option><option value="2">PM</option><option value="5">IND</option></select></label>
+          <label>RM scope <select name="scope"><option value="normal">Normal</option><option value="jit">JIT</option><option value="all">All</option></select></label>
+          <label>S5 method <select name="method"><option value="hybrid">Plan + consumption</option><option value="plan">Plan</option></select></label>
+          <label><input type="checkbox" name="compare" checked /> Compare consumption</label>
+          <button type="submit">Review plan</button>
+        </form>
+        <p id="canonicalPlannerResult" role="status"></p>
+        <div id="canonicalPlannerRows"></div>
+        <p><a href="stock-purchase-explorer.html?inventoryPreview=canonical">Stock &amp; Purchase Explorer and MOS</a> ·
+          <a href="mrp-material-board.html?inventoryPreview=canonical">MRP Material Board</a></p>
+      </details>
+
       <details id="canonicalJitPreview" hidden>
         <summary>Canonical JIT comparison</summary>
         <form id="canonicalJitForm">
@@ -6809,7 +6827,7 @@
     </div>
 
     <script type="module" src="js/supabaseClient.js"></script>
-    <script type="module" src="js/procurement-execution-console.js?pec-reason=20261207-inventory-preview-b"></script>
+    <script type="module" src="js/procurement-execution-console.js?pec-reason=20261207-inventory-preview-c"></script>
     <script>
       /* ── pec-search-card: filter drawer + clear button wiring ──── */
       (function () {
