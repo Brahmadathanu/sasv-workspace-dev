@@ -1,12 +1,23 @@
 # Windows handoff and opening evidence
 
-Use the agent package from the reviewed PR head during a worker maintenance interval. Run the acceptance runner on the Windows producer host from a versioned checkout.
+Use a versioned checkout from draft PR #573 on ASUS-PN41. The earlier active dispatcher ran from `C:\tally-agent`; VREG data was under `D:\tally-agent\work\vreg-in`. Verify both before any installation. Run in the agent account or with permission to inspect its Python process. Use Python 3 with `psutil` available, an approved worker maintenance interval, and access to the configured loopback Tally listener.
 
 ```powershell
-py -3 .\tools\tally-agent-canonical\run_inventory_acceptance.py --agent-root 'D:\tally-agent'
+$runner = '.\tools\tally-agent-canonical\run_inventory_acceptance.py'
+Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '-m scripts\.agent(\s|$)' } | Select-Object ProcessId, ExecutablePath
+$agentPid = [int](Read-Host 'Verified live agent PID')
+$agentArgs = @('--code-root','C:\tally-agent','--data-root','D:\tally-agent','--agent-pid',$agentPid)
+py -3 $runner @agentArgs --preflight-only
 ```
 
-The runner checks installed hashes, issues one FY24–25 opening report request against the local Tally listener, records request and response hashes under the agent work directory, then installs and verifies the consumer. A failed opening probe leaves the consumer installation untouched. Set `--tally-url` only if the installed loopback listener differs from the default. After verifying FY24–25 quantities and units in Tally, use the same runner with `--company 'SASV 2025-2026'` or `--company 'SASV 2026-2027'` for subsequent boundaries.
+Confirm the executable, working directory, dispatcher and producer SHA-256, and the producer's configured VREG path in the output. Preflight also checks each installed consumer file against the packaged base or target hash. Review a changed dispatcher or producer source before accepting its digest. If the producer now constructs the path dynamically, verify its effective configuration and update the check in the versioned runner before continuing.
+
+```powershell
+$reviewed = @('--dispatcher-sha256',(Read-Host 'Reviewed dispatcher digest'),'--producer-sha256',(Read-Host 'Reviewed producer digest'))
+py -3 $runner @agentArgs @reviewed --company 'SASV 2024-2025'
+```
+
+This captures opening evidence under the data root, installs the consumer in the verified code root and checks installed hashes. A failed opening probe leaves the installation untouched. Use `--opening-only` for the later FY probes after verifying the FY24–25 quantities and units. Use `--verify-only` to verify installed consumer hashes without an opening request.
 
 ## Producer integration and one-day acceptance
 
@@ -39,7 +50,7 @@ Acceptance requires one successful receipt with `verified_legacy_handoff`, the e
 For rollback, stop adding producer tokens, revert the versioned producer hook, and restore the installer backup recorded in its install receipt. Leave regular producer and legacy cron jobs active.
 
 ```powershell
-py -3 .\tools\tally-agent-canonical\run_inventory_acceptance.py --agent-root 'D:\tally-agent' --rollback '<backup_dir from INSTALL_RECEIPT>'
+py -3 $runner @agentArgs @reviewed --rollback '<backup_dir from INSTALL_RECEIPT>'
 ```
 
 ## Bounded Tally opening-balance probe
