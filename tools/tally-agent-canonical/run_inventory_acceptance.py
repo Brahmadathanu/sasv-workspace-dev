@@ -86,7 +86,7 @@ def preflight(code_root, data_root, pid):
     # Accept the reviewed producer's explicit absolute data path only.
     # A producer refactor requires inspecting its effective configuration before installation.
     normalized_source = producer_source.replace("\\\\", "\\").replace("/", "\\").casefold()
-    literal = re.escape(str(vreg_directory).casefold())
+    literal = re.escape(str(vreg_directory).replace("/", "\\").casefold())
     if (not vreg_directory.is_dir()
         or not re.search(r"['\"]" + literal + r"['\"]", normalized_source)):
         raise ValueError("Could not verify the producer's configured work\\vreg-in directory")
