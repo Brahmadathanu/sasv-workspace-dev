@@ -8,6 +8,7 @@ DROP FUNCTION IF EXISTS public.get_mis_inventory_item_page(text,text,integer,int
 DROP FUNCTION IF EXISTS public.get_mis_finished_goods_sku_page(text,text,integer,integer,text,text,boolean);
 DROP FUNCTION IF EXISTS app_private.ei_inventory_scope(text,text,text,bigint,bigint,bigint);
 DROP FUNCTION IF EXISTS app_private.ei_fg_scope(text,text,text);
+DROP FUNCTION IF EXISTS app_private.ei_fg_stock_evidence();
 
 CREATE OR REPLACE FUNCTION public.get_mis_inventory_item_page(p_source_kind text DEFAULT 'all'::text, p_search text DEFAULT ''::text, p_limit integer DEFAULT 25, p_offset integer DEFAULT 0)
  RETURNS TABLE(source_kind text, source_label text, inv_stock_item_id bigint, code text, item_name text, qty_value numeric, avg_rate_value numeric, stock_value numeric, category_label text, subcategory_label text, group_label text, subgroup_label text, total_rows bigint)
