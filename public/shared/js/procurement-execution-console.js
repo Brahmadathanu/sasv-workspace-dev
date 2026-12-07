@@ -14,6 +14,8 @@ const modalStack = createModalStack();
 // ─── Module access (direct URL + read-only) ─────────────────────────────────
 const MODULE_ID = "procurement-execution-console";
 const MODULE_TARGET = `module:${MODULE_ID}`;
+const canonicalInventoryPreview = new URLSearchParams(window.location.search)
+  .get("inventoryPreview") === "canonical";
 
 const accessState = {
   userId: null,
@@ -36,7 +38,7 @@ function canAccessModule() {
 }
 
 function canWriteModule() {
-  return Boolean(accessState.canEdit);
+  return !canonicalInventoryPreview && Boolean(accessState.canEdit);
 }
 
 function canPerformEditAction(actionLabel = "This action") {
@@ -65,6 +67,7 @@ function applyPermissionUi() {
   const banner = qs("viewOnlyBanner");
   if (banner) {
     banner.hidden = !(hasAccess && !canEdit);
+    if (canonicalInventoryPreview) banner.textContent = "Canonical inventory preview · Read only";
   }
 
   const moreActions = qs("prSecondaryActions");
@@ -9221,7 +9224,9 @@ function renderCcfPreview() {
   const countZero = ccfPreviewRows.filter(zero).length;
   const countGap = ccfPreviewRows.filter(gap).length;
   const isFrozen = pecIsFrozenEvidencePr(state.selectedPr);
-  summary.textContent = window.matchMedia("(max-width: 680px)").matches
+  summary.textContent = canonicalInventoryPreview && !isFrozen
+    ? `${ccfPreviewRows.length} PR lines · ${ccfPreviewRows.filter(row => row.usage_12m == null).length} with consumption withheld · Physical stock pending reconciliation.`
+    : window.matchMedia("(max-width: 680px)").matches
     ? `${ccfPreviewRows.length} materials · ${countZero} with usage but zero MRP · ${countGap} with a suggested addition. Review only.`
     : isFrozen
       ? `${ccfPreviewRows.length} frozen evidence rows · ${countZero} zero-MRP materials with usage · ${countGap} suggested additions above the original MRP. Original generation evidence, not a purchase approval; adjust the draft separately if needed.`
@@ -9238,7 +9243,9 @@ function renderCcfPreview() {
       const gate = esc(row.review_state || "REVIEW_REQUIRED");
       const n = (value) => esc(ccfPreviewNumber(value));
       const detailAction = "Review only";
-      const evidence = `Recorded in ${Number(row.months_with_usage || 0)} months; monthly average ${n(row.calendar_monthly_average)}; last use ${esc(row.latest_usage_month || "none")}; stock as-of ${esc(row.stock_as_of || "unknown")}.`;
+      const evidence = row.months_with_usage == null && row.consumption_status
+        ? `Consumption status ${esc(row.consumption_status)}.`
+        : `Recorded in ${Number(row.months_with_usage || 0)} months; monthly average ${n(row.calendar_monthly_average)}; last use ${esc(row.latest_usage_month || "none")}; stock as-of ${esc(row.stock_as_of || "unknown")}.`;
       const uom = esc(row.uom_code || "—");
       return `<tr class="pec-ccf-compact-row"><td colspan="9"><div class="pec-ccf-compact-card">
         <div class="pec-ccf-compact-top"><strong>${itemName} <span class="pec-s4-item-uom">· ${uom}</span></strong><span class="pec-ccf-compact-gate">${gate}</span></div>
@@ -9261,7 +9268,9 @@ function renderCcfPreview() {
     return;
   }
   tbody.innerHTML = rows.map(row => {
-    const evidence = `12m recorded in ${Number(row.months_with_usage || 0)} months · average ${ccfPreviewNumber(row.calendar_monthly_average)}/month · last ${row.latest_usage_month || "none"} · stock as-of ${row.stock_as_of || "unknown"}`;
+    const evidence = row.months_with_usage == null && row.consumption_status
+      ? `Consumption status ${row.consumption_status}`
+      : `12m recorded in ${Number(row.months_with_usage || 0)} months · average ${ccfPreviewNumber(row.calendar_monthly_average)}/month · last ${row.latest_usage_month || "none"} · stock as-of ${row.stock_as_of || "unknown"}`;
     const action = "Review only";
     return `<tr>
       <td><strong>${esc(row.stock_item_name || String(row.stock_item_id))}</strong>
@@ -9289,7 +9298,7 @@ async function openCcfPreview() {
   ccfPreviewPrId = pr.pr_id;
   ccfPreviewRows = [];
   const seq = ++ccfPreviewRequestSeq;
-  qs("ccfPreviewFilter").value = "gaps";
+  qs("ccfPreviewFilter").value = canonicalInventoryPreview ? "all" : "gaps";
   qs("ccfPreviewPrContext").textContent = `${pr.pr_number || ""} · ${pr.status || ""} · ${pr.horizon_start_month || "?"} to ${pr.horizon_end_month || "?"}`;
   qs("ccfPreviewSummary").textContent = "Retrieving read-only consumption, stock and approved-indent evidence…";
   qs("ccfPreviewTbody").innerHTML = "";
@@ -9300,7 +9309,10 @@ async function openCcfPreview() {
   try {
     result = pecIsFrozenEvidencePr(pr)
       ? await supabase.rpc("proc_pec_s4_pr_evidence", { p_pr_id: Number(pr.pr_id) })
-      : await supabase.rpc("proc_pec_ccf_pr_preview", { p_pr_id: Number(pr.pr_id) });
+      : await supabase.rpc(
+          canonicalInventoryPreview ? "proc_pec_ccf_pr_canonical_preview" : "proc_pec_ccf_pr_preview",
+          { p_pr_id: Number(pr.pr_id) },
+        );
   } catch (error) {
     result = { data: null, error };
   }
