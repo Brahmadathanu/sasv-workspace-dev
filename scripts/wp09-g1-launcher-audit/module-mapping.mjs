@@ -42,7 +42,6 @@ export const MAPPING = [
   { page: "public/shared/stock-purchase-explorer.html", key: "stock-purchase-explorer", keyBasis: "live-registry", optA: A("inventory-sales", "Stock positions"), optB: A("inventory-sales", "Stock positions"), optC: "Stock positions", dup: "distinct" },
   { page: "public/shared/fg-bulk-internal-transfer.html", key: "fg-bulk-internal-transfer", keyBasis: "live-registry", optA: A("work-log", "Transfers"), optB: A("inventory-sales", "Transfers"), optC: "Transfers", dup: "canonical page; root fg-bulk-internal-transfer.html is a redirect stub (legitimate legacy entry)" },
   { page: "public/shared/fg-transfer-reconciliation.html", key: "fg-transfer-reconciliation", keyBasis: "live-registry", optA: A("inventory-sales", "Transfers"), optB: A("inventory-sales", "Transfers"), optC: "Transfers", dup: "distinct (reconciliation vs entry)" },
-  { page: "public/shared/sales-viewer.html", key: "sales-data-viewer", keyBasis: "live-registry", aliases: ["sales-viewer"], optA: A("inventory-sales", "Sales & analytics"), optB: A("analytics-mis", "Sales"), optC: null, dup: "none" },
   { page: "public/shared/executive-mis-dashboard.html", key: "executive-mis-dashboard", keyBasis: "live-registry", optA: A("admin", "Sales & analytics"), optB: A("analytics-mis", "Executive"), optC: null, dup: "none" },
 
   // ---- Product & Costing
