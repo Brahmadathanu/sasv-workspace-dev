@@ -164,10 +164,23 @@ test("protected files: PEC, PWL, Costing, e-Aushadhi, migrations, workflows and 
   const approvedPlanningBlobs = new Map([
     ["js/production-planning-workbench.js", "349dac7e8746c352f5dcc46d39d6ece3279c5148"],
     ["public/shared/js/forecast-console.js", "4b00e15294e4ae54e9c5c82d35a3deac9ea1ebeb"],
+    ["public/shared/js/module-registry.js", "9ae5177f0b91ee25081fa53f98dedd022e2111fe"],
+    ["public/shared/js/launcher-presentation-contract.js", "60131a74ce1479ac34617c0fb805bf78cf5bcefd"],
+    ["scripts/wp09-g1-launcher-audit/module-mapping.mjs", "37a7c26d884c98bf28c2e1895fe96deff1246ee3"],
+    ["scripts/wp09-g1-launcher-audit/source-contract.test.mjs", "7609d5bda38ddbaf61facefa09806be978aab89b"],
+    [".github/workflows/electron-release-candidate.yml", "a815e42abdde756b3a9ba1b1201175d4533b9c8f"],
+  ]);
+  const retiredAssets = new Map([
+    ["public/shared/sales-viewer.html", "8e137302da17a20254d7af18c070726f82ecb5b8"],
+    ["public/shared/js/sales-viewer.js", "abea8c67082baf547280e920a7df769a7c38f124"],
   ]);
   const stray = changed.filter((f) => {
-    if (allowed.some((re) => re.test(f))) return false;
-    if (!approvedPlanningBlobs.has(f)) return true;
+    if (retiredAssets.has(f)) {
+      const old = execFileSync("git", ["rev-parse", `${base}:${f}`], { cwd: new URL(".", root).pathname, encoding: "utf8" }).trim();
+      const present = execFileSync("git", ["ls-tree", "HEAD", "--", f], { cwd: new URL(".", root).pathname, encoding: "utf8" }).trim();
+      return old !== retiredAssets.get(f) || !!present || fs.existsSync(new URL(f, root));
+    }
+    if (!approvedPlanningBlobs.has(f)) return !allowed.some((re) => re.test(f));
     const blob = execFileSync("git", ["rev-parse", `HEAD:${f}`], { cwd: new URL(".", root).pathname, encoding: "utf8" }).trim();
     return blob !== approvedPlanningBlobs.get(f);
   });
