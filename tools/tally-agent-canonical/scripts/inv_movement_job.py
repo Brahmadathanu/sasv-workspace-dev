@@ -19,6 +19,7 @@ Rules
 """
 from __future__ import annotations
 
+import ntpath
 import os
 import re
 import socket
@@ -255,7 +256,7 @@ def run_action(action: str, params: Dict[str, Any], sb=None) -> Dict[str, Any]:
 
 def run_dispatch(request_path: str, tokens: Optional[Dict[str, Any]]) -> int:
     """Entry used by the patched fetch_xml_worker. Returns the process exit code."""
-    action = DISPATCH_TEMPLATES.get(os.path.basename(str(request_path)).lower())
+    action = DISPATCH_TEMPLATES.get(ntpath.basename(str(request_path)).lower())
     if action is None:
         print(f"unknown inventory dispatch template {request_path!r}", file=sys.stderr)
         return 2
@@ -269,4 +270,4 @@ def run_dispatch(request_path: str, tokens: Optional[Dict[str, Any]]) -> int:
 
 
 def is_dispatch_template(request_path: str) -> bool:
-    return os.path.basename(str(request_path or "")).lower() in DISPATCH_TEMPLATES
+    return ntpath.basename(str(request_path or "")).lower() in DISPATCH_TEMPLATES

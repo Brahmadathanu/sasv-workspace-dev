@@ -15,5 +15,7 @@
 | 8 | [08_DOWNSTREAM_IMPACT_MATRIX.md](08_DOWNSTREAM_IMPACT_MATRIX.md) | Matrix |
 | 9 | [09_DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md](09_DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md) | Runbook |
 | 10 | [10_CONSOLIDATED_APPROVAL_REQUEST.md](10_CONSOLIDATED_APPROVAL_REQUEST.md) | Approvals |
+| 15 | [Inventory Voucher Classification and Accounting Policy](15_INVENTORY_VOUCHER_CLASSIFICATION_AND_ACCOUNTING_POLICY.md) | Owner policy and deployed rule inventory |
+| 16 | [Approval B owner policy execution receipt](16_APPROVAL_B_OWNER_POLICY_EXECUTION_RECEIPT.md) | Live replay and acceptance evidence |
 
-**Current status (2026-12-05):** Approval A deployed and pilot accepted; historical recovery (Approval B) pending. Earlier preparation documents describe their original checkpoint. Use the workflow tracker for current status; do not reapply registered migrations.
+**Current status (2026-12-07):** Approval A deployed and pilot accepted. Approval B historical recovery is complete and operational closure is in progress. Approval C is on hold. Earlier preparation documents describe their original checkpoint. Use the workflow tracker for current status; do not reapply registered migrations.

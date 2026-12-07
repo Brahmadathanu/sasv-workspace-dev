@@ -89,6 +89,7 @@ select r.inv_stock_item_id stock_item_id,s.qty_value stock_qty,
        s.inv_stock_item_id is null missing_stock_record,r.window_status_6m consumption_status,
        r.rate_authoritative_6m,r.verified_zero_6m,r.data_fresh
 from public.v_inv_consumption_rate_v2 r
+join public.inv_stock_item i on i.id=r.inv_stock_item_id and i.active
 left join public.v_stock_current_by_item s on s.inv_stock_item_id=r.inv_stock_item_id;
 revoke all on public.v_inv_consumption_month_shadow,public.v_inv_consumption_mos_shadow from public,anon,authenticated;
 grant select on public.v_inv_consumption_month_shadow,public.v_inv_consumption_mos_shadow to service_role;
@@ -97,7 +98,10 @@ do $$ begin
 if exists (select 1 from v_inv_consumption_month_shadow where not month_valid and total_consumed_qty is not null) then raise exception 'Withheld monthly quantity escaped shadow adapter'; end if;
 if exists (select 1 from v_inv_consumption_mos_shadow where candidate_mos_months is not null and not rate_authoritative_6m) then raise exception 'Unqualified MOS escaped shadow adapter'; end if;
 if exists (select 1 from v_inv_consumption_mos_shadow group by stock_item_id having count(*)<>1) then raise exception 'Duplicate shadow MOS item'; end if;
-if (select count(*) from v_inv_consumption_mos_shadow)<>2614 then raise exception 'Shadow item population changed'; end if;
+if (select count(*) from v_inv_consumption_mos_shadow)<>(
+  select count(*) from public.v_inv_consumption_rate_v2 r
+  join public.inv_stock_item i on i.id=r.inv_stock_item_id and i.active
+) then raise exception 'Shadow MOS eligibility differs from the active rate population'; end if;
 end $$;
 rollback;
 

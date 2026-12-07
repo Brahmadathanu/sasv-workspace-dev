@@ -16,7 +16,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PARSER_VERSION_FILE = HERE / "scripts" / "inv_movement_parse.py"
-# (relative target, source in this package, expected sha256 of the CURRENT target or None if new)
+# (relative target, source in this package, permitted sha256 values for the current target or None if new)
 BASES = json.loads((HERE / "agent_files" / "expected_bases.json").read_text())
 FILES = [
     ("scripts/inv_movement_parse.py", HERE / "scripts" / "inv_movement_parse.py"),
@@ -39,9 +39,10 @@ def plan(root: Path):
         cur = sha(tgt) if tgt.exists() else None
         new = sha(src)
         exp = BASES.get(rel)
+        allowed_bases = exp if isinstance(exp, list) else [exp]
         if cur == new: state = "UP_TO_DATE"
         elif cur is None and exp is None: state = "NEW"
-        elif cur is not None and exp is not None and cur == exp: state = "REPLACE"
+        elif cur is not None and cur in allowed_bases: state = "REPLACE"
         else: state = "PRECONDITION_FAILED"
         rows.append({"file": rel, "state": state, "current": cur, "new": new, "expected_base": exp})
     return rows

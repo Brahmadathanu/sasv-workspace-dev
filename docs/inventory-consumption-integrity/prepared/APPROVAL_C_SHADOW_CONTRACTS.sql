@@ -22,6 +22,7 @@ select r.inv_stock_item_id stock_item_id,s.qty_value stock_qty,
        s.inv_stock_item_id is null missing_stock_record,r.window_status_6m consumption_status,
        r.rate_authoritative_6m,r.verified_zero_6m,r.data_fresh
 from public.v_inv_consumption_rate_v2 r
+join public.inv_stock_item i on i.id=r.inv_stock_item_id and i.active
 left join public.v_stock_current_by_item s on s.inv_stock_item_id=r.inv_stock_item_id;
 revoke all on public.v_inv_consumption_month_shadow,public.v_inv_consumption_mos_shadow from public,anon,authenticated;
 grant select on public.v_inv_consumption_month_shadow,public.v_inv_consumption_mos_shadow to service_role;

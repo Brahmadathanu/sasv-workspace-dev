@@ -14,8 +14,9 @@ function render(fixtures) {
     const average = { ...history, quantity: history.quantity === null ? null : history.quantity / dates.length };
     const mos = monthsOfStock(stock, average);
     const tr = document.createElement('tr');
+    const recommendation = surface === 'ccf' ? planner?.illustrative_ccf_floor : planner?.recommended_qty;
     const quantities = [name, planner?.consumption_status ?? history.status, history.quantity,
-      mos.quantity, planner?.recommended_qty ?? planner?.illustrative_ccf_floor ?? null];
+      mos.quantity, recommendation ?? null];
     for (const value of quantities) {
       const td = document.createElement('td');
       td.textContent = value === null ? 'Unavailable' : String(value);

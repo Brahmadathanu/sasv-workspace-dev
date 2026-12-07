@@ -11,7 +11,11 @@ begin
     raise exception 'Use a completed 3-, 6- or 12-month window ending before the anchor month';
   end if;
   return query
-  with requested as (select distinct item from unnest(p_items) item where item is not null),
+  with requested as (
+    select distinct i.id item
+    from unnest(p_items) requested(id)
+    join public.inv_stock_item i on i.id=requested.id and i.active
+  ),
   history as (
     select m.inv_stock_item_id item,count(*) observed,
            count(*) filter(where m.month_valid) valid,
