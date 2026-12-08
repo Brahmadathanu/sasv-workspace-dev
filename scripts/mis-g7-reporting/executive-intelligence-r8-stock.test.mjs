@@ -176,7 +176,7 @@ test("installed contract: Materials uses only the installed shapes, never sends 
   const { page, consoleErrors } = await open("installed", "inventory"); await ready(page, "inventory");
   const pageCalls = await calls(page, "get_mis_inventory_item_page");
   for (const c of pageCalls) assert.deepEqual(Object.keys(c.args).sort(), ["p_limit", "p_offset", "p_search", "p_source_kind"]);
-  assert.equal(await page.$("#inventoryExportBtn"), null, "no export without the complete server scope"); assert.equal(await page.$("#inventorySort"), null, "no invented sort");
+  assert.equal(await page.$("#inventoryExportBtn"), null, "no export without the complete server scope"); assert.equal(await page.$("#inventorySortBtn"), null, "no invented sort");
   await mode(page, "inventory", "exceptions");
   assert.match(await text(page, "#inventoryPanel"), /server extension|not available|Not reported/i, "exceptions states what the installed contract cannot supply");
   assert.doesNotMatch(await text(page, "#inventoryPanel"), /Negative quantity\s*\d/, "no count is invented");
@@ -187,8 +187,8 @@ test("installed contract: Materials uses only the installed shapes, never sends 
 
 test("candidate contract: sort, review filter and hierarchy send server arguments, return to page 1, keep latest-wins, and chips show every active scope", { skip: SK }, async () => {
   const { page, consoleErrors } = await open("candidate", "inventory"); await ready(page, "inventory");
-  assert.ok(await page.$("#inventorySort")); assert.ok(await page.$("#inventoryExportBtn"));
-  await page.selectOption("#inventorySort", "qty_desc"); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "get_mis_inventory_item_page" && c.args.p_sort === "qty_desc"));
+  assert.ok(await page.$("#inventorySortBtn")); assert.ok(await page.$("#inventoryExportBtn"));
+  await pickSort(page, "inventory", "qty_desc"); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "get_mis_inventory_item_page" && c.args.p_sort === "qty_desc"));
   let a = (await calls(page, "get_mis_inventory_item_page")).at(-1).args; assert.equal(a.p_offset, 0);
   await page.click("#inventoryFilterBtn"); await page.check('input[name="inventoryX-exception"][value="negative_quantity"]');
   await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "get_mis_inventory_item_page" && c.args.p_exception === "negative_quantity"));
@@ -234,7 +234,7 @@ test("export beyond the API response limit: 1,798 materials are read in verified
 test("export parity: search, review filter and sort in the file equal the register scope row for row; a changed scope after the click cannot leak in", { skip: SK }, async () => {
   const { page } = await open("candidate", "inventory", { fx: { scale: "large" } }); await ready(page, "inventory");
   await page.fill("#inventorySearch", "oil"); await page.waitForTimeout(700);
-  await page.selectOption("#inventorySort", "name_asc"); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "get_mis_inventory_item_page" && c.args.p_sort === "name_asc")); await page.waitForTimeout(400);
+  await pickSort(page, "inventory", "name_asc"); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "get_mis_inventory_item_page" && c.args.p_sort === "name_asc")); await page.waitForTimeout(400);
   const expected = await page.evaluate(async () => { const out = []; for (let o = 0; ; o += 100) { const r = window.__mis.handlers.get_mis_inventory_item_page({ p_source_kind: "all", p_search: "oil", p_sort: "name_asc", p_exception: "all", p_limit: 100, p_offset: o }).data; out.push(...r.map((x) => x.code)); if (r.length < 100) break; } return out; });
   assert.ok(expected.length > 50 && expected.length < 1798, `${expected.length}`);
   const regTotal = await page.evaluate(() => window.__mis.calls.filter((c) => c.name === "get_mis_inventory_item_page").at(-1).args.p_search); assert.equal(regTotal, "oil");
@@ -322,22 +322,24 @@ test("lazy: Analysis and Coverage requests start only when the mode is opened, a
 });
 
 function text(page, sel) { return page.textContent(sel); }
+async function pickSort(page, p, v) { await page.click(`#${p}SortBtn`); await page.check(`#${p}SortPanel input[value="${v}"]`); }
+const pillDetail = async (page) => JSON.parse(decodeURIComponent(await page.getAttribute("#inventoryScopeNote .xs-asof-pill .kpi-info-btn", "data-kpi-info")));
 
 test("materials: canonical unit, and snapshot dates that differ by source are named, not merged into one date", { skip: SK }, async () => {
   let r = await open("candidate", "inventory"); await ready(r.page, "inventory");
-  const asof = await text(r.page, "#inventoryScopeNote .xs-asof"); assert.match(asof, /Snapshot dates differ by source/); assert.doesNotMatch(asof, /Stock snapshot as at/);
-  await r.page.click("#inventoryScopeNote .xs-dates summary"); const list = await text(r.page, "#inventoryScopeNote .xs-dates ul");
-  assert.match(list, /Raw Material\s*07 Dec 2026/); assert.match(list, /Packing Material\s*06 Dec 2026/); assert.match(list, /Consumables\s*02 Dec 2026/); assert.match(list, /Fuel\s*Not reported/);
+  const asof = await text(r.page, "#inventoryScopeNote .xs-asof-pill"); assert.match(asof, /Snapshotss*02 Dec 2026 to 07 Dec 2026/); assert.doesNotMatch(asof, /As of/);
+  const list = (await pillDetail(r.page)).detail; assert.match(list, /differ by source/);
+  assert.match(list, /Raw Material\s*07 Dec 2026/); assert.match(list, /Packing Material\s*06 Dec 2026/); assert.match(list, /Consumables\s*02 Dec 2026/); assert.match(list, /Fuel\s*not reported/);
   assert.ok((await r.page.$$eval("#inventoryItemTableWrap .xs-uom", (e) => e.length)) > 5, "unit beside the quantity");
   await r.page.locator("#inventoryItemTableWrap tr[data-x-i]").first().click(); await r.page.waitForSelector("#eiRecOverlay:not([hidden])");
   const d = await text(r.page, "#eiRecOverlay"); assert.match(d, /canonical default unit/); assert.match(d, /stock snapshot as at \d\d \w{3} 2026/); await r.page.context().close();
   r = await open("candidate", "inventory", { fx: { dates: "same" } }); await ready(r.page, "inventory");
-  assert.match(await text(r.page, "#inventoryScopeNote .xs-asof"), /Stock snapshot as at 07 Dec 2026/); assert.equal(await r.page.$("#inventoryScopeNote .xs-dates"), null); await r.page.context().close();
+  assert.match(await text(r.page, "#inventoryScopeNote .xs-asof-pill"), /As ofs*07 Dec 2026/); assert.equal((await pillDetail(r.page)).detail, ""); await r.page.context().close();
 });
 
 test("finished goods: missing stock, missing forecast, explicit zero forecast and confirmed zero stock read differently in the register, KPI strip and detail", { skip: SK }, async () => {
   const { page } = await open("candidate", "finished-goods"); await ready(page, "fg");
-  assert.match(await text(page, "#fgScopeNote"), /Incomplete source coverage.*forecast unavailable for \d+ SKU-locations/s); assert.doesNotMatch(await text(page, "#fgScopeNote"), /stock unavailable for/);
+  assert.match(await text(page, "#fgScopeNote"), /\d+ SKU-locations without a forecast/); assert.doesNotMatch(await text(page, "#fgScopeNote"), /Stock observations unavailable/);
   assert.match(await text(page, "#fgScopeNote .xs-kpis"), /₹/, "stock is complete here, so the value is shown");
   const find = async (q) => { await page.fill("#fgSearch", q); await page.waitForTimeout(700); return (await text(page, "#fgSkuTableWrap tbody tr")).replace(/\s+/g, " "); };
   const noFc = await find("510"); assert.match(noFc, /Unavailable.*Forecast unavailable/); assert.doesNotMatch(noFc, /\b0\b.*Forecast unavailable.*Forecast unavailable/);
@@ -353,7 +355,7 @@ test("finished goods: missing stock, missing forecast, explicit zero forecast an
 test("finished goods with unavailable stock: no total is drawn from incomplete cells, the cell says unavailable and the heatmap distinguishes it from confirmed zero", { skip: SK }, async () => {
   const { page } = await open("candidate", "finished-goods", { fx: { gaps: "stock" } }); await ready(page, "fg");
   const kpi = (await text(page, "#fgScopeNote .xs-kpis")).replace(/\s+/g, " "); assert.match(kpi, /Stock value\s*Not available\s*Incomplete: some stock is unavailable/);
-  assert.match(await text(page, "#fgScopeNote"), /stock unavailable for 3 SKU-locations/);
+  assert.match(await text(page, "#fgScopeNote"), /Stock observations unavailable: 3 SKU-locations/);
   await mode(page, "fg", "distribution");
   assert.ok((await page.$$eval("#fgSkuTableWrap .xs-h-x", (e) => e.length)) >= 2, "unavailable cells are their own band");
   assert.ok((await page.$$eval("#fgSkuTableWrap .xs-h-none", (e) => e.length)) >= 2, "confirmed zero is another");
