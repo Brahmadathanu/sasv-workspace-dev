@@ -1,0 +1,21 @@
+# EI Production R8 — owner-confirmed measurement rules
+Date: 2026-12-08 IST
+Status: controlling business rules for server candidate, not deployment.
+
+## Owner decisions
+- BMR Register (public.bmr_details) is canonical for batch identity AND declared batch size, including governed changes during manufacturing. Use product identity and stable BMR ID when available; ledger historical text keys require verified lineage, not blind alias matching.
+- Governed batch size changes may unmap or remap the plan. Consume existing mapping and administrative correction history; do not write plans or change the deferred WIP chronology rule. A remapped/superseded BMR must not silently become the same physical manufactured batch.
+- Separate planned batch input and planned standard finished output from corrected actual BMR input and measured actual finished output. Actual yield efficiency uses corrected BMR size and applicable qualified BOM loss standard. Preserve >100% yield. Do not silently make the planned denominator follow corrected BMR size.
+- Manufacturing completion is FG bulk receipt. Use operational date (ledger movement_date), not created_at. Separate partial receipts by their original dates; net corrections against original receipt identity where supported. Batch cumulative yield is not monthly receipt volume; do not claim completion if evidence is partial.
+- Historical direct filling (including Kashayam) bypasses FG bulk receipt. Do not infer manufactured yield from packing. Evidence-backed recovery must be governed and stock-neutral; defer mandatory receipt enforcement and broad DWL redesign until after EI. No historical stock writes authorized in this reporting package.
+- Filling quantity follows existing event_type_lkp: is_packaging=true, affects_bulk_stock=-1, affects_bottled_stock=1. Subsequent labelling/cartoning does not create packs again. Transfer to FG store is distinct final movement. Use manually recorded operational dates, not creation timestamps. Existing writers use completed_on then log_date; missing date must remain unavailable, never default to today for analytics. DWL is transitional date/legacy linkage only, not canonical batch or quantity source.
+- No frozen plan, no qualified achievement percentage. Distinguish applied, retrospectively applied, draft and missing. No arbitrary targets.
+## Live evidence
+- 59 completed BMR administrative corrections: 47 CORRECT_BMR_NUMBER / BMR_NUMBER_CORRECTED_MAPPING_RETAINED; 8 CORRECT_BMR_SIZE / BMR_SIZE_CORRECTED_AUTO_UNLINKED_SIZE_MISMATCH; 3 REMAP_BMR / REMAPPED; 1 UNLINK_BMR / UNLINKED. Existing remap trigger supersedes old BMR only after verifying product identity and replacement ACTIVE status, no remaining plan assignments.
+- BMR 2213 rows, no missing keys or invalid size, no duplicate product/bn keys. RM BOM 831 headers; no missing loss or nonpositive reference quantity, no loss >=100 or negative. Current BOM is not automatically historical proof.
+- September header 30: 103 batches, 100 mapped; October 31: 75/75; November 33: 81/81 retrospectively applied; December 34: 98/0 draft. No observed mapped size/product mismatches for these four headers.
+- Receipt source groups 2066: 1907 positive net single original, 145 zero net single original, 14 ambiguous original count. 110 groups have multiple movement dates. 189 batch/UOM keys have original receipts across multiple months. One manual correction (ONE_TIME_DWL_DELETE_CORRECTION) requires explicit provenance, not blanket receipt inclusion.
+- Recent filling totals using completed_on then log_date, existing bulk-consuming packaging classification and current SKU counts: Sep 165648 / 42513 without positive net receipt; Oct 140504 / 40936; Nov 115578 / 35205; Dec 22270 / 4579. Total 444000 / 123233. These remain recorded counts, not certified complete source coverage.
+- Published plan headers 1-4 all same key/as-of 2025-10-03; header 1 has 18888 lines, 2-4 have 1000 each; latest month Sep 2026. Do not choose newest header as complete without reconciliation.
+## Boundaries
+No changes to BMR, plans, ledger, DWL, costing, MRP, PEC, inventory, PWA, permissions or other accepted lenses. Server activation requires migration/rollback, reconciliation, security and performance tests. Current checkpoint is evidence and business rules, not acceptance.
