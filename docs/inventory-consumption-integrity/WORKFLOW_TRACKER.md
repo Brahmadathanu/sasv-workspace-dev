@@ -18,12 +18,12 @@ Restore reliable RM, PM and IND stock/issue/consumption coverage through a commo
 | 08 | Approval B: dry-run queue, capacity/storage, staged FY26-27 recovery and daily refresh | DONE (acquisition scope) |
 | 09 | Recover FY25-26 and FY24-25; monitor retries, coverage and receipts | DONE (acquisition scope) |
 | 10 | Independently reconcile all FYs, stock/receipt/issue parity and analytical eligibility | PENDING |
-| 11 | Review downstream functions, costing/EI, common monthly/rate/MOS contracts and regression | IN PROGRESS (owner PWA functional, performance and installed-device acceptance complete; broader dependency/CI closure to verify) |
-| 12 | Approval C: deploy authorised downstream switch, PWA acceptance and compatibility checks | PENDING |
+| 11 | Review downstream functions, costing/EI, common monthly/rate/MOS contracts and regression | DONE (CI green on PR #573; 64 migrations pinned and registry-reconciled; independent planning preserved) |
+| 12 | Approval C: deploy authorised downstream switch, PWA acceptance and compatibility checks | DONE (C1 scope: canonical consumption and qualified rates live 8 Dec 2026; C2 physical stock/MOS certification excluded) |
 | 13 | Operational closure: coordinated canonical and existing cron scheduling, retrospective correction coverage, automated integrity alerts, freshness, security/performance/storage checks and end-to-end scheduled acceptance | PENDING |
 | 14 | Approval D: retire legacy writes/readers only after acceptance, retain evidence, final documentation and PR closure | PENDING |
 
-Progress: 8/14 milestones accepted (57.1% milestone completion, not time/effort estimate). Partial milestones do not count. Update numerator only on evidence-backed acceptance. Each user-facing workflow response should include this count, current milestone, next action, and live ETL counts when checked; label stale snapshots. Record blockers and decisions, not merely activity.
+Progress: 10/14 milestones accepted (71.4% milestone completion, not time/effort estimate). Partial milestones do not count. Update numerator only on evidence-backed acceptance. Each user-facing workflow response should include this count, current milestone, next action, and live ETL counts when checked; label stale snapshots. Record blockers and decisions, not merely activity.
 
 ## Verified baseline
 - PR #573, branch feat/inventory-canonical-movement-etl, accepted pilot evidence at 9edca8135699ee213c7b901a22d210fb6e75ccb7.
@@ -211,3 +211,6 @@ Fingerprint v2, neutral unavailable-MOS priority and integrity exception rules a
 
 ### 2026-12-08 — Migration pin closure, reconciliation and milestone 11
 64 migrations pinned (exact path/hash/branch; manifest `prepared/PEC_GUARD_MIGRATION_PIN_MANIFEST.json`). Registry reconciliation: 55 exact, 3 whitespace-only, 6 comment-only; the three C1 files renamed to registered versions 20261208111825/111900/111917. Rates 1,396/74/72 equal the baseline; the "1,626" figure corrected (1,223/2,546/2,546). PR #573 CI green on 7ab2eee6 (16 pass, 1 skipped) after merging main into the branch. **Milestone 11 accepted: 9/14.** Consolidated receipt `26_C1_CONSOLIDATED_READINESS_RECEIPT.md`; awaiting Approval C1.
+
+### 2026-12-08 — Approval C1 production activation
+Owner approved C1. PR #573 squash-merged to main as `325257d7`; Netlify production serves the merged assets (9 of 10 key files byte-identical to the merge commit, the tenth differs only by Netlify link rewriting). Explorer, MRP Material Board and PEC review readers now default to canonical consumption and qualified rates; `?inventoryPreview=legacy` is the client rollback. Server C1 steps already live (fingerprint v2, neutral MOS 50, integrity rules). Rates 1,396/74/72 qualified, Fire Wood 38,483.33/48,525/36,871.08 Kg, historical PR/indent/MRP tables hash-identical before and after. **Milestones 11 and 12 accepted: 10/14.** Milestones 07, 10 (physical stock parity), 13 (operational closure, first full scheduled cycles) and 14 (Approval D) remain; C2 and D excluded. See `27_C1_PRODUCTION_ACTIVATION_RECEIPT.md`.
