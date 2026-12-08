@@ -22,3 +22,10 @@ Read accepted Materials/FG and packaging governance documents identified by the 
 
 ## Guardrails
 No new owner policy decisions required. November header 33 remains retrospectively applied; December header 34 remains draft. Do not touch deferred WIP chronology/mapping, DWL restructuring, broad material issue reconciliation, inventory canonicalization, accepted EI lenses, operational data, MRP/PEC/ETL/Costing, SW/Electron. Read-only source investigation permitted. No unapproved infrastructure, no duplicate data source, no silently altered permissions. No unrelated commits, no repeated owner prompts, no polling loops. If an acceptance requirement cannot be met, report exact evidence and safe partial result rather than claim success.
+
+## Execution evidence
+
+The receipt records the consolidated migration, verification and activation gates. The source candidate named above is available at the checkpoint commit. The candidate file itself was retired after incorporation into the migration.
+
+- [Execution receipt](PRODUCTION_ALERTS_R8_EXECUTION_RECEIPT.md)
+- [Claude cloud server-contract handover](PRODUCTION_ALERTS_R8_SERVER_HANDOVER.md)
