@@ -1,0 +1,21 @@
+{
+  "captured_utc": "2026-12-08T12:50Z",
+  "note": "Row counts and md5 over sorted row text, taken immediately before the C1 client activation; no C1 step writes these tables.",
+  "historical_tables": {
+    "proc_pr_header": {"n": 11, "md5": "094e68c47336d7b719b5ba21d7805d3b"},
+    "proc_pr_line": {"n": 4700, "md5": "b356f1a8a9911ce2ecc3e6103daee041"},
+    "proc_pr_ccf_generation_evidence": {"n": 1422, "md5": "d1584318e1d4032ed1c9e393182819ac"},
+    "proc_indent_header": {"n": 66, "md5": "9bcb8f9949c2579babc3196a6a2f599e"},
+    "proc_indent_line": {"n": 1725, "md5": "21411c85bf7805b62f4779ce93080d8b"},
+    "mrp_rm_plan_monthly": {"n": 8048, "md5": "04de9282d27b874a87b9e0d321d662c1"},
+    "mrp_plm_fill_plan_monthly": {"n": 21800, "md5": "36831a030202abbd538321e243fa25a4"},
+    "mrp_rm_overlay_season_runs": {"n": 10, "md5": "7046e58d8fb87fc42b0754d753651553"}
+  },
+  "rates_qualified_3_6_12": [1396, 74, 72],
+  "rates_unresolved_3_6_12": [1223, 2546, 2546],
+  "fire_wood_item_283": {"avg_3m": 38483.3333, "avg_6m": 48525, "status": ["VALID","VALID","VALID"], "may_2026": "VERIFIED_ZERO", "june_2026_kg": 105000},
+  "indent_open_lines": 1105,
+  "mos_status": {"AVAILABLE": 816, "UNAVAILABLE_DEMAND": 191, "UNAVAILABLE_STOCK": 98},
+  "dispositions": {"total": 49, "stale": 0, "fingerprint_version": 2},
+  "etl": {"current_fy_complete_days": "251/251", "days_behind": 0, "dirty_months": 0, "exceptions": 0}
+}

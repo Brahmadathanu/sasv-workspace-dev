@@ -155,7 +155,7 @@ export const supabase = {
       return mk({pr_id:1,updated_untouched_lines:1,added_missing_lines:1,review_required:1});
     }
     if(name === "proc_pec_s4_pr_evidence") return mk([]);
-    if (name === "proc_pec_ccf_pr_preview") {
+    if (name === "proc_pec_ccf_pr_preview" || name === "proc_pec_ccf_pr_canonical_preview") {
       globalThis.__ccfPreviewCalls = (globalThis.__ccfPreviewCalls || 0) + 1;
       return mk([{ pr_id: 1, pr_line_id: 77, stock_item_id: 1638, stock_item_name: "Label - Punarnavasavam 450 ML",
         uom_code: "Nos", mrp_suggested_qty: 0, pr_effective_qty: 0, usage_12m: 12587,
