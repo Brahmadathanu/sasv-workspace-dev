@@ -218,3 +218,7 @@ Owner approved C1. PR #573 squash-merged to main as `325257d7`; Netlify producti
 ### 2026-12-08 — post-C1 reconciliation checkpoint
 
 The owner confirmed the production Explorer PWA after PR #582 (`b2144abd`). Receipt 27 is merged via PR #581. Live qualification was 1,396 / 74 / 72 of 2,620. Verified coverage was 981/981 company-days through 7 December despite the morning refresh failure. Five out-of-window demand dispositions have a reviewed candidate package. Physical stock and MOS remain pending source evidence. The scheduled alert soak continues. **Formal progress remains 10/14.** See [receipt 28](28_POST_C1_CLOSURE_RECEIPT.md).
+
+### 8 December 2026 — Stock summary and Fire Wood evidence
+
+[Receipt 29](29_FINAL_RECONCILIATION_EXECUTION_RECEIPT.md) records the 36 owner decisions, 14,145 balanced stock item rows and Fire Wood Journal register evidence. The draft contains a workbook normalizer, source digest diagnostic and isolated book-stock/MOS gate. The four open milestones remain open. The live rate counts remain 1,396 / 74 / 72, and C2 publication and Approval D remain pending.
