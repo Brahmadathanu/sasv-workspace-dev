@@ -57,12 +57,15 @@ import {
   TERRITORY_GROUPS, TERRITORY_PERIODS, PRODUCT_SORTS, territoryGroupKind, ASSIGNED_KEYS, ASSIGNED_LABELS, emptyAssigned, assignedOptions, reconcileAssigned,
   territoryFilters, territoryArgs, ATTRIBUTION_STATUS_LABELS, ATTRIBUTION_STATUS_ORDER, COVERAGE_PCT_LABELS, RESIDUAL_LABELS, residualState, EXPORT_CAP, exportCompleteScopeLine,
   LB_PERIODS, LB_SIZES, LB_METRICS, lbMetric, isCompleteSet, isLimitExceeded, rankRows, QUADRANT_CELLS, QUADRANT_DEFAULTS, quadrantModel,
+  STOCK_MODES, INV_FLAGS, inventoryRowFlags, inventoryRowStatus, inventoryTopShare, categoryShares, FG_COVER, fgRowStatus, locationCover, FG_LOCATIONS, fgLocationTotals, buildContextCsv, INV_EXPORT_COLUMNS, FG_EXPORT_COLUMNS, exportIsComplete,
+  locationCoverIsNumeric, fgDataGaps, fgRowAvailability, fgReconciliation, inventorySourceDates, invExportColumns, verifyExportPages,
+  INVENTORY_CATEGORY_LABELS,
   LENS_ICONS, PRD_MODES, PRD_GROUPS, PRD_CMP, PRD_SORTS, prdSortsFor, prdSortNeedsComplete, prdSortServer, prdCmpField, PRD_STATUS_LABELS, TERR_PERF, terrPerfKey, terrPerfCounts, PRD_STATUS_DIRECTION, prdStatus, prdCompleteStats, PRD_GROUP_CELLS, prdConcentration, prdRowGroup, FIN_DIRECTIONS, finBalanceDirection, finSignedValue, prdTopShare, prdRunningTotals, prdSortComplete,
   parseThreshold, territoryDrill, REVIEW_DEFAULTS, REVIEW_PERIOD, REVIEW_STATE_LABELS, salesReviewIndicators, reviewSummary, parseSalesParams, trendReview, seasonalityNote, comparisonSeries, niceScale, historyMonthRows, historyKpiStats, monthKeysBetween,
   fractionHtml, cellKind, columnAlign, columnSemantic,
   HEALTH_VIEWS, HEALTH_VIEW_IDS, COVERAGE_FILTERS, coverageCalendar, coverageFilter, refreshChronology, refreshStateChips, reconciliationModel, facilitySegments, ATTRIBUTION_KIND,
   EXC_CATEGORIES, EXC_CATEGORY_IDS, excRegisterFilters, excCategoryFromParams, DECLINE_SORTS, declineRegister, attributionModel, ATTRIBUTION_KIND_LABELS,
-} from "./executive-intelligence-model.js?ei-r8=18";
+} from "./executive-intelligence-model.js?ei-r8=20";
 
 const MODULE_ID = "executive-mis-dashboard";
 const PLAN_WARNING_STATUS =
@@ -138,8 +141,11 @@ const TAB_REQUEST_KEYS = [
   "sales:page",
   "inventory:summary",
   "inventory:page",
+  "inventory:an",
+  "inventory:top",
   "fg:summary",
   "fg:page",
+  "fg:an",
   "production",
   "production:value",
   "overview:inventory",
@@ -371,8 +377,8 @@ function discardData(lost) {
     if (AGE_BRK) closeAgeBreakdown({ restoreFocus: false });
   }
   if (gone("control:finance_export") && !all) $("financeExportStatus")?.replaceChildren();
-  if (gone("inventory") || gone("source:materials")) reset("inventory", "all");
-  if (gone("finished-goods") || gone("source:finished_goods")) reset("fg", "all");
+  if (gone("inventory") || gone("source:materials")) { reset("inventory", "all"); XS.inventory = xsFresh().inventory; }
+  if (gone("finished-goods") || gone("source:finished_goods")) { reset("fg", "all"); XS.fg = xsFresh().fg; }
   if (gone("sales") || gone("source:sales")) {
     reset("sales", null);
     SX.res = freshSalesResults();
@@ -866,8 +872,10 @@ window.addEventListener("pagehide", disposeAllMore);
 const CARD_META = {
   finance: { title: "Party", sub: ["Group"], measure: "Outstanding", chips: ["Bills", "Signed Balance"] },
   "finance-age": { title: "Party", sub: ["Group"], measure: "Outstanding", chips: ["Bills", "Oldest (days)"] },
-  inventory: { title: "Item", sub: ["Code", "Category"], measure: "Stock value", chips: ["Quantity", "Average rate"] },
+  inventory: { title: "Item", sub: ["Category"], measure: "Stock value", chips: ["Quantity", "Average rate"], status: "Status" },
   fg: { title: "Item", sub: ["Pack"], measure: "Stock Value", chips: ["Stock", "MOS"], status: "Status" },
+  "Finished goods distribution": { title: "Item", sub: ["Pack"], measure: "Stock Value", chips: ["IK", "KKD", "OK", "Overall"] },
+  "Largest materials by value": { title: "Item", measure: "Stock value", chips: ["Share", "Cumulative"] },
   sales: { title: "Product", measure: "MTD billed sales", chips: ["SKUs", "MTD billed units"] },
   "Period comparison": { title: "Period", sub: ["Dates"], measure: "Sales value", chips: ["Net billed packages"], status: "Coverage" },
   "Trailing window totals": { title: "Window", measure: "Sales value", chips: ["Months observed", "Average per month"] },
@@ -895,7 +903,7 @@ function cardMetaFor(t) {
   if (t.classList.contains("ei-grid")) return null; // genuine matrix
   if (t.classList.contains("finance-table")) return t.closest("#financePartyTableWrap") ? (t.classList.contains("finance-age-table") ? CARD_META["finance-age"] : CARD_META.finance) : null;
   if (t.classList.contains("inventory-table")) return CARD_META.inventory;
-  if (t.classList.contains("fg-table")) return CARD_META.fg;
+  if (t.classList.contains("fg-table")) return t.getAttribute("aria-label") === "Finished goods distribution" ? CARD_META["Finished goods distribution"] : CARD_META.fg;
   if (t.classList.contains("sales-table")) return CARD_META.sales;
   return CARD_META[t.getAttribute("aria-label")] || null;
 }
@@ -920,7 +928,7 @@ function cardifyTable(t) {
   const labels = Array.from(head.cells).filter((c, i) => keep[i]).map((c) => c.textContent.trim());
   const rows = Array.from(t.tBodies[0]?.rows || []);
   if (!rows.length || rows.some((r) => r.cells.length !== keep.length)) return; // placeholder rows stay as they are
-  const recs = rows.map((tr) => ({ party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), act: tr.getAttribute("data-sx-act") || "", cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML, sk: td.getAttribute("data-prd-status") || "", dir: td.querySelector("[data-fin-dir]")?.outerHTML || "", ic: td.querySelector("svg.prd-dir")?.outerHTML || "", icc: (td.querySelector("svg.prd-dir")?.closest(".prd-st")?.className.match(/prd-st-(up|down|flat)/) || [])[1] || "" })) }));
+  const recs = rows.map((tr) => ({ xrow: tr.getAttribute("data-x-i") ?? tr.getAttribute("data-x-top") ?? "", xkind: tr.hasAttribute("data-x-top") ? "top" : "row", party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), act: tr.getAttribute("data-sx-act") || "", cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML, sk: td.getAttribute("data-prd-status") || "", dir: td.querySelector("[data-fin-dir]")?.outerHTML || "", ic: td.querySelector("svg.prd-dir")?.outerHTML || "", icc: (td.querySelector("svg.prd-dir")?.closest(".prd-st")?.className.match(/prd-st-(up|down|flat)/) || [])[1] || "" })) }));
   const models = recs.map((r) => {
     const m = recordCardModel(labels, r.cells.map((c) => c.text), meta);
     const tn = r.cells[labels.indexOf(typeof meta.title === "number" ? labels[meta.title] : meta.title)]?.note;
@@ -1049,6 +1057,11 @@ function openRecordDetails(btn) {
   const rc = list?.__rc;
   if (!rc || !rc.recs[i]) return;
   if (rc.recs[i].kycAlert) { openDebtorKyc(INCOMPLETE_KYC_ROUTE, btn); return; }
+  if (rc.recs[i].xrow !== "" && rc.recs[i].xrow != null) {
+    const lens = list.closest("[data-x-lens]")?.getAttribute("data-x-lens") || ACTIVE_STOCK();
+    openStockDetail(lens, rc.recs[i].xkind === "top" ? XS_TOP_ROWS[Number(rc.recs[i].xrow)] : LISTS[lens].st.rows[Number(rc.recs[i].xrow)], btn);
+    return;
+  }
   if (rc.recs[i].party != null && list.closest("#financePartyTableWrap")) { const row = LISTS.finance.st.rows[Number(rc.recs[i].party)]; if (row) openFinancePartyDetails(row); return; }
   const overlay = recOverlay();
   const m = rc.models[i];
@@ -1788,80 +1801,809 @@ function salesSummaryHtml(L) {
     ])}`;
 }
 
-function inventorySummaryHtml(L) {
-  const wait = summaryState(L, "Loading materials summary...");
-  if (wait) return wait;
-  const a = analyzeInventorySummary(L.sum.data);
-  if (a.state !== "ok") {
-    return `
-      <div class="ei-state ei-state-unavailable" role="status">
-        <b>Canonical materials valuation is unavailable.</b>
-        The server has not supplied the canonical category and valuation fields, so category values and coverage are not shown and are not estimated.
-        Item rows below are the source rows as supplied; category filters are switched off.
-      </div>`;
+// ---------------------------------------------------------------------------
+// R8 Materials Inventory and Finished Goods lenses (modes, scope, registers, analysis panels, details, export).
+// Both lenses describe CURRENT STOCK POSITIONS. The installed contracts (summary view + paged RPC) are always used first. A single
+// optional server extension (one scope-analytics RPC per lens that evolves the same paged RPC) is detected by presence only; when it is
+// absent nothing is estimated from loaded pages and the features that need it are labelled unavailable. No fixture is a runtime fallback.
+// Candidate contracts: docs/executive-intelligence-r2/candidates/materials-finished-goods-r8/
+// ---------------------------------------------------------------------------
+const xsRes = () => ({ status: "idle", data: null, error: "" });
+const XS_RPC = { inventory: { an: "get_mis_inventory_scope_analytics" }, fg: { an: "get_mis_finished_goods_scope_analytics" } };
+const xsFresh = () => ({
+  inventory: { mode: "stock", cap: "idle", sort: "value_desc", exception: "all", sub: "", group: "", subgroup: "", an: xsRes(), top: xsRes(), topCat: "all", exporting: false, note: "" },
+  fg: { mode: "stock", cap: "idle", sort: "priority", location: "all", an: xsRes(), wb: xsRes(), exporting: false, note: "" },
+});
+let XS = xsFresh();
+const xsCap = (p) => XS[p].cap === "ok";
+const xsAn = (p) => (xsCap(p) && XS[p].an.status === "ok" ? XS[p].an.data : null);
+const XS_SORTS = {
+  inventory: [["value_desc", "Stock value, high to low"], ["value_asc", "Stock value, low to high"], ["qty_desc", "Quantity, high to low"], ["qty_asc", "Quantity, low to high"], ["rate_desc", "Average rate, high to low"], ["name_asc", "Item name, A to Z"]],
+  fg: [["priority", "Cover priority (default)"], ["value_desc", "Stock value, high to low"], ["stock_desc", "Stock, high to low"], ["forecast_desc", "Forecast, high to low"], ["mos_asc", "Cover, low to high"], ["mos_desc", "Cover, high to low"], ["name_asc", "Item name, A to Z"]],
+};
+// Column header -> sort values (first click = first value, second click = second)
+const XS_HEAD_SORT = {
+  inventory: { Item: ["name_asc"], Quantity: ["qty_desc", "qty_asc"], "Average rate": ["rate_desc"], "Stock value": ["value_desc", "value_asc"] },
+  fg: { Item: ["name_asc"], Stock: ["stock_desc"], Forecast: ["forecast_desc"], MOS: ["mos_asc", "mos_desc"], "Stock Value": ["value_desc"] },
+};
+const XS_INFO = {
+  inventoryValue: { note: "Stock value is quantity multiplied by the average rate, summed over items with a usable rate. Rows without one are excluded, not counted as zero.", detail: "Current stock position from the canonical stock view. Not a period flow, a movement history or a certified physical count." },
+  inventoryItems: { note: "Items with a stock row. Zero quantity is a source observation, not proof of a shortage or of physical absence.", detail: "Counts are source rows when duplicate or missing item identities exist." },
+  review: { note: "Items the source data cannot value or classify cleanly: no usable rate, unclassified, duplicate or missing identity.", detail: "These are data-quality points to review, not stock decisions." },
+  category: { note: "The category with the largest known value and its share of the known total.", detail: "Shares are shown only when every category value is known and non-negative." },
+  top: { note: "Share of the known stock value held by the largest items, in value order.", detail: "The denominator is the known signed stock value, so negative balances reduce it. Items without a usable value are excluded." },
+  fgSkus: { note: "SKUs in the current finished goods stock position.", detail: "A SKU is one product pack. Stock is the current position; transfers into finished goods are period flows on Production Performance." },
+  fgValue: { note: "Stock value of active SASV finished goods as reported by the stock source, across IK, KKD and OK.", detail: "Shown only when the stock of every SKU and location is known. It excludes inactive SKUs and other manufacturing units (see the reconciliation in Coverage). The valuation basis (cost, selling rate or MRP) is not stated by the source, so this is not described as cost or retail value." },
+  fgZero: { note: "SKUs whose stock is confirmed zero in every location.", detail: "Zero comes from an accepted, reconciled stock source. A SKU with zero stock and no forecast has no demand evidence, so it is not called a shortage; a missing stock figure is counted as unavailable, not as zero." },
+  fgBelow1: { note: "SKUs with stock whose months of stock (stock divided by forecast) is below 1.", detail: "Months of stock needs a forecast. A SKU with stock and a missing or zero forecast has no cover figure and is not in this count." },
+};
+const xsInfoBtn = (title, info) => sdInfoBtn(title, info.note, "", info.detail);
+const xsKpi = (label, value, sub, info) => prdKpi(label, value, sub, info);
+const xsMoney = (v, word = "Not available") => (hasValue(v) ? formatCurrencyINR(v) : word);
+const xsPct = (v) => (hasValue(v) ? `${formatNumberIN(Math.round(Number(v) * 10) / 10)}%` : "");
+const xsNoun = (n, one, many) => `${formatIntegerIN(n)} ${Number(n) === 1 ? one : many}`;
+const xsMissing = (error) => /PGRST202|42883|could not find the function|does not exist|schema cache/i.test(`${error?.code || ""} ${error?.message || ""}`);
+const xsLoadingHtml = (t) => `<div class="ei-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> ${escapeHtml(t)}</div>`;
+const xsErrorHtml = (t, detail, what) => `<div class="ei-state error" role="alert">${escapeHtml(t)} ${escapeHtml(detail || "")} ${xsRetryBtn(what)}</div>`;
+const xsRetryBtn = (what) => `<button type="button" class="mis-retry-btn" data-x-retry="${what}">Retry</button>`;
+
+// ---- scope ---------------------------------------------------------------------------------------------------------
+function xsExtraArgs(p) {
+  const x = XS[p];
+  if (p === "inventory") return { p_sort: x.sort, p_exception: x.exception, p_subcategory_id: x.sub ? Number(x.sub) : null, p_group_id: x.group ? Number(x.group) : null, p_subgroup_id: x.subgroup ? Number(x.subgroup) : null };
+  return { p_sort: x.sort, p_location: x.location };
+}
+const xsPageArgs = (p, st, base) => (xsCap(p) ? { ...base, ...xsExtraArgs(p) } : base);
+function xsScopeArgs(p) {
+  const st = LISTS[p].st;
+  if (p === "inventory") { const { p_sort: _s, ...rest } = xsExtraArgs(p); return { p_source_kind: st.filter, p_search: st.search, ...rest }; }
+  const { p_sort: _s, ...rest } = xsExtraArgs(p);
+  return { p_mos_filter: st.filter, p_search: st.search, ...rest };
+}
+// Everything that narrows the register, as removable chips: [key, text]
+function xsScopeChips(p) {
+  const L = LISTS[p], x = XS[p], out = [];
+  if (p === "inventory") {
+    if (L.st.filter !== "all") out.push(["filter", `Category: ${INVENTORY_CANONICAL_FILTERS.find((f) => f.value === L.st.filter)?.label || L.st.filter}`]);
+    if (x.exception !== "all") out.push(["exception", `Review: ${INV_EXCEPTIONS.find((e) => e.value === x.exception)?.label || x.exception}`]);
+    const dims = xsAn(p)?.dimensions || {};
+    const nm = (list, id) => (list || []).find((r) => String(r.id) === String(id))?.name || `#${id}`;
+    if (x.sub) out.push(["sub", `Subcategory: ${nm(dims.subcategories, x.sub)}`]);
+    if (x.group) out.push(["group", `Group: ${nm(dims.groups, x.group)}`]);
+    if (x.subgroup) out.push(["subgroup", `Subgroup: ${nm(dims.subgroups, x.subgroup)}`]);
+  } else {
+    if (L.st.filter !== "all") out.push(["filter", `Cover: ${fgFilterOptions().find((f) => f.value === L.st.filter)?.label || L.st.filter}`]);
+    if (x.location !== "all") out.push(["location", `Stock held in: ${FG_LOCATIONS.find((l) => l.key === x.location)?.label || x.location}`]);
   }
-  const money = (g) => (g.valueState === "value" ? formatCurrencyINR(g.known) : g.valueState === "none" ? "No items" : "Unavailable");
-  const maxKnown = Math.max(0, ...a.groups.filter((g) => g.valueState === "value").map((g) => Number(g.known)));
-  const tiles = a.groups
-    .map((g) =>
-      metric({
-        label: g.label,
-        value: money(g),
-        sub: `${formatIntegerIN(g.count)} ${a.rowWord}${g.gaps ? ` · ${formatIntegerIN(g.gaps)} without usable valuation` : ""}`,
-        state: g.valueState === "unavailable" ? "unavailable" : "",
-        bar: g.valueState === "value" ? { pct: inlineBarPct(g.known, maxKnown), note: "Size vs the largest category" } : null,
-      }),
-    )
-    .join("");
-  const cov = inventoryCoverage(a, FMT);
-  const unclassified =
-    a.unclassified.count > 0
-      ? metric({ label: "Unclassified", value: a.unclassified.value != null ? formatCurrencyINR(a.unclassified.value) : "Unavailable", sub: `${formatIntegerIN(a.unclassified.count)} ${a.rowWord}`, state: "caution" })
-      : "";
-  return `
-    <div class="ei-asof-row">
-      <span>Raw Material · Packing Material · Indirect Materials &amp; Utilities</span>
-      <span>Current stock, not period flows</span>
-    </div>
-    <div class="ei-metrics ei-metrics-wide">
-      ${metric({ label: cov.headline, value: a.knownValue != null ? formatCurrencyINR(a.knownValue) : "Unavailable", sub: a.certified ? "All rows valued and classified" : "Not a certified total", state: a.certified ? "" : "caution" })}
-      ${tiles}
-      ${unclassified}
-    </div>
-    <div class="ei-coverage" role="status">
-      Coverage: ${escapeHtml(cov.detail)}.
-    </div>
-    ${basisDetails([
-      "Known values exclude rows whose valuation is not usable. A zero quantity with no rate is a valid zero; a non-zero quantity with a missing or non-positive rate is unavailable, not zero.",
-      "The primary category is the server's category label. Source kind appears on each row only as supporting evidence.",
-      a.rowWord === "source rows" ? "Counts are source rows, not items, because duplicate or missing item identities were found." : "",
-      "Finished Goods stock is reported in its own lens.",
-    ])}`;
+  if (L.st.search) out.push(["search", `Search: ${L.st.search}`]);
+  return out;
+}
+const xsScoped = (p) => xsScopeChips(p).length > 0;
+function xsChipsHtml(p) {
+  const chips = xsScopeChips(p);
+  if (!chips.length) return "";
+  return `<div class="sx-chips xs-chips" role="group" aria-label="Applied scope">${chips.map(([k, t]) => `<span class="sx-chip">${escapeHtml(t)}<button type="button" class="sx-chip-x" data-x-clear="${k}" data-x-lens="${p}" aria-label="Remove filter: ${escapeHtml(t)}">${X_CHIP}</button></span>`).join("")}${chips.length > 1 ? `<button type="button" class="sx-chip sx-chip-btn" data-x-clear="all" data-x-lens="${p}">Reset all</button>` : ""}</div>`;
+}
+function xsClear(p, key) {
+  const L = LISTS[p], x = XS[p];
+  const all = key === "all";
+  if (all || key === "filter") L.st.filter = L.defaultFilter;
+  if (all || key === "search") L.st.search = "";
+  if (p === "inventory") {
+    if (all || key === "exception") x.exception = "all";
+    if (all || key === "sub") { x.sub = ""; x.group = ""; x.subgroup = ""; }
+    if (key === "group") { x.group = ""; x.subgroup = ""; }
+    if (key === "subgroup") x.subgroup = "";
+  } else if (all || key === "location") x.location = "all";
+  xsScopeChanged(p);
+}
+// One reset path for every scope change: paging restarts, scope-bound analytics are retired and re-requested, controls redraw.
+function xsScopeChanged(p, { keepMode = true, focus = "" } = {}) {
+  const L = LISTS[p], x = XS[p];
+  L.st.page = 1;
+  closeAllFilterDrawers();
+  x.an = xsRes();
+  beginRequest(`${p}:an`);
+  x.note = "";
+  renderListSummary(p);
+  const search = $(`${p}Search`);
+  if (search && search.value !== L.st.search) search.value = L.st.search;
+  renderListToolbar(p);
+  renderStockChips(p);
+  if (focus) $(focus)?.focus?.();
+  loadList(p);
+  if (x.cap !== "absent") xsLoadAnalytics(p);
+  if (p === "fg" && x.mode === "coverage") xsLoadWhole();
+  void keepMode;
+}
+function renderStockChips(p) {
+  const host = $(`${p}Chips`);
+  if (host) host.innerHTML = xsChipsHtml(p);
 }
 
+// ---- requests ------------------------------------------------------------------------------------------------------
+async function xsLoadAnalytics(p, { force = false } = {}) {
+  const x = XS[p], key = `${p}:an`;
+  if (!can(p === "fg" ? "finished-goods" : p)) return;
+  if (x.cap === "absent" && !force) return;
+  const token = beginRequest(key);
+  x.an = { status: "loading", data: null, error: "" };
+  renderStockParts(p);
+  const { data, error } = await settle(supabase.rpc(XS_RPC[p].an, xsScopeArgs(p)));
+  if (!isLatestRequest(key, token)) return;
+  if (error) {
+    if (xsMissing(error)) { x.cap = "absent"; x.an = xsRes(); }
+    else { x.an = { status: "error", data: null, error: errorMessage(error) }; }
+  } else if (!data || typeof data !== "object" || Array.isArray(data)) {
+    x.an = { status: "error", data: null, error: "The server returned an unexpected scope analysis." };
+  } else {
+    const first = x.cap !== "ok";
+    x.cap = "ok";
+    x.an = { status: "ok", data, error: "" };
+    if (p === "fg" && x.mode === "coverage") xsLoadWhole();
+    if (first) { const needsRows = x.sort !== XS_DEFAULT_SORT[p] || xsExtraNeedsRows(p); if (needsRows) loadList(p); }
+  }
+  renderToolbarUnlessTyping(`${p}Search`, () => renderListToolbar(p));
+  renderStockParts(p);
+}
+const XS_DEFAULT_SORT = { inventory: "value_desc", fg: "priority" };
+const xsExtraNeedsRows = (p) => (p === "inventory" ? XS.inventory.exception !== "all" || !!XS.inventory.sub : XS.fg.location !== "all");
+// Installed contract only: the exact top items of the whole business (or one category), from the server's value order.
+async function xsLoadTop() {
+  const x = XS.inventory, key = "inventory:top";
+  if (!can("inventory") || xsCap("inventory")) return;
+  const token = beginRequest(key);
+  x.top = { status: "loading", data: null, error: "" };
+  renderStockParts("inventory");
+  const { data, error } = await settle(supabase.rpc(LISTS.inventory.rpc, { p_source_kind: x.topCat, p_search: "", p_limit: 10, p_offset: 0 }));
+  if (!isLatestRequest(key, token)) return;
+  x.top = error ? { status: "error", data: null, error: errorMessage(error) } : { status: "ok", data: Array.isArray(data) ? data : [], error: "" };
+  renderStockParts("inventory");
+}
+// Whole-business analytics for the stock reconciliation. It never carries the search or a filter: when the register is unfiltered the
+// scope analytics ARE the whole business, otherwise one separate unfiltered request is made (lazily, in Coverage only).
+async function xsLoadWhole({ force = false } = {}) {
+  const x = XS.fg, key = "fg:wb";
+  if (!can("finished-goods") || !xsCap("fg") || !xsScoped("fg")) return;
+  if (!force && (x.wb.status === "loading" || x.wb.status === "ok")) return;
+  const token = beginRequest(key);
+  x.wb = { status: "loading", data: null, error: "" };
+  renderStockParts("fg");
+  const { data, error } = await settle(supabase.rpc(XS_RPC.fg.an, { p_mos_filter: "all", p_search: "", p_location: "all" }));
+  if (!isLatestRequest(key, token)) return;
+  x.wb = error ? { status: "error", data: null, error: errorMessage(error) } : data && typeof data === "object" && !Array.isArray(data) ? { status: "ok", data, error: "" } : { status: "error", data: null, error: "The server returned an unexpected whole-business analysis." };
+  renderStockParts("fg");
+}
+function fgWhole() {
+  const x = XS.fg;
+  if (!xsScoped("fg")) { const an = xsAn("fg"); return an ? { state: "ok", data: an } : { state: x.an.status === "error" ? "error" : "loading" }; }
+  return x.wb.status === "ok" ? { state: "ok", data: x.wb.data } : { state: x.wb.status === "error" ? "error" : "loading" };
+}
+function xsEnsure(p) {
+  if (p === "fg" && XS.fg.mode === "coverage" && xsCap("fg")) xsLoadWhole();
+  const x = XS[p];
+  if (x.cap !== "absent" && x.an.status === "idle") xsLoadAnalytics(p);
+  if (p === "inventory" && x.mode === "analysis" && !xsCap(p) && x.top.status === "idle") xsLoadTop();
+}
+function renderStockParts(p) {
+  if (ACTIVE_TAB !== (p === "fg" ? "finished-goods" : p)) return;
+  renderListSummary(p);
+  renderStockChips(p);
+  if (isPanelMode(p)) renderListTable(p);
+}
+const isPanelMode = (p) => (p === "inventory" ? XS.inventory.mode !== "stock" : XS.fg.mode === "coverage");
+
+// ---- modes ---------------------------------------------------------------------------------------------------------
+function stockBarHtml(p) {
+  const modes = STOCK_MODES[p].map((m) => `<button type="button" role="tab" class="sx-tab${m.value === XS[p].mode ? " active" : ""}" id="${p}Mode-${m.value}" data-x-mode="${m.value}" data-x-lens="${p}" aria-selected="${m.value === XS[p].mode}" aria-controls="${p}Panel" tabindex="${m.value === XS[p].mode ? "0" : "-1"}" title="${escapeHtml(m.purpose)}">${escapeHtml(m.label)}</button>`).join("");
+  return `<div class="prd-bar xs-bar"><div class="sx-seg prd-seg" id="${p}Modes" role="tablist" aria-label="${escapeHtml(LISTS[p].title)} analysis">${modes}</div></div>`;
+}
+function xsSetMode(p, mode, { focus = true } = {}) {
+  const x = XS[p];
+  if (!STOCK_MODES[p].some((m) => m.value === mode) || mode === x.mode) return;
+  x.mode = mode;
+  renderListShell(p);
+  xsEnsure(p);
+  if (focus) $(`${p}Mode-${mode}`)?.focus?.({ preventScroll: true });
+}
+// A drill-through always lands in the Stock register with the matching server filter applied.
+function xsDrill(p, kind, value) {
+  const L = LISTS[p], x = XS[p];
+  if (p === "inventory") {
+    if (kind === "category") L.st.filter = sanitizeInventoryFilter(value, true);
+    else if (kind === "exception" && xsCap(p)) x.exception = value;
+    else return;
+  } else if (kind === "status") L.st.filter = fgFilterOptions().some((o) => o.value === value) ? value : L.defaultFilter;
+  else if (kind === "location" && xsCap(p)) x.location = value;
+  else return;
+  x.mode = "stock";
+  renderListShell(p);
+  xsScopeChanged(p);
+}
+
+// ---- figures (one normalised view of the installed summary or the scope analytics) ------------------------------------
+function invFigures() {
+  const L = LISTS.inventory;
+  const an = xsAn("inventory");
+  if (xsCap("inventory") && !an) return { state: XS.inventory.an.status === "error" ? "error" : "loading" };
+  if (an?.scope) {
+    const s = an.scope;
+    const groups = (an.by_category || []).map((g) => ({ code: g.code, label: g.label || INVENTORY_CATEGORY_LABELS[g.code] || g.code, count: hasValue(g.rows) ? Number(g.rows) : null, known: hasValue(g.known_value) ? Number(g.known_value) : null, gaps: hasValue(g.no_usable_rate) ? Number(g.no_usable_rate) : null }));
+    return { state: "ok", scoped: xsScoped("inventory"), source: "scope", rows: s.rows, valued: s.valued_rows, known: hasValue(s.known_value) ? Number(s.known_value) : null, zero: s.zero_quantity, negative: s.negative_quantity, missingQty: s.missing_quantity, gaps: s.no_usable_rate, unclassified: s.unclassified, dup: s.duplicate_identity_rows, missingId: s.missing_identity_rows, groups, rowWord: Number(s.duplicate_identity_rows) > 0 || Number(s.missing_identity_rows) > 0 ? "source rows" : "items", asOf: an.as_of || null, sourceDates: an.source_dates || null, reportDate: an.report_date || null, certified: false };
+  }
+  if (L.sum.status !== "ok") return { state: L.sum.status };
+  const a = analyzeInventorySummary(L.sum.data);
+  if (a.state !== "ok") return { state: "unavailable" };
+  return { state: "ok", scoped: false, source: "summary", rows: a.totalRows, valued: a.valuedRows, known: a.knownValue, zero: a.zeroQty, negative: null, missingQty: null, gaps: a.gapTotal, unclassified: a.unclassified.count, dup: a.dup, missingId: a.missingId, groups: a.groups.map((g) => ({ code: g.code, label: g.label, count: g.count, known: g.known, gaps: g.gaps })), rowWord: a.rowWord, asOf: null, reportDate: L.sum.data?.report_date || null, certified: a.certified, a };
+}
+function fgFigures() {
+  const L = LISTS.fg;
+  const an = xsAn("fg");
+  if (xsCap("fg") && !an) return { state: XS.fg.an.status === "error" ? "error" : "loading" };
+  if (an?.scope) {
+    const s = an.scope, sv = s.stock_value || {}, su = s.stock_units || {}, fu = s.forecast_units || {};
+    const flat = { stock_value_overall: sv.overall, stock_value_ik: sv.ik, stock_value_kkd: sv.kkd, stock_value_ok: sv.ok, stock_units_ik: su.ik, stock_units_kkd: su.kkd, stock_units_ok: su.ok, stock_units_overall: su.overall, forecast_units_ik: fu.ik, forecast_units_kkd: fu.kkd, forecast_units_ok: fu.ok };
+    return { state: "ok", scoped: xsScoped("fg"), source: "scope", skus: s.skus, withStock: s.skus_with_stock, value: sv.overall, flat, statuses: an.statuses || null, gaps: fgDataGaps(s), forecastTotal: fu.overall, stockUnits: su.overall, asOf: an.as_of || null, reportDate: an.report_date || null };
+  }
+  if (L.sum.status !== "ok") return { state: L.sum.status };
+  const s = L.sum.data;
+  if (!s) return { state: "missing" };
+  return { state: "ok", scoped: false, source: "summary", skus: s.sku_count, withStock: null, value: s.stock_value_overall, flat: s, statuses: null, summary: s, asOf: null, reportDate: s.report_date || null };
+}
+const xsScopeText = (f) => (f.source === "scope" ? (f.scoped ? "Current selection · figures follow the search and filters" : "Whole business · figures follow the search and filters") : "Whole business · search and filters change the register only");
+const xsScopeTag = (f) => (f.scoped ? "Current selection" : "Whole business");
+const xsWhen = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "").trim()) ? formatDateIN(v) : formatDateTimeIN(v));
+function xsAsOf(f, scopedText) {
+  let when;
+  if (f.sourceDates) {
+    const sd = inventorySourceDates(f.sourceDates);
+    if (sd.state === "common") when = `<span>Stock snapshot as at ${escapeHtml(formatDateIN(sd.common))}</span>`;
+    else if (sd.state === "differs") {
+      const span = sd.earliest === sd.latest ? formatDateIN(sd.latest) : `${formatDateIN(sd.earliest)} to ${formatDateIN(sd.latest)}`;
+      when = `<details class="xs-dates"><summary>Snapshot dates differ by source · ${escapeHtml(span)}</summary><ul>${sd.entries.map((e) => `<li><span>${escapeHtml(e.label)}</span><b>${e.date ? escapeHtml(formatDateIN(e.date)) : "Not reported"}</b></li>`).join("")}</ul></details>`;
+    } else when = `<span>${escapeHtml(f.reportDate ? `Report date ${formatDateIN(f.reportDate)}` : "Current stock position")} · snapshot dates not reported</span>`;
+  } else if (f.asOf) when = `<span>Stock position as at ${escapeHtml(xsWhen(f.asOf))}</span>`;
+  else when = `<span>${escapeHtml(f.reportDate ? `Report date ${formatDateIN(f.reportDate)}` : "Current stock position")} · the stock source records no as-at date</span>`;
+  return `<div class="ei-asof-row xs-asof">${when}<span>${escapeHtml(scopedText)}</span></div>`;
+}
+// A one-line data-completeness note for finished goods: missing observations are named, never counted as zero.
+function fgGapsHtml(f) {
+  const g = f.gaps;
+  if (!g) return "";
+  if (!g.reported) return `<p class="xs-gaps ei-note" role="status">Counts of missing stock and forecast observations are not reported by the server, so completeness cannot be confirmed.</p>`;
+  if (g.complete) return `<p class="xs-gaps ei-note" role="status">Every SKU has a stock and a forecast observation in each location.</p>`;
+  const parts = [];
+  if (g.stockCells) parts.push(`stock unavailable for ${xsNoun(g.stockCells, "SKU-location", "SKU-locations")}`);
+  if (g.forecastCells) parts.push(`forecast unavailable for ${xsNoun(g.forecastCells, "SKU-location", "SKU-locations")}`);
+  return `<p class="xs-gaps ei-note xs-gaps-warn" role="status"><b>Incomplete source coverage:</b> ${escapeHtml(parts.join("; "))}. Missing observations are shown as unavailable, never as zero; totals that depend on them are not shown.</p>`;
+}
+
+// ---- Materials: KPI strip ------------------------------------------------------------------------------------------
+function inventorySummaryHtml(L) {
+  const wait = summaryState(L, "Loading materials summary...");
+  const f = invFigures();
+  if (f.state === "unavailable") {
+    return `<div class="ei-state ei-state-unavailable" role="status"><b>Canonical materials valuation is unavailable.</b> The server has not supplied the canonical category and valuation fields, so category values and coverage are not shown and are not estimated. Item rows below are the source rows as supplied; category filters are switched off.</div>`;
+  }
+  if (f.state === "loading" && !wait) return xsLoadingHtml("Loading the scope figures…");
+  if (f.state === "error" && !wait) return xsErrorHtml("The scope figures could not be loaded.", XS.inventory.an.error, "an-inventory");
+  if (f.state !== "ok") return wait || "";
+  const x = XS.inventory;
+  const word = f.rowWord;
+  const cats = categoryShares(f.groups);
+  const lead = [...cats.rows].filter((g) => hasValue(g.known)).sort((a, b) => Number(b.known) - Number(a.known))[0];
+  const known = f.known !== null ? formatCurrencyINR(f.known) : "Not available";
+  const cov = f.valued != null && f.rows != null ? `${formatIntegerIN(f.valued)} of ${formatIntegerIN(f.rows)} ${word} valued` : "";
+  const attn = [f.gaps, f.unclassified, f.dup, f.missingId, f.negative].filter(hasValue).reduce((a, v) => a + Number(v), 0);
+  const attnParts = [hasValue(f.gaps) && Number(f.gaps) ? `${formatIntegerIN(f.gaps)} no usable rate` : "", hasValue(f.negative) && Number(f.negative) ? `${formatIntegerIN(f.negative)} negative` : "", hasValue(f.unclassified) && Number(f.unclassified) ? `${formatIntegerIN(f.unclassified)} unclassified` : "", hasValue(f.dup) && Number(f.dup) ? `${formatIntegerIN(f.dup)} duplicate` : "", hasValue(f.missingId) && Number(f.missingId) ? `${formatIntegerIN(f.missingId)} no id` : ""].filter(Boolean);
+  let cells;
+  const itemsCell = xsKpi(`${word === "items" ? "Items" : "Source rows"}`, f.rows != null ? formatIntegerIN(f.rows) : "Not available", hasValue(f.zero) ? `${formatIntegerIN(f.zero)} with zero quantity` : "", XS_INFO.inventoryItems);
+  const valueCell = xsKpi(f.certified ? "Stock value" : "Known stock value", known, cov || "Current position", XS_INFO.inventoryValue);
+  const reviewCell = xsKpi("Needs review", f.rows != null ? formatIntegerIN(attn) : "Not available", attnParts.join(" · ") || "Nothing flagged", XS_INFO.review);
+  const catCell = xsKpi("Largest category", lead ? escapeHtml(lead.label) : "Not available", lead ? `${xsMoney(lead.known)}${lead.share != null ? ` · ${xsPct(lead.share)} of known value` : ""}` : "", XS_INFO.category);
+  if (x.mode === "analysis") {
+    const top = xsTopFigures();
+    const t10 = top.state === "ok" ? xsPct(top.topShare) : top.state === "loading" ? `<span class="prd-wait" role="status">Loading…</span>` : "Not available";
+    cells = [valueCell, xsKpi(`Top ${top.n || 10} items`, t10, top.state === "ok" ? `of known stock value${top.excluded ? ` · ${formatIntegerIN(top.excluded)} without a positive value left out` : ""}` : "", XS_INFO.top), catCell,
+      xsKpi("Largest item", top.state === "ok" && top.rows[0] ? `<button type="button" class="prd-kname" aria-expanded="false" title="${escapeHtml(top.rows[0].item_name || "")}" aria-label="${escapeHtml(`${top.rows[0].item_name || "Item"}. Show the full name`)}">${escapeHtml(top.rows[0].item_name || "Item")}</button>` : top.state === "loading" ? `<span class="prd-wait" role="status">Loading…</span>` : "Not available", top.state === "ok" && top.rows[0] ? `${formatCurrencyINR(top.rows[0].stock_value)} · ${xsPct(top.rows[0].share)}` : "", XS_INFO.top)];
+  } else if (x.mode === "exceptions") {
+    cells = [itemsCell,
+      xsKpi("Zero quantity", hasValue(f.zero) ? formatIntegerIN(f.zero) : "Not reported", "An observation, not a shortage", INV_EXC_INFO.zero),
+      xsKpi("Negative quantity", hasValue(f.negative) ? formatIntegerIN(f.negative) : "Not reported", hasValue(f.negative) ? "Signed values reduce the total" : "Needs the server extension", INV_EXC_INFO.negative),
+      xsKpi("No usable rate", hasValue(f.gaps) ? formatIntegerIN(f.gaps) : "Not reported", "Value unavailable, not zero", INV_EXC_INFO.no_rate)];
+  } else cells = [valueCell, itemsCell, reviewCell, catCell];
+  const tag = xsScopeTag(f);
+  return `${xsAsOf(f, xsScopeText(f))}
+    <section class="sd-panel sd-sum prd-kpis xs-kpis" role="group" aria-label="${escapeHtml(`${tag} materials figures`)}"><div class="sd-sum-body">${cells.join("")}</div></section>`;
+}
+const INV_EXC_INFO = {
+  zero: { note: "Items with zero recorded quantity.", detail: "Zero is an observation of the stock source. It does not prove a shortage, and it is not verified physical absence while the inventory movement recovery is in progress." },
+  negative: { note: "Items whose recorded quantity is below zero.", detail: "A negative balance usually means issues were recorded before receipts. Its value is signed and reduces the known total." },
+  missing_quantity: { note: "Items with no recorded quantity.", detail: "No value can be shown for them." },
+  no_rate: { note: "Items holding stock whose average rate is missing or not positive.", detail: "Their value is unavailable and is excluded from the known total, not counted as zero." },
+  unclassified: { note: "Items without a canonical category.", detail: "They are outside Raw Material, Packing Material and Indirect Materials & Utilities." },
+  duplicate: { note: "Rows that share one item identity with another row.", detail: "Counts become source rows rather than items while duplicates exist." },
+  missing_identity: { note: "Rows without an item id.", detail: "They cannot be matched to the item master." },
+};
+const INV_EXCEPTIONS = [
+  { value: "all", label: "All items" }, { value: "negative_quantity", label: "Negative quantity" }, { value: "zero_quantity", label: "Zero quantity" }, { value: "missing_quantity", label: "Quantity missing" },
+  { value: "no_usable_rate", label: "No usable rate" }, { value: "unclassified", label: "Unclassified" }, { value: "duplicate_identity", label: "Duplicate identity" }, { value: "missing_identity", label: "Missing identity" },
+];
+
+// ---- Materials: top items ------------------------------------------------------------------------------------------
+function xsTopFigures() {
+  const x = XS.inventory;
+  const an = xsAn("inventory");
+  let rows, state;
+  if (an) { rows = an.top || []; state = "ok"; }
+  else { state = x.top.status === "ok" ? "ok" : x.top.status === "error" ? "error" : "loading"; rows = x.top.data || []; }
+  if (state !== "ok") return { state, rows: [], n: 10 };
+  const f = invFigures();
+  // Denominator: the known signed value of the SAME scope (whole business / one category / the current selection).
+  let denom = f.known;
+  if (!an && x.topCat !== "all") denom = f.groups.find((g) => g.code === x.topCat)?.known ?? null;
+  const t = inventoryTopShare(rows.slice(0, 10), denom);
+  return { ...t, state: t.state === "ok" ? "ok" : t.state === "none" ? "none" : "nodenominator", n: Math.min(10, rows.length) || 10, denom };
+}
+
+// ---- Materials: panels ---------------------------------------------------------------------------------------------
+function inventoryPanelHtml() {
+  const x = XS.inventory;
+  const f = invFigures();
+  if (f.state === "error") return xsErrorHtml("The scope analysis could not be loaded.", x.an.error, "an-inventory");
+  if (f.state !== "ok") return `<div class="inventory-status" role="status">Loading…</div>`;
+  const anErr = x.an.status === "error" ? xsErrorHtml("The scope analysis could not be loaded; installed whole-business figures are shown.", x.an.error, "an-inventory") : "";
+  if (x.mode === "exceptions") return anErr + inventoryExceptionsHtml(f);
+  return anErr + inventoryAnalysisHtml(f);
+}
+function xsBarRows(items, { max, fmt, drill, lens, compact = false }) {
+  return `<ul class="xs-bars${compact ? " xs-bars-compact" : ""}">${items.map((r) => {
+    const w = hasValue(r.value) && max > 0 ? Math.max(0, Math.min(100, (Number(r.value) / max) * 100)) : 0;
+    const inner = `<span class="xs-bar-l">${escapeHtml(r.label)}${compact && r.sub ? `<small>${escapeHtml(r.sub)}</small>` : ""}</span><span class="xs-bar-t" aria-hidden="true"><i class="${r.cls || ""}" style="width:${w.toFixed(1)}%"></i></span><span class="xs-bar-v">${escapeHtml(fmt(r))}</span>${r.sub && !compact ? `<span class="xs-bar-s">${escapeHtml(r.sub)}</span>` : ""}`;
+    return `<li>${drill && r.drill ? `<button type="button" class="xs-bar-row" data-x-drill="${escapeHtml(r.drill)}" data-x-lens="${lens}" aria-label="${escapeHtml(`${r.label}: ${fmt(r)}${r.sub ? `, ${r.sub}` : ""}. Show these in the register`)}">${inner}</button>` : `<div class="xs-bar-row">${inner}</div>`}</li>`;
+  }).join("")}</ul>`;
+}
+function inventoryAnalysisHtml(f) {
+  const x = XS.inventory;
+  const cats = categoryShares(f.groups);
+  const max = Math.max(0, ...cats.rows.filter((g) => hasValue(g.known)).map((g) => Number(g.known)));
+  const catBars = xsBarRows(cats.rows.map((g) => ({ label: g.label, value: g.known, cls: `xs-c-${g.code}`, drill: g.count !== 0 ? `category:${g.code}` : "", sub: g.count != null ? `${formatIntegerIN(g.count)} ${f.rowWord}${g.gaps ? ` · ${formatIntegerIN(g.gaps)} without a usable rate` : ""}` : "" })), { max, fmt: (r) => (hasValue(r.value) ? `${formatCurrencyINR(r.value)}${cats.rows.find((c) => c.label === r.label)?.share != null ? ` · ${xsPct(cats.rows.find((c) => c.label === r.label).share)}` : ""}` : "Not available"), drill: true, lens: "inventory" });
+  const shareNote = cats.shareState === "ok" ? "Shares are of the known category total." : "Shares are not drawn because a category value is missing or negative.";
+  const top = xsTopFigures();
+  const an = xsAn("inventory");
+  const tabs = an ? "" : `<div class="sx-seg xs-seg" role="group" aria-label="Largest items in">${INVENTORY_CANONICAL_FILTERS.map((c) => `<button type="button" class="sx-tab${x.topCat === c.value ? " active" : ""}" data-x-topcat="${c.value}" aria-pressed="${x.topCat === c.value}">${escapeHtml(c.value === "all" ? "All" : c.value)}</button>`).join("")}</div>`;
+  let topHtml;
+  if (top.state === "loading") topHtml = `<div class="ei-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading the largest items…</div>`;
+  else if (top.state === "error") topHtml = `<div class="ei-state error" role="alert">The largest items could not be loaded. ${escapeHtml(x.top.error)} ${xsRetryBtn("top")}</div>`;
+  else if (top.state === "none") topHtml = `<div class="ei-state ei-state-unavailable" role="status">No item has a positive stock value in this scope.</div>`;
+  else {
+    XS_TOP_ROWS = top.rows;
+    topHtml = `<table class="ei-table ei-detail-table xs-top" aria-label="Largest materials by value"><thead><tr><th scope="col" class="num">#</th>${th("Item")}${th("Category")}${th("Stock value", true)}${th("Share", true, "Share of the known stock value of the same scope")}${th("Cumulative", true, "Running total share down the ranking")}</tr></thead><tbody>${top.rows.map((r, i) => `<tr class="prd-row" data-x-top="${i}" tabindex="0" aria-haspopup="dialog"><td class="num">${i + 1}</td><td>${escapeHtml(r.item_name || "-")}<div class="ei-cell-sub">${escapeHtml(r.category_label || "Unclassified")}</div></td><td>${escapeHtml(r.category_label || "Unclassified")}</td><td class="num">${escapeHtml(formatCurrencyINR(r.stock_value))}</td><td class="num">${r.share != null ? escapeHtml(xsPct(r.share)) : "Not available"}</td><td class="num">${r.cumulative != null ? `<span class="prd-share"><span class="prd-share-t">${escapeHtml(xsPct(r.cumulative))}</span><span class="prd-share-track" aria-hidden="true"><i style="width:${Math.min(100, r.cumulative).toFixed(1)}%"></i></span></span>` : "Not available"}</td></tr>`).join("")}</tbody></table>
+      <p class="ei-note">${top.state === "nodenominator" ? "Shares are not shown because the known stock value of this scope is not positive." : `Top ${formatIntegerIN(top.rows.length)} of ${f.rows != null ? formatIntegerIN(f.rows) : "all"} ${f.rowWord}; ${escapeHtml(xsPct(top.topShare))} of the known stock value${an ? "" : x.topCat === "all" ? " of the whole business" : ` of ${escapeHtml(INVENTORY_CATEGORY_LABELS[x.topCat] || x.topCat)}`}.`}${top.excluded ? ` ${formatIntegerIN(top.excluded)} without a positive value left out.` : ""} Shares use the known signed total as the denominator.</p>`;
+  }
+  const subHtml = an?.by_subcategory?.length ? `<section class="xs-sec"><h3 class="xs-h">By subcategory <small>${xsScoped("inventory") ? "current selection" : "whole business"}</small></h3>${xsBarRows(an.by_subcategory.slice(0, 12).map((s) => ({ label: s.label, value: s.known_value, cls: `xs-c-${s.category_code}`, sub: `${formatIntegerIN(s.rows)} ${f.rowWord}`, drill: "" })), { max: Math.max(0, ...an.by_subcategory.map((s) => Number(s.known_value) || 0)), fmt: (r) => xsMoney(r.value), drill: false, lens: "inventory" })}${an.by_subcategory.length > 12 ? `<p class="ei-note">Largest 12 of ${formatIntegerIN(an.by_subcategory.length)} subcategories.</p>` : ""}</section>` : "";
+  const limits = an ? "" : `<p class="ei-note xs-limits">Subcategory and group breakdowns, totals that follow the search and filters, and exception lists need a server extension that is not installed. Nothing here is estimated from loaded pages.</p>`;
+  return `<div class="xs-panel"><div class="xs-grid"><section class="xs-sec"><h3 class="xs-h">Stock value by category <small>${xsScopeTag(f).toLowerCase()}</small></h3>${catBars}<p class="ei-note">${escapeHtml(shareNote)} Select a category to see its items.</p></section>
+    <section class="xs-sec"><div class="xs-sec-head"><h3 class="xs-h">Largest items by value</h3>${tabs}</div>${topHtml}</section></div>${subHtml}${limits}</div>`;
+}
+function inventoryExceptionsHtml(f) {
+  const cap = xsCap("inventory");
+  const tile = (key, label, n, info, tone, filter) => {
+    const known = hasValue(n);
+    const body = `<span class="xs-exc-n">${known ? formatIntegerIN(n) : "Not reported"}</span><span class="xs-exc-l"><i class="xs-dot xs-t-${tone}" aria-hidden="true"></i>${escapeHtml(label)}</span><span class="xs-exc-d">${escapeHtml(info.note)}</span>`;
+    return filter && cap && known && Number(n) > 0
+      ? `<button type="button" class="xs-exc" data-x-drill="exception:${filter}" data-x-lens="inventory" aria-label="${escapeHtml(`${label}: ${formatIntegerIN(n)}. Show these items in the register`)}">${body}<span class="xs-exc-go" aria-hidden="true">View items &rsaquo;</span></button>`
+      : `<div class="xs-exc xs-exc-static">${body}</div>`;
+  };
+  const tiles = [
+    tile("negative", "Negative quantity", f.negative, INV_EXC_INFO.negative, "danger", "negative_quantity"),
+    tile("no_rate", "No usable rate", f.gaps, INV_EXC_INFO.no_rate, "warn", "no_usable_rate"),
+    tile("missing_quantity", "Quantity missing", f.missingQty, INV_EXC_INFO.missing_quantity, "warn", "missing_quantity"),
+    tile("unclassified", "Unclassified", f.unclassified, INV_EXC_INFO.unclassified, "warn", "unclassified"),
+    tile("duplicate", "Duplicate identity rows", f.dup, INV_EXC_INFO.duplicate, "warn", "duplicate_identity"),
+    tile("missing_identity", "Missing item id", f.missingId, INV_EXC_INFO.missing_identity, "warn", "missing_identity"),
+    tile("zero", "Zero quantity", f.zero, INV_EXC_INFO.zero, "info", "zero_quantity"),
+  ].join("");
+  const clean = [f.negative, f.gaps, f.unclassified, f.dup, f.missingId].every((v) => hasValue(v) && Number(v) === 0);
+  return `<div class="xs-panel"><div class="xs-exc-grid">${tiles}</div>
+    ${clean ? `<p class="ei-note" role="status">No quantity, valuation, classification or identity point is flagged in this scope.</p>` : ""}
+    <p class="ei-note">Zero quantity is an observation of the stock source, not proof of a shortage or of physical absence, and the inventory movement recovery is still in progress. ${cap ? "" : "Lists of the affected items, negative and missing quantities need a server extension that is not installed; the counts above are the installed summary."}</p></div>`;
+}
+
+// ---- Materials: register -------------------------------------------------------------------------------------------
+const xsToneBadge = (s, extra = "") => `<span class="xs-badge xs-t-${s.tone}"${s.note ? ` title="${escapeHtml(s.note)}"` : ""}><i aria-hidden="true"></i>${escapeHtml(s.label)}${extra}</span>`;
+function xsSortHead(p, label, num, title) {
+  const spec = XS_HEAD_SORT[p][label];
+  const x = XS[p];
+  if (!spec || !xsCap(p)) return th(label, num, title);
+  const active = spec.indexOf(x.sort);
+  const next = spec[(active + 1) % spec.length];
+  const cur = active >= 0;
+  const dir = cur ? (x.sort.endsWith("_asc") ? "ascending" : "descending") : "none";
+  return `<th class="${num ? "num " : ""}xs-sortable" scope="col" aria-sort="${dir}"${title ? ` title="${escapeHtml(title)}"` : ""}><button type="button" class="xs-sort" data-x-sort="${next}" data-x-lens="${p}">${escapeHtml(label)}<span class="xs-sort-ind" aria-hidden="true">${cur ? (dir === "ascending" ? "▲" : "▼") : ""}</span></button></th>`;
+}
+function inventoryTableHtml(rows) {
+  const hasUom = rows.some((r) => r.uom);
+  return `<table class="inventory-table ei-detail-table" aria-label="Materials stock" data-card-title="1">
+    <thead><tr>${xsSortHead("inventory", "Item")}${th("Category")}${xsSortHead("inventory", "Quantity", true)}${xsSortHead("inventory", "Average rate", true)}${xsSortHead("inventory", "Stock value", true, "Quantity x average rate; unavailable when the quantity is unknown or the rate is missing or not positive")}${th("Source")}${th("Status")}</tr></thead>
+    <tbody>${rows.map((row, i) => {
+      const sub = formatInventoryClassification(row);
+      const flags = inventoryRowFlags(row);
+      const s = flags[0];
+      const uom = hasUom && row.uom ? ` <span class="xs-uom">${escapeHtml(row.uom)}</span>` : "";
+      return `<tr class="prd-row" data-x-i="${i}" tabindex="0" aria-haspopup="dialog">
+        <td>${escapeHtml(row.item_name || "-")}${sub ? `<div class="ei-cell-sub">${escapeHtml(sub)}</div>` : ""}<div class="xs-code" data-card-skip>${escapeHtml(row.code || "No code")}</div></td>
+        <td>${escapeHtml(row.category_label || "Unclassified")}</td>
+        <td class="num">${escapeHtml(orWord(row.qty_value, formatNumberIN))}${uom}</td>
+        <td class="num">${escapeHtml(orWord(row.avg_rate_value, formatCurrencyINR, "No rate"))}</td>
+        <td class="num">${escapeHtml(orWord(row.stock_value, formatCurrencyINR))}</td>
+        <td><span class="ei-evidence">${escapeHtml(row.source_label || "-")}</span></td>
+        <td>${s.key === "ok" ? "" : `${xsToneBadge(s)}${flags.length > 1 ? ` <span class="xs-more" title="${escapeHtml(flags.map((x) => x.label).join(", "))}">+${flags.length - 1}</span>` : ""}`}</td>
+      </tr>`;
+    }).join("")}</tbody></table>`;
+}
+
+// ---- Finished goods: filters ---------------------------------------------------------------------------------------
+function fgFilterOptions() {
+  const base = [{ value: "all", label: "All" }, { value: "zero_stock", label: "Zero stock" }, { value: "below_1_month", label: "Below 1 month" }, { value: "one_to_three_months", label: "1 to 3 months" }];
+  if (xsCap("fg")) return [...base, { value: "three_to_six_months", label: "3 to 6 months" }, { value: "above_6_months", label: "Above 6 months" }, { value: "cover_unavailable", label: "Cover not available" }, { value: "negative_stock", label: "Negative stock" }, { value: "shaded", label: "Same IK/OK MRP" }];
+  return [...base, { value: "above_6_months", label: "Above 6 months" }, { value: "normal", label: "Normal (3 to 6 months, or no cover figure)" }, { value: "shaded", label: "Same IK/OK MRP" }];
+}
+
+// ---- Finished goods: KPI strip ---------------------------------------------------------------------------------------
 function fgSummaryHtml(L) {
   const wait = summaryState(L, "Loading finished goods summary...");
-  if (wait) return wait;
-  const s = L.sum.data;
-  if (!s) return `<div class="ei-state ei-state-unavailable" role="status">No finished goods summary is available.</div>`;
-  const fgSegs = fgStatusSegments(s);
-  return `
-    <div class="ei-asof-row"><span>Current stock position</span>
-      <span>Period transfers into finished goods are on the <button type="button" class="ei-text-link ei-inline-link" data-lens-link="production">Production Performance</button> lens</span></div>
-    <div class="ei-metrics">
-      ${metric({ label: "SKUs", value: orWord(s.sku_count, formatIntegerIN) })}
-      ${metric({ label: "Stock value", value: orWord(s.stock_value_overall, formatCurrencyINR) })}
-      ${fgSegs ? "" : [
-        metric({ label: "Zero stock", value: orWord(s.zero_stock_sku_count, formatIntegerIN), sub: "SKUs with no stock", state: Number(s.zero_stock_sku_count) > 0 ? "caution" : "" }),
-        metric({ label: "Below 1 month cover", value: orWord(s.below_1_month_cover_count, formatIntegerIN), sub: "Months-of-stock status" }),
-        metric({ label: "Above 6 months cover", value: orWord(s.above_6_month_cover_count, formatIntegerIN), sub: "Months-of-stock status" }),
-      ].join("")}
-    </div>
-    ${fgSegs ? compositionHtml(fgSegs.rows.map((r) => ({ label: r.label, value: r.value, cls: { ZERO: "c", LOW: "b", HIGH: "d", OTHER: "e" }[r.key] || "e" })), { title: "SKUs by months of stock", fmt: formatIntegerIN, unit: "Server statuses, each SKU in one status. Other statuses is SKUs minus the three listed, so it includes normal cover." }) : ""}
-    ${basisDetails([
-      "Zero stock and low cover are separate server statuses; neither is derived from an arbitrary threshold in the browser.",
-      "Stock is the current position. Transfers into finished goods are period flows and are reported under Production Performance.",
-    ])}`;
+  const f = fgFigures();
+  if (f.state === "missing") return `<div class="ei-state ei-state-unavailable" role="status">No finished goods summary is available.</div>`;
+  if (f.state === "loading" && !wait) return xsLoadingHtml("Loading the scope figures…");
+  if (f.state === "error" && !wait) return xsErrorHtml("The scope figures could not be loaded.", XS.fg.an.error, "an-fg");
+  if (f.state !== "ok") return wait || "";
+  const s = f.summary || {};
+  const st = f.statuses;
+  const sc = (k) => st?.find((r) => r.key === k)?.skus;
+  const zero = st ? sc("ZERO_STOCK") : s.zero_stock_sku_count;
+  const below = st ? sc("BELOW_1_MONTH") : s.below_1_month_cover_count;
+  const noCover = st ? sc("COVER_UNAVAILABLE") : null;
+  const valueSub = f.source === "scope" && !hasValue(f.value) ? "Incomplete: some stock is unavailable" : "Active SASV SKUs, IK, KKD and OK";
+  const cells = [
+    xsKpi("SKUs", orWord(f.skus, formatIntegerIN), f.withStock != null ? `${formatIntegerIN(f.withStock)} hold stock` : "Product packs in the position", XS_INFO.fgSkus),
+    xsKpi("Stock value", orWord(f.value, formatCurrencyINR, "Not available"), valueSub, XS_INFO.fgValue),
+    xsKpi("Zero stock", orWord(zero, formatIntegerIN), "Confirmed zero in every location", XS_INFO.fgZero),
+    xsKpi("Below 1 month cover", orWord(below, formatIntegerIN), hasValue(noCover) && Number(noCover) ? `${formatIntegerIN(noCover)} more without a cover figure` : "SKUs with stock, cover under 1 month", XS_INFO.fgBelow1),
+  ];
+  return `${xsAsOf(f, xsScopeText(f))}${fgGapsHtml(f)}
+    <div class="xs-asof-link ei-note">Period transfers into finished goods are on the <button type="button" class="ei-text-link ei-inline-link" data-lens-link="production">Production Performance</button> lens.</div>
+    <section class="sd-panel sd-sum prd-kpis xs-kpis" role="group" aria-label="${escapeHtml(`${xsScopeTag(f)} finished goods figures`)}"><div class="sd-sum-body">${cells.join("")}</div></section>`;
+}
+
+// ---- Finished goods: coverage --------------------------------------------------------------------------------------
+function fgCoverageSegments() {
+  const f = fgFigures();
+  if (f.state !== "ok") return null;
+  if (f.statuses) {
+    const rows = FG_COVER.map((c) => { const r = f.statuses.find((x) => x.key === c.key); return r ? { key: c.key, label: c.label, tone: c.tone, count: Number(r.skus), value: hasValue(r.stock_value) ? Number(r.stock_value) : null, filter: c.filter } : null; }).filter(Boolean);
+    const sum = rows.reduce((a, r) => a + r.count, 0);
+    return { rows, total: Number(f.skus), exact: sum === Number(f.skus), source: "scope", withValue: true };
+  }
+  const s = f.summary;
+  if (!s || !["sku_count", "zero_stock_sku_count", "below_1_month_cover_count", "above_6_month_cover_count"].every((k) => hasValue(s[k]))) return null;
+  const has13 = hasValue(s.one_to_three_month_cover_count);
+  const listed = Number(s.zero_stock_sku_count) + Number(s.below_1_month_cover_count) + Number(s.above_6_month_cover_count) + (has13 ? Number(s.one_to_three_month_cover_count) : 0);
+  const rest = Number(s.sku_count) - listed;
+  if (rest < 0) return null;
+  const rows = [
+    { key: "ZERO_STOCK", label: "Zero stock", tone: "danger", count: Number(s.zero_stock_sku_count), filter: "zero_stock" },
+    { key: "BELOW_1_MONTH", label: "Below 1 month", tone: "warn", count: Number(s.below_1_month_cover_count), filter: "below_1_month" },
+    ...(has13 ? [{ key: "ONE_TO_THREE_MONTHS", label: "1 to 3 months", tone: "info", count: Number(s.one_to_three_month_cover_count), filter: "" }] : []),
+    { key: "ABOVE_6_MONTHS", label: "Above 6 months", tone: "high", count: Number(s.above_6_month_cover_count), filter: "above_6_months" },
+    { key: "OTHER", label: has13 ? "Other" : "Other (1 to 6 months or no cover figure)", tone: "muted", count: rest, filter: "", note: "SKUs not in the four statuses above: cover of 3 to 6 months, no cover figure, or 1 to 3 months held only in OK. The installed summary does not split them." },
+  ];
+  return { rows, total: Number(s.sku_count), exact: true, source: "summary", withValue: false };
+}
+function fgCoverageHtml() {
+  const f0 = fgFigures();
+  if (f0.state === "error") return xsErrorHtml("The scope analysis could not be loaded.", XS.fg.an.error, "an-fg");
+  if (f0.state === "loading") return xsLoadingHtml("Loading the cover statuses…");
+  const seg = fgCoverageSegments();
+  if (!seg) return `<div class="ei-state ei-state-unavailable" role="status">Cover statuses are not available from the summary, so no chart is drawn.</div>`;
+  const an = XS.fg.an;
+  const err = an.status === "error" ? xsErrorHtml("The scope analysis could not be loaded; installed whole-business figures are shown.", an.error, "an-fg") : "";
+  const total = seg.total;
+  const bar = seg.exact && total > 0 ? `<div class="xs-stack" role="img" aria-label="${escapeHtml(`SKUs by cover status: ${seg.rows.map((r) => `${r.label} ${formatIntegerIN(r.count)}`).join(", ")}`)}">${seg.rows.filter((r) => r.count > 0).map((r) => `<span class="xs-seg xs-t-${r.tone}" style="flex:${r.count} 1 0" title="${escapeHtml(`${r.label}: ${formatIntegerIN(r.count)} SKUs`)}"></span>`).join("")}</div>` : "";
+  const list = `<ul class="xs-legend">${seg.rows.map((r) => {
+    const pct = total > 0 ? xsPct((r.count / total) * 100) : "";
+    const drill = r.filter && fgFilterOptions().some((o) => o.value === r.filter);
+    const inner = `<span class="xs-lg-l"><i class="xs-dot xs-t-${r.tone}" aria-hidden="true"></i>${escapeHtml(r.label)}${r.note ? ` ${xsInfoBtn(r.label, { note: r.note, detail: "" })}` : ""}</span><span class="xs-lg-n">${formatIntegerIN(r.count)}</span><span class="xs-lg-p">${pct}</span>${seg.withValue ? `<span class="xs-lg-v">${escapeHtml(xsMoney(r.value, "Not available"))}</span>` : ""}`;
+    return `<li>${drill ? `<button type="button" class="xs-lg-row" data-x-drill="status:${r.filter}" data-x-lens="fg" aria-label="${escapeHtml(`${r.label}: ${formatIntegerIN(r.count)} SKUs${pct ? `, ${pct}` : ""}. Show these SKUs in the register`)}">${inner}</button>` : `<div class="xs-lg-row">${inner}</div>`}</li>`;
+  }).join("")}</ul>`;
+  const note = seg.source === "summary"
+    ? "Whole business. The installed summary counts SKUs per status; stock value per status, the 3 to 6 month and no-cover split, and totals that follow the search need the server extension."
+    : `${xsScoped("fg") ? "Current selection." : "Whole business."} Each SKU is in exactly one status.`;
+  const gapNote = ""; // the data-completeness note already sits above the figures (renderListSummary)
+  return `<div class="xs-panel">${err}<section class="xs-sec"><h3 class="xs-h">SKUs by months of stock <small>${formatIntegerIN(total)} SKUs</small></h3>${gapNote}${bar}${seg.exact ? "" : `<p class="ei-note" role="alert">The statuses do not add up to the SKU total, so no chart is drawn.</p>`}<div class="xs-lg-head" aria-hidden="true"><span></span><span>SKUs</span><span>Share</span>${seg.withValue ? "<span>Stock value</span>" : ""}</div>${list}
+    <p class="ei-note">${escapeHtml(note)} "Cover not available" covers stock or forecast that is unavailable and an explicit zero forecast; the register status says which. Zero stock is confirmed zero, and without demand evidence it is not called a shortage. There is no target stock level here, so stock above 6 months is not called excess.</p></section>${seg.source === "scope" ? fgReconHtml() : ""}</div>`;
+}
+// ---- Finished goods: whole-business stock reconciliation ---------------------------------------------------------------
+const FG_RECON_CLS = { active: "ok", inactive: "warn", other: "info", unclassified: "danger" };
+function fgReconHtml() {
+  const x = XS.fg;
+  const head = `<h3 class="xs-h">Stock reconciliation <small>whole business · not affected by search or filters</small></h3>`;
+  const w = fgWhole();
+  if (w.state === "loading") return `<section class="xs-sec xs-recon">${head}${xsLoadingHtml("Loading the whole-business reconciliation…")}</section>`;
+  if (w.state === "error") return `<section class="xs-sec xs-recon">${head}${xsErrorHtml("The reconciliation could not be loaded.", x.wb.error || x.an.error, "wb-fg")}</section>`;
+  const ev = w.data?.whole_business_stock_evidence;
+  if (!ev) return `<section class="xs-sec xs-recon">${head}<div class="ei-state ei-state-unavailable" role="status">The server does not report whole-business stock evidence, so stock held outside active SASV SKUs is not shown and no reconciliation is attempted.</div></section>`;
+  const r = fgReconciliation(ev, w.data?.scope?.stock_value?.overall);
+  const show = r.parts.filter((p) => p.key !== "unclassified" || p.value === null || Number(p.value) !== 0 || Number(p.rows) > 0);
+  const money = (v) => (v === null ? "Unavailable" : formatCurrencyINR(v));
+  const rowsTxt = (p) => (p.key === "active" || p.rows === null || p.rows === 0 ? "" : `${formatIntegerIN(p.rows)} stock ${Number(p.rows) === 1 ? "line" : "lines"}`);
+  const stack = r.stackable ? `<div class="xs-stack" role="img" aria-label="${escapeHtml(`Reported godown stock by classification: ${show.filter((p) => p.value > 0).map((p) => `${p.label} ${formatCurrencyINR(p.value)}`).join(", ")}`)}">${show.filter((p) => p.value > 0).map((p) => `<span class="xs-seg xs-t-${FG_RECON_CLS[p.key]}" style="flex:${p.value} 1 0" title="${escapeHtml(`${p.label}: ${formatCurrencyINR(p.value)}`)}"></span>`).join("")}</div>` : "";
+  const lines = show.map((p) => `<li class="xs-rc-row"><span class="xs-lg-l"><i class="xs-dot xs-t-${FG_RECON_CLS[p.key]}" aria-hidden="true"></i>${escapeHtml(p.label)} ${xsInfoBtn(p.label, { note: p.note, detail: "" })}</span><span class="xs-lg-v">${escapeHtml(money(p.value))}</span><span class="xs-rc-s">${escapeHtml(rowsTxt(p))}${r.stackable && p.value > 0 && r.total > 0 ? `${rowsTxt(p) ? " · " : ""}${escapeHtml(xsPct((p.value / r.total) * 100))}` : ""}</span></li>`).join("");
+  const diff = r.calculable
+    ? (r.reconciled ? `<span class="xs-badge xs-t-ok"><i aria-hidden="true"></i>Reconciled</span> <span class="xs-rc-d">Components add up to the reported total.</span>` : `<span class="xs-badge xs-t-danger"><i aria-hidden="true"></i>Difference ${escapeHtml(formatCurrencyINR(r.difference))}</span> <span class="xs-rc-d">The components do not add up to the reported total; the source needs review.</span>`)
+    : `<span class="xs-badge xs-t-muted"><i aria-hidden="true"></i>Not calculated</span> <span class="xs-rc-d">${escapeHtml(`Evidence is incomplete: ${r.reasons.join("; ") || "the source did not report enough"}.`)}</span>`;
+  return `<section class="xs-sec xs-recon" aria-label="Whole-business stock reconciliation">${head}${stack}
+    <ul class="xs-rc">${lines}<li class="xs-rc-row xs-rc-total"><span class="xs-lg-l">Total reported godown stock</span><span class="xs-lg-v">${escapeHtml(money(r.total))}</span><span class="xs-rc-s">${ev.as_of ? escapeHtml(`as at ${xsWhen(ev.as_of)}`) : ""}</span></li></ul>
+    <p class="xs-rc-diff" role="status">${diff}</p>
+    <p class="ei-note">Other manufacturing unit products are not SASV products: they have no SASV SKU, are not missing SKU mappings and are left out of SASV demand coverage. Inactive SKU stock is also outside active coverage.</p></section>`;
+}
+
+// ---- Finished goods: register + distribution --------------------------------------------------------------------------
+function fgLocationHtml() {
+  const f = fgFigures();
+  if (f.state !== "ok") return "";
+  const t = fgLocationTotals(f.flat);
+  if (!t) return fgGapsHtml(f);
+  const hasFc = t.rows.some((r) => r.forecast !== null);
+  const rows = t.rows.map((r) => ({ label: r.label, value: r.value, cls: `xs-loc-${r.key}`, drill: xsCap("fg") && r.value !== null ? `location:${r.key}` : "", sub: [r.units !== null ? `${formatNumberIN(r.units)} units` : "", hasFc && r.forecast !== null ? `forecast ${formatNumberIN(r.forecast)}` : ""].filter(Boolean).join(" · ") }));
+  return `${fgGapsHtml(f)}<section class="xs-sec xs-loc"><h3 class="xs-h">Stock value by location <small>${xsScopeTag(f).toLowerCase()}</small></h3>${xsBarRows(rows, { max: t.max || 0, fmt: (r) => `${xsMoney(r.value)}${t.rows.find((x) => x.label === r.label)?.share != null ? ` · ${xsPct(t.rows.find((x) => x.label === r.label).share)}` : ""}`, drill: true, lens: "fg", compact: true })}
+    <p class="ei-note">IK, KKD and OK are the stock source's own locations; IK is reported separately from KKD.${t.reconciles ? "" : " Shares are not shown because a location value is unavailable or the locations do not add up to the overall value."}${hasFc ? "" : " Forecast by location needs the server extension."} Units are mixed pack units and are shown per location only.</p></section>`;
+}
+const HEAT_SHORT = { unreported: "Unavailable", negative: "Negative", none: "Zero stock", noforecast: "No forecast", zeroforecast: "Zero forecast", nocover: "No cover" };
+// Months of stock for a SKU row, or the reason there is none (a missing or zero forecast is not a cover figure of zero).
+function fgMosText(row, k = "overall") {
+  if (hasValue(row[`mos_${k}`])) return formatNumberIN(row[`mos_${k}`]);
+  const st = row[`stock_${k}`], fc = row[`forecast_${k}`];
+  if (!hasValue(st)) return "Stock unavailable";
+  if (!hasValue(fc)) return "Forecast unavailable";
+  if (Number(fc) <= 0) return "Zero forecast";
+  return "Not calculated";
+}
+function heatCell(row, k) {
+  const c = locationCover(row[`stock_${k}`], row[`forecast_${k}`], row[`mos_${k}`]);
+  const txt = locationCoverIsNumeric(c) ? formatNumberIN(c.mos) : HEAT_SHORT[c.key] || c.label;
+  const stock = c.stock !== null && c.key !== "none" ? `<small data-card-skip>stock ${escapeHtml(formatNumberIN(c.stock))}</small>` : "";
+  return `<td class="xs-heat-cell"><span class="xs-heat xs-h-${c.band}" title="${escapeHtml(`${c.label}${c.stock !== null ? ` · stock ${formatNumberIN(c.stock)}` : ""}${hasValue(row[`forecast_${k}`]) ? ` · forecast ${formatNumberIN(row[`forecast_${k}`])}` : " · forecast unavailable"}`)}"><b>${escapeHtml(txt)}</b>${stock}</span></td>`;
+}
+function fgTableHtml(rows) {
+  const dist = XS.fg.mode === "distribution";
+  const name = (row) => `<td>${escapeHtml(row.item || "-")}${row.classification ? `<div class="ei-cell-sub">${escapeHtml(row.classification)}</div>` : ""}</td>`;
+  const pack = (row) => [row.pack_size, row.uom].filter((v) => v != null && String(v).trim() !== "").join(" ");
+  if (dist) {
+    return `<div class="xs-heat-legend" aria-label="Months of stock bands">${[["b1", "Below 1"], ["b2", "1 to 3"], ["b3", "3 to 6"], ["b4", "Above 6"], ["none", "Zero stock (confirmed)"], ["x", "Stock unavailable"], ["nocover", "Forecast unavailable or zero"]].map(([b, t]) => `<span><i class="xs-heat xs-h-${b}" aria-hidden="true"></i>${t}</span>`).join("")}<small>Months of stock per location. Unavailable, zero and missing-forecast cells are not zero months.</small></div>
+    <table class="fg-table ei-detail-table xs-dist" aria-label="Finished goods distribution"><thead><tr>${th("Item")}${th("Pack")}${th("IK", true)}${th("KKD", true)}${th("OK", true)}${th("Overall", true)}${th("Stock Value", true)}</tr></thead>
+    <tbody>${rows.map((row, i) => `<tr class="prd-row" data-x-i="${i}" tabindex="0" aria-haspopup="dialog">${name(row)}<td>${escapeHtml(pack(row) || "-")}</td>${heatCell(row, "ik")}${heatCell(row, "kkd")}${heatCell(row, "ok")}${heatCell(row, "overall")}<td class="num">${escapeHtml(orWord(row.stock_value_overall, formatCurrencyINR, "Unavailable"))}</td></tr>`).join("")}</tbody></table>`;
+  }
+  return `<table class="fg-table ei-detail-table" aria-label="Finished goods stock"><thead><tr>${xsSortHead("fg", "Item")}${th("Pack")}${xsSortHead("fg", "Stock", true)}${xsSortHead("fg", "Forecast", true)}${xsSortHead("fg", "MOS", true, "Months of stock: stock divided by forecast")}${xsSortHead("fg", "Stock Value", true)}${th("Status")}</tr></thead>
+    <tbody>${rows.map((row, i) => { const s = fgRowStatus(row); return `<tr class="prd-row" data-x-i="${i}" tabindex="0" aria-haspopup="dialog">${name(row)}<td>${escapeHtml(pack(row) || "-")}</td><td class="num">${escapeHtml(orWord(row.stock_overall, formatNumberIN, "Unavailable"))}</td><td class="num">${escapeHtml(orWord(row.forecast_overall, formatNumberIN, "Unavailable"))}</td><td class="num">${escapeHtml(fgMosText(row))}</td><td class="num">${escapeHtml(orWord(row.stock_value_overall, formatCurrencyINR, "Unavailable"))}</td><td>${xsToneBadge(s)}</td></tr>`; }).join("")}</tbody></table>`;
+}
+
+// ---- details ---------------------------------------------------------------------------------------------------------
+function openStockDetail(p, row, trigger) {
+  if (!row) return;
+  if (p === "inventory") {
+    const s = inventoryRowFlags(row);
+    const sub = formatInventoryClassification(row);
+    const f = invFigures();
+    const pairs = [
+      ["Code", row.code || "Not recorded"], ["Category", row.category_label || "Unclassified"], ["Classification", sub || "Not recorded"], ["Source", row.source_label || "Not recorded"],
+      ["Quantity", `${orWord(row.qty_value, formatNumberIN)}${row.uom ? ` ${row.uom}` : ""}`], ["Unit", row.uom ? `${row.uom} (the item's canonical default unit)` : xsCap("inventory") ? "Not recorded for this item" : "Not reported by the installed contract"],
+      ["Average rate", orWord(row.avg_rate_value, formatCurrencyINR, "No rate")], ["Stock value", orWord(row.stock_value, formatCurrencyINR)],
+      ["Value basis", "Quantity x average rate. Unavailable (not zero) when the quantity is unknown or the rate is missing or not positive."],
+      ["Status", s.map((x) => `${x.label}: ${x.note}`).join(" ")],
+      ["Position", (() => { const d = f.sourceDates && row.source_kind ? f.sourceDates[row.source_kind] : null; return d ? `${row.source_label || "Source"} stock snapshot as at ${formatDateIN(d)}` : f.asOf ? `As at ${xsWhen(f.asOf)}` : f.reportDate ? `Report date ${formatDateIN(f.reportDate)}; the snapshot date of this source is not reported` : "Current stock position"; })()],
+      ["Movement history", "Not shown here. This is the current position only."],
+    ];
+    openPanelDialog({ title: row.item_name || "Material", trigger, rows: pairs });
+    return;
+  }
+  const s = fgRowStatus(row);
+  const fig = fgFigures();
+  const whole = hasValue(row.stock_value_overall) ? Number(row.stock_value_overall) : null;
+  const locRow = (l) => {
+    const c = locationCover(row[`stock_${l.key}`], row[`forecast_${l.key}`], row[`mos_${l.key}`]);
+    const v = hasValue(row[`stock_value_${l.key}`]) ? Number(row[`stock_value_${l.key}`]) : null;
+    const share = whole && whole > 0 && v !== null && v >= 0 ? Math.min(100, (v / whole) * 100) : null;
+    return `<tr><th scope="row" title="${escapeHtml(l.note)}">${l.label}</th><td class="num">${escapeHtml(orWord(row[`stock_${l.key}`], formatNumberIN, "Unavailable"))}</td><td class="num">${escapeHtml(orWord(row[`forecast_${l.key}`], formatNumberIN, "Unavailable"))}</td><td><span class="xs-heat xs-h-${c.band}"><b>${escapeHtml(locationCoverIsNumeric(c) ? formatNumberIN(c.mos) : c.label)}</b></span></td><td class="num">${escapeHtml(orWord(v, formatCurrencyINR, "Unavailable"))}${share !== null ? `<span class="prd-share-track xs-track" aria-hidden="true"><i style="width:${share.toFixed(1)}%"></i></span>` : ""}</td></tr>`;
+  };
+  const html = `<dl class="xs-dl"><div class="ei-rec-row"><dt>Pack</dt><dd>${escapeHtml([row.pack_size, row.uom].filter((v) => v != null && String(v).trim() !== "").join(" ") || "Not recorded")}</dd></div><div class="ei-rec-row"><dt>Classification</dt><dd>${escapeHtml(row.classification || "Not recorded")}</dd></div><div class="ei-rec-row"><dt>Status</dt><dd>${xsToneBadge(s)}${s.note ? ` <small>${escapeHtml(s.note)}</small>` : ""}</dd></div><div class="ei-rec-row"><dt>SKU</dt><dd>${escapeHtml(String(row.sku_id ?? "Not recorded"))}${row.product_id != null ? ` · product ${escapeHtml(String(row.product_id))}` : ""}</dd></div>${row.shade_flag === true ? `<div class="ei-rec-row"><dt>MRP</dt><dd>Same IK and OK MRP</dd></div>` : ""}</dl>
+    <p class="prd-kicker">By location</p><table class="xs-loc-tbl" aria-label="Stock by location"><thead><tr><th scope="col">Location</th><th scope="col" class="num">Stock</th><th scope="col" class="num">Forecast</th><th scope="col">Months of stock</th><th scope="col" class="num">Stock value</th></tr></thead><tbody>${FG_LOCATIONS.map(locRow).join("")}
+    <tr class="xs-loc-total"><th scope="row">Overall</th><td class="num">${escapeHtml(orWord(row.stock_overall, formatNumberIN, "Unavailable"))}</td><td class="num">${escapeHtml(orWord(row.forecast_overall, formatNumberIN, "Unavailable"))}</td><td>${escapeHtml(fgMosText(row))}</td><td class="num">${escapeHtml(orWord(row.stock_value_overall, formatCurrencyINR, "Unavailable"))}</td></tr></tbody></table>
+    <p class="ei-note">Stock and forecast are in this SKU's own pack units. Months of stock is stock divided by forecast. A missing figure is unavailable, not zero; a location with zero stock or with no usable forecast has no cover figure rather than zero months, and totals are shown only when every location is known. ${fig.asOf ? `Stock position as at ${escapeHtml(xsWhen(fig.asOf))}.` : fig.reportDate ? `Report date ${escapeHtml(formatDateIN(fig.reportDate))}; the stock source records no as-at date.` : ""}</p>`;
+  openPanelDialog({ title: `${row.item || "SKU"}${row.pack_size != null ? ` · ${[row.pack_size, row.uom].filter(Boolean).join(" ")}` : ""}`, trigger, hostHtml: html });
+}
+let XS_TOP_ROWS = [];
+
+// ---- export (complete filtered scope only, from the server; never from loaded pages) -----------------------------------
+const XS_EXPORT_NAME = { inventory: "materials-stock", fg: "finished-goods-stock" };
+// The API returns at most about 1,000 rows per response, and the paged RPC serves at most 100 rows a page, so a complete export is read as
+// bounded, deterministically ordered pages (stable sort, identity tie-breaks) under ONE frozen scope. It is accepted only after it is verified:
+// the same stated total on every page, full pages, unique identities, a count equal to the total, a scope fingerprint (snapshot dates,
+// counts, known value) that is identical before and after, and a value total equal to the server's scope analytics. Otherwise no file.
+const XS_EXPORT_PAGE = 100, XS_EXPORT_PARALLEL = 4;
+const xsFingerprint = (p, an) => (p === "inventory"
+  ? JSON.stringify([an?.as_of ?? null, an?.source_dates ?? null, an?.scope?.rows ?? null, an?.scope?.known_value ?? null])
+  : JSON.stringify([an?.as_of ?? null, an?.scope?.skus ?? null, an?.scope?.stock_value?.overall ?? null, an?.scope?.missing_stock_cells ?? null, an?.scope?.missing_forecast_cells ?? null]));
+async function xsExport(p) {
+  const x = XS[p], L = LISTS[p];
+  if (!xsCap(p) || x.exporting) return;
+  x.exporting = true;
+  x.note = "Preparing the export…";
+  renderStockExportState(p);
+  // Freeze everything that defines the scope, so a later filter change cannot mix into this file.
+  const frozen = { chips: xsScopeChips(p).map(([, t]) => t).join("; ") || "Whole business", mode: STOCK_MODES[p].find((m) => m.value === x.mode)?.label || "", sort: (XS_SORTS[p].find(([v]) => v === x.sort) || [])[1] || x.sort };
+  const pageArgs = L.args({ ...L.st, offset: 0, size: XS_EXPORT_PAGE });
+  const scopeArgs = xsScopeArgs(p);
+  const fail = (msg) => { throw Object.assign(new Error(msg), { xsExport: true }); };
+  const settleOk = async (call, what) => { const r = await settle(call); if (r.error) { if (isPermissionDenied(r.error)) fail("Export is not permitted for this account."); fail(`${what}: ${errorMessage(r.error)}`); } return r.data; };
+  try {
+    const before = await settleOk(supabase.rpc(XS_RPC[p].an, scopeArgs), "The scope figures could not be read");
+    const first = await settleOk(supabase.rpc(L.rpc, { ...pageArgs, p_offset: 0 }), "The first page could not be read");
+    const total = Array.isArray(first) && first[0] ? Number(first[0].total_rows) : 0;
+    if (!Array.isArray(first) || !first.length || !Number.isFinite(total) || total <= 0) fail("No rows match the current scope, so no file was created.");
+    if (total > EXPORT_CAP) fail(`More than ${formatIntegerIN(EXPORT_CAP)} rows match. Narrow the scope with the search or a filter and export again.`);
+    const offsets = []; for (let o = XS_EXPORT_PAGE; o < total; o += XS_EXPORT_PAGE) offsets.push(o);
+    const pages = [first];
+    for (let i = 0; i < offsets.length; i += XS_EXPORT_PARALLEL) {
+      x.note = `Reading page ${Math.min(i + 1 + XS_EXPORT_PARALLEL, offsets.length + 1)} of ${offsets.length + 1}…`;
+      renderStockExportState(p);
+      const got = await Promise.all(offsets.slice(i, i + XS_EXPORT_PARALLEL).map((o) => settleOk(supabase.rpc(L.rpc, { ...pageArgs, p_offset: o }), `A page of the export could not be read (rows from ${o + 1})`)));
+      pages.push(...got);
+    }
+    const v = verifyExportPages(pages, { total, pageSize: XS_EXPORT_PAGE, key: L.key });
+    if (!v.ok) fail(`${v.reason} No file was created.`);
+    const after = await settleOk(supabase.rpc(XS_RPC[p].an, scopeArgs), "The scope figures could not be re-read");
+    if (xsFingerprint(p, before) !== xsFingerprint(p, after)) fail("The stock source changed while the export was being read, so the pages may not belong together. No file was created; try again.");
+    const expectedRows = p === "inventory" ? after?.scope?.rows : after?.scope?.skus;
+    if (hasValue(expectedRows) && Number(expectedRows) !== v.rows.length) fail(`The export holds ${formatIntegerIN(v.rows.length)} rows but the scope has ${formatIntegerIN(expectedRows)}. No file was created.`);
+    const known = p === "inventory" ? after?.scope?.known_value : after?.scope?.stock_value?.overall;
+    const valueKey = p === "inventory" ? "stock_value" : "stock_value_overall";
+    const vals = v.rows.filter((r) => hasValue(r[valueKey]));
+    const sum = vals.reduce((acc, r) => acc + Number(r[valueKey]), 0);
+    if (hasValue(known) ? Math.abs(sum - Number(known)) > 0.5 : p === "inventory" && vals.length > 0) fail("The exported values do not add up to the server's scope total. No file was created.");
+    const fig = p === "inventory" ? { sourceDates: after?.source_dates, asOf: after?.as_of, reportDate: after?.report_date } : { asOf: after?.as_of, reportDate: after?.report_date };
+    let when;
+    if (p === "inventory") {
+      const sd = inventorySourceDates(fig.sourceDates);
+      when = sd.state === "common" ? `Stock snapshot as at ${sd.common}` : sd.state === "differs" ? `Stock snapshot dates differ by source: ${sd.entries.map((e) => `${e.label} ${e.date || "not reported"}`).join(", ")}` : `Report date ${fig.reportDate || "unknown"} (snapshot dates not reported)`;
+    } else when = fig.asOf ? `Stock position as at ${String(fig.asOf).slice(0, 10)}` : `Report date ${fig.reportDate || "unknown"} (the stock source records no as-at date)`;
+    const gaps = p === "fg" ? fgDataGaps(after?.scope) : null;
+    const lines = [`${L.title} - current stock position (export of the complete filtered scope)`, `Mode: ${frozen.mode}`, `Scope: ${frozen.chips}`, `Sort: ${frozen.sort}`, when,
+      `Rows: ${v.rows.length} of ${total} matching, read in ${pages.length} ordered page${pages.length === 1 ? "" : "s"}; scope verified identical before and after`,
+      gaps ? (gaps.reported ? `Missing observations: stock unavailable for ${gaps.stockCells} and forecast unavailable for ${gaps.forecastCells} SKU-locations` : "Missing observations: not reported by the server") : "",
+      "Values are native numbers in INR or the SKU's pack units; a blank cell is not available, never zero"];
+    const csv = buildContextCsv(lines, p === "inventory" ? invExportColumns(fig.sourceDates) : FG_EXPORT_COLUMNS, v.rows);
+    downloadCsv(`${XS_EXPORT_NAME[p]}-${new Date().toISOString().slice(0, 10)}.csv`, csv);
+    x.note = `Exported all ${formatIntegerIN(v.rows.length)} rows that match the current scope.`;
+  } catch (e) {
+    x.note = e?.xsExport ? (/^Export is not permitted/.test(e.message) ? `${e.message} No file was created.` : /No file was created|No rows match|Narrow the scope/.test(e.message) ? e.message : `Export failed: ${e.message} No file was created.`) : `Export failed: ${errorMessage(e)} No file was created.`;
+  }
+  x.exporting = false;
+  renderStockExportState(p);
+}
+function renderStockExportState(p) {
+  const el = $(`${p}ExportStatus`);
+  if (el) el.textContent = XS[p].note || "";
+  const b = $(`${p}ExportBtn`);
+  if (b) b.disabled = XS[p].exporting;
+}
+
+// ---- toolbar pieces ----------------------------------------------------------------------------------------------------
+function stockToolbarExtraHtml(p) {
+  const x = XS[p];
+  if (isPanelMode(p)) return "";
+  const cap = xsCap(p);
+  const sort = cap ? `<label class="ei-ctl xs-sort-ctl" title="Sort the register"><span class="xs-sr">Sort</span><select id="${p}Sort" data-x-sortsel="${p}" aria-label="Sort">${XS_SORTS[p].map(([v, t]) => `<option value="${v}"${v === x.sort ? " selected" : ""}>${escapeHtml(t)}</option>`).join("")}</select></label>` : "";
+  const exp = cap ? `<button type="button" id="${p}ExportBtn" class="ei-ctl fin-age-btn ei-export-btn" data-x-export="${p}" aria-label="Export all matching rows as CSV" title="Export all matching rows as CSV">${iconHtml("download", { size: 16 })}<span class="fin-age-btn-label">Export</span></button>` : "";
+  return `${sort}${exp}<span id="${p}RowCount" class="ei-rowcount" role="status" aria-live="polite">${xsRowCountText(p)}</span>`;
+}
+function xsRowCountText(p) {
+  const st = LISTS[p].st;
+  if (st.error || (!st.rows.length && st.loading)) return "";
+  return `${formatIntegerIN(st.rows.length)} of ${formatIntegerIN(st.total)}`;
+}
+function syncStockRowCount(p) { const el = $(`${p}RowCount`); if (el) el.textContent = xsRowCountText(p); }
+function stockFilterSections(p) {
+  const L = LISTS[p], x = XS[p];
+  if (p === "inventory") {
+    const f = inventoryFilterConfig();
+    const sections = [{ title: f.title, name: "inventoryFilter", options: f.options, value: L.st.filter, note: f.note }];
+    if (xsCap(p)) {
+      sections.push({ title: "Review", name: "inventoryX-exception", options: INV_EXCEPTIONS, value: x.exception });
+      const d = xsAn(p)?.dimensions;
+      if (d) {
+        const cat = L.st.filter;
+        const subs = (d.subcategories || []).filter((s) => cat === "all" || s.category_code === cat);
+        const groups = (d.groups || []).filter((g) => !x.sub || String(g.subcategory_id) === String(x.sub));
+        const subg = (d.subgroups || []).filter((g) => !x.group || String(g.group_id) === String(x.group));
+        sections.push({ title: "Classification", selects: [["sub", "Subcategory", subs, x.sub], ["group", "Group", groups, x.group], ["subgroup", "Subgroup", subg, x.subgroup]] });
+      }
+    }
+    return sections;
+  }
+  const sections = [{ title: "Months of stock", name: "fgFilter", options: fgFilterOptions(), value: L.st.filter }];
+  if (xsCap(p)) sections.push({ title: "Stock held in", name: "fgX-location", options: [{ value: "all", label: "Any location" }, ...FG_LOCATIONS.map((l) => ({ value: l.key, label: `${l.label} (stock above zero)` }))], value: x.location });
+  return sections;
+}
+function stockDrawerBodyHtml(p) {
+  return stockFilterSections(p).map((s, i) => s.selects
+    ? `<fieldset class="xs-fs"><legend class="${p}-filter-section-title">${escapeHtml(s.title)}</legend>${s.selects.map(([key, label, opts, cur]) => `<label class="xs-field"><span>${escapeHtml(label)}</span><select name="${p}X-${key}" data-x-hier="${key}"${opts.length ? "" : " disabled"}><option value="">All</option>${opts.map((o) => `<option value="${escapeHtml(String(o.id))}"${String(o.id) === String(cur) ? " selected" : ""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>`).join("")}</fieldset>`
+    : `<div class="${p}-filter-section-title${i ? " xs-sec-title" : ""}">${escapeHtml(s.title)}</div><ul class="${p}-filter-list">${s.options.map((o) => `<li><label><input type="radio" name="${s.name}" value="${escapeHtml(o.value)}" ${s.value === o.value ? "checked" : ""} ${o.disabled ? "disabled" : ""} /> ${escapeHtml(o.label)}</label></li>`).join("")}</ul>${s.note ? `<div class="ei-drawer-note">${escapeHtml(s.note)}</div>` : ""}`).join("");
+}
+function stockActiveFilters(p) { return xsScopeChips(p).filter(([k]) => k !== "search").length; }
+// A change inside the drawer: radios named inventoryX-* / fgX-* and the classification selects
+function stockDrawerChange(ev) {
+  const t = ev.target;
+  const m = /^(inventory|fg)X-([a-z]+)$/.exec(t?.name || "");
+  if (!m) return false;
+  const [, p, key] = m, x = XS[p];
+  if (p === "inventory") {
+    if (key === "exception") x.exception = INV_EXCEPTIONS.some((e) => e.value === t.value) ? t.value : "all";
+    else if (key === "sub") { x.sub = t.value; x.group = ""; x.subgroup = ""; }
+    else if (key === "group") { x.group = t.value; x.subgroup = ""; }
+    else if (key === "subgroup") x.subgroup = t.value;
+    else return true;
+  } else if (key === "location") x.location = ["all", ...FG_LOCATIONS.map((l) => l.key)].includes(t.value) ? t.value : "all";
+  else return true;
+  const keep = ["sub", "group", "subgroup"].includes(key);
+  xsScopeChanged(p, { focus: keep ? "" : `${p}FilterBtn` });
+  if (keep) { openFilterDrawer(p); }
+  return true;
+}
+function stockClick(ev) {
+  const t = ev.target;
+  const mode = t.closest("[data-x-mode]");
+  if (mode) { xsSetMode(mode.getAttribute("data-x-lens"), mode.getAttribute("data-x-mode")); return true; }
+  const drill = t.closest("[data-x-drill]");
+  if (drill) { const [kind, ...v] = drill.getAttribute("data-x-drill").split(":"); xsDrill(drill.getAttribute("data-x-lens"), kind, v.join(":")); return true; }
+  const clr = t.closest("[data-x-clear]");
+  if (clr) { const p = clr.getAttribute("data-x-lens"); xsClear(p, clr.getAttribute("data-x-clear")); return true; }
+  const srt = t.closest("[data-x-sort]");
+  if (srt) { const p = srt.getAttribute("data-x-lens"); XS[p].sort = srt.getAttribute("data-x-sort"); xsSorted(p); return true; }
+  const exp = t.closest("[data-x-export]");
+  if (exp) { xsExport(exp.getAttribute("data-x-export")); return true; }
+  const rt = t.closest("[data-x-retry]");
+  if (rt) { const k = rt.getAttribute("data-x-retry"); if (k === "top") xsLoadTop(); else if (k === "wb-fg") xsLoadWhole({ force: true }); else xsLoadAnalytics(k.replace("an-", ""), { force: true }); return true; }
+  const tc = t.closest("[data-x-topcat]");
+  if (tc) { XS.inventory.topCat = tc.getAttribute("data-x-topcat"); XS.inventory.top = xsRes(); beginRequest("inventory:top"); renderStockParts("inventory"); xsLoadTop(); return true; }
+  const topRow = t.closest("tr[data-x-top]");
+  if (topRow && !t.closest("a, button, input, select")) { const r = XS_TOP_ROWS[Number(topRow.getAttribute("data-x-top"))]; if (r) openStockDetail("inventory", { ...r, code: r.code, item_name: r.item_name, stock_value: r.stock_value, category_label: r.category_label, source_label: r.source_label }, topRow); return true; }
+  const row = t.closest("tr[data-x-i]");
+  if (row && !t.closest("a, button, input, select")) { const p = row.closest("[data-x-lens]")?.getAttribute("data-x-lens") || ACTIVE_STOCK(); openStockDetail(p, LISTS[p].st.rows[Number(row.getAttribute("data-x-i"))], row); return true; }
+  const kn = t.closest(".xs-kpis .prd-kname");
+  if (kn) { const o = kn.classList.toggle("is-open"); kn.setAttribute("aria-expanded", String(o)); return true; }
+  return false;
+}
+const ACTIVE_STOCK = () => (ACTIVE_TAB === "finished-goods" ? "fg" : "inventory");
+function xsSorted(p) {
+  const L = LISTS[p];
+  L.st.page = 1;
+  const wrap = $(L.wrapId);
+  if (wrap) wrap.scrollTop = 0;
+  renderListToolbar(p);
+  loadList(p);
+}
+function stockKeys(ev) {
+  const row = ev.target.closest?.("tr[data-x-i], tr[data-x-top]");
+  if (row && (ev.key === "Enter" || ev.key === " ") && ev.target === row) { ev.preventDefault(); row.click(); return true; }
+  const t = ev.target.closest?.("[data-x-mode]");
+  if (!t || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) return false;
+  const tabs = [...t.parentElement.querySelectorAll("[data-x-mode]")];
+  const i = tabs.indexOf(t);
+  const n = ev.key === "Home" ? 0 : ev.key === "End" ? tabs.length - 1 : (i + (ev.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  ev.preventDefault();
+  xsSetMode(t.getAttribute("data-x-lens"), tabs[n].getAttribute("data-x-mode"));
+  return true;
 }
 
 function financeBasisHtml(L) {
@@ -2396,9 +3138,10 @@ const LISTS = {
     shell: ".inventory-table-shell", loadingMsg: "Loading inventory items...", retryKey: "inventory",
     summaryTable: "v_mis_inventory_tab_summary", summarySelect: "*", errorText: "Materials summary could not be loaded.",
     placeholder: "Search item, code, or classification", st: newListState("all"), sum: { status: "idle", data: null, error: "" },
-    args: (st) => ({ p_source_kind: st.filter, p_search: st.search, p_limit: st.size, p_offset: st.offset }),
+    args: (st) => xsPageArgs("inventory", st, { p_source_kind: st.filter, p_search: st.search, p_limit: st.size, p_offset: st.offset }),
+    onScope: () => {},
     parse: arrParse, summaryHtml: inventorySummaryHtml, filterConfig: inventoryFilterConfig, key: (r) => `${r.inv_stock_item_id ?? r.code ?? r.item_name}|${r.source_kind ?? ""}`,
-    activeFilters: (st) => (st.filter === "all" ? 0 : 1), defaultFilter: "all",
+    activeFilters: () => stockActiveFilters("inventory"), defaultFilter: "all",
     emptyText: "No items found.", loadErrText: "Failed to load inventory items.", loadingText: "Preparing inventory table...",
     // Called once the summary arrives: a non-canonical contract can never leave a category filter applied.
     onSummary(L) {
@@ -2417,21 +3160,10 @@ const LISTS = {
     shell: ".fg-table-shell", loadingMsg: "Loading Finished Goods SKUs...", retryKey: "finished-goods",
     summaryTable: "v_mis_finished_goods_tab_summary", summarySelect: "*", errorText: "Finished goods summary could not be loaded.",
     placeholder: "Search SKU, item, or classification", st: newListState("all"), sum: { status: "idle", data: null, error: "" },
-    args: (st) => ({ p_mos_filter: st.filter, p_search: st.search, p_limit: st.size, p_offset: st.offset }),
+    args: (st) => xsPageArgs("fg", st, { p_mos_filter: st.filter, p_search: st.search, p_limit: st.size, p_offset: st.offset }),
     parse: arrParse, summaryHtml: fgSummaryHtml, key: (r) => String(r.sku_id ?? `${r.item}|${r.pack_size}|${r.uom}`),
-    filterConfig: () => ({
-      title: "MOS Status", ariaLabel: "Finished Goods filters",
-      options: [
-        { value: "all", label: "All" },
-        { value: "zero_stock", label: "Zero Stock" },
-        { value: "below_1_month", label: "Below 1 Month" },
-        { value: "one_to_three_months", label: "1 to 3 Months" },
-        { value: "above_6_months", label: "Above 6 Months" },
-        { value: "normal", label: "Normal" },
-        { value: "shaded", label: "Same IK/OK MRP" },
-      ],
-    }),
-    activeFilters: (st) => (st.filter === "all" ? 0 : 1), defaultFilter: "all",
+    filterConfig: () => ({ title: "Months of stock", ariaLabel: "Finished Goods filters", options: fgFilterOptions() }),
+    activeFilters: () => stockActiveFilters("fg"), defaultFilter: "all",
     emptyText: "No SKUs found.", loadErrText: "Failed to load Finished Goods SKUs.", loadingText: "Preparing Finished Goods table...",
   },
 };
@@ -2445,6 +3177,7 @@ const ICON_FILTER_LEGACY = `<svg width="15" height="15" viewBox="0 0 24 24" fill
 
 function listToolbarHtml(L) {
   const p = L.p;
+  if ((p === "inventory" || p === "fg") && isPanelMode(p) && !xsCap(p)) return ""; // nothing in this mode would follow a search or filter
   const st = L.st;
   const f = L.filterConfig ? L.filterConfig() : null;
   const active = L.activeFilters ? L.activeFilters(st) : 0;
@@ -2458,12 +3191,12 @@ function listToolbarHtml(L) {
         <div id="${p}FilterDrawer" class="${p}-filter-drawer" role="dialog" aria-label="${escapeHtml(f.ariaLabel)}">
           <div class="ei-drawer-head"><span class="ei-drawer-title">${escapeHtml(f.title)}</span>
             <button type="button" class="ei-drawer-close" data-act="drawer-close" data-list="${p}" aria-label="Close filters" title="Close">${ICON_X}</button></div>
-          <div class="${p}-filter-section-title">${escapeHtml(f.title)}</div>
+          ${p === "inventory" || p === "fg" ? stockDrawerBodyHtml(p) : `<div class="${p}-filter-section-title">${escapeHtml(f.title)}</div>
           <ul class="${p}-filter-list">
             ${f.options.map((o) => `<li><label><input type="radio" name="${p}Filter" value="${escapeHtml(o.value)}" ${st.filter === o.value ? "checked" : ""} ${o.disabled ? "disabled" : ""} /> ${escapeHtml(o.label)}</label></li>`).join("")}
           </ul>
           ${p === "finance" ? `<div id="financeClassFields"></div>` : ""}
-          ${f.note ? `<div class="ei-drawer-note">${escapeHtml(f.note)}</div>` : ""}
+          ${f.note ? `<div class="ei-drawer-note">${escapeHtml(f.note)}</div>` : ""}`}
         </div>
       </div>`
     : "";
@@ -2476,8 +3209,9 @@ function listToolbarHtml(L) {
         <input id="${p}Search" type="text" value="${escapeHtml(st.search)}" placeholder="${escapeHtml(L.placeholder)}" aria-label="${escapeHtml(L.placeholder)}" />
         <button id="${p}SearchClear" type="button" class="input-clear-btn" title="Clear search" aria-label="Clear search" data-act="search-clear" data-list="${p}" style="${st.search ? "" : "display:none"}">${ICON_X}</button>
       </div>
-      ${p === "finance" ? classControlHtml() + ageingControlsHtml() + financeExportControlHtml() + `<span id="financeRowCount" class="ei-rowcount" role="status" aria-live="polite" aria-label="Matching parties">${financeRowCountHtml()}</span>` : p === "sales" ? salesExportBtnHtml("prod", "Export all matching rows as CSV") : ""}
+      ${p === "finance" ? classControlHtml() + ageingControlsHtml() + financeExportControlHtml() + `<span id="financeRowCount" class="ei-rowcount" role="status" aria-live="polite" aria-label="Matching parties">${financeRowCountHtml()}</span>` : p === "sales" ? salesExportBtnHtml("prod", "Export all matching rows as CSV") : p === "inventory" || p === "fg" ? stockToolbarExtraHtml(p) : ""}
     </div>
+    ${p === "inventory" || p === "fg" ? `<p id="${p}ExportStatus" class="ei-note" role="status">${escapeHtml(XS[p].note || "")}</p>` : ""}
     ${p === "finance" ? `${ageingPanelHtml()}<p id="financeExportStatus" class="ei-note" role="status"></p>` : ""}`;
 }
 
@@ -2496,7 +3230,18 @@ function renderListShell(p) {
   const L = LISTS[p];
   const host = L.host ? L.host() : tabPanel;
   if (!host) return;
-  host.innerHTML = `
+  const stock = p === "inventory" || p === "fg";
+  host.innerHTML = stock ? `
+    <div class="ei-lens ei-lens-${p} xs xs-${p}" data-x-lens="${p}">
+      ${lensHeadHtml(L.title)}
+      ${stockBarHtml(p)}
+      <div id="${p}ScopeNote" class="${p}-scope-note ei-scope"></div>
+      <div id="${p}Chips">${xsChipsHtml(p)}</div>
+      <div id="${p}Toolbar"></div>
+      <div class="${p}-table-shell" id="${p}Panel" role="tabpanel" aria-labelledby="${p}Mode-${XS[p].mode}">
+        <div id="${L.wrapId}" class="${p}-table-wrap" data-x-lens="${p}"></div>
+      </div>
+    </div>` : `
     <div class="ei-lens ei-lens-${p}">
       ${L.host ? "" : lensHeadHtml(L.title)}
       ${p === "finance" ? `<div id="financeMetrics" class="ei-metrics-host"></div><div id="financeAgeing" class="fin-ageing-host"></div>` : ""}
@@ -2526,6 +3271,7 @@ async function loadListTab(p) {
   L.st.error = "";
   L.sum = { status: "loading", data: null, error: "" };
   renderListShell(p);
+  if (p === "inventory" || p === "fg") xsEnsure(p);
   await Promise.all([loadListSummary(p), loadList(p)]);
 }
 
@@ -2620,6 +3366,7 @@ function setListFilter(p, value) {
     commitFinanceFilters();
     return;
   }
+  if (p === "inventory" || p === "fg") { PENDING_FOCUS_ID = `${p}FilterBtn`; xsScopeChanged(p); restorePendingFocus(); return; }
   closeAllFilterDrawers();
   renderListToolbar(p);
   if (p === "finance") { renderFinanceAgeing(); if (AGE.on) loadAgeingSummary(); }
@@ -2634,6 +3381,7 @@ function setListSearch(p, value) {
   if (next === L.st.search) return;
   L.st.search = next;
   L.st.page = 1;
+  if (p === "inventory" || p === "fg") { xsScopeChanged(p); return; }
   loadList(p);
 }
 
@@ -2643,6 +3391,7 @@ function clearListSearch(p) {
   L.st.page = 1;
   renderListToolbar(p);
   $(`${p}Search`)?.focus?.();
+  if (p === "inventory" || p === "fg") { xsScopeChanged(p); $(`${p}Search`)?.focus?.(); return; }
   loadList(p);
 }
 
@@ -2653,6 +3402,12 @@ function renderListTable(p) {
   const L = LISTS[p];
   const wrap = $(L.wrapId);
   if (!wrap) return;
+  if ((p === "inventory" || p === "fg") && isPanelMode(p)) {
+    disposeMore(p);
+    wrap.innerHTML = p === "inventory" ? inventoryPanelHtml() : fgCoverageHtml();
+    applyRecordCards(wrap);
+    return;
+  }
   if (!L.st.rows.length) {
     disposeMore(p);
     wrap.innerHTML = renderTableState(p, {
@@ -2664,7 +3419,8 @@ function renderListTable(p) {
   }
   const top = L.st.resetScroll ? 0 : wrap.scrollTop; // appends and detail returns never jump the scroll position
   L.st.resetScroll = false;
-  wrap.innerHTML = TABLES[p](L.st.rows);
+  wrap.innerHTML = (p === "fg" && XS.fg.mode === "distribution" ? fgLocationHtml() : "") + TABLES[p](L.st.rows);
+  if (p === "inventory" || p === "fg") syncStockRowCount(p);
   if (p === "finance") bindFinanceRows(wrap);
   applyRecordCards(wrap);
   wrap.insertAdjacentHTML("beforeend", moreHtml(p, { ...L.st.more, done: L.st.done }));
@@ -2761,45 +3517,8 @@ const TABLES = {
           </tr>`).join("")}
       </tbody>
     </table>`,
-  inventory: (rows) => `
-    <table class="inventory-table" data-card-title="1">
-      <thead><tr>${th("Code")}${th("Item")}${th("Category")}${th("Quantity", true)}${th("Average rate", true)}${th("Stock value", true, "Quantity x average rate; unavailable when the quantity is unknown or the rate is missing or not positive")}${th("Source")}</tr></thead>
-      <tbody>
-        ${rows.map((row) => {
-          const sub = formatInventoryClassification(row);
-          return `
-          <tr>
-            <td>${escapeHtml(row.code || "-")}</td>
-            <td>${escapeHtml(row.item_name || "-")}${sub ? `<div class="ei-cell-sub">${escapeHtml(sub)}</div>` : ""}</td>
-            <td>${escapeHtml(row.category_label || "Unclassified")}</td>
-            <td class="num">${escapeHtml(orWord(row.qty_value, formatNumberIN))}</td>
-            <td class="num">${escapeHtml(orWord(row.avg_rate_value, formatCurrencyINR, "No rate"))}</td>
-            <td class="num">${escapeHtml(orWord(row.stock_value, formatCurrencyINR))}</td>
-            <td><span class="ei-evidence">${escapeHtml(row.source_label || "-")}</span></td>
-          </tr>`;
-        }).join("")}
-      </tbody>
-    </table>`,
-  fg: (rows) => `
-    <table class="fg-table">
-      <thead><tr>${th("Item")}${th("Pack")}${th("Stock", true)}${th("Forecast", true)}${th("MOS", true)}${th("Stock Value", true)}${th("Status")}${th("Classification")}</tr></thead>
-      <tbody>
-        ${rows.map((row) => {
-          const pack = [row.pack_size, row.uom].filter((v) => v != null && String(v).trim() !== "").join(" ");
-          return `
-          <tr>
-            <td>${escapeHtml(row.item || "-")}</td>
-            <td>${escapeHtml(pack || "-")}</td>
-            <td class="num">${escapeHtml(formatNumberIN(row.stock_overall))}</td>
-            <td class="num">${escapeHtml(formatNumberIN(row.forecast_overall))}</td>
-            <td class="num">${escapeHtml(formatNumberIN(row.mos_overall))}</td>
-            <td class="num">${escapeHtml(formatCurrencyINR(row.stock_value_overall))}</td>
-            <td>${escapeHtml(formatMosStatusLabel(row.mos_status))}</td>
-            <td>${escapeHtml(row.classification || "-")}</td>
-          </tr>`;
-        }).join("")}
-      </tbody>
-    </table>`,
+  inventory: inventoryTableHtml,
+  fg: fgTableHtml,
 };
 
 const loadFinanceTab = () => loadListTab("finance");
@@ -7514,12 +8233,15 @@ function wireEvents() {
       changeFinanceClass(ev.target.name, ev.target.value);
       return;
     }
+    if ((ACTIVE_TAB === "inventory" || ACTIVE_TAB === "finished-goods") && stockDrawerChange(ev)) return;
+    if (ev.target?.matches?.("[data-x-sortsel]")) { const p = ev.target.getAttribute("data-x-sortsel"); if (XS_SORTS[p].some(([v]) => v === ev.target.value)) { XS[p].sort = ev.target.value; xsSorted(p); } return; }
     const m = /^(finance|inventory|fg)Filter$/.exec(ev.target?.name || "");
     if (m) setListFilter(m[1], ev.target.value);
   });
   $("openDebtorKyc")?.addEventListener("click", (ev) => { ev.preventDefault(); openDebtorKyc(KYC_ROUTE, ev.currentTarget); });
   tabPanel?.addEventListener("click", (ev) => {
     if (ACTIVE_TAB === "sales" && handleSalesClick(ev)) return;
+    if ((ACTIVE_TAB === "inventory" || ACTIVE_TAB === "finished-goods") && stockClick(ev)) return;
     if (ev.target.closest("[data-pv-asof-clear]")) {
       clearProductionAsOf();
       return;
@@ -7583,7 +8305,7 @@ function wireEvents() {
       default:
     }
   });
-  tabPanel?.addEventListener("keydown", (ev) => { if (ACTIVE_TAB === "sales") handleSalesKey(ev); });
+  tabPanel?.addEventListener("keydown", (ev) => { if (ACTIVE_TAB === "sales") handleSalesKey(ev); else if ((ACTIVE_TAB === "inventory" || ACTIVE_TAB === "finished-goods") && stockKeys(ev)) return; });
   tabPanel?.addEventListener("input", (ev) => {
     if (ev.target?.id === "salesHistSearch") return debouncedSalesHistSearch(ev.target.value);
     if (ev.target?.id === "salesPrdSearch") return debouncedPrdSearch(ev.target.value);

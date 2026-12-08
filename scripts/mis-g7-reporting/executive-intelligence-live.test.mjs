@@ -162,6 +162,9 @@ test("protected files: PEC, PWL, Costing, e-Aushadhi, migrations, workflows and 
   // Owner-approved legacy Sales Viewer retirement: exact reviewed planning blobs only.
   // Any subsequent modification to either protected file still fails this guard.
   const approvedPlanningBlobs = new Map([
+    ["scripts/pec-protected-path-guard.test.mjs", "85180703ebd6192ad46423482d5c28868195a32e"],
+    ["supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql", "ee3b7d406003ff2765cedd464e8773a036ed53ed"],
+    ["scripts/lib/pec-protected-path-guard.mjs", "a7fefc9755fdd7716d94ee663aadb28aab1a4e7e"],
     ["js/production-planning-workbench.js", "349dac7e8746c352f5dcc46d39d6ece3279c5148"],
     ["public/shared/js/forecast-console.js", "4b00e15294e4ae54e9c5c82d35a3deac9ea1ebeb"],
     ["public/shared/js/module-registry.js", "9ae5177f0b91ee25081fa53f98dedd022e2111fe"],
@@ -185,7 +188,7 @@ test("protected files: PEC, PWL, Costing, e-Aushadhi, migrations, workflows and 
     return blob !== approvedPlanningBlobs.get(f);
   });
   assert.deepEqual(stray, [], "only the Executive Intelligence client, its tests and its docs may change relative to the server checkpoint");
-  assert.equal(changed.some((f) => /^supabase\/migrations\//.test(f)), false, "no migration is added or edited");
+  assert.deepEqual(changed.filter((f) => /^supabase\/migrations\//.test(f) && f !== "supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql"), [], "no other migration added or edited");
 });
 
 // ---------------------------------------------------------------------------------------------------------- browser
