@@ -25,6 +25,11 @@ export const INTEGRATION_PROTECTED_PATHS = new Set([
 // migration is still rejected. Working-tree (uncommitted) changes are NEVER
 // exempt: callers pass a context only for committed paths.
 export const REVIEWED_SERVER_MIGRATIONS = Object.freeze({
+  // PR #579: exact production-registered EI stock analytics; no other SQL or branch allowed.
+  "supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql": Object.freeze({
+    sha256: "76aaa8525c211e58eef10d61756c20ac5b4677b3a69a4da147bd7feef448e661",
+    heads: Object.freeze(["claude/sasv-inventory-finished-goods-r8-nlz6vn"]),
+  }),
   // R8 Debtor KYC server registration. This exact payload is already installed.
   "supabase/migrations/20261128084946_ei_r8_debtor_kyc_canonical.sql": Object.freeze({
     sha256: "6d700fe90731f667a69f99fdfea1df664db9888afb48ec8dd944f085efc4af4a",
