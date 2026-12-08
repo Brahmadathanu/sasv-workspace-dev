@@ -10,10 +10,10 @@ fs.mkdirSync(out, { recursive: true });
 const browser = await launchBrowser().launch();
 const { server, base } = await startServer({});
 const shots = [];
-async function run(name, caption, { contract, lens, width, height = 900, dsf = 1, steps }) {
+async function run(name, caption, { contract, lens, width, height = 900, dsf = 1, steps, fx = {} }) {
   const { newPage } = {};
   void newPage;
-  const { page, context } = await openDashboard(browser, base, { width, height, lens, noWait: true, deviceScaleFactor: dsf, init: `(${stockFixture})({}, { contract: ${JSON.stringify(contract)} });` });
+  const { page, context } = await openDashboard(browser, base, { width, height, lens, noWait: true, deviceScaleFactor: dsf, init: `(${stockFixture})({}, ${JSON.stringify({ contract, ...fx })});` });
   const p = lens === "inventory" ? "inventory" : "fg";
   await page.waitForSelector(`#${p === "inventory" ? "inventoryItemTableWrap" : "fgSkuTableWrap"} table tbody tr, #${p === "inventory" ? "inventoryItemTableWrap" : "fgSkuTableWrap"} .ei-rc`, { timeout: 10000 });
   await page.waitForTimeout(500);
@@ -52,6 +52,14 @@ await run("20-materials-stock-installed", "Materials: Stock with the INSTALLED c
 await run("21-materials-exceptions-installed", "Materials: Exceptions with the INSTALLED contract states what needs the server extension", { contract: I, lens: "inventory", width: 1280, steps: (pg, p) => mode(pg, p, "exceptions") });
 await run("22-finished-goods-stock-installed", "Finished Goods: Stock with the INSTALLED contract (server NORMAL annotated)", { contract: I, lens: "finished-goods", width: 1280 });
 await run("23-finished-goods-coverage-installed", "Finished Goods: Coverage with the INSTALLED contract", { contract: I, lens: "finished-goods", width: 1280, steps: (pg, p) => mode(pg, p, "coverage") });
+const D = { contract: C, lens: "finished-goods" };
+await run("24-fg-reconciliation-desktop", "Finished Goods: Coverage with the whole-business stock reconciliation (reconciled)", { ...D, width: 1280, height: 1100, steps: (pg, p) => mode(pg, p, "coverage") });
+await run("25-fg-reconciliation-phone", "Finished Goods: reconciliation on a phone", { ...D, width: 390, height: 1200, dsf: 2, steps: async (pg, p) => { await mode(pg, p, "coverage"); await pg.locator("#fgPanel .xs-recon").scrollIntoViewIfNeeded(); } });
+await run("26-fg-reconciliation-unclassified-tablet", "Finished Goods: reconciliation with unclassified stock present (820px)", { ...D, width: 820, height: 1100, fx: { evidence: "unclassified" }, steps: (pg, p) => mode(pg, p, "coverage") });
+await run("27-fg-incomplete-stock-distribution-desktop", "Finished Goods: stock unavailable for some cells (hatched), confirmed zero (solid), no total drawn", { ...D, width: 1280, fx: { gaps: "stock" }, steps: (pg, p) => mode(pg, p, "distribution") });
+await run("28-fg-incomplete-reconciliation-desktop", "Finished Goods: reconciliation not calculated when evidence is incomplete", { ...D, width: 1280, height: 1100, fx: { gaps: "stock" }, steps: (pg, p) => mode(pg, p, "coverage") });
+await run("29-materials-snapshot-dates-phone", "Materials: snapshot dates that differ by source (expanded)", { contract: C, lens: "inventory", width: 390, height: 844, dsf: 2, steps: async (pg) => { await pg.click("#inventoryScopeNote .xs-dates summary"); } });
+await run("30-fg-stock-gaps-phone", "Finished Goods: Stock with incomplete forecast coverage named", { ...D, width: 390, height: 844, dsf: 2 });
 fs.writeFileSync(path.join(out, "index.json"), JSON.stringify(shots, null, 1));
 await browser.close(); server.close();
 console.log(shots.length, "screenshots ->", out);

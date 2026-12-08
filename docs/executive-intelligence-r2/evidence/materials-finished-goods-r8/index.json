@@ -136,5 +136,47 @@
   "caption": "Finished Goods: Coverage with the INSTALLED contract",
   "contract": "installed",
   "width": 1280
+ },
+ {
+  "file": "24-fg-reconciliation-desktop.png",
+  "caption": "Finished Goods: Coverage with the whole-business stock reconciliation (reconciled)",
+  "contract": "candidate",
+  "width": 1280
+ },
+ {
+  "file": "25-fg-reconciliation-phone.png",
+  "caption": "Finished Goods: reconciliation on a phone",
+  "contract": "candidate",
+  "width": 390
+ },
+ {
+  "file": "26-fg-reconciliation-unclassified-tablet.png",
+  "caption": "Finished Goods: reconciliation with unclassified stock present (820px)",
+  "contract": "candidate",
+  "width": 820
+ },
+ {
+  "file": "27-fg-incomplete-stock-distribution-desktop.png",
+  "caption": "Finished Goods: stock unavailable for some cells (hatched), confirmed zero (solid), no total drawn",
+  "contract": "candidate",
+  "width": 1280
+ },
+ {
+  "file": "28-fg-incomplete-reconciliation-desktop.png",
+  "caption": "Finished Goods: reconciliation not calculated when evidence is incomplete",
+  "contract": "candidate",
+  "width": 1280
+ },
+ {
+  "file": "29-materials-snapshot-dates-phone.png",
+  "caption": "Materials: snapshot dates that differ by source (expanded)",
+  "contract": "candidate",
+  "width": 390
+ },
+ {
+  "file": "30-fg-stock-gaps-phone.png",
+  "caption": "Finished Goods: Stock with incomplete forecast coverage named",
+  "contract": "candidate",
+  "width": 390
  }
 ]

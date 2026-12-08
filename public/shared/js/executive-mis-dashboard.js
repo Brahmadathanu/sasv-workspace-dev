@@ -2319,7 +2319,7 @@ function fgCoverageHtml() {
   const note = seg.source === "summary"
     ? "Whole business. The installed summary counts SKUs per status; stock value per status, the 3 to 6 month and no-cover split, and totals that follow the search need the server extension."
     : `${xsScoped("fg") ? "Current selection." : "Whole business."} Each SKU is in exactly one status.`;
-  const gapNote = seg.source === "scope" && f0.gaps ? fgGapsHtml(f0) : "";
+  const gapNote = ""; // the data-completeness note already sits above the figures (renderListSummary)
   return `<div class="xs-panel">${err}<section class="xs-sec"><h3 class="xs-h">SKUs by months of stock <small>${formatIntegerIN(total)} SKUs</small></h3>${gapNote}${bar}${seg.exact ? "" : `<p class="ei-note" role="alert">The statuses do not add up to the SKU total, so no chart is drawn.</p>`}<div class="xs-lg-head" aria-hidden="true"><span></span><span>SKUs</span><span>Share</span>${seg.withValue ? "<span>Stock value</span>" : ""}</div>${list}
     <p class="ei-note">${escapeHtml(note)} "Cover not available" covers stock or forecast that is unavailable and an explicit zero forecast; the register status says which. Zero stock is confirmed zero, and without demand evidence it is not called a shortage. There is no target stock level here, so stock above 6 months is not called excess.</p></section>${seg.source === "scope" ? fgReconHtml() : ""}</div>`;
 }

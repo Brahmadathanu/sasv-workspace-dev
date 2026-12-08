@@ -246,9 +246,7 @@ test("export parity: search, review filter and sort in the file equal the regist
 
 test("export fails closed: a changed source, a failed page, a denied account or inconsistent totals never produce a partial file", { skip: SK }, async () => {
   let r = await open("candidate", "inventory", { fx: { scale: "large" } }); await ready(r.page, "inventory");
-  await r.page.evaluate(() => { const m = window.__mis, orig = m.handlers.get_mis_inventory_scope_analytics; let n = 0; m.handlers.get_mis_inventory_scope_analytics = (a) => { const v = orig(a); if (++n >= 3) v.data = { ...v.data, source_dates: { ...v.data.source_dates, rm: "2026-12-08" } }; return v; }; });
-  await r.page.evaluate(() => window.__mis.handlers.get_mis_inventory_scope_analytics({ p_source_kind: "all" })); // calls 1..2 consumed so the next two (before, after) are 3 and 4
-  await r.page.evaluate(() => window.__mis.handlers.get_mis_inventory_scope_analytics({ p_source_kind: "all" }));
+  await r.page.evaluate(() => { const m = window.__mis, orig = m.handlers.get_mis_inventory_scope_analytics; m.n = 0; m.handlers.get_mis_inventory_scope_analytics = (a) => { const v = orig(a); if (++m.n >= 2) v.data = { ...v.data, source_dates: { ...v.data.source_dates, rm: "2026-12-08" } }; return v; }; });
   assert.match(await noDownload(r.page, "inventory"), /changed while the export was being read/i); await r.page.context().close();
   r = await open("candidate", "inventory", { fx: { scale: "large" } }); await ready(r.page, "inventory");
   await r.page.evaluate(() => { const m = window.__mis, orig = m.handlers.get_mis_inventory_item_page; m.handlers.get_mis_inventory_item_page = (a) => (a.p_offset === 900 && a.p_limit === 100 ? { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } } : orig(a)); });
@@ -327,20 +325,20 @@ function text(page, sel) { return page.textContent(sel); }
 
 test("materials: canonical unit, and snapshot dates that differ by source are named, not merged into one date", { skip: SK }, async () => {
   let r = await open("candidate", "inventory"); await ready(r.page, "inventory");
-  const asof = await text(r.page, "#inventorySummary .xs-asof"); assert.match(asof, /Snapshot dates differ by source/); assert.doesNotMatch(asof, /Stock snapshot as at/);
-  await r.page.click("#inventorySummary .xs-dates summary"); const list = await text(r.page, "#inventorySummary .xs-dates ul");
+  const asof = await text(r.page, "#inventoryScopeNote .xs-asof"); assert.match(asof, /Snapshot dates differ by source/); assert.doesNotMatch(asof, /Stock snapshot as at/);
+  await r.page.click("#inventoryScopeNote .xs-dates summary"); const list = await text(r.page, "#inventoryScopeNote .xs-dates ul");
   assert.match(list, /Raw Material\s*07 Dec 2026/); assert.match(list, /Packing Material\s*06 Dec 2026/); assert.match(list, /Consumables\s*02 Dec 2026/); assert.match(list, /Fuel\s*Not reported/);
   assert.ok((await r.page.$$eval("#inventoryItemTableWrap .xs-uom", (e) => e.length)) > 5, "unit beside the quantity");
   await r.page.locator("#inventoryItemTableWrap tr[data-x-i]").first().click(); await r.page.waitForSelector("#eiRecOverlay:not([hidden])");
   const d = await text(r.page, "#eiRecOverlay"); assert.match(d, /canonical default unit/); assert.match(d, /stock snapshot as at \d\d \w{3} 2026/); await r.page.context().close();
   r = await open("candidate", "inventory", { fx: { dates: "same" } }); await ready(r.page, "inventory");
-  assert.match(await text(r.page, "#inventorySummary .xs-asof"), /Stock snapshot as at 07 Dec 2026/); assert.equal(await r.page.$("#inventorySummary .xs-dates"), null); await r.page.context().close();
+  assert.match(await text(r.page, "#inventoryScopeNote .xs-asof"), /Stock snapshot as at 07 Dec 2026/); assert.equal(await r.page.$("#inventoryScopeNote .xs-dates"), null); await r.page.context().close();
 });
 
 test("finished goods: missing stock, missing forecast, explicit zero forecast and confirmed zero stock read differently in the register, KPI strip and detail", { skip: SK }, async () => {
   const { page } = await open("candidate", "finished-goods"); await ready(page, "fg");
-  assert.match(await text(page, "#fgSummary"), /Incomplete source coverage.*forecast unavailable for \d+ SKU-locations/s); assert.doesNotMatch(await text(page, "#fgSummary"), /stock unavailable for/);
-  assert.match(await text(page, "#fgSummary .xs-kpis"), /₹/, "stock is complete here, so the value is shown");
+  assert.match(await text(page, "#fgScopeNote"), /Incomplete source coverage.*forecast unavailable for \d+ SKU-locations/s); assert.doesNotMatch(await text(page, "#fgScopeNote"), /stock unavailable for/);
+  assert.match(await text(page, "#fgScopeNote .xs-kpis"), /₹/, "stock is complete here, so the value is shown");
   const find = async (q) => { await page.fill("#fgSearch", q); await page.waitForTimeout(700); return (await text(page, "#fgSkuTableWrap tbody tr")).replace(/\s+/g, " "); };
   const noFc = await find("510"); assert.match(noFc, /Unavailable.*Forecast unavailable/); assert.doesNotMatch(noFc, /\b0\b.*Forecast unavailable.*Forecast unavailable/);
   const zeroFc = await find("509"); assert.match(zeroFc, /Zero forecast/);
@@ -354,8 +352,8 @@ test("finished goods: missing stock, missing forecast, explicit zero forecast an
 
 test("finished goods with unavailable stock: no total is drawn from incomplete cells, the cell says unavailable and the heatmap distinguishes it from confirmed zero", { skip: SK }, async () => {
   const { page } = await open("candidate", "finished-goods", { fx: { gaps: "stock" } }); await ready(page, "fg");
-  const kpi = (await text(page, "#fgSummary .xs-kpis")).replace(/\s+/g, " "); assert.match(kpi, /Stock value Not available Incomplete: some stock is unavailable/);
-  assert.match(await text(page, "#fgSummary"), /stock unavailable for 3 SKU-locations/);
+  const kpi = (await text(page, "#fgScopeNote .xs-kpis")).replace(/\s+/g, " "); assert.match(kpi, /Stock value\s*Not available\s*Incomplete: some stock is unavailable/);
+  assert.match(await text(page, "#fgScopeNote"), /stock unavailable for 3 SKU-locations/);
   await mode(page, "fg", "distribution");
   assert.ok((await page.$$eval("#fgSkuTableWrap .xs-h-x", (e) => e.length)) >= 2, "unavailable cells are their own band");
   assert.ok((await page.$$eval("#fgSkuTableWrap .xs-h-none", (e) => e.length)) >= 2, "confirmed zero is another");
@@ -401,12 +399,12 @@ test("stale scope analytics: a slow earlier Finished Goods search cannot repaint
   await page.fill("#fgSearch", "zzslow"); await page.waitForFunction(() => !!window.__mis.slowFg);
   await page.fill("#fgSearch", "Tailam"); await page.waitForTimeout(900);
   await page.evaluate(() => window.__mis.slowFg.resolve({ data: { contract: "fg_scope_analytics_v1", as_of: "2026-12-07", scope: { skus: 777, missing_stock_cells: 0, missing_forecast_cells: 0, skus_with_stock: 7, stock_value: { overall: 999999, ik: 1, kkd: 1, ok: 1 }, stock_units: {}, forecast_units: {} }, statuses: [] }, error: null }));
-  await page.waitForTimeout(400); const t = await text(page, "#fgSummary"); assert.doesNotMatch(t, /777|9,99,999/); await page.context().close();
+  await page.waitForTimeout(400); const t = await text(page, "#fgScopeNote"); assert.doesNotMatch(t, /777|9,99,999/); await page.context().close();
 });
 
 test("permission denied: scope analytics denial reads as an error with a retry, never as zero stock, and no export button offers a file", { skip: SK }, async () => {
   const { page } = await open("candidate", "finished-goods"); await ready(page, "fg");
   await page.evaluate(() => { window.__mis.handlers.get_mis_finished_goods_scope_analytics = () => ({ data: null, error: { code: "42501", message: "permission denied" } }); });
   await page.fill("#fgSearch", "Tailam"); await page.waitForTimeout(900);
-  const t = (await text(page, "#fgSummary")).replace(/\s+/g, " "); assert.doesNotMatch(t, /Zero stock\s*0\b/); await page.context().close();
+  const t = (await text(page, "#fgScopeNote")).replace(/\s+/g, " "); assert.doesNotMatch(t, /Zero stock\s*0\b/); await page.context().close();
 });
