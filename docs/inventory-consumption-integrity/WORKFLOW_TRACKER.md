@@ -214,3 +214,7 @@ Fingerprint v2, neutral unavailable-MOS priority and integrity exception rules a
 
 ### 2026-12-08 — Approval C1 production activation
 Owner approved C1. PR #573 squash-merged to main as `325257d7`; Netlify production serves the merged assets (9 of 10 key files byte-identical to the merge commit, the tenth differs only by Netlify link rewriting). Explorer, MRP Material Board and PEC review readers now default to canonical consumption and qualified rates; `?inventoryPreview=legacy` is the client rollback. Server C1 steps already live (fingerprint v2, neutral MOS 50, integrity rules). Rates 1,396/74/72 qualified, Fire Wood 38,483.33/48,525/36,871.08 Kg, historical PR/indent/MRP tables hash-identical before and after. **Milestones 11 and 12 accepted: 10/14.** Milestones 07, 10 (physical stock parity), 13 (operational closure, first full scheduled cycles) and 14 (Approval D) remain; C2 and D excluded. See `27_C1_PRODUCTION_ACTIVATION_RECEIPT.md`.
+
+### 2026-12-08 — post-C1 reconciliation checkpoint
+
+The owner confirmed the production Explorer PWA after PR #582 (`b2144abd`). Receipt 27 is merged via PR #581. Live qualification was 1,396 / 74 / 72 of 2,620. Verified coverage was 981/981 company-days through 7 December despite the morning refresh failure. Five out-of-window demand dispositions have a reviewed candidate package. Physical stock and MOS remain pending source evidence. The scheduled alert soak continues. **Formal progress remains 10/14.** See [receipt 28](28_POST_C1_CLOSURE_RECEIPT.md).
