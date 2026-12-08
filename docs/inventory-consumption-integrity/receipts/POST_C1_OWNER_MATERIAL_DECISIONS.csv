@@ -1,37 +1,37 @@
-source_identity,domain,approved_disposition,canonical_uom,target_id,register_line_ids,source_uom
-20 Kg LDPE Cover - Natural,PM,CREATE_HISTORICAL_PM,Kg,,125845,Kg.
-Aattinpaal with Velichenna,RM,CREATE_SEMIPROCESSED_RM,Kg,,9259,Kg.
-Bulk Stock - Ananda Bhairava Mathirai,RM,OUTSIDE_INVENTORY_DEMAND,,,35923,Nos
-Bulk Stock - Murukkanvithai Mathirai,RM,OUTSIDE_INVENTORY_DEMAND,,,124172 92102 12261 11007,Nos
-Bulk Stock - Venkara Podi,RM,OUTSIDE_INVENTORY_DEMAND,,,35466,Kg.
-Carton - NL 1 Santhigiri Printed 5 Ply,PM,CREATE_HISTORICAL_PM,Nos,,115399,Nos
-Cartons [Corrugated 450l 5 Ply],PM,CREATE_HISTORICAL_PM,Nos,,115400,Nos
-Hridayarenjini 30 G - Monocarton Metallic Finish,PM,CREATE_HISTORICAL_PM,Nos,,114103,Nos
-Kurunthotti - Pulverizer,RM,MAP_EXISTING,Kg,529,194823,Kg.
-LDPE Tube - Hridayarenjini Lepam 30 G (115 mm),PM,CREATE_HISTORICAL_PM,Nos,,114104,Nos
-Label - Bala Thailam 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,85933,Nos
-Label - Balasarvangam Mukkoottu (Sample) 10 ML,PM,CREATE_HISTORICAL_PM,Nos,,23124,Nos
-Label - Eladi Enna 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,85995,Nos
-Label - Karingali 1000 G,PM,CREATE_HISTORICAL_PM,Nos,,97778,Nos
-Label - Karkkidaka Kanji (Carry Bag Sticker) 1000 G,PM,CREATE_HISTORICAL_PM,Nos,,27107,Nos
-Label - Karkkidaka Kanji (Carry Bag Sticker) 500 G,PM,CREATE_HISTORICAL_PM,Nos,,6787,Nos
-Label - Kumkumadi Lepam 200 G,PM,CREATE_HISTORICAL_PM,Nos,,4027,Nos
-Label - Lakshadi Thailam 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,85996 3721,Nos
-Label - Mahamashadi Thailam (Enna) 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,86070,Nos
-Label - Manjishtadi Thailam 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,86093,Nos
-Label - Prabhanjanavimardanam Thailam 100 ML,PM,CREATE_HISTORICAL_PM,Nos,,3727,Nos
-Label - Prabhanjanavimardanam Thailam 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,85935 92111,Nos
-Label - Prasarani Kuzhambu 100 ML,PM,CREATE_HISTORICAL_PM,Nos,,3713,Nos
-Label - Prasarani Kuzhambu 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,86022,Nos
-Precious Woods (Srilakshmi Perfumers),RM,CREATE_EXCIPIENT_RM,Kg,,36855,Kg.
-RM - Bhavana Kadukkai,RM,OUTSIDE_INVENTORY_DEMAND,,,24976,Kg.
-RM - Chandraprabha Gulika,RM,OUTSIDE_INVENTORY_DEMAND,,,27091 27100,Nos
-RM - Kalyanaka Ghritham,RM,OUTSIDE_INVENTORY_DEMAND,,,112064,Kg.
-RM - Mahathikthaka Ghritham,RM,OUTSIDE_INVENTORY_DEMAND,,,11902,Kg.
-RM - Meninokki Choornam,RM,OUTSIDE_INVENTORY_DEMAND,,,11876 11878 11880 11882,Kg.
-RM - Panchagavya Ghritham,RM,OUTSIDE_INVENTORY_DEMAND,,,11884,Kg.
-RM - Thippili Rasayanam,RM,OUTSIDE_INVENTORY_DEMAND,,,91398,Kg.
-RM - Vazhaipoo Vatakam Podimarunnu,RM,OUTSIDE_INVENTORY_DEMAND,,,4860 190901,Kg.
-Sandal Fragrance FS (Srilakshmi Perfumers),RM,MAP_IDENTITY_HOLD_QUANTITY,L,852,36854,Kg.
-Uzhunnu Maavu,RM,CREATE_PURCHASED_DRIED_PLANT_RM,Kg,,9132,Kg.
-Wip Nirgundyadi Erandam,RM,OUTSIDE_INVENTORY_DEMAND,,,87495 87496,Kg.
+source_identity,domain,approved_disposition,canonical_uom,target_id,register_line_ids,source_uom,tally_master_evidence
+20 Kg LDPE Cover - Natural,PM,CREATE_HISTORICAL_PM,Kg,,125845,Kg.,stock-item-master-2025-2026.xlsx#53 (Foil / Film / Pouch)
+Aattinpaal with Velichenna,RM,CREATE_SEMIPROCESSED_RM,Kg,,9259,Kg.,stock-item-master-2026-2027.xlsx#133 (Raw Materials: Semi-Processed)
+Bulk Stock - Ananda Bhairava Mathirai,RM,OUTSIDE_INVENTORY_DEMAND,,,35923,Nos,stock-item-master-2026-2027.xlsx#422 (Siddha FG Bulk Stock)
+Bulk Stock - Murukkanvithai Mathirai,RM,OUTSIDE_INVENTORY_DEMAND,,,124172 92102 12261 11007,Nos,stock-item-master-2025-2026.xlsx#442 (Siddha FG Bulk Stock) | stock-item-master-2026-2027.xlsx#451 (Siddha FG Bulk Stock)
+Bulk Stock - Venkara Podi,RM,OUTSIDE_INVENTORY_DEMAND,,,35466,Kg.,stock-item-master-2026-2027.xlsx#483 (Siddha FG Bulk Stock)
+Carton - NL 1 Santhigiri Printed 5 Ply,PM,CREATE_HISTORICAL_PM,Nos,,115399,Nos,stock-item-master-2025-2026.xlsx#500 (Corrugated Carton Box)
+Cartons [Corrugated 450l 5 Ply],PM,CREATE_HISTORICAL_PM,Nos,,115400,Nos,stock-item-master-2025-2026.xlsx#502 (OUT OF USE)
+Hridayarenjini 30 G - Monocarton Metallic Finish,PM,CREATE_HISTORICAL_PM,Nos,,114103,Nos,stock-item-master-2025-2026.xlsx#898 (Monocarton - Lepam)
+Kurunthotti - Pulverizer,RM,MAP_EXISTING,Kg,529,194823,Kg.,stock-item-master-2026-2027.xlsx#1454 (Raw Materials: Semi-Processed)
+LDPE Tube - Hridayarenjini Lepam 30 G (115 mm),PM,CREATE_HISTORICAL_PM,Nos,,114104,Nos,stock-item-master-2025-2026.xlsx#2179 (LDPE Tube)
+Label - Bala Thailam 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,85933,Nos,stock-item-master-2025-2026.xlsx#1520 (Label - Enna / Thailam (Ayurveda))
+Label - Balasarvangam Mukkoottu (Sample) 10 ML,PM,CREATE_HISTORICAL_PM,Nos,,23124,Nos,stock-item-master-2026-2027.xlsx#1550 (Label - Enna / Thailam Internal (Ayurveda))
+Label - Eladi Enna 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,85995,Nos,stock-item-master-2025-2026.xlsx#1609 (Label - Enna / Thailam (Ayurveda))
+Label - Karingali 1000 G,PM,CREATE_HISTORICAL_PM,Nos,,97778,Nos,stock-item-master-2025-2026.xlsx#1696 (Label - RM Sales)
+Label - Karkkidaka Kanji (Carry Bag Sticker) 1000 G,PM,CREATE_HISTORICAL_PM,Nos,,27107,Nos,stock-item-master-2026-2027.xlsx#1742 (Label - FSSAI Products)
+Label - Karkkidaka Kanji (Carry Bag Sticker) 500 G,PM,CREATE_HISTORICAL_PM,Nos,,6787,Nos,stock-item-master-2026-2027.xlsx#1743 (Label - FSSAI Products)
+Label - Kumkumadi Lepam 200 G,PM,CREATE_HISTORICAL_PM,Nos,,4027,Nos,stock-item-master-2026-2027.xlsx#1817 (Label - Lepam & Others (Ayurveda))
+Label - Lakshadi Thailam 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,85996 3721,Nos,stock-item-master-2025-2026.xlsx#1789 (Label - Enna / Thailam (Ayurveda)) | stock-item-master-2026-2027.xlsx#1828 (Label - Enna / Thailam (Ayurveda))
+Label - Mahamashadi Thailam (Enna) 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,86070,Nos,stock-item-master-2025-2026.xlsx#1805 (Label - Enna / Thailam (Ayurveda))
+Label - Manjishtadi Thailam 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,86093,Nos,stock-item-master-2025-2026.xlsx#1832 (Label - Enna / Thailam (Ayurveda))
+Label - Prabhanjanavimardanam Thailam 100 ML,PM,CREATE_HISTORICAL_PM,Nos,,3727,Nos,stock-item-master-2026-2027.xlsx#2003 (Label - Enna / Thailam (Ayurveda))
+Label - Prabhanjanavimardanam Thailam 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,85935 92111,Nos,stock-item-master-2025-2026.xlsx#1965 (Label - Enna / Thailam (Ayurveda))
+Label - Prasarani Kuzhambu 100 ML,PM,CREATE_HISTORICAL_PM,Nos,,3713,Nos,stock-item-master-2026-2027.xlsx#2008 (Label - Enna / Thailam (Ayurveda))
+Label - Prasarani Kuzhambu 450 ML,PM,CREATE_HISTORICAL_PM,Nos,,86022,Nos,stock-item-master-2025-2026.xlsx#1971 (Label - Enna / Thailam (Ayurveda))
+Precious Woods (Srilakshmi Perfumers),RM,CREATE_EXCIPIENT_RM,Kg,,36855,Kg.,stock-item-master-2026-2027.xlsx#2922 (Excipients and Additives)
+RM - Bhavana Kadukkai,RM,OUTSIDE_INVENTORY_DEMAND,,,24976,Kg.,stock-item-master-2026-2027.xlsx#3144 (Raw Materials: Semi-Processed)
+RM - Chandraprabha Gulika,RM,OUTSIDE_INVENTORY_DEMAND,,,27091 27100,Nos,stock-item-master-2026-2027.xlsx#3155 (Dosage Forms - Ayurveda)
+RM - Kalyanaka Ghritham,RM,OUTSIDE_INVENTORY_DEMAND,,,112064,Kg.,stock-item-master-2025-2026.xlsx#3214 (Ghritham - Ayurveda)
+RM - Mahathikthaka Ghritham,RM,OUTSIDE_INVENTORY_DEMAND,,,11902,Kg.,stock-item-master-2026-2027.xlsx#3357 (Ghritham - Ayurveda)
+RM - Meninokki Choornam,RM,OUTSIDE_INVENTORY_DEMAND,,,11876 11878 11880 11882,Kg.,stock-item-master-2026-2027.xlsx#3384 (Powder Formulations - Ayurveda)
+RM - Panchagavya Ghritham,RM,OUTSIDE_INVENTORY_DEMAND,,,11884,Kg.,stock-item-master-2026-2027.xlsx#3438 (Ghritham - Ayurveda)
+RM - Thippili Rasayanam,RM,OUTSIDE_INVENTORY_DEMAND,,,91398,Kg.,stock-item-master-2025-2026.xlsx#3515 (Lehyam - Siddha)
+RM - Vazhaipoo Vatakam Podimarunnu,RM,OUTSIDE_INVENTORY_DEMAND,,,4860 190901,Kg.,stock-item-master-2026-2027.xlsx#3625 (Other Items - RM)
+Sandal Fragrance FS (Srilakshmi Perfumers),RM,MAP_IDENTITY_HOLD_QUANTITY,L,852,36854,Kg.,stock-item-master-2026-2027.xlsx#3676 (Excipients and Additives)
+Uzhunnu Maavu,RM,CREATE_PURCHASED_DRIED_PLANT_RM,Kg,,9132,Kg.,stock-item-master-2026-2027.xlsx#4043 (Grocery Items)
+Wip Nirgundyadi Erandam,RM,OUTSIDE_INVENTORY_DEMAND,,,87495 87496,Kg.,stock-item-master-2025-2026.xlsx#4502 (WIP - FG)

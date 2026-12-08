@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 from decimal import Decimal
+from datetime import datetime
 import hashlib
 from io import BytesIO
 import json
@@ -45,6 +46,48 @@ def read_summary(path):
     }
 
 
+def attach_master(report, path):
+    """Bind explicit FY opening and base UOM by exact, unique source name."""
+    raw = path.read_bytes()
+    book = load_workbook(BytesIO(raw), read_only=True, data_only=True)
+    try:
+        sheet = book.active
+        rows = list(sheet.values)
+    finally:
+        book.close()
+    if (rows[0][0] != report["organization"] or tuple(rows[6][:5]) !=
+            ("Sl. No.", "Name of Item", "Under", "Units", "Opening Qty")):
+        raise ValueError(f"Unexpected stock master layout or organization in {path}")
+    start, cutoff = [datetime.strptime(d, "%d-%b-%y").date()
+                     for d in rows[5][0].split(" to ")]
+    expected_years = f"{start.year}-{start.year + 1}"
+    summary_cutoff = datetime.strptime(report["displayed_period"].split(" to ")[1],
+                                      "%d-%b-%y").date()
+    if (report["company"] != f"SASV {expected_years}" or (start.month, start.day) != (4, 1)
+            or cutoff != summary_cutoff):
+        raise ValueError(f"Stock master fiscal period or cutoff differs in {path}")
+    items = {}
+    for row_number, row in enumerate(rows[7:], 8):
+        serial, name, group, unit, opening = row[:5]
+        if serial != row_number - 7 or not name or not unit or name in items:
+            raise ValueError(f"Invalid or repeated stock master identity in {path}:{row_number}")
+        items[name] = row_number, group, unit, opening
+    counts = Counter(record["name"] for record in report["records"])
+    for record in report["records"]:
+        name = record["name"]
+        if name not in items or counts[name] != 1:
+            record["master_status"] = "MISSING_OR_AMBIGUOUS_NAME"
+            continue
+        row_number, group, unit, opening = items[name]
+        record.update(master_row=row_number, source_group=group, base_uom=unit,
+                      master_opening=opening, master_status=(
+                          "OPENING_MATCH" if record["opening"] == opening else "OPENING_MISMATCH"))
+    report["master"] = {"file": path.name, "sha256": hashlib.sha256(raw).hexdigest(),
+                        "sheet": sheet.title, "opening_as_of": start.isoformat(),
+                        "cutoff": cutoff.isoformat(), "record_count": len(items),
+                        "master_only_names": sorted(items.keys() - counts.keys())}
+
+
 def compare_boundaries(previous, following):
     if previous["organization"] != following["organization"]:
         raise ValueError("Organization changed across the boundary")
@@ -60,6 +103,8 @@ def compare_boundaries(previous, following):
             status = "only_in_following_export"
         elif new is None:
             status = "only_in_previous_export"
+        elif old["base_uom"] and new["base_uom"] and old["base_uom"] != new["base_uom"]:
+            status = "base_uom_changed"
         elif old["closing"] is None and new["opening"] is None:
             status = "both_blank"
         elif (old["closing"] or 0) == (new["opening"] or 0):
@@ -72,14 +117,22 @@ def compare_boundaries(previous, following):
             "following_row": new["row"] if new else None,
             "closing": old["closing"] if old else None,
             "opening": new["opening"] if new else None,
+            "previous_uom": old["base_uom"] if old else None,
+            "following_uom": new["base_uom"] if new else None,
         }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path, nargs="+", help="Stock summaries in fiscal order")
+    parser.add_argument("--masters", type=Path, nargs="+", help="Corresponding FY masters in report order")
     args = parser.parse_args()
     reports = [read_summary(path) for path in args.reports]
+    if args.masters:
+        if len(args.masters) != len(reports):
+            parser.error("Supply one stock item master per report")
+        for report, master in zip(reports, args.masters):
+            attach_master(report, master)
     boundaries = [
         {"previous": previous["company"], "following": following["company"],
          "items": list(compare_boundaries(previous, following))}

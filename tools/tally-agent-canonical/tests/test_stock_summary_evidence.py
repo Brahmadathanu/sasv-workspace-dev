@@ -33,3 +33,27 @@ def test_preserves_blank_base_units_and_reports_quantity_exceptions(tmp_path):
                                        {**second, "opening": 4.5}]}
     statuses = {item["name"]: item["status"] for item in compare_boundaries(report, following)}
     assert statuses == {"Carton": "exact_quantity_match", "Second material": "quantity_difference"}
+
+
+def test_master_binds_same_fiscal_opening_without_filling_missing_names(tmp_path):
+    from scripts.stock_summary_evidence import attach_master
+
+    path = tmp_path / "master.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet["A1"] = "SASV"
+    sheet["A6"] = "1-Apr-25 to 31-Mar-26"
+    for column, value in enumerate(("Sl. No.", "Name of Item", "Under", "Units", "Opening Qty"), 1):
+        sheet.cell(7, column, value)
+    sheet.append([1, "Carton", "PM", "Nos", 7])
+    book.save(path)
+    report = {"organization": "SASV", "company": "SASV 2025-2026",
+              "displayed_period": "1-Apr-24 to 31-Mar-26",
+              "records": [{"name": "Carton", "opening": 7}, {"name": "Similar Carton", "opening": 7}]}
+
+    attach_master(report, path)
+
+    matched, unresolved = report["records"]
+    assert (matched["base_uom"], matched["master_row"], matched["master_status"]) == ("Nos", 8, "OPENING_MATCH")
+    assert unresolved["master_status"] == "MISSING_OR_AMBIGUOUS_NAME"
+    assert report["master"]["opening_as_of"] == "2025-04-01"
