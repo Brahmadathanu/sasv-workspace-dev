@@ -1,0 +1,152 @@
+[
+ {
+  "file": "1-materials-stock-desktop.png",
+  "caption": "Materials: Stock (desktop 1280px)",
+  "width": 1280
+ },
+ {
+  "file": "1-materials-stock-tablet.png",
+  "caption": "Materials: Stock (tablet 820px)",
+  "width": 820
+ },
+ {
+  "file": "1-materials-stock-phone.png",
+  "caption": "Materials: Stock (phone 390px)",
+  "width": 390
+ },
+ {
+  "file": "2-materials-analysis-desktop.png",
+  "caption": "Materials: Analysis (desktop 1280px)",
+  "width": 1280
+ },
+ {
+  "file": "2-materials-analysis-tablet.png",
+  "caption": "Materials: Analysis (tablet 820px)",
+  "width": 820
+ },
+ {
+  "file": "2-materials-analysis-phone.png",
+  "caption": "Materials: Analysis (phone 390px)",
+  "width": 390
+ },
+ {
+  "file": "3-materials-exceptions-desktop.png",
+  "caption": "Materials: Exceptions (desktop 1280px)",
+  "width": 1280
+ },
+ {
+  "file": "3-materials-exceptions-tablet.png",
+  "caption": "Materials: Exceptions (tablet 820px)",
+  "width": 820
+ },
+ {
+  "file": "3-materials-exceptions-phone.png",
+  "caption": "Materials: Exceptions (phone 390px)",
+  "width": 390
+ },
+ {
+  "file": "4-fg-stock-desktop.png",
+  "caption": "Finished Goods: Stock (desktop 1280px)",
+  "width": 1280
+ },
+ {
+  "file": "4-fg-stock-tablet.png",
+  "caption": "Finished Goods: Stock (tablet 820px)",
+  "width": 820
+ },
+ {
+  "file": "4-fg-stock-phone.png",
+  "caption": "Finished Goods: Stock (phone 390px)",
+  "width": 390
+ },
+ {
+  "file": "5-fg-coverage-desktop.png",
+  "caption": "Finished Goods: Coverage (desktop 1280px)",
+  "width": 1280
+ },
+ {
+  "file": "5-fg-coverage-tablet.png",
+  "caption": "Finished Goods: Coverage (tablet 820px)",
+  "width": 820
+ },
+ {
+  "file": "5-fg-coverage-phone.png",
+  "caption": "Finished Goods: Coverage (phone 390px)",
+  "width": 390
+ },
+ {
+  "file": "6-fg-distribution-desktop.png",
+  "caption": "Finished Goods: Distribution (desktop 1280px)",
+  "width": 1280
+ },
+ {
+  "file": "6-fg-distribution-tablet.png",
+  "caption": "Finished Goods: Distribution (tablet 820px)",
+  "width": 820
+ },
+ {
+  "file": "6-fg-distribution-phone.png",
+  "caption": "Finished Goods: Distribution (phone 390px)",
+  "width": 390
+ },
+ {
+  "file": "7-materials-filter-drawer-desktop.png",
+  "caption": "Materials: filter drawer with Reset and Done (desktop)",
+  "width": 1280
+ },
+ {
+  "file": "8-fg-filter-drawer-desktop.png",
+  "caption": "Finished Goods: filter drawer (desktop)",
+  "width": 1280
+ },
+ {
+  "file": "9-materials-detail-desktop.png",
+  "caption": "Materials: item dialog (desktop)",
+  "width": 1280
+ },
+ {
+  "file": "10-fg-detail-desktop.png",
+  "caption": "Finished Goods: SKU dialog with stock by location (desktop)",
+  "width": 1280
+ },
+ {
+  "file": "7-materials-filter-drawer-phone.png",
+  "caption": "Materials: filter drawer with Reset and Done (phone)",
+  "width": 390
+ },
+ {
+  "file": "8-fg-filter-drawer-phone.png",
+  "caption": "Finished Goods: filter drawer (phone)",
+  "width": 390
+ },
+ {
+  "file": "9-materials-detail-phone.png",
+  "caption": "Materials: item dialog (phone)",
+  "width": 390
+ },
+ {
+  "file": "10-fg-detail-phone.png",
+  "caption": "Finished Goods: SKU dialog with stock by location (phone)",
+  "width": 390
+ },
+ {
+  "file": "11-fg-incomplete-stock-distribution-desktop.png",
+  "caption": "Finished Goods: Distribution with stock unavailable for some cells (hatched), never zero",
+  "width": 1280
+ },
+ {
+  "file": "12-fg-reconciliation-unclassified-tablet.png",
+  "caption": "Finished Goods: Coverage reconciliation with unclassified stock present",
+  "width": 820
+ },
+ {
+  "file": "13-fg-incomplete-reconciliation-desktop.png",
+  "caption": "Finished Goods: reconciliation not calculated when evidence is incomplete",
+  "width": 1280
+ },
+ {
+  "file": "14-materials-installed-contract-desktop.png",
+  "caption": "Materials: Stock with the installed contract states what needs the server extension",
+  "width": 1280
+ }
+]

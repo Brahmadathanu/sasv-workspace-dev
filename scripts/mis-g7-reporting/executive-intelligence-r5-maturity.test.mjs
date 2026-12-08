@@ -37,7 +37,7 @@ test("static: no paginator remnants, one pagination-free list path, cache keys a
   const html = read("public/shared/executive-mis-dashboard.html"), js = read("public/shared/js/executive-mis-dashboard.js");
   assert.doesNotMatch(js, /Previous page|Next page|data-sales-page|goListPage|listPaginationHtml|renderListPagination|pagerHtml|PrevPage|NextPage|Showing \$\{(?!formatIntegerIN\(cs\.series\.length\))/); // the History comparison-chart note ("Showing n of m loaded groups") is not a list pager
   assert.doesNotMatch(js, /Page \$\{formatIntegerIN\(page\)\}/);
-  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-stock-2/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=20/);
+  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-matfg-1/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=20/);
   const css = html.slice(html.indexOf("EI-R5 maturity"));
   assert.ok(css.length > 2500); assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
 });
@@ -126,11 +126,11 @@ test("record cards (phone): compact cards replace tables for every record list; 
     if (w === 390) {
       const btn = page.locator(`${wrap} .ei-rc-btn`).first(); const label = await btn.getAttribute("aria-label"); assert.match(label, new RegExp(title));
       await btn.focus(); await page.keyboard.press("Enter"); await page.waitForSelector("#eiRecOverlay:not([hidden])");
-      const modal = await page.$eval("#eiRecOverlay", (o) => ({ role: o.querySelector("[role=dialog]").getAttribute("aria-modal"), title: o.querySelector("#eiRecTitle").textContent, rows: o.querySelectorAll(".ei-rec-row").length, full: getComputedStyle(o.querySelector(".ei-rec-dialog")).height === `${innerHeight}px`, focus: document.activeElement.hasAttribute("data-rec-close") }));
+      const modal = await page.$eval("#eiRecOverlay", (o) => ({ role: o.querySelector("[role=dialog]").getAttribute("aria-modal"), title: o.querySelector("#eiRecTitle").textContent, rows: o.querySelectorAll(".ei-rec-row, .xs-dstat").length, full: getComputedStyle(o.querySelector(".ei-rec-dialog")).height === `${innerHeight}px`, focus: document.activeElement.hasAttribute("data-rec-close") }));
       assert.equal(modal.role, "true"); assert.ok(modal.rows >= 3 && modal.full && modal.focus, JSON.stringify(modal));
-      const labels = await page.$$eval("#eiRecOverlay dt", (d) => d.map((x) => x.textContent)); const headers = await page.evaluate(() => null); void headers;
+      const labels = await page.$$eval("#eiRecOverlay dt", (d) => d.map((x) => x.textContent)); const stats = await page.$$eval("#eiRecOverlay .xs-dstat", (d) => d.length); const headers = await page.evaluate(() => null); void headers;
       await page.keyboard.press("Escape"); await page.waitForSelector("#eiRecOverlay", { state: "hidden" });
-      assert.equal(await page.evaluate(() => document.activeElement.classList.contains("ei-rc-btn")), true, "focus returns to the card"); assert.ok(labels.length >= 3);
+      assert.equal(await page.evaluate(() => document.activeElement.classList.contains("ei-rc-btn")), true, "focus returns to the card"); assert.ok(labels.length + stats >= 3);
     }
     await context.close();
   }

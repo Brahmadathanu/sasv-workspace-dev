@@ -364,7 +364,7 @@ test("Materials Inventory (R1 canonical, R8 layout): official labels, exact figu
   const tiles = await page.$$eval("#inventoryScopeNote .ei-metric", (m) => m.map((x) => [x.querySelector(".ei-metric-label").textContent.trim(), x.querySelector(".ei-metric-value").textContent.trim(), x.querySelector(".ei-metric-sub")?.textContent.trim()]));
   assert.deepEqual(tiles, [["Stock value", "₹4,03,52,624.34", "1,773 of 1,773 items valued"], ["Items", "1,773", "329 with zero quantity"], ["Needs review", "0", "Nothing flagged"], ["Largest category", "Raw Material", "₹3,12,48,056.95 · 77.4% of known value"]]);
   assert.deepEqual(await page.$$eval("#inventoryModes [role=tab]", (t) => t.map((x) => x.textContent.trim())), ["Stock", "Analysis", "Exceptions"]);
-  assert.match(await text(page, "#inventoryScopeNote"), /Current stock position/); assert.match(await text(page, "#inventoryScopeNote"), /Whole business/);
+  assert.match(await text(page, "#inventoryScopeNote"), /Report date\s*Current/); assert.match(decodeURIComponent(await page.getAttribute("#inventoryScopeNote .xs-asof-pill .kpi-info-btn", "data-kpi-info")), /Whole business/);
   assert.doesNotMatch(await text(page, "#inventoryScopeNote"), /Inventory note|Consumables|Fuel/, "the old long scope note and legacy split are gone");
   assert.deepEqual(await page.$$eval('input[name="inventoryFilter"]', (r) => r.map((x) => [x.value, x.parentElement.textContent.trim(), x.disabled])), [["all", "All materials", false], ["RM", "Raw Material", false], ["PM", "Packing Material", false], ["IND", "Indirect Materials & Utilities", false]]);
   await page.click("#inventoryFilterBtn"); await page.check('input[name="inventoryFilter"][value="IND"]');
@@ -435,9 +435,8 @@ test("Finished Goods: current stock vs period flows kept apart; zero stock separ
   const t = await page.$$eval("#fgScopeNote .ei-metric", (m) => m.map((x) => [x.querySelector(".ei-metric-label").textContent.trim(), x.querySelector(".ei-metric-value").textContent.trim()]));
   assert.deepEqual(t, [["SKUs", "622"], ["Stock value", "₹100.00"], ["Zero stock", "54"], ["Below 1 month cover", "104"]]);
   assert.deepEqual(await page.$$eval("#fgModes [role=tab]", (x) => x.map((e) => e.textContent.trim())), ["Stock", "Coverage", "Distribution"]);
-  assert.match(await text(page, "#fgScopeNote"), /Current stock position/); assert.match(await text(page, "#fgScopeNote"), /Period transfers into finished goods are on the Production Performance lens/);
-  await page.click('#fgScopeNote [data-lens-link="production"]'); await page.waitForSelector(".pv-kpi");
-  assert.equal(await page.getAttribute('[data-tab="production"]', "aria-selected"), "true");
+  assert.match(await text(page, "#fgScopeNote"), /Report date\s*Current/); assert.match(decodeURIComponent(await page.getAttribute("#fgScopeNote .xs-asof-pill .kpi-info-btn", "data-kpi-info")), /Period transfers into finished goods are reported in Production Performance/);
+  assert.equal(await page.locator('#fgScopeNote [data-lens-link="production"]').count(), 0, "the transfers statement is an info note, not a navigation link, after the owner-accepted R8 refinement");
   await page.context().close();
 });
 
