@@ -222,3 +222,7 @@ The owner confirmed the production Explorer PWA after PR #582 (`b2144abd`). Rece
 ### 8 December 2026 — Stock summary and Fire Wood evidence
 
 [Receipt 29](29_FINAL_RECONCILIATION_EXECUTION_RECEIPT.md) records the 36 owner decisions, 14,145 balanced stock item rows and all eight source fingerprints. The three master reports supply 14,134 exact item-opening/UOM joins, and the scoped day register establishes Warehouse No.2 for the 19 Fire Wood Journal inwards. The draft contains a workbook normalizer, source digest diagnostic and isolated book-stock/MOS gate. The four open milestones remain open. The live rate counts remain 1,396 / 74 / 72, and C2 publication and Approval D remain pending.
+
+### Production reconciliation execution
+
+[Receipt 30](30_PRODUCTION_RECONCILIATION_EXECUTION_RECEIPT.md) records the applied 36 material decisions, 139 audited movement derivations, 14,145 ingested opening rows and the isolated S4/S5/JIT/CCF writer fixtures. Qualified rates on the pre-existing cohort are 2,542 / 2,525 / 2,477. Formal progress remains 10/14 pending the linked milestone closure criteria. Journal source replay, same-cutoff verification, seven-day acceptance and C2 publication remain open.
