@@ -57,7 +57,18 @@ INSERT INTO public.tally_fg_transfer_voucher_lines VALUES
  ('2026-11-10','2026-11-05',600,false,true),('2026-11-15','2026-11-05',1000,false,false);
 INSERT INTO public.v_batch_canonical_in_process_keyed(product_id,product_name,batch_number,bmr_id,primary_state,
   base_uom_code,fg_bulk_on_hand_base_qty,bottled_on_hand_units)
-VALUES (1,'First','NEW',1,'MIXED','Kg',10,15),(2,'Second','DIRECT',2,'WIP','L',NULL,NULL);
+VALUES (1,'First','NEW',NULL,'MIXED','Kg',10,15),(2,'Second','DIRECT',NULL,'WIP','L',NULL,NULL),
+  (1,'First','OLD',NULL,'TRANSFERRED_ONLY','Kg',0,0),
+  (1,'First','ZZ-SHARED',NULL,'FG_BULK','Kg',2,0),
+  (2,'Second','ZZ-SHARED',NULL,'BOTTLED','L',0,9),
+  (1,'First','ZZ-COLLISION',7,'FG_BULK','Kg',3,0),
+  (1,'First','ZZ-FOREIGN',9,'WIP','Kg',NULL,NULL);
+INSERT INTO public.bmr_details VALUES
+  (5,1,'ZZ-SHARED',60,'Kg','ACTIVE'),(6,2,'ZZ-SHARED',70,'L','ACTIVE'),
+  (7,1,'ZZ-COLLISION',90,'Kg','ACTIVE'),(8,1,'ZZ-RENUMBERED',95,'Kg','ACTIVE'),
+  (9,2,'ZZ-FOREIGN',40,'L','ACTIVE');
+INSERT INTO public.bmr_administrative_corrections VALUES
+  (3,1,8,8,'ZZ-COLLISION','ZZ-RENUMBERED',95,'CORRECT_BMR_NUMBER','COMPLETED','2026-11-05');
 INSERT INTO public.bottled_stock_on_hand VALUES (101,'NEW',15);
 INSERT INTO costing.sku_prime_cost_snapshot VALUES (3,101,1,100,'g','READY',6);
 INSERT INTO public.v_rm_pm_issues_clean VALUES
@@ -107,9 +118,34 @@ BEGIN
   m := public.ei_production_performance('pipeline',p_product_id=>1);
   PERFORM pg_temp.check_test((m#>>'{rows,0,packed_stock_reference,value}')::numeric=90,'packed stock uses SKU prime reference');
   PERFORM pg_temp.check_test(m#>>'{rows,0,primary_state}'='MIXED','mixed retained');
+  PERFORM pg_temp.check_test((m#>>'{rows,0,bmr_id}')::bigint=1
+    AND (m#>>'{rows,0,corrected_batch_size}')::numeric=80
+    AND m#>>'{rows,0,bmr_uom}'='Kg','NULL source ID recovers current corrected register size');
   PERFORM pg_temp.check_test(m#>>'{rows,0,material_issue_reference,RM,status}'='PARTIAL','qualified issue subtotal');
   PERFORM pg_temp.check_test((m#>>'{rows,0,material_issue_reference,RM,value}')::numeric=15,'physical issues screened by UOM/product');
   PERFORM pg_temp.check_test(m#>>'{rows,0,material_issue_reference,PM,status}'='UNAVAILABLE','approximate PM withheld');
+  full_page := public.ei_production_performance('pipeline',p_export=>true);
+  first_page := public.ei_production_performance('pipeline',p_limit=>2);
+  next_page := public.ei_production_performance('pipeline',p_limit=>5,p_offset=>2);
+  PERFORM pg_temp.check_test(full_page->'rows'=(first_page->'rows')||(next_page->'rows')
+    AND (first_page->>'total_rows')::int=7 AND (next_page->>'total_rows')::int=7,'pipeline page and export parity');
+  PERFORM pg_temp.check_test((SELECT count(*)=7 AND count(DISTINCT x->>'row_key')=7
+    FROM jsonb_array_elements(full_page->'rows') x),'identity resolution preserves unique pipeline rows');
+  PERFORM pg_temp.check_test((SELECT count(*)=2 AND bool_and(
+    (x->>'product_id'='1' AND x->>'bmr_id' IS NOT DISTINCT FROM '5') OR (x->>'product_id'='2' AND x->>'bmr_id' IS NOT DISTINCT FROM '6'))
+    FROM jsonb_array_elements(full_page->'rows') x WHERE x->>'batch_number'='ZZ-SHARED'),
+    'shared batch numbers resolve within product');
+  PERFORM pg_temp.check_test((SELECT count(*)=2 AND bool_and(x->>'bmr_id' IS NULL
+    AND x->>'corrected_batch_size' IS NULL AND x#>>'{material_issue_reference,RM,status}'='UNAVAILABLE')
+    FROM jsonb_array_elements(full_page->'rows') x WHERE x->>'batch_number' IN ('ZZ-COLLISION','ZZ-FOREIGN')),
+    'governed alias collision and wrong-product ID are withheld');
+  PERFORM pg_temp.check_test(EXISTS (SELECT FROM jsonb_array_elements(full_page->'rows') x
+    WHERE x->>'batch_number'='OLD' AND x->>'bmr_id'='1'
+    AND x#>>'{material_issue_reference,RM,qualified_count}'='1'
+    AND (x#>>'{material_issue_reference,RM,value}')::numeric=15),'governed rename carries issue evidence');
+  PERFORM pg_temp.check_test((SELECT sum((x->>'fg_bulk_on_hand_base_qty')::numeric)=15
+    AND sum((x->>'bottled_on_hand_units')::numeric)=24 FROM jsonb_array_elements(full_page->'rows') x),
+    'pipeline quantity reconciliation after identity resolution');
   m := public.ei_production_performance('exceptions','2026-11-01','2026-11-10');
   PERFORM pg_temp.check_test(EXISTS (SELECT FROM jsonb_array_elements(m->'rows') x WHERE x->>'evidence_state'='MISSING_SKU_EVENT'),'missing event');
   PERFORM pg_temp.check_test(EXISTS (SELECT FROM jsonb_array_elements(m->'rows') x WHERE x->>'manufacturing_coverage'='BULK_RECEIPT_UNVERIFIED'),'direct fill coverage');
@@ -126,6 +162,8 @@ BEGIN
   BEGIN PERFORM public.ei_production_performance('summary'); RAISE EXCEPTION 'Expected production denial';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN PERFORM * FROM app_private.ei_production_receipts(current_date); RAISE EXCEPTION 'Expected private access denial';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM * FROM app_private.ei_production_bmr_identity; RAISE EXCEPTION 'Expected identity view denial';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN PERFORM * FROM public.fg_bulk_stock_ledger; RAISE EXCEPTION 'Expected direct source denial';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;

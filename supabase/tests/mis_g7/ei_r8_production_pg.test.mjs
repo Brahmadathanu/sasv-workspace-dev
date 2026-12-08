@@ -37,6 +37,7 @@ test('R8 production and alerts migration, role/measurement regression and exact 
     sql('BEGIN;\n' + read('rollbackAlerts') + read('rollbackValue') + read('rollbackNew') + '\nCOMMIT;');
     assert.equal(sql(fingerprints), before);
     assert.equal(sql("SELECT to_regprocedure('public.ei_production_performance(text,date,date,bigint,integer,integer,boolean)') IS NULL;"), 't');
+    assert.equal(sql("SELECT to_regclass('app_private.ei_production_bmr_identity') IS NULL;"), 't');
   } finally {
     pg.stop();
   }

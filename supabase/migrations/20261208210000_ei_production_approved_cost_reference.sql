@@ -104,6 +104,29 @@ AS $$
   SELECT rate.product_id::bigint, rate.base_uom::text, rate.per_base FROM rate
 $$;
 
+-- Current register keys and completed same-BMR renames share one identity rule.
+-- Keep collisions visible to consumers so they can withhold ambiguous identities.
+CREATE VIEW app_private.ei_production_bmr_identity WITH (security_invoker=true) AS
+WITH identities AS (
+    SELECT b.product_id, b.bn, b.id
+    FROM public.bmr_details b
+    UNION
+    SELECT c.product_id, c.old_bn, c.old_bmr_id
+    FROM public.bmr_administrative_corrections c
+    WHERE c.status = 'COMPLETED' AND c.operation_type = 'CORRECT_BMR_NUMBER'
+      AND c.old_bmr_id = c.new_bmr_id
+    UNION
+    SELECT c.product_id, c.new_bn, c.new_bmr_id
+    FROM public.bmr_administrative_corrections c
+    WHERE c.status = 'COMPLETED' AND c.operation_type = 'CORRECT_BMR_NUMBER'
+      AND c.old_bmr_id = c.new_bmr_id
+  )
+SELECT i.product_id, i.bn, min(i.id) AS bmr_id, count(*) AS matches
+FROM identities i
+GROUP BY i.product_id,i.bn;
+
+REVOKE ALL ON app_private.ei_production_bmr_identity FROM PUBLIC,anon,authenticated;
+
 CREATE FUNCTION app_private.ei_production_receipts(p_cutoff date)
 RETURNS TABLE(row_key text, product_id bigint, batch_number text, source_id bigint,
               uom text, receipt_date date, evidence_date date, net_qty numeric,
@@ -138,22 +161,6 @@ AS $$
   ), keys AS (
     SELECT r.*, count(*) OVER (PARTITION BY r.lineage_key) AS keys_per_source
     FROM receipt r
-  ), identities AS (
-    SELECT b.product_id, b.bn, b.id
-    FROM public.bmr_details b
-    UNION
-    SELECT c.product_id, c.old_bn, c.old_bmr_id
-    FROM public.bmr_administrative_corrections c
-    WHERE c.status = 'COMPLETED' AND c.operation_type = 'CORRECT_BMR_NUMBER'
-      AND c.old_bmr_id = c.new_bmr_id
-    UNION
-    SELECT c.product_id, c.new_bn, c.new_bmr_id
-    FROM public.bmr_administrative_corrections c
-    WHERE c.status = 'COMPLETED' AND c.operation_type = 'CORRECT_BMR_NUMBER'
-      AND c.old_bmr_id = c.new_bmr_id
-  ), unique_identity AS (
-    SELECT i.product_id, i.bn, min(i.id) AS bmr_id, count(*) AS matches
-    FROM identities i GROUP BY 1,2
   )
   SELECT jsonb_build_array(r.lineage_key,r.product_id,r.batch_number,r.uom)::text,
     r.product_id::bigint, r.batch_number, r.source_id::bigint, r.uom,
@@ -168,7 +175,7 @@ AS $$
          WHEN b.uom IS DISTINCT FROM r.uom OR r.uom IS NULL THEN 'UOM_MISMATCH'
          ELSE 'RECORDED' END
   FROM keys r
-  LEFT JOIN unique_identity i ON i.product_id = r.product_id AND i.bn = r.batch_number
+  LEFT JOIN app_private.ei_production_bmr_identity i ON i.product_id = r.product_id AND i.bn = r.batch_number
   LEFT JOIN public.bmr_details b ON b.id = i.bmr_id AND i.matches = 1
 $$;
 
@@ -493,8 +500,11 @@ BEGIN
       END AS manufacturing_coverage
     FROM sku_observations s
   ), pipeline_scope AS MATERIALIZED (
-    SELECT b.*, 'pipeline:'||jsonb_build_array(b.product_id,b.batch_number)::text AS pipeline_key
+    SELECT b.*, identity.bmr_id AS resolved_bmr_id,
+      'pipeline:'||jsonb_build_array(b.product_id,b.batch_number)::text AS pipeline_key
     FROM public.v_batch_canonical_in_process_keyed b
+    LEFT JOIN app_private.ei_production_bmr_identity identity
+      ON identity.product_id=b.product_id AND identity.bn=b.batch_number AND identity.matches=1
     WHERE p_mode='pipeline' AND (p_product_id IS NULL OR b.product_id=p_product_id)
   ), pipeline_page AS MATERIALIZED (
     SELECT b.* FROM pipeline_scope b ORDER BY b.pipeline_key COLLATE "C"
@@ -503,7 +513,7 @@ BEGIN
       WHEN (SELECT count(*) FROM pipeline_scope)<=20000 THEN NULL ELSE 0 END
   ), issue_values AS MATERIALIZED (
     SELECT issue.* FROM app_private.ei_production_issue_values(
-      cutoff,cost_run,ARRAY(SELECT DISTINCT b.bmr_id::bigint FROM pipeline_page b WHERE b.bmr_id IS NOT NULL)
+      cutoff,cost_run,ARRAY(SELECT DISTINCT b.resolved_bmr_id::bigint FROM pipeline_page b WHERE b.resolved_bmr_id IS NOT NULL)
     ) issue WHERE p_mode='pipeline'
   ), packed_stock AS (
     SELECT s.product_id,b.batch_number,count(*) AS observed_lines,
@@ -522,7 +532,7 @@ BEGIN
     WHERE p_mode='pipeline' AND b.on_hand>0 AND (p_product_id IS NULL OR s.product_id=p_product_id)
     GROUP BY 1,2
   ), pipeline AS (
-    SELECT b.pipeline_key,b.product_id,b.product_name,b.batch_number,b.bmr_id,b.primary_state,b.state_sources,
+    SELECT b.pipeline_key,b.product_id,b.product_name,b.batch_number,r.id::bigint AS bmr_id,b.primary_state,b.state_sources,
       b.base_uom_code,b.fg_bulk_on_hand_base_qty,b.bottled_on_hand_units,b.bottled_on_hand_base_qty,
       b.wip_started_on,b.wip_due_date,b.last_fg_bulk_updated,b.last_transfer_date,
       r.batch_size AS corrected_batch_size,r.uom AS bmr_uom,
@@ -540,7 +550,7 @@ BEGIN
       CASE WHEN b.base_uom_code=rate.base_uom AND rate.per_base IS NOT NULL THEN b.fg_bulk_on_hand_base_qty*rate.per_base END
         AS remaining_bulk_reference_value
     FROM pipeline_page b
-    LEFT JOIN public.bmr_details r ON r.id=b.bmr_id AND r.product_id=b.product_id
+    LEFT JOIN public.bmr_details r ON r.id=b.resolved_bmr_id AND r.product_id=b.product_id
     LEFT JOIN app_private.ei_production_bulk_rate(cost_run) rate ON rate.product_id=b.product_id
     LEFT JOIN issue_values issue ON issue.bmr_id=r.id
     LEFT JOIN packed_stock packed ON packed.product_id=b.product_id AND packed.batch_number=b.batch_number

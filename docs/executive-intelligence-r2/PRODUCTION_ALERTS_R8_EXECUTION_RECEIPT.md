@@ -2,6 +2,14 @@
 
 PR [#584](https://github.com/Brahmadathanu/sasv-workspace-dev/pull/584), branch `chatgpt/ei-r8-production-alerts-server`. Checkpoint `cf928f7c127c55a263ddf23fe41da9e0565c4e66`; merge base and fetched `main` at preparation `4ac52b54`. The replaced SQL prototype is preserved in checkpoint history. All R8 server changes are consolidated into the existing unapplied migration `20261208210000`.
 
+## Pipeline BMR correction
+
+Independent live verification on `9d43edf044573cc356f2d2f97313e5b42d5b4d68` identified 2,067 recoverable missing upstream BMR IDs (101 WIP, 54 bulk, 8 bottled, 6 mixed and 1,898 transferred-only). The EI Pipeline now resolves by the exact product and batch pair using the register and completed same-BMR renames. It withholds missing or ambiguous identities. Batch size, UOM and RM/PM issue evidence use the resolved identity for both pages and exports. The upstream operational pipeline and its quantity measures are unchanged.
+
+Regression fixtures cover null upstream IDs, a completed rename, an alias collision, shared batch numbers across products, a wrong-product upstream ID, issue valuation, quantity parity and identical page/export results. The new private identity view is denied to authenticated users and removed by rollback.
+
+Independent production preflight confirmed both rollback preimage fingerprints below and verified that version `20261208210000` remains unapplied after `20261208111917`. Prior live timings below describe the baseline before this correction. The corrected head remains subject to exact-blob approval and authenticated activation checks.
+
 ## Verification
 
 - Isolated PG17.12 EI baseline and R8 suite passed 46 tests. The targeted production harness installs the migration, exercises positive and negative access and reporting cases, runs rollback, and checks that the original function definitions match the live fingerprints.
@@ -22,8 +30,8 @@ Production schema and registry were read only. Latest observed registered versio
 ### Exact SQL SHA-256 values
 
 ```text
-bcefc3abd5eb392cd421ffa7ddc8a6cde456df85356a6aecfc27fe3c6f6475be  supabase/migrations/20261208210000_ei_production_approved_cost_reference.sql
-4f0d7a8a912083807b081e2e219144fee20c143d606fadb57c4d892b48328cfa  supabase/rollback-evidence/ei-r8-production/drop_production_contracts.sql
+8f3a945045d77f3e397e2f9824073349775af6cbae7ce9249c9af00beeb42585  supabase/migrations/20261208210000_ei_production_approved_cost_reference.sql
+b4f5c4ae0f1896d8b400455c876fded2eb2018dcd5e7393cd05fb2e801e00207  supabase/rollback-evidence/ei-r8-production/drop_production_contracts.sql
 f2f392afea208870690d2a1d40b23e7288f02b646026834474cc06b5fa28c2b0  supabase/rollback-evidence/ei-r8-production/restore_management_alerts.sql
 a0210993849bfa593682b9160c7d47af2e943d1ec04055cb3b311f7615da5f5d  supabase/rollback-evidence/ei-r8-production/restore_production_value_summary.sql
 ```
