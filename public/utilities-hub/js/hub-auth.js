@@ -7,7 +7,7 @@
 // =============================================================================
 
 import { supabase } from "../../shared/js/supabaseClient.js";
-import { clearPreviewReturn, previewReturnPath } from "../../shared/js/inventory-preview-session.js?v=20261208-auth";
+import { clearPreviewReturn, previewReturnPath } from "../../shared/js/inventory-preview-session.js?v=20261208-auth-2";
 
 const previewDestination = previewReturnPath(window.location, window.sessionStorage);
 function resumeInventoryPreview(session) {

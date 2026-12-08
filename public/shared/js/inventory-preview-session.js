@@ -11,7 +11,8 @@ export function inventoryPreviewPath(value, origin) {
   if (!value?.startsWith("/") || value.startsWith("//")) return null;
   let url;
   try { url = new URL(value, origin); } catch { return null; }
-  if (url.origin !== origin || !previewPaths.has(url.pathname) ||
+  const isPreview = previewPaths.has(url.pathname) || previewPaths.has(url.pathname + ".html");
+  if (url.origin !== origin || !isPreview ||
       url.searchParams.get("inventoryPreview") !== "canonical") return null;
   return url.pathname + url.search;
 }

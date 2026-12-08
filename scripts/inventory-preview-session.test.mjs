@@ -92,6 +92,10 @@ test("Hub and same-tab auth callback retain only allowed same-origin preview des
   };
   const hub = new URL("/utilities-hub/?returnTo=" + encodeURIComponent(path), origin);
   const callback = new URL("/utilities-hub/auth/callback.html", origin);
+  for (const entry of ["stock-purchase-explorer", "procurement-execution-console", "mrp-material-board"]) {
+    const pretty = "/shared/" + entry + "?inventoryPreview=canonical";
+    assert.equal(inventoryPreviewPath(pretty, origin), pretty);
+  }
   assert.equal(previewReturnPath(hub, storage), path);
   assert.equal(previewReturnPath(callback, storage), path);
   clearPreviewReturn(storage);
