@@ -5,11 +5,19 @@
 //   candidate : the proposed evolution (docs/executive-intelligence-r2/candidates/materials-finished-goods-r8): the same paged RPCs with
 //               optional arguments, plus one scope-analytics RPC per lens. Not installed in production; never a runtime fallback.
 // The function is stringified into the page, so it must stay self-contained (no imports, no closures over module scope).
+//   candidate : now the CORRECTED server candidate (ChatGPT's amendments of 8 Dec): canonical UOM, per-source snapshot dates, nullable
+//               stock and forecast observations with strict aggregate completeness, and the whole_business_stock_evidence object.
+//   URL/options: scale=large (1,798 materials), dates=same|differ, gaps=forecast|stock|none, evidence=reconciled|difference|incomplete|absent|unclassified.
+//   Like PostgREST, a response is cut at 1,000 rows (max-rows) so a one-call export of a large scope would be silently truncated.
 export function stockFixture(mode = "editor", opts = {}) {
   const mis = window.__mis;
   mis.handlers ??= {};
   const contract = opts.contract || new URLSearchParams(window.location.search).get("contract") || "installed";
   const candidate = contract === "candidate";
+  const qp = new URLSearchParams(window.location.search);
+  const optv = (k, d) => opts[k] || qp.get(k) || d;
+  const large = optv("scale", "") === "large", datesMode = optv("dates", "differ"), gapsMode = optv("gaps", "forecast"), evMode = optv("evidence", "reconciled");
+  const MAX_ROWS = 1000;
   mis.stockContract = contract;
   const ok = (data) => ({ data, error: null });
   const fail = (code, message) => ({ data: null, error: { code, message } });
@@ -44,7 +52,7 @@ export function stockFixture(mode = "editor", opts = {}) {
   };
   for (const c of ["RM", "PM", "IND"]) {
     const subs = SUBS.filter((s) => s.c === c);
-    const count = c === "RM" ? 90 : c === "PM" ? 80 : 24;
+    const count = large ? (c === "RM" ? 851 : c === "PM" ? 878 : 69) : c === "RM" ? 90 : c === "PM" ? 80 : 24;
     for (let i = 0; i < count; i++) {
       const nm = NAMES[c][i % NAMES[c].length];
       const sub = c === "RM" ? subs[/oil|ghee/i.test(nm) ? 1 : /kumkum|guggulu/i.test(nm) ? 2 : 0] : c === "PM" ? subs[/bottle|jar|dropper|tub/i.test(nm) ? 0 : 1] : subs[0];
@@ -114,7 +122,7 @@ export function stockFixture(mode = "editor", opts = {}) {
     const total = list.length;
     if (a.p_export) {
       if (total > 5000) return fail("P0001", "LIMIT_EXCEEDED");
-      return ok(list.map((r) => invOut(r, total, { export_scope: "ALL_FILTERED" })));
+      return ok(list.slice(0, MAX_ROWS).map((r) => invOut(r, total, { export_scope: "ALL_FILTERED" }))); // PostgREST max-rows truncation
     }
     const off = a.p_offset || 0, lim = Math.max(1, Math.min(a.p_limit || 25, 100));
     return ok(list.slice(off, off + lim).map((r) => invOut(r, total, candidate ? { export_scope: "CURRENT_PAGE" } : {})));
@@ -124,7 +132,8 @@ export function stockFixture(mode = "editor", opts = {}) {
     const cats = ["RM", "PM", "IND"].map((c) => { const l = list.filter((r) => r.category_code === c); return { code: c, label: CATS[c], rows: l.length, known_value: sumKnown(l), no_usable_rate: l.filter((r) => invFlags(r).no_usable_rate).length }; });
     const subs = SUBS.map((s) => { const l = list.filter((r) => r.subcategory_id === s.id); return { id: s.id, category_code: s.c, label: s.name, rows: l.length, known_value: sumKnown(l) }; }).filter((s) => s.rows > 0).sort((x, y) => (y.known_value || 0) - (x.known_value || 0));
     const top = [...list].filter((r) => r.stock_value != null && r.stock_value > 0).sort(invSorters.value_desc).slice(0, 10).map((r) => ({ inv_stock_item_id: r.inv_stock_item_id, code: r.code, item_name: r.item_name, category_label: r.category_label, source_label: r.source_label, stock_value: r.stock_value, uom: r.uom }));
-    return ok({ contract: "inventory_scope_analytics_v1", as_of: "2026-12-07T05:10:00Z", report_date: "2026-12-07", scope: invCounts(list), by_category: cats, by_subcategory: subs, top,
+    const sd = datesMode === "same" ? { rm: "2026-12-07", plm: "2026-12-07", consumable: "2026-12-07", fuel: "2026-12-07" } : { rm: "2026-12-07", plm: "2026-12-06", consumable: "2026-12-02", fuel: null };
+    return ok({ contract: "inventory_scope_analytics_v1", as_of: datesMode === "same" ? "2026-12-07" : null, source_dates: sd, report_date: "2026-12-08", scope: invCounts(list), by_category: cats, by_subcategory: subs, top,
       dimensions: { subcategories: SUBS.map((s) => ({ id: s.id, category_code: s.c, name: s.name })), groups: SUBS.flatMap((s) => s.groups.map((g) => ({ id: g.id, subcategory_id: s.id, name: g.name }))), subgroups: SUBS.flatMap((s) => s.groups.flatMap((g) => g.sub.map((x) => ({ id: x.id, group_id: g.id, name: x.name })))) } });
   } : () => fail("PGRST202", "Could not find the function public.get_mis_inventory_scope_analytics in the schema cache");
 
@@ -150,28 +159,39 @@ export function stockFixture(mode = "editor", opts = {}) {
   skus[8].forecast_ik = 0; skus[8].forecast_kkd = 0; skus[8].forecast_ok = 0; skus[8].stock_ik = 40; // stock without any forecast
   skus[11].stock_kkd = -6; // negative location stock
   skus[14].stock_ik = 300; skus[14].forecast_ik = 20; skus[14].stock_kkd = 0; skus[14].forecast_kkd = 0;
+  // Corrected candidate: a missing observation is NULL, never zero. Installed world has no NULL cells.
+  if (candidate && gapsMode !== "none") {
+    skus[5].forecast_ok = null; skus[5].stock_ik = Math.max(skus[5].stock_ik, 12); // stock held, one location without a forecast
+    skus[9].forecast_ik = null; skus[9].forecast_kkd = null; skus[9].forecast_ok = null; skus[9].stock_ik = Math.max(skus[9].stock_ik, 20); // no forecast at all
+    skus[13].stock_ik = 0; skus[13].stock_kkd = 0; skus[13].stock_ok = 0; skus[13].forecast_ik = 30; // confirmed zero stock WITH demand
+    if (gapsMode === "stock") { skus[3].stock_kkd = null; skus[16].stock_ok = null; skus[16].stock_ik = null; }
+  }
+  // Three-valued like the SQL: a NULL cell makes the aggregate NULL; a comparison with NULL is never true.
+  const addN = (...v) => (v.some((x) => x == null) ? null : v.reduce((a, b) => a + b, 0));
   const fgBuild = (r) => {
-    const so = r.stock_ik + r.stock_kkd + r.stock_ok, fo = r.forecast_ik + r.forecast_kkd + r.forecast_ok;
-    const mos = (s, f) => (f > 0 ? round(s / f, 2) : null);
-    const val = (s) => round(s * r.price, 2);
+    const so = addN(r.stock_ik, r.stock_kkd, r.stock_ok), fo = addN(r.forecast_ik, r.forecast_kkd, r.forecast_ok);
+    const mos = (s, f) => (s != null && f != null && f > 0 ? round(s / f, 3) : null);
+    const val = (s) => (s == null ? null : round(s * r.price, 2));
     const o = { category_name: r.category_name, sub_category_name: r.sub_category_name, product_group_name: r.product_group_name, sub_group_name: r.sub_group_name, product_id: r.product_id, item: r.item, sku_id: r.sku_id, pack_size: r.pack_size, uom: r.uom,
       stock_ik: r.stock_ik, stock_kkd: r.stock_kkd, stock_ok: r.stock_ok, stock_overall: so, forecast_ik: r.forecast_ik, forecast_kkd: r.forecast_kkd, forecast_ok: r.forecast_ok, forecast_overall: fo,
       mos_ik: mos(r.stock_ik, r.forecast_ik), mos_kkd: mos(r.stock_kkd, r.forecast_kkd), mos_ok: mos(r.stock_ok, r.forecast_ok), mos_overall: mos(so, fo),
-      stock_value_ik: val(r.stock_ik), stock_value_kkd: val(r.stock_kkd), stock_value_ok: val(r.stock_ok), stock_value_overall: val(so), shade_flag: r.shade,
+      stock_value_ik: val(r.stock_ik), stock_value_kkd: val(r.stock_kkd), stock_value_ok: val(r.stock_ok), stock_value_overall: addN(val(r.stock_ik), val(r.stock_kkd), val(r.stock_ok)), shade_flag: r.shade,
       classification: [r.category_name, r.sub_category_name, r.product_group_name].filter(Boolean).join(" › ") };
-    // Installed status rule (get_mis_finished_goods_sku_page): NORMAL also holds non-zero stock whose cover is unknown.
-    o.mos_status = so === 0 ? "ZERO_STOCK" : o.mos_overall < 1 ? "BELOW_1_MONTH" : o.mos_overall >= 1 && o.mos_overall <= 3 ? "ONE_TO_THREE_MONTHS" : o.mos_overall > 6 ? "ABOVE_6_MONTHS" : "NORMAL";
-    // Candidate: mutually exclusive cover_status
-    o.cover_status = so < 0 ? "NEGATIVE_STOCK" : so === 0 ? "ZERO_STOCK" : o.mos_overall === null ? "COVER_UNAVAILABLE" : o.mos_overall < 1 ? "BELOW_1_MONTH" : o.mos_overall <= 3 ? "ONE_TO_THREE_MONTHS" : o.mos_overall <= 6 ? "THREE_TO_SIX_MONTHS" : "ABOVE_6_MONTHS";
+    // Installed status rule (get_mis_finished_goods_sku_page): NORMAL also holds non-zero stock whose cover is unknown (and any NULL comparison).
+    const m = o.mos_overall;
+    o.mos_status = so === 0 ? "ZERO_STOCK" : m != null && m < 1 ? "BELOW_1_MONTH" : m != null && m >= 1 && m <= 3 ? "ONE_TO_THREE_MONTHS" : m != null && m > 6 ? "ABOVE_6_MONTHS" : "NORMAL";
+    // Candidate: mutually exclusive cover_status (SQL CASE order)
+    o.cover_status = so != null && so < 0 ? "NEGATIVE_STOCK" : so === 0 ? "ZERO_STOCK" : so == null || fo == null || fo <= 0 || m == null ? "COVER_UNAVAILABLE" : m < 1 ? "BELOW_1_MONTH" : m <= 3 ? "ONE_TO_THREE_MONTHS" : m <= 6 ? "THREE_TO_SIX_MONTHS" : "ABOVE_6_MONTHS";
     return o;
   };
   const fgAll = skus.map(fgBuild);
   const prio = { ZERO_STOCK: 1, BELOW_1_MONTH: 2, NORMAL: 3, ONE_TO_THREE_MONTHS: 4, ABOVE_6_MONTHS: 5 };
   const fgByPrio = (a, b) => (prio[a.mos_status] || 6) - (prio[b.mos_status] || 6) || (b.stock_value_overall ?? -1e18) - (a.stock_value_overall ?? -1e18) || String(a.item).localeCompare(String(b.item)) || a.pack_size - b.pack_size;
   const tie = (a, b) => String(a.item).localeCompare(String(b.item)) || a.pack_size - b.pack_size || a.sku_id - b.sku_id;
+  const nl = (v, dir) => (v == null ? Number.NEGATIVE_INFINITY * dir : v); // NULLS LAST for the given direction
   const fgSorters = {
-    priority: fgByPrio, value_desc: (a, b) => b.stock_value_overall - a.stock_value_overall || tie(a, b), stock_desc: (a, b) => b.stock_overall - a.stock_overall || tie(a, b),
-    forecast_desc: (a, b) => b.forecast_overall - a.forecast_overall || tie(a, b), mos_asc: (a, b) => (a.mos_overall == null) - (b.mos_overall == null) || a.mos_overall - b.mos_overall || tie(a, b),
+    priority: fgByPrio, value_desc: (a, b) => nl(b.stock_value_overall, -1) - nl(a.stock_value_overall, -1) || tie(a, b), stock_desc: (a, b) => nl(b.stock_overall, -1) - nl(a.stock_overall, -1) || tie(a, b),
+    forecast_desc: (a, b) => nl(b.forecast_overall, -1) - nl(a.forecast_overall, -1) || tie(a, b), mos_asc: (a, b) => (a.mos_overall == null) - (b.mos_overall == null) || a.mos_overall - b.mos_overall || tie(a, b),
     mos_desc: (a, b) => (a.mos_overall == null) - (b.mos_overall == null) || b.mos_overall - a.mos_overall || tie(a, b), name_asc: tie,
   };
   const fgFilter = (a) => {
@@ -197,7 +217,7 @@ export function stockFixture(mode = "editor", opts = {}) {
     const list = fgFilter(a).sort(candidate ? fgSorters[a.p_sort || "priority"] || fgByPrio : fgByPrio);
     const total = list.length;
     const strip = (r, extra) => { const { cover_status, ...rest } = r; return candidate ? { ...rest, cover_status, total_rows: total, ...extra } : { ...rest, total_rows: total }; };
-    if (a.p_export) return ok(list.map((r) => strip(r, { export_scope: "ALL_FILTERED" })));
+    if (a.p_export) return ok(list.slice(0, MAX_ROWS).map((r) => strip(r, { export_scope: "ALL_FILTERED" }))); // PostgREST max-rows truncation
     const off = a.p_offset || 0, lim = Math.max(1, Math.min(a.p_limit || 25, 100));
     return ok(list.slice(off, off + lim).map((r) => strip(r, candidate ? { export_scope: "CURRENT_PAGE" } : {})));
   };
@@ -210,12 +230,26 @@ export function stockFixture(mode = "editor", opts = {}) {
       one_to_three_month_cover_count: l.filter((r) => r.stock_ik + r.stock_kkd > 0 && r.mos_overall != null && r.mos_overall >= 1 && r.mos_overall <= 3).length, above_6_month_cover_count: l.filter((r) => r.stock_overall > 0 && r.mos_overall > 6).length,
       same_ik_ok_mrp_sku_count: l.filter((r) => r.shade_flag).length, finished_goods_scope_note: "Synthetic fixture." });
   };
+  // Whole-business stock evidence (the server's independently gated object). Active SASV value is the sum of the active SKUs.
+  const evidence = () => {
+    const active = round(fgAll.reduce((x, r) => x + (r.stock_value_overall || 0), 0), 2);
+    const other = 1284560.5, inactive = 96240.25, unclassified = evMode === "unclassified" ? 18400 : 0;
+    const cov = { HO_IK: true, KKD: true, HO_OK: gapsMode !== "stock" && evMode !== "incomplete" };
+    const raw = round(active + other + inactive + unclassified + (evMode === "difference" ? 5230.75 : 0), 2);
+    return { as_of: "2026-12-07", coverage: cov, raw_value: raw, other_unit_value: other, other_unit_rows: 14, unclassified_rows: unclassified ? 3 : 0, unclassified_value: unclassified || null, inactive_value: inactive, inactive_rows: 6 };
+  };
   mis.handlers.get_mis_finished_goods_scope_analytics = candidate ? (a) => {
     const l = fgFilter({ ...a });
-    const by = (k) => ({ overall: sumF(l, k === "stock_value" ? "stock_value_overall" : k === "stock_units" ? "stock_overall" : "forecast_overall"), ik: sumF(l, `${k === "stock_units" ? "stock" : k === "forecast_units" ? "forecast" : "stock_value"}_ik`), kkd: sumF(l, `${k === "stock_units" ? "stock" : k === "forecast_units" ? "forecast" : "stock_value"}_kkd`), ok: sumF(l, `${k === "stock_units" ? "stock" : k === "forecast_units" ? "forecast" : "stock_value"}_ok`) });
+    // Strict completeness (count(col) = count(*)): a total is NULL as soon as one SKU lacks the observation.
+    const strict = (k) => (l.every((r) => r[k] != null) && l.length ? sumF(l, k) : null);
+    const grp = (u, kk) => ({ overall: strict(`${u}_overall`), ik: strict(`${u}_ik`), kkd: strict(`${u}_kkd`), ok: strict(`${u}_ok`) });
     const keys = ["NEGATIVE_STOCK", "ZERO_STOCK", "BELOW_1_MONTH", "ONE_TO_THREE_MONTHS", "THREE_TO_SIX_MONTHS", "ABOVE_6_MONTHS", "COVER_UNAVAILABLE"];
-    return ok({ contract: "fg_scope_analytics_v1", as_of: "2026-12-07T05:10:00Z", report_date: "2026-12-07", scope: { skus: l.length, skus_with_stock: l.filter((r) => r.stock_overall > 0).length, stock_value: by("stock_value"), stock_units: by("stock_units"), forecast_units: by("forecast_units") },
-      statuses: keys.map((k) => { const m = l.filter((r) => r.cover_status === k); return { key: k, skus: m.length, stock_value: round(m.reduce((s, r) => s + r.stock_value_overall, 0), 2) }; }) });
+    const cells = (pre) => l.reduce((x, r) => x + ["ik", "kkd", "ok"].filter((k) => r[`${pre}_${k}`] == null).length, 0);
+    const out = { contract: "fg_scope_analytics_v1", as_of: "2026-12-07", report_date: "2026-12-08", source_limitations: "Sparse stock omissions are zero only for accepted, reconciled godowns.",
+      scope: { skus: l.length, missing_stock_cells: cells("stock"), missing_forecast_cells: cells("forecast"), skus_with_stock: l.filter((r) => r.stock_overall > 0).length, stock_value: grp("stock_value"), stock_units: grp("stock"), forecast_units: grp("forecast") },
+      statuses: keys.map((k) => { const m = l.filter((r) => r.cover_status === k); return { key: k, skus: m.length, stock_value: m.length && m.every((r) => r.stock_value_overall != null) ? round(m.reduce((s, r) => s + r.stock_value_overall, 0), 2) : null }; }) };
+    if (evMode !== "absent") out.whole_business_stock_evidence = evidence();
+    return ok(out);
   } : () => fail("PGRST202", "Could not find the function public.get_mis_finished_goods_scope_analytics in the schema cache");
   mis.stockData = { items, fg: fgAll };
 }
