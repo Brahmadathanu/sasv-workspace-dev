@@ -8,7 +8,11 @@ import { supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
 import { iconHtml } from "./ui-icons.js";
-import { renderEvidenceShell, mountEvidencePanel } from "./mis-evidence-report.js?mis-g7r=1";
+import {
+  PP_MODES, PP_DEFAULT_MODE, PP_RPC, PP_PAGE_SIZE, PP_PERIODS, ppRoute, ppHash, ppModeOf, ppPeriodRange, ppScopeError, ppScopeKey, ppArgs, humanise, reconStatus, issueCodeLabel,
+  evidenceLabel, measureLabel, PP_COVERAGE_LABELS, pipelineStateLabel, planStatusLabel, PLAN_STATUS_LABELS, coverageText, costReference, summaryModel, groupBatches, yieldText,
+  skuRowModel, exceptionModel, exceptionReason, pipelineRow, pipelineTotals, exportState, ppExportCsv, alertDrill, ALERT_BASIS_LABELS, ALERT_STATE_TEXT,
+} from "./ei-production-model.js?ei-prod=1";
 import {
   LENSES,
   lensFromHash,
@@ -65,11 +69,9 @@ import {
   fractionHtml, cellKind, columnAlign, columnSemantic,
   HEALTH_VIEWS, HEALTH_VIEW_IDS, COVERAGE_FILTERS, coverageCalendar, coverageFilter, refreshChronology, refreshStateChips, reconciliationModel, facilitySegments, ATTRIBUTION_KIND,
   EXC_CATEGORIES, EXC_CATEGORY_IDS, excRegisterFilters, excCategoryFromParams, DECLINE_SORTS, declineRegister, attributionModel, ATTRIBUTION_KIND_LABELS,
-} from "./executive-intelligence-model.js?ei-r8=20";
+} from "./executive-intelligence-model.js?ei-r8=21";
 
 const MODULE_ID = "executive-mis-dashboard";
-const PLAN_WARNING_STATUS =
-  "CURRENT_MONTH_PLAN_NOT_AVAILABLE_USING_NEXT_AVAILABLE_PLAN_MONTH";
 
 let DATA_REFRESH_TIME = null;
 let ACTIVE_INFO_BUTTON = null;
@@ -114,13 +116,6 @@ let OVERVIEW_INV = { status: "idle", data: null, asOf: null, message: "" };
 // Executive-summary snapshot (mv_mis_executive_summary). status: idle | loading | ok | empty | error. Own latest-wins key.
 let SUMMARY_STATE = { status: "idle", row: null, message: "" };
 const LIVE_PIPELINE_REUSE_MS = 30000;
-// Canonical G7 production value summary (server computed; the browser never derives a rupee figure).
-// status: loading | ok | error | denied | expired | invalid
-let PRODUCTION_VALUE = { status: "loading", data: null, message: "" };
-let PRODUCTION_VALUE_MONTH = ""; // first of month, YYYY-MM-01 (IST); set on first use
-let PRODUCTION_VALUE_ASOF = ""; // optional YYYY-MM-DD cutoff, "" = server default (today IST)
-let PRODUCTION_ASOF_NOTICE = ""; // visible explanation when a chosen cutoff is cleared (never a silent reset)
-let PRODUCTION_VALUE_REQUESTED = ""; // "month|asof" last sent, to avoid duplicate identical requests
 
 // ---------------------------------------------------------------------------
 // Async request-state guards (MIS-C1).
@@ -146,8 +141,8 @@ const TAB_REQUEST_KEYS = [
   "fg:summary",
   "fg:page",
   "fg:an",
-  "production",
-  "production:value",
+  ...PP_MODES.map((m) => `pp:${m.id}`),
+  "pp:export",
   "overview:inventory",
   "sales:dims",
   "sales:cmp",
@@ -388,11 +383,8 @@ function discardData(lost) {
     SX.productsStale = "all";
     SX.scroll = {};
   }
-  if (gone("production") || gone("source:production")) {
-    PRODUCTION_VALUE = { status: "loading", data: null, message: "" };
-    PRODUCTION_VALUE_REQUESTED = "";
-  }
-  if (gone("alerts")) ALERTS = { status: "idle", data: null, message: "" };
+  if (gone("production") || gone("source:production")) PP = ppFresh();
+  if (gone("alerts") || [...lost].length) ALERTS = { status: "idle", data: null, message: "" }; // alert rows follow the underlying lens rights
   if (all || [...lost].some((id) => id.startsWith("specialized:") || id === "entry")) {
     financeLookups = null;
     if (kycDialog?.open) kycDialog.close();
@@ -489,12 +481,6 @@ function orWord(value, formatter, word = "Unavailable") {
   return hasValue(value) ? formatter(value) : word;
 }
 
-// Production plan notice (legacy plan-month fallback) is only meaningful inside the Production Performance lens.
-function planningNoticeHtml(row) {
-  if (!row || row.planning_period_status !== PLAN_WARNING_STATUS) return "";
-  return `<div class="planning-notice" role="note">Production plan notice: Current month production plan is not available. Showing next available planning month: ${escapeHtml(formatDateIN(row.planning_month_start))}.</div>`;
-}
-
 // Executive-summary snapshot. Independent latest-wins key ("summary"); the active lens never waits for it.
 async function loadExecutiveSummary({ reloadLens = true } = {}) {
   // Overview readers use the executive summary snapshot; a Finance-only reader gets the Finance position from its own guarded view.
@@ -588,7 +574,6 @@ function overviewTrendHtml() {
 function renderSummaryConsumers() {
   if (ACTIVE_TAB === "overview") renderOverview();
   else if (ACTIVE_TAB === "finance") renderFinanceMetrics();
-  else if (ACTIVE_TAB === "production") renderProductionPlanNotice();
 }
 
 function livePipelineValue(field) {
@@ -601,11 +586,9 @@ function livePipelineSource() {
   return LIVE_PIPELINE.status === "error" ? "Live pipeline unavailable" : "Live pipeline loading";
 }
 
-// Repaint every consumer of the shared live pipeline from the one state object: the Overview production group and the
-// Production Performance lens.
+// Repaint the Overview production group from the one live pipeline state object (the Production lens reads ei_production_performance instead).
 function renderLivePipelineConsumers() {
   if (ACTIVE_TAB === "overview") renderOverview();
-  renderProductionCountsBody();
 }
 
 // Single reader of v_mis_batch_pipeline. Concurrent callers share one in-flight promise; `force` (refresh/retry) starts a new request
@@ -896,6 +879,10 @@ const CARD_META = {
   "Daily coverage": { title: "Date", measure: "Mapped rows", chips: ["Raw rows", "Missing amounts"], status: "State" },
   "Facility sales by classification scope": { title: "Scope", measure: "Billed value", chips: ["Rows"] },
   "Management alerts": { title: "Check", sub: ["Evidence date"], measure: "Findings", status: "State" },
+  "Production batches": { title: 0, measure: "Recorded output", chips: ["Receipts", "Yield efficiency", "Reference value"], status: "Evidence" },
+  "Filling and packing records": { title: "Product", sub: ["Date", "Batch"], measure: "Packs", chips: ["Operation"], status: "Evidence" },
+  "Production pipeline": { title: 0, measure: "Bulk value", chips: ["Stage", "Bulk on hand", "Packed value"] },
+  "Production exceptions": { title: "Product", sub: ["Date", "Batch"], measure: "Quantity", chips: ["Record"], status: "Reason" },
 };
 const phoneMQ = window.matchMedia ? window.matchMedia("(max-width: 640px)") : null;
 const isPhoneCards = () => !!phoneMQ?.matches;
@@ -928,7 +915,7 @@ function cardifyTable(t) {
   const labels = Array.from(head.cells).filter((c, i) => keep[i]).map((c) => c.textContent.trim());
   const rows = Array.from(t.tBodies[0]?.rows || []);
   if (!rows.length || rows.some((r) => r.cells.length !== keep.length)) return; // placeholder rows stay as they are
-  const recs = rows.map((tr) => ({ xrow: tr.getAttribute("data-x-i") ?? tr.getAttribute("data-x-top") ?? "", xkind: tr.hasAttribute("data-x-top") ? "top" : "row", party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), act: tr.getAttribute("data-sx-act") || "", cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML, sk: td.getAttribute("data-prd-status") || "", dir: td.querySelector("[data-fin-dir]")?.outerHTML || "", ic: td.querySelector("svg.prd-dir")?.outerHTML || "", icc: (td.querySelector("svg.prd-dir")?.closest(".prd-st")?.className.match(/prd-st-(up|down|flat)/) || [])[1] || "" })) }));
+  const recs = rows.map((tr) => ({ xrow: tr.getAttribute("data-x-i") ?? tr.getAttribute("data-x-top") ?? "", xkind: tr.hasAttribute("data-x-top") ? "top" : "row", party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), pp: tr.getAttribute("data-pp-i"), act: tr.getAttribute("data-sx-act") || "", cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML, sk: td.getAttribute("data-prd-status") || "", dir: td.querySelector("[data-fin-dir]")?.outerHTML || "", ic: td.querySelector("svg.prd-dir")?.outerHTML || "", icc: (td.querySelector("svg.prd-dir")?.closest(".prd-st")?.className.match(/prd-st-(up|down|flat)/) || [])[1] || "" })) }));
   const models = recs.map((r) => {
     const m = recordCardModel(labels, r.cells.map((c) => c.text), meta);
     const tn = r.cells[labels.indexOf(typeof meta.title === "number" ? labels[meta.title] : meta.title)]?.note;
@@ -1057,6 +1044,7 @@ function openRecordDetails(btn) {
   const rc = list?.__rc;
   if (!rc || !rc.recs[i]) return;
   if (rc.recs[i].kycAlert) { openDebtorKyc(INCOMPLETE_KYC_ROUTE, btn); return; }
+  if (rc.recs[i].pp != null && rc.recs[i].pp !== "") { ppOpenDetail(Number(rc.recs[i].pp), btn); return; }
   if (rc.recs[i].xrow !== "" && rc.recs[i].xrow != null) {
     const lens = list.closest("[data-x-lens]")?.getAttribute("data-x-lens") || ACTIVE_STOCK();
     openStockDetail(lens, rc.recs[i].xkind === "top" ? XS_TOP_ROWS[Number(rc.recs[i].xrow)] : LISTS[lens].st.rows[Number(rc.recs[i].xrow)], btn);
@@ -1094,6 +1082,10 @@ document.addEventListener("click", (ev) => {
   if (!REC_OPEN) return;
   if (t.closest("[data-rec-close]") || t === REC_OPEN.overlay) { closeRecordDetails(); return; }
   if (t.closest("#eiRecOverlay [data-hist-drill]")) { handleSalesClick(ev); closeRecordDetails({ restoreFocus: false }); }
+  const ppGo = t.closest("#eiRecOverlay [data-pp-product]");
+  if (ppGo) { const id = ppGo.getAttribute("data-pp-product"), name = ppGo.getAttribute("data-pp-name") || ""; closeRecordDetails({ restoreFocus: false }); ppApplyProduct(id, name); return; }
+  const alertGoBtn = t.closest("#eiRecOverlay [data-alert-go]");
+  if (alertGoBtn) { const key = alertGoBtn.getAttribute("data-alert-go"); closeRecordDetails({ restoreFocus: false }); alertGo(key); }
 });
 document.addEventListener("keydown", (ev) => {
   if (!REC_OPEN) return;
@@ -1249,11 +1241,6 @@ function renderOverview() {
         </div>
       </div>`;
   });
-}
-
-function renderProductionPlanNotice() {
-  const host = $("productionPlanNotice");
-  if (host) host.innerHTML = planningNoticeHtml(LAST_SUMMARY_ROW);
 }
 
 // ---- consolidated data freshness (header) -----------------------------------------------------------------------------
@@ -1521,7 +1508,8 @@ function renderDetailTabs() {
   }
   try {
     if (ACTIVE_TAB === "sales" && can("sales")) salesSyncFromHash(); // a #sales/<view> link or reload lands on that view
-    const want = KYC_HASH && ACTIVE_TAB === "finance" ? KYC_HASH : ACTIVE_TAB === "sales" ? salesHash(SX.view) : `#${ACTIVE_TAB}`;
+    if (ACTIVE_TAB === "production" && can("production")) ppSyncFromHash(); // a #production/<mode> link or reload lands on that mode
+    const want = KYC_HASH && ACTIVE_TAB === "finance" ? KYC_HASH : ACTIVE_TAB === "sales" ? salesHash(SX.view) : ACTIVE_TAB === "production" ? ppHash(PP.mode) : `#${ACTIVE_TAB}`;
     if (window.location.hash !== want) window.history.replaceState(null, "", want);
   } catch {
     /* hash sync is a convenience only */
@@ -1576,7 +1564,6 @@ function loadActiveTab() {
   invalidateTabRequests();
   cancelPendingSearches();
   closeAllFilterDrawers();
-  tabPanel?.classList.toggle("production-panel", ACTIVE_TAB === "production");
   tabPanel?.classList.toggle("overview-panel", ACTIVE_TAB === "overview");
   tabPanel?.removeAttribute("aria-busy");
   if (ACTIVE_TAB === "overview") {
@@ -6968,6 +6955,7 @@ async function loadAlertsSales({ force = false } = {}) {
   if (!alertsSalesAllowed()) return;
   const token = beginRequest("alerts:sales");
   const calls = reviewCalls(emptyScope(), "");
+  delete calls.returns; // net returns is a server alert (sales.net_returns); the page never derives or requests a duplicate
   ALERTS_SALES = freshAlertsSales("loading");
   Object.keys(calls).forEach((k) => { ALERTS_SALES[k] = { status: "loading", data: null, message: "" }; });
   renderAlertsSales();
@@ -6982,7 +6970,7 @@ async function loadAlertsSales({ force = false } = {}) {
 }
 function alertsSalesHtml() {
   if (!alertsSalesAllowed()) return "";
-  const items = salesReviewIndicators({ ...Object.fromEntries(Object.keys(ALERTS_SALES).filter((k) => k !== "status").map((k) => [k, ALERTS_SALES[k]])), thr: REVIEW_DEFAULTS });
+  const items = salesReviewIndicators({ ...Object.fromEntries(Object.keys(ALERTS_SALES).filter((k) => k !== "status").map((k) => [k, ALERTS_SALES[k]])), thr: REVIEW_DEFAULTS }).filter((it) => it.id !== "returns");
   const anyBad = items.some((i) => i.state === "unavailable");
   return `<h3 class="ei-section-title" id="eiAlertsSalesTitle">Sales review indicators <span class="ei-asof">derived on this page; not server alerts</span></h3>
     <p class="ei-note">Month-to-date review prompts from the same canonical Sales results as Sales Exceptions. They are not part of the server alert catalogue, are not persisted or acknowledged, and send no notifications. Thresholds are initial analytical defaults, not approved targets. Only shown to accounts with both Management Alerts and Sales access.</p>
@@ -7403,7 +7391,13 @@ const loadSalesTab = () => loadSalesLens();
 // ---------------------------------------------------------------------------
 // Management Alerts (R4 initial, review-only catalogue). Own latest-wins key; unavailable until the contract exists.
 // ---------------------------------------------------------------------------
+// Management Alerts (R8). ei_management_alerts() is the one canonical source: every row is review-only, the catalogue is partial, and a
+// row exists only for lenses the account may read. States stay distinct: review (findings above zero), clear (an observed zero in the checked
+// scope) and unavailable (no usable observation, never read as clear). Drill-downs map the server's typed deep_link onto supported,
+// permission-checked destinations only.
 let ALERTS = { status: "idle", data: null, message: "" };
+const alertKycOk = () => canEnterKyc(CAPS) && !!CAPS.specialized?.kyc?.view;
+const alertDrillOf = (it) => alertDrill(it.deepLink, { canLens: (l) => can(l), canKyc: alertKycOk });
 
 async function loadAlertsLens() {
   if (!tabPanel) return;
@@ -7425,6 +7419,30 @@ async function loadAlertsLens() {
   renderAlertsLens();
 }
 
+function alertRowHtml(a) {
+  const st = ALERT_STATE_TEXT[a.state] || ALERT_STATE_TEXT.UNAVAILABLE;
+  const drill = alertDrillOf(a);
+  const basis = a.evidenceBasis ? ALERT_BASIS_LABELS[a.evidenceBasis] || humanise(a.evidenceBasis) : "";
+  const kyc = a.debtorKyc && drill?.kind === "kyc";
+  const name = kyc
+    ? `<a class="ei-link" href="${INCOMPLETE_KYC_ROUTE}" aria-haspopup="dialog" data-act="open-kyc" data-route="unclassified">${escapeHtml(a.label)}</a>${a.exposureAmount === null ? "" : `<small class="ei-kyc-alert-exposure ei-cell-sub">Outstanding exposure ${escapeHtml(formatCurrencyINR(a.exposureAmount))}</small>`}`
+    : `${escapeHtml(a.label)}${a.debtorKyc && a.exposureAmount !== null ? `<small class="ei-kyc-alert-exposure ei-cell-sub">Outstanding exposure ${escapeHtml(formatCurrencyINR(a.exposureAmount))}</small>` : ""}${basis ? `<small class="ei-cell-sub">${escapeHtml(basis)}</small>` : ""}`;
+  const findings = a.findings === null ? "Unavailable" : formatIntegerIN(a.findings);
+  const acts = drill && !kyc ? [{ attr: "data-alert-go", id: a.key, icon: "external", t: drill.label, s: "Opens with its own access checks" }] : [];
+  const go = drill && !kyc ? `<button type="button" class="ei-text-link ei-alert-go" data-alert-go="${escapeHtml(a.key)}" aria-label="${escapeHtml(`${drill.label}: ${a.label}`)}">Open</button>` : "";
+  return `<tr${acts.length ? ` data-sx-act="${escapeHtml(JSON.stringify(acts))}"` : ""}><td>${name}</td>
+    <td><span class="ei-badge ei-badge-${st.tone}" title="${escapeHtml(st.note || "")}">${escapeHtml(st.label)}</span></td>
+    <td class="num">${escapeHtml(findings)}</td><td>${escapeHtml(a.evidenceDate ? formatDateIN(a.evidenceDate) : "Not reported")}</td><td>Review only</td><td class="ei-det-cell">${go}</td></tr>`;
+}
+function alertGo(key) {
+  const it = alertsViewModel(ALERTS).items?.find((x) => x.key === key);
+  const drill = it && alertDrillOf(it);
+  if (!drill) return;
+  if (drill.kind === "stock") { XS[drill.lens].mode = drill.mode; selectTab(drill.lens); focusLensPanel(); return; }
+  if (drill.kind === "kyc") { openDebtorKyc(INCOMPLETE_KYC_ROUTE, document.activeElement); return; }
+  window.location.hash = drill.hash; // the lens and its mode come from the route; the destination applies its own permission checks
+}
+
 function renderAlertsLens() {
   if (!tabPanel || ACTIVE_TAB !== "alerts") return;
   const vm = alertsViewModel(ALERTS);
@@ -7435,10 +7453,9 @@ function renderAlertsLens() {
       <div class="ei-asof-row"><span>${vm.partial ? "Partial catalogue" : "Catalogue"}${vm.catalogue ? `: ${escapeHtml(vm.catalogue.replace(/_/g, " ").toLowerCase())}` : ""}</span><span>Review only; no actions are taken here</span></div>
       ${segmentsHtml(alertSegments(vm.items), { label: "Checks by state", noun: "checks", cls: { REVIEW: "c", CLEAR: "d", UNAVAILABLE: "a" }, unit: `Counts of checks, not of findings. Unavailable is its own state and is never counted as clear${vm.partial ? "; the catalogue is partial, so no all-clear is implied" : ""}.` })}
       ${vm.items.length ? `<div class="ei-table-wrap"><table class="ei-table" aria-label="Management alerts">
-        <thead><tr>${th("Check")}${th("State")}${th("Findings", true)}${th("Evidence date")}${th("Severity")}</tr></thead>
-        <tbody>${vm.items.map((a) => `<tr><td>${a.debtorKyc && canEnterKyc(CAPS) && CAPS.specialized.kyc.view ? `<a class="ei-link" href="${INCOMPLETE_KYC_ROUTE}" aria-haspopup="dialog" data-act="open-kyc" data-route="unclassified">${escapeHtml(a.label)}</a>${a.exposureAmount === null ? "" : `<small class="ei-kyc-alert-exposure ei-cell-sub">${escapeHtml(formatCurrencyINR(a.exposureAmount))} exposure</small>`}` : escapeHtml(a.label)}</td><td><span class="ei-badge ei-badge-${a.state.toLowerCase()}">${escapeHtml(labelOf({ REVIEW: "Needs review", CLEAR: "No findings", UNAVAILABLE: "Unavailable" }, a.state))}</span></td>
-          <td class="num">${escapeHtml(a.findings === null ? "Unavailable" : formatIntegerIN(a.findings))}</td><td>${escapeHtml(a.evidenceDate ? formatDateIN(a.evidenceDate) : "-")}</td><td>${escapeHtml(a.severity.replace(/_/g, " ").toLowerCase())}</td></tr>`).join("")}</tbody></table></div>` : `<div class="ei-state ei-state-unavailable" role="status">${escapeHtml(vm.title)}. This is a partial catalogue, so it is not an all-clear.</div>`}
-      ${vm.partial ? `<div class="ei-note">This is a partial catalogue. “No findings” means nothing was found by that check only; it is not an all-clear for the business.</div>` : ""}`;
+        <thead><tr>${th("Check")}${th("State")}${th("Findings", true)}${th("Evidence date")}${th("Severity")}<th class="ei-det-cell" scope="col"><span class="ei-sr">Open</span></th></tr></thead>
+        <tbody>${vm.items.map(alertRowHtml).join("")}</tbody></table></div>` : `<div class="ei-state ei-state-unavailable" role="status">${escapeHtml(vm.title)}. The absence of rows does not mean there is nothing to review.</div>`}
+      ${vm.partial ? `<div class="ei-note">This is a partial catalogue. “No findings” means nothing was found by that check in the scope it checked; it is not an all-clear for the business. “Unavailable” means the evidence for that check is missing.</div>` : ""}`;
   } else {
     body = `<div class="ei-state ${vm.state === "unavailable" ? "ei-state-unavailable" : "error"}" role="${vm.state === "unavailable" ? "status" : "alert"}"><h3 class="ei-section-title" id="eiAlertsTitle">${escapeHtml(vm.title)}</h3><p>${escapeHtml(vm.body)}</p>${vm.state === "error" || vm.state === "expired" ? `<button type="button" class="mis-retry-btn" data-mis-retry="alerts">Retry</button>` : ""}</div>`;
   }
@@ -7447,15 +7464,17 @@ function renderAlertsLens() {
       ${lensHeadHtml("Management Alerts")}
       <section class="ei-alerts" aria-label="Management alerts">
         ${body}
-        <p class="ei-note">Only checks for the data you are permitted to view are listed, so an absent check is not a clear result. This lens only reports; alert handling is not supported and it has no acknowledgement or other action controls. Historical not-verified evidence signatures on the Production Performance lens are not confirmed operational failures and are not raised as alerts here.</p>
+        <p class="ei-note">Only checks for the data you are permitted to view are listed, so an absent check is not a clear result. This lens only reports; alert handling is not supported and it has no acknowledgement or other action controls. Open takes you to the matching view, which applies its own access checks.</p>
       </section>
       ${alertsSalesAllowed() ? `<section class="ei-alerts-sales" id="alertsSales" aria-labelledby="eiAlertsSalesTitle">${alertsSalesHtml()}</section>` : ""}
     </div>`;
 }
 
-
-// The Production tab is two independent sections: the canonical monetary section (mounted at once)
-// and the subordinate legacy counts section. Each has its own request key, state, error and retry.
+// Production Performance (R8). ONE canonical source: ei_production_performance (five modes). The lens never loads a legacy production
+// valuation, count view or evidence report. Request state is per mode and per scope: a mode already loaded for the current scope is not
+// requested again, the Pipeline ignores the period, and a failed request waits for an explicit Retry (no automatic retry loop).
+// ---------------------------------------------------------------------------
+// The Overview group still reads these live counts; the Production lens itself does not.
 const PRODUCTION_COUNT_FIELDS = Object.freeze([
   "active_pipeline_batch_count",
   "work_in_process_batch_count",
@@ -7465,440 +7484,543 @@ const PRODUCTION_COUNT_FIELDS = Object.freeze([
   "total_canonical_batch_count",
 ]);
 
-
-function renderProductionShell() {
-  tabPanel.innerHTML = `
-    <div class="ei-lens ei-lens-production">
-      ${lensHeadHtml("Production Performance")}
-      <div id="productionPlanNotice">${planningNoticeHtml(LAST_SUMMARY_ROW)}</div>
-      <section class="ei-section" aria-labelledby="eiProdLive">
-        <h3 class="ei-section-title" id="eiProdLive">Live batch position <span class="ei-asof">Current state, not month-bound</span></h3>
-        <div id="productionCounts" class="production-counts"></div>
-      </section>
-      ${renderProductionValueSection()}
-      <section class="ei-section" aria-labelledby="eiProdExceptions">
-        <h3 class="ei-section-title" id="eiProdExceptions">Exceptions and evidence</h3>
-        ${renderEvidenceShell()}
-      </section>
-    </div>
-  `;
-  renderProductionValueBody();
-  renderProductionCountsBody();
-  mountEvidencePanel(tabPanel, supabase, istToday());
-}
-
-async function loadProductionTab() {
-  if (!can("production")) return;
-  if (!tabPanel) return;
-  if (!PRODUCTION_VALUE_MONTH) PRODUCTION_VALUE_MONTH = `${istToday().slice(0, 7)}-01`;
-  renderProductionShell();
-  await Promise.all([
-    loadProductionValue(),
-    loadProductionCounts(),
-  ]);
-}
-
-async function loadProductionCounts({ force = false } = {}) {
-  if (!can("production")) return;
-  // The lens reads the shared live pipeline (also feeding the headline cards); no private request of its own.
-  renderProductionCountsBody();
-  await loadLivePipeline({ force });
-}
-
 function istToday() {
   // YYYY-MM-DD in Asia/Kolkata (en-CA formats as ISO).
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
 
-function productionValueMonthOptions() {
-  const [y, m] = istToday().split("-").map(Number);
-  const out = [];
-  for (let i = 0; i < 12; i += 1) {
-    const d = new Date(Date.UTC(y, m - 1 - i, 1));
-    const iso = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-01`;
-    out.push({
-      value: iso,
-      label: new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric", timeZone: "UTC" }).format(d),
-    });
+const ppRes = () => ({ status: "idle", data: null, rows: [], message: "", sig: "", more: false, moreError: "" });
+const ppFresh = () => ({
+  mode: PP_DEFAULT_MODE, period: "month", from: "", to: "", product: "", productName: "", draftProduct: "", draftError: "",
+  res: Object.fromEntries(PP_MODES.map((m) => [m.id, ppRes()])), navOpen: false, filtersOpen: false, exporting: false, note: "",
+});
+let PP = ppFresh();
+const ppSig = (mode = PP.mode) => ppScopeKey(mode, PP);
+const ppCur = () => PP.res[PP.mode];
+const ppLive = (mode) => (PP.res[mode].sig === ppSig(mode) && (PP.res[mode].status !== "ok" || Date.now() - (PP.res[mode].at || 0) < PP_TTL) ? PP.res[mode] : null); // a result is only current when its scope key matches
+const ppToday = () => istToday();
+const ppKpi = (label, value, sub, info) => xsKpi(label, escapeHtml(value), sub ? escapeHtml(sub) : "", info);
+const PP_TTL = 5 * 60 * 1000; // a loaded result is reused for five minutes within the same scope
+const ppQty = (v, uom) => (hasValue(v) ? `${formatNumberIN(v)}${uom ? ` ${uom}` : ""}` : "Unavailable");
+const ppProductLabel = (id, name) => (name ? name : hasValue(id) ? `Product #${id}` : "Unknown product");
+const PP_INFO = {
+  scope: { note: "Records dated within the period, up to its end date.", detail: "Receipts, filling and transfers use the dates the records carry. Records without a date cannot be placed in a period; they stay visible in Exceptions." },
+  pipeline: { note: "Where every batch stands today. The period does not apply.", detail: "The pipeline is a current position: it uses today's stock and movement records, whatever period is chosen above." },
+  receipts: { note: "Bulk quantity recorded into finished-goods bulk stock, by unit.", detail: "Kg, L and Nos are different units and are never added together. Reversed receipts net to zero." },
+  batches: { note: "Batches identified from the receipts in the period.", detail: "A batch is counted once however many receipts it has." },
+  filling: { note: "Packs recorded as filled from bulk into finished packs.", detail: "Filling and finished-goods transfer are separate operations with separate counts; later labelling and cartoning are not counted here." },
+  transfer: { note: "Packs recorded as transferred into finished goods.", detail: "A different operation from filling. The two are never added together." },
+  reference: { note: "Bulk receipts priced at the approved costing reference. A reference value, not a book or sales amount.", detail: "Only receipts whose batch, unit and rate are all verified are valued. A covered subtotal is labelled with how many receipts it covers." },
+  tally: { note: "Transfer amount in the Tally book snapshot. A separate book figure.", detail: "It is not checked against the receipts or the reference value and is never combined with them." },
+  plans: { note: "Production plan headers that overlap the period, with their status.", detail: "An applied header alone does not make a frozen target. Plan achievement is not shown until a comparable approved target exists." },
+  yield: { note: "Cumulative qualified receipts against the standard finished yield (corrected batch size less process loss).", detail: "A batch measure: it is read once per batch, not added across its receipt rows. It can exceed 100%." },
+  evidence: { note: "Records whose source evidence needs review.", detail: "Includes receipt lineage, batch record and unit findings, SKU classification, date and missing-line findings, and filling records without a verified bulk receipt." },
+};
+
+// ---- requests -----------------------------------------------------------------------------------------------------------------------
+function ppSetRange(period) {
+  PP.period = period;
+  if (period !== "custom") { const r = ppPeriodRange(period, ppToday()); PP.from = r.from; PP.to = r.to; }
+}
+async function ppLoad(mode, { more = false, force = false } = {}) {
+  if (!can("production") || !tabPanel) return;
+  const sig = ppSig(mode), key = `pp:${mode}`, cur = PP.res[mode];
+  if (!more && !force && cur.sig === sig && (cur.status === "ok" || cur.status === "loading")) return;
+  if (more && (cur.sig !== sig || cur.status !== "ok" || !cur.more)) return;
+  if (mode !== "pipeline") {
+    const err = ppScopeError({ from: PP.from, to: PP.to, today: ppToday() });
+    if (err) { PP.res[mode] = { ...ppRes(), status: "invalid", message: err, sig }; ppRender(); return; }
   }
-  return out;
-}
-
-// Pure: selectable cutoff range for a report month (first of month) given today's IST date.
-function asOfBoundsFor(monthStart, today) {
-  const [y, m] = monthStart.split("-").map(Number);
-  const monthEnd = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-  return { min: monthStart, max: monthEnd < today ? monthEnd : today };
-}
-
-// Pure: every selectable day in [min, max], as ISO values with a readable label.
-function asOfDayOptionsFor(bounds) {
-  const out = [];
-  const fmt = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", weekday: "short", timeZone: "UTC" });
-  const last = Number(bounds.max.slice(8, 10));
-  for (let d = Number(bounds.min.slice(8, 10)); d <= last; d += 1) {
-    const iso = `${bounds.min.slice(0, 8)}${String(d).padStart(2, "0")}`;
-    out.push({ value: iso, label: fmt.format(new Date(`${iso}T00:00:00Z`)).replace(/,/g, "") });
-  }
-  return out;
-}
-
-function productionValueAsOfBounds() {
-  return asOfBoundsFor(PRODUCTION_VALUE_MONTH, istToday());
-}
-
-function renderAsOfOptionsHtml() {
-  const b = productionValueAsOfBounds();
-  return [`<option value=""${PRODUCTION_VALUE_ASOF === "" ? " selected" : ""}>Default (latest allowed)</option>`]
-    .concat(asOfDayOptionsFor(b).map((o) => `<option value="${escapeHtml(o.value)}"${o.value === PRODUCTION_VALUE_ASOF ? " selected" : ""}>${escapeHtml(o.label)}</option>`))
-    .join("");
-}
-
-function classifyValueError(error) {
-  const code = String((error && (error.code || error.status)) || "");
-  const msg = String((error && error.message) || "");
-  if (code === "42501" || code === "403" || /permission required/i.test(msg)) return "denied";
-  if (code === "401" || code === "PGRST301" || /jwt|not authenticated|session/i.test(msg)) return "expired";
-  if (code === "22023") return "invalid";
-  return "error";
-}
-
-async function loadProductionValue() {
-  if (!can("production")) return;
-  if (!PRODUCTION_VALUE_MONTH) PRODUCTION_VALUE_MONTH = `${istToday().slice(0, 7)}-01`;
-  const token = beginRequest("production:value");
-  PRODUCTION_VALUE = { status: "loading", data: null, message: "" };
-  renderProductionValueBody();
-
-  const args = { p_report_month: PRODUCTION_VALUE_MONTH };
-  if (PRODUCTION_VALUE_ASOF) args.p_as_of_date = PRODUCTION_VALUE_ASOF;
-  PRODUCTION_VALUE_REQUESTED = `${PRODUCTION_VALUE_MONTH}|${PRODUCTION_VALUE_ASOF}`;
-  const { data, error } = await settle(
-    supabase.rpc("get_mis_production_value_summary", args),
-  );
-  if (!isLatestRequest("production:value", token)) return;
-
+  const token = beginRequest(key);
+  const offset = more ? cur.rows.length : 0;
+  if (more) { cur.moreError = ""; cur.loadingMore = true; } else PP.res[mode] = { ...ppRes(), status: "loading", sig };
+  ppRender();
+  const { data, error } = await settle(supabase.rpc(PP_RPC, ppArgs(mode, PP, { offset, limit: mode === "pipeline" ? 100 : PP_PAGE_SIZE })));
+  if (!isLatestRequest(key, token) || ppSig(mode) !== sig) return;
+  const r = PP.res[mode];
   if (error) {
-    console.error("[MIS] Production value summary load failed", error);
-    ACTIVE_TAB_FAILED = true;
-    PRODUCTION_VALUE = {
-      status: classifyValueError(error),
-      data: null,
-      message: errorMessage(error),
-    };
-  } else if (!data || typeof data !== "object" || Array.isArray(data)) {
-    PRODUCTION_VALUE = {
-      status: "error",
-      data: null,
-      message: "The server returned an unexpected response.",
-    };
+    const status = classifyApiError(error);
+    if (status === "error" || status === "timeout") console.error("[MIS] ei_production_performance failed", error);
+    if (more) { r.loadingMore = false; r.moreError = errorMessage(error); }
+    else PP.res[mode] = { ...ppRes(), status, message: errorMessage(error), sig };
+    if (status === "error" && mode === PP.mode) ACTIVE_TAB_FAILED = true;
+  } else if (!data || typeof data !== "object" || Array.isArray(data) || data.mode !== mode || !Array.isArray(data.rows)) {
+    if (more) { r.loadingMore = false; r.moreError = "The server returned an unexpected page."; }
+    else PP.res[mode] = { ...ppRes(), status: "error", message: "The server returned an unexpected response.", sig };
   } else {
-    PRODUCTION_VALUE = { status: "ok", data, message: "" };
+    const seen = new Set(more ? r.rows.map((x) => x.row_key) : []);
+    const rows = more ? [...r.rows, ...data.rows.filter((x) => !seen.has(x.row_key))] : data.rows;
+    PP.res[mode] = { status: "ok", data, rows, message: "", sig, at: Date.now(), more: !!data.has_more && rows.length < Number(data.total_rows), moreError: "", loadingMore: false };
   }
-  renderProductionValueBody();
+  ppRender();
+}
+function ppEnsure() { const m = PP.mode, r = PP.res[m]; if (r.status === "idle" || r.sig !== ppSig(m) || (r.status === "ok" && !ppLive(m))) ppLoad(m, { force: true }); }
+function ppScopeChanged({ focus = "" } = {}) {
+  PP.note = ""; PP.filtersOpen = false; document.body.classList.remove("ei-sheet-lock");
+  ppRenderChrome();
+  ppEnsure();
+  if (focus) $(focus)?.focus?.({ preventScroll: true });
 }
 
-function formatPercent(value) {
-  if (value == null || value === "") return "-";
-  const n = Number(value);
-  if (!Number.isFinite(n)) return String(value);
-  return `${formatNumberIN(n)}%`;
+// ---- shell ------------------------------------------------------------------------------------------------------------------------------
+function ppSyncFromHash() {
+  const r = ppRoute(window.location.hash);
+  if (!r) return;
+  if (r.mode) PP.mode = r.mode;
+  if (r.product) { PP.product = r.product; PP.productName = ""; }
 }
+function ppWriteHash({ push = false } = {}) {
+  const want = ppHash(PP.mode);
+  try { if (window.location.hash === want) return; window.history[push ? "pushState" : "replaceState"](null, "", want); } catch { /* hash sync is a convenience only */ }
+}
+function loadProductionTab() {
+  if (!can("production") || !tabPanel) return Promise.resolve();
+  const keep = Object.fromEntries(Object.entries(PP.res).map(([k, v]) => [k, v.status === "loading" ? ppRes() : v])); // a request retired by the tab switch must not stay "loading"
+  PP = { ...ppFresh(), res: keep, product: PP.product, productName: PP.productName, period: PP.period, from: PP.from, to: PP.to, mode: PP.mode };
+  if (!PP.from || !PP.to) ppSetRange(PP.period);
+  ppSyncFromHash();
+  tabPanel.innerHTML = `
+    <div class="ei-lens ei-lens-production xs pp">
+      ${lensHeadHtml("Production Performance")}
+      <div class="sx-top">
+        <div class="sx-nav" id="ppNav"></div>
+        <div class="sx-tools sx-tools-lite" id="ppTools"></div>
+        <div class="sx-scope" id="ppScope" aria-label="Scope of this view"></div>
+      </div>
+      <div id="ppChips"></div>
+      <div id="ppNotice"></div>
+      <div id="ppView" class="ei-view pp-view" role="tabpanel" tabindex="-1" aria-live="polite"></div>
+    </div>
+    <div class="sx-backdrop" id="ppBackdrop" hidden></div>`;
+  ppWriteHash();
+  ppRenderChrome();
+  ppRenderView();
+  ppEnsure();
+  return Promise.resolve();
+}
+function ppRender() { if (ACTIVE_TAB !== "production" || !$("ppView")) return; ppRenderTools(); ppRenderScope(); ppRenderView(); }
+function ppRenderChrome() { if (ACTIVE_TAB !== "production" || !$("ppNav")) return; ppRenderNav(); ppRenderTools(); ppRenderScope(); ppRenderChips(); ppRenderView(); }
 
-const PV_STATUS_LABELS = {
-  BULK_RECEIPT_COVERED_REFERENCE: "Bulk receipts, approved reference cost (covered subtotal)",
-  NO_PREVIOUS_MONTH_APPROVED_COST: "No approved cost run for the previous month",
-};
-const PV_COMPONENT_POLICY_LABELS = {
-  RM_STORES_PM_EXCLUDED:
-    "Rate includes RM and RM materials-stores share only. PM stores, packing labour and PM costs are excluded from bulk.",
-};
-
-function pvCard({ cls = "", title, value, badge = "", caption = "", unavailable = false }) {
+function ppNavHtml() {
+  const groups = [...new Set(PP_MODES.map((m) => m.group))];
+  const cur = ppModeOf(PP.mode);
+  const idx = PP_MODES.findIndex((m) => m.id === cur.id) + 1;
+  const tabs = groups.map((g) => `<span class="sx-seg-group" role="presentation"><span class="sx-seg-cap" aria-hidden="true">${escapeHtml(g)}</span>${PP_MODES.filter((m) => m.group === g).map((m) => {
+    const on = m.id === cur.id;
+    return `<button type="button" role="tab" id="ppTab-${m.id}" class="sx-tab${on ? " active" : ""}" data-pp-mode="${m.id}" aria-selected="${on}" aria-controls="ppView" tabindex="${on ? "0" : "-1"}">${escapeHtml(m.label)}</button>`;
+  }).join("")}</span>`).join("");
+  const options = groups.map((g) => `<li class="sx-sheet-group" role="presentation">${escapeHtml(g)}</li>${PP_MODES.filter((m) => m.group === g).map((m) => {
+    const on = m.id === cur.id;
+    return `<li role="option" id="ppOpt-${m.id}" class="sx-opt${on ? " active" : ""}" data-pp-opt="${m.id}" aria-selected="${on}" tabindex="-1"><span class="sx-opt-txt"><b>${escapeHtml(m.label)}</b><small>${escapeHtml(m.purpose)}</small></span>${on ? ICON_CHECK : ""}</li>`;
+  }).join("")}`).join("");
   return `
-    <div class="pv-kpi ${cls}${unavailable ? " unavailable" : ""}">
-      <div class="pv-kpi-title">${escapeHtml(title)}</div>
-      <div class="pv-kpi-value">${escapeHtml(value)}</div>
-      ${badge ? `<div class="pv-kpi-badge">${escapeHtml(badge)}</div>` : ""}
-      ${caption ? `<div class="pv-kpi-caption">${escapeHtml(caption)}</div>` : ""}
+    <div class="sx-seg" id="ppTabs" role="tablist" aria-label="Production views">${tabs}</div>
+    <div class="sx-sel" id="ppSel">
+      <button type="button" class="sx-sel-btn" id="ppNavBtn" aria-haspopup="listbox" aria-expanded="${PP.navOpen}" aria-controls="ppNavList" aria-label="Production view: ${escapeHtml(cur.label)}, ${escapeHtml(cur.group)} group, ${idx} of ${PP_MODES.length}. Change view">
+        <span class="sx-sel-txt"><small>${escapeHtml(cur.group)}</small><b>${escapeHtml(cur.label)}</b></span>${ICON_CHEV}
+      </button>
+      <div class="sx-sheet" id="ppNavSheet"${PP.navOpen ? "" : " hidden"}>
+        <div class="sx-sheet-head"><strong id="ppNavTitle">Production views</strong><button type="button" class="ei-ctl ei-ctl-close" id="ppNavClose" aria-label="Close view list" title="Close">${ICON_X}</button></div>
+        <ul class="sx-list" id="ppNavList" role="listbox" aria-labelledby="ppNavTitle">${options}</ul>
+      </div>
     </div>`;
 }
-
-function pvHasValue(v) {
-  return v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+function ppRenderNav() { const h = $("ppNav"); if (h) { h.innerHTML = ppNavHtml(); $("ppView")?.setAttribute("aria-labelledby", `ppTab-${PP.mode}`); } }
+function ppSetNavOpen(open, { restoreFocus = false } = {}) {
+  PP.navOpen = !!open;
+  const sheet = $("ppNavSheet"), btn = $("ppNavBtn");
+  if (!sheet || !btn) return;
+  if (PP.navOpen && PP.filtersOpen) ppSetFiltersOpen(false);
+  sheet.hidden = !PP.navOpen;
+  btn.setAttribute("aria-expanded", String(PP.navOpen));
+  const bd = $("ppBackdrop"); if (bd) bd.hidden = !(PP.navOpen && isPhoneFilters());
+  document.body.classList.toggle("ei-sheet-lock", (PP.navOpen || PP.filtersOpen) && isPhoneFilters());
+  if (PP.navOpen) $(`ppOpt-${PP.mode}`)?.focus?.({ preventScroll: true });
+  else if (restoreFocus) btn.focus();
+}
+function ppSetMode(mode, { push = true, focus = "" } = {}) {
+  if (!PP_MODES.some((m) => m.id === mode)) return;
+  const changed = mode !== PP.mode;
+  PP.mode = mode; PP.navOpen = false; PP.filtersOpen = false; PP.note = "";
+  document.body.classList.remove("ei-sheet-lock");
+  if (changed) ppWriteHash({ push });
+  ppRenderChrome();
+  ppEnsure();
+  if (focus) $(focus)?.focus?.({ preventScroll: true });
 }
 
-// Pure presentation of the server payload. No arithmetic: every rupee figure is shown exactly as
-// supplied, and a missing figure is a word, never "₹0".
-function buildProductionValueCards(d) {
-  const noRun = d.status === "NO_PREVIOUS_MONTH_APPROVED_COST";
-  const events = pvHasValue(d.receipt_event_count) ? Number(d.receipt_event_count) : null;
-  const unvalued = pvHasValue(d.receipt_unvalued_count) ? Number(d.receipt_unvalued_count) : null;
-  const corrections = pvHasValue(d.receipt_correction_event_count) ? Number(d.receipt_correction_event_count) : 0;
-  const rStatus = d.receipt_value_status;
-
-  // 1. Planned
-  let planned;
-  if (pvHasValue(d.planned_reference_covered_value)) {
-    planned = pvCard({
-      title: "Planned bulk value",
-      value: formatCurrencyINR(d.planned_reference_covered_value),
-      badge: d.plan_status === "FROZEN" ? "Frozen plan" : String(d.plan_status || "").replace(/_/g, " ").toLowerCase(),
-      caption: pvHasValue(d.planned_unvalued_count) && Number(d.planned_unvalued_count) > 0
-        ? `${formatIntegerIN(d.planned_unvalued_count)} planned product(s) unvalued - covered subtotal`
-        : "Reference estimate",
-    });
-  } else {
-    planned = pvCard({
-      title: "Planned bulk value",
-      value: "Unavailable",
-      unavailable: true,
-      badge: d.plan_status === "UNAVAILABLE_PENDING_FROZEN_PLAN" ? "Pending frozen plan" : "",
-      caption: d.plan_status === "UNAVAILABLE_PENDING_FROZEN_PLAN"
-        ? "No approved frozen plan snapshot yet; no planned amount is shown."
-        : "No planned amount supplied for this period.",
-    });
-  }
-
-  // 2. Actual bulk received (covered)
-  let recv;
-  if (noRun) {
-    recv = pvCard({ title: "Bulk received - covered value", value: "Unavailable", unavailable: true, badge: "No approved cost", caption: "Previous month has no approved cost run, so receipts cannot be valued." });
-  } else if (rStatus === "BLOCKED_CORRECTION_LINEAGE" || (!pvHasValue(d.receipt_reference_covered_value) && corrections > 0)) {
-    recv = pvCard({ title: "Bulk received - covered value", value: "Withheld", unavailable: true, badge: "Correction lineage blocked", caption: `${formatIntegerIN(corrections)} correction event(s) in period; subtotal withheld until lineage is verified.` });
-  } else if (!pvHasValue(d.receipt_reference_covered_value)) {
-    const allUnvalued = events !== null && events > 0 && unvalued === events;
-    recv = pvCard({
-      title: "Bulk received - covered value",
-      value: allUnvalued ? "Unvalued" : events === 0 ? "No receipts" : "Unavailable",
-      unavailable: true,
-      caption: allUnvalued ? `All ${formatIntegerIN(events)} receipt event(s) lack an approved rate.` : events === 0 ? "No bulk receipt events in this period." : "No covered value supplied.",
-    });
-  } else {
-    const partial = rStatus === "PARTIAL_COVERAGE" || (unvalued !== null && unvalued > 0);
-    recv = pvCard({
-      title: "Bulk received - covered value",
-      value: formatCurrencyINR(d.receipt_reference_covered_value),
-      badge: partial ? "Partial coverage" : "Covered subtotal",
-      caption: `${events === null ? "-" : formatIntegerIN(events)} receipt event(s)${unvalued ? `, ${formatIntegerIN(unvalued)} unvalued and excluded` : ""}. Not full cost or actual expense.`,
-    });
-  }
-
-  // 3. Completed
-  const completed = pvHasValue(d.completed_reference_value)
-    ? pvCard({ title: "Completed bulk value", value: formatCurrencyINR(d.completed_reference_value), badge: String(d.completed_status || "").replace(/_/g, " ").toLowerCase(), caption: "Canonical completion events." })
-    : pvCard({ title: "Completed bulk value", value: "N/A", unavailable: true, badge: d.completed_status === "NOT_VERIFIED" || !d.completed_status ? "Not verified" : String(d.completed_status).replace(/_/g, " ").toLowerCase(), caption: "No canonical batch-completion event is verified yet." });
-
-  // 4. Transferred FG (Tally book basis; deliberately a separate card style)
-  const lines = pvHasValue(d.transfer_line_count) ? Number(d.transfer_line_count) : null;
-  const missing = pvHasValue(d.transfer_missing_amount_lines) ? Number(d.transfer_missing_amount_lines) : 0;
-  const snap = d.tally_snapshot_as_of ? `Tally snapshot ${formatDateIN(d.tally_snapshot_as_of)}. ` : "";
-  const recon = d.transfer_reconciliation_status === "NOT_CHECKED_BY_BOOK_TOTAL"
-    ? "Not reconciled to batch log."
-    : d.transfer_reconciliation_status ? `Reconciliation: ${String(d.transfer_reconciliation_status).replace(/_/g, " ").toLowerCase()}.` : "";
-  const transfer = pvHasValue(d.tally_fg_transfer_book_value)
-    ? pvCard({ cls: "book", title: "Transferred to FG - book value", value: formatCurrencyINR(d.tally_fg_transfer_book_value), badge: "Tally book basis", caption: `${lines === null ? "-" : formatIntegerIN(lines)} voucher line(s)${missing ? `, ${formatIntegerIN(missing)} without amount` : ""}. ${snap}${recon}` })
-    : pvCard({ cls: "book", title: "Transferred to FG - book value", value: lines === 0 ? "No transfers" : "Unavailable", unavailable: true, badge: "Tally book basis", caption: lines === 0 ? `No Tally transfer lines in period. ${snap}`.trim() : `${snap}No book value supplied.`.trim() });
-
-  return [planned, recv, completed, transfer].join("");
-}
-
-function renderProductionValueBody() {
-  const body = $("productionValueBody");
-  if (!body) return;
-  const st = PRODUCTION_VALUE;
-  body.setAttribute("aria-busy", st.status === "loading" ? "true" : "false");
-  if (st.status === "loading") {
-    body.innerHTML = `<div class="pv-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading production values...</div>`;
-    return;
-  }
-  if (st.status !== "ok") {
-    const text = {
-      denied: "You do not have permission to view production values.",
-      expired: "Your session has expired or could not be verified. Sign in again, then retry.",
-      invalid: "That report month or cut-off date is not valid for the server.",
-      error: "Failed to load production values.",
-    }[st.status];
-    const detail = st.status === "error" || st.status === "invalid" ? ` ${escapeHtml(st.message)}` : "";
-    body.innerHTML = `<div class="pv-state error" role="alert">${escapeHtml(text)}${detail}${
-      st.status === "denied" ? "" : ` <button type="button" class="mis-retry-btn" data-mis-retry="production-value">Retry</button>`
-    }</div>`;
-    return;
-  }
-
-  const d = st.data;
-  const noRun = d.status === "NO_PREVIOUS_MONTH_APPROVED_COST";
-  const comparable = d.comparability === "COMPARABLE" && pvHasValue(d.plan_achievement_pct);
-  const policy = d.component_policy
-    ? PV_COMPONENT_POLICY_LABELS[d.component_policy] || `Component policy: ${d.component_policy}`
-    : "";
-  const statusLabel = PV_STATUS_LABELS[d.status] || (d.status ? String(d.status).replace(/_/g, " ").toLowerCase() : "");
-  const basis = [
-    `Report month <b>${escapeHtml(formatDateIN(d.report_month))}</b>`,
-    `Events to <b>${escapeHtml(formatDateIN(d.as_of_date))}</b>`,
-    noRun ? "" : `Approved cost run <b>#${escapeHtml(d.approved_cost_run_id ?? "-")}</b> (valued ${escapeHtml(formatDateIN(d.approved_cost_valuation_date))})`,
-  ].filter(Boolean).join(" &middot; ");
-
-  body.innerHTML = `
-    <div class="pv-basis">${basis}</div>
-    <div class="pv-kpi-grid">${buildProductionValueCards(d)}</div>
-    <div class="pv-achievement">
-      <span class="pv-achievement-label">Plan achievement</span>
-      <span class="pv-achievement-value">${comparable ? escapeHtml(formatPercent(d.plan_achievement_pct)) : "N/A"}</span>
-      <span class="pv-achievement-note">${comparable ? "Server-confirmed comparable basis." : "Not comparable: no frozen plan or verified completion on the same cost basis. Receipts and Tally book value are never used as a plan percentage."}</span>
-    </div>
-    <details class="pv-notes">
-      <summary>Basis, coverage and exclusions</summary>
-      <ul>
-        <li>Indicative covered subtotal at approved reference cost; it is not full COP or actual expense.</li>
-        ${statusLabel ? `<li>Server status: ${escapeHtml(statusLabel)}.</li>` : ""}
-        ${policy ? `<li>${escapeHtml(policy)}</li>` : ""}
-        <li>Receipts use legacy physical storage postings; a stored receipt is not a formal batch completion.</li>
-        <li>Tally book value is a separate accounting basis and is not comparable with the reference-cost figures.</li>
-        <li>The Overview "Transferred to Finished Goods Value" indicator comes from the executive summary snapshot, not from this report; the two sources can differ.</li>
-        <li>Planned bulk value and plan achievement stay unavailable until a governed frozen plan exists. Verified completed production is deferred to the Production Work Log; receipts and Tally book value are never presented as completion.</li>
-        <li>Physical quantities in Kg, L and Nos are never added together.</li>
-      </ul>
-    </details>`;
-}
-
-function renderProductionValueSection() {
-  const opts = productionValueMonthOptions();
-  if (!opts.some((o) => o.value === PRODUCTION_VALUE_MONTH)) {
-    opts.unshift({ value: PRODUCTION_VALUE_MONTH, label: formatDateIN(PRODUCTION_VALUE_MONTH) });
-  }
-  return `
-    <section class="pv" id="productionValueSection" aria-labelledby="pvHeading">
-      <div class="pv-head">
-        <h3 class="pv-heading ei-section-title" id="pvHeading">Production value <span class="ei-asof">Selected period</span></h3>
-        <div class="pv-controls">
-          <label class="pv-field"><span>Month</span>
-            <select id="pvMonth" class="pv-input">${opts
-              .map((o) => `<option value="${escapeHtml(o.value)}"${o.value === PRODUCTION_VALUE_MONTH ? " selected" : ""}>${escapeHtml(o.label)}</option>`)
-              .join("")}</select></label>
-          <label class="pv-field"><span>As of</span>
-            <select id="pvAsOf" class="pv-input" aria-describedby="pvAsOfStatus">${renderAsOfOptionsHtml()}</select></label>
-        </div>
-      </div>
-      <div class="pv-asof-status" id="pvAsOfStatus" aria-live="polite">${renderAsOfStatusHtml()}</div>
-      <div id="productionValueBody" class="pv-body"></div>
-    </section>`;
-}
-
-// The cutoff is a select of exactly the days allowed for the chosen report month (1..last day, capped at
-// today IST). A native date input cannot stop iOS from scrolling to other months, so it is not used. The
-// range/ISO guard below stays as a safety net, and the chosen cutoff is also echoed as plain text.
-function renderAsOfStatusHtml() {
-  const b = productionValueAsOfBounds();
-  const range = `${formatDateIN(b.min)} to ${formatDateIN(b.max)}`;
-  const chosen = PRODUCTION_VALUE_ASOF
-    ? `Cutoff: <b>${escapeHtml(formatDateIN(PRODUCTION_VALUE_ASOF))}</b> <button type="button" class="mis-retry-btn pv-asof-clear" data-pv-asof-clear>Use default</button>`
-    : `Cutoff: <b>default</b> (latest allowed, ${escapeHtml(formatDateIN(b.max))})`;
-  return `${chosen}<span class="pv-asof-range"> &middot; allowed ${escapeHtml(range)}</span>${
-    PRODUCTION_ASOF_NOTICE ? `<div class="pv-asof-notice" role="status">${escapeHtml(PRODUCTION_ASOF_NOTICE)}</div>` : ""
-  }`;
-}
-
-function refreshAsOfStatus() {
-  const el = $("pvAsOfStatus");
-  if (el) el.innerHTML = renderAsOfStatusHtml();
-}
-
-function applyProductionValueSelection({ monthChanged = false } = {}) {
-  const input = $("pvAsOf");
-  const b = productionValueAsOfBounds();
-  // Month change keeps the stored choice (then range-checks it); a change on the day control takes its value.
-  const raw = monthChanged ? PRODUCTION_VALUE_ASOF : input?.value || "";
-  let asof = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : "";
-  PRODUCTION_ASOF_NOTICE = "";
-  if (asof && (asof < b.min || asof > b.max)) {
-    PRODUCTION_ASOF_NOTICE = monthChanged
-      ? `Cutoff ${formatDateIN(asof)} is outside the selected month, so the default cutoff is used.`
-      : `Cutoff ${formatDateIN(asof)} is outside ${formatDateIN(b.min)} to ${formatDateIN(b.max)}, so the default cutoff is used.`;
-    asof = "";
-  }
-  PRODUCTION_VALUE_ASOF = asof;
-  if (input && (monthChanged || input.value !== asof)) {
-    input.innerHTML = renderAsOfOptionsHtml();
-    input.value = asof;
-  }
-  refreshAsOfStatus();
-}
-
-function onProductionValueControlChange(ev) {
-  const monthChanged = ev?.target?.id === "pvMonth";
-  if (monthChanged) {
-    const month = $("pvMonth")?.value;
-    if (month) PRODUCTION_VALUE_MONTH = month;
-  }
-  applyProductionValueSelection({ monthChanged });
-  // One request per effective selection: skip when month and cutoff are what was last requested.
-  if (!monthChanged && `${PRODUCTION_VALUE_MONTH}|${PRODUCTION_VALUE_ASOF}` === PRODUCTION_VALUE_REQUESTED) return;
-  loadProductionValue();
-}
-
-function clearProductionAsOf() {
-  PRODUCTION_VALUE_ASOF = "";
-  PRODUCTION_ASOF_NOTICE = "";
-  const input = $("pvAsOf");
-  if (input) input.value = "";
-  refreshAsOfStatus();
-  loadProductionValue();
-}
-
-function renderProductionCountsBody() {
-  const host = $("productionCounts");
+// Toolbar: filter, then export, in the canonical order. The filter drawer carries the product scope.
+function ppRenderTools() {
+  const host = $("ppTools");
   if (!host) return;
-  const st = LIVE_PIPELINE;
-  host.setAttribute("aria-busy", st.status === "loading" ? "true" : "false");
-  if (st.status === "loading" || st.status === "idle") {
-    host.innerHTML = `<div class="pv-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading batch counts...</div>`;
-    return;
-  }
-  if (st.status === "error") {
-    host.innerHTML = `<div class="pv-state error" role="alert">Failed to load production batch counts. ${escapeHtml(st.message)} <button type="button" class="mis-retry-btn" data-mis-retry="production-counts">Retry</button></div>`;
-    return;
-  }
-  const s = st.data || {};
-  const pstage = pipelineBars(s);
-  const pover = subsetShare(s.work_in_process_batch_count, s.overdue_work_in_process_batch_count);
-  // Counts only, straight from the server. Current state of the live pipeline; not month-bound.
-  const cards = [
-    { title: "Active Pipeline Batches", value: formatIntegerIN(s.active_pipeline_batch_count) },
-    { title: "Work in Process Batches", value: formatIntegerIN(s.work_in_process_batch_count), bar: pstage && { pct: pstage.rows[0].pct, note: "Stage size vs FG bulk and bottled; stages do not overlap" } },
-    {
-      title: "Overdue WIP Batches",
-      value: formatIntegerIN(s.overdue_work_in_process_batch_count),
-      state: Number(s.overdue_work_in_process_batch_count) > 0 ? "warning" : "",
-      bar: pover && { pct: pover.pct, note: `${pover.pct}% of work in process (a subset, not a stage)` },
-    },
-    { title: "FG Bulk Batches", value: formatIntegerIN(s.finished_goods_bulk_batch_count), bar: pstage && { pct: pstage.rows[1].pct, note: "Stage size vs the other stages" } },
-    { title: "Bottled Stock Batches", value: formatIntegerIN(s.bottled_stock_batch_count), bar: pstage && { pct: pstage.rows[2].pct, note: "Stage size vs the other stages" } },
-    { title: "Total Canonical Batches", value: formatIntegerIN(s.total_canonical_batch_count) },
-  ];
-
+  const n = PP.product ? 1 : 0;
+  const open = !!PP.filtersOpen;
+  const r = ppLive(PP.mode);
+  const canExport = r && r.status === "ok" && r.data && Number(r.data.total_rows) > 0 && PP.mode !== "summary";
+  const focusId = document.activeElement?.id && host.contains(document.activeElement) ? document.activeElement.id : "";
+  host.hidden = false;
   host.innerHTML = `
-    <div class="production-scope-note">Batches as they stand now${st.asOf ? `, loaded ${escapeHtml(formatDateTimeIN(st.asOf))}` : ""}. The Overview uses this same response. Not tied to the report month selected below.</div>
-    <div class="production-summary-grid">
-      ${cards
-        .map(
-          (card) => `
-            <div class="production-summary-card ${card.state || ""}">
-              <div class="production-summary-title">${escapeHtml(card.title)}</div>
-              <div class="production-summary-value">${escapeHtml(card.value)}</div>
-              ${card.bar ? dbar(card.bar.pct, card.bar.note) : ""}
-            </div>
-          `,
-        )
-        .join("")}
+    <div id="ppFilters" class="ei-filters${open ? " is-open" : ""}">
+      <button type="button" class="ei-ctl ei-ctl-filter${n ? " is-active" : ""}" id="ppFilterToggle" title="Filters${n ? ` (${n} active)` : ""}" aria-label="Filters${n ? `, ${n} active` : ""}" aria-haspopup="dialog" aria-expanded="${open}" aria-controls="ppFilterFields">${GLYPH("filter", 16)}${n ? `<span class="ei-ctl-badge" aria-hidden="true">${n}</span>` : ""}</button>
+      <div id="ppFilterFields" class="ei-filter-fields ei-pop" role="dialog" aria-labelledby="ppFilterTitle" tabindex="-1">
+        <div class="ei-filter-sheet-head"><strong id="ppFilterTitle" tabindex="-1">Filters</strong><button type="button" class="ei-ctl ei-ctl-close" id="ppFilterClose" aria-label="Close filters" title="Close">${ICON_X}</button></div>
+        <section class="ei-filter-sec" aria-label="Product"><h3 class="ei-filter-group">Product</h3>
+          <div class="ei-filter-grid"><label class="ei-field"><span>Product id</span><input type="text" inputmode="numeric" id="ppProductId" value="${escapeHtml(PP.draftProduct !== "" ? PP.draftProduct : PP.product)}" placeholder="All products" autocomplete="off" aria-describedby="ppProductNote" /></label></div>
+          <p class="ei-field-error" id="ppProductErr" role="alert">${escapeHtml(PP.draftError)}</p>
+          <p class="ei-field-note" id="ppProductNote">Narrows every view, its export and the totals to one product. Open a row to filter to its product.</p></section>
+        <div class="ei-filter-foot"><button type="button" class="mis-retry-btn" id="ppFilterReset"${PP.product || PP.draftProduct ? "" : " disabled"}>Reset</button><button type="button" class="mis-retry-btn ei-primary" id="ppFilterDone">Done</button></div>
+      </div>
     </div>
-  `;
+    <div class="ei-toolextra">${PP.mode === "summary" ? "" : `<button type="button" id="ppExportBtn" class="ei-ctl fin-age-btn ei-export-btn" data-pp-export aria-label="Export all matching rows as CSV" title="${canExport ? "Export all matching rows as CSV" : "Export is available once the rows have loaded"}"${canExport && !PP.exporting ? "" : " disabled"}>${iconHtml("download", { size: 16 })}<span class="fin-age-btn-label">${PP.exporting ? "Exporting…" : "Export"}</span></button>`}</div>`;
+  if (focusId) $(focusId)?.focus?.({ preventScroll: true });
+  ppFitPopover();
 }
+function ppFitPopover() {
+  const f = $("ppFilterFields");
+  if (!f) return;
+  if (!PP.filtersOpen || isPhoneFilters()) { f.style.maxHeight = ""; return; }
+  f.style.maxHeight = `${Math.max(200, Math.min(520, Math.floor(window.innerHeight - f.getBoundingClientRect().top - 12)))}px`;
+}
+window.addEventListener("resize", () => { if (PP.filtersOpen) ppFitPopover(); });
+function ppSetFiltersOpen(open, { restoreFocus = false } = {}) {
+  PP.filtersOpen = !!open;
+  if (open) { PP.draftProduct = ""; PP.draftError = ""; if (PP.navOpen) ppSetNavOpen(false); }
+  ppRenderTools();
+  document.body.classList.toggle("ei-sheet-lock", (PP.navOpen || PP.filtersOpen) && isPhoneFilters());
+  if (PP.filtersOpen) { const t = $("ppFilterTitle"); (t && t.offsetParent ? t : $("ppFilterFields"))?.focus?.({ preventScroll: true }); }
+  else if (restoreFocus) $("ppFilterToggle")?.focus?.();
+}
+function ppApplyProduct(raw, name = "") {
+  const v = String(raw ?? "").trim();
+  if (v !== "" && !/^\d{1,12}$/.test(v)) { PP.draftProduct = v; PP.draftError = "Enter a product id using digits only."; ppRenderTools(); $("ppProductId")?.focus?.(); return false; }
+  PP.draftProduct = ""; PP.draftError = "";
+  if (v === PP.product) { ppRenderTools(); return true; }
+  PP.product = v; PP.productName = v ? name : "";
+  ppScopeChanged({ focus: "ppFilterToggle" });
+  return true;
+}
+
+function ppRenderScope() {
+  const host = $("ppScope");
+  if (!host) return;
+  const sel = (id, label, opts, cur, tip) => `<label class="sx-chip sx-chip-info sx-chip-date sx-ctl" title="${escapeHtml(tip)}"><span class="sx-ctl-l">${escapeHtml(label)}</span> <select id="${id}" aria-label="${escapeHtml(label)}">${opts.map(([v, l]) => `<option value="${escapeHtml(v)}"${v === cur ? " selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select></label>`;
+  const date = (id, label, v, max) => `<label class="sx-chip sx-chip-info sx-chip-date sx-ctl" title="${escapeHtml(label)} of the period"><span class="sx-ctl-l">${escapeHtml(label)}</span> <input type="date" id="${id}" value="${escapeHtml(v)}" max="${escapeHtml(max)}" aria-label="${escapeHtml(label)} date" /></label>`;
+  const pipeline = PP.mode === "pipeline";
+  const ctl = pipeline
+    ? [`<span class="sx-chip sx-chip-info sx-chip-date sx-ctl sx-ctl-asof" title="Current position"><span class="sx-ctl-l">Position</span><b>Today, ${escapeHtml(formatDateIN(ppToday()))}</b>${sdInfoBtn("Current position", PP_INFO.pipeline.note, "", PP_INFO.pipeline.detail)}</span>`]
+    : [sel("ppPeriod", "Period", PP_PERIODS.map((p) => [p.value, p.label]), PP.period, "Choose a period, or Custom to set the dates"), date("ppFrom", "From", PP.from, ppToday()), date("ppTo", "To", PP.to, ppToday())];
+  const r = ppLive(PP.mode);
+  const focusId = host.contains(document.activeElement) ? document.activeElement.id : "";
+  host.innerHTML = `<div class="sx-ctls" data-n="${ctl.length}">${ctl.join("")}</div>`;
+  if (focusId) document.getElementById(focusId)?.focus?.();
+  ppRenderChips();
+}
+function ppRenderChips() {
+  const host = $("ppChips");
+  if (!host) return;
+  host.innerHTML = PP.product ? `<div class="sx-chips xs-chips" role="group" aria-label="Applied scope"><span class="sx-chip">Product: ${escapeHtml(PP.productName || `#${PP.product}`)}<button type="button" class="sx-chip-x" data-pp-clear="product" aria-label="Remove filter: Product ${escapeHtml(PP.productName || PP.product)}">${X_CHIP}</button></span></div>` : "";
+}
+
+// ---- view ---------------------------------------------------------------------------------------------------------------------------
+const ppStateText = { denied: "You do not have permission to view Production Performance.", expired: "Your session has expired. Sign in again, then retry.", unavailable: "Production Performance is not available on this server yet.", invalid: "This scope or page is not valid.", timeout: "The request took too long. Narrow the period or product, then retry.", error: "Production Performance could not be loaded." };
+function ppStateHtml(r) {
+  if (r.status === "idle" || r.status === "loading") return `<div class="ei-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading ${escapeHtml(ppModeOf(PP.mode).label.toLowerCase())}…</div>`;
+  const retry = ["error", "timeout", "expired"].includes(r.status) ? ` <button type="button" class="mis-retry-btn" data-pp-retry>Retry</button>` : "";
+  const detail = r.status === "invalid" ? r.message : r.status === "error" ? r.message : "";
+  return `<div class="ei-state ${r.status === "unavailable" || r.status === "denied" ? "ei-state-unavailable" : "error"}" role="${r.status === "unavailable" || r.status === "denied" ? "status" : "alert"}"><b>${escapeHtml(ppStateText[r.status] || ppStateText.error)}</b> ${escapeHtml(detail)}${retry}</div>`;
+}
+const ppKpis = (cells, label) => `<section class="sd-panel sd-sum prd-kpis xs-kpis" role="group" aria-label="${escapeHtml(label)}"><div class="sd-sum-body">${cells.join("")}</div></section>`;
+const ppBadge = (st, extra = "") => `<span class="xs-badge xs-t-${st.tone === "caution" ? "warn" : st.tone === "review" ? "warn" : st.tone === "clear" ? "ok" : st.tone === "unavailable" ? "muted" : st.tone}"><i aria-hidden="true"></i>${escapeHtml(st.label)}${extra}</span>`;
+const ppMoreHtml = (r) => (r.more || r.moreError || r.loadingMore ? `<div class="pp-more">${r.moreError ? `<p class="ei-note" role="alert">${escapeHtml(r.moreError)} The rows above are unchanged.</p>` : ""}<button type="button" class="mis-retry-btn" data-pp-more${r.loadingMore ? " disabled" : ""}>${r.loadingMore ? "Loading…" : "Show more rows"}</button><span class="ei-note" role="status">${formatIntegerIN(r.rows.length)} of ${formatIntegerIN(r.data.total_rows)} rows loaded</span></div>` : "");
+function ppCostNote(cost) {
+  return cost.available ? `<p class="ei-note pp-costnote">Reference values use the approved costing reference of ${escapeHtml(cost.valuationDate ? formatDateIN(cost.valuationDate) : "a date not reported")} (run ${escapeHtml(String(cost.runId))}). They are not book, sales or Tally amounts.</p>` : `<p class="ei-note pp-costnote">No approved costing reference was available, so reference values are unavailable (not zero).</p>`;
+}
+function ppRenderView() {
+  const host = $("ppView");
+  if (!host) return;
+  const r = ppLive(PP.mode) || ppCur();
+  const mode = PP.mode;
+  let html;
+  if (!ppLive(mode) || r.status !== "ok") html = ppStateHtml(ppLive(mode) || { status: "loading" });
+  else html = { summary: ppSummaryHtml, manufacturing: ppManufacturingHtml, "filling-packing": ppFillingHtml, pipeline: ppPipelineHtml, exceptions: ppExceptionsHtml }[mode](r);
+  const scroller = host.querySelector(".ei-table-wrap");
+  const top = scroller ? scroller.scrollTop : 0;
+  host.innerHTML = html;
+  const again = host.querySelector(".ei-table-wrap");
+  if (again && top) again.scrollTop = top;
+}
+
+function ppSummaryHtml(r) {
+  const s = summaryModel(r.data);
+  const range = `${s.from ? formatDateIN(s.from) : "-"} to ${s.asOf ? formatDateIN(s.asOf) : "-"}`;
+  const ref = s.reference, tally = s.tally;
+  const refSub = ref.amount === null ? `Unavailable${ref.observed ? ` · ${formatIntegerIN(ref.observed)} receipts observed` : ""}` : `${ref.status.key === "PARTIAL" ? "Covered subtotal" : "At reference"}${s.cost.available && s.cost.valuationDate ? ` · ${formatDateIN(s.cost.valuationDate)}` : ""}`;
+  const cells = [
+    ppKpi("Batches with receipts", s.identifiedBatches === null ? "Unavailable" : formatIntegerIN(s.identifiedBatches), range, PP_INFO.batches),
+    ppKpi("Filling", s.filling ? `${formatIntegerIN(s.filling.packs)} packs` : "None recorded", s.filling ? `${formatIntegerIN(s.filling.lines)} SKU lines` : "No filling records in the period", PP_INFO.filling),
+    ppKpi("FG transfers", s.transfer ? `${formatIntegerIN(s.transfer.packs)} packs` : "None recorded", s.transfer ? `${formatIntegerIN(s.transfer.lines)} SKU lines` : "No transfer records in the period", PP_INFO.transfer),
+    ppKpi("Bulk at reference value", ref.amount === null ? "Unavailable" : formatCurrencyINR(ref.amount), refSub, PP_INFO.reference),
+  ];
+  const receiptRows = s.receipts.length
+    ? `<table class="ei-table pp-mini" aria-label="Receipts by unit"><thead><tr>${th("Unit")}${th("Recorded quantity", true)}${th("Receipts", true)}${th("Batches", true)}</tr></thead><tbody>${s.receipts.map((x) => `<tr><td>${escapeHtml(x.uom || "No unit")}</td><td class="num">${escapeHtml(x.qty === null ? "Unavailable" : formatNumberIN(x.qty))}</td><td class="num">${escapeHtml(x.count === null ? "-" : formatIntegerIN(x.count))}</td><td class="num">${escapeHtml(x.batches === null ? "-" : formatIntegerIN(x.batches))}</td></tr>`).join("")}</tbody></table>`
+    : `<p class="ei-note">No bulk receipts were recorded in the period.</p>`;
+  const valueRow = (label, amount, status, lines) => `<li class="pp-val"><div class="pp-val-h"><b>${escapeHtml(label)}</b><span class="pp-val-a">${escapeHtml(amount === null ? "Unavailable" : formatCurrencyINR(amount))}</span></div><div class="pp-val-s">${status}${lines.map((l) => `<span>${escapeHtml(l)}</span>`).join("")}</div></li>`;
+  const refCover = ref.observed !== null ? `${formatIntegerIN(ref.valued ?? 0)} of ${formatIntegerIN(ref.observed)} receipt groups valued` : "";
+  const values = `<ul class="pp-vals">
+    ${valueRow("Bulk receipts at approved reference", ref.amount, ppBadge(ref.status), [refCover, s.cost.available ? `Costing reference ${s.cost.valuationDate ? formatDateIN(s.cost.valuationDate) : "date not reported"} · run ${s.cost.runId}` : "No approved costing reference"].filter(Boolean))}
+    ${tally ? valueRow("Tally book transfer amount", tally.amount, ppBadge(tally.status), [tally.snapshot ? `Book snapshot ${formatDateIN(tally.snapshot)}` : "No snapshot in range", tally.lines !== null ? `${formatIntegerIN(tally.lines)} voucher lines` : ""].filter(Boolean)) : valueRow("Tally book transfer amount", null, ppBadge(reconStatus("UNAVAILABLE")), ["No book snapshot is available for this scope"])}
+  </ul><p class="ei-note">Reference values, book amounts and issued-material values are different measures and are never added. Unit quantities are never converted into rupees here.</p>`;
+  const plans = s.plans.length
+    ? `<ul class="pp-plans">${s.plans.map((p) => `<li><b>${escapeHtml(p.month ? formatDateIN(p.month).replace(/^\d+ /, "") : p.from ? formatDateIN(p.from) : "Plan")}</b><span>${escapeHtml(p.from && p.to ? `${formatDateIN(p.from)} to ${formatDateIN(p.to)}` : "")}</span>${ppBadge({ label: planStatusLabel(p.current), tone: p.current === "DRAFT" ? "muted" : "info" })}${p.asOf === "UNVERIFIED_AS_OF" ? `<span class="pp-plan-note">${escapeHtml(PLAN_STATUS_LABELS.UNVERIFIED_AS_OF)}</span>` : ""}</li>`).join("")}</ul>`
+    : `<p class="ei-note">No production plan header overlaps this period.</p>`;
+  const planBody = `${plans}<p class="ei-note pp-noach">Plan achievement is not shown: no comparable frozen plan target exists for this period, and an applied or draft header alone is not one. Receipts and book amounts are never presented as plan completion.</p>`;
+  return `<section class="pp-sum">
+    ${ppKpis(cells, "Production summary figures")}${ppCostNote(s.cost)}
+    <div class="xs-an"><div class="xs-an-grid pp-grid">
+      ${sdPanel("Bulk receipts by unit", PP_INFO.receipts, receiptRows)}
+      ${sdPanel("Value references", PP_INFO.reference, values)}
+    </div></div>
+    ${sdPanel("Production plans", PP_INFO.plans, planBody)}
+    <p class="ei-note">Batch identity, completion and plan achievement are not certified by these records. Missing evidence is shown as unavailable, never as zero.</p>
+  </section>`;
+}
+
+// ---- Manufacturing --------------------------------------------------------------------------------------------------------------------
+let PP_ROWS = []; // rows behind the visible table, indexed by data-pp-i (display order)
+const ppProductCell = (id) => `<span class="pp-id">${escapeHtml(ppProductLabel(id))}</span>`;
+function ppManufacturingHtml(r) {
+  const cost = costReference(r.data.cost_reference);
+  const batches = groupBatches(r.rows);
+  PP_ROWS = batches;
+  const recorded = new Map(); let refVal = null, refQ = 0, refO = 0;
+  for (const b of batches) { b.receipts.forEach((x) => { if (x.qty !== null) recorded.set(x.uom, (recorded.get(x.uom) || 0) + x.qty); }); if (b.refValue !== null) refVal = (refVal ?? 0) + b.refValue; refQ += b.refQualified; refO += b.refObserved; }
+  const qtyText = recorded.size ? [...recorded].map(([u, q]) => ppQty(q, u)).join(" · ") : "Unavailable";
+  const partial = r.more;
+  const cells = [
+    ppKpi("Receipt rows", formatIntegerIN(r.data.total_rows), `${formatIntegerIN(batches.length)} batches in the ${partial ? "loaded rows" : "period"}`, PP_INFO.batches),
+    ppKpi("Recorded receipts", qtyText, `${partial ? "Loaded rows · " : ""}by unit, never added across units`, PP_INFO.receipts),
+    ppKpi("Receipts at reference", refVal === null ? "Unavailable" : formatCurrencyINR(refVal), `${partial ? "Loaded rows · " : ""}${refVal === null ? "No receipt could be valued" : refQ < refO ? `${formatIntegerIN(refQ)} of ${formatIntegerIN(refO)} receipts valued` : "Every receipt valued"}${cost.available && cost.valuationDate ? ` · ${formatDateIN(cost.valuationDate)}` : ""}`, PP_INFO.reference),
+  ];
+  const head = `<tr>${th("Batch")}${th("Receipts", true, "Quantity recorded into FG bulk in the period")}${th("Corrected size", true, "Corrected batch size from the batch record")}${th("Standard yield", true, "Corrected batch size less the applicable process loss")}${th("Recorded output", true, "Cumulative qualified receipts for the batch, through the end date")}${th("Yield efficiency", true, "Recorded output against the standard finished yield")}${th("Reference value", true, "INR at the approved costing reference")}${th("Evidence")}</tr>`;
+  const body = batches.map((b, i) => {
+    const y = yieldText(b);
+    const unit = b.uom ? ` ${b.uom}` : "";
+    const periodQty = [...new Set(b.receipts.map((x) => x.uom))].map((u) => ppQty(b.receipts.filter((x) => x.uom === u && x.qty !== null).reduce((a, x) => a + x.qty, 0), u)).join(" · ");
+    const issues = b.states.filter((s) => s !== "RECORDED");
+    return `<tr class="prd-row" data-pp-i="${i}" tabindex="0" aria-haspopup="dialog">
+      <td class="xs-item">${escapeHtml(b.batchNumber || "No batch number")}<span class="xs-code ei-cell-sub">${escapeHtml(ppProductLabel(b.productId))}${b.bmrId !== null ? ` · BMR ${escapeHtml(String(b.bmrId))}` : " · No batch record"}</span></td>
+      <td class="num">${escapeHtml(b.recorded === null ? "Unavailable" : periodQty)}${b.receipts.length > 1 ? `<span class="ei-cell-sub"> ${b.receipts.length} receipts</span>` : ""}</td>
+      <td class="num">${escapeHtml(b.correctedSize === null ? "Unavailable" : `${formatNumberIN(b.correctedSize)}${unit}`)}</td>
+      <td class="num">${escapeHtml(b.standardFinished === null ? "Unavailable" : `${formatNumberIN(b.standardFinished)}${unit}`)}</td>
+      <td class="num">${escapeHtml(b.cumulative === null ? "Unavailable" : `${formatNumberIN(b.cumulative)}${unit}`)}</td>
+      <td class="num" title="${escapeHtml(y.why)}">${escapeHtml(y.text)}</td>
+      <td class="num">${escapeHtml(b.refValue === null ? "Unavailable" : formatCurrencyINR(b.refValue))}</td>
+      <td>${issues.length ? issues.map((s) => `<span class="xs-badge xs-t-warn"><i aria-hidden="true"></i>${escapeHtml(evidenceLabel(s))}</span>`).join(" ") : ""}</td></tr>`;
+  }).join("");
+  return `${ppKpis(cells, "Manufacturing figures")}${ppCostNote(cost)}
+    ${batches.length ? `<div class="ei-table-wrap pp-wrap"><table class="ei-table ei-detail-table pp-table" aria-label="Production batches"><thead>${head}</thead><tbody>${body}</tbody></table></div>${ppMoreHtml(r)}` : `<div class="ei-state ei-state-unavailable" role="status">No bulk receipts were recorded in this period${PP.product ? " for this product" : ""}.</div>`}
+    <p class="ei-note">Each batch appears once. Recorded output, corrected size, standard yield and efficiency are batch measures read once, not added across receipt rows. Efficiency can exceed 100%. Completion is not certified by receipts.</p>`;
+}
+
+// ---- Filling & Packing ----------------------------------------------------------------------------------------------------------------
+function ppFillingHtml(r) {
+  const rows = r.rows.map(skuRowModel);
+  PP_ROWS = rows;
+  const sum = (m) => rows.filter((x) => x.measure === m && x.state === "RECORDED" && x.packs !== null);
+  const fill = sum("FILLING"), tr = sum("FG_TRANSFER");
+  const review = rows.filter((x) => x.state !== "RECORDED" || x.coverage === "BULK_RECEIPT_UNVERIFIED").length;
+  const partial = r.more;
+  const cells = [
+    ppKpi("SKU lines", formatIntegerIN(r.data.total_rows), "Event and SKU records in the period", PP_INFO.filling),
+    ppKpi("Filling", `${formatIntegerIN(fill.reduce((a, x) => a + x.packs, 0))} packs`, `${partial ? "Loaded rows · " : ""}${formatIntegerIN(fill.length)} SKU lines`, PP_INFO.filling),
+    ppKpi("FG transfers", `${formatIntegerIN(tr.reduce((a, x) => a + x.packs, 0))} packs`, `${partial ? "Loaded rows · " : ""}${formatIntegerIN(tr.length)} SKU lines`, PP_INFO.transfer),
+    ppKpi("Evidence to review", formatIntegerIN(review), partial ? "In the loaded rows" : "Missing or unverified evidence", PP_INFO.evidence),
+  ];
+  const head = `<tr>${th("Date")}${th("Product")}${th("SKU")}${th("Batch")}${th("Operation")}${th("Packs", true)}${th("Evidence")}</tr>`;
+  const body = rows.map((x, i) => `<tr class="prd-row" data-pp-i="${i}" tabindex="0" aria-haspopup="dialog">
+      <td>${escapeHtml(x.date ? formatDateIN(x.date) : "No date")}</td><td>${ppProductCell(x.product)}</td><td>${escapeHtml(x.sku === null ? "No SKU" : `SKU #${x.sku}`)}</td><td>${escapeHtml(x.batch || "No batch")}</td>
+      <td>${escapeHtml(measureLabel(x.measure))}</td><td class="num">${escapeHtml(x.packs === null ? "Unavailable" : formatIntegerIN(x.packs))}</td>
+      <td>${x.state !== "RECORDED" ? `<span class="xs-badge xs-t-warn"><i aria-hidden="true"></i>${escapeHtml(evidenceLabel(x.state))}</span>` : x.coverage === "BULK_RECEIPT_UNVERIFIED" ? `<span class="xs-badge xs-t-warn"><i aria-hidden="true"></i>${escapeHtml(PP_COVERAGE_LABELS.BULK_RECEIPT_UNVERIFIED)}</span>` : ""}</td></tr>`).join("");
+  return `${ppKpis(cells, "Filling and packing figures")}
+    ${rows.length ? `<div class="ei-table-wrap pp-wrap"><table class="ei-table ei-detail-table pp-table" aria-label="Filling and packing records"><thead>${head}</thead><tbody>${body}</tbody></table></div>${ppMoreHtml(r)}` : `<div class="ei-state ei-state-unavailable" role="status">No filling or packing records were found in this period${PP.product ? " for this product" : ""}.</div>`}
+    <p class="ei-note">Filling and finished-goods transfer are separate operations and are never added together. Later labelling and cartoning appear as other operations and are not counted. Only recorded lines are summed; lines needing evidence review are listed, not counted.</p>`;
+}
+
+// ---- Pipeline --------------------------------------------------------------------------------------------------------------------------
+function ppPipelineHtml(r) {
+  const cost = costReference(r.data.cost_reference);
+  const rows = r.rows.map(pipelineRow);
+  PP_ROWS = rows;
+  const t = pipelineTotals(rows, r.data.total_rows);
+  const where = t.complete ? "All batches" : `Loaded batches (${formatIntegerIN(t.loaded)} of ${formatIntegerIN(t.total)})`;
+  const SHORT = { WIP: "WIP", WORK_IN_PROCESS: "WIP", FG_BULK: "bulk", BULK: "bulk", BOTTLED: "bottled", MIXED: "mixed", TRANSFERRED: "transferred", TRANSFERRED_ONLY: "transferred", NOT_INITIATED: "not started" };
+  const stageName = (st) => SHORT[String(st).toUpperCase()] || pipelineStateLabel(st).toLowerCase();
+  const stageText = t.states.length ? t.states.map((x) => `${formatIntegerIN(x.count)} ${stageName(x.state)}`).join(" · ") : "None loaded";
+  const cells = [
+    ppKpi("Batches", formatIntegerIN(t.total), "Each product and batch once, mixed stages included", PP_INFO.pipeline),
+    ppKpi("By stage", stageText.split(" · ").slice(0, 2).join(" · ") || "None", `${t.complete ? "All batches" : where}${t.states.length > 2 ? `: ${stageText.split(" · ").slice(2).join(" · ")}` : ""}`, { note: "How many of the loaded batches are in each stage.", detail: "A mixed batch is one batch in its own group; its stock is counted once." }),
+    ppKpi("Bulk at reference value", t.bulkValue.amount === null ? "Unavailable" : formatCurrencyINR(t.bulkValue.amount), `${t.complete ? "" : "Loaded batches · "}${t.bulkValue.observed ? `${formatIntegerIN(t.bulkValue.valued)} of ${formatIntegerIN(t.bulkValue.observed)} bulk batches valued` : "No bulk stock"}${cost.available && cost.valuationDate ? ` · ${formatDateIN(cost.valuationDate)}` : ""}`, PP_INFO.reference),
+    ppKpi("Packed stock at reference", t.packedValue.amount === null ? "Unavailable" : formatCurrencyINR(t.packedValue.amount), `${t.complete ? "" : "Loaded batches · "}${t.packedValue.observed ? `${formatIntegerIN(t.packedValue.valued)} of ${formatIntegerIN(t.packedValue.observed)} SKU lines valued` : "No packed stock"}${cost.available && cost.valuationDate ? ` · ${formatDateIN(cost.valuationDate)}` : ""}`, { note: "Bottled stock at approved SKU prime cost. Separate from the bulk value.", detail: "A mixed batch's bulk and packed stock are valued separately and never combined or double-counted." }),
+  ];
+  const issue = (q) => (q.state === "unavailable" ? `<span class="pp-na" title="${escapeHtml(q.codes.map(issueCodeLabel).join(". "))}">${escapeHtml(reconStatus(q.status.key || "UNAVAILABLE").label)}</span>` : `${escapeHtml(formatCurrencyINR(q.amount))}${q.state === "partial" ? `<span class="ei-cell-sub"> ${escapeHtml(q.status.key === "PARTIAL" ? "Partially reconciled" : q.status.label)}${coverageText(q) ? ` · ${escapeHtml(coverageText(q))}` : ""}</span>` : ""}`);
+  const head = `<tr>${th("Batch")}${th("Stage")}${th("Bulk on hand", true)}${th("Bottled", true)}${th("Bulk value", true, "Bulk stock at the approved reference (INR)")}${th("Packed value", true, "Bottled stock at approved SKU prime cost (INR)")}${th("RM issued", true, "Gross recorded raw-material issues at approved rates (INR)")}${th("PM issued", true, "Gross recorded packing-material issues at approved rates (INR)")}</tr>`;
+  const body = rows.map((x, i) => `<tr class="prd-row" data-pp-i="${i}" tabindex="0" aria-haspopup="dialog">
+      <td class="xs-item">${escapeHtml(x.batch || "No batch number")}<span class="xs-code ei-cell-sub">${escapeHtml(ppProductLabel(x.productId, x.product))}${x.bmrId !== null ? ` · BMR ${escapeHtml(String(x.bmrId))}` : ""}</span></td>
+      <td>${escapeHtml(pipelineStateLabel(x.state))}</td>
+      <td class="num">${x.bulkQty === null ? `<span class="pp-na" title="The source reports no bulk stock figure for this batch">Not reported</span>` : escapeHtml(ppQty(x.bulkQty, x.uom))}</td>
+      <td class="num">${x.bottledUnits === null ? `<span class="pp-na" title="The source reports no bottled stock figure for this batch">Not reported</span>` : escapeHtml(`${formatIntegerIN(x.bottledUnits)} packs`)}</td>
+      <td class="num">${escapeHtml(x.bulkQty !== null && x.bulkQty > 0 ? (x.bulkValue === null ? "Unavailable" : formatCurrencyINR(x.bulkValue)) : "No bulk stock")}</td>
+      <td class="num">${x.packed.observed ? issue(x.packed) : "No packed stock"}</td>
+      <td class="num">${issue(x.rm)}</td><td class="num">${issue(x.pm)}</td></tr>`).join("");
+  return `${ppKpis(cells, "Pipeline figures")}${ppCostNote(cost)}
+    ${rows.length ? `<div class="ei-table-wrap pp-wrap"><table class="ei-table ei-detail-table pp-table" aria-label="Production pipeline"><thead>${head}</thead><tbody>${body}</tbody></table></div>${ppMoreHtml(r)}` : `<div class="ei-state ei-state-unavailable" role="status">No batches are in the pipeline${PP.product ? " for this product" : ""}.</div>`}
+    <p class="ei-note">The pipeline is today's position, independent of the period. Bulk value, packed-stock value and recorded issue values are different measures and are never added. Issue values are gross recorded issues; returns and reversals are not yet reconciled.</p>`;
+}
+
+// ---- Exceptions ------------------------------------------------------------------------------------------------------------------------
+function ppExceptionsHtml(r) {
+  const rows = r.rows.map(exceptionModel);
+  PP_ROWS = rows;
+  const rec = rows.filter((x) => x.kind === "receipt").length, sku = rows.filter((x) => x.kind === "sku" && x.coverage !== "BULK_RECEIPT_UNVERIFIED" || x.kind === "sku" && x.state !== "RECORDED" && x.state !== "REVERSED").length;
+  const unv = rows.filter((x) => x.coverage === "BULK_RECEIPT_UNVERIFIED" && (x.state === "RECORDED" || x.state === "REVERSED")).length;
+  const partial = r.more;
+  const cells = [
+    ppKpi("Records to review", formatIntegerIN(r.data.total_rows), `From ${formatIntegerIN(r.data.observed_receipt_groups ?? 0)} receipt groups and ${formatIntegerIN(r.data.observed_sku_rows ?? 0)} SKU rows observed`, PP_INFO.evidence),
+    ppKpi("Receipt findings", formatIntegerIN(rec), `${partial ? "Loaded rows · " : ""}Lineage, batch record, unit or date`, PP_INFO.evidence),
+    ppKpi("SKU findings", formatIntegerIN(sku), `${partial ? "Loaded rows · " : ""}Classification, date or missing line`, PP_INFO.evidence),
+    ppKpi("Filling without bulk receipt", formatIntegerIN(unv), `${partial ? "Loaded rows · " : ""}No verified receipt by the filling date`, PP_INFO.evidence),
+  ];
+  const head = `<tr>${th("Date")}${th("Record")}${th("Product")}${th("Batch")}${th("Quantity", true)}${th("Reason")}</tr>`;
+  const body = rows.map((x, i) => `<tr class="prd-row" data-pp-i="${i}" tabindex="0" aria-haspopup="dialog">
+      <td>${escapeHtml(x.date ? formatDateIN(x.date) : "No date")}</td><td>${escapeHtml(x.kind === "receipt" ? "Bulk receipt" : measureLabel(x.measure))}</td><td>${ppProductCell(x.product)}</td><td>${escapeHtml(x.batch || "No batch")}</td>
+      <td class="num">${escapeHtml(x.qty === null ? "Unavailable" : `${formatNumberIN(x.qty)}${x.uom ? ` ${x.uom}` : ""}`)}</td><td><span class="xs-badge xs-t-warn"><i aria-hidden="true"></i>${escapeHtml(exceptionReason(x))}</span></td></tr>`).join("");
+  return `${ppKpis(cells, "Exception figures")}
+    ${rows.length ? `<div class="ei-table-wrap pp-wrap"><table class="ei-table ei-detail-table pp-table" aria-label="Production exceptions"><thead>${head}</thead><tbody>${body}</tbody></table></div>${ppMoreHtml(r)}` : `<div class="ei-state ei-state-unavailable" role="status">${Number(r.data.observed_receipt_groups ?? 0) + Number(r.data.observed_sku_rows ?? 0) > 0 ? "No records need review in the checked scope." : "No production records were observed in this period, so nothing was checked."}</div>`}
+    <p class="ei-note">Records without a date cannot be placed in a period and are always listed. A clear result covers only the checks above, not the whole business.</p>`;
+}
+
+// ---- row details ---------------------------------------------------------------------------------------------------------------------
+function ppOpenDetail(i, trigger) {
+  const x = PP_ROWS[i];
+  if (!x) return;
+  const dl = (pairs) => `<dl class="pp-dl">${pairs.filter(([, v]) => v !== "" && v !== null && v !== undefined).map(([k, v]) => `<div class="ei-rec-row"><dt>${escapeHtml(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+  const e = escapeHtml;
+  const mode = PP.mode;
+  const productId = mode === "manufacturing" ? x.productId : mode === "pipeline" ? x.productId : x.product;
+  const productName = mode === "pipeline" ? x.product : "";
+  const filter = hasValue(productId) && String(productId) !== PP.product ? `<p class="prd-kicker">Scope</p><div class="prd-gos"><button type="button" class="prd-go" data-pp-product="${e(String(productId))}" data-pp-name="${e(productName)}"><span class="prd-go-i" aria-hidden="true">${GLYPH("filter", 18)}</span><span class="prd-go-t"><b>Show this product only</b><small>Every view, total and export narrows to it</small></span><span class="prd-go-c" aria-hidden="true">&rsaquo;</span></button></div>` : "";
+  let title = "Details", body = "";
+  if (mode === "manufacturing") {
+    const y = yieldText(x);
+    title = `Batch ${x.batchNumber || "without a number"}`;
+    body = dl([["Product", e(ppProductLabel(x.productId))], ["Batch record", x.bmrId !== null ? `BMR ${e(String(x.bmrId))}${x.lifecycle ? ` · ${e(humanise(x.lifecycle))}` : ""}` : "No unique batch record matches"],
+      ["Corrected batch size", e(x.correctedSize === null ? "Unavailable" : `${formatNumberIN(x.correctedSize)} ${x.uom}`)], ["Process loss", e(x.lossPct === null ? "No applicable standard" : `${formatNumberIN(x.lossPct)}%`)],
+      ["Standard finished yield", e(x.standardFinished === null ? "Unavailable" : `${formatNumberIN(x.standardFinished)} ${x.uom}`)], ["Recorded output (cumulative)", e(x.cumulative === null ? "Unavailable" : `${formatNumberIN(x.cumulative)} ${x.uom}`)],
+      ["Yield efficiency", `${e(y.text)}${y.why ? `<br><small>${e(y.why)}</small>` : ""}`], ["Plan", e(x.planStatus ? `${planStatusLabel(x.planStatus)}${x.planned !== null ? ` · planned size ${formatNumberIN(x.planned)} ${x.uom}` : ""}` : "No plan mapping")], ["Completion", "Not certified by receipts"],
+      ["Consistency", x.consistent ? "" : "Batch measures differ between receipt rows; review the source"]])
+      + `<p class="prd-kicker">Receipts (${x.receipts.length})</p><div class="ei-table-wrap"><table class="ei-table" aria-label="Receipts of this batch"><thead><tr>${th("Date")}${th("Quantity", true)}${th("Reference value", true)}${th("Evidence")}</tr></thead><tbody>${x.receipts.map((rc) => `<tr><td>${e(rc.date ? formatDateIN(rc.date) : rc.evidenceDate ? formatDateIN(rc.evidenceDate) : "No date")}</td><td class="num">${e(ppQty(rc.qty, rc.uom))}</td><td class="num">${e(rc.refValue === null ? "Unavailable" : formatCurrencyINR(rc.refValue))}</td><td>${e(evidenceLabel(rc.state))}</td></tr>`).join("")}</tbody></table></div>`;
+  } else if (mode === "filling-packing") {
+    title = `${measureLabel(x.measure)} · ${x.batch || "no batch"}`;
+    body = dl([["Date", e(x.date ? formatDateIN(x.date) : "No date")], ["Product", e(ppProductLabel(x.product))], ["SKU", e(x.sku === null ? "No SKU" : `SKU #${x.sku}`)], ["Batch", e(x.batch || "No batch")], ["Operation", e(measureLabel(x.measure))], ["Event type", e(x.event || "Not recorded")],
+      ["Packs", e(x.packs === null ? "Unavailable" : formatIntegerIN(x.packs))], ["Evidence", e(evidenceLabel(x.state))], ["Bulk evidence", e(x.coverage ? PP_COVERAGE_LABELS[x.coverage] || humanise(x.coverage) : "Not applicable")], ["Record", e(x.eventId !== null ? `Packaging event ${x.eventId}` : x.workLog !== null ? `Work log ${x.workLog}` : "")]]);
+  } else if (mode === "pipeline") {
+    title = `${x.batch || "Batch"} · ${ppProductLabel(x.productId, x.product)}`;
+    const cost = x.issueCost;
+    const q = (m, label) => [label, m.state === "unavailable" ? `${e(reconStatus(m.status.key || "UNAVAILABLE").label)}${m.codes.length ? `<br><small>${m.codes.map((c) => e(issueCodeLabel(c))).join("<br>")}</small>` : ""}` : `${e(formatCurrencyINR(m.amount))}<br><small>${e(m.status.label)}${coverageText(m) ? ` · ${e(coverageText(m))}` : ""}${m.latest ? ` · latest voucher ${e(formatDateIN(m.latest))}` : ""}</small>`];
+    body = dl([["Stage", e(pipelineStateLabel(x.state))], ["Stage sources", x.sources.length > 1 ? e(x.sources.map(pipelineStateLabel).join(", ")) : ""], ["Batch record", x.bmrId !== null ? `BMR ${e(String(x.bmrId))}` : "Not uniquely resolved"],
+      ["Corrected batch size", e(x.size === null ? "Unavailable" : `${formatNumberIN(x.size)} ${x.sizeUom}`)], ["Bulk on hand", e(x.bulkQty === null ? "Unavailable" : ppQty(x.bulkQty, x.uom))], ["Bottled on hand", e(x.bottledUnits === null ? "Unavailable" : `${formatIntegerIN(x.bottledUnits)} packs (${ppQty(x.bottledQty, x.uom)})`)],
+      ["Bulk reference value", e(x.bulkQty !== null && x.bulkQty > 0 ? (x.bulkValue === null ? "Unavailable" : formatCurrencyINR(x.bulkValue)) : "No bulk stock")], q(x.packed, "Packed-stock reference"), q(x.rm, "RM issued (gross, recorded)"), q(x.pm, "PM issued (gross, recorded)"),
+      ["Costing reference", e(cost.available ? `${cost.valuationDate ? formatDateIN(cost.valuationDate) : "Date not reported"} · run ${cost.runId}` : "No approved costing reference")],
+      ["WIP", e(x.wipStarted ? `Started ${formatDateIN(x.wipStarted)}${x.wipDue ? ` · due ${formatDateIN(x.wipDue)}` : ""}` : "")], ["Last bulk update", e(x.lastBulk ? formatDateIN(x.lastBulk) : "")], ["Last transfer", e(x.lastTransfer ? formatDateIN(x.lastTransfer) : "")]]);
+  } else {
+    title = x.kind === "receipt" ? "Bulk receipt" : measureLabel(x.measure);
+    body = dl([["Date", e(x.date ? formatDateIN(x.date) : "No date")], ["Product", e(ppProductLabel(x.product))], ["Batch", e(x.batch || "No batch")], ["Quantity", e(x.qty === null ? "Unavailable" : `${formatNumberIN(x.qty)}${x.uom ? ` ${x.uom}` : ""}`)], ["Batch record", x.bmr !== null && x.bmr !== undefined ? `BMR ${e(String(x.bmr))}` : ""], ["Reason", e(exceptionReason(x))]]);
+  }
+  openPanelDialog({ title, trigger, wide: mode === "manufacturing" || mode === "pipeline", hostHtml: `${body}${filter}` });
+}
+
+// ---- export (one request for the whole filtered set; the file and the screen share one scope) -----------------------------------------
+async function ppExport() {
+  const mode = PP.mode, sig = ppSig(mode);
+  if (PP.exporting || mode === "summary" || !can("production")) return;
+  PP.exporting = true; PP.note = "Preparing the export…"; ppRenderTools(); ppRenderNotice();
+  const token = beginRequest("pp:export");
+  const { data, error } = await settle(supabase.rpc(PP_RPC, ppArgs(mode, PP, { exportAll: true, limit: PP_PAGE_SIZE })));
+  PP.exporting = false;
+  if (!isLatestRequest("pp:export", token) || ppSig(mode) !== sig) { PP.note = ""; ppRenderTools(); ppRenderNotice(); return; }
+  if (error) PP.note = `The export could not be produced: ${errorMessage(error)}`;
+  else {
+    const st = exportState(data);
+    if (!st.ok) PP.note = st.reason;
+    else {
+      const lines = [PP.product ? `Product id: ${PP.product}` : "All products", mode === "pipeline" ? "Current position (period does not apply)" : `Period: ${PP.from} to ${PP.to}`];
+      downloadCsv(`production-${mode}-${(data.as_of_date || ppToday())}.csv`, ppExportCsv(mode, data, st.rows, { scopeLines: lines }));
+      PP.note = `Exported all ${formatIntegerIN(st.rows.length)} rows that match the current scope.`;
+    }
+  }
+  ppRenderTools(); ppRenderNotice();
+}
+function ppRenderNotice() { const h = $("ppNotice"); if (h) h.innerHTML = PP.note ? `<p class="ei-note" role="status">${escapeHtml(PP.note)}</p>` : ""; }
+
+// ---- events ----------------------------------------------------------------------------------------------------------------------------
+function ppChange(ev) {
+  const t = ev.target;
+  if (t.id === "ppPeriod") { ppSetRange(t.value); ppScopeChanged({ focus: "ppPeriod" }); return true; }
+  if (t.id === "ppFrom" || t.id === "ppTo") {
+    if (t.id === "ppFrom") PP.from = t.value; else PP.to = t.value;
+    PP.period = "custom";
+    ppScopeChanged({ focus: t.id });
+    return true;
+  }
+  return false;
+}
+function ppClick(ev) {
+  const t = ev.target;
+  const mode = t.closest("[data-pp-mode]"); if (mode) { ppSetMode(mode.getAttribute("data-pp-mode"), { focus: `ppTab-${mode.getAttribute("data-pp-mode")}` }); return true; }
+  const opt = t.closest("[data-pp-opt]"); if (opt) { const id = opt.getAttribute("data-pp-opt"); ppSetNavOpen(false); ppSetMode(id, { focus: "ppNavBtn" }); return true; }
+  if (t.closest("#ppNavBtn")) { ppSetNavOpen(!PP.navOpen); return true; }
+  if (t.closest("#ppNavClose") || t.id === "ppBackdrop") { ppSetNavOpen(false, { restoreFocus: true }); return true; }
+  if (t.closest("#ppFilterToggle")) { ppSetFiltersOpen(!PP.filtersOpen); return true; }
+  if (t.closest("#ppFilterClose") || t.closest("#ppFilterDone")) { const raw = $("ppProductId")?.value; if (t.closest("#ppFilterDone") && raw !== undefined && raw.trim() !== PP.product && !ppApplyProduct(raw)) return true; ppSetFiltersOpen(false, { restoreFocus: true }); return true; }
+  if (t.closest("#ppFilterReset")) { PP.draftProduct = ""; PP.draftError = ""; if (PP.product) { PP.product = ""; PP.productName = ""; ppScopeChanged({ focus: "ppFilterToggle" }); } else ppRenderTools(); return true; }
+  if (t.closest("[data-pp-clear]")) { PP.product = ""; PP.productName = ""; ppScopeChanged({ focus: "ppView" }); return true; }
+  if (t.closest("[data-pp-export]")) { ppExport(); return true; }
+  if (t.closest("[data-pp-retry]")) { ppLoad(PP.mode, { force: true }); return true; }
+  if (t.closest("[data-pp-more]")) { ppLoad(PP.mode, { more: true }); return true; }
+  const row = t.closest("tr[data-pp-i]"); if (row) { ppOpenDetail(Number(row.getAttribute("data-pp-i")), row); return true; }
+  if (PP.filtersOpen && !t.closest("#ppFilters")) ppSetFiltersOpen(false);
+  return false;
+}
+function ppKeys(ev) {
+  const t = ev.target;
+  const row = t.closest?.("tr[data-pp-i]");
+  if (row && t === row && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); ppOpenDetail(Number(row.getAttribute("data-pp-i")), row); return true; }
+  if (ev.key === "Escape") {
+    if (PP.navOpen) { ev.preventDefault(); ppSetNavOpen(false, { restoreFocus: true }); return true; }
+    if (PP.filtersOpen) { ev.preventDefault(); ppSetFiltersOpen(false, { restoreFocus: true }); return true; }
+  }
+  if (t.id === "ppProductId" && ev.key === "Enter") { ev.preventDefault(); if (ppApplyProduct(t.value)) ppSetFiltersOpen(false, { restoreFocus: true }); return true; }
+  if (t.closest?.("#ppTabs")) {
+    if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(ev.key)) return false;
+    const tabs = [...$("ppTabs").querySelectorAll(".sx-tab")];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return false;
+    ev.preventDefault();
+    const next = ev.key === "Home" ? 0 : ev.key === "End" ? tabs.length - 1 : (i + (ev.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    tabs.forEach((b, k) => b.setAttribute("tabindex", k === next ? "0" : "-1"));
+    tabs[next].focus();
+    return true;
+  }
+  if (t.id === "ppNavBtn" && (ev.key === "ArrowDown" || ev.key === "ArrowUp")) { ev.preventDefault(); ppSetNavOpen(true); return true; }
+  if (t.closest?.("#ppNavList")) {
+    const opts = [...$("ppNavList").querySelectorAll(".sx-opt")];
+    const i = opts.indexOf(document.activeElement);
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); const id = document.activeElement?.getAttribute?.("data-pp-opt"); ppSetNavOpen(false); if (id) ppSetMode(id, { focus: "ppNavBtn" }); return true; }
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); opts[(Math.max(i, 0) + (ev.key === "ArrowDown" ? 1 : opts.length - 1)) % opts.length]?.focus(); return true; }
+  }
+  return false;
+}
+window.addEventListener("popstate", () => { if (ACTIVE_TAB === "production" && $("ppView")) { const r = ppRoute(window.location.hash); if (r?.mode && r.mode !== PP.mode) ppSetMode(r.mode, { push: false }); } });
 
 // ---------------------------------------------------------------------------
 // Filter drawers: anchored popover on wide screens, full-page sheet on phones (CSS decides). One implementation for all
@@ -8302,10 +8424,7 @@ function wireEvents() {
       setSalesSortOpen(false, { restoreFocus: true });
       return;
     }
-    if (ev.target.id === "pvMonth" || ev.target.id === "pvAsOf") {
-      onProductionValueControlChange(ev);
-      return;
-    }
+    if (ACTIVE_TAB === "production" && ppChange(ev)) return;
     if (ev.target.name === "classDimension" || ev.target.name === "classSort") {
       if (ev.target.name === "classSort") { CLS.sort = ev.target.value; renderClassView(); } else { CLS.dimension = ev.target.value; loadClassView(); }
       return;
@@ -8324,16 +8443,13 @@ function wireEvents() {
   tabPanel?.addEventListener("click", (ev) => {
     if (ACTIVE_TAB === "sales" && handleSalesClick(ev)) return;
     if ((ACTIVE_TAB === "inventory" || ACTIVE_TAB === "finished-goods") && stockClick(ev)) return;
-    if (ev.target.closest("[data-pv-asof-clear]")) {
-      clearProductionAsOf();
-      return;
-    }
+    if (ACTIVE_TAB === "production" && ppClick(ev)) return;
+    const alertBtn = ev.target.closest("[data-alert-go]");
+    if (alertBtn) { alertGo(alertBtn.getAttribute("data-alert-go")); return; }
     const retryBtn = ev.target.closest("[data-mis-retry]");
     if (retryBtn) {
       const retryKey = retryBtn.getAttribute("data-mis-retry");
-      if (retryKey === "production-value") loadProductionValue();
-      else if (retryKey === "production-counts") loadProductionCounts({ force: true });
-      else if (retryKey === "summary") loadExecutiveSummary({ reloadLens: false });
+      if (retryKey === "summary") loadExecutiveSummary({ reloadLens: false });
       else if (retryKey === "alerts-sales") loadAlertsSales({ force: true });
       else loadActiveTab();
       return;
@@ -8387,7 +8503,7 @@ function wireEvents() {
       default:
     }
   });
-  tabPanel?.addEventListener("keydown", (ev) => { if (ACTIVE_TAB === "sales") handleSalesKey(ev); else if ((ACTIVE_TAB === "inventory" || ACTIVE_TAB === "finished-goods") && stockKeys(ev)) return; });
+  tabPanel?.addEventListener("keydown", (ev) => { if (ACTIVE_TAB === "production") ppKeys(ev); else if (ACTIVE_TAB === "sales") handleSalesKey(ev); else if ((ACTIVE_TAB === "inventory" || ACTIVE_TAB === "finished-goods") && stockKeys(ev)) return; });
   tabPanel?.addEventListener("input", (ev) => {
     if (ev.target?.id === "salesHistSearch") return debouncedSalesHistSearch(ev.target.value);
     if (ev.target?.id === "salesPrdSearch") return debouncedPrdSearch(ev.target.value);

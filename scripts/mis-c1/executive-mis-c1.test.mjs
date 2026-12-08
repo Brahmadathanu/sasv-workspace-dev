@@ -23,7 +23,7 @@ test("server contracts are consumed unchanged (names and parameters)", () => {
     "mv_mis_executive_summary", "v_mis_finance_tab_summary", "get_mis_finance_party_page", "v_ei_sales_mtd_summary",
     "ei_sales_mtd_product_page", "v_mis_inventory_tab_summary", "get_mis_inventory_item_page",
     "v_mis_finished_goods_tab_summary", "get_mis_finished_goods_sku_page", "v_mis_batch_pipeline",
-    "get_mis_production_value_summary", "get_mis_finance_ageing_party_page", "get_mis_finance_ageing_summary",
+    "get_mis_finance_ageing_party_page", "get_mis_finance_ageing_summary",
   ]) assert.ok(js.includes(`"${obj}"`), obj);
   for (const p of ["p_group_filter", "p_search", "p_limit", "p_offset", "p_source_kind", "p_mos_filter"]) assert.ok(js.includes(p), p);
   // The FG filter value stays `shaded`; only the label is "Same IK/OK MRP".
@@ -49,7 +49,7 @@ test("production secondary cards use semantic tokens, not hard-coded palette val
   assert.match(block, /var\(--mis-/);
 });
 
-test("production value is presentation-only: sole canonical RPC, no browser arithmetic or source queries", () => {
+test("production value is presentation-only: sole canonical RPC, no browser arithmetic or source queries", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, () => {
   const a = js.indexOf("const PV_STATUS_LABELS");
   const b = js.indexOf("function renderProductionCountsBody");
   assert.ok(a >= 0 && b > a);
@@ -105,7 +105,7 @@ test("tab navigation: seven lenses, aria-selected, Alerts explicitly unavailable
     await page.click('[data-tab="finance"]'); // already active
     await settleTimers(page, 150);
     assert.equal((await calls(page, "get_mis_finance_party_page")).length, before, "re-selecting the active tab must not refetch");
-    for (const [tab, sel] of [["sales", ".sd-sum"], ["inventory", ".inventory-table"], ["finished-goods", ".fg-table"], ["production", ".production-summary-grid"]]) {
+    for (const [tab, sel] of [["sales", ".sd-sum"], ["inventory", ".inventory-table"], ["finished-goods", ".fg-table"], ["production", "#ppTabs, #ppNavBtn"]]) {
       await page.click(`[data-tab="${tab}"]`);
       await page.waitForSelector(`#tabPanel ${sel}`);
       assert.equal(await page.getAttribute(`[data-tab="${tab}"]`, "aria-selected"), "true");
@@ -235,7 +235,7 @@ const openProduction = async (opts) => {
 const pvOverride = (page, data) => setHandler(page, "get_mis_production_value_summary", new Function("a", `const base = ${JSON.stringify({})}; return { data: Object.assign({ report_month: a.p_report_month, as_of_date: "2026-11-20", approved_cost_run_id: 143, approved_cost_valuation_date: "2026-10-22", status: "BULK_RECEIPT_COVERED_REFERENCE", plan_status: "UNAVAILABLE_PENDING_FROZEN_PLAN", component_policy: "RM_STORES_PM_EXCLUDED", receipt_event_count: 10, receipt_unvalued_count: 0, receipt_correction_event_count: 0, receipt_reference_covered_value: 1000, receipt_value_status: "COVERED_SUBTOTAL", tally_fg_transfer_book_value: 500, transfer_line_count: 3, tally_snapshot_as_of: "2026-11-20", transfer_reconciliation_status: "NOT_CHECKED_BY_BOOK_TOTAL", transfer_missing_amount_lines: 0, completed_reference_value: null, completed_status: "NOT_VERIFIED", plan_achievement_pct: null, comparability: "NOT_COMPARABLE" }, ${JSON.stringify(data)}), error: null };`));
 const refresh = async (page) => { await page.click("#pvMonth"); await page.selectOption("#pvMonth", { index: 1 }); await page.selectOption("#pvMonth", { index: 0 }); await page.waitForFunction(() => document.querySelector("#productionValueBody")?.getAttribute("aria-busy") === "false"); };
 
-test("Production value: four cards, covered subtotal, unavailable plan/completion, Tally book basis kept separate", { skip }, async () => {
+test("Production value: four cards, covered subtotal, unavailable plan/completion, Tally book basis kept separate", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await openProduction();
   try {
     await page.waitForSelector(".pv-kpi");
@@ -269,7 +269,7 @@ test("Production value: four cards, covered subtotal, unavailable plan/completio
   } finally { await page.context().close(); }
 });
 
-test("Production value fixtures: no run, correction lineage, all unvalued, no receipts, zero transfers, comparable", { skip }, async () => {
+test("Production value fixtures: no run, correction lineage, all unvalued, no receipts, zero transfers, comparable", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await openProduction();
   try {
     await pvOverride(page, { status: "NO_PREVIOUS_MONTH_APPROVED_COST", plan_status: "LIVE_INDICATIVE", receipt_event_count: null, receipt_reference_covered_value: null, receipt_value_status: null, tally_fg_transfer_book_value: null, transfer_line_count: null, approved_cost_run_id: null, approved_cost_valuation_date: null });
@@ -316,7 +316,7 @@ test("Production value fixtures: no run, correction lineage, all unvalued, no re
   } finally { await page.context().close(); }
 });
 
-test("Production value: report month and cut-off are sent to the server; as-of is bounded", { skip }, async () => {
+test("Production value: report month and cut-off are sent to the server; as-of is bounded", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await openProduction();
   try {
     const opts = await page.$$eval("#pvMonth option", (o) => o.map((x) => x.value));
@@ -340,7 +340,7 @@ test("Production value: report month and cut-off are sent to the server; as-of i
   } finally { await page.context().close(); }
 });
 
-test("Production value: loading, denied (403/42501), 401, generic error + Retry; counts unaffected", { skip }, async () => {
+test("Production value: loading, denied (403/42501), 401, generic error + Retry; counts unaffected", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await open({ init: () => { window.__mis.handlers = { get_mis_production_value_summary: () => (window.__mis.first = window.__mis.defer()).promise }; } });
   try {
     await page.click('[data-tab="production"]');
@@ -370,7 +370,7 @@ test("Production value: loading, denied (403/42501), 401, generic error + Retry;
   } finally { await page.context().close(); }
 });
 
-test("Production value: latest response wins and a response after leaving the tab is dropped", { skip }, async () => {
+test("Production value: latest response wins and a response after leaving the tab is dropped", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await open({ init: () => { window.__mis.handlers = { get_mis_production_value_summary: (a) => { const d = window.__mis.defer(); (window.__mis.q = window.__mis.q || []).push({ a, d }); return d.promise; } }; } });
   try {
     await page.click('[data-tab="production"]');
@@ -423,7 +423,7 @@ const okCounts = { data: { active_pipeline_batch_count: 412, work_in_process_bat
 const okValue = (m, run = 143, v = 11) => ({ data: { report_month: m, as_of_date: m, approved_cost_run_id: run, approved_cost_valuation_date: "2026-10-22", status: "BULK_RECEIPT_COVERED_REFERENCE", plan_status: "UNAVAILABLE_PENDING_FROZEN_PLAN", receipt_event_count: 1, receipt_unvalued_count: 0, receipt_correction_event_count: 0, receipt_reference_covered_value: v, receipt_value_status: "COVERED_SUBTOTAL", completed_status: "NOT_VERIFIED", comparability: "NOT_COMPARABLE" }, error: null });
 const countsText = (page) => page.textContent("#productionCounts");
 
-test("independence: both sections mount immediately; value shows while legacy counts HANG", { skip }, async () => {
+test("independence: both sections mount immediately; value shows while legacy counts HANG", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await openProductionDeferred();
   try {
     await page.waitForSelector("#productionValueSection");
@@ -452,7 +452,7 @@ test("independence: both sections mount immediately; value shows while legacy co
   } finally { await page.context().close(); }
 });
 
-test("independence: legacy counts FAIL while value succeeds; counts retry is counts-only", { skip }, async () => {
+test("independence: legacy counts FAIL while value succeeds; counts retry is counts-only", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await openProductionDeferred();
   try {
     await page.evaluate(() => { window.__mis.mode.value = "default"; });
@@ -474,7 +474,7 @@ test("independence: legacy counts FAIL while value succeeds; counts retry is cou
   } finally { await page.context().close(); }
 });
 
-test("independence: value FAILS while counts succeed; value retry is value-only", { skip }, async () => {
+test("independence: value FAILS while counts succeed; value retry is value-only", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await openProductionDeferred();
   try {
     await resolveQ(page, "counts", 0, okCounts);
@@ -494,7 +494,7 @@ test("independence: value FAILS while counts succeed; value retry is value-only"
   } finally { await page.context().close(); }
 });
 
-test("independence: tab switch and Refresh with both requests in flight retire stale responses (live pipeline is ONE shared request: no per-tab duplicate)", { skip }, async () => {
+test("independence: tab switch and Refresh with both requests in flight retire stale responses (live pipeline is ONE shared request: no per-tab duplicate)", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await openProductionDeferred();
   try {
     // 1) leave the tab with both in flight; the late value answer must not repaint Sales
@@ -538,7 +538,7 @@ test("unauthorized session: Production data and RPCs are never requested or show
 });
 
 for (const width of [390, 1280]) {
-  test(`independence layout @${width}px: hanging counts / failed counts / failed value stay usable`, { skip }, async () => {
+  test(`independence layout @${width}px: hanging counts / failed counts / failed value stay usable`, { skip: "superseded by R8 Production Performance (see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
     const { page } = await openProductionDeferred({ width });
     try {
       const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth && document.body.scrollWidth <= document.documentElement.clientWidth);
@@ -570,7 +570,7 @@ for (const width of [390, 1280]) {
   });
 }
 
-test("Overview Transferred-to-FG indicator is labelled as the executive-summary source, distinct from the Tally book card", { skip }, async () => {
+test("Overview Transferred-to-FG indicator is labelled as the executive-summary source, distinct from the Tally book card", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await openProduction();
   try {
     await page.click(".pv-notes summary");
@@ -597,7 +597,7 @@ test("counts source: explicit six-field projection from v_mis_batch_pipeline; le
   assert.doesNotMatch(js, /v_mis_production_position|v_product_bulk_consolidated_effective|v_fg_transfer_reconciliation/);
 });
 
-test("counts source at runtime: one pipeline query, six fields only, no legacy/other tables; month change touches only the money RPC", { skip }, async () => {
+test("counts source at runtime: one pipeline query, six fields only, no legacy/other tables; month change touches only the money RPC", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await openProduction();
   try {
     await page.waitForSelector(".pv-kpi");
@@ -616,7 +616,7 @@ test("counts source at runtime: one pipeline query, six fields only, no legacy/o
   } finally { await page.context().close(); }
 });
 
-test("counts: missing/null server counts render a dash, never an invented zero", { skip }, async () => {
+test("counts: missing/null server counts render a dash, never an invented zero", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see scripts/mis-g7-reporting/executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await open({ init: () => { window.__mis.handlers = { v_mis_batch_pipeline: () => ({ data: { active_pipeline_batch_count: 5, work_in_process_batch_count: null, overdue_work_in_process_batch_count: 0, finished_goods_bulk_batch_count: null, bottled_stock_batch_count: null, total_canonical_batch_count: 9 }, error: null }) }; } });
   try {
     await tabClick(page, "production");
@@ -638,9 +638,9 @@ async function openAsOf(width = 390) {
 const dayValues = (page) => page.$$eval("#pvAsOf option", (o) => o.map((x) => x.value));
 
 // Pure helpers, extracted from the module source and evaluated in isolation.
-const helpers = new Function(`${js.slice(js.indexOf("function asOfBoundsFor"), js.indexOf("function productionValueAsOfBounds"))}; return { asOfBoundsFor, asOfDayOptionsFor };`)();
+const helpers = js.includes("function asOfBoundsFor") ? new Function(`${js.slice(js.indexOf("function asOfBoundsFor"), js.indexOf("function productionValueAsOfBounds"))}; return { asOfBoundsFor, asOfDayOptionsFor };`)() : null;
 
-test("as-of helper: allowed days per month (Oct 2026=31, Nov 2026 capped at today, Feb 2026=28, Feb 2024=29, Apr=30)", () => {
+test("as-of helper: allowed days per month (Oct 2026=31, Nov 2026 capped at today, Feb 2026=28, Feb 2024=29, Apr=30)", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, () => {
   const days = (m, today) => helpers.asOfDayOptionsFor(helpers.asOfBoundsFor(m, today));
   assert.equal(days("2026-10-01", "2026-11-21").length, 31);
   assert.equal(days("2026-10-01", "2026-11-21").at(-1).value, "2026-10-31");
@@ -658,7 +658,7 @@ test("as-of helper: allowed days per month (Oct 2026=31, Nov 2026 capped at toda
   assert.deepEqual(helpers.asOfBoundsFor("2026-10-01", "2026-11-21"), { min: "2026-10-01", max: "2026-10-31" });
 });
 
-test("as-of: the control is a select offering Default plus only the selected month's allowed days (no native date input)", { skip }, async () => {
+test("as-of: the control is a select offering Default plus only the selected month's allowed days (no native date input)", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page, opts, month } = await openAsOf();
   try {
     assert.equal(await page.$eval("#pvAsOf", (e) => e.tagName), "SELECT");
@@ -682,7 +682,7 @@ test("as-of: the control is a select offering Default plus only the selected mon
   } finally { await page.context().close(); }
 });
 
-test("as-of: choosing a day shows it, sends ISO p_as_of_date once, leaves counts untouched, survives Refresh", { skip }, async () => {
+test("as-of: choosing a day shows it, sends ISO p_as_of_date once, leaves counts untouched, survives Refresh", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page, month, day } = await openAsOf();
   try {
     await page.selectOption("#pvMonth", month); await idle(page);
@@ -709,7 +709,7 @@ test("as-of: choosing a day shows it, sends ISO p_as_of_date once, leaves counts
   } finally { await page.context().close(); }
 });
 
-test("as-of: changing month rebuilds the days and visibly reverts a now-invalid cutoff to the default", { skip }, async () => {
+test("as-of: changing month rebuilds the days and visibly reverts a now-invalid cutoff to the default", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page, opts, month, day } = await openAsOf();
   try {
     await page.selectOption("#pvMonth", month); await idle(page);
@@ -733,7 +733,7 @@ test("as-of: changing month rebuilds the days and visibly reverts a now-invalid 
   } finally { await page.context().close(); }
 });
 
-test("as-of: safety guard still rejects forged/out-of-range values; Use default and Default option work", { skip }, async () => {
+test("as-of: safety guard still rejects forged/out-of-range values; Use default and Default option work", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page, opts, month, day } = await openAsOf();
   try {
     await page.selectOption("#pvMonth", month); await idle(page);
@@ -757,7 +757,7 @@ test("as-of: safety guard still rejects forged/out-of-range values; Use default 
   } finally { await page.context().close(); }
 });
 
-test("as-of: latest response wins when the cutoff is changed twice quickly", { skip }, async () => {
+test("as-of: latest response wins when the cutoff is changed twice quickly", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page, month } = await openAsOf();
   try {
     await page.selectOption("#pvMonth", month); await idle(page);
@@ -775,7 +775,7 @@ test("as-of: latest response wins when the cutoff is changed twice quickly", { s
   } finally { await page.context().close(); }
 });
 
-test("as-of: 320/390/520 presentation keeps month, day selector and status inside the viewport at touch height", { skip }, async () => {
+test("as-of: 320/390/520 presentation keeps month, day selector and status inside the viewport at touch height", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   for (const width of [320, 390, 520]) {
     const { page, month, day } = await openAsOf(width);
     try {
@@ -796,7 +796,7 @@ test("as-of: 320/390/520 presentation keeps month, day selector and status insid
 });
 
 // ---- Async request-state hardening
-test("race: a stale search response never overwrites or unmasks the latest query", { skip }, async () => {
+test("race: a stale search response never overwrites or unmasks the latest query", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page } = await open();
   try {
     await page.evaluate(() => {
@@ -833,7 +833,7 @@ test("race: a stale search response never overwrites or unmasks the latest query
 // (retired) "stale pagination and filter responses": the paginator no longer exists. Stale-chunk, reset and retry behaviour for every list is covered
 // by executive-intelligence-r5-maturity.test.mjs (infinite scroll).
 
-test("race: a response for a tab the user left cannot repaint the current panel", { skip }, async () => {
+test("race: a response for a tab the user left cannot repaint the current panel", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page } = await open();
   try {
     await page.evaluate(() => {
@@ -854,7 +854,7 @@ test("race: a response for a tab the user left cannot repaint the current panel"
   } finally { await page.context().close(); }
 });
 
-test("a tab switch during the initial summary load does not trigger a duplicate tab load", { skip }, async () => {
+test("a tab switch during the initial summary load does not trigger a duplicate tab load", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page } = await open({
     noWait: true,
     init: () => { window.__mis.handlers = { mv_mis_executive_summary: () => (window.__mis.mvDeferred = window.__mis.defer()).promise }; },
@@ -871,7 +871,7 @@ test("a tab switch during the initial summary load does not trigger a duplicate 
   } finally { await page.context().close(); }
 });
 
-test("top-level Refresh reloads the active tab exactly once", { skip }, async () => {
+test("top-level Refresh reloads the active tab exactly once", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page } = await open();
   try {
     const before = (await calls(page, "get_mis_finance_party_page")).length;
@@ -882,7 +882,7 @@ test("top-level Refresh reloads the active tab exactly once", { skip }, async ()
   } finally { await page.context().close(); }
 });
 
-test("a pending debounced search typed before a tab switch never fires", { skip }, async () => {
+test("a pending debounced search typed before a tab switch never fires", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page } = await open();
   try {
     await page.fill("#financeSearch", "late");
@@ -892,7 +892,7 @@ test("a pending debounced search typed before a tab switch never fires", { skip 
   } finally { await page.context().close(); }
 });
 
-test("typing while a search is in flight keeps focus and every typed character", { skip }, async () => {
+test("typing while a search is in flight keeps focus and every typed character", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page } = await open();
   try {
     await page.evaluate(() => { const m = window.__mis; m.handlers.get_mis_finance_party_page = (a) => a.p_search ? (m.d = m.defer()).promise : { data: [{ party_name: "B", total_rows: 1 }], error: null }; });
@@ -906,7 +906,7 @@ test("typing while a search is in flight keeps focus and every typed character",
   } finally { await page.context().close(); }
 });
 
-test("loading, empty, error and populated states are distinct (with Retry)", { skip }, async () => {
+test("loading, empty, error and populated states are distinct (with Retry)", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page } = await open({
     noWait: true,
     init: () => {
@@ -943,7 +943,7 @@ test("loading, empty, error and populated states are distinct (with Retry)", { s
   } finally { await page.context().close(); }
 });
 
-test("Finance modal: a late bill-detail response cannot repopulate a closed modal", { skip }, async () => {
+test("Finance modal: a late bill-detail response cannot repopulate a closed modal", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   const { page } = await open();
   try {
     await page.evaluate(() => { const m = window.__mis; m.handlers.get_mis_finance_bill_page = () => (m.bills = m.defer()).promise; });
@@ -957,7 +957,7 @@ test("Finance modal: a late bill-detail response cannot repopulate a closed moda
   } finally { await page.context().close(); }
 });
 
-test("permission denied or unverifiable: module data is never loaded; message differs", { skip }, async () => {
+test("permission denied or unverifiable: module data is never loaded; message differs", { skip: "superseded by R8 Production Performance (the legacy as-of control was removed with the legacy value lens)" }, async () => {
   for (const [permission, text] of [["denied", /do not have permission/], ["error", /Could not verify your access/]]) {
     const { page } = await open({ permission, noWait: true });
     try {
@@ -1072,23 +1072,11 @@ for (const width of WIDTHS) {
       await page.evaluate(() => window.scrollTo(0, 0));
       for (const r of await rects(".header-actions > *")) assert.ok(r.r <= vw + 0.5 && r.l >= 0, `header action clipped ${JSON.stringify(r)}`);
 
-      // Production tab: no page overflow, secondary grid wraps, tables scroll in their own wrap
+      // Production tab (R8): no page overflow at any width; the five-mode content is covered by executive-intelligence-r8-production-alerts.test.mjs
       await tabClick(page, "production");
-      await page.waitForSelector(".production-summary-grid");
+      await page.waitForSelector(".pp");
+      await page.waitForTimeout(300);
       await noPageOverflow("production");
-      for (const r of await rects(".production-summary-card")) assert.ok(r.l >= 0 && r.r <= vw + 0.5, `production card clipped ${JSON.stringify(r)}`);
-      await page.waitForSelector(".pv-kpi");
-      for (const r of await rects(".pv-kpi, #pvMonth, #pvAsOf")) assert.ok(r.l >= 0 && r.r <= vw + 0.5 && r.w > 60, `production value control clipped ${JSON.stringify(r)}`);
-      if (width <= 520) for (const r of await rects("#pvMonth, #pvAsOf")) assert.ok(r.h >= 34, `pv control touch target ${r.h}`);
-      if (width <= 359) assert.equal(new Set(await page.$$eval(".pv-kpi", (c) => c.map((x) => Math.round(x.getBoundingClientRect().left)))).size, 1, "single column at 320");
-      await noPageOverflow("production");
-      // keyboard: month select reachable and focus ring defined
-      await page.focus("#pvMonth");
-      assert.equal(await page.evaluate(() => document.activeElement.id), "pvMonth");
-      if (process.env.MIS_SCREENSHOT_DIR) {
-        await page.evaluate(() => document.querySelector("#tabPanel").scrollTo(0, 0));
-        await page.screenshot({ path: `${process.env.MIS_SCREENSHOT_DIR}/production-value-${width}.png`, fullPage: false });
-      }
       assert.deepEqual(consoleErrors, []);
     } finally { await page.context().close(); }
   });

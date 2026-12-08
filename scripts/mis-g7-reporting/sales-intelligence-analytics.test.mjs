@@ -286,7 +286,7 @@ test("Management Alerts: Sales indicators only with both rights; separate state;
   assert.equal(await both.page.$("#alertsSales button[data-act*='ack'], #alertsSales input[type=checkbox]"), null, "no acknowledgement control");
   const reqs = await calls(both.page, "ei_sales_territory");
   assert.equal(reqs.filter((c) => c.args.p_group === "product" && c.args.p_export).length, 1);
-  assert.equal((await calls(both.page, "ei_sales_exceptions")).filter((c) => c.args.p_limit === 1).length, 2);
+  assert.equal((await calls(both.page, "ei_sales_exceptions")).filter((c) => c.args.p_limit === 1).length, 1);
   const only = await openDashboard(browser, srv.base, { lens: "alerts", noWait: true, width: 1280, init: () => { window.__mis.caps = "view-only"; } });
   await only.page.waitForSelector(".ei-alerts table");
   assert.equal(await only.page.$("#alertsSales"), null, "Alerts-only accounts never see Sales indicators");

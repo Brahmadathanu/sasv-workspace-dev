@@ -144,7 +144,7 @@ test("static: typography is one token ladder; no hardcoded font sizes, palette o
 test("static: Sales-only isolation is enforced in the client as defence in depth (not relied on); no executive contract in the sales path", () => {
   const js = read("public/shared/js/executive-mis-dashboard.js");
   // R8: every loader refuses without its own capability from ei_capabilities (defence in depth; the server enforces each contract too).
-  for (const fn of ["loadExecutiveSummary", "loadOverviewInventory", "loadOverviewTrend", "loadLivePipeline", "loadAlertsLens", "loadProductionTab", "loadProductionCounts", "loadProductionValue", "openFinancePartyDetails"]) {
+  for (const fn of ["loadExecutiveSummary", "loadOverviewInventory", "loadOverviewTrend", "loadLivePipeline", "loadAlertsLens", "loadProductionTab", "openFinancePartyDetails"]) {
     const body = js.slice(js.indexOf(`function ${fn}(`), js.indexOf(`function ${fn}(`) + 600);
     assert.match(body, /\b(can|source)\(/, `${fn} refuses without its capability`);
   }

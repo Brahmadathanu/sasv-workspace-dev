@@ -1,0 +1,132 @@
+[
+ {
+  "file": "1-summary-desktop.png",
+  "caption": "Production Summary (desktop 1280px)",
+  "width": 1280
+ },
+ {
+  "file": "1-summary-tablet.png",
+  "caption": "Production Summary (tablet 820px)",
+  "width": 820
+ },
+ {
+  "file": "1-summary-phone.png",
+  "caption": "Production Summary (phone 390px)",
+  "width": 390
+ },
+ {
+  "file": "2-manufacturing-desktop.png",
+  "caption": "Production Manufacturing (desktop 1280px)",
+  "width": 1280
+ },
+ {
+  "file": "2-manufacturing-tablet.png",
+  "caption": "Production Manufacturing (tablet 820px)",
+  "width": 820
+ },
+ {
+  "file": "2-manufacturing-phone.png",
+  "caption": "Production Manufacturing (phone 390px)",
+  "width": 390
+ },
+ {
+  "file": "3-filling-packing-desktop.png",
+  "caption": "Production Filling & Packing (desktop 1280px)",
+  "width": 1280
+ },
+ {
+  "file": "3-filling-packing-tablet.png",
+  "caption": "Production Filling & Packing (tablet 820px)",
+  "width": 820
+ },
+ {
+  "file": "3-filling-packing-phone.png",
+  "caption": "Production Filling & Packing (phone 390px)",
+  "width": 390
+ },
+ {
+  "file": "4-pipeline-desktop.png",
+  "caption": "Production Pipeline (desktop 1280px)",
+  "width": 1280
+ },
+ {
+  "file": "4-pipeline-tablet.png",
+  "caption": "Production Pipeline (tablet 820px)",
+  "width": 820
+ },
+ {
+  "file": "4-pipeline-phone.png",
+  "caption": "Production Pipeline (phone 390px)",
+  "width": 390
+ },
+ {
+  "file": "5-exceptions-desktop.png",
+  "caption": "Production Exceptions (desktop 1280px)",
+  "width": 1280
+ },
+ {
+  "file": "5-exceptions-tablet.png",
+  "caption": "Production Exceptions (tablet 820px)",
+  "width": 820
+ },
+ {
+  "file": "5-exceptions-phone.png",
+  "caption": "Production Exceptions (phone 390px)",
+  "width": 390
+ },
+ {
+  "file": "6-filter-drawer-desktop.png",
+  "caption": "Production: filter drawer (desktop)",
+  "width": 1280
+ },
+ {
+  "file": "7-detail-desktop.png",
+  "caption": "Production: record dialog (desktop)",
+  "width": 1280
+ },
+ {
+  "file": "6-filter-drawer-phone.png",
+  "caption": "Production: filter drawer (phone)",
+  "width": 390
+ },
+ {
+  "file": "7-detail-phone.png",
+  "caption": "Production: record dialog (phone)",
+  "width": 390
+ },
+ {
+  "file": "8-mode-selector-phone.png",
+  "caption": "Production: mode selector sheet (phone)",
+  "width": 390
+ },
+ {
+  "file": "9-no-cost-reference-desktop.png",
+  "caption": "Production: no approved costing reference, values unavailable not zero",
+  "width": 1280
+ },
+ {
+  "file": "10-error-desktop.png",
+  "caption": "Production: explicit error with Retry",
+  "width": 1280
+ },
+ {
+  "file": "11-alerts-desktop.png",
+  "caption": "Management Alerts (desktop)",
+  "width": 1280
+ },
+ {
+  "file": "11-alerts-tablet.png",
+  "caption": "Management Alerts (tablet)",
+  "width": 820
+ },
+ {
+  "file": "11-alerts-phone.png",
+  "caption": "Management Alerts (phone)",
+  "width": 390
+ },
+ {
+  "file": "12-alerts-no-kyc-desktop.png",
+  "caption": "Management Alerts without the KYC capability: no KYC link",
+  "width": 1280
+ }
+]

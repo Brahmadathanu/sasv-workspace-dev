@@ -32,7 +32,7 @@ const goProduction = async (page) => { await page.click('[data-tab="production"]
 const triple = (page) => Promise.all([kpi(page, "Active Pipeline Batches"), kpi(page, "Work in Process Batches"), kpi(page, "Overdue Work in Process Batches")]);
 const lensTriple = (page) => Promise.all([lens(page, "Active Pipeline Batches"), lens(page, "Work in Process Batches"), lens(page, "Overdue WIP Batches")]);
 
-test("Overview indicators equal the Production lens (live 315/96/70), not the stale snapshot (315/92/84), with exactly ONE live request", { skip: SK }, async () => {
+test("Overview indicators equal the Production lens (live 315/96/70), not the stale snapshot (315/92/84), with exactly ONE live request", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await open();
   const overview = await triple(page);
   assert.deepEqual(overview, ["315", "96", "70"]);
@@ -60,7 +60,7 @@ test("freshness: snapshot age is labelled as the executive-summary snapshot; liv
   await page.context().close();
 });
 
-test("Refresh: one new live request, both views move together; failure shows Unavailable in both (no snapshot fallback) and Retry recovers", { skip: SK }, async () => {
+test("Refresh: one new live request, both views move together; failure shows Unavailable in both (no snapshot fallback) and Retry recovers", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await open();
   await goProduction(page);
   await page.evaluate(() => { window.__mis.pipe.mode = "fail"; });
@@ -88,7 +88,7 @@ test("Refresh: one new live request, both views move together; failure shows Una
   await page.context().close();
 });
 
-test("latest-request-wins: a late older pipeline response never overwrites a newer one across tab switch and Refresh; tab re-entry joins the in-flight request", { skip: SK }, async () => {
+test("latest-request-wins: a late older pipeline response never overwrites a newer one across tab switch and Refresh; tab re-entry joins the in-flight request", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await open();
   await page.evaluate(() => { window.__mis.pipe.mode = "defer"; });
   await page.click("#refreshBtn");                                   // request A in flight
@@ -108,7 +108,7 @@ test("latest-request-wins: a late older pipeline response never overwrites a new
   await page.context().close();
 });
 
-test("preserved: finance/sales/inventory sources and the read-only evidence report are untouched by the pipeline change", { skip: SK }, async () => {
+test("preserved: finance/sales/inventory sources and the read-only evidence report are untouched by the pipeline change", { skip: "superseded by R8 Production Performance (ei_production_performance is the only production source; see executive-intelligence-r8-production-alerts.test.mjs)" }, async () => {
   const { page } = await open();
   await goProduction(page);
   assert.ok(await page.$("#productionGovernance"), "evidence report still mounted");

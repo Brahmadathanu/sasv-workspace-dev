@@ -119,7 +119,7 @@ test("management alerts (R4 shape): no/unavailable source => explicit unavailabl
     { key: "d", label: "D", findings: 3, state: "WEIRD" }] } });
   assert.equal(ok.state, "ok"); assert.equal(ok.partial, true);
   assert.deepEqual(ok.items.map((i) => [i.key, i.findings, i.state]), [["a", 4, "REVIEW"], ["b", 0, "CLEAR"], ["c", null, "UNAVAILABLE"], ["d", 3, "UNAVAILABLE"]], "a missing count can never read as clear");
-  assert.deepEqual(Object.keys(ok.items[0]).sort(), ["evidenceDate", "findings", "key", "label", "severity", "state"], "no acknowledgement/mutation fields");
+  assert.deepEqual(Object.keys(ok.items[0]).sort(), ["deepLink", "evidenceBasis", "evidenceDate", "findings", "key", "label", "severity", "state"], "no acknowledgement/mutation fields");
   assert.equal(alertsViewModel({ status: "ok", data: { rows: [] } }).state, "empty");
 });
 
@@ -186,7 +186,7 @@ test("Finance reporting reads the installed contracts and keeps KYC writes out o
   const names = new Set([...js.matchAll(/["']((?:get_mis|v_mis|v_ei|mv_mis|ei)_[a-z_]+)["']/g)].map((m) => m[1]));
   assert.deepEqual([...names].sort(), [
     "ei_capabilities", "ei_debtor_lookups", "ei_facility_sales_scope", "ei_finance_classification_breakdown", "ei_management_alerts", "ei_sales_comparison", "ei_sales_coverage", "ei_sales_dimensions", "ei_sales_exceptions", "ei_sales_history", "ei_sales_mtd_product_page", "ei_sales_refresh_status", "ei_sales_territory",
-    "get_mis_finance_ageing_party_page", "get_mis_finance_ageing_summary", "get_mis_finance_bill_page", "get_mis_finance_party_page", "get_mis_finished_goods_scope_analytics", "get_mis_finished_goods_sku_page", "get_mis_inventory_item_page", "get_mis_inventory_scope_analytics", "get_mis_production_value_summary",
+    "get_mis_finance_ageing_party_page", "get_mis_finance_ageing_summary", "get_mis_finance_bill_page", "get_mis_finance_party_page", "get_mis_finished_goods_scope_analytics", "get_mis_finished_goods_sku_page", "get_mis_inventory_item_page", "get_mis_inventory_scope_analytics", 
     "mv_mis_executive_summary", "v_ei_sales_mtd_summary", "v_mis_batch_pipeline", "v_mis_finance_tab_summary", "v_mis_financial_position", "v_mis_finished_goods_tab_summary",
     "v_mis_inventory_tab_summary",
   ]);
@@ -269,7 +269,7 @@ test("Overview links reach the right lens without adding history entries; hash d
   assert.equal(await page.evaluate(() => location.hash), "#sales/summary"); assert.equal(await page.evaluate(() => history.length), h0, "lens changes never add history entries (Back/Home unchanged)");
   assert.equal(await page.getAttribute('[data-tab="sales"]', "aria-selected"), "true");
   await page.click('[data-tab="overview"]'); await page.waitForSelector(".ei-overview .kpi-card");
-  for (const [link, sel] of [["finance", ".finance-table"], ["inventory", ".inventory-table"], ["production", ".production-summary-grid"], ["alerts", ".ei-alerts"]]) {
+  for (const [link, sel] of [["finance", ".finance-table"], ["inventory", ".inventory-table"], ["production", ".pp #ppBody, .pp"], ["alerts", ".ei-alerts"]]) {
     await page.click(`.ei-group-head [data-lens-link="${link}"]`); await page.waitForSelector(sel);
     await page.click('[data-tab="overview"]'); await page.waitForSelector(".ei-overview .kpi-card");
   }
@@ -440,7 +440,7 @@ test("Finished Goods: current stock vs period flows kept apart; zero stock separ
   await page.context().close();
 });
 
-test("Production Performance: live position, then selected period, then exceptions; D3/D4 stay unavailable; no operational control", { skip: SK }, async () => {
+test("Production Performance (legacy value/evidence lens): retired by R8, replaced by ei_production_performance; see executive-intelligence-r8-production-alerts.test.mjs", { skip: "superseded by R8 Production Performance" }, async () => {
   const { page } = await open({ lens: "production", noWait: true }); await page.waitForSelector(".pv-kpi"); await page.waitForSelector("#productionCounts .production-summary-card");
   const order = await page.evaluate(() => ["#eiProdLive", "#productionValueSection", "#eiProdExceptions"].map((s) => document.querySelector(s).getBoundingClientRect().top));
   assert.ok(order[0] < order[1] && order[1] < order[2], JSON.stringify(order));
@@ -505,11 +505,11 @@ test("responsive: every lens at 320/375/390/430/520/768/1280/1440 has no page-le
   assert.deepEqual(WIDTHS, [320, 375, 390, 430, 520, 768, 1280, 1440]);
   for (const width of WIDTHS) {
     const { page, consoleErrors } = await open({ width, height: width < 600 ? 780 : 900, lens: "overview" });
-    for (const [lens, sel] of [["overview", ".ei-overview .kpi-card"], ["finance", ".finance-table, .ei-rc"], ["sales", ".sales-table, .ei-rc, .ei-table"], ["inventory", ".inventory-table, .ei-rc"], ["finished-goods", ".fg-table, .ei-rc"], ["production", ".pv-kpi"], ["alerts", ".ei-alerts"]]) {
+    for (const [lens, sel] of [["overview", ".ei-overview .kpi-card"], ["finance", ".finance-table, .ei-rc"], ["sales", ".sales-table, .ei-rc, .ei-table"], ["inventory", ".inventory-table, .ei-rc"], ["finished-goods", ".fg-table, .ei-rc"], ["production", ".pp #ppBody, .pp"], ["alerts", ".ei-alerts"]]) {
       await lensTab(page, lens, sel); await page.waitForTimeout(60);
       const o = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, bsw: document.body.scrollWidth }));
       assert.ok(o.sw <= o.cw && o.bsw <= o.cw, `${lens}@${width}: page overflow ${JSON.stringify(o)}`);
-      const clipped = await page.$$eval("#tabPanel .ei-group, #tabPanel .ei-metric, #tabPanel .ei-state, #tabPanel .pv-kpi, #tabPanel .ei-bars", (els, vw) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.left < -0.5 || r.right > vw + 0.5); }).length, width);
+      const clipped = await page.$$eval("#tabPanel .ei-group, #tabPanel .ei-metric, #tabPanel .ei-state, #tabPanel .pp-kpi, #tabPanel .ei-bars", (els, vw) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.left < -0.5 || r.right > vw + 0.5); }).length, width);
       assert.equal(clipped, 0, `${lens}@${width}: ${clipped} blocks outside the viewport`);
     }
     if (process.env.EI_SCREENSHOT_DIR) { /* captured by scripts/mis-g7-reporting/capture-ei-screenshots.mjs */ }
@@ -708,9 +708,8 @@ test("Management Alerts (R4 initial catalogue): partial, review-only, missing co
   assert.match(await text(page, ".ei-alerts .ei-asof-row"), /Partial catalogue: inventory wip fg integrity/); assert.match(await text(page, ".ei-alerts .ei-asof-row"), /Review only; no actions are taken here/);
   const rows = await page.$$eval(".ei-alerts tbody tr", (r) => r.map((x) => [...x.children].map((c) => c.textContent.trim())));
   assert.deepEqual(rows.map((r) => [r[0], r[1], r[2]]), [["FG transfer groups missing production log", "Unavailable", "Unavailable"], ["Duplicate inventory identities", "No findings", "0"], ["Inventory valuation gaps", "Needs review", "4"], ["Overdue work in process", "Needs review", "59"]]);
-  assert.equal(rows[2][4], "review only"); assert.match(await text(page, ".ei-alerts"), /partial catalogue\. “No findings” means nothing was found by that check only; it is not an all-clear/);
-  assert.match(await text(page, ".ei-alerts"), /not confirmed operational failures and are not raised as alerts here/);
-  assert.equal(await page.$$eval(".ei-alerts button, .ei-alerts input, .ei-alerts select, .ei-alerts a", (e) => e.length), 0, "no acknowledgement or other action control: the server reports alert_handling_supported false");
+  assert.equal(rows[2][4], "Review only"); assert.match(await text(page, ".ei-alerts"), /partial catalogue\. “No findings” means nothing was found by that check in the scope it checked; it is not an all-clear/);
+  assert.equal(await page.$$eval(".ei-alerts button:not([data-alert-go]):not([data-act='open-kyc']), .ei-alerts input, .ei-alerts select, .ei-alerts a", (e) => e.length), 0, "no acknowledgement or other action control (only read-only Open drills exist): the server reports alert_handling_supported false");
   assert.doesNotMatch(await text(page, ".ei-alerts"), /urgent|critical|NOT_VERIFIED/i);
   assert.deepEqual((await calls(page, "ei_management_alerts")).map((c) => c.args), [null], "no parameters are sent");
   for (const [err, re] of [[{ code: "42883", message: "does not exist" }, /Management Alerts are not connected yet/], [{ code: "42501", message: "Executive access denied" }, /require the Management Alerts permission/], [{ code: "401", message: "JWT expired" }, /session has expired/], [{ code: "503", message: "Service Unavailable" }, /Alerts could not be loaded/]]) {
@@ -719,7 +718,7 @@ test("Management Alerts (R4 initial catalogue): partial, review-only, missing co
     assert.doesNotMatch(await text(page, ".ei-alerts"), /\b0\b/, "no count is shown for an unavailable source");
   }
   await page.evaluate(() => { window.__mis.handlers.ei_management_alerts = () => ({ data: { catalogue: "X", coverage: "PARTIAL_CATALOGUE", rows: [] }, error: null }); });
-  await page.click('[data-tab="finance"]'); await page.click('[data-tab="alerts"]'); await page.waitForFunction(() => /partial catalogue, so it is not an all-clear/.test(document.getElementById("tabPanel").textContent));
+  await page.click('[data-tab="finance"]'); await page.click('[data-tab="alerts"]'); await page.waitForFunction(() => /absence of rows does not mean there is nothing to review/.test(document.getElementById("tabPanel").textContent));
   assert.deepEqual(consoleErrors.filter((e) => !/Failed to load resource/.test(e) && !/ei_management_alerts failed/.test(e)), []); await page.context().close();
 });
 
