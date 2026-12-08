@@ -1,49 +1,53 @@
-# 23 — Approval C cutover manifest and Approval D retirement manifest
+# 23 — Approval C1 / C2 cutover manifest and Approval D retirement manifest (revised 8 December 2026)
 
-Prepared 8 December 2026. **Nothing here is executed.** Approval C is not ready until the gates in section C0 pass.
+Supersedes the first version. Nothing here is executed. Four readiness tracks are kept separate on purpose. Evidence is in [receipt 22](22_FINAL_TECHNICAL_CLOSURE_RECEIPT.md) and [receipt 24](24_C1_C2_SPLIT_AND_SERVER_CLOSURE_RECEIPT.md).
 
-## C0. Gates before Approval C is requested
-1. ASUS-PN41 session done: openings for three FYs, producer/consumer matched receipt, fallback receipt, rollback rehearsal (receipt 22 §1).
-2. Fire Wood 200,840 Kg boundary explained from Tally source, or physical stock/MOS kept withheld by explicit decision.
-3. Owner decision on the `public/sw.js` pin; `integrated-pec` green.
-4. Fresh live read: 981+ company-days, zero failed, receipts from jobs 71, 72, 74, 75, 76.
+| Track | Scope | State |
+|---|---|---|
+| 1. Consumption activation (C1) | canonical consumption and qualified 3/6/12-month rates | **not ready**: two server conditions (C1.0) |
+| 2. Physical stock certification (C2) | verified stock, MOS certification | not started; needs Tally openings and the Fire Wood boundary |
+| 3. Windows efficiency | shared XML producer/consumer reuse | optional; direct extraction is reliable and monitored |
+| 4. Legacy retirement (D) | retire legacy readers/writers | not before C1 stable |
 
-## C1. Cutover manifest
+## C1.0 Conditions before C1 is requested
+1. **Re-approve the 26 stale RM category dispositions** by running `prepared/C1_RM_CATEGORY_DISPOSITION_RESTAMP.sql` (owner approval; exact count assertion, old hashes recorded), then confirm Fire Wood 3-month status returns to VALID within five minutes. Decide the two un-dispositioned June `RM - Chandraprabha Gulika` lines (evidence needed for 6 and 12-month windows) and whether to adopt the narrower hash rule (receipt 24 §5) so unrelated item creation cannot withhold all rates again.
+2. CI green on PR #573 (the approved `sw.js` pin and the PEC harness stubs are in; read the final result in the PR).
+3. Owner decision on the indent-priority contract for unavailable demand (receipt 24 §6); the current view keeps ranking, but a withheld rate reads as low urgency.
+Not required for C1: Windows shared XML, opening balances, Fire Wood stock boundary, MOS certification.
 
-**Server (order matters; each in its own transaction with prior definition captured to `docs/.../receipts/` first)**
-1. Capture current definitions and grants of: `v_item_consumption_monthly_by_item`, `v_item_consumption_monthly_base`, `v_item_consumption_monthly_agg`, `v_item_consumption_monthly`, `v_item_consumption_rm_pm_monthly`, `v_item_consumption_consumables_monthly`, `v_proc_item_consumption_rate`, `v_proc_item_mos`, `v_item_supply_overview`, `fn_consumption_monthly_filtered`, `fn_consumption_summary_filtered`, `fn_consumption_summary_count_filtered`, `proc_pec_ccf_pr_preview`, `proc_pec_jit_mrp_plan`, `proc_pec_s4_new_pr_plan`, `proc_pec_s5_unified_plan`, `v_proc_indent_priority_system`, `proc_build_indent_priority_generation_internal`.
-2. Apply the reviewed adapters (`prepared/APPROVAL_C_SHADOW_CONTRACTS.sql`, `prepared/APPROVAL_C_PLANNER_WINDOW_SHADOW.sql`) so the legacy view names return canonical, status-aware values with unchanged column names. Null (never 0) when withheld.
-3. Grants: keep `anon` with no execute/select on `inv_*` and `app_private.*`; keep authenticated execute only on the IAM-gated RPCs; re-run the security advisor and compare.
-4. Leave untouched: `tally_rm_pm_issues_snapshot`, `v_rm_pm_issues_*`, `mrp_*_issue_lines_ingest_range`, `v_batch_rm_usage`, `v_batch_pm_usage`, `enqueue_rm_pm_issues_missing_fy`, jobs 51, 71–76.
-
-**Client routing**
-- Remove the `?inventoryPreview=canonical` opt-in in `stock-purchase-explorer.js`, `mrp-material-board.js`, `procurement-execution-console.js`, `canonical-inventory-preview.js` and make canonical the default; keep the read-only gating off for normal users (it exists only for the preview).
-- Service worker: add the network-first rule (already in this PR) and, if the cache must be retired for installed PWAs, bump `CACHE_NAME` in the same change, updating the 45 files that pin v396 and the PEC pin under owner review.
-
-**Production deploy and cache**
-- Merge PR #573 only after C0; Netlify production deploy from the merge commit; confirm the hosted provenance check passes.
-- Cache invalidation: `sw.js` changes force installed PWAs to refresh on next load; verify with cold start, warm start and offline; hard-refresh once on the owner device.
-
-**Compatibility and regression checks (post-deploy, before announcing)**
-Explorer Overview/Consumption/Stock/Purchase/Receiving lenses; Fire Wood averages 38,483.333 Kg/month (Sep–Nov, *carried*); verified zero vs withheld display; MOS null when withheld; four planner previews vs shadow; indent priority with null MOS; MRP Material Board; one approved historical PR/MRP/plan and one costing run unchanged; roles `anon`, viewer, editor.
-
+## C1 manifest — canonical consumption and qualified rates
+**Server (each step in its own transaction; capture definitions and grants first)**
+1. Capture current definitions and grants: `v_item_consumption_monthly_by_item`, `_base`, `_agg`, `v_item_consumption_monthly`, `v_item_consumption_rm_pm_monthly`, `v_item_consumption_consumables_monthly`, `v_proc_item_consumption_rate`, `v_item_supply_overview`, `fn_consumption_monthly_filtered`, `fn_consumption_summary_filtered`, `fn_consumption_summary_count_filtered`, `proc_pec_ccf_pr_preview`, `proc_pec_jit_mrp_plan`, `proc_pec_s4_new_pr_plan`, `proc_pec_s5_unified_plan`.
+2. Apply the reviewed adapters (`prepared/APPROVAL_C_SHADOW_CONTRACTS.sql`, `APPROVAL_C_PLANNER_WINDOW_SHADOW.sql`) so legacy names return canonical, status-aware consumption with unchanged column names; null, never zero, when withheld.
+3. **Leave `v_proc_item_mos` and `v_proc_indent_priority_system` on the legacy path (C2)** unless the owner approves the §6 contract: MOS needs verified stock, which C1 does not claim. Recorded stock snapshots stay visible and are labelled recorded, not verified (`PHYSICAL_STOCK_UNVERIFIED`).
+4. Grants: `anon` has no execute or select on `inv_*` or `app_private.*`; authenticated execute only on the IAM-gated RPCs; re-run the security advisor and compare.
+5. Leave untouched: `tally_rm_pm_issues_snapshot`, `v_rm_pm_issues_*`, `mrp_*_issue_lines_ingest_range`, `v_batch_*_usage`, `enqueue_rm_pm_issues_missing_fy`, cron 51 and 71–76.
+**Client and deploy**
+6. Make canonical the default in Explorer, MRP Material Board and the PEC planner reviews (drop the `?inventoryPreview=canonical` opt-in); keep recommendation and writer gating for withheld data.
+7. Merge PR #573 after approval; Netlify production deploy; the approved `sw.js` pin covers the network-first rule, cache name stays v396, so installed PWAs pick up the five modules on next load. Verify cold start, warm start, offline, once on the owner device.
+**Regression before announcing**
+Explorer five lenses; Fire Wood 3/6/12-month averages (previously 38,483.333 Kg/month for Sep–Nov) and Varali; verified zero versus withheld; four planner previews against shadow; one approved historical PR/MRP/plan and one costing run unchanged; roles anon, viewer, editor; indent priority unchanged because MOS stays legacy.
 **Rollback**
-Restore the captured definitions/grants from step 1 in reverse order; revert the client commit (or re-add the opt-in default) and redeploy the prior Netlify build (instant rollback in Netlify); bump `CACHE_NAME` once more if the SW changed. Keep canonical tables, evidence and cron jobs running. Receipt 21 lists the projection-specific rollback.
+Restore the captured definitions and grants in reverse order; revert the client commit or redeploy the previous Netlify build; keep tables, evidence and cron running. Re-stamp rollback uses the recorded old hashes. Receipt 21 covers the projection.
+**Monitoring (7 days)**: the six rules in receipt 24 §9, most importantly stale dispositions and projection dirty age.
 
-**Post-cutover monitoring (first 7 days)**
-Daily: `v_inv_movement_etl_health` (failed/unavailable/pending 0, `days_behind` ≤ 1), failed `inv_movement_receipt` rows without a later SUCCESS, job 72/74/75/76 run status, `v_inv_movement_unmapped_summary` new names, Netlify and Supabase error logs. Minimum alert (not yet built, needs a channel choice): any job 71/72/74 failure still failing after job 75's next pass, or `days_behind` > 2.
+## C2 — physical stock certification (separate approval)
+Requires: ASUS-PN41 session (openings for three FYs, sampled against Tally), Fire Wood 200,840 Kg boundary explained from source, warehouse/return evidence for stock-affecting residuals, the MOS and indent-priority scoring contract, then publication of verified stock beside recorded snapshots. Until then stock and MOS stay unverified and are never shown as authoritative.
 
-## D1. Legacy retirement manifest (Approval D, after stable operation; nothing removed now)
+## Windows efficiency (not a gate)
+Direct extraction handled 981/981 company-days; recovery and retrospective runs coexist with legacy ETL (receipt 22). Shared-XML reuse would cut duplicate Tally load but is not needed for correctness. Do it in the C2 on-site session if convenient: runner `tools/tally-agent-canonical/run_inventory_acceptance.py`, matched producer receipt, withheld-token fallback receipt, `--rollback` rehearsal.
 
+## D1. Legacy retirement manifest (Approval D; nothing removed now)
 | Item | Verdict |
 |---|---|
-| Cron 51 `daily_preflight_0800` | **Shared, keep**: also queues stock, finance, sales, purchase, FG jobs |
-| Legacy RM/PM issue fetch inside `enqueue_all_daily_heavy` and `enqueue_rm_pm_issues_missing_fy` | Retire only after MRP issue ingestion and batch usage are moved or accepted as independent; they still read `tally_rm_pm_issues_snapshot` |
-| `tally_consumables_monthly_snapshot` and `v_item_consumption_consumables_monthly` | Retire candidate (IND basis replaced by canonical); 312 kB, freeze first |
-| `v_item_consumption_monthly_*`, `v_proc_item_consumption_rate`, `v_proc_item_mos` | Keep as adapters until nothing reads the legacy columns; then drop or leave as thin views |
-| `tally_rm_pm_issues_snapshot` (22 MB), `v_rm_pm_issues_*`, `v_batch_*_usage` | **Shared, keep** (MRP ingestion, batch usage) |
-| `tally_stock_by_name` (237 MB), stock/fuel snapshot jobs | **Shared, keep**: physical-stock source until openings are verified |
-| Legacy VREG parser/fetch | Keep: it is the planned shared-XML producer for the handoff |
-| `public/shared/js/stock-purchase-explorer.js` legacy branches | Retire after C is stable; the only client reading legacy views directly |
-| Canonical tables and evidence (`inv_movement_*`, 170 MB + 233 MB) | Keep permanently; retention review later |
-Procedure: freeze (stop writes), keep read-only for one full close cycle, export evidence, then drop in a separate migration with a down-script; explicit approval for each destructive step.
+| Cron 51 `daily_preflight_0800` | **Shared, keep** (stock, finance, sales, purchase, FG jobs) |
+| Legacy RM/PM issue fetch in `enqueue_all_daily_heavy`, `enqueue_rm_pm_issues_missing_fy` | retire only after MRP issue ingestion and batch usage move; they read `tally_rm_pm_issues_snapshot` |
+| `tally_consumables_monthly_snapshot`, `v_item_consumption_consumables_monthly` | retire candidate after C1 is stable (312 kB); freeze first |
+| `v_item_consumption_monthly_*`, `v_proc_item_consumption_rate`, `v_item_supply_overview` | keep as adapters until nothing reads legacy columns |
+| `v_proc_item_mos`, `v_proc_indent_priority_system` | keep until C2 |
+| `tally_rm_pm_issues_snapshot` (22 MB), `v_rm_pm_issues_*`, `v_batch_*_usage` | **shared, keep** |
+| `tally_stock_by_name` (237 MB) and stock/fuel snapshot jobs | **shared, keep** until stock is certified |
+| Legacy VREG parser/fetch | keep |
+| Explorer legacy branches in `stock-purchase-explorer.js` | retire after C1 is stable |
+| `inv_movement_*` canonical tables (170 MB + 233 MB) | keep permanently |
+Procedure: freeze, one full close cycle read-only, export evidence, drop in a separate migration with a down-script; explicit approval per destructive step.
