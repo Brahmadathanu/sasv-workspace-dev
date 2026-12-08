@@ -339,7 +339,7 @@ test("materials: canonical unit, and snapshot dates that differ by source are na
 
 test("finished goods: missing stock, missing forecast, explicit zero forecast and confirmed zero stock read differently in the register, KPI strip and detail", { skip: SK }, async () => {
   const { page } = await open("candidate", "finished-goods"); await ready(page, "fg");
-  assert.match(await text(page, "#fgScopeNote"), /\d+ SKU-locations without a forecast/); assert.doesNotMatch(await text(page, "#fgScopeNote"), /without stock/);
+  assert.match(await text(page, "#fgScopeNote"), /\d+ SKU-locations without a forecast/); assert.doesNotMatch(await text(page, "#fgScopeNote"), /Stock observations unavailable/);
   assert.match(await text(page, "#fgScopeNote .xs-kpis"), /₹/, "stock is complete here, so the value is shown");
   const find = async (q) => { await page.fill("#fgSearch", q); await page.waitForTimeout(700); return (await text(page, "#fgSkuTableWrap tbody tr")).replace(/\s+/g, " "); };
   const noFc = await find("510"); assert.match(noFc, /Unavailable.*Forecast unavailable/); assert.doesNotMatch(noFc, /\b0\b.*Forecast unavailable.*Forecast unavailable/);
@@ -355,7 +355,7 @@ test("finished goods: missing stock, missing forecast, explicit zero forecast an
 test("finished goods with unavailable stock: no total is drawn from incomplete cells, the cell says unavailable and the heatmap distinguishes it from confirmed zero", { skip: SK }, async () => {
   const { page } = await open("candidate", "finished-goods", { fx: { gaps: "stock" } }); await ready(page, "fg");
   const kpi = (await text(page, "#fgScopeNote .xs-kpis")).replace(/\s+/g, " "); assert.match(kpi, /Stock value\s*Not available\s*Incomplete: some stock is unavailable/);
-  assert.match(await text(page, "#fgScopeNote"), /3 SKU-locations without stock/);
+  assert.match(await text(page, "#fgScopeNote"), /Stock observations unavailable: 3 SKU-locations/);
   await mode(page, "fg", "distribution");
   assert.ok((await page.$$eval("#fgSkuTableWrap .xs-h-x", (e) => e.length)) >= 2, "unavailable cells are their own band");
   assert.ok((await page.$$eval("#fgSkuTableWrap .xs-h-none", (e) => e.length)) >= 2, "confirmed zero is another");
