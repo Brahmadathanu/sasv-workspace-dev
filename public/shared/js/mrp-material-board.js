@@ -95,7 +95,7 @@ function switchView(view) {
 // legacy initBindings removed; `wireUp()` is the single event binder
 
 export {};
-import { supabase } from "./supabaseClient.js";
+import { supabase, inventoryPreviewReady } from "./supabaseClient.js";
 import { canonicalInventoryPreview, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261207";
 import { Platform } from "./platform.js";
 import { showToast as sasvShowToast } from "./toast.js";
@@ -2580,6 +2580,7 @@ function hideLoading() {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
+  if (!(await inventoryPreviewReady())) return;
   // initialize state from URL, default horizon_start if missing
   readStateFromUrl();
   if (!state.horizon_start) {

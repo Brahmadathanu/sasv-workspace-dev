@@ -1,5 +1,5 @@
 /* /sw.js (root) */
-const CACHE_NAME = "hub-cache-v398"; // PEC v6.5.0 Purchase Allocations lens + shared modal stack: both new PEC modules network-first so an installed PWA never pairs the console with a stale cached module (cache generation advanced to retire copies cached while they were cache-first); v394 was WP11 PM BOM header toolbar wraps at phone width (genuine 390px overflow fix); v393 was WP05-W506 Staff Governance personnel-confidentiality client gate (explicit projections, edit gating); v392 was Costing LOCK-P01 lock-screen CCC-edit guard (#211/#212); v391 was Costing #208 mobile Evidence-table scroll CSS; v390 was Costing UX-F1 Dashboard and compact CCC; v389 was WP-07 e-Aushadhi review UX (UX-1 to UX-10, Bundle A)
+const CACHE_NAME = "hub-cache-v399"; // PEC v6.5.0 Purchase Allocations lens + shared modal stack: both new PEC modules network-first so an installed PWA never pairs the console with a stale cached module (cache generation advanced to retire copies cached while they were cache-first); v394 was WP11 PM BOM header toolbar wraps at phone width (genuine 390px overflow fix); v393 was WP05-W506 Staff Governance personnel-confidentiality client gate (explicit projections, edit gating); v392 was Costing LOCK-P01 lock-screen CCC-edit guard (#211/#212); v391 was Costing #208 mobile Evidence-table scroll CSS; v390 was Costing UX-F1 Dashboard and compact CCC; v389 was WP-07 e-Aushadhi review UX (UX-1 to UX-10, Bundle A)
 
 const PRECACHE = [
   // Hub shell
@@ -122,6 +122,8 @@ self.addEventListener("fetch", (event) => {
     // be too, otherwise an installed PWA pairs new HTML with stale cached JS.
     /\/shared\/js\/fg-bulk-internal-transfer\.js$/.test(url.pathname) ||
     /\/shared\/css\/sasv-fg-bulk-internal-transfer\.css$/.test(url.pathname) ||
+    // Keep the single Supabase client and its preview boot modules in step.
+    /\/shared\/js\/(?:supabaseClient|inventory-preview-session|stock-purchase-explorer|mrp-material-board|canonical-inventory-preview)\.js$/.test(url.pathname) ||
     // PEC ERP: the shared module must not pair newly served HTML with stale
     // cached paging/client logic or visual styles in installed PWAs.
     // WP10: four classification masters now use governed RPCs and import two

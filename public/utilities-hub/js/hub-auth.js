@@ -7,6 +7,15 @@
 // =============================================================================
 
 import { supabase } from "../../shared/js/supabaseClient.js";
+import { clearPreviewReturn, previewReturnPath } from "../../shared/js/inventory-preview-session.js?v=20261208-auth";
+
+const previewDestination = previewReturnPath(window.location, window.sessionStorage);
+function resumeInventoryPreview(session) {
+  if (!previewDestination || !session?.user?.id || !session.access_token) return false;
+  clearPreviewReturn(window.sessionStorage);
+  window.location.replace(previewDestination);
+  return true;
+}
 import {
   buildPermissionMap,
   getModuleAccessLevel,
@@ -365,7 +374,7 @@ async function signInWithPassword(event) {
       return;
     }
 
-    console.log("Signed in:", signInResult);
+    if (resumeInventoryPreview(signInResult?.session)) return;
     showMsg("Signed in.");
     clearMsgSoon();
   } catch (e) {
@@ -593,6 +602,7 @@ async function performRender() {
   } = await supabase.auth.getSession();
   if (presentationOn && renderVersion !== presentationRenderVersion) return;
   lastRenderedSessionKey = getSessionRenderKey(session);
+  if (resumeInventoryPreview(session)) return;
 
   updateAuthUI(session);
   await showGreeting(session);

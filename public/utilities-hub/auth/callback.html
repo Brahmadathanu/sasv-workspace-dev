@@ -52,6 +52,9 @@
 
     <script type="module">
       import { supabase } from "../../shared/js/supabaseClient.js";
+      import { clearPreviewReturn, previewReturnPath } from "../../shared/js/inventory-preview-session.js?v=20261208-auth";
+
+      const previewDestination = previewReturnPath(window.location, window.sessionStorage);
 
       const card = document.querySelector(".card");
       const status = document.getElementById("status");
@@ -155,7 +158,8 @@
       }
 
       function openHub() {
-        location.href = HUB_URL;
+        clearPreviewReturn(window.sessionStorage);
+        location.href = previewDestination || HUB_URL;
       }
 
       function scheduleOpenHub(delayMs = 350) {
@@ -227,8 +231,8 @@
             return;
           }
 
-          setStatus("Sign-in complete. Opening the hub…");
-          broadcastSignedIn();
+          setStatus(previewDestination ? "Sign-in complete. Opening the preview…" : "Sign-in complete. Opening the hub…");
+          if (!previewDestination) broadcastSignedIn();
           scheduleOpenHub();
         } catch (error) {
           console.error("Auth callback failed", error);

@@ -1,5 +1,5 @@
 // public/shared/js/procurement-execution-console.js
-import { supabase } from "./supabaseClient.js";
+import { supabase, inventoryPreviewReady } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
 // Versioned specifier: public/sw.js is protected on client PRs (release PR only), so the
@@ -1221,6 +1221,7 @@ async function requireSession() {
     data: { session },
   } = await supabase.auth.getSession();
   if (!session) window.location.href = "../../login.html";
+  return Boolean(session);
 }
 
 let purchaseAllocationsLens = null;
@@ -14169,7 +14170,7 @@ function wireVendorBuylistControls() {
 }
 
 (async function main() {
-  await requireSession();
+  if (!(canonicalInventoryPreview ? await inventoryPreviewReady() : await requireSession())) return;
 
   try {
     await loadAccessState();

@@ -1,6 +1,6 @@
 // js/stock-purchase-explorer.js
 /* eslint-env browser */
-import { supabase, handleSupabaseError } from "./supabaseClient.js";
+import { supabase, handleSupabaseError, inventoryPreviewReady } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 import { mountModuleHome, mountModuleIcon } from "./sasv-module-chrome.js";
 import { iconHtml } from "./ui-icons.js";
@@ -3027,15 +3027,19 @@ async function reloadActiveTab(preselectId) {
 }
 
 // Classification options and the first active lens can load independently.
-loadClassificationOptions().catch((err) =>
-  console.error("Failed to load classification options", err),
-);
-wireInfiniteScroll();
-wireSpeCardClicks();
-wireResultsPresentationMode();
-void reloadActiveTab();
+async function startExplorer() {
+  if (!(await inventoryPreviewReady())) return;
+  loadClassificationOptions().catch((err) =>
+    console.error("Failed to load classification options", err),
+  );
+  wireInfiniteScroll();
+  wireSpeCardClicks();
+  wireResultsPresentationMode();
+  void reloadActiveTab();
+  updateFiltersBtnActive();
+}
 
-updateFiltersBtnActive();
+void startExplorer();
 
 
 

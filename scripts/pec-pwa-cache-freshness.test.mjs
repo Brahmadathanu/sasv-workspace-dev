@@ -117,8 +117,8 @@ test("non-GET requests are never intercepted", async () => {
   const h = load(current);
   assert.equal(await h.request(JS, "POST"), undefined);
 });
-test("cache generation is hub-cache-v398 and no broad cache deletion was added", () => {
-  assert.match(current, /const CACHE_NAME = "hub-cache-v398"/);
+test("cache generation is hub-cache-v399 and no broad cache deletion was added", () => {
+  assert.match(current, /const CACHE_NAME = "hub-cache-v399"/);
   assert.equal((current.match(/\bcaches\.delete\(/g) || []).length, 1);
 });
 test("service-worker file has consistent newline style", () => {
