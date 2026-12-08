@@ -23,7 +23,7 @@ Branch `claude/ei-r8-materials-fg-refinement`, base `f11538142a8cf9ef9019eb54731
 - `fgReconHtml` now returns a panel inside a `div.xs-recon` wrapper (tests select `.xs-recon`). Coverage rows use `.xs-lg-row` with an added chevron column inside `.xs-an` only.
 
 ## Pending
-None. All six modes are accepted. Consolidation completed in `MATERIALS_FG_R8_REFINEMENT_RECEIPT.md`; the pending owner-governed step is the protected-blob pin for the two client files.
+None for mode acceptance. All six modes accepted in production PWA by the owner on 8 December 2026. PR #580 merged at `f2bf16918ab7caa1cb3701121a51a40da70c77f7`; reviewed head `737328017f273693b11c380eb791f8e4e4c8b9d8`. WP10, EI reporting/C1 and PEC integrated CI all passed (runs 48066357089, 48066357224, 48066357074). Final exact client pins approved; unavailable stock observations and unknown exception checks clarified. No database or Electron change. Both lenses locked; next Production Performance and Management Alerts, followed by integrated R8 review.
 
 Cross-mode note (2026-12-08): on phones (<=640px) the stock toolbar (filter, sort, search with row count, export) stays on a single row in Materials and Finished Goods Stock; Sales Performance is untouched.
 ## Legacy test debt (resolved in consolidation)
