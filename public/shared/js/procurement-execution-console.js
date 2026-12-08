@@ -2503,11 +2503,24 @@ function openDetailModal(row) {
     qs("detailBand"),
     priorityBandPillClass(row.priority_band_final),
   );
-  qs("detailMos").textContent = `MOS: ${row.mos_months ?? "-"}`;
-  qs("detailMos").style.display = row.mos_months != null ? "" : "none";
+  // MOS unavailable (unverified demand or stock) is shown plainly and scored neutrally; it is never read as zero stock.
+  const mosUnavailable = row.mos_months == null;
+  qs("detailMos").textContent = mosUnavailable
+    ? "MOS unavailable"
+    : `MOS: ${row.mos_months}`;
+  qs("detailMos").title = mosUnavailable
+    ? row.missing_stock_record
+      ? "Stock record unavailable; priority uses a neutral MOS score"
+      : "Demand not verified; priority uses a neutral MOS score"
+    : "";
+  qs("detailMos").style.display = "";
   setPillVariant(
     qs("detailMos"),
-    Number(row.mos_months ?? 999) < 1 ? "pill-danger" : "pill-info",
+    mosUnavailable
+      ? "pill-neutral"
+      : Number(row.mos_months) < 1
+        ? "pill-danger"
+        : "pill-info",
   );
   qs("detailLead").textContent = `Lead: ${row.lead_time_days ?? 0} d`;
   qs("detailLead").style.display = row.lead_time_days != null ? "" : "none";
