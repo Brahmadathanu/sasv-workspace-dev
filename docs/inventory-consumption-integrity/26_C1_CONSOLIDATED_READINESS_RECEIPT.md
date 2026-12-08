@@ -36,8 +36,17 @@ Receipt 25 correctly said the fingerprint migration passed 15 isolated PG17 chec
 - Integrity exceptions: none (`app_private.inv_integrity_exceptions()` returns no rows). Cron 75 was rewired at 11:3x UTC; its first scheduled run with the recorder is 12:15 UTC (a failure there would raise a cron error; none is expected, the function is fixture-tested).
 - Neutral MOS: unknown demand or unverified stock no longer creates urgency or suppression. Only the priority view and generation function changed; MRP, JIT, CCF and rate objects were untouched. Regression: `inventory-consumer-preview` 2/2 and `inventory-preview-session` 5/5 pass.
 
-## 7. CI (PR #573, head `c29dfa2c`)
-See section 8 for the final result of `integrated-pec` and `concurrency-harness`; every other check passed.
+## 7. CI (PR #573)
+- Head `c29dfa2c`: `integrated-pec` failed. Cause: `main` had advanced by six migrations (`20261207030833`, `…033049`, `…033154`, `…151410`, `…151516`, `20261208052044`) that the branch lacked, so the guard saw them as unauthorised differences. Not a pin defect and none of the 64 pinned files was implicated.
+- Resolution: `origin/main` merged into the branch (clean, no conflicts; branch update only, PR not merged). `public/sw.js` still equals the approved pin `a6caffaa…`; guard tests 341/341.
+- Head `7ab2eee6` (merge): **all 16 checks pass, 1 skipped (Pages changed, not applicable)**, including `integrated-pec`, `concurrency-harness`, `pg17-fixture`, `offline-regression`, `mock-sw`, `contract`, `client`.
+- Later documentation-only commits re-run the same checks; they change no pinned or protected path.
 
-## 8. Milestones and decision
-Recorded at the end of this document once CI is final.
+## 8. Milestones and Approval C1 cutover decision
+- **Milestone 11 (CI/dependency closure): ACCEPTED** on the green run above. Formal progress **9/14**.
+- Completed for C1: canonical ETL and receipts, qualified-rate logic, dependency-specific fingerprint with evidence-backed migration, neutral MOS, integrity exception rules, projection freshness and invalidation, retry caps, migration pin closure and registry reconciliation, regression tests and isolated PG17 fixtures.
+- Governed residual exceptions (not C1 blockers): RM category (1,223 items) unresolved at 3/6/12 months and PM category (1,323) unresolved at 6/12 months because of the 26 RM and 21 PM category-scoped unresolved lines; items 1 of 3-month and 2 of 12-month classification-incomplete; two 2026-12-07 global lines outside all windows. These withhold rather than mislead; they clear only with owner identity evidence.
+- Operational follow-up (no approval needed): confirm the first cron 75 run with the recorder (12:15 UTC) shows no error.
+- Deferred to C2: Windows acceptance, physical stock certification (Fire Wood 200,840 Kg boundary), shared XML reuse. External alert delivery deferred.
+- **Indispensable blockers to C1 cutover: none outstanding in engineering.** The only remaining gate is your explicit Approval C1.
+- **Decision requested: Approval C1** — authorise switching production readers to the canonical consumption and qualified-rate outputs (rates only where status is VALID or VERIFIED_ZERO; unresolved items remain withheld; neutral MOS 50 for unavailable inputs), and merge of PR #573 on that approval. Legacy retirement (D1) remains separate and unrequested.

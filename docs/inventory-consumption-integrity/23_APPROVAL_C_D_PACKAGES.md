@@ -51,3 +51,6 @@ Direct extraction handled 981/981 company-days; recovery and retrospective runs 
 | Explorer legacy branches in `stock-purchase-explorer.js` | retire after C1 is stable |
 | `inv_movement_*` canonical tables (170 MB + 233 MB) | keep permanently |
 Procedure: freeze, one full close cycle read-only, export evidence, drop in a separate migration with a down-script; explicit approval per destructive step.
+
+## Status update 2026-12-08
+C1.0 conditions are met (fingerprint v2 applied, pins closed, CI green, milestone 11 accepted). C1 manifest: canonical consumption and qualified-rate readers; PR #573 merge on approval. C2 manifest unchanged: Windows acceptance, physical stock/MOS certification (Fire Wood 200,840 Kg), shared XML. D1 legacy retirement unrequested. See receipt 26.

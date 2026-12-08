@@ -208,3 +208,6 @@ Owner explicitly approved staged three-FY acquisition, recurring ETL preparation
 
 ### 2026-12-08 — C1 corrective package applied
 Fingerprint v2, neutral unavailable-MOS priority and integrity exception rules applied to production on owner authorisation (migrations 20261208111825/111900/111917, commit e37c43d8). 49 dispositions valid, 0 stale; Fire Wood 3/6/12m VALID; projection republished; exceptions view empty. Details and residual exceptions: `25_C1_CORRECTIVE_PACKAGE_AND_READINESS_RECEIPT.md`. Milestones 8/14; open: PEC guard pin decision for 61 migrations, C1 cutover approval.
+
+### 2026-12-08 — Migration pin closure, reconciliation and milestone 11
+64 migrations pinned (exact path/hash/branch; manifest `prepared/PEC_GUARD_MIGRATION_PIN_MANIFEST.json`). Registry reconciliation: 55 exact, 3 whitespace-only, 6 comment-only; the three C1 files renamed to registered versions 20261208111825/111900/111917. Rates 1,396/74/72 equal the baseline; the "1,626" figure corrected (1,223/2,546/2,546). PR #573 CI green on 7ab2eee6 (16 pass, 1 skipped) after merging main into the branch. **Milestone 11 accepted: 9/14.** Consolidated receipt `26_C1_CONSOLIDATED_READINESS_RECEIPT.md`; awaiting Approval C1.
