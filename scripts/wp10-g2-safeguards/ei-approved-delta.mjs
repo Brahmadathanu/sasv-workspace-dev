@@ -215,11 +215,11 @@ export const EI_ACCESS_GOVERNANCE_SERVER_BLOBS = Object.freeze({
 // Independently reviewed PR #584, exact tested head 68f9c7e88698ed3a7cf1597a489557bb432cb153; production activation separately gated.
 export const EI_PRODUCTION_ALERTS_BRANCH = "chatgpt/ei-r8-production-alerts-server";
 export const EI_PRODUCTION_ALERTS_SERVER_BLOBS = Object.freeze({
-  "supabase/migrations/20261208210000_ei_production_approved_cost_reference.sql": "7d98bd684f1e709fd0e6a22465c8c6cf553f9303",
+  "supabase/migrations/20261208161725_ei_production_approved_cost_reference.sql": "7d98bd684f1e709fd0e6a22465c8c6cf553f9303",
   "supabase/rollback-evidence/ei-r8-production/drop_production_contracts.sql": "7f7f3f88c8d4197b2b129a97350a00b0df24c717",
   "supabase/rollback-evidence/ei-r8-production/restore_management_alerts.sql": "717bef12396bf04432a4ea2cebf62fdf0097459d",
   "supabase/rollback-evidence/ei-r8-production/restore_production_value_summary.sql": "0b411c5eb6787b62afd464fc9d6f59ab757e3448",
-  "supabase/tests/mis_g7/ei_r8_production_pg.test.mjs": "8c70b2001da6be5691d00b26734803b858ecfe73",
+  "supabase/tests/mis_g7/ei_r8_production_pg.test.mjs": "4d9e733248c027ced6521b7de593c1f38b395be3",
   "supabase/tests/mis_g7/production_r8/fixture.sql": "117129d1b6896b93749c24d885a2eb1b67b6e8a0",
   "supabase/tests/mis_g7/production_r8/regression.sql": "0d7863e4549ead882506bfd21ba2aa66b16059a4"
 });

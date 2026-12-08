@@ -5,7 +5,7 @@ import { startPg } from './pg_harness.mjs';
 
 const files = {
   fixture: './production_r8/fixture.sql',
-  migration: '../../migrations/20261208210000_ei_production_approved_cost_reference.sql',
+  migration: '../../migrations/20261208161725_ei_production_approved_cost_reference.sql',
   regression: './production_r8/regression.sql',
   rollbackAlerts: '../../rollback-evidence/ei-r8-production/restore_management_alerts.sql',
   rollbackValue: '../../rollback-evidence/ei-r8-production/restore_production_value_summary.sql',

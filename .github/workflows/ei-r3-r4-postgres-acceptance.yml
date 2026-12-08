@@ -11,7 +11,7 @@ on:
       - 'supabase/tests/mis_g7/ei_r8_sales_performance_pg.test.mjs'
       - 'supabase/tests/mis_g7/ei_r8_production_pg.test.mjs'
       - 'supabase/tests/mis_g7/production_r8/**'
-      - 'supabase/migrations/20261208210000_ei_production_approved_cost_reference.sql'
+      - 'supabase/migrations/20261208161725_ei_production_approved_cost_reference.sql'
       - 'supabase/rollback-evidence/ei-r8-production/**'
       - 'supabase/tests/mis_g7/sales_performance/**'
       - 'supabase/migrations/20261130*sales*.sql'

@@ -29,3 +29,6 @@ The new server rows include `production.evidence_gaps`, `sales.net_returns` and 
 ## Client delivery
 
 Implement the five Production modes and the Management Alerts lens as one Claude cloud package after server activation confirmation. Preserve accepted lenses and UI conventions. Use the existing EI authorization model and maintain scope through paging, export and drills. The legacy production valuation RPC remains callable during the transition. Use the new production RPC as the source for the new lens rather than loading both. Keep the work server-neutral and run the focused EI client acceptance suite before handoff.
+
+## Live activation checkpoint
+Installed migration 20261208161725 (same approved SQL). All five modes and alerts executed successfully under authenticated EI permissions. See execution receipt for actual scope, timings, limitations and denial checks. Client branch starts only from merged server main, not candidate history.
