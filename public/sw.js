@@ -122,6 +122,8 @@ self.addEventListener("fetch", (event) => {
     // be too, otherwise an installed PWA pairs new HTML with stale cached JS.
     /\/shared\/js\/fg-bulk-internal-transfer\.js$/.test(url.pathname) ||
     /\/shared\/css\/sasv-fg-bulk-internal-transfer\.css$/.test(url.pathname) ||
+    // Keep the single Supabase client and its preview boot modules in step.
+    /\/shared\/js\/(?:supabaseClient|inventory-preview-session|stock-purchase-explorer|mrp-material-board|canonical-inventory-preview)\.js$/.test(url.pathname) ||
     // PEC ERP: the shared module must not pair newly served HTML with stale
     // cached paging/client logic or visual styles in installed PWAs.
     // WP10: four classification masters now use governed RPCs and import two

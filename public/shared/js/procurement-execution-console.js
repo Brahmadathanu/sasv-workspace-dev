@@ -1,5 +1,5 @@
 // public/shared/js/procurement-execution-console.js
-import { supabase } from "./supabaseClient.js";
+import { supabase, inventoryPreviewReady } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
 // Versioned specifier: public/sw.js is protected on client PRs (release PR only), so the
@@ -14,6 +14,11 @@ const modalStack = createModalStack();
 // ─── Module access (direct URL + read-only) ─────────────────────────────────
 const MODULE_ID = "procurement-execution-console";
 const MODULE_TARGET = `module:${MODULE_ID}`;
+const inventoryPreviewMode = new URLSearchParams(window.location.search).get("inventoryPreview");
+// Explicit read-only preview (?inventoryPreview=canonical): writers are disabled.
+const canonicalInventoryPreview = inventoryPreviewMode === "canonical";
+// Production default (C1): canonical consumption readers for the review panels. "?inventoryPreview=legacy" is the client rollback switch.
+const canonicalConsumption = inventoryPreviewMode !== "legacy";
 
 const accessState = {
   userId: null,
@@ -36,7 +41,7 @@ function canAccessModule() {
 }
 
 function canWriteModule() {
-  return Boolean(accessState.canEdit);
+  return !canonicalInventoryPreview && Boolean(accessState.canEdit);
 }
 
 function canPerformEditAction(actionLabel = "This action") {
@@ -65,6 +70,12 @@ function applyPermissionUi() {
   const banner = qs("viewOnlyBanner");
   if (banner) {
     banner.hidden = !(hasAccess && !canEdit);
+    if (canonicalInventoryPreview) banner.textContent = "Canonical inventory preview · Read only";
+  }
+
+  for (const id of ["canonicalPlannerPreview", "canonicalJitPreview"]) {
+    const panel = qs(id);
+    if (panel) panel.hidden = !(canonicalConsumption && hasAccess);
   }
 
   const moreActions = qs("prSecondaryActions");
@@ -1213,6 +1224,7 @@ async function requireSession() {
     data: { session },
   } = await supabase.auth.getSession();
   if (!session) window.location.href = "../../login.html";
+  return Boolean(session);
 }
 
 let purchaseAllocationsLens = null;
@@ -2494,11 +2506,24 @@ function openDetailModal(row) {
     qs("detailBand"),
     priorityBandPillClass(row.priority_band_final),
   );
-  qs("detailMos").textContent = `MOS: ${row.mos_months ?? "-"}`;
-  qs("detailMos").style.display = row.mos_months != null ? "" : "none";
+  // MOS unavailable (unverified demand or stock) is shown plainly and scored neutrally; it is never read as zero stock.
+  const mosUnavailable = row.mos_months == null;
+  qs("detailMos").textContent = mosUnavailable
+    ? "MOS unavailable"
+    : `MOS: ${row.mos_months}`;
+  qs("detailMos").title = mosUnavailable
+    ? row.missing_stock_record
+      ? "Stock record unavailable; priority uses a neutral MOS score"
+      : "Demand not verified; priority uses a neutral MOS score"
+    : "";
+  qs("detailMos").style.display = "";
   setPillVariant(
     qs("detailMos"),
-    Number(row.mos_months ?? 999) < 1 ? "pill-danger" : "pill-info",
+    mosUnavailable
+      ? "pill-neutral"
+      : Number(row.mos_months) < 1
+        ? "pill-danger"
+        : "pill-info",
   );
   qs("detailLead").textContent = `Lead: ${row.lead_time_days ?? 0} d`;
   qs("detailLead").style.display = row.lead_time_days != null ? "" : "none";
@@ -9196,6 +9221,95 @@ function exportPrFormPdf(pr) {
   }
 }
 
+async function runCanonicalPlannerPreview(event) {
+  event.preventDefault();
+  if (!canonicalConsumption || !canAccessModule()) return;
+
+  const form = event.currentTarget;
+  const fields = new FormData(form);
+  const status = qs("canonicalPlannerResult");
+  const results = qs("canonicalPlannerRows");
+  const submit = form.querySelector('button[type="submit"]');
+  const materialClass = Number(fields.get("materialClass"));
+  const planner = fields.get("planner");
+  results.replaceChildren();
+  if (fields.get("end") < fields.get("start")) {
+    status.textContent = "Select a valid planning range.";
+    return;
+  }
+  submit.disabled = true;
+  status.textContent = "Loading canonical planning review…";
+  try {
+    const { data, error } = await supabase.rpc("proc_pec_inventory_plan_preview", {
+      p_planner: planner,
+      p_start: `${fields.get("start")}-01`,
+      p_end: `${fields.get("end")}-01`,
+      p_class: materialClass,
+      p_rm_scope: materialClass === 1 ? fields.get("scope") : "normal",
+      p_method: fields.get("method"),
+      p_compare_history: fields.has("compare"),
+    });
+    if (error) throw error;
+    if (!canAccessModule()) return;
+
+    const materials = asRpcRows(data);
+    status.textContent = `${materials.length} material lines · Recommendations withheld pending physical stock verification.`;
+    const operationalPlan = planner === "s5" && materialClass === 5;
+    results.innerHTML = materials.map(row => `<details>
+      <summary>${esc(row.stock_item_name)} · ${esc(row.uom_code ?? "—")} · ${esc(row.consumption_status)}</summary>
+      <p>${operationalPlan ? "Operational plan" : "Recorded MRP net"} ${esc(ccfPreviewNumber(operationalPlan ? row.planned_gross_qty : row.mrp_net_qty))}
+      · Open indents ${esc(ccfPreviewNumber(row.outstanding_indent_qty))}
+      · 12-month replenishment use ${esc(ccfPreviewNumber(row.usage_12m))}
+      · Period consumption ${esc(ccfPreviewNumber(row.period_consumption))}</p>
+    </details>`).join("");
+  } catch (error) {
+    status.textContent = `Planning review unavailable: ${pecErrText(error)}`;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function runCanonicalJitPreview(event) {
+  event.preventDefault();
+  if (!canonicalConsumption || !canAccessModule()) return;
+  const form = event.currentTarget;
+  const result = qs("canonicalJitResult");
+  const rows = qs("canonicalJitRows");
+  const submit = form.querySelector('button[type="submit"]');
+  const start = form.elements.namedItem("start").value;
+  const end = form.elements.namedItem("end").value;
+  if (!start || !end || end < start) {
+    result.textContent = "Select a valid planning period.";
+    return;
+  }
+
+  submit.disabled = true;
+  rows.replaceChildren();
+  result.textContent = "Loading JIT comparison…";
+  try {
+    const { data, error } = await supabase.rpc("proc_pec_jit_mrp_plan_canonical_preview", {
+      p_start: `${start}-01`,
+      p_end: `${end}-01`,
+      p_compare_consumption: true,
+    });
+    if (error) throw error;
+    if (!canAccessModule()) return;
+    const materials = asRpcRows(data);
+    result.textContent = `${materials.length} material lines · Physical stock pending reconciliation.`;
+    rows.innerHTML = materials.map(row => `<tr>
+      <td>${esc(row.stock_item_name)} · ${esc(row.uom_code ?? "—")}</td>
+      <td>${esc(ccfPreviewNumber(row.mrp_net_qty))}</td>
+      <td>${esc(ccfPreviewNumber(row.outstanding_indent_qty))}</td>
+      <td>${esc(ccfPreviewNumber(row.usage_12m))}</td>
+      <td>${esc(row.consumption_status ?? "NO_DATA")}</td>
+    </tr>`).join("");
+  } catch (error) {
+    result.textContent = `JIT preview unavailable: ${pecErrText(error)}`;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
 // PEC S4: read-only consumption-coverage review for saved PRs.
 // This surface deliberately contains no quantity-writing action.
 let ccfPreviewRows = [];
@@ -9221,7 +9335,9 @@ function renderCcfPreview() {
   const countZero = ccfPreviewRows.filter(zero).length;
   const countGap = ccfPreviewRows.filter(gap).length;
   const isFrozen = pecIsFrozenEvidencePr(state.selectedPr);
-  summary.textContent = window.matchMedia("(max-width: 680px)").matches
+  summary.textContent = canonicalConsumption && !isFrozen
+    ? `${ccfPreviewRows.length} PR lines · ${ccfPreviewRows.filter(row => row.usage_12m == null).length} with consumption withheld · Physical stock pending reconciliation.`
+    : window.matchMedia("(max-width: 680px)").matches
     ? `${ccfPreviewRows.length} materials · ${countZero} with usage but zero MRP · ${countGap} with a suggested addition. Review only.`
     : isFrozen
       ? `${ccfPreviewRows.length} frozen evidence rows · ${countZero} zero-MRP materials with usage · ${countGap} suggested additions above the original MRP. Original generation evidence, not a purchase approval; adjust the draft separately if needed.`
@@ -9238,7 +9354,9 @@ function renderCcfPreview() {
       const gate = esc(row.review_state || "REVIEW_REQUIRED");
       const n = (value) => esc(ccfPreviewNumber(value));
       const detailAction = "Review only";
-      const evidence = `Recorded in ${Number(row.months_with_usage || 0)} months; monthly average ${n(row.calendar_monthly_average)}; last use ${esc(row.latest_usage_month || "none")}; stock as-of ${esc(row.stock_as_of || "unknown")}.`;
+      const evidence = row.months_with_usage == null && row.consumption_status
+        ? `Consumption status ${esc(row.consumption_status)}.`
+        : `Recorded in ${Number(row.months_with_usage || 0)} months; monthly average ${n(row.calendar_monthly_average)}; last use ${esc(row.latest_usage_month || "none")}; stock as-of ${esc(row.stock_as_of || "unknown")}.`;
       const uom = esc(row.uom_code || "—");
       return `<tr class="pec-ccf-compact-row"><td colspan="9"><div class="pec-ccf-compact-card">
         <div class="pec-ccf-compact-top"><strong>${itemName} <span class="pec-s4-item-uom">· ${uom}</span></strong><span class="pec-ccf-compact-gate">${gate}</span></div>
@@ -9261,7 +9379,9 @@ function renderCcfPreview() {
     return;
   }
   tbody.innerHTML = rows.map(row => {
-    const evidence = `12m recorded in ${Number(row.months_with_usage || 0)} months · average ${ccfPreviewNumber(row.calendar_monthly_average)}/month · last ${row.latest_usage_month || "none"} · stock as-of ${row.stock_as_of || "unknown"}`;
+    const evidence = row.months_with_usage == null && row.consumption_status
+      ? `Consumption status ${row.consumption_status}`
+      : `12m recorded in ${Number(row.months_with_usage || 0)} months · average ${ccfPreviewNumber(row.calendar_monthly_average)}/month · last ${row.latest_usage_month || "none"} · stock as-of ${row.stock_as_of || "unknown"}`;
     const action = "Review only";
     return `<tr>
       <td><strong>${esc(row.stock_item_name || String(row.stock_item_id))}</strong>
@@ -9289,7 +9409,7 @@ async function openCcfPreview() {
   ccfPreviewPrId = pr.pr_id;
   ccfPreviewRows = [];
   const seq = ++ccfPreviewRequestSeq;
-  qs("ccfPreviewFilter").value = "gaps";
+  qs("ccfPreviewFilter").value = canonicalConsumption ? "all" : "gaps";
   qs("ccfPreviewPrContext").textContent = `${pr.pr_number || ""} · ${pr.status || ""} · ${pr.horizon_start_month || "?"} to ${pr.horizon_end_month || "?"}`;
   qs("ccfPreviewSummary").textContent = "Retrieving read-only consumption, stock and approved-indent evidence…";
   qs("ccfPreviewTbody").innerHTML = "";
@@ -9300,7 +9420,10 @@ async function openCcfPreview() {
   try {
     result = pecIsFrozenEvidencePr(pr)
       ? await supabase.rpc("proc_pec_s4_pr_evidence", { p_pr_id: Number(pr.pr_id) })
-      : await supabase.rpc("proc_pec_ccf_pr_preview", { p_pr_id: Number(pr.pr_id) });
+      : await supabase.rpc(
+          canonicalConsumption ? "proc_pec_ccf_pr_canonical_preview" : "proc_pec_ccf_pr_preview",
+          { p_pr_id: Number(pr.pr_id) },
+        );
   } catch (error) {
     result = { data: null, error };
   }
@@ -10455,6 +10578,8 @@ function wirePrControls() {
   // PR detail modal
   qs("btnPrViewClose").addEventListener("click", closePrViewModal);
   qs("btnPrCoveragePreview")?.addEventListener("click", openCcfPreview);
+  qs("canonicalPlannerForm")?.addEventListener("submit", runCanonicalPlannerPreview);
+  qs("canonicalJitForm")?.addEventListener("submit", runCanonicalJitPreview);
   qs("btnCcfPreviewClose")?.addEventListener("click", closeCcfPreview);
   qs("btnCcfPreviewDone")?.addEventListener("click", closeCcfPreview);
   qs("ccfPreviewFilter")?.addEventListener("change", renderCcfPreview);
@@ -14061,7 +14186,7 @@ function wireVendorBuylistControls() {
 }
 
 (async function main() {
-  await requireSession();
+  if (!(canonicalInventoryPreview ? await inventoryPreviewReady() : await requireSession())) return;
 
   try {
     await loadAccessState();

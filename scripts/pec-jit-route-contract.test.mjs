@@ -61,6 +61,10 @@ test("original JIT migration precedes its registered forward-only timeout correc
   const hotfix = "20261122174517_pec_jit_plan_indent_balance_once_timeout_fix.sql";
   assert.ok(names.indexOf(path.basename(file)) >= 0, "original registered JIT migration exists");
   assert.ok(names.indexOf(hotfix) > names.indexOf(path.basename(file)), "timeout fix follows original JIT migration");
-  // Later migrations (for example S5) may follow; no other JIT-named migration may come after the correction.
-  assert.ok(!names.slice(names.indexOf(hotfix) + 1).some((n) => /jit/i.test(n)), "no JIT migration follows the registered correction");
+  // Opt-in JIT previews can follow the correction. Guard the installed planner definition.
+  const subsequentJitMigrations = names.slice(names.indexOf(hotfix) + 1).filter((n) => /jit/i.test(n));
+  for (const migration of subsequentJitMigrations) {
+    const contents = fs.readFileSync(path.join(root, "supabase/migrations", migration), "utf8");
+    assert.doesNotMatch(contents, /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.proc_pec_jit_mrp_plan\s*\(/i, migration);
+  }
 });

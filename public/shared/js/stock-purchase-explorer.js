@@ -1,9 +1,10 @@
 // js/stock-purchase-explorer.js
 /* eslint-env browser */
-import { supabase, handleSupabaseError } from "./supabaseClient.js";
+import { supabase, handleSupabaseError, inventoryPreviewReady } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 import { mountModuleHome, mountModuleIcon } from "./sasv-module-chrome.js";
 import { iconHtml } from "./ui-icons.js";
+import { canonicalConsumption, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261208c1";
 
 // State management
 // JS SNIPPET 1: extended state with canonical classification filters
@@ -57,6 +58,12 @@ const filtersBtn = document.getElementById("filtersBtn");
 const tabButtons = document.querySelectorAll(".tab-btn");
 const tabSelect = document.getElementById("tabSelect");
 const tableArea = document.getElementById("tableArea");
+if (canonicalConsumption) {
+  const notice = document.createElement("p");
+  notice.textContent = "Canonical consumption and qualified rates. Stock and purchase tabs show recorded snapshots and financial records, not certified physical stock. MOS awaits physical stock verification.";
+  tableArea.before(notice);
+}
+
 const tableContextMeta = document.getElementById("tableContextMeta");
 const tableCard = document.querySelector(".table-card");
 const speCardsWrap = document.getElementById("spe-cards-wrap");
@@ -75,6 +82,14 @@ let cacheSGrp = [];
 
 // Monotonically increasing counter for stale-result guard in reloadActiveTab
 let _requestSeq = 0;
+let listRequest = new AbortController();
+let detailRequest = new AbortController();
+let stockValueRequest;
+
+// Each loader captures its signal before awaiting any request.
+function listRpc(name, params, signal = listRequest.signal) {
+  return supabase.rpc(name, params).abortSignal(signal);
+}
 let LAST_ACTIVE_ROWS = [];
 let LAST_RM_RECEIVING_ROWS = [];
 // reference to avoid 'assigned but never used' warnings in some linters
@@ -274,37 +289,52 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-async function loadStockValueSummary() {
-  const { data, error } = await supabase.rpc(
-    "fn_stock_purchase_value_summary",
-    {
-      p_source_kind: state.currentSourceKind || "all",
-      p_search: state.currentSearchText || null,
-      p_category_code: state.currentCategoryCode || "all",
-      p_subcategory_code: state.currentSubcategoryCode || "all",
-      p_group_code: state.currentGroupCode || "all",
-      p_subgroup_code: state.currentSubgroupCode || "all",
-    },
-  );
-  if (error) {
-    console.error("Stock value summary RPC failed:", error);
-    return { data: [], error: handleSupabaseError(error) };
+function stockValueFilters() {
+  return {
+    p_source_kind: state.currentSourceKind || "all",
+    p_search: state.currentSearchText || null,
+    p_category_code: state.currentCategoryCode || "all",
+    p_subcategory_code: state.currentSubcategoryCode || "all",
+    p_group_code: state.currentGroupCode || "all",
+    p_subgroup_code: state.currentSubgroupCode || "all",
+  };
+}
+
+function loadStockValueSummary() {
+  const params = stockValueFilters();
+  const key = JSON.stringify(params);
+  if (stockValueRequest?.key === key && !stockValueRequest.finished) {
+    return stockValueRequest;
   }
-  return { data: data || [], error: null };
+  stockValueRequest?.controller.abort();
+  const controller = new AbortController();
+  const pending = supabase
+    .rpc("fn_stock_purchase_value_summary", params)
+    .abortSignal(controller.signal)
+    .then((res) => {
+      if (stockValueRequest?.controller === controller) stockValueRequest.finished = true;
+      return res;
+    });
+  stockValueRequest = { key, controller, pending, finished: false };
+  return stockValueRequest;
 }
 
 async function refreshStockValueChip() {
-  if (!stockValueChip || !stockValueAmount) return;
+  if (!stockValueChip || !stockValueAmount) return false;
 
+  const request = loadStockValueSummary();
   stockValueAmount.textContent = "…";
-
-  const res = await loadStockValueSummary();
+  const res = await request.pending;
+  if (stockValueRequest !== request || request.key !== JSON.stringify(stockValueFilters())) {
+    return false;
+  }
 
   if (res.error) {
     stockValueAmount.textContent = "—";
     stockValueChip.setAttribute("title", "Stock value unavailable");
     stockValueChip.setAttribute("aria-label", "Stock value unavailable");
-    return;
+    stockValueRequest = null;
+    return false;
   }
 
   STOCK_VALUE_SUMMARY = res.data || [];
@@ -320,6 +350,7 @@ async function refreshStockValueChip() {
   const titleText = `Total Inventory Stock Value: ${formattedPlain}`;
   stockValueChip.setAttribute("title", titleText);
   stockValueChip.setAttribute("aria-label", titleText);
+  return true;
 }
 
 function openStockValueModal() {
@@ -448,10 +479,7 @@ if (stockValueChip) {
       closeStockValueModal();
       return;
     }
-    if (!STOCK_VALUE_SUMMARY.length) {
-      await refreshStockValueChip();
-    }
-    openStockValueModal();
+    if (await refreshStockValueChip()) openStockValueModal();
   });
 }
 if (stockValueModalClose) {
@@ -488,7 +516,8 @@ function mapSourceKindToCategoryCode(kind) {
 }
 
 if (classificationSelect) classificationSelect.addEventListener("change", async () => {
-  state.currentSourceKind = classificationSelect.value;
+  const sourceKind = classificationSelect.value;
+  state.currentSourceKind = sourceKind;
   // If user selected 'all', restore category and downstream selects to defaults
   if (state.currentSourceKind === "all" && categoryFilter) {
     // ensure taxonomy options are loaded so category select has correct '(All)'
@@ -497,6 +526,7 @@ if (classificationSelect) classificationSelect.addEventListener("change", async 
     } catch {
       /* ignore load errors */
     }
+    if (sourceKind !== state.currentSourceKind) return;
     categoryFilter.value = "all";
     state.currentCategoryCode = "all";
     fillEmptySelect(subcategoryFilter, "(All sub-categories)");
@@ -512,6 +542,7 @@ if (classificationSelect) classificationSelect.addEventListener("change", async 
       } catch {
         /* ignore load errors here; we'll still reload tab */
       }
+      if (sourceKind !== state.currentSourceKind) return;
       // If the mapped code exists in the category select, pick it and populate downstream
       const opt = Array.from(categoryFilter.options).find(
         (o) => o.value === mapped,
@@ -558,6 +589,9 @@ if (searchInput) {
   searchInput.addEventListener("input", () => {
     resetPages();
     state.currentSearchText = searchInput.value.trim();
+    ++_requestSeq;
+    listRequest.abort();
+    closeDetailModal();
     if (_searchDebounceTimer) clearTimeout(_searchDebounceTimer);
     _searchDebounceTimer = setTimeout(() => {
       reloadActiveTab();
@@ -954,6 +988,7 @@ function openDetailModal(html) {
 }
 
 function closeDetailModal() {
+  detailRequest.abort();
   if (!modalOverlay) return;
   // Remove focus-trap handlers first so focus can move freely.
   document.removeEventListener("focus", _maintainFocus, true);
@@ -1162,11 +1197,27 @@ async function loadOverviewItems({
   page = 1,
   pageSize = 30,
 }) {
+  const { signal } = listRequest;
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
+  if (canonicalConsumption) {
+    const { data, error } = await listRpc("inv_explorer_overview_canonical_preview", {
+      p_source_kind: sourceKind || null,
+      p_search: searchText || null,
+      p_category_code: state.currentCategoryCode || null,
+      p_subcategory_code: state.currentSubcategoryCode || null,
+      p_group_code: state.currentGroupCode || null,
+      p_subgroup_code: state.currentSubgroupCode || null,
+      p_limit: pageSize,
+      p_offset: from,
+    }, signal);
+    return error ? { error: handleSupabaseError(error) } : { data };
+  }
   let query = supabase
     .from("v_item_supply_overview")
-    .select("*", { count: "exact" });
+    .select(
+      "inv_stock_item_id,code,name,source_kind,category_code,subcategory_code,group_code,subgroup_code,current_stock_qty,current_stock_rate,total_purchased_qty,avg_purchase_rate,total_consumed_qty,months_with_usage,last_purchase_date",
+    );
 
   if (sourceKind && sourceKind !== "all") {
     query = query.eq("source_kind", sourceKind);
@@ -1178,9 +1229,9 @@ async function loadOverviewItems({
   // apply category / subcategory / group / subgroup filters
   query = applyClassificationFilters(query);
 
-  query = query.order("name");
+  query = query.order("name").order("inv_stock_item_id").order("source_kind");
   query = query.range(from, to);
-  const { data, error, count } = await query;
+  const { data, error } = await query.abortSignal(signal);
   if (error) return { error: handleSupabaseError(error) };
   // Attach UOM codes when missing by resolving default_uom_id from inv_stock_item
   try {
@@ -1189,7 +1240,7 @@ async function loadOverviewItems({
       .map((r) => r.inv_stock_item_id)
       .filter(Boolean);
     if (missingIds && missingIds.length) {
-      const uomMap = await fetchUomsForItemIds(missingIds);
+      const uomMap = await fetchUomsForItemIds(missingIds, signal);
       (data || []).forEach((r) => {
         const v = uomMap.get(r.inv_stock_item_id);
         if (v) r.uom = v;
@@ -1198,7 +1249,7 @@ async function loadOverviewItems({
   } catch {
     /* ignore uom augmentation failures */
   }
-  return { data, count };
+  return { data };
 }
 
 // JS SNIPPET 5b: stock snapshot loader with canonical classification filters
@@ -1208,11 +1259,14 @@ async function loadStockSnapshot({
   page = 1,
   pageSize = 30,
 }) {
+  const { signal } = listRequest;
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
   let query = supabase
     .from("v_stock_current_by_item")
-    .select("*", { count: "exact" });
+    .select(
+      "inv_stock_item_id,code,name,source_kind,category_code,subcategory_code,group_code,subgroup_code,qty_value,avg_rate_value",
+    );
 
   if (sourceKind && sourceKind !== "all") {
     query = query.eq("source_kind", sourceKind);
@@ -1222,9 +1276,9 @@ async function loadStockSnapshot({
   }
 
   query = applyClassificationFilters(query);
-  query = query.order("name");
+  query = query.order("name").order("inv_stock_item_id").order("source_kind");
   query = query.range(from, to);
-  const { data, error, count } = await query;
+  const { data, error } = await query.abortSignal(signal);
   if (error) return { error: handleSupabaseError(error) };
   // Attach UOM codes when missing
   try {
@@ -1233,7 +1287,7 @@ async function loadStockSnapshot({
       .map((r) => r.inv_stock_item_id)
       .filter(Boolean);
     if (missingIds && missingIds.length) {
-      const uomMap = await fetchUomsForItemIds(missingIds);
+      const uomMap = await fetchUomsForItemIds(missingIds, signal);
       (data || []).forEach((r) => {
         const v = uomMap.get(r.inv_stock_item_id);
         if (v) r.uom = v;
@@ -1242,7 +1296,7 @@ async function loadStockSnapshot({
   } catch {
     /* ignore */
   }
-  return { data, count };
+  return { data };
 }
 
 // JS SNIPPET 5c: purchase summary loader with canonical classification filters
@@ -1254,6 +1308,7 @@ async function loadPurchaseSummary({
   page = 1,
   pageSize = 30,
 }) {
+  const { signal } = listRequest;
   // Use the server-side RPC to fetch paged, filtered purchase summary rows.
   const offset = (page - 1) * pageSize;
   const limit = pageSize;
@@ -1270,9 +1325,8 @@ async function loadPurchaseSummary({
     p_offset: offset,
   };
 
-  const { data, error } = await supabase.rpc(
-    "fn_purchase_summary_filtered",
-    rpcParams,
+  const { data, error } = await listRpc(
+    "fn_purchase_summary_filtered", rpcParams, signal,
   );
   if (error) return { error: handleSupabaseError(error) };
 
@@ -1280,7 +1334,7 @@ async function loadPurchaseSummary({
   try {
     const ids = (data || []).map((r) => r.inv_stock_item_id).filter(Boolean);
     if (ids && ids.length) {
-      const uomMap = await fetchUomsForItemIds(ids);
+      const uomMap = await fetchUomsForItemIds(ids, signal);
       (data || []).forEach((r) => {
         const v = uomMap.get(r.inv_stock_item_id);
         if (v) r.uom = v;
@@ -1290,57 +1344,57 @@ async function loadPurchaseSummary({
     /* ignore uom augmentation errors */
   }
 
-  // Obtain exact total count for pagination by querying the view head.
-  try {
-    let countQuery = supabase
-      .from("v_purchases_summary_by_item")
-      .select("inv_stock_item_id", { count: "exact", head: true });
-    if (sourceKind && sourceKind !== "all") {
-      countQuery = countQuery.eq("source_kind", sourceKind);
-    }
-    if (searchText) {
-      countQuery = countQuery.or(
-        `name.ilike.%${searchText}%,code.ilike.%${searchText}%`,
-      );
-    }
-    if (fromDate)
-      countQuery = countQuery.gte("last_purchase_date", toIso(fromDate));
-    if (toDate)
-      countQuery = countQuery.lte("last_purchase_date", toIso(toDate));
-    countQuery = applyClassificationFilters(countQuery);
-    const { error: cntErr, count } = await countQuery;
-    if (cntErr) return { data, count: 0 };
-    return { data, count: count || 0 };
-  } catch {
-    return { data, count: 0 };
-  }
+  return { data };
 }
 
-async function loadPurchaseDetails({ invStockItemId, fromDate, toDate }) {
+async function loadPurchaseDetails({ invStockItemId, fromDate, toDate, signal }) {
   // Use RPC to fetch purchase lines for the item limited by voucher date
   const rpcParams = {
     p_inv_stock_item_id: invStockItemId,
     p_from_date: fromDate ? toIso(fromDate) : null,
     p_to_date: toDate ? toIso(toDate) : null,
   };
-  const { data, error } = await supabase.rpc(
+  const { data, error } = await listRpc(
     "fn_purchase_details_filtered",
     rpcParams,
+    signal,
   );
   if (error) return { error: handleSupabaseError(error) };
   return { data };
 }
 
-// NEW: load monthly consumption rows for an item
-async function loadConsumptionMonthly({ invStockItemId, fromDate, toDate }) {
+async function loadCanonicalConsumption(params, signal) {
+  const { data, error } = await listRpc("inv_explorer_consumption_canonical_preview", {
+    p_from_date: null,
+    p_to_date: null,
+    p_source_kind: null,
+    p_search: null,
+    p_category_code: null,
+    p_subcategory_code: null,
+    p_group_code: null,
+    p_subgroup_code: null,
+    p_limit: 30,
+    p_offset: 0,
+    ...params,
+  }, signal);
+  return error ? { error: handleSupabaseError(error) } : { data: data || [], count: data?.[0]?.total_count ?? 0 };
+}
+
+// Monthly consumption rows for an item
+async function loadConsumptionMonthly({ invStockItemId, fromDate, toDate, signal }) {
   const rpcParams = {
     p_inv_stock_item_id: invStockItemId,
     p_from_date: fromDate ? toIso(fromDate) : null,
     p_to_date: toDate ? toIso(toDate) : null,
   };
-  const { data, error } = await supabase.rpc(
+  if (canonicalConsumption) {
+    const { p_inv_stock_item_id, ...dates } = rpcParams;
+    return loadCanonicalConsumption({ ...dates, p_item: p_inv_stock_item_id }, signal);
+  }
+  const { data, error } = await listRpc(
     "fn_consumption_monthly_filtered",
     rpcParams,
+    signal,
   );
   if (error) return { error: handleSupabaseError(error) };
   return { data };
@@ -1353,6 +1407,7 @@ async function loadConsumptionSummary({
   page = 1,
   pageSize = 30,
 }) {
+  const { signal } = listRequest;
   // Call server-side RPC that returns per-item consumption summary (paged)
   const offset = (page - 1) * pageSize;
   const limit = pageSize;
@@ -1366,10 +1421,19 @@ async function loadConsumptionSummary({
     p_offset: offset,
   };
 
-  const { data, error } = await supabase.rpc(
-    "fn_consumption_summary_filtered",
-    rpcParams,
+  if (canonicalConsumption) {
+    return loadCanonicalConsumption({
+      ...rpcParams,
+      p_subcategory_code: state.currentSubcategoryCode,
+      p_group_code: state.currentGroupCode,
+      p_subgroup_code: state.currentSubgroupCode,
+    }, signal);
+  }
+  const { data, error } = await listRpc(
+    "fn_consumption_summary_filtered", rpcParams, signal,
   );
+  if (signal.aborted) return { data: [], count: 0 };
+  if (error?.code === "57014") return { error: handleSupabaseError(error) };
   if (error) {
     console.warn(
       "fn_consumption_summary_filtered RPC error, falling back to client aggregation:",
@@ -1382,6 +1446,7 @@ async function loadConsumptionSummary({
       toDate,
       page,
       pageSize,
+      signal,
     });
   }
 
@@ -1389,7 +1454,7 @@ async function loadConsumptionSummary({
   try {
     const ids = (data || []).map((r) => r.inv_stock_item_id).filter(Boolean);
     if (ids && ids.length) {
-      const uomMap = await fetchUomsForItemIds(ids);
+      const uomMap = await fetchUomsForItemIds(ids, signal);
       (data || []).forEach((r) => {
         const v = uomMap.get(r.inv_stock_item_id);
         if (v) r.uom = v;
@@ -1399,51 +1464,7 @@ async function loadConsumptionSummary({
     /* ignore */
   }
 
-  // Try to obtain an exact total count via a companion RPC if available.
-  // If such RPC isn't deployed, fall back to a best-effort count.
-  let totalCount = 0;
-  try {
-    // Many deployments add a count RPC; try it but don't fail if absent.
-    const { data: cntData, error: cntErr } = await supabase.rpc(
-      "fn_consumption_summary_count_filtered",
-      {
-        p_from_date: rpcParams.p_from_date,
-        p_to_date: rpcParams.p_to_date,
-        p_source_kind: rpcParams.p_source_kind,
-        p_search: rpcParams.p_search,
-        p_category_code: rpcParams.p_category_code,
-      },
-    );
-    if (!cntErr && cntData) {
-      // Support common return shapes: [{ count: N }] or plain integer array
-      if (
-        Array.isArray(cntData) &&
-        cntData.length === 1 &&
-        cntData[0].count !== undefined
-      ) {
-        totalCount = Number(cntData[0].count) || 0;
-      } else if (
-        Array.isArray(cntData) &&
-        cntData.length === 1 &&
-        typeof cntData[0] === "number"
-      ) {
-        totalCount = Number(cntData[0]) || 0;
-      } else if (Array.isArray(cntData)) {
-        totalCount = cntData.length;
-      }
-    }
-  } catch {
-    // ignore errors from optional count RPC
-  }
-
-  // If count RPC wasn't available or didn't return a value, estimate safely
-  if (!totalCount) {
-    if (!data || !data.length) totalCount = 0;
-    else if (data.length < limit) totalCount = offset + data.length;
-    else totalCount = offset + data.length + 1; // unknown exact count, signal there may be more
-  }
-
-  return { data: data || [], count: totalCount };
+  return { data: data || [] };
 }
 
 // Fallback: client-side aggregation using the monthly view
@@ -1454,6 +1475,7 @@ async function fallbackLoadConsumptionSummary({
   toDate,
   page = 1,
   pageSize = 30,
+  signal,
 }) {
   // Query the monthly view for rows in range with allowed filters (avoid name/code filters here)
   // The monthly view does not expose classification code columns in some schemas.
@@ -1474,7 +1496,7 @@ async function fallbackLoadConsumptionSummary({
   // classification columns in some deployments. We'll resolve classification
   // codes from `inv_stock_item_class_map` and apply filters client-side below.
 
-  const { data: rows, error: rowsErr } = await query;
+  const { data: rows, error: rowsErr } = await query.abortSignal(signal);
   if (rowsErr) return { error: handleSupabaseError(rowsErr) };
   if (!rows || !rows.length) return { data: [], count: 0 };
 
@@ -1515,7 +1537,8 @@ async function fallbackLoadConsumptionSummary({
   const { data: items, error: itemsErr } = await supabase
     .from("inv_stock_item")
     .select("id,code,name,source_kind,default_uom_id")
-    .in("id", ids);
+    .in("id", ids)
+    .abortSignal(signal);
   if (itemsErr) return { error: handleSupabaseError(itemsErr) };
 
   // Build item map and fetch UOM codes for any default_uom_id present
@@ -1528,7 +1551,8 @@ async function fallbackLoadConsumptionSummary({
       const { data: uoms, error: uomErr } = await supabase
         .from("inv_uom")
         .select("id,code")
-        .in("id", uomIds);
+        .in("id", uomIds)
+        .abortSignal(signal);
       if (!uomErr && uoms) {
         const uomMap = new Map((uoms || []).map((u) => [u.id, u.code]));
         (items || []).forEach((it) => {
@@ -1545,7 +1569,8 @@ async function fallbackLoadConsumptionSummary({
   const { data: maps, error: mapsErr } = await supabase
     .from("inv_stock_item_class_map")
     .select("stock_item_id,category_id,subcategory_id,group_id,subgroup_id")
-    .in("stock_item_id", ids);
+    .in("stock_item_id", ids)
+    .abortSignal(signal);
   if (mapsErr) return { error: handleSupabaseError(mapsErr) };
 
   // Build id sets for each classification level
@@ -1569,7 +1594,8 @@ async function fallbackLoadConsumptionSummary({
     const { data: rows, error: err } = await supabase
       .from(tbl)
       .select("id,code")
-      .in("id", idsArr);
+      .in("id", idsArr)
+      .abortSignal(signal);
     if (err) return { err };
     const m = new Map((rows || []).map((r) => [r.id, r.code]));
     return { map: m };
@@ -1958,7 +1984,7 @@ function overviewCardHtml(row, index) {
       },
       {
         label: "Consumed:",
-        html: formatIndianNumber(row.total_consumed_qty),
+        html: consumptionDisplay(row.total_consumed_qty, row.consumption_status),
       },
     ],
   });
@@ -2000,6 +2026,10 @@ function purchaseCardHtml(row, index) {
   });
 }
 
+function consumptionDisplay(qty, status) {
+  return qty == null && status ? escapeHtml(status.replaceAll("_", " ")) : formatIndianNumber(qty);
+}
+
 function consumptionCardHtml(row, index) {
   return speResultCardHtml(index, {
     id: row.inv_stock_item_id,
@@ -2011,7 +2041,7 @@ function consumptionCardHtml(row, index) {
     metrics: [
       {
         label: "Consumed:",
-        html: formatIndianNumber(row.total_consumed_qty),
+        html: consumptionDisplay(row.total_consumed_qty, row.consumption_status),
       },
       {
         label: "Split:",
@@ -2096,37 +2126,14 @@ function wireSpeCardClicks() {
 }
 
 // Fetch default UOM codes for a set of inv_stock_item ids and return map id->uomCode
-async function fetchUomsForItemIds(ids) {
-  if (!ids || !ids.length) return new Map();
-  // fetch default_uom_id from inv_stock_item
-  const { data: items, error: itemsErr } = await supabase
+async function fetchUomsForItemIds(ids, signal = listRequest.signal) {
+  if (!ids?.length || signal.aborted) return new Map();
+  const { data, error } = await supabase
     .from("inv_stock_item")
-    .select("id,default_uom_id")
-    .in("id", ids);
-  if (itemsErr || !items) return new Map();
-
-  const uomIds = Array.from(
-    new Set((items || []).map((it) => it.default_uom_id).filter(Boolean)),
-  );
-  if (!uomIds.length) {
-    const m = new Map();
-    (items || []).forEach((it) => m.set(it.id, null));
-    return m;
-  }
-
-  const { data: uoms, error: uomErr } = await supabase
-    .from("inv_uom")
-    .select("id,code")
-    .in("id", uomIds);
-  if (uomErr || !uoms) return new Map();
-
-  const uomMap = new Map((uoms || []).map((u) => [u.id, u.code]));
-  const result = new Map();
-  (items || []).forEach((it) => {
-    const code = it.default_uom_id ? uomMap.get(it.default_uom_id) : null;
-    result.set(it.id, code || null);
-  });
-  return result;
+    .select("id,uom:inv_uom!inv_stock_item_default_uom_id_fkey(code)")
+    .in("id", ids)
+    .abortSignal(signal);
+  return new Map(error ? [] : (data || []).map((item) => [item.id, item.uom?.code ?? null]));
 }
 
 function overviewRowHtml(row) {
@@ -2141,7 +2148,7 @@ function overviewRowHtml(row) {
       <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.current_stock_rate)}</td>
       <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.total_purchased_qty)}</td>
       <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.avg_purchase_rate)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.total_consumed_qty)}</td>
+      <td style="vertical-align:middle; text-align:right">${consumptionDisplay(row.total_consumed_qty, row.consumption_status)}</td>
       <td style="vertical-align:middle; text-align:center">${row.months_with_usage ?? "–"}</td>
       <td style="vertical-align:middle; text-align:center">${row.last_purchase_date ?? "–"}</td>
     </tr>`;
@@ -2377,11 +2384,16 @@ function renderConsumptionTable(rows, totalCount = 0, opts = {}) {
 // NEW: open modal and render monthly consumption for an item
 async function loadAndRenderConsumptionMonthly(invStockItemId) {
   openDetailModal('<div class="loading">Loading…</div>');
+  detailRequest.abort();
+  detailRequest = new AbortController();
+  const { signal } = detailRequest;
   const { data, error } = await loadConsumptionMonthly({
     invStockItemId,
+    signal,
     fromDate: state.currentFromDate,
     toDate: state.currentToDate,
   });
+  if (signal.aborted) return;
   if (error) {
     const errMsg =
       error.userMessage ||
@@ -2398,6 +2410,7 @@ async function loadAndRenderConsumptionMonthly(invStockItemId) {
   }
 
   let html = `<h3 class="spe-modal-title">Monthly Consumption</h3>
+    ${canonicalConsumption ? '<p data-canonical-material-rates role="status"></p>' : ""}
     <div class="modal-table-wrap">
       <table class="erp-table">
         <thead><tr>
@@ -2413,12 +2426,15 @@ async function loadAndRenderConsumptionMonthly(invStockItemId) {
       <td class="col-date">${row.month_label ?? row.month_start_date ?? "–"}</td>
       <td class="numeric">${formatIndianNumber(row.rm_pm_issue_qty)}</td>
       <td class="numeric">${formatIndianNumber(row.consumable_out_qty)}</td>
-      <td class="numeric">${formatIndianNumber(row.total_consumed_qty)}</td>
+      <td class="numeric">${consumptionDisplay(row.total_consumed_qty, row.month_status)}</td>
     </tr>`;
   });
 
   html += `</tbody></table></div>`;
   modalContent.innerHTML = html;
+  if (canonicalConsumption) {
+    void renderCanonicalRates(modalContent.querySelector("[data-canonical-material-rates]"), "stock-purchase-explorer", invStockItemId, signal);
+  }
 }
 
 // ── RM Receiving Stock tab ─────────────────────────────────────────────────
@@ -2432,6 +2448,7 @@ async function loadRmReceivingStock({
   pageSize = 30,
   mappingStatus = "mapped",
 }) {
+  const { signal } = listRequest;
   const limit = pageSize;
   const offset = (page - 1) * pageSize;
   const baseParams = {
@@ -2445,12 +2462,12 @@ async function loadRmReceivingStock({
   };
 
   const [dataRes, countRes] = await Promise.all([
-    supabase.rpc("fn_rm_rms_stock_filtered", {
+    listRpc("fn_rm_rms_stock_filtered", {
       ...baseParams,
       p_limit: limit,
       p_offset: offset,
-    }),
-    supabase.rpc("fn_rm_rms_stock_filtered_count", baseParams),
+    }, signal),
+    listRpc("fn_rm_rms_stock_filtered_count", baseParams, signal),
   ]);
 
   if (dataRes.error) return { error: handleSupabaseError(dataRes.error) };
@@ -2649,6 +2666,7 @@ async function loadMoreActiveTab() {
       });
     }
   } catch (err) {
+    if (mySeq !== _requestSeq) return;
     setTabPage(tab, Math.max(1, nextPage - 1));
     showStatusToast(
       err?.userMessage || err?.message || "Failed to load more rows",
@@ -2657,8 +2675,10 @@ async function loadMoreActiveTab() {
     );
     updateScrollSentinel();
   } finally {
-    state.loadingMore = false;
-    updateScrollSentinel();
+    if (mySeq === _requestSeq) {
+      state.loadingMore = false;
+      updateScrollSentinel();
+    }
   }
 }
 
@@ -2818,11 +2838,16 @@ window.addEventListener("resize", () => {
 async function loadAndRenderPurchaseDetail(invStockItemId) {
   // show modal with loading
   openDetailModal('<div class="loading">Loading…</div>');
+  detailRequest.abort();
+  detailRequest = new AbortController();
+  const { signal } = detailRequest;
   const { data, error } = await loadPurchaseDetails({
     invStockItemId,
+    signal,
     fromDate: state.currentFromDate,
     toDate: state.currentToDate,
   });
+  if (signal.aborted) return;
   if (error) {
     const errMsg =
       error.userMessage || error.message || "Failed to load purchase history";
@@ -2862,7 +2887,18 @@ async function loadAndRenderPurchaseDetail(invStockItemId) {
 async function reloadActiveTab(preselectId) {
   // Stale-result guard: capture sequence before going async; discard results
   // if a newer request has been started before this one resolves.
+  clearTimeout(_searchDebounceTimer);
   const mySeq = ++_requestSeq;
+  listRequest.abort();
+  listRequest = new AbortController();
+  if (stockValueRequest && stockValueRequest.key !== JSON.stringify(stockValueFilters())) {
+    stockValueRequest.controller.abort();
+    stockValueRequest = null;
+    STOCK_VALUE_SUMMARY = [];
+    STOCK_VALUE_TOTAL = null;
+    if (stockValueAmount) stockValueAmount.textContent = "…";
+    closeStockValueModal();
+  }
   resetPages();
   state.loadingMore = false;
   state.hasMore = false;
@@ -2883,10 +2919,7 @@ async function reloadActiveTab(preselectId) {
       page: state.pageOverview,
       pageSize: state.pageSize,
     });
-    if (mySeq !== _requestSeq) {
-      setBusy(false);
-      return;
-    }
+    if (mySeq !== _requestSeq) return;
     if (res.error) {
       showStatusToast(
         res.error.userMessage || res.error.message || "Error loading data",
@@ -2907,10 +2940,7 @@ async function reloadActiveTab(preselectId) {
       page: state.pageStock,
       pageSize: state.pageSize,
     });
-    if (mySeq !== _requestSeq) {
-      setBusy(false);
-      return;
-    }
+    if (mySeq !== _requestSeq) return;
     if (res.error) {
       showStatusToast(
         res.error.userMessage || res.error.message || "Error loading data",
@@ -2930,10 +2960,7 @@ async function reloadActiveTab(preselectId) {
       page: state.pagePurchase,
       pageSize: state.pageSize,
     });
-    if (mySeq !== _requestSeq) {
-      setBusy(false);
-      return;
-    }
+    if (mySeq !== _requestSeq) return;
     if (res.error) {
       showStatusToast(
         res.error.userMessage || res.error.message || "Error loading data",
@@ -2953,10 +2980,7 @@ async function reloadActiveTab(preselectId) {
       page: state.pageConsumption,
       pageSize: state.pageSize,
     });
-    if (mySeq !== _requestSeq) {
-      setBusy(false);
-      return;
-    }
+    if (mySeq !== _requestSeq) return;
     if (res.error) {
       showStatusToast(
         res.error.userMessage || res.error.message || "Error loading data",
@@ -2978,10 +3002,7 @@ async function reloadActiveTab(preselectId) {
       pageSize: state.pageSize,
       mappingStatus: "mapped",
     });
-    if (mySeq !== _requestSeq) {
-      setBusy(false);
-      return;
-    }
+    if (mySeq !== _requestSeq) return;
     if (res.error) {
       showStatusToast(
         res.error.userMessage || res.error.message || "Error loading data",
@@ -3005,44 +3026,22 @@ async function reloadActiveTab(preselectId) {
   updateFiltersBtnActive();
 }
 
-// Initial load: populate classification selects then load the active tab
-loadClassificationOptions()
-  .catch((err) => console.error("Failed to load classification options", err))
-  .finally(async () => {
-    // Ensure initial render and sizing run after layout stabilizes.
-    try {
-      wireInfiniteScroll();
-      wireSpeCardClicks();
-      wireResultsPresentationMode();
-      await reloadActiveTab();
-    } catch {
-      // ignore
-    }
-    // run sizing in next paint frames to avoid 1px layout jitter in Chromium
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        try {
-          adjustTableCardHeight();
-        } catch {
-          /* ignore */
-        }
-      });
-    });
-    // fallback retry in case fonts/images or other resources change layout
-    setTimeout(() => {
-      try {
-        adjustTableCardHeight();
-      } catch {
-        /* ignore */
-      }
-    }, 120);
-  });
+// Classification options and the first active lens can load independently.
+async function startExplorer() {
+  if (!(await inventoryPreviewReady())) return;
+  loadClassificationOptions().catch((err) =>
+    console.error("Failed to load classification options", err),
+  );
+  wireInfiniteScroll();
+  wireSpeCardClicks();
+  wireResultsPresentationMode();
+  void reloadActiveTab();
+  updateFiltersBtnActive();
+}
 
-updateFiltersBtnActive();
+void startExplorer();
 
-refreshStockValueChip().catch((err) =>
-  console.warn("Initial stock value refresh failed", err),
-);
+
 
 // Comments:
 // - All data queries use Supabase and follow the same pattern as WIP Stock.

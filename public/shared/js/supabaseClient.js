@@ -1,6 +1,16 @@
 // js/supabaseClient.js
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import {
+  createInventoryPreviewFetch,
+  createInventoryPreviewSession,
+  inventoryPreviewPath,
+} from "./inventory-preview-session.js?v=20261208-c1";
+
+const isInventoryPreview = Boolean(inventoryPreviewPath(
+  window.location.pathname + window.location.search, window.location.origin,
+));
+
 // Supabase configuration - using remote instance
 const SUPABASE_URL = "https://qhmoqtxpeasamtlxaoak.supabase.co";
 const SUPABASE_ANON_KEY =
@@ -13,11 +23,34 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     autoRefreshToken: true,
   },
   global: {
+    ...(isInventoryPreview && {
+      fetch: createInventoryPreviewFetch({
+        requireSession: () => inventoryPreviewSession(),
+        fetch: globalThis.fetch.bind(globalThis),
+        restOrigin: SUPABASE_URL,
+      }),
+    }),
     headers: {
       "x-client-info": "daily-worklog-app@1.0.0",
     },
   },
 });
+
+const inventoryPreviewSession = createInventoryPreviewSession(supabase.auth, window.location);
+
+// Gate initial rendering as well as subsequent protected transport requests.
+export async function inventoryPreviewReady() {
+  if (!isInventoryPreview) return true;
+  const { state } = await inventoryPreviewSession();
+  if (state === "unavailable" && !document.getElementById("inventory-session-retry")) {
+    const retry = document.createElement("button");
+    retry.id = "inventory-session-retry";
+    retry.textContent = "Could not restore your session. Reload to retry.";
+    retry.addEventListener("click", () => window.location.reload());
+    document.body.prepend(retry);
+  }
+  return state === "ready";
+}
 
 // Schema-scoped query clients derived from the single auth client.
 // This avoids multiple GoTrueClient instances under the same storage key.

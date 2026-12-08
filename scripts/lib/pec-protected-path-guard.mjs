@@ -212,6 +212,87 @@ export const REVIEWED_PEC_V651_PINS = Object.freeze({
   }),
 });
 
+// Inventory canonical consumption preview (PR #573): the ONLY change to public/sw.js against v6.5.1 main is one network-first rule for
+// supabaseClient, inventory-preview-session, stock-purchase-explorer, mrp-material-board and canonical-inventory-preview (cache name stays hub-cache-v396).
+// Owner-approved 8 Dec 2026. Exact path + exact head branch + SHA-256 of the LF-normalised file; no wildcard, no relaxation of the policy.
+export const REVIEWED_INVENTORY_CANONICAL_SW_PINS = Object.freeze({
+  "public/sw.js": Object.freeze({
+    sha256: "a6caffaaa4f559fdcc17541d337cb9bd79a8072a844bea9a5cdd834ba0aefbd5",
+    heads: Object.freeze(["feat/inventory-canonical-movement-etl"]),
+  }),
+});
+
+// Inventory canonical movement ETL (PR #573): the 64 server migrations carried by this branch, exact path + exact head branch + SHA-256 of the
+// LF-normalised file. 61 are registered in the live migration history under the same version; three (the C1 corrective package) are registered under
+// versions equal to their filenames after the 8 Dec 2026 reconciliation. Owner-approved 8 Dec 2026. No wildcard, no uncommitted-file exemption, no policy relaxation.
+const INV_CANON_HEAD = Object.freeze(["feat/inventory-canonical-movement-etl"]);
+export const REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS = Object.freeze({
+  "supabase/migrations/20261205165747_inv_movement_canonical_contract_c2_v2.sql": Object.freeze({ sha256: "89896118c4ee9fa7568b299ecba21c96950c0480525ec1a6e2f77081ccaa57ca", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261205165830_inv_movement_scheduling_monitoring_c4_v2.sql": Object.freeze({ sha256: "7f64a3e9cd15f42b9f173fca3fec7389b19d15f50c63fade4d5f1c9cbf8fdccb", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261205165834_inv_varali_fuel_classification_c5.sql": Object.freeze({ sha256: "921c522566b4f8be842a71e0aca405e237e5584b6c0d264ce704b2c45c145d6c", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206141257_inv_consumption_analytical_guards_approval_b.sql": Object.freeze({ sha256: "83d1c029ff98d5939107a2310c79bc43c4d44c19ebb2018b8100581d2ff77e26", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206141454_inv_movement_confirmed_corrections_approval_b.sql": Object.freeze({ sha256: "eea47adeba343203ea810d6f67caef0e245f9603064fbf49a3915b086cd38214", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206141825_inv_movement_exact_material_aliases_approval_b.sql": Object.freeze({ sha256: "c2b33c5460dd414d8b657c5b3035aa568223193adeb712634fa855a8e08da7a8", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206142153_inv_movement_finished_goods_disposition_approval_b.sql": Object.freeze({ sha256: "3101abb434db7b017a181627a7461b04be05aad3a004acc9e61067fbc82b283d", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206142331_inv_movement_retrospective_admission_approval_b.sql": Object.freeze({ sha256: "3df7dd507c72d018ebf2f8583c8e502859797413f270d35ab31f48f73d0ce2e2", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206142423_inv_movement_verified_package_and_writeoff_approval_b.sql": Object.freeze({ sha256: "a1e8d5ba26021c2a7b7b45b1d3225af47ed29ef796862871369978e1f6425b7c", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206142843_inv_consumption_month_disposition_rollup_approval_b.sql": Object.freeze({ sha256: "10e58b26ff82153302e9660ad2d845e9c667f31d4635800eff8f266d7c0b3cd9", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206151235_inv_movement_fg_voucher_evidence_approval_b.sql": Object.freeze({ sha256: "07c4c02d2c03b74ed5d974a3520dd52575c3e5fc15adcf8345f595e5675d0481", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206151310_inv_consumption_scope_specific_uom_approval_b.sql": Object.freeze({ sha256: "1c385858996e99acda97d3e1fd0726ec051a4f8c3d9ee417f36d8d4c7524880b", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206152317_inv_movement_bom_supported_powder_aliases_approval_b.sql": Object.freeze({ sha256: "0f6323295687a9f293d11c2ddc32dc26ef7c0c21a934b00881f3ebdd3e9f9832", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206152552_inv_movement_fg_stall_transfer_evidence_approval_b.sql": Object.freeze({ sha256: "106c3b3bdfa262aa6f683dd0e3019073ddd508d79b62a705260582754c65144c", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206152833_inv_consumption_scope_specific_identity_approval_b.sql": Object.freeze({ sha256: "a41005b3fc4931ff7e4ed734e9b68185c44b09f91454e37c1192cd0f53218560", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206152925_inv_movement_additional_bom_powder_aliases_approval_b.sql": Object.freeze({ sha256: "24b76b9f4fae2c305de0b417653d5ea4fdb9eeda45e41830f2fb3c75b046b84b", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206153054_inv_movement_verified_arishtam_box_approval_b.sql": Object.freeze({ sha256: "5d563fcc44e94a87a5bf0ce4ead4a4986b8855bae6a22e9d7bcf2496e4460c27", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206153535_inv_movement_historical_sale_fg_evidence_approval_b.sql": Object.freeze({ sha256: "e6b0d13cb0ac57791232e73f5d69cc8493980a81ef857fcf5c25b1cf54830e8f", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261206161146_inv_movement_rms_issue_reference_returns_approval_b.sql": Object.freeze({ sha256: "38d74ee3e05e0277a3351da80db4cbf33df42551b9fd012dc797278ff5091d3c", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207064138_inv_movement_owner_source_unit_corrections.sql": Object.freeze({ sha256: "2c5aea1fe237b647e130ef5f43c3c613470639734491ee6414c00ed55a039b94", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207064421_inv_movement_owner_material_identities.sql": Object.freeze({ sha256: "41229981c122e7744c5bdf969ad96bc3c3362e008420fd346ae2f984c8332be2", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207064506_inv_movement_permanent_retrospective_schedule.sql": Object.freeze({ sha256: "fa44abea1999b3d8853f24e81dcc3ba60d064add31cbf3cac2c1eb3b47faca8f", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207065407_inv_movement_verified_custody_and_adjustments.sql": Object.freeze({ sha256: "bf32a912bc7011bd4a846987358057e026a572631a0baf01d9c3345d23ca69c0", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207093616_inv_movement_karkkidaka_kanji_identity.sql": Object.freeze({ sha256: "beec242d0b4afdc349ec7088687a4d34e1bb62c40f6ce394f1cbaf0b21da078b", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207102742_inv_movement_issue_return_reconciliation.sql": Object.freeze({ sha256: "270cebfc205d4aaa741fad8615e4a16fb7b8322e424361d16e423c0a54fd63dd", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207114342_inv_movement_warehouse_stock_reconciliation.sql": Object.freeze({ sha256: "4a52aa385e4456b6c05d462765cc56fedf859c1a7d6ad4eee0b869fcad1754fe", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207114413_inv_movement_jathikka_grade_2_identity.sql": Object.freeze({ sha256: "7f6a18ad5a37e585108acdf257fdcd420d279d9757100b321c7fbec329c55772", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207114621_inv_movement_spray_custody_narration.sql": Object.freeze({ sha256: "b3f978ce6f8ec07c2609517a951b5423925d00bf238c0449d6f94d1ea32e9686", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207121924_inv_movement_owner_vatharakshasan_canonical_nos.sql": Object.freeze({ sha256: "fbd8b54d51a3f07cc817aa283b40fc0becd3890e1e536699fc2d10c1ab44a9c7", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207154707_inv_movement_evidence_scoped_analytical_shadow.sql": Object.freeze({ sha256: "509f53b3c3541ff3c69fdfb9058fa1c613d0f7d50d0766158bcd5b500f477596", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207155105_inv_movement_scoped_depot_transfer_and_damaged_sku.sql": Object.freeze({ sha256: "f0296a022746fa71f4371be33a14575a30c02c70e8a03b5a645630fa3d96e38a", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207155126_inv_canonical_jit_comparison_preview.sql": Object.freeze({ sha256: "e7a533c0fde81e1797776bf04b9b043c9b0b9ed19eb6fead4b47d8745ce2eef9", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207155458_inv_movement_voucher_item_return_capacity.sql": Object.freeze({ sha256: "98d54a78f32fbe4de589f60468a0df1f17693a2478088825ecbeef9fc54594ac", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207155517_inv_movement_retail_anagadi_return_scope.sql": Object.freeze({ sha256: "fe3ec69d56a2104bbfef7976f96ba49d236fec2bcbab51b340d8624a9c18de3e", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207155601_inv_canonical_ccf_preview.sql": Object.freeze({ sha256: "306de25e37c18a44467a259c261425eab1aff08b0c20a3d909695d7ed03d26c6", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207155723_inv_scoped_month_set_based_rollup.sql": Object.freeze({ sha256: "44d7cd66222669f623638ae5133b62386587f03a6abea4be78af79ed9b4060c7", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207155742_inv_canonical_jit_single_coverage_scan.sql": Object.freeze({ sha256: "6f761c02bb923209199ef4756e03187d55ac746eaae407780ae6aaffa47462d9", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207155938_inv_canonical_jit_global_hold_short_circuit.sql": Object.freeze({ sha256: "cf457c73e9dad533ec477b3195f63d1c4f676c2f3fdc150bfefbf8c03098fd3e", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207160018_inv_movement_evidenced_bulk_and_preparation_scope.sql": Object.freeze({ sha256: "15b63a95e3c06a3d7e391b317abe5f45cd8fde270f5c1dc264343092bea121ab", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207160034_inv_canonical_ccf_global_hold_short_circuit.sql": Object.freeze({ sha256: "c8bee46d0f7e399271c9b3026af04d3926ebc700a04f8b696fb412a6da92a342", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207160050_inv_movement_verified_retail_stock_return_scope.sql": Object.freeze({ sha256: "d541c6b50aa46f8ed812f8088d541df20788a941dbf410e895be5af9c4ea8ee1", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207163818_inv_authenticated_inventory_consumer_previews.sql": Object.freeze({ sha256: "c1e1b78665d688ec1c4cf568b1563090d0703903488e4c6fd1770fbfd467289c", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207163826_inv_movement_final_global_demand_scopes.sql": Object.freeze({ sha256: "d04f300678a6a09d27f85e441a3ae17de86ce566a9c0eb717c1db9b3c5f7be33", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207164115_inv_warehouse_bill_130_exact_settlement.sql": Object.freeze({ sha256: "f933da09adefe05ff1de5de25a08f3b6206af70f5a91312c880f0ab9b02336c8", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207164338_inv_movement_explicit_returns_and_excess.sql": Object.freeze({ sha256: "58ec791ff5d3b8e23b0c4b3ad1ef9f4b41ff972935452629cfa2add23f0c15dd", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207164452_inv_demand_scope_hash_set_based.sql": Object.freeze({ sha256: "07c4490e014d0b64d715a817624f8769f662a8356a32bf3cb395bf0052475bdf", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207164652_inv_preview_bound_retail_evidence_and_execution.sql": Object.freeze({ sha256: "f360ecdb3577e0aab0ce643d279ddeb1004e19723ecc6c435cb6fb3b9566dcce", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261207165125_inv_authenticated_preview_statement_budget.sql": Object.freeze({ sha256: "de112c28e5aac746828133faaec7bfa859e1a78fa3a10fc36594fe2f2b265f27", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208022321_inv_explorer_sales_evidence_indexes.sql": Object.freeze({ sha256: "020d9859eb857a4b1f2bdcb92bd2dae43318de67ebdfe748c1f24db9fbfa4768", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208022650_inv_preview_live_sales_evidence_performance.sql": Object.freeze({ sha256: "15aa5d06e03ab08928954601da20b89dafc86c4816fb7a847ffb1b13815b731d", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208023320_inv_preview_allow_indexed_nested_loops.sql": Object.freeze({ sha256: "a4eaeb4c61a195f7f29a7905216dddfe4f698f2bc6b5073c1c2f298d86d20bc5", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208055759_inv_canonical_bounded_extraction_recovery.sql": Object.freeze({ sha256: "16ce19d6909cae9db6275007fa361fa55f56c1bb432200fc230d535fe5ed87b0", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208061615_inv_preview_material_month_projection_core.sql": Object.freeze({ sha256: "46e968d9cd6e001a256e7b71f3d4a6e122d0f579162c0a65b88b50d0795d6314", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208061635_inv_preview_projection_dependency_tracking.sql": Object.freeze({ sha256: "e1f3e18ee26c96a5f97d74949ee3cf3309a9b3fd8d762e59c87b2be27bc2df03", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208061752_inv_use_material_month_projection_in_preview.sql": Object.freeze({ sha256: "3e272b58fc54580657b30e552d32d7a145f5963dbbb209414b962a7f1774d9f4", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208062903_inv_projection_capture_date_alias_fix.sql": Object.freeze({ sha256: "17f397d35b467f3b3951f79d1143eef226afaba912011a322f85a74fdafd46fd", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208063935_inv_preview_overview_page_first.sql": Object.freeze({ sha256: "5528f11773ac871c6724968c9d81edce2582441050f5f32d1efea206820a6ef6", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208064307_inv_projection_guarded_singleton_invalidation.sql": Object.freeze({ sha256: "092e8ddad4d2d7ad9c2ddb0d5bed7676fb7a4ff3e3d6bccb506f40436843b866", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208065021_inv_recovery_preserve_overdue_coverage_gaps.sql": Object.freeze({ sha256: "f380989b825193e9afe34635ce2b82e71b8d6286530af4470f4a6f57b4ca4219", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208065918_inv_recovery_retry_worker_statement_timeout.sql": Object.freeze({ sha256: "e99ddb08f5615567bb32f938b9ed77ed18fbc716e57bb33921926fe0ca868150", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208065948_inv_recovery_match_worker_sqlstate.sql": Object.freeze({ sha256: "3dfcfef35c86b3f7ee7ed87f245edd2fd358af7064584cb00c1b2c1a8f56b8ad", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208111825_inv_scope_fingerprint_dependency_specific.sql": Object.freeze({ sha256: "3160baeed51c285946a0075511137ed1f54ad15d6f723e6e75748783617aef34", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208111900_inv_indent_priority_neutral_unavailable_mos.sql": Object.freeze({ sha256: "30f7f08b7165d26dc4a286a8910dc251c08dd9d29d2de73a50b7c3fb97b054e0", heads: INV_CANON_HEAD }),
+  "supabase/migrations/20261208111917_inv_integrity_alert_rules.sql": Object.freeze({ sha256: "5b622e2a48f0b298c608cd8f4cddf8f1f7bd2cf9ddcd749f720e01fccaf24865", heads: INV_CANON_HEAD }),
+});
+
 // MIS G7 reporting-only release candidate (owner-directed, 24 Nov 2026): the installed S2-S7c migrations (registered versions in
 // docs/executive-mis-g7-server/MIGRATION_IDENTITIES.json) and their isolated PostgreSQL test harness are carried UNCHANGED. Same contract as the pins above:
 // exact path + exact head branch + LF-SHA256 of the file. No installed migration may be edited, renamed or replayed; any other supabase path stays rejected.
@@ -293,7 +374,7 @@ const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });

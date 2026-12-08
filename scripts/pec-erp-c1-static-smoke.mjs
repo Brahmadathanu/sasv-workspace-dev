@@ -51,6 +51,8 @@ if (mainJs) {
     // S5 (issue #508): installed server contract 20261122191542 (SQL pinned on the merged server PR #509).
     "proc_pec_s5_review_plan", "proc_pec_s5_generate_pr",
     "proc_pec_ind_list_planned_requirements", "proc_pec_ind_set_planned_requirement",
+    // Inventory canonical preview (PR #573): read-only, opt-in (?inventoryPreview=canonical) planner reviews; no writers.
+    "proc_pec_inventory_plan_preview", "proc_pec_jit_mrp_plan_canonical_preview",
   ]);
   const unexpected = added.filter((x) => !ALLOWED_NEW.has(x));
   ok(unexpected.length === 0, `no unexpected RPC names introduced (${unexpected.join(",") || "none"}; paged contract names allowed: ${added.filter((x) => ALLOWED_NEW.has(x)).length})`);
@@ -70,7 +72,7 @@ ok(!/openCcfApply|applyCcfToDraft|canApplyCcfLine|proc_pec_ccf_apply_draft_line|
   "S5 cleanup: retired CCF apply writer UI/handlers/styles removed from the client");
 ok(!/prEditReqModalBackdrop|prEditDeltaModalBackdrop/.test(html) && !/prEditReq|prEditDelta/.test(js),
   "S5 cleanup: unwired legacy edit-quantity/edit-delta modals removed");
-ok(!/proc_pec_jit_|proc_pec_s4_generate_pr|s4PlanRoute|s4JitServerMissing|s4IsMissingRpc|s4ReviewRoute/.test(js),
+ok(!/proc_pec_jit_(?!mrp_plan_canonical_preview)|proc_pec_s4_generate_pr|s4PlanRoute|s4JitServerMissing|s4IsMissingRpc|s4ReviewRoute/.test(js),
   "S5 cleanup: JIT-specific and S4 generator client routes removed (single S5 flow)");
 ok(js.includes('rpc("proc_pec_s5_review_plan"') && js.includes('rpc("proc_pec_s5_generate_pr"') &&
    js.includes('rpc("proc_pec_ind_list_planned_requirements"') && js.includes('rpc("proc_pec_ind_set_planned_requirement"') &&

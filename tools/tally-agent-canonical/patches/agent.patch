@@ -1,0 +1,25 @@
+diff --git a/scripts/agent.py b/scripts/agent.py
+index 696ac0e..5bd1773 100644
+--- a/scripts/agent.py
++++ b/scripts/agent.py
+@@ -51,6 +51,7 @@ from .parse_fg_transfer_snapshot import (
+ from .vreg_sales_job import upsert_vreg_sales
+ from .parse_item_monthly_consumption import parse_and_load_consumables_monthly
+ from .parse_rm_pm_issues import upsert_rm_pm_issues
++from .inv_movement_job import upsert_inv_movements, probe_tally_company
+ from .vreg_purchases_job import upsert_vreg_purchases
+ from .fetch_vreg_local import handle_fetch_vreg_local
+ from .fetch_xml_guard import run_xml_fetch_guarded
+@@ -1175,6 +1176,12 @@ def main():
+                     p.get("group_name")
+                 )
+ 
++            elif jt == "UPSERT_INV_MOVEMENTS":
++                success_params_patch = upsert_inv_movements(p)
++
++            elif jt == "PROBE_TALLY_COMPANY":
++                success_params_patch = probe_tally_company(p)
++
+             elif jt == "UPSERT_RM_PM_ISSUES":
+                 upsert_rm_pm_issues(p)
+ 
