@@ -2089,7 +2089,7 @@ function fgGapsHtml(f) {
   if (!g.reported) return chip("Completeness not confirmed", "Counts of missing stock and forecast observations are not reported by the server, so completeness cannot be confirmed.");
   if (g.complete) return chip("Every location reported", "Every SKU has a stock and a forecast observation in each location.");
   const parts = [];
-  if (g.stockCells) parts.push(`${xsNoun(g.stockCells, "SKU-location", "SKU-locations")} without stock`);
+  if (g.stockCells) parts.push(`Stock observations unavailable: ${formatIntegerIN(g.stockCells)} SKU-locations`);
   if (g.forecastCells) parts.push(`${xsNoun(g.forecastCells, "SKU-location", "SKU-locations")} without a forecast`);
   return chip(parts.join(" · "), "These observations are not in the source yet. They are shown as unavailable, never as zero, and totals that depend on them are not shown. Everything else is reported in full.");
 }
@@ -2126,7 +2126,7 @@ function inventorySummaryHtml(L) {
     const chk = [f.negative, f.gaps, f.missingQty, f.zero, f.unclassified, f.dup, f.missingId];
     const nFlag = chk.filter((v) => hasValue(v) && Number(v) > 0).length, nKnown = chk.filter(hasValue).length;
     cells = [itemsCell,
-      xsKpi("Checks with findings", nKnown ? `${nFlag} of ${chk.length}` : "Not reported", nKnown ? (nFlag ? `${chk.length - nFlag} clear` : "All clear") : "Needs the server extension", XS_INFO.review),
+      xsKpi("Checks with findings", nKnown ? `${nFlag} of ${nKnown}` : "Not reported", nKnown ? `${nKnown - nFlag} clear${nKnown < chk.length ? ` · ${chk.length - nKnown} not reported` : ""}` : "Needs the server extension", XS_INFO.review),
       xsKpi("Left out of the value", hasValue(f.gaps) ? formatIntegerIN(f.gaps) : "Not reported", "No usable rate, not counted as zero", INV_EXC_INFO.no_rate)];
   } else cells = [valueCell, itemsCell, reviewCell, catCell];
   const tag = xsScopeTag(f);
