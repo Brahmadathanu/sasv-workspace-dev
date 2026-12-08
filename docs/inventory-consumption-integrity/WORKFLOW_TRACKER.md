@@ -181,3 +181,10 @@ Owner explicitly approved staged three-FY acquisition, recurring ETL preparation
 - [Consolidated performance report](20_EXPLORER_PERFORMANCE_REPORT.md) records production RPC observations, the query-plan findings, and the targeted performance and integrity retest.
 - The checkpoint removes duplicate browser work across lenses and isolates indexed sales-evidence optimization behind the canonical opt-in RPCs. Existing production routes retain their reader selection. Performance acceptance remains open pending the authenticated mobile waterfall and target verification.
 - Formal progress remains 8/14. Approval C remains on hold.
+
+## 2026-12-08 — ETL recovery and persistent material-month projection
+
+- All eight daily dates through 7 December have successful worker receipts. The daily failure followed five Tally connection timeouts during the probe. The new bounded recovery coordinator runs after the morning comprehensive ETL. Its first recurring pass added zero duplicates during active recovery.
+- The private preview projection published 86,427 material-month rows and matched the indexed source calculation in both directions. Tested scope invalidation, failed refresh withholding and historical sales cross-month invalidation. Fire Wood's accepted 3/6/12-month averages returned when reporting coverage recovered. Physical stock and MOS are still withheld.
+- Live authenticated-role SQL medians were 383 ms for a 30-material Overview, 19 ms for a 30-material Consumption list and 5 ms for Fire Wood rates. The draft Explorer loads the new Overview path only in canonical preview. Owner acceptance still needs authenticated HTTP and installed-PWA timings.
+- Formal progress **8/14**. Approval C remains held. See [execution receipt 21](21_ETL_RECOVERY_AND_PROJECTION_RECEIPT.md).

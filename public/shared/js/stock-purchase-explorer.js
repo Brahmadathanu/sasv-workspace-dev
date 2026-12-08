@@ -1200,6 +1200,19 @@ async function loadOverviewItems({
   const { signal } = listRequest;
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
+  if (canonicalInventoryPreview) {
+    const { data, error } = await listRpc("inv_explorer_overview_canonical_preview", {
+      p_source_kind: sourceKind || null,
+      p_search: searchText || null,
+      p_category_code: state.currentCategoryCode || null,
+      p_subcategory_code: state.currentSubcategoryCode || null,
+      p_group_code: state.currentGroupCode || null,
+      p_subgroup_code: state.currentSubgroupCode || null,
+      p_limit: pageSize,
+      p_offset: from,
+    }, signal);
+    return error ? { error: handleSupabaseError(error) } : { data };
+  }
   let query = supabase
     .from("v_item_supply_overview")
     .select(
