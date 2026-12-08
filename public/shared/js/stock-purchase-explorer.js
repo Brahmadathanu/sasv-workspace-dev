@@ -289,8 +289,8 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-function loadStockValueSummary() {
-  const params = {
+function stockValueFilters() {
+  return {
     p_source_kind: state.currentSourceKind || "all",
     p_search: state.currentSearchText || null,
     p_category_code: state.currentCategoryCode || "all",
@@ -298,6 +298,10 @@ function loadStockValueSummary() {
     p_group_code: state.currentGroupCode || "all",
     p_subgroup_code: state.currentSubgroupCode || "all",
   };
+}
+
+function loadStockValueSummary() {
+  const params = stockValueFilters();
   const key = JSON.stringify(params);
   if (stockValueRequest?.key === key && !stockValueRequest.finished) {
     return stockValueRequest;
@@ -321,7 +325,9 @@ async function refreshStockValueChip() {
   const request = loadStockValueSummary();
   stockValueAmount.textContent = "…";
   const res = await request.pending;
-  if (stockValueRequest !== request) return false;
+  if (stockValueRequest !== request || request.key !== JSON.stringify(stockValueFilters())) {
+    return false;
+  }
 
   if (res.error) {
     stockValueAmount.textContent = "—";
@@ -583,6 +589,9 @@ if (searchInput) {
   searchInput.addEventListener("input", () => {
     resetPages();
     state.currentSearchText = searchInput.value.trim();
+    ++_requestSeq;
+    listRequest.abort();
+    closeDetailModal();
     if (_searchDebounceTimer) clearTimeout(_searchDebounceTimer);
     _searchDebounceTimer = setTimeout(() => {
       reloadActiveTab();
@@ -2869,6 +2878,14 @@ async function reloadActiveTab(preselectId) {
   const mySeq = ++_requestSeq;
   listRequest.abort();
   listRequest = new AbortController();
+  if (stockValueRequest && stockValueRequest.key !== JSON.stringify(stockValueFilters())) {
+    stockValueRequest.controller.abort();
+    stockValueRequest = null;
+    STOCK_VALUE_SUMMARY = [];
+    STOCK_VALUE_TOTAL = null;
+    if (stockValueAmount) stockValueAmount.textContent = "…";
+    closeStockValueModal();
+  }
   resetPages();
   state.loadingMore = false;
   state.hasMore = false;
