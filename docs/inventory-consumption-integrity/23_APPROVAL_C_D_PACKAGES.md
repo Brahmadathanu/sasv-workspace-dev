@@ -10,7 +10,7 @@ Supersedes the first version. Nothing here is executed. Four readiness tracks ar
 | 4. Legacy retirement (D) | retire legacy readers/writers | not before C1 stable |
 
 ## C1.0 Conditions before C1 is requested
-1. **Re-approve the 26 stale RM category dispositions** by running `prepared/C1_RM_CATEGORY_DISPOSITION_RESTAMP.sql` (owner approval; exact count assertion, old hashes recorded), then confirm Fire Wood 3-month status returns to VALID within five minutes. Decide the two un-dispositioned June `RM - Chandraprabha Gulika` lines (evidence needed for 6 and 12-month windows) and whether to adopt the narrower hash rule (receipt 24 §5) so unrelated item creation cannot withhold all rates again.
+1. **DONE 2026-12-08 (see receipt 25):** fingerprint v2 + evidence-backed migration applied (23 unchanged, 26 unrelated-new-item, 0 stale); the Chandraprabha June lines already had stale dispositions and are valid again; `prepared/C1_RM_CATEGORY_DISPOSITION_RESTAMP.sql` superseded, never run.
 2. CI green on PR #573 (the approved `sw.js` pin and the PEC harness stubs are in; read the final result in the PR).
 3. Owner decision on the indent-priority contract for unavailable demand (receipt 24 §6); the current view keeps ranking, but a withheld rate reads as low urgency.
 Not required for C1: Windows shared XML, opening balances, Fire Wood stock boundary, MOS certification.
