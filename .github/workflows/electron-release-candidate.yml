@@ -9,8 +9,6 @@ on:
       - 'package-lock.json'
       - 'public/shared/js/procurement-execution-console.js'
       - 'public/shared/procurement-execution-console.html'
-      - 'public/shared/sales-viewer.html'
-      - 'public/shared/js/sales-viewer.js'
   push:
     branches: [main]
     paths:
@@ -18,8 +16,6 @@ on:
       - '.github/workflows/pec-integrated-browser-acceptance.yml'
       - 'package.json'
       - 'package-lock.json'
-      - 'public/shared/sales-viewer.html'
-      - 'public/shared/js/sales-viewer.js'
       - 'public/shared/js/module-registry.js'
       - 'public/shared/executive-mis-dashboard.html'
       - 'public/shared/js/executive-mis-dashboard.js'

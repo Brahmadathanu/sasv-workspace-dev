@@ -95,14 +95,20 @@ const fixtures = {
       { n: 12, start_date: "2025-11-01", end_date: "2026-10-31", observed_months: 11, ambiguous_amount_groups: 34, source_reported_amount: 150000000, actual_packages: null, billed_packages: 1200000, sales_value: null, average_monthly_sales: null, asp_actual_package: null, asp_billed_package: null }] }, error: null }),
   ei_sales_history: (a) => { const monthly = a.p_group === "month" || String(a.p_group).endsWith("_month"); const total = a.p_group === "month" ? 12 : 60; const off = a.p_offset || 0, lim = a.p_export ? 1e6 : a.p_limit || 50;
     const mk = (i) => ({ dimension_id: a.p_group === "month" ? "ALL" : String(100 + (monthly ? Math.floor(i / 2) : i)), dimension_name: a.p_group === "month" ? "All sales" : "Item " + (monthly ? Math.floor(i / 2) + 1 : i + 1), month: monthly ? (a.p_group === "month" ? "2026-" + String((i % 12) + 1).padStart(2, "0") + "-01" : "2026-" + String((i % 2) + 9).padStart(2, "0") + "-01") : null, source_groups: 2, historical_groups: 1, ambiguous_amount_groups: i === 1 ? 2 : 0, sales_value: i === 1 ? null : 1000 - i, source_reported_amount: 1000 - i + (i === 1 ? 0 : 0), actual_packages: 10, billed_packages: 9, asp_actual_package: i === 1 ? null : 100, asp_billed_package: i === 1 ? null : 111, coverage: i === 1 ? "MISSING_OR_AMBIGUOUS_MEASURES" : "OBSERVED_NOT_CERTIFIED" });
+    if (a.p_group === "month") { const vals = [980000, 1040000, 1110000, null, 1180000, null, 1090000, 1260000, 1210000, 1330000, 1280000, 690000]; const keys = ["2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]; const want = Math.min(12, Math.max(1, Number(a.p_months) || 12)); const rows = keys.map((k, i) => ({ k, v: vals[i], i })).filter((x) => x.k !== "2026-03").slice(-want).map((x) => ({ dimension_id: "ALL", dimension_name: "All sales", month: x.k + "-01", source_groups: 4, historical_groups: 2, ambiguous_amount_groups: x.v === null ? 2 : 0, sales_value: x.v, source_reported_amount: x.v === null ? 905000 : x.v + 1200, actual_packages: 4100 + x.i * 40, billed_packages: 3900 + x.i * 40, asp_actual_package: x.v === null ? null : Math.round(x.v / (4100 + x.i * 40)), asp_billed_package: x.v === null ? null : Math.round(x.v / (3900 + x.i * 40)), coverage: x.v === null ? "MISSING_OR_AMBIGUOUS_MEASURES" : "OBSERVED_NOT_CERTIFIED" })); return { data: { anchor: a.p_anchor || "2026-11-24", start_date: keys.slice(-want)[0] + "-01", latest_mapped_date: "2026-11-24", total: rows.length, limit: 1e6, offset: 0, has_more: false, export_scope: a.p_export ? "ALL_FILTERED" : "CURRENT_PAGE", scope_total: { source_groups: 48, ambiguous_amount_groups: 2, sales_value: 12000000, source_reported_amount: 12905000, actual_packages: 49000, billed_packages: 46800 }, quantity_basis: "NET_PACKAGE_COUNTS_NOT_PHYSICAL_QUANTITY", import_completeness: "NOT_CERTIFIED", rows }, error: null }; }
     return { data: { anchor: a.p_anchor || "2026-11-24", start_date: "2025-12-01", latest_mapped_date: "2026-11-24", total: a.p_search ? 3 : total, limit: lim, offset: off, has_more: off + lim < (a.p_search ? 3 : total), export_scope: a.p_export ? "ALL_FILTERED" : "CURRENT_PAGE", scope_total: { source_groups: 18, ambiguous_amount_groups: 2, sales_value: 125000, source_reported_amount: 126000, actual_packages: 1000, billed_packages: 900 }, quantity_basis: "NET_PACKAGE_COUNTS_NOT_PHYSICAL_QUANTITY", import_completeness: "NOT_CERTIFIED", rows: Array.from({ length: Math.max(0, Math.min(lim, (a.p_search ? 3 : total) - off)) }, (_, i) => mk(off + i)) }, error: null }; },
   ei_sales_exceptions: (a) => ({ data: { anchor: "2026-11-24", start_date: "2026-11-01", import_completeness: "NOT_CERTIFIED", eligibility_basis: "CURRENT_MASTER_ONLY", total: a.p_search ? 1 : 3, limit: a.p_limit, offset: a.p_offset, has_more: false, export_scope: a.p_export ? "ALL_FILTERED" : "CURRENT_PAGE", eligibility_counts: { CURRENT_ELIGIBLE: 2, INACTIVE_CURRENT_MASTER: 1 }, activity_counts: { NO_RECORDED_SALES_COVERAGE_UNCERTIFIED: 1, BILLED_SALES_OFFSET_BY_RETURNS: 1, MISSING_MEASURES: 1 }, rows: [
       { sku_id: 1, product_id: 1, product_name: "Alpha", pack_size: 100, uom: "ml", is_active: true, eligibility: "CURRENT_ELIGIBLE", activity_state: "NO_RECORDED_SALES_COVERAGE_UNCERTIFIED", recorded_rows: null, net_billed: null, positive_rows: null, return_rows: null, missing_rows: null },
       { sku_id: 2, product_id: 1, product_name: "Alpha", pack_size: 200, uom: "ml", is_active: true, eligibility: "CURRENT_ELIGIBLE", activity_state: "BILLED_SALES_OFFSET_BY_RETURNS", recorded_rows: 2, net_billed: 0, positive_rows: 1, return_rows: 1, missing_rows: 0 },
       { sku_id: 3, product_id: 2, product_name: "Beta", pack_size: 1, uom: "L", is_active: false, eligibility: "INACTIVE_CURRENT_MASTER", activity_state: "MISSING_MEASURES", recorded_rows: 1, net_billed: 5, positive_rows: 1, return_rows: 0, missing_rows: 1 }].slice(0, a.p_search ? 1 : 3) }, error: null }),
-  ei_sales_coverage: () => ({ data: { anchor: "2026-11-24", latest_mapped_date: "2026-11-24", latest_raw_date: "2026-11-24", observed_raw_dates: 2, observed_mapped_dates: 2, import_completeness: "NOT_CERTIFIED", days: [
-      { transaction_date: "2026-11-23", raw_rows: 100, mapped_rows: 100, distinct_source_keys: 100, missing_amount_rows: 0, latest_job_status: "SUCCEEDED", latest_job_finished_at: "2026-11-23T20:00:00Z", state: "OBSERVED_NOT_CERTIFIED" },
-      { transaction_date: "2026-11-24", raw_rows: 120, mapped_rows: 118, distinct_source_keys: 118, missing_amount_rows: 0, latest_job_status: null, latest_job_finished_at: null, state: "MAPPING_COUNT_MISMATCH" }] }, error: null }),
+  ei_sales_coverage: () => { // synthetic window with a missing amount, a no-mapped day, two dates the server did not return, and a raw/mapped mismatch
+    const day = (d, raw, mapped, keys, miss, job, fin, state) => ({ transaction_date: d, raw_rows: raw, mapped_rows: mapped, distinct_source_keys: keys, missing_amount_rows: miss, latest_job_status: job, latest_job_finished_at: fin, state });
+    const days = [day("2026-11-10", 96, 96, 96, 0, "SUCCEEDED", "2026-11-10T20:00:00Z", "OBSERVED_NOT_CERTIFIED"), day("2026-11-11", 101, 101, 101, 0, "SUCCEEDED", "2026-11-11T20:00:00Z", "OBSERVED_NOT_CERTIFIED"), day("2026-11-12", 88, 88, 88, 3, "SUCCEEDED", "2026-11-12T20:00:00Z", "MISSING_AMOUNTS"),
+      day("2026-11-13", 94, 94, 94, 0, "SUCCEEDED", "2026-11-13T20:00:00Z", "OBSERVED_NOT_CERTIFIED"), day("2026-11-16", 110, 110, 110, 0, "SUCCEEDED", "2026-11-16T20:00:00Z", "OBSERVED_NOT_CERTIFIED"), day("2026-11-17", 40, 0, 40, 0, "FAILED", "2026-11-17T20:00:00Z", "NO_MAPPED_ROWS"),
+      day("2026-11-18", 105, 105, 105, 0, "SUCCEEDED", "2026-11-18T20:00:00Z", "OBSERVED_NOT_CERTIFIED"), day("2026-11-19", 99, 99, 99, 0, null, null, "OBSERVED_NOT_CERTIFIED"), day("2026-11-22", 0, 0, 0, null, null, null, "NO_RAW_ROWS_NOT_CERTIFIED"),
+      day("2026-11-23", 100, 100, 100, 0, "SUCCEEDED", "2026-11-23T20:00:00Z", "OBSERVED_NOT_CERTIFIED"), day("2026-11-24", 120, 118, 118, 0, null, null, "MAPPING_COUNT_MISMATCH")];
+    return { data: { anchor: "2026-11-24", latest_mapped_date: "2026-11-24", latest_raw_date: "2026-11-25", observed_raw_dates: 10, observed_mapped_dates: 10, import_completeness: "NOT_CERTIFIED", days }, error: null };
+  },
   ei_sales_refresh_status: () => ({ data: { monthly_latest_month: "2026-10-01", monthly_source_max_inserted_at: "2026-11-24T01:00:00Z", daily_source_max_inserted_at: "2026-11-24T20:00:00Z", daily_last_date_in_month: "2026-10-31", monthly_reported_amount: 100, daily_reported_amount: 98, amount_difference: -2, coverage: "NOT_CERTIFIED", refresh_job_status: "succeeded", refresh_job: { status: "succeeded", active: true, last_started_at: "2026-11-25T21:45:00Z", last_finished_at: "2026-11-25T21:45:30Z" } }, error: null }),
   // Facility classification (installed contract ei_facility_sales_scope). Synthetic figures, shape = SQL result keys.
   ei_facility_sales_scope: (a) => ({ data: { anchor: a.p_anchor || "2026-11-25", start_date: "2025-12-01", latest_raw_date: "2026-11-25", facility: { recorded_rows: 1000, missing_amount_rows: 0, source_reported_amount: 5000000, billed_value: 5000000, godown_unresolved_rows: 20 }, rows: [
@@ -188,9 +194,26 @@ fixtures.ei_sales_territory = (a) => {
 };
 // Review indicator requests (limit 1 with an activity) carry the filtered SKU total only.
 const excBase = fixtures.ei_sales_exceptions;
-fixtures.ei_sales_exceptions = (a) => { const r = excBase(a); if (a.p_limit === 1 && a.p_activity) { r.data = { ...r.data, total: a.p_activity === "NET_RETURNS" ? 4 : 7, rows: [] }; } return r; };
+// Category registers: Net returns (4 SKUs) and listed SKUs with no recorded sales (7 SKUs) are paged, searchable and exportable; any other filter keeps the three-row sample.
+const skuRow = (id, pid, name, pack, uom, active, elig, act, net, rec, pos, ret, miss) => ({ sku_id: id, product_id: pid, product_name: name, pack_size: pack, uom, is_active: active, eligibility: elig, activity_state: act, recorded_rows: rec, net_billed: net, positive_rows: pos, return_rows: ret, missing_rows: miss });
+const EXC_POOLS = {
+  NET_RETURNS: [skuRow(21, 4, "Kumkumadi Tailam", 30, "ml", true, "CURRENT_ELIGIBLE", "NET_RETURNS", -6, 3, 1, 2, 0), skuRow(22, 4, "Kumkumadi Tailam", 100, "ml", true, "CURRENT_ELIGIBLE", "NET_RETURNS", -2, 2, 0, 2, 0), skuRow(35, 9, "Ashwagandha Churna", 100, "g", false, "INACTIVE_CURRENT_MASTER", "NET_RETURNS", -1, 1, 0, 1, 0), skuRow(41, 12, "Triphala Tablets", 60, "tab", true, "NOT_CURRENTLY_LISTED", "NET_RETURNS", -12, 4, 1, 3, 1)],
+  NOSALES: Array.from({ length: 7 }, (_, i) => skuRow(60 + i, 20 + i, ["Brahmi Ghritam", "Dasamoolarishtam", "Chyavanaprasam", "Nasya Tailam", "Gulgulu Tablets", "Kottamchukkadi Tailam", "Mahanarayana Tailam"][i], [200, 450, 500, 10, 60, 100, 200][i], ["ml", "ml", "g", "ml", "tab", "ml", "ml"][i], true, "CURRENT_ELIGIBLE", "NO_RECORDED_SALES_COVERAGE_UNCERTIFIED", null, null, null, null, null)),
+};
+fixtures.ei_sales_exceptions = (a) => {
+  const r = excBase(a);
+  const key = a.p_activity === "NET_RETURNS" && !a.p_eligibility ? "NET_RETURNS" : a.p_activity === "NO_RECORDED_SALES_COVERAGE_UNCERTIFIED" && a.p_eligibility === "CURRENT_ELIGIBLE" ? "NOSALES" : null;
+  if (!key) { if (a.p_limit === 1 && a.p_activity) r.data = { ...r.data, total: a.p_activity === "NET_RETURNS" ? 4 : 7, rows: [] }; return r; }
+  const q = String(a.p_search || "").toLowerCase();
+  const list = EXC_POOLS[key].filter((x) => !q || x.product_name.toLowerCase().includes(q) || String(x.sku_id).includes(q));
+  const off = a.p_offset || 0, lim = a.p_export ? 1e6 : a.p_limit || 50;
+  const rows = a.p_limit === 1 && !a.p_export ? [] : list.slice(off, off + lim);
+  r.data = { ...r.data, total: list.length, rows, has_more: !a.p_export && off + rows.length < list.length, export_scope: a.p_export ? "ALL_FILTERED" : "CURRENT_PAGE", activity_counts: { [key === "NOSALES" ? "NO_RECORDED_SALES_COVERAGE_UNCERTIFIED" : "NET_RETURNS"]: list.length }, eligibility_counts: { CURRENT_ELIGIBLE: list.filter((x) => x.eligibility === "CURRENT_ELIGIBLE").length } };
+  return r;
+};
 fixtures.ei_sales_mtd_product_export = (a) => { const all = names(60, (i) => ({ report_date: "2026-11-25", product_id: i + 1, product_name: (a.p_search ? "Sprod " : "Product ") + (i + 1), sku_count: 2, sales_value: 10, sales_units: 3, billed_units: 3, latest_day_sales_value: 1, latest_day_sales_units: 1, average_daily_sales_value: 1 }));
   const rows = a.p_search ? all.slice(0, 4) : all; return { data: { total: rows.length, export_scope: "ALL_FILTERED", rows: rows.map((r) => ({ ...r, total_rows: rows.length })) }, error: null }; };
+mis.fixtures = fixtures; // lets a test wrap a built-in answer at call time
 function respond(kind, name, args, chain) {
   mis.calls.push({ kind, name, args: args || null, chain: chain || null, at: Date.now() });
   const handler = mis.handlers[name] || fixtures[name];
@@ -262,7 +285,7 @@ export async function openDashboard(browser, base, { width = 1280, height = 800,
     if (u.includes("esm.sh/@supabase/supabase-js")) return route.fulfill({ status: 200, contentType: "text/javascript", body: SUPABASE_STUB });
     return route.abort();
   });
-  await page.addInitScript({ content: `window.__mis = { permission: ${JSON.stringify(permission)} }; ${init ? "(" + init.toString() + ")();" : ""}` });
+  await page.addInitScript({ content: `window.__mis = { permission: ${JSON.stringify(permission)} }; ${init ? (typeof init === "string" ? init : "(" + init.toString() + ")();") : ""}` });
   await page.goto(base + PAGE_PATH + (lens ? `#${lens}` : ""));
   const ready = { finance: "#financePartyTableWrap .finance-table, #financePartyTableWrap .ei-rc", overview: ".ei-overview .kpi-card" }[lens];
   if (!noWait && permission === "granted" && ready) await page.waitForSelector(ready, { timeout: 8000 });
@@ -281,7 +304,16 @@ export async function salesView(page, id) {
   else await page.click(`[data-sales-view="${target}"]`);
   if (id === "facility" || id === "coverage") {
     const sec = id === "facility" ? "facility" : "coverage";
-    await page.waitForSelector(`[data-sx-sec="${sec}"]`);
-    if ((await page.getAttribute(`[data-sx-sec="${sec}"]`, "aria-expanded")) !== "true") await page.click(`[data-sx-sec="${sec}"]`);
+    await page.waitForSelector(`#hlTabs [data-hl-view="${sec}"]`);
+    if ((await page.getAttribute(`#hlTabs [data-hl-view="${sec}"]`, "aria-selected")) !== "true") await page.click(`#hlTabs [data-hl-view="${sec}"]`);
   }
+}
+
+// History is navigated with four named view tabs (Monthly, Ranking, Month list, Heat map) and a Group by select that exists only on the grouped views.
+export async function histView(page, view) { await page.$eval(`[data-hist-view="${view === "monthly" ? "list" : view}"]`, (e) => e.click()); }
+export async function histGroup(page, dim) {
+  if (dim === "month") return histView(page, "ledger");
+  if (!(await page.$("#salesHistDim"))) await histView(page, "ranked");
+  await page.waitForSelector("#salesHistDim");
+  if ((await page.$eval("#salesHistDim", (e) => e.value)) !== dim) await page.selectOption("#salesHistDim", dim);
 }

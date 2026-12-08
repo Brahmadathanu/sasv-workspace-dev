@@ -67,7 +67,6 @@ export const LAUNCHER_PRESENTATION_CONTRACT = Object.freeze({
   "rm-issue-allocation": Object.freeze(["mrp-procurement", "Rebuild & issue (RM / PM)", "Rebuild & issue (RM / PM)"]),
   "rm-rebuild-dashboard": Object.freeze(["mrp-procurement", "Rebuild & issue (RM / PM)", "Rebuild & issue (RM / PM)"]),
   "rm-seasonal-overlay": Object.freeze(["mrp-procurement", "Requirements & seasonality", "Requirements & seasonality"]),
-  "sales-data-viewer": Object.freeze(["inventory-sales", "Sales & analytics", ""]),
   "sop-dashboard": Object.freeze(["sops", "SOPs", "SOPs"]),
   "sop-editor": Object.freeze(["sops", "SOPs", "SOPs"]),
   "sop-viewer": Object.freeze(["sops", "SOPs", "SOPs"]),

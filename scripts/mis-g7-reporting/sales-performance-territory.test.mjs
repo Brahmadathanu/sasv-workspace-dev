@@ -94,10 +94,16 @@ test("Products: server filters, sort and pagination; one scope; the whole-busine
 
 test("Exceptions: eligibility and activity filters, counts under the filters, aggregate attribution exceptions, complete export", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 }); await ready(page); await go(page, "exceptions");
-  await page.waitForSelector("#salesExcResults tbody tr"); await page.waitForSelector("#salesExcStatus tbody tr");
-  const counts = norm(await page.textContent("#salesExcResults .sx-counts"));
+  await page.waitForSelector("#salesExcResults tbody tr");
+  await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults tbody tr.prd-row"); await page.waitForSelector("#excHead .sx-counts");
+  const counts = norm(await page.textContent("#excHead .sx-counts"));
   assert.match(counts, /EligibilityListed now 2Inactive now 1Activity.*Sales offset by returns 1/);
-  const st = norm(await page.textContent("#salesExcStatus"));
+  await page.click('[data-exc-cat="attribution"]'); await page.waitForSelector('#salesExcResults table[aria-label="Attribution exceptions"] tbody tr');
+  const cov = norm(await page.textContent("#excKpis"));
+  assert.match(cov, /Classified.*33.15%/); assert.match(cov, /Attributed.*100%/);
+  const st = norm(await page.textContent("#salesExcResults table tbody"));
+  assert.match(st, /Customer mapping/); assert.match(st, /KYC classification/);
+  await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults tbody tr.prd-row");
   assert.match(st, /KYC incomplete/); assert.match(st, /Classification missing/); assert.match(st, /Customer not mapped/); assert.doesNotMatch(st, /Classified/, "only unresolved partitions are listed as exceptions");
   { const st0 = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "status").at(-1).args; assert.deepEqual([st0.p_group, st0.p_period], ["status", "mtd"]); }
   await page.click("#salesFilterToggle"); await page.selectOption("#salesExcElig", "CURRENT_ELIGIBLE"); await page.selectOption("#salesExcAct", "NET_RETURNS");
@@ -108,17 +114,17 @@ test("Exceptions: eligibility and activity filters, counts under the filters, ag
   const csv = fs.readFileSync(await dl.path(), "utf8");
   const e = (await calls(page, "ei_sales_exceptions")).filter((c) => c.args.p_limit !== 1).at(-1).args;
   assert.deepEqual([e.p_export, e.p_eligibility, e.p_activity], [true, "CURRENT_ELIGIBLE", "NET_RETURNS"]);
-  assert.match(csv, /COMPLETE FILTERED EXPORT: 3 rows.*filters: Eligibility: Listed now; Activity: Net returns/);
+  assert.match(csv, /COMPLETE FILTERED EXPORT: 3 rows.*filters: .*Check: SKU register; Eligibility: Listed now; Activity: Net returns/);
   await page.click('[data-sx-clear="exc:activity"]');
   await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_exceptions" && c.args.p_limit !== 1).at(-1).args.p_activity === null);
 });
 
 test("Data Health: partial attribution, undefined coverage and unknown residuals are shown as they are; period selector; facility scope note", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 }); await ready(page); await go(page, "health");
-  await page.waitForSelector("#salesAttr .ei-dl");
-  const full = norm(await page.textContent("#salesAttr"));
-  assert.match(full, /Absolute sales classified ?33\.15%/); assert.match(full, /Reconciled exactly \(residual 0\)/);
-  assert.match(full, /eligible product scope.*different scopes/); assert.match(full, /Historical customer attribution is still being completed/);
+  await page.click('[data-hl-view="attribution"]'); await page.waitForSelector("#salesAttr tbody tr");
+  const full = norm(await page.textContent("#hl"));
+  assert.match(full, /Classified ?33\.15%/); assert.match(full, /residual 0 on all 4 measures/);
+  assert.match(full, /different scopes|current valid active KYC/);
   assert.deepEqual([(await last(page, "ei_sales_territory")).p_group, (await last(page, "ei_sales_territory")).p_period, (await last(page, "ei_sales_territory")).p_filters], ["status", "mtd", {}]);
   await page.evaluate(() => {
     const orig = window.__mis.handlers.ei_sales_territory || null;
@@ -128,10 +134,10 @@ test("Data Health: partial attribution, undefined coverage and unknown residuals
     window.__mis.handlers.ei_sales_territory = window.__mis.partial;
   });
   await page.selectOption("#salesAttrPeriod", "ytd");
-  await page.waitForFunction(() => /Undefined/.test(document.querySelector("#salesAttr")?.textContent || ""));
-  const p = norm(await page.textContent("#salesAttr"));
-  assert.match(p, /Sales rows attributed to a customer ?Undefined \(no denominator\)/); assert.match(p, /Absolute sales mapped to a customer ?0%/); assert.match(p, /Source ledgers mapped to a customer ?12\.5%/);
-  assert.match(p, /Customer not mapped.*-₹200\.00/); assert.match(p, /Sales value ?Residual ₹150\.50/); assert.match(p, /Actual packages ?Unknown \(not zero\)/); assert.match(p, /Billed packages ?Reconciled exactly/); assert.match(p, /Absolute sales value ?Residual -₹12\.00/);
+  await page.waitForFunction(() => /Undefined/.test(document.querySelector("#hlKpis")?.textContent || ""));
+  const p = norm(await page.textContent("#hl"));
+  assert.match(p, /Sales rows attributed ?Undefined/); assert.match(p, /Mapped ?0%/); assert.match(p, /Ledgers mapped ?12\.5%/);
+  assert.match(p, /Customer not mapped.*-₹200.00/); assert.match(p, /Sales value: residual ₹150.50/); assert.match(p, /Actual packages: unknown, not zero/); assert.match(p, /Absolute sales value: residual -₹12.00/); assert.match(p, /3 of 4 measures need attention/);
   assert.equal((await last(page, "ei_sales_territory")).p_period, "ytd");
 });
 
@@ -142,32 +148,36 @@ test("Territory states: denied, invalid, timeout (no server-limit change), retry
   await page.waitForFunction(() => /does not have access to Territory sales/.test(document.querySelector("#salesTerrResults")?.textContent || ""));
   assert.equal(await page.$("#salesTerrResults [data-sales-retry]"), null, "denied has no retry");
   await setHandler(page, "ei_sales_territory", () => ({ data: null, error: { code: "22023", message: "incompatible hierarchy" } }));
-  await page.selectOption("#salesTerrGroup", "state");
+  await pickLevel(page, "state");
   await page.waitForFunction(() => /server rejected these filters: incompatible hierarchy/.test(document.querySelector("#salesTerrResults")?.textContent || ""));
   await setHandler(page, "ei_sales_territory", () => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }));
-  await page.selectOption("#salesTerrGroup", "district");
+  await pickLevel(page, "district");
   await page.waitForFunction(() => /took longer than the server allows/.test(document.querySelector("#salesTerrResults")?.textContent || ""));
   await page.evaluate(() => { delete window.__mis.handlers.ei_sales_territory; });
   await page.click("#salesTerrResults [data-sales-retry]");
   await page.waitForSelector("#salesTerrResults tbody tr");
   await setHandler(page, "ei_sales_territory", () => ({ data: { anchor: null, group: "region", total: 0, has_more: false, coverage: "NO_MAPPED_DATA", rows: [], periods: [] }, error: null }));
-  await page.selectOption("#salesTerrGroup", "area");
+  await pickLevel(page, "area");
   await page.waitForFunction(() => /No mapped sales data is available/.test(document.querySelector("#salesTerrResults")?.textContent || ""));
 });
 
 test("Territory paging: infinite scroll continues with the same filters, sort and group; returns and negative values keep their sign", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 }); await ready(page); await go(page, "territory");
-  await page.selectOption("#salesTerrGroup", "sku"); await page.waitForFunction(() => document.querySelectorAll("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr").length >= 50);
-  for (let i = 0; i < 6 && (await page.$$eval("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr", (r) => r.length)) < 120; i++) { await page.evaluate(() => { const w = document.querySelector("#salesView"); w.scrollTop = w.scrollHeight; }); await page.waitForTimeout(300); }
+  await pickLevel(page, "product"); await pickLevel(page, "sku"); await page.waitForFunction(() => document.querySelectorAll("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr").length >= 50);
+  for (let i = 0; i < 6 && (await page.$$eval("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr", (r) => r.length)) < 120; i++) { await page.evaluate(() => { const w = document.querySelector("#salesTerrResults"); w.scrollTop = w.scrollHeight; }); await page.waitForTimeout(300); }
   await page.waitForFunction(() => document.querySelectorAll("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr").length === 120);
-  const pages = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "sku").map((c) => [c.args.p_offset, c.args.p_limit, c.args.p_sort]);
+  const pages = (await calls(page, "ei_sales_territory")).filter((c) => c.args.p_group === "sku" && !c.args.p_export && c.args.p_limit === 50).map((c) => [c.args.p_offset, c.args.p_limit, c.args.p_sort]);
   assert.deepEqual(pages, [[0, 50, "value_desc"], [50, 50, "value_desc"], [100, 50, "value_desc"]], "each chunk continues with the same group, limit and sort");
   await setHandler(page, "ei_sales_territory", () => ({ data: { anchor: "2026-11-25", group: "region", total: 1, has_more: false, export_scope: "CURRENT_PAGE", rows: [{ key: "1", label: "Returns heavy", current: { sales_value: -2500.5, absolute_sales_value: 9000, billed_packages: -4 }, preceding: { sales_value: 100 }, year_ago: null, contribution_pct: -1.5, preceding_delta: -2600.5, year_ago_delta: null, preceding_growth_pct: -2600.5, year_ago_growth_pct: null, asp_actual_package: null, asp_billed_package: null }], periods: [{ key: "CURRENT", from: "2026-11-01", to: "2026-11-25" }] }, error: null }));
-  await page.selectOption("#salesTerrGroup", "region");
+  await pickLevel(page, "region");
   await page.waitForFunction(() => /Returns heavy/.test(document.querySelector("#salesTerrResults")?.textContent || ""));
   const r = await page.$$eval("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr td", (c) => c.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
-  assert.match(r[1], /-₹2,500\.50/); assert.equal(r[2], "-1.5%"); assert.match(r[3], /-2,600\.5%.*Change -₹2,600\.50/); assert.match(r[4], /No observations/);
-  assert.match(r[6], /Not available/, "a missing ASP is not zero"); assert.match(r[7], /Not recorded/, "missing customer counts are not zero");
+  assert.match(r[1], /-₹2,500\.50/); assert.match(r[2], /^-1\.5%$/);
+  assert.equal(r[3], "Not comparable", "no year-ago observation: the change is not comparable, never zero"); assert.equal(r[4], "Not comparable");
+  assert.match(r[5], /Not recorded/, "missing customer counts are not zero"); assert.equal(r[6], "-4", "returns keep their sign"); assert.match(r[7], /Not available/, "a missing ASP is not zero");
+  await page.selectOption("#salesTerrCmp", "preceding");
+  const q = await page.$$eval("#salesTerrResults table[aria-label=\"Territory ranking\"] tbody tr td", (c) => c.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
+  assert.match(q[3], /-2,600\.5%/); assert.match(q[3], /-₹2,600\.50/); assert.equal(q[4], "Declining");
 });
 
 for (const width of [320, 390, 768, 1440]) {
@@ -218,3 +228,6 @@ test("Finance ageing basis: label and tooltip for Debtors and Creditors, in the 
   assert.match(csv.split(/\r?\n/)[0], /Ageing basis: Bill date \(original bill date, not payment due date\)/);
   assert.match(csv.split(/\r?\n/)[1], /^Group,Party,Bill date,Bill reference,Age \(days\),Bucket index,Tally signed/);
 });
+
+// Territory navigator: one button opens a grouped menu of every level.
+async function pickLevel(page, level) { await page.click("#terrNavBtn"); await page.click(`#terrMenu [data-terr-level="${level}"]`); }

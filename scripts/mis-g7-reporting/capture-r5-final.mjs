@@ -1,7 +1,7 @@
 // R5 final evidence: representative lenses against the in-page Supabase mock (SYNTHETIC fixtures; not production, not owner evidence).
 // Usage: node scripts/mis-g7-reporting/capture-r5-final.mjs <outDir>. Not a test (never runs in CI).
 import fs from "node:fs";
-import { launchBrowser, openDashboard, startServer, setHandler, salesView } from "../mis-c1/mis-harness.mjs";
+import { launchBrowser, openDashboard, startServer, setHandler, salesView, histView, histGroup } from "../mis-c1/mis-harness.mjs";
 const out = process.argv[2]; if (!out) throw new Error("usage: capture-r5-final.mjs <outDir>");
 fs.mkdirSync(out, { recursive: true });
 const chromium = launchBrowser(); const srv = await startServer(); const browser = await chromium.launch();
@@ -12,7 +12,7 @@ const shots = [
   ["overview", "overview", [390, 1280, 320, 520]], ["finance", "finance", [390, 1280]], ["inventory", "inventory", [390, 320, 520]], ["finished-goods", "finished-goods", [390]],
   ["production", "production", [390, 1280]], ["alerts", "alerts", [390, 1280]], ["sales-overview", "sales", [390, 1280]],
   ["sales-mtd", "sales", [390], view("mtd", ".sales-table td")],
-  ["sales-history", "sales", [390, 1280, 320], async (page) => { await months(page); await view("history", "#salesHistResults .ei-table")(page); await page.selectOption("#salesHistDim", "product"); await page.selectOption("#salesHistDim", "month"); await page.waitForSelector("#salesHistResults .ei-cols"); }],
+  ["sales-history", "sales", [390, 1280, 320], async (page) => { await months(page); await view("history", "#salesHistResults .ei-table")(page); await histGroup(page, "product"); await histGroup(page, "month"); await page.waitForSelector("#salesHistResults .ei-cols"); }],
   ["sales-exceptions", "sales", [390], view("exceptions", "#salesExcResults .ei-table")], ["sales-facility", "sales", [390, 1280], view("facility", "#salesFac .ei-bars")], ["sales-coverage", "sales", [390], view("coverage", "#salesCov .ei-table")],
 ];
 for (const [name, lens, widths, prep] of shots) for (const w of widths) {

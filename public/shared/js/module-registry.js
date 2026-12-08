@@ -7,8 +7,6 @@ const MODULE_KEY_ALIASES = Object.freeze({
   etl_monitor: "operations-monitor",
   "etl-control": "operations-control",
   etl_control: "operations-control",
-  "sales-viewer": "sales-data-viewer",
-  sales_viewer: "sales-data-viewer",
   "view-log": "view-logs",
   view_log: "view-logs",
 });

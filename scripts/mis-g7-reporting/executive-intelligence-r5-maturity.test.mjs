@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { mergeRows, listIsDone, exportLoadedScopeLine, recordCardModel, inlineBarPct } from "../../public/shared/js/executive-intelligence-model.js";
-import { launchBrowser, openDashboard, startServer, calls, setHandler, salesView } from "../mis-c1/mis-harness.mjs";
+import { launchBrowser, openDashboard, startServer, calls, setHandler, salesView, histView, histGroup } from "../mis-c1/mis-harness.mjs";
 
 const read = (p) => fs.readFileSync(new URL(`../../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -37,7 +37,7 @@ test("static: no paginator remnants, one pagination-free list path, cache keys a
   const html = read("public/shared/executive-mis-dashboard.html"), js = read("public/shared/js/executive-mis-dashboard.js");
   assert.doesNotMatch(js, /Previous page|Next page|data-sales-page|goListPage|listPaginationHtml|renderListPagination|pagerHtml|PrevPage|NextPage|Showing \$\{(?!formatIntegerIN\(cs\.series\.length\))/); // the History comparison-chart note ("Showing n of m loaded groups") is not a list pager
   assert.doesNotMatch(js, /Page \$\{formatIntegerIN\(page\)\}/);
-  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-shell-3/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=11/);
+  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-stock-2/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=20/);
   const css = html.slice(html.indexOf("EI-R5 maturity"));
   assert.ok(css.length > 2500); assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
 });
@@ -96,21 +96,21 @@ test("infinite scroll: reset on filter/search ignores a slow stale chunk; failed
 
 test("infinite scroll (Sales History/Exceptions): append, accurate loaded-rows export scope, rapid sort/filter reset, lens switch stops loading", { skip: SK }, async () => {
   const { page, context } = await open({ width: 1280, lens: "sales" }); await page.waitForSelector("#salesSumDash .sd-sum");
-  await salesView(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
+  await salesView(page, "exceptions"); await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults .ei-table, #salesExcResults .ei-rc");
   assert.equal(await page.$$eval("[data-sales-page], .ei-pager", (e) => e.length), 0);
   await salesView(page, "history"); await page.waitForSelector("#salesHistResults .ei-table, #salesHistResults .ei-rc");
-  await page.selectOption("#salesHistDim", "product"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
+  await histGroup(page, "product"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
   assert.match(await page.getAttribute("[data-sales-export=hist]", "aria-label"), /Export all matching rows as CSV/);
   const [dl0] = await Promise.all([page.waitForEvent("download"), page.click("[data-sales-export=hist]")]);
   assert.match(fs.readFileSync(await dl0.path(), "utf8"), /COMPLETE FILTERED EXPORT: 60 rows of 60 matching/); assert.match(await page.textContent("#salesExportStatus"), /Exported all 60 rows that match the current scope/);
-  assert.deepEqual(await page.evaluate(() => { const b = document.getElementById("salesView"); return [getComputedStyle(b).overflowY, document.querySelector("#salesHistResults .ei-table-wrap").scrollHeight <= document.querySelector("#salesHistResults .ei-table-wrap").clientHeight + 2]; }), ["auto", true], "the view body is the one scroller; the table does not scroll on its own");
-  await scrollEnd(page, "#salesView"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
+  assert.deepEqual(await page.evaluate(() => { const b = document.getElementById("salesView"); const w = document.querySelector("#salesHistResults .ei-table-wrap"); return [getComputedStyle(b).overflowY, getComputedStyle(w).overflowY]; }), ["hidden", "auto"], "History: the table itself is the one scroller and its header stays visible");
+  await scrollEnd(page, "#salesHistResults .ei-table-wrap"); await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 60);
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click("[data-sales-export=hist]")]);
   assert.match(await page.textContent("#salesExportStatus"), /Exported all 60 rows that match the current scope/);
   const csv = fs.readFileSync(await dl.path(), "utf8"); assert.match(csv, /COMPLETE FILTERED EXPORT: 60 rows of 60 matching/); assert.equal((csv.match(/\n/g) || []).length >= 61, true);
   assert.deepEqual((await calls(page, "ei_sales_history")).filter((c) => c.args.p_group === "product" && !c.args.p_export).map((c) => c.args.p_offset), [0, 50], "one chunk per scroll, no re-fetch on re-render");
   // rapid reset: sort changes advance the token; rows come from the latest sort only
-  await page.selectOption("#salesHistDim", "month");
+  await histGroup(page, "month");
   await context.close();
 });
 
@@ -118,7 +118,7 @@ test("record cards (phone): compact cards replace tables for every record list; 
   const LENS = [["inventory", ".inventory-table-wrap", null, "Item 1"], ["finished-goods", ".fg-table-wrap", null, "SKU 1"], ["sales", "#prdReg", "products", "Item 1"], ["sales", "#salesExcResults", "exceptions", "Alpha"], ["alerts", ".ei-alerts", null, "FG transfer groups"]];
   for (const [lens, wrap, view, title] of LENS) for (const w of [320, 390, 520]) {
     const { page, context } = await open({ width: w, height: 800, lens });
-    await page.waitForSelector(".ei-lens, .inventory-table, .fg-table"); if (view) await salesView(page, view);
+    await page.waitForSelector(".ei-lens, .inventory-table, .fg-table"); if (view) await salesView(page, view); if (view === "exceptions") await page.click('[data-exc-cat="register"]');
     await page.waitForSelector(`${wrap} .ei-rc`);
     assert.equal(await page.$$eval(`${wrap} table:not(.ei-grid)`, (t) => t.length), 0, `${lens}/${view}@${w}: the table is replaced, not duplicated`);
     const h = await page.$$eval(`${wrap} .ei-rc-btn`, (b) => b.map((x) => x.getBoundingClientRect().height)); assert.ok(Math.max(...h) <= 130, `${lens}/${view}@${w}: compact card height ${Math.max(...h)}`);
@@ -145,7 +145,7 @@ test("record cards: Finance cards open the existing bill drilldown; desktop tabl
   assert.equal(await d.page.$$eval(".ei-rc", (e) => e.length), 0); assert.equal(await d.page.$eval(".inventory-table", (t) => getComputedStyle(t).display), "table"); await d.context.close();
   const g = await open({ width: 390, height: 800, lens: "sales" }); await g.page.waitForSelector("#salesSumDash .sd-sum");
   await salesView(g.page, "history"); await g.page.waitForSelector("#salesHistResults .ei-rc");
-  await g.page.selectOption("#salesHistDim", "product"); await g.page.selectOption("#salesHistLayout", "grid"); await g.page.waitForSelector(".ei-grid");
+  await histGroup(g.page, "product"); await histView(g.page, "grid"); await g.page.waitForSelector(".ei-grid");
   assert.equal(await g.page.$$eval(".ei-grid", (t) => t.length), 1); assert.ok((await overflow(g.page)) <= 0); await g.context.close();
 });
 

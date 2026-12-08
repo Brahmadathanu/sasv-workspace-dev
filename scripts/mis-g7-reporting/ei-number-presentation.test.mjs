@@ -7,7 +7,7 @@ import {
 } from "../../public/shared/js/executive-intelligence-model.js";
 
 const root = new URL("../../", import.meta.url);
-const read = (p) => fs.readFileSync(new URL(p, root), "utf8");
+const read = (p) => fs.readFileSync(new URL(p, root), "utf8").replace(/\r\n/g, "\n");
 const js = read("public/shared/js/executive-mis-dashboard.js");
 const html = read("public/shared/executive-mis-dashboard.html");
 
@@ -86,7 +86,10 @@ test("CSV output carries raw values only: no presentation markup, no currency sy
 
 test("monetary measures in the Sales tables are currency; Absolute sales value is no longer a bare number", () => {
   assert.match(js, /label: "Absolute sales value", num: true, opt: true, text: \(r\) => \{ const c = prdCur\(r\); return c \? signedMoney\(c\.absolute_sales_value/);
-  assert.match(js, /signedMoney\(c\?\.absolute_sales_value\)/, "Territory");
+  const territory = js.slice(js.indexOf("function terrRegCols()"), js.indexOf("function terrViewRows("));
+  assert.match(territory, /label: "Absolute sales value", num: true, opt: true, text: \(r\) => \{ const c = prdCur\(r\); return c \? signedMoney\(c\.absolute_sales_value, "Not recorded"\)/, "Territory register uses currency");
+  const territoryDetail = js.slice(js.indexOf("function terrOpenRow("), js.indexOf("function terrMenu("));
+  assert.match(territoryDetail, /li\("Absolute sales value", signedMoney\(c\.absolute_sales_value, "Not recorded"\)\)/, "Territory detail uses currency");
   assert.doesNotMatch(js, /qty\(c\?*\.?absolute_sales_value/);
   assert.doesNotMatch(js, /curNum\("absolute_sales_value"/);
   assert.match(js, /money\(r\.asp_billed_package/);
@@ -111,7 +114,7 @@ test("presentation CSS: token-sized fraction, tabular non-wrapping figures, alig
 });
 
 test("column semantics come from the header, never from the data: numeric measures right, descriptors and identifiers left, dates and status centre", () => {
-  const num = ["Sales value", "Absolute sales value", "Average value per package", "Billed packages", "Actual packages", "Mapped purchasing customers", "Observed days", "Contribution", "Growth", "Change", "Last year", "Previous period", "Running total", "Net billed", "Sales rows", "Return rows", "Rows missing a measure", "Quantity", "Average rate", "Stock value", "Stock", "Forecast", "MOS", "Outstanding", "Signed Balance", "Bills", "Findings", "vs preceding", "vs year ago", "Source-reported amount", "ASP per billed package", "Net actual packages", "Customer entries", "Mapped customers", "Preceding value", "Year-ago value", "Purchasing customers"];
+  const num = ["Sales value", "Absolute sales value", "Average value per package", "Billed packages", "Actual packages", "Mapped purchasing customers", "Observed days", "Share of sales", "Growth", "Change", "Last year", "Previous period", "Cumulative share", "Net billed", "Sales rows", "Return rows", "Rows missing a measure", "Quantity", "Average rate", "Stock value", "Stock", "Forecast", "MOS", "Outstanding", "Signed Balance", "Bills", "Findings", "vs preceding", "vs year ago", "Source-reported amount", "ASP per billed package", "Net actual packages", "Customer entries", "Mapped customers", "Preceding value", "Year-ago value", "Purchasing customers"];
   const text = ["SKU", "Pack", "Code", "Item", "Product", "Party", "Group", "Category", "Classification", "Source", "Scope", "Partition", "Coverage", "Eligibility now", "Activity this month", "Check", "Assigned region", "Selling godown"];
   const ctr = ["Status", "State", "Severity", "Month", "Evidence date"];
   for (const h of num) assert.equal(columnSemantic(h), "num", h);

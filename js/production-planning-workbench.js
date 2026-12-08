@@ -998,18 +998,18 @@ async function loadForecastHierarchyData(page = 0) {
       try {
         if (regionIds.length) {
           const { data: regData, error: regErr } = await supabase
-            .from("v_sdv_dim_godown_region")
-            .select("region_id,region_code")
-            .in("region_id", regionIds);
+            .from("regions")
+            .select("region_id:id,region_code:code")
+            .in("id", regionIds);
           if (regErr) console.warn("region lookup error", regErr);
           if (regData)
             regData.forEach((r) => (regionMap[r.region_id] = r.region_code));
         }
         if (godownIds.length) {
           const { data: godData, error: godErr } = await supabase
-            .from("v_sdv_dim_godown_region")
-            .select("godown_id,godown_code")
-            .in("godown_id", godownIds);
+            .from("godowns")
+            .select("godown_id:id,godown_code:code")
+            .in("id", godownIds);
           if (godErr) console.warn("godown lookup error", godErr);
           if (godData)
             godData.forEach((g) => (godownMap[g.godown_id] = g.godown_code));
@@ -1078,9 +1078,9 @@ async function loadForecastHierarchyData(page = 0) {
       try {
         if (regionIds.length) {
           const { data: regData, error: regErr } = await supabase
-            .from("v_sdv_dim_godown_region")
-            .select("region_id,region_code")
-            .in("region_id", regionIds);
+            .from("regions")
+            .select("region_id:id,region_code:code")
+            .in("id", regionIds);
           if (regErr) console.warn("region lookup error", regErr);
           if (regData)
             regData.forEach((r) => (regionMap[r.region_id] = r.region_code));

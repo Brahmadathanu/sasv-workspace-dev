@@ -44,13 +44,18 @@ test("Summary: one headline card, three panels in a row, Movers and Review; no f
   assert.equal(await page.$$eval("#salesSumDash .sd-hero .sd-pill", (e) => e.length), 2);
   const labels = await page.$$eval("#salesSumDash .sd-sum .sd-stat .sd-stat-l span", (e) => e.map((x) => x.textContent));
   assert.deepEqual(labels, ["Purchasing customers", "Top product", "Best growth, top 6"], "the growth card names its scope: it is not a whole-business ranking");
-  assert.deepEqual(await page.$$eval("#salesSumDash .sd-panel-title", (e) => e.map((x) => x.textContent)), ["Monthly sales", "Product performance", "Territory performance", "Movers vs last year", "Review"]);
+  assert.deepEqual(await page.$$eval("#salesSumDash .sd-panel-title", (e) => e.map((x) => x.textContent)), ["Matched-period comparison", "Product performance", "Territory performance", "Movers vs last year", "Review"]);
   assert.equal(await page.$("#salesFilterToggle"), null, "the filter funnel is not on Summary");
   assert.equal(await page.$$eval("#salesScope #salesAnchor", (e) => e.length), 1, "the As of chip is the date picker");
   assert.equal(await page.getAttribute("#salesAnchor", "max"), "2026-11-24");
   assert.equal(await page.$("#salesSumDash .ei-state.error"), null, "no technical warning in the body");
-  assert.ok(await page.$("#salesSumDash .sd-panel [data-lc] .lc-svg path.lc-seg, #salesSumDash .sd-panel .lc-svg path.lc-seg"), "the Summary trend is the smooth line");
-  assert.ok(await page.$("#salesSumDash .lc-area"), "with soft shading");
+  assert.equal(await page.$("#salesSumDash .lc-svg"), null, "the 12-month line lives on Overview; History owns the month-by-month columns");
+  const cmp = await page.$$eval("#salesSumDash .sdc-row", (rows) => rows.map((r) => ({ label: r.querySelector(".sdc-l").textContent, dates: r.querySelector(".sdc-d").textContent, value: r.querySelector(".sdc-v").textContent, bar: !!r.querySelector(".sdc-bar i"), change: r.querySelector(".sdc-c").textContent.replace(/\s+/g, " ") })));
+  assert.deepEqual(cmp.map((r) => r.label), ["This month", "Same days last month", "Same days last year"]);
+  assert.ok(cmp.every((r) => /\d{2} \w{3} \d{4} to \d{2} \w{3} \d{4}/.test(r.dates)), "each period states its exact dates");
+  assert.deepEqual(cmp.map((r) => r.bar), [true, true, false], "a bar only for a recorded value");
+  assert.match(cmp[1].change, /14\.61%.*₹/, "server percentage with the absolute change"); assert.match(cmp[2].value, /No recorded sales/); assert.match(cmp[2].change, /No recorded sales/, "an unrecorded period has no change and is never zero");
+  assert.ok(await page.$("#salesSumDash .sdc-list ~ .sd-cap a[href='#sales/history']"), "links to History for the month-by-month view");
   assert.equal(await page.$$eval("#salesSumDash .sd-panel[aria-label='Product performance'] .sd-ribbon", (e) => e.length), 1);
   const names = await page.$$eval("#salesSumDash .sd-panel[aria-label='Product performance'] .sd-rk-n", (e) => e.map((x) => x.textContent));
   assert.ok(names.length >= 1 && names.length <= 7);
@@ -61,9 +66,9 @@ test("Summary requests: light, sequential, existing contracts only, no export, n
   const { page, context } = await open({ width: 1440 });
   await settled(page);
   const names = (await calls(page)).map((c) => c.name).filter((n) => /^ei_sales_/.test(n));
-  assert.deepEqual(names, ["ei_sales_dimensions", "ei_sales_comparison", "ei_sales_territory", "ei_sales_territory", "ei_sales_territory", "ei_sales_history", "ei_sales_exceptions", "ei_sales_exceptions"]);
+  assert.deepEqual(names, ["ei_sales_dimensions", "ei_sales_comparison", "ei_sales_territory", "ei_sales_territory", "ei_sales_territory", "ei_sales_exceptions", "ei_sales_exceptions"], "Summary no longer requests the 12-month history");
   assert.deepEqual((await terr(page)).map((a) => [a.p_group, a.p_period, a.p_limit, a.p_export, JSON.stringify(a.p_filters), a.p_sort]), [["product", "mtd", 7, false, "{}", "value_desc"], ["selling_region", "mtd", 7, false, "{}", "value_desc"], ["all", "mtd", 1, false, "{}", "value_desc"]]);
-  assert.deepEqual((await calls(page, "ei_sales_history"))[0].args, { p_months: 12, p_group: "month", p_sort: "key", p_limit: 50, p_offset: 0 });
+  assert.equal((await calls(page, "ei_sales_history")).length, 0, "the matched-period comparison reads the comparison contract; no history request");
   assert.deepEqual((await calls(page, "ei_sales_comparison"))[0].args, { p_anchor: null, p_region: null, p_godown: null, p_product: null, p_sku: null, p_active_only: false, p_category: null, p_subcategory: null, p_group_id: null, p_subgroup: null });
   assert.deepEqual((await calls(page, "ei_sales_exceptions")).map((c) => c.args.p_limit), [1, 1]);
   assert.equal((await calls(page, "ei_sales_window_totals")).length, 0, "the trailing-window totals are not requested by Summary");
@@ -86,7 +91,7 @@ test("Territory grouping: Sales location and Customer classification headings, c
   await page.selectOption("#salesSumPDim", "category");
   await page.waitForFunction((k) => window.__mis.calls.filter((c) => c.name === "ei_sales_territory").length === k + 2, n);
   assert.equal((await terr(page)).at(-1).p_group, "category");
-  assert.equal((await calls(page, "ei_sales_history")).length, 1, "a grouping change refetches only its own panel");
+  assert.equal((await calls(page, "ei_sales_comparison")).length, 1, "a grouping change refetches only its own panel");
   await context.close();
 });
 

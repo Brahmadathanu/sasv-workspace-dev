@@ -23,7 +23,7 @@ check("R8 pwa: electron-root legacy route is NOT rewritten (would 404 on PWA)", 
 check("R9 absolute http / hash passthrough", N("https://e.invalid/a", "pwa") === "https://e.invalid/a" && N("#", "electron") === "#");
 
 // ---- keys & permission gate ----
-check("K1 key aliases", ["hub_admin", "etl-monitor", "etl_control", "sales_viewer", "view_log"].map(R.normalizeModuleKey).join() === "admin-console,operations-monitor,operations-control,sales-data-viewer,view-logs");
+check("K1 key aliases", ["hub_admin", "etl-monitor", "etl_control", "view_log"].map(R.normalizeModuleKey).join() === "admin-console,operations-monitor,operations-control,view-logs");
 const pm = R.buildPermissionMap([{ target: "module:a", can_view: true, can_edit: false }, { target: "role:a", can_view: false, can_edit: true }, { target: "module:b", can_view: true }, null, {}]);
 check("K2 permission map ORs duplicate targets (module:/role: share a key)", pm.a.can_view && pm.a.can_edit);
 const lvl = (mode, p) => R.getModuleAccessLevel({ moduleKey: "m", minNavMode: mode }, { m: p });

@@ -9,7 +9,7 @@ import {
   HISTORY_GROUPS, HISTORY_DIMENSIONS, TERRITORY_DIMENSIONS, HISTORY_LAYOUTS, layoutsFor, normalizeLayout, historyGroupArg,
   niceScale, formatAxisINR, lineChartModel, monthlyTrend, csvCell,
 } from "../../public/shared/js/executive-intelligence-model.js";
-import { launchBrowser, openDashboard, startServer, calls } from "../mis-c1/mis-harness.mjs";
+import { launchBrowser, openDashboard, startServer, calls, histView, histGroup } from "../mis-c1/mis-harness.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8").replace(/\r\n/g, "\n");
@@ -166,7 +166,7 @@ test("contract signatures: every sales request sends only parameters of the inst
   const { page } = await open();
   await page.waitForSelector("#salesSumDash .sd-sum");
   for (const v of ["history", "territory", "exceptions", "health"]) { await go(page, v); await page.waitForTimeout(250); }
-  await page.click('[data-sx-sec="facility"]'); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_facility_sales_scope"));
+  await page.click('[data-hl-view="facility"]'); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_facility_sales_scope"));
   await go(page, "products"); await page.waitForSelector("#prdReg tbody tr"); await page.click("#prdWbBtn"); await page.waitForSelector("#prdWbBody .ei-metric"); await page.click("#eiRecOverlay [data-rec-close]"); await page.click("#salesExportBtn"); await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_sales_territory" && c.args.p_export === true && c.args.p_group === "product"));
   const all = await calls(page);
   for (const [name, ps] of Object.entries(expected)) {
@@ -238,7 +238,7 @@ test("routes: legacy and deep links land on the right view, and unknown ones fal
     await page.reload(); await page.waitForSelector("#salesTabs", { state: "attached" });
     await page.waitForFunction((v) => document.querySelector(`#salesTab-${v}`)?.getAttribute("aria-selected") === "true", view);
     assert.equal(await page.evaluate(() => location.hash), `#sales/${view}`, `${hash} is rewritten to the canonical route`);
-    if (fac) { await page.waitForSelector("#salesFac .ei-table"); assert.equal(await page.getAttribute('[data-sx-sec="facility"]', "aria-expanded"), "true", "legacy facility route opens its section"); }
+    if (fac) { await page.waitForSelector("#salesFac .ei-table"); assert.equal(await page.getAttribute('[data-hl-view="facility"]', "aria-selected"), "true", "legacy facility route opens its view"); }
   }
 });
 test("state: view, filters, search and sort survive switching views and lenses", { skip: SK }, async () => {
@@ -275,6 +275,7 @@ test("scope disclosure: Products honours the contract's filters; a filter no vie
   assert.match(await page.textContent("#salesNotice"), /Region.*not applied here/);
   await go(page, "exceptions");
   assert.doesNotMatch(await page.textContent("#salesNotice"), /Region/, "Exceptions honours region");
+  await page.click('[data-exc-cat="register"]');
   await page.click("#salesFilterToggle");
   assert.equal(await page.$("#salesActive"), null, "Active SKUs only is not offered where the contract cannot honour it");
   assert.ok(await page.$("#salesExcElig") && await page.$("#salesExcAct"), "eligibility and activity filters are offered");
@@ -300,8 +301,8 @@ test("Products: Company totals keep every measure, the register keeps every colu
   const pos = (await page.textContent("#prdWbBody")).replace(/\s+/g, " ");
   for (const k of ["Latest sales day", "Month to date", "Actual units", "Billed units", "Average per sales day", "Products sold", "SKUs sold"]) assert.match(pos, new RegExp(k, "i"), k);
   await page.click("#eiRecOverlay [data-rec-close]");
-  assert.deepEqual(await page.$$eval("#prdReg thead th", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Contribution", "Billed packages", "Average value per package", "Actual packages", "Mapped purchasing customers", "Absolute sales value", "Observed days"], "every Sales-mode measure is still in the table");
-  assert.deepEqual(await page.$$eval("#prdReg thead th:not(.ei-opt)", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Contribution", "Billed packages", "Average value per package"]);
+  assert.deepEqual(await page.$$eval("#prdReg thead th", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Share of sales", "Billed packages", "Average value per package", "Actual packages", "Mapped purchasing customers", "Absolute sales value", "Observed days"], "every Sales-mode measure is still in the table");
+  assert.deepEqual(await page.$$eval("#prdReg thead th:not(.ei-opt)", (h) => h.map((x) => x.textContent.trim()).filter(Boolean)), ["Product", "Sales value", "Share of sales", "Billed packages", "Average value per package"]);
   assert.ok(await page.$$eval("#prdReg thead th.ei-opt", (h) => h.every((x) => getComputedStyle(x).display !== "none")), "at 1440 the register is wide enough to show every measure itself (no Details button)");
   assert.equal(await page.$("#prdReg [data-sx-rowdet]"), null, "no per-row Details button");
   await page.click("#prdReg tbody tr:first-child");
@@ -314,29 +315,55 @@ test("Products: Company totals keep every measure, the register keeps every colu
   assert.ok(await page.$("#salesExportBtn"), "export beside search");
 });
 
-test("History: line chart is clipped, pixel-sized, labelled, has no area fill and states gaps and the partial month", { skip: SK }, async () => {
+test("History: All sales is a monthly ledger (no repeated chart): every month a row with status, magnitude bar and valid change; rows open a dialog", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
   await ready(page); await setMonths(page, [9.1e6, 10.2e6, 9.8e6, 11.4e6, 12.9e6, null, 13.7e6, 12.1e6, 11.8e6, 13.3e6, 13.26e6, 11.3e6]);
-  await go(page, "history"); await page.waitForSelector(".lc-svg");
-  const m = await page.evaluate(() => {
-    const plot = document.querySelector(".ei-lc-plot"), svg = plot.querySelector("svg"), pr = plot.getBoundingClientRect(), sr = svg.getBoundingClientRect();
-    const inside = [...svg.querySelectorAll("circle,text,line")].every((e) => { const r = e.getBoundingClientRect(); return r.left >= sr.left - 0.5 && r.right <= sr.right + 0.5 && r.top >= sr.top - 0.5 && r.bottom <= sr.bottom + 0.5; });
-    return {
-      attrW: Number(svg.getAttribute("width")), plotW: Math.round(pr.width), vb: svg.getAttribute("viewBox"), inside, ticks: [...svg.querySelectorAll(".lc-tick")].map((t) => t.textContent),
-      fontPx: parseFloat(getComputedStyle(svg.querySelector(".lc-tick")).fontSize), area: svg.querySelectorAll("path, .ei-line-area, linearGradient").length,
-      gaps: svg.querySelectorAll(".lc-gap").length, partial: svg.querySelectorAll(".lc-pt-part").length, pts: svg.querySelectorAll(".lc-pt").length, overflowFig: document.querySelector(".ei-lc").scrollWidth <= document.querySelector(".ei-lc").clientWidth,
-      legend: document.querySelector(".ei-lc-legend").textContent, axis: document.querySelector(".ei-lc-axis").textContent, stats: [...document.querySelectorAll(".ei-lc-stats li")].map((x) => x.textContent.replace(/\s+/g, " ")), values: document.querySelectorAll(".ei-trend-values li").length,
-      docOverflow: document.documentElement.scrollWidth > innerWidth,
-    };
-  });
-  assert.equal(m.attrW, m.plotW); assert.equal(m.vb, `0 0 ${m.plotW} ${m.vb.split(" ")[3]}`, "the viewBox is the pixel size: nothing scales");
-  assert.equal(m.inside, true); assert.equal(m.fontPx, 12, "stable typography: 12px, the module minimum, at every width"); assert.equal(m.area, 0, "no area fill"); assert.ok(m.ticks.length >= 3 && m.ticks.every((t) => /^₹/.test(t)), "labelled monetary axis");
-  assert.equal(m.gaps, 1, "the unavailable month is a marked gap, never zero"); assert.equal(m.partial, 1, "the anchor month is a hollow partial point"); assert.equal(m.pts, 11, "ten complete months plus the partial month");
-  assert.match(m.legend, /Partial month/); assert.match(m.legend, /never zero/); assert.match(m.axis, /1 month\(s\) without a value/); assert.match(m.axis, /The value axis starts at ₹/, "non-zero baseline is disclosed");
-  assert.equal(m.values, 12, "text equivalent lists every month"); assert.ok(m.stats.some((s) => /Peak/.test(s)) && m.stats.some((s) => /Lowest/.test(s)) && m.stats.some((s) => /Latest/.test(s)));
-  assert.equal(m.overflowFig, true); assert.equal(m.docOverflow, false);
+  await go(page, "history"); await page.waitForSelector(".hx-ledger tbody tr");
+  const m = await page.evaluate(() => ({
+    rows: document.querySelectorAll(".hx-ledger tbody tr").length, bars: document.querySelectorAll(".hx-ledger .hx-bar i").length, partial: document.querySelectorAll(".hx-ledger .hx-bar i.part").length,
+    hi: document.querySelectorAll(".hx-ledger .hx-tag-hi").length, gaps: document.querySelectorAll(".hx-ledger .hx-tag-gap").length, svg: document.querySelectorAll("#salesHistResults .lc-svg, #salesHistResults .ei-chart").length,
+    btns: document.querySelectorAll(".hx-ledger tbody button").length, kpis: document.querySelectorAll(".hx-kpis .hx-st").length, docOverflow: document.documentElement.scrollWidth > innerWidth,
+    first: document.querySelector(".hx-ledger tbody tr").textContent.replace(/ +/g, " "), tabs: [...document.querySelectorAll(".hx-tabs [role=tab]")].map((t) => t.textContent), on: document.querySelector(".hx-tabs .active")?.textContent,
+  }));
+  assert.equal(m.rows, 12, "every calendar month is a row"); assert.equal(m.bars, 11, "a magnitude bar for each valued month (ten complete, one partial)"); assert.equal(m.partial, 1, "the partial month's bar is hollow");
+  assert.equal(m.hi, 1, "the highest complete month is tagged"); assert.equal(m.gaps, 1, "the unavailable month is tagged, never zero"); assert.equal(m.svg, 0, "no chart repeats the Overview trend on All sales"); assert.equal(m.btns, 0, "no per-row action buttons");
+  assert.equal(m.kpis, 4); assert.equal(m.docOverflow, false); assert.deepEqual(m.tabs, ["Monthly", "Ranking", "Month list", "Heat map"]); assert.equal(m.on, "Monthly"); assert.match(m.first, /Partial|To 24 Nov/);
+  await page.click(".hx-ledger tbody tr:nth-child(2)"); await page.waitForSelector("#eiRecOverlay:not([hidden])");
+  assert.ok((await page.textContent("#eiRecBody")).includes("Sales value")); await page.keyboard.press("Escape");
 });
-test("History: chart never overflows at 320-1440 and handles negatives, a single observation, huge values and constant series", { skip: SK }, async () => {
+test("History: the monthly ledger compares only adjacent complete months with a positive base", { skip: SK }, async () => {
+  const { page } = await open({ width: 1440 });
+  await ready(page); await setMonths(page, [10e6, 12e6, 9e6, 9e6, null, 8e6, 10e6, 5e6, 6e6, 7e6, 8e6, 4e6]);
+  await go(page, "history"); await page.waitForSelector(".hx-ledger tbody tr");
+  const m = await page.evaluate(() => ({ up: document.querySelectorAll(".hx-div i.up").length, dn: document.querySelectorAll(".hx-div i.dn").length, text: document.querySelector(".hx-ledger tbody").textContent.replace(/ +/g, " ") }));
+  assert.equal(m.up, 5); assert.equal(m.dn, 2); assert.match(m.text, /Earlier month unavailable/, "the month after a gap has no change"); assert.match(m.text, /Partial month, not compared/); assert.match(m.text, /First month shown/);
+});
+test("History: grouped grid is a heatmap that keeps figures visible and separates zero, missing, not returned and partial cells", { skip: SK }, async () => {
+  const { page } = await open({ width: 1440 });
+  await ready(page); await go(page, "history"); await page.waitForSelector(".hx-tabs");
+  await histGroup(page, "product");
+  await histView(page, "grid"); await page.waitForSelector(".hx-heat");
+  const m = await page.evaluate(() => ({
+    cells: document.querySelectorAll(".hx-heat tbody td.num").length, shaded: [...document.querySelectorAll(".hx-heat tbody td.num")].filter((c) => /color-mix/.test(c.getAttribute("style") || "")).length,
+    allText: [...document.querySelectorAll(".hx-heat tbody td.num")].every((c) => c.textContent.trim().length > 0), miss: document.querySelectorAll(".hx-heat td.hx-miss").length,
+    toolbar: !!document.querySelector(".hx-heat-bar .hx-seg") && !!document.querySelector(".hx-heat-bar .hx-scale .hx-ramp") && !!document.querySelector(".hx-heat-bar [data-hx-info]"), oldNote: !!document.querySelector(".hx .hx-note"), oldLegend: !!document.querySelector(".hx > .hx-legend"),
+    firstColSticky: getComputedStyle(document.querySelector(".hx-heat tbody th.hx-name")).position, headSticky: getComputedStyle(document.querySelector(".hx-heat thead th:nth-child(2)")).position, wrapOverflow: getComputedStyle(document.querySelector("[data-hx-scroll]")).overflowX, nameTitle: document.querySelector(".hx-heat tbody th.hx-name").getAttribute("title"), docOverflow: document.documentElement.scrollWidth > innerWidth,
+  }));
+  assert.ok(m.cells > 0 && m.shaded > 0 && m.allText, "shaded cells still show their figure");
+  assert.ok(m.miss >= 1, "a row with an unavailable measure is hatched, not zero");
+  assert.ok(m.toolbar, "one compact toolbar: measure selector, colour ramp and information button"); assert.equal(m.oldNote, false, "no explanatory paragraph above the matrix"); assert.equal(m.oldLegend, false);
+  assert.equal(m.firstColSticky, "sticky"); assert.equal(m.headSticky, "sticky"); assert.match(m.wrapOverflow, /auto|scroll/); assert.ok(m.nameTitle, "the full name is available on the frozen cell"); assert.equal(m.docOverflow, false);
+  await page.click("[data-hx-info]"); await page.waitForSelector("#eiRecOverlay:not([hidden]) .hx-legend");
+  const info = (await page.textContent("#eiRecHost")).replace(/\s+/g, " ");
+  assert.match(info, /Actual zero/); assert.match(info, /not returned/); assert.match(info, /Measure missing/); assert.match(info, /loaded on this page, not a ranking/); assert.match(info, /Shade deepens from 0 to/);
+  await page.keyboard.press("Escape"); await page.waitForSelector("#eiRecOverlay", { state: "hidden" });
+  await page.click("[data-hx-measure=mom]"); await page.waitForFunction(() => document.querySelector(".hx-ramp") && document.querySelector("[data-hx-measure=mom]").getAttribute("aria-pressed") === "true");
+  await page.click("[data-hx-info]"); await page.waitForSelector("#eiRecOverlay:not([hidden]) .hx-legend");
+  const info2 = (await page.textContent("#eiRecHost")).replace(/\s+/g, " ");
+  assert.match(info2, /Rise/); assert.match(info2, /adjacent complete months/);
+  await page.keyboard.press("Escape");
+});
+test("History: the ledger never overflows at 320-1440 and handles negatives, a single observation, huge values and constant series", { skip: SK }, async () => {
   const cases = {
     negatives: [-5e5, 3e5, 9e5, -2e5, 4e5, 6e5, 1e5, 2e5, 3e5, 4e5, 5e5, 2e5],
     single: [null, null, null, null, null, null, null, null, null, null, 7e6, null],
@@ -346,58 +373,63 @@ test("History: chart never overflows at 320-1440 and handles negatives, a single
   for (const width of [320, 375, 390, 414, 768, 1440]) for (const [name, vals] of Object.entries(cases)) {
     const { page, context } = await open({ width, height: 800 });
     await ready(page); await setMonths(page, vals); await go(page, "history");
-    await page.waitForSelector(name === "single" ? ".ei-lc-plot svg, .ei-note" : ".ei-lc-plot svg");
-    const m = await page.evaluate(() => {
-      const svg = document.querySelector(".ei-lc-plot svg"); if (!svg) return { none: true, doc: document.documentElement.scrollWidth > innerWidth };
-      const sr = svg.getBoundingClientRect(), box = document.querySelector(".ei-lc").getBoundingClientRect();
-      const out = [...svg.querySelectorAll("circle,text,line")].filter((e) => { const r = e.getBoundingClientRect(); return r.left < sr.left - 0.5 || r.right > sr.right + 0.5 || r.top < sr.top - 0.5 || r.bottom > sr.bottom + 0.5; }).length;
-      return { out, within: sr.left >= box.left - 1 && sr.right <= box.right + 1, doc: document.documentElement.scrollWidth > innerWidth, h: sr.height, tickTexts: [...svg.querySelectorAll(".lc-tick")].map((t) => t.textContent) };
-    });
-    assert.equal(m.doc, false, `${name}@${width}: no horizontal page overflow`);
-    if (!m.none) { assert.equal(m.out, 0, `${name}@${width}: every mark inside the plot`); assert.equal(m.within, true, `${name}@${width}`); assert.ok(m.h >= 150 && m.h <= 240, `${name}@${width}: bounded height ${m.h}`); }
-    if (name === "negatives" && !m.none) assert.ok(m.tickTexts.some((t) => t.startsWith("−")) && m.tickTexts.includes("₹0"));
+    await page.waitForSelector(".hx-ledger tbody tr, .ei-rc-list .ei-rc");
+    const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth > innerWidth, rows: document.querySelectorAll(".hx-ledger tbody tr, .ei-rc-list .ei-rc").length, tabs: document.querySelector(".hx-tabs").scrollWidth <= document.querySelector(".hx-tabs").clientWidth + 1 || getComputedStyle(document.querySelector(".hx-tabs")).overflowX !== "visible" }));
+    assert.equal(m.doc, false, `${name}@${width}: no horizontal page overflow`); assert.equal(m.rows, 12, `${name}@${width}: all twelve months`); assert.equal(m.tabs, true, `${name}@${width}: the view tabs fit or scroll inside their own strip`);
     await context.close();
   }
 });
-test("History: grouping and layout are separate controls and send installed p_group values; drill, grid, sort, search and paging keep working in one scroll region", { skip: SK }, async () => {
+test("History: four named views and one Group by control; drill, heat map, sort, search and paging keep working in one scroll region", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page); await go(page, "history"); await page.waitForSelector("#salesHistDim");
-  assert.deepEqual(await page.$$eval("#salesHistDim option", (o) => o.map((x) => x.textContent)), ["All sales", "Category", "Subcategory", "Group", "Subgroup", "Product", "SKU"]);
-  assert.equal(await page.$eval("#salesHistLayout", (e) => e.disabled), true, "All sales has one layout");
-  await page.selectOption("#salesHistDim", "product"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "product");
-  assert.deepEqual(await page.$$eval("#salesHistLayout option", (o) => o.map((x) => x.value)), ["ranked", "monthly", "grid"]);
-  await page.selectOption("#salesHistLayout", "monthly"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "product_month");
-  await page.selectOption("#salesHistLayout", "grid"); await page.waitForSelector(".ei-grid");
+  await ready(page); await go(page, "history"); await page.waitForSelector(".hx-tabs");
+  assert.equal(await page.$("#salesHistDim"), null, "Group by appears only on the grouped views");
+  await histView(page, "ranked"); await page.waitForSelector("#salesHistDim");
+  assert.deepEqual(await page.$$eval("#salesHistDim option", (o) => o.map((x) => x.textContent)), ["Category", "Subcategory", "Group", "Subgroup", "Product", "SKU"]);
+  await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "product");
+  await histView(page, "monthly"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "product_month");
+  await histView(page, "grid"); await page.waitForSelector(".ei-grid");
   assert.equal((await lastArgs(page, "ei_sales_history")).p_group, "product_month");
-  await page.selectOption("#salesHistLayout", "ranked"); await page.waitForSelector("#salesHistResults tbody tr");
+  await histView(page, "ranked"); await page.waitForSelector("#salesHistResults tbody tr");
   assert.equal((await lastArgs(page, "ei_sales_history")).p_group, "product");
   await page.waitForFunction(() => document.querySelectorAll("#salesHistResults tbody tr").length === 50);
-  assert.deepEqual(await scrollers(page), ["salesView"], "one vertical scroll region");
-  await page.$eval("#salesView", (e) => { e.scrollTop = e.scrollHeight; });
+  assert.deepEqual(await scrollers(page), ["ei-table-wrap"], "one vertical scroll region: the table itself");
+  await page.$eval("#salesHistResults .ei-table-wrap", (e) => { e.scrollTop = e.scrollHeight; });
   await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_history").at(-1).args.p_offset === 50);
-  await page.click('[data-hist-drill]');
+  await page.click("#salesHistResults tbody tr.sx-row"); await page.waitForSelector("#eiRecOverlay [data-hist-drill]"); await page.click("#eiRecOverlay [data-hist-drill]");
   await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "sku" && window.__mis.calls.at(-1).args.p_product !== null);
-  assert.match(await page.textContent("#salesScope"), /Product #/);
+  assert.match(await page.textContent("#salesScope"), /Product: Item/);
   await page.click('[data-sx-clear="item"]'); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_product === null);
   await setSortValue(page, "value_asc"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_sort === "value_asc");
+  await histView(page, "ledger"); await page.waitForSelector(".hx-ledger");
 });
 const setSortValue = async (page, value) => { await page.click("#salesSortBtn"); await page.check(`input[name="salesSort"][value="${value}"]`); };
 
 test("Territory: canonical ei_sales_territory, server growth and contribution, nulls and signs preserved, cascading filters", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
   await ready(page); await go(page, "territory"); await page.waitForSelector("#salesTerrResults tbody tr");
-  const first = await lastArgs(page, "ei_sales_territory");
+  await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_sales_territory").length >= 4);
+  const first = (await calls(page, "ei_sales_territory")).find((c) => c.args.p_group === "region" && !c.args.p_export && c.args.p_limit === 50).args;
   assert.deepEqual([first.p_group, first.p_period, first.p_include_dimensions, first.p_export, first.p_limit, first.p_offset], ["region", "mtd", true, false, 50, 0]);
   assert.deepEqual(first.p_filters, {});
   const text = (await page.textContent("#salesView")).replace(/\s+/g, " ");
-  assert.match(text, /current valid active KYC/); assert.match(text, /Selling geography is where the sale was billed|Selling.*billed/);
-  assert.match(text, /Current 01 Nov 2026 to 25 Nov 2026.*Preceding 01 Oct 2026 to 25 Oct 2026.*Year ago 01 Nov 2025 to 25 Nov 2025/);
+  const scopeInfo = decodeURIComponent(await page.getAttribute("#terrKpis .kpi-info-btn", "data-kpi-info"));
+  assert.match(scopeInfo, /01 Nov 2026 to 25 Nov 2026/); assert.match(scopeInfo, /01 Nov 2025 to 25 Nov 2025/, "the compared period is named in the figure's information");
+  assert.match(text, /vs last year/);
+  await page.click('[data-terr-panel="basis"]'); await page.waitForSelector("#eiRecOverlay:not([hidden])");
+  const basis = (await page.textContent("#eiRecHost")).replace(/\s+/g, " ");
+  assert.match(basis, /current valid active KYC/); assert.match(basis, /Selling.*billed/);
+  await page.keyboard.press("Escape"); await page.waitForSelector("#eiRecOverlay", { state: "hidden" });
   const rows = await page.$$eval("#salesTerrResults tbody tr", (r) => r.map((x) => [...x.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim())));
-  assert.match(rows[0][0], /Inside Kerala/); assert.match(rows[0][1], /₹1,20,000\.00/); assert.equal(rows[0][2], "60%"); assert.match(rows[0][3], /\+20%/); assert.match(rows[0][4], /No observations/);
-  assert.match(rows[1][3], /Growth not available.*-₹|Growth not available/, "a negative baseline has no growth");
-  assert.match(rows[1][3], /Change ₹85,000\.00/); assert.match(rows[1][4], /\+14\.3%/);
-  assert.match(rows[2][0], /Unresolved region.*Not resolved to a group/); assert.match(rows[2][4], /No observations/);
-  assert.deepEqual(await page.$$eval("#salesTerrGroup option", (o) => o.length), TERRITORY_GROUPS_COUNT);
+  assert.match(rows[0][0], /Inside Kerala/); assert.match(rows[0][1], /₹1,20,000\.00/); assert.match(rows[0][2], /^60%$/);
+  assert.equal(rows[0][3], "Not comparable", "no year-ago observation: not comparable, never zero"); assert.equal(rows[0][4], "Not comparable");
+  assert.match(rows[1][3], /\+14\.3%/); assert.match(rows[1][3], /\+₹10,000\.00/); assert.equal(rows[1][4], "Behind scope", "grew, but slower than the whole scope (+17.6%)");
+  assert.match(rows[2][0], /Unresolved region.*Not resolved to a group/); assert.equal(rows[2][4], "Unresolved", "unresolved sales stay in the register and are not rated");
+  await page.selectOption("#salesTerrCmp", "preceding");
+  const pre = await page.$$eval("#salesTerrResults tbody tr", (r) => r.map((x) => [...x.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim())));
+  assert.match(pre[0][3], /\+20%/); assert.match(pre[1][3], /\+₹85,000\.00/); assert.equal(pre[1][3].includes("%"), false, "a negative baseline has no growth percentage"); assert.equal(pre[1][4], "Not comparable");
+  const levels = await page.$$eval("#terrMenu [data-terr-level]", (o) => o.map((x) => x.getAttribute("data-terr-level")));
+  assert.equal(levels.length, TERRITORY_GROUPS_COUNT, "every grouping stays reachable from the one navigator menu");
+  await pickLevel(page, "region"); await page.waitForSelector("#salesTerrResults tbody tr");
   // Cascade: Region -> assigned Godown -> State -> District (needs State, narrowed by Godown) -> Area; Debtor type independent.
   await page.click("#salesFilterToggle");
   assert.equal(await page.isDisabled("#salesAssigned-district"), true); assert.equal(await page.isDisabled("#salesAssigned-area"), true);
@@ -421,17 +453,19 @@ test("Territory: canonical ei_sales_territory, server growth and contribution, n
   // Period: custom needs both dates; nothing is requested until then.
   const n = (await calls(page, "ei_sales_territory")).length;
   await page.selectOption("#salesTerrPeriod", "custom");
-  assert.match(await page.textContent("#salesTerrResults"), /Choose a start and an end date/);
+  await page.waitForFunction(() => /Choose a start and an end date/.test(document.querySelector("#salesTerrResults")?.textContent || ""));
   assert.equal((await calls(page, "ei_sales_territory")).length, n);
   await page.fill("#salesTerrFrom", "2026-11-01"); await page.fill("#salesTerrTo", "2026-11-10");
   await page.waitForFunction(() => { const a = window.__mis.calls.filter((c) => c.name === "ei_sales_territory").at(-1).args; return a.p_from === "2026-11-01" && a.p_to === "2026-11-10" && a.p_period === "custom"; });
-  await page.selectOption("#salesTerrGroup", "state"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "state");
+  await pickLevel(page, "state"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_group === "state");
   await page.click("#salesSortBtn"); await page.check('input[name="salesSort"][value="value_asc"]');
   await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_sort === "value_asc");
   await page.fill("#salesTerrSearch", "kerala"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_search === "kerala");
   // Attribution coverage and every partition are one tap away, with the server's reconciliation.
-  await page.click(".sx-attr > summary");
-  const attr = (await page.textContent(".sx-attr")).replace(/\s+/g, " ");
+  await page.selectOption("#salesTerrPeriod", "mtd");
+  await page.waitForSelector("#terrKpis .sd-sum-body");
+  await page.click('[data-terr-panel="attr"]'); await page.waitForSelector("#eiRecOverlay:not([hidden]) .ei-dl");
+  const attr = (await page.textContent("#eiRecHost")).replace(/\s+/g, " ");
   for (const k of ["Absolute sales classified ?33\\.15%", "Classified", "Classification missing", "KYC incomplete", "Customer not mapped", "Reconciled exactly"]) assert.match(attr, new RegExp(k), k);
 });
 test("export: complete server-side export with context, order and formula protection; the cap and failures are reported", { skip: SK }, async () => {
@@ -457,7 +491,7 @@ test("export: complete server-side export with context, order and formula protec
   await page.click("#salesExportBtn"); await page.waitForFunction(() => /longer than the server allows/.test(document.querySelector("#salesExportStatus")?.textContent || ""));
   // History: whole filtered set in one request, scope stated
   await go(page, "history"); await page.waitForSelector("#salesExportBtn");
-  await page.selectOption("#salesHistDim", "product"); await page.waitForSelector("#salesHistResults tbody tr");
+  await histGroup(page, "product"); await page.waitForSelector("#salesHistResults tbody tr");
   const [d2] = await Promise.all([page.waitForEvent("download"), page.click("#salesExportBtn")]);
   const hcsv = fs.readFileSync(await d2.path(), "utf8");
   assert.equal((await calls(page, "ei_sales_history")).at(-1).args.p_export, true);
@@ -472,10 +506,10 @@ test("export: complete server-side export with context, order and formula protec
 });
 test("Exceptions: Finance list pattern, secondary measures in Details, search and export", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page); await go(page, "exceptions"); await page.waitForSelector("#salesExcResults tbody tr");
-  assert.deepEqual(await page.$$eval("#salesExcResults th:not(.ei-opt):not(.ei-det-cell)", (h) => h.map((x) => x.textContent.trim())), ["Product", "SKU", "Pack", "Eligibility now", "Activity this month", "Net billed"]);
-  await page.click("#salesExcResults [data-sx-rowdet]");
-  const d = await page.textContent("#eiRecBody");
+  await ready(page); await go(page, "exceptions"); await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults tbody tr.prd-row");
+  assert.deepEqual(await page.$$eval("#salesExcResults th:not(.ei-opt):not(.ei-det-cell)", (h) => h.map((x) => x.textContent.trim())), ["Product", "SKU", "Pack", "Eligibility now", "Activity this month", "Net billed packages"]);
+  assert.equal(await page.$("#salesExcResults tbody button >> visible=true"), null, "no visible per-row buttons"); await page.click("#salesExcResults tbody tr.prd-row");
+  const d = await page.textContent("#eiRecOverlay");
   for (const k of ["Sales rows", "Return rows", "Rows missing a measure"]) assert.match(d, new RegExp(k));
   await page.keyboard.press("Escape");
   await page.fill("#salesExcSearch", "alpha"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_search === "alpha");
@@ -483,23 +517,24 @@ test("Exceptions: Finance list pattern, secondary measures in Details, search an
 });
 test("Data Health: facility is lazy, every diagnostic is kept, no green completeness signal", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page); await go(page, "health"); await page.waitForSelector("#salesCov .ei-table"); await page.waitForSelector("#salesRefresh .ei-dl");
-  assert.equal(await count(page, "ei_facility_sales_scope"), 0, "facility is not requested until its section is opened");
-  assert.equal(await page.getAttribute('[data-sx-sec="facility"]', "aria-expanded"), "false");
-  assert.deepEqual(await page.$$eval("[data-sx-sec]", (b) => b.map((x) => x.getAttribute("data-sx-sec"))), ["attribution", "refresh", "coverage", "facility"]);
+  await ready(page); await go(page, "health"); await page.waitForSelector("#salesCov .ei-table");
+  assert.equal(await count(page, "ei_facility_sales_scope"), 0, "facility is not requested until its view is opened");
+  assert.equal(await page.getAttribute('[data-hl-view="facility"]', "aria-selected"), "false");
+  assert.deepEqual(await page.$$eval("#hlTabs [data-hl-view]", (b) => b.map((x) => x.getAttribute("data-hl-view"))), ["coverage", "refresh", "attribution", "facility"]);
   const status = (await page.textContent("#salesHealthStatus")).replace(/\s+/g, " ");
   assert.match(status, /Data through 24 Nov 2026/); assert.match(status, /import coverage not independently verified/); assert.doesNotMatch(status, /healthy|complete\b(?! not)|all good|OK\b/i);
+  assert.deepEqual(await page.$$eval("#salesCov th", (h) => h.map((x) => x.textContent.trim())), ["Date", "Raw rows", "Mapped rows", "Source keys", "Missing amounts", "Last ETL job", "Job finished", "State"]);
+  assert.ok(await page.$(".hl-cal"), "recent-days calendar"); assert.match(await page.getAttribute(".hl-calbox", "title"), /not completeness/);
+  await page.click('[data-hl-view="refresh"]'); await page.waitForSelector("#salesRefresh .ei-dl");
   const refresh = (await page.textContent("#salesRefresh")).replace(/\s+/g, " ");
   for (const k of ["Monthly refresh job", "Last started", "Last finished", "Latest monthly aggregate month", "Monthly source last loaded", "Daily source last loaded", "Load order", "Last daily date in that month", "Monthly reported amount", "Daily reported amount", "Difference \\(daily minus monthly\\)"]) assert.match(refresh, new RegExp(k), k);
-  assert.deepEqual(await page.$$eval("#salesCov th", (h) => h.map((x) => x.textContent.trim())), ["Date", "Raw rows", "Mapped rows", "Source keys", "Missing amounts", "Last ETL job", "Job finished", "State"]);
-  assert.ok(await page.$(".sx-strip"), "recent-days strip"); assert.match(await page.textContent(".sx-strip-key"), /not a completeness claim/);
-  await page.click('[data-sx-sec="facility"]'); await page.waitForSelector("#salesFac .ei-table");
+  await page.click('[data-hl-view="facility"]'); await page.waitForSelector("#salesFac .ei-table");
   assert.equal(await count(page, "ei_facility_sales_scope"), 1);
-  const fac = (await page.textContent("#salesFac")).replace(/\s+/g, " ");
-  for (const k of ["Facility rows recorded", "Facility billed value", "Rows with unresolved godown", "Needs classification review", "Classification by scope", "Source-reported amount", "Unresolved godown rows", "Facility sales and product sales are different measures"]) assert.match(fac, new RegExp(k), k);
+  const fac = (await page.textContent("#hl")).replace(/\s+/g, " ");
+  for (const k of ["Facility rows", "Facility billed value", "Unresolved godown rows", "Needs classification review", "Source-reported amount", "different scopes and are not compared"]) assert.match(fac, new RegExp(k), k);
   await page.selectOption("#salesFacMonths", "3"); await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_facility_sales_scope").at(-1).args.p_months === 3);
-  assert.equal(await page.$$eval("#salesView .ei-basis", (e) => e.length), 1);
-  assert.match(await page.textContent("#salesView .ei-basis"), /not proof that the import was complete/);
+  await page.click('[data-hl-panel="basis"]'); assert.match(await page.textContent("#eiRecOverlay"), /not proof that the import was complete/); await page.click("#eiRecOverlay [data-rec-close]");
+  await page.click('[data-hl-view="coverage"]');
   assert.ok(await page.$("#salesExportBtn"));
 });
 test("layout: no horizontal page overflow and one vertical scroll region for every view at 320, 375, 390, 414, 768 and 1440", { skip: SK }, async () => {
@@ -508,7 +543,7 @@ test("layout: no horizontal page overflow and one vertical scroll region for eve
     await ready(page);
     for (const v of ["summary", "products", "history", "territory", "exceptions", "health"]) {
       await go(page, v); await page.waitForTimeout(350);
-      if (v === "health") { await page.click('[data-sx-sec="facility"]').catch(() => {}); await page.waitForTimeout(250); }
+      if (v === "health") { await page.click('[data-hl-view="facility"]').catch(() => {}); await page.waitForTimeout(250); }
       const over = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth - innerWidth, body: document.body.scrollWidth - innerWidth }));
       assert.ok(over.doc <= 0 && over.body <= 0, `${v}@${width}: horizontal overflow ${JSON.stringify(over)}`);
       const sc = await scrollers(page);
@@ -522,7 +557,7 @@ test("touch: narrow list sheet and controls are at least 40px, cards replace tab
   const { page } = await open({ width: 390, height: 800 });
   await ready(page); await go(page, "products"); await page.waitForSelector("#prdKpis .ei-metric");
   for (const sel of ["#salesNavBtn", "#salesFilterToggle"]) assert.ok((await page.$eval(sel, (e) => e.getBoundingClientRect().height)) >= 39.5, sel);
-  await go(page, "exceptions"); await page.waitForSelector("#salesExcResults .ei-rc-btn");
+  await go(page, "exceptions"); await page.click('[data-exc-cat="register"]'); await page.waitForSelector("#salesExcResults .ei-rc-btn");
   assert.equal(await page.$("#salesExcResults table"), null, "cards, not a table, on phones");
   await page.tap?.call(page, "#salesExcResults .ei-rc-btn").catch(() => page.click("#salesExcResults .ei-rc-btn"));
   await page.waitForSelector("#eiRecBody .ei-rec-row");
@@ -542,11 +577,17 @@ test("access: a sales-only session sees the six views, requests no executive con
   assert.equal(await ex.page.evaluate(() => { const b = document.getElementById("openDebtorKyc"); return !!b && !b.hidden && getComputedStyle(b).display !== "none"; }), true, "the global Debtor KYC header control is preserved");
   assert.equal(await ex.page.$eval("#openDebtorKyc", (b) => b.compareDocumentPosition(document.getElementById("lastRefreshed") || document.body) > 0), true);
 });
-test("dropdowns: view option selects keep their node while results load (previously corrected behaviour)", { skip: SK }, async () => {
+test("dropdowns: History scope selects keep their value and keyboard focus while results load", { skip: SK }, async () => {
   const { page } = await open({ width: 1440 });
-  await ready(page); await go(page, "history"); await page.waitForSelector("#salesHistDim");
-  await page.evaluate(() => { window.__node = document.getElementById("salesHistMonths"); });
+  await ready(page); await go(page, "history"); await page.waitForSelector("#salesHistMonths");
+  await page.focus("#salesHistMonths");
   await page.selectOption("#salesHistMonths", "6"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_months === 6);
   await page.fill("#salesHistSearch", "x"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_search === "x");
-  assert.equal(await page.evaluate(() => window.__node === document.getElementById("salesHistMonths") && document.getElementById("salesHistMonths").value), "6");
+  assert.equal(await page.evaluate(() => document.getElementById("salesHistMonths").value), "6");
+  await page.focus("#salesHistMonths"); await page.selectOption("#salesHistMonths", "9"); await page.waitForFunction(() => window.__mis.calls.at(-1).args.p_months === 9);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "salesHistMonths", "keyboard focus is kept when the scope row re-renders");
 });
+
+// Territory navigator: one button opens a grouped menu of every level.
+async function pickLevel(page, level) { await page.click("#terrNavBtn"); await page.click(`#terrMenu [data-terr-level="${level}"]`); }

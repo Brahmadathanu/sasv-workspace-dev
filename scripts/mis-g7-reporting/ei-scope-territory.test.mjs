@@ -97,12 +97,12 @@ test("Territory custom period: the From/To range is authoritative and the date p
   await context.close();
 });
 
-test("Data Health: the date pill applies to the date-dependent sections only; there is no drawer; refresh status is not date-scoped", { skip: SK }, async () => {
+test("Data Health: the date pill applies to the date-dependent sections only; its drawer holds only the daily coverage filter; refresh status is not date-scoped", { skip: SK }, async () => {
   const { page, context } = await open({ width: 1440, height: 900 });
   await ready(page); await go(page, "health");
-  assert.equal(await page.$("#salesFilterToggle"), null, "no empty filter drawer");
-  assert.match(await page.getAttribute("#salesScope .sx-ctl-asof", "title"), /attribution, coverage and facility sections.*Refresh status always shows the latest run/);
-  await page.click('[data-sx-sec="facility"]');
+  assert.equal(await page.$("#salesRegion"), null, "the only Data Health filter is the daily coverage one, no region or hierarchy fields"); await page.click("#salesFilterToggle"); assert.ok(await page.$("#hlCovState")); await page.keyboard.press("Escape");
+  assert.match(await page.getAttribute("#salesScope .sx-ctl-asof", "title"), /coverage, attribution and facility.*Refresh status always shows the latest run/);
+  await page.click('[data-hl-view="facility"]');
   await page.waitForFunction(() => window.__mis.calls.some((c) => c.name === "ei_facility_sales_scope"));
   await page.fill("#salesAnchor", "2026-11-10");
   await page.waitForFunction(() => window.__mis.calls.filter((c) => c.name === "ei_facility_sales_scope").at(-1).args.p_anchor === "2026-11-10");
@@ -116,7 +116,7 @@ test("Territory drawer: Selling location and Customer territory (current valid K
   await ready(page); await go(page, "territory");
   await page.waitForSelector("#salesTerrResults table, #salesTerrResults .ei-rc");
   await openDrawer(page);
-  assert.deepEqual(await page.$$eval("#salesFilterFields .ei-filter-group", (e) => e.map((x) => x.textContent.replace(/\s+/g, " ").trim())), ["Selling location", "Customer territory (current valid KYC)", "Product"]);
+  assert.deepEqual(await page.$$eval("#salesFilterFields .ei-filter-group", (e) => e.map((x) => x.textContent.replace(/\s+/g, " ").trim())), ["Selling location", "Customer territory (current valid KYC)", "Trend (register only)", "Product"]);
   assert.deepEqual(await page.$$eval('#salesFilterFields section[aria-label="Selling location"] .ei-field span', (e) => e.map((x) => x.textContent)), ["Selling region", "Selling godown"]);
   assert.deepEqual(await page.$$eval('#salesFilterFields section[aria-label^="Customer territory"] .ei-field span', (e) => e.map((x) => x.textContent)), ["Assigned region", "Assigned godown", "State / UT", "District", "Area", "Debtor type"]);
   assert.deepEqual(await opts(page, "salesAssigned-region"), ["Any assigned region", "Inside Kerala", "Outside Kerala"]);

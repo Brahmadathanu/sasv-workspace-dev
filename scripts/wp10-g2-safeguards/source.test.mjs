@@ -13,7 +13,7 @@ import { misG7ClientFileApproved, misG7PinnedFileApproved } from "./mis-g7-repor
 import { swRegistrationClientApproved } from "./sw-registration-approved-delta.mjs";
 import { pmBomDeltaApproved, normaliseApprovedSwDelta, WP11_PM_BOM_PATH } from "./wp11-approved-delta.mjs";
 
-import { EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS } from "./ei-approved-delta.mjs";
+import { eiRetirementDeletionApproved, EI_FINAL_RETIREMENT_BRANCH, EI_FINAL_RETIREMENT_DELETIONS, EI_FINAL_RETIREMENT_BLOBS, EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS } from "./ei-approved-delta.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8").replace(/\r\n/g, "\n");
@@ -23,6 +23,7 @@ const eiBlob = f => git("rev-parse", "HEAD:"+f).trim();
 const eiWorkingBlob = f => { const committed = git("show", "HEAD:"+f).replace(/\r\n/g,"\n"); return read(f) === committed ? eiBlob(f) : "DIRTY_CONTENT"; };
 const swRegApproved = f => { try { return swRegistrationClientApproved(f, eiBranch(), eiBlob(f), eiWorkingBlob(f)); } catch { return false; } };
 const eiApproved = f => { try { return eiClientApproved(f, eiBranch(), eiBlob(f), eiWorkingBlob(f)); } catch { return false; } };
+const retirementDeletionApproved = f => { try { return eiRetirementDeletionApproved(f, eiBranch(), git("rev-parse", "origin/main:"+f).trim(), !!git("ls-tree", "HEAD", "--", f).trim(), fs.existsSync(path.join(root,f))); } catch { return false; } };
 const core = read("public/shared/js/wp10-safeguards.js");
 const ui = read("public/shared/js/wp10-safeguards-ui.js");
 const products = read("public/shared/js/products.js");
@@ -65,7 +66,7 @@ test("S4 no new permission target, registry entry, launcher entry or route in th
   const pmBomDiff = git("diff", "-U0", "origin/main", "--", WP11_PM_BOM_PATH);
   assert.ok(pmBomDeltaApproved(pmBomDiff), `${WP11_PM_BOM_PATH} differs from main by more than the reviewed WP11 addition`);
   const misBranch = process.env.GITHUB_HEAD_REF || git("branch", "--show-current").trim();   // MIS G7 reporting-only reviewed delta: exact paths, this branch only
-  for (const f of [...changed, ...untracked]) assert.ok(allowed.has(f) || (changed.includes(f) && !untracked.includes(f) && eiApproved(f)) || misG7ClientFileApproved(f, misBranch) || (changed.includes(f) && !untracked.includes(f) && swRegApproved(f)) || (f === WP11_PM_BOM_PATH && changed.includes(f)), `unexpected changed client file: ${f}`);
+  for (const f of [...changed, ...untracked]) assert.ok(allowed.has(f) || (changed.includes(f) && !untracked.includes(f) && (eiApproved(f) || retirementDeletionApproved(f))) || misG7ClientFileApproved(f, misBranch) || (changed.includes(f) && !untracked.includes(f) && swRegApproved(f)) || (f === WP11_PM_BOM_PATH && changed.includes(f)), `unexpected changed client file: ${f}`);
 });
 
 test("S5 existing protected files remain byte-identical; SW differs only by approved classification network-first rule", () => {
@@ -208,4 +209,20 @@ test("Debtor KYC client approves only the committed page-local blobs on its impl
   }
   assert.equal(eiClientApproved("public/sw.js", EI_DEBTOR_KYC_CLIENT_BRANCH, "x", "x"), false);
   assert.equal(eiRegistryApproved("public/shared/js/module-registry.js", EI_DEBTOR_KYC_CLIENT_BRANCH, "x", "x", EI_REGISTRY_BASE), false);
+});
+
+
+test("Final retirement permits only exact client blobs and original route deletions on its own branch", () => {
+  for (const [f, blob] of Object.entries(EI_FINAL_RETIREMENT_BLOBS)) {
+    assert.equal(eiClientApproved(f, EI_FINAL_RETIREMENT_BRANCH, blob, blob), true);
+    assert.equal(eiClientApproved(f, EI_FINAL_RETIREMENT_BRANCH, blob, "dirty"), false);
+    assert.equal(eiClientApproved(f, "other", blob, blob), false);
+  }
+  for (const [f, blob] of Object.entries(EI_FINAL_RETIREMENT_DELETIONS)) {
+    assert.equal(eiRetirementDeletionApproved(f, EI_FINAL_RETIREMENT_BRANCH, blob, false, false), true);
+    assert.equal(eiRetirementDeletionApproved(f, EI_FINAL_RETIREMENT_BRANCH, blob, true, false), false);
+    assert.equal(eiRetirementDeletionApproved(f, EI_FINAL_RETIREMENT_BRANCH, blob, false, true), false);
+    assert.equal(eiRetirementDeletionApproved(f, EI_FINAL_RETIREMENT_BRANCH, "other", false, false), false);
+    assert.equal(eiRetirementDeletionApproved(f, "other", blob, false, false), false);
+  }
 });
