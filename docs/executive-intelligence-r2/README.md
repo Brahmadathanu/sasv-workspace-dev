@@ -40,3 +40,6 @@ Production migration `20261128084946_ei_r8_debtor_kyc_canonical` was registered 
 
 ## R8 Materials Inventory and Finished Goods refinement — 8 December 2026
 Owner-led local refinement of all six modes after PR #579: `MATERIALS_FG_R8_REFINEMENT_RECEIPT.md` (delivery, tests, governance, evidence) and `MATERIALS_FG_R8_REFINEMENT_ACCEPTANCE_LOG.md` (per-mode acceptance record).
+
+## Production Performance and Management Alerts — current continuation (8 December 2026)
+Materials and Finished Goods production PWA accepted and locked after PR #580. Read [current server continuation handover](PRODUCTION_ALERTS_SERVER_HANDOVER_20261208.md) and [live audit/deferred work](PRODUCTION_ALERTS_SERVER_AUDIT_20261208.md). November plan applied retrospectively; December draft unchanged. Supply Batch Plan chronology correction deferred until EI completion by owner direction. No EI server implementation yet; continue remaining source investigation and consolidated verified server package before Claude client work.
