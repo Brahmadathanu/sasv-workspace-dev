@@ -73,7 +73,7 @@ export const supabase = {
   from: () => { const b = { select: () => b, eq: () => b, limit: () => b, order: () => b, in: () => b, ilike: () => b, then: (r) => r(mk([])) }; return b; },
   schema: () => ({ from: () => ({}) }),
 };
-export const labSupabase = supabase; export const hrSupabase = supabase; export const handleSupabaseError = (e) => e;
+export const labSupabase = supabase; export const hrSupabase = supabase; export const handleSupabaseError = (e) => e; export const inventoryPreviewReady = async () => true;
 `;
 const browser = await chromium.launch();
 async function open(S) {

@@ -185,7 +185,7 @@ export const supabase = {
   schema: () => ({ from: () => ({}) }),
 };
 export const labSupabase = supabase; export const hrSupabase = supabase;
-export const handleSupabaseError = (e) => e;
+export const handleSupabaseError = (e) => e; export const inventoryPreviewReady = async () => true;
 `;
 }
 
