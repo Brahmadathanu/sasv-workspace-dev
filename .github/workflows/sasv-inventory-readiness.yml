@@ -1,0 +1,32 @@
+name: SASV inventory readiness
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/sasv-inventory-readiness.yml"
+      - "docs/inventory-consumption-integrity/**"
+      - "tools/tally-agent-canonical/**"
+      - "scripts/lib/pec-protected-path-guard.mjs"
+      - "supabase/migrations/*_sasv_*.sql"
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install disposable PostgreSQL engine
+        run: npm install --prefix "$RUNNER_TEMP/sasv-fixture" --no-audit --no-fund @electric-sql/pglite@0.3.15
+      - name: Planner writers and book-stock contracts
+        run: |
+          SASV_TEST_PGLITE_MODULE="file://$RUNNER_TEMP/sasv-fixture/node_modules/@electric-sql/pglite/dist/index.js" node docs/inventory-consumption-integrity/prepared/run-isolated-planner-fixtures.mjs
+          node --test docs/inventory-consumption-integrity/prepared/c2-book-stock-shadow.test.mjs scripts/pec-protected-path-guard.test.mjs scripts/pec-jit-route-contract.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Agent and local book-stock reconciliation
+        run: |
+          pip install pytest==8.4.2 openpyxl==3.1.5 lxml==6.0.2 requests==2.32.5 supabase==2.23.2
+          python -m pytest -q tools/tally-agent-canonical/tests

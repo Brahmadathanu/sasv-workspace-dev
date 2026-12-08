@@ -226,6 +226,13 @@ export const REVIEWED_INVENTORY_CANONICAL_SW_PINS = Object.freeze({
 // LF-normalised file. 61 are registered in the live migration history under the same version; three (the C1 corrective package) are registered under
 // versions equal to their filenames after the 8 Dec 2026 reconciliation. Owner-approved 8 Dec 2026. No wildcard, no uncommitted-file exemption, no policy relaxation.
 const INV_CANON_HEAD = Object.freeze(["feat/inventory-canonical-movement-etl"]);
+export const REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS = Object.freeze({
+  // PR #583: exact registered receipt-30 migrations on the post-C1 branch.
+  "supabase/migrations/20261208164712_sasv_opening_evidence.sql": Object.freeze({ sha256: "285935a2fc88d8366ff14e693bffcde1ce62c93ef8dac45df7af0f3676b5ba40", heads: Object.freeze(["docs/post-c1-closure-evidence"]) }),
+  "supabase/migrations/20261208165058_sasv_owner_material_replay.sql": Object.freeze({ sha256: "c67378978c62a10a648c97dcaaf76e8691f12559a4a0b8f8c901ac7f70f8af2d", heads: Object.freeze(["docs/post-c1-closure-evidence"]) }),
+  "supabase/migrations/20261208165632_sasv_supersede_material_category_dispositions.sql": Object.freeze({ sha256: "397bb64de78c71d1e2be3d7e29229482fac3633fb833923ade0cc0c43e058e29", heads: Object.freeze(["docs/post-c1-closure-evidence"]) }),
+});
+
 export const REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS = Object.freeze({
   "supabase/migrations/20261205165747_inv_movement_canonical_contract_c2_v2.sql": Object.freeze({ sha256: "89896118c4ee9fa7568b299ecba21c96950c0480525ec1a6e2f77081ccaa57ca", heads: INV_CANON_HEAD }),
   "supabase/migrations/20261205165830_inv_movement_scheduling_monitoring_c4_v2.sql": Object.freeze({ sha256: "7f64a3e9cd15f42b9f173fca3fec7389b19d15f50c63fade4d5f1c9cbf8fdccb", heads: INV_CANON_HEAD }),
@@ -374,7 +381,7 @@ const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });

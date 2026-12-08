@@ -226,3 +226,7 @@ The owner confirmed the production Explorer PWA after PR #582 (`b2144abd`). Rece
 ### Production reconciliation execution
 
 [Receipt 30](30_PRODUCTION_RECONCILIATION_EXECUTION_RECEIPT.md) records the applied 36 material decisions, 139 audited movement derivations, 14,145 ingested opening rows and the isolated S4/S5/JIT/CCF writer fixtures. Qualified rates on the pre-existing cohort are 2,542 / 2,525 / 2,477. Formal progress remains 10/14 pending the linked milestone closure criteria. Journal source replay, same-cutoff verification, seven-day acceptance and C2 publication remain open.
+
+### Readiness verification after receipt 30
+
+[Receipt 31](31_C2_READINESS_EXECUTION_RECEIPT.md) records 1,457 historical same-cutoff item-period book matches, 1,077 held by stock exceptions, 255 quantity mismatches and 1,434 waiting for the 8 December cutoff. The 142 classification-held items and one UOM-held item keep milestone 07 open. Formal progress stays 10/14. The ASUS-PN41 exercise and isolated PostgreSQL planner verification are linked from the receipt.

@@ -22,16 +22,24 @@ for (const pathname of [
  'supabase/migrations/20261122174517_pec_jit_plan_indent_balance_once_timeout_fix.sql',
 
 ]) sql+='\n'+file(pathname);
-const [setup, checks] = file('docs/inventory-consumption-integrity/prepared/SASV_JIT_CANONICAL_ISOLATED_TEST.sql').split('do $test$');
-sql+='\n'+setup+'\n'+file('docs/inventory-consumption-integrity/prepared/SASV_JIT_CANONICAL_ISOLATED.sql')+'\ndo $test$'+checks;
 const delta = file('supabase/migrations/20261112133000_pec_manual_pr_internal_item_guards.sql');
 sql+='\n'+delta.slice(delta.indexOf('CREATE OR REPLACE FUNCTION public.proc_pr_set_manual_delta_pec_internal'),delta.lastIndexOf('COMMIT;'));
+if (process.env.SASV_TEST_LIVE_CATALOG) {
+  // Replay only the approved read-only catalog export into this disposable database.
+  for (const name of ['create_pr_from_mrp_plan_pec_internal', 'proc_pr_set_manual_delta_pec_internal', 'proc_pec_jit_mrp_plan']) {
+    sql+='\n'+file(process.env.SASV_TEST_LIVE_CATALOG+'/'+name+'.sql').trimEnd()+';\n';
+  }
+}
+const [setup, checks] = file('docs/inventory-consumption-integrity/prepared/SASV_JIT_CANONICAL_ISOLATED_TEST.sql').split('do $test$');
+sql+='\n'+setup+'\n'+file('docs/inventory-consumption-integrity/prepared/SASV_JIT_CANONICAL_ISOLATED.sql')+'\ndo $test$'+checks;
 sql+='\n'+file('docs/inventory-consumption-integrity/prepared/SASV_S4_CCF_CANONICAL_ISOLATED.sql');
 sql+='\n'+file('docs/inventory-consumption-integrity/prepared/SASV_S4_CCF_CANONICAL_ISOLATED_TEST.sql');
 sql+='\n'+file('docs/inventory-consumption-integrity/prepared/SASV_S5_CANONICAL_ISOLATED.sql');
 sql+='\n'+file('docs/inventory-consumption-integrity/prepared/SASV_S5_CANONICAL_ISOLATED_TEST.sql');
 try {
+ const version = (await db.query('show server_version')).rows[0].server_version;
  await db.exec(sql);
+ process.stdout.write('PostgreSQL '+version+' disposable fixture\n');
  process.stdout.write('Isolated canonical JIT, S4, CCF and S5 plan and writer assertions passed\n');
 } catch (e) { console.error(e.message,e.where); process.exitCode=1; }
 finally { await db.close(); }

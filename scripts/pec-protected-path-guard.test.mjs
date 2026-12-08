@@ -2,7 +2,7 @@
 // Mutation-sensitive PEC integration protected-file policy verification.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { rejectedProtectedPaths, INTEGRATION_PROTECTED_PATHS, REVIEWED_SERVER_MIGRATIONS, REVIEWED_WP08_G2_1_PINS, REVIEWED_WP11_V394_PINS, REVIEWED_PEC_V650_PINS, REVIEWED_PEC_V651_PINS, REVIEWED_INVENTORY_CANONICAL_SW_PINS, REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS, REVIEWED_EI_DEBTOR_KYC_TESTS, REVIEWED_EI_STATE_SORTING_FILES } from "./lib/pec-protected-path-guard.mjs";
+import { rejectedProtectedPaths, INTEGRATION_PROTECTED_PATHS, REVIEWED_SERVER_MIGRATIONS, REVIEWED_WP08_G2_1_PINS, REVIEWED_WP11_V394_PINS, REVIEWED_PEC_V650_PINS, REVIEWED_PEC_V651_PINS, REVIEWED_INVENTORY_CANONICAL_SW_PINS, REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS, REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS, REVIEWED_EI_DEBTOR_KYC_TESTS, REVIEWED_EI_STATE_SORTING_FILES } from "./lib/pec-protected-path-guard.mjs";
 import fs from "node:fs";
 let passed = 0;
 function test(name, changed, integration, expected) {
@@ -265,6 +265,21 @@ const r2fix = "supabase/migrations/20261114135500_pec_indent_set_status_header_l
   c("inventory canonical sw.js rejected when unreadable", [sw], [sw], ctx({ readText: () => { throw new Error("nope"); } }));
   c("inventory canonical pin never exempts a migration beside sw.js", [sw, illicit, migrated], liveIsInv ? [illicit, migrated] : [sw, illicit, migrated], ctx());
 }
+// Receipt 30 production registration is scoped to the three exact SQL files.
+{
+  const paths = Object.keys(REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS);
+  assert.equal(paths.length, 3);
+  for (const f of paths) {
+    const source = fs.readFileSync(f, "utf8");
+    const ctx = { headBranch: "docs/post-c1-closure-evidence", readText: () => source };
+    assert.deepEqual(rejectedProtectedPaths([f], false, ctx), []);
+    assert.deepEqual(rejectedProtectedPaths([f], false, { ...ctx, readText: () => source + "\n-- mutation" }), [f]);
+    assert.deepEqual(rejectedProtectedPaths([f], false, { ...ctx, headBranch: "main" }), [f]);
+    assert.deepEqual(rejectedProtectedPaths([f], false), [f]);
+    passed += 4;
+  }
+}
+
 // Inventory canonical migrations (PR #573): 64 exact path + exact content + exact branch pins. No wildcard; every mutation is rejected.
 {
   const head = "feat/inventory-canonical-movement-etl";
