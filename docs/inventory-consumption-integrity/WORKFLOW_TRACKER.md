@@ -1,6 +1,6 @@
 # Inventory integrity — end-to-end programme tracker
 
-Updated 2026-12-07 IST. Living control document. Historical technical documents remain evidence; current execution status is in the most recent checkpoint.
+Updated 2026-12-08 IST. Living control document. Historical technical documents remain evidence; current execution status is in the most recent checkpoint.
 
 ## Objective and boundaries
 Restore reliable RM, PM and IND stock/issue/consumption coverage through a common voucher-level movement contract, with governed classification, UOM, completeness, reconciliation and downstream calculations. Never substitute stock depletion for actual consumption. Preserve existing IDs, valid legacy readers, approved PRs/MRPs/plans and costing runs until separately authorised. No destructive cleanup or downstream switch without approval.
@@ -18,7 +18,7 @@ Restore reliable RM, PM and IND stock/issue/consumption coverage through a commo
 | 08 | Approval B: dry-run queue, capacity/storage, staged FY26-27 recovery and daily refresh | DONE (acquisition scope) |
 | 09 | Recover FY25-26 and FY24-25; monitor retries, coverage and receipts | DONE (acquisition scope) |
 | 10 | Independently reconcile all FYs, stock/receipt/issue parity and analytical eligibility | PENDING |
-| 11 | Review downstream functions, costing/EI, common monthly/rate/MOS contracts and regression | PENDING |
+| 11 | Review downstream functions, costing/EI, common monthly/rate/MOS contracts and regression | IN PROGRESS (owner PWA functional, performance and installed-device acceptance complete; broader dependency/CI closure to verify) |
 | 12 | Approval C: deploy authorised downstream switch, PWA acceptance and compatibility checks | PENDING |
 | 13 | Operational closure: coordinated canonical and existing cron scheduling, retrospective correction coverage, automated integrity alerts, freshness, security/performance/storage checks and end-to-end scheduled acceptance | PENDING |
 | 14 | Approval D: retire legacy writes/readers only after acceptance, retain evidence, final documentation and PR closure | PENDING |
@@ -188,3 +188,9 @@ Owner explicitly approved staged three-FY acquisition, recurring ETL preparation
 - The private preview projection published 86,427 material-month rows and matched the indexed source calculation in both directions. Tested scope invalidation, failed refresh withholding and historical sales cross-month invalidation. Fire Wood's accepted 3/6/12-month averages returned when reporting coverage recovered. Physical stock and MOS are still withheld.
 - Live authenticated-role SQL medians were 383 ms for a 30-material Overview, 19 ms for a 30-material Consumption list and 5 ms for Fire Wood rates. The draft Explorer loads the new Overview path only in canonical preview. Owner acceptance still needs authenticated HTTP and installed-PWA timings.
 - Formal progress **8/14**. Approval C remains held. See [execution receipt 21](21_ETL_RECOVERY_AND_PROJECTION_RECEIPT.md).
+
+## 2026-12-08 — final owner PWA performance acceptance
+- Owner reports all six targeted checks PASS: Overview speed; Consumption speed with no statement timeout; Stock, Purchase and Receiving Stock responsiveness; Fire Wood detail and averages; repeated switching/search; installed PWA behaviour. No further observations. Together with prior eight functional passes, owner preview acceptance is complete. No repeated owner PWA tests needed before cutover unless a consequential change requires a targeted regression.
+- Current draft PR head at review: 8f3d23d89e76ebc794f4e92b06d322fe94382f5c. The earlier permission-denied incident is no longer reported by the owner; this acceptance does not independently establish its root cause. No database grants changed in this checkpoint.
+- Milestone 11 owner application acceptance component closed. Full milestone 11 also requires verification of costing/EI dependency review and remaining relevant CI checks; do not silently count these as accepted. Formal progress remains 8/14 until that evidence is confirmed. Last recorded extraction 981/981, 45/45 refresh receipts from receipt 21, not rechecked here.
+- Next: consolidated ASUS-PN41 opening/producer-consumer/fallback acceptance and remaining reconciliation evidence, review relevant CI/dependencies and operational recovery/projection monitoring, then present Approval C decision. No production switch, merge or retirement authorised yet.
