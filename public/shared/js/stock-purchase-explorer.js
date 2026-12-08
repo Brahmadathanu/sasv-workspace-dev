@@ -58,11 +58,6 @@ const filtersBtn = document.getElementById("filtersBtn");
 const tabButtons = document.querySelectorAll(".tab-btn");
 const tabSelect = document.getElementById("tabSelect");
 const tableArea = document.getElementById("tableArea");
-if (canonicalConsumption) {
-  const notice = document.createElement("p");
-  notice.textContent = "Canonical consumption and qualified rates. Stock and purchase tabs show recorded snapshots and financial records, not certified physical stock. MOS awaits physical stock verification.";
-  tableArea.before(notice);
-}
 
 const tableContextMeta = document.getElementById("tableContextMeta");
 const tableCard = document.querySelector(".table-card");
