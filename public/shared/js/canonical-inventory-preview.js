@@ -1,7 +1,12 @@
 import { supabase } from "./supabaseClient.js";
 
-export const canonicalInventoryPreview =
-  new URLSearchParams(window.location.search).get("inventoryPreview") === "canonical";
+const inventoryMode = new URLSearchParams(window.location.search).get("inventoryPreview");
+
+// Explicit read-only canonical preview (?inventoryPreview=canonical): writers are disabled where a module has them.
+export const canonicalInventoryPreview = inventoryMode === "canonical";
+
+// Production default (C1): canonical consumption and qualified-rate readers. "?inventoryPreview=legacy" is the client rollback switch.
+export const canonicalConsumption = inventoryMode !== "legacy";
 
 const quantityFormat = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
 

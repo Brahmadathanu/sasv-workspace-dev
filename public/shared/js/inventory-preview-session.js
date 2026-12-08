@@ -5,6 +5,10 @@ const previewPaths = new Set([
   "/shared/procurement-execution-console.html",
   "/shared/mrp-material-board.html",
 ]);
+const defaultCanonicalPaths = new Set([
+  "/shared/stock-purchase-explorer",
+  "/shared/mrp-material-board",
+]);
 
 // Only the three canonical preview pages may be sign-in destinations.
 export function inventoryPreviewPath(value, origin) {
@@ -12,8 +16,11 @@ export function inventoryPreviewPath(value, origin) {
   let url;
   try { url = new URL(value, origin); } catch { return null; }
   const isPreview = previewPaths.has(url.pathname) || previewPaths.has(url.pathname + ".html");
-  if (url.origin !== origin || !isPreview ||
-      url.searchParams.get("inventoryPreview") !== "canonical") return null;
+  if (url.origin !== origin || !isPreview) return null;
+  const mode = url.searchParams.get("inventoryPreview");
+  // C1: Explorer and MRP Material Board read canonical consumption by default; "legacy" is the client rollback switch.
+  // The procurement console needs the explicit read-only "canonical" mode to use the preview session.
+  if (mode !== "canonical" && !(mode === null && defaultCanonicalPaths.has(url.pathname.replace(/\.html$/, "")))) return null;
   return url.pathname + url.search;
 }
 

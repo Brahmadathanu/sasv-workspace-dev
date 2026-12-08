@@ -18,17 +18,17 @@ Not required for C1: Windows shared XML, opening balances, Fire Wood stock bound
 ## C1 manifest — canonical consumption and qualified rates
 **Server (each step in its own transaction; capture definitions and grants first)**
 1. Capture current definitions and grants: `v_item_consumption_monthly_by_item`, `_base`, `_agg`, `v_item_consumption_monthly`, `v_item_consumption_rm_pm_monthly`, `v_item_consumption_consumables_monthly`, `v_proc_item_consumption_rate`, `v_item_supply_overview`, `fn_consumption_monthly_filtered`, `fn_consumption_summary_filtered`, `fn_consumption_summary_count_filtered`, `proc_pec_ccf_pr_preview`, `proc_pec_jit_mrp_plan`, `proc_pec_s4_new_pr_plan`, `proc_pec_s5_unified_plan`.
-2. Apply the reviewed adapters (`prepared/APPROVAL_C_SHADOW_CONTRACTS.sql`, `APPROVAL_C_PLANNER_WINDOW_SHADOW.sql`) so legacy names return canonical, status-aware consumption with unchanged column names; null, never zero, when withheld.
-3. **Leave `v_proc_item_mos` and `v_proc_indent_priority_system` on the legacy path (C2)** unless the owner approves the §6 contract: MOS needs verified stock, which C1 does not claim. Recorded stock snapshots stay visible and are labelled recorded, not verified (`PHYSICAL_STOCK_UNVERIFIED`).
+2. **Corrected (2026-12-08):** the legacy views are NOT reassigned. Production readers switch in the client (step 6) to the existing IAM-gated canonical RPCs, so MRP, procurement and every other consumer of `v_item_consumption_*`, `v_proc_item_consumption_rate`, `v_item_supply_overview` and the legacy planners keeps working unchanged. The shadow adapter scripts stay prepared for a later, separate decision.
+3. **Corrected (2026-12-08):** the earlier instruction to leave `v_proc_indent_priority_system` on the legacy path is superseded by the owner's neutral-MOS decision. Applied in C1: unavailable MOS (no verified demand or no stock record) scores a neutral 50 in both `v_proc_indent_priority_system` and `proc_build_indent_priority_generation_internal`; view gains `mos_status`. `v_proc_item_mos` stays legacy; recorded stock snapshots remain visible and labelled recorded (`PHYSICAL_STOCK_UNVERIFIED`), never certified; no MOS or stock is published as authoritative.
 4. Grants: `anon` has no execute or select on `inv_*` or `app_private.*`; authenticated execute only on the IAM-gated RPCs; re-run the security advisor and compare.
 5. Leave untouched: `tally_rm_pm_issues_snapshot`, `v_rm_pm_issues_*`, `mrp_*_issue_lines_ingest_range`, `v_batch_*_usage`, `enqueue_rm_pm_issues_missing_fy`, cron 51 and 71–76.
 **Client and deploy**
-6. Make canonical the default in Explorer, MRP Material Board and the PEC planner reviews (drop the `?inventoryPreview=canonical` opt-in); keep recommendation and writer gating for withheld data.
+6. Make canonical the default in Explorer, MRP Material Board and the PEC planner/CCF reviews: `canonicalConsumption` is on unless `?inventoryPreview=legacy` (the client rollback). The explicit `?inventoryPreview=canonical` remains the read-only preview; PEC writers and the MRP allocation link are NOT disabled by the default. Frozen historical evidence (`proc_pec_s4_pr_evidence`) is untouched.
 7. Merge PR #573 after approval; Netlify production deploy; the approved `sw.js` pin covers the network-first rule, cache name stays v396, so installed PWAs pick up the five modules on next load. Verify cold start, warm start, offline, once on the owner device.
 **Regression before announcing**
-Explorer five lenses; Fire Wood 3/6/12-month averages (previously 38,483.333 Kg/month for Sep–Nov) and Varali; verified zero versus withheld; four planner previews against shadow; one approved historical PR/MRP/plan and one costing run unchanged; roles anon, viewer, editor; indent priority unchanged because MOS stays legacy.
+Explorer five lenses; Fire Wood 3/6/12-month averages (previously 38,483.333 Kg/month for Sep–Nov) and Varali; verified zero versus withheld; four planner previews against shadow; one approved historical PR/MRP/plan and one costing run unchanged; roles anon, viewer, editor; indent priority: only unavailable-MOS lines move (neutral 50; 289 of 1,105 open lines, band shifts 61 P2→P3 and 4 P3→P2 predicted), every available-MOS line keeps its score.
 **Rollback**
-Restore the captured definitions and grants in reverse order; revert the client commit or redeploy the previous Netlify build; keep tables, evidence and cron running. Re-stamp rollback uses the recorded old hashes. Receipt 21 covers the projection.
+Exact definitions and grants: `prepared/C1_ROLLBACK.sql` (cron 75, priority scoring, fingerprint v1). Client: `?inventoryPreview=legacy`, or revert the merge commit / redeploy the previous Netlify build. In order: revert the client commit or redeploy the previous Netlify build; keep tables, evidence and cron running. Re-stamp rollback uses the recorded old hashes. Receipt 21 covers the projection.
 **Monitoring (7 days)**: the six rules in receipt 24 §9, most importantly stale dispositions and projection dirty age.
 
 ## C2 — physical stock certification (separate approval)
@@ -44,7 +44,7 @@ Direct extraction handled 981/981 company-days; recovery and retrospective runs 
 | Legacy RM/PM issue fetch in `enqueue_all_daily_heavy`, `enqueue_rm_pm_issues_missing_fy` | retire only after MRP issue ingestion and batch usage move; they read `tally_rm_pm_issues_snapshot` |
 | `tally_consumables_monthly_snapshot`, `v_item_consumption_consumables_monthly` | retire candidate after C1 is stable (312 kB); freeze first |
 | `v_item_consumption_monthly_*`, `v_proc_item_consumption_rate`, `v_item_supply_overview` | keep as adapters until nothing reads legacy columns |
-| `v_proc_item_mos`, `v_proc_indent_priority_system` | keep until C2 |
+| `v_proc_item_mos` | keep until C2 (stock unverified). `v_proc_indent_priority_system` carries the neutral-MOS rule since C1 |
 | `tally_rm_pm_issues_snapshot` (22 MB), `v_rm_pm_issues_*`, `v_batch_*_usage` | **shared, keep** |
 | `tally_stock_by_name` (237 MB) and stock/fuel snapshot jobs | **shared, keep** until stock is certified |
 | Legacy VREG parser/fetch | keep |

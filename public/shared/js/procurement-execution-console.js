@@ -14,8 +14,11 @@ const modalStack = createModalStack();
 // ─── Module access (direct URL + read-only) ─────────────────────────────────
 const MODULE_ID = "procurement-execution-console";
 const MODULE_TARGET = `module:${MODULE_ID}`;
-const canonicalInventoryPreview = new URLSearchParams(window.location.search)
-  .get("inventoryPreview") === "canonical";
+const inventoryPreviewMode = new URLSearchParams(window.location.search).get("inventoryPreview");
+// Explicit read-only preview (?inventoryPreview=canonical): writers are disabled.
+const canonicalInventoryPreview = inventoryPreviewMode === "canonical";
+// Production default (C1): canonical consumption readers for the review panels. "?inventoryPreview=legacy" is the client rollback switch.
+const canonicalConsumption = inventoryPreviewMode !== "legacy";
 
 const accessState = {
   userId: null,
@@ -72,7 +75,7 @@ function applyPermissionUi() {
 
   for (const id of ["canonicalPlannerPreview", "canonicalJitPreview"]) {
     const panel = qs(id);
-    if (panel) panel.hidden = !(canonicalInventoryPreview && hasAccess);
+    if (panel) panel.hidden = !(canonicalConsumption && hasAccess);
   }
 
   const moreActions = qs("prSecondaryActions");
@@ -9220,7 +9223,7 @@ function exportPrFormPdf(pr) {
 
 async function runCanonicalPlannerPreview(event) {
   event.preventDefault();
-  if (!canonicalInventoryPreview || !canAccessModule()) return;
+  if (!canonicalConsumption || !canAccessModule()) return;
 
   const form = event.currentTarget;
   const fields = new FormData(form);
@@ -9268,7 +9271,7 @@ async function runCanonicalPlannerPreview(event) {
 
 async function runCanonicalJitPreview(event) {
   event.preventDefault();
-  if (!canonicalInventoryPreview || !canAccessModule()) return;
+  if (!canonicalConsumption || !canAccessModule()) return;
   const form = event.currentTarget;
   const result = qs("canonicalJitResult");
   const rows = qs("canonicalJitRows");
@@ -9332,7 +9335,7 @@ function renderCcfPreview() {
   const countZero = ccfPreviewRows.filter(zero).length;
   const countGap = ccfPreviewRows.filter(gap).length;
   const isFrozen = pecIsFrozenEvidencePr(state.selectedPr);
-  summary.textContent = canonicalInventoryPreview && !isFrozen
+  summary.textContent = canonicalConsumption && !isFrozen
     ? `${ccfPreviewRows.length} PR lines · ${ccfPreviewRows.filter(row => row.usage_12m == null).length} with consumption withheld · Physical stock pending reconciliation.`
     : window.matchMedia("(max-width: 680px)").matches
     ? `${ccfPreviewRows.length} materials · ${countZero} with usage but zero MRP · ${countGap} with a suggested addition. Review only.`
@@ -9406,7 +9409,7 @@ async function openCcfPreview() {
   ccfPreviewPrId = pr.pr_id;
   ccfPreviewRows = [];
   const seq = ++ccfPreviewRequestSeq;
-  qs("ccfPreviewFilter").value = canonicalInventoryPreview ? "all" : "gaps";
+  qs("ccfPreviewFilter").value = canonicalConsumption ? "all" : "gaps";
   qs("ccfPreviewPrContext").textContent = `${pr.pr_number || ""} · ${pr.status || ""} · ${pr.horizon_start_month || "?"} to ${pr.horizon_end_month || "?"}`;
   qs("ccfPreviewSummary").textContent = "Retrieving read-only consumption, stock and approved-indent evidence…";
   qs("ccfPreviewTbody").innerHTML = "";
@@ -9418,7 +9421,7 @@ async function openCcfPreview() {
     result = pecIsFrozenEvidencePr(pr)
       ? await supabase.rpc("proc_pec_s4_pr_evidence", { p_pr_id: Number(pr.pr_id) })
       : await supabase.rpc(
-          canonicalInventoryPreview ? "proc_pec_ccf_pr_canonical_preview" : "proc_pec_ccf_pr_preview",
+          canonicalConsumption ? "proc_pec_ccf_pr_canonical_preview" : "proc_pec_ccf_pr_preview",
           { p_pr_id: Number(pr.pr_id) },
         );
   } catch (error) {

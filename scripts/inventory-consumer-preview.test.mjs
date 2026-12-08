@@ -41,9 +41,9 @@ test("MOS preview distinguishes a verified zero from withheld consumption and st
   assert.match(target.textContent, /MOS unavailable · physical stock unverified/);
 });
 
-test("Explorer canonical error returns through the opt-in branch before legacy fallback", () => {
+test("Explorer canonical error returns through the canonical-default branch before legacy fallback", () => {
   const source = readFileSync(new URL("stock-purchase-explorer.js", shared), "utf8");
   const summary = source.slice(source.indexOf("async function loadConsumptionSummary("));
-  assert.match(summary, /if \(canonicalInventoryPreview\) \{\s*return loadCanonicalConsumption\(/);
+  assert.match(summary, /if \(canonicalConsumption\) \{\s*return loadCanonicalConsumption\(/);
   assert.ok(summary.indexOf("return loadCanonicalConsumption(") < summary.indexOf("return await fallbackLoadConsumptionSummary("));
 });

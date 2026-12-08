@@ -4,7 +4,7 @@ import { supabase, handleSupabaseError, inventoryPreviewReady } from "./supabase
 import { Platform } from "./platform.js";
 import { mountModuleHome, mountModuleIcon } from "./sasv-module-chrome.js";
 import { iconHtml } from "./ui-icons.js";
-import { canonicalInventoryPreview, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261208";
+import { canonicalConsumption, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261208c1";
 
 // State management
 // JS SNIPPET 1: extended state with canonical classification filters
@@ -58,9 +58,9 @@ const filtersBtn = document.getElementById("filtersBtn");
 const tabButtons = document.querySelectorAll(".tab-btn");
 const tabSelect = document.getElementById("tabSelect");
 const tableArea = document.getElementById("tableArea");
-if (canonicalInventoryPreview) {
+if (canonicalConsumption) {
   const notice = document.createElement("p");
-  notice.textContent = "Canonical consumption preview. Stock and purchase tabs show recorded snapshots and financial records. MOS awaits physical stock verification.";
+  notice.textContent = "Canonical consumption and qualified rates. Stock and purchase tabs show recorded snapshots and financial records, not certified physical stock. MOS awaits physical stock verification.";
   tableArea.before(notice);
 }
 
@@ -1200,7 +1200,7 @@ async function loadOverviewItems({
   const { signal } = listRequest;
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
-  if (canonicalInventoryPreview) {
+  if (canonicalConsumption) {
     const { data, error } = await listRpc("inv_explorer_overview_canonical_preview", {
       p_source_kind: sourceKind || null,
       p_search: searchText || null,
@@ -1387,7 +1387,7 @@ async function loadConsumptionMonthly({ invStockItemId, fromDate, toDate, signal
     p_from_date: fromDate ? toIso(fromDate) : null,
     p_to_date: toDate ? toIso(toDate) : null,
   };
-  if (canonicalInventoryPreview) {
+  if (canonicalConsumption) {
     const { p_inv_stock_item_id, ...dates } = rpcParams;
     return loadCanonicalConsumption({ ...dates, p_item: p_inv_stock_item_id }, signal);
   }
@@ -1421,7 +1421,7 @@ async function loadConsumptionSummary({
     p_offset: offset,
   };
 
-  if (canonicalInventoryPreview) {
+  if (canonicalConsumption) {
     return loadCanonicalConsumption({
       ...rpcParams,
       p_subcategory_code: state.currentSubcategoryCode,
@@ -2410,7 +2410,7 @@ async function loadAndRenderConsumptionMonthly(invStockItemId) {
   }
 
   let html = `<h3 class="spe-modal-title">Monthly Consumption</h3>
-    ${canonicalInventoryPreview ? '<p data-canonical-material-rates role="status"></p>' : ""}
+    ${canonicalConsumption ? '<p data-canonical-material-rates role="status"></p>' : ""}
     <div class="modal-table-wrap">
       <table class="erp-table">
         <thead><tr>
@@ -2432,7 +2432,7 @@ async function loadAndRenderConsumptionMonthly(invStockItemId) {
 
   html += `</tbody></table></div>`;
   modalContent.innerHTML = html;
-  if (canonicalInventoryPreview) {
+  if (canonicalConsumption) {
     void renderCanonicalRates(modalContent.querySelector("[data-canonical-material-rates]"), "stock-purchase-explorer", invStockItemId, signal);
   }
 }

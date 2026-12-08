@@ -5,7 +5,7 @@ import {
   createInventoryPreviewFetch,
   createInventoryPreviewSession,
   inventoryPreviewPath,
-} from "./inventory-preview-session.js?v=20261208-auth-2";
+} from "./inventory-preview-session.js?v=20261208-c1";
 
 const isInventoryPreview = Boolean(inventoryPreviewPath(
   window.location.pathname + window.location.search, window.location.origin,

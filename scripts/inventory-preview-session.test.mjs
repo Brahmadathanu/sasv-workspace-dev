@@ -101,7 +101,7 @@ test("Hub and same-tab auth callback retain only allowed same-origin preview des
   clearPreviewReturn(storage);
   assert.equal(previewReturnPath(callback, storage), null);
   for (const unsafe of ["//other.test" + path, "/\\other.test" + path,
-    "https://other.test" + path, "/shared/stock-purchase-explorer.html", "/utilities-hub/?inventoryPreview=canonical"]) {
+    "https://other.test" + path, "/shared/stock-purchase-explorer.html?inventoryPreview=legacy", "/shared/procurement-execution-console.html", "/utilities-hub/?inventoryPreview=canonical"]) {
     assert.equal(inventoryPreviewPath(unsafe, origin), null);
   }
 });
