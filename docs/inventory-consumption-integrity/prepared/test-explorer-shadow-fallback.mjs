@@ -28,7 +28,7 @@ const data = {
 const supabase = {
   from(table) {
     const query = {
-      select: () => query, in: () => query,
+      select: () => query, in: () => query, abortSignal: () => query,
       then: (resolve) => resolve({ data: data[table], error: null }),
     };
     return query;

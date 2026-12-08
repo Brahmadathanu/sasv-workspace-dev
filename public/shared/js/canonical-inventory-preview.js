@@ -5,13 +5,15 @@ export const canonicalInventoryPreview =
 
 const quantityFormat = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
 
-export async function renderCanonicalRates(target, module, itemId) {
+export async function renderCanonicalRates(target, module, itemId, signal) {
   if (!target) return;
   target.textContent = "Loading canonical consumption and MOS…";
-  const { data, error } = await supabase.rpc("inv_material_rates_canonical_preview", {
+  const request = supabase.rpc("inv_material_rates_canonical_preview", {
     p_module: module,
     p_item: itemId,
   });
+  const { data, error } = await (signal ? request.abortSignal(signal) : request);
+  if (signal?.aborted) return;
   if (error || !data) {
     target.textContent = error ? "Canonical consumption and MOS unavailable." : "No canonical material rates.";
     return;

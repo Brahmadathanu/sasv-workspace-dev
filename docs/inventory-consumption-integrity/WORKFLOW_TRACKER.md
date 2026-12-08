@@ -175,3 +175,9 @@ Owner explicitly approved staged three-FY acquisition, recurring ETL preparation
 - Owner tested PR #573 Netlify Deploy Preview on mobile. Eight of nine acceptance checks passed: IAM sign-in, Fire Wood monthly consumption visibility and rate accuracy, withheld consumption distinguished from zero, unverified MOS withheld, PEC planner previews, MRP Material Board, and mobile layout.
 - Performance acceptance remains OPEN: owner reports statement timeout in Consumption and substantial delays in other Stock & Purchase Explorer lenses, especially on mobile. Treat as a cross-lens end-to-end performance defect, not a consumption-only defect. Profile actual authenticated requests, SQL plans, repeated calls and mobile request waterfall; optimize without weakening eligibility, IAM or stock safeguards. Re-test on persistent preview and obtain targeted owner performance acceptance; do not repeat accepted functional review unnecessarily.
 - Formal progress remains 8/14; Approval C held. Installed standalone PWA acceptance not separately attested. Windows operational evidence and first recurring cron74 receipt remain outstanding. No production reader switch or legacy retirement.
+
+## 2026-12-08 — Explorer performance engineering checkpoint
+
+- [Consolidated performance report](20_EXPLORER_PERFORMANCE_REPORT.md) records production RPC observations, the query-plan findings, and the targeted performance and integrity retest.
+- The checkpoint removes duplicate browser work across lenses and isolates indexed sales-evidence optimization behind the canonical opt-in RPCs. Existing production routes retain their reader selection. Performance acceptance remains open pending the authenticated mobile waterfall and target verification.
+- Formal progress remains 8/14. Approval C remains on hold.
