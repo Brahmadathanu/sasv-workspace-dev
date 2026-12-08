@@ -2,7 +2,7 @@
 // Mutation-sensitive PEC integration protected-file policy verification.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { rejectedProtectedPaths, INTEGRATION_PROTECTED_PATHS, REVIEWED_SERVER_MIGRATIONS, REVIEWED_WP08_G2_1_PINS, REVIEWED_WP11_V394_PINS, REVIEWED_PEC_V650_PINS, REVIEWED_PEC_V651_PINS, REVIEWED_INVENTORY_CANONICAL_SW_PINS, REVIEWED_EI_DEBTOR_KYC_TESTS, REVIEWED_EI_STATE_SORTING_FILES } from "./lib/pec-protected-path-guard.mjs";
+import { rejectedProtectedPaths, INTEGRATION_PROTECTED_PATHS, REVIEWED_SERVER_MIGRATIONS, REVIEWED_WP08_G2_1_PINS, REVIEWED_WP11_V394_PINS, REVIEWED_PEC_V650_PINS, REVIEWED_PEC_V651_PINS, REVIEWED_INVENTORY_CANONICAL_SW_PINS, REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS, REVIEWED_EI_DEBTOR_KYC_TESTS, REVIEWED_EI_STATE_SORTING_FILES } from "./lib/pec-protected-path-guard.mjs";
 import fs from "node:fs";
 let passed = 0;
 function test(name, changed, integration, expected) {
@@ -264,6 +264,45 @@ const r2fix = "supabase/migrations/20261114135500_pec_indent_set_status_header_l
   c("inventory canonical sw.js rejected without context", [sw], [sw], null);
   c("inventory canonical sw.js rejected when unreadable", [sw], [sw], ctx({ readText: () => { throw new Error("nope"); } }));
   c("inventory canonical pin never exempts a migration beside sw.js", [sw, illicit, migrated], liveIsInv ? [illicit, migrated] : [sw, illicit, migrated], ctx());
+}
+// Inventory canonical migrations (PR #573): 64 exact path + exact content + exact branch pins. No wildcard; every mutation is rejected.
+{
+  const head = "feat/inventory-canonical-movement-etl";
+  const pins = REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS;
+  const paths = Object.keys(pins);
+  assert.equal(paths.length, 64, "exactly 64 inventory canonical migration pins");
+  assert.equal(new Set(paths).size, 64, "pins are unique");
+  const must = ["20261208111825_inv_scope_fingerprint_dependency_specific", "20261208111900_inv_indent_priority_neutral_unavailable_mos", "20261208111917_inv_integrity_alert_rules", "20261205165747_inv_movement_canonical_contract_c2_v2"];
+  for (const m of must) assert.ok(pins[`supabase/migrations/${m}.sql`], `pin present: ${m}`);
+  const extra = "supabase/migrations/20261208999999_inv_unreviewed_extra.sql";
+  const cz = (name, changed, expected, context) => { assert.deepEqual(rejectedProtectedPaths(changed, false, context), expected, name); console.log("PASS:", name); passed++; };
+  for (const f of paths) {
+    const pin = pins[f];
+    assert.ok(/^[a-f0-9]{64}$/.test(pin.sha256), `sha256 shape ${f}`);
+    assert.deepEqual(pin.heads, [head], `branch-bound ${f}`);
+    assert.ok(/^supabase\/migrations\/\d{14}_[a-z0-9_]+\.sql$/.test(f), `exact migration path ${f}`);
+    const text = fs.readFileSync(f, "utf8");
+    assert.equal(createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex"), pin.sha256, `working tree matches pin ${f}`);
+    const ctx = { headBranch: head, readText: () => text };
+    assert.deepEqual(rejectedProtectedPaths([f], false, ctx), [], `exact accepted ${f}`);
+    assert.deepEqual(rejectedProtectedPaths([f], false, { ...ctx, readText: () => text.replace(/\r?\n/g, "\r\n") }), [], `CRLF checkout accepted ${f}`);
+    assert.deepEqual(rejectedProtectedPaths([f], false, { ...ctx, readText: () => text + "\n-- x" }), [f], `one extra line rejected ${f}`);
+    assert.deepEqual(rejectedProtectedPaths([f], false, { ...ctx, readText: () => text.replace(/\r\n/g, "\n").replace(/[a-z]/, (c) => (c === "q" ? "r" : "q")) }), [f], `byte changed rejected ${f}`);
+    assert.deepEqual(rejectedProtectedPaths([f], false, { ...ctx, headBranch: "claude/pec-r12-resync-collision-ux-20261113" }), [f], `other branch rejected ${f}`);
+    assert.deepEqual(rejectedProtectedPaths([f], false, { ...ctx, headBranch: "integration/pec-erp-staging-20261112" }), [f], `staging rejected ${f}`);
+    assert.deepEqual(rejectedProtectedPaths([f], false, null), [f], `no context rejected ${f}`);
+    assert.deepEqual(rejectedProtectedPaths([f], false, { ...ctx, readText: () => { throw new Error("nope"); } }), [f], `unreadable rejected ${f}`);
+    passed++;
+  }
+  const t1 = fs.readFileSync(paths[0], "utf8");
+  const ok = { headBranch: head, readText: (p) => (pins[p] ? fs.readFileSync(p, "utf8") : t1) };
+  const renamed = paths[0].replace("/2026", "/2027");
+  cz("inventory migrations: a 65th unreviewed migration is rejected", [extra], [extra], ok);
+  cz("inventory migrations: pinned set never exempts an unreviewed one beside it", [paths[0], extra], [extra], ok);
+  cz("inventory migrations: a renamed (version-shifted) pinned file is rejected", [renamed], [renamed], ok);
+  cz("inventory migrations: content of one pinned file under another path rejected", [paths[1]], [paths[1]], { headBranch: head, readText: () => t1 });
+  cz("inventory migrations: pin never exempts public/sw.js", [sw], [sw], { headBranch: head, readText: () => "x" });
+  cz("inventory migrations: working-tree (undefined ctx) changes rejected", [paths[0]], [paths[0]], undefined);
 }
 // #400 authenticated-DML correction: proposed, pinned to its own branch (and staging for later integration) and exact content.
 const sec400 = "supabase/migrations/20261114160000_pec_revoke_authenticated_dml_policy_link_tables.sql";

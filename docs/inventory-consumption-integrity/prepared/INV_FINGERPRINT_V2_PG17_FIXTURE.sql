@@ -1,4 +1,4 @@
--- Isolated PostgreSQL fixture for 20261208120000_inv_scope_fingerprint_dependency_specific.sql. No production objects.
+-- Isolated PostgreSQL fixture for 20261208111825_inv_scope_fingerprint_dependency_specific.sql. No production objects.
 \set ON_ERROR_STOP on
 create schema if not exists public;
 create or replace function public.normalise_alias_key(p text) returns text language sql immutable as $$ select case when p is null then null else regexp_replace(lower(trim(p)),'\s+',' ','g') end $$;

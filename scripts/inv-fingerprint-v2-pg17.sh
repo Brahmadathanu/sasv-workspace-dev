@@ -2,7 +2,7 @@
 # Isolated PG17 fixture for the dependency-specific demand-scope fingerprint migration. No production access.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-MIG="$ROOT/supabase/migrations/20261208120000_inv_scope_fingerprint_dependency_specific.sql"
+MIG="$ROOT/supabase/migrations/20261208111825_inv_scope_fingerprint_dependency_specific.sql"
 FIX="$ROOT/docs/inventory-consumption-integrity/prepared/INV_FINGERPRINT_V2_PG17_FIXTURE.sql"
 T="$(mktemp -d)"; trap 'pg_ctl -D "$T/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
 sed '/@@PHASE2@@/,$d' "$MIG" > "$T/a.sql"; sed -n '/@@PHASE2@@/,$p' "$MIG" > "$T/b.sql"
