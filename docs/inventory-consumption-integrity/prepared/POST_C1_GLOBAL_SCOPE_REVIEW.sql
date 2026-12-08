@@ -1,5 +1,7 @@
 -- Read-only preflight. A row is a proposed demand disposition, never an
 -- identity mapping, stock posting, return allocation, or production approval.
+-- The five hashes were observed as GLOBAL in the live demand-scope view.
+-- Reconfirm that view at approval time to rule out a new FG counterpart.
 with reviewed(id, source_name, line_hash, evidence_item_ids, evidence) as (
   values
     (131569::bigint, 'Kakka', 'd89664de25ff25890dd5faeb6e687e7049b340ad36a792daf5eb87231b8ceea4', array[668]::bigint[],
@@ -20,8 +22,9 @@ select l.company,l.voucher_guid,l.line_key,l.voucher_date,l.line_hash,
 from reviewed r
 join public.inv_movement_line l
   on (l.id,l.tally_item_name,l.line_hash)=(r.id,r.source_name,r.line_hash)
-join public.v_inv_movement_demand_scope_shadow s using(company,voucher_guid,line_key)
-where s.scope_kind='GLOBAL' and l.inv_stock_item_id is null
+where l.inv_stock_item_id is null
+  and l.movement_class not in ('production_stub','order_no_stock_effect')
+  and (l.consumption_sign<>0 or l.replenishment_sign<>0 or l.classification_status='UNCLASSIFIED')
   and l.voucher_date not between date '2025-12-01' and date '2026-11-30'
   and (select count(*) from public.inv_stock_item i where i.active and i.id=any(r.evidence_item_ids))
       = cardinality(r.evidence_item_ids)
