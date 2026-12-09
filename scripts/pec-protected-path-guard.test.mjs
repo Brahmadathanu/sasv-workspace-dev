@@ -289,8 +289,7 @@ const r2fix = "supabase/migrations/20261114135500_pec_indent_set_status_header_l
     for (const headBranch of ["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) {
       const ctx = { headBranch, readText: () => source };
       assert.deepEqual(rejectedProtectedPaths([f], false, ctx), []);
-      assert.deepEqual(rejectedProtectedPaths([f], false, { ...ctx, readText: () => source + "
--- mutation" }), [f]);
+      assert.deepEqual(rejectedProtectedPaths([f], false, { ...ctx, readText: () => source + " -- mutation" }), [f]);
       passed += 2;
     }
     const ctx = { headBranch: "docs/post-c1-closure-evidence", readText: () => source };
