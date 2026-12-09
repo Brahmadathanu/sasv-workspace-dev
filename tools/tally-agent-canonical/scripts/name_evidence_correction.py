@@ -1,5 +1,5 @@
 """Local-only: corroborate Stock Summary rows whose name differs from the Stock Item Master only in
-spelling/whitespace, and emit a guarded evidence correction for the owner to review.
+spelling/whitespace, and emit an audited supersession payload (append-only table, never an UPDATE) for the owner to review.
 
 Nothing here connects to a database or uploads anything. Output (a SQL file and a JSON listing) contains
 workbook-derived quantities, so write it OUTSIDE Git. A row is corrected only when ALL hold:
@@ -22,7 +22,7 @@ else:
 def _key(s): return re.sub(r"[^a-z0-9]", "", s.lower())
 def _uom(u): return re.sub(r"[^a-z]", "", (u or "").lower())
 
-def corroborate(summary, master, db_items):
+def corroborate(summary, master, db_items, unmapped_names=()):
     from openpyxl import load_workbook
     report = read_summary(summary); attach_master(report, master)
     book = load_workbook(master, read_only=True, data_only=True)
@@ -32,6 +32,7 @@ def corroborate(summary, master, db_items):
     db = {}
     for it in db_items:
         db.setdefault(_key(it["name"]), []).append(it)
+    unmapped = {_key(n) for n in unmapped_names}
     out = []
     for rec in report["records"]:
         if rec.get("master_status") != "MISSING_OR_AMBIGUOUS_NAME":
@@ -41,6 +42,10 @@ def corroborate(summary, master, db_items):
                "summary_name": rec["name"], "candidates": cands}
         if len(cands) != 1:
             res["verdict"] = "NO_UNIQUE_MASTER_CANDIDATE"
+        elif not db.get(_key(rec["name"])) and _key(rec["name"]) in unmapped:
+            res.update(master_row=by_name[cands[0]][0], master_unit=by_name[cands[0]][1],
+                       master_opening=by_name[cands[0]][2], summary_opening=rec["opening"])
+            res["verdict"] = "OUTSIDE_RM_PM_IND_DOMAIN"
         else:
             mrow, unit, opening = by_name[cands[0]]
             res.update(master_row=mrow, master_unit=unit, master_opening=opening, summary_opening=rec["opening"])
@@ -56,26 +61,38 @@ def corroborate(summary, master, db_items):
         out.append(res)
     return out
 
+def _q(s): return "'" + str(s).replace("'", "''") + "'"
+
 def to_sql(results):
-    sql = ["-- Guarded evidence correction. REVIEW BEFORE USE. Contains workbook-derived values: keep out of Git.", "begin;"]
+    """Inserts into the append-only supersession table (migration 20261209141000). Keep the output out of Git."""
+    sql = ["-- Supersession payload. REVIEW BEFORE USE. Contains workbook-derived values: keep out of Git.", "begin;"]
+    n = 0
     for r in results:
-        if r["verdict"] != "CORROBORATED": continue
-        op = "null" if r["master_opening"] is None else repr(r["master_opening"])
-        sop = "is null" if r["summary_opening"] is None else f"= {r['summary_opening']!r}"
-        sql.append(
-          "update app_private.sasv_opening_evidence set master_row=%d, source_uom=%s, master_opening=%s, status='OPENING_MATCH' "
-          "where summary_sha256='%s' and summary_row=%d and status='MISSING_OR_AMBIGUOUS_NAME' and summary_opening %s;"
-          % (r["master_row"], "'" + r["master_unit"].replace("'", "''") + "'", op, r["summary_sha256"], r["row"], sop))
-    sql.append("-- expect exactly the CORROBORATED count of rows; otherwise rollback.\ncommit;")
+        if r["verdict"] == "CORROBORATED":
+            op = "null" if r["master_opening"] is None else repr(r["master_opening"])
+            sql.append("insert into app_private.sasv_opening_evidence_supersession(summary_sha256,summary_row,disposition,"
+                       "inv_stock_item_id,master_name,master_row,source_uom,master_opening,basis) values "
+                       f"({_q(r['summary_sha256'])},{r['row']},'NAME_CORRECTED',{r['item_id']},{_q(r['candidates'][0])},"
+                       f"{r['master_row']},{_q(r['master_unit'])},{op},"
+                       "'Unique normalised master name; opening and unit agree; one inventory item')" + ";")
+            n += 1
+        elif r["verdict"] == "OUTSIDE_RM_PM_IND_DOMAIN":
+            sql.append("insert into app_private.sasv_opening_evidence_supersession(summary_sha256,summary_row,disposition,basis) values "
+                       f"({_q(r['summary_sha256'])},{r['row']},'OUTSIDE_RM_PM_IND_DOMAIN',"
+                       "'No inventory item; movement lines for this name are ITEM_UNMAPPED only')" + ";")
+            n += 1
+    sql.append(f"-- expect exactly {n} inserted rows; otherwise rollback.\ncommit;")
     return "\n".join(sql)
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("summary", type=Path); p.add_argument("master", type=Path)
     p.add_argument("--db-items", type=Path, required=True)
+    p.add_argument("--unmapped-names", type=Path, help="JSON list of names whose movement lines are ITEM_UNMAPPED only")
     p.add_argument("--sql-out", type=Path)
     a = p.parse_args()
-    res = corroborate(a.summary, a.master, json.loads(a.db_items.read_text()))
+    res = corroborate(a.summary, a.master, json.loads(a.db_items.read_text()),
+                      json.loads(a.unmapped_names.read_text()) if a.unmapped_names else ())
     print(json.dumps(res, indent=1, default=str))
     if a.sql_out: a.sql_out.write_text(to_sql(res))
 

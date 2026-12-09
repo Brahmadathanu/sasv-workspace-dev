@@ -43,10 +43,20 @@ def test_opening_disagreement_and_missing_db_item_and_ambiguity(monkeypatch):
     assert c[0]["verdict"] == "NO_UNIQUE_MASTER_CANDIDATE"
 
 
-def test_sql_emits_only_corroborated_rows_with_guards():
+def test_sql_is_append_only_supersession_with_expected_count():
     sql = nec.to_sql([
         {"verdict": "CORROBORATED", "master_row": 8, "master_unit": "Kg.", "master_opening": 2, "summary_opening": 2,
-         "summary_sha256": "h", "row": 5},
-        {"verdict": "UOM_DISAGREES", "master_row": 9, "master_unit": "Kg.", "master_opening": 1, "summary_opening": 1,
-         "summary_sha256": "h", "row": 6}])
-    assert sql.count("update ") == 1 and "status='MISSING_OR_AMBIGUOUS_NAME'" in sql and "summary_row=5" in sql
+         "summary_sha256": "h", "row": 5, "item_id": 9, "candidates": ["A B"]},
+        {"verdict": "OUTSIDE_RM_PM_IND_DOMAIN", "summary_sha256": "h", "row": 7},
+        {"verdict": "UOM_DISAGREES", "summary_sha256": "h", "row": 6}])
+    assert sql.count("insert into") == 2 and "update " not in sql and "expect exactly 2" in sql
+    assert "summary_row" in sql and "'NAME_CORRECTED'" in sql and "'OUTSIDE_RM_PM_IND_DOMAIN'" in sql
+
+
+def test_unmapped_name_without_db_item_is_outside_domain(monkeypatch):
+    out = _run(monkeypatch, [rec(5, "Pack  FG", 3)], mrows(("Pack FG", "Btl", 3)), ["Pack FG"], [])
+    assert out[0]["verdict"] == "NO_UNIQUE_DB_ITEM"
+    import scripts.name_evidence_correction as m
+    monkeypatch.setattr(m, "read_summary", lambda p: {"company": "SASV T", "sha256": "h", "records": [rec(5, "Pack  FG", 3)]})
+    out = m.corroborate("s", "m", [], ["Pack FG"])
+    assert out[0]["verdict"] == "OUTSIDE_RM_PM_IND_DOMAIN"
