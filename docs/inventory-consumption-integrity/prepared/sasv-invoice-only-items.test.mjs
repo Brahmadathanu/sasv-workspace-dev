@@ -9,6 +9,16 @@ create table inv_movement_line(id bigserial primary key, company text, voucher_g
   tracking_no text, godown text);
 create table inv_warehouse_receipt_invoice_group(id bigint generated always as identity primary key, company text, inv_stock_item_id bigint, uom_id bigint, basis text, evidence text);
 create table inv_warehouse_receipt_invoice_member(group_id bigint, company text, voucher_guid text, line_key text, voucher_date date, line_hash text, line_role text, primary key(company,voucher_guid,line_key));
+create view v_inv_warehouse_receipt_invoice_group_state as
+  select id, case when basis='invoice_only' then 'INVOICE_ONLY' else 'OTHER' end reconciliation_status, null::numeric physical_correction_qty
+  from inv_warehouse_receipt_invoice_group;
+create view v_inv_movement_stock_posting as
+  select l.company, l.voucher_guid, l.line_key,
+         case when g.basis='invoice_only' then l.qty_norm_signed end physical_qty,
+         case when g.basis='invoice_only' then 'INVOICE_ONLY' else 'INVOICE_RELATIONSHIP_REVIEW' end stock_status
+  from inv_movement_line l
+  left join inv_warehouse_receipt_invoice_member m using (company, voucher_guid, line_key)
+  left join inv_warehouse_receipt_invoice_group g on g.id=m.group_id;
 `);
 // L(guid, item, overrides): one purchase line by default, dated 2026-01-01, godown 'G', unit 9
 const L = (g, item, o = {}) => `('${o.co ?? 'C'}','${g}','1','${o.d ?? '2026-01-01'}','h${g}','${o.vt ?? 'Credit Purchase'}','${o.mc ?? 'purchase'}','${o.dir ?? 'IN'}','${o.ns ?? 'OK'}',${o.q ?? 5},${o.item ?? item},${o.uom === null ? 'null' : (o.uom ?? 9)},${o.trk ? `'${o.trk}'` : 'null'},${o.gd === null ? 'null' : `'${o.gd ?? 'G'}'`})`;

@@ -245,3 +245,5 @@ See [receipt 35](35_PRODUCTION_APPROVAL_PACKAGE.md). PR 583 brought up to date w
 
 ## 2026-12-09 — Journal mechanism proved
 Operator summary shows the 19 Journal vouchers present with stock under ALLLEDGERENTRIES.LIST/INVENTORYALLOCATIONS.LIST (unsupported by parser v1.1). Parser v1.2 prepared and tested (not installed), invoice-only book rule finalised, receipt 35 rewritten as the execution-ready package. Progress remains 10/14.
+
+- 2026-12-09 (receipt 36): Fire Wood registers for FY24-25/25-26/26-27 validated (reconcile internally and across years); 108 omitted plain-Journal vouchers on 33 dates (1,005,690 Kg in, 190 Kg out) are the whole gap. Applied to production and verified: stock-posting admission `20261209140000`, opening-evidence supersession schema `20261209141000` (payload not inserted), structural-completeness + Journal stock-only admission `20261209142000`, invoice-only admission (1,985 groups, 9,721 lines, ids 208-2192). Actual local parity 3,495 / hold 335 / mismatch 392 / negative 1 (4,223 records). Parser v1.2 + structure-aware job staged; worker host unreachable, replay blocked. Milestones 10/14 accepted.

@@ -1,3 +1,5 @@
+> **Superseded in execution by [receipt 36](36_EXECUTION_RECEIPT.md):** the narration-based Journal rule referenced below was withdrawn and deleted; G1, G2 (schema), G4 and G6 were applied there.
+
 # Receipt 35 — consolidated production approval package (2026-12-09, execution-ready)
 
 Branches `docs/post-c1-closure-evidence` (PR #583) and `claude/inv-final-closure` carry the same commits. **Nothing below is applied to production; no worker file is installed.** No workbook-derived payload is in Git. Receipt 34's stale path to the posting SQL is corrected (the file is now a migration).
