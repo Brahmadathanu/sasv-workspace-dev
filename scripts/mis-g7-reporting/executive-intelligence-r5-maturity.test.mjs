@@ -37,7 +37,7 @@ test("static: no paginator remnants, one pagination-free list path, cache keys a
   const html = read("public/shared/executive-mis-dashboard.html"), js = read("public/shared/js/executive-mis-dashboard.js");
   assert.doesNotMatch(js, /Previous page|Next page|data-sales-page|goListPage|listPaginationHtml|renderListPagination|pagerHtml|PrevPage|NextPage|Showing \$\{(?!formatIntegerIN\(cs\.series\.length\))/); // the History comparison-chart note ("Showing n of m loaded groups") is not a list pager
   assert.doesNotMatch(js, /Page \$\{formatIntegerIN\(page\)\}/);
-  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-matfg-1/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=20/);
+  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-prodalerts-2/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=21/);
   const css = html.slice(html.indexOf("EI-R5 maturity"));
   assert.ok(css.length > 2500); assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
 });
@@ -163,8 +163,7 @@ test("integrated visuals: no chart block repeats the KPI chips; bars live inside
   assert.ok(await page.$(".ei-overview .ei-trend") || /full month series was not available/.test(await page.textContent(".ei-overview")), "trend drawn only when the full series arrived");
   await context.close();
   const f = await open({ width: 1280, lens: "finance" }); await f.page.waitForSelector(".finance-table"); assert.equal(await f.page.$$eval("#financeMetrics .ei-dbar", (e) => e.length), 2); assert.equal(await f.page.$$eval("figure.ei-chart", (e) => e.length), 0, "no repeated chart under the chips"); await f.context.close();
-  const pr = await open({ width: 1280, lens: "production" }); await pr.page.waitForSelector("#productionCounts .production-summary-card");
-  assert.ok((await pr.page.$$eval("#productionCounts .ei-dbar", (e) => e.length)) >= 3); assert.equal(await pr.page.$$eval("#productionCounts .ei-bars, #productionCounts .ei-subset", (e) => e.length), 0); await pr.context.close();
+  const pr = await open({ width: 1280, lens: "production" }); await pr.page.waitForSelector("#ppTabs"); assert.equal(await pr.page.$$eval("#tabPanel .ei-chart", (e) => e.length), 0, "R8 Production adds no chart block that repeats the KPI chips"); await pr.context.close();
   const so = await open({ width: 1280, permission: "sales-only", lens: "sales" }); await so.page.waitForSelector("#salesSumDash .sd-sum");
   assert.equal((await calls(so.page, "mv_mis_executive_summary")).length, 0); await so.context.close();
   const dn = await open({ width: 1280, permission: "denied", lens: "overview" }); await dn.page.waitForTimeout(400); assert.equal((await calls(dn.page, "ei_sales_history")).length, 0, "denied: no trend request"); await dn.context.close();

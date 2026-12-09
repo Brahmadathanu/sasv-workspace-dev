@@ -70,7 +70,7 @@ test("shell keyboard: vertical arrows, Home and End move focus between lenses; E
   assert.equal(await page.evaluate(() => document.activeElement.dataset.tab), "alerts", "wraps");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
-  await page.waitForFunction(() => location.hash === "#production");
+  await page.waitForFunction(() => /^#production(\/|$)/.test(location.hash));
   await context.close();
 });
 

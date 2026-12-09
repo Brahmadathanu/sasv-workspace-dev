@@ -1,4 +1,4 @@
-// Executive MIS: headline production count cards and the Production lens share ONE live pipeline response (v_mis_batch_pipeline).
+// Overview live pipeline: independently verify the accepted headline contract after Production R8 separated its reporting source.
 // Client behaviour only (MIS-C1 in-page Supabase mock); skipped, not failed, without Playwright.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -25,30 +25,24 @@ const init = () => {
   };
 };
 const kpi = (page, title) => page.$$eval(".kpi-card", (cs, t) => { const c = cs.find((x) => x.querySelector(".kpi-title")?.textContent.trim() === t); return c ? c.querySelector(".kpi-value").textContent.trim() : null; }, title);
-const lens = (page, title) => page.$$eval(".production-summary-card", (cs, t) => { const c = cs.find((x) => x.querySelector(".production-summary-title")?.textContent.trim() === t); return c ? c.querySelector(".production-summary-value").textContent.trim() : null; }, title);
+
 const open = (o) => openDashboard(browser, srv.base, { init, lens: "overview", ...o });
 const goOverview = async (page) => { await page.click('[data-tab="overview"]'); await page.waitForSelector(".ei-overview .kpi-card"); };
-const goProduction = async (page) => { await page.click('[data-tab="production"]'); await page.waitForSelector("#productionCounts .production-summary-card"); };
+
 const triple = (page) => Promise.all([kpi(page, "Active Pipeline Batches"), kpi(page, "Work in Process Batches"), kpi(page, "Overdue Work in Process Batches")]);
-const lensTriple = (page) => Promise.all([lens(page, "Active Pipeline Batches"), lens(page, "Work in Process Batches"), lens(page, "Overdue WIP Batches")]);
 
-test("Overview indicators equal the Production lens (live 315/96/70), not the stale snapshot (315/92/84), with exactly ONE live request", { skip: SK }, async () => {
+
+test("Overview uses live counts, not stale snapshot; navigating to Finance and back reuses the live result", { skip: SK }, async () => {
   const { page } = await open();
-  const overview = await triple(page);
-  assert.deepEqual(overview, ["315", "96", "70"]);
-  await goProduction(page);
-  assert.deepEqual(await lensTriple(page), ["315", "96", "70"]);
-  assert.deepEqual(overview, await lensTriple(page), "Overview and the Production lens show the same live response");
-  assert.equal((await calls(page, "v_mis_batch_pipeline")).length, 1, "tab entry reuses the shared live response");
-  assert.equal((await calls(page, "mv_mis_executive_summary")).length, 1);
-  await page.click('[data-tab="finance"]'); await page.click('[data-tab="production"]'); await page.waitForSelector("#productionCounts .production-summary-card");
-  assert.equal((await calls(page, "v_mis_batch_pipeline")).length, 1, "switching tabs does not duplicate the live request");
-  await goOverview(page);
-  assert.deepEqual(await triple(page), ["315", "96", "70"]);
-  assert.equal((await calls(page, "v_mis_batch_pipeline")).length, 1, "returning to the Overview does not duplicate it either");
-  await page.context().close();
+  try {
+    await page.waitForFunction(() => [...document.querySelectorAll(".kpi-value")].some(e => e.textContent.trim() === "96"));
+    assert.deepEqual(await triple(page), ["315","96","70"]);
+    await page.click('[data-tab="finance"]'); await goOverview(page);
+    assert.deepEqual(await triple(page), ["315","96","70"]);
+    assert.equal((await calls(page,"v_mis_batch_pipeline")).length,1);
+    assert.equal((await calls(page,"mv_mis_executive_summary")).length,1);
+  } finally { await page.context().close(); }
 });
-
 test("freshness: snapshot age is labelled as the executive-summary snapshot; live cards say Live and are not snapshot-dated", { skip: SK }, async () => {
   const { page } = await open();
   await page.click("#lastRefreshed"); await page.waitForSelector("#eiFreshPanel"); // R5: the detail moved from the old inline balloon into the consolidated freshness panel
@@ -60,60 +54,31 @@ test("freshness: snapshot age is labelled as the executive-summary snapshot; liv
   await page.context().close();
 });
 
-test("Refresh: one new live request, both views move together; failure shows Unavailable in both (no snapshot fallback) and Retry recovers", { skip: SK }, async () => {
+test("Overview refresh failure cannot substitute stale snapshot counts; refresh recovers", { skip: SK }, async () => {
   const { page } = await open();
-  await goProduction(page);
-  await page.evaluate(() => { window.__mis.pipe.mode = "fail"; });
-  await page.click("#refreshBtn");
-  await page.waitForSelector("#productionCounts .pv-state.error");
-  assert.match(await page.textContent("#productionCounts"), /pipeline boom/);
-  await goOverview(page);
-  assert.deepEqual(await triple(page), ["Unavailable", "Unavailable", "Unavailable"]);
-  assert.ok(!/\b84\b|\b92\b/.test(await page.textContent("#kpiGrid")), "snapshot figures are never substituted");
-  assert.equal((await calls(page, "v_mis_batch_pipeline")).length, 3, "first load, the refresh (failed), and one retry on re-entering a lens after a failure (also failed)");
-  await page.evaluate(() => { window.__mis.pipe.mode = "ok"; });
-  await page.click('[data-tab="production"]');                       // tab entry after a failure is itself a retry
-  await page.waitForSelector("#productionCounts .production-summary-card");
-  assert.equal((await calls(page, "v_mis_batch_pipeline")).length, 4);
-  assert.deepEqual(await lensTriple(page), ["315", "96", "70"]);
-  await goOverview(page);
-  assert.deepEqual(await triple(page), ["315", "96", "70"]);
-  await page.evaluate(() => { window.__mis.pipe.mode = "fail"; });
-  await page.click("#refreshBtn");
-  await page.click('[data-tab="production"]'); await page.waitForSelector("#productionCounts .pv-state.error");
-  await page.evaluate(() => { window.__mis.pipe.mode = "ok"; });
-  await page.click('[data-mis-retry="production-counts"]');
-  await page.waitForSelector("#productionCounts .production-summary-card");
-  assert.deepEqual(await lensTriple(page), ["315", "96", "70"]);
-  await page.context().close();
+  try {
+    await page.waitForFunction(() => [...document.querySelectorAll(".kpi-value")].some(e => e.textContent.trim() === "96"));
+    await page.evaluate(() => { window.__mis.pipe.mode = "fail"; });
+    await page.click("#refreshBtn");
+    await page.waitForFunction(() => [...document.querySelectorAll(".kpi-value")].filter(e => e.textContent.trim() === "Unavailable").length >= 3);
+    assert.deepEqual(await triple(page), ["Unavailable","Unavailable","Unavailable"]);
+    await page.evaluate(() => { window.__mis.pipe.mode = "ok"; });
+    await page.click("#refreshBtn");
+    await page.waitForFunction(() => [...document.querySelectorAll(".kpi-value")].some(e => e.textContent.trim() === "96"));
+    assert.deepEqual(await triple(page), ["315","96","70"]);
+  } finally { await page.context().close(); }
 });
-
-test("latest-request-wins: a late older pipeline response never overwrites a newer one across tab switch and Refresh; tab re-entry joins the in-flight request", { skip: SK }, async () => {
+test("Overview latest live pipeline response wins after overlapping refreshes", { skip: SK }, async () => {
   const { page } = await open();
-  await page.evaluate(() => { window.__mis.pipe.mode = "defer"; });
-  await page.click("#refreshBtn");                                   // request A in flight
-  await page.waitForFunction(() => window.__mis.pipe.q.length === 1);
-  await page.click('[data-tab="production"]');                       // joins A, no duplicate
-  await page.click('[data-tab="finance"]'); await page.click('[data-tab="production"]');
-  assert.equal(await page.evaluate(() => window.__mis.pipe.q.length), 1, "tab switches join the in-flight request");
-  await page.click("#refreshBtn");                                   // request B supersedes A
-  await page.waitForFunction(() => window.__mis.pipe.q.length === 2);
-  await page.evaluate((v) => window.__mis.pipe.q[1].resolve(v), PIPE(400, 50, 5));
-  await page.waitForFunction(() => /400/.test(document.getElementById("productionCounts").textContent));
-  await page.evaluate((v) => window.__mis.pipe.q[0].resolve(v), PIPE(111, 1, 1));  // stale A arrives late
-  await page.waitForTimeout(250);
-  assert.deepEqual(await lensTriple(page), ["400", "50", "5"]);
-  await goOverview(page);
-  assert.deepEqual(await triple(page), ["400", "50", "5"]);
-  await page.context().close();
-});
-
-test("preserved: finance/sales/inventory sources and the read-only evidence report are untouched by the pipeline change", { skip: SK }, async () => {
-  const { page } = await open();
-  await goProduction(page);
-  assert.ok(await page.$("#productionGovernance"), "evidence report still mounted");
-  assert.equal((await calls(page, "get_mis_production_value_summary")).length >= 1, true, "monetary production value source still used");
-  assert.equal((await calls(page, "mv_mis_executive_summary")).length, 1);
-  assert.equal((await calls(page, "v_mis_production_tab_summary")).length, 0);
-  await page.context().close();
+  try {
+    await page.waitForFunction(() => [...document.querySelectorAll(".kpi-value")].some(e => e.textContent.trim() === "96"));
+    await page.evaluate(() => { window.__mis.pipe.mode = "defer"; });
+    await page.click("#refreshBtn"); await page.waitForFunction(() => window.__mis.pipe.q.length === 1);
+    await page.click("#refreshBtn"); await page.waitForFunction(() => window.__mis.pipe.q.length === 2);
+    await page.evaluate(v => window.__mis.pipe.q[1].resolve(v), PIPE(400,50,5));
+    await page.waitForFunction(() => [...document.querySelectorAll(".kpi-value")].some(e => e.textContent.trim() === "400"));
+    await page.evaluate(v => window.__mis.pipe.q[0].resolve(v), PIPE(111,1,1));
+    await page.waitForTimeout(250);
+    assert.deepEqual(await triple(page), ["400","50","5"]);
+  } finally { await page.context().close(); }
 });

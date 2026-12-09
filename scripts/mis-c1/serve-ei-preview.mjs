@@ -1,9 +1,10 @@
 import { PAGE_PATH, startServer } from "./mis-harness.mjs";
 import { debtorFixture } from "./ei-debtor-fixture.mjs";
 import { stockFixture } from "./ei-stock-fixture.mjs";
+import { productionFixture } from "./ei-production-fixture.mjs";
 
 // One in-page fixture: the debtor/KYC contracts plus the synthetic Materials and Finished Goods contracts (?contract=installed|candidate).
-const combinedFixture = { toString: () => `(m) => { (${debtorFixture})(m); (${stockFixture})(m); }` };
+const combinedFixture = { toString: () => `(m) => { (${debtorFixture})(m); (${stockFixture})(m); (${productionFixture})("editor", {}); }` };
 
 // Isolated local preview of Executive Intelligence. Loopback only; nothing here publishes the PWA or releases Electron.
 //   fixture : in-page synthetic Supabase. Choose the permission contract with ?caps=<preset> (default: full executive).
