@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from lxml import etree
 
-PARSER_VERSION = "inv-movement-v1.1"
+PARSER_VERSION = "inv-movement-v1.2"
 
 _BAD_CTRL = re.compile(r"([^\x09\x0A\x0D\x20-퟿-�])")
 _BAD_NUMREF = re.compile(r"&#(?:[0-8]|1\d|2\d|3[0-1]);")
@@ -36,6 +36,9 @@ INV_TAGS = (
     "INVENTORYENTRIESIN.LIST",
     "INVENTORYENTRIESOUT.LIST",
 )
+# Journal vouchers carry their stock under a ledger entry, not under a voucher-level inventory list
+# (proved against the 2026-06-08 register: 19 Journals, Fire Wood only). Read ONLY for voucher type Journal.
+LEDGER_STOCK_TAG = "INVENTORYALLOCATIONS.LIST"
 _NUM_UNIT = re.compile(r"([-+]?\d[\d,]*\.?\d*|[-+]?\.\d+)\s*([^\d\s=,+-][^\s=]*)?")
 
 
@@ -120,6 +123,16 @@ def _direction(tag: str, entry) -> Tuple[Optional[str], bool]:
     return dp_dir, False
 
 
+def _stock_entries(v, vtype: str):
+    """(tag, entry, extra_flags) for every stock entry of a voucher, in document order."""
+    for child in v:
+        if child.tag in INV_TAGS:
+            yield child.tag, child, ()
+        elif child.tag == "ALLLEDGERENTRIES.LIST" and vtype == "Journal":
+            for ia in child.findall(LEDGER_STOCK_TAG):
+                yield LEDGER_STOCK_TAG, ia, ("LEDGER_ALLOCATION_STOCK",)
+
+
 def _s(x: Optional[Decimal]) -> Optional[str]:
     return None if x is None else format(x, "f")
 
@@ -193,15 +206,13 @@ def parse_movement_lines(
             had_inv = False
             entry_idx = 0
             first_new = len(lines)
-            for child in v:
-                if child.tag not in INV_TAGS:
-                    continue
+            for tag, child, extra_flags in _stock_entries(v, vtype):
                 item = _txt(child, "STOCKITEMNAME")
                 if not item:
                     continue  # empty placeholder entry
                 entry_idx += 1
                 had_inv = True
-                direction, conflict = _direction(child.tag, child)
+                direction, conflict = _direction(tag, child)
                 if conflict:
                     st["direction_conflicts"] += 1
                 entry_qty_txt = _txt(child, "ACTUALQTY") or _txt(child, "BILLEDQTY")
@@ -222,7 +233,7 @@ def parse_movement_lines(
                     # allocation qty when present; a single allocation may inherit the entry qty
                     qtxt = aq or (entry_qty_txt if not multi else "")
                     q = parse_qty(qtxt)
-                    flags: List[str] = []
+                    flags: List[str] = list(extra_flags)
                     if multi and not aq:
                         flags.append("ALLOC_QTY_MISSING")
                         q = parse_qty(entry_qty_txt) if ai == 0 else parse_qty("")

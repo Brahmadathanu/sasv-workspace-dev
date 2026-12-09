@@ -118,3 +118,27 @@ def test_multi_allocation_creates_one_line_per_godown_with_flag_when_qty_missing
 def test_zero_voucher_day_is_empty_not_error():
     lines, st = parse_movement_lines(doc(), D)
     assert lines == [] and st["vouchers_seen"] == 0 and len(st["source_hash"]) == 64
+
+
+def _journal(vtype):
+    led = ("<ALLLEDGERENTRIES.LIST><LEDGERNAME>Wood Expense</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>"
+           "<INVENTORYALLOCATIONS.LIST><STOCKITEMNAME>Fire Wood</STOCKITEMNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>"
+           "<ACTUALQTY>19510.000 Kg. =  19510000</ACTUALQTY><AMOUNT>-136570.00</AMOUNT>"
+           "<BATCHALLOCATIONS.LIST><GODOWNNAME>Main</GODOWNNAME></BATCHALLOCATIONS.LIST></INVENTORYALLOCATIONS.LIST>"
+           "</ALLLEDGERENTRIES.LIST>")
+    return voucher("j1", vtype, [], number="001", mode="Accounting Invoice", extra=led)
+
+
+def test_journal_ledger_allocation_stock_is_read():
+    lines, st = parse_movement_lines(doc(_journal("Journal")), D)
+    assert len(lines) == 1 and st["vouchers_with_inventory"] == 1
+    r = lines[0]
+    assert (r["tally_item_name"], r["direction"], r["qty_orig"], r["uom_orig"], r["godown"]) == \
+        ("Fire Wood", "IN", "19510.000", "Kg.", "Main")
+    assert r["voucher_shape"] == "IN_ONLY" and "LEDGER_ALLOCATION_STOCK" in r["parse_flags"]
+    assert r["line_hash"]
+
+
+def test_ledger_allocation_stock_not_read_for_other_voucher_types():
+    lines, st = parse_movement_lines(doc(_journal("Credit Purchase")), D)
+    assert lines == [] and st["vouchers_with_inventory"] == 0

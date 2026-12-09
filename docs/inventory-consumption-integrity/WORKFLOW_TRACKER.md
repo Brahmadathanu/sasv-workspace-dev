@@ -242,3 +242,6 @@ See [receipt 34](34_INTEGRATION_CONTINUATION_RECEIPT.md). Stock-posting admissio
 
 ## 2026-12-09 — production approval package
 See [receipt 35](35_PRODUCTION_APPROVAL_PACKAGE.md). PR 583 brought up to date with main; remote integrated-pec and isolated checks pass. Posting-admission and opening-evidence supersession migrations are versioned and guard-pinned (not applied). Invoice-relationship holds analysed; a scoped invoice-only rule is prepared. Planner fixtures pass with machine-exported definitions. Journal diagnosis awaits the owner operator summary. Progress remains 10/14.
+
+## 2026-12-09 — Journal mechanism proved
+Operator summary shows the 19 Journal vouchers present with stock under ALLLEDGERENTRIES.LIST/INVENTORYALLOCATIONS.LIST (unsupported by parser v1.1). Parser v1.2 prepared and tested (not installed), invoice-only book rule finalised, receipt 35 rewritten as the execution-ready package. Progress remains 10/14.

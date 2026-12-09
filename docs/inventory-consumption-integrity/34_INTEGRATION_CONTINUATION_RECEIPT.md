@@ -7,7 +7,7 @@ Branch `claude/inv-final-closure`, built on PR #583 head `8c5cf758`, then merged
 | State | Items |
 |---|---|
 | **Verified (executed)** | Planner fixtures S4, S5, JIT, CCF on PostgreSQL 17.5 (also with live function definitions); stock-posting admission test; integrated-PEC diagnosis and its fix; local what-if reconciliation; eleven-name corroboration; agent suite 49 passed, 2 skipped |
-| **Prepared, not applied** | `SASV_STOCK_POSTING_ADMISSION_PREPARED.sql`; guarded name-evidence correction (generated locally, kept out of Git); ASUS-PN41 runbook |
+| **Prepared, not applied** | `20261209140000_inv_stock_posting_admission.sql (moved to supabase/migrations)`; guarded name-evidence correction (generated locally, kept out of Git); ASUS-PN41 runbook |
 | **Blocked on the owner** | ASUS-PN41 operator run (Journal mechanism); production review and apply of the posting admission |
 | **Deferred** | Journal parser/request correction (needs operator evidence); planner cutover; C2 publication |
 
@@ -82,7 +82,7 @@ Caveat: the three live definitions were re-typed from the read-only export with 
 ## 9. Exact migration and worker deployment package
 
 **Database (owner approval needed, in this order):**
-1. Review [SASV_STOCK_POSTING_ADMISSION_PREPARED.sql](prepared/SASV_STOCK_POSTING_ADMISSION_PREPARED.sql): one table, a policy of three rows, and one replaced view. Reversible by re-creating the previous view and dropping the table (rollback in the file). It is a `docs/` file by design, so no pin is needed in the protected-path guard. Moving it into `supabase/migrations/` later requires a reviewed pin and a head-branch allowance in `scripts/lib/pec-protected-path-guard.mjs`, as for receipt 30; that is a deliberate review gate and is not added here.
+1. Review [20261209140000_inv_stock_posting_admission.sql (moved to supabase/migrations)](../../supabase/migrations/20261209140000_inv_stock_posting_admission.sql): one table, a policy of three rows, and one replaced view. Reversible by re-creating the previous view and dropping the table (rollback in the file). It is a `docs/` file by design, so no pin is needed in the protected-path guard. Moving it into `supabase/migrations/` later requires a reviewed pin and a head-branch allowance in `scripts/lib/pec-protected-path-guard.mjs`, as for receipt 30; that is a deliberate review gate and is not added here.
 2. After the posting change, re-run the comparison from the receipt-33 pipeline to confirm section 5.
 3. Name-evidence correction for four rows (section 6), after re-generating and reviewing the SQL.
 

@@ -25,20 +25,20 @@ DIRECT = ('<INVENTORYENTRIESIN.LIST><STOCKITEMNAME>Item X</STOCKITEMNAME><ISDEEM
           '<ACTUALQTY>5 Kg</ACTUALQTY></INVENTORYENTRIESIN.LIST>')
 
 
-def test_nested_journal_stock_is_reported_as_unparsed():
-    result = audit(register(voucher("g1", "001", "Journal", NESTED)), DAY)
+def test_nested_stock_outside_journal_is_still_reported_as_unparsed():
+    result = audit(register(voucher("g1", "001", "Credit Purchase", NESTED)), DAY, numbers={"001"})
     v = result["vouchers"][0]
     assert v["stock_item_count"] == 1 and v["parser_emitted"] == []
     assert not v["stock_elements"][0]["under_parser_container"]
     assert result["selected_with_stock_elements_but_no_parser_lines"] == 1
-    assert result["stock_paths_by_voucher_type"]["Journal"] == {
+    assert result["stock_paths_by_voucher_type"]["Credit Purchase"] == {
         "ALLLEDGERENTRIES.LIST/INVENTORYALLOCATIONS.LIST": 1}
 
 
 def test_supported_container_is_parsed_and_names_are_hashed():
     result = audit(register(voucher("g2", "002", "Journal", DIRECT + NESTED)), DAY)
     v = result["vouchers"][0]
-    assert [e["qty"] for e in v["parser_emitted"]] == ["5"]
+    assert [e["qty"] for e in v["parser_emitted"]] == ["5", "10"]  # parser v1.2 also reads Journal ledger stock
     assert v["ledger_entries"][0]["ledger"].startswith("h:")
     assert "Supplier A" not in str(result)
     kept = audit(register(voucher("g3", "003", "Journal", NESTED)), DAY, names=True)
