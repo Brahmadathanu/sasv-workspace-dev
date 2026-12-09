@@ -234,7 +234,7 @@ export const EI_PRODUCTION_ALERTS_SERVER_BLOBS = Object.freeze({
 // Owner-directed Production scope candidate, exact source files; deployment gated separately.
 export const EI_PRODUCTION_SCOPE_BRANCH = "chatgpt/ei-r8-production-product-scope";
 export const EI_PRODUCTION_SCOPE_BLOBS = Object.freeze({
-  "supabase/migrations/20261209120000_ei_production_product_scope.sql": "fddb04079bd9b9a3bf2fdad26824d53ebed64862",
+  "supabase/migrations/20261209120000_ei_production_product_scope.sql": "8103f44f930dc0b8b5b7535b07a8693aa375258b",
   "supabase/tests/mis_g7/ei_r8_production_pg.test.mjs": "5747281545cf0d79defe5f11b112317810c2b523",
   "supabase/tests/mis_g7/production_r8/product_scope.sql": "e5a213eed9ea70b4755b56183514059d91850b47",
   "supabase/tests/mis_g7/production_r8/product_scope_fixture.sql": "6a90834cec4e228efe5d9540b07f68c60cc74638",
