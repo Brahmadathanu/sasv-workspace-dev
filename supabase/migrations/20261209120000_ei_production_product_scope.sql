@@ -19,7 +19,7 @@ BEGIN
  END IF;
  FOR k,v IN SELECT * FROM jsonb_each(f) LOOP
    IF k NOT IN ('category_id','sub_category_id','group_id','sub_group_id')
-      OR jsonb_typeof(v)<>'number' OR v::text !~ '^[0-9]{1,10}
+      OR jsonb_typeof(v)<>'number' OR v::text !~ '^[0-9]{1,10}$' THEN
      RAISE EXCEPTION 'Invalid production classification filter' USING ERRCODE='22023';
    END IF;
    IF (v::text)::numeric>2147483647 THEN RAISE EXCEPTION 'Invalid production classification filter' USING ERRCODE='22023'; END IF;
