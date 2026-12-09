@@ -226,7 +226,7 @@ export function alertsViewModel(source) {
     const state = findings === null ? "UNAVAILABLE" : r.state === "REVIEW" || r.state === "CLEAR" ? r.state : "UNAVAILABLE";
     const debtorKyc = r.key === "finance.debtor_kyc_incomplete" && r.deep_link?.lens === "finance" &&
       r.deep_link?.panel === "debtor-kyc" && r.deep_link?.partition === "unclassified";
-    return { ...(debtorKyc ? { debtorKyc, exposureAmount: num(r.exposure_amount) } : {}), key: String(r.key ?? ""), label: String(r.label ?? ""), evidenceDate: r.evidence_date ?? null, findings, state, severity: String(r.severity ?? "REVIEW_ONLY") };
+    return { ...(debtorKyc ? { debtorKyc, exposureAmount: num(r.exposure_amount) } : {}), key: String(r.key ?? ""), label: String(r.label ?? ""), evidenceDate: r.evidence_date ?? null, findings, state, severity: String(r.severity ?? "REVIEW_ONLY"), evidenceBasis: r.evidence_basis ? String(r.evidence_basis) : "", deepLink: r.deep_link && typeof r.deep_link === "object" ? r.deep_link : null };
   });
   return { state: items.length ? "ok" : "empty", title: items.length ? "" : "No alerts reported by the source", body: "", partial, catalogue: String(d.catalogue || ""), items };
 }

@@ -9,6 +9,10 @@ on:
       - 'docs/executive-intelligence-r2/candidates/sales-month-state/*.sql'
       - 'supabase/tests/mis_g7/ei_r3_r4*.mjs'
       - 'supabase/tests/mis_g7/ei_r8_sales_performance_pg.test.mjs'
+      - 'supabase/tests/mis_g7/ei_r8_production_pg.test.mjs'
+      - 'supabase/tests/mis_g7/production_r8/**'
+      - 'supabase/migrations/20261208161725_ei_production_approved_cost_reference.sql'
+      - 'supabase/rollback-evidence/ei-r8-production/**'
       - 'supabase/tests/mis_g7/sales_performance/**'
       - 'supabase/migrations/20261130*sales*.sql'
       - 'supabase/tests/mis_g7/ei_access_live_catalog_fixture.sql'
@@ -53,7 +57,7 @@ jobs:
       - name: Initial and extended tests
         run: |
           set -o pipefail
-          node --test supabase/tests/mis_g7/ei_r3_r4_pg.test.mjs supabase/tests/mis_g7/ei_r3_r4_extended_pg.test.mjs supabase/tests/mis_g7/ei_r3_r4_access_pg.test.mjs supabase/tests/mis_g7/ei_r8_sales_performance_pg.test.mjs | tee ei-pg-results.txt
+          node --test supabase/tests/mis_g7/ei_r3_r4_pg.test.mjs supabase/tests/mis_g7/ei_r3_r4_extended_pg.test.mjs supabase/tests/mis_g7/ei_r3_r4_access_pg.test.mjs supabase/tests/mis_g7/ei_r8_sales_performance_pg.test.mjs supabase/tests/mis_g7/ei_r8_production_pg.test.mjs | tee ei-pg-results.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

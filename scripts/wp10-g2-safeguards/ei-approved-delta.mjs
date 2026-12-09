@@ -164,8 +164,16 @@ export const EI_MATFG_REFINEMENT_BLOBS = Object.freeze({
   "public/shared/executive-mis-dashboard.html": "5aa11774186f3048a98cc9e195d5e328d1f3c91f",
   "public/shared/js/executive-mis-dashboard.js": "dddb5c0d59db8c41945f69247f77dbb7db8bce8c",
 });
+// Owner-authorised PR #585 baseline: exact independently checked client blobs on this branch only.
+export const EI_PRODUCTION_ALERTS_CLIENT_BRANCH = "claude/ei-r8-lenses-impl-a8s1bu";
+export const EI_PRODUCTION_ALERTS_CLIENT_BLOBS = Object.freeze({
+  "public/shared/js/ei-production-model.js": "22035efbe4e2dd4d262b3615d385349bc5f3b15c",
+  "public/shared/js/executive-mis-dashboard.js": "92fe70d6b643720fc6ec1724ada55b228c78bfd1",
+  "public/shared/js/executive-intelligence-model.js": "e7aec2849448794125b6e3d1883a1dd2e0a6fb99",
+  "public/shared/executive-mis-dashboard.html": "1e3cf9f39a936ab7ca974d434beb69a8ac9e7d2d"
+});
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
- const pins = branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
+ const pins = branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob === pins[path] && workingBlob === committedBlob;
 }
 export function eiRegistryApproved(path, branch, committedBlob, workingBlob, baseBlob) {
@@ -212,8 +220,19 @@ export const EI_ACCESS_GOVERNANCE_SERVER_BLOBS = Object.freeze({
   "supabase/tests/mis_g7/ei_access_governance_fixture.sql": "62618cf09447c9957b352ac2c5f0a9896bfbdc10",
   "supabase/tests/mis_g7/ei_r3_r4_access_pg.test.mjs": "b7ee223659fdb2803b1b68e314fd95605221d59d",
 });
+// Independently reviewed PR #584, exact tested head 68f9c7e88698ed3a7cf1597a489557bb432cb153; production activation separately gated.
+export const EI_PRODUCTION_ALERTS_BRANCH = "chatgpt/ei-r8-production-alerts-server";
+export const EI_PRODUCTION_ALERTS_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261208161725_ei_production_approved_cost_reference.sql": "7d98bd684f1e709fd0e6a22465c8c6cf553f9303",
+  "supabase/rollback-evidence/ei-r8-production/drop_production_contracts.sql": "7f7f3f88c8d4197b2b129a97350a00b0df24c717",
+  "supabase/rollback-evidence/ei-r8-production/restore_management_alerts.sql": "717bef12396bf04432a4ea2cebf62fdf0097459d",
+  "supabase/rollback-evidence/ei-r8-production/restore_production_value_summary.sql": "0b411c5eb6787b62afd464fc9d6f59ab757e3448",
+  "supabase/tests/mis_g7/ei_r8_production_pg.test.mjs": "4d9e733248c027ced6521b7de593c1f38b395be3",
+  "supabase/tests/mis_g7/production_r8/fixture.sql": "117129d1b6896b93749c24d885a2eb1b67b6e8a0",
+  "supabase/tests/mis_g7/production_r8/regression.sql": "0d7863e4549ead882506bfd21ba2aa66b16059a4"
+});
 export function eiServerApproved(path,branch,committedBlob,workingBlob) {
- const pins = branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
+ const pins = branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
    : branch === EI_DEBTOR_KYC_BRANCH ? EI_DEBTOR_KYC_SERVER_BLOBS
    : branch === EI_STATE_SORTING_BRANCH ? EI_STATE_SORTING_SERVER_BLOBS
    : [EI_BRANCH,"fix/executive-intelligence-r1-server",EI_R8_BRANCH].includes(branch) ? EI_SERVER_BLOBS : null;

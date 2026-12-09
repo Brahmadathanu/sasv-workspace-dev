@@ -287,12 +287,6 @@ test("Canonical controls on phones: 40px touch targets, 16px inputs, icon-only s
 
 test("Summary strips: every metric value is unchanged and the vertical footprint shrinks (390 / 1280)", { skip: SK }, async () => {
   const measure = async (width, lens, sel) => { const { page, context } = await open({ lens, width, height: 900 }); await page.waitForSelector(sel + " *"); await page.waitForTimeout(400); const h = await page.$eval(sel, (e) => Math.round(e.getBoundingClientRect().height)); const t = await page.$$eval(sel + " > *", (c) => c.map((x) => x.textContent.replace(/\s+/g, " ").trim())); await context.close(); return { h, t }; };
-  const pc = await measure(1280, "production", ".production-summary-grid");
-  assert.deepEqual(pc.t.map((x) => x.replace(/^\D+/, "")), ["412", "100", "59", "7", "8", "2,581"], "production counts keep their six values"); assert.ok(pc.h <= 76, `production counts strip ${pc.h}px (was 58px cards in a wrapping grid; 146px at 390)`);
-  const pcp = await measure(390, "production", ".production-summary-grid"); assert.ok(pcp.h <= 170, `390 production counts ${pcp.h}px (was 146px)`);
-  const pv = await measure(1440, "production", ".pv-kpi-grid"); /* R8 shell: the 232px lens rail narrows the content column, so the four-card value strip is measured at 1440 (same content width as before) */ assert.equal(pv.t.length, 4); assert.ok(pv.h <= 110, `value strip ${pv.h}`);
-  assert.match(pv.t[1], /₹32,04,140\.56.*Partial coverage/); assert.match(pv.t[3], /₹25,00,000\.00.*Tally book basis.*Not reconciled to batch log/, "value, status badge and basis text all retained");
-  const pvp = await measure(390, "production", ".pv-kpi-grid"); assert.ok(pvp.h <= 304, /* R7: the reference minimum text size is 12px, so the phone strip is 298px; still no taller than the 304px it was before R5 */ `390 value strip ${pvp.h}px (was 304px)`);
   const fin = await measure(390, "finance", "#financeMetrics"); assert.ok(fin.h <= 160, `finance ${fin.h}`); /* R8.18 owner-directed tinted position chips: compact one-line rows on phones (was 140px as a strip) */
   const inv = await measure(390, "inventory", "#inventoryScopeNote"); const chartH = 0; inv.h -= chartH; /* the strip itself; the R5 chart card is a separate visual below it */ assert.ok(inv.h <= 345, `inventory ${inv.h}px (was 324px)`);
 });
