@@ -8358,6 +8358,15 @@ function wireEvents() {
     const { changed } = await refreshCapabilities();
     if (changed) { await startAccessibleView(); return; }
     if (ACTIVE_TAB === "kyc") return;
+    // Explicit refresh invalidates Production mode caches and supersedes any in-flight read.
+    if (ACTIVE_TAB === "production" && can("production")) {
+      for (const m of PP_MODES) {
+        beginRequest(`pp:${m.id}`);
+        PP.res[m.id] = ppRes();
+      }
+      PP.note = "";
+      return ppLoad(PP.mode, { force: true });
+    }
     return can("overview") || can("finance") ? loadExecutiveSummary() : loadActiveTab();
   });
   // Same lifecycle as Stock Checker: shared glyph/label/a11y via mountModuleHome, then Platform.goHome (PWA and Electron).
