@@ -162,6 +162,8 @@ test("protected files: PEC, PWL, Costing, e-Aushadhi, migrations, workflows and 
   // Owner-approved legacy Sales Viewer retirement: exact reviewed planning blobs only.
   // Any subsequent modification to either protected file still fails this guard.
   const approvedPlanningBlobs = new Map([
+    // PR #585: exact reviewed pure Production/Alerts client model; unrelated files remain prohibited.
+    ["public/shared/js/ei-production-model.js", "22035efbe4e2dd4d262b3615d385349bc5f3b15c"],
     ["scripts/pec-protected-path-guard.test.mjs", "85180703ebd6192ad46423482d5c28868195a32e"],
     ["supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql", "ee3b7d406003ff2765cedd464e8773a036ed53ed"],
     ["scripts/lib/pec-protected-path-guard.mjs", "a7fefc9755fdd7716d94ee663aadb28aab1a4e7e"],
