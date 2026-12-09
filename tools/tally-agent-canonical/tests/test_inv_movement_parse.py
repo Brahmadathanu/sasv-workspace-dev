@@ -142,3 +142,60 @@ def test_journal_ledger_allocation_stock_is_read():
 def test_ledger_allocation_stock_not_read_for_other_voucher_types():
     lines, st = parse_movement_lines(doc(_journal("Credit Purchase")), D)
     assert lines == [] and st["vouchers_with_inventory"] == 0
+
+
+# --- structural completeness (independent of business classification) -----------------------------
+def test_structure_journal_supported_has_no_exception():
+    _, st = parse_movement_lines(doc(_journal("Journal")), D)
+    s = st["structure"]
+    assert s["inventory_bearing_vouchers"] == 1 and s["supported_allocations"] == 1
+    assert s["unsupported_allocations"] == 0 and s["exceptions"] == []
+
+
+def test_structure_nested_stock_in_other_voucher_type_is_unsupported_and_scoped():
+    lines, st = parse_movement_lines(doc(_journal("Credit Purchase")), D)
+    s = st["structure"]
+    assert lines == [] and s["unsupported_allocations"] == 1 and s["unsupported_vouchers"] == 1
+    e = s["exceptions"][0]
+    assert (e["voucher_type"], e["voucher_number"], e["voucher_guid"], e["allocations"]) == ("Credit Purchase", "001", "j1", 1)
+    assert e["ancestry"] == "ALLLEDGERENTRIES.LIST/INVENTORYALLOCATIONS.LIST"
+
+
+def test_structure_exception_does_not_invalidate_other_vouchers_of_the_day():
+    lines, st = parse_movement_lines(doc(_journal("Credit Purchase"), voucher(
+        "ok", "Firewood - Issue", [("INVENTORYENTRIESOUT.LIST", "Fire Wood", "10.000 Kg.", "No", FW, FW)], number="9")), D)
+    assert len(lines) == 1 and st["structure"]["supported_allocations"] == 1
+    assert st["structure"]["unsupported_allocations"] == 1
+
+
+def test_structure_accounting_only_voucher_is_not_inventory_bearing():
+    v = voucher("a1", "Journal", [], number="5", mode="Accounting Invoice",
+                extra="<ALLLEDGERENTRIES.LIST><LEDGERNAME>Cash</LEDGERNAME><AMOUNT>10</AMOUNT></ALLLEDGERENTRIES.LIST>")
+    lines, st = parse_movement_lines(doc(v), D)
+    s = st["structure"]
+    assert lines == [] and s["inventory_bearing_vouchers"] == 0 and s["unsupported_allocations"] == 0
+
+
+def test_structure_nested_duplicate_representation_is_counted_not_read_twice():
+    extra = ""
+    inner = ("<ALLINVENTORYENTRIES.LIST><STOCKITEMNAME>Fire Wood</STOCKITEMNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>"
+             "<ACTUALQTY>5.000 Kg.</ACTUALQTY><AMOUNT>1</AMOUNT>"
+             "<INVENTORYALLOCATIONS.LIST><STOCKITEMNAME>Fire Wood</STOCKITEMNAME></INVENTORYALLOCATIONS.LIST>"
+             "</ALLINVENTORYENTRIES.LIST>")
+    v = voucher("d1", "Purchase", [], number="7", extra=inner)
+    lines, st = parse_movement_lines(doc(v), D)
+    s = st["structure"]
+    assert len(lines) == 1 and s["supported_allocations"] == 1
+    assert s["duplicate_representations"] == 1 and s["unsupported_allocations"] == 0
+
+
+def test_structure_unknown_voucher_type_with_standard_inventory_is_supported():
+    v = voucher("u1", "Brand New Type", [("ALLINVENTORYENTRIES.LIST", "Fire Wood", "3.000 Kg.", "Yes", FW, "")], number="2")
+    lines, st = parse_movement_lines(doc(v), D)
+    assert len(lines) == 1 and st["structure"]["unsupported_allocations"] == 0 and lines[0]["voucher_type"] == "Brand New Type"
+
+
+def test_structure_rerun_is_idempotent_for_hashes():
+    a, _ = parse_movement_lines(doc(_journal("Journal")), D)
+    b, _ = parse_movement_lines(doc(_journal("Journal")), D)
+    assert [x["line_hash"] for x in a] == [x["line_hash"] for x in b] and len({x["line_key"] for x in a}) == len(a)

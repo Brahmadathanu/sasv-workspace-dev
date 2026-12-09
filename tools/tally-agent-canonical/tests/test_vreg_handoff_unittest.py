@@ -62,7 +62,8 @@ class Handoff(unittest.TestCase):
             job.run_action("upsert", tokens, self.db)
         receipt = self.db.calls[-1][1]["p_receipt"]
         self.assertEqual(receipt["outcome"], "SUCCESS")
-        return fetch.call_count, receipt["details"]
+        self.assertIn("structure", receipt["details"])
+        return fetch.call_count, {k: v for k, v in receipt["details"].items() if k != "structure"}
 
     def test_reuses_completed_producer_and_receipts_source(self):
         self.assertEqual(self.run_upsert(), (
