@@ -231,8 +231,17 @@ export const EI_PRODUCTION_ALERTS_SERVER_BLOBS = Object.freeze({
   "supabase/tests/mis_g7/production_r8/fixture.sql": "117129d1b6896b93749c24d885a2eb1b67b6e8a0",
   "supabase/tests/mis_g7/production_r8/regression.sql": "0d7863e4549ead882506bfd21ba2aa66b16059a4"
 });
+// Owner-directed Production scope candidate, exact source files; deployment gated separately.
+export const EI_PRODUCTION_SCOPE_BRANCH = "chatgpt/ei-r8-production-product-scope";
+export const EI_PRODUCTION_SCOPE_BLOBS = Object.freeze({
+  "supabase/migrations/20261209120000_ei_production_product_scope.sql": "8103f44f930dc0b8b5b7535b07a8693aa375258b",
+  "supabase/tests/mis_g7/ei_r8_production_pg.test.mjs": "5747281545cf0d79defe5f11b112317810c2b523",
+  "supabase/tests/mis_g7/production_r8/product_scope.sql": "e5a213eed9ea70b4755b56183514059d91850b47",
+  "supabase/tests/mis_g7/production_r8/product_scope_fixture.sql": "6a90834cec4e228efe5d9540b07f68c60cc74638",
+  "supabase/rollback-evidence/ei-r8-production/restore_product_scope.sql": "ab310af602f1163405de7774b4d041de3f91c382"
+});
 export function eiServerApproved(path,branch,committedBlob,workingBlob) {
- const pins = branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
+ const pins = branch === EI_PRODUCTION_SCOPE_BRANCH ? EI_PRODUCTION_SCOPE_BLOBS : branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
    : branch === EI_DEBTOR_KYC_BRANCH ? EI_DEBTOR_KYC_SERVER_BLOBS
    : branch === EI_STATE_SORTING_BRANCH ? EI_STATE_SORTING_SERVER_BLOBS
    : [EI_BRANCH,"fix/executive-intelligence-r1-server",EI_R8_BRANCH].includes(branch) ? EI_SERVER_BLOBS : null;
