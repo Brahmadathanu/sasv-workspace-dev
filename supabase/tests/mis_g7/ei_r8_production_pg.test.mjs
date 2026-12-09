@@ -7,6 +7,10 @@ const files = {
   fixture: './production_r8/fixture.sql',
   migration: '../../migrations/20261208161725_ei_production_approved_cost_reference.sql',
   regression: './production_r8/regression.sql',
+  scopeFixture: './production_r8/product_scope_fixture.sql',
+  scopeMigration: '../../migrations/20261209120000_ei_production_product_scope.sql',
+  scopeRegression: './production_r8/product_scope.sql',
+  scopeRollback: '../../rollback-evidence/ei-r8-production/restore_product_scope.sql',
   rollbackAlerts: '../../rollback-evidence/ei-r8-production/restore_management_alerts.sql',
   rollbackValue: '../../rollback-evidence/ei-r8-production/restore_production_value_summary.sql',
   rollbackNew: '../../rollback-evidence/ei-r8-production/drop_production_contracts.sql',
@@ -33,7 +37,7 @@ test('R8 production and alerts migration, role/measurement regression and exact 
     const before = sql(fingerprints);
     sql('BEGIN;\n' + read('migration') + '\nCOMMIT;');
     assert.notEqual(sql(fingerprints), before);
-    sql(read('regression'));
+    sql(read('regression') + "\n" + read('scopeFixture') + "\n" + read('scopeMigration') + "\n" + read('scopeRegression') + "\n" + read('scopeRollback'));
     sql('BEGIN;\n' + read('rollbackAlerts') + read('rollbackValue') + read('rollbackNew') + '\nCOMMIT;');
     assert.equal(sql(fingerprints), before);
     assert.equal(sql("SELECT to_regprocedure('public.ei_production_performance(text,date,date,bigint,integer,integer,boolean)') IS NULL;"), 't');
