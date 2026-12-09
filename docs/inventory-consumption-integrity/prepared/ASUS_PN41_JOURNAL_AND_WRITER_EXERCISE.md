@@ -1,5 +1,9 @@
 # ASUS-PN41 source verification exercise
 
+> **Verified layout, 2026-12-09 (receipt 33).** The worker share is `\\192.168.0.4\tally-agent` (the NetBIOS name hangs from the development PC) and is `C:\tally-agent`: scripts, `config`, `logs`. The installed code and today's agent log write the active voucher register working data to **`D:\tally-agent\work\vreg-in`** (hard-coded in `agent.py`, `fetch_vreg_local.py`, `inv_movement_job.py`, `parse_rm_pm_issues.py`, `vreg_purchases_job.py`), while `vreg_common.py` still names the C: path, whose copy on the share is stale. Treat both roots as candidates until `ASUS_PN41_OPERATOR_BUNDLE.ps1` reports which exist. The earlier ASUS-PN14 reference is obsolete.
+>
+> **Superseded by one script.** Steps 1–5 below are consolidated in [ASUS_PN41_OPERATOR_BUNDLE.ps1](ASUS_PN41_OPERATOR_BUNDLE.ps1), which also runs the new `journal_ancestry_audit.py`. Step 5's writer trace was completed from the share (receipt 33 section 9); only scheduler and service state still needs the host.
+
 Run on ASUS-PN41 as the installed worker account during the approved operator window. Use the secured worker filesystem for the raw XML, workbooks and derived voucher details. Send only the approved evidence summary through the established incident channel. This is a read-only Tally and worker exercise with local evidence output.
 
 1. Identify the running process and its working directory. Verify the code and data roots against the worker service configuration. The last recorded roots were `C:\tally-agent` and `D:\tally-agent`. Keep command-line secrets and the service environment out of the receipt.

@@ -233,3 +233,6 @@ The owner confirmed the production Explorer PWA after PR #582 (`b2144abd`). Rece
 
 ## 2026-12-09 — post-Codex closure
 See [receipt 32](32_POST_CODEX_CLOSURE_RECEIPT.md). FY26-27 coverage now 252/252 through 8 Dec; the 8 Dec book comparison is blocked on the local Stock Summary workbook. Isolated planner fixtures and 10 targeted tests pass. Milestone 07 remains open. Progress remains 10/14.
+
+## 2026-12-09 — local final closure
+See [receipt 33](33_LOCAL_FINAL_CLOSURE_RECEIPT.md). FY26-27 book comparison executed: 956 parity, 469 item holds, 8 mismatches, 1 negative book of 1,434; totals across the three FYs 2,413 / 1,546 / 263 / 1 of 4,223. The 143 holds all trace to unclassified `Stock Journal : RMS` lines (owner policy B2 needed); the raw 8 June register is not retained, the omission mechanism is not yet proved and the single ASUS-PN41 operator bundle is prepared. The installed monthly consumables writer is registered but dormant (last write 2025-09-10). Live data root evidence shows `D:	ally-agent` in use. Progress remains 10/14.
