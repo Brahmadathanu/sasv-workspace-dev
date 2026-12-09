@@ -440,19 +440,7 @@ test("Finished Goods: current stock vs period flows kept apart; zero stock separ
   await page.context().close();
 });
 
-test("Production Performance (legacy value/evidence lens): retired by R8, replaced by ei_production_performance; see executive-intelligence-r8-production-alerts.test.mjs", { skip: "superseded by R8 Production Performance" }, async () => {
-  const { page } = await open({ lens: "production", noWait: true }); await page.waitForSelector(".pv-kpi"); await page.waitForSelector("#productionCounts .production-summary-card");
-  const order = await page.evaluate(() => ["#eiProdLive", "#productionValueSection", "#eiProdExceptions"].map((s) => document.querySelector(s).getBoundingClientRect().top));
-  assert.ok(order[0] < order[1] && order[1] < order[2], JSON.stringify(order));
-  assert.match(await text(page, "#eiProdLive"), /Current state, not month-bound/); assert.match(await text(page, "#pvHeading"), /Production value\s*Selected period/);
-  assert.match(await text(page, ".pv-achievement"), /N\/A/); assert.match(await text(page, ".pv-achievement"), /no frozen plan or verified completion/);
-  await page.click(".pv-notes summary");
-  assert.match(await text(page, ".pv-notes"), /Planned bulk value and plan achievement stay unavailable until a governed frozen plan exists/); assert.match(await text(page, ".pv-notes"), /Verified completed production is deferred/);
-  assert.equal(await page.$$eval("#tabPanel a[href]", (a) => a.length), 0, "no link out of the lens to an operational route");
-  assert.equal(await page.$$eval('#tabPanel button:not([data-mis-retry]):not(#govPrev):not(#govNext):not(.mis-retry-btn)', (b) => b.length), 0, "no operational button");
-  await page.context().close();
-});
-
+// Retired legacy layout assertion: the canonical five-mode contract is exercised by dashboard.test.mjs and executive-intelligence-r8-production-alerts.test.mjs.
 test("Overview states: loading is not a zero; 503 shows an error with a summary-only Retry that recovers; pipeline failure is isolated", { skip: SK }, async () => {
   const { page } = await open({ lens: null, noWait: true, init: () => { const m = window.__mis; m.handlers = { mv_mis_executive_summary: () => (m.sumD = m.defer()).promise }; } });
   await page.waitForFunction(() => !!window.__mis.sumD); await page.waitForSelector(".ei-overview");

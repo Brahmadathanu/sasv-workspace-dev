@@ -29,3 +29,6 @@ Phone uses a mode selector sheet instead of the tab strip, a filter sheet, card 
 - Manufacturing, Filling & Packing and Exceptions rows carry only `product_id` from the server, so non-Pipeline rows show "Product #id" (Pipeline has `product_name`).
 - Screenshots and tests use a synthetic fixture, not production data.
 - November plan figures were applied retrospectively and December is draft; no achievement percentage is derived.
+
+## Regression closure candidate — 9 December 2026
+Hosted run 48215784550 had 512 passed, zero failures, 40 explicitly skipped legacy tests. The workflow rejects skips and remains unchanged. This corrective package restores the nine shared/Finance/security tests previously skipped accidentally, retains the Overview transfer source and live pipeline refresh/race tests under the current interface, and replaces obsolete legacy value/count/as-of/evidence layout tests with the canonical five-mode suite and focused replacement browser checks for valuation, missing cost reference, stale response, retry and responsive exceptions. No runtime client code or server code changed. Hosted final-head acceptance is required; not yet claimed. Remaining live client and product identity presentation review stays open.
