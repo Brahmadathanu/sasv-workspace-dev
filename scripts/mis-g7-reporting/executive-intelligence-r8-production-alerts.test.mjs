@@ -119,7 +119,7 @@ test("static: Production reads only ei_production_performance, Alerts only ei_ma
   assert.match(js, /delete calls\.returns/, "the client no longer requests or shows a duplicate net-returns alert");
   assert.doesNotMatch(js, /setInterval\([^)]*pp(Load|Ensure)/, "no polling or retry loop for Production");
   const html = read("public/shared/executive-mis-dashboard.html");
-  assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-prodalerts-1/);
+  assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-prodalerts-2/);
 });
 
 // ------------------------------------------------------------------------------------------------ browser
