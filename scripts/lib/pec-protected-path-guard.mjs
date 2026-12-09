@@ -233,6 +233,11 @@ export const REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS = Object.freeze({
   "supabase/migrations/20261208165632_sasv_supersede_material_category_dispositions.sql": Object.freeze({ sha256: "397bb64de78c71d1e2be3d7e29229482fac3633fb833923ade0cc0c43e058e29", heads: Object.freeze(["docs/post-c1-closure-evidence"]) }),
 });
 
+// Receipt 35: book-stock posting admission (versioned, reviewed, not yet applied). Exact path, content and branches.
+export const REVIEWED_SASV_STOCK_POSTING_PINS = Object.freeze({
+  "supabase/migrations/20261209140000_inv_stock_posting_admission.sql": Object.freeze({ sha256: "2659a8be77f934a233eeaea2328c8e74dcc4cdff8a6cf03b8592f6ec4f336409", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+});
+
 export const REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS = Object.freeze({
   "supabase/migrations/20261205165747_inv_movement_canonical_contract_c2_v2.sql": Object.freeze({ sha256: "89896118c4ee9fa7568b299ecba21c96950c0480525ec1a6e2f77081ccaa57ca", heads: INV_CANON_HEAD }),
   "supabase/migrations/20261205165830_inv_movement_scheduling_monitoring_c4_v2.sql": Object.freeze({ sha256: "7f64a3e9cd15f42b9f173fca3fec7389b19d15f50c63fade4d5f1c9cbf8fdccb", heads: INV_CANON_HEAD }),
@@ -381,7 +386,7 @@ const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });

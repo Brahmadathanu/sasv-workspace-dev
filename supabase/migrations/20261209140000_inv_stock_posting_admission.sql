@@ -1,22 +1,19 @@
--- PREPARED, NOT APPLIED. Receipt 34. Separates stock-posting eligibility from consumption classification.
+-- Receipt 34/35. Separates stock-posting eligibility from consumption classification.
+-- NOT YET APPLIED to production: apply only after review/approval, with exactly this version and content.
 --
--- Scope: only the book-stock posting projection v_inv_movement_stock_posting. No fact row is
--- changed, no classification is changed, no consumption/replenishment sign is changed, and the
--- consumption-rate, planner (S4/S5/JIT/CCF) and MRP objects are not touched. The view has no
--- dependent database objects (verified on production, 2026-12-09), so replacing it is reversible
--- by re-creating the previous definition (rollback below).
+-- Scope: only the book-stock posting projection v_inv_movement_stock_posting (13 columns, same names,
+-- types and order; security_invoker; access unchanged). No fact row, classification, or consumption /
+-- replenishment / wastage sign is changed. No database object depends on the view (checked 2026-12-09);
+-- the consumption-rate, MRP and planner objects are untouched.
 --
--- Admitted (physical quantity only, never demand):
---  P1  one-sided 'Stock Journal : RMS' lines that remain UNCLASSIFIED with a resolved unit. The Tally
---      voucher itself is the evidence of a signed quantity. The consumption classification hold
---      is deliberately RETAINED: classification_status stays UNCLASSIFIED, so consumption windows
---      stay CLASSIFICATION_INCOMPLETE and a bare "Return" never reverses consumption.
---  P2  inward 'production_stub' lines of an ACTIVE semi-finished item, resolved unit, positive quantity.
---      These are the internally manufactured receipts of the journal's own RM issues. Their signs
---      stay 0/0/0, so they are never external procurement demand.
--- Everything classified by an earlier rule (linked returns, inter-godown transfers, outsourcing
--- custody, material conversion, receipt notes, warehouse receipt/invoice pairs) takes the existing
--- branch first and is untouched.
+-- Admitted (physical quantity only, never demand), at most ONE policy per line (lowest policy_code):
+--  RMS_ONE_SIDED_*       one-sided 'Stock Journal : RMS' lines that remain UNCLASSIFIED, mapped item,
+--                        resolved unit. The consumption classification hold is RETAINED.
+--  PRODUCTION_RECEIPT_SEMI  inward 'production_stub' lines of a semi-finished item (kept even if the
+--                        item master is later deactivated: historical receipts stay posted).
+-- Direction and sign must agree (IN > 0, OUT < 0). Existing branches (warehouse receipt/invoice pairs,
+-- verified linked returns, classified in-equation lines) take precedence over admission.
+-- Rollback: re-create the previous view (20261207114342, lines 176-207), then drop the policy table.
 
 begin;
 
@@ -32,6 +29,10 @@ create table if not exists public.inv_stock_posting_admission_policy (
   note             text not null,
   created_at       timestamptz not null default now()
 );
+create unique index if not exists inv_stock_posting_admission_policy_key
+  on public.inv_stock_posting_admission_policy
+  (voucher_type, movement_class, direction, coalesce(voucher_shape,''), coalesce(item_subcategory_code,''))
+  where active;
 alter table public.inv_stock_posting_admission_policy enable row level security;
 revoke all on public.inv_stock_posting_admission_policy from public, anon, authenticated;
 grant select on public.inv_stock_posting_admission_policy to service_role;
@@ -54,19 +55,23 @@ create or replace view public.v_inv_movement_stock_posting with (security_invoke
 with adm as (
   select l.id, p.posted_status
   from public.inv_movement_line l
-  join public.inv_stock_posting_admission_policy p
-    on p.active
-   and p.voucher_type = l.voucher_type
-   and p.movement_class = l.movement_class
-   and p.direction = l.direction
-   and (p.voucher_shape is null or p.voucher_shape = l.voucher_shape)
   left join public.v_inv_stock_item_with_class c on c.stock_item_id = l.inv_stock_item_id
+  cross join lateral (
+    select p.posted_status
+    from public.inv_stock_posting_admission_policy p
+    where p.active
+      and p.voucher_type = l.voucher_type
+      and p.movement_class = l.movement_class
+      and p.direction = l.direction
+      and (p.voucher_shape is null or p.voucher_shape = l.voucher_shape)
+      and (p.item_subcategory_code is null or c.subcategory_code = p.item_subcategory_code)
+    order by p.policy_code
+    limit 1
+  ) p
   where l.norm_status = 'OK'
     and l.inv_stock_item_id is not null
     and l.qty_norm_signed is not null
-    and (p.item_subcategory_code is null
-         or (c.subcategory_code = p.item_subcategory_code and c.active))
-    and (p.policy_code <> 'PRODUCTION_RECEIPT_SEMI' or l.qty_norm_signed > 0)
+    and ((l.direction = 'IN' and l.qty_norm_signed > 0) or (l.direction = 'OUT' and l.qty_norm_signed < 0))
 )
 select l.company,l.inv_stock_item_id,l.tally_item_name,l.godown,l.voucher_date,
        l.voucher_guid,l.line_key,l.uom_norm_id,
@@ -108,5 +113,3 @@ grant select on public.v_inv_movement_stock_posting to service_role;
 
 commit;
 
--- ROLLBACK (manual): re-create the view exactly as in 20261207114342_inv_movement_warehouse_stock_reconciliation.sql
--- (lines 176-207), then: drop table public.inv_stock_posting_admission_policy;
