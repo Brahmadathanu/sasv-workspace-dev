@@ -230,3 +230,6 @@ The owner confirmed the production Explorer PWA after PR #582 (`b2144abd`). Rece
 ### Readiness verification after receipt 30
 
 [Receipt 31](31_C2_READINESS_EXECUTION_RECEIPT.md) records 1,457 historical same-cutoff item-period book matches, 1,077 held by stock exceptions, 255 quantity mismatches and 1,434 waiting for the 8 December cutoff. The 142 classification-held items and one UOM-held item keep milestone 07 open. Formal progress stays 10/14. The ASUS-PN41 exercise and isolated PostgreSQL planner verification are linked from the receipt.
+
+## 2026-12-09 — post-Codex closure
+See [receipt 32](32_POST_CODEX_CLOSURE_RECEIPT.md). FY26-27 coverage now 252/252 through 8 Dec; the 8 Dec book comparison is blocked on the local Stock Summary workbook. Isolated planner fixtures and 10 targeted tests pass. Milestone 07 remains open. Progress remains 10/14.
