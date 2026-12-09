@@ -80,10 +80,9 @@ $dataRoot = $cand[0].Root
 $summary.selected = [ordered]@{ code_root = $codeRoot; data_root = $dataRoot }
 # Interpreter: the worker's own virtual environment if present (same packages as the agent), else the py launcher.
 $venvPy = Join-Path $codeRoot '.venv\Scripts\python.exe'
-$pyExe = if (Test-Path -LiteralPath $venvPy) { @($venvPy) } else { @('py', '-3') }
-$pyArgs = if ($pyExe.Count -gt 1) { $pyExe[1..($pyExe.Count-1)] } else { @() }
-$summary.python = ($pyExe -join ' ')
-$null = Invoke-Native { & $pyExe[0] @($pyArgs) -c 'import lxml' } 'lxml import check'
+if (Test-Path -LiteralPath $venvPy) { $pyCmd = [string]$venvPy; [string[]]$pyArgs = @() } else { $pyCmd = 'py'; [string[]]$pyArgs = @('-3') }
+$summary.python = (@($pyCmd) + $pyArgs) -join ' '
+$null = Invoke-Native { & $pyCmd @pyArgs -c 'import lxml' } 'lxml import check'
 $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss')
 $evidence = Join-Path $dataRoot "work\evidence\journal-20260608-$stamp"
 if (Test-Path -LiteralPath $evidence) { Fail "Evidence folder already exists: $evidence" }
@@ -108,7 +107,7 @@ print(json.dumps({"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
 Push-Location $codeRoot
 try {
   $env:SASV_JOURNAL_CAPTURE = $fresh; $env:SASV_DAY = $Day; $env:SASV_COMPANY = $Company
-  $freshJson = Invoke-Native { $pyCode | & $pyExe[0] @($pyArgs) - } 'Fresh Voucher Register extraction'
+  $freshJson = Invoke-Native { $pyCode | & $pyCmd @pyArgs - } 'Fresh Voucher Register extraction'
   $summary.fresh_fetch = (($freshJson -join "`n") | ConvertFrom-Json)
 } finally {
   Remove-Item Env:SASV_JOURNAL_CAPTURE, Env:SASV_DAY, Env:SASV_COMPANY -ErrorAction SilentlyContinue
@@ -122,7 +121,7 @@ $summary.audits = foreach ($s in $sources | Select-Object -Unique) {
   $name = (Split-Path $s -Leaf) -replace '[^A-Za-z0-9.-]', '_'
   $out = Join-Path $evidence "ancestry-$name.json"
   $audit = Join-Path $Checkout 'tools\tally-agent-canonical\scripts\journal_ancestry_audit.py'
-  $json = Invoke-Native { & $pyExe[0] @($pyArgs) $audit $s $Day --numbers @JournalNumbers } "Ancestry audit of $s"
+  $json = Invoke-Native { & $pyCmd @pyArgs $audit $s $Day --numbers @JournalNumbers } "Ancestry audit of $s"
   [IO.File]::WriteAllText($out, ($json -join "`n"), (New-Object Text.UTF8Encoding($false)))
   $a = Get-Content -LiteralPath $out -Raw | ConvertFrom-Json
   [ordered]@{ source = $s; audit_file = $out; source_sha256 = $a.source_sha256

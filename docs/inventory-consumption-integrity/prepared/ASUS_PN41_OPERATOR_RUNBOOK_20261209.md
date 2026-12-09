@@ -44,10 +44,11 @@ Copy-Item 'C:\tally-agent\scripts\inv_movement_parse.py' "$stage\tools\tally-age
 
 ```powershell
 cd $stage
-powershell -ExecutionPolicy Bypass -File .\ASUS_PN41_OPERATOR_BUNDLE.ps1 -Checkout $stage
+# only if scripts are blocked: Set-ExecutionPolicy -Scope Process RemoteSigned (this window only)
+.\ASUS_PN41_OPERATOR_BUNDLE.ps1 -Checkout $stage
 ```
 
-   The last line names the evidence folder (`<DataRoot>\work\evidence\journal-20260608\`).
+   The last line names the evidence folder (`<DataRoot>\work\evidence\journal-20260608-<timestamp>\`); a copy `summary-<timestamp>.json` is also written beside the script, so step 4 is no longer needed.
 
 4. Make `summary.json` retrievable through the share (the evidence folder may be on D:, which the share does not show). Replace the path with the one printed in step 3:
 
