@@ -22,6 +22,7 @@ jobs:
       - name: Planner writers and book-stock contracts
         run: |
           SASV_TEST_PGLITE_MODULE="file://$RUNNER_TEMP/sasv-fixture/node_modules/@electric-sql/pglite/dist/index.js" node docs/inventory-consumption-integrity/prepared/run-isolated-planner-fixtures.mjs
+          SASV_TEST_PGLITE_MODULE="file://$RUNNER_TEMP/sasv-fixture/node_modules/@electric-sql/pglite/dist/index.js" node docs/inventory-consumption-integrity/prepared/sasv-stock-posting-admission.test.mjs
           node --test docs/inventory-consumption-integrity/prepared/c2-book-stock-shadow.test.mjs scripts/pec-protected-path-guard.test.mjs scripts/pec-jit-route-contract.test.mjs
       - uses: actions/setup-python@v5
         with:
