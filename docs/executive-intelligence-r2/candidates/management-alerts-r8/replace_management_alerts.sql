@@ -25,9 +25,7 @@ DECLARE
  sales_prior_month date;
  sales_prior_end date;
  sales_fy_start date;
- sales_mtd_ready boolean := false;
- sales_coverage_days bigint := 0;
- sales_coverage_gaps bigint := 0;
+ sales_day_health jsonb;
  sales_refresh jsonb;
  projection_ready boolean := false;
  projection_expected_refresh timestamptz;
@@ -52,13 +50,10 @@ BEGIN
        (sales_prior_month+interval '1 month')::date-1);
      sales_fy_start := make_date(extract(year FROM sales_anchor)::integer
        - CASE WHEN extract(month FROM sales_anchor)<4 THEN 1 ELSE 0 END,4,1);
-     SELECT count(*),count(*) FILTER(WHERE day->>'state' IS DISTINCT FROM 'OBSERVED_NOT_CERTIFIED'
-        OR day->>'latest_job_status' IS DISTINCT FROM 'done')
-     INTO sales_coverage_days,sales_coverage_gaps
+     SELECT jsonb_agg(day)
+     INTO sales_day_health
      FROM (VALUES (sales_anchor),(sales_prior_end)) v(anchor)
      CROSS JOIN LATERAL jsonb_array_elements(public.ei_sales_coverage(v.anchor)->'days') day;
-     sales_mtd_ready := sales_coverage_gaps=0 AND
-       sales_coverage_days=(sales_anchor-sales_month+1)+(sales_prior_end-sales_prior_month+1);
      sales_refresh := public.ei_sales_refresh_status();
      IF sales_refresh->>'daily_source_max_inserted_at' IS NOT NULL THEN
        projection_expected_refresh := date_trunc('day',(sales_refresh->>'daily_source_max_inserted_at')::timestamptz)
@@ -104,20 +99,57 @@ BEGIN
         (SELECT count(*) FROM jsonb_object_keys(coalesce(sales_attribution->'scope_statuses','{}')) s(status)
          WHERE status <> 'CLASSIFIED') AS unresolved_partitions
 
+
+ ), sales_elapsed AS MATERIALIZED (
+ SELECT w.* FROM (VALUES (false,sales_month,sales_anchor),(true,sales_prior_month,sales_prior_end))
+   w(is_prior,from_date,to_date) WHERE sales_anchor IS NOT NULL
+ ), sales_projection AS MATERIALIZED (
+ SELECT w.is_prior,x.sales_date,x.raw_row_id,x.region_id,x.godown_id,x.product_id,x.billed_amount
+ FROM sales_elapsed w CROSS JOIN LATERAL public.ei_sales_product_rows(w.from_date,w.to_date) x
+ ), sales_scoped_raw AS MATERIALIZED (
+ SELECT t.id,t.voucher_date,
+   (s.scope IS NULL OR s.scope IN ('UNCLASSIFIED','SASV_HISTORICAL_PACK','SASV_SAMPLE')) AS in_scope
+ FROM sales_elapsed w JOIN public.tally_sales_vreg_snapshot t ON t.voucher_date BETWEEN w.from_date AND w.to_date
+ LEFT JOIN LATERAL (
+   SELECT e.scope FROM public.sales_item_scope e
+   WHERE e.alias_key=public.normalize_key(t.tally_item_name) AND e.effective_from<=t.voucher_date
+   ORDER BY e.effective_from DESC,e.id DESC LIMIT 1
+ ) s ON true
+ ), sales_source_days AS (
+ SELECT t.voucher_date,count(*) raw_rows,count(*) FILTER(WHERE NOT t.in_scope) excluded,
+   count(*) FILTER(WHERE t.in_scope) included,
+   count(*) FILTER(WHERE t.in_scope AND (x.raw_row_id IS NULL OR x.billed_amount IS NULL)) unresolved
+ FROM sales_scoped_raw t LEFT JOIN sales_projection x ON x.sales_date=t.voucher_date AND x.raw_row_id=t.id
+ GROUP BY t.voucher_date
+ ), sales_projected_days AS (
+ SELECT sales_date,count(*) mapped_rows,count(DISTINCT raw_row_id) distinct_source_rows
+ FROM sales_projection GROUP BY sales_date
+ ), sales_comparison_evidence AS (
+ SELECT count(*) AS days,coalesce(sum(r.excluded),0) AS scope_exclusions,
+   count(*) FILTER(WHERE r.raw_rows IS NULL OR r.raw_rows=0) AS unobserved_days,
+   count(*) FILTER(WHERE d->>'latest_job_status' IS DISTINCT FROM 'done'
+     OR r.raw_rows IS NULL OR r.raw_rows IS DISTINCT FROM (d->>'raw_rows')::bigint
+     OR r.unresolved<>0 OR r.included<>coalesce(p.mapped_rows,0)
+     OR p.mapped_rows IS DISTINCT FROM p.distinct_source_rows) AS gaps,
+   count(DISTINCT d->>'transaction_date') AS distinct_days
+ FROM jsonb_array_elements(sales_day_health) d
+ LEFT JOIN sales_source_days r ON r.voucher_date=(d->>'transaction_date')::date
+ LEFT JOIN sales_projected_days p ON p.sales_date=(d->>'transaction_date')::date
  ), sales_periods AS MATERIALIZED (
  SELECT w.period,w.is_prior,w.from_date,w.to_date,w.ready,w.coverage_reason
  FROM (VALUES
-  ('MTD',false,sales_month,sales_anchor,sales_mtd_ready,'DAILY_MAPPING_OR_OBSERVATION_GAP'),
-  ('MTD',true,sales_prior_month,sales_prior_end,sales_mtd_ready,'DAILY_MAPPING_OR_OBSERVATION_GAP'),
-  ('FYTD',false,sales_fy_start,sales_anchor,sales_mtd_ready AND sales_fy_start=sales_month,'CLOSED_MONTH_IMPORT_NOT_CERTIFIED'),
-  ('FYTD',true,(sales_fy_start-interval '1 year')::date,sales_prior_end,sales_mtd_ready AND sales_fy_start=sales_month,'CLOSED_MONTH_IMPORT_NOT_CERTIFIED')
+  ('MTD',false,sales_month,sales_anchor,(SELECT gaps=0 AND days=distinct_days AND days=(sales_anchor-sales_month+1)+(sales_prior_end-sales_prior_month+1) FROM sales_comparison_evidence),'DAILY_MAPPING_OR_OBSERVATION_GAP'),
+  ('MTD',true,sales_prior_month,sales_prior_end,(SELECT gaps=0 AND days=distinct_days AND days=(sales_anchor-sales_month+1)+(sales_prior_end-sales_prior_month+1) FROM sales_comparison_evidence),'DAILY_MAPPING_OR_OBSERVATION_GAP'),
+  ('FYTD',false,sales_fy_start,sales_anchor,(SELECT gaps=0 AND days=distinct_days AND days=(sales_anchor-sales_month+1)+(sales_prior_end-sales_prior_month+1) FROM sales_comparison_evidence) AND sales_fy_start=sales_month,'CLOSED_MONTH_IMPORT_NOT_CERTIFIED'),
+  ('FYTD',true,(sales_fy_start-interval '1 year')::date,sales_prior_end,(SELECT gaps=0 AND days=distinct_days AND days=(sales_anchor-sales_month+1)+(sales_prior_end-sales_prior_month+1) FROM sales_comparison_evidence) AND sales_fy_start=sales_month,'CLOSED_MONTH_IMPORT_NOT_CERTIFIED')
  ) w(period,is_prior,from_date,to_date,ready,coverage_reason)
  WHERE sales_review IS NOT NULL
  ), sales_values AS MATERIALIZED (
  SELECT w.period,w.is_prior,x.region_id,x.godown_id,x.product_id,h.group_id,x.billed_amount
- FROM (SELECT * FROM sales_periods WHERE ready) w
- CROSS JOIN LATERAL public.ei_sales_product_rows(w.from_date,w.to_date) x
+ FROM sales_periods w JOIN sales_projection x USING (is_prior)
+
  LEFT JOIN public.v_ei_sales_product_hierarchy h ON h.product_id=x.product_id
+ WHERE w.ready
  ), sales_grouped AS (
  SELECT period,CASE WHEN grouping(region_id)=0 THEN 'REGION' WHEN grouping(godown_id)=0 THEN 'SELLING_GODOWN'
    WHEN grouping(group_id)=0 THEN 'PRODUCT_GROUP' WHEN grouping(product_id)=0 THEN 'PRODUCT' ELSE 'OVERALL' END AS grain,
@@ -241,13 +273,14 @@ BEGIN
      'metrics',jsonb_build_object('signed_impact_inr',impact,'additivity','NON_ADDITIVE_ACROSS_GRAINS_AND_PERIODS'))
  FROM sales_comparison
  UNION ALL SELECT 'sales.comparison_input_gaps','Sales comparison evidence gaps',sales_anchor,
-   CASE WHEN sales_anchor IS NOT NULL AND sales_coverage_days>0 THEN sales_coverage_gaps END,
+   CASE WHEN sales_anchor IS NOT NULL AND e.days>0 THEN e.gaps END,
    'DATA_INTEGRITY','SALES',230,'assessment day','assessment days',
    'Matched MTD days with incomplete or unreconciled Sales mapping, source observations or load status.',
-   jsonb_build_object('denominator',nullif(sales_coverage_days,0),'scope',jsonb_build_object(
+   jsonb_build_object('denominator',nullif(e.days,0),'metrics',jsonb_build_object(
+     'approved_scope_exclusion_rows',e.scope_exclusions,'unobserved_days',e.unobserved_days),'scope',jsonb_build_object(
      'assessment_basis','SALES_DATA_HEALTH_MTD_AND_PRIOR_YEAR','assessment_date',current_date,'period_start',sales_month,
      'period_end',sales_anchor,'comparison_start',sales_prior_month,'comparison_end',sales_prior_end,'source_evidence_date',sales_anchor))
- WHERE sales_review IS NOT NULL
+ FROM sales_comparison_evidence e WHERE sales_review IS NOT NULL
  UNION ALL SELECT 'sales.projection_reconciliation','Sales daily and monthly projection variance',
    (sales_refresh->>'daily_last_date_in_month')::date,
    CASE WHEN projection_ready AND sales_refresh->>'amount_difference' IS NOT NULL THEN

@@ -38,13 +38,13 @@ test('canonical Management Alerts keeps the legacy response, isolates lenses and
       RETURNS jsonb LANGUAGE sql STABLE AS $sales_exceptions$
       SELECT CASE WHEN current_setting('test.sales_missing',true)='yes'
         THEN '{"coverage":"NO_MAPPED_DATA","total":0}'::jsonb
-        ELSE jsonb_build_object('anchor','2026-10-31','start_date','2026-10-01','total',
+        ELSE jsonb_build_object('anchor','2026-10-01','start_date','2026-10-01','total',
           CASE WHEN p_activity='NET_RETURNS' THEN 2 ELSE 5 END,
           'activity_counts','{"NET_RETURNS":2,"MISSING_MEASURES":3}'::jsonb,'import_completeness','NOT_CERTIFIED')
       END $sales_exceptions$;
       CREATE FUNCTION public.ei_sales_territory(p_to date,p_group text,p_limit integer)
         RETURNS jsonb LANGUAGE sql STABLE AS $sales_territory$
-        SELECT '{"periods":[{"key":"CURRENT","from":"2026-10-01","to":"2026-10-31",
+        SELECT '{"periods":[{"key":"CURRENT","from":"2026-10-01","to":"2026-10-01",
           "coverage_pct":{"absolute_sales_classified":25},"scope":{"absolute_sales_value":400},
           "attribution":{"classified_absolute":100},"residual":{"absolute_sales_value":0},
           "scope_statuses":{"CLASSIFIED":{},"IDENTITY_UNMAPPED":{},"CLASSIFICATION_MISSING":{}}}]}'::jsonb
@@ -55,6 +55,14 @@ test('canonical Management Alerts keeps the legacy response, isolates lenses and
       CREATE TABLE public.godowns(id integer,code text,region_id integer);
       CREATE TABLE public.sku_forecast_monthly_base(sku_id bigint,godown_id integer,region_id integer,month_start date,y_hat numeric);
       CREATE TABLE public.v_sku_stock_current(sku_id bigint,godown_id integer,as_of_date date,qty_units numeric);
+      CREATE TABLE public.tally_sales_vreg_snapshot(id bigint,voucher_date date,tally_item_name text);
+      CREATE TABLE public.sales_item_scope(id bigint,alias_key text,effective_from date,scope text);
+      CREATE FUNCTION public.normalize_key(text) RETURNS text LANGUAGE sql IMMUTABLE AS $key$ SELECT lower($1) $key$;
+      GRANT SELECT ON public.tally_sales_vreg_snapshot,public.sales_item_scope TO authenticated;
+      INSERT INTO public.sales_item_scope VALUES (1,'other factory','2025-01-01','OTHER_MANUFACTURING_UNIT');
+      INSERT INTO public.tally_sales_vreg_snapshot VALUES
+        (11,'2026-10-01','A'),(12,'2026-10-01','B'),(13,'2026-10-01','C'),(14,'2026-10-01','Other Factory'),
+        (21,'2025-10-01','A'),(22,'2025-10-01','B'),(23,'2025-10-01','C'),(24,'2025-10-01','Other Factory');
       CREATE TABLE public.v_ei_sales_product_hierarchy(product_id bigint,group_id integer);
       ALTER TABLE public.product_skus ADD COLUMN is_active boolean, ADD COLUMN is_sample boolean,
         ADD COLUMN price_list_ik boolean, ADD COLUMN price_list_ok boolean;
@@ -75,22 +83,24 @@ test('canonical Management Alerts keeps the legacy response, isolates lenses and
         (9002,3,current_date,601),(9003,1,current_date,100);
       CREATE FUNCTION public.ei_sales_coverage(p_anchor date) RETURNS jsonb LANGUAGE sql STABLE AS $cover$
         SELECT jsonb_build_object('days',jsonb_agg(jsonb_build_object(
-          'state',CASE WHEN current_setting('test.sales_certified',true)='yes' THEN 'OBSERVED_NOT_CERTIFIED'
-             ELSE 'MAPPING_COUNT_MISMATCH' END,'latest_job_status','done')))
-        FROM generate_series(date_trunc('month',p_anchor),p_anchor,interval '1 day')
+          'state','MAPPING_COUNT_MISMATCH','transaction_date',d::date,
+          'raw_rows',4,'latest_job_status',CASE WHEN current_setting('test.sales_certified',true)='yes'
+            THEN 'done' ELSE 'failed' END)))
+        FROM generate_series(date_trunc('month',p_anchor),p_anchor,interval '1 day') d
       $cover$;
       CREATE FUNCTION public.ei_sales_product_rows(p_from date,p_to date)
-      RETURNS TABLE(region_id integer,godown_id integer,product_id bigint,billed_amount numeric)
+      RETURNS TABLE(region_id integer,godown_id integer,product_id bigint,billed_amount numeric,sales_date date,raw_row_id bigint)
       LANGUAGE sql STABLE AS $products$
-        SELECT r,g,p,CASE WHEN p_to>=date '2026-01-01' THEN y ELSE y0 END
-        FROM (VALUES (1,1,901::bigint,50000::numeric,250000::numeric),
-                     (2,2,902::bigint,60000::numeric,50000::numeric),
-                     (2,2,903::bigint,100000::numeric,0::numeric)) s(r,g,p,y,y0)
+        SELECT r,g,p,CASE WHEN p_to>=date '2026-01-01' THEN y ELSE y0 END,p_to,
+          CASE WHEN p_to>=date '2026-01-01' THEN n+10 ELSE n+20 END
+        FROM (VALUES (1,1,1,901::bigint,50000::numeric,250000::numeric),
+                     (2,2,2,902::bigint,60000::numeric,50000::numeric),
+                     (3,2,2,903::bigint,100000::numeric,0::numeric)) s(n,r,g,p,y,y0)
       $products$;
       CREATE FUNCTION public.ei_sales_refresh_status() RETURNS jsonb LANGUAGE sql STABLE AS $refresh$
-        SELECT '{"amount_difference":123.45,"daily_last_date_in_month":"2026-10-31","monthly_latest_month":"2026-10-01",
-          "daily_source_max_inserted_at":"2026-10-31T09:30:00+05:30","refresh_job_status":"succeeded",
-          "refresh_job":{"last_started_at":"2026-10-31T03:15:00+05:30"}}'::jsonb
+        SELECT '{"amount_difference":123.45,"daily_last_date_in_month":"2026-10-01","monthly_latest_month":"2026-10-01",
+          "daily_source_max_inserted_at":"2026-10-01T09:30:00+05:30","refresh_job_status":"succeeded",
+          "refresh_job":{"last_started_at":"2026-10-01T03:15:00+05:30"}}'::jsonb
       $refresh$;
       CREATE FUNCTION app_private.ei_debtor_ageing_bills(date,integer[],integer,integer,text,text,text,integer,integer,bigint,bigint,bigint,text,bigint)
       RETURNS TABLE(bill public.v_mis_finance_outstanding_detail,age integer,company_polarity integer,selected boolean)
@@ -152,6 +162,8 @@ test('canonical Management Alerts keeps the legacy response, isolates lenses and
     const qualified = JSON.parse(sql(role(['alerts', 'sales'])
       + " SET test.sales_certified='yes'; SELECT public.ei_management_alerts();"));
     const q = new Map(qualified.rows.map((row) => [row.key, row]));
+    assert.equal(q.get('sales.comparison_input_gaps').findings, 0);
+    assert.equal(q.get('sales.comparison_input_gaps').metrics.approved_scope_exclusion_rows, 2);
     assert.equal(q.get('sales.overall_decline.mtd').comparison.absolute_change, -90000);
     assert.equal(q.get('sales.overall_decline.mtd').findings, 0);
     assert.equal(q.get('sales.regional_decline.mtd').findings, 1);
