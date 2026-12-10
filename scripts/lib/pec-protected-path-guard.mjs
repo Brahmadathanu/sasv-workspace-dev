@@ -25,6 +25,12 @@ export const INTEGRATION_PROTECTED_PATHS = new Set([
 // migration is still rejected. Working-tree (uncommitted) changes are NEVER
 // exempt: callers pass a context only for committed paths.
 export const REVIEWED_SERVER_MIGRATIONS = Object.freeze({
+  // External ERP reviewer: live-applied aggregate-only reporting contract,
+  // reviewed exact SQL source limited to the named PWA security branch.
+  "supabase/migrations/20261210191000_erp_reviewer_operational_reporting.sql": Object.freeze({
+    sha256: "dc4fbe9f72da1d076e827c8a61dc0cd82052362ef59687ec68d302e0d45d9f11",
+    heads: Object.freeze(["security/banibro-operational-reports-20261210"]),
+  }),
   // PR #579: exact production-registered EI stock analytics; no other SQL or branch allowed.
   "supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql": Object.freeze({
     sha256: "76aaa8525c211e58eef10d61756c20ac5b4677b3a69a4da147bd7feef448e661",
