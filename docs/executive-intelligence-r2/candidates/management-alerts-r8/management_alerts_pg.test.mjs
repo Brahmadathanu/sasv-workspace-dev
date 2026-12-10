@@ -35,20 +35,20 @@ test('canonical Management Alerts keeps the legacy response, isolates lenses and
       + read(supabase + 'migrations/20261209120000_ei_production_product_scope.sql')
       + read(source + 'product_scope.sql'));
     sql(`CREATE OR REPLACE FUNCTION public.ei_sales_exceptions(p_limit integer DEFAULT 50,p_activity text DEFAULT NULL)
-      RETURNS jsonb LANGUAGE sql STABLE AS $$
+      RETURNS jsonb LANGUAGE sql STABLE AS $sales_exceptions$
       SELECT CASE WHEN current_setting('test.sales_missing',true)='yes'
         THEN '{"coverage":"NO_MAPPED_DATA","total":0}'::jsonb
         ELSE jsonb_build_object('anchor','2026-10-31','start_date','2026-10-01','total',
           CASE WHEN p_activity='NET_RETURNS' THEN 2 ELSE 5 END,
           'activity_counts','{"NET_RETURNS":2,"MISSING_MEASURES":3}'::jsonb,'import_completeness','NOT_CERTIFIED')
-      END $;
+      END $sales_exceptions$;
       CREATE FUNCTION public.ei_sales_territory(p_to date,p_group text,p_limit integer)
-        RETURNS jsonb LANGUAGE sql STABLE AS $
+        RETURNS jsonb LANGUAGE sql STABLE AS $sales_territory$
         SELECT '{"periods":[{"key":"CURRENT","from":"2026-10-01","to":"2026-10-31",
           "coverage_pct":{"absolute_sales_classified":25},"scope":{"absolute_sales_value":400},
           "attribution":{"classified_absolute":100},"residual":{"absolute_sales_value":0},
           "scope_statuses":{"CLASSIFIED":{},"IDENTITY_UNMAPPED":{},"CLASSIFICATION_MISSING":{}}}]}'::jsonb
-        $;`);
+        $sales_territory$;`);
     const before = sql(object);
     assert.match(before, /^659c78ef5c5a5b6e2351b313f24dc0fe\|/);
     const legacy = call(capabilities);
