@@ -602,7 +602,6 @@ async function performRender() {
   } = await supabase.auth.getSession();
   if (presentationOn && renderVersion !== presentationRenderVersion) return;
   lastRenderedSessionKey = getSessionRenderKey(session);
-  if (resumeInventoryPreview(session)) return;
 
   updateAuthUI(session);
   await showGreeting(session);
@@ -620,6 +619,32 @@ async function performRender() {
     setBusy(false);
     return;
   }
+
+  // External implementation reviewers remain quarantined until the
+  // server-side security and disclosure checks are explicitly accepted.
+  // This notice is UX only: database RLS is the enforcement boundary.
+  try {
+    const { data: isExternalReviewer, error: reviewerError } =
+      await supabase.rpc("app_is_external_reviewer");
+    if (!reviewerError && isExternalReviewer === true) {
+      if (presentationOn) clearHubTools();
+      if (elRoot) {
+        elRoot.innerHTML = renderMessageCard(
+          "External reviewer access pending",
+          "Your account is registered for the ERP review. Restricted, read-only module access has not yet been activated. Contact the SASV administrator for a supervised demonstration.",
+        );
+      }
+      if (elEmpty) elEmpty.style.display = "none";
+      setBusy(false);
+      return;
+    }
+  } catch (error) {
+    // Older/offline clients may not have the reviewer RPC. Preserve the
+    // ordinary staff launcher; the backend quarantine still applies.
+    console.debug("External reviewer status unavailable", error);
+  }
+
+  if (resumeInventoryPreview(session)) return;
 
   let utilities;
   let accessMap;
