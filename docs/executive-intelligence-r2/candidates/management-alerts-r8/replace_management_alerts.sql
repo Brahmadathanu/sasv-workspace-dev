@@ -234,20 +234,20 @@ BEGIN
  FROM public.v_sku_stock_current x JOIN fg_demand d USING (sku_id,godown_id)
  GROUP BY x.sku_id,x.godown_id HAVING count(*)=1 AND min(x.qty_units)>=0
  ), fg_eligible AS MATERIALIZED (
- SELECT d.*,s.stock_packs,s.evidence_date
+ SELECT d.*,s.stock_packs,s.evidence_date,round(s.stock_packs/d.monthly_packs,3) AS months_of_cover
  FROM fg_demand d LEFT JOIN fg_position s USING (sku_id,godown_id)
  ), fg_godown_population AS (
  SELECT godown_code,count(*) AS forecast_positions,count(stock_packs) AS stock_positions,
    count(*) FILTER(WHERE stock_packs IS NULL) AS unobserved_positions,
    count(*) FILTER(WHERE stock_packs=0) AS explicit_zero_positions,
-   count(*) FILTER(WHERE stock_packs>0 AND stock_packs<monthly_packs) AS low_positions,
-   count(*) FILTER(WHERE stock_packs>monthly_packs*6) AS excess_positions
+   count(*) FILTER(WHERE stock_packs>0 AND months_of_cover<1) AS low_positions,
+   count(*) FILTER(WHERE months_of_cover>6) AS excess_positions
  FROM fg_eligible GROUP BY godown_code
  ), fg_population AS (
  SELECT count(*) AS demand_positions,count(stock_packs) AS assessed_positions,max(evidence_date) AS evidence_date,
    count(*) FILTER (WHERE stock_packs=0) AS zero_positions,
-   count(*) FILTER (WHERE stock_packs>0 AND stock_packs<monthly_packs) AS low_positions,
-   count(*) FILTER (WHERE stock_packs>monthly_packs*6) AS high_positions
+   count(*) FILTER (WHERE stock_packs>0 AND months_of_cover<1) AS low_positions,
+   count(*) FILTER (WHERE months_of_cover>6) AS high_positions
  FROM fg_eligible
 
  ), new_checks(key,label,evidence_date,findings,kind,area,rank,singular,plural,summary,details) AS (

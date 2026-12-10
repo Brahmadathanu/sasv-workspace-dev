@@ -71,16 +71,17 @@ test('canonical Management Alerts keeps the legacy response, isolates lenses and
       INSERT INTO public.godowns VALUES (1,'HO_IK',1),(2,'HO_OK',2),(3,'KKD',1);
       INSERT INTO public.product_skus(id,product_id,is_active,is_sample,price_list_ik,price_list_ok)
         VALUES (9001,901,true,false,true,true),(9002,901,true,false,true,false),
-               (9003,902,true,false,true,false),(9004,902,true,false,true,false);
+               (9003,902,true,false,true,false),(9004,902,true,false,true,false),
+               (9005,902,true,false,true,false),(9006,902,true,false,true,false);
       INSERT INTO public.v_mis_finance_outstanding_detail VALUES
         (current_date,'Sundry Debtors',9,'Fixture debtor','ACTIVE',-80000);
       INSERT INTO public.v_ei_sales_product_hierarchy VALUES (901,110),(902,120),(903,130);
       INSERT INTO public.sku_forecast_monthly_base
       SELECT sku,godown,region,
         (date_trunc('month',current_date)+CASE WHEN extract(day FROM current_date)>=25 THEN interval '1 month' ELSE interval '0' END)::date,100
-      FROM (VALUES (9001,1,1),(9001,2,2),(9002,3,1),(9003,1,1),(9004,1,1)) v(sku,godown,region);
+      FROM (VALUES (9001,1,1),(9001,2,2),(9002,3,1),(9003,1,1),(9004,1,1),(9005,1,1),(9006,1,1)) v(sku,godown,region);
       INSERT INTO public.v_sku_stock_current VALUES (9001,1,current_date,0),(9001,2,current_date,99),
-        (9002,3,current_date,601),(9003,1,current_date,100);
+        (9002,3,current_date,601),(9003,1,current_date,100),(9005,1,current_date,99.96),(9006,1,current_date,600.04);
       CREATE FUNCTION public.ei_sales_coverage(p_anchor date) RETURNS jsonb LANGUAGE sql STABLE AS $cover$
         SELECT jsonb_build_object('days',jsonb_agg(jsonb_build_object(
           'state','MAPPING_COUNT_MISMATCH','transaction_date',d::date,
