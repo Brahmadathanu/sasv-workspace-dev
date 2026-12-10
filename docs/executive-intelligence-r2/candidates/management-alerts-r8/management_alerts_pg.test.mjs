@@ -30,8 +30,8 @@ test('canonical Management Alerts keeps the legacy response, isolates lenses and
     sql(read(supabase + 'rollback-evidence/ei-r8-production/restore_management_alerts.sql')
       + read(supabase + 'rollback-evidence/ei-r8-production/restore_production_value_summary.sql'));
     sql('BEGIN;\n' + read(supabase + 'migrations/20261208161725_ei_production_approved_cost_reference.sql') + '\nCOMMIT;');
-    sql(read(source + 'regression.sql'));
-    sql(read(source + 'product_scope_fixture.sql')
+    sql(read(source + 'regression.sql')
+      + read(source + 'product_scope_fixture.sql')
       + read(supabase + 'migrations/20261209120000_ei_production_product_scope.sql')
       + read(source + 'product_scope.sql'));
     sql(`CREATE OR REPLACE FUNCTION public.ei_sales_exceptions(p_limit integer DEFAULT 50,p_activity text DEFAULT NULL)
