@@ -64,6 +64,8 @@ test('canonical Management Alerts keeps the legacy response, isolates lenses and
       INSERT INTO public.product_skus(id,product_id,is_active,is_sample,price_list_ik,price_list_ok)
         VALUES (9001,901,true,false,true,true),(9002,901,true,false,true,false),
                (9003,902,true,false,true,false),(9004,902,true,false,true,false);
+      INSERT INTO public.v_mis_finance_outstanding_detail VALUES
+        (current_date,'Sundry Debtors',9,'Fixture debtor','ACTIVE',-80000);
       INSERT INTO public.v_ei_sales_product_hierarchy VALUES (901,110),(902,120),(903,130);
       INSERT INTO public.sku_forecast_monthly_base
       SELECT sku,godown,region,
