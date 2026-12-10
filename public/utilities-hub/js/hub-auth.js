@@ -626,7 +626,12 @@ async function performRender() {
   try {
     const { data: isExternalReviewer, error: reviewerError } =
       await supabase.rpc("app_is_external_reviewer");
-    if (!reviewerError && isExternalReviewer === true) {
+    if (reviewerError) throw reviewerError;
+    const { data: reviewerState, error: stateError } =
+      isExternalReviewer === true
+        ? await supabase.rpc("app_external_reviewer_access_state")
+        : { data: "staff", error: null };
+    if (isExternalReviewer === true && (stateError || reviewerState !== "review_approved")) {
       if (presentationOn) clearHubTools();
       if (elRoot) {
         elRoot.innerHTML = renderMessageCard(
