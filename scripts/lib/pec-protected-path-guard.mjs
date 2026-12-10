@@ -25,12 +25,7 @@ export const INTEGRATION_PROTECTED_PATHS = new Set([
 // migration is still rejected. Working-tree (uncommitted) changes are NEVER
 // exempt: callers pass a context only for committed paths.
 export const REVIEWED_SERVER_MIGRATIONS = Object.freeze({
-  // External ERP reviewer: live-applied aggregate-only reporting contract,
-  // reviewed exact SQL source limited to the named PWA security branch.
-  "supabase/migrations/20261210191000_erp_reviewer_operational_reporting.sql": Object.freeze({
-    sha256: "dc4fbe9f72da1d076e827c8a61dc0cd82052362ef59687ec68d302e0d45d9f11",
-    heads: Object.freeze(["security/banibro-operational-reports-20261210"]),
-  }),
+
   // PR #579: exact production-registered EI stock analytics; no other SQL or branch allowed.
   "supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql": Object.freeze({
     sha256: "76aaa8525c211e58eef10d61756c20ac5b4677b3a69a4da147bd7feef448e661",
@@ -376,11 +371,20 @@ const REVIEWED_COSTING_RETENTION_FILES = Object.freeze({
   "supabase/migrations/20261201173901_costing_retention_r3b_live_reader_guards.sql": Object.freeze({ sha256: "b77d0c50c5c51afc46cd27f74f7869ee66ab908b1cce0ce59f18ad5248a15267", heads: RETENTION_HEAD }),
 });
 
+// Separate audited reviewer-contract exception: does not alter any existing
+// PEC/R8/WP reviewed-migration allowlist or its exact-set regression tests.
+export const REVIEWED_EXTERNAL_REPORTING_SQL = Object.freeze({
+  "supabase/migrations/20261210191000_erp_reviewer_operational_reporting.sql": Object.freeze({
+    sha256: "dc4fbe9f72da1d076e827c8a61dc0cd82052362ef59687ec68d302e0d45d9f11",
+    heads: Object.freeze(["security/banibro-operational-reports-20261210"]),
+  }),
+});
+
 const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });
