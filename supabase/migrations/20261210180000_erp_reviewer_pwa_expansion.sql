@@ -40,6 +40,11 @@ END $do$;
 UPDATE public.app_modules SET min_nav_mode='read',updated_at=now()
  WHERE module_key IN ('manage-products','plant-occupancy');
 
+INSERT INTO public.permission_targets(key,kind,label,sort_order,is_assignable,meta)
+VALUES ('module:erp-reviewer-overview','module','ERP Requirements Reference',450,true,
+        '{"scope":"pwa_external_reference","read_only":true}'::jsonb)
+ON CONFLICT (key) DO UPDATE SET label=EXCLUDED.label,is_assignable=true;
+
 INSERT INTO public.app_modules
 (module_key,target_key,label,description,section_key,sort_order,icon_key,is_active,is_assignable,show_in_navigation,min_nav_mode)
 VALUES ('erp-reviewer-overview','module:erp-reviewer-overview','ERP Requirements Reference',
