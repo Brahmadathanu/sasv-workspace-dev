@@ -1,0 +1,5 @@
+# Receipt 41 — Verified finite subset pause (11 Dec 2026)
+
+Live readback at 00:56:49 IST: controller `AWAITING_MANIFEST`, enabled=false, cron 77 inactive, zero queued/in-progress/running ETL jobs. Last tick 10 Dec 23:06 IST. All six registered dates verified with SUCCESS receipts and zero unsupported allocations/vouchers: 2026-06-08 (1279), 2026-03-21 (1293), 2026-01-15 (1294), 2024-04-04 (1295), 2024-04-06 (1296), 2025-01-14 (1297). No new admission or retry performed by supervision.
+
+6/34 verified; remaining 28 exact FY24-25 dates require original local Fire Wood register/dry-run manifest. Do not guess. Resume only through existing controller after manifest validation, renewed execution window and safety checks. Extraction success is not stock parity or classification acceptance. Receipt 40's unresolved Journal outward holds, 12-month qualification and local comparator remain open; accepted scoped six-month baseline 2638/2642. Formal milestones remain 10/14; monitoring and C2/planner/merge/Approval D gates and eight held opening-evidence writes remain restricted. No production changes in this check.
