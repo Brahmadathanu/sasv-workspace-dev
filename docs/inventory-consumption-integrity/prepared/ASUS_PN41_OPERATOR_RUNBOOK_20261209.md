@@ -8,7 +8,7 @@ Use the IP form of the share; no hostname troubleshooting.
 
 ```powershell
 $wt   = 'D:\claude-sessions\sasv-wt-inv-final'
-$dest = '\\192.168.0.4\tally-agent\operator_stage_20261209'
+$dest = '\\192.168.0.11\tally-agent\operator_stage_20261209'
 New-Item -ItemType Directory -Path "$dest\tools\tally-agent-canonical\scripts" -ErrorAction Stop | Out-Null
 Copy-Item "$wt\docs\inventory-consumption-integrity\prepared\ASUS_PN41_OPERATOR_BUNDLE.ps1" $dest
 Copy-Item "$wt\tools\tally-agent-canonical\scripts\journal_ancestry_audit.py" "$dest\tools\tally-agent-canonical\scripts"
@@ -59,7 +59,7 @@ Copy-Item '<DataRoot>\work\evidence\journal-20260608\summary.json' 'C:\tally-age
 ## C. On the dev PC: retrieve
 
 ```powershell
-Copy-Item '\\192.168.0.4\tally-agent\operator_stage_20261209\summary.json' 'D:\claude-sessions\sasv-operator-return\summary.json'
+Copy-Item '\\192.168.0.11\tally-agent\operator_stage_20261209\summary.json' 'D:\claude-sessions\sasv-operator-return\summary.json'
 ```
 
 Create `D:\claude-sessions\sasv-operator-return` first if needed (outside Git). `summary.json` holds counts, hashes, paths and voucher numbers only. Do not return the raw XML.

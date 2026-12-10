@@ -11,4 +11,4 @@ update public.inv_movement_line l
 
 delete from public.inv_movement_class_rule where note like 'R37:%';
 
-delete from supabase_migrations.schema_migrations where version = '20261210100000';
+delete from supabase_migrations.schema_migrations where version in ('20261210100000','20261210101000');
