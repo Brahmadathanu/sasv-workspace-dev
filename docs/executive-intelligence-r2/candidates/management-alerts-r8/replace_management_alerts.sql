@@ -1,4 +1,4 @@
--- Gate A draft. Recheck the installed preimage and reviewed SQL before promotion.
+-- Gate B candidate. Recheck the installed preimage and reviewed SQL before promotion.
 DO $guard$
 BEGIN
   IF md5(pg_get_functiondef(to_regprocedure('public.ei_management_alerts()')))
@@ -20,6 +20,19 @@ DECLARE
  prod jsonb;
  sales_review jsonb;
  sales_attribution jsonb;
+ sales_anchor date;
+ sales_month date;
+ sales_prior_month date;
+ sales_prior_end date;
+ sales_fy_start date;
+ sales_mtd_ready boolean := false;
+ sales_coverage_days bigint := 0;
+ sales_coverage_gaps bigint := 0;
+ sales_refresh jsonb;
+ projection_ready boolean := false;
+ projection_expected_refresh timestamptz;
+ forecast_month date := (date_trunc('month',current_date) +
+   CASE WHEN extract(day FROM current_date)>=25 THEN interval '1 month' ELSE interval '0' END)::date;
 BEGIN
  IF NOT app_private.ei_has_capability('role:ei-lens-alerts') THEN RAISE EXCEPTION 'Executive access denied' USING ERRCODE='42501'; END IF;
  IF app_private.ei_has_capability('role:ei-lens-production') THEN
@@ -32,6 +45,31 @@ BEGIN
      FROM jsonb_array_elements(public.ei_sales_territory(
        p_to=>(sales_review->>'anchor')::date,p_group=>'status',p_limit=>1)->'periods') period
      WHERE period->>'key'='CURRENT';
+     sales_anchor := (sales_review->>'anchor')::date;
+     sales_month := date_trunc('month',sales_anchor)::date;
+     sales_prior_month := (sales_month-interval '1 year')::date;
+     sales_prior_end := least(sales_prior_month+(sales_anchor-sales_month),
+       (sales_prior_month+interval '1 month')::date-1);
+     sales_fy_start := make_date(extract(year FROM sales_anchor)::integer
+       - CASE WHEN extract(month FROM sales_anchor)<4 THEN 1 ELSE 0 END,4,1);
+     SELECT count(*),count(*) FILTER(WHERE day->>'state' IS DISTINCT FROM 'OBSERVED_NOT_CERTIFIED'
+        OR day->>'latest_job_status' IS DISTINCT FROM 'done')
+     INTO sales_coverage_days,sales_coverage_gaps
+     FROM (VALUES (sales_anchor),(sales_prior_end)) v(anchor)
+     CROSS JOIN LATERAL jsonb_array_elements(public.ei_sales_coverage(v.anchor)->'days') day;
+     sales_mtd_ready := sales_coverage_gaps=0 AND
+       sales_coverage_days=(sales_anchor-sales_month+1)+(sales_prior_end-sales_prior_month+1);
+     sales_refresh := public.ei_sales_refresh_status();
+     IF sales_refresh->>'daily_source_max_inserted_at' IS NOT NULL THEN
+       projection_expected_refresh := date_trunc('day',(sales_refresh->>'daily_source_max_inserted_at')::timestamptz)
+         + interval '3 hours 15 minutes';
+       IF projection_expected_refresh <= (sales_refresh->>'daily_source_max_inserted_at')::timestamptz THEN
+         projection_expected_refresh := projection_expected_refresh + interval '1 day';
+       END IF;
+       projection_ready := coalesce(sales_refresh->>'refresh_job_status'='succeeded'
+         AND (sales_refresh#>>'{refresh_job,last_started_at}')::timestamptz >=
+             (sales_refresh->>'daily_source_max_inserted_at')::timestamptz,false);
+     END IF;
    END IF;
  END IF;
  WITH allowed AS MATERIALIZED (
@@ -65,6 +103,236 @@ BEGIN
         (sales_attribution#>>'{residual,absolute_sales_value}')::numeric AS residual,
         (SELECT count(*) FROM jsonb_object_keys(coalesce(sales_attribution->'scope_statuses','{}')) s(status)
          WHERE status <> 'CLASSIFIED') AS unresolved_partitions
+
+ ), sales_periods AS MATERIALIZED (
+ SELECT w.period,w.is_prior,w.from_date,w.to_date,w.ready,w.coverage_reason
+ FROM (VALUES
+  ('MTD',false,sales_month,sales_anchor,sales_mtd_ready,'DAILY_MAPPING_OR_OBSERVATION_GAP'),
+  ('MTD',true,sales_prior_month,sales_prior_end,sales_mtd_ready,'DAILY_MAPPING_OR_OBSERVATION_GAP'),
+  ('FYTD',false,sales_fy_start,sales_anchor,sales_mtd_ready AND sales_fy_start=sales_month,'CLOSED_MONTH_IMPORT_NOT_CERTIFIED'),
+  ('FYTD',true,(sales_fy_start-interval '1 year')::date,sales_prior_end,sales_mtd_ready AND sales_fy_start=sales_month,'CLOSED_MONTH_IMPORT_NOT_CERTIFIED')
+ ) w(period,is_prior,from_date,to_date,ready,coverage_reason)
+ WHERE sales_review IS NOT NULL
+ ), sales_values AS MATERIALIZED (
+ SELECT w.period,w.is_prior,x.region_id,x.godown_id,x.product_id,h.group_id,x.billed_amount
+ FROM (SELECT * FROM sales_periods WHERE ready) w
+ CROSS JOIN LATERAL public.ei_sales_product_rows(w.from_date,w.to_date) x
+ LEFT JOIN public.v_ei_sales_product_hierarchy h ON h.product_id=x.product_id
+ ), sales_grouped AS (
+ SELECT period,CASE WHEN grouping(region_id)=0 THEN 'REGION' WHEN grouping(godown_id)=0 THEN 'SELLING_GODOWN'
+   WHEN grouping(group_id)=0 THEN 'PRODUCT_GROUP' WHEN grouping(product_id)=0 THEN 'PRODUCT' ELSE 'OVERALL' END AS grain,
+   coalesce(region_id::bigint,godown_id::bigint,group_id::bigint,product_id) AS entity_id,
+   CASE WHEN count(*) FILTER(WHERE NOT is_prior AND billed_amount IS NULL)=0
+      THEN sum(billed_amount) FILTER(WHERE NOT is_prior) END AS current_value,
+   CASE WHEN count(*) FILTER(WHERE is_prior AND billed_amount IS NULL)=0
+      THEN sum(billed_amount) FILTER(WHERE is_prior) END AS previous_value
+ FROM sales_values
+ GROUP BY period,GROUPING SETS ((),(region_id),(godown_id),(group_id),(product_id))
+ ), sales_rules(grain,rule,rule_label,direction,percentage,floor,presentation_rank) AS (VALUES
+   ('OVERALL','overall_decline','Overall sales decline',-1,10,100000,201),
+   ('REGION','regional_decline','Regional sales decline',-1,10,50000,202),
+   ('SELLING_GODOWN','selling_godown_decline','Selling-godown sales decline',-1,15,25000,203),
+   ('PRODUCT_GROUP','product_group_decline','Product-group sales decline',-1,15,25000,204),
+   ('PRODUCT','product_decline','Product sales decline',-1,20,10000,205),
+   ('PRODUCT','product_growth','Product sales growth opportunity',1,20,10000,206)
+ ), sales_comparison AS (
+ SELECT w.period,w.from_date,w.to_date,p.from_date prior_from,p.to_date prior_to,w.ready,w.coverage_reason,r.*,
+        m.qualified,m.findings,
+        m.current_value,m.previous_value,m.impact,
+        coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY abs(t.absolute_change) DESC,t.entity_id)
+          FROM (
+            SELECT g.entity_id,g.current_value,g.previous_value,g.current_value-g.previous_value AS absolute_change,
+                   round(100*(g.current_value-g.previous_value)/nullif(g.previous_value,0),4) AS percentage_change
+            FROM sales_grouped g WHERE g.period=w.period AND g.grain=r.grain AND g.entity_id IS NOT NULL
+              AND g.previous_value>0 AND r.direction*(g.current_value-g.previous_value)>=r.floor
+              AND 100*r.direction*(g.current_value-g.previous_value)>=r.percentage*g.previous_value
+            ORDER BY abs(g.current_value-g.previous_value) DESC,g.entity_id LIMIT 5
+          ) t),'[]'::jsonb) AS affected_entities
+ FROM sales_periods w JOIN sales_periods p ON p.period=w.period AND p.is_prior
+ CROSS JOIN sales_rules r
+ CROSS JOIN LATERAL (
+   SELECT count(*) AS qualified,
+     count(*) FILTER (WHERE r.direction*(g.current_value-g.previous_value)>=r.floor
+       AND 100*r.direction*(g.current_value-g.previous_value)>=r.percentage*g.previous_value) AS findings,
+     max(g.current_value) FILTER(WHERE r.grain='OVERALL') AS current_value,
+     max(g.previous_value) FILTER(WHERE r.grain='OVERALL') AS previous_value,
+     sum(g.current_value-g.previous_value) FILTER (WHERE r.direction*(g.current_value-g.previous_value)>=r.floor
+       AND 100*r.direction*(g.current_value-g.previous_value)>=r.percentage*g.previous_value) AS impact
+   FROM sales_grouped g
+   WHERE g.period=w.period AND g.grain=r.grain AND (r.grain='OVERALL' OR g.entity_id IS NOT NULL)
+     AND g.previous_value>0 AND g.current_value IS NOT NULL
+ ) m
+ WHERE NOT w.is_prior
+
+ ), ageing_bills AS MATERIALIZED (
+ SELECT (b.bill).debtor_id AS debtor_id,b.age,b.company_polarity*(b.bill).outstanding_amount_tally_value AS amount
+ FROM (SELECT evidence_date FROM debtor_kyc WHERE evidence_date IS NOT NULL AND (SELECT finance FROM allowed)) s
+ CROSS JOIN LATERAL app_private.ei_debtor_ageing_bills(s.evidence_date,ARRAY[90,180],
+   NULL,NULL,'receivables','',NULL,NULL,NULL,NULL,NULL,NULL,'all',NULL) b
+ WHERE b.selected AND (b.bill).group_name='Sundry Debtors'
+ ), ageing_by_debtor AS (
+ SELECT debtor_id,sum(amount) AS exposure,count(*) AS bill_count
+ FROM ageing_bills WHERE age>90 AND debtor_id IS NOT NULL
+ GROUP BY debtor_id HAVING sum(amount)>=50000
+ ), finance_band AS (
+ SELECT v.key,v.minimum_days,count(b.age) AS bill_count,sum(b.amount) AS exposure,
+   count(DISTINCT b.debtor_id) AS identified_debtors,
+   count(b.age) FILTER(WHERE b.debtor_id IS NULL) AS unidentified_bills,
+   count(b.age) FILTER(WHERE b.amount<0) AS credit_bills,
+   sum(b.amount) FILTER(WHERE b.amount<0) AS aged_credit_amount
+ FROM (VALUES ('finance.aged_90',90),('finance.aged_180',180)) v(key,minimum_days)
+ LEFT JOIN ageing_bills b ON b.age>v.minimum_days GROUP BY 1,2
+ ), finance_population AS (
+ SELECT count(*) AS observed,count(*) FILTER(WHERE age>=0) AS dated,
+   count(*) FILTER(WHERE age IS NULL OR age<0) AS unusable_dates
+ FROM ageing_bills
+
+ ), fg_demand AS MATERIALIZED (
+ SELECT f.sku_id,k.product_id,g.id AS godown_id,upper(g.code) AS godown_code,
+    sum(f.y_hat) AS monthly_packs
+ FROM public.sku_forecast_monthly_base f JOIN public.product_skus k ON k.id=f.sku_id
+ JOIN public.godowns g ON g.id=f.godown_id AND g.region_id=f.region_id
+ WHERE (SELECT finished_goods FROM allowed) AND k.is_active IS TRUE AND k.is_sample IS NOT TRUE
+   AND f.month_start=forecast_month
+   AND ((upper(g.code) IN ('HO_IK','KKD') AND k.price_list_ik IS TRUE)
+       OR (upper(g.code)='HO_OK' AND k.price_list_ok IS TRUE))
+ GROUP BY 1,2,3,4 HAVING count(f.y_hat)=count(*) AND min(f.y_hat)>=0 AND sum(f.y_hat)>0
+ ), fg_position AS MATERIALIZED (
+ SELECT x.sku_id,x.godown_id,sum(x.qty_units) AS stock_packs,max(x.as_of_date) AS evidence_date
+ FROM public.v_sku_stock_current x JOIN fg_demand d USING (sku_id,godown_id)
+ GROUP BY x.sku_id,x.godown_id HAVING count(*)=1 AND min(x.qty_units)>=0
+ ), fg_eligible AS MATERIALIZED (
+ SELECT d.*,s.stock_packs,s.evidence_date
+ FROM fg_demand d LEFT JOIN fg_position s USING (sku_id,godown_id)
+ ), fg_godown_population AS (
+ SELECT godown_code,count(*) AS forecast_positions,count(stock_packs) AS stock_positions,
+   count(*) FILTER(WHERE stock_packs IS NULL) AS unobserved_positions,
+   count(*) FILTER(WHERE stock_packs=0) AS explicit_zero_positions,
+   count(*) FILTER(WHERE stock_packs>0 AND stock_packs<monthly_packs) AS low_positions,
+   count(*) FILTER(WHERE stock_packs>monthly_packs*6) AS excess_positions
+ FROM fg_eligible GROUP BY godown_code
+ ), fg_population AS (
+ SELECT count(*) AS demand_positions,count(stock_packs) AS assessed_positions,max(evidence_date) AS evidence_date,
+   count(*) FILTER (WHERE stock_packs=0) AS zero_positions,
+   count(*) FILTER (WHERE stock_packs>0 AND stock_packs<monthly_packs) AS low_positions,
+   count(*) FILTER (WHERE stock_packs>monthly_packs*6) AS high_positions
+ FROM fg_eligible
+
+ ), new_checks(key,label,evidence_date,findings,kind,area,rank,singular,plural,summary,details) AS (
+ SELECT 'sales.'||rule||'.'||lower(period),rule_label||' · '||period,to_date,
+   CASE WHEN ready AND qualified>0 THEN findings END,
+   'BUSINESS','SALES',presentation_rank+CASE WHEN period='FYTD' THEN 10 ELSE 0 END,
+   CASE grain WHEN 'OVERALL' THEN 'organization' WHEN 'REGION' THEN 'region' WHEN 'SELLING_GODOWN' THEN 'selling godown'
+     WHEN 'PRODUCT_GROUP' THEN 'product group' ELSE 'product' END,
+   CASE grain WHEN 'OVERALL' THEN 'organizations' WHEN 'REGION' THEN 'regions' WHEN 'SELLING_GODOWN' THEN 'selling godowns'
+     WHEN 'PRODUCT_GROUP' THEN 'product groups' ELSE 'products' END,
+   'Net billed sales value against the equivalent elapsed period last year.',
+   jsonb_build_object('condition',CASE WHEN direction=1 THEN 'OPPORTUNITY' ELSE 'ADVERSE' END,
+     'scope',jsonb_build_object('assessment_basis','MATCHED_ELAPSED_PRIOR_YEAR_NET_BILLED_INR','assessment_date',current_date,
+       'period',period,'period_start',from_date,'period_end',to_date,'comparison_start',prior_from,'comparison_end',prior_to,
+       'entity_scope',grain,'source_evidence_date',sales_anchor,'completeness',CASE WHEN NOT ready THEN coverage_reason
+          WHEN qualified=0 THEN 'NO_POSITIVE_COMPARABLE_BASELINE' ELSE 'RECONCILED_OBSERVED_SCOPE' END),
+     'comparison',jsonb_build_object('current_value',current_value,'previous_value',previous_value,
+       'absolute_change',current_value-previous_value,
+       'percentage_change',round(100*(current_value-previous_value)/nullif(previous_value,0),4),
+       'threshold_percentage',percentage,'threshold_absolute',floor,'currency','INR'),
+     'denominator',CASE WHEN ready AND qualified>0 THEN qualified END,
+     'affected_entities',affected_entities,
+     'metrics',jsonb_build_object('signed_impact_inr',impact,'additivity','NON_ADDITIVE_ACROSS_GRAINS_AND_PERIODS'))
+ FROM sales_comparison
+ UNION ALL SELECT 'sales.comparison_input_gaps','Sales comparison evidence gaps',sales_anchor,
+   CASE WHEN sales_anchor IS NOT NULL AND sales_coverage_days>0 THEN sales_coverage_gaps END,
+   'DATA_INTEGRITY','SALES',230,'assessment day','assessment days',
+   'Matched MTD days with incomplete or unreconciled Sales mapping, source observations or load status.',
+   jsonb_build_object('denominator',nullif(sales_coverage_days,0),'scope',jsonb_build_object(
+     'assessment_basis','SALES_DATA_HEALTH_MTD_AND_PRIOR_YEAR','assessment_date',current_date,'period_start',sales_month,
+     'period_end',sales_anchor,'comparison_start',sales_prior_month,'comparison_end',sales_prior_end,'source_evidence_date',sales_anchor))
+ WHERE sales_review IS NOT NULL
+ UNION ALL SELECT 'sales.projection_reconciliation','Sales daily and monthly projection variance',
+   (sales_refresh->>'daily_last_date_in_month')::date,
+   CASE WHEN projection_ready AND sales_refresh->>'amount_difference' IS NOT NULL THEN
+     CASE WHEN (sales_refresh->>'amount_difference')::numeric=0 THEN 0 ELSE 1 END END,
+   'DATA_INTEGRITY','SALES',240,'projection comparison','projection comparisons',
+   'Amount reconciliation after the monthly projection has run against the latest observed daily load.',
+   jsonb_build_object('metrics',(sales_refresh-'refresh_job')||jsonb_build_object('expected_refresh_at',projection_expected_refresh,
+       'last_refresh_started_at',sales_refresh#>>'{refresh_job,last_started_at}',
+       'last_refresh_finished_at',sales_refresh#>>'{refresh_job,last_finished_at}'),'scope',jsonb_build_object(
+     'assessment_basis','SALES_DATA_HEALTH_DAILY_VERSUS_MONTHLY','assessment_date',current_date,
+     'period_start',(sales_refresh->>'monthly_latest_month')::date,
+     'period_end',(sales_refresh->>'daily_last_date_in_month')::date,
+     'source_evidence_date',(sales_refresh->>'daily_last_date_in_month')::date,
+     'completeness',CASE WHEN projection_ready THEN 'OBSERVED_POST_REFRESH_COMPARISON'
+       WHEN projection_expected_refresh>statement_timestamp() THEN 'AWAITING_SCHEDULED_REFRESH'
+       ELSE 'POST_SOURCE_REFRESH_UNVERIFIED' END))
+ WHERE sales_review IS NOT NULL
+ UNION ALL SELECT b.key,CASE b.minimum_days WHEN 90 THEN 'Long-aged receivables' ELSE 'Very long-aged receivables' END,
+   d.evidence_date,CASE WHEN f.dated>0 THEN CASE WHEN b.exposure>0 THEN b.bill_count ELSE 0 END END,
+   'BUSINESS','FINANCE',CASE b.minimum_days WHEN 90 THEN 250 ELSE 251 END,'bill','bills',
+   'Signed receivable exposure measured from recorded bill dates.',
+   jsonb_build_object('exposure_amount',CASE WHEN f.dated>0 THEN coalesce(b.exposure,0) END,
+     'exposure_basis',jsonb_build_object('currency','INR','basis','COMPANY_POLARITY_NET_OF_IN_BAND_CREDITS'),
+     'metrics',jsonb_build_object('minimum_days_exclusive',b.minimum_days,'identified_debtors',b.identified_debtors,
+       'bills_in_band',b.bill_count,'bills_with_unidentified_debtor',b.unidentified_bills,'credit_bills',b.credit_bills,
+       'credit_amount_inr',b.aged_credit_amount,'unusable_bill_dates',f.unusable_dates,
+       'additivity','OVERLAPPING_AGE_BANDS_AND_DEBTOR_EXPOSURE'),
+     'scope',jsonb_build_object('assessment_basis','LATEST_SNAPSHOT_BILL_DATE','assessment_date',current_date,
+       'source_evidence_date',d.evidence_date,'entity_scope','SUNDRY_DEBTORS',
+       'completeness',CASE WHEN f.dated=0 THEN 'NO_VALID_DATED_BILLS' WHEN f.unusable_dates>0 THEN 'PARTIAL_DATED_SCOPE'
+         ELSE 'OBSERVED_SNAPSHOT' END))
+ FROM finance_band b CROSS JOIN finance_population f CROSS JOIN debtor_kyc d WHERE (SELECT finance FROM allowed)
+ UNION ALL SELECT 'finance.significant_aged_debtors','Debtors with significant long-aged exposure',d.evidence_date,
+   CASE WHEN f.dated>0 AND EXISTS(SELECT FROM ageing_bills WHERE debtor_id IS NOT NULL AND age>=0)
+     THEN (SELECT count(*) FROM ageing_by_debtor) END,
+   'BUSINESS','FINANCE',252,'identified debtor','identified debtors',
+   'Identified debtors with at least INR 50,000 net receivable exposure aged above 90 days by bill date.',
+   jsonb_build_object('exposure_amount',CASE WHEN f.dated>0 AND EXISTS(SELECT FROM ageing_bills WHERE debtor_id IS NOT NULL AND age>=0)
+     THEN (SELECT coalesce(sum(exposure),0) FROM ageing_by_debtor) END,
+     'exposure_basis',jsonb_build_object('currency','INR','basis','COMPANY_POLARITY_NET_OF_IN_BAND_CREDITS'),
+     'metrics',jsonb_build_object('minimum_exposure_inr',50000,'minimum_days_exclusive',90,
+       'bill_count',(SELECT sum(bill_count) FROM ageing_by_debtor),'additivity','SUBSET_OF_LONG_AGED_EXPOSURE'),
+     'affected_entities',coalesce((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.exposure DESC,t.debtor_id)
+        FROM (SELECT * FROM ageing_by_debtor ORDER BY exposure DESC,debtor_id LIMIT 5) t),'[]'::jsonb),
+     'scope',jsonb_build_object('assessment_basis','LATEST_SNAPSHOT_BILL_DATE','assessment_date',current_date,
+       'source_evidence_date',d.evidence_date,'entity_scope','IDENTIFIED_SUNDRY_DEBTORS'))
+ FROM finance_population f CROSS JOIN debtor_kyc d WHERE (SELECT finance FROM allowed)
+ UNION ALL SELECT 'fg.'||v.rule,v.label,p.evidence_date,
+   CASE WHEN v.rule='unobserved_demand_stock' AND p.demand_positions>0 THEN p.demand_positions-p.assessed_positions
+        WHEN v.rule='zero_demand_stock' AND (p.zero_positions>0 OR (p.assessed_positions>0 AND p.assessed_positions=p.demand_positions)) THEN p.zero_positions
+        WHEN v.rule='low_demand_cover' AND p.assessed_positions>0 THEN p.low_positions
+        WHEN v.rule='excess_demand_cover' AND p.assessed_positions>0 THEN p.high_positions END,
+   v.kind,'FINISHED_GOODS',v.rank,'SKU and godown pair','SKU and godown pairs',v.summary,
+   jsonb_build_object('denominator',CASE WHEN v.kind='DATA_INTEGRITY' THEN nullif(p.demand_positions,0)
+     WHEN v.rule='zero_demand_stock' THEN CASE WHEN p.zero_positions>0 OR p.assessed_positions=p.demand_positions THEN nullif(p.assessed_positions,0) END
+     ELSE nullif(p.assessed_positions,0) END,
+     'metrics',jsonb_build_object('positive_forecast_positions',p.demand_positions,'observed_stock_positions',p.assessed_positions,
+       'forecast_month',forecast_month,'godowns',(SELECT jsonb_agg(to_jsonb(s) ORDER BY godown_code) FROM fg_godown_population s)),
+     'scope',jsonb_build_object('assessment_basis','GODOWN_STOCK_PACKS_DIVIDED_BY_MONTHLY_FORECAST_PACKS',
+       'assessment_date',current_date,'entity_scope','HO_IK_KKD_HO_OK','source_evidence_date',p.evidence_date,
+       'completeness',CASE WHEN p.assessed_positions=0 THEN 'NO_MATCHED_STOCK_EVIDENCE'
+         WHEN p.assessed_positions<p.demand_positions THEN 'PARTIAL_MATCHED_STOCK_EVIDENCE'
+         ELSE 'OBSERVED_MATCHED_STOCK_EVIDENCE' END))
+ FROM fg_population p CROSS JOIN (VALUES
+   ('zero_demand_stock','Active demand with explicitly recorded zero stock','BUSINESS',260,
+     'Positive forecast and explicit zero stock for a listed selling SKU and godown.'),
+   ('low_demand_cover','Finished goods below one month of cover','BUSINESS',261,
+     'Explicit positive stock below one month of positive forecast at the selling godown.'),
+   ('excess_demand_cover','Finished goods above six months of cover','BUSINESS',262,
+     'Explicit stock above six months of positive forecast at the selling godown.'),
+   ('unobserved_demand_stock','Demand positions without usable stock evidence','DATA_INTEGRITY',263,
+     'Positive forecast positions without one valid explicit stock observation at that godown.')
+ ) v(rule,label,kind,rank,summary) WHERE (SELECT finished_goods FROM allowed)
+ ), additions AS (
+ SELECT coalesce(jsonb_agg(jsonb_build_object(
+   'key',key,'label',label,'title',label,'evidence_date',evidence_date,'findings',findings,
+   'state',CASE WHEN findings IS NULL THEN 'UNAVAILABLE' WHEN findings>0 THEN 'REVIEW' ELSE 'CLEAR' END,
+   'severity','REVIEW_ONLY','kind',kind,'area',area,'rank',rank,'summary',summary,
+   'next_step',CASE area WHEN 'SALES' THEN 'Review the matching Sales evidence and scope.'
+     WHEN 'FINANCE' THEN 'Review the matching bill-date ageing population in Finance.'
+     ELSE 'Review stock evidence for the affected selling godown.' END,
+   'unit',jsonb_build_object('singular',singular,'plural',plural))||details ORDER BY key),'[]'::jsonb) AS rows,
+   count(*) AS expected,count(findings) AS assessed,count(*) FILTER(WHERE findings IS NULL) AS unavailable
+ FROM new_checks
+
  ), alerts AS (
  SELECT v.key,v.label,i.report_date AS evidence_date,v.findings FROM inventory i CROSS JOIN LATERAL (VALUES
  ('inventory.valuation_gap','Inventory valuation gaps',i.valuation_gap_item_count),
@@ -114,9 +382,9 @@ BEGIN
  )
  SELECT jsonb_build_object('catalogue','EXECUTIVE_REVIEW','coverage','PARTIAL_CATALOGUE','generated_at',statement_timestamp(),
    'partial_reason','CATALOGUE_EXPANSION_IN_PROGRESS',
-   'expected_checks',count(*),
-   'checks_assessed',count(findings),
-   'unavailable_checks',count(*) FILTER(WHERE findings IS NULL),
+   'expected_checks',count(*)+(SELECT expected FROM additions),
+   'checks_assessed',count(findings)+(SELECT assessed FROM additions),
+   'unavailable_checks',count(*) FILTER(WHERE findings IS NULL)+(SELECT unavailable FROM additions),
    'rows',coalesce(jsonb_agg(to_jsonb(alerts) || jsonb_build_object(
      'kind',p.kind,'area',p.area,'rank',p.rank,'title',label,
      'unit',jsonb_build_object('singular',p.singular,'plural',p.plural),
@@ -166,6 +434,6 @@ BEGIN
    CASE WHEN alerts.key='fg.missing_log' THEN (SELECT observed_groups FROM fg) ELSE (SELECT comparable_groups FROM fg) END END,
    'navigation_status','UNAVAILABLE')
  ELSE '{}'::jsonb END
- ORDER BY alerts.key),'[]'::jsonb)) INTO result FROM alerts JOIN presentation p ON p.key=alerts.key;
+ ORDER BY alerts.key),'[]'::jsonb)||(SELECT rows FROM additions)) INTO result FROM alerts JOIN presentation p ON p.key=alerts.key;
  RETURN result;
 END $function$;
