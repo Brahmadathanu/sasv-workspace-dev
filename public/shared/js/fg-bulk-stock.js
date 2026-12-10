@@ -1,3 +1,4 @@
+import { isExternalReviewer, readExternalStock } from "./external-reviewer-stock-read.js";
 import { supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 
@@ -39,6 +40,7 @@ const fillSelect = (el, arr, ph) => {
 
 /* ─── DATA LOAD ------------------------------------------------- */
 async function fetchAllFgBulkStock() {
+  if (await isExternalReviewer()) return readExternalStock("FG_BULK");
   let all = [];
   let from = 0;
 
@@ -393,6 +395,7 @@ function exportPdf() {
 
 /* ─── INIT ------------------------------------------------------ */
 document.addEventListener("DOMContentLoaded", async () => {
+  if (await isExternalReviewer()) { downloadCsv.hidden=true; downloadPdf.hidden=true; downloadCsv.style.display="none"; downloadPdf.style.display="none"; }
   if (homeBtn) homeBtn.onclick = () => Platform.goHome();
 
   toggleAdv.onclick = () => {

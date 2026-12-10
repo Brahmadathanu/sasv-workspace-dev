@@ -1,3 +1,4 @@
+import { isExternalReviewer, readExternalStock } from "./external-reviewer-stock-read.js";
 /* global TomSelect */
 // js/bmr-card-not-initiated.js
 import { supabase } from "./supabaseClient.js";
@@ -41,6 +42,16 @@ function todayStamp() {
 
 // ——— Item suggestions: fetch from DB on-type (respects cascades) ———
 async function fetchItemOptions(query) {
+  if (await isExternalReviewer()) {
+    const text=String(query||"").toLocaleLowerCase();
+    return [...new Set(allRows.filter(r=>
+      (!filterCategory.value||r.category===filterCategory.value) &&
+      (!filterSubCat.value||r.subcategory===filterSubCat.value) &&
+      (!filterGroup.value||r.product_group===filterGroup.value) &&
+      (!filterSubGrp.value||r.subgroup===filterSubGrp.value) &&
+      String(r.item||"").toLocaleLowerCase().includes(text)).map(r=>r.item))]
+      .slice(0,20).map(v=>({value:v,text:v}));
+  }
   let sb = supabase
     .from("bmr_card_not_initiated")
     .select("item", { distinct: true })
@@ -123,7 +134,8 @@ function buildFilterSummaryBits() {
 
 /** Fetch all rows from the view */
 async function fetchData() {
-  const { data, error } = await supabase.from("bmr_card_not_initiated").select(`
+  const external=await isExternalReviewer();
+  const { data, error } = external ? { data: await readExternalStock("BMR_CARD"), error:null } : await supabase.from("bmr_card_not_initiated").select(`
       bmr_id,
       item,
       bn,
@@ -139,7 +151,7 @@ async function fetchData() {
     tbody.innerHTML = `<tr class="no-data"><td colspan="8">Failed to load data</td></tr>`;
     return;
   }
-  allRows = await retainActiveBmrCandidates(supabase, data);
+  allRows = external ? data : await retainActiveBmrCandidates(supabase, data);
 }
 
 /** Populate Category dropdown */
@@ -470,7 +482,8 @@ async function exportPdf() {
 
 /** Init */
 // ─── Home, clear & export hooks ────────────────────────────────
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
+  if (await isExternalReviewer()) { downloadCsv.hidden=true; downloadPdf.hidden=true; downloadCsv.style.display="none"; downloadPdf.style.display="none"; }
   if (homeBtn) homeBtn.onclick = () => Platform.goHome();
   clearBtn.onclick = () => {
     clearFilters();
