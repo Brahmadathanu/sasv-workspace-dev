@@ -235,6 +235,8 @@ export const REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS = Object.freeze({
 
 // Receipt 35: book-stock posting admission and opening-evidence supersession (versioned, reviewed, not yet applied). Exact path, content and branches.
 export const REVIEWED_SASV_STOCK_POSTING_PINS = Object.freeze({
+  "supabase/migrations/20261210171515_inv_movement_ingest_rpc_scoped_timeout.sql": Object.freeze({ sha256: "f81d8aa51bdf7f4b22272437a90205593270c5651909c6d19a8bf5b33c0230c0", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261210172122_inv_targeted_journal_recovery_controller_20261210.sql": Object.freeze({ sha256: "feed4f758cf0ab808e7cca74b47e016ef617e30ebb4e52d83a4e37713804b701", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
   "supabase/migrations/20261209140000_inv_stock_posting_admission.sql": Object.freeze({ sha256: "2659a8be77f934a233eeaea2328c8e74dcc4cdff8a6cf03b8592f6ec4f336409", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
   "supabase/migrations/20261209141000_sasv_opening_evidence_supersession.sql": Object.freeze({ sha256: "05a9ff7a55f37d8d8193d698f9558cf3484df55540299055254a07bbb884d139", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
   "supabase/migrations/20261209142000_inv_structure_completeness_journal_admission.sql": Object.freeze({ sha256: "94ee160f28ea1966833b853cac3256a0c1edc285aec8a906b57884bacda4456c", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
