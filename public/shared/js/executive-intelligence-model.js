@@ -209,6 +209,38 @@ export function overviewNarrative(row, pipeline, fmt, inventory = null) {
 // Historical NOT_VERIFIED evidence signatures are never turned into urgent alerts here.
 // ---------------------------------------------------------------------------------------------------------------------
 export const ALERT_STATE_LABELS = Object.freeze({ REVIEW: "Needs review", CLEAR: "No findings", UNAVAILABLE: "Unavailable" });
+// Management Alerts (R8): one normaliser for the canonical ei_management_alerts() row. Every field the server owns is carried through unchanged
+// (title, kind, area, rank, unit, summary, implication, next step, scope, denominator, comparison, exposure, entities, condition, deep link,
+// publication); nothing is classified, worded, ranked or valued here. A missing field stays null, never zero or an empty claim.
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const txt = (v) => (v !== null && v !== undefined && String(v).trim() !== "" ? String(v) : "");
+const DELIVERY_STATES = ["PUBLISHED", "MISSING", "STALE", "REFRESH_FAILED"];
+// evidence_detail (deployed contract): the server's manager-readable explanation, reason codes, optional dates and counts. Carried as supplied.
+function canonicalEvidenceDetail(v) {
+  if (!isObj(v)) return null;
+  const counts = Object.fromEntries(Object.entries(v).filter(([k, x]) => !["reason_codes", "explanation", "expected_next_refresh_at"].includes(k) && typeof x === "number" && Number.isFinite(x)));
+  return { explanation: txt(v.explanation), reasonCodes: Array.isArray(v.reason_codes) ? v.reason_codes.map(String) : [], expectedNextRefreshAt: v.expected_next_refresh_at ?? null, counts };
+}
+function canonicalAlertItem(r, findings, state) {
+  const unit = isObj(r.unit) ? { singular: txt(r.unit.singular), plural: txt(r.unit.plural) } : null;
+  const refresh = isObj(r.assessment_refresh) ? r.assessment_refresh : null;
+  const delivery = refresh ? (DELIVERY_STATES.includes(refresh.state) ? refresh.state : "UNKNOWN") : null; // null = a legacy row with no publication block
+  const cmp = isObj(r.comparison) ? r.comparison : null;
+  const cmpNum = cmp ? Object.fromEntries(["current_value", "previous_value", "absolute_change", "percentage_change", "threshold_percentage", "threshold_absolute"].map((k) => [k, num(cmp[k])])) : null;
+  return {
+    key: String(r.key ?? ""), label: String(r.label ?? ""), title: txt(r.title) || String(r.label ?? ""),
+    kind: txt(r.kind), area: txt(r.area), rank: num(r.rank), unit,
+    summary: txt(r.summary), implication: txt(r.implication), nextStep: txt(r.next_step), findingsNote: txt(r.findings_note),
+    evidenceDate: r.evidence_date ?? null, findings, state, severity: String(r.severity ?? "REVIEW_ONLY"),
+    condition: txt(r.condition), presentationMode: txt(r.presentation_mode), evidenceDetail: canonicalEvidenceDetail(r.evidence_detail), scope: isObj(r.scope) ? r.scope : null,
+    denominator: num(r.denominator), comparison: cmp ? { ...cmpNum, currency: txt(cmp.currency) } : null,
+    exposureAmount: num(r.exposure_amount), exposureBasis: isObj(r.exposure_basis) ? r.exposure_basis : null,
+    entities: Array.isArray(r.affected_entities) ? r.affected_entities.filter(isObj).slice(0, 5) : [],
+    metrics: isObj(r.metrics) ? r.metrics : null,
+    evidenceBasis: r.evidence_basis ? String(r.evidence_basis) : "", deepLink: isObj(r.deep_link) ? r.deep_link : null,
+    delivery, refresh: refresh ? { scheduledFor: refresh.scheduled_for ?? null, lastAttemptAt: refresh.last_attempt_at ?? null, lastAttemptStatus: txt(refresh.last_attempt_status), computedAt: refresh.computed_at ?? null, publishedAt: refresh.published_at ?? null, validUntil: refresh.valid_until ?? null } : null,
+  };
+}
 export function alertsViewModel(source) {
   const unavailable = { state: "unavailable", title: "Management Alerts are not connected yet", body: "No governed alert source is available on this server yet, so no alert counts are shown. The absence of figures here does not mean there is nothing to review." };
   if (source == null || source.status === "unavailable" || source.status === "idle") return unavailable;
@@ -224,11 +256,9 @@ export function alertsViewModel(source) {
     const findings = hasValue(r.findings) ? Number(r.findings) : null;
     // A missing count can never read as clear, whatever state label the row carries.
     const state = findings === null ? "UNAVAILABLE" : r.state === "REVIEW" || r.state === "CLEAR" ? r.state : "UNAVAILABLE";
-    const debtorKyc = r.key === "finance.debtor_kyc_incomplete" && r.deep_link?.lens === "finance" &&
-      r.deep_link?.panel === "debtor-kyc" && r.deep_link?.partition === "unclassified";
-    return { ...(debtorKyc ? { debtorKyc, exposureAmount: num(r.exposure_amount) } : {}), key: String(r.key ?? ""), label: String(r.label ?? ""), evidenceDate: r.evidence_date ?? null, findings, state, severity: String(r.severity ?? "REVIEW_ONLY"), evidenceBasis: r.evidence_basis ? String(r.evidence_basis) : "", deepLink: r.deep_link && typeof r.deep_link === "object" ? r.deep_link : null };
+    return canonicalAlertItem(r, findings, state);
   });
-  return { state: items.length ? "ok" : "empty", title: items.length ? "" : "No alerts reported by the source", body: "", partial, catalogue: String(d.catalogue || ""), items };
+  return { state: items.length ? "ok" : "empty", title: items.length ? "" : "No alerts reported by the source", body: "", partial, catalogue: String(d.catalogue || ""), servedAt: d.served_at ?? null, generatedAt: d.generated_at ?? null, items };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -963,6 +993,20 @@ export const TERRITORY_GROUPS = Object.freeze([
 ].map(([value, label, kind]) => ({ value, label, kind })));
 export const TERRITORY_PERIODS = Object.freeze([["mtd", "Month to date"], ["ytd", "Year to date"], ["rolling_12", "Rolling 12 months"], ["custom", "Custom dates"]].map(([value, label]) => ({ value, label })));
 export const PRODUCT_SORTS = Object.freeze([{ value: "value_desc", label: "Highest value" }, { value: "value_asc", label: "Lowest value" }, { value: "name", label: "Name" }]);
+// Classification groupings (server-resolved by canonical ids): ei_sales_territory returns category/subcategory/group/subgroup ids and names plus
+// classification_path on each such row. The browser only reads these; it never rebuilds a hierarchy from lookup lists or matches names.
+export const CLASS_GROUPS = Object.freeze(["category", "subcategory", "group", "subgroup"]);
+export const isClassGroup = (g) => CLASS_GROUPS.includes(g);
+export const classPath = (r) => (r && typeof r.classification_path === "string" ? r.classification_path.trim() : "");
+// Display parts of a row label: the parents (muted prefix, ends with its separator) and the row's own name. When the server path does not end with the
+// label, or there is no path, no prefix is shown and the existing label stands: the hierarchy is unavailable, never guessed.
+export function classLabelParts(r) {
+  const label = r && r.label !== null && r.label !== undefined ? String(r.label) : "";
+  const path = classPath(r);
+  if (!path || !label || path === label || !path.endsWith(label)) return { prefix: "", name: label, path: path || "" };
+  return { prefix: path.slice(0, path.length - label.length), name: label, path };
+}
+export const CLASS_EXPORT_COLUMNS = Object.freeze([["Classification path", "classification_path"], ["Category", "category_name"], ["Subcategory", "subcategory_name"], ["Group", "group_name"], ["Subgroup", "subgroup_name"]]);
 export const territoryGroupKind = (g) => (TERRITORY_GROUPS.find((x) => x.value === g) || {}).kind || "";
 // Assigned-classification filter keys, in cascade order. A change clears only what depends on it (as the Debtor classification contract).
 export const ASSIGNED_KEYS = Object.freeze(["region", "assigned_godown", "state", "district", "area", "debtor_type"]);

@@ -9,10 +9,11 @@ import { Platform } from "./platform.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
 import { iconHtml } from "./ui-icons.js";
 import {
-  PP_MODES, PP_DEFAULT_MODE, PP_RPC, PP_PAGE_SIZE, PP_PERIODS, ppRoute, ppHash, ppModeOf, ppPeriodRange, ppScopeError, ppScopeKey, ppArgs, humanise, reconStatus, issueCodeLabel,
+  PP_MODES, PP_DEFAULT_MODE, PP_RPC, PP_LOOKUP_RPC, PP_PAGE_SIZE, PP_PERIODS, PP_LEVELS, PP_SEARCH_MAX, PP_SEARCH_DEBOUNCE, ppRoute, ppHash, ppModeOf, ppPeriodRange, ppScopeError, ppScopeKey, ppArgs, ppLookupArgs, ppNoFilters, ppFilterArgs, ppFilterCount, ppIsScoped, ppSearchText, ppHierarchy, ppLevelOptions, ppCascade, ppLevelName, productLabel, skuLabel, packText, BOOK_SCOPE_REASONS, humanise, reconStatus, issueCodeLabel,
   evidenceLabel, measureLabel, PP_COVERAGE_LABELS, pipelineStateLabel, planStatusLabel, PLAN_STATUS_LABELS, coverageText, costReference, summaryModel, groupBatches, yieldText,
-  skuRowModel, exceptionModel, exceptionReason, pipelineRow, pipelineTotals, exportState, ppExportCsv, alertDrill, ALERT_BASIS_LABELS, ALERT_STATE_TEXT,
-} from "./ei-production-model.js?ei-prod=1";
+  skuRowModel, exceptionModel, exceptionReason, pipelineRow, pipelineTotals, exportState, ppExportCsv, alertDrill, ALERT_BASIS_LABELS,
+} from "./ei-production-model.js?ei-prod=2";
+import { ALERT_KINDS, ALERT_AREA_LENS, STATUS_TEXT, STATUS_GROUPS, REASON_GROUPS, alertsPresentation, alertAreaId, alertCounts, alertPeriods, applyPeriod, filterAlerts, alertAreas, alertDenominator, topAttention } from "./ei-alerts-model.js?ei-alerts=6";
 import {
   LENSES,
   lensFromHash,
@@ -58,7 +59,7 @@ import {
   DEFAULT_SALES_VIEW, salesRoute, salesHash, salesViewList, SALES_FILTER_SUPPORT, salesFilterDisclosure,
   HISTORY_DIMENSIONS, HISTORY_LAYOUTS, layoutsFor, normalizeLayout, historyGroupArg,
   lineChartModel, formatAxisINR,
-  TERRITORY_GROUPS, TERRITORY_PERIODS, PRODUCT_SORTS, territoryGroupKind, ASSIGNED_KEYS, ASSIGNED_LABELS, emptyAssigned, assignedOptions, reconcileAssigned,
+  TERRITORY_GROUPS, TERRITORY_PERIODS, PRODUCT_SORTS, territoryGroupKind, isClassGroup, CLASS_GROUPS, classPath, classLabelParts, CLASS_EXPORT_COLUMNS, ASSIGNED_KEYS, ASSIGNED_LABELS, emptyAssigned, assignedOptions, reconcileAssigned,
   territoryFilters, territoryArgs, ATTRIBUTION_STATUS_LABELS, ATTRIBUTION_STATUS_ORDER, COVERAGE_PCT_LABELS, RESIDUAL_LABELS, residualState, EXPORT_CAP, exportCompleteScopeLine,
   LB_PERIODS, LB_SIZES, LB_METRICS, lbMetric, isCompleteSet, isLimitExceeded, rankRows, QUADRANT_CELLS, QUADRANT_DEFAULTS, quadrantModel,
   STOCK_MODES, INV_FLAGS, inventoryRowFlags, inventoryRowStatus, inventoryTopShare, categoryShares, FG_COVER, fgRowStatus, locationCover, FG_LOCATIONS, fgLocationTotals, buildContextCsv, INV_EXPORT_COLUMNS, FG_EXPORT_COLUMNS, exportIsComplete,
@@ -69,7 +70,7 @@ import {
   fractionHtml, cellKind, columnAlign, columnSemantic,
   HEALTH_VIEWS, HEALTH_VIEW_IDS, COVERAGE_FILTERS, coverageCalendar, coverageFilter, refreshChronology, refreshStateChips, reconciliationModel, facilitySegments, ATTRIBUTION_KIND,
   EXC_CATEGORIES, EXC_CATEGORY_IDS, excRegisterFilters, excCategoryFromParams, DECLINE_SORTS, declineRegister, attributionModel, ATTRIBUTION_KIND_LABELS,
-} from "./executive-intelligence-model.js?ei-r8=21";
+} from "./executive-intelligence-model.js?ei-r8=23";
 
 const MODULE_ID = "executive-mis-dashboard";
 
@@ -384,7 +385,7 @@ function discardData(lost) {
     SX.scroll = {};
   }
   if (gone("production") || gone("source:production")) PP = ppFresh();
-  if (gone("alerts") || [...lost].length) ALERTS = { status: "idle", data: null, message: "" }; // alert rows follow the underlying lens rights
+  if (gone("alerts") || [...lost].length) { ALERTS = { status: "idle", data: null, message: "", asOf: null }; ALERTS_INFLIGHT = null; } // alert rows follow the underlying lens rights
   if (all || [...lost].some((id) => id.startsWith("specialized:") || id === "entry")) {
     financeLookups = null;
     if (kycDialog?.open) kycDialog.close();
@@ -496,7 +497,7 @@ async function loadExecutiveSummary({ reloadLens = true } = {}) {
     updateFreshnessIndicator();
     // Refresh = one new live pipeline request (supersedes any older one) running beside the snapshot read.
     // A summary-only retry does not touch the pipeline.
-    if (reloadLens) { loadLivePipeline({ force: true }); if (ACTIVE_TAB === "overview") { loadOverviewInventory({ force: true }); loadOverviewTrend({ force: true }); loadOverviewClass({ force: true }); } }
+    if (reloadLens) { loadLivePipeline({ force: true }); if (ACTIVE_TAB === "alerts" && can("alerts")) loadAlertsSource({ force: true }); if (ACTIVE_TAB === "overview") { loadOverviewInventory({ force: true }); loadOverviewTrend({ force: true }); loadOverviewClass({ force: true }); if (can("alerts")) loadAlertsSource({ force: true }); } }
     else loadLivePipeline();
     if (ACTIVE_TAB === "overview") renderOverview();
     else if (reloadLens) loadActiveTab();
@@ -878,10 +879,13 @@ const CARD_META = {
   "Material decline register": { title: "Product", measure: "Change", chips: ["Decline", "Sales this month", "Year-ago sales"] },
   "Daily coverage": { title: "Date", measure: "Mapped rows", chips: ["Raw rows", "Missing amounts"], status: "State" },
   "Facility sales by classification scope": { title: "Scope", measure: "Billed value", chips: ["Rows"] },
-  "Management alerts": { title: "Check", sub: ["Evidence date"], measure: "Findings", status: "State" },
-  "Production batches": { title: 0, measure: "Recorded output", chips: ["Receipts", "Yield efficiency", "Reference value"], status: "Evidence" },
+  "Management alerts": { title: "Check", sub: ["Business area"], measure: "Findings", status: "Status" },
+  "Business alerts": { title: "Check", sub: ["Business area"], measure: "Findings", status: "Status" },
+  "Data integrity": { title: "Check", sub: ["Business area"], measure: "Findings", status: "Status" },
+  "Other checks": { title: "Check", sub: ["Business area"], measure: "Findings", status: "Status" },
+  "Production batches": { title: "Product", sub: ["Batch"], measure: "Recorded output", chips: ["Yield efficiency", "Reference value"], status: "Evidence" },
   "Filling and packing records": { title: "Product", sub: ["Date", "Batch"], measure: "Packs", chips: ["Operation"], status: "Evidence" },
-  "Production pipeline": { title: 0, measure: "Bulk value", chips: ["Stage", "Bulk on hand", "Packed value"] },
+  "Production pipeline": { title: "Product", sub: ["Batch"], measure: "Bulk value", chips: ["Stage"] },
   "Production exceptions": { title: "Product", sub: ["Date", "Batch"], measure: "Quantity", chips: ["Record"], status: "Reason" },
 };
 const phoneMQ = window.matchMedia ? window.matchMedia("(max-width: 640px)") : null;
@@ -915,7 +919,7 @@ function cardifyTable(t) {
   const labels = Array.from(head.cells).filter((c, i) => keep[i]).map((c) => c.textContent.trim());
   const rows = Array.from(t.tBodies[0]?.rows || []);
   if (!rows.length || rows.some((r) => r.cells.length !== keep.length)) return; // placeholder rows stay as they are
-  const recs = rows.map((tr) => ({ xrow: tr.getAttribute("data-x-i") ?? tr.getAttribute("data-x-top") ?? "", xkind: tr.hasAttribute("data-x-top") ? "top" : "row", party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), pp: tr.getAttribute("data-pp-i"), act: tr.getAttribute("data-sx-act") || "", cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML, sk: td.getAttribute("data-prd-status") || "", dir: td.querySelector("[data-fin-dir]")?.outerHTML || "", ic: td.querySelector("svg.prd-dir")?.outerHTML || "", icc: (td.querySelector("svg.prd-dir")?.closest(".prd-st")?.className.match(/prd-st-(up|down|flat)/) || [])[1] || "" })) }));
+  const recs = rows.map((tr) => ({ xrow: tr.getAttribute("data-x-i") ?? tr.getAttribute("data-x-top") ?? "", xkind: tr.hasAttribute("data-x-top") ? "top" : "row", party: tr.getAttribute("data-party-index"), kycAlert: !!tr.querySelector('[data-route="unclassified"]'), alk: tr.getAttribute("data-alert") || "", pp: tr.getAttribute("data-pp-i"), act: tr.getAttribute("data-sx-act") || "", cells: Array.from(tr.cells).filter((td, i) => keep[i]).map((td) => ({ text: cardText(td), note: cardNote(td), html: td.innerHTML, sk: td.getAttribute("data-prd-status") || "", dir: td.querySelector("[data-fin-dir]")?.outerHTML || "", ic: td.querySelector("svg.prd-dir")?.outerHTML || "", icc: (td.querySelector("svg.prd-dir")?.closest(".prd-st")?.className.match(/prd-st-(up|down|flat)/) || [])[1] || "" })) }));
   const models = recs.map((r) => {
     const m = recordCardModel(labels, r.cells.map((c) => c.text), meta);
     const tn = r.cells[labels.indexOf(typeof meta.title === "number" ? labels[meta.title] : meta.title)]?.note;
@@ -1043,6 +1047,7 @@ function openRecordDetails(btn) {
   const i = Number(btn.getAttribute("data-rc"));
   const rc = list?.__rc;
   if (!rc || !rc.recs[i]) return;
+  if (rc.recs[i].alk) { openAlertDetail(rc.recs[i].alk, btn); return; }
   if (rc.recs[i].kycAlert) { openDebtorKyc(INCOMPLETE_KYC_ROUTE, btn); return; }
   if (rc.recs[i].pp != null && rc.recs[i].pp !== "") { ppOpenDetail(Number(rc.recs[i].pp), btn); return; }
   if (rc.recs[i].xrow !== "" && rc.recs[i].xrow != null) {
@@ -1082,10 +1087,8 @@ document.addEventListener("click", (ev) => {
   if (!REC_OPEN) return;
   if (t.closest("[data-rec-close]") || t === REC_OPEN.overlay) { closeRecordDetails(); return; }
   if (t.closest("#eiRecOverlay [data-hist-drill]")) { handleSalesClick(ev); closeRecordDetails({ restoreFocus: false }); }
-  const ppGo = t.closest("#eiRecOverlay [data-pp-product]");
-  if (ppGo) { const id = ppGo.getAttribute("data-pp-product"), name = ppGo.getAttribute("data-pp-name") || ""; closeRecordDetails({ restoreFocus: false }); ppApplyProduct(id, name); return; }
   const alertGoBtn = t.closest("#eiRecOverlay [data-alert-go]");
-  if (alertGoBtn) { const key = alertGoBtn.getAttribute("data-alert-go"); closeRecordDetails({ restoreFocus: false }); alertGo(key); }
+  if (alertGoBtn) { const key = alertGoBtn.getAttribute("data-alert-go"); closeRecordDetails({ restoreFocus: false, fromPop: true }); alertGo(key); } // fromPop: no history.back(), which would race the navigation that alertGo starts
 });
 document.addEventListener("keydown", (ev) => {
   if (!REC_OPEN) return;
@@ -1097,7 +1100,8 @@ document.addEventListener("click", (ev) => {
   const r = ev.target.closest?.("[data-more-retry]");
   if (!r) return;
   const key = r.getAttribute("data-more-retry");
-  if (LISTS[key]) loadList(key, { append: true, retry: true });
+  if (key === "pp") ppLoad(PP.mode, { more: true });
+  else if (LISTS[key]) loadList(key, { append: true, retry: true });
   else sxLoadMore(key, { retry: true });
 });
 
@@ -1111,6 +1115,7 @@ function rerenderRecords() {
   else if (ACTIVE_TAB === "sales" && SX.view === "health") renderHealth("all");
   else if (list && LISTS[list].st.rows.length) renderListTable(list);
   else if (ACTIVE_TAB === "sales") sxSlotsFor(SX.view).forEach((sl) => SX_RENDER[sl] && renderSalesResults(sl));
+  else if (ACTIVE_TAB === "production") ppRenderView();
   else if (ACTIVE_TAB === "alerts") renderAlertsLens();
 }
 phoneMQ?.addEventListener?.("change", rerenderRecords);
@@ -1236,7 +1241,7 @@ function renderOverview() {
               <h3 class="ei-group-title" id="eiGroup-alerts">Management alerts</h3>
               ${can("alerts") ? `<button type="button" class="ei-link" data-lens-link="alerts" data-focus-key="link-alerts">Management Alerts<span aria-hidden="true"> &rsaquo;</span></button>` : ""}
             </header>
-            <div class="ei-viz"><p class="ei-unavailable">Not connected yet. No alert figures are shown, and none are implied.</p></div>
+            ${alertsPreviewHtml()}
           </section>` : ""}
         </div>
       </div>`;
@@ -1569,7 +1574,7 @@ function loadActiveTab() {
   if (ACTIVE_TAB === "overview") {
     renderOverview();
     // Reuses the shared live response when fresh; never a private duplicate request.
-    return Promise.all([loadLivePipeline(), loadOverviewInventory(), loadOverviewTrend(), loadOverviewClass()]);
+    return Promise.all([loadLivePipeline(), loadOverviewInventory(), loadOverviewTrend(), loadOverviewClass(), can("alerts") ? loadAlertsSource() : Promise.resolve()]);
   }
   if (ACTIVE_TAB === "finance") {
     // Without Overview there is no executive summary; the Finance position then comes from the Finance view itself.
@@ -3760,7 +3765,7 @@ async function sxLoadMore(slot, { retry = false } = {}) {
 // Data each view reads. Products reads through the list engine (summary view + product page); Data Health loads its facility section
 // only once that section is opened (the facility contract is the slow one).
 const sxSlotsFor = (view) => ({
-  summary: ["cmp", "lb", "lt", "sumt", "sumrt", "sumns"], history: ["hist"], territory: ["terr"], exceptions: ["exc", "excs", "rvdec", "rvret", "rvnos"],
+  summary: ["cmp", "lb", "lt", "sumt", "sumns"], history: ["hist"], territory: ["terr"], exceptions: ["exc", "excs", "rvdec", "rvret", "rvnos"],
   health: ["cov", "refresh", "attr", ...(hlView() === "facility" ? ["fac"] : [])], products: [],
 }[view] || []);
 
@@ -4590,7 +4595,7 @@ const periodSpan = (p) => (p ? dateRange(p.from, p.to) : "-");
 const cust = (m) => (m && hasValue(m.purchasing_customers) ? `${formatIntegerIN(m.purchasing_customers)} purchasing${hasValue(m.mapped_customers) ? ` of ${formatIntegerIN(m.mapped_customers)} mapped` : ""}` : "Not recorded");
 function territoryRowName(r) {
   const unresolved = r.key === null || r.key === undefined;
-  return `${escapeHtml(r.label || (unresolved ? "Unresolved" : String(r.key)))}${unresolved ? `<div class="ei-cell-sub">Not resolved to a group (kept in scope)</div>` : ""}`;
+  return `${unresolved ? "" : sdPathHtml(r)}${escapeHtml(r.label || (unresolved ? "Unresolved" : String(r.key)))}${unresolved ? `<div class="ei-cell-sub">Not resolved to a group (kept in scope)</div>` : ""}`;
 }
 // Attribution coverage and reconciliation of ONE period (shared by Territory and Data Health). Percentages and residuals are the server's;
 // null is shown as undefined/unknown, never as zero, and a partition absent from the map means no matching entries.
@@ -4707,6 +4712,9 @@ const sdOptionsHtml = (dims, cur) => {
 const sdDimLabel = (list, v) => (list.find((x) => x[0] === v) || [v, v])[1];
 const sdPeriodLabel = () => (TERRITORY_PERIODS.find((x) => x.value === SX.sum.period) || {}).label || "";
 const sdIsUnresolved = (r) => r.key === null || r.key === undefined;
+// Classification rows carry the server-resolved trail (classification_path); show the parents as a muted prefix, the row's own name unchanged.
+const sdPathHtml = (r) => { const { prefix } = classLabelParts(r); return prefix ? `<span class="sd-path">${escapeHtml(prefix)}</span>` : ""; };
+const sdFullName = (r) => classPath(r) || r.label || String(r.key);
 function sdBoardRows(slot) {
   const rows = sdOk(slot) && Array.isArray(SX.res[slot].data.rows) ? SX.res[slot].data.rows : [];
   return rows.filter((r) => measureOf(r, "current") && hasValue(measureOf(r, "current").sales_value));
@@ -4733,8 +4741,8 @@ function sdRankHtml(rows, unres) {
   const segs = list.filter((r) => hasValue(r.contribution_pct) && Number(r.contribution_pct) > 0);
   const ribbon = segs.length ? `<div class="sd-ribbon" aria-hidden="true">${segs.map((r) => `<i style="width:${Math.min(100, Number(r.contribution_pct)).toFixed(2)}%;background:${color(r, list.indexOf(r))}" title="${escapeHtml(`${unres && r === unres ? "Unresolved" : sdName(r)}: ${contributionText(r.contribution_pct)}`)}"></i>`).join("")}</div>` : "";
   const li = list.map((r, i) => {
-    const v = sdVal(r), un = unres && r === unres, name = un ? "Unresolved" : sdName(r);
-    return `<li class="sd-rk-row" title="${escapeHtml(`${name}: ${formatCurrencyINR(v)} (${contributionText(r.contribution_pct)})`)}"><span class="sd-rk-dot" style="background:${color(r, i)}"></span><span class="sd-rk-n">${escapeHtml(name)}</span><span class="sd-rk-t" aria-hidden="true"><i class="${v < 0 ? "neg" : ""}" style="width:${Math.max(3, Math.round((Math.abs(v) / mx) * 100))}%;background:${v < 0 ? "var(--mis-warning)" : color(r, i)}"></i></span><span class="sd-rk-v">${escapeHtml(sdCompact(v))}<small>${escapeHtml(contributionText(r.contribution_pct))}</small></span></li>`;
+    const v = sdVal(r), un = unres && r === unres, name = un ? "Unresolved" : sdName(r), full = un ? name : sdFullName(r);
+    return `<li class="sd-rk-row" title="${escapeHtml(`${full}: ${formatCurrencyINR(v)} (${contributionText(r.contribution_pct)})`)}"><span class="sd-rk-dot" style="background:${color(r, i)}"></span><span class="sd-rk-n">${un ? "" : sdPathHtml(r)}${escapeHtml(name)}</span><span class="sd-rk-t" aria-hidden="true"><i class="${v < 0 ? "neg" : ""}" style="width:${Math.max(3, Math.round((Math.abs(v) / mx) * 100))}%;background:${v < 0 ? "var(--mis-warning)" : color(r, i)}"></i></span><span class="sd-rk-v">${escapeHtml(sdCompact(v))}<small>${escapeHtml(contributionText(r.contribution_pct))}</small></span></li>`;
   }).join("");
   return `${ribbon}<ul class="sd-rank">${li}</ul>`;
 }
@@ -4761,15 +4769,15 @@ function sdMoversHtml() {
   if (!sdOk("lb")) return sdPanel(title, info, sdQuiet("lb"));
   const mv = sdBoardRows("lb").filter((r) => !sdIsUnresolved(r)).slice(0, 6).filter((r) => hasValue(r.year_ago_growth_pct)).sort((a, b) => Math.abs(Number(b.year_ago_delta) || 0) - Math.abs(Number(a.year_ago_delta) || 0)).slice(0, 4);
   if (!mv.length) return sdPanel(title, info, `<p class="sd-quiet">No year-ago comparison available.</p>`);
-  return sdPanel(title, info, `<ul class="sd-list">${mv.map((r) => `<li><span class="sd-l-n">${escapeHtml(r.label || String(r.key))}</span>${sdDelta(r.year_ago_growth_pct)}</li>`).join("")}</ul><p class="sd-cap">Among the leading ${escapeHtml(sdDimLabel(SD_PDIMS, SX.sum.pdim).toLowerCase())}s by sales${sdPerTag() ? ` · ${sdPerTag()}` : ""}</p>`);
+  return sdPanel(title, info, `<ul class="sd-list">${mv.map((r) => `<li><span class="sd-l-n">${sdPathHtml(r)}${escapeHtml(r.label || String(r.key))}</span>${sdDelta(r.year_ago_growth_pct)}</li>`).join("")}</ul><p class="sd-cap">Among the leading ${escapeHtml(sdDimLabel(SD_PDIMS, SX.sum.pdim).toLowerCase())}s by sales${sdPerTag() ? ` · ${sdPerTag()}` : ""}</p>`);
 }
 function sdReviewHtml() {
   const title = "Review";
-  const info = { note: "Counts of products that may need a look.", source: "", detail: "From the Sales exceptions contract. Open Exceptions for the lists." };
-  if (sdWaiting("sumrt") || sdWaiting("sumns")) return sdPanel(title, info, sdSkel(80));
-  const items = salesReviewIndicators({ decline: idleRes(), attribution: idleRes(), returns: SX.res.sumrt, nosales: SX.res.sumns, thr: reviewThr() }).filter((it) => it.id === "returns" || it.id === "nosales");
+  const info = { note: "An uncertified analytical observation. Net returns and sales declines are assessed in Management Alerts.", source: "", detail: "From the Sales exceptions contract. Open Exceptions for the list; open Management Alerts for the server's published assessments." };
+  if (sdWaiting("sumns")) return sdPanel(title, info, sdSkel(80));
+  const items = salesReviewIndicators({ decline: idleRes(), attribution: idleRes(), returns: idleRes(), nosales: SX.res.sumns, thr: reviewThr() }).filter((it) => it.id === "nosales");
   const live = items.filter((it) => ["finding", "partial", "clear"].includes(it.state));
-  if (!live.length) return sdPanel(title, info, sdQuiet("sumrt", "Review counts unavailable here."));
+  if (!live.length) return sdPanel(title, info, sdQuiet("sumns", "Review counts unavailable here."));
   return sdPanel(title, info, `<ul class="sd-list">${live.map((it) => `<li><span class="sd-l-n">${escapeHtml(it.label)}</span><b class="${it.state === "clear" ? "" : "sd-flag"}">${it.state === "clear" ? "None" : `${it.state === "partial" ? "&ge; " : ""}${escapeHtml(formatIntegerIN(it.count))}`}</b></li>`).join("")}</ul><p class="sd-cap"><a class="ei-text-link" href="#sales/exceptions">Open Exceptions</a></p>`);
 }
 function summaryDashHtml() {
@@ -4780,7 +4788,7 @@ function summaryDashHtml() {
 async function sxLoadSummary() {
   const idle = (s) => SX.res[s].status === "idle";
   if (idle("cmp")) await sxFetch("cmp");
-  for (const s of ["lb", "lt", "sumt", "sumrt", "sumns"]) {
+  for (const s of ["lb", "lt", "sumt", "sumns"]) {
     if (SX.view !== "summary") return;
     if (idle(s)) await sxFetch(s);
   }
@@ -5217,7 +5225,7 @@ function excBasisHtml() {
     "No recorded sales means no sales rows were found in the mapped data. It is not a verified zero (a verified zero is a recorded row with zero quantity), not unavailable data, and not proof of a stock-out, zero demand or that a product should be stopped. Inactive and not currently listed SKUs are kept out of this check.",
     "Customer attribution: coverage is the share of absolute sales value attributed, mapped and classified by the current valid active KYC. KYC edits can move historical sales between partitions. Unresolved sales stay in the scope totals. The contract reports partitions, not debtors.",
     "Each check has its own unit (products, SKUs, partitions). They are never added together and no overall count or severity score is made. A check that is unavailable or partial is never an all-clear.",
-    "Import coverage is not independently verified; figures describe what was observed. Management Alerts use the same review calculations with the default thresholds. No cause, stock-out, profitability or promotion recommendation is implied.",
+    "Import coverage is not independently verified; figures describe what was observed. Management Alerts show the server's own published assessments with the server's thresholds; this workspace lets you explore other thresholds and is analytical, not an alert. No cause, stock-out, profitability or promotion recommendation is implied.",
   ];
   return `<p class="prd-kicker">Evidence for each check</p><ul class="hx-basis-list">${ev}</ul>${dates.size > 1 ? `<p class="ei-note">The checks were read at different times and resolve different dates; they are not one snapshot.</p>` : ""}<p class="prd-kicker">Definitions</p><ul class="hx-basis-list">${defs.map((l) => `<li><span>${escapeHtml(l)}</span></li>`).join("")}</ul>`;
 }
@@ -6710,7 +6718,7 @@ function terrRegHtml() {
     const resolved = r.key !== null && r.key !== undefined;
     const acts = resolved && canDrill ? `<div class="prd-act" data-card-skip><button type="button" class="sx-detail-btn" data-terr-drill="${i}">${group === "product" || group === "sku" || territoryGroupKind(group) === "product" ? "Open regions" : "Open products"}</button>${TERR_CHILD[group] ? `<button type="button" class="sx-detail-btn" data-terr-sub="${i}">Open ${escapeHtml(terrGroupLabel(TERR_CHILD[group]))}</button>` : ""}</div>` : "";
     const tds = cols.map((c, k) => {
-      if (k === 0) return `<td>${resolved && canDrill && !isPhoneCards() ? `<button type="button" class="terr-name" data-terr-go="${i}" title="${escapeHtml(`Open ${nextLabel} for ${r.label || r.key}`)}">${escapeHtml(r.label || String(r.key))}</button>` : territoryRowName(r)}${acts}</td>`;
+      if (k === 0) return `<td>${resolved && canDrill && !isPhoneCards() ? `<button type="button" class="terr-name" data-terr-go="${i}" title="${escapeHtml(`Open ${nextLabel} for ${classPath(r) || r.label || r.key}`)}">${sdPathHtml(r)}${escapeHtml(r.label || String(r.key))}</button>` : territoryRowName(r)}${acts}</td>`;
       return `<td class="${[c.num ? "num" : "", c.opt ? "ei-opt" : "", c.mid ? "terr-mid" : ""].filter(Boolean).join(" ")}"${c.attr ? c.attr(r) : ""}>${c.html ? c.html(r, i) : escapeHtml(c.text(r, i))}</td>`;
     }).join("");
     return `<tr class="prd-row" data-terr-row="${i}" tabindex="0" aria-haspopup="dialog">${tds}</tr>`;
@@ -6947,41 +6955,6 @@ function terrScopeChanged() { terrRegTop(); terrReset({ scope: true }); renderSa
 function terrGroupChanged() { terrRegTop(); terrReset({ scope: false }); renderSalesScope(); renderSalesToolExtra(); renderTerr("all"); terrEnsure(); }
 function terrRegChanged() { terrRegTop(); terrResetSlots("terr"); SX.more.terr = idleMore(); SX.terr.shown = SX.terr.size; renderSalesFilters(); renderSalesScope(); renderTerr("reg"); renderTerr("foot"); renderTerr("perf"); terrEnsure(); }
 
-// ---- Management Alerts: Sales review indicators (separate request state; never blocks the existing catalogue) ---------------------------
-const freshAlertsSales = (status = "idle") => ({ status, decline: idleRes(), returns: idleRes(), nosales: idleRes(), attribution: idleRes() });
-let ALERTS_SALES = freshAlertsSales();
-const alertsSalesAllowed = () => can("alerts") && can("sales");
-async function loadAlertsSales({ force = false } = {}) {
-  if (!alertsSalesAllowed()) return;
-  const token = beginRequest("alerts:sales");
-  const calls = reviewCalls(emptyScope(), "");
-  delete calls.returns; // net returns is a server alert (sales.net_returns); the page never derives or requests a duplicate
-  ALERTS_SALES = freshAlertsSales("loading");
-  Object.keys(calls).forEach((k) => { ALERTS_SALES[k] = { status: "loading", data: null, message: "" }; });
-  renderAlertsSales();
-  for (const k of Object.keys(calls)) { // the shared queue runs these one after another
-    const [rpc, args] = calls[k];
-    sxCached(rpc, args, { force }).then((r) => {
-      if (!isLatestRequest("alerts:sales", token)) return;
-      ALERTS_SALES[k] = sxToRes(rpc, r);
-      renderAlertsSales();
-    });
-  }
-}
-function alertsSalesHtml() {
-  if (!alertsSalesAllowed()) return "";
-  const items = salesReviewIndicators({ ...Object.fromEntries(Object.keys(ALERTS_SALES).filter((k) => k !== "status").map((k) => [k, ALERTS_SALES[k]])), thr: REVIEW_DEFAULTS }).filter((it) => it.id !== "returns");
-  const anyBad = items.some((i) => i.state === "unavailable");
-  return `<h3 class="ei-section-title" id="eiAlertsSalesTitle">Sales review indicators <span class="ei-asof">derived on this page; not server alerts</span></h3>
-    <p class="ei-note">Month-to-date review prompts from the same canonical Sales results as Sales Exceptions. They are not part of the server alert catalogue, are not persisted or acknowledged, and send no notifications. Thresholds are initial analytical defaults, not approved targets. Only shown to accounts with both Management Alerts and Sales access.</p>
-    ${reviewListHtml(items)}${anyBad ? `<p class="ei-note"><button type="button" class="mis-retry-btn" data-mis-retry="alerts-sales">Retry unavailable Sales checks</button> A Sales timeout does not affect the alert checks above.</p>` : ""}`;
-}
-function renderAlertsSales() {
-  if (ACTIVE_TAB !== "alerts") return;
-  const host = $("alertsSales");
-  if (host) host.innerHTML = alertsSalesHtml();
-}
-
 // ---- navigation ------------------------------------------------------------------------------------------------------------------
 function setSalesNavOpen(open, { restoreFocus = false } = {}) {
   SX.navOpen = !!open;
@@ -7154,6 +7127,7 @@ const terrCols = (group) => {
   const m = (k, f) => (r) => { const x = r[k]; return x && hasValue(x[f]) ? x[f] : x ? "Not recorded" : "No observations"; };
   return [
     { label: (TERRITORY_GROUPS.find((g) => g.value === group) || {}).label || "Group", get: (r) => r.label ?? (r.key === null ? "Unresolved" : r.key) }, { label: "Key", get: (r) => (r.key === null || r.key === undefined ? "(unresolved)" : r.key) },
+    ...(isClassGroup(group) ? CLASS_EXPORT_COLUMNS.map(([label, k], i) => ({ label, get: (r) => (r[k] !== null && r[k] !== undefined && r[k] !== "" ? r[k] : i > 0 && i - 1 > CLASS_GROUPS.indexOf(group) ? "" : "Not available") })) : []), // levels below the grouping do not apply (blank); a missing level at or above it is unavailable
     { label: "Sales value (signed)", get: m("current", "sales_value") }, { label: "Absolute sales value", get: m("current", "absolute_sales_value") }, { label: "Actual packages", get: m("current", "actual_packages") },
     { label: "Billed packages", get: m("current", "billed_packages") }, { label: "Purchasing customers", get: m("current", "purchasing_customers") }, { label: "Mapped customers", get: m("current", "mapped_customers") },
     { label: "Share of sales %", get: (r) => (hasValue(r.contribution_pct) ? r.contribution_pct : "Not available") },
@@ -7389,58 +7363,417 @@ function handleSalesClick(ev) {
 const loadSalesTab = () => loadSalesLens();
 
 // ---------------------------------------------------------------------------
-// Management Alerts (R4 initial, review-only catalogue). Own latest-wins key; unavailable until the contract exists.
+// Management Alerts (R8, canonical). ei_management_alerts() is the one source and the server owns every assessment: its kind, area, title,
+// unit, explanation, comparison, exposure, denominator, entities, deep link and publication. The page arranges those rows and applies no
+// business rule of its own (no classification, wording table, threshold, materiality, ranking or money total). Two independent status
+// concepts are kept apart: the business state (REVIEW / CLEAR / UNAVAILABLE) and the publication of that assessment (PUBLISHED / MISSING /
+// STALE / REFRESH_FAILED). One shared reader serves the Alerts lens, the Overview card and the originating lenses.
 // ---------------------------------------------------------------------------
-// Management Alerts (R8). ei_management_alerts() is the one canonical source: every row is review-only, the catalogue is partial, and a
-// row exists only for lenses the account may read. States stay distinct: review (findings above zero), clear (an observed zero in the checked
-// scope) and unavailable (no usable observation, never read as clear). Drill-downs map the server's typed deep_link onto supported,
-// permission-checked destinations only.
-let ALERTS = { status: "idle", data: null, message: "" };
+let ALERTS = { status: "idle", data: null, message: "", asOf: null };
+const ALERTS_REUSE_MS = 120000; // a published assessment changes at most every few minutes; the cached read is reused for two
 const alertKycOk = () => canEnterKyc(CAPS) && !!CAPS.specialized?.kyc?.view;
 const alertDrillOf = (it) => alertDrill(it.deepLink, { canLens: (l) => can(l), canKyc: alertKycOk });
+const ALERT_LENS_AREAS = Object.freeze({ sales: "SALES", finance: "FINANCE", inventory: "MATERIALS", "finished-goods": "FINISHED_GOODS", production: "PRODUCTION" });
 
-async function loadAlertsLens() {
-  if (!tabPanel) return;
-  if (!can("alerts")) { ALERTS = { status: "denied", data: null, message: "" }; renderAlertsLens(); return; } // never requested without the Alerts right
-  const token = beginRequest("alerts");
-  ALERTS = { status: "loading", data: null, message: "" };
-  renderAlertsLens();
-  loadAlertsSales(); // separate request state: a Sales timeout never delays or hides the catalogue
-  const { data, error } = await settle(supabase.rpc("ei_management_alerts"));
-  if (!isLatestRequest("alerts", token)) return;
-  if (error) {
-    const status = classifyApiError(error);
-    if (status !== "unavailable") console.error("[MIS] ei_management_alerts failed", error);
-    ALERTS = { status, data: null, message: errorMessage(error) };
-    if (status === "error") ACTIVE_TAB_FAILED = true;
-  } else {
-    ALERTS = data && typeof data === "object" && !Array.isArray(data) ? { status: "ok", data, message: "" } : { status: "error", data: null, message: "The server returned an unexpected response." };
+// One reader for every consumer. Concurrent callers share one in-flight request, a fresh answer is reused, `force` (Refresh View or Retry)
+// supersedes older requests, and its own latest-wins key keeps a late response from overwriting a newer one. Refresh View only retrieves
+// the latest published assessment; the server computes nothing on this read.
+let ALERTS_INFLIGHT = null;
+let AL = alFresh();
+function loadAlertsSource({ force = false } = {}) {
+  if (!can("alerts")) { ALERTS = { status: "denied", data: null, message: "", asOf: null }; renderAlertsConsumers(); return Promise.resolve(); } // never requested without the Alerts right
+  if (!force) {
+    if (ALERTS_INFLIGHT) return ALERTS_INFLIGHT;
+    if (ALERTS.status === "ok" && ALERTS.asOf && Date.now() - ALERTS.asOf.getTime() < ALERTS_REUSE_MS) return Promise.resolve();
   }
+  const token = beginRequest("alerts-src");
+  ALERTS = { status: "loading", data: null, message: "", asOf: null };
+  renderAlertsConsumers();
+  const run = (async () => {
+    const { data, error } = await settle(supabase.rpc("ei_management_alerts"));
+    if (!isLatestRequest("alerts-src", token)) return;
+    if (error) {
+      const status = classifyApiError(error);
+      if (status !== "unavailable") console.error("[MIS] ei_management_alerts failed", error);
+      ALERTS = { status, data: null, message: errorMessage(error), asOf: null };
+      if (status === "error" && ACTIVE_TAB === "alerts") ACTIVE_TAB_FAILED = true;
+    } else {
+      ALERTS = data && typeof data === "object" && !Array.isArray(data) ? { status: "ok", data, message: "", asOf: new Date() } : { status: "error", data: null, message: "The server returned an unexpected response.", asOf: null };
+    }
+    renderAlertsConsumers();
+  })();
+  const tracked = run.finally(() => { if (ALERTS_INFLIGHT === tracked) ALERTS_INFLIGHT = null; });
+  ALERTS_INFLIGHT = tracked;
+  return tracked;
+}
+function renderAlertsConsumers() {
+  if (ACTIVE_TAB === "alerts") renderAlertsLens();
+  else if (ACTIVE_TAB === "overview") renderOverview();
+}
+function loadAlertsLens() {
+  if (!tabPanel || !can("alerts")) return Promise.resolve();
   renderAlertsLens();
+  return loadAlertsSource();
 }
 
-function alertRowHtml(a) {
-  const st = ALERT_STATE_TEXT[a.state] || ALERT_STATE_TEXT.UNAVAILABLE;
-  const drill = alertDrillOf(a);
-  const basis = a.evidenceBasis ? ALERT_BASIS_LABELS[a.evidenceBasis] || humanise(a.evidenceBasis) : "";
-  const kyc = a.debtorKyc && drill?.kind === "kyc";
-  const name = kyc
-    ? `<a class="ei-link" href="${INCOMPLETE_KYC_ROUTE}" aria-haspopup="dialog" data-act="open-kyc" data-route="unclassified">${escapeHtml(a.label)}</a>${a.exposureAmount === null ? "" : `<small class="ei-kyc-alert-exposure ei-cell-sub">Outstanding exposure ${escapeHtml(formatCurrencyINR(a.exposureAmount))}</small>`}`
-    : `${escapeHtml(a.label)}${a.debtorKyc && a.exposureAmount !== null ? `<small class="ei-kyc-alert-exposure ei-cell-sub">Outstanding exposure ${escapeHtml(formatCurrencyINR(a.exposureAmount))}</small>` : ""}${basis ? `<small class="ei-cell-sub">${escapeHtml(basis)}</small>` : ""}`;
-  const findings = a.findings === null ? "Unavailable" : formatIntegerIN(a.findings);
-  const acts = drill && !kyc ? [{ attr: "data-alert-go", id: a.key, icon: "external", t: drill.label, s: "Opens with its own access checks" }] : [];
-  const go = drill && !kyc ? `<button type="button" class="ei-text-link ei-alert-go" data-alert-go="${escapeHtml(a.key)}" aria-label="${escapeHtml(`${drill.label}: ${a.label}`)}">Open</button>` : "";
-  return `<tr${acts.length ? ` data-sx-act="${escapeHtml(JSON.stringify(acts))}"` : ""}><td>${name}</td>
-    <td><span class="ei-badge ei-badge-${st.tone}" title="${escapeHtml(st.note || "")}">${escapeHtml(st.label)}</span></td>
-    <td class="num">${escapeHtml(findings)}</td><td>${escapeHtml(a.evidenceDate ? formatDateIN(a.evidenceDate) : "Not reported")}</td><td>Review only</td><td class="ei-det-cell">${go}</td></tr>`;
+// Presentation is computed once per response (and per capability signature), not on every render, search keystroke or lens switch.
+let AL_MEMO = null;
+function alertPresented() {
+  const sig = [alertKycOk(), ...Object.keys(ALERT_LENS_AREAS).map((l) => can(l)), can("production")].join();
+  if (AL_MEMO && AL_MEMO.src === ALERTS && AL_MEMO.sig === sig) return AL_MEMO.v;
+  const vm = alertsViewModel(ALERTS);
+  const v = vm.state === "ok" || vm.state === "empty" ? { vm, ...alertsPresentation(vm, alertDrillOf) } : { vm, items: [], summary: null };
+  AL_MEMO = { src: ALERTS, sig, v };
+  return v;
 }
+const AL_TONE = { attention: "review", opportunity: "opportunity", clear: "clear", unavailable: "unavailable" };
+const alAreaIcon = (id, size = 16) => lensIconHtml(ALERT_AREA_LENS[id] || "alerts", size);
+const alStatusBadge = (it) => { const st = STATUS_TEXT[it.status] || STATUS_TEXT.source; return `<span class="ei-badge ei-badge-${st.tone}" title="${escapeHtml((!it.delivery || it.delivery === "PUBLISHED") && it.evidenceDetail?.explanation && it.status === "source" ? it.evidenceDetail.explanation : st.note)}">${escapeHtml(st.label)}</span>`; };
 function alertGo(key) {
-  const it = alertsViewModel(ALERTS).items?.find((x) => x.key === key);
-  const drill = it && alertDrillOf(it);
+  const it = alertPresented().items.find((x) => x.key === key);
+  const drill = it && it.drill;
   if (!drill) return;
   if (drill.kind === "stock") { XS[drill.lens].mode = drill.mode; selectTab(drill.lens); focusLensPanel(); return; }
   if (drill.kind === "kyc") { openDebtorKyc(INCOMPLETE_KYC_ROUTE, document.activeElement); return; }
   window.location.hash = drill.hash; // the lens and its mode come from the route; the destination applies its own permission checks
+}
+// Open Management Alerts on a partition / area / status filter (the Overview card and the lens strips).
+function alertsOpenWith(filter) {
+  AL = { ...alFresh(), ...filter };
+  selectTab("alerts");
+  if (ACTIVE_TAB === "alerts") renderAlertsLens();
+  focusLensPanel();
+}
+const alKindWith = (items, test) => (items.some((x) => x.kind === "business" && test(x)) ? "business" : items.some((x) => x.kind === "integrity" && test(x)) ? "integrity" : items.find(test)?.kind || "business");
+
+
+// ---- Overview card: the same canonical rows as the lens --------------------------------------------------------------------------
+function alertDonutHtml(s) {
+  const seg = [["review", s.attention], ["opportunity", s.opportunity], ["unavailable", s.unavailable], ["clear", s.clear]].filter(([, n]) => n > 0);
+  let off = 0;
+  const arcs = seg.map(([k, n]) => {
+    const pctv = (n / s.total) * 100;
+    const el = `<circle class="al-arc al-arc-${k}" cx="21" cy="21" r="15.915" pathLength="100" stroke-dasharray="${pctv.toFixed(3)} ${(100 - pctv).toFixed(3)}" stroke-dashoffset="${(-off).toFixed(3)}"></circle>`;
+    off += pctv;
+    return el;
+  }).join("");
+  return `<svg class="al-donut-svg" viewBox="0 0 42 42" role="img" aria-label="${escapeHtml(`${s.attention} of ${s.total} assessments need attention; ${s.opportunity} opportunities; ${s.unavailable} unavailable; ${s.clear} with no findings`)}"><circle class="al-arc-track" cx="21" cy="21" r="15.915"></circle>${arcs}</svg>`;
+}
+const AL_STATE_CHIPS = Object.freeze([["attention", "Needs attention", "review"], ["opportunity", "Opportunities", "opportunity"], ["unavailable", "Unavailable", "unavailable"], ["clear", "No findings", "clear"]]);
+function alReasonText(c) {
+  const parts = REASON_GROUPS.map(([id, label]) => [c[id], label.toLowerCase()]).filter(([n]) => n > 0).map(([n, label]) => `${formatIntegerIN(n)} ${label}`);
+  return parts.join(", ");
+}
+function alertsPreviewHtml() {
+  const vm = alertsViewModel(ALERTS);
+  const msg = (cls, text, retry) => `<div class="ei-viz al-prev al-prev-${cls}"><p class="ei-unavailable">${escapeHtml(text)}${retry ? ` <button type="button" class="mis-retry-btn" data-mis-retry="alerts">Retry</button>` : ""}</p></div>`;
+  if (vm.state === "loading") return `<div class="ei-viz al-prev" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading alerts...</div>`;
+  if (vm.state === "denied") return msg("denied", "Management Alerts are not available to your account.");
+  if (vm.state === "expired") return msg("error", "Your session has expired. Sign in again, then retry.", true);
+  if (vm.state === "error") return msg("error", "Alerts could not be loaded. No alert figures are shown, and none are implied.", true);
+  if (vm.state === "unavailable") return msg("unavailable", "No governed alert source is available yet. No alert figures are shown, and none are implied.");
+  if (vm.state === "empty") return msg("unavailable", "The alert source reported no checks. This does not mean there is nothing to review.");
+  const { items, summary: s } = alertPresented();
+  const chips = AL_STATE_CHIPS.map(([id, label, tone]) => { const n = s[id]; return `<button type="button" class="al-qc al-qc-${tone}" data-al-card-state="${id}"${n === 0 ? " disabled" : ""} title="${escapeHtml(id === "unavailable" && n > 0 ? `${n} ${n === 1 ? "assessment" : "assessments"} could not be assessed (${alReasonText(s)}). They are never counted as clear.` : `Open ${label.toLowerCase()} in Management Alerts`)}" aria-label="${escapeHtml(`${label}: ${n} ${n === 1 ? "assessment" : "assessments"}. Open in Management Alerts`)}"><i aria-hidden="true"></i><span>${escapeHtml(label)}</span><b>${formatIntegerIN(n)}</b><em class="al-chev" aria-hidden="true">›</em></button>`; }).join("");
+  const kindRow = (id, label) => {
+    const k = s.byKind[id];
+    if (!k.total) return "";
+    const extra = id === "business" && k.opportunity ? `, ${formatIntegerIN(k.opportunity)} ${k.opportunity === 1 ? "opportunity" : "opportunities"}` : "";
+    return `<li><button type="button" class="al-prev-grp" data-al-card-kind="${id}" aria-label="${escapeHtml(`${label}: ${k.attention} of ${k.total} assessments need attention${extra}. Open in Management Alerts`)}"><span>${escapeHtml(label)}</span><b class="${k.attention ? "is-review" : ""}">${formatIntegerIN(k.attention)}</b><small>of ${formatIntegerIN(k.total)}</small><em class="al-chev" aria-hidden="true">›</em></button></li>`;
+  };
+  const groups = [kindRow("business", "Business alerts"), kindRow("integrity", "Data integrity"), kindRow("other", "Other checks")].join("");
+  const top = topAttention(items, 2);
+  const topList = top.length ? `<ul class="al-prev-top" aria-label="Assessments needing attention, in the server's order">${top.map((x) => `<li><button type="button" class="al-prev-item" data-al-card-item="${escapeHtml(x.key)}"><span>${escapeHtml(x.title)}</span><b>${escapeHtml(alIsCmp(x) ? alCmpText(x) : x.figure.text)}</b><em class="al-chev" aria-hidden="true">›</em></button></li>`).join("")}</ul>` : "";
+  const note = s.attention === 0 ? (vm.partial ? "The catalogue is partial, so this is not an all-clear for the business." : "Nothing was found within the scope these checks cover.") : "";
+  const evid = s.latestEvidence ? `Evidence to ${formatDateIN(s.latestEvidence)}` : "";
+  return `<div class="ei-viz al-prev"><div class="al-prev-main"><div class="al-donut-fig">${alertDonutHtml(s)}<div class="al-donut-c"><b class="al-donut-n al-prev-n">${formatIntegerIN(s.attention)}</b><span>of ${formatIntegerIN(s.total)}</span></div></div>
+    <div class="al-prev-side"><p class="al-prev-head"><b>${formatIntegerIN(s.attention)}</b> of ${formatIntegerIN(s.total)} assessments need attention</p>
+    <div class="al-qcs" role="group" aria-label="Open assessments by status">${chips}</div></div></div>
+    ${groups ? `<ul class="al-prev-grps">${groups}</ul>` : ""}${topList}
+    ${note || evid ? `<p class="al-prev-note">${escapeHtml([note, evid].filter(Boolean).join(" · "))}</p>` : ""}</div>`;
+}
+
+// ---- the lens ----------------------------------------------------------------------------------------------------------------------
+const AL_PERIOD_LABELS = Object.freeze({ MTD: "Month to date", FYTD: "Financial year to date" });
+const AL_INTRO = Object.freeze({
+  business: "What management may need to act on, from sales, receivables, finished goods and production. Each assessment is published by the server; nothing is calculated on this page.",
+  integrity: "Whether the records behind the figures can be relied on, such as missing identity, evidence, attribution or classification.",
+  other: "Assessments the server reports that are not classified as a business alert or a data integrity check.",
+});
+function alFresh() { return { tab: null, statuses: [], reasons: [], areas: [], q: "", open: false, period: "" }; }
+function alTabsOf(p) {
+  const tabs = ALERT_KINDS.map(([id, label]) => [id, label]);
+  if (p.items.some((x) => x.kind === "other")) tabs.push(["other", "Other checks"]);
+  return tabs;
+}
+function alTabOf(p) {
+  const tabs = alTabsOf(p);
+  if (tabs.some(([id]) => id === AL.tab)) return AL.tab;
+  return tabs.find(([id]) => p.items.some((x) => x.kind === id))?.[0] || "business";
+}
+// The rows one tab shows: its kind, with the chosen comparison period applied (a period family shows one period at a time).
+function alView(p = alertPresented()) {
+  const tab = alTabOf(p);
+  const tabItems = p.items.filter((x) => x.kind === tab);
+  const periods = alertPeriods(tabItems);
+  const period = periods.length ? (periods.includes(AL.period) ? AL.period : periods[0]) : "";
+  return { p, tab, tabItems, periods, period, rows: applyPeriod(tabItems, period) };
+}
+const alFilterCount = () => AL.statuses.length + AL.reasons.length + AL.areas.length;
+const alFiltered = (rows) => {
+  const q = AL.q.trim().toLowerCase();
+  return filterAlerts(rows, { statuses: AL.statuses, reasons: AL.reasons, areas: AL.areas }).filter((x) => !q || `${x.title} ${x.areaLabel}`.toLowerCase().includes(q));
+};
+const alToggle = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
+const alDl = (pairs) => pairs.filter(([, v]) => v).map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join("");
+const alWhen = (v) => (v ? xsWhen(v) : "");
+const alHuman = (v) => (v ? String(v).toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : "");
+const ADDITIVITY = Object.freeze({
+  NON_ADDITIVE_ACROSS_GRAINS_AND_PERIODS: "Monetary effects overlap across entity levels and periods. They must not be added together.",
+  OVERLAPPING_AGE_BANDS_AND_DEBTOR_EXPOSURE: "Age bands and debtor exposures overlap: the over-180-day bills are part of the over-90-day bills. Do not add them.",
+  SUBSET_OF_LONG_AGED_EXPOSURE: "These debtors' exposure is part of the long-aged receivables. Do not add it to them.",
+});
+// What is shown under a row title: the server's own comparison or exposure, never a derived or summed figure.
+function alSubOf(it) {
+  if (it.group !== "attention" && it.group !== "opportunity") return "";
+  const c = it.comparison;
+  if (c && c.absolute_change !== null) {
+    const prior = /PRIOR_YEAR/.test(String(it.scope?.assessment_basis || "")) ? "same period last year" : "the comparison period";
+    return `${formatCurrencyINR(c.absolute_change)}${c.percentage_change !== null ? ` (${pct(c.percentage_change)})` : ""} vs ${prior}`;
+  }
+  if (it.exposureAmount !== null) return `Exposure ${formatCurrencyINR(it.exposureAmount)}`;
+  return "";
+}
+// Presentation modes (server-supplied): an overall comparison leads with the financial change; every other mode leads with its count.
+const alIsPublished = (it) => !it.delivery || it.delivery === "PUBLISHED";
+const alIsCmp = (it) => it.presentationMode === "OVERALL_FINANCIAL_COMPARISON" && alIsPublished(it) && it.state !== "UNAVAILABLE" && !!it.comparison && it.comparison.absolute_change !== null;
+const alCmpText = (it) => `${formatCurrencyINR(it.comparison.absolute_change)}${it.comparison.percentage_change !== null ? ` (${pct(it.comparison.percentage_change)})` : ""}`;
+function alFigureCell(it) {
+  if (alIsCmp(it)) return `<b class="al-fig">${escapeHtml(formatCurrencyINR(it.comparison.absolute_change))}</b>${it.comparison.percentage_change !== null ? ` <span class="al-of">(${escapeHtml(pct(it.comparison.percentage_change))})</span>` : ""}`;
+  if (it.figure.n === null) return `<span class="al-fig al-fig-na">Not available</span>`;
+  return alCountHtml(it, "");
+}
+// Controlled server codes shown as words. SKU_GODOWN is a position (one SKU in one godown), never a SKU count; the godown codes use the
+// names the Finished Goods lens already uses.
+const AL_WORDS = Object.freeze({ SKU_GODOWN: "SKU and godown positions", HO_IK: "IK", HO_OK: "OK", KKD: "KKD" });
+const alWord = (v) => (v ? AL_WORDS[String(v).toUpperCase()] || alHuman(v).replace(/Sku/g, "SKU").replace(/Inr/g, "INR").toLowerCase().replace(/^./, (c) => c.toUpperCase()) : "");
+const alGodownLine = (g, it) => {
+  const n = (k) => (typeof g[k] === "number" ? formatIntegerIN(g[k]) : null);
+  const bits = [n("forecast_positions") ? `${n("forecast_positions")} with demand` : "", n("stock_positions") ? `${n("stock_positions")} with stock evidence` : "", n("unobserved_positions") ? `${n("unobserved_positions")} without` : "", /zero/.test(it.key) && n("explicit_zero_positions") ? `${n("explicit_zero_positions")} explicit zero` : "", /low/.test(it.key) && n("low_positions") ? `${n("low_positions")} low cover` : "", /excess/.test(it.key) && n("excess_positions") ? `${n("excess_positions")} excess cover` : ""].filter(Boolean);
+  return `<li>${escapeHtml(alWord(g.godown_code))} <small>${escapeHtml(bits.join(" · "))}</small></li>`;
+};
+// "1 of 25 organizations" where the server supplies the assessed population, otherwise "10 WIP batches". One line, no wrapping.
+function alCountHtml(it, suffix) {
+  const d = alertDenominator(it);
+  const unit = d !== null ? it.unit?.plural || it.figure.unit : it.figure.unit;
+  return `<b class="al-fig">${escapeHtml(formatIntegerIN(it.figure.n))}</b>${d !== null ? ` <span class="al-of">of ${escapeHtml(formatIntegerIN(d))}</span>` : ""} <span class="al-unit">${escapeHtml(unit)}${suffix}</span>`;
+}
+function alEntityLine(e, it) {
+  const id = ["entity_id", "debtor_id", "id", "product_id"].map((k) => e[k]).find((v) => v !== undefined && v !== null);
+  const path = Array.isArray(e.classification_path) ? e.classification_path.filter(Boolean).join(" / ") : "";
+  const name = ["entity_name", "name", "label", "debtor_name"].map((k) => e[k]).find((v) => v) || path;
+  const parts = [];
+  if (hasValue(e.exposure)) parts.push(formatCurrencyINR(e.exposure));
+  if (hasValue(e.absolute_change)) parts.push(`${formatCurrencyINR(e.absolute_change)}${hasValue(e.percentage_change) ? ` (${pct(e.percentage_change)})` : ""}`);
+  if (hasValue(e.bill_count)) parts.push(`${formatIntegerIN(e.bill_count)} ${Number(e.bill_count) === 1 ? "bill" : "bills"}`);
+  const lead = name ? String(name) : `${alWord(e.entity_type || it.scope?.entity_scope || "Reference").replace(/s$/i, "")} ${id ?? ""}`.trim();
+  return `<li>${escapeHtml(lead)}${parts.length ? ` <small>${escapeHtml(parts.join(" · "))}</small>` : ""}</li>`;
+}
+const isObjLike = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+function alDetailInner(it) {
+  const st = STATUS_TEXT[it.status] || STATUS_TEXT.source;
+  const published = !it.delivery || it.delivery === "PUBLISHED";
+  const d = alertDenominator(it);
+  const top = `<p class="al-dlg-top"><span class="al-area-tag">${alAreaIcon(it.area, 14)}<span>${escapeHtml(it.areaLabel)}</span></span><span class="al-pill al-pill-${st.tone}" title="${escapeHtml(st.note)}">${escapeHtml(st.label)}</span><span class="al-area-tag al-kind-tag"><span>${escapeHtml(it.kindLabel)}</span></span></p>`;
+  const why = published && it.evidenceDetail?.explanation ? it.evidenceDetail.explanation : st.note;
+  const prior = /PRIOR_YEAR/.test(String(it.scope?.assessment_basis || "")) ? "same period last year" : "the comparison period";
+  const fig = alIsCmp(it)
+    ? `<p class="al-dlg-fig"><span class="al-figure">${alFigureCell(it)}</span><span class="al-sub">${escapeHtml(`${formatCurrencyINR(it.comparison.current_value)} this period vs ${formatCurrencyINR(it.comparison.previous_value)} ${prior}`)}</span></p>`
+    : it.figure.n === null
+    ? `<p class="al-dlg-fig"><span class="al-figure al-fig-na"><b class="al-fig">Not available</b></span><span class="al-sub">${escapeHtml(why)}</span></p>`
+    : `<p class="al-dlg-fig"><span class="al-figure">${alCountHtml(it, d !== null ? " assessed" : "")}</span>${alSubOf(it) ? `<span class="al-sub">${escapeHtml(alSubOf(it))}</span>` : ""}</p>`;
+  const c = it.comparison;
+  const flagged = c ? `${c.threshold_percentage !== null ? `${formatNumberIN(c.threshold_percentage)}% or more` : ""}${c.threshold_percentage !== null && c.threshold_absolute !== null ? " and " : ""}${c.threshold_absolute !== null ? `${formatCurrencyINR(c.threshold_absolute)} or more` : ""}` : "";
+  const cmp = c && published && c.current_value !== null
+    ? `<dl class="al-dlg-dl al-cmp">${alIsCmp(it) ? "" : `<div><dt>This period</dt><dd>${escapeHtml(formatCurrencyINR(c.current_value))}</dd></div><div><dt>Same period last year</dt><dd>${escapeHtml(formatCurrencyINR(c.previous_value))}</dd></div><div><dt>Change</dt><dd>${escapeHtml(formatCurrencyINR(c.absolute_change))}${c.percentage_change !== null ? ` (${escapeHtml(pct(c.percentage_change))})` : ""}</dd></div>`}<div><dt>Flagged when</dt><dd>${escapeHtml(flagged)}</dd></div></dl>` : "";
+  const exposure = it.exposureAmount !== null && published ? alDl([["Receivable exposure", `${formatCurrencyINR(it.exposureAmount)}${it.exposureBasis?.basis ? ` (${alHuman(it.exposureBasis.basis).toLowerCase()})` : ""}`]]) : "";
+  const add = ADDITIVITY[it.metrics?.additivity] || (it.metrics?.additivity ? alHuman(it.metrics.additivity) : "");
+  const ents = published && it.entities.length ? `<p class="al-dlg-h">Selected affected entities (up to five; not the complete list)</p><ul class="sx-rv-list">${it.entities.map((e) => alEntityLine(e, it)).join("")}</ul>` : "";
+  const prev = it.evidenceDate && it.delivery && it.delivery !== "PUBLISHED";
+  const r = it.refresh, s = it.scope || {};
+  const evid = alDl([
+    [prev ? "Previous evidence date" : "Evidence date", it.evidenceDate ? formatDateIN(it.evidenceDate) : ""],
+    ["Source evidence date", s.source_evidence_date && s.source_evidence_date !== it.evidenceDate ? formatDateIN(s.source_evidence_date) : ""],
+    ["Assessment date", s.assessment_date ? formatDateIN(s.assessment_date) : ""],
+    [s.period ? `Assessment period (${AL_PERIOD_LABELS[String(s.period).toUpperCase()] || s.period})` : "Assessment period", s.period_start && s.period_end ? dateRange(s.period_start, s.period_end) : ""],
+    ["Compared with", s.comparison_start && s.comparison_end ? dateRange(s.comparison_start, s.comparison_end) : ""],
+    ["Population", alWord(s.entity_scope)], ["Godowns", Array.isArray(s.godown_codes) ? s.godown_codes.map(alWord).join(", ") : ""], ["Assessed population", alIsCmp(it) && d !== null ? `${formatIntegerIN(d)} ${d === 1 ? it.unit?.singular || "" : it.unit?.plural || ""}`.trim() : ""], ["Completeness", published && it.evidenceDetail?.explanation ? "" : alHuman(s.completeness)],
+    ["Reasons", published && it.evidenceDetail?.reasonCodes.length ? it.evidenceDetail.reasonCodes.map(alHuman).join("; ") : ""], ["Next scheduled refresh", published && it.evidenceDetail?.expectedNextRefreshAt ? alWhen(it.evidenceDetail.expectedNextRefreshAt) : ""], ...(published && it.evidenceDetail ? Object.entries(it.evidenceDetail.counts).map(([k, v]) => [alHuman(k), formatIntegerIN(v)]) : []), ["Assessment basis", alHuman(s.basis || s.assessment_basis)],
+    ["Computed", alWhen(r?.computedAt)], ["Published", alWhen(r?.publishedAt)], ["Valid until", alWhen(r?.validUntil)],
+    ["Last update attempt", r?.lastAttemptAt ? `${alWhen(r.lastAttemptAt)}${r.lastAttemptStatus ? ` (${alHuman(r.lastAttemptStatus).toLowerCase()})` : ""}` : ""],
+    ["Evidence basis", it.evidenceBasis ? ALERT_BASIS_LABELS[it.evidenceBasis] || alHuman(it.evidenceBasis) : ""],
+  ]);
+  const gods = published && Array.isArray(it.metrics?.godowns) && it.metrics.godowns.length ? `<p class="al-dlg-h">By godown</p><ul class="sx-rv-list">${it.metrics.godowns.filter(isObjLike).map((g) => alGodownLine(g, it)).join("")}</ul>` : "";
+  const main = published && it.state !== "UNAVAILABLE"
+    ? alDl([["What this shows", it.summary], ["Why it matters", it.implication], ["What to review next", it.nextStep], ["Note on the count", it.findingsNote], ["Not to be added", add]])
+    : alDl([["What this shows", it.summary], ["Status", why], ["What to review next", published ? it.nextStep : ""]]);
+  const go = it.drill ? `<p class="al-dlg-go"><button type="button" class="al-go" data-alert-go="${escapeHtml(it.key)}">${escapeHtml(it.drill.label)}</button></p>` : "";
+  return `${top}${fig}<dl class="al-dlg-dl">${main}</dl>${exposure ? `<dl class="al-dlg-dl">${exposure}</dl>` : ""}${cmp}${ents}${evid ? `<details class="al-evid"><summary>Evidence and publication</summary><dl class="al-dlg-dl">${evid}</dl>${gods}</details>` : ""}${go}`;
+}
+function openAlertDetail(key, trigger) {
+  const it = alertPresented().items.find((x) => x.key === key);
+  if (!it) return;
+  openPanelDialog({ title: it.title, trigger, hostHtml: `<div class="al-dlg" data-alert-detail="${escapeHtml(it.key)}">${alDetailInner(it)}</div>` });
+}
+function alRowHtml(it) {
+  return `<tr class="al-tr al-t-${AL_TONE[it.group]}" data-alert="${escapeHtml(it.key)}" data-state="${escapeHtml(it.state)}" data-status="${escapeHtml(it.status)}" data-delivery="${escapeHtml(it.delivery || "")}" data-kind="${escapeHtml(it.kind)}" data-area="${escapeHtml(it.area)}" tabindex="0" aria-haspopup="dialog">
+    <td><span class="al-title"><i class="al-dot" aria-hidden="true"></i>${escapeHtml(it.title)}</span></td>
+    <td>${escapeHtml(it.areaLabel)}</td>
+    <td>${alStatusBadge(it)}</td>
+    <td class="num al-figure${it.figure.n === null ? " al-fig-na" : ""}">${alFigureCell(it)}</td></tr>`;
+}
+function alTableHtml(v) {
+  const shown = alFiltered(v.rows);
+  const active = alFilterCount() > 0 || AL.q.trim() !== "";
+  const label = alTabsOf(v.p).find(([id]) => id === v.tab)?.[1] || "Management alerts";
+  const table = shown.length
+    ? `<div class="ei-table-wrap al-reg-wrap"><table class="ei-table al-table" aria-label="${escapeHtml(label)}"><thead><tr><th>Check</th><th>Business area</th><th>Status</th><th class="num">Findings</th></tr></thead><tbody>${shown.map(alRowHtml).join("")}</tbody></table></div>`
+    : `<div class="ei-state ei-state-unavailable" role="status">No checks match the selected filters. <button type="button" class="al-reset" data-al-reset>Clear filters</button></div>`;
+  return { table, count: `${formatIntegerIN(shown.length)} of ${formatIntegerIN(v.rows.length)}`, active };
+}
+function alPeriodHtml(v) {
+  if (!v.periods.length) return "";
+  const opts = v.periods.map((per) => {
+    return `<option value="${escapeHtml(per)}"${per === v.period ? " selected" : ""}>${escapeHtml(AL_PERIOD_LABELS[per] || per)}</option>`;
+  }).join("");
+  return `<div class="sx-ctls al-ctls" data-n="1"><label class="sx-chip sx-chip-info sx-chip-date sx-ctl" title="Choose the comparison period for the Sales assessments"><span class="sx-ctl-l">Comparison</span> <select id="alPeriod" aria-label="Comparison period">${opts}</select></label></div>`;
+}
+function alToolsHtml(v) {
+  const n = alFilterCount();
+  const rows = v.rows;
+  const cnt = (f) => rows.filter(f).length;
+  const areas = alertAreas(rows);
+  const check = (attr, val, on, label, count) => `<label class="ei-check"><input type="checkbox" ${attr}="${escapeHtml(val)}"${on ? " checked" : ""}><span>${escapeHtml(label)}${count === undefined ? "" : ` <b>${formatIntegerIN(count)}</b>`}</span></label>`;
+  const reasons = REASON_GROUPS.filter(([id]) => cnt((x) => x.status === id) > 0 || AL.reasons.includes(id));
+  const t = alTableHtml(v);
+  return `${alPeriodHtml(v)}<div class="al-toolbar ei-toolbar">
+    <div id="alFilters" class="ei-filters${AL.open ? " is-open" : ""}">
+      <button type="button" class="ei-ctl ei-ctl-filter${n ? " is-active" : ""}" id="alFilterToggle" title="Filters${n ? ` (${n} active)` : ""}" aria-label="Filters${n ? `, ${n} active` : ""}" aria-haspopup="dialog" aria-expanded="${AL.open}" aria-controls="alFilterFields">${GLYPH("filter", 16)}${n ? `<span class="ei-ctl-badge" aria-hidden="true">${n}</span>` : ""}</button>
+      <div id="alFilterFields" class="ei-filter-fields ei-pop" role="dialog" aria-labelledby="alFilterTitle" tabindex="-1">
+        <div class="ei-filter-sheet-head"><strong id="alFilterTitle" tabindex="-1">Filters</strong><button type="button" class="ei-ctl ei-ctl-close" id="alFilterClose" aria-label="Close filters" title="Close">${ICON_X}</button></div>
+        <section class="ei-filter-sec" aria-label="Status"><h3 class="ei-filter-group">Status</h3><div class="al-checks">${STATUS_GROUPS.filter(([id]) => id !== "opportunity" || v.tab === "business").map(([id, label]) => check("data-al-fs", id, AL.statuses.includes(id), label, cnt((x) => x.group === id))).join("")}</div></section>
+        ${reasons.length ? `<section class="ei-filter-sec" aria-label="Why unavailable"><h3 class="ei-filter-group">Why unavailable</h3><div class="al-checks">${reasons.map(([id, label]) => check("data-al-fr", id, AL.reasons.includes(id), label, cnt((x) => x.status === id))).join("")}</div></section>` : ""}
+        <section class="ei-filter-sec" aria-label="Business area"><h3 class="ei-filter-group">Business area</h3><div class="al-checks">${areas.map((m) => check("data-al-fa", m.id, AL.areas.includes(m.id), m.label, m.n)).join("")}</div></section>
+        <div class="ei-filter-foot"><button type="button" class="mis-retry-btn" id="alFilterReset"${n ? "" : " disabled"}>Reset</button><button type="button" class="mis-retry-btn ei-primary" id="alFilterDone">Done</button></div>
+      </div>
+    </div>
+    <div class="al-search-wrap ei-searchbox"><span class="ei-search-icon" aria-hidden="true">${GLYPH("search", 14)}</span>
+      <input id="alSearch" type="search" value="${escapeHtml(AL.q)}" maxlength="60" placeholder="Search checks or business area" aria-label="Search checks by title or business area" autocomplete="off" enterkeyhint="search" /><span id="alCount" class="ei-searchcount" role="status" aria-live="polite" title="Checks shown of all checks in this view">${t.count}</span></div>
+  </div>
+  <div id="alReg">${t.table}</div>`;
+}
+const AL_TILE_INFO = Object.freeze({
+  attention: { note: "Assessments where the server found items that management should look at.", detail: "A count of assessments, not of affected records. Different checks count different things, so these are never added into a score." },
+  opportunity: { note: "Qualifying positive movements, such as product sales growth.", detail: "For review only. An opportunity is not counted as a problem." },
+  unavailable: { note: "Assessments with no usable result: still awaiting publication, expired, not updated, or without enough source evidence.", detail: "Never read as clear: nothing is known about these checks." },
+  clear: { note: "Assessments that found nothing within the scope and evidence they cover.", detail: "The catalogue is partial, so this is not an all-clear for the business." },
+  areas: { note: "Business areas with at least one assessment that needs attention.", detail: "Counted from the assessments on this tab." },
+});
+function alKpisHtml(v) {
+  const c = alertCounts(v.tabItems);
+  const of = `of ${formatIntegerIN(c.total)} ${c.total === 1 ? "assessment" : "assessments"}`;
+  const areas = new Set(v.tabItems.filter((x) => x.group === "attention").map((x) => x.area)).size;
+  const lim = alReasonText(c);
+  const cells = v.tab === "business"
+    ? [prdKpi("Need attention", formatIntegerIN(c.attention), of, AL_TILE_INFO.attention), prdKpi("Opportunities", formatIntegerIN(c.opportunity), "positive movements", AL_TILE_INFO.opportunity),
+      prdKpi("Unavailable", formatIntegerIN(c.unavailable), lim || "not counted as clear", AL_TILE_INFO.unavailable), prdKpi("No findings", formatIntegerIN(c.clear), "within scope assessed", AL_TILE_INFO.clear)]
+    : [prdKpi("Need review", formatIntegerIN(c.attention), of, AL_TILE_INFO.attention), prdKpi("Unavailable", formatIntegerIN(c.unavailable), lim || "not counted as clear", AL_TILE_INFO.unavailable),
+      prdKpi("No findings", formatIntegerIN(c.clear), "within scope assessed", AL_TILE_INFO.clear), prdKpi("Areas to review", formatIntegerIN(areas), "business areas", AL_TILE_INFO.areas)];
+  return `<section class="sd-panel sd-sum prd-kpis xs-kpis al-kpis" role="group" aria-label="Assessment summary"><div class="sd-sum-body">${cells.join("")}</div></section>`;
+}
+function alBasisHtml() {
+  const vm = alertsViewModel(ALERTS), p = alertPresented(), v = alView(p);
+  const fresh = [vm.servedAt ? `Retrieved ${xsWhen(vm.servedAt)}` : "", vm.generatedAt ? `Latest computation ${xsWhen(vm.generatedAt)}` : ""].filter(Boolean).join(" · ");
+  const lines = [vm.partial ? "This is a partial catalogue. “No findings” means nothing was found within the scope and evidence that check covers; it is not an all-clear for the business." : "", "Counts are of assessments, not of affected records, and different checks count different things (bills, debtors, SKUs, batches), so they are never added together. Money from different checks or periods can overlap and is never summed here.", "An assessment can be published yet unavailable because its source evidence is insufficient; or it can still await publication, need an update, or have failed its last update. These are shown separately and none is read as clear.", fresh ? `${fresh}. Each assessment carries its own evidence date and publication times; open a check to see them.` : "", "Only checks for the data you are permitted to view are listed, so an absent check is not a clear result. Review only: this lens has no acknowledgement or other action controls. Open takes you to the matching view, which applies its own access checks."].filter(Boolean);
+  return `<p class="prd-kicker">This view</p><p class="ei-note">${escapeHtml(AL_INTRO[v.tab] || "")}</p><p class="prd-kicker">Basis</p><ul class="hx-basis-list">${lines.map((l) => `<li><span>${escapeHtml(l)}</span></li>`).join("")}</ul>`;
+}
+function alertsBodyHtml(vm, p) {
+  const v = alView(p);
+  const tabs = alTabsOf(p).map(([id, label]) => `<button type="button" role="tab" id="alTab-${id}" class="sx-tab${v.tab === id ? " active" : ""}" data-al-tab="${id}" aria-selected="${v.tab === id}" aria-controls="alView" tabindex="${v.tab === id ? "0" : "-1"}">${escapeHtml(label)}</button>`).join("");
+  const evid = p.summary.latestEvidence ? `Evidence to ${formatDateIN(p.summary.latestEvidence)}` : "";
+  const fresh = [vm.servedAt ? `Retrieved ${xsWhen(vm.servedAt)}` : "", vm.generatedAt ? `Latest computation ${xsWhen(vm.generatedAt)}` : ""].filter(Boolean).join(" · ");
+  const body = v.tabItems.length
+    ? `${alKpisHtml(v)}${alToolsHtml(v)}`
+    : `<div class="ei-state ei-state-unavailable" role="status">${v.tab === "business" ? "No business alerts are available to your account yet. This is not an all-clear." : "The server reported no data integrity checks. This is not an all-clear."}</div>`;
+  return `
+      <div class="xs-bar al-bar"><div class="sx-seg xs-tabs al-tabs" role="tablist" aria-label="Management alert views">${tabs}</div><div class="prd-bar-acts">${evid ? `<span class="al-evchip" title="${escapeHtml(fresh)}">${escapeHtml(evid)}</span>` : ""}<button type="button" class="ei-ctl prd-panel-btn" data-al-basis aria-haspopup="dialog" title="What these assessments cover and what they do not">${GLYPH("info", 16)}<span>Basis</span></button></div></div>
+      <div id="alView" role="tabpanel" aria-labelledby="alTab-${v.tab}" class="al-view">${body}</div>`;
+}
+function alAfterRender() {
+  document.body.classList.toggle("ei-sheet-lock", AL.open && isPhoneFilters() && ACTIVE_TAB === "alerts");
+  const f = $("alFilterFields");
+  if (f && AL.open && !isPhoneFilters()) { f.style.left = "0px"; const r = f.getBoundingClientRect(); if (r.right > window.innerWidth - 12) f.style.left = `${Math.min(0, window.innerWidth - 12 - r.right)}px`; f.style.maxHeight = `${Math.max(200, Math.min(520, Math.floor(window.innerHeight - f.getBoundingClientRect().top - 12)))}px`; }
+}
+function alSetOpen(open, { restoreFocus = false } = {}) {
+  AL.open = !!open; renderAlertsLens();
+  if (AL.open) { const t = $("alFilterTitle"); (t && t.offsetParent ? t : $("alFilterFields"))?.focus?.({ preventScroll: true }); }
+  else if (restoreFocus) $("alFilterToggle")?.focus?.();
+}
+function alRefreshRegister() {
+  const h = $("alReg"), c = $("alCount");
+  if (!h || !c) { renderAlertsLens(); return; }
+  const t = alTableHtml(alView());
+  h.innerHTML = t.table; c.textContent = t.count;
+  applyRecordCards(h);
+}
+function alKeys(ev) {
+  if (ev.key === "Escape" && AL.open) { ev.preventDefault(); alSetOpen(false, { restoreFocus: true }); return; }
+  const row = ev.target.closest?.("tr[data-alert]");
+  if (row && (ev.key === "Enter" || ev.key === " ") && ev.target === row) { ev.preventDefault(); openAlertDetail(row.getAttribute("data-alert"), row); return; }
+  const tabs = ev.target.closest?.(".al-tabs");
+  if (tabs && ["ArrowRight", "ArrowLeft", "Home", "End"].includes(ev.key)) {
+    const btns = [...tabs.querySelectorAll("[data-al-tab]")]; const i = btns.indexOf(document.activeElement); if (i < 0) return;
+    ev.preventDefault();
+    const n = ev.key === "Home" ? 0 : ev.key === "End" ? btns.length - 1 : (i + (ev.key === "ArrowRight" ? 1 : -1) + btns.length) % btns.length;
+    AL = { ...alFresh(), tab: btns[n].getAttribute("data-al-tab") }; renderAlertsLens(); tabPanel?.querySelector(`[data-al-tab="${AL.tab}"]`)?.focus?.({ preventScroll: true });
+  }
+}
+// Every click on the alert surfaces (Overview card, lens strips, the lens itself). Returns true when it handled the click.
+function alClick(ev) {
+  const t = ev.target;
+  const card = t.closest("[data-al-card-state], [data-al-card-kind], [data-al-card-item]");
+  if (card) {
+    const items = alertPresented().items;
+    const s = card.getAttribute("data-al-card-state"), k = card.getAttribute("data-al-card-kind"), key = card.getAttribute("data-al-card-item");
+    if (key) { const it = items.find((x) => x.key === key); if (it) alertsOpenWith({ tab: it.kind, areas: [it.area], statuses: ["attention"], period: it.period }); }
+    else if (k) alertsOpenWith({ tab: k });
+    else alertsOpenWith({ tab: alKindWith(items, (x) => x.group === s), statuses: s ? [s] : [] });
+    return true;
+  }
+  if (ACTIVE_TAB !== "alerts") return false;
+  const tab = t.closest("[data-al-tab]");
+  if (tab) { AL = { ...alFresh(), tab: tab.getAttribute("data-al-tab") }; renderAlertsLens(); tabPanel?.querySelector(`[data-al-tab="${AL.tab}"]`)?.focus?.({ preventScroll: true }); return true; }
+  const basis = t.closest("[data-al-basis]");
+  if (basis) { openPanelDialog({ title: "Basis and limits", trigger: basis, wide: true, hostHtml: alBasisHtml() }); return true; }
+  if (t.closest("#alFilterToggle")) { alSetOpen(!AL.open, { restoreFocus: true }); return true; }
+  if (t.closest("#alFilterClose, #alFilterDone")) { alSetOpen(false, { restoreFocus: true }); return true; }
+  if (t.closest("#alFilterReset")) { AL = { ...alFresh(), tab: AL.tab, period: AL.period, open: true, q: AL.q }; renderAlertsLens(); return true; }
+  if (t.closest("[data-al-reset]")) { AL = { ...alFresh(), tab: AL.tab, period: AL.period, open: AL.open }; renderAlertsLens(); return true; }
+  if (AL.open && !t.closest("#alFilters")) { AL.open = false; renderAlertsLens(); }
+  const row = t.closest("tr[data-alert]");
+  if (row && !t.closest("a, button, input, select")) { openAlertDetail(row.getAttribute("data-alert"), row); return true; }
+  return false;
+}
+function alChange(ev) {
+  const t = ev.target;
+  if (ACTIVE_TAB === "alerts" && t?.id === "alPeriod") { AL.period = t.value; renderAlertsLens(); $("alPeriod")?.focus?.({ preventScroll: true }); return true; }
+  if (ACTIVE_TAB !== "alerts" || !t?.matches?.("[data-al-fs], [data-al-fr], [data-al-fa]")) return false;
+  if (t.hasAttribute("data-al-fs")) AL.statuses = alToggle(AL.statuses, t.getAttribute("data-al-fs"));
+  else if (t.hasAttribute("data-al-fr")) AL.reasons = alToggle(AL.reasons, t.getAttribute("data-al-fr"));
+  else AL.areas = alToggle(AL.areas, t.getAttribute("data-al-fa"));
+  const sel = t.hasAttribute("data-al-fs") ? `[data-al-fs="${t.getAttribute("data-al-fs")}"]` : t.hasAttribute("data-al-fr") ? `[data-al-fr="${t.getAttribute("data-al-fr")}"]` : `[data-al-fa="${t.getAttribute("data-al-fa")}"]`;
+  renderAlertsLens(); tabPanel.querySelector(sel)?.focus?.({ preventScroll: true });
+  return true;
 }
 
 function renderAlertsLens() {
@@ -7448,26 +7781,19 @@ function renderAlertsLens() {
   const vm = alertsViewModel(ALERTS);
   let body;
   if (vm.state === "loading") body = `<div class="ei-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading alerts...</div>`;
-  else if (vm.state === "ok" || vm.state === "empty") {
-    body = `
-      <div class="ei-asof-row"><span>${vm.partial ? "Partial catalogue" : "Catalogue"}${vm.catalogue ? `: ${escapeHtml(vm.catalogue.replace(/_/g, " ").toLowerCase())}` : ""}</span><span>Review only; no actions are taken here</span></div>
-      ${segmentsHtml(alertSegments(vm.items), { label: "Checks by state", noun: "checks", cls: { REVIEW: "c", CLEAR: "d", UNAVAILABLE: "a" }, unit: `Counts of checks, not of findings. Unavailable is its own state and is never counted as clear${vm.partial ? "; the catalogue is partial, so no all-clear is implied" : ""}.` })}
-      ${vm.items.length ? `<div class="ei-table-wrap"><table class="ei-table" aria-label="Management alerts">
-        <thead><tr>${th("Check")}${th("State")}${th("Findings", true)}${th("Evidence date")}${th("Severity")}<th class="ei-det-cell" scope="col"><span class="ei-sr">Open</span></th></tr></thead>
-        <tbody>${vm.items.map(alertRowHtml).join("")}</tbody></table></div>` : `<div class="ei-state ei-state-unavailable" role="status">${escapeHtml(vm.title)}. The absence of rows does not mean there is nothing to review.</div>`}
-      ${vm.partial ? `<div class="ei-note">This is a partial catalogue. “No findings” means nothing was found by that check in the scope it checked; it is not an all-clear for the business. “Unavailable” means the evidence for that check is missing.</div>` : ""}`;
-  } else {
+  else if (vm.state === "ok") body = alertsBodyHtml(vm, alertPresented());
+  else if (vm.state === "empty") body = `<div class="ei-state ei-state-unavailable" role="status">${escapeHtml(vm.title)}. The absence of rows does not mean there is nothing to review.</div>`;
+  else {
     body = `<div class="ei-state ${vm.state === "unavailable" ? "ei-state-unavailable" : "error"}" role="${vm.state === "unavailable" ? "status" : "alert"}"><h3 class="ei-section-title" id="eiAlertsTitle">${escapeHtml(vm.title)}</h3><p>${escapeHtml(vm.body)}</p>${vm.state === "error" || vm.state === "expired" ? `<button type="button" class="mis-retry-btn" data-mis-retry="alerts">Retry</button>` : ""}</div>`;
   }
   tabPanel.innerHTML = `
-    <div class="ei-lens">
+    <div class="ei-lens ei-lens-alerts">
       ${lensHeadHtml("Management Alerts")}
-      <section class="ei-alerts" aria-label="Management alerts">
+      <section class="ei-alerts al" aria-label="Management alerts">
         ${body}
-        <p class="ei-note">Only checks for the data you are permitted to view are listed, so an absent check is not a clear result. This lens only reports; alert handling is not supported and it has no acknowledgement or other action controls. Open takes you to the matching view, which applies its own access checks.</p>
       </section>
-      ${alertsSalesAllowed() ? `<section class="ei-alerts-sales" id="alertsSales" aria-labelledby="eiAlertsSalesTitle">${alertsSalesHtml()}</section>` : ""}
     </div>`;
+  alAfterRender();
 }
 
 // Production Performance (R8). ONE canonical source: ei_production_performance (five modes). The lens never loads a legacy production
@@ -7491,7 +7817,8 @@ function istToday() {
 
 const ppRes = () => ({ status: "idle", data: null, rows: [], message: "", sig: "", more: false, moreError: "" });
 const ppFresh = () => ({
-  mode: PP_DEFAULT_MODE, period: "month", from: "", to: "", product: "", productName: "", draftProduct: "", draftError: "",
+  mode: PP_DEFAULT_MODE, period: "month", from: "", to: "", product: "", productName: "", search: "", searchText: "", filters: ppNoFilters(), draftNote: "",
+  hier: { status: "idle", rows: [], message: "" },
   res: Object.fromEntries(PP_MODES.map((m) => [m.id, ppRes()])), navOpen: false, filtersOpen: false, exporting: false, note: "",
 });
 let PP = ppFresh();
@@ -7502,7 +7829,7 @@ const ppToday = () => istToday();
 const ppKpi = (label, value, sub, info) => xsKpi(label, escapeHtml(value), sub ? escapeHtml(sub) : "", info);
 const PP_TTL = 5 * 60 * 1000; // a loaded result is reused for five minutes within the same scope
 const ppQty = (v, uom) => (hasValue(v) ? `${formatNumberIN(v)}${uom ? ` ${uom}` : ""}` : "Unavailable");
-const ppProductLabel = (id, name) => (name ? name : hasValue(id) ? `Product #${id}` : "Unknown product");
+const ppProductLabel = (id, name) => productLabel(id, name);
 const PP_INFO = {
   scope: { note: "Records dated within the period, up to its end date.", detail: "Receipts, filling and transfers use the dates the records carry. Records without a date cannot be placed in a period; they stay visible in Exceptions." },
   pipeline: { note: "Where every batch stands today. The period does not apply.", detail: "The pipeline is a current position: it uses today's stock and movement records, whatever period is chosen above." },
@@ -7511,7 +7838,7 @@ const PP_INFO = {
   filling: { note: "Packs recorded as filled from bulk into finished packs.", detail: "Filling and finished-goods transfer are separate operations with separate counts; later labelling and cartoning are not counted here." },
   transfer: { note: "Packs recorded as transferred into finished goods.", detail: "A different operation from filling. The two are never added together." },
   reference: { note: "Bulk receipts priced at the approved costing reference. A reference value, not a book or sales amount.", detail: "Only receipts whose batch, unit and rate are all verified are valued. A covered subtotal is labelled with how many receipts it covers." },
-  tally: { note: "Transfer amount in the Tally book snapshot. A separate book figure.", detail: "It is not checked against the receipts or the reference value and is never combined with them." },
+  tally: { note: "Accounting value of the finished-goods transfer as recorded in Tally.", detail: "The Tally transfer value is reported independently of the production reference valuation and has not been reconciled against it. It is never combined with the receipt or reference values." },
   plans: { note: "Production plan headers that overlap the period, with their status.", detail: "An applied header alone does not make a frozen target. Plan achievement is not shown until a comparable approved target exists." },
   yield: { note: "Cumulative qualified receipts against the standard finished yield (corrected batch size less process loss).", detail: "A batch measure: it is read once per batch, not added across its receipt rows. It can exceed 100%." },
   evidence: { note: "Records whose source evidence needs review.", detail: "Includes receipt lineage, batch record and unit findings, SKU classification, date and missing-line findings, and filling records without a verified bulk receipt." },
@@ -7551,12 +7878,32 @@ async function ppLoad(mode, { more = false, force = false } = {}) {
     const seen = new Set(more ? r.rows.map((x) => x.row_key) : []);
     const rows = more ? [...r.rows, ...data.rows.filter((x) => !seen.has(x.row_key))] : data.rows;
     PP.res[mode] = { status: "ok", data, rows, message: "", sig, at: Date.now(), more: !!data.has_more && rows.length < Number(data.total_rows), moreError: "", loadingMore: false };
+    if (PP.product && !PP.productName) { const hit = rows.find((x) => String(x.product_id) === PP.product && x.product_name); if (hit) { PP.productName = hit.product_name; ppRenderChips(); } }
   }
   ppRender();
 }
+// Classification hierarchy for the cascading selectors: one read of the canonical product lookup (distinct master paths). Product search
+// itself is always server-side on the main RPC; nothing is filtered on the client.
+async function ppLoadHier({ force = false } = {}) {
+  if (!can("production") || !tabPanel) return;
+  if (!force && (PP.hier.status === "ok" || PP.hier.status === "loading")) return;
+  const token = beginRequest("pp:hier");
+  PP.hier = { status: "loading", rows: [], message: "" };
+  if (ACTIVE_TAB === "production") ppRenderTools();
+  const { data, error } = await settle(supabase.rpc(PP_LOOKUP_RPC, ppLookupArgs()));
+  if (!isLatestRequest("pp:hier", token)) return;
+  if (error) {
+    const status = classifyApiError(error);
+    if (status === "error" || status === "timeout") console.error("[MIS] ei_production_product_lookup failed", error);
+    PP.hier = { status: status === "unavailable" || status === "denied" ? status : "error", rows: [], message: errorMessage(error) };
+  } else if (!data || typeof data !== "object" || !Array.isArray(data.hierarchy)) {
+    PP.hier = { status: "error", rows: [], message: "The server returned an unexpected classification list." };
+  } else PP.hier = { status: "ok", rows: ppHierarchy(data.hierarchy), message: "" };
+  if (ACTIVE_TAB === "production") ppRenderTools();
+}
 function ppEnsure() { const m = PP.mode, r = PP.res[m]; if (r.status === "idle" || r.sig !== ppSig(m) || (r.status === "ok" && !ppLive(m))) ppLoad(m, { force: true }); }
 function ppScopeChanged({ focus = "" } = {}) {
-  PP.note = ""; PP.filtersOpen = false; document.body.classList.remove("ei-sheet-lock");
+  PP.note = ""; PP.filtersOpen = false; PP.draftNote = ""; document.body.classList.remove("ei-sheet-lock");
   ppRenderChrome();
   ppEnsure();
   if (focus) $(focus)?.focus?.({ preventScroll: true });
@@ -7576,15 +7923,15 @@ function ppWriteHash({ push = false } = {}) {
 function loadProductionTab() {
   if (!can("production") || !tabPanel) return Promise.resolve();
   const keep = Object.fromEntries(Object.entries(PP.res).map(([k, v]) => [k, v.status === "loading" ? ppRes() : v])); // a request retired by the tab switch must not stay "loading"
-  PP = { ...ppFresh(), res: keep, product: PP.product, productName: PP.productName, period: PP.period, from: PP.from, to: PP.to, mode: PP.mode };
+  PP = { ...ppFresh(), res: keep, product: PP.product, productName: PP.productName, search: PP.search, searchText: PP.searchText, filters: PP.filters, hier: PP.hier.status === "loading" ? { status: "idle", rows: [], message: "" } : PP.hier, period: PP.period, from: PP.from, to: PP.to, mode: PP.mode };
   if (!PP.from || !PP.to) ppSetRange(PP.period);
   ppSyncFromHash();
   tabPanel.innerHTML = `
-    <div class="ei-lens ei-lens-production xs pp">
+    <div class="ei-lens ei-lens-production sx-lens xs pp">
       ${lensHeadHtml("Production Performance")}
       <div class="sx-top">
         <div class="sx-nav" id="ppNav"></div>
-        <div class="sx-tools sx-tools-lite" id="ppTools"></div>
+        <div class="sx-tools sx-tools-full" id="ppTools"></div>
         <div class="sx-scope" id="ppScope" aria-label="Scope of this view"></div>
       </div>
       <div id="ppChips"></div>
@@ -7596,6 +7943,7 @@ function loadProductionTab() {
   ppRenderChrome();
   ppRenderView();
   ppEnsure();
+  ppLoadHier();
   return Promise.resolve();
 }
 function ppRender() { if (ACTIVE_TAB !== "production" || !$("ppView")) return; ppRenderTools(); ppRenderScope(); ppRenderView(); }
@@ -7641,7 +7989,7 @@ function ppSetNavOpen(open, { restoreFocus = false } = {}) {
 function ppSetMode(mode, { push = true, focus = "" } = {}) {
   if (!PP_MODES.some((m) => m.id === mode)) return;
   const changed = mode !== PP.mode;
-  PP.mode = mode; PP.navOpen = false; PP.filtersOpen = false; PP.note = "";
+  PP.mode = mode; PP.navOpen = false; PP.filtersOpen = false; PP.draftNote = ""; PP.note = "";
   document.body.classList.remove("ei-sheet-lock");
   if (changed) ppWriteHash({ push });
   ppRenderChrome();
@@ -7649,15 +7997,31 @@ function ppSetMode(mode, { push = true, focus = "" } = {}) {
   if (focus) $(focus)?.focus?.({ preventScroll: true });
 }
 
-// Toolbar: filter, then export, in the canonical order. The filter drawer carries the product scope.
+// Toolbar, in the canonical order: Filters | product-name search | export. The drawer carries the classification scope; the search is
+// always visible. Everything is applied by the server: the client never filters a page of rows.
 function ppRenderTools() {
   const host = $("ppTools");
   if (!host) return;
-  const n = PP.product ? 1 : 0;
+  const n = ppFilterCount(PP.filters) + (PP.product ? 1 : 0);
   const open = !!PP.filtersOpen;
   const r = ppLive(PP.mode);
   const canExport = r && r.status === "ok" && r.data && Number(r.data.total_rows) > 0 && PP.mode !== "summary";
-  const focusId = document.activeElement?.id && host.contains(document.activeElement) ? document.activeElement.id : "";
+  const active = host.contains(document.activeElement) ? document.activeElement : null;
+  const focusId = active?.id || "";
+  const caret = active?.id === "ppSearch" ? [active.selectionStart, active.selectionEnd] : null;
+  const draft = PP.filters;
+  const h = PP.hier, hOk = h.status === "ok";
+  const levelSelect = (l) => {
+    const cur = draft[l.key] ?? "";
+    const opts = hOk ? ppLevelOptions(h.rows, draft, l.key) : [];
+    if (hOk && cur !== "" && !opts.some((o) => o.id === cur)) opts.push({ id: cur, name: `Unlisted (ID ${cur})` });
+    const first = hOk ? l.all : h.status === "loading" || h.status === "idle" ? "Loading…" : "Unavailable";
+    return `<label class="ei-field"><span>${escapeHtml(l.label)}</span><select id="ppF-${l.key}" data-pp-level="${l.key}"${hOk ? "" : " disabled"}><option value="">${escapeHtml(first)}</option>${opts.map((o) => `<option value="${escapeHtml(o.id)}"${o.id === cur ? " selected" : ""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>`;
+  };
+  const hierNote = h.status === "error" ? `<p class="ei-field-note" role="status">The classifications could not be loaded. <button type="button" class="mis-retry-btn" data-pp-hier-retry>Retry</button></p>`
+    : h.status === "unavailable" ? `<p class="ei-field-note" role="status">Classification filters are not available on this server yet.</p>`
+    : h.status === "denied" ? `<p class="ei-field-note" role="status">You do not have permission to list product classifications.</p>` : "";
+  const canReset = n > 0;
   host.hidden = false;
   host.innerHTML = `
     <div id="ppFilters" class="ei-filters${open ? " is-open" : ""}">
@@ -7665,39 +8029,97 @@ function ppRenderTools() {
       <div id="ppFilterFields" class="ei-filter-fields ei-pop" role="dialog" aria-labelledby="ppFilterTitle" tabindex="-1">
         <div class="ei-filter-sheet-head"><strong id="ppFilterTitle" tabindex="-1">Filters</strong><button type="button" class="ei-ctl ei-ctl-close" id="ppFilterClose" aria-label="Close filters" title="Close">${ICON_X}</button></div>
         <section class="ei-filter-sec" aria-label="Product"><h3 class="ei-filter-group">Product</h3>
-          <div class="ei-filter-grid"><label class="ei-field"><span>Product id</span><input type="text" inputmode="numeric" id="ppProductId" value="${escapeHtml(PP.draftProduct !== "" ? PP.draftProduct : PP.product)}" placeholder="All products" autocomplete="off" aria-describedby="ppProductNote" /></label></div>
-          <p class="ei-field-error" id="ppProductErr" role="alert">${escapeHtml(PP.draftError)}</p>
-          <p class="ei-field-note" id="ppProductNote">Narrows every view, its export and the totals to one product. Open a row to filter to its product.</p></section>
-        <div class="ei-filter-foot"><button type="button" class="mis-retry-btn" id="ppFilterReset"${PP.product || PP.draftProduct ? "" : " disabled"}>Reset</button><button type="button" class="mis-retry-btn ei-primary" id="ppFilterDone">Done</button></div>
+          <div class="ei-filter-grid">${PP_LEVELS.map(levelSelect).join("")}</div>
+          ${hierNote}
+          <p class="ei-field-note" id="ppLevelNote" role="status">${escapeHtml(PP.draftNote)}</p>
+          ${PP.product ? `<p class="ei-field-note">Also narrowed to ${escapeHtml(PP.productName || productLabel(PP.product))}, opened from a row. Reset removes it.</p>` : ""}</section>
+        <div class="ei-filter-foot"><button type="button" class="mis-retry-btn" id="ppFilterReset"${canReset ? "" : " disabled"}>Reset</button><button type="button" class="mis-retry-btn ei-primary" id="ppFilterDone">Done</button></div>
       </div>
     </div>
-    <div class="ei-toolextra">${PP.mode === "summary" ? "" : `<button type="button" id="ppExportBtn" class="ei-ctl fin-age-btn ei-export-btn" data-pp-export aria-label="Export all matching rows as CSV" title="${canExport ? "Export all matching rows as CSV" : "Export is available once the rows have loaded"}"${canExport && !PP.exporting ? "" : " disabled"}>${iconHtml("download", { size: 16 })}<span class="fin-age-btn-label">${PP.exporting ? "Exporting…" : "Export"}</span></button>`}</div>`;
-  if (focusId) $(focusId)?.focus?.({ preventScroll: true });
+    <div class="ei-toolextra">
+      <div class="pp-search-wrap ei-searchbox">
+        <span class="ei-search-icon" aria-hidden="true">${GLYPH("search", 14)}</span>
+        <input id="ppSearch" type="search" value="${escapeHtml(PP.searchText)}" maxlength="${PP_SEARCH_MAX}" placeholder="Search product name" aria-label="Search products by name" autocomplete="off" enterkeyhint="search" />
+        <button id="ppSearchClear" type="button" class="input-clear-btn" title="Clear search" aria-label="Clear search" data-pp-search-clear style="${PP.searchText ? "" : "display:none"}">${ICON_X}</button>
+      </div>
+      ${PP.mode === "summary" ? "" : `<button type="button" id="ppExportBtn" class="ei-ctl fin-age-btn ei-export-btn" data-pp-export aria-label="Export all matching rows as CSV" title="${canExport ? "Export all matching rows as CSV" : "Export is available once the rows have loaded"}"${canExport && !PP.exporting ? "" : " disabled"}>${iconHtml("download", { size: 16 })}<span class="fin-age-btn-label">${PP.exporting ? "Exporting…" : "Export"}</span></button>`}
+    </div>`;
+  if (focusId) {
+    const el = $(focusId);
+    el?.focus?.({ preventScroll: true });
+    if (caret && el && el.id === "ppSearch" && caret[0] !== null) { try { el.setSelectionRange(caret[0], caret[1]); } catch { /* a search input always accepts a range */ } }
+  }
   ppFitPopover();
 }
 function ppFitPopover() {
   const f = $("ppFilterFields");
   if (!f) return;
-  if (!PP.filtersOpen || isPhoneFilters()) { f.style.maxHeight = ""; return; }
+  if (!PP.filtersOpen || isPhoneFilters()) { f.style.maxHeight = ""; f.style.left = ""; return; }
+  f.style.left = "0px"; // opens from the Filters button, then is shifted so the whole panel stays inside the viewport
+  const rect = f.getBoundingClientRect(), pad = 12;
+  if (rect.right > window.innerWidth - pad) f.style.left = `${Math.min(0, window.innerWidth - pad - rect.right)}px`;
+  const again = f.getBoundingClientRect();
+  if (again.left < pad) f.style.left = `${parseFloat(f.style.left) + (pad - again.left)}px`;
   f.style.maxHeight = `${Math.max(200, Math.min(520, Math.floor(window.innerHeight - f.getBoundingClientRect().top - 12)))}px`;
 }
 window.addEventListener("resize", () => { if (PP.filtersOpen) ppFitPopover(); });
 function ppSetFiltersOpen(open, { restoreFocus = false } = {}) {
   PP.filtersOpen = !!open;
-  if (open) { PP.draftProduct = ""; PP.draftError = ""; if (PP.navOpen) ppSetNavOpen(false); }
+  PP.draftNote = "";
+  if (open && PP.navOpen) ppSetNavOpen(false);
   ppRenderTools();
   document.body.classList.toggle("ei-sheet-lock", (PP.navOpen || PP.filtersOpen) && isPhoneFilters());
   if (PP.filtersOpen) { const t = $("ppFilterTitle"); (t && t.offsetParent ? t : $("ppFilterFields"))?.focus?.({ preventScroll: true }); }
   else if (restoreFocus) $("ppFilterToggle")?.focus?.();
 }
-function ppApplyProduct(raw, name = "") {
-  const v = String(raw ?? "").trim();
-  if (v !== "" && !/^\d{1,12}$/.test(v)) { PP.draftProduct = v; PP.draftError = "Enter a product id using digits only."; ppRenderTools(); $("ppProductId")?.focus?.(); return false; }
-  PP.draftProduct = ""; PP.draftError = "";
-  if (v === PP.product) { ppRenderTools(); return true; }
-  PP.product = v; PP.productName = v ? name : "";
-  ppScopeChanged({ focus: "ppFilterToggle" });
-  return true;
+// Like the Sales filters, a classification choice applies at once and the drawer stays open until Done: compatible selections stay, only
+// lower levels the new choice excludes are cleared (with a notice). The server read is latest-wins.
+function ppSetLevel(key, value) {
+  const { sel, cleared } = ppCascade(PP.hier.rows, PP.filters, key, value);
+  PP.filters = sel;
+  PP.draftNote = cleared.length ? `${cleared.join(" and ")} cleared: not part of the chosen ${PP_LEVELS.find((l) => l.key === key).label.toLowerCase()}.` : "";
+  PP.note = "";
+  ppRenderChrome();
+  ppEnsure();
+  $(`ppF-${key}`)?.focus?.({ preventScroll: true });
+}
+function ppResetScope() {
+  PP.filters = ppNoFilters(); PP.product = ""; PP.productName = ""; PP.draftNote = ""; PP.note = "";
+  ppRenderChrome();
+  ppEnsure();
+  $("ppFilterDone")?.focus?.({ preventScroll: true });
+}
+// Product-name search: server-side, debounced; the latest request wins through the scope key and request tokens.
+const debouncedPpSearch = debounce((v) => ppCommitSearch(v), PP_SEARCH_DEBOUNCE);
+function ppCommitSearch(v) {
+  const next = ppSearchText(v);
+  PP.searchText = String(v ?? "");
+  if (next === PP.search) return;
+  PP.search = next;
+  ppScopeChanged();
+}
+function ppSearchInput(v) {
+  PP.searchText = String(v ?? "");
+  const b = $("ppSearchClear"); if (b) b.style.display = PP.searchText ? "" : "none";
+  debouncedPpSearch(v);
+}
+function ppClearSearch() {
+  debouncedPpSearch.cancel();
+  PP.searchText = ""; PP.search = "";
+  ppScopeChanged({ focus: "ppSearch" });
+}
+// Readable scope for chips, empty states and the export header.
+function ppScopeParts() {
+  const parts = [];
+  if (PP.product) parts.push({ key: "product", label: `Product: ${PP.productName || productLabel(PP.product)}`, file: `Product: ${PP.productName || "not named"} (ID ${PP.product})` });
+  if (PP.search) parts.push({ key: "search", label: `Name contains: ${PP.search}`, file: `Product name contains: ${PP.search}` });
+  for (const l of PP_LEVELS) {
+    const v = PP.filters[l.key];
+    if (v === "" || v === undefined) continue;
+    const name = ppLevelName(PP.hier.rows, PP.filters, l.key) || (v === "0" ? "Unclassified" : `ID ${v}`);
+    parts.push({ key: l.key, label: `${l.label}: ${name}`, file: `${l.label}: ${name}` });
+  }
+  return parts;
 }
 
 function ppRenderScope() {
@@ -7718,7 +8140,8 @@ function ppRenderScope() {
 function ppRenderChips() {
   const host = $("ppChips");
   if (!host) return;
-  host.innerHTML = PP.product ? `<div class="sx-chips xs-chips" role="group" aria-label="Applied scope"><span class="sx-chip">Product: ${escapeHtml(PP.productName || `#${PP.product}`)}<button type="button" class="sx-chip-x" data-pp-clear="product" aria-label="Remove filter: Product ${escapeHtml(PP.productName || PP.product)}">${X_CHIP}</button></span></div>` : "";
+  const parts = ppScopeParts().filter((x) => x.key !== "search");
+  host.innerHTML = parts.length ? `<div class="sx-chips xs-chips" role="group" aria-label="Applied scope">${parts.map((x) => `<span class="sx-chip">${escapeHtml(x.label)}<button type="button" class="sx-chip-x" data-pp-clear="${escapeHtml(x.key)}" aria-label="Remove filter: ${escapeHtml(x.label)}">${X_CHIP}</button></span>`).join("")}</div>` : "";
 }
 
 // ---- view ---------------------------------------------------------------------------------------------------------------------------
@@ -7729,9 +8152,14 @@ function ppStateHtml(r) {
   const detail = r.status === "invalid" ? r.message : r.status === "error" ? r.message : "";
   return `<div class="ei-state ${r.status === "unavailable" || r.status === "denied" ? "ei-state-unavailable" : "error"}" role="${r.status === "unavailable" || r.status === "denied" ? "status" : "alert"}"><b>${escapeHtml(ppStateText[r.status] || ppStateText.error)}</b> ${escapeHtml(detail)}${retry}</div>`;
 }
-const ppKpis = (cells, label) => `<section class="sd-panel sd-sum prd-kpis xs-kpis" role="group" aria-label="${escapeHtml(label)}"><div class="sd-sum-body">${cells.join("")}</div></section>`;
+const ppKpis = (cells, label, { stack = false } = {}) => `<section class="sd-panel sd-sum prd-kpis xs-kpis${stack ? " pp-kpis-stack" : ""}" role="group" aria-label="${escapeHtml(label)}"><div class="sd-sum-body">${cells.join("")}</div></section>`;
 const ppBadge = (st, extra = "") => `<span class="xs-badge xs-t-${st.tone === "caution" ? "warn" : st.tone === "review" ? "warn" : st.tone === "clear" ? "ok" : st.tone === "unavailable" ? "muted" : st.tone}"><i aria-hidden="true"></i>${escapeHtml(st.label)}${extra}</span>`;
-const ppMoreHtml = (r) => (r.more || r.moreError || r.loadingMore ? `<div class="pp-more">${r.moreError ? `<p class="ei-note" role="alert">${escapeHtml(r.moreError)} The rows above are unchanged.</p>` : ""}<button type="button" class="mis-retry-btn" data-pp-more${r.loadingMore ? " disabled" : ""}>${r.loadingMore ? "Loading…" : "Show more rows"}</button><span class="ei-note" role="status">${formatIntegerIN(r.rows.length)} of ${formatIntegerIN(r.data.total_rows)} rows loaded</span></div>` : "");
+// Rows load as the table is scrolled (the shared sentinel, like the other registers): no button, no row-count note; a failed chunk shows Retry.
+const ppMoreHtml = (r) => (r.more || r.moreError ? moreHtml("pp", { loading: !!r.loadingMore, error: r.moreError || "", done: false }) : "");
+// Evidence in one narrow cell: a single marker with a count, the reasons in its tooltip and accessible name (full wording in the record dialog).
+const ppEvidenceMark = (reasons, { skipCard = false } = {}) => (reasons.length ? `<span class="pp-ev" tabindex="0" data-n="${reasons.length > 1 ? reasons.length : ""}" title="${escapeHtml(reasons.join("; "))}"><i aria-hidden="true"></i><span class="sx-sr"${skipCard ? " data-card-skip" : ""}>${escapeHtml(reasons.join("; "))}</span></span>` : "");
+const ppWrapScrolls = () => !!window.matchMedia?.("(min-width: 641px) and (min-height: 620px)").matches;
+const ppCostText = (cost) => (cost.available ? `Reference values use the approved costing reference of ${cost.valuationDate ? formatDateIN(cost.valuationDate) : "a date not reported"} (run ${cost.runId}). They are not book, sales or Tally amounts.` : "No approved costing reference was available, so reference values are unavailable (not zero).");
 function ppCostNote(cost) {
   return cost.available ? `<p class="ei-note pp-costnote">Reference values use the approved costing reference of ${escapeHtml(cost.valuationDate ? formatDateIN(cost.valuationDate) : "a date not reported")} (run ${escapeHtml(String(cost.runId))}). They are not book, sales or Tally amounts.</p>` : `<p class="ei-note pp-costnote">No approved costing reference was available, so reference values are unavailable (not zero).</p>`;
 }
@@ -7748,15 +8176,17 @@ function ppRenderView() {
   host.innerHTML = html;
   const again = host.querySelector(".ei-table-wrap");
   if (again && top) again.scrollTop = top;
+  const cur = ppLive(mode) || ppCur();
+  if (again && cur && cur.status === "ok" && cur.more && !cur.moreError && !cur.loadingMore) armMore(again, "pp", () => ppLoad(PP.mode, { more: true }), ppWrapScrolls() ? again : tabPanel);
+  else disposeMore("pp");
 }
 
 function ppSummaryHtml(r) {
   const s = summaryModel(r.data);
-  const range = `${s.from ? formatDateIN(s.from) : "-"} to ${s.asOf ? formatDateIN(s.asOf) : "-"}`;
   const ref = s.reference, tally = s.tally;
   const refSub = ref.amount === null ? `Unavailable${ref.observed ? ` · ${formatIntegerIN(ref.observed)} receipts observed` : ""}` : `${ref.status.key === "PARTIAL" ? "Covered subtotal" : "At reference"}${s.cost.available && s.cost.valuationDate ? ` · ${formatDateIN(s.cost.valuationDate)}` : ""}`;
   const cells = [
-    ppKpi("Batches with receipts", s.identifiedBatches === null ? "Unavailable" : formatIntegerIN(s.identifiedBatches), range, PP_INFO.batches),
+    ppKpi("Batches with receipts", s.identifiedBatches === null ? "Unavailable" : formatIntegerIN(s.identifiedBatches), "Distinct BMR batches", PP_INFO.batches),
     ppKpi("Filling", s.filling ? `${formatIntegerIN(s.filling.packs)} packs` : "None recorded", s.filling ? `${formatIntegerIN(s.filling.lines)} SKU lines` : "No filling records in the period", PP_INFO.filling),
     ppKpi("FG transfers", s.transfer ? `${formatIntegerIN(s.transfer.packs)} packs` : "None recorded", s.transfer ? `${formatIntegerIN(s.transfer.lines)} SKU lines` : "No transfer records in the period", PP_INFO.transfer),
     ppKpi("Bulk at reference value", ref.amount === null ? "Unavailable" : formatCurrencyINR(ref.amount), refSub, PP_INFO.reference),
@@ -7764,11 +8194,11 @@ function ppSummaryHtml(r) {
   const receiptRows = s.receipts.length
     ? `<table class="ei-table pp-mini" aria-label="Receipts by unit"><thead><tr>${th("Unit")}${th("Recorded quantity", true)}${th("Receipts", true)}${th("Batches", true)}</tr></thead><tbody>${s.receipts.map((x) => `<tr><td>${escapeHtml(x.uom || "No unit")}</td><td class="num">${escapeHtml(x.qty === null ? "Unavailable" : formatNumberIN(x.qty))}</td><td class="num">${escapeHtml(x.count === null ? "-" : formatIntegerIN(x.count))}</td><td class="num">${escapeHtml(x.batches === null ? "-" : formatIntegerIN(x.batches))}</td></tr>`).join("")}</tbody></table>`
     : `<p class="ei-note">No bulk receipts were recorded in the period.</p>`;
-  const valueRow = (label, amount, status, lines) => `<li class="pp-val"><div class="pp-val-h"><b>${escapeHtml(label)}</b><span class="pp-val-a">${escapeHtml(amount === null ? "Unavailable" : formatCurrencyINR(amount))}</span></div><div class="pp-val-s">${status}${lines.map((l) => `<span>${escapeHtml(l)}</span>`).join("")}</div></li>`;
+  const valueRow = (label, amount, status, lines, { info = "", code = "" } = {}) => `<li class="pp-val"${code ? ` data-recon-status="${escapeHtml(code)}"` : ""}><div class="pp-val-h"><span class="pp-val-n"><b>${escapeHtml(label)}</b>${info}</span><span class="pp-val-a">${escapeHtml(amount === null ? "Unavailable" : formatCurrencyINR(amount))}</span></div><div class="pp-val-s">${status}${lines.map((l) => `<span>${escapeHtml(l)}</span>`).join("")}</div></li>`;
   const refCover = ref.observed !== null ? `${formatIntegerIN(ref.valued ?? 0)} of ${formatIntegerIN(ref.observed)} receipt groups valued` : "";
   const values = `<ul class="pp-vals">
     ${valueRow("Bulk receipts at approved reference", ref.amount, ppBadge(ref.status), [refCover, s.cost.available ? `Costing reference ${s.cost.valuationDate ? formatDateIN(s.cost.valuationDate) : "date not reported"} · run ${s.cost.runId}` : "No approved costing reference"].filter(Boolean))}
-    ${tally ? valueRow("Tally book transfer amount", tally.amount, ppBadge(tally.status), [tally.snapshot ? `Book snapshot ${formatDateIN(tally.snapshot)}` : "No snapshot in range", tally.lines !== null ? `${formatIntegerIN(tally.lines)} voucher lines` : ""].filter(Boolean)) : valueRow("Tally book transfer amount", null, ppBadge(reconStatus("UNAVAILABLE")), ["No book snapshot is available for this scope"])}
+    ${tally && tally.scopeReason ? valueRow("Tally book transfer value", null, ppBadge({ label: "Unavailable for this scope", tone: "muted" }), [BOOK_SCOPE_REASONS[tally.scopeReason] || humanise(tally.scopeReason), "Clear the product search and filters to see the all-products book amount."]) : tally ? valueRow("Tally book transfer value", tally.amount, tally.status.key === "NOT_CHECKED_BY_BOOK_TOTAL" ? "" : ppBadge(tally.status), [...(tally.status.key === "NOT_CHECKED_BY_BOOK_TOTAL" ? ["Accounting value as recorded in Tally."] : []), tally.snapshot ? `Book snapshot ${formatDateIN(tally.snapshot)}` : "No snapshot in range", tally.lines !== null ? `${formatIntegerIN(tally.lines)} voucher lines` : ""].filter(Boolean), { info: xsInfoBtn("Tally book transfer value", PP_INFO.tally), code: tally.status.key }) : valueRow("Tally book transfer value", null, ppBadge(reconStatus("UNAVAILABLE")), ["No book snapshot is available for this scope"])}
   </ul><p class="ei-note">Reference values, book amounts and issued-material values are different measures and are never added. Unit quantities are never converted into rupees here.</p>`;
   const plans = s.plans.length
     ? `<ul class="pp-plans">${s.plans.map((p) => `<li><b>${escapeHtml(p.month ? formatDateIN(p.month).replace(/^\d+ /, "") : p.from ? formatDateIN(p.from) : "Plan")}</b><span>${escapeHtml(p.from && p.to ? `${formatDateIN(p.from)} to ${formatDateIN(p.to)}` : "")}</span>${ppBadge({ label: planStatusLabel(p.current), tone: p.current === "DRAFT" ? "muted" : "info" })}${p.asOf === "UNVERIFIED_AS_OF" ? `<span class="pp-plan-note">${escapeHtml(PLAN_STATUS_LABELS.UNVERIFIED_AS_OF)}</span>` : ""}</li>`).join("")}</ul>`
@@ -7787,7 +8217,9 @@ function ppSummaryHtml(r) {
 
 // ---- Manufacturing --------------------------------------------------------------------------------------------------------------------
 let PP_ROWS = []; // rows behind the visible table, indexed by data-pp-i (display order)
-const ppProductCell = (id) => `<span class="pp-id">${escapeHtml(ppProductLabel(id))}</span>`;
+const ppProductCell = (id, name) => `<span class="pp-id${name ? "" : " pp-unresolved"}">${escapeHtml(ppProductLabel(id, name))}</span>`;
+const ppPackCell = (x) => (x.sku === null ? "No SKU" : packText(x.packSize, x.packUom) || skuLabel(x.sku, x.skuName, x.packSize, x.packUom));
+const ppEmptyScope = () => (ppIsScoped(PP) ? " in the selected scope" : "");
 function ppManufacturingHtml(r) {
   const cost = costReference(r.data.cost_reference);
   const batches = groupBatches(r.rows);
@@ -7797,29 +8229,29 @@ function ppManufacturingHtml(r) {
   const qtyText = recorded.size ? [...recorded].map(([u, q]) => ppQty(q, u)).join(" · ") : "Unavailable";
   const partial = r.more;
   const cells = [
-    ppKpi("Receipt rows", formatIntegerIN(r.data.total_rows), `${formatIntegerIN(batches.length)} batches in the ${partial ? "loaded rows" : "period"}`, PP_INFO.batches),
-    ppKpi("Recorded receipts", qtyText, `${partial ? "Loaded rows · " : ""}by unit, never added across units`, PP_INFO.receipts),
+    ppKpi("Batches", formatIntegerIN(batches.length), `${formatIntegerIN(r.data.total_rows)} receipt rows${partial ? " · loaded rows" : ""}`, PP_INFO.batches),
+    xsKpi("Recorded receipts", recorded.size ? `<span class="pp-ul">${[...recorded].map(([u, q]) => `<span><b>${escapeHtml(formatNumberIN(q))}</b> ${escapeHtml(u || "")}</span>`).join("")}</span>` : "Unavailable", `By unit${partial ? " · loaded rows" : ""}`, PP_INFO.receipts),
     ppKpi("Receipts at reference", refVal === null ? "Unavailable" : formatCurrencyINR(refVal), `${partial ? "Loaded rows · " : ""}${refVal === null ? "No receipt could be valued" : refQ < refO ? `${formatIntegerIN(refQ)} of ${formatIntegerIN(refO)} receipts valued` : "Every receipt valued"}${cost.available && cost.valuationDate ? ` · ${formatDateIN(cost.valuationDate)}` : ""}`, PP_INFO.reference),
   ];
-  const head = `<tr>${th("Batch")}${th("Receipts", true, "Quantity recorded into FG bulk in the period")}${th("Corrected size", true, "Corrected batch size from the batch record")}${th("Standard yield", true, "Corrected batch size less the applicable process loss")}${th("Recorded output", true, "Cumulative qualified receipts for the batch, through the end date")}${th("Yield efficiency", true, "Recorded output against the standard finished yield")}${th("Reference value", true, "INR at the approved costing reference")}${th("Evidence")}</tr>`;
+  const head = `<tr>${th("Batch")}${th("Product")}${th("Receipts", true, "Quantity recorded into FG bulk in the period")}${th("Corrected size", true, "Corrected batch size from the batch record")}${th("Standard yield", true, "Corrected batch size less the applicable process loss")}${th("Recorded output", true, "Cumulative qualified receipts for the batch, through the end date")}${th("Yield efficiency", true, "Recorded output against the standard finished yield")}${th("Reference value", true, "INR at the approved costing reference")}${th("Evidence")}</tr>`;
   const body = batches.map((b, i) => {
     const y = yieldText(b);
     const unit = b.uom ? ` ${b.uom}` : "";
     const periodQty = [...new Set(b.receipts.map((x) => x.uom))].map((u) => ppQty(b.receipts.filter((x) => x.uom === u && x.qty !== null).reduce((a, x) => a + x.qty, 0), u)).join(" · ");
     const issues = b.states.filter((s) => s !== "RECORDED");
     return `<tr class="prd-row" data-pp-i="${i}" tabindex="0" aria-haspopup="dialog">
-      <td class="xs-item">${escapeHtml(b.batchNumber || "No batch number")}<span class="xs-code ei-cell-sub">${escapeHtml(ppProductLabel(b.productId))}${b.bmrId !== null ? ` · BMR ${escapeHtml(String(b.bmrId))}` : " · No batch record"}</span></td>
-      <td class="num">${escapeHtml(b.recorded === null ? "Unavailable" : periodQty)}${b.receipts.length > 1 ? `<span class="ei-cell-sub"> ${b.receipts.length} receipts</span>` : ""}</td>
+      <td class="pp-batch">${escapeHtml(b.batchNumber || "No batch number")}</td>
+      <td class="pp-prod">${escapeHtml(ppProductLabel(b.productId, b.productName))}</td>
+      <td class="num">${escapeHtml(b.recorded === null ? "Unavailable" : periodQty)}</td>
       <td class="num">${escapeHtml(b.correctedSize === null ? "Unavailable" : `${formatNumberIN(b.correctedSize)}${unit}`)}</td>
       <td class="num">${escapeHtml(b.standardFinished === null ? "Unavailable" : `${formatNumberIN(b.standardFinished)}${unit}`)}</td>
       <td class="num">${escapeHtml(b.cumulative === null ? "Unavailable" : `${formatNumberIN(b.cumulative)}${unit}`)}</td>
       <td class="num" title="${escapeHtml(y.why)}">${escapeHtml(y.text)}</td>
       <td class="num">${escapeHtml(b.refValue === null ? "Unavailable" : formatCurrencyINR(b.refValue))}</td>
-      <td>${issues.length ? issues.map((s) => `<span class="xs-badge xs-t-warn"><i aria-hidden="true"></i>${escapeHtml(evidenceLabel(s))}</span>`).join(" ") : ""}</td></tr>`;
+      <td class="pp-evc">${ppEvidenceMark([...(b.bmrId === null ? ["No batch record"] : []), ...issues.map(evidenceLabel)])}</td></tr>`;
   }).join("");
-  return `${ppKpis(cells, "Manufacturing figures")}${ppCostNote(cost)}
-    ${batches.length ? `<div class="ei-table-wrap pp-wrap"><table class="ei-table ei-detail-table pp-table" aria-label="Production batches"><thead>${head}</thead><tbody>${body}</tbody></table></div>${ppMoreHtml(r)}` : `<div class="ei-state ei-state-unavailable" role="status">No bulk receipts were recorded in this period${PP.product ? " for this product" : ""}.</div>`}
-    <p class="ei-note">Each batch appears once. Recorded output, corrected size, standard yield and efficiency are batch measures read once, not added across receipt rows. Efficiency can exceed 100%. Completion is not certified by receipts.</p>`;
+  return `${ppKpis(cells, "Manufacturing figures", { stack: true })}${basisDetails([ppCostText(cost), "Each batch appears once. Recorded output, corrected size, standard yield and efficiency are batch measures read once, not added across receipt rows. Efficiency can exceed 100%. Completion is not certified by receipts."])}
+    ${batches.length ? `<div class="ei-table-wrap pp-wrap"><table class="ei-table ei-detail-table pp-table" aria-label="Production batches"><thead>${head}</thead><tbody>${body}</tbody></table>${ppMoreHtml(r)}</div>` : `<div class="ei-state ei-state-unavailable" role="status">No bulk receipts were recorded in this period${ppEmptyScope()}.</div>`}`;
 }
 
 // ---- Filling & Packing ----------------------------------------------------------------------------------------------------------------
@@ -7838,12 +8270,11 @@ function ppFillingHtml(r) {
   ];
   const head = `<tr>${th("Date")}${th("Product")}${th("SKU")}${th("Batch")}${th("Operation")}${th("Packs", true)}${th("Evidence")}</tr>`;
   const body = rows.map((x, i) => `<tr class="prd-row" data-pp-i="${i}" tabindex="0" aria-haspopup="dialog">
-      <td>${escapeHtml(x.date ? formatDateIN(x.date) : "No date")}</td><td>${ppProductCell(x.product)}</td><td>${escapeHtml(x.sku === null ? "No SKU" : `SKU #${x.sku}`)}</td><td>${escapeHtml(x.batch || "No batch")}</td>
+      <td>${escapeHtml(x.date ? formatDateIN(x.date) : "No date")}</td><td>${ppProductCell(x.product, x.productName)}</td><td title="${escapeHtml(x.skuName)}">${escapeHtml(ppPackCell(x))}</td><td>${escapeHtml(x.batch || "No batch")}</td>
       <td>${escapeHtml(measureLabel(x.measure))}</td><td class="num">${escapeHtml(x.packs === null ? "Unavailable" : formatIntegerIN(x.packs))}</td>
-      <td>${x.state !== "RECORDED" ? `<span class="xs-badge xs-t-warn"><i aria-hidden="true"></i>${escapeHtml(evidenceLabel(x.state))}</span>` : x.coverage === "BULK_RECEIPT_UNVERIFIED" ? `<span class="xs-badge xs-t-warn"><i aria-hidden="true"></i>${escapeHtml(PP_COVERAGE_LABELS.BULK_RECEIPT_UNVERIFIED)}</span>` : ""}</td></tr>`).join("");
-  return `${ppKpis(cells, "Filling and packing figures")}
-    ${rows.length ? `<div class="ei-table-wrap pp-wrap"><table class="ei-table ei-detail-table pp-table" aria-label="Filling and packing records"><thead>${head}</thead><tbody>${body}</tbody></table></div>${ppMoreHtml(r)}` : `<div class="ei-state ei-state-unavailable" role="status">No filling or packing records were found in this period${PP.product ? " for this product" : ""}.</div>`}
-    <p class="ei-note">Filling and finished-goods transfer are separate operations and are never added together. Later labelling and cartoning appear as other operations and are not counted. Only recorded lines are summed; lines needing evidence review are listed, not counted.</p>`;
+      <td class="pp-evc">${ppEvidenceMark([...(x.state !== "RECORDED" ? [evidenceLabel(x.state)] : []), ...(x.coverage === "BULK_RECEIPT_UNVERIFIED" && x.state === "RECORDED" ? [PP_COVERAGE_LABELS.BULK_RECEIPT_UNVERIFIED] : [])])}</td></tr>`).join("");
+  return `${ppKpis(cells, "Filling and packing figures", { stack: true })}${basisDetails(["Filling and finished-goods transfer are separate operations and are never added together. Later labelling and cartoning appear as other operations and are not counted. Only recorded lines are summed; lines needing evidence review are listed, not counted."])}
+    ${rows.length ? `<div class="ei-table-wrap pp-wrap"><table class="ei-table ei-detail-table pp-table" aria-label="Filling and packing records"><thead>${head}</thead><tbody>${body}</tbody></table>${ppMoreHtml(r)}</div>` : `<div class="ei-state ei-state-unavailable" role="status">No filling or packing records were found in this period${ppEmptyScope()}.</div>`}`;
 }
 
 // ---- Pipeline --------------------------------------------------------------------------------------------------------------------------
@@ -7862,19 +8293,27 @@ function ppPipelineHtml(r) {
     ppKpi("Bulk at reference value", t.bulkValue.amount === null ? "Unavailable" : formatCurrencyINR(t.bulkValue.amount), `${t.complete ? "" : "Loaded batches · "}${t.bulkValue.observed ? `${formatIntegerIN(t.bulkValue.valued)} of ${formatIntegerIN(t.bulkValue.observed)} bulk batches valued` : "No bulk stock"}${cost.available && cost.valuationDate ? ` · ${formatDateIN(cost.valuationDate)}` : ""}`, PP_INFO.reference),
     ppKpi("Packed stock at reference", t.packedValue.amount === null ? "Unavailable" : formatCurrencyINR(t.packedValue.amount), `${t.complete ? "" : "Loaded batches · "}${t.packedValue.observed ? `${formatIntegerIN(t.packedValue.valued)} of ${formatIntegerIN(t.packedValue.observed)} SKU lines valued` : "No packed stock"}${cost.available && cost.valuationDate ? ` · ${formatDateIN(cost.valuationDate)}` : ""}`, { note: "Bottled stock at approved SKU prime cost. Separate from the bulk value.", detail: "A mixed batch's bulk and packed stock are valued separately and never combined or double-counted." }),
   ];
-  const issue = (q) => (q.state === "unavailable" ? `<span class="pp-na" title="${escapeHtml(q.codes.map(issueCodeLabel).join(". "))}">${escapeHtml(reconStatus(q.status.key || "UNAVAILABLE").label)}</span>` : `${escapeHtml(formatCurrencyINR(q.amount))}${q.state === "partial" ? `<span class="ei-cell-sub"> ${escapeHtml(q.status.key === "PARTIAL" ? "Partially reconciled" : q.status.label)}${coverageText(q) ? ` · ${escapeHtml(coverageText(q))}` : ""}</span>` : ""}`);
-  const head = `<tr>${th("Batch")}${th("Stage")}${th("Bulk on hand", true)}${th("Bottled", true)}${th("Bulk value", true, "Bulk stock at the approved reference (INR)")}${th("Packed value", true, "Bottled stock at approved SKU prime cost (INR)")}${th("RM issued", true, "Gross recorded raw-material issues at approved rates (INR)")}${th("PM issued", true, "Gross recorded packing-material issues at approved rates (INR)")}</tr>`;
+  const issue = (q) => {
+    if (q.state === "unavailable") {
+      const label = reconStatus(q.status.key || "UNAVAILABLE").label;
+      const why = [label, ...q.codes.map(issueCodeLabel)].join(". ");
+      return `<span class="pp-na" title="${escapeHtml(why)}">${escapeHtml(/pending/i.test(label) ? "Pending" : label)}</span><span class="sx-sr" data-card-skip> ${escapeHtml(why)}</span>`;
+    }
+    if (q.state !== "partial") return escapeHtml(formatCurrencyINR(q.amount));
+    const note = [q.status.key === "PARTIAL" ? "Partially reconciled" : q.status.label, coverageText(q)].filter(Boolean).join(" · ");
+    return `${escapeHtml(formatCurrencyINR(q.amount))} ${ppEvidenceMark([note], { skipCard: true })}`;
+  };
+  const head = `<tr>${th("Batch")}${th("Product")}${th("Stage")}${th("Bulk on hand", true)}${th("Bottled", true)}${th("Bulk value", true, "Bulk stock at the approved reference (INR)")}${th("Packed value", true, "Bottled stock at approved SKU prime cost (INR)")}${th("RM issued", true, "Gross recorded raw-material issues at approved rates (INR)")}${th("PM issued", true, "Gross recorded packing-material issues at approved rates (INR)")}</tr>`;
   const body = rows.map((x, i) => `<tr class="prd-row" data-pp-i="${i}" tabindex="0" aria-haspopup="dialog">
-      <td class="xs-item">${escapeHtml(x.batch || "No batch number")}<span class="xs-code ei-cell-sub">${escapeHtml(ppProductLabel(x.productId, x.product))}${x.bmrId !== null ? ` · BMR ${escapeHtml(String(x.bmrId))}` : ""}</span></td>
+      <td class="pp-batch">${escapeHtml(x.batch || "No batch number")}</td><td class="pp-prod">${escapeHtml(ppProductLabel(x.productId, x.product))}</td>
       <td>${escapeHtml(pipelineStateLabel(x.state))}</td>
       <td class="num">${x.bulkQty === null ? `<span class="pp-na" title="The source reports no bulk stock figure for this batch">Not reported</span>` : escapeHtml(ppQty(x.bulkQty, x.uom))}</td>
       <td class="num">${x.bottledUnits === null ? `<span class="pp-na" title="The source reports no bottled stock figure for this batch">Not reported</span>` : escapeHtml(`${formatIntegerIN(x.bottledUnits)} packs`)}</td>
       <td class="num">${escapeHtml(x.bulkQty !== null && x.bulkQty > 0 ? (x.bulkValue === null ? "Unavailable" : formatCurrencyINR(x.bulkValue)) : "No bulk stock")}</td>
       <td class="num">${x.packed.observed ? issue(x.packed) : "No packed stock"}</td>
       <td class="num">${issue(x.rm)}</td><td class="num">${issue(x.pm)}</td></tr>`).join("");
-  return `${ppKpis(cells, "Pipeline figures")}${ppCostNote(cost)}
-    ${rows.length ? `<div class="ei-table-wrap pp-wrap"><table class="ei-table ei-detail-table pp-table" aria-label="Production pipeline"><thead>${head}</thead><tbody>${body}</tbody></table></div>${ppMoreHtml(r)}` : `<div class="ei-state ei-state-unavailable" role="status">No batches are in the pipeline${PP.product ? " for this product" : ""}.</div>`}
-    <p class="ei-note">The pipeline is today's position, independent of the period. Bulk value, packed-stock value and recorded issue values are different measures and are never added. Issue values are gross recorded issues; returns and reversals are not yet reconciled.</p>`;
+  return `${ppKpis(cells, "Pipeline figures", { stack: true })}${basisDetails([ppCostText(cost), "The pipeline is today's position, independent of the period. Bulk value, packed-stock value and recorded issue values are different measures and are never added. Issue values are gross recorded issues; returns and reversals are not yet reconciled."])}
+    ${rows.length ? `<div class="ei-table-wrap pp-wrap"><table class="ei-table ei-detail-table pp-table" aria-label="Production pipeline"><thead>${head}</thead><tbody>${body}</tbody></table>${ppMoreHtml(r)}</div>` : `<div class="ei-state ei-state-unavailable" role="status">No batches are in the pipeline${ppEmptyScope()}.</div>`}`;
 }
 
 // ---- Exceptions ------------------------------------------------------------------------------------------------------------------------
@@ -7890,13 +8329,12 @@ function ppExceptionsHtml(r) {
     ppKpi("SKU findings", formatIntegerIN(sku), `${partial ? "Loaded rows · " : ""}Classification, date or missing line`, PP_INFO.evidence),
     ppKpi("Filling without bulk receipt", formatIntegerIN(unv), `${partial ? "Loaded rows · " : ""}No verified receipt by the filling date`, PP_INFO.evidence),
   ];
-  const head = `<tr>${th("Date")}${th("Record")}${th("Product")}${th("Batch")}${th("Quantity", true)}${th("Reason")}</tr>`;
+  const head = `<tr>${th("Date")}${th("Record")}${th("Batch")}${th("Product")}${th("Quantity", true)}${th("Reason")}</tr>`;
   const body = rows.map((x, i) => `<tr class="prd-row" data-pp-i="${i}" tabindex="0" aria-haspopup="dialog">
-      <td>${escapeHtml(x.date ? formatDateIN(x.date) : "No date")}</td><td>${escapeHtml(x.kind === "receipt" ? "Bulk receipt" : measureLabel(x.measure))}</td><td>${ppProductCell(x.product)}</td><td>${escapeHtml(x.batch || "No batch")}</td>
+      <td>${escapeHtml(x.date ? formatDateIN(x.date) : "No date")}</td><td>${escapeHtml(x.kind === "receipt" ? "Bulk receipt" : measureLabel(x.measure))}</td><td class="pp-batch">${escapeHtml(x.batch || "No batch")}</td><td class="pp-prod">${ppProductCell(x.product, x.productName)}</td>
       <td class="num">${escapeHtml(x.qty === null ? "Unavailable" : `${formatNumberIN(x.qty)}${x.uom ? ` ${x.uom}` : ""}`)}</td><td><span class="xs-badge xs-t-warn"><i aria-hidden="true"></i>${escapeHtml(exceptionReason(x))}</span></td></tr>`).join("");
-  return `${ppKpis(cells, "Exception figures")}
-    ${rows.length ? `<div class="ei-table-wrap pp-wrap"><table class="ei-table ei-detail-table pp-table" aria-label="Production exceptions"><thead>${head}</thead><tbody>${body}</tbody></table></div>${ppMoreHtml(r)}` : `<div class="ei-state ei-state-unavailable" role="status">${Number(r.data.observed_receipt_groups ?? 0) + Number(r.data.observed_sku_rows ?? 0) > 0 ? "No records need review in the checked scope." : "No production records were observed in this period, so nothing was checked."}</div>`}
-    <p class="ei-note">Records without a date cannot be placed in a period and are always listed. A clear result covers only the checks above, not the whole business.</p>`;
+  return `${ppKpis(cells, "Exception figures", { stack: true })}${basisDetails(["Records without a date cannot be placed in a period and are always listed. A clear result covers only the checks above, not the whole business."])}
+    ${rows.length ? `<div class="ei-table-wrap pp-wrap"><table class="ei-table ei-detail-table pp-table" aria-label="Production exceptions"><thead>${head}</thead><tbody>${body}</tbody></table>${ppMoreHtml(r)}</div>` : `<div class="ei-state ei-state-unavailable" role="status">${Number(r.data.observed_receipt_groups ?? 0) + Number(r.data.observed_sku_rows ?? 0) > 0 ? "No records need review in the checked scope." : "No production records were observed in this period, so nothing was checked."}</div>`}`;
 }
 
 // ---- row details ---------------------------------------------------------------------------------------------------------------------
@@ -7907,13 +8345,12 @@ function ppOpenDetail(i, trigger) {
   const e = escapeHtml;
   const mode = PP.mode;
   const productId = mode === "manufacturing" ? x.productId : mode === "pipeline" ? x.productId : x.product;
-  const productName = mode === "pipeline" ? x.product : "";
-  const filter = hasValue(productId) && String(productId) !== PP.product ? `<p class="prd-kicker">Scope</p><div class="prd-gos"><button type="button" class="prd-go" data-pp-product="${e(String(productId))}" data-pp-name="${e(productName)}"><span class="prd-go-i" aria-hidden="true">${GLYPH("filter", 18)}</span><span class="prd-go-t"><b>Show this product only</b><small>Every view, total and export narrows to it</small></span><span class="prd-go-c" aria-hidden="true">&rsaquo;</span></button></div>` : "";
+  const productName = mode === "pipeline" ? x.product : mode === "manufacturing" ? x.productName : x.productName || "";
   let title = "Details", body = "";
   if (mode === "manufacturing") {
     const y = yieldText(x);
     title = `Batch ${x.batchNumber || "without a number"}`;
-    body = dl([["Product", e(ppProductLabel(x.productId))], ["Batch record", x.bmrId !== null ? `BMR ${e(String(x.bmrId))}${x.lifecycle ? ` · ${e(humanise(x.lifecycle))}` : ""}` : "No unique batch record matches"],
+    body = dl([["Product", e(ppProductLabel(x.productId, x.productName))], ["Batch record", x.bmrId !== null ? `BMR ${e(String(x.bmrId))}${x.lifecycle ? ` · ${e(humanise(x.lifecycle))}` : ""}` : "No unique batch record matches"],
       ["Corrected batch size", e(x.correctedSize === null ? "Unavailable" : `${formatNumberIN(x.correctedSize)} ${x.uom}`)], ["Process loss", e(x.lossPct === null ? "No applicable standard" : `${formatNumberIN(x.lossPct)}%`)],
       ["Standard finished yield", e(x.standardFinished === null ? "Unavailable" : `${formatNumberIN(x.standardFinished)} ${x.uom}`)], ["Recorded output (cumulative)", e(x.cumulative === null ? "Unavailable" : `${formatNumberIN(x.cumulative)} ${x.uom}`)],
       ["Yield efficiency", `${e(y.text)}${y.why ? `<br><small>${e(y.why)}</small>` : ""}`], ["Plan", e(x.planStatus ? `${planStatusLabel(x.planStatus)}${x.planned !== null ? ` · planned size ${formatNumberIN(x.planned)} ${x.uom}` : ""}` : "No plan mapping")], ["Completion", "Not certified by receipts"],
@@ -7921,7 +8358,7 @@ function ppOpenDetail(i, trigger) {
       + `<p class="prd-kicker">Receipts (${x.receipts.length})</p><div class="ei-table-wrap"><table class="ei-table" aria-label="Receipts of this batch"><thead><tr>${th("Date")}${th("Quantity", true)}${th("Reference value", true)}${th("Evidence")}</tr></thead><tbody>${x.receipts.map((rc) => `<tr><td>${e(rc.date ? formatDateIN(rc.date) : rc.evidenceDate ? formatDateIN(rc.evidenceDate) : "No date")}</td><td class="num">${e(ppQty(rc.qty, rc.uom))}</td><td class="num">${e(rc.refValue === null ? "Unavailable" : formatCurrencyINR(rc.refValue))}</td><td>${e(evidenceLabel(rc.state))}</td></tr>`).join("")}</tbody></table></div>`;
   } else if (mode === "filling-packing") {
     title = `${measureLabel(x.measure)} · ${x.batch || "no batch"}`;
-    body = dl([["Date", e(x.date ? formatDateIN(x.date) : "No date")], ["Product", e(ppProductLabel(x.product))], ["SKU", e(x.sku === null ? "No SKU" : `SKU #${x.sku}`)], ["Batch", e(x.batch || "No batch")], ["Operation", e(measureLabel(x.measure))], ["Event type", e(x.event || "Not recorded")],
+    body = dl([["Date", e(x.date ? formatDateIN(x.date) : "No date")], ["Product", e(ppProductLabel(x.product, x.productName))], ["SKU", e(x.sku === null ? "No SKU" : skuLabel(x.sku, x.skuName, x.packSize, x.packUom))], ["Pack", e(packText(x.packSize, x.packUom))], ["Batch", e(x.batch || "No batch")], ["Operation", e(measureLabel(x.measure))], ["Event type", e(x.event || "Not recorded")],
       ["Packs", e(x.packs === null ? "Unavailable" : formatIntegerIN(x.packs))], ["Evidence", e(evidenceLabel(x.state))], ["Bulk evidence", e(x.coverage ? PP_COVERAGE_LABELS[x.coverage] || humanise(x.coverage) : "Not applicable")], ["Record", e(x.eventId !== null ? `Packaging event ${x.eventId}` : x.workLog !== null ? `Work log ${x.workLog}` : "")]]);
   } else if (mode === "pipeline") {
     title = `${x.batch || "Batch"} · ${ppProductLabel(x.productId, x.product)}`;
@@ -7934,9 +8371,9 @@ function ppOpenDetail(i, trigger) {
       ["WIP", e(x.wipStarted ? `Started ${formatDateIN(x.wipStarted)}${x.wipDue ? ` · due ${formatDateIN(x.wipDue)}` : ""}` : "")], ["Last bulk update", e(x.lastBulk ? formatDateIN(x.lastBulk) : "")], ["Last transfer", e(x.lastTransfer ? formatDateIN(x.lastTransfer) : "")]]);
   } else {
     title = x.kind === "receipt" ? "Bulk receipt" : measureLabel(x.measure);
-    body = dl([["Date", e(x.date ? formatDateIN(x.date) : "No date")], ["Product", e(ppProductLabel(x.product))], ["Batch", e(x.batch || "No batch")], ["Quantity", e(x.qty === null ? "Unavailable" : `${formatNumberIN(x.qty)}${x.uom ? ` ${x.uom}` : ""}`)], ["Batch record", x.bmr !== null && x.bmr !== undefined ? `BMR ${e(String(x.bmr))}` : ""], ["Reason", e(exceptionReason(x))]]);
+    body = dl([["Date", e(x.date ? formatDateIN(x.date) : "No date")], ["Product", e(ppProductLabel(x.product, x.productName))], ["SKU", e(x.kind === "sku" && x.sku !== null ? skuLabel(x.sku, x.skuName, x.packSize, x.packUom) : "")], ["Batch", e(x.batch || "No batch")], ["Quantity", e(x.qty === null ? "Unavailable" : `${formatNumberIN(x.qty)}${x.uom ? ` ${x.uom}` : ""}`)], ["Batch record", x.bmr !== null && x.bmr !== undefined ? `BMR ${e(String(x.bmr))}` : ""], ["Reason", e(exceptionReason(x))]]);
   }
-  openPanelDialog({ title, trigger, wide: mode === "manufacturing" || mode === "pipeline", hostHtml: `${body}${filter}` });
+  openPanelDialog({ title, trigger, wide: mode === "manufacturing" || mode === "pipeline", hostHtml: body });
 }
 
 // ---- export (one request for the whole filtered set; the file and the screen share one scope) -----------------------------------------
@@ -7953,7 +8390,7 @@ async function ppExport() {
     const st = exportState(data);
     if (!st.ok) PP.note = st.reason;
     else {
-      const lines = [PP.product ? `Product id: ${PP.product}` : "All products", mode === "pipeline" ? "Current position (period does not apply)" : `Period: ${PP.from} to ${PP.to}`];
+      const lines = [...(ppScopeParts().length ? ppScopeParts().map((x) => x.file) : ["All products"]), mode === "pipeline" ? "Current position (period does not apply)" : `Period: ${PP.from} to ${PP.to}`];
       downloadCsv(`production-${mode}-${(data.as_of_date || ppToday())}.csv`, ppExportCsv(mode, data, st.rows, { scopeLines: lines }));
       PP.note = `Exported all ${formatIntegerIN(st.rows.length)} rows that match the current scope.`;
     }
@@ -7965,6 +8402,7 @@ function ppRenderNotice() { const h = $("ppNotice"); if (h) h.innerHTML = PP.not
 // ---- events ----------------------------------------------------------------------------------------------------------------------------
 function ppChange(ev) {
   const t = ev.target;
+  if (t.matches?.("[data-pp-level]")) { ppSetLevel(t.getAttribute("data-pp-level"), t.value); return true; }
   if (t.id === "ppPeriod") { ppSetRange(t.value); ppScopeChanged({ focus: "ppPeriod" }); return true; }
   if (t.id === "ppFrom" || t.id === "ppTo") {
     if (t.id === "ppFrom") PP.from = t.value; else PP.to = t.value;
@@ -7981,9 +8419,12 @@ function ppClick(ev) {
   if (t.closest("#ppNavBtn")) { ppSetNavOpen(!PP.navOpen); return true; }
   if (t.closest("#ppNavClose") || t.id === "ppBackdrop") { ppSetNavOpen(false, { restoreFocus: true }); return true; }
   if (t.closest("#ppFilterToggle")) { ppSetFiltersOpen(!PP.filtersOpen); return true; }
-  if (t.closest("#ppFilterClose") || t.closest("#ppFilterDone")) { const raw = $("ppProductId")?.value; if (t.closest("#ppFilterDone") && raw !== undefined && raw.trim() !== PP.product && !ppApplyProduct(raw)) return true; ppSetFiltersOpen(false, { restoreFocus: true }); return true; }
-  if (t.closest("#ppFilterReset")) { PP.draftProduct = ""; PP.draftError = ""; if (PP.product) { PP.product = ""; PP.productName = ""; ppScopeChanged({ focus: "ppFilterToggle" }); } else ppRenderTools(); return true; }
-  if (t.closest("[data-pp-clear]")) { PP.product = ""; PP.productName = ""; ppScopeChanged({ focus: "ppView" }); return true; }
+  if (t.closest("#ppFilterClose") || t.closest("#ppFilterDone")) { ppSetFiltersOpen(false, { restoreFocus: true }); return true; }
+  if (t.closest("#ppFilterReset")) { ppResetScope(); return true; }
+  if (t.closest("[data-pp-hier-retry]")) { ppLoadHier({ force: true }); return true; }
+  if (t.closest("[data-pp-search-clear]")) { ppClearSearch(); return true; }
+  const clr = t.closest("[data-pp-clear]");
+  if (clr) { const k = clr.getAttribute("data-pp-clear"); if (k === "product") { PP.product = ""; PP.productName = ""; } else if (k in PP.filters) PP.filters = { ...PP.filters, [k]: "" }; ppScopeChanged({ focus: "ppView" }); return true; }
   if (t.closest("[data-pp-export]")) { ppExport(); return true; }
   if (t.closest("[data-pp-retry]")) { ppLoad(PP.mode, { force: true }); return true; }
   if (t.closest("[data-pp-more]")) { ppLoad(PP.mode, { more: true }); return true; }
@@ -7999,7 +8440,7 @@ function ppKeys(ev) {
     if (PP.navOpen) { ev.preventDefault(); ppSetNavOpen(false, { restoreFocus: true }); return true; }
     if (PP.filtersOpen) { ev.preventDefault(); ppSetFiltersOpen(false, { restoreFocus: true }); return true; }
   }
-  if (t.id === "ppProductId" && ev.key === "Enter") { ev.preventDefault(); if (ppApplyProduct(t.value)) ppSetFiltersOpen(false, { restoreFocus: true }); return true; }
+  if (t.id === "ppSearch" && ev.key === "Enter") { ev.preventDefault(); debouncedPpSearch.cancel(); ppCommitSearch(t.value); return true; }
   if (t.closest?.("#ppTabs")) {
     if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(ev.key)) return false;
     const tabs = [...$("ppTabs").querySelectorAll(".sx-tab")];
@@ -8365,6 +8806,7 @@ function wireEvents() {
         PP.res[m.id] = ppRes();
       }
       PP.note = "";
+      ppLoadHier({ force: true });
       return ppLoad(PP.mode, { force: true });
     }
     return can("overview") || can("finance") ? loadExecutiveSummary() : loadActiveTab();
@@ -8421,7 +8863,9 @@ function wireEvents() {
     if (next !== ACTIVE_TAB && visibleLenses().some((l) => l.id === next)) selectTab(next);
     else if (next !== ACTIVE_TAB) renderDetailTabs();
   });
+  tabPanel?.addEventListener("input", (ev) => { if (ACTIVE_TAB === "alerts" && ev.target?.id === "alSearch") { AL.q = ev.target.value; alRefreshRegister(); } });
   tabPanel?.addEventListener("change", (ev) => {
+    if (alChange(ev)) return;
     if (ACTIVE_TAB === "sales" && /^(prdFStatus|prdFGroup|terrFTrend|excDSort|hlCovState)$|^sales(Anchor|Region|Godown|Active|FacMonths|Hier-(category|subcategory|group|subgroup)|Assigned-[a-z_]+|ExcElig|ExcAct|SumPeriod|SumPDim|SumTDim|AttrPeriod|Hist(Dim|Months|Layout)|Terr(Period|From|To|Cmp)|Prd(Period|Cmp|Group)|Lb(Dim|Metric|Dir|N|Period|Cmp)|Pa(Group|Period|Metric|N|Cmp|Growth|Share)|Rv(Pct|Min))$/.test(ev.target?.id || "")) {
       handleSalesChange(ev);
       return;
@@ -8450,6 +8894,7 @@ function wireEvents() {
   });
   $("openDebtorKyc")?.addEventListener("click", (ev) => { ev.preventDefault(); openDebtorKyc(KYC_ROUTE, ev.currentTarget); });
   tabPanel?.addEventListener("click", (ev) => {
+    if (alClick(ev)) return;
     if (ACTIVE_TAB === "sales" && handleSalesClick(ev)) return;
     if ((ACTIVE_TAB === "inventory" || ACTIVE_TAB === "finished-goods") && stockClick(ev)) return;
     if (ACTIVE_TAB === "production" && ppClick(ev)) return;
@@ -8459,7 +8904,7 @@ function wireEvents() {
     if (retryBtn) {
       const retryKey = retryBtn.getAttribute("data-mis-retry");
       if (retryKey === "summary") loadExecutiveSummary({ reloadLens: false });
-      else if (retryKey === "alerts-sales") loadAlertsSales({ force: true });
+      else if (retryKey === "alerts") loadAlertsSource({ force: true });
       else loadActiveTab();
       return;
     }
@@ -8512,8 +8957,9 @@ function wireEvents() {
       default:
     }
   });
-  tabPanel?.addEventListener("keydown", (ev) => { if (ACTIVE_TAB === "production") ppKeys(ev); else if (ACTIVE_TAB === "sales") handleSalesKey(ev); else if ((ACTIVE_TAB === "inventory" || ACTIVE_TAB === "finished-goods") && stockKeys(ev)) return; });
+  tabPanel?.addEventListener("keydown", (ev) => { if (ACTIVE_TAB === "production") ppKeys(ev); else if (ACTIVE_TAB === "alerts") alKeys(ev); else if (ACTIVE_TAB === "sales") handleSalesKey(ev); else if ((ACTIVE_TAB === "inventory" || ACTIVE_TAB === "finished-goods") && stockKeys(ev)) return; });
   tabPanel?.addEventListener("input", (ev) => {
+    if (ev.target?.id === "ppSearch") return ppSearchInput(ev.target.value);
     if (ev.target?.id === "salesHistSearch") return debouncedSalesHistSearch(ev.target.value);
     if (ev.target?.id === "salesPrdSearch") return debouncedPrdSearch(ev.target.value);
     if (ev.target?.id === "salesTerrSearch") return debouncedSalesTerrSearch(ev.target.value);
@@ -8643,6 +9089,7 @@ function cancelPendingSearches() {
   debouncedSalesTerrSearch.cancel();
   debouncedPrdSearch.cancel();
   debouncedSalesExcSearch.cancel();
+  debouncedPpSearch.cancel();
 }
 
 (async function init() {

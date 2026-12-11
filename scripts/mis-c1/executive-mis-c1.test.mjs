@@ -105,7 +105,10 @@ test("tab navigation: seven lenses, aria-selected, Alerts explicitly unavailable
       assert.equal(await page.getAttribute(`[data-tab="${tab}"]`, "aria-selected"), "true");
     }
     await page.click('[data-tab="alerts"]');
-    assert.match(await page.textContent("#tabPanel"), /Management Alerts[\s\S]*Partial catalogue/);
+    assert.match(await page.textContent("#tabPanel"), /Management Alerts[\s\S]*Basis/);
+    await page.click("[data-al-basis]"); await page.waitForSelector("#eiRecTitle");
+    assert.match(await page.evaluate(() => document.querySelector("#eiRecTitle").parentElement.parentElement.innerText), /partial catalogue/i, "the partial-catalogue caveat sits in the Basis dialog");
+    await page.keyboard.press("Escape");
     await page.click('[data-tab="overview"]');
     await page.waitForSelector(".ei-overview .kpi-card");
     assert.equal(await page.getAttribute('[data-tab="overview"]', "aria-selected"), "true");
