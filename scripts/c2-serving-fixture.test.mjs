@@ -20,6 +20,6 @@ test("fixture suite passes on a disposable PostgreSQL cluster", { skip: !existsS
   const r = spawnSync("bash", [`${root}scripts/c2-serving-fixture/run.sh`, root], { encoding: "utf8" });
   const out = r.stdout + r.stderr;
   assert.equal(r.status, 0, out);
-  assert.equal((out.match(/PASS:/g) || []).length, 49, out);
+  assert.equal((out.match(/PASS:/g) || []).length, 52, out);
   assert.doesNotMatch(out, /FAIL/);
 });

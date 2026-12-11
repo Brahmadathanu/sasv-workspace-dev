@@ -27,21 +27,52 @@ REVOKE ALL ON FUNCTION app_private.advance_inv_stock_dependency_revision() FROM 
 -- Follow PostgreSQL view rewrite dependencies to the storage relations.
 -- Alias/UOM and classification tables also affect resolution on subsequent
 -- canonical writes. Reuse the existing canonical revision for those changes.
+CREATE TEMP TABLE _inv_stock_dependency_graph ON COMMIT DROP AS
+WITH RECURSIVE dependencies(id) AS (
+  SELECT 'public.v_inv_c2_stock_mos_shadow'::regclass::oid
+  UNION
+  SELECT d.refobjid
+    FROM dependencies x
+    JOIN pg_rewrite rw ON rw.ev_class = x.id
+    JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = rw.oid
+   WHERE d.refclassid = 'pg_class'::regclass AND d.refobjid <> x.id
+)
+SELECT id FROM dependencies;
+
+-- View and routine changes can replace the dependency graph without writing
+-- a source row. Record the catalog tuple versions; a follow-on migration
+-- can only repin after reauditing the new definitions and their triggers.
+CREATE TABLE app_private.inv_stock_dependency_definition (
+  is_routine boolean NOT NULL,
+  object_id oid NOT NULL,
+  catalog_revision xid NOT NULL,
+  PRIMARY KEY (is_routine, object_id)
+);
+ALTER TABLE app_private.inv_stock_dependency_definition ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON app_private.inv_stock_dependency_definition FROM PUBLIC, anon, authenticated;
+INSERT INTO app_private.inv_stock_dependency_definition
+SELECT false, rw.oid, rw.xmin
+  FROM pg_temp._inv_stock_dependency_graph x
+  JOIN pg_rewrite rw ON rw.ev_class = x.id
+ WHERE rw.rulename = '_RETURN';
+INSERT INTO app_private.inv_stock_dependency_definition
+SELECT DISTINCT true, p.oid, p.xmin
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE n.nspname IN ('public','app_private')
+   AND (p.oid = to_regprocedure('public.inv_scope_name_tokens(text)')
+        OR p.oid IN (
+          SELECT d.refobjid FROM pg_temp._inv_stock_dependency_graph x
+          JOIN pg_rewrite rw ON rw.ev_class = x.id
+          JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = rw.oid
+         WHERE d.refclassid = 'pg_proc'::regclass
+        ));
+
 DO $ddl$
 DECLARE dep record; event text; transition_clause text;
 BEGIN
   FOR dep IN
-    WITH RECURSIVE dependencies(id) AS (
-      SELECT 'public.v_inv_c2_stock_mos_shadow'::regclass::oid
-      UNION
-      SELECT d.refobjid
-      FROM dependencies x
-      JOIN pg_rewrite rw ON rw.ev_class = x.id
-      JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = rw.oid
-      WHERE d.refclassid = 'pg_class'::regclass AND d.refobjid <> x.id
-    )
     SELECT c.oid, c.relkind, format('%I.%I', n.nspname, c.relname) AS qualified
-    FROM dependencies x JOIN pg_class c ON c.oid = x.id
+    FROM pg_temp._inv_stock_dependency_graph x JOIN pg_class c ON c.oid = x.id
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE c.relkind <> 'v'
       AND NOT (
@@ -71,11 +102,17 @@ $ddl$;
 
 CREATE OR REPLACE FUNCTION app_private.inv_c2_serving_fingerprint() RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'app_private' AS $f$
-  SELECT concat_ws('|', 'dependency-v1',
+  SELECT concat_ws('|', 'dependency-v2',
     (SELECT revision FROM app_private.inv_month_projection_control WHERE singleton),
     (SELECT string_agg(relation_id::text || ':' || revision::text, ',' ORDER BY relation_id)
        FROM app_private.inv_stock_dependency_revision),
-    (now() AT TIME ZONE 'Asia/Kolkata')::date);
+    (now() AT TIME ZONE 'Asia/Kolkata')::date)
+  WHERE NOT EXISTS (
+    SELECT FROM app_private.inv_stock_dependency_definition d
+    LEFT JOIN pg_rewrite rw ON NOT d.is_routine AND rw.oid = d.object_id
+    LEFT JOIN pg_proc p ON d.is_routine AND p.oid = d.object_id
+    WHERE d.catalog_revision IS DISTINCT FROM CASE WHEN d.is_routine THEN p.xmin ELSE rw.xmin END
+  );
 $f$;
 
 CREATE OR REPLACE FUNCTION app_private.inv_c2_serving_refresh(p_force boolean DEFAULT false) RETURNS jsonb
@@ -85,6 +122,9 @@ BEGIN
   IF NOT pg_try_advisory_xact_lock(60120261211::bigint) THEN RETURN jsonb_build_object('result', 'SKIPPED_LOCKED'); END IF;
   SELECT * INTO s FROM app_private.inv_c2_serving_state WHERE singleton;
   fp := app_private.inv_c2_serving_fingerprint();
+  IF fp IS NULL THEN
+    RETURN jsonb_build_object('result', 'DEPENDENCY_DEFINITION_CHANGED');
+  END IF;
   IF NOT p_force AND s.status = 'FRESH' AND s.fingerprint = fp AND now() - s.materialised_at < s.max_age / 2 THEN
     RETURN jsonb_build_object('result', 'SKIPPED_CURRENT', 'generation', s.generation, 'materialised_at', s.materialised_at);
   END IF;
@@ -142,8 +182,8 @@ BEGIN
   SELECT * INTO st FROM app_private.inv_c2_serving_state WHERE singleton;
   IF NOT coalesce(st.serving_enabled, false) THEN v_reason := 'SERVING_DISABLED';
   ELSIF st.status <> 'FRESH' THEN v_reason := 'SNAPSHOT_' || st.status;
-  ELSIF now() - st.materialised_at >= st.max_age THEN v_reason := 'SNAPSHOT_EXPIRED';
-  ELSIF st.fingerprint IS DISTINCT FROM app_private.inv_c2_serving_fingerprint() THEN v_reason := 'SNAPSHOT_SOURCE_CHANGED';
+  ELSIF st.materialised_at IS NULL OR now() - st.materialised_at >= st.max_age THEN v_reason := 'SNAPSHOT_EXPIRED';
+  ELSIF st.fingerprint IS NULL OR st.fingerprint IS DISTINCT FROM app_private.inv_c2_serving_fingerprint() THEN v_reason := 'SNAPSHOT_SOURCE_CHANGED';
   ELSIF NOT coalesce(st.row_count > 0, false) THEN v_reason := 'SNAPSHOT_EMPTY';
   ELSE v_serve := true; END IF;
 

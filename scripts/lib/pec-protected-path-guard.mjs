@@ -254,7 +254,7 @@ export const REVIEWED_SASV_STOCK_POSTING_PINS = Object.freeze({
   "supabase/migrations/20261211200000_inv_c2_stock_mos_shadow_contract.sql": Object.freeze({ sha256: "9a520bc8c6dc8c374b24acde4da8a64bd8679d3cb40db1dc38f2227865a8245c", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
   "supabase/migrations/20261211210000_inv_c2_preview_access.sql": Object.freeze({ sha256: "d4b170b00904c4bb1b8f7e324bcc22e146e0ca96c243d73f6e5deff95db58486", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
   "supabase/migrations/20261211220000_inv_c2_serving_layer.sql": Object.freeze({ sha256: "4c7082c1afce1a57b7a28a4db70081f0cab7f294ad7e2564b77a1cce7e5aabe0", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
-  "supabase/migrations/20261211230000_inv_operational_stock.sql": Object.freeze({ sha256: "99cfcd02945c6cc4d83a5d77859f4c820f923a54cb2cc1d583393908a10e14a9", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211230000_inv_operational_stock.sql": Object.freeze({ sha256: "34a3ade0f6baebf10e7234aa7688db406efcc90b00043aeeb8de8b34f45f78f3", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
 });
 
 export const REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS = Object.freeze({

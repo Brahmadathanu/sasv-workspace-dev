@@ -71,6 +71,13 @@ UPDATE app_private.inv_consumption_rate_preview SET data_fresh = false WHERE inv
 SELECT pg_temp.check_stock(pg_temp.operational()->'rows' = '[]'::jsonb, 'rate quality change invalidates');
 SELECT app_private.inv_c2_serving_refresh(false);
 SELECT pg_temp.check_stock(pg_temp.operational()->'rows' @> '[{"stock_item_id":5,"mos_months":null}]', 'unqualified MOS stays null');
+BEGIN;
+CREATE OR REPLACE VIEW public.fixture_relationship AS
+SELECT item_id, adjustment + 100 AS adjustment FROM public.fixture_invoice_relationship;
+SELECT pg_temp.check_stock(pg_temp.operational()->'rows' = '[]'::jsonb, 'view definition change invalidates immediately');
+SELECT pg_temp.check_stock(app_private.inv_c2_serving_refresh(true)->>'result' = 'DEPENDENCY_DEFINITION_CHANGED', 'refresh refuses unreviewed dependency definitions');
+ROLLBACK;
+SELECT pg_temp.check_stock(jsonb_array_length(pg_temp.operational()->'rows') = 2, 'view definition rollback restores the current generation');
 UPDATE app_private.inv_c2_serving_state SET materialised_at = now() - interval '7 hours';
 SELECT pg_temp.check_stock(pg_temp.operational()->'rows' = '[]'::jsonb, 'expired generation unavailable');
 UPDATE app_private.inv_stock_publication_control SET enabled = false;

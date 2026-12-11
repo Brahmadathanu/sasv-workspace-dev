@@ -20,6 +20,7 @@ END
 $ddl$;
 DROP FUNCTION app_private.advance_inv_stock_dependency_revision();
 DROP TABLE app_private.inv_stock_dependency_revision;
+DROP TABLE app_private.inv_stock_dependency_definition;
 CREATE OR REPLACE FUNCTION app_private.inv_c2_serving_fingerprint() RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'public', 'app_private' AS $f$
   SELECT md5(concat_ws('|',
