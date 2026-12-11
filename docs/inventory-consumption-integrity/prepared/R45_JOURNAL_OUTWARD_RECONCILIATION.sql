@@ -79,7 +79,7 @@ BEGIN
 
   -- Keep the same resolution behaviour for all other rules. The new evidence rules
   -- must not accidentally clear an unresolved quantity on subsequent reclassification.
-  SELECT pg_get_functiondef('public.inv_movement_resolve_line(text,text,text,text,text,text,text,numeric,text)'::regprocedure) INTO old_def;
+  SELECT pg_get_functiondef('public.inv_movement_resolve_line(text,text,text,text,text,text,text,text,numeric,text)'::regprocedure) INTO old_def;
   IF strpos(old_def,anchor)=0 OR strpos(old_def,'-- R45:')<>0
     OR (length(old_def)-length(replace(old_def,anchor,'')))/length(anchor)<>1
   THEN RAISE EXCEPTION 'R45 resolver source anchor changed'; END IF;
