@@ -158,12 +158,12 @@ test("protected files: PEC, PWL, Costing, e-Aushadhi, migrations, workflows and 
   const base = process.env.EI_PROTECTED_BASE || "ee49e3301ec5138f39cf925c64613df7ae12007c";
   let changed;
   try { changed = execFileSync("git", ["diff", "--name-only", `${base}...HEAD`], { cwd: new URL(".", root).pathname, encoding: "utf8" }).split("\n").filter(Boolean); } catch { return; }
-  const allowed = [/^public\/shared\/(executive-mis-dashboard\.html|js\/(executive-mis-dashboard|executive-intelligence-model|ei-capabilities|ei-debtor-fields|ei-debtor-contract|ei-debtor-workspace|module-registry|mis-evidence-report)\.js)$/, /^scripts\/(mis-c1|mis-g7-reporting)\//, /^scripts\/wp10-g2-safeguards\/(ei-approved-delta\.mjs|source\.test\.mjs)$/, /^docs\/executive-intelligence-r2\//, /^\.github\/workflows\/ei-/];
+  const allowed = [/^public\/shared\/(executive-mis-dashboard\.html|js\/(executive-mis-dashboard|executive-intelligence-model|ei-alerts-model|ei-capabilities|ei-debtor-fields|ei-debtor-contract|ei-debtor-workspace|module-registry|mis-evidence-report)\.js)$/, /^scripts\/(mis-c1|mis-g7-reporting)\//, /^scripts\/wp10-g2-safeguards\/(ei-approved-delta\.mjs|source\.test\.mjs)$/, /^docs\/executive-intelligence-r2\//, /^\.github\/workflows\/ei-/];
   // Owner-approved legacy Sales Viewer retirement: exact reviewed planning blobs only.
   // Any subsequent modification to either protected file still fails this guard.
   const approvedPlanningBlobs = new Map([
-    // PR #585: exact reviewed pure Production/Alerts client model; unrelated files remain prohibited.
-    ["public/shared/js/ei-production-model.js", "22035efbe4e2dd4d262b3615d385349bc5f3b15c"],
+    // PR #585 baseline, advanced by the accepted EI R8 final client (exact blob); unrelated files remain prohibited.
+    ["public/shared/js/ei-production-model.js", "d291677c1fe6aed9adc311c082e94e5d7b125922"],
     ["scripts/pec-protected-path-guard.test.mjs", "85180703ebd6192ad46423482d5c28868195a32e"],
     ["supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql", "ee3b7d406003ff2765cedd464e8773a036ed53ed"],
     ["scripts/lib/pec-protected-path-guard.mjs", "a7fefc9755fdd7716d94ee663aadb28aab1a4e7e"],

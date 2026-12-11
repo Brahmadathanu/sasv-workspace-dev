@@ -113,7 +113,7 @@ test("chart model: zero joins the axis when natural, otherwise the baseline is d
 });
 test("static: Sales code keeps its isolation, contracts and CSV protection", () => {
   const js = read("public/shared/js/executive-mis-dashboard.js");
-  const sales = js.slice(js.indexOf("// Sales Performance (R3)"), js.indexOf("// Management Alerts (R4 initial"));
+  const sales = js.slice(js.indexOf("// Sales Performance (R3)"), js.indexOf("// Management Alerts (R8, canonical)"));
   assert.ok(sales.length > 10000);
   assert.doesNotMatch(sales, /ei_management_alerts|mv_mis_executive_summary|v_mis_|get_mis_|ei_debtor|ei_kyc|kyc_(save|register|lookup)/i, "no executive or KYC contract in the sales path");
   assert.doesNotMatch(sales, /\.insert\(|\.upsert\(|\.update\(|\.delete\(/);
