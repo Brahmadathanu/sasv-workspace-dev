@@ -379,6 +379,11 @@ export const REVIEWED_EXTERNAL_REPORTING_SQL = Object.freeze({
     sha256: "950779c53b3a2f53c8862dc910ebd17b86de2f0b4d6b66422c359864185760c5",
     heads: Object.freeze(["security/banibro-existing-workflow-viewers-20261211"]),
   }),
+  // Reviewer-only denial of original privileged route / costing / work-log RPCs.
+  "supabase/migrations/20261211062500_external_reviewer_block_legacy_module_rpc.sql": Object.freeze({
+    sha256: "a0a86d1585501bdf00b6653b8526f26e09ac119545f446fcf159cc1fdc0c83bc",
+    heads: Object.freeze(["security/banibro-existing-workflow-viewers-20261211"]),
+  }),
   "supabase/migrations/20261210191000_erp_reviewer_operational_reporting.sql": Object.freeze({
     sha256: "dc4fbe9f72da1d076e827c8a61dc0cd82052362ef59687ec68d302e0d45d9f11",
     heads: Object.freeze(["security/banibro-operational-reports-20261210"]),
