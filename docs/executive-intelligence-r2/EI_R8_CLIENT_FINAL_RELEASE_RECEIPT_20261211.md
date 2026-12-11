@@ -1,5 +1,7 @@
 # Executive Intelligence R8 client: final release receipt (11 Dec 2026)
 
+**Status: released, owner-accepted and closed (11 Dec 2026).**
+
 This is the single current record of the Executive Intelligence (EI) R8 client. It supersedes the intermediate client receipts for the Management Alerts lens. The owner accepted the local design and behaviour on 11 Dec 2026. No server, migration, rule, dispatcher, ETL, Costing, MRP, PEC, inventory-recovery or authorization change is part of this release.
 
 ## What the client now is
@@ -36,3 +38,19 @@ Fourteen published assessments are legitimately source-unavailable and show "Not
 ## Deferred, separately governed
 
 Sales source certification and historical identity mapping, the FG sparse-stock convention, the Sales projection refresh schedule, historical Finance deterioration provenance and packing-material continuity. Each is tracked in the server acceptance register and is not client work.
+
+## Release and acceptance record
+
+| Item | Value |
+|---|---|
+| Client PR | #597 (squash-merged) |
+| Merged commit | `47a80dab9b07b1f955dcbfd11fde4b27c60ef4b2` |
+| Server dependencies | PR #594, PR #596 (migration `20261211125141`, RPC fingerprint `5091c209459bb2314c01d73ec1ed6b3c`) |
+| Hosted CI on the PR | `reporting`, `integrated-pec`, `wp10-offline` passed after two guard-test corrections (protected-file allow-list and Sales isolation slice marker); Netlify header and redirect rules passed |
+| Hosted CI after merge | `package`, `integrated-pec`, `hosted-provenance` passed |
+| Local consolidated EI regression | 573 passed; the one failure (the Sales isolation slice marker) was corrected before merge |
+| Source guard | exact blob pins for this branch in `scripts/wp10-g2-safeguards/ei-approved-delta.mjs`, with a test |
+| PWA | Netlify production served byte-identical page and module assets (pins `ei-r8-prodalerts-15`, `ei-r8=23`, `ei-prod=2`, `ei-alerts=6`); `sw.js` unchanged (`hub-cache-v396`, `no-cache` header) |
+| Owner acceptance | **Authenticated production PWA verification completed by the owner on 11 Dec 2026; the released client is accepted.** |
+
+No further client, server, cache, Electron or deployment change is requested. Executive Intelligence R8 is closed.
