@@ -2,6 +2,8 @@ name: WP10 Classification Client Release
 on:
   pull_request:
     paths:
+      - 'supabase/migrations/20261211125141_ei_r8_management_alerts_evidence_metadata.sql'
+      - 'docs/executive-intelligence-r2/candidates/management-alerts-r8/**'
       - '.github/workflows/wp10-classification-client.yml'
       - 'public/shared/js/categories.js'
       - 'public/shared/js/subcategories.js'
