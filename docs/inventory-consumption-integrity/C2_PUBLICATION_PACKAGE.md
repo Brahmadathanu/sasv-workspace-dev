@@ -1,4 +1,4 @@
-# C2 stock and MOS publication package (prepared 2026-12-11; NOT executed)
+# C2 stock and MOS publication package (prepared 2026-12-11; superseded by 50_EXECUTION_RECEIPT.md for the activation package; NOT executed)
 
 Basis: owner decisions of 2026-12-11 (milestones 07 and 10 accepted on a qualified basis; withheld quantities are not certified accurate). Publication itself is a gated production change and needs a separate explicit go-ahead.
 
@@ -12,11 +12,11 @@ Basis: owner decisions of 2026-12-11 (milestones 07 and 10 accepted on a qualifi
 1. Comparator rerun on the release head equals the Receipt 49 figures or differences are explained.
 2. `v_inv_stale_evidence_for_mapped_items` = 0; 0 duplicate (company, guid, line_key); 0 stale receipt-invoice group members.
 3. `c2-book-stock-shadow.test.mjs`, protected-path guard (15 pins), resolver guard, spray hook, EOL guard and overlay tests green on the final head; migration registry equals the repository set.
-4. Queue idle, cron 77 state unchanged by the publication step itself.
+4. Queue idle; recurring ETL jobs 71, 72, 74, 75 active. Cron 77 is a finite historical recovery controller: inactive and never reactivated (corrects earlier wording that treated its reactivation as an owner action).
 5. Rollback ready: `prepared/PREPARED_C2_rollback.sql` and `prepared/C1_ROLLBACK.sql` pattern; R48–R51 rollbacks unchanged.
 
 ## Remaining gates after publication (unchanged)
-Operational module integration; planner cutover (needs a full monthly parity cycle); PWA acceptance with withheld labelling visible; PR #583 merge; Approval D. Monitoring windows (seven-day general, three-day focused; outcome-based rule approved, periods not shortened) continue; cron 77 reactivation remains an owner action.
+Operational module integration; planner cutover (needs a full monthly parity cycle); PWA acceptance with withheld labelling visible; PR #583 merge; Approval D. Monitoring windows (seven-day general, three-day focused; outcome-based rule approved, periods not shortened) continue; routine monitoring uses the recurring ETL scheduler; cron 77 stays inactive.
 
 ## Open choice for the go-ahead
 Publish all 3,890 parity records at once, or per financial year starting with FY26-27 (current operations) — recommended, so withheld labelling can be checked on live screens first.
