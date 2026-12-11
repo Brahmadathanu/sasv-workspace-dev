@@ -2,6 +2,7 @@ name: PEC Integrated Browser Acceptance
 on:
   pull_request:
     paths:
+      - 'docs/executive-intelligence-r2/candidates/management-alerts-r8/**'
       - "public/shared/**"
       - "scripts/pec-*.mjs"
       - "scripts/lib/pec-*.mjs"
