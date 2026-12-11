@@ -402,7 +402,9 @@ function openStockValueModal() {
 }
 
 function closeStockValueModal() {
-  if (!stockValueModal) return;
+  // Filter/search reloads may close an already closed dialog. Never steal
+  // focus from the active search input in that case.
+  if (!stockValueModal || !stockValueModal.classList.contains("open")) return;
   stockValueModal.classList.remove("open");
   stockValueModal.setAttribute("aria-hidden", "true");
   if (stockValueChip) stockValueChip.focus();
