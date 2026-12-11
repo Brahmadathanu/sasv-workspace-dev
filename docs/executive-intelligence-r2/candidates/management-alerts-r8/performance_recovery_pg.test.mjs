@@ -330,6 +330,12 @@ test('installed Management Alerts publication and retrieval', async (context) =>
       context.diagnostic(`closure full FYTD computation including SQL client ${(performance.now()-first).toFixed(2)} ms`);
       const mtd = item(evidence,mtdKey);
       const fytd = item(evidence,fytdKey);
+      const liveSettingStart = performance.now();
+      const withLiveJitSetting = JSON.parse(sql(role(owner,capabilities)+`SET jit=off;
+        SELECT item->'comparison' FROM jsonb_array_elements(app_private.ei_alerts_compute('SALES')->'rows') item
+        WHERE item->>'key'='${fytdKey}';`));
+      context.diagnostic(`closure full FYTD with live JIT setting including SQL client ${(performance.now()-liveSettingStart).toFixed(2)} ms`);
+      assert.deepEqual(withLiveJitSetting,fytd.comparison);
       assert.deepEqual([mtd.findings,mtd.denominator,mtd.comparison.current_value,mtd.comparison.previous_value],
         [1,1,210000,340000]);
       assert.deepEqual([fytd.findings,fytd.denominator,fytd.comparison.current_value,fytd.comparison.previous_value],

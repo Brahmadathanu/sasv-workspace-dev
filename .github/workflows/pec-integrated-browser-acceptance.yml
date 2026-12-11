@@ -63,6 +63,7 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/pecdeps/node_modules
           PEC_JSPDF_ROOT: ${{ runner.temp }}/pecdeps/node_modules
+          PEC_PDF_ARTIFACT_DIR: ${{ runner.temp }}/pec-pdf-artifacts
         run: |
           set -eu
           node --test scripts/pec-vwl-offset-export-integrity.test.mjs
