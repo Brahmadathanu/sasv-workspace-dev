@@ -409,8 +409,26 @@ test('installed Management Alerts publication and retrieval', async (context) =>
       assert.equal(fx.scope.entity_scope,'SKU_GODOWN');
       assert.equal(fx.findings,1);
       assert.equal(fx.metrics.godowns.length,3);
-      sql('DELETE FROM public.v_sku_stock_current WHERE qty_units=0;');
-      assert.equal(refresh('FINISHED_GOODS'),'SUCCEEDED');
+      const refreshDuringRead = pg.psqlAsync(db,setCaps(capabilities)+`BEGIN;
+        DELETE FROM public.v_sku_stock_current WHERE qty_units=0;
+        SELECT app_private.ei_alerts_refresh('${owner}','FINISHED_GOODS',
+          clock_timestamp(),clock_timestamp()+interval '20 minutes');
+        SELECT pg_sleep(2); COMMIT;`);
+      let refreshing = false;
+      for (let i=0;i<30 && !refreshing;i++) {
+        refreshing = sql("SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND granted);")==='t';
+        if (!refreshing) await new Promise((resolve)=>setTimeout(resolve,25));
+      }
+      assert.ok(refreshing);
+      const duringRefresh = await Promise.all(Array.from({length:6},()=>pg.psqlAsync(db,role(owner,capabilities)+`
+        SET statement_timeout='500ms';
+        WITH delivered AS MATERIALIZED (SELECT public.ei_management_alerts() AS payload)
+        SELECT (payload->>'expected_checks')||':'||(r->>'state') FROM delivered
+        CROSS JOIN LATERAL jsonb_array_elements(payload->'rows') r WHERE r->>'key'='fg.zero_demand_stock';`)));
+      assert.ok(duringRefresh.every(({status,out})=>status===0 && out==='33:REVIEW'),JSON.stringify(duringRefresh));
+      const publisher = await refreshDuringRead;
+      assert.equal(publisher.status,0,publisher.err);
+      assert.equal(publisher.out,'SUCCEEDED');
       const partialStock = item(call().rows,'fg.zero_demand_stock');
       assert.equal(partialStock.state,'UNAVAILABLE');
       assert.deepEqual(partialStock.evidence_detail.reason_codes,['PARTIAL_MATCHED_STOCK_EVIDENCE']);
@@ -426,6 +444,7 @@ test('installed Management Alerts publication and retrieval', async (context) =>
       sql(`UPDATE app_private.ei_alerts_status SET valid_until=now(),last_slot=now()-interval '2 minutes'
         WHERE actor='${owner}' AND area='FINANCE';`);
       assert.equal(runDispatch().attempts[0].status,'SUCCEEDED');
+      assert.match(pg.psql(db,'SELECT app_private.ei_alerts_dispatch(7);').err,/Dispatcher limit must be 1 to 6/);
       sql("UPDATE app_private.ei_alerts_status SET valid_until=now() WHERE area='SALES';");
       const expired = item(call().rows,mtdKey);
       assert.equal(expired.scope.period,'MTD');
