@@ -94,7 +94,7 @@ as $function$
     order by o.started_on, o.id
     limit 1
   )
-  select exists (select 1 from observed where current_wip),
+  select exists (select 1 from observed where current_wip and ambiguous is not true),
          e.started_on, e.id, e.activity,
          case
            when exists (select 1 from observed o where o.operational and o.ambiguous

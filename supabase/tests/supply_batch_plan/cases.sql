@@ -37,7 +37,7 @@ select pg_temp.assert_true((select count(*) = count(distinct batch_id)
   from public.v_batch_plan_batches_status), 'one row per batch across multiple activities');
 select pg_temp.assert_true((select chronology_status = 'NO_COMMENCEMENT_EVIDENCE'
   from public.v_batch_plan_batches_status where batch_id=14), 'old BMR work never inherited across distinct-number remap');
-select pg_temp.assert_true((select chronology_status = 'REVIEW_IDENTITY'
+select pg_temp.assert_true((select chronology_status = 'REVIEW_IDENTITY' and not is_wip
   from public.v_batch_plan_batches_status where batch_id=15), 'alias reused by a different product');
 select pg_temp.assert_true((select chronology_status = 'REVIEW_MISSING_COMMENCEMENT'
   from public.v_batch_plan_batches_status where batch_id=16), 'contradictory dates require review');
@@ -108,6 +108,15 @@ select pg_temp.assert_true((select bmr_linked_at is null and bmr_linked_by is nu
 select pg_temp.reject($$select public.rpc_admin_correct_bmr_plan_mapping('REMAP_BMR', 5, 28,
   p_reason=>'Authorised test correction', p_impact_acknowledged=>true)$$, '42501', 'Permission denied');
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000003';
+select public.map_batch_to_bmr(27,27);
+select public.map_batch_to_bmr(29,29);
+select public.rpc_admin_correct_bmr_plan_mapping('UNLINK_BMR',27,
+  p_reason=>'Authorised test unlink',p_impact_acknowledged=>true);
+select public.rpc_admin_correct_bmr_plan_mapping('CORRECT_BMR_SIZE',29,
+  p_new_batch_size=>11,p_reason=>'Authorised test size correction',p_impact_acknowledged=>true);
+select pg_temp.assert_true((select count(*)=2 and bool_and(bmr_id is null and bmr_linked_at is null and
+  bmr_linked_by is null) from public.batch_plan_batches where id in (27,29)),
+  'governed unlink and size correction clear link evidence');
 select public.rpc_admin_correct_bmr_plan_mapping('REMAP_BMR', 5, 28,
   p_reason=>'Authorised test correction', p_impact_acknowledged=>true,
   p_client_request_id=>'00000000-0000-0000-0000-000000000111');

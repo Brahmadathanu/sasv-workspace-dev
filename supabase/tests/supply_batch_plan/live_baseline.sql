@@ -81,7 +81,9 @@ create table public.bmr_administrative_corrections (
   impact_acknowledged boolean, before_snapshot jsonb, after_snapshot jsonb, validation_snapshot jsonb,
   requested_by uuid, executed_by uuid, executed_at timestamptz not null default now()
 );
-create table lab.analysis_record (bmr_id integer);
+create table lab.analysis_record (
+  bmr_id integer, batch_size_snapshot numeric, updated_at timestamptz, updated_by uuid
+);
 create table lab.control_sample (bmr_id integer);
 
 CREATE OR REPLACE FUNCTION public.app_is_external_reviewer()

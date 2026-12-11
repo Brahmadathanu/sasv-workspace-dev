@@ -30,7 +30,7 @@ The full join keys, mapping timestamps and operational flags are in [live-plan-s
 - Completed historical number correction on the **same BMR ID** contributes prior number aliases. The governed wrapper now rejects new in-place number correction. A governed remap links a different BMR, normally supersedes the prior BMR and preserves the audit. Its old, different number is never inherited as positive commencement evidence. A same-number competitor remains ambiguous even when superseded. A historical alias with another identity claimant is handled conservatively, including cases where the recorded histories may allow a human to resolve reuse.
 - The live catalog held 14 product audit events with zero name-change snapshots and 59 BMR correction records, including 47 retained number corrections and three remaps. No mapped November/December identities had relevant correction events, normalized variants, conflicting same-product BMR numbers or current-vs-BMR product names. Logs remain indirectly attributed. No exact physical BMR key or reliable start time exists in Daily Work Log.
 - `Doing`, `Done` and `In Storage` represent recorded activity. Use the earliest qualified `started_on`, including operational RM dispensation, processing and downstream work that establishes activity by a recorded date. Material inward, generic stock transfer and product-insert preparation do not constitute batch commencement. Blank activities are ineligible. A start later than recorded completion is contradictory. A later contradictory activity does not override an earlier qualified activity. The candidate never uses row creation, log entry, due, or completion time as an exact start time. Both work log dates and mapping are compared on Asia/Kolkata calendar days. This is evidence of observed commencement, with limits where earlier work was never entered.
-- The WIP predicate remains `Doing` or `In Storage` with `Intermediate storage`, scoped to matching product/BMR identity candidates. It is an operational signal, including when chronology needs evidence review. A qualified earlier event establishes conflict even if other events need review. Zero matching operational records means no established commencement evidence.
+- The WIP predicate remains `Doing` or `In Storage` with `Intermediate storage`, scoped to work with a qualified product/BMR identity. It is an operational signal even when its start date needs review. A qualified earlier event establishes conflict even if other events need review. Zero matching operational records means no established commencement evidence.
 
 ### Installed write paths and safeguards
 
@@ -71,10 +71,24 @@ Evidence quality values are `QUALIFIED_DATE`, `NO_EVIDENCE`, `INCOMPLETE_DATE`, 
 
 The two live reads independently returned header/batch hashes `12b2774be592fccd652a3dd846b735d1` / `5212987c9b769b1cf4cbbbc89fa04924` for November and `2c4f4d41f0b964c942cc62921bb45949` / `662e8b79481584f9cf928fe5d4413cc8` for December. Neither header was reapplied.
 
+For the rollback preflight, compare these production SHA-256 values over the UTF-8 output of `pg_get_functiondef` and `pg_get_viewdef(oid, true)`. A drifted definition requires review before deployment.
+
+| Definition | Installed SHA-256 |
+|---|---|
+| `batch_plan_apply_guard()` | `65591910dc1949210ac2bda9f76a07e90a834a6298a7149d07e49a4822d4e6c8` |
+| `map_batch_to_bmr_by_bn(bigint,text)` | `23a0f777a97086b0c2eedcf0a5ce594911ea9db6ee9a9ae3597c5af2b8ed4dac` |
+| `map_batch_to_bmr(bigint,bigint)` | `249c43e587621aeb3b311ad7d2af29f252896ba3eb65f034b092de6330925a12` |
+| `map_plan_batch_to_bmr(bigint,bigint,uuid)` | `40477b67e795a7af3cfd1563f2b26d2e4cfe2ae5dd81eaed0078cbb58d00231d` |
+| `map_plan_batch_to_bnr_by_bn(bigint,text)` | `37b9f026ba186e2603b891d337abf663943a4d5f47d1392dae5a6f34917f1b98` |
+| `trg_bpb_edit_guard()` | `d8f02d5fe21d4b2f9c71d647d140b7b333e5b94ee57c21bb601e5d7d313bbd15` |
+| `v_batch_plan_batches_status` | `29839f258ccd9e0ee7a4210ddfa918d98a4d42d3ae1ba1f8ec83cb3e23737d68` |
+
 ## Verification and performance
 
 Run `bash supabase/tests/supply_batch_plan/run.sh` against a disposable instance. It exercises the live-derived definitions in an isolated catalog with fixture claims, role grants and RLS. The suite checks actual application and mapping races, writer timestamp immutability, reviewer and anonymous rejection, authorized correction, exact rollback, and the full 179-batch live replay. The test matrix is PostgreSQL 16/17. Exact production BMR and work log permissions were audited read-only. The fixture replaces the shared permission subsystem and omits unrelated operational tables and trigger chains.
 
-Performance is measured using `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)` across the November and December projection, with 22,952 log rows, 2,306 BMRs and 1,343 products. Unrelated records are synthetic. The candidate resolves indexed log identity and BMR number per mapping, with a maximum of one evidence row per planned batch. The baseline measures WIP only. The candidate additionally resolves historical evidence and identity, so the timing is a cost comparison across different amounts of work. No live performance or activation claim is made from this replay.
+The existing WP10 catalog, client contract, transition and release tests passed their top-level checks. The WP10 mutation fixture reported `asof-not-IST-today` on both the unchanged main snapshot and the candidate branch under the same PostgreSQL 17 environment. That fixture and its clock behavior are outside this change.
+
+Performance is measured using `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)` across the November and December projection, with 22,952 log rows, 2,306 BMRs and 1,343 products. Unrelated records are synthetic. A local PostgreSQL 17 run measured 2.6 ms for the old WIP count and 16.4 ms to classify all 179 batches using indexed log, BMR and normalized product name lookups. The hosted logs record version-specific timings. These are isolated database timings without network overhead.
 
 The eight residual classifications are listed above. No exact same-day ordering can be recovered from the audited source. Any owner decision to accept application with unresolved evidence, or to adopt a new authoritative start source, would require a separate rule decision. This candidate fails closed for those cases. Existing applied plans require no decision to retain their statuses.

@@ -51,5 +51,5 @@ insert into public.daily_work_log(id,item,batch_number,batch_size,batch_uom,stat
   (10,'Prior name','W8',10,'Kg','Done','Dispense','2030-01-03','2030-01-03'),
   (11,'Current name','OldW9',10,'Kg','Done','Dispense','2030-01-01','2030-01-01'),
   (12,'Current name','OldW14',10,'Kg','Done','Dispense','2030-01-01','2030-01-01'),
-  (13,'Reused alias','W15',10,'Kg','Done','Dispense','2030-01-01','2030-01-01'),
+  (13,'Reused alias','W15',10,'Kg','Doing','Dispense','2030-01-01',null),
   (14,'Current name','W16',10,'Kg','Done','Dispense','2030-01-02','2030-01-01');

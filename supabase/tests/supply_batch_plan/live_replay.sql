@@ -59,10 +59,18 @@ select v.header_id,h.status,v.chronology_status,count(*) batches,count(*) filter
 from public.v_batch_plan_batches_status v join public.batch_plan_headers h on h.id=v.header_id
 group by 1,2,3 order by 1,3;
 
+create temporary table expected_classification as
+select header_id,batch_id,chronology_status,chronology_conflict,chronology_review_required,
+       is_wip,commenced_on,commencement_log_id,commencement_activity,commencement_evidence_quality
+from public.v_batch_plan_batches_status with no data;
+\copy expected_classification from 'docs/supply-batch-plan/replayed-classification.csv' with (format csv, header)
+
 do $$
 begin
   if (select count(*) from public.v_batch_plan_batches_status where header_id=33) <> 81
      or (select count(*) from public.v_batch_plan_batches_status where header_id=34) <> 98
+     or exists (select 1 from live_plan l join legacy_wips w using (batch_id)
+                where w.is_wip is distinct from (l.legacy_wip_rows > 0))
      or exists (select 1 from public.batch_plan_headers where id in (33,34) and status <> 'applied')
      or (select count(*) from public.v_batch_plan_batches_status
          where header_id=33 and is_wip and chronology_status='VALID') <> 23
@@ -70,6 +78,15 @@ begin
      or (select count(*) from public.v_batch_plan_batches_status where header_id=34 and chronology_conflict) <> 5
      or (select count(*) from public.v_batch_plan_batches_status
          where header_id=34 and chronology_status='REVIEW_SAME_DAY') <> 1
+     or exists (
+       select 1 from expected_classification e
+       full join public.v_batch_plan_batches_status v using (header_id,batch_id)
+       where (e.chronology_status,e.chronology_conflict,e.chronology_review_required,
+              e.is_wip,e.commenced_on,e.commencement_log_id,e.commencement_activity,e.commencement_evidence_quality)
+          is distinct from
+             (v.chronology_status,v.chronology_conflict,v.chronology_review_required,
+              v.is_wip,v.commenced_on,v.commencement_log_id,v.commencement_activity,v.commencement_evidence_quality)
+     )
   then raise exception 'Live replay classification or applied state differs'; end if;
 end;
 $$;
