@@ -119,7 +119,8 @@ test("management alerts (R4 shape): no/unavailable source => explicit unavailabl
     { key: "d", label: "D", findings: 3, state: "WEIRD" }] } });
   assert.equal(ok.state, "ok"); assert.equal(ok.partial, true);
   assert.deepEqual(ok.items.map((i) => [i.key, i.findings, i.state]), [["a", 4, "REVIEW"], ["b", 0, "CLEAR"], ["c", null, "UNAVAILABLE"], ["d", 3, "UNAVAILABLE"]], "a missing count can never read as clear");
-  assert.deepEqual(Object.keys(ok.items[0]).sort(), ["deepLink", "evidenceBasis", "evidenceDate", "findings", "key", "label", "severity", "state"], "no acknowledgement/mutation fields");
+  assert.ok(!Object.keys(ok.items[0]).some((k) => /ack|resolve|dismiss|assign|notify|snooze/i.test(k)), "no acknowledgement/mutation fields");
+  assert.equal(ok.items[0].delivery, null, "a legacy row has no publication block and is not given one"); assert.equal(ok.items[0].kind, ""); assert.equal(ok.items[0].unit, null);
   assert.equal(alertsViewModel({ status: "ok", data: { rows: [] } }).state, "empty");
 });
 
@@ -245,8 +246,8 @@ test("Overview is the default lens: grouped indicators, narrative, real comparis
   assert.deepEqual(await page.$$eval(".ei-group-title", (e) => e.map((x) => x.textContent.trim())), ["Finance", "Sales", "Stock on hand", "Production", "Management alerts"]);
   assert.equal(await page.$$eval(".ei-narrative li", (e) => e.length), 4);
   const names = (await calls(page)).map((c) => c.name);
-  assert.deepEqual([...new Set(names)].sort(), ["ei_capabilities", "ei_finance_classification_breakdown", "ei_sales_history", "mv_mis_executive_summary", "v_mis_batch_pipeline", "v_mis_inventory_tab_summary"], "Overview needs exactly the summary, the shared live pipeline, the canonical inventory summary, ONE bounded monthly-history call for the trend and ONE canonical classification aggregate");
-  for (const n of ["v_mis_batch_pipeline", "mv_mis_executive_summary", "v_mis_inventory_tab_summary", "ei_sales_history", "ei_finance_classification_breakdown"]) assert.equal(names.filter((x) => x === n).length, 1, n);
+  assert.deepEqual([...new Set(names)].sort(), ["ei_capabilities", "ei_finance_classification_breakdown", "ei_management_alerts", "ei_sales_history", "mv_mis_executive_summary", "v_mis_batch_pipeline", "v_mis_inventory_tab_summary"], "Overview needs exactly the summary, the shared live pipeline, the canonical inventory summary, ONE bounded monthly-history call for the trend, ONE canonical classification aggregate and ONE canonical alerts call (the same source as the Alerts lens)");
+  for (const n of ["v_mis_batch_pipeline", "mv_mis_executive_summary", "v_mis_inventory_tab_summary", "ei_sales_history", "ei_finance_classification_breakdown", "ei_management_alerts"]) assert.equal(names.filter((x) => x === n).length, 1, n);
   const o = await text(page, ".ei-overview");
   assert.doesNotMatch(o, /target|achievement|month-on-month|\bMoM\b|\bYoY\b/i, "no fabricated targets or comparisons (the monthly trend is real data from the existing history contract)");
   assert.deepEqual(await page.$$eval(".ei-group[data-domain=finance] .kpi-card", (c) => c.slice(0, 2).map((x) => x.querySelector(".kpi-value").textContent)), ["-₹100.00", "₹200.00"], "the signed figures stay in the indicators");
@@ -692,21 +693,23 @@ test("Sales-only server denial fails closed: a view-denied account gets no data 
 });
 
 test("Management Alerts (R4 initial catalogue): partial, review-only, missing counts unavailable, no urgency invented, no controls; unavailable/denied/error states", { skip: SK }, async () => {
-  const { page, consoleErrors } = await open({ lens: "alerts", noWait: true }); await page.waitForSelector(".ei-alerts .ei-table");
-  assert.match(await text(page, ".ei-alerts .ei-asof-row"), /Partial catalogue: inventory wip fg integrity/); assert.match(await text(page, ".ei-alerts .ei-asof-row"), /Review only; no actions are taken here/);
-  const rows = await page.$$eval(".ei-alerts tbody tr", (r) => r.map((x) => [...x.children].map((c) => c.textContent.trim())));
-  assert.deepEqual(rows.map((r) => [r[0], r[1], r[2]]), [["FG transfer groups missing production log", "Unavailable", "Unavailable"], ["Duplicate inventory identities", "No findings", "0"], ["Inventory valuation gaps", "Needs review", "4"], ["Overdue work in process", "Needs review", "59"]]);
-  assert.equal(rows[2][4], "Review only"); assert.match(await text(page, ".ei-alerts"), /partial catalogue\. “No findings” means nothing was found by that check in the scope it checked; it is not an all-clear/);
-  assert.equal(await page.$$eval(".ei-alerts button:not([data-alert-go]):not([data-act='open-kyc']), .ei-alerts input, .ei-alerts select, .ei-alerts a", (e) => e.length), 0, "no acknowledgement or other action control (only read-only Open drills exist): the server reports alert_handling_supported false");
+  const { page, consoleErrors } = await open({ lens: "alerts", noWait: true }); await page.waitForSelector(".ei-alerts .al-kpis");
+  const overviewText = await text(page, ".ei-alerts");
+  assert.match(await text(page, ".ei-alerts .al-evchip"), /Evidence to 25 Nov 2026/); await page.click("[data-al-basis]"); await page.waitForSelector("#eiRecTitle"); const basisText = await page.evaluate(() => document.querySelector("#eiRecTitle").parentElement.parentElement.innerText); assert.match(basisText, /Review only/); assert.match(basisText, /partial catalogue/i); await page.keyboard.press("Escape");
+  const readRows = () => page.$$eval(".ei-alerts tr[data-alert]", (r) => r.map((x) => [x.querySelector(".al-title").textContent.trim(), x.dataset.state, x.querySelector(".al-figure").textContent.replace(/\s+/g, " ").trim()]));
+  const rows = await readRows(); // legacy rows carry no kind, so they sit in the neutral Other checks tab, never forced into Business or Data integrity
+  assert.deepEqual(rows, [["FG transfer groups missing production log", "UNAVAILABLE", "Not available"], ["Duplicate inventory identities", "CLEAR", "0 findings"], ["Inventory valuation gaps", "REVIEW", "4 findings"], ["Overdue work in process", "REVIEW", "59 findings"]], "a legacy row renders from its own label and state, ordered by key when no rank is sent; counts and states are unchanged");
+  assert.equal(await page.$$eval(".ei-alerts [class*='al-pill-sev']", (e) => e.length), 0, "the server sends REVIEW_ONLY for every check, so no severity tier is shown or invented"); assert.match(basisText, /partial catalogue\. “No findings” means nothing was found within the scope and evidence that check covers; it is not an all-clear/);
+  assert.equal(await page.$$eval(".ei-alerts button:not([data-alert-go]):not([data-al-tab]):not([data-al-open]):not(#alFilterToggle):not(#alFilterClose):not(#alFilterReset):not(#alFilterDone):not(.kpi-info-btn):not([data-al-reset]):not([data-al-basis]), .ei-alerts input[type=text], .ei-alerts select, .ei-alerts a:not([data-act='open-kyc'])", (e) => e.length), 0, "no acknowledgement or other action control (only read-only Open drills exist): the server reports alert_handling_supported false");
   assert.doesNotMatch(await text(page, ".ei-alerts"), /urgent|critical|NOT_VERIFIED/i);
   assert.deepEqual((await calls(page, "ei_management_alerts")).map((c) => c.args), [null], "no parameters are sent");
   for (const [err, re] of [[{ code: "42883", message: "does not exist" }, /Management Alerts are not connected yet/], [{ code: "42501", message: "Executive access denied" }, /require the Management Alerts permission/], [{ code: "401", message: "JWT expired" }, /session has expired/], [{ code: "503", message: "Service Unavailable" }, /Alerts could not be loaded/]]) {
     await page.evaluate((e) => { window.__mis.handlers.ei_management_alerts = () => ({ data: null, error: e }); }, err);
-    await page.click('[data-tab="finance"]'); await page.waitForSelector(".finance-table"); await page.click('[data-tab="alerts"]'); await page.waitForFunction((r) => new RegExp(r).test(document.getElementById("tabPanel").textContent), re.source);
+    await page.click('[data-tab="finance"]'); await page.waitForSelector(".finance-table"); await page.click('[data-tab="alerts"]'); await page.click("#refreshBtn"); await page.waitForFunction((r) => new RegExp(r).test(document.getElementById("tabPanel").textContent), re.source);
     assert.doesNotMatch(await text(page, ".ei-alerts"), /\b0\b/, "no count is shown for an unavailable source");
   }
   await page.evaluate(() => { window.__mis.handlers.ei_management_alerts = () => ({ data: { catalogue: "X", coverage: "PARTIAL_CATALOGUE", rows: [] }, error: null }); });
-  await page.click('[data-tab="finance"]'); await page.click('[data-tab="alerts"]'); await page.waitForFunction(() => /absence of rows does not mean there is nothing to review/.test(document.getElementById("tabPanel").textContent));
+  await page.click('[data-tab="finance"]'); await page.click('[data-tab="alerts"]'); await page.click("#refreshBtn"); await page.waitForFunction(() => /absence of rows does not mean there is nothing to review/.test(document.getElementById("tabPanel").textContent));
   assert.deepEqual(consoleErrors.filter((e) => !/Failed to load resource/.test(e) && !/ei_management_alerts failed/.test(e)), []); await page.context().close();
 });
 

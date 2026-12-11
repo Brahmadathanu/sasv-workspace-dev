@@ -88,7 +88,6 @@ test("semantic alignment across lenses: monetary and quantity headers right, ids
     ["finance", { right: ["Bills", "Outstanding"], left: ["Party", "Group"] }],
     ["inventory", { right: ["Quantity", "Average rate", "Stock value"], left: ["Code", "Item", "Category", "Source"] }],
     ["finished-goods", { right: ["Stock", "Forecast", "MOS", "Stock Value"], left: ["Item", "Pack", "Classification"], center: ["Status"] }],
-    ["alerts", { right: ["Findings"], left: ["Check"], center: ["State"] }],
   ]) {
     await page.evaluate((l) => { location.hash = `#${l}`; }, lens);
     await page.waitForSelector("#tabPanel table thead th", { timeout: 8000 });

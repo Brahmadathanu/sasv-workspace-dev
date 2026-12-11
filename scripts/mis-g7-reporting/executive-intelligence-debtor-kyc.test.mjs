@@ -57,7 +57,7 @@ test("bill export restarts mixed snapshots and rejects duplicate IDs", async () 
 
 test("PWA serves new exact asset versions with old cache present", async () => {
   const page = "/shared/executive-mis-dashboard.html";
-  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-prodalerts-2", "/shared/js/executive-intelligence-model.js?ei-r8=21",
+  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-prodalerts-15", "/shared/js/executive-intelligence-model.js?ei-r8=23",
     "/shared/js/ei-debtor-contract.js?kyc=3", "/shared/js/ei-debtor-workspace.js?kyc=9"];
   const cache = new Map([["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-stock-2", { value: "prior stock preview" }], ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-11", { value: "previous preview" }], ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-10", { value: "previous release" }], ["/shared/js/executive-intelligence-model.js?ei-r8=17", { value: "previous release" }], ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-9", { value: "previous preview" }], ["/shared/js/executive-intelligence-model.js?ei-r8=16", { value: "previous preview" }], ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-8", { value: "previous release" }], ["/shared/js/executive-intelligence-model.js?ei-r8=15", { value: "previous release" }], ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-7", { value: "previous preview" }], ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-6", { value: "previous release" }], ["/shared/js/executive-intelligence-model.js?ei-r8=14", { value: "previous release" }], ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-5", { value: "previous release" }], ["/shared/js/executive-intelligence-model.js?ei-r8=13", { value: "previous release" }], ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-4", { value: "previous preview" }], ["/shared/js/executive-intelligence-model.js?ei-r8=12", { value: "previous preview" }], ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-1", { value: "previous release" }], ["/shared/js/executive-intelligence-model.js?ei-r8=9", { value: "previous release" }], ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-shell-2", { value: "previous release" }], ["/shared/js/executive-intelligence-model.js?ei-r8=10", { value: "previous release" }], ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-kyc-7", { value: "previous preview" }],
     ["/shared/js/ei-debtor-workspace.js?kyc=3", { value: "previous preview" }],
@@ -271,12 +271,14 @@ async function scenario(t, mode, lens = "finance", width, engine = "chromium") {
 test("Alerts link opens unclassified workspace and KYC/commercial roles stay independent", { skip: !playwright }, async (t) => {
   // R8: an Executive Intelligence reader without Debtor KYC sees the alert as plain text (the server returns no deep link) and no header control.
   const plain = await scenario(t, "executive", "alerts");
-  await plain.page.getByText("Outstanding debtors without active KYC").waitFor();
-  assert.equal(await plain.page.getByRole("link", { name: "Outstanding debtors without active KYC" }).count(), 0);
+  await plain.page.locator("#alTab-integrity").click();
+  await plain.page.getByText("Outstanding debtors without active KYC", { exact: true }).first().waitFor();
+  assert.equal(await plain.page.getByRole("link", { name: "Open Debtor KYC" }).count(), 0);
   assert.equal(await plain.page.locator("#openDebtorKyc").isHidden(), true);
   const { page } = await scenario(t, "kyc-viewer", "alerts");
-  const alert = page.getByRole("link", { name: "Outstanding debtors without active KYC" });
-  await alert.click();
+  await page.locator("#alTab-integrity").click();
+  await page.locator('tr[data-alert="finance.debtor_kyc_incomplete"]').click(); // a row opens its details; the action is in the dialog
+  await page.getByRole("button", { name: "Open Debtor KYC" }).click();
   await page.getByText("Fixture Unmapped").waitFor();
   assert.deepEqual(await last(page, "get_mis_finance_party_page"), { p_search: "", p_group_filter: "receivables", p_limit: 50, p_offset: 0, p_partition: "unclassified" });
   assert.equal(await kycTab(page, "Classification Masters").count(), 1, "master view is its own right, granted here with KYC view");
@@ -285,9 +287,10 @@ test("Alerts link opens unclassified workspace and KYC/commercial roles stay ind
   assert.equal(await page.locator("#tabPanel .ei-alerts").count(), 1);
   await page.keyboard.press("Escape");
   await page.locator(".ei-kyc-workspace").waitFor({ state: "detached" });
-  assert.equal(await alert.evaluate((el) => el === document.activeElement), true);
   const narrow = await scenario(t, "kyc-viewer", "alerts", 390);
-  await narrow.page.getByRole("button", { name: "Open unclassified Debtor KYC" }).click();
+  await narrow.page.locator("#alTab-integrity").click(); // on phones each check is a tappable card that opens the same details dialog
+  await narrow.page.locator(".ei-rc-btn").first().click();
+  await narrow.page.getByRole("button", { name: "Open Debtor KYC" }).click();
   await narrow.page.getByText("Fixture Unmapped").waitFor();
   const direct = await scenario(t, "kyc-viewer", "finance/debtor-kyc?partition=unclassified");
   await direct.page.getByText("Fixture Unmapped").waitFor();

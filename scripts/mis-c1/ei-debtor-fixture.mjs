@@ -171,7 +171,7 @@ export function debtorFixture(mode = "editor") {
       return ok({ ...paginate(rows, args), groups: [{ group_name: "Sundry Debtors", bill_count: 502, party_amount: 471, company_amount: 471 }] });
     },
     ei_management_alerts: () => ok({ coverage: "PARTIAL_CATALOGUE", rows: [{
-      key: "finance.debtor_kyc_incomplete", label: "Outstanding debtors without active KYC", state: "REVIEW",
+      key: "finance.debtor_kyc_incomplete", label: "Outstanding debtors without active KYC", title: "Outstanding debtors without active KYC", kind: "DATA_INTEGRITY", area: "FINANCE", rank: 100, unit: { singular: "debtor", plural: "debtors" }, state: "REVIEW", assessment_refresh: { state: "PUBLISHED" },
       findings: 2, evidence_date: "2026-11-28", exposure_amount: 170,
       deep_link: { lens: "finance", panel: "debtor-kyc", partition: "unclassified" },
     }] }),

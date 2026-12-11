@@ -15,7 +15,7 @@ test("R8 Summary distinguishes UOM receipts, reference and book amounts, withhol
   try {
     await ready(page);
     const s=await page.textContent("#ppView");
-    for(const label of ["Bulk receipts by unit","Bulk receipts at approved reference","Tally book transfer amount","Plan achievement is not shown","Kg","L"]) assert.ok(s.includes(label),label);
+    for(const label of ["Bulk receipts by unit","Bulk receipts at approved reference","Tally book transfer value","Plan achievement is not shown","Kg","L"]) assert.ok(s.includes(label),label);
     assert.match(s,/not book, sales or Tally amounts/);
     assert.equal((await calls(page,"ei_production_performance")).length,1);
     assert.equal(await page.$$eval("#ppView a[href]",a=>a.length),0);
@@ -27,7 +27,7 @@ test("No approved cost reference: reference unavailable, independent Tally book 
     await ready(page);
     assert.match(await page.textContent("#ppView"),/No approved costing reference was available/);
     assert.match(await page.locator(".pp-val").first().textContent(),/Unavailable/);
-    assert.match(await page.locator(".pp-val").nth(1).textContent(),/Tally book transfer amount/);
+    assert.match(await page.locator(".pp-val").nth(1).textContent(),/Tally book transfer value/);
     assert.doesNotMatch(await page.locator(".pp-val").nth(1).textContent(),/Unavailable/);
   } finally {await context.close();}
 });

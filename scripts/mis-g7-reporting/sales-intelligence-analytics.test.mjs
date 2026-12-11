@@ -274,31 +274,22 @@ test("Overview without Sales access shows no insight and makes no Sales request"
   assert.equal(await page.$("[data-ov-insights]"), null);
   assert.equal((await calls(page, "ei_sales_territory")).length, 0);
 });
-test("Management Alerts: Sales indicators only with both rights; separate state; existing checks and KYC link intact; no Sales request for Alerts-only", { skip: SK }, async () => {
+test("Management Alerts: Sales assessments are the server's own; no client-derived Sales prompt, and the Alerts lens makes no Sales analytical request", { skip: SK }, async () => {
   const both = await open({ lens: "alerts", width: 1440 });
-  await both.page.waitForSelector("#alertsSales .sx-rv-item");
-  await both.page.waitForFunction(() => document.querySelectorAll("#alertsSales [data-state='loading']").length === 0);
-  assert.equal(await both.page.$$eval(".ei-alerts table tbody tr", (r) => r.length), 4, "the four existing catalogue checks are unchanged");
-  const t = norm(await both.page.textContent("#alertsSales"));
-  assert.match(t, /not part of the server alert catalogue, are not persisted or acknowledged, and send no notifications/);
-  assert.match(t, /initial analytical defaults, not approved targets/);
-  assert.match(t, /Threshold:.*Basis:.*Evidence anchor.*Review priority:/);
-  assert.equal(await both.page.$("#alertsSales button[data-act*='ack'], #alertsSales input[type=checkbox]"), null, "no acknowledgement control");
-  const reqs = await calls(both.page, "ei_sales_territory");
-  assert.equal(reqs.filter((c) => c.args.p_group === "product" && c.args.p_export).length, 1);
-  assert.equal((await calls(both.page, "ei_sales_exceptions")).filter((c) => c.args.p_limit === 1).length, 1);
+  await both.page.waitForSelector(".ei-alerts .al-kpis");
+  await both.page.waitForSelector(".ei-alerts tr[data-alert]");
+  assert.equal(await both.page.$$eval('tr[data-source="sales"], [data-alert^="prompt."]', (r) => r.length), 0, "no derived Sales prompt rows");
+  assert.equal((await calls(both.page, "ei_management_alerts")).length, 1, "one canonical read");
+  assert.equal((await calls(both.page)).filter((c) => /^ei_sales_/.test(c.name)).length, 0, "the Alerts lens requests no Sales analytical contract");
+  assert.equal(await both.page.$(".ei-alerts [data-act*='ack']"), null, "no acknowledgement control");
   const only = await openDashboard(browser, srv.base, { lens: "alerts", noWait: true, width: 1280, init: () => { window.__mis.caps = "view-only"; } });
-  await only.page.waitForSelector(".ei-alerts table");
-  assert.equal(await only.page.$("#alertsSales"), null, "Alerts-only accounts never see Sales indicators");
-  assert.equal((await calls(only.page, "ei_sales_territory")).length + (await calls(only.page, "ei_sales_exceptions")).length, 0);
+  await only.page.waitForSelector(".ei-alerts .al-kpis");
+  assert.equal((await calls(only.page)).filter((c) => /^ei_sales_/.test(c.name)).length, 0);
 });
-test("Management Alerts: a Sales timeout does not block the existing catalogue and is retryable; the denied state is not an all-clear", { skip: SK }, async () => {
+test("Management Alerts: the catalogue renders from the one canonical read and Sales never blocks it", { skip: SK }, async () => {
   const { page } = await open({ lens: "alerts", width: 1280, init: () => { window.__mis.caps = "full"; } });
-  await page.waitForSelector("#alertsSales .sx-rv-item");
-  await setHandler(page, "ei_sales_territory", () => ({ data: null, error: { code: "42501", message: "denied" } }));
-  await page.evaluate(() => document.querySelector("[data-mis-retry]") && 0);
-  const rows = await page.$$eval(".ei-alerts table tbody tr", (r) => r.length);
-  assert.equal(rows, 4);
+  await page.waitForSelector(".ei-alerts .al-kpis"); await page.waitForSelector(".ei-alerts tr[data-alert]");
+  assert.equal(await page.$$eval(".ei-alerts tr[data-alert]", (r) => r.length), 4, "the four catalogue rows the server sent");
 });
 
 test("layout: no horizontal overflow at 320 and 1440 on Rankings, Product analysis, the Exceptions workspace and the Alerts section", { skip: SK }, async () => {
@@ -315,7 +306,7 @@ test("layout: no horizontal overflow at 320 and 1440 on Rankings, Product analys
     await go(page, "exceptions"); await page.waitForFunction(tilesReady);
     assert.ok((await over()) <= 0, `review @${width}`);
     const a = await open({ width, height: 900, lens: "alerts" });
-    await a.page.waitForSelector("#alertsSales .sx-rv-item"); await a.page.waitForFunction(() => !document.querySelector("#alertsSales [data-state='loading']"));
+    await a.page.waitForSelector(".ei-alerts .al-kpis"); await a.page.waitForSelector('tr[data-alert], .ei-rc');
     assert.ok((await a.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, `alerts @${width}`);
     await page.context().close(); await a.context.close();
   }

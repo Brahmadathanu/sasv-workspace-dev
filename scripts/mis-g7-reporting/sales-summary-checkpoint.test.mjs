@@ -66,11 +66,11 @@ test("Summary requests: light, sequential, existing contracts only, no export, n
   const { page, context } = await open({ width: 1440 });
   await settled(page);
   const names = (await calls(page)).map((c) => c.name).filter((n) => /^ei_sales_/.test(n));
-  assert.deepEqual(names, ["ei_sales_dimensions", "ei_sales_comparison", "ei_sales_territory", "ei_sales_territory", "ei_sales_territory", "ei_sales_exceptions", "ei_sales_exceptions"], "Summary no longer requests the 12-month history");
+  assert.deepEqual(names, ["ei_sales_dimensions", "ei_sales_comparison", "ei_sales_territory", "ei_sales_territory", "ei_sales_territory", "ei_sales_exceptions"], "Summary no longer requests the 12-month history");
   assert.deepEqual((await terr(page)).map((a) => [a.p_group, a.p_period, a.p_limit, a.p_export, JSON.stringify(a.p_filters), a.p_sort]), [["product", "mtd", 7, false, "{}", "value_desc"], ["selling_region", "mtd", 7, false, "{}", "value_desc"], ["all", "mtd", 1, false, "{}", "value_desc"]]);
   assert.equal((await calls(page, "ei_sales_history")).length, 0, "the matched-period comparison reads the comparison contract; no history request");
   assert.deepEqual((await calls(page, "ei_sales_comparison"))[0].args, { p_anchor: null, p_region: null, p_godown: null, p_product: null, p_sku: null, p_active_only: false, p_category: null, p_subcategory: null, p_group_id: null, p_subgroup: null });
-  assert.deepEqual((await calls(page, "ei_sales_exceptions")).map((c) => c.args.p_limit), [1, 1]);
+  assert.deepEqual((await calls(page, "ei_sales_exceptions")).map((c) => c.args.p_limit), [1]);
   assert.equal((await calls(page, "ei_sales_window_totals")).length, 0, "the trailing-window totals are not requested by Summary");
   await context.close();
 });
@@ -162,4 +162,83 @@ test("accessibility: info popover opens by keyboard and closes with Escape; tile
   assert.ok((await page.$$eval("#salesSumDash .sd-rk-row", (r) => r.every((x) => /\d/.test(x.textContent) && x.getAttribute("title")))), "every ranked row states its value and share in text");
   assert.equal(await page.getAttribute("#salesSumDash .sd-ribbon", "aria-hidden"), "true", "the ribbon repeats the list and is hidden from assistive technology");
   await context.close();
+});
+// Server-resolved classification trail (ei_sales_territory classification_path), shared by the page tests below.
+const CLS_ROWS = [["11", "Ayurveda", "Proprietary", "Enna / Thailam / Kuzhambu / Keram", 700000], ["10", "Ayurveda", "Classical", "Enna / Thailam / Kuzhambu / Keram", 500000], ["12", "Siddha", "Proprietary", "Arishtam / Asavam / Shuktham", 300000]];
+const clsFixture = () => (o) => {
+  const orig = window.__mis.fixtures.ei_sales_territory;
+  window.__mis.handlers.ei_sales_territory = (a) => {
+    const r = orig(a);
+    if (!["group", "subgroup", "subcategory", "category"].includes(a.p_group)) return r;
+    const total = 1500000;
+    r.data.rows = o.map(([id, cat, sub, grp, v]) => ({ ...r.data.rows[0], key: id, label: grp, current: { ...r.data.rows[0].current, sales_value: v }, contribution_pct: Math.round((v / total) * 1000) / 10,
+      category_id: 1, category_name: cat, subcategory_id: Number(id) + 100, subcategory_name: sub, group_id: Number(id), group_name: grp, subgroup_id: null, subgroup_name: null, classification_path: `${cat} · ${sub} · ${grp}` }));
+    r.data.total = o.length; r.data.has_more = false;
+    return r;
+  };
+};
+const installCls = (page, rows = CLS_ROWS) => page.evaluate(`(${clsFixture().toString()})(${JSON.stringify(rows)})`);
+
+test("Summary > Product performance shows the server's classification trail; repeated group names stay distinguishable, rendering needs no dimension lists", { skip: SK }, async () => {
+  const { page, context } = await open({ width: 1440 });
+  await settled(page);
+  await page.evaluate(() => { window.__mis.handlers.ei_sales_dimensions = () => ({ data: null, error: { code: "57014", message: "timeout" } }); });
+  await installCls(page);
+  await page.selectOption("#salesSumPDim", "group");
+  await page.waitForFunction(() => [...document.querySelectorAll("#salesSumDash .sd-rk-n")].some((e) => /Enna/.test(e.textContent)));
+  const rows = await page.$$eval("#salesSumDash .sd-rk-n", (e) => e.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
+  assert.deepEqual(rows.slice(0, 3), ["Ayurveda · Proprietary · Enna / Thailam / Kuzhambu / Keram", "Ayurveda · Classical · Enna / Thailam / Kuzhambu / Keram", "Siddha · Proprietary · Arishtam / Asavam / Shuktham"]);
+  assert.equal(await page.$$eval("#salesSumDash .sd-rk-n .sd-path", (e) => e.length), 3, "the parents are a muted prefix; the row's own name is unchanged");
+  assert.deepEqual(await page.$$eval("#salesSumDash .sd-rk-n .sd-path", (e) => e.map((x) => x.textContent)), ["Ayurveda · Proprietary · ", "Ayurveda · Classical · ", "Siddha · Proprietary · "]);
+  assert.match(await page.getAttribute("#salesSumDash .sd-rk-row", "title"), /^Ayurveda · Proprietary · Enna .*: ₹7,00,000/, "the tooltip carries the full path and the unchanged value");
+  assert.deepEqual(await page.$$eval("#salesSumDash .sd-rk-v", (e) => e.slice(0, 3).map((x) => x.firstChild.textContent)), ["₹7.00 L", "₹5.00 L", "₹3.00 L"], "numbers are exactly the server's");
+  await page.selectOption("#salesSumPDim", "category");
+  await page.waitForFunction(() => document.querySelectorAll("#salesSumDash .sd-rk-n .sd-path").length === 0 || document.querySelector("#salesSumDash .sd-rk-n"));
+  await context.close();
+});
+
+test("Summary > Product performance: classification metadata unavailable keeps the plain label and invents no hierarchy", { skip: SK }, async () => {
+  const { page, context } = await open({ width: 1440 });
+  await settled(page);
+  await page.evaluate(`(${((o) => { const orig = window.__mis.fixtures.ei_sales_territory; window.__mis.handlers.ei_sales_territory = (a) => { const r = orig(a); if (a.p_group === "group") r.data.rows = r.data.rows.slice(0, 2).map((x, i) => ({ ...x, key: String(10 + i), label: "Enna / Thailam / Kuzhambu / Keram" })); return r; }; }).toString()})()`);
+  await page.selectOption("#salesSumPDim", "group");
+  await page.waitForFunction(() => [...document.querySelectorAll("#salesSumDash .sd-rk-n")].some((e) => /Enna/.test(e.textContent)));
+  assert.equal(await page.$$eval("#salesSumDash .sd-rk-n .sd-path", (e) => e.length), 0);
+  assert.equal((await page.$$eval("#salesSumDash .sd-rk-n", (e) => e.map((x) => x.textContent.trim()))).filter((t) => t === "Enna / Thailam / Kuzhambu / Keram").length, 2);
+  await context.close();
+});
+
+test("Territory: classification grouping shows the trail, keeps the row key for drill-downs, and the CSV carries path and names; phone wraps without overflow", { skip: SK }, async () => {
+  const { page, context } = await open({ width: 1440 });
+  await settled(page);
+  await installCls(page);
+  await page.evaluate(() => { location.hash = "#sales/territory"; });
+  await page.waitForSelector("#terrNavBtn");
+  await page.click("#terrNavBtn"); await page.click('[data-terr-level="group"]');
+  await page.waitForFunction(() => [...document.querySelectorAll("#salesTerrResults tbody tr")].some((e) => /Enna/.test(e.textContent)));
+  const names = await page.$$eval("#salesTerrResults tbody tr td:first-child .terr-name, #salesTerrResults tbody tr td:first-child", (e) => e.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
+  assert.ok(names.some((t) => t.startsWith("Ayurveda · Proprietary · Enna")) && names.some((t) => t.startsWith("Ayurveda · Classical · Enna")));
+  assert.deepEqual(await page.$$eval("#salesTerrResults [data-terr-row]", (e) => e.length > 0), true);
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#salesExportBtn")]);
+  const csv = fs.readFileSync(await dl.path(), "utf8");
+  assert.match(csv, /Group,Key,Classification path,Category,Subcategory,Group,Subgroup,Sales value/);
+  assert.match(csv, /"?Enna \/ Thailam \/ Kuzhambu \/ Keram"?,11,"?Ayurveda · Proprietary · Enna \/ Thailam \/ Kuzhambu \/ Keram"?,Ayurveda,Proprietary,"?Enna \/ Thailam \/ Kuzhambu \/ Keram"?,,700000/);
+  assert.match(csv, /,10,"?Ayurveda · Classical · Enna/, "the key (identity) is the server's id, not the label");
+  await context.close();
+  const ph = await open({ width: 375, height: 800 });
+  await settled(ph.page);
+  await installCls(ph.page);
+  await ph.page.selectOption("#salesSumPDim", "group");
+  await ph.page.waitForFunction(() => [...document.querySelectorAll("#salesSumDash .sd-rk-n")].some((e) => /Enna/.test(e.textContent)));
+  assert.ok(await ph.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no horizontal overflow with the long trail");
+  await ph.context.close();
+});
+
+test("classLabelParts: prefix only when the server path ends with the label; otherwise the label stands", async () => {
+  const { classLabelParts, isClassGroup } = await import("../../public/shared/js/executive-intelligence-model.js");
+  assert.deepEqual(classLabelParts({ label: "Keram", classification_path: "A · B · Keram" }), { prefix: "A · B · ", name: "Keram", path: "A · B · Keram" });
+  assert.equal(classLabelParts({ label: "Keram" }).prefix, "");
+  assert.equal(classLabelParts({ label: "Other", classification_path: "A · B · Keram" }).prefix, "", "a path that does not end in the label is not stitched");
+  assert.equal(classLabelParts({ label: "Keram", classification_path: "Keram" }).prefix, "");
+  assert.deepEqual(["category", "group", "product", "sku"].map(isClassGroup), [true, true, false, false]);
 });

@@ -150,7 +150,7 @@ test("static: Sales-only isolation is enforced in the client as defence in depth
   }
   assert.match(js, /if \(!can\(p === "fg" \? "finished-goods" : p\)\) return;/);
   assert.match(js, /if \(ACTIVE_TAB !== "kyc" && !can\(ACTIVE_TAB\)\) ACTIVE_TAB =/);
-  const sales = js.slice(js.indexOf("// Sales Performance (R3)"), js.indexOf("// Management Alerts (R4 initial"));
+  const sales = js.slice(js.indexOf("// Sales Performance (R3)"), js.indexOf("// Management Alerts (R8, canonical)"));
   assert.doesNotMatch(sales, /ei_management_alerts|mv_mis_executive_summary|v_mis_|get_mis_/, "the sales section touches no executive contract");
 });
 
@@ -433,7 +433,7 @@ test("Typography: every visible text node uses the compact ladder at desktop and
           if (![11, 12, 13, 14, 16, 18].includes(px)) out.set(`${el.className || el.tagName}:${cs.fontSize}`, px);
           // 16px is reserved for hero figures and (on phones) form controls; labels, buttons, tables and notes never inherit it.
           const phoneControl = window.innerWidth <= 640 && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName);
-          if (px === 16 && !phoneControl && !el.closest(".kpi-value, .pv-kpi-value, .ei-metric-value, .production-summary-value, .ei-filter-sheet-head, .ei-drawer-title, .ei-insight-figure, .ei-cover-value, .sd-stat-v, .sd-hero-v")) out.set(`inherited16:${el.tagName}.${el.className}`, px);
+          if (px === 16 && !phoneControl && !el.closest(".kpi-value, .pv-kpi-value, .ei-metric-value, .production-summary-value, .ei-filter-sheet-head, .ei-drawer-title, .ei-insight-figure, .ei-cover-value, .sd-stat-v, .sd-hero-v, .al-fig, .al-donut-n, .al-prev-n")) out.set(`inherited16:${el.tagName}.${el.className}`, px);
         }
         return [...out.entries()];
       });

@@ -37,7 +37,7 @@ test("static: no paginator remnants, one pagination-free list path, cache keys a
   const html = read("public/shared/executive-mis-dashboard.html"), js = read("public/shared/js/executive-mis-dashboard.js");
   assert.doesNotMatch(js, /Previous page|Next page|data-sales-page|goListPage|listPaginationHtml|renderListPagination|pagerHtml|PrevPage|NextPage|Showing \$\{(?!formatIntegerIN\(cs\.series\.length\))/); // the History comparison-chart note ("Showing n of m loaded groups") is not a list pager
   assert.doesNotMatch(js, /Page \$\{formatIntegerIN\(page\)\}/);
-  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-prodalerts-2/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=21/);
+  assert.match(js, /IntersectionObserver/); assert.match(html, /executive-mis-dashboard\.js\?mis-c1=ei-r8-prodalerts-15/); assert.match(js, /executive-intelligence-model\.js\?ei-r8=23/);
   const css = html.slice(html.indexOf("EI-R5 maturity"));
   assert.ok(css.length > 2500); assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
 });
@@ -115,7 +115,7 @@ test("infinite scroll (Sales History/Exceptions): append, accurate loaded-rows e
 });
 
 test("record cards (phone): compact cards replace tables for every record list; complete record in a detail dialog; keyboard and focus", { skip: SK }, async () => {
-  const LENS = [["inventory", ".inventory-table-wrap", null, "Item 1"], ["finished-goods", ".fg-table-wrap", null, "SKU 1"], ["sales", "#prdReg", "products", "Item 1"], ["sales", "#salesExcResults", "exceptions", "Alpha"], ["alerts", ".ei-alerts", null, "FG transfer groups"]];
+  const LENS = [["inventory", ".inventory-table-wrap", null, "Item 1"], ["finished-goods", ".fg-table-wrap", null, "SKU 1"], ["sales", "#prdReg", "products", "Item 1"], ["sales", "#salesExcResults", "exceptions", "Alpha"]];
   for (const [lens, wrap, view, title] of LENS) for (const w of [320, 390, 520]) {
     const { page, context } = await open({ width: w, height: 800, lens });
     await page.waitForSelector(".ei-lens, .inventory-table, .fg-table"); if (view) await salesView(page, view); if (view === "exceptions") await page.click('[data-exc-cat="register"]');
