@@ -5,6 +5,8 @@ create index ix_dwl_plan_chronology_identity
   on public.daily_work_log (lower(btrim(item)), lower(btrim(batch_number)));
 create index ix_bmr_plan_chronology_number
   on public.bmr_details (lower(btrim(bn)));
+create index ix_products_plan_chronology_name
+  on public.products (lower(btrim(item)));
 
 create function app_private.batch_plan_commencement(p_batch_id bigint)
 returns table (

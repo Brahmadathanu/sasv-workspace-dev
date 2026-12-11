@@ -16,5 +16,6 @@ order by 1;
 select 'candidate artifacts', to_regprocedure('app_private.batch_plan_commencement(bigint)'),
        to_regclass('public.ix_dwl_plan_chronology_identity'),
        to_regclass('public.ix_bmr_plan_chronology_number'),
+       to_regclass('public.ix_products_plan_chronology_name'),
        to_regprocedure('public.trg_bpl_editable_header()'),
        exists(select 1 from pg_constraint where conname='batch_plan_applied_window_no_overlap');

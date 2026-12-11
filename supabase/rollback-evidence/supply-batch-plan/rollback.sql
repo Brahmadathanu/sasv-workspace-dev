@@ -420,5 +420,6 @@ grant all on public.v_batch_plan_batches_status to service_role;
 drop function app_private.batch_plan_commencement(bigint);
 drop index public.ix_dwl_plan_chronology_identity;
 drop index public.ix_bmr_plan_chronology_number;
+drop index public.ix_products_plan_chronology_name;
 
 commit;
