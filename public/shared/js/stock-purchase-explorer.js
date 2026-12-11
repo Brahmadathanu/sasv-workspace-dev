@@ -984,7 +984,9 @@ function openDetailModal(html) {
 
 function closeDetailModal() {
   detailRequest.abort();
-  if (!modalOverlay) return;
+  // Reload/search also calls this when no detail is open. Do not restore
+  // stale modal focus or touch background accessibility in that case.
+  if (!modalOverlay || !modalOverlay.classList.contains("open")) return;
   // Remove focus-trap handlers first so focus can move freely.
   document.removeEventListener("focus", _maintainFocus, true);
   document.removeEventListener("keydown", _trapTabHandler);
@@ -1017,8 +1019,10 @@ function closeDetailModal() {
   modalContent.innerHTML = "";
   // restore focus to the element that was active before the modal opened
   try {
-    if (_lastActiveElement && typeof _lastActiveElement.focus === "function") {
-      _lastActiveElement.focus();
+    const previous = _lastActiveElement;
+    _lastActiveElement = null;
+    if (previous?.isConnected && typeof previous.focus === "function") {
+      previous.focus();
     }
   } catch {
     /* ignore focus restore errors */
