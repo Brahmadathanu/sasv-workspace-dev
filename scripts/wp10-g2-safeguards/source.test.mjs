@@ -13,6 +13,7 @@ import { misG7ClientFileApproved, misG7PinnedFileApproved } from "./mis-g7-repor
 import { swRegistrationClientApproved } from "./sw-registration-approved-delta.mjs";
 import { pmBomDeltaApproved, normaliseApprovedSwDelta, WP11_PM_BOM_PATH } from "./wp11-approved-delta.mjs";
 
+import { EI_R8_FINAL_CLIENT_BRANCH, EI_R8_FINAL_CLIENT_BLOBS } from "./ei-approved-delta.mjs";
 import { eiRetirementDeletionApproved, EI_FINAL_RETIREMENT_BRANCH, EI_FINAL_RETIREMENT_DELETIONS, EI_FINAL_RETIREMENT_BLOBS, EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS } from "./ei-approved-delta.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -236,4 +237,15 @@ test("R8 Alerts closure permits only the exact registered migration on its appro
   assert.equal(eiServerApproved(migration + ".copy", branch, blob, blob), false);
   assert.equal(eiServerApproved(migration, branch, "drift", "drift"), false);
   assert.equal(eiServerApproved(migration, branch, blob, "drift"), false);
+});
+
+test("EI R8 final client permits only the exact accepted client blobs on its own branch", () => {
+  for (const [f, blob] of Object.entries(EI_R8_FINAL_CLIENT_BLOBS)) {
+    assert.equal(eiClientApproved(f, EI_R8_FINAL_CLIENT_BRANCH, blob, blob), true);
+    assert.equal(eiClientApproved(f, "main", blob, blob), false);
+    assert.equal(eiClientApproved(f, EI_R8_FINAL_CLIENT_BRANCH, "drift", "drift"), false);
+    assert.equal(eiClientApproved(f, EI_R8_FINAL_CLIENT_BRANCH, blob, "dirty"), false);
+  }
+  assert.equal(eiClientApproved("public/sw.js", EI_R8_FINAL_CLIENT_BRANCH, "x", "x"), false);
+  assert.equal(eiClientApproved("public/shared/js/module-registry.js", EI_R8_FINAL_CLIENT_BRANCH, "x", "x"), false);
 });
