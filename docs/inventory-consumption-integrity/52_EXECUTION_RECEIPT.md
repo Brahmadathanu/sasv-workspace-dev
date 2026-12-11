@@ -35,7 +35,7 @@ Active 2,619: certified quantity 1,330 (50.8%): VERIFIED_BOOK_STOCK 1,237, VERIF
 Latest runs: job 71 10 Dec 23:15, 72 11 Dec 00:15, 74 11 Dec 02:40, 75 11 Dec 16:15 all succeeded; 0 failures of jobs 71/72/74/75 in 24 h; FY2026-27 extracts COMPLETE through 10 Dec with 0 non-complete since 4 Dec; queue idle; cron 77 inactive (last run 11 Dec 07:31, before deactivation). The seven-day general and three-day focused windows continue; no gate was closed by this receipt.
 
 ## 8. Integration and CI
-Fast-forward of `docs/post-c1-closure-evidence` (PR #583) from b338aa50: no concurrent remote changes; no force push; protected migration bytes unchanged. Definitive CI is recorded in the tracker entry once the run on the final head completes.
+Fast-forward of `docs/post-c1-closure-evidence` (PR #583) from b338aa50: no concurrent remote changes; no force push; protected migration bytes unchanged. CI on the integrated code head `b60e984`: package, isolated, verify, integrated-pec all success (the first integrated-pec attempt failed before any test ran: the runner's Playwright browser install got a 403 from packages.microsoft.com; the failed job was re-run once and passed). Netlify deploy preview success. The head after this documentation-only line is recorded in PR #583's checks.
 
 ## 9. Owner acceptance links (sign in as yourself; the C2 values appear only with the flag)
 - Desktop and mobile, Stock tab: `https://deploy-preview-583--sasv-utilities-hub.netlify.app/shared/stock-purchase-explorer.html?inventoryStock=c2`
