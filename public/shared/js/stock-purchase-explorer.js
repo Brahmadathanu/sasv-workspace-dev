@@ -5,6 +5,7 @@ import { Platform } from "./platform.js";
 import { mountModuleHome, mountModuleIcon } from "./sasv-module-chrome.js";
 import { iconHtml } from "./ui-icons.js";
 import { canonicalConsumption, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261208c1";
+import { c2StockPreview, fetchC2Stock, c2StockCellHtml, c2StockText, C2_SCOPE_LABEL } from "./c2-stock-preview.js";
 
 // State management
 // JS SNIPPET 1: extended state with canonical classification filters
@@ -1275,6 +1276,10 @@ async function loadStockSnapshot({
   query = query.range(from, to);
   const { data, error } = await query.abortSignal(signal);
   if (error) return { error: handleSupabaseError(error) };
+  if (c2StockPreview) {
+    const c2 = await fetchC2Stock("stock-purchase-explorer", (data || []).map((r) => r.inv_stock_item_id), signal);
+    (data || []).forEach((r) => { r.c2 = c2 ? c2.get(Number(r.inv_stock_item_id)) || null : undefined; r.c2_available = Boolean(c2); });
+  }
   // Attach UOM codes when missing
   try {
     const missingIds = (data || [])
@@ -1995,6 +2000,7 @@ function stockCardHtml(row, index) {
     metrics: [
       { label: "Stock:", html: formatIndianNumber(row.qty_value) },
       { label: "Rate:", html: formatCurrencyINR(row.avg_rate_value) },
+      ...(c2StockPreview ? [{ label: `${C2_SCOPE_LABEL}:`, html: row.c2_available ? c2StockCellHtml(row.c2) : "C2 preview unavailable" }] : []),
     ],
   });
 }
@@ -2204,7 +2210,8 @@ function stockRowHtml(row) {
       <td style="vertical-align:middle; text-align:center">${getRowUOM(row)}</td>
       <td style="vertical-align:middle; text-align:center">${formatClassification(row)}</td>
       <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.qty_value)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.avg_rate_value)}</td>
+      <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.avg_rate_value)}</td>${c2StockPreview ? `
+      <td style="vertical-align:middle; text-align:right" data-c2-cell>${row.c2_available ? c2StockCellHtml(row.c2) : "Unavailable"}</td>` : ""}
     </tr>`;
 }
 
@@ -2218,7 +2225,8 @@ function renderStockTable(rows, totalCount = 0, opts = {}) {
     <th style="vertical-align:middle; text-align:center">UOM</th>
     <th style="vertical-align:middle; text-align:center">Classification</th>
     <th style="vertical-align:middle; text-align:center">Current Stock</th>
-    <th style="vertical-align:middle; text-align:center">Valuation Rate</th>
+    <th style="vertical-align:middle; text-align:center">Valuation Rate</th>${c2StockPreview ? `
+    <th style="vertical-align:middle; text-align:center">${C2_SCOPE_LABEL}</th>` : ""}
   </tr></thead><tbody>${rows.map(stockRowHtml).join("")}</tbody></table>`;
     LAST_ACTIVE_ROWS = [...rows];
     syncSpeCards(rows, { append: false, startIndex: 0 });

@@ -283,7 +283,7 @@ const r2fix = "supabase/migrations/20261114135500_pec_indent_set_status_header_l
 // Receipt 35 stock-posting admission: exact path, exact content, exactly two reviewed branches; nothing else.
 {
   const paths = Object.keys(REVIEWED_SASV_STOCK_POSTING_PINS);
-  assert.equal(paths.length, 16);
+  assert.equal(paths.length, 17);
   for (const f of paths) {
     const source = fs.readFileSync(f, "utf8");
     for (const headBranch of ["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) {

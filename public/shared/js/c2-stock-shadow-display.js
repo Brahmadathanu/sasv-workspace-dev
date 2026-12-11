@@ -1,4 +1,4 @@
-// C2 stock/MOS display semantics for the future client integration (NOT wired into any screen; no reader is switched).
+// C2 stock/MOS display semantics. Wired ONLY behind the opt-in flag ?inventoryStock=c2 (see c2-stock-preview.js); no default reader uses it.
 // Input row = one row of public.v_inv_c2_stock_mos_shadow. A withheld quantity is never shown as zero, a negative book
 // stock is a distinct condition, and MOS is shown only when the server says AVAILABLE.
 const WITHHELD_LABEL = {

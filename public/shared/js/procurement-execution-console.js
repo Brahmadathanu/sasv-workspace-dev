@@ -1,5 +1,6 @@
 // public/shared/js/procurement-execution-console.js
 import { supabase, inventoryPreviewReady } from "./supabaseClient.js";
+import { c2StockPreview, fetchC2Stock, c2StockText } from "./c2-stock-preview.js";
 import { Platform } from "./platform.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
 // Versioned specifier: public/sw.js is protected on client PRs (release PR only), so the
@@ -6766,6 +6767,9 @@ async function buildIndentRequisitionRows(indentId) {
     });
   }
 
+  // C2 preview (opt-in): certified company-wide stock + MOS shown beside, never replacing, the Tally snapshot quantity.
+  const c2Map = c2StockPreview ? await fetchC2Stock("procurement-execution-console", itemIds) : null;
+
   // Build canonical pdfLines (named props for PDF renderer)
   const pdfLines = lines.map((l) => {
     const dec = decisionMap[l.indent_line_id] ?? {};
@@ -6782,6 +6786,7 @@ async function buildIndentRequisitionRows(indentId) {
       uom: l.uom_code ?? String(l.uom_id ?? ""),
       qtyRequested: fmtFixed(l.requested_qty ?? "", 2),
       qtyInStock: fmtFixed(qtyInStock, 2),
+      c2Stock: c2StockPreview ? (c2Map ? c2StockText(c2Map.get(Number(l.stock_item_id))).text : "C2 preview unavailable") : "",
       qtyToPurchase: fmtFixed(l.remaining_qty ?? l.requested_qty ?? "", 2),
       unitPrice:
         unitPriceRaw !== null && unitPriceRaw !== undefined
@@ -6808,7 +6813,7 @@ async function buildIndentRequisitionRows(indentId) {
     "Qty. to be Purchased": line.qtyToPurchase || "",
     "Unit Price": line.unitPriceCsv || "",
     "Preferred Supplier Name": line.preferredSupplier || "",
-    Remarks: line.remarks || "",
+    Remarks: [line.remarks, line.c2Stock ? `C2 preview, company-wide: ${line.c2Stock}` : ""].filter(Boolean).join("; "),
   }));
 
   return { pdfLines, rows };
