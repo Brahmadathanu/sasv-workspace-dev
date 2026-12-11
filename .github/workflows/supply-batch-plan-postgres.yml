@@ -1,0 +1,43 @@
+name: Supply Batch Plan PostgreSQL acceptance
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20261211155701_supply_batch_plan_wip_chronology.sql'
+      - 'supabase/rollback-evidence/supply-batch-plan/**'
+      - 'supabase/tests/supply_batch_plan/**'
+      - 'docs/supply-batch-plan/**'
+      - '.github/workflows/supply-batch-plan-postgres.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [16, 17]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run PostgreSQL acceptance
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+        run: bash supabase/tests/supply_batch_plan/run.sh
