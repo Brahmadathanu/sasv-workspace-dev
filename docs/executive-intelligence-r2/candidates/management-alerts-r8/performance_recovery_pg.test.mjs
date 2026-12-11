@@ -233,6 +233,58 @@ test('installed Management Alerts publication and retrieval', async (context) =>
     assert.equal(sql(role(owner,capabilities)+" SELECT count(*) FROM app_private.ei_alerts_verified WHERE area='FINANCE';"),'0');
     assert.equal(sql("SELECT count(*) FROM app_private.ei_alerts_status;"),'6');
 
+
+    sql('DELETE FROM app_private.ei_alerts_status;');
+    sql(`
+      ALTER TABLE auth.users ADD COLUMN deleted_at timestamptz, ADD COLUMN banned_until timestamptz,
+        ADD COLUMN is_anonymous boolean DEFAULT false;
+      CREATE TABLE public.user_permissions_canonical(user_id uuid,target text,can_view boolean,can_edit boolean);
+      CREATE TABLE public.external_reviewer_access_subject(user_id uuid);
+      CREATE FUNCTION public.app_get_permissions_core(uuid) RETURNS jsonb LANGUAGE sql STABLE AS $fixture$
+        SELECT public.app_get_my_permissions()
+      $fixture$;
+      CREATE TABLE IF NOT EXISTS public.etl_jobs(job_type text,params jsonb,finished_at timestamptz,status text);
+      CREATE TABLE IF NOT EXISTS public.sku_stock_snapshot(as_of_date date);
+      CREATE TABLE IF NOT EXISTS public.tally_group_outstanding_snapshot(as_of_date date,group_name text);
+      CREATE TABLE IF NOT EXISTS public.forecast_run(module_slot text,status text,closed_at timestamptz);
+      CREATE SCHEMA cron;
+      CREATE TABLE cron.job(jobid bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,jobname text,active boolean);
+      CREATE TABLE cron.job_run_details(runid bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,jobid bigint,status text,end_time timestamptz);
+      CREATE FUNCTION cron.schedule(text,text,text) RETURNS bigint LANGUAGE sql AS $fixture$
+        INSERT INTO cron.job(jobname,active) VALUES ($1,true) RETURNING jobid
+      $fixture$;
+      CREATE FUNCTION cron.alter_job(job_id bigint,active boolean) RETURNS void LANGUAGE sql AS $fixture$
+        UPDATE cron.job j SET active=$2 WHERE j.jobid=$1
+      $fixture$;
+      CREATE FUNCTION cron.unschedule(bigint) RETURNS boolean LANGUAGE sql AS $fixture$
+        WITH gone AS (DELETE FROM cron.job WHERE jobid=$1 RETURNING jobid) SELECT EXISTS(SELECT FROM gone)
+      $fixture$;
+      INSERT INTO public.user_permissions_canonical
+      SELECT '00000000-0000-0000-0000-000000000101',target,true,false FROM (VALUES ('module:executive-mis-dashboard'),('role:ei-lens-alerts'),('role:ei-lens-finance')) q(target);
+      INSERT INTO public.tally_group_outstanding_snapshot VALUES (current_date,'Sundry Debtors');
+      INSERT INTO public.etl_jobs(job_type,params,finished_at,status) VALUES
+        ('PARSE_GROUP_OUTSTANDING',jsonb_build_object('validation_status','ACCEPTED','group_name','Sundry Debtors','as_of_date',current_date),now()-interval '20 minutes','done'),
+        ('UPSERT_VREG_SALES','{"validation_status":"ACCEPTED"}',now()-interval '20 minutes','queued');
+    `);
+    sql('BEGIN;\n'+read('performance_recovery_dispatcher.sql')+'\nCOMMIT;');
+    assert.equal(sql("SELECT active FROM cron.job WHERE jobname='ei_r8_management_alerts_dispatch';"),'f');
+    assert.equal(sql("SELECT source_transition_at IS NOT NULL FROM app_private.ei_alerts_reporting_signals(now()) WHERE area='FINANCE';"),'t');
+    assert.equal(sql("SELECT source_transition_at IS NULL FROM app_private.ei_alerts_reporting_signals(now()) WHERE area='SALES';"),'t');
+    const runDispatch = () => JSON.parse(sql(setCaps(['alerts','finance'])+' SELECT app_private.ei_alerts_dispatch(6);'));
+    assert.deepEqual(runDispatch().attempts.map(({area,status})=>[area,status]),[['FINANCE','SUCCEEDED']]);
+    assert.equal(runDispatch().attempts.length,0);
+    sql(`INSERT INTO public.user_permissions_canonical
+      SELECT '00000000-0000-0000-0000-000000000102',target,true,false FROM (VALUES ('module:executive-mis-dashboard'),('role:ei-lens-alerts'),('role:ei-lens-finance')) q(target);`);
+    assert.equal(runDispatch().attempts[0].actor,reader);
+    assert.ok(call(reader,['alerts','finance']).rows.every((r)=>r.assessment_refresh.state==='PUBLISHED'));
+    sql("UPDATE app_private.ei_alerts_status SET computed_at=now()-interval '1 day',last_slot=now()-interval '1 hour' WHERE actor='00000000-0000-0000-0000-000000000102';");
+    assert.equal(runDispatch().attempts[0].status,'SUCCEEDED');
+    sql("DELETE FROM auth.users WHERE id='00000000-0000-0000-0000-000000000102';");
+    assert.equal(sql("SELECT count(*) FROM app_private.ei_alerts_status WHERE actor='00000000-0000-0000-0000-000000000102';"),'0');
+    assert.equal(runDispatch().attempts.length,0);
+    assert.notEqual(pg.psql(db,role(owner,['alerts','finance'])+' SELECT app_private.ei_alerts_dispatch(6);').status,0);
+    sql('BEGIN;\n'+read('performance_recovery_dispatcher_rollback.sql')+'\nCOMMIT;');
+    assert.equal(sql("SELECT to_regprocedure('app_private.ei_alerts_dispatch(integer)') IS NULL;"),'t');
     const replay = pg.psql(db,migration);
     assert.notEqual(replay.status,0);
     assert.match(replay.err,/preimage differs/);
