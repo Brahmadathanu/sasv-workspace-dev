@@ -1,5 +1,7 @@
 # Executive Intelligence programme — consolidated status, 29 November 2026
 
+> **Update, 11 December 2026: Executive Intelligence R8 is COMPLETED and CLOSED.** The final client (PR #597, `47a80dab9b07b1f955dcbfd11fde4b27c60ef4b2`) is merged, deployed to the production PWA and accepted by the owner after authenticated production verification. The canonical record is `EI_R8_CLIENT_FINAL_RELEASE_RECEIPT_20261211.md`; the Management Alerts server contract is `MANAGEMENT_ALERTS_R8_DEPLOYED_CLAUDE_HANDOVER.md` (server PRs #594 and #596). The text below is the 29 November checkpoint, kept as history; where it says R8 acceptance or the PWA receipt is pending, this update supersedes it.
+
 This is a whole-programme checkpoint, not a declaration of final R8 acceptance. Owner explicitly accepted Debtor KYC client and authorized publication. PR #555 merged; actual hosted PWA verification is still an open gate.
 
 ## Programme evolution and controlling scope
@@ -137,3 +139,13 @@ The final cached SQL-only production canary failed on YTD Product and rolled bac
 ## Sales server closure and owner PWA confirmation — 2 December 2026
 
 PR #564 merged at `4bd4789c02ced23689d6e4fe1ba676dd7a7db3d5`. Final authenticated acceptance 21/21 shapes, 63/63 requests, zero RPC errors and zero Territory residuals; owner subsequently confirmed PWA works. Sales server phase closed, Summary design previously accepted; Products next, followed by History, Territory, Exceptions and Data Health. See [current controlling client handover](SALES_CLIENT_REFINEMENT_HANDOVER_20261202.md) for evidence, scope, outstanding migration provenance and release gates. This supersedes earlier pending Sales server statements, not wider R8 acceptance. No database change or Electron release.
+
+## Closure register (11 December 2026): separately governed, not part of the closed client
+
+These are tracked outside the R8 client and none of them blocks it:
+- **Sales source certification:** uncertified zero-Sales dates, historical SKU and godown identity exceptions and incomplete historical Sales certification. They keep the twelve Sales comparison assessments source-unavailable (see `MANAGEMENT_ALERTS_R8_EVIDENCE_METADATA_ACCEPTANCE.md`).
+- **Finished Goods stock evidence:** the upstream sparse-stock convention behind the zero-stock assessment.
+- **Sales projection refresh:** timing of the post-source refresh behind the projection reconciliation.
+- **Historical Finance deterioration and packing-material continuity:** provenance follow-ups in their own lane.
+- **Electron:** the consolidated installer (stable v6.6.1) and its upgrade path are not part of this closure.
+- **Future enhancements:** any new alert rules, further analytics or presentation changes need a new, separately approved scope.
