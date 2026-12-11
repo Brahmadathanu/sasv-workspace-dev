@@ -30,6 +30,17 @@ on:
 permissions:
   contents: read
 jobs:
+  management-alerts-private-schema:
+    if: github.event_name == 'pull_request' && github.head_ref == 'codex/ei-r8-canonical-management-alerts'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify production Data API schema boundary read-only
+        run: node docs/executive-intelligence-r2/candidates/management-alerts-r8/verify_private_data_api.mjs
   isolated-postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
