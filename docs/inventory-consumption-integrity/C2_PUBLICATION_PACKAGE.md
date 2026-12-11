@@ -1,4 +1,4 @@
-# C2 stock and MOS publication package (prepared 2026-12-11; superseded by 50_EXECUTION_RECEIPT.md for the activation package; NOT executed)
+# C2 stock and MOS publication package (prepared 2026-12-11; superseded by 50_EXECUTION_RECEIPT.md for the activation package and by 52_EXECUTION_RECEIPT.md for the serving layer; NOT executed)
 
 Basis: owner decisions of 2026-12-11 (milestones 07 and 10 accepted on a qualified basis; withheld quantities are not certified accurate). Publication itself is a gated production change and needs a separate explicit go-ahead.
 

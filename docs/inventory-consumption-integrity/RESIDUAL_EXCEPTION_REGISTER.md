@@ -20,3 +20,10 @@ One register. Every item is withheld, not accepted. None is investigated further
 | 14 | Orphan evidence rows (aggregates for items with no mapping and no stub) | not enumerated here; view `v_inv_stale_evidence_for_mapped_items` = 0 | Only mapped-item staleness is a defect | None | none | none |
 
 Comparator end state: 4,228 records = 3,890 parity + 335 held + 2 mismatch (row 7) + 1 matching negative (row 9).
+
+## Additions at Receipt 52 (2026-12-11)
+| # | Exception | Records | Why withheld | Operational impact | C / S / MOS / P | Evidence needed to clear |
+|---|---|---:|---|---|---|---|
+| 15 | Active materials not certified for C2 stock (preview shows WITHHELD) | 1,285 (RM 641, PM 585, IND 59) plus 4 unresolved-movement | Blank opening not corroborated, no Tally identity or comparison coverage, unresolved lines, no activity; see Receipt 51 section 2 | C2 preview shows withheld, MOS unavailable, never zero | S, MOS | Opening evidence or Tally identity per item; owner decision |
+| 16 | C2 snapshot staleness for changes that do not alter the source fingerprint | 0 observed | Classification migrations and mapping edits are not in the fingerprint | Snapshot bounded by 6 h maximum age; RPC falls back to live afterwards | S, MOS | Run `app_private.inv_c2_serving_refresh(true)` after any such change |
+
