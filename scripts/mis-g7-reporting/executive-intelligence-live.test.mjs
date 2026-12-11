@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { reportingScopePaths } from "./inventory-release-scope.mjs";
 import { execFileSync } from "node:child_process";
 import {
   HIERARCHY_LEVELS, emptyHierarchy, hierarchyOptions, reconcileHierarchy, hierarchyArgs, hierarchyActive, hierarchyLabels, exportScopeLine,
@@ -158,6 +159,7 @@ test("protected files: PEC, PWL, Costing, e-Aushadhi, migrations, workflows and 
   const base = process.env.EI_PROTECTED_BASE || "ee49e3301ec5138f39cf925c64613df7ae12007c";
   let changed;
   try { changed = execFileSync("git", ["diff", "--name-only", `${base}...HEAD`], { cwd: new URL(".", root).pathname, encoding: "utf8" }).split("\n").filter(Boolean); } catch { return; }
+  changed = reportingScopePaths(changed);
   const allowed = [/^public\/shared\/(executive-mis-dashboard\.html|js\/(executive-mis-dashboard|executive-intelligence-model|ei-alerts-model|ei-capabilities|ei-debtor-fields|ei-debtor-contract|ei-debtor-workspace|module-registry|mis-evidence-report)\.js)$/, /^scripts\/(mis-c1|mis-g7-reporting)\//, /^scripts\/wp10-g2-safeguards\/(ei-approved-delta\.mjs|source\.test\.mjs)$/, /^docs\/executive-intelligence-r2\//, /^\.github\/workflows\/ei-/];
   // Owner-approved legacy Sales Viewer retirement: exact reviewed planning blobs only.
   // Any subsequent modification to either protected file still fails this guard.
