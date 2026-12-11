@@ -38,7 +38,7 @@ jobs:
           SASV_TEST_PGLITE_MODULE="file://$RUNNER_TEMP/sasv-fixture/node_modules/@electric-sql/pglite/dist/index.js" node docs/inventory-consumption-integrity/prepared/sasv-opening-supersession.test.mjs
           SASV_TEST_PGLITE_MODULE="file://$RUNNER_TEMP/sasv-fixture/node_modules/@electric-sql/pglite/dist/index.js" node docs/inventory-consumption-integrity/prepared/sasv-invoice-only-items.test.mjs
           SASV_TEST_PGLITE_MODULE="file://$RUNNER_TEMP/sasv-fixture/node_modules/@electric-sql/pglite/dist/index.js" node docs/inventory-consumption-integrity/prepared/sasv-structure-journal-admission.test.mjs
-          node --test docs/inventory-consumption-integrity/prepared/c2-book-stock-shadow.test.mjs scripts/pec-protected-path-guard.test.mjs scripts/pec-jit-route-contract.test.mjs scripts/inv-resolver-guard.test.mjs scripts/inv-spray-hook.test.mjs scripts/migration-eol-guard.test.mjs scripts/fresh-install-overlay.test.mjs scripts/c2-stock-shadow-display.test.mjs scripts/c2-preview-flag.test.mjs scripts/c2-serving-fixture.test.mjs scripts/spe-search-focus.test.mjs
+          node --test docs/inventory-consumption-integrity/prepared/c2-book-stock-shadow.test.mjs scripts/pec-protected-path-guard.test.mjs scripts/pec-jit-route-contract.test.mjs scripts/inv-resolver-guard.test.mjs scripts/inv-spray-hook.test.mjs scripts/migration-eol-guard.test.mjs scripts/fresh-install-overlay.test.mjs scripts/c2-stock-shadow-display.test.mjs scripts/operational-stock-export.test.mjs scripts/inventory-consumer-preview.test.mjs scripts/inv-c1-corrective-package.test.mjs scripts/c2-preview-flag.test.mjs scripts/c2-serving-fixture.test.mjs scripts/spe-search-focus.test.mjs
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

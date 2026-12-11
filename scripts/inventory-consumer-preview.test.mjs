@@ -8,7 +8,7 @@ const ratesSource = readFileSync(new URL("canonical-inventory-preview.js", share
   .replace(/^import .*;$/m, "")
   .replaceAll("export ", "");
 
-test("MOS preview distinguishes a verified zero from withheld consumption and stock", async () => {
+test("consumption rates distinguish a verified zero from an unavailable rate", async () => {
   const target = {};
   const context = vm.createContext({
     URLSearchParams,
@@ -38,7 +38,7 @@ test("MOS preview distinguishes a verified zero from withheld consumption and st
   assert.match(target.textContent, /3 months: 0 \(VERIFIED_ZERO\)/);
   assert.match(target.textContent, /6 months: Unavailable \(UNRESOLVED_IDENTITIES\)/);
   assert.match(target.textContent, /12 months: 3\.4 \(VALID\)/);
-  assert.match(target.textContent, /MOS unavailable · physical stock unverified/);
+  assert.doesNotMatch(target.textContent, /MOS|stock|preview/i);
 });
 
 test("Explorer canonical error returns through the canonical-default branch before legacy fallback", () => {
