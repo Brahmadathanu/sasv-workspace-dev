@@ -380,11 +380,23 @@ export const REVIEWED_EXTERNAL_REPORTING_SQL = Object.freeze({
   }),
 });
 
+// Owner-approved Management Alerts recovery and verified reporting activation.
+export const REVIEWED_EI_R8_ALERTS_RECOVERY_SQL = Object.freeze({
+  "supabase/migrations/20261211034319_ei_r8_management_alerts_performance_recovery.sql": Object.freeze({
+    sha256: "683e3902f321bdd488e51aa2738ae2e13dae14f7b73d4d5d31659f7ac66b9422",
+    heads: Object.freeze(["codex/ei-r8-canonical-management-alerts"]),
+  }),
+  "supabase/migrations/20261211034757_ei_r8_management_alerts_reporting_dispatcher.sql": Object.freeze({
+    sha256: "7c2dc94e6f4389cb98cad74d2cb1c931dc075548e5d66ebd1505b794c2515fed",
+    heads: Object.freeze(["codex/ei-r8-canonical-management-alerts"]),
+  }),
+});
+
 const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });

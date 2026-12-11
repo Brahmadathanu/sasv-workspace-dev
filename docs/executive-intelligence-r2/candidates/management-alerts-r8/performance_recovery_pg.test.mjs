@@ -155,7 +155,7 @@ test('installed Management Alerts publication and retrieval', async (context) =>
     const reference = call();
     const referenceTiming = sample();
     sql('BEGIN;\n' + read('restore_management_alerts.sql') + '\nCOMMIT;');
-    const migration = read('performance_recovery.sql');
+    const migration = read(supabase + 'migrations/20261211034319_ei_r8_management_alerts_performance_recovery.sql');
     sql('BEGIN;\n' + migration + '\nCOMMIT;');
     assert.equal(sql(object).slice(33),legacy.slice(33));
     const missing = call();
@@ -266,13 +266,20 @@ test('installed Management Alerts publication and retrieval', async (context) =>
         ('PARSE_GROUP_OUTSTANDING',jsonb_build_object('validation_status','ACCEPTED','group_name','Sundry Debtors','as_of_date',current_date),now()-interval '20 minutes','done'),
         ('UPSERT_VREG_SALES','{"validation_status":"ACCEPTED"}',now()-interval '20 minutes','queued');
     `);
-    sql('BEGIN;\n'+read('performance_recovery_dispatcher.sql')+'\nCOMMIT;');
+    sql('BEGIN;\n'+read(supabase + 'migrations/20261211034757_ei_r8_management_alerts_reporting_dispatcher.sql')+'\nCOMMIT;');
     assert.equal(sql("SELECT active FROM cron.job WHERE jobname='ei_r8_management_alerts_dispatch';"),'f');
     assert.equal(sql("SELECT source_transition_at IS NOT NULL FROM app_private.ei_alerts_reporting_signals(now()) WHERE area='FINANCE';"),'t');
     assert.equal(sql("SELECT source_transition_at IS NULL FROM app_private.ei_alerts_reporting_signals(now()) WHERE area='SALES';"),'t');
     const runDispatch = () => JSON.parse(sql(setCaps(['alerts','finance'])+' SELECT app_private.ei_alerts_dispatch(6);'));
     assert.deepEqual(runDispatch().attempts.map(({area,status})=>[area,status]),[['FINANCE','SUCCEEDED']]);
     assert.equal(runDispatch().attempts.length,0);
+    assert.equal(sql(setCaps(['alerts','finance'])+` SELECT app_private.ei_alerts_refresh('${owner}','FINANCE',
+      (SELECT last_slot-interval '1 minute' FROM app_private.ei_alerts_status WHERE actor='${owner}' AND area='FINANCE'),
+      now()+interval '20 minutes');`),'ALREADY_PROCESSED');
+    assert.equal(sql(setCaps(['alerts','finance'])+` SELECT app_private.ei_alerts_refresh('${owner}','FINANCE',
+      clock_timestamp(),clock_timestamp()+interval '1 day');`),'SUCCEEDED');
+    assert.equal(sql(`SELECT valid_until=((computed_at AT TIME ZONE 'Asia/Kolkata')::date+1)::timestamp
+      AT TIME ZONE 'Asia/Kolkata' FROM app_private.ei_alerts_status WHERE actor='${owner}' AND area='FINANCE';`),'t');
     sql(`INSERT INTO public.user_permissions_canonical
       SELECT '00000000-0000-0000-0000-000000000102',target,true,false FROM (VALUES ('module:executive-mis-dashboard'),('role:ei-lens-alerts'),('role:ei-lens-finance')) q(target);`);
     assert.equal(runDispatch().attempts[0].actor,reader);
