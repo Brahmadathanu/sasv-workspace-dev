@@ -374,6 +374,11 @@ const REVIEWED_COSTING_RETENTION_FILES = Object.freeze({
 // Separate audited reviewer-contract exception: does not alter any existing
 // PEC/R8/WP reviewed-migration allowlist or its exact-set regression tests.
 export const REVIEWED_EXTERNAL_REPORTING_SQL = Object.freeze({
+  // Existing-module reviewer views: exact applied contract and reviewed security branch.
+  "supabase/migrations/20261211062000_external_reviewer_existing_workflow_views.sql": Object.freeze({
+    sha256: "950779c53b3a2f53c8862dc910ebd17b86de2f0b4d6b66422c359864185760c5",
+    heads: Object.freeze(["security/banibro-existing-workflow-viewers-20261211"]),
+  }),
   "supabase/migrations/20261210191000_erp_reviewer_operational_reporting.sql": Object.freeze({
     sha256: "dc4fbe9f72da1d076e827c8a61dc0cd82052362ef59687ec68d302e0d45d9f11",
     heads: Object.freeze(["security/banibro-operational-reports-20261210"]),
