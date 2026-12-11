@@ -1,4 +1,8 @@
-import { bootstrapCostingSuite } from "./costing-suite-shell.js";
-import "./costing-run-status-popover.js";
+import { launchExternalReviewerOrStaff } from "./external-reviewer-workflow-entry.js";
 
-bootstrapCostingSuite("cost-build-manager");
+launchExternalReviewerOrStaff("cost-build-manager",async()=>{
+  const [{bootstrapCostingSuite}]=await Promise.all([
+    import("./costing-suite-shell.js"),import("./costing-run-status-popover.js")
+  ]);
+  bootstrapCostingSuite("cost-build-manager");
+});
