@@ -20,16 +20,14 @@ AS $source$
        'FINALIZE_FG_TRANSFER_SNAPSHOT','PARSE_RM_STOCK_SNAPSHOT','PARSE_RM_RMS_STOCK_SNAPSHOT',
        'PARSE_PLM_STOCK_SNAPSHOT','PARSE_CONSUMABLES_STOCK_SNAPSHOT','PARSE_FUEL_STOCK_SNAPSHOT')
  ), reports AS MATERIALIZED (
-   SELECT j.jobname,r.end_time
-   FROM cron.job j CROSS JOIN LATERAL (
-     SELECT d.end_time FROM cron.job_run_details d
-     WHERE d.jobid=j.jobid AND d.status='succeeded'
-       AND d.end_time>p_closed_bucket-interval '2 days' AND d.end_time<=p_closed_bucket
-     ORDER BY d.runid DESC LIMIT 1
-   ) r
-   WHERE j.jobname IN ('refresh_sales_monthly_0315_IST','maybe_push_stock_HALF_HOURLY_IST',
+   SELECT j.jobname,max(r.end_time) AS end_time
+   FROM (SELECT jobid,status,end_time FROM cron.job_run_details ORDER BY runid DESC LIMIT 8192) r
+   JOIN cron.job j USING (jobid)
+   WHERE r.status='succeeded' AND r.end_time>p_closed_bucket-interval '2 days'
+     AND r.end_time<=p_closed_bucket AND j.jobname IN ('refresh_sales_monthly_0315_IST','maybe_push_stock_HALF_HOURLY_IST',
      'maybe_push_stock_CATCHUP_IST_2355','refresh_mv_tally_fg_transfer_snapshot_latest',
      'refresh_mv_production_priority_queue_current_month_every_4h')
+   GROUP BY j.jobname
  ), current_snapshot AS (
    SELECT (SELECT max(as_of_date) FROM public.sku_stock_snapshot) stock_date,
           (SELECT max(as_of_date) FROM public.tally_group_outstanding_snapshot
