@@ -4,8 +4,8 @@ import { supabase, handleSupabaseError, inventoryPreviewReady } from "./supabase
 import { Platform } from "./platform.js";
 import { mountModuleHome, mountModuleIcon } from "./sasv-module-chrome.js";
 import { iconHtml } from "./ui-icons.js";
-import { canonicalConsumption, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261208c1";
-import { c2StockPreview, fetchC2Stock, c2StockCellHtml, c2StockText, C2_SCOPE_LABEL } from "./c2-stock-preview.js";
+import { canonicalConsumption, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261211-stock";
+import { fetchOperationalStock, operationalStockHtml } from "./operational-stock.js?v=20261211-stock";
 
 // State management
 // JS SNIPPET 1: extended state with canonical classification filters
@@ -1192,6 +1192,11 @@ function applyClassificationFilters(query) {
   return query;
 }
 
+async function attachOperationalStock(rows, signal) {
+  const stock = await fetchOperationalStock("stock-purchase-explorer", (rows || []).map((row) => row.inv_stock_item_id), signal);
+  for (const row of rows || []) row.operationalStock = stock.get(Number(row.inv_stock_item_id));
+}
+
 // JS SNIPPET 5a: overview loader with canonical classification filters
 async function loadOverviewItems({
   sourceKind,
@@ -1213,7 +1218,9 @@ async function loadOverviewItems({
       p_limit: pageSize,
       p_offset: from,
     }, signal);
-    return error ? { error: handleSupabaseError(error) } : { data };
+    if (error) return { error: handleSupabaseError(error) };
+    await attachOperationalStock(data, signal);
+    return { data };
   }
   let query = supabase
     .from("v_item_supply_overview")
@@ -1235,6 +1242,7 @@ async function loadOverviewItems({
   query = query.range(from, to);
   const { data, error } = await query.abortSignal(signal);
   if (error) return { error: handleSupabaseError(error) };
+  await attachOperationalStock(data, signal);
   // Attach UOM codes when missing by resolving default_uom_id from inv_stock_item
   try {
     const missingIds = (data || [])
@@ -1282,10 +1290,7 @@ async function loadStockSnapshot({
   query = query.range(from, to);
   const { data, error } = await query.abortSignal(signal);
   if (error) return { error: handleSupabaseError(error) };
-  if (c2StockPreview) {
-    const c2 = await fetchC2Stock("stock-purchase-explorer", (data || []).map((r) => r.inv_stock_item_id), signal);
-    (data || []).forEach((r) => { r.c2 = c2 ? c2.get(Number(r.inv_stock_item_id)) || null : undefined; r.c2_available = Boolean(c2); });
-  }
+  await attachOperationalStock(data, signal);
   // Attach UOM codes when missing
   try {
     const missingIds = (data || [])
@@ -1982,7 +1987,7 @@ function overviewCardHtml(row, index) {
     metrics: [
       {
         label: "Stock:",
-        html: `${formatIndianNumber(row.current_stock_qty)} @ ${formatCurrencyINR(row.current_stock_rate)}`,
+        html: `${operationalStockHtml(row.operationalStock, row.current_stock_qty)}<br><small>Valuation rate: ${formatCurrencyINR(row.current_stock_rate)}</small>`,
       },
       {
         label: "Purchased:",
@@ -2004,9 +2009,8 @@ function stockCardHtml(row, index) {
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
     metrics: [
-      { label: "Stock:", html: formatIndianNumber(row.qty_value) },
+      { label: "Company-wide stock:", html: operationalStockHtml(row.operationalStock, row.qty_value) },
       { label: "Rate:", html: formatCurrencyINR(row.avg_rate_value) },
-      ...(c2StockPreview ? [{ label: `${C2_SCOPE_LABEL}:`, html: row.c2_available ? c2StockCellHtml(row.c2) : "C2 preview unavailable" }] : []),
     ],
   });
 }
@@ -2151,7 +2155,7 @@ function overviewRowHtml(row) {
       <td style="vertical-align:middle; text-align:left">${row.name}</td>
       <td style="vertical-align:middle; text-align:center">${getRowUOM(row)}</td>
       <td style="vertical-align:middle; text-align:center">${formatClassification(row)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.current_stock_qty)}</td>
+      <td style="vertical-align:middle; text-align:right">${operationalStockHtml(row.operationalStock, row.current_stock_qty)}</td>
       <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.current_stock_rate)}</td>
       <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.total_purchased_qty)}</td>
       <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.avg_purchase_rate)}</td>
@@ -2215,9 +2219,8 @@ function stockRowHtml(row) {
       <td style="vertical-align:middle; text-align:left">${row.name}</td>
       <td style="vertical-align:middle; text-align:center">${getRowUOM(row)}</td>
       <td style="vertical-align:middle; text-align:center">${formatClassification(row)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.qty_value)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.avg_rate_value)}</td>${c2StockPreview ? `
-      <td style="vertical-align:middle; text-align:right" data-c2-cell>${row.c2_available ? c2StockCellHtml(row.c2) : "Unavailable"}</td>` : ""}
+      <td style="vertical-align:middle; text-align:right">${operationalStockHtml(row.operationalStock, row.qty_value)}</td>
+      <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.avg_rate_value)}</td>
     </tr>`;
 }
 
@@ -2230,9 +2233,8 @@ function renderStockTable(rows, totalCount = 0, opts = {}) {
     <th style="vertical-align:middle; text-align:center">Name</th>
     <th style="vertical-align:middle; text-align:center">UOM</th>
     <th style="vertical-align:middle; text-align:center">Classification</th>
-    <th style="vertical-align:middle; text-align:center">Current Stock</th>
-    <th style="vertical-align:middle; text-align:center">Valuation Rate</th>${c2StockPreview ? `
-    <th style="vertical-align:middle; text-align:center">${C2_SCOPE_LABEL}</th>` : ""}
+    <th style="vertical-align:middle; text-align:center">Company-wide Stock</th>
+    <th style="vertical-align:middle; text-align:center">Valuation Rate</th>
   </tr></thead><tbody>${rows.map(stockRowHtml).join("")}</tbody></table>`;
     LAST_ACTIVE_ROWS = [...rows];
     syncSpeCards(rows, { append: false, startIndex: 0 });

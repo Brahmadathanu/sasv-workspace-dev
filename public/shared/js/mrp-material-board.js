@@ -96,7 +96,8 @@ function switchView(view) {
 
 export {};
 import { supabase, inventoryPreviewReady } from "./supabaseClient.js";
-import { canonicalInventoryPreview, canonicalConsumption, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261208c1";
+import { renderOperationalStock } from "./operational-stock.js?v=20261211-stock";
+import { canonicalInventoryPreview, canonicalConsumption, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261211-stock";
 import { Platform } from "./platform.js";
 import { showToast as sasvShowToast } from "./toast.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
@@ -679,13 +680,6 @@ async function onStateChanged({ reload = false, replace = false } = {}) {
  * Derive consistent row flags so filtering doesn't depend on view column presence
  */
 function rowFlags(r) {
-  if (canonicalConsumption) {
-    const rates = document.createElement("p");
-    rates.setAttribute("role", "status");
-    summary.append(rates);
-    void renderCanonicalRates(rates, "mrp-material-board", r.stock_item_id);
-  }
-
   const planned = Number(r.planned_total_qty) || 0;
   const issued = Number(r.issued_total_qty) || 0;
   const net = Number(r.net_requirement) || 0;
@@ -1665,6 +1659,17 @@ function populateDetailPanel(r) {
   )}</strong> • Issued: <strong>${formatNumber(
     r.issued_total_qty
   )}</strong> • Net: <strong>${formatNumber(r.net_requirement)}</strong>`;
+
+  const stock = document.createElement("p");
+  stock.setAttribute("role", "status");
+  summary.append(stock);
+  void renderOperationalStock(stock, "mrp-material-board", r.stock_item_id);
+  if (canonicalConsumption) {
+    const rates = document.createElement("p");
+    rates.setAttribute("role", "status");
+    summary.append(rates);
+    void renderCanonicalRates(rates, "mrp-material-board", r.stock_item_id);
+  }
 
   const planned = Number(r.planned_total_qty) || 0;
   const issued = Number(r.issued_total_qty) || 0;

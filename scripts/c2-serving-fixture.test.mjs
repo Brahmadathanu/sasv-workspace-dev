@@ -16,10 +16,10 @@ test("rollback script removes every serving-layer object", () => {
   const rb = readFileSync(`${root}docs/inventory-consumption-integrity/prepared/R54_C2_SERVING_LAYER_ROLLBACK.sql`, "utf8");
   for (const o of ["inv_c2_serving_refresh", "inv_c2_serving_invalidate", "inv_c2_serving_fingerprint", "inv_c2_serving_state", "inv_c2_serving_invalidate_ins", "inv_c2_serving_invalidate_upd", "inv_c2_serving_invalidate_del", "inv_c2_serving_refresh'", "20261211220000"]) assert.ok(rb.includes(o), o);
 });
-test("fixture suite passes on a disposable PostgreSQL cluster", { skip: !existsSync("/usr/lib/postgresql/16/bin/initdb") && "postgresql-16 not installed" }, () => {
+test("fixture suite passes on a disposable PostgreSQL cluster", { skip: !existsSync(`${process.env.SASV_PGBIN || "/usr/lib/postgresql/16/bin"}/psql`) && "postgresql-16 not installed" }, () => {
   const r = spawnSync("bash", [`${root}scripts/c2-serving-fixture/run.sh`, root], { encoding: "utf8" });
   const out = r.stdout + r.stderr;
   assert.equal(r.status, 0, out);
-  assert.equal((out.match(/PASS:/g) || []).length, 27, out);
+  assert.equal((out.match(/PASS:/g) || []).length, 49, out);
   assert.doesNotMatch(out, /FAIL/);
 });

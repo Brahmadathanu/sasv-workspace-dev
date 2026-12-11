@@ -5,6 +5,7 @@ import {
   capabilitySignature, lostRights, isPermissionDenied,
 } from "./ei-capabilities.js?ei-r8=1";
 import { supabase } from "./supabaseClient.js";
+import { renderOperationalStock } from "./operational-stock.js?v=20261211-stock";
 import { Platform } from "./platform.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
 import { iconHtml } from "./ui-icons.js";
@@ -2439,14 +2440,23 @@ function openStockDetail(p, row, trigger) {
     const f = invFigures();
     const pairs = [
       ["Code", row.code || "Not recorded"], ["Category", row.category_label || "Unclassified"], ["Classification", sub || "Not recorded"], ["Source", row.source_label || "Not recorded"],
-      ["Quantity", `${orWord(row.qty_value, formatNumberIN)}${row.uom ? ` ${row.uom}` : ""}`], ["Unit", row.uom ? `${row.uom} (the item's canonical default unit)` : xsCap("inventory") ? "Not recorded for this item" : "Not reported by the installed contract"],
+      ["Quantity used for valuation", `${orWord(row.qty_value, formatNumberIN)}${row.uom ? ` ${row.uom}` : ""}`], ["Unit", row.uom ? `${row.uom} (the item's canonical default unit)` : xsCap("inventory") ? "Not recorded for this item" : "Not reported by the installed contract"],
       ["Average rate", orWord(row.avg_rate_value, formatCurrencyINR, "No rate")], ["Stock value", orWord(row.stock_value, formatCurrencyINR)],
       ["Value basis", "Quantity x average rate. Unavailable (not zero) when the quantity is unknown or the rate is missing or not positive."],
       ["Status", s.map((x) => `${x.label}: ${x.note}`).join(" ")],
       ["Position", (() => { const d = f.sourceDates && row.source_kind ? f.sourceDates[row.source_kind] : null; return d ? `${row.source_label || "Source"} stock snapshot as at ${formatDateIN(d)}` : f.asOf ? `As at ${xsWhen(f.asOf)}` : f.reportDate ? `Report date ${formatDateIN(f.reportDate)}; the snapshot date of this source is not reported` : "Current stock position"; })()],
       ["Movement history", "Not shown here. This is the current position only."],
     ];
-    openPanelDialog({ title: row.item_name || "Material", trigger, rows: pairs });
+    const stockId = Number(row.inv_stock_item_id);
+    const hasStockId = Number.isSafeInteger(stockId) && stockId > 0;
+    openPanelDialog({
+      title: row.item_name || "Material", trigger, rows: pairs,
+      hostHtml: hasStockId ? '<p class="ei-note" data-operational-stock role="status"></p>' : "",
+    });
+    if (hasStockId) {
+      const stock = REC_OPEN.overlay.querySelector("[data-operational-stock]");
+      void renderOperationalStock(stock, "executive-mis-dashboard", stockId);
+    }
     return;
   }
   const s = fgRowStatus(row);
