@@ -265,3 +265,5 @@ This append-only checkpoint supplements [receipt 38](38_EXECUTION_RECEIPT.md); i
 
 ## 2026-12-10 22:56 IST — Finite Journal recovery orchestration
 - See [Receipt 40](40_EXECUTION_RECEIPT.md). Both historical probes succeeded; scoped timeout migration and finite controller applied, verified and pinned. Cron 77 is sole minute-based admission controller. March 21 retry and Jan 15 succeeded; 3/34 verified at snapshot, 6 exact dates known, 28 missing from local manifest. 12m scoped rate qualification 2,357 vs 2,632 due to newly visible Journal outward holds; 3m/6m preserved. Do not force classification or declare closure. Formal 10/14, approval boundaries unchanged.
+
+- 2026-12-11 (receipt 43): handover. One FY2024-25 probe succeeded (receipt 1345, 05:09:19 UTC, v1.2); migration 20261210130000 committed with guard pin and rollback; scratch table restricted to service_role with evidence preserved; remote documentation branch merged without overwriting receipts 39-42. Milestones remain 10/14. See [receipt 43](43_EXECUTION_RECEIPT.md).
