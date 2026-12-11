@@ -49,7 +49,7 @@ from public.v_batch_plan_batches_status group by batch_id;
 explain (analyze,buffers,timing off) select count(*) filter(where is_wip)
 from public.v_batch_plan_batches_status where header_id in (33,34);
 
-\ir ../../migrations/20261211152000_supply_batch_plan_wip_chronology.sql
+\ir ../../migrations/20261211155701_supply_batch_plan_wip_chronology.sql
 analyze public.daily_work_log;
 
 explain (analyze,buffers,timing off) select chronology_status,count(*)
