@@ -284,3 +284,7 @@ This append-only checkpoint supplements [receipt 38](38_EXECUTION_RECEIPT.md); i
 - Independent read-only production check at 16:41 UTC: routine crons 71/72/74/75 active, C2 refresh 79 active, historical controller 77 inactive; recent job 75 successes; zero stranded mapped evidence; 2,632 qualified twelve-month rates. First scheduled 79 execution not yet evidenced in inspected history.
 - Formal progress remains 12/14 (85.71%); milestone 13 pending mandatory monitoring and scheduled refresh acceptance. Preview acceptance is not default-reader, planner, merge, opening-evidence or Approval D approval.
 - Next: prepare controlled publication retaining clearly distinguished legacy book stock for uncertified items; keep withheld certified quantities/MOS null, company-wide vs godown scope separate, preserve rollback and planner independence. Verify final CI and refresh receipts. Do not reopen historical recovery.
+
+## 2026-12-11 — Operational engineering closure package
+
+[Receipt 53](53_EXECUTION_RECEIPT.md) records the operational stock contract, transactional dependency tracking, browser verification, activation and rollback, and planner capture for the monthly cycle. Formal progress remains **12/14 (85.71%)**. Milestone 13 needs scheduled acceptance and release evidence. Milestone 14 needs the full planner cycle, owner sign-off and individually approved retirement. The accepted preview and residual register remain valid evidence.

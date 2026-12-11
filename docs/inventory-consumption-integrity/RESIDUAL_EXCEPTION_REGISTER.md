@@ -27,3 +27,7 @@ Comparator end state: 4,228 records = 3,890 parity + 335 held + 2 mismatch (row 
 | 15 | Active materials not certified for C2 stock (preview shows WITHHELD) | 1,285 (RM 641, PM 585, IND 59) plus 4 unresolved-movement | Blank opening not corroborated, no Tally identity or comparison coverage, unresolved lines, no activity; see Receipt 51 section 2 | C2 preview shows withheld, MOS unavailable, never zero | S, MOS | Opening evidence or Tally identity per item; owner decision |
 | 16 | C2 snapshot staleness for changes that do not alter the source fingerprint | 0 observed | Classification migrations and mapping edits are not in the fingerprint | Snapshot bounded by 6 h maximum age; RPC falls back to live afterwards | S, MOS | Run `app_private.inv_c2_serving_refresh(true)` after any such change |
 
+
+## Operational publication
+
+Row 16 remains a production limitation until the new serving migration is installed. The release package tracks canonical revisions and supplemental receipt, invoice, posting-policy and certification changes in the source transaction. Unknown stock continues to show the reported quantity with its status, and MOS remains unavailable where its inputs are unqualified. See [Receipt 53](53_EXECUTION_RECEIPT.md).
