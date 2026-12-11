@@ -1,5 +1,7 @@
 # Executive Intelligence programme — consolidated status, 29 November 2026
 
+> **Update, 11 December 2026: Executive Intelligence R8 is COMPLETED and CLOSED.** The final client (PR #597, `47a80dab9b07b1f955dcbfd11fde4b27c60ef4b2`) is merged, deployed to the production PWA and accepted by the owner after authenticated production verification. The canonical record is `EI_R8_CLIENT_FINAL_RELEASE_RECEIPT_20261211.md`; the Management Alerts server contract is `MANAGEMENT_ALERTS_R8_DEPLOYED_CLAUDE_HANDOVER.md` (server PRs #594 and #596). The text below is the 29 November checkpoint, kept as history; where it says R8 acceptance or the PWA receipt is pending, this update supersedes it.
+
 This is a whole-programme checkpoint, not a declaration of final R8 acceptance. Owner explicitly accepted Debtor KYC client and authorized publication. PR #555 merged; actual hosted PWA verification is still an open gate.
 
 ## Programme evolution and controlling scope
@@ -137,3 +139,22 @@ The final cached SQL-only production canary failed on YTD Product and rolled bac
 ## Sales server closure and owner PWA confirmation — 2 December 2026
 
 PR #564 merged at `4bd4789c02ced23689d6e4fe1ba676dd7a7db3d5`. Final authenticated acceptance 21/21 shapes, 63/63 requests, zero RPC errors and zero Territory residuals; owner subsequently confirmed PWA works. Sales server phase closed, Summary design previously accepted; Products next, followed by History, Territory, Exceptions and Data Health. See [current controlling client handover](SALES_CLIENT_REFINEMENT_HANDOVER_20261202.md) for evidence, scope, outstanding migration provenance and release gates. This supersedes earlier pending Sales server statements, not wider R8 acceptance. No database change or Electron release.
+
+## Closure register (11 December 2026): separately governed, not part of the closed client
+
+These are tracked outside the R8 client and none of them blocks it:
+- **Sales source certification:** uncertified zero-Sales dates, historical SKU and godown identity exceptions and incomplete historical Sales certification. They keep the twelve Sales comparison assessments source-unavailable (see `MANAGEMENT_ALERTS_R8_EVIDENCE_METADATA_ACCEPTANCE.md`).
+- **Finished Goods stock evidence:** the upstream sparse-stock convention behind the zero-stock assessment.
+- **Sales projection refresh:** timing of the post-source refresh behind the projection reconciliation.
+- **Historical Finance deterioration and packing-material continuity:** provenance follow-ups in their own lane.
+- **Electron:** the consolidated installer (stable v6.6.1) and its upgrade path are not part of this closure.
+- **Future enhancements:** any new alert rules, further analytics or presentation changes need a new, separately approved scope.
+
+
+## Post-R8 transition — Supply Batch Plan WIP chronology (11 December 2026)
+
+EI R8 is closed and owner-accepted in production PWA; docs closure PR #598 merged at `6f0a4e94c7fad207bf1e028036ff8f6e28fcd384`. Local housekeeping reported complete: obsolete drafts and previews removed, local main synchronized at that checkpoint; seven protected historical migration files have a mixed-line-ending Git discrepancy only and must not be normalized. No operational change in this documentation checkpoint.
+
+**Next active assignment:** resume the owner-deferred Supply Batch Plan WIP chronology correction, server first, then client parity. The controlling historical audit is [PRODUCTION_ALERTS_SERVER_AUDIT_20261208.md](PRODUCTION_ALERTS_SERVER_AUDIT_20261208.md), especially its November operational correction and deferred chronology section. Header 33 (November) was retrospectively applied with 81 mapped BMRs; its recorded 25 client WIP warnings were chronology-blind. Header 34 (December) was draft at that audit, and later planning state may have changed; re-read both live rather than reuse historical counts as current. Do not reapply November or alter December approval state as part of the defect correction.
+
+Owner principle: commencement after mapping must not by itself block plan application. Verify the current status view, all mapping writers, application guard, identity joins, earliest authoritative commencement evidence, date precision and IST mapping date. Use one canonical server classification consumed by the apply guard and client; strictly later commencement is not a chronology conflict, earlier commencement is a conflict, same-day or missing/ambiguous evidence requires explicit review rather than invented timestamps. Retain existing active-BMR, mapping completeness, size, overlap, remapping, applied-edit, administrative correction and permission safeguards. The audit records `is_wip`, obsolete `mismatch_text` versus `size_mismatch_label`, batch-number-only join and inconsistent timestamp stamping as leads requiring current verification. No implementation or live activation has yet been authorized by this checkpoint. Prepare a bounded server candidate and rollback, test and review before production approval; then client parity, regression, owner PWA acceptance and repository closure. Do not reopen EI R8 or change unrelated Costing, PEC, ETL, inventory recovery, operational records or historical migrations. Keep remaining Sales/FG evidence, Finance/PM provenance and Electron follow-ups separately governed.
