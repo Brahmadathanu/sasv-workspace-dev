@@ -3,6 +3,8 @@ name: WP10 G2 offline verification
 on:
   pull_request:
     paths:
+      - 'docs/executive-intelligence-r2/candidates/management-alerts-r8/**'
+      - 'docs/executive-intelligence-r2/MANAGEMENT_ALERTS_R8_GATE_B.md'
       - '.github/workflows/wp10-g2-offline-verification.yml'
       - 'public/shared/js/products.js'
       - 'public/shared/js/costing-suite-readiness.js'
