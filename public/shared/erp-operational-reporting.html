@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>SASV ERP Operational Reporting</title><link rel="stylesheet" href="../shared/css/style.css"/>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#253448;font:14px/1.55 Arial,Helvetica,sans-serif}
+main{max-width:1180px;margin:auto;padding:20px 18px 48px}
+header{border-bottom:1px solid #dbe3ea;padding:16px 0 20px}
+h1{font-size:25px;color:#1b3b5b;margin:0 0 8px}h2{font-size:19px;color:#244461;margin:0 0 10px}h3{font-size:15px;margin:22px 0 9px}
+p{margin:0 0 12px;color:#53677d}nav{display:flex;gap:7px;flex-wrap:wrap;margin:18px 0}
+nav button{border:1px solid #cbd6e1;background:#fff;border-radius:6px;padding:9px 12px;color:#294860;cursor:pointer}
+nav button[aria-selected=true]{background:#24496d;color:#fff}
+section{border:1px solid #dbe3ea;background:#fff;border-radius:9px;padding:20px}
+aside{padding:11px 14px;background:#eef5fa;border-left:3px solid #477b9d;margin:15px 0;font-size:13px}
+.tablewrap{overflow:auto;max-height:480px;border:1px solid #e2e8f0;border-radius:6px}table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:9px 11px;text-align:left;border-bottom:1px solid #edf1f5}
+th{background:#f6f8fa;color:#365069;position:sticky;top:0}
+#status{margin:13px 0;font-weight:600}
+@media print{nav{display:none}section{border:0}.tablewrap{max-height:none;overflow:visible}}
+</style></head><body><main>
+<header><h1>ERP Operational Reporting</h1>
+<p>Restricted SASV PWA reporting reference for ERP implementation. No financial data, Customer KYC, individual LIMS results, BOM ingredients or operational approvals.</p></header>
+<div id="status" role="status">Verifying account access…</div>
+<nav id="tabs" aria-label="Reporting topics" hidden></nav><section id="panel" aria-live="polite" hidden></section>
+</main><script type="module" src="./js/erp-operational-reporting.js"></script></body></html>

@@ -1,0 +1,20 @@
+{
+  "deployment": false,
+  "events": [
+    {
+      "version": "20261211023631",
+      "name": "ei_r8_canonical_management_alerts",
+      "disposition": "APPLIED_THEN_REVERSED",
+      "artifact": "replace_management_alerts.sql",
+      "sha256": "6115a5c499af0e1781e8782ba38e5aa4db34c3f45e96f3bec2a8b5e9337fb812"
+    },
+    {
+      "version": "20261211023824",
+      "name": "ei_r8_canonical_management_alerts_rollback",
+      "disposition": "APPLIED_RESTORATION",
+      "artifact": "restore_management_alerts.sql",
+      "sha256": "5ae93796732df0e748cb99a0048da8cf5182eca4c9591c346bcdde1bd66f0321"
+    }
+  ],
+  "registry_source": "MANAGEMENT_ALERTS_R8_PRODUCTION_RECEIPT_20261211.md"
+}

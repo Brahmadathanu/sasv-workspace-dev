@@ -1,3 +1,4 @@
+import { isExternalReviewer, readExternalStock } from "./external-reviewer-stock-read.js";
 // js/bottled-stock.js
 import { supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
@@ -37,7 +38,8 @@ function todayStamp() {
 
 /** Fetch all data once */
 async function fetchData() {
-  const { data, error } = await supabase.from("bottled_stock_on_hand").select(`
+  const external = await isExternalReviewer();
+  const { data, error } = external ? { data: await readExternalStock("BOTTLED"), error:null } : await supabase.from("bottled_stock_on_hand").select(`
       batch_number,
       pack_size,
       uom,
@@ -359,7 +361,8 @@ async function exportPdf() {
 }
 
 /** Initialize everything */
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
+  if (await isExternalReviewer()) { downloadCsv.hidden=true; downloadPdf.hidden=true; downloadCsv.style.display="none"; downloadPdf.style.display="none"; }
   if (homeBtn) homeBtn.onclick = () => Platform.goHome();
 
   const backBtn = document.getElementById("backBtn");
