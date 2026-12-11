@@ -119,6 +119,9 @@ test('installed Management Alerts publication and retrieval', async (context) =>
     `);
 
     sql(`
+      DO $role$ BEGIN
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF;
+      END; $role$;
       CREATE SCHEMA IF NOT EXISTS auth;
       CREATE TABLE auth.users(id uuid PRIMARY KEY);
       INSERT INTO auth.users VALUES ('${owner}'),('${reader}');
