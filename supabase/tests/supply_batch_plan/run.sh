@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
 test_dir=supabase/tests/supply_batch_plan
-migration=supabase/migrations/20261211152000_supply_batch_plan_wip_chronology.sql
+migration=supabase/migrations/20261211155701_supply_batch_plan_wip_chronology.sql
 rollback=supabase/rollback-evidence/supply-batch-plan/rollback.sql
 scratch_dir=$(mktemp -d)
 trap 'rm -rf "$scratch_dir"' EXIT

@@ -2,7 +2,7 @@ name: Supply Batch Plan PostgreSQL acceptance
 on:
   pull_request:
     paths:
-      - 'supabase/migrations/20261211152000_supply_batch_plan_wip_chronology.sql'
+      - 'supabase/migrations/20261211155701_supply_batch_plan_wip_chronology.sql'
       - 'supabase/rollback-evidence/supply-batch-plan/**'
       - 'supabase/tests/supply_batch_plan/**'
       - 'docs/supply-batch-plan/**'
