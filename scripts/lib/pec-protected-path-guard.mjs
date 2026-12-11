@@ -392,6 +392,10 @@ export const REVIEWED_EXTERNAL_REPORTING_SQL = Object.freeze({
 
 // Owner-approved Management Alerts recovery and verified reporting activation.
 export const REVIEWED_EI_R8_ALERTS_RECOVERY_SQL = Object.freeze({
+  "supabase/migrations/20261211125141_ei_r8_management_alerts_evidence_metadata.sql": Object.freeze({
+    sha256: "c9a86ab2a8ddfabfef11f7a543f2da3940ccb2484967d8121c1d21dc113c7791",
+    heads: Object.freeze(["codex/ei-r8-evidence-metadata"]),
+  }),
   "supabase/migrations/20261211034319_ei_r8_management_alerts_performance_recovery.sql": Object.freeze({
     sha256: "683e3902f321bdd488e51aa2738ae2e13dae14f7b73d4d5d31659f7ac66b9422",
     heads: Object.freeze(["codex/ei-r8-canonical-management-alerts"]),

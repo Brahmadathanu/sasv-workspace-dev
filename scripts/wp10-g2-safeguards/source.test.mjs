@@ -226,3 +226,14 @@ test("Final retirement permits only exact client blobs and original route deleti
     assert.equal(eiRetirementDeletionApproved(f, "other", blob, false, false), false);
   }
 });
+
+test("R8 Alerts closure permits only the exact registered migration on its approved branch", () => {
+  const migration = "supabase/migrations/20261211125141_ei_r8_management_alerts_evidence_metadata.sql";
+  const branch = "codex/ei-r8-evidence-metadata";
+  const blob = "188ac2f5d4b4b5e49533991905bc4813a9b48a43";
+  assert.equal(eiServerApproved(migration, branch, blob, blob), true);
+  assert.equal(eiServerApproved(migration, "main", blob, blob), false);
+  assert.equal(eiServerApproved(migration + ".copy", branch, blob, blob), false);
+  assert.equal(eiServerApproved(migration, branch, "drift", "drift"), false);
+  assert.equal(eiServerApproved(migration, branch, blob, "drift"), false);
+});

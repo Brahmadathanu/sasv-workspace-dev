@@ -1,5 +1,7 @@
 # Management Alerts R8 production recovery closure
 
+**Current deployed contract.** Use the [R8 deployed Claude handover](MANAGEMENT_ALERTS_R8_DEPLOYED_CLAUDE_HANDOVER.md) and [evidence and metadata production closure receipt](MANAGEMENT_ALERTS_R8_EVIDENCE_METADATA_PRODUCTION_RECEIPT_20261211.md). The recovery cutover, catalogue and original dispatcher acceptance are recorded below.
+
 ## Verified production cutover
 
 | Registered migration | SHA-256 of registered SQL |

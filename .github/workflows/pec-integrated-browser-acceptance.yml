@@ -2,6 +2,8 @@ name: PEC Integrated Browser Acceptance
 on:
   pull_request:
     paths:
+      - 'supabase/migrations/20261211125141_ei_r8_management_alerts_evidence_metadata.sql'
+      - 'docs/executive-intelligence-r2/candidates/management-alerts-r8/**'
       - "public/shared/**"
       - "scripts/pec-*.mjs"
       - "scripts/lib/pec-*.mjs"
@@ -62,6 +64,7 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/pecdeps/node_modules
           PEC_JSPDF_ROOT: ${{ runner.temp }}/pecdeps/node_modules
+          PEC_PDF_ARTIFACT_DIR: ${{ runner.temp }}/pec-pdf-artifacts
         run: |
           set -eu
           node --test scripts/pec-vwl-offset-export-integrity.test.mjs

@@ -246,8 +246,13 @@ const EI_ALERTS_RECOVERY_SERVER_BLOBS = Object.freeze({
   "supabase/migrations/20261211034319_ei_r8_management_alerts_performance_recovery.sql": "e86e785ded440ed3a02192e0669d0c2c0bc1031a",
   "supabase/migrations/20261211034757_ei_r8_management_alerts_reporting_dispatcher.sql": "0b4e6ad70b2596a9654187344ee7f54699f1645e"
 });
+// Owner-approved R8 Management Alerts closure as registered in production.
+const EI_ALERTS_CLOSURE_BRANCH = "codex/ei-r8-evidence-metadata";
+const EI_ALERTS_CLOSURE_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261211125141_ei_r8_management_alerts_evidence_metadata.sql": "188ac2f5d4b4b5e49533991905bc4813a9b48a43"
+});
 export function eiServerApproved(path,branch,committedBlob,workingBlob) {
- const pins = branch === EI_ALERTS_RECOVERY_BRANCH ? EI_ALERTS_RECOVERY_SERVER_BLOBS : branch === EI_PRODUCTION_SCOPE_BRANCH ? EI_PRODUCTION_SCOPE_BLOBS : branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
+ const pins = branch === EI_ALERTS_CLOSURE_BRANCH ? EI_ALERTS_CLOSURE_SERVER_BLOBS : branch === EI_ALERTS_RECOVERY_BRANCH ? EI_ALERTS_RECOVERY_SERVER_BLOBS : branch === EI_PRODUCTION_SCOPE_BRANCH ? EI_PRODUCTION_SCOPE_BLOBS : branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
    : branch === EI_DEBTOR_KYC_BRANCH ? EI_DEBTOR_KYC_SERVER_BLOBS
    : branch === EI_STATE_SORTING_BRANCH ? EI_STATE_SORTING_SERVER_BLOBS
    : [EI_BRANCH,"fix/executive-intelligence-r1-server",EI_R8_BRANCH].includes(branch) ? EI_SERVER_BLOBS : null;

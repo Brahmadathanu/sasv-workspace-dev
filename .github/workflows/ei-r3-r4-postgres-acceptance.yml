@@ -2,6 +2,7 @@ name: EI R3 R4 PostgreSQL acceptance
 on:
   pull_request:
     paths:
+      - 'supabase/migrations/20261211125141_ei_r8_management_alerts_evidence_metadata.sql'
       - 'supabase/migrations/20261211034319_ei_r8_management_alerts_performance_recovery.sql'
       - 'supabase/migrations/20261211034757_ei_r8_management_alerts_reporting_dispatcher.sql'
       - 'docs/executive-intelligence-r2/candidates/management-alerts-r8/**'
@@ -33,7 +34,7 @@ permissions:
   contents: read
 jobs:
   management-alerts-private-schema:
-    if: github.event_name == 'pull_request' && github.head_ref == 'codex/ei-r8-canonical-management-alerts'
+    if: github.event_name == 'pull_request' && (github.head_ref == 'codex/ei-r8-canonical-management-alerts' || github.head_ref == 'codex/ei-r8-evidence-metadata')
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:

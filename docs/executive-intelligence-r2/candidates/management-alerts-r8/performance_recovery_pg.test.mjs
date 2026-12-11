@@ -290,6 +290,184 @@ test('installed Management Alerts publication and retrieval', async (context) =>
     assert.equal(sql("SELECT count(*) FROM app_private.ei_alerts_status WHERE actor='00000000-0000-0000-0000-000000000102';"),'0');
     assert.equal(runDispatch().attempts.length,0);
     assert.notEqual(pg.psql(db,role(owner,['alerts','finance'])+' SELECT app_private.ei_alerts_dispatch(6);').status,0);
+    await context.test('evidence and metadata closure on installed recovery and dispatcher', async () => {
+      const signedBefore = sql(object);
+      const computeBefore = sql("SELECT md5(pg_get_functiondef('app_private.ei_alerts_compute(text)'::regprocedure));");
+      const candidate = read('20261211122646_ei_r8_management_alerts_evidence_metadata.sql');
+      const agedKey = 'finance.significant_aged_debtors';
+      const mtdKey = 'sales.overall_decline.mtd';
+      const fytdKey = 'sales.overall_decline.fytd';
+      const projectionKey = 'sales.projection_reconciliation';
+      const item = (rows,key) => rows.find((row)=>row.key===key);
+      const configured = (settings) => Object.entries(settings).map(([key,value])=>
+        ` SET test.${key}='${value}';`).join('');
+      const computeSales = (settings={}) => JSON.parse(sql(role(owner,capabilities)+configured(settings)+
+        " SELECT app_private.ei_alerts_compute('SALES')->'rows';"));
+      const refresh = (area) => sql(setCaps(capabilities)+
+        ` SELECT app_private.ei_alerts_refresh('${owner}','${area}',clock_timestamp(),clock_timestamp()+interval '20 minutes');`);
+      sql('BEGIN;\n'+candidate+'\nCOMMIT;');
+      assert.equal(sql(object).slice(33),signedBefore.slice(33));
+      assert.notEqual(pg.psql(db,'BEGIN;\n'+candidate+'\nCOMMIT;').status,0);
+
+      const before = call().rows;
+      const missingMtd = item(before,mtdKey);
+      assert.equal(before.length,33);
+      assert.equal(missingMtd.assessment_refresh.state,'MISSING');
+      assert.equal(missingMtd.scope.period,'MTD');
+      assert.equal(missingMtd.scope.entity_scope,'OVERALL');
+      assert.equal(missingMtd.presentation_mode,'OVERALL_FINANCIAL_COMPARISON');
+      assert.equal(item(before,fytdKey).scope.period,'FYTD');
+      assert.equal(item(before,'sales.product_growth.fytd').condition,'OPPORTUNITY');
+      assert.equal(item(before,agedKey).assessment_refresh.state,'MISSING');
+      assert.deepEqual(item(before,'fg.zero_demand_stock').scope.godown_codes,['HO_IK','KKD','HO_OK']);
+      assert.ok(before.every((row)=>row.summary && row.scope.assessment_basis && row.unit.singular));
+      assert.equal(sql(role(owner,['alerts','finance'])+" SELECT count(*) FROM app_private.ei_alerts_static_metadata();"),'4');
+      assert.equal(sql(role(owner,['finance'])+" SELECT count(*) FROM app_private.ei_alerts_static_metadata();"),'0');
+
+      sql(read('evidence_metadata_fixture.sql'));
+      const first = performance.now();
+      const evidence = computeSales();
+      context.diagnostic(`closure full FYTD computation including SQL client ${(performance.now()-first).toFixed(2)} ms`);
+      const mtd = item(evidence,mtdKey);
+      const fytd = item(evidence,fytdKey);
+      const liveSettingStart = performance.now();
+      const withLiveJitSetting = JSON.parse(sql(role(owner,capabilities)+`SET jit=off;
+        SELECT item->'comparison' FROM jsonb_array_elements(app_private.ei_alerts_compute('SALES')->'rows') item
+        WHERE item->>'key'='${fytdKey}';`));
+      context.diagnostic(`closure full FYTD with live JIT setting including SQL client ${(performance.now()-liveSettingStart).toFixed(2)} ms`);
+      assert.deepEqual(withLiveJitSetting,fytd.comparison);
+      assert.deepEqual([mtd.findings,mtd.denominator,mtd.comparison.current_value,mtd.comparison.previous_value],
+        [1,1,210000,340000]);
+      assert.deepEqual([fytd.findings,fytd.denominator,fytd.comparison.current_value,fytd.comparison.previous_value],
+        [1,1,228300,376600]);
+      assert.deepEqual([fytd.scope.period_start,fytd.scope.comparison_start],['2026-04-01','2025-04-01']);
+      assert.equal(item(evidence,'sales.regional_decline.mtd').affected_entities[0].entity_name,'Central');
+      assert.equal(item(evidence,'sales.selling_godown_decline.mtd').affected_entities[0].entity_name,'Inside Kerala');
+      const groups = item(evidence,'sales.product_group_decline.mtd').affected_entities;
+      assert.deepEqual(groups.map((entity)=>entity.entity_name),['Food / Pantry / Classic','Beverages / Drinks / Classic']);
+      assert.deepEqual(groups[1].classification_path,['Beverages','Drinks','Classic']);
+      assert.equal(item(evidence,'sales.product_decline.mtd').affected_entities[0].entity_name,
+        sql('SELECT item FROM public.products WHERE id=901;'));
+      assert.ok(evidence.every((row)=>(row.affected_entities?.length ?? 0)<=5));
+      assert.equal(item(evidence,'sales.comparison_input_gaps').metrics.approved_scope_exclusion_rows,2);
+      assert.equal(item(evidence,projectionKey).evidence_detail.reason_codes[0],'AWAITING_POST_SOURCE_PROJECTION_REFRESH');
+      assert.ok(item(evidence,projectionKey).evidence_detail.expected_next_refresh_at);
+      assert.equal(item(computeSales({projection_refreshed:'yes'}),projectionKey).state,'CLEAR');
+      assert.equal(computeSales({sales_missing:'yes'}).length,17);
+      sql("UPDATE public.tally_sales_vreg_snapshot SET tally_item_name='Unresolved' WHERE id=1001;");
+      const historicalMappingGap = item(computeSales(),fytdKey);
+      assert.equal(historicalMappingGap.state,'UNAVAILABLE');
+      assert.equal(historicalMappingGap.evidence_detail.closed_months.unresolved_in_scope_rows,1);
+      sql("UPDATE public.tally_sales_vreg_snapshot SET tally_item_name='A' WHERE id=1001;");
+      for (const [setting,reason] of Object.entries({
+        sales_load_pending:'LATEST_REQUIRED_LOAD_NOT_COMPLETED',
+        omit_health_date:'FULL_PERIOD_COMPARISON_INPUT_UNAVAILABLE',
+        no_amount:'MISSING_BILLED_AMOUNT',
+        unresolved_identity:'UNRESOLVED_IN_SCOPE_IDENTITY',
+        duplicate_projection:'INCONSISTENT_PROJECTION_IDENTITY',
+      })) {
+        const row = item(computeSales({[setting]:'yes'}),mtdKey);
+        assert.equal(row.state,'UNAVAILABLE',setting);
+        assert.ok(row.evidence_detail.reason_codes.includes(reason),JSON.stringify(row));
+      }
+
+      // A historically observed Sunday is part of FYTD. A completed load
+      // with no observations lacks the required evidence.
+      sql("DELETE FROM public.tally_sales_vreg_snapshot WHERE voucher_date='2026-04-05';");
+      const historicalGap = computeSales();
+      assert.equal(item(historicalGap,mtdKey).state,'REVIEW');
+      const blockedFytd = item(historicalGap,fytdKey);
+      assert.equal(blockedFytd.state,'UNAVAILABLE');
+      assert.ok(blockedFytd.evidence_detail.reason_codes.includes('CLOSED_MONTH_CERTIFICATION_UNAVAILABLE'));
+      assert.ok(blockedFytd.evidence_detail.reason_codes.includes('UNCERTIFIED_ZERO_ACTIVITY'));
+      assert.ok(blockedFytd.evidence_detail.closed_months.affected_dates.includes('2026-04-05'));
+      sql("DELETE FROM public.tally_sales_vreg_snapshot WHERE voucher_date='2026-10-01';");
+      const unobserved = item(computeSales(),mtdKey);
+      assert.equal(unobserved.state,'UNAVAILABLE');
+      assert.ok(unobserved.evidence_detail.reason_codes.includes('UNCERTIFIED_ZERO_ACTIVITY'));
+      const missingRaw = item(computeSales({sales_load_pending:'yes'}),mtdKey);
+      assert.ok(missingRaw.evidence_detail.reason_codes.includes('MISSING_RAW_OBSERVATIONS'));
+      sql("INSERT INTO public.tally_sales_vreg_snapshot VALUES (11,'2026-10-01','A'),(12,'2026-10-01','B'),(13,'2026-10-01','C'),(14,'2026-10-01','Other Factory');");
+
+      const closurePublications = areas.map((area) => {
+        const started = performance.now();
+        assert.equal(refresh(area),'SUCCEEDED',area);
+        return [area,Math.round((performance.now()-started)*100)/100];
+      });
+      context.diagnostic(`closure publication durations including SQL client ${JSON.stringify(closurePublications)}`);
+      const current = call();
+      assert.equal(current.rows.length,33);
+      assert.equal(current.rows.filter((row)=>row.kind==='BUSINESS').length,20);
+      assert.equal(current.rows.filter((row)=>row.kind==='DATA_INTEGRITY').length,13);
+      assert.deepEqual(item(current.rows,agedKey).affected_entities[0],
+        {debtor_id:9,exposure:50000,bill_count:2,entity_type:'DEBTOR',entity_name:'Fixture debtor'});
+      assert.equal(item(current.rows,'finance.debtor_kyc_incomplete').deep_link,null);
+      const kycCaps = `SET test.capabilities='${capabilities.map((x)=>'role:ei-lens-'+x).join(',')},role:ei-debtor-kyc';`;
+      const callKyc = () => JSON.parse(sql(role(owner,capabilities)+kycCaps+body));
+      assert.ok(callKyc().rows.every((row)=>row.assessment_refresh.state==='MISSING'));
+      assert.equal(sql(kycCaps+` SELECT app_private.ei_alerts_refresh('${owner}','FINANCE',
+        clock_timestamp(),clock_timestamp()+interval '20 minutes');`),'SUCCEEDED');
+      assert.equal(item(callKyc().rows,agedKey).affected_entities[0].entity_name,'Fixture debtor');
+      assert.equal(item(callKyc().rows,'finance.debtor_kyc_incomplete').deep_link.panel,'debtor-kyc');
+      assert.equal(item(call().rows,agedKey).affected_entities,undefined);
+      assert.equal(refresh('FINANCE'),'SUCCEEDED');
+      const fx = item(current.rows,'fg.zero_demand_stock');
+      assert.equal(fx.scope.entity_scope,'SKU_GODOWN');
+      assert.equal(fx.findings,1);
+      assert.equal(fx.metrics.godowns.length,3);
+      const refreshDuringRead = pg.psqlAsync(db,setCaps(capabilities)+`BEGIN;
+        DELETE FROM public.v_sku_stock_current WHERE qty_units=0;
+        SELECT app_private.ei_alerts_refresh('${owner}','FINISHED_GOODS',
+          clock_timestamp(),clock_timestamp()+interval '20 minutes');
+        SELECT pg_sleep(2); COMMIT;`);
+      let refreshing = false;
+      for (let i=0;i<30 && !refreshing;i++) {
+        refreshing = sql("SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND granted);")==='t';
+        if (!refreshing) await new Promise((resolve)=>setTimeout(resolve,25));
+      }
+      assert.ok(refreshing);
+      const duringRefresh = await Promise.all(Array.from({length:6},()=>pg.psqlAsync(db,role(owner,capabilities)+`
+        SET statement_timeout='500ms';
+        WITH delivered AS MATERIALIZED (SELECT public.ei_management_alerts() AS payload)
+        SELECT (payload->>'expected_checks')||':'||(r->>'state') FROM delivered
+        CROSS JOIN LATERAL jsonb_array_elements(payload->'rows') r WHERE r->>'key'='fg.zero_demand_stock';`)));
+      assert.ok(duringRefresh.every(({status,out})=>status===0 && out==='33:REVIEW'),JSON.stringify(duringRefresh));
+      const publisher = await refreshDuringRead;
+      assert.equal(publisher.status,0,publisher.err);
+      assert.equal(publisher.out,'SUCCEEDED');
+      const partialStock = item(call().rows,'fg.zero_demand_stock');
+      assert.equal(partialStock.state,'UNAVAILABLE');
+      assert.deepEqual(partialStock.evidence_detail.reason_codes,['PARTIAL_MATCHED_STOCK_EVIDENCE']);
+      assert.ok(item(call().rows,'fg.low_demand_cover').denominator>0);
+      assert.equal(call(owner,['alerts','finance']).rows.length,4);
+      assert.ok(JSON.parse(sql(role(owner,capabilities)+" SET test.external='yes';"+body)).rows
+        .every((row)=>row.affected_entities===undefined && row.deep_link===undefined));
+      const closureTiming = sample();
+      context.diagnostic(`closure cached full ${JSON.stringify(closureTiming)}`);
+      assert.ok(closureTiming.every(({ms,bytes})=>ms<500 && bytes<65536));
+
+      // An installed dispatcher consumes the same publication definition and isolates failed refreshes.
+      sql(`UPDATE app_private.ei_alerts_status SET valid_until=now(),last_slot=now()-interval '2 minutes'
+        WHERE actor='${owner}' AND area='FINANCE';`);
+      assert.equal(runDispatch().attempts[0].status,'SUCCEEDED');
+      assert.match(pg.psql(db,'SELECT app_private.ei_alerts_dispatch(7);').err,/Dispatcher limit must be 1 to 6/);
+      sql("UPDATE app_private.ei_alerts_status SET valid_until=now() WHERE area='SALES';");
+      const expired = item(call().rows,mtdKey);
+      assert.equal(expired.scope.period,'MTD');
+      assert.equal(expired.assessment_refresh.state,'STALE');
+      for (const key of ['comparison','affected_entities','metrics','denominator','deep_link','evidence_detail'])
+        assert.equal(expired[key],undefined,key);
+      sql("UPDATE app_private.ei_alerts_status SET last_status='FAILED' WHERE area='SALES';");
+      assert.equal(item(call().rows,fytdKey).assessment_refresh.state,'REFRESH_FAILED');
+      assert.equal(item(call().rows,fytdKey).scope.period,'FYTD');
+
+      sql('BEGIN;\n'+read('evidence_metadata_rollback.sql')+'\nCOMMIT;');
+      assert.equal(sql(object),signedBefore);
+      assert.equal(sql("SELECT md5(pg_get_functiondef('app_private.ei_alerts_compute(text)'::regprocedure));"),computeBefore);
+      assert.equal(sql("SELECT to_regprocedure('app_private.ei_alerts_static_metadata()') IS NULL;"),'t');
+      assert.equal(item(call().rows,mtdKey).scope,undefined);
+    });
+
     sql('BEGIN;\n'+read('performance_recovery_dispatcher_rollback.sql')+'\nCOMMIT;');
     assert.equal(sql("SELECT to_regprocedure('app_private.ei_alerts_dispatch(integer)') IS NULL;"),'t');
     const replay = pg.psql(db,migration);
