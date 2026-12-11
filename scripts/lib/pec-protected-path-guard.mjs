@@ -247,6 +247,8 @@ export const REVIEWED_SASV_STOCK_POSTING_PINS = Object.freeze({
   "supabase/migrations/20261211095115_inv_journal_outward_evidenced_reconciliation.sql": Object.freeze({ sha256: "20e53737926a03266c22544e77d363f1189770c411edbbb44a84b3ba56c6fa9b", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
   "supabase/migrations/20261211120000_inv_cinnamon_leaf_oil_default_uom_kg.sql": Object.freeze({ sha256: "dc94f1bf60961ffb3b583aed0022e5f62b858d31e57271cce78e157d67b5a07d", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
   "supabase/migrations/20261211150000_inv_red_white_cap_shell_identity_separation.sql": Object.freeze({ sha256: "f5035aa86851fd20dd49b49670ac2c30c5197832c090e9e9a2303c92efb16bbd", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211160000_inv_spray_processing_receipt_classification.sql": Object.freeze({ sha256: "726d4d02a27b0e9bb2032e51ca1e9718c9baace76d8f8bca85263e96857c04a7", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211170000_inv_tracked_receipt_invoice_exact_groups.sql": Object.freeze({ sha256: "a91fce59a4662a32cd25662155834a66a57d8326a6f5337a1aa39f5594ba1b43", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
 });
 
 export const REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS = Object.freeze({

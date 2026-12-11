@@ -1,5 +1,3 @@
--- PREPARED, TESTED, NOT APPLIED. Dry-run in production (self-aborting) classified 6 release and 6 output legs with signs 0/0/0 and unchanged quantities.
--- Needs explicit go-ahead because it replaces the classifier, the day-ingest function and the reclassify function. Not in supabase/migrations.
 -- Spray-drying processing receipts: classify the release and output legs of a Wastage voucher as processing, not wastage.
 -- A Wastage voucher whose OUT line is booked from the external processor godown 'Haridev, Moovattupuzha' releases custody stock (class
 -- processing_release); the IN line of the same voucher and item is the weighed processed output (processing_output). The difference is the
