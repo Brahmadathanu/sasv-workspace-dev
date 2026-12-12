@@ -2,6 +2,11 @@
 
 Branch `feat/debtor-kyc-workbench`. Server contract: accepted live baseline (PR #604); no server redesign, no production writes.
 
+## Delivery references
+- Draft PR: https://github.com/Brahmadathanu/sasv-workspace-dev/pull/609 (branch `feat/debtor-kyc-workbench`, code head before this doc commit `5de5ba6c`; git log lists every commit).
+- **PWA acceptance URL (Netlify deploy preview):** https://deploy-preview-609--sasv-utilities-hub.netlify.app/shared/debtor-kyc.html — all workbench assets and the unchanged `sw.js` serve 200; sign-in required, and the tile/permission appear only after the owner SQL actions below.
+- Electron release: not started; waits for owner PWA acceptance.
+
 ## What shipped
 - **One shared client** (`debtor-kyc-workbench.js` + `debtor-kyc-model.js` + `debtor-kyc-access.js`) mounted by two entry points: the standalone page `public/shared/debtor-kyc.html` (Electron and PWA, module key `module:debtor-kyc`) and the Executive Intelligence dialog (full viewport). No second data path.
 - Master-detail register on the canonical 16-argument `ei_debtor_register_page`: server counts and pagination, sort by name / completeness / updated (balance sort only with the Finance grant), quick filters, advanced drawer, Unassigned / Not filled selectors with Any/All, geography filters that work for drafts. Search, filters, sort and position persist across profile navigation.
