@@ -184,16 +184,20 @@ export const EI_R8_FINAL_CLIENT_BLOBS = Object.freeze({
 // Standalone Debtor KYC Workbench (owner-approved 12 Dec 2026): exact client blobs and the two reviewed migrations, this branch only.
 export const EI_KYC_WORKBENCH_BRANCH = "feat/debtor-kyc-workbench";
 export const EI_KYC_WORKBENCH_CLIENT_BLOBS = Object.freeze({
-  "public/shared/css/sasv-debtor-kyc-workbench.css": "8c348c3e912abbacb06bffae62cbd555093a591d",
-  "public/shared/debtor-kyc.html": "d9fe20a7dfd72fd8240c826af01e4c93b980897d",
-  "public/shared/executive-mis-dashboard.html": "cd0f4216563735cbb1c3b522dae9859c4e641408",
-  "public/shared/js/debtor-kyc-access.js": "e864ce018a9fbd699373b4306735accaa1012c77",
+  "public/shared/css/sasv-debtor-kyc-workbench.css": "0f675cbd97624128fd5280648201dbc925d5e0a9",
+  "public/shared/debtor-kyc.html": "07e3985b3081342eb2c050b899b9ae5cb7eac5d3",
+  "public/shared/executive-mis-dashboard.html": "bbb88d062b785db6be9f47fea63c253ee853f546",
+  "public/shared/js/debtor-kyc-access.js": "9bb2dbc9bcfa7bb6f6a74a0bb8cdb68182b0cea6",
+  "public/shared/js/debtor-kyc-audit.js": "cca00d956f39432a2cd8be9b7e3cef29faa0e1e6",
+  "public/shared/js/debtor-kyc-commercial.js": "40963bd238ceae92f7f1d9834306441651ee3585",
+  "public/shared/js/debtor-kyc-masters.js": "1f8cc40db1d086cf495876d8b00ec5925c9a7dbf",
   "public/shared/js/debtor-kyc-model.js": "4695e5ba4a8684bc3816a98b4bf38aeab65b4db8",
-  "public/shared/js/debtor-kyc-workbench.js": "32acf92ce95063de5d5c1dcb0173d8f03fccf634",
-  "public/shared/js/debtor-kyc.js": "d12de0f06cf075eb85bc40d966bfd838c06543ce",
+  "public/shared/js/debtor-kyc-ui.js": "5d000414f8b836cbd7be0d025f410b5942a6035d",
+  "public/shared/js/debtor-kyc-workbench.js": "3aa8b034e00f21af560f30b1a73b10a8f06e58cb",
+  "public/shared/js/debtor-kyc.js": "b51dc62287f058b123803f113306d685004a25cc",
   "public/shared/js/ei-debtor-contract.js": "b1f392d2212e0ee34ad15d08c06e9601a3acda64",
-  "public/shared/js/ei-debtor-workspace.js": "0be1938741ff5db07ef135aacf4f6e681fa308e5",
-  "public/shared/js/executive-mis-dashboard.js": "9147a8df3d5b0b42b692900c40cce58d17a57ec0"
+  "public/shared/js/ei-debtor-workspace.js": "d451450a4fa1bbe59f67f427edd389b6a7d47a12",
+  "public/shared/js/executive-mis-dashboard.js": "1b6845489ffb1f0cb4a8904210d70dc8a35b1fa4"
 });
 export const EI_KYC_WORKBENCH_SERVER_BLOBS = Object.freeze({
   "supabase/migrations/20261212150000_debtor_kyc_live_contract_snapshot.sql": "3c1ff6be0a40c3cdea03456687b16b50c68fb425",

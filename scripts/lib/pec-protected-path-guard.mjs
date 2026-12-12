@@ -420,6 +420,12 @@ export const REVIEWED_EXTERNAL_REPORTING_SQL = Object.freeze({
   }),
 });
 
+// Standalone Debtor KYC Workbench (owner-approved 12 Dec 2026): exact reviewed contract snapshot and module registration, this branch only.
+export const REVIEWED_EI_KYC_WORKBENCH_SQL = Object.freeze({
+  "supabase/migrations/20261212150000_debtor_kyc_live_contract_snapshot.sql": Object.freeze({ sha256: "7f90e54b2f8fc47100924146ec2663d3f0741872e95c2a733a0b541507a0688d", heads: Object.freeze(["feat/debtor-kyc-workbench"]) }),
+  "supabase/migrations/20261212151000_debtor_kyc_module_registration.sql": Object.freeze({ sha256: "cc7a1e922fb5558f74e0915f48d3fd0757f2aaf41437e7d135f89bb1a2175540", heads: Object.freeze(["feat/debtor-kyc-workbench"]) }),
+});
+
 // Owner-approved Management Alerts recovery and verified reporting activation.
 export const REVIEWED_EI_R8_ALERTS_RECOVERY_SQL = Object.freeze({
   "supabase/migrations/20261211125141_ei_r8_management_alerts_evidence_metadata.sql": Object.freeze({
@@ -440,7 +446,7 @@ const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path], REVIEWED_EI_KYC_WORKBENCH_SQL[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });
