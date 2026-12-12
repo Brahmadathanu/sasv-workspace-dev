@@ -556,3 +556,14 @@ test("scrolling and incremental loading still work on cards with icons; tapping 
   await page.waitForFunction((n) => document.querySelectorAll(".spe-result-card").length > n, n0, { timeout: 5000 });
   await page.context().close();
 });
+
+test("drawer field and placeholder text is the same size on narrow screens as on desktop", { skip }, async () => {
+  const sizes = {};
+  for (const w of [1400, 390, 360]) {
+    const { page } = await openExplorer(browser, base, { width: w, height: 800 });
+    await page.click("#filtersBtn");
+    sizes[w] = await page.evaluate(() => ["#dateRange", "#categoryFilter", "#subcategoryFilter"].map((s) => [getComputedStyle(document.querySelector(s)).fontSize, getComputedStyle(document.querySelector(s), "::placeholder").fontSize]).flat());
+    await page.context().close();
+  }
+  assert.deepEqual(sizes[390], sizes[1400]); assert.deepEqual(sizes[360], sizes[1400]);
+});

@@ -94,9 +94,11 @@ PR #610 squash-merged to main as `bf93798f` after all CI checks passed (presenta
 
 ## Filter drawer, Source Kind removal and mobile alias icon (2026-12-12)
 
-Client-only package; assets `?v=20261212-final2`; `public/sw.js`, RPCs and server contracts unchanged.
+Client-only package; assets `?v=20261212-final3`; `public/sw.js`, RPCs and server contracts unchanged.
 
 - **Drawer focus:** opening the drawer no longer focuses the first field (which expanded its dropdown on touch/narrow screens). Initial focus goes to the drawer heading (phone sheet) or the drawer container (desktop popover, whose heading is hidden). Dropdowns open only on user action; filter state is untouched; Escape/Done/close restore focus to the Filters button; Reset moves focus to Done.
 - **Source Kind (Tally) removed** from the drawer, state, listener, auto-category mapping, reset logic, active-filter count and dead CSS. Nothing was persisted. The canonical RPCs still receive `p_source_kind` as `"all"` (overview/stock/value summary) or `null` (purchase/consumption), so the population and valuation totals are unchanged. Classification is via Category / Subcategory / Group / Subgroup only.
 - **Mobile cards:** the EI information icon now sits beside the material name on all five tabs and opens the same body-mounted `speAliasOverlay`. The old secondary alias line and "+N more" disclosure and the Receiving Stock "Tally:" sub-line were removed (the source name is in the popover). The icon appears only when aliases or a differing source name exist; a 44px touch target is provided by an invisible extension of the 20px icon, so card height is unchanged; tapping it never activates the card.
 - **Evidence (synthetic only):** 47 Explorer browser/static tests pass (new: drawer focus at 1400/1024/768/390/360, Source Kind absence and unrestricted arguments on all five tabs, 390/360 card icon, popover viewport containment, no detail modal, scroll/pagination). These are simulation results, not authenticated production verification.
+
+**Follow-up (drawer typography):** on narrow screens the drawer fields and placeholders were 16px (an iOS no-zoom size) against 13px on desktop; they now use the EI small size (`?v=20261212-final3`). Trade-off: iOS Safari may zoom the page when such a field is focused; Android/Chrome is unaffected.

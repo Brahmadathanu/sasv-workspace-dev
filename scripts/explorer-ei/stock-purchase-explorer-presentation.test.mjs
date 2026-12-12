@@ -293,8 +293,8 @@ test("tablet width keeps the table lens with horizontal scroll inside the table 
 
 test("PWA compatibility: page, script and stylesheet versions advance together; the service worker is untouched", () => {
   const html = fs.readFileSync(new URL("../../public/shared/stock-purchase-explorer.html", import.meta.url), "utf8");
-  assert.match(html, /css\/sasv-stock-purchase-explorer\.css\?v=20261212-final2/);
-  assert.match(html, /js\/stock-purchase-explorer\.js\?v=20261212-final2/);
+  assert.match(html, /css\/sasv-stock-purchase-explorer\.css\?v=20261212-final3/);
+  assert.match(html, /js\/stock-purchase-explorer\.js\?v=20261212-final3/);
   const sw = fs.readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
   assert.ok(!sw.includes("sasv-stock-purchase-explorer.css"), "service worker untouched (protected by the PEC guard; the versioned URL is a fresh cache key)");
 });

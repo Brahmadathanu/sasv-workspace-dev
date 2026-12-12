@@ -1872,7 +1872,7 @@ body.sasv-stock-purchase-explorer.spe-sheet-open { overflow: hidden; }
     min-height: 44px !important;
     height: 44px !important;
     line-height: 42px !important;
-    font-size: var(--ei-fs-input-phone);
+    font-size: var(--ei-fs-sm); /* same size as the desktop drawer and EI; placeholders follow the field */
   }
   body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer { padding: 10px 12px; }
   body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer .btn { min-height: 40px; height: 40px; }
