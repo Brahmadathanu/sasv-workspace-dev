@@ -35,7 +35,7 @@ ok("Explorer reads canonical data by default and no longer depends on the explic
   assert.ok(!s.includes("canonicalInventoryPreview"));
   for (const rpc of ["inv_explorer_overview_canonical_preview"]) assert.ok(s.includes(rpc));
   assert.match(s, /fn_consumption_summary_filtered/); // legacy path retained as the rollback
-  assert.match(s, /not certified physical stock/);
+  assert.match(s, /independent verification not available/); // provenance stays in the stock tooltip (repeated labels were removed in 8e715a80)
 });
 ok("MRP board: canonical rates by default; the allocation deep-link stays available outside the read-only preview", () => {
   const s = read("public/shared/js/mrp-material-board.js");
@@ -50,7 +50,7 @@ ok("procurement console: canonical review readers by default, writers only disab
   assert.ok(s.includes('"proc_pec_s4_pr_evidence"'), "frozen historical evidence reader untouched");
 });
 ok("cache busting: page scripts and the shared module version were advanced", () => {
-  assert.match(read("public/shared/stock-purchase-explorer.html"), /stock-purchase-explorer\.js\?v=20261208-c1/);
+  assert.match(read("public/shared/stock-purchase-explorer.html"), /stock-purchase-explorer\.js\?v=\d{8}-[a-z0-9]+/); // the Explorer asset version advances with each client change
   assert.match(read("public/shared/mrp-material-board.html"), /mrp-material-board\.js\?v=20261208-c1/);
   assert.match(read("public/shared/js/supabaseClient.js"), /inventory-preview-session\.js\?v=20261208-c1/);
   assert.match(read("public/sw.js"), /hub-cache-v396/);

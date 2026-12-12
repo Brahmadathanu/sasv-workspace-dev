@@ -1,0 +1,45 @@
+# Stock & Purchase Explorer — Executive Intelligence UI/UX harmonisation (2026-12-12)
+
+**Nature:** client-side presentation and interaction change performed **after** the accepted inventory implementation. It does not reset, reopen or re-score any inventory milestone ([WORKFLOW_TRACKER.md](WORKFLOW_TRACKER.md) is unchanged). It follows the Explorer stock/MOS presentation correction (`8e715a80`, `bc9dc4a5`), which is preserved.
+
+**Not touched:** Supabase migrations and objects, inventory quantities, consumption, MOS and valuation logic, canonical stock verification, procurement/production planning, PRs and indents, historical reconciliation, ETL schedules and monitoring, Executive Intelligence itself. No C1/C2 wording added. No Electron release (the correction rides the next regular release).
+
+## Reference and method
+Executive Intelligence (`executive-mis-dashboard.html`) is the design reference. The Explorer already used the shared `--sasv-*` tokens; the gaps were in alignment, register styling, controls and dialogs. The change reuses the same tokens and the EI patterns (`.sx-seg` tab strip, `.ei-ctl` / `.ei-searchbox` controls, bounded filter popover and phone sheet, `.ei-rec` dialog head, register tables). No second design system was introduced.
+
+## Comparative findings and what changed
+| Area | Before | After (EI convention) |
+|---|---|---|
+| Table headings | every heading centred (`Company-wide Stock` far from right-aligned values) | heading follows its column: text left, figures right (`col-num`, tabular numerals), dates centre (`col-ctr`) |
+| Column widths | all columns stretched, wide Classification | content width; item-name column absorbs slack; long figure headings wrap to two lines at most |
+| Table chrome | 5px/4px cells, centred bold uppercase head, legacy blues | EI register: 12px uppercase muted head on soft surface, 13px cells, 9px row padding, zebra and hover from the accent token, selected row bar |
+| Classification | codes with underscores (`RM_HERB_ROOT`) | authoritative labels from the existing taxonomy tables, resolved parent-by-parent: `Category · Sub-category`; full path in the tooltip; code only if no label exists. Stored values and filter codes unchanged |
+| Dates | ISO strings | EI format (`07 Dec 2026`, months as `Dec 2026`), centred |
+| Consumption status | `NOT RECORDED` style upper case | sentence case |
+| Search | plain field | EI search box (icon, 36px, medium radius, focus ring, 16px on phones); typing, debounce and clear behaviour untouched |
+| Filter drawer | small popover, Reset in header | EI drawer: titled head with close, grouped fieldsets (Source and period, Classification), EI field styling, footer Reset (disabled when nothing is active) and Done, active-filter count badge on the button, full-page sheet at ≤640px, focus moves in on open and returns to the Filters button on Done, close and Escape. Filters still apply immediately; query semantics unchanged |
+| Tab navigation | pill bar | EI `.sx-seg` strip, active tab raised; collapses to the selector at 640px like EI; five views unchanged |
+| Result cards | one ruled line per measure | EI record-card grammar: measures as one wrapped row of label/value pairs |
+| Dialogs | Explorer geometry | EI dialog head band, shared radius/shadow/overlay; Purchase/Consumption detail dates centred, figures right |
+| Loading/empty/error | legacy white box | EI loading card, muted empty state, danger-token error notice |
+| Page rhythm | 14/16px gutter | EI 20px (14px ≤1080px, 8px ≤640px), `100dvh` |
+
+Preserved exactly: separate MOS column after stock quantity (Overview and Stock Snapshot), hyphen for unavailable MOS, genuine zero stays `0`, negative stock indication, provenance in the stock tooltip and `aria-label` (no repeated Verified/Unverified labels).
+
+## Files
+- `public/shared/css/sasv-stock-purchase-explorer.css` — new section UI-MOD-SPE-2 (tokens only).
+- `public/shared/js/stock-purchase-explorer.js` — display helpers (`th`/`td`, classification labels, EI dates), drawer open/close/focus and badge, card metric wrapper. No loader, RPC, filter or calculation change.
+- `public/shared/stock-purchase-explorer.html` — drawer and search-icon markup; asset versions `?v=20261212-ei`.
+- `public/sw.js` — **unchanged** (protected by the PEC guard). The stylesheet is cache-first but keyed by URL, so the new `?v=20261212-ei` is a fresh cache entry while the page and script are network-first: no stale pairing.
+- `scripts/spe-search-browser.mjs` — the stock-tab check waited for the removed "Verified" label; it now checks the verified data attribute and the separate MOS cell/card line.
+- `scripts/explorer-ei/` — synthetic browser harness and 13 regression tests.
+- `scripts/inv-c1-client-activation.test.mjs` — two Explorer-owned assertions that had gone stale (label text removed in `8e715a80`; pinned asset version) now assert the current behaviour.
+
+## Verification
+`node --test scripts/explorer-ei/stock-purchase-explorer-presentation.test.mjs` (Chromium, synthetic data): alignment on all five tabs, Company-wide Stock heading/value edge, MOS hyphen and zero, negative stock, no repeated labels, label classification, EI typography and row height, search caret/focus/debounce/clear, drawer open/apply/reset/close/focus restoration, detail dialogs, Stock Value dialog, 390px cards and sheet, 768px horizontal scroll confined to the table area, asset-version and service-worker pairing.
+
+## Remaining design exceptions
+- Explorer keeps its own dedicated full-height page and tab strip; it does not adopt the EI application shell or side navigation.
+- Rows are EI register height (about 34px); the Overview needs horizontal scroll below roughly 1,250px because it carries twelve columns.
+- The Date Range field stays disabled on tabs where it has no meaning (Overview, Stock Snapshot, Raw Material – Receiving Stock), as before.
+- The tab selector appears at ≤640px; result cards remain at ≤520px (unchanged breakpoint for the dual presentation).

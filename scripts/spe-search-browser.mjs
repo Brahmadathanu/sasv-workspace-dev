@@ -126,8 +126,10 @@ try {
       await focus("");
       await results.getByText("All materials", { exact: true }).first().waitFor();
       if (tab === "stock") {
-        await results.getByText("Verified", { exact: true }).first().waitFor();
-        await results.getByText("MOS 0", { exact: true }).first().waitFor();
+        // Provenance lives in the tooltip/data attribute (labels were removed in 8e715a80); MOS is its own column or card line.
+        await results.locator('[data-stock-status="verified"]').first().waitFor();
+        if (mobile) await results.getByText(/MOS:\s*0$/).first().waitFor();
+        else await results.locator("td", { hasText: /^0$/ }).first().waitFor();
       }
       if (tab === "rm-receiving-stock") {
         assert.equal(await results.getByText("Verified", { exact: true }).count(), 0);
