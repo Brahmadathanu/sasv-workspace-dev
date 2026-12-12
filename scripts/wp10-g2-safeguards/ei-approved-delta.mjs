@@ -184,19 +184,19 @@ export const EI_R8_FINAL_CLIENT_BLOBS = Object.freeze({
 // Standalone Debtor KYC Workbench (owner-approved 12 Dec 2026): exact client blobs and the two reviewed migrations, this branch only.
 export const EI_KYC_WORKBENCH_BRANCH = "feat/debtor-kyc-workbench";
 export const EI_KYC_WORKBENCH_CLIENT_BLOBS = Object.freeze({
-  "public/shared/css/sasv-debtor-kyc-workbench.css": "68b06c1f8d334380997ef81f4093aed484dc4d35",
-  "public/shared/debtor-kyc.html": "a5764e5657574efdc30990e13907bd2e850a0572",
-  "public/shared/executive-mis-dashboard.html": "ea3155902cd4ce895ffff50a09f7712d49413508",
+  "public/shared/css/sasv-debtor-kyc-workbench.css": "8c348c3e912abbacb06bffae62cbd555093a591d",
+  "public/shared/debtor-kyc.html": "d9fe20a7dfd72fd8240c826af01e4c93b980897d",
+  "public/shared/executive-mis-dashboard.html": "cd0f4216563735cbb1c3b522dae9859c4e641408",
   "public/shared/js/debtor-kyc-access.js": "e864ce018a9fbd699373b4306735accaa1012c77",
-  "public/shared/js/debtor-kyc-model.js": "19b18f8e4fbcf97ea0e6bfddc785248e40b53192",
-  "public/shared/js/debtor-kyc-workbench.js": "b9b23c64ea45a72eb5325d5e1d4d7178577d6e4b",
-  "public/shared/js/debtor-kyc.js": "52d950f7be73b01298ce0359455a4979a12e9438",
+  "public/shared/js/debtor-kyc-model.js": "4695e5ba4a8684bc3816a98b4bf38aeab65b4db8",
+  "public/shared/js/debtor-kyc-workbench.js": "32acf92ce95063de5d5c1dcb0173d8f03fccf634",
+  "public/shared/js/debtor-kyc.js": "d12de0f06cf075eb85bc40d966bfd838c06543ce",
   "public/shared/js/ei-debtor-contract.js": "b1f392d2212e0ee34ad15d08c06e9601a3acda64",
   "public/shared/js/ei-debtor-workspace.js": "0be1938741ff5db07ef135aacf4f6e681fa308e5",
-  "public/shared/js/executive-mis-dashboard.js": "cdb4193a359416a3f1e55bbbccba4172d54129d8"
+  "public/shared/js/executive-mis-dashboard.js": "9147a8df3d5b0b42b692900c40cce58d17a57ec0"
 });
 export const EI_KYC_WORKBENCH_SERVER_BLOBS = Object.freeze({
-  "supabase/migrations/20261212150000_debtor_kyc_live_contract_snapshot.sql": "2dd6948d699f723a8fc66dc3eb037a5e40b853e5",
+  "supabase/migrations/20261212150000_debtor_kyc_live_contract_snapshot.sql": "3c1ff6be0a40c3cdea03456687b16b50c68fb425",
   "supabase/migrations/20261212151000_debtor_kyc_module_registration.sql": "790bc28240a41e890c3a474c0a2a4dab87dec51a"
 });
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
