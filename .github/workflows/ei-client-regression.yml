@@ -24,7 +24,11 @@ jobs:
         with:
           node-version: '22'
       - name: Fetch main for protected-file comparison
-        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+        run: |
+          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+          if [ "$GITHUB_HEAD_REF" = "docs/post-c1-closure-evidence" ]; then
+            git fetch --no-tags --depth=1 origin bc7ceff5ae46a2b822d78616ec935af36de4edbb
+          fi
       - name: Isolated Chromium and WebKit dependencies
         run: |
           echo "NODE_PATH=$RUNNER_TEMP/eideps/node_modules" >> "$GITHUB_ENV"

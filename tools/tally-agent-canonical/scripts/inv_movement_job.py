@@ -146,6 +146,18 @@ def _fetch_or_raise(sb, action, company, date_iso, run_key, record_batch):
         raise
 
 
+def _record_structure(sb, company, date_iso, run_key, structure) -> None:
+    """Structural completeness evidence for the day (supported / duplicate / unsupported allocations).
+    Best effort like receipts, but a failure is logged loudly: the server integrity rule
+    STRUCTURE_EVIDENCE_MISSING also flags a successful day that has no structure record."""
+    try:
+        sb.rpc("record_inv_movement_structure",
+               {"p_company": company, "p_date": date_iso, "p_run_key": run_key,
+                "p_parser_version": PARSER_VERSION, "p_structure": structure}).execute()
+    except Exception as e:  # noqa: BLE001
+        log(f"INV_MOVEMENT: structure evidence write failed: {sanitize_text(e, 200)}")
+
+
 def upsert_inv_movements(params: Dict[str, Any], sb=None) -> Dict[str, Any]:
     company, date_iso = _validate_params("UPSERT_INV_MOVEMENTS", params)
     run_key = params.get("run_key")
@@ -179,11 +191,14 @@ def upsert_inv_movements(params: Dict[str, Any], sb=None) -> Dict[str, Any]:
         getattr(vres, "outcome", "") == "SUCCESS_ZERO_ROWS_CONFIRMED" or stats["vouchers_seen"] == 0
         or stats["vouchers_with_inventory"] == 0)
     res = sb.rpc("ingest_inv_movement_day",
-                 {"p_company": company, "p_date": date_iso, "p_run_key": run_key, "p_stats": stats,
+                 {"p_company": company, "p_date": date_iso, "p_run_key": run_key,
+                  "p_stats": {k: v for k, v in stats.items() if k != "structure"},
                   "p_lines": lines, "p_allow_empty": bool(allow_empty)}).execute()
     out = res.data if res is not None else None
     if not isinstance(out, dict) or out.get("lines_parsed") != len(lines):
         raise RuntimeError(f"ingest acknowledgement mismatch: {out!r} vs {len(lines)} lines")
+    structure = stats.get("structure") or {}
+    _record_structure(sb, company, date_iso, run_key, structure)
     return {"company": company, "vreg_date": date_iso, "stats": stats, "ingest": out, "details": details}
 
 
@@ -225,6 +240,15 @@ def census_day(params: Dict[str, Any], sb=None) -> Dict[str, Any]:
 _ACTIONS = {"upsert": upsert_inv_movements, "probe": probe_company, "census": census_day}
 
 
+def _receipt_details(result, st):
+    details = result.get("details")
+    structure = st.get("structure")
+    if structure is None:
+        return details
+    summary = {k: v for k, v in structure.items() if k != "exceptions"}
+    return {**(details or {}), "structure": summary}
+
+
 def run_action(action: str, params: Dict[str, Any], sb=None) -> Dict[str, Any]:
     """Run one action and ALWAYS write a receipt. Raises on failure (after the receipt is written)."""
     sb = sb or supa()
@@ -248,7 +272,7 @@ def run_action(action: str, params: Dict[str, Any], sb=None) -> Dict[str, Any]:
                   "unmapped_relevant_lines": ing.get("unmapped_relevant_lines"),
                   "norm_issue_lines": ing.get("norm_issue_lines"), "moved_vouchers": ing.get("moved_vouchers"),
                   "source_hash": st.get("source_hash"), "source_size_bytes": st.get("source_size_bytes"),
-                  "details": result.get("details"), "finished_at": _now()})
+                  "details": _receipt_details(result, st), "finished_at": _now()})
     log(f"INV_MOVEMENT {action} company={base['company']!r} date={base['vreg_date']} ok "
         f"parsed={st.get('lines')} stored={ing.get('lines_stored')} parser={PARSER_VERSION}")
     return result

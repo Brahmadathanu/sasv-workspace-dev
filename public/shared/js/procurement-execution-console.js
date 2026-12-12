@@ -1,5 +1,6 @@
 // public/shared/js/procurement-execution-console.js
 import { supabase, inventoryPreviewReady } from "./supabaseClient.js";
+import { describeOperationalStock, fetchOperationalStock, renderOperationalStock } from "./operational-stock.js?v=20261211-stock";
 import { Platform } from "./platform.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
 // Versioned specifier: public/sw.js is protected on client PRs (release PR only), so the
@@ -70,7 +71,7 @@ function applyPermissionUi() {
   const banner = qs("viewOnlyBanner");
   if (banner) {
     banner.hidden = !(hasAccess && !canEdit);
-    if (canonicalInventoryPreview) banner.textContent = "Canonical inventory preview · Read only";
+    if (canonicalInventoryPreview) banner.textContent = "Inventory review · Read only";
   }
 
   for (const id of ["canonicalPlannerPreview", "canonicalJitPreview"]) {
@@ -2506,25 +2507,13 @@ function openDetailModal(row) {
     qs("detailBand"),
     priorityBandPillClass(row.priority_band_final),
   );
-  // MOS unavailable (unverified demand or stock) is shown plainly and scored neutrally; it is never read as zero stock.
-  const mosUnavailable = row.mos_months == null;
-  qs("detailMos").textContent = mosUnavailable
-    ? "MOS unavailable"
-    : `MOS: ${row.mos_months}`;
-  qs("detailMos").title = mosUnavailable
-    ? row.missing_stock_record
-      ? "Stock record unavailable; priority uses a neutral MOS score"
-      : "Demand not verified; priority uses a neutral MOS score"
-    : "";
+  const stock = document.createElement("span");
+  stock.setAttribute("role", "status");
+  qs("detailMos").replaceChildren(stock);
+  qs("detailMos").title = "";
   qs("detailMos").style.display = "";
-  setPillVariant(
-    qs("detailMos"),
-    mosUnavailable
-      ? "pill-neutral"
-      : Number(row.mos_months) < 1
-        ? "pill-danger"
-        : "pill-info",
-  );
+  setPillVariant(qs("detailMos"), "pill-neutral");
+  void renderOperationalStock(stock, "procurement-execution-console", row.stock_item_id);
   qs("detailLead").textContent = `Lead: ${row.lead_time_days ?? 0} d`;
   qs("detailLead").style.display = row.lead_time_days != null ? "" : "none";
   setPillVariant(qs("detailLead"), "pill-neutral");
@@ -2552,7 +2541,7 @@ function openDetailModal(row) {
         ? '<span class="pill pill-flag pill-warning" title="Has net excess">E</span>'
         : "",
       mosRiskLowF
-        ? '<span class="pill pill-flag pill-danger" title="MOS risk low">!</span>'
+        ? '<span class="pill pill-flag pill-danger" title="Low cover in the recorded priority assessment">!</span>'
         : "",
     ]
       .filter(Boolean)
@@ -2571,7 +2560,6 @@ function openDetailModal(row) {
       ["Remaining Qty", row.remaining_qty],
       ["Priority Band", row.priority_band_final],
       ["Priority Score", row.priority_score_system],
-      ["MOS (months)", row.mos_months],
       ["Lead Time (days)", row.lead_time_days],
       ["Indent Date", row.indent_date],
       ["Approved Date", row.approved_date],
@@ -6766,13 +6754,18 @@ async function buildIndentRequisitionRows(indentId) {
     });
   }
 
+  const operationalStock = await fetchOperationalStock("procurement-execution-console", itemIds);
+
   // Build canonical pdfLines (named props for PDF renderer)
   const pdfLines = lines.map((l) => {
     const dec = decisionMap[l.indent_line_id] ?? {};
     const vendorId = dec.selected_vendor_id ?? dec.recommended_vendor_id;
     const unitPriceRaw = dec.selected_rate ?? dec.recommended_rate;
     const cat = itemCatMap[l.stock_item_id] ?? {};
-    const qtyInStock = stockMap[l.stock_item_id]?.qty_on_hand ?? 0;
+    const stock = describeOperationalStock(
+      operationalStock.get(Number(l.stock_item_id)),
+      stockMap[l.stock_item_id]?.qty_on_hand,
+    );
     return {
       category:
         cat.category ||
@@ -6781,7 +6774,7 @@ async function buildIndentRequisitionRows(indentId) {
       materialDescription: l.stock_item_name ?? "",
       uom: l.uom_code ?? String(l.uom_id ?? ""),
       qtyRequested: fmtFixed(l.requested_qty ?? "", 2),
-      qtyInStock: fmtFixed(qtyInStock, 2),
+      qtyInStock: stock.qty == null ? "" : fmtFixed(stock.qty, 3),
       qtyToPurchase: fmtFixed(l.remaining_qty ?? l.requested_qty ?? "", 2),
       unitPrice:
         unitPriceRaw !== null && unitPriceRaw !== undefined
@@ -6792,7 +6785,8 @@ async function buildIndentRequisitionRows(indentId) {
           ? formatMoney(unitPriceRaw)
           : "",
       preferredSupplier: vendorId ? (vendorMap[vendorId] ?? "") : "",
-      remarks: l.manual_reason || "",
+      remarks: [l.manual_reason, `Company-wide stock: ${stock.status}. MOS ${stock.mosText}`]
+        .filter(Boolean).join(" · "),
     };
   });
 
@@ -6804,11 +6798,11 @@ async function buildIndentRequisitionRows(indentId) {
     "Brand / Part No": "-",
     UOM: line.uom || "",
     "Qty. Requested": line.qtyRequested || "",
-    "Qty. in Stock": line.qtyInStock || "0",
+    "Qty. in Stock": line.qtyInStock || "",
     "Qty. to be Purchased": line.qtyToPurchase || "",
     "Unit Price": line.unitPriceCsv || "",
     "Preferred Supplier Name": line.preferredSupplier || "",
-    Remarks: line.remarks || "",
+    Remarks: line.remarks,
   }));
 
   return { pdfLines, rows };
@@ -7289,7 +7283,7 @@ async function exportIndentToPdf() {
       "-",
       line.uom || "",
       line.qtyRequested || "",
-      line.qtyInStock || "0",
+      line.qtyInStock || "",
       line.qtyToPurchase || "",
       line.unitPrice || "",
       line.preferredSupplier || "",

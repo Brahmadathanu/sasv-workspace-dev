@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from lxml import etree
 
-PARSER_VERSION = "inv-movement-v1.1"
+PARSER_VERSION = "inv-movement-v1.2"
 
 _BAD_CTRL = re.compile(r"([^\x09\x0A\x0D\x20-퟿-�])")
 _BAD_NUMREF = re.compile(r"&#(?:[0-8]|1\d|2\d|3[0-1]);")
@@ -36,6 +36,9 @@ INV_TAGS = (
     "INVENTORYENTRIESIN.LIST",
     "INVENTORYENTRIESOUT.LIST",
 )
+# Journal vouchers carry their stock under a ledger entry, not under a voucher-level inventory list
+# (proved against the 2026-06-08 register: 19 Journals, Fire Wood only). Read ONLY for voucher type Journal.
+LEDGER_STOCK_TAG = "INVENTORYALLOCATIONS.LIST"
 _NUM_UNIT = re.compile(r"([-+]?\d[\d,]*\.?\d*|[-+]?\.\d+)\s*([^\d\s=,+-][^\s=]*)?")
 
 
@@ -120,6 +123,55 @@ def _direction(tag: str, entry) -> Tuple[Optional[str], bool]:
     return dp_dir, False
 
 
+def _stock_entries(v, vtype: str):
+    """(tag, entry, extra_flags) for every stock entry of a voucher, in document order."""
+    for child in v:
+        if child.tag in INV_TAGS:
+            yield child.tag, child, ()
+        elif child.tag == "ALLLEDGERENTRIES.LIST" and vtype == "Journal":
+            for ia in child.findall(LEDGER_STOCK_TAG):
+                yield LEDGER_STOCK_TAG, ia, ("LEDGER_ALLOCATION_STOCK",)
+
+
+STRUCTURE_SAMPLE_LIMIT = 50
+
+
+def _ancestry(node, stop) -> str:
+    tags = []
+    while node is not None and node is not stop:
+        tags.append(node.tag)
+        node = node.getparent()
+    return "/".join(reversed(tags))
+
+
+def scan_stock_structure(v, vtype: str) -> Dict[str, Any]:
+    """Structural completeness of ONE voucher, independent of business classification.
+
+    Every element that names a stock item (STOCKITEMNAME with text) is placed in exactly one bucket:
+      supported   - an entry the parser reads (via _stock_entries)
+      duplicate   - nested inside a supported entry (an alternative representation of that entry; not read twice)
+      unsupported - anywhere else: inventory evidence the parser does NOT turn into a movement line
+    """
+    read = [entry for _, entry, _ in _stock_entries(v, vtype)]
+    read_ids = {id(e) for e in read}
+    out = {"supported": 0, "duplicate": 0, "unsupported": []}
+    for node in v.iter("STOCKITEMNAME"):
+        if not (node.text or "").strip():
+            continue
+        parent = node.getparent()
+        if parent is not None and id(parent) in read_ids:
+            out["supported"] += 1
+            continue
+        anc = parent
+        while anc is not None and anc is not v and id(anc) not in read_ids:
+            anc = anc.getparent()
+        if anc is not None and anc is not v:
+            out["duplicate"] += 1
+        else:
+            out["unsupported"].append(_ancestry(parent, v))
+    return out
+
+
 def _s(x: Optional[Decimal]) -> Optional[str]:
     return None if x is None else format(x, "f")
 
@@ -151,6 +203,9 @@ def parse_movement_lines(
         "direction_conflicts": 0, "quantity_issues": 0,
         "source_hash": hashlib.sha256(xml_bytes).hexdigest(),
         "parser_version": PARSER_VERSION,
+        "structure": {"inventory_bearing_vouchers": 0, "supported_allocations": 0,
+                      "duplicate_representations": 0, "unsupported_allocations": 0,
+                      "unsupported_vouchers": 0, "exceptions": []},
     }
     try:
         ctx = etree.iterparse(io.BytesIO(clean), tag="VOUCHER", recover=False, huge_tree=True)
@@ -190,18 +245,33 @@ def parse_movement_lines(
                 "entry_mode": _txt(v, "VCHENTRYMODE"),
                 "narration": _txt(v, "NARRATION")[:500],
             }
+            sc = scan_stock_structure(v, vtype)
+            ss = st["structure"]
+            ss["supported_allocations"] += sc["supported"]
+            ss["duplicate_representations"] += sc["duplicate"]
+            if sc["supported"] or sc["duplicate"] or sc["unsupported"]:
+                ss["inventory_bearing_vouchers"] += 1
+            if sc["unsupported"]:
+                ss["unsupported_allocations"] += len(sc["unsupported"])
+                ss["unsupported_vouchers"] += 1
+                if len(ss["exceptions"]) < STRUCTURE_SAMPLE_LIMIT:
+                    paths: Dict[str, int] = {}
+                    for pth in sc["unsupported"]:
+                        paths[pth] = paths.get(pth, 0) + 1
+                    for pth, n in sorted(paths.items()):
+                        ss["exceptions"].append({"voucher_guid": guid, "voucher_type": vtype,
+                                                 "voucher_number": _txt(v, "VOUCHERNUMBER"),
+                                                 "ancestry": pth, "allocations": n})
             had_inv = False
             entry_idx = 0
             first_new = len(lines)
-            for child in v:
-                if child.tag not in INV_TAGS:
-                    continue
+            for tag, child, extra_flags in _stock_entries(v, vtype):
                 item = _txt(child, "STOCKITEMNAME")
                 if not item:
                     continue  # empty placeholder entry
                 entry_idx += 1
                 had_inv = True
-                direction, conflict = _direction(child.tag, child)
+                direction, conflict = _direction(tag, child)
                 if conflict:
                     st["direction_conflicts"] += 1
                 entry_qty_txt = _txt(child, "ACTUALQTY") or _txt(child, "BILLEDQTY")
@@ -222,7 +292,7 @@ def parse_movement_lines(
                     # allocation qty when present; a single allocation may inherit the entry qty
                     qtxt = aq or (entry_qty_txt if not multi else "")
                     q = parse_qty(qtxt)
-                    flags: List[str] = []
+                    flags: List[str] = list(extra_flags)
                     if multi and not aq:
                         flags.append("ALLOC_QTY_MISSING")
                         q = parse_qty(entry_qty_txt) if ai == 0 else parse_qty("")

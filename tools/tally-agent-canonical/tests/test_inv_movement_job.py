@@ -91,3 +91,13 @@ def test_dispatch_exit_codes(sb, monkeypatch):
     monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (_ for _ in ()).throw(ConnectionError("x")))
     assert job.run_dispatch("inv_movement_upsert.xml", P) == 1
     assert job.run_dispatch("rm_stock_and_rate_request.xml", P) == 2
+
+
+def test_structure_evidence_is_recorded_and_kept_out_of_ingest_stats(sb, monkeypatch):
+    monkeypatch.setattr(job, "_fetch_validated", lambda d, c: (april_first(), OK()))
+    job.run_action("upsert", P)
+    assert "structure" not in sb.last("ingest_inv_movement_day")["p_stats"]
+    a = sb.last("record_inv_movement_structure")
+    assert a["p_company"] == "SASV 2026-2027" and a["p_parser_version"] == job.PARSER_VERSION
+    assert a["p_structure"]["unsupported_allocations"] == 0 and a["p_structure"]["supported_allocations"] == 9
+    assert "structure" in sb.last("record_inv_movement_receipt")["p_receipt"]["details"]

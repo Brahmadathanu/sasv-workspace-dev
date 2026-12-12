@@ -29,7 +29,10 @@ ok("neutral MOS: only the priority view and generation function are rewritten", 
 });
 ok("client: unavailable MOS renders neutral, not zero or danger; flags treat null as non-risk", () => {
   const js = read("public/shared/js/procurement-execution-console.js");
-  assert.match(js, /"MOS unavailable"/); assert.match(js, /mosUnavailable\s*\?\s*"pill-neutral"/); assert.match(js, /row\.mos_months \?\? 999/);
+  const display = read("public/shared/js/operational-stock.js");
+  assert.match(js, /setPillVariant\(qs\("detailMos"\), "pill-neutral"\)/);
+  assert.match(display, /mosText: available \? mosFormat\.format\(months\) : "unavailable"/);
+  assert.match(js, /row\.mos_months \?\? 999/);
 });
 ok("fingerprint v2: dependency-specific, versioned, v1 preserved, audited, parity-checked", () => {
   for (const s of ["inv_movement_scope_master_hash_v1", "fingerprint_version", "inv_movement_demand_scope_fingerprint_audit", "v2 fingerprint parity failed", "UNRELATED_ITEMS_CREATED_AFTER_REVIEW", "LEFT_STALE_RELEVANT_ITEM_CREATED_AFTER_REVIEW"]) assert.ok(fp.includes(s), s);

@@ -1,1 +1,10 @@
 supabase/migrations/*.sql text eol=lf
+
+# Reviewed migrations whose committed bytes contain CR: never normalise (pinned by SHA-256 in scripts/lib/pec-protected-path-guard.mjs)
+supabase/migrations/20261112114000_pec_uom_and_internal_pr_guard.sql -text
+supabase/migrations/20261112122500_pec_revision_and_manual_indent_internal_guard.sql -text
+supabase/migrations/20261112133000_pec_manual_pr_internal_item_guards.sql -text
+supabase/migrations/20261112143000_pec_safe_resync_preserve_manual_lines.sql -text
+supabase/migrations/20261112152000_pec_mrp_rollup_use_strict_factor.sql -text
+supabase/migrations/20261126102211_executive_intelligence_r3_r4_reporting_parity.sql -text
+supabase/migrations/20261129081907_ei_r8_kyc_canonical_refinement.sql -text

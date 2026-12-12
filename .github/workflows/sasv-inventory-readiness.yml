@@ -1,0 +1,59 @@
+name: SASV inventory readiness
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/sasv-inventory-readiness.yml"
+      - "docs/inventory-consumption-integrity/**"
+      - "tools/tally-agent-canonical/**"
+      - "scripts/lib/pec-protected-path-guard.mjs"
+      - "scripts/spe-search*"
+      - "scripts/c2-serving-fixture/**"
+      - "public/shared/js/operational-stock.js"
+      - "supabase/migrations/*_inv_operational_stock.sql"
+      - "public/shared/js/stock-purchase-explorer.js"
+      - "supabase/migrations/*_sasv_*.sql"
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install disposable PostgreSQL engine
+        run: npm install --prefix "$RUNNER_TEMP/sasv-fixture" --no-audit --no-fund @electric-sql/pglite@0.3.15
+      - name: Install native PostgreSQL fixture
+        run: |
+          if [ ! -x /usr/lib/postgresql/16/bin/psql ]; then
+            sudo apt-get update -q
+            sudo apt-get install -y postgresql-16
+          fi
+          test -x /usr/lib/postgresql/16/bin/psql
+      - name: Planner writers and book-stock contracts
+        run: |
+          SASV_TEST_PGLITE_MODULE="file://$RUNNER_TEMP/sasv-fixture/node_modules/@electric-sql/pglite/dist/index.js" node docs/inventory-consumption-integrity/prepared/run-isolated-planner-fixtures.mjs
+          SASV_TEST_PGLITE_MODULE="file://$RUNNER_TEMP/sasv-fixture/node_modules/@electric-sql/pglite/dist/index.js" node docs/inventory-consumption-integrity/prepared/sasv-stock-posting-admission.test.mjs
+          SASV_TEST_PGLITE_MODULE="file://$RUNNER_TEMP/sasv-fixture/node_modules/@electric-sql/pglite/dist/index.js" node docs/inventory-consumption-integrity/prepared/sasv-opening-supersession.test.mjs
+          SASV_TEST_PGLITE_MODULE="file://$RUNNER_TEMP/sasv-fixture/node_modules/@electric-sql/pglite/dist/index.js" node docs/inventory-consumption-integrity/prepared/sasv-invoice-only-items.test.mjs
+          SASV_TEST_PGLITE_MODULE="file://$RUNNER_TEMP/sasv-fixture/node_modules/@electric-sql/pglite/dist/index.js" node docs/inventory-consumption-integrity/prepared/sasv-structure-journal-admission.test.mjs
+          node --test docs/inventory-consumption-integrity/prepared/c2-book-stock-shadow.test.mjs scripts/pec-protected-path-guard.test.mjs scripts/pec-jit-route-contract.test.mjs scripts/inv-resolver-guard.test.mjs scripts/inv-spray-hook.test.mjs scripts/migration-eol-guard.test.mjs scripts/fresh-install-overlay.test.mjs scripts/c2-stock-shadow-display.test.mjs scripts/operational-stock-export.test.mjs scripts/inventory-consumer-preview.test.mjs scripts/inv-c1-corrective-package.test.mjs scripts/c2-preview-flag.test.mjs scripts/c2-serving-fixture.test.mjs scripts/spe-search-focus.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Agent and local book-stock reconciliation
+        run: |
+          pip install pytest==8.4.2 openpyxl==3.1.5 lxml==6.0.2 requests==2.32.5 supabase==2.23.2
+          python -m pytest -q tools/tally-agent-canonical/tests
+
+  explorer-chromium:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --prefix "$RUNNER_TEMP/spe-browser" --no-save --no-audit --no-fund playwright@1.62.1
+      - run: '"$RUNNER_TEMP/spe-browser/node_modules/.bin/playwright" install --with-deps chromium'
+      - run: SASV_PLAYWRIGHT_MODULE="file://$RUNNER_TEMP/spe-browser/node_modules/playwright/index.mjs" node scripts/spe-search-browser.mjs

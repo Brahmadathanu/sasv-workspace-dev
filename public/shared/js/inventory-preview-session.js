@@ -106,7 +106,7 @@ export function createInventoryPreviewFetch({ requireSession, fetch, restOrigin 
     if (result.state !== "ready") {
       return new Response(JSON.stringify({
         message: result.state === "sign-in"
-          ? "Sign in to open the inventory preview."
+          ? "Sign in to open inventory."
           : "Session restoration is temporarily unavailable. Reload to retry.",
       }), {
         status: result.state === "sign-in" ? 401 : 503,

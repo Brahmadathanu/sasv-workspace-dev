@@ -227,6 +227,36 @@ export const REVIEWED_INVENTORY_CANONICAL_SW_PINS = Object.freeze({
 // LF-normalised file. 61 are registered in the live migration history under the same version; three (the C1 corrective package) are registered under
 // versions equal to their filenames after the 8 Dec 2026 reconciliation. Owner-approved 8 Dec 2026. No wildcard, no uncommitted-file exemption, no policy relaxation.
 const INV_CANON_HEAD = Object.freeze(["feat/inventory-canonical-movement-etl"]);
+export const REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS = Object.freeze({
+  // PR #583: exact registered receipt-30 migrations on the post-C1 branch.
+  "supabase/migrations/20261208164712_sasv_opening_evidence.sql": Object.freeze({ sha256: "285935a2fc88d8366ff14e693bffcde1ce62c93ef8dac45df7af0f3676b5ba40", heads: Object.freeze(["docs/post-c1-closure-evidence"]) }),
+  "supabase/migrations/20261208165058_sasv_owner_material_replay.sql": Object.freeze({ sha256: "c67378978c62a10a648c97dcaaf76e8691f12559a4a0b8f8c901ac7f70f8af2d", heads: Object.freeze(["docs/post-c1-closure-evidence"]) }),
+  "supabase/migrations/20261208165632_sasv_supersede_material_category_dispositions.sql": Object.freeze({ sha256: "397bb64de78c71d1e2be3d7e29229482fac3633fb833923ade0cc0c43e058e29", heads: Object.freeze(["docs/post-c1-closure-evidence"]) }),
+});
+
+// Receipt 35: book-stock posting admission and opening-evidence supersession (versioned, reviewed, not yet applied). Exact path, content and branches.
+export const REVIEWED_SASV_STOCK_POSTING_PINS = Object.freeze({
+  "supabase/migrations/20261210171515_inv_movement_ingest_rpc_scoped_timeout.sql": Object.freeze({ sha256: "f81d8aa51bdf7f4b22272437a90205593270c5651909c6d19a8bf5b33c0230c0", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261210172122_inv_targeted_journal_recovery_controller_20261210.sql": Object.freeze({ sha256: "feed4f758cf0ab808e7cca74b47e016ef617e30ebb4e52d83a4e37713804b701", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261209140000_inv_stock_posting_admission.sql": Object.freeze({ sha256: "2659a8be77f934a233eeaea2328c8e74dcc4cdff8a6cf03b8592f6ec4f336409", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261209141000_sasv_opening_evidence_supersession.sql": Object.freeze({ sha256: "05a9ff7a55f37d8d8193d698f9558cf3484df55540299055254a07bbb884d139", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261209142000_inv_structure_completeness_journal_admission.sql": Object.freeze({ sha256: "94ee160f28ea1966833b853cac3256a0c1edc285aec8a906b57884bacda4456c", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261210100000_inv_fg_voucher_registry_dispositions.sql": Object.freeze({ sha256: "cb87d944ef209f795402e974aa1b61e44e2c5ffca9aed6bcfb974d78cc711c4b", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261210101000_inv_rms_one_sided_structural_adjustments.sql": Object.freeze({ sha256: "8db9d200e458b57eb05e1808005df8949c66862782e59efffe79644247037235", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261210130000_inv_journal_ledger_stock_classification.sql": Object.freeze({ sha256: "10a730bb7a934ec41361e8f342caf8dfad15a97a3467a0518ed03c36c67e7a56", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211095115_inv_journal_outward_evidenced_reconciliation.sql": Object.freeze({ sha256: "20e53737926a03266c22544e77d363f1189770c411edbbb44a84b3ba56c6fa9b", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211120000_inv_cinnamon_leaf_oil_default_uom_kg.sql": Object.freeze({ sha256: "dc94f1bf60961ffb3b583aed0022e5f62b858d31e57271cce78e157d67b5a07d", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211150000_inv_red_white_cap_shell_identity_separation.sql": Object.freeze({ sha256: "f5035aa86851fd20dd49b49670ac2c30c5197832c090e9e9a2303c92efb16bbd", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211160000_inv_spray_processing_receipt_classification.sql": Object.freeze({ sha256: "726d4d02a27b0e9bb2032e51ca1e9718c9baace76d8f8bca85263e96857c04a7", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211170000_inv_tracked_receipt_invoice_exact_groups.sql": Object.freeze({ sha256: "a91fce59a4662a32cd25662155834a66a57d8326a6f5337a1aa39f5594ba1b43", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211180000_inv_evidence_stale_stub_recovery.sql": Object.freeze({ sha256: "2364b5f29c52f61d7bb8e046e3c16e36afb970ce9ed0831603094f7611605332", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211190000_inv_cross_fy_receipt_invoice_groups.sql": Object.freeze({ sha256: "1a718237c365f0034d309413c4ee6c78868acdbd11b71a241e08d5c7646186bc", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211200000_inv_c2_stock_mos_shadow_contract.sql": Object.freeze({ sha256: "9a520bc8c6dc8c374b24acde4da8a64bd8679d3cb40db1dc38f2227865a8245c", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211210000_inv_c2_preview_access.sql": Object.freeze({ sha256: "d4b170b00904c4bb1b8f7e324bcc22e146e0ca96c243d73f6e5deff95db58486", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211220000_inv_c2_serving_layer.sql": Object.freeze({ sha256: "4c7082c1afce1a57b7a28a4db70081f0cab7f294ad7e2564b77a1cce7e5aabe0", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+  "supabase/migrations/20261211230000_inv_operational_stock.sql": Object.freeze({ sha256: "34a3ade0f6baebf10e7234aa7688db406efcc90b00043aeeb8de8b34f45f78f3", heads: Object.freeze(["docs/post-c1-closure-evidence", "claude/inv-final-closure"]) }),
+});
+
 export const REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS = Object.freeze({
   "supabase/migrations/20261205165747_inv_movement_canonical_contract_c2_v2.sql": Object.freeze({ sha256: "89896118c4ee9fa7568b299ecba21c96950c0480525ec1a6e2f77081ccaa57ca", heads: INV_CANON_HEAD }),
   "supabase/migrations/20261205165830_inv_movement_scheduling_monitoring_c4_v2.sql": Object.freeze({ sha256: "7f64a3e9cd15f42b9f173fca3fec7389b19d15f50c63fade4d5f1c9cbf8fdccb", heads: INV_CANON_HEAD }),
@@ -410,7 +440,7 @@ const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });
