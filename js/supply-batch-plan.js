@@ -3076,7 +3076,7 @@ function mapStatusCellHtml(r) {
 }
 
 function chronologyCellHtml(r) {
-  const c = classifyRow(r);
+  const c = classifyRow(r, _headerStatus);
   const evidence = c.evidence.map(escapeHtml).join("<br>");
   const detail =
     c.kind === CHRONO_KIND.CONFLICT ||
@@ -3891,6 +3891,12 @@ function updateCheckItem(itemId, passed, description) {
 }
 
 function updateActionButtons(checks) {
+  const introEl = q("healthChecksIntro");
+  if (introEl)
+    introEl.textContent =
+      _headerStatus === "applied" || _headerStatus === "archived"
+        ? "Historical exceptions are recorded for information and do not affect this plan's existing applied status."
+        : "Resolve the failing health checks before submitting";
   const statusEl = q("reviewActionsStatus");
   const descEl = q("actionDescription");
 

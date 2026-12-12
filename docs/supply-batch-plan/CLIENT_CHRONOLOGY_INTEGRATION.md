@@ -63,6 +63,10 @@ Database execution of the exact client projection for header 34 was 26 ms (first
 
 The cloud session's network blocks `*.supabase.co`, Electron is not installed there, and no planner credential is available. Therefore **authenticated Electron acceptance, the PostgREST HTTP exposure check and end-to-end API latency are owner-side steps**. They are scripted, read-only and listed below; the contract exposure itself was confirmed in the catalog.
 
+### Update, 12 December 2026: authenticated Electron acceptance completed
+
+The steps above were run on the owner's machine against the live project; see [ELECTRON_ACCEPTANCE_20261212.md](ELECTRON_ACCEPTANCE_20261212.md). Headers 33 and 34 match the baseline, HTTP 200 with p50 120 ms / 105 ms, both plans applied and read-only. Owner acceptance is still pending.
+
 ## Owner acceptance checklist (local Electron, `npm start`)
 
 1. Sign in as a planner and open Supply Batch Plan (it appears under Planning Workspace).

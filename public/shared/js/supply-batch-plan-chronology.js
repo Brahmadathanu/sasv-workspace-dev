@@ -164,7 +164,7 @@ export function evidenceParts(row) {
 }
 
 /** Classify one server row for display. Pure mapping of server output. */
-export function classifyRow(row) {
+export function classifyRow(row, headerStatus) {
   const problem = chronologyContractProblem(row);
   if (problem) {
     return {
@@ -182,7 +182,9 @@ export function classifyRow(row) {
   switch (kind) {
     case KIND.CONFLICT:
       reason =
-        "Recorded work started before this batch was mapped. Re-check the mapping before the plan is applied.";
+        headerStatus === "applied" || headerStatus === "archived"
+          ? "Recorded work started before this batch was mapped. This is a historical exception and does not change the plan's applied status."
+          : "Recorded work started before this batch was mapped. Re-check the mapping before the plan is applied.";
       break;
     case KIND.REVIEW:
       reason = REVIEW_REASON[status];

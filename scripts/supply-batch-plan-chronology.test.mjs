@@ -571,3 +571,30 @@ test("scope: client-only change — no migration, sw.js or unrelated module touc
     /\.rpc\(|\.insert\(|\.update\(|\.delete\(/,
   );
 });
+
+test("conflict wording on applied/archived plans is historical, not an apply instruction", () => {
+  for (const st of ["applied", "archived"]) {
+    const c = classifyRow(conflict(), st);
+    assert.equal(c.kind, KIND.CONFLICT);
+    assert.match(c.reason, /historical exception/i);
+    assert.doesNotMatch(c.reason, /before the plan is applied/i);
+  }
+  for (const st of [undefined, "draft", "submitted"]) {
+    assert.match(classifyRow(conflict(), st).reason, /before the plan is applied/i);
+  }
+});
+
+test("applied-plan health-check intro is dynamic and historical", () => {
+  const html = read("supply-batch-plan.html");
+  assert.match(html, /id="healthChecksIntro"/);
+  const js = read("js/supply-batch-plan.js");
+  assert.match(js, /healthChecksIntro/);
+  assert.match(js, /do not affect this plan's existing applied status/);
+  assert.match(js, /classifyRow\(r, _headerStatus\)/);
+});
+
+test("lifecycle guards: applied plans are read-only on the client and Apply stays disabled", () => {
+  const js = read("js/supply-batch-plan.js");
+  assert.match(js, /_headerStatus === "applied" && next !== "archived"/);
+  assert.match(js, /case "applied":\s*if \(submitBtn\) submitBtn\.style\.display = "none";\s*if \(applyBtn\) applyBtn\.disabled = true;/);
+});
