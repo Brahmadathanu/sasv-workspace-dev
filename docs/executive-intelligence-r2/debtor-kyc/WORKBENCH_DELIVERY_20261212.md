@@ -17,11 +17,26 @@ Branch `feat/debtor-kyc-workbench`. Server contract: accepted live baseline (PR 
 | EI-authorised KYC users | unchanged | unchanged | unchanged | per existing EI grants |
 Standalone users never need EI entry; the workbench makes no EI dataset calls.
 
-## Repository synchronisation
-- `20261212150000_debtor_kyc_live_contract_snapshot.sql`: verbatim live definitions of `app_private.ei_has_capability(text,text)` and the 16-argument `ei_debtor_register_page`. Idempotent no-op. Reconcile history with `supabase migration repair --status applied 20261212150000`; do not replay.
-- `20261212151000_debtor_kyc_module_registration.sql`: `app_modules` / `app_module_clients` rows for the standalone page (PWA and Electron). **Not applied.** The launcher tile appears only after the owner applies it and assigns `module:debtor-kyc`.
+## Repository synchronisation and owner SQL actions
+**Verified against live (12 Dec 2026, read-only).** The bodies in `20261212150000_debtor_kyc_live_contract_snapshot.sql` hash identically to the live `prosrc` of `app_private.ei_has_capability(text,text)` (md5 `8a1b0d4b...`, 2,973 chars) and the 16-argument `public.ei_debtor_register_page` (md5 `ade4462f...`, 15,873 chars). An earlier draft of this file was a reformatted reconstruction and was replaced by the exact live text. Live holds 0 `app_modules`, 0 `app_module_clients` rows and 1 `permission_targets` row for `debtor-kyc`.
 
-## Test receipt (fixture-based, Playwright with an in-page Supabase stub)
+Owner actions, in order (nothing here was executed by the delivery):
+1. **Supabase SQL Editor**: paste and run the whole of `supabase/migrations/20261212151000_debtor_kyc_module_registration.sql` (data-only, idempotent; section `admin` and the `pwa`/`electron` clients already exist in the live catalogue). It grants nothing.
+2. **Verify** in the SQL Editor: `select module_key,target_key,section_key from public.app_modules where module_key='debtor-kyc'; select client_key,route_path from public.app_module_clients where module_key='debtor-kyc';` (expect 1 row; 2 rows `pwa`/`electron` -> `public/shared/debtor-kyc.html`).
+3. **History reconciliation** (the snapshot is already live, so mark rather than run it; then the registration after step 1):
+   `supabase migration repair --status applied 20261212150000`
+   `supabase migration repair --status applied 20261212151000`
+4. **Admin Console -> permissions**: assign `module:debtor-kyc` (View Only or Full Use) to the Marketing operators; assign the existing `role:ei-debtor-lifecycle` only to supervisors. Do not grant EI module entry for standalone users.
+
+## PWA service-worker compatibility
+`public/sw.js` is unchanged. Its rules: HTML navigations are network-first; scripts/styles are cache-first keyed by the full URL including query. An installed PWA therefore upgrades only if every changed asset has a new URL. This was the real risk: `executive-mis-dashboard.js` (changed) was referenced by an unchanged URL and `ei-debtor-workspace.js?kyc=9` likewise. Fixed: EI script URL now `...&kyc=20261212`, workspace `?kyc=10`, contract `?kyc=4`, and every workbench module import carries `?v=20261212-kyc` (one URL per module, so ES module instances are not duplicated). The existing SW unit test now seeds the cache with the exact previous production URLs and proves they are bypassed. **Rule for future edits: bump the query on any changed workbench file.**
+
+## Test receipt
+Fixture-based (Playwright with an in-page Supabase stub): `scripts/mis-g7-reporting/*.test.mjs` 585 tests, 584 pass, 0 fail, 1 skipped (pre-existing). Repository safeguards (`source.test.mjs`, `pec-protected-path-guard.test.mjs`) 23/23 with exact-blob pins for this branch in `ei-approved-delta.mjs`; no assertion was weakened. ESLint clean on new files; the EI dashboard keeps its 65 pre-existing errors (identical to main).
+
+**Live Supabase (read-only, impersonating existing users inside a rolled-back read-only transaction, aggregate output only):** the 16-argument register returns the accepted baseline (1,900 registered, 1,505 active verified, 353 draft, 42 no profile, 395 pending), `classification_valid` present, Finance+edit+lifecycle flags true for a supervisor, geography/missing-field/lifecycle filters accepted (270 drafts missing phone or GSTIN); a user with no KYC grant gets `false` from `ei_has_capability`. Not possible without granting permissions: a live standalone `module:debtor-kyc` user, and any write. Those remain fixture-verified until step 4 above.
+
+Details of the earlier fixture suites:
 - New suite `debtor-kyc-workbench.test.mjs`: 18 tests (contract, no-second-implementation, migrations, SW rule, Marketing, supervisor, View Only, no access, filtration, Finance, unsaved/stale, revoked right, persistence, layouts 1440/1024/768/390/320, EI shortcut).
 - Legacy suites adapted because the EI dialog is now the shared workbench: `executive-intelligence-debtor-kyc` 26/26, `executive-intelligence-r8-access` 24/24. Assertions on the old register UI were repointed to the tools route or rewritten; none were relaxed on permissions.
 - Screenshots: `workbench-evidence/`.
