@@ -2,6 +2,10 @@
 
 Client-only change that consumes the server contract installed by migration `20261211155701_supply_batch_plan_wip_chronology` (server PR #601, activation receipt in [PRODUCTION_ACTIVATION_20261211.md](PRODUCTION_ACTIVATION_20261211.md)). No migration, RPC, table or unrelated module is touched. The migration was not rerun.
 
+## Delivery surface
+
+Supply Batch Plan is registered **only for Electron** in the live module registry (`v_app_module_registry`: `module_key = supply-batch-plan`, `client_key = electron`, `route_path = supply-batch-plan.html`, checked read-only 12 December 2026). It is not registered for the PWA, so acceptance is Electron acceptance (`npm start`), not PWA acceptance. This change does not alter registration, permissions or packaging.
+
 ## Principle
 
 Current WIP is an operational fact, not a planning conflict. The only conflict is the server's `chronology_status = CONFLICT` (qualified work started before the BMR was mapped). The client never compares commencement and mapping dates: it validates the server contract, maps statuses to wording, tallies counts and gates application.
@@ -13,7 +17,7 @@ Current WIP is an operational fact, not a planning conflict. The only conflict i
 | `public/shared/js/supply-batch-plan-chronology.js` (new) | Pure presenter: contract validation, status wording, evidence text, summary, apply gate, server-error text. No Supabase, no date ordering. |
 | `js/supply-batch-plan.js` | Batches read uses the explicit chronology projection from `v_batch_plan_batches_status`; table gains a Chronology column, in-progress and size-mismatch pills, a chronology filter and a status banner; Review & Apply replaces "No WIP Conflicts" (`is_wip === true`) with a server-chronology check; the obsolete `mismatch_text` replaced by `size_mismatch_label`; applying re-reads chronology fresh and blocks on conflict, review or unavailable; real server errors are shown. |
 | `supply-batch-plan.html`, `sasv-supply-batch-plan.css` | Column, filter, banner, renamed check, scoped chips. Existing tokens and layout reused. |
-| Cache | Script, stylesheet and new module use a new `?v=20261212-chronology` URL (repository precedent). The service worker is not modified: it is cache-first for static assets and the old unversioned URLs are simply no longer requested; the page HTML is already network-first. |
+| Asset versioning | Script, stylesheet and new module use a `?v=20261212-chronology` URL (repository precedent). The service worker is not modified. Because the module is Electron-only, the PWA cache behaviour is a defensive measure and is covered by the offline service-worker test, not by an acceptance step. |
 
 ## Wording (server status → user-facing)
 
@@ -57,17 +61,15 @@ Database execution of the exact client projection for header 34 was 26 ms (first
 
 ### Not executable from the build environment
 
-The cloud session's network blocks `*.supabase.co`, and no planner credential is available. Therefore **the authenticated PWA preview run, the PostgREST HTTP exposure check and end-to-end API latency are owner-side steps**. They are scripted, read-only and listed below; the contract exposure itself was confirmed in the catalog.
+The cloud session's network blocks `*.supabase.co`, Electron is not installed there, and no planner credential is available. Therefore **authenticated Electron acceptance, the PostgREST HTTP exposure check and end-to-end API latency are owner-side steps**. They are scripted, read-only and listed below; the contract exposure itself was confirmed in the catalog.
 
-## Owner acceptance checklist (on the Netlify deploy preview)
+## Owner acceptance checklist (local Electron, `npm start`)
 
-1. Hard-refresh the installed PWA; confirm the page loads `supply-batch-plan.js?v=20261212-chronology`.
-2. Run `SBP_ACCESS_TOKEN=<your session token> node scripts/supply-batch-plan-live-verify.mjs 33 34`: HTTP 200 for both, counts as in the table above (or explain operational changes), `contractAvailable: true`, one row per batch; record the latency line.
-3. November (33): Batches tab shows no "Work began before mapping"; two evidence-review rows; 23 In progress rows read "Mapped before work began".
-4. December (34): five conflict rows with mapping date, work date, activity and log id; one same-day review; banner and Review tab say the plan stays applied; Apply remains disabled.
-5. Both plans still show Applied and are read-only.
-6. On a draft with a conflict or review row: Apply disabled and explains why; on a clean draft Apply enables and a server rejection shows its actual message. Do not apply a production draft only to test.
-7. Mapping (Pick BN, Map by BN, Map Single BN Rows) and the size-mismatch pill behave as before.
-8. Check at desktop, tablet and phone widths.
+1. Sign in as a planner and open Supply Batch Plan (it appears under Planning Workspace).
+2. In a terminal: `SBP_ACCESS_TOKEN=<your session token> node scripts/supply-batch-plan-live-verify.mjs 33 34`. Expect HTTP 200, `contractAvailable: true`, one row per batch, counts as in the table above (explain any operational change); note the latency line.
+3. Header 33 (November): no "Work began before mapping"; two evidence-review rows; the 23 in-progress rows read "Mapped before work began".
+4. Header 34 (December): five conflict rows showing mapping date, work date, activity and log id; one same-day review; the banner says the plan stays applied.
+5. Both plans show Applied, Apply is disabled and nothing is editable. Do not apply or edit any production plan to test.
+6. Pick BN / Map Single BN Rows still work on an unmapped draft row (only if one exists).
 
-Merge only after acceptance; production verification follows as separately authorised. Observation, not caused by this change: at 390 px the page already scrolls horizontally (847 px) from the workflow tab strip and plan header on main; the table itself scrolls inside its container.
+Merge only after Electron acceptance; production verification follows as separately authorised. Observation, not caused by this change: at 390 px the page already scrolls horizontally (847 px) from the workflow tab strip and plan header on main; the table itself scrolls inside its container.
