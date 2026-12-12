@@ -412,3 +412,91 @@ body.sasv-supply-batch-plan [id$="Modal"] {
 body.sasv-supply-batch-plan #toast {
   display: none !important;
 }
+
+/* ── Commencement chronology (server-classified; presentation only) ─────── */
+body.sasv-supply-batch-plan .chrono-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-sm);
+  background: var(--sasv-surface-soft);
+  color: var(--sasv-text);
+  font-size: var(--sasv-text-sm);
+}
+body.sasv-supply-batch-plan .chrono-banner[hidden] {
+  display: none;
+}
+body.sasv-supply-batch-plan .chrono-banner--ok {
+  background: var(--sasv-success-bg);
+  border-color: var(--sasv-success-border);
+}
+body.sasv-supply-batch-plan .chrono-banner--warn {
+  background: var(--sasv-warning-bg);
+  border-color: var(--sasv-warning-border);
+}
+body.sasv-supply-batch-plan .chrono-banner--bad {
+  background: var(--sasv-danger-bg);
+  border-color: var(--sasv-danger-border);
+}
+
+body.sasv-supply-batch-plan .chrono-cell {
+  text-align: left;
+  min-width: 170px;
+  max-width: 260px;
+}
+body.sasv-supply-batch-plan .chrono-badge,
+body.sasv-supply-batch-plan .chrono-pill {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--sasv-border);
+  border-radius: 999px;
+  font-size: var(--sasv-text-xs, 0.75rem);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  background: var(--sasv-surface-soft);
+  color: var(--sasv-text-secondary);
+}
+body.sasv-supply-batch-plan .chrono-badge--valid {
+  background: var(--sasv-success-bg);
+  border-color: var(--sasv-success-border);
+  color: var(--sasv-success);
+}
+body.sasv-supply-batch-plan .chrono-badge--conflict,
+body.sasv-supply-batch-plan .chrono-badge--unavailable {
+  background: var(--sasv-danger-bg);
+  border-color: var(--sasv-danger-border);
+  color: var(--sasv-danger);
+}
+body.sasv-supply-batch-plan .chrono-badge--review,
+body.sasv-supply-batch-plan .chrono-pill--size {
+  background: var(--sasv-warning-bg);
+  border-color: var(--sasv-warning-border);
+  color: var(--sasv-warning);
+}
+body.sasv-supply-batch-plan .chrono-pill--wip {
+  background: var(--sasv-info-bg);
+  border-color: var(--sasv-info-border);
+  color: var(--sasv-info);
+}
+body.sasv-supply-batch-plan .chrono-reason,
+body.sasv-supply-batch-plan .chrono-evidence {
+  margin-top: 2px;
+  font-size: var(--sasv-text-xs, 0.75rem);
+  line-height: 1.35;
+  color: var(--sasv-text-secondary);
+  white-space: normal;
+}
+
+@media (max-width: 640px) {
+  body.sasv-supply-batch-plan .chrono-cell {
+    min-width: 150px;
+  }
+  body.sasv-supply-batch-plan .chrono-banner {
+    padding: 8px 10px;
+  }
+}

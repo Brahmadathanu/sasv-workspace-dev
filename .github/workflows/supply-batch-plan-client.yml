@@ -1,0 +1,39 @@
+name: Supply Batch Plan client chronology
+on:
+  pull_request:
+    paths:
+      - "js/supply-batch-plan.js"
+      - "supply-batch-plan.html"
+      - "public/shared/js/supply-batch-plan-chronology.js"
+      - "public/shared/css/sasv-supply-batch-plan.css"
+      - "public/sw.js"
+      - "scripts/supply-batch-plan-chronology*.mjs"
+      - ".github/workflows/supply-batch-plan-client.yml"
+  push:
+    branches: [main]
+    paths:
+      - "js/supply-batch-plan.js"
+      - "supply-batch-plan.html"
+      - "public/shared/js/supply-batch-plan-chronology.js"
+      - "scripts/supply-batch-plan-chronology*.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Chronology contract and PWA freshness (offline)
+        run: node --test scripts/supply-batch-plan-chronology.test.mjs
+      - name: Browser acceptance against mocked Supabase
+        run: |
+          npm install --no-save playwright@1
+          npx playwright install --with-deps chromium
+          node scripts/supply-batch-plan-chronology-browser.mjs
