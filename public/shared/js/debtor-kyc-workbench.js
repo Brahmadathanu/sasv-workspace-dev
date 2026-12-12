@@ -4,21 +4,17 @@
 // It never requests an EI dataset. Rendering follows `rights` ({view, edit, lifecycle, balance}); the server enforces every action.
 import { CLASS_DIMENSIONS, classificationOptions, changeClassification, fixedState, withFixedState, debtorError } from "./ei-debtor-contract.js?kyc=4";
 import { normalizeField, fieldFromServerError } from "./ei-debtor-fields.js?kyc=1";
-import { noRights } from "./debtor-kyc-access.js?v=20261212-kyc2";
+import { noRights, hasAnyRight } from "./debtor-kyc-access.js?v=20261212-kyc3";
+import { esc, glyph, badge as uiBadge, stateBox, fieldInput, fieldSelect, reasonField } from "./debtor-kyc-ui.js?v=20261212-kyc3";
+import { mountHistory, DEBTOR_AUDIT } from "./debtor-kyc-audit.js?v=20261212-kyc3";
+import { mountMasters } from "./debtor-kyc-masters.js?v=20261212-kyc3";
+import { mountCommercial } from "./debtor-kyc-commercial.js?v=20261212-kyc3";
 import {
   PAGE_SIZE, MANDATORY_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, GEO_KEYS, LIFECYCLES, VERIFICATIONS, STORAGE_KEY, defaultState, registerArgs, activeQuick, applyQuick,
   advancedCount, hasFilters, setGeo, toggleMissing, geoValue, geoOptions, serializeView, parseView, summaryModel, fmtInt, rowModel, verificationLabel, geoLine,
   formFromProfile, classFromProfile, missingMandatory, buildSave, reconcile, statusLine, neighbour, sortsFor, classChanged,
-} from "./debtor-kyc-model.js?v=20261212-kyc2";
+} from "./debtor-kyc-model.js?v=20261212-kyc3";
 
-const esc = (value) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-const ICON = {
-  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>', close: '<path d="M6 6l12 12M18 6 6 18"/>',
-  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>', left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
-  home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/>', check: '<path d="m5 12 5 5L20 7"/>', keys: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
-  tools: '<path d="M14 7a4 4 0 0 0 5 5l-9 9a2.1 2.1 0 0 1-3-3l9-9a4 4 0 0 0-2-2z"/>', alert: '<path d="M12 4 2 20h20z"/><path d="M12 10v5M12 18h.01"/>',
-};
-const glyph = (name, size = 16) => `<svg class="kyc-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const OPTIONAL_PROFILE = [
   ["business_name", "Business name", "ei-w2"], ["contact_person", "Contact person", ""], ["phone", "Phone", "", 'type="tel" inputmode="tel" data-validate'],
@@ -30,7 +26,7 @@ const OPTIONAL_PROFILE = [
 const SHORTCUTS = [["Ctrl S", "Save"], ["Ctrl Enter", "Save & Next"], ["Alt N / Alt P", "Next / previous debtor"], ["Enter", "Next field"], ["/", "Search"], ["Esc", "Close panel"]];
 
 export function mountDebtorKycWorkbench(host, options) {
-  const { read, mode = "page", onHome, onTools, onDenied, onChange, storage = window.sessionStorage } = options;
+  const { read, mode = "page", onHome, onDenied, onChange, storage = window.sessionStorage } = options;
   let rights = { ...noRights(), ...options.rights };
   let lookups = null, lookupsError = false;
   let saved = parseView(storage.getItem(STORAGE_KEY) || "");
@@ -39,6 +35,7 @@ export function mountDebtorKycWorkbench(host, options) {
   let rows = [], total = 0, summary = null, filtered = null, listStatus = "idle", listError = "", seq = 0, drawerOpen = false;
   let selectedId = null, detail = { status: "idle" }, detailSeq = 0, guardNext = null, disposed = false;
   let reason = storage.getItem(STORAGE_KEY + ".reason") || "";
+  let detailTab = "profile", aliasDraft = null, selectMode = false, bulkSel = new Map(), bulk = null, unmappedIndex = -1;
   const off = [];
   const timers = new Set();
   const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; };
@@ -46,32 +43,44 @@ export function mountDebtorKycWorkbench(host, options) {
   host.classList.add("kyc-wb");
   host.dataset.mode = mode;
   host.dataset.pane = "list";
+  const SECTIONS = [["register", "Debtors", "users", () => rights.view], ["masters", "Classification masters", "layers", () => rights.master?.view], ["commercial", "Commercial terms", "tag", () => rights.commercial?.view]];
+  const allowed = () => SECTIONS.filter(([, , , ok]) => ok());
+  let section = options.initialSection || storage.getItem(STORAGE_KEY + ".section") || "register";
+  if (!allowed().some(([key]) => key === section)) section = allowed()[0]?.[0] || "register";
+  let masters = null, commercial = null, lookupsVersion = 0;
   host.innerHTML = `
     <header class="kyc-top">
-      <div class="kyc-top-title"><h1>Debtor KYC</h1><p>Complete and maintain debtor classification and profiles</p></div>
+      <div class="kyc-brand"><h1>Debtor KYC</h1></div>
+      <nav class="kyc-sections" role="tablist" aria-label="Debtor KYC sections" data-sections></nav>
+      <div class="kyc-top-progress" data-progress></div>
       <div class="kyc-top-actions">
-        ${onTools ? `<button type="button" class="kyc-btn" data-act="tools">${glyph("tools")}<span class="kyc-lbl">Masters &amp; terms</span></button>` : ""}
         <details class="kyc-keys"><summary class="kyc-btn kyc-icon" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">${glyph("keys")}</summary>
           <dl>${SHORTCUTS.map(([k, d]) => `<dt><kbd>${esc(k)}</kbd></dt><dd>${esc(d)}</dd>`).join("")}</dl></details>
-        <button type="button" class="kyc-btn kyc-icon" data-act="refresh" aria-label="Refresh register" title="Refresh register">${glyph("refresh")}</button>
+        <button type="button" class="kyc-btn kyc-icon" data-act="refresh" aria-label="Refresh" title="Refresh">${glyph("refresh")}</button>
         ${onHome ? `<button type="button" class="kyc-btn" data-act="home" aria-label="Home" title="Home">${glyph("home")}<span class="kyc-lbl">HOME</span></button>` : ""}
       </div>
     </header>
-    <section class="kyc-summary" aria-label="Completion summary" data-summary></section>
-    <div class="kyc-body">
-      <aside class="kyc-list-pane" aria-label="Debtor register">
-        <div class="kyc-list-tools">
-          <div class="kyc-search"><span aria-hidden="true">${glyph("search", 15)}</span>
-            <input type="search" name="search" aria-label="Search debtors" placeholder="Search name or ledger  ( / )" autocomplete="off" value="${esc(state.search)}">
-            <button type="button" class="kyc-clear" data-act="clear-search" aria-label="Clear search" hidden>${glyph("close", 13)}</button></div>
-          <button type="button" class="kyc-btn kyc-filter-btn" data-act="drawer" aria-expanded="false" aria-controls="kycDrawer">${glyph("filter")}<span class="kyc-lbl">Filters</span><b class="kyc-count" data-adv-count hidden></b></button>
-        </div>
-        <div class="kyc-list-sub"><label class="kyc-sort">Sort <select name="sort" aria-label="Sort register"></select></label><span class="kyc-meta" data-meta role="status" aria-live="polite"></span></div>
-        <div class="kyc-chips" data-active-filters></div>
-        <div class="kyc-list-scroll" data-scroll><ul class="kyc-list" role="listbox" aria-label="Debtors" data-list></ul><div class="kyc-more" data-more></div></div>
-      </aside>
-      <main class="kyc-detail-pane" data-detail aria-live="off"></main>
+    <div class="kyc-section" data-section="register">
+      <section class="kyc-summary" aria-label="Completion summary" data-summary></section>
+      <div class="kyc-body">
+        <aside class="kyc-list-pane" aria-label="Debtor register">
+          <div class="kyc-list-tools">
+            <div class="kyc-search"><span aria-hidden="true">${glyph("search", 15)}</span>
+              <input type="search" name="search" aria-label="Search debtors" placeholder="Search name or ledger  ( / )" autocomplete="off" value="${esc(state.search)}">
+              <button type="button" class="kyc-clear" data-act="clear-search" aria-label="Clear search" hidden>${glyph("close", 13)}</button></div>
+            <button type="button" class="kyc-btn kyc-filter-btn" data-act="drawer" aria-expanded="false" aria-controls="kycDrawer">${glyph("filter")}<span class="kyc-lbl">Filters</span><b class="kyc-count" data-adv-count hidden></b></button>
+          </div>
+          <div class="kyc-list-sub"><label class="kyc-sort">Sort <select name="sort" aria-label="Sort register"></select></label>
+            ${rights.edit ? `<button type="button" class="kyc-link" data-act="select-mode" aria-pressed="false">Select</button>` : ""}<span class="kyc-meta" data-meta role="status" aria-live="polite"></span></div>
+          <div class="kyc-bulkbar" data-bulkbar hidden><span data-bulk-count></span><button type="button" class="kyc-btn kyc-primary" data-act="bulk">Classify…</button><button type="button" class="kyc-link" data-act="bulk-all">Select loaded</button><button type="button" class="kyc-link" data-act="bulk-clear">Clear</button></div>
+          <div class="kyc-chips" data-active-filters></div>
+          <div class="kyc-list-scroll" data-scroll><ul class="kyc-list" role="listbox" aria-label="Debtors" data-list></ul><div class="kyc-more" data-more></div></div>
+        </aside>
+        <main class="kyc-detail-pane" data-detail aria-live="off"></main>
+      </div>
     </div>
+    <div class="kyc-section" data-section="masters" hidden></div>
+    <div class="kyc-section" data-section="commercial" hidden></div>
     <div class="kyc-scrim" data-act="drawer-close" hidden></div>
     <aside class="kyc-drawer" id="kycDrawer" role="dialog" aria-label="Register filters" hidden data-drawer></aside>
     <div class="kyc-toast" role="status" aria-live="polite" data-toast></div>`;
@@ -138,13 +147,13 @@ export function mountDebtorKycWorkbench(host, options) {
     const m = rowModel(raw);
     const geo = geoLine(raw, lookups);
     const pips = MANDATORY_FIELDS.map(([selector, label]) => `<i class="${m.mandatoryMissing.includes(selector) ? "" : "on"}" title="${esc(label)}${m.mandatoryMissing.includes(selector) ? " missing" : ""}"></i>`).join("");
-    const balance = rights.balance && m.balance != null ? `<span class="kyc-bal" title="Outstanding balance">${esc(inr.format(Math.abs(m.balance)))}</span>` : "";
-    return `<li role="option" aria-selected="${m.id != null && m.id === selectedId}" data-i="${index}" ${m.id != null ? `data-id="${m.id}"` : ""} class="kyc-row ${m.id === selectedId ? "is-selected" : ""} ${m.openable ? "" : "is-static"}" tabindex="${m.openable ? 0 : -1}">
+    const pick = selectMode && m.openable ? `<input type="checkbox" class="kyc-pick" data-pick="${m.id}" aria-label="Select ${esc(m.name)}" ${bulkSel.has(m.id) ? "checked" : ""}>` : "";
+    return `<li role="option" aria-selected="${m.id != null && m.id === selectedId}" data-i="${index}" ${m.id != null ? `data-id="${m.id}"` : `data-unmapped="${index}"`} class="kyc-row ${m.id === selectedId || (!m.openable && unmappedIndex === index) ? "is-selected" : ""} ${m.openable ? "" : "is-static"} ${selectMode ? "has-pick" : ""}" tabindex="0">${pick}
       <div class="kyc-row-top"><span class="kyc-name">${esc(m.name)}</span><span class="kyc-badge tone-${m.tone}">${esc(m.label)}</span></div>
       <div class="kyc-row-sub">${m.ledger ? `<span class="kyc-ledger">Ledger: ${esc(m.ledger)}</span>` : ""}<span class="kyc-geo">${esc(geo || (m.lifecycle === "UNMAPPED" ? "Not registered as a debtor identity" : "No geography yet"))}</span></div>
       <div class="kyc-row-meta"><span class="kyc-pips" aria-label="${6 - m.mandatoryCount} of 6 mandatory fields set">${pips}</span>
         ${m.mandatoryCount ? `<span class="kyc-miss">${m.mandatoryCount} mandatory missing</span>` : m.valid ? '<span class="kyc-ok">Classification valid</span>' : ""}
-        ${m.verification !== "NONE" ? `<span class="kyc-ver ${m.verified ? "is-ok" : m.review ? "is-warn" : ""}">${esc(verificationLabel(m.verification))}</span>` : ""}${balance}</div></li>`;
+        ${m.verification !== "NONE" ? `<span class="kyc-ver ${m.verified ? "is-ok" : m.review ? "is-warn" : ""}">${esc(verificationLabel(m.verification))}</span>` : ""}</div></li>`;
   }
   function renderRows(reset) {
     if (reset) els.list.innerHTML = rows.map(rowHtml).join("");
@@ -178,11 +187,34 @@ export function mountDebtorKycWorkbench(host, options) {
   function renderSummary() {
     const model = summaryModel(summary, rights);
     const quick = activeQuick(state);
-    els.summary.innerHTML = `<div class="kyc-progress" role="group" aria-label="Active and verified progress">
-        <div class="kyc-progress-head"><span class="kyc-progress-num">${summary ? fmtInt(model.verified) : "—"}<small> / ${summary ? fmtInt(model.registered) : "—"}</small></span><span class="kyc-progress-pct">${summary ? model.pct.toFixed(1) + "%" : ""}</span></div>
+    const prog = $("[data-progress]");
+    if (prog) prog.innerHTML = rights.view ? `<div class="kyc-progress" role="group" aria-label="Active and verified progress" title="Active and verified of registered debtors${model.attention ? ` · ${fmtInt(model.attention)} active with invalid classification` : ""}">
+        <span class="kyc-progress-num">${summary ? fmtInt(model.verified) : "—"}<small> / ${summary ? fmtInt(model.registered) : "—"} verified</small></span>
         <div class="kyc-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${model.pct}" aria-label="Debtors active and verified"><i style="width:${Math.min(100, model.pct)}%"></i></div>
-        <span class="kyc-progress-cap">Active &amp; verified of registered debtors${model.attention ? ` · <b class="kyc-warn-text">${fmtInt(model.attention)} active with invalid classification</b>` : ""}</span></div>
-      <div class="kyc-quick" role="group" aria-label="Quick filters">${model.chips.map((c) => `<button type="button" class="kyc-q ${c.tone ? "tone-" + c.tone : ""} ${quick === c.id ? "is-on" : ""}" data-quick="${c.id}" aria-pressed="${quick === c.id}"><b>${c.count == null ? "—" : fmtInt(c.count)}</b><span>${esc(c.label)}</span></button>`).join("")}${summary && rights.balance && Number(summary.unmapped) ? `<button type="button" class="kyc-q ${state.lifecycle === "UNMAPPED" ? "is-on" : ""}" data-lifecycle="UNMAPPED" aria-pressed="${state.lifecycle === "UNMAPPED"}"><b>${fmtInt(summary.unmapped)}</b><span>Unmapped ledgers</span></button>` : ""}</div>`;
+        <span class="kyc-progress-pct">${summary ? model.pct.toFixed(1) + "%" : ""}</span></div>` : "";
+    els.summary.innerHTML = `<div class="kyc-quick" role="group" aria-label="Quick filters">${model.chips.map((c) => `<button type="button" class="kyc-q ${c.tone ? "tone-" + c.tone : ""} ${quick === c.id ? "is-on" : ""}" data-quick="${c.id}" aria-pressed="${quick === c.id}"><span>${esc(c.label)}</span><b>${c.count == null ? "—" : fmtInt(c.count)}</b></button>`).join("")}${summary && rights.balance && Number(summary.unmapped) ? `<button type="button" class="kyc-q ${state.lifecycle === "UNMAPPED" ? "is-on" : ""}" data-lifecycle="UNMAPPED" aria-pressed="${state.lifecycle === "UNMAPPED"}"><span>Unmapped ledgers</span><b>${fmtInt(summary.unmapped)}</b></button>` : ""}${model.attention ? `<span class="kyc-attn" title="Active debtors whose classification is no longer valid">${glyph("alert", 13)} ${fmtInt(model.attention)} active with invalid classification</span>` : ""}</div>`;
+  }
+
+  // ---------------------------------------------------------------- sections (register · masters · commercial) -----------------
+  function renderNav() {
+    const nav = $("[data-sections]");
+    const list = allowed();
+    nav.hidden = list.length < 2;
+    nav.innerHTML = list.map(([key, label, icon]) => `<button type="button" role="tab" class="kyc-sec-tab ${key === "register" && detail.status === "ready" && isDirty() ? "is-dirty" : ""}" data-section-tab="${key}" aria-selected="${key === section}">${glyph(icon, 15)}<span>${esc(label)}</span></button>`).join("");
+  }
+  const sectionHost = (key) => host.querySelector(`[data-section="${key}"]`);
+  const getLookups = () => lookups;
+  async function reloadLookups() { lookups = await read("ei_debtor_lookups"); lookupsVersion++; renderActiveFilters(); if (drawerOpen) renderDrawer(); if (detail.status === "ready") { detail.values = readValues(); renderDetail(); } }
+  function showSection(key) {
+    if (!allowed().some(([k]) => k === key)) return;
+    section = key;
+    try { storage.setItem(STORAGE_KEY + ".section", key); } catch { /* ignore */ }
+    for (const [k] of SECTIONS) sectionHost(k).hidden = k !== key;
+    renderNav();
+    host.dataset.section = key;
+    if (key === "masters" && !masters && lookups) masters = mountMasters(sectionHost("masters"), { read, rights, getLookups, reloadLookups, onChange, toast, onDenied: denied.bind(null, { code: "42501" }), initialKind: options.initialMaster });
+    if (key === "commercial" && !commercial && lookups) commercial = mountCommercial(sectionHost("commercial"), { read, rights, getLookups, toast, onChange, debtorFinder: options.debtorFinder, onDenied: denied.bind(null, { code: "42501" }), initialDebtor: options.initialDebtor });
+    if ((key === "masters" || key === "commercial") && !lookups) sectionHost(key).innerHTML = lookupsError ? stateBox(`Classification lists could not be loaded. <button type="button" class="kyc-btn" data-act="refresh">Retry</button>`, "error") : stateBox("Loading classification lists…", "loading");
   }
   function renderActiveFilters() {
     const chips = [];
@@ -270,8 +302,10 @@ export function mountDebtorKycWorkbench(host, options) {
     if (bar) { bar.hidden = false; bar.querySelector("button").focus(); }
   }
 
-  async function openDebtor(id, { fromList = false } = {}) {
+  async function openDebtor(id, { fromList = false, keepTab = false } = {}) {
     if (!rights.view || id == null) return;
+    if (!keepTab) { detailTab = "profile"; aliasDraft = null; }
+    historyView?.dispose(); historyView = null; bulk = null; unmappedIndex = -1;
     selectedId = id;
     host.dataset.pane = "detail";
     markSelected(); persist();
@@ -336,6 +370,8 @@ export function mountDebtorKycWorkbench(host, options) {
         <ul><li>Use <kbd>Alt N</kbd> / <kbd>Alt P</kbd> to move through the register.</li><li><kbd>Ctrl Enter</kbd> saves and opens the next debtor.</li></ul></div></div>`;
       return;
     }
+    if (d.status === "bulk") { els.detail.innerHTML = bulkHtml(); return; }
+    if (d.status === "unmapped") { const raw = rows[d.index]; els.detail.innerHTML = raw ? unmappedHtml(raw) : ""; return; }
     if (d.status === "loading") { els.detail.innerHTML = '<div class="kyc-state" role="status"><span class="kyc-spin"></span> Loading profile…</div>'; return; }
     if (d.status === "error") { els.detail.innerHTML = `<div class="kyc-state is-error" role="alert">${esc(d.message)} <button type="button" class="kyc-btn" data-act="retry-detail">Retry</button></div>`; return; }
     const { data } = d;
@@ -350,9 +386,8 @@ export function mountDebtorKycWorkbench(host, options) {
     const filled = OPTIONAL_PROFILE.filter(([k]) => String(d.values[k] ?? "").trim()).length;
     const verification = ["UNVERIFIED", "VERIFIED", "REVIEW"].map((k) => [k, verificationLabel(k)]);
     const canActivate = editable && rights.lifecycle && !active;
-    els.detail.innerHTML = `${detailHeader(d)}
-      <div class="kyc-guard" data-guard hidden role="alert"><span>You have unsaved changes.</span><button type="button" class="kyc-btn kyc-primary" data-act="guard-save">Save &amp; continue</button><button type="button" class="kyc-btn" data-act="guard-discard">Discard</button><button type="button" class="kyc-btn" data-act="guard-stay">Keep editing</button></div>
-      ${d.conflict ? conflictHtml(d.conflict) : ""}${d.notice ? `<div class="kyc-banner" role="status">${esc(d.notice)}</div>` : ""}
+    const guardHtml = `<div class="kyc-guard" data-guard hidden role="alert"><span>You have unsaved changes.</span><button type="button" class="kyc-btn kyc-primary" data-act="guard-save">Save &amp; continue</button><button type="button" class="kyc-btn" data-act="guard-discard">Discard</button><button type="button" class="kyc-btn" data-act="guard-stay">Keep editing</button></div>`;
+    const profileHtml = `      ${d.conflict ? conflictHtml(d.conflict) : ""}${d.notice ? `<div class="kyc-banner" role="status">${esc(d.notice)}</div>` : ""}
       <form class="kyc-form" novalidate>
         <section class="kyc-sec kyc-required" aria-label="Mandatory classification">
           <header><h3>Classification</h3><span class="kyc-tag is-req">Mandatory</span><span class="kyc-ready ${missing.length ? "is-warn" : "is-ok"}" data-ready>${missing.length ? `${6 - missing.length} of 6 set · missing ${esc(missing.map((m) => m.label).join(", "))}` : "All 6 set"}</span></header>
@@ -366,13 +401,16 @@ export function mountDebtorKycWorkbench(host, options) {
           <div class="kyc-grid3"><label class="kyc-fld">Verification status<select name="verification_status" ${editable && rights.lifecycle ? "" : "disabled"}>${verification.map(([k, l]) => `<option value="${k}" ${k === d.values.verification_status ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label></div>
           ${editable && !rights.lifecycle ? '<p class="kyc-hint">Verification and activation need the separate lifecycle permission.</p>' : ""}</section>
       </form>
-      ${editable ? `<footer class="kyc-actions"><label class="kyc-reason">Reason for change <span class="kyc-req">required · audit</span><input name="reason" list="kyc-reasons" value="${esc(reason)}" maxlength="2000" placeholder="e.g. Marketing KYC completion" autocomplete="off"></label>
+      ${editable ? `<footer class="kyc-actions"><label class="kyc-reason"><span>Reason for change (required, recorded in the audit history)</span><input name="reason" list="kyc-reasons" aria-label="Reason for change" value="${esc(reason)}" maxlength="2000" placeholder="Reason for change (required · audit) e.g. Marketing KYC completion" autocomplete="off"></label>
         <datalist id="kyc-reasons"><option value="Marketing KYC completion"></option><option value="Classification corrected"></option><option value="KYC details updated"></option></datalist>
         <p class="kyc-err kyc-form-err" data-form-err role="alert"></p>
         <div class="kyc-buttons"><button type="button" class="kyc-btn" data-act="save" title="Ctrl S">${!data.profile ? "Create draft" : active ? "Save changes" : status === "INACTIVE" ? "Save" : "Save draft"}</button>
           <button type="button" class="kyc-btn ${canActivate ? "" : "kyc-primary"}" data-act="save-next" title="Ctrl Enter">Save &amp; Next</button>
           ${canInactivate ? `<button type="button" class="kyc-btn kyc-danger" data-act="inactivate" title="Mark this debtor inactive (supervisor, audited)">Inactivate…</button>` : ""}
           ${canActivate ? `<button type="button" class="kyc-btn kyc-primary" data-act="activate-next" ${missing.length ? `disabled title="Complete all six mandatory fields first"` : ""}>${status === "INACTIVE" ? "Reactivate" : "Activate"} &amp; Next</button>` : ""}</div></footer>` : ""}`;
+    const tabBody = detailTab === "identity" ? identityHtml(d) : detailTab === "history" ? '<div class="kyc-tabpane" data-history-host></div>' : profileHtml;
+    els.detail.innerHTML = `${detailHeader(d)}${detailTabs()}${guardHtml}${tabBody}`;
+    if (detailTab === "history") showDetailHistory();
     syncDirty();
   }
 
@@ -384,7 +422,9 @@ export function mountDebtorKycWorkbench(host, options) {
   }
 
   function syncDirty() {
-    const flag = els.detail.querySelector("[data-dirty]"); if (flag) flag.hidden = !isDirty();
+    const dirty = isDirty();
+    const flag = els.detail.querySelector("[data-dirty]"); if (flag) flag.hidden = !dirty;
+    host.querySelector('[data-section-tab="register"]')?.classList.toggle("is-dirty", dirty);
     const filledEl = els.detail.querySelector("[data-filled]");
     if (filledEl && detail.status === "ready") filledEl.textContent = `${OPTIONAL_PROFILE.filter(([k]) => String(readValues()[k] ?? "").trim()).length} of ${OPTIONAL_PROFILE.length} filled`;
   }
@@ -394,7 +434,7 @@ export function mountDebtorKycWorkbench(host, options) {
     const fresh = [...tmp.children];
     [...root.children].forEach((label, i) => {
       const select = label.querySelector("select"), next = fresh[i].querySelector("select");
-      select.replaceChildren(...next.children); select.value = next.value; select.disabled = next.disabled; label.className = fresh[i].className;
+      const value = next.value; select.replaceChildren(...next.children); select.value = value; select.disabled = next.disabled; label.className = fresh[i].className;
     });
     const missing = missingMandatory(detail.classValues);
     const ready = els.detail.querySelector("[data-ready]");
@@ -550,17 +590,165 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
     els.list.querySelector(`[data-id="${prev}"]`)?.scrollIntoView({ block: "nearest" });
   }
 
+  // ---------------------------------------------------------------- detail tabs: profile · identity · history ---------------
+  const detailTabList = () => [["profile", "Profile"], ...(rights.identity?.view ? [["identity", "Identity & aliases"]] : []), ...(rights.audit?.view ? [["history", "History"]] : [])];
+  function detailTabs() {
+    const tabs = detailTabList();
+    if (tabs.length < 2) return "";
+    return `<div class="kyc-dtabs" role="tablist" aria-label="Debtor sections">${tabs.map(([key, label]) => `<button type="button" role="tab" data-dtab="${key}" aria-selected="${key === detailTab}">${esc(label)}</button>`).join("")}</div>`;
+  }
+  function setDetailTab(tab) {
+    if (detail.status !== "ready" || tab === detailTab || !detailTabList().some(([k]) => k === tab)) return;
+    detail.values = readValues();
+    detailTab = tab; aliasDraft = null;
+    renderDetail();
+  }
+  let historyView = null;
+  function showDetailHistory() {
+    const hostEl = els.detail.querySelector("[data-history-host]"); if (!hostEl) return;
+    historyView?.dispose();
+    const entities = DEBTOR_AUDIT.filter(([key]) => rights.identity?.view || !["ei_debtor", "ei_debtor_alias"].includes(key));
+    historyView = mountHistory(hostEl, { read, entities, id: detail.id, lookups, title: "Debtor history" });
+  }
+  function identityHtml(d) {
+    const aliases = d.data.aliases || [];
+    const canAlias = rights.edit && rights.identity?.edit;
+    return `<section class="kyc-tabpane" aria-label="Identity and aliases">
+      <dl class="kyc-facts"><div><dt>Debtor ID</dt><dd>${esc(d.id)}</dd></div><div><dt>Ledger name</dt><dd>${esc(d.data.identity?.ledger_name ?? "—")}</dd></div><div><dt>Revision</dt><dd>${esc(d.data.revision ?? 0)}</dd></div></dl>
+      <h3 class="kyc-h3">Ledger aliases</h3>
+      <p class="kyc-hint">Other names this debtor appears under in the Tally ledger. The primary alias cannot be changed.</p>
+      ${aliases.length ? `<ul class="kyc-aliases">${aliases.map((a, i) => `<li><span class="kyc-alias-name">${esc(a.source_name)}</span>${uiBadge(a.is_primary ? "Primary" : a.is_active ? "Active" : "Inactive", a.is_primary || a.is_active ? "ok" : "neutral")}${canAlias && !a.is_primary ? `<button type="button" class="kyc-btn" data-alias-toggle="${i}">${a.is_active ? "Inactivate" : "Reactivate"}</button>` : ""}</li>`).join("")}</ul>` : stateBox("No aliases recorded.")}
+      ${canAlias ? (aliasDraft ? `<form class="kyc-pform" data-alias-form novalidate><header><h3>${aliasDraft.existing ? (aliasDraft.existing.is_active ? "Inactivate alias" : "Reactivate alias") : "Add ledger alias"}</h3></header><div class="kyc-grid2">${fieldInput("party", "Observed ledger name", aliasDraft.existing?.source_name || "", { req: !aliasDraft.existing, attrs: aliasDraft.existing ? "readonly" : "", cls: "kyc-w2" })}${reasonField(reason)}</div>
+        <p class="kyc-err" data-alias-err role="alert"></p><div class="kyc-buttons"><button type="submit" class="kyc-btn kyc-primary">Confirm</button><button type="button" class="kyc-btn" data-alias-cancel>Cancel</button></div></form>`
+        : '<div class="kyc-buttons"><button type="button" class="kyc-btn" data-alias-add>Add alias…</button></div>') : ""}
+    </section>`;
+  }
+  async function submitAlias(form) {
+    const err = els.detail.querySelector("[data-alias-err]"), v = Object.fromEntries(new FormData(form));
+    err.textContent = "";
+    if (!String(v.party || "").trim()) { err.textContent = "Enter the observed ledger name."; return; }
+    if (!String(v.reason || "").trim()) { err.textContent = "Enter a reason (recorded in the audit history)."; return; }
+    const existing = aliasDraft.existing, buttons = [...form.querySelectorAll("button")]; buttons.forEach((b) => { b.disabled = true; });
+    try { await read("ei_debtor_alias_set", { p_id: detail.id, p_party: v.party.trim(), p_active: existing ? !existing.is_active : true, p_revision: existing?.revision ?? 0, p_reason: v.reason.trim() }); }
+    catch (error) {
+      buttons.forEach((b) => { b.disabled = false; });
+      err.textContent = debtorError(error);
+      if (String(error?.code) === "40001") { err.insertAdjacentHTML("beforeend", ' <button type="button" class="kyc-btn" data-alias-reload>Reload current version</button>'); err.querySelector("[data-alias-reload]").onclick = () => { aliasDraft = null; openDebtor(detail.id, { keepTab: true }); }; }
+      else await denied(error);
+      return;
+    }
+    toast("Ledger alias updated."); aliasDraft = null; onChange?.({ id: detail.id, action: "ALIAS" });
+    await openDebtor(detail.id, { keepTab: true });
+  }
+
+  // ---------------------------------------------------------------- unmapped Finance ledger -> register as a debtor ----------
+  function openUnmapped(index) {
+    const raw = rows[index]; if (!raw || raw.debtor_id != null) return;
+    guard(() => {
+      historyView?.dispose(); historyView = null; selectedId = null; unmappedIndex = index; bulk = null; detail = { status: "unmapped", index };
+      host.dataset.pane = "detail"; markSelected(); renderDetail();
+    });
+  }
+  function unmappedHtml(raw) {
+    const m = rowModel(raw), canRegister = rights.edit;
+    return `<header class="kyc-dh"><button type="button" class="kyc-btn kyc-icon kyc-back" data-act="back" aria-label="Back to register">${glyph("left")}</button><div class="kyc-dh-main"><h2>${esc(m.name)}</h2><p>Finance ledger · not yet a debtor identity</p><div class="kyc-dh-badges">${uiBadge("Unmapped ledger", "neutral")}${m.balance != null ? `<span class="kyc-chip-info">Outstanding ${esc(inr.format(Math.abs(m.balance)))}${m.bills != null ? ` · ${esc(m.bills)} bills` : ""}</span>` : ""}</div></div></header>
+      <section class="kyc-tabpane"><p class="kyc-lead">This ledger appears in Finance but has no debtor identity, so it has no classification or KYC profile yet.</p>
+      ${canRegister ? `<form class="kyc-pform" data-register-form novalidate><header><h3>Register as a debtor</h3></header><div class="kyc-grid2">${fieldInput("party", "Observed ledger name", raw.ledger_name, { attrs: "readonly", cls: "kyc-w2" })}${reasonField(reason)}</div>
+        <p class="kyc-hint">Registering creates the debtor identity and opens its profile. The ledger name becomes its primary alias.</p><p class="kyc-err" data-register-err role="alert"></p><div class="kyc-buttons"><button type="submit" class="kyc-btn kyc-primary">Register debtor</button></div></form>` : '<p class="kyc-hint">Registering a debtor needs the Debtor KYC edit permission.</p>'}</section>`;
+  }
+  async function submitRegister(form) {
+    const err = els.detail.querySelector("[data-register-err]"), v = Object.fromEntries(new FormData(form));
+    err.textContent = "";
+    if (!String(v.reason || "").trim()) { err.textContent = "Enter a reason (recorded in the audit history)."; return; }
+    const button = form.querySelector("button[type=submit]"); button.disabled = true;
+    let id;
+    try { id = await read("ei_debtor_register", { p_party: v.party, p_reason: v.reason.trim() }); }
+    catch (error) { button.disabled = false; err.textContent = debtorError(error); await denied(error); return; }
+    reason = v.reason.trim(); toast("Debtor registered."); onChange?.({ id, action: "REGISTER" });
+    unmappedIndex = -1;
+    await loadList({ keepCount: rows.length });
+    if (id != null) await openDebtor(Number(id), { fromList: true });
+  }
+
+  // ---------------------------------------------------------------- bulk classification (select mode) ------------------------
+  const bulkCount = () => bulkSel.size;
+  function renderBulkBar() {
+    const bar = $("[data-bulkbar]"); if (!bar) return;
+    bar.hidden = !selectMode;
+    $("[data-bulk-count]").textContent = bulkCount() ? `${bulkCount()} selected` : "Tick debtors to classify them together";
+    bar.querySelector("[data-act=bulk]").disabled = !bulkCount();
+    const toggle = $("[data-act=select-mode]"); if (toggle) { toggle.setAttribute("aria-pressed", String(selectMode)); toggle.textContent = selectMode ? "Done selecting" : "Select"; }
+  }
+  function setSelectMode(on) { selectMode = on && rights.edit; if (!selectMode) bulkSel.clear(); renderRows(true); renderBulkBar(); }
+  function openBulk() {
+    if (!bulkCount()) return;
+    guard(() => {
+      historyView?.dispose(); historyView = null; selectedId = null; unmappedIndex = -1; markSelected();
+      bulk = { step: "form", assignment: {}, action: rights.lifecycle ? "ACTIVATE" : "SAVE", reason, profiles: [], results: [] };
+      detail = { status: "bulk" }; host.dataset.pane = "detail"; renderDetail();
+    });
+  }
+  const bulkClassHtml = (values) => CLASS_DIMENSIONS.map(([key, label, list, name]) => {
+    const choices = classificationOptions(lookups, key, values), kerala = fixedState(lookups, values), locked = key === "state_id" && !!kerala;
+    return `<label class="kyc-fld"><span class="kyc-fld-l">${esc(label)}<em>required to activate</em></span><select name="cls:${key}" ${locked || !choices.length ? "disabled" : ""}><option value="">Not set</option>${choices.map((r) => `<option value="${esc(r.id)}" ${String(r.id) === String(values[key]) ? "selected" : ""}>${esc(r[name])}</option>`).join("")}</select></label>`;
+  }).join("");
+  function bulkHtml() {
+    const entries = [...bulkSel.values()], b = bulk;
+    const head = (title) => `<header class="kyc-dh"><button type="button" class="kyc-btn kyc-icon kyc-back" data-act="back" aria-label="Back to register">${glyph("left")}</button><div class="kyc-dh-main"><h2>${title}</h2><p>${entries.length} ${entries.length === 1 ? "debtor" : "debtors"} selected</p></div></header>`;
+    if (b.step === "form") return `${head("Bulk classification")}<form class="kyc-pform kyc-bulk" data-bulk-form novalidate><div class="kyc-grid3" data-bulk-cls>${bulkClassHtml(b.assignment)}</div>
+      <div class="kyc-grid2">${fieldSelect("action", "Lifecycle action", rights.lifecycle ? [["ACTIVATE", "Activate"], ["SAVE", "Save classification"]] : [["SAVE", "Save classification"]], b.action, { placeholder: false })}${reasonField(b.reason)}</div>
+      <p class="kyc-hint">Applies the same classification to every selected debtor. Activation needs all six fields and a valid hierarchy; the server decides each debtor.</p><p class="kyc-err" data-form-err role="alert"></p>
+      <div class="kyc-buttons"><button type="submit" class="kyc-btn kyc-primary">Review</button><button type="button" class="kyc-btn" data-bulk-cancel>Cancel</button></div></form>`;
+    if (b.step === "review") return `${head("Confirm bulk classification")}<section class="kyc-tabpane"><p class="kyc-lead">${b.action === "ACTIVATE" ? "Activate" : "Save classification for"} the selected debtors.</p>
+      <dl class="kyc-facts">${CLASS_DIMENSIONS.map(([key, label, list, name]) => `<div><dt>${esc(label)}</dt><dd>${esc(lookups?.[list]?.find((r) => String(r.id) === String(b.pclass[key]))?.[name] ?? "Not set")}</dd></div>`).join("")}</dl>
+      <ul class="kyc-aliases">${entries.map((r, i) => `<li><span class="kyc-alias-name">${esc(r.display_name || r.ledger_name)}</span>${b.profiles[i]?.status === "fulfilled" && b.profiles[i].value ? uiBadge(statusLine(b.profiles[i].value).label, "neutral") : uiBadge("Unavailable", "warn")}</li>`).join("")}</ul>
+      <p class="kyc-hint">Reason: ${esc(b.reason)}</p><div class="kyc-buttons"><button type="button" class="kyc-btn kyc-primary" data-bulk-confirm>Confirm</button><button type="button" class="kyc-btn" data-bulk-back>Back</button></div></section>`;
+    return `${head("Bulk classification result")}<section class="kyc-tabpane"><ul class="kyc-aliases">${b.results.map(([n, msg]) => `<li class="${msg === "Saved" ? "" : "is-failed"}"><span class="kyc-alias-name">${esc(n)}</span>${uiBadge(msg, msg === "Saved" ? "ok" : "danger")}</li>`).join("")}</ul><div class="kyc-buttons"><button type="button" class="kyc-btn kyc-primary" data-bulk-done>Done</button></div></section>`;
+  }
+  const bulkPayload = (a) => Object.fromEntries(GEO_KEYS.map((k) => [k, a[k] ? Number(a[k]) : null]).filter(([k, v]) => k !== "state_id" || v !== null));
+  async function bulkReview(form) {
+    const err = form.querySelector("[data-form-err]"), v = Object.fromEntries(new FormData(form));
+    bulk.action = v.action; bulk.reason = String(v.reason || "").trim(); err.textContent = "";
+    if (!bulk.reason) { err.textContent = "Enter a reason (recorded in the audit history)."; return; }
+    bulk.pclass = bulkPayload(bulk.assignment);
+    if (bulk.action === "ACTIVATE" && GEO_KEYS.some((k) => bulk.pclass[k] == null)) { err.textContent = "Select all six classification fields to activate."; return; }
+    if (bulk.action === "SAVE" && GEO_KEYS.every((k) => bulk.pclass[k] == null)) { err.textContent = "Choose at least one classification value."; return; }
+    reason = bulk.reason;
+    const entries = [...bulkSel.values()];
+    els.detail.innerHTML = stateBox("Reading current profiles…", "loading");
+    bulk.profiles = await Promise.allSettled(entries.map((r) => read("ei_debtor_profile", { p_id: r.debtor_id })));
+    bulk.step = "review"; renderDetail();
+  }
+  async function bulkRun() {
+    const entries = [...bulkSel.values()], b = bulk; b.results = [];
+    els.detail.innerHTML = stateBox(`Saving ${entries.length} debtors…`, "loading");
+    for (const [i, row] of entries.entries()) {
+      const p = b.profiles[i], name = row.display_name || row.ledger_name;
+      try {
+        if (p.status !== "fulfilled" || !p.value) throw p.reason;
+        await read("ei_debtor_save", { p_id: row.debtor_id, p_revision: p.value.revision, p_class: b.pclass, p_profile: null, p_action: b.action === "ACTIVATE" && p.value.status === "ACTIVE" ? "SAVE" : b.action, p_reason: b.reason });
+        b.results.push([name, "Saved"]);
+      } catch (error) { b.results.push([name, debtorError(error)]); }
+    }
+    b.step = "result"; onChange?.({ action: "BULK" }); renderDetail();
+    loadList({ keepCount: rows.length });
+  }
+
   // ---------------------------------------------------------------- rights ----------------------------------------------
   function setRights(next) {
     const before = JSON.stringify(rights);
     rights = { ...noRights(), ...next };
     if (JSON.stringify(rights) === before) return;
-    if (!rights.view) { rows = []; summary = null; detail = { status: "idle" }; selectedId = null; renderAll(); host.classList.add("is-denied"); els.detail.innerHTML = '<div class="kyc-state is-error" role="alert">Your access to Debtor KYC was removed. Nothing is shown.</div>'; els.list.innerHTML = ""; return; }
+    masters?.dispose(); masters = null; commercial?.dispose(); commercial = null;
+    if (!hasAnyRight(rights)) {
+      rows = []; summary = null; detail = { status: "idle" }; selectedId = null; renderNav(); renderAll(); host.classList.add("is-denied");
+      els.detail.innerHTML = '<div class="kyc-state is-error" role="alert">Your access to Debtor KYC was removed. Nothing further is loaded.</div>'; return;
+    }
     host.classList.remove("is-denied");
     if (!rights.balance && state.sort.startsWith("balance")) state = { ...state, sort: "name_asc" };
-    renderAll();
-    if (detail.status === "ready") { detail.values = readValues(); renderDetail(); }
-    loadList();
+    if (!allowed().some(([k]) => k === section)) section = allowed()[0][0];
+    renderNav(); showSection(section); renderAll();
+    if (rights.view) { if (detail.status === "ready") { detail.values = readValues(); renderDetail(); } loadList(); }
   }
   function renderAll() { renderSummary(); renderMeta(); renderActiveFilters(); renderRows(true); renderDetail(); }
 
@@ -573,7 +761,20 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
   on(host, "click", (event) => {
     const t = event.target;
     const row = t.closest(".kyc-row");
+    if (t.closest(".kyc-pick")) return;
+    if (row && row.dataset.unmapped != null) { openUnmapped(Number(row.dataset.unmapped)); return; }
     if (row && row.dataset.id) { const id = Number(row.dataset.id); if (id !== selectedId) guard(() => openDebtor(id, { fromList: true })); else host.dataset.pane = "detail"; return; }
+    const tab = t.closest("[data-section-tab]");
+    if (tab) { showSection(tab.dataset.sectionTab); return; } // unsaved profile edits stay in place while another section is open
+    const aliasToggle = t.closest("[data-alias-toggle]");
+    if (aliasToggle) { aliasDraft = { existing: detail.data.aliases[Number(aliasToggle.dataset.aliasToggle)] }; renderDetail(); els.detail.querySelector("[name=reason]")?.focus(); return; }
+    if (t.closest("[data-alias-add]")) { aliasDraft = { existing: null }; renderDetail(); els.detail.querySelector("[name=party]")?.focus(); return; }
+    if (t.closest("[data-alias-cancel]")) { aliasDraft = null; renderDetail(); return; }
+    if (t.closest("[data-bulk-cancel]") || t.closest("[data-bulk-done]")) { bulk = null; detail = { status: "idle" }; setSelectMode(false); renderDetail(); host.dataset.pane = "list"; return; }
+    if (t.closest("[data-bulk-back]")) { bulk.step = "form"; renderDetail(); return; }
+    if (t.closest("[data-bulk-confirm]")) { bulkRun(); return; }
+    const dtab = t.closest("[data-dtab]");
+    if (dtab) { setDetailTab(dtab.dataset.dtab); return; }
     const quick = t.closest("[data-quick]");
     if (quick) { guard(() => changeState(applyQuick(state, quick.dataset.quick))); return; }
     const life = t.closest("[data-lifecycle]");
@@ -583,9 +784,10 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
     const act = t.closest("[data-act]")?.dataset.act;
     if (!act) return;
     switch (act) {
-      case "refresh": guard(() => { loadList({ keepCount: rows.length }); if (selectedId && detail.status === "ready" && !isDirty()) openDebtor(selectedId); }); break;
+      case "refresh":
+        if (section === "masters" || section === "commercial") { reloadLookups().then(() => { lookupsError = false; if (masters || commercial) { masters?.refresh(); commercial?.refresh(); } else showSection(section); }).catch((e) => toast(debtorError(e), "error")); break; }
+        guard(() => { loadList({ keepCount: rows.length }); if (selectedId && detail.status === "ready" && !isDirty()) openDebtor(selectedId); }); break;
       case "home": onHome?.(); break;
-      case "tools": onTools?.(); break;
       case "drawer": setDrawer(!drawerOpen); break;
       case "drawer-close": setDrawer(false); break;
       case "clear-search": els.search.value = ""; els.search.focus(); changeState({ ...state, search: "" }); break;
@@ -596,6 +798,10 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
       case "back": guard(() => { host.dataset.pane = "list"; }); break;
       case "prev": guard(goPrev); break;
       case "next": guard(() => goNext()); break;
+      case "select-mode": setSelectMode(!selectMode); break;
+      case "bulk": openBulk(); break;
+      case "bulk-all": for (const r of rows) if (r.debtor_id != null) bulkSel.set(r.debtor_id, r); renderRows(true); renderBulkBar(); break;
+      case "bulk-clear": bulkSel.clear(); renderRows(true); renderBulkBar(); break;
       case "save": save("SAVE"); break;
       case "save-next": save("SAVE", "next"); break;
       case "activate-next": save("ACTIVATE", "next"); break;
@@ -624,6 +830,14 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
       if (["lifecycle", "verification", "completeness", "partition"].includes(t.name)) return changeState({ ...state, [t.name]: t.value }, { drawer: true });
       return;
     }
+    if (t.dataset?.pick) { const id = Number(t.dataset.pick); if (t.checked) bulkSel.set(id, rows.find((r) => r.debtor_id === id)); else bulkSel.delete(id); renderBulkBar(); return; }
+    if (detail.status === "bulk" && t.name?.startsWith("cls:")) {
+      bulk.assignment = changeClassification(bulk.assignment, t.name.slice(4), t.value, lookups, true);
+      const f = els.detail.querySelector("form"); bulk.action = f.elements.action.value; bulk.reason = f.elements.reason.value;
+      const root = els.detail.querySelector("[data-bulk-cls]"); const tmp = document.createElement("div"); tmp.innerHTML = bulkClassHtml(bulk.assignment);
+      [...root.children].forEach((label, i) => { const sel = label.querySelector("select"), nx = tmp.children[i].querySelector("select"); const value = nx.value; sel.replaceChildren(...nx.children); sel.value = value; sel.disabled = nx.disabled; });
+      return;
+    }
     if (detail.status !== "ready" || !els.detail.contains(t)) return;
     if (t.name?.startsWith("cls:")) {
       const key = t.name.slice(4);
@@ -631,6 +845,12 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
       syncClass();
     }
     syncDirty();
+  });
+  on(host, "submit", (event) => {
+    const f = event.target;
+    if (f.matches("[data-alias-form]")) { event.preventDefault(); submitAlias(f); }
+    else if (f.matches("[data-register-form]")) { event.preventDefault(); submitRegister(f); }
+    else if (f.matches("[data-bulk-form]")) { event.preventDefault(); bulkReview(f); }
   });
   on(host, "input", (event) => {
     const t = event.target;
@@ -648,8 +868,9 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
   on(host, "keydown", (event) => {
     const t = event.target;
     const mod = event.ctrlKey || event.metaKey;
-    if (mod && event.key.toLowerCase() === "s") { event.preventDefault(); save("SAVE"); return; }
-    if (mod && event.key === "Enter") { event.preventDefault(); save("SAVE", "next"); return; }
+    if (section === "register" && detail.status === "ready" && detailTab === "profile" && mod && event.key.toLowerCase() === "s") { event.preventDefault(); save("SAVE"); return; }
+    if (section === "register" && detail.status === "ready" && detailTab === "profile" && mod && event.key === "Enter") { event.preventDefault(); save("SAVE", "next"); return; }
+    if (section !== "register") return;
     if (event.altKey && !mod && event.key.toLowerCase() === "n") { event.preventDefault(); guard(() => goNext()); return; }
     if (event.altKey && !mod && event.key.toLowerCase() === "p") { event.preventDefault(); guard(goPrev); return; }
     if (event.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) { event.preventDefault(); els.search.focus(); return; }
@@ -675,10 +896,13 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
 
   // ---------------------------------------------------------------- boot -----------------------------------------------
   async function boot() {
-    renderSummary(); renderMeta(); renderDetail(); renderMore();
-    if (!rights.view) { host.classList.add("is-denied"); return; }
+    renderNav(); renderSummary(); renderMeta(); renderDetail(); renderMore();
+    if (!hasAnyRight(rights)) { host.classList.add("is-denied"); return; }
+    showSection(section);
     try { lookups = await read("ei_debtor_lookups"); }
     catch (error) { lookupsError = true; if (await denied(error)) return; toast(debtorError(error), "error"); }
+    showSection(section);
+    if (!rights.view) return;
     renderActiveFilters();
     await loadList({ keepCount: saved.loaded });
     if (saved.selectedId && rows.some((r) => r.debtor_id === saved.selectedId)) { await openDebtor(saved.selectedId); host.dataset.pane = "list"; els.list.querySelector(`[data-id="${saved.selectedId}"]`)?.scrollIntoView({ block: "center" }); }
@@ -693,7 +917,7 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
     hasUnsaved: () => isDirty(),
     getState: () => ({ state, rows, total, summary, selectedId, rights }),
     dispose() {
-      disposed = true; void disposed; seq++; detailSeq++;
+      disposed = true; void disposed; seq++; detailSeq++; masters?.dispose(); commercial?.dispose(); historyView?.dispose();
       off.forEach((fn) => fn()); timers.forEach(clearTimeout); clearTimeout(searchTimer);
       host.replaceChildren(); host.classList.remove("kyc-wb", "drawer-open", "is-denied");
     },

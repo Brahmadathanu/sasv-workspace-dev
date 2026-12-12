@@ -6,27 +6,49 @@
 import { isPermissionDenied } from "./ei-capabilities.js";
 
 export const KYC_MODULE_TARGET = "module:debtor-kyc";
-export const noRights = () => ({ view: false, edit: false, lifecycle: false, balance: false });
+const none = () => ({ view: false, edit: false });
+// view/edit/lifecycle/balance as before; master, commercial, identity and audit are the separately assignable specialist rights
+// (none implies another); finance is only ever true for an Executive Intelligence caller that already holds the Finance lens.
+export const noRights = () => ({ view: false, edit: false, lifecycle: false, balance: false, master: none(), commercial: none(), identity: none(), audit: none(), finance: false });
 
 const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
-// ei_capabilities() payload -> the four rights the workbench renders from. Edit needs view; lifecycle needs edit;
+// A specialist right is strictly `view === true`; edit additionally needs view. Anything else is denied.
+const specialist = (group, key) => {
+  const flags = isObject(group) ? group[key] : null;
+  const view = isObject(flags) && flags.view === true;
+  return { view, edit: view && flags.edit === true };
+};
+
+// ei_capabilities() payload -> the rights the workbench renders from. Edit needs view; lifecycle needs edit;
 // the balance column needs the server's debtor_balance control (Finance-backed), never inferred from KYC alone.
+// The server already requires a Debtor KYC entry (module or EI) for every specialist right, so standalone users get exactly what is granted.
 export function kycRightsFromCapabilities(data) {
   if (!isObject(data) || !isObject(data.specialized)) return noRights();
   const kyc = data.specialized.kyc;
   const view = isObject(kyc) && kyc.view === true;
   const edit = view && kyc.edit === true;
   const controls = isObject(data.controls) ? data.controls : {};
-  return { view, edit, lifecycle: edit && controls.debtor_lifecycle === true, balance: view && controls.debtor_balance === true };
+  const s = data.specialized;
+  return {
+    view, edit, lifecycle: edit && controls.debtor_lifecycle === true, balance: view && controls.debtor_balance === true,
+    master: specialist(s, "master"), commercial: specialist(s, "commercial"), identity: specialist(s, "identity"), audit: specialist(s, "audit"), finance: false,
+  };
 }
 
 // Adapter for Executive Intelligence, whose own contract (workspaceRights) already folds EI entry into each right.
 export function kycRightsFromWorkspace(rights) {
   const view = !!rights?.kyc?.view;
   const edit = view && !!rights.kyc.edit;
-  return { view, edit, lifecycle: edit && !!rights.lifecycle, balance: view && !!rights.balance };
+  const pick = (key) => ({ view: !!rights?.[key]?.view, edit: !!rights?.[key]?.view && !!rights[key].edit });
+  return {
+    view, edit, lifecycle: edit && !!rights.lifecycle, balance: view && !!rights.balance,
+    master: pick("master"), commercial: pick("commercial"), identity: pick("identity"), audit: pick("audit"), finance: !!rights?.finance,
+  };
 }
+
+// Any right that opens a section of the workspace (the register needs `view`; masters and terms have their own).
+export const hasAnyRight = (rights) => !!(rights?.view || rights?.master?.view || rights?.commercial?.view);
 
 // -> { status: "ok" | "denied" | "unavailable" | "error", rights }
 export function kycAccessFromResponse(data, error) {
@@ -36,7 +58,8 @@ export function kycAccessFromResponse(data, error) {
     return { status, rights: noRights() };
   }
   const rights = kycRightsFromCapabilities(data);
-  return { status: rights.view ? "ok" : "denied", rights };
+  return { status: hasAnyRight(rights) ? "ok" : "denied", rights };
 }
 
-export const rightsSignature = (rights) => `${+!!rights.view}${+!!rights.edit}${+!!rights.lifecycle}${+!!rights.balance}`;
+const flags = (r) => `${+!!r?.view}${+!!r?.edit}`;
+export const rightsSignature = (rights) => `${+!!rights.view}${+!!rights.edit}${+!!rights.lifecycle}${+!!rights.balance}-${flags(rights.master)}${flags(rights.commercial)}${flags(rights.identity)}${flags(rights.audit)}${+!!rights.finance}`;

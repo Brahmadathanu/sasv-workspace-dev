@@ -24,9 +24,10 @@ if (evidenceDir) fs.mkdirSync(evidenceDir, { recursive: true });
 test("access: standalone KYC rights come only from specialized.kyc and controls; EI entry is irrelevant and nothing is invented", () => {
   const flag = (view, edit) => ({ view, edit });
   const payload = (kyc, controls = {}, entry = false) => ({ entry: flag(entry, false), specialized: { kyc }, controls });
-  assert.deepEqual(access.kycRightsFromCapabilities(payload(flag(true, true))), { view: true, edit: true, lifecycle: false, balance: false });
-  assert.deepEqual(access.kycRightsFromCapabilities(payload(flag(true, true), { debtor_lifecycle: true })), { view: true, edit: true, lifecycle: true, balance: false });
-  assert.deepEqual(access.kycRightsFromCapabilities(payload(flag(true, false), { debtor_lifecycle: true, debtor_balance: true })), { view: true, edit: false, lifecycle: false, balance: true });
+  const R = (rights) => ({ ...access.noRights(), ...rights });
+  assert.deepEqual(access.kycRightsFromCapabilities(payload(flag(true, true))), R({ view: true, edit: true }));
+  assert.deepEqual(access.kycRightsFromCapabilities(payload(flag(true, true), { debtor_lifecycle: true })), R({ view: true, edit: true, lifecycle: true }));
+  assert.deepEqual(access.kycRightsFromCapabilities(payload(flag(true, false), { debtor_lifecycle: true, debtor_balance: true })), R({ view: true, edit: false, lifecycle: false, balance: true }));
   assert.deepEqual(access.kycRightsFromCapabilities(payload(flag(false, true), { debtor_lifecycle: true })), access.noRights());
   assert.deepEqual(access.kycRightsFromCapabilities(payload(flag("true", true))), access.noRights(), "only strict true grants");
   for (const bad of [null, undefined, [], "x", {}, { specialized: [] }, { specialized: { kyc: null } }]) assert.deepEqual(access.kycRightsFromCapabilities(bad), access.noRights());
@@ -35,8 +36,18 @@ test("access: standalone KYC rights come only from specialized.kyc and controls;
   assert.equal(access.kycAccessFromResponse(null, { code: "42501" }).status, "denied");
   assert.equal(access.kycAccessFromResponse(null, { code: "PGRST202" }).status, "unavailable");
   assert.equal(access.kycAccessFromResponse(null, { code: "XX000" }).status, "error");
-  assert.deepEqual(access.kycRightsFromWorkspace({ kyc: { view: true, edit: true }, lifecycle: true, balance: true }), { view: true, edit: true, lifecycle: true, balance: true });
-  assert.deepEqual(access.kycRightsFromWorkspace({ kyc: { view: false, edit: true }, lifecycle: true, balance: true }), access.noRights());
+  assert.deepEqual(access.kycRightsFromWorkspace({ kyc: { view: true, edit: true }, lifecycle: true, balance: true }), R({ view: true, edit: true, lifecycle: true, balance: true }));
+  // Specialist rights are separate and none implies another; a standalone grant never invents one; edit needs view; strict true only.
+  const wide = (specialized, controls = {}) => ({ entry: flag(false, false), specialized: { kyc: flag(true, true), ...specialized }, controls });
+  assert.deepEqual(access.kycRightsFromCapabilities(wide({ master: flag(true, true) })).master, { view: true, edit: true });
+  assert.deepEqual(access.kycRightsFromCapabilities(wide({ master: flag(true, true) })).commercial, { view: false, edit: false }, "masters do not imply commercial terms");
+  assert.deepEqual(access.kycRightsFromCapabilities(wide({ commercial: flag(false, true), identity: flag("true", true), audit: flag(true, false) })), R({ view: true, edit: true, audit: { view: true, edit: false } }), "edit without view and non-strict flags grant nothing");
+  assert.equal(access.kycRightsFromCapabilities(wide({})).finance, false, "a standalone account never has the Finance lens");
+  assert.deepEqual(access.kycRightsFromWorkspace({ kyc: { view: false }, master: { view: true, edit: true }, commercial: { view: true } }).master, { view: true, edit: true }, "an EI master-only user keeps masters");
+  assert.equal(access.hasAnyRight(access.kycRightsFromWorkspace({ kyc: { view: false }, master: { view: true, edit: false } })), true);
+  assert.equal(access.hasAnyRight(access.noRights()), false);
+  assert.equal(access.kycAccessFromResponse(wide({ kyc: flag(false, false), master: flag(true, false) }), null).status, "ok", "a master-only grant can open the workspace");
+  assert.deepEqual(access.kycRightsFromWorkspace({ kyc: { view: false, edit: true }, lifecycle: true, balance: true }), access.noRights(), "edit without view grants nothing");
   assert.equal(access.KYC_MODULE_TARGET, "module:debtor-kyc");
 });
 
@@ -136,7 +147,15 @@ test("integration: one canonical implementation; no second module, RPC signature
   assert.match(read("public/shared/js/debtor-kyc.js"), /mountDebtorKycWorkbench\(root/, "standalone page mounts the same workbench");
   const wb = read("public/shared/js/debtor-kyc-workbench.js");
   const rpcs = new Set([...wb.matchAll(/read\("([a-z_]+)"/g)].map((m) => m[1]));
-  assert.deepEqual([...rpcs].sort(), ["ei_debtor_lookups", "ei_debtor_profile", "ei_debtor_register_page", "ei_debtor_save"]);
+  assert.deepEqual([...rpcs].sort(), ["ei_debtor_alias_set", "ei_debtor_lookups", "ei_debtor_profile", "ei_debtor_register", "ei_debtor_register_page", "ei_debtor_save"]);
+  const sections = { masters: ["ei_debtor_master_set"], commercial: ["ei_debtor_register_page", "ei_debtor_scheme_page", "ei_debtor_terms_get", "ei_debtor_terms_history", "ei_debtor_terms_set", "ei_debtor_terms_withdraw"], audit: ["ei_debtor_audit_page"] };
+  for (const [name, expected] of Object.entries(sections)) {
+    const source = read(`public/shared/js/debtor-kyc-${name}.js`);
+    assert.deepEqual([...new Set([...source.matchAll(/read\("([a-z_]+)"/g)].map((m) => m[1]))].sort(), expected, `${name} uses only its canonical contracts`);
+    assert.doesNotMatch(source, /get_mis_|ei_sales|ei_management_alerts|v_mis_|executive-mis-dashboard/, `${name} requests no Executive Intelligence data`);
+  }
+  assert.equal(fs.existsSync(path.join(root, "public/shared/js/ei-debtor-workspace.js")) && /mountDebtorWorkspace/.test(read("public/shared/js/ei-debtor-workspace.js")), false, "the legacy parallel workspace is gone");
+  assert.doesNotMatch(read("public/shared/js/executive-mis-dashboard.js"), /mountDebtorWorkspace|openKycTools/, "EI has no second tools implementation");
   const page = read("public/shared/js/debtor-kyc.js");
   assert.deepEqual([...new Set([...page.matchAll(/rpc\("([a-z_]+)"/g)].map((m) => m[1]))], ["ei_capabilities"]);
   assert.doesNotMatch(wb + page, /executive-mis-dashboard|ei_sales|get_mis_|v_mis_|ei_management_alerts/, "KYC-only accounts never request EI datasets");
@@ -375,20 +394,34 @@ test("filtration: quick-filter counts reconcile with server totals; geography, U
   });
 });
 
-test("Finance-authorised KYC user sees balances, balance sorts and unmapped ledgers; they cannot be opened", { skip: !playwright }, async () => {
+test("Finance-authorised KYC user: balance sorts and unmapped ledgers; amounts only in the profile; an unmapped ledger is registered, not opened as a profile", { skip: !playwright }, async () => {
   await withBrowser(async (browser, base) => {
-    const { page } = await open(browser, base, "finance");
+    const { page, errors } = await open(browser, base, "finance");
     await ready(page);
-    assert.ok(await page.locator(".kyc-bal").count() > 0);
+    assert.equal(await page.locator(".kyc-bal").count(), 0, "register rows carry no amounts");
     assert.equal(await page.locator('select[name="sort"] option[value="balance_desc"]').count(), 1);
     assert.equal(await page.locator('[data-quick="all"] b').innerText(), "423", "420 registered + 3 unmapped ledgers");
     await page.selectOption('select[name="sort"]', "balance_desc");
     await page.waitForTimeout(150);
     assert.equal((await rpcCalls(page, "ei_debtor_register_page")).at(-1).args.p_sort, "balance_desc");
+    await openRowByName(page, await page.locator(".kyc-row[data-id]").first().getAttribute("data-id"));
+    assert.match(await page.locator(".kyc-chip-info").first().innerText(), /Outstanding ₹[\d,]+/, "the amount is shown in the profile header for Finance-authorised users");
     await page.locator('[data-lifecycle="UNMAPPED"]').click();
     await page.waitForFunction(() => document.querySelectorAll(".kyc-row.is-static").length === 3);
-    await page.locator(".kyc-row.is-static").first().click({ force: true });
+    await page.locator(".kyc-row.is-static").first().click();
     assert.equal(await page.locator(".kyc-form").count(), 0, "an unmapped ledger has no profile to open");
+    await page.locator("[data-register-form]").waitFor();
+    assert.match(await page.locator(".kyc-dh-main").innerText(), /Finance ledger · not yet a debtor identity/);
+    await page.locator("[data-register-form] button[type=submit]").click();
+    assert.match(await page.locator("[data-register-err]").innerText(), /Enter a reason/, "a reason is required before anything is sent");
+    assert.equal((await rpcCalls(page, "ei_debtor_register")).length, 0);
+    await page.fill('[data-register-form] [name="reason"]', "Registered for KYC");
+    await page.locator("[data-register-form] button[type=submit]").click();
+    await page.waitForSelector(".kyc-form");
+    assert.deepEqual((await rpcCalls(page, "ei_debtor_register")).map((c) => c.args), [{ p_party: "Fixture Unmapped Ledger A", p_reason: "Registered for KYC" }]);
+    assert.match(await page.locator(".kyc-dh-main h2").innerText(), /Fixture Unmapped Ledger A/, "the new identity opens as a profile");
+    assert.equal(await page.locator('[data-quick="no_profile"] b').innerText(), "22", "counts refresh from the server");
+    assert.deepEqual(errors, []);
   });
 });
 
@@ -575,7 +608,8 @@ test("Executive Intelligence shortcut opens the SAME workbench full viewport; EI
     const box = await page.locator("dialog.kyc-dialog").boundingBox();
     assert.deepEqual([box.width, box.height], [1440, 900], "full viewport");
     assert.equal(await page.locator("dialog.kyc-dialog .kyc-wb").count(), 1);
-    assert.equal(await page.locator('[data-act="tools"]').count(), 0, "no masters/commercial rights in this fixture, so no advanced-tools entry");
+    assert.equal(await page.locator('[data-act="tools"]').count(), 0, "there is no separate tools entry any more");
+    assert.equal(await page.locator("[data-section-tab]").count(), 1, "no masters/commercial rights in this fixture, so only the register section");
     await shot(page, "07-ei-shortcut-full-viewport");
     await page.locator("dialog.kyc-dialog .kyc-row").first().click();
     await page.waitForSelector("dialog.kyc-dialog .kyc-form");
@@ -589,4 +623,317 @@ test("Executive Intelligence shortcut opens the SAME workbench full viewport; EI
     await page.waitForFunction(() => !document.querySelector("dialog.kyc-dialog"));
     assert.deepEqual(errors.filter((e) => !/Failed to load resource/.test(e)), []);
   } finally { await browser.close(); server.close(); }
+});
+
+// ---------------------------------------------------------------- unified workspace: sections, masters, terms, identity, audit, bulk ----------
+const callNames = async (page) => new Set((await rpcCalls(page)).map((c) => c.name));
+const tabs = (page) => page.locator("[data-section-tab]").evaluateAll((els) => els.map((e) => e.dataset.sectionTab));
+const gotoSection = async (page, key) => { await page.locator(`[data-section-tab="${key}"]`).click(); await page.locator(`.kyc-section[data-section="${key}"]`).waitFor({ state: "visible" }); };
+const masterRow = (page, text) => page.locator(".kyc-mlist tbody tr", { hasText: text }).first();
+const kind = async (page, label) => { await page.locator(".kyc-mnav button", { hasText: label }).first().click(); await page.locator(".kyc-mbar h2", { hasText: label }).waitFor(); };
+
+test("sections follow the independent permissions; a Marketing account never fetches or shows specialist data", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const m = await open(browser, base, "marketing"); await ready(m.page);
+    assert.deepEqual(await tabs(m.page), ["register"]);
+    assert.equal(await m.page.locator("[data-sections]").isHidden(), true, "one section needs no navigation");
+    await openRowByName(m.page, await m.page.locator(".kyc-row[data-id]").first().getAttribute("data-id"));
+    assert.equal(await m.page.locator(".kyc-dtabs").count(), 0, "no identity or history tabs without those rights");
+    assert.deepEqual([...await callNames(m.page)].sort(), ["ei_capabilities", "ei_debtor_lookups", "ei_debtor_profile", "ei_debtor_register_page"]);
+    const spec = await open(browser, base, "specialist"); await ready(spec.page);
+    assert.deepEqual(await tabs(spec.page), ["register", "commercial"], "commercial terms alone: no masters, no history");
+    assert.equal(await spec.page.locator("[data-sections]").isVisible(), true);
+    assert.equal((await callNames(spec.page)).has("ei_debtor_master_set"), false);
+    const view = await open(browser, base, "mastersview"); await ready(view.page);
+    assert.deepEqual(await tabs(view.page), ["register", "masters"]);
+    const admin = await open(browser, base, "admin"); await ready(admin.page);
+    assert.deepEqual(await tabs(admin.page), ["register", "masters", "commercial"]);
+    for (const { errors } of [m, spec, view, admin]) assert.deepEqual(errors, []);
+  });
+});
+
+test("classification masters: only contract-supported operations; reasons, revisions, Kerala, duplicates and history", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "admin");
+    await ready(page); await gotoSection(page, "masters");
+    await page.locator(".kyc-mnav button").first().waitFor();
+    assert.deepEqual(await page.locator(".kyc-mnav button").evaluateAll((b) => b.map((x) => x.firstChild.textContent.trim())), ["Regions", "Godowns", "States / UT", "Districts", "Godown–district coverage", "Areas", "Debtor types"]);
+    // Regions and godowns are reference lists: nothing implies they can be edited.
+    for (const label of ["Regions", "Godowns"]) {
+      await kind(page, label);
+      assert.equal(await page.locator("[data-add]").count(), 0, `${label}: no Add`);
+      assert.equal(await page.locator("mpanel form, .kyc-mpanel form").count(), 0);
+      await masterRow(page, "").click();
+      assert.equal(await page.locator(".kyc-mpanel form").count(), 0, `${label}: a row opens no editor`);
+      assert.match(await page.locator(".kyc-note").innerText(), /does not allow/);
+      assert.equal(await page.locator(".kyc-table th", { hasText: "Availability" }).count(), 0);
+    }
+    // States / UT: availability only, no Add; Kerala must stay active.
+    await kind(page, "States / UT");
+    assert.equal(await page.locator("[data-add]").count(), 0);
+    await masterRow(page, "Kerala").click();
+    assert.deepEqual(await page.locator('.kyc-mpanel [name="is_active"] option').evaluateAll((o) => o.map((x) => x.value)), ["true"]);
+    assert.equal(await page.locator('.kyc-mpanel [name="is_active"]').isDisabled(), true);
+    await page.locator(".kyc-mpanel .kyc-buttons [data-close]").click();
+    await masterRow(page, "Karnataka").click();
+    await page.selectOption('.kyc-mpanel [name="is_active"]', "false");
+    await page.locator('.kyc-mpanel button[type="submit"]').click();
+    assert.match(await page.locator(".kyc-mpanel [data-form-err]").innerText(), /Enter a reason/);
+    assert.equal(await page.evaluate(() => window.__mis.masterCalls.length), 0, "nothing is sent without a reason");
+    await page.fill('.kyc-mpanel [name="reason"]', "Retire state");
+    await page.locator('.kyc-mpanel button[type="submit"]').click();
+    await page.waitForSelector(".kyc-toast.show");
+    assert.deepEqual(await page.evaluate(() => window.__mis.masterCalls.at(-1)), { p_kind: "state", p_id: 3, p_godown_id: null, p_revision: 1, p_data: { is_active: false }, p_reason: "Retire state" });
+    await masterRow(page, "Karnataka").locator("text=Inactive").waitFor();
+    await page.locator(".kyc-mpanel [data-history]").click();
+    await page.locator(".kyc-mpanel .kyc-event", { hasText: "Retire state" }).waitFor();
+    assert.equal((await rpcCalls(page, "ei_debtor_audit_page")).at(-1).args.p_entity, "ei_debtor_state");
+    // The re-read lookups drive the register classification too: an inactive State is no longer offered.
+    // Districts: create under a Region/State chain; name and availability only afterwards.
+    await kind(page, "Districts");
+    await page.locator("[data-add]").click();
+    await page.selectOption('.kyc-mpanel [name="region_id"]', "2");
+    assert.deepEqual(await page.locator('.kyc-mpanel [name="state_id"] option').evaluateAll((o) => o.map((x) => x.value)), ["", "2"], "only active States of the chosen Region, Karnataka is inactive now");
+    await page.selectOption('.kyc-mpanel [name="state_id"]', "2");
+    await page.fill('.kyc-mpanel [name="district_name"]', "Salem");
+    await page.fill('.kyc-mpanel [name="reason"]', "New district");
+    await page.locator('.kyc-mpanel button[type="submit"]').click();
+    await page.waitForSelector(".kyc-toast.show");
+    assert.deepEqual(await page.evaluate(() => window.__mis.masterCalls.at(-1)), { p_kind: "district", p_id: null, p_godown_id: null, p_revision: 0, p_data: { is_active: true, district_name: "Salem", region_id: 2, state_id: 2 }, p_reason: "New district" });
+    await masterRow(page, "Salem").click();
+    assert.equal(await page.locator('.kyc-mpanel [name="district_name"]').inputValue(), "Salem");
+    assert.equal(await page.locator('.kyc-mpanel select[name="region_id"]').count(), 0, "parents cannot be edited");
+    // Coverage: only districts of the godown's region.
+    await kind(page, "Godown–district coverage");
+    await page.locator("[data-add]").click();
+    await page.selectOption('.kyc-mpanel [name="godown_id"]', "2");
+    assert.ok((await page.locator('.kyc-mpanel [name="district_id"] option').evaluateAll((o) => o.map((x) => x.textContent))).includes("Salem"));
+    assert.equal((await page.locator('.kyc-mpanel [name="district_id"] option').evaluateAll((o) => o.map((x) => x.textContent))).includes("Kollam"), false, "Kerala districts are not offered for an outside-Kerala godown");
+    await page.selectOption('.kyc-mpanel [name="district_id"]', { label: "Salem" });
+    await page.fill('.kyc-mpanel [name="reason"]', "Coverage");
+    await page.locator('.kyc-mpanel button[type="submit"]').click();
+    await page.waitForSelector(".kyc-toast.show");
+    const cov = await page.evaluate(() => window.__mis.masterCalls.at(-1));
+    assert.deepEqual([cov.p_kind, cov.p_godown_id, cov.p_revision, cov.p_data], ["coverage", 2, 0, { is_active: true }]);
+    // Types: code is permanent and unique; stale revision offers a reload.
+    await kind(page, "Debtor types");
+    await page.locator("[data-add]").click();
+    await page.fill('.kyc-mpanel [name="code"]', "dealer");
+    await page.fill('.kyc-mpanel [name="name"]', "Dup"); await page.fill('.kyc-mpanel [name="definition"]', "Dup"); await page.fill('.kyc-mpanel [name="reason"]', "Dup");
+    await page.locator('.kyc-mpanel button[type="submit"]').click();
+    assert.match(await page.locator(".kyc-mpanel [data-form-err]").innerText(), /capital letter/);
+    await page.fill('.kyc-mpanel [name="code"]', "DEALER");
+    await page.locator('.kyc-mpanel button[type="submit"]').click();
+    await page.locator(".kyc-mpanel [data-form-err]", { hasText: "already assigned" }).waitFor();
+    await page.locator(".kyc-mpanel .kyc-buttons [data-close]").click();
+    await masterRow(page, "Hospital").click();
+    assert.equal(await page.locator('.kyc-mpanel [name="code"]').getAttribute("readonly"), "");
+    await page.evaluate(() => { window.__mis.handlers.ei_debtor_master_set = () => ({ data: null, error: { code: "40001" } }); });
+    await page.fill('.kyc-mpanel [name="name"]', "Hospital group"); await page.fill('.kyc-mpanel [name="reason"]', "Rename");
+    await page.locator('.kyc-mpanel button[type="submit"]').click();
+    await page.locator(".kyc-mpanel [data-reload]").click();
+    await page.locator('.kyc-mpanel [name="name"]').waitFor();
+    assert.equal(await page.locator('.kyc-mpanel [name="name"]').inputValue(), "Hospital", "the current version replaces the stale edit");
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("masters view-only: records and history are readable, nothing can be changed", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "mastersview");
+    await ready(page); await gotoSection(page, "masters");
+    await kind(page, "Debtor types");
+    assert.equal(await page.locator("[data-add]").count(), 0, "no Add without master edit");
+    await masterRow(page, "Dealer").click();
+    assert.equal(await page.locator('.kyc-mpanel [name="name"]').getAttribute("readonly"), "");
+    assert.equal(await page.locator('.kyc-mpanel [name="is_active"]').isDisabled(), true);
+    assert.equal(await page.locator('.kyc-mpanel button[type="submit"]').count(), 0);
+    assert.equal(await page.locator(".kyc-mpanel [data-history]").count(), 1, "audit view is its own right and is granted here");
+    assert.deepEqual(await page.evaluate(() => window.__mis.masterCalls.length), 0);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("commercial terms: type default, debtor override with explicit zero, scheme choice, dated withdrawal, authorised history only", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "specialist");
+    await ready(page); await gotoSection(page, "commercial");
+    assert.equal(await page.locator("[data-new]").count(), 0, "no actions until a scope is chosen");
+    await page.selectOption('[name="ctype"]', "1"); await page.selectOption('[name="cregion"]', "1");
+    await page.locator("[data-new]").click();
+    await page.fill('.kyc-editor [name="date"]', "2026-01-01"); await page.fill('.kyc-editor [name="discount"]', "5");
+    await page.locator("[data-scheme]").click();
+    await page.locator('[data-scheme-pick]', { hasText: "Festival 2+1" }).click();
+    await page.locator('.kyc-editor button[type="submit"]').click();
+    assert.match(await page.locator(".kyc-editor [data-form-err]").innerText(), /Enter a reason/);
+    await page.fill('.kyc-editor [name="reason"]', "Annual terms");
+    await page.locator('.kyc-editor button[type="submit"]').click();
+    await page.waitForSelector(".kyc-toast.show");
+    assert.deepEqual(await page.evaluate(() => window.__mis.termsCalls.at(-1)), { p_debtor: null, p_type: 1, p_region: 1, p_revision: 0, p_discount: 5, p_scheme: 1, p_from: "2026-01-01", p_reason: "Annual terms" });
+    await page.locator(".kyc-cmain tbody tr", { hasText: "5%" }).waitFor();
+    assert.equal(await page.locator("[data-audit]").count(), 0, "policy history needs the audit right, which this account does not hold");
+    assert.equal((await callNames(page)).has("ei_debtor_audit_page"), false);
+    // Debtor override: find a debtor through the register, explicit zero, no scheme.
+    await page.locator('[data-scope-kind="debtor"]').click();
+    await page.fill('[name="cq"]', "Sree");
+    await page.locator("[data-pick]").first().click();
+    await page.locator("[data-effective] dd b").first().waitFor();
+    await page.locator("[data-new]").click();
+    await page.fill('.kyc-editor [name="date"]', "2026-02-01"); await page.fill('.kyc-editor [name="discount"]', "0"); await page.fill('.kyc-editor [name="reason"]', "Zero discount");
+    await page.locator('.kyc-editor button[type="submit"]').click();
+    await page.waitForSelector(".kyc-toast.show");
+    const set = await page.evaluate(() => window.__mis.termsCalls.at(-1));
+    assert.deepEqual([set.p_discount, set.p_scheme, set.p_type, set.p_region], [0, null, null, null], "explicit zero is a discount; no scheme inherits");
+    assert.ok(set.p_debtor > 0);
+    await page.fill('[name="casof"]', "2026-03-01");
+    await page.locator("[data-effective]", { hasText: "0%" }).waitFor();
+    await page.locator("[data-withdraw]").click();
+    await page.fill('.kyc-editor [name="date"]', "2026-05-01"); await page.fill('.kyc-editor [name="reason"]', "End override");
+    await page.locator('.kyc-editor button[type="submit"]').click();
+    await page.locator(".kyc-cmain tbody tr", { hasText: "2026-02-01 → 2026-05-01" }).waitFor();
+    assert.deepEqual((await page.evaluate(() => window.__mis.termsCalls.at(-1))), { p_debtor: set.p_debtor, p_revision: 1, p_to: "2026-05-01", p_reason: "End override" });
+    // An account without the commercial right sees no section and no policy request.
+    const m = await open(browser, base, "marketing"); await ready(m.page);
+    assert.equal((await callNames(m.page)).has("ei_debtor_terms_history"), false);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("identity and history: aliases with reasons and revisions, authorised history per entity, no unauthorised request", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "admin");
+    await ready(page);
+    const id = await page.locator('.kyc-row[data-id]').first().getAttribute("data-id");
+    await openRowByName(page, id);
+    assert.deepEqual(await page.locator(".kyc-dtabs button").evaluateAll((b) => b.map((x) => x.textContent)), ["Profile", "Identity & aliases", "History"]);
+    // A save is audited and shows in the profile history.
+    await page.fill('[name="locality"]', "Audit locality"); await page.fill('[name="reason"]', "Locality update");
+    await page.locator('[data-act="save"]').click(); await page.waitForSelector(".kyc-toast.show");
+    await page.locator('[data-dtab="history"]').click();
+    await page.locator(".kyc-seg [data-entity]").first().waitFor();
+    assert.deepEqual(await page.locator(".kyc-seg [data-entity]").evaluateAll((b) => b.map((x) => x.textContent)), ["Identity", "Aliases", "Classification", "KYC profile"]);
+    await page.locator('.kyc-seg [data-entity="ei_debtor_kyc"]').click();
+    await page.locator(".kyc-event", { hasText: "Locality update" }).first().click();
+    await page.locator(".kyc-diff td", { hasText: "Audit locality" }).first().waitFor();
+    // Aliases.
+    await page.locator('[data-dtab="identity"]').click();
+    assert.equal(await page.locator(".kyc-aliases li").count(), 1, "the primary ledger alias");
+    assert.equal(await page.locator(".kyc-aliases [data-alias-toggle]").count(), 0, "the primary alias cannot be changed");
+    await page.locator("[data-alias-add]").click();
+    await page.fill('[data-alias-form] [name="party"]', "Fixture Alias"); await page.fill('[data-alias-form] [name="reason"]', ""); await page.locator("[data-alias-form] button[type=submit]").click();
+    assert.match(await page.locator("[data-alias-err]").innerText(), /Enter a reason/);
+    await page.fill('[data-alias-form] [name="reason"]', "Alias seen in Tally"); await page.locator("[data-alias-form] button[type=submit]").click();
+    await page.locator(".kyc-aliases li", { hasText: "Fixture Alias" }).waitFor();
+    await page.locator("[data-alias-toggle]").click();
+    await page.fill('[data-alias-form] [name="reason"]', "Retired"); await page.locator("[data-alias-form] button[type=submit]").click();
+    await page.locator(".kyc-aliases li", { hasText: "Inactive" }).waitFor();
+    assert.deepEqual((await page.evaluate(() => window.__mis.aliasCalls)).map((c) => [c.p_party, c.p_active, c.p_revision]), [["Fixture Alias", true, 0], ["Fixture Alias", false, 1]]);
+    await page.locator("[data-alias-add]").click();
+    await page.fill('[data-alias-form] [name="party"]', "Fixture Alias"); await page.fill('[data-alias-form] [name="reason"]', "Again"); await page.locator("[data-alias-form] button[type=submit]").click();
+    await page.locator("[data-alias-err]", { hasText: "already assigned" }).waitFor();
+    // The person without identity/audit rights gets neither tab nor request.
+    const m = await open(browser, base, "marketing"); await ready(m.page);
+    await openRowByName(m.page, id);
+    const names = await callNames(m.page);
+    assert.equal(names.has("ei_debtor_audit_page") || names.has("ei_debtor_alias_set"), false);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("bulk classification: select, one classification for many, review, per-debtor result; supervisor-only activation", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "marketing");
+    await ready(page);
+    await page.locator('[data-quick="draft"]').click();
+    await page.waitForFunction(() => /of 84/.test(document.querySelector("[data-meta]").innerText));
+    await page.locator('[data-act="select-mode"]').click();
+    const ids = await page.locator(".kyc-pick").evaluateAll((a) => a.slice(0, 2).map((x) => Number(x.dataset.pick)));
+    for (const id of ids) await page.locator(`.kyc-pick[data-pick="${id}"]`).check();
+    assert.match(await page.locator("[data-bulk-count]").innerText(), /2 selected/);
+    await page.locator('[data-act="bulk"]').click();
+    assert.equal(await page.locator('[name="action"] option').count(), 1, "Marketing can only save a classification, not activate");
+    await page.selectOption('[data-bulk-cls] [name="cls:region_id"]', "1");
+    assert.equal(await page.locator('[data-bulk-cls] [name="cls:state_id"]').inputValue(), "1", "IK fixes Kerala");
+    await page.selectOption('[data-bulk-cls] [name="cls:godown_id"]', "1");
+    await page.selectOption('[data-bulk-cls] [name="cls:district_id"]', "100");
+    await page.selectOption('[data-bulk-cls] [name="cls:area_id"]', { index: 1 });
+    await page.selectOption('[data-bulk-cls] [name="cls:type_id"]', "2");
+    await page.locator('[data-bulk-form] button[type=submit]').click();
+    assert.match(await page.locator("[data-form-err]").innerText(), /Enter a reason/);
+    await page.fill('[data-bulk-form] [name="reason"]', "Bulk classification");
+    await page.locator('[data-bulk-form] button[type=submit]').click();
+    await page.locator("[data-bulk-confirm]").click();
+    await page.locator("[data-bulk-done]").waitFor();
+    assert.equal(await page.locator(".kyc-aliases li .kyc-badge", { hasText: "Saved" }).count(), 2);
+    const saves = await page.evaluate(() => window.__mis.saves.filter((x) => x.p_reason === "Bulk classification"));
+    assert.deepEqual(saves.map((x) => [x.p_id, x.p_action, x.p_profile]), ids.map((id) => [id, "SAVE", null]));
+    assert.deepEqual(saves[0].p_class, { region_id: 1, godown_id: 1, state_id: 1, district_id: 100, area_id: saves[0].p_class.area_id, type_id: 2 });
+    const s = await open(browser, base, "supervisor"); await ready(s.page);
+    await s.page.locator('[data-act="select-mode"]').click(); await s.page.locator(".kyc-pick").first().check(); await s.page.locator('[data-act="bulk"]').click();
+    assert.deepEqual(await s.page.locator('[name="action"] option').evaluateAll((o) => o.map((x) => x.value)), ["ACTIVATE", "SAVE"]);
+    const v = await open(browser, base, "viewonly"); await ready(v.page);
+    assert.equal(await v.page.locator('[data-act="select-mode"]').count(), 0, "view-only accounts cannot select for bulk changes");
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("classification editor keeps controls mounted (no programmatic select focus), applies IK/State cascades, and unsaved edits survive a section change", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "admin");
+    await ready(page);
+    await page.locator('[data-quick="draft"]').click();
+    await page.waitForFunction(() => /of 84/.test(document.querySelector("[data-meta]").innerText));
+    await openRowByName(page, await page.locator(".kyc-row[data-id]").first().getAttribute("data-id"));
+    await page.evaluate(() => { window.selectFocus = []; const original = HTMLElement.prototype.focus; HTMLElement.prototype.focus = function (...a) { if (this.tagName === "SELECT") window.selectFocus.push(this.name); return original.apply(this, a); }; });
+    const field = (key) => page.locator(`.kyc-cls [name="cls:${key}"]`);
+    const survives = async (key, value) => {
+      const handle = await field(key).elementHandle();
+      await handle.evaluate((el) => { el.__survivor = 1; });
+      await field(key).focus(); await field(key).selectOption(value);
+      assert.deepEqual(await handle.evaluate((el) => ({ connected: el.isConnected, survivor: el.__survivor, active: document.activeElement === el })), { connected: true, survivor: 1, active: true }, `${key} stays mounted and focused`);
+    };
+    await page.evaluate(() => { window.selectFocus = []; });
+    await survives("region_id", "2");
+    assert.equal(await field("state_id").isEnabled(), true, "outside Kerala the State is chosen");
+    assert.equal(await field("godown_id").inputValue(), "");
+    await survives("godown_id", "2"); await survives("state_id", "2"); await survives("district_id", "114");
+    await survives("state_id", "3");
+    assert.equal(await field("district_id").inputValue(), "", "changing State resets District");
+    assert.equal(await field("godown_id").inputValue(), "2", "Godown is independent of State");
+    await survives("region_id", "1");
+    assert.equal(await field("state_id").inputValue(), "1");
+    assert.equal(await field("state_id").isDisabled(), true, "IK fixes Kerala");
+    assert.deepEqual(await page.evaluate(() => window.selectFocus), [], "no programmatic select focus after a choice");
+    // Unsaved edits are kept while another section is open and flagged on the tab.
+    await page.fill('[name="locality"]', "Kept while away");
+    await gotoSection(page, "masters");
+    assert.equal(await page.locator('[data-section-tab="register"].is-dirty').count(), 1);
+    await gotoSection(page, "register");
+    assert.equal(await page.locator('[name="locality"]').inputValue(), "Kept while away");
+    // Ctrl+S in another section must not save the hidden profile.
+    await gotoSection(page, "masters");
+    const before = await page.evaluate(() => window.__mis.saves.length);
+    await page.keyboard.press("Control+s");
+    assert.equal(await page.evaluate(() => window.__mis.saves.length), before);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("responsive: masters and terms are usable at tablet and phone widths without page overflow", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    for (const [name, width, height] of [["tablet-768", 768, 1024], ["phone-390", 390, 844], ["phone-320", 320, 640], ["laptop-1280", 1280, 800]]) {
+      const { page, errors } = await open(browser, base, "admin", { width, height });
+      await ready(page);
+      for (const key of ["masters", "commercial"]) {
+        await gotoSection(page, key);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, `${name}: ${key} has no page-level horizontal overflow`);
+      }
+      await gotoSection(page, "masters"); await kind(page, "Debtor types");
+      await masterRow(page, "Dealer").click();
+      assert.equal(await page.locator(".kyc-mpanel form").isVisible(), true, `${name}: the editor is reachable`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
+      if (evidenceDir) { await shot(page, `08-masters-${name}`); await gotoSection(page, "commercial"); await shot(page, `09-commercial-${name}`); }
+      assert.deepEqual(errors, []);
+    }
+  });
 });

@@ -10,15 +10,20 @@ export function kycWorkbenchFixture() {
   const P = {
     marketing: { view: 1, edit: 1, lifecycle: 0, balance: 0 }, supervisor: { view: 1, edit: 1, lifecycle: 1, balance: 0 }, viewonly: { view: 1, edit: 0, lifecycle: 0, balance: 0 },
     finance: { view: 1, edit: 1, lifecycle: 1, balance: 1 }, "ei-full": { view: 1, edit: 1, lifecycle: 1, balance: 1, ei: 1 }, none: { view: 0, edit: 0, lifecycle: 0, balance: 0 },
+    // Specialist rights are 0 (none), 1 (view) or 2 (edit). A standalone user holds them with module:debtor-kyc and never with EI entry.
+    admin: { view: 1, edit: 1, lifecycle: 1, balance: 0, master: 2, commercial: 2, identity: 2, audit: 1 },
+    mastersview: { view: 1, edit: 1, lifecycle: 0, balance: 0, master: 1, audit: 1 }, specialist: { view: 1, edit: 1, lifecycle: 0, balance: 0, commercial: 2 },
+    "ei-tools": { view: 1, edit: 1, lifecycle: 1, balance: 1, ei: 1, master: 2, commercial: 2, identity: 2, audit: 1 },
   };
   const grant = () => ({ ...(P[caps] || P.none), ...(window.__kycGrant || {}) });
   const flag = (view, edit) => ({ view: !!view, edit: !!edit });
+  const sp = (level) => flag(level >= 1, level >= 2);
   const lenses = (on) => Object.fromEntries(["overview", "materials", "finished_goods", "production", "sales", "finance", "alerts"].map((k) => [k, flag(on, false)]));
   mis.handlers.ei_capabilities = () => {
     if (caps === "error") return fail("XX000");
     const g = grant();
     return ok({ entry: flag(g.ei, g.ei), scope: "all", lenses: lenses(g.ei), allowed_source_sections: [],
-      specialized: { kyc: flag(g.view, g.edit), commercial: flag(0, 0), lifecycle: flag(g.lifecycle, g.lifecycle), master: flag(0, 0), identity: flag(0, 0), audit: flag(0, 0), export: flag(0, 0) },
+      specialized: { kyc: flag(g.view, g.edit), commercial: sp(g.commercial), lifecycle: flag(g.lifecycle, g.lifecycle), master: sp(g.master), identity: sp(g.identity), audit: sp(g.audit), export: flag(0, 0) },
       controls: { finance_export: false, debtor_lifecycle: !!g.lifecycle && !!g.edit, debtor_balance: !!g.balance }, alert_handling_supported: false });
   };
 
@@ -38,7 +43,9 @@ export function kycWorkbenchFixture() {
     lookups.coverage.push({ godown_id: godown, district_id: id, is_active: true });
     for (const a of ["Town centre", "Market road", "Bus stand", "Hospital junction"]) lookups.areas.push({ id: id * 10 + lookups.areas.length % 7, district_id: id, area_name: `${name} – ${a}`, is_active: true });
   });
-  let areaSeq = 1; lookups.areas.forEach((a) => { a.id = 1000 + areaSeq++; });
+  lookups.states.forEach((x) => { x.revision = 1; x.state_kind = "STATE"; }); lookups.districts.forEach((x) => { x.revision = 1; x.state_name = lookups.states.find((st) => st.id === x.state_id).state_name; });
+  lookups.coverage.forEach((x) => { x.revision = 1; }); lookups.types.forEach((x) => { x.revision = 1; x.definition = `${x.name} accounts`; });
+  let areaSeq = 1; lookups.areas.forEach((a) => { a.id = 1000 + areaSeq++; a.revision = 1; });
   const district = (id) => lookups.districts.find((d) => d.id === id);
 
   
@@ -139,7 +146,7 @@ export function kycWorkbenchFixture() {
     const r = DEBTORS.find((d) => d.id === a.p_id); if (!r) return ok(null);
     const valid = effective(r.classification), st = lookups.states.find((s) => s.id === r.classification.state_id);
     return ok({ identity: { id: r.id, ledger_name: r.ledger_name }, classification: { ...r.classification, state_name: st?.state_name ?? null }, profile: r.profile ? { ...r.profile, verification_status: r.verification, lifecycle_status: r.lifecycle } : null,
-      revision: r.revision, status: r.lifecycle || "DRAFT", classification_valid: valid, aliases: null });
+      revision: r.revision, status: r.lifecycle || "DRAFT", classification_valid: valid, aliases: grant().identity ? aliasesOf(r) : null });
   };
   mis.saves = [];
   mis.handlers.ei_debtor_save = (a) => {
@@ -160,7 +167,84 @@ export function kycWorkbenchFixture() {
     if (a.p_profile?.verification_status) r.verification = a.p_profile.verification_status;
     r.verification ||= "UNVERIFIED"; r.lifecycle = a.p_action === "ACTIVATE" ? "ACTIVE" : a.p_action === "INACTIVATE" ? "INACTIVE" : r.lifecycle || "DRAFT";
     r.revision += 1; r.updated_at = new Date().toISOString();
+    log("ei_debtor_kyc", r.id, a.p_reason, null, { ...r.profile, lifecycle_status: r.lifecycle, verification_status: r.verification, revision: r.revision });
+    if (a.p_class) log("ei_debtor_classification", r.id, a.p_reason, null, { ...next });
     return ok({ debtor_id: r.id, revision: r.revision, status: r.lifecycle, classification_valid: effective(next) });
+  };
+
+  // ---- specialist contracts (masters, commercial terms, identity, audit): same shapes and refusals as the canonical RPCs ----
+  const aliasStore = new Map(); const auditLog = []; const log = (entity_name, entity_id, reason, old_record, new_record) => auditLog.unshift({ entity_name, entity_id, reason, old_record, new_record, event_at: new Date().toISOString(), operation: "UPSERT", actor_user_id: "fixture-user" });
+  const aliasesOf = (r) => [{ source_name: r.ledger_name, is_primary: true, is_active: true, revision: 1 }, ...(aliasStore.get(r.id) || [])];
+  const can = (key, level) => (grant()[key] || 0) >= level;
+  const page = (rowsAll, a) => ({ total_rows: rowsAll.length, rows: rowsAll.slice(a.p_offset ?? 0, (a.p_offset ?? 0) + (a.p_limit ?? 50)) });
+  mis.masterCalls = []; mis.termsCalls = []; mis.aliasCalls = []; mis.registerCalls = [];
+  const KEYS = { state: "states", district: "districts", area: "areas", type: "types", coverage: "coverage" };
+  mis.handlers.ei_debtor_master_set = (a) => {
+    mis.masterCalls.push(JSON.parse(JSON.stringify(a)));
+    if (!can("master", 2) || !grant().edit) return fail("42501", "permission denied");
+    const rowsOf = lookups[KEYS[a.p_kind]]; if (!rowsOf) return fail("22023");
+    if (!String(a.p_reason || "").trim()) return fail("22023", "reason");
+    const idx = rowsOf.findIndex((x) => a.p_kind === "coverage" ? x.district_id === a.p_id && x.godown_id === a.p_godown_id : x.id === a.p_id);
+    const prev = rowsOf[idx];
+    if ((prev?.revision ?? 0) !== a.p_revision) return fail("40001");
+    if (a.p_kind === "state") {
+      if (!prev || Object.keys(a.p_data).join() !== "is_active") return fail("22023");
+      if (prev.state_name === "Kerala" && !a.p_data.is_active) return fail("23514");
+    }
+    if (a.p_kind === "type" && !prev && rowsOf.some((x) => x.code === a.p_data.code)) return fail("23505");
+    const next = { ...prev, ...a.p_data, revision: (prev?.revision ?? 0) + 1 };
+    if (!prev) {
+      if (a.p_kind === "coverage") { Object.assign(next, { district_id: a.p_id, godown_id: a.p_godown_id }); if (rowsOf.some((x) => x.district_id === a.p_id && x.godown_id === a.p_godown_id)) return fail("23505"); }
+      else next.id = 5000 + rowsOf.length;
+      if (a.p_kind === "district") { const st = lookups.states.find((x) => x.id === a.p_data.state_id); if (!st || st.region_id !== a.p_data.region_id) return fail("23514"); next.state_name = st.state_name; }
+    }
+    if (idx >= 0) rowsOf[idx] = next; else rowsOf.push(next);
+    log({ state: "ei_debtor_state", district: "ei_debtor_district", area: "ei_debtor_area", type: "ei_debtor_type", coverage: "ei_debtor_godown_district" }[a.p_kind], a.p_kind === "coverage" ? a.p_id : next.id, a.p_reason, prev || null, next);
+    return ok(next);
+  };
+  mis.handlers.ei_debtor_audit_page = (a) => {
+    const terms = a.p_entity.startsWith("ei_debtor_terms") || a.p_entity === "ei_debtor_type_terms";
+    if (!(terms ? can("commercial", 1) : can("audit", 1)) || (["ei_debtor", "ei_debtor_alias"].includes(a.p_entity) && !can("identity", 1))) return fail("42501", "permission denied");
+    return ok(page(auditLog.filter((x) => x.entity_name === a.p_entity && x.entity_id === a.p_id), a));
+  };
+  const SCHEMES = [{ id: 1, scheme_name: "Festival 2+1" }, { id: 2, scheme_name: "Hospital bulk" }, { id: 3, scheme_name: "Retail launch" }];
+  const policies = new Map();
+  const pkey = (a) => a.p_debtor ? `d:${a.p_debtor}` : `t:${a.p_type}:${a.p_region}`;
+  const hist = (k) => { if (!policies.has(k)) policies.set(k, { rows: [], revision: 0 }); return policies.get(k); };
+  mis.handlers.ei_debtor_scheme_page = (a) => !can("commercial", 1) ? fail("42501") : ok(page(SCHEMES.filter((x) => x.scheme_name.toLowerCase().includes((a.p_search || "").toLowerCase())), a));
+  mis.handlers.ei_debtor_terms_history = (a) => { if (!can("commercial", 1)) return fail("42501"); const h = hist(pkey(a)); return ok({ ...page(h.rows, a), revision: h.revision }); };
+  mis.handlers.ei_debtor_terms_get = (a) => {
+    if (!can("commercial", 1)) return fail("42501"); if (!DEBTORS.some((d) => d.id === a.p_id)) return ok(null);
+    const o = hist(`d:${a.p_id}`).rows.find((x) => x.effective_from <= a.p_date && (!x.effective_to || a.p_date < x.effective_to));
+    return ok({ discount_percent: o?.discount_percent ?? null, discount_source: o?.discount_percent != null ? "OVERRIDE" : "UNCONFIGURED", scheme_source: o?.scheme_id != null ? "OVERRIDE" : "UNCONFIGURED", scheme_name: SCHEMES.find((x) => x.id === o?.scheme_id)?.scheme_name ?? null, region_id: 1, type_id: 1 });
+  };
+  mis.handlers.ei_debtor_terms_set = (a) => {
+    mis.termsCalls.push(JSON.parse(JSON.stringify(a)));
+    if (!can("commercial", 2)) return fail("42501"); const h = hist(pkey(a));
+    if (a.p_revision !== h.revision) return fail("40001");
+    const prior = h.rows[0]; if (prior && a.p_from <= prior.effective_from) return fail("23P01");
+    if (prior && !prior.effective_to) prior.effective_to = a.p_from;
+    const row = { id: h.revision + 1, discount_percent: a.p_discount, scheme_id: a.p_scheme, scheme_name: SCHEMES.find((x) => x.id === a.p_scheme)?.scheme_name, effective_from: a.p_from, effective_to: null, reason: a.p_reason };
+    h.rows.unshift(row); h.revision++; log(a.p_debtor ? "ei_debtor_terms_override" : "ei_debtor_type_terms", a.p_debtor ?? row.id, a.p_reason, null, row); return ok(row);
+  };
+  mis.handlers.ei_debtor_terms_withdraw = (a) => {
+    mis.termsCalls.push(JSON.parse(JSON.stringify(a)));
+    if (!can("commercial", 2)) return fail("42501"); const h = hist(`d:${a.p_debtor}`); if (a.p_revision !== h.revision) return fail("40001");
+    h.rows[0].effective_to = a.p_to; h.revision++; return ok(h.rows[0]);
+  };
+  mis.handlers.ei_debtor_alias_set = (a) => {
+    mis.aliasCalls.push(JSON.parse(JSON.stringify(a)));
+    if (!grant().edit || !can("identity", 2)) return fail("42501");
+    const list = aliasStore.get(a.p_id) || []; const i = list.findIndex((x) => x.source_name === a.p_party);
+    if (i !== -1 && !a.p_revision) return fail("23505"); if (i !== -1 && list[i].revision !== a.p_revision) return fail("40001");
+    const row = { source_name: a.p_party, is_primary: false, is_active: a.p_active, revision: (a.p_revision || 0) + 1 };
+    if (i === -1) list.push(row); else list[i] = row; aliasStore.set(a.p_id, list); log("ei_debtor_alias", a.p_id, a.p_reason, null, row); return ok(row);
+  };
+  mis.handlers.ei_debtor_register = (a) => {
+    mis.registerCalls.push(JSON.parse(JSON.stringify(a)));
+    if (!grant().edit) return fail("42501"); if (!UNMAPPED.some(([n]) => n === a.p_party)) return fail("22023", "Unknown Tally debtor ledger");
+    const id = DEBTORS.length + 1; DEBTORS.push({ id, ledger_name: a.p_party, revision: 0, profile: null, lifecycle: null, verification: null, classification: { ...blank }, updated_at: new Date().toISOString() });
+    UNMAPPED.splice(UNMAPPED.findIndex(([n]) => n === a.p_party), 1); log("ei_debtor", id, a.p_reason, null, { ledger_name: a.p_party }); return ok(id);
   };
   // Test hook: another user saves the same debtor.
   window.__kyc = { concurrent: (id, patch) => { const r = DEBTORS.find((d) => d.id === id); r.profile = { ...(r.profile || {}), ...patch }; r.revision += 1; }, data: DEBTORS, grant: (g) => { window.__kycGrant = g; } };

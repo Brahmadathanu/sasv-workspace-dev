@@ -3,8 +3,8 @@
 // any server refusal, so a granted or revoked right is reflected without a reload.
 import { supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
-import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261212-kyc2";
-import { kycAccessFromResponse, rightsSignature, noRights } from "./debtor-kyc-access.js?v=20261212-kyc2";
+import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261212-kyc3";
+import { kycAccessFromResponse, rightsSignature, noRights, hasAnyRight } from "./debtor-kyc-access.js?v=20261212-kyc3";
 
 const root = document.getElementById("kycRoot");
 const message = (title, text) => {
@@ -36,7 +36,7 @@ async function readAccess() {
     if (next.status === "nosession") { Platform.goHome(); return null; }
     // A failed re-read (offline) keeps what was granted: the server enforces every request regardless.
     if (next.status === "error" || next.status === "unavailable") return current;
-    if (rightsSignature(next.rights) !== rightsSignature(current)) { current = next.rights; if (!current.view) { workbench.setRights(current); return current; } }
+    if (rightsSignature(next.rights) !== rightsSignature(current)) { current = next.rights; if (!hasAnyRight(current)) { workbench.setRights(current); return current; } }
     return next.rights;
   };
   workbench = mountDebtorKycWorkbench(root, { read, rights: current, mode: "page", onHome: () => Platform.goHome(), onDenied: reread });

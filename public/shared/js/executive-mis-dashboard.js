@@ -1,7 +1,7 @@
 import { CLASS_DIMENSIONS, KYC_ROUTE, INCOMPLETE_KYC_ROUTE, KYC_TOOLS_ROUTE, isKycRoute, classificationArgs, changeClassification, collectBillPages, debtorError } from "./ei-debtor-contract.js?kyc=4";
-import { mountDebtorWorkspace, classificationFields, swapFields } from "./ei-debtor-workspace.js?kyc=10";
-import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261212-kyc2";
-import { kycRightsFromWorkspace } from "./debtor-kyc-access.js?v=20261212-kyc2";
+import { classificationFields, swapFields } from "./ei-debtor-workspace.js?kyc=11";
+import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261212-kyc3";
+import { kycRightsFromWorkspace } from "./debtor-kyc-access.js?v=20261212-kyc3";
 import {
   emptyCapabilities, capabilitiesFromResponse, canLens, canSource, canEnterKyc, kycOnly, hasAnyAccess, landingTab, visibleTabIds, workspaceRights,
   capabilitySignature, lostRights, isPermissionDenied,
@@ -1667,7 +1667,6 @@ function openDebtorKyc(hash, trigger) {
   if (!canEnterKyc(CAPS) || kycDialog?.open) return;
   closeAllFilterDrawers();
   closeKpiPopover();
-  if (hash === KYC_TOOLS_ROUTE) { openKycTools(trigger, true); return; }
   const el = document.createElement("dialog");
   el.className = "kyc-dialog";
   el.setAttribute("aria-label", "Debtor KYC");
@@ -1694,34 +1693,15 @@ function openDebtorKyc(hash, trigger) {
   document.body.append(el);
   el.showModal();
   kycDialog = el;
-  const advanced = rights().master.view || rights().commercial.view || rights().identity.view || rights().audit.view;
+  // #finance/debtor-tools lands on the first management section the person may use (masters, then commercial terms), in the same workbench.
+  const initialSection = hash === KYC_TOOLS_ROUTE ? (rights().master.view ? "masters" : rights().commercial.view ? "commercial" : "register") : undefined;
   workbench = mountDebtorKycWorkbench(el.querySelector(".kyc-host"), {
-    read: readDebtorRpc, rights: kycRightsFromWorkspace(rights()), mode: "embedded",
+    read: readDebtorRpc, rights: kycRightsFromWorkspace(rights()), mode: "embedded", initialSection,
+    // A person with commercial terms and the Finance lens (but no KYC view) may pick a debtor from the Finance receivables list.
+    debtorFinder: rights().finance ? async (search) => (await readDebtorRpc("get_mis_finance_party_page", { p_search: search, p_group_filter: "receivables", p_limit: 20, p_offset: 0 })).filter((row) => row.debtor_id).map((row) => ({ id: row.debtor_id, label: row.party_name })) : undefined,
     initial: hash === INCOMPLETE_KYC_ROUTE ? { partition: "unclassified" } : undefined,
     // A server refusal re-reads the one capability contract; the workbench then re-renders from what is still granted.
     onDenied: async () => { await refreshCapabilities(); return kycRightsFromWorkspace(rights()); },
-    onChange: () => { financeClassificationChanged = true; financeLookups = null; },
-    // Classification masters, commercial terms, aliases and audit history keep their existing EI workspace for users holding those rights.
-    onTools: advanced ? () => openKycTools(el.querySelector(".kyc-host")) : undefined,
-  });
-}
-
-// Classification masters, commercial terms, aliases and audit history. Reached from the workbench, or directly by #finance/debtor-tools.
-function openKycTools(trigger, standalone = false) {
-  const modal = openFinanceLayer(standalone ? "Debtor KYC" : "Debtor masters and commercial terms", { workspace: true, trigger, onClose: () => {
-    dispose();
-    if (!standalone || kycDialog !== modal.el) return;
-    kycDialog = null;
-    if (isKycRoute(window.location.hash)) {
-      KYC_HASH = "";
-      window.history.replaceState(null, "", `#${ACTIVE_TAB}`);
-    }
-    if (trigger && !trigger.isConnected) $("openDebtorKyc")?.focus({ preventScroll: true });
-  } });
-  if (standalone) kycDialog = modal.el;
-  const dispose = mountDebtorWorkspace(modal.body, {
-    read: readDebtorRpc, rights: rights(), esc: escapeHtml, money: formatCurrencyINR, partition: "all",
-    openDialog: openFinanceLayer, glyph: GLYPH, trapTab,
     onChange: () => { financeClassificationChanged = true; financeLookups = null; },
   });
 }
