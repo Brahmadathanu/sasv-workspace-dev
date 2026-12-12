@@ -30,7 +30,8 @@ Preserved exactly: separate MOS column after stock quantity (Overview and Stock 
 - `public/shared/css/sasv-stock-purchase-explorer.css` — new section UI-MOD-SPE-2 (tokens only).
 - `public/shared/js/stock-purchase-explorer.js` — display helpers (`th`/`td`, classification labels, EI dates), drawer open/close/focus and badge, card metric wrapper. No loader, RPC, filter or calculation change.
 - `public/shared/stock-purchase-explorer.html` — drawer and search-icon markup; asset versions `?v=20261212-ei`.
-- `public/sw.js` — the Explorer stylesheet joins the network-first set already used for the page script (no cache generation change).
+- `public/sw.js` — **unchanged** (protected by the PEC guard). The stylesheet is cache-first but keyed by URL, so the new `?v=20261212-ei` is a fresh cache entry while the page and script are network-first: no stale pairing.
+- `scripts/spe-search-browser.mjs` — the stock-tab check waited for the removed "Verified" label; it now checks the verified data attribute and the separate MOS cell/card line.
 - `scripts/explorer-ei/` — synthetic browser harness and 13 regression tests.
 - `scripts/inv-c1-client-activation.test.mjs` — two Explorer-owned assertions that had gone stale (label text removed in `8e715a80`; pinned asset version) now assert the current behaviour.
 

@@ -124,8 +124,6 @@ self.addEventListener("fetch", (event) => {
     /\/shared\/css\/sasv-fg-bulk-internal-transfer\.css$/.test(url.pathname) ||
     // Keep the single Supabase client and its preview boot modules in step.
     /\/shared\/js\/(?:supabaseClient|inventory-preview-session|stock-purchase-explorer|mrp-material-board|canonical-inventory-preview)\.js$/.test(url.pathname) ||
-    // Explorer EI harmonisation: its stylesheet is paired with the network-first page and script (the ?v= query also changes).
-    /\/shared\/css\/sasv-stock-purchase-explorer\.css$/.test(url.pathname) ||
     // PEC ERP: the shared module must not pair newly served HTML with stale
     // cached paging/client logic or visual styles in installed PWAs.
     // WP10: four classification masters now use governed RPCs and import two

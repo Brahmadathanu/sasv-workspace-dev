@@ -246,12 +246,12 @@ test("tablet width keeps the table lens with horizontal scroll inside the table 
   await page.context().close();
 });
 
-test("PWA compatibility: page, script and stylesheet versions advance together; the stylesheet is network-first", () => {
+test("PWA compatibility: page, script and stylesheet versions advance together; the service worker is untouched", () => {
   const html = fs.readFileSync(new URL("../../public/shared/stock-purchase-explorer.html", import.meta.url), "utf8");
   assert.match(html, /css\/sasv-stock-purchase-explorer\.css\?v=20261212-ei/);
   assert.match(html, /js\/stock-purchase-explorer\.js\?v=20261212-ei/);
   const sw = fs.readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /sasv-stock-purchase-explorer\\\.css\$/);
+  assert.ok(!sw.includes("sasv-stock-purchase-explorer.css"), "service worker untouched (protected by the PEC guard; the versioned URL is a fresh cache key)");
 });
 
 test("presentation-only: no stock, MOS or query code changed in the loaders", () => {
