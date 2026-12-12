@@ -204,14 +204,7 @@
         flex: 1 1 auto;
         min-width: 0;
       }
-      /* ordering: source kind (promoted) -> search -> date -> reset -> advanced toggle */
-      .filters-primary .primary-item.source {
-        order: 0;
-        /* Prefer a moderate fixed basis but allow shrink/grow. Use clamp to
-           provide an intelligent width range that adapts to viewport size. */
-        flex: 0 1 140px;
-        width: clamp(96px, 14%, 160px);
-      }
+      /* ordering: search -> date -> reset -> advanced toggle */
       .filters-primary .primary-item.search {
         order: 1;
       }
@@ -490,7 +483,7 @@
         /* Hide the in-flow primary filter bar in the page flow (we show a compact
              search above the table). When the off-canvas drawer is opened, reveal
              the full primary filters inside the drawer in a vertical layout so
-             all controls (including Source Kind) are accessible. */
+             all controls are accessible. */
         .filters-primary {
           display: none;
         }
@@ -1822,7 +1815,7 @@
       }
     </style>
     <!-- SPE-1 specialization after inline legacy styles so token rules win cascade -->
-    <link rel="stylesheet" href="./css/sasv-stock-purchase-explorer.css?v=20261212-refine" />
+    <link rel="stylesheet" href="./css/sasv-stock-purchase-explorer.css?v=20261212-final2" />
   </head>
   <body class="sasv-stock-purchase-explorer" data-theme="system">
     <div class="page spe-page">
@@ -1952,18 +1945,8 @@
           </div>
           <div class="popover-body" id="mobileFiltersContent">
             <fieldset class="spe-filter-group">
-              <legend>Source and period</legend>
+              <legend>Period</legend>
               <div class="filters-grid spe-filter-drawer-grid">
-              <label class="filter-field source">
-                <span class="label-text">Source Kind (Tally)</span>
-                <select id="classification">
-                  <option value="all">(All)</option>
-                  <option value="rm">RM</option>
-                  <option value="plm">PM</option>
-                  <option value="consumable">Consumables</option>
-                  <option value="fuel">Fuel</option>
-                </select>
-              </label>
               <label class="filter-field date">
                 <span class="label-text">Date Range</span>
                 <input
@@ -2171,6 +2154,6 @@
     <script src="../vendor/flatpickr.min.js"></script>
     <script src="../vendor/plugins/confirmDate/confirmDate.js"></script>
     <script src="../vendor/tom-select/tom-select.complete.min.js"></script>
-    <script type="module" src="js/stock-purchase-explorer.js?v=20261212-refine"></script>
+    <script type="module" src="js/stock-purchase-explorer.js?v=20261212-final2"></script>
   </body>
 </html>
