@@ -41,9 +41,8 @@ test("consumption rates distinguish a verified zero from an unavailable rate", a
   assert.doesNotMatch(target.textContent, /MOS|stock|preview/i);
 });
 
-test("Explorer canonical error returns through the canonical-default branch before legacy fallback", () => {
+test("Explorer consumption has a single canonical path: errors surface, there is no legacy fallback", () => {
   const source = readFileSync(new URL("stock-purchase-explorer.js", shared), "utf8");
-  const summary = source.slice(source.indexOf("async function loadConsumptionSummary("));
-  assert.match(summary, /if \(canonicalConsumption\) \{\s*return loadCanonicalConsumption\(/);
-  assert.ok(summary.indexOf("return loadCanonicalConsumption(") < summary.indexOf("return await fallbackLoadConsumptionSummary("));
+  assert.match(source, /inv_explorer_consumption_alias/);
+  assert.doesNotMatch(source, /fallbackLoadConsumptionSummary|canonicalConsumption|fn_consumption_summary_filtered/);
 });
