@@ -2127,3 +2127,114 @@ body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer { border-t
   body.sasv-stock-purchase-explorer .spe-result-card-k { font-weight: var(--sasv-fw-regular, 400); }
   body.sasv-stock-purchase-explorer .spe-result-card-metric { white-space: normal; }
 }
+
+/* ── UI-MOD-SPE-4 — name column sizing and EI product-style dialogs (.prd-dlg) ───────────────── */
+/* The name column no longer absorbs all slack: it is capped, so spare width is shared by every column. */
+body.sasv-stock-purchase-explorer #tableArea th.col-grow { width: auto; }
+body.sasv-stock-purchase-explorer #tableArea td.col-grow { min-width: 11rem; max-width: 20rem; }
+body.sasv-stock-purchase-explorer #tableArea table { width: 100%; }
+
+/* Detail dialog: surface head with title and item context, 12px radius, bounded width. */
+body.sasv-stock-purchase-explorer #detailModal .modal-box {
+  width: min(720px, 100%);
+  min-width: 0;
+  max-height: min(86dvh, 720px);
+  border-radius: var(--sasv-radius-lg, 12px);
+}
+body.sasv-stock-purchase-explorer #detailModal .modal-content,
+body.sasv-stock-purchase-explorer #modalContent { padding: 0; }
+body.sasv-stock-purchase-explorer #modalContent > .spe-dlg-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: 0;
+  padding: 12px 56px 10px 14px;
+  border-bottom: 1px solid var(--sasv-border);
+  background: var(--sasv-surface);
+}
+body.sasv-stock-purchase-explorer #modalContent .spe-dlg-head .spe-modal-title { margin: 0; font-size: var(--ei-fs-lg); font-weight: var(--sasv-fw-semibold, 600); line-height: 1.25; }
+body.sasv-stock-purchase-explorer #modalContent .spe-modal-sub { margin: 2px 0 0; color: var(--sasv-text-muted); font-size: var(--ei-fs-xs); line-height: 1.3; overflow-wrap: anywhere; }
+body.sasv-stock-purchase-explorer #modalContent > .modal-table-wrap { margin: 12px 14px 14px; }
+body.sasv-stock-purchase-explorer #modalContent > [data-canonical-material-rates] { margin: 10px 14px 0; }
+body.sasv-stock-purchase-explorer #modalContent > :is(.loading, .error, .no-data) { margin: 0; padding: 18px 14px; color: var(--sasv-text-muted); font-size: var(--ei-fs-sm); }
+body.sasv-stock-purchase-explorer #modalContent > .error { color: var(--sasv-danger, #a51a25); }
+/* EI .ei-ctl-close: 36px bordered close control, aligned to the head */
+body.sasv-stock-purchase-explorer #detailModal .modal-close,
+body.sasv-stock-purchase-explorer #stockValueModalClose.modal-close {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-sm, 6px);
+  background: var(--sasv-surface);
+  color: var(--sasv-text-muted);
+}
+body.sasv-stock-purchase-explorer #detailModal .modal-close { top: 10px; right: 12px; }
+
+/* Stock Value dialog: same head, a definition-list body with a share bar, and a tinted total. */
+body.sasv-stock-purchase-explorer .stock-value-modal-panel {
+  width: min(460px, 100%);
+  border-radius: var(--sasv-radius-lg, 12px);
+}
+body.sasv-stock-purchase-explorer .stock-value-modal-header { padding: 12px 14px; background: var(--sasv-surface); border-bottom: 1px solid var(--sasv-border); }
+body.sasv-stock-purchase-explorer .stock-value-modal-header h3 { font-size: var(--ei-fs-lg); }
+body.sasv-stock-purchase-explorer .stock-value-modal-body,
+body.sasv-stock-purchase-explorer #stockValueModalBody { padding: 4px 14px 14px; }
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row,
+body.sasv-stock-purchase-explorer #stockValueModalBody > div {
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--sasv-divider);
+  border-radius: 0;
+  background: transparent;
+}
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-main { flex: 1 1 auto; min-width: 0; }
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-label { font-size: var(--ei-fs-sm); }
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-amount { font-size: var(--ei-fs-md); }
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-track {
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--sasv-surface-soft);
+  overflow: hidden;
+}
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-track i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--sasv-action-primary);
+}
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-total {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--sasv-action-primary-soft-border, var(--sasv-border));
+  border-radius: var(--sasv-radius-md, 8px);
+  background: var(--sasv-action-primary-soft, var(--sasv-surface-soft));
+}
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-total .stock-value-row-amount { font-size: var(--ei-fs-lg); }
+
+/* Phones: both dialogs are full-page sheets with safe-area insets (EI .prd-dlg) */
+@media (max-width: 640px) {
+  body.sasv-stock-purchase-explorer #detailModal .modal-box { border-radius: 0 !important; }
+  body.sasv-stock-purchase-explorer #modalContent { padding: 0 !important; }
+  body.sasv-stock-purchase-explorer #modalContent > .spe-dlg-head { padding: max(12px, env(safe-area-inset-top)) 56px 10px max(14px, env(safe-area-inset-left)); }
+  body.sasv-stock-purchase-explorer #detailModal .modal-close { top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); }
+  body.sasv-stock-purchase-explorer #modalContent > .modal-table-wrap { margin: 12px 10px max(14px, env(safe-area-inset-bottom)); }
+  body.sasv-stock-purchase-explorer #stockValueModal.open .stock-value-modal-panel {
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  body.sasv-stock-purchase-explorer .stock-value-modal-header { padding-top: max(12px, env(safe-area-inset-top)); }
+}
+body.sasv-stock-purchase-explorer #tableArea td.col-grow { min-width: 14rem; max-width: 22rem; }
+body.sasv-stock-purchase-explorer #modalContent > .spe-dlg-head { text-align: left; }
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-amount { flex: 0 0 9.5rem; }
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-total .stock-value-row-amount { flex-basis: auto; }
