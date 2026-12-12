@@ -44,3 +44,7 @@ Owner-led local refinement of all six modes after PR #579: `MATERIALS_FG_R8_REFI
 
 ## Production Performance and Management Alerts — current continuation (8 December 2026)
 Materials and Finished Goods production PWA accepted and locked after PR #580. Read [current server continuation handover](PRODUCTION_ALERTS_SERVER_HANDOVER_20261208.md) and [live audit/deferred work](PRODUCTION_ALERTS_SERVER_AUDIT_20261208.md). November plan applied retrospectively; December draft unchanged. Supply Batch Plan chronology correction deferred until EI completion by owner direction. No EI server implementation yet; continue remaining source investigation and consolidated verified server package before Claude client work.
+
+## Standalone Debtor KYC Workbench — 12 December 2026
+
+See [workbench delivery](debtor-kyc/WORKBENCH_DELIVERY_20261212.md) and the [implementation brief](debtor-kyc/WORKBENCH_IMPLEMENTATION_20261212.md).

@@ -1,5 +1,5 @@
 import { normalizeProfile, normalizeField, fieldFromServerError } from "./ei-debtor-fields.js?kyc=1";
-import { CLASS_DIMENSIONS, SORTS, classificationArgs, classificationOptions, changeClassification, fixedState, withFixedState, debtorError } from "./ei-debtor-contract.js?kyc=3";
+import { CLASS_DIMENSIONS, SORTS, classificationArgs, classificationOptions, changeClassification, fixedState, withFixedState, debtorError } from "./ei-debtor-contract.js?kyc=4";
 
 // The profile has exactly two address lines (there is no third line), plus locality, PIN, state, country and the contact fields.
 const PROFILE = {

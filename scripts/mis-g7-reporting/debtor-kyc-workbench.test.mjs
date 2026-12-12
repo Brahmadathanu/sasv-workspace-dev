@@ -1,0 +1,501 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { startServer, SUPABASE_STUB } from "../mis-c1/mis-harness.mjs";
+import { kycWorkbenchFixture } from "../mis-c1/ei-debtor-kyc-workbench-fixture.mjs";
+import { debtorFixture } from "../mis-c1/ei-debtor-fixture.mjs";
+import { stockFixture } from "../mis-c1/ei-stock-fixture.mjs";
+import { productionFixture } from "../mis-c1/ei-production-fixture.mjs";
+import * as model from "../../public/shared/js/debtor-kyc-model.js";
+import * as access from "../../public/shared/js/debtor-kyc-access.js";
+
+const require = createRequire(import.meta.url);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, "../..");
+const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+const playwright = process.env.MIS_C1_SKIP_BROWSER === "1" ? null : (() => { try { return require("playwright"); } catch { return null; } })();
+const evidenceDir = process.env.KYC_EVIDENCE ? path.join(root, "docs/executive-intelligence-r2/debtor-kyc/workbench-evidence") : null;
+if (evidenceDir) fs.mkdirSync(evidenceDir, { recursive: true });
+
+// ---------------------------------------------------------------- pure contract ---------------------------------------------------------
+test("access: standalone KYC rights come only from specialized.kyc and controls; EI entry is irrelevant and nothing is invented", () => {
+  const flag = (view, edit) => ({ view, edit });
+  const payload = (kyc, controls = {}, entry = false) => ({ entry: flag(entry, false), specialized: { kyc }, controls });
+  assert.deepEqual(access.kycRightsFromCapabilities(payload(flag(true, true))), { view: true, edit: true, lifecycle: false, balance: false });
+  assert.deepEqual(access.kycRightsFromCapabilities(payload(flag(true, true), { debtor_lifecycle: true })), { view: true, edit: true, lifecycle: true, balance: false });
+  assert.deepEqual(access.kycRightsFromCapabilities(payload(flag(true, false), { debtor_lifecycle: true, debtor_balance: true })), { view: true, edit: false, lifecycle: false, balance: true });
+  assert.deepEqual(access.kycRightsFromCapabilities(payload(flag(false, true), { debtor_lifecycle: true })), access.noRights());
+  assert.deepEqual(access.kycRightsFromCapabilities(payload(flag("true", true))), access.noRights(), "only strict true grants");
+  for (const bad of [null, undefined, [], "x", {}, { specialized: [] }, { specialized: { kyc: null } }]) assert.deepEqual(access.kycRightsFromCapabilities(bad), access.noRights());
+  assert.equal(access.kycAccessFromResponse(payload(flag(true, false)), null).status, "ok");
+  assert.equal(access.kycAccessFromResponse(payload(flag(false, false)), null).status, "denied");
+  assert.equal(access.kycAccessFromResponse(null, { code: "42501" }).status, "denied");
+  assert.equal(access.kycAccessFromResponse(null, { code: "PGRST202" }).status, "unavailable");
+  assert.equal(access.kycAccessFromResponse(null, { code: "XX000" }).status, "error");
+  assert.deepEqual(access.kycRightsFromWorkspace({ kyc: { view: true, edit: true }, lifecycle: true, balance: true }), { view: true, edit: true, lifecycle: true, balance: true });
+  assert.deepEqual(access.kycRightsFromWorkspace({ kyc: { view: false, edit: true }, lifecycle: true, balance: true }), access.noRights());
+  assert.equal(access.KYC_MODULE_TARGET, "module:debtor-kyc");
+});
+
+test("model: filters map to the canonical 16-argument register call", () => {
+  const base = model.defaultState();
+  assert.deepEqual(model.registerArgs(base), { p_search: "", p_limit: 50, p_offset: 0, p_sort: "name_asc" });
+  const active = model.applyQuick(base, "active_verified");
+  assert.deepEqual(model.registerArgs(active, { offset: 100 }), { p_search: "", p_limit: 50, p_offset: 100, p_sort: "name_asc", p_lifecycle: "ACTIVE", p_verification: "VERIFIED", p_completeness: "complete" });
+  assert.equal(model.activeQuick(active), "active_verified");
+  for (const q of model.QUICK_FILTERS) assert.equal(model.activeQuick(model.applyQuick(base, q.id)), q.id);
+  assert.equal(model.activeQuick({ ...base, lifecycle: "ACTIVE" }), null, "a custom combination matches no chip");
+  let state = model.setGeo(base, "region_id", "2", {});
+  state = model.setGeo(state, "district_id", "unassigned", {});
+  state = model.setGeo(state, "area_id", "unassigned", {});
+  state = model.toggleMissing(state, "gstin", true);
+  const args = model.registerArgs({ ...state, missingMode: "all", search: " Sree ", partition: "unclassified" });
+  assert.deepEqual(args, { p_search: "Sree", p_limit: 50, p_offset: 0, p_sort: "name_asc", p_region_id: 2, p_partition: "unclassified", p_missing_fields: ["district", "area", "gstin"], p_missing_mode: "all" });
+  assert.equal(model.geoValue(state, "district_id"), "unassigned");
+  const cleared = model.setGeo(state, "district_id", "104", {});
+  assert.deepEqual(cleared.missing, ["area", "gstin"], "choosing a value replaces Unassigned");
+  assert.equal(model.setGeo({ ...base, geo: { ...base.geo, region_id: 1, godown_id: 3, district_id: 9, area_id: 8 } }, "region_id", "2", {}).district_id, undefined);
+  assert.deepEqual(model.setGeo({ ...base, geo: { ...base.geo, region_id: 1, godown_id: 3, district_id: 9, area_id: 8 } }, "region_id", "2", {}).geo, { region_id: 2, godown_id: null, state_id: null, district_id: null, area_id: null, type_id: null });
+  // Balance sorting is permission-gated at the source: a stale or tampered state can never send it without the right.
+  assert.equal(model.registerArgs({ ...base, sort: "balance_desc" }, { rights: { balance: false } }).p_sort, "name_asc");
+  assert.equal(model.registerArgs({ ...base, sort: "balance_desc" }, { rights: { balance: true } }).p_sort, "balance_desc");
+  assert.ok(!model.sortsFor({ balance: false }).some(([k]) => k.startsWith("balance")));
+  assert.deepEqual(model.sortsFor({ balance: true }).map(([k]) => k).filter((k) => k.startsWith("balance")), ["balance_desc", "balance_asc"]);
+});
+
+test("model: quick-filter counts come from the server summary and reconcile with the filters they send", () => {
+  const summary = { registered: 1900, active_verified: 1505, pending: 395, draft: 353, review: 177, no_profile: 42, inactive: 0, invalid_active: 0, incomplete_classification: 300, unmapped: 3 };
+  const m = model.summaryModel(summary, { balance: true });
+  assert.deepEqual(m.chips.map((c) => [c.id, c.count]), [["all", 1903], ["active_verified", 1505], ["pending", 395], ["draft", 353], ["review", 177], ["incomplete", 303], ["no_profile", 42]]);
+  assert.equal(m.pct, 79.2);
+  assert.equal(model.summaryModel(summary, { balance: false }).chips[0].count, 1900, "unmapped Finance-only rows are not counted for non-Finance users");
+  assert.equal(model.summaryModel(null, {}).chips[0].count, null);
+});
+
+test("model: save payload preserves NULLs, sends only what changed and never invents values", () => {
+  const data = { identity: { id: 9 }, revision: 4, profile: { business_name: "Old Name", phone: "9810019317", email: null, gstin: null, verification_status: "UNVERIFIED" }, status: "DRAFT" };
+  const initialValues = model.formFromProfile(data);
+  const klass = { region_id: 1, godown_id: 1, state_id: 1, district_id: null, area_id: null, type_id: null };
+  const run = (change, classValues = klass, extra = {}) => model.buildSave({ data, values: { ...initialValues, ...change }, initialValues, classValues, initialClass: klass, action: "SAVE", reason: "  because  ", canLifecycle: false, ...extra });
+  const none = run({});
+  assert.equal(none.changed, false);
+  assert.deepEqual(none.args, { p_id: 9, p_revision: 4, p_class: null, p_profile: null, p_action: "SAVE", p_reason: "because" });
+  const edited = run({ email: " Shop@Example.COM ", postal_code: "682 001", contact_person: "   " });
+  assert.deepEqual(edited.args.p_profile, { email: "Shop@example.com", postal_code: "682001" }, "blank optional fields stay absent (NULL), not sent as empty strings");
+  assert.equal(edited.args.p_class, null);
+  const cleared = run({ phone: "" });
+  assert.deepEqual(cleared.cleared, ["phone"]);
+  assert.equal(cleared.args.p_profile, null, "a cleared stored value is reported, not sent as null");
+  const bad = run({ postal_code: "012", gstin: "BAD" });
+  assert.deepEqual(Object.keys(bad.errors).sort(), ["gstin", "postal_code"]);
+  const reclass = run({}, { ...klass, district_id: 104, state_id: 1 });
+  assert.deepEqual(reclass.args.p_class, { region_id: 1, godown_id: 1, state_id: 1, district_id: 104, area_id: null, type_id: null }, "classification is a full replacement");
+  const noState = run({}, { region_id: 2, godown_id: 2, state_id: null, district_id: null, area_id: null, type_id: null });
+  assert.ok(!("state_id" in noState.args.p_class), "an empty State is omitted so the server derives it");
+  assert.equal(run({ verification_status: "VERIFIED" }).args.p_profile, null, "verification is ignored without the lifecycle right");
+  assert.deepEqual(run({ verification_status: "VERIFIED" }, klass, { canLifecycle: true }).args.p_profile, { verification_status: "VERIFIED" });
+});
+
+test("model: stale-revision reconciliation names overlapping edits and keeps the person's values", () => {
+  const initial = { business_name: "A", phone: "1111111", email: "", verification_status: "UNVERIFIED" };
+  const base = { identity: { id: 1 }, revision: 2, profile: { business_name: "A", phone: "1111111" }, classification: { region_id: 1 }, status: "DRAFT" };
+  const latest = { ...base, revision: 3, profile: { business_name: "A", phone: "2222222", email: "x@y.io" } };
+  const result = model.reconcile({ initialValues: { ...model.formFromProfile(base) }, values: { ...model.formFromProfile(base), phone: "3333333", business_name: "Mine" }, initialClass: { region_id: 1 }, classValues: { region_id: 1 }, latest, lookups: {} });
+  assert.deepEqual(result.conflicts, ["phone"]);
+  assert.equal(result.revision, 3);
+  assert.ok(result.theirChanges >= 2);
+  void initial;
+});
+
+test("model: neighbours skip unmapped rows; view persistence is sanitised", () => {
+  const rows = [{ debtor_id: 1 }, { debtor_id: null }, { debtor_id: 3 }];
+  assert.equal(model.neighbour(rows, 1, 1), 3);
+  assert.equal(model.neighbour(rows, 3, -1), 1);
+  assert.equal(model.neighbour(rows, 3, 1), null);
+  const round = model.parseView(model.serializeView({ ...model.defaultState(), search: "x", lifecycle: "DRAFT", missing: ["gstin", "nonsense"], geo: { ...model.defaultState().geo, district_id: 5 } }, 7, 120));
+  assert.equal(round.state.search, "x"); assert.equal(round.state.lifecycle, "DRAFT"); assert.deepEqual(round.state.missing, ["gstin"]); assert.equal(round.state.geo.district_id, 5);
+  assert.equal(round.selectedId, 7); assert.equal(round.loaded, 120);
+  assert.deepEqual(model.parseView("{broken").state, model.defaultState());
+  assert.equal(model.parseView(JSON.stringify({ state: { sort: "drop table", lifecycle: "x" } })).state.sort, "name_asc");
+});
+
+test("integration: one canonical implementation; no second module, RPC signature or EI data path", () => {
+  const dashboard = read("public/shared/js/executive-mis-dashboard.js");
+  assert.match(dashboard, /mountDebtorKycWorkbench\(el\.querySelector\("\.kyc-host"\)/, "EI shortcut mounts the shared workbench");
+  assert.match(read("public/shared/js/debtor-kyc.js"), /mountDebtorKycWorkbench\(root/, "standalone page mounts the same workbench");
+  const wb = read("public/shared/js/debtor-kyc-workbench.js");
+  const rpcs = new Set([...wb.matchAll(/read\("([a-z_]+)"/g)].map((m) => m[1]));
+  assert.deepEqual([...rpcs].sort(), ["ei_debtor_lookups", "ei_debtor_profile", "ei_debtor_register_page", "ei_debtor_save"]);
+  const page = read("public/shared/js/debtor-kyc.js");
+  assert.deepEqual([...new Set([...page.matchAll(/rpc\("([a-z_]+)"/g)].map((m) => m[1]))], ["ei_capabilities"]);
+  assert.doesNotMatch(wb + page, /executive-mis-dashboard|ei_sales|get_mis_|v_mis_|ei_management_alerts/, "KYC-only accounts never request EI datasets");
+  const migrations = fs.readdirSync(path.join(root, "supabase/migrations")).filter((f) => /^20261212[0-9]+_debtor_kyc/.test(f));
+  assert.deepEqual(migrations.sort(), ["20261212150000_debtor_kyc_live_contract_snapshot.sql", "20261212151000_debtor_kyc_module_registration.sql"]);
+  const snapshot = read("supabase/migrations/20261212150000_debtor_kyc_live_contract_snapshot.sql");
+  assert.equal((snapshot.match(/CREATE OR REPLACE FUNCTION public\.ei_debtor_register_page/g) || []).length, 1);
+  assert.match(snapshot, /p_missing_fields text\[\] DEFAULT '\{\}'::text\[\], p_missing_mode text DEFAULT 'any'::text\)/);
+  assert.doesNotMatch(snapshot, /DROP FUNCTION/i, "no signature change or cutover in the snapshot");
+  assert.doesNotMatch(snapshot, /user_permissions_canonical/i, "no user grants");
+  const reg = read("supabase/migrations/20261212151000_debtor_kyc_module_registration.sql");
+  assert.match(reg, /'debtor-kyc','module:debtor-kyc'/);
+  assert.match(reg, /'debtor-kyc','pwa','public\/shared\/debtor-kyc\.html'/);
+  assert.match(reg, /'debtor-kyc','electron','public\/shared\/debtor-kyc\.html'/);
+  assert.doesNotMatch(reg, /INSERT INTO public\.user_permissions/i);
+  const sw = read("public/sw.js");
+  assert.match(sw, /debtor-kyc\(\?:-\[a-z\]\+\)\?/, "workbench scripts are network-first in the service worker");
+  assert.match(sw, /sasv-debtor-kyc-workbench\\\.css/);
+  assert.match(read("public/shared/executive-mis-dashboard.html"), /sasv-debtor-kyc-workbench\.css/);
+});
+
+// ---------------------------------------------------------------- browser ---------------------------------------------------------------
+const kycFixture = { toString: () => `() => (${kycWorkbenchFixture})()` };
+const eiFixture = { toString: () => `(m) => { (${debtorFixture})(m); (${stockFixture})(m); (${productionFixture})("editor", {}); (${kycWorkbenchFixture})(); }` };
+async function withBrowser(run) {
+  const browser = await playwright.chromium.launch();
+  const { server, base } = await startServer({ port: 0, fixture: kycFixture });
+  try { await run(browser, base); } finally { await browser.close(); server.close(); }
+}
+async function open(browser, base, caps, { width = 1440, height = 900, page: where = "/shared/debtor-kyc.html" } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, timezoneId: "UTC" });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+  await page.route("**/*", (route) => {
+    const u = route.request().url();
+    if (u.startsWith(base)) return route.continue();
+    if (u.includes("esm.sh/@supabase/supabase-js")) return route.fulfill({ status: 200, contentType: "text/javascript", body: SUPABASE_STUB });
+    return route.abort();
+  });
+  await page.goto(`${base}${where}?caps=${caps}`);
+  return { context, page, errors };
+}
+const rpcCalls = (page, name) => page.evaluate((n) => window.__mis.calls.filter((c) => c.kind === "rpc" && (!n || c.name === n)).map((c) => ({ name: c.name, args: c.args })), name);
+const ready = (page) => page.waitForSelector(".kyc-row", { timeout: 8000 });
+const meta = (page) => page.locator("[data-meta]").innerText();
+const shot = async (page, name) => { if (evidenceDir) await page.screenshot({ path: path.join(evidenceDir, name + ".png") }); };
+const openRowByName = async (page, id) => { await page.locator(`.kyc-row[data-id="${id}"]`).click(); await page.waitForSelector(".kyc-form"); };
+
+test("standalone Marketing operator: view, classify, save draft, create profile; no lifecycle, no EI data", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "marketing");
+    await ready(page);
+    await shot(page, "01-register-desktop-1440");
+    const names = new Set((await rpcCalls(page)).map((c) => c.name));
+    assert.deepEqual([...names].sort(), ["ei_capabilities", "ei_debtor_lookups", "ei_debtor_register_page"], "only the KYC contracts are requested");
+    assert.equal(await page.locator(".kyc-bal").count(), 0, "no balance without the Finance-backed control");
+    assert.equal(await page.locator('[data-quick="draft"] b').innerText(), "84");
+    // Draft with an empty area and type: classify, save a draft, never activate.
+    await page.locator('[data-quick="draft"]').click();
+    await page.waitForFunction(() => document.querySelector("[data-meta]").innerText.includes("of 84"));
+    const first = await page.locator(".kyc-row").first().getAttribute("data-id");
+    await openRowByName(page, first);
+    await shot(page, "02-profile-draft-1440");
+    assert.equal(await page.locator('[data-act="activate-next"]').count(), 0, "no activation without the lifecycle permission");
+    assert.equal(await page.locator('[name="verification_status"]').isDisabled(), true);
+    await page.selectOption('select[name="cls:area_id"]', { index: 1 });
+    await page.selectOption('select[name="cls:type_id"]', { index: 1 });
+    await page.fill('[name="email"]', "Sales@Example.COM");
+    await page.locator('[data-act="save"]').click();
+    assert.match(await page.locator("[data-form-err]").innerText(), /Enter a reason/, "reason is required before anything is sent");
+    await page.fill('[name="reason"]', "Marketing KYC completion");
+    await page.locator('[data-act="save"]').click();
+    await page.waitForSelector(".kyc-toast.show");
+    const save = await page.evaluate(() => window.__mis.saves.at(-1));
+    assert.equal(save.p_action, "SAVE");
+    assert.equal(save.p_reason, "Marketing KYC completion");
+    assert.equal(save.p_profile.email, "Sales@example.com");
+    assert.deepEqual(Object.keys(save.p_profile), ["email"], "unchanged and empty fields are not sent");
+    assert.ok(save.p_class.area_id && save.p_class.type_id && save.p_class.region_id);
+    // Row and counts refreshed from the server, not patched blindly.
+    await page.waitForFunction((id) => document.querySelector(`.kyc-row[data-id="${id}"] .kyc-miss`) === null || /mandatory missing/.test(document.querySelector(`.kyc-row[data-id="${id}"]`).innerText) === false, first);
+    // Missing profile: create it for a known identity.
+    await page.locator('[data-quick="no_profile"]').click();
+    await page.waitForFunction(() => document.querySelector("[data-meta]").innerText.includes("of 21"));
+    const blank = await page.locator(".kyc-row").first().getAttribute("data-id");
+    await openRowByName(page, blank);
+    assert.match(await page.locator('[data-act="save"]').innerText(), /Create draft/);
+    await page.fill('[name="business_name"]', "Fixture New Business");
+    await page.fill('[name="reason"]', "Marketing KYC completion");
+    await page.locator('[data-act="save"]').click();
+    await page.waitForSelector(".kyc-toast.show");
+    const created = await page.evaluate(() => window.__mis.saves.at(-1));
+    assert.equal(created.p_revision, 0, "a missing profile starts at revision 0");
+    assert.deepEqual(created.p_profile, { business_name: "Fixture New Business" });
+    assert.equal(created.p_class, null);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("supervisor: Activate & Next needs all six mandatory fields and advances; Save & Next keeps filter position", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "supervisor");
+    await ready(page);
+    await page.locator('[data-quick="review"]').click();
+    await page.waitForFunction(() => document.querySelector("[data-meta]").innerText.includes("of 42"));
+    // Review drafts in this fixture are complete: activate the first and land on the second.
+    const ids = await page.locator(".kyc-row").evaluateAll((rows) => rows.filter((r) => /Draft/.test(r.innerText)).map((r) => Number(r.dataset.id)));
+    await openRowByName(page, ids[0]);
+    const activate = page.locator('[data-act="activate-next"]');
+    assert.equal(await activate.count(), 1);
+    // Incomplete: clear the area -> activation is blocked client-side and nothing is sent.
+    await page.selectOption('select[name="cls:area_id"]', "");
+    assert.equal(await activate.isDisabled(), true);
+    await page.selectOption('select[name="cls:area_id"]', { index: 1 });
+    assert.equal(await activate.isDisabled(), false);
+    await page.fill('[name="reason"]', "Supervisor activation");
+    await activate.click();
+    const afterId = await page.evaluate((id) => { const rows = [...document.querySelectorAll(".kyc-row[data-id]")]; return Number(rows[rows.findIndex((r) => Number(r.dataset.id) === id) + 1].dataset.id); }, ids[0]);
+    await page.waitForFunction((id) => document.querySelector(".kyc-dh-main p")?.innerText.includes(`ID ${id}`), afterId);
+    const save = await page.evaluate(() => window.__mis.saves.at(-1));
+    assert.equal(save.p_action, "ACTIVATE");
+    assert.equal(await page.locator('[data-quick="review"]').getAttribute("aria-pressed"), "true", "filter persists while moving between profiles");
+    assert.match(await meta(page), /of 42/);
+    await page.waitForFunction(() => /Active/.test(document.querySelector('.kyc-row .kyc-badge')?.innerText || ""));
+    // Summary counts refreshed from the server (global, authorised scope).
+    const verified = Number(await page.locator('[data-quick="active_verified"] b').innerText());
+    assert.ok(verified >= 252);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("View Only: no save controls, read-only fields, still navigable", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page } = await open(browser, base, "viewonly");
+    await ready(page);
+    const id = await page.locator(".kyc-row").first().getAttribute("data-id");
+    await openRowByName(page, id);
+    assert.equal(await page.locator(".kyc-actions").count(), 0);
+    assert.equal(await page.locator('[data-act="save"], [data-act="save-next"], [data-act="activate-next"]').count(), 0);
+    assert.equal(await page.locator('select[name="cls:region_id"]').isDisabled(), true);
+    assert.equal(await page.locator('[name="phone"]').getAttribute("readonly"), "");
+    assert.match(await page.locator(".kyc-dh-badges").innerText(), /View only/);
+    await page.keyboard.press("Control+s");
+    assert.equal((await page.evaluate(() => window.__mis.saves.length)), 0);
+    assert.equal(await page.locator('[data-act="next"]').isEnabled(), true);
+  });
+});
+
+test("no access and failed capability read: closed, no register or lookup request", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    for (const caps of ["none", "error"]) {
+      const { page } = await open(browser, base, caps);
+      await page.waitForSelector(".kyc-denied");
+      assert.deepEqual([...new Set((await rpcCalls(page)).map((c) => c.name))], ["ei_capabilities"]);
+      assert.equal(await page.locator(".kyc-row").count(), 0);
+    }
+  });
+});
+
+test("filtration: quick-filter counts reconcile with server totals; geography, Unassigned and Any/All work for drafts; paging is server-side", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "marketing");
+    await ready(page);
+    const count = async (id) => Number(await page.locator(`[data-quick="${id}"] b`).innerText());
+    const total = async () => Number((await meta(page)).match(/of ([\d,]+)/)[1].replace(/,/g, ""));
+    for (const id of ["all", "active_verified", "pending", "draft", "review", "incomplete", "no_profile"]) {
+      await page.locator(`[data-quick="${id}"]`).click();
+      await page.waitForFunction(() => !document.querySelector("[data-meta]").innerText.startsWith("Loading"), id);
+      await page.waitForTimeout(80);
+      assert.equal(await total(), await count(id), `chip ${id} reconciles with the filtered total`);
+    }
+    // Server-side paging: the first page is 50; more arrive from offset 50, not by filtering the loaded page.
+    await page.locator('[data-quick="all"]').click();
+    await page.waitForFunction(() => document.querySelectorAll(".kyc-row").length === 50);
+    await page.locator('[data-act="more"]').click();
+    await page.waitForFunction(() => document.querySelectorAll(".kyc-row").length === 100);
+    assert.ok((await rpcCalls(page, "ei_debtor_register_page")).some((c) => c.args.p_offset === 50 && c.args.p_limit === 50));
+    // Advanced: Unassigned district AND not-filled GSTIN, any vs all; geography narrows drafts.
+    await page.locator('[data-act="drawer"]').click();
+    await page.selectOption('select[name="lifecycle"]', "DRAFT");
+    await page.waitForFunction(() => /of 84/.test(document.querySelector("[data-meta]").innerText));
+    await shot(page, "03-filter-drawer-1440");
+    await page.selectOption('select[name="geo:region_id"]', "1");
+    await page.waitForFunction(() => /of \d+/.test(document.querySelector("[data-meta]").innerText) && !/of 84/.test(document.querySelector("[data-meta]").innerText));
+    const kerala = await total();
+    assert.ok(kerala > 0 && kerala < 84, "region filter applies to partially classified drafts");
+    await page.selectOption('select[name="geo:district_id"]', "unassigned");
+    await page.waitForTimeout(150);
+    const unassigned = await total();
+    const args = (await rpcCalls(page, "ei_debtor_register_page")).at(-1).args;
+    assert.deepEqual(args.p_missing_fields, ["district"]);
+    assert.equal(args.p_missing_mode, "any");
+    assert.equal(args.p_region_id, 1); assert.equal(args.p_lifecycle, "DRAFT");
+    await page.check('[data-missing="gstin"]');
+    await page.waitForTimeout(150);
+    assert.equal(await total(), kerala, "ANY(district, gstin): GSTIN is empty for every fixture debtor, so every region draft matches");
+    assert.ok(kerala >= unassigned);
+    await page.check('[name="missingMode"][value="all"]');
+    await page.waitForTimeout(150);
+    const all = (await rpcCalls(page, "ei_debtor_register_page")).at(-1).args;
+    assert.deepEqual(all.p_missing_fields, ["district", "gstin"]); assert.equal(all.p_missing_mode, "all");
+    assert.ok(await total() <= unassigned);
+    await page.locator('.kyc-drawer [data-act="clear-all"]').click();
+    await page.waitForFunction(() => /of 420/.test(document.querySelector("[data-meta]").innerText));
+    // Balance sorting is not offered without the Finance-backed control.
+    assert.equal(await page.locator('select[name="sort"] option[value^="balance"]').count(), 0);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("Finance-authorised KYC user sees balances, balance sorts and unmapped ledgers; they cannot be opened", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page } = await open(browser, base, "finance");
+    await ready(page);
+    assert.ok(await page.locator(".kyc-bal").count() > 0);
+    assert.equal(await page.locator('select[name="sort"] option[value="balance_desc"]').count(), 1);
+    assert.equal(await page.locator('[data-quick="all"] b').innerText(), "423", "420 registered + 3 unmapped ledgers");
+    await page.selectOption('select[name="sort"]', "balance_desc");
+    await page.waitForTimeout(150);
+    assert.equal((await rpcCalls(page, "ei_debtor_register_page")).at(-1).args.p_sort, "balance_desc");
+    await page.locator('[data-lifecycle="UNMAPPED"]').click();
+    await page.waitForFunction(() => document.querySelectorAll(".kyc-row.is-static").length === 3);
+    await page.locator(".kyc-row.is-static").first().click({ force: true });
+    assert.equal(await page.locator(".kyc-form").count(), 0, "an unmapped ledger has no profile to open");
+  });
+});
+
+test("unsaved edits are protected; stale revisions never overwrite silently", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "marketing");
+    await ready(page);
+    await page.locator('[data-quick="draft"]').click();
+    await page.waitForFunction(() => /of 84/.test(document.querySelector("[data-meta]").innerText));
+    const ids = await page.locator(".kyc-row").evaluateAll((rows) => rows.slice(0, 3).map((r) => Number(r.dataset.id)));
+    await openRowByName(page, ids[0]);
+    await page.fill('[name="locality"]', "Edited locality");
+    assert.equal(await page.locator("[data-dirty]").isVisible(), true);
+    await page.locator(`.kyc-row[data-id="${ids[1]}"]`).click();
+    assert.equal(await page.locator("[data-guard]").isVisible(), true, "navigating away offers Save / Discard / Keep editing");
+    assert.match(await page.locator(".kyc-dh-main p").innerText(), new RegExp(`ID ${ids[0]}`), "still on the edited debtor");
+    await page.locator('[data-act="guard-stay"]').click();
+    assert.equal(await page.locator('[name="locality"]').inputValue(), "Edited locality");
+    // A colleague saves the same debtor first.
+    await page.evaluate(([id]) => window.__kyc.concurrent(id, { phone: "9876543210" }), [ids[0]]);
+    await page.fill('[name="reason"]', "Marketing KYC completion");
+    await page.locator('[data-act="save"]').click();
+    await page.waitForSelector(".kyc-conflict");
+    await shot(page, "04-stale-revision-conflict");
+    assert.match(await page.locator(".kyc-conflict").innerText(), /changed since you opened it/);
+    const overwritten = await page.evaluate((id) => window.__kyc.data.find((d) => d.id === id).profile.locality, ids[0]);
+    assert.notEqual(overwritten, "Edited locality", "nothing was overwritten");
+    assert.equal(await page.locator('[name="locality"]').inputValue(), "Edited locality", "my edits are still on screen");
+    await page.locator('[data-act="conflict-mine"]').click();
+    await page.waitForSelector(".kyc-banner");
+    await page.fill('[name="reason"]', "Marketing KYC completion");
+    await page.locator('[data-act="save"]').click();
+    await page.waitForSelector(".kyc-toast.show");
+    const row = await page.evaluate((id) => window.__kyc.data.find((d) => d.id === id).profile, ids[0]);
+    assert.equal(row.locality, "Edited locality"); assert.equal(row.phone, "9876543210", "the colleague's change is preserved");
+    // Discard path.
+    await openRowByName(page, ids[1]);
+    await page.fill('[name="locality"]', "Throwaway");
+    await page.locator(`.kyc-row[data-id="${ids[2]}"]`).click();
+    await page.locator('[data-act="guard-discard"]').click();
+    await page.waitForFunction((id) => document.querySelector(".kyc-dh-main p")?.innerText.includes(`ID ${id}`), ids[2]);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("a revoked right is honoured: the server refuses, capabilities are re-read, controls disappear", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page } = await open(browser, base, "supervisor");
+    await ready(page);
+    const id = await page.locator(".kyc-row").first().getAttribute("data-id");
+    await openRowByName(page, id);
+    await page.fill('[name="locality"]', "Will be refused");
+    await page.fill('[name="reason"]', "Marketing KYC completion");
+    await page.evaluate(() => window.__kyc.grant({ edit: 0, lifecycle: 0 }));
+    await page.locator('[data-act="save"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-act="save"]'));
+    assert.equal(await page.locator('[data-act="activate-next"]').count(), 0);
+    assert.match(await page.locator(".kyc-dh-badges").innerText(), /View only/);
+    assert.equal(await page.locator('[name="locality"]').inputValue(), "Will be refused", "typed values are not thrown away");
+    assert.ok((await rpcCalls(page, "ei_capabilities")).length >= 2, "capability contract re-read after the refusal");
+    await page.evaluate(() => window.__kyc.grant({ view: 0, edit: 0, lifecycle: 0 }));
+    await page.locator('[data-act="refresh"]').click();
+    await page.locator('[data-act="guard-discard"]').click(); // the typed edit is still unsaved: refresh asks first
+    await page.waitForTimeout(100);
+    await page.waitForFunction(() => document.querySelector(".kyc-wb.is-denied") || document.querySelector(".kyc-state.is-error"), null, { timeout: 4000 });
+  });
+});
+
+test("register position, search and filters survive navigation and re-entry", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page } = await open(browser, base, "marketing");
+    await ready(page);
+    await page.fill('[name="search"]', "Medicals");
+    await page.waitForFunction(() => /match/.test(document.querySelector("[data-meta]").innerText));
+    await page.locator('[data-quick="pending"]').click();
+    await page.waitForTimeout(150);
+    const before = await meta(page);
+    const ids = await page.locator(".kyc-row").evaluateAll((rows) => rows.map((r) => r.dataset.id));
+    await openRowByName(page, ids[4]);
+    await page.keyboard.press("Alt+n");
+    await page.waitForFunction((id) => document.querySelector(".kyc-dh-main p")?.innerText.includes(`ID ${id}`), ids[5]);
+    assert.equal(await meta(page), before, "list and totals untouched by moving between profiles");
+    assert.equal(await page.locator('[name="search"]').inputValue(), "Medicals");
+    await page.reload();
+    await ready(page);
+    assert.equal(await page.locator('[name="search"]').inputValue(), "Medicals", "restored in the same browser session");
+    assert.equal(await page.locator('[data-quick="pending"]').getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator(`.kyc-row.is-selected`).getAttribute("data-id"), ids[5]);
+  });
+});
+
+test("layouts: desktop two-pane, tablet and phone single-pane, no horizontal overflow", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    for (const [width, height, label] of [[1440, 900, "desktop-1440"], [1024, 768, "tablet-landscape-1024"], [768, 1024, "tablet-768"], [390, 844, "phone-390"], [320, 640, "phone-320"]]) {
+      const { page, errors, context } = await open(browser, base, "supervisor", { width, height });
+      await ready(page);
+      const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok((await overflow()) <= 0, `${label}: register has no horizontal overflow`);
+      const id = await page.locator(".kyc-row").nth(2).getAttribute("data-id");
+      await page.locator(`.kyc-row[data-id="${id}"]`).click();
+      await page.waitForSelector(".kyc-form");
+      await shot(page, `05-profile-${label}`);
+      assert.ok((await overflow()) <= 0, `${label}: profile has no horizontal overflow`);
+      const single = width < 1100;
+      assert.equal(await page.locator(".kyc-list-pane").isVisible(), !single, `${label}: list pane visibility`);
+      assert.equal(await page.locator(".kyc-detail-pane").isVisible(), true);
+      assert.equal(await page.locator('[data-act="save-next"]').isVisible(), true, `${label}: actions reachable`);
+      if (single) {
+        await page.locator('[data-act="back"]').click();
+        assert.equal(await page.locator(".kyc-list-pane").isVisible(), true);
+        await shot(page, `06-register-${label}`);
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  });
+});
+
+test("Executive Intelligence shortcut opens the SAME workbench full viewport; EI-authorised KYC users keep access", { skip: !playwright }, async () => {
+  const browser = await playwright.chromium.launch();
+  const { server, base } = await startServer({ port: 0, fixture: eiFixture });
+  try {
+    const { page, errors } = await open(browser, base, "ei-full", { page: "/shared/executive-mis-dashboard.html" });
+    await page.waitForSelector("#openDebtorKyc:not([hidden])", { timeout: 10000 });
+    await page.locator("#openDebtorKyc").click();
+    await page.waitForSelector("dialog.kyc-dialog .kyc-row");
+    const box = await page.locator("dialog.kyc-dialog").boundingBox();
+    assert.deepEqual([box.width, box.height], [1440, 900], "full viewport");
+    assert.equal(await page.locator("dialog.kyc-dialog .kyc-wb").count(), 1);
+    assert.equal(await page.locator('[data-act="tools"]').count(), 0, "no masters/commercial rights in this fixture, so no advanced-tools entry");
+    await shot(page, "07-ei-shortcut-full-viewport");
+    await page.locator("dialog.kyc-dialog .kyc-row").first().click();
+    await page.waitForSelector("dialog.kyc-dialog .kyc-form");
+    assert.equal(await page.locator('[data-act="activate-next"], [data-act="save-next"]').count() >= 1, true);
+    await page.fill('[name="locality"]', "x");
+    page.once("dialog", (d) => d.dismiss());
+    await page.locator(".kyc-dialog-close").click();
+    assert.equal(await page.locator("dialog.kyc-dialog").count(), 1, "closing with unsaved edits asks first");
+    page.once("dialog", (d) => d.accept());
+    await page.locator(".kyc-dialog-close").click();
+    await page.waitForFunction(() => !document.querySelector("dialog.kyc-dialog"));
+    assert.deepEqual(errors.filter((e) => !/Failed to load resource/.test(e)), []);
+  } finally { await browser.close(); server.close(); }
+});

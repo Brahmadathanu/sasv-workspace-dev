@@ -17,7 +17,9 @@ export const SORTS = [["name_asc", "Name A–Z"], ["name_desc", "Name Z–A"], [
 
 export const KYC_ROUTE = "#finance/debtor-kyc";
 export const INCOMPLETE_KYC_ROUTE = KYC_ROUTE + "?partition=unclassified";
-export const isKycRoute = (hash) => hash === KYC_ROUTE || hash === INCOMPLETE_KYC_ROUTE;
+// The classification-master / commercial-terms / aliases / audit workspace (EI only; opened from the workbench "Masters & tools" control).
+export const KYC_TOOLS_ROUTE = "#finance/debtor-tools";
+export const isKycRoute = (hash) => hash === KYC_ROUTE || hash === INCOMPLETE_KYC_ROUTE || hash === KYC_TOOLS_ROUTE;
 export const roleAccess = (permissions, target) => {
   const role = permissions.find((row) => row?.target === target);
   return { view: !!(role?.can_view || role?.can_edit), edit: !!role?.can_edit };

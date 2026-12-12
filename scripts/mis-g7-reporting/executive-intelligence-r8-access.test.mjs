@@ -150,6 +150,8 @@ const noOverflow = (page, label) => page.evaluate((l) => {
   const el = document.documentElement;
   return el.scrollWidth <= el.clientWidth + 1 ? "" : `${l}: page overflow ${el.scrollWidth} > ${el.clientWidth}`;
 }, label);
+// The header control opens the shared Debtor KYC workbench; masters, commercial terms, aliases and audit keep their own workspace inside it.
+const openTools = async (page) => { await page.locator("#openDebtorKyc").click(); await page.locator('dialog.kyc-dialog [data-act="tools"]').click(); };
 const EXEC_READS = /mv_mis_executive_summary|v_mis_|get_mis_|ei_sales_|ei_management_alerts/;
 
 test("roles: full access shows every lens and the KYC control", { skip }, async (t) => {
@@ -232,24 +234,21 @@ test("roles: KYC-only entry works without Finance or any analytical lens", { ski
   assert.equal(await page.locator("#openDebtorKyc").isVisible(), true);
   assert.deepEqual((await names(page)).filter((n) => EXEC_READS.test(n)), [], "no analytical request is made");
   await page.getByRole("button", { name: "Open Debtor KYC" }).click();
-  await page.getByRole("tab", { name: "Debtor Register" }).waitFor();
-  await page.locator(".ei-kyc-register tbody tr").first().waitFor();
-  assert.equal(await page.getByRole("tab", { name: "Classification Masters" }).count(), 0, "master view is a separate right");
-  assert.equal(await page.getByRole("tab", { name: "Commercial Policies" }).count(), 0);
-  assert.equal(await page.getByLabel("Scope", { exact: true }).count(), 0, "no balance scope without the balance control");
-  assert.equal(await page.getByLabel("Sort by", { exact: true }).locator("option", { hasText: /Balance/ }).count(), 0, "balance sorts are not offered");
-  assert.equal(await page.locator(".ei-kyc-register").getByText(/₹/).count(), 0, "no amounts without Finance");
+  const kyc = page.locator("dialog.kyc-dialog");
+  await kyc.locator(".kyc-row").first().waitFor(); // the shared full-viewport workbench
+  assert.equal(await kyc.locator('[data-act="tools"]').count(), 0, "master/commercial views are separate rights");
+  assert.equal(await kyc.locator('select[name="sort"] option[value^="balance"]').count(), 0, "balance sorts are not offered");
+  assert.equal(await kyc.locator(".kyc-bal").count(), 0, "no amounts without Finance");
+  assert.equal(await kyc.getByText(/₹/).count(), 0);
   assert.equal((await calls(page, "get_mis_finance_party_page")).length, 0);
   // profile: lifecycle, identity and audit rights are separate and absent here
-  await page.locator("[data-profile]").first().click();
-  const dialog = page.locator("dialog[open]").last();
-  await dialog.getByRole("group", { name: "Debtor identity" }).waitFor();
-  assert.equal(await dialog.getByRole("button", { name: /^Activate$|^Reactivate$|Inactivate debtor/ }).count(), 0, "no lifecycle actions");
-  assert.equal(await dialog.getByLabel("Verification status").isDisabled(), true);
-  assert.equal(await dialog.getByText("Ledger aliases").count(), 0, "aliases need Identity view");
-  assert.equal(await dialog.getByRole("button", { name: /history$/ }).count(), 0, "audit history needs Audit view");
-  assert.equal(await dialog.getByLabel("Signed outstanding").count(), 0);
-  assert.equal(await dialog.getByRole("button", { name: "Save draft" }).count(), 1, "KYC edit still saves the profile");
+  await kyc.locator(".kyc-row[data-id]").first().click();
+  await kyc.locator('[name="business_name"]').waitFor();
+  assert.equal(await kyc.locator('[data-act="activate-next"]').count(), 0, "no lifecycle actions");
+  assert.equal(await kyc.locator('[name="verification_status"]').isDisabled(), true);
+  assert.equal(await kyc.getByText("Ledger aliases").count(), 0, "aliases need Identity view");
+  assert.equal(await kyc.getByText(/Outstanding ₹/).count(), 0);
+  assert.equal(await kyc.locator('[data-act="save"]').count(), 1, "KYC edit still saves the profile");
 });
 
 test("roles: revoke and account switch discard data and drop the lens", { skip }, async (t) => {
@@ -299,12 +298,13 @@ test("master selector: no visible label, accessible name kept, equal heights, fo
     const { page, context } = await session(t, { caps: "kyc", width, lens: "finance" });
     await page.getByRole("button", { name: "Open Debtor KYC" }).waitFor().catch(() => {});
     await page.locator("#openDebtorKyc").click();
-    await page.getByRole("tab", { name: "Debtor Register" }).waitFor();
+    await page.locator("dialog.kyc-dialog .kyc-row").first().waitFor(); // KYC-only: the workbench opens with no Finance or analytical lens
+    assert.equal(await page.locator('dialog.kyc-dialog [data-act="tools"]').count(), 0, "no master/commercial rights, no advanced tools");
     await context.close();
   }
   for (const width of WIDTHS) {
     const { page, context } = await session(t, { caps: "full", width, lens: "finance", noWait: false });
-    await page.locator("#openDebtorKyc").click();
+    await openTools(page);
     await page.getByRole("tab", { name: "Classification Masters" }).click();
     const select = page.getByLabel("Master", { exact: true });
     await select.waitFor();
@@ -340,7 +340,7 @@ test("master selector: no visible label, accessible name kept, equal heights, fo
 
 test("master selector: Add record is hidden without master edit; the selector still works", { skip }, async (t) => {
   const { page } = await session(t, { caps: "full-no-master-edit", width: 390, lens: "finance", noWait: false });
-  await page.locator("#openDebtorKyc").click();
+  await openTools(page);
   await page.getByRole("tab", { name: "Classification Masters" }).click();
   await page.getByLabel("Master", { exact: true }).selectOption("type");
   assert.equal(await page.getByRole("button", { name: "Add record" }).count(), 0);
@@ -349,7 +349,7 @@ test("master selector: Add record is hidden without master edit; the selector st
 // ---- KYC inline validation -------------------------------------------------------------------------------------------------------
 test("KYC editor: inline field errors keep the edits; normalised values are sent; no address_line_3", { skip }, async (t) => {
   const { page } = await session(t, { caps: "full", lens: "finance", noWait: false });
-  await page.locator("#openDebtorKyc").click();
+  await openTools(page);
   await page.getByRole("button", { name: "Fixture Debtor 1" }).first().click();
   const dialog = page.locator("dialog[open]").last();
   await dialog.getByLabel("Business name", { exact: true }).waitFor();
@@ -387,7 +387,7 @@ test("KYC editor: inline field errors keep the edits; normalised values are sent
 
 test("KYC editor: lifecycle and verification need their own control; read-only account has no editing", { skip }, async (t) => {
   const noLifecycle = await session(t, { caps: "full-no-lifecycle", lens: "finance", noWait: false });
-  await noLifecycle.page.locator("#openDebtorKyc").click();
+  await openTools(noLifecycle.page);
   await noLifecycle.page.getByRole("button", { name: "Fixture Debtor 1" }).first().click();
   const dialog = noLifecycle.page.locator("dialog[open]").last();
   await dialog.getByLabel("Business name").waitFor();
@@ -396,12 +396,12 @@ test("KYC editor: lifecycle and verification need their own control; read-only a
   assert.equal(await dialog.getByRole("button", { name: "Save draft" }).count(), 1, "ordinary save is still available");
   assert.equal(await dialog.getByText(/Active does not mean the contact details have been independently verified/).count(), 1);
   const ro = await session(t, { caps: "kyc-readonly", lens: "finance" });
-  await ro.page.locator("#openDebtorKyc").click();
-  await ro.page.getByRole("button", { name: "Fixture Debtor 1" }).first().click();
-  const view = ro.page.locator("dialog[open]").last();
-  await view.getByLabel("Business name").waitFor();
-  assert.equal(await view.getByLabel("Business name").isEditable(), false);
-  assert.equal(await view.getByRole("button", { name: /Save/ }).count(), 0);
+  await ro.page.locator("#openDebtorKyc").click(); // view-only: the workbench itself, no save controls
+  await ro.page.locator("dialog.kyc-dialog .kyc-row").first().click();
+  const view = ro.page.locator("dialog.kyc-dialog");
+  await view.locator('[name="business_name"]').waitFor();
+  assert.equal(await view.locator('[name="business_name"]').isEditable(), false);
+  assert.equal(await view.locator('[data-act="save"], [data-act="save-next"], [data-act="activate-next"]').count(), 0);
 });
 
 // ---- Finance filters ---------------------------------------------------------------------------------------------------------------
