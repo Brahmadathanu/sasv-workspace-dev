@@ -27,12 +27,25 @@ import {
   validateSupplyBatchSizeRange,
 } from "../public/shared/js/supply-batch-size-references.js";
 
+import {
+  CHRONOLOGY_SELECT_COLUMNS,
+  KIND as CHRONO_KIND,
+  LEGACY_SELECT_COLUMNS,
+  chronologyBannerText,
+  chronologyGate,
+  classifyRow,
+  describeServerError,
+  escapeHtml,
+  sizeMismatchOf,
+  summarizeChronology,
+} from "../public/shared/js/supply-batch-plan-chronology.js?v=20261212-chronology";
+
 const q = (id) => document.getElementById(id);
 
 /** Thin adapter → canonical toast.js; keep call sites as toast(msg). */
 const toast = (m, type = "info") => {
   try {
-    sasvShowToast(m, type, 3000);
+    sasvShowToast(m, type, String(m ?? "").length > 80 ? 8000 : 3000);
     return;
   } catch {
     /* fall through */
@@ -111,6 +124,7 @@ function hideProcessingOverlay() {
 
 // track some local state
 let _batchesCache = []; // last loadBatches() result
+let _chronologyQueryFailed = false; // true when the chronology contract could not be read
 let _headerStatus = "draft"; // track current header status
 let _productsCache = new Map(); // product_id -> product info cache
 let _bnPickerCleanup = null; // cleanup handlers for inline BN picker
@@ -583,13 +597,34 @@ async function setHeaderStatus(next) {
   if (_headerStatus === "applied" && next !== "archived")
     return toast("Header already applied; reopen not allowed (archive only).");
 
+  // New application is gated on a fresh read of the server's chronology.
+  // Unavailable or unknown results block; the database re-validates regardless.
+  if (next === "applied") {
+    const { data: gateRows, error: gateErr } = await supabase
+      .from("v_batch_plan_batches_status")
+      .select(CHRONOLOGY_SELECT_COLUMNS)
+      .eq("header_id", headerId);
+    if (gateErr) console.error("Chronology read failed:", gateErr);
+    const gate = chronologyGate(
+      summarizeChronology(gateRows, { queryFailed: !!gateErr }),
+      _headerStatus || "draft",
+    );
+    if (!gate.allowsApply) {
+      toast(`Cannot apply: ${gate.title}. ${gate.message}`, "error");
+      await updateHealthChecks();
+      return;
+    }
+  }
+
   const { error } = await supabase
     .from("batch_plan_headers")
     .update({ status: next })
     .eq("id", headerId);
   if (error) {
     console.error(error);
-    toast("Status change failed");
+    // Surface the actual database reason (validation, overlap, concurrency).
+    toast(`Status change failed: ${describeServerError(error)}`, "error");
+    await onHeaderChanged();
     return;
   }
   q("bpStatusMsg").textContent = `status → ${next}`;
@@ -1438,23 +1473,59 @@ async function loadBatches() {
   // Ensure products cache is loaded
   await loadProductsCache();
 
-  // Pull view with status (UNMAPPED/MAPPED/WIP). If you prefer raw table, join client-side.
-  const { data, error } = await supabase
-    .from("v_batch_plan_batches_status")
-    .select(
-      "batch_id,product_id,product_name,month_start,batch_no_seq,batch_size,source_rule,map_status,mapped_bn,mapped_size,bmr_id",
-    )
-    .eq("header_id", headerId)
-    .order("product_id")
-    .order("month_start")
-    .order("batch_no_seq");
+  // Canonical server view. Chronology comes from the server; the client never derives it.
+  const readView = (cols) =>
+    supabase
+      .from("v_batch_plan_batches_status")
+      .select(cols)
+      .eq("header_id", headerId)
+      .order("product_id")
+      .order("month_start")
+      .order("batch_no_seq");
 
+  let { data, error } = await readView(CHRONOLOGY_SELECT_COLUMNS);
+  _chronologyQueryFailed = false;
   if (error) {
-    console.error(error);
-    return;
+    console.error("Chronology read failed:", error);
+    _chronologyQueryFailed = true;
+    // Keep the table usable; chronology is reported as unavailable, never as clear.
+    ({ data, error } = await readView(LEGACY_SELECT_COLUMNS));
+    if (error) {
+      console.error(error);
+      renderChronologyBanner();
+      return;
+    }
   }
   _batchesCache = data || [];
   renderBatches();
+}
+
+function currentChronologySummary() {
+  return summarizeChronology(_batchesCache, {
+    queryFailed: _chronologyQueryFailed,
+  });
+}
+
+function renderChronologyBanner() {
+  const el = q("bpChronologyBanner");
+  if (!el) return;
+  if (!_batchesCache.length && !_chronologyQueryFailed) {
+    el.hidden = true;
+    return;
+  }
+  const { gate, text } = chronologyBannerText(
+    currentChronologySummary(),
+    _headerStatus,
+  );
+  const cls =
+    gate.state === "unavailable" || gate.state === "blocked"
+      ? "chrono-banner--bad"
+      : gate.state === "review" || gate.state === "historical-note"
+        ? "chrono-banner--warn"
+        : "chrono-banner--ok";
+  el.hidden = false;
+  el.className = `chrono-banner ${cls}`;
+  el.innerHTML = `<strong>${escapeHtml(gate.title)}</strong> <span>${escapeHtml(text)}</span>`;
 }
 
 // (renderBatches moved further down; keep single renderer)
@@ -2723,10 +2794,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Batch filters wiring
   q("bpBatchFilter")?.addEventListener("change", renderBatches);
+  q("bpChronologyFilter")?.addEventListener("change", renderBatches);
   q("bpBatchProductFilter")?.addEventListener("input", renderBatches);
   q("bpResetBatchFilters")?.addEventListener("click", () => {
     if (q("bpBatchProductFilter")) q("bpBatchProductFilter").value = "";
     if (q("bpBatchFilter")) q("bpBatchFilter").value = "";
+    if (q("bpChronologyFilter")) q("bpChronologyFilter").value = "";
     renderBatches();
   });
   // when header changes, also refresh mapping area
@@ -2841,8 +2914,28 @@ function renderBatches() {
     .trim()
     .toLowerCase();
 
+  const chronoFilter = (q("bpChronologyFilter")?.value || "").trim();
+  renderChronologyBanner();
+
   let rows = _batchesCache.slice();
   if (f) rows = rows.filter((r) => r.map_status === f);
+  if (chronoFilter) {
+    rows = rows.filter((r) => {
+      const kind = classifyRow(r).kind;
+      switch (chronoFilter) {
+        case "attention":
+          return (
+            kind === CHRONO_KIND.CONFLICT ||
+            kind === CHRONO_KIND.REVIEW ||
+            kind === CHRONO_KIND.UNAVAILABLE
+          );
+        case "size":
+          return !!sizeMismatchOf(r);
+        default:
+          return kind === chronoFilter;
+      }
+    });
+  }
 
   // Apply explicit product filter (name or id)
   if (productFilter) {
@@ -2939,7 +3032,8 @@ function renderBatches() {
       }</td>
       <td>${getProductUom(r.product_id) || ""}</td>
       <td>${r.source_rule || ""}</td>
-      <td>${r.map_status === "UNMAPPED" ? "Unmapped" : "Mapped"}</td>
+      <td>${mapStatusCellHtml(r)}</td>
+      <td class="chrono-cell">${chronologyCellHtml(r)}</td>
       <td>${
         r.map_status === "UNMAPPED" && _headerStatus !== "applied"
           ? `<div class="bn-picker-container">
@@ -2966,6 +3060,32 @@ function renderBatches() {
   });
 
   // BN pickers are wired via onclick in HTML
+}
+
+// Operational status (mapping + WIP) and the independent size check. Not chronology.
+function mapStatusCellHtml(r) {
+  const parts = [r.map_status === "UNMAPPED" ? "Unmapped" : "Mapped"];
+  let html = escapeHtml(parts[0]);
+  if (r.is_wip === true)
+    html +=
+      ' <span class="chrono-pill chrono-pill--wip" title="Currently in production (operational status)">In progress</span>';
+  const mismatch = sizeMismatchOf(r);
+  if (mismatch)
+    html += ` <span class="chrono-pill chrono-pill--size" title="Batch size differs from the mapped BMR">${escapeHtml(mismatch)}</span>`;
+  return html;
+}
+
+function chronologyCellHtml(r) {
+  const c = classifyRow(r, _headerStatus);
+  const evidence = c.evidence.map(escapeHtml).join("<br>");
+  const detail =
+    c.kind === CHRONO_KIND.CONFLICT ||
+    c.kind === CHRONO_KIND.REVIEW ||
+    c.kind === CHRONO_KIND.UNAVAILABLE
+      ? `<div class="chrono-reason">${escapeHtml(c.reason)}</div>`
+      : "";
+  const ev = evidence ? `<div class="chrono-evidence">${evidence}</div>` : "";
+  return `<span class="chrono-badge chrono-badge--${c.kind}" title="${escapeHtml(c.reason)}">${escapeHtml(c.badge)}</span>${detail}${ev}`;
 }
 
 // Map rows that have exactly one eligible BN (manual, on-demand)
@@ -3608,7 +3728,8 @@ async function runAllHealthChecks(headerId) {
     mappingComplete: false,
     residualLow: false,
     noMismatches: false,
-    noWipConflicts: false,
+    chronologyClear: false,
+    chronologyGate: null,
     overridesApplied: false,
     uniqueMonth: false,
     details: {},
@@ -3642,23 +3763,28 @@ async function runAllHealthChecks(headerId) {
       checks.details.totalResidual = rollup.total_residual || 0;
     }
 
-    // 3. Check for size mismatches and WIP conflicts
-    const { data: batches } = await supabase
+    // 3. Size consistency and commencement chronology (both from the canonical server view)
+    const { data: batches, error: batchesError } = await supabase
       .from("v_batch_plan_batches_status")
-      .select("*")
+      .select(CHRONOLOGY_SELECT_COLUMNS)
       .eq("header_id", headerId);
+    if (batchesError) console.error("Chronology read failed:", batchesError);
 
-    if (batches) {
-      const mismatches = batches.filter(
-        (b) => b.mismatch_text && b.mismatch_text.trim() !== "",
-      );
-      const wipConflicts = batches.filter((b) => b.is_wip === true);
-
-      checks.noMismatches = mismatches.length === 0;
-      checks.noWipConflicts = wipConflicts.length === 0;
-      checks.details.mismatchCount = mismatches.length;
-      checks.details.wipConflictCount = wipConflicts.length;
-    }
+    const summary = summarizeChronology(batches, {
+      queryFailed: !!batchesError,
+    });
+    const gate = chronologyGate(summary, _headerStatus || "draft");
+    checks.chronologySummary = summary;
+    checks.chronologyGate = gate;
+    checks.chronologyClear = gate.allowsApply;
+    // Size check is independent of chronology; unknown size data is not "no mismatches".
+    checks.noMismatches =
+      summary.sizeAvailable &&
+      summary.sizeMismatch === 0 &&
+      Array.isArray(batches);
+    checks.details.mismatchCount = summary.sizeMismatch;
+    checks.details.sizeUnavailable =
+      !summary.sizeAvailable || !Array.isArray(batches);
 
     // 4. Check overrides applied (staging empty)
     // This would check a staging table if it exists
@@ -3707,13 +3833,25 @@ function updateHealthCheckUI(checks) {
   updateCheckItem(
     "checkNoMismatches",
     checks.noMismatches,
-    `${checks.details.mismatchCount || 0} size mismatches found`,
+    checks.details.sizeUnavailable
+      ? "Size check unavailable; cannot confirm"
+      : checks.details.mismatchCount
+        ? `${checks.details.mismatchCount} mapped ${checks.details.mismatchCount === 1 ? "BMR differs" : "BMRs differ"} from the planned size`
+        : "BMR sizes match planned batch sizes",
   );
 
+  const gate = checks.chronologyGate;
+  const gateState = gate?.state || "unavailable";
+  const gateTitle = q("checkNoWipConflicts")?.querySelector(".check-title");
+  if (gateTitle) gateTitle.textContent = "Commencement Chronology";
   updateCheckItem(
     "checkNoWipConflicts",
-    checks.noWipConflicts,
-    `${checks.details.wipConflictCount || 0} WIP conflicts found`,
+    gateState === "pass" || gateState === "historical-pass"
+      ? true
+      : gateState === "historical-note"
+        ? "warning"
+        : false,
+    gate?.message || "Chronology could not be verified.",
   );
 
   updateCheckItem(
@@ -3736,7 +3874,10 @@ function updateCheckItem(itemId, passed, description) {
   const icon = item.querySelector(".check-icon");
   const desc = item.querySelector(".check-description");
 
-  if (passed) {
+  if (passed === "warning") {
+    item.className = "check-item warning";
+    if (icon) icon.textContent = "ℹ️";
+  } else if (passed) {
     item.className = "check-item passed";
     if (icon) icon.textContent = "✅";
   } else {
@@ -3750,6 +3891,12 @@ function updateCheckItem(itemId, passed, description) {
 }
 
 function updateActionButtons(checks) {
+  const introEl = q("healthChecksIntro");
+  if (introEl)
+    introEl.textContent =
+      _headerStatus === "applied" || _headerStatus === "archived"
+        ? "Historical exceptions are recorded for information and do not affect this plan's existing applied status."
+        : "Resolve the failing health checks before submitting";
   const statusEl = q("reviewActionsStatus");
   const descEl = q("actionDescription");
 
@@ -3766,7 +3913,7 @@ function updateActionButtons(checks) {
     checks.mappingComplete &&
     checks.residualLow &&
     checks.noMismatches &&
-    checks.noWipConflicts &&
+    checks.chronologyClear &&
     checks.overridesApplied &&
     checks.uniqueMonth;
 
@@ -3819,7 +3966,7 @@ function updateKebabMenuButtons(status, checks) {
     checks.mappingComplete &&
     checks.residualLow &&
     checks.noMismatches &&
-    checks.noWipConflicts &&
+    checks.chronologyClear &&
     checks.overridesApplied &&
     checks.uniqueMonth;
 
@@ -3899,7 +4046,7 @@ function updateWorkflowProgress(status, checks) {
           checks.mappingComplete &&
           checks.residualLow &&
           checks.noMismatches &&
-          checks.noWipConflicts &&
+          checks.chronologyClear &&
           checks.overridesApplied &&
           checks.uniqueMonth;
         stepSubmittedMeta.textContent = allPassed
@@ -3974,7 +4121,9 @@ window.updateHealthChecks = updateHealthChecks;
     // (table itself is self-explanatory; optional tips on headers if you want)
 
     // Batches
-    bpBatchFilter: "Filter by mapping status (UNMAPPED / MAPPED / WIP).",
+    bpBatchFilter:
+      "Filter by mapping and production status (not mapped, mapped, in progress).",
+    bpChronologyFilter: "Filter by commencement chronology from the server.",
     bpBatchProductFilter:
       "Filter by product name or product id (partial match).",
 

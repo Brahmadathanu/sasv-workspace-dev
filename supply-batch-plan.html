@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Supply Batch Plan</title>
     <link rel="stylesheet" href="public/shared/css/style.css" />
-    <link rel="stylesheet" href="public/shared/css/sasv-supply-batch-plan.css" />
+    <link rel="stylesheet" href="public/shared/css/sasv-supply-batch-plan.css?v=20261212-chronology" />
     <style>
       :root {
         /* Page-local button tokens so standard .btn matches this page's light buttons */
@@ -2407,9 +2407,26 @@
           <label style="display: flex; align-items: center; gap: 6px">
             <select id="bpBatchFilter" style="padding: 6px 8px">
               <option value="">Status: All</option>
-              <option value="UNMAPPED">UNMAPPED</option>
-              <option value="MAPPED">MAPPED</option>
-              <option value="WIP">WIP</option>
+              <option value="UNMAPPED">Unmapped</option>
+              <option value="MAPPED">Mapped</option>
+              <option value="WIP">In progress</option>
+            </select>
+          </label>
+
+          <!-- Chronology filter (server-classified) -->
+          <label style="display: flex; align-items: center; gap: 6px">
+            <select
+              id="bpChronologyFilter"
+              aria-label="Chronology filter"
+              style="padding: 6px 8px"
+            >
+              <option value="">Chronology: All</option>
+              <option value="attention">Needs attention</option>
+              <option value="conflict">Work began before mapping</option>
+              <option value="review">Evidence review needed</option>
+              <option value="valid">Mapped before work began</option>
+              <option value="no-evidence">No work recorded yet</option>
+              <option value="size">Size differs from BMR</option>
             </select>
           </label>
 
@@ -2444,6 +2461,13 @@
             "
           ></div>
         </div>
+        <div
+          id="bpChronologyBanner"
+          class="chrono-banner"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></div>
         <div class="table-container">
           <table>
             <thead>
@@ -2456,6 +2480,7 @@
                 <th>UOM</th>
                 <th>Rule</th>
                 <th>Status</th>
+                <th>Chronology</th>
                 <th>BN</th>
                 <th>Actions</th>
               </tr>
@@ -2772,7 +2797,11 @@
               Refresh
             </button>
           </div>
-          <p class="muted" style="margin: 0 0 16px 0; font-size: 0.9rem">
+          <p
+            class="muted"
+            id="healthChecksIntro"
+            style="margin: 0 0 16px 0; font-size: 0.9rem"
+          >
             Resolve the failing health checks before submitting
           </p>
           <div class="check-list">
@@ -2827,9 +2856,9 @@
             <div class="check-item" id="checkNoWipConflicts">
               <span class="check-icon">⏳</span>
               <div class="check-content">
-                <span class="check-title">No WIP Conflicts</span>
+                <span class="check-title">Commencement Chronology</span>
                 <span class="check-description"
-                  >No mapped batches are already in production</span
+                  >No batch began before it was mapped</span
                 >
               </div>
               <button
@@ -3786,6 +3815,6 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
 
-    <script type="module" src="js/supply-batch-plan.js"></script>
+    <script type="module" src="js/supply-batch-plan.js?v=20261212-chronology"></script>
   </body>
 </html>

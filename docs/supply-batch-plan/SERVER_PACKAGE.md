@@ -47,6 +47,8 @@ The application row lock and the line/batch write triggers use the same header r
 
 ## Client contract for a later change
 
+> Client implementation: see [CLIENT_CHRONOLOGY_INTEGRATION.md](CLIENT_CHRONOLOGY_INTEGRATION.md).
+
 Read existing `v_batch_plan_batches_status` by `header_id`. Existing mapping/display columns keep their names. New columns are `bmr_linked_at` (timestamptz), `commenced_on` (IST date), `commencement_log_id` (integer), `commencement_activity` (text), `commencement_evidence_quality` (nullable text), `chronology_status` (text), `chronology_conflict` (boolean), and `chronology_review_required` (boolean).
 
 | Chronology status | Apply behavior |
