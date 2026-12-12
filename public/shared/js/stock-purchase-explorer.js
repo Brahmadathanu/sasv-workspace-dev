@@ -212,13 +212,27 @@ function ensureScrollSentinel() {
 
 function sentinelLabel(text) {
   if (typeof text === "string") return text;
-  if (state.loadingMore) return "Loading more…";
-  if (state.hasMore) return "";
-  if ((LAST_ACTIVE_ROWS || []).length)
-    return state.knownTotal
-      ? `${LAST_ACTIVE_ROWS.length} of ${state.knownTotal}`
-      : "End of results";
-  return "";
+  return state.loadingMore ? "Loading more…" : "";
+}
+
+// Row count inside the search field (EI .ei-searchcount): "loaded of total"; blank while the first page loads.
+function searchCountText(blank) {
+  if (blank) return "";
+  const loaded = (LAST_ACTIVE_ROWS || []).length;
+  // Tabs whose loader returns no count still carry the RPC's total_count column on each row; display-only fallback.
+  const rowTotal = Number((LAST_ACTIVE_ROWS || [])[0]?.total_count) || 0;
+  const total = state.knownTotal > 0 ? state.knownTotal : rowTotal > 0 ? rowTotal : state.hasMore ? 0 : loaded;
+  const fmt = (n) => Number(n).toLocaleString("en-IN");
+  if (total) return `${fmt(loaded)} of ${fmt(total)}`;
+  return loaded ? fmt(loaded) + (state.hasMore ? "+" : "") : "0";
+}
+
+function updateSearchCount(blank) {
+  const el = document.getElementById("speRowCount");
+  if (!el) return;
+  const text = searchCountText(blank);
+  el.textContent = text;
+  el.title = text ? "Rows loaded of matching rows" : "";
 }
 
 function updateScrollSentinel(text) {
@@ -227,6 +241,7 @@ function updateScrollSentinel(text) {
   if (tableEl) tableEl.textContent = label;
   const cardsEl = document.getElementById("speCardsSentinel");
   if (cardsEl) cardsEl.textContent = label;
+  updateSearchCount(text === "");
 }
 
 function selectResultCard(card) {
@@ -1912,6 +1927,7 @@ function renderError(msg) {
   tableArea.innerHTML = `<div class="error">${msg}</div>`;
   renderSpeStatusCard(msg || "Error loading data");
   setBusy(false);
+  updateSearchCount(true);
 }
 function renderNoData() {
   tableArea.innerHTML = '<div class="no-data">No data found.</div>';
@@ -1919,8 +1935,10 @@ function renderNoData() {
   setBusy(false);
   state.hasMore = false;
   state.loadingMore = false;
+  state.knownTotal = 0;
   LAST_ACTIVE_ROWS = [];
   updateScrollSentinel("");
+  updateSearchCount(false); // a finished search with no matches reads "0"
 }
 
 // Card-level busy overlay (inside .table-card, not full-page)
