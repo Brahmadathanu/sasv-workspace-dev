@@ -29,8 +29,8 @@ Preserved exactly: separate MOS column after stock quantity (Overview and Stock 
 ## Files
 - `public/shared/css/sasv-stock-purchase-explorer.css` — new section UI-MOD-SPE-2 (tokens only).
 - `public/shared/js/stock-purchase-explorer.js` — display helpers (`th`/`td`, classification labels, EI dates), drawer open/close/focus and badge, card metric wrapper. No loader, RPC, filter or calculation change.
-- `public/shared/stock-purchase-explorer.html` — drawer and search-icon markup; asset versions `?v=20261212-ei`.
-- `public/sw.js` — **unchanged** (protected by the PEC guard). The stylesheet is cache-first but keyed by URL, so the new `?v=20261212-ei` is a fresh cache entry while the page and script are network-first: no stale pairing.
+- `public/shared/stock-purchase-explorer.html` — drawer and search-icon markup; asset versions `?v=20261212-ei2` (follow-up).
+- `public/sw.js` — **unchanged** (protected by the PEC guard). The stylesheet is cache-first but keyed by URL, so the new `?v=20261212-ei2` (follow-up) is a fresh cache entry while the page and script are network-first: no stale pairing.
 - `scripts/spe-search-browser.mjs` — the stock-tab check waited for the removed "Verified" label; it now checks the verified data attribute and the separate MOS cell/card line.
 - `scripts/explorer-ei/` — synthetic browser harness and 13 regression tests.
 - `scripts/inv-c1-client-activation.test.mjs` — two Explorer-owned assertions that had gone stale (label text removed in `8e715a80`; pinned asset version) now assert the current behaviour.
@@ -43,3 +43,12 @@ Preserved exactly: separate MOS column after stock quantity (Overview and Stock 
 - Rows are EI register height (about 34px); the Overview needs horizontal scroll below roughly 1,250px because it carries twelve columns.
 - The Date Range field stays disabled on tabs where it has no meaning (Overview, Stock Snapshot, Raw Material – Receiving Stock), as before.
 - The tab selector appears at ≤640px; result cards remain at ≤520px (unchanged breakpoint for the dual presentation).
+
+## Follow-up (same day): EI search count, drawer and phone presentation
+
+Presentation only; no loader, filter, MOS, stock or valuation logic changed.
+
+- The "End of results" / "N of M" line under the table is removed. The row count now sits inside the search field (EI `.ei-searchcount`): `loaded of total` (total from the loader count, else the RPC `total_count` column, else `N+` while more pages remain; `0` for a search with no matches; blank while loading or on error).
+- Filter drawer follows the EI popover: 300px, opens beneath the search row, plain stacked sections with the EI accent-bar legends, Reset/Done footer, no head band or close button on desktop; full-page sheet with head and close at ≤640px.
+- Phones: the tab selector is the EI lens-selector style (filled accent, white text); result cards become EI hairline-divided rows with a 3px tone bar.
+- Assets bumped to `?v=20261212-ei2`. `public/sw.js` remains untouched.

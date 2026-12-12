@@ -163,9 +163,32 @@ test("filter drawer: opens with focus inside, counts active filters, applies, re
   await page.click("#mobileFiltersDone");
   assert.equal(await drawer.isVisible(), false);
   assert.equal(await page.evaluate(() => document.activeElement.id), "filtersBtn", "Done restores focus");
+  // EI popover: opens beneath the toolbar (never over the search field), no head band or close button on desktop.
   await page.click("#filtersBtn");
-  await page.click("#mobileFiltersClose");
-  assert.equal(await drawer.isVisible(), false);
+  const geo = await page.evaluate(() => ({ pop: document.querySelector("#mobileFiltersModal").getBoundingClientRect().top, bar: document.querySelector(".filters-primary").getBoundingClientRect().bottom, head: getComputedStyle(document.querySelector("#mobileFiltersModal .popover-header")).display }));
+  assert.ok(geo.pop >= geo.bar, "popover sits below the search row");
+  assert.equal(geo.head, "none");
+  await page.keyboard.press("Escape");
+  await page.context().close();
+});
+
+test("search field carries the EI row count and the table has no End of results line", { skip }, async () => {
+  const { page } = await openExplorer(browser, base);
+  for (const tab of ["overview", "stock", "purchase", "consumption", "rm-receiving-stock"]) {
+    await selectTab(page, tab);
+    assert.equal((await page.textContent("#speRowCount")).trim(), "30 of 60", tab);
+    assert.equal(await page.evaluate(() => /End of results/i.test(document.querySelector("#tableArea").textContent)), false, tab);
+  }
+  await page.evaluate(() => { const t = document.querySelector("#tableArea"); t.scrollTop = 0; });
+  await page.waitForTimeout(100);
+  await page.evaluate(() => { const t = document.querySelector("#tableArea"); t.scrollTop = t.scrollHeight; });
+  await page.waitForFunction(() => document.querySelector("#speRowCount").textContent.trim() === "60 of 60");
+  await page.evaluate(() => { const t = document.querySelector("#tableArea"); t.scrollTop = t.scrollHeight; });
+  assert.equal(await page.evaluate(() => /End of results/i.test(document.body.textContent)), false);
+  const box = await page.evaluate(() => { const c = document.querySelector("#speRowCount").getBoundingClientRect(), i = document.querySelector("#search").getBoundingClientRect(); return c.left >= i.left && c.right <= i.right && c.width > 0; });
+  assert.equal(box, true, "count sits inside the search field");
+  await page.fill("#search", "zzzz-no-match");
+  await page.waitForFunction(() => document.querySelector("#speRowCount").textContent.trim() === "0");
   await page.context().close();
 });
 
@@ -248,8 +271,8 @@ test("tablet width keeps the table lens with horizontal scroll inside the table 
 
 test("PWA compatibility: page, script and stylesheet versions advance together; the service worker is untouched", () => {
   const html = fs.readFileSync(new URL("../../public/shared/stock-purchase-explorer.html", import.meta.url), "utf8");
-  assert.match(html, /css\/sasv-stock-purchase-explorer\.css\?v=20261212-ei/);
-  assert.match(html, /js\/stock-purchase-explorer\.js\?v=20261212-ei/);
+  assert.match(html, /css\/sasv-stock-purchase-explorer\.css\?v=20261212-ei2/);
+  assert.match(html, /js\/stock-purchase-explorer\.js\?v=20261212-ei2/);
   const sw = fs.readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
   assert.ok(!sw.includes("sasv-stock-purchase-explorer.css"), "service worker untouched (protected by the PEC guard; the versioned URL is a fresh cache key)");
 });
