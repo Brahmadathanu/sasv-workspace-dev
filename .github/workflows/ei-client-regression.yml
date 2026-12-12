@@ -34,6 +34,12 @@ jobs:
           echo "NODE_PATH=$RUNNER_TEMP/eideps/node_modules" >> "$GITHUB_ENV"
           npm install --prefix "$RUNNER_TEMP/eideps" --no-save --no-audit --no-fund --ignore-scripts playwright@1.62.1
           "$RUNNER_TEMP/eideps/node_modules/.bin/playwright" install --with-deps chromium webkit
+      - name: PostgreSQL binaries for the Debtor KYC snapshot replay proof (ephemeral loopback server only)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-16
+          test -x /usr/lib/postgresql/16/bin/initdb
+          echo "PG_BIN=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
       - name: Full reporting and C1 regression (synthetic, no live writes)
         shell: bash
         run: |
