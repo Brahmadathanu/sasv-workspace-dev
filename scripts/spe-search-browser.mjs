@@ -30,9 +30,9 @@ function request(endpoint, query = "") {
       const data = endpoint === "inv_operational_stock"
         ? {enabled:true,scope:"COMPANY",rows:[{stock_item_id:5,stock_status:"VERIFIED_ZERO_STOCK",
             stock_qty:0,mos_months:0,mos_status:"AVAILABLE"}]}
-        : endpoint === "fn_rm_rms_stock_filtered_count" ? 1
-        : endpoint === "inv_explorer_consumption_canonical_preview" ? [item]
-        : /overview|summary_filtered|rms_stock_filtered|v_stock_current_by_item/.test(endpoint) ? [item]
+        : endpoint === "fn_rm_rms_stock_alias_count" ? 1
+        : endpoint === "inv_explorer_consumption_alias" ? [item]
+        : /overview_alias|stock_snapshot_alias|summary_alias|rms_stock_alias$/.test(endpoint) ? [item]
         : [];
       return new Promise(resolve => setTimeout(() => resolve({data,error:null}), query === "Old" ? 850 : 10)).then(ok, fail);
     },
@@ -44,11 +44,11 @@ export const supabase = { from(name) { return request(name); },
 `;
 
 const tabs = [
-  ["overview", "inv_explorer_overview_canonical_preview"],
-  ["stock", "v_stock_current_by_item"],
-  ["purchase", "fn_purchase_summary_filtered"],
-  ["consumption", "inv_explorer_consumption_canonical_preview"],
-  ["rm-receiving-stock", "fn_rm_rms_stock_filtered"],
+  ["overview", "inv_explorer_overview_alias"],
+  ["stock", "inv_explorer_stock_snapshot_alias"],
+  ["purchase", "fn_purchase_summary_alias"],
+  ["consumption", "inv_explorer_consumption_alias"],
+  ["rm-receiving-stock", "fn_rm_rms_stock_alias"],
 ];
 
 const browser = await chromium.launch({

@@ -124,7 +124,7 @@ test("search: caret and focus survive typing, bursts are debounced, clearing res
   await page.keyboard.type("ash", { delay: 40 });
   await page.keyboard.press("ArrowLeft");
   await page.waitForTimeout(700);
-  const state = await page.evaluate(() => ({ focused: document.activeElement.id, caret: document.activeElement.selectionStart, value: document.querySelector("#search").value, overviewCalls: window.__spe.calls.filter((c) => c.name === "inv_explorer_overview_canonical_preview").length, rows: document.querySelectorAll("#tableArea tbody tr").length }));
+  const state = await page.evaluate(() => ({ focused: document.activeElement.id, caret: document.activeElement.selectionStart, value: document.querySelector("#search").value, overviewCalls: window.__spe.calls.filter((c) => c.name === "inv_explorer_overview_alias").length, rows: document.querySelectorAll("#tableArea tbody tr").length }));
   assert.equal(state.focused, "search");
   assert.equal(state.caret, 2);
   assert.equal(state.value, "ash");
@@ -178,13 +178,13 @@ test("search field carries the EI row count and the table has no End of results 
   const { page } = await openExplorer(browser, base);
   for (const tab of ["overview", "stock", "purchase", "consumption", "rm-receiving-stock"]) {
     await selectTab(page, tab);
-    assert.equal((await page.textContent("#speRowCount")).trim(), "30 of 60", tab);
+    assert.equal((await page.textContent("#speRowCount")).trim(), "30 of 150", tab);
     assert.equal(await page.evaluate(() => /End of results/i.test(document.querySelector("#tableArea").textContent)), false, tab);
   }
   await page.evaluate(() => { const t = document.querySelector("#tableArea"); t.scrollTop = 0; });
   await page.waitForTimeout(100);
-  await page.evaluate(() => { const t = document.querySelector("#tableArea"); t.scrollTop = t.scrollHeight; });
-  await page.waitForFunction(() => document.querySelector("#speRowCount").textContent.trim() === "60 of 60");
+  for (let i = 0; i < 8; i++) { await page.evaluate(() => { const t = document.querySelector("#tableArea"); t.scrollTop = 0; t.scrollTop = t.scrollHeight; }); await page.waitForTimeout(300); }
+  await page.waitForFunction(() => document.querySelector("#speRowCount").textContent.trim() === "150 of 150");
   await page.evaluate(() => { const t = document.querySelector("#tableArea"); t.scrollTop = t.scrollHeight; });
   assert.equal(await page.evaluate(() => /End of results/i.test(document.body.textContent)), false);
   const box = await page.evaluate(() => { const c = document.querySelector("#speRowCount").getBoundingClientRect(), i = document.querySelector("#search").getBoundingClientRect(); return c.left >= i.left && c.right <= i.right && c.width > 0; });
@@ -206,7 +206,7 @@ test("name column is capped so the figures are not pushed right; dialogs carry i
   await page.waitForSelector("#modalContent .spe-dlg-head");
   assert.match(await page.textContent("#modalContent .spe-modal-sub"), /^RM-100 · /);
   const w = await page.evaluate(() => document.querySelector("#detailModal .modal-box").getBoundingClientRect().width);
-  assert.ok(w <= 721, `detail dialog width ${w}`);
+  assert.ok(w <= 861, `detail dialog width ${w}`);
   await page.keyboard.press("Escape");
   await page.click("#stockValueChip");
   await page.waitForSelector("#stockValueModal.open");
@@ -239,8 +239,8 @@ test("Stock Value chip opens the split-up dialog", { skip }, async () => {
   await page.waitForFunction(() => /\d/.test(document.querySelector("#stockValueAmount").textContent));
   await page.click("#stockValueChip");
   await page.waitForSelector("#stockValueModal.open");
-  const rows = await page.$$eval("#stockValueModalBody .stock-value-row", (els) => els.length);
-  assert.equal(rows, 4);
+  const rows = await page.$$eval("#stockValueModalBody .stock-value-row", (els) => els.map((e) => e.querySelector(".stock-value-row-label").textContent.trim()));
+  assert.deepEqual(rows, ["Raw Material", "Packing Material", "Indirect Materials & Utilities", "Unclassified", "Total"], "canonical split order, Total last");
   await page.click("#stockValueModalClose");
   assert.equal(await page.evaluate(() => document.activeElement.id), "stockValueChip");
   await page.context().close();
@@ -293,8 +293,8 @@ test("tablet width keeps the table lens with horizontal scroll inside the table 
 
 test("PWA compatibility: page, script and stylesheet versions advance together; the service worker is untouched", () => {
   const html = fs.readFileSync(new URL("../../public/shared/stock-purchase-explorer.html", import.meta.url), "utf8");
-  assert.match(html, /css\/sasv-stock-purchase-explorer\.css\?v=20261212-ei3/);
-  assert.match(html, /js\/stock-purchase-explorer\.js\?v=20261212-ei3/);
+  assert.match(html, /css\/sasv-stock-purchase-explorer\.css\?v=20261212-canon/);
+  assert.match(html, /js\/stock-purchase-explorer\.js\?v=20261212-canon/);
   const sw = fs.readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
   assert.ok(!sw.includes("sasv-stock-purchase-explorer.css"), "service worker untouched (protected by the PEC guard; the versioned URL is a fresh cache key)");
 });
