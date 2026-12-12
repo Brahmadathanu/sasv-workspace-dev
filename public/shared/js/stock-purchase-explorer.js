@@ -5,7 +5,7 @@ import { Platform } from "./platform.js";
 import { mountModuleHome, mountModuleIcon } from "./sasv-module-chrome.js";
 import { iconHtml } from "./ui-icons.js";
 import { canonicalConsumption, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261211-stock";
-import { fetchOperationalStock, operationalStockHtml } from "./operational-stock.js?v=20261211-stock";
+import { fetchOperationalStock, describeOperationalStock } from "./operational-stock.js?v=20261211-stock";
 
 // State management
 // JS SNIPPET 1: extended state with canonical classification filters
@@ -1976,6 +1976,21 @@ function speResultCardHtml(index, spec) {
   </article>`;
 }
 
+// Keep certification provenance available without repeating status text in every row.
+function speStockQuantityHtml(row, reportedQty) {
+  const stock = describeOperationalStock(row, reportedQty);
+  const title = stock.qty == null ? "Stock quantity unavailable" :
+    stock.status === "Verified" ? "Verified company-wide book stock" :
+    stock.status === "Negative stock" ? "Verified negative company-wide book stock" :
+    "Reported company-wide book stock; independent verification not available";
+  return `<span data-stock-status="${stock.kind}" title="${title}" aria-label="${stock.qtyText}: ${title}">${stock.qtyText}</span>`;
+}
+
+function speStockMosHtml(row, reportedQty) {
+  const stock = describeOperationalStock(row, reportedQty);
+  return stock.mosText === "unavailable" ? '<span title="Months of stock unavailable" aria-label="Months of stock unavailable">-</span>' : stock.mosText;
+}
+
 function overviewCardHtml(row, index) {
   return speResultCardHtml(index, {
     id: row.inv_stock_item_id,
@@ -1987,7 +2002,11 @@ function overviewCardHtml(row, index) {
     metrics: [
       {
         label: "Stock:",
-        html: `${operationalStockHtml(row.operationalStock, row.current_stock_qty)}<br><small>Valuation rate: ${formatCurrencyINR(row.current_stock_rate)}</small>`,
+        html: speStockQuantityHtml(row.operationalStock, row.current_stock_qty),
+      },
+      { label: "MOS:", html: speStockMosHtml(row.operationalStock, row.current_stock_qty) },
+      {
+        label: "Valuation rate:", html: formatCurrencyINR(row.current_stock_rate),
       },
       {
         label: "Purchased:",
@@ -2009,7 +2028,8 @@ function stockCardHtml(row, index) {
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
     metrics: [
-      { label: "Company-wide stock:", html: operationalStockHtml(row.operationalStock, row.qty_value) },
+      { label: "Company-wide stock:", html: speStockQuantityHtml(row.operationalStock, row.qty_value) },
+      { label: "MOS:", html: speStockMosHtml(row.operationalStock, row.qty_value) },
       { label: "Rate:", html: formatCurrencyINR(row.avg_rate_value) },
     ],
   });
@@ -2155,7 +2175,8 @@ function overviewRowHtml(row) {
       <td style="vertical-align:middle; text-align:left">${row.name}</td>
       <td style="vertical-align:middle; text-align:center">${getRowUOM(row)}</td>
       <td style="vertical-align:middle; text-align:center">${formatClassification(row)}</td>
-      <td style="vertical-align:middle; text-align:right">${operationalStockHtml(row.operationalStock, row.current_stock_qty)}</td>
+      <td style="vertical-align:middle; text-align:right">${speStockQuantityHtml(row.operationalStock, row.current_stock_qty)}</td>
+      <td style="vertical-align:middle; text-align:right">${speStockMosHtml(row.operationalStock, row.current_stock_qty)}</td>
       <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.current_stock_rate)}</td>
       <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.total_purchased_qty)}</td>
       <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.avg_purchase_rate)}</td>
@@ -2184,6 +2205,7 @@ function renderOverviewTable(rows, totalCount = 0, opts = {}) {
     <th style="vertical-align:middle; text-align:center">UOM</th>
     <th style="vertical-align:middle; text-align:center">Classification</th>
     <th style="vertical-align:middle; text-align:center">Current Stock Qty</th>
+    <th style="vertical-align:middle; text-align:center" title="Months of Stock">MOS</th>
     <th style="vertical-align:middle; text-align:center">Current Stock Rate</th>
     <th style="vertical-align:middle; text-align:center">Total Purchased Qty</th>
     <th style="vertical-align:middle; text-align:center">Avg Purchase Rate</th>
@@ -2219,7 +2241,8 @@ function stockRowHtml(row) {
       <td style="vertical-align:middle; text-align:left">${row.name}</td>
       <td style="vertical-align:middle; text-align:center">${getRowUOM(row)}</td>
       <td style="vertical-align:middle; text-align:center">${formatClassification(row)}</td>
-      <td style="vertical-align:middle; text-align:right">${operationalStockHtml(row.operationalStock, row.qty_value)}</td>
+      <td style="vertical-align:middle; text-align:right">${speStockQuantityHtml(row.operationalStock, row.qty_value)}</td>
+      <td style="vertical-align:middle; text-align:right">${speStockMosHtml(row.operationalStock, row.qty_value)}</td>
       <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.avg_rate_value)}</td>
     </tr>`;
 }
@@ -2234,6 +2257,7 @@ function renderStockTable(rows, totalCount = 0, opts = {}) {
     <th style="vertical-align:middle; text-align:center">UOM</th>
     <th style="vertical-align:middle; text-align:center">Classification</th>
     <th style="vertical-align:middle; text-align:center">Company-wide Stock</th>
+    <th style="vertical-align:middle; text-align:center" title="Months of Stock">MOS</th>
     <th style="vertical-align:middle; text-align:center">Valuation Rate</th>
   </tr></thead><tbody>${rows.map(stockRowHtml).join("")}</tbody></table>`;
     LAST_ACTIVE_ROWS = [...rows];
