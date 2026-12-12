@@ -2,9 +2,12 @@
 -- Captured with pg_get_functiondef from project qhmoqtxpeasamtlxaoak and re-verified against the live catalogue on 2026-12-12
 -- (function bodies are byte-identical to prosrc once the live CR characters are removed; this file uses LF line endings).
 --
--- PRODUCTION ALREADY HOLDS THESE DEFINITIONS. Applying this file is a no-op: CREATE OR REPLACE with identical bodies and no
--- signature change (the 16-argument register is the only overload). Do NOT replay it; reconcile migration history with
+-- PRODUCTION ALREADY HOLDS THESE DEFINITIONS and this ACL. Against production this file is a no-op (identical bodies, the 11-argument
+-- overload is already gone, grants already in place): do NOT replay it there; reconcile history with
 -- `supabase migration repair --status applied 20261212150000`.
+-- Against a fresh database or one at the previous repository baseline it reproduces the deployed contract: it retires the 11-argument
+-- register, creates the 16-argument register, reproduces its execution ACL (authenticated only; PUBLIC, anon and service_role revoked)
+-- and leaves the ACL of app_private.ei_has_capability(text,text) untouched (CREATE OR REPLACE preserves it).
 
 CREATE OR REPLACE FUNCTION app_private.ei_has_capability(p_target text, p_mode text DEFAULT 'view'::text)
  RETURNS boolean
@@ -122,6 +125,9 @@ AS $function$
     FROM access_flags;
 
 $function$;
+
+-- Retire the previous 11-argument signature so exactly one canonical register remains (no CASCADE: any dependent must fail loudly).
+DROP FUNCTION IF EXISTS public.ei_debtor_register_page(text,integer,integer,text,integer,integer,bigint,bigint,bigint,text,bigint);
 
 CREATE OR REPLACE FUNCTION public.ei_debtor_register_page(p_search text DEFAULT ''::text, p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_sort text DEFAULT 'name_asc'::text, p_region_id integer DEFAULT NULL::integer, p_godown_id integer DEFAULT NULL::integer, p_district_id bigint DEFAULT NULL::bigint, p_area_id bigint DEFAULT NULL::bigint, p_type_id bigint DEFAULT NULL::bigint, p_partition text DEFAULT 'all'::text, p_state_id bigint DEFAULT NULL::bigint, p_lifecycle text DEFAULT 'all'::text, p_verification text DEFAULT 'all'::text, p_completeness text DEFAULT 'all'::text, p_missing_fields text[] DEFAULT '{}'::text[], p_missing_mode text DEFAULT 'any'::text)
  RETURNS jsonb
@@ -696,3 +702,8 @@ BEGIN
 
 END;
 $function$;
+
+REVOKE ALL ON FUNCTION public.ei_debtor_register_page(text,integer,integer,text,integer,integer,bigint,bigint,bigint,text,bigint,text,text,text,text[],text) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.ei_debtor_register_page(text,integer,integer,text,integer,integer,bigint,bigint,bigint,text,bigint,text,text,text,text[],text) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';

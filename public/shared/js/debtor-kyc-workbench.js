@@ -4,12 +4,12 @@
 // It never requests an EI dataset. Rendering follows `rights` ({view, edit, lifecycle, balance}); the server enforces every action.
 import { CLASS_DIMENSIONS, classificationOptions, changeClassification, fixedState, withFixedState, debtorError } from "./ei-debtor-contract.js?kyc=4";
 import { normalizeField, fieldFromServerError } from "./ei-debtor-fields.js?kyc=1";
-import { noRights } from "./debtor-kyc-access.js?v=20261212-kyc";
+import { noRights } from "./debtor-kyc-access.js?v=20261212-kyc2";
 import {
   PAGE_SIZE, MANDATORY_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, GEO_KEYS, LIFECYCLES, VERIFICATIONS, STORAGE_KEY, defaultState, registerArgs, activeQuick, applyQuick,
   advancedCount, hasFilters, setGeo, toggleMissing, geoValue, geoOptions, serializeView, parseView, summaryModel, fmtInt, rowModel, verificationLabel, geoLine,
   formFromProfile, classFromProfile, missingMandatory, buildSave, reconcile, statusLine, neighbour, sortsFor, classChanged,
-} from "./debtor-kyc-model.js?v=20261212-kyc";
+} from "./debtor-kyc-model.js?v=20261212-kyc2";
 
 const esc = (value) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const ICON = {
@@ -343,6 +343,7 @@ export function mountDebtorKycWorkbench(host, options) {
     const ro = editable ? "" : "readonly";
     const status = data.status || "DRAFT";
     const active = status === "ACTIVE";
+    const canInactivate = editable && rights.lifecycle && active && !!data.profile;
     const missing = missingMandatory(d.classValues);
     const stateNames = (lookups?.states || []).filter((r) => r.is_active !== false).map((r) => r.state_name);
     const field = ([key, label, span, attrs = ""]) => `<label class="kyc-fld ${span}">${esc(label)}<input name="${key}" value="${esc(d.values[key] ?? "")}" ${attrs} ${ro} autocomplete="off"><small class="kyc-err" data-err="${key}" role="alert">${esc(d.errors?.[key] || "")}</small></label>`;
@@ -360,7 +361,7 @@ export function mountDebtorKycWorkbench(host, options) {
         <section class="kyc-sec" aria-label="Profile details"><header><h3>Profile details</h3><span class="kyc-tag">Optional</span><span class="kyc-ready" data-filled>${filled} of ${OPTIONAL_PROFILE.length} filled</span></header>
           <div class="kyc-grid3">${OPTIONAL_PROFILE.map(field).join("")}</div><datalist id="kyc-state-names">${stateNames.map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>
           <label class="kyc-fld kyc-notes">Notes<textarea name="notes" rows="2" ${ro}>${esc(d.values.notes ?? "")}</textarea></label>
-          <p class="kyc-hint">Empty stays empty (NULL); nothing is filled in for you. A stored value cannot be cleared here.</p></section>
+          <p class="kyc-hint">Empty stays empty (NULL); nothing is filled in for you. Emptying a stored value and saving clears it.</p></section>
         <section class="kyc-sec" aria-label="Verification"><header><h3>Verification</h3><span class="kyc-tag">Supervisor</span></header>
           <div class="kyc-grid3"><label class="kyc-fld">Verification status<select name="verification_status" ${editable && rights.lifecycle ? "" : "disabled"}>${verification.map(([k, l]) => `<option value="${k}" ${k === d.values.verification_status ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label></div>
           ${editable && !rights.lifecycle ? '<p class="kyc-hint">Verification and activation need the separate lifecycle permission.</p>' : ""}</section>
@@ -370,6 +371,7 @@ export function mountDebtorKycWorkbench(host, options) {
         <p class="kyc-err kyc-form-err" data-form-err role="alert"></p>
         <div class="kyc-buttons"><button type="button" class="kyc-btn" data-act="save" title="Ctrl S">${!data.profile ? "Create draft" : active ? "Save changes" : status === "INACTIVE" ? "Save" : "Save draft"}</button>
           <button type="button" class="kyc-btn ${canActivate ? "" : "kyc-primary"}" data-act="save-next" title="Ctrl Enter">Save &amp; Next</button>
+          ${canInactivate ? `<button type="button" class="kyc-btn kyc-danger" data-act="inactivate" title="Mark this debtor inactive (supervisor, audited)">Inactivate…</button>` : ""}
           ${canActivate ? `<button type="button" class="kyc-btn kyc-primary" data-act="activate-next" ${missing.length ? `disabled title="Complete all six mandatory fields first"` : ""}>${status === "INACTIVE" ? "Reactivate" : "Activate"} &amp; Next</button>` : ""}</div></footer>` : ""}`;
     syncDirty();
   }
@@ -437,12 +439,37 @@ export function mountDebtorKycWorkbench(host, options) {
     setBusy(false);
     const name = detail.values.business_name || detail.data.identity?.ledger_name || "Debtor";
     onChange?.({ id: detail.id, action });
-    toast(`${action === "ACTIVATE" ? "Activated" : "Saved"} · ${name}${built.cleared.length ? " (cleared values were kept; the server does not clear stored fields)" : ""}`);
+    toast(`${action === "ACTIVATE" ? "Activated" : "Saved"} · ${name}${built.cleared.length ? ` (${built.cleared.length} value${built.cleared.length === 1 ? "" : "s"} cleared)` : ""}`);
     const id = detail.id;
     refreshAfterSave(id);
     if (then === "next") { if (!(await goNext(true))) await openDebtor(id); }
     else if (typeof then === "function") then();
     else await openDebtor(id);
+    return true;
+  }
+
+  // Supervisor-only status change (separate lifecycle permission). The server accepts INACTIVATE only on an ACTIVE debtor and only with
+  // no classification or profile patch, so pending edits must be saved or discarded first; it is audited with the mandatory reason.
+  async function inactivate() {
+    if (detail.status !== "ready" || !rights.edit || !rights.lifecycle || detail.saving) return false;
+    const reasonInput = els.detail.querySelector("[name=reason]");
+    reason = (reasonInput?.value || "").trim();
+    if (isDirty()) { formError("Save or discard your edits first. Inactivation changes the status only."); return false; }
+    if (!reason) { reasonInput?.focus(); reasonInput?.classList.add("is-invalid"); formError("Enter a reason (recorded in the audit history)."); return false; }
+    const name = detail.values.business_name || detail.data.identity?.ledger_name || "this debtor";
+    if (!window.confirm(`Inactivate ${name}?
+It leaves the active register until a supervisor reactivates it. Reason: ${reason}`)) return false;
+    formError("");
+    setBusy(true);
+    try {
+      await read("ei_debtor_save", { p_id: detail.id, p_revision: Number(detail.data.revision) || 0, p_class: null, p_profile: null, p_action: "INACTIVATE", p_reason: reason });
+    } catch (error) { setBusy(false); return handleSaveError(error); }
+    setBusy(false);
+    onChange?.({ id: detail.id, action: "INACTIVATE" });
+    toast(`Inactivated · ${name}`);
+    const id = detail.id;
+    refreshAfterSave(id);
+    await openDebtor(id);
     return true;
   }
 
@@ -572,6 +599,7 @@ export function mountDebtorKycWorkbench(host, options) {
       case "save": save("SAVE"); break;
       case "save-next": save("SAVE", "next"); break;
       case "activate-next": save("ACTIVATE", "next"); break;
+      case "inactivate": inactivate(); break;
       case "guard-save": { const proceed = guardNext; save("SAVE", () => { guardNext = null; proceed?.(); }); break; }
       case "guard-discard": { const proceed = guardNext; guardNext = null; detail.values = { ...detail.initialValues }; detail.classValues = { ...detail.initialClass }; proceed?.(); break; }
       case "guard-stay": guardNext = null; els.detail.querySelector("[data-guard]").hidden = true; break;

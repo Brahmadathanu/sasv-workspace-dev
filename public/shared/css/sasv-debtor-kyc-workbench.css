@@ -25,6 +25,8 @@
 .kyc-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .kyc-btn.kyc-icon { width: 34px; padding: 0; list-style: none; }
 .kyc-btn.kyc-primary { background: var(--kyc-accent); border-color: var(--kyc-accent); color: var(--kyc-on-accent); }
+.kyc-btn.kyc-danger { color: var(--kyc-danger); border-color: var(--kyc-danger); background: transparent; }
+.kyc-btn.kyc-danger:hover:not(:disabled) { background: var(--kyc-danger-bg); }
 .kyc-btn.kyc-primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--kyc-accent); }
 .kyc-link { background: none; border: 0; color: var(--kyc-accent); font: inherit; cursor: pointer; padding: 2px 4px; }
 .kyc-keys { position: relative; } .kyc-keys summary::-webkit-details-marker { display: none; }

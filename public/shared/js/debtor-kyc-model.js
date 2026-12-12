@@ -186,8 +186,9 @@ export function missingMandatory(values) {
 }
 
 // Build the canonical save call. p_class replaces the whole classification (sent only when it changed; State omitted when empty, as the
-// server derives it). p_profile is a partial merge in which null leaves a stored value unchanged, so only changed non-empty values are
-// sent and a cleared stored value is reported instead of silently pretending to be removed. Genuine NULLs are never invented.
+// server derives it). p_profile is a partial merge keyed by presence: an untouched field is omitted (the server keeps it), a changed
+// value is sent normalised, and a stored value the person intentionally emptied is sent as JSON null (the server stores a genuine NULL).
+// Nothing is ever filled in for the person, and a field that was empty and stays empty is never sent.
 export function buildSave({ data, values, initialValues, classValues, initialClass, action, reason, canLifecycle, stateNames = [] }) {
   const { profile: normal, errors } = normalizeProfile(values, { stateNames });
   const { profile: baseline } = normalizeProfile(initialValues, { stateNames });
@@ -195,7 +196,7 @@ export function buildSave({ data, values, initialValues, classValues, initialCla
   const cleared = [];
   for (const key of FORM_FIELDS) {
     if (normal[key] === baseline[key]) continue;
-    if (normal[key] === null) { if (baseline[key] !== null) cleared.push(key); continue; }
+    if (normal[key] === null) { if (baseline[key] !== null) { cleared.push(key); p_profile[key] = null; } continue; }
     p_profile[key] = normal[key];
   }
   if (canLifecycle && values.verification_status !== initialValues.verification_status) p_profile.verification_status = values.verification_status;

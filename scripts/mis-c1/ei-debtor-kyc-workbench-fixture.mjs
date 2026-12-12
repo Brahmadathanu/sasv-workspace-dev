@@ -149,13 +149,14 @@ export function kycWorkbenchFixture() {
     if (!String(a.p_reason || "").trim()) return fail("22023", "reason");
     if (a.p_revision !== r.revision) return fail("40001");
     if (!["SAVE", "ACTIVATE", "INACTIVATE"].includes(a.p_action)) return fail("22023");
+    if (a.p_action === "INACTIVATE" && ((r.lifecycle || "DRAFT") !== "ACTIVE" || a.p_class || a.p_profile)) return fail("22023", "Invalid lifecycle transition");
     if ((a.p_action !== "SAVE" || (a.p_profile && "verification_status" in a.p_profile && a.p_profile.verification_status !== r.verification)) && !g.lifecycle) return fail("42501", "lifecycle permission required");
     const next = a.p_class ? { ...blank, ...a.p_class } : r.classification;
     if (a.p_class) { const d = district(next.district_id); if (d && !next.state_id) next.state_id = d.state_id; if (next.region_id === 1 && !next.state_id) next.state_id = 1; }
     if (a.p_action === "ACTIVATE" && !effective(next)) return fail("23514");
     if (a.p_profile?.postal_code && !/^[1-9][0-9]{5}$/.test(a.p_profile.postal_code)) return fail("22023", "postal_code");
     r.classification = next;
-    r.profile = { ...(r.profile || { country_name: "India" }), ...Object.fromEntries(Object.entries(a.p_profile || {}).filter(([k, v]) => v !== null && k !== "verification_status")) };
+    r.profile = { ...(r.profile || { country_name: "India" }), ...Object.fromEntries(Object.entries(a.p_profile || {}).filter(([k]) => k !== "verification_status")) };
     if (a.p_profile?.verification_status) r.verification = a.p_profile.verification_status;
     r.verification ||= "UNVERIFIED"; r.lifecycle = a.p_action === "ACTIVATE" ? "ACTIVE" : a.p_action === "INACTIVATE" ? "INACTIVE" : r.lifecycle || "DRAFT";
     r.revision += 1; r.updated_at = new Date().toISOString();

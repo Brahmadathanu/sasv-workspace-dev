@@ -88,7 +88,15 @@ test("model: save payload preserves NULLs, sends only what changed and never inv
   assert.equal(edited.args.p_class, null);
   const cleared = run({ phone: "" });
   assert.deepEqual(cleared.cleared, ["phone"]);
-  assert.equal(cleared.args.p_profile, null, "a cleared stored value is reported, not sent as null");
+  assert.deepEqual(cleared.args.p_profile, { phone: null }, "an intentionally emptied stored value is sent as JSON null");
+  assert.equal(cleared.changed, true);
+  const mixed = run({ phone: "  ", email: "new@example.com", contact_person: "Asha" });
+  assert.deepEqual(mixed.args.p_profile, { phone: null, email: "new@example.com", contact_person: "Asha" }, "untouched fields stay omitted; cleared -> null; changed -> value");
+  assert.ok(!("business_name" in mixed.args.p_profile) && !("gstin" in mixed.args.p_profile));
+  const alreadyEmpty = run({ alternate_phone: "" });
+  assert.equal(alreadyEmpty.args.p_profile, null, "a field that was empty and stays empty is never sent as null");
+  assert.equal(alreadyEmpty.changed, false);
+  assert.equal(run({ verification_status: "REVIEW" }, undefined, { canLifecycle: false }).args.p_profile, null, "verification is never cleared and needs the lifecycle right");
   const bad = run({ postal_code: "012", gstin: "BAD" });
   assert.deepEqual(Object.keys(bad.errors).sort(), ["gstin", "postal_code"]);
   const reclass = run({}, { ...klass, district_id: 104, state_id: 1 });
@@ -137,7 +145,11 @@ test("integration: one canonical implementation; no second module, RPC signature
   const snapshot = read("supabase/migrations/20261212150000_debtor_kyc_live_contract_snapshot.sql");
   assert.equal((snapshot.match(/CREATE OR REPLACE FUNCTION public\.ei_debtor_register_page/g) || []).length, 1);
   assert.match(snapshot, /p_missing_fields text\[\] DEFAULT '\{\}'::text\[\], p_missing_mode text DEFAULT 'any'::text\)/);
-  assert.doesNotMatch(snapshot, /DROP FUNCTION/i, "no signature change or cutover in the snapshot");
+  assert.deepEqual([...snapshot.matchAll(/DROP FUNCTION[^;]*;/gi)].map((m) => m[0].replace(/\s+/g, " ")), ["DROP FUNCTION IF EXISTS public.ei_debtor_register_page(text,integer,integer,text,integer,integer,bigint,bigint,bigint,text,bigint);"], "only the retired 11-argument register is dropped, without CASCADE");
+  assert.match(snapshot, /REVOKE ALL ON FUNCTION public\.ei_debtor_register_page\([^)]*\) FROM PUBLIC, anon, service_role;/);
+  assert.match(snapshot, /GRANT EXECUTE ON FUNCTION public\.ei_debtor_register_page\([^)]*\) TO authenticated;/);
+  assert.match(snapshot, /NOTIFY pgrst, 'reload schema'/);
+  assert.doesNotMatch(snapshot, /GRANT[^;]*ei_has_capability/i, "the authorisation function keeps its existing ACL");
   assert.doesNotMatch(snapshot, /user_permissions_canonical/i, "no user grants");
   const reg = read("supabase/migrations/20261212151000_debtor_kyc_module_registration.sql");
   assert.match(reg, /'debtor-kyc','module:debtor-kyc'/);
@@ -195,6 +207,7 @@ test("standalone Marketing operator: view, classify, save draft, create profile;
     await openRowByName(page, first);
     await shot(page, "02-profile-draft-1440");
     assert.equal(await page.locator('[data-act="activate-next"]').count(), 0, "no activation without the lifecycle permission");
+    assert.equal(await page.locator('[data-act="inactivate"]').count(), 0, "no inactivation without the lifecycle permission");
     assert.equal(await page.locator('[name="verification_status"]').isDisabled(), true);
     await page.selectOption('select[name="cls:area_id"]', { index: 1 });
     await page.selectOption('select[name="cls:type_id"]', { index: 1 });
@@ -258,6 +271,27 @@ test("supervisor: Activate & Next needs all six mandatory fields and advances; S
     // Summary counts refreshed from the server (global, authorised scope).
     const verified = Number(await page.locator('[data-quick="active_verified"] b').innerText());
     assert.ok(verified >= 252);
+    // A standalone supervisor can inactivate without the legacy EI tools: audited, reason required, no pending edits, status-only call.
+    await openRowByName(page, ids[0]);
+    const inactivate = page.locator('[data-act="inactivate"]');
+    assert.equal(await inactivate.count(), 1, "Inactivate is offered for an active debtor to the lifecycle supervisor");
+    await page.fill('[name="locality"]', "Unsaved");
+    await page.fill('[name="reason"]', "Closed trading");
+    await inactivate.click();
+    assert.match(await page.locator("[data-form-err]").innerText(), /Save or discard your edits first/);
+    await page.fill('[name="locality"]', await page.evaluate((id) => window.__kyc.data.find((d) => d.id === id).profile?.locality ?? "", ids[0]));
+    await page.fill('[name="reason"]', "");
+    await inactivate.click();
+    assert.match(await page.locator("[data-form-err]").innerText(), /Enter a reason/);
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.fill('[name="reason"]', "Closed trading");
+    await inactivate.click();
+    await page.waitForSelector(".kyc-toast.show");
+    const inactive = await page.evaluate(() => window.__mis.saves.at(-1));
+    assert.deepEqual([inactive.p_action, inactive.p_class, inactive.p_profile, inactive.p_reason], ["INACTIVATE", null, null, "Closed trading"]);
+    assert.equal(await page.evaluate((id) => window.__kyc.data.find((d) => d.id === id).lifecycle, ids[0]), "INACTIVE");
+    assert.equal(await inactivate.count(), 0, "an inactive debtor offers Reactivate, not Inactivate");
+    assert.match(await page.locator('[data-act="activate-next"]').innerText(), /Reactivate/);
     assert.deepEqual(errors, []);
   });
 });
@@ -396,6 +430,63 @@ test("unsaved edits are protected; stale revisions never overwrite silently", { 
     await page.locator(`.kyc-row[data-id="${ids[2]}"]`).click();
     await page.locator('[data-act="guard-discard"]').click();
     await page.waitForFunction((id) => document.querySelector(".kyc-dh-main p")?.innerText.includes(`ID ${id}`), ids[2]);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("intentional clearing: emptied stored fields go as JSON null, untouched fields are omitted, and a concurrent edit is reconciled without loss", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "marketing");
+    await ready(page);
+    await page.locator('[data-quick="draft"]').click();
+    await page.waitForFunction(() => /of 84/.test(document.querySelector("[data-meta]").innerText));
+    const candidates = await page.evaluate(() => {
+      const visible = [...document.querySelectorAll(".kyc-row")].map((r) => Number(r.dataset.id));
+      return visible.filter((id) => { const p = window.__kyc.data.find((d) => d.id === id)?.profile; return p && p.phone && p.email === undefined || p && p.phone && !p.email; }).slice(0, 2);
+    });
+    assert.equal(candidates.length, 2, "fixture has drafts with a stored phone and no email");
+    const [a, b] = candidates;
+    // 1. Clear one stored value; leave everything else alone.
+    await openRowByName(page, a);
+    assert.notEqual(await page.locator('[name="phone"]').inputValue(), "");
+    await page.fill('[name="phone"]', "");
+    await page.fill('[name="reason"]', "Remove wrong phone");
+    await page.locator('[data-act="save"]').click();
+    await page.waitForSelector(".kyc-toast.show");
+    assert.match(await page.locator(".kyc-toast.show").innerText(), /1 value cleared/);
+    const cleared = await page.evaluate(() => window.__mis.saves.at(-1));
+    assert.deepEqual(cleared.p_profile, { phone: null }, "only the intentionally emptied field is sent, as JSON null");
+    assert.equal(cleared.p_class, null);
+    assert.equal(await page.evaluate((id) => window.__kyc.data.find((d) => d.id === id).profile.phone ?? null, a), null, "the server stored a genuine NULL");
+    await page.waitForFunction((id) => document.querySelector(".kyc-dh-main p")?.innerText.includes(`ID ${id}`), a);
+    assert.equal(await page.locator('[name="phone"]').inputValue(), "", "the reloaded profile shows the cleared field");
+    // 2. A field that was empty and stays empty is never sent: saving a different edit omits it.
+    await page.fill('[name="locality"]', "Only locality");
+    await page.fill('[name="reason"]', "Locality only");
+    await page.locator('[data-act="save"]').click();
+    await page.waitForFunction(() => window.__mis.saves.length >= 2);
+    assert.deepEqual(await page.evaluate(() => window.__mis.saves.at(-1).p_profile), { locality: "Only locality" });
+    // 3. Stale revision: I clear the phone, a colleague edits the e-mail meanwhile; nothing is lost either way.
+    await page.waitForSelector(".kyc-toast.show");
+    await openRowByName(page, b);
+    await page.fill('[name="phone"]', "");
+    await page.evaluate((id) => window.__kyc.concurrent(id, { email: "colleague@example.com" }), b);
+    await page.fill('[name="reason"]', "Remove wrong phone");
+    await page.locator('[data-act="save"]').click();
+    await page.waitForSelector(".kyc-conflict");
+    assert.equal(await page.evaluate((id) => window.__kyc.data.find((d) => d.id === id).profile.phone !== null, b), true, "stale save changed nothing");
+    await page.locator('[data-act="conflict-mine"]').click();
+    await page.waitForSelector(".kyc-banner");
+    assert.equal(await page.locator('[name="phone"]').inputValue(), "", "my clearing is kept");
+    assert.equal(await page.locator('[name="email"]').inputValue(), "colleague@example.com", "the colleague's edit is adopted");
+    await page.fill('[name="reason"]', "Remove wrong phone");
+    const before = await page.evaluate(() => window.__mis.saves.length);
+    await page.locator('[data-act="save"]').click();
+    await page.waitForFunction((n) => window.__mis.saves.length > n, before);
+    const retry = await page.evaluate(() => window.__mis.saves.at(-1));
+    assert.deepEqual(retry.p_profile, { phone: null }, "the retry sends only my clearing; the colleague's e-mail is not re-sent or overwritten");
+    const final = await page.evaluate((id) => window.__kyc.data.find((d) => d.id === id).profile, b);
+    assert.equal(final.phone ?? null, null); assert.equal(final.email, "colleague@example.com");
     assert.deepEqual(errors, []);
   });
 });
