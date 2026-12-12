@@ -88,3 +88,6 @@ Owner reviewed the refinements locally (synthetic preview plus real-contract pre
 - **Lint:** the three write-only `LAST_RM_RECEIVING_*` variables were removed; the Explorer files lint clean.
 - **Evidence:** 42 Explorer browser/static tests (synthetic Supabase stub that mirrors the server zero rule) plus `scripts/spe-search-browser.mjs`; viewports 1280, 1024, 768, 390 and 360. Synthetic results are simulation evidence, not authenticated production readback. Server-side readback (35 mapped records, 141 zero records excluded, 30+5 paging, valuation unchanged, anon denied) is recorded in the server handover.
 - **Electron:** no separate release; these client changes ship in the next regular Electron release.
+
+### Deployment status
+PR #610 squash-merged to main as `bf93798f` after all CI checks passed (presentation, explorer-chromium, integrated-pec, isolated, Netlify). Production Netlify serves `?v=20261212-refine` for the page, script and stylesheet; the script contains the body-mounted alias overlay and no client zero filter; `public/sw.js` is unchanged (`hub-cache-v396`). Earlier client PR: #608 (`90debc40`). The Explorer is complete; remaining items are outside this module.
