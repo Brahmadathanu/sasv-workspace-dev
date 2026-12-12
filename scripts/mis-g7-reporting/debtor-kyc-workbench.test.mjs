@@ -144,9 +144,9 @@ test("integration: one canonical implementation; no second module, RPC signature
   assert.match(reg, /'debtor-kyc','pwa','public\/shared\/debtor-kyc\.html'/);
   assert.match(reg, /'debtor-kyc','electron','public\/shared\/debtor-kyc\.html'/);
   assert.doesNotMatch(reg, /INSERT INTO public\.user_permissions/i);
-  const sw = read("public/sw.js");
-  assert.match(sw, /debtor-kyc\(\?:-\[a-z\]\+\)\?/, "workbench scripts are network-first in the service worker");
-  assert.match(sw, /sasv-debtor-kyc-workbench\\\.css/);
+  // The protected service worker is deliberately untouched: assets are cache-busted by version query, the page HTML is network-first.
+  assert.match(read("public/shared/debtor-kyc.html"), /debtor-kyc\.js\?v=[0-9a-z-]+/);
+  assert.match(read("public/shared/debtor-kyc.html"), /sasv-debtor-kyc-workbench\.css\?v=[0-9a-z-]+/);
   assert.match(read("public/shared/executive-mis-dashboard.html"), /sasv-debtor-kyc-workbench\.css/);
 });
 

@@ -1,5 +1,5 @@
 /* /sw.js (root) */
-const CACHE_NAME = "hub-cache-v397"; // PEC v6.5.0 Purchase Allocations lens + shared modal stack: both new PEC modules network-first so an installed PWA never pairs the console with a stale cached module (cache generation advanced to retire copies cached while they were cache-first); v394 was WP11 PM BOM header toolbar wraps at phone width (genuine 390px overflow fix); v393 was WP05-W506 Staff Governance personnel-confidentiality client gate (explicit projections, edit gating); v392 was Costing LOCK-P01 lock-screen CCC-edit guard (#211/#212); v391 was Costing #208 mobile Evidence-table scroll CSS; v390 was Costing UX-F1 Dashboard and compact CCC; v389 was WP-07 e-Aushadhi review UX (UX-1 to UX-10, Bundle A)
+const CACHE_NAME = "hub-cache-v396"; // PEC v6.5.0 Purchase Allocations lens + shared modal stack: both new PEC modules network-first so an installed PWA never pairs the console with a stale cached module (cache generation advanced to retire copies cached while they were cache-first); v394 was WP11 PM BOM header toolbar wraps at phone width (genuine 390px overflow fix); v393 was WP05-W506 Staff Governance personnel-confidentiality client gate (explicit projections, edit gating); v392 was Costing LOCK-P01 lock-screen CCC-edit guard (#211/#212); v391 was Costing #208 mobile Evidence-table scroll CSS; v390 was Costing UX-F1 Dashboard and compact CCC; v389 was WP-07 e-Aushadhi review UX (UX-1 to UX-10, Bundle A)
 
 const PRECACHE = [
   // Hub shell
@@ -114,9 +114,6 @@ self.addEventListener("fetch", (event) => {
     // WP09 G2: launcher presentation (flag-gated) modules, and the two previously cache-first scripts that import
     // them, are served network-first so an installed PWA never pairs new code with a stale cached copy.
     // (Network-first bypasses an older cached entry, so no CACHE_NAME advance is needed.)
-    // Debtor KYC workbench (standalone module + EI shortcut): one network-first version set so an installed PWA never pairs new HTML with stale script, style or contract modules.
-    /\/shared\/js\/debtor-kyc(?:-[a-z]+)?\.js$/.test(url.pathname) ||
-    /\/shared\/css\/sasv-debtor-kyc-workbench\.css$/.test(url.pathname) ||
     /\/shared\/js\/launcher-presentation(?:-contract)?\.js$/.test(url.pathname) ||
     /\/shared\/css\/launcher-presentation\.css$/.test(url.pathname) ||
     /\/shared\/js\/module-registry\.js$/.test(url.pathname) ||

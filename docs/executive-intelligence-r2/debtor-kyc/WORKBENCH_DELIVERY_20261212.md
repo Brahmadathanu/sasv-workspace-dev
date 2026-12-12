@@ -25,7 +25,7 @@ Standalone users never need EI entry; the workbench makes no EI dataset calls.
 - New suite `debtor-kyc-workbench.test.mjs`: 18 tests (contract, no-second-implementation, migrations, SW rule, Marketing, supervisor, View Only, no access, filtration, Finance, unsaved/stale, revoked right, persistence, layouts 1440/1024/768/390/320, EI shortcut).
 - Legacy suites adapted because the EI dialog is now the shared workbench: `executive-intelligence-debtor-kyc` 26/26, `executive-intelligence-r8-access` 24/24. Assertions on the old register UI were repointed to the tools route or rewritten; none were relaxed on permissions.
 - Screenshots: `workbench-evidence/`.
-- `public/sw.js` v397: debtor-kyc scripts network-first.
+- `public/sw.js` is deliberately unchanged (protected by the repository guards). Workbench assets are cache-busted by `?v=` query; the page HTML is already network-first. Owner decision (optional): a pinned SW rule making the workbench scripts network-first, as for other EI modules.
 
 ## Not verified / limitations
 - No authenticated run against live Supabase; no Electron build yet (PWA preview for owner acceptance first).
