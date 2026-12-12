@@ -2304,35 +2304,6 @@ body.sasv-stock-purchase-explorer .spe-alias-k {
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
-body.sasv-stock-purchase-explorer .spe-alias-list { margin: 2px 0 0; padding: 0 0 0 16px; }
-/* narrow screens: secondary line under the name */
-body.sasv-stock-purchase-explorer .spe-result-card-alias {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 6px;
-  margin-top: 2px;
-  color: var(--sasv-text-muted);
-  font-size: var(--ei-fs-xs);
-  line-height: 1.35;
-}
-body.sasv-stock-purchase-explorer .spe-result-card-alias .spe-alias-k { display: inline; font-size: var(--ei-fs-2xs); }
-body.sasv-stock-purchase-explorer .spe-result-card-alias .spe-alias-first { flex: 1 1 8rem; min-width: 0; color: var(--sasv-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body.sasv-stock-purchase-explorer .spe-result-card-alias.expanded .spe-alias-first { white-space: normal; overflow-wrap: anywhere; }
-body.sasv-stock-purchase-explorer .spe-alias-more {
-  min-height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--sasv-border);
-  border-radius: var(--sasv-radius-pill, 999px);
-  background: var(--sasv-surface);
-  color: var(--sasv-action-primary);
-  font: inherit;
-  font-weight: var(--sasv-fw-semibold, 600);
-  cursor: pointer;
-}
-body.sasv-stock-purchase-explorer .spe-alias-more:focus-visible { outline: 2px solid var(--sasv-focus-ring); outline-offset: 1px; }
-body.sasv-stock-purchase-explorer .spe-alias-list { flex: 1 0 100%; color: var(--sasv-text-secondary); overflow-wrap: anywhere; }
-body.sasv-stock-purchase-explorer .spe-alias-list[hidden] { display: none; }
 /* error with retry */
 body.sasv-stock-purchase-explorer .error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 body.sasv-stock-purchase-explorer .spe-retry {
@@ -2402,10 +2373,6 @@ body.sasv-stock-purchase-explorer .spe-dlg-cards { display: none; }
   body.sasv-stock-purchase-explorer .spe-dlg-card-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--sasv-text-secondary); font-size: var(--ei-fs-xs); font-variant-numeric: tabular-nums; }
   body.sasv-stock-purchase-explorer .spe-dlg-card-meta i { color: var(--sasv-text-muted); font-style: normal; }
 }
-body.sasv-stock-purchase-explorer .spe-result-card-alias .spe-alias-k { flex: none; font-size: inherit; font-weight: var(--sasv-fw-regular, 400); letter-spacing: 0; text-transform: none; }
-body.sasv-stock-purchase-explorer .spe-result-card-alias .spe-alias-k::after { content: ":"; }
-body.sasv-stock-purchase-explorer .spe-result-card-alias .spe-alias-first { flex: 1 1 4rem; }
-body.sasv-stock-purchase-explorer .spe-result-card-alias .spe-alias-more { flex: none; }
 
 /* ── UI-MOD-SPE-7 — context strip + actions (Receiving Stock): EI spacing, wraps instead of touching ───── */
 body.sasv-stock-purchase-explorer .table-header:not(.spe-header-empty) {
@@ -2420,3 +2387,10 @@ body.sasv-stock-purchase-explorer .table-header .table-title-group { flex: 1 1 1
 body.sasv-stock-purchase-explorer .table-header .table-context-meta { display: inline-block; max-width: 100%; padding: 4px 10px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
 body.sasv-stock-purchase-explorer .table-header #tableHeaderActions { flex: 0 0 auto; margin-left: auto; }
 body.sasv-stock-purchase-explorer .table-header #rmHeaderActions { margin-right: 0; }
+
+/* Narrow cards: the same EI information icon sits beside the name; the 20px icon keeps a 44px touch target without growing the card. */
+body.sasv-stock-purchase-explorer .spe-result-card-line1 { align-items: center; }
+body.sasv-stock-purchase-explorer .spe-result-card-line1 .spe-alias { flex: none; margin-left: 0; position: relative; line-height: 0; }
+body.sasv-stock-purchase-explorer .spe-result-card-line1 .spe-alias-btn { position: relative; }
+body.sasv-stock-purchase-explorer .spe-result-card-line1 .spe-alias-btn::after { content: ""; position: absolute; inset: -12px; }
+body.sasv-stock-purchase-explorer .spe-result-card-line1 { padding-right: 0; }

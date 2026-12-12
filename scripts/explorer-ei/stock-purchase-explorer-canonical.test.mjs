@@ -386,28 +386,13 @@ for (const [w, h] of [[390, 844], [360, 640]]) {
   });
 }
 
-test("phone cards match EI: gap, radius, light-green panel; aliases sit under the name with a real disclosure", { skip }, async () => {
+test("phone cards match EI: gap, radius, light-green panel; card alias information is the EI icon beside the name", { skip }, async () => {
   const { page } = await openExplorer(browser, base, { width: 390, height: 844 });
   const m = await page.evaluate(() => { const cards = [...document.querySelectorAll(".spe-result-card")]; const g = (e) => e.getBoundingClientRect(); const list = document.querySelector("#spe-cards-list"); return { gap: g(cards[1]).top - g(cards[0]).bottom, radius: getComputedStyle(cards[0]).borderTopLeftRadius, listBg: getComputedStyle(list).backgroundColor, cardBg: getComputedStyle(cards[0]).backgroundColor, pad: getComputedStyle(list).paddingLeft }; });
   assert.ok(m.gap >= 7 && m.gap <= 9, `gap ${m.gap}`);
   assert.equal(m.radius, "12px");
   assert.notEqual(m.listBg, m.cardBg, "tinted panel behind white cards");
   assert.equal(m.pad, "8px");
-  const card = page.locator(".spe-result-card").nth(1);
-  assert.match(await card.locator(".spe-result-card-alias").textContent(), /Tally Alias \/ Part No\.\s*Bacopa monnieri/);
-  const more = card.locator(".spe-alias-more");
-  assert.equal(await more.getAttribute("aria-expanded"), "false");
-  assert.equal(await card.locator(".spe-alias-list").isVisible(), false);
-  await more.click();
-  assert.equal(await more.getAttribute("aria-expanded"), "true");
-  assert.equal(await page.locator("#detailModal.open").count(), 0, "disclosure does not activate the card");
-  const list = await card.locator(".spe-alias-list").textContent();
-  assert.match(list, /Brahmi \(BM\)/);
-  assert.match(list, /Nir-brahmi/);
-  await more.click();
-  assert.equal(await card.locator(".spe-alias-list").isVisible(), false);
-  // an item with no alias shows no alias line at all
-  assert.equal(await page.locator(".spe-result-card").nth(3).locator(".spe-result-card-alias").count(), 0);
   await page.context().close();
 });
 
@@ -415,7 +400,7 @@ test("alias text from the server is escaped everywhere it is rendered", { skip }
   const { page } = await openExplorer(browser, base);
   await page.evaluate(() => { window.__spe.xss = true; });
   const html = read("../../public/shared/js/stock-purchase-explorer.js");
-  assert.ok(/escapeHtml\(a\.text\)/.test(html) && /escapeHtml\(first\)/.test(html) && /escapeHtml\(source\)/.test(html));
+  assert.ok(/escapeHtml\(a\.text\)/.test(html) && /escapeHtml\(source\)/.test(html));
   await page.context().close();
 });
 
@@ -479,4 +464,95 @@ test("Receiving Stock toolbar: search, metadata strip and copy button are separa
     assert.ok(below - m.copy.b >= 4, `${w}px: copy button clears the table (${below - m.copy.b}px)`);
     await page.context().close();
   }
+});
+
+// ── Final filter-drawer and mobile alias refinements (synthetic harness; not production verification) ──
+test("drawer opens without focusing or expanding any dropdown; state is untouched; focus is restored", { skip }, async () => {
+  for (const [width, height] of [[1400, 900], [1024, 768], [768, 900], [390, 844], [360, 740]]) {
+    const { page } = await openExplorer(browser, base, { width, height });
+    await page.click("#filtersBtn"); await page.selectOption("#categoryFilter", "RM"); await page.waitForTimeout(400);
+    await page.keyboard.press("Escape");
+    for (let i = 0; i < 3; i++) {
+      await page.click("#filtersBtn");
+      const st = await page.evaluate(() => ({ tag: document.activeElement.tagName, inside: document.querySelector("#mobileFiltersModal").contains(document.activeElement), cat: document.querySelector("#categoryFilter").value, badge: document.querySelector("#filtersBtn .spe-filter-badge")?.textContent }));
+      assert.notEqual(st.tag, "SELECT", `${width}: no field focused on open`);
+      assert.notEqual(st.tag, "INPUT");
+      assert.equal(st.inside, true, `${width}: focus contained in drawer`);
+      assert.equal(st.cat, "RM", "selected value intact"); assert.equal(st.badge, "1", "filter count unchanged");
+      await (i === 1 ? page.click("#mobileFiltersDone") : page.keyboard.press("Escape"));
+      assert.equal(await page.evaluate(() => document.activeElement.id), "filtersBtn", "focus restored");
+    }
+    await page.click("#filtersBtn");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.querySelector("#mobileFiltersModal").contains(document.activeElement)), true, "Tab stays in the drawer");
+    assert.equal(await page.isEnabled("#categoryFilter"), true, "a dropdown is still usable on intent");
+    await page.selectOption("#categoryFilter", "PM");
+    assert.equal(await page.inputValue("#categoryFilter"), "PM");
+    await page.context().close();
+  }
+});
+
+test("Source Kind (Tally) is gone: no field, no hidden restriction, canonical filters and reset still work", { skip }, async () => {
+  const js = read("../../public/shared/js/stock-purchase-explorer.js"), html = read("../../public/shared/stock-purchase-explorer.html");
+  assert.ok(!/Source Kind/i.test(html + js) && !/currentSourceKind|id="classification"/.test(html + js));
+  const { page } = await openExplorer(browser, base);
+  assert.equal(await page.locator("#classification").count(), 0);
+  await page.click("#filtersBtn");
+  assert.equal(await page.locator("#mobileFiltersModal", { hasText: "Source Kind" }).count(), 0);
+  for (const f of ["categoryFilter", "subcategoryFilter", "groupFilter", "subgroupFilter"]) assert.equal(await page.locator("#" + f).count(), 1);
+  await page.keyboard.press("Escape");
+  for (const tab of ["overview", "stock", "purchase", "consumption", "rm-receiving-stock"]) {
+    await page.evaluate(() => { window.__spe.calls.length = 0; });
+    await selectTab(page, tab);
+    const kinds = await page.evaluate(() => window.__spe.calls.filter((c) => c.args && "p_source_kind" in c.args).map((c) => c.args.p_source_kind));
+    assert.ok(kinds.every((k) => k === "all" || k === null), `${tab}: source kind is always unrestricted, got ${kinds}`);
+  }
+  await selectTab(page, "overview");
+  const before = await page.textContent("#speRowCount");
+  await page.click("#filtersBtn"); await page.selectOption("#categoryFilter", "RM"); await page.waitForTimeout(400);
+  assert.equal(await page.textContent("#filtersBtn .spe-filter-badge"), "1");
+  await page.click("#mobileFiltersReset"); await page.waitForTimeout(400);
+  assert.equal(await page.locator("#filtersBtn .spe-filter-badge").isHidden(), true);
+  assert.equal((await page.textContent("#speRowCount")).trim(), before.trim(), "reset returns the full population");
+  await page.context().close();
+});
+
+for (const width of [390, 360]) {
+  test(`${width}px cards: EI info icon beside the name on all five tabs opens the shared body-mounted popover`, { skip }, async () => {
+    const { page } = await openExplorer(browser, base, { width, height: 740 });
+    for (const tab of ["overview", "stock", "purchase", "consumption", "rm-receiving-stock"]) {
+      await selectTab(page, tab);
+      const withIcon = page.locator(".spe-result-card:has(.spe-alias-btn)");
+      assert.ok(await withIcon.count() > 0, `${tab}: icon present for aliased materials`);
+      assert.equal(await page.locator(".spe-result-card-alias, .spe-alias-more").count(), 0, "no duplicate secondary alias text");
+      const first = withIcon.first(), btn = first.locator(".spe-alias-btn");
+      const g = await btn.evaluate((b) => { const r = b.getBoundingClientRect(), n = b.closest(".spe-result-card").querySelector(".spe-result-card-name").getBoundingClientRect(); return { w: r.width, sameLine: Math.abs((r.top + r.height / 2) - (n.top + n.height / 2)) < 14, svg: b.querySelector("svg").outerHTML.includes('r="10"') }; });
+      assert.equal(g.w, 20); assert.ok(g.sameLine, "icon on the name line"); assert.ok(g.svg, "EI icon definition");
+      await page.evaluate(() => { document.querySelector("#detailModal")?.classList.remove("open"); });
+      await btn.tap();
+      const o = await page.evaluate(() => { const e = document.getElementById("speAliasOverlay"); const r = e && !e.hidden ? e.getBoundingClientRect() : null; return r && { l: r.left, r: r.right, t: r.top, b: r.bottom, vw: innerWidth, vh: innerHeight, parent: e.parentElement.tagName, text: e.textContent }; });
+      assert.ok(o, `${tab}: popover opened`);
+      assert.ok(o.l >= 0 && o.r <= o.vw && o.t >= 0 && o.b <= o.vh, `${tab}: within viewport`);
+      assert.equal(o.parent, "BODY");
+      assert.equal(await page.locator("#detailModal.open").count(), 0, `${tab}: no detail modal opened by the icon`);
+      await page.mouse.click(5, 300);
+      assert.equal(await page.evaluate(() => document.getElementById("speAliasOverlay").hidden), true, "outside tap dismisses");
+    }
+    await selectTab(page, "overview");
+    assert.equal(await page.locator(".spe-result-card:not(:has(.spe-alias-btn))").count() > 0, true, "materials without aliases have no icon");
+    const multi = await page.evaluate(() => [...document.querySelectorAll(".spe-result-card")].some((c) => c.querySelector(".spe-alias-pop")?.querySelectorAll("li").length > 1));
+    assert.ok(multi, "a multi-alias material exists to exercise the list");
+    await page.context().close();
+  });
+}
+
+test("scrolling and incremental loading still work on cards with icons; tapping the icon never scrolls or activates", { skip }, async () => {
+  const { page } = await openExplorer(browser, base, { width: 390, height: 740, tab: "purchase" });
+  await page.locator(".spe-result-card .spe-alias-btn").first().tap();
+  assert.equal(await page.locator("#detailModal.open").count(), 0);
+  await page.mouse.click(5, 300);
+  const n0 = await page.locator(".spe-result-card").count();
+  await page.evaluate(async () => { const t = document.querySelector("#spe-cards-wrap, #spe-cards-list"); for (const e of [document.querySelector("#spe-cards-list"), document.querySelector("#spe-cards-wrap")]) if (e) e.scrollTop = e.scrollHeight; });
+  await page.waitForFunction((n) => document.querySelectorAll(".spe-result-card").length > n, n0, { timeout: 5000 });
+  await page.context().close();
 });

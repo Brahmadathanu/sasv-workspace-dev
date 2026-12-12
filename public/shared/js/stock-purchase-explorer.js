@@ -13,7 +13,6 @@ import { attachTallyAliases, TALLY_ALIAS_LABEL } from "./tally-alias.js?v=202612
 const state = {
   currentTab: "overview",
   // Tally-origin classification (RM / PM / consumable / fuel)
-  currentSourceKind: "all",
   // Canonical classification (from inv_class_* tables)
   currentCategoryCode: "all",
   currentSubcategoryCode: "all",
@@ -47,7 +46,6 @@ const stockValueModal = document.getElementById("stockValueModal");
 const stockValueModalClose = document.getElementById("stockValueModalClose");
 const stockValueModalBody = document.getElementById("stockValueModalBody");
 // JS SNIPPET 2: DOM references including new classification filters
-const classificationSelect = document.getElementById("classification"); // Tally source kind
 const categoryFilter = document.getElementById("categoryFilter");
 const subcategoryFilter = document.getElementById("subcategoryFilter");
 const groupFilter = document.getElementById("groupFilter");
@@ -300,7 +298,7 @@ function escapeHtml(str) {
 
 function stockValueFilters() {
   return {
-    p_source_kind: state.currentSourceKind || "all",
+    p_source_kind: "all",
     p_search: state.currentSearchText || null,
     p_category_code: state.currentCategoryCode || "all",
     p_subcategory_code: state.currentSubcategoryCode || "all",
@@ -426,11 +424,6 @@ function closeStockValueModal() {
 
 // ── end Stock Value chip & modal ──────────────────────────────────────────────
 
-// thin wrapper for the previous API
-function showAutoSelectHint() {
-  showStatusToast("Category auto-selected from Source Kind", "info", 3000);
-}
-
 // Date picker setup
 
 // Ensure flatpickr and confirmDatePlugin are available from window (as loaded via <script> in HTML)
@@ -512,63 +505,7 @@ document.addEventListener("keydown", (e) => {
     closeStockValueModal();
   }
 });
-// JS SNIPPET 3: filter listeners (source kind + canonical classification)
-// Map Source Kind to canonical category codes and auto-select category
-function mapSourceKindToCategoryCode(kind) {
-  if (!kind) return null;
-  const k = String(kind).toLowerCase();
-  const map = {
-    rm: "RM",
-    plm: "PM",
-    consumable: "IND",
-    fuel: "IND",
-  };
-  return map[k] || null;
-}
-
-if (classificationSelect) classificationSelect.addEventListener("change", async () => {
-  const sourceKind = classificationSelect.value;
-  state.currentSourceKind = sourceKind;
-  // If user selected 'all', restore category and downstream selects to defaults
-  if (state.currentSourceKind === "all" && categoryFilter) {
-    // ensure taxonomy options are loaded so category select has correct '(All)'
-    try {
-      if (!cacheCat || !cacheCat.length) await loadClassificationOptions();
-    } catch {
-      /* ignore load errors */
-    }
-    if (sourceKind !== state.currentSourceKind) return;
-    categoryFilter.value = "all";
-    state.currentCategoryCode = "all";
-    fillEmptySelect(subcategoryFilter, "(All sub-categories)");
-    fillEmptySelect(groupFilter, "(All groups)");
-    fillEmptySelect(subgroupFilter, "(All sub-groups)");
-  } else {
-    // Try to map source kind to a category code and auto-select if present
-    const mapped = mapSourceKindToCategoryCode(state.currentSourceKind);
-    if (mapped && categoryFilter) {
-      // Ensure classification options are loaded (safe no-op if already loaded)
-      try {
-        if (!cacheCat || !cacheCat.length) await loadClassificationOptions();
-      } catch {
-        /* ignore load errors here; we'll still reload tab */
-      }
-      if (sourceKind !== state.currentSourceKind) return;
-      // If the mapped code exists in the category select, pick it and populate downstream
-      const opt = Array.from(categoryFilter.options).find(
-        (o) => o.value === mapped,
-      );
-      if (opt) {
-        categoryFilter.value = mapped;
-        state.currentCategoryCode = mapped;
-        populateSubcategoriesForCategory(mapped);
-        showAutoSelectHint();
-      }
-    }
-  }
-  reloadIfDrawerClosed();
-});
-
+// JS SNIPPET 3: filter listeners (canonical classification)
 if (categoryFilter) {
   categoryFilter.addEventListener("change", () => {
     state.currentCategoryCode = categoryFilter.value || "all";
@@ -664,7 +601,6 @@ function isFiltersDrawerOpen() {
 function activeDrawerFilterCount() {
   const set = (v) => (v && v !== "all" ? 1 : 0);
   return (
-    set(state.currentSourceKind) +
     set(state.currentCategoryCode) +
     set(state.currentSubcategoryCode) +
     set(state.currentGroupCode) +
@@ -1115,9 +1051,13 @@ function openMobileFiltersModal() {
   // Phones show the drawer as a full-page sheet (EI): keep the page behind it still.
   if (window.matchMedia("(max-width: 640px)").matches) document.body.classList.add("spe-sheet-open");
   updateFiltersBtnActive();
-  // Keyboard users land on the first available control.
-  const first = mobileFiltersModal.querySelector("select:not(:disabled), input:not(:disabled)");
-  if (first) first.focus({ preventScroll: true });
+  // Initial focus goes to the heading (a non-dropdown target) so no field opens by itself and focus stays inside the drawer.
+  // The desktop popover hides its heading, so the drawer container itself takes focus there.
+  const title = document.getElementById("mobileFiltersTitle");
+  mobileFiltersModal.setAttribute("tabindex", "-1");
+  if (title) title.setAttribute("tabindex", "-1");
+  const target = title && title.getClientRects().length ? title : mobileFiltersModal;
+  target.focus({ preventScroll: true });
 }
 
 // restoreFocus: an explicit close (Done, close, Escape, the Filters button) returns focus to the Filters button;
@@ -1134,7 +1074,6 @@ function closeMobileFiltersModal({ restoreFocus = false } = {}) {
 }
 
 function resetDrawerFilters() {
-  if (classificationSelect) classificationSelect.value = "all";
   if (categoryFilter) categoryFilter.value = "all";
   fillEmptySelect(subcategoryFilter, "(All sub-categories)");
   fillEmptySelect(groupFilter, "(All groups)");
@@ -1143,7 +1082,6 @@ function resetDrawerFilters() {
     if (dateRangeInput._flatpickr) dateRangeInput._flatpickr.clear();
     else dateRangeInput.value = "";
   }
-  state.currentSourceKind = "all";
   state.currentCategoryCode = "all";
   state.currentSubcategoryCode = "all";
   state.currentGroupCode = "all";
@@ -1155,7 +1093,7 @@ function resetDrawerFilters() {
   reloadActiveTab();
   showStatusToast("Filters reset", "info", 1200);
   // Reset disables itself when nothing is left to clear: keep focus inside the drawer.
-  if (isFiltersDrawerOpen() && classificationSelect) classificationSelect.focus({ preventScroll: true });
+  if (isFiltersDrawerOpen()) document.getElementById("mobileFiltersDone")?.focus({ preventScroll: true });
 }
 
 if (filtersBtn) {
@@ -1265,10 +1203,10 @@ function listClassArgs() {
 }
 
 // Overview and Stock Snapshot share one argument contract.
-async function loadAliasList(rpcName, { sourceKind, searchText, page = 1, pageSize = 30 }) {
+async function loadAliasList(rpcName, { searchText, page = 1, pageSize = 30 }) {
   const { signal } = listRequest;
   const { data, error } = await listRpc(rpcName, {
-    p_source_kind: sourceKind || "all",
+    p_source_kind: "all",
     p_search: searchText || null,
     ...listClassArgs(),
     p_limit: pageSize,
@@ -1291,12 +1229,12 @@ async function loadStockSnapshot(args) {
 }
 
 // Purchase History: the server contract filters by category only; lower classification levels are not sent.
-async function loadPurchaseSummary({ sourceKind, searchText, fromDate, toDate, page = 1, pageSize = 30 }) {
+async function loadPurchaseSummary({ searchText, fromDate, toDate, page = 1, pageSize = 30 }) {
   const { signal } = listRequest;
   const { data, error } = await listRpc("fn_purchase_summary_alias", {
     p_from_date: fromDate ? toIso(fromDate) : null,
     p_to_date: toDate ? toIso(toDate) : null,
-    p_source_kind: sourceKind && sourceKind !== "all" ? sourceKind : null,
+    p_source_kind: null,
     p_search: searchText || null,
     p_category_code: state.currentCategoryCode && state.currentCategoryCode !== "all" ? state.currentCategoryCode : null,
     p_limit: pageSize,
@@ -1344,12 +1282,12 @@ async function loadConsumptionMonthly({ invStockItemId, fromDate, toDate, signal
   }, signal);
 }
 
-async function loadConsumptionSummary({ sourceKind, searchText, fromDate, toDate, page = 1, pageSize = 30 }) {
+async function loadConsumptionSummary({ searchText, fromDate, toDate, page = 1, pageSize = 30 }) {
   const { signal } = listRequest;
   const res = await loadCanonicalConsumption({
     p_from_date: fromDate ? toIso(fromDate) : null,
     p_to_date: toDate ? toIso(toDate) : null,
-    p_source_kind: sourceKind || null,
+    p_source_kind: null,
     p_search: searchText || null,
     p_category_code: state.currentCategoryCode || null,
     p_subcategory_code: state.currentSubcategoryCode,
@@ -1700,15 +1638,6 @@ function nameTd(row, withSource = false) {
   const primary = row.name || row.tally_item_name || "–";
   return td("grow", `<span class="spe-name-text">${escapeHtml(primary)}</span>${aliasInfoHtml(row, withSource)}`);
 }
-// Narrow screens: aliases sit under the name; several or very long aliases collapse behind a real button (no hover dependence).
-function speAliasCardHtml(row) {
-  const { aliases } = aliasSupport(row);
-  if (!aliases.length) return "";
-  const first = aliases[0].text;
-  const more = aliases.length > 1 || first.length > 40;
-  const id = `speAliasList${++aliasSeq}`;
-  return `<div class="spe-result-card-alias"><span class="spe-alias-k">${TALLY_ALIAS_LABEL}</span> <span class="spe-alias-first">${escapeHtml(first)}</span>${more ? `<button type="button" class="spe-alias-more" aria-expanded="false" aria-controls="${id}" data-label="${aliases.length > 1 ? `+${aliases.length - 1} more` : "Show all"}">${aliases.length > 1 ? `+${aliases.length - 1} more` : "Show all"}</button><ul class="spe-alias-list" id="${id}" hidden>${aliases.map((a) => `<li>${escapeHtml(a.text)}</li>`).join("")}</ul>` : ""}</div>`;
-}
 // One viewport-aware overlay mounted on <body>, outside every scroll/overflow container, shared by all alias buttons.
 const aliasPop = { el: null, btn: null, pinned: false, hoverTimer: 0 };
 function aliasOverlay() {
@@ -1788,15 +1717,6 @@ function wireAliasDisclosure() {
       return;
     }
     if (aliasPop.btn && !ev.target.closest?.("#speAliasOverlay")) hideAliasOverlay();
-    const more = ev.target.closest?.(".spe-alias-more");
-    if (more) {
-      const list = document.getElementById(more.getAttribute("aria-controls"));
-      const open = more.getAttribute("aria-expanded") !== "true";
-      more.setAttribute("aria-expanded", String(open));
-      if (list) list.hidden = !open;
-      more.closest(".spe-result-card-alias")?.classList.toggle("expanded", open);
-      more.textContent = open ? "Show less" : more.dataset.label;
-    }
   });
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape" || !aliasPop.btn) return;
@@ -1858,10 +1778,9 @@ function speResultCardHtml(index, spec) {
   return `<article class="spe-result-card${alt}${staticCls}${actionCls}${selected}" ${attrs.join(" ")}>
     ${actionable ? SPE_CARD_CHEV : ""}
     <div class="spe-result-card-line1">
-      <span class="spe-result-card-name">${escapeHtml(name || "–")}</span>
+      <span class="spe-result-card-name">${escapeHtml(name || "–")}</span>${aliasHtml || ""}
     </div>
     <div class="spe-result-card-line-meta">${speCardMetaHtml(metaParts)}</div>
-    ${aliasHtml || ""}
     ${subLine ? `<div class="spe-result-card-sub">${escapeHtml(subLine)}</div>` : ""}
     ${classLine ? `<div class="spe-result-card-class">${escapeHtml(classLine)}</div>` : ""}
     ${metricsHtml ? `<div class="spe-result-card-metrics">${metricsHtml}</div>` : ""}
@@ -1889,7 +1808,7 @@ function overviewCardHtml(row, index) {
     selectable: true,
     actionable: false,
     name: row.name || row.tally_item_name,
-    aliasHtml: speAliasCardHtml(row),
+    aliasHtml: aliasInfoHtml(row),
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
     metrics: [
@@ -1918,7 +1837,7 @@ function stockCardHtml(row, index) {
     selectable: false,
     actionable: false,
     name: row.name || row.tally_item_name,
-    aliasHtml: speAliasCardHtml(row),
+    aliasHtml: aliasInfoHtml(row),
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
     metrics: [
@@ -1936,7 +1855,7 @@ function purchaseCardHtml(row, index) {
     selectable: true,
     actionable: true,
     name: row.name || row.tally_item_name,
-    aliasHtml: speAliasCardHtml(row),
+    aliasHtml: aliasInfoHtml(row),
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
     metrics: [
@@ -1966,7 +1885,7 @@ function consumptionCardHtml(row, index) {
     selectable: true,
     actionable: true,
     name: row.name || row.tally_item_name,
-    aliasHtml: speAliasCardHtml(row),
+    aliasHtml: aliasInfoHtml(row),
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
     metrics: [
@@ -1987,9 +1906,8 @@ function rmReceivingCardHtml(row, index) {
     selectable: false,
     actionable: false,
     name: row.name || row.tally_item_name,
-    aliasHtml: speAliasCardHtml(row),
+    aliasHtml: aliasInfoHtml(row, true),
     metaParts: [row.code ?? "–", formatDisplayDate(row.as_of_date)],
-    subLine: row.name && row.tally_item_name && row.tally_item_name !== row.name ? `Tally: ${row.tally_item_name}` : "",
     classLine: formatClassification(row),
     metrics: [
       { label: "Qty:", html: formatIndianNumber(row.qty_value) },
@@ -2052,13 +1970,13 @@ function wireSpeCardClicks() {
   if (!speCardsList || speCardsList.dataset.wired) return;
   speCardsList.dataset.wired = "1";
   speCardsList.addEventListener("click", (ev) => {
-    if (ev.target.closest(".spe-alias-more")) return;
+    if (ev.target.closest(".spe-alias")) return;
     const card = ev.target.closest(".spe-result-card");
     if (card) onSpeCardActivate(card);
   });
   speCardsList.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter" && ev.key !== " ") return;
-    if (ev.target.closest(".spe-alias-more")) return;
+    if (ev.target.closest(".spe-alias")) return;
     const card = ev.target.closest(".spe-result-card");
     if (!card) return;
     ev.preventDefault();
@@ -2551,7 +2469,6 @@ async function loadMoreActiveTab() {
     let res;
     if (tab === "overview") {
       res = await loadOverviewItems({
-        sourceKind: state.currentSourceKind,
         searchText: state.currentSearchText,
         page: nextPage,
         pageSize: state.pageSize,
@@ -2561,7 +2478,6 @@ async function loadMoreActiveTab() {
       renderOverviewTable(res.data || [], res.count || 0, { append: true });
     } else if (tab === "stock") {
       res = await loadStockSnapshot({
-        sourceKind: state.currentSourceKind,
         searchText: state.currentSearchText,
         page: nextPage,
         pageSize: state.pageSize,
@@ -2571,7 +2487,6 @@ async function loadMoreActiveTab() {
       renderStockTable(res.data || [], res.count || 0, { append: true });
     } else if (tab === "purchase") {
       res = await loadPurchaseSummary({
-        sourceKind: state.currentSourceKind,
         searchText: state.currentSearchText,
         fromDate: state.currentFromDate,
         toDate: state.currentToDate,
@@ -2585,7 +2500,6 @@ async function loadMoreActiveTab() {
       });
     } else if (tab === "consumption") {
       res = await loadConsumptionSummary({
-        sourceKind: state.currentSourceKind,
         searchText: state.currentSearchText,
         fromDate: state.currentFromDate,
         toDate: state.currentToDate,
@@ -2868,7 +2782,6 @@ async function reloadActiveTab(preselectId) {
   }
   if (state.currentTab === "overview") {
     const res = await loadOverviewItems({
-      sourceKind: state.currentSourceKind,
       searchText: state.currentSearchText,
       page: state.pageOverview,
       pageSize: state.pageSize,
@@ -2889,7 +2802,6 @@ async function reloadActiveTab(preselectId) {
     // be shown for overview rows per user preference.
   } else if (state.currentTab === "stock") {
     const res = await loadStockSnapshot({
-      sourceKind: state.currentSourceKind,
       searchText: state.currentSearchText,
       page: state.pageStock,
       pageSize: state.pageSize,
@@ -2907,7 +2819,6 @@ async function reloadActiveTab(preselectId) {
     LAST_ACTIVE_ROWS = res.data || [];
   } else if (state.currentTab === "purchase") {
     const res = await loadPurchaseSummary({
-      sourceKind: state.currentSourceKind,
       searchText: state.currentSearchText,
       fromDate: state.currentFromDate,
       toDate: state.currentToDate,
@@ -2927,7 +2838,6 @@ async function reloadActiveTab(preselectId) {
     LAST_ACTIVE_ROWS = res.data || [];
   } else if (state.currentTab === "consumption") {
     const res = await loadConsumptionSummary({
-      sourceKind: state.currentSourceKind,
       searchText: state.currentSearchText,
       fromDate: state.currentFromDate,
       toDate: state.currentToDate,
