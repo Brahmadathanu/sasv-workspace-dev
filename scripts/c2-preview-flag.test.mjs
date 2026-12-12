@@ -15,7 +15,7 @@ test("flag is opt-in only (?inventoryStock=c2) and fails closed", () => {
   assert.match(mod, /data\.enabled === false\) return null/);
 });
 test("ordinary readers keep the reported source and use the operational contract", () => {
-  assert.match(explorer, /from\("v_stock_current_by_item"\)/);
+  assert.match(explorer, /inv_explorer_stock_snapshot_alias/, "Stock Snapshot reads the canonical alias RPC (stock-view shape retained)");
   assert.match(pec, /from\("v_stock_current_by_item"\)/);
   assert.match(explorer, /fetchOperationalStock\("stock-purchase-explorer"/);
   assert.match(pec, /fetchOperationalStock\("procurement-execution-console"/);

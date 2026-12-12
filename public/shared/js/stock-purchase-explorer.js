@@ -4,8 +4,9 @@ import { supabase, handleSupabaseError, inventoryPreviewReady } from "./supabase
 import { Platform } from "./platform.js";
 import { mountModuleHome, mountModuleIcon } from "./sasv-module-chrome.js";
 import { iconHtml } from "./ui-icons.js";
-import { canonicalConsumption, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261211-stock";
+import { renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261211-stock";
 import { fetchOperationalStock, describeOperationalStock } from "./operational-stock.js?v=20261211-stock";
+import { attachTallyAliases, TALLY_ALIAS_LABEL } from "./tally-alias.js?v=20261212-alias";
 
 // State management
 // JS SNIPPET 1: extended state with canonical classification filters
@@ -366,13 +367,8 @@ async function refreshStockValueChip() {
 
 function openStockValueModal() {
   if (!stockValueModal || !stockValueModalBody) return;
-  const SECTION_ORDER = [
-    "rm_ready_to_use",
-    "rm_receiving",
-    "plm",
-    "consumable",
-    "fuel",
-  ];
+  // Canonical split order from the server contract; labels come from the RPC. Total is shown last.
+  const SECTION_ORDER = ["RM", "PM", "IND", "UNCLASSIFIED"];
   const splitRows = STOCK_VALUE_SUMMARY.filter((r) => r.row_type === "split");
   // Sort by preferred section order, then alphabetically for unknown keys
   splitRows.sort((a, b) => {
@@ -394,7 +390,7 @@ function openStockValueModal() {
     for (const row of splitRows) {
       const itemLabel =
         row.item_count != null
-          ? `${row.item_count} item${row.item_count !== 1 ? "s" : ""}`
+          ? `${row.item_count} valuation record${Number(row.item_count) !== 1 ? "s" : ""}`
           : "";
       // Display-only share of the reported total (never recomputes a value).
       const share = totalValue > 0 && Number(row.stock_value) > 0 ? Math.min(100, (Number(row.stock_value) / totalValue) * 100) : 0;
@@ -1010,6 +1006,11 @@ function detailHeadHtml(title, invStockItemId) {
   return `<header class="spe-dlg-head"><h3 class="spe-modal-title">${escapeHtml(title)}</h3>${sub ? `<p class="spe-modal-sub">${escapeHtml(sub)}</p>` : ""}</header>`;
 }
 
+// Detail rows as EI result cards (shown instead of the table on narrow screens; CSS decides which one is visible).
+function dlgCardsHtml(items) {
+  return `<ul class="spe-dlg-cards">${items.map((it) => `<li class="spe-dlg-card"><div class="spe-dlg-card-top"><span class="spe-dlg-card-title">${it.title}</span><span class="spe-dlg-card-measure"><b>${it.measure}</b><i class="spe-sr">${escapeHtml(it.measureLabel)}</i></span></div>${it.sub ? `<div class="spe-dlg-card-sub">${it.sub}</div>` : ""}<div class="spe-dlg-card-meta">${it.meta.map(([k, v]) => `<span><i>${escapeHtml(k)}</i> ${v}</span>`).join("")}</div></li>`).join("")}</ul>`;
+}
+
 function openDetailModal(html) {
   if (!modalOverlay || !modalContent) return;
   _lastActiveElement = document.activeElement;
@@ -1232,215 +1233,97 @@ if (searchInput && searchClear) {
   });
 }
 
-// Data loading functions
-// JS SNIPPET 4: helper to apply canonical classification filters
-function applyClassificationFilters(query) {
-  const {
-    currentCategoryCode,
-    currentSubcategoryCode,
-    currentGroupCode,
-    currentSubgroupCode,
-  } = state;
-
-  if (currentCategoryCode && currentCategoryCode !== "all") {
-    query = query.eq("category_code", currentCategoryCode);
-  }
-  if (currentSubcategoryCode && currentSubcategoryCode !== "all") {
-    query = query.eq("subcategory_code", currentSubcategoryCode);
-  }
-  if (currentGroupCode && currentGroupCode !== "all") {
-    query = query.eq("group_code", currentGroupCode);
-  }
-  if (currentSubgroupCode && currentSubgroupCode !== "all") {
-    query = query.eq("subgroup_code", currentSubgroupCode);
-  }
-  return query;
-}
-
+// Data loading functions — one canonical server contract per tab (see TALLY_MASTER_ALIAS_SPE_SERVER_HANDOVER_20261212.md).
+// Search is alias-aware on the server before pagination; the client never filters pages itself.
 async function attachOperationalStock(rows, signal) {
   const stock = await fetchOperationalStock("stock-purchase-explorer", (rows || []).map((row) => row.inv_stock_item_id), signal);
   for (const row of rows || []) row.operationalStock = stock.get(Number(row.inv_stock_item_id));
 }
 
-// JS SNIPPET 5a: overview loader with canonical classification filters
-async function loadOverviewItems({
-  sourceKind,
-  searchText,
-  page = 1,
-  pageSize = 30,
-}) {
-  const { signal } = listRequest;
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
-  if (canonicalConsumption) {
-    const { data, error } = await listRpc("inv_explorer_overview_canonical_preview", {
-      p_source_kind: sourceKind || null,
-      p_search: searchText || null,
-      p_category_code: state.currentCategoryCode || null,
-      p_subcategory_code: state.currentSubcategoryCode || null,
-      p_group_code: state.currentGroupCode || null,
-      p_subgroup_code: state.currentSubgroupCode || null,
-      p_limit: pageSize,
-      p_offset: from,
-    }, signal);
-    if (error) return { error: handleSupabaseError(error) };
-    await attachOperationalStock(data, signal);
-    return { data };
-  }
-  let query = supabase
-    .from("v_item_supply_overview")
-    .select(
-      "inv_stock_item_id,code,name,source_kind,category_code,subcategory_code,group_code,subgroup_code,current_stock_qty,current_stock_rate,total_purchased_qty,avg_purchase_rate,total_consumed_qty,months_with_usage,last_purchase_date",
-    );
-
-  if (sourceKind && sourceKind !== "all") {
-    query = query.eq("source_kind", sourceKind);
-  }
-  if (searchText) {
-    query = query.or(`name.ilike.%${searchText}%,code.ilike.%${searchText}%`);
-  }
-
-  // apply category / subcategory / group / subgroup filters
-  query = applyClassificationFilters(query);
-
-  query = query.order("name").order("inv_stock_item_id").order("source_kind");
-  query = query.range(from, to);
-  const { data, error } = await query.abortSignal(signal);
-  if (error) return { error: handleSupabaseError(error) };
-  await attachOperationalStock(data, signal);
-  // Attach UOM codes when missing by resolving default_uom_id from inv_stock_item
-  try {
-    const missingIds = (data || [])
-      .filter((r) => !r.uom && !r.uom_code)
-      .map((r) => r.inv_stock_item_id)
-      .filter(Boolean);
-    if (missingIds && missingIds.length) {
-      const uomMap = await fetchUomsForItemIds(missingIds, signal);
-      (data || []).forEach((r) => {
-        const v = uomMap.get(r.inv_stock_item_id);
-        if (v) r.uom = v;
-      });
-    }
-  } catch {
-    /* ignore uom augmentation failures */
-  }
-  return { data };
+async function attachAliases(rows, signal) {
+  await attachTallyAliases("stock-purchase-explorer", rows, signal);
 }
 
-// JS SNIPPET 5b: stock snapshot loader with canonical classification filters
-async function loadStockSnapshot({
-  sourceKind,
-  searchText,
-  page = 1,
-  pageSize = 30,
-}) {
-  const { signal } = listRequest;
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
-  let query = supabase
-    .from("v_stock_current_by_item")
-    .select(
-      "inv_stock_item_id,code,name,source_kind,category_code,subcategory_code,group_code,subgroup_code,qty_value,avg_rate_value",
-    );
-
-  if (sourceKind && sourceKind !== "all") {
-    query = query.eq("source_kind", sourceKind);
-  }
-  if (searchText) {
-    query = query.or(`name.ilike.%${searchText}%,code.ilike.%${searchText}%`);
-  }
-
-  query = applyClassificationFilters(query);
-  query = query.order("name").order("inv_stock_item_id").order("source_kind");
-  query = query.range(from, to);
-  const { data, error } = await query.abortSignal(signal);
-  if (error) return { error: handleSupabaseError(error) };
-  await attachOperationalStock(data, signal);
-  // Attach UOM codes when missing
+async function attachUoms(rows, signal) {
   try {
-    const missingIds = (data || [])
-      .filter((r) => !r.uom && !r.uom_code)
-      .map((r) => r.inv_stock_item_id)
-      .filter(Boolean);
-    if (missingIds && missingIds.length) {
-      const uomMap = await fetchUomsForItemIds(missingIds, signal);
-      (data || []).forEach((r) => {
-        const v = uomMap.get(r.inv_stock_item_id);
-        if (v) r.uom = v;
-      });
-    }
+    const missingIds = (rows || []).filter((r) => !r.uom && !r.uom_code).map((r) => r.inv_stock_item_id).filter(Boolean);
+    if (!missingIds.length) return;
+    const uomMap = await fetchUomsForItemIds(missingIds, signal);
+    rows.forEach((r) => {
+      const v = uomMap.get(r.inv_stock_item_id);
+      if (v) r.uom = v;
+    });
   } catch {
-    /* ignore */
+    /* UOM is supplementary */
   }
-  return { data };
 }
 
-// JS SNIPPET 5c: purchase summary loader with canonical classification filters
-async function loadPurchaseSummary({
-  sourceKind,
-  searchText,
-  fromDate,
-  toDate,
-  page = 1,
-  pageSize = 30,
-}) {
+function listClassArgs() {
+  return {
+    p_category_code: state.currentCategoryCode || "all",
+    p_subcategory_code: state.currentSubcategoryCode || "all",
+    p_group_code: state.currentGroupCode || "all",
+    p_subgroup_code: state.currentSubgroupCode || "all",
+  };
+}
+
+// Overview and Stock Snapshot share one argument contract.
+async function loadAliasList(rpcName, { sourceKind, searchText, page = 1, pageSize = 30 }) {
   const { signal } = listRequest;
-  // Use the server-side RPC to fetch paged, filtered purchase summary rows.
-  const offset = (page - 1) * pageSize;
-  const limit = pageSize;
-  const rpcParams = {
+  const { data, error } = await listRpc(rpcName, {
+    p_source_kind: sourceKind || "all",
+    p_search: searchText || null,
+    ...listClassArgs(),
+    p_limit: pageSize,
+    p_offset: (page - 1) * pageSize,
+  }, signal);
+  if (error) return { error: handleSupabaseError(error) };
+  const rows = data || [];
+  await Promise.all([attachOperationalStock(rows, signal), attachAliases(rows, signal)]);
+  return { data: rows };
+}
+
+function loadOverviewItems(args) {
+  return loadAliasList("inv_explorer_overview_alias", args);
+}
+
+async function loadStockSnapshot(args) {
+  const res = await loadAliasList("inv_explorer_stock_snapshot_alias", args);
+  if (res.data) await attachUoms(res.data, listRequest.signal);
+  return res;
+}
+
+// Purchase History: the server contract filters by category only; lower classification levels are not sent.
+async function loadPurchaseSummary({ sourceKind, searchText, fromDate, toDate, page = 1, pageSize = 30 }) {
+  const { signal } = listRequest;
+  const { data, error } = await listRpc("fn_purchase_summary_alias", {
     p_from_date: fromDate ? toIso(fromDate) : null,
     p_to_date: toDate ? toIso(toDate) : null,
     p_source_kind: sourceKind && sourceKind !== "all" ? sourceKind : null,
     p_search: searchText || null,
-    p_category_code:
-      state.currentCategoryCode && state.currentCategoryCode !== "all"
-        ? state.currentCategoryCode
-        : null,
-    p_limit: limit,
-    p_offset: offset,
-  };
-
-  const { data, error } = await listRpc(
-    "fn_purchase_summary_filtered", rpcParams, signal,
-  );
+    p_category_code: state.currentCategoryCode && state.currentCategoryCode !== "all" ? state.currentCategoryCode : null,
+    p_limit: pageSize,
+    p_offset: (page - 1) * pageSize,
+  }, signal);
   if (error) return { error: handleSupabaseError(error) };
-
-  // Augment purchase summary rows with UOM where missing
-  try {
-    const ids = (data || []).map((r) => r.inv_stock_item_id).filter(Boolean);
-    if (ids && ids.length) {
-      const uomMap = await fetchUomsForItemIds(ids, signal);
-      (data || []).forEach((r) => {
-        const v = uomMap.get(r.inv_stock_item_id);
-        if (v) r.uom = v;
-      });
-    }
-  } catch {
-    /* ignore uom augmentation errors */
-  }
-
-  return { data };
+  const rows = data || [];
+  await Promise.all([attachUoms(rows, signal), attachAliases(rows, signal)]);
+  return { data: rows };
 }
 
 async function loadPurchaseDetails({ invStockItemId, fromDate, toDate, signal }) {
-  // Use RPC to fetch purchase lines for the item limited by voucher date
-  const rpcParams = {
+  const { data, error } = await listRpc("fn_purchase_details_filtered", {
     p_inv_stock_item_id: invStockItemId,
     p_from_date: fromDate ? toIso(fromDate) : null,
     p_to_date: toDate ? toIso(toDate) : null,
-  };
-  const { data, error } = await listRpc(
-    "fn_purchase_details_filtered",
-    rpcParams,
-    signal,
-  );
+  }, signal);
   if (error) return { error: handleSupabaseError(error) };
   return { data };
 }
 
+// Consumption (list and monthly detail): the single canonical implementation.
 async function loadCanonicalConsumption(params, signal) {
-  const { data, error } = await listRpc("inv_explorer_consumption_canonical_preview", {
+  const { data, error } = await listRpc("inv_explorer_consumption_alias", {
     p_from_date: null,
     p_to_date: null,
     p_source_kind: null,
@@ -1456,308 +1339,30 @@ async function loadCanonicalConsumption(params, signal) {
   return error ? { error: handleSupabaseError(error) } : { data: data || [], count: data?.[0]?.total_count ?? 0 };
 }
 
-// Monthly consumption rows for an item
 async function loadConsumptionMonthly({ invStockItemId, fromDate, toDate, signal }) {
-  const rpcParams = {
-    p_inv_stock_item_id: invStockItemId,
+  return loadCanonicalConsumption({
     p_from_date: fromDate ? toIso(fromDate) : null,
     p_to_date: toDate ? toIso(toDate) : null,
-  };
-  if (canonicalConsumption) {
-    const { p_inv_stock_item_id, ...dates } = rpcParams;
-    return loadCanonicalConsumption({ ...dates, p_item: p_inv_stock_item_id }, signal);
-  }
-  const { data, error } = await listRpc(
-    "fn_consumption_monthly_filtered",
-    rpcParams,
-    signal,
-  );
-  if (error) return { error: handleSupabaseError(error) };
-  return { data };
+    p_item: invStockItemId,
+  }, signal);
 }
-async function loadConsumptionSummary({
-  sourceKind,
-  searchText,
-  fromDate,
-  toDate,
-  page = 1,
-  pageSize = 30,
-}) {
+
+async function loadConsumptionSummary({ sourceKind, searchText, fromDate, toDate, page = 1, pageSize = 30 }) {
   const { signal } = listRequest;
-  // Call server-side RPC that returns per-item consumption summary (paged)
-  const offset = (page - 1) * pageSize;
-  const limit = pageSize;
-  const rpcParams = {
+  const res = await loadCanonicalConsumption({
     p_from_date: fromDate ? toIso(fromDate) : null,
     p_to_date: toDate ? toIso(toDate) : null,
     p_source_kind: sourceKind || null,
     p_search: searchText || null,
     p_category_code: state.currentCategoryCode || null,
-    p_limit: limit,
-    p_offset: offset,
-  };
-
-  if (canonicalConsumption) {
-    return loadCanonicalConsumption({
-      ...rpcParams,
-      p_subcategory_code: state.currentSubcategoryCode,
-      p_group_code: state.currentGroupCode,
-      p_subgroup_code: state.currentSubgroupCode,
-    }, signal);
-  }
-  const { data, error } = await listRpc(
-    "fn_consumption_summary_filtered", rpcParams, signal,
-  );
-  if (signal.aborted) return { data: [], count: 0 };
-  if (error?.code === "57014") return { error: handleSupabaseError(error) };
-  if (error) {
-    console.warn(
-      "fn_consumption_summary_filtered RPC error, falling back to client aggregation:",
-      error,
-    );
-    return await fallbackLoadConsumptionSummary({
-      sourceKind,
-      searchText,
-      fromDate,
-      toDate,
-      page,
-      pageSize,
-      signal,
-    });
-  }
-
-  // Augment RPC consumption summary rows with UOM when missing
-  try {
-    const ids = (data || []).map((r) => r.inv_stock_item_id).filter(Boolean);
-    if (ids && ids.length) {
-      const uomMap = await fetchUomsForItemIds(ids, signal);
-      (data || []).forEach((r) => {
-        const v = uomMap.get(r.inv_stock_item_id);
-        if (v) r.uom = v;
-      });
-    }
-  } catch {
-    /* ignore */
-  }
-
-  return { data: data || [] };
-}
-
-// Fallback: client-side aggregation using the monthly view
-async function fallbackLoadConsumptionSummary({
-  sourceKind,
-  searchText,
-  fromDate,
-  toDate,
-  page = 1,
-  pageSize = 30,
-  signal,
-}) {
-  // Query the monthly view for rows in range with allowed filters (avoid name/code filters here)
-  // The monthly view does not expose classification code columns in some schemas.
-  // Request only the monthly metrics and source_kind here; classification will
-  // be resolved by fetching `inv_stock_item` metadata later.
-  let query = supabase
-    .from("v_item_consumption_monthly_by_item")
-    .select(
-      `inv_stock_item_id,month_start_date,total_consumed_qty,rm_pm_issue_qty,consumable_out_qty,source_kind`,
-    );
-
-  if (sourceKind && sourceKind !== "all")
-    query = query.eq("source_kind", sourceKind);
-  if (fromDate) query = query.gte("month_start_date", toIso(fromDate));
-  if (toDate) query = query.lte("month_start_date", toIso(toDate));
-  // NOTE: do NOT apply `applyClassificationFilters` here because the
-  // monthly view `v_item_consumption_monthly_by_item` does not expose
-  // classification columns in some deployments. We'll resolve classification
-  // codes from `inv_stock_item_class_map` and apply filters client-side below.
-
-  const { data: rows, error: rowsErr } = await query.abortSignal(signal);
-  if (rowsErr) return { error: handleSupabaseError(rowsErr) };
-  if (!rows || !rows.length) return { data: [], count: 0 };
-
-  // Aggregate by inv_stock_item_id
-  const map = new Map();
-  for (const r of rows) {
-    const id = r.inv_stock_item_id;
-    if (!map.has(id)) {
-      map.set(id, {
-        inv_stock_item_id: id,
-        total_consumed_qty: 0,
-        rm_pm_issue_qty: 0,
-        consumable_out_qty: 0,
-        months_set: new Set(),
-        first_month: null,
-        last_month: null,
-        category_code: r.category_code || null,
-        subcategory_code: r.subcategory_code || null,
-        group_code: r.group_code || null,
-        subgroup_code: r.subgroup_code || null,
-        source_kind: r.source_kind || null,
-      });
-    }
-    const cur = map.get(id);
-    cur.total_consumed_qty += Number(r.total_consumed_qty || 0);
-    cur.rm_pm_issue_qty += Number(r.rm_pm_issue_qty || 0);
-    cur.consumable_out_qty += Number(r.consumable_out_qty || 0);
-    const m = r.month_start_date;
-    if (m) {
-      cur.months_set.add(m);
-      if (!cur.first_month || m < cur.first_month) cur.first_month = m;
-      if (!cur.last_month || m > cur.last_month) cur.last_month = m;
-    }
-  }
-
-  // Fetch metadata (code/name) for the items we aggregated (basic fields only)
-  const ids = Array.from(map.keys());
-  const { data: items, error: itemsErr } = await supabase
-    .from("inv_stock_item")
-    .select("id,code,name,source_kind,default_uom_id")
-    .in("id", ids)
-    .abortSignal(signal);
-  if (itemsErr) return { error: handleSupabaseError(itemsErr) };
-
-  // Build item map and fetch UOM codes for any default_uom_id present
-  const itemMap = new Map((items || []).map((it) => [it.id, it]));
-  try {
-    const uomIds = Array.from(
-      new Set((items || []).map((it) => it.default_uom_id).filter(Boolean)),
-    );
-    if (uomIds.length) {
-      const { data: uoms, error: uomErr } = await supabase
-        .from("inv_uom")
-        .select("id,code")
-        .in("id", uomIds)
-        .abortSignal(signal);
-      if (!uomErr && uoms) {
-        const uomMap = new Map((uoms || []).map((u) => [u.id, u.code]));
-        (items || []).forEach((it) => {
-          if (it.default_uom_id) it.uom = uomMap.get(it.default_uom_id) || null;
-          itemMap.set(it.id, it);
-        });
-      }
-    }
-  } catch {
-    /* ignore uom fetch errors */
-  }
-
-  // Fetch class mapping entries for these items and then fetch class codes
-  const { data: maps, error: mapsErr } = await supabase
-    .from("inv_stock_item_class_map")
-    .select("stock_item_id,category_id,subcategory_id,group_id,subgroup_id")
-    .in("stock_item_id", ids)
-    .abortSignal(signal);
-  if (mapsErr) return { error: handleSupabaseError(mapsErr) };
-
-  // Build id sets for each classification level
-  const catIds = new Set();
-  const subIds = new Set();
-  const grpIds = new Set();
-  const sgrpIds = new Set();
-  const mapByItem = new Map();
-  for (const m of maps || []) {
-    mapByItem.set(m.stock_item_id, m);
-    if (m.category_id) catIds.add(m.category_id);
-    if (m.subcategory_id) subIds.add(m.subcategory_id);
-    if (m.group_id) grpIds.add(m.group_id);
-    if (m.subgroup_id) sgrpIds.add(m.subgroup_id);
-  }
-
-  // Helper to fetch code lookup for a table of class ids
-  async function fetchCodes(tbl, idsSet) {
-    if (!idsSet || idsSet.size === 0) return new Map();
-    const idsArr = Array.from(idsSet);
-    const { data: rows, error: err } = await supabase
-      .from(tbl)
-      .select("id,code")
-      .in("id", idsArr)
-      .abortSignal(signal);
-    if (err) return { err };
-    const m = new Map((rows || []).map((r) => [r.id, r.code]));
-    return { map: m };
-  }
-
-  const [
-    { map: catMap } = {},
-    { map: subMap } = {},
-    { map: grpMap } = {},
-    { map: sgrpMap } = {},
-  ] = await Promise.all([
-    fetchCodes("inv_class_category", catIds),
-    fetchCodes("inv_class_subcategory", subIds),
-    fetchCodes("inv_class_group", grpIds),
-    fetchCodes("inv_class_subgroup", sgrpIds),
-  ]);
-
-  // Build summaries array and apply searchText filter against code/name if provided
-  let summaries = Array.from(map.values()).map((s) => {
-    const it = itemMap.get(s.inv_stock_item_id) || {};
-    const cm = mapByItem.get(s.inv_stock_item_id) || {};
-    const category_code =
-      cm.category_id && catMap ? catMap.get(cm.category_id) : null;
-    const subcategory_code =
-      cm.subcategory_id && subMap ? subMap.get(cm.subcategory_id) : null;
-    const group_code = cm.group_id && grpMap ? grpMap.get(cm.group_id) : null;
-    const subgroup_code =
-      cm.subgroup_id && sgrpMap ? sgrpMap.get(cm.subgroup_id) : null;
-    return {
-      inv_stock_item_id: s.inv_stock_item_id,
-      code: it.code || "–",
-      name: it.name || "–",
-      uom: it.uom || null,
-      category_code: category_code || null,
-      subcategory_code: subcategory_code || null,
-      group_code: group_code || null,
-      subgroup_code: subgroup_code || null,
-      source_kind: s.source_kind || it.source_kind || null,
-      total_consumed_qty: s.total_consumed_qty,
-      rm_pm_issue_qty: s.rm_pm_issue_qty,
-      consumable_out_qty: s.consumable_out_qty,
-      months_with_usage: s.months_set.size,
-      first_month: s.first_month,
-      last_month: s.last_month,
-    };
-  });
-
-  if (searchText) {
-    const st = searchText.trim();
-    const lower = st.toLowerCase();
-    summaries = summaries.filter(
-      (r) =>
-        (r.name || "").toLowerCase().includes(lower) ||
-        (r.code || "").toLowerCase().includes(lower),
-    );
-  }
-
-  // Apply classification filters client-side since the monthly view lacks
-  // classification columns in some deployments.
-  if (state.currentCategoryCode && state.currentCategoryCode !== "all") {
-    summaries = summaries.filter(
-      (r) => r.category_code === state.currentCategoryCode,
-    );
-  }
-  if (state.currentSubcategoryCode && state.currentSubcategoryCode !== "all") {
-    summaries = summaries.filter(
-      (r) => r.subcategory_code === state.currentSubcategoryCode,
-    );
-  }
-  if (state.currentGroupCode && state.currentGroupCode !== "all") {
-    summaries = summaries.filter(
-      (r) => r.group_code === state.currentGroupCode,
-    );
-  }
-  if (state.currentSubgroupCode && state.currentSubgroupCode !== "all") {
-    summaries = summaries.filter(
-      (r) => r.subgroup_code === state.currentSubgroupCode,
-    );
-  }
-
-  summaries.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-
-  const totalCount = summaries.length;
-  const start = (page - 1) * pageSize;
-  const pageRows = summaries.slice(start, start + pageSize);
-  return { data: pageRows, count: totalCount };
+    p_subcategory_code: state.currentSubcategoryCode,
+    p_group_code: state.currentGroupCode,
+    p_subgroup_code: state.currentSubgroupCode,
+    p_limit: pageSize,
+    p_offset: (page - 1) * pageSize,
+  }, signal);
+  if (res.data) await Promise.all([attachUoms(res.data, signal), attachAliases(res.data, signal)]);
+  return res;
 }
 
 // Utility: convert dd-mm-yyyy to ISO yyyy-mm-dd
@@ -1869,7 +1474,7 @@ function copyRmReceivingRows() {
         p_mapping_status: "mapped",
       };
 
-      const { data, error } = await supabase.rpc("fn_rm_rms_stock_filtered", {
+      const { data, error } = await supabase.rpc("fn_rm_rms_stock_alias", {
         ...baseParams,
         p_limit: 10000,
         p_offset: 0,
@@ -1936,8 +1541,8 @@ function renderLoading() {
   setBusy(true, "Loading\u2026");
 }
 function renderError(msg) {
-  tableArea.innerHTML = `<div class="error">${msg}</div>`;
-  renderSpeStatusCard(msg || "Error loading data");
+  tableArea.innerHTML = `<div class="error" role="alert"><span>${escapeHtml(msg || "Error loading data")}</span> ${RETRY_BTN}</div>`;
+  renderSpeStatusCard(msg || "Error loading data", true);
   setBusy(false);
   updateSearchCount(true);
 }
@@ -2082,6 +1687,73 @@ function speCardMetaHtml(parts) {
     .join('<span class="spe-result-card-dot">·</span>');
 }
 
+// ── Tally master aliases (supplementary information; the canonical name stays primary) ──
+let aliasSeq = 0;
+// The original Tally source name is supporting information on Receiving Stock only (withSource); aliases apply everywhere.
+function aliasSupport(row, withSource = false) {
+  const aliases = Array.isArray(row?.aliases) ? row.aliases : [];
+  const source = withSource && row?.name && row?.tally_item_name && row.tally_item_name !== row.name ? row.tally_item_name : "";
+  return { aliases, source };
+}
+const ALIAS_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.8" r="0.6" fill="currentColor"/></svg>';
+// Desktop: a compact info control beside the name with hover / focus / click disclosure. Nothing is rendered when there is no alias.
+function aliasInfoHtml(row, withSource) {
+  const { aliases, source } = aliasSupport(row, withSource);
+  if (!aliases.length && !source) return "";
+  const id = `speAlias${++aliasSeq}`;
+  const primary = row.name || row.tally_item_name || "material";
+  const sections = [];
+  if (source) sections.push(`<span class="spe-alias-sec"><span class="spe-alias-k">Tally item name</span><span>${escapeHtml(source)}</span></span>`);
+  if (aliases.length) sections.push(`<span class="spe-alias-sec"><span class="spe-alias-k">${TALLY_ALIAS_LABEL}</span><ul>${aliases.map((a) => `<li>${escapeHtml(a.text)}</li>`).join("")}</ul></span>`);
+  return `<span class="spe-alias"><button type="button" class="spe-alias-btn" aria-expanded="false" aria-describedby="${id}" aria-label="${escapeHtml(`Tally aliases and source name for ${primary}`)}">${ALIAS_ICON}</button><span class="spe-alias-pop" role="tooltip" id="${id}">${sections.join("")}</span></span>`;
+}
+function nameTd(row, withSource = false) {
+  const primary = row.name || row.tally_item_name || "–";
+  return td("grow", `<span class="spe-name-text">${escapeHtml(primary)}</span>${aliasInfoHtml(row, withSource)}`);
+}
+// Narrow screens: aliases sit under the name; several or very long aliases collapse behind a real button (no hover dependence).
+function speAliasCardHtml(row) {
+  const { aliases } = aliasSupport(row);
+  if (!aliases.length) return "";
+  const first = aliases[0].text;
+  const more = aliases.length > 1 || first.length > 40;
+  const id = `speAliasList${++aliasSeq}`;
+  return `<div class="spe-result-card-alias"><span class="spe-alias-k">${TALLY_ALIAS_LABEL}</span> <span class="spe-alias-first">${escapeHtml(first)}</span>${more ? `<button type="button" class="spe-alias-more" aria-expanded="false" aria-controls="${id}" data-label="${aliases.length > 1 ? `+${aliases.length - 1} more` : "Show all"}">${aliases.length > 1 ? `+${aliases.length - 1} more` : "Show all"}</button><ul class="spe-alias-list" id="${id}" hidden>${aliases.map((a) => `<li>${escapeHtml(a.text)}</li>`).join("")}</ul>` : ""}</div>`;
+}
+function setAliasOpen(wrap, open) {
+  wrap.classList.toggle("open", open);
+  wrap.querySelector(".spe-alias-btn")?.setAttribute("aria-expanded", String(open));
+}
+function wireAliasDisclosure() {
+  if (document.body.dataset.speAliasWired) return;
+  document.body.dataset.speAliasWired = "1";
+  document.addEventListener("click", (ev) => {
+    const retry = ev.target.closest?.("[data-spe-retry]");
+    if (retry) {
+      if (retry.closest("#modalContent")) modalRetryFn?.();
+      else reloadActiveTab();
+      return;
+    }
+    const btn = ev.target.closest?.(".spe-alias-btn");
+    document.querySelectorAll(".spe-alias.open").forEach((w) => { if (!btn || !w.contains(btn)) setAliasOpen(w, false); });
+    if (btn) { const w = btn.closest(".spe-alias"); setAliasOpen(w, !w.classList.contains("open")); return; }
+    const more = ev.target.closest?.(".spe-alias-more");
+    if (more) {
+      const list = document.getElementById(more.getAttribute("aria-controls"));
+      const open = more.getAttribute("aria-expanded") !== "true";
+      more.setAttribute("aria-expanded", String(open));
+      if (list) list.hidden = !open;
+      more.closest(".spe-result-card-alias")?.classList.toggle("expanded", open);
+      more.textContent = open ? "Show less" : more.dataset.label;
+    }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    document.querySelectorAll(".spe-alias.open").forEach((w) => setAliasOpen(w, false));
+    if (document.activeElement?.closest?.(".spe-alias")) document.activeElement.blur();
+  });
+}
+
 function speResultCardHtml(index, spec) {
   const {
     id,
@@ -2092,6 +1764,7 @@ function speResultCardHtml(index, spec) {
     subLine,
     classLine,
     metrics,
+    aliasHtml,
   } = spec;
   const alt = index % 2 === 1 ? " spe-result-card--alt" : "";
   const selected =
@@ -2115,6 +1788,7 @@ function speResultCardHtml(index, spec) {
       <span class="spe-result-card-name">${escapeHtml(name || "–")}</span>
     </div>
     <div class="spe-result-card-line-meta">${speCardMetaHtml(metaParts)}</div>
+    ${aliasHtml || ""}
     ${subLine ? `<div class="spe-result-card-sub">${escapeHtml(subLine)}</div>` : ""}
     ${classLine ? `<div class="spe-result-card-class">${escapeHtml(classLine)}</div>` : ""}
     ${metricsHtml ? `<div class="spe-result-card-metrics">${metricsHtml}</div>` : ""}
@@ -2141,7 +1815,8 @@ function overviewCardHtml(row, index) {
     id: row.inv_stock_item_id,
     selectable: true,
     actionable: false,
-    name: row.name,
+    name: row.name || row.tally_item_name,
+    aliasHtml: speAliasCardHtml(row),
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
     metrics: [
@@ -2169,7 +1844,8 @@ function stockCardHtml(row, index) {
   return speResultCardHtml(index, {
     selectable: false,
     actionable: false,
-    name: row.name,
+    name: row.name || row.tally_item_name,
+    aliasHtml: speAliasCardHtml(row),
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
     metrics: [
@@ -2186,7 +1862,8 @@ function purchaseCardHtml(row, index) {
     id: row.inv_stock_item_id,
     selectable: true,
     actionable: true,
-    name: row.name,
+    name: row.name || row.tally_item_name,
+    aliasHtml: speAliasCardHtml(row),
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
     metrics: [
@@ -2215,7 +1892,8 @@ function consumptionCardHtml(row, index) {
     id: row.inv_stock_item_id,
     selectable: true,
     actionable: true,
-    name: row.name,
+    name: row.name || row.tally_item_name,
+    aliasHtml: speAliasCardHtml(row),
     metaParts: [row.code, getRowUOM(row)],
     classLine: formatClassification(row),
     metrics: [
@@ -2235,9 +1913,10 @@ function rmReceivingCardHtml(row, index) {
   return speResultCardHtml(index, {
     selectable: false,
     actionable: false,
-    name: row.name,
+    name: row.name || row.tally_item_name,
+    aliasHtml: speAliasCardHtml(row),
     metaParts: [row.code ?? "–", formatDisplayDate(row.as_of_date)],
-    subLine: row.tally_item_name || "",
+    subLine: row.name && row.tally_item_name && row.tally_item_name !== row.name ? `Tally: ${row.tally_item_name}` : "",
     classLine: formatClassification(row),
     metrics: [
       { label: "Qty:", html: formatIndianNumber(row.qty_value) },
@@ -2268,9 +1947,16 @@ function syncSpeCards(rows, { append = false, startIndex = 0 } = {}) {
   else speCardsList.insertAdjacentHTML("beforeend", html);
 }
 
-function renderSpeStatusCard(msg) {
+// A failed canonical request is reported with a retry; there is no alternative query path.
+const RETRY_BTN = '<button type="button" class="spe-retry" data-spe-retry>Retry</button>';
+let modalRetryFn = null;
+function modalErrorHtml(msg, retry) {
+  modalRetryFn = retry;
+  return `<div class="error" role="alert"><span>${escapeHtml(msg)}</span> ${RETRY_BTN}</div>`;
+}
+function renderSpeStatusCard(msg, withRetry = false) {
   if (!speCardsList) return;
-  speCardsList.innerHTML = `<article class="spe-result-card spe-result-card--status">${escapeHtml(msg)}</article>`;
+  speCardsList.innerHTML = `<article class="spe-result-card spe-result-card--status">${escapeHtml(msg)}${withRetry ? ` ${RETRY_BTN}` : ""}</article>`;
 }
 
 function onSpeCardActivate(card) {
@@ -2293,16 +1979,19 @@ function wireSpeCardClicks() {
   if (!speCardsList || speCardsList.dataset.wired) return;
   speCardsList.dataset.wired = "1";
   speCardsList.addEventListener("click", (ev) => {
+    if (ev.target.closest(".spe-alias-more")) return;
     const card = ev.target.closest(".spe-result-card");
     if (card) onSpeCardActivate(card);
   });
   speCardsList.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter" && ev.key !== " ") return;
+    if (ev.target.closest(".spe-alias-more")) return;
     const card = ev.target.closest(".spe-result-card");
     if (!card) return;
     ev.preventDefault();
     onSpeCardActivate(card);
   });
+  wireAliasDisclosure();
 }
 
 // Fetch default UOM codes for a set of inv_stock_item ids and return map id->uomCode
@@ -2321,7 +2010,7 @@ function overviewRowHtml(row) {
     row.inv_stock_item_id === state.selectedItemId ? " class='selected'" : ""
   }>
       ${td("", escapeHtml(row.code ?? "–"))}
-      ${td("grow", escapeHtml(row.name ?? "–"))}
+      ${nameTd(row)}
       ${td("", escapeHtml(getRowUOM(row)))}
       ${classTd(row)}
       ${td("num", speStockQuantityHtml(row.operationalStock, row.current_stock_qty))}
@@ -2337,7 +2026,8 @@ function overviewRowHtml(row) {
 
 function bindOverviewRowClicks() {
   tableArea.querySelectorAll("tr[data-id]").forEach((tr) => {
-    tr.onclick = () => {
+    tr.onclick = (ev) => {
+      if (ev.target.closest(".spe-alias")) return;
       state.selectedItemId = tr.getAttribute("data-id");
       syncRowSelection(state.selectedItemId);
     };
@@ -2387,7 +2077,7 @@ function renderOverviewTable(rows, totalCount = 0, opts = {}) {
 function stockRowHtml(row) {
   return `<tr>
       ${td("", escapeHtml(row.code ?? "–"))}
-      ${td("grow", escapeHtml(row.name ?? "–"))}
+      ${nameTd(row)}
       ${td("", escapeHtml(getRowUOM(row)))}
       ${classTd(row)}
       ${td("num", speStockQuantityHtml(row.operationalStock, row.qty_value))}
@@ -2435,7 +2125,7 @@ function purchaseRowHtml(row) {
     row.inv_stock_item_id === state.selectedItemId ? " class='selected'" : ""
   }>
       ${td("", escapeHtml(row.code ?? "–"))}
-      ${td("grow", escapeHtml(row.name ?? "–"))}
+      ${nameTd(row)}
       ${td("", escapeHtml(getRowUOM(row)))}
       ${classTd(row)}
       ${td("num", formatIndianNumber(row.total_purchased_qty))}
@@ -2447,7 +2137,8 @@ function purchaseRowHtml(row) {
 
 function bindPurchaseRowClicks() {
   tableArea.querySelectorAll("tr[data-id]").forEach((tr) => {
-    tr.onclick = () => {
+    tr.onclick = (ev) => {
+      if (ev.target.closest(".spe-alias")) return;
       state.selectedItemId = tr.getAttribute("data-id");
       syncRowSelection(state.selectedItemId);
       loadAndRenderPurchaseDetail(state.selectedItemId);
@@ -2502,7 +2193,7 @@ function consumptionRowHtml(row) {
     row.inv_stock_item_id === state.selectedItemId ? " class='selected'" : ""
   }>
       ${td("", escapeHtml(row.code ?? "–"))}
-      ${td("grow", escapeHtml(row.name ?? "–"))}
+      ${nameTd(row)}
       ${td("", escapeHtml(getRowUOM(row)))}
       ${classTd(row)}
       ${td("num", formatIndianNumber(row.total_consumed_qty))}
@@ -2516,7 +2207,8 @@ function consumptionRowHtml(row) {
 
 function bindConsumptionRowClicks() {
   tableArea.querySelectorAll("tr[data-id]").forEach((tr) => {
-    tr.onclick = () => {
+    tr.onclick = (ev) => {
+      if (ev.target.closest(".spe-alias")) return;
       state.selectedItemId = tr.getAttribute("data-id");
       syncRowSelection(state.selectedItemId);
       loadAndRenderConsumptionMonthly(state.selectedItemId);
@@ -2584,7 +2276,7 @@ async function loadAndRenderConsumptionMonthly(invStockItemId) {
       error.message ||
       "Failed to load consumption history";
     showStatusToast(errMsg, "error", 4000);
-    modalContent.innerHTML = `<div class="error">${errMsg}</div>`;
+    modalContent.innerHTML = modalErrorHtml(errMsg, () => loadAndRenderConsumptionMonthly(invStockItemId));
     return;
   }
   if (!data || !data.length) {
@@ -2594,7 +2286,7 @@ async function loadAndRenderConsumptionMonthly(invStockItemId) {
   }
 
   let html = `${detailHeadHtml("Monthly Consumption", invStockItemId)}
-    ${canonicalConsumption ? '<p data-canonical-material-rates role="status"></p>' : ""}
+    <p data-canonical-material-rates role="status"></p>
     <div class="modal-table-wrap">
       <table class="erp-table">
         <thead><tr>
@@ -2615,10 +2307,15 @@ async function loadAndRenderConsumptionMonthly(invStockItemId) {
   });
 
   html += `</tbody></table></div>`;
+  // Narrow screens swap the table for EI-style cards (same rows, same values).
+  html += dlgCardsHtml(data.map((row) => ({
+    title: escapeHtml(row.month_label ?? formatDisplayMonth(row.month_start_date)),
+    measure: consumptionDisplay(row.total_consumed_qty, row.month_status),
+    measureLabel: "Total consumed",
+    meta: [["RM/PM issues", formatIndianNumber(row.rm_pm_issue_qty)], ["Consumables out", formatIndianNumber(row.consumable_out_qty)]],
+  })));
   modalContent.innerHTML = html;
-  if (canonicalConsumption) {
-    void renderCanonicalRates(modalContent.querySelector("[data-canonical-material-rates]"), "stock-purchase-explorer", invStockItemId, signal);
-  }
+  void renderCanonicalRates(modalContent.querySelector("[data-canonical-material-rates]"), "stock-purchase-explorer", invStockItemId, signal);
 }
 
 // ── RM Receiving Stock tab ─────────────────────────────────────────────────
@@ -2646,12 +2343,12 @@ async function loadRmReceivingStock({
   };
 
   const [dataRes, countRes] = await Promise.all([
-    listRpc("fn_rm_rms_stock_filtered", {
+    listRpc("fn_rm_rms_stock_alias", {
       ...baseParams,
       p_limit: limit,
       p_offset: offset,
     }, signal),
-    listRpc("fn_rm_rms_stock_filtered_count", baseParams, signal),
+    listRpc("fn_rm_rms_stock_alias_count", baseParams, signal),
   ]);
 
   if (dataRes.error) return { error: handleSupabaseError(dataRes.error) };
@@ -2667,15 +2364,16 @@ async function loadRmReceivingStock({
     count = Number(cd[0]) || 0;
   }
 
-  return { data: dataRes.data || [], count };
+  const rows = dataRes.data || [];
+  await attachAliases(rows, signal);
+  return { data: rows, count };
 }
 
 function rmReceivingRowHtml(row) {
   return `<tr>
       ${td("ctr", escapeHtml(formatDisplayDate(row.as_of_date)))}
-      ${td("name", escapeHtml(row.tally_item_name ?? "–"))}
       ${td("", escapeHtml(row.code ?? "–"))}
-      ${td("grow", escapeHtml(row.name ?? "–"))}
+      ${nameTd(row, true)}
       ${classTd(row)}
       ${td("num", formatIndianNumber(row.qty_value))}
       ${td("num", formatCurrencyINR(row.rate_value))}
@@ -2738,9 +2436,8 @@ function renderRmReceivingStockTable(rows, totalCount = 0, opts = {}) {
     );
     tableArea.innerHTML = `<table class="spe-table"><thead><tr>
     ${th("Date", "ctr")}
-    ${th("Tally Item Name", "name")}
     ${th("Code")}
-    ${th("Name", "grow")}
+    ${th("Material Name", "grow")}
     ${th("Classification")}
     ${th("Qty", "num")}
     ${th("Rate", "num")}
@@ -3035,7 +2732,7 @@ async function loadAndRenderPurchaseDetail(invStockItemId) {
     const errMsg =
       error.userMessage || error.message || "Failed to load purchase history";
     showStatusToast(errMsg, "error", 4000);
-    return (modalContent.innerHTML = `<div class="error">${errMsg}</div>`);
+    return (modalContent.innerHTML = modalErrorHtml(errMsg, () => loadAndRenderPurchaseDetail(invStockItemId)));
   }
   if (!data || !data.length)
     return (modalContent.innerHTML =
@@ -3055,14 +2752,21 @@ async function loadAndRenderPurchaseDetail(invStockItemId) {
   data.forEach((row) => {
     html += `<tr>
       <td class="col-ctr">${escapeHtml(formatDisplayDate(row.voucher_date))}</td>
-      <td class="col-text">${row.supplier_name ?? "–"}</td>
-      <td class="col-text">${row.godown_label ?? "–"}</td>
+      <td class="col-text">${escapeHtml(row.supplier_name ?? "–")}</td>
+      <td class="col-text">${escapeHtml(row.godown_label ?? "–")}</td>
       <td class="numeric">${formatIndianNumber(row.canonical_qty_value)}</td>
       <td class="numeric">${formatCurrencyINR(row.avg_rate_value)}</td>
       <td class="numeric">${formatCurrencyINR(row.billed_amount_value)}</td>
     </tr>`;
   });
   html += `</tbody></table></div>`;
+  html += dlgCardsHtml(data.map((row) => ({
+    title: escapeHtml(formatDisplayDate(row.voucher_date)),
+    measure: formatCurrencyINR(row.billed_amount_value),
+    measureLabel: "Billed amount",
+    sub: [row.supplier_name, row.godown_label].filter(Boolean).map(escapeHtml).join(" · "),
+    meta: [["Qty", formatIndianNumber(row.canonical_qty_value)], ["Rate", formatCurrencyINR(row.avg_rate_value)]],
+  })));
   modalContent.innerHTML = html;
 }
 

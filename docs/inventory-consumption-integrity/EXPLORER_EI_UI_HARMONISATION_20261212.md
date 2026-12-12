@@ -61,3 +61,18 @@ Presentation only; no loader, filter, MOS, stock or valuation logic changed.
 - The Name column no longer absorbs all spare width (capped at 22rem, minimum 14rem); spare width is shared across columns so figures sit next to the names on every tab.
 - Dialogs follow EI's product-style dialog (`.prd-dlg`): surface head with title and the item context (`code · name`), 12px radius, 36px bordered close control, 720px (history) and 460px (Stock Value) widths, full-page sheets with safe-area insets on phones. Stock Value rows become a divided list with a display-only share-of-total bar and a tinted total; amounts are as reported by the RPC.
 - Assets bumped to `?v=20261212-ei3`; `public/sw.js` remains untouched.
+
+## Final canonical client consolidation (same day)
+
+The Explorer now uses only the surviving server contracts listed in `TALLY_MASTER_ALIAS_SPE_SERVER_HANDOVER_20261212.md`: `inv_explorer_overview_alias`, `inv_explorer_stock_snapshot_alias`, `fn_purchase_summary_alias` (category-level classification only), `inv_explorer_consumption_alias` (list and monthly detail), `fn_rm_rms_stock_alias` + `fn_rm_rms_stock_alias_count` (also used for copy), `fn_stock_purchase_value_summary`, `inv_tally_master_alias_lookup`, plus the unchanged `fn_purchase_details_filtered`, `inv_operational_stock` and `inv_material_rates_canonical_preview`.
+
+Removed from the Explorer: the legacy-mode query branches, the `canonicalConsumption` conditional, client-side consumption aggregation, the direct-view Overview/Stock Snapshot list paths and all references to the ten retired RPCs. A failed request now shows an error with Retry; there is no alternative path. Shared helpers and the shared preview flag are untouched.
+
+- `public/shared/js/tally-alias.js` — reusable, module-gated alias helper (batched to 500 ids, session cache, in-flight de-duplication, cancellation, never fails a list).
+- Aliases appear as an accessible hover/focus/click disclosure beside the canonical name on desktop (no column, nothing rendered when there is none) and as a secondary line with a real "+N more / Show all" button on phones.
+- Receiving Stock has one "Material Name" column; the original Tally name and aliases are in its supporting information.
+- Stock Value follows the canonical order RM, PM, IND, UNCLASSIFIED, then Total; counts are labelled "valuation records"; nothing is aggregated client-side.
+- Detail dialogs: no sideways scroll at laptop widths; ≤640px the tables become EI cards. Phone result cards match EI (tinted panel, 8px gaps, 12px radius).
+- Fixed the phone scroll defect introduced with the flat-row card panel: `.spe-cards-list` had `overflow:hidden`, which let the flex column shrink it below its content and froze scrolling after the first cards.
+- Tests: `scripts/explorer-ei/stock-purchase-explorer-canonical.test.mjs` plus the updated presentation tests and `scripts/spe-search-browser.mjs`; the stub rejects retired endpoints.
+- Assets bumped to `?v=20261212-canon`. `public/sw.js` untouched.

@@ -33,8 +33,8 @@ ok("shared flags: canonical is the default, legacy is the rollback, explicit pre
 ok("Explorer reads canonical data by default and no longer depends on the explicit preview flag", () => {
   const s = read("public/shared/js/stock-purchase-explorer.js");
   assert.ok(!s.includes("canonicalInventoryPreview"));
-  for (const rpc of ["inv_explorer_overview_canonical_preview"]) assert.ok(s.includes(rpc));
-  assert.match(s, /fn_consumption_summary_filtered/); // legacy path retained as the rollback
+  for (const rpc of ["inv_explorer_overview_alias", "inv_explorer_consumption_alias"]) assert.ok(s.includes(rpc));
+  for (const rpc of ["inv_explorer_overview_canonical_preview", "fn_consumption_summary_filtered", "canonicalConsumption"]) assert.ok(!s.includes(rpc), `${rpc} is retired from the Explorer (no legacy rollback path)`);
   assert.match(s, /independent verification not available/); // provenance stays in the stock tooltip (repeated labels were removed in 8e715a80)
 });
 ok("MRP board: canonical rates by default; the allocation deep-link stays available outside the read-only preview", () => {
