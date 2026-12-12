@@ -647,21 +647,37 @@ function isFiltersDrawerOpen() {
   return !!(modal && modal.classList.contains("open"));
 }
 
-function hasActiveDrawerFilters() {
+// Number of filter fields currently narrowing the lens (the date range counts once). Display only.
+function activeDrawerFilterCount() {
+  const set = (v) => (v && v !== "all" ? 1 : 0);
   return (
-    (state.currentSourceKind && state.currentSourceKind !== "all") ||
-    (state.currentCategoryCode && state.currentCategoryCode !== "all") ||
-    (state.currentSubcategoryCode && state.currentSubcategoryCode !== "all") ||
-    (state.currentGroupCode && state.currentGroupCode !== "all") ||
-    (state.currentSubgroupCode && state.currentSubgroupCode !== "all") ||
-    !!state.currentFromDate ||
-    !!state.currentToDate
+    set(state.currentSourceKind) +
+    set(state.currentCategoryCode) +
+    set(state.currentSubcategoryCode) +
+    set(state.currentGroupCode) +
+    set(state.currentSubgroupCode) +
+    (state.currentFromDate || state.currentToDate ? 1 : 0)
   );
 }
 
 function updateFiltersBtnActive() {
   if (!filtersBtn) return;
-  filtersBtn.classList.toggle("is-active", hasActiveDrawerFilters());
+  const count = activeDrawerFilterCount();
+  filtersBtn.classList.toggle("is-active", count > 0);
+  let badge = filtersBtn.querySelector(".spe-filter-badge");
+  if (!badge) {
+    badge = document.createElement("span");
+    badge.className = "spe-filter-badge";
+    badge.setAttribute("aria-hidden", "true");
+    filtersBtn.appendChild(badge);
+  }
+  badge.hidden = count === 0;
+  badge.textContent = count ? String(count) : "";
+  const label = count ? `Filters, ${count} active` : "Filters";
+  filtersBtn.setAttribute("aria-label", label);
+  filtersBtn.setAttribute("title", label);
+  const reset = document.getElementById("mobileFiltersReset");
+  if (reset) reset.disabled = count === 0;
 }
 
 function reloadIfDrawerClosed() {
@@ -720,6 +736,8 @@ async function loadClassificationOptions(attempt = 1) {
     cacheSub = subRes.data || [];
     cacheGrp = grpRes.data || [];
     cacheSGrp = sgrpRes.data || [];
+    buildClassIndex();
+    relabelClassification();
 
     // populate category select
     if (categoryFilter) {
@@ -1069,14 +1087,25 @@ function openMobileFiltersModal() {
   mobileFiltersModal.classList.add("open");
   mobileFiltersModal.setAttribute("aria-hidden", "false");
   if (filtersBtn) filtersBtn.setAttribute("aria-expanded", "true");
+  // Phones show the drawer as a full-page sheet (EI): keep the page behind it still.
+  if (window.matchMedia("(max-width: 640px)").matches) document.body.classList.add("spe-sheet-open");
+  updateFiltersBtnActive();
+  // Keyboard users land on the first available control.
+  const first = mobileFiltersModal.querySelector("select:not(:disabled), input:not(:disabled)");
+  if (first) first.focus({ preventScroll: true });
 }
 
-function closeMobileFiltersModal() {
+// restoreFocus: an explicit close (Done, close, Escape, the Filters button) returns focus to the Filters button;
+// an outside click or Tab away must not steal focus from wherever the user went.
+function closeMobileFiltersModal({ restoreFocus = false } = {}) {
   if (!mobileFiltersModal) return;
+  const wasOpen = mobileFiltersModal.classList.contains("open");
   mobileFiltersModal.classList.remove("open");
   mobileFiltersModal.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("spe-sheet-open");
   if (filtersBtn) filtersBtn.setAttribute("aria-expanded", "false");
   updateFiltersBtnActive();
+  if (wasOpen && restoreFocus && filtersBtn) filtersBtn.focus({ preventScroll: true });
 }
 
 function resetDrawerFilters() {
@@ -1100,14 +1129,23 @@ function resetDrawerFilters() {
   resetPages();
   reloadActiveTab();
   showStatusToast("Filters reset", "info", 1200);
+  // Reset disables itself when nothing is left to clear: keep focus inside the drawer.
+  if (isFiltersDrawerOpen() && classificationSelect) classificationSelect.focus({ preventScroll: true });
 }
 
 if (filtersBtn) {
   filtersBtn.addEventListener("click", (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
-    if (isFiltersDrawerOpen()) closeMobileFiltersModal();
+    if (isFiltersDrawerOpen()) closeMobileFiltersModal({ restoreFocus: true });
     else openMobileFiltersModal();
+  });
+}
+
+for (const id of ["mobileFiltersClose", "mobileFiltersDone"]) {
+  document.getElementById(id)?.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    closeMobileFiltersModal({ restoreFocus: true });
   });
 }
 
@@ -1145,7 +1183,7 @@ document.addEventListener("keydown", (ev) => {
     mobileFiltersModal &&
     mobileFiltersModal.classList.contains("open")
   ) {
-    closeMobileFiltersModal();
+    closeMobileFiltersModal({ restoreFocus: true });
   }
 });
 
@@ -1899,15 +1937,87 @@ function setBusy(flag, msg) {
 }
 
 // JS SNIPPET 6: helper to format canonical classification for display
+// Display-only helpers (Executive Intelligence presentation). They never change a stored value, a filter code or a query.
+const SOURCE_KIND_LABELS = { rm: "RM", plm: "PM", pm: "PM", consumable: "Consumables", consumables: "Consumables", fuel: "Fuel" };
+let classIndex = null;
+function buildClassIndex() {
+  classIndex = {
+    cat: new Map((cacheCat || []).map((c) => [c.code, c])),
+    sub: new Map((cacheSub || []).map((s) => [`${s.category_id}|${s.code}`, s])),
+    grp: new Map((cacheGrp || []).map((g) => [`${g.subcategory_id}|${g.code}`, g])),
+    sgrp: new Map((cacheSGrp || []).map((g) => [`${g.group_id}|${g.code}`, g])),
+  };
+}
+// Resolve each classification level through its parent so a code reused under two parents never takes the wrong label.
+function classificationLevels(row) {
+  const out = [];
+  if (!row || !row.category_code) return out;
+  const cat = classIndex?.cat.get(row.category_code);
+  out.push(cat?.label || row.category_code);
+  if (!row.subcategory_code) return out;
+  const sub = cat ? classIndex.sub.get(`${cat.id}|${row.subcategory_code}`) : null;
+  out.push(sub?.label || row.subcategory_code);
+  if (!row.group_code) return out;
+  const grp = sub ? classIndex.grp.get(`${sub.id}|${row.group_code}`) : null;
+  out.push(grp?.label || row.group_code);
+  if (!row.subgroup_code) return out;
+  const sgrp = grp ? classIndex.sgrp.get(`${grp.id}|${row.subgroup_code}`) : null;
+  out.push(sgrp?.label || row.subgroup_code);
+  return out;
+}
+// Visible text: category and sub-category (as EI shows the category); the full path is the tooltip.
 function formatClassification(row) {
-  const parts = [];
-  if (row.category_code) parts.push(row.category_code);
-  if (row.subcategory_code) parts.push(row.subcategory_code);
-  if (row.group_code) parts.push(row.group_code);
-  if (row.subgroup_code) parts.push(row.subgroup_code);
-
-  if (parts.length) return parts.join(" · ");
-  return row.source_kind || "–";
+  const levels = classificationLevels(row);
+  if (levels.length) return levels.slice(0, 2).join(" · ");
+  return SOURCE_KIND_LABELS[row?.source_kind] || row?.source_kind || "–";
+}
+function classificationTitle(row) {
+  const levels = classificationLevels(row);
+  return levels.length > 2 ? levels.join(" › ") : "";
+}
+const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// EI date convention (07 Dec 2026). Anything that is not an ISO date is shown exactly as received.
+function formatDisplayDate(v) {
+  if (v == null || v === "") return "–";
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/.exec(String(v));
+  return m && +m[2] >= 1 && +m[2] <= 12 ? `${m[3]} ${MONTH_ABBR[+m[2] - 1]} ${m[1]}` : String(v);
+}
+function formatDisplayMonth(v) {
+  if (v == null || v === "") return "–";
+  const m = /^(\d{4})-(\d{2})(?:-\d{2})?(?:$|[T ])/.exec(String(v));
+  return m && +m[2] >= 1 && +m[2] <= 12 ? `${MONTH_ABBR[+m[2] - 1]} ${m[1]}` : String(v);
+}
+// Table cell/header builders: alignment is a class (EI convention), never inline style.
+const COL_CLASS = { num: "col-num", ctr: "col-ctr", name: "col-name", grow: "col-name col-grow" };
+function th(label, kind, title) {
+  // long figure headings keep a floor width so they wrap to two lines at most
+  const cls = [COL_CLASS[kind] || "", kind && label.length > 10 ? "col-hd" : ""].filter(Boolean).join(" ");
+  return `<th${cls ? ` class="${cls}"` : ""}${title ? ` title="${escapeHtml(title)}"` : ""}>${label}</th>`;
+}
+function td(kind, html, title) {
+  const cls = COL_CLASS[kind] || "";
+  return `<td${cls ? ` class="${cls}"` : ""}${title ? ` title="${escapeHtml(title)}"` : ""}>${html}</td>`;
+}
+function classTd(row) {
+  const title = classificationTitle(row);
+  return `<td data-cls="1"${title ? ` title="${escapeHtml(title)}"` : ""}>${escapeHtml(formatClassification(row))}</td>`;
+}
+// Labels can arrive after the first rows are drawn (taxonomy and rows load independently): relabel in place, no reload.
+function relabelClassification() {
+  const rows = LAST_ACTIVE_ROWS || [];
+  if (!rows.length) return;
+  tableArea?.querySelectorAll("tbody tr").forEach((tr, i) => {
+    const cell = tr.querySelector("td[data-cls]");
+    if (!cell || !rows[i]) return;
+    cell.textContent = formatClassification(rows[i]);
+    const title = classificationTitle(rows[i]);
+    if (title) cell.title = title;
+    else cell.removeAttribute("title");
+  });
+  speCardsList?.querySelectorAll(".spe-result-card:not(.spe-result-card--status)").forEach((card, i) => {
+    const el = card.querySelector(".spe-result-card-class");
+    if (el && rows[i]) el.textContent = formatClassification(rows[i]);
+  });
 }
 
 // Helper to obtain a UOM string from a row using common field names
@@ -1972,7 +2082,7 @@ function speResultCardHtml(index, spec) {
     <div class="spe-result-card-line-meta">${speCardMetaHtml(metaParts)}</div>
     ${subLine ? `<div class="spe-result-card-sub">${escapeHtml(subLine)}</div>` : ""}
     ${classLine ? `<div class="spe-result-card-class">${escapeHtml(classLine)}</div>` : ""}
-    ${metricsHtml}
+    ${metricsHtml ? `<div class="spe-result-card-metrics">${metricsHtml}</div>` : ""}
   </article>`;
 }
 
@@ -2051,14 +2161,18 @@ function purchaseCardHtml(row, index) {
       },
       {
         label: "Last:",
-        html: `${escapeHtml(row.last_purchase_date ?? "–")} · ${escapeHtml(String(tx))} txns`,
+        html: `${escapeHtml(formatDisplayDate(row.last_purchase_date))} · ${escapeHtml(String(tx))} txns`,
       },
     ],
   });
 }
 
 function consumptionDisplay(qty, status) {
-  return qty == null && status ? escapeHtml(status.replaceAll("_", " ")) : formatIndianNumber(qty);
+  if (qty == null && status) {
+    const text = String(status).replaceAll("_", " ").toLowerCase();
+    return escapeHtml(text.charAt(0).toUpperCase() + text.slice(1));
+  }
+  return formatIndianNumber(qty);
 }
 
 function consumptionCardHtml(row, index) {
@@ -2087,7 +2201,7 @@ function rmReceivingCardHtml(row, index) {
     selectable: false,
     actionable: false,
     name: row.name,
-    metaParts: [row.code ?? "–", row.as_of_date ?? "–"],
+    metaParts: [row.code ?? "–", formatDisplayDate(row.as_of_date)],
     subLine: row.tally_item_name || "",
     classLine: formatClassification(row),
     metrics: [
@@ -2171,18 +2285,18 @@ function overviewRowHtml(row) {
   return `<tr data-id="${row.inv_stock_item_id}"${
     row.inv_stock_item_id === state.selectedItemId ? " class='selected'" : ""
   }>
-      <td style="vertical-align:middle; text-align:center">${row.code}</td>
-      <td style="vertical-align:middle; text-align:left">${row.name}</td>
-      <td style="vertical-align:middle; text-align:center">${getRowUOM(row)}</td>
-      <td style="vertical-align:middle; text-align:center">${formatClassification(row)}</td>
-      <td style="vertical-align:middle; text-align:right">${speStockQuantityHtml(row.operationalStock, row.current_stock_qty)}</td>
-      <td style="vertical-align:middle; text-align:right">${speStockMosHtml(row.operationalStock, row.current_stock_qty)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.current_stock_rate)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.total_purchased_qty)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.avg_purchase_rate)}</td>
-      <td style="vertical-align:middle; text-align:right">${consumptionDisplay(row.total_consumed_qty, row.consumption_status)}</td>
-      <td style="vertical-align:middle; text-align:center">${row.months_with_usage ?? "–"}</td>
-      <td style="vertical-align:middle; text-align:center">${row.last_purchase_date ?? "–"}</td>
+      ${td("", escapeHtml(row.code ?? "–"))}
+      ${td("grow", escapeHtml(row.name ?? "–"))}
+      ${td("", escapeHtml(getRowUOM(row)))}
+      ${classTd(row)}
+      ${td("num", speStockQuantityHtml(row.operationalStock, row.current_stock_qty))}
+      ${td("num", speStockMosHtml(row.operationalStock, row.current_stock_qty))}
+      ${td("num", formatCurrencyINR(row.current_stock_rate))}
+      ${td("num", formatIndianNumber(row.total_purchased_qty))}
+      ${td("num", formatCurrencyINR(row.avg_purchase_rate))}
+      ${td("num", consumptionDisplay(row.total_consumed_qty, row.consumption_status))}
+      ${td("num", row.months_with_usage ?? "–")}
+      ${td("ctr", escapeHtml(formatDisplayDate(row.last_purchase_date)))}
     </tr>`;
 }
 
@@ -2199,19 +2313,19 @@ function renderOverviewTable(rows, totalCount = 0, opts = {}) {
   const append = !!opts.append;
   if (!append) {
     if (!rows || !rows.length) return renderNoData();
-    tableArea.innerHTML = `<table><thead><tr>
-    <th style="vertical-align:middle; text-align:center">Code</th>
-    <th style="vertical-align:middle; text-align:center">Name</th>
-    <th style="vertical-align:middle; text-align:center">UOM</th>
-    <th style="vertical-align:middle; text-align:center">Classification</th>
-    <th style="vertical-align:middle; text-align:center">Current Stock Qty</th>
-    <th style="vertical-align:middle; text-align:center" title="Months of Stock">MOS</th>
-    <th style="vertical-align:middle; text-align:center">Current Stock Rate</th>
-    <th style="vertical-align:middle; text-align:center">Total Purchased Qty</th>
-    <th style="vertical-align:middle; text-align:center">Avg Purchase Rate</th>
-    <th style="vertical-align:middle; text-align:center">Total Consumed Qty</th>
-    <th style="vertical-align:middle; text-align:center">Usage Months</th>
-    <th style="vertical-align:middle; text-align:center">Last Purchase Date</th>
+    tableArea.innerHTML = `<table class="spe-table"><thead><tr>
+    ${th("Code")}
+    ${th("Name", "grow")}
+    ${th("UOM")}
+    ${th("Classification")}
+    ${th("Current Stock Qty", "num")}
+    ${th("MOS", "num", "Months of Stock")}
+    ${th("Current Stock Rate", "num")}
+    ${th("Total Purchased Qty", "num")}
+    ${th("Avg Purchase Rate", "num")}
+    ${th("Total Consumed Qty", "num")}
+    ${th("Usage Months", "num")}
+    ${th("Last Purchase Date", "ctr")}
   </tr></thead><tbody>${rows.map(overviewRowHtml).join("")}</tbody></table>`;
     LAST_ACTIVE_ROWS = [...rows];
     syncSpeCards(rows, { append: false, startIndex: 0 });
@@ -2237,13 +2351,13 @@ function renderOverviewTable(rows, totalCount = 0, opts = {}) {
 
 function stockRowHtml(row) {
   return `<tr>
-      <td style="vertical-align:middle; text-align:center">${row.code}</td>
-      <td style="vertical-align:middle; text-align:left">${row.name}</td>
-      <td style="vertical-align:middle; text-align:center">${getRowUOM(row)}</td>
-      <td style="vertical-align:middle; text-align:center">${formatClassification(row)}</td>
-      <td style="vertical-align:middle; text-align:right">${speStockQuantityHtml(row.operationalStock, row.qty_value)}</td>
-      <td style="vertical-align:middle; text-align:right">${speStockMosHtml(row.operationalStock, row.qty_value)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.avg_rate_value)}</td>
+      ${td("", escapeHtml(row.code ?? "–"))}
+      ${td("grow", escapeHtml(row.name ?? "–"))}
+      ${td("", escapeHtml(getRowUOM(row)))}
+      ${classTd(row)}
+      ${td("num", speStockQuantityHtml(row.operationalStock, row.qty_value))}
+      ${td("num", speStockMosHtml(row.operationalStock, row.qty_value))}
+      ${td("num", formatCurrencyINR(row.avg_rate_value))}
     </tr>`;
 }
 
@@ -2251,14 +2365,14 @@ function renderStockTable(rows, totalCount = 0, opts = {}) {
   const append = !!opts.append;
   if (!append) {
     if (!rows || !rows.length) return renderNoData();
-    tableArea.innerHTML = `<table><thead><tr>
-    <th style="vertical-align:middle; text-align:center">Code</th>
-    <th style="vertical-align:middle; text-align:center">Name</th>
-    <th style="vertical-align:middle; text-align:center">UOM</th>
-    <th style="vertical-align:middle; text-align:center">Classification</th>
-    <th style="vertical-align:middle; text-align:center">Company-wide Stock</th>
-    <th style="vertical-align:middle; text-align:center" title="Months of Stock">MOS</th>
-    <th style="vertical-align:middle; text-align:center">Valuation Rate</th>
+    tableArea.innerHTML = `<table class="spe-table"><thead><tr>
+    ${th("Code")}
+    ${th("Name", "grow")}
+    ${th("UOM")}
+    ${th("Classification")}
+    ${th("Company-wide Stock", "num")}
+    ${th("MOS", "num", "Months of Stock")}
+    ${th("Valuation Rate", "num")}
   </tr></thead><tbody>${rows.map(stockRowHtml).join("")}</tbody></table>`;
     LAST_ACTIVE_ROWS = [...rows];
     syncSpeCards(rows, { append: false, startIndex: 0 });
@@ -2285,14 +2399,14 @@ function purchaseRowHtml(row) {
   return `<tr data-id="${row.inv_stock_item_id}"${
     row.inv_stock_item_id === state.selectedItemId ? " class='selected'" : ""
   }>
-      <td style="vertical-align:middle; text-align:center">${row.code}</td>
-      <td style="vertical-align:middle; text-align:left">${row.name}</td>
-      <td style="vertical-align:middle; text-align:center">${getRowUOM(row)}</td>
-      <td style="vertical-align:middle; text-align:center">${formatClassification(row)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.total_purchased_qty)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatCurrencyINR(row.avg_purchase_rate)}</td>
-      <td style="vertical-align:middle; text-align:center">${row.last_purchase_date ?? "–"}</td>
-      <td style="vertical-align:middle; text-align:center">${row.purchase_lines ?? "–"}</td>
+      ${td("", escapeHtml(row.code ?? "–"))}
+      ${td("grow", escapeHtml(row.name ?? "–"))}
+      ${td("", escapeHtml(getRowUOM(row)))}
+      ${classTd(row)}
+      ${td("num", formatIndianNumber(row.total_purchased_qty))}
+      ${td("num", formatCurrencyINR(row.avg_purchase_rate))}
+      ${td("ctr", escapeHtml(formatDisplayDate(row.last_purchase_date)))}
+      ${td("num", row.purchase_lines ?? "–")}
     </tr>`;
 }
 
@@ -2310,15 +2424,15 @@ function renderPurchaseSummaryTable(rows, totalCount = 0, opts = {}) {
   const append = !!opts.append;
   if (!append) {
     if (!rows || !rows.length) return renderNoData();
-    tableArea.innerHTML = `<table><thead><tr>
-    <th style="vertical-align:middle; text-align:center">Code</th>
-    <th style="vertical-align:middle; text-align:center">Name</th>
-    <th style="vertical-align:middle; text-align:center">UOM</th>
-    <th style="vertical-align:middle; text-align:center">Classification</th>
-    <th style="vertical-align:middle; text-align:center">Total Purchased Qty</th>
-    <th style="vertical-align:middle; text-align:center">Avg Purchase Rate</th>
-    <th style="vertical-align:middle; text-align:center">Last Purchase Date</th>
-    <th style="vertical-align:middle; text-align:center">Transactions</th>
+    tableArea.innerHTML = `<table class="spe-table"><thead><tr>
+    ${th("Code")}
+    ${th("Name", "grow")}
+    ${th("UOM")}
+    ${th("Classification")}
+    ${th("Total Purchased Qty", "num")}
+    ${th("Avg Purchase Rate", "num")}
+    ${th("Last Purchase Date", "ctr")}
+    ${th("Transactions", "num")}
   </tr></thead><tbody>${rows.map(purchaseRowHtml).join("")}</tbody></table>`;
     LAST_ACTIVE_ROWS = [...rows];
     syncSpeCards(rows, { append: false, startIndex: 0 });
@@ -2352,16 +2466,16 @@ function consumptionRowHtml(row) {
   return `<tr data-id="${row.inv_stock_item_id}"${
     row.inv_stock_item_id === state.selectedItemId ? " class='selected'" : ""
   }>
-      <td style="vertical-align:middle; text-align:center">${row.code}</td>
-      <td style="vertical-align:middle; text-align:left">${row.name}</td>
-      <td style="vertical-align:middle; text-align:center">${getRowUOM(row)}</td>
-      <td style="vertical-align:middle; text-align:center">${formatClassification(row)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.total_consumed_qty)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.rm_pm_issue_qty)}</td>
-      <td style="vertical-align:middle; text-align:right">${formatIndianNumber(row.consumable_out_qty)}</td>
-      <td style="vertical-align:middle; text-align:center">${row.months_with_usage ?? "–"}</td>
-      <td style="vertical-align:middle; text-align:center">${row.first_month ?? "–"}</td>
-      <td style="vertical-align:middle; text-align:center">${row.last_month ?? "–"}</td>
+      ${td("", escapeHtml(row.code ?? "–"))}
+      ${td("grow", escapeHtml(row.name ?? "–"))}
+      ${td("", escapeHtml(getRowUOM(row)))}
+      ${classTd(row)}
+      ${td("num", formatIndianNumber(row.total_consumed_qty))}
+      ${td("num", formatIndianNumber(row.rm_pm_issue_qty))}
+      ${td("num", formatIndianNumber(row.consumable_out_qty))}
+      ${td("num", row.months_with_usage ?? "–")}
+      ${td("ctr", escapeHtml(formatDisplayMonth(row.first_month)))}
+      ${td("ctr", escapeHtml(formatDisplayMonth(row.last_month)))}
     </tr>`;
 }
 
@@ -2379,17 +2493,17 @@ function renderConsumptionTable(rows, totalCount = 0, opts = {}) {
   const append = !!opts.append;
   if (!append) {
     if (!rows || !rows.length) return renderNoData();
-    tableArea.innerHTML = `<table><thead><tr>
-    <th style="vertical-align:middle; text-align:center">Code</th>
-    <th style="vertical-align:middle; text-align:center">Name</th>
-    <th style="vertical-align:middle; text-align:center">UOM</th>
-    <th style="vertical-align:middle; text-align:center">Classification</th>
-    <th style="vertical-align:middle; text-align:center">Total Consumed Qty</th>
-    <th style="vertical-align:middle; text-align:center">RM/PM Issues</th>
-    <th style="vertical-align:middle; text-align:center">Consumables Out</th>
-    <th style="vertical-align:middle; text-align:center">Usage Months</th>
-    <th style="vertical-align:middle; text-align:center">First Month</th>
-    <th style="vertical-align:middle; text-align:center">Last Month</th>
+    tableArea.innerHTML = `<table class="spe-table"><thead><tr>
+    ${th("Code")}
+    ${th("Name", "grow")}
+    ${th("UOM")}
+    ${th("Classification")}
+    ${th("Total Consumed Qty", "num")}
+    ${th("RM/PM Issues", "num")}
+    ${th("Consumables Out", "num")}
+    ${th("Usage Months", "num")}
+    ${th("First Month", "ctr")}
+    ${th("Last Month", "ctr")}
   </tr></thead><tbody>${rows.map(consumptionRowHtml).join("")}</tbody></table>`;
     LAST_ACTIVE_ROWS = [...rows];
     syncSpeCards(rows, { append: false, startIndex: 0 });
@@ -2449,7 +2563,7 @@ async function loadAndRenderConsumptionMonthly(invStockItemId) {
     <div class="modal-table-wrap">
       <table class="erp-table">
         <thead><tr>
-          <th class="col-date">Month</th>
+          <th class="col-ctr">Month</th>
           <th class="numeric">RM/PM Issues</th>
           <th class="numeric">Consumables Out</th>
           <th class="numeric">Total Consumed</th>
@@ -2458,7 +2572,7 @@ async function loadAndRenderConsumptionMonthly(invStockItemId) {
 
   data.forEach((row) => {
     html += `<tr>
-      <td class="col-date">${row.month_label ?? row.month_start_date ?? "–"}</td>
+      <td class="col-ctr">${escapeHtml(row.month_label ?? formatDisplayMonth(row.month_start_date))}</td>
       <td class="numeric">${formatIndianNumber(row.rm_pm_issue_qty)}</td>
       <td class="numeric">${formatIndianNumber(row.consumable_out_qty)}</td>
       <td class="numeric">${consumptionDisplay(row.total_consumed_qty, row.month_status)}</td>
@@ -2522,16 +2636,15 @@ async function loadRmReceivingStock({
 }
 
 function rmReceivingRowHtml(row) {
-  const classLabel = formatClassification(row);
   return `<tr>
-      <td style="vertical-align:middle;text-align:center;white-space:nowrap">${row.as_of_date ?? "–"}</td>
-      <td style="vertical-align:middle;text-align:left">${row.tally_item_name ?? "–"}</td>
-      <td style="vertical-align:middle;text-align:center">${row.code ?? "–"}</td>
-      <td style="vertical-align:middle;text-align:left">${row.name ?? "–"}</td>
-      <td style="vertical-align:middle;text-align:center">${classLabel}</td>
-      <td style="vertical-align:middle;text-align:right">${formatIndianNumber(row.qty_value)}</td>
-      <td style="vertical-align:middle;text-align:right">${formatCurrencyINR(row.rate_value)}</td>
-      <td style="vertical-align:middle;text-align:right">${formatCurrencyINR(row.stock_value)}</td>
+      ${td("ctr", escapeHtml(formatDisplayDate(row.as_of_date)))}
+      ${td("name", escapeHtml(row.tally_item_name ?? "–"))}
+      ${td("", escapeHtml(row.code ?? "–"))}
+      ${td("grow", escapeHtml(row.name ?? "–"))}
+      ${classTd(row)}
+      ${td("num", formatIndianNumber(row.qty_value))}
+      ${td("num", formatCurrencyINR(row.rate_value))}
+      ${td("num", formatCurrencyINR(row.stock_value))}
     </tr>`;
 }
 
@@ -2588,15 +2701,15 @@ function renderRmReceivingStockTable(rows, totalCount = 0, opts = {}) {
     updateTableContextMeta(
       "Stock Stage: Receiving · Godown: Warehouse No.2 (RMS)",
     );
-    tableArea.innerHTML = `<table><thead><tr>
-    <th style="vertical-align:middle;text-align:center">Date</th>
-    <th style="vertical-align:middle;text-align:left">Tally Item Name</th>
-    <th style="vertical-align:middle;text-align:center">Code</th>
-    <th style="vertical-align:middle;text-align:left">Name</th>
-    <th style="vertical-align:middle;text-align:center">Classification</th>
-    <th style="vertical-align:middle;text-align:right">Qty</th>
-    <th style="vertical-align:middle;text-align:right">Rate</th>
-    <th style="vertical-align:middle;text-align:right">Stock Value</th>
+    tableArea.innerHTML = `<table class="spe-table"><thead><tr>
+    ${th("Date", "ctr")}
+    ${th("Tally Item Name", "name")}
+    ${th("Code")}
+    ${th("Name", "grow")}
+    ${th("Classification")}
+    ${th("Qty", "num")}
+    ${th("Rate", "num")}
+    ${th("Stock Value", "num")}
   </tr></thead><tbody>${rows.map(rmReceivingRowHtml).join("")}</tbody></table>`;
     LAST_RM_RECEIVING_ROWS = [...rows];
     LAST_ACTIVE_ROWS = [...rows];
@@ -2896,7 +3009,7 @@ async function loadAndRenderPurchaseDetail(invStockItemId) {
     <div class="modal-table-wrap">
       <table class="erp-table">
         <thead><tr>
-          <th class="col-date">Date</th>
+          <th class="col-ctr">Date</th>
           <th class="col-text">Supplier</th>
           <th class="col-text">Godown</th>
           <th class="numeric">Qty</th>
@@ -2906,7 +3019,7 @@ async function loadAndRenderPurchaseDetail(invStockItemId) {
   <tbody>`;
   data.forEach((row) => {
     html += `<tr>
-      <td class="col-date">${row.voucher_date ?? "–"}</td>
+      <td class="col-ctr">${escapeHtml(formatDisplayDate(row.voucher_date))}</td>
       <td class="col-text">${row.supplier_name ?? "–"}</td>
       <td class="col-text">${row.godown_label ?? "–"}</td>
       <td class="numeric">${formatIndianNumber(row.canonical_qty_value)}</td>

@@ -1,0 +1,34 @@
+name: Explorer presentation regression
+on:
+  pull_request:
+    paths:
+      - 'public/shared/stock-purchase-explorer.html'
+      - 'public/shared/js/stock-purchase-explorer.js'
+      - 'public/shared/css/sasv-stock-purchase-explorer.css'
+      - 'scripts/explorer-ei/**'
+      - '.github/workflows/explorer-ei-presentation.yml'
+permissions:
+  contents: read
+jobs:
+  presentation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Isolated Chromium
+        run: |
+          echo "NODE_PATH=$RUNNER_TEMP/eideps/node_modules" >> "$GITHUB_ENV"
+          npm install --prefix "$RUNNER_TEMP/eideps" --no-save --no-audit --no-fund --ignore-scripts playwright@1.62.1
+          "$RUNNER_TEMP/eideps/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Explorer presentation regression (synthetic, no live writes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test --test-reporter=tap scripts/explorer-ei/*.test.mjs | tee "$RUNNER_TEMP/explorer-ei.log"
+          grep -Eq '^# pass [1-9][0-9]+' "$RUNNER_TEMP/explorer-ei.log"
+          if grep -Eq '^# (fail|skipped|cancelled) [1-9]' "$RUNNER_TEMP/explorer-ei.log"; then exit 1; fi

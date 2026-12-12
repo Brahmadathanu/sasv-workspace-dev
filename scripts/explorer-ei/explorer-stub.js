@@ -1,0 +1,37 @@
+// SYNTHETIC in-page replacement for js/supabaseClient.js, served only by explorer-harness.mjs. Invented items and figures; no network.
+const D = (window.__spe = { calls: [], fail: {} });
+const CAT=[{id:1,code:"RM",label:"Raw Material",sort_order:1},{id:2,code:"PM",label:"Packing Material",sort_order:2},{id:3,code:"IND",label:"Indirect Materials & Utilities",sort_order:3}];
+const SUB=[{id:11,category_id:1,code:"RM_HERB",label:"Herbs"},{id:12,category_id:1,code:"RM_OIL",label:"Oils & Fats"},{id:21,category_id:2,code:"PM_BOTTLE",label:"Bottles & Closures"},{id:31,category_id:3,code:"IND_FUEL",label:"Fuel"}];
+const GRP=[{id:111,subcategory_id:11,code:"RM_HERB_ROOT",label:"Roots"},{id:112,subcategory_id:11,code:"RM_HERB_LEAF",label:"Leaves"},{id:121,subcategory_id:12,code:"RM_OIL_BASE",label:"Base oils"},{id:211,subcategory_id:21,code:"PM_BOTTLE_PET",label:"PET bottles"},{id:311,subcategory_id:31,code:"IND_FUEL_FW",label:"Firewood"}];
+const SGR=[{id:1111,group_id:111,code:"RM_HERB_ROOT_DRY",label:"Dry roots"},{id:1121,group_id:112,code:"RM_HERB_LEAF_FRESH",label:"Fresh leaves"},{id:1211,group_id:121,code:"RM_OIL_BASE_SESAME",label:"Sesame"},{id:2111,group_id:211,code:"PM_BOTTLE_PET_100",label:"PET 100 ml"},{id:3111,group_id:311,code:"IND_FUEL_FW_STD",label:"Standard"}];
+const NAMES=["Ashwagandha Root Dry","Brahmi Leaf Fresh","Sesame Oil Refined","PET Bottle 100 ml Amber","Firewood Standard","Triphala Powder Fine Grade","Kumkumadi Base Mixture","Amalaki Fruit Dried Whole","Gulgulu Resin Purified","Dashamoola Coarse Powder","Coconut Oil Virgin","Shankhapushpi Whole Plant","Cap 24 mm White PP","Neem Leaf Dried","Guduchi Stem Cut"];
+const ROWS=Array.from({length:60},(_,i)=>{const k=i%5; const sub=[SUB[0],SUB[0],SUB[1],SUB[2],SUB[3]][k]; const grp=GRP.find(g=>g.subcategory_id===sub.id); const sg=SGR.find(g=>g.group_id===grp.id);
+ return {inv_stock_item_id:1000+i, code:(["RM","RM","RM","PM","IND"][k])+"-"+String(100+i), name:NAMES[i%NAMES.length]+(i>=NAMES.length?" "+(Math.floor(i/NAMES.length)+1):""), source_kind:["rm","rm","rm","plm","fuel"][k], category_code:["RM","RM","RM","PM","IND"][k], subcategory_code:sub.code, group_code:grp.code, subgroup_code:sg.code, uom:["kg","kg","L","Nos","kg"][k],
+ current_stock_qty: i%11===0?-12.5:(i%7===0?0:Math.round((i*137.317)%9000*1000)/1000), current_stock_rate:(i*13.7)%900+12.25, total_purchased_qty:(i*977.3)%250000+100, avg_purchase_rate:(i*11.1)%800+9.5, total_consumed_qty:i%9===0?null:(i*311.9)%90000, consumption_status:i%9===0?"UNAVAILABLE":"AVAILABLE", months_with_usage:(i%12)+1, last_purchase_date:"2026-1"+(i%3)+"-"+String(10+(i%18)), qty_value:(i*137.317)%9000, avg_rate_value:(i*13.7)%900+12.25,
+ purchase_lines:(i%20)+1, rm_pm_issue_qty:(i*211.3)%60000, consumable_out_qty:(i%5)*10.5, first_month:"2025-0"+(1+i%9)+"-01", last_month:"2026-1"+(i%3)+"-01", total_count:60, tally_item_name:"Tally "+NAMES[i%NAMES.length], as_of_date:"2026-12-1"+(i%9), rate_value:(i*13.7)%900+12.25, stock_value:((i*137.317)%9000)*((i*13.7)%900+12.25)};});
+const opStock=(ids)=>({enabled:true,scope:"COMPANY",rows:ids.map(id=>{const r=ROWS[id-1000]; if(!r) return null; const i=id-1000; const st=i%11===0?"NEGATIVE_BOOK_STOCK":i%7===0?"VERIFIED_ZERO_STOCK":i%3===0?"UNVERIFIED":"VERIFIED_BOOK_STOCK"; const q=i%11===0?-12.5:i%7===0?0:Math.round((i*137.317)%9000*1000)/1000; return {stock_item_id:id,stock_qty:st==="UNVERIFIED"?null:q,stock_status:st,mos_months:i%7===0?0:(i%4===0?null:Math.round(((i*1.37)%14)*10)/10),mos_status:i%4===0&&i%7!==0?"UNAVAILABLE":"AVAILABLE"};}).filter(Boolean)});
+const filt=(a)=>{let r=ROWS; const q=(a.p_search||"").toLowerCase(); if(q) r=r.filter(x=>x.name.toLowerCase().includes(q)||x.code.toLowerCase().includes(q)); if(a.p_source_kind&&a.p_source_kind!=="all") r=r.filter(x=>x.source_kind===a.p_source_kind); if(a.p_category_code&&a.p_category_code!=="all") r=r.filter(x=>x.category_code===a.p_category_code); return r;};
+const page=(r,a)=>r.slice(a.p_offset||0,(a.p_offset||0)+(a.p_limit||30)).map(x=>({...x,total_count:r.length}));
+const rpcs={
+ inv_material_rates_canonical_preview:()=>({data:{uom:"kg",anchor_month:"2026-11",avg_3m:120.5,status_3m:"AVAILABLE",avg_6m:null,status_6m:"UNAVAILABLE",avg_12m:98,status_12m:"AVAILABLE"},error:null}),
+ fn_purchase_details_filtered:()=>({data:Array.from({length:4},(_,i)=>({voucher_date:"2026-11-0"+(i+2),supplier_name:"Supplier "+(i+1),godown_label:"Warehouse No."+(i%2+1),canonical_qty_value:100*(i+1),avg_rate_value:55.5+i,billed_amount_value:(100*(i+1))*(55.5+i)})),error:null}),
+ inv_operational_stock:(a)=>({data:opStock(a.p_item_ids),error:null}),
+ inv_explorer_overview_canonical_preview:(a)=>({data:page(filt(a),a),error:null}),
+ inv_explorer_consumption_canonical_preview:(a)=>a.p_item?{data:Array.from({length:3},(_,i)=>({month_label:"Nov 202"+(5+i),month_start_date:"202"+(5+i)+"-11-01",rm_pm_issue_qty:300+i,consumable_out_qty:10+i,total_consumed_qty:310+2*i,month_status:"AVAILABLE"})),error:null}:{data:page(filt(a),a),error:null},
+ fn_purchase_summary_filtered:(a)=>({data:page(filt(a),a),error:null}),
+ fn_rm_rms_stock_filtered:(a)=>({data:page(filt(a),a),error:null}),
+ fn_rm_rms_stock_filtered_count:(a)=>({data:filt(a).length,error:null}),
+ fn_stock_purchase_value_summary:()=>({data:[{row_type:"split",section_key:"rm_ready_to_use",section_label:"RM Ready to Use",stock_value:31248056.95,item_count:828},{row_type:"split",section_key:"plm",section_label:"Packing Material",stock_value:8051832.75,item_count:877},{row_type:"split",section_key:"consumable",section_label:"Consumables",stock_value:1052734.64,item_count:68},{row_type:"total",stock_value:40352624.34}],error:null}),
+};
+const tables={
+ inv_class_category:()=>CAT, inv_class_subcategory:()=>SUB, inv_class_group:()=>GRP, inv_class_subgroup:()=>SGR,
+ v_stock_current_by_item:(steps)=>{let r=ROWS; let from=0,to=29; for(const s of steps){ if(s[0]==="eq"&&s[1]==="source_kind") r=r.filter(x=>x.source_kind===s[2]); if(s[0]==="or"){const m=/ilike\\.%(.*?)%/.exec(s[1]); if(m) r=r.filter(x=>x.name.toLowerCase().includes(m[1].toLowerCase())||x.code.toLowerCase().includes(m[1].toLowerCase()));} if(s[0]==="range"){from=s[1];to=s[2];} } return r.slice(from,to+1);},
+ inv_stock_item:()=>ROWS.map(r=>({id:r.inv_stock_item_id,uom:{code:r.uom}})),
+ v_item_supply_overview:()=>ROWS,
+};
+function respond(kind,name,args,steps){ D.calls.push({kind,name,args,steps}); if(D.fail[name]) return Promise.resolve({data:null,error:{message:D.fail[name]}}); if(D.delay) return new Promise(r=>setTimeout(()=>r(go()),D.delay)); return Promise.resolve(go()); function go(){ if(kind==="rpc"){const h=rpcs[name]; return h?h(args||{}):{data:null,error:null};} const h=tables[name]; return {data:h?h(steps):[],error:null}; } }
+function chain(t){const steps=[]; const p=new Proxy(function(){},{get(_,prop){ if(prop==="then") return (a,b)=>respond("from",t,null,steps).then(a,b); if(prop==="catch"||prop==="finally") return ()=>p; return (...a)=>{steps.push([prop,...a]); return p;};}}); return p;}
+export const supabase={ auth:{getSession:async()=>({data:{session:{user:{id:"u"}}},error:null}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}, from:(t)=>chain(t), rpc:(n,a)=>{const steps=[]; const pr=respond("rpc",n,a,steps); const w={then:(a,b)=>pr.then(a,b),catch:(a)=>pr.catch(a),abortSignal:()=>w}; return w;}, schema:()=>supabase };
+export const labSupabase=supabase, hrSupabase=supabase;
+export async function inventoryPreviewReady(){return true;}
+export const handleSupabaseError=(e)=>e?.message||String(e);

@@ -1822,7 +1822,7 @@
       }
     </style>
     <!-- SPE-1 specialization after inline legacy styles so token rules win cascade -->
-    <link rel="stylesheet" href="./css/sasv-stock-purchase-explorer.css?v=20261211-stock" />
+    <link rel="stylesheet" href="./css/sasv-stock-purchase-explorer.css?v=20261212-ei" />
   </head>
   <body class="sasv-stock-purchase-explorer" data-theme="system">
     <div class="page spe-page">
@@ -1887,7 +1887,10 @@
           <div class="primary-item search">
             <label>
               <span class="label-text">Search</span>
-              <div class="input-with-icon">
+            <div class="input-with-icon">
+                <span class="spe-search-icon" aria-hidden="true"
+                  ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16.65" y2="16.65"></line></svg
+                ></span>
                 <input
                   id="search"
                   type="text"
@@ -1938,14 +1941,18 @@
             <h3 id="mobileFiltersTitle">Filters</h3>
             <button
               type="button"
-              id="mobileFiltersReset"
-              class="btn btn-secondary"
+              id="mobileFiltersClose"
+              class="spe-drawer-close"
+              aria-label="Close filters"
+              title="Close filters"
             >
-              Reset
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
           </div>
           <div class="popover-body" id="mobileFiltersContent">
-            <div class="filters-grid spe-filter-drawer-grid">
+            <fieldset class="spe-filter-group">
+              <legend>Source and period</legend>
+              <div class="filters-grid spe-filter-drawer-grid">
               <label class="filter-field source">
                 <span class="label-text">Source Kind (Tally)</span>
                 <select id="classification">
@@ -1964,6 +1971,11 @@
                   placeholder="Pick a date range"
                 />
               </label>
+              </div>
+            </fieldset>
+            <fieldset class="spe-filter-group">
+              <legend>Classification</legend>
+              <div class="filters-grid spe-filter-drawer-grid">
               <label class="filter-field">
                 <span class="label-text">Category</span>
                 <select id="categoryFilter">
@@ -1988,7 +2000,24 @@
                   <option value="all">(All)</option>
                 </select>
               </label>
-            </div>
+              </div>
+            </fieldset>
+          </div>
+          <div class="popover-footer">
+            <button
+              type="button"
+              id="mobileFiltersReset"
+              class="btn btn-secondary"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              id="mobileFiltersDone"
+              class="btn btn-primary"
+            >
+              Done
+            </button>
           </div>
         </div>
       </section>
@@ -2141,6 +2170,6 @@
     <script src="../vendor/flatpickr.min.js"></script>
     <script src="../vendor/plugins/confirmDate/confirmDate.js"></script>
     <script src="../vendor/tom-select/tom-select.complete.min.js"></script>
-    <script type="module" src="js/stock-purchase-explorer.js?v=20261212-mos"></script>
+    <script type="module" src="js/stock-purchase-explorer.js?v=20261212-ei"></script>
   </body>
 </html>

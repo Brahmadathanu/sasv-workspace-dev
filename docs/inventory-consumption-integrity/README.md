@@ -20,3 +20,5 @@
 | 17 | [Approval B residual execution receipt](17_APPROVAL_B_RESIDUAL_EXECUTION_RECEIPT.md) | Live reconciliation controls and remaining acceptance |
 
 **Current status (2026-12-07):** Approval A deployed and pilot accepted. Approval B historical recovery is complete and operational closure is in progress. Approval C is on hold. Earlier preparation documents describe their original checkpoint. Use the workflow tracker for current status; do not reapply registered migrations.
+
+**Post-acceptance client change (2026-12-12):** [Stock & Purchase Explorer — Executive Intelligence UI/UX harmonisation](EXPLORER_EI_UI_HARMONISATION_20261212.md). Presentation only; no milestone, data or calculation is affected.

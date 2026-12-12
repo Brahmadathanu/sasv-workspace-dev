@@ -1368,3 +1368,631 @@ body.sasv-stock-purchase-explorer #copyRmReceivingRowsBtn {
   color: var(--danger, #a51a25);
   font-weight: 600;
 }
+
+/* ═════════════════════════════════════════════════════════════════════════
+   UI-MOD-SPE-2 — Executive Intelligence harmonisation
+   Presentation only. Reference: css rules of executive-mis-dashboard.html
+   (typography ladder, register tables, .sx-seg tab strip, bounded filter
+   popover / phone sheet, .ei-rec dialogs). Tokens only; no query, filter,
+   stock, MOS or valuation behaviour is touched here.
+   ═════════════════════════════════════════════════════════════════════════ */
+body.sasv-stock-purchase-explorer {
+  /* the EI typography ladder, one scale for the whole page */
+  --ei-fs-2xs: var(--sasv-text-xs, 0.75rem);
+  --ei-fs-xs: var(--sasv-text-xs, 0.75rem);
+  --ei-fs-sm: var(--sasv-text-sm, 0.8125rem);
+  --ei-fs-md: var(--sasv-text-md, 0.875rem);
+  --ei-fs-lg: var(--sasv-text-lg, 1rem);
+  --ei-fs-frac: 0.8em;
+  --ei-fs-input-phone: 16px;
+  --spe-row-even: color-mix(in srgb, var(--sasv-action-primary) 7%, var(--sasv-surface));
+  --spe-row-hover: color-mix(in srgb, var(--sasv-action-primary) 13%, var(--sasv-surface));
+  --spe-row-selected: color-mix(in srgb, var(--sasv-action-primary) 20%, var(--sasv-surface));
+  font-size: var(--ei-fs-md);
+  line-height: 1.45;
+}
+
+/* ── page rhythm (EI: 20px desktop gutter, 8px phone) ────────────────────── */
+body.sasv-stock-purchase-explorer .page,
+body.sasv-stock-purchase-explorer .spe-page.page {
+  padding: 20px 20px 16px;
+  height: 100vh;
+  max-height: 100vh;
+}
+@supports (height: 100dvh) {
+  body.sasv-stock-purchase-explorer .page,
+  body.sasv-stock-purchase-explorer .spe-page.page {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+}
+@media (max-width: 1080px) {
+  body.sasv-stock-purchase-explorer .page,
+  body.sasv-stock-purchase-explorer .spe-page.page { padding: 14px 14px 12px; }
+}
+@media (max-width: 640px) {
+  body.sasv-stock-purchase-explorer .page,
+  body.sasv-stock-purchase-explorer .spe-page.page { padding: 8px; }
+}
+body.sasv-stock-purchase-explorer .page-header .hint,
+body.sasv-stock-purchase-explorer .spe-page-desc {
+  font-size: var(--ei-fs-sm);
+  font-weight: var(--sasv-fw-regular, 400);
+}
+
+/* header controls: one control height, neutral chrome */
+body.sasv-stock-purchase-explorer .stock-value-chip {
+  box-sizing: border-box;
+  height: var(--sasv-control-md, 36px);
+  border-color: var(--sasv-action-primary-soft-border, var(--sasv-border));
+  background: var(--sasv-action-primary-soft, var(--sasv-surface-soft));
+}
+body.sasv-stock-purchase-explorer .stock-value-chip:hover { background: var(--sasv-selection-soft); }
+body.sasv-stock-purchase-explorer .stock-value-chip:focus-visible {
+  outline: 2px solid var(--sasv-focus-ring);
+  outline-offset: 2px;
+}
+body.sasv-stock-purchase-explorer .stock-value-label {
+  font-size: var(--ei-fs-2xs);
+  font-weight: var(--sasv-fw-semibold, 600);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+body.sasv-stock-purchase-explorer .stock-value-amount {
+  font-size: var(--ei-fs-sm);
+  font-weight: var(--sasv-fw-semibold, 600);
+}
+body.sasv-stock-purchase-explorer .stock-value-amount .sp-decimal { font-size: var(--ei-fs-frac); }
+
+/* ── search + filter button (EI .ei-ctl / .ei-searchbox) ─────────────────── */
+body.sasv-stock-purchase-explorer .filters-primary { align-items: center; }
+body.sasv-stock-purchase-explorer #filtersBtn.filters-open-btn,
+body.sasv-stock-purchase-explorer #filtersBtn {
+  position: relative;
+  box-sizing: border-box;
+  height: 36px;
+  border-color: var(--sasv-border);
+  border-radius: var(--sasv-radius-md, 8px);
+  background: var(--sasv-surface);
+  color: var(--sasv-text-secondary);
+}
+body.sasv-stock-purchase-explorer #filtersBtn:hover,
+body.sasv-stock-purchase-explorer #filtersBtn:focus-visible,
+body.sasv-stock-purchase-explorer #filtersBtn.is-active,
+body.sasv-stock-purchase-explorer #filtersBtn[aria-expanded="true"] {
+  background: var(--sasv-action-primary-soft, var(--sasv-selection-soft));
+  border-color: var(--sasv-action-primary-soft-border, var(--sasv-border));
+  color: var(--sasv-action-primary-active);
+}
+body.sasv-stock-purchase-explorer .spe-filter-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  padding: 0 4px;
+  border-radius: var(--sasv-radius-pill, 999px);
+  background: var(--sasv-action-primary);
+  color: var(--sasv-text-on-primary, #fff);
+  font-size: var(--ei-fs-2xs);
+  font-weight: var(--sasv-fw-semibold, 600);
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
+}
+body.sasv-stock-purchase-explorer .spe-filter-badge[hidden] { display: none; }
+body.sasv-stock-purchase-explorer .filters-primary .input-with-icon { position: relative; }
+body.sasv-stock-purchase-explorer .spe-search-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  color: var(--sasv-text-muted);
+  pointer-events: none;
+}
+body.sasv-stock-purchase-explorer .spe-search-icon svg,
+body.sasv-stock-purchase-explorer #searchClear svg {
+  position: static;
+  transform: none;
+  width: 16px;
+  height: 16px;
+  color: inherit;
+  fill: none;
+}
+body.sasv-stock-purchase-explorer .filters-primary input[type="text"],
+body.sasv-stock-purchase-explorer #search {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 32px 0 32px;
+  border-radius: var(--sasv-radius-md, 8px);
+  font-size: var(--ei-fs-sm);
+}
+body.sasv-stock-purchase-explorer .filters-primary .input-with-icon input[type="text"] { padding-left: 32px; }
+body.sasv-stock-purchase-explorer #search:focus {
+  outline: none !important;
+  border-color: var(--sasv-action-primary);
+  background: var(--sasv-surface);
+  box-shadow: 0 0 0 3px var(--sasv-focus-ring) !important;
+}
+body.sasv-stock-purchase-explorer .input-clear-btn,
+body.sasv-stock-purchase-explorer #searchClear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--sasv-radius-sm, 6px);
+  background: transparent;
+  color: var(--sasv-text-muted);
+  cursor: pointer;
+}
+body.sasv-stock-purchase-explorer #searchClear:hover { background: var(--sasv-selection-soft); color: var(--sasv-text); }
+body.sasv-stock-purchase-explorer #searchClear:focus-visible { outline: 2px solid var(--sasv-focus-ring); outline-offset: 1px; }
+
+/* ── tab navigation (EI .sx-seg / .sx-tab) ───────────────────────────────── */
+body.sasv-stock-purchase-explorer .tab-buttons {
+  gap: 4px;
+  padding: 5px 8px;
+  background: color-mix(in srgb, var(--sasv-action-primary) 14%, var(--sasv-surface));
+  border: 1px solid color-mix(in srgb, var(--sasv-action-primary) 32%, var(--sasv-surface));
+  border-radius: var(--sasv-radius-md, 8px);
+  scrollbar-width: none;
+}
+body.sasv-stock-purchase-explorer .tab-buttons::-webkit-scrollbar { display: none; }
+body.sasv-stock-purchase-explorer .tab-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--sasv-radius-sm, 6px);
+  color: var(--sasv-text-secondary);
+  font-size: var(--ei-fs-sm);
+  font-weight: var(--sasv-fw-medium, 500);
+}
+body.sasv-stock-purchase-explorer .tab-btn:hover:not(.active):not([aria-selected="true"]) {
+  background: color-mix(in srgb, var(--sasv-action-primary) 14%, transparent);
+  border: 0;
+  color: var(--sasv-text);
+}
+body.sasv-stock-purchase-explorer .tab-btn.active,
+body.sasv-stock-purchase-explorer .tab-btn[aria-selected="true"] {
+  border: 0;
+  background: var(--sasv-surface);
+  color: var(--sasv-text);
+  font-weight: var(--sasv-fw-semibold, 600);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--sasv-text-muted) 28%, var(--sasv-surface)),
+    0 1px 3px color-mix(in srgb, var(--sasv-text) 12%, transparent) !important;
+}
+body.sasv-stock-purchase-explorer .tab-btn:focus-visible {
+  outline: 2px solid var(--sasv-action-primary);
+  outline-offset: 1px;
+}
+body.sasv-stock-purchase-explorer #tabSelect.tab-select,
+body.sasv-stock-purchase-explorer .tab-select {
+  min-height: 40px;
+  border: 1px solid color-mix(in srgb, var(--sasv-action-primary) 32%, var(--sasv-surface));
+  border-radius: var(--sasv-radius-md, 8px);
+  background: color-mix(in srgb, var(--sasv-action-primary) 14%, var(--sasv-surface));
+  font-size: var(--ei-fs-input-phone);
+  font-weight: var(--sasv-fw-semibold, 600);
+}
+body.sasv-stock-purchase-explorer .tab-select:focus-visible {
+  outline: 2px solid var(--sasv-focus-ring);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  /* EI collapses its tab strip to one selector at 640px */
+  body.sasv-stock-purchase-explorer .tab-bar { display: block; width: 100%; }
+  body.sasv-stock-purchase-explorer .tab-buttons { display: none; }
+  body.sasv-stock-purchase-explorer .tab-select-wrap { display: block; position: relative; width: 100%; }
+  body.sasv-stock-purchase-explorer #tabSelect.tab-select,
+  body.sasv-stock-purchase-explorer .tab-select { display: block; width: 100%; margin: 0; }
+}
+
+/* ── register tables (EI: uppercase soft head, zebra, hover, tabular figures) ─ */
+body.sasv-stock-purchase-explorer #tableArea:has(table) {
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-md, 8px);
+  background: var(--sasv-surface);
+}
+body.sasv-stock-purchase-explorer #tableArea table {
+  min-width: 0;
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+body.sasv-stock-purchase-explorer #tableArea thead th {
+  padding: 8px;
+  font-size: var(--ei-fs-xs);
+  font-weight: var(--sasv-fw-semibold, 600);
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  text-transform: uppercase;
+  text-align: left;
+  vertical-align: bottom;
+  white-space: normal;
+  color: var(--sasv-text-muted);
+  background: var(--sasv-surface-soft);
+  border-bottom: 1px solid var(--sasv-border);
+}
+body.sasv-stock-purchase-explorer #tableArea tbody td {
+  padding: 9px 8px;
+  font-size: var(--ei-fs-sm);
+  line-height: 1.25;
+  text-align: left;
+  white-space: nowrap;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--sasv-divider);
+  background: var(--sasv-surface);
+}
+/* alignment convention: text left, figures right, dates centre; a header always follows its column */
+body.sasv-stock-purchase-explorer #tableArea :is(th, td).col-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+body.sasv-stock-purchase-explorer #tableArea :is(th, td).col-ctr { text-align: center; }
+/* the item-name column absorbs the slack; every other column keeps its content width */
+body.sasv-stock-purchase-explorer #tableArea td.col-grow { white-space: normal; min-width: 12rem; }
+body.sasv-stock-purchase-explorer #tableArea th.col-grow { width: 100%; }
+body.sasv-stock-purchase-explorer #tableArea th.col-hd:not(.col-grow) { min-width: 5.75rem; }
+body.sasv-stock-purchase-explorer #tableArea tbody tr:nth-child(even) td { background: var(--spe-row-even); }
+body.sasv-stock-purchase-explorer #tableArea tbody tr:hover td { background: var(--spe-row-hover); }
+body.sasv-stock-purchase-explorer #tableArea tbody tr.selected td { background: var(--spe-row-selected); }
+body.sasv-stock-purchase-explorer #tableArea tbody tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--sasv-action-primary); }
+body.sasv-stock-purchase-explorer #tableArea tbody tr { background: transparent; box-shadow: none; }
+body.sasv-stock-purchase-explorer #tableArea tbody tr[data-id] { cursor: pointer; }
+body.sasv-stock-purchase-explorer #tableArea tbody tr[data-id]:focus-visible td { outline: 2px solid var(--sasv-focus-ring); outline-offset: -2px; }
+body.sasv-stock-purchase-explorer #tableArea .sp-decimal,
+body.sasv-stock-purchase-explorer .modal-box .sp-decimal,
+body.sasv-stock-purchase-explorer .spe-result-card .sp-decimal,
+body.sasv-stock-purchase-explorer .stock-value-modal .sp-decimal {
+  margin-left: 0;
+  font-size: var(--ei-fs-frac);
+  font-weight: inherit;
+  color: inherit !important;
+}
+body.sasv-stock-purchase-explorer [data-stock-status="negative"] {
+  color: var(--sasv-danger, #a51a25);
+  font-weight: var(--sasv-fw-semibold, 600);
+}
+@media (max-width: 640px) {
+  body.sasv-stock-purchase-explorer #tableArea thead th { background: var(--sasv-surface-soft); }
+  body.sasv-stock-purchase-explorer #tableArea th,
+  body.sasv-stock-purchase-explorer #tableArea td { padding: 8px; font-size: var(--ei-fs-sm); }
+}
+
+/* ── loading, empty, error (EI table-loading card, muted/danger notices) ─── */
+body.sasv-stock-purchase-explorer .table-card-overlay {
+  background: color-mix(in srgb, var(--sasv-surface-soft) 72%, transparent);
+  backdrop-filter: blur(1px);
+  border-radius: var(--sasv-radius-md, 8px);
+}
+body.sasv-stock-purchase-explorer .tco-box {
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-md, 8px);
+  background: var(--sasv-surface);
+  color: var(--sasv-text-muted);
+  font-size: var(--ei-fs-sm);
+  font-weight: var(--sasv-fw-semibold, 600);
+  box-shadow: var(--sasv-shadow-md, 0 4px 14px rgba(0, 0, 0, 0.1));
+}
+body.sasv-stock-purchase-explorer .tco-spinner {
+  width: 15px;
+  height: 15px;
+  flex-basis: 15px;
+  border: 2px solid var(--sasv-border);
+  border-top-color: var(--sasv-action-primary);
+}
+body.sasv-stock-purchase-explorer #tableArea .no-data,
+body.sasv-stock-purchase-explorer #tableArea .loading {
+  margin: 0;
+  padding: 28px 12px;
+  color: var(--sasv-text-muted);
+  font-size: var(--ei-fs-sm);
+  text-align: center;
+}
+body.sasv-stock-purchase-explorer #tableArea .error {
+  margin: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--sasv-danger-border, var(--sasv-border));
+  border-radius: var(--sasv-radius-md, 8px);
+  background: var(--sasv-danger-bg, var(--sasv-surface-soft));
+  color: var(--sasv-danger, #a51a25);
+  font-size: var(--ei-fs-sm);
+  font-weight: var(--sasv-fw-semibold, 600);
+  text-align: left;
+}
+body.sasv-stock-purchase-explorer .table-context-meta { font-size: var(--ei-fs-xs); }
+
+/* ── filter popover / phone sheet (EI inventory filter drawer) ───────────── */
+body.sasv-stock-purchase-explorer #mobileFiltersModal.spe-filters-popover,
+body.sasv-stock-purchase-explorer #mobileFiltersModal {
+  width: min(400px, calc(100% - 12px)) !important;
+  max-width: 400px;
+  border-radius: var(--sasv-radius-md, 8px);
+  box-shadow: var(--sasv-shadow-lg, 0 10px 30px rgba(0, 0, 0, 0.16));
+}
+body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-header {
+  padding: 10px 12px;
+  background: var(--sasv-action-primary-soft, var(--sasv-surface-soft));
+}
+body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-header h3 {
+  font-size: var(--ei-fs-md);
+  font-weight: var(--sasv-fw-semibold, 600);
+}
+body.sasv-stock-purchase-explorer .spe-drawer-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-sm, 6px);
+  background: var(--sasv-surface);
+  color: var(--sasv-text-muted);
+  cursor: pointer;
+}
+body.sasv-stock-purchase-explorer .spe-drawer-close:hover { background: var(--sasv-selection-soft); color: var(--sasv-text); }
+body.sasv-stock-purchase-explorer .spe-drawer-close:focus-visible { outline: 2px solid var(--sasv-focus-ring); outline-offset: 1px; }
+body.sasv-stock-purchase-explorer .spe-drawer-close svg { width: 16px; height: 16px; }
+body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-body { padding: 10px 12px; }
+body.sasv-stock-purchase-explorer .spe-filter-group {
+  margin: 0 0 10px;
+  min-width: 0;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-md, 8px);
+  background: var(--sasv-surface-soft);
+}
+body.sasv-stock-purchase-explorer .spe-filter-group:last-child { margin-bottom: 0; }
+body.sasv-stock-purchase-explorer .spe-filter-group legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -4px;
+  padding: 0 4px 6px;
+  color: var(--sasv-text-secondary);
+  font-size: var(--ei-fs-2xs);
+  font-weight: var(--sasv-fw-semibold, 600);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+body.sasv-stock-purchase-explorer .spe-filter-group legend::before {
+  content: "";
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--sasv-action-primary);
+}
+body.sasv-stock-purchase-explorer #mobileFiltersModal .filters-grid { gap: 8px 10px; }
+body.sasv-stock-purchase-explorer #mobileFiltersModal label,
+body.sasv-stock-purchase-explorer #mobileFiltersModal .label-text {
+  font-size: var(--ei-fs-xs);
+  font-weight: var(--sasv-fw-medium, 500);
+  line-height: 1.3;
+}
+body.sasv-stock-purchase-explorer .spe-filters-popover select,
+body.sasv-stock-purchase-explorer .spe-filters-popover input[type="text"],
+body.sasv-stock-purchase-explorer #mobileFiltersModal select,
+body.sasv-stock-purchase-explorer #mobileFiltersModal input[type="text"],
+body.sasv-stock-purchase-explorer #dateRange {
+  min-height: 34px !important;
+  height: 34px !important;
+  padding: 0 10px !important;
+  line-height: 32px !important;
+  border-radius: var(--sasv-radius-md, 8px);
+  background-color: var(--sasv-surface);
+  font-size: var(--ei-fs-sm);
+}
+body.sasv-stock-purchase-explorer .spe-filters-popover select,
+body.sasv-stock-purchase-explorer #mobileFiltersModal select { padding-right: 24px !important; }
+body.sasv-stock-purchase-explorer #mobileFiltersModal select:hover:not(:disabled),
+body.sasv-stock-purchase-explorer #mobileFiltersModal input:hover:not(:disabled) {
+  border-color: var(--sasv-action-primary-soft-border, var(--sasv-action-primary));
+}
+body.sasv-stock-purchase-explorer #mobileFiltersModal select:disabled {
+  background-color: var(--sasv-surface-soft);
+  color: var(--sasv-text-muted);
+  cursor: not-allowed;
+}
+body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--sasv-border);
+  background: var(--sasv-surface);
+  flex-shrink: 0;
+}
+body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer .btn {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--sasv-radius-md, 8px);
+  font-size: var(--ei-fs-sm);
+  font-weight: var(--sasv-fw-semibold, 600);
+  white-space: nowrap;
+  cursor: pointer;
+}
+body.sasv-stock-purchase-explorer #mobileFiltersReset.btn,
+body.sasv-stock-purchase-explorer #mobileFiltersReset {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: var(--ei-fs-sm);
+  font-weight: var(--sasv-fw-semibold, 600);
+  background: var(--sasv-surface);
+  border: 1px solid var(--sasv-border);
+  color: var(--sasv-text-secondary);
+}
+body.sasv-stock-purchase-explorer #mobileFiltersReset:hover:not(:disabled) { background: var(--sasv-selection-soft); color: var(--sasv-text); }
+body.sasv-stock-purchase-explorer #mobileFiltersReset:disabled { opacity: 0.55; cursor: not-allowed; }
+body.sasv-stock-purchase-explorer #mobileFiltersDone.btn {
+  border: 1px solid var(--sasv-action-primary);
+  background: var(--sasv-action-primary);
+  color: var(--sasv-text-on-primary, #fff);
+}
+body.sasv-stock-purchase-explorer #mobileFiltersDone.btn:hover { background: var(--sasv-action-primary-active, var(--sasv-action-primary)); }
+body.sasv-stock-purchase-explorer #mobileFiltersModal .btn:focus-visible { outline: 2px solid var(--sasv-focus-ring); outline-offset: 2px; }
+body.sasv-stock-purchase-explorer.spe-sheet-open { overflow: hidden; }
+@media (max-width: 640px) {
+  body.sasv-stock-purchase-explorer #search { font-size: var(--ei-fs-input-phone); height: 40px; min-height: 40px; }
+  body.sasv-stock-purchase-explorer #filtersBtn { width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
+  body.sasv-stock-purchase-explorer #mobileFiltersModal.open {
+    position: fixed !important;
+    inset: 0 !important;
+    top: 0 !important;
+    left: 0 !important;
+    z-index: 2100;
+    width: auto !important;
+    max-width: none;
+    max-height: none;
+    height: 100dvh !important;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-header { padding: 12px; }
+  body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-header h3 { font-size: var(--ei-fs-lg); }
+  body.sasv-stock-purchase-explorer .spe-drawer-close { width: 36px; height: 36px; }
+  body.sasv-stock-purchase-explorer #mobileFiltersModal .filters-grid { grid-template-columns: minmax(0, 1fr); }
+  body.sasv-stock-purchase-explorer #mobileFiltersModal select,
+  body.sasv-stock-purchase-explorer #mobileFiltersModal input[type="text"],
+  body.sasv-stock-purchase-explorer #dateRange {
+    min-height: 44px !important;
+    height: 44px !important;
+    line-height: 42px !important;
+    font-size: var(--ei-fs-input-phone);
+  }
+  body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer { padding: 10px 12px; }
+  body.sasv-stock-purchase-explorer #mobileFiltersModal .popover-footer .btn { min-height: 40px; height: 40px; }
+}
+
+/* ── result cards (EI .ei-rc) ────────────────────────────────────────────── */
+body.sasv-stock-purchase-explorer .spe-cards-list { gap: 6px; }
+body.sasv-stock-purchase-explorer .spe-result-card {
+  padding: 8px 10px 8px 12px;
+  border-radius: var(--sasv-radius-lg, 10px);
+  background: var(--sasv-surface);
+}
+body.sasv-stock-purchase-explorer .spe-result-card--alt { background: var(--sasv-surface); }
+body.sasv-stock-purchase-explorer .spe-result-card[role="button"]:hover,
+body.sasv-stock-purchase-explorer .spe-result-card[role="button"]:active {
+  border-color: var(--sasv-action-primary);
+  background: var(--sasv-action-primary-soft, var(--sasv-selection-soft));
+}
+body.sasv-stock-purchase-explorer .spe-result-card.selected {
+  border-color: var(--sasv-action-primary);
+  background: var(--sasv-action-primary-soft, var(--sasv-selection-soft));
+}
+body.sasv-stock-purchase-explorer .spe-result-card-line1 { font-size: var(--ei-fs-sm); }
+body.sasv-stock-purchase-explorer .spe-result-card-name { font-weight: var(--sasv-fw-semibold, 600); }
+body.sasv-stock-purchase-explorer .spe-result-card-line-meta,
+body.sasv-stock-purchase-explorer .spe-result-card-sub,
+body.sasv-stock-purchase-explorer .spe-result-card-class { font-size: var(--ei-fs-xs); font-weight: var(--sasv-fw-regular, 400); }
+/* measures read as one wrapped row of "label value" pairs (EI .ei-rc-meta), not one ruled line each */
+body.sasv-stock-purchase-explorer .spe-result-card-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--sasv-divider);
+}
+body.sasv-stock-purchase-explorer .spe-result-card-metric,
+body.sasv-stock-purchase-explorer .spe-result-card-metric--rule {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: var(--ei-fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+body.sasv-stock-purchase-explorer .spe-result-card-k { font-weight: var(--sasv-fw-semibold, 600); color: var(--sasv-text-muted); }
+
+/* ── dialogs (EI .ei-rec-dialog: tinted head band, shared radius/shadow) ──── */
+body.sasv-stock-purchase-explorer #detailModal.modal-overlay,
+body.sasv-stock-purchase-explorer .stock-value-modal-backdrop {
+  background: color-mix(in srgb, var(--sasv-text) 35%, transparent);
+  backdrop-filter: none;
+}
+body.sasv-stock-purchase-explorer #detailModal .modal-box,
+body.sasv-stock-purchase-explorer .stock-value-modal-panel {
+  box-shadow: var(--sasv-shadow-lg, 0 10px 30px rgba(0, 0, 0, 0.18));
+}
+body.sasv-stock-purchase-explorer #modalContent > h3.spe-modal-title:first-child {
+  margin: -12px -14px 10px;
+  padding: 11px 52px 11px 12px;
+  border-bottom: 1px solid var(--sasv-border);
+  background: var(--sasv-action-primary-soft, var(--sasv-surface-soft));
+  font-size: var(--ei-fs-md);
+  font-weight: var(--sasv-fw-semibold, 600);
+}
+body.sasv-stock-purchase-explorer #detailModal .modal-box thead th {
+  font-size: var(--ei-fs-xs);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-align: left;
+}
+body.sasv-stock-purchase-explorer #detailModal .modal-box :is(th, td) { text-align: left; }
+body.sasv-stock-purchase-explorer #detailModal .modal-box :is(th, td).numeric { text-align: right; font-variant-numeric: tabular-nums; }
+body.sasv-stock-purchase-explorer #detailModal .modal-box :is(th, td).col-ctr { text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+body.sasv-stock-purchase-explorer #detailModal .modal-box tbody td { padding: 8px; white-space: nowrap; }
+body.sasv-stock-purchase-explorer #detailModal .modal-box tbody tr:nth-child(even) td { background: var(--spe-row-even); }
+body.sasv-stock-purchase-explorer #detailModal .modal-box tbody tr:hover td { background: var(--spe-row-hover); }
+body.sasv-stock-purchase-explorer #detailModal .modal-box tbody tr:hover { background: transparent; }
+body.sasv-stock-purchase-explorer #detailModal .modal-box .modal-table-wrap {
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-md, 8px);
+}
+body.sasv-stock-purchase-explorer #detailModal [data-canonical-material-rates] {
+  margin: 0 0 8px;
+  color: var(--sasv-text-muted);
+  font-size: var(--ei-fs-xs);
+}
+body.sasv-stock-purchase-explorer .stock-value-modal-header {
+  background: var(--sasv-action-primary-soft, var(--sasv-surface-soft));
+  border-bottom-color: var(--sasv-border);
+}
+body.sasv-stock-purchase-explorer .stock-value-modal-header h3 { font-size: var(--ei-fs-md); }
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-label { font-weight: var(--sasv-fw-semibold, 600); }
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-meta { color: var(--sasv-text-muted); font-size: var(--ei-fs-xs); }
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: var(--sasv-fw-semibold, 600); }
+body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-total {
+  border-color: var(--sasv-action-primary-soft-border, var(--sasv-border));
+  background: var(--sasv-action-primary-soft, var(--sasv-surface-soft));
+}
+@media (max-width: 640px) {
+  body.sasv-stock-purchase-explorer #detailModal.modal-overlay { padding: 0 !important; align-items: stretch; justify-content: stretch; background: var(--sasv-surface); }
+  body.sasv-stock-purchase-explorer #detailModal .modal-box {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border: 0;
+    border-radius: 0 !important;
+    box-shadow: none;
+  }
+  body.sasv-stock-purchase-explorer #detailModal .modal-content,
+  body.sasv-stock-purchase-explorer #modalContent { padding: 12px; }
+  body.sasv-stock-purchase-explorer #modalContent > h3.spe-modal-title:first-child { margin: -12px -12px 10px; }
+  body.sasv-stock-purchase-explorer #detailModal .modal-table-wrap { max-height: none !important; overflow: auto; }
+}
