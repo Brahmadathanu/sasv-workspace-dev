@@ -4,7 +4,7 @@
 import { supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261212-kyc";
-import { kycAccessFromResponse, rightsSignature, noRights } from "./debtor-kyc-access.js";
+import { kycAccessFromResponse, rightsSignature, noRights } from "./debtor-kyc-access.js?v=20261212-kyc";
 
 const root = document.getElementById("kycRoot");
 const message = (title, text) => {

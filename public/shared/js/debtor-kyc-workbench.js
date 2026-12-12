@@ -4,12 +4,12 @@
 // It never requests an EI dataset. Rendering follows `rights` ({view, edit, lifecycle, balance}); the server enforces every action.
 import { CLASS_DIMENSIONS, classificationOptions, changeClassification, fixedState, withFixedState, debtorError } from "./ei-debtor-contract.js?kyc=4";
 import { normalizeField, fieldFromServerError } from "./ei-debtor-fields.js?kyc=1";
-import { noRights } from "./debtor-kyc-access.js";
+import { noRights } from "./debtor-kyc-access.js?v=20261212-kyc";
 import {
   PAGE_SIZE, MANDATORY_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, GEO_KEYS, LIFECYCLES, VERIFICATIONS, STORAGE_KEY, defaultState, registerArgs, activeQuick, applyQuick,
   advancedCount, hasFilters, setGeo, toggleMissing, geoValue, geoOptions, serializeView, parseView, summaryModel, fmtInt, rowModel, verificationLabel, geoLine,
   formFromProfile, classFromProfile, missingMandatory, buildSave, reconcile, statusLine, neighbour, sortsFor, classChanged,
-} from "./debtor-kyc-model.js";
+} from "./debtor-kyc-model.js?v=20261212-kyc";
 
 const esc = (value) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const ICON = {
