@@ -2241,7 +2241,8 @@ body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-amount {
 body.sasv-stock-purchase-explorer #stockValueModalBody .stock-value-row-total .stock-value-row-amount { flex-basis: auto; }
 
 /* ── UI-MOD-SPE-5 — Tally master alias disclosure (supplementary; the canonical name stays primary) ─────── */
-body.sasv-stock-purchase-explorer .spe-alias { position: relative; display: inline-block; margin-left: 6px; vertical-align: middle; }
+body.sasv-stock-purchase-explorer .spe-alias { display: inline-block; margin-left: 6px; vertical-align: middle; }
+/* EI .kpi-info-btn: 20px round hit area, muted icon, info-tinted hover/focus/open state */
 body.sasv-stock-purchase-explorer .spe-alias-btn {
   display: inline-flex;
   align-items: center;
@@ -2249,29 +2250,38 @@ body.sasv-stock-purchase-explorer .spe-alias-btn {
   width: 20px;
   height: 20px;
   padding: 0;
-  border: 0;
-  border-radius: 50%;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: transparent;
   color: var(--sasv-text-muted);
   cursor: pointer;
 }
 body.sasv-stock-purchase-explorer .spe-alias-btn:hover,
-body.sasv-stock-purchase-explorer .spe-alias.open .spe-alias-btn { color: var(--sasv-action-primary); background: var(--sasv-action-primary-soft, var(--sasv-selection-soft)); }
-body.sasv-stock-purchase-explorer .spe-alias-btn:focus-visible { outline: 2px solid var(--sasv-focus-ring); outline-offset: 1px; }
-body.sasv-stock-purchase-explorer .spe-alias-pop {
-  display: none;
-  position: absolute;
-  left: 0;
-  top: calc(100% + 4px);
-  z-index: 60;
+body.sasv-stock-purchase-explorer .spe-alias-btn:focus-visible,
+body.sasv-stock-purchase-explorer .spe-alias-btn[aria-expanded="true"] {
+  border-color: var(--sasv-info-border, var(--sasv-border));
+  background: var(--sasv-info-bg, var(--sasv-surface-soft));
+  color: var(--sasv-info, var(--sasv-action-primary));
+  outline: none;
+}
+body.sasv-stock-purchase-explorer .spe-alias-btn:focus-visible { outline: 2px solid var(--sasv-action-primary); outline-offset: 2px; }
+body.sasv-stock-purchase-explorer .spe-alias-pop { display: none; }
+/* shared popover: fixed, mounted on <body>, positioned by script inside the viewport */
+.spe-alias-overlay {
+  position: fixed;
+  z-index: 2147483000;
+  box-sizing: border-box;
   min-width: 12rem;
-  max-width: 20rem;
+  width: max-content;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px 10px;
   border: 1px solid var(--sasv-border);
   border-radius: var(--sasv-radius-md, 8px);
   background: var(--sasv-surface);
   box-shadow: var(--sasv-shadow-lg, 0 10px 30px rgba(0, 0, 0, 0.16));
   color: var(--sasv-text);
+  font-family: inherit;
   font-size: var(--ei-fs-xs);
   font-weight: var(--sasv-fw-regular, 400);
   line-height: 1.35;
@@ -2279,9 +2289,11 @@ body.sasv-stock-purchase-explorer .spe-alias-pop {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-body.sasv-stock-purchase-explorer .spe-alias:hover .spe-alias-pop,
-body.sasv-stock-purchase-explorer .spe-alias:focus-within .spe-alias-pop,
-body.sasv-stock-purchase-explorer .spe-alias.open .spe-alias-pop { display: block; }
+.spe-alias-overlay[hidden] { display: none; }
+.spe-alias-overlay .spe-alias-sec { display: block; }
+.spe-alias-overlay .spe-alias-sec + .spe-alias-sec { margin-top: 6px; }
+.spe-alias-overlay .spe-alias-k { display: block; color: var(--sasv-text-muted); font-size: var(--ei-fs-2xs); font-weight: var(--sasv-fw-semibold, 600); letter-spacing: 0.05em; text-transform: uppercase; }
+.spe-alias-overlay ul { margin: 2px 0 0; padding: 0 0 0 16px; }
 body.sasv-stock-purchase-explorer .spe-alias-sec { display: block; }
 body.sasv-stock-purchase-explorer .spe-alias-sec + .spe-alias-sec { margin-top: 6px; }
 body.sasv-stock-purchase-explorer .spe-alias-k {
@@ -2292,7 +2304,6 @@ body.sasv-stock-purchase-explorer .spe-alias-k {
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
-body.sasv-stock-purchase-explorer .spe-alias-pop ul,
 body.sasv-stock-purchase-explorer .spe-alias-list { margin: 2px 0 0; padding: 0 0 0 16px; }
 /* narrow screens: secondary line under the name */
 body.sasv-stock-purchase-explorer .spe-result-card-alias {
@@ -2395,3 +2406,17 @@ body.sasv-stock-purchase-explorer .spe-result-card-alias .spe-alias-k { flex: no
 body.sasv-stock-purchase-explorer .spe-result-card-alias .spe-alias-k::after { content: ":"; }
 body.sasv-stock-purchase-explorer .spe-result-card-alias .spe-alias-first { flex: 1 1 4rem; }
 body.sasv-stock-purchase-explorer .spe-result-card-alias .spe-alias-more { flex: none; }
+
+/* ── UI-MOD-SPE-7 — context strip + actions (Receiving Stock): EI spacing, wraps instead of touching ───── */
+body.sasv-stock-purchase-explorer .table-header:not(.spe-header-empty) {
+  flex: 0 0 auto; /* the parent is a flex column: without this the strip shrinks under its own content and touches the table */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sasv-space-2, 8px) var(--sasv-space-3, 12px);
+  margin: var(--sasv-space-2, 8px) 0 0;
+  padding: 2px 2px var(--sasv-space-2, 8px);
+}
+body.sasv-stock-purchase-explorer .table-header .table-title-group { flex: 1 1 14rem; min-width: 0; }
+body.sasv-stock-purchase-explorer .table-header .table-context-meta { display: inline-block; max-width: 100%; padding: 4px 10px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+body.sasv-stock-purchase-explorer .table-header #tableHeaderActions { flex: 0 0 auto; margin-left: auto; }
+body.sasv-stock-purchase-explorer .table-header #rmHeaderActions { margin-right: 0; }
