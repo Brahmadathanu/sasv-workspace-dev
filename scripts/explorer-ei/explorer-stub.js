@@ -16,6 +16,9 @@ const ALIASES={1000:["Withania somnifera"],1001:["Bacopa monnieri","Brahmi (BM)"
 const aliasText=(id)=>(ALIASES[id]||[]);
 // Server-side search: canonical name, code, imported alias text, mapped Tally name — before pagination.
 const filt=(a)=>{let r=ROWS; const q=(a.p_search||"").toLowerCase(); if(q) r=r.filter(x=>x.name.toLowerCase().includes(q)||x.code.toLowerCase().includes(q)||(x.tally_item_name||"").toLowerCase().includes(q)||aliasText(x.inv_stock_item_id).some(t=>t.toLowerCase().includes(q))); if(a.p_source_kind&&a.p_source_kind!=="all") r=r.filter(x=>x.source_kind===a.p_source_kind); for(const [k,f] of [["p_category_code","category_code"],["p_subcategory_code","subcategory_code"],["p_group_code","group_code"],["p_subgroup_code","subgroup_code"]]) if(a[k]&&a[k]!=="all") r=r.filter(x=>x[f]===a[k]); return r;};
+// Receiving Stock mirrors the server rule "qty_value IS DISTINCT FROM 0" (exact zero excluded; negative and NULL kept), applied before paging and counting.
+const rmsQty=(x)=>{const i=x.inv_stock_item_id-1000; return i===5||i%7===3?0:i%13===4?null:i%17===5?-3.25:x.qty_value;};
+const rms=(a)=>filt(a).map(x=>({...x,qty_value:rmsQty(x)})).filter(x=>x.qty_value!==0);
 const page=(r,a)=>r.slice(a.p_offset||0,(a.p_offset||0)+(a.p_limit||30)).map(x=>({...x,total_count:r.length}));
 const RETIRED=["inv_explorer_overview_canonical_preview","inv_explorer_overview_legacy_alias","inv_explorer_consumption_canonical_preview","fn_consumption_summary_filtered","fn_consumption_summary_alias","fn_consumption_monthly_filtered","fn_purchase_summary_filtered","fn_rm_rms_stock_filtered","fn_rm_rms_stock_filtered_count","fn_stock_purchase_value_summary_canonical"];
 const valueSummary=(a)=>{const r=filt(a); const by={RM:0,PM:0,IND:0}; const cnt={RM:0,PM:0,IND:0}; r.forEach(x=>{by[x.category_code]+=x.stock_value; cnt[x.category_code]++;}); const un=!a.p_search&&(!a.p_category_code||a.p_category_code==="all")&&(!a.p_source_kind||a.p_source_kind==="all")?311.11:0; const lab={RM:"Raw Material",PM:"Packing Material",IND:"Indirect Materials & Utilities"}; const rows=["RM","PM","IND"].filter(k=>cnt[k]).map(k=>({row_type:"split",section_key:k,section_label:lab[k],source_kind:"all",stock_stage:"all",item_count:cnt[k],stock_value:Math.round(by[k]*100)/100})); if(un) rows.push({row_type:"split",section_key:"UNCLASSIFIED",section_label:"Unclassified",source_kind:"all",stock_stage:"all",item_count:3,stock_value:un}); const total=Math.round(rows.reduce((t,x)=>t+x.stock_value,0)*100)/100; rows.push({row_type:"total",section_key:"total_inventory",section_label:"Total",source_kind:"all",stock_stage:"all",item_count:rows.reduce((t,x)=>t+x.item_count,0),stock_value:total}); return rows;};
@@ -28,8 +31,8 @@ const rpcs={
  inv_explorer_stock_snapshot_alias:(a)=>({data:page(filt(a),a),error:null}),
  inv_explorer_consumption_alias:(a)=>a.p_item?{data:Array.from({length:3},(_,i)=>({month_label:"Nov 202"+(5+i),month_start_date:"202"+(5+i)+"-11-01",rm_pm_issue_qty:300+i,consumable_out_qty:10+i,total_consumed_qty:310+2*i,month_status:"AVAILABLE"})),error:null}:{data:page(filt(a),a),error:null},
  fn_purchase_summary_alias:(a)=>({data:page(filt(a),a),error:null}),
- fn_rm_rms_stock_alias:(a)=>({data:page(filt(a),a),error:null}),
- fn_rm_rms_stock_alias_count:(a)=>({data:filt(a).length,error:null}),
+ fn_rm_rms_stock_alias:(a)=>({data:page(rms(a),a),error:null}),
+ fn_rm_rms_stock_alias_count:(a)=>({data:rms(a).length,error:null}),
  fn_stock_purchase_value_summary:(a)=>({data:valueSummary(a),error:null}),
 };
 const tables={
