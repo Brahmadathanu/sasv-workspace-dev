@@ -92,7 +92,9 @@ test("classification shows human-readable labels (no underscores); the full path
     const cells = await page.$$eval("#tableArea td[data-cls]", (els) => els.slice(0, 10).map((e) => ({ text: e.textContent, title: e.title })));
     assert.ok(cells.length, tab);
     for (const c of cells) assert.ok(!/[A-Z]_[A-Z]/.test(c.text), `${tab}: "${c.text}"`);
-    assert.ok(cells.some((c) => /^Raw Material · (Herbs|Oils & Fats)$/.test(c.text)), tab);
+    assert.ok(cells.every((c) => !c.text.includes(" · ")), `${tab}: table cells show the category only`);
+    assert.ok(cells.some((c) => c.text === "Raw Material"), tab);
+    assert.ok(cells.some((c) => /^Raw Material › (Herbs|Oils & Fats)/.test(c.title)), `${tab}: full path tooltip`);
     assert.ok(cells.some((c) => c.title.includes(" › ")), `${tab}: full path tooltip`);
     await page.context().close();
   }
@@ -192,6 +194,26 @@ test("search field carries the EI row count and the table has no End of results 
   await page.context().close();
 });
 
+test("name column is capped so the figures are not pushed right; dialogs carry item context and fit EI sizing", { skip }, async () => {
+  for (const tab of TABS) {
+    const { page } = await openExplorer(browser, base, { tab });
+    const m = await page.evaluate(() => { const th = document.querySelector("#tableArea thead th:nth-child(2)"); const w = document.querySelector("#tableArea").clientWidth; return { name: th.getBoundingClientRect().width, table: w }; });
+    assert.ok(m.name <= 21 * 16 + 4 || m.name < m.table * 0.35, `${tab}: name column ${m.name}px of ${m.table}px`);
+    await page.context().close();
+  }
+  const { page } = await openExplorer(browser, base, { tab: "purchase" });
+  await page.click("#tableArea tbody tr");
+  await page.waitForSelector("#modalContent .spe-dlg-head");
+  assert.match(await page.textContent("#modalContent .spe-modal-sub"), /^RM-100 · /);
+  const w = await page.evaluate(() => document.querySelector("#detailModal .modal-box").getBoundingClientRect().width);
+  assert.ok(w <= 721, `detail dialog width ${w}`);
+  await page.keyboard.press("Escape");
+  await page.click("#stockValueChip");
+  await page.waitForSelector("#stockValueModal.open");
+  assert.match(await page.textContent("#stockValueModalBody"), /% of total/);
+  await page.context().close();
+});
+
 test("detail dialogs: Purchase and Consumption histories centre dates and right-align figures", { skip }, async () => {
   for (const [tab, label] of [["purchase", "Purchase History"], ["consumption", "Monthly Consumption"]]) {
     const { page } = await openExplorer(browser, base, { tab });
@@ -271,8 +293,8 @@ test("tablet width keeps the table lens with horizontal scroll inside the table 
 
 test("PWA compatibility: page, script and stylesheet versions advance together; the service worker is untouched", () => {
   const html = fs.readFileSync(new URL("../../public/shared/stock-purchase-explorer.html", import.meta.url), "utf8");
-  assert.match(html, /css\/sasv-stock-purchase-explorer\.css\?v=20261212-ei2/);
-  assert.match(html, /js\/stock-purchase-explorer\.js\?v=20261212-ei2/);
+  assert.match(html, /css\/sasv-stock-purchase-explorer\.css\?v=20261212-ei3/);
+  assert.match(html, /js\/stock-purchase-explorer\.js\?v=20261212-ei3/);
   const sw = fs.readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
   assert.ok(!sw.includes("sasv-stock-purchase-explorer.css"), "service worker untouched (protected by the PEC guard; the versioned URL is a fresh cache key)");
 });

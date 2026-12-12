@@ -385,6 +385,7 @@ function openStockValueModal() {
   });
 
   let html = "";
+  const totalValue = Number(STOCK_VALUE_TOTAL?.stock_value) || 0;
   if (!splitRows.length && STOCK_VALUE_TOTAL === null) {
     html =
       '<div class="no-data" style="padding:12px 0;color:#64748b;font-size:12.5px">No data available</div>';
@@ -395,10 +396,14 @@ function openStockValueModal() {
         row.item_count != null
           ? `${row.item_count} item${row.item_count !== 1 ? "s" : ""}`
           : "";
+      // Display-only share of the reported total (never recomputes a value).
+      const share = totalValue > 0 && Number(row.stock_value) > 0 ? Math.min(100, (Number(row.stock_value) / totalValue) * 100) : 0;
+      const shareText = share > 0 ? `${share.toFixed(1)}% of total` : "";
       html += `<div class="stock-value-row">
-        <div>
+        <div class="stock-value-row-main">
           <div class="stock-value-row-label">${escapeHtml(row.section_label || row.section_key)}</div>
-          ${itemLabel ? `<div class="stock-value-row-meta">${escapeHtml(itemLabel)}</div>` : ""}
+          ${itemLabel || shareText ? `<div class="stock-value-row-meta">${escapeHtml([itemLabel, shareText].filter(Boolean).join(" · "))}</div>` : ""}
+          ${share > 0 ? `<span class="stock-value-row-track" aria-hidden="true"><i style="width:${share.toFixed(1)}%"></i></span>` : ""}
         </div>
         <div class="stock-value-row-amount">${formatCurrencyINR(row.stock_value ?? 0)}</div>
       </div>`;
@@ -996,6 +1001,13 @@ function setBackgroundInert(enable, exceptions = []) {
     });
     _backgroundDisabled = [];
   }
+}
+
+// Dialog head (EI .prd-dlg): title plus the item the history belongs to.
+function detailHeadHtml(title, invStockItemId) {
+  const row = (LAST_ACTIVE_ROWS || []).find((r) => String(r.inv_stock_item_id) === String(invStockItemId));
+  const sub = row ? [row.code, row.name].filter(Boolean).join(" · ") : "";
+  return `<header class="spe-dlg-head"><h3 class="spe-modal-title">${escapeHtml(title)}</h3>${sub ? `<p class="spe-modal-sub">${escapeHtml(sub)}</p>` : ""}</header>`;
 }
 
 function openDetailModal(html) {
@@ -1991,7 +2003,12 @@ function formatClassification(row) {
 }
 function classificationTitle(row) {
   const levels = classificationLevels(row);
-  return levels.length > 2 ? levels.join(" › ") : "";
+  return levels.length > 1 ? levels.join(" › ") : "";
+}
+// Table cells show the category only (as EI's Category column); the full path is the tooltip, and cards show it in full.
+function formatClassificationShort(row) {
+  const levels = classificationLevels(row);
+  return levels.length ? levels[0] : SOURCE_KIND_LABELS[row?.source_kind] || row?.source_kind || "–";
 }
 const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // EI date convention (07 Dec 2026). Anything that is not an ISO date is shown exactly as received.
@@ -2018,7 +2035,7 @@ function td(kind, html, title) {
 }
 function classTd(row) {
   const title = classificationTitle(row);
-  return `<td data-cls="1"${title ? ` title="${escapeHtml(title)}"` : ""}>${escapeHtml(formatClassification(row))}</td>`;
+  return `<td data-cls="1"${title ? ` title="${escapeHtml(title)}"` : ""}>${escapeHtml(formatClassificationShort(row))}</td>`;
 }
 // Labels can arrive after the first rows are drawn (taxonomy and rows load independently): relabel in place, no reload.
 function relabelClassification() {
@@ -2027,7 +2044,7 @@ function relabelClassification() {
   tableArea?.querySelectorAll("tbody tr").forEach((tr, i) => {
     const cell = tr.querySelector("td[data-cls]");
     if (!cell || !rows[i]) return;
-    cell.textContent = formatClassification(rows[i]);
+    cell.textContent = formatClassificationShort(rows[i]);
     const title = classificationTitle(rows[i]);
     if (title) cell.title = title;
     else cell.removeAttribute("title");
@@ -2576,7 +2593,7 @@ async function loadAndRenderConsumptionMonthly(invStockItemId) {
     return;
   }
 
-  let html = `<h3 class="spe-modal-title">Monthly Consumption</h3>
+  let html = `${detailHeadHtml("Monthly Consumption", invStockItemId)}
     ${canonicalConsumption ? '<p data-canonical-material-rates role="status"></p>' : ""}
     <div class="modal-table-wrap">
       <table class="erp-table">
@@ -3023,7 +3040,7 @@ async function loadAndRenderPurchaseDetail(invStockItemId) {
   if (!data || !data.length)
     return (modalContent.innerHTML =
       '<div class="no-data">No purchase history found.</div>');
-  let html = `<h3 class="spe-modal-title">Purchase History</h3>
+  let html = `${detailHeadHtml("Purchase History", invStockItemId)}
     <div class="modal-table-wrap">
       <table class="erp-table">
         <thead><tr>

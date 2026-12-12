@@ -52,3 +52,12 @@ Presentation only; no loader, filter, MOS, stock or valuation logic changed.
 - Filter drawer follows the EI popover: 300px, opens beneath the search row, plain stacked sections with the EI accent-bar legends, Reset/Done footer, no head band or close button on desktop; full-page sheet with head and close at ≤640px.
 - Phones: the tab selector is the EI lens-selector style (filled accent, white text); result cards become EI hairline-divided rows with a 3px tone bar.
 - Assets bumped to `?v=20261212-ei2`. `public/sw.js` remains untouched.
+
+## Follow-up 2 (same day): classification, name column and dialogs
+
+Presentation only; no loader, filter, MOS, stock or valuation logic changed.
+
+- Tables now show the **category only** in the Classification column (as EI's Category column); the full path (`Raw Material › Herbs › …`) is the cell tooltip. Cards keep the two-level line. Stored values and filter codes are untouched.
+- The Name column no longer absorbs all spare width (capped at 22rem, minimum 14rem); spare width is shared across columns so figures sit next to the names on every tab.
+- Dialogs follow EI's product-style dialog (`.prd-dlg`): surface head with title and the item context (`code · name`), 12px radius, 36px bordered close control, 720px (history) and 460px (Stock Value) widths, full-page sheets with safe-area insets on phones. Stock Value rows become a divided list with a display-only share-of-total bar and a tinted total; amounts are as reported by the RPC.
+- Assets bumped to `?v=20261212-ei3`; `public/sw.js` remains untouched.
