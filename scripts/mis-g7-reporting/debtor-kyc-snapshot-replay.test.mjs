@@ -22,7 +22,7 @@ function startPg() {
   const data = path.join(dir, "data"), port = String(30000 + Math.floor(Math.random() * 20000));
   let r = spawnSync(bx("initdb"), ["-D", data, "-A", "trust", "-U", "postgres", "--no-sync"], { encoding: "utf8" });
   if (r.status !== 0) return null;
-  r = spawnSync(bx("pg_ctl"), ["-D", data, "-o", `-p ${port} -c listen_addresses=127.0.0.1 -c fsync=off`, "-l", path.join(dir, "log"), "-w", "start"], { stdio: "ignore" }); // stdio ignored: the daemon must not inherit a pipe we wait on
+  r = spawnSync(bx("pg_ctl"), ["-D", data, "-o", `-p ${port} -c listen_addresses=127.0.0.1 -c fsync=off${process.platform === "win32" ? "" : ` -c unix_socket_directories=${dir}`}`, "-l", path.join(dir, "log"), "-w", "start"], { stdio: "ignore" }); // stdio ignored: the daemon must not inherit a pipe we wait on
   if (r.status !== 0) return null;
   const psql = (db, script) => { const x = spawnSync(bx("psql"), ["-h", "127.0.0.1", "-p", port, "-U", "postgres", "-d", db, "-X", "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1"], { input: script, encoding: "utf8" }); return { out: (x.stdout || "").trim(), err: (x.stderr || "").trim(), status: x.status }; };
   return { psql, createDb: (n) => spawnSync(bx("createdb"), ["-h", "127.0.0.1", "-p", port, "-U", "postgres", n]),
