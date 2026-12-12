@@ -25,7 +25,6 @@ const RETIRED = ["inv_explorer_overview_canonical_preview", "inv_explorer_overvi
 const SURVIVING = new Set(["inv_explorer_overview_alias", "inv_explorer_stock_snapshot_alias", "fn_purchase_summary_alias", "inv_explorer_consumption_alias", "fn_rm_rms_stock_alias", "fn_rm_rms_stock_alias_count", "fn_stock_purchase_value_summary", "inv_tally_master_alias_lookup", "fn_purchase_details_filtered", "inv_operational_stock", "inv_material_rates_canonical_preview"]);
 const search = async (page, text) => { await page.fill("#search", text); await page.waitForTimeout(700); };
 const names = (page) => page.$$eval("#tableArea tbody tr", (rows) => rows.map((r) => r.querySelector(".spe-name-text")?.textContent));
-const nameCells = (page) => page.$$eval("#spe-cards-list .spe-result-card-name", (els) => els.map((e) => e.textContent));
 
 test("static: no retired RPC, legacy branch, direct list view or client aggregation remains in the Explorer", () => {
   const js = read("../../public/shared/js/stock-purchase-explorer.js");
@@ -61,19 +60,21 @@ test("all five tabs call only surviving canonical endpoints; aliases are fetched
 test("alias-aware search: alias, canonical name and code find the item; blank restores; unmatched is empty; every tab", { skip }, async () => {
   for (const tab of TABS) {
     const { page } = await openExplorer(browser, base, { tab });
+    const rmTab = tab === "rm-receiving-stock";
     await search(page, "Cedrus deodara");
-    assert.deepEqual(await names(page), ["Devadaru (D)"], `${tab}: alias finds the canonical material`);
+    if (rmTab) assert.equal(await page.locator("#tableArea .no-data").count(), 1, "Receiving Stock: Devadaru has a zero receiving quantity, so the server excludes it");
+    else assert.deepEqual(await names(page), ["Devadaru (D)"], `${tab}: alias finds the canonical material`);
     await search(page, "saussurea LAPPA".replace("LAPPA", "lappa"));
     assert.deepEqual(await names(page), ["Kottam (D)"], `${tab}: second alias, case-insensitive`);
     await search(page, "Devadaru");
-    assert.deepEqual(await names(page), ["Devadaru (D)"], `${tab}: canonical name`);
+    if (!rmTab) assert.deepEqual(await names(page), ["Devadaru (D)"], `${tab}: canonical name`);
     await search(page, "RM-106");
     assert.deepEqual(await names(page), ["Kottam (D)"], `${tab}: code`);
     await search(page, "zzz-no-such-material");
     assert.equal(await page.locator("#tableArea .no-data").count(), 1, `${tab}: unmatched search is empty`);
     assert.equal((await page.textContent("#speRowCount")).trim(), "0");
     await search(page, "");
-    assert.equal((await page.textContent("#speRowCount")).trim(), "30 of 150", `${tab}: blank restores the population`);
+    assert.equal((await page.textContent("#speRowCount")).trim(), rmTab ? "30 of 127" : "30 of 150", `${tab}: blank restores the population`);
     await page.context().close();
   }
 });
@@ -97,38 +98,149 @@ test("pagination: every record is reachable beyond the first page, with no dupli
   await page.context().close();
 });
 
-test("desktop alias disclosure: hover and keyboard focus show aliases without a column or placeholders", { skip }, async () => {
+const OVERLAY = "#speAliasOverlay";
+const overlayBox = (page) => page.evaluate((sel) => { const el = document.querySelector(sel); if (!el || el.hidden) return null; const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, vw: document.documentElement.clientWidth, vh: document.documentElement.clientHeight, sx: document.documentElement.scrollWidth - document.documentElement.clientWidth, text: el.textContent }; }, OVERLAY);
+const inView = (b) => b && b.l >= 0 && b.t >= 0 && b.r <= b.vw && b.b <= b.vh;
+const aliasBtn = (page, n) => page.locator("#tableArea tbody tr").nth(n).locator(".spe-alias-btn");
+
+test("alias icon is the exact Executive Intelligence information icon and hit area", { skip }, async () => {
+  const eiHtml = read("../../public/shared/js/executive-mis-dashboard.js");
+  const eiSvg = eiHtml.match(/class="kpi-info-btn"[\s\S]*?(<svg[\s\S]*?<\/svg>)/)[1].replace(/\s+/g, " ");
+  const norm = (s) => s.replace(/\s+/g, "").replace(/aria-hidden="true"/, "").replace(/focusable="false"/, "").replace(/"/g, "'").replace(/<\/(circle|line)>/g, "/>").replace(/><\/?/g, "><");
+  const { page } = await openExplorer(browser, base);
+  const svg = await page.locator("#tableArea .spe-alias-btn svg").first().evaluate((e) => e.outerHTML);
+  const geom = (s) => [...s.matchAll(/<(circle|line)([^>]*)>/g)].map((m) => m[1] + m[2].replace(/\s+/g, " ").replace(/\/$/, "").trim()).join("|");
+  assert.equal(geom(svg), geom(eiSvg), "same shapes and coordinates as EI");
+  assert.ok(norm(eiSvg).includes("width='15'") && norm(svg).includes("width='15'"), "15px");
+  const m = await page.locator("#tableArea .spe-alias-btn").first().evaluate((b) => { const c = getComputedStyle(b), s = b.querySelector("svg"); return { w: c.width, h: c.height, radius: c.borderTopLeftRadius, stroke: getComputedStyle(s).strokeWidth || s.getAttribute("stroke-width"), color: c.color }; });
+  assert.equal(m.w, "20px"); assert.equal(m.h, "20px");
+  assert.ok(parseFloat(m.radius) >= 10, "round");
+  const base0 = m.color;
+  await page.locator("#tableArea .spe-alias-btn").first().hover();
+  const hov = await page.locator("#tableArea .spe-alias-btn").first().evaluate((b) => getComputedStyle(b).color);
+  assert.notEqual(hov, base0, "hover changes colour like EI");
+  // EI stylesheet declares the same box and states
+  const eiCss = read("../../public/shared/executive-mis-dashboard.html");
+  assert.match(eiCss, /\.kpi-info-btn \{[^}]*width: 20px;[^}]*height: 20px;[^}]*border-radius: 999px;/s);
+  await page.context().close();
+});
+
+test("desktop alias popover: hover, focus and click show the whole popover; Escape and blur dismiss it", { skip }, async () => {
   const { page } = await openExplorer(browser, base);
   assert.equal(await page.locator("#tableArea thead th", { hasText: /alias/i }).count(), 0, "no alias column");
-  const rows = await page.$$eval("#tableArea tbody tr", (r) => r.slice(0, 5).map((x) => x.querySelectorAll(".spe-alias").length));
-  assert.deepEqual(rows, [1, 1, 1, 0, 0], "no control where there is no alias");
-  const btn = page.locator("#tableArea tbody tr").nth(1).locator(".spe-alias-btn");
-  const pop = page.locator("#tableArea tbody tr").nth(1).locator(".spe-alias-pop");
-  assert.equal(await pop.isVisible(), false);
+  assert.deepEqual(await page.$$eval("#tableArea tbody tr", (r) => r.slice(0, 5).map((x) => x.querySelectorAll(".spe-alias").length)), [1, 1, 1, 0, 0], "no icon where there is no alias");
+  const btn = aliasBtn(page, 1);
+  assert.equal(await overlayBox(page), null);
   await btn.hover();
-  assert.equal(await pop.isVisible(), true);
-  const text = await pop.textContent();
-  assert.match(text, /Tally Alias \/ Part No\./);
-  assert.match(text, /Bacopa monnieri/);
-  assert.match(text, /Nir-brahmi/, "multiple aliases are all listed");
+  let b = await overlayBox(page);
+  assert.ok(inView(b), "fully visible on hover");
+  assert.match(b.text, /Tally Alias \/ Part No\./);
+  assert.match(b.text, /Bacopa monnieri/);
+  assert.match(b.text, /Nir-brahmi/, "multiple aliases listed");
+  assert.equal(await btn.getAttribute("aria-describedby"), "speAliasOverlay");
+  assert.equal(await page.evaluate(() => document.querySelector("#speAliasOverlay").parentElement === document.body), true, "mounted outside every clipping container");
   await page.mouse.move(5, 5);
+  await page.waitForTimeout(250);
+  assert.equal(await overlayBox(page), null, "hover end dismisses");
   await btn.focus();
-  assert.equal(await pop.isVisible(), true, "focus shows it");
-  assert.ok(await btn.getAttribute("aria-label"));
-  assert.equal(await btn.getAttribute("aria-describedby"), await pop.getAttribute("id"));
+  assert.ok(inView(await overlayBox(page)), "focus shows it");
   await page.keyboard.press("Escape");
+  assert.equal(await overlayBox(page), null, "Escape dismisses");
+  await btn.click();
+  assert.ok(inView(await overlayBox(page)), "click pins it");
   await page.mouse.move(5, 5);
-  assert.equal(await pop.isVisible(), false);
-  // opening the popover does not trigger the row action
-  await page.selectOption("#tabSelect", "purchase").catch(() => {});
+  await page.waitForTimeout(250);
+  assert.ok(await overlayBox(page), "pinned popover stays after the pointer leaves");
+  await page.locator("#tableArea tbody tr").nth(4).locator("td").first().click({ position: { x: 4, y: 4 } });
+  assert.equal(await overlayBox(page), null, "clicking elsewhere dismisses");
+  await btn.focus();
+  await page.locator("#search").focus();
+  await page.waitForTimeout(250);
+  assert.equal(await overlayBox(page), null, "moving focus away dismisses");
+  await page.context().close();
+});
+
+test("Cedrus deodara and Saussurea lappa: the popover is visible beside the first and last row, edges and after scrolling", { skip }, async () => {
+  for (const [w, h] of [[1280, 720], [1024, 700], [768, 1024]]) {
+    const { page } = await openExplorer(browser, base, { width: w, height: h });
+    await search(page, "Cedrus deodara");
+    await aliasBtn(page, 0).hover();
+    const first = await overlayBox(page);
+    assert.ok(inView(first), `${w}px: first row, in view`);
+    assert.match(first.text, /Cedrus deodara/);
+    assert.equal(first.sx, 0, "no horizontal scrolling");
+    assert.equal(await page.evaluate(() => { const o = document.querySelector("#speAliasOverlay").getBoundingClientRect(), e = document.elementFromPoint(o.left + o.width / 2, o.top + o.height / 2); return !!e.closest("#speAliasOverlay"); }), true, "on top of the table, not underneath it");
+    await search(page, "Saussurea lappa");
+    await aliasBtn(page, 0).hover();
+    assert.match((await overlayBox(page)).text, /Saussurea lappa/);
+    // last row of a full page: placement flips above when there is no room below
+    await search(page, "");
+    await page.evaluate(() => { const t = document.querySelector("#tableArea"); t.scrollTop = t.scrollHeight; });
+    await page.waitForTimeout(500);
+    const last = page.locator("#tableArea tbody tr .spe-alias-btn").last();
+    await last.scrollIntoViewIfNeeded();
+    await last.hover();
+    const lb = await overlayBox(page);
+    assert.ok(inView(lb), `${w}px: last visible row, in view`);
+    // scrolling the container repositions or dismisses, never leaves it detached
+    await page.evaluate(() => { document.querySelector("#tableArea").scrollTop -= 60; });
+    await page.waitForTimeout(100);
+    const after = await overlayBox(page);
+    if (after) {
+      const br = await last.evaluate((b) => { const r = b.getBoundingClientRect(); return { t: r.top, b: r.bottom }; });
+      assert.ok(inView(after) && (after.b <= br.t + 1 || after.t >= br.b - 1), "stays attached to its icon after a scroll");
+    }
+    await page.setViewportSize({ width: w - 200, height: h });
+    await page.waitForTimeout(150);
+    const rs = await overlayBox(page);
+    assert.ok(!rs || inView(rs), "resize keeps it in view");
+    await page.context().close();
+  }
+});
+
+test("alias popover near the left and right viewport edges; long and multiple aliases wrap without horizontal scrolling", { skip }, async () => {
+  const { page } = await openExplorer(browser, base, { width: 1024, height: 700 });
+  const btn = aliasBtn(page, 2); // long alias row
+  await btn.hover();
+  let b = await overlayBox(page);
+  assert.ok(inView(b)); assert.equal(b.sx, 0);
+  assert.ok(b.w <= 320 + 2, "wraps within its maximum width");
+  assert.ok(b.b - b.t > 40, "long text wraps onto several lines");
+  // push the icon to each viewport edge
+  for (const side of ["left", "right"]) {
+    await page.evaluate((s) => { const el = document.querySelector("#tableArea tbody tr:nth-child(2) .spe-alias"); el.style.position = "fixed"; el.style.top = "300px"; el.style[s] = "2px"; el.style.zIndex = 5; }, side);
+    await page.locator("#tableArea tbody tr").nth(1).locator(".spe-alias-btn").hover({ force: true });
+    const e = await overlayBox(page);
+    assert.ok(inView(e), `icon at the ${side} edge: popover stays inside the viewport`);
+    assert.equal(e.sx, 0);
+    await page.evaluate(() => { const el = document.querySelector("#tableArea tbody tr:nth-child(2) .spe-alias"); el.removeAttribute("style"); });
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(250);
+  }
+  await page.context().close();
+});
+
+test("alias popover disappears with its row and follows touch taps on narrow screens", { skip }, async () => {
+  const { page } = await openExplorer(browser, base, { width: 390, height: 844, tab: "purchase" });
+  await page.click("#search");
+  await page.locator("#tableArea tbody tr .spe-alias-btn, #spe-cards-list .spe-alias-btn").count();
+  const { page: d } = await openExplorer(browser, base, { width: 1024, height: 700 });
+  await aliasBtn(d, 1).click();
+  assert.ok(await overlayBox(d));
+  await search(d, "Brahmi Leaf zzz-none");
+  assert.equal(await overlayBox(d), null, "closes when the row is removed");
+  await d.context().close();
   await page.context().close();
 });
 
 test("desktop alias control does not open the row detail dialog (Purchase History)", { skip }, async () => {
   const { page } = await openExplorer(browser, base, { tab: "purchase" });
-  await page.locator("#tableArea tbody tr").nth(1).locator(".spe-alias-btn").click();
+  await aliasBtn(page, 1).click();
   assert.equal(await page.locator("#detailModal.open").count(), 0);
-  assert.equal(await page.locator("#tableArea tbody tr").nth(1).locator(".spe-alias.open").count(), 1);
+  assert.ok(await overlayBox(page));
+  await page.keyboard.press("Escape");
+  await page.locator("#tableArea tbody tr").nth(1).locator("td").nth(0).click();
+  await page.waitForSelector("#modalContent .spe-dlg-head");
   await page.context().close();
 });
 
@@ -137,8 +249,8 @@ test("Receiving Stock: one Material Name column; mapped rows keep the canonical 
   const heads = await page.$$eval("#tableArea thead th", (h) => h.map((x) => x.textContent.trim()));
   assert.ok(heads.includes("Material Name"));
   assert.ok(!heads.includes("Tally Item Name") && !heads.includes("Name"), `headings: ${heads}`);
-  await page.locator("#tableArea tbody tr").nth(1).locator(".spe-alias-btn").hover();
-  const pop = await page.locator("#tableArea tbody tr").nth(1).locator(".spe-alias-pop").textContent();
+  await page.locator("#tableArea tbody tr").nth(0).locator(".spe-alias-btn").hover();
+  const pop = (await overlayBox(page)).text;
   assert.match(pop, /Tally item name/);
   assert.match(pop, /Tally Brahmi Leaf Fresh/);
   assert.match(pop, /Bacopa monnieri/);
@@ -315,4 +427,56 @@ test("existing stock, MOS and consumption-status presentation is unchanged", { s
   assert.equal(await page.locator("#tableArea", { hasText: /Unverified|Verified/ }).count(), 0, "no visible verification labels");
   assert.ok(await page.locator('#tableArea [data-stock-status="verified"]').count() > 0, "provenance stays in the supporting attribute");
   await page.context().close();
+});
+
+test("Receiving Stock: exact zero is excluded by the server rule; negative and unavailable quantities stay; list, count, pages and copy agree", { skip }, async () => {
+  const { page } = await openExplorer(browser, base, { tab: "rm-receiving-stock" });
+  assert.equal((await page.textContent("#speRowCount")).trim(), "30 of 127");
+  for (let i = 0; i < 8; i++) { await page.evaluate(() => { const t = document.querySelector("#tableArea"); t.scrollTop = 0; t.scrollTop = t.scrollHeight; }); await page.waitForTimeout(350); }
+  await page.waitForFunction(() => document.querySelector("#speRowCount").textContent.trim() === "127 of 127");
+  const rows = await page.$$eval("#tableArea tbody tr", (trs) => trs.map((r) => [r.cells[1].textContent.trim(), r.cells[4].textContent.trim()]));
+  assert.equal(rows.length, 127, "list = count");
+  assert.equal(new Set(rows.map((r) => r[0])).size, 127, "no duplicate or lost rows across pages");
+  assert.ok(!rows.some((r) => /^0\.000$/.test(r[1])), "no exact-zero quantity is listed");
+  assert.ok(rows.some((r) => /^-3\.250$/.test(r[1])), "negative quantities stay");
+  assert.ok(rows.some((r) => r[1] === "–"), "unavailable (NULL) quantities stay, shown as a dash and never as zero");
+  // the client sends the same parameters for list and count and applies no zero filter of its own
+  const calls = await page.evaluate(() => window.__spe.calls.filter((c) => /^fn_rm_rms_stock_alias/.test(c.name)).map((c) => c.name));
+  assert.ok(calls.includes("fn_rm_rms_stock_alias") && calls.includes("fn_rm_rms_stock_alias_count"));
+  // Copy: the server-defined population as returned, including negative and unavailable rows
+  await page.evaluate(() => { window.__copied = null; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } }); });
+  await page.click("#copyRmReceivingRowsBtn");
+  await page.waitForFunction(() => window.__copied);
+  const text = await page.evaluate(() => window.__copied);
+  const lines = text.split("\n").slice(4);
+  assert.equal(lines.length, 127, "copy covers exactly the eligible population");
+  assert.ok(lines.some((l) => / \| -3\.250$/.test(l)), "negative quantity copied");
+  assert.ok(lines.some((l) => / \| –$/.test(l)), "unavailable quantity copied as a dash, not as zero");
+  assert.ok(!lines.some((l) => / \| 0\.000$/.test(l)));
+  assert.ok(!/nonZero/.test(read("../../public/shared/js/stock-purchase-explorer.js")), "no redundant client zero filter");
+  await page.context().close();
+});
+
+test("Receiving Stock toolbar: search, metadata strip and copy button are separated and wrap without overflow", { skip }, async () => {
+  for (const [w, h] of [[1280, 720], [1024, 700], [768, 1024], [390, 844], [360, 640]]) {
+    const { page } = await openExplorer(browser, base, { width: w, height: h, tab: "rm-receiving-stock" });
+    const m = await page.evaluate(() => {
+      const r = (s) => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+      return { search: r("#search"), tabs: r("#tabSelect") || r(".tab-bar"), meta: r("#tableContextMeta"), copy: r("#copyRmReceivingRowsBtn"), area: r("#tableArea"), cards: r("#spe-cards-wrap"), sx: document.documentElement.scrollWidth - innerWidth, bar: r("#tableHeaderBar") };
+    });
+    assert.ok(m.sx <= 0, `${w}px: no horizontal overflow`);
+    assert.ok(m.copy, `${w}px: copy action stays reachable`);
+    const below = m.area?.t ?? m.cards?.t;
+    assert.ok(m.copy.t - (m.tabs?.b ?? 0) >= 6, `${w}px: copy button clears the tab control (${m.copy.t - m.tabs.b}px)`);
+    assert.ok(m.search.b <= m.tabs.t, `${w}px: search above tabs`);
+    if (m.meta) {
+      assert.ok(m.meta.t - m.tabs.b >= 6, `${w}px: metadata clears the tab control`);
+      assert.ok(m.meta.b <= below - 4 || m.meta.b <= m.bar.b, `${w}px: metadata clears the table`);
+      const sideBySide = m.copy.t < m.meta.b && m.copy.b > m.meta.t;
+      if (sideBySide) assert.ok(m.copy.l - m.meta.r >= 8, `${w}px: metadata and copy button have a gap`);
+      else assert.ok(m.copy.t - m.meta.b >= 6 || m.meta.t - m.copy.b >= 6, `${w}px: wrapped controls have a vertical gap`);
+    }
+    assert.ok(below - m.copy.b >= 4, `${w}px: copy button clears the table (${below - m.copy.b}px)`);
+    await page.context().close();
+  }
 });

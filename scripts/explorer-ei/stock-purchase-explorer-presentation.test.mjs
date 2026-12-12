@@ -178,13 +178,13 @@ test("search field carries the EI row count and the table has no End of results 
   const { page } = await openExplorer(browser, base);
   for (const tab of ["overview", "stock", "purchase", "consumption", "rm-receiving-stock"]) {
     await selectTab(page, tab);
-    assert.equal((await page.textContent("#speRowCount")).trim(), "30 of 150", tab);
+    assert.equal((await page.textContent("#speRowCount")).trim(), tab === "rm-receiving-stock" ? "30 of 127" : "30 of 150", tab);
     assert.equal(await page.evaluate(() => /End of results/i.test(document.querySelector("#tableArea").textContent)), false, tab);
   }
   await page.evaluate(() => { const t = document.querySelector("#tableArea"); t.scrollTop = 0; });
   await page.waitForTimeout(100);
   for (let i = 0; i < 8; i++) { await page.evaluate(() => { const t = document.querySelector("#tableArea"); t.scrollTop = 0; t.scrollTop = t.scrollHeight; }); await page.waitForTimeout(300); }
-  await page.waitForFunction(() => document.querySelector("#speRowCount").textContent.trim() === "150 of 150");
+  await page.waitForFunction(() => document.querySelector("#speRowCount").textContent.trim() === "127 of 127");
   await page.evaluate(() => { const t = document.querySelector("#tableArea"); t.scrollTop = t.scrollHeight; });
   assert.equal(await page.evaluate(() => /End of results/i.test(document.body.textContent)), false);
   const box = await page.evaluate(() => { const c = document.querySelector("#speRowCount").getBoundingClientRect(), i = document.querySelector("#search").getBoundingClientRect(); return c.left >= i.left && c.right <= i.right && c.width > 0; });
@@ -293,8 +293,8 @@ test("tablet width keeps the table lens with horizontal scroll inside the table 
 
 test("PWA compatibility: page, script and stylesheet versions advance together; the service worker is untouched", () => {
   const html = fs.readFileSync(new URL("../../public/shared/stock-purchase-explorer.html", import.meta.url), "utf8");
-  assert.match(html, /css\/sasv-stock-purchase-explorer\.css\?v=20261212-canon/);
-  assert.match(html, /js\/stock-purchase-explorer\.js\?v=20261212-canon/);
+  assert.match(html, /css\/sasv-stock-purchase-explorer\.css\?v=20261212-refine/);
+  assert.match(html, /js\/stock-purchase-explorer\.js\?v=20261212-refine/);
   const sw = fs.readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
   assert.ok(!sw.includes("sasv-stock-purchase-explorer.css"), "service worker untouched (protected by the PEC guard; the versioned URL is a fresh cache key)");
 });

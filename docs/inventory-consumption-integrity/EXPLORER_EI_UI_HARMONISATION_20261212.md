@@ -76,3 +76,15 @@ Removed from the Explorer: the legacy-mode query branches, the `canonicalConsump
 - Fixed the phone scroll defect introduced with the flat-row card panel: `.spe-cards-list` had `overflow:hidden`, which let the flex column shrink it below its content and froze scrolling after the first cards.
 - Tests: `scripts/explorer-ei/stock-purchase-explorer-canonical.test.mjs` plus the updated presentation tests and `scripts/spe-search-browser.mjs`; the stub rejects retired endpoints.
 - Assets bumped to `?v=20261212-canon`. `public/sw.js` untouched.
+
+## Final refinements and closure (2026-12-12)
+
+Owner reviewed the refinements locally (synthetic preview plus real-contract preview) and accepted them, then authorised publication. Assets are `?v=20261212-refine`; `public/sw.js` is unchanged.
+
+- **Alias information icon:** exact Executive Intelligence `.kpi-info-btn` icon (15px, same geometry, 20px round hit area, info-tinted hover/focus/open). Rendered only where aliases or a Tally source name exist.
+- **Alias popover:** one viewport-aware overlay mounted on `<body>` (it was previously clipped by the table scroll container). Flips above/below, stays inside the viewport at both edges, wraps long and multiple aliases, no horizontal scroll. Hover, focus and click/touch; dismissed by Escape, outside click, focus loss, row removal or the icon leaving its scroll container; repositioned on scroll and resize. Row-click actions are unaffected.
+- **Receiving Stock toolbar:** the context strip was a shrinkable flex item and touched the tabs and table; it now keeps EI-token gaps and wraps on narrow screens.
+- **Receiving Stock population:** exact-zero quantities are excluded by the server (`fn_rm_rms_stock_alias` and `fn_rm_rms_stock_alias_count`, migration `20261212161244_spe_receiving_stock_nonzero.sql`, main `8e6d3687`). The client no longer filters zeros in Copy (which also dropped unavailable quantities); negative and unavailable quantities are copied as returned. Other tabs still list zero-stock materials. `source_key` is not a row identifier and is never used to deduplicate.
+- **Lint:** the three write-only `LAST_RM_RECEIVING_*` variables were removed; the Explorer files lint clean.
+- **Evidence:** 42 Explorer browser/static tests (synthetic Supabase stub that mirrors the server zero rule) plus `scripts/spe-search-browser.mjs`; viewports 1280, 1024, 768, 390 and 360. Synthetic results are simulation evidence, not authenticated production readback. Server-side readback (35 mapped records, 141 zero records excluded, 30+5 paging, valuation unchanged, anon denied) is recorded in the server handover.
+- **Electron:** no separate release; these client changes ship in the next regular Electron release.

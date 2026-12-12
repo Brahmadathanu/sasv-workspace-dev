@@ -91,9 +91,6 @@ let LAST_ACTIVE_ROWS = [];
 let LAST_RM_RECEIVING_ROWS = [];
 // reference to avoid 'assigned but never used' warnings in some linters
 void LAST_RM_RECEIVING_ROWS;
-let LAST_RM_RECEIVING_TOTAL = 0;
-let LAST_RM_RECEIVING_AS_OF_DATE = null;
-let LAST_RM_RECEIVING_INSERTED_AT = null;
 let STOCK_VALUE_SUMMARY = [];
 let STOCK_VALUE_TOTAL = null;
 
@@ -1491,20 +1488,11 @@ function copyRmReceivingRows() {
         return;
       }
 
-      // Filter to non-zero qty only
-      const nonZeroRows = allRows.filter((r) => {
-        const q = parseFloat(r.qty_value);
-        return !isNaN(q) && q !== 0;
-      });
-
-      if (!nonZeroRows.length) {
-        showStatusToast("No non-zero rows to copy", "info");
-        return;
-      }
-
+      // The server RPC already defines the eligible population (exact zero quantities are excluded;
+      // negative and unavailable quantities are kept), so the copy applies no filter of its own.
       // Derive the as-of date from the first row or today
       const asOfDate =
-        nonZeroRows[0]?.as_of_date || new Date().toISOString().slice(0, 10);
+        allRows[0]?.as_of_date || new Date().toISOString().slice(0, 10);
 
       const lines = [
         "*RM Receiving Stock*",
@@ -1513,7 +1501,7 @@ function copyRmReceivingRows() {
         "*Item Name | Qty*",
       ];
 
-      nonZeroRows.forEach((row) => {
+      allRows.forEach((row) => {
         const name = stripHtmlTags(row.name || row.tally_item_name || "—");
         const qty = stripHtmlTags(formatIndianNumber(row.qty_value));
         lines.push(`${name} | ${qty}`);
@@ -1695,7 +1683,8 @@ function aliasSupport(row, withSource = false) {
   const source = withSource && row?.name && row?.tally_item_name && row.tally_item_name !== row.name ? row.tally_item_name : "";
   return { aliases, source };
 }
-const ALIAS_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.8" r="0.6" fill="currentColor"/></svg>';
+// The exact information icon used by Executive Intelligence (.kpi-info-btn): 15px, circle r=10, stroke 2.
+const ALIAS_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>';
 // Desktop: a compact info control beside the name with hover / focus / click disclosure. Nothing is rendered when there is no alias.
 function aliasInfoHtml(row, withSource) {
   const { aliases, source } = aliasSupport(row, withSource);
@@ -1705,7 +1694,7 @@ function aliasInfoHtml(row, withSource) {
   const sections = [];
   if (source) sections.push(`<span class="spe-alias-sec"><span class="spe-alias-k">Tally item name</span><span>${escapeHtml(source)}</span></span>`);
   if (aliases.length) sections.push(`<span class="spe-alias-sec"><span class="spe-alias-k">${TALLY_ALIAS_LABEL}</span><ul>${aliases.map((a) => `<li>${escapeHtml(a.text)}</li>`).join("")}</ul></span>`);
-  return `<span class="spe-alias"><button type="button" class="spe-alias-btn" aria-expanded="false" aria-describedby="${id}" aria-label="${escapeHtml(`Tally aliases and source name for ${primary}`)}">${ALIAS_ICON}</button><span class="spe-alias-pop" role="tooltip" id="${id}">${sections.join("")}</span></span>`;
+  return `<span class="spe-alias"><button type="button" class="spe-alias-btn" aria-expanded="false" aria-label="${escapeHtml(`Tally aliases and source name for ${primary}`)}">${ALIAS_ICON}</button><span class="spe-alias-pop" id="${id}" hidden>${sections.join("")}</span></span>`;
 }
 function nameTd(row, withSource = false) {
   const primary = row.name || row.tally_item_name || "–";
@@ -1720,9 +1709,67 @@ function speAliasCardHtml(row) {
   const id = `speAliasList${++aliasSeq}`;
   return `<div class="spe-result-card-alias"><span class="spe-alias-k">${TALLY_ALIAS_LABEL}</span> <span class="spe-alias-first">${escapeHtml(first)}</span>${more ? `<button type="button" class="spe-alias-more" aria-expanded="false" aria-controls="${id}" data-label="${aliases.length > 1 ? `+${aliases.length - 1} more` : "Show all"}">${aliases.length > 1 ? `+${aliases.length - 1} more` : "Show all"}</button><ul class="spe-alias-list" id="${id}" hidden>${aliases.map((a) => `<li>${escapeHtml(a.text)}</li>`).join("")}</ul>` : ""}</div>`;
 }
-function setAliasOpen(wrap, open) {
-  wrap.classList.toggle("open", open);
-  wrap.querySelector(".spe-alias-btn")?.setAttribute("aria-expanded", String(open));
+// One viewport-aware overlay mounted on <body>, outside every scroll/overflow container, shared by all alias buttons.
+const aliasPop = { el: null, btn: null, pinned: false, hoverTimer: 0 };
+function aliasOverlay() {
+  if (!aliasPop.el) {
+    const el = document.createElement("div");
+    el.id = "speAliasOverlay";
+    el.className = "spe-alias-overlay";
+    el.setAttribute("role", "tooltip");
+    el.hidden = true;
+    document.body.appendChild(el);
+    aliasPop.el = el;
+  }
+  return aliasPop.el;
+}
+function positionAliasOverlay() {
+  const { el, btn } = aliasPop;
+  if (!el || !btn || el.hidden) return;
+  if (!btn.isConnected || !btn.getClientRects().length) { hideAliasOverlay(); return; }
+  const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight, gap = 6, edge = 8;
+  const r = btn.getBoundingClientRect();
+  // the trigger scrolled out of its container: close rather than float over unrelated content
+  const host = btn.closest("#tableArea, #spe-cards-wrap, #modalContent");
+  if (host) { const h = host.getBoundingClientRect(); if (r.bottom < h.top || r.top > h.bottom) { hideAliasOverlay(); return; } }
+  el.style.maxWidth = Math.min(320, vw - 2 * edge) + "px";
+  el.style.maxHeight = "";
+  const below = vh - r.bottom - gap - edge, above = r.top - gap - edge;
+  const w = el.offsetWidth;
+  let h = el.offsetHeight;
+  const placeBelow = h <= below || below >= above;
+  const room = placeBelow ? below : above;
+  if (h > room) { el.style.maxHeight = Math.max(80, room) + "px"; h = el.offsetHeight; }
+  const top = placeBelow ? r.bottom + gap : r.top - gap - h;
+  const left = Math.min(Math.max(edge, r.left + r.width / 2 - w / 2), Math.max(edge, vw - w - edge));
+  el.style.top = Math.round(Math.max(edge, top)) + "px";
+  el.style.left = Math.round(left) + "px";
+  el.dataset.placement = placeBelow ? "below" : "above";
+}
+function showAliasOverlay(btn, pinned) {
+  const tpl = btn.closest(".spe-alias")?.querySelector(".spe-alias-pop");
+  if (!tpl) return;
+  clearTimeout(aliasPop.hoverTimer);
+  if (aliasPop.btn && aliasPop.btn !== btn) aliasPop.btn.setAttribute("aria-expanded", "false");
+  const el = aliasOverlay();
+  el.innerHTML = tpl.innerHTML;
+  el.hidden = false;
+  aliasPop.btn = btn;
+  aliasPop.pinned = pinned;
+  btn.setAttribute("aria-expanded", "true");
+  btn.setAttribute("aria-describedby", el.id);
+  positionAliasOverlay();
+}
+function hideAliasOverlay() {
+  clearTimeout(aliasPop.hoverTimer);
+  if (aliasPop.btn) { aliasPop.btn.setAttribute("aria-expanded", "false"); aliasPop.btn.removeAttribute("aria-describedby"); }
+  if (aliasPop.el) aliasPop.el.hidden = true;
+  aliasPop.btn = null;
+  aliasPop.pinned = false;
+}
+function scheduleHideAlias() {
+  clearTimeout(aliasPop.hoverTimer);
+  aliasPop.hoverTimer = setTimeout(() => { if (!aliasPop.pinned && !(aliasPop.btn && aliasPop.btn === document.activeElement)) hideAliasOverlay(); }, 120);
 }
 function wireAliasDisclosure() {
   if (document.body.dataset.speAliasWired) return;
@@ -1735,8 +1782,12 @@ function wireAliasDisclosure() {
       return;
     }
     const btn = ev.target.closest?.(".spe-alias-btn");
-    document.querySelectorAll(".spe-alias.open").forEach((w) => { if (!btn || !w.contains(btn)) setAliasOpen(w, false); });
-    if (btn) { const w = btn.closest(".spe-alias"); setAliasOpen(w, !w.classList.contains("open")); return; }
+    if (btn) {
+      // click / touch pins it open; a second click closes it
+      if (aliasPop.btn === btn && aliasPop.pinned) hideAliasOverlay(); else showAliasOverlay(btn, true);
+      return;
+    }
+    if (aliasPop.btn && !ev.target.closest?.("#speAliasOverlay")) hideAliasOverlay();
     const more = ev.target.closest?.(".spe-alias-more");
     if (more) {
       const list = document.getElementById(more.getAttribute("aria-controls"));
@@ -1748,10 +1799,32 @@ function wireAliasDisclosure() {
     }
   });
   document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape") return;
-    document.querySelectorAll(".spe-alias.open").forEach((w) => setAliasOpen(w, false));
-    if (document.activeElement?.closest?.(".spe-alias")) document.activeElement.blur();
+    if (ev.key !== "Escape" || !aliasPop.btn) return;
+    hideAliasOverlay(); // focus stays on the icon; the popover returns on the next focus, hover or click
   });
+  // pointer hover (mouse only) and keyboard focus show it without a click
+  document.addEventListener("pointerover", (ev) => {
+    if (ev.pointerType && ev.pointerType !== "mouse") return;
+    const btn = ev.target.closest?.(".spe-alias-btn");
+    if (btn) { if (!(aliasPop.pinned && aliasPop.btn !== btn)) showAliasOverlay(btn, aliasPop.pinned && aliasPop.btn === btn); return; }
+    if (ev.target.closest?.("#speAliasOverlay")) clearTimeout(aliasPop.hoverTimer);
+  });
+  document.addEventListener("pointerout", (ev) => {
+    if (ev.pointerType && ev.pointerType !== "mouse") return;
+    if (ev.target.closest?.(".spe-alias-btn, #speAliasOverlay") && !aliasPop.pinned) scheduleHideAlias();
+  });
+  document.addEventListener("focusin", (ev) => {
+    const btn = ev.target.closest?.(".spe-alias-btn");
+    if (btn) { showAliasOverlay(btn, false); return; }
+    if (aliasPop.btn && !ev.target.closest?.("#speAliasOverlay")) hideAliasOverlay();
+  });
+  document.addEventListener("focusout", (ev) => {
+    if (ev.target.closest?.(".spe-alias-btn") && !aliasPop.pinned) scheduleHideAlias();
+  });
+  // scrolling any ancestor or resizing never leaves a detached or misplaced popover
+  window.addEventListener("scroll", () => positionAliasOverlay(), true);
+  window.addEventListener("resize", () => positionAliasOverlay());
+  new MutationObserver(() => { if (aliasPop.btn && !aliasPop.btn.isConnected) hideAliasOverlay(); }).observe(document.body, { childList: true, subtree: true });
 }
 
 function speResultCardHtml(index, spec) {
@@ -2420,17 +2493,12 @@ function renderRmReceivingStockTable(rows, totalCount = 0, opts = {}) {
     if (!rows || !rows.length) {
       LAST_RM_RECEIVING_ROWS = [];
       LAST_ACTIVE_ROWS = [];
-      LAST_RM_RECEIVING_TOTAL = 0;
-      LAST_RM_RECEIVING_AS_OF_DATE = null;
-      LAST_RM_RECEIVING_INSERTED_AT = null;
       updateTableContextMeta(
         "Stock Stage: Receiving · Godown: Warehouse No.2 (RMS)",
       );
       clearTableHeaderActions();
       return renderNoData();
     }
-    LAST_RM_RECEIVING_AS_OF_DATE = rows[0]?.as_of_date || null;
-    LAST_RM_RECEIVING_INSERTED_AT = rows[0]?.inserted_at || null;
     updateTableContextMeta(
       "Stock Stage: Receiving · Godown: Warehouse No.2 (RMS)",
     );
@@ -2465,7 +2533,6 @@ function renderRmReceivingStockTable(rows, totalCount = 0, opts = {}) {
     LAST_ACTIVE_ROWS = LAST_ACTIVE_ROWS.concat(rows);
     syncSpeCards(rows, { append: true, startIndex });
   }
-  LAST_RM_RECEIVING_TOTAL = totalCount || 0;
   setHasMoreFromBatch(rows.length, totalCount, LAST_ACTIVE_ROWS.length);
   ensureScrollSentinel();
   updateScrollSentinel();
