@@ -932,7 +932,7 @@ test("responsive: masters and terms are usable at tablet and phone widths withou
       await masterRow(page, "Dealer").click();
       assert.equal(await page.locator(".kyc-mpanel form").isVisible(), true, `${name}: the editor is reachable`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
-      if (evidenceDir) { await shot(page, `08-masters-${name}`); await gotoSection(page, "commercial"); await shot(page, `09-commercial-${name}`); }
+      if (evidenceDir) { await shot(page, `08-masters-${name}`); await page.locator(".kyc-mpanel .kyc-buttons [data-close]").click(); await gotoSection(page, "commercial"); await shot(page, `09-commercial-${name}`); }
       assert.deepEqual(errors, []);
     }
   });
