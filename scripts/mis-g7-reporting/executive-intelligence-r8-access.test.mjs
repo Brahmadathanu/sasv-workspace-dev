@@ -248,7 +248,7 @@ test("roles: KYC-only entry works without Finance or any analytical lens", { ski
   await kyc.locator(".kyc-row[data-id]").first().click();
   await kyc.locator('[name="business_name"]').waitFor();
   assert.equal(await kyc.locator('[data-act="activate-next"]').count(), 0, "no lifecycle actions");
-  assert.equal(await kyc.locator('[name="verification_status"]').isDisabled(), true);
+  assert.equal(await kyc.locator('[name="verification_status"]').count(), 0, "verification is a status display, never an editable field");
   assert.equal(await kyc.getByText("Ledger aliases").count(), 0, "aliases need Identity view");
   assert.equal(await kyc.getByText(/Outstanding ₹/).count(), 0);
   assert.equal(await kyc.locator('[data-act="save"]').count(), 1, "KYC edit still saves the profile");

@@ -184,20 +184,22 @@ export const EI_R8_FINAL_CLIENT_BLOBS = Object.freeze({
 // Standalone Debtor KYC Workbench (owner-approved 12 Dec 2026): exact client blobs and the two reviewed migrations, this branch only.
 export const EI_KYC_WORKBENCH_BRANCH = "feat/debtor-kyc-workbench";
 export const EI_KYC_WORKBENCH_CLIENT_BLOBS = Object.freeze({
-  "public/shared/css/sasv-debtor-kyc-workbench.css": "0f675cbd97624128fd5280648201dbc925d5e0a9",
-  "public/shared/debtor-kyc.html": "07e3985b3081342eb2c050b899b9ae5cb7eac5d3",
-  "public/shared/executive-mis-dashboard.html": "bbb88d062b785db6be9f47fea63c253ee853f546",
-  "public/shared/js/debtor-kyc-access.js": "9bb2dbc9bcfa7bb6f6a74a0bb8cdb68182b0cea6",
-  "public/shared/js/debtor-kyc-audit.js": "cca00d956f39432a2cd8be9b7e3cef29faa0e1e6",
-  "public/shared/js/debtor-kyc-commercial.js": "40963bd238ceae92f7f1d9834306441651ee3585",
-  "public/shared/js/debtor-kyc-masters.js": "1f8cc40db1d086cf495876d8b00ec5925c9a7dbf",
-  "public/shared/js/debtor-kyc-model.js": "4695e5ba4a8684bc3816a98b4bf38aeab65b4db8",
+  "public/shared/css/sasv-debtor-kyc-workbench.css": "c4c8ca519b32ca845fb9ae07350418b2c6954c88",
+  "public/shared/debtor-kyc.html": "560ad3aa256b38db38532dfa9220810eece37e93",
+  "public/shared/executive-mis-dashboard.html": "56f62b7a508592201d98b83bbc9d135dab0c4918",
+  "public/shared/js/debtor-kyc-access.js": "f60112764fe50934254fc8ad8dce8ae56746472a",
+  "public/shared/js/debtor-kyc-audit.js": "f1360fc9e98fe1c3a69896ae5ccb90cf92711d41",
+  "public/shared/js/debtor-kyc-commercial.js": "1f69dbb128654de65a8efa93e7e83330d4675113",
+  "public/shared/js/debtor-kyc-identity.js": "d20f646fcda8f57c168fbd4e94ee765a20bce177",
+  "public/shared/js/debtor-kyc-masters.js": "780c139856ca1bba19e60ef0045bc37db42c566e",
+  "public/shared/js/debtor-kyc-model.js": "a79569cf7b2f57a20ffcde087c117a82dbdedd30",
   "public/shared/js/debtor-kyc-ui.js": "5d000414f8b836cbd7be0d025f410b5942a6035d",
-  "public/shared/js/debtor-kyc-workbench.js": "3aa8b034e00f21af560f30b1a73b10a8f06e58cb",
+  "public/shared/js/debtor-kyc-workbench.js": "eaeded74ef9bfa3f0b2fe6f34d20a4930980b6f7",
   "public/shared/js/debtor-kyc.js": "b51dc62287f058b123803f113306d685004a25cc",
+  "public/shared/js/ei-capabilities.js": "32600909563bac51f3620910a797bdc6c7f476bc",
   "public/shared/js/ei-debtor-contract.js": "b1f392d2212e0ee34ad15d08c06e9601a3acda64",
   "public/shared/js/ei-debtor-workspace.js": "d451450a4fa1bbe59f67f427edd389b6a7d47a12",
-  "public/shared/js/executive-mis-dashboard.js": "1b6845489ffb1f0cb4a8904210d70dc8a35b1fa4"
+  "public/shared/js/executive-mis-dashboard.js": "b73dc3ea74bbadf4626eba8beed6ed0741f3a13a"
 });
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
  const pins = branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
