@@ -238,3 +238,24 @@ dialog.kyc-dialog .kyc-top-actions { margin-right: 44px; }
 .kyc-reason > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .kyc-actions .kyc-reason { align-self: center; }
 .kyc-list-sub { flex-wrap: wrap; justify-content: flex-start; } .kyc-list-sub .kyc-meta { margin-left: auto; }
+
+/* ---- final integration: verified-profile lock, export menu, new debtor, Tally ledger reconciliation ------------------------------ */
+.kyc-lock { display: flex; gap: 8px; align-items: flex-start; margin: 10px 16px 0; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--sasv-warning-border, #e8cf8a); background: var(--kyc-warn-bg); font-size: var(--sasv-text-sm, 0.8125rem); }
+.kyc-lock.is-open { border-color: var(--sasv-info-border, #bcd3ee); background: var(--sasv-info-bg, #eaf3fd); } .kyc-lock .kyc-ico { flex: none; margin-top: 2px; }
+.kyc-static { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-weight: 600; }
+.kyc-pick.is-locked { display: inline-flex; align-items: center; justify-content: center; color: var(--kyc-muted); width: 16px; height: 16px; }
+.kyc-exportmenu { margin: 0 12px 6px; padding: 8px 10px; border: 1px solid var(--kyc-border); border-radius: 8px; background: var(--kyc-surface); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.kyc-exportmenu[hidden] { display: none; } .kyc-exportmenu .kyc-sub { margin: 0; }
+.kyc-newdebtor { padding: 12px 16px 16px; max-width: 760px; } .kyc-matches { margin: 6px 0 10px; }
+.kyc-matches .kyc-picklist, .kyc-tpanel .kyc-picklist { max-width: 560px; } .kyc-tpanel .kyc-picklist li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 0; border-bottom: 1px solid var(--kyc-border); }
+.kyc-hint.is-ok { color: var(--kyc-ok, #1c7c4f); }
+.kyc-tally { flex: 1; min-height: 0; display: grid; grid-template-columns: 320px minmax(0, 1fr); background: var(--kyc-bg); }
+.kyc-tlist { display: flex; flex-direction: column; min-height: 0; padding: 8px 10px; background: var(--kyc-surface); border-right: 1px solid var(--kyc-border); overflow: hidden; }
+.kyc-tlist-body { flex: 1; min-height: 0; overflow-y: auto; margin-top: 8px; } .kyc-tl { list-style: none; margin: 0; padding: 0; }
+.kyc-tl .kyc-row { width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--kyc-border); background: none; font: inherit; cursor: pointer; }
+.kyc-tpanel { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.kyc-tally .kyc-back { display: none; }
+@media (max-width: 839px) {
+  .kyc-tally { grid-template-columns: minmax(0, 1fr); } .kyc-tally[data-tpane="list"] .kyc-tpanel, .kyc-section[data-tpane="list"] .kyc-tpanel { display: none; }
+  .kyc-section[data-tpane="panel"] .kyc-tlist { display: none; } .kyc-tally .kyc-back { display: inline-flex; }
+}

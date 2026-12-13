@@ -1,9 +1,9 @@
 // Commercial terms (discount and scheme policies) inside the Debtor KYC workspace, over the existing canonical ei_debtor_terms_* and
 // ei_debtor_scheme_page contracts. Two scopes: a type-and-region default, or one debtor's override. Rendering follows rights.commercial
 // ({view, edit}) and rights.audit; nothing is requested without the right and the server enforces every write.
-import { esc, glyph, badge, stateBox, fieldInput, reasonField, toIst } from "./debtor-kyc-ui.js?v=20261212-kyc3";
+import { esc, glyph, badge, stateBox, fieldInput, reasonField, toIst } from "./debtor-kyc-ui.js?v=20261213-kyc4";
 import { debtorError } from "./ei-debtor-contract.js?kyc=4";
-import { mountHistory } from "./debtor-kyc-audit.js?v=20261212-kyc3";
+import { mountHistory } from "./debtor-kyc-audit.js?v=20261213-kyc4";
 
 const PAGE = 25;
 const SOURCE = { OVERRIDE: "Debtor override", TYPE: "Type–region default", UNCONFIGURED: "Not configured" };
@@ -37,20 +37,20 @@ export function mountCommercial(host, ctx) {
             <form class="kyc-idform" data-idform><label class="kyc-fld"><span class="kyc-fld-l">Or open by debtor ID</span><span class="kyc-inline"><input name="cid" inputmode="numeric" pattern="[1-9][0-9]*" placeholder="Debtor ID"><button type="submit" class="kyc-btn">Open</button></span></label><small class="kyc-err" data-id-err role="alert"></small></form>`}</div>`}`;
   }
 
-  // ---- debtor finder: the register (KYC view), a host-supplied finder (Executive Intelligence Finance lens) or a typed ID — never an unauthorised read.
+  // ---- debtor finder: the non-financial ei_debtor_commercial_lookup (Commercial Terms view only; no KYC register, no Finance data).
   let pickSeq = 0;
   async function findDebtors(query) {
     const picker = $("[data-picker]"); if (!picker) return;
     const mine = ++pickSeq;
-    if (!rights.view && !ctx.debtorFinder) { picker.innerHTML = '<p class="kyc-hint">Enter the debtor ID to open a debtor’s policies.</p>'; return; }
+    const text = String(query || "").trim();
+    if (text.length < 2) { picker.innerHTML = '<p class="kyc-hint">Type at least two letters of the debtor name, or enter the debtor ID.</p>'; return; }
     picker.innerHTML = stateBox("Searching…", "loading");
     try {
-      let list;
-      if (rights.view) { const d = await read("ei_debtor_register_page", { p_search: query, p_limit: 20, p_offset: 0 }); list = (d.rows || []).filter((r) => r.debtor_id).map((r) => ({ id: r.debtor_id, label: r.display_name || r.ledger_name })); }
-      else list = await ctx.debtorFinder(query); // supplied by the Executive Intelligence host for Finance-lens users; never requested here
+      const data = await read("ei_debtor_commercial_lookup", { p_search: text, p_limit: 25 });
+      const list = (Array.isArray(data) ? data : []).map((r) => ({ id: r.debtor_id, label: r.display_name }));
       if (gone || mine !== pickSeq) return;
-      picker.innerHTML = list.length ? `<ul class="kyc-picklist">${list.map((r) => `<li><button type="button" data-pick="${esc(r.id)}" data-label="${esc(r.label)}">${esc(r.label)}</button></li>`).join("")}</ul>` : '<p class="kyc-hint">No matching debtors.</p>';
-    } catch (error) { if (!gone && mine === pickSeq) picker.innerHTML = stateBox(esc(debtorError(error)), "error"); }
+      picker.innerHTML = list.length ? `<ul class="kyc-picklist">${list.map((r) => `<li><button type="button" data-pick="${esc(r.id)}" data-label="${esc(r.label)}">${esc(r.label)} <small>#${esc(r.id)}</small></button></li>`).join("")}</ul>` : '<p class="kyc-hint">No matching debtors.</p>';
+    } catch (error) { if (!gone && mine === pickSeq) picker.innerHTML = stateBox(esc(debtorError(error)), "error"); if (String(error?.code) === "42501") ctx.onDenied?.(); }
   }
 
   async function loadHistory(reset = true) {

@@ -1,11 +1,11 @@
 import { CLASS_DIMENSIONS, KYC_ROUTE, INCOMPLETE_KYC_ROUTE, KYC_TOOLS_ROUTE, isKycRoute, classificationArgs, changeClassification, collectBillPages, debtorError } from "./ei-debtor-contract.js?kyc=4";
 import { classificationFields, swapFields } from "./ei-debtor-workspace.js?kyc=11";
-import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261212-kyc3";
-import { kycRightsFromWorkspace } from "./debtor-kyc-access.js?v=20261212-kyc3";
+import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261213-kyc4";
+import { kycRightsFromWorkspace } from "./debtor-kyc-access.js?v=20261213-kyc4";
 import {
   emptyCapabilities, capabilitiesFromResponse, canLens, canSource, canEnterKyc, kycOnly, hasAnyAccess, landingTab, visibleTabIds, workspaceRights,
   capabilitySignature, lostRights, isPermissionDenied,
-} from "./ei-capabilities.js?ei-r8=1";
+} from "./ei-capabilities.js?ei-r8=2";
 import { supabase } from "./supabaseClient.js";
 import { renderOperationalStock } from "./operational-stock.js?v=20261211-stock";
 import { Platform } from "./platform.js";
@@ -1697,8 +1697,6 @@ function openDebtorKyc(hash, trigger) {
   const initialSection = hash === KYC_TOOLS_ROUTE ? (rights().master.view ? "masters" : rights().commercial.view ? "commercial" : "register") : undefined;
   workbench = mountDebtorKycWorkbench(el.querySelector(".kyc-host"), {
     read: readDebtorRpc, rights: kycRightsFromWorkspace(rights()), mode: "embedded", initialSection,
-    // A person with commercial terms and the Finance lens (but no KYC view) may pick a debtor from the Finance receivables list.
-    debtorFinder: rights().finance ? async (search) => (await readDebtorRpc("get_mis_finance_party_page", { p_search: search, p_group_filter: "receivables", p_limit: 20, p_offset: 0 })).filter((row) => row.debtor_id).map((row) => ({ id: row.debtor_id, label: row.party_name })) : undefined,
     initial: hash === INCOMPLETE_KYC_ROUTE ? { partition: "unclassified" } : undefined,
     // A server refusal re-reads the one capability contract; the workbench then re-renders from what is still granted.
     onDenied: async () => { await refreshCapabilities(); return kycRightsFromWorkspace(rights()); },

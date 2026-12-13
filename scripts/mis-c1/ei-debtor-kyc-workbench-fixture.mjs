@@ -1,5 +1,6 @@
-// Synthetic Debtor KYC workbench contract (browser-side). Mimics the DEPLOYED 16-argument ei_debtor_register_page, ei_debtor_profile,
-// ei_debtor_save, ei_debtor_lookups and ei_capabilities. No connection, no production records or credentials.
+// Synthetic Debtor KYC workbench contract (browser-side). Mimics the DEPLOYED non-financial ei_debtor_kyc_register_page (and the legacy EI
+// ei_debtor_register_page), ei_debtor_profile, ei_debtor_save (incl. REOPEN and verified-profile protection), ei_debtor_create,
+// ei_debtor_commercial_lookup, ei_debtor_kyc_export, the Tally master queue and ei_capabilities. No connection, no production records or credentials.
 // Choose the account with ?caps=<preset>: marketing | supervisor | viewonly | finance | ei-full | none | error.
 export function kycWorkbenchFixture() {
   const mis = window.__mis;
@@ -11,19 +12,23 @@ export function kycWorkbenchFixture() {
     marketing: { view: 1, edit: 1, lifecycle: 0, balance: 0 }, supervisor: { view: 1, edit: 1, lifecycle: 1, balance: 0 }, viewonly: { view: 1, edit: 0, lifecycle: 0, balance: 0 },
     finance: { view: 1, edit: 1, lifecycle: 1, balance: 1 }, "ei-full": { view: 1, edit: 1, lifecycle: 1, balance: 1, ei: 1 }, none: { view: 0, edit: 0, lifecycle: 0, balance: 0 },
     // Specialist rights are 0 (none), 1 (view) or 2 (edit). A standalone user holds them with module:debtor-kyc and never with EI entry.
-    admin: { view: 1, edit: 1, lifecycle: 1, balance: 0, master: 2, commercial: 2, identity: 2, audit: 1 },
+    admin: { view: 1, edit: 1, lifecycle: 1, balance: 0, master: 2, commercial: 2, identity: 2, audit: 1, amendment: 2, kyc_export: 1 },
     mastersview: { view: 1, edit: 1, lifecycle: 0, balance: 0, master: 1, audit: 1 }, specialist: { view: 1, edit: 1, lifecycle: 0, balance: 0, commercial: 2 },
+    // amendment / kyc_export: 0 none, 1 view (export needs view), 2 edit.
+    amender: { view: 1, edit: 1, lifecycle: 0, amendment: 2 }, supervisor2: { view: 1, edit: 1, lifecycle: 1, amendment: 0 }, exporter: { view: 1, edit: 0, kyc_export: 1 },
+    creator: { view: 1, edit: 1, identity: 2 }, identityview: { view: 1, edit: 1, identity: 1 }, commercialonly: { view: 0, edit: 0, commercial: 2 },
+    "finance-kyc": { view: 1, edit: 1, lifecycle: 1, balance: 1, ei: 1, finance: 1, identity: 2, amendment: 2, kyc_export: 1, commercial: 2 },
     "ei-tools": { view: 1, edit: 1, lifecycle: 1, balance: 1, ei: 1, master: 2, commercial: 2, identity: 2, audit: 1 },
   };
   const grant = () => ({ ...(P[caps] || P.none), ...(window.__kycGrant || {}) });
   const flag = (view, edit) => ({ view: !!view, edit: !!edit });
   const sp = (level) => flag(level >= 1, level >= 2);
-  const lenses = (on) => Object.fromEntries(["overview", "materials", "finished_goods", "production", "sales", "finance", "alerts"].map((k) => [k, flag(on, false)]));
+  const lenses = (on, fin) => Object.fromEntries(["overview", "materials", "finished_goods", "production", "sales", "finance", "alerts"].map((k) => [k, flag(k === "finance" ? fin ?? on : on, false)]));
   mis.handlers.ei_capabilities = () => {
     if (caps === "error") return fail("XX000");
     const g = grant();
-    return ok({ entry: flag(g.ei, g.ei), scope: "all", lenses: lenses(g.ei), allowed_source_sections: [],
-      specialized: { kyc: flag(g.view, g.edit), commercial: sp(g.commercial), lifecycle: flag(g.lifecycle, g.lifecycle), master: sp(g.master), identity: sp(g.identity), audit: sp(g.audit), export: flag(0, 0) },
+    return ok({ entry: flag(g.ei, g.ei), scope: "all", lenses: lenses(g.ei, g.finance ?? g.ei), allowed_source_sections: g.finance ? ["finance"] : [],
+      specialized: { kyc: flag(g.view, g.edit), commercial: sp(g.commercial), lifecycle: flag(g.lifecycle, g.lifecycle), master: sp(g.master), identity: sp(g.identity), audit: sp(g.audit), export: flag(0, 0), amendment: sp(g.amendment), kyc_export: flag(g.kyc_export, 0) },
       controls: { finance_export: false, debtor_lifecycle: !!g.lifecycle && !!g.edit, debtor_balance: !!g.balance }, alert_handling_supported: false });
   };
 
@@ -68,7 +73,7 @@ export function kycWorkbenchFixture() {
     const name = `${W1[(id * 7) % W1.length]} ${W2[(id * 3) % W2.length]}, ${W3[(id * 7) % W3.length]} ${id}`;
     const bucket = id % 20; // 0 no profile, 1-2 draft partial, 3 draft empty class, 4 review draft complete, 5 inactive, 6 invalid active, else active verified
     const di = 100 + ((id * 5) % D.length), type = 1 + (id % 4);
-    const rec = { id, ledger_name: name, revision: 0, profile: null, lifecycle: null, verification: null, classification: { ...blank }, updated_at: new Date(Date.now() - ((id * 53) % 400) * 864e5).toISOString() };
+    const rec = { id, ledger_name: name, canonical_name: null, identity_source: "TALLY", amend: false, revision: 0, profile: null, lifecycle: null, verification: null, classification: { ...blank }, updated_at: new Date(Date.now() - ((id * 53) % 400) * 864e5).toISOString() };
     if (bucket === 0) { /* no profile */ }
     else {
       rec.profile = { business_name: id % 3 ? name.split(",")[0] : null, contact_person: id % 5 === 0 ? "Manager" : null, phone: id % 4 ? "98" + String(10000000 + id * 137).slice(0, 8) : null, alternate_phone: null, email: id % 6 === 0 ? `shop${id}@example.test` : null, address_line_1: id % 7 ? `${id}/A Main Road` : null, address_line_2: null, locality: null, postal_code: id % 4 ? String(670000 + (id % 90)) : null, state_name: null, country_name: "India", gstin: null, notes: null };
@@ -78,7 +83,7 @@ export function kycWorkbenchFixture() {
       if (bucket === 4) { rec.lifecycle = "DRAFT"; rec.verification = "REVIEW"; rec.classification = full(di, type, id); }
       if (bucket === 5) { rec.lifecycle = "INACTIVE"; rec.verification = "UNVERIFIED"; rec.classification = full(di, type, id); }
       if (bucket === 6) { rec.lifecycle = "ACTIVE"; rec.verification = "VERIFIED"; rec.classification = { ...full(di, type, id), area_id: lookups.areas.find((a) => a.district_id !== di).id }; }
-      if (bucket === 7) { rec.verification = "REVIEW"; }
+      if (bucket === 7) { rec.verification = "REVIEW"; rec.amend = true; }
     }
     DEBTORS.push(rec);
   }
@@ -87,16 +92,17 @@ export function kycWorkbenchFixture() {
 
   const MAND = [["region", "region_id"], ["godown", "godown_id"], ["state", "state_id"], ["district", "district_id"], ["area", "area_id"], ["debtor_type", "type_id"]];
   const OPT = [["business_name", "business_name"], ["contact_person", "contact_person"], ["phone", "phone"], ["alternate_phone", "alternate_phone"], ["email", "email"], ["address", "address_line_1"], ["postal_code", "postal_code"], ["gstin", "gstin"]];
-  const view = (r) => {
+  const nm = (r) => r.ledger_name ?? r.canonical_name;
+  const view = (r, finance = false) => {
     const valid = effective(r.classification);
     const lifecycle = r.profile ? r.lifecycle : "NO_PROFILE";
     const kycStatus = r.profile ? (r.lifecycle === "ACTIVE" ? (valid ? "ACTIVE" : "INVALID") : r.lifecycle) : "DRAFT";
     const mm = MAND.filter(([, k]) => r.classification[k] == null).map(([s]) => s);
     const mo = OPT.filter(([, k]) => !String(r.profile?.[k] ?? "").trim()).map(([s]) => s);
-    const fin = grant().balance, bal = fin ? (balanceOf(r.id) ?? 0) : null;
+    const fin = finance && grant().balance, bal = fin ? (balanceOf(r.id) ?? 0) : null;
     const st = lookups.states.find((s) => s.id === r.classification.state_id);
-    return { debtor_id: r.id, ledger_name: r.ledger_name, party_key: r.ledger_name.toLowerCase(), report_date: fin ? "2026-12-12" : null, bill_count: fin ? (bal ? 2 : 0) : null, signed_amount: bal, kyc_status: kycStatus, ...r.classification, state_name: st?.state_name ?? null,
-      display_name: r.profile?.business_name?.trim() || r.ledger_name, lifecycle_status: lifecycle, verification_status: r.profile ? r.verification : "NONE", has_profile: !!r.profile, classification_valid: valid, updated_at: r.updated_at,
+    return { debtor_id: r.id, ledger_name: r.ledger_name, canonical_name: r.canonical_name, party_key: nm(r).toLowerCase(), ...(fin ? { report_date: "2026-12-12", bill_count: bal ? 2 : 0, signed_amount: bal } : {}), kyc_status: kycStatus, ...r.classification, state_name: st?.state_name ?? null,
+      display_name: r.profile?.business_name?.trim() || nm(r), lifecycle_status: lifecycle, verification_status: r.profile ? r.verification : "NONE", has_profile: !!r.profile, classification_valid: valid, updated_at: r.updated_at,
       missing_mandatory: mm, missing_optional: mo, missing_fields: mm.concat(mo), missing_mandatory_count: mm.length, missing_optional_count: mo.length, classification_completion_pct: Math.round((6 - mm.length) * 10000 / 6) / 100 };
   };
   const unmappedRows = () => !grant().balance ? [] : UNMAPPED.map(([name, amount, bills]) => ({ debtor_id: null, ledger_name: name, party_key: name.toLowerCase(), report_date: "2026-12-12", bill_count: bills, signed_amount: amount, kyc_status: "UNMAPPED",
@@ -105,7 +111,8 @@ export function kycWorkbenchFixture() {
 
   const LIFE = ["all", "ACTIVE", "DRAFT", "INACTIVE", "NO_PROFILE", "UNMAPPED", "PENDING"], VERI = ["all", "VERIFIED", "UNVERIFIED", "REVIEW", "NONE"];
   const SORTS = ["name_asc", "name_desc", "balance_asc", "balance_desc", "completeness_asc", "completeness_desc", "updated_asc", "updated_desc"];
-  mis.handlers.ei_debtor_register_page = (a) => {
+  mis.kycRegisterCalls = []; mis.legacyRegisterCalls = [];
+  const registerLogic = (a, kyc) => {
     const g = grant();
     if (!g.view) return fail("42501", "permission denied");
     const lim = a.p_limit ?? 50, off = a.p_offset ?? 0;
@@ -113,12 +120,13 @@ export function kycWorkbenchFixture() {
     const sort = a.p_sort ?? "name_asc", partition = a.p_partition ?? "all", lifecycle = a.p_lifecycle ?? "all", verification = a.p_verification ?? "all", completeness = a.p_completeness ?? "all";
     const mf = a.p_missing_fields ?? [], mode = a.p_missing_mode ?? "any";
     if (!SORTS.includes(sort) || !["all", "classified", "unclassified"].includes(partition) || !LIFE.includes(lifecycle) || !VERI.includes(verification) || !["all", "complete", "incomplete"].includes(completeness) || !["any", "all"].includes(mode)) return fail("22023");
+    if (kyc && (sort.startsWith("balance") || lifecycle === "UNMAPPED")) return fail("22023", "not available in Debtor KYC");
     if (!g.balance && sort.startsWith("balance")) return fail("42501", "Finance permission required for balance sorting");
     if (mf.some((f) => ![...MAND, ...OPT].some(([s]) => s === f))) return fail("22023");
-    const all = DEBTORS.map(view).concat(unmappedRows());
+    const all = DEBTORS.map((r) => view(r, !kyc)).concat(kyc ? [] : unmappedRows());
     const q = (a.p_search || "").trim().toLowerCase();
     const scoped = all.filter((e) =>
-      (!q || e.ledger_name.toLowerCase().includes(q) || e.display_name.toLowerCase().includes(q))
+      (!q || (e.ledger_name || e.canonical_name).toLowerCase().includes(q) || e.display_name.toLowerCase().includes(q))
       && (a.p_region_id == null || e.region_id === a.p_region_id) && (a.p_godown_id == null || e.godown_id === a.p_godown_id) && (a.p_state_id == null || e.state_id === a.p_state_id)
       && (a.p_district_id == null || e.district_id === a.p_district_id) && (a.p_area_id == null || e.area_id === a.p_area_id) && (a.p_type_id == null || e.type_id === a.p_type_id)
       && (partition === "all" || (partition === "classified" ? e.kyc_status === "ACTIVE" : e.kyc_status !== "ACTIVE"))
@@ -138,14 +146,17 @@ export function kycWorkbenchFixture() {
     const c = (f) => scoped.filter(f).length;
     return ok({ total_rows: scoped.length, rows: ordered.slice(off, off + lim), summary,
       filtered_summary: { total: scoped.length, classification_valid: c((e) => e.classification_valid), classification_incomplete: c((e) => !e.classification_valid), draft: c((e) => e.lifecycle_status === "DRAFT"), no_profile: c((e) => e.lifecycle_status === "NO_PROFILE") },
-      permissions: { finance: !!g.balance, edit: !!g.edit, lifecycle: !!(g.edit && g.lifecycle) } });
+      permissions: { finance: kyc ? false : !!g.balance, edit: !!g.edit, lifecycle: !!(g.edit && g.lifecycle) } });
   };
+  mis.handlers.ei_debtor_register_page = (a) => { mis.legacyRegisterCalls.push(a); return registerLogic(a, false); };
+  mis.handlers.ei_debtor_kyc_register_page = (a) => { mis.kycRegisterCalls.push(a); return registerLogic(a, true); };
   mis.handlers.ei_debtor_lookups = () => grant().view ? ok(lookups) : fail("42501");
   mis.handlers.ei_debtor_profile = (a) => {
     if (!grant().view) return fail("42501");
     const r = DEBTORS.find((d) => d.id === a.p_id); if (!r) return ok(null);
     const valid = effective(r.classification), st = lookups.states.find((s) => s.id === r.classification.state_id);
-    return ok({ identity: { id: r.id, ledger_name: r.ledger_name }, classification: { ...r.classification, state_name: st?.state_name ?? null }, profile: r.profile ? { ...r.profile, verification_status: r.verification, lifecycle_status: r.lifecycle } : null,
+    return ok({ identity: { id: r.id, ledger_name: r.ledger_name, canonical_name: r.canonical_name, identity_source: r.identity_source }, classification: { ...r.classification, state_name: st?.state_name ?? null },
+      profile: r.profile ? { ...r.profile, verification_status: r.verification, lifecycle_status: r.lifecycle, amendment_open: !!r.amend && r.verification !== "VERIFIED" } : null,
       revision: r.revision, status: r.lifecycle || "DRAFT", classification_valid: valid, aliases: grant().identity ? aliasesOf(r) : null });
   };
   mis.saves = [];
@@ -155,26 +166,106 @@ export function kycWorkbenchFixture() {
     const r = DEBTORS.find((d) => d.id === a.p_id); if (!r) return fail("22023");
     if (!String(a.p_reason || "").trim()) return fail("22023", "reason");
     if (a.p_revision !== r.revision) return fail("40001");
-    if (!["SAVE", "ACTIVATE", "INACTIVATE"].includes(a.p_action)) return fail("22023");
+    if (!["SAVE", "ACTIVATE", "INACTIVATE", "REOPEN"].includes(a.p_action)) return fail("22023");
     if (a.p_action === "INACTIVATE" && ((r.lifecycle || "DRAFT") !== "ACTIVE" || a.p_class || a.p_profile)) return fail("22023", "Invalid lifecycle transition");
-    if ((a.p_action !== "SAVE" || (a.p_profile && "verification_status" in a.p_profile && a.p_profile.verification_status !== r.verification)) && !g.lifecycle) return fail("42501", "lifecycle permission required");
+    if (["ACTIVATE", "INACTIVATE"].includes(a.p_action) && !g.lifecycle) return fail("42501", "lifecycle permission required");
+    // Verified-profile protection (mirrors app_private.ei_debtor_save).
+    const reopen = a.p_action === "REOPEN", wasVerified = r.verification === "VERIFIED", open = !!r.amend && !wasVerified;
+    const material = !!a.p_class || Object.keys(a.p_profile || {}).some((k) => k !== "verification_status");
+    let verification = r.verification, amend = r.amend;
+    if (reopen && (!wasVerified || a.p_class || a.p_profile)) return fail("22023", "REOPEN requires a verified profile and no field changes");
+    if (reopen || ((wasVerified || open) && material)) {
+      if (!(g.amendment >= 2)) return fail("42501", "amendment permission required");
+      if (a.p_profile && "verification_status" in a.p_profile) return fail("22023", "Verify in a separate operation");
+      verification = "REVIEW"; amend = true;
+    } else if ((wasVerified || open) && a.p_profile && "verification_status" in a.p_profile && a.p_profile.verification_status !== "VERIFIED") return fail("42501", "Use REOPEN");
+    else if (a.p_profile && "verification_status" in a.p_profile && a.p_profile.verification_status !== r.verification && !g.lifecycle) return fail("42501", "lifecycle permission required");
     const next = a.p_class ? { ...blank, ...a.p_class } : r.classification;
     if (a.p_class) { const d = district(next.district_id); if (d && !next.state_id) next.state_id = d.state_id; if (next.region_id === 1 && !next.state_id) next.state_id = 1; }
     if (a.p_action === "ACTIVATE" && !effective(next)) return fail("23514");
     if (a.p_profile?.postal_code && !/^[1-9][0-9]{5}$/.test(a.p_profile.postal_code)) return fail("22023", "postal_code");
     r.classification = next;
     r.profile = { ...(r.profile || { country_name: "India" }), ...Object.fromEntries(Object.entries(a.p_profile || {}).filter(([k]) => k !== "verification_status")) };
-    if (a.p_profile?.verification_status) r.verification = a.p_profile.verification_status;
-    r.verification ||= "UNVERIFIED"; r.lifecycle = a.p_action === "ACTIVATE" ? "ACTIVE" : a.p_action === "INACTIVATE" ? "INACTIVE" : r.lifecycle || "DRAFT";
+    if (a.p_profile?.verification_status === "VERIFIED" && !reopen && !material) { verification = "VERIFIED"; amend = false; }
+    r.verification = verification || "UNVERIFIED"; r.amend = amend;
+    r.lifecycle = a.p_action === "ACTIVATE" ? "ACTIVE" : a.p_action === "INACTIVATE" ? "INACTIVE" : r.lifecycle || "DRAFT";
     r.revision += 1; r.updated_at = new Date().toISOString();
-    log("ei_debtor_kyc", r.id, a.p_reason, null, { ...r.profile, lifecycle_status: r.lifecycle, verification_status: r.verification, revision: r.revision });
+    log("ei_debtor_kyc", r.id, a.p_reason, null, { ...r.profile, lifecycle_status: r.lifecycle, verification_status: r.verification, amendment_open: !!r.amend, revision: r.revision });
     if (a.p_class) log("ei_debtor_classification", r.id, a.p_reason, null, { ...next });
-    return ok({ debtor_id: r.id, revision: r.revision, status: r.lifecycle, classification_valid: effective(next) });
+    return ok({ debtor_id: r.id, revision: r.revision, status: r.lifecycle, verification_status: r.verification, amendment_open: !!r.amend && r.verification !== "VERIFIED", classification_valid: effective(next) });
+  };
+
+  // ---- independent creation, commercial lookup, CSV export, Tally master queue (all non-financial) ----
+  mis.createCalls = []; mis.lookupCalls = []; mis.exportCalls = []; mis.tallyCalls = [];
+  mis.handlers.ei_debtor_create = (a) => {
+    mis.createCalls.push(JSON.parse(JSON.stringify(a)));
+    if (!grant().edit || (grant().identity || 0) < 2) return fail("42501", "permission denied");
+    const name = String(a.p_name || "").trim(), key = name.toLowerCase();
+    if (!name || !String(a.p_reason || "").trim()) return fail("22023");
+    const hits = DEBTORS.filter((d) => [d.ledger_name, d.canonical_name, d.profile?.business_name].some((x) => x && x.trim().toLowerCase() === key));
+    if (hits.length) return ok({ status: "duplicate", candidates: hits.map((d) => ({ debtor_id: d.id, display_name: d.profile?.business_name?.trim() || nm(d) })) });
+    const id = DEBTORS.length + 1;
+    DEBTORS.push({ id, ledger_name: null, canonical_name: name, identity_source: "APPLICATION", amend: false, revision: 1, profile: { country_name: "India" }, lifecycle: "DRAFT", verification: "UNVERIFIED", classification: { ...blank }, updated_at: new Date().toISOString() });
+    log("ei_debtor", id, a.p_reason, null, { canonical_name: name, identity_source: "APPLICATION" });
+    return ok({ status: "created", debtor_id: id, revision: 1 });
+  };
+  mis.handlers.ei_debtor_commercial_lookup = (a) => {
+    mis.lookupCalls.push(JSON.parse(JSON.stringify(a)));
+    if (!can("commercial", 1)) return fail("42501", "permission denied");
+    const q = String(a.p_search || "").trim().toLowerCase(), lim = a.p_limit ?? 25;
+    if (q.length < 2 || q.length > 200 || lim < 1 || lim > 50) return fail("22023");
+    return ok(DEBTORS.filter((d) => nm(d).toLowerCase().includes(q) || (d.profile?.business_name || "").toLowerCase().includes(q) || String(d.id) === q)
+      .sort((x, y) => nm(x).localeCompare(nm(y)) || x.id - y.id).slice(0, lim).map((d) => ({ debtor_id: d.id, display_name: d.profile?.business_name?.trim() || nm(d) })));
+  };
+  const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  mis.handlers.ei_debtor_kyc_export = (a) => {
+    mis.exportCalls.push(JSON.parse(JSON.stringify(a)));
+    if (!grant().view || !(grant().kyc_export >= 1)) return fail("42501", "permission denied");
+    if ("p_limit" in a || "p_offset" in a) return fail("22023");
+    const out = []; let off = 0;
+    for (;;) { const r = registerLogic({ ...a, p_limit: 200, p_offset: off }, true); if (r.error) return r; out.push(...r.data.rows); off += 200; if (off >= r.data.total_rows) break; }
+    if (out.length > (window.__kycExportLimit ?? 10000)) return fail("54000", "Export is limited");
+    const head = ["Debtor ID", "Debtor name", "Region", "Godown", "State", "District", "Area", "Debtor type", "Lifecycle", "Verification", "Classification valid", "Contact person", "Phone", "Alternate phone", "Email", "Address", "Postal code", "GSTIN", "Missing fields", "Last updated (UTC)"];
+    const nameOf = (list, id, f) => lookups[list].find((x) => x.id === id)?.[f];
+    const lines = [head, ...out.map((e) => { const r = DEBTORS.find((d) => d.id === e.debtor_id), pr = r.profile || {};
+      return [e.debtor_id, e.display_name, nameOf("regions", e.region_id, "name"), nameOf("godowns", e.godown_id, "name"), e.state_name, nameOf("districts", e.district_id, "district_name"), nameOf("areas", e.area_id, "area_name"), nameOf("types", e.type_id, "name"),
+        e.lifecycle_status, e.verification_status, e.classification_valid, pr.contact_person, pr.phone, pr.alternate_phone, pr.email, pr.address_line_1, pr.postal_code, pr.gstin, e.missing_fields.join(";"), e.updated_at]; })];
+    return ok({ row_count: out.length, csv: "\ufeff" + lines.map((l) => l.map(csvCell).join(",")).join("\r\n") + "\r\n" });
+  };
+  const TALLY = [];
+  const seedTally = () => {
+    TALLY.length = 0;
+    const known = DEBTORS[11];
+    TALLY.push({ company_key: "CO1", ledger_key: "GUID-A", ledger_name: "Fixture Tally Ledger A", revision: 1, debtor_id: null, candidates: [{ debtor_id: known.id, display_name: known.profile?.business_name?.trim() || nm(known) }] },
+      { company_key: "CO1", ledger_key: "GUID-B", ledger_name: "Fixture Tally Ledger B", revision: 1, debtor_id: null, candidates: [] });
+  };
+  seedTally();
+  mis.handlers.ei_debtor_tally_master_pending = (a) => {
+    mis.tallyCalls.push({ name: "pending", ...JSON.parse(JSON.stringify(a)) });
+    if (!grant().view || (grant().identity || 0) < 1) return fail("42501", "permission denied");
+    const q = String(a.p_search || "").trim().toLowerCase(), list = TALLY.filter((x) => !q || x.ledger_name.toLowerCase().includes(q));
+    return ok(JSON.parse(JSON.stringify({ total_rows: list.length, rows: list.slice(a.p_offset ?? 0, (a.p_offset ?? 0) + (a.p_limit ?? 50)) })));
+  };
+  mis.handlers.ei_debtor_tally_master_reconcile = (a) => {
+    mis.tallyCalls.push({ name: "reconcile", ...JSON.parse(JSON.stringify(a)) });
+    if (!grant().edit || (grant().identity || 0) < 2) return fail("42501", "permission denied");
+    if (!String(a.p_reason || "").trim()) return fail("22023");
+    const i = TALLY.findIndex((x) => x.company_key === a.p_company_key && x.ledger_key === a.p_ledger_key); if (i < 0) return fail("22023", "Unknown ledger");
+    const row = TALLY[i]; if (row.revision !== a.p_revision) return fail("40001");
+    if (a.p_debtor_id == null) {
+      if (row.candidates.length) return fail("23505", "Existing debtor candidate requires reconciliation");
+      const id = DEBTORS.length + 1;
+      DEBTORS.push({ id, ledger_name: row.ledger_name, canonical_name: row.ledger_name, identity_source: "TALLY", amend: false, revision: 1, profile: { country_name: "India" }, lifecycle: "DRAFT", verification: "UNVERIFIED", classification: { ...blank }, updated_at: new Date().toISOString() });
+      TALLY.splice(i, 1); return ok({ debtor_id: id, revision: 1 });
+    }
+    const d = DEBTORS.find((x) => x.id === a.p_debtor_id); if (!d) return fail("22023");
+    const list = aliasStore.get(d.id) || []; list.push({ source_name: row.ledger_name, is_primary: false, is_active: true, revision: 1 }); aliasStore.set(d.id, list);
+    TALLY.splice(i, 1); log("ei_debtor_alias", d.id, a.p_reason, null, { source_name: row.ledger_name }); return ok({ debtor_id: d.id, revision: d.revision });
   };
 
   // ---- specialist contracts (masters, commercial terms, identity, audit): same shapes and refusals as the canonical RPCs ----
   const aliasStore = new Map(); const auditLog = []; const log = (entity_name, entity_id, reason, old_record, new_record) => auditLog.unshift({ entity_name, entity_id, reason, old_record, new_record, event_at: new Date().toISOString(), operation: "UPSERT", actor_user_id: "fixture-user" });
-  const aliasesOf = (r) => [{ source_name: r.ledger_name, is_primary: true, is_active: true, revision: 1 }, ...(aliasStore.get(r.id) || [])];
+  const aliasesOf = (r) => [...(r.ledger_name ? [{ source_name: r.ledger_name, is_primary: true, is_active: true, revision: 1 }] : []), ...(aliasStore.get(r.id) || [])];
   const can = (key, level) => (grant()[key] || 0) >= level;
   const page = (rowsAll, a) => ({ total_rows: rowsAll.length, rows: rowsAll.slice(a.p_offset ?? 0, (a.p_offset ?? 0) + (a.p_limit ?? 50)) });
   mis.masterCalls = []; mis.termsCalls = []; mis.aliasCalls = []; mis.registerCalls = [];
@@ -235,6 +326,7 @@ export function kycWorkbenchFixture() {
   mis.handlers.ei_debtor_alias_set = (a) => {
     mis.aliasCalls.push(JSON.parse(JSON.stringify(a)));
     if (!grant().edit || !can("identity", 2)) return fail("42501");
+    if (!a.p_revision) return fail("42501", "EI Finance view required for new aliases");
     const list = aliasStore.get(a.p_id) || []; const i = list.findIndex((x) => x.source_name === a.p_party);
     if (i !== -1 && !a.p_revision) return fail("23505"); if (i !== -1 && list[i].revision !== a.p_revision) return fail("40001");
     const row = { source_name: a.p_party, is_primary: false, is_active: a.p_active, revision: (a.p_revision || 0) + 1 };
@@ -247,5 +339,5 @@ export function kycWorkbenchFixture() {
     UNMAPPED.splice(UNMAPPED.findIndex(([n]) => n === a.p_party), 1); log("ei_debtor", id, a.p_reason, null, { ledger_name: a.p_party }); return ok(id);
   };
   // Test hook: another user saves the same debtor.
-  window.__kyc = { concurrent: (id, patch) => { const r = DEBTORS.find((d) => d.id === id); r.profile = { ...(r.profile || {}), ...patch }; r.revision += 1; }, data: DEBTORS, grant: (g) => { window.__kycGrant = g; } };
+  window.__kyc = { concurrent: (id, patch) => { const r = DEBTORS.find((d) => d.id === id); r.profile = { ...(r.profile || {}), ...patch }; r.revision += 1; }, data: DEBTORS, grant: (g) => { window.__kycGrant = g; }, tallyReset: seedTally, tallyClear: () => { TALLY.length = 0; }, tallyConcurrent: (key) => { const x = TALLY.find((t) => t.ledger_key === key); if (x) x.revision += 1; } };
 }

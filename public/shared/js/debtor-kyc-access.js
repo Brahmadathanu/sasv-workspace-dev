@@ -3,13 +3,13 @@
 // The ONLY source of truth is the server's `ei_capabilities()` result. For the standalone module the EI `entry` flag is irrelevant:
 // the server derives specialized.kyc from module:debtor-kyc (or from the EI grant) and never lets the standalone grant imply EI entry
 // or a lens. This module adds no permission of its own; anything missing or not strictly `true` is denied (fail closed).
-import { isPermissionDenied } from "./ei-capabilities.js";
+import { isPermissionDenied } from "./ei-capabilities.js?ei-r8=2";
 
 export const KYC_MODULE_TARGET = "module:debtor-kyc";
 const none = () => ({ view: false, edit: false });
-// view/edit/lifecycle/balance as before; master, commercial, identity and audit are the separately assignable specialist rights
-// (none implies another); finance is only ever true for an Executive Intelligence caller that already holds the Finance lens.
-export const noRights = () => ({ view: false, edit: false, lifecycle: false, balance: false, master: none(), commercial: none(), identity: none(), audit: none(), finance: false });
+// view/edit/lifecycle; amendment (verified-profile amendment), export (KYC export), master, commercial, identity and audit are the separately
+// assignable rights (none implies another). Debtor KYC is strictly non-financial: there is no balance or Finance right here at all.
+export const noRights = () => ({ view: false, edit: false, lifecycle: false, amendment: none(), export: false, master: none(), commercial: none(), identity: none(), audit: none() });
 
 const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
@@ -20,8 +20,10 @@ const specialist = (group, key) => {
   return { view, edit: view && flags.edit === true };
 };
 
+const exportFlag = (flags) => isObject(flags) && (flags.view === true || flags.edit === true);
+
 // ei_capabilities() payload -> the rights the workbench renders from. Edit needs view; lifecycle needs edit;
-// the balance column needs the server's debtor_balance control (Finance-backed), never inferred from KYC alone.
+// export needs specialized.kyc_export (view or edit) on top of KYC view; amendment needs specialized.amendment.edit on top of KYC edit.
 // The server already requires a Debtor KYC entry (module or EI) for every specialist right, so standalone users get exactly what is granted.
 export function kycRightsFromCapabilities(data) {
   if (!isObject(data) || !isObject(data.specialized)) return noRights();
@@ -31,8 +33,9 @@ export function kycRightsFromCapabilities(data) {
   const controls = isObject(data.controls) ? data.controls : {};
   const s = data.specialized;
   return {
-    view, edit, lifecycle: edit && controls.debtor_lifecycle === true, balance: view && controls.debtor_balance === true,
-    master: specialist(s, "master"), commercial: specialist(s, "commercial"), identity: specialist(s, "identity"), audit: specialist(s, "audit"), finance: false,
+    view, edit, lifecycle: edit && controls.debtor_lifecycle === true,
+    amendment: edit ? specialist(s, "amendment") : none(), export: view && exportFlag(s.kyc_export),
+    master: specialist(s, "master"), commercial: specialist(s, "commercial"), identity: specialist(s, "identity"), audit: specialist(s, "audit"),
   };
 }
 
@@ -42,8 +45,8 @@ export function kycRightsFromWorkspace(rights) {
   const edit = view && !!rights.kyc.edit;
   const pick = (key) => ({ view: !!rights?.[key]?.view, edit: !!rights?.[key]?.view && !!rights[key].edit });
   return {
-    view, edit, lifecycle: edit && !!rights.lifecycle, balance: view && !!rights.balance,
-    master: pick("master"), commercial: pick("commercial"), identity: pick("identity"), audit: pick("audit"), finance: !!rights?.finance,
+    view, edit, lifecycle: edit && !!rights.lifecycle, amendment: edit ? pick("amendment") : none(), export: view && !!rights?.kycExport,
+    master: pick("master"), commercial: pick("commercial"), identity: pick("identity"), audit: pick("audit"),
   };
 }
 
@@ -62,4 +65,4 @@ export function kycAccessFromResponse(data, error) {
 }
 
 const flags = (r) => `${+!!r?.view}${+!!r?.edit}`;
-export const rightsSignature = (rights) => `${+!!rights.view}${+!!rights.edit}${+!!rights.lifecycle}${+!!rights.balance}-${flags(rights.master)}${flags(rights.commercial)}${flags(rights.identity)}${flags(rights.audit)}${+!!rights.finance}`;
+export const rightsSignature = (rights) => `${+!!rights.view}${+!!rights.edit}${+!!rights.lifecycle}${+!!rights.export}-${flags(rights.amendment)}${flags(rights.master)}${flags(rights.commercial)}${flags(rights.identity)}${flags(rights.audit)}`;

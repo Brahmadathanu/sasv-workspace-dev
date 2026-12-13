@@ -17,21 +17,20 @@ export const OPTIONAL_FIELDS = Object.freeze([
 export const FIELD_LABEL = Object.freeze(Object.fromEntries([...MANDATORY_FIELDS, ...OPTIONAL_FIELDS].map(([key, label]) => [key, label])));
 export const SORTS = Object.freeze([
   ["name_asc", "Name A–Z"], ["name_desc", "Name Z–A"], ["completeness_asc", "Least complete first"], ["completeness_desc", "Most complete first"],
-  ["updated_desc", "Recently updated"], ["updated_asc", "Least recently updated"], ["balance_desc", "Balance high–low"], ["balance_asc", "Balance low–high"],
+  ["updated_desc", "Recently updated"], ["updated_asc", "Least recently updated"],
 ]);
-export const sortsFor = (rights) => SORTS.filter(([key]) => rights?.balance || !key.startsWith("balance"));
-export const LIFECYCLES = Object.freeze([["all", "All"], ["ACTIVE", "Active"], ["DRAFT", "Draft"], ["INACTIVE", "Inactive"], ["NO_PROFILE", "No profile"], ["PENDING", "Pending"], ["UNMAPPED", "Unmapped ledger"]]);
+export const sortsFor = () => SORTS; // strictly non-financial: there is no balance sort
+export const LIFECYCLES = Object.freeze([["all", "All"], ["ACTIVE", "Active"], ["DRAFT", "Draft"], ["INACTIVE", "Inactive"], ["NO_PROFILE", "No profile"], ["PENDING", "Pending"]]);
 export const VERIFICATIONS = Object.freeze([["all", "All"], ["VERIFIED", "Verified"], ["UNVERIFIED", "Unverified"], ["REVIEW", "Review"], ["NONE", "No profile"]]);
 
 // Quick filters are presets of the three server filters; counts come from the server `summary` (global, authorised scope).
 export const QUICK_FILTERS = Object.freeze([
-  { id: "all", label: "All debtors", set: { lifecycle: "all", verification: "all", completeness: "all" }, count: (s, r) => n(s.registered) + (r.balance ? n(s.unmapped) : 0) },
+  { id: "all", label: "All debtors", set: { lifecycle: "all", verification: "all", completeness: "all" }, count: (s) => n(s.registered) },
   { id: "active_verified", label: "Active verified", set: { lifecycle: "ACTIVE", verification: "VERIFIED", completeness: "complete" }, count: (s) => n(s.active_verified), tone: "ok" },
   { id: "pending", label: "Pending", set: { lifecycle: "PENDING", verification: "all", completeness: "all" }, count: (s) => n(s.pending), tone: "warn" },
   { id: "draft", label: "Drafts", set: { lifecycle: "DRAFT", verification: "all", completeness: "all" }, count: (s) => n(s.draft) },
   { id: "review", label: "Review", set: { lifecycle: "all", verification: "REVIEW", completeness: "all" }, count: (s) => n(s.review) },
-  // The server filter "incomplete" is every row whose classification is not valid, including Finance-only unmapped ledgers.
-  { id: "incomplete", label: "Incomplete classification", set: { lifecycle: "all", verification: "all", completeness: "incomplete" }, count: (s, r) => n(s.incomplete_classification) + (r.balance ? n(s.unmapped) : 0), tone: "warn" },
+    { id: "incomplete", label: "Incomplete classification", set: { lifecycle: "all", verification: "all", completeness: "incomplete" }, count: (s) => n(s.incomplete_classification), tone: "warn" },
   { id: "no_profile", label: "Missing profile", set: { lifecycle: "NO_PROFILE", verification: "all", completeness: "all" }, count: (s) => n(s.no_profile), tone: "warn" },
 ]);
 const n = (value) => Number(value) || 0;
@@ -54,10 +53,9 @@ export function advancedCount(state) {
 }
 export const hasFilters = (state) => !!state.search || advancedCount(state) > 0 || activeQuick(state) !== "all";
 
-// State -> the canonical 16-argument register call. Unset values are omitted so the server defaults apply.
-export function registerArgs(state, { limit = PAGE_SIZE, offset = 0, rights } = {}) {
-  const sort = rights?.balance || !state.sort.startsWith("balance") ? state.sort : "name_asc";
-  const args = { p_search: state.search.trim(), p_limit: limit, p_offset: offset, p_sort: sort };
+// State -> the non-financial ei_debtor_kyc_register_page call (same 16 named arguments; no Finance input). Unset values are omitted so the server defaults apply.
+export function registerArgs(state, { limit = PAGE_SIZE, offset = 0 } = {}) {
+  const args = { p_search: state.search.trim(), p_limit: limit, p_offset: offset, p_sort: SORTS.some(([k]) => k === state.sort) ? state.sort : "name_asc" };
   for (const key of GEO_KEYS) if (state.geo[key]) args[`p_${key}`] = Number(state.geo[key]);
   if (state.partition !== "all") args.p_partition = state.partition;
   if (state.lifecycle !== "all") args.p_lifecycle = state.lifecycle;
@@ -65,6 +63,13 @@ export function registerArgs(state, { limit = PAGE_SIZE, offset = 0, rights } = 
   if (state.completeness !== "all") args.p_completeness = state.completeness;
   if (state.missing.length) { args.p_missing_fields = [...state.missing]; args.p_missing_mode = state.missingMode === "all" ? "all" : "any"; }
   return args;
+}
+
+// The export call: the same filters, never pagination. `entire` ignores the current view and exports the whole register.
+export function exportArgs(state, { entire = false } = {}) {
+  if (entire) return {};
+  const { p_limit, p_offset, ...rest } = registerArgs(state); void p_limit; void p_offset;
+  return rest;
 }
 
 // A geography select can hold "Unassigned": the server's missing-field selector for that dimension. Selecting a value clears it.
@@ -144,20 +149,21 @@ export function rowModel(row) {
   const lifecycle = row.lifecycle_status || "NO_PROFILE";
   const mandatoryMissing = row.missing_mandatory || [];
   let label, tone;
-  if (lifecycle === "UNMAPPED") { label = "Unmapped ledger"; tone = "neutral"; }
-  else if (lifecycle === "NO_PROFILE") { label = "No profile"; tone = "warn"; }
+  if (lifecycle === "NO_PROFILE") { label = "No profile"; tone = "warn"; }
   else if (lifecycle === "ACTIVE") { label = row.classification_valid ? "Active" : "Active · invalid"; tone = row.classification_valid ? "ok" : "danger"; }
   else if (lifecycle === "INACTIVE") { label = "Inactive"; tone = "neutral"; }
   else { label = "Draft"; tone = "warn"; }
   const verification = row.verification_status || "NONE";
   return {
-    id: row.debtor_id ?? null, openable: row.debtor_id != null, name: row.display_name || row.ledger_name || "—",
-    ledger: row.display_name && row.display_name !== row.ledger_name ? row.ledger_name : "",
+    id: row.debtor_id ?? null, openable: row.debtor_id != null, name: row.display_name || row.canonical_name || row.ledger_name || "—",
+    ledger: row.ledger_name && row.display_name && row.display_name !== row.ledger_name ? row.ledger_name : "",
     label, tone, lifecycle, verification, verified: verification === "VERIFIED", review: verification === "REVIEW",
     valid: !!row.classification_valid, pct: Number(row.classification_completion_pct) || 0,
     mandatoryMissing, optionalMissing: row.missing_optional || [], mandatoryCount: Number(row.missing_mandatory_count ?? mandatoryMissing.length) || 0,
     optionalCount: Number(row.missing_optional_count ?? (row.missing_optional || []).length) || 0,
-    updatedAt: row.updated_at || null, balance: row.signed_amount == null ? null : Number(row.signed_amount), bills: row.bill_count == null ? null : Number(row.bill_count),
+    updatedAt: row.updated_at || null,
+    // VERIFIED and REVIEW (an open amendment) records are protected: ordinary Marketing cannot change them.
+    locked: verification === "VERIFIED", // the register row cannot tell a plain REVIEW draft from an open amendment; the profile decides at action time
   };
 }
 export const verificationLabel = (v) => ({ VERIFIED: "Verified", UNVERIFIED: "Unverified", REVIEW: "Review", NONE: "No profile" })[v] || "—";
@@ -189,7 +195,7 @@ export function missingMandatory(values) {
 // server derives it). p_profile is a partial merge keyed by presence: an untouched field is omitted (the server keeps it), a changed
 // value is sent normalised, and a stored value the person intentionally emptied is sent as JSON null (the server stores a genuine NULL).
 // Nothing is ever filled in for the person, and a field that was empty and stays empty is never sent.
-export function buildSave({ data, values, initialValues, classValues, initialClass, action, reason, canLifecycle, stateNames = [] }) {
+export function buildSave({ data, values, initialValues, classValues, initialClass, action, reason, stateNames = [] }) {
   const { profile: normal, errors } = normalizeProfile(values, { stateNames });
   const { profile: baseline } = normalizeProfile(initialValues, { stateNames });
   const p_profile = {};
@@ -199,7 +205,6 @@ export function buildSave({ data, values, initialValues, classValues, initialCla
     if (normal[key] === null) { if (baseline[key] !== null) { cleared.push(key); p_profile[key] = null; } continue; }
     p_profile[key] = normal[key];
   }
-  if (canLifecycle && values.verification_status !== initialValues.verification_status) p_profile.verification_status = values.verification_status;
   let p_class = null;
   if (classChanged(initialClass, classValues)) {
     p_class = Object.fromEntries(classKeyList.map((key) => [key, numberOrNull(classValues[key])]).filter(([key, value]) => key !== "state_id" || value !== null));
@@ -231,11 +236,29 @@ export function reconcile({ initialValues, values, initialClass, classValues, la
   return { conflicts, theirChanges, theirs, theirClass, revision: Number(latest?.revision) || 0, status: latest?.status };
 }
 
+// Lifecycle status only (Active / Draft / Inactive). Verification, classification validity and amendment state are separate facts.
 export function statusLine(data) {
   const status = data?.status || "DRAFT";
   if (!data?.profile) return { label: "No profile yet", tone: "warn" };
-  if (status === "ACTIVE") return data.classification_valid ? { label: "Active", tone: "ok" } : { label: "Active · invalid classification", tone: "danger" };
+  if (status === "ACTIVE") return { label: "Active", tone: "ok" };
   return { label: status === "INACTIVE" ? "Inactive" : "Draft", tone: status === "INACTIVE" ? "neutral" : "warn" };
+}
+
+// Verified-profile protection. VERIFIED is locked; REVIEW with amendment_open is an open amendment (locked to ordinary users).
+// Only a user with the amendment right can reopen (REOPEN) and then edit; re-verification is a separate lifecycle operation.
+export function protection(data, rights) {
+  const p = data?.profile;
+  const verified = p?.verification_status === "VERIFIED";
+  const amending = !!p?.amendment_open && !verified;
+  const review = p?.verification_status === "REVIEW";
+  const protectedRecord = verified || amending;
+  const canAmend = !!rights?.edit && !!rights?.amendment?.edit;
+  return {
+    protectedRecord, verified, amending, review, canAmend,
+    editable: !!rights?.edit && (!protectedRecord || (canAmend && amending)),
+    canReopen: canAmend && verified,
+    canVerify: !!rights?.edit && !!rights?.lifecycle && !!p && !verified && p.verification_status !== undefined,
+  };
 }
 
 // Next / previous openable debtor in the loaded register order.

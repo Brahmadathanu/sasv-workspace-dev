@@ -69,13 +69,16 @@ test("capabilities: malformed, partial and failed responses fail closed; refusal
   assert.notEqual(caps.capabilitySignature(before), caps.capabilitySignature(after));
 });
 
-test("capabilities: the 14 assignable targets and labels match the canonical registry migration", () => {
+test("capabilities: the 16 assignable targets and labels match the canonical registry migrations", () => {
   const sql = fs.readFileSync(new URL("../../supabase/migrations/20261129104045_ei_r8_access_governance.sql", import.meta.url), "utf8");
-  assert.equal(Object.keys(caps.TARGETS).length, 14);
+  const final = fs.readFileSync(new URL("../../supabase/migrations/20261213044532_debtor_kyc_server_final.sql", import.meta.url), "utf8");
+  assert.equal(Object.keys(caps.TARGETS).length, 16);
   for (const [, [target, label]] of Object.entries(caps.TARGETS)) {
-    assert.ok(sql.includes(`'${target}'`), `${target} is registered`);
-    if (!/ei-debtor-(kyc|commercial)$/.test(target)) assert.ok(sql.includes(label), `${label} is a registered label`); // KYC and commercial labels pre-date this migration
+    const source = /ei-debtor-(amendment|export)$/.test(target) ? final : sql; // amendment and export are registered by the final server package
+    assert.ok(source.includes(`'${target}'`), `${target} is registered`);
+    if (!/ei-debtor-(kyc|commercial)$/.test(target)) assert.ok(source.includes(label), `${label} is a registered label`); // KYC and commercial labels pre-date this migration
   }
+  assert.deepEqual([caps.TARGETS["specialized.amendment"]?.[0], caps.TARGETS["specialized.kyc_export"]?.[0]], ["role:ei-debtor-amendment", "role:ei-debtor-export"]);
 });
 
 test("capabilities: the client adds no permission system, alternate RPC or legacy fallback", () => {
