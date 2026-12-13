@@ -436,11 +436,22 @@ export const REVIEWED_EI_R8_ALERTS_RECOVERY_SQL = Object.freeze({
   }),
 });
 
+// Server-only KYC delivery. Pins cover the exact prerequisite, migration and test blobs.
+const REVIEWED_EI_DEBTOR_KYC_FINAL = Object.freeze({
+  "supabase/migrations/20261212150000_debtor_kyc_live_contract_snapshot.sql": Object.freeze({ sha256: "7f90e54b2f8fc47100924146ec2663d3f0741872e95c2a733a0b541507a0688d", heads: Object.freeze(["feat/debtor-kyc-server-final"]) }),
+  "supabase/migrations/20261212151000_debtor_kyc_module_registration.sql": Object.freeze({ sha256: "cc7a1e922fb5558f74e0915f48d3fd0757f2aaf41437e7d135f89bb1a2175540", heads: Object.freeze(["feat/debtor-kyc-server-final"]) }),
+  "supabase/migrations/20261213044532_debtor_kyc_server_final.sql": Object.freeze({ sha256: "c13cef32fe32de199261049a47eced6e89119bd2713d9f8f8ce600f571c86c5c", heads: Object.freeze(["feat/debtor-kyc-server-final"]) }),
+  "supabase/tests/mis_g7/debtor_kyc/closure_acceptance.sql": Object.freeze({ sha256: "3dccc3fa682ebb67a684db5e3fbc2ee123dfb4d13dab5e8c2dbc6e2ae06560ea", heads: Object.freeze(["feat/debtor-kyc-server-final"]) }),
+  "supabase/tests/mis_g7/debtor_kyc/run_server_final.sh": Object.freeze({ sha256: "b8f7188d279e53715b54c48e879a9af03813088b4956e1ad23a98efa362d3779", heads: Object.freeze(["feat/debtor-kyc-server-final"]) }),
+  "supabase/tests/mis_g7/debtor_kyc/server_final.sql": Object.freeze({ sha256: "1f05bc4280d5f9df4ad66bd98b817fa57e69aa2b77ee8e2e804e523f7b25b2d6", heads: Object.freeze(["feat/debtor-kyc-server-final"]) }),
+  "supabase/tests/mis_g7/debtor_kyc/server_final_catalogue.sql": Object.freeze({ sha256: "eb9ff5c99cb50b3f76460ff6154a926bdb1f66f984996780adb53c25c61a2516", heads: Object.freeze(["feat/debtor-kyc-server-final"]) }),
+});
+
 const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path], REVIEWED_EI_DEBTOR_KYC_FINAL[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });
