@@ -2,23 +2,19 @@
 
 This branch starts from `main` at `2807212c5556e5e4e484ad567907f750a8f3ebf4`. It carries byte-identical copies of the two SQL prerequisites from PR #609 at `74bd1f3edc701be3feada834cba352f5ba038146` and a forward server migration. Merge the server prerequisites before the client integration. PR #609 can then retain the migrations through its base and drop any redundant guard entries. PR #604 is a historical audit checkpoint.
 
-## Production and migration history
+## Production deployment and migration history
 
-| Version | Purpose | Production status at audit |
+Supabase project `qhmoqtxpeasamtlxaoak`, PostgreSQL 17.4, 13 December 2026.
+
+| Version | Purpose | Verified production outcome |
 |---|---|---|
-| `20261212150000` | Workbench live contract snapshot | Function definitions present. History entry absent. |
-| `20261212151000` | Electron and PWA registration | Both routes present. History entry absent. |
-| `20261213044532` | Proposed server package | Pending production preflight and deployment. |
+| `20261212150000` | Workbench live contract snapshot | Authenticated history repair after definition, signature and ACL parity. |
+| `20261212151000` | Electron and PWA registration | Authenticated history repair after both module routes and catalogue settings matched. |
+| `20261213044532` | Final server package | Exact SQL applied via Supabase migration tooling and recorded under the repository version. |
 
-The snapshot matches the two live `pg_get_functiondef` definitions after normalizing CRLF to LF and trimming the trailing newline. The live register has a single 16-argument signature and execute grants to `postgres` and `authenticated`. The capability helper also grants execute to `service_role`. The snapshot drops the 11-argument signature without CASCADE and requests a PostgREST schema refresh. The register and capability source hashes in the earlier receipt describe LF-normalized bodies. Raw production `prosrc` hashes are `22274ca2066b154be39f84d0a1192bb6` and `03096713fa93dc0777b068d60d997ed8` respectively.
+The two prerequisite SQL files were already reflected in the live database. Their history rows were recorded with byte-identical SQL through the authenticated production connector after parity checks. The local CLI lacked a linked credential. The DDL migration tool applied the unmodified forward file in its migration transaction and emitted history version `20261213064904`. After confirming its full stored SQL against the repository SHA-256, a separate history-only transaction changed the generated version to `20261213044532`. The generated version no longer exists. The forward SHA-256 is `c13cef32fe32de199261049a47eced6e89119bd2713d9f8f8ce600f571c86c5c`.
 
-Live read-only check found 1,900 debtors, 1,505 ACTIVE VERIFIED, 353 DRAFT (73 REVIEW and 280 UNVERIFIED), and 42 with no profile. Pending Marketing completion is 395. Centralized recovery is closed.
-
-Use the established authenticated Supabase CLI workflow to mark the first two migrations applied after verifying that the linked project is `qhmoqtxpeasamtlxaoak`. Verify with `supabase migration list --linked`. Do not replay either prerequisite in production. The forward migration must be applied transactionally under its exact version after preflight and checked against the production population, RPC ACLs and rollback-only acceptance cases.
-
-```sh
-supabase migration repair --status applied 20261212150000 20261212151000
-```
+Production population was identical before deployment and after acceptance. There are 1,900 canonical debtors, 1,505 ACTIVE VERIFIED, 353 DRAFT and 42 without profiles. Marketing has 395 pending. The closure fixture left no debtor, audit row or permission assignment. PostgreSQL identity sequences can advance even when a fixture is rolled back. Centralized recovery is closed.
 
 ## Permissions and capabilities
 
@@ -77,12 +73,17 @@ The server intake `ei_debtor_tally_master_observe(p_company_key text,p_ledger_ke
 | `40001` | Fetch the latest revision and reconcile pending changes |
 | `54000` | Narrow the export filters |
 
-## Remaining shared master work
+## Approved scope boundaries
 
-Regions and Godowns are shared by sales attribution, forecasting, inventory, distribution, KYC geography, commercial terms and reporting. Sales aliases and facts depend on stable Godown IDs and region links. Classification and inventory routing contain explicit IK/OK dependencies. In production both tables still have broad authenticated CRUD policies. The MRP master-data console has separate governed Godown write RPCs. Its existing update takes code and region and has no expected revision argument. Enabling KYC edits alone would leave those routes open and could invalidate classifications or change historical attribution. A shared-master change needs a coordinated policy for region topology, stable identifiers and aliases, removal of direct write access, and migration of the existing MRP edit contract to revisioned writes. This branch does not expose shared master writes or activation changes.
+Region and Godown are read-only within Debtor KYC. Their identifiers and region links support sales attribution, forecasting, inventory, distribution, KYC geography, commercial terms and reporting. Write governance belongs to a separate application-wide master-management workflow. Existing KYC classification continues to use the shared catalogue.
 
-## Test and deployment status
+The Tally master queue, intake and reconciliation contracts are live. The authoritative office extractor, zero-balance discovery verification and scheduler belong to a separate ETL package. They are independent of application-origin debtor creation. There is no automatic Tally registration or office feed activation in this delivery.
 
-The existing legacy test entry point is `supabase/tests/mis_g7/debtor_kyc/run.sh`. The new entry point, `run_server_final.sh`, replays the prerequisites twice on isolated PostgreSQL and checks capability and register definitions plus the server migration with synthetic rollback-only tests. The final suite covers permissions, explicit clearing, verified protection, stale revisions, alias authorization, source reconciliation, commercial lookup, export, audit evidence and analytical projection. Local PostgreSQL 17.12 passed 134 existing assertions (including four two-session cases) and 44 new checks. The 1,900-row sample returned the filtered page in 57 ms and generated the complete CSV in 290 ms. These are isolated SQL timings. The first hosted `EI R8 State and sorting` run passed both PostgreSQL steps. The subsequent safeguard step identified a separate exact-blob allowlist for EI server files. The server branch now carries both kinds of pins.
+## Acceptance and security review
 
-The prepared migration has not been applied to production. There has been no post-deployment population or RPC acceptance check. Shared-master dependency tests, the owner’s complete original 50-test acceptance pack, and the actual office master feed remain open.
+The original 30/30 and 20/20 receipts were recovered from [the earlier workbench implementation record](https://github.com/Brahmadathanu/sasv-workspace-dev/blob/74bd1f3edc701be3feada834cba352f5ba038146/docs/executive-intelligence-r2/debtor-kyc/WORKBENCH_IMPLEMENTATION_20261212.md). The exact SQL Editor scripts and per-test result list were unavailable. The 53 reconstructed checks exercise the documented roles, no-access and revoke cases, search, filter/count and paging behavior, stale revisions, lifecycle and reopening, writes, audit and export evidence, and the deliberately isolated KYC results. The original timings, fixture choices and individual assertion labels cannot be reproduced verbatim.
+
+- The established PostgreSQL suite passed 134 assertions, including four two-session checks. The server replay suite passed 44 checks covering prerequisite replay, clearing optional fields, valid ACTIVE reopening, protected amendments, staged Tally reconciliation, canonical duplicate contention and legacy Finance behavior.
+- `supabase/tests/mis_g7/debtor_kyc/closure_acceptance.sql` passed 53 checks in the deployed database using a rolled-back synthetic principal and debtor. It returned aggregate results only. The 1,900-row register took 61.49 ms. Complete CSV generation took 402.76 ms for 1,900 accepted records plus one uncommitted fixture. These are single SQL samples.
+- Live ACLs denied anonymous execution of all scoped RPCs. Direct KYC storage and the two private register executors were inaccessible to authenticated users. The Tally master intake was executable by `service_role` and unavailable to ordinary users. The public KYC entry points require their explicit capabilities and skip the Finance input. The KYC register excluded financial fields and the filtered CSV was byte-identical before and after granting the synthetic actor Finance.
+- Both KYC client entry points in PR #609 require the integration handover before publication. The legacy EI analytical register retains its separate Finance contract. [Server PR and hosted checks](https://github.com/Brahmadathanu/sasv-workspace-dev/pull/614/checks)

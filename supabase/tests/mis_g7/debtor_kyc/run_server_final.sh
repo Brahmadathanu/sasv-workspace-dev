@@ -38,6 +38,8 @@ for attempt in 1 2; do
   pg -q -1 -f - < supabase/migrations/20261212150000_debtor_kyc_live_contract_snapshot.sql
   pg -q -1 -f - < supabase/migrations/20261212151000_debtor_kyc_module_registration.sql
 done
+sed -n '/^CREATE FUNCTION public.ei_capabilities()/,/^GRANT EXECUTE ON FUNCTION public.ei_capabilities()/p' \
+  supabase/migrations/20261129104045_ei_r8_access_governance.sql | pg -q -f -
 pg -q -f - <<'SQL'
 SELECT fixture.check('snapshot leaves one 16-argument Finance register',
   (SELECT count(*)=1 AND min(pronargs)=16 FROM pg_proc
@@ -53,6 +55,9 @@ SELECT fixture.check('module registration is idempotent',
 SQL
 pg -q -1 -f - < supabase/migrations/20261213044532_debtor_kyc_server_final.sql
 pg -q -f - < "$fixture/server_final.sql"
+sed -n '/^REVOKE SELECT (debtor_id,lifecycle_status) ON public.ei_debtor_kyc/p' \
+  supabase/migrations/20261129104045_ei_r8_access_governance.sql | pg -q -f -
+pg -q -f - < "$fixture/closure_acceptance.sql"
 
 pg -q -f - <<'SQL'
 INSERT INTO public.user_permissions_canonical VALUES
