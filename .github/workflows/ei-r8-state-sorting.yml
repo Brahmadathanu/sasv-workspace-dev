@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/ei-r8-state-sorting.yml'
       - 'supabase/migrations/*_ei_r8_state_sorting.sql'
+      - 'supabase/migrations/*_debtor_kyc_*.sql'
       - 'supabase/tests/mis_g7/debtor_kyc/**'
 
 permissions:
@@ -22,6 +23,8 @@ jobs:
           node-version: '22'
       - name: PostgreSQL 17 debtor regression
         run: bash supabase/tests/mis_g7/debtor_kyc/run.sh
+      - name: Debtor KYC server replay and regression
+        run: bash supabase/tests/mis_g7/debtor_kyc/run_server_final.sh
       - name: Pin the PR comparison base
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
