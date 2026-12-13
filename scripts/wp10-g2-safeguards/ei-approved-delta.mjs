@@ -199,10 +199,6 @@ export const EI_KYC_WORKBENCH_CLIENT_BLOBS = Object.freeze({
   "public/shared/js/ei-debtor-workspace.js": "d451450a4fa1bbe59f67f427edd389b6a7d47a12",
   "public/shared/js/executive-mis-dashboard.js": "1b6845489ffb1f0cb4a8904210d70dc8a35b1fa4"
 });
-export const EI_KYC_WORKBENCH_SERVER_BLOBS = Object.freeze({
-  "supabase/migrations/20261212150000_debtor_kyc_live_contract_snapshot.sql": "3c1ff6be0a40c3cdea03456687b16b50c68fb425",
-  "supabase/migrations/20261212151000_debtor_kyc_module_registration.sql": "790bc28240a41e890c3a474c0a2a4dab87dec51a"
-});
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
  const pins = branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob === pins[path] && workingBlob === committedBlob;
@@ -282,8 +278,20 @@ const EI_ALERTS_CLOSURE_BRANCH = "codex/ei-r8-evidence-metadata";
 const EI_ALERTS_CLOSURE_SERVER_BLOBS = Object.freeze({
   "supabase/migrations/20261211125141_ei_r8_management_alerts_evidence_metadata.sql": "188ac2f5d4b4b5e49533991905bc4813a9b48a43"
 });
+// Exact server-only Debtor KYC delivery and fixture blobs.
+const EI_KYC_SERVER_FINAL_BRANCH = "feat/debtor-kyc-server-final";
+const EI_KYC_SERVER_FINAL_BLOBS = Object.freeze({
+  "supabase/migrations/20261212150000_debtor_kyc_live_contract_snapshot.sql": "3c1ff6be0a40c3cdea03456687b16b50c68fb425",
+  "supabase/migrations/20261212151000_debtor_kyc_module_registration.sql": "790bc28240a41e890c3a474c0a2a4dab87dec51a",
+  "supabase/migrations/20261213044532_debtor_kyc_server_final.sql": "d8758e146614d92d4c9166280653e02ebaf3faec",
+  "supabase/tests/mis_g7/debtor_kyc/closure_acceptance.sql": "b357ac2e93ac7f872292af52311c27911684c6f7",
+  "supabase/tests/mis_g7/debtor_kyc/run_server_final.sh": "31d3b9ce5b9d40bc3d3a5bb497b50b4229962c31",
+  "supabase/tests/mis_g7/debtor_kyc/server_final.sql": "6d2faaf603b3fe00b0c9f18daf27a660c958bcc3",
+  "supabase/tests/mis_g7/debtor_kyc/server_final_catalogue.sql": "c97e39990ed584122ba188ab12b3581a8e9a3d41",
+});
 export function eiServerApproved(path,branch,committedBlob,workingBlob) {
- const pins = branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_SERVER_BLOBS : branch === EI_ALERTS_CLOSURE_BRANCH ? EI_ALERTS_CLOSURE_SERVER_BLOBS : branch === EI_ALERTS_RECOVERY_BRANCH ? EI_ALERTS_RECOVERY_SERVER_BLOBS : branch === EI_PRODUCTION_SCOPE_BRANCH ? EI_PRODUCTION_SCOPE_BLOBS : branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
+ const pins = branch === EI_ALERTS_CLOSURE_BRANCH ? EI_ALERTS_CLOSURE_SERVER_BLOBS : branch === EI_ALERTS_RECOVERY_BRANCH ? EI_ALERTS_RECOVERY_SERVER_BLOBS : branch === EI_PRODUCTION_SCOPE_BRANCH ? EI_PRODUCTION_SCOPE_BLOBS : branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
+   : branch === EI_KYC_SERVER_FINAL_BRANCH ? EI_KYC_SERVER_FINAL_BLOBS
    : branch === EI_DEBTOR_KYC_BRANCH ? EI_DEBTOR_KYC_SERVER_BLOBS
    : branch === EI_STATE_SORTING_BRANCH ? EI_STATE_SORTING_SERVER_BLOBS
    : [EI_BRANCH,"fix/executive-intelligence-r1-server",EI_R8_BRANCH].includes(branch) ? EI_SERVER_BLOBS : null;

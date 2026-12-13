@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { reportingScopePaths } from "./inventory-release-scope.mjs";
 import { execFileSync } from "node:child_process";
-import { EI_KYC_WORKBENCH_CLIENT_BLOBS, EI_KYC_WORKBENCH_SERVER_BLOBS } from "../wp10-g2-safeguards/ei-approved-delta.mjs";
+import { EI_KYC_WORKBENCH_CLIENT_BLOBS } from "../wp10-g2-safeguards/ei-approved-delta.mjs";
 import {
   HIERARCHY_LEVELS, emptyHierarchy, hierarchyOptions, reconcileHierarchy, hierarchyArgs, hierarchyActive, hierarchyLabels, exportScopeLine,
   refreshJobModel, refreshFreshnessModel, facilityModel, HISTORY_GROUPS,
@@ -171,7 +171,7 @@ test("protected files: PEC, PWL, Costing, e-Aushadhi, migrations, workflows and 
     ["supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql", "ee3b7d406003ff2765cedd464e8773a036ed53ed"],
     ["scripts/lib/pec-protected-path-guard.mjs", "9834820d48c916ecdbec1f5586b49db1c058fb8d"],
     // Standalone Debtor KYC Workbench: exact reviewed client blobs and the two reviewed migrations (single source: ei-approved-delta.mjs).
-    ...Object.entries(EI_KYC_WORKBENCH_CLIENT_BLOBS), ...Object.entries(EI_KYC_WORKBENCH_SERVER_BLOBS),
+    ...Object.entries(EI_KYC_WORKBENCH_CLIENT_BLOBS),
     ["js/production-planning-workbench.js", "349dac7e8746c352f5dcc46d39d6ece3279c5148"],
     ["public/shared/js/forecast-console.js", "4b00e15294e4ae54e9c5c82d35a3deac9ea1ebeb"],
     ["public/shared/js/module-registry.js", "9ae5177f0b91ee25081fa53f98dedd022e2111fe"],
@@ -195,7 +195,7 @@ test("protected files: PEC, PWL, Costing, e-Aushadhi, migrations, workflows and 
     return blob !== approvedPlanningBlobs.get(f);
   });
   assert.deepEqual(stray, [], "only the Executive Intelligence client, its tests and its docs may change relative to the server checkpoint");
-  assert.deepEqual(changed.filter((f) => /^supabase\/migrations\//.test(f) && f !== "supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql" && !Object.hasOwn(EI_KYC_WORKBENCH_SERVER_BLOBS, f)), [], "no other migration added or edited");
+  assert.deepEqual(changed.filter((f) => /^supabase\/migrations\//.test(f) && f !== "supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql"), [], "no other migration added or edited");
 });
 
 // ---------------------------------------------------------------------------------------------------------- browser

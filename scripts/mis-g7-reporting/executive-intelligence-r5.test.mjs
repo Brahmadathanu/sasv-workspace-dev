@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { reportingScopePaths } from "./inventory-release-scope.mjs";
 import { execFileSync } from "node:child_process";
-import { EI_KYC_WORKBENCH_CLIENT_BLOBS, EI_KYC_WORKBENCH_SERVER_BLOBS } from "../wp10-g2-safeguards/ei-approved-delta.mjs";
+import { EI_KYC_WORKBENCH_CLIENT_BLOBS } from "../wp10-g2-safeguards/ei-approved-delta.mjs";
 import { freshnessModel, activityParts, FRESHNESS_GROUP_LABELS, ACTIVITY_LABELS } from "../../public/shared/js/executive-intelligence-model.js";
 import { iconHtml } from "../../public/shared/js/ui-icons.js";
 import { launchBrowser, openDashboard, startServer, calls, WIDTHS, salesView } from "../mis-c1/mis-harness.mjs";
@@ -55,7 +55,7 @@ test("shared components and Stock Checker are byte-identical to the assignment c
   let changed;
   try { changed = git("diff", "--name-only", BASE, "HEAD", "--", "public/shared/css", "public/shared/js/sasv-module-chrome.js", "public/shared/js/ui-icons.js", "public/shared/js/platform.js", "public/shared/stock-checker.html", "public/shared/js/stock-checker.js", "public/sw.js", "electron", "supabase").split("\n").filter(Boolean); } catch { return; }
   changed = reportingScopePaths(changed);
-  const reviewed = new Map([["supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql", "ee3b7d406003ff2765cedd464e8773a036ed53ed"], ["public/shared/css/sasv-debtor-kyc-workbench.css", EI_KYC_WORKBENCH_CLIENT_BLOBS["public/shared/css/sasv-debtor-kyc-workbench.css"]], ...Object.entries(EI_KYC_WORKBENCH_SERVER_BLOBS)]);
+  const reviewed = new Map([["supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql", "ee3b7d406003ff2765cedd464e8773a036ed53ed"], ["public/shared/css/sasv-debtor-kyc-workbench.css", EI_KYC_WORKBENCH_CLIENT_BLOBS["public/shared/css/sasv-debtor-kyc-workbench.css"]]]);
   assert.deepEqual(changed.filter(f => !reviewed.has(f) || git("rev-parse", "HEAD:"+f).trim() !== reviewed.get(f)), []);
 });
 
