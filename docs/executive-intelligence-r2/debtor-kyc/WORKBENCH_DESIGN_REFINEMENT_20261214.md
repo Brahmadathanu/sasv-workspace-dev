@@ -15,10 +15,14 @@ PR #609, `feat/debtor-kyc-workbench`. Client only: no server, permission, contra
 ## Cache busting
 `?v=20261214-kyc5` on the Debtor KYC modules and `kyc=20261214a` on the EI dashboard script; exact client blobs for `executive-mis-dashboard.html` and `executive-mis-dashboard.js` re-pinned in `EI_DEBTOR_KYC_CLIENT_BLOBS`.
 
+## Delivery and hosted verification
+- Implementation commit `3ff9e142`; pin correction `cf31c860` (the first push failed three hosted guards — protected files, shared-components byte-identical, WP10 S4 — because the branch's own exact-blob list `EI_KYC_WORKBENCH_CLIENT_BLOBS` still held the previous blobs of the eleven refined client files; local runs had compared the uncommitted tree. Only those eleven pins were updated, no assertion changed, and a mistaken edit to the unrelated `codex/r8-debtor-kyc-client` pin set was reverted).
+- Hosted CI on `cf31c860`: EI reporting and C1 regression — success; WP10 G2 offline verification (including the PostgreSQL-dependent safeguards) — success; PEC Integrated Browser Acceptance — success; Netlify redirect and header rules — success; Netlify deploy preview — success.
+- Acceptance URL: https://deploy-preview-609--sasv-utilities-hub.netlify.app/shared/debtor-kyc.html (EI shortcut: `/shared/executive-mis-dashboard.html#sales`, Debtor KYC entry). The preview serves the `?v=20261214-kyc5` modules and `kyc=20261214a` EI script.
+
 ## Local verification (fixture, no production data)
 - Workbench + EI shortcut browser suites: 50/50.
-- Full `scripts/mis-g7-reporting` run: all pass except two EI stock/sales tests that timed out under load and pass when run alone (60/60); one KYC filtration test timed out once under the same load and passes alone.
-- Safeguard browser/classification/client-unit tests: 159/159. PostgreSQL-dependent WP10 guard fixtures are skipped locally (no PostgreSQL) and are covered by hosted CI.
+- Full `scripts/mis-g7-reporting` run: two EI stock/sales tests and one KYC filtration test timed out once under full-suite load and passed when run alone; hosted CI ran the same suites green.
 
 ## Still to do by the owner (hosted preview, real accounts)
 Authenticated permission matrix on the 1,900-debtor register, CSV in Excel, PWA upgrade with a populated cache, Electron runtime check — as listed in `WORKBENCH_HANDOVER_LOCAL_ACCEPTANCE_20261213.md`, using the new `?v=20261214-kyc5` assets. Mutating checks use rollback-only procedures or controlled fixtures; no temporary grants are left behind.
