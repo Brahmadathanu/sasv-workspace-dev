@@ -1,9 +1,9 @@
 // Commercial terms (discount and scheme policies) inside the Debtor KYC workspace, over the existing canonical ei_debtor_terms_* and
 // ei_debtor_scheme_page contracts. Two scopes: a type-and-region default, or one debtor's override. Rendering follows rights.commercial
 // ({view, edit}) and rights.audit; nothing is requested without the right and the server enforces every write.
-import { esc, glyph, badge, stateBox, fieldInput, reasonField, toIst, askDiscard } from "./debtor-kyc-ui.js?v=20261214-kyc5";
+import { esc, glyph, badge, stateBox, fieldInput, reasonField, toIst, askDiscard } from "./debtor-kyc-ui.js?v=20261214-kyc6";
 import { debtorError } from "./ei-debtor-contract.js?kyc=4";
-import { mountHistory } from "./debtor-kyc-audit.js?v=20261214-kyc5";
+import { mountHistory } from "./debtor-kyc-audit.js?v=20261214-kyc6";
 
 const PAGE = 25;
 const SOURCE = { OVERRIDE: "Debtor override", TYPE: "Type–region default", UNCONFIGURED: "Not configured" };

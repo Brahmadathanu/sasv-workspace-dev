@@ -185,21 +185,21 @@ export const EI_R8_FINAL_CLIENT_BLOBS = Object.freeze({
 export const EI_KYC_WORKBENCH_BRANCH = "feat/debtor-kyc-workbench";
 export const EI_KYC_WORKBENCH_CLIENT_BLOBS = Object.freeze({
   "public/shared/css/sasv-debtor-kyc-workbench.css": "e9d043ab16851cdf9cb3abac7c5408a5ca1c6c94",
-  "public/shared/debtor-kyc.html": "4f4640323bdc568c77e358cc7fa7bb2204c3f730",
-  "public/shared/executive-mis-dashboard.html": "f268187eb8a0d9190c89ee93607cd211ea1a2bc4",
+  "public/shared/debtor-kyc.html": "e4e8553b444907ea5cd49a954dbebbef77bb49b3",
+  "public/shared/executive-mis-dashboard.html": "999257ca8890f498533b94b21d80290ab2552962",
   "public/shared/js/debtor-kyc-access.js": "f60112764fe50934254fc8ad8dce8ae56746472a",
-  "public/shared/js/debtor-kyc-audit.js": "8cbb31acdaf221dc1674880530638a3e304c7aeb",
-  "public/shared/js/debtor-kyc-commercial.js": "29d7d26700634f2d0ba25069a025045e2a9be527",
-  "public/shared/js/debtor-kyc-identity.js": "6d5344102dc5cb1840b2df00196589b9256a3b06",
-  "public/shared/js/debtor-kyc-masters.js": "9bcce905cf5b691e38a83dfbd59fde0b4a10ad6f",
+  "public/shared/js/debtor-kyc-audit.js": "39e27370640fd5b012342a37c11a3806bb1ca382",
+  "public/shared/js/debtor-kyc-commercial.js": "2b931ebebb235510a208bf1d296eff042bf78454",
+  "public/shared/js/debtor-kyc-identity.js": "8c7185d804bda9363606a147fa6baf14ca0480dd",
+  "public/shared/js/debtor-kyc-masters.js": "77ce0ae4adbff80147b2621e9a295196bdcd0ed4",
   "public/shared/js/debtor-kyc-model.js": "32faa362ae2c51e4ee40df72438e4a1fecf44cb5",
   "public/shared/js/debtor-kyc-ui.js": "3f6b942567fcb0ed96dc884b1c55e46d5b5e27e1",
-  "public/shared/js/debtor-kyc-workbench.js": "0f37dd574dcd5fb4f6ea7bcd6a5b4ca9efef430d",
-  "public/shared/js/debtor-kyc.js": "73d36ce83a595e5a073d6aee6afa2e9ea3d2a632",
+  "public/shared/js/debtor-kyc-workbench.js": "a72ffe83c440ee1c90447ffe074d628c98f1d85b",
+  "public/shared/js/debtor-kyc.js": "94d088b07dfdc933f59468fdbad0cb44edf9aa85",
   "public/shared/js/ei-capabilities.js": "32600909563bac51f3620910a797bdc6c7f476bc",
   "public/shared/js/ei-debtor-contract.js": "b1f392d2212e0ee34ad15d08c06e9601a3acda64",
   "public/shared/js/ei-debtor-workspace.js": "d451450a4fa1bbe59f67f427edd389b6a7d47a12",
-  "public/shared/js/executive-mis-dashboard.js": "35dde94995de0394cfdd67719b0f11fc7d73eb59"
+  "public/shared/js/executive-mis-dashboard.js": "c7578acb03a41a9f001ea6459a586e8e5a8ed2fd"
 });
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
  const pins = branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;

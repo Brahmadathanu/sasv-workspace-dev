@@ -1,7 +1,7 @@
 import { CLASS_DIMENSIONS, KYC_ROUTE, INCOMPLETE_KYC_ROUTE, KYC_TOOLS_ROUTE, isKycRoute, classificationArgs, changeClassification, collectBillPages, debtorError } from "./ei-debtor-contract.js?kyc=4";
 import { classificationFields, swapFields } from "./ei-debtor-workspace.js?kyc=11";
-import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261214-kyc5";
-import { kycRightsFromWorkspace } from "./debtor-kyc-access.js?v=20261214-kyc5";
+import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261214-kyc6";
+import { kycRightsFromWorkspace } from "./debtor-kyc-access.js?v=20261214-kyc6";
 import {
   emptyCapabilities, capabilitiesFromResponse, canLens, canSource, canEnterKyc, kycOnly, hasAnyAccess, landingTab, visibleTabIds, workspaceRights,
   capabilitySignature, lostRights, isPermissionDenied,

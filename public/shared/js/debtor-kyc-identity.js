@@ -3,7 +3,7 @@
 //   mountTallyReconcile-> ei_debtor_tally_master_pending / ei_debtor_tally_master_reconcile (queue: KYC view + Identity view)
 // No Tally ledger is ever mandatory, no artificial ledger name or alias is generated, nothing is merged automatically, and no Finance
 // data is requested. The server owns every rule; this file only presents it and handles its refusals.
-import { esc, glyph, badge, stateBox, reasonField, askDiscard } from "./debtor-kyc-ui.js?v=20261214-kyc5";
+import { esc, glyph, badge, stateBox, reasonField, askDiscard } from "./debtor-kyc-ui.js?v=20261214-kyc6";
 import { debtorError } from "./ei-debtor-contract.js?kyc=4";
 
 const DUP = "A debtor with this name already exists. Open it instead of creating another identity.";
