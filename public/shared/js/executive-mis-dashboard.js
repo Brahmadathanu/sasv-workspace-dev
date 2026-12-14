@@ -1,9 +1,11 @@
-import { CLASS_DIMENSIONS, KYC_ROUTE, INCOMPLETE_KYC_ROUTE, isKycRoute, classificationArgs, changeClassification, collectBillPages, debtorError } from "./ei-debtor-contract.js?kyc=3";
-import { mountDebtorWorkspace, classificationFields, swapFields } from "./ei-debtor-workspace.js?kyc=9";
+import { CLASS_DIMENSIONS, KYC_ROUTE, INCOMPLETE_KYC_ROUTE, KYC_TOOLS_ROUTE, isKycRoute, classificationArgs, changeClassification, collectBillPages, debtorError } from "./ei-debtor-contract.js?kyc=4";
+import { classificationFields, swapFields } from "./ei-debtor-workspace.js?kyc=11";
+import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261214-kyc6";
+import { kycRightsFromWorkspace } from "./debtor-kyc-access.js?v=20261214-kyc6";
 import {
   emptyCapabilities, capabilitiesFromResponse, canLens, canSource, canEnterKyc, kycOnly, hasAnyAccess, landingTab, visibleTabIds, workspaceRights,
   capabilitySignature, lostRights, isPermissionDenied,
-} from "./ei-capabilities.js?ei-r8=1";
+} from "./ei-capabilities.js?ei-r8=2";
 import { supabase } from "./supabaseClient.js";
 import { renderOperationalStock } from "./operational-stock.js?v=20261211-stock";
 import { Platform } from "./platform.js";
@@ -1660,25 +1662,44 @@ function openFinanceLayer(title, { trigger = document.activeElement, workspace =
   return { el, body: el.lastElementChild };
 }
 
+// The EI shortcut mounts the SAME workbench as the standalone module (debtor-kyc.html), full viewport, over the same canonical RPCs.
 function openDebtorKyc(hash, trigger) {
   if (!canEnterKyc(CAPS) || kycDialog?.open) return;
   closeAllFilterDrawers();
   closeKpiPopover();
-  const modal = openFinanceLayer("Debtor KYC", { workspace: true, trigger, onClose: () => {
-    dispose();
-    if (kycDialog !== modal.el) return;
-    kycDialog = null;
+  const el = document.createElement("dialog");
+  el.className = "kyc-dialog";
+  el.setAttribute("aria-label", "Debtor KYC");
+  el.innerHTML = `<button type="button" class="kyc-btn kyc-icon kyc-dialog-close" aria-label="Close Debtor KYC" title="Close">${ICON_X}</button><div class="kyc-host" style="height:100%"></div>`;
+  const previousFocus = trigger || document.activeElement;
+  let workbench;
+  const guardClose = () => !workbench?.hasUnsaved() || window.confirm("You have unsaved changes in this debtor profile. Close Debtor KYC and discard them?");
+  el.querySelector(".kyc-dialog-close").onclick = () => { if (guardClose()) el.close(); };
+  el.addEventListener("cancel", (event) => { if (!guardClose()) event.preventDefault(); });
+  el.addEventListener("keydown", (event) => {
+    if (event.key === "Tab") { event.stopPropagation(); trapTab(el, event); }
+    if (event.key === "Escape") event.stopPropagation();
+  });
+  el.addEventListener("close", () => {
+    workbench?.dispose();
+    el.remove();
+    if (kycDialog === el) kycDialog = null;
     if (isKycRoute(window.location.hash)) {
       KYC_HASH = "";
       window.history.replaceState(null, "", `#${ACTIVE_TAB}`);
     }
-    if (trigger && !trigger.isConnected) $("openDebtorKyc")?.focus({ preventScroll: true });
-  } });
-  kycDialog = modal.el;
-  const dispose = mountDebtorWorkspace(modal.body, {
-    read: readDebtorRpc, rights: rights(), esc: escapeHtml, money: formatCurrencyINR,
-    partition: hash === INCOMPLETE_KYC_ROUTE ? "unclassified" : "all",
-    openDialog: openFinanceLayer, glyph: GLYPH, trapTab,
+    (previousFocus?.isConnected ? previousFocus : $("openDebtorKyc"))?.focus?.({ preventScroll: true });
+  }, { once: true });
+  document.body.append(el);
+  el.showModal();
+  kycDialog = el;
+  // #finance/debtor-tools lands on the first management section the person may use (masters, then commercial terms), in the same workbench.
+  const initialSection = hash === KYC_TOOLS_ROUTE ? (rights().master.view ? "masters" : rights().commercial.view ? "commercial" : "register") : undefined;
+  workbench = mountDebtorKycWorkbench(el.querySelector(".kyc-host"), {
+    read: readDebtorRpc, rights: kycRightsFromWorkspace(rights()), mode: "embedded", initialSection,
+    initial: hash === INCOMPLETE_KYC_ROUTE ? { partition: "unclassified" } : undefined,
+    // A server refusal re-reads the one capability contract; the workbench then re-renders from what is still granted.
+    onDenied: async () => { await refreshCapabilities(); return kycRightsFromWorkspace(rights()); },
     onChange: () => { financeClassificationChanged = true; financeLookups = null; },
   });
 }

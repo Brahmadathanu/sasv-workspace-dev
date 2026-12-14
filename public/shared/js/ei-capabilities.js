@@ -15,7 +15,7 @@ export const LENS_TABS = Object.freeze([
   ["production", "production"],
   ["alerts", "alerts"],
 ]);
-export const SPECIALIZED_KEYS = Object.freeze(["kyc", "commercial", "lifecycle", "master", "identity", "audit", "export"]);
+export const SPECIALIZED_KEYS = Object.freeze(["kyc", "commercial", "lifecycle", "master", "identity", "audit", "export", "amendment", "kyc_export"]);
 export const SOURCE_SECTIONS = Object.freeze(["finance", "finished_goods", "materials", "production", "sales"]);
 // Which source section feeds each lens when a lens is its own data source.
 export const LENS_SOURCE = Object.freeze({ finance: "finance", sales: "sales", inventory: "materials", "finished-goods": "finished_goods", production: "production" });
@@ -30,6 +30,7 @@ export const TARGETS = Object.freeze({
   "specialized.master": ["role:ei-debtor-master", "Debtor classification master"],
   "specialized.identity": ["role:ei-debtor-identity", "Debtor identity and aliases"],
   "specialized.audit": ["role:ei-debtor-audit", "Debtor audit history"], "specialized.export": ["role:ei-export", "Data export"],
+  "specialized.amendment": ["role:ei-debtor-amendment", "Debtor KYC — Verified Profile Amendment"], "specialized.kyc_export": ["role:ei-debtor-export", "Debtor KYC — Export"],
 });
 
 const flag = (row) => ({ view: row?.view === true, edit: row?.edit === true && row?.view === true });
@@ -100,7 +101,8 @@ export function workspaceRights(caps) {
   const s = caps?.specialized || {};
   const right = (key) => ({ view: !!caps?.entry?.view && !!s[key]?.view, edit: !!caps?.entry?.view && !!s[key]?.edit && !!s[key]?.view });
   return {
-    kyc: right("kyc"), commercial: right("commercial"), master: right("master"), identity: right("identity"), audit: right("audit"),
+    kyc: right("kyc"), commercial: right("commercial"), master: right("master"), identity: right("identity"), audit: right("audit"), amendment: right("amendment"),
+    kycExport: !!caps?.entry?.view && !!(s.kyc_export?.view || s.kyc_export?.edit),
     lifecycle: !!caps?.controls?.debtor_lifecycle,
     balance: !!caps?.controls?.debtor_balance,
     finance: canLensKey(caps, "finance"),

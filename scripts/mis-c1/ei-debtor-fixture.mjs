@@ -180,6 +180,15 @@ export function debtorFixture(mode = "editor") {
       const eligible = scoped(debtorRows().filter((r) => search(r.ledger_name, a.p_search)), a);
       return eligible ? ok(paginate(ordered(eligible, a.p_sort ?? "name_asc"), a)) : fail("22023");
     }),
+    // The non-financial KYC register: same identities and filters, never a balance, bill or unmapped row.
+    ei_debtor_kyc_register_page: protect("kyc", false, (a) => {
+      if (a.p_sort && !["name_asc", "name_desc"].includes(a.p_sort)) return fail("22023");
+      const eligible = scoped(debtorRows().filter((r) => r.debtor_id != null && search(r.ledger_name, a.p_search)), a);
+      if (!eligible) return fail("22023");
+      const page = paginate(ordered(eligible, a.p_sort ?? "name_asc"), a);
+      const strip = (r) => Object.fromEntries(Object.entries(r).filter(([k]) => !/balance|bill|amount/i.test(k)));
+      return ok({ ...page, rows: page.rows.map(strip), permissions: { ...(page.permissions || {}), finance: false } });
+    }),
     ei_debtor_profile: protect("kyc", false, (a) => ok(get(a.p_id))),
     ei_debtor_register: protect("kyc", true, (a) => { event("ei_debtor", 64, a.p_reason, a.p_party); return ok(64); }),
     ei_debtor_save: protect("kyc", true, (a) => {

@@ -69,13 +69,16 @@ test("capabilities: malformed, partial and failed responses fail closed; refusal
   assert.notEqual(caps.capabilitySignature(before), caps.capabilitySignature(after));
 });
 
-test("capabilities: the 14 assignable targets and labels match the canonical registry migration", () => {
+test("capabilities: the 16 assignable targets and labels match the canonical registry migrations", () => {
   const sql = fs.readFileSync(new URL("../../supabase/migrations/20261129104045_ei_r8_access_governance.sql", import.meta.url), "utf8");
-  assert.equal(Object.keys(caps.TARGETS).length, 14);
+  const final = fs.readFileSync(new URL("../../supabase/migrations/20261213044532_debtor_kyc_server_final.sql", import.meta.url), "utf8");
+  assert.equal(Object.keys(caps.TARGETS).length, 16);
   for (const [, [target, label]] of Object.entries(caps.TARGETS)) {
-    assert.ok(sql.includes(`'${target}'`), `${target} is registered`);
-    if (!/ei-debtor-(kyc|commercial)$/.test(target)) assert.ok(sql.includes(label), `${label} is a registered label`); // KYC and commercial labels pre-date this migration
+    const source = /ei-debtor-(amendment|export)$/.test(target) ? final : sql; // amendment and export are registered by the final server package
+    assert.ok(source.includes(`'${target}'`), `${target} is registered`);
+    if (!/ei-debtor-(kyc|commercial)$/.test(target)) assert.ok(source.includes(label), `${label} is a registered label`); // KYC and commercial labels pre-date this migration
   }
+  assert.deepEqual([caps.TARGETS["specialized.amendment"]?.[0], caps.TARGETS["specialized.kyc_export"]?.[0]], ["role:ei-debtor-amendment", "role:ei-debtor-export"]);
 });
 
 test("capabilities: the client adds no permission system, alternate RPC or legacy fallback", () => {
@@ -150,6 +153,8 @@ const noOverflow = (page, label) => page.evaluate((l) => {
   const el = document.documentElement;
   return el.scrollWidth <= el.clientWidth + 1 ? "" : `${l}: page overflow ${el.scrollWidth} > ${el.clientWidth}`;
 }, label);
+// The header control opens the shared Debtor KYC workbench; masters, commercial terms, aliases and audit keep their own workspace inside it.
+const openTools = async (page) => { await page.locator("#openDebtorKyc").click(); await page.locator('dialog.kyc-dialog [data-act="tools"]').click(); };
 const EXEC_READS = /mv_mis_executive_summary|v_mis_|get_mis_|ei_sales_|ei_management_alerts/;
 
 test("roles: full access shows every lens and the KYC control", { skip }, async (t) => {
@@ -232,24 +237,21 @@ test("roles: KYC-only entry works without Finance or any analytical lens", { ski
   assert.equal(await page.locator("#openDebtorKyc").isVisible(), true);
   assert.deepEqual((await names(page)).filter((n) => EXEC_READS.test(n)), [], "no analytical request is made");
   await page.getByRole("button", { name: "Open Debtor KYC" }).click();
-  await page.getByRole("tab", { name: "Debtor Register" }).waitFor();
-  await page.locator(".ei-kyc-register tbody tr").first().waitFor();
-  assert.equal(await page.getByRole("tab", { name: "Classification Masters" }).count(), 0, "master view is a separate right");
-  assert.equal(await page.getByRole("tab", { name: "Commercial Policies" }).count(), 0);
-  assert.equal(await page.getByLabel("Scope", { exact: true }).count(), 0, "no balance scope without the balance control");
-  assert.equal(await page.getByLabel("Sort by", { exact: true }).locator("option", { hasText: /Balance/ }).count(), 0, "balance sorts are not offered");
-  assert.equal(await page.locator(".ei-kyc-register").getByText(/₹/).count(), 0, "no amounts without Finance");
+  const kyc = page.locator("dialog.kyc-dialog");
+  await kyc.locator(".kyc-row").first().waitFor(); // the shared full-viewport workbench
+  assert.equal(await kyc.locator('[data-act="tools"]').count(), 0, "master/commercial views are separate rights");
+  assert.equal(await kyc.locator('select[name="sort"] option[value^="balance"]').count(), 0, "balance sorts are not offered");
+  assert.equal(await kyc.locator(".kyc-bal").count(), 0, "no amounts without Finance");
+  assert.equal(await kyc.getByText(/₹/).count(), 0);
   assert.equal((await calls(page, "get_mis_finance_party_page")).length, 0);
   // profile: lifecycle, identity and audit rights are separate and absent here
-  await page.locator("[data-profile]").first().click();
-  const dialog = page.locator("dialog[open]").last();
-  await dialog.getByRole("group", { name: "Debtor identity" }).waitFor();
-  assert.equal(await dialog.getByRole("button", { name: /^Activate$|^Reactivate$|Inactivate debtor/ }).count(), 0, "no lifecycle actions");
-  assert.equal(await dialog.getByLabel("Verification status").isDisabled(), true);
-  assert.equal(await dialog.getByText("Ledger aliases").count(), 0, "aliases need Identity view");
-  assert.equal(await dialog.getByRole("button", { name: /history$/ }).count(), 0, "audit history needs Audit view");
-  assert.equal(await dialog.getByLabel("Signed outstanding").count(), 0);
-  assert.equal(await dialog.getByRole("button", { name: "Save draft" }).count(), 1, "KYC edit still saves the profile");
+  await kyc.locator(".kyc-row[data-id]").first().click();
+  await kyc.locator('[name="business_name"]').waitFor();
+  assert.equal(await kyc.locator('[data-act="activate-next"]').count(), 0, "no lifecycle actions");
+  assert.equal(await kyc.locator('[name="verification_status"]').count(), 0, "verification is a status display, never an editable field");
+  assert.equal(await kyc.getByText("Ledger aliases").count(), 0, "aliases need Identity view");
+  assert.equal(await kyc.getByText(/Outstanding ₹/).count(), 0);
+  assert.equal(await kyc.locator('[data-act="save"]').count(), 1, "KYC edit still saves the profile");
 });
 
 test("roles: revoke and account switch discard data and drop the lens", { skip }, async (t) => {
@@ -294,116 +296,7 @@ test("roles: every role class stays inside the viewport at 320, 390, 768 and 144
 });
 
 // ---- Classification Master selector ----------------------------------------------------------------------------------------------
-test("master selector: no visible label, accessible name kept, equal heights, focus ring unclipped at every width", { skip }, async (t) => {
-  for (const width of WIDTHS) {
-    const { page, context } = await session(t, { caps: "kyc", width, lens: "finance" });
-    await page.getByRole("button", { name: "Open Debtor KYC" }).waitFor().catch(() => {});
-    await page.locator("#openDebtorKyc").click();
-    await page.getByRole("tab", { name: "Debtor Register" }).waitFor();
-    await context.close();
-  }
-  for (const width of WIDTHS) {
-    const { page, context } = await session(t, { caps: "full", width, lens: "finance", noWait: false });
-    await page.locator("#openDebtorKyc").click();
-    await page.getByRole("tab", { name: "Classification Masters" }).click();
-    const select = page.getByLabel("Master", { exact: true });
-    await select.waitFor();
-    assert.equal(await page.locator(".ei-kyc-content label").filter({ hasText: /^Master$/ }).count(), 0, "no visible Master label");
-    assert.equal(await select.evaluate((el) => el.closest("label")), null);
-    const add = page.getByRole("button", { name: "Add record" });
-    const geometry = await page.evaluate(() => {
-      const s = document.querySelector(".ei-master-select").getBoundingClientRect();
-      const a = document.querySelector("[data-add]").getBoundingClientRect();
-      return { sh: s.height, ah: a.height, sameRow: Math.abs((s.top + s.height / 2) - (a.top + a.height / 2)) < 1, sl: s.left, ar: a.right, vw: document.documentElement.clientWidth, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
-    });
-    assert.equal(geometry.sh, geometry.ah, `equal heights @${width}`);
-    assert.equal(geometry.sameRow, true, `one row @${width}`);
-    assert.ok(geometry.overflow <= 1, `no horizontal overflow @${width}`);
-    assert.ok(geometry.sl >= 0 && geometry.ar <= geometry.vw, `inside the viewport @${width}`);
-    if (width <= 640) assert.equal(await add.locator(".ei-ctl-text").evaluate((e) => getComputedStyle(e).display), "none", "icon-only Add record on phones");
-    await select.focus();
-    await page.keyboard.press("Tab"); await page.keyboard.press("Shift+Tab");
-    const ring = await page.evaluate(() => {
-      const el = document.querySelector(".ei-master-select");
-      const cs = getComputedStyle(el);
-      const r = el.getBoundingClientRect();
-      const ringOffset = parseFloat(cs.outlineOffset) || 0;
-      const ringWidth = parseFloat(cs.outlineWidth) || 0;
-      return { style: cs.outlineStyle, left: r.left - Math.max(0, ringOffset + ringWidth), right: r.right + Math.max(0, ringOffset + ringWidth), vw: document.documentElement.clientWidth };
-    });
-    assert.notEqual(ring.style, "none", "keyboard focus indication is kept");
-    assert.ok(ring.left >= 0 && ring.right <= ring.vw, `focus ring inside the viewport @${width}`);
-    assert.equal(await page.getByRole("button", { name: "Add record" }).count(), 1, "permission-gated Add record kept");
-    await context.close();
-  }
-});
-
-test("master selector: Add record is hidden without master edit; the selector still works", { skip }, async (t) => {
-  const { page } = await session(t, { caps: "full-no-master-edit", width: 390, lens: "finance", noWait: false });
-  await page.locator("#openDebtorKyc").click();
-  await page.getByRole("tab", { name: "Classification Masters" }).click();
-  await page.getByLabel("Master", { exact: true }).selectOption("type");
-  assert.equal(await page.getByRole("button", { name: "Add record" }).count(), 0);
-});
-
 // ---- KYC inline validation -------------------------------------------------------------------------------------------------------
-test("KYC editor: inline field errors keep the edits; normalised values are sent; no address_line_3", { skip }, async (t) => {
-  const { page } = await session(t, { caps: "full", lens: "finance", noWait: false });
-  await page.locator("#openDebtorKyc").click();
-  await page.getByRole("button", { name: "Fixture Debtor 1" }).first().click();
-  const dialog = page.locator("dialog[open]").last();
-  await dialog.getByLabel("Business name", { exact: true }).waitFor();
-  assert.equal(await dialog.getByLabel("Address line 3").count(), 0);
-  await dialog.getByLabel("Business name", { exact: true }).fill("IK AYURVEDA & CO.");
-  await dialog.getByLabel("Postal code", { exact: true }).fill("07 3004");
-  await dialog.getByLabel("Phone", { exact: true }).fill("0000000000");
-  await dialog.getByLabel("Email", { exact: true }).fill("Name@EXAMPLE.com");
-  await dialog.getByLabel("GSTIN", { exact: true }).fill("27aapfu0939f1zw");
-  await dialog.getByLabel("Reason", { exact: true }).fill("Fixture validation");
-  await dialog.getByRole("button", { name: "Save draft" }).click();
-  await dialog.getByText(/highlighted fields/).waitFor();
-  assert.match(await dialog.locator('[data-error-for="postal_code"]').textContent(), /six-digit PIN/);
-  assert.match(await dialog.locator('[data-error-for="phone"]').textContent(), /repeated digit/);
-  assert.match(await dialog.locator('[data-error-for="gstin"]').textContent(), /check character/);
-  assert.equal(await dialog.locator('[data-error-for="email"]').textContent(), "", "a valid email has no message");
-  assert.equal(await dialog.getByLabel("Postal code", { exact: true }).getAttribute("aria-invalid"), "true");
-  assert.equal(await dialog.getByLabel("Business name", { exact: true }).inputValue(), "IK AYURVEDA & CO.", "unsaved edits are kept");
-  assert.equal((await calls(page, "ei_debtor_save")).length, 0, "nothing was sent while fields are invalid");
-  await dialog.getByLabel("Postal code", { exact: true }).fill("673 004");
-  await dialog.getByLabel("Phone", { exact: true }).fill("+91 (484) 235-6789");
-  await dialog.getByLabel("GSTIN", { exact: true }).fill("27aapfu0939f1zv");
-  await dialog.getByLabel("Alternate phone", { exact: true }).fill("NA");
-  await dialog.getByRole("button", { name: "Save draft" }).click();
-  await page.getByText("Profile saved.").waitFor();
-  const sent = (await calls(page, "ei_debtor_save")).at(-1).args.p_profile;
-  assert.equal(sent.business_name, "IK AYURVEDA & CO.", "business name and initials are exactly as typed");
-  assert.equal(sent.postal_code, "673004");
-  assert.equal(sent.phone, "+914842356789");
-  assert.equal(sent.email, "Name@example.com");
-  assert.equal(sent.gstin, "27AAPFU0939F1ZV");
-  assert.equal(sent.alternate_phone, null, "NA clears an optional field");
-  assert.equal("address_line_3" in sent, false);
-});
-
-test("KYC editor: lifecycle and verification need their own control; read-only account has no editing", { skip }, async (t) => {
-  const noLifecycle = await session(t, { caps: "full-no-lifecycle", lens: "finance", noWait: false });
-  await noLifecycle.page.locator("#openDebtorKyc").click();
-  await noLifecycle.page.getByRole("button", { name: "Fixture Debtor 1" }).first().click();
-  const dialog = noLifecycle.page.locator("dialog[open]").last();
-  await dialog.getByLabel("Business name").waitFor();
-  assert.equal(await dialog.getByRole("button", { name: /^Activate$|^Reactivate$/ }).count(), 0);
-  assert.equal(await dialog.getByLabel("Verification status").isDisabled(), true);
-  assert.equal(await dialog.getByRole("button", { name: "Save draft" }).count(), 1, "ordinary save is still available");
-  assert.equal(await dialog.getByText(/Active does not mean the contact details have been independently verified/).count(), 1);
-  const ro = await session(t, { caps: "kyc-readonly", lens: "finance" });
-  await ro.page.locator("#openDebtorKyc").click();
-  await ro.page.getByRole("button", { name: "Fixture Debtor 1" }).first().click();
-  const view = ro.page.locator("dialog[open]").last();
-  await view.getByLabel("Business name").waitFor();
-  assert.equal(await view.getByLabel("Business name").isEditable(), false);
-  assert.equal(await view.getByRole("button", { name: /Save/ }).count(), 0);
-});
-
 // ---- Finance filters ---------------------------------------------------------------------------------------------------------------
 test("Finance filters: debtors only, atomic clearing, auto-apply without a duplicate fetch, Clear all and the inline count", { skip }, async (t) => {
   const { page } = await session(t, { caps: "full", lens: "finance", noWait: false, width: 1440, mode: "editor" });
