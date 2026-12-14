@@ -1,6 +1,6 @@
 // Audit history for the Debtor KYC workspace: ONE reader of the canonical ei_debtor_audit_page, used inline by the profile, the master
 // records and the commercial policies. Nothing is requested until the panel is shown, and only for an entity the caller was allowed to list.
-import { esc, stateBox, when } from "./debtor-kyc-ui.js?v=20261213-kyc4";
+import { esc, stateBox, when } from "./debtor-kyc-ui.js?v=20261214-kyc5";
 import { debtorError } from "./ei-debtor-contract.js?kyc=4";
 
 export const DEBTOR_AUDIT = [["ei_debtor", "Identity"], ["ei_debtor_alias", "Aliases"], ["ei_debtor_classification", "Classification"], ["ei_debtor_kyc", "KYC profile"]];
@@ -44,7 +44,7 @@ export function mountHistory(host, { read, entities, id, lookups, title = "Histo
       offset = rows.length ? offset + rows.length : total;
       list.insertAdjacentHTML("beforeend", rows.map((row) => {
         const diff = changedFields(row.old_record, row.new_record);
-        return `<details class="kyc-event"><summary><b>${esc(row.operation)}</b><span>${esc(when(row.event_at))}</span><em>${esc(row.reason || "")}</em></summary>
+        return `<details class="kyc-event" data-op="${esc(String(row.operation || "").toUpperCase())}"><summary><b>${esc(row.operation)}</b><span>${esc(when(row.event_at))}</span><em>${esc(row.reason || "")}</em></summary>
           <div class="kyc-event-body"><p class="kyc-audit-note">By ${esc(row.actor_user_id || "—")}</p>${derivedState(row, lookups)}
           ${diff.length ? `<table class="kyc-diff"><thead><tr><th>Field</th><th>Previous</th><th>Current</th></tr></thead><tbody>${diff.map((d) => `<tr><th scope="row">${esc(d.key.replace(/_/g, " "))}</th><td>${esc(show(d.from))}</td><td>${esc(show(d.to))}</td></tr>`).join("")}</tbody></table>` : '<p class="kyc-audit-note">No field values differ.</p>'}</div></details>`;
       }).join(""));

@@ -9,7 +9,7 @@ PR #609 (draft), `feat/debtor-kyc-workbench`; preview https://deploy-preview-609
 4. New debtor: a duplicate name (candidates), then a fresh name → unverified draft with no Tally ledger.
 5. Tally ledgers: the queue is expected to be empty until the office ETL is deployed; the explanation and *New debtor* path must read correctly.
 6. CSV: whole and filtered exports open correctly in Excel (UTF-8 BOM, CRLF); a >10,000-row selection shows the narrowing guidance.
-7. PWA upgrade from the previous version with a populated service-worker cache (new `?v=20261213-kyc4` assets must load) and Electron runtime check of `debtor-kyc.html` and the EI shortcut.
+7. PWA upgrade from the previous version with a populated service-worker cache (new `?v=20261214-kyc5` assets must load) and Electron runtime check of `debtor-kyc.html` and the EI shortcut.
 
 ## Not for the local session
 Server changes, production data, Region/Godown governance, office Tally ETL, permanent grants, merge and release.

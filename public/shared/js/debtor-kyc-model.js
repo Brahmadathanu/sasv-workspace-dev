@@ -167,11 +167,15 @@ export function rowModel(row) {
   };
 }
 export const verificationLabel = (v) => ({ VERIFIED: "Verified", UNVERIFIED: "Unverified", REVIEW: "Review", NONE: "No profile" })[v] || "—";
+// Register geography reads Region · State · Area (region by its short code; the full names stay in the profile and the filters).
+const lookupName = (lookups, list, id, name) => (id != null ? (lookups?.[list] || []).find((r) => String(r.id) === String(id))?.[name] : null);
 export const geoLine = (row, lookups) => {
-  const find = (list, id, name) => id != null ? (lookups?.[list] || []).find((r) => String(r.id) === String(id))?.[name] : null;
-  const parts = [row.state_name || find("states", row.state_id, "state_name"), find("districts", row.district_id, "district_name"), find("areas", row.area_id, "area_name")].filter(Boolean);
+  const region = (lookups?.regions || []).find((r) => String(r.id) === String(row.region_id));
+  const parts = [region?.code || region?.name, row.state_name || lookupName(lookups, "states", row.state_id, "state_name"), lookupName(lookups, "areas", row.area_id, "area_name")].filter(Boolean);
   return parts.join(" · ");
 };
+export const geoTitle = (row, lookups) => [lookupName(lookups, "regions", row.region_id, "name"), row.state_name || lookupName(lookups, "states", row.state_id, "state_name"), lookupName(lookups, "districts", row.district_id, "district_name"), lookupName(lookups, "areas", row.area_id, "area_name")].filter(Boolean).join(" · ");
+export const typeName = (row, lookups) => lookupName(lookups, "types", row.type_id, "name") || "";
 
 // ---- profile form ----------------------------------------------------------------------------------------------------------
 export const FORM_FIELDS = Object.freeze([...PROFILE_FIELDS]);

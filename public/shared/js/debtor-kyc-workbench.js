@@ -6,17 +6,17 @@
 // Rendering follows `rights` ({view, edit, lifecycle, amendment, export, master, commercial, identity, audit}); the server enforces every action.
 import { CLASS_DIMENSIONS, classificationOptions, changeClassification, fixedState, withFixedState, debtorError } from "./ei-debtor-contract.js?kyc=4";
 import { normalizeField, fieldFromServerError } from "./ei-debtor-fields.js?kyc=1";
-import { noRights, hasAnyRight } from "./debtor-kyc-access.js?v=20261213-kyc4";
-import { esc, glyph, badge as uiBadge, stateBox, fieldInput, fieldSelect, reasonField, toIst } from "./debtor-kyc-ui.js?v=20261213-kyc4";
-import { mountHistory, DEBTOR_AUDIT } from "./debtor-kyc-audit.js?v=20261213-kyc4";
-import { mountMasters } from "./debtor-kyc-masters.js?v=20261213-kyc4";
-import { mountCommercial } from "./debtor-kyc-commercial.js?v=20261213-kyc4";
-import { mountNewDebtor, mountTallyReconcile } from "./debtor-kyc-identity.js?v=20261213-kyc4";
+import { noRights, hasAnyRight } from "./debtor-kyc-access.js?v=20261214-kyc5";
+import { esc, glyph, badge as uiBadge, stateBox, fieldInput, fieldSelect, reasonField, toIst, askDiscard as uiAskDiscard } from "./debtor-kyc-ui.js?v=20261214-kyc5";
+import { mountHistory, DEBTOR_AUDIT } from "./debtor-kyc-audit.js?v=20261214-kyc5";
+import { mountMasters } from "./debtor-kyc-masters.js?v=20261214-kyc5";
+import { mountCommercial } from "./debtor-kyc-commercial.js?v=20261214-kyc5";
+import { mountNewDebtor, mountTallyReconcile } from "./debtor-kyc-identity.js?v=20261214-kyc5";
 import {
-  PAGE_SIZE, MANDATORY_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, GEO_KEYS, LIFECYCLES, VERIFICATIONS, STORAGE_KEY, defaultState, registerArgs, activeQuick, applyQuick,
-  advancedCount, hasFilters, setGeo, toggleMissing, geoValue, geoOptions, serializeView, parseView, summaryModel, fmtInt, rowModel, verificationLabel, geoLine,
+  PAGE_SIZE, QUICK_FILTERS, MANDATORY_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, GEO_KEYS, LIFECYCLES, VERIFICATIONS, STORAGE_KEY, defaultState, registerArgs, activeQuick, applyQuick,
+  advancedCount, hasFilters, setGeo, toggleMissing, geoValue, geoOptions, serializeView, parseView, summaryModel, fmtInt, rowModel, verificationLabel, geoLine, geoTitle, typeName,
   formFromProfile, classFromProfile, missingMandatory, buildSave, reconcile, statusLine, neighbour, sortsFor, classChanged, protection, exportArgs,
-} from "./debtor-kyc-model.js?v=20261213-kyc4";
+} from "./debtor-kyc-model.js?v=20261214-kyc5";
 
 const OPTIONAL_PROFILE = [
   ["business_name", "Business name", "ei-w2"], ["contact_person", "Contact person", ""], ["phone", "Phone", "", 'type="tel" inputmode="tel" data-validate'],
@@ -25,7 +25,13 @@ const OPTIONAL_PROFILE = [
   ["postal_code", "PIN code", "", 'inputmode="numeric" maxlength="12" data-validate'], ["state_name", "State (postal)", "", 'list="kyc-state-names"'], ["country_name", "Country", ""],
   ["gstin", "GSTIN", "ei-w2", 'autocapitalize="characters" spellcheck="false" maxlength="24" data-validate'],
 ];
-const SHORTCUTS = [["Ctrl S", "Save"], ["Ctrl Enter", "Save & Next"], ["Alt N / Alt P", "Next / previous debtor"], ["Enter", "Next field"], ["/", "Search"], ["Esc", "Close panel"]];
+// Editable template reasons, so audit wording stays consistent. They are only a starting value.
+const REASON_PROFILE = "Marketing KYC completion", REASON_NEW = "New debtor onboarding", REASON_ALIAS = "Ledger alias maintenance", REASON_BULK = "Bulk classification";
+const SHORTCUTS = [
+  ["Register", [["/", "Focus the search box"], ["Esc", "Close the open panel or profile"], ["Alt+N", "Open the next debtor"], ["Alt+P", "Open the previous debtor"]]],
+  ["Profile", [["Ctrl+S", "Save"], ["Ctrl+Enter", "Save and go to next"], ["Enter", "Move to the next field"]]],
+];
+const keycaps = (combo) => combo.split("+").map((k) => `<kbd>${esc(k)}</kbd>`).join('<span class="kyc-plus">+</span>');
 
 export function mountDebtorKycWorkbench(host, options) {
   const { read, mode = "page", onHome, onDenied, onChange, storage = window.sessionStorage } = options;
@@ -34,7 +40,7 @@ export function mountDebtorKycWorkbench(host, options) {
   let saved = parseView(storage.getItem(STORAGE_KEY) || "");
   if (mode === "embedded" && options.initial) saved = { ...saved, state: { ...saved.state, ...options.initial } };
   let state = saved.state;
-  let rows = [], total = 0, summary = null, filtered = null, listStatus = "idle", listError = "", seq = 0, drawerOpen = false;
+  let rows = [], total = 0, summary = null, filtered = null, listStatus = "idle", listError = "", seq = 0, drawerOpen = false, sortOpen = false, keysOpen = false, toolsOpen = false;
   let selectedId = null, detail = { status: "idle" }, detailSeq = 0, guardNext = null, disposed = false;
   let reason = storage.getItem(STORAGE_KEY + ".reason") || "";
   let detailTab = "profile", aliasDraft = null, selectMode = false, bulkSel = new Map(), bulk = null, newDebtor = null, exporting = false, tally = null;
@@ -46,51 +52,72 @@ export function mountDebtorKycWorkbench(host, options) {
   host.dataset.mode = mode;
   host.dataset.pane = "list";
   const SECTIONS = [["register", "Debtors", "users", () => rights.view], ["masters", "Classification masters", "layers", () => rights.master?.view], ["commercial", "Commercial terms", "tag", () => rights.commercial?.view], ["identity", "Tally ledgers", "link", () => rights.view && rights.identity?.view]];
+  const RAIL_LABEL = { masters: "Masters" };
   const allowed = () => SECTIONS.filter(([, , , ok]) => ok());
   let section = options.initialSection || storage.getItem(STORAGE_KEY + ".section") || "register";
   if (!allowed().some(([key]) => key === section)) section = allowed()[0]?.[0] || "register";
   let masters = null, commercial = null, lookupsVersion = 0;
   host.innerHTML = `
+    <nav class="kyc-rail kyc-sections" role="tablist" aria-label="Debtor KYC sections" data-sections></nav>
     <header class="kyc-top">
-      <div class="kyc-brand"><h1>Debtor KYC</h1></div>
-      <nav class="kyc-sections" role="tablist" aria-label="Debtor KYC sections" data-sections></nav>
+      <div class="kyc-brand"><h1>Debtor KYC</h1><p class="kyc-tagline">Debtor identity, classification and verification</p></div>
       <div class="kyc-top-progress" data-progress></div>
       <div class="kyc-top-actions">
-        <details class="kyc-keys"><summary class="kyc-btn kyc-icon" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">${glyph("keys")}</summary>
-          <dl>${SHORTCUTS.map(([k, d]) => `<dt><kbd>${esc(k)}</kbd></dt><dd>${esc(d)}</dd>`).join("")}</dl></details>
-        <button type="button" class="kyc-btn kyc-icon" data-act="refresh" aria-label="Refresh" title="Refresh">${glyph("refresh")}</button>
-        ${onHome ? `<button type="button" class="kyc-btn" data-act="home" aria-label="Home" title="Home">${glyph("home")}<span class="kyc-lbl">HOME</span></button>` : ""}
+        <div class="kyc-keys"><button type="button" class="kyc-btn kyc-icon" data-act="keys" aria-haspopup="dialog" aria-expanded="false" aria-controls="kycKeys" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">${glyph("keys")}</button>
+          <div class="kyc-pop kyc-keys-pop" id="kycKeys" role="dialog" aria-label="Keyboard shortcuts" data-keys hidden>
+            <div class="kyc-pop-head kyc-keys-head"><strong>Keyboard shortcuts</strong><button type="button" class="kyc-ctl kyc-ctl-sq kyc-ctl-close" data-act="keys-close" aria-label="Close shortcuts" title="Close">${glyph("close", 14)}</button></div>
+            ${SHORTCUTS.map(([group, list]) => `<div class="kyc-ftitle">${esc(group)}</div><ul class="kyc-keylist">${list.map(([k, d]) => `<li><span>${esc(d)}</span><span class="kyc-keycaps">${keycaps(k)}</span></li>`).join("")}</ul>`).join("")}
+          </div></div>
+        ${onHome ? `<button type="button" class="sasv-home-btn" data-act="home" aria-label="Home" title="Home">${glyph("home")}<span class="kyc-lbl">HOME</span></button>` : ""}
       </div>
     </header>
     <div class="kyc-section" data-section="register">
-      <section class="kyc-summary" aria-label="Completion summary" data-summary></section>
       <div class="kyc-body">
         <aside class="kyc-list-pane" aria-label="Debtor register">
-          <div class="kyc-list-tools">
-            <div class="kyc-search"><span aria-hidden="true">${glyph("search", 15)}</span>
-              <input type="search" name="search" aria-label="Search debtors" placeholder="Search name or ledger  ( / )" autocomplete="off" value="${esc(state.search)}">
-              <button type="button" class="kyc-clear" data-act="clear-search" aria-label="Clear search" hidden>${glyph("close", 13)}</button></div>
-            ${rights.edit && rights.identity?.edit ? `<button type="button" class="kyc-btn kyc-icon" data-act="new-debtor" aria-label="New debtor" title="New debtor">${glyph("plus")}</button>` : ""}
-            <button type="button" class="kyc-btn kyc-filter-btn" data-act="drawer" aria-expanded="false" aria-controls="kycDrawer">${glyph("filter")}<span class="kyc-lbl">Filters</span><b class="kyc-count" data-adv-count hidden></b></button>
+          <div class="kyc-toolbar">
+            <div class="kyc-filters">
+              <button type="button" class="kyc-ctl kyc-ctl-sq kyc-filter-btn" data-act="drawer" aria-haspopup="dialog" aria-expanded="false" aria-controls="kycDrawer" aria-label="Filters" title="Filters">${glyph("filter")}<b class="kyc-count" data-adv-count hidden></b></button>
+              <aside class="kyc-drawer" id="kycDrawer" role="dialog" aria-label="Register filters" hidden data-drawer></aside>
+            </div>
+            <div class="kyc-sorthost">
+              <button type="button" class="kyc-ctl kyc-ctl-sort" data-act="sort-menu" data-sort-btn aria-haspopup="dialog" aria-expanded="false" aria-controls="kycSort"></button>
+              <div class="kyc-pop kyc-sort-panel" id="kycSort" role="dialog" aria-label="Sort the register" data-sort-panel hidden></div>
+            </div>
+            <div class="kyc-search"><span class="kyc-search-ico" aria-hidden="true">${glyph("search", 14)}</span>
+              <input type="search" name="search" aria-label="Search debtors" placeholder="Search debtor or ledger name" autocomplete="off" value="${esc(state.search)}">
+              <span class="kyc-search-end"><button type="button" class="kyc-clear" data-act="clear-search" aria-label="Clear search" hidden>${glyph("close", 13)}</button>
+              <span class="kyc-meta" data-meta role="status" aria-live="polite"></span></span></div>
+            <div class="kyc-morehost" data-morehost>
+            <button type="button" class="kyc-ctl kyc-ctl-sq kyc-ctl-more" data-act="tools-menu" aria-haspopup="dialog" aria-expanded="false" aria-controls="kycTools" aria-label="More actions" title="More actions">${glyph("more")}</button>
+            <div class="kyc-tools" id="kycTools" role="dialog" aria-label="Register actions" data-tools>
+            <div class="kyc-pop-head kyc-tools-head"><strong>Actions</strong><button type="button" class="kyc-ctl kyc-ctl-sq kyc-ctl-close" data-act="tools-close" aria-label="Close actions" title="Close">${glyph("close", 14)}</button></div>
+            ${rights.edit ? `<button type="button" class="kyc-ctl kyc-ctl-select" data-act="select-mode" aria-pressed="false" title="Select several debtors to classify together">${glyph("select")}<span class="kyc-ctl-text">Select</span></button>` : ""}
+            ${rights.edit && rights.identity?.edit ? `<button type="button" class="kyc-ctl kyc-ctl-new" data-act="new-debtor" aria-label="New debtor" title="New debtor">${glyph("plus")}<span class="kyc-ctl-text">New debtor</span></button>` : ""}
+            ${rights.export ? `<div class="kyc-exphost"><button type="button" class="kyc-ctl kyc-ctl-export" data-act="export" title="Export the whole register as CSV">${glyph("download")}<span class="kyc-ctl-text">Export</span></button></div>` : ""}
+            </div></div>
           </div>
-          <div class="kyc-list-sub"><label class="kyc-sort">Sort <select name="sort" aria-label="Sort register"></select></label>
-            ${rights.edit ? `<button type="button" class="kyc-link" data-act="select-mode" aria-pressed="false">Select</button>` : ""}${rights.export ? `<button type="button" class="kyc-link" data-act="export-menu" aria-haspopup="true" aria-expanded="false">${glyph("list", 13)} Export</button>` : ""}<span class="kyc-meta" data-meta role="status" aria-live="polite"></span></div>
-          <div class="kyc-bulkbar" data-bulkbar hidden><span data-bulk-count></span><button type="button" class="kyc-btn kyc-primary" data-act="bulk">Classify…</button><button type="button" class="kyc-link" data-act="bulk-all">Select loaded</button><button type="button" class="kyc-link" data-act="bulk-clear">Clear</button></div>
-          <div class="kyc-exportmenu" data-export-menu hidden></div>
+          <p class="kyc-attn-note" data-attn hidden></p>
+          <div class="kyc-bulkbar" data-bulkbar hidden><span class="kyc-bulk-text"><b data-bulk-count></b><small data-bulk-hint></small></span><button type="button" class="kyc-ctl kyc-primary" data-act="bulk">Classify…</button><button type="button" class="kyc-ctl" data-act="bulk-all" data-bulk-all></button><button type="button" class="kyc-ctl" data-act="bulk-clear">Clear</button></div>
           <div class="kyc-chips" data-active-filters></div>
-          <div class="kyc-list-scroll" data-scroll><ul class="kyc-list" role="listbox" aria-label="Debtors" data-list></ul><div class="kyc-more" data-more></div></div>
+          <div class="kyc-list-scroll" data-scroll>
+            <div class="kyc-thead" data-thead role="presentation">
+              <span class="kyc-th kyc-c-id" title="Debtor ID">ID</span>
+              <button type="button" class="kyc-th kyc-th-sort kyc-c-name" data-sortcol="name" title="Sort by debtor name">Debtor</button>
+              <span class="kyc-th kyc-c-geo" title="Region · State · Area">Region · State · Area</span><span class="kyc-th kyc-c-type">Debtor type</span>
+              <button type="button" class="kyc-th kyc-th-sort kyc-c-comp" data-sortcol="completeness" title="Sort by completeness">Complete</button>
+              <span class="kyc-th kyc-c-ver">Verification</span><span class="kyc-th kyc-c-status">Status</span>
+            </div>
+            <ul class="kyc-list" role="listbox" aria-label="Debtors" data-list></ul><div class="kyc-more" data-more></div></div>
         </aside>
-        <main class="kyc-detail-pane" data-detail aria-live="off"></main>
+        <main class="kyc-detail-pane" data-detail role="dialog" aria-label="Debtor profile" aria-live="off"></main>
       </div>
     </div>
     <div class="kyc-section" data-section="masters" hidden></div>
     <div class="kyc-section" data-section="commercial" hidden></div>
     <div class="kyc-section" data-section="identity" hidden></div>
-    <div class="kyc-scrim" data-act="drawer-close" hidden></div>
-    <aside class="kyc-drawer" id="kycDrawer" role="dialog" aria-label="Register filters" hidden data-drawer></aside>
     <div class="kyc-toast" role="status" aria-live="polite" data-toast></div>`;
   const $ = (selector) => host.querySelector(selector);
-  const els = { summary: $("[data-summary]"), list: $("[data-list]"), more: $("[data-more]"), meta: $("[data-meta]"), scroll: $("[data-scroll]"), detail: $("[data-detail]"), drawer: $("[data-drawer]"), toast: $("[data-toast]"), search: $("[name=search]"), sort: $("[name=sort]"), chips: $("[data-active-filters]") };
+  const els = { list: $("[data-list]"), more: $("[data-more]"), meta: $("[data-meta]"), scroll: $("[data-scroll]"), detail: $("[data-detail]"), drawer: $("[data-drawer]"), toast: $("[data-toast]"), search: $("[name=search]"), chips: $("[data-active-filters]") };
 
   const persist = () => { try { storage.setItem(STORAGE_KEY, serializeView(state, selectedId, rows.length)); } catch { /* storage unavailable */ } };
   const toast = (message, tone = "ok") => { els.toast.textContent = message; els.toast.dataset.tone = tone; els.toast.classList.add("show"); later(() => els.toast.classList.remove("show"), 3800); };
@@ -150,15 +177,19 @@ export function mountDebtorKycWorkbench(host, options) {
 
   function rowHtml(raw, index) {
     const m = rowModel(raw);
-    const geo = geoLine(raw, lookups);
-    const pips = MANDATORY_FIELDS.map(([selector, label]) => `<i class="${m.mandatoryMissing.includes(selector) ? "" : "on"}" title="${esc(label)}${m.mandatoryMissing.includes(selector) ? " missing" : ""}"></i>`).join("");
+    const geo = geoLine(raw, lookups), type = typeName(raw, lookups);
+    const missLabels = MANDATORY_FIELDS.filter(([k]) => m.mandatoryMissing.includes(k)).map(([, label]) => label);
+    const pctTitle = m.mandatoryCount ? `${6 - m.mandatoryCount} of 6 mandatory fields set · missing ${missLabels.join(", ")}` : "All 6 mandatory fields set";
     const pick = selectMode && m.openable ? (m.locked ? `<span class="kyc-pick is-locked" title="Protected record — verified or under amendment" aria-label="${esc(m.name)} is protected">${glyph("lock", 13)}</span>` : `<input type="checkbox" class="kyc-pick" data-pick="${m.id}" aria-label="Select ${esc(m.name)}" ${bulkSel.has(m.id) ? "checked" : ""}>`) : "";
-    return `<li role="option" aria-selected="${m.id != null && m.id === selectedId}" data-i="${index}" data-id="${m.id}" class="kyc-row ${m.id === selectedId ? "is-selected" : ""} ${selectMode ? "has-pick" : ""}" tabindex="0">${pick}
-      <div class="kyc-row-top"><span class="kyc-name">${esc(m.name)}</span><span class="kyc-badge tone-${m.tone}">${esc(m.label)}</span></div>
-      <div class="kyc-row-sub">${m.ledger ? `<span class="kyc-ledger">Ledger: ${esc(m.ledger)}</span>` : ""}<span class="kyc-geo">${esc(geo || "No geography yet")}</span></div>
-      <div class="kyc-row-meta"><span class="kyc-pips" aria-label="${6 - m.mandatoryCount} of 6 mandatory fields set">${pips}</span>
-        ${m.mandatoryCount ? `<span class="kyc-miss">${m.mandatoryCount} mandatory missing</span>` : m.valid ? '<span class="kyc-ok">Classification valid</span>' : ""}
-        ${m.verification !== "NONE" ? `<span class="kyc-ver ${m.verified ? "is-ok" : m.review ? "is-warn" : ""}">${m.locked ? glyph("lock", 11) + " " : ""}${esc(verificationLabel(m.verification))}</span>` : ""}</div></li>`;
+    const ver = m.verification !== "NONE" ? `<span class="kyc-ver ${m.verified ? "is-ok" : m.review ? "is-warn" : ""}">${m.locked ? glyph("lock", 12) + " " : ""}${esc(verificationLabel(m.verification))}</span>` : '<span class="kyc-dim">—</span>';
+    return `<li role="option" aria-selected="${m.id != null && m.id === selectedId}" data-i="${index}" data-id="${m.id}" class="kyc-row ${m.id === selectedId && !selectMode ? "is-selected" : ""} ${selectMode ? "has-pick" : ""} ${selectMode && bulkSel.has(m.id) ? "is-picked" : ""}" tabindex="0">${pick}
+      <div class="kyc-cell kyc-c-id">${m.id != null ? esc(m.id) : "—"}</div>
+      <div class="kyc-cell kyc-c-name"><span class="kyc-name">${esc(m.name)}</span>${m.ledger ? `<span class="kyc-ledger" title="Tally ledger">${esc(m.ledger)}</span>` : ""}</div>
+      <div class="kyc-cell kyc-c-geo" title="${esc(geoTitle(raw, lookups))}">${geo ? esc(geo) : '<span class="kyc-dim">No geography yet</span>'}</div>
+      <div class="kyc-cell kyc-c-type">${type ? esc(type) : '<span class="kyc-dim">—</span>'}</div>
+      <div class="kyc-cell kyc-c-comp"><span class="kyc-pct ${m.pct >= 100 ? "is-ok" : "is-warn"}" title="${esc(pctTitle)}">${Math.round(m.pct)}%</span></div>
+      <div class="kyc-cell kyc-c-ver">${ver}</div>
+      <div class="kyc-cell kyc-c-status"><span class="kyc-badge tone-${m.tone}">${esc(m.label)}</span></div></li>`;
   }
   function renderRows(reset) {
     if (reset) els.list.innerHTML = rows.map(rowHtml).join("");
@@ -178,25 +209,28 @@ export function mountDebtorKycWorkbench(host, options) {
     else els.more.innerHTML = `<div class="kyc-end">End of register · ${fmtInt(total)} ${total === 1 ? "debtor" : "debtors"}</div>`;
   }
   function renderMeta() {
+    queueMicrotask(() => syncExportButton());
     const f = filtered;
     els.meta.textContent = listStatus === "loading" && !rows.length ? "Loading…" : `${fmtInt(rows.length)} of ${fmtInt(total)}${hasFilters(state) ? " match" : ""}`;
     if (f && hasFilters(state)) els.meta.title = `In this filter: ${fmtInt(f.classification_valid)} classification valid · ${fmtInt(f.classification_incomplete)} incomplete · ${fmtInt(f.draft)} drafts · ${fmtInt(f.no_profile)} without profile`;
     else els.meta.removeAttribute("title");
     $("[data-act=clear-search]").hidden = !els.search.value;
     const count = advancedCount(state);
-    const badge = $("[data-adv-count]"); badge.hidden = !count; badge.textContent = count;
-    els.sort.innerHTML = sortsFor().map(([k, l]) => `<option value="${k}" ${k === state.sort ? "selected" : ""}>${esc(l)}</option>`).join("");
+    const badge = $("[data-adv-count]"), filterCount = count + (activeQuick(state) === "all" ? 0 : 1);
+    badge.hidden = !filterCount; badge.textContent = filterCount; $("[data-act=drawer]").classList.toggle("is-active", filterCount > 0);
+    renderSort();
     const foot = $("[data-drawer-total]"); if (foot) foot.textContent = listStatus === "loading" ? "Updating…" : `${fmtInt(total)} ${total === 1 ? "debtor" : "debtors"}`;
   }
   function renderSummary() {
     const model = summaryModel(summary, rights);
-    const quick = activeQuick(state);
     const prog = $("[data-progress]");
     if (prog) prog.innerHTML = rights.view ? `<div class="kyc-progress" role="group" aria-label="Active and verified progress" title="Active and verified of registered debtors${model.attention ? ` · ${fmtInt(model.attention)} active with invalid classification` : ""}">
         <span class="kyc-progress-num">${summary ? fmtInt(model.verified) : "—"}<small> / ${summary ? fmtInt(model.registered) : "—"} verified</small></span>
         <div class="kyc-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${model.pct}" aria-label="Debtors active and verified"><i style="width:${Math.min(100, model.pct)}%"></i></div>
         <span class="kyc-progress-pct">${summary ? model.pct.toFixed(1) + "%" : ""}</span></div>` : "";
-    els.summary.innerHTML = `<div class="kyc-quick" role="group" aria-label="Quick filters">${model.chips.map((c) => `<button type="button" class="kyc-q ${c.tone ? "tone-" + c.tone : ""} ${quick === c.id ? "is-on" : ""}" data-quick="${c.id}" aria-pressed="${quick === c.id}"><span>${esc(c.label)}</span><b>${c.count == null ? "—" : fmtInt(c.count)}</b></button>`).join("")}${model.attention ? `<span class="kyc-attn" title="Active debtors whose classification is no longer valid">${glyph("alert", 13)} ${fmtInt(model.attention)} active with invalid classification</span>` : ""}</div>`;
+    const note = $("[data-attn]");
+    if (note) { note.hidden = !model.attention; note.innerHTML = model.attention ? `${glyph("alert", 13)} ${fmtInt(model.attention)} active with invalid classification` : ""; note.title = "Active debtors whose classification is no longer valid"; }
+    renderDrawer(true);
   }
 
   // ---------------------------------------------------------------- sections (register · masters · commercial) -----------------
@@ -204,7 +238,9 @@ export function mountDebtorKycWorkbench(host, options) {
     const nav = $("[data-sections]");
     const list = allowed();
     nav.hidden = list.length < 2;
-    nav.innerHTML = list.map(([key, label, icon]) => `<button type="button" role="tab" class="kyc-sec-tab ${key === "register" && detail.status === "ready" && isDirty() ? "is-dirty" : ""}" data-section-tab="${key}" aria-selected="${key === section}">${glyph(icon, 15)}<span>${esc(label)}</span></button>`).join("");
+    const current = list.find(([key]) => key === section) || list[0];
+    const picker = `<span class="kyc-section-pick">${current ? glyph(current[2], 18) : ""}<select class="kyc-section-select" data-section-select aria-label="Debtor KYC section">${list.map(([key, label]) => `<option value="${key}" ${key === section ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>${glyph("chevron", 16)}</span>`;
+    nav.innerHTML = picker + list.map(([key, label, icon]) => `<button type="button" role="tab" class="kyc-sec-tab ${key === "register" && detail.status === "ready" && isDirty() ? "is-dirty" : ""}" data-section-tab="${key}" aria-selected="${key === section}" aria-label="${esc(label)}" title="${esc(label)}">${glyph(icon, 20)}<span class="kyc-rail-lb">${esc(RAIL_LABEL[key] || label)}</span></button>`).join("");
   }
   const sectionHost = (key) => host.querySelector(`[data-section="${key}"]`);
   const getLookups = () => lookups;
@@ -226,6 +262,8 @@ export function mountDebtorKycWorkbench(host, options) {
     for (const key of GEO_KEYS) { const v = geoValue(state, key); if (v && v !== "unassigned") chips.push([`geo:${key}`, `${CLASS_DIMENSIONS.find(([k]) => k === key)[1]}: ${optionLabel(key, v)}`]); }
     for (const m of state.missing) chips.push([`miss:${m}`, `${FIELD_LABEL[m]} not filled`]);
     if (state.partition !== "all") chips.push(["partition", state.partition === "classified" ? "Effective status: active" : "Effective status: not active"]);
+    const quickNow = activeQuick(state);
+    if (quickNow && quickNow !== "all") chips.push(["quick", QUICK_FILTERS.find((q) => q.id === quickNow).label]);
     if (quickIsCustom()) chips.push(["custom", `${state.lifecycle !== "all" ? state.lifecycle.toLowerCase().replace("_", " ") : ""} ${state.verification !== "all" ? state.verification.toLowerCase() : ""} ${state.completeness !== "all" ? state.completeness : ""}`.trim()]);
     els.chips.innerHTML = chips.length ? chips.map(([id, label]) => `<span class="kyc-chip">${esc(label)}<button type="button" data-remove="${esc(id)}" aria-label="Remove filter ${esc(label)}">${glyph("close", 11)}</button></span>`).join("") + '<button type="button" class="kyc-link" data-act="clear-all">Clear all</button>' : "";
   }
@@ -237,6 +275,7 @@ export function mountDebtorKycWorkbench(host, options) {
     renderSummary(); renderActiveFilters(); renderMeta();
     if (drawer) renderDrawer(true);
     els.scroll.scrollTop = 0;
+    if (mode === "page" && matchMedia("(max-width: 640px)").matches && window.scrollY > els.scroll.getBoundingClientRect().top + window.scrollY) window.scrollTo({ top: Math.max(0, els.scroll.getBoundingClientRect().top + window.scrollY - 60) });
     loadList();
     persist();
   }
@@ -244,31 +283,35 @@ export function mountDebtorKycWorkbench(host, options) {
   // ---------------------------------------------------------------- filter drawer ---------------------------------------
   const sel = (name, label, options, value, extra = "") => `<label class="kyc-fld">${esc(label)}<select name="${name}" ${extra}>${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
   function renderDrawer(soft = false) {
-    if (!lookups) { els.drawer.innerHTML = '<div class="kyc-state">Loading classification lists…</div>'; return; }
-    const geo = CLASS_DIMENSIONS.map(([key, label]) => sel(`geo:${key}`, label, [["", "Any"], ["unassigned", "Unassigned (not filled)"], ...geoOptions(lookups, key, state)], geoValue(state, key))).join("");
+    const model = summaryModel(summary, rights), quick = activeQuick(state);
+    const geo = lookups ? CLASS_DIMENSIONS.map(([key, label]) => sel(`geo:${key}`, label, [["", "Any"], ["unassigned", "Unassigned (not filled)"], ...geoOptions(lookups, key, state)], geoValue(state, key))).join("") : "";
     const check = (key, label) => `<label class="kyc-check"><input type="checkbox" data-missing="${key}" ${state.missing.includes(key) ? "checked" : ""}> ${esc(label)}</label>`;
-    const html = `<header class="kyc-drawer-head"><h2>Filters</h2><button type="button" class="kyc-btn kyc-icon" data-act="drawer-close" aria-label="Close filters">${glyph("close")}</button></header>
+    const html = `<header class="kyc-drawer-head"><span class="kyc-drawer-title">Filters</span><button type="button" class="kyc-ctl kyc-ctl-sq kyc-ctl-close" data-act="drawer-close" aria-label="Close filters" title="Close">${glyph("close", 14)}</button></header>
       <div class="kyc-drawer-body">
-        <section><h3>Status</h3><div class="kyc-grid2">
+        <div class="kyc-ftitle">Show</div>
+        <ul class="kyc-flist" role="radiogroup" aria-label="Quick view">${model.chips.map((c) => `<li><label data-quick="${c.id}" data-tone="${c.tone || ""}"><input type="radio" name="quick" value="${c.id}" ${quick === c.id ? "checked" : ""}><span>${esc(c.label)}</span><b>${c.count == null ? "—" : fmtInt(c.count)}</b></label></li>`).join("")}</ul>
+        <section class="kyc-fsec"><div class="kyc-ftitle">Status detail</div><div class="kyc-fs"><div class="kyc-grid2">
           ${sel("lifecycle", "Lifecycle", LIFECYCLES, state.lifecycle)}${sel("verification", "Verification", VERIFICATIONS, state.verification)}
           ${sel("completeness", "Classification", [["all", "All"], ["complete", "Valid hierarchy"], ["incomplete", "Incomplete / invalid"]], state.completeness)}
           ${sel("partition", "Effective status", [["all", "All"], ["classified", "Active (valid)"], ["unclassified", "Not active"]], state.partition)}</div>
-          <p class="kyc-hint">Completion % counts fields present. Only “valid hierarchy” means the classification can activate.</p></section>
-        <section><h3>Geography &amp; type</h3><div class="kyc-grid2">${geo}</div>
-          <p class="kyc-hint">Works for drafts and partly classified debtors. “Unassigned” finds debtors with that field empty.</p></section>
-        <section><h3>Not filled</h3>
+          <p class="kyc-hint">Completion % counts fields present. Only “valid hierarchy” means the classification can activate.</p></div></section>
+        <section class="kyc-fsec"><div class="kyc-ftitle">Geography &amp; type</div><div class="kyc-fs">${lookups ? `<div class="kyc-grid2">${geo}</div>
+          <p class="kyc-hint">Works for drafts and partly classified debtors. “Unassigned” finds debtors with that field empty.</p>` : '<p class="kyc-hint">Loading classification lists…</p>'}</div></section>
+        <section class="kyc-fsec"><div class="kyc-ftitle">Not filled</div><div class="kyc-fs">
           <div class="kyc-checks"><p class="kyc-sub">Mandatory</p>${MANDATORY_FIELDS.map(([k, l]) => check(k, l)).join("")}<p class="kyc-sub">Optional</p>${OPTIONAL_FIELDS.map(([k, l]) => check(k, l)).join("")}</div>
           <div class="kyc-mode" ${state.missing.length > 1 ? "" : "hidden"}><span>Match</span>
             <label><input type="radio" name="missingMode" value="any" ${state.missingMode === "any" ? "checked" : ""}> Any selected field</label>
-            <label><input type="radio" name="missingMode" value="all" ${state.missingMode === "all" ? "checked" : ""}> All selected fields</label></div></section>
+            <label><input type="radio" name="missingMode" value="all" ${state.missingMode === "all" ? "checked" : ""}> All selected fields</label></div></div></section>
       </div>
-      <footer class="kyc-drawer-foot"><button type="button" class="kyc-btn" data-act="clear-all">Clear filters</button><span class="kyc-meta" data-drawer-total></span><button type="button" class="kyc-btn kyc-primary" data-act="drawer-close">Done</button></footer>`;
+      <footer class="kyc-drawer-foot"><button type="button" class="kyc-ctl" data-act="clear-all">Reset</button><span class="kyc-meta" data-drawer-total></span><button type="button" class="kyc-ctl kyc-primary" data-act="drawer-close">Done</button></footer>`;
     if (soft && els.drawer.contains(document.activeElement) && els.drawer.querySelector(".kyc-drawer-body")) {
       // Keep focus: refresh only controls whose value changed elsewhere (cascades), never the control being used.
       const active = document.activeElement;
       const fresh = document.createElement("div"); fresh.innerHTML = html;
       els.drawer.querySelectorAll("select").forEach((s) => { const n = fresh.querySelector(`select[name="${s.name}"]`); if (n && s !== active) { s.innerHTML = n.innerHTML; } });
       els.drawer.querySelectorAll("[data-missing]").forEach((c) => { c.checked = state.missing.includes(c.dataset.missing); });
+      els.drawer.querySelectorAll("input[name=quick]").forEach((r) => { r.checked = r.value === quick; });
+      els.drawer.querySelectorAll("[data-quick] b").forEach((b) => { b.textContent = fresh.querySelector(`[data-quick="${b.parentElement.dataset.quick}"] b`)?.textContent ?? b.textContent; });
       els.drawer.querySelector(".kyc-mode").hidden = state.missing.length < 2;
       els.drawer.querySelectorAll("[name=missingMode]").forEach((r) => { r.checked = r.value === state.missingMode; });
       return;
@@ -276,13 +319,59 @@ export function mountDebtorKycWorkbench(host, options) {
     els.drawer.innerHTML = html;
     renderMeta();
   }
-  function setDrawer(open) {
+  function closePops(except = "") {
+    if (except !== "drawer" && drawerOpen) setDrawer(false, { focus: false });
+    if (except !== "sort" && sortOpen) setSortMenu(false);
+    if (except !== "keys" && keysOpen) setKeys(false);
+    if (except !== "tools" && toolsOpen) setTools(false);
+    if (except !== "export" && $("[data-export-menu]") && !$("[data-export-menu]").hidden) setExportMenu(false);
+  }
+  function setDrawer(open, { focus = true } = {}) {
+    if (open) closePops("drawer");
     drawerOpen = open;
-    els.drawer.hidden = !open; $(".kyc-scrim").hidden = !open;
+    els.drawer.hidden = !open;
     $("[data-act=drawer]").setAttribute("aria-expanded", String(open));
     host.classList.toggle("drawer-open", open);
-    if (open) { renderDrawer(); renderMeta(); els.drawer.querySelector("select, button")?.focus(); }
-    else $("[data-act=drawer]").focus({ preventScroll: true });
+    document.body.classList.toggle("kyc-sheet-lock", open && matchMedia("(max-width: 640px)").matches);
+    if (open) { renderDrawer(); renderMeta(); els.drawer.querySelector("input:checked, select, input, button")?.focus(); }
+    else if (focus) $("[data-act=drawer]").focus({ preventScroll: true });
+  }
+  function setKeys(open, { focus = false } = {}) {
+    if (open) closePops("keys");
+    keysOpen = open;
+    $("[data-keys]").hidden = !open;
+    $("[data-act=keys]").setAttribute("aria-expanded", String(open));
+    if (open) $("[data-keys] [data-act=keys-close]")?.focus();
+    else if (focus) $("[data-act=keys]").focus({ preventScroll: true });
+  }
+  function setTools(open, { focus = false } = {}) {
+    if (open) closePops("tools");
+    toolsOpen = open;
+    $("[data-morehost]").classList.toggle("is-open", open);
+    $("[data-act=tools-menu]").setAttribute("aria-expanded", String(open));
+    document.body.classList.toggle("kyc-sheet-lock", open && matchMedia("(max-width: 640px)").matches);
+    if (open) $("[data-tools] .kyc-ctl:not(.kyc-ctl-close)")?.focus();
+    else if (focus) $("[data-act=tools-menu]").focus({ preventScroll: true });
+  }
+  const sortIcon = (key) => (key.startsWith("name_asc") ? "sortkey" : key.endsWith("_asc") ? "sortasc" : "sortdesc");
+  function renderSort() {
+    const all = sortsFor(), cur = all.find(([k]) => k === state.sort) || all[0];
+    const btn = $("[data-sort-btn]");
+    btn.innerHTML = `${glyph(sortIcon(cur[0]))}<span class="kyc-ctl-text">${esc(cur[1])}</span>`;
+    btn.title = `Sort: ${cur[1]}`; btn.setAttribute("aria-label", `Sort, currently ${cur[1]}`);
+    $("[data-sort-panel]").innerHTML = `<div class="kyc-pop-head"><strong>Sort</strong><button type="button" class="kyc-ctl kyc-ctl-sq kyc-ctl-close" data-act="sort-close" aria-label="Close sort" title="Close">${glyph("close", 14)}</button></div>
+      <ul class="kyc-sort-list">${all.map(([k, l]) => `<li><label><input type="radio" name="sort" value="${k}" ${k === cur[0] ? "checked" : ""}>${glyph(sortIcon(k))}<span>${esc(l)}</span></label></li>`).join("")}</ul>`;
+    const col = state.sort.startsWith("name_") ? "name" : state.sort.startsWith("completeness_") ? "completeness" : "", dir = state.sort.endsWith("_desc") ? "desc" : "asc";
+    host.querySelectorAll("[data-sortcol]").forEach((b) => { b.dataset.dir = b.dataset.sortcol === col ? dir : ""; });
+  }
+  function setSortMenu(open, { focus = false } = {}) {
+    if (open) closePops("sort");
+    sortOpen = open;
+    $("[data-sort-panel]").hidden = !open;
+    $("[data-sort-btn]").setAttribute("aria-expanded", String(open));
+    document.body.classList.toggle("kyc-sheet-lock", open && matchMedia("(max-width: 640px)").matches);
+    if (open) $("[data-sort-panel]").querySelector("input:checked, input")?.focus();
+    else if (focus) $("[data-sort-btn]").focus({ preventScroll: true });
   }
 
   // ---------------------------------------------------------------- profile ---------------------------------------------
@@ -300,6 +389,19 @@ export function mountDebtorKycWorkbench(host, options) {
     return out;
   }
 
+  // A discard prompt for input that is not the profile form (new debtor, alias, bulk classification).
+  const askDiscard = (message) => uiAskDiscard(host, message);
+  const bulkIsDirty = () => detail.status === "bulk" && bulk?.step === "form" && [...els.detail.querySelectorAll("form select")].some((s) => s.value);
+  const aliasIsDirty = () => !!aliasDraft && [...els.detail.querySelectorAll("[data-alias-form] input")].some((i) => !i.readOnly && i.value.trim());
+  function leaveBulk() { bulk = null; detail = { status: "idle" }; setSelectMode(false); renderDetail(); host.dataset.pane = "list"; }
+  async function closeModal() {
+    if (newDebtor) { newDebtor.requestClose(); return; }
+    if (detail.status === "bulk") { if (bulkIsDirty() && !(await askDiscard("The classification you chose for the selected debtors has not been reviewed."))) return; leaveBulk(); return; }
+    if (aliasIsDirty() && !(await askDiscard("The alias you started typing will be lost."))) return;
+    guard(() => { host.dataset.pane = "list"; els.list.querySelector(`.kyc-row[data-id="${selectedId}"]`)?.focus?.({ preventScroll: true }); });
+  }
+  // Keyboard focus belongs inside the open modal, so Esc and the shortcuts reach it even before a field is focused.
+  function focusModal() { els.detail.tabIndex = -1; document.activeElement?.blur?.(); els.detail.focus({ preventScroll: true }); }
   function guard(proceed) {
     if (!isDirty()) { proceed(); return; }
     guardNext = proceed;
@@ -313,6 +415,7 @@ export function mountDebtorKycWorkbench(host, options) {
     historyView?.dispose(); historyView = null; bulk = null; newDebtor?.dispose(); newDebtor = null;
     selectedId = id;
     host.dataset.pane = "detail";
+    focusModal();
     markSelected(); persist();
     const mine = ++detailSeq;
     detail = { status: "loading" };
@@ -341,19 +444,23 @@ export function mountDebtorKycWorkbench(host, options) {
     const ledger = d.data.identity?.ledger_name;
     const prot = protection(d.data, rights);
     return `<header class="kyc-dh">
-      <button type="button" class="kyc-btn kyc-icon kyc-back" data-act="back" aria-label="Back to register">${glyph("left")}</button>
+      <button type="button" class="kyc-btn kyc-icon kyc-back" data-act="back" aria-label="Back to register" title="Back to register (Esc)">${glyph("left")}<span class="kyc-lbl">Register</span></button>
       <div class="kyc-dh-main"><h2>${esc(d.values.business_name || ledger || d.data.identity?.canonical_name || row.name)}</h2>
-        <p>${ledger && ledger !== d.values.business_name ? `Ledger: ${esc(ledger)} · ` : ""}ID ${esc(d.id)} · revision ${esc(d.data.revision ?? 0)}${d.data.identity?.identity_source ? ` · ${esc(d.data.identity.identity_source === "TALLY" ? "Tally origin" : "Application origin")}` : ""}</p>
+        <p>${ledger && ledger !== d.values.business_name ? `Ledger: ${esc(ledger)} · ` : ""}ID ${esc(d.id)} · revision ${esc(d.data.revision ?? 0)}${d.data.identity?.identity_source ? ` · ${esc(d.data.identity.identity_source === "TALLY" ? "Tally origin" : "Application origin")}` : ""}</p></div>
+      <nav class="kyc-dnav" aria-label="Debtor navigation"><span class="kyc-pos">${idx >= 0 ? `${idx + 1} of ${fmtInt(total)}` : ""}</span>
+        <button type="button" class="kyc-btn kyc-icon" data-act="prev" aria-label="Previous debtor (Alt P)" title="Previous (Alt P)" ${prev == null ? "disabled" : ""}>${glyph("left")}</button>
+        <button type="button" class="kyc-btn kyc-icon" data-act="next" aria-label="Next debtor (Alt N)" title="Next (Alt N)" ${next == null && rows.length >= total ? "disabled" : ""}>${glyph("right")}</button></nav>
+      <div class="kyc-dh-strip">
         <div class="kyc-dh-badges" role="group" aria-label="Debtor state"><span class="kyc-badge tone-${status.tone}" title="Lifecycle status">Lifecycle: ${esc(status.label)}</span>
           <span class="kyc-badge tone-${(d.data.profile?.verification_status || "NONE") === "VERIFIED" ? "ok" : (d.data.profile?.verification_status === "REVIEW") ? "warn" : "neutral"}" title="Verification status">${prot.verified ? glyph("lock", 12) + " " : ""}Verification: ${esc(verificationLabel(d.data.profile?.verification_status || "NONE"))}</span>
           ${prot.amending ? '<span class="kyc-badge tone-warn" title="A verified profile was reopened for amendment and awaits re-verification">Amendment open</span>' : ""}
           <span class="kyc-badge tone-${d.data.classification_valid ? "ok" : "warn"}" title="Classification completeness">Classification: ${d.data.classification_valid ? "valid" : "incomplete"}</span>
-          ${rights.edit ? "" : '<span class="kyc-badge tone-neutral">View only</span>'}<span class="kyc-dirty" data-dirty hidden>Unsaved changes</span></div></div>
-      <nav class="kyc-dnav" aria-label="Debtor navigation"><span class="kyc-pos">${idx >= 0 ? `${idx + 1} of ${fmtInt(total)}` : ""}</span>
-        <button type="button" class="kyc-btn kyc-icon" data-act="prev" aria-label="Previous debtor (Alt P)" title="Previous (Alt P)" ${prev == null ? "disabled" : ""}>${glyph("left")}</button>
-        <button type="button" class="kyc-btn kyc-icon" data-act="next" aria-label="Next debtor (Alt N)" title="Next (Alt N)" ${next == null && rows.length >= total ? "disabled" : ""}>${glyph("right")}</button></nav></header>`;
+          ${rights.edit ? "" : '<span class="kyc-badge tone-neutral">View only</span>'}<span class="kyc-dirty" data-dirty hidden>Unsaved changes</span></div>
+        <div class="kyc-meters" aria-label="Completeness">${meterHtml(d)}</div></div></header>`;
   }
 
+  const meterPart = (label, done, of, attr) => `<span class="kyc-meter ${done >= of ? "is-full" : ""}" ${attr}><span class="kyc-meter-l">${esc(label)} <b>${done}/${of}</b></span><span class="kyc-meter-bar"><i style="width:${of ? Math.round((done / of) * 100) : 0}%"></i></span></span>`;
+  const meterHtml = (d) => meterPart("Classification", 6 - missingMandatory(d.classValues).length, 6, "data-meter-class") + meterPart("Profile", OPTIONAL_PROFILE.filter(([k]) => String(d.values[k] ?? "").trim()).length, OPTIONAL_PROFILE.length, "data-meter-prof");
   function classSelect([key, label, list, name]) {
     const v = detail.classValues;
     const choices = classificationOptions(lookups, key, v);
@@ -392,31 +499,32 @@ export function mountDebtorKycWorkbench(host, options) {
     const field = ([key, label, span, attrs = ""]) => `<label class="kyc-fld ${span}">${esc(label)}<input name="${key}" value="${esc(d.values[key] ?? "")}" ${attrs} ${ro} autocomplete="off"><small class="kyc-err" data-err="${key}" role="alert">${esc(d.errors?.[key] || "")}</small></label>`;
     const filled = OPTIONAL_PROFILE.filter(([k]) => String(d.values[k] ?? "").trim()).length;
     const canActivate = rights.edit && rights.lifecycle && !active;
-    const guardHtml = `<div class="kyc-guard" data-guard hidden role="alert"><span>You have unsaved changes.</span><button type="button" class="kyc-btn kyc-primary" data-act="guard-save">Save &amp; continue</button><button type="button" class="kyc-btn" data-act="guard-discard">Discard</button><button type="button" class="kyc-btn" data-act="guard-stay">Keep editing</button></div>`;
+    const guardHtml = `<div class="kyc-guard" data-guard hidden role="alertdialog" aria-modal="true" aria-label="Unsaved changes"><div class="kyc-guard-card"><i class="kyc-guard-ico">${glyph("alert", 20)}</i><b>Discard unsaved changes?</b><span>You have edited this debtor but not saved. Save first, discard the edits, or keep editing.</span><div class="kyc-guard-btns"><button type="button" class="kyc-btn kyc-primary" data-act="guard-save">Save &amp; continue</button><button type="button" class="kyc-btn kyc-danger-solid" data-act="guard-discard">Discard changes</button><button type="button" class="kyc-btn" data-act="guard-stay">Keep editing</button></div></div></div>`;
     const profileHtml = `      ${lockBanner(prot)}${d.conflict ? conflictHtml(d.conflict) : ""}${d.notice ? `<div class="kyc-banner" role="status">${esc(d.notice)}</div>` : ""}
-      <form class="kyc-form" novalidate>
-        <section class="kyc-sec kyc-required" aria-label="Mandatory classification">
+      <div class="kyc-pbody">
+      <form class="kyc-form ${editable ? "" : "is-readonly"}" novalidate>
+        <section class="kyc-sec kyc-required" id="kycSecClass" aria-label="Mandatory classification">
           <header><h3>Classification</h3><span class="kyc-tag is-req">Mandatory</span><span class="kyc-ready ${missing.length ? "is-warn" : "is-ok"}" data-ready>${missing.length ? `${6 - missing.length} of 6 set · missing ${esc(missing.map((m) => m.label).join(", "))}` : "All 6 set"}</span></header>
           <div class="kyc-cls kyc-grid3" data-cls>${CLASS_DIMENSIONS.map(classSelect).join("")}</div>
-          <p class="kyc-hint">Region → Godown → State → District → Area, plus Debtor type. IK fixes Kerala. A debtor can be saved as a draft with any of these empty; activation needs all six and a valid hierarchy.</p></section>
-        <section class="kyc-sec" aria-label="Profile details"><header><h3>Profile details</h3><span class="kyc-tag">Optional</span><span class="kyc-ready" data-filled>${filled} of ${OPTIONAL_PROFILE.length} filled</span></header>
+          <p class="kyc-hint">Pick in order: Region → Godown → State → District → Area, then Debtor type. Drafts may leave any empty; activation needs all six.</p></section>
+        <section class="kyc-sec" id="kycSecProfile" aria-label="Profile details"><header><h3>Profile details</h3><span class="kyc-tag">Optional</span><span class="kyc-ready" data-filled>${filled} of ${OPTIONAL_PROFILE.length} filled</span></header>
           <div class="kyc-grid3">${OPTIONAL_PROFILE.map(field).join("")}</div><datalist id="kyc-state-names">${stateNames.map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>
           <label class="kyc-fld kyc-notes">Notes<textarea name="notes" rows="2" ${ro}>${esc(d.values.notes ?? "")}</textarea></label>
           <p class="kyc-hint">Empty stays empty (NULL); nothing is filled in for you. Emptying a stored value and saving clears it.</p></section>
-        <section class="kyc-sec" aria-label="Verification"><header><h3>Verification</h3><span class="kyc-tag">${rights.lifecycle ? "Supervisor" : "Read only"}</span></header>
+        <section class="kyc-sec" id="kycSecVerify" aria-label="Verification"><header><h3>Verification</h3><span class="kyc-tag">${rights.lifecycle ? "Supervisor" : "Read only"}</span></header>
           <div class="kyc-grid3"><div class="kyc-fld"><span class="kyc-fld-l">Verification status</span><b class="kyc-static" data-verif>${prot.verified ? glyph("lock", 13) + " " : ""}${esc(verificationLabel(data.profile?.verification_status || "NONE"))}${prot.amending ? " · amendment open" : ""}</b></div></div>
           <p class="kyc-hint">Verification is its own supervisor operation (it needs the separate lifecycle permission) and is never changed together with other edits. It is separate from Active status and from classification completeness.</p></section>
-      </form>
-      ${rights.edit ? `<footer class="kyc-actions"><label class="kyc-reason"><span>Reason for change (required, recorded in the audit history)</span><input name="reason" list="kyc-reasons" aria-label="Reason for change" value="${esc(reason)}" maxlength="2000" placeholder="Reason for change (required · audit) e.g. Marketing KYC completion" autocomplete="off"></label>
-        <datalist id="kyc-reasons"><option value="Marketing KYC completion"></option><option value="Classification corrected"></option><option value="KYC details updated"></option></datalist>
+      ${rights.edit ? `<footer class="kyc-actions kyc-sec" id="kycSecSave"><header><h3>Reason &amp; save</h3><span class="kyc-tag">Audited</span></header><label class="kyc-reason"><span>Reason for change (required, recorded in the audit history)</span><input name="reason" list="kyc-reasons" aria-label="Reason for change" value="${esc(reason || REASON_PROFILE)}" maxlength="2000" placeholder="Reason for change (required · audit) e.g. Marketing KYC completion" autocomplete="off"></label>
+        <datalist id="kyc-reasons"><option value="Marketing KYC completion"></option><option value="Supervisor verification"></option><option value="Classification corrected"></option><option value="KYC details updated"></option></datalist>
         <p class="kyc-err kyc-form-err" data-form-err role="alert"></p>
         <div class="kyc-buttons">${editable ? `<button type="button" class="kyc-btn" data-act="save" title="Ctrl S">${!data.profile ? "Create draft" : active ? "Save changes" : status === "INACTIVE" ? "Save" : "Save draft"}</button>
           <button type="button" class="kyc-btn ${canActivate ? "" : "kyc-primary"}" data-act="save-next" title="Ctrl Enter">Save &amp; Next</button>` : ""}
           ${prot.canReopen ? `<button type="button" class="kyc-btn kyc-primary" data-act="reopen" title="Reopen this verified profile for amendment (audited)">${glyph("lock", 14)} Reopen for amendment…</button>` : ""}
           ${prot.canVerify ? `<button type="button" class="kyc-btn" data-act="verify" title="Verify this profile (status-only, supervisor)">${glyph("check", 14)} ${prot.amending ? "Re-verify" : "Mark verified"}</button>` : ""}
           ${canInactivate ? `<button type="button" class="kyc-btn kyc-danger" data-act="inactivate" title="Mark this debtor inactive (supervisor, audited)">Inactivate…</button>` : ""}
-          ${canActivate ? `<button type="button" class="kyc-btn kyc-primary" data-act="activate-next" ${missing.length ? `disabled title="Complete all six mandatory fields first"` : ""}>${status === "INACTIVE" ? "Reactivate" : "Activate"} &amp; Next</button>` : ""}</div></footer>` : ""}`;
-    const tabBody = detailTab === "identity" ? identityHtml(d) : detailTab === "history" ? '<div class="kyc-tabpane" data-history-host></div>' : profileHtml;
+          ${canActivate ? `<button type="button" class="kyc-btn kyc-primary" data-act="activate-next" ${missing.length ? `disabled title="Complete all six mandatory fields first"` : ""}>${status === "INACTIVE" ? "Reactivate" : "Activate"} &amp; Next</button>` : ""}</div></footer>` : ""}
+      </form></div>`;
+    const tabBody = detailTab === "identity" ? identityHtml(d) : detailTab === "history" ? '<div class="kyc-pbody"><div class="kyc-bform"><section class="kyc-sec" aria-label="Debtor history"><header><h3>Debtor history</h3><span class="kyc-tag">Audit trail</span></header><div data-history-host></div></section></div></div>' : profileHtml;
     els.detail.innerHTML = `${detailHeader(d)}${detailTabs()}${guardHtml}${tabBody}`;
     if (detailTab === "history") showDetailHistory();
     syncDirty();
@@ -445,6 +553,11 @@ export function mountDebtorKycWorkbench(host, options) {
     host.querySelector('[data-section-tab="register"]')?.classList.toggle("is-dirty", dirty);
     const filledEl = els.detail.querySelector("[data-filled]");
     if (filledEl && detail.status === "ready") filledEl.textContent = `${OPTIONAL_PROFILE.filter(([k]) => String(readValues()[k] ?? "").trim()).length} of ${OPTIONAL_PROFILE.length} filled`;
+    if (detail.status === "ready") {
+      const n = OPTIONAL_PROFILE.filter(([k]) => String(readValues()[k] ?? "").trim()).length;
+      const mp = els.detail.querySelector("[data-meter-prof]");
+      if (mp) { mp.querySelector("b").textContent = `${n}/${OPTIONAL_PROFILE.length}`; mp.querySelector("i").style.width = `${Math.round((n / OPTIONAL_PROFILE.length) * 100)}%`; mp.classList.toggle("is-full", n >= OPTIONAL_PROFILE.length); }
+    }
   }
   function syncClass() {
     const root = els.detail.querySelector("[data-cls]"); if (!root) return;
@@ -455,6 +568,8 @@ export function mountDebtorKycWorkbench(host, options) {
       const value = next.value; select.replaceChildren(...next.children); select.value = value; select.disabled = next.disabled; label.className = fresh[i].className;
     });
     const missing = missingMandatory(detail.classValues);
+    const mc = els.detail.querySelector("[data-meter-class]");
+    if (mc) { mc.querySelector("b").textContent = `${6 - missing.length}/6`; mc.querySelector("i").style.width = `${Math.round(((6 - missing.length) / 6) * 100)}%`; mc.classList.toggle("is-full", !missing.length); }
     const ready = els.detail.querySelector("[data-ready]");
     ready.className = `kyc-ready ${missing.length ? "is-warn" : "is-ok"}`;
     ready.textContent = missing.length ? `${6 - missing.length} of 6 set · missing ${missing.map((m) => m.label).join(", ")}` : "All 6 set";
@@ -637,11 +752,11 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
   }
 
   // ---------------------------------------------------------------- detail tabs: profile · identity · history ---------------
-  const detailTabList = () => [["profile", "Profile"], ...(rights.identity?.view ? [["identity", "Identity & aliases"]] : []), ...(rights.audit?.view ? [["history", "History"]] : [])];
+  const detailTabList = () => [["profile", "Profile"], ...(rights.identity?.view ? [["identity", "Aliases"]] : []), ...(rights.audit?.view ? [["history", "History"]] : [])];
   function detailTabs() {
     const tabs = detailTabList();
     if (tabs.length < 2) return "";
-    return `<div class="kyc-dtabs" role="tablist" aria-label="Debtor sections">${tabs.map(([key, label]) => `<button type="button" role="tab" data-dtab="${key}" aria-selected="${key === detailTab}">${esc(label)}</button>`).join("")}</div>`;
+    return `<div class="kyc-dtabs" role="tablist" aria-label="Debtor sections"><span class="kyc-subpick"><select data-dtab-select aria-label="Debtor section">${tabs.map(([key, label]) => `<option value="${key}" ${key === detailTab ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>${glyph("chevron", 16)}</span>${tabs.map(([key, label]) => `<button type="button" role="tab" data-dtab="${key}" aria-selected="${key === detailTab}">${esc(label)}</button>`).join("")}</div>`;
   }
   function setDetailTab(tab) {
     if (detail.status !== "ready" || tab === detailTab || !detailTabList().some(([k]) => k === tab)) return;
@@ -659,15 +774,15 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
   function identityHtml(d) {
     const aliases = d.data.aliases || [];
     const canAlias = rights.edit && rights.identity?.edit;
-    return `<section class="kyc-tabpane" aria-label="Identity and aliases">
-      <dl class="kyc-facts"><div><dt>Debtor ID</dt><dd>${esc(d.id)}</dd></div><div><dt>Ledger name</dt><dd>${esc(d.data.identity?.ledger_name ?? "No Tally ledger linked")}</dd></div><div><dt>Revision</dt><dd>${esc(d.data.revision ?? 0)}</dd></div></dl>
-      <h3 class="kyc-h3">Ledger aliases</h3>
-      <p class="kyc-hint">Ledger names linked to this debtor. Existing aliases can be deactivated or reactivated; new ledgers are linked through <b>Tally ledgers</b> review. A debtor created in the application has no ledger until one is linked.</p>
-      ${aliases.length ? `<ul class="kyc-aliases">${aliases.map((a, i) => `<li><span class="kyc-alias-name">${esc(a.source_name)}</span>${uiBadge(a.is_primary ? "Primary" : a.is_active ? "Active" : "Inactive", a.is_primary || a.is_active ? "ok" : "neutral")}${canAlias && !a.is_primary ? `<button type="button" class="kyc-btn" data-alias-toggle="${i}">${a.is_active ? "Inactivate" : "Reactivate"}</button>` : ""}</li>`).join("")}</ul>` : stateBox("No aliases recorded.")}
-      ${canAlias ? (aliasDraft ? `<form class="kyc-pform" data-alias-form novalidate><header><h3>${aliasDraft.existing ? (aliasDraft.existing.is_active ? "Inactivate alias" : "Reactivate alias") : "Add ledger alias"}</h3></header><div class="kyc-grid2">${fieldInput("party", "Observed ledger name", aliasDraft.existing?.source_name || "", { req: !aliasDraft.existing, attrs: aliasDraft.existing ? "readonly" : "", cls: "kyc-w2" })}${reasonField(reason)}</div>
-        <p class="kyc-err" data-alias-err role="alert"></p><div class="kyc-buttons"><button type="submit" class="kyc-btn kyc-primary">Confirm</button><button type="button" class="kyc-btn" data-alias-cancel>Cancel</button></div></form>`
-        : "") : ""}
-    </section>`;
+    return `<div class="kyc-pbody"><div class="kyc-bform" aria-label="Ledger aliases">
+      <section class="kyc-sec" aria-label="Ledger aliases"><header><h3>Ledger aliases</h3><span class="kyc-tag">${aliases.length} linked</span></header>
+        <p class="kyc-hint">Ledger names linked to this debtor. Existing aliases can be deactivated or reactivated; new ledgers are linked through <b>Tally ledgers</b> review. A debtor created in the application has no ledger until one is linked.</p>
+        ${aliases.length ? `<ul class="kyc-aliases">${aliases.map((a, i) => `<li><span class="kyc-alias-ico">${glyph("link", 14)}</span><span class="kyc-alias-name">${esc(a.source_name)}</span>${uiBadge(a.is_primary ? "Primary" : a.is_active ? "Active" : "Inactive", a.is_primary || a.is_active ? "ok" : "neutral")}${canAlias && !a.is_primary ? `<button type="button" class="kyc-btn" data-alias-toggle="${i}">${a.is_active ? "Inactivate" : "Reactivate"}</button>` : ""}</li>`).join("")}</ul>` : stateBox(d.data.identity?.ledger_name ? "No aliases recorded." : "No Tally ledger linked. No aliases recorded.")}
+      </section>
+      ${canAlias ? (aliasDraft ? `<section class="kyc-sec" id="kycSecSave" aria-label="Alias change"><header><h3>${aliasDraft.existing ? (aliasDraft.existing.is_active ? "Inactivate alias" : "Reactivate alias") : "Add ledger alias"}</h3><span class="kyc-tag">Audited</span></header>
+        <form class="kyc-aform" data-alias-form novalidate><div class="kyc-grid2">${fieldInput("party", "Observed ledger name", aliasDraft.existing?.source_name || "", { req: !aliasDraft.existing, attrs: aliasDraft.existing ? "readonly" : "", cls: "kyc-w2" })}${reasonField(reason || REASON_ALIAS)}</div>
+        <p class="kyc-err" data-alias-err role="alert"></p><div class="kyc-buttons"><button type="button" class="kyc-btn" data-alias-cancel>Cancel</button><button type="submit" class="kyc-btn kyc-primary">Confirm</button></div></form></section>` : "") : ""}
+    </div></div>`;
   }
   async function submitAlias(form) {
     const err = els.detail.querySelector("[data-alias-err]"), v = Object.fromEntries(new FormData(form));
@@ -694,11 +809,11 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
       historyView?.dispose(); historyView = null; selectedId = null; bulk = null; markSelected(); newDebtor?.dispose();
       detail = { status: "new" }; host.dataset.pane = "detail"; els.detail.innerHTML = "";
       newDebtor = mountNewDebtor(els.detail, {
-        read, toast, initialReason: reason,
+        read, toast, initialReason: reason || REASON_NEW, confirmDiscard: askDiscard,
         onCancel: () => { newDebtor?.dispose(); newDebtor = null; detail = { status: "idle" }; renderDetail(); host.dataset.pane = "list"; },
         onOpen: (id) => { newDebtor?.dispose(); newDebtor = null; detail = { status: "idle" }; openDebtor(id, { fromList: true }); },
         onCreated: async (id, why) => {
-          newDebtor?.dispose(); newDebtor = null; reason = why; onChange?.({ id, action: "CREATE" });
+          newDebtor?.dispose(); newDebtor = null; reason = why === REASON_NEW ? "" : why; onChange?.({ id, action: "CREATE" });
           detail = { status: "idle" };
           await loadList({ keepCount: rows.length });
           await openDebtor(id, { fromList: true });
@@ -710,19 +825,15 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
 
   // ---------------------------------------------------------------- CSV export (KYC view + KYC export; no Finance permission) ----
   const stamp = () => toIst();
-  function setExportMenu(open) {
-    const menu = $("[data-export-menu]"), btn = $("[data-act=export-menu]"); if (!menu || !btn) return;
-    btn.setAttribute("aria-expanded", String(open)); menu.hidden = !open;
-    if (!open) return;
-    const filtered = hasFilters(state);
-    menu.innerHTML = `<p class="kyc-sub">Export as CSV</p>
-      <button type="button" class="kyc-btn" data-act="export-filtered" ${exporting ? "disabled" : ""}>${filtered ? `Current filtered register (${fmtInt(total)})` : `Whole register (${fmtInt(total)})`}</button>
-      ${filtered ? `<button type="button" class="kyc-btn" data-act="export-all" ${exporting ? "disabled" : ""}>Entire debtor register</button>` : ""}
-      <p class="kyc-hint">Exports every matching debtor, not just the loaded page. Up to 10,000 rows. KYC details only.</p>`;
+  function setExportMenu() { /* export is a single action now; kept so the popover bookkeeping stays uniform */ }
+  function syncExportButton() {
+    const btn = $("[data-act=export]"); if (!btn) return;
+    btn.disabled = exporting; btn.setAttribute("aria-busy", String(exporting));
+    btn.title = exporting ? "Preparing the export…" : hasFilters(state) ? `Export all ${fmtInt(total)} debtors matching the current filters as CSV` : `Export the whole register (${fmtInt(total)} debtors) as CSV`;
   }
   async function exportCsv(entire) {
     if (!rights.export || exporting) return;
-    exporting = true; setExportMenu(true);
+    exporting = true; syncExportButton();
     toast("Preparing export…", "ok");
     try {
       const out = await read("ei_debtor_kyc_export", exportArgs(state, { entire }));
@@ -736,11 +847,10 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
       document.body.append(a); a.click(); a.remove(); later(() => URL.revokeObjectURL(url), 4000);
       const n = Number(out.row_count) || 0;
       toast(`Exported ${fmtInt(n)} ${n === 1 ? "debtor" : "debtors"} to CSV.`);
-      setExportMenu(false);
     } catch (error) {
       if (String(error?.code) === "54000") toast("Too many debtors to export at once (limit 10,000). Narrow the filters — for example by region, state, lifecycle or verification — and export again.", "error");
       else if (!(await denied(error))) toast(debtorError(error), "error");
-    } finally { exporting = false; setExportMenu(!$("[data-export-menu]").hidden); }
+    } finally { exporting = false; syncExportButton(); }
   }
 
   // ---------------------------------------------------------------- bulk classification (select mode) ------------------------
@@ -748,17 +858,22 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
   function renderBulkBar() {
     const bar = $("[data-bulkbar]"); if (!bar) return;
     bar.hidden = !selectMode;
-    $("[data-bulk-count]").textContent = bulkCount() ? `${bulkCount()} selected` : "Tick debtors to classify them together";
+    $("[data-bulk-count]").innerHTML = bulkCount() ? `${bulkCount()} selected` : '<span class="kyc-long">Tick debtors to classify</span><span class="kyc-short">Tick debtors</span>';
+    const lockedLoaded = rows.filter((r) => r.debtor_id != null && rowModel(r).locked).length, pickable = rows.filter((r) => r.debtor_id != null && !rowModel(r).locked).length;
+    $("[data-bulk-hint]").textContent = !rows.length ? "" : pickable ? `${fmtInt(pickable)} selectable${lockedLoaded ? ` · ${fmtInt(lockedLoaded)} verified (locked) cannot be selected` : ""}` : lockedLoaded ? "All loaded debtors are verified and locked. Try the Drafts view in Filters." : "";
     bar.querySelector("[data-act=bulk]").disabled = !bulkCount();
-    const toggle = $("[data-act=select-mode]"); if (toggle) { toggle.setAttribute("aria-pressed", String(selectMode)); toggle.textContent = selectMode ? "Done selecting" : "Select"; }
+    const allBtn = bar.querySelector("[data-bulk-all]"); allBtn.innerHTML = `<span class="kyc-long">Select all</span><span class="kyc-short">All</span> (${fmtInt(pickable)})`; allBtn.disabled = !pickable;
+    allBtn.title = `Tick every unlocked debtor in the list shown (${fmtInt(pickable)}); verified records stay unticked`;
+    bar.querySelector("[data-act=bulk-clear]").disabled = !bulkCount();
+    const toggle = $("[data-act=select-mode]"); if (toggle) { toggle.setAttribute("aria-pressed", String(selectMode)); toggle.classList.toggle("is-active", selectMode); toggle.querySelector(".kyc-ctl-text").textContent = selectMode ? "Done selecting" : "Select"; }
   }
-  function setSelectMode(on) { selectMode = on && rights.edit; if (!selectMode) bulkSel.clear(); renderRows(true); renderBulkBar(); }
+  function setSelectMode(on) { selectMode = on && rights.edit; if (!selectMode) bulkSel.clear(); $("[data-thead]")?.classList.toggle("has-pick", selectMode); renderRows(true); renderBulkBar(); }
   function openBulk() {
     if (!bulkCount()) return;
     guard(() => {
       historyView?.dispose(); historyView = null; selectedId = null; markSelected();
-      bulk = { step: "form", assignment: {}, action: rights.lifecycle ? "ACTIVATE" : "SAVE", reason, profiles: [], results: [] };
-      detail = { status: "bulk" }; host.dataset.pane = "detail"; renderDetail();
+      bulk = { step: "form", assignment: {}, action: rights.lifecycle ? "ACTIVATE" : "SAVE", reason: reason || REASON_BULK, profiles: [], results: [] };
+      detail = { status: "bulk" }; host.dataset.pane = "detail"; renderDetail(); focusModal();
     });
   }
   const bulkClassHtml = (values) => CLASS_DIMENSIONS.map(([key, label, list, name]) => {
@@ -767,16 +882,29 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
   }).join("");
   function bulkHtml() {
     const entries = [...bulkSel.values()], b = bulk;
-    const head = (title) => `<header class="kyc-dh"><button type="button" class="kyc-btn kyc-icon kyc-back" data-act="back" aria-label="Back to register">${glyph("left")}</button><div class="kyc-dh-main"><h2>${title}</h2><p>${entries.length} ${entries.length === 1 ? "debtor" : "debtors"} selected</p></div></header>`;
-    if (b.step === "form") return `${head("Bulk classification")}<form class="kyc-pform kyc-bulk" data-bulk-form novalidate><div class="kyc-grid3" data-bulk-cls>${bulkClassHtml(b.assignment)}</div>
-      <div class="kyc-grid2">${fieldSelect("action", "Lifecycle action", rights.lifecycle ? [["ACTIVATE", "Activate"], ["SAVE", "Save classification"]] : [["SAVE", "Save classification"]], b.action, { placeholder: false })}${reasonField(b.reason)}</div>
-      <p class="kyc-hint">Applies the same classification to every selected debtor. Verified records and open amendments are never offered here — change those one at a time through an authorised amendment. Activation needs all six fields and a valid hierarchy; the server decides each debtor.</p><p class="kyc-err" data-form-err role="alert"></p>
-      <div class="kyc-buttons"><button type="submit" class="kyc-btn kyc-primary">Review</button><button type="button" class="kyc-btn" data-bulk-cancel>Cancel</button></div></form>`;
-    if (b.step === "review") return `${head("Confirm bulk classification")}<section class="kyc-tabpane"><p class="kyc-lead">${b.action === "ACTIVATE" ? "Activate" : "Save classification for"} the selected debtors.</p>
-      <dl class="kyc-facts">${CLASS_DIMENSIONS.map(([key, label, list, name]) => `<div><dt>${esc(label)}</dt><dd>${esc(lookups?.[list]?.find((r) => String(r.id) === String(b.pclass[key]))?.[name] ?? "Not set")}</dd></div>`).join("")}</dl>
-      <ul class="kyc-aliases">${entries.map((r, i) => `<li><span class="kyc-alias-name">${esc(r.display_name || r.ledger_name)}</span>${b.profiles[i]?.status === "fulfilled" && b.profiles[i].value ? uiBadge(statusLine(b.profiles[i].value).label, "neutral") : uiBadge("Unavailable", "warn")}</li>`).join("")}</ul>
-      <p class="kyc-hint">Reason: ${esc(b.reason)}</p><div class="kyc-buttons"><button type="button" class="kyc-btn kyc-primary" data-bulk-confirm>Confirm</button><button type="button" class="kyc-btn" data-bulk-back>Back</button></div></section>`;
-    return `${head("Bulk classification result")}<section class="kyc-tabpane"><ul class="kyc-aliases">${b.results.map(([n, msg]) => `<li class="${msg === "Saved" ? "" : "is-failed"}"><span class="kyc-alias-name">${esc(n)}</span>${uiBadge(msg, msg === "Saved" ? "ok" : /^Skipped/.test(msg) ? "warn" : "danger")}</li>`).join("")}</ul><div class="kyc-buttons"><button type="button" class="kyc-btn kyc-primary" data-bulk-done>Done</button></div></section>`;
+    const head = (title, sub) => `<header class="kyc-dh"><button type="button" class="kyc-btn kyc-icon kyc-back" data-act="back" aria-label="Back to register" title="Back to register (Esc)">${glyph("left")}<span class="kyc-lbl">Register</span></button><div class="kyc-dh-main"><h2>${title}</h2><p>${sub || `${entries.length} ${entries.length === 1 ? "debtor" : "debtors"} selected`}</p></div></header>`;
+    const chips = `<div class="kyc-chips">${entries.slice(0, 12).map((r) => `<span class="kyc-chip">${esc(r.display_name || r.ledger_name)}</span>`).join("")}${entries.length > 12 ? `<span class="kyc-chip is-more">+${entries.length - 12} more</span>` : ""}</div>`;
+    if (b.step === "form") return `${head("Bulk classification")}<div class="kyc-pbody"><form class="kyc-bform kyc-bulk" data-bulk-form novalidate>
+      <section class="kyc-sec" aria-label="Selected debtors"><header><h3>Selected debtors</h3><span class="kyc-tag">${entries.length}</span></header>${chips}</section>
+      <section class="kyc-sec kyc-required" aria-label="Classification to apply"><header><h3>Classification to apply</h3><span class="kyc-tag is-req">Same for all</span></header><div class="kyc-grid3" data-bulk-cls>${bulkClassHtml(b.assignment)}</div>
+        <p class="kyc-hint">Verified records and open amendments are never offered here — change those one at a time through an authorised amendment. Activation needs all six fields and a valid hierarchy; the server decides each debtor.</p></section>
+      <section class="kyc-sec" id="kycSecSave" aria-label="Action and reason"><header><h3>Action &amp; reason</h3><span class="kyc-tag">Audited</span></header>
+        <div class="kyc-grid2">${fieldSelect("action", "Lifecycle action", rights.lifecycle ? [["ACTIVATE", "Activate"], ["SAVE", "Save classification"]] : [["SAVE", "Save classification"]], b.action, { placeholder: false })}${reasonField(b.reason)}</div>
+        <p class="kyc-err" data-form-err role="alert"></p>
+        <div class="kyc-buttons"><button type="button" class="kyc-btn" data-bulk-cancel>Cancel</button><button type="submit" class="kyc-btn kyc-primary">Review</button></div></section></form></div>`;
+    if (b.step === "review") return `${head("Confirm bulk classification")}<div class="kyc-pbody"><div class="kyc-bform">
+      <section class="kyc-sec kyc-required" aria-label="Classification"><header><h3>${b.action === "ACTIVATE" ? "Activate with" : "Save classification"}</h3><span class="kyc-tag is-req">Review</span></header>
+        <dl class="kyc-tiles">${CLASS_DIMENSIONS.map(([key, label, list, name]) => { const v = lookups?.[list]?.find((r) => String(r.id) === String(b.pclass[key]))?.[name]; return `<div class="kyc-tile ${v ? "" : "is-empty"}"><dt>${esc(label)}</dt><dd>${esc(v ?? "Not set")}</dd></div>`; }).join("")}</dl></section>
+      <section class="kyc-sec" aria-label="Debtors"><header><h3>Debtors</h3><span class="kyc-tag">${entries.length}</span></header>
+        <ul class="kyc-aliases">${entries.map((r, i) => `<li><span class="kyc-alias-name">${esc(r.display_name || r.ledger_name)}</span>${b.profiles[i]?.status === "fulfilled" && b.profiles[i].value ? uiBadge(statusLine(b.profiles[i].value).label, "neutral") : uiBadge("Unavailable", "warn")}</li>`).join("")}</ul></section>
+      <section class="kyc-sec" id="kycSecSave" aria-label="Confirm"><header><h3>Confirm</h3><span class="kyc-tag">Audited</span></header>
+        <p class="kyc-hint kyc-reasonline"><b>Reason:</b> ${esc(b.reason)}</p><div class="kyc-buttons"><button type="button" class="kyc-btn" data-bulk-back>Back</button><button type="button" class="kyc-btn kyc-primary" data-bulk-confirm>Confirm</button></div></section></div></div>`;
+    const saved = b.results.filter(([, m]) => m === "Saved").length, skipped = b.results.filter(([, m]) => /^Skipped/.test(m)).length, failed = b.results.length - saved - skipped;
+    return `${head("Bulk classification result", `${b.results.length} processed`)}<div class="kyc-pbody"><div class="kyc-bform">
+      <section class="kyc-sec" aria-label="Outcome"><header><h3>Outcome</h3></header>
+        <dl class="kyc-tiles"><div class="kyc-tile is-ok"><dt>Saved</dt><dd>${saved}</dd></div><div class="kyc-tile ${skipped ? "is-warn" : ""}"><dt>Skipped</dt><dd>${skipped}</dd></div><div class="kyc-tile ${failed ? "is-bad" : ""}"><dt>Failed</dt><dd>${failed}</dd></div></dl>
+        <ul class="kyc-aliases">${b.results.map(([n, msg]) => `<li class="${msg === "Saved" ? "" : "is-failed"}"><span class="kyc-alias-name">${esc(n)}</span>${uiBadge(msg, msg === "Saved" ? "ok" : /^Skipped/.test(msg) ? "warn" : "danger")}</li>`).join("")}</ul>
+        <div class="kyc-buttons"><button type="button" class="kyc-btn kyc-primary" data-bulk-done>Done</button></div></section></div></div>`;
   }
   const bulkPayload = (a) => Object.fromEntries(GEO_KEYS.map((k) => [k, a[k] ? Number(a[k]) : null]).filter(([k, v]) => k !== "state_id" || v !== null));
   async function bulkReview(form) {
@@ -829,25 +957,39 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
   const on = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); off.push(() => target.removeEventListener(type, fn, opts)); };
   let searchTimer;
   on(els.search, "input", () => { $("[data-act=clear-search]").hidden = !els.search.value; clearTimeout(searchTimer); searchTimer = later(() => { if (els.search.value.trim() !== state.search.trim()) changeState({ ...state, search: els.search.value.trim() }); }, 280); });
-  on(els.sort, "change", () => changeState({ ...state, sort: els.sort.value }));
+  const closePopsOutside = (t) => {
+    if (drawerOpen && !t.closest(".kyc-filters")) setDrawer(false, { focus: false });
+    if (sortOpen && !t.closest(".kyc-sorthost")) setSortMenu(false);
+    const em = $("[data-export-menu]"); if (em && !em.hidden && !t.closest(".kyc-exphost")) setExportMenu(false);
+    if (keysOpen && !t.closest(".kyc-keys")) setKeys(false);
+    if (toolsOpen && !t.closest("[data-morehost]")) setTools(false);
+  };
 
   on(host, "click", (event) => {
     const t = event.target;
     const row = t.closest(".kyc-row");
     if (t.closest(".kyc-pick")) return;
+    if (row && row.dataset.id && selectMode) {
+      // While selecting, a row ticks or unticks; it never opens the profile.
+      const pick = row.querySelector("input.kyc-pick");
+      if (pick) pick.click(); else toast("Verified records are locked and cannot be selected.", "warn");
+      return;
+    }
     if (row && row.dataset.id) { const id = Number(row.dataset.id); if (id !== selectedId) guard(() => openDebtor(id, { fromList: true })); else host.dataset.pane = "detail"; return; }
     const tab = t.closest("[data-section-tab]");
     if (tab) { showSection(tab.dataset.sectionTab); return; } // unsaved profile edits stay in place while another section is open
     const aliasToggle = t.closest("[data-alias-toggle]");
     if (aliasToggle) { aliasDraft = { existing: detail.data.aliases[Number(aliasToggle.dataset.aliasToggle)] }; renderDetail(); els.detail.querySelector("[name=reason]")?.focus(); return; }
-    if (t.closest("[data-alias-cancel]")) { aliasDraft = null; renderDetail(); return; }
-    if (t.closest("[data-bulk-cancel]") || t.closest("[data-bulk-done]")) { bulk = null; detail = { status: "idle" }; setSelectMode(false); renderDetail(); host.dataset.pane = "list"; return; }
+    if (t.closest("[data-alias-cancel]")) { (async () => { if (aliasIsDirty() && !(await askDiscard("The alias you started typing will be lost."))) return; aliasDraft = null; renderDetail(); })(); return; }
+    if (t.closest("[data-bulk-cancel]")) { closeModal(); return; }
+    if (t.closest("[data-bulk-done]")) { leaveBulk(); return; }
     if (t.closest("[data-bulk-back]")) { bulk.step = "form"; renderDetail(); return; }
     if (t.closest("[data-bulk-confirm]")) { bulkRun(); return; }
     const dtab = t.closest("[data-dtab]");
     if (dtab) { setDetailTab(dtab.dataset.dtab); return; }
-    const quick = t.closest("[data-quick]");
-    if (quick) { guard(() => changeState(applyQuick(state, quick.dataset.quick))); return; }
+    closePopsOutside(t);
+    const sortCol = t.closest("[data-sortcol]");
+    if (sortCol) { const c = sortCol.dataset.sortcol; changeState({ ...state, sort: state.sort === `${c}_asc` ? `${c}_desc` : `${c}_asc` }); return; }
     const life = t.closest("[data-lifecycle]");
     if (life) { changeState({ ...state, lifecycle: life.dataset.lifecycle, verification: "all", completeness: "all" }); return; }
     const remove = t.closest("[data-remove]");
@@ -860,16 +1002,22 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
         guard(() => { loadList({ keepCount: rows.length }); if (selectedId && detail.status === "ready" && !isDirty()) openDebtor(selectedId); }); break;
       case "home": onHome?.(); break;
       case "drawer": setDrawer(!drawerOpen); break;
+      case "sort-menu": setSortMenu(!sortOpen); break;
+      case "keys": setKeys(!keysOpen); break;
+      case "keys-close": setKeys(false, { focus: true }); break;
+      case "tools-menu": setTools(!toolsOpen); break;
+      case "tools-close": setTools(false, { focus: true }); break;
+      case "sort-close": setSortMenu(false, { focus: true }); break;
       case "drawer-close": setDrawer(false); break;
       case "clear-search": els.search.value = ""; els.search.focus(); changeState({ ...state, search: "" }); break;
       case "clear-all": changeState({ ...defaultState(), sort: state.sort }, { drawer: true }); els.search.value = ""; break;
       case "more": loadMore(); break;
       case "retry-list": loadList(); break;
       case "retry-detail": if (selectedId != null) openDebtor(selectedId); break;
-      case "back": guard(() => { host.dataset.pane = "list"; }); break;
+      case "back": closeModal(); break;
       case "prev": guard(goPrev); break;
       case "next": guard(() => goNext()); break;
-      case "select-mode": setSelectMode(!selectMode); break;
+      case "select-mode": setTools(false); setSelectMode(!selectMode); break;
       case "bulk": openBulk(); break;
       case "bulk-all": for (const r of rows) if (r.debtor_id != null && !rowModel(r).locked) bulkSel.set(r.debtor_id, r); renderRows(true); renderBulkBar(); break;
       case "bulk-clear": bulkSel.clear(); renderRows(true); renderBulkBar(); break;
@@ -879,12 +1027,10 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
       case "inactivate": inactivate(); break;
       case "reopen": statusOnly("REOPEN"); break;
       case "verify": statusOnly("VERIFY"); break;
-      case "new-debtor": openNewDebtor(); break;
-      case "export-menu": setExportMenu($("[data-export-menu]").hidden); break;
-      case "export-filtered": exportCsv(false); break;
-      case "export-all": exportCsv(true); break;
+      case "new-debtor": setTools(false); openNewDebtor(); break;
+      case "export": exportCsv(false); break;
       case "guard-save": { const proceed = guardNext; save("SAVE", () => { guardNext = null; proceed?.(); }); break; }
-      case "guard-discard": { const proceed = guardNext; guardNext = null; detail.values = { ...detail.initialValues }; detail.classValues = { ...detail.initialClass }; proceed?.(); break; }
+      case "guard-discard": { const proceed = guardNext; guardNext = null; detail.values = { ...detail.initialValues }; detail.classValues = { ...detail.initialClass }; proceed?.(); if (detail.status === "ready") renderDetail(); break; }
       case "guard-stay": guardNext = null; els.detail.querySelector("[data-guard]").hidden = true; break;
       case "conflict-mine": resolveConflict(true); break;
       case "conflict-theirs": resolveConflict(false); break;
@@ -892,6 +1038,7 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
     }
   });
   function removeFilter(id) {
+    if (id === "quick") return changeState(applyQuick(state, "all"));
     if (id === "partition") return changeState({ ...state, partition: "all" });
     if (id === "custom") return changeState({ ...state, lifecycle: "all", verification: "all", completeness: "all" });
     if (id.startsWith("geo:")) return changeState(setGeo(state, id.slice(4), ""));
@@ -900,14 +1047,18 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
 
   on(host, "change", (event) => {
     const t = event.target;
+    if (t.matches?.("[data-section-select]")) { showSection(t.value); return; }
+    if (t.matches?.("[data-dtab-select]")) { setDetailTab(t.value); return; }
+    if (t.name === "sort" && t.closest("[data-sort-panel]")) { setSortMenu(false, { focus: true }); changeState({ ...state, sort: t.value }); return; }
     if (drawerOpen && els.drawer.contains(t)) {
+      if (t.name === "quick") return changeState(applyQuick(state, t.value), { drawer: true });
       if (t.name?.startsWith("geo:")) return changeState(setGeo(state, t.name.slice(4), t.value), { drawer: true });
       if (t.dataset.missing) return changeState(toggleMissing(state, t.dataset.missing, t.checked), { drawer: true });
       if (t.name === "missingMode") return changeState({ ...state, missingMode: t.value }, { drawer: true });
       if (["lifecycle", "verification", "completeness", "partition"].includes(t.name)) return changeState({ ...state, [t.name]: t.value }, { drawer: true });
       return;
     }
-    if (t.dataset?.pick) { const id = Number(t.dataset.pick); if (t.checked) bulkSel.set(id, rows.find((r) => r.debtor_id === id)); else bulkSel.delete(id); renderBulkBar(); return; }
+    if (t.dataset?.pick) { const id = Number(t.dataset.pick); if (t.checked) bulkSel.set(id, rows.find((r) => r.debtor_id === id)); else bulkSel.delete(id); t.closest(".kyc-row")?.classList.toggle("is-picked", t.checked); renderBulkBar(); return; }
     if (detail.status === "bulk" && t.name?.startsWith("cls:")) {
       bulk.assignment = changeClassification(bulk.assignment, t.name.slice(4), t.value, lookups, true);
       const f = els.detail.querySelector("form"); bulk.action = f.elements.action.value; bulk.reason = f.elements.reason.value;
@@ -941,6 +1092,11 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
     t.setAttribute("aria-invalid", result.error ? "true" : "false");
     if (!result.error && t.value.trim() !== (result.value ?? "")) { t.value = result.value ?? ""; syncDirty(); }
   });
+  on(document, "keydown", (event) => {
+    if (event.key !== "Escape" || mode !== "page" || host.contains(event.target) || host.dataset.pane !== "detail" || section !== "register" || event.defaultPrevented) return;
+    if (document.querySelector("dialog[open]")) return;
+    event.preventDefault(); closeModal();
+  });
   on(host, "keydown", (event) => {
     const t = event.target;
     const mod = event.ctrlKey || event.metaKey;
@@ -951,7 +1107,9 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
     if (event.altKey && !mod && event.key.toLowerCase() === "p") { event.preventDefault(); guard(goPrev); return; }
     if (event.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) { event.preventDefault(); els.search.focus(); return; }
     if (event.key === "Escape") {
-      if (drawerOpen) { event.stopPropagation(); setDrawer(false); } else if (host.dataset.pane === "detail" && matchMedia("(max-width: 1099px)").matches) { event.stopPropagation(); guard(() => { host.dataset.pane = "list"; }); }
+      const popup = els.detail.querySelector("[data-guard]:not([hidden])");
+      if (popup) { event.stopPropagation(); guardNext = null; popup.hidden = true; (els.detail.querySelector("input:not([readonly]), select:not(:disabled)") || els.detail).focus({ preventScroll: true }); return; }
+      if (keysOpen) { event.stopPropagation(); setKeys(false, { focus: true }); } else if (toolsOpen) { event.stopPropagation(); setTools(false, { focus: true }); } else if (sortOpen) { event.stopPropagation(); setSortMenu(false, { focus: true }); } else if (!$("[data-export-menu]")?.hidden && $("[data-export-menu]")) { event.stopPropagation(); setExportMenu(false); } else if (drawerOpen) { event.stopPropagation(); setDrawer(false); } else if (host.dataset.pane === "detail") { event.stopPropagation(); closeModal(); }
       return;
     }
     if (event.key === "Enter" && t.tagName === "INPUT" && t.closest(".kyc-form") && !event.shiftKey) {
@@ -968,6 +1126,10 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
   });
   const onScroll = () => { if (listStatus === "ready" && rows.length < total && els.scroll.scrollTop + els.scroll.clientHeight > els.scroll.scrollHeight - 160) loadMore(); };
   on(els.scroll, "scroll", onScroll, { passive: true });
+  // phones: the page itself scrolls, so load more when the end of the document comes near
+  const phonePage = matchMedia("(max-width: 640px)");
+  const onPageScroll = () => { if (mode !== "page" || !phonePage.matches || listStatus !== "ready" || rows.length >= total || host.dataset.pane === "detail" || section !== "register") return; if (window.innerHeight + window.scrollY > document.documentElement.scrollHeight - 400) loadMore(); };
+  on(window, "scroll", onPageScroll, { passive: true });
   on(window, "beforeunload", (event) => { if (isDirty()) { event.preventDefault(); event.returnValue = ""; } });
 
   // ---------------------------------------------------------------- boot -----------------------------------------------

@@ -2,9 +2,10 @@
 // are offered: States/UTs change availability only; Districts, Areas, Godown-district coverage and Debtor types can be created and edited;
 // Regions and Godowns are reference lists that the contract does not let anyone edit, and are labelled as such.
 // Rendering follows rights.master ({view, edit}) and rights.audit; the server enforces every write.
-import { esc, glyph, badge, stateBox, fieldInput, fieldSelect, reasonField } from "./debtor-kyc-ui.js?v=20261213-kyc4";
+import { esc, glyph, badge, stateBox, fieldInput, fieldSelect, reasonField, askDiscard } from "./debtor-kyc-ui.js?v=20261214-kyc5";
+const REASON_MASTER = "Classification master maintenance";
 import { debtorError } from "./ei-debtor-contract.js?kyc=4";
-import { mountHistory, MASTER_AUDIT } from "./debtor-kyc-audit.js?v=20261213-kyc4";
+import { mountHistory, MASTER_AUDIT } from "./debtor-kyc-audit.js?v=20261214-kyc5";
 
 const ROW_CAP = 150;
 export const MASTER_KINDS = Object.freeze([
@@ -22,7 +23,7 @@ export function mountMasters(host, ctx) {
   const { read, rights, getLookups, reloadLookups, onChange, toast } = ctx;
   const canEdit = !!rights.master?.edit, canAudit = !!rights.audit?.view;
   let kind = ctx.initialKind && byKind[ctx.initialKind] ? ctx.initialKind : "district";
-  let query = "", status = "all", parentFilter = "", selected = null, mode = "idle", cap = ROW_CAP, historyOn = false, history = null, gone = false;
+  let query = "", status = "all", parentFilter = "", selected = null, mode = "idle", cap = ROW_CAP, historyOn = false, history = null, gone = false, snap = "", drawerOpen = false;
   const L = () => getLookups() || {};
   const name = (list, id, field) => (L()[list] || []).find((row) => String(row.id) === String(id))?.[field] ?? (id == null ? "—" : `#${id}`);
   const rowsOf = () => L()[byKind[kind].list] || [];
@@ -57,7 +58,7 @@ export function mountMasters(host, ctx) {
 
   function renderShell() {
     host.innerHTML = `<div class="kyc-masters" data-view="${mode === "idle" ? "list" : "panel"}">
-      <nav class="kyc-mnav" aria-label="Classification masters">${MASTER_KINDS.map((k) => `<button type="button" data-kind="${k.kind}" aria-current="${k.kind === kind}">${esc(k.label)}<span>${(L()[k.list] || []).length}</span>${k.editable ? "" : `<i class="kyc-ro" title="Reference only">${glyph("lock", 12)}</i>`}</button>`).join("")}</nav>
+      <nav class="kyc-mnav" aria-label="Classification masters"><span class="kyc-subpick"><select name="mkind" aria-label="Master list">${MASTER_KINDS.map((k) => `<option value="${k.kind}" ${k.kind === kind ? "selected" : ""}>${esc(k.label)}</option>`).join("")}</select>${glyph("chevron", 16)}</span>${MASTER_KINDS.map((k) => `<button type="button" data-kind="${k.kind}" aria-current="${k.kind === kind}">${esc(k.label)}${k.editable ? "" : `<i class="kyc-ro" title="Reference only">${glyph("lock", 12)}</i>`}</button>`).join("")}</nav>
       <section class="kyc-mlist" aria-label="${esc(byKind[kind].label)}"><div data-mhead></div><div class="kyc-tablewrap" data-mtable></div></section>
       <aside class="kyc-mpanel" aria-label="Master record" data-mpanel></aside></div>`;
     renderList(); renderPanel();
@@ -67,16 +68,23 @@ export function mountMasters(host, ctx) {
     const def = byKind[kind], pf = parentOptions()?.[0];
     const rows = visibleRows();
     const head = host.querySelector("[data-mhead]");
-    head.innerHTML = `<div class="kyc-mbar"><h2>${esc(def.label)}</h2><span class="kyc-meta">${rows.length} of ${rowsOf().length}</span>
-      <div class="kyc-search"><span aria-hidden="true">${glyph("search", 14)}</span><input type="search" name="mq" aria-label="Search ${esc(def.label)}" placeholder="Search ${esc(def.label.toLowerCase())}" value="${esc(query)}" autocomplete="off"></div>
-      ${pf ? `<label class="kyc-sort"><select name="mparent" aria-label="${esc(pf[1])}"><option value="">${esc(pf[1])}</option>${pf[2].map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(parentFilter) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>` : ""}
-      ${def.editable ? `<label class="kyc-sort"><select name="mstatus" aria-label="Availability"><option value="all" ${status === "all" ? "selected" : ""}>All</option><option value="active" ${status === "active" ? "selected" : ""}>Active</option><option value="inactive" ${status === "inactive" ? "selected" : ""}>Inactive</option></select></label>` : ""}
-      ${canEdit && def.create ? `<button type="button" class="kyc-btn kyc-primary" data-add>${glyph("plus", 14)}<span class="kyc-lbl">Add ${esc(def.label.replace(/s$/, "").replace("–", "-").toLowerCase())}</span></button>` : ""}</div>
-      <p class="kyc-note">${esc(def.note)}${canEdit || !def.editable ? "" : " You can view these records; changing them needs the Classification masters permission."}</p>`;
+    const nActive = (pf && parentFilter ? 1 : 0) + (def.editable && status !== "all" ? 1 : 0);
+    const fld = (name, label, options, value) => `<label class="kyc-fld">${esc(label)}<select name="${name}">${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+    const hasFilters = !!pf || def.editable;
+    head.innerHTML = `<div class="kyc-mbar kyc-toolbar">
+      ${hasFilters ? `<div class="kyc-filters"><button type="button" class="kyc-ctl kyc-ctl-sq kyc-filter-btn" data-mdrawer aria-haspopup="dialog" aria-expanded="${drawerOpen}" aria-label="Filters" title="Filters">${glyph("filter")}<b class="kyc-count" ${nActive ? "" : "hidden"}>${nActive}</b></button>
+        <aside class="kyc-drawer" role="dialog" aria-label="${esc(def.label)} filters" ${drawerOpen ? "" : "hidden"}><header class="kyc-drawer-head"><span class="kyc-drawer-title">Filters</span><button type="button" class="kyc-ctl kyc-ctl-sq kyc-ctl-close" data-mdrawer-close aria-label="Close filters" title="Close">${glyph("close", 14)}</button></header>
+          <div class="kyc-drawer-body">${pf ? `<section class="kyc-fsec"><div class="kyc-ftitle">Belongs to</div><div class="kyc-fs">${fld("mparent", pf[1].replace(/^All /, "").replace(/^./, (c) => c.toUpperCase()), [["", pf[1]], ...pf[2]], parentFilter)}</div></section>` : ""}
+          ${def.editable ? `<section class="kyc-fsec"><div class="kyc-ftitle">Availability</div><div class="kyc-fs">${fld("mstatus", "Availability", [["all", "All"], ["active", "Active"], ["inactive", "Inactive"]], status)}</div></section>` : ""}</div>
+          <footer class="kyc-drawer-foot"><button type="button" class="kyc-ctl" data-mreset>Reset</button><span class="kyc-meta">${rows.length} of ${rowsOf().length}</span><button type="button" class="kyc-ctl kyc-primary" data-mdrawer-close>Done</button></footer></aside></div>` : ""}
+      <div class="kyc-search"><span class="kyc-search-ico" aria-hidden="true">${glyph("search", 14)}</span><input type="search" name="mq" aria-label="Search ${esc(def.label)}" placeholder="Search ${esc(def.label.toLowerCase())}" value="${esc(query)}" autocomplete="off">
+        <span class="kyc-search-end"><span class="kyc-meta" role="status" aria-live="polite">${rows.length} of ${rowsOf().length}</span></span></div>
+      ${canEdit && def.create ? `<button type="button" class="kyc-ctl kyc-ctl-new" data-add title="Add ${esc(def.label.replace(/s$/, "").replace("–", "-").toLowerCase())}">${glyph("plus", 14)}<span class="kyc-ctl-text">Add ${esc(def.label.replace(/s$/, "").replace("–", "-").toLowerCase())}</span></button>` : ""}</div>
+      <p class="kyc-note">${glyph(def.editable ? "tag" : "lock", 13)}<span>${esc(def.note)}${canEdit || !def.editable ? "" : " You can view these records; changing them needs the Classification masters permission."}</span></p>`;
     const cols = COLUMNS[kind];
     const shown = rows.slice(0, cap);
-    host.querySelector("[data-mtable]").innerHTML = rows.length ? `<table class="kyc-table"><thead><tr>${cols.map(([h]) => `<th scope="col">${esc(h)}</th>`).join("")}${def.editable ? '<th scope="col">Availability</th>' : ""}</tr></thead>
-      <tbody>${shown.map((row) => `<tr tabindex="0" data-key="${esc(keyOf(row))}" class="${selected && keyOf(selected) === keyOf(row) && mode !== "create" ? "is-selected" : ""}">${cols.map(([, get], i) => `<td ${i === 0 ? 'class="kyc-strong"' : ""}>${esc(get(row) ?? "—")}</td>`).join("")}${def.editable ? `<td>${badge(active(row) ? "Active" : "Inactive", active(row) ? "ok" : "neutral")}</td>` : ""}</tr>`).join("")}</tbody></table>
+    host.querySelector("[data-mtable]").innerHTML = rows.length ? `<table class="kyc-table kyc-mtable"><thead><tr>${cols.map(([h]) => `<th scope="col">${esc(h)}</th>`).join("")}${def.editable ? '<th scope="col">Availability</th>' : ""}</tr></thead>
+      <tbody>${shown.map((row) => `<tr tabindex="0" data-key="${esc(keyOf(row))}" class="${selected && keyOf(selected) === keyOf(row) && mode !== "create" ? "is-selected" : ""}">${cols.map(([h, get], i) => `<td data-label="${esc(h)}" ${i === 0 ? 'class="kyc-strong"' : ""}>${esc(get(row) ?? "—")}</td>`).join("")}${def.editable ? `<td>${badge(active(row) ? "Active" : "Inactive", active(row) ? "ok" : "neutral")}</td>` : ""}</tr>`).join("")}</tbody></table>
       ${rows.length > shown.length ? `<div class="kyc-more"><button type="button" class="kyc-btn" data-more>Show more (${rows.length - shown.length} remaining)</button></div>` : ""}` : stateBox(rowsOf().length ? "No records match these filters." : "No records.");
   }
 
@@ -113,21 +121,36 @@ export function mountMasters(host, ctx) {
       if (kind === "state") fields += `<dl class="kyc-facts"><div><dt>State / UT</dt><dd>${esc(row.state_name)}</dd></div><div><dt>Kind</dt><dd>${row.state_kind === "UNION_TERRITORY" ? "Union Territory" : "State"}</dd></div></dl>`;
     }
     const title = creating ? `New ${def.label.replace(/s$/, "").toLowerCase()}` : COLUMNS[kind][0][1](row);
-    panel.innerHTML = `<header class="kyc-ph"><button type="button" class="kyc-btn kyc-icon kyc-back" data-close aria-label="Back to list">${glyph("left")}</button><div><h2>${esc(title)}</h2><p>${esc(def.label)}${creating ? "" : ` · revision ${esc(row.revision ?? 0)}`}</p></div>
+    panel.innerHTML = `<header class="kyc-dh kyc-mhead"><button type="button" class="kyc-btn kyc-icon kyc-back" data-close aria-label="Back to the list" title="Back (Esc)">${glyph("left")}<span class="kyc-lbl">${esc(def.label)}</span></button><div class="kyc-dh-main"><h2>${esc(title)}</h2><p>${esc(def.label)}${creating ? " · new record" : ` · revision ${esc(row.revision ?? 0)}`}</p></div>
         ${canAudit && !creating ? `<button type="button" class="kyc-btn" data-history aria-pressed="${historyOn}">${glyph("history", 14)}<span class="kyc-lbl">History</span></button>` : ""}</header>
-      <form class="kyc-pform" novalidate><div class="kyc-grid2">${fields}
-        ${def.editable ? fieldSelect("is_active", "Availability", kerala ? [["true", "Active"]] : [["true", "Active"], ["false", "Inactive"]], active(row) ? "true" : "false", { placeholder: false, attrs: readOnly || kerala ? "disabled" : "" }) : ""}</div>
-        ${readOnly ? `<p class="kyc-hint">${def.editable ? "View only. Changing masters needs the Classification masters permission." : esc(def.note)}</p>` : `<div class="kyc-grid2">${reasonField()}</div><p class="kyc-err" data-form-err role="alert"></p>
-        <div class="kyc-buttons"><button type="submit" class="kyc-btn kyc-primary">${creating ? "Create record" : "Save changes"}</button><button type="button" class="kyc-btn" data-close>Cancel</button></div>`}</form>
-      <div data-history-host class="kyc-phistory" ${historyOn && !creating ? "" : "hidden"}></div>`;
+      <div class="kyc-pbody"><form class="kyc-bform kyc-pform" novalidate>
+        <section class="kyc-sec kyc-required" aria-label="Record"><header><h3>${creating ? "New record" : "Record"}</h3><span class="kyc-tag">${esc(def.label)}</span>${readOnly ? '<span class="kyc-tag">View only</span>' : ""}</header>
+          <div class="kyc-grid2">${fields}
+          ${def.editable ? fieldSelect("is_active", "Availability", kerala ? [["true", "Active"]] : [["true", "Active"], ["false", "Inactive"]], active(row) ? "true" : "false", { placeholder: false, attrs: readOnly || kerala ? "disabled" : "" }) : ""}</div>
+          ${kerala ? '<p class="kyc-hint">Kerala must stay active.</p>' : ""}</section>
+        ${readOnly ? `<p class="kyc-hint">${def.editable ? "View only. Changing masters needs the Classification masters permission." : esc(def.note)}</p>` : `<section class="kyc-sec" id="kycSecSave" aria-label="Reason and save"><header><h3>Reason &amp; save</h3><span class="kyc-tag">Audited</span></header>
+          <div class="kyc-grid2">${reasonField(REASON_MASTER)}</div><p class="kyc-err" data-form-err role="alert"></p>
+          <div class="kyc-buttons"><button type="button" class="kyc-btn" data-close>Cancel</button><button type="submit" class="kyc-btn kyc-primary">${creating ? "Create record" : "Save changes"}</button></div></section>`}
+        <section class="kyc-sec" data-hwrap ${historyOn && !creating ? "" : "hidden"} aria-label="Master history"><header><h3>History</h3><span class="kyc-tag">Audit trail</span></header><div data-history-host class="kyc-phistory"></div></section>
+      </form></div>`;
+    snap = formSnap(panel);
     if (creating) wireCascades(panel);
     if (historyOn && !creating) showHistory(panel);
+    snap = formSnap(panel);
+    if (!creating) { panel.tabIndex = -1; panel.focus({ preventScroll: true }); }
+  }
+  // Unsaved input: everything except the reason (which starts from a template).
+  const formSnap = (panel) => { const f = panel.querySelector("form"); return f ? JSON.stringify([...new FormData(f)].filter(([k]) => k !== "reason")) : ""; };
+  const isDirty = () => { const panel = host.querySelector("[data-mpanel]"); return mode !== "idle" && !!panel?.querySelector("form") && formSnap(panel) !== snap; };
+  async function requestClose() {
+    if (isDirty() && !(await askDiscard(host, "The changes to this record have not been saved."))) return;
+    selected = null; mode = "idle"; renderList(); renderPanel(); host.querySelector(".kyc-masters").dataset.view = "list";
   }
 
   function showHistory(panel) {
     const hostEl = panel.querySelector("[data-history-host]");
     history?.dispose();
-    hostEl.hidden = false;
+    panel.querySelector("[data-hwrap]").hidden = false;
     history = mountHistory(hostEl, { read, entities: [[MASTER_AUDIT[kind], "Changes"]], id: kind === "coverage" ? selected.district_id : selected.id, lookups: L(), title: "Master history" });
   }
 
@@ -186,11 +209,15 @@ export function mountMasters(host, ctx) {
   host.addEventListener("click", onClick); host.addEventListener("input", onInput); host.addEventListener("change", onChange_); host.addEventListener("submit", onSubmit); host.addEventListener("keydown", onKey);
   function onClick(event) {
     const t = event.target;
-    const k = t.closest("[data-kind]"); if (k) { kind = k.dataset.kind; selected = null; mode = "idle"; query = ""; status = "all"; parentFilter = ""; cap = ROW_CAP; historyOn = false; renderShell(); return; }
+    const k = t.closest("[data-kind]"); if (k) { kind = k.dataset.kind; selected = null; mode = "idle"; query = ""; status = "all"; parentFilter = ""; cap = ROW_CAP; historyOn = false; drawerOpen = false; renderShell(); return; }
     if (t.closest("[data-add]")) { selected = null; mode = "create"; historyOn = false; renderList(); renderPanel(); host.querySelector(".kyc-masters").dataset.view = "panel"; host.querySelector("[data-mpanel] input, [data-mpanel] select")?.focus(); return; }
+    if (t.closest("[data-mdrawer]")) { drawerOpen = !drawerOpen; renderList(); host.querySelector(drawerOpen ? ".kyc-drawer select" : "[data-mdrawer]")?.focus(); return; }
+    if (t.closest("[data-mdrawer-close]")) { drawerOpen = false; renderList(); host.querySelector("[data-mdrawer]")?.focus(); return; }
+    if (t.closest("[data-mreset]")) { status = "all"; parentFilter = ""; cap = ROW_CAP; renderList(); host.querySelector(".kyc-drawer select")?.focus(); return; }
+    if (drawerOpen && !t.closest(".kyc-filters")) { drawerOpen = false; renderList(); }
     if (t.closest("[data-more]")) { cap += ROW_CAP; renderList(); return; }
-    if (t.closest("[data-close]")) { selected = null; mode = "idle"; renderList(); renderPanel(); host.querySelector(".kyc-masters").dataset.view = "list"; return; }
-    if (t.closest("[data-history]")) { historyOn = !historyOn; t.closest("[data-history]").setAttribute("aria-pressed", String(historyOn)); const panel = host.querySelector("[data-mpanel]"); if (historyOn) showHistory(panel); else { history?.dispose(); history = null; panel.querySelector("[data-history-host]").hidden = true; } return; }
+    if (t.closest("[data-close]")) { requestClose(); return; }
+    if (t.closest("[data-history]")) { historyOn = !historyOn; t.closest("[data-history]").setAttribute("aria-pressed", String(historyOn)); const panel = host.querySelector("[data-mpanel]"); if (historyOn) showHistory(panel); else { history?.dispose(); history = null; panel.querySelector("[data-hwrap]").hidden = true; } return; }
     const tr = t.closest("tr[data-key]"); if (tr) select(tr.dataset.key);
   }
   function select(key) {
@@ -202,15 +229,19 @@ export function mountMasters(host, ctx) {
   function onInput(event) { if (event.target.name === "mq") { query = event.target.value; clearTimeout(onInput.t); onInput.t = setTimeout(() => { if (gone) return; const pos = event.target.selectionStart; renderList(); const input = host.querySelector("[name=mq]"); input?.focus(); try { input?.setSelectionRange(pos, pos); } catch { /* ignore */ } }, 160); } }
   function onChange_(event) {
     const t = event.target;
-    if (t.name === "mstatus") { status = t.value; cap = ROW_CAP; renderList(); host.querySelector("[name=mstatus]")?.focus(); }
+    if (t.name === "mkind") { kind = t.value; selected = null; mode = "idle"; query = ""; status = "all"; parentFilter = ""; cap = ROW_CAP; historyOn = false; drawerOpen = false; renderShell(); host.querySelector("[name=mkind]")?.focus(); }
+    else if (t.name === "mstatus") { status = t.value; cap = ROW_CAP; renderList(); host.querySelector("[name=mstatus]")?.focus(); }
     else if (t.name === "mparent") { parentFilter = t.value; cap = ROW_CAP; renderList(); host.querySelector("[name=mparent]")?.focus(); }
   }
   function onSubmit(event) { if (event.target.matches(".kyc-pform")) { event.preventDefault(); submit(event.target); } }
-  function onKey(event) { const tr = event.target.closest?.("tr[data-key]"); if (tr && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); select(tr.dataset.key); } if (tr && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); (event.key === "ArrowDown" ? tr.nextElementSibling : tr.previousElementSibling)?.focus(); } }
+  function onKey(event) { if (event.key === "Escape" && drawerOpen && mode === "idle") { event.preventDefault(); event.stopPropagation(); drawerOpen = false; renderList(); host.querySelector("[data-mdrawer]")?.focus(); return; } if (event.key === "Escape" && mode !== "idle" && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); requestClose(); return; } const tr = event.target.closest?.("tr[data-key]"); if (tr && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); select(tr.dataset.key); } if (tr && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); (event.key === "ArrowDown" ? tr.nextElementSibling : tr.previousElementSibling)?.focus(); } }
 
+  // Esc must work even when focus was left on the page behind the modal (e.g. after a row click or a closed popup)
+  const onDocKey = (event) => { if (event.key === "Escape" && !event.defaultPrevented && mode !== "idle" && host.isConnected && !host.contains(event.target) && !host.querySelector(".kyc-guard")) { event.preventDefault(); requestClose(); } };
+  document.addEventListener("keydown", onDocKey);
   renderShell();
   return {
     refresh() { renderShell(); },
-    dispose() { gone = true; history?.dispose(); host.removeEventListener("click", onClick); host.removeEventListener("input", onInput); host.removeEventListener("change", onChange_); host.removeEventListener("submit", onSubmit); host.removeEventListener("keydown", onKey); host.replaceChildren(); },
+    dispose() { gone = true; document.removeEventListener("keydown", onDocKey); history?.dispose(); host.removeEventListener("click", onClick); host.removeEventListener("input", onInput); host.removeEventListener("change", onChange_); host.removeEventListener("submit", onSubmit); host.removeEventListener("keydown", onKey); host.replaceChildren(); },
   };
 }
