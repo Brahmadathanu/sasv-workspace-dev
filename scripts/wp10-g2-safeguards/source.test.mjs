@@ -263,3 +263,15 @@ test("KYC overview server permits only exact approved blobs on its own branch", 
   }
   assert.equal(eiServerApproved("public/sw.js", branch, "x", "x"), false);
 });
+
+
+test("PEC protected paths admit only the exact KYC overview server payload", async () => {
+  const { EI_KYC_OVERVIEW_SERVER_BRANCH: branch, EI_KYC_OVERVIEW_SERVER_BLOBS: pins } = await import("./ei-approved-delta.mjs");
+  const paths = Object.keys(pins);
+  const ctx = { headBranch: branch, readText: f => read(f) };
+  assert.deepEqual(rejectedProtectedPaths(paths, false, ctx), []);
+  assert.deepEqual(rejectedProtectedPaths(paths, false, { ...ctx, headBranch: "main" }), paths);
+  assert.deepEqual(rejectedProtectedPaths(paths, false, { ...ctx, readText: f => read(f) + "\\n-- drift" }), paths);
+  assert.deepEqual(rejectedProtectedPaths(paths), paths);
+  assert.deepEqual(rejectedProtectedPaths(["public/sw.js"], false, ctx), ["public/sw.js"]);
+});
