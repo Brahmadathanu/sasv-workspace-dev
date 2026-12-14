@@ -238,7 +238,10 @@ test("roles: KYC-only entry works without Finance or any analytical lens", { ski
   assert.deepEqual((await names(page)).filter((n) => EXEC_READS.test(n)), [], "no analytical request is made");
   await page.getByRole("button", { name: "Open Debtor KYC" }).click();
   const kyc = page.locator("dialog.kyc-dialog");
-  await kyc.locator(".kyc-row").first().waitFor(); // the shared full-viewport workbench
+  await kyc.locator(".kyc-wb").waitFor(); // the shared full-viewport workbench lands on the Overview; Debtors is one section away
+  assert.equal(await kyc.locator(".kyc-wb").getAttribute("data-section"), "overview");
+  await kyc.locator('[data-section-tab="register"]').click();
+  await kyc.locator(".kyc-row").first().waitFor();
   assert.equal(await kyc.locator('[data-act="tools"]').count(), 0, "master/commercial views are separate rights");
   assert.equal(await kyc.locator('select[name="sort"] option[value^="balance"]').count(), 0, "balance sorts are not offered");
   assert.equal(await kyc.locator(".kyc-bal").count(), 0, "no amounts without Finance");

@@ -487,6 +487,31 @@ test("mutation refresh: a saved debtor change invalidates the Overview, which re
   });
 });
 
+test("master names are text, never markup; unresolved and inactive masters are labelled; a missing Agency row leaves a plain figure", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "viewonly");
+    await overviewReady(page);
+    await page.evaluate(() => {
+      const original = window.__mis.handlers.ei_debtor_kyc_overview;
+      window.__mis.handlers.ei_debtor_kyc_overview = () => {
+        const r = original(); const d = r.data;
+        d.groups.region[0].name = "<img src=x onerror=\"window.__xss=1\">Region";
+        d.groups.debtor_type = d.groups.debtor_type.filter((g) => g.code !== "AGENCY");
+        d.groups.state.push({ ...d.groups.state[0], id: 999, name: "Unresolved master", master_active: null, registered: 1, active: 0, active_verified: 0, pending: 1, active_agencies: 0, active_star_agencies: 0, active_agency_network: 0 });
+        return r;
+      };
+    });
+    await page.locator('[data-ov="refresh"]').click();
+    await page.waitForFunction(() => document.querySelector(".kov-grid")?.textContent.includes("<img src=x"));
+    assert.equal(await page.evaluate(() => window.__xss), undefined, "no markup from a master name is ever executed");
+    assert.equal(await page.locator(".kov img").count(), 0);
+    assert.equal(await page.locator('.kov-chip:has-text("Agency") >> nth=0').locator("button").count(), 0, "without a returned Agency row the count is a plain figure, never a guessed link");
+    await page.locator('[data-level="state"]').click();
+    assert.ok(await page.locator(".kov-tag.is-warn", { hasText: "Unresolved master" }).count() >= 1);
+    assert.deepEqual(errors, []);
+  });
+});
+
 test("Finance-authorised users receive the same non-financial overview; no Finance request or figure appears", { skip: !playwright }, async () => {
   await withBrowser(async (browser, base) => {
     const a = await open(browser, base, "viewonly"); await overviewReady(a.page);

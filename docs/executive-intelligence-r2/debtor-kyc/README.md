@@ -1,4 +1,6 @@
 # Executive Intelligence — Debtor KYC (DR)
+**Management Overview (client, 15 Dec 2026).** See [OVERVIEW_CLIENT_IMPLEMENTATION_20261215.md](OVERVIEW_CLIENT_IMPLEMENTATION_20261215.md); server contract and handover: [OVERVIEW_SERVER_DELIVERY_AND_CLIENT_HANDOVER_20261214.md](OVERVIEW_SERVER_DELIVERY_AND_CLIENT_HANDOVER_20261214.md).
+
 **Status.** The canonical server migration `20261128084946_ei_r8_debtor_kyc_canonical` is installed and verified on production PostgreSQL 17.4. Use the [production receipt](SERVER_PRODUCTION_RECEIPT_20261128.md) and the [consolidated client implementation assignment](CODEX_CLIENT_IMPLEMENTATION_ASSIGNMENT_20261128.md).
 
 The preparation notes and intermediate smoke results below document the pre-installation checkpoints. The only deployable payload is the registered canonical migration under `supabase/migrations`.
