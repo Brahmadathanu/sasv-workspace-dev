@@ -78,11 +78,12 @@ jobs:
         run: |
           set -euo pipefail
           cat > release-notes.md <<'NOTES'
-          SASV Workspace v6.6.1 — Executive Intelligence refinement (intermediate).
+          SASV Workspace v6.7.0 — standalone Debtor KYC and Executive Intelligence.
 
-          - NEW: Finance ageing analysis: choose the as-of date and day bands (up to five limits) and an optional age range; see the distribution for payables and receivables, ageing columns per party, and each party's bills aged and banded. Figures come from read-only server reports and are labelled with their basis; amounts that have no usable bill date are shown separately.
-          - IMPROVED: Executive Intelligence now follows the Stock & Purchase Explorer layout: compact module shell, a board of uniform cards on Overview with an Executive Summary, tinted Finance position chips, taller banded table rows, wider bill dialog, and the same table and toolbar design on Materials Inventory and Finished Goods (with a redesigned Finished Goods stock-cover chart). On phones the title and tab selector stay in place and only the selected tab scrolls.
-          - Reporting only: no stock, signing, packing or log-entry change; no permission change (Executive Intelligence keeps its independent authorization); no reporting calculation change. The supporting database reports are already deployed; no database change ships in this installer.
+          - NEW: Standalone Debtor KYC workspace with independent canonical permissions and an Executive Intelligence shortcut. Includes debtor registration, classification masters, commercial terms, identity reconciliation, audit history and CSV export.
+          - PROTECTION: Verified profiles require authorized reopening and separate re-verification. The KYC register and export remain non-financial even for Finance-authorized users.
+          - IMPROVED: Compact desktop and mobile layouts, filter drawers, full-page editors and consistent cache versions. Includes the previously merged Executive Intelligence, inventory and production improvements since the prior stable version.
+          - Tally master reconciliation awaits the separately managed office feed. Region and Godown remain read-only. Supporting server contracts are already deployed; this installer performs no database migration or permission grant.
 
           UNSIGNED WINDOWS INSTALLER: no code-signing certificate; SmartScreen or antivirus may warn. Verify the SHA-256 in SHA256SUMS.txt. Existing stable installs may upgrade through the app updater after publication verification.
           NOTES
