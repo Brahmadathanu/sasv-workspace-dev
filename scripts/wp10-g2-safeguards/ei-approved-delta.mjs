@@ -291,8 +291,15 @@ const EI_KYC_SERVER_FINAL_BLOBS = Object.freeze({
   "supabase/tests/mis_g7/debtor_kyc/server_final.sql": "6d2faaf603b3fe00b0c9f18daf27a660c958bcc3",
   "supabase/tests/mis_g7/debtor_kyc/server_final_catalogue.sql": "c97e39990ed584122ba188ab12b3581a8e9a3d41",
 });
+// Owner-approved additive management overview: exact deployed migration and rollback-only acceptance suite.
+export const EI_KYC_OVERVIEW_SERVER_BRANCH = "feat/debtor-kyc-overview-server";
+export const EI_KYC_OVERVIEW_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261214175407_debtor_kyc_management_overview.sql": "0de58ff104058e981daca367da6f19e827bbeac8",
+  "supabase/tests/mis_g7/debtor_kyc/overview_acceptance.sql": "80861ba41a0156da3159c5feb6edd8e1722e4d30"
+});
 export function eiServerApproved(path,branch,committedBlob,workingBlob) {
  const pins = branch === EI_ALERTS_CLOSURE_BRANCH ? EI_ALERTS_CLOSURE_SERVER_BLOBS : branch === EI_ALERTS_RECOVERY_BRANCH ? EI_ALERTS_RECOVERY_SERVER_BLOBS : branch === EI_PRODUCTION_SCOPE_BRANCH ? EI_PRODUCTION_SCOPE_BLOBS : branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
+   : branch === EI_KYC_OVERVIEW_SERVER_BRANCH ? EI_KYC_OVERVIEW_SERVER_BLOBS
    : branch === EI_KYC_SERVER_FINAL_BRANCH ? EI_KYC_SERVER_FINAL_BLOBS
    : branch === EI_DEBTOR_KYC_BRANCH ? EI_DEBTOR_KYC_SERVER_BLOBS
    : branch === EI_STATE_SORTING_BRANCH ? EI_STATE_SORTING_SERVER_BLOBS
