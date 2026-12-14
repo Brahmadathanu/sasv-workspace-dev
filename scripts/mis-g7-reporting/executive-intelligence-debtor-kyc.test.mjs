@@ -374,3 +374,15 @@ for (const engine of ["chromium", "webkit"]) {
     assert.match(csv, /Region Fixture offset region/);
   });
 }
+
+test("every Debtor KYC module and stylesheet reference carries the one current cache-busting version (no stale import survives a release)", () => {
+  const html = fs.readFileSync(new URL("../../public/shared/debtor-kyc.html", import.meta.url), "utf8");
+  const current = /debtor-kyc\.js\?v=([0-9]{8}-kyc[0-9]+)/.exec(html)?.[1];
+  assert.ok(current, "the standalone page names its version");
+  const files = ["debtor-kyc.js", "debtor-kyc-workbench.js", "debtor-kyc-masters.js", "debtor-kyc-commercial.js", "debtor-kyc-identity.js", "debtor-kyc-audit.js", "debtor-kyc-ui.js", "debtor-kyc-model.js", "debtor-kyc-access.js"];
+  for (const file of files) {
+    const versions = [...readSource(file).matchAll(/(?:debtor-kyc[a-z-]*\.js)\?v=([0-9]{8}-kyc[0-9]+)/g)].map((m) => m[1]);
+    assert.deepEqual([...new Set(versions)].filter((v) => v !== current), [], `${file} imports only ${current}`);
+  }
+  assert.equal(/sasv-debtor-kyc-workbench\.css\?v=([0-9]{8}-kyc[0-9]+)/.exec(html)?.[1], current, "the stylesheet carries the same version");
+});

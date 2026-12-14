@@ -195,7 +195,7 @@ export const EI_KYC_WORKBENCH_CLIENT_BLOBS = Object.freeze({
   "public/shared/js/debtor-kyc-model.js": "32faa362ae2c51e4ee40df72438e4a1fecf44cb5",
   "public/shared/js/debtor-kyc-ui.js": "3f6b942567fcb0ed96dc884b1c55e46d5b5e27e1",
   "public/shared/js/debtor-kyc-workbench.js": "0f37dd574dcd5fb4f6ea7bcd6a5b4ca9efef430d",
-  "public/shared/js/debtor-kyc.js": "b51dc62287f058b123803f113306d685004a25cc",
+  "public/shared/js/debtor-kyc.js": "73d36ce83a595e5a073d6aee6afa2e9ea3d2a632",
   "public/shared/js/ei-capabilities.js": "32600909563bac51f3620910a797bdc6c7f476bc",
   "public/shared/js/ei-debtor-contract.js": "b1f392d2212e0ee34ad15d08c06e9601a3acda64",
   "public/shared/js/ei-debtor-workspace.js": "d451450a4fa1bbe59f67f427edd389b6a7d47a12",

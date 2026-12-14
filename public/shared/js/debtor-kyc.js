@@ -3,8 +3,8 @@
 // any server refusal, so a granted or revoked right is reflected without a reload.
 import { supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
-import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261212-kyc3";
-import { kycAccessFromResponse, rightsSignature, noRights, hasAnyRight } from "./debtor-kyc-access.js?v=20261212-kyc3";
+import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261214-kyc5";
+import { kycAccessFromResponse, rightsSignature, noRights, hasAnyRight } from "./debtor-kyc-access.js?v=20261214-kyc5";
 
 const root = document.getElementById("kycRoot");
 const message = (title, text) => {
