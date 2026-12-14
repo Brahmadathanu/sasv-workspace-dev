@@ -249,3 +249,17 @@ test("EI R8 final client permits only the exact accepted client blobs on its own
   assert.equal(eiClientApproved("public/sw.js", EI_R8_FINAL_CLIENT_BRANCH, "x", "x"), false);
   assert.equal(eiClientApproved("public/shared/js/module-registry.js", EI_R8_FINAL_CLIENT_BRANCH, "x", "x"), false);
 });
+
+
+test("KYC overview server permits only exact approved blobs on its own branch", async () => {
+  const { EI_KYC_OVERVIEW_SERVER_BRANCH: branch, EI_KYC_OVERVIEW_SERVER_BLOBS: pins } = await import("./ei-approved-delta.mjs");
+  assert.equal(Object.keys(pins).length, 2);
+  for (const [file, blob] of Object.entries(pins)) {
+    assert.equal(eiServerApproved(file, branch, blob, blob), true);
+    assert.equal(eiServerApproved(file, branch, blob, "dirty"), false);
+    assert.equal(eiServerApproved(file, branch, "drift", "drift"), false);
+    assert.equal(eiServerApproved(file, "main", blob, blob), false);
+    assert.equal(eiServerApproved(file + ".copy", branch, blob, blob), false);
+  }
+  assert.equal(eiServerApproved("public/sw.js", branch, "x", "x"), false);
+});
