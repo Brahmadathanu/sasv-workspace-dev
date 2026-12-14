@@ -20,6 +20,10 @@ PR #609, `feat/debtor-kyc-workbench`. Client only: no server, permission, contra
 - Hosted CI on `cf31c860`: EI reporting and C1 regression — success; WP10 G2 offline verification (including the PostgreSQL-dependent safeguards) — success; PEC Integrated Browser Acceptance — success; Netlify redirect and header rules — success; Netlify deploy preview — success.
 - Acceptance URL: https://deploy-preview-609--sasv-utilities-hub.netlify.app/shared/debtor-kyc.html (EI shortcut: `/shared/executive-mis-dashboard.html#sales`, Debtor KYC entry). The preview serves the `?v=20261214-kyc6` modules and `kyc=20261214b` EI script.
 
+## Post-delivery defect: stale entry module (found by the owner on the preview)
+`debtor-kyc.js` still imported the workbench and access modules at `?v=20261212-kyc3`, and, once corrected, kept its own URL while its content changed, so the service worker / HTTP cache served the old entry and the old workbench ran under the new stylesheet (one-letter-per-line register). Fixed in `6178e390` (imports) and `597cf2e5` (whole release advanced to `?v=20261214-kyc6` / `kyc=20261214b`, exact blobs re-pinned). A test now asserts every Debtor KYC module and the stylesheet carry the one version named by `debtor-kyc.html`. Lesson: any content change to any referenced file needs a new version string on every URL, including the entry module.
+- Final verified commit: `597cf2e5` - EI reporting and C1, WP10 offline (PostgreSQL safeguards), PEC browser acceptance, Netlify rules and deploy preview all green. The preview loads only `20261214-kyc6` modules.
+
 ## Local verification (fixture, no production data)
 - Workbench + EI shortcut browser suites: 50/50.
 - Full `scripts/mis-g7-reporting` run: two EI stock/sales tests and one KYC filtration test timed out once under full-suite load and passed when run alone; hosted CI ran the same suites green.
