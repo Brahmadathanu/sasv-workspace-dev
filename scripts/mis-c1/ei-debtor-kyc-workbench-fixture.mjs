@@ -38,7 +38,8 @@ export function kycWorkbenchFixture() {
     states: [{ id: 1, region_id: 1, state_name: "Kerala", is_active: true }, { id: 2, region_id: 2, state_name: "Tamil Nadu", is_active: true }, { id: 3, region_id: 2, state_name: "Karnataka", is_active: true }],
     districts: [], coverage: [], areas: [], types: [
       { id: 1, code: "DEALER", name: "Dealer", is_active: true }, { id: 2, code: "RETAIL", name: "Retail pharmacy", is_active: true },
-      { id: 3, code: "HOSP", name: "Hospital", is_active: true }, { id: 4, code: "INST", name: "Institution", is_active: true }],
+      { id: 3, code: "HOSP", name: "Hospital", is_active: true }, { id: 4, code: "INST", name: "Institution", is_active: true },
+      { id: 5, code: "AGENCY", name: "Agency", is_active: true }, { id: 6, code: "STAR_AGENCY", name: "Star Agency", is_active: true }, { id: 7, code: "STALL", name: "Stall", is_active: false }],
   };
   const D = [["Thiruvananthapuram", 1, 1], ["Kollam", 1, 1], ["Pathanamthitta", 1, 1], ["Alappuzha", 1, 1], ["Kottayam", 1, 1], ["Idukki", 1, 1], ["Ernakulam", 1, 1],
     ["Thrissur", 1, 3], ["Palakkad", 1, 3], ["Malappuram", 1, 3], ["Kozhikode", 1, 3], ["Wayanad", 1, 3], ["Kannur", 1, 3], ["Kasaragod", 1, 3], ["Coimbatore", 2, 2], ["Chennai", 2, 2], ["Bengaluru Urban", 3, 2]];
@@ -84,6 +85,8 @@ export function kycWorkbenchFixture() {
       if (bucket === 5) { rec.lifecycle = "INACTIVE"; rec.verification = "UNVERIFIED"; rec.classification = full(di, type, id); }
       if (bucket === 6) { rec.lifecycle = "ACTIVE"; rec.verification = "VERIFIED"; rec.classification = { ...full(di, type, id), area_id: lookups.areas.find((a) => a.district_id !== di).id }; }
       if (bucket === 7) { rec.verification = "REVIEW"; rec.amend = true; }
+      if (bucket >= 8 && id % 13 === 0) rec.classification.type_id = 5;
+      if (bucket >= 8 && id % 17 === 0) rec.classification.type_id = 6;
     }
     DEBTORS.push(rec);
   }
@@ -147,6 +150,60 @@ export function kycWorkbenchFixture() {
     return ok({ total_rows: scoped.length, rows: ordered.slice(off, off + lim), summary,
       filtered_summary: { total: scoped.length, classification_valid: c((e) => e.classification_valid), classification_incomplete: c((e) => !e.classification_valid), draft: c((e) => e.lifecycle_status === "DRAFT"), no_profile: c((e) => e.lifecycle_status === "NO_PROFILE") },
       permissions: { finance: kyc ? false : !!g.balance, edit: !!g.edit, lifecycle: !!(g.edit && g.lifecycle) } });
+  };
+  // ---- ei_debtor_kyc_overview (contract_version 1): aggregates the same fixture debtors with the deployed definitions. `window.__kovMode` selects
+  // a failure or empty variant: error | missing (42883) | denied (42501) | empty | version | slow:<ms>. Count of calls is kept in mis.overviewCalls.
+  mis.overviewCalls = 0;
+  mis.handlers.ei_debtor_kyc_overview = () => {
+    mis.overviewCalls++;
+    const mode = String(window.__kovMode || "");
+    if (!grant().view) return fail("42501", "permission denied");
+    if (mode === "error") return fail("XX000", "overview failed");
+    if (mode === "missing") return fail("42883", "function does not exist");
+    if (mode === "denied") return fail("42501", "permission denied");
+    if (mode === "version") return ok({ contract_version: 2, as_of: new Date().toISOString(), summary: {}, groups: {}, mandatory: [], optional: [] });
+    const rows = mode === "empty" ? [] : DEBTORS.map((r) => ({ r, v: view(r) }));
+    const typeCode = (id) => lookups.types.find((t) => t.id === id)?.code;
+    const cnt = (list, f) => list.filter(f).length;
+    const act = ({ v }) => v.lifecycle_status === "ACTIVE";
+    const pend = ({ v }) => v.lifecycle_status !== "INACTIVE" && (v.kyc_status !== "ACTIVE" || v.verification_status !== "VERIFIED");
+    const av = ({ v }) => v.lifecycle_status === "ACTIVE" && v.classification_valid && v.verification_status === "VERIFIED";
+    const profiles = rows.filter(({ r }) => r.profile);
+    const summary = {
+      registered: rows.length, active: cnt(rows, act), draft: cnt(rows, ({ v }) => v.lifecycle_status === "DRAFT"), inactive: cnt(rows, ({ v }) => v.lifecycle_status === "INACTIVE"), no_profile: cnt(rows, ({ v }) => v.lifecycle_status === "NO_PROFILE"),
+      profiles: profiles.length, verified: cnt(profiles, ({ v }) => v.verification_status === "VERIFIED"), unverified: cnt(profiles, ({ v }) => v.verification_status === "UNVERIFIED"), review: cnt(profiles, ({ v }) => v.verification_status === "REVIEW"),
+      active_verified: cnt(rows, av), pending: cnt(rows, pend), classification_valid: cnt(rows, ({ v }) => v.classification_valid), classification_incomplete: cnt(rows, ({ v }) => !v.classification_valid),
+      all_fields_populated: cnt(rows, ({ v }) => v.missing_mandatory.length === 0), mandatory_missing: cnt(rows, ({ v }) => v.missing_mandatory.length > 0), invalid_populated: cnt(rows, ({ v }) => v.missing_mandatory.length === 0 && !v.classification_valid),
+      invalid_active: cnt(rows, ({ v }) => v.lifecycle_status === "ACTIVE" && !v.classification_valid), active_not_verified: cnt(rows, ({ v }) => v.lifecycle_status === "ACTIVE" && v.verification_status !== "VERIFIED"),
+      open_amendments: cnt(rows, ({ r }) => !!r.profile && !!r.amend && r.verification !== "VERIFIED"), unassigned_type: cnt(rows, ({ r }) => r.classification.type_id == null),
+      unassigned_geography: cnt(rows, ({ r }) => ["region_id", "godown_id", "state_id", "district_id", "area_id"].some((k) => r.classification[k] == null)),
+      active_agencies: cnt(rows, (x) => act(x) && typeCode(x.r.classification.type_id) === "AGENCY"), active_star_agencies: cnt(rows, (x) => act(x) && typeCode(x.r.classification.type_id) === "STAR_AGENCY"),
+    };
+    summary.active_agency_network = summary.active_agencies + summary.active_star_agencies;
+    const group = (key, list, idOf, nameOf, codeOf, parentOf, activeOf) => {
+      const make = (id, name, code, parent, masterActive, members) => ({ id, name, code, parent_id: parent, master_active: masterActive, registered: members.length, active: cnt(members, act), active_verified: cnt(members, av), pending: cnt(members, pend),
+        active_agencies: cnt(members, (x) => act(x) && typeCode(x.r.classification.type_id) === "AGENCY"), active_star_agencies: cnt(members, (x) => act(x) && typeCode(x.r.classification.type_id) === "STAR_AGENCY"),
+        active_agency_network: cnt(members, (x) => act(x) && ["AGENCY", "STAR_AGENCY"].includes(typeCode(x.r.classification.type_id))),
+        represented_districts: new Set(members.map((x) => x.r.classification.district_id).filter((v) => v != null)).size, represented_areas: new Set(members.map((x) => x.r.classification.area_id).filter((v) => v != null)).size });
+      const out = list.map((m) => make(m.id, nameOf(m), codeOf(m), parentOf(m), activeOf(m), rows.filter((x) => x.r.classification[key] === m.id)));
+      const nul = rows.filter((x) => x.r.classification[key] == null);
+      if (nul.length) out.push(make(null, "Unassigned", null, null, null, nul));
+      return out;
+    };
+    const L = lookups;
+    const groups = {
+      region: group("region_id", L.regions, (m) => m.id, (m) => m.name, (m) => m.code, () => null, () => true),
+      godown: group("godown_id", L.godowns, (m) => m.id, (m) => m.name, () => null, (m) => m.region_id, () => true),
+      state: group("state_id", L.states, (m) => m.id, (m) => m.state_name, () => null, (m) => m.region_id, (m) => m.is_active !== false),
+      district: group("district_id", L.districts, (m) => m.id, (m) => m.district_name, () => null, (m) => m.state_id, (m) => m.is_active !== false),
+      area: group("area_id", L.areas, (m) => m.id, (m) => m.area_name, () => null, (m) => m.district_id, (m) => m.is_active !== false),
+      debtor_type: group("type_id", L.types, (m) => m.id, (m) => m.name, (m) => m.code, () => null, (m) => m.is_active !== false),
+    };
+    const mand = MAND.map(([field, key]) => { const missing = cnt(rows, ({ r }) => r.classification[key] == null); return { field, denominator: rows.length, recorded: rows.length - missing, missing, register_missing: missing }; });
+    const opt = OPT.map(([field, key]) => { const have = cnt(profiles, ({ r }) => String(r.profile?.[key] ?? "").trim() !== ""); return { field, denominator: profiles.length, recorded: have, missing: profiles.length - have, register_missing: rows.length - have }; });
+    const payload = { contract_version: 1, as_of: new Date().toISOString(), summary, groups, mandatory: mand, optional: opt };
+    const slow = /^slow:(\d+)$/.exec(mode);
+    return slow ? new Promise((resolve) => setTimeout(() => resolve(ok(payload)), Number(slow[1]))) : ok(payload);
   };
   mis.handlers.ei_debtor_register_page = (a) => { mis.legacyRegisterCalls.push(a); return registerLogic(a, false); };
   mis.handlers.ei_debtor_kyc_register_page = (a) => { mis.kycRegisterCalls.push(a); return registerLogic(a, true); };

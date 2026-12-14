@@ -212,7 +212,12 @@ async function open(browser, base, caps, { width = 1440, height = 900, page: whe
   return { context, page, errors };
 }
 const rpcCalls = (page, name) => page.evaluate((n) => window.__mis.calls.filter((c) => c.kind === "rpc" && (!n || c.name === n)).map((c) => ({ name: c.name, args: c.args })), name);
-const ready = (page) => page.waitForSelector(".kyc-row", { timeout: 8000 });
+// The Overview is the landing section; the register tests move to Debtors first (the Overview itself is covered by debtor-kyc-overview.test.mjs).
+const ready = async (page) => {
+  await page.waitForSelector(".kyc-wb [data-section]:not([hidden])", { timeout: 8000 });
+  if (await page.locator('[data-section="overview"]:not([hidden])').count()) { const tab = page.locator('[data-section-tab="register"]'); if (await tab.isVisible()) await tab.click(); else await page.locator("[data-section-select]").selectOption("register"); }
+  return page.waitForSelector(".kyc-row", { timeout: 8000 });
+};
 // Quick views live in the filter drawer (EI list pattern): open it, pick the view, close it again.
 const quick = async (page, id) => {
   if (await page.locator('[data-act="drawer"]').getAttribute("aria-expanded") !== "true") await page.locator('[data-act="drawer"]').click();
@@ -241,7 +246,7 @@ test("standalone Marketing operator: view, classify, save draft, create profile;
     await ready(page);
     await shot(page, "01-register-desktop-1440");
     const names = new Set((await rpcCalls(page)).map((c) => c.name));
-    assert.deepEqual([...names].sort(), ["ei_capabilities", "ei_debtor_kyc_register_page", "ei_debtor_lookups"], "only the non-financial KYC contracts are requested");
+    assert.deepEqual([...names].sort(), ["ei_capabilities", "ei_debtor_kyc_overview", "ei_debtor_kyc_register_page", "ei_debtor_lookups"], "only the non-financial KYC contracts are requested");
     assert.equal(await page.locator(".kyc-bal").count(), 0, "no balance without the Finance-backed control");
     assert.equal(await quickCount(page, "draft"), "84");
     // Draft with an empty area and type: classify, save a draft, never activate.
@@ -647,12 +652,12 @@ test("Executive Intelligence shortcut opens the SAME workbench full viewport; EI
     const { page, errors } = await open(browser, base, "ei-full", { page: "/shared/executive-mis-dashboard.html" });
     await page.waitForSelector("#openDebtorKyc:not([hidden])", { timeout: 10000 });
     await page.locator("#openDebtorKyc").click();
-    await page.waitForSelector("dialog.kyc-dialog .kyc-row");
+    await page.waitForSelector("dialog.kyc-dialog .kyc-wb [data-section]:not([hidden])"); await page.locator('dialog.kyc-dialog [data-section-tab="register"]').click(); await page.waitForSelector("dialog.kyc-dialog .kyc-row");
     const box = await page.locator("dialog.kyc-dialog").boundingBox();
     assert.deepEqual([box.width, box.height], [1440, 900], "full viewport");
     assert.equal(await page.locator("dialog.kyc-dialog .kyc-wb").count(), 1);
     assert.equal(await page.locator('[data-act="tools"]').count(), 0, "there is no separate tools entry any more");
-    assert.equal(await page.locator("[data-section-tab]").count(), 1, "no masters/commercial rights in this fixture, so only the register section");
+    assert.deepEqual(await page.locator("[data-section-tab]").evaluateAll((e) => e.map((x) => x.dataset.sectionTab)), ["overview", "register"], "Overview before Debtors; no masters/commercial rights in this fixture");
     await shot(page, "07-ei-shortcut-full-viewport");
     await openDraft(page);
     assert.equal(await page.locator('[data-act="activate-next"], [data-act="save-next"]').count() >= 1, true);
@@ -678,19 +683,19 @@ const kind = async (page, label) => { if (await page.locator(".kyc-masters[data-
 test("sections follow the independent permissions; a Marketing account never fetches or shows specialist data", { skip: !playwright }, async () => {
   await withBrowser(async (browser, base) => {
     const m = await open(browser, base, "marketing"); await ready(m.page);
-    assert.deepEqual(await tabs(m.page), ["register"]);
-    assert.equal(await m.page.locator("[data-sections]").isHidden(), true, "one section needs no navigation");
+    assert.deepEqual(await tabs(m.page), ["overview", "register"]);
+    assert.equal(await m.page.locator("[data-sections]").isVisible(), true, "Overview and Debtors are two sections");
     await openRowByName(m.page, await m.page.locator(".kyc-row[data-id]").first().getAttribute("data-id"));
     assert.equal(await m.page.locator(".kyc-dtabs").count(), 0, "no identity or history tabs without those rights");
-    assert.deepEqual([...await callNames(m.page)].sort(), ["ei_capabilities", "ei_debtor_kyc_register_page", "ei_debtor_lookups", "ei_debtor_profile"]);
+    assert.deepEqual([...await callNames(m.page)].sort(), ["ei_capabilities", "ei_debtor_kyc_overview", "ei_debtor_kyc_register_page", "ei_debtor_lookups", "ei_debtor_profile"]);
     const spec = await open(browser, base, "specialist"); await ready(spec.page);
-    assert.deepEqual(await tabs(spec.page), ["register", "commercial"], "commercial terms alone: no masters, no history");
+    assert.deepEqual(await tabs(spec.page), ["overview", "register", "commercial"], "commercial terms alone: no masters, no history");
     assert.equal(await spec.page.locator("[data-sections]").isVisible(), true);
     assert.equal((await callNames(spec.page)).has("ei_debtor_master_set"), false);
     const view = await open(browser, base, "mastersview"); await ready(view.page);
-    assert.deepEqual(await tabs(view.page), ["register", "masters"]);
+    assert.deepEqual(await tabs(view.page), ["overview", "register", "masters"]);
     const admin = await open(browser, base, "admin"); await ready(admin.page);
-    assert.deepEqual(await tabs(admin.page), ["register", "masters", "commercial", "identity"]);
+    assert.deepEqual(await tabs(admin.page), ["overview", "register", "masters", "commercial", "identity"]);
     for (const { errors } of [m, spec, view, admin]) assert.deepEqual(errors, []);
   });
 });
@@ -1238,7 +1243,7 @@ test("Executive Intelligence shortcut uses the same non-financial register: no F
     const { page, errors } = await open(browser, base, "finance-kyc", { page: "/shared/executive-mis-dashboard.html" });
     await page.waitForSelector("#openDebtorKyc:not([hidden])", { timeout: 10000 });
     await page.locator("#openDebtorKyc").click();
-    await page.waitForSelector("dialog.kyc-dialog .kyc-row");
+    await page.waitForSelector("dialog.kyc-dialog .kyc-wb [data-section]:not([hidden])"); await page.locator('dialog.kyc-dialog [data-section-tab="register"]').click(); await page.waitForSelector("dialog.kyc-dialog .kyc-row");
     assert.equal(await page.evaluate(() => window.__mis.legacyRegisterCalls.length), 0, "the Finance register is never called by the KYC shortcut");
     assert.ok((await page.evaluate(() => window.__mis.kycRegisterCalls.length)) > 0);
     assert.equal(await page.locator('input[name="sort"][value^="balance"]').count(), 0);

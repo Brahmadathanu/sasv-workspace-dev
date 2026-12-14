@@ -14,7 +14,7 @@ import { swRegistrationClientApproved } from "./sw-registration-approved-delta.m
 import { pmBomDeltaApproved, normaliseApprovedSwDelta, WP11_PM_BOM_PATH } from "./wp11-approved-delta.mjs";
 
 import { EI_R8_FINAL_CLIENT_BRANCH, EI_R8_FINAL_CLIENT_BLOBS } from "./ei-approved-delta.mjs";
-import { eiRetirementDeletionApproved, EI_FINAL_RETIREMENT_BRANCH, EI_FINAL_RETIREMENT_DELETIONS, EI_FINAL_RETIREMENT_BLOBS, EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS } from "./ei-approved-delta.mjs";
+import { eiRetirementDeletionApproved, EI_FINAL_RETIREMENT_BRANCH, EI_FINAL_RETIREMENT_DELETIONS, EI_FINAL_RETIREMENT_BLOBS, EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS, EI_KYC_OVERVIEW_CLIENT_BRANCH, EI_KYC_OVERVIEW_CLIENT_BLOBS, eiKycOverviewPins, EI_KYC_WORKBENCH_BRANCH } from "./ei-approved-delta.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8").replace(/\r\n/g, "\n");
@@ -200,6 +200,26 @@ test("Debtor KYC placement refinement approves only its five exact client blobs 
     assert.equal(eiClientApproved(file, EI_DEBTOR_KYC_CLIENT_BRANCH, blob, blob), blob === EI_DEBTOR_KYC_CLIENT_BLOBS[file]);
   }
   assert.equal(eiClientApproved("public/sw.js", EI_KYC_PLACEMENT_BRANCH, "x", "x"), false);
+});
+
+test("Debtor KYC Overview client pins: exact client paths and content, this head branch only; nothing else is opened", () => {
+  assert.ok(Object.keys(EI_KYC_OVERVIEW_CLIENT_BLOBS).length >= 13);
+  for (const [file, blob] of Object.entries(EI_KYC_OVERVIEW_CLIENT_BLOBS)) {
+    assert.match(file, /^public\/shared\/(css\/sasv-debtor-kyc-overview\.css|debtor-kyc\.html|executive-mis-dashboard\.html|js\/(debtor-kyc[a-z-]*|executive-mis-dashboard)\.js)$/, `${file} is an Overview client file`);
+    assert.match(blob, /^[0-9a-f]{40}$/);
+    assert.equal(eiClientApproved(file, EI_KYC_OVERVIEW_CLIENT_BRANCH, blob, blob), true);
+    assert.equal(eiClientApproved(file, EI_KYC_OVERVIEW_CLIENT_BRANCH, blob, "dirty"), false, "uncommitted content is never approved");
+    assert.equal(eiClientApproved(file, EI_KYC_OVERVIEW_CLIENT_BRANCH, "0".repeat(40), "0".repeat(40)), false, "any other content is refused");
+    assert.equal(eiClientApproved(file + ".copy", EI_KYC_OVERVIEW_CLIENT_BRANCH, blob, blob), false, "any other path is refused");
+    for (const other of [EI_KYC_WORKBENCH_BRANCH, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_KYC_PLACEMENT_BRANCH, EI_BRANCH, "main", "other"]) assert.equal(eiClientApproved(file, other, blob, blob), false, `${other} cannot use the Overview pin`);
+  }
+  for (const forbidden of ["public/sw.js", "package.json", "main.js", "public/shared/js/module-registry.js", "public/shared/js/ei-capabilities.js", "supabase/migrations/20261214175407_debtor_kyc_management_overview.sql"]) {
+    assert.equal(Object.hasOwn(EI_KYC_OVERVIEW_CLIENT_BLOBS, forbidden), false, `${forbidden} is not pinned`);
+    assert.equal(eiClientApproved(forbidden, EI_KYC_OVERVIEW_CLIENT_BRANCH, "x", "x"), false);
+    assert.equal(eiServerApproved(forbidden, EI_KYC_OVERVIEW_CLIENT_BRANCH, "x", "x"), false, "the client branch authorises no server path");
+  }
+  assert.deepEqual(eiKycOverviewPins("main"), []);
+  assert.equal(eiKycOverviewPins(EI_KYC_OVERVIEW_CLIENT_BRANCH).length, Object.keys(EI_KYC_OVERVIEW_CLIENT_BLOBS).length);
 });
 
 test("Debtor KYC client approves only the committed page-local blobs on its implementation branch", () => {

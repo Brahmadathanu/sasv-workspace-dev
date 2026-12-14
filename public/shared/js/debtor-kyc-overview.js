@@ -1,0 +1,238 @@
+// Debtor KYC Overview section: one isolated, read-only component mounted by the shared workbench (standalone module AND Executive
+// Intelligence shortcut). Reads ONE aggregate RPC (ei_debtor_kyc_overview) through the workbench's authenticated read wrapper; never reads
+// the debtor register, never touches Finance, sales or stock data, stores nothing permanently. Counts open the Debtors register only through
+// the exact mappings in debtor-kyc-overview-model.js; anything the register cannot express exactly stays informational.
+import { esc, glyph } from "./debtor-kyc-ui.js?v=20261215-kyc7";
+import { debtorError } from "./ei-debtor-contract.js?kyc=4";
+import { FIELD_LABEL } from "./debtor-kyc-model.js?v=20261215-kyc7";
+import {
+  OVERVIEW_RPC, TERRITORY_LEVELS, dimension, fmtInt, fmtPct, pctOf, ratio, fmtAsOf, normalizeOverview, isEmpty, agencyTypes, groupRows, reconciles, lifecycleParts,
+  verificationParts, insights, headline, attention, drillState,
+} from "./debtor-kyc-overview-model.js?v=20261215-kyc7";
+
+const TERRITORY_ROWS = 8; // rows shown before "Show all"
+const LABEL = {
+  registered: "Registered", active: "Active", active_verified: "Active verified", pending: "Pending", draft: "Draft", inactive: "Inactive", no_profile: "No profile",
+  verified: "Verified", unverified: "Unverified", review: "Review", classification_valid: "Valid classification", classification_incomplete: "Incomplete classification",
+  invalid_active: "Active with invalid classification", unassigned_type: "Debtor type not assigned", unassigned_geography: "Geography not fully assigned",
+  active_agencies: "Active Agency", active_star_agencies: "Active Star Agency", mandatory_missing: "Mandatory field missing",
+};
+const TONE_VAR = { ok: "var(--kyc-ok)", warn: "var(--kyc-warn)", danger: "var(--kyc-danger)", neutral: "var(--kyc-muted)", info: "var(--kyc-accent)" };
+
+export function mountOverview(host, options) {
+  const { read, onDrill, onDenied } = options;
+  let disposed = false, seq = 0;
+  // status: idle | loading | ready | error | unavailable. `model` survives a failed refresh so the last good snapshot stays readable.
+  let status = "idle", model = null, message = "", refreshing = false, refreshError = "", stale = false, active = false;
+  let level = "region", territoryAll = false, territoryFilter = "", unusedOpen = {};
+  const off = [];
+  host.classList.add("kov");
+  const on = (target, type, fn) => { target.addEventListener(type, fn); off.push(() => target.removeEventListener(type, fn)); };
+
+  // ---------------------------------------------------------------- data ------------------------------------------------
+  async function load({ keep = false } = {}) {
+    const mine = ++seq;
+    stale = false;
+    if (model && keep) { refreshing = true; refreshError = ""; } else { status = "loading"; message = ""; model = null; }
+    render();
+    try {
+      const result = normalizeOverview(await read(OVERVIEW_RPC, {}));
+      if (disposed || mine !== seq) return;
+      if (!result.ok) throw Object.assign(new Error("The overview response was not in the expected format."), { overview: result.reason });
+      model = result.model; status = "ready"; refreshError = "";
+    } catch (error) {
+      if (disposed || mine !== seq) return;
+      const code = String(error?.code || error?.status || "");
+      const missing = code === "42883" || code === "PGRST202" || code === "404";
+      const text = missing ? "The Overview is not available on this server yet. The other Debtor KYC sections are not affected."
+        : error?.overview ? error.message : debtorError(error);
+      if (model) refreshError = text; else { status = missing ? "unavailable" : "error"; message = text; }
+      refreshing = false; render();
+      if (String(error?.code) === "42501" || Number(error?.status) === 403) await onDenied?.(error);
+      return;
+    }
+    refreshing = false; render();
+  }
+
+  // ---------------------------------------------------------------- pieces ----------------------------------------------
+  const drillAttr = (drill) => esc(JSON.stringify(drill));
+  // A count. Zero is plain text (nothing to open); a non-exact figure is passed without `drill` and stays informational.
+  const count = (value, drill, label) => value > 0 && drill
+    ? `<button type="button" class="kov-n kov-link" data-drill="${drillAttr(drill)}" title="Open ${esc(label)} in Debtors" aria-label="${fmtInt(value)} — open ${esc(label)} in Debtors">${fmtInt(value)}</button>`
+    : `<span class="kov-n ${value > 0 ? "" : "is-zero"}">${fmtInt(value)}</span>`;
+  const bar = (part, whole, label, tone = "ok") => {
+    const w = whole > 0 ? Math.min(100, (part / whole) * 100) : 0;
+    return `<span class="kov-bar" role="img" aria-label="${esc(label)}"><i style="width:${w.toFixed(1)}%;background:${TONE_VAR[tone]}"></i></span>`;
+  };
+  // Two-tone meter: the light bar is the share of the busiest row, the dark part inside it is the active-verified portion.
+  const nested = (registered, max, verified, label) => `<span class="kov-bar kov-bar2" role="img" aria-label="${esc(label)}"><i style="width:${(max > 0 ? Math.min(100, (registered / max) * 100) : 0).toFixed(1)}%"><b style="width:${(registered > 0 ? Math.min(100, (verified / registered) * 100) : 0).toFixed(1)}%"></b></i></span>`;
+  const card = (id, title, sub, body, { cls = "", extra = "" } = {}) => `<section class="kov-card ${cls}" aria-labelledby="kov-${id}" data-card="${id}">
+    <header class="kov-head"><h2 id="kov-${id}">${esc(title)}</h2>${sub ? `<span class="kov-sub">${sub}</span>` : ""}${extra}</header><div class="kov-body">${body}</div></section>`;
+  const note = (text) => `<p class="kov-note">${text}</p>`;
+
+  function summaryCard() {
+    const tiles = headline(model).map((t) => `<li class="kov-tile ${t.tone ? "kov-t-" + t.tone : ""}"><span class="kov-tile-l">${esc(t.label)}</span>
+        <span class="kov-tile-v">${count(t.value, { metric: t.id }, LABEL[t.id] || t.label)}</span>
+        <span class="kov-tile-s">${t.pct == null ? esc(t.of) : `<b>${fmtPct(t.pct)}</b> ${esc(t.of)}`}</span></li>`).join("");
+    const lines = insights(model).map((i) => `<li class="kov-t-${i.tone}"><i aria-hidden="true"></i><span>${esc(i.text)}</span></li>`).join("");
+    const body = isEmpty(model) ? `<div class="kov-empty" role="status">No debtors are registered yet. Figures appear here once debtor identities exist.</div><ul class="kov-tiles">${tiles}</ul>`
+      : `<ul class="kov-tiles">${tiles}</ul><ul class="kov-insights" aria-label="Key points">${lines}</ul>`;
+    return card("summary", "Executive summary", `<span class="kov-asof" title="Retrieved at this time as one consistent snapshot. Not a historical reporting date.">Retrieved ${esc(fmtAsOf(model.asOf))}</span>`, body, { cls: "kov-span-12" });
+  }
+
+  function typeCard() {
+    const rows = groupRows(model, "debtor_type");
+    const { agency, star } = agencyTypes(model);
+    const s = model.summary;
+    const chip = (label, value, drill, hint) => `<li class="kov-chip"><span class="kov-chip-l">${esc(label)}</span>${count(value, drill, label)}${hint ? `<small>${esc(hint)}</small>` : ""}</li>`;
+    const strip = `<ul class="kov-chips" aria-label="Agency network, active debtors">
+      ${chip("Agency", s.active_agencies, agency ? { metric: "active", dimension: "debtor_type", id: agency.id } : null, "active")}
+      ${chip("Star Agency", s.active_star_agencies, star ? { metric: "active", dimension: "debtor_type", id: star.id } : null, "active")}
+      <li class="kov-chip is-total"><span class="kov-chip-l">Agency network</span><span class="kov-n">${fmtInt(s.active_agency_network)}</span><small>Agency + Star Agency, active</small></li></ul>`;
+    const line = (g) => `<tr class="${g.unassigned ? "is-unassigned" : ""}"><th scope="row"><span class="kov-name">${esc(g.name)}</span>${tag(g)}</th>
+      <td class="kov-w">${nested(g.registered, rows.maxRegistered, g.activeVerified, `${fmtInt(g.activeVerified)} of ${fmtInt(g.registered)} active and verified`)}</td>
+      <td>${count(g.registered, { metric: "registered", dimension: "debtor_type", id: g.id }, `${g.name} (registered)`)}</td>
+      <td>${count(g.active, { metric: "active", dimension: "debtor_type", id: g.id }, `${g.name} (active)`)}</td>
+      <td>${count(g.activeVerified, { metric: "active_verified", dimension: "debtor_type", id: g.id }, `${g.name} (active verified)`)}</td>
+      <td>${count(g.pending, { metric: "pending", dimension: "debtor_type", id: g.id }, `${g.name} (pending)`)}</td></tr>`;
+    const table = rows.used.length ? `<div class="kov-tw"><table class="kov-table"><thead><tr><th scope="col">Debtor type</th><th scope="col" class="kov-w"><span class="kov-vh">Share</span></th><th scope="col">Registered</th><th scope="col">Active</th><th scope="col" title="Active, verified and validly classified">Active verified</th><th scope="col">Pending</th></tr></thead>
+      <tbody>${rows.used.map(line).join("")}</tbody><tfoot><tr><th scope="row">Total</th><td></td><td>${fmtInt(rows.sums.registered)}</td><td>${fmtInt(rows.sums.active)}</td><td>${fmtInt(s.active_verified)}</td><td>${fmtInt(rows.sums.pending)}</td></tr></tfoot></table></div>` : `<div class="kov-empty">No debtor types hold debtors yet.</div>`;
+    return card("types", "Customer network by debtor type", `${fmtInt(s.registered)} registered`, strip + table + unusedList("debtor_type", rows) + note("Bar length = registered (relative to the largest type); the dark part is active verified. Counts open the matching Debtors list."), { cls: "kov-span-7" });
+  }
+  const tag = (g) => g.unassigned ? "" : g.unresolved ? '<em class="kov-tag is-warn" title="The assigned master could not be resolved">Unresolved master</em>' : g.masterActive === false ? '<em class="kov-tag" title="This master is inactive but still holds debtors">inactive master</em>' : "";
+  function unusedList(key, rows) {
+    if (!rows.unused.length) return "";
+    return `<details class="kov-more" data-unused="${key}" ${unusedOpen[key] ? "open" : ""}><summary>${fmtInt(rows.unused.length)} configured with no debtors</summary>
+      <ul class="kov-unused">${rows.unused.map((g) => `<li>${esc(g.name)}${g.masterActive === false ? ' <em class="kov-tag">inactive master</em>' : ""}</li>`).join("")}</ul></details>`;
+  }
+
+  function lifecycleCard() {
+    const s = model.summary;
+    const segs = (parts, whole) => `<div class="kov-seg" role="img" aria-label="${parts.map(([, l, v]) => `${l} ${fmtInt(v)}`).join(", ")}">${parts.filter(([, , v]) => v > 0).map(([id, l, v, tone]) => `<i style="flex:${v} 1 0;background:${TONE_VAR[tone]}" title="${esc(l)}: ${fmtInt(v)} (${pctOf(v, whole)})"></i>`).join("")}</div>
+      <ul class="kov-legend">${parts.map(([id, l, v, tone]) => `<li><i style="background:${TONE_VAR[tone]}" aria-hidden="true"></i><span>${esc(l)}</span>${count(v, { metric: id }, LABEL[id] || l)}<small>${pctOf(v, whole)}</small></li>`).join("")}</ul>`;
+    const verified = `<p class="kov-metric-line"><b>${fmtInt(s.verified)}</b> verified · <b>${pctOf(s.verified, s.profiles)}</b> of ${fmtInt(s.profiles)} profiles · <b>${pctOf(s.verified, s.registered)}</b> of ${fmtInt(s.registered)} registered</p>`;
+    return card("lifecycle", "Lifecycle and verification", "of registered", `<h3 class="kov-h3">Lifecycle</h3>${segs(lifecycleParts(model), s.registered)}
+      <h3 class="kov-h3">Verification</h3>${segs(verificationParts(model), s.registered)}${verified}${note("Lifecycle is the KYC status, not purchasing activity. Review is a verification status; it does not count open amendments.")}`, { cls: "kov-span-5" });
+  }
+
+  function territoryCard() {
+    const d = dimension(level);
+    const rows = groupRows(model, level, { name: territoryFilter });
+    const shown = territoryAll ? rows.used : rows.used.slice(0, TERRITORY_ROWS);
+    const cols = level === "area" ? [] : level === "district" ? ["areas"] : ["districts", "areas"];
+    const line = (g) => `<tr class="${g.unassigned ? "is-unassigned" : ""}"><th scope="row"><span class="kov-name">${esc(g.name)}</span>${tag(g)}${g.parentName ? `<small class="kov-parent">${esc(g.parentName)}</small>` : ""}</th>
+      <td class="kov-w">${bar(g.registered, rows.maxRegistered, `${fmtInt(g.registered)} registered`, "info")}</td>
+      <td>${count(g.registered, { metric: "registered", dimension: level, id: g.id }, `${g.name} (registered)`)}</td>
+      <td>${count(g.active, { metric: "active", dimension: level, id: g.id }, `${g.name} (active)`)}</td>
+      <td>${count(g.pending, { metric: "pending", dimension: level, id: g.id }, `${g.name} (pending)`)}</td>
+      ${cols.includes("districts") ? `<td class="kov-info">${fmtInt(g.districts)}</td>` : ""}${cols.includes("areas") ? `<td class="kov-info">${fmtInt(g.areas)}</td>` : ""}</tr>`;
+    const tabs = `<div class="kov-seg-tabs" role="radiogroup" aria-label="Territorial level">${TERRITORY_LEVELS.map((l) => `<button type="button" role="radio" aria-checked="${l === level}" class="kov-seg-tab ${l === level ? "is-on" : ""}" data-level="${l}">${esc(dimension(l).label)}</button>`).join("")}</div>`;
+    const search = rows.total > TERRITORY_ROWS ? `<label class="kov-find"><span class="kov-vh">Find a ${esc(d.label.toLowerCase())}</span><input type="search" data-find placeholder="Find ${esc(d.label.toLowerCase())}" value="${esc(territoryFilter)}" autocomplete="off"></label>` : "";
+    const hidden = rows.used.length - shown.length;
+    const table = rows.used.length ? `<div class="kov-tw"><table class="kov-table"><thead><tr><th scope="col">${esc(d.label)}</th><th scope="col" class="kov-w"><span class="kov-vh">Share</span></th><th scope="col">Registered</th><th scope="col">Active</th><th scope="col">Pending</th>
+      ${cols.includes("districts") ? '<th scope="col" class="kov-info" title="Distinct districts assigned to debtors in the row. Not additive.">Districts</th>' : ""}${cols.includes("areas") ? '<th scope="col" class="kov-info" title="Distinct areas assigned to debtors in the row. Not additive.">Areas</th>' : ""}</tr></thead>
+      <tbody>${shown.map(line).join("")}</tbody>${territoryFilter ? "" : `<tfoot><tr><th scope="row">Total</th><td></td><td>${fmtInt(rows.sums.registered)}</td><td>${fmtInt(rows.sums.active)}</td><td>${fmtInt(rows.sums.pending)}</td>${cols.map(() => "<td></td>").join("")}</tr></tfoot>`}</table></div>`
+      : `<div class="kov-empty">${territoryFilter ? "Nothing matches your search." : `No ${esc(d.label.toLowerCase())} holds debtors yet.`}</div>`;
+    const expand = hidden > 0 || territoryAll && rows.used.length > TERRITORY_ROWS ? `<button type="button" class="kov-btn" data-expand>${territoryAll ? "Show top " + TERRITORY_ROWS : `Show all ${fmtInt(rows.used.length)}`}</button>` : "";
+    const check = reconciles(model, level) ? "" : note("Group totals differ from the overall summary; read each row on its own.");
+    return card("territory", "Territorial network", `${fmtInt(rows.total)} configured`, `<div class="kov-tools">${tabs}${search}</div>${table}${expand}${unusedList(level, rows)}${check}${note("Each level is an independent partition of all registered debtors. Districts and Areas count distinct assignments and are not additive. Parent names are catalogue labels only.")}`, { cls: "kov-span-7" });
+  }
+
+  function godownCard() {
+    const rows = groupRows(model, "godown");
+    const line = (g) => `<tr class="${g.unassigned ? "is-unassigned" : ""}"><th scope="row"><span class="kov-name">${esc(g.name)}</span>${tag(g)}${g.parentName ? `<small class="kov-parent">${esc(g.parentName)}</small>` : ""}</th>
+      <td class="kov-w">${bar(g.registered, rows.maxRegistered, `${fmtInt(g.registered)} registered`, "info")}</td>
+      <td>${count(g.registered, { metric: "registered", dimension: "godown", id: g.id }, `${g.name} (registered)`)}</td>
+      <td>${count(g.active, { metric: "active", dimension: "godown", id: g.id }, `${g.name} (active)`)}</td>
+      <td>${count(g.pending, { metric: "pending", dimension: "godown", id: g.id }, `${g.name} (pending)`)}</td></tr>`;
+    const table = rows.used.length ? `<div class="kov-tw"><table class="kov-table"><thead><tr><th scope="col">Godown</th><th scope="col" class="kov-w"><span class="kov-vh">Share</span></th><th scope="col">Registered</th><th scope="col">Active</th><th scope="col">Pending</th></tr></thead>
+      <tbody>${rows.used.map(line).join("")}</tbody><tfoot><tr><th scope="row">Total</th><td></td><td>${fmtInt(rows.sums.registered)}</td><td>${fmtInt(rows.sums.active)}</td><td>${fmtInt(rows.sums.pending)}</td></tr></tfoot></table></div>` : `<div class="kov-empty">No godown holds debtors yet.</div>`;
+    return card("godown", "Godown-wise customer network", `${fmtInt(rows.total)} configured`, table + unusedList("godown", rows) + note("Pending means KYC pending, not commercial inactivity."), { cls: "kov-span-5" });
+  }
+
+  const coverRow = (c, label, { drill, optional }) => {
+    const p = ratio(c.recorded, c.denominator);
+    return `<tr><th scope="row">${esc(label)}</th><td class="kov-w">${bar(c.recorded, c.denominator, `${fmtInt(c.recorded)} of ${fmtInt(c.denominator)} recorded`, p === 100 ? "ok" : "info")}</td>
+      <td class="kov-pct">${fmtPct(p)}</td><td>${fmtInt(c.recorded)}</td>${optional ? `<td class="kov-info" title="Missing among existing profiles only">${fmtInt(c.missing)}</td>` : ""}<td>${count(optional ? c.registerMissing : c.missing, drill, `${label} not filled${optional ? " (all identities)" : ""}`)}</td></tr>`;
+  };
+  function mandatoryCard() {
+    const s = model.summary;
+    const rows = model.mandatory.map((c) => coverRow(c, FIELD_LABEL[c.field] || c.field, { drill: { field: c.field } })).join("");
+    const den = model.mandatory[0]?.denominator ?? s.registered;
+    const stat = (label, value, drill, hint) => `<li><span>${esc(label)}</span>${count(value, drill, label)}<small>${hint}</small></li>`;
+    return card("mandatory", "Mandatory classification", `of ${fmtInt(den)} registered`, `<div class="kov-tw"><table class="kov-table"><thead><tr><th scope="col">Field</th><th scope="col" class="kov-w"><span class="kov-vh">Recorded</span></th><th scope="col">Recorded %</th><th scope="col">Recorded</th><th scope="col">Missing</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <ul class="kov-stats" aria-label="Classification validity">
+        ${stat("Valid classification", s.classification_valid, { metric: "classification_valid" }, pctOf(s.classification_valid, s.registered) + " of registered")}
+        ${stat("Not valid", s.classification_incomplete, { metric: "classification_incomplete" }, pctOf(s.classification_incomplete, s.registered) + " of registered")}
+        ${stat("All six populated", s.all_fields_populated, null, "informational")}
+        ${stat("Any of six missing", s.mandatory_missing, { metric: "mandatory_missing" }, pctOf(s.mandatory_missing, s.registered) + " of registered")}
+        ${stat("Filled but invalid", s.invalid_populated, null, "informational")}</ul>
+      ${note("Valid means the whole classification hierarchy is valid, not only that fields are filled. Missing opens the exact register filter.")}`, { cls: "kov-span-6" });
+  }
+  function optionalCard() {
+    const rows = model.optional.map((c) => coverRow(c, FIELD_LABEL[c.field] || c.field, { drill: { field: c.field }, optional: true })).join("");
+    const den = model.optional[0]?.denominator ?? model.summary.profiles;
+    return card("optional", "Contact and business information", `of ${fmtInt(den)} existing profiles`, `<div class="kov-tw"><table class="kov-table"><thead><tr><th scope="col">Field</th><th scope="col" class="kov-w"><span class="kov-vh">Recorded</span></th><th scope="col">Recorded %</th><th scope="col">Recorded</th>
+      <th scope="col" class="kov-info" title="Missing among existing profiles only">In profiles</th><th scope="col" title="Missing across all identities, including those without a profile. Opens the matching register filter.">All identities</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${note("Optional fields never block activation and are not validity checks. Recorded % is of existing profiles. “All identities” also counts debtors without a profile, matching the register filter.")}`, { cls: "kov-span-6" });
+  }
+
+  function attentionCard() {
+    const { open, clear } = attention(model);
+    const row = (i) => `<li class="kov-t-${i.tone}"><i aria-hidden="true"></i><span class="kov-att-t"><b>${esc(i.label)}</b><small>${esc(i.hint)}</small></span>${i.metric ? count(i.count, { metric: i.metric }, LABEL[i.metric] || i.label) : `<span class="kov-n" title="Informational: the register has no exact filter for this figure">${fmtInt(i.count)}</span>`}</li>`;
+    const body = open.length ? `<ul class="kov-att">${open.map(row).join("")}</ul>` : `<div class="kov-empty" role="status">${glyph("check", 15)} No exceptions to act on.</div>`;
+    const ok = clear.length ? `<p class="kov-clear"><span>${glyph("check", 13)} Clear:</span> ${clear.map((i) => esc(i.label)).join(" · ")}</p>` : "";
+    return card("attention", "Management exceptions", `${fmtInt(open.length)} to review`, body + ok + note("Counts overlap, so they are not added together. Figures without a link have no exact register filter."), { cls: "kov-span-12" });
+  }
+
+  // ---------------------------------------------------------------- render ----------------------------------------------
+  function render() {
+    if (disposed) return;
+    const refresh = `<button type="button" class="kyc-btn kov-refresh" data-ov="refresh" ${status === "loading" || refreshing ? "disabled" : ""} title="Reload the overview">${glyph("refresh", 14)}<span>${refreshing ? "Refreshing…" : "Refresh"}</span></button>`;
+    let body;
+    if (status === "loading" || status === "idle") body = `<div class="kyc-state" role="status"><span class="kyc-spin"></span> Loading overview…</div>`;
+    else if (!model) body = `<div class="kyc-state is-error" role="alert">${esc(message)} <button type="button" class="kyc-btn" data-ov="refresh">Retry</button></div>`;
+    else {
+      body = `${refreshError ? `<div class="kyc-state is-error kov-banner" role="alert">${esc(refreshError)} Showing the snapshot retrieved ${esc(fmtAsOf(model.asOf))}. <button type="button" class="kyc-btn" data-ov="refresh">Retry</button></div>` : ""}
+        <div class="kov-grid" ${refreshing ? 'aria-busy="true"' : ""}>${summaryCard()}${isEmpty(model) ? "" : typeCard() + lifecycleCard() + territoryCard() + godownCard() + mandatoryCard() + optionalCard() + attentionCard()}</div>`;
+    }
+    // Keep the typed filter and scroll position across re-renders.
+    const focused = host.querySelector("[data-find]") === document.activeElement;
+    const top = host.querySelector(".kov-scroll")?.scrollTop || 0;
+    host.innerHTML = `<div class="kov-scroll"><div class="kov-bar-top"><div class="kov-title"><h2 class="kov-h1">Overview</h2><p>Management view of the debtor KYC network. Counts only; no financial data.</p></div>${model || status === "ready" ? refresh : ""}</div>${body}</div>`;
+    const scroller = host.querySelector(".kov-scroll"); if (scroller) scroller.scrollTop = top;
+    if (focused) { const input = host.querySelector("[data-find]"); input?.focus(); input?.setSelectionRange?.(input.value.length, input.value.length); }
+  }
+
+  // ---------------------------------------------------------------- events ----------------------------------------------
+  on(host, "click", (event) => {
+    const t = event.target;
+    const drill = t.closest("[data-drill]");
+    if (drill) { try { const state = drillState(JSON.parse(drill.dataset.drill)); if (state) onDrill?.(state, drill.getAttribute("title") || ""); } catch { /* malformed link: ignore */ } return; }
+    if (t.closest("[data-ov=refresh]")) { load({ keep: !!model }); return; }
+    const lvl = t.closest("[data-level]");
+    if (lvl) { level = lvl.dataset.level; territoryAll = false; territoryFilter = ""; render(); host.querySelector(`[data-level="${level}"]`)?.focus(); return; }
+    if (t.closest("[data-expand]")) { territoryAll = !territoryAll; render(); return; }
+  });
+  on(host, "input", (event) => { if (event.target.matches?.("[data-find]")) { territoryFilter = event.target.value; territoryAll = true; render(); } });
+  on(host, "toggle", (event) => { const key = event.target?.dataset?.unused; if (key) unusedOpen[key] = event.target.open; }, true);
+  on(host, "keydown", (event) => {
+    const radio = event.target.closest?.("[data-level]");
+    if (!radio || !["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    const i = TERRITORY_LEVELS.indexOf(level), step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+    level = TERRITORY_LEVELS[(i + step + TERRITORY_LEVELS.length) % TERRITORY_LEVELS.length]; territoryAll = false; territoryFilter = ""; render(); host.querySelector(`[data-level="${level}"]`)?.focus();
+  });
+
+  render();
+  return {
+    // Called whenever the section is shown: loads on first entry and again after a mutation made the snapshot stale.
+    show() { const entering = !active; active = true; if (status === "idle" || (entering && (stale || (!model && status !== "loading")))) load({ keep: !!model }); },
+    hide() { active = false; },
+    // A successful debtor or master change makes the snapshot stale; it reloads immediately when visible, else on next entry.
+    invalidate() { stale = true; if (active && status !== "idle") load({ keep: !!model }); },
+    refresh() { return load({ keep: !!model }); },
+    getState: () => ({ status, model, level, refreshing, stale }),
+    dispose() { disposed = true; seq++; off.forEach((fn) => fn()); host.replaceChildren(); host.classList.remove("kov"); },
+  };
+}
