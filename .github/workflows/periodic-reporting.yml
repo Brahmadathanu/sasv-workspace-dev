@@ -1,0 +1,52 @@
+name: Periodic reporting server acceptance
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20261215174138_ei_periodic_reporting_v1.sql'
+      - 'scripts/periodic-reporting/**'
+      - 'docs/executive-intelligence-r2/PERIODIC_REPORTING_*'
+      - '.github/workflows/periodic-reporting.yml'
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [16, 17]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exercise database and HTTP contracts on disposable fixtures
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          cd scripts/periodic-reporting
+          psql -X -v ON_ERROR_STOP=1 -f fixture.sql -f candidate_v1.sql -f context_acceptance.sql -f authenticated_acceptance.sql -f scale_acceptance.sql -f benchmark.sql -f api.sql
+          curl -fsSL --retry 2 https://github.com/PostgREST/postgrest/releases/download/v16.8/postgrest-v16.8-linux-static-x86-64.tar.xz -o api.tar.xz
+          echo "b71a3d14938c9539d04080d14ecfb21bf2ee010feb8f20261abd38eabcaf2fac  api.tar.xz" | sha256sum -c -
+          tar -xf api.tar.xz postgrest
+          PGRST_DB_URI="postgresql://fixture_api:fixture-only@localhost:${PGPORT}/postgres" python3 api.py ./postgrest
+          psql -X -v ON_ERROR_STOP=1 -f rollback.sql
+          test "$(psql -XAtc "select count(*) from periodic_private.snapshots")" = 3
+          test "$(psql -XAtc "select count(*) from pg_proc where pronamespace='public'::regnamespace and proname like 'ei_periodic_%'")" = 0
