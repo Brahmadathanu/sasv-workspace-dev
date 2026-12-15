@@ -19,12 +19,12 @@
 .kov-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .kov-panel[hidden], [data-net][hidden] { display: none; }
 /* detail tabs: quiet ERP underline tabs; one panel at a time keeps the first screen short */
-.kov-tabs { display: flex; gap: 2px; margin: 2px 0 0; border-bottom: 1px solid var(--sasv-border, var(--kyc-border)); overflow-x: auto; }
+.kov-tabs { display: flex; gap: 2px; margin: 2px 0 0; border-bottom: 1px solid var(--sasv-border, var(--kyc-border)); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.kov-tabs::-webkit-scrollbar { display: none; }
 .kov-tab { appearance: none; position: relative; display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; padding: 8px 14px; min-height: 36px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--kyc-muted); font: inherit; font-weight: var(--sasv-fw-semibold, 600); cursor: pointer; white-space: nowrap; transition: color .12s, background-color .12s; }
 .kov-tab:hover { color: var(--kyc-text); background: color-mix(in srgb, var(--kyc-accent) 7%, transparent); }
 .kov-tab[aria-selected="true"] { color: var(--kyc-accent); border-bottom-color: var(--kyc-accent); }
 .kov-tab:focus-visible { outline: 2px solid var(--kyc-accent); outline-offset: -2px; border-radius: 6px; }
-.kov-badge { min-width: 18px; padding: 0 6px; border-radius: 9px; background: color-mix(in srgb, var(--kyc-warn) 18%, transparent); color: var(--kyc-text); font-size: var(--sasv-text-xs, 0.75rem); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 .kov-netbar { display: flex; align-items: center; }
 .kov-work { display: flex; flex-direction: column; gap: 4px; }
 .kov-work .kov-h3 { margin: 0; }
@@ -59,15 +59,15 @@
 
 /* headline strip: one integrated indicator group with hairline dividers (EI indicator rows), not six boxed KPI cards */
 .kov-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin: 0; padding: 0; list-style: none; border: 1px solid var(--sasv-divider, var(--kyc-border)); border-radius: var(--sasv-radius-md, 8px); background: var(--kyc-bg); overflow: hidden; }
-.kov-tile { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 6px 10px 7px; border-right: 1px solid var(--sasv-divider, var(--kyc-border)); border-bottom: 1px solid var(--sasv-divider, var(--kyc-border)); }
+.kov-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 8px; row-gap: 0; min-width: 0; padding: 5px 10px 6px; border-right: 1px solid var(--sasv-divider, var(--kyc-border)); border-bottom: 1px solid var(--sasv-divider, var(--kyc-border)); }
 .kov-tile:nth-child(2n) { border-right: 0; }
 .kov-tile:nth-last-child(-n+2) { border-bottom: 0; }
-.kov-tile-l { color: var(--kyc-muted); font-size: var(--sasv-text-xs, 0.75rem); font-weight: 600; line-height: 1.25; }
+.kov-tile-l { grid-column: 1 / -1; color: var(--kyc-muted); font-size: var(--sasv-text-xs, 0.75rem); font-weight: 600; line-height: 1.25; }
 .kov-tile-v { font-size: var(--sasv-text-lg, 1rem); font-weight: var(--sasv-fw-bold, 700); line-height: 1.25; font-variant-numeric: tabular-nums; }
 .kov-tile-v .kov-n { font-size: inherit; font-weight: inherit; }
 .kov-tile-s { color: var(--kyc-muted); font-size: var(--sasv-text-xs, 0.75rem); line-height: 1.3; }
 .kov-tile-s b { color: var(--kyc-text); font-weight: 600; font-variant-numeric: tabular-nums; }
-.kov-tile-bar { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: color-mix(in srgb, var(--kyc-muted) 18%, transparent); overflow: hidden; }
+.kov-tile-bar { display: block; grid-column: 1 / -1; height: 3px; margin-top: 3px; border-radius: 2px; background: color-mix(in srgb, var(--kyc-muted) 18%, transparent); overflow: hidden; }
 .kov-tile-bar > i { display: block; height: 100%; border-radius: 2px; }
 .kov-jump { appearance: none; margin-left: auto; margin-right: -4px; display: inline-flex; align-items: center; gap: 2px; padding: 2px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--kyc-accent); font: inherit; font-size: var(--sasv-text-xs, 0.75rem); font-weight: 600; cursor: pointer; }
 .kov-jump:hover { background: color-mix(in srgb, var(--kyc-accent) 10%, transparent); }
@@ -147,9 +147,10 @@
 .kov-ex-btn { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto 10px; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 28px; margin: 0; padding: 2px 8px 2px 10px; border: 1px solid var(--sasv-border, var(--kyc-border)); border-left: 3px solid var(--ex); border-radius: var(--sasv-radius-md, 8px); background: var(--sasv-surface, var(--kyc-surface)); color: var(--kyc-text); font: inherit; font-size: var(--sasv-text-xs, 0.75rem); font-weight: 400; text-align: left; box-shadow: var(--sasv-shadow-xs, none); }
 .kov-ex-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kov-ex-n { font-weight: var(--sasv-fw-semibold, 600); color: var(--ex); white-space: nowrap; }
+.kov-ex:not(.is-static) .kov-ex-btn.kov-link { background: color-mix(in srgb, var(--ex) 8%, var(--sasv-surface, var(--kyc-surface))); }
 .kov-ex-btn.kov-link { display: grid; cursor: pointer; border-radius: var(--sasv-radius-md, 8px); transition: border-color .12s, background .12s, box-shadow .12s; }
-.kov-ex-btn.kov-link:hover { border-color: var(--kyc-accent); border-left-color: var(--ex); background: color-mix(in srgb, var(--kyc-accent) 11%, var(--sasv-surface, var(--kyc-surface))); box-shadow: var(--sasv-shadow-sm); }
-.kov-ex-btn.kov-link:active { background: color-mix(in srgb, var(--kyc-accent) 18%, var(--sasv-surface, var(--kyc-surface))); }
+.kov-ex:not(.is-static) .kov-ex-btn.kov-link:hover { border-color: var(--kyc-accent); border-left-color: var(--ex); background: color-mix(in srgb, var(--kyc-accent) 11%, var(--sasv-surface, var(--kyc-surface))); box-shadow: var(--sasv-shadow-sm); }
+.kov-ex:not(.is-static) .kov-ex-btn.kov-link:active { background: color-mix(in srgb, var(--kyc-accent) 18%, var(--sasv-surface, var(--kyc-surface))); }
 .kov-ex-btn.kov-link:focus-visible { outline: 2px solid var(--kyc-accent); outline-offset: -2px; }
 .kov-chev { font-style: normal; color: var(--kyc-muted); font-size: var(--sasv-text-md, 0.875rem); line-height: 1; transition: transform .12s, color .12s; }
 .kov-ex-btn.kov-link:hover .kov-chev { color: var(--kyc-accent); transform: translateX(2px); }
