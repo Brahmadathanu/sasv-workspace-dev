@@ -123,8 +123,12 @@ export const SKU_ROWS = [
   { id: 701, product_id: 115, pack_size: 500, uom: "g", is_active: true, is_sample: false },
   { id: 901, product_id: 900, pack_size: 1, uom: "L", is_active: true, is_sample: false },
 ];
+export const MRP_ROWS = [
+  { sku_id: 295, mrp_ik: 100, mrp_ok: 110 },
+  { sku_id: 297, mrp_ik: 410, mrp_ok: 420 },
+];
 export const baseCfg = (over = {}) => ({
   session: SESSION, allowed: true,
-  tables: { products: PRODUCTS, product_skus: SKU_ROWS },
+  tables: { products: PRODUCTS, product_skus: SKU_ROWS, v_sku_mrp_current: MRP_ROWS },
   ...over,
 });

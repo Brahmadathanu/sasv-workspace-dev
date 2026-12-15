@@ -123,6 +123,7 @@ const state = {
   active: null, // token of the in-flight calculation
   busy: false,
   loadSeq: 0,
+  mrp: {},
   result: null, // { plan, request, text, workings, workingsText, stale }
 };
 
@@ -309,6 +310,7 @@ async function onProductChange() {
   state.excluded.clear();
   state.urgent = [];
   state.skus = [];
+  state.mrp = {};
   elPrefs.open = false;
   state.productId = id;
   const rec = id ? state.products.get(id) : null;
@@ -340,6 +342,14 @@ async function onProductChange() {
   renderSkus();
   renderUrgent();
   elBulk.focus();
+  state.mrp = {};
+  const ids = state.skus.map((s) => s.id);
+  if (ids.length) {
+    // reference MRP per pack (read-only, same current-MRP view the previous planner used); failure only hides the MRP column values
+    const { data: mrp } = await supabase.from("v_sku_mrp_current").select("sku_id, mrp_ik, mrp_ok").in("sku_id", ids);
+    if (mine === state.loadSeq && id === state.productId)
+      for (const r of mrp || []) state.mrp[Number(r.sku_id)] = { IK: r.mrp_ik, OK: r.mrp_ok };
+  }
 }
 
 /* ───────────── preferences summary (always visible) ───────────── */
@@ -716,17 +726,11 @@ function renderResult(plan, request) {
 
   /* notes: decision-affecting notes stay on the page; background notes go to the drawer */
   const groups = classifyWarnings(plan);
-  const MAX = 3;
-  const noteEl = (g, truncate) =>
-    h(
-      "div",
-      { class: `fp-note-group fp-note--${g.severity}` },
-      h("strong", { text: g.title }),
-      h("ul", {}, g.items.slice(0, truncate ? MAX : undefined).map((i) => h("li", { text: i })), truncate && g.items.length > MAX ? h("li", { class: "fp-more", text: `and ${g.items.length - MAX} more — see Stock and cover by region.` }) : null),
-    );
-  elNotes.replaceChildren(...groups.filter(isDecisionNote).map((g) => noteEl(g, true)));
-  // the drawer holds background notes plus the full lists of any on-page note that was shortened
-  elDetailNotes.replaceChildren(...groups.filter((g) => !isDecisionNote(g) || g.items.length > MAX).map((g) => noteEl(g, false)));
+  const noteEl = (g) =>
+    h("div", { class: `fp-note-group fp-note--${g.severity}` }, h("strong", { text: g.title }), h("ul", {}, g.items.map((i) => h("li", { text: i }))));
+  // decision-affecting notes sit with the plan; background notes (server remarks) sit with the detail table
+  elNotes.replaceChildren(...groups.filter(isDecisionNote).map(noteEl));
+  elDetailNotes.replaceChildren(...groups.filter((g) => !isDecisionNote(g)).map(noteEl));
 
   /* compact SKU-wise table: IK, OK, total (+ urgent/auto only when urgent orders exist) */
   const num = (txt, cls) => ({ txt, cls: "num " + (cls || "") });
@@ -753,8 +757,13 @@ function renderResult(plan, request) {
   elFoot.replaceChildren(h("tr", { class: "fp-sub" }, h("th", { scope: "row", text: "All pack sizes" }), ft.map((x, i) => h("td", { class: x.cls, "data-label": heads[i + 1][0], text: x.txt }))));
 
   /* detail drawer: stock, demand and cover by region */
-  const dcols = ["Pack", "Region", "Stock", "Demand / month", "Urgent", "Auto", "MOS now", "MOS after", "Status"];
-  elDetailHead.replaceChildren(h("tr", {}, dcols.map((n, i) => h("th", { scope: "col", class: i >= 2 && i <= 7 ? "num" : "", text: n }))));
+  const dcols = ["Pack", "Region", "MRP", "Stock", "Forecast / mo", "12-mo avg", "Demand used", "MOS now", "Urgent", "Auto", "MOS after", "Status"];
+  elDetailHead.replaceChildren(h("tr", {}, dcols.map((n, i) => h("th", { scope: "col", class: i >= 2 && i <= 10 ? "num" : "", text: n }))));
+  const qty = (n) => (Number.isInteger(n) ? String(n) : (Math.round(n * 100) / 100).toFixed(2)); // display only
+  const mrpOf = (r) => {
+    const v = state.mrp?.[r.sku_id]?.[r.region_code];
+    return v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : String(Number(v));
+  };
   const drows = [];
   for (const s of plan.skus) {
     for (const r of s.rows) {
@@ -765,11 +774,14 @@ function renderResult(plan, request) {
           { class: ["fp-r", r.excluded ? "is-excluded" : "", review ? "is-review" : ""].join(" ").trim() },
           h("td", { class: "fp-c-pack", text: r.label }),
           h("td", { text: r.region_code }),
+          h("td", { class: "num", text: mrpOf(r) }),
           h("td", { class: "num", text: String(r.stock) }),
-          h("td", { class: "num", text: String(r.demand) }),
+          h("td", { class: "num", text: r.forecast_missing ? "—" : qty(r.effective) }),
+          h("td", { class: "num", text: qty(r.avg12) }),
+          h("td", { class: "num", text: qty(r.demand) }),
+          h("td", { class: "num", text: fmtMos(r.pre_mos) }),
           h("td", { class: "num", text: String(r.urgent) }),
           h("td", { class: "num", text: String(r.auto) }),
-          h("td", { class: "num", text: fmtMos(r.pre_mos) }),
           h("td", { class: "num" + (review ? " fp-review" : ""), text: fmtMos(r.post_mos) + (review ? " ⚠" : "") }),
           h("td", { text: rowStatus(r) }),
         ),
@@ -777,6 +789,7 @@ function renderResult(plan, request) {
     }
   }
   elDetailBody.replaceChildren(...drows);
+  elDetail.open = true; // stock, forecast, MOS and MRP are decision inputs: shown with the plan, collapsible
 
   /* as-of chip derived from the response only */
   elAsOf.hidden = false;

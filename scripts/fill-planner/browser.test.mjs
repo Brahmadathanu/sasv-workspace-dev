@@ -81,7 +81,7 @@ test("240 kg: one canonical RPC with four named args, exact pinned plan, no lega
   assert.equal(rpcs.length, 1);
   assert.deepEqual(rpcs[0].args, { p_product_id: 247, p_bulk_base_qty: "240", p_urgent: [], p_excluded: [] });
   const tables = calls.filter((c) => c.type === "from").map((c) => c.table).sort();
-  assert.deepEqual([...new Set(tables)], ["product_skus", "products"]); // no stock/forecast/pricing reads
+  assert.deepEqual([...new Set(tables)], ["product_skus", "products", "v_sku_mrp_current"]); // reference MRP only; no stock/forecast reads (those come from the server plan)
   const rows = await plan(page); // [pack, IK, OK, total, bulk]
   const find = (pack) => rows.find((r) => r[0] === pack);
   assert.deepEqual(find("100 mL").slice(1, 4), ["0", "1", "1"]);
@@ -96,7 +96,7 @@ test("240 kg: one canonical RPC with four named args, exact pinned plan, no lega
   assert.match(recon, /Utilised 239\.967 kg/);
   assert.match(recon, /Residual 0\.033 kg/);
   assert.equal(await page.locator("#fp-prefs").evaluate((d) => d.open), false); // drawers are closed by default
-  assert.equal(await page.locator("#fp-detail").evaluate((d) => d.open), false);
+  assert.equal(await page.locator("#fp-detail").evaluate((d) => d.open), true); // stock, forecast, MOS and MRP are open with the plan
   assert.equal(await page.locator("#fp-h-plan").innerText(), "Fill plan — Sahacharadi Thailam");
   assert.doesNotMatch(await page.locator("body").innerText(), /remaining bulk \(after urgent/i);
   assert.equal(await page.evaluate(() => document.activeElement.id), "fp-h-plan");
@@ -430,8 +430,7 @@ test("high projected MOS is a non-blocking review warning", async () => {
   const flagged = await page.locator("#fp-body tr.is-review").allInnerTexts();
   assert.equal(flagged.length, 2);
   assert.ok(flagged.some((t) => /100 mL/.test(t) && /review/.test(t)), flagged.join("|"));
-  await page.click("#fp-detail > summary");
-  assert.match(await page.locator("#fp-detail-body tr.is-review").first().innerText(), /8\.00\s+13\.50/);
+  assert.match(await page.locator("#fp-detail-body tr.is-review").first().innerText(), /8\.00[\s\S]*13\.50/);
   assert.equal(await page.locator("#fp-copy-plan").isDisabled(), false);
   await context.close();
 });
@@ -568,9 +567,8 @@ test("zero demand: no allocation, dashes for MOS, explicit reason and residual",
   await page.waitForSelector("#fp-result:not([hidden])");
   assert.match((await page.locator("#fp-recon").innerText()).replace(/\s+/g, " "), /Residual 50 kg/);
   assert.match(await page.locator("#fp-notes").innerText(), /No eligible SKU has demand/);
-  await page.click("#fp-detail > summary");
   const cells = await page.$$eval("#fp-detail-body tr", (trs) => trs.map((t) => [...t.children].map((c) => c.textContent)));
-  assert.ok(cells.every((c) => c[6] === "—" && c[7] === "—" && c[8] === "No demand"), JSON.stringify(cells));
+  assert.ok(cells.every((c) => c[7] === "—" && c[10] === "—" && c[11] === "No demand"), JSON.stringify(cells));
   await context.close();
 });
 
@@ -615,7 +613,7 @@ test("timeout: request is aborted after 60 s, no plan appears, and the next atte
   await context.close();
 });
 
-test("progressive disclosure: preferences, regional detail and workings are closed drawers; key facts stay visible", async () => {
+test("progressive disclosure: preferences and workings are closed drawers, stock/forecast/MOS/MRP detail is open with the plan", async () => {
   const { page, context } = await open();
   const resp = makeResponse({ bulk: "240", excluded: [296], alloc: { 299: { OK: [2, 4] }, 297: { IK: [0, 100] } } });
   await setCalc(page, ok(resp));
@@ -636,10 +634,15 @@ test("progressive disclosure: preferences, regional detail and workings are clos
   await page.waitForSelector("#fp-result:not([hidden])");
   assert.equal(await page.locator("#fp-recon").isVisible(), true);
   assert.equal(await page.locator("#fp-notes").isVisible(), true);
-  assert.equal(await page.locator("#fp-detail-table").isVisible(), false);
+  assert.equal(await page.locator("#fp-detail-table").isVisible(), true); // stock, forecast, MOS and MRP are open with the plan
   assert.equal(await page.locator("#fp-workings-body").isVisible(), false);
-  await page.click("#fp-detail > summary");
   assert.equal(await page.locator("#fp-detail-body tr").count(), 8);
+  await page.click("#fp-detail > summary"); // the detail can be collapsed
+  assert.equal(await page.locator("#fp-detail-table").isVisible(), false);
+  await page.click("#fp-detail > summary");
+  assert.equal(await page.locator("#fp-detail-table").isVisible(), true);
+  assert.deepEqual(await page.$$eval("#fp-detail-head th", (t) => t.map((x) => x.textContent)), ["Pack", "Region", "MRP", "Stock", "Forecast / mo", "12-mo avg", "Demand used", "MOS now", "Urgent", "Auto", "MOS after", "Status"]);
+  assert.equal(await page.locator("#fp-detail-body tr").first().locator("td").nth(2).innerText(), "100"); // reference MRP, IK
   assert.equal(await page.locator("details details").count(), 0); // no nested drawers
   await shot(page, "plan-urgent-detail-desktop");
   await page.click("#fp-reset");
@@ -665,8 +668,7 @@ test("phone widths 360 and 390: no horizontal overflow with a plan, urgent colum
     await shot(page, `prefs-open-mobile-${width}`);
     await page.click("#fp-run");
     await page.waitForSelector("#fp-result:not([hidden])");
-    await page.click("#fp-detail > summary");
-    await page.click("#fp-workings > summary");
+      await page.click("#fp-workings > summary");
     const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(pageOverflow <= 1, `${width}px page overflow ${pageOverflow}`);
     const mainTable = await page.evaluate(() => { const w = document.querySelector("#fp-table").parentElement; return w.scrollWidth - w.clientWidth; });

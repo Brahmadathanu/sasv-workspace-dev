@@ -89,3 +89,9 @@ Latest `origin/main` (`00e36815`) has `CACHE_NAME = "hub-cache-v396"` and no oth
 
 ## Known limitations (unchanged by R2)
 No pre-calculation metrics table (owner-accepted); the hosted-origin sign-in and a live Electron release are not exercised here; no server change was made or is needed.
+
+## R2b — owner feedback on first local review
+* **Decision inputs restored and visible.** The region detail is no longer closed after a calculation. It is open under the plan as *Stock, forecast, MOS and MRP by region* (collapsible): reference MRP, stock, forecast per month, 12-month average, demand used, MOS now, urgent, automatic, MOS after, status. All values come from the server plan, except reference MRP, which is one read-only lookup of `v_sku_mrp_current` for the product's eligible packs (the same view the previous planner used; a failed lookup only shows "—"). KKD is not shown separately: the canonical server plan works in IK and OK only.
+* **Typography and layout aligned with Executive Intelligence:** 1 rem page title with an xs subtitle, cards with a soft header strip and shared shadow, a hairline indicator strip for Available / Utilised / Residual, 13 px tables with 3×8 px cells, xs muted column headers (no capitals), tabular numerals. Only shared tokens are used.
+* Warnings are no longer duplicated between the page and the detail: decision-affecting notes sit with the plan, background server notes sit with the detail.
+* Tests: 50 pass (detail open by default, new columns, MRP value, collapsible).
