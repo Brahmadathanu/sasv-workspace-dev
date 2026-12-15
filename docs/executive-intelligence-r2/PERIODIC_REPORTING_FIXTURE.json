@@ -20,7 +20,7 @@
             "status": "PROVISIONAL",
             "section": "kyc",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "sales": {
@@ -30,21 +30,21 @@
                     "to": "2026-11-30",
                     "from": "2026-11-01",
                     "status": "PROVISIONAL",
-                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "source_watermark": "2026-12-15T22:59:11.134863+05:30",
                     "observed_mapped_amount": 100
                 },
                 "previous": {
                     "to": "2026-10-31",
                     "from": "2026-10-01",
                     "status": "PROVISIONAL",
-                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "source_watermark": "2026-12-15T22:59:11.134863+05:30",
                     "observed_mapped_amount": 100
                 },
                 "prior_year": {
                     "to": "2025-11-30",
                     "from": "2025-11-01",
                     "status": "PROVISIONAL",
-                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "source_watermark": "2026-12-15T22:59:11.134863+05:30",
                     "observed_mapped_amount": 100
                 }
             },
@@ -57,7 +57,7 @@
             "status": "PROVISIONAL",
             "section": "sales",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "alerts": {
@@ -74,7 +74,7 @@
             "status": "PROVISIONAL",
             "section": "alerts",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "finance": {
@@ -91,7 +91,7 @@
             "status": "PROVISIONAL",
             "section": "finance",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "payments": {
@@ -101,12 +101,12 @@
             "limit": null,
             "scope": "PERIOD_FLOW",
             "offset": 0,
-            "reason": "NO_AUTHORIZED_PAYMENT_FLOW",
+            "reason": "SOURCE_INTEGRATION_PENDING",
             "source": null,
-            "status": "UNAVAILABLE",
+            "status": "COMING_SOON",
             "section": "payments",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "pipeline": {
@@ -135,7 +135,7 @@
             "status": "PROVISIONAL",
             "section": "pipeline",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "materials": {
@@ -152,7 +152,7 @@
             "status": "PROVISIONAL",
             "section": "materials",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "sales_mtd": {
@@ -162,21 +162,21 @@
                     "to": "2026-11-30",
                     "from": "2026-11-01",
                     "status": "PROVISIONAL",
-                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "source_watermark": "2026-12-15T22:59:11.134863+05:30",
                     "observed_mapped_amount": 100
                 },
                 "previous": {
                     "to": "2026-10-31",
                     "from": "2026-10-01",
                     "status": "PROVISIONAL",
-                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "source_watermark": "2026-12-15T22:59:11.134863+05:30",
                     "observed_mapped_amount": 100
                 },
                 "prior_year": {
                     "to": "2025-11-30",
                     "from": "2025-11-01",
                     "status": "PROVISIONAL",
-                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "source_watermark": "2026-12-15T22:59:11.134863+05:30",
                     "observed_mapped_amount": 100
                 }
             },
@@ -189,7 +189,7 @@
             "status": "PROVISIONAL",
             "section": "sales_mtd",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "sales_fytd": {
@@ -199,14 +199,14 @@
                     "to": "2026-11-30",
                     "from": "2026-04-01",
                     "status": "PROVISIONAL",
-                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "source_watermark": "2026-12-15T22:59:11.134863+05:30",
                     "observed_mapped_amount": 100
                 },
                 "prior_year": {
                     "to": "2025-11-30",
                     "from": "2025-04-01",
                     "status": "PROVISIONAL",
-                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "source_watermark": "2026-12-15T22:59:11.134863+05:30",
                     "observed_mapped_amount": 100
                 }
             },
@@ -219,7 +219,7 @@
             "status": "PROVISIONAL",
             "section": "sales_fytd",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "sales_skus": {
@@ -242,7 +242,7 @@
             "status": "PROVISIONAL",
             "section": "sales_skus",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "collections": {
@@ -252,12 +252,12 @@
             "limit": null,
             "scope": "PERIOD_FLOW",
             "offset": 0,
-            "reason": "NO_AUTHORIZED_RECEIPT_FLOW",
+            "reason": "SOURCE_INTEGRATION_PENDING",
             "source": null,
-            "status": "UNAVAILABLE",
+            "status": "COMING_SOON",
             "section": "collections",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "procurement": {
@@ -286,7 +286,7 @@
             "status": "PARTIAL",
             "section": "procurement",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "manufacturing": {
@@ -314,7 +314,7 @@
             "status": "PROVISIONAL",
             "section": "manufacturing",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "profitability": {
@@ -324,12 +324,12 @@
             "limit": null,
             "scope": "PERIOD_FLOW",
             "offset": 0,
-            "reason": "NO_MATCHED_REALIZED_MARGIN",
+            "reason": "SOURCE_INTEGRATION_PENDING",
             "source": null,
-            "status": "UNAVAILABLE",
+            "status": "COMING_SOON",
             "section": "profitability",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "sales_refresh": {
@@ -346,7 +346,7 @@
             "status": "PROVISIONAL",
             "section": "sales_refresh",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "finished_goods": {
@@ -363,7 +363,7 @@
             "status": "PROVISIONAL",
             "section": "finished_goods",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "sales_coverage": {
@@ -380,7 +380,7 @@
             "status": "PROVISIONAL",
             "section": "sales_coverage",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "sales_products": {
@@ -403,7 +403,7 @@
             "status": "PROVISIONAL",
             "section": "sales_products",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "filling_packing": {
@@ -431,7 +431,7 @@
             "status": "PROVISIONAL",
             "section": "filling_packing",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "plan_attainment": {
@@ -451,7 +451,7 @@
                         "bmr_linked_at": "2026-11-01T05:30:00+05:30",
                         "first_receipt": "2026-11-03",
                         "ambiguous_link": false,
-                        "plan_observed_at": "2026-12-15T22:37:15.299356+05:30",
+                        "plan_observed_at": "2026-12-15T22:58:39.812704+05:30",
                         "chronology_status": "VALID"
                     },
                     {
@@ -467,7 +467,7 @@
                         "bmr_linked_at": null,
                         "first_receipt": null,
                         "ambiguous_link": false,
-                        "plan_observed_at": "2026-12-15T22:37:15.299356+05:30",
+                        "plan_observed_at": "2026-12-15T22:58:39.812704+05:30",
                         "chronology_status": "UNMAPPED"
                     }
                 ],
@@ -489,7 +489,7 @@
             "status": "PARTIAL",
             "section": "plan_attainment",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "production_fytd": {
@@ -517,7 +517,7 @@
             "status": "PROVISIONAL",
             "section": "production_fytd",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "sales_territory": {
@@ -540,7 +540,7 @@
             "status": "PROVISIONAL",
             "section": "sales_territory",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "production_value": {
@@ -557,7 +557,7 @@
             "status": "PROVISIONAL",
             "section": "production_value",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "sales_comparison": {
@@ -574,7 +574,7 @@
             "status": "PROVISIONAL",
             "section": "sales_comparison",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "material_shortages": {
@@ -596,10 +596,10 @@
                         "material_id": 11,
                         "batch_number": "A",
                         "product_name": "Oil",
-                        "refreshed_at": "2026-12-15T22:37:15.30666+05:30",
+                        "refreshed_at": "2026-12-15T22:58:39.820297+05:30",
                         "source_class": "BLOCKING_SHORTAGE",
                         "primary_state": "WIP",
-                        "snapshot_refreshed_at": "2026-12-15T22:37:15.306033+05:30"
+                        "snapshot_refreshed_at": "2026-12-15T22:58:39.819586+05:30"
                     },
                     {
                         "uom": "Kg",
@@ -616,10 +616,10 @@
                         "material_id": 31,
                         "batch_number": "A",
                         "product_name": "Oil",
-                        "refreshed_at": "2026-12-15T22:37:15.306374+05:30",
+                        "refreshed_at": "2026-12-15T22:58:39.819972+05:30",
                         "source_class": "BLOCKING_SHORTAGE",
                         "primary_state": "WIP",
-                        "snapshot_refreshed_at": "2026-12-15T22:37:15.306033+05:30"
+                        "snapshot_refreshed_at": "2026-12-15T22:58:39.819586+05:30"
                     },
                     {
                         "uom": "L",
@@ -636,16 +636,16 @@
                         "material_id": 32,
                         "batch_number": "A",
                         "product_name": "Oil",
-                        "refreshed_at": "2026-12-15T22:37:15.306374+05:30",
+                        "refreshed_at": "2026-12-15T22:58:39.819972+05:30",
                         "source_class": "SUFFICIENT_STOCK_REQUIRED",
                         "primary_state": "WIP",
-                        "snapshot_refreshed_at": "2026-12-15T22:37:15.306033+05:30"
+                        "snapshot_refreshed_at": "2026-12-15T22:58:39.819586+05:30"
                     }
                 ],
                 "has_more": false,
                 "total_rows": 3,
-                "newest_refresh": "2026-12-15T22:37:15.30666+05:30",
-                "oldest_refresh": "2026-12-15T22:37:15.306374+05:30"
+                "newest_refresh": "2026-12-15T22:58:39.820297+05:30",
+                "oldest_refresh": "2026-12-15T22:58:39.819972+05:30"
             },
             "from": null,
             "limit": null,
@@ -656,7 +656,7 @@
             "status": "PARTIAL",
             "section": "material_shortages",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "production_summary": {
@@ -684,7 +684,7 @@
             "status": "PROVISIONAL",
             "section": "production_summary",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "production_previous": {
@@ -712,7 +712,7 @@
             "status": "PROVISIONAL",
             "section": "production_previous",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "production_exceptions": {
@@ -740,7 +740,7 @@
             "status": "PROVISIONAL",
             "section": "production_exceptions",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "production_prior_fytd": {
@@ -768,7 +768,7 @@
             "status": "PROVISIONAL",
             "section": "production_prior_fytd",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         },
         "production_prior_year": {
@@ -796,7 +796,7 @@
             "status": "PROVISIONAL",
             "section": "production_prior_year",
             "report_id": "sasv:monthly:2026-11-30",
-            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "retrieved_at": "2026-12-15T22:59:11.134863+05:30",
             "contract_version": 1
         }
     },
@@ -804,8 +804,8 @@
     "report_id": "sasv:monthly:2026-11-30",
     "previous_to": "2026-10-31",
     "prior_fy_to": "2025-11-30",
-    "snapshot_id": "348e94f8-6efe-4b30-9f2e-01b144bc3d4a",
-    "generated_at": "2026-12-15T22:37:15.7266+05:30",
+    "snapshot_id": "f5e5ee94-ff4a-450d-9e78-429c6d03e91c",
+    "generated_at": "2026-12-15T22:59:11.134863+05:30",
     "published_at": null,
     "end_exclusive": "2026-12-01T00:00:00+05:30",
     "previous_from": "2026-10-01",

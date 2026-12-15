@@ -300,8 +300,10 @@ BEGIN
      IF v->>'qualified'='true' AND w.finance_approval IS NOT NULL THEN s:='CERTIFIED';
      ELSE s:='PARTIAL'; reason:='PARITY_OR_APPROVAL_REQUIRED'; END IF;
    ELSE reason:='NO_CUTOFF_EVIDENCE'; END IF;
- ELSE reason:=CASE k WHEN 'collections' THEN 'NO_AUTHORIZED_RECEIPT_FLOW' WHEN 'payments' THEN 'NO_AUTHORIZED_PAYMENT_FLOW'
-   ELSE 'NO_MATCHED_REALIZED_MARGIN' END;
+ WHEN 'collections','payments','profitability' THEN
+   -- Check lenses first. Planned integrations never consult balances or cost estimates.
+   RETURN envelope||jsonb_build_object('status','COMING_SOON','reason','SOURCE_INTEGRATION_PENDING',
+     'scope',scope,'from',f,'to',d,'source',NULL,'data',NULL);
  END CASE;
  IF lens='sales' AND v->>'import_completeness'='NOT_CERTIFIED' THEN s:='PARTIAL'; reason:='NOT_CERTIFIED'; END IF;
  IF v IS NULL OR v='null'::jsonb THEN s:='UNAVAILABLE'; reason:=coalesce(reason,'NO_EVIDENCE'); END IF;
@@ -341,7 +343,7 @@ ALTER TABLE periodic_private.snapshots ENABLE ROW LEVEL SECURITY;
 -- Stable renderer shares one statement snapshot across every source.
 CREATE FUNCTION periodic_private.render(c jsonb,ops jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog AS $$
-DECLARE k text; sections jsonb:='{}'; part jsonb; kind text:=c->>'kind'; keys text[];
+DECLARE sections jsonb; kind text:=c->>'kind'; keys text[];
 BEGIN
  IF kind='wip' THEN keys:=ARRAY['wip'];
  ELSE
@@ -353,18 +355,23 @@ BEGIN
   IF kind='monthly' THEN keys:=keys||ARRAY['sales_fytd','production_prior_year','production_fytd',
     'production_prior_fytd','kyc','production_value','profitability']; END IF;
  END IF;
- FOREACH k IN ARRAY keys LOOP
-  IF kind='monthly' AND k='sales_mtd' THEN
-    part:=jsonb_set(sections->'sales','{section}',to_jsonb(k));
-  ELSE
-    part:=periodic_private.section_v1(c,ops,k,200,0,true);
-  END IF;
-  IF k='wip' AND part->>'status'='WITHHELD' THEN RAISE insufficient_privilege; END IF;
-  IF k='wip' AND part->>'status' IS DISTINCT FROM 'CERTIFIED' THEN
-    RAISE EXCEPTION 'Approved reconciled close required' USING ERRCODE='55000';
-  END IF;
-  sections:=sections||jsonb_build_object(k,part);
- END LOOP;
+ -- Aggregate once so large pipeline and material arrays are not copied for each later section.
+ WITH parts AS MATERIALIZED (
+   SELECT k,periodic_private.section_v1(c,ops,k,200,0,true) AS part
+   FROM unnest(keys) t(k) WHERE kind<>'monthly' OR k<>'sales_mtd'
+ ), expanded AS (
+   SELECT k,part FROM parts
+   UNION ALL
+   SELECT 'sales_mtd',jsonb_set(part,'{section}','"sales_mtd"')
+   FROM parts WHERE kind='monthly' AND k='sales'
+ )
+ SELECT jsonb_object_agg(k,part) INTO sections FROM expanded;
+ IF kind='wip' THEN
+   IF sections#>>'{wip,status}'='WITHHELD' THEN RAISE insufficient_privilege; END IF;
+   IF sections#>>'{wip,status}' IS DISTINCT FROM 'CERTIFIED' THEN
+     RAISE EXCEPTION 'Approved reconciled close required' USING ERRCODE='55000';
+   END IF;
+ END IF;
  RETURN (c-'capabilities')||jsonb_build_object('sections',sections,'audience','ISSUER_ONLY','generation_state','FROZEN');
 END $$;
 CREATE FUNCTION periodic_private.require_issuer(c jsonb) RETURNS void LANGUAGE plpgsql STABLE SET search_path=pg_catalog AS $$
@@ -378,7 +385,8 @@ BEGIN
  THEN RAISE insufficient_privilege; END IF;
 END $$;
 CREATE FUNCTION public.ei_periodic_generate_v1(p_kind text,p_end date)
-RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp
+-- Supabase REST hoists this limit for generation only. Leave all role defaults intact.
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET statement_timeout='30s'
 SET timezone='Asia/Kolkata' SET DateStyle='ISO, YMD' AS $$
 DECLARE c jsonb; ops jsonb; result uuid;
 BEGIN

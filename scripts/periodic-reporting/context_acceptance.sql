@@ -67,16 +67,37 @@ BEGIN
  ASSERT s->>'has_more'='true' AND s#>>'{rows,0,assessment}'='RESERVATION_OR_EVIDENCE_REVIEW';
  ASSERT ei_periodic_report_section_v1('monthly','2026-11-30','material_shortages',1,1)#>>'{data,rows,0,assessment}'='PHYSICAL_SHORTAGE';
  ASSERT ei_periodic_report_section_v1('monthly','2026-11-30','material_shortages',1,2)#>>'{data,rows,0,assessment}'='ISSUE_PENDING_STOCK_AVAILABLE';
- ASSERT ei_periodic_report_section_v1('monthly','2026-11-30','collections')->>'status'='UNAVAILABLE';
+ FOREACH k IN ARRAY ARRAY['collections','payments','profitability'] LOOP
+  s:=ei_periodic_report_section_v1('monthly','2026-11-30',k);
+  ASSERT s @> '{"status":"COMING_SOON","reason":"SOURCE_INTEGRATION_PENDING","data":null,"source":null}';
+ END LOOP;
+ ASSERT ei_periodic_report_section_v1('wip','2026-11-30','wip')->>'status'='UNAVAILABLE';
+ ASSERT ei_periodic_report_section_v1('monthly','2026-11-30','finance')->>'status'='PROVISIONAL';
+ PERFORM set_config('test.ops','no',true);
+ s:=ei_periodic_report_section_v1('monthly','2026-11-30','profitability');
+ ASSERT s->>'status'='WITHHELD' AND NOT s?'reason' AND s->'data'='null'::jsonb;
+ PERFORM set_config('test.ops','yes',true);
+ ASSERT (SELECT 'statement_timeout=30s'=ANY(proconfig) FROM pg_proc
+    WHERE oid='public.ei_periodic_generate_v1(text,date)'::regprocedure);
  ASSERT NOT has_schema_privilege('authenticated','periodic_private','usage');
  BEGIN PERFORM ei_periodic_generate_v1('wip','2026-11-30'); RAISE EXCEPTION 'missing close generated';
  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
  id:=ei_periodic_generate_v1('daily','2026-12-14');
+ ASSERT ei_periodic_retrieve_v1(id)#>>'{sections,collections,status}'='COMING_SOON';
+ ASSERT ei_periodic_publish_v1(id) IS NOT NULL;
  ASSERT ei_periodic_retrieve_v1(id)#>>'{sections,sales_products,data,period}'='custom';
  id:=ei_periodic_generate_v1('weekly','2026-12-13');
+ ASSERT ei_periodic_retrieve_v1(id)#>>'{sections,payments,status}'='COMING_SOON';
+ ASSERT ei_periodic_publish_v1(id) IS NOT NULL;
  ASSERT jsonb_array_length(ei_periodic_retrieve_v1(id)#>'{sections,sales_daily,data,rows}')=7;
  id:=ei_periodic_generate_v1('monthly','2026-11-30');
  p:=ei_periodic_retrieve_v1(id);
+ FOREACH k IN ARRAY ARRAY['collections','payments','profitability'] LOOP
+  ASSERT p->'sections'->k @> '{"status":"COMING_SOON","reason":"SOURCE_INTEGRATION_PENDING","data":null}';
+  ASSERT ei_periodic_page_v1(id)->'sections'->k->>'status'='COMING_SOON';
+  ASSERT ei_periodic_page_v1(id,k) @> '{"data":null,"reason":"SOURCE_INTEGRATION_PENDING","page_more":false}';
+ END LOOP;
+ ASSERT NOT (p->'sections' ? 'wip');
  ASSERT p=ei_periodic_retrieve_v1(id) AND p#>>'{sections,filling_packing,data,rows,0,sku_id}'='33'
    AND p#>>'{sections,manufacturing,data,rows,0,batch_number}'='A'
    AND p#>>'{sections,manufacturing,data,rows,0,product_id}'='22';
@@ -98,9 +119,9 @@ BEGIN
   PERFORM set_config('test.'||k,'yes',true);
  END LOOP;
  PERFORM set_config('test.full','no',true);
- FOREACH k IN ARRAY ARRAY['alerts','kyc','finance','manufacturing','pipeline','material_shortages','procurement','profitability'] LOOP
+ FOREACH k IN ARRAY ARRAY['alerts','kyc','finance','manufacturing','pipeline','material_shortages','procurement','profitability','collections','payments'] LOOP
   s:=ei_periodic_report_section_v1('daily','2026-12-14',k);
-  ASSERT s->>'status'='WITHHELD' AND s->'data'='null'::jsonb;
+  ASSERT s->>'status'='WITHHELD' AND NOT s?'reason' AND s->'data'='null'::jsonb;
  END LOOP;
 END $$;
 RESET ROLE;
