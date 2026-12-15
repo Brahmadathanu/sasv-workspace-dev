@@ -204,7 +204,7 @@ export const EI_KYC_WORKBENCH_CLIENT_BLOBS = Object.freeze({
 // Debtor KYC Management Overview client (owner brief 14 Dec 2026, server PR #616): exact content pins for every client file this branch adds or changes. This head branch only.
 export const EI_KYC_OVERVIEW_CLIENT_BRANCH = "claude/brave-dijkstra-nowb0p";
 export const EI_KYC_OVERVIEW_CLIENT_BLOBS = Object.freeze({
-  "public/shared/css/sasv-debtor-kyc-overview.css": "e370657355ba621b72df8df80cd077b23d8b14de",
+  "public/shared/css/sasv-debtor-kyc-overview.css": "44fb5da7ecfb152e67dee7276b772b0e7aa61de3",
   "public/shared/debtor-kyc.html": "e48a81d1f9a9e969525cfb97f0595d75c2421e15",
   "public/shared/executive-mis-dashboard.html": "12a61be99f079f7de73b7d37db97340bce38dffc",
   "public/shared/js/debtor-kyc-audit.js": "3fd056289eaad1709231ea5191859f48086e4ee5",
