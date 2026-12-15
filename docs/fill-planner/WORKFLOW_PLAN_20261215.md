@@ -1,7 +1,7 @@
 # Fill Planner — allocation correction and ERP workflow redesign
 
 **Date:** 2026-12-15 (IST)  
-**Status:** investigation complete for the motivating case; implementation NOT STARTED.  
+**Status:** Server draft implemented and tested in isolated PostgreSQL. Hosted acceptance and deployment remain open. See [server evidence](SERVER_EVIDENCE.md) and [current contract](SERVER_CONTRACT.md). Earlier proposals below are historical where superseded.  
 **Owner:** Dr. Brahmadathan U.  
 **Repository:** Brahmadathanu/sasv-workspace-dev  
 **Live Supabase:** qhmoqtxpeasamtlxaoak  
@@ -114,14 +114,14 @@ Owner reviews local via npm start, requests refinements; Claude updates same bra
 | Gate | Deliverable | Responsible | Status |
 |---|---|---|---|
 | G0 | This plan and reproducible investigation | ChatGPT | documented |
-| G1 | Server dependency audit and accepted allocation policy/contract | ChatGPT + Codex | pending |
-| G2 | Server implementation, regression/impact, CI, deploy/rollback verification | ChatGPT + Codex | pending |
+| G1 | Server dependency audit and accepted allocation policy/contract | ChatGPT + Codex | draft ready for owner review |
+| G2 | Server implementation, regression/impact, CI, deploy/rollback verification | ChatGPT + Codex | local SQL and rollback tested, hosted gate open |
 | G3 | One complete Claude client package pinned to G2 contract | ChatGPT | pending |
 | G4 | Local implementation and owner acceptance | Claude + owner | pending |
 | G5 | Push/CI/review/merge and PWA production acceptance | Claude/ChatGPT + owner | pending |
 | G6 | New Electron release and closure | ChatGPT/Claude + owner | pending |
 
-Maintain this document as workflow index; append dated evidence or link dedicated server handover, client package, acceptance and closure files. Keep canonical current decisions clear; no duplicated conflicting specifications. Do not mark a gate complete without evidence. Immediate next action in SASV WORKSPACE ROUTINE: start S0/G1, not client implementation. No need to repeat confirmed defect investigation except to pin live baseline and check drift.
+Maintain this document as workflow index; append dated evidence or link dedicated server handover, client package, acceptance and closure files. Keep canonical current decisions clear; no duplicated conflicting specifications. Do not mark a gate complete without evidence. Next action is server PR review and isolated staging acceptance before the Claude package. No need to repeat confirmed defect investigation except to pin live baseline and check drift.
 
 ## 8. Explicit open decisions (resolve at G1, not silently)
 
@@ -140,3 +140,7 @@ The owner explicitly rejects v2 RPCs and parallel sources of truth. This superse
 
 ## 10. Owner scope clarification — bulk-to-SKU allocation only (15 December 2026)
 The Fill Planner is an operational decision-support calculator for distributing available bulk across eligible SKU-region combinations. Keep it simple. Do not integrate packaging availability, BOM calculations into the Fill Planner result, procurement/payment constraints, manufacturing lead-time calculations, automatic external-constraint exclusions or production-plan changes. Retain operator-selected calculation-specific SKU exclusions without requiring an explanation or checking the underlying constraint. Urgent orders, demand/stock/MOS, appropriate historical safeguards, whole-pack conversions, shortage-first allocation, consolidated result and readable workings remain in scope. Downstream PLM review is limited to compatibility and consequences of correcting the shared calculation; existing packaging requirements remain the responsibility of the separate PLM consumer. Do not widen scope to redesign MRP, forecasting, pricing or other modules. Prefer the simplest deterministic allocation policy supported by actual demand and stock; avoid arbitrary additional configuration. Residual/full-utilisation policy still needs explicit resolution, not a silent fixed MOS cap. This clarification supersedes any broader interpretation of earlier audit findings. No production changes in this documentation step.
+
+## 11. Server draft and security gate • 15 December 2026
+
+The [contract](SERVER_CONTRACT.md) supersedes the open calculation choices in §8 for review. One implementation serves both signatures. The [test receipt and rollback instructions](SERVER_EVIDENCE.md) supersede the prototype conclusions for server testing. No hosted changes or client edits. Keep G2 open until authenticated staging, consumer and release checks pass. The owner retains the production decision.
