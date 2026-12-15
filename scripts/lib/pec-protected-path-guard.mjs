@@ -223,6 +223,16 @@ export const REVIEWED_INVENTORY_CANONICAL_SW_PINS = Object.freeze({
   }),
 });
 
+// Fill Planner client modernisation (owner-approved 15 Dec 2026, narrow scope): the ONLY changes to public/sw.js against v6.5.1 main are the
+// hub-cache-v396 -> hub-cache-v397 advance (comment text unchanged) and one network-first rule group for fill-planner.js, fill-planner-core.js and
+// sasv-fill-planner.css. Exact path + exact head branch + SHA-256 of the LF-normalised file; no wildcard, no relaxation of the policy.
+export const REVIEWED_FILL_PLANNER_SW_PINS = Object.freeze({
+  "public/sw.js": Object.freeze({
+    sha256: "8a67f1df75ed7df15b8fec6f0507174522211f5996419d4a6b073284030c3111",
+    heads: Object.freeze(["claude/fill-planner-client-modernisation"]),
+  }),
+});
+
 // Inventory canonical movement ETL (PR #573): the 64 server migrations carried by this branch, exact path + exact head branch + SHA-256 of the
 // LF-normalised file. 61 are registered in the live migration history under the same version; three (the C1 corrective package) are registered under
 // versions equal to their filenames after the 8 Dec 2026 reconciliation. Owner-approved 8 Dec 2026. No wildcard, no uncommitted-file exemption, no policy relaxation.
@@ -457,7 +467,7 @@ const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path], REVIEWED_EI_DEBTOR_KYC_FINAL[path], REVIEWED_EI_KYC_OVERVIEW[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_FILL_PLANNER_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path], REVIEWED_EI_DEBTOR_KYC_FINAL[path], REVIEWED_EI_KYC_OVERVIEW[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });

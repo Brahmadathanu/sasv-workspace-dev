@@ -52,3 +52,40 @@ Responsive: screenshots in `docs/fill-planner/evidence/` (desktop 1280 plan, exc
 * JSON numbers are parsed by the Supabase SDK as doubles before the client sees them; values beyond ~15 significant digits cannot be preserved (not reachable with current data).
 * The mocked suite cannot prove hosted RPC routing; see above. `ei-number-presentation`/KYC baseline failures noted in memory are unrelated and were not run.
 * No server work is required.
+
+
+---
+
+# Refinement R2 — usability and integration (same branch, same day)
+
+Owner direction after provisional acceptance: keep the shared SASV design language, simplify for non-technical operators, progressive disclosure, narrow service-worker correction, commercial SKU filter, outstanding regression cases.
+
+## What changed in R2
+* **Design language.** No new visual system: the module still uses only shared tokens (`design-tokens.css`/`style.css`), the shared `.btn` set, the existing searchable product picker, the module's established `<details>` drawer pattern and the standard module header/HOME chrome. No shared component was altered.
+* **Principal workflow on one screen:** Product → Available bulk → (optional) Filling preferences → Calculate → Fill plan. One panel for product/bulk, one collapsed drawer, one action row, one result panel.
+* **Primary result = compact SKU-wise table:** `Pack | IK | OK | Total packs | Bulk`, an "All pack sizes" total row, and **Urgent / automatic columns only when urgent orders exist**. Bulk strip shows only *Available / Utilised / Residual* (urgent + automatic split appears under *Utilised* only when relevant). Phones (≤640 px) keep Pack, IK, OK, Total (and Urgent) and fit without scrolling; bulk and automatic split remain in Copy plan.
+* **Progressive disclosure (three closed drawers, none nested):** *Filling preferences* (exclusions and urgent orders), *Stock and cover by region* (stock, demand, urgent, auto, MOS now/after, status, background notes), *Calculation workings* (human-readable, Copy workings).
+* **Always visible, never only inside a drawer:** a one-line summary of active exclusions and urgent orders (shown even when the preferences drawer is closed); the residual-bulk warning; existing/increased/newly-excessive cover, missing forecast, missing stock snapshot and integrity warnings (first three items each, with "and N more" pointing to the detail drawer); a ⚠ review marker on a pack-size row whose projected cover exceeds 12 months. Background-only notes (slow-mover cap, generic server notes) are in the detail drawer. The 12-month flag remains a review flag, never a limit.
+* **Copy plan** now mirrors the screen (compact SKU-wise table, same totals), so screen and clipboard still agree; Copy workings unchanged.
+* **Commercial SKU filter.** The pack-size query now adds `is_sample = false` to the existing `is_active = true` filter — the exact criteria of the server (`is_active AND NOT is_sample`, migration `20261215155701`). It uses the same pre-existing `product_skus` read; no permission change. Server validation (22023) remains the authoritative safeguard.
+* **Service worker (owner-approved narrow scope).** See below.
+
+## Service worker and protected-path pin
+Latest `origin/main` (`00e36815`) has `CACHE_NAME = "hub-cache-v396"` and no other branch uses v397, so this branch advances to **v397**. Changes to `public/sw.js` are exactly: the cache-name advance (comment text unchanged, as in the v6.5.1 precedent) and one network-first rule for `/shared/js/fill-planner.js`, `/shared/js/fill-planner-core.js` and `/shared/css/sasv-fill-planner.css`, added to the existing network-first group. No other caching behaviour changed. A new owner-reviewed pin `REVIEWED_FILL_PLANNER_SW_PINS` (exact path + exact head branch `claude/fill-planner-client-modernisation` + SHA-256 of the LF-normalised file) was added to `scripts/lib/pec-protected-path-guard.mjs` with positive and negative tests. Pinned release/guard tests that assert the current cache generation were advanced from v396 to v397 (assertion text only). The asset query strings `?v=20261215-fp2` remain as belt and braces.
+**Because the pin hashes the exact file, any later edit to `public/sw.js` on this branch requires regenerating the pin.**
+
+**Collateral test edits (assertion text only, no behaviour change):** about 40 existing tests that pin the current cache generation were advanced from `hub-cache-v396` to `hub-cache-v397`; `pec-protected-path-guard.test.mjs` gained a Fill Planner pin block (accept on its branch, reject on any other branch, extra character, removed rule, other cache generation, missing context, unreadable file, migration beside sw.js) and its two unconditional v396 assertions became conditional on the live file being that release; `wp10-g2-safeguards/wp11-approved-delta.mjs` gained the fourth exact permit (cache line + the four added lines); `mis-g7-reporting/static.test.mjs` accepts the sw.js only when it is the pinned hash. The `fixtures/sw-v39x.js` fixtures were left frozen. Before/after runs of all 139 service-worker-related scripts show no new failures; the ~85 scripts that already fail on main (missing local data, DB access, network) fail identically.
+
+## Tests (R2)
+* `npm run test:fill-planner`: core 14 + browser 35 + Electron 1 = **50 pass, 0 fail** (browser tests use a stubbed Supabase module; Electron test launches the real unpackaged app and runs the shared route through its loopback server).
+* New regression cases: sample/inactive SKUs never offered; very small bulk (`0.0001`), very large bulk (exact decimal string; over-limit rejected before any call); zero-demand and unallocated results; delayed response (mask held, plan rendered); 60 s timeout (abort, message, mask cleared, retry succeeds); closed-drawer summary keeps exclusions/urgent visible; no nested drawers; phones 360/390 px with no page or table overflow and usable control heights.
+* `scripts/pec-protected-path-guard.test.mjs`: 495/495.
+
+## Local owner acceptance (R2)
+1. `node scripts/fill-planner/serve.mjs 5200` (mock-free static preview of `public/`), open `http://localhost:5200/shared/fill-planner.html`; or run the Electron app from this worktree (`npm start`) and open Fill Planner from the Production hub.
+2. Sign in with a user holding `module:fill-planner`; choose Sahacharadi Thailam, bulk 240 → Calculate; expect 450 mL 214/94 (308), 5 L 16/9 (25), utilised 239.967 kg, residual 0.033 kg.
+3. Open *Filling preferences*, exclude a pack size, add an urgent order, collapse the drawer: the one-line summary remains. Recalculate; the plan shows Urgent/automatic columns.
+4. Confirm only 100 mL, 200 mL, 450 mL, 5 L pack sizes are offered (no sample / inactive SKUs).
+
+## Known limitations (unchanged by R2)
+No pre-calculation metrics table (owner-accepted); the hosted-origin sign-in and a live Electron release are not exercised here; no server change was made or is needed.

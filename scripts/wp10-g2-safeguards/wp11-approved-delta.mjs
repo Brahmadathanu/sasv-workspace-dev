@@ -31,6 +31,15 @@ const PEC_V650_BLOCK = [
   "    /\\/shared\\/js\\/pec-purchase-allocations\\.js$/.test(url.pathname) ||",
 ];
 
+// Fill Planner client modernisation (hub-cache-v397): the fourth exact service-worker permit. Line 2 advances v396 -> v397 with the comment verbatim,
+// and exactly these four adjacent lines are added (network-first rules for the Fill Planner script, its logic module and stylesheet).
+const FILL_PLANNER_BLOCK = [
+  "    // Fill Planner: the page script, its pure-logic module and stylesheet must track the network-first HTML, so an installed PWA",
+  "    // never pairs a new page with a stale cached copy.",
+  "    /\\/shared\\/js\\/fill-planner(?:-core)?\\.js$/.test(url.pathname) ||",
+  "    /\\/shared\\/css\\/sasv-fill-planner\\.css$/.test(url.pathname) ||",
+];
+
 /**
  * The only approved service-worker deltas are (a) WP11: line 2, the v393 release line becomes the v394 line that embeds the v393 comment
  * verbatim; (b) PEC v6.5.0: line 2, the v394 line becomes the v395 line that embeds the v394 comment verbatim, plus the exact three
@@ -56,6 +65,14 @@ export function normaliseApprovedSwDelta(current, existing) {
   }
   const w = /^const CACHE_NAME = "hub-cache-v395"; \/\/ (.*)$/.exec(base[1]);
   if (w && cur[1] === 'const CACHE_NAME = "hub-cache-v396"; // ' + w[1]) { // PEC v6.5.1: cache generation advance only, comment verbatim, no other line
+    cur[1] = base[1];
+    return cur.join("\n");
+  }
+  const f = /^const CACHE_NAME = "hub-cache-v396"; \/\/ (.*)$/.exec(base[1]);
+  if (f && cur[1] === 'const CACHE_NAME = "hub-cache-v397"; // ' + f[1]) { // Fill Planner: cache generation advance (comment verbatim) + exactly these four added network-first lines
+    const at = cur.findIndex((l, i) => i > 1 && l === FILL_PLANNER_BLOCK[0] && cur[i + 1] === FILL_PLANNER_BLOCK[1] && cur[i + 2] === FILL_PLANNER_BLOCK[2] && cur[i + 3] === FILL_PLANNER_BLOCK[3]);
+    if (at < 0) return cur.join("\n");
+    cur.splice(at, 4);
     cur[1] = base[1];
     return cur.join("\n");
   }

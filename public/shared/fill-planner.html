@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SASV WORKSPACE | Fill Planner</title>
     <link rel="stylesheet" href="../shared/css/style.css" />
-    <link rel="stylesheet" href="../shared/css/sasv-fill-planner.css?v=20261215-fp1" />
+    <link rel="stylesheet" href="../shared/css/sasv-fill-planner.css?v=20261215-fp2" />
     <link rel="manifest" href="../utilities-hub/manifest.webmanifest" />
     <link
       rel="icon"
@@ -59,9 +59,8 @@
 
     <div class="fp-main" id="fp-main" hidden>
       <div id="fp-page" class="fp-page">
-        <!-- 1 · Product and bulk -->
-        <section class="fp-panel fp-inputs" aria-labelledby="fp-h-inputs">
-          <h2 id="fp-h-inputs" class="fp-h">Product and bulk</h2>
+        <!-- 1 · Product and available bulk -->
+        <section class="fp-panel fp-inputs" aria-label="Product and bulk">
           <div class="fp-input-row">
             <div class="fp-field fp-field--product">
               <label for="fp-product">Product</label>
@@ -92,48 +91,51 @@
           </div>
         </section>
 
-        <!-- 2/3 · Pack sizes, exclusions and urgent orders -->
+        <!-- 2 · Filling preferences (optional): one drawer, summary always visible -->
         <div id="fp-setup" class="fp-setup" hidden>
-          <section class="fp-panel" aria-labelledby="fp-h-skus">
-            <div class="fp-panel-head">
-              <h2 id="fp-h-skus" class="fp-h">Pack sizes</h2>
-              <span id="fp-excl-count" class="fp-count" aria-live="polite"></span>
-              <button
-                type="button"
-                id="fp-excl-clear"
-                class="fp-link"
-                hidden
-              >
-                Clear exclusions
-              </button>
-            </div>
-            <p class="fp-hint">
-              Exclude a pack size to leave it out of this calculation in both
-              regions. Its share goes to other eligible pack sizes.
-            </p>
-            <ul id="fp-sku-list" class="fp-sku-list"></ul>
-            <div id="fp-excl-msg" class="fp-field-err" role="alert"></div>
-          </section>
+          <details id="fp-prefs" class="fp-drawer">
+            <summary class="fp-drawer-summary">
+              <span class="fp-drawer-title">Filling preferences</span>
+              <span class="fp-count">optional — exclude pack sizes, add urgent orders</span>
+            </summary>
+            <div class="fp-prefs-body">
+              <section aria-labelledby="fp-h-skus">
+                <div class="fp-panel-head">
+                  <h2 id="fp-h-skus" class="fp-h">Pack sizes to exclude</h2>
+                  <span id="fp-excl-count" class="fp-count" aria-live="polite"></span>
+                  <button type="button" id="fp-excl-clear" class="fp-link" hidden>
+                    Clear exclusions
+                  </button>
+                </div>
+                <p class="fp-hint">
+                  An excluded pack size is left out in both regions. Its share
+                  goes to the other pack sizes.
+                </p>
+                <ul id="fp-sku-list" class="fp-sku-list"></ul>
+                <div id="fp-excl-msg" class="fp-field-err" role="alert"></div>
+              </section>
 
-          <section class="fp-panel" aria-labelledby="fp-h-urgent">
-            <div class="fp-panel-head">
-              <h2 id="fp-h-urgent" class="fp-h">Urgent orders</h2>
-              <span class="fp-count">optional</span>
+              <section aria-labelledby="fp-h-urgent">
+                <div class="fp-panel-head">
+                  <h2 id="fp-h-urgent" class="fp-h">Urgent orders</h2>
+                </div>
+                <p class="fp-hint">
+                  Urgent packs are filled first. They use bulk but do not count
+                  as stock cover.
+                </p>
+                <div id="fp-urgent-lines" class="fp-urgent-lines"></div>
+                <div id="fp-urgent-msg" class="fp-field-err" role="alert"></div>
+                <div id="fp-urgent-note" class="fp-note" role="status"></div>
+                <button type="button" id="fp-urgent-add" class="btn">
+                  + Add urgent order
+                </button>
+              </section>
             </div>
-            <p class="fp-hint">
-              Committed packs are filled first. They use bulk but do not count
-              as free stock cover.
-            </p>
-            <div id="fp-urgent-lines" class="fp-urgent-lines"></div>
-            <div id="fp-urgent-msg" class="fp-field-err" role="alert"></div>
-            <div id="fp-urgent-note" class="fp-note" role="status"></div>
-            <button type="button" id="fp-urgent-add" class="btn">
-              + Add urgent order
-            </button>
-          </section>
+          </details>
+          <p id="fp-prefs-line" class="fp-prefs-line" hidden></p>
         </div>
 
-        <!-- 4 · Calculate -->
+        <!-- 3 · Calculate -->
         <div id="fp-actions" class="fp-actions" hidden>
           <button type="button" id="fp-run" class="btn primary" disabled>
             Calculate
@@ -142,7 +144,7 @@
           <div id="msg" class="fp-msg" role="alert"></div>
         </div>
 
-        <!-- 5 · Consolidated fill plan -->
+        <!-- 4 · Consolidated fill plan -->
         <section
           id="fp-result"
           class="fp-panel fp-result"
@@ -168,23 +170,39 @@
           <div class="fp-table-wrap">
             <table id="fp-table" class="fp-plan-table">
               <caption class="sr-only">
-                Consolidated fill plan by pack size and region
+                Packs to fill by pack size, Inside Kerala and Outside Kerala
               </caption>
               <thead id="fp-head"></thead>
               <tbody id="fp-body"></tbody>
+              <tfoot id="fp-foot"></tfoot>
             </table>
           </div>
-          <div id="fp-subtotals" class="fp-subtotals"></div>
+
+          <details id="fp-detail" class="fp-drawer fp-drawer--flat">
+            <summary class="fp-drawer-summary">
+              <span class="fp-drawer-title">Stock and cover by region</span>
+            </summary>
+            <div id="fp-detail-notes" class="fp-notes"></div>
+            <div class="fp-table-wrap">
+              <table id="fp-detail-table" class="fp-plan-table fp-detail-table">
+                <caption class="sr-only">
+                  Stock, monthly demand and months of stock by pack size and
+                  region
+                </caption>
+                <thead id="fp-detail-head"></thead>
+                <tbody id="fp-detail-body"></tbody>
+              </table>
+            </div>
+          </details>
         </section>
 
-        <!-- 6 · Calculation workings -->
-        <section
-          id="fp-workings-wrap"
-          class="fp-panel fp-workings"
-          hidden
-        >
-          <details id="fp-workings">
-            <summary>Calculation workings</summary>
+        <!-- 5 · Calculation workings -->
+        <section id="fp-workings-wrap" class="fp-workings" hidden>
+          <details id="fp-workings" class="fp-drawer">
+            <summary class="fp-drawer-summary">
+              <span class="fp-drawer-title">Calculation workings</span>
+              <span class="fp-count">how this plan was worked out</span>
+            </summary>
             <div class="fp-workings-toolbar">
               <button type="button" id="fp-workings-copy" class="btn">
                 Copy workings
@@ -209,7 +227,7 @@
       </div>
     </div>
 
-    <script type="module" src="../shared/js/fill-planner.js?v=20261215-fp1"></script>
+    <script type="module" src="../shared/js/fill-planner.js?v=20261215-fp2"></script>
     <script>
       if ("serviceWorker" in navigator) {
         // Hosting-aware: Electron's loopback server serves the repo root (pages live

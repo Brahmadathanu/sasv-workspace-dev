@@ -479,56 +479,75 @@ const requestEcho = (plan, req) => {
   return { urgent, excl };
 };
 
+/* ───────────── compact SKU-wise view (screen and clipboard share it) ───────────── */
+
+/** One line per pack size: IK, OK and total packs, plus urgent/automatic split and bulk. */
+export function compactPlan(plan) {
+  const line = (s) => {
+    const ik = s.rows.find((r) => r.region_code === "IK");
+    const ok = s.rows.find((r) => r.region_code === "OK");
+    return {
+      sku_id: s.sku_id,
+      label: s.label,
+      excluded: s.excluded,
+      ik: ik ? ik.total_units : null,
+      ok: ok ? ok.total_units : null,
+      total: s.subtotal.total,
+      urgent: s.subtotal.urgent,
+      auto: s.subtotal.auto,
+      base: s.subtotal.base,
+      review: s.rows.some((r) => r.post_mos !== null && r.post_mos > REVIEW_MOS),
+    };
+  };
+  const regionTotal = (code) => plan.regions.find((g) => g.code === code)?.subtotal.total ?? null;
+  return {
+    lines: plan.skus.map(line),
+    hasUrgent: plan.overall.urgent > 0,
+    totals: {
+      ik: regionTotal("IK"),
+      ok: regionTotal("OK"),
+      total: plan.overall.total,
+      urgent: plan.overall.urgent,
+      auto: plan.overall.auto,
+      base: plan.overall.base,
+    },
+  };
+}
+
+/** Notes that change the operator's decision stay on the page; background notes live in the detail drawer. */
+export const isDecisionNote = (g) => g.severity !== "info";
+
 /* ───────────── copy: consolidated plan ───────────── */
 
 export function planText(plan, req) {
   const { urgent, excl } = requestEcho(plan, req);
   const u = plan.uomBase;
   const t = plan.totals;
+  const c = compactPlan(plan);
   const L = [];
   L.push(`FILL PLAN — ${plan.item}`);
   L.push(`Calculated: ${plan.calculatedAt || "—"}   Forecast month: ${plan.forecastMonth || "—"}`);
   L.push(`Result: ${label(STATUS_LABEL, plan.status)}`);
   L.push("");
-  L.push("BULK RECONCILIATION");
+  L.push("BULK");
   L.push(`  Available bulk:        ${t.available_bulk} ${u}`);
-  L.push(`  Urgent orders:         ${t.urgent_bulk} ${u}`);
-  L.push(`  Automatic filling:     ${t.auto_bulk} ${u}`);
+  if (c.hasUrgent) L.push(`  Urgent orders:         ${t.urgent_bulk} ${u}`);
+  if (c.hasUrgent) L.push(`  Automatic filling:     ${t.auto_bulk} ${u}`);
   L.push(`  Total bulk utilised:   ${t.used_bulk} ${u}`);
   L.push(`  Remaining bulk:        ${t.residual_bulk} ${u}`);
   if (compareDecimal(t.residual_bulk, "0") > 0) L.push(`  Residual reason:       ${label(RESIDUAL_LABEL, plan.residualReason)}`);
   L.push("");
-  if (urgent.length) {
-    L.push("URGENT ORDERS", ...urgent.map((s) => `  ${s}`), "");
-  }
-  if (excl.length) {
-    L.push(`EXCLUDED PACK SIZES (both regions): ${excl.join(", ")}`, "");
-  }
-  for (const g of plan.regions) {
-    L.push(`${g.code} — ${g.name}`);
-    L.push(
-      ...table(
-        ["Pack", "Urgent", "Auto", "Total", `Bulk (${u})`, "MOS now", "MOS after", "Status"],
-        g.rows.map((r) => [r.label, fmtUnits(r.urgent), fmtUnits(r.auto), fmtUnits(r.total_units), r.used_base_qty, fmtMos(r.pre_mos), fmtMos(r.post_mos), rowStatus(r)]),
-        [1, 2, 3, 4, 5, 6],
-      ).map((x) => `  ${x}`),
-    );
-    L.push(`  Subtotal ${g.code}: ${g.subtotal.total} packs (urgent ${g.subtotal.urgent}, auto ${g.subtotal.auto}), ${g.subtotal.base} ${u}`, "");
-  }
-  L.push("TOTAL BY PACK SIZE");
+  if (urgent.length) L.push("URGENT ORDERS", ...urgent.map((s) => `  ${s}`), "");
+  if (excl.length) L.push(`EXCLUDED PACK SIZES (both regions): ${excl.join(", ")}`, "");
+  const dash = (n) => (n === null ? "—" : n);
+  const headers = ["Pack", "IK", "OK", "Total", ...(c.hasUrgent ? ["Urgent", "Auto"] : []), `Bulk (${u})`];
+  const rowOf = (l) => [l.label + (l.excluded ? " (excluded)" : ""), dash(l.ik), dash(l.ok), l.total, ...(c.hasUrgent ? [l.urgent, l.auto] : []), l.base];
+  const right = headers.map((_, i) => i).slice(1);
+  L.push("FILL QUANTITIES (packs)");
   L.push(
-    ...table(
-      ["Pack", "IK", "OK", "Total packs", `Bulk (${u})`],
-      plan.skus.map((s) => {
-        const ik = s.rows.find((r) => r.region_code === "IK");
-        const ok = s.rows.find((r) => r.region_code === "OK");
-        return [s.label + (s.excluded ? " (excluded)" : ""), ik ? ik.total_units : "—", ok ? ok.total_units : "—", s.subtotal.total, s.subtotal.base];
-      }),
-      [1, 2, 3, 4],
-    ).map((x) => `  ${x}`),
+    ...table(headers, [...c.lines.map(rowOf), ["All pack sizes", dash(c.totals.ik), dash(c.totals.ok), c.totals.total, ...(c.hasUrgent ? [c.totals.urgent, c.totals.auto] : []), c.totals.base]], right).map((x) => `  ${x}`),
   );
-  L.push(`  Overall: ${plan.overall.total} packs, ${plan.overall.base} ${u}`);
-  const w = classifyWarnings(plan).filter((x) => x.kind !== "server" || x.items.length);
+  const w = classifyWarnings(plan).filter((x) => x.items.length);
   if (w.length) {
     L.push("", "REVIEW NOTES");
     for (const g of w) {

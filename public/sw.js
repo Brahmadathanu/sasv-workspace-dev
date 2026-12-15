@@ -1,5 +1,5 @@
 /* /sw.js (root) */
-const CACHE_NAME = "hub-cache-v396"; // PEC v6.5.0 Purchase Allocations lens + shared modal stack: both new PEC modules network-first so an installed PWA never pairs the console with a stale cached module (cache generation advanced to retire copies cached while they were cache-first); v394 was WP11 PM BOM header toolbar wraps at phone width (genuine 390px overflow fix); v393 was WP05-W506 Staff Governance personnel-confidentiality client gate (explicit projections, edit gating); v392 was Costing LOCK-P01 lock-screen CCC-edit guard (#211/#212); v391 was Costing #208 mobile Evidence-table scroll CSS; v390 was Costing UX-F1 Dashboard and compact CCC; v389 was WP-07 e-Aushadhi review UX (UX-1 to UX-10, Bundle A)
+const CACHE_NAME = "hub-cache-v397"; // PEC v6.5.0 Purchase Allocations lens + shared modal stack: both new PEC modules network-first so an installed PWA never pairs the console with a stale cached module (cache generation advanced to retire copies cached while they were cache-first); v394 was WP11 PM BOM header toolbar wraps at phone width (genuine 390px overflow fix); v393 was WP05-W506 Staff Governance personnel-confidentiality client gate (explicit projections, edit gating); v392 was Costing LOCK-P01 lock-screen CCC-edit guard (#211/#212); v391 was Costing #208 mobile Evidence-table scroll CSS; v390 was Costing UX-F1 Dashboard and compact CCC; v389 was WP-07 e-Aushadhi review UX (UX-1 to UX-10, Bundle A)
 
 const PRECACHE = [
   // Hub shell
@@ -138,6 +138,10 @@ self.addEventListener("fetch", (event) => {
     // cache-first script/stylesheet. These URLs were never cached by any earlier cache generation, so no
     // CACHE_NAME advance is needed; they simply must never enter the cache-first path.
     /\/shared\/js\/(?:products|manage-rm-bom|manage-pm-bom|manage-sp-bom|master-data-platform|master-data-write-guard)\.js$/.test(url.pathname) ||
+    // Fill Planner: the page script, its pure-logic module and stylesheet must track the network-first HTML, so an installed PWA
+    // never pairs a new page with a stale cached copy.
+    /\/shared\/js\/fill-planner(?:-core)?\.js$/.test(url.pathname) ||
+    /\/shared\/css\/sasv-fill-planner\.css$/.test(url.pathname) ||
     /\/shared\/css\/(?:shared-ui|sasv-bom)\.css$/.test(url.pathname)
   ) {
     event.respondWith(

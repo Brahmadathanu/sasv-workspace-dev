@@ -20,6 +20,8 @@ import {
   buildPlan,
   classifyRpcError,
   classifyWarnings,
+  compactPlan,
+  isDecisionNote,
   planText,
   workingsSections,
   workingsText,
@@ -31,7 +33,7 @@ import {
   PlanShapeError,
   safeText,
   compareDecimal,
-} from "./fill-planner-core.js?v=20261215-fp1";
+} from "./fill-planner-core.js?v=20261215-fp2";
 
 const $ = (id) => document.getElementById(id);
 const CALC_TIMEOUT_MS = 60000;
@@ -85,8 +87,14 @@ const elStale = $("fp-stale");
 const elRecon = $("fp-recon");
 const elNotes = $("fp-notes");
 const elHead = $("fp-head");
+const elFoot = $("fp-foot");
+const elPrefs = $("fp-prefs");
+const elPrefsLine = $("fp-prefs-line");
+const elDetailNotes = $("fp-detail-notes");
+const elDetailHead = $("fp-detail-head");
+const elDetailBody = $("fp-detail-body");
+const elDetail = $("fp-detail");
 const elBody = $("fp-body");
-const elSubtotals = $("fp-subtotals");
 const elCopyPlan = $("fp-copy-plan");
 const elCopyState = $("fp-copy-state");
 const elWorkWrap = $("fp-workings-wrap");
@@ -221,7 +229,11 @@ function clearResult() {
   elNotes.replaceChildren();
   elHead.replaceChildren();
   elBody.replaceChildren();
-  elSubtotals.replaceChildren();
+  elFoot.replaceChildren();
+  elDetailHead.replaceChildren();
+  elDetailBody.replaceChildren();
+  elDetailNotes.replaceChildren();
+  elDetail.open = false;
   elWorkBody.replaceChildren();
   elStale.hidden = true;
   elResult.classList.remove("is-stale");
@@ -243,6 +255,7 @@ function clearAll() {
 }
 
 function resetOptions() {
+  elPrefs.open = false;
   state.excluded.clear();
   state.urgent = [];
   renderSkus();
@@ -296,6 +309,7 @@ async function onProductChange() {
   state.excluded.clear();
   state.urgent = [];
   state.skus = [];
+  elPrefs.open = false;
   state.productId = id;
   const rec = id ? state.products.get(id) : null;
   elUom.textContent = rec?.uom || "";
@@ -312,9 +326,10 @@ async function onProductChange() {
   const mine = ++state.loadSeq;
   const { data, error } = await supabase
     .from("product_skus")
-    .select("id, pack_size, uom, is_active")
+    .select("id, pack_size, uom, is_active, is_sample")
     .eq("product_id", Number(id))
     .eq("is_active", true)
+    .eq("is_sample", false) // same eligibility as the server: active, non-sample commercial SKUs
     .order("pack_size");
   if (mine !== state.loadSeq || id !== state.productId) return; // a newer product won
   if (error) {
@@ -325,6 +340,25 @@ async function onProductChange() {
   renderSkus();
   renderUrgent();
   elBulk.focus();
+}
+
+/* ───────────── preferences summary (always visible) ───────────── */
+
+function updatePrefsLine() {
+  const parts = [];
+  const ex = state.skus.filter((k) => state.excluded.has(k.id)).map((k) => k.label);
+  if (ex.length) parts.push(`Excluded: ${ex.join(", ")}`);
+  const merged = new Map();
+  for (const u of state.urgent) {
+    const k = state.skus.find((x) => String(x.id) === String(u.skuId));
+    const n = Number(u.units);
+    if (!k || !u.region || !Number.isInteger(n) || n < 1) continue;
+    const key = `${k.label} → ${u.region}`;
+    merged.set(key, (merged.get(key) || 0) + n);
+  }
+  if (merged.size) parts.push(`Urgent: ${[...merged].map(([k, n]) => `${k} × ${n}`).join(", ")}`);
+  elPrefsLine.hidden = parts.length === 0;
+  elPrefsLine.textContent = parts.join("  ·  ");
 }
 
 /* ───────────── exclusions ───────────── */
@@ -352,6 +386,7 @@ function renderSkus() {
   const n = state.excluded.size;
   elExclCount.textContent = n ? `${n} excluded` : "";
   elExclClear.hidden = n === 0;
+  updatePrefsLine();
   if (!state.skus.length && state.productId) {
     elSkuList.replaceChildren(h("li", { class: "fp-sku-empty", text: "No active pack sizes." }));
   }
@@ -460,9 +495,11 @@ function renderUrgent(focusKey) {
   });
   elUrgentLines.replaceChildren(...rows);
   if (focusKey) elUrgentLines.querySelector(`[data-key="${focusKey}"]`)?.focus();
+  updatePrefsLine();
 }
 
 function onUrgentChanged() {
+  updatePrefsLine();
   elUrgentMsg.textContent = "";
   const pre = buildRequest({ productId: 1, bulk: "1", urgentLines: urgentLinesIn(), excluded: [...state.excluded] });
   elUrgentNote.textContent = pre.merged.length
@@ -479,6 +516,7 @@ $("fp-urgent-add").addEventListener("click", () => {
     elUrgentMsg.textContent = `At most ${LIMITS.urgentLines} urgent lines are allowed.`;
     return;
   }
+  elPrefs.open = true;
   const key = `u${++state.lineKey}`;
   state.urgent.push({ key, skuId: "", region: "", units: "" });
   renderUrgent(key);
@@ -545,6 +583,7 @@ function focusFirstInvalid(errors) {
 }
 
 function showValidation(errors) {
+  if (errors.some((e) => e.field === "urgent")) elPrefs.open = true;
   elMsg.textContent = "";
   elBulkErr.textContent = "";
   elUrgentMsg.textContent = "";
@@ -657,6 +696,7 @@ function renderResult(plan, request) {
   state.result = { plan, request, text, workings: sections, workingsText: workingsText(sections, plan), stale: false };
   const u = plan.uomBase;
   const t = plan.totals;
+  const c = compactPlan(plan);
 
   elStatus.textContent = label(STATUS_LABEL, plan.status);
   elStatus.dataset.status = plan.status;
@@ -664,86 +704,79 @@ function renderResult(plan, request) {
   elResult.classList.remove("is-stale");
   elPlanHeading.textContent = `Fill plan — ${plan.item}`;
 
-  /* reconciliation */
-  const rec = (k, v, cls) =>
-    h("div", { class: "fp-recon-item" + (cls ? " " + cls : "") }, h("dt", { text: k }), h("dd", {}, `${v} `, h("span", { class: "fp-unit", text: u })));
+  /* bulk: available / utilised / remaining (urgent + automatic split only when relevant) */
   const hasResidual = compareDecimal(t.residual_bulk, "0") > 0;
+  const rec = (k, v, cls, sub) =>
+    h("div", { class: "fp-recon-item" + (cls ? " " + cls : "") }, h("dt", { text: k }), h("dd", {}, `${v} `, h("span", { class: "fp-unit", text: u })), sub ? h("div", { class: "fp-recon-sub", text: sub }) : null);
   elRecon.replaceChildren(
     rec("Available bulk", t.available_bulk),
-    rec("Urgent orders", t.urgent_bulk),
-    rec("Automatic filling", t.auto_bulk),
-    rec("Total utilised", t.used_bulk, "is-key"),
-    rec("Remaining", t.residual_bulk, hasResidual ? "is-warn" : ""),
+    rec("Utilised", t.used_bulk, "is-key", c.hasUrgent ? `Urgent ${t.urgent_bulk} + automatic ${t.auto_bulk}` : ""),
+    rec("Residual", t.residual_bulk, hasResidual ? "is-warn" : ""),
   );
 
-  /* notes */
+  /* notes: decision-affecting notes stay on the page; background notes go to the drawer */
   const groups = classifyWarnings(plan);
-  elNotes.replaceChildren(
-    ...groups.map((g) =>
-      h(
-        "details",
-        { class: `fp-note-group fp-note--${g.severity}`, open: g.severity !== "info" || g.items.length <= 3 },
-        h("summary", {}, h("strong", { text: g.title }), h("span", { class: "fp-count", text: ` (${g.items.length})` })),
-        h("ul", {}, g.items.map((i) => h("li", { text: i }))),
-      ),
-    ),
-  );
+  const MAX = 3;
+  const noteEl = (g, truncate) =>
+    h(
+      "div",
+      { class: `fp-note-group fp-note--${g.severity}` },
+      h("strong", { text: g.title }),
+      h("ul", {}, g.items.slice(0, truncate ? MAX : undefined).map((i) => h("li", { text: i })), truncate && g.items.length > MAX ? h("li", { class: "fp-more", text: `and ${g.items.length - MAX} more — see Stock and cover by region.` }) : null),
+    );
+  elNotes.replaceChildren(...groups.filter(isDecisionNote).map((g) => noteEl(g, true)));
+  // the drawer holds background notes plus the full lists of any on-page note that was shortened
+  elDetailNotes.replaceChildren(...groups.filter((g) => !isDecisionNote(g) || g.items.length > MAX).map((g) => noteEl(g, false)));
 
-  /* plan table (one DOM for desktop table and mobile cards) */
-  const cols = [
-    ["Pack", "left"], ["Region", "left"], ["Stock", "num"], ["Urgent", "num"], ["Auto", "num"],
-    ["Total packs", "num"], [`Bulk (${u})`, "num"], ["MOS now", "num"], ["MOS after", "num"], ["Status", "left"],
-  ];
-  elHead.replaceChildren(h("tr", {}, cols.map(([c, k]) => h("th", { scope: "col", class: k === "num" ? "num" : "", text: c }))));
-  const body = [];
+  /* compact SKU-wise table: IK, OK, total (+ urgent/auto only when urgent orders exist) */
+  const num = (txt, cls) => ({ txt, cls: "num " + (cls || "") });
+  const heads = [["Pack", ""], ["IK", "num"], ["OK", "num"], ["Total packs", "num"]];
+  if (c.hasUrgent) heads.push(["Urgent", "num"], ["automatic", "num fp-col-opt"]);
+  heads.push([`Bulk (${u})`, "num fp-col-opt"]);
+  elHead.replaceChildren(h("tr", {}, heads.map(([n, k]) => h("th", { scope: "col", class: k, text: n }))));
+  const cell = (n) => (n === null ? "—" : String(n));
+  const rowsOut = c.lines.map((l) => {
+    const cells = [num(cell(l.ik)), num(cell(l.ok)), num(String(l.total), "fp-c-total")];
+    if (c.hasUrgent) cells.push(num(String(l.urgent)), num(String(l.auto), "fp-col-opt"));
+    cells.push(num(l.base, "fp-col-opt"));
+    return h(
+      "tr",
+      { class: ["fp-r", l.excluded ? "is-excluded" : "", l.total === 0 ? "is-zero" : "", l.review && !l.excluded ? "is-review" : ""].join(" ").trim(), "data-row-sku": l.sku_id },
+      h("th", { scope: "row", class: "fp-c-pack" }, l.label, l.excluded ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null, l.review && !l.excluded ? h("span", { class: "fp-review", title: "Projected stock above 12 months — review", text: " ⚠ review" }) : null),
+      cells.map((x, i) => h("td", { class: x.cls, "data-label": heads[i + 1][0], text: x.txt })),
+    );
+  });
+  elBody.replaceChildren(...rowsOut);
+  const ft = [num(cell(c.totals.ik)), num(cell(c.totals.ok)), num(String(c.totals.total), "fp-c-total")];
+  if (c.hasUrgent) ft.push(num(String(c.totals.urgent)), num(String(c.totals.auto), "fp-col-opt"));
+  ft.push(num(c.totals.base, "fp-col-opt"));
+  elFoot.replaceChildren(h("tr", { class: "fp-sub" }, h("th", { scope: "row", text: "All pack sizes" }), ft.map((x, i) => h("td", { class: x.cls, "data-label": heads[i + 1][0], text: x.txt }))));
+
+  /* detail drawer: stock, demand and cover by region */
+  const dcols = ["Pack", "Region", "Stock", "Demand / month", "Urgent", "Auto", "MOS now", "MOS after", "Status"];
+  elDetailHead.replaceChildren(h("tr", {}, dcols.map((n, i) => h("th", { scope: "col", class: i >= 2 && i <= 7 ? "num" : "", text: n }))));
+  const drows = [];
   for (const s of plan.skus) {
     for (const r of s.rows) {
       const review = r.post_mos !== null && r.post_mos > REVIEW_MOS;
-      const td = (labelText, text, cls) => h("td", { "data-label": labelText, class: cls || "" }, text);
-      body.push(
+      drows.push(
         h(
           "tr",
-          { class: ["fp-r", r.excluded ? "is-excluded" : "", r.total_units === 0 ? "is-zero" : "", review ? "is-review" : ""].join(" ").trim() },
-          td("Pack", r.label, "fp-c-pack"),
-          td("Region", r.region_code, "fp-c-region"),
-          td("Stock", String(r.stock), "num"),
-          td("Urgent", String(r.urgent), "num"),
-          td("Auto", String(r.auto), "num"),
-          td("Total packs", String(r.total_units), "num fp-c-total"),
-          td("Bulk", r.used_base_qty, "num"),
-          td("MOS now", fmtMos(r.pre_mos), "num"),
-          td("MOS after", fmtMos(r.post_mos) + (review ? " ⚠" : ""), "num" + (review ? " fp-review" : "")),
-          td("Status", rowStatus(r), "fp-c-status"),
-        ),
-      );
-    }
-    if (s.rows.length > 1) {
-      const st = s.subtotal;
-      body.push(
-        h(
-          "tr",
-          { class: "fp-sub" },
-          h("td", { "data-label": "Pack", class: "fp-c-pack", text: `${s.label} total` }),
-          h("td", { "data-label": "Region", text: "IK + OK" }),
-          h("td", { class: "num fp-empty" }),
-          h("td", { "data-label": "Urgent", class: "num", text: String(st.urgent) }),
-          h("td", { "data-label": "Auto", class: "num", text: String(st.auto) }),
-          h("td", { "data-label": "Total packs", class: "num fp-c-total", text: String(st.total) }),
-          h("td", { "data-label": "Bulk", class: "num", text: st.base }),
-          h("td", { class: "fp-empty", colspan: 3 }),
+          { class: ["fp-r", r.excluded ? "is-excluded" : "", review ? "is-review" : ""].join(" ").trim() },
+          h("td", { class: "fp-c-pack", text: r.label }),
+          h("td", { text: r.region_code }),
+          h("td", { class: "num", text: String(r.stock) }),
+          h("td", { class: "num", text: String(r.demand) }),
+          h("td", { class: "num", text: String(r.urgent) }),
+          h("td", { class: "num", text: String(r.auto) }),
+          h("td", { class: "num", text: fmtMos(r.pre_mos) }),
+          h("td", { class: "num" + (review ? " fp-review" : ""), text: fmtMos(r.post_mos) + (review ? " ⚠" : "") }),
+          h("td", { text: rowStatus(r) }),
         ),
       );
     }
   }
-  elBody.replaceChildren(...body);
-
-  /* regional and overall subtotals */
-  const line = (name, st) =>
-    h("div", { class: "fp-sub-item" }, h("span", { class: "fp-sub-name", text: name }), h("span", { text: `${st.total} packs (urgent ${st.urgent}, auto ${st.auto})` }), h("span", { class: "fp-sub-bulk", text: `${st.base} ${u}` }));
-  elSubtotals.replaceChildren(
-    ...plan.regions.map((g) => line(`${g.code} · ${g.name}`, g.subtotal)),
-    line("Overall", plan.overall),
-  );
+  elDetailBody.replaceChildren(...drows);
 
   /* as-of chip derived from the response only */
   elAsOf.hidden = false;

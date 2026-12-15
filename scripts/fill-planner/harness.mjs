@@ -39,8 +39,7 @@ export function createClient() {
         return Promise.resolve().then(() => {
           if (m.tableError && m.tableError[table]) return { data: null, error: m.tableError[table] };
           let data = m.tables[table] || [];
-          if (table === "product_skus") data = data.filter((r) => String(r.product_id) === String(q.filters.product_id));
-          if (table === "products") data = data.filter((r) => r.status === q.filters.status);
+          data = data.filter((r) => Object.entries(q.filters).every(([k, v]) => String(r[k]) === String(v)));
           return { data, error: null };
         }).then(res, rej);
       },
@@ -91,7 +90,7 @@ export async function launch() {
   return {
     browser, base,
     async close() { await browser.close(); srv.close(); },
-    async open(cfg, { width = 1280, height = 900 } = {}) {
+    async open(cfg, { width = 1280, height = 900, clock = false } = {}) {
       const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
       const page = await context.newPage();
       const errors = [];
@@ -100,6 +99,7 @@ export async function launch() {
       await page.route("https://esm.sh/**", (r) => r.fulfill({ contentType: "text/javascript", body: SUPABASE_STUB }));
       await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => (r.request().url().startsWith("https://esm.sh/") ? r.fallback() : r.abort()));
       await page.addInitScript(initScript(cfg));
+      if (clock) await page.clock.install();
       await page.goto(base + "/shared/fill-planner.html", { waitUntil: "load" });
       return { page, context, errors };
     },
@@ -113,13 +113,15 @@ export const PRODUCTS = [
   { id: 900, item: "Single <img src=x onerror=window.__xss=1> Pack", uom_base: "L", status: "Active" },
 ];
 export const SKU_ROWS = [
-  { id: 295, product_id: 247, pack_size: 100, uom: "mL", is_active: true },
-  { id: 296, product_id: 247, pack_size: 200, uom: "mL", is_active: true },
-  { id: 297, product_id: 247, pack_size: 450, uom: "mL", is_active: true },
-  { id: 299, product_id: 247, pack_size: 5000, uom: "mL", is_active: true },
-  { id: 700, product_id: 115, pack_size: 100, uom: "g", is_active: true },
-  { id: 701, product_id: 115, pack_size: 500, uom: "g", is_active: true },
-  { id: 901, product_id: 900, pack_size: 1, uom: "L", is_active: true },
+  { id: 295, product_id: 247, pack_size: 100, uom: "mL", is_active: true, is_sample: false },
+  { id: 296, product_id: 247, pack_size: 200, uom: "mL", is_active: true, is_sample: false },
+  { id: 297, product_id: 247, pack_size: 450, uom: "mL", is_active: true, is_sample: false },
+  { id: 298, product_id: 247, pack_size: 10, uom: "mL", is_active: true, is_sample: true }, // sample: must never be offered
+  { id: 298001, product_id: 247, pack_size: 50, uom: "mL", is_active: false, is_sample: false }, // inactive: must never be offered
+  { id: 299, product_id: 247, pack_size: 5000, uom: "mL", is_active: true, is_sample: false },
+  { id: 700, product_id: 115, pack_size: 100, uom: "g", is_active: true, is_sample: false },
+  { id: 701, product_id: 115, pack_size: 500, uom: "g", is_active: true, is_sample: false },
+  { id: 901, product_id: 900, pack_size: 1, uom: "L", is_active: true, is_sample: false },
 ];
 export const baseCfg = (over = {}) => ({
   session: SESSION, allowed: true,

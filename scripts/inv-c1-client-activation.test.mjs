@@ -53,6 +53,6 @@ ok("cache busting: page scripts and the shared module version were advanced", ()
   assert.match(read("public/shared/stock-purchase-explorer.html"), /stock-purchase-explorer\.js\?v=\d{8}-[a-z0-9]+/); // the Explorer asset version advances with each client change
   assert.match(read("public/shared/mrp-material-board.html"), /mrp-material-board\.js\?v=20261208-c1/);
   assert.match(read("public/shared/js/supabaseClient.js"), /inventory-preview-session\.js\?v=20261208-c1/);
-  assert.match(read("public/sw.js"), /hub-cache-v396/);
+  assert.match(read("public/sw.js"), /hub-cache-v397/);
 });
 console.log(`inv-c1-client-activation: ${n}/${n} PASS`);

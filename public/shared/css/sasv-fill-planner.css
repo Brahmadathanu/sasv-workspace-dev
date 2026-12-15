@@ -178,6 +178,9 @@ body.sasv-fill-planner .fp-count {
   color: var(--sasv-text-muted);
 }
 body.sasv-fill-planner .fp-link {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
   margin-left: auto;
   border: 0;
   background: none;
@@ -267,10 +270,68 @@ body.sasv-fill-planner .fp-note {
 
 /* Setup: pack sizes + urgent orders */
 body.sasv-fill-planner .fp-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+body.sasv-fill-planner .fp-drawer {
+  background: var(--sasv-surface);
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-md);
+  padding: 0 14px;
+}
+body.sasv-fill-planner .fp-drawer[open] {
+  padding-bottom: 12px;
+}
+body.sasv-fill-planner .fp-drawer--flat {
+  border: 0;
+  border-top: 1px solid var(--sasv-divider);
+  border-radius: 0;
+  padding: 0;
+  margin-top: 10px;
+  background: transparent;
+}
+body.sasv-fill-planner .fp-drawer-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  padding: 9px 0;
+  list-style: none;
+}
+body.sasv-fill-planner .fp-drawer-summary::-webkit-details-marker {
+  display: none;
+}
+body.sasv-fill-planner .fp-drawer-summary::before {
+  content: "▸";
+  color: var(--sasv-text-secondary);
+  font-size: var(--sasv-text-sm);
+}
+body.sasv-fill-planner .fp-drawer[open] > .fp-drawer-summary::before {
+  content: "▾";
+}
+body.sasv-fill-planner .fp-drawer-summary:focus-visible {
+  outline: 3px solid var(--sasv-focus-ring);
+  outline-offset: 2px;
+}
+body.sasv-fill-planner .fp-drawer-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+body.sasv-fill-planner .fp-prefs-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-  gap: 10px;
+  gap: 16px;
   align-items: start;
+}
+body.sasv-fill-planner .fp-prefs-line {
+  margin: 0;
+  padding: 2px 4px;
+  font-size: var(--sasv-text-sm);
+  color: var(--sasv-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 body.sasv-fill-planner .fp-sku-list {
   list-style: none;
@@ -388,7 +449,6 @@ body.sasv-fill-planner .fp-msg:focus {
 /* ── Result ─────────────────────────────────────────────────────────────── */
 body.sasv-fill-planner .fp-result.is-stale .fp-table-wrap,
 body.sasv-fill-planner .fp-result.is-stale .fp-recon,
-body.sasv-fill-planner .fp-result.is-stale .fp-subtotals,
 body.sasv-fill-planner .fp-result.is-stale .fp-notes {
   opacity: 0.5;
 }
@@ -406,7 +466,7 @@ body.sasv-fill-planner .fp-copy-state {
 }
 body.sasv-fill-planner .fp-recon {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin: 4px 0 10px;
 }
@@ -457,11 +517,37 @@ body.sasv-fill-planner .fp-note-group {
   font-size: var(--sasv-text-sm);
   background: var(--sasv-surface);
 }
-body.sasv-fill-planner .fp-note-group summary {
-  cursor: pointer;
-  padding: 2px 0;
+body.sasv-fill-planner .fp-more {
+  color: var(--sasv-text-secondary);
+  list-style: none;
+  margin-left: -18px;
+}
+body.sasv-fill-planner .fp-recon-sub {
+  font-size: var(--sasv-text-xs);
+  color: var(--sasv-text-secondary);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+body.sasv-fill-planner .fp-detail-table .fp-c-pack {
+  font-weight: 400;
+}
+body.sasv-fill-planner .fp-plan-table th[scope="row"] {
+  font-size: var(--sasv-text-sm);
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+}
+body.sasv-fill-planner .fp-plan-table tfoot th,
+body.sasv-fill-planner .fp-plan-table tfoot td {
+  background: var(--sasv-surface-soft);
+  font-weight: 600;
+  border-top: 2px solid var(--sasv-border);
+}
+body.sasv-fill-planner .fp-plan-table th[scope="row"] .fp-badge {
+  margin-left: 6px;
 }
 body.sasv-fill-planner .fp-note-group ul {
+  list-style: disc;
   margin: 2px 0 4px;
   padding-left: 18px;
   line-height: 1.45;
@@ -538,43 +624,8 @@ body.sasv-fill-planner .fp-plan-table tr.fp-sub td {
   font-weight: 600;
   border-bottom: 2px solid var(--sasv-border);
 }
-body.sasv-fill-planner .fp-subtotals {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 8px;
-  font-size: var(--sasv-text-sm);
-}
-body.sasv-fill-planner .fp-sub-item {
-  display: grid;
-  grid-template-columns: 140px 1fr auto;
-  gap: 10px;
-  padding: 3px 0;
-  border-bottom: 1px dashed var(--sasv-divider);
-}
-body.sasv-fill-planner .fp-sub-name {
-  font-weight: 600;
-}
-body.sasv-fill-planner .fp-sub-bulk {
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-body.sasv-fill-planner .fp-sub-item:last-child {
-  border-bottom: 0;
-  font-weight: 600;
-}
 
 /* Workings */
-body.sasv-fill-planner .fp-workings summary {
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 0.9375rem;
-  padding: 2px 0;
-}
-body.sasv-fill-planner .fp-workings summary:focus-visible {
-  outline: 3px solid var(--sasv-focus-ring);
-  outline-offset: 2px;
-}
 body.sasv-fill-planner .fp-workings-toolbar {
   display: flex;
   align-items: center;
@@ -643,19 +694,28 @@ body.sasv-fill-planner .fp-spinner {
 
 /* ── Responsive ─────────────────────────────────────────────────────────── */
 @media (max-width: 900px) {
-  body.sasv-fill-planner .fp-setup {
+  body.sasv-fill-planner .fp-prefs-body {
     grid-template-columns: minmax(0, 1fr);
-  }
-  body.sasv-fill-planner .fp-recon {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 640px) {
+  /* phones: the compact table keeps Pack, IK, OK, Total (and urgent); bulk and automatic split are in Copy plan and the totals strip */
+  body.sasv-fill-planner #fp-table th,
+  body.sasv-fill-planner #fp-table td {
+    white-space: normal;
+  }
+  body.sasv-fill-planner #fp-table .fp-col-opt {
+    display: none;
+  }
+  body.sasv-fill-planner .fp-plan-table th,
+  body.sasv-fill-planner .fp-plan-table td {
+    padding: 5px 6px;
+  }
   body.sasv-fill-planner .fp-input-row {
     grid-template-columns: minmax(0, 1fr);
   }
   body.sasv-fill-planner .fp-recon {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
   }
   body.sasv-fill-planner .fp-line {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px;
@@ -666,70 +726,7 @@ body.sasv-fill-planner .fp-spinner {
   body.sasv-fill-planner .fp-line-units {
     text-align: left;
   }
-  body.sasv-fill-planner .fp-sub-item {
-    grid-template-columns: 1fr auto;
-  }
-  body.sasv-fill-planner .fp-sub-item > span:nth-child(2) {
-    grid-column: 1 / -1;
-    order: 3;
-    color: var(--sasv-text-secondary);
-  }
-  body.sasv-fill-planner .fp-actions .btn.primary {
+      body.sasv-fill-planner .fp-actions .btn.primary {
     flex: 1 1 140px;
-  }
-
-  /* Plan table becomes one card per row (same DOM, labelled cells) */
-  body.sasv-fill-planner .fp-table-wrap {
-    border: 0;
-    overflow: visible;
-  }
-  body.sasv-fill-planner .fp-plan-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
-  body.sasv-fill-planner .fp-plan-table,
-  body.sasv-fill-planner .fp-plan-table tbody {
-    display: block;
-  }
-  body.sasv-fill-planner .fp-plan-table tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2px 12px;
-    margin-bottom: 8px;
-    padding: 8px 10px;
-    border: 1px solid var(--sasv-border);
-    border-radius: var(--sasv-radius-sm);
-    background: var(--sasv-surface);
-  }
-  body.sasv-fill-planner .fp-plan-table td {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 2px 0;
-    border: 0;
-    white-space: normal;
-    text-align: right;
-  }
-  body.sasv-fill-planner .fp-plan-table td::before {
-    content: attr(data-label);
-    color: var(--sasv-text-muted);
-    font-size: var(--sasv-text-xs);
-    text-align: left;
-  }
-  body.sasv-fill-planner .fp-plan-table td.fp-empty {
-    display: none;
-  }
-  body.sasv-fill-planner .fp-plan-table td.fp-c-pack,
-  body.sasv-fill-planner .fp-plan-table td.fp-c-status {
-    grid-column: 1 / -1;
-  }
-  body.sasv-fill-planner .fp-plan-table td.fp-c-pack {
-    font-weight: 600;
-  }
-  body.sasv-fill-planner .fp-plan-table tr.fp-sub {
-    background: var(--sasv-surface-soft);
   }
 }
