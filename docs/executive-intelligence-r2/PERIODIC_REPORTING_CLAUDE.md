@@ -1,6 +1,6 @@
 # Claude client implementation package · SASV periodic reporting v1
 
-Server revision for integration review. Do not enable production clients before acceptance. Use authenticated Supabase RPC calls with the active session. Never use service credentials. Reports are factual publications issued by Production. Readers include Management, Finance, Marketing, Production and Materials. No assignment, acknowledgment, contact lists, dispatch or scheduling.
+Server v1 is deployed to Supabase project `qhmoqtxpeasamtlxaoak` at migration `20261215174138`. Client implementation and distribution require separate authorization. Use authenticated Supabase RPC calls with the active session. Never use service credentials. Reports are factual publications issued by Production. Readers include Management, Finance, Marketing, Production and Materials. No assignment, acknowledgment, contact lists, dispatch or scheduling.
 
 ## RPC and loading contract
 
@@ -90,6 +90,84 @@ The KYC overview additionally provides summary counts (registered, active, activ
 ## Formal WIP
 
 Use the prescribed 13 cells in each row. SN, Item, UOM, then Quantity/Rate/Value for Without Packing (bulk plus converted bottled stock), Processing Final Stage (no RM issue pending), Work in Process (RM pending), then Total Value. Rates are INR per reported UOM and values INR. Keep the header groups merged in spreadsheet and PDF. Use exact numeric cells and visible totals. The body carries cutoff, revision, rows, items, matched, qualified, totals [without packing, final, pending, combined], observed_subtotals, review_items, missing_rates, missing_deductions, unit_conflicts, repeated_keys, first_rate_delta, abs_effect and excluded_siddha. Diagnostic subtotals can omit unresolved amounts. Prohibit financial issue unless status is CERTIFIED. No client rate lookup, ABS adjustment, conversion or summation.
+
+## Production RPC examples
+
+These section responses were captured from the deployed functions under authenticated database roles. The keys daily, planned and wip below group three separate calls. Do not infer a zero for the unavailable comparison dates. A user without costing permission receives WITHHELD instead of the profitability example.
+
+```json
+{
+  "planned": {
+    "to": "2026-11-30",
+    "data": null,
+    "from": "2026-11-01",
+    "limit": 50,
+    "scope": "PERIOD_FLOW",
+    "offset": 0,
+    "reason": "SOURCE_INTEGRATION_PENDING",
+    "source": null,
+    "status": "COMING_SOON",
+    "section": "profitability",
+    "report_id": "sasv:monthly:2026-11-30",
+    "retrieved_at": "2026-12-15T23:13:45.58466+05:30",
+    "contract_version": 1
+  },
+  "wip": {
+    "to": "2026-11-30",
+    "data": null,
+    "from": "2026-11-30",
+    "limit": 50,
+    "scope": "CLOSING_POSITION",
+    "offset": 0,
+    "reason": "NO_CUTOFF_EVIDENCE",
+    "source": "wip_close",
+    "status": "UNAVAILABLE",
+    "section": "wip",
+    "report_id": "sasv:wip:2026-11-30",
+    "retrieved_at": "2026-12-15T23:13:45.58466+05:30",
+    "contract_version": 1
+  },
+  "daily": {
+    "to": "2026-12-14",
+    "data": {
+      "current": {
+        "to": "2026-12-14",
+        "from": "2026-12-14",
+        "status": "PROVISIONAL",
+        "source_watermark": "2026-12-15T11:44:55.688731+05:30",
+        "observed_mapped_amount": 697234.34
+      },
+      "previous": {
+        "to": "2026-12-13",
+        "from": "2026-12-13",
+        "status": "UNAVAILABLE",
+        "source_watermark": null,
+        "observed_mapped_amount": null
+      },
+      "prior_year": {
+        "to": "2025-12-14",
+        "from": "2025-12-14",
+        "status": "UNAVAILABLE",
+        "source_watermark": null,
+        "observed_mapped_amount": null
+      }
+    },
+    "from": "2026-12-14",
+    "limit": 50,
+    "scope": "PERIOD_FLOW",
+    "offset": 0,
+    "reason": "MAPPED_ONLY_NO_CERTIFIED_GROWTH",
+    "source": "ei_sales_period_groups",
+    "status": "PARTIAL",
+    "section": "sales",
+    "report_id": "sasv:daily:2026-12-14",
+    "retrieved_at": "2026-12-15T23:13:45.58466+05:30",
+    "contract_version": 1
+  }
+}
+```
+
+The measured monthly document took 11.50 seconds to generate and occupied 7,270,195 bytes before HTTP encoding. Use the manifest and server pages for large documents. The RPC has a 30-second generation budget. Signed PostgREST testing passed on hosted disposable fixtures. Confirm production HTTP timeout behavior with a signed-in issuer before client rollout. Do not automatically retry generation on timeout. No scheduler or recipient workflow is authorized.
 
 ## Representative evidence and acceptance
 
