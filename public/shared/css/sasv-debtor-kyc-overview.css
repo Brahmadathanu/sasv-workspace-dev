@@ -210,3 +210,7 @@
 }
 @container kov (max-width: 380px) { .kov-stack tr { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container kov (max-width: 520px) { .kov-tile { grid-template-columns: minmax(0, 1fr); } }
+/* The verified progress in the module header is real information: keep it on every width (the workbench stylesheet hides it below 1100 px); only its bar yields to space. The shortcuts button stays hidden on phones. */
+.kyc-wb .kyc-top-progress { display: block; }
+@media (max-width: 1099px) { .kyc-wb .kyc-top-progress .kyc-bar { display: none; } }
+@media (max-width: 639px) { .kyc-wb .kyc-top-progress .kyc-progress { gap: 6px; } .kyc-wb .kyc-top-progress .kyc-progress-num small { font-size: 11px; } }

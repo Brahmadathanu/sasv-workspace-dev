@@ -175,7 +175,7 @@
 }
 @media (min-width: 640px) { .kyc-grid3 .ei-w2, .kyc-grid3 .kyc-w2 { grid-column: span 2; } }
 @media (max-width: 639px) {
-  .kyc-lbl { display: none; } .kyc-btn.kyc-filter-btn .kyc-lbl { display: inline; } .kyc-tagline { display: none; }
+  .kyc-lbl { display: none; } .kyc-btn.kyc-filter-btn .kyc-lbl { display: inline; } .kyc-top-progress, .kyc-tagline { display: none; }
   .kyc-summary { padding: 6px 10px; }
   .kyc-dh { padding: 10px 12px; flex-wrap: wrap; } .kyc-dnav { order: 3; width: 100%; justify-content: flex-end; }
   .kyc-form { padding: 10px 12px 12px; } .kyc-actions { padding: 8px 12px; } .kyc-buttons { width: 100%; } .kyc-buttons .kyc-btn { flex: 1 1 auto; }
@@ -184,9 +184,7 @@
   .kyc-wb input, .kyc-wb select, .kyc-wb textarea { font-size: var(--sasv-text-sm, 0.8125rem) !important; }
   .kyc-fld-l em { display: none; }
 }
-/* the verified progress stays on every width (it is real information); only its bar yields to space, and the shortcuts button is already hidden on phones */
-@media (max-width: 1099px) { .kyc-top-progress .kyc-bar { display: none; } }
-@media (max-width: 639px) { .kyc-top-progress .kyc-progress { gap: 6px; } .kyc-top-progress .kyc-progress-num small { font-size: 11px; } }
+@media (max-width: 1099px) { .kyc-top-progress { display: none; } }
 
 /* page chrome (standalone) and the Executive Intelligence full-viewport host */
 body.kyc-page { margin: 0; padding: 0; max-width: none; height: 100vh; height: 100dvh; overflow: hidden; background: var(--sasv-bg, #f4f7f8); }
