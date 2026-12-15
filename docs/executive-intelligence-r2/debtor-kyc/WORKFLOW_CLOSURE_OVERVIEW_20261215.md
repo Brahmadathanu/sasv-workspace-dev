@@ -17,6 +17,12 @@ Status: server and client implementation closed; PWA owner-accepted; production 
 - Release: https://github.com/Brahmadathanu/sasv-workspace-dev/releases/tag/v6.8.0 (not draft, not prerelease; target `f0256ea0`; assets: installer, blockmap, ZIP, `latest.yml`, `SHA256SUMS.txt`). v6.7.0 and earlier assets are unchanged (v6.7.0 still has its five assets).
 - The installer remains unsigned under the established release posture.
 
+## Primary development PC synchronization — owner acceptance
+- On 15 December 2026 the owner confirmed that the primary developer PC workspace was synchronized with the repository and that the application launched successfully using `npm start`. This closes local-source delivery in addition to the production PWA and stable Electron publication.
+- Evidence is the owner's confirmation; the remote reviewer did not inspect the PC filesystem, exact local HEAD, dependency installation log or installed-client upgrade. The latter remains a separate operational check.
+- Future release closure should include safe synchronization of the primary development workspace (not merely a feature worktree), preservation of local configuration and unrelated work, dependency alignment where necessary, and a fresh `npm start` smoke check. Record the local and remote revisions and any exceptions. Do not reset or discard local work.
+- Subsequent documentation-only commits do not require rebuilding or republishing Electron; ordinary safe source synchronization can incorporate them.
+
 ## Outstanding limitations
 - Actual installed Electron upgrade and signed-in workstation smoke are unverified. The local environment has no Electron runtime installed in the worktree, so the main-process smoke ran only on the hosted Windows runner; the local security-hardening and updater-compatibility smoke tests passed.
 - Live authenticated review of the Overview with production data was not performed by this workflow; acceptance relied on the owner's PWA review and fixture-based verification.
