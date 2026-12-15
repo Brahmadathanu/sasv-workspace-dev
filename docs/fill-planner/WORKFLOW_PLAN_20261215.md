@@ -1,7 +1,7 @@
 # Fill Planner — allocation correction and ERP workflow redesign
 
 **Date:** 2026-12-15 (IST)  
-**Status:** Server draft implemented and tested in isolated PostgreSQL. Hosted acceptance and deployment remain open. See [server evidence](SERVER_EVIDENCE.md) and [current contract](SERVER_CONTRACT.md). Earlier proposals below are historical where superseded.  
+**Status:** Server draft implemented and tested in isolated PostgreSQL. Hosted acceptance and deployment remain open. See [server evidence](SERVER_EVIDENCE.md) and [current contract](SERVER_CONTRACT.md). Earlier proposals below are historical where superseded.
 **Owner:** Dr. Brahmadathan U.  
 **Repository:** Brahmadathanu/sasv-workspace-dev  
 **Live Supabase:** qhmoqtxpeasamtlxaoak  

@@ -1,4 +1,4 @@
--- Run only in isolated PostgreSQL test environment with candidate installed.
+-- Run only in isolated PostgreSQL test environment with the canonical migration installed.
 BEGIN;
 DO $test$
 DECLARE
@@ -46,7 +46,7 @@ BEGIN
   BEGIN PERFORM app_private.fill_allocate(jsonb_set(fixture,'{7,urgent}','2'),4.55); EXCEPTION WHEN SQLSTATE '22023' THEN failed:=true; END;
   IF NOT failed THEN RAISE EXCEPTION 'Excess urgent accepted'; END IF;
   IF has_function_privilege('anon','app_private.fill_allocate(jsonb,numeric)','EXECUTE') THEN RAISE EXCEPTION 'Anonymous core access'; END IF;
-  RAISE NOTICE 'Candidate core regression passed';
+  RAISE NOTICE 'Canonical core regression passed';
 END;
 $test$;
 ROLLBACK;
