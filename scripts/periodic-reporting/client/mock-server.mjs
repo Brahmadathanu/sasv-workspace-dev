@@ -14,7 +14,7 @@ export function createMock(opts = {}) {
   const clock = () => new Date().toISOString();
   const kindOk = (kind, end) => {
     if (!["daily", "weekly", "monthly", "wip"].includes(kind) || !isDate(end)) return false;
-    if (end >= "2026-12-15") return false; // open periods (test clock: 15 Dec 2026)
+    if (end >= new Date(Date.now() + 19800000).toISOString().slice(0, 10)) return false; // open periods (IST today)
     const d = new Date(end + "T00:00:00Z");
     if (kind === "weekly") return d.getUTCDay() === 0;
     if (kind === "monthly" || kind === "wip") return new Date(d.getTime() + 86400000).getUTCDate() === 1;

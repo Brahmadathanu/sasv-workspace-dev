@@ -42,7 +42,7 @@ export async function launch() {
 }
 
 // Opens a page wired to a fresh mock. Returns { page, mock, close }.
-export async function openApp(browser, base, { mockOptions = {}, viewport = { width: 1280, height: 900 }, query = "", contextOptions = {} } = {}) {
+export async function openApp(browser, base, { mockOptions = {}, viewport = { width: 1280, height: 900 }, query = "", contextOptions = {}, path = "/shared/executive-mis-dashboard.html", open = false } = {}) {
   const mock = createMock(mockOptions);
   const context = await browser.newContext({ viewport, ...contextOptions });
   const page = await context.newPage();
@@ -57,6 +57,7 @@ export async function openApp(browser, base, { mockOptions = {}, viewport = { wi
     const r = await mock.handle(name, args);
     await route.fulfill({ status: r.status, contentType: "application/json", body: r.text });
   });
-  await page.goto(`${base}/shared/periodic-reporting.html${query}`);
+  await page.goto(`${base}${path}${query}`);
+  if (open) { await page.waitForSelector("#openPeriodic:not([hidden])", { timeout: 15000 }); await page.click("#openPeriodic"); await page.waitForSelector(".prd-panel"); }
   return { page, mock, errors, close: () => context.close() };
 }

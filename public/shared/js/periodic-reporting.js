@@ -1,8 +1,8 @@
-// Periodic Management Reporting — module entry (PWA and Electron).
+// Periodic Management Reporting — workspace controller, mounted from the Executive Intelligence "Periodic Reporting" drawer (PWA and Electron).
+// It is NOT a standalone application module: there is no page, tile or registration of its own; it opens as a full-screen overlay over EI.
 // One authenticated session, six server RPCs. Live previews are reads; the formal frozen document is created only by an explicit,
 // single, never-retried generation request. Publication records issue inside the application and sends nothing anywhere.
 import { supabase } from "./supabaseClient.js";
-import { Platform } from "./platform.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js";
 import * as C from "./periodic-reporting-contract.js";
 import { liveApi, ReportError } from "./periodic-reporting-api.js";
@@ -13,8 +13,8 @@ import { esc, chip } from "./periodic-reporting-charts.js";
 import * as X from "./periodic-reporting-export.js";
 import { mountAcceptance } from "./periodic-reporting-acceptance.js";
 
-const root = document.getElementById("prRoot");
-const maskEl = document.getElementById("prMask");
+let host = null, root = null, maskEl = null; // the full-screen workspace overlay, created by openPeriodicWorkspace()
+const disposers = [];
 const api = liveApi(supabase);
 
 const SECTIONS_OF_CHAPTER = {
@@ -202,7 +202,7 @@ function openDialog(html, { role = "dialog" } = {}) {
   closeDialog();
   dlgEl = document.createElement("div"); dlgEl.className = "pr-dlg-wrap";
   dlgEl.innerHTML = `<div class="pr-dlg" role="${role}" aria-modal="true" tabindex="-1">${html}</div>`;
-  document.body.appendChild(dlgEl);
+  host.appendChild(dlgEl);
   dlgEl.querySelector(".pr-dlg").focus();
   dlgEl.addEventListener("click", (ev) => { const a = ev.target.closest("[data-act]")?.dataset.act; if (a === "dlg-close") closeDialog(); if (a === "retry-open") { const id = ev.target.closest("[data-id]").dataset.id; closeDialog(); openSnapshot(id); } });
   dlgEl.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeDialog(); });
@@ -333,15 +333,15 @@ function wipBody(d) {
 }
 function render() {
   if (S.access.status === "loading") { root.innerHTML = `<p class="pr-boot">Loading…</p>`; return; }
-  if (S.access.status === "nosession") { if (Platform.isElectron) location.href = "/login.html"; else Platform.goHome(); return; }
+  if (S.access.status === "nosession") { root.innerHTML = `<div class="pr-denied" role="alert"><h1>Periodic Management Reporting</h1><p>Your session has ended. Please sign in again.</p><button class="pr-btn" data-act="home">Close</button></div>`; return; }
   if (S.access.status !== "ok" || !hasEntry(S.access.caps)) {
     root.setAttribute("aria-busy", "false");
-    root.innerHTML = `<div class="pr-denied" role="alert"><h1>Periodic Management Reporting</h1><p>${S.access.status === "denied" || (S.access.status === "ok") ? "You do not have permission to open management reporting." : "Could not verify your access. Please refresh the page or try again shortly."}</p><button class="pr-btn" data-act="home">Home</button></div>`;
+    root.innerHTML = `<div class="pr-denied" role="alert"><h1>Periodic Management Reporting</h1><p>${S.access.status === "denied" || (S.access.status === "ok") ? "You do not have permission to open management reporting." : "Could not verify your access. Please refresh the page or try again shortly."}</p><button class="pr-btn" data-act="home">Close</button></div>`;
     return;
   }
   root.setAttribute("aria-busy", "false");
   const focus = document.activeElement?.id;
-  root.innerHTML = `<div id="prApp" class="pr-app"><header class="pr-top"><button class="pr-btn pr-btn-ghost pr-home" data-act="home" aria-label="Home">‹ Home</button><div class="pr-top-t"><span class="pr-top-k">SASV · Production</span><h1>Periodic Management Reporting</h1></div><button class="pr-btn pr-btn-ghost" data-act="acceptance" title="Acceptance self-check">Acceptance check</button></header>
+  root.innerHTML = `<div id="prApp" class="pr-app"><header class="pr-top"><button class="pr-btn pr-btn-ghost pr-home" data-act="home" aria-label="Close and return to Executive Intelligence">✕ Close</button><div class="pr-top-t"><span class="pr-top-k">SASV · Production</span><h1>Periodic Management Reporting</h1></div><button class="pr-btn pr-btn-ghost" data-act="acceptance" title="Acceptance self-check">Acceptance check</button></header>
     ${S.notice ? `<p class="pr-notice pr-notice-${esc(S.notice.tone)}" role="status">${esc(S.notice.text)} <button class="pr-linkbtn" data-act="dismiss">Dismiss</button></p>` : ""}
     <nav class="pr-kinds" role="tablist" aria-label="Report">${C.KIND_IDS.map((id) => `<button role="tab" aria-selected="${S.kind === id}" data-act="kind" data-k="${id}" class="pr-kind pr-kind-${id}"><span class="pr-kind-c">${esc(C.KINDS[id].cadence)}</span><b>${esc(C.KINDS[id].short)}</b><small>${id === "wip" ? "Finance · formal" : C.KINDS[id].title}</small></button>`).join("")}</nav>
     <div class="pr-controls">${periodControls()}<div class="pr-ctx-id">${S.ctx ? `<span>${esc(S.ctx.report_id)}</span><span>${esc(C.fmtDate(S.ctx.from))} – ${esc(C.fmtDate(S.ctx.to))} · IST</span>` : ""}</div></div>
@@ -353,9 +353,9 @@ function render() {
 function renderReportOnly(force = false) {
   const stage = document.getElementById("prStage");
   if (!stage) return render();
-  const y = window.scrollY;
+  const y = host.scrollTop;
   stage.innerHTML = body();
-  window.scrollTo(0, y);
+  host.scrollTop = y;
   observeChapters();
   if (force) return;
 }
@@ -369,12 +369,12 @@ function observeChapters() {
 }
 
 // ---- events -------------------------------------------------------------------------------------------------------------------------------
-document.addEventListener("click", async (ev) => {
+const onClick = async (ev) => {
   const el = ev.target.closest("[data-act]"); if (!el || el.closest(".pr-dlg-wrap")) return;
   const a = el.dataset.act;
   if (S.busy) return;
   const menu = el.closest("details.pr-menu"); if (menu) menu.open = false;
-  if (a === "home") Platform.goHome();
+  if (a === "home") closeWorkspace();
   else if (a === "dismiss") { S.notice = null; render(); }
   else if (a === "kind") { if (S.kind !== el.dataset.k) { S.kind = el.dataset.k; S.end = C.defaultEnd(S.kind); S.mode = "live"; S.frozen = null; S.view = "report"; S.notice = null; await loadContext(); } }
   else if (a === "mode") { if (el.dataset.m === "frozen") { const v = versionsFor()[0]; if (S.frozen && S.frozen.doc.to === S.end && S.frozen.doc.kind === S.kind) { S.mode = "frozen"; render(); } else if (v) openSnapshot(v.snapshot_id); } else { S.mode = "live"; render(); } }
@@ -393,20 +393,20 @@ document.addEventListener("click", async (ev) => {
   else if (a === "acceptance") openAcceptance();
   const more = ev.target.closest("[data-annex-more]");
   if (more) { S.annexLimit = Infinity; renderReportOnly(); }
-});
-document.addEventListener("change", (ev) => {
+};
+const onChange = (ev) => {
   if (S.busy) return;
   if (ev.target.id === "prPeriod") { S.end = ev.target.value; S.mode = "live"; S.frozen = null; S.view = "report"; loadContext(); }
   if (ev.target.id === "prArchive") { S.end = C.snapEnd(S.kind, ev.target.value); S.mode = "live"; S.frozen = null; loadContext(); }
-});
-document.addEventListener("submit", (ev) => {
+};
+const onSubmit = (ev) => {
   const f = ev.target.closest("[data-form=open]"); if (!f) return;
   ev.preventDefault();
   const id = f.querySelector("input").value.trim().toLowerCase();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) { S.notice = { tone: "warn", text: "That is not a snapshot ID." }; return render(); }
   openSnapshot(id);
-});
-window.addEventListener("afterprint", () => { if (S.printAll) { S.printAll = false; document.body.classList.remove("pr-print-annex"); renderReportOnly(); } });
+};
+const onAfterPrint = () => { if (S.printAll) { S.printAll = false; document.body.classList.remove("pr-print-annex"); renderReportOnly(); } };
 
 function openAcceptance() {
   openDialog(`<div id="prAcc"></div>`);
@@ -417,7 +417,7 @@ function openAcceptance() {
 // ---- lifecycle ----------------------------------------------------------------------------------------------------------------------------
 async function refreshAccess() {
   const next = await readAccess();
-  if (next.status === "nosession") { clearSensitive(); return Platform.goHome(); }
+  if (next.status === "nosession") { clearSensitive(); return render(); }
   if (next.status === "error" || next.status === "unavailable") return; // keep what was granted; the server enforces every request
   const sig = capabilitySignature(next.caps);
   const had = S.access.caps ? capabilitySignature(S.access.caps) : "";
@@ -427,20 +427,56 @@ async function refreshAccess() {
 }
 let lastCheck = Date.now();
 const recheck = () => { if (S.busy || Date.now() - lastCheck < 30000) return; lastCheck = Date.now(); refreshAccess(); };
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") recheck(); });
-window.addEventListener("focus", recheck);
-supabase.auth.onAuthStateChange?.((event) => { if (event === "SIGNED_OUT") { clearSensitive(); Platform.goHome(); } });
+const onVisible = () => { if (document.visibilityState === "visible") recheck(); };
 
-(async function init() {
+// ---- mounting: a full-screen overlay over Executive Intelligence ------------------------------------------------------------------------------
+export function isWorkspaceOpen() { return !!host; }
+export function closeWorkspace() {
+  if (!host || S.busy) return;
+  disposers.splice(0).forEach((f) => { try { f(); } catch { /* ignore */ } });
+  clearInterval(ticker); window.onbeforeunload = null;
+  S.epoch++; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.frozen = null; S.ctx = null; S.mode = "live"; S.view = "report"; S.notice = null; // report content is not retained after closing
+  document.body.classList.remove("pr-is-busy", "pr-ws-open");
+  const back = host.__return; host.remove(); host = root = maskEl = null;
+  document.querySelectorAll("[data-pr-inert]").forEach((el) => { el.inert = false; el.removeAttribute("data-pr-inert"); });
+  window.dispatchEvent(new CustomEvent("sasv:periodic-closed"));
+  back?.isConnected && back.focus?.({ preventScroll: true });
+}
+/** Opens the workspace. opts: { kind, end, generate } — "generate" asks for the normal confirm-then-generate flow once the period is loaded. */
+export async function openPeriodicWorkspace(opts = {}) {
+  if (host) return;
+  host = document.createElement("div");
+  host.className = "pr-overlay pr-page"; host.setAttribute("role", "dialog"); host.setAttribute("aria-modal", "true"); host.setAttribute("aria-label", "Periodic Management Reporting"); host.tabIndex = -1;
+  host.innerHTML = `<div id="prRoot" aria-busy="true"></div><div id="prMask" class="pr-mask" hidden></div>`;
+  host.__return = opts.returnTo || document.activeElement;
+  root = host.querySelector("#prRoot"); maskEl = host.querySelector("#prMask");
+  [...document.body.children].forEach((el) => { if (!el.hasAttribute("inert")) { el.inert = true; el.setAttribute("data-pr-inert", ""); } });
+  document.body.appendChild(host); document.body.classList.add("pr-ws-open");
+  host.addEventListener("click", onClick); host.addEventListener("change", onChange); host.addEventListener("submit", onSubmit);
+  host.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !S.busy && !dlgEl) closeWorkspace(); });
+  window.addEventListener("afterprint", onAfterPrint); document.addEventListener("visibilitychange", onVisible); window.addEventListener("focus", recheck);
+  const sub = supabase.auth.onAuthStateChange?.((event) => { if (event === "SIGNED_OUT") { clearSensitive(); S.busy = null; closeWorkspace(); } });
+  disposers.push(() => { window.removeEventListener("afterprint", onAfterPrint); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", recheck); sub?.data?.subscription?.unsubscribe?.(); });
+  host.focus({ preventScroll: true });
+  const mine = host;
   S.access = await readAccess();
+  if (host !== mine) return;
   if (S.access.status === "ok" && hasEntry(S.access.caps)) {
     loadVersions();
-    const p = new URLSearchParams(location.search);
-    if (C.isKind(p.get("kind"))) { S.kind = p.get("kind"); S.end = C.defaultEnd(S.kind); }
-    if (p.get("end") && !C.periodProblem(S.kind, p.get("end"))) S.end = p.get("end");
+    if (C.isKind(opts.kind)) { S.kind = opts.kind; S.end = C.defaultEnd(S.kind); }
+    if (opts.end && !C.periodProblem(S.kind, opts.end)) S.end = opts.end;
+    S.mode = "live"; S.view = "report";
     render();
     await loadContext();
-    const snap = p.get("snapshot");
-    if (snap && /^[0-9a-f-]{36}$/i.test(snap)) openSnapshot(snap);
+    if (host !== mine) return;
+    if (opts.snapshot && /^[0-9a-f-]{36}$/i.test(opts.snapshot)) return openSnapshot(opts.snapshot);
+    if (opts.generate) await generateWhenReady(mine);
   } else render();
-})();
+}
+async function generateWhenReady(mine) {
+  if (S.kind === "wip") for (let i = 0; i < 60 && host === mine && !S.live.wip && !S.liveErrors.wip; i++) await new Promise((r) => setTimeout(r, 250));
+  if (host !== mine || !S.ctx) return;
+  const gated = S.kind === "wip" && S.live.wip?.status !== "CERTIFIED";
+  if (!hardIssuerOk() || gated) { S.notice = { tone: "warn", text: gated ? "The WIP Statement can be generated only after the server reports an approved, reconciled close." : "Generating a frozen version needs issuing rights." }; return render(); }
+  generate();
+}

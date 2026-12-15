@@ -1,3 +1,10 @@
+/* ---- isolation from the Executive Intelligence host page (global style.css element rules). Zero-ish specificity and placed first so every
+   component rule below still wins; this only neutralises inherited host defaults (centred headers, green h1, nowrap/ellipsis cells). ---- */
+:is(.pr-overlay, .pr-offscreen, .pr-a4host, .pr-raster-root, .prd-panel) :where(td, th) { white-space: normal; overflow: visible; text-overflow: clip; font-size: inherit; }
+:is(.pr-overlay, .pr-offscreen, .pr-a4host, .pr-raster-root, .prd-panel) :where(header) { text-align: left; margin: 0; }
+:is(.pr-overlay, .pr-offscreen, .pr-a4host, .pr-raster-root, .prd-panel) :where(h1) { margin: 0; font-size: inherit; color: inherit; }
+.pr-overlay .pr-top h1 { color: #14263b; text-align: left; }
+
 /* SASV Periodic Management Reporting — publication design system.
    Ink-navy and botanical green on warm paper; Fraunces for headlines and hero figures, Inter for text and tables.
    One stylesheet serves the screen app, the portrait share cards (540 px, exported 2×), A4 print and the formal WIP statement. */
@@ -255,9 +262,9 @@
 .pw-gate { display: flex; gap: 16px; background: #fff; border: 1px solid #e3b4a8; border-left: 6px solid var(--ink); border-radius: 14px; padding: 20px 22px; } .pw-gate h2 { margin: 0 0 8px; font: 700 20px var(--serif); } .pw-gate p { margin: 0 0 8px; font-size: 14px; line-height: 1.5; color: var(--ink2); } .pw-gate-ic { font-size: 28px; }
 
 /* ---- print: A4 -------------------------------------------------------------------------------------------------------------------------- */
-@page { size: A4 portrait; margin: 13mm 11mm 15mm; }
+/* @page is injected at print time by periodic-reporting-export.js so Executive Intelligence printing is never affected. */
 @media print {
-  html, body, .pr-page { background: #fff !important; }
+  body.pr-ws-open, body.pr-ws-open .pr-page { background: #fff !important; }
   .pr-top, .pr-kinds, .pr-controls, .pr-toolbar, .pr-hint, .pr-vers, .pr-open, .pr-notice, .pr-seg-sub, .pr-mask, .pr-dlg-wrap, .pr-annex-more, .pw-actions-note, .pw-gate, .pr-menu { display: none !important; }
   .pr-app { max-width: none; padding: 0; } .pr-stage { margin: 0; }
   .pr-doc, .pr-annexes, .pw-doc { box-shadow: none; border: 0; border-radius: 0; background: #fff; } .pr-doc { container-type: normal; }
@@ -270,8 +277,35 @@
   .pr-annex { break-before: page; } .pr-annex:first-of-type { break-before: auto; } .pr-annex-tbl thead { display: table-header-group; } .pr-annex-tbl tr { break-inside: avoid; } .pr-tablewrap { overflow: visible; }
   .pr-annex-tbl td, .pr-annex-tbl th { font-size: 8pt; padding: 3px 5px; } .pr-tbl-ev td, .pr-tbl-ev th { font-size: 8pt; }
   .pw-doc { padding: 0; } .pw-tablewrap { border: 0; overflow: visible; } .pw-tbl { min-width: 0; width: 100%; font-size: 8pt; } .pw-tbl th, .pw-tbl td { padding: 2.4px 4px; } .pw-tbl thead { display: table-header-group; } .pw-tbl tfoot { display: table-row-group; }
-  a { color: inherit; text-decoration: none; }
+  .pr-overlay a { color: inherit; text-decoration: none; }
 }
 .pr-offscreen { background: #fff; }
 .pr-offscreen .pr-doc { box-shadow: none; border-radius: 0; border: 0; }
 .pr-a4host .pr-doc { width: 794px; container-type: normal; } .pr-a4host .pr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pr-a4host .pr-wide { grid-column: 1 / -1; } .pr-a4host .pr-kpi { flex-basis: 30%; } .pr-a4host .pr-evidence { display: none; }
+
+/* ---- integration with Executive Intelligence: header trigger, drawer and full-screen workspace overlay ------------------------------------------ */
+.pr-overlay { position: fixed; inset: 0; z-index: 3000; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; background: #ece7db; outline: 0; padding-top: env(safe-area-inset-top); }
+.pr-overlay .pr-app { min-height: 100%; }
+.ei-periodic-trigger { gap: 6px; }
+.prd-scrim { position: fixed; inset: 0; z-index: 2900; background: rgba(15, 28, 44, .45); }
+.prd-panel { position: fixed; z-index: 2950; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); background: #fbf8f0; color: #14263b; box-shadow: -18px 0 40px rgba(15, 28, 44, .25); display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; transform: translateX(0); transition: transform .22s ease; padding-top: env(safe-area-inset-top); }
+.prd-panel[hidden] { display: none; }
+.prd-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 18px 12px; border-bottom: 1px solid #e2dccb; }
+.prd-head h2 { margin: 0; font: 700 20px Fraunces, Georgia, serif; } .prd-head small { display: block; color: #6b7686; font-size: 12px; margin-top: 2px; }
+.prd-x { border: 1px solid #d6cfbd; background: #fff; border-radius: 10px; width: 36px; height: 36px; cursor: pointer; font-size: 16px; color: #14263b; }
+.prd-body { padding: 14px 18px 18px; overflow: auto; display: grid; gap: 14px; flex: 1; align-content: start; }
+.prd-lab { font: 700 10.5px Inter, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #6b7686; margin: 0 0 6px; }
+.prd-kinds { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.prd-kind { display: grid; grid-template-columns: 6px 1fr; border: 1px solid #d6cfbd; border-radius: 12px; background: #fff; cursor: pointer; text-align: left; overflow: hidden; padding: 0; font: inherit; color: inherit; }
+.prd-kind i { background: var(--kc, #1d5c4d); } .prd-kind span { padding: 10px 12px; display: grid; gap: 1px; } .prd-kind b { font: 700 15px Fraunces, Georgia, serif; } .prd-kind small { color: #6b7686; font-size: 12px; } .prd-kind em { font: 700 10px Inter; letter-spacing: .1em; text-transform: uppercase; color: var(--kc, #1d5c4d); font-style: normal; }
+.prd-kind[aria-pressed="true"] { border-color: #14263b; box-shadow: 0 0 0 2px #14263b inset; background: #f4efe2; }
+.prd-kind[data-k="daily"] { --kc: #1f8a85; } .prd-kind[data-k="weekly"] { --kc: #2d6aa8; } .prd-kind[data-k="monthly"] { --kc: #c98a12; } .prd-kind[data-k="wip"] { --kc: #14263b; }
+.prd-field select, .prd-field input { width: 100%; min-height: 42px; border: 1px solid #d6cfbd; border-radius: 10px; background: #fff; padding: 0 10px; font: 500 15px Inter, sans-serif; color: #14263b; }
+.prd-note { margin: 0; font-size: 12px; line-height: 1.45; color: #4a5667; }
+.prd-actions { display: grid; gap: 8px; }
+.prd-btn { min-height: 44px; border-radius: 11px; border: 1px solid #14263b; background: #fff; color: #14263b; font: 700 14px Inter, sans-serif; cursor: pointer; padding: 0 14px; }
+.prd-btn-primary { background: #1d5c4d; border-color: #1d5c4d; color: #fff; }
+.prd-btn:disabled { opacity: .5; cursor: not-allowed; }
+.prd-warn { background: #fbe9c7; color: #6b4300; border-radius: 10px; padding: 8px 10px; font-size: 12.5px; }
+@media (max-width: 720px) { .prd-panel { width: 100vw; } }
+@media print { body.pr-ws-open > *:not(.pr-overlay) { display: none !important; } .pr-overlay { position: static; overflow: visible; background: #fff; padding: 0; } }

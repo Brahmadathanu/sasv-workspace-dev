@@ -4,7 +4,7 @@ Branch `claude/beautiful-maxwell-4rqcxb` · draft PR · built on server PR #621 
 **Status: implemented and verified against a synthetic mock of the six RPCs; authenticated production acceptance is PENDING and needs the owner's signed-in session.**
 
 ## 1. Scope delivered
-One module, `public/shared/periodic-reporting.html` (+ `js/periodic-reporting*.js`, `css/sasv-periodic-reporting.css`, bundled Fraunces font), serving four reports through one interface: **Daily Management Brief, Weekly Management Review, Monthly Executive Performance Report, Monthly Consolidated WIP Statement**.
+**An integrated facility of Executive Intelligence — not an application module.** A **Periodic Reporting** button in the EI header opens a right-hand **drawer** (full screen on phones) for report selection, period selection (list + archive date) and generation; **Open preview** / **Generate frozen version…** open a **full-screen workspace overlay** (preview, annexures, frozen versions, publication, exports). Files: `js/ei-periodic-launcher.js` (additive script on `executive-mis-dashboard.html`), `js/ei-periodic-drawer.js`, `js/periodic-reporting*.js`, `css/sasv-periodic-reporting.css`, bundled Fraunces. There is no standalone page, dashboard tile or module registration. Four reports through one interface: **Daily Management Brief, Weekly Management Review, Monthly Executive Performance Report, Monthly Consolidated WIP Statement**.
 
 | Capability | Implementation |
 |---|---|
@@ -38,15 +38,18 @@ Ink-navy + botanical green on warm paper with amber/rust/blue/violet/teal accent
 - Real-size browser memory/time for PDF of ~300 pages was measured on synthetic data only.
 
 ## 4. Owner acceptance on the phone (installed PWA, signed in as an issuer)
-1. Open the Netlify deploy preview of the PR → `/shared/periodic-reporting.html` (the launcher tile needs the owner-run SQL below; direct URL works without it).
-2. Tap **Acceptance check** (top right) → *Run read-only checks* (period context, section, paged retrieval of an existing snapshot if you have one). Copy the receipt.
-3. Optional ticks in the same dialog: *Generate a Daily test snapshot* (creates one persistent, unpublished test version, retrieves it twice and compares fingerprints); *Time a Monthly generation* (one version; reports elapsed seconds vs the 30 s budget); *Check WIP gate* (expects 55000 or CERTIFIED, creates nothing when blocked). Publication is a separate explicit tick — leave it off unless an issued record is acceptable.
-4. Open each of the four reports: live preview → Generate → verify mask → frozen document → Export (mobile images → share into WhatsApp manually; PDF).
-5. Check a non-issuer account sees preview only and a 42501 account sees the clear state.
-Paste the copied receipts into the PR.
+1. Open the Netlify deploy preview of PR #622 → **Executive Intelligence** (its normal launcher tile). Confirm the seven lenses are as before and a **Periodic Reporting** button appears in the header (icon only on phones).
+2. Tap it → drawer: pick a report and period → **Open preview**. In the workspace tap **Acceptance check** (top right) → *Run read-only checks*; copy the receipt.
+3. Optional ticks in the same dialog: *Generate a Daily test snapshot* (one persistent, unpublished test version, retrieved twice, fingerprints compared); *Time a Monthly generation* (one version; elapsed vs the 30 s budget); *Check WIP gate* (expects 55000 or CERTIFIED; creates nothing when blocked). Leave publication off unless an issued record is acceptable.
+4. For each of the four reports: drawer → **Generate frozen version…** → confirm → mask → frozen document → Export (mobile images → share into WhatsApp manually; PDF). Close with ✕ Close / Esc / Android back is not captured, so use ✕ Close.
+5. Check a non-issuer sees preview only (Generate disabled) and a Debtor-KYC-only account sees no Periodic Reporting button.
+Paste the copied receipts into the PR. Repeat once in Electron and once on desktop PWA: behaviour is identical (same page, same module graph).
 
-## 5. Registration / release
-`PERIODIC_REPORTING_MODULE_REGISTRATION.sql` is an **owner-run, idempotent data-only** script (module tile for PWA and Electron). It is not a migration and was not applied. `public/sw.js` is protected and was not edited, so the new assets are fetched network-first on first use and are not precached (an installed PWA needs connectivity on first open of this module; a precache bump belongs to a later reviewed change).
+## 5. Integration architecture, registration and release
+- Access reuses the existing contract: the launcher reads `ei_capabilities` (same RPC the EI controller uses) and shows the button to anyone who may enter EI and is not Debtor-KYC-only; issuing additionally needs `entry.edit` + `export` right, and every `ei_periodic_*` call is still authorised server-side. No new permission target, no `app_modules` / `app_module_clients` / `permission_targets` rows (the earlier registration script was removed).
+- `executive-mis-dashboard.js`, the seven lenses, `module-registry.js`, `public/sw.js` and `supabase/migrations` are **unchanged** (asserted by `integration.test.mjs`), so existing EI cache-bust pins and safeguards still hold. The only EI file touched is `executive-mis-dashboard.html` (one stylesheet link, one header button, one additive script tag).
+- The workspace overlay is a body-level fixed layer; the rest of the page is `inert` while it is open, the page-level generation mask sits inside it, Esc/✕ close it (blocked while a generation is running), report data is discarded on close, sign-out closes it. Host-page CSS leakage (centred headers, nowrap cells) is neutralised in `sasv-periodic-reporting.css`; print rules are scoped so EI printing is unaffected.
+- New assets are not precached (`sw.js` is protected). The EI HTML is served network-first, so an installed PWA picks up the new button/script on next load; the new modules have new URLs.
 Release readiness: **not ready to merge** until §4 passes. No merge, no Electron release, no external distribution, scheduling, WhatsApp/email dispatch or recipient management exists in this change.
 
 ## 6. Known limitations
