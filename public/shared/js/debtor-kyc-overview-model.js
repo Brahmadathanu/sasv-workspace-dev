@@ -1,7 +1,7 @@
 // Debtor KYC Overview model: ei_debtor_kyc_overview() (contract_version 1) -> view model, plus the exact register drill-down mapping.
 // DOM-free and deterministic. Strictly non-financial: the response is aggregate KYC counts only. No figure is hardcoded here; every number
 // shown comes from the response. The server owns every definition (see OVERVIEW_SERVER_DELIVERY_AND_CLIENT_HANDOVER_20261214.md).
-import { defaultState, MANDATORY_FIELDS, OPTIONAL_FIELDS } from "./debtor-kyc-model.js?v=20261215-kyc7";
+import { defaultState, MANDATORY_FIELDS, OPTIONAL_FIELDS } from "./debtor-kyc-model.js?v=20261215-kyc8";
 
 export const OVERVIEW_RPC = "ei_debtor_kyc_overview";
 export const CONTRACT_VERSION = 1;
@@ -20,8 +20,15 @@ const SUMMARY_KEYS = ["registered", "active", "draft", "inactive", "no_profile",
 const GROUP_KEYS = ["region", "godown", "state", "district", "area", "debtor_type"];
 const MANDATORY_ORDER = MANDATORY_FIELDS.map(([key]) => key);
 const OPTIONAL_ORDER = OPTIONAL_FIELDS.map(([key]) => key);
-const num = (value) => { const v = Number(value); return Number.isFinite(v) ? v : 0; };
 const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+// A required count is a finite, non-negative integer (a JSON number or its exact decimal text). Anything else is malformed, never a zero.
+const COUNT = Symbol("malformed");
+const strictCount = (value) => {
+  const v = typeof value === "number" ? value : typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN;
+  return Number.isSafeInteger(v) && v >= 0 ? v : COUNT;
+};
+// Display-side helper for values that are already validated (or purely presentational); never used to read the response.
+const num = (value) => { const v = Number(value); return Number.isFinite(v) ? v : 0; };
 
 export const fmtInt = (value) => new Intl.NumberFormat("en-IN").format(num(value));
 // A percentage of a denominator. A zero (or missing) denominator is "no data", never an invented 0% or 100%.
@@ -36,32 +43,52 @@ export function fmtAsOf(iso) {
   return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(d) + " IST";
 }
 
-// -> { ok: true, model } | { ok: false, reason }. A malformed or foreign-version payload is refused rather than rendered half-way.
+const GROUP_COUNTS = [["registered", "registered"], ["active", "active"], ["activeVerified", "active_verified"], ["pending", "pending"], ["activeAgencies", "active_agencies"],
+  ["activeStarAgencies", "active_star_agencies"], ["activeAgencyNetwork", "active_agency_network"], ["districts", "represented_districts"], ["areas", "represented_areas"]];
+// -> { ok: true, model } | { ok: false, reason, detail }. A malformed, incomplete or foreign-version payload is refused rather than rendered:
+// a missing, null, non-numeric, negative or non-integral required count is never read as a real zero. Valid zeros and nullable metadata
+// (id, code, parent_id, master_active) are preserved.
 export function normalizeOverview(data) {
-  if (!isObject(data)) return { ok: false, reason: "empty" };
-  if (Number(data.contract_version) !== CONTRACT_VERSION) return { ok: false, reason: "version" };
-  if (!isObject(data.summary) || !isObject(data.groups) || !Array.isArray(data.mandatory) || !Array.isArray(data.optional)) return { ok: false, reason: "shape" };
-  const summary = Object.fromEntries(SUMMARY_KEYS.map((key) => [key, num(data.summary[key])]));
+  const bad = (reason, detail = "") => ({ ok: false, reason, detail });
+  if (!isObject(data)) return bad("empty");
+  if (Number(data.contract_version) !== CONTRACT_VERSION) return bad("version");
+  if (!isObject(data.summary) || !isObject(data.groups) || !Array.isArray(data.mandatory) || !Array.isArray(data.optional)) return bad("shape");
+  const summary = {};
+  for (const key of SUMMARY_KEYS) { const v = strictCount(data.summary[key]); if (v === COUNT) return bad("malformed", `summary.${key}`); summary[key] = v; }
   const groups = {};
   for (const key of GROUP_KEYS) {
     const list = data.groups[key];
-    if (!Array.isArray(list)) return { ok: false, reason: "shape" };
-    groups[key] = list.filter(isObject).map((g) => ({
-      id: g.id == null ? null : Number(g.id), name: g.name == null || g.name === "" ? (g.id == null ? "Unassigned" : "Unnamed") : String(g.name), code: g.code == null ? null : String(g.code),
-      parentId: g.parent_id == null ? null : Number(g.parent_id), masterActive: g.master_active == null ? null : !!g.master_active,
-      registered: num(g.registered), active: num(g.active), activeVerified: num(g.active_verified), pending: num(g.pending),
-      activeAgencies: num(g.active_agencies), activeStarAgencies: num(g.active_star_agencies), activeAgencyNetwork: num(g.active_agency_network),
-      districts: num(g.represented_districts), areas: num(g.represented_areas),
-      unassigned: g.id == null, unresolved: g.id != null && g.master_active == null,
-    }));
+    if (!Array.isArray(list)) return bad("shape", `groups.${key}`);
+    groups[key] = [];
+    for (const [index, g] of list.entries()) {
+      if (!isObject(g)) return bad("malformed", `groups.${key}[${index}]`);
+      if (g.id != null && !(Number.isSafeInteger(Number(g.id)) && typeof g.id !== "boolean" && g.id !== "")) return bad("malformed", `groups.${key}[${index}].id`);
+      if (g.parent_id != null && !Number.isSafeInteger(Number(g.parent_id))) return bad("malformed", `groups.${key}[${index}].parent_id`);
+      if (g.master_active != null && typeof g.master_active !== "boolean") return bad("malformed", `groups.${key}[${index}].master_active`);
+      const row = {
+        id: g.id == null ? null : Number(g.id), name: g.name == null || g.name === "" ? (g.id == null ? "Unassigned" : "Unnamed") : String(g.name), code: g.code == null ? null : String(g.code),
+        parentId: g.parent_id == null ? null : Number(g.parent_id), masterActive: g.master_active == null ? null : g.master_active,
+      };
+      for (const [prop, field] of GROUP_COUNTS) { const v = strictCount(g[field]); if (v === COUNT) return bad("malformed", `groups.${key}[${index}].${field}`); row[prop] = v; }
+      row.unassigned = row.id == null; row.unresolved = row.id != null && row.masterActive == null;
+      groups[key].push(row);
+    }
   }
-  const cover = (list, order) => order.map((field) => {
-    const c = list.find((item) => isObject(item) && item.field === field);
-    return c ? { field, denominator: num(c.denominator), recorded: num(c.recorded), missing: num(c.missing), registerMissing: num(c.register_missing) } : null;
-  });
-  const mandatory = cover(data.mandatory, MANDATORY_ORDER), optional = cover(data.optional, OPTIONAL_ORDER);
-  if (mandatory.includes(null) || optional.includes(null)) return { ok: false, reason: "shape" };
-  return { ok: true, model: { asOf: typeof data.as_of === "string" ? data.as_of : "", summary, groups, mandatory, optional } };
+  const cover = (list, order, label) => {
+    const out = [];
+    for (const field of order) {
+      const c = list.find((item) => isObject(item) && item.field === field);
+      if (!c) return bad("shape", `${label}.${field}`);
+      const [denominator, recorded, missing, registerMissing] = ["denominator", "recorded", "missing", "register_missing"].map((k) => strictCount(c[k]));
+      if ([denominator, recorded, missing, registerMissing].includes(COUNT)) return bad("malformed", `${label}.${field}`);
+      if (recorded + missing !== denominator) return bad("malformed", `${label}.${field} (recorded + missing differs from the denominator)`);
+      out.push({ field, denominator, recorded, missing, registerMissing });
+    }
+    return { ok: true, list: out };
+  };
+  const mandatory = cover(data.mandatory, MANDATORY_ORDER, "mandatory"); if (!mandatory.ok) return mandatory;
+  const optional = cover(data.optional, OPTIONAL_ORDER, "optional"); if (!optional.ok) return optional;
+  return { ok: true, model: { asOf: typeof data.as_of === "string" ? data.as_of : "", summary, groups, mandatory: mandatory.list, optional: optional.list } };
 }
 
 // ---- derived views ---------------------------------------------------------------------------------------------------------
@@ -86,11 +113,22 @@ export function groupRows(model, key, { name = "" } = {}) {
   return {
     used: used.map(labelled), unused: unused.map(labelled), total: all.length, maxRegistered: Math.max(0, ...all.map((g) => g.registered)),
     // Group counts are independent single-dimension partitions: each column sums to the summary figure (checked, never assumed).
-    sums: { registered: sum(all, "registered"), active: sum(all, "active"), pending: sum(all, "pending") },
+    sums: sums(all),
   };
 }
 const sum = (list, key) => list.reduce((total, g) => total + g[key], 0);
-export const reconciles = (model, key) => { const s = groupRows(model, key).sums; return s.registered === model.summary.registered && s.active === model.summary.active && s.pending === model.summary.pending; };
+// Totals are always calculated from the grouped rows themselves; the summary is only ever the thing they are compared against.
+const sums = (all) => ({ registered: sum(all, "registered"), active: sum(all, "active"), activeVerified: sum(all, "activeVerified"), pending: sum(all, "pending"),
+  activeAgencies: sum(all, "activeAgencies"), activeStarAgencies: sum(all, "activeStarAgencies"), activeAgencyNetwork: sum(all, "activeAgencyNetwork") });
+const RECONCILED = [["registered", "Registered", "registered"], ["active", "Active", "active"], ["activeVerified", "Active verified", "active_verified"], ["pending", "Pending", "pending"],
+  ["activeAgencies", "Agency", "active_agencies"], ["activeStarAgencies", "Star Agency", "active_star_agencies"], ["activeAgencyNetwork", "Agency network", "active_agency_network"]];
+// Every additive column against its summary figure. `diffs` names each column whose grouped rows do not add up to the summary.
+export function reconciliation(model, key) {
+  const rows = sums(model.groups[key] || []);
+  const diffs = RECONCILED.filter(([prop, , field]) => rows[prop] !== model.summary[field]).map(([prop, label, field]) => ({ prop, label, rows: rows[prop], summary: model.summary[field] }));
+  return { ok: diffs.length === 0, diffs, rows };
+}
+export const reconciles = (model, key) => reconciliation(model, key).ok;
 
 // Lifecycle (mutually exclusive, sums to registered) and verification (sums to profiles; identities without a profile are separate).
 export function lifecycleParts(model) {

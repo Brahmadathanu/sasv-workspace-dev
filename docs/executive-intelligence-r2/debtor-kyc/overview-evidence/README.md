@@ -4,7 +4,7 @@ Screenshots produced by `KYC_EVIDENCE=1 node --test scripts/mis-g7-reporting/deb
 
 | Viewport | Files |
 |---|---|
-| Desktop 1440×900 | `overview-desktop-1440-{top,territory,exceptions}.png` |
+| Desktop 1440×900 | `overview-desktop-1440-{top,territory,godown,exceptions}.png` |
 | Laptop 1024×768 | `overview-laptop-1024-*.png` |
 | Tablet 768×1024 | `overview-tablet-768-*.png` |
 | Phone 390×844 / 320×640 | `overview-phone-390-*.png`, `overview-phone-320-*.png` |

@@ -22,7 +22,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const playwright = process.env.MIS_C1_SKIP_BROWSER === "1" ? null : (() => { try { return require("playwright"); } catch { return null; } })();
 const evidenceDir = process.env.KYC_EVIDENCE ? path.join(root, "docs/executive-intelligence-r2/debtor-kyc/overview-evidence") : null;
 if (evidenceDir) fs.mkdirSync(evidenceDir, { recursive: true });
-const VERSION = "20261215-kyc7";
+const VERSION = "20261215-kyc8";
 
 // ---- a hand-written contract payload (independent of the fixture) ------------------------------------------------------------
 const cover = (field, denominator, recorded, registerMissing) => ({ field, denominator, recorded, missing: denominator - recorded, register_missing: registerMissing ?? denominator - recorded });
@@ -32,9 +32,9 @@ const payload = () => ({
   summary: { registered: 100, active: 80, draft: 10, inactive: 5, no_profile: 5, profiles: 95, verified: 70, unverified: 15, review: 10, active_verified: 66, pending: 30, classification_valid: 75, classification_incomplete: 25,
     all_fields_populated: 75, mandatory_missing: 25, invalid_populated: 0, invalid_active: 3, active_not_verified: 14, open_amendments: 2, unassigned_type: 12, unassigned_geography: 9, active_agencies: 4, active_star_agencies: 6, active_agency_network: 10 },
   groups: {
-    region: [group(1, "Alpha", { code: "A", registered: 60, active: 50, active_verified: 40, pending: 18, represented_districts: 3, represented_areas: 7 }), group(2, "Beta", { code: "B", registered: 35, active: 30, active_verified: 26, pending: 10 }), group(null, "Unassigned", { registered: 5, pending: 2 }), group(9, "Zero region", { code: "Z" })],
-    godown: [group(1, "G1", { parent_id: 1, registered: 100, active: 80, pending: 30 })],
-    state: [group(3, "S3", { parent_id: 1, registered: 100, active: 80, pending: 30 })], district: [group(4, "D4", { parent_id: 3, registered: 100, active: 80, pending: 30 })], area: [group(5, "A5", { parent_id: 4, registered: 100, active: 80, pending: 30 })],
+    region: [group(1, "Alpha", { code: "A", registered: 60, active: 50, active_verified: 40, pending: 18, active_agencies: 4, active_star_agencies: 6, active_agency_network: 10, represented_districts: 3, represented_areas: 7 }), group(2, "Beta", { code: "B", registered: 35, active: 30, active_verified: 26, pending: 10 }), group(null, "Unassigned", { registered: 5, pending: 2 }), group(9, "Zero region", { code: "Z" })],
+    godown: [group(1, "G1", { parent_id: 1, registered: 100, active: 80, active_verified: 66, active_agencies: 4, active_star_agencies: 6, active_agency_network: 10, pending: 30 })],
+    state: [group(3, "S3", { parent_id: 1, registered: 100, active: 80, active_verified: 66, active_agencies: 4, active_star_agencies: 6, active_agency_network: 10, pending: 30 })], district: [group(4, "D4", { parent_id: 3, registered: 100, active: 80, active_verified: 66, active_agencies: 4, active_star_agencies: 6, active_agency_network: 10, pending: 30 })], area: [group(5, "A5", { parent_id: 4, registered: 100, active: 80, active_verified: 66, active_agencies: 4, active_star_agencies: 6, active_agency_network: 10, pending: 30 })],
     debtor_type: [group(10, "Agency", { code: "AGENCY", registered: 5, active: 4, active_verified: 4, pending: 1, active_agencies: 4, active_agency_network: 4 }), group(11, "Star Agency", { code: "STAR_AGENCY", registered: 8, active: 6, active_verified: 6, pending: 2, active_star_agencies: 6, active_agency_network: 6 }),
       group(12, "Old", { code: "OLD", master_active: false, registered: 75, active: 70, active_verified: 56, pending: 27 }), group(null, "Unassigned", { registered: 12 }), group(13, "Unused", { code: "UN", master_active: false })],
   },
@@ -51,8 +51,27 @@ test("model: the contract is normalised strictly; malformed or foreign versions 
   assert.deepEqual(good.model.optional.map((c) => c.field), ["business_name", "contact_person", "phone", "alternate_phone", "email", "address", "postal_code", "gstin"]);
   for (const bad of [null, [], "x", { ...payload(), contract_version: 2 }, { ...payload(), summary: null }, { ...payload(), groups: { ...payload().groups, state: null } }, { ...payload(), mandatory: payload().mandatory.slice(1) }, { ...payload(), optional: [] }])
     assert.equal(ov.normalizeOverview(bad).ok, false);
-  const text = (n) => ov.normalizeOverview({ ...payload(), summary: { ...payload().summary, registered: n } }).model.summary.registered;
-  assert.equal(text("12"), 12); assert.equal(text(null), 0); assert.equal(text("abc"), 0);
+  const sum = (k, n) => ov.normalizeOverview({ ...payload(), summary: { ...payload().summary, [k]: n } });
+  assert.equal(sum("registered", "12").model.summary.registered, 12, "a numeric string is accepted");
+  assert.equal(sum("registered", 0).ok, true); assert.equal(sum("registered", 0).model.summary.registered, 0, "a genuine zero is preserved");
+  for (const n of [null, undefined, "abc", "", "1.5", -1, 1.5, NaN, Infinity, true, {}, []]) {
+    const r = sum("registered", n);
+    assert.equal(r.ok, false, `summary count ${String(n)} is malformed, never zero`);
+    assert.equal(r.reason, "malformed");
+  }
+  const noKey = payload(); delete noKey.summary.pending;
+  assert.equal(ov.normalizeOverview(noKey).ok, false, "a missing required summary key is refused");
+  const grp = (mut) => { const p = payload(); mut(p.groups); return ov.normalizeOverview(p); };
+  assert.equal(grp((g) => { g.region[0].active = null; }).ok, false, "group counts are validated");
+  assert.equal(grp((g) => { g.region[0].registered = -3; }).ok, false);
+  assert.equal(grp((g) => { delete g.godown[0].active_verified; }).ok, false);
+  assert.equal(grp((g) => { g.area[0].active_agencies = "x"; }).ok, false);
+  const cov = (mut) => { const p = payload(); mut(p); return ov.normalizeOverview(p); };
+  assert.equal(cov((p) => { p.mandatory[0].recorded = null; }).ok, false, "coverage counts are validated");
+  assert.equal(cov((p) => { p.optional[0].missing = 1.2; }).ok, false);
+  assert.equal(cov((p) => { p.mandatory[0].recorded = 1; }).ok, false, "recorded + missing must equal the denominator");
+  const nul = grp((g) => { g.region[1].code = null; g.region[1].master_active = null; });
+  assert.equal(nul.ok, true, "nullable classification metadata survives");
 });
 
 test("model: percentages are derived from counts with a named denominator; a zero denominator is no data, never 0% or 100%", () => {
@@ -80,11 +99,15 @@ test("model: group rows keep zero-count and inactive masters, put Unassigned las
   assert.deepEqual(r.used.map((g) => g.name), ["Alpha", "Beta", "Unassigned"], "busiest first; the unassigned bucket last");
   assert.deepEqual(r.unused.map((g) => g.name), ["Zero region"], "configured masters with no debtors are collapsed, not dropped");
   assert.equal(r.total, 4);
-  assert.deepEqual(r.sums, { registered: 100, active: 80, pending: 30 });
+  for (const [k, v] of Object.entries({ registered: 100, active: 80, pending: 30 })) assert.equal(r.sums[k], v, `row sum ${k}`);
+  assert.equal(r.sums.activeVerified, m.summary.active_verified, "active verified is the sum of the rows");
   assert.equal(ov.reconciles(m, "region"), true);
   assert.equal(ov.reconciles(m, "godown"), true);
   const broken = ov.normalizeOverview({ ...payload(), summary: { ...payload().summary, registered: 101 } }).model;
   assert.equal(ov.reconciles(broken, "region"), false, "a mismatch is detected, never papered over");
+  const rec = ov.reconciliation(broken, "region");
+  assert.equal(rec.ok, false); assert.ok(rec.diffs.some((d) => d.prop === "registered" && d.rows === 100 && d.summary === 101), "the diff names rows vs summary");
+  assert.equal(ov.groupRows(broken, "region").sums.registered, 100, "totals come from the rows, never the summary");
   assert.deepEqual(ov.groupRows(m, "debtor_type").used.find((g) => g.id === 12).masterActive, false, "an inactive master that holds debtors is preserved");
   assert.equal(ov.groupRows(m, "state").used[0].parentName, "Alpha", "the catalogue parent is shown as a label only");
   assert.equal(ov.groupRows(m, "region").used[0].parentName, "", "a top-level master has no parent label");
@@ -175,10 +198,10 @@ test("source: one coherent cache version on every Debtor KYC URL; the previous k
     assert.doesNotMatch(src, /20261214-kyc6|kyc=20261214b/, `${f} no longer references the kyc6 release`);
     for (const m of src.matchAll(/(?:debtor-kyc[a-z-]*\.(?:js|css))\?v=([0-9a-z-]+)/g)) assert.equal(m[1], VERSION, `${f} -> ${m[0]}`);
   }
-  assert.match(read("public/shared/debtor-kyc.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc7/);
-  assert.match(read("public/shared/executive-mis-dashboard.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc7/);
-  assert.match(read("public/shared/executive-mis-dashboard.html"), /executive-mis-dashboard\.js\?[^"]*kyc=20261215a/);
-  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /debtor-kyc-workbench\.js\?v=20261215-kyc7/);
+  assert.match(read("public/shared/debtor-kyc.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc8/);
+  assert.match(read("public/shared/executive-mis-dashboard.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc8/);
+  assert.match(read("public/shared/executive-mis-dashboard.html"), /executive-mis-dashboard\.js\?[^"]*kyc=20261215b/);
+  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /debtor-kyc-workbench\.js\?v=20261215-kyc8/);
   // Every URL a module imports resolves to a file, and the entry module's own URL changed with its content.
   for (const f of files) for (const m of read(f).matchAll(/from "\.\/([a-z0-9-]+\.js)(?:\?[^"]*)?"/g)) assert.ok(fs.existsSync(path.join(root, "public/shared/js", m[1])), `${f} imports ${m[1]}`);
   const sw = execFileSync("git", ["diff", "--name-only", "origin/main", "--", "public/sw.js", "supabase", "electron", "package.json", "package-lock.json"], { cwd: root, encoding: "utf8" }).trim();
@@ -197,7 +220,7 @@ test("PWA upgrade from kyc6: a populated old cache never serves the previous rel
   assert.ok(graph.length >= 8);
   for (const u of graph) assert.ok(u.endsWith(`?v=${VERSION}`), `${u} is on the new version`);
   const cache = new Map();
-  for (const u of [...graph, ...entries.map((e) => (e.startsWith("/") ? e : "/shared/" + e.replace(/^\.\.\/shared\//, "").replace(/^\.\//, "")))]) cache.set(u.replace(VERSION, "20261214-kyc6").replace("kyc=20261215a", "kyc=20261214b"), { value: "kyc6 release" });
+  for (const u of [...graph, ...entries.map((e) => (e.startsWith("/") ? e : "/shared/" + e.replace(/^\.\.\/shared\//, "").replace(/^\.\//, "")))]) cache.set(u.replace(VERSION, "20261214-kyc6").replace("kyc=20261215b", "kyc=20261214b"), { value: "kyc6 release" });
   const fetches = [];
   let onFetch;
   const response = (value) => ({ ok: true, value, clone() { return response(value); } });
@@ -311,7 +334,7 @@ test("territorial network: Region, State, District and Area levels; unassigned a
       assert.equal(await page.locator(`[data-level="${level}"]`).getAttribute("aria-checked"), "true");
       const foot = await page.locator('[data-card="territory"] tfoot td').evaluateAll((e) => e.map((x) => x.textContent));
       assert.equal(foot[1], f(data.summary.registered), `${level} total = registered`);
-      assert.equal(foot[2], f(data.summary.active)); assert.equal(foot[3], f(data.summary.pending));
+      assert.equal(foot[2], f(data.summary.active)); assert.equal(foot[3], f(data.summary.active_verified), `${level} active verified total`); assert.equal(foot[4], f(data.summary.pending));
       if (level === "area") assert.ok(await page.locator('[data-card="territory"] [data-expand]').count() > 0, "many areas: top rows first");
     }
     await page.locator('[data-level="region"]').click();
@@ -435,6 +458,115 @@ test("states: loading, retry after an error, missing endpoint isolated from othe
     assert.match(await text(c.page, ".kov-banner"), /Showing the snapshot retrieved/);
     assert.ok(await c.page.locator(".kov-card").count() >= 8, "the last good snapshot stays readable");
     await shot(c.page, "state-refresh-error-1440", "FIXTURE DATA — refresh-failure variant");
+  });
+});
+
+const tamper = (page, src) => page.evaluate((code) => { window.__kovMutate = new Function("d", code); }, src);
+
+test("active verified: all four territorial levels expose an exact drill-down and a total reconciled to the rows", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "viewonly");
+    await overviewReady(page);
+    const data = await page.evaluate(() => window.__mis.handlers.ei_debtor_kyc_overview().data);
+    const f = (n) => new Intl.NumberFormat("en-IN").format(n);
+    for (const level of ["region", "state", "district", "area"]) {
+      await goTab(page, "overview"); await overviewReady(page);
+      await page.locator(`[data-level="${level}"]`).click();
+      const head = await page.locator('[data-card="territory"] thead th').allTextContents();
+      assert.ok(head.some((h) => /Active verified/i.test(h)), `${level} has the Active verified column`);
+      const rowsSum = data.groups[level].reduce((a, g) => a + g.active_verified, 0);
+      assert.equal(rowsSum, data.summary.active_verified, `${level} rows reconcile to the summary`);
+      const foot = await page.locator('[data-card="territory"] tfoot td').evaluateAll((e) => e.map((x) => x.textContent));
+      assert.equal(foot[3], f(rowsSum), `${level} total is the row sum`);
+      const links = page.locator('[data-card="territory"] .kov-link[data-drill*="active_verified"]');
+      assert.ok(await links.count() > 0, `${level} offers active-verified links`);
+      const link = links.first();
+      const n = num(await link.innerText());
+      await link.click();
+      assert.equal(await metaTotal(page), n, `${level} active verified opens exactly ${n}`);
+    }
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("godown card: active verified, agency network with exact constituents, informational distinct geography, compact on a phone", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "viewonly");
+    await overviewReady(page);
+    const card = page.locator('[data-card="godown"]');
+    const head = await card.locator("thead th").allTextContents();
+    for (const h of ["Registered", "Active", "Active verified", "Pending"]) assert.ok(head.some((x) => x.includes(h)), h);
+    const detail = await card.locator(".kov-detail").allTextContents();
+    assert.ok(detail.some((t) => /Agency network \d/.test(t) && /Agency \d+ \+ Star Agency \d+/.test(t)), "the network names its constituents");
+    assert.ok(detail.some((t) => /Districts \d+ · Areas \d+/.test(t)), "represented districts and areas are shown");
+    assert.equal(await card.locator(".kov-detail .kov-link").count() > 0, true, "constituents are exact links");
+    const net = card.locator(".kov-detail b").first();
+    assert.equal(await net.locator("xpath=self::b/ancestor::small//button[contains(@class,'kov-link')][contains(@data-drill,'agency_network')]").count(), 0, "the combined network has no register filter");
+    const link = card.locator('.kov-detail .kov-link[data-drill*="typeId"]').first();
+    const n = num(await link.innerText());
+    await link.click();
+    assert.equal(await metaTotal(page), n, "an agency constituent opens exactly that many debtors");
+    await goTab(page, "overview"); await overviewReady(page);
+    await page.setViewportSize({ width: 390, height: 800 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, "no page overflow on a phone");
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("reconciliation: totals are the row sums and a mismatch with the summary is shown, never hidden", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "viewonly");
+    await overviewReady(page);
+    assert.equal(await page.locator(".kov-warn").count(), 0, "a consistent response shows no warning");
+    const rowSum = await page.evaluate(() => window.__mis.handlers.ei_debtor_kyc_overview().data.groups.godown.reduce((a, g) => a + g.registered, 0));
+    await tamper(page, "d.summary.registered += 7; d.groups.region[0].active_verified += 0;");
+    await page.locator('[data-ov="refresh"]').click();
+    await page.waitForSelector(".kov-warn");
+    assert.match(await text(page, ".kov-warn"), /do not add up/i);
+    const foot = await page.locator('[data-card="godown"] tfoot td').evaluateAll((e) => e.map((x) => x.textContent));
+    assert.equal(num(foot[0]), rowSum, "the godown total stays the sum of the rows, not the summary");
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("malformed responses are rejected with a retry, never rendered as zeros", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    for (const code of ["d.summary.active_verified = null;", "d.summary.pending = 'abc';", "d.groups.state[0].registered = -1;", "delete d.groups.area[0].active;", "d.mandatory[0].recorded = 1.5;"]) {
+      const { page, errors } = await open(browser, base, "viewonly", { init: `window.__kovMutate = function (d) { ${code} };` });
+      await page.waitForSelector(".kov .is-error", { timeout: 8000 });
+      assert.equal(await page.locator(".kov-tile").count(), 0, `no figures are rendered for: ${code}`);
+      assert.match(await text(page, ".kov .is-error"), /Retry/, `retry offered for: ${code}`);
+      assert.match(await page.locator("body").innerText(), /not in the expected format/i);
+      assert.equal(errors.filter((e) => !/expected format/i.test(e)).length, 0);
+      await page.close();
+    }
+  });
+});
+
+test("freshness: re-entry within the reuse window makes no request; an expired snapshot refreshes without any mutation", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "viewonly");
+    await overviewReady(page);
+    const n0 = (await calls(page, "ei_debtor_kyc_overview")).length;
+    await goTab(page, "register"); await goTab(page, "overview");
+    assert.equal((await calls(page, "ei_debtor_kyc_overview")).length, n0, "fresh snapshot reused");
+    await goTab(page, "register");
+    await page.evaluate(() => { const o = Date.now; window.__realNow = o; Date.now = () => o.call(Date) + 31000; });
+    await goTab(page, "overview");
+    await page.waitForFunction((b) => window.__mis.calls.filter((c) => c.name === "ei_debtor_kyc_overview").length > b, n0);
+    await overviewReady(page);
+    const n1 = (await calls(page, "ei_debtor_kyc_overview")).length;
+    assert.equal(n1, n0 + 1, "exactly one refresh after expiry");
+    await goTab(page, "register"); await goTab(page, "overview");
+    assert.equal((await calls(page, "ei_debtor_kyc_overview")).length, n1, "the refreshed snapshot is fresh again");
+    // a failed expiry refresh keeps the last good figures and says so
+    await goTab(page, "register");
+    await page.evaluate(() => { const o = window.__realNow; Date.now = () => o.call(Date) + 95000; window.__kovMode = "error"; });
+    await goTab(page, "overview");
+    await page.waitForFunction((b) => window.__mis.calls.filter((c) => c.name === "ei_debtor_kyc_overview").length > b, n1);
+    await page.waitForTimeout(400);
+    assert.ok(await page.locator(".kov-tile").count() > 0, "the last good snapshot stays visible");
+    assert.deepEqual(errors.filter((e) => !/overview|fetch|rpc|network|error/i.test(e)), []);
   });
 });
 
@@ -598,6 +730,8 @@ test("responsive: desktop, tablet and phone have no page overflow, usable target
       await shot(page, `overview-${name}-top`);
       await page.evaluate(() => { const s = document.querySelector(".kyc-section[data-section=overview]"); const t = document.querySelector('[data-card="territory"]'); (width => t.scrollIntoView())(); });
       await shot(page, `overview-${name}-territory`);
+      await page.evaluate(() => document.querySelector('[data-card="godown"]').scrollIntoView());
+      await shot(page, `overview-${name}-godown`);
       await page.evaluate(() => document.querySelector('[data-card="attention"]').scrollIntoView());
       await shot(page, `overview-${name}-exceptions`);
       assert.deepEqual(errors, []);

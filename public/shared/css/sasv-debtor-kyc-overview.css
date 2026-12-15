@@ -124,3 +124,19 @@
 }
 @media (max-width: 640px) { .kov-link, .kov-seg-tab, .kov-btn { min-height: 36px; } .kov-find input { font-size: 16px; height: 36px; } }
 @media (prefers-reduced-motion: reduce) { .kov-grid[aria-busy="true"] { transition: none; } }
+
+.kov-detail { margin-top: 1px; line-height: 1.5; white-space: normal; } .kov-detail b { font-variant-numeric: tabular-nums; }
+.kov-warn { padding: 6px 8px; border: 1px solid var(--kyc-warn); border-radius: var(--sasv-radius-md, 8px); background: var(--kyc-warn-bg); color: var(--kyc-text); }
+
+.kov-bit { display: block; }
+
+/* Godown card on a narrow container: each godown is a small block (name and detail first, then four labelled counts) instead of a wide table. */
+@container kov (max-width: 520px) {
+  .kov-stack, .kov-stack tbody, .kov-stack tfoot, .kov-stack tr, .kov-stack th, .kov-stack td { display: block; }
+  .kov-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .kov-stack tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 6px; padding: 6px 2px; border-bottom: 1px solid color-mix(in srgb, var(--kyc-muted) 18%, transparent); }
+  .kov-stack th[scope="row"] { grid-column: 1 / -1; padding: 2px 4px; }
+  .kov-stack td { padding: 2px 4px; text-align: left; }
+  .kov-stack td::before { content: attr(data-label); display: block; font-size: var(--sasv-text-xs, 0.75rem); font-weight: 400; color: var(--kyc-muted); line-height: 1.2; }
+}
+@container kov (max-width: 380px) { .kov-stack tr { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

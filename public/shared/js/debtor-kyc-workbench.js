@@ -6,18 +6,18 @@
 // Rendering follows `rights` ({view, edit, lifecycle, amendment, export, master, commercial, identity, audit}); the server enforces every action.
 import { CLASS_DIMENSIONS, classificationOptions, changeClassification, fixedState, withFixedState, debtorError } from "./ei-debtor-contract.js?kyc=4";
 import { normalizeField, fieldFromServerError } from "./ei-debtor-fields.js?kyc=1";
-import { noRights, hasAnyRight } from "./debtor-kyc-access.js?v=20261215-kyc7";
-import { esc, glyph, badge as uiBadge, stateBox, fieldInput, fieldSelect, reasonField, toIst, askDiscard as uiAskDiscard } from "./debtor-kyc-ui.js?v=20261215-kyc7";
-import { mountHistory, DEBTOR_AUDIT } from "./debtor-kyc-audit.js?v=20261215-kyc7";
-import { mountMasters } from "./debtor-kyc-masters.js?v=20261215-kyc7";
-import { mountCommercial } from "./debtor-kyc-commercial.js?v=20261215-kyc7";
-import { mountNewDebtor, mountTallyReconcile } from "./debtor-kyc-identity.js?v=20261215-kyc7";
-import { mountOverview } from "./debtor-kyc-overview.js?v=20261215-kyc7";
+import { noRights, hasAnyRight } from "./debtor-kyc-access.js?v=20261215-kyc8";
+import { esc, glyph, badge as uiBadge, stateBox, fieldInput, fieldSelect, reasonField, toIst, askDiscard as uiAskDiscard } from "./debtor-kyc-ui.js?v=20261215-kyc8";
+import { mountHistory, DEBTOR_AUDIT } from "./debtor-kyc-audit.js?v=20261215-kyc8";
+import { mountMasters } from "./debtor-kyc-masters.js?v=20261215-kyc8";
+import { mountCommercial } from "./debtor-kyc-commercial.js?v=20261215-kyc8";
+import { mountNewDebtor, mountTallyReconcile } from "./debtor-kyc-identity.js?v=20261215-kyc8";
+import { mountOverview } from "./debtor-kyc-overview.js?v=20261215-kyc8";
 import {
   PAGE_SIZE, QUICK_FILTERS, MANDATORY_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, GEO_KEYS, LIFECYCLES, VERIFICATIONS, STORAGE_KEY, defaultState, registerArgs, activeQuick, applyQuick,
   advancedCount, hasFilters, setGeo, toggleMissing, geoValue, geoOptions, serializeView, parseView, summaryModel, fmtInt, rowModel, verificationLabel, geoLine, geoTitle, typeName,
   formFromProfile, classFromProfile, missingMandatory, buildSave, reconcile, statusLine, neighbour, sortsFor, classChanged, protection, exportArgs,
-} from "./debtor-kyc-model.js?v=20261215-kyc7";
+} from "./debtor-kyc-model.js?v=20261215-kyc8";
 
 const OPTIONAL_PROFILE = [
   ["business_name", "Business name", "ei-w2"], ["contact_person", "Contact person", ""], ["phone", "Phone", "", 'type="tel" inputmode="tel" data-validate'],

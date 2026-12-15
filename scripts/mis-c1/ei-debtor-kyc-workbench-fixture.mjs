@@ -202,6 +202,7 @@ export function kycWorkbenchFixture() {
     const mand = MAND.map(([field, key]) => { const missing = cnt(rows, ({ r }) => r.classification[key] == null); return { field, denominator: rows.length, recorded: rows.length - missing, missing, register_missing: missing }; });
     const opt = OPT.map(([field, key]) => { const have = cnt(profiles, ({ r }) => String(r.profile?.[key] ?? "").trim() !== ""); return { field, denominator: profiles.length, recorded: have, missing: profiles.length - have, register_missing: rows.length - have }; });
     const payload = { contract_version: 1, as_of: new Date().toISOString(), summary, groups, mandatory: mand, optional: opt };
+    if (typeof window.__kovMutate === "function") window.__kovMutate(payload); // test hook: corrupt or skew a faithful payload
     const slow = /^slow:(\d+)$/.exec(mode);
     return slow ? new Promise((resolve) => setTimeout(() => resolve(ok(payload)), Number(slow[1]))) : ok(payload);
   };

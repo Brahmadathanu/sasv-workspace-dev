@@ -204,19 +204,19 @@ export const EI_KYC_WORKBENCH_CLIENT_BLOBS = Object.freeze({
 // Debtor KYC Management Overview client (owner brief 14 Dec 2026, server PR #616): exact content pins for every client file this branch adds or changes. This head branch only.
 export const EI_KYC_OVERVIEW_CLIENT_BRANCH = "claude/brave-dijkstra-nowb0p";
 export const EI_KYC_OVERVIEW_CLIENT_BLOBS = Object.freeze({
-  "public/shared/css/sasv-debtor-kyc-overview.css": "0a3f4737b3574081fa855142bb074b14f878248d",
-  "public/shared/debtor-kyc.html": "48e958efbc7ac4eecba79b13e7bbfa1f0e76355f",
-  "public/shared/executive-mis-dashboard.html": "b0c454ac473067b45c53fb9038034bd67f86f573",
-  "public/shared/js/debtor-kyc-audit.js": "5486e4aa51e4badac2c361c42cb4290ed4a4aee0",
-  "public/shared/js/debtor-kyc-commercial.js": "a0f08c98b29a9a0079e7b530990db41a41a6c1de",
-  "public/shared/js/debtor-kyc-identity.js": "1e05a30e3e1832ffca84487c2b3e7b27c004ba37",
-  "public/shared/js/debtor-kyc-masters.js": "a57ff0be86c0bc5faa3799c120ae9a83aee7e7b8",
-  "public/shared/js/debtor-kyc-overview-model.js": "51c9b7e47df76061f5ab35a1f1b9229e656878cd",
-  "public/shared/js/debtor-kyc-overview.js": "1e921ab3807850e0c06a7d088047728cbc30713b",
+  "public/shared/css/sasv-debtor-kyc-overview.css": "9cdd525cb9120ff9e9fa4fe31e2cf3295eaac6ca",
+  "public/shared/debtor-kyc.html": "30e36aad74d3c29ab48422c3c647dc2655c3ddda",
+  "public/shared/executive-mis-dashboard.html": "6021b5773d6f34c800c7c71aefd29664fcbc088f",
+  "public/shared/js/debtor-kyc-audit.js": "4d781ed86b76e416ca0ed9dc2e091bfa88f1a6e0",
+  "public/shared/js/debtor-kyc-commercial.js": "f2e2e5a9dcae5a8ee308c1b76e7b0ade07273fdd",
+  "public/shared/js/debtor-kyc-identity.js": "fd6f5f31be580e8b429359a71a2a24fe7f2f0731",
+  "public/shared/js/debtor-kyc-masters.js": "6003a0315d5d981d2f074e105520a930195f1341",
+  "public/shared/js/debtor-kyc-overview-model.js": "e3f8dce55ed446e795eb08ea2d648f0771ff5f7a",
+  "public/shared/js/debtor-kyc-overview.js": "02b0d2771ea6ccdb528be843931411e9ce207de3",
   "public/shared/js/debtor-kyc-ui.js": "7e51cd4748efd6f94716c25b12020b3251906771",
-  "public/shared/js/debtor-kyc-workbench.js": "859dc5834eaec544126f498e8c730c355e6b3219",
-  "public/shared/js/debtor-kyc.js": "48cce2976ebe59b491eb8392ce7abbea886efa54",
-  "public/shared/js/executive-mis-dashboard.js": "4ee731579a4482ab987d8d6cec8923f9ac18d052"
+  "public/shared/js/debtor-kyc-workbench.js": "bf208e6bc07a8a491a9a36c4d64d378c57f684b7",
+  "public/shared/js/debtor-kyc.js": "cc55e8e02b44f3335dd7f3fbeb84c61e70f40557",
+  "public/shared/js/executive-mis-dashboard.js": "c7b83c43aa05a0dae3ff67c6146317541fef73a4"
 });
 export const eiKycOverviewPins = (branch) => (branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? Object.entries(EI_KYC_OVERVIEW_CLIENT_BLOBS) : []);
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {

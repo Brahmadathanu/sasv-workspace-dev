@@ -2,10 +2,10 @@
 // are offered: States/UTs change availability only; Districts, Areas, Godown-district coverage and Debtor types can be created and edited;
 // Regions and Godowns are reference lists that the contract does not let anyone edit, and are labelled as such.
 // Rendering follows rights.master ({view, edit}) and rights.audit; the server enforces every write.
-import { esc, glyph, badge, stateBox, fieldInput, fieldSelect, reasonField, askDiscard } from "./debtor-kyc-ui.js?v=20261215-kyc7";
+import { esc, glyph, badge, stateBox, fieldInput, fieldSelect, reasonField, askDiscard } from "./debtor-kyc-ui.js?v=20261215-kyc8";
 const REASON_MASTER = "Classification master maintenance";
 import { debtorError } from "./ei-debtor-contract.js?kyc=4";
-import { mountHistory, MASTER_AUDIT } from "./debtor-kyc-audit.js?v=20261215-kyc7";
+import { mountHistory, MASTER_AUDIT } from "./debtor-kyc-audit.js?v=20261215-kyc8";
 
 const ROW_CAP = 150;
 export const MASTER_KINDS = Object.freeze([
