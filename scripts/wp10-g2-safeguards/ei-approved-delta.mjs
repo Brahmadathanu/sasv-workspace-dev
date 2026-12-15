@@ -204,7 +204,7 @@ export const EI_KYC_WORKBENCH_CLIENT_BLOBS = Object.freeze({
 // Debtor KYC Management Overview client (owner brief 14 Dec 2026, server PR #616): exact content pins for every client file this branch adds or changes. This head branch only.
 export const EI_KYC_OVERVIEW_CLIENT_BRANCH = "claude/brave-dijkstra-nowb0p";
 export const EI_KYC_OVERVIEW_CLIENT_BLOBS = Object.freeze({
-  "public/shared/css/sasv-debtor-kyc-overview.css": "7e1b2e35b115d1a54b7ea0e1ce816e8641adf893",
+  "public/shared/css/sasv-debtor-kyc-overview.css": "e370657355ba621b72df8df80cd077b23d8b14de",
   "public/shared/debtor-kyc.html": "e48a81d1f9a9e969525cfb97f0595d75c2421e15",
   "public/shared/executive-mis-dashboard.html": "12a61be99f079f7de73b7d37db97340bce38dffc",
   "public/shared/js/debtor-kyc-audit.js": "3fd056289eaad1709231ea5191859f48086e4ee5",
@@ -212,7 +212,7 @@ export const EI_KYC_OVERVIEW_CLIENT_BLOBS = Object.freeze({
   "public/shared/js/debtor-kyc-identity.js": "b846b6623d682e9319598195586d51f573018941",
   "public/shared/js/debtor-kyc-masters.js": "9e62ad4e6ef766fb23e62873a79457866dc1fe30",
   "public/shared/js/debtor-kyc-overview-model.js": "8c9bc852fbdc88c93dd6a1b07508d1324d6ac78d",
-  "public/shared/js/debtor-kyc-overview.js": "9764049472d7bda50e4bcc91b26cdb3ae36fde4e",
+  "public/shared/js/debtor-kyc-overview.js": "7d2e34531ca51fac99eafeb6885aff792dd20192",
   "public/shared/js/debtor-kyc-ui.js": "28e9a87d3ebfbef6201d60c662ad3f06a1ad58eb",
   "public/shared/js/debtor-kyc-workbench.js": "6faa30c65490947b8e11d5a0909ba7d05a5a016b",
   "public/shared/js/debtor-kyc.js": "0fbcb34c7d6c2bad8220542922e24217fc9e86c2",
