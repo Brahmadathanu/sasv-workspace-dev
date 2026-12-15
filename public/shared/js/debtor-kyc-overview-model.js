@@ -1,7 +1,7 @@
 // Debtor KYC Overview model: ei_debtor_kyc_overview() (contract_version 1) -> view model, plus the exact register drill-down mapping.
 // DOM-free and deterministic. Strictly non-financial: the response is aggregate KYC counts only. No figure is hardcoded here; every number
 // shown comes from the response. The server owns every definition (see OVERVIEW_SERVER_DELIVERY_AND_CLIENT_HANDOVER_20261214.md).
-import { defaultState, MANDATORY_FIELDS, OPTIONAL_FIELDS } from "./debtor-kyc-model.js?v=20261215-kyc8";
+import { defaultState, MANDATORY_FIELDS, OPTIONAL_FIELDS } from "./debtor-kyc-model.js?v=20261215-kyc9";
 
 export const OVERVIEW_RPC = "ei_debtor_kyc_overview";
 export const CONTRACT_VERSION = 1;

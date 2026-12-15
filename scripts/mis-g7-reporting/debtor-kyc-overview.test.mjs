@@ -22,7 +22,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const playwright = process.env.MIS_C1_SKIP_BROWSER === "1" ? null : (() => { try { return require("playwright"); } catch { return null; } })();
 const evidenceDir = process.env.KYC_EVIDENCE ? path.join(root, "docs/executive-intelligence-r2/debtor-kyc/overview-evidence") : null;
 if (evidenceDir) fs.mkdirSync(evidenceDir, { recursive: true });
-const VERSION = "20261215-kyc8";
+const VERSION = "20261215-kyc9";
 
 // ---- a hand-written contract payload (independent of the fixture) ------------------------------------------------------------
 const cover = (field, denominator, recorded, registerMissing) => ({ field, denominator, recorded, missing: denominator - recorded, register_missing: registerMissing ?? denominator - recorded });
@@ -195,13 +195,13 @@ test("source: one coherent cache version on every Debtor KYC URL; the previous k
   const versioned = [...files, "public/shared/debtor-kyc.html", "public/shared/executive-mis-dashboard.html", "public/shared/js/executive-mis-dashboard.js"];
   for (const f of versioned) {
     const src = read(f);
-    assert.doesNotMatch(src, /20261214-kyc6|kyc=20261214b/, `${f} no longer references the kyc6 release`);
+    assert.doesNotMatch(src, /20261214-kyc6|kyc=20261214b|20261215-kyc[78]|kyc=20261215[ab]/, `${f} no longer references an earlier kyc release`);
     for (const m of src.matchAll(/(?:debtor-kyc[a-z-]*\.(?:js|css))\?v=([0-9a-z-]+)/g)) assert.equal(m[1], VERSION, `${f} -> ${m[0]}`);
   }
-  assert.match(read("public/shared/debtor-kyc.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc8/);
-  assert.match(read("public/shared/executive-mis-dashboard.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc8/);
-  assert.match(read("public/shared/executive-mis-dashboard.html"), /executive-mis-dashboard\.js\?[^"]*kyc=20261215b/);
-  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /debtor-kyc-workbench\.js\?v=20261215-kyc8/);
+  assert.match(read("public/shared/debtor-kyc.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc9/);
+  assert.match(read("public/shared/executive-mis-dashboard.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc9/);
+  assert.match(read("public/shared/executive-mis-dashboard.html"), /executive-mis-dashboard\.js\?[^"]*kyc=20261215c/);
+  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /debtor-kyc-workbench\.js\?v=20261215-kyc9/);
   // Every URL a module imports resolves to a file, and the entry module's own URL changed with its content.
   for (const f of files) for (const m of read(f).matchAll(/from "\.\/([a-z0-9-]+\.js)(?:\?[^"]*)?"/g)) assert.ok(fs.existsSync(path.join(root, "public/shared/js", m[1])), `${f} imports ${m[1]}`);
   const sw = execFileSync("git", ["diff", "--name-only", "origin/main", "--", "public/sw.js", "supabase", "electron", "package.json", "package-lock.json"], { cwd: root, encoding: "utf8" }).trim();
@@ -220,7 +220,7 @@ test("PWA upgrade from kyc6: a populated old cache never serves the previous rel
   assert.ok(graph.length >= 8);
   for (const u of graph) assert.ok(u.endsWith(`?v=${VERSION}`), `${u} is on the new version`);
   const cache = new Map();
-  for (const u of [...graph, ...entries.map((e) => (e.startsWith("/") ? e : "/shared/" + e.replace(/^\.\.\/shared\//, "").replace(/^\.\//, "")))]) cache.set(u.replace(VERSION, "20261214-kyc6").replace("kyc=20261215b", "kyc=20261214b"), { value: "kyc6 release" });
+  for (const u of [...graph, ...entries.map((e) => (e.startsWith("/") ? e : "/shared/" + e.replace(/^\.\.\/shared\//, "").replace(/^\.\//, "")))]) cache.set(u.replace(VERSION, "20261214-kyc6").replace("kyc=20261215c", "kyc=20261214b"), { value: "kyc6 release" });
   const fetches = [];
   let onFetch;
   const response = (value) => ({ ok: true, value, clone() { return response(value); } });
@@ -263,6 +263,11 @@ const overviewReady = (page) => page.waitForSelector(".kov-card", { timeout: 800
 const text = (page, sel) => page.locator(sel).first().innerText();
 const section = (page) => page.locator(".kyc-wb").first().getAttribute("data-section");
 const goTab = async (page, key) => { const tab = page.locator(`[data-section-tab="${key}"]`); if (await tab.isVisible()) await tab.click(); else await page.locator("[data-section-select]").selectOption(key); };
+// The ready state has no Refresh button (D): a refresh is an automatic one. Skew the page clock past the 30 s reuse window and re-enter the section.
+const forceRefresh = async (page) => {
+  await page.evaluate(() => { if (!window.__realNow) { window.__realNow = Date.now.bind(Date); window.__skew = 0; Date.now = () => window.__realNow() + window.__skew; } window.__skew += 60000; });
+  await goTab(page, "register"); await goTab(page, "overview");
+};
 const num = (s) => Number(String(s).replace(/[^0-9]/g, ""));
 const metaTotal = async (page) => { await page.waitForFunction(() => /of \d/.test(document.querySelector("[data-meta]")?.textContent || "") && !/Loading/.test(document.querySelector("[data-meta]").textContent)); return num((await text(page, "[data-meta]")).split("of")[1]); };
 const fixtureLabel = (page, label) => page.evaluate((l) => { const r = document.createElement("div"); r.textContent = l; r.style.cssText = "position:fixed;z-index:99999;right:8px;bottom:8px;padding:3px 8px;background:#1b2430;color:#fff;font:600 11px system-ui;border-radius:4px;opacity:.92"; document.body.append(r); }, label);
@@ -318,7 +323,7 @@ test("figures: every displayed number comes from the response; denominators are 
     assert.match(await text(page, '[data-card="optional"] .kov-sub'), new RegExp(`of ${f(s.profiles)} existing profiles`));
     assert.match(await text(page, '[data-card="mandatory"] .kov-sub'), new RegExp(`of ${f(s.registered)} registered`));
     for (const id of ["summary", "types", "lifecycle", "territory", "godown", "mandatory", "optional", "attention"]) assert.equal(await page.locator(`[data-card="${id}"]`).count(), 1, id);
-    assert.deepEqual(await page.locator(".kov-card h2").evaluateAll((e) => e.map((x) => x.textContent)), ["Executive summary", "Customer network by debtor type", "Lifecycle and verification", "Territorial network", "Godown-wise customer network", "Mandatory classification", "Contact and business information", "Management exceptions"]);
+    assert.deepEqual(await page.locator(".kov-card h2").evaluateAll((e) => e.map((x) => x.textContent)), ["Executive summary", "Lifecycle and verification", "Customer network by debtor type", "Godown-wise customer network", "Territorial network", "Mandatory classification", "Contact and business information", "Management exceptions"]);
     assert.deepEqual(errors, []);
   });
 });
@@ -453,7 +458,7 @@ test("states: loading, retry after an error, missing endpoint isolated from othe
     c = await open(browser, base, "viewonly");
     await overviewReady(c.page);
     await c.page.evaluate(() => { window.__kovMode = "error"; });
-    await c.page.locator('.kov [data-ov="refresh"]').click();
+    await forceRefresh(c.page);
     await c.page.waitForSelector(".kov-banner");
     assert.match(await text(c.page, ".kov-banner"), /Showing the snapshot retrieved/);
     assert.ok(await c.page.locator(".kov-card").count() >= 8, "the last good snapshot stays readable");
@@ -520,7 +525,7 @@ test("reconciliation: totals are the row sums and a mismatch with the summary is
     assert.equal(await page.locator(".kov-warn").count(), 0, "a consistent response shows no warning");
     const rowSum = await page.evaluate(() => window.__mis.handlers.ei_debtor_kyc_overview().data.groups.godown.reduce((a, g) => a + g.registered, 0));
     await tamper(page, "d.summary.registered += 7; d.groups.region[0].active_verified += 0;");
-    await page.locator('[data-ov="refresh"]').click();
+    await forceRefresh(page);
     await page.waitForSelector(".kov-warn");
     assert.match(await text(page, ".kov-warn"), /do not add up/i);
     const foot = await page.locator('[data-card="godown"] tfoot td').evaluateAll((e) => e.map((x) => x.textContent));
@@ -579,9 +584,9 @@ test("stale and disposed responses are ignored; re-entry does not duplicate requ
     await page.waitForSelector(".kov-card");
     assert.equal((await calls(page, "ei_debtor_kyc_overview")).length, 1);
     await page.evaluate(() => { window.__kovMode = ""; });
-    await page.locator('[data-ov="refresh"]').click();
+    await forceRefresh(page);
     await page.evaluate(() => { window.__kovMode = "empty"; });
-    await page.locator('[data-ov="refresh"]').click().catch(() => {});
+    await forceRefresh(page);
     await page.waitForTimeout(900);
     const cardsAfter = await page.locator(".kov-card").count();
     assert.ok(cardsAfter >= 1);
@@ -633,7 +638,7 @@ test("master names are text, never markup; unresolved and inactive masters are l
         return r;
       };
     });
-    await page.locator('[data-ov="refresh"]').click();
+    await forceRefresh(page);
     await page.waitForFunction(() => document.querySelector(".kov-grid")?.textContent.includes("<img src=x"));
     assert.equal(await page.evaluate(() => window.__xss), undefined, "no markup from a master name is ever executed");
     assert.equal(await page.locator(".kov img").count(), 0);
@@ -713,6 +718,40 @@ test("EI workbench entry: the same shared implementation lands on the Overview; 
     await c.page.waitForSelector("dialog.kyc-dialog .kyc-wb", { timeout: 10000 });
     assert.equal(await c.page.locator("dialog.kyc-dialog .kyc-wb").getAttribute("data-section"), "masters", "an explicit initial section is preserved");
   }, eiFixture);
+});
+
+test("visual refinement: no Refresh button when ready, discreet timestamp, links without underline but with focus/hover states, About notes, informational figures stay plain", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "supervisor");
+    await overviewReady(page);
+    assert.equal(await page.locator('.kov [data-ov="refresh"]').count(), 0, "no Refresh button in the normal ready state");
+    assert.equal(await page.locator(".kov button:has-text('Refresh')").count(), 0);
+    assert.match(await text(page, ".kov-stamp .kov-asof"), /^Retrieved /);
+    const link = page.locator(".kov-link").first();
+    const idle = await link.evaluate((e) => { const c = getComputedStyle(e); return { deco: c.textDecorationLine, border: c.borderBottomWidth, bg: c.backgroundColor }; });
+    assert.equal(idle.deco, "none"); assert.equal(idle.border, "0px", "no persistent underline or border on a clickable number");
+    await link.hover();
+    assert.notEqual(await link.evaluate((e) => getComputedStyle(e).backgroundColor), idle.bg, "restrained hover background");
+    await page.keyboard.press("Tab"); await link.focus(); await page.keyboard.press("Tab"); await link.focus({ preventScroll: true });
+    await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Tab");
+    const focus = await page.evaluate(() => { const e = document.activeElement; return e.matches(":focus-visible") ? getComputedStyle(e).outlineStyle : "none"; });
+    assert.notEqual(focus, "none", "keyboard focus is visible");
+    // informational figures are plain text, not buttons, and ink-coloured (not the link colour)
+    const info = page.locator('[data-card="attention"] li:has-text("Open amendments") .kov-n');
+    assert.equal(await info.evaluate((e) => e.tagName), "SPAN");
+    assert.notEqual(await info.evaluate((e) => getComputedStyle(e).color), await link.evaluate((e) => getComputedStyle(e).color));
+    // About notes: closed by default, open on demand, Escape closes
+    const help = page.locator('[data-card="lifecycle"] .kov-help');
+    assert.equal(await help.evaluate((e) => e.open), false);
+    await help.locator("summary").click();
+    assert.match(await text(page, '[data-card="lifecycle"] .kov-help-b'), /not purchasing activity/);
+    await page.keyboard.press("Escape");
+    assert.equal(await help.evaluate((e) => e.open), false);
+    // exception jump link
+    await page.locator("[data-jump=attention]").click();
+    assert.equal(await page.evaluate(() => document.activeElement?.closest("[data-card]")?.dataset.card), "attention");
+    assert.deepEqual(errors, []);
+  });
 });
 
 test("responsive: desktop, tablet and phone have no page overflow, usable targets and the same exact content; evidence screenshots", { skip: !playwright }, async () => {
