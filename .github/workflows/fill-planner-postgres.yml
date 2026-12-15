@@ -2,7 +2,7 @@ name: Fill Planner server acceptance
 on:
   pull_request:
     paths:
-      - 'supabase/migrations/20261215153000_fill_planner_canonical.sql'
+      - 'supabase/migrations/20261215155701_fill_planner_canonical.sql'
       - 'supabase/tests/fill_planner/**'
       - 'docs/fill-planner/**'
       - '.github/workflows/fill-planner-postgres.yml'
