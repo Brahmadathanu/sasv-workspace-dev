@@ -39,7 +39,7 @@ export function mountOverview(host, options) {
   let disposed = false, seq = 0;
   // status: idle | loading | ready | error | unavailable. `model` survives a failed refresh so the last good snapshot stays readable.
   let loadedAt = 0, status = "idle", model = null, message = "", refreshing = false, refreshError = "", stale = false, active = false;
-  let level = "region", territoryAll = false, territoryFilter = "", unusedOpen = {};
+  let tab = "status", net = "types", level = "region", territoryAll = false, territoryFilter = "", unusedOpen = {};
   const off = [];
   host.classList.add("kov");
   const on = (target, type, fn) => { target.addEventListener(type, fn); off.push(() => target.removeEventListener(type, fn)); };
@@ -91,6 +91,16 @@ export function mountOverview(host, options) {
     return r.ok ? "" : `<p class="kov-note kov-warn" role="alert"><b>Rows do not add up to the summary.</b> ${r.diffs.map((d) => `${esc(d.label)}: rows ${fmtInt(d.rows)}, summary ${fmtInt(d.summary)}`).join(" · ")}. The totals above are the sums of the rows.</p>`;
   };
 
+  // Same pattern as the EI Management alerts rows: a bordered row with a severity edge, label, count and chevron; the whole row is the button. Figures the register cannot filter are the same row without button behaviour or chevron.
+  const exRow = (i) => {
+    const inner = `<span class="kov-ex-l">${esc(i.label)}<span class="kov-vh">. ${esc(i.hint)}</span></span><b class="kov-n kov-ex-n">${fmtInt(i.count)}</b>`;
+    return i.metric
+      ? `<li class="kov-ex kov-t-${i.tone}"><button type="button" class="kov-link kov-ex-btn" data-drill="${drillAttr({ metric: i.metric })}" title="${esc(i.hint)}" aria-label="${fmtInt(i.count)} — open ${esc(LABEL[i.metric] || i.label)} in Debtors">${inner}<em class="kov-chev" aria-hidden="true">›</em></button></li>`
+      : `<li class="kov-ex is-static kov-t-${i.tone}"><div class="kov-ex-btn" title="Informational: the register has no exact filter for this figure. ${esc(i.hint)}">${inner}<span aria-hidden="true"></span></div></li>`;
+  };
+  const WORKLIST = 4; // the first screen shows only the most pressing exceptions; the Exceptions tab lists them all
+  const TABS = [["status", "Status"], ["network", "Network"], ["classification", "Classification"], ["exceptions", "Exceptions"]];
+  const CARD_TAB = { lifecycle: ["status"], types: ["network", "types"], godown: ["network", "godown"], territory: ["network", "territory"], mandatory: ["classification"], optional: ["classification"], attention: ["exceptions"] };
   function summaryCard() {
     const tiles = headline(model).map((t) => {
       const tone = t.pct == null ? "neutral" : t.tone === "ok" ? "ok" : t.tone === "warn" ? "warn" : "info";
@@ -99,11 +109,21 @@ export function mountOverview(host, options) {
         <span class="kov-tile-v">${count(t.value, { metric: t.id }, LABEL[t.id] || t.label)}</span>
         <span class="kov-tile-s">${t.id === "registered" ? "all lifecycles" : t.pct == null ? esc(t.of) : `<b>${fmtPct(t.pct)}</b> ${esc(t.of)}`}</span>${isEmpty(model) ? "" : meter}</li>`;
     }).join("");
-    const open = attention(model).open.length;
-    const jump = isEmpty(model) ? "" : `<button type="button" class="kov-jump" data-jump="attention" title="Go to Management exceptions">${fmtInt(open)} exception${open === 1 ? "" : "s"} to review ${glyph("right", 12)}</button>`;
     const body = isEmpty(model) ? `<div class="kov-empty" role="status">No debtors are registered yet. Figures appear here once debtor identities exist.</div><ul class="kov-tiles">${tiles}</ul>`
-      : `<ul class="kov-tiles" aria-label="Key indicators">${tiles}</ul>`;
-    return card("summary", "Executive summary", "", body, { cls: "kov-span-12", extra: jump });
+      : `<ul class="kov-tiles" aria-label="Key indicators">${tiles}</ul>${reconBanner()}${worklist()}`;
+    return card("summary", "Executive summary", "", body, { cls: "kov-span-12" });
+  }
+
+  // A mismatch must never hide inside an inactive tab: it is raised above the tabs as well as inside the card that holds the rows.
+  function reconBanner() {
+    const bad = ["debtor_type", "godown", ...TERRITORY_LEVELS].filter((k) => !reconciliation(model, k).ok);
+    return bad.length ? `<p class="kov-note kov-warn" role="alert"><b>Some network rows do not add up to the summary.</b> Open the Network tab for the figures; the totals shown there are the sums of the rows.</p>` : "";
+  }
+  function worklist() {
+    const { open } = attention(model);
+    if (!open.length) return `<p class="kov-clear"><span>${glyph("check", 13)} No exceptions to act on.</span></p>`;
+    const more = open.length > WORKLIST ? `<button type="button" class="kov-jump" data-jump="attention">All ${fmtInt(open.length)} exceptions ${glyph("right", 12)}</button>` : "";
+    return `<div class="kov-work"><h3 class="kov-h3">Needs attention</h3><ul class="kov-att kov-worklist" aria-label="Top exceptions">${open.slice(0, WORKLIST).map(exRow).join("")}</ul>${more}</div>`;
   }
 
   function typeCard() {
@@ -216,16 +236,30 @@ export function mountOverview(host, options) {
 
   function attentionCard() {
     const { open, clear } = attention(model);
-    // Same pattern as the EI Management alerts rows: a bordered row with a severity edge, label, count and chevron; the whole row is the button. Figures the register cannot filter are the same row without button behaviour or chevron.
-    const row = (i) => {
-      const inner = `<span class="kov-ex-l">${esc(i.label)}<span class="kov-vh">. ${esc(i.hint)}</span></span><b class="kov-n kov-ex-n">${fmtInt(i.count)}</b>`;
-      return i.metric
-        ? `<li class="kov-ex kov-t-${i.tone}"><button type="button" class="kov-link kov-ex-btn" data-drill="${drillAttr({ metric: i.metric })}" title="${esc(i.hint)}" aria-label="${fmtInt(i.count)} — open ${esc(LABEL[i.metric] || i.label)} in Debtors">${inner}<em class="kov-chev" aria-hidden="true">›</em></button></li>`
-        : `<li class="kov-ex is-static kov-t-${i.tone}"><div class="kov-ex-btn" title="Informational: the register has no exact filter for this figure. ${esc(i.hint)}">${inner}<span aria-hidden="true"></span></div></li>`;
-    };
-    const body = open.length ? `<ul class="kov-att">${open.map(row).join("")}</ul>` : `<div class="kov-empty" role="status">${glyph("check", 15)} No exceptions to act on.</div>`;
+    const body = open.length ? `<ul class="kov-att">${open.map(exRow).join("")}</ul>` : `<div class="kov-empty" role="status">${glyph("check", 15)} No exceptions to act on.</div>`;
     const ok = clear.length ? `<p class="kov-clear"><span>${glyph("check", 13)} Clear:</span> ${clear.map((i) => esc(i.label)).join(" · ")}</p>` : "";
     return card("attention", "Management exceptions", `${fmtInt(open.length)} to review`, body + ok, { cls: "kov-span-12" });
+  }
+
+  // Detail panels: one at a time, so the first screen stays short. Every card remains in the page (hidden panels are only not displayed).
+  function detail() {
+    const open = attention(model).open.length;
+    const bar = `<div class="kov-tabs" role="tablist" aria-label="Overview detail">${TABS.map(([id, label]) => `<button type="button" role="tab" class="kov-tab" id="kov-tab-${id}" data-tab="${id}" aria-controls="kov-panel-${id}" aria-selected="${id === tab}" tabindex="${id === tab ? 0 : -1}">${label}${id === "exceptions" && open ? ` <b class="kov-badge">${fmtInt(open)}</b>` : ""}</button>`).join("")}</div>`;
+    const panel = (id, inner, extra = "") => `<div class="kov-grid kov-panel" role="tabpanel" id="kov-panel-${id}" aria-labelledby="kov-tab-${id}" data-panel="${id}"${tab === id ? "" : " hidden"}>${extra}${inner}</div>`;
+    const view = (id, inner) => `<div class="kov-span-12" data-net="${id}"${net === id ? "" : " hidden"}>${inner}</div>`;
+    const switcher = `<div class="kov-span-12 kov-netbar"><div class="kov-seg-tabs" role="radiogroup" aria-label="Network view">${[["types", "Debtor type"], ["godown", "Godown"], ["territory", "Territory"]].map(([id, label]) => `<button type="button" role="radio" aria-checked="${id === net}" class="kov-seg-tab ${id === net ? "is-on" : ""}" data-net-view="${id}">${label}</button>`).join("")}</div></div>`;
+    return bar
+      + panel("status", lifecycleCard())
+      + panel("network", view("types", typeCard()) + view("godown", godownCard()) + view("territory", territoryCard()), switcher)
+      + panel("classification", mandatoryCard() + optionalCard())
+      + panel("exceptions", attentionCard());
+  }
+  // Show the card's panel (and network view), then optionally focus its heading.
+  function reveal(cardId) {
+    const [t, n] = CARD_TAB[cardId] || ["status"];
+    tab = t; if (n) net = n; render();
+    const h = host.querySelector(`[data-card="${cardId}"] h2`);
+    if (h) { h.tabIndex = -1; h.scrollIntoView({ block: "nearest" }); h.focus({ preventScroll: true }); }
   }
 
   // ---------------------------------------------------------------- render ----------------------------------------------
@@ -238,7 +272,7 @@ export function mountOverview(host, options) {
     else if (!model) body = `<div class="kyc-state is-error" role="alert">${esc(message)} <button type="button" class="kyc-btn" data-ov="refresh">Retry</button></div>`;
     else {
       body = `${refreshError ? `<div class="kyc-state is-error kov-banner" role="alert">${esc(refreshError)} Showing the snapshot retrieved ${esc(fmtAsOf(model.asOf))}. <button type="button" class="kyc-btn" data-ov="refresh">Retry</button></div>` : ""}
-        <div class="kov-grid" ${refreshing ? 'aria-busy="true"' : ""}>${summaryCard()}${isEmpty(model) ? "" : lifecycleCard() + typeCard() + godownCard() + territoryCard() + mandatoryCard() + optionalCard() + attentionCard()}</div>`;
+        <div class="kov-grid" ${refreshing ? 'aria-busy="true"' : ""}>${summaryCard()}</div>${isEmpty(model) ? "" : detail()}`;
     }
     // Keep the typed filter and scroll position across re-renders.
     const focused = host.querySelector("[data-find]") === document.activeElement;
@@ -256,7 +290,11 @@ export function mountOverview(host, options) {
     if (drill) { try { const state = drillState(JSON.parse(drill.dataset.drill)); if (state) onDrill?.(state, drill.getAttribute("title") || ""); } catch { /* malformed link: ignore */ } return; }
     if (t.closest("[data-ov=refresh]")) { load({ keep: !!model }); return; }
     const jump = t.closest("[data-jump]");
-    if (jump) { const target = host.querySelector(`[data-card="${jump.dataset.jump}"]`); const h = target?.querySelector("h2"); target?.scrollIntoView({ block: "start" }); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } return; }
+    if (jump) { reveal(jump.dataset.jump); return; }
+    const tabBtn = t.closest("[data-tab]");
+    if (tabBtn) { tab = tabBtn.dataset.tab; render(); host.querySelector(`[data-tab="${tab}"]`)?.focus(); return; }
+    const netBtn = t.closest("[data-net-view]");
+    if (netBtn) { net = netBtn.dataset.netView; render(); host.querySelector(`[data-net-view="${net}"]`)?.focus(); return; }
     const lvl = t.closest("[data-level]");
     if (lvl) { level = lvl.dataset.level; territoryAll = false; territoryFilter = ""; render(); host.querySelector(`[data-level="${level}"]`)?.focus(); return; }
     if (t.closest("[data-expand]")) { territoryAll = !territoryAll; render(); return; }
@@ -265,6 +303,13 @@ export function mountOverview(host, options) {
   on(host, "toggle", (event) => { const key = event.target?.dataset?.unused; if (key) unusedOpen[key] = event.target.open; }, true);
   on(host, "keydown", (event) => {
     if (event.key === "Escape") { const open = host.querySelector("details.kov-help[open]"); if (open) { open.open = false; open.querySelector("summary")?.focus(); return; } }
+    const tabEl = event.target.closest?.("[data-tab]");
+    if (tabEl && ["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const ids = TABS.map(([id]) => id), i = ids.indexOf(tab);
+      tab = event.key === "Home" ? ids[0] : event.key === "End" ? ids[ids.length - 1] : ids[(i + (event.key === "ArrowRight" ? 1 : -1) + ids.length) % ids.length];
+      render(); host.querySelector(`[data-tab="${tab}"]`)?.focus(); return;
+    }
     const radio = event.target.closest?.("[data-level]");
     if (!radio || !["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(event.key)) return;
     event.preventDefault();
@@ -284,7 +329,7 @@ export function mountOverview(host, options) {
     // A successful debtor or master change makes the snapshot stale; it reloads immediately when visible, else on next entry.
     invalidate() { stale = true; if (active && status !== "idle") load({ keep: !!model }); },
     refresh() { return load({ keep: !!model }); },
-    getState: () => ({ status, model, level, refreshing, stale, loadedAt }),
+    getState: () => ({ status, model, tab, net, level, refreshing, stale, loadedAt }),
     dispose() { disposed = true; seq++; off.forEach((fn) => fn()); host.replaceChildren(); host.classList.remove("kov"); },
   };
 }

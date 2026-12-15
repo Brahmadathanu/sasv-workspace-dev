@@ -17,6 +17,18 @@
 .kov-banner { margin: 0; }
 
 .kov-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.kov-panel[hidden], [data-net][hidden] { display: none; }
+/* detail tabs: quiet ERP underline tabs; one panel at a time keeps the first screen short */
+.kov-tabs { display: flex; gap: 2px; margin: 2px 0 0; border-bottom: 1px solid var(--sasv-border, var(--kyc-border)); overflow-x: auto; }
+.kov-tab { appearance: none; position: relative; display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; padding: 8px 14px; min-height: 36px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--kyc-muted); font: inherit; font-weight: var(--sasv-fw-semibold, 600); cursor: pointer; white-space: nowrap; transition: color .12s, background-color .12s; }
+.kov-tab:hover { color: var(--kyc-text); background: color-mix(in srgb, var(--kyc-accent) 7%, transparent); }
+.kov-tab[aria-selected="true"] { color: var(--kyc-accent); border-bottom-color: var(--kyc-accent); }
+.kov-tab:focus-visible { outline: 2px solid var(--kyc-accent); outline-offset: -2px; border-radius: 6px; }
+.kov-badge { min-width: 18px; padding: 0 6px; border-radius: 9px; background: color-mix(in srgb, var(--kyc-warn) 18%, transparent); color: var(--kyc-text); font-size: var(--sasv-text-xs, 0.75rem); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.kov-netbar { display: flex; align-items: center; }
+.kov-work { display: flex; flex-direction: column; gap: 4px; }
+.kov-work .kov-h3 { margin: 0; }
+.kov-work .kov-jump { align-self: flex-end; margin: 0; }
 .kov-grid[aria-busy="true"] { opacity: .85; transition: opacity .15s; }
 .kov-card { position: relative; min-width: 0; border: 1px solid var(--sasv-border, var(--kyc-border)); border-radius: var(--sasv-radius-lg, 10px); background: var(--sasv-surface, var(--kyc-surface)); box-shadow: var(--sasv-shadow-sm); }
 .kov-head { position: relative; margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; min-height: 34px; padding: 6px 40px 6px 12px; border-bottom: 1px solid var(--sasv-border, var(--kyc-border)); border-radius: calc(var(--sasv-radius-lg, 10px) - 1px) calc(var(--sasv-radius-lg, 10px) - 1px) 0 0; background: var(--sasv-surface-soft, var(--kyc-bg)); }

@@ -268,6 +268,17 @@ const forceRefresh = async (page) => {
   await page.evaluate(() => { if (!window.__realNow) { window.__realNow = Date.now.bind(Date); window.__skew = 0; Date.now = () => window.__realNow() + window.__skew; } window.__skew += 60000; });
   await goTab(page, "register"); await goTab(page, "overview");
 };
+// Detail cards live in tab panels (one at a time). Open the tab, and the network view, that holds a card; a no-op when it is already shown.
+const CARD_TAB = { lifecycle: ["status"], types: ["network", "types"], godown: ["network", "godown"], territory: ["network", "territory"], mandatory: ["classification"], optional: ["classification"], attention: ["exceptions"] };
+const reveal = async (page, id) => {
+  const [tab, view] = CARD_TAB[id] || [];
+  if (!tab) return;
+  if (!(await page.locator(`[data-card="${id}"]`).first().isVisible())) {
+    await page.locator(`[data-tab="${tab}"]`).click();
+    if (view) await page.locator(`[data-net-view="${view}"]`).click();
+  }
+  await page.locator(`[data-card="${id}"]`).first().waitFor({ state: "visible" });
+};
 const num = (s) => Number(String(s).replace(/[^0-9]/g, ""));
 const metaTotal = async (page) => { await page.waitForFunction(() => /of \d/.test(document.querySelector("[data-meta]")?.textContent || "") && !/Loading/.test(document.querySelector("[data-meta]").textContent)); return num((await text(page, "[data-meta]")).split("of")[1]); };
 const fixtureLabel = (page, label) => page.evaluate((l) => { const r = document.createElement("div"); r.textContent = l; r.style.cssText = "position:fixed;z-index:99999;right:8px;bottom:8px;padding:3px 8px;background:#1b2430;color:#fff;font:600 11px system-ui;border-radius:4px;opacity:.92"; document.body.append(r); }, label);
@@ -306,21 +317,21 @@ test("figures: every displayed number comes from the response; denominators are 
     assert.match(tiles[4].s, new RegExp(`${(s.verified / s.profiles * 100).toFixed(1)}% of profiles`), "verification coverage names its denominator");
     assert.match(await text(page, ".kov-asof"), /^Retrieved \d{2} \w{3} 2026, \d{2}:\d{2} IST$/);
     // network by type: Agency, Star Agency and their combination are shown separately and together
-    const chips = await page.locator(".kov-chip").evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, " ").trim()));
+    await reveal(page, "types"); const chips = await page.locator(".kov-chip").evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, " ").trim()));
     assert.match(chips[0], new RegExp(`^Agency ${f(s.active_agencies)}`)); assert.match(chips[1], new RegExp(`^Star Agency ${f(s.active_star_agencies)}`)); assert.match(chips[2], new RegExp(`^Agency network ${f(s.active_agency_network)}`));
     assert.equal(s.active_agency_network, s.active_agencies + s.active_star_agencies);
     assert.ok(s.active_agencies > 0 && s.active_star_agencies > 0, "the fixture holds both agency types");
     // type table total row equals the summary; the inactive zero-count master is collapsed, not dropped
-    const total = await page.locator('[data-card="types"] tfoot td').evaluateAll((e) => e.map((x) => x.textContent));
+    await reveal(page, "types"); const total = await page.locator('[data-card="types"] tfoot td').evaluateAll((e) => e.map((x) => x.textContent));
     assert.equal(total[1], f(s.registered));
     assert.match(await text(page, '[data-card="types"] .kov-more summary'), /configured with no debtors/);
     // lifecycle bar legend sums to registered; verification legend sums to registered
-    const legend = (n) => page.locator('[data-card="lifecycle"] .kov-legend').nth(n).locator("li .kov-n").evaluateAll((e) => e.map((x) => Number(x.textContent.replace(/[^0-9]/g, ""))));
+    await reveal(page, "lifecycle"); const legend = (n) => page.locator('[data-card="lifecycle"] .kov-legend').nth(n).locator("li .kov-n").evaluateAll((e) => e.map((x) => Number(x.textContent.replace(/[^0-9]/g, ""))));
     assert.equal((await legend(0)).reduce((a, b) => a + b, 0), s.registered);
     assert.equal((await legend(1)).reduce((a, b) => a + b, 0), s.registered);
-    assert.deepEqual(await page.locator('[data-card="mandatory"] tbody tr').count(), 6);
+    await reveal(page, "mandatory"); assert.deepEqual(await page.locator('[data-card="mandatory"] tbody tr').count(), 6);
     assert.deepEqual(await page.locator('[data-card="optional"] tbody tr').count(), 8);
-    assert.match(await text(page, '[data-card="optional"] .kov-sub'), new RegExp(`of ${f(s.profiles)} existing profiles`));
+    await reveal(page, "optional"); assert.match(await text(page, '[data-card="optional"] .kov-sub'), new RegExp(`of ${f(s.profiles)} existing profiles`));
     assert.match(await text(page, '[data-card="mandatory"] .kov-sub'), new RegExp(`of ${f(s.registered)} registered`));
     for (const id of ["summary", "types", "lifecycle", "territory", "godown", "mandatory", "optional", "attention"]) assert.equal(await page.locator(`[data-card="${id}"]`).count(), 1, id);
     assert.deepEqual(await page.locator(".kov-card h2").evaluateAll((e) => e.map((x) => x.textContent)), ["Executive summary", "Lifecycle and verification", "Customer network by debtor type", "Godown-wise customer network", "Territorial network", "Mandatory classification", "Contact and business information", "Management exceptions"]);
@@ -335,7 +346,7 @@ test("territorial network: Region, State, District and Area levels; unassigned a
     const data = await page.evaluate(() => window.__mis.handlers.ei_debtor_kyc_overview().data);
     const f = (n) => new Intl.NumberFormat("en-IN").format(n);
     for (const level of ["region", "state", "district", "area"]) {
-      await page.locator(`[data-level="${level}"]`).click();
+      await reveal(page, "territory"); await page.locator(`[data-level="${level}"]`).click();
       assert.equal(await page.locator(`[data-level="${level}"]`).getAttribute("aria-checked"), "true");
       const foot = await page.locator('[data-card="territory"] tfoot td').evaluateAll((e) => e.map((x) => x.textContent));
       assert.equal(foot[1], f(data.summary.registered), `${level} total = registered`);
@@ -376,8 +387,9 @@ test("drill-down parity: clicking a count opens the Debtors register with exactl
     for (const t of sample) {
       await goTab(page, "overview");
       await overviewReady(page);
+      await reveal(page, t.card);
       if (t.drill.dimension && ["region", "state", "district", "area"].includes(t.drill.dimension)) await page.locator(`[data-level="${t.drill.dimension}"]`).click();
-      const link = page.locator(`.kov-link[data-drill='${JSON.stringify(t.drill)}']`).first();
+      const link = page.locator(`[data-card="${t.card}"] .kov-link[data-drill='${JSON.stringify(t.drill)}']`).first();
       const n = num(await link.innerText());
       await link.click();
       assert.equal(await section(page), "register");
@@ -392,8 +404,9 @@ test("drill-down parity: clicking a count opens the Debtors register with exactl
     const last = (await page.evaluate(() => window.__mis.kycRegisterCalls)).at(-1);
     assert.deepEqual(Object.keys(last).filter((k) => k.startsWith("p_") && !["p_search", "p_limit", "p_offset", "p_sort"].includes(k)), ["p_lifecycle"]);
     // informational figures carry no link
-    for (const label of ["All six populated", "Filled but invalid"]) assert.equal(await page.locator(`[data-card="mandatory"] li:has-text("${label}") button`).count(), 0, `${label} is informational`);
-    assert.equal(await page.locator('[data-card="attention"] li:has-text("Open amendments") button').count(), 0);
+    await goTab(page, "overview"); await overviewReady(page);
+    await reveal(page, "mandatory"); for (const label of ["All six populated", "Filled but invalid"]) assert.equal(await page.locator(`[data-card="mandatory"] li:has-text("${label}") button`).count(), 0, `${label} is informational`);
+    await reveal(page, "attention"); assert.equal(await page.locator('[data-card="attention"] li:has-text("Open amendments") button').count(), 0);
     assert.equal(await page.locator(".kov-chip.is-total button").count(), 0, "the combined agency network is informational; its two constituents are links");
     assert.deepEqual(errors, []);
   });
@@ -413,7 +426,7 @@ test("drill-down: filters appear as register chips, the quick view matches, and 
     assert.equal(await metaTotal(page), n, "register state is preserved when moving between sections");
     // a second drill replaces the first completely
     await goTab(page, "overview");
-    await page.locator('[data-card="attention"] .kov-link').first().click();
+    await reveal(page, "attention"); await page.locator('[data-card="attention"] .kov-link').first().click();
     await metaTotal(page);
     assert.equal(await page.locator(".kyc-chip").count() > 0 || (await page.locator('[data-act="drawer"]').getAttribute("class")).includes("is-active"), true);
     assert.deepEqual(errors, []);
@@ -476,7 +489,7 @@ test("active verified: all four territorial levels expose an exact drill-down an
     const f = (n) => new Intl.NumberFormat("en-IN").format(n);
     for (const level of ["region", "state", "district", "area"]) {
       await goTab(page, "overview"); await overviewReady(page);
-      await page.locator(`[data-level="${level}"]`).click();
+      await reveal(page, "territory"); await page.locator(`[data-level="${level}"]`).click();
       const head = await page.locator('[data-card="territory"] thead th').allTextContents();
       assert.ok(head.some((h) => /Active verified/i.test(h)), `${level} has the Active verified column`);
       const rowsSum = data.groups[level].reduce((a, g) => a + g.active_verified, 0);
@@ -498,7 +511,7 @@ test("godown card: active verified, agency network with exact constituents, info
   await withBrowser(async (browser, base) => {
     const { page, errors } = await open(browser, base, "viewonly");
     await overviewReady(page);
-    const card = page.locator('[data-card="godown"]');
+    await reveal(page, "godown"); const card = page.locator('[data-card="godown"]');
     const head = await card.locator("thead th").allTextContents();
     for (const h of ["Registered", "Active", "Active verified", "Pending"]) assert.ok(head.some((x) => x.includes(h)), h);
     const detail = await card.locator(".kov-detail").allTextContents();
@@ -528,7 +541,7 @@ test("reconciliation: totals are the row sums and a mismatch with the summary is
     await forceRefresh(page);
     await page.waitForSelector(".kov-warn");
     assert.match(await text(page, ".kov-warn"), /do not add up/i);
-    const foot = await page.locator('[data-card="godown"] tfoot td').evaluateAll((e) => e.map((x) => x.textContent));
+    await reveal(page, "godown"); const foot = await page.locator('[data-card="godown"] tfoot td').evaluateAll((e) => e.map((x) => x.textContent));
     assert.equal(num(foot[0]), rowSum, "the godown total stays the sum of the rows, not the summary");
     assert.deepEqual(errors, []);
   });
@@ -639,11 +652,11 @@ test("master names are text, never markup; unresolved and inactive masters are l
       };
     });
     await forceRefresh(page);
-    await page.waitForFunction(() => document.querySelector(".kov-grid")?.textContent.includes("<img src=x"));
+    await page.waitForFunction(() => document.querySelector(".kov")?.textContent.includes("<img src=x"));
     assert.equal(await page.evaluate(() => window.__xss), undefined, "no markup from a master name is ever executed");
     assert.equal(await page.locator(".kov img").count(), 0);
-    assert.equal(await page.locator('.kov-chip:has-text("Agency") >> nth=0').locator("button").count(), 0, "without a returned Agency row the count is a plain figure, never a guessed link");
-    await page.locator('[data-level="state"]').click();
+    await reveal(page, "types"); assert.equal(await page.locator('.kov-chip:has-text("Agency") >> nth=0').locator("button").count(), 0, "without a returned Agency row the count is a plain figure, never a guessed link");
+    await reveal(page, "territory"); await page.locator('[data-level="state"]').click();
     assert.ok(await page.locator(".kov-tag.is-warn", { hasText: "Unresolved master" }).count() >= 1);
     assert.deepEqual(errors, []);
   });
@@ -737,11 +750,12 @@ test("visual refinement: no Refresh button when ready, discreet timestamp, links
     const focus = await page.evaluate(() => { const e = document.activeElement; return e.matches(":focus-visible") ? getComputedStyle(e).outlineStyle : "none"; });
     assert.notEqual(focus, "none", "keyboard focus is visible");
     // informational figures are plain text, not buttons, and ink-coloured (not the link colour)
-    const info = page.locator('[data-card="attention"] li:has-text("Open amendments") .kov-n');
+    await reveal(page, "attention"); const info = page.locator('[data-card="attention"] li:has-text("Open amendments") .kov-n');
     assert.equal(await info.evaluate((e) => e.tagName), "B");
     assert.equal(await page.locator('[data-card="attention"] li:has-text("Open amendments") button').count(), 0, "informational rows are not buttons");
     assert.notEqual(await info.evaluate((e) => getComputedStyle(e).color), await link.evaluate((e) => getComputedStyle(e).color));
     // About notes: closed by default, open on demand, Escape closes
+    await reveal(page, "lifecycle");
     const help = page.locator('[data-card="lifecycle"] .kov-help');
     assert.equal(await help.evaluate((e) => e.open), false);
     await help.locator("summary").click();
@@ -785,6 +799,44 @@ test("page scroll and surface: the whole Overview scrolls to the last card at ev
   });
 });
 
+test("readability: a short first screen with a worklist, four detail tabs with keyboard support, and a mismatch is never hidden in an inactive tab", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    const { page, errors } = await open(browser, base, "supervisor");
+    await overviewReady(page);
+    // first screen: headline figures, at most four worklist rows, then the tabs; only the Status panel is shown
+    assert.equal(await page.locator(".kov-tile").count(), 6);
+    assert.ok((await page.locator(".kov-worklist .kov-ex").count()) <= 4 && (await page.locator(".kov-worklist .kov-ex").count()) > 0);
+    assert.deepEqual(await page.locator(".kov-tab").allInnerTexts().then((a) => a.map((x) => x.replace(/\s+\d+$/, "").trim())), ["Status", "Network", "Classification", "Exceptions"]);
+    assert.equal(await page.locator(".kov-panel:visible").count(), 1);
+    assert.equal(await page.locator("[data-tab=status]").getAttribute("aria-selected"), "true");
+    // the worklist opens the same exact register filters as the Exceptions tab
+    const first = await page.locator(".kov-worklist .kov-link").first().getAttribute("data-drill");
+    assert.ok(await page.locator("[data-card=attention] .kov-link[data-drill='" + first + "']").count() >= 1, "a worklist row is also in the full list");
+    // the full list is reached from the worklist and takes focus
+    await page.locator("[data-jump=attention]").click();
+    assert.equal(await page.locator("[data-tab=exceptions]").getAttribute("aria-selected"), "true");
+    assert.equal(await page.evaluate(() => document.activeElement?.closest("[data-card]")?.dataset.card), "attention");
+    // keyboard: arrow keys move between tabs; the selection survives a data refresh
+    await page.locator("[data-tab=exceptions]").focus(); await page.keyboard.press("ArrowRight");
+    assert.equal(await page.locator("[data-tab=status]").getAttribute("aria-selected"), "true", "wraps around");
+    await page.keyboard.press("End");
+    assert.equal(await page.locator("[data-tab=exceptions]").getAttribute("aria-selected"), "true");
+    await page.locator("[data-tab=network]").click();
+    await page.locator("[data-net-view=godown]").click();
+    assert.equal(await page.locator("[data-net=godown]").isVisible(), true); assert.equal(await page.locator("[data-net=types]").isVisible(), false);
+    await forceRefresh(page); await overviewReady(page);
+    assert.equal(await page.locator("[data-tab=network]").getAttribute("aria-selected"), "true");
+    assert.equal(await page.locator("[data-net=godown]").isVisible(), true);
+    // a reconciliation mismatch is raised above the tabs even while another tab is showing
+    await page.locator("[data-tab=status]").click();
+    await tamper(page, "d.summary.registered += 7;");
+    await forceRefresh(page); await page.waitForSelector(".kov-warn");
+    assert.equal(await page.locator(".kov-warn").first().isVisible(), true, "the warning is visible on the Status tab");
+    assert.match(await text(page, ".kov-warn"), /do not add up/i);
+    assert.deepEqual(errors, []);
+  });
+});
+
 test("responsive: desktop, tablet and phone have no page overflow, usable targets and the same exact content; evidence screenshots", { skip: !playwright }, async () => {
   await withBrowser(async (browser, base) => {
     for (const [name, width, height, touch] of [["desktop-1440", 1440, 900, false], ["laptop-1024", 1024, 768, false], ["tablet-768", 768, 1024, true], ["phone-390", 390, 844, true], ["phone-320", 320, 640, true]]) {
@@ -792,17 +844,24 @@ test("responsive: desktop, tablet and phone have no page overflow, usable target
       await overviewReady(page);
       const overflow = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth - window.innerWidth, host: (() => { const k = document.querySelector(".kov"); return k.scrollWidth - k.clientWidth; })() }));
       assert.ok(overflow.doc <= 1 && overflow.host <= 1, `${name}: no horizontal overflow (${JSON.stringify(overflow)})`);
-      assert.equal(await page.locator(".kov-card:visible").count(), 8, `${name}: all cards present`);
+      assert.equal(await page.locator(".kov-card").count(), 8, `${name}: all cards present`);
+      assert.equal(await page.locator(".kov-card:visible").count(), 2, `${name}: first screen shows the summary and one detail panel`);
+      // every detail view fits the width: no horizontal overflow in any tab or network view
+      for (const id of ["types", "godown", "territory", "mandatory", "attention", "lifecycle"]) {
+        await reveal(page, id);
+        const o = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth - window.innerWidth, host: (() => { const k = document.querySelector(".kov"); return k.scrollWidth - k.clientWidth; })() }));
+        assert.ok(o.doc <= 1 && o.host <= 1, `${name}: ${id} view has no horizontal overflow (${JSON.stringify(o)})`);
+      }
       if (width <= 640) {
         const small = await page.locator(".kov-link:visible, .kov-seg-tab:visible, .kov-btn:visible").evaluateAll((els) => els.slice(0, 40).filter((e) => e.getBoundingClientRect().height < 30).length);
         assert.equal(small, 0, `${name}: touch targets are at least 30px`);
       }
       await shot(page, `overview-${name}-top`);
-      await page.evaluate(() => { const s = document.querySelector(".kyc-section[data-section=overview]"); const t = document.querySelector('[data-card="territory"]'); (width => t.scrollIntoView())(); });
+      await reveal(page, "territory"); await page.evaluate(() => { const s = document.querySelector(".kyc-section[data-section=overview]"); const t = document.querySelector('[data-card="territory"]'); (width => t.scrollIntoView())(); });
       await shot(page, `overview-${name}-territory`);
-      await page.evaluate(() => document.querySelector('[data-card="godown"]').scrollIntoView());
+      await reveal(page, "godown"); await page.evaluate(() => document.querySelector('[data-card="godown"]').scrollIntoView());
       await shot(page, `overview-${name}-godown`);
-      await page.evaluate(() => document.querySelector('[data-card="attention"]').scrollIntoView());
+      await reveal(page, "attention"); await page.evaluate(() => document.querySelector('[data-card="attention"]').scrollIntoView());
       await shot(page, `overview-${name}-exceptions`);
       assert.deepEqual(errors, []);
     }
