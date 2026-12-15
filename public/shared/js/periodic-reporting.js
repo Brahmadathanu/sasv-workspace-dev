@@ -3,15 +3,14 @@
 // One authenticated session, six server RPCs. Live previews are reads; the formal frozen document is created only by an explicit,
 // single, never-retried generation request. Publication records issue inside the application and sends nothing anywhere.
 import { supabase } from "./supabaseClient.js";
-import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js";
-import * as C from "./periodic-reporting-contract.js";
-import { liveApi, ReportError } from "./periodic-reporting-api.js";
-import { screenHtml, cardsHtml } from "./periodic-reporting-view.js";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexIndexHtml } from "./periodic-reporting-annex.js";
-import { wipHtml, wipGateHtml, wipModel, wipXlsx, wipPdf } from "./periodic-reporting-wip.js";
-import { esc, chip } from "./periodic-reporting-charts.js";
-import * as X from "./periodic-reporting-export.js";
-import { mountAcceptance } from "./periodic-reporting-acceptance.js";
+import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
+import * as C from "./periodic-reporting-contract.js?v=20261217-pr3";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261217-pr3";
+import { screenHtml, cardsHtml } from "./periodic-reporting-view.js?v=20261217-pr3";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261217-pr3";
+import { wipHtml, wipGateHtml, wipModel, wipXlsx, wipPdf } from "./periodic-reporting-wip.js?v=20261217-pr3";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr3";
+import * as X from "./periodic-reporting-export.js?v=20261217-pr3";
 
 let host = null, root = null, maskEl = null; // the full-screen workspace overlay, created by openPeriodicWorkspace()
 const disposers = [];
@@ -230,41 +229,64 @@ async function withExport(title, fn) {
 }
 async function exportCards() {
   const d = ensureFrozenForExport(); if (!d) return;
+  let fallback = null;
   await withExport("Creating mobile report images", async (step) => {
     const cards = cardsHtml(d, {});
-    const imgs = await X.cardImages(cards, { onProgress: ({ done, total }) => step(`Image ${done} of ${total}`) });
+    step("Checking this browser can create images");
+    if (!(await X.rasterWorks())) { fallback = "This browser cannot turn report pages into image files (common on iPhone and iPad)."; return; }
+    let imgs;
+    try { imgs = await X.cardImages(cards, { onProgress: ({ done, total }) => step(`Image ${done} of ${total}`) }); }
+    catch (e) { if (e instanceof X.RasterUnavailable) { fallback = e.message; return; } throw e; }
     const files = imgs.map((im, i) => new File([im.blob], `${X.fileStem(d)}-${String(i + 1).padStart(2, "0")}-${im.id}.png`, { type: "image/png" }));
     S.images = imgs;
     setBusy(null);
     openImagesDialog(imgs, files, d);
   });
+  if (fallback) openCardViewer(d, fallback);
+}
+// Reliable fallback where image files cannot be produced: the same portrait cards, shown natively at phone width, to screenshot and share.
+function openCardViewer(d, why) {
+  const cards = cardsHtml(d, {});
+  openDialog(`<h2>Report cards for screenshots</h2><p>${esc(why || "")} Here are the same portrait cards, ready to screenshot: on iPhone press <b>Side + Volume Up</b>, on Android <b>Power + Volume Down</b>, then share each screenshot into WhatsApp. The A4 PDF export is also available from the Export menu.</p><div class="pr-cardview" id="prCardView">${cards.map((c, i) => `<figure class="pr-cardview-i"><figcaption>${i + 1} of ${cards.length} · ${esc(c.title)}</figcaption><div class="pr-cardview-fit">${c.html}</div></figure>`).join("")}</div><div class="pr-dlg-actions"><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`);
+  dlgEl.classList.add("pr-dlg-wide");
+  const fit = () => { const box = document.getElementById("prCardView"); if (!box) return; const z = Math.min(1, (box.clientWidth - 2) / 540); box.style.setProperty("--pr-z", String(z)); };
+  fit(); requestAnimationFrame(fit);
 }
 function openImagesDialog(imgs, files, d) {
   const urls = imgs.map((im) => URL.createObjectURL(im.blob));
-  openDialog(`<h2>Mobile report images</h2><p>${imgs.length} portrait images (${imgs[0].width} px wide) in reading order. Share them one by one into WhatsApp, or save them.</p><div class="pr-imgstrip">${imgs.map((im, i) => `<figure><img src="${urls[i]}" alt="${esc(im.title)} — card ${i + 1} of ${imgs.length}" loading="lazy"><figcaption>${i + 1}. ${esc(im.title)} <a href="${urls[i]}" download="${esc(files[i].name)}">Save</a></figcaption></figure>`).join("")}</div><div class="pr-dlg-actions"><button class="pr-btn" data-act2="share">Share images…</button><button class="pr-btn pr-btn-ghost" data-act2="zip">Download all (zip)</button><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`);
+  openDialog(`<h2>Mobile report images</h2><p>${imgs.length} portrait images (${imgs[0].width} px wide) in reading order. Share them one by one into WhatsApp, or save them. <button class="pr-linkbtn" data-act2="viewer">Screenshot view</button></p><div class="pr-imgstrip">${imgs.map((im, i) => `<figure><img src="${urls[i]}" alt="${esc(im.title)} — card ${i + 1} of ${imgs.length}" loading="lazy"><figcaption>${i + 1}. ${esc(im.title)} <a href="${urls[i]}" download="${esc(files[i].name)}">Save</a></figcaption></figure>`).join("")}</div><div class="pr-dlg-actions"><button class="pr-btn" data-act2="share">Share images…</button><button class="pr-btn pr-btn-ghost" data-act2="zip">Download all (zip)</button><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`);
   dlgEl.classList.add("pr-dlg-wide");
   dlgEl.addEventListener("click", async (ev) => {
     const a = ev.target.closest("[data-act2]")?.dataset.act2;
     if (a === "share") { const ok = await X.shareFiles(files, { title: `${K().title} · ${C.periodLabel(S.kind, S.end)}` }); if (!ok) S.notice = { tone: "warn", text: "This browser cannot open the share sheet for images. Use Save or Download all." }, render(); }
+    if (a === "viewer") { closeDialog(); openCardViewer(d, "Showing the cards for screenshots."); }
     if (a === "zip") X.download(await X.zipImages(imgs, X.fileStem(d)), `${X.fileStem(d)}-images.zip`, "application/zip");
   });
 }
-async function exportPdf() {
+const PDF_PARTS = {
+  executive: { label: "executive report", suffix: "executive", title: "Building the executive report PDF" },
+  annexures: { label: "detailed annexures", suffix: "annexures", title: "Building the annexures PDF" },
+  complete: { label: "complete document", suffix: "complete", title: "Building the complete A4 PDF" },
+};
+async function exportPdf(part = "complete") {
   const d = ensureFrozenForExport(); if (!d) return;
-  await withExport("Building the A4 PDF", async (step) => {
-    const ann = buildAnnexures(d);
-    const execHtml = screenHtml(d, { a4: true });
-    const bytes = await X.managementPdf({ doc: d, execHtml, annexures: ann, onStep: step });
-    X.download(bytes, `${X.fileStem(d)}.pdf`, "application/pdf");
-    S.notice = { tone: "ok", text: `PDF created: executive pages plus ${ann.length} annexures with every row (${ann.reduce((a, x) => a + x.count, 0).toLocaleString("en-IN")} annexure rows).` };
+  const P = PDF_PARTS[part];
+  await withExport(P.title, async (step) => {
+    const ann = part === "executive" ? [] : buildAnnexures(d);
+    const execHtml = part === "annexures" ? "" : screenHtml(d, { a4: true });
+    const bytes = await X.managementPdf({ doc: d, execHtml, annexures: ann, onStep: step, part });
+    X.download(bytes, `${X.fileStem(d)}-${P.suffix}.pdf`, "application/pdf");
+    const rows = ann.reduce((a, x) => a + x.count, 0).toLocaleString("en-IN");
+    S.notice = { tone: "ok", text: part === "executive" ? "PDF created: executive report only (no annexures)." : part === "annexures" ? `PDF created: ${ann.length} annexures with every row (${rows} rows).` : `PDF created: executive report plus ${ann.length} annexures with every row (${rows} annexure rows).` };
   });
   render();
 }
-function printReport(withAnnex) {
+function printReport(mode = "executive") { // executive | annexures | complete
   const d = ensureFrozenForExport(); if (!d) return;
-  document.body.classList.toggle("pr-print-annex", !!withAnnex);
-  S.printAll = !!withAnnex; renderReportOnly(true);
-  X.printWith({ title: `${X.fileStem(d)}${withAnnex ? "-with-annexures" : ""}`, header: `${d.report_id} · ${d.publication_state === "PUBLISHED" ? "Published" : "Draft"}`, wip: false });
+  document.body.classList.toggle("pr-print-annex", mode !== "executive");
+  document.body.classList.toggle("pr-print-annex-only", mode === "annexures");
+  S.printAll = mode !== "executive"; renderReportOnly(true);
+  X.printWith({ title: `${X.fileStem(d)}${mode === "executive" ? "-executive" : mode === "annexures" ? "-annexures" : "-complete"}`, header: `${d.report_id} · ${d.publication_state === "PUBLISHED" ? "Published" : "Draft"}`, wip: false });
 }
 function wipDownload(kind) {
   const d = ensureFrozenForExport(); if (!d) return;
@@ -296,7 +318,7 @@ function toolbar() {
     <div class="pr-actions">
       <button class="pr-btn pr-btn-primary" data-act="generate"${canGen && !S.busy ? "" : " disabled"} title="${esc(genWhy)}">Generate frozen version</button>
       <button class="pr-btn" data-act="publish"${frozen && !d?.published_at && hard ? "" : " disabled"}>${frozen && d?.published_at ? "Published ✓" : "Publish"}</button>
-      <details class="pr-menu"><summary class="pr-btn"${frozen ? "" : ' aria-disabled="true"'}>Export ▾</summary><div class="pr-menu-list" role="menu">${S.kind === "wip" ? `<button role="menuitem" data-act="wip-xlsx">Spreadsheet (.xlsx)</button><button role="menuitem" data-act="wip-pdf">PDF file</button><button role="menuitem" data-act="wip-print">Print / save as PDF</button>` : `<button role="menuitem" data-act="cards">Mobile images (WhatsApp)</button><button role="menuitem" data-act="pdf">A4 PDF with annexures</button><button role="menuitem" data-act="print">Print · executive pages</button><button role="menuitem" data-act="print-all">Print · with all annexures</button>`}</div></details>
+      <details class="pr-menu"><summary class="pr-btn"${frozen ? "" : ' aria-disabled="true"'}>Export ▾</summary><div class="pr-menu-list" role="menu">${S.kind === "wip" ? `<button role="menuitem" data-act="wip-xlsx">Spreadsheet (.xlsx)</button><button role="menuitem" data-act="wip-pdf">PDF file</button><button role="menuitem" data-act="wip-print">Print / save as PDF</button>` : `<p class="pr-menu-h" role="presentation">Executive report</p><button role="menuitem" data-act="cards">Mobile images (WhatsApp)</button><button role="menuitem" data-act="pdf-exec">A4 PDF · executive report</button><button role="menuitem" data-act="print-exec">Print · executive report</button><p class="pr-menu-h" role="presentation">Detailed annexures</p><button role="menuitem" data-act="pdf-annex">A4 PDF · annexures only</button><button role="menuitem" data-act="print-annex">Print · annexures only</button><p class="pr-menu-h" role="presentation">Complete document</p><button role="menuitem" data-act="pdf-all">A4 PDF · executive + annexures</button><button role="menuitem" data-act="print-all">Print · executive + annexures</button>`}</div></details>
     </div></div>${genWhy && S.ctx && S.mode === "live" ? `<p class="pr-hint">${esc(genWhy)}.</p>` : ""}${!frozen && !S.busy ? `<p class="pr-hint pr-hint-soft">Exports use a frozen document so every row is complete.</p>` : ""}`;
 }
 function versionList() {
@@ -341,7 +363,7 @@ function render() {
   }
   root.setAttribute("aria-busy", "false");
   const focus = document.activeElement?.id;
-  root.innerHTML = `<div id="prApp" class="pr-app"><header class="pr-top"><button class="pr-btn pr-btn-ghost pr-home" data-act="home" aria-label="Close and return to Executive Intelligence">✕ Close</button><div class="pr-top-t"><span class="pr-top-k">SASV · Production</span><h1>Periodic Management Reporting</h1></div><button class="pr-btn pr-btn-ghost" data-act="acceptance" title="Acceptance self-check">Acceptance check</button></header>
+  root.innerHTML = `<div id="prApp" class="pr-app"><header class="pr-top"><button class="pr-btn pr-btn-ghost pr-home" data-act="home" aria-label="Close and return to Executive Intelligence">✕ Close</button><div class="pr-top-t"><span class="pr-top-k">SASV · Production</span><h1>Periodic Management Reporting</h1></div>${acceptanceEnabled() ? `<button class="pr-btn pr-btn-ghost" data-act="acceptance" title="Acceptance self-check (engineering)">Acceptance check</button>` : ""}</header>
     ${S.notice ? `<p class="pr-notice pr-notice-${esc(S.notice.tone)}" role="status">${esc(S.notice.text)} <button class="pr-linkbtn" data-act="dismiss">Dismiss</button></p>` : ""}
     <nav class="pr-kinds" role="tablist" aria-label="Report">${C.KIND_IDS.map((id) => `<button role="tab" aria-selected="${S.kind === id}" data-act="kind" data-k="${id}" class="pr-kind pr-kind-${id}"><span class="pr-kind-c">${esc(C.KINDS[id].cadence)}</span><b>${esc(C.KINDS[id].short)}</b><small>${id === "wip" ? "Finance · formal" : C.KINDS[id].title}</small></button>`).join("")}</nav>
     <div class="pr-controls">${periodControls()}<div class="pr-ctx-id">${S.ctx ? `<span>${esc(S.ctx.report_id)}</span><span>${esc(C.fmtDate(S.ctx.from))} – ${esc(C.fmtDate(S.ctx.to))} · IST</span>` : ""}</div></div>
@@ -384,9 +406,12 @@ const onClick = async (ev) => {
   else if (a === "open") openSnapshot(el.dataset.id);
   else if (a === "reload") loadContext();
   else if (a === "cards") exportCards();
-  else if (a === "pdf") exportPdf();
-  else if (a === "print") printReport(false);
-  else if (a === "print-all") printReport(true);
+  else if (a === "pdf-exec") exportPdf("executive");
+  else if (a === "pdf-annex") exportPdf("annexures");
+  else if (a === "pdf-all") exportPdf("complete");
+  else if (a === "print-exec") printReport("executive");
+  else if (a === "print-annex") printReport("annexures");
+  else if (a === "print-all") printReport("complete");
   else if (a === "wip-xlsx") wipDownload("xlsx");
   else if (a === "wip-pdf") wipDownload("pdf");
   else if (a === "wip-print") wipDownload("print");
@@ -406,9 +431,14 @@ const onSubmit = (ev) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) { S.notice = { tone: "warn", text: "That is not a snapshot ID." }; return render(); }
   openSnapshot(id);
 };
-const onAfterPrint = () => { if (S.printAll) { S.printAll = false; document.body.classList.remove("pr-print-annex"); renderReportOnly(); } };
+const onAfterPrint = () => { if (S.printAll) { S.printAll = false; document.body.classList.remove("pr-print-annex", "pr-print-annex-only"); renderReportOnly(); } };
 
-function openAcceptance() {
+// Acceptance self-check: an engineering tool, NOT part of the production interface. It is offered (and its code loaded) only when the page is
+// opened with ?periodic_acceptance=1 and the person is an issuer; ordinary users never see or load it.
+const acceptanceEnabled = () => { try { return new URLSearchParams(location.search).get("periodic_acceptance") === "1" && hardIssuerOk(); } catch { return false; } };
+async function openAcceptance() {
+  if (!acceptanceEnabled()) return;
+  const { mountAcceptance } = await import("./periodic-reporting-acceptance.js?v=20261217-pr3");
   openDialog(`<div id="prAcc"></div>`);
   dlgEl.classList.add("pr-dlg-wide");
   mountAcceptance(document.getElementById("prAcc"), { api, supabase, C, getCaps: () => S.access.caps, onClose: closeDialog, remember: (rec) => { S.versions.unshift(rec); saveVersions(); } });

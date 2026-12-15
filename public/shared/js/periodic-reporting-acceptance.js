@@ -2,7 +2,7 @@
 // It exercises the six deployed RPCs with the CURRENT session and prints a copyable receipt. Read-only checks run by default.
 // Optional steps create controlled test snapshots (generation) or an issued record (publication) and say so before they run.
 // No step ever retries a generation request.
-import { esc } from "./periodic-reporting-charts.js";
+import { esc } from "./periodic-reporting-charts.js?v=20261217-pr3";
 
 export function mountAcceptance(el, { api, supabase, C, getCaps, onClose, remember }) {
   const lines = [];

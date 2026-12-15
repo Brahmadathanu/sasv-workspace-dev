@@ -309,3 +309,11 @@
 .prd-warn { background: #fbe9c7; color: #6b4300; border-radius: 10px; padding: 8px 10px; font-size: 12.5px; }
 @media (max-width: 720px) { .prd-panel { width: 100vw; } }
 @media print { body.pr-ws-open > *:not(.pr-overlay) { display: none !important; } .pr-overlay { position: static; overflow: visible; background: #fff; padding: 0; } }
+
+/* ---- export menu groups, screenshot-card fallback, print modes ---- */
+.pr-menu-h { margin: 8px 12px 2px; font: 700 10px Inter, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #6b7686; } .pr-menu-h:first-child { margin-top: 4px; }
+.pr-cardview { display: grid; gap: 18px; max-height: 62vh; overflow: auto; padding: 4px 2px; --pr-z: 1; }
+.pr-cardview-i { margin: 0; display: grid; gap: 6px; } .pr-cardview-i figcaption { font: 600 12px Inter, sans-serif; color: #55606e; }
+.pr-cardview-fit { zoom: var(--pr-z); width: 540px; } .pr-cardview-fit .pr-card { box-shadow: 0 2px 10px rgba(15, 28, 44, .18); }
+@media print { body.pr-print-annex-only .pr-reportview { display: none !important; } }
+@media print { body.pr-print-annex-only .pr-annexview { break-before: auto !important; } }

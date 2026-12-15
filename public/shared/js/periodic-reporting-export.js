@@ -1,9 +1,9 @@
 // Periodic Management Reporting — output: portrait share images, A4 PDF, print, downloads.
 // Images are drawn from the same report HTML through an SVG <foreignObject> (system and bundled fonts embedded), so what is shared is
 // what is on screen. Annexure tables are written as vector text so every row is present and searchable; nothing is truncated.
-import { PdfDoc, textWidth, fitText, winAnsi } from "./periodic-reporting-pdf.js";
-import { zipStore } from "./periodic-reporting-wip.js";
-import { fmtDate, fmtInstant, periodLabel, KINDS } from "./periodic-reporting-contract.js";
+import { PdfDoc, textWidth, fitText, winAnsi } from "./periodic-reporting-pdf.js?v=20261217-pr3";
+import { zipStore } from "./periodic-reporting-wip.js?v=20261217-pr3";
+import { fmtDate, fmtInstant, periodLabel, KINDS } from "./periodic-reporting-contract.js?v=20261217-pr3";
 
 const FONT_FILES = [
   ["Fraunces", 600, "../fonts/fraunces/fraunces-latin-600-normal.woff2"], ["Fraunces", 700, "../fonts/fraunces/fraunces-latin-700-normal.woff2"],
@@ -13,7 +13,7 @@ let assets = null;
 const b64 = (buf) => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 export async function loadAssets(base = new URL("./", import.meta.url)) {
   if (assets) return assets;
-  const cssUrl = new URL("../css/sasv-periodic-reporting.css", base);
+  const cssUrl = new URL("../css/sasv-periodic-reporting.css?v=20261217-pr3", base);
   let css = await (await fetch(cssUrl)).text();
   css = css.replace(/@font-face\s*\{[^}]*\}/g, "").replace(/@import[^;]+;/g, "");
   const faces = [];
@@ -39,18 +39,53 @@ async function settle(host) {
 function svgFor(innerXhtml, w, h, css) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml" class="pr-raster-root" style="width:${w}px;height:${h}px;overflow:hidden"><style><![CDATA[${css}]]></style>${innerXhtml}</div></foreignObject></svg>`;
 }
+export class RasterUnavailable extends Error { constructor(message, cause) { super(message); this.name = "RasterUnavailable"; this.cause = cause; } }
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const nextFrame = () => new Promise((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => r()) : setTimeout(r, 16)));
+// Safari/WebKit can (a) taint a canvas that has drawn an SVG foreignObject, and (b) draw it blank the first time. Both are detected here
+// (a getImageData read throws when tainted; a sampled grid must contain non-background pixels) so the caller can retry or fall back.
+function looksDrawn(canvas, bg) {
+  const s = document.createElement("canvas"); s.width = 48; s.height = 48;
+  const c = s.getContext("2d", { willReadFrequently: true });
+  c.fillStyle = bg; c.fillRect(0, 0, 48, 48); // an engine that draws nothing must read back as pure background
+  c.drawImage(canvas, 0, 0, 48, 48);
+  const d = c.getImageData(0, 0, 48, 48).data; // throws SecurityError when tainted
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(bg) || [0, "ff", "ff", "ff"];
+  const [r, g, b] = [1, 2, 3].map((i) => parseInt(m[i], 16));
+  for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - r) > 10 || Math.abs(d[i + 1] - g) > 10 || Math.abs(d[i + 2] - b) > 10) return true;
+  return false;
+}
 async function drawSvg(svg, w, h, scale, type, quality, bg = "#ffffff") {
   const img = new Image();
-  img.decoding = "async";
+  img.decoding = "sync";
   const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error("The browser could not draw this report page as an image.")); img.src = url; });
+  await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new RasterUnavailable("The browser could not draw this report page as an image.")); img.src = url; });
+  try { await img.decode?.(); } catch { /* decode() can reject for SVG in some engines; onload already fired */ }
   const c = document.createElement("canvas");
   c.width = Math.round(w * scale); c.height = Math.round(h * scale);
   const ctx = c.getContext("2d");
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, c.width, c.height);
-  ctx.drawImage(img, 0, 0, c.width, c.height);
-  const blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("Image encoding was refused by the browser."))), type, quality));
+  let drawn = false;
+  for (let attempt = 0; attempt < 3 && !drawn; attempt++) {
+    if (attempt) { await wait(120 * attempt); await nextFrame(); } // WebKit: the first draw of a foreignObject image can be blank
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    try { drawn = looksDrawn(c, bg); } catch (e) { throw new RasterUnavailable("This browser does not allow report pages to be turned into image files.", e); }
+  }
+  if (!drawn) throw new RasterUnavailable("The browser drew an empty image for this report page.");
+  const blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new RasterUnavailable("Image encoding was refused by the browser."))), type, quality));
   return { blob, width: c.width, height: c.height };
+}
+let probeResult = null;
+/** One small known drawing, checked pixel-wise: true when this browser can produce report images reliably. */
+export async function rasterWorks() {
+  if (probeResult !== null) return probeResult;
+  try {
+    const { css } = await loadAssets();
+    const svg = svgFor('<div style="width:80px;height:40px;background:#14263b;color:#fff;font:700 16px Inter,sans-serif">₹ 12</div>', 80, 40, css);
+    await drawSvg(svg, 80, 40, 1, "image/png", 0.9, "#ffffff");
+    probeResult = true;
+  } catch { probeResult = false; }
+  return probeResult;
 }
 
 // html: one root element (a .pr-card or an A4 page wrapper). Returns { blob, width, height } in device pixels.
@@ -141,13 +176,15 @@ function drawAnnex(pdf, a, ctx, pagesOut) {
 }
 
 // Builds the management PDF: rasterised executive pages followed by vector annexure tables. Returns Uint8Array.
-export async function managementPdf({ doc, execHtml, annexures = [], onStep, includeAnnexures = true }) {
+// part: "executive" (executive pages only), "annexures" (detailed tables only) or "complete" (executive pages then every annexure row).
+export async function managementPdf({ doc, execHtml, annexures = [], onStep, part = "complete" }) {
+  const includeExecutive = part !== "annexures", includeAnnexures = part !== "executive";
   const k = KINDS[doc.kind];
   const ctx = { title: k.title, period: periodLabel(doc.kind, doc.to) };
-  const pdf = new PdfDoc({ title: `${k.title} · ${ctx.period} · ${doc.report_id}`, subject: doc.report_id });
+  const pdf = new PdfDoc({ title: `${k.title} · ${ctx.period} · ${doc.report_id}${part === "complete" ? "" : part === "executive" ? " · executive report" : " · annexures"}`, subject: doc.report_id });
   const out = [];
-  onStep?.("Drawing executive pages");
-  const pages = await executivePages(execHtml);
+  if (includeExecutive) onStep?.("Drawing executive pages");
+  const pages = includeExecutive ? await executivePages(execHtml) : [];
   const PW = 595.28, PH = 841.89, M = 18, scale = (PW - 2 * M) / PX;
   pages.forEach((pgImg) => {
     const pg = pdf.addPage(PW, PH);

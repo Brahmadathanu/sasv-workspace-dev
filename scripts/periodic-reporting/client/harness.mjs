@@ -22,16 +22,29 @@ const STUB = `export function createClient(url, key) {
   return self;
 }`;
 
+export const TOKEN_A = "20261217-pr3", TOKEN_B = "20261218-pr4";
+// Static server for public/. Also: "/sw-under-test.js" = the REAL public/sw.js with only the install-time PRECACHE list emptied (its hosts are not
+// reachable from every test machine); the fetch/caching logic is untouched. server.release.on simulates the next release by swapping the Periodic
+// Reporting cache-bust token in text assets; server.hits counts requests per URL (path + query).
 export function startServer(port = 0) {
+  const hits = new Map(), release = { on: false };
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, "http://x");
+    hits.set(u.pathname + u.search, (hits.get(u.pathname + u.search) || 0) + 1);
+    if (u.pathname === "/sw-under-test.js") {
+      const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8").replace(/const PRECACHE = \[[\s\S]*?\n\];/, "const PRECACHE = [];");
+      res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store", "Service-Worker-Allowed": "/" }); return res.end(sw);
+    }
     let p = path.join(root, decodeURIComponent(u.pathname));
     if (!p.startsWith(root)) { res.writeHead(403); return res.end(); }
     if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, "index.html");
     if (!fs.existsSync(p)) { res.writeHead(404); return res.end("not found"); }
-    res.writeHead(200, { "Content-Type": MIME[path.extname(p)] || "application/octet-stream", "Cache-Control": "no-store" });
+    const ext = path.extname(p);
+    res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": "no-store" });
+    if (release.on && [".js", ".html", ".css"].includes(ext)) return res.end(fs.readFileSync(p, "utf8").split(TOKEN_A).join(TOKEN_B));
     fs.createReadStream(p).pipe(res);
   });
+  server.hits = hits; server.release = release;
   return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve({ server, base: `http://127.0.0.1:${server.address().port}` })));
 }
 

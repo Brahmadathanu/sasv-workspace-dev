@@ -99,3 +99,109 @@ test("a Debtor-KYC-only person (no lens) is not offered the facility; an EI entr
   assert.equal(canIssue(mk({ entry: L(true, true), specialized: { export: L(true) } })), true);
   assert.equal(canIssue(mk({ entry: L(true, false), specialized: { export: L(true) } })), false);
 });
+
+// ---- exports: executive vs annexures vs complete; ₹ in PDFs; Safari fallback; acceptance gating; service worker ------------------------------
+import { PdfDoc, winAnsi } from "../../../public/shared/js/periodic-reporting-pdf.js";
+import { TOKEN_A, TOKEN_B } from "./harness.mjs";
+
+const pdfFacts = (bytes) => { const t = Buffer.from(bytes).toString("latin1"); return { pages: (t.match(/\/Type \/Page /g) || []).length, images: (t.match(/\/Subtype \/Image/g) || []).length, annexText: /Annexure/.test(t), curves: (t.match(/ c /g) || []).length }; };
+async function frozenDaily(app) {
+  const p = app.page;
+  await p.click('[data-prd="generate"]');
+  await p.waitForSelector(".pr-overlay .pr-dlg-wrap button.pr-btn-primary");
+  await p.click(".pr-overlay .pr-dlg-wrap button.pr-btn-primary");
+  await p.waitForSelector('.pr-overlay [data-act="mode"][data-m="frozen"][aria-selected="true"]', { timeout: 60000 });
+}
+async function exportVia(p, act) {
+  await p.click(".pr-overlay .pr-menu summary");
+  const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 120000 }), p.click(`.pr-overlay [data-act="${act}"]`)]);
+  const file = await dl.path(); return { name: dl.suggestedFilename(), bytes: fs.readFileSync(file) };
+}
+
+test("export menu separates executive report, annexures and complete document; the three PDFs differ as named", { timeout: 280000 }, async () => {
+  const app = await open({ open: true, contextOptions: { acceptDownloads: true } });
+  const p = app.page; await frozenDaily(app);
+  await p.click(".pr-overlay .pr-menu summary");
+  const labels = await p.locator(".pr-overlay .pr-menu-list [role=menuitem]").allTextContents();
+  for (const l of ["Mobile images (WhatsApp)", "A4 PDF · executive report", "A4 PDF · annexures only", "A4 PDF · executive + annexures", "Print · executive report", "Print · annexures only", "Print · executive + annexures"]) assert.ok(labels.includes(l), l);
+  await p.click(".pr-overlay .pr-menu summary"); // close the menu again
+  const ex = await exportVia(p, "pdf-exec"), an = await exportVia(p, "pdf-annex"), all = await exportVia(p, "pdf-all");
+  assert.match(ex.name, /-executive\.pdf$/); assert.match(an.name, /-annexures\.pdf$/); assert.match(all.name, /-complete\.pdf$/);
+  const [fe, fa, fc] = [ex, an, all].map((x) => pdfFacts(x.bytes));
+  assert.ok(fe.images > 0 && !fe.annexText, "executive: raster pages, no annexure tables");
+  assert.ok(fa.images === 0 && fa.annexText, "annexures: vector tables only");
+  assert.ok(fc.images === fe.images && fc.pages === fe.pages + fa.pages, `complete = executive + annexures (${fc.pages} vs ${fe.pages}+${fa.pages})`);
+  await app.close();
+});
+
+test("₹ is drawn as a real glyph in vector PDF text (never transliterated to INR or ?)", () => {
+  assert.ok(winAnsi("₹1,000 – ▲ 5% “x”").includes("₹"));
+  assert.ok(!/INR|\?/.test(winAnsi("₹1,000 – ▲ 5% “x”")));
+  const d = new PdfDoc({ title: "t" }); d.addPage().text(40, 60, "Value ₹6,46,000.50", { size: 10 });
+  const f = pdfFacts(d.toBytes()); assert.ok(f.curves >= 1, "vector rupee path present");
+  const raw = Buffer.from(d.toBytes()).toString("latin1"); assert.ok(!raw.includes("INR"));
+});
+
+test("Safari-style rasterisation failure falls back to on-device card view, never a broken or empty export", { timeout: 120000 }, async () => {
+  const app = await open({ open: true, contextOptions: { acceptDownloads: true } });
+  const p = app.page; await frozenDaily(app);
+  await p.evaluate(() => { CanvasRenderingContext2D.prototype.drawImage = function () { /* blank, as WebKit can do */ }; });
+  await p.click(".pr-overlay .pr-menu summary"); await p.click('.pr-overlay [data-act="cards"]');
+  await p.waitForSelector(".pr-cardview .pr-card", { timeout: 60000 });
+  assert.ok((await p.locator(".pr-cardview .pr-card").count()) >= 5);
+  assert.equal(await p.locator(".pr-imgstrip").count(), 0);
+  assert.match(await p.locator(".pr-dlg").innerText(), /screenshot/i);
+  await app.close();
+});
+
+test("acceptance self-check is absent from the production interface; opt-in URL for issuers only", async () => {
+  let app = await open({ open: true }); let p = app.page;
+  await p.click('[data-prd="preview"]'); await p.waitForSelector(".pr-overlay .pr-doc");
+  assert.equal(await p.locator('[data-act="acceptance"]').count(), 0);
+  assert.equal(app.mock.st.calls.filter((c) => /acceptance/i.test(c.name)).length, 0);
+  await app.close();
+  app = await open({ open: true, query: "?periodic_acceptance=1" }); p = app.page;
+  await p.click('[data-prd="preview"]'); await p.waitForSelector(".pr-overlay .pr-doc");
+  assert.equal(await p.locator('[data-act="acceptance"]').count(), 1);
+  await app.close();
+  app = await open({ open: true, query: "?periodic_acceptance=1", mockOptions: { caps: "viewer" } }); p = app.page;
+  await p.click('[data-prd="preview"]'); await p.waitForSelector(".pr-overlay .pr-doc");
+  assert.equal(await p.locator('[data-act="acceptance"]').count(), 0, "viewers never get it");
+  await app.close();
+});
+
+test("every Periodic Reporting import and asset carries the one cache-busting release token", () => {
+  const dir = new URL("public/shared/js/", root);
+  const files = fs.readdirSync(dir).filter((f) => /^(periodic-reporting.*|ei-periodic.*)\.js$/.test(f));
+  for (const f of files) for (const m of fs.readFileSync(new URL(f, dir), "utf8").matchAll(/(?:from |import\()"\.\/((?:periodic-reporting[\w-]*|ei-periodic[\w-]*)\.js)([^"]*)"/g)) assert.equal(m[2], `?v=${TOKEN_A}`, `${f} → ${m[1]}`);
+  const html = read("public/shared/executive-mis-dashboard.html");
+  assert.ok(html.includes(`sasv-periodic-reporting.css?v=${TOKEN_A}`) && html.includes(`ei-periodic-launcher.js?v=${TOKEN_A}`));
+});
+
+test("installed-PWA behaviour with the real service worker: assets cached on use, next release fetched fresh, offline code still opens", { timeout: 150000 }, async () => {
+  const app = await open({});
+  const p = app.page;
+  await p.evaluate(async () => { await navigator.serviceWorker.register("/sw-under-test.js", { scope: "/" }); await navigator.serviceWorker.ready; });
+  await p.reload(); await p.waitForSelector("#openPeriodic:not([hidden])");
+  assert.equal(await p.evaluate(() => !!navigator.serviceWorker.controller), true, "page controlled by the real worker");
+  await p.click("#openPeriodic"); await p.waitForSelector(".prd-panel"); await p.waitForTimeout(1500);
+  const cached = () => p.evaluate(async () => { const out = []; for (const k of await caches.keys()) out.push(...(await (await caches.open(k)).keys()).map((r) => r.url.replace(location.origin, ""))); return out; });
+  const a = await cached();
+  for (const f of ["ei-periodic-launcher.js", "ei-periodic-drawer.js", "periodic-reporting.js", "periodic-reporting-contract.js", "periodic-reporting-export.js"]) assert.ok(a.some((u) => u.includes(`/${f}?v=${TOKEN_A}`)), `${f} cached`);
+  assert.ok(a.some((u) => u.includes(`sasv-periodic-reporting.css?v=${TOKEN_A}`)));
+  // Offline: the already-cached modules still open the workspace; report data then reports a clean, recoverable error.
+  await p.click('[data-prd="close"]');
+  await app.page.context().setOffline(true);
+  await p.click("#openPeriodic"); await p.waitForSelector(".prd-panel"); await p.click('[data-prd="preview"]');
+  await p.waitForSelector(".pr-overlay", { timeout: 20000 });
+  await p.keyboard.press("Escape"); await p.waitForSelector(".pr-overlay", { state: "detached" }).catch(() => {});
+  await app.page.context().setOffline(false);
+  // Next release: new token → new URLs → fetched from the network, never served from the old cache entries.
+  server.release.on = true; const before = new Map(server.hits);
+  await p.reload(); await p.waitForSelector("#openPeriodic:not([hidden])");
+  await p.click("#openPeriodic"); await p.waitForSelector(".prd-panel"); await p.waitForTimeout(1500);
+  const fresh = [...server.hits.keys()].filter((k) => k.includes(`?v=${TOKEN_B}`) && /periodic/.test(k) && !before.has(k));
+  assert.ok(fresh.some((k) => k.includes("ei-periodic-launcher.js")) && fresh.some((k) => k.includes("ei-periodic-drawer.js")), `new release fetched: ${fresh.join(", ")}`);
+  server.release.on = false;
+  await app.close();
+});

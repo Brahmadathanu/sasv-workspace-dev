@@ -1,7 +1,7 @@
 // Periodic Management Reporting — authenticated RPC layer.
 // Only the six deployed ei_periodic_*_v1 RPCs (and ei_capabilities for access) are called, always with the signed-in user's session.
 // No service credential exists here. Reads may be retried by the person; the version-creating generation call is NEVER retried.
-import { GENERATION_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, validatePagedRows, canonical, fingerprint, DecimalToken } from "./periodic-reporting-contract.js";
+import { GENERATION_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, validatePagedRows, canonical, fingerprint, DecimalToken } from "./periodic-reporting-contract.js?v=20261217-pr3";
 
 export class ReportError extends Error {
   constructor(info, cause) { super(info.message); this.name = "ReportError"; Object.assign(this, info); this.cause = cause; }

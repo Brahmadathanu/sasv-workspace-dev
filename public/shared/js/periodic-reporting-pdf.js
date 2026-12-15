@@ -6,9 +6,24 @@ const W = { " ": 278, "!": 278, '"': 355, "#": 556, $: 556, "%": 889, "&": 667, 
 W["\u00b7"] = 278;
 for (let d = 0; d <= 9; d++) W[String(d)] = 556;
 
+// PDF text is WinAnsi (cp1252) bytes. Characters WinAnsi lacks are handled explicitly: ₹ (U+20B9) and ▲▼ are drawn as true vector glyphs
+// (see glyphOps), typographic dashes/quotes map to their cp1252 bytes, and a few maths symbols become ASCII. Nothing else is dropped silently
+// except undrawable symbols, which become "?".
+const CP1252 = { "–": "\x96", "—": "\x97", "‘": "\x91", "’": "\x92", "“": "\x93", "”": "\x94", "…": "\x85", "•": "\x95", "€": "\x80", "−": "-", "‑": "-", "≠": "!=", "≥": ">=", "≤": "<=", "→": "->", "✓": "v" };
+export const VECTOR_GLYPHS = new Set(["\u20b9", "\u25b2", "\u25bc"]);
 export function winAnsi(s) {
-  return String(s ?? "").replace(/₹/g, "INR ").replace(/[−–—‑]/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/…/g, "...").replace(/[×]/g, "x").replace(/[▲]/g, "^").replace(/[▼]/g, "v")
-    .replace(/[^\x20-\x7e\xa0-\xff]/g, "?");
+  return String(s ?? "").replace(/[–—‘’“”…•€−‑≠≥≤→✓]/g, (c) => CP1252[c]).replace(/[^\x20-\x7e\x80-\x9f\xa0-\xff\u20b9\u25b2\u25bc]/g, "?");
+}
+Object.assign(W, { "\x96": 556, "\x97": 1000, "\x91": 222, "\x92": 222, "\x93": 333, "\x94": 333, "\x85": 1000, "\x95": 350, "\x80": 556, "\u20b9": 556, "\u25b2": 600, "\u25bc": 600 });
+/** PDF operators drawing one vector glyph at (x, baselineY) in PDF user space, scaled by font size. */
+function glyphOps(ch, x, y, size, bold, rgb) {
+  const X = (u) => f2(x + u * size), Y = (v) => f2(y + v * size);
+  if (ch === "\u20b9") { // rupee sign: two bars, bowl, diagonal leg
+    const lw = f2(size * (bold ? 0.095 : 0.07));
+    return `q 1 J 1 j ${lw} w ${rgb} RG ${X(0.06)} ${Y(0.70)} m ${X(0.50)} ${Y(0.70)} l S ${X(0.06)} ${Y(0.55)} m ${X(0.50)} ${Y(0.55)} l S ${X(0.10)} ${Y(0.70)} m ${X(0.22)} ${Y(0.70)} l ${X(0.47)} ${Y(0.70)} ${X(0.47)} ${Y(0.36)} ${X(0.21)} ${Y(0.36)} c ${X(0.10)} ${Y(0.36)} l ${X(0.40)} ${Y(0)} l S Q`;
+  }
+  const up = ch === "\u25b2"; // filled triangle
+  return `q ${rgb} rg ${X(0.08)} ${Y(up ? 0.02 : 0.52)} m ${X(0.52)} ${Y(up ? 0.02 : 0.52)} l ${X(0.30)} ${Y(up ? 0.52 : 0.02)} l f Q`;
 }
 export function textWidth(s, size, bold = false) {
   let w = 0;
@@ -33,10 +48,14 @@ export class PdfDoc {
     const api = {
       w, h,
       text: (x, y, str, { size = 9, bold = false, color = "#000000", align = "left", maxW } = {}) => {
-        let t = maxW ? fitText(str, size, maxW, bold) : winAnsi(str);
+        const t = maxW ? fitText(str, size, maxW, bold) : winAnsi(str);
         const tw = textWidth(t, size, bold);
-        const xx = align === "right" ? x - tw : align === "center" ? x - tw / 2 : x;
-        p.ops.push(`BT /${bold ? "F2" : "F1"} ${size} Tf ${hex(color)} rg ${f2(xx)} ${f2(h - y)} Td (${esc(t)}) Tj ET`);
+        let cx = align === "right" ? x - tw : align === "center" ? x - tw / 2 : x;
+        const base = h - y, font = bold ? "F2" : "F1", rgbFill = hex(color);
+        let run = "";
+        const flush = () => { if (run) { p.ops.push(`BT /${font} ${size} Tf ${rgbFill} rg ${f2(cx)} ${f2(base)} Td (${esc(run)}) Tj ET`); cx += textWidth(run, size, bold); run = ""; } };
+        for (const ch of t) { if (VECTOR_GLYPHS.has(ch)) { flush(); p.ops.push(glyphOps(ch, cx, base, size, bold, rgbFill)); cx += ((W[ch] ?? 556) * (bold ? 1.04 : 1) / 1000) * size; } else run += ch; }
+        flush();
       },
       rect: (x, y, rw, rh, { fill, stroke, lw = 0.5 } = {}) => {
         let o = "";

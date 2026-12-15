@@ -1,7 +1,7 @@
 // Executive Intelligence → "Periodic Reporting" drawer. Report selection, period selection and generation live here;
 // previews, frozen versions, publication and exports open in a full-screen workspace overlay (periodic-reporting.js), loaded on demand.
 // Access reuses the existing EI capability contract (ei_capabilities); the six ei_periodic_* RPCs remain the authority on every request.
-import * as C from "./periodic-reporting-contract.js";
+import * as C from "./periodic-reporting-contract.js?v=20261217-pr3";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 /** Entry right for the facility: a person who can open EI at all and is not limited to the Debtor KYC workbench. */
@@ -11,7 +11,7 @@ export const canIssue = (caps) => caps?.entry?.edit === true && (caps?.specializ
 export function mountPeriodicDrawer({ trigger, getCaps, kycOnly }) {
   let panel = null, scrim = null, state = { kind: "daily", end: C.defaultEnd("daily") };
   let workspace = null;
-  const loadWorkspace = async () => (workspace ||= await import("./periodic-reporting.js?v=20261216-pr2"));
+  const loadWorkspace = async () => (workspace ||= await import("./periodic-reporting.js?v=20261217-pr3"));
   const close = ({ restore = true } = {}) => { panel?.remove(); scrim?.remove(); panel = scrim = null; if (restore) trigger.focus?.({ preventScroll: true }); };
   const periodOptions = () => C.recentEnds(state.kind).map((e) => `<option value="${esc(e)}"${e === state.end ? " selected" : ""}>${esc(C.periodLabel(state.kind, e))}</option>`).join("") + (C.recentEnds(state.kind).includes(state.end) ? "" : `<option value="${esc(state.end)}" selected>${esc(C.periodLabel(state.kind, state.end))}</option>`);
   const paint = () => {
@@ -48,6 +48,7 @@ export function mountPeriodicDrawer({ trigger, getCaps, kycOnly }) {
       if (ev.target.id === "prdArchive" && ev.target.value) { state.end = C.snapEnd(state.kind, ev.target.value); paint(); }
     });
     document.body.append(scrim, panel); paint();
+    loadWorkspace().catch(() => {}); // warm the workspace modules now (cached by the service worker) so a later preview does not depend on connectivity for code
     panel.querySelector("[data-prd=kind][aria-pressed=true]")?.focus({ preventScroll: true });
   };
   trigger.addEventListener("click", (ev) => { ev.preventDefault(); open(); });

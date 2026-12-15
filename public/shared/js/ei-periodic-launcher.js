@@ -3,7 +3,7 @@
 // It never touches the seven lenses and registers nothing as an application module.
 import { supabase } from "./supabaseClient.js";
 import { capabilitiesFromResponse, capabilitySignature, kycOnly } from "./ei-capabilities.js?ei-r8=2";
-import { mountPeriodicDrawer, canOpenPeriodic } from "./ei-periodic-drawer.js?v=20261216-pr2";
+import { mountPeriodicDrawer, canOpenPeriodic } from "./ei-periodic-drawer.js?v=20261217-pr3";
 
 const trigger = document.getElementById("openPeriodic");
 let caps = null, lastRead = 0, sig = "";
