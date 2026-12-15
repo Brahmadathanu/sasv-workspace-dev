@@ -8,3 +8,4 @@
 \ir roles.sql
 \ir fixed.sql
 \ir cohort.sql
+\ir exposure.sql

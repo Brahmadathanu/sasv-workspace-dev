@@ -66,3 +66,20 @@ END $$;
 SET LOCAL test.uid='00000000-0000-0000-0000-000000000001';
 SELECT pg_temp.expect_denial();
 ROLLBACK;
+
+DO $$
+DECLARE f record;
+BEGIN
+  SELECT proowner::regrole::text AS owner_name,prosecdef,proconfig,proacl INTO STRICT f
+    FROM pg_proc WHERE oid='app_private.fill_result(bigint,numeric,jsonb,jsonb)'::regprocedure;
+  IF f.owner_name<>'postgres' OR NOT f.prosecdef
+    OR f.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, pg_temp']
+    OR has_function_privilege('anon','app_private.fill_result(bigint,numeric,jsonb,jsonb)','execute')
+    OR EXISTS (SELECT FROM aclexplode(f.proacl) WHERE grantee=0)
+    OR EXISTS (SELECT FROM pg_proc WHERE oid IN (
+       'public.calc_fill_plan(bigint,numeric,jsonb,jsonb)'::regprocedure,
+       'public.calc_fill_plan(bigint,numeric,boolean,boolean)'::regprocedure,
+       'app_private.fill_allocate(jsonb,numeric)'::regprocedure)
+       AND (prosecdef OR proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog']))
+  THEN RAISE EXCEPTION 'Owner, path or privilege mismatch'; END IF;
+END $$;

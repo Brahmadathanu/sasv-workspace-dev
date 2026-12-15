@@ -68,3 +68,19 @@ BEGIN
 END;
 $test$;
 ROLLBACK;
+
+-- Regression for the 4/12 average on SKU 1255 OK. Reuse the fixture's
+-- rare OK row with no history. Four sales, raw 3 and governed 7 imply
+-- protected raw 2, demand 6 and precisely 18 packs at the rare cap.
+BEGIN;
+UPDATE product_skus SET is_active=false WHERE product_id=247 AND id<>299;
+INSERT INTO v_sales_monthly_clean VALUES(299,2,test_month()-interval '1 month',4);
+UPDATE sku_forecast_monthly_base SET y_hat=3 WHERE sku_id=299 AND region_id=2;
+UPDATE forecast_marketing_monthly_target SET target_units=7 WHERE sku_id=299 AND region_id=2;
+DO $$
+DECLARE x jsonb:=public.calc_fill_plan(247,10000,'[]'::jsonb,'[]'::jsonb)#>'{rows,1}';
+BEGIN
+  IF (x->>'demand')::numeric IS DISTINCT FROM 6 OR (x->>'auto')::numeric IS DISTINCT FROM 18
+     OR (x->>'post_mos')::numeric IS DISTINCT FROM 3 THEN RAISE EXCEPTION 'rounded cap %',x; END IF;
+END $$;
+ROLLBACK;

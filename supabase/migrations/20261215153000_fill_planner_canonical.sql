@@ -205,27 +205,29 @@ BEGIN
     FROM public.v_sales_monthly_clean s JOIN sku USING(sku_id)
     WHERE s.month_start>=m-interval '12 months' AND s.month_start<m GROUP BY 1,2,3
   ), history AS (
-    SELECT sku_id,region_id,count(*) FILTER(WHERE sold>0) nz12,sum(sold)/12::numeric avg12
+    SELECT sku_id,region_id,count(*) FILTER(WHERE sold>0) nz12,sum(sold)/12::numeric avg12, sum(sold) sold12
     FROM monthly GROUP BY 1,2
   ), pairs AS (
     SELECT sku.*,r.id region_id,r.code region_code FROM sku CROSS JOIN public.regions r WHERE r.code IN ('IK','OK')
   ), facts AS (
     SELECT p.*,coalesce(stock.stock,0) stock,stock_date,coalesce(raw,0) raw,coalesce(effective,0) effective,
-      f.sku_id IS NULL forecast_missing,coalesce(nz12,0) nz12,greatest(avg12,0) avg12,
+      f.sku_id IS NULL forecast_missing,coalesce(nz12,0) nz12,greatest(avg12,0) avg12,greatest(sold12,0) sold12,
       coalesce(u.units,0) urgent,p_excluded @> jsonb_build_array(p.sku_id) excluded
     FROM pairs p LEFT JOIN stock USING(sku_id,region_id) LEFT JOIN forecast f USING(sku_id,region_id)
     LEFT JOIN history USING(sku_id,region_id)
     LEFT JOIN jsonb_to_recordset(p_urgent) u(sku_id bigint,region_code text,units numeric) USING(sku_id,region_code)
   ), guarded AS (
     SELECT facts.*,effective-raw delta,
-      greatest(0.8*avg12,case when avg12>=0.2 then least(raw,6*avg12) else raw end) guarded_raw,
+      -- Reduce 6 * (sold12 / 12) before division. Rounding a repeating
+      -- average first can lose a whole pack when the MOS cap is floored.
+      greatest(0.8*avg12,case when avg12>=0.2 then least(raw,0.5*sold12) else raw end) guarded_raw,
       case when nz12<=2 then 3 when avg12<=1 and pack>=2 then 2.5 end cap_mos
     FROM facts
   ), prepared AS (
     SELECT guarded.*,case when delta<0 then least(effective,greatest(0,guarded_raw+delta))
       else greatest(0,guarded_raw+delta) end demand FROM guarded
   )
-  SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY sku_id,region_code),'[]') INTO inputs FROM prepared t;
+  SELECT coalesce(jsonb_agg(to_jsonb(t)-'sold12' ORDER BY sku_id,region_code),'[]') INTO inputs FROM prepared t;
   IF EXISTS (SELECT FROM (SELECT value->'sku_id' id FROM jsonb_array_elements(p_urgent)
     UNION ALL SELECT value FROM jsonb_array_elements(p_excluded)) t
     WHERE NOT inputs @> jsonb_build_array(jsonb_build_object('sku_id',id))) THEN
