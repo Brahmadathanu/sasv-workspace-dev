@@ -21,9 +21,10 @@ test("lossless decimals keep exact tokens", () => {
   assert.equal(String(v.b[0]), "37104397.448750615");
 });
 
-test("pdf text is single-byte safe", () => {
-  assert.equal(winAnsi("₹5 · x"), "INR 5 · x");
-  assert.ok(/^[\x20-\xff]*$/.test(winAnsi("₹ — ▲ 日本")));
+test("pdf text is single-byte safe; ₹ and ▲▼ are kept for vector drawing, dashes map to cp1252", () => {
+  assert.equal(winAnsi("₹5 · x"), "₹5 · x");
+  assert.equal(winAnsi("a — b"), "a \x97 b");
+  assert.ok(/^[\x20-\xff\u20b9\u25b2\u25bc]*$/.test(winAnsi("₹ — ▲ 日本")));
 });
 
 test("monthly generate then frozen retrieval is complete and repeatable", async () => {
