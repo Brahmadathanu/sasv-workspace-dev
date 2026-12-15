@@ -134,3 +134,6 @@ Owner-review refinements: the view navigation uses the same grey group, 30 px pi
 
 ### Owner acceptance (15 Dec 2026)
 Owner PWA acceptance of the Debtor KYC Overview is confirmed on client PR #617 at head `3b9818d1c38558fe2ccd729629a5a8c16ff568c4` (hosted CI green: integrated-pec, reporting, wp10-offline, Netlify header and redirect rules, deploy preview; no merge conflicts). The accepted implementation is retained as it stands, including the narrow-screen progress rule delivered from the Overview stylesheet; no stylesheet relocation and no safeguard expansion is required. Server contract: PR #616 (`ei_debtor_kyc_overview`, canonical management overview read contract), already merged and deployed. No database change or migration replay accompanies this client delivery.
+
+### Closure (15 Dec 2026)
+Merged as client PR #617 (`9f7bc0ff`), released as Electron v6.8.0 (release PR #618, `f0256ea0`); production PWA verified. Full receipt: `WORKFLOW_CLOSURE_OVERVIEW_20261215.md`.
