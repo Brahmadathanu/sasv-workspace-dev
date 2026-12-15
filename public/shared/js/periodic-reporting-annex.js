@@ -1,0 +1,81 @@
+// Periodic Management Reporting — annexures: the complete detail behind the executive pages.
+// Each annexure is { id, title, note, cols:[{h, n?}], rows:[[text...]], count }. Rendering is chunked on screen and complete in print/PDF.
+import { fmtInt, fmtQty, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js";
+import * as M from "./periodic-reporting-model.js";
+import { esc } from "./periodic-reporting-charts.js";
+import { yieldText, exceptionReason, evidenceLabel, measureLabel, pipelineStateLabel } from "./ei-production-model.js?ei-r8=23";
+import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=23";
+import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=23";
+
+const g = (v) => (v === null || v === undefined ? "" : fmtPct(v));
+const A = (id, title, note, cols, rows) => ({ id, title, note, cols, rows, count: rows.length });
+
+function rankAnnex(doc, key, id, title, noun) {
+  const r = M.rankRows(doc, key);
+  if (!r.rows.length) return null;
+  return A(id, title, `${fmtInt(r.total ?? r.rows.length)} ${noun}. Amounts are observed mapped billed amounts in INR; contribution and growth are the server's figures. “—” means no observation, never zero.`,
+    [{ h: noun.replace(/s$/, "") }, { h: "Current (₹)", n: 1 }, { h: "Preceding (₹)", n: 1 }, { h: "Year ago (₹)", n: 1 }, { h: "Share", n: 1 }, { h: "Δ vs preceding", n: 1 }, { h: "Growth vs preceding", n: 1 }, { h: "Δ vs year ago", n: 1 }, { h: "Growth vs year ago", n: 1 }],
+    [...r.rows].sort((a, b) => (b.current ?? -Infinity) - (a.current ?? -Infinity)).map((x) => [x.label, x.current === null ? "—" : fmtInrFull(x.current).slice(1), x.preceding === null ? "—" : fmtInrFull(x.preceding).slice(1), x.yearAgo === null ? "—" : fmtInrFull(x.yearAgo).slice(1), g(x.share) || "—", x.dPre === null ? "—" : fmtInrFull(x.dPre).slice(1), g(x.gPre) || "—", x.dYa === null ? "—" : fmtInrFull(x.dYa).slice(1), g(x.gYa) || "—"]));
+}
+
+export function buildAnnexures(doc) {
+  const out = [];
+  const push = (a) => { if (a) out.push(a); };
+  push(rankAnnex(doc, "sales_territory", "annex-territory", "Sales by territory", "territories"));
+  push(rankAnnex(doc, "sales_products", "annex-products", "Sales by product", "products"));
+  push(rankAnnex(doc, "sales_skus", "annex-skus", "Sales by SKU", "SKUs"));
+
+  const mb = M.manufacturingBatches(doc);
+  if (mb.batches.length) {
+    push(A("annex-batches", "Manufacturing — product and batch detail", "One row per batch. Declared size, standard finished output and cumulative recorded output are batch measures read once; net yield is the server's cumulative qualified receipts over corrected standard output. A receipt does not certify completion.",
+      [{ h: "Product" }, { h: "Batch" }, { h: "Declared size", n: 1 }, { h: "Standard output", n: 1 }, { h: "Recorded output", n: 1 }, { h: "Unit" }, { h: "Net yield", n: 1 }, { h: "Receipts", n: 1 }, { h: "Latest receipt" }, { h: "Evidence" }],
+      mb.batches.map((b) => [b.productName || "Unresolved product", b.batchNumber || "—", fmtQty(b.correctedSize), fmtQty(b.standardFinished), fmtQty(b.cumulative), b.uom, yieldText(b).text, fmtInt(b.receipts.length), fmtDate(b.receipts.map((r) => r.date).filter(Boolean).sort().pop()), b.states.map(evidenceLabel).join(", ") || "—"])));
+  }
+  const fill = M.skuOps(doc, "filling_packing");
+  if (fill.rows.length) {
+    push(A("annex-filling", "Filling, packing and FG transfers — SKU records", "Recorded SKU operations in packs. Filling and FG transfer are separate measures.",
+      [{ h: "Date" }, { h: "Product" }, { h: "SKU" }, { h: "Batch" }, { h: "Measure" }, { h: "Packs", n: 1 }, { h: "Evidence" }, { h: "Bulk coverage" }],
+      [...fill.rows].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.productName).localeCompare(String(b.productName))).map((r) => [fmtDateShort(r.date), r.productName, r.skuName, r.batch || "—", measureLabel(r.measure), fmtInt(r.packs), evidenceLabel(r.state), r.coverage ? r.coverage.replace(/_/g, " ").toLowerCase() : "—"])));
+  }
+  const ex = M.skuOps(doc, "production_exceptions");
+  if (ex.rows.length) push(A("annex-exceptions", "Production exceptions", "Records whose evidence needs review. Not performance figures.", [{ h: "Date" }, { h: "Kind" }, { h: "Product" }, { h: "SKU" }, { h: "Batch" }, { h: "Quantity", n: 1 }, { h: "Reason" }], ex.rows.map((r) => [fmtDateShort(r.date), r.kind === "receipt" ? "Receipt" : "SKU operation", r.productName, r.skuName || "—", r.batch || "—", r.qty === null ? "—" : `${fmtQty(r.qty)} ${r.uom}`, exceptionReason(r)])));
+
+  const pl = M.planVm(doc);
+  if (pl.rows?.length) push(A("annex-plan", "Approved plan — applied batches", `Plan month ${fmtDate(pl.month)} through ${fmtDate(pl.through)}. Observed receipt counts a uniquely linked batch with a positive recorded receipt on or after mapping; it is not completion.`,
+    [{ h: "Product" }, { h: "Planned size", n: 1 }, { h: "Unit" }, { h: "Mapped batch" }, { h: "Linked at" }, { h: "Chronology" }, { h: "First receipt" }, { h: "Link" }],
+    pl.rows.map((r) => [r.product_name, fmtQty(r.batch_size), r.mapped_uom || "—", r.mapped_bn || "Not mapped", r.bmr_linked_at ? fmtInstant(r.bmr_linked_at) : "—", String(r.chronology_status || "—").replace(/_/g, " ").toLowerCase(), r.first_receipt ? fmtDate(r.first_receipt) : "—", r.ambiguous_link ? "Ambiguous" : r.bmr_id ? "Unique" : "—"])));
+
+  const pv = M.pipelineVm(doc);
+  if (pv.rows.length) push(A("annex-pipeline", "Production pipeline — every batch", "State as at the generation date. Bulk and bottled quantities are in the product's base unit; they are not totalled across products.",
+    [{ h: "State" }, { h: "Product" }, { h: "Batch" }, { h: "Batch size", n: 1 }, { h: "Bulk on hand", n: 1 }, { h: "Bottled units", n: 1 }, { h: "WIP started" }, { h: "WIP due" }, { h: "Past due (d)", n: 1 }, { h: "Last transfer" }],
+    pv.rows.map((r, i) => [pipelineStateLabel(r.state), r.product, r.batch || "—", r.size === null ? "—" : `${fmtQty(r.size)} ${r.sizeUom}`, r.bulkQty === null ? "—" : `${fmtQty(r.bulkQty)} ${r.uom}`, r.bottledUnits === null ? "—" : fmtInt(r.bottledUnits), r.wipStarted ? fmtDate(r.wipStarted) : "—", r.wipDue ? fmtDate(r.wipDue) : "—", pv.raw[i]?.past_due_days === null || pv.raw[i]?.past_due_days === undefined ? "—" : fmtInt(pv.raw[i].past_due_days), r.lastTransfer ? fmtDate(r.lastTransfer) : "—"])));
+
+  const cv = M.constraintsVm(doc);
+  if (cv.rows?.length) push(A("annex-constraints", "Manufacturing constraints — material lines", "Line evidence. Quantities are in each material's own unit and are never summed across materials or lines.",
+    [{ h: "Assessment" }, { h: "Kind" }, { h: "Product" }, { h: "Batch" }, { h: "Material" }, { h: "Unit" }, { h: "Required", n: 1 }, { h: "Ready", n: 1 }, { h: "Receiving", n: 1 }, { h: "Available", n: 1 }, { h: "Shortage", n: 1 }],
+    [...cv.rows].sort((a, b) => M.ASSESSMENTS.findIndex((x) => x[0] === a.assessment) - M.ASSESSMENTS.findIndex((x) => x[0] === b.assessment)).map((r) => [(M.ASSESSMENTS.find((x) => x[0] === r.assessment) || [, String(r.assessment)])[1], r.kind, r.product_name, r.batch_number, r.material, r.uom, fmtQty(r.required), fmtQty(r.ready), r.receiving === null || r.receiving === undefined ? "—" : fmtQty(r.receiving), fmtQty(r.available), fmtQty(r.shortage)])));
+
+  const pr = M.procurementVm(doc);
+  if (pr.rows.length) push(A("annex-procurement", "Purchases — observed vouchers by item", "Observed purchase vouchers dated within the period.", [{ h: "Kind" }, { h: "Item" }, { h: "Last voucher" }, { h: "Observed (₹)", n: 1 }], pr.rows.map((r) => [r.kind, r.name, fmtDate(r.last), r.amount === null ? "—" : fmtInrFull(r.amount).slice(1)])));
+
+  const al = M.sec(doc, "alerts");
+  if (hasPayload(al)) {
+    const vm = alertsViewModel({ status: "ok", data: al.data });
+    if (vm.state === "ok") { const p = alertsPresentation(vm); push(A("annex-alerts", "Management alerts — all assessments", "Published assessments in the server's rank order. Informational only.", [{ h: "Rank", n: 1 }, { h: "Area" }, { h: "Assessment" }, { h: "Result" }, { h: "Status" }, { h: "Evidence date" }], p.items.map((i) => [i.rank === null ? "—" : fmtInt(i.rank), i.areaLabel, i.title, `${i.figure.text}${i.denominator ? ` of ${fmtInt(i.denominator)}` : ""}`, i.status, i.evidenceDate ? fmtDate(i.evidenceDate) : "—"]))); }
+  }
+  const ev = M.evidenceRegister(doc, SECTION_LABELS);
+  if (ev.length) push(A("annex-evidence", "Evidence and qualification register", "Every section's server status, scope, period, source and retrieval time, preserved for the printed copy.",
+    [{ h: "Section" }, { h: "Status" }, { h: "Scope" }, { h: "Period / date" }, { h: "Source" }, { h: "Qualification" }, { h: "Retrieved" }],
+    ev.map((r) => [r.label, statusInfo(r.status).label, scopeLabel(r.scope) || "—", r.from || r.to ? (r.from === r.to ? fmtDate(r.to) : `${fmtDate(r.from)} - ${fmtDate(r.to)}`) : "Latest", r.source || "—", reasonLabel(r.reason) || "—", fmtInstant(r.retrieved)])));
+  return out;
+}
+
+export function annexTableHtml(a, limit = Infinity) {
+  const rows = a.rows.slice(0, limit);
+  return `<div class="pr-tablewrap"><table class="pr-tbl pr-annex-tbl" data-annex="${esc(a.id)}"><thead><tr>${a.cols.map((c) => `<th${c.n ? ' class="n"' : ""}>${esc(c.h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td${a.cols[i]?.n ? ' class="n"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+export function annexSectionHtml(a, limit = 200) {
+  const more = a.rows.length > limit;
+  return `<section class="pr-annex" id="${esc(a.id)}"><header><h3>${esc(a.title)}</h3><span class="pr-annex-n">${esc(fmtInt(a.count))} rows</span></header><p class="pr-note">${esc(a.note)}</p>${annexTableHtml(a, limit)}${more ? `<button type="button" class="pr-btn pr-btn-ghost pr-annex-more" data-annex-more="${esc(a.id)}">Show all ${esc(fmtInt(a.count))} rows (showing ${esc(fmtInt(limit))})</button>` : ""}</section>`;
+}
+export const annexIndexHtml = (list) => (list.length ? `<ol class="pr-annex-index">${list.map((a, i) => `<li><a href="#${esc(a.id)}">Annexure ${String.fromCharCode(65 + i)} · ${esc(a.title)}</a><span>${esc(fmtInt(a.count))}</span></li>`).join("")}</ol>` : "");
