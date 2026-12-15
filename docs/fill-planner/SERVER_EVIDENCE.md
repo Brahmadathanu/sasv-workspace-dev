@@ -1,6 +1,8 @@
 # Fill Planner • isolated server receipt • 2026-12-15
 
-**Draft review only.** Migration [20261215153000](../../supabase/migrations/20261215153000_fill_planner_canonical.sql) promotes the candidate into one private numeric core. [RPC and Claude contract](SERVER_CONTRACT.md). Branch milestones 411e5fe6, ffdb5742 and 79e01976 verified. Read-only Supabase inspection on qhmoqtxpeasamtlxaoak (17.4). No deployment, client changes, snapshot rebuilds or operational writes.
+**Current review** — [final inventory, worker and regression evidence](CERTIFICATION.md) and [hosted acceptance procedure](HOSTED_ACCEPTANCE.md) supersede the preliminary measurements and worker questions below.
+
+**Initial draft evidence.** Migration [20261215153000](../../supabase/migrations/20261215153000_fill_planner_canonical.sql) promotes the candidate into one private numeric core. [RPC and Claude contract](SERVER_CONTRACT.md). Branch milestones 411e5fe6, ffdb5742 and 79e01976 verified. Read-only Supabase inspection on qhmoqtxpeasamtlxaoak (17.4). No deployment, client changes, snapshot rebuilds or operational writes.
 
 ## What ran
 
