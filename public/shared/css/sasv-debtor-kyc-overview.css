@@ -2,10 +2,12 @@
    Appropriated from the Executive Intelligence Overview: bordered cards with an inline title + muted context header, indicator strips instead of big KPI boxes,
    12/13/14px ladder, shared --sasv-* tokens (via the workbench's --kyc-* aliases), inner panels on the quiet --kyc-bg surface, thin proportional bars,
    no decorative charts. Layout responds to the width of the section itself (container queries), so the rail and the dialog frame never matter. */
-.kyc-section[data-section="overview"] { overflow: auto; background: var(--kyc-bg); }
+.kyc-section[data-section="overview"], .kyc-wb[data-mode="page"] > .kyc-section[data-section="overview"] { overflow: auto; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .kov { container: kov / inline-size; min-width: 0; flex: 1 1 auto; color: var(--kyc-text); }
-.kov-scroll { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px 14px; min-width: 0; }
-.kov-bar-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
+.kov-scroll { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 14px; min-width: 0; }
+/* the timestamp row sits in the quiet band under the module header (EI keeps its freshness cue in the header too); cards then start close to the header like the EI Overview */
+@media (min-width: 700px) { .kyc-wb[data-mode="page"] > .kyc-section[data-section="overview"] { margin-top: -14px; } }
+.kov-bar-top { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
 .kov-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; min-width: 0; }
 .kov-h1 { margin: 0; font-size: var(--sasv-text-lg, 1rem); font-weight: var(--sasv-fw-semibold, 600); line-height: 1.3; }
 .kov-title p { margin: 0; color: var(--kyc-muted); font-size: var(--sasv-text-xs, 0.75rem); line-height: 1.35; }

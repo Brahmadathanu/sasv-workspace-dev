@@ -4,13 +4,13 @@
 // the exact mappings in debtor-kyc-overview-model.js; anything the register cannot express exactly stays informational.
 // Presentation follows the Executive Intelligence Overview: bordered cards with an inline title + context header, compact indicator strips,
 // proportional bars, and explanatory text kept in per-card "About" notes instead of paragraphs.
-import { esc, glyph } from "./debtor-kyc-ui.js?v=20261215-kyc10";
+import { esc, glyph } from "./debtor-kyc-ui.js?v=20261215-kyc11";
 import { debtorError } from "./ei-debtor-contract.js?kyc=4";
-import { FIELD_LABEL } from "./debtor-kyc-model.js?v=20261215-kyc10";
+import { FIELD_LABEL } from "./debtor-kyc-model.js?v=20261215-kyc11";
 import {
   OVERVIEW_RPC, TERRITORY_LEVELS, dimension, fmtInt, fmtPct, pctOf, ratio, fmtAsOf, normalizeOverview, isEmpty, agencyTypes, groupRows, reconciliation, lifecycleParts,
   verificationParts, headline, attention, drillState,
-} from "./debtor-kyc-overview-model.js?v=20261215-kyc10";
+} from "./debtor-kyc-overview-model.js?v=20261215-kyc11";
 
 const TERRITORY_ROWS = 8; // rows shown before "Show all"
 // A snapshot is reused only briefly when the Overview is re-entered (same 30 s reuse window as the EI live pipeline); an older one is refreshed.
@@ -243,7 +243,7 @@ export function mountOverview(host, options) {
     // Keep the typed filter and scroll position across re-renders.
     const focused = host.querySelector("[data-find]") === document.activeElement;
     const top = host.querySelector(".kov-scroll")?.scrollTop || 0;
-    host.innerHTML = `<div class="kov-scroll"><div class="kov-bar-top"><div class="kov-title"><h2 class="kov-h1">Overview</h2><p>Counts only · no financial data</p></div>${stamp}</div>${body}</div>`;
+    host.innerHTML = `<div class="kov-scroll"><h2 class="kov-vh">Overview. Counts only, no financial data.</h2>${stamp ? `<div class="kov-bar-top">${stamp}</div>` : ""}${body}</div>`;
     const scroller = host.querySelector(".kov-scroll"); if (scroller) scroller.scrollTop = top;
     if (focused) { const input = host.querySelector("[data-find]"); input?.focus(); input?.setSelectionRange?.(input.value.length, input.value.length); }
   }

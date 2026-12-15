@@ -22,7 +22,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const playwright = process.env.MIS_C1_SKIP_BROWSER === "1" ? null : (() => { try { return require("playwright"); } catch { return null; } })();
 const evidenceDir = process.env.KYC_EVIDENCE ? path.join(root, "docs/executive-intelligence-r2/debtor-kyc/overview-evidence") : null;
 if (evidenceDir) fs.mkdirSync(evidenceDir, { recursive: true });
-const VERSION = "20261215-kyc10";
+const VERSION = "20261215-kyc11";
 
 // ---- a hand-written contract payload (independent of the fixture) ------------------------------------------------------------
 const cover = (field, denominator, recorded, registerMissing) => ({ field, denominator, recorded, missing: denominator - recorded, register_missing: registerMissing ?? denominator - recorded });
@@ -195,13 +195,13 @@ test("source: one coherent cache version on every Debtor KYC URL; the previous k
   const versioned = [...files, "public/shared/debtor-kyc.html", "public/shared/executive-mis-dashboard.html", "public/shared/js/executive-mis-dashboard.js"];
   for (const f of versioned) {
     const src = read(f);
-    assert.doesNotMatch(src, /20261214-kyc6|kyc=20261214b|20261215-kyc[789]|kyc=20261215[abc]/, `${f} no longer references an earlier kyc release`);
+    assert.doesNotMatch(src, /20261214-kyc6|kyc=20261214b|20261215-kyc(?:[789]|10)|kyc=20261215[abcd]/, `${f} no longer references an earlier kyc release`);
     for (const m of src.matchAll(/(?:debtor-kyc[a-z-]*\.(?:js|css))\?v=([0-9a-z-]+)/g)) assert.equal(m[1], VERSION, `${f} -> ${m[0]}`);
   }
-  assert.match(read("public/shared/debtor-kyc.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc10/);
-  assert.match(read("public/shared/executive-mis-dashboard.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc10/);
-  assert.match(read("public/shared/executive-mis-dashboard.html"), /executive-mis-dashboard\.js\?[^"]*kyc=20261215d/);
-  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /debtor-kyc-workbench\.js\?v=20261215-kyc10/);
+  assert.match(read("public/shared/debtor-kyc.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc11/);
+  assert.match(read("public/shared/executive-mis-dashboard.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc11/);
+  assert.match(read("public/shared/executive-mis-dashboard.html"), /executive-mis-dashboard\.js\?[^"]*kyc=20261215e/);
+  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /debtor-kyc-workbench\.js\?v=20261215-kyc11/);
   // Every URL a module imports resolves to a file, and the entry module's own URL changed with its content.
   for (const f of files) for (const m of read(f).matchAll(/from "\.\/([a-z0-9-]+\.js)(?:\?[^"]*)?"/g)) assert.ok(fs.existsSync(path.join(root, "public/shared/js", m[1])), `${f} imports ${m[1]}`);
   const sw = execFileSync("git", ["diff", "--name-only", "origin/main", "--", "public/sw.js", "supabase", "electron", "package.json", "package-lock.json"], { cwd: root, encoding: "utf8" }).trim();
@@ -220,7 +220,7 @@ test("PWA upgrade from kyc6: a populated old cache never serves the previous rel
   assert.ok(graph.length >= 8);
   for (const u of graph) assert.ok(u.endsWith(`?v=${VERSION}`), `${u} is on the new version`);
   const cache = new Map();
-  for (const u of [...graph, ...entries.map((e) => (e.startsWith("/") ? e : "/shared/" + e.replace(/^\.\.\/shared\//, "").replace(/^\.\//, "")))]) cache.set(u.replace(VERSION, "20261214-kyc6").replace("kyc=20261215d", "kyc=20261214b"), { value: "kyc6 release" });
+  for (const u of [...graph, ...entries.map((e) => (e.startsWith("/") ? e : "/shared/" + e.replace(/^\.\.\/shared\//, "").replace(/^\.\//, "")))]) cache.set(u.replace(VERSION, "20261214-kyc6").replace("kyc=20261215e", "kyc=20261214b"), { value: "kyc6 release" });
   const fetches = [];
   let onFetch;
   const response = (value) => ({ ok: true, value, clone() { return response(value); } });
@@ -752,6 +752,36 @@ test("visual refinement: no Refresh button when ready, discreet timestamp, links
     await page.locator("[data-jump=attention]").click();
     assert.equal(await page.evaluate(() => document.activeElement?.closest("[data-card]")?.dataset.card), "attention");
     assert.deepEqual(errors, []);
+  });
+});
+
+test("page scroll and surface: the whole Overview scrolls to the last card at every viewport; no visible title row; cards sit on the page background", { skip: !playwright }, async () => {
+  await withBrowser(async (browser, base) => {
+    for (const [width, height] of [[1440, 900], [1440, 600], [800, 600], [1024, 700], [390, 700]]) {
+      const { page, errors } = await open(browser, base, "supervisor", { width, height });
+      await overviewReady(page);
+      // a real wheel gesture, not a programmatic scroll (which also moves clipped containers)
+      await page.mouse.move(Math.round(width / 2), Math.round(height / 2));
+      for (let i = 0; i < 40; i++) { await page.mouse.wheel(0, 400); await page.waitForTimeout(25); }
+      await page.waitForTimeout(150);
+      const last = await page.evaluate(() => { const b = [...document.querySelectorAll(".kov-card")].pop().getBoundingClientRect(); return { top: b.top, bottom: b.bottom, vh: innerHeight, id: [...document.querySelectorAll(".kov-card")].pop().dataset.card }; });
+      assert.equal(last.id, "attention");
+      assert.ok(last.bottom <= last.vh + 1 && last.top >= 0, `last card reachable by scrolling at ${width}x${height} (bottom ${last.bottom}, viewport ${last.vh})`);
+      // every card in between is reachable too: the scroller has more content than it shows and ends at the last card
+      const cards = await page.evaluate(() => [...document.querySelectorAll(".kov-card")].map((c) => c.dataset.card));
+      assert.deepEqual(cards, ["summary", "lifecycle", "types", "godown", "territory", "mandatory", "optional", "attention"]);
+      // no visible title row above the cards; the heading stays for assistive technology
+      assert.equal(await page.locator(".kov-title, .kov-h1").count(), 0);
+      assert.equal(await page.locator(".kov h2.kov-vh").count(), 1);
+      assert.equal(await page.evaluate(() => { const r = document.querySelector(".kov h2.kov-vh").getBoundingClientRect(); return r.width <= 1 && r.height <= 1; }), true, "the Overview heading is visually hidden");
+      assert.doesNotMatch(await page.evaluate(() => { const c = document.querySelector(".kov-scroll").cloneNode(true); c.querySelectorAll(".kov-vh").forEach((e) => e.remove()); return c.textContent; }), /Counts only/, "the title line is not visible text");
+      // no outer wrapper card: the section is transparent and borderless, the cards carry the surface
+      const sec = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.kyc-section[data-section="overview"]')); return { bg: c.backgroundColor, border: c.borderTopWidth, shadow: c.boxShadow, overflowY: c.overflowY }; });
+      assert.equal(sec.bg, "rgba(0, 0, 0, 0)"); assert.equal(sec.border, "0px"); assert.equal(sec.shadow, "none");
+      if (width > 640) assert.equal(sec.overflowY, "auto", "the Overview section is the scroll container");
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    }
   });
 });
 
