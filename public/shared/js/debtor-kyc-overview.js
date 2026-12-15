@@ -4,13 +4,13 @@
 // the exact mappings in debtor-kyc-overview-model.js; anything the register cannot express exactly stays informational.
 // Presentation follows the Executive Intelligence Overview: bordered cards with an inline title + context header, compact indicator strips,
 // proportional bars, and explanatory text kept in per-card "About" notes instead of paragraphs.
-import { esc, glyph } from "./debtor-kyc-ui.js?v=20261215-kyc9";
+import { esc, glyph } from "./debtor-kyc-ui.js?v=20261215-kyc10";
 import { debtorError } from "./ei-debtor-contract.js?kyc=4";
-import { FIELD_LABEL } from "./debtor-kyc-model.js?v=20261215-kyc9";
+import { FIELD_LABEL } from "./debtor-kyc-model.js?v=20261215-kyc10";
 import {
   OVERVIEW_RPC, TERRITORY_LEVELS, dimension, fmtInt, fmtPct, pctOf, ratio, fmtAsOf, normalizeOverview, isEmpty, agencyTypes, groupRows, reconciliation, lifecycleParts,
   verificationParts, headline, attention, drillState,
-} from "./debtor-kyc-overview-model.js?v=20261215-kyc9";
+} from "./debtor-kyc-overview-model.js?v=20261215-kyc10";
 
 const TERRITORY_ROWS = 8; // rows shown before "Show all"
 // A snapshot is reused only briefly when the Overview is re-entered (same 30 s reuse window as the EI live pipeline); an older one is refreshed.
@@ -82,9 +82,9 @@ export function mountOverview(host, options) {
   // Two-tone meter: the light bar is the share of the busiest row, the dark part inside it is the active-verified portion.
   const nested = (registered, max, verified, label) => `<span class="kov-bar kov-bar2" role="img" aria-label="${esc(label)}"><i style="width:${(max > 0 ? Math.min(100, (registered / max) * 100) : 0).toFixed(1)}%"><b style="width:${(registered > 0 ? Math.min(100, (verified / registered) * 100) : 0).toFixed(1)}%"></b></i></span>`;
   // Per-card "About" note: the explanation lives behind a small control instead of a paragraph under every card.
-  const help = (id) => `<details class="kov-help"><summary aria-label="About this card" title="About this card"><span aria-hidden="true">i</span></summary><p class="kov-help-b">${esc(HELP[id])}</p></details>`;
+  const help = (id, title) => `<details class="kov-help"><summary class="kov-info-btn" aria-label="About ${esc(title)}" title="About this card">${glyph("info", 15)}</summary><div class="kov-help-b"><div class="kov-pop-title">${esc(title)}</div>${esc(HELP[id])}</div></details>`;
   const card = (id, title, sub, body, { cls = "", extra = "" } = {}) => `<section class="kov-card ${cls}" aria-labelledby="kov-${id}" data-card="${id}">
-    <header class="kov-head"><h2 id="kov-${id}">${esc(title)}</h2>${sub ? `<span class="kov-sub">${sub}</span>` : ""}${extra}${help(id)}</header><div class="kov-body">${body}</div></section>`;
+    <header class="kov-head"><h2 id="kov-${id}">${esc(title)}</h2>${sub ? `<span class="kov-sub">${sub}</span>` : ""}${extra}${help(id, title)}</header><div class="kov-body">${body}</div></section>`;
   // Visible reconciliation feedback: shown only when the grouped rows do not add up to the summary (the totals shown are always the rows' own sums).
   const reconNote = (key) => {
     const r = reconciliation(model, key);
@@ -216,7 +216,13 @@ export function mountOverview(host, options) {
 
   function attentionCard() {
     const { open, clear } = attention(model);
-    const row = (i) => `<li class="kov-t-${i.tone}" title="${esc(i.hint)}"><i aria-hidden="true"></i><span class="kov-att-t"><b>${esc(i.label)}</b><span class="kov-vh">. ${esc(i.hint)}</span></span>${i.metric ? count(i.count, { metric: i.metric }, LABEL[i.metric] || i.label) : `<span class="kov-n" title="Informational: the register has no exact filter for this figure">${fmtInt(i.count)}</span>`}</li>`;
+    // Same pattern as the EI Management alerts rows: a bordered row with a severity edge, label, count and chevron; the whole row is the button. Figures the register cannot filter are the same row without button behaviour or chevron.
+    const row = (i) => {
+      const inner = `<span class="kov-ex-l">${esc(i.label)}<span class="kov-vh">. ${esc(i.hint)}</span></span><b class="kov-n kov-ex-n">${fmtInt(i.count)}</b>`;
+      return i.metric
+        ? `<li class="kov-ex kov-t-${i.tone}"><button type="button" class="kov-link kov-ex-btn" data-drill="${drillAttr({ metric: i.metric })}" title="${esc(i.hint)}" aria-label="${fmtInt(i.count)} — open ${esc(LABEL[i.metric] || i.label)} in Debtors">${inner}<em class="kov-chev" aria-hidden="true">›</em></button></li>`
+        : `<li class="kov-ex is-static kov-t-${i.tone}"><div class="kov-ex-btn" title="Informational: the register has no exact filter for this figure. ${esc(i.hint)}">${inner}<span aria-hidden="true"></span></div></li>`;
+    };
     const body = open.length ? `<ul class="kov-att">${open.map(row).join("")}</ul>` : `<div class="kov-empty" role="status">${glyph("check", 15)} No exceptions to act on.</div>`;
     const ok = clear.length ? `<p class="kov-clear"><span>${glyph("check", 13)} Clear:</span> ${clear.map((i) => esc(i.label)).join(" · ")}</p>` : "";
     return card("attention", "Management exceptions", `${fmtInt(open.length)} to review`, body + ok, { cls: "kov-span-12" });

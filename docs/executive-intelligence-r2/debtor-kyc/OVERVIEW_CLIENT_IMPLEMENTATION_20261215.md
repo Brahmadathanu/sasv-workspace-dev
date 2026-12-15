@@ -10,7 +10,7 @@ Client-only. Builds on the deployed server contract `ei_debtor_kyc_overview()` (
 | `public/shared/css/sasv-debtor-kyc-overview.css` | **new** — scoped `.kov` styles; layout follows the section width (container queries) |
 | `public/shared/js/debtor-kyc-workbench.js` | Overview section **before Debtors**; landing rule; drill-down entry (`drillTo`); invalidation hook around `onChange`; dispose/rights handling |
 | `public/shared/js/debtor-kyc-ui.js` | one icon (`overview`) |
-| `debtor-kyc.html`, `executive-mis-dashboard.html`, `executive-mis-dashboard.js`, other `debtor-kyc-*.js` | version string only (`20261215-kyc9`, EI script `kyc=20261215c`) + the new stylesheet link |
+| `debtor-kyc.html`, `executive-mis-dashboard.html`, `executive-mis-dashboard.js`, other `debtor-kyc-*.js` | version string only (`20261215-kyc10`, EI script `kyc=20261215d`) + the new stylesheet link |
 
 Both entries (standalone module and EI "Debtor KYC" shortcut) mount the **same** workbench, so the Overview is one implementation. `executive-mis-dashboard.js` contains no Overview code.
 
@@ -109,3 +109,6 @@ Presentation only. No server RPC, indicator, denominator, drill-down mapping, pe
 **Layout.** Order is now Summary, Lifecycle and verification, Debtor type | Godown, Territorial network (full width), Mandatory | Contact, Management exceptions (two columns ≥ 760 px). Exceptions show the explanation as a tooltip and visually hidden text instead of a second line per row.
 
 Tests: all prior functional assertions kept. Deliberate presentation changes only: card order list, the ready-state refresh is now exercised through the real automatic path (page clock past the 30 s window and re-entry), cache versions kyc9 (kyc7 and kyc8 preview caches are seeded and proven untouched), plus a new test for no Refresh button, timestamp, no underline, hover/focus, informational figures, About notes and the exceptions jump.
+
+### Element parity with the EI Overview (fourth pass)
+Measured against the live EI Overview: **cards** use the EI group-card tokens (`--sasv-radius-lg`, `--sasv-border`, `--sasv-surface`, `--sasv-shadow-sm`); **card titles** sit in the EI soft header band (`--sasv-surface-soft`, 34 px, 14 px / 600 title, muted inline context, `--sasv-border` divider); the **info icon** is the EI `kpi-info-btn` (20 px round, `--sasv-info` glyph, info-tinted hover/open state, 2 px focus ring) opening a popover in the EI `kpi-popover` style (title + text, 280 px, large shadow); **Management exceptions** rows copy the EI Management-alerts `al-prev-item`: bordered row, 3 px severity edge, 12 px label, bold tone-coloured count, chevron that nudges on hover, accent-tinted hover with shadow, 2 px focus outline, whole row is the button (still the same exact drill-down). Figures with no register filter are the same row without button behaviour, chevron or accent. Cache versions moved to `20261215-kyc10` / `kyc=20261215d`.

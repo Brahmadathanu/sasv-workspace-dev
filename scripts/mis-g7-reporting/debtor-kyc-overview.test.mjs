@@ -22,7 +22,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const playwright = process.env.MIS_C1_SKIP_BROWSER === "1" ? null : (() => { try { return require("playwright"); } catch { return null; } })();
 const evidenceDir = process.env.KYC_EVIDENCE ? path.join(root, "docs/executive-intelligence-r2/debtor-kyc/overview-evidence") : null;
 if (evidenceDir) fs.mkdirSync(evidenceDir, { recursive: true });
-const VERSION = "20261215-kyc9";
+const VERSION = "20261215-kyc10";
 
 // ---- a hand-written contract payload (independent of the fixture) ------------------------------------------------------------
 const cover = (field, denominator, recorded, registerMissing) => ({ field, denominator, recorded, missing: denominator - recorded, register_missing: registerMissing ?? denominator - recorded });
@@ -195,13 +195,13 @@ test("source: one coherent cache version on every Debtor KYC URL; the previous k
   const versioned = [...files, "public/shared/debtor-kyc.html", "public/shared/executive-mis-dashboard.html", "public/shared/js/executive-mis-dashboard.js"];
   for (const f of versioned) {
     const src = read(f);
-    assert.doesNotMatch(src, /20261214-kyc6|kyc=20261214b|20261215-kyc[78]|kyc=20261215[ab]/, `${f} no longer references an earlier kyc release`);
+    assert.doesNotMatch(src, /20261214-kyc6|kyc=20261214b|20261215-kyc[789]|kyc=20261215[abc]/, `${f} no longer references an earlier kyc release`);
     for (const m of src.matchAll(/(?:debtor-kyc[a-z-]*\.(?:js|css))\?v=([0-9a-z-]+)/g)) assert.equal(m[1], VERSION, `${f} -> ${m[0]}`);
   }
-  assert.match(read("public/shared/debtor-kyc.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc9/);
-  assert.match(read("public/shared/executive-mis-dashboard.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc9/);
-  assert.match(read("public/shared/executive-mis-dashboard.html"), /executive-mis-dashboard\.js\?[^"]*kyc=20261215c/);
-  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /debtor-kyc-workbench\.js\?v=20261215-kyc9/);
+  assert.match(read("public/shared/debtor-kyc.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc10/);
+  assert.match(read("public/shared/executive-mis-dashboard.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc10/);
+  assert.match(read("public/shared/executive-mis-dashboard.html"), /executive-mis-dashboard\.js\?[^"]*kyc=20261215d/);
+  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /debtor-kyc-workbench\.js\?v=20261215-kyc10/);
   // Every URL a module imports resolves to a file, and the entry module's own URL changed with its content.
   for (const f of files) for (const m of read(f).matchAll(/from "\.\/([a-z0-9-]+\.js)(?:\?[^"]*)?"/g)) assert.ok(fs.existsSync(path.join(root, "public/shared/js", m[1])), `${f} imports ${m[1]}`);
   const sw = execFileSync("git", ["diff", "--name-only", "origin/main", "--", "public/sw.js", "supabase", "electron", "package.json", "package-lock.json"], { cwd: root, encoding: "utf8" }).trim();
@@ -220,7 +220,7 @@ test("PWA upgrade from kyc6: a populated old cache never serves the previous rel
   assert.ok(graph.length >= 8);
   for (const u of graph) assert.ok(u.endsWith(`?v=${VERSION}`), `${u} is on the new version`);
   const cache = new Map();
-  for (const u of [...graph, ...entries.map((e) => (e.startsWith("/") ? e : "/shared/" + e.replace(/^\.\.\/shared\//, "").replace(/^\.\//, "")))]) cache.set(u.replace(VERSION, "20261214-kyc6").replace("kyc=20261215c", "kyc=20261214b"), { value: "kyc6 release" });
+  for (const u of [...graph, ...entries.map((e) => (e.startsWith("/") ? e : "/shared/" + e.replace(/^\.\.\/shared\//, "").replace(/^\.\//, "")))]) cache.set(u.replace(VERSION, "20261214-kyc6").replace("kyc=20261215d", "kyc=20261214b"), { value: "kyc6 release" });
   const fetches = [];
   let onFetch;
   const response = (value) => ({ ok: true, value, clone() { return response(value); } });
@@ -738,7 +738,8 @@ test("visual refinement: no Refresh button when ready, discreet timestamp, links
     assert.notEqual(focus, "none", "keyboard focus is visible");
     // informational figures are plain text, not buttons, and ink-coloured (not the link colour)
     const info = page.locator('[data-card="attention"] li:has-text("Open amendments") .kov-n');
-    assert.equal(await info.evaluate((e) => e.tagName), "SPAN");
+    assert.equal(await info.evaluate((e) => e.tagName), "B");
+    assert.equal(await page.locator('[data-card="attention"] li:has-text("Open amendments") button').count(), 0, "informational rows are not buttons");
     assert.notEqual(await info.evaluate((e) => getComputedStyle(e).color), await link.evaluate((e) => getComputedStyle(e).color));
     // About notes: closed by default, open on demand, Escape closes
     const help = page.locator('[data-card="lifecycle"] .kov-help');
