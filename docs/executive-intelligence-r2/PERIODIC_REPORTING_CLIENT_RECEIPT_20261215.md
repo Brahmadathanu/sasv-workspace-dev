@@ -63,3 +63,9 @@ Release readiness: **not ready to merge** until §4 passes. No merge, no Electro
 - PDF uses Helvetica/WinAnsi: `₹` is printed as `INR`, symbols outside WinAnsi become `?` (executive pages are images, so they keep the real glyphs).
 - Management PDFs are large because every annexure row is included (completeness over size).
 - Annexure/preview of large pipeline/material sections load progressively; previews state when they show only the first rows.
+
+## 6. Open item for owner decision: CI guard "protected files … untouched by this package"
+
+CI job `reporting` fails one test, `executive-intelligence-live.test.mjs` ("protected files: PEC, PWL, Costing, e-Aushadhi, migrations, workflows and Electron are untouched by this package"). It diffs the branch against the base and allows only EI client files and exact-blob pins; every new Periodic Reporting client file (`public/shared/js/periodic-reporting*.js`, `ei-periodic-*.js`, `public/shared/periodic-reporting/`, `public/shared/fonts/fraunces/`, `scripts/periodic-reporting/client/`) is therefore reported as outside the package. The stylesheet-location guard (EI R5 byte-identical test) was fixed by moving the CSS out of `public/shared/css`.
+
+No guard has been edited. The repo's precedent (`scripts/wp10-g2-safeguards/ei-approved-delta.mjs`) is a branch-scoped, exact-blob pin list (empty on every other branch) plus a `source.test.mjs` assertion. Adding such a list for this branch is a safeguard change, so it is left for the owner to approve. Once approved it is a small additive commit, and pins are recomputed at the final commit.
