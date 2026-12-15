@@ -48,9 +48,9 @@ BEGIN
  when p_section in ('production_summary','manufacturing','filling_packing','pipeline','production_exceptions','production_value','plan_attainment') then 'production'
  when p_section in ('finance','collections','payments','wip','profitability') then 'finance'
  when p_section in ('materials','procurement','material_shortages') then 'materials'
- when p_section='finished_goods' then 'finished-goods' when p_section='alerts' then 'alerts' end;
+ when p_section='finished_goods' then 'finished_goods' when p_section='alerts' then 'alerts' end;
  IF (lens IS NOT NULL AND NOT coalesce((caps->'lenses'->lens->>'view')::boolean,false))
- OR (p_section='kyc' AND NOT coalesce((caps->'specialized'->'debtor-kyc'->>'view')::boolean,false)) THEN
+ OR (p_section='kyc' AND NOT coalesce((caps->'specialized'->'kyc'->>'view')::boolean,false)) THEN
   RETURN jsonb_build_object('contract_version',1,'report_id',c->>'report_id','section',p_section,'status','WITHHELD','data',NULL);
  END IF;
  CASE p_section
@@ -60,12 +60,12 @@ BEGIN
   pf:=(f-interval '1 year')::date; pt:=(d-interval '1 year')::date;
   src:='ei_sales_period_groups';
   -- Source group sums are observed mapped amounts, not certified company totals.
-  WITH periods(k,a,b) AS (VALUES ('current',f,d),('prior_year',pf,pt)),
+  WITH periods(k,a,b) AS (VALUES ('current',f,d),('prior_year',pf,pt),('previous_period',case when p_section='sales' then (c->>'previous_from')::date when p_section='sales_mtd' then (f-interval '1 month')::date else pf end,case when p_section='sales' then (c->>'previous_to')::date when p_section='sales_mtd' then least((f-interval '1 month')::date+(d-f),f-1) else pt end)),
   stats AS (SELECT p.k,p.a,p.b,x.* FROM periods p CROSS JOIN LATERAL
    (SELECT count(*) AS groups,count(*) FILTER (WHERE g.n_amb>0 OR g.billed_amount IS NULL) AS ambiguous_groups,
     sum(g.n) AS source_rows,CASE WHEN count(*)>0 AND count(*) FILTER(WHERE g.n_amb>0 OR g.billed_amount IS NULL)=0 THEN sum(g.billed_amount) END AS observed_mapped_amount,
     max(g.source_max_inserted_at) AS source_watermark
-    FROM public.ei_sales_period_groups(p.a,p.b) g) x)
+    FROM public.ei_sales_period_groups(p.a,p.b) g) x WHERE p.k<>'previous_period' OR p_section<>'sales_fytd')
   SELECT jsonb_agg(to_jsonb(stats) ORDER BY k) INTO v FROM stats;
   reason:='MAPPED_SCOPE_NOT_CERTIFIED; NO CERTIFIED GROWTH PERCENTAGE';
  WHEN 'sales_territory' THEN src:='ei_sales_territory'; v:=public.ei_sales_territory(p_from=>f,p_to=>d,p_group=>'region',p_limit=>p_limit,p_offset=>p_offset);
