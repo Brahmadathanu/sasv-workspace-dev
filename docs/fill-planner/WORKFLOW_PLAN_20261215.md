@@ -116,8 +116,8 @@ Owner reviews local via npm start, requests refinements; Claude updates same bra
 | G0 | This plan and reproducible investigation | ChatGPT | documented |
 | G1 | Server dependency audit and accepted allocation policy/contract | ChatGPT + Codex | draft ready for owner review |
 | G2 | Server implementation, regression/impact, CI, deploy/rollback verification | ChatGPT + Codex | local SQL and rollback tested, hosted gate open |
-| G3 | One complete Claude client package pinned to G2 contract | ChatGPT | pending |
-| G4 | Local implementation and owner acceptance | Claude + owner | pending |
+| G3 | One complete Claude client package pinned to G2 contract | ChatGPT | local package complete, see [CLIENT_PACKAGE_20261215.md](CLIENT_PACKAGE_20261215.md) |
+| G4 | Local implementation and owner acceptance | Claude + owner | implemented locally, awaiting owner acceptance |
 | G5 | Push/CI/review/merge and PWA production acceptance | Claude/ChatGPT + owner | pending |
 | G6 | New Electron release and closure | ChatGPT/Claude + owner | pending |
 

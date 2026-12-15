@@ -1,0 +1,128 @@
+// Browser harness for the Fill Planner. MOCKED: the Supabase client is replaced by a stub, so nothing here touches a hosted project.
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../public");
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/json" };
+
+export function startServer() {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const u = new URL(req.url, "http://x");
+      let p = path.normalize(path.join(ROOT, decodeURIComponent(u.pathname)));
+      if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) {
+        res.writeHead(404).end("not found");
+        return;
+      }
+      res.writeHead(200, { "content-type": MIME[path.extname(p)] || "application/octet-stream", "cache-control": "no-store" });
+      fs.createReadStream(p).pipe(res);
+    });
+    srv.listen(0, "127.0.0.1", () => resolve({ srv, base: `http://127.0.0.1:${srv.address().port}` }));
+  });
+}
+
+// Replaces https://esm.sh/@supabase/supabase-js@2. Configuration lives in window.__fp (set by an init script).
+export const SUPABASE_STUB = `
+export function createClient() {
+  const m = window.__fp;
+  const chain = (table) => {
+    const q = { filters: {} };
+    const api = {
+      select() { return api; }, order() { return api; }, limit() { return api; }, in() { return api; },
+      eq(k, v) { q.filters[k] = v; return api; },
+      then(res, rej) {
+        m.calls.push({ type: "from", table, filters: { ...q.filters } });
+        return Promise.resolve().then(() => {
+          if (m.tableError && m.tableError[table]) return { data: null, error: m.tableError[table] };
+          let data = m.tables[table] || [];
+          if (table === "product_skus") data = data.filter((r) => String(r.product_id) === String(q.filters.product_id));
+          if (table === "products") data = data.filter((r) => r.status === q.filters.status);
+          return { data, error: null };
+        }).then(res, rej);
+      },
+    };
+    return api;
+  };
+  return {
+    auth: {
+      async getSession() { return { data: { session: m.session } }; },
+      onAuthStateChange(cb) { m.authCb = cb; return { data: { subscription: { unsubscribe() {} } } }; },
+    },
+    from: (t) => chain(t),
+    schema() { return this; },
+    rpc(name, args) {
+      m.calls.push({ type: "rpc", name, args: JSON.parse(JSON.stringify(args ?? {})) });
+      const b = {
+        sig: null,
+        abortSignal(s) { b.sig = s; return b; },
+        then(res, rej) {
+          return Promise.resolve().then(async () => {
+            const h = m.rpc[name];
+            if (!h) return { data: null, error: { code: "PGRST202", message: "no handler " + name } };
+            try { return await h(args, b.sig); } catch (e) { throw e; }
+          }).then(res, rej);
+        },
+      };
+      return b;
+    },
+  };
+}
+`;
+
+export function initScript(cfg) {
+  // runs in the page before any module executes
+  return `window.__fp = {
+    calls: [], session: ${JSON.stringify(cfg.session)}, tables: ${JSON.stringify(cfg.tables)}, tableError: {}, rpc: {}, authCb: null,
+  };
+  window.__fp.rpc.app_has_permission = async () => ({ data: ${JSON.stringify(cfg.allowed)}, error: null });
+  window.__fp.rpc.get_user_permissions = async () => ({ data: [], error: null });
+  window.__fp.setRpc = (name, src) => { window.__fp.rpc[name] = (0, eval)('(' + src + ')'); };
+  `;
+}
+
+export async function launch() {
+  const { chromium } = require("playwright");
+  const browser = await chromium.launch();
+  const { srv, base } = await startServer();
+  return {
+    browser, base,
+    async close() { await browser.close(); srv.close(); },
+    async open(cfg, { width = 1280, height = 900 } = {}) {
+      const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(String(e)));
+      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+      await page.route("https://esm.sh/**", (r) => r.fulfill({ contentType: "text/javascript", body: SUPABASE_STUB }));
+      await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (r) => (r.request().url().startsWith("https://esm.sh/") ? r.fallback() : r.abort()));
+      await page.addInitScript(initScript(cfg));
+      await page.goto(base + "/shared/fill-planner.html", { waitUntil: "load" });
+      return { page, context, errors };
+    },
+  };
+}
+
+export const SESSION = { user: { id: "user-1", email: "planner@example.test" } };
+export const PRODUCTS = [
+  { id: 247, item: "Sahacharadi Thailam", uom_base: "kg", status: "Active" },
+  { id: 115, item: "Ashta Choornam", uom_base: "kg", status: "Active" },
+  { id: 900, item: "Single <img src=x onerror=window.__xss=1> Pack", uom_base: "L", status: "Active" },
+];
+export const SKU_ROWS = [
+  { id: 295, product_id: 247, pack_size: 100, uom: "mL", is_active: true },
+  { id: 296, product_id: 247, pack_size: 200, uom: "mL", is_active: true },
+  { id: 297, product_id: 247, pack_size: 450, uom: "mL", is_active: true },
+  { id: 299, product_id: 247, pack_size: 5000, uom: "mL", is_active: true },
+  { id: 700, product_id: 115, pack_size: 100, uom: "g", is_active: true },
+  { id: 701, product_id: 115, pack_size: 500, uom: "g", is_active: true },
+  { id: 901, product_id: 900, pack_size: 1, uom: "L", is_active: true },
+];
+export const baseCfg = (over = {}) => ({
+  session: SESSION, allowed: true,
+  tables: { products: PRODUCTS, product_skus: SKU_ROWS },
+  ...over,
+});

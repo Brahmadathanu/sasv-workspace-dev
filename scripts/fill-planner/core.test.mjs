@@ -1,0 +1,186 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  toDecimal, addDecimal, compareDecimal, sumDecimals, parseBulk, parseUnits, buildRequest, classifyRpcError,
+  buildPlan, PlanShapeError, classifyWarnings, planText, workingsSections, workingsText, safeText, rowStatus,
+} from "../../public/shared/js/fill-planner-core.js";
+import { PLAN_240, PLAN_480, EXPECT, makeResponse, SKUS_247 } from "./fixtures.mjs";
+
+test("decimal helpers are exact where doubles are not", () => {
+  assert.equal(addDecimal("0.1", "0.2"), "0.3");
+  assert.equal(addDecimal("239.967", "0.033"), "240");
+  assert.equal(addDecimal("1e-7", "0"), "0.0000001");
+  assert.equal(toDecimal(1e21), "1000000000000000000000");
+  assert.equal(toDecimal("007.500"), "7.5");
+  assert.equal(toDecimal("abc"), null);
+  assert.equal(toDecimal(NaN), null);
+  assert.equal(compareDecimal("0.30", "0.3"), 0);
+  assert.equal(compareDecimal("10", "9.99999999999999999999"), 1);
+  assert.equal(sumDecimals(["0.091", "126.126", "113.75"]), "239.967");
+  assert.equal(addDecimal("-1.5", "1.5"), "0");
+});
+
+test("parseBulk validates and keeps the exact string", () => {
+  assert.deepEqual(parseBulk("240"), { ok: true, value: "240" });
+  assert.equal(parseBulk(" 0.0001 ").value, "0.0001");
+  assert.equal(parseBulk("1000000000000000000").ok, true);
+  for (const bad of ["", "0", "0.0", "-5", "1e3", "abc", "1,5", "1000000000000000001", "1." + "1".repeat(33)])
+    assert.equal(parseBulk(bad).ok, false, bad);
+});
+
+test("parseUnits accepts whole packs only", () => {
+  assert.equal(parseUnits("5").value, 5);
+  assert.equal(parseUnits("2147483647").ok, true);
+  for (const bad of ["", "0", "-1", "1.5", "2147483648", "1e2", "abc"]) assert.equal(parseUnits(bad).ok, false, bad);
+});
+
+test("buildRequest always sends all four named args and empty arrays", () => {
+  const r = buildRequest({ productId: "247", bulk: "240", urgentLines: [], excluded: [] });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.request, { p_product_id: 247, p_bulk_base_qty: "240", p_urgent: [], p_excluded: [] });
+});
+
+test("buildRequest consolidates duplicate SKU-region lines transparently", () => {
+  const r = buildRequest({
+    productId: 247, bulk: "240",
+    urgentLines: [
+      { skuId: "299", region: "OK", units: "1" },
+      { skuId: "299", region: "OK", units: "2" },
+      { skuId: "299", region: "IK", units: "1" },
+      { skuId: "", region: "", units: "" },
+    ],
+    excluded: [296, 296],
+  });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.request.p_urgent, [{ sku_id: 299, region_code: "OK", units: 3 }, { sku_id: 299, region_code: "IK", units: 1 }]);
+  assert.deepEqual(r.request.p_excluded, [296]);
+  assert.equal(r.merged.length, 1);
+  assert.match(r.merged[0], /1 \+ 2/);
+});
+
+test("buildRequest rejects invalid and conflicting input", () => {
+  const e = (o) => buildRequest({ productId: 247, bulk: "240", urgentLines: [], excluded: [], ...o });
+  assert.equal(e({ productId: "" }).ok, false);
+  assert.equal(e({ bulk: "0" }).errors[0].field, "bulk");
+  assert.equal(e({ urgentLines: [{ skuId: "299", region: "XX", units: "1" }] }).ok, false);
+  assert.equal(e({ urgentLines: [{ skuId: "299", region: "OK", units: "1.5" }] }).ok, false);
+  assert.equal(e({ urgentLines: [{ skuId: "299", region: "OK", units: "0" }] }).ok, false);
+  assert.equal(e({ urgentLines: [{ skuId: "", region: "OK", units: "2" }] }).ok, false);
+  const c = e({ urgentLines: [{ skuId: "299", region: "OK", units: "1" }], excluded: [299] });
+  assert.equal(c.ok, false);
+  assert.match(c.errors[0].message, /excluded/);
+  assert.equal(e({ urgentLines: [{ skuId: "299", region: "OK", units: "2147483647" }, { skuId: "299", region: "OK", units: "1" }] }).ok, false);
+  const many = Array.from({ length: 129 }, (_, i) => ({ skuId: String(i + 1), region: "IK", units: "1" }));
+  assert.equal(e({ urgentLines: many }).ok, false);
+  assert.equal(e({ excluded: Array.from({ length: 65 }, (_, i) => i + 1) }).ok, false);
+});
+
+test("RPC errors are classified and never become empty plans", () => {
+  assert.equal(classifyRpcError({ code: "42501", message: "permission denied" }).kind, "denied");
+  assert.equal(classifyRpcError({ code: "22023", message: "Urgent exceeds bulk" }).kind, "invalid");
+  assert.equal(classifyRpcError({ code: "PGRST301", message: "JWT expired" }).kind, "session");
+  assert.equal(classifyRpcError({ message: "JWT expired" }).kind, "session");
+  assert.equal(classifyRpcError({ message: "TypeError: Failed to fetch" }).kind, "transport");
+  assert.equal(classifyRpcError({ name: "AbortError", message: "aborted" }).kind, "timeout");
+  assert.equal(classifyRpcError({ fillPlannerTimeout: true, message: "timed out" }).kind, "timeout");
+  assert.equal(classifyRpcError({ code: "PGRST202", message: "not found" }).kind, "contract");
+  assert.equal(classifyRpcError({ code: "XX000", message: "boom" }).kind, "server");
+});
+
+test("buildPlan rejects malformed and legacy responses", () => {
+  for (const bad of [null, undefined, [], [{ sku_id: 1 }], "x", { rows: "no" }, { rows: [] }])
+    assert.throws(() => buildPlan(bad, 247), PlanShapeError);
+  assert.throws(() => buildPlan(PLAN_240(), 999), /different product/);
+  const noRegion = PLAN_240();
+  noRegion.rows[0].region_code = "ZZ";
+  assert.throws(() => buildPlan(noRegion, 247), PlanShapeError);
+  const frac = PLAN_240();
+  frac.rows[0].auto = 1.5;
+  assert.throws(() => buildPlan(frac, 247), PlanShapeError);
+});
+
+for (const [bulk, mk] of [["240", PLAN_240], ["480", PLAN_480]]) {
+  test(`Sahacharadi ${bulk} kg pinned baseline renders server quantities exactly`, () => {
+    const plan = buildPlan(mk(), 247);
+    const ex = EXPECT[bulk];
+    assert.equal(plan.totals.used_bulk, ex.used);
+    assert.equal(plan.totals.residual_bulk, ex.residual);
+    assert.deepEqual(plan.checks, []);
+    for (const s of plan.skus) {
+      const [ik, ok] = ex.units[s.sku_id];
+      assert.equal(s.rows.find((r) => r.region_code === "IK").total_units, ik, `${s.label} IK`);
+      assert.equal(s.rows.find((r) => r.region_code === "OK").total_units, ok, `${s.label} OK`);
+    }
+    assert.equal(plan.skus.length, 4);
+    assert.equal(plan.overall.base, ex.used);
+    assert.equal(plan.regions.length, 2);
+    const text = planText(plan, { p_urgent: [], p_excluded: [] });
+    assert.match(text, new RegExp(`Total bulk utilised:\\s+${ex.used} kg`));
+    assert.match(text, new RegExp(`Remaining bulk:\\s+${ex.residual} kg`));
+    assert.doesNotMatch(text, /remaining bulk after urgent/i);
+  });
+}
+
+test("urgent-only, mixed and excluded plans keep every row visible and agree with totals", () => {
+  const urgentOnly = makeResponse({ bulk: "4.55", alloc: { 299: { OK: [1, 0] } }, residualReason: "no_demand" });
+  const p = buildPlan(urgentOnly, 247);
+  assert.equal(p.status, "urgent_only");
+  assert.equal(p.rows.length, 8);
+  assert.equal(p.totals.residual_bulk, "0");
+  assert.deepEqual(p.checks, []);
+  assert.equal(rowStatus(p.rows.find((r) => r.sku_id === 299 && r.region_code === "OK")), "Urgent");
+
+  const mixed = makeResponse({ bulk: "240", excluded: [296], alloc: { 299: { OK: [1, 8] }, 297: { IK: [0, 214], OK: [0, 94] } } });
+  const m = buildPlan(mixed, 247);
+  assert.equal(m.status, "mixed");
+  assert.equal(rowStatus(m.rows.find((r) => r.sku_id === 296)), "Excluded");
+  assert.equal(m.skus.find((s) => s.sku_id === 296).excluded, true);
+
+  const allEx = makeResponse({ bulk: "240", excluded: SKUS_247.map((s) => s.id), alloc: {}, status: "unallocated", residualReason: "all_excluded" });
+  const a = buildPlan(allEx, 247);
+  assert.equal(a.totals.residual_bulk, "240");
+  const warn = classifyWarnings(a);
+  assert.equal(warn[0].kind, "residual");
+  assert.match(warn[0].items[0], /240 kg.*Every SKU was excluded/);
+});
+
+test("warnings distinguish existing, increased and newly excessive cover plus data gaps", () => {
+  const r = makeResponse({ bulk: "240", alloc: { 295: { IK: [0, 5], OK: [0, 4] }, 296: { OK: [0, 10] } }, warnings: ["Server says hello <b>x</b>"] });
+  const rows = r.rows;
+  const set = (sku, rc, patch) => Object.assign(rows.find((x) => x.sku_id === sku && x.region_code === rc), patch);
+  set(295, "IK", { pre_mos: 14, post_mos: 15 }); // existing > 12, auto added -> increased
+  set(296, "OK", { pre_mos: 8, post_mos: 13.5 }); // newly excessive
+  set(296, "IK", { pre_mos: 20, post_mos: 20 }); // existing, none added
+  set(297, "IK", { forecast_missing: true });
+  set(297, "OK", { stock_date: null });
+  set(299, "IK", { reason: "coverage_cap", cap_mos: 3 });
+  const kinds = Object.fromEntries(classifyWarnings(buildPlan(r, 247)).map((g) => [g.kind, g]));
+  for (const k of ["existing-excess", "increased-excess", "new-excess", "missing-forecast", "missing-stock", "slow-mover", "server", "residual"])
+    assert.ok(kinds[k], k);
+  assert.equal(kinds["server"].items[0], "Server says hello <b>x</b>"); // carried as plain text only
+  assert.match(kinds["new-excess"].items[0], /not a limit/);
+});
+
+test("plan text and workings derive from the same response and agree with the displayed rows", () => {
+  const plan = buildPlan(PLAN_240(), 247);
+  const req = { p_urgent: [{ sku_id: 299, region_code: "OK", units: 1 }], p_excluded: [296] };
+  const sections = workingsSections(plan, req);
+  const text = workingsText(sections, plan);
+  const ids = sections.map((s) => s.id);
+  assert.deepEqual(ids, ["inputs", "stock", "demand", "mos", "urgent", "rules", "final", "recon"]);
+  assert.match(text, /Forecast month used: 2027-01-01/);
+  assert.match(text, /do not increase freely available stock/);
+  assert.match(text, /Available 240 kg = urgent 0 \+ automatic 239\.967 \+ remaining 0\.033/);
+  assert.match(text, /Excluded pack sizes \(both regions.*: 200 mL/);
+  for (const r of plan.rows) {
+    const needle = `${r.label} ${r.region_code}: urgent ${r.urgent} + automatic ${r.auto} = ${r.total_units} packs (${r.used_base_qty} kg)`;
+    assert.ok(text.includes(needle), needle);
+  }
+  assert.doesNotMatch(text, /benefit|-1e9|1e9|score/i);
+});
+
+test("safeText strips control and bidi characters and caps length", () => {
+  assert.equal(safeText("a\u0000b‮c\n d"), "abc d");
+  assert.equal(safeText("x".repeat(600), 10).length, 10);
+  assert.equal(safeText(null), "");
+});
