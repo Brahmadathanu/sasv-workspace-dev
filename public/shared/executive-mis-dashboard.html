@@ -2383,10 +2383,15 @@
       .ei-export-btn.ei-ctl { background: var(--mis-info-bg); border-color: var(--mis-info-border); color: var(--mis-info); }
       .ei-export-btn.ei-ctl:is(:hover, :focus-visible) { background: var(--mis-info-bg); border-color: var(--mis-info); color: var(--mis-info); }
       .ei-export-btn.ei-ctl:disabled { cursor: progress; opacity: 0.6; }
-      .header-actions .ei-periodic-trigger { width: auto; gap: 6px; padding: 0 12px; font: inherit; font-size: var(--ei-fs-sm); font-weight: var(--sasv-fw-semibold); cursor: pointer; }
-      .header-actions .ei-periodic-trigger[hidden] { display: none; }
+      /* Periodic Reporting trigger: a compact pill on the title line, so the header actions keep their width and the page height is unchanged. */
+      .ei-title-row { display: flex; align-items: center; gap: 10px; }
+      .ei-periodic-trigger { display: inline-flex; align-items: center; gap: 5px; height: 24px; min-height: 0; padding: 0 9px; border: 1px solid var(--mis-accent); border-radius: 999px; background: var(--mis-surface); color: var(--mis-accent); font: inherit; font-size: var(--ei-fs-xs, 0.75rem); font-weight: var(--sasv-fw-semibold); cursor: pointer; white-space: nowrap; }
+      .ei-periodic-trigger[hidden] { display: none; }
+      .ei-periodic-trigger:is(:hover, :focus-visible) { background: var(--mis-accent); color: var(--mis-on-accent); }
+      .ei-periodic-trigger:focus-visible { outline: 2px solid var(--mis-focus-ring); outline-offset: 2px; }
+      .ei-periodic-trigger svg { width: 14px; height: 14px; flex: none; }
+      @media (max-width: 1100px) { .ei-periodic-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; } .ei-periodic-trigger { width: 28px; padding: 0; justify-content: center; } }
       @media (max-width: 640px) {
-        .header-actions .ei-periodic-trigger { width: var(--sasv-control-md, 36px); min-width: var(--sasv-control-md, 36px); padding: 6px; }
         .header-actions .ei-kyc-trigger { width: var(--sasv-control-md, 36px); min-width: var(--sasv-control-md, 36px); padding: 6px; }
         .ei-kyc-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
       }
@@ -4402,17 +4407,19 @@
     >
       <div class="page-header">
         <div>
+          <div class="ei-title-row">
           <h1>Executive Intelligence</h1>
+            <button id="openPeriodic" type="button" class="ei-periodic-trigger" hidden aria-haspopup="dialog" aria-label="Periodic Reporting" title="Periodic Reporting">
+            <svg class="sasv-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 17v-3m3 3v-6m3 6v-4"/></svg>
+            <span class="ei-periodic-label">Periodic Reporting</span>
+          </button>
+          </div>
           <div class="page-sub">Performance, position and management insights</div>
         </div>
         <div class="header-actions">
           <button id="openDebtorKyc" type="button" class="icon-btn ei-kyc-trigger" hidden aria-haspopup="dialog" aria-label="Debtor KYC" title="Debtor KYC" data-act="open-kyc">
             <svg class="sasv-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M6 16a3 3 0 0 1 6 0m3-6h3m-3 3h3"/></svg>
             <span class="ei-kyc-label">Debtor KYC</span>
-          </button>
-          <button id="openPeriodic" type="button" class="icon-btn ei-periodic-trigger" hidden aria-haspopup="dialog" aria-label="Periodic Reporting" title="Periodic Reporting">
-            <svg class="sasv-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 17v-3m3 3v-6m3 6v-4"/></svg>
-            <span class="ei-kyc-label">Periodic Reporting</span>
           </button>
           <button
             id="refreshBtn"
