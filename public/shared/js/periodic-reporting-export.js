@@ -13,7 +13,7 @@ let assets = null;
 const b64 = (buf) => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 export async function loadAssets(base = new URL("./", import.meta.url)) {
   if (assets) return assets;
-  const cssUrl = new URL("../css/sasv-periodic-reporting.css?v=20261217-pr3", base);
+  const cssUrl = new URL("../periodic-reporting/sasv-periodic-reporting.css?v=20261217-pr3", base);
   let css = await (await fetch(cssUrl)).text();
   css = css.replace(/@font-face\s*\{[^}]*\}/g, "").replace(/@import[^;]+;/g, "");
   const faces = [];
