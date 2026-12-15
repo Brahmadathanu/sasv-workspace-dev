@@ -201,8 +201,26 @@ export const EI_KYC_WORKBENCH_CLIENT_BLOBS = Object.freeze({
   "public/shared/js/ei-debtor-workspace.js": "d451450a4fa1bbe59f67f427edd389b6a7d47a12",
   "public/shared/js/executive-mis-dashboard.js": "c7578acb03a41a9f001ea6459a586e8e5a8ed2fd"
 });
+// Debtor KYC Management Overview client (owner brief 14 Dec 2026, server PR #616): exact content pins for every client file this branch adds or changes. This head branch only.
+export const EI_KYC_OVERVIEW_CLIENT_BRANCH = "claude/brave-dijkstra-nowb0p";
+export const EI_KYC_OVERVIEW_CLIENT_BLOBS = Object.freeze({
+  "public/shared/css/sasv-debtor-kyc-overview.css": "44fb5da7ecfb152e67dee7276b772b0e7aa61de3",
+  "public/shared/debtor-kyc.html": "e48a81d1f9a9e969525cfb97f0595d75c2421e15",
+  "public/shared/executive-mis-dashboard.html": "12a61be99f079f7de73b7d37db97340bce38dffc",
+  "public/shared/js/debtor-kyc-audit.js": "3fd056289eaad1709231ea5191859f48086e4ee5",
+  "public/shared/js/debtor-kyc-commercial.js": "cf1a02a3cf6420c6c798ce968310d0b998b83c26",
+  "public/shared/js/debtor-kyc-identity.js": "b846b6623d682e9319598195586d51f573018941",
+  "public/shared/js/debtor-kyc-masters.js": "9e62ad4e6ef766fb23e62873a79457866dc1fe30",
+  "public/shared/js/debtor-kyc-overview-model.js": "8c9bc852fbdc88c93dd6a1b07508d1324d6ac78d",
+  "public/shared/js/debtor-kyc-overview.js": "7d2e34531ca51fac99eafeb6885aff792dd20192",
+  "public/shared/js/debtor-kyc-ui.js": "28e9a87d3ebfbef6201d60c662ad3f06a1ad58eb",
+  "public/shared/js/debtor-kyc-workbench.js": "6faa30c65490947b8e11d5a0909ba7d05a5a016b",
+  "public/shared/js/debtor-kyc.js": "0fbcb34c7d6c2bad8220542922e24217fc9e86c2",
+  "public/shared/js/executive-mis-dashboard.js": "8e0a0e3d2c667712542d5ed84f33b269758b7e6b"
+});
+export const eiKycOverviewPins = (branch) => (branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? Object.entries(EI_KYC_OVERVIEW_CLIENT_BLOBS) : []);
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
- const pins = branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
+ const pins = branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? EI_KYC_OVERVIEW_CLIENT_BLOBS : branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob === pins[path] && workingBlob === committedBlob;
 }
 export function eiRegistryApproved(path, branch, committedBlob, workingBlob, baseBlob) {

@@ -1,6 +1,6 @@
 // Audit history for the Debtor KYC workspace: ONE reader of the canonical ei_debtor_audit_page, used inline by the profile, the master
 // records and the commercial policies. Nothing is requested until the panel is shown, and only for an entity the caller was allowed to list.
-import { esc, stateBox, when } from "./debtor-kyc-ui.js?v=20261214-kyc6";
+import { esc, stateBox, when } from "./debtor-kyc-ui.js?v=20261215-kyc11";
 import { debtorError } from "./ei-debtor-contract.js?kyc=4";
 
 export const DEBTOR_AUDIT = [["ei_debtor", "Identity"], ["ei_debtor_alias", "Aliases"], ["ei_debtor_classification", "Classification"], ["ei_debtor_kyc", "KYC profile"]];

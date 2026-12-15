@@ -6,17 +6,18 @@
 // Rendering follows `rights` ({view, edit, lifecycle, amendment, export, master, commercial, identity, audit}); the server enforces every action.
 import { CLASS_DIMENSIONS, classificationOptions, changeClassification, fixedState, withFixedState, debtorError } from "./ei-debtor-contract.js?kyc=4";
 import { normalizeField, fieldFromServerError } from "./ei-debtor-fields.js?kyc=1";
-import { noRights, hasAnyRight } from "./debtor-kyc-access.js?v=20261214-kyc6";
-import { esc, glyph, badge as uiBadge, stateBox, fieldInput, fieldSelect, reasonField, toIst, askDiscard as uiAskDiscard } from "./debtor-kyc-ui.js?v=20261214-kyc6";
-import { mountHistory, DEBTOR_AUDIT } from "./debtor-kyc-audit.js?v=20261214-kyc6";
-import { mountMasters } from "./debtor-kyc-masters.js?v=20261214-kyc6";
-import { mountCommercial } from "./debtor-kyc-commercial.js?v=20261214-kyc6";
-import { mountNewDebtor, mountTallyReconcile } from "./debtor-kyc-identity.js?v=20261214-kyc6";
+import { noRights, hasAnyRight } from "./debtor-kyc-access.js?v=20261215-kyc11";
+import { esc, glyph, badge as uiBadge, stateBox, fieldInput, fieldSelect, reasonField, toIst, askDiscard as uiAskDiscard } from "./debtor-kyc-ui.js?v=20261215-kyc11";
+import { mountHistory, DEBTOR_AUDIT } from "./debtor-kyc-audit.js?v=20261215-kyc11";
+import { mountMasters } from "./debtor-kyc-masters.js?v=20261215-kyc11";
+import { mountCommercial } from "./debtor-kyc-commercial.js?v=20261215-kyc11";
+import { mountNewDebtor, mountTallyReconcile } from "./debtor-kyc-identity.js?v=20261215-kyc11";
+import { mountOverview } from "./debtor-kyc-overview.js?v=20261215-kyc11";
 import {
   PAGE_SIZE, QUICK_FILTERS, MANDATORY_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, GEO_KEYS, LIFECYCLES, VERIFICATIONS, STORAGE_KEY, defaultState, registerArgs, activeQuick, applyQuick,
   advancedCount, hasFilters, setGeo, toggleMissing, geoValue, geoOptions, serializeView, parseView, summaryModel, fmtInt, rowModel, verificationLabel, geoLine, geoTitle, typeName,
   formFromProfile, classFromProfile, missingMandatory, buildSave, reconcile, statusLine, neighbour, sortsFor, classChanged, protection, exportArgs,
-} from "./debtor-kyc-model.js?v=20261214-kyc6";
+} from "./debtor-kyc-model.js?v=20261215-kyc11";
 
 const OPTIONAL_PROFILE = [
   ["business_name", "Business name", "ei-w2"], ["contact_person", "Contact person", ""], ["phone", "Phone", "", 'type="tel" inputmode="tel" data-validate'],
@@ -34,7 +35,9 @@ const SHORTCUTS = [
 const keycaps = (combo) => combo.split("+").map((k) => `<kbd>${esc(k)}</kbd>`).join('<span class="kyc-plus">+</span>');
 
 export function mountDebtorKycWorkbench(host, options) {
-  const { read, mode = "page", onHome, onDenied, onChange, storage = window.sessionStorage } = options;
+  const { read, mode = "page", onHome, onDenied, storage = window.sessionStorage } = options;
+  // Every successful change (debtor save, lifecycle, bulk, create, alias, master or commercial edit) also invalidates the Overview snapshot.
+  const onChange = (info) => { overview?.invalidate(); options.onChange?.(info); };
   let rights = { ...noRights(), ...options.rights };
   let lookups = null, lookupsError = false;
   let saved = parseView(storage.getItem(STORAGE_KEY) || "");
@@ -51,12 +54,14 @@ export function mountDebtorKycWorkbench(host, options) {
   host.classList.add("kyc-wb");
   host.dataset.mode = mode;
   host.dataset.pane = "list";
-  const SECTIONS = [["register", "Debtors", "users", () => rights.view], ["masters", "Classification masters", "layers", () => rights.master?.view], ["commercial", "Commercial terms", "tag", () => rights.commercial?.view], ["identity", "Tally ledgers", "link", () => rights.view && rights.identity?.view]];
+  const SECTIONS = [["overview", "Overview", "overview", () => rights.view], ["register", "Debtors", "users", () => rights.view], ["masters", "Classification masters", "layers", () => rights.master?.view], ["commercial", "Commercial terms", "tag", () => rights.commercial?.view], ["identity", "Tally ledgers", "link", () => rights.view && rights.identity?.view]];
   const RAIL_LABEL = { masters: "Masters" };
   const allowed = () => SECTIONS.filter(([, , , ok]) => ok());
-  let section = options.initialSection || storage.getItem(STORAGE_KEY + ".section") || "register";
+  // Landing: an explicit initial section or a deep-linked register filter wins; otherwise KYC-view users land on the Overview (the first
+  // section), and specialist-only users on their first allowed section. The register's own filter/selection state is restored unchanged.
+  let section = options.initialSection || (options.initial ? "register" : "overview");
   if (!allowed().some(([key]) => key === section)) section = allowed()[0]?.[0] || "register";
-  let masters = null, commercial = null, lookupsVersion = 0;
+  let masters = null, commercial = null, overview = null, lookupsVersion = 0;
   host.innerHTML = `
     <nav class="kyc-rail kyc-sections" role="tablist" aria-label="Debtor KYC sections" data-sections></nav>
     <header class="kyc-top">
@@ -71,6 +76,7 @@ export function mountDebtorKycWorkbench(host, options) {
         ${onHome ? `<button type="button" class="sasv-home-btn" data-act="home" aria-label="Home" title="Home">${glyph("home")}<span class="kyc-lbl">HOME</span></button>` : ""}
       </div>
     </header>
+    <div class="kyc-section" data-section="overview" hidden></div>
     <div class="kyc-section" data-section="register">
       <div class="kyc-body">
         <aside class="kyc-list-pane" aria-label="Debtor register">
@@ -93,7 +99,8 @@ export function mountDebtorKycWorkbench(host, options) {
             <div class="kyc-pop-head kyc-tools-head"><strong>Actions</strong><button type="button" class="kyc-ctl kyc-ctl-sq kyc-ctl-close" data-act="tools-close" aria-label="Close actions" title="Close">${glyph("close", 14)}</button></div>
             ${rights.edit ? `<button type="button" class="kyc-ctl kyc-ctl-select" data-act="select-mode" aria-pressed="false" title="Select several debtors to classify together">${glyph("select")}<span class="kyc-ctl-text">Select</span></button>` : ""}
             ${rights.edit && rights.identity?.edit ? `<button type="button" class="kyc-ctl kyc-ctl-new" data-act="new-debtor" aria-label="New debtor" title="New debtor">${glyph("plus")}<span class="kyc-ctl-text">New debtor</span></button>` : ""}
-            ${rights.export ? `<div class="kyc-exphost"><button type="button" class="kyc-ctl kyc-ctl-export" data-act="export" title="Export the whole register as CSV">${glyph("download")}<span class="kyc-ctl-text">Export</span></button></div>` : ""}
+            ${rights.export ? `<div class="kyc-exphost"><button type="button" class="kyc-ctl kyc-ctl-export" data-act="export" title="Export the whole register as CSV">${glyph("download")}<span class="kyc-ctl-text">Export</span></button>
+</div>` : ""}
             </div></div>
           </div>
           <p class="kyc-attn-note" data-attn hidden></p>
@@ -252,10 +259,24 @@ export function mountDebtorKycWorkbench(host, options) {
     for (const [k] of SECTIONS) sectionHost(k).hidden = k !== key;
     renderNav();
     host.dataset.section = key;
+    if (key === "overview") {
+      if (!overview) overview = mountOverview(sectionHost("overview"), { read, onDrill: drillTo, onDenied: () => denied({ code: "42501" }) });
+      overview.show();
+    } else overview?.hide();
     if (key === "masters" && !masters && lookups) masters = mountMasters(sectionHost("masters"), { read, rights, getLookups, reloadLookups, onChange, toast, onDenied: denied.bind(null, { code: "42501" }), initialKind: options.initialMaster });
     if (key === "commercial" && !commercial && lookups) commercial = mountCommercial(sectionHost("commercial"), { read, rights, getLookups, toast, onChange, onDenied: denied.bind(null, { code: "42501" }), initialDebtor: options.initialDebtor });
     if (key === "identity" && !tally) tally = mountTallyReconcile(sectionHost("identity"), { read, rights, toast, onChange, onDenied: () => denied({ code: "42501" }), onOpen: (id) => { showSection("register"); guard(() => openDebtor(id, { fromList: true })); } });
     if ((key === "masters" || key === "commercial") && !lookups) sectionHost(key).innerHTML = lookupsError ? stateBox(`Classification lists could not be loaded. <button type="button" class="kyc-btn" data-act="refresh">Retry</button>`, "error") : stateBox("Loading classification lists…", "loading");
+  }
+  // Overview -> Debtors: a complete register state built from defaultState() (exact mapping in debtor-kyc-overview-model.js); only the chosen sort
+  // survives. A profile with unsaved edits, a bulk selection or a new-debtor form is never discarded: it stays open and the list simply filters.
+  function drillTo(next) {
+    const busy = detail.status === "bulk" || !!newDebtor || aliasIsDirty() || (detail.status === "ready" && isDirty());
+    if (!busy) { historyView?.dispose(); historyView = null; selectedId = null; if (detail.status !== "idle") { detail = { status: "idle" }; renderDetail(); } markSelected(); host.dataset.pane = "list"; }
+    els.search.value = "";
+    showSection("register");
+    changeState({ ...next, sort: state.sort }, { drawer: true });
+    if (busy) toast("Filter applied. Your unsaved work is still open.", "warn");
   }
   function renderActiveFilters() {
     const chips = [];
@@ -941,7 +962,7 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
     const before = JSON.stringify(rights);
     rights = { ...noRights(), ...next };
     if (JSON.stringify(rights) === before) return;
-    masters?.dispose(); masters = null; commercial?.dispose(); commercial = null; tally?.dispose(); tally = null;
+    masters?.dispose(); masters = null; commercial?.dispose(); commercial = null; tally?.dispose(); tally = null; overview?.dispose(); overview = null;
     if (!hasAnyRight(rights)) {
       rows = []; summary = null; detail = { status: "idle" }; selectedId = null; renderNav(); renderAll(); host.classList.add("is-denied");
       els.detail.innerHTML = '<div class="kyc-state is-error" role="alert">Your access to Debtor KYC was removed. Nothing further is loaded.</div>'; return;
@@ -1155,7 +1176,7 @@ It leaves the active register until a supervisor reactivates it. Reason: ${reaso
     hasUnsaved: () => isDirty(),
     getState: () => ({ state, rows, total, summary, selectedId, rights }),
     dispose() {
-      disposed = true; void disposed; seq++; detailSeq++; masters?.dispose(); commercial?.dispose(); tally?.dispose(); newDebtor?.dispose(); historyView?.dispose();
+      disposed = true; void disposed; seq++; detailSeq++; overview?.dispose(); masters?.dispose(); commercial?.dispose(); tally?.dispose(); newDebtor?.dispose(); historyView?.dispose();
       off.forEach((fn) => fn()); timers.forEach(clearTimeout); clearTimeout(searchTimer);
       host.replaceChildren(); host.classList.remove("kyc-wb", "drawer-open", "is-denied");
     },
