@@ -243,7 +243,7 @@ export function mountOverview(host, options) {
 
   // Detail panels: one at a time, so the first screen stays short. Every card remains in the page (hidden panels are only not displayed).
   function detail() {
-    const bar = `<div class="kov-tabs" role="tablist" aria-label="Overview detail">${TABS.map(([id, label]) => `<button type="button" role="tab" class="kov-tab" id="kov-tab-${id}" data-tab="${id}" aria-controls="kov-panel-${id}" aria-selected="${id === tab}" tabindex="${id === tab ? 0 : -1}">${label}</button>`).join("")}</div>`;
+    const bar = `<div class="kov-views"><div class="kov-tabs" role="tablist" aria-label="Overview detail">${TABS.map(([id, label]) => `<button type="button" role="tab" class="kov-tab" id="kov-tab-${id}" data-tab="${id}" aria-controls="kov-panel-${id}" aria-selected="${id === tab}" tabindex="${id === tab ? 0 : -1}">${label}</button>`).join("")}</div><label class="kov-view-pick"><span class="kov-vh">Overview view</span><select data-tab-select aria-label="Overview view">${TABS.map(([id, label]) => `<option value="${id}"${id === tab ? " selected" : ""}>${label}</option>`).join("")}</select></label></div>`;
     const panel = (id, inner, extra = "") => `<div class="kov-grid kov-panel" role="tabpanel" id="kov-panel-${id}" aria-labelledby="kov-tab-${id}" data-panel="${id}"${tab === id ? "" : " hidden"}>${extra}${inner}</div>`;
     const view = (id, inner) => `<div class="kov-span-12" data-net="${id}"${net === id ? "" : " hidden"}>${inner}</div>`;
     const switcher = `<div class="kov-span-12 kov-netbar"><div class="kov-seg-tabs" role="radiogroup" aria-label="Network view">${[["types", "Debtor type"], ["godown", "Godown"], ["territory", "Territory"]].map(([id, label]) => `<button type="button" role="radio" aria-checked="${id === net}" class="kov-seg-tab ${id === net ? "is-on" : ""}" data-net-view="${id}">${label}</button>`).join("")}</div></div>`;
@@ -298,6 +298,7 @@ export function mountOverview(host, options) {
     if (lvl) { level = lvl.dataset.level; territoryAll = false; territoryFilter = ""; render(); host.querySelector(`[data-level="${level}"]`)?.focus(); return; }
     if (t.closest("[data-expand]")) { territoryAll = !territoryAll; render(); return; }
   });
+  on(host, "change", (event) => { const sel = event.target.closest?.("[data-tab-select]"); if (sel) { tab = sel.value; render(); host.querySelector("[data-tab-select]")?.focus(); } });
   on(host, "input", (event) => { if (event.target.matches?.("[data-find]")) { territoryFilter = event.target.value; territoryAll = true; render(); } });
   on(host, "toggle", (event) => { const key = event.target?.dataset?.unused; if (key) unusedOpen[key] = event.target.open; }, true);
   on(host, "keydown", (event) => {

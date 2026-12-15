@@ -274,7 +274,7 @@ const reveal = async (page, id) => {
   const [tab, view] = CARD_TAB[id] || [];
   if (!tab) return;
   if (!(await page.locator(`[data-card="${id}"]`).first().isVisible())) {
-    await page.locator(`[data-tab="${tab}"]`).click();
+    if (await page.locator(`[data-tab="${tab}"]`).isVisible()) await page.locator(`[data-tab="${tab}"]`).click(); else await page.locator("[data-tab-select]").selectOption(tab);
     if (view) await page.locator(`[data-net-view="${view}"]`).click();
   }
   await page.locator(`[data-card="${id}"]`).first().waitFor({ state: "visible" });
@@ -833,6 +833,15 @@ test("readability: a short first screen with a worklist, four detail tabs with k
     await forceRefresh(page); await page.waitForSelector(".kov-warn");
     assert.equal(await page.locator(".kov-warn").first().isVisible(), true, "the warning is visible on the Status tab");
     assert.match(await text(page, ".kov-warn"), /do not add up/i);
+    // narrow screens: the view navigation becomes a dropdown with the same four views, and the verified progress stays in the header
+    await page.setViewportSize({ width: 390, height: 800 });
+    assert.equal(await page.locator(".kov-tabs").isVisible(), false); assert.equal(await page.locator("[data-tab-select]").isVisible(), true);
+    assert.deepEqual(await page.locator("[data-tab-select] option").allInnerTexts(), ["Status", "Network", "Classification", "Exceptions"]);
+    await page.locator("[data-tab-select]").selectOption("classification");
+    assert.equal(await page.locator("[data-panel=classification]").isVisible(), true); assert.equal(await page.locator("[data-panel=status]").isVisible(), false);
+    assert.equal(await page.locator(".kyc-top-progress").isVisible(), true, "the verified progress is not hidden on a narrow screen");
+    assert.match(await text(page, ".kyc-top-progress"), /verified/);
+    assert.equal(await page.locator("[data-act=keys]").isVisible(), false, "the keyboard shortcuts button stays hidden on phones");
     assert.deepEqual(errors, []);
   });
 });
