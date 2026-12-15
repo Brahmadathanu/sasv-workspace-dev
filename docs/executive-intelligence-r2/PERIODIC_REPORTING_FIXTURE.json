@@ -1,0 +1,819 @@
+{
+    "to": "2026-11-30",
+    "from": "2026-11-01",
+    "kind": "monthly",
+    "fy_from": "2026-04-01",
+    "audience": "ISSUER_ONLY",
+    "mtd_from": "2026-11-01",
+    "sections": {
+        "kyc": {
+            "to": null,
+            "data": {
+                "source": "ei_debtor_kyc_overview"
+            },
+            "from": null,
+            "limit": null,
+            "scope": "CURRENT_POSITION",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_debtor_kyc_overview",
+            "status": "PROVISIONAL",
+            "section": "kyc",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "sales": {
+            "to": "2026-11-30",
+            "data": {
+                "current": {
+                    "to": "2026-11-30",
+                    "from": "2026-11-01",
+                    "status": "PROVISIONAL",
+                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "observed_mapped_amount": 100
+                },
+                "previous": {
+                    "to": "2026-10-31",
+                    "from": "2026-10-01",
+                    "status": "PROVISIONAL",
+                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "observed_mapped_amount": 100
+                },
+                "prior_year": {
+                    "to": "2025-11-30",
+                    "from": "2025-11-01",
+                    "status": "PROVISIONAL",
+                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "observed_mapped_amount": 100
+                }
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": "MAPPED_ONLY_NO_CERTIFIED_GROWTH",
+            "source": "ei_sales_period_groups",
+            "status": "PROVISIONAL",
+            "section": "sales",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "alerts": {
+            "to": null,
+            "data": {
+                "source": "ei_management_alerts"
+            },
+            "from": null,
+            "limit": null,
+            "scope": "CURRENT_POSITION",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_management_alerts",
+            "status": "PROVISIONAL",
+            "section": "alerts",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "finance": {
+            "to": null,
+            "data": {
+                "source": "get_mis_finance_ageing_summary"
+            },
+            "from": null,
+            "limit": null,
+            "scope": "LATEST_POSITION",
+            "offset": 0,
+            "reason": null,
+            "source": "get_mis_finance_ageing_summary",
+            "status": "PROVISIONAL",
+            "section": "finance",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "payments": {
+            "to": "2026-11-30",
+            "data": null,
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": "NO_AUTHORIZED_PAYMENT_FLOW",
+            "source": null,
+            "status": "UNAVAILABLE",
+            "section": "payments",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "pipeline": {
+            "to": null,
+            "data": {
+                "mode": "pipeline",
+                "rows": [
+                    {
+                        "sku_id": 33,
+                        "product_id": 22,
+                        "batch_number": "A",
+                        "past_due_days": null
+                    }
+                ],
+                "has_more": false,
+                "total_rows": 1,
+                "period_from": null,
+                "export_scope": "ALL_FILTERED"
+            },
+            "from": null,
+            "limit": null,
+            "scope": "CURRENT_POSITION",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_production_performance",
+            "status": "PROVISIONAL",
+            "section": "pipeline",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "materials": {
+            "to": null,
+            "data": {
+                "source": "get_mis_inventory_scope_analytics"
+            },
+            "from": null,
+            "limit": null,
+            "scope": "LATEST_POSITION",
+            "offset": 0,
+            "reason": null,
+            "source": "get_mis_inventory_scope_analytics",
+            "status": "PROVISIONAL",
+            "section": "materials",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "sales_mtd": {
+            "to": "2026-11-30",
+            "data": {
+                "current": {
+                    "to": "2026-11-30",
+                    "from": "2026-11-01",
+                    "status": "PROVISIONAL",
+                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "observed_mapped_amount": 100
+                },
+                "previous": {
+                    "to": "2026-10-31",
+                    "from": "2026-10-01",
+                    "status": "PROVISIONAL",
+                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "observed_mapped_amount": 100
+                },
+                "prior_year": {
+                    "to": "2025-11-30",
+                    "from": "2025-11-01",
+                    "status": "PROVISIONAL",
+                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "observed_mapped_amount": 100
+                }
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": "MAPPED_ONLY_NO_CERTIFIED_GROWTH",
+            "source": "ei_sales_period_groups",
+            "status": "PROVISIONAL",
+            "section": "sales_mtd",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "sales_fytd": {
+            "to": "2026-11-30",
+            "data": {
+                "current": {
+                    "to": "2026-11-30",
+                    "from": "2026-04-01",
+                    "status": "PROVISIONAL",
+                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "observed_mapped_amount": 100
+                },
+                "prior_year": {
+                    "to": "2025-11-30",
+                    "from": "2025-04-01",
+                    "status": "PROVISIONAL",
+                    "source_watermark": "2026-12-15T22:37:15.7266+05:30",
+                    "observed_mapped_amount": 100
+                }
+            },
+            "from": "2026-04-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": "MAPPED_ONLY_NO_CERTIFIED_GROWTH",
+            "source": "ei_sales_period_groups",
+            "status": "PROVISIONAL",
+            "section": "sales_fytd",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "sales_skus": {
+            "to": "2026-11-30",
+            "data": {
+                "rows": [
+                ],
+                "group": "sku",
+                "total": 0,
+                "period": "custom",
+                "has_more": false,
+                "export_scope": "ALL_FILTERED"
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_sales_territory",
+            "status": "PROVISIONAL",
+            "section": "sales_skus",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "collections": {
+            "to": "2026-11-30",
+            "data": null,
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": "NO_AUTHORIZED_RECEIPT_FLOW",
+            "source": null,
+            "status": "UNAVAILABLE",
+            "section": "collections",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "procurement": {
+            "to": "2026-11-30",
+            "data": {
+                "rows": [
+                    {
+                        "name": "Seed",
+                        "source_kind": "RM",
+                        "last_voucher": "2026-11-03",
+                        "observed_inr": 100,
+                        "inv_stock_item_id": 1
+                    }
+                ],
+                "has_more": false,
+                "total_rows": 1,
+                "last_voucher": "2026-11-03",
+                "observed_inr": 100
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": "OBSERVED_VOUCHERS_ONLY",
+            "source": "v_purchases_by_item",
+            "status": "PARTIAL",
+            "section": "procurement",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "manufacturing": {
+            "to": "2026-11-30",
+            "data": {
+                "mode": "manufacturing",
+                "rows": [
+                    {
+                        "sku_id": 33,
+                        "product_id": 22,
+                        "batch_number": "A"
+                    }
+                ],
+                "has_more": false,
+                "total_rows": 1,
+                "period_from": "2026-11-01",
+                "export_scope": "ALL_FILTERED"
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_production_performance",
+            "status": "PROVISIONAL",
+            "section": "manufacturing",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "profitability": {
+            "to": "2026-11-30",
+            "data": null,
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": "NO_MATCHED_REALIZED_MARGIN",
+            "source": null,
+            "status": "UNAVAILABLE",
+            "section": "profitability",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "sales_refresh": {
+            "to": null,
+            "data": {
+                "source": "ei_sales_refresh_status"
+            },
+            "from": null,
+            "limit": null,
+            "scope": "LATEST_POSITION",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_sales_refresh_status",
+            "status": "PROVISIONAL",
+            "section": "sales_refresh",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "finished_goods": {
+            "to": null,
+            "data": {
+                "source": "get_mis_finished_goods_scope_analytics"
+            },
+            "from": null,
+            "limit": null,
+            "scope": "LATEST_POSITION",
+            "offset": 0,
+            "reason": null,
+            "source": "get_mis_finished_goods_scope_analytics",
+            "status": "PROVISIONAL",
+            "section": "finished_goods",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "sales_coverage": {
+            "to": "2026-11-30",
+            "data": {
+                "source": "ei_sales_coverage"
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "ANCHOR_MONTH",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_sales_coverage",
+            "status": "PROVISIONAL",
+            "section": "sales_coverage",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "sales_products": {
+            "to": "2026-11-30",
+            "data": {
+                "rows": [
+                ],
+                "group": "product",
+                "total": 0,
+                "period": "custom",
+                "has_more": false,
+                "export_scope": "ALL_FILTERED"
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_sales_territory",
+            "status": "PROVISIONAL",
+            "section": "sales_products",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "filling_packing": {
+            "to": "2026-11-30",
+            "data": {
+                "mode": "filling-packing",
+                "rows": [
+                    {
+                        "sku_id": 33,
+                        "product_id": 22,
+                        "batch_number": "A"
+                    }
+                ],
+                "has_more": false,
+                "total_rows": 1,
+                "period_from": "2026-11-01",
+                "export_scope": "ALL_FILTERED"
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_production_performance",
+            "status": "PROVISIONAL",
+            "section": "filling_packing",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "plan_attainment": {
+            "to": "2026-11-30",
+            "data": {
+                "rows": [
+                    {
+                        "bmr_id": 8,
+                        "batch_id": 1,
+                        "header_id": 1,
+                        "mapped_bn": "A",
+                        "batch_size": 25,
+                        "mapped_uom": "L",
+                        "product_id": 22,
+                        "commenced_on": "2026-11-02",
+                        "product_name": "Oil",
+                        "bmr_linked_at": "2026-11-01T05:30:00+05:30",
+                        "first_receipt": "2026-11-03",
+                        "ambiguous_link": false,
+                        "plan_observed_at": "2026-12-15T22:37:15.299356+05:30",
+                        "chronology_status": "VALID"
+                    },
+                    {
+                        "bmr_id": null,
+                        "batch_id": 2,
+                        "header_id": 1,
+                        "mapped_bn": null,
+                        "batch_size": 30,
+                        "mapped_uom": null,
+                        "product_id": 23,
+                        "commenced_on": null,
+                        "product_name": "Powder",
+                        "bmr_linked_at": null,
+                        "first_receipt": null,
+                        "ambiguous_link": false,
+                        "plan_observed_at": "2026-12-15T22:37:15.299356+05:30",
+                        "chronology_status": "UNMAPPED"
+                    }
+                ],
+                "month": "2026-11-01",
+                "linked": 1,
+                "through": "2026-11-30",
+                "has_more": false,
+                "total_rows": 2,
+                "with_receipt": 1,
+                "applied_batches": 2,
+                "observed_receipt_pct": 50.0000000000000000
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "CURRENT_APPLIED_COHORT_MTD",
+            "offset": 0,
+            "reason": "OBSERVED_RECEIPT_NOT_COMPLETION",
+            "source": "v_batch_plan_batches_status+ei_production_receipts",
+            "status": "PARTIAL",
+            "section": "plan_attainment",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "production_fytd": {
+            "to": "2026-11-30",
+            "data": {
+                "mode": "summary",
+                "rows": [
+                    {
+                        "sku_id": 33,
+                        "product_id": 22,
+                        "batch_number": "A"
+                    }
+                ],
+                "has_more": false,
+                "total_rows": 1,
+                "period_from": "2026-04-01",
+                "export_scope": "ALL_FILTERED"
+            },
+            "from": "2026-04-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_production_performance",
+            "status": "PROVISIONAL",
+            "section": "production_fytd",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "sales_territory": {
+            "to": "2026-11-30",
+            "data": {
+                "rows": [
+                ],
+                "group": "region",
+                "total": 0,
+                "period": "custom",
+                "has_more": false,
+                "export_scope": "ALL_FILTERED"
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_sales_territory",
+            "status": "PROVISIONAL",
+            "section": "sales_territory",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "production_value": {
+            "to": "2026-11-30",
+            "data": {
+                "source": "get_mis_production_value_summary"
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": null,
+            "source": "get_mis_production_value_summary",
+            "status": "PROVISIONAL",
+            "section": "production_value",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "sales_comparison": {
+            "to": "2026-11-30",
+            "data": {
+                "source": "ei_sales_comparison"
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "ANCHOR_MTD",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_sales_comparison",
+            "status": "PROVISIONAL",
+            "section": "sales_comparison",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "material_shortages": {
+            "to": null,
+            "data": {
+                "rows": [
+                    {
+                        "uom": "Nos",
+                        "kind": "PM",
+                        "ready": 14,
+                        "material": "Cap",
+                        "required": 12,
+                        "shortage": 0,
+                        "available": 2,
+                        "receiving": null,
+                        "assessment": "RESERVATION_OR_EVIDENCE_REVIEW",
+                        "product_id": 22,
+                        "top_sku_id": 33,
+                        "material_id": 11,
+                        "batch_number": "A",
+                        "product_name": "Oil",
+                        "refreshed_at": "2026-12-15T22:37:15.30666+05:30",
+                        "source_class": "BLOCKING_SHORTAGE",
+                        "primary_state": "WIP",
+                        "snapshot_refreshed_at": "2026-12-15T22:37:15.306033+05:30"
+                    },
+                    {
+                        "uom": "Kg",
+                        "kind": "RM",
+                        "ready": 4,
+                        "material": "Seed",
+                        "required": 12,
+                        "shortage": 7,
+                        "available": 4,
+                        "receiving": 1,
+                        "assessment": "PHYSICAL_SHORTAGE",
+                        "product_id": 22,
+                        "top_sku_id": 33,
+                        "material_id": 31,
+                        "batch_number": "A",
+                        "product_name": "Oil",
+                        "refreshed_at": "2026-12-15T22:37:15.306374+05:30",
+                        "source_class": "BLOCKING_SHORTAGE",
+                        "primary_state": "WIP",
+                        "snapshot_refreshed_at": "2026-12-15T22:37:15.306033+05:30"
+                    },
+                    {
+                        "uom": "L",
+                        "kind": "RM",
+                        "ready": 4,
+                        "material": "Oil",
+                        "required": 1,
+                        "shortage": 0,
+                        "available": 4,
+                        "receiving": 0,
+                        "assessment": "ISSUE_PENDING_STOCK_AVAILABLE",
+                        "product_id": 22,
+                        "top_sku_id": 33,
+                        "material_id": 32,
+                        "batch_number": "A",
+                        "product_name": "Oil",
+                        "refreshed_at": "2026-12-15T22:37:15.306374+05:30",
+                        "source_class": "SUFFICIENT_STOCK_REQUIRED",
+                        "primary_state": "WIP",
+                        "snapshot_refreshed_at": "2026-12-15T22:37:15.306033+05:30"
+                    }
+                ],
+                "has_more": false,
+                "total_rows": 3,
+                "newest_refresh": "2026-12-15T22:37:15.30666+05:30",
+                "oldest_refresh": "2026-12-15T22:37:15.306374+05:30"
+            },
+            "from": null,
+            "limit": null,
+            "scope": "CURRENT_POSITION",
+            "offset": 0,
+            "reason": "LINE_EVIDENCE_NOT_ADDITIVE",
+            "source": "priority_queue+rm_pm_status_snapshots",
+            "status": "PARTIAL",
+            "section": "material_shortages",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "production_summary": {
+            "to": "2026-11-30",
+            "data": {
+                "mode": "summary",
+                "rows": [
+                    {
+                        "sku_id": 33,
+                        "product_id": 22,
+                        "batch_number": "A"
+                    }
+                ],
+                "has_more": false,
+                "total_rows": 1,
+                "period_from": "2026-11-01",
+                "export_scope": "ALL_FILTERED"
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_production_performance",
+            "status": "PROVISIONAL",
+            "section": "production_summary",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "production_previous": {
+            "to": "2026-10-31",
+            "data": {
+                "mode": "summary",
+                "rows": [
+                    {
+                        "sku_id": 33,
+                        "product_id": 22,
+                        "batch_number": "A"
+                    }
+                ],
+                "has_more": false,
+                "total_rows": 1,
+                "period_from": "2026-10-01",
+                "export_scope": "ALL_FILTERED"
+            },
+            "from": "2026-10-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_production_performance",
+            "status": "PROVISIONAL",
+            "section": "production_previous",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "production_exceptions": {
+            "to": "2026-11-30",
+            "data": {
+                "mode": "exceptions",
+                "rows": [
+                    {
+                        "sku_id": 33,
+                        "product_id": 22,
+                        "batch_number": "A"
+                    }
+                ],
+                "has_more": false,
+                "total_rows": 1,
+                "period_from": "2026-11-01",
+                "export_scope": "ALL_FILTERED"
+            },
+            "from": "2026-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_production_performance",
+            "status": "PROVISIONAL",
+            "section": "production_exceptions",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "production_prior_fytd": {
+            "to": "2025-11-30",
+            "data": {
+                "mode": "summary",
+                "rows": [
+                    {
+                        "sku_id": 33,
+                        "product_id": 22,
+                        "batch_number": "A"
+                    }
+                ],
+                "has_more": false,
+                "total_rows": 1,
+                "period_from": "2025-04-01",
+                "export_scope": "ALL_FILTERED"
+            },
+            "from": "2025-04-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_production_performance",
+            "status": "PROVISIONAL",
+            "section": "production_prior_fytd",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        },
+        "production_prior_year": {
+            "to": "2025-11-30",
+            "data": {
+                "mode": "summary",
+                "rows": [
+                    {
+                        "sku_id": 33,
+                        "product_id": 22,
+                        "batch_number": "A"
+                    }
+                ],
+                "has_more": false,
+                "total_rows": 1,
+                "period_from": "2025-11-01",
+                "export_scope": "ALL_FILTERED"
+            },
+            "from": "2025-11-01",
+            "limit": null,
+            "scope": "PERIOD_FLOW",
+            "offset": 0,
+            "reason": null,
+            "source": "ei_production_performance",
+            "status": "PROVISIONAL",
+            "section": "production_prior_year",
+            "report_id": "sasv:monthly:2026-11-30",
+            "retrieved_at": "2026-12-15T22:37:15.7266+05:30",
+            "contract_version": 1
+        }
+    },
+    "timezone": "Asia/Kolkata",
+    "report_id": "sasv:monthly:2026-11-30",
+    "previous_to": "2026-10-31",
+    "prior_fy_to": "2025-11-30",
+    "snapshot_id": "348e94f8-6efe-4b30-9f2e-01b144bc3d4a",
+    "generated_at": "2026-12-15T22:37:15.7266+05:30",
+    "published_at": null,
+    "end_exclusive": "2026-12-01T00:00:00+05:30",
+    "previous_from": "2026-10-01",
+    "prior_fy_from": "2025-04-01",
+    "prior_year_to": "2025-11-30",
+    "prior_year_from": "2025-11-01",
+    "start_inclusive": "2026-11-01T00:00:00+05:30",
+    "contract_version": 1,
+    "generation_state": "FROZEN",
+    "publication_state": "DRAFT"
+}

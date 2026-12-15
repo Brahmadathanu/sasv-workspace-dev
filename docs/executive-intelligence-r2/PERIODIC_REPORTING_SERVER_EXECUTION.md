@@ -1,27 +1,54 @@
-# Periodic reporting — EI reuse contract and acceptance ledger
-15 December 2026. OPEN; candidate only, not a deployed API.
-Owner direction supersedes exploratory visual prototypes: deliver all server reports together, then one Claude client package. Production issues a factual report, not a coordination or task tracker. Do not reopen EI R8.
-## Source map
-| Section | Accepted source | Scope |
-|---|---|---|
-| Sales, MTD, FYTD | ei_sales_period_groups | bounded observed mapped sales; no certified comparison invented |
-| Territory | ei_sales_territory | bounded, paginated |
-| Sales readiness | ei_sales_coverage | anchor month only |
-| Production | ei_production_performance summary/manufacturing/filling-packing/exceptions | bounded operational period |
-| Pipeline | ei_production_performance pipeline | current, never historical |
-| Production value | get_mis_production_value_summary | month through cutoff, preserve approved cost qualification |
-| Finance | get_mis_finance_ageing_summary | latest position; not collections or payments |
-| Materials | get_mis_inventory_scope_analytics | latest source dates |
-| FG | get_mis_finished_goods_scope_analytics | latest evidence, sparse stock limitations |
-| Alerts | ei_management_alerts | current published assessments, preserve evidence and visibility |
-| KYC | ei_debtor_kyc_overview | current aggregate |
-## Genuine gaps only
-Collections/payments, procurement completeness, approved-plan cohort, physical shortages vs pending issue, realized profitability, WIP valuation. Reuse existing source handovers; no broad catalogue sweeps. Historical Finance, sales identity and FG limitations already recorded in EI acceptance remain qualified. Do not derive unavailable metrics from UI.
-## WIP
-Read-only workbook reconciliation: 139 items, stage totals 8227642.428020612 / 3731255.4338329914 / 672500.3442934863; total 12631398.206147099. Not a certified month-end snapshot. 19 pending-RM batches, two products with repeated batches; first-match rate risk had zero observed difference in inspected data. Preserve all 13 columns and original approved valuation rules. No bank-ready output until parity and Finance acceptance.
-## Candidate
-scripts/periodic-reporting/candidate_v1.sql exposes context and per-section read-only adapters. No production migration yet. Existing EI entry and lens checks remain mandatory; export/dispatch not implemented. Candidate is not an immutable snapshot: separate reads may observe changes, and report ID is logical period identity only. Publication remains DRAFT. Current position must show source evidence dates, never report cutoff as source date. Unavailable and withheld are distinct; no null-to-zero conversion.
-## Client brief (not release authorization)
-Claude owns typography, palette, illustrations, charts, hierarchy and composition. No prototype visual constraints. Modern corporate infographic publication for management, Finance, Marketing, Production and Materials readers; high relevant information density, readable mobile portrait PNG and A4 output, detailed product/batch/SKU stages and constraints, no log entry counts, no task assignments. Separate formal WIP bank statement. Consume server qualification, never recreate business logic. Full client package only after server acceptance.
-## Acceptance gates
-Isolated executable SQL tests; real authenticated EI role/permission tests; source-level reconciliation across daily/weekly/monthly/FYTD; actual WIP parity at approved cutoff; snapshot consistency, publication/export permission and readiness; migration/rollback and owner activation; then consolidated Claude package. No scheduling, dispatch, workbook edits, paid infrastructure or unrelated merge. Current status: candidate incomplete; no production changes.
+# Periodic reporting server verification · 15 December 2026
+
+[PR 621](https://github.com/Brahmadathanu/sasv-workspace-dev/pull/621) continues 35e787b6 against fetched main 00e36815. This receipt supersedes the initial candidate ledger. **Hold activation.** The additive migration has passed isolated tests. Production remains unchanged. [Claude implementation reference](PERIODIC_REPORTING_CLAUDE.md) and the adjacent fixture capture describe this revision.
+
+## Implementation and recovery
+
+- `supabase/migrations/20261215170000_ei_periodic_reporting_v1.sql` adds six authenticated RPCs, private scoped adapters, a close evidence table and issuer-owned snapshots. No historical replay, existing RPC replacements, paid resources, jobs or distribution.
+- Under `scripts/periodic-reporting/`, run fixture.sql, candidate_v1.sql (psql includes the migration), context_acceptance.sql and benchmark.sql with `psql -X -v ON_ERROR_STOP=1` against a new disposable cluster only. Use a cluster with no existing Supabase roles. Assertions use closed periods through 14 December 2026 and require a later IST clock. The fixture supplies EI signatures and synthetic source results. It cannot establish production performance or production RLS behavior.
+- After authorization apply only the additive migration with its owner able to call the EI private receipts reader. Validate PostgREST as real issuer, restricted reader, revoked issuer and reviewer before opening access. Test both transfer size and timeouts with production-scale snapshots. No changes to protected files.
+- Roll back with `scripts/periodic-reporting/rollback.sql`. This removes public entry points, reloads the API schema and preserves close evidence, private helpers and issued versions for audit. Re-enable only the public definitions and their grants after review. Never drop the private schema as routine rollback.
+
+## Executed checks
+
+PostgreSQL 16.14 and 17.10 each passed 38 assertions plus explicit exception tests. Coverage includes IST midnight, rolling over leap February, fiscal year and prior week, open/invalid periods, absent versus zero, cohort deduplication, SKU/batch identity, reservations, cost and WIP qualification, issue, freeze, paging and repeat publication. Anonymous execution, external reviewer, denied entry, missing lenses, missing export or Finance export, another issuer and changed rights were denied. Rollback left one issued version on each cluster and removed generation. Node/Chromium R8 access 20/20 and production alerts plus alerts redesign 80/80 passed with no skips. These are the targeted regressions.
+
+| Isolated run | Daily ms | Weekly ms | Monthly ms | Monthly retrieval ms |
+|---|---:|---:|---:|---:|
+| 16 | 6.972 | 7.034 | 7.276 | 0.876 |
+| 17 | 11.423 | 10.471 | 10.426 | 0.616 |
+
+Single observations, 19,195-byte synthetic monthly response. The server freezes only formal generations. Live previews are independent reads. No retention policy or audience wider than the issuer was assumed.
+
+## Live read-only reconciliation
+
+Supabase qhmoqtxpeasamtlxaoak, PostgreSQL 17.4. Source checks used read-only SQL including a transaction-local authenticated role with existing full-lens entitlements. No login tokens or account identifiers were exported. This tests installed source contracts, not the new API or a signed-in client. An unassigned authenticated subject had entry false. Anonymous execution privileges were false on EI sales groups and production. The full-lens sample had export, no entry edit and no KYC. Four active-record candidates had EI edit and export in the permission lookup. This does not authorize distribution.
+
+| Inclusive IST dates | Mapped observations | Observed billed INR | Ambiguous |
+|---|---:|---:|---:|
+| 2026-12-14 – 2026-12-14 | 472 | 697234.34 | 0 |
+| 2026-12-07 – 2026-12-13 | 2199 | 3372072.23 | 0 |
+| 2026-11-01 – 2026-11-30 | 8754 | 14084965.10 | 0 |
+| 2026-04-01 – 2026-11-30 | 71906 | 134026364.33 | 0 |
+| 2025-04-01 – 2025-11-30 | 73399 | 135688815.25 | 0 |
+
+Each amount matched the projection and identity joins in the deployed group reader. Daily region and weekly product scopes agreed. November region/product/SKU complete exports returned 2/461/584 rows and each scope agreed to the paise. Mapped October 16,157,016.49, November 2025 16,557,000.40 and preceding week 3,043,830.83 are comparison observations only. November import completeness and refresh remained NOT_CERTIFIED. Do not infer growth or missing days as zero.
+
+November production summary and independent receipts agreed at 9,123.41 Kg, 6,395.2 L and 75,000 Nos. Operations agreed at 115,578 filled packs and 110,170 FG transfer packs. Complete reads returned 104 manufacturing and 376 SKU records. Exceptions had 70 rows. Applied cohort query returned 81 batches, 80 linked, 14 with qualifying positive November receipts after or on mapping (17.284% observed). This is not proof of completion. Cost status was BULK_RECEIPT_COVERED_REFERENCE with PARTIAL_COVERAGE, plan value UNAVAILABLE_PENDING_FROZEN_PLAN and transfer NOT_CHECKED_BY_BOOK_TOTAL.
+
+Current pipeline returned 2,683 rows including 2,304 transferred-only, 197 not initiated, 116 WIP, 49 bulk, 8 bottled and 9 mixed. 91 WIP had past due dates. Mixed is left unclassified for delay. Current queue query for December excluded older months. RM had 2,810 pending with available stock, 461 recorded gaps without receiving coverage, 978 reservation/evidence reviews and 874 other reviews. The separate ready/receiving snapshot columns were null. PM had 117 physical gaps, 824 pending with available stock, 469 reservation/evidence reviews and 49 other reviews. Never sum line quantities across materials. November purchases had 345 distinct voucher facts with amounts totaling INR 6,485,880.88. The lifetime item summary filtered by last purchase would misstate period flow.
+
+Finance and FG positions dated 15 December, materials report date 15 December with individual source dates. Alerts returned PARTIAL_CATALOGUE with 14 unavailable. No accepted net collection/payment or realized margin contract identified. KYC stays aggregate and entitlement-gated. Historical finance and inventory snapshots cannot be reconstructed by changing the report anchor.
+
+Single live EXPLAIN ANALYZE observations in ms were 62.325 for November mapped sales, 2,059.341 for the current complete pipeline (5,099,060 bytes in a separate read) and 4,077.728 for a combined projection of three November territory exports, two FYTD production summaries, Finance, materials, FG and alerts. Full generation may exceed API timeouts. No live end-to-end claim.
+
+## Workbook controls and release decisions
+
+The unchanged [source workbook](https://docs.google.com/spreadsheets/d/1LNwoVEkfT1JCbiTS_G3bpw0ObbjCaplTr2_GhEqOjeo/edit) displayed DEC 2026 via TODAY()-6. It supplies no approved November close. For reproducibility export unformatted Sheets value arrays in original order including headings, with keys rm (RM RATES A:B), prices (PRODUCT PRICE AT DIFFERENT STAGES A:F), medicines (WIP MEDICINES A:V), stock (FG AND BOTTLED STOCK A:N), siddha (SIDDHA WIP A:F) and statement (MONTHLY CONSOLIDATED WIP REPORT A:M). Pipe this JSON into normalize_wip.py. Bind its inputs and expected JSON arrays to periodic_private.value_wip in isolation. Preserve numeric text. Do not commit source rows. At an approved cutoff only, a database custodian may load those arrays, period_end, exclusive IST cutoff, source_revision and the documented finance_approval into periodic_private.wip_close. No client write path exists.
+
+205 normalized rows from the relevant workbook ranges reproduced the three observed subtotals 8,227,642.428020614 / 3,731,255.433832993 / 672,500.344293486 and combined 12,631,398.206147093 within INR 0.0000001. Exactly 138 of 139 rows matched all 13 cells at this tolerance. Sudhipathram Kashayam Tablet has 10,000 Nos, missing lookup UOM and rate. Its final and total values remain null versus spreadsheet zeros. The authoritative combined total is therefore null. The 46 review items include unit and policy issues even when arithmetic agrees.
+
+- Of 19 pending rows, first-rate versus summed batch values differed by zero. A repeated Siddha Kayathirumeni Thailam batch 41 carries INR 30,243.244660653 twice. Verify identity before any deduplication. No FG/Siddha overlap among valued lines.
+- Vathakesari Thailam has signed value −95.0840372652. ABS increases it by 190.1680745303. Koottu Kuzhambu SP885 has no deduction match, leaving workbook value 9,010.26911003935. Workbook arithmetic remains diagnostic. No automatic policy override.
+- 51 included lines have UOM conflicts including missing report UOM. 24 excluded unrated Siddha rows sum to 510.665 Kg. Six unpriced RM lines in the larger requirements range did not match the 19 pending rows. Confirm conversions, missing rates and scope against an approved frozen extract.
+- Finance must establish the cutoff and resolve or document the exceptions above before certification. Current gates require clean evidence and parity. An exception policy that permits unresolved differences requires an explicit policy change. Owner authorization remains necessary for activation and any broader audience. No external delivery, scheduling or workbook change occurred.
