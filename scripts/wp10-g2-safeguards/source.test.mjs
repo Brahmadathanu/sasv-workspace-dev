@@ -11,6 +11,7 @@ import { BRANCH } from "./prepare-phase1-registration.mjs";
 import { rejectedProtectedPaths, REVIEWED_MIS_G7_FILES } from "../lib/pec-protected-path-guard.mjs";
 import { misG7ClientFileApproved, misG7PinnedFileApproved } from "./mis-g7-reporting-approved-delta.mjs";
 import { swRegistrationClientApproved } from "./sw-registration-approved-delta.mjs";
+import { fillPlannerClientApproved, FILL_PLANNER_CLIENT_BLOBS, FILL_PLANNER_CLIENT_BRANCH } from "./fill-planner-approved-delta.mjs";
 import { pmBomDeltaApproved, normaliseApprovedSwDelta, WP11_PM_BOM_PATH } from "./wp11-approved-delta.mjs";
 
 import { EI_R8_FINAL_CLIENT_BRANCH, EI_R8_FINAL_CLIENT_BLOBS } from "./ei-approved-delta.mjs";
@@ -23,6 +24,7 @@ const eiBranch = () => process.env.GITHUB_HEAD_REF || git("branch", "--show-curr
 const eiBlob = f => git("rev-parse", "HEAD:"+f).trim();
 const eiWorkingBlob = f => { const committed = git("show", "HEAD:"+f).replace(/\r\n/g,"\n"); return read(f) === committed ? eiBlob(f) : "DIRTY_CONTENT"; };
 const swRegApproved = f => { try { return swRegistrationClientApproved(f, eiBranch(), eiBlob(f), eiWorkingBlob(f)); } catch { return false; } };
+const fpApproved = f => { try { return fillPlannerClientApproved(f, eiBranch(), eiBlob(f), eiWorkingBlob(f)); } catch { return false; } };
 const eiApproved = f => { try { return eiClientApproved(f, eiBranch(), eiBlob(f), eiWorkingBlob(f)); } catch { return false; } };
 const retirementDeletionApproved = f => { try { return eiRetirementDeletionApproved(f, eiBranch(), git("rev-parse", "origin/main:"+f).trim(), !!git("ls-tree", "HEAD", "--", f).trim(), fs.existsSync(path.join(root,f))); } catch { return false; } };
 const core = read("public/shared/js/wp10-safeguards.js");
@@ -67,7 +69,7 @@ test("S4 no new permission target, registry entry, launcher entry or route in th
   const pmBomDiff = git("diff", "-U0", "origin/main", "--", WP11_PM_BOM_PATH);
   assert.ok(pmBomDeltaApproved(pmBomDiff), `${WP11_PM_BOM_PATH} differs from main by more than the reviewed WP11 addition`);
   const misBranch = process.env.GITHUB_HEAD_REF || git("branch", "--show-current").trim();   // MIS G7 reporting-only reviewed delta: exact paths, this branch only
-  for (const f of [...changed, ...untracked]) assert.ok(allowed.has(f) || (changed.includes(f) && !untracked.includes(f) && (eiApproved(f) || retirementDeletionApproved(f))) || misG7ClientFileApproved(f, misBranch) || (changed.includes(f) && !untracked.includes(f) && swRegApproved(f)) || (f === WP11_PM_BOM_PATH && changed.includes(f)), `unexpected changed client file: ${f}`);
+  for (const f of [...changed, ...untracked]) assert.ok(allowed.has(f) || (changed.includes(f) && !untracked.includes(f) && (eiApproved(f) || retirementDeletionApproved(f))) || misG7ClientFileApproved(f, misBranch) || (changed.includes(f) && !untracked.includes(f) && swRegApproved(f)) || (changed.includes(f) && !untracked.includes(f) && fpApproved(f)) || (f === WP11_PM_BOM_PATH && changed.includes(f)), `unexpected changed client file: ${f}`);
 });
 
 test("S5 existing protected files remain byte-identical; SW differs only by approved classification network-first rule", () => {
@@ -294,4 +296,15 @@ test("PEC protected paths admit only the exact KYC overview server payload", asy
   assert.deepEqual(rejectedProtectedPaths(paths, false, { ...ctx, readText: f => read(f) + "\\n-- drift" }), paths);
   assert.deepEqual(rejectedProtectedPaths(paths), paths);
   assert.deepEqual(rejectedProtectedPaths(["public/sw.js"], false, ctx), ["public/sw.js"]);
+});
+
+test("Fill Planner client pins permit exactly the four reviewed blobs on their own branch and reject drift, other branches and other paths", () => {
+  const [file, blob] = Object.entries(FILL_PLANNER_CLIENT_BLOBS)[0];
+  assert.equal(Object.keys(FILL_PLANNER_CLIENT_BLOBS).length, 4);
+  assert.equal(fillPlannerClientApproved(file, FILL_PLANNER_CLIENT_BRANCH, blob, blob), true);
+  assert.equal(fillPlannerClientApproved(file, FILL_PLANNER_CLIENT_BRANCH, "0".repeat(40), blob), false);
+  assert.equal(fillPlannerClientApproved(file, FILL_PLANNER_CLIENT_BRANCH, blob, "DIRTY_CONTENT"), false);
+  assert.equal(fillPlannerClientApproved(file, "claude/other-branch", blob, blob), false);
+  assert.equal(fillPlannerClientApproved("public/shared/js/module-registry.js", FILL_PLANNER_CLIENT_BRANCH, blob, blob), false);
+  assert.equal(fillPlannerClientApproved("public/sw.js", FILL_PLANNER_CLIENT_BRANCH, blob, blob), false);
 });
