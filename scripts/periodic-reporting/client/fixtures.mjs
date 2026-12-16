@@ -1,0 +1,237 @@
+// Synthetic, production-SHAPED fixtures for the Periodic Management Reporting client. NOT real data.
+// Row counts mirror the live reconciliation in PERIODIC_REPORTING_SERVER_EXECUTION.md (2,683 pipeline rows, 6,582 material lines,
+// 584 SKUs, 104 manufacturing batches, 376 filling records, 70 exceptions, 81 plan batches) so paging and layout are exercised at scale.
+// Names are generic product-family names; no customer, user or credential data appears here.
+
+function prng(seed) { let s = seed >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
+const R = prng(20261215);
+const pick = (a) => a[Math.floor(R() * a.length)];
+const between = (a, b) => a + R() * (b - a);
+const r2 = (x) => Math.round(x * 100) / 100;
+
+const FORMS = ["Arishtam", "Asavam", "Kashayam", "Thailam", "Ghritam", "Churnam", "Gulika", "Lehyam", "Bhasmam", "Tablet", "Kuzhambu", "Rasayanam"];
+const STEMS = ["Abhaya", "Ashoka", "Dasamoola", "Chyavana", "Triphala", "Kottamchukkadi", "Sudarsana", "Amrita", "Brahmi", "Ashwagandha", "Guduchi", "Haridra", "Jeeraka", "Karpooradi", "Lakshadi", "Mahanarayana", "Nimba", "Pathyadi", "Rasna", "Sarasvata", "Vilwadi", "Yashti", "Kumari", "Draksha", "Pippali", "Vasa", "Dhanwantara", "Balaguluchyadi", "Nalpamaradi", "Aragwadha"];
+export const PRODUCTS = (() => { const out = []; let id = 100; for (const s of STEMS) for (const f of FORMS) { if (out.length >= 148) break; if (R() < 0.43) out.push({ id: id++, name: `${s} ${f}`, form: f }); } return out; })();
+const UOM_OF = (f) => (["Thailam", "Arishtam", "Asavam", "Kashayam", "Kuzhambu"].includes(f) ? "L" : f === "Tablet" ? "Nos" : "Kg");
+const REGIONS = ["Kerala — South", "Kerala — Central", "Kerala — North", "Tamil Nadu", "Karnataka", "Andhra & Telangana", "Rest of India", "Institutional & export"];
+const MATERIALS_RM = ["Dasamoolam crude", "Sugar", "Jaggery", "Dhataki flowers", "Triphala dry", "Sesame oil", "Coconut oil", "Cow ghee", "Haritaki", "Amalaki", "Honey", "Guduchi stem", "Pippali", "Lodhra bark", "Musta", "Ashoka bark"];
+const MATERIALS_PM = ["Bottle 200 ml", "Bottle 450 ml", "Cap 28 mm", "Label front", "Label back", "Carton 200 ml", "Carton 450 ml", "Shrink sleeve", "Jar 100 g", "Pouch 500 g", "Corrugated box 12s", "Tablet strip foil"];
+
+const iso = (d) => d.toISOString().slice(0, 10);
+const IST = (isoDate, hhmm = "11:44:55") => `${isoDate}T${hhmm}.688731+05:30`;
+
+export function ctxFor(kind, end, gen = "2026-12-15T23:13:45.58466+05:30") {
+  const e = new Date(end + "T00:00:00Z");
+  const sub = (d, n) => iso(new Date(d.getTime() - n * 86400000));
+  let from = end, prevFrom, prevTo, pyFrom, pyTo, mtd = end.slice(0, 7) + "-01";
+  if (kind === "daily") { prevFrom = prevTo = sub(e, 1); pyFrom = pyTo = sub(e, 364); }
+  else if (kind === "weekly") { from = sub(e, 6); prevFrom = sub(e, 13); prevTo = sub(e, 7); pyFrom = sub(e, 370); pyTo = sub(e, 364); }
+  else { from = end.slice(0, 7) + "-01"; const pm = new Date(Date.UTC(+end.slice(0, 4), +end.slice(5, 7) - 2, 1)); prevFrom = iso(pm); prevTo = iso(new Date(Date.UTC(+end.slice(0, 4), +end.slice(5, 7) - 1, 0))); pyFrom = `${+end.slice(0, 4) - 1}${from.slice(4)}`; pyTo = `${+end.slice(0, 4) - 1}${end.slice(4)}`; }
+  const y = +end.slice(0, 4), m = +end.slice(5, 7); const fy = m >= 4 ? y : y - 1;
+  const next = iso(new Date(e.getTime() + 86400000));
+  return {
+    contract_version: 1, kind, report_id: `sasv:${kind}:${end}`, generated_at: gen, timezone: "Asia/Kolkata", from, to: end, start_inclusive: `${from}T00:00:00+05:30`, end_exclusive: `${next}T00:00:00+05:30`,
+    previous_from: prevFrom, previous_to: prevTo, mtd_from: mtd, fy_from: `${fy}-04-01`, prior_year_from: pyFrom, prior_year_to: pyTo, prior_fy_from: `${fy - 1}-04-01`, prior_fy_to: pyTo, publication_state: "DRAFT",
+  };
+}
+
+function money(base) { return r2(base * between(0.9, 1.1)); }
+function salesSec(c, scale, status = "PROVISIONAL", { fytd = false, mtd = false } = {}) {
+  const one = (from, to, amt, st = "PROVISIONAL") => ({ from, to, status: amt === null ? "UNAVAILABLE" : st, source_watermark: amt === null ? null : IST(c.to), observed_mapped_amount: amt });
+  const cur = money(scale);
+  const d = { current: one(fytd ? c.fy_from : mtd ? c.mtd_from : c.from, c.to, cur) };
+  if (!fytd) d.previous = one(c.previous_from, c.previous_to, c.kind === "daily" && R() < 0 ? null : money(scale * 1.12));
+  d.prior_year = one(fytd ? c.prior_fy_from : c.prior_year_from, fytd ? c.prior_fy_to : c.prior_year_to, money(scale * 0.95));
+  return d;
+}
+const envelope = (c, key, extra) => ({ contract_version: 1, report_id: c.report_id, section: key, retrieved_at: "2026-12-15T23:13:45.58466+05:30", limit: null, offset: 0, status: "PROVISIONAL", scope: "PERIOD_FLOW", from: c.from, to: c.to, source: null, reason: null, data: null, ...extra });
+
+function groupRows(c, names, level, total) {
+  const weights = names.map(() => R() ** 2.2 + 0.02);
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const rows = names.map((n, i) => {
+    const cur = r2((weights[i] / sum) * total);
+    const pre = r2(cur * between(0.7, 1.3)), ya = R() < 0.1 ? null : r2(cur * between(0.65, 1.35));
+    return {
+      key: String(i + 1), label: n, current: { sales_value: cur, absolute_sales_value: cur }, preceding: { sales_value: pre }, year_ago: ya === null ? null : { sales_value: ya },
+      contribution_pct: r2((cur / total) * 100), preceding_delta: r2(cur - pre), year_ago_delta: ya === null ? null : r2(cur - ya), preceding_growth_pct: pre ? r2(((cur - pre) / pre) * 100) : null,
+      year_ago_growth_pct: ya ? r2(((cur - ya) / ya) * 100) : null, asp_actual_package: r2(between(60, 900)), asp_billed_package: r2(between(60, 900)),
+    };
+  }).sort((a, b) => b.current.sales_value - a.current.sales_value);
+  return { rows, group: level, total: rows.length, anchor: c.to, period: "custom", has_more: false, export_scope: "ALL_FILTERED", comparison_basis: "CUSTOM_PERIODS", contribution_basis: "ELIGIBLE_SCOPE", import_completeness: "NOT_CERTIFIED", classification_basis: "CURRENT_VALID_ACTIVE_KYC" };
+}
+
+function receiptsSummary(k, c, mode = "summary") {
+  return {
+    mode, rows: [], plans: [{ id: 41, plan_month: c.to.slice(0, 7) + "-01", window_from: c.to.slice(0, 7) + "-01", window_to: c.to, current_status: "APPLIED", status_as_of: c.to, status_observed_at: IST(c.to, "22:58:39") }],
+    coverage: "OBSERVED_RECORDS", currency: "INR", has_more: false, as_of_date: c.to, total_rows: 0, period_from: c.from, export_scope: "ALL_FILTERED", cost_reference: { run_id: 88, period_start: c.from, valuation_date: c.to, approved_at: IST(c.to, "09:00:00") },
+    receipt_quantities: [{ uom: "Kg", recorded_qty: r2(9123.41 * k), receipt_count: Math.round(97 * k), identified_batch_count: Math.round(72 * k) }, { uom: "L", recorded_qty: r2(6395.2 * k), receipt_count: Math.max(1, Math.round(5 * k)), identified_batch_count: Math.max(1, Math.round(4 * k)) }, { uom: "Nos", recorded_qty: Math.round(75000 * k), receipt_count: Math.max(1, Math.round(2 * k)), identified_batch_count: Math.max(1, Math.round(2 * k)) }],
+    sku_operations: [{ measure: "FILLING", recorded_packs: Math.round(115578 * k), sku_line_count: Math.round(191 * k) + 1 }, { measure: "FG_TRANSFER", recorded_packs: Math.round(110170 * k), sku_line_count: Math.round(185 * k) + 1 }],
+    identified_batch_count: Math.round(78 * k), observed_receipt_groups: Math.round(104 * k), observed_sku_rows: Math.round(376 * k), plan_achievement_pct: null,
+    receipt_reference_basis: "BULK_RECEIPT_COVERED_REFERENCE", receipt_reference_value: r2(6234112.5 * k), receipt_reference_status: "PARTIAL_COVERAGE", receipt_reference_valued_count: Math.round(88 * k), receipt_reference_observed_count: Math.round(104 * k),
+    tally_transfer: { scope_reason: "ALL_PRODUCT_BOOK_SNAPSHOT_NOT_ATTRIBUTABLE", snapshot: null, book_amount: null, line_count: Math.round(185 * k), amount_line_count: 0, reconciliation_status: "NOT_CHECKED_BY_BOOK_TOTAL" },
+  };
+}
+const kFor = (kind) => ({ daily: 0.045, weekly: 0.24, monthly: 1 }[kind]);
+
+function manufacturingRows(c) {
+  const rows = []; let n = 0;
+  for (const p of PRODUCTS.slice(0, 104)) {
+    const uom = UOM_OF(p.form), size = uom === "Nos" ? 25000 : pick([200, 250, 400, 500, 800, 1000]);
+    const std = r2(size * between(0.92, 0.99)), cum = r2(std * between(0.82, 1.08)), bn = `${pick(["A", "B", "C"])}${100 + (n % 80)}`;
+    const receipts = R() < 0.25 ? 2 : 1;
+    for (let i = 0; i < receipts; i++) {
+      rows.push({ row_key: `receipt:${n}:${i}`, product_id: p.id, product_name: p.name, batch_number: bn, bmr_id: 5000 + n, bmr_uom: uom, uom, receipt_date: `${c.to.slice(0, 7)}-${String(1 + ((n + i * 5) % 28)).padStart(2, "0")}`, evidence_date: c.to, recorded_qty: r2(cum / receipts), net_qty: r2(cum / receipts), evidence_state: "RECORDED", corrected_batch_size: size, current_corrected_batch_size: size, standard_finished_qty: std, planned_batch_size: size, planned_standard_finished_qty: std, cumulative_recorded_qty: cum, actual_manufacturing_yield_pct: r2((cum / std) * 100), process_loss_pct: r2(between(1, 6)), plan_status: "APPLIED", lifecycle_status: "ACTIVE", completion_status: "NOT_CERTIFIED", receipt_reference_value: R() < 0.85 ? r2(cum * between(80, 320)) : null, category_name: "Classical", sub_category_name: p.form, group_name: p.form, source_id: 9000 + n });
+    }
+    n++;
+  }
+  return rows;
+}
+function skuRows(c, count, measureMix, ex = false) {
+  const rows = [];
+  for (let i = 0; i < count; i++) {
+    const p = PRODUCTS[i % PRODUCTS.length], measure = measureMix === "mix" ? (i % 2 ? "FILLING" : "FG_TRANSFER") : "FILLING";
+    const pack = pick([100, 200, 450, 500, 1000]);
+    rows.push({ row_key: `${ex && i % 3 === 0 ? "receipt" : "sku"}:${i}`, event_id: 7000 + i, work_log_id: 12000 + i, event_type: measure, measure, product_id: p.id, product_name: p.name, sku_id: 3000 + i, sku_name: `${p.name} ${pack} ${UOM_OF(p.form) === "L" ? "ml" : "g"}`, sku_pack_size: pack, sku_pack_uom: UOM_OF(p.form) === "L" ? "mL" : "g", batch_number: `${pick(["A", "B", "C"])}${100 + (i % 80)}`, packs: Math.round(between(40, 2800)), operational_date: `${c.to.slice(0, 7)}-${String(1 + (i % 28)).padStart(2, "0")}`, evidence_state: ex ? pick(["RECORDED", "REVERSED", "UNVERIFIED"]) : "RECORDED", manufacturing_coverage: R() < 0.12 ? "BULK_RECEIPT_UNVERIFIED" : "BULK_RECEIPT_OBSERVED", recorded_qty: ex ? r2(between(10, 400)) : undefined, uom: UOM_OF(p.form) });
+  }
+  return rows;
+}
+function pipelineRows(c) {
+  const mix = [["TRANSFERRED_ONLY", 2304], ["NOT_INITIATED", 197], ["WIP", 116], ["FG_BULK", 49], ["BOTTLED", 8], ["MIXED", 9]];
+  const rows = []; let n = 0;
+  for (const [state, count] of mix) for (let i = 0; i < count; i++, n++) {
+    const p = PRODUCTS[n % PRODUCTS.length], uom = UOM_OF(p.form);
+    const row = { row_key: `pipe:${n}`, product_id: p.id, product_name: p.name, batch_number: `${pick(["A", "B", "C", "D"])}${100 + (n % 150)}`, bmr_id: 5000 + (n % 4000), primary_state: state, state_sources: [state], base_uom_code: uom, bmr_uom: uom, corrected_batch_size: pick([200, 400, 500, 800]), sku_pack_uom: null };
+    if (state === "WIP") { const due = iso(new Date(Date.UTC(2026, 10, 20) + Math.floor(R() * 40) * 86400000)); row.wip_started_on = iso(new Date(Date.UTC(2026, 10, 1) + Math.floor(R() * 30) * 86400000)); row.wip_due_date = due; row.past_due_days = Math.max(0, Math.round((Date.UTC(2026, 11, 15) - Date.parse(due)) / 86400000)); row.material_issue_reference = { RM: { value: r2(between(5e3, 9e4)), status: "COMPLETE", observed_count: 6, qualified_count: 6 }, PM: { value: null, status: "UNAVAILABLE" } }; }
+    if (state === "FG_BULK" || state === "MIXED") { row.fg_bulk_on_hand_base_qty = r2(between(20, 900)); row.remaining_bulk_reference_value = R() < 0.8 ? r2(between(1e4, 2e5)) : null; row.last_fg_bulk_updated = "2026-12-10"; }
+    if (state === "BOTTLED" || state === "MIXED") { row.bottled_on_hand_units = Math.round(between(100, 4000)); row.bottled_on_hand_base_qty = r2(between(30, 600)); }
+    if (state === "TRANSFERRED_ONLY") row.last_transfer_date = "2026-11-" + String(1 + (n % 28)).padStart(2, "0");
+    rows.push(row);
+  }
+  return rows;
+}
+function planRows(c) {
+  const rows = []; let withReceipt = 0, linked = 0;
+  for (let i = 0; i < 81; i++) {
+    const p = PRODUCTS[(i * 3) % PRODUCTS.length];
+    const mapped = i < 80, rec = mapped && i < 14; if (mapped) linked++; if (rec) withReceipt++;
+    rows.push({ batch_id: 600 + i, header_id: 41, product_id: p.id, product_name: p.name, bmr_id: mapped ? 5000 + i : null, mapped_bn: mapped ? `A${100 + i}` : null, batch_size: pick([200, 400, 500]), mapped_uom: UOM_OF(p.form), bmr_linked_at: mapped ? "2026-11-02T10:00:00+05:30" : null, chronology_status: mapped ? (i === 9 ? "LINKED_AFTER_COMMENCEMENT" : "VALID") : "UNMAPPED", commenced_on: mapped ? "2026-11-03" : null, plan_observed_at: IST(c.to, "22:58:39"), first_receipt: rec ? "2026-11-" + String(5 + (i % 20)).padStart(2, "0") : null, ambiguous_link: i === 31 });
+  }
+  return { month: c.to.slice(0, 7) + "-01", through: c.to, applied_batches: 81, linked, with_receipt: withReceipt, observed_receipt_pct: r2((100 * withReceipt) / 81), rows };
+}
+function shortageRows() {
+  const spec = [["ISSUE_PENDING_STOCK_AVAILABLE", 3634], ["RESERVATION_OR_EVIDENCE_REVIEW", 1447], ["REVIEW", 923], ["STOCK_GAP_RECEIVING_UNKNOWN", 461], ["PHYSICAL_SHORTAGE", 117]];
+  const rows = []; let n = 0;
+  for (const [a, count] of spec) for (let i = 0; i < count; i++, n++) {
+    const kind = a === "PHYSICAL_SHORTAGE" ? (i < 40 ? "RM" : "PM") : a === "STOCK_GAP_RECEIVING_UNKNOWN" ? "RM" : (R() < 0.45 ? "PM" : "RM");
+    const p = PRODUCTS[n % PRODUCTS.length], mats = kind === "RM" ? MATERIALS_RM : MATERIALS_PM, mat = mats[n % mats.length], req = r2(between(5, 600));
+    const ready = a === "PHYSICAL_SHORTAGE" || a === "STOCK_GAP_RECEIVING_UNKNOWN" ? r2(req * between(0.1, 0.8)) : r2(req * between(1, 1.6));
+    rows.push({ kind, product_id: p.id, product_name: p.name, batch_number: `${pick(["A", "B", "C"])}${100 + (n % 150)}`, top_sku_id: 3000 + (n % 500), primary_state: pick(["WIP", "NOT_INITIATED"]), material_id: 10 + (n % mats.length), material: mat, uom: kind === "RM" ? pick(["Kg", "L"]) : "Nos", required: req, ready, receiving: kind === "RM" && a !== "STOCK_GAP_RECEIVING_UNKNOWN" ? r2(between(0, 40)) : null, available: ready, shortage: a === "PHYSICAL_SHORTAGE" ? r2(req - ready) : 0, source_class: a === "PHYSICAL_SHORTAGE" ? "BLOCKING_SHORTAGE" : "SUFFICIENT_MANDATORY", refreshed_at: IST("2026-12-15", "10:00:00"), snapshot_refreshed_at: IST("2026-12-15", "09:58:00"), assessment: a });
+  }
+  return { rows, oldest_refresh: IST("2026-12-15", "09:58:00"), newest_refresh: IST("2026-12-15", "10:00:00") };
+}
+function financeData() {
+  const g = (key, label, tot, scale) => { const b = [0.34, 0.27, 0.19, 0.12, 0.08].map((x) => r2(x * tot)); return { group: key, label, bucket_amounts: b.slice(0, 4), bucket_bill_counts: [120, 96, 61, 40], total_amount: r2(b.slice(0, 4).reduce((a, x) => a + x, 0) + tot * 0.08), bill_count: 330, party_count: Math.round(scale), oldest_age_days: 412, weighted_avg_age_days: 58.4, undated_amount: r2(tot * 0.08), undated_bill_count: 13 }; };
+  return { as_of: "2026-12-15", basis: "bill_date", bounds: [30, 60, 90], groups: [g("payables", "Payables — Sundry Creditors", 21400000, 140), g("receivables", "Receivables — Sundry Debtors", 48600000, 310)] };
+}
+const materialsData = () => ({ as_of: "2026-12-15", report_date: "2026-12-15", scope: { rows: 5231, valued_rows: 4890, known_value: 183400000, zero_quantity: 410, negative_quantity: 3, missing_quantity: 0, no_usable_rate: 341 }, by_category: [{ code: "RM", label: "Raw materials", rows: 2410, known_value: 91200000, no_usable_rate: 120 }, { code: "PM", label: "Packing materials", rows: 1860, known_value: 38400000, no_usable_rate: 190 }, { code: "IND", label: "Indirect materials", rows: 961, known_value: 53800000, no_usable_rate: 31 }], source_dates: { RM: "2026-12-15", PM: "2026-12-14", IND: "2026-12-12" } });
+const fgData = () => ({ as_of: "2026-12-15", report_date: "2026-12-15", scope: { skus: 584, skus_with_stock: 402, stock_value: { overall: 76200000, ik: 41000000, kkd: 20200000, ok: 15000000 }, stock_units: { overall: 612000 } }, statuses: { zero_stock_sku_count: 182, below_1_month_cover_count: 74, above_6_month_cover_count: 51 }, whole_business_stock_evidence: null });
+function alertsData() {
+  const areas = ["SALES", "FINANCE", "FINISHED_GOODS", "MATERIALS", "PRODUCTION"];
+  const rows = Array.from({ length: 22 }, (_, i) => ({ key: `chk_${i}`, label: `Check ${i}`, title: ["WIP batches past due", "SKUs with zero finished-goods stock", "Debtor balances over 90 days", "Materials without a usable rate", "Territories below preceding period", "Filling records without bulk evidence"][i % 6] + (i >= 6 ? ` (${i})` : ""), kind: i % 5 === 0 ? "DATA_INTEGRITY" : "BUSINESS", area: areas[i % 5], rank: i + 1, state: i % 7 === 3 ? "UNAVAILABLE" : i % 3 === 0 ? "CLEAR" : "REVIEW", findings: i % 7 === 3 ? null : i % 3 === 0 ? 0 : Math.round(between(1, 120)), unit: { singular: "item", plural: "items" }, severity: "REVIEW_ONLY", condition: "ATTENTION", evidence_date: "2026-12-15", denominator: 500, assessment_refresh: { state: "PUBLISHED" } }));
+  return { rows, coverage: "PARTIAL_CATALOGUE", catalogue: "v1", served_at: IST("2026-12-15"), generated_at: IST("2026-12-15"), checks_assessed: 15, expected_checks: 29, unavailable_checks: 14 };
+}
+function procurementData(c) {
+  const rows = Array.from({ length: 345 }, (_, i) => ({ source_kind: i % 3 ? "RM" : "PM", inv_stock_item_id: 800 + i, name: (i % 3 ? MATERIALS_RM : MATERIALS_PM)[i % 12] + ` #${i}`, last_voucher: `${c.to.slice(0, 7)}-${String(1 + (i % 28)).padStart(2, "0")}`, observed_inr: r2(between(2000, 90000)) }));
+  return { rows, observed_inr: r2(rows.reduce((a, r) => a + r.observed_inr, 0)), last_voucher: `${c.to.slice(0, 7)}-28`, total_rows: rows.length, has_more: false };
+}
+const kycData = () => ({ source: "ei_debtor_kyc_overview", summary: { registered: 842, active: 701, active_verified: 598, pending: 64, draft: 22, inactive: 141, missing_profile: 18 }, groups: [] });
+const valueData = (c) => ({ status: "PARTIAL_COVERAGE", report_month: c.from, as_of_date: c.to, plan_status: "UNAVAILABLE_PENDING_FROZEN_PLAN", comparability: "NOT_COMPARABLE", cost_reference_basis: "BULK_RECEIPT_COVERED_REFERENCE", receipt_value_status: "PARTIAL_COVERAGE", receipt_event_count: 104, receipt_unvalued_count: 16, completed_reference_value: null, receipt_reference_covered_value: 6234112.5, planned_product_count: 81, planned_unvalued_count: 81, transfer_reconciliation_status: "NOT_CHECKED_BY_BOOK_TOTAL", plan_achievement_pct: null });
+function pageable(c, key, data, extra) { return envelope(c, key, { status: "PROVISIONAL", data, ...extra }); }
+
+// A full management document set: { sectionKey: envelope }.
+export function buildSections(kind, end, { withheld = [], withoutCosting = false } = {}) {
+  const c = ctxFor(kind, end), k = kFor(kind), scale = { daily: 697234.34, weekly: 3372072.23, monthly: 14084965.1 }[kind];
+  const S = {};
+  const put = (key, extra) => { S[key] = extra; return S[key]; };
+  put("sales", pageable(c, "sales", salesSec(c, scale), { source: "ei_sales_period_groups", reason: "MAPPED_ONLY_NO_CERTIFIED_GROWTH", status: "PARTIAL" }));
+  put("sales_mtd", pageable(c, "sales_mtd", salesSec(c, kind === "daily" ? scale * 9 : scale, "PROVISIONAL", { mtd: true }), { source: "ei_sales_period_groups", reason: "MAPPED_ONLY_NO_CERTIFIED_GROWTH", status: "PARTIAL", from: c.mtd_from }));
+  put("sales_territory", pageable(c, "sales_territory", groupRows(c, REGIONS, "region", scale), { source: "ei_sales_territory" }));
+  put("sales_products", pageable(c, "sales_products", groupRows(c, PRODUCTS.slice(0, kind === "daily" ? 60 : 148).map((p) => p.name), "product", scale), { source: "ei_sales_territory" }));
+  put("sales_skus", pageable(c, "sales_skus", groupRows(c, Array.from({ length: kind === "daily" ? 140 : 584 }, (_, i) => `${PRODUCTS[i % PRODUCTS.length].name} ${pick([100, 200, 450, 500])} ${i < 300 ? "ml" : "g"}`), "sku", scale), { source: "ei_sales_territory" }));
+  put("sales_coverage", pageable(c, "sales_coverage", { anchor: c.to, latest_raw_date: c.to, latest_mapped_date: c.to, import_completeness: "NOT_CERTIFIED", days: [] }, { source: "ei_sales_coverage", scope: "ANCHOR_MONTH", from: c.mtd_from }));
+  put("sales_refresh", pageable(c, "sales_refresh", { coverage: "NOT_CERTIFIED", refresh_job: "daily_sales", refresh_job_status: "SUCCEEDED", monthly_latest_month: c.mtd_from, daily_last_date_in_month: c.to }, { source: "ei_sales_refresh_status", scope: "LATEST_POSITION", status: "PARTIAL", reason: "NOT_CERTIFIED", from: null, to: null }));
+  put("sales_comparison", pageable(c, "sales_comparison", { anchor: c.to, mom_pct: null, yoy_pct: null, comparison_basis: "ANCHOR_MTD", periods: [] }, { source: "ei_sales_comparison", scope: "ANCHOR_MTD", from: c.mtd_from }));
+  const prod = (key, kk, from, to) => put(key, pageable(c, key, receiptsSummary(kk, { ...c, from: from || c.from, to: to || c.to }), { source: "ei_production_performance" }));
+  prod("production_summary", k);
+  prod("production_previous", k * 1.08, c.previous_from, c.previous_to);
+  const man = manufacturingRows(c);
+  put("manufacturing", pageable(c, "manufacturing", { mode: "manufacturing", rows: man, total_rows: man.length, has_more: false, period_from: c.from, export_scope: "ALL_FILTERED" }, { source: "ei_production_performance" }));
+  const fill = skuRows(c, Math.round(376 * (kind === "daily" ? 0.12 : 1)), "mix");
+  put("filling_packing", pageable(c, "filling_packing", { mode: "filling-packing", rows: fill, total_rows: fill.length, has_more: false, period_from: c.from, export_scope: "ALL_FILTERED" }, { source: "ei_production_performance" }));
+  const pipe = pipelineRows(c);
+  put("pipeline", pageable(c, "pipeline", { mode: "pipeline", rows: pipe, total_rows: pipe.length, has_more: false, period_from: null, export_scope: "ALL_FILTERED" }, { source: "ei_production_performance", scope: "CURRENT_POSITION", from: null, to: null }));
+  const exc = skuRows(c, 70, "mix", true);
+  put("production_exceptions", pageable(c, "production_exceptions", { mode: "exceptions", rows: exc, total_rows: exc.length, has_more: false, period_from: c.from, export_scope: "ALL_FILTERED" }, { source: "ei_production_performance" }));
+  put("plan_attainment", pageable(c, "plan_attainment", planRows(c), { source: "v_batch_plan_batches_status+ei_production_receipts", scope: "CURRENT_APPLIED_COHORT_MTD", status: "PARTIAL", reason: "OBSERVED_RECEIPT_NOT_COMPLETION", from: c.mtd_from }));
+  const sh = shortageRows();
+  put("material_shortages", pageable(c, "material_shortages", { ...sh, total_rows: sh.rows.length, has_more: false }, { source: "priority_queue+rm_pm_status_snapshots", scope: "CURRENT_POSITION", status: "PARTIAL", reason: "LINE_EVIDENCE_NOT_ADDITIVE", from: null, to: null }));
+  put("finance", pageable(c, "finance", financeData(), { source: "get_mis_finance_ageing_summary", scope: "LATEST_POSITION", from: null, to: null }));
+  for (const p of ["collections", "payments"]) put(p, envelope(c, p, { status: "COMING_SOON", reason: "SOURCE_INTEGRATION_PENDING", data: null, source: null }));
+  put("materials", pageable(c, "materials", materialsData(), { source: "get_mis_inventory_scope_analytics", scope: "LATEST_POSITION", from: null, to: null }));
+  put("finished_goods", pageable(c, "finished_goods", fgData(), { source: "get_mis_finished_goods_scope_analytics", scope: "LATEST_POSITION", from: null, to: null }));
+  put("procurement", pageable(c, "procurement", procurementData(c), { source: "v_purchases_by_item", status: "PARTIAL", reason: "OBSERVED_VOUCHERS_ONLY" }));
+  put("alerts", pageable(c, "alerts", alertsData(), { source: "ei_management_alerts", scope: "CURRENT_POSITION", status: "PARTIAL", from: null, to: null }));
+  if (kind === "weekly") {
+    const days = Array.from({ length: 7 }, (_, i) => { const d = iso(new Date(Date.parse(c.from) + i * 86400000)); return { from: d, to: d, status: "PROVISIONAL", source_watermark: IST(c.to), observed_mapped_amount: i === 6 ? 0 : r2(scale / 7 * between(0.5, 1.5)) }; });
+    put("sales_daily", pageable(c, "sales_daily", { rows: days, total_rows: 7, has_more: false }, { source: "ei_sales_period_groups" }));
+    put("production_daily", pageable(c, "production_daily", { rows: days.map((d, i) => receiptsSummary(0.034 * between(0.5, 1.5), { ...c, from: d.from, to: d.to })), total_rows: 7, has_more: false }, { source: "ei_production_performance" }));
+  }
+  if (kind === "monthly") {
+    put("sales_fytd", pageable(c, "sales_fytd", salesSec(c, 134026364.33, "PROVISIONAL", { fytd: true }), { source: "ei_sales_period_groups", status: "PARTIAL", reason: "MAPPED_ONLY_NO_CERTIFIED_GROWTH", from: c.fy_from }));
+    prod("production_prior_year", k * 0.93, c.prior_year_from, c.prior_year_to); prod("production_fytd", k * 7.6, c.fy_from); prod("production_prior_fytd", k * 7.1, c.prior_fy_from, c.prior_fy_to);
+    put("kyc", pageable(c, "kyc", kycData(), { source: "ei_debtor_kyc_overview", scope: "CURRENT_POSITION", from: null, to: null }));
+    if (withoutCosting) put("production_value", envelope(c, "production_value", { status: "WITHHELD", data: null }));
+    else put("production_value", pageable(c, "production_value", valueData(c), { source: "get_mis_production_value_summary", status: "PARTIAL", reason: "PARTIAL_COVERAGE", from: c.mtd_from }));
+    put("profitability", withoutCosting ? envelope(c, "profitability", { status: "WITHHELD", data: null }) : envelope(c, "profitability", { status: "COMING_SOON", reason: "SOURCE_INTEGRATION_PENDING", data: null }));
+  }
+  for (const w of withheld) if (S[w]) S[w] = envelope(c, w, { status: "WITHHELD", data: null });
+  return { c, S };
+}
+
+// ---- WIP (exact decimal tokens kept as strings and emitted as bare JSON numbers) ----------------------------------------------------
+export const T = (s) => ({ __t: String(s) });
+export function wipData(certified) {
+  const rows = []; let sums = [0, 0, 0, 0];
+  const wipItems = PRODUCTS.slice(0, 139);
+  wipItems.forEach((p, i) => {
+    const uom = UOM_OF(p.form);
+    const a = i % 3 !== 2 ? [r2(between(10, 3000)), between(20, 400), 0] : [0, 0, 0];
+    a[2] = a[0] * a[1];
+    const b = i % 4 === 0 ? [r2(between(10, 900)), between(20, 400), 0] : [0, 0, 0]; b[2] = b[0] * b[1];
+    const c = i % 5 === 0 ? [r2(between(10, 700)), between(20, 400), 0] : [0, 0, 0]; c[2] = c[0] * c[1];
+    const tot = a[2] + b[2] + c[2];
+    sums[0] += a[2]; sums[1] += b[2]; sums[2] += c[2]; sums[3] += tot;
+    const cell = (x) => T(String(x));
+    rows.push([i + 1, p.name, uom, cell(a[0]), cell(a[1]), cell(a[2]), cell(b[0]), cell(b[1]), cell(b[2]), cell(c[0]), cell(c[1]), cell(c[2]), cell(tot)]);
+  });
+  rows[0][4] = T("45.186848771929824"); rows[0][5] = T("90373.69754385964"); rows[0][3] = T("2000");
+  return { rows, review_items: certified ? [] : ["Sudhipathram Kashayam Tablet"], matched: certified ? 139 : 138, items: 139, totals: certified ? sums.map((x) => T(String(x))) : [T(String(sums[0])), T(String(sums[1])), T(String(sums[2])), null], observed_subtotals: sums.map((x) => T(String(x))), first_rate_delta: T("0"), abs_effect: T("190.1680745303"), repeated_keys: T("0"), unit_conflicts: T("0"), missing_deductions: T("0"), missing_rates: T(certified ? "0" : "1"), excluded_siddha: T("24"), qualified: certified, cutoff: "2026-12-01T00:00:00+05:30", revision: "SYNTHETIC-TEST-R1" };
+}
+export function wipDoc(end, state) {
+  const c = ctxFor("wip", end);
+  const env = { contract_version: 1, report_id: c.report_id, section: "wip", retrieved_at: "2026-12-15T23:13:45.58466+05:30", limit: null, offset: 0, scope: "CLOSING_POSITION", from: end, to: end, source: "wip_close" };
+  if (state === "certified") return { c, S: { wip: { ...env, status: "CERTIFIED", reason: null, data: wipData(true) } } };
+  if (state === "partial") return { c, S: { wip: { ...env, status: "PARTIAL", reason: "PARITY_OR_APPROVAL_REQUIRED", data: wipData(false) } } };
+  return { c, S: { wip: { ...env, status: "UNAVAILABLE", reason: "NO_CUTOFF_EVIDENCE", source: "wip_close", data: null } } };
+}
+
+export function capsPreset(name = "issuer") {
+  const L = (v, e = false) => ({ view: v, edit: e });
+  const all = { overview: L(true), finance: L(true), sales: L(true), materials: L(true), finished_goods: L(true), production: L(true), alerts: L(true) };
+  const base = { entry: L(true, true), scope: "all", lenses: all, specialized: { kyc: L(false), commercial: L(false), lifecycle: L(false), master: L(false), identity: L(false), audit: L(false), export: L(true), amendment: L(false), kyc_export: L(false) }, allowed_source_sections: ["finance", "finished_goods", "materials", "production", "sales"], controls: { finance_export: true, debtor_lifecycle: false, debtor_balance: false }, alert_handling_supported: false };
+  if (name === "viewer") return { ...base, entry: L(true, false), specialized: { ...base.specialized, export: L(false) } };
+  if (name === "denied") return { ...base, entry: L(false) };
+  if (name === "kyc") return { ...base, specialized: { ...base.specialized, kyc: L(true), kyc_export: L(true) } };
+  return base;
+}

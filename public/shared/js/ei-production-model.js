@@ -1,7 +1,7 @@
 // Executive Intelligence R8: Production Performance and Management Alerts. Pure, DOM-free presentation model.
 // Canonical source: ei_production_performance (five modes) and ei_management_alerts(). Nothing here calls a server, derives a rupee
 // figure or invents a percentage. A missing observation is "unavailable", never zero. Contract: PRODUCTION_ALERTS_R8_SERVER_HANDOVER.md.
-import { buildContextCsv, hasValue } from "./executive-intelligence-model.js?ei-r8=23";
+import { buildContextCsv, hasValue } from "./executive-intelligence-model.js?ei-r8=24";
 
 export const PP_RPC = "ei_production_performance";
 export const PP_LOOKUP_RPC = "ei_production_product_lookup";

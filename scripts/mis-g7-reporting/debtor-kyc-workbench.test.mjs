@@ -143,7 +143,8 @@ test("model: neighbours skip unmapped rows; view persistence is sanitised", () =
 
 test("integration: one canonical implementation; no second module, RPC signature or EI data path", () => {
   const dashboard = read("public/shared/js/executive-mis-dashboard.js");
-  assert.match(dashboard, /mountDebtorKycWorkbench\(el\.querySelector\("\.kyc-host"\)/, "EI shortcut mounts the shared workbench");
+  assert.doesNotMatch(dashboard, /mountDebtorKycWorkbench/, "EI shortcut embeds no workbench copy");
+  assert.match(dashboard, /\.\/debtor-kyc\.html/, "EI shortcut navigates to the standalone module");
   assert.match(read("public/shared/js/debtor-kyc.js"), /mountDebtorKycWorkbench\(root/, "standalone page mounts the same workbench");
   const wb = read("public/shared/js/debtor-kyc-workbench.js");
   const rpcs = new Set([...wb.matchAll(/read\("([a-z_]+)"/g)].map((m) => m[1]));
@@ -645,32 +646,20 @@ test("layouts: full-width register with the profile as a full-page modal at ever
   });
 });
 
-test("Executive Intelligence shortcut opens the SAME workbench full viewport; EI-authorised KYC users keep access", { skip: !playwright }, async () => {
+test("Executive Intelligence shortcut navigates to the standalone Debtor KYC module; EI-authorised KYC users keep access", { skip: !playwright }, async () => {
   const browser = await playwright.chromium.launch();
   const { server, base } = await startServer({ port: 0, fixture: eiFixture });
   try {
     const { page, errors } = await open(browser, base, "ei-full", { page: "/shared/executive-mis-dashboard.html" });
     await page.waitForSelector("#openDebtorKyc:not([hidden])", { timeout: 10000 });
     await page.locator("#openDebtorKyc").click();
-    await page.waitForSelector("dialog.kyc-dialog .kyc-wb [data-section]:not([hidden])"); await page.locator('dialog.kyc-dialog [data-section-tab="register"]').click(); await page.waitForSelector("dialog.kyc-dialog .kyc-row");
-    const box = await page.locator("dialog.kyc-dialog").boundingBox();
-    assert.deepEqual([box.width, box.height], [1440, 900], "full viewport");
-    assert.equal(await page.locator("dialog.kyc-dialog .kyc-wb").count(), 1);
-    assert.equal(await page.locator('[data-act="tools"]').count(), 0, "there is no separate tools entry any more");
-    assert.deepEqual(await page.locator("[data-section-tab]").evaluateAll((e) => e.map((x) => x.dataset.sectionTab)), ["overview", "register"], "Overview before Debtors; no masters/commercial rights in this fixture");
-    await shot(page, "07-ei-shortcut-full-viewport");
-    await openDraft(page);
-    assert.equal(await page.locator('[data-act="activate-next"], [data-act="save-next"]').count() >= 1, true);
-    await page.fill('[name="locality"]', "x");
-    page.once("dialog", (d) => d.dismiss());
-    await page.locator(".kyc-dialog-close").click();
-    assert.equal(await page.locator("dialog.kyc-dialog").count(), 1, "closing with unsaved edits asks first");
-    page.once("dialog", (d) => d.accept());
-    await page.locator(".kyc-dialog-close").click();
-    await page.waitForFunction(() => !document.querySelector("dialog.kyc-dialog"));
+    await page.waitForURL((u) => u.pathname === "/shared/debtor-kyc.html" && u.hash === "", { timeout: 10000 });
+    assert.equal(await page.locator("dialog.kyc-dialog").count(), 0, "no embedded copy of the workbench");
+    assert.equal((await page.evaluate(() => window.__mis.legacyRegisterCalls ? window.__mis.legacyRegisterCalls.length : 0)), 0, "the Finance register is never called by the shortcut");
     assert.deepEqual(errors.filter((e) => !/Failed to load resource/.test(e)), []);
   } finally { await browser.close(); server.close(); }
 });
+
 
 // ---------------------------------------------------------------- unified workspace: sections, masters, terms, identity, audit, bulk ----------
 const callNames = async (page) => new Set((await rpcCalls(page)).map((c) => c.name));
@@ -1236,20 +1225,17 @@ test("CSV export: whole and filtered requests, verbatim UTF-8 text/csv, filename
   });
 });
 
-test("Executive Intelligence shortcut uses the same non-financial register: no Finance debtor RPC, no balance, export and creation follow KYC rights", { skip: !playwright }, async () => {
+test("Executive Intelligence shortcut reaches the standalone module without any Finance debtor RPC", { skip: !playwright }, async () => {
   const browser = await playwright.chromium.launch();
   const { server, base } = await startServer({ port: 0, fixture: eiFixture });
   try {
     const { page, errors } = await open(browser, base, "finance-kyc", { page: "/shared/executive-mis-dashboard.html" });
     await page.waitForSelector("#openDebtorKyc:not([hidden])", { timeout: 10000 });
     await page.locator("#openDebtorKyc").click();
-    await page.waitForSelector("dialog.kyc-dialog .kyc-wb [data-section]:not([hidden])"); await page.locator('dialog.kyc-dialog [data-section-tab="register"]').click(); await page.waitForSelector("dialog.kyc-dialog .kyc-row");
-    assert.equal(await page.evaluate(() => window.__mis.legacyRegisterCalls.length), 0, "the Finance register is never called by the KYC shortcut");
-    assert.ok((await page.evaluate(() => window.__mis.kycRegisterCalls.length)) > 0);
-    assert.equal(await page.locator('input[name="sort"][value^="balance"]').count(), 0);
-    assert.equal(await page.locator("dialog.kyc-dialog .kyc-bal").count(), 0);
-    assert.equal(await page.locator('[data-act="export"]').count(), 1, "the export right is honoured inside Executive Intelligence");
-    assert.equal(await page.locator('[data-act="new-debtor"]').count(), 1);
+    await page.waitForURL((u) => u.pathname === "/shared/debtor-kyc.html" && u.hash === "", { timeout: 10000 });
+    assert.equal(await page.locator("dialog.kyc-dialog").count(), 0, "no embedded copy of the workbench");
+    assert.equal((await page.evaluate(() => window.__mis.legacyRegisterCalls ? window.__mis.legacyRegisterCalls.length : 0)), 0, "the Finance register is never called by the shortcut");
     assert.deepEqual(errors.filter((e) => !/Failed to load resource/.test(e)), []);
   } finally { await browser.close(); server.close(); }
 });
+

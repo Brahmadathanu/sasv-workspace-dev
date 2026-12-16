@@ -1,0 +1,81 @@
+// Periodic Management Reporting — authenticated RPC layer.
+// Only deployed ei_periodic_* read RPCs (context, section, on-demand document) and ei_capabilities are called, always with the signed-in user's session.
+// No service credential exists here. Nothing is created, stored or published on the server.
+import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261217-pr4";
+
+export class ReportError extends Error {
+  constructor(info, cause) { super(info.message); this.name = "ReportError"; Object.assign(this, info); this.cause = cause; }
+}
+
+// transport({ name, args, token, signal, lossless }) -> { status, text }  (injectable for tests)
+export function browserTransport({ url, key }) {
+  return async ({ name, args, token, signal }) => {
+    const res = await fetch(`${url}/rest/v1/rpc/${name}`, {
+      method: "POST", signal,
+      headers: { apikey: key, Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json", "Content-Profile": "public", "Accept-Profile": "public" },
+      body: JSON.stringify(args || {}),
+    });
+    return { status: res.status, text: await res.text() };
+  };
+}
+
+export function createReportApi({ getToken, transport, now = () => Date.now() }) {
+  async function call(name, args, { timeoutMs = READ_TIMEOUT_MS, lossless = false, signal } = {}) {
+    const token = await getToken();
+    if (!token) throw new ReportError({ kind: "session", title: "Signed out", message: "Your session has ended. Sign in again.", clearState: true, retryRead: false });
+    const ctl = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs);
+    const onAbort = () => ctl.abort();
+    signal?.addEventListener?.("abort", onAbort);
+    const started = now();
+    try {
+      const { status, text } = await transport({ name, args, token, signal: ctl.signal, lossless });
+      const ms = now() - started;
+      let body = null;
+      try { body = text ? (lossless && status < 300 ? parseLossless(text) : JSON.parse(text)) : null; } catch { body = null; if (status < 300) throw Object.assign(new Error("The server returned an unreadable response."), { code: "BAD_JSON", status }); }
+      if (status >= 300) throw Object.assign(new Error(body?.message || `HTTP ${status}`), { code: body?.code || "", status, details: body?.details, hint: body?.hint });
+      return { data: body, ms, bytes: text.length };
+    } catch (e) {
+      if (e instanceof ReportError) throw e;
+      const info = classifyError(timedOut ? Object.assign(e, { timedOut: true }) : e);
+      throw new ReportError(info, e);
+    } finally { clearTimeout(timer); signal?.removeEventListener?.("abort", onAbort); }
+  }
+
+  const context = (kind, end, o) => call("ei_periodic_report_context_v1", { p_kind: kind, p_end: end }, o);
+  const section = (kind, end, key, limit = 50, offset = 0, o = {}) => call("ei_periodic_report_section_v1", { p_kind: kind, p_end: end, p_section: key, p_limit: limit, p_offset: offset }, { ...o, lossless: kind === "wip" });
+  // On-demand complete read of one section: pages of 200 rows until the server says there are no more. Nothing is stored on the server.
+  // A section is accepted only when the rows received equal the server's total; otherwise the read is rejected, never silently shortened.
+  async function sectionAll(kind, end, key, { signal, pageSize = 200 } = {}) {
+    const pages = []; let offset = 0;
+    for (;;) {
+      const { data } = await section(kind, end, key, pageSize, offset, { signal });
+      pages.push(data);
+      const rows = data?.data?.rows;
+      if (!Array.isArray(rows) || data.data.has_more !== true) break;
+      if (rows.length === 0) throw new ReportError({ kind: "incomplete", title: "Incomplete section", message: `Section ${key} returned an empty page while more rows were announced.`, retryRead: true });
+      offset += rows.length;
+    }
+    const head = pages[0];
+    if (!Array.isArray(head?.data?.rows)) return head;
+    const all = pages.flatMap((p) => p.data.rows), total = head.data.total_rows;
+    if (total !== null && total !== undefined && all.length !== Number(total)) throw new ReportError({ kind: "incomplete", title: "Incomplete section", message: `Section ${key}: received ${all.length} rows but the server reported ${total}. The section was rejected.`, retryRead: true });
+    return { ...head, offset: 0, data: { ...head.data, rows: all, has_more: false } };
+  }
+  // The complete on-demand document: one transient read, issuer/export rights enforced by the server, nothing stored. Reused for every format.
+  async function document(kind, end, { signal } = {}) {
+    const { data, ms, bytes } = await call("ei_periodic_report_document_v1", { p_kind: kind, p_end: end }, { timeoutMs: DOCUMENT_CLIENT_TIMEOUT_MS, lossless: kind === "wip", signal });
+    return { doc: data, ms, bytes };
+  }
+
+  return { call, context, section, sectionAll, document };
+}
+
+// Build the live transport/token pair from the shared Supabase client.
+export function liveApi(supabase) {
+  const url = supabase.supabaseUrl, key = supabase.supabaseKey;
+  const getToken = async () => { const { data } = await supabase.auth.getSession(); return data?.session?.access_token || null; };
+  return createReportApi({ getToken, transport: browserTransport({ url, key }) });
+}
+export { DecimalToken };

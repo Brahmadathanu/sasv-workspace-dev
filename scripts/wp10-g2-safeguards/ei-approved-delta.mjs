@@ -220,7 +220,7 @@ export const EI_KYC_OVERVIEW_CLIENT_BLOBS = Object.freeze({
 });
 export const eiKycOverviewPins = (branch) => (branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? Object.entries(EI_KYC_OVERVIEW_CLIENT_BLOBS) : []);
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
- const pins = branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? EI_KYC_OVERVIEW_CLIENT_BLOBS : branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
+ const pins = branch === EI_PERIODIC_CLIENT_BRANCH ? EI_PERIODIC_CLIENT_BLOBS : branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? EI_KYC_OVERVIEW_CLIENT_BLOBS : branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob === pins[path] && workingBlob === committedBlob;
 }
 export function eiRegistryApproved(path, branch, committedBlob, workingBlob, baseBlob) {
@@ -324,3 +324,34 @@ export function eiServerApproved(path,branch,committedBlob,workingBlob) {
    : [EI_BRANCH,"fix/executive-intelligence-r1-server",EI_R8_BRANCH].includes(branch) ? EI_SERVER_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob===pins[path] && workingBlob===committedBlob;
 }
+// Owner-directed final correction pass on PR #622 (Periodic Reporting, the eighth Executive Intelligence lens): the exact reviewed client blobs, active on that head branch only.
+// Every other branch gets an empty list, so the protected-scope guard stays fully in force elsewhere. Any later edit to a listed file changes its blob and fails the guard until re-reviewed.
+export const EI_PERIODIC_CLIENT_BRANCH = "claude/beautiful-maxwell-4rqcxb";
+export const EI_PERIODIC_CLIENT_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "7170d2f492b123c027c32522f90f51f4b24156ff",
+  "public/shared/js/debtor-kyc.js": "f14257765017ac7682f45b00c0c7887cc41f974f",
+  "public/shared/js/ei-production-model.js": "445571175a9fdb124322f288ef437d4123f6d747",
+  "public/shared/js/executive-intelligence-model.js": "546b33a33025f6c9175527316268010962d215ca",
+  "public/shared/js/executive-mis-dashboard.js": "1da9081bf73be6c0fbe1296e9b455d24ed1bc2e6",
+  "public/shared/js/periodic-reporting-annex.js": "0429fe9a1a0866d5fd9af6fb79fa3ffe98790f0f",
+  "public/shared/js/periodic-reporting-api.js": "fd1a8af684684ea8e810097ae3b0397bcd1cb203",
+  "public/shared/js/periodic-reporting-brief.js": "95cd2d118ca05b5c02272d426a251074dc923769",
+  "public/shared/js/periodic-reporting-charts.js": "8cba5e7bf3ae8376445d688e6fa46fcda5671225",
+  "public/shared/js/periodic-reporting-contract.js": "c87e8311e313840f3cb47a91484c51b2f4304b9c",
+  "public/shared/js/periodic-reporting-detail.js": "669824c43940e4a733ac689ab98ec15951dace44",
+  "public/shared/js/periodic-reporting-export.js": "c85fd9c36842f8cf5dbf374c668840c5a69c0ccb",
+  "public/shared/js/periodic-reporting-model.js": "4223549cbde531c4f83a7848277cfe26832f766c",
+  "public/shared/js/periodic-reporting-pdf.js": "b1de8c5dd8c8f0a7978dfd65a67dab37508e6e72",
+  "public/shared/js/periodic-reporting-report.js": "de2c66be131fb5d189a7fd09860e1a896f3fd7af",
+  "public/shared/js/periodic-reporting-story.js": "324a0e3a91f2158a0460fbd3bec2604747dea6e9",
+  "public/shared/js/periodic-reporting-view.js": "40644a8d6087c8f402da164863792e165967676d",
+  "public/shared/js/periodic-reporting-wip.js": "e174ab85d6c6463162a9f103614ca1ab833fdd71",
+  "public/shared/js/periodic-reporting.js": "394cc06a96a592115a26a30564bd63951410a8fe",
+  "public/shared/periodic-reporting/sasv-periodic-reporting.css": "8267218a6e093afc8453a22e18d3ed18ee44467d",
+  "scripts/periodic-reporting/client/client.test.mjs": "d646445fa55e4e584aee49588036dbeb39d042b9",
+  "scripts/periodic-reporting/client/fixtures.mjs": "3f9879d9c988d169780a56d204826d1aaac5d0f3",
+  "scripts/periodic-reporting/client/harness.mjs": "56ffa911dcc74a58e86988505cde94abea7bb696",
+  "scripts/periodic-reporting/client/integration.test.mjs": "03b7ae9f4f412097c75f55c3c38eea9f4aeae46b",
+  "scripts/periodic-reporting/client/mock-server.mjs": "042978f0dfaab4507443ad2c6af0dc7ca2b4fb20"
+});
+export const eiPeriodicPins = (branch) => (branch === EI_PERIODIC_CLIENT_BRANCH ? Object.entries(EI_PERIODIC_CLIENT_BLOBS) : []);

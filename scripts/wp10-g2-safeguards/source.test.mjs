@@ -15,7 +15,7 @@ import { fillPlannerClientApproved, FILL_PLANNER_CLIENT_BLOBS, FILL_PLANNER_CLIE
 import { pmBomDeltaApproved, normaliseApprovedSwDelta, WP11_PM_BOM_PATH } from "./wp11-approved-delta.mjs";
 
 import { EI_R8_FINAL_CLIENT_BRANCH, EI_R8_FINAL_CLIENT_BLOBS } from "./ei-approved-delta.mjs";
-import { eiRetirementDeletionApproved, EI_FINAL_RETIREMENT_BRANCH, EI_FINAL_RETIREMENT_DELETIONS, EI_FINAL_RETIREMENT_BLOBS, EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS, EI_KYC_OVERVIEW_CLIENT_BRANCH, EI_KYC_OVERVIEW_CLIENT_BLOBS, eiKycOverviewPins, EI_KYC_WORKBENCH_BRANCH } from "./ei-approved-delta.mjs";
+import { eiRetirementDeletionApproved, EI_FINAL_RETIREMENT_BRANCH, EI_FINAL_RETIREMENT_DELETIONS, EI_FINAL_RETIREMENT_BLOBS, EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS, EI_KYC_OVERVIEW_CLIENT_BRANCH, EI_KYC_OVERVIEW_CLIENT_BLOBS, eiKycOverviewPins, eiPeriodicPins, EI_PERIODIC_CLIENT_BRANCH, EI_PERIODIC_CLIENT_BLOBS, EI_KYC_WORKBENCH_BRANCH } from "./ei-approved-delta.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8").replace(/\r\n/g, "\n");
@@ -220,6 +220,9 @@ test("Debtor KYC Overview client pins: exact client paths and content, this head
     assert.equal(eiClientApproved(forbidden, EI_KYC_OVERVIEW_CLIENT_BRANCH, "x", "x"), false);
     assert.equal(eiServerApproved(forbidden, EI_KYC_OVERVIEW_CLIENT_BRANCH, "x", "x"), false, "the client branch authorises no server path");
   }
+  assert.deepEqual(eiPeriodicPins("main"), [], "the Periodic Reporting pins are empty on every other branch");
+  assert.equal(eiPeriodicPins(EI_PERIODIC_CLIENT_BRANCH).length, Object.keys(EI_PERIODIC_CLIENT_BLOBS).length);
+  assert.ok(Object.keys(EI_PERIODIC_CLIENT_BLOBS).every((p) => !/^(supabase|electron|\.github)\//.test(p) && p !== "public/sw.js"), "no server, Electron, workflow or service-worker path is ever pinned");
   assert.deepEqual(eiKycOverviewPins("main"), []);
   assert.equal(eiKycOverviewPins(EI_KYC_OVERVIEW_CLIENT_BRANCH).length, Object.keys(EI_KYC_OVERVIEW_CLIENT_BLOBS).length);
 });

@@ -184,7 +184,8 @@ test("source: the Overview reads one aggregate RPC, no register, no Finance, no 
   assert.doesNotMatch(view, /supabase|fetch\(/, "reads only through the workbench wrapper");
   const wb = read("public/shared/js/debtor-kyc-workbench.js");
   assert.match(wb, /mountOverview\(sectionHost\("overview"\)/);
-  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /mountDebtorKycWorkbench\(/);
+  assert.doesNotMatch(read("public/shared/js/executive-mis-dashboard.js"), /mountDebtorKycWorkbench/, "EI links to the standalone module; it embeds no copy");
+  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /debtor-kyc\.html/);
   assert.doesNotMatch(read("public/shared/js/executive-mis-dashboard.js"), /ei_debtor_kyc_overview|mountOverview/, "EI workbench entry reuses the shared implementation; no second copy");
   assert.doesNotMatch(read("public/shared/js/debtor-kyc.js"), /ei_debtor_kyc_overview/);
   // The workbench-wide RPC inventory only gains the overview through the isolated component, never inline.
@@ -202,7 +203,7 @@ test("source: one coherent cache version on every Debtor KYC URL; the previous k
   assert.match(read("public/shared/debtor-kyc.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc11/);
   assert.match(read("public/shared/executive-mis-dashboard.html"), /sasv-debtor-kyc-overview\.css\?v=20261215-kyc11/);
   assert.match(read("public/shared/executive-mis-dashboard.html"), /executive-mis-dashboard\.js\?[^"]*kyc=20261215e/);
-  assert.match(read("public/shared/js/executive-mis-dashboard.js"), /debtor-kyc-workbench\.js\?v=20261215-kyc11/);
+  assert.match(read("public/shared/js/debtor-kyc.js"), /debtor-kyc-workbench\.js\?v=20261215-kyc11/);
   // Every URL a module imports resolves to a file, and the entry module's own URL changed with its content.
   for (const f of files) for (const m of read(f).matchAll(/from "\.\/([a-z0-9-]+\.js)(?:\?[^"]*)?"/g)) assert.ok(fs.existsSync(path.join(root, "public/shared/js", m[1])), `${f} imports ${m[1]}`);
   const sw = execFileSync("git", ["diff", "--name-only", "origin/main", "--", "supabase", "electron", "package.json", "package-lock.json"], { cwd: root, encoding: "utf8" }).trim();
@@ -700,43 +701,23 @@ test("access: view-only and full-use see the Overview; specialist-only and no-ac
   });
 });
 
-test("EI workbench entry: the same shared implementation lands on the Overview; deep links keep their destination", { skip: !playwright }, async () => {
+test("EI workbench entry: the shortcut navigates to the standalone module; deep links keep their destination", { skip: !playwright }, async () => {
   await withBrowser(async (browser, base) => {
     const { page, errors } = await open(browser, base, "ei-tools", { page: "/shared/executive-mis-dashboard.html" });
     await page.waitForSelector("#openDebtorKyc:not([hidden])", { timeout: 10000 });
     await page.locator("#openDebtorKyc").click();
-    await page.waitForSelector("dialog.kyc-dialog .kov-card");
-    assert.equal(await page.locator("dialog.kyc-dialog .kyc-wb").getAttribute("data-section"), "overview");
-    assert.equal(await page.locator("dialog.kyc-dialog .kyc-wb").getAttribute("data-mode"), "embedded");
-    assert.equal(await page.locator("dialog.kyc-dialog .kov").count(), 1);
-    assert.equal((await calls(page, "ei_debtor_kyc_overview")).length, 1);
-    assert.equal((await calls(page)).filter((c) => /ei_debtor_register_page/.test(c.name)).length, 0, "the shortcut never calls the Finance register");
-    await shot(page, "ei-entry-overview-1440", "FIXTURE DATA — EI workbench entry");
-    // drill-down works inside the dialog
-    await page.locator('dialog.kyc-dialog .kov-link[data-drill=\'{"metric":"pending"}\']').first().click();
-    await page.waitForSelector("dialog.kyc-dialog .kyc-row");
-    const n = await metaTotal(page);
-    assert.ok(n > 0);
-    // dispose + re-entry: closing the dialog tears everything down; reopening loads a fresh Overview exactly once
-    await page.locator(".kyc-dialog-close").click();
-    await page.waitForFunction(() => !document.querySelector("dialog.kyc-dialog"));
-    await page.locator("#openDebtorKyc").click();
-    await page.waitForSelector("dialog.kyc-dialog .kov-card");
-    assert.equal((await calls(page, "ei_debtor_kyc_overview")).length, 2);
-    await page.locator(".kyc-dialog-close").click();
+    await page.waitForURL((u) => u.pathname === "/shared/debtor-kyc.html" && u.hash === "", { timeout: 10000 });
+    assert.equal(await page.locator("dialog.kyc-dialog").count(), 0);
     assert.deepEqual(errors.filter((e) => !/Failed to load resource/.test(e)), []);
   }, eiFixture);
   await withBrowser(async (browser, base) => {
-    // explicit deep links: the incomplete-KYC route opens the filtered register; the tools route opens masters; neither lands on the Overview
     let c = await open(browser, base, "ei-tools", { page: "/shared/executive-mis-dashboard.html", hash: "#finance/debtor-kyc?partition=unclassified" });
-    await c.page.waitForSelector("dialog.kyc-dialog .kyc-wb", { timeout: 10000 });
-    assert.equal(await c.page.locator("dialog.kyc-dialog .kyc-wb").getAttribute("data-section"), "register", "a deep-linked register filter keeps its destination");
-    await c.page.waitForSelector("dialog.kyc-dialog .kyc-row");
+    await c.page.waitForURL((u) => u.pathname === "/shared/debtor-kyc.html" && u.hash === "#unclassified", { timeout: 10000 });
     c = await open(browser, base, "ei-tools", { page: "/shared/executive-mis-dashboard.html", hash: "#finance/debtor-tools" });
-    await c.page.waitForSelector("dialog.kyc-dialog .kyc-wb", { timeout: 10000 });
-    assert.equal(await c.page.locator("dialog.kyc-dialog .kyc-wb").getAttribute("data-section"), "masters", "an explicit initial section is preserved");
+    await c.page.waitForURL((u) => u.pathname === "/shared/debtor-kyc.html" && u.hash === "#tools", { timeout: 10000 });
   }, eiFixture);
 });
+
 
 test("visual refinement: no Refresh button when ready, discreet timestamp, links without underline but with focus/hover states, About notes, informational figures stay plain", { skip: !playwright }, async () => {
   await withBrowser(async (browser, base) => {

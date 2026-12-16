@@ -48,3 +48,6 @@ Materials and Finished Goods production PWA accepted and locked after PR #580. R
 ## Standalone Debtor KYC Workbench — 12 December 2026
 
 See [workbench delivery](debtor-kyc/WORKBENCH_DELIVERY_20261212.md) and the [implementation brief](debtor-kyc/WORKBENCH_IMPLEMENTATION_20261212.md).
+
+## Periodic Management Reporting client (2026-12-15)
+See `PERIODIC_REPORTING_CLIENT_RECEIPT_20261215.md` (client delivery, acceptance steps), `PERIODIC_REPORTING_CLAUDE.md` / `PERIODIC_REPORTING_SERVER_EXECUTION.md` (server contract) — integrated into Executive Intelligence as a drawer + workspace overlay; no separate module registration.

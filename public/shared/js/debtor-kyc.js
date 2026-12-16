@@ -39,7 +39,10 @@ async function readAccess() {
     if (rightsSignature(next.rights) !== rightsSignature(current)) { current = next.rights; if (!hasAnyRight(current)) { workbench.setRights(current); return current; } }
     return next.rights;
   };
-  workbench = mountDebtorKycWorkbench(root, { read, rights: current, mode: "page", onHome: () => Platform.goHome(), onDenied: reread });
+  // Deep links from Executive Intelligence: #unclassified opens the unclassified partition, #tools the first management section the person may use.
+  const deep = window.location.hash;
+  const initialSection = deep === "#tools" ? (current.master?.view ? "masters" : current.commercial?.view ? "commercial" : "register") : undefined;
+  workbench = mountDebtorKycWorkbench(root, { read, rights: current, mode: "page", initialSection, initial: deep === "#unclassified" ? { partition: "unclassified" } : undefined, onHome: () => Platform.goHome(), onDenied: reread });
   root.setAttribute("aria-busy", "false");
   let last = Date.now();
   const refresh = async () => { if (Date.now() - last < 30000) return; last = Date.now(); const next = await reread(); if (next) workbench.setRights(next); };

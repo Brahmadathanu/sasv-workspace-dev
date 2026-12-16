@@ -28,7 +28,7 @@ const nullCanonical = () => Object.fromEntries(CANONICAL_INVENTORY_FIELDS.map((k
 // ------------------------------------------------------------------------------------------------ pure model
 test("lens set: Overview first and default; six functional lenses; hash input never invents a lens", () => {
   assert.equal(DEFAULT_LENS, "overview");
-  assert.deepEqual(LENSES.map((l) => l.label), ["Overview", "Finance", "Sales Performance", "Materials Inventory", "Finished Goods", "Production Performance", "Management Alerts"]);
+  assert.deepEqual(LENSES.map((l) => l.label), ["Overview", "Finance", "Sales Performance", "Materials Inventory", "Finished Goods", "Production Performance", "Management Alerts", "Periodic Reporting"]);
   assert.equal(lensFromHash("#sales"), "sales"); assert.equal(lensFromHash("finished-goods"), "finished-goods");
   for (const bad of ["", "#", "#nope", "#__proto__", "#<script>", null, undefined, "#SALES ", "#sales/../x"]) assert.ok(LENSES.some((l) => l.id === lensFromHash(bad)), String(bad));
   assert.equal(lensFromHash("#bogus"), "overview");
@@ -291,7 +291,8 @@ test("lens navigation: >=1100 primary rail with arrow-key focus; 700-1099 icon r
   await w.page.focus('[data-tab="overview"]'); await w.page.keyboard.press("ArrowDown");
   assert.equal(await w.page.evaluate(() => document.activeElement.dataset.tab), "finance");
   assert.equal(await w.page.getAttribute('[data-tab="overview"]', "aria-selected"), "true", "arrows move focus; Enter/Space selects");
-  await w.page.keyboard.press("End"); assert.equal(await w.page.evaluate(() => document.activeElement.dataset.tab), "alerts");
+  await w.page.keyboard.press("End"); assert.equal(await w.page.evaluate(() => document.activeElement.dataset.tab), "periodic");
+  await w.page.keyboard.press("ArrowUp"); assert.equal(await w.page.evaluate(() => document.activeElement.dataset.tab), "alerts");
   await w.page.keyboard.press("Enter"); await w.page.waitForSelector(".ei-alerts");
   assert.equal(await w.page.getAttribute("#tabPanel", "role"), "tabpanel"); assert.equal(await w.page.getAttribute("#tabPanel", "aria-labelledby"), "lensTab-alerts");
   await w.page.context().close();

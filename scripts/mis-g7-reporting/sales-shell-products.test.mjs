@@ -14,7 +14,7 @@ const SK = skip || !browser ? "browser unavailable" : false;
 test.after(async () => { await browser?.close(); srv?.server.close(); });
 const open = (o = {}) => openDashboard(browser, srv.base, { lens: "overview", noWait: true, ...o });
 const terr = async (page) => (await calls(page, "ei_sales_territory")).map((c) => c.args);
-const LENS_ORDER = ["Overview", "Finance", "Sales Performance", "Materials Inventory", "Finished Goods", "Production Performance", "Management Alerts"];
+const LENS_ORDER = ["Overview", "Finance", "Sales Performance", "Materials Inventory", "Finished Goods", "Production Performance", "Management Alerts", "Periodic Reporting"];
 const toProducts = async (page) => { await page.waitForSelector("#detailTabs .pill", { state: "attached" }); await page.evaluate(() => { location.hash = "#sales/products"; }); await page.waitForSelector("#prdReg tbody tr, #prdReg .ei-rc", { timeout: 8000 }); };
 const noHScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
@@ -39,7 +39,7 @@ test("shell desktop (1440): primary rail in LENSES order with icons, selected st
   const { page, context } = await open({ width: 1440 });
   await page.waitForSelector("#detailTabs .pill");
   assert.deepEqual(await page.$$eval("#detailTabs .pill", (e) => e.map((x) => x.querySelector(".ei-rail-lb").textContent)), LENS_ORDER);
-  assert.equal(await page.$$eval("#detailTabs .pill svg.sasv-icon", (e) => e.length), 7, "one registry icon per lens");
+  assert.equal(await page.$$eval("#detailTabs .pill svg.sasv-icon", (e) => e.length), 8, "one registry icon per lens");
   assert.equal(await page.getAttribute("#detailTabs .pill.active", "aria-current"), "page");
   assert.equal(await page.$eval("#lensRail", (e) => Math.round(e.getBoundingClientRect().width)), 104);
   assert.equal(await page.$eval("#lensSelWrap", (e) => getComputedStyle(e).display), "none", "no phone selector on desktop");
@@ -64,10 +64,11 @@ test("shell keyboard: vertical arrows, Home and End move focus between lenses; E
   await page.keyboard.press("ArrowDown");
   assert.equal(await page.evaluate(() => document.activeElement.dataset.tab), "finance");
   await page.keyboard.press("End");
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.tab), "alerts");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.tab), "periodic");
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowUp");
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.tab), "alerts", "wraps");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.tab), "periodic", "wraps");
+  await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => /^#production(\/|$)/.test(location.hash));
@@ -115,18 +116,18 @@ test("shell tablet drawer: toggle opens labelled drawer over a scrim; Escape, sc
 test("shell phone sheet: selector names the lens; listbox with arrows, Home/End, type-ahead, Enter, Escape and focus return", { skip: SK }, async () => {
   const { page, context } = await open({ width: 390 });
   await page.waitForSelector("#lensSelBtn svg");
-  assert.match(await page.getAttribute("#lensSelBtn", "aria-label"), /^Lens: Overview, 1 of 7\. Change lens$/);
+  assert.match(await page.getAttribute("#lensSelBtn", "aria-label"), /^Lens: Overview, 1 of 8. Change lens$/);
   assert.equal(await page.$eval("#lensRail", (e) => getComputedStyle(e).display), "none", "no permanent rail on phones");
   await page.click("#lensSelBtn");
   assert.equal(await page.isVisible("#lensSheet"), true);
   assert.equal(await page.getAttribute("#lensSelBtn", "aria-expanded"), "true");
   assert.deepEqual(await page.$$eval("#lensSheetList [role=option]", (e) => e.map((x) => x.textContent.trim())), LENS_ORDER);
-  assert.equal(await page.$$eval("#lensSheetList [role=option] svg", (e) => e.length), 7);
+  assert.equal(await page.$$eval("#lensSheetList [role=option] svg", (e) => e.length), 8);
   assert.equal(await page.evaluate(() => document.activeElement.dataset.lens), "overview");
   await page.keyboard.press("ArrowDown");
   assert.equal(await page.evaluate(() => document.activeElement.dataset.lens), "finance");
   await page.keyboard.press("End");
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.lens), "alerts");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.lens), "periodic");
   await page.keyboard.press("Home");
   await page.keyboard.press("p");
   assert.equal(await page.evaluate(() => document.activeElement.dataset.lens), "production", "type-ahead on the lens name");
@@ -137,7 +138,7 @@ test("shell phone sheet: selector names the lens; listbox with arrows, Home/End,
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await page.waitForSelector("#financePartyTableWrap .finance-table, #financePartyTableWrap .ei-rc");
-  assert.match(await page.getAttribute("#lensSelBtn", "aria-label"), /^Lens: Finance, 2 of 7/);
+  assert.match(await page.getAttribute("#lensSelBtn", "aria-label"), /^Lens: Finance, 2 of 8/);
   assert.equal(await page.isVisible("#lensSheet"), false);
   assert.ok(await noHScroll(page));
   await context.close();

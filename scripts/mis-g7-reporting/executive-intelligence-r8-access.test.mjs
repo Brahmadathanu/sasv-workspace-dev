@@ -154,13 +154,13 @@ const noOverflow = (page, label) => page.evaluate((l) => {
   return el.scrollWidth <= el.clientWidth + 1 ? "" : `${l}: page overflow ${el.scrollWidth} > ${el.clientWidth}`;
 }, label);
 // The header control opens the shared Debtor KYC workbench; masters, commercial terms, aliases and audit keep their own workspace inside it.
-const openTools = async (page) => { await page.locator("#openDebtorKyc").click(); await page.locator('dialog.kyc-dialog [data-act="tools"]').click(); };
+const openTools = async (page) => { await page.locator("#openDebtorKyc").click(); await page.waitForURL((u) => u.pathname === "/shared/debtor-kyc.html"); await page.locator('#kycRoot [data-act="tools"]').click(); };
 const EXEC_READS = /mv_mis_executive_summary|v_mis_|get_mis_|ei_sales_|ei_management_alerts/;
 
 test("roles: full access shows every lens and the KYC control", { skip }, async (t) => {
   const { page } = await session(t, { caps: "full", lens: "overview" });
   await page.waitForSelector(".ei-overview .kpi-card");
-  assert.deepEqual(await tabs(page), ["overview", "finance", "sales", "inventory", "finished-goods", "production", "alerts"]);
+  assert.deepEqual(await tabs(page), ["overview", "finance", "sales", "inventory", "finished-goods", "production", "alerts", "periodic"]);
   assert.equal(await page.locator("#openDebtorKyc").isVisible(), true);
   assert.equal(await page.locator("#financeExportBtn").count(), 0, "Finance export button belongs to Finance");
   assert.equal((await names(page)).includes("ei_capabilities"), true);
@@ -208,7 +208,7 @@ test("roles: Sales-only sees only Sales, requests no other contract and has no K
 test("roles: view-only reviewer — Overview shows only the permitted source section, never a zero for a denied one", { skip }, async (t) => {
   const { page } = await session(t, { caps: "view-only", lens: "overview" });
   await page.waitForSelector(".ei-overview");
-  assert.deepEqual(await tabs(page), ["overview", "production", "alerts"]);
+  assert.deepEqual(await tabs(page), ["overview", "production", "alerts", "periodic"]);
   await page.waitForSelector('.ei-group[data-domain="production"]');
   assert.deepEqual(await page.$$eval(".ei-groups .ei-group", (g) => g.map((x) => x.dataset.domain)), ["production", "alerts"], "finance, sales and stock sections are absent");
   assert.doesNotMatch(await page.textContent(".ei-overview"), /Payables|Receivables|Month-to-Date Sales|Materials Stock/, "denied sections are hidden, not shown as zero");
@@ -237,24 +237,8 @@ test("roles: KYC-only entry works without Finance or any analytical lens", { ski
   assert.equal(await page.locator("#openDebtorKyc").isVisible(), true);
   assert.deepEqual((await names(page)).filter((n) => EXEC_READS.test(n)), [], "no analytical request is made");
   await page.getByRole("button", { name: "Open Debtor KYC" }).click();
-  const kyc = page.locator("dialog.kyc-dialog");
-  await kyc.locator(".kyc-wb").waitFor(); // the shared full-viewport workbench lands on the Overview; Debtors is one section away
-  assert.equal(await kyc.locator(".kyc-wb").getAttribute("data-section"), "overview");
-  await kyc.locator('[data-section-tab="register"]').click();
-  await kyc.locator(".kyc-row").first().waitFor();
-  assert.equal(await kyc.locator('[data-act="tools"]').count(), 0, "master/commercial views are separate rights");
-  assert.equal(await kyc.locator('select[name="sort"] option[value^="balance"]').count(), 0, "balance sorts are not offered");
-  assert.equal(await kyc.locator(".kyc-bal").count(), 0, "no amounts without Finance");
-  assert.equal(await kyc.getByText(/₹/).count(), 0);
-  assert.equal((await calls(page, "get_mis_finance_party_page")).length, 0);
-  // profile: lifecycle, identity and audit rights are separate and absent here
-  await kyc.locator(".kyc-row[data-id]").first().click();
-  await kyc.locator('[name="business_name"]').waitFor();
-  assert.equal(await kyc.locator('[data-act="activate-next"]').count(), 0, "no lifecycle actions");
-  assert.equal(await kyc.locator('[name="verification_status"]').count(), 0, "verification is a status display, never an editable field");
-  assert.equal(await kyc.getByText("Ledger aliases").count(), 0, "aliases need Identity view");
-  assert.equal(await kyc.getByText(/Outstanding ₹/).count(), 0);
-  assert.equal(await kyc.locator('[data-act="save"]').count(), 1, "KYC edit still saves the profile");
+  await page.waitForURL((u) => u.pathname === "/shared/debtor-kyc.html"); // the standalone module
+  assert.equal(await page.locator("dialog.kyc-dialog").count(), 0, "the standalone module, not an embedded dialog"); // its own rights rendering is covered by the Debtor KYC workbench suites
 });
 
 test("roles: revoke and account switch discard data and drop the lens", { skip }, async (t) => {
@@ -281,7 +265,7 @@ test("roles: a grant appears on refresh without reloading the page", { skip }, a
   await page.waitForSelector("#salesSumDash .sd-sum");
   await page.evaluate(() => { window.__mis.caps = "full"; });
   await page.click("#refreshBtn");
-  await page.waitForFunction(() => document.querySelectorAll("#detailTabs .pill").length === 7);
+  await page.waitForFunction(() => document.querySelectorAll("#detailTabs .pill").length === 8);
 });
 
 test("roles: every role class stays inside the viewport at 320, 390, 768 and 1440px", { skip }, async (t) => {
