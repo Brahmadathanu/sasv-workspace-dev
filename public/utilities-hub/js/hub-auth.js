@@ -35,7 +35,8 @@ import {
   scopeFromUser,
 } from "../../shared/js/launcher-presentation.js";
 
-// WP09 G2: ONE default-off flag (localStorage LAUNCHER_PRESENTATION_V1 === "1"). OFF = today's hub, unchanged.
+// WP09 G2: the default-off flag (localStorage LAUNCHER_PRESENTATION_V1 === "1") now only gates the OPTIONAL subgroup/family
+// presentation. Basic search + Quick Access and their identity/render-generation safeguards are always active.
 const presentationOn = isLauncherPresentationV1Enabled();
 if (presentationOn) {
   document.documentElement.dataset.launcherPresentation = "v1";
@@ -338,11 +339,12 @@ async function showGreeting(session) {
     "there";
 
   elUserName.textContent = displayName;
-  elGreeting.style.display = "";
+  elGreeting.style.display = "block";
 }
 
 function updateAuthUI(session) {
   const signedIn = !!session?.user;
+  document.body.classList.toggle("hub-signed-in", signedIn);
   if (elLoginForm) elLoginForm.style.display = signedIn ? "none" : "flex";
   if (elLoggedIn) elLoggedIn.style.display = signedIn ? "flex" : "none";
   if (!signedIn && elPassword) elPassword.value = "";
@@ -470,7 +472,7 @@ async function logoutFlow() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// WP09 G2 (flag ON only): shared search + per-user LOCAL Quick Access for the PWA.
+// WP09 G2: shared search + per-user LOCAL Quick Access for the PWA.
 // All data below is derived from the permission-filtered utilities of the CURRENT render; nothing is cached across users.
 const hubTools = { root: null, scope: "guest", entries: [], bound: false };
 
@@ -522,7 +524,7 @@ function renderHubQuickAccess() {
             `<li class="hub-quick__item"><a href="${safeText(entry.href)}" data-module-key="${safeText(entry.moduleKey)}">${safeText(entry.label)}</a><button type="button" class="hub-pin" data-action="unpin" data-module-key="${safeText(entry.moduleKey)}" aria-pressed="true" aria-label="Unpin ${safeText(entry.label)} from Quick Access" title="Unpin from Quick Access">&#9733;</button></li>`,
         )
         .join("")}</ul><p class="hub-search__note">Quick Access is personal to this browser and only shows tools you can open.</p>`
-    : `<h3 class="hub-quick__title">Quick Access</h3><p class="hub-quick__empty">No pins yet. Search for a tool and pin it.</p>`;
+    : "";
 }
 
 function renderHubSearchResults(query) {
@@ -545,7 +547,7 @@ function renderHubSearchResults(query) {
           return `<li class="hub-search__result"${entry.locked ? ' aria-disabled="true"' : ""} data-module-key="${safeText(entry.moduleKey)}"><a href="${safeText(entry.href)}"${entry.locked ? ' aria-disabled="true"' : ""} data-module-key="${safeText(entry.moduleKey)}">${safeText(entry.label)}</a>${pinBtn}</li>`;
         })
         .join("")
-    : '<li class="hub-search__note">No matching tools.</li>';
+    : '<li class="hub-search__empty">No matching tools.</li>';
 }
 
 function bindHubToolsOnce(root) {
@@ -553,6 +555,29 @@ function bindHubToolsOnce(root) {
   hubTools.bound = true;
   root.addEventListener("input", (event) => {
     if (event.target?.id === "hub-search-input") renderHubSearchResults(event.target.value);
+  });
+  root.addEventListener("keydown", (event) => {
+    const input = root.querySelector("#hub-search-input");
+    if (event.key === "Escape" && event.target === input && input.value) {
+      input.value = "";
+      renderHubSearchResults("");
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Enter") return;
+    const links = Array.from(root.querySelectorAll("#hub-search-results .hub-search__result a:not([aria-disabled='true'])"));
+    if (!links.length) return;
+    const i = links.indexOf(document.activeElement);
+    if (event.key === "Enter") {
+      if (event.target === input) {
+        event.preventDefault();
+        links[0].click();
+      }
+      return;
+    }
+    event.preventDefault();
+    if (event.key === "ArrowDown") (links[i + 1] || links[links.length - 1]).focus();
+    else if (i <= 0) input.focus();
+    else links[i - 1].focus();
   });
   root.addEventListener("click", (event) => {
     const disabled = event.target.closest?.("a[aria-disabled='true']");
@@ -587,7 +612,7 @@ function renderHubTools(session, utilities, accessMap) {
   if (!root) return;
   hubTools.scope = scopeFromUser(session?.user);
   hubTools.entries = buildHubEntries(utilities, accessMap);
-  root.innerHTML = `<label class="hub-search__note" for="hub-search-input">Search tools by name, description, group or former name</label><input id="hub-search-input" class="hub-search__input" type="search" autocomplete="off" placeholder="Search tools" aria-controls="hub-search-results"><ul id="hub-search-results" class="hub-search__results" aria-live="polite"></ul><div id="hub-quick" class="hub-quick"></div>`;
+  root.innerHTML = `<div class="hub-search"><label class="hub-search__label" for="hub-search-input">Search tools by name, description, group or former name</label><input id="hub-search-input" class="hub-search__input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search tools…" aria-controls="hub-search-results"></div><ul id="hub-search-results" class="hub-search__results" aria-live="polite"></ul><div id="hub-quick" class="hub-quick"></div>`;
   renderHubQuickAccess();
   bindHubToolsOnce(root);
 }
@@ -600,15 +625,15 @@ async function performRender() {
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  if (presentationOn && renderVersion !== presentationRenderVersion) return;
+  if (renderVersion !== presentationRenderVersion) return;
   lastRenderedSessionKey = getSessionRenderKey(session);
 
   updateAuthUI(session);
   await showGreeting(session);
-  if (presentationOn && renderVersion !== presentationRenderVersion) return;
+  if (renderVersion !== presentationRenderVersion) return;
 
   if (!session?.user) {
-    if (presentationOn) clearHubTools();
+    clearHubTools();
     if (elRoot) {
       elRoot.innerHTML = renderMessageCard(
         "Sign in required",
@@ -632,7 +657,7 @@ async function performRender() {
         ? await supabase.rpc("app_external_reviewer_access_state")
         : { data: "staff", error: null };
     if (isExternalReviewer === true && (stateError || reviewerState !== "review_approved")) {
-      if (presentationOn) clearHubTools();
+      clearHubTools();
       if (elRoot) {
         elRoot.innerHTML = renderMessageCard(
           "External reviewer access pending",
@@ -657,9 +682,9 @@ async function performRender() {
     utilities = await loadUtilities();
     accessMap = await loadAccessMap(session?.user?.id, utilities);
   } catch (error) {
-    if (presentationOn && renderVersion !== presentationRenderVersion) return;
+    if (renderVersion !== presentationRenderVersion) return;
     console.error("Failed to load PWA module registry", error);
-    if (presentationOn) clearHubTools();
+    clearHubTools();
     if (elRoot) {
       elRoot.innerHTML = renderMessageCard(
         "Module registry unavailable",
@@ -673,13 +698,13 @@ async function performRender() {
 
   // An identity/revalidation signal can arrive while the old permission request
   // is pending. Only the latest requested render may publish launcher state.
-  if (presentationOn && renderVersion !== presentationRenderVersion) return;
+  if (renderVersion !== presentationRenderVersion) return;
   if (elRoot) {
     elRoot.innerHTML = renderUtilitiesSectioned(utilities, accessMap);
     elRoot.classList.remove("hub-grid");
     elRoot.classList.add("hub-root-sectioned");
   }
-  if (presentationOn) renderHubTools(session, utilities, accessMap);
+  renderHubTools(session, utilities, accessMap);
   const hasVisible = utilities.some(
     (utility) => (accessMap[utility.id] || "none") !== "none",
   );
@@ -689,11 +714,9 @@ async function performRender() {
 }
 
 async function render(reason = "manual") {
-  if (presentationOn) {
-    presentationRenderVersion++;
-    clearHubTools();
-    if (elRoot) elRoot.innerHTML = "";
-  }
+  presentationRenderVersion++;
+  clearHubTools();
+  if (elRoot) elRoot.innerHTML = "";
   if (activeRenderPromise) {
     queuedRenderReason = reason;
     return activeRenderPromise;
@@ -777,7 +800,7 @@ function wireEvents() {
     }
 
     if (event === "SIGNED_IN" && activeRenderPromise &&
-        (!presentationOn || sessionKey === lastRenderedSessionKey)) {
+        sessionKey === lastRenderedSessionKey) {
       return;
     }
 

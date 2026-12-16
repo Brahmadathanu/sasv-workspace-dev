@@ -44,8 +44,13 @@ try {
     const cur = await open(client, { storage: null });
     const [a, b] = [await base.page.$eval(sel, (e) => e.innerHTML), await cur.page.$eval(sel, (e) => e.innerHTML)];
     check(`O1 ${client}: flag unset => launcher DOM is byte-identical to the authority-head launcher (rollback = today's launcher)`, a === b && a.length > 1000, `bytes=${a.length}`);
-    const flags = await cur.page.evaluate(() => ({ attr: document.documentElement.dataset.launcherPresentation || null, fam: document.querySelectorAll(".sasv-family, .hub-family, .sasv-subgroup, .hub-subgroup, #hub-tools").length, ls: !!window.__launcherSearch }));
-    check(`O2 ${client}: flag unset => no presentation attribute, no families/subgroups/tools, no shared-search bridge`, flags.attr === null && flags.fam === 0 && flags.ls === false);
+    // PWA home modernisation: basic search + Quick Access (#hub-tools) are now always available on the PWA; only the
+    // optional subgroup/family presentation (and the Electron tools) remain flag-gated. Electron expectations are unchanged.
+    const flags = await cur.page.evaluate(() => ({ attr: document.documentElement.dataset.launcherPresentation || null, fam: document.querySelectorAll(".sasv-family, .hub-family, .sasv-subgroup, .hub-subgroup" + (document.getElementById("workspace-sections") ? ", #hub-tools" : "")).length, ls: !!window.__launcherSearch }));
+    check(`O2 ${client}: flag unset => no presentation attribute, no families/subgroups, no shared-search bridge${client === "pwa" ? "; PWA basic search + Quick Access present independent of the flag" : ", no tools"}`, flags.attr === null && flags.fam === 0 && flags.ls === false);
+    if (client === "pwa") {
+      check("O2b pwa: flag unset => basic search input available and a search finds a visible module", await (async () => { await cur.page.fill("#hub-search-input", REG.pwa[0].label.slice(0, 4)); return (await cur.page.$$("#hub-search-results .hub-search__result")).length > 0; })());
+    }
     await base.close(); await cur.close();
     for (const v of ["0", "true", "on", " 1", ""]) {
       const s = await open(client, { storage: { LAUNCHER_PRESENTATION_V1: v } });

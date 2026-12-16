@@ -52,266 +52,200 @@
     />
 
     <style>
+      /* SASV Workspace PWA home — mobile-first launcher using shared semantic tokens (design-tokens.css). */
       :root {
-        --brand: #0a62c3;
-        --brand-600: #084e9c;
-        --text-2: #555;
-        --border: #e5e7eb;
-        --bg-soft: #f8fafc;
+        --hub-brand: var(--sasv-action-primary, #005a8d);
+        --hub-brand-hover: var(--sasv-action-primary-hover, #004a75);
+        --hub-soft: var(--sasv-action-primary-soft, #e6f1f7);
+        --hub-border: var(--sasv-border, #d6dbe3);
+        --hub-surface: var(--sasv-surface, #fff);
+        --hub-text: var(--sasv-text, #1f2937);
+        --hub-muted: var(--sasv-text-muted, #5b6472);
       }
-
-      /* Layout shell */
-      .hub-wrap {
-        max-width: min(1400px, 95vw);
-        margin: 24px auto;
-        padding: 0 12px 28px;
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body.hub-body {
+        margin: 0;
+        padding: 0;
+        min-height: 100vh;
+        overflow-x: hidden;
+        background: var(--sasv-bg-accent, #eef1f5);
+        color: var(--hub-text);
+        font-family: var(--sasv-font-sans, system-ui, "Segoe UI", Roboto, Arial, sans-serif);
+        font-size: 0.9375rem;
       }
 
       /* Header */
       .hub-header {
-        display: grid;
-        grid-template-columns: 1fr auto 1fr; /* center title; auth bar sits right */
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 8px;
-      }
-      .hub-title {
-        grid-column: 2 / 3;
-        justify-self: center;
-        margin: 0;
-        text-align: center;
-        font-size: clamp(1.25rem, 3.5vw, 1.75rem);
-        color: #0b1420;
-      }
-
-      /* Auth bar (right aligned) */
-      #hub-authbar {
-        grid-column: 3 / 4;
-        justify-self: end;
+        position: sticky;
+        top: 0;
+        z-index: 20;
         display: flex;
-        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+        min-height: 52px;
+        padding: 6px 0;
+        padding-top: max(6px, env(safe-area-inset-top));
+        padding-left: max(12px, env(safe-area-inset-left), calc((100% - 1180px) / 2));
+        padding-right: max(12px, env(safe-area-inset-right), calc((100% - 1180px) / 2));
+        background: var(--hub-surface);
+        border-bottom: 1px solid var(--hub-border);
       }
+      body.hub-signed-in .hub-header { flex-wrap: nowrap; }
+      .hub-brand { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
+      .hub-brand img { width: 30px; height: 30px; border-radius: 8px; flex: none; }
+      .hub-title { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 1rem; font-weight: 700; line-height: 1.15; color: var(--hub-text); white-space: nowrap; }
+      .hub-title span { color: var(--hub-brand); }
+      .hub-title small { display: block; font-size: 0.6875rem; font-weight: 500; color: var(--hub-muted); }
+      #hub-authbar { flex: 0 1 auto; display: flex; min-width: 0; }
+      #hub-logged-in { align-items: center; gap: 8px; min-width: 0; }
+      #hub-logged-in .who { color: var(--hub-muted); font-size: 0.8125rem; }
+      #hub-greeting { display: none; margin: 0; min-width: 0; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; font-weight: 600; color: var(--hub-text); }
+      #hub-greeting .hub-hello { font-weight: 400; color: var(--hub-muted); }
+
       .button {
         appearance: none;
-        border: 1px solid var(--border);
-        background: #f7fafc;
-        padding: 0.5rem 0.9rem;
+        min-height: 40px;
+        padding: 0 14px;
+        border: 1px solid var(--hub-border);
         border-radius: 8px;
-        font-size: 14px;
+        background: var(--hub-surface);
+        color: var(--hub-text);
+        font: inherit;
+        font-size: 0.875rem;
         cursor: pointer;
       }
-      .button:hover {
-        background: #eef3f8;
-      }
-
-      /* Greeting */
-      #hub-greeting {
-        display: none;
-        text-align: center;
-        margin: 6px 0 12px;
-        color: #374151;
-        font-weight: 600;
-      }
-
-      /* Base grid (used for non-sectioned fallback too) */
-      .hub-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-        gap: 16px;
-        margin-top: 12px;
-      }
-
-      /* Cards */
-      .hub-card {
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        background: #fff;
-        padding: 16px;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-        text-align: center;
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        align-items: center;
-        min-height: 0;
-      }
-      .hub-card h3 {
-        margin: 0;
-        font-size: 1.1rem;
-      }
-      .hub-card p {
-        margin: 0;
-        color: var(--text-2);
-        font-size: 0.95rem;
-      }
-
-      /* Primary action: title acts as button-like link */
-      .hub-card h3 a {
-        display: inline-block;
-        text-decoration: none;
-        background: var(--brand);
-        color: #fff;
-        padding: 10px 14px;
-        border-radius: 10px;
-        border: 1px solid var(--brand);
-        line-height: 1;
-        transition:
-          transform 0.06s ease-out,
-          background 0.15s,
-          border-color 0.15s;
-      }
-      .hub-card h3 a:hover {
-        background: var(--brand-600);
-        border-color: var(--brand-600);
-      }
-      .hub-card h3 a:active {
-        transform: translateY(1px);
-      }
-      .hub-card h3 a:focus-visible {
-        outline: 3px solid #93c5fd;
+      .button:hover { background: var(--hub-soft); }
+      .button.primary { background: var(--hub-brand); border-color: var(--hub-brand); color: #fff; }
+      .button.primary:hover { background: var(--hub-brand-hover); }
+      .button:focus-visible, .auth-input:focus-visible, .auth-link:focus-visible,
+      .hub-card a:focus-visible, #hub-tools a:focus-visible, #hub-tools button:focus-visible,
+      #hub-tools input:focus-visible, .hub-family__toggle:focus-visible {
+        outline: 3px solid var(--sasv-focus-ring-strong, #7aa9c4);
         outline-offset: 2px;
       }
 
-      /* Muted state for view-only / no-access */
-      .hub-card.muted {
-        opacity: 0.65;
-      }
-      .open-utility.is-disabled {
-        pointer-events: none;
-        opacity: 0.5;
-        filter: grayscale(0.15);
-      }
+      /* Sign-in form (signed-out) */
+      .auth-inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      #hub-login-form { width: 100%; }
+      .auth-input { flex: 1 1 150px; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid var(--hub-border); border-radius: 8px; font: inherit; font-size: 16px; background: #fff; }
+      .auth-link { font-size: 0.8125rem; color: var(--hub-brand); text-decoration: none; padding: 8px 2px; }
+      .auth-link:hover { text-decoration: underline; }
+      .auth-msg { min-height: 1em; font-size: 0.8125rem; color: var(--hub-muted); flex-basis: 100%; }
+      #hub-login-form .hint { margin: 0 !important; }
+      #hub-login-form .hint .button { padding: 0 10px !important; min-height: 36px; }
 
-      /* Request button (secondary) */
-      .btn-secondary {
-        display: inline-block;
-        padding: 8px 12px;
-        border-radius: 8px;
-        border: 1px solid var(--brand);
-        background: #fff;
-        color: var(--brand);
-        text-decoration: none;
-        cursor: pointer;
-      }
-      .btn-secondary:hover {
-        background: #eef5ff;
-      }
+      /* Main shell */
+      .hub-wrap { max-width: 1220px; margin: 0 auto; padding: 8px 12px 32px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); padding-bottom: max(32px, env(safe-area-inset-bottom)); }
 
-      /* Empty state */
-      #hub-empty {
-        display: none;
-        text-align: center;
-        color: #6b7280;
-        margin: 16px 0;
-        border: 1px dashed #cbd5e1;
-        border-radius: 12px;
-        padding: 18px;
-        background: var(--bg-soft);
+      /* Search + Quick Access */
+      #hub-tools { margin: 4px 0 8px; }
+      .hub-search { position: relative; }
+      .hub-search__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      #hub-tools .hub-search__input {
+        width: 100%; min-height: 46px; padding: 0 14px 0 40px; font: inherit; font-size: 16px;
+        border: 1px solid var(--hub-border); border-radius: 12px; background: var(--hub-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%235b6472' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 13px center;
       }
+      #hub-tools .hub-search__results { margin: 6px 0 0; }
+      #hub-tools .hub-search__result { min-height: 48px; padding: 2px 4px 2px 12px; background: var(--hub-surface); }
+      #hub-tools .hub-search__result a { min-height: 44px; font-weight: 600; }
+      #hub-tools .hub-search__result:focus-within { border-color: var(--hub-brand); }
+      #hub-tools .hub-search__note { margin: 4px 2px; }
+      .hub-search__empty { padding: 12px; color: var(--hub-muted); font-size: 0.875rem; list-style: none; }
+      #hub-tools .hub-pin { min-width: 44px; min-height: 44px; color: var(--hub-muted); background: transparent; border-color: transparent; font-size: 1.1rem; }
+      #hub-tools .hub-pin[aria-pressed="true"] { color: #b7791f; background: var(--hub-soft); border-color: transparent; }
+      #hub-tools ul { list-style: none; margin: 0; padding: 0; }
+      #hub-tools .hub-search__results { display: grid; gap: 6px; }
+      #hub-tools .hub-search__result { display: flex; align-items: center; gap: 8px; border: 1px solid var(--hub-border); border-radius: 12px; }
+      #hub-tools .hub-search__result a, #hub-tools .hub-quick__item a { color: var(--hub-text); text-decoration: none; }
+      #hub-tools .hub-search__result a { flex: 1; min-width: 0; display: flex; align-items: center; overflow-wrap: anywhere; }
+      #hub-tools .hub-search__result[aria-disabled="true"] { opacity: 0.65; }
+      #hub-tools .hub-search__result a[aria-disabled="true"] { cursor: not-allowed; }
+      #hub-tools .hub-card-note { margin-right: 8px; padding: 2px 8px; border-radius: 999px; background: #eceff3; color: var(--hub-muted); font-size: 0.6875rem; font-weight: 600; white-space: nowrap; }
+      #hub-tools .hub-pin { border: 1px solid transparent; border-radius: 10px; cursor: pointer; font: inherit; }
+      #hub-tools .hub-quick__list { display: flex; }
+      #hub-tools .hub-quick__item { display: inline-flex; align-items: center; }
+      #hub-quick:empty { display: none; }
+      #hub-tools .hub-quick { margin-top: 10px; }
+      #hub-tools .hub-quick__title { margin: 0 0 6px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+      #hub-tools .hub-quick__list { gap: 6px; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+      #hub-tools .hub-quick__item { flex: none; max-width: 80%; border: 1px solid var(--hub-border); border-radius: 999px; background: var(--hub-surface); padding-right: 0; }
+      #hub-tools .hub-quick__item a { border: 0; background: transparent; min-height: 40px; padding: 0 6px 0 14px; font-weight: 600; font-size: 0.875rem; overflow-wrap: anywhere; line-height: 1.2; }
+      #hub-tools .hub-quick__item .hub-pin { min-width: 40px; min-height: 40px; color: #b7791f; background: transparent; border-radius: 999px; }
+      #hub-tools .hub-quick__item a { display: inline-flex; align-items: center; }
+      #hub-tools .hub-quick__item { min-height: 42px; }
+      #hub-tools .hub-quick__empty, #hub-tools .hub-quick > .hub-search__note { display: none; }
 
-      /* Skeleton card while loading */
-      .skeleton {
-        animation: pulse 1.3s ease-in-out infinite;
-        background: #eef2f7;
+      /* Sections + module tiles */
+      #hub-root.hub-root-sectioned { display: block; }
+      .hub-section { margin: 14px 0 0; }
+      .hub-section + .hub-section { border-top: 0; padding-top: 0; }
+      .hub-section-title { margin: 0 0 6px; padding: 0 2px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--hub-muted); }
+      .hub-section > p { display: none; }
+      .hub-grid, .hub-section .hub-grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 0; max-width: none; }
+      .hub-card {
+        display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; min-height: 56px;
+        padding: 0; border: 1px solid var(--hub-border); border-radius: 12px; background: var(--hub-surface);
+        text-align: left; position: relative;
       }
-      @keyframes pulse {
-        0%,
-        100% {
-          opacity: 1;
-        }
-        50% {
-          opacity: 0.55;
-        }
+      .hub-card:hover { border-color: var(--hub-brand); }
+      .hub-card h3 { margin: 0; font-size: 0.9375rem; font-weight: 600; flex: 1 1 auto; min-width: 0; }
+      .hub-card h3 a {
+        display: flex; align-items: center; min-height: 54px; padding: 8px 12px; border: 0; border-radius: 12px;
+        background: transparent; color: var(--hub-text); text-decoration: none; line-height: 1.25; overflow-wrap: anywhere;
       }
+      .hub-card h3 a::before { content: ""; flex: none; width: 4px; align-self: stretch; margin: 0 10px 0 -4px; border-radius: 4px; background: var(--hub-brand); }
+      .hub-card h3 a:hover { background: var(--hub-soft); }
+      .hub-card p { display: none; }
+      .hub-card .hub-card-note { flex: none; margin-right: 10px; padding: 2px 8px; border-radius: 999px; background: var(--hub-soft); color: var(--hub-brand); font-size: 0.6875rem; font-weight: 600; white-space: nowrap; }
+      .hub-card.muted { opacity: 1; background: var(--sasv-surface-soft, #f8fafc); }
+      .hub-card.muted h3 a { color: var(--hub-muted); cursor: not-allowed; }
+      .hub-card.muted h3 a::before { background: var(--hub-border); }
+      .hub-card.muted .hub-card-note { background: #eceff3; color: var(--hub-muted); }
+      .hub-card[aria-hidden="true"] { padding: 14px; min-height: 56px; }
+      .skeleton { animation: pulse 1.3s ease-in-out infinite; background: #e3e8ee; border-radius: 8px; }
+      @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+      @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+      #hub-root > .hub-card[role="status"] { display: block; padding: 14px; min-height: 0; }
+      #hub-root > .hub-card[role="status"] h3 { font-size: 1rem; }
+      #hub-root > .hub-card[role="status"] p { display: block; margin: 4px 0 0; color: var(--hub-muted); }
 
-      /* Inline auth layout */
-      .auth-inline {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-        flex-wrap: wrap;
-      }
-      .auth-input {
-        height: 36px;
-        padding: 6px 10px;
-        border: 1px solid var(--border, #e5e7eb);
-        border-radius: 8px;
-        min-width: 180px;
-      }
-      .auth-link {
-        font-size: 0.9rem;
-        color: var(--brand, #0a62c3);
-        text-decoration: none;
-      }
-      .auth-link:hover {
-        text-decoration: underline;
-      }
-      .auth-msg {
-        min-height: 1em;
-        font-size: 0.9rem;
-        color: #6b7280;
-      }
+      #hub-empty { display: none; text-align: center; color: var(--hub-muted); margin: 12px 0; border: 1px dashed var(--hub-border); border-radius: 12px; padding: 14px; background: var(--hub-surface); }
 
-      /* Root stays block with sectioned rendering */
-      #hub-root.hub-root-sectioned {
-        display: block;
+      @media (max-width: 599px) { #hub-greeting .hub-hello { display: none; } #hub-greeting { max-width: 26vw; } }
+      /* Tablet */
+      @media (min-width: 600px) {
+        .hub-grid, .hub-section .hub-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .hub-title { font-size: 1.15rem; }
+        #hub-greeting { max-width: 280px; }
+        #hub-login-form { width: auto; flex-wrap: nowrap; }
+        .auth-input { flex: 0 1 190px; }
+        .auth-msg { flex-basis: auto; }
       }
-
-      /* Section wrapper */
-      .hub-section {
-        margin: 16px 0 28px;
+      /* Desktop: header with centered search room, multi-column grid like the Electron home */
+      @media (min-width: 960px) {
+        .hub-header { min-height: 56px; }
+        .hub-wrap { padding: 14px 20px 40px; }
+        .hub-grid, .hub-section .hub-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .hub-card p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0 12px 10px 26px; color: var(--hub-muted); font-size: 0.8125rem; }
+        .hub-card { flex-wrap: wrap; align-content: center; }
+        .hub-card h3 { flex-basis: calc(100% - 90px); }
+        .hub-card p { flex-basis: 100%; order: 3; margin-top: -8px; }
+        #hub-tools { max-width: 640px; }
+        #hub-tools .hub-quick__list { flex-wrap: wrap; overflow: visible; }
       }
-
-      /* Soft divider between sections */
-      .hub-section + .hub-section {
-        border-top: 1px solid var(--border, #e5e7eb);
-        padding-top: 20px;
-      }
-
-      /* Section title */
-      .hub-section-title {
-        margin: 0 0 10px;
-        font-size: 1.1rem;
-        color: #0b1420;
-      }
-
-      /* Section grid:
-     - Fixed-ish card width for tidy rows
-     - Left-aligned by default (mobile/tablet) */
-      .hub-section .hub-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(260px, 320px));
-        gap: 16px;
-        justify-content: start; /* ← default: left-aligned */
-        align-items: stretch;
-        max-width: 1120px; /* 3–4 columns max on desktop */
-        margin-inline: auto; /* center the whole group container */
-      }
-
-      /* Scale up a bit on very large screens */
-      @media (min-width: 1400px) {
-        .hub-section .hub-grid {
-          grid-template-columns: repeat(auto-fit, minmax(260px, 340px));
-          max-width: 1240px;
-        }
-      }
-
-      /* OPTION A: center the grid only on wide screens to avoid left-heavy feel */
-      @media (min-width: 1100px) {
-        .hub-section .hub-grid {
-          justify-content: center; /* center the cards on wide viewports */
-        }
-        .hub-section-title {
-          text-align: center;
-        }
-      }
+      @media (min-width: 1280px) { .hub-grid, .hub-section .hub-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
     </style>
   </head>
 
-  <body>
-    <div class="hub-wrap">
+  <body class="hub-body">
       <header class="hub-header">
-        <h1 class="hub-title">SASV Utilities Hub</h1>
+        <div class="hub-brand">
+          <img src="/shared/assets/branding/derived/app-mark-512.png" alt="" width="32" height="32" />
+          <h1 class="hub-title"><span>SASV</span> Workspace<small>Utilities Hub</small></h1>
+        </div>
+        <p id="hub-greeting"><span class="hub-hello">Signed in as</span> <span id="hub-user-name"></span></p>
 
         <!-- Auth bar -->
         <div id="hub-authbar" aria-label="Authentication">
@@ -332,7 +266,7 @@
               required
               class="auth-input"
             />
-            <button id="auth-signin" type="submit" class="button">
+            <button id="auth-signin" type="submit" class="button primary">
               Sign in
             </button>
             <a
@@ -361,16 +295,14 @@
 
           <!-- Logged-in view -->
           <div id="hub-logged-in" class="auth-inline" style="display: none">
-            <span class="who">Signed in</span>
-            <button id="hub-logout" class="button" type="button">
+                        <button id="hub-logout" class="button" type="button">
               Sign out
             </button>
           </div>
         </div>
       </header>
+    <div class="hub-wrap">
 
-      <!-- Personalized greeting (hub-auth.js fills + shows it) -->
-      <p id="hub-greeting">Welcome, <span id="hub-user-name"></span>!</p>
 
       <!-- Main grid: hub-auth.js will inject the cards here -->
       <section
