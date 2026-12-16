@@ -1,7 +1,7 @@
 # Fill Planner — allocation correction and ERP workflow redesign
 
 **Date:** 2026-12-15 (IST)  
-**Status (16 December 2026):** Server live (PR #620 merged). Client implementation accepted by the owner locally (G4 closed, rounds R3–R7); client release PR open and in CI/preview review (G5). Electron release (G6) not started and blocked on production PWA acceptance. See [production release](PRODUCTION_RELEASE_20261215.md), [client package and release readiness](CLIENT_PACKAGE_20261215.md).
+**Status (16 December 2026):** Server live (PR #620). Client released to production (PR #624, merge `be227962`); owner browser acceptance approved on 16 December 2026. Electron: no separate release; Fill Planner joins the next coordinated Electron release. See [production release](PRODUCTION_RELEASE_20261215.md), [client package and release readiness](CLIENT_PACKAGE_20261215.md).
 **Owner:** Dr. Brahmadathan U.  
 **Repository:** Brahmadathanu/sasv-workspace-dev  
 **Live Supabase:** qhmoqtxpeasamtlxaoak  
@@ -117,9 +117,9 @@ Owner reviews local via npm start, requests refinements; Claude updates same bra
 | G1 | Server dependency audit and accepted allocation policy/contract | ChatGPT + Codex | complete |
 | G2 | Server implementation, regression/impact, CI, deploy/rollback verification | ChatGPT + Codex | live; PR #620 merged; signed-in HTTPS verification carried forward to G4 |
 | G3 | One complete Claude client package pinned to G2 contract | ChatGPT | delivered; see [CLIENT_PACKAGE_20261215.md](CLIENT_PACKAGE_20261215.md) |
-| G4 | Local implementation and owner acceptance | Claude + owner | accepted by owner locally on 16 December 2026 (legacy-first layout, rounds R3–R7) |
-| G5 | Push/CI/review/merge and PWA production acceptance | Claude/ChatGPT + owner | in progress: client PR open, CI and Netlify preview under review; merge awaits owner instruction |
-| G6 | New Electron release and closure | ChatGPT/Claude + owner | pending |
+| G4 | Local implementation and owner acceptance | Claude + owner | closed: accepted by owner locally on 16 December 2026 (legacy-first layout, rounds R3-R7) |
+| G5 | Push/CI/review/merge and PWA production acceptance | Claude/ChatGPT + owner | closed: PR #624 squash-merged as `be227962` on 16 December 2026 with all CI green; Netlify production serves cache `hub-cache-v397` and Fill Planner assets `20261216-fp8`; owner final browser acceptance approved |
+| G6 | New Electron release and closure | ChatGPT/Claude + owner | deferred by owner: no separate Electron version; Fill Planner is included in the next coordinated Electron release |
 
 Maintain this document as workflow index; append dated evidence or link dedicated server handover, client package, acceptance and closure files. Keep canonical current decisions clear; no duplicated conflicting specifications. Do not mark a gate complete without evidence. Next action is server PR review and isolated staging acceptance before the Claude package. No need to repeat confirmed defect investigation except to pin live baseline and check drift.
 

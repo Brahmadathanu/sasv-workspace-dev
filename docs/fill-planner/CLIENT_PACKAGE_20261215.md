@@ -291,3 +291,18 @@ CI check `reporting` also runs `executive-intelligence-live.test.mjs` ("protecte
 * Uncommitted modification, deletion, a different blob or any unlisted path is still reported by the calling guard.
 * `scripts/mis-g7-reporting/fill-planner-release-scope.test.mjs` proves the positive and negative cases with synthetic inputs, independent of the live cache generation, so it stays valid after later service-worker releases.
 * Reproduced locally in an LF checkout with the same base as CI (the two guards silently skip on Windows paths).
+
+---
+
+# Merge and production record (16 December 2026)
+
+| Item | Value |
+|---|---|
+| Pull request | #624, squash-merged to `main` |
+| Merge commit | `be227962d44338d120afaee1ed4a74ddbb59a3f7` (branch head before squash `af25ea2a`) |
+| CI at merge | 21 checks passed, 1 skipped by design (Netlify "Pages changed"); PR mergeable and clean against the latest main (no newer main commits) |
+| Production deployment | Netlify production serves `public/sw.js` cache generation `hub-cache-v397` including the Fill Planner network-first rule, and `fill-planner.html` referencing assets `20261216-fp8` (HTTP 200) |
+| Service-worker invalidation | The cache generation advance retires older cached copies; the module's script, logic and stylesheet are network-first, so an installed PWA cannot pair the new page with stale assets |
+| Production acceptance | Owner final browser acceptance approved on 16 December 2026 |
+| Electron | No separate release; Fill Planner is included in the next coordinated Electron release |
+| Local development PC | `main` checkout fast-forwarded to the merge commit so `npm start` reflects the merged implementation; no unrelated local work was touched |
