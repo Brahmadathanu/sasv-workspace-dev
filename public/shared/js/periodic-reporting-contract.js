@@ -339,20 +339,22 @@ export function canonical(value) {
   return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(",")}}`;
 }
 
-// Issuer capability gate for the explicit generate control. It mirrors the server contract for every kind, daily included: entry edit, data export,
-// Finance export where Finance is visible, and Debtor KYC export (role:ei-debtor-export) where Debtor KYC is visible, except for the WIP statement, which is outside that check. The server re-checks everything.
+// Issuer capability gate for the explicit generate control: a line-for-line mirror of periodic_private.require_issuer (migration 20261215174138).
+// The server refuses (insufficient_privilege) when ANY of these holds, and only these:
+//   1. capabilities.entry.edit is not true;
+//   2. capabilities.specialized.export.view is not true;
+//   3. the Finance lens is viewable and controls.finance_export is not true;
+//   4. the kind is not wip AND (the kind is monthly OR the Alerts lens is viewable) AND the Finance lens is viewable
+//      AND Debtor KYC is viewable (specialized.kyc.view) AND specialized.kyc_export.view is not true.
+// Daily and weekly reports therefore need Debtor KYC export only when the Alerts lens is viewable; the WIP statement never does.
+// Each flag must be the boolean true, exactly as the server tests it (text 'true'). The server re-checks everything and stays authoritative.
 export function issuerRights(caps, kind) {
-  const entryEdit = caps?.entry?.edit === true;
-  const exportOk = caps?.specialized?.export?.view === true || caps?.specialized?.export?.edit === true;
-  const finance = caps?.lenses?.finance?.view === true;
-  const financeExport = caps?.controls?.finance_export === true;
-  const needsFinanceExport = finance && !financeExport;
-  const kycExport = caps?.specialized?.kyc_export?.view === true || caps?.specialized?.kyc_export?.edit === true;
-  const kycPossible = caps?.specialized?.kyc?.view === true;
+  const t = (v) => v === true;
+  const finance = t(caps?.lenses?.finance?.view);
   const problems = [];
-  if (!entryEdit) problems.push("Executive Intelligence edit access");
-  if (!exportOk) problems.push("Data export access");
-  if (needsFinanceExport) problems.push("Finance export access");
-  if (kycPossible && kind !== "wip" && !kycExport) problems.push("Debtor KYC export access");
+  if (!t(caps?.entry?.edit)) problems.push("Executive Intelligence edit access");
+  if (!t(caps?.specialized?.export?.view)) problems.push("Data export access");
+  if (finance && !t(caps?.controls?.finance_export)) problems.push("Finance export access");
+  if (kind !== "wip" && (kind === "monthly" || t(caps?.lenses?.alerts?.view)) && finance && t(caps?.specialized?.kyc?.view) && !t(caps?.specialized?.kyc_export?.view)) problems.push("Debtor KYC export access");
   return { canIssue: problems.length === 0, missing: problems };
 }

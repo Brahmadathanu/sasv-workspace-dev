@@ -145,17 +145,41 @@ test("past-due batches are counted once each against recorded RM and PM physical
   assert.ok(/Page 1 of \d+/.test(txt));
 });
 
-// ---- generation eligibility mirrors the full server contract (daily included) ----------------------------------------------------------------------
-test("generation needs Debtor KYC export whenever Debtor KYC is visible, for every kind", () => {
-  const base = { entry: { edit: true }, specialized: { export: { view: true }, kyc: { view: true }, kyc_export: { view: false, edit: false } }, lenses: { finance: { view: true } }, controls: { finance_export: true } };
-  for (const kind of ["daily", "weekly", "monthly"]) {
-    const r = C.issuerRights(base, kind);
-    assert.equal(r.canIssue, false, kind);
-    assert.deepEqual(r.missing, ["Debtor KYC export access"]);
-    assert.equal(C.issuerRights({ ...base, specialized: { ...base.specialized, kyc_export: { view: true } } }, kind).canIssue, true, `${kind} with the export role`);
+// ---- generation eligibility is the exact truth table of periodic_private.require_issuer --------------------------------------------------------
+// The oracle below is the SQL of migration 20261215174138 written out literally (text 'true' tests, IS DISTINCT FROM). Every combination of the
+// seven flags and four kinds must agree with it.
+test("issuerRights equals the server's require_issuer for every capability combination and kind", () => {
+  const server = (caps, kind) => {
+    const g = (v) => (v === true ? "true" : v === false ? "false" : v == null ? null : String(v));
+    const isTrue = (v) => g(v) === "true";
+    const refused = !isTrue(caps.entry?.edit) || !isTrue(caps.specialized?.export?.view)
+      || (isTrue(caps.lenses?.finance?.view) && !isTrue(caps.controls?.finance_export))
+      || ((kind === "monthly" || isTrue(caps.lenses?.alerts?.view)) && kind !== "wip" && isTrue(caps.lenses?.finance?.view) && isTrue(caps.specialized?.kyc?.view) && !isTrue(caps.specialized?.kyc_export?.view));
+    return !refused;
+  };
+  const keys = ["edit", "export", "finance", "finExport", "alerts", "kyc", "kycExport"];
+  let n = 0;
+  for (let m = 0; m < 1 << keys.length; m++) {
+    const f = Object.fromEntries(keys.map((k, i) => [k, !!(m & (1 << i))]));
+    const caps = { entry: { edit: f.edit }, specialized: { export: { view: f.export }, kyc: { view: f.kyc }, kyc_export: { view: f.kycExport } }, lenses: { finance: { view: f.finance }, alerts: { view: f.alerts } }, controls: { finance_export: f.finExport } };
+    for (const kind of ["daily", "weekly", "monthly", "wip"]) { n++; assert.equal(C.issuerRights(caps, kind).canIssue, server(caps, kind), JSON.stringify({ f, kind })); }
   }
-  assert.equal(C.issuerRights({ ...base, specialized: { export: { view: true }, kyc: { view: false } } }, "daily").canIssue, true, "no Debtor KYC access, nothing extra needed");
-  assert.equal(C.issuerRights(base, "wip").canIssue, true, "the WIP statement is outside the Debtor KYC export check");
+  assert.equal(n, 512);
+  // null, absent and non-boolean flags are never treated as true; export "edit" alone does not satisfy the view test the server makes
+  assert.equal(C.issuerRights({ entry: { edit: "true" }, specialized: { export: { view: true } } }, "daily").canIssue, false);
+  assert.equal(C.issuerRights({ entry: { edit: true }, specialized: { export: { edit: true } } }, "daily").canIssue, false);
+  assert.equal(C.issuerRights(null, "daily").canIssue, false);
+});
+test("named examples: KYC export is conditional (monthly or Alerts), never for WIP", () => {
+  const base = { entry: { edit: true }, specialized: { export: { view: true }, kyc: { view: true }, kyc_export: { view: false } }, lenses: { finance: { view: true }, alerts: { view: false } }, controls: { finance_export: true } };
+  assert.equal(C.issuerRights(base, "daily").canIssue, true, "daily without the Alerts lens");
+  assert.equal(C.issuerRights(base, "weekly").canIssue, true, "weekly without the Alerts lens");
+  assert.deepEqual(C.issuerRights(base, "monthly").missing, ["Debtor KYC export access"]);
+  const withAlerts = { ...base, lenses: { ...base.lenses, alerts: { view: true } } };
+  assert.deepEqual(C.issuerRights(withAlerts, "daily").missing, ["Debtor KYC export access"]);
+  assert.equal(C.issuerRights(withAlerts, "wip").canIssue, true);
+  assert.equal(C.issuerRights({ ...withAlerts, specialized: { ...withAlerts.specialized, kyc_export: { view: true } } }, "monthly").canIssue, true);
+  assert.deepEqual(C.issuerRights({ ...base, controls: { finance_export: false } }, "daily").missing, ["Finance export access"]);
 });
 
 // ---- unmapped territory is shown as it is, with an explanatory note --------------------------------------------------------------------------
@@ -173,3 +197,49 @@ test("an unmapped leading territory is kept and explained as pending Debtor KYC 
   assert.ok(card.rows.some((r) => r.label === "Leading territory" && /Unresolved or missing/.test(r.value)), "the row is not skipped");
   assert.match(UNMAPPED_TERRITORY_NOTE, /Debtor KYC updates are still in progress/);
 });
+
+// ---- the PDF carries every annexure row; the proof compares money to the paisa ----------------------------------------------------------------
+test("Download PDF writes every row of every annexure (no cap, no 'first N' notice) with a bounded vector size", async () => {
+  const { api } = mk({});
+  const { doc } = await api.document("daily", C.defaultEnd("daily"));
+  const ann = buildAnnexures(doc);
+  const big = ann.find((a) => a.id === "annex-skus") || ann.reduce((a, b) => (b.rows.length > a.rows.length ? b : a));
+  const N = 3000, tpl = big.rows[0] || big.cols.map(() => "x");
+  big.rows = Array.from({ length: N }, (_, i) => tpl.map((v, j) => (j === 0 ? `BULKROW-${String(i).padStart(5, "0")}` : v)));
+  const t0 = Date.now();
+  const bytes = buildReportPdf({ doc, annexures: ann });
+  const ms = Date.now() - t0;
+  const txt = Buffer.from(bytes).toString("latin1");
+  for (const i of [0, 1, 249, 250, 251, 1499, N - 1]) assert.ok(txt.includes(`BULKROW-${String(i).padStart(5, "0")}`), `row ${i + 1} is in the PDF`);
+  assert.ok(txt.includes(`${N.toLocaleString("en-IN")} rows`), "the contents state the full row count");
+  assert.ok(!/Showing the first/.test(txt) && !/first 250/.test(txt), "no truncation notice");
+  assert.ok(!/\/Subtype \/Image/.test(txt));
+  assert.ok(bytes.length < 25 * 1024 * 1024, `size ${bytes.length}`);
+  assert.ok(ms < 30000, `built in ${ms} ms`);
+});
+test("proof compares money in whole paise: one paisa is a difference, an exact match agrees to the paisa", async () => {
+  const { api } = mk({});
+  const { doc } = await api.document("daily", C.defaultEnd("daily"));
+  const territory = doc.sections.sales_territory.data.rows;
+  // text as drawn, line by line, joined with spaces (wrapped cells and paragraphs split across lines)
+  const run = () => [...Buffer.from(buildReportPdf({ doc, annexures: buildAnnexures(doc) })).toString("latin1").matchAll(/\(((?:[^()\\]|\\.)*)\) Tj/g)].map((m) => m[1]).join(" ");
+  const line = (t) => (t.match(/Sum of all territories \\\(Annexure A\\\) ([\d,.]+) (Agrees to the paisa|Differs by +[\d,.]+)/) || [])[2];
+  const diffOf = (l) => Number(String(l).replace(/[^\d.]/g, "")) || 0;
+  const first = line(run());
+  assert.match(first, /^Differs by/, "the synthetic territories do not add up to the reported sales");
+  const gap = diffOf(first);
+  const row = territory.find((r) => Number(r.current?.sales_value) > gap + 1);
+  const was = Number(row.current.sales_value), cents = (v) => String(Math.round(v * 100) / 100);
+  // the sign of the gap depends on the fixture: close it in whichever direction makes the territories add up to the reported sales
+  let exact = was - gap; row.current.sales_value = cents(exact);
+  if (line(run()) !== "Agrees to the paisa") { exact = was + gap; row.current.sales_value = cents(exact); }
+  assert.equal(line(run()), "Agrees to the paisa", "an exact match agrees");
+  row.current.sales_value = cents(exact + 0.01);
+  const one = line(run());
+  assert.match(one, /^Differs by/, "a single paisa is reported as a difference");
+  assert.equal(diffOf(one), 0.01);
+  const t = run();
+  assert.match(t, /internal reconciliation/i);
+  assert.match(t, /not an independent verification/i);
+});
+

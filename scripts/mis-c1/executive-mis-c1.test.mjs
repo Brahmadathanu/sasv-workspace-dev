@@ -91,10 +91,10 @@ const tabClick = (page, id) => page.evaluate((t) => {
 const settleTimers = (page, ms = 450) => page.waitForTimeout(ms); // > 250 ms search debounce
 const maskVisible = (page, shell) => page.evaluate((s) => { const m = document.querySelector(`${s} .table-loading-mask`); return !!m && !m.hidden; }, shell);
 
-test("tab navigation: seven lenses, aria-selected, Alerts explicitly unavailable, no refetch on the active tab", { skip }, async () => {
+test("tab navigation: eight lenses (Periodic Reporting last), aria-selected, Alerts explicitly unavailable, no refetch on the active tab", { skip }, async () => {
   const { page, consoleErrors } = await open();
   try {
-    assert.deepEqual(await page.$$eval("#detailTabs .pill", (b) => b.map((x) => x.textContent.trim())), ["Overview", "Finance", "Sales Performance", "Materials Inventory", "Finished Goods", "Production Performance", "Management Alerts"]);
+    assert.deepEqual(await page.$$eval("#detailTabs .pill", (b) => b.map((x) => x.textContent.trim())), ["Overview", "Finance", "Sales Performance", "Materials Inventory", "Finished Goods", "Production Performance", "Management Alerts", "Periodic Reporting"]);
     const before = (await calls(page, "get_mis_finance_party_page")).length;
     await page.click('[data-tab="finance"]'); // already active
     await settleTimers(page, 150);

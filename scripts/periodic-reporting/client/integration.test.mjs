@@ -222,7 +222,7 @@ test("Download PDF is a written vector A4 report: summary, sections, proof, anne
   assert.ok(f.annexText, "annexure tables are vector text");
   const raw = Buffer.from(bytes).toString("latin1");
   for (const h of ["Summary of figures", "Proof of reported figures", "Annexures", "Contents"]) assert.ok(raw.includes(h), h);
-  assert.ok(f.pages >= 6 && f.pages <= 80, `a bounded page count (${f.pages})`);
+  assert.ok(f.pages >= 6 && f.pages <= 1500, `a page count that carries every annexure row (${f.pages})`);
   assert.match(Buffer.from(bytes).toString("latin1"), /Page \d+ of \d+/, "page numbering");
   await app.close();
 });

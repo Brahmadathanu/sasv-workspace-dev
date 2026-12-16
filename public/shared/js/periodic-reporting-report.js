@@ -8,11 +8,12 @@ import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtIn
 import { briefingCards, briefingDate, ORG_NAME } from "./periodic-reporting-brief.js?v=20261217-pr4";
 import { annexGroup } from "./periodic-reporting-annex.js?v=20261217-pr4";
 
-export const REPORT_ANNEX_ROWS = 250; // rows of one annexure written to the PDF; the proof below always uses every row
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
 const LETTER = (i) => String.fromCharCode(65 + i);
 const uom = (u) => ({ Kg: "kg", L: "litres", Nos: "nos" }[u] || u || "");
+// Money is compared in whole paise (integers), never with a tolerance: one paisa of difference is a difference.
+const paise = (v) => Math.round(Number(v) * 100);
 const rs = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "n/a" : fmtInrFull(v));
 
 function wrap(str, w, size, bold = false) {
@@ -151,8 +152,8 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
     for (const [key, label, id] of [["sales_territory", "territories", "annex-territory"], ["sales_products", "products", "annex-products"], ["sales_skus", "SKUs", "annex-skus"]]) {
       const r = M.rankRows(doc, key);
       if (cur == null || !r.rows.length || !r.complete) continue;
-      const total = r.rows.reduce((a, x) => a + (x.current || 0), 0);
-      checks.push({ area: "Sales", figure: `Sales this ${noun}`, reported: rs(cur), basis: `Sum of all ${label} (${ref(id)})`, value: rs(total), diff: total - cur });
+      const totalPaise = r.rows.reduce((a, x) => a + paise(x.current || 0), 0), total = totalPaise / 100;
+      checks.push({ area: "Sales", figure: `Sales this ${noun}`, reported: rs(cur), basis: `Sum of all ${label} (${ref(id)})`, value: rs(total), diff: totalPaise - paise(cur), money: true });
     }
   }
 
@@ -258,27 +259,26 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
 
   // ---- 8. proof ---------------------------------------------------------------------------------------------------------------------
   f.h1("8", "Proof of reported figures");
-  f.p("Each reported figure is re-computed here from the annexure rows by adding or counting them. “Agrees” means the re-computed value equals the reported one. Where an amount differs, the difference is shown as it is: sales amounts are observed, mapped billed amounts, so rows without a mapping are not part of a ranking.");
+  f.p("This is an internal reconciliation: each reported figure is re-computed from the annexure rows of this same report, by adding or counting them. Amounts are compared to the paisa, with no tolerance; counts must be equal. “Agrees” therefore shows that the figures and the rows in this report are consistent with each other. It is not an independent verification against the source ledgers, vouchers or registers, which this report does not read again. Where a figure differs, the difference is shown as it is.");
   if (!checks.length) f.p("No figure in this report can be re-computed from the rows it carries.");
   else f.table({ cols: [{ h: "Figure" }, { h: "Reported", n: 1 }, { h: "Re-computed from" }, { h: "Re-computed", n: 1 }, { h: "Result" }], maxLines: 4, widths: [115, 75, 150, 75, 85],
-    rows: checks.map((c) => [c.figure, c.reported, c.basis, c.value, Math.abs(c.diff) < 0.5 ? "Agrees" : `Differs by ${/₹/.test(c.reported) ? fmtInrFull(Math.abs(c.diff)) : fmtInt(Math.abs(c.diff))}`]) });
+    rows: checks.map((c) => [c.figure, c.reported, c.basis, c.value, (c.money ? c.diff === 0 : Math.abs(c.diff) < 1e-6) ? (c.money ? "Agrees to the paisa" : "Agrees") : `Differs by ${c.money ? fmtInrFull(Math.abs(c.diff) / 100) : fmtInt(Math.abs(c.diff))}`]) });
 
   // ---- annexures --------------------------------------------------------------------------------------------------------------------
   if (annexures.length) {
     f.h1("", "Annexures", { page: true });
-    f.p(`Complete detail behind the report for ${period}. Every annexure lists the rows read from the source; an annexure with very many rows shows its first ${REPORT_ANNEX_ROWS} rows, ordered so that the rows behind the figures above come first, and the proof in section 8 always uses every row.`);
+    f.p(`Complete detail behind the report for ${period}. Every annexure lists the rows read from the source; every row is written, none is left out, and the proof in section 8 uses the same rows.`);
     annexures.forEach((a0, i) => {
       onStep?.(`Writing annexure ${i + 1} of ${annexures.length}`);
       let rows = a0.rows;
       if (a0.id === "annex-pipeline") rows = [...rows].sort((x, y) => (Number(y[8]) || -1) - (Number(x[8]) || -1));
-      const shown = rows.slice(0, REPORT_ANNEX_ROWS);
       f.need(90);
       f.outline.push({ num: LETTER(i), title: a0.title, page: f.pageNo(), level: 2, group: annexGroup(a0.id), count: a0.rows.length });
       f.pg.text(ML, f.y + 10, `Annexure ${LETTER(i)}  ·  ${a0.title}`, { size: 9.6, bold: true, color: INK });
       f.pg.text(ML + W, f.y + 10, `${fmtInt(a0.rows.length)} rows`, { size: 7.4, color: MUTE, align: "right" });
       f.y += 16;
-      f.p(`${a0.note}${a0.rows.length > shown.length ? ` Showing the first ${fmtInt(shown.length)} of ${fmtInt(a0.rows.length)} rows.` : ""}`, { size: 6.9, gapAfter: 4 });
-      f.table({ cols: a0.cols, rows: shown, size: 6.7, maxLines: 4 });
+      f.p(`${a0.note}`, { size: 6.9, gapAfter: 4 });
+      f.table({ cols: a0.cols, rows, size: 6.7, maxLines: 4 });
       f.gap(6);
     });
   }
