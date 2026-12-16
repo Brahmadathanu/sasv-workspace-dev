@@ -200,3 +200,30 @@ Wide screens keep the tables; the card lists are a second presentation of the sa
 | 9 | Less vertical scrolling on a phone | Subtitle hidden, tighter header and drawer bars, tighter card padding, bulk chips on one row, a stray 18 px gap under the bulk field removed, smaller default text |
 
 Tests: 75 pass (core 19, browser 55, Electron 1). The tinted fills use the shared action-primary-soft token mixed with the surface colour; no new colours.
+
+---
+
+# R7 — fixed text size, Fill Plan heading, simple copy (16 December 2026)
+
+* **Text size is fixed.** The A− / A+ control is removed. One professional scale: 15 px root on screens wider than 640 px, 14 px on phones.
+* **Heading.** "Fill Plan" (no product name). The status pill and Copy button share the same line, on a phone too (the pill truncates before Copy would leave the screen).
+* **Copy plan** is now the short floor format:
+
+```
+Date: 12/16/2026, 2:05:30 PM
+Product: Sahacharadi Thailam
+Bulk: 240 Kg
+
+FILL PLAN FOR REMAINING BULK
+Region IK:
+450 mL x 214 Nos
+5000 mL x 16 Nos
+
+Region OK:
+100 mL x 1 Nos
+450 mL x 94 Nos
+5000 mL x 9 Nos
+```
+  Zero lines are left out; an empty region reads "None". When urgent orders exist, a separate `URGENT ORDERS` block with the same layout comes first and the plan block lists only the automatic packs ("remaining bulk"). The date is the calculation time. Totals, residual and MOS are not in the copy (they are on screen and in the workings).
+
+Tests: 77 pass.

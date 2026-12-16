@@ -1357,16 +1357,14 @@ body.sasv-fill-planner .fp-card .fp-incl-label {
 
 /* ── R6: header alignment, inline info, tinted cards, icon buttons, text size, compact phone layout ── */
 
-/* text size (tokens are rem, so the root size scales the whole module) */
-html[data-fp-size="s"] {
-  font-size: 87.5%;
+/* one fixed, professional text scale (tokens are rem, so the root size scales the whole module) */
+html.fp-root {
+  font-size: 93.75%;
 }
-html[data-fp-size="l"] {
-  font-size: 112.5%;
-}
-body.sasv-fill-planner .fp-textsize {
-  display: inline-flex;
-  gap: 4px;
+@media (max-width: 640px) {
+  html.fp-root {
+    font-size: 87.5%;
+  }
 }
 
 /* SKU Metrics: only the corner SKU header is left aligned; depot headers sit over their numbers */
@@ -1642,4 +1640,27 @@ body.sasv-fill-planner .fp-dcard.is-review {
 }
 body.sasv-fill-planner .fp-page > section {
   margin-bottom: 0;
+}
+
+/* Fill Plan heading row: title, status pill and Copy on one line */
+body.sasv-fill-planner .fp-result .fp-panel-head {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+body.sasv-fill-planner .fp-result .fp-h {
+  flex: 0 0 auto;
+  margin: 0;
+}
+body.sasv-fill-planner #fp-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.sasv-fill-planner .fp-result .fp-panel-tools {
+  flex: 0 0 auto;
+  margin-left: auto;
 }

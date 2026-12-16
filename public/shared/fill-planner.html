@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en-GB" data-sasv-theme="sasv-core">
+<html lang="en-GB" data-sasv-theme="sasv-core" class="fp-root">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SASV WORKSPACE | Fill Planner</title>
     <link rel="stylesheet" href="../shared/css/style.css" />
-    <link rel="stylesheet" href="../shared/css/sasv-fill-planner.css?v=20261216-fp6" />
+    <link rel="stylesheet" href="../shared/css/sasv-fill-planner.css?v=20261216-fp7" />
     <link rel="manifest" href="../utilities-hub/manifest.webmanifest" />
     <link
       rel="icon"
@@ -41,10 +41,6 @@
           <div id="fp-updated" class="sc-snapshot" role="status" aria-label="Stock snapshot" hidden>
             <span class="sc-snapshot-dot" aria-hidden="true"></span>
             <span class="sc-snapshot-label" id="fp-asof"></span>
-          </div>
-          <div class="fp-textsize" role="group" aria-label="Text size">
-            <button type="button" id="fp-text-down" class="btn fp-ibtn fp-ibtn--keep" aria-label="Smaller text" title="Smaller text"><svg class="fp-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18 8 6l5 12"/><path d="M4.8 14h6.4"/><line x1="16" y1="12" x2="22" y2="12"/></svg></button>
-            <button type="button" id="fp-text-up" class="btn fp-ibtn fp-ibtn--keep" aria-label="Larger text" title="Larger text"><svg class="fp-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18 8 6l5 12"/><path d="M4.8 14h6.4"/><line x1="16" y1="12" x2="22" y2="12"/><line x1="19" y1="9" x2="19" y2="15"/></svg></button>
           </div>
           <button type="button" id="homeBtn" class="btn">HOME</button>
         </div>
@@ -173,7 +169,7 @@
           hidden
         >
           <div class="fp-panel-head">
-            <h2 id="fp-h-plan" class="fp-h" tabindex="-1">Fill plan</h2>
+            <h2 id="fp-h-plan" class="fp-h" tabindex="-1">Fill Plan</h2>
             <span id="fp-status" class="fp-badge"></span>
             <div class="fp-panel-tools">
               <button type="button" id="fp-copy-plan" class="btn fp-ibtn" aria-label="Copy plan" title="Copy plan">
@@ -248,7 +244,7 @@
       </div>
     </div>
 
-    <script type="module" src="../shared/js/fill-planner.js?v=20261216-fp6"></script>
+    <script type="module" src="../shared/js/fill-planner.js?v=20261216-fp7"></script>
     <script>
       if ("serviceWorker" in navigator) {
         // Hosting-aware: Electron's loopback server serves the repo root (pages live

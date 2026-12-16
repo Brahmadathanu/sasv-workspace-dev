@@ -36,7 +36,7 @@ import {
   RESIDUAL_LABEL,
   forecastMonth,
   coverOf,
-} from "./fill-planner-core.js?v=20261216-fp6";
+} from "./fill-planner-core.js?v=20261216-fp7";
 
 const $ = (id) => document.getElementById(id);
 const CALC_TIMEOUT_MS = 60000;
@@ -113,38 +113,6 @@ const elWorkings = $("fp-workings");
 const elWorkBody = $("fp-workings-body");
 const elWorkCopy = $("fp-workings-copy");
 const elAsOf = $("fp-asof");
-
-/* text size: three steps, remembered on this device; smaller by default on a phone */
-const TEXT_SIZES = ["s", "m", "l"];
-const TEXT_KEY = "sasv.fillPlanner.textSize";
-let textSize = (() => {
-  try {
-    const v = localStorage.getItem(TEXT_KEY);
-    if (TEXT_SIZES.includes(v)) return v;
-  } catch {
-    /* storage blocked: fall back to the default */
-  }
-  return window.innerWidth <= 640 ? "s" : "m";
-})();
-function applyTextSize() {
-  document.documentElement.dataset.fpSize = textSize;
-  $("fp-text-down").disabled = textSize === TEXT_SIZES[0];
-  $("fp-text-up").disabled = textSize === TEXT_SIZES[TEXT_SIZES.length - 1];
-}
-function stepTextSize(d) {
-  const next = TEXT_SIZES[TEXT_SIZES.indexOf(textSize) + d];
-  if (!next) return;
-  textSize = next;
-  try {
-    localStorage.setItem(TEXT_KEY, textSize);
-  } catch {
-    /* not remembered, still applied */
-  }
-  applyTextSize();
-}
-$("fp-text-down").addEventListener("click", () => stepTextSize(-1));
-$("fp-text-up").addEventListener("click", () => stepTextSize(1));
-applyTextSize();
 
 mountModuleHome($("homeBtn"));
 $("homeBtn")?.addEventListener("click", () => Platform.goHome());
@@ -850,7 +818,6 @@ function renderResult(plan, request) {
   elStatus.dataset.status = plan.status;
   elStale.hidden = true;
   elResult.classList.remove("is-stale");
-  elPlanHeading.textContent = `Fill plan — ${plan.item}`;
 
   /* bulk chips: available / (urgent, automatic) / utilised / residual */
   const hasResidual = compareDecimal(t.residual_bulk, "0") > 0;

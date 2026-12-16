@@ -102,7 +102,7 @@ test("240 kg: one canonical RPC with four named args, exact pinned plan, no lega
   assert.equal(await page.locator("#fp-metrics-drawer").evaluate((d) => d.open), false); // SKU Metrics closes once the plan is calculated
   assert.equal(await page.locator("#fp-urgent-drawer").evaluate((d) => d.open), false);
   assert.equal(await page.locator("#fp-detail").evaluate((d) => d.open), false); // technical detail is a closed drawer
-  assert.equal(await page.locator("#fp-h-plan").innerText(), "Fill plan — Sahacharadi Thailam");
+  assert.equal(await page.locator("#fp-h-plan").innerText(), "Fill Plan");
   assert.doesNotMatch(await page.locator("body").innerText(), /remaining bulk \(after urgent/i);
   assert.equal(await page.evaluate(() => document.activeElement.id), "fp-h-plan");
   assert.match(await page.locator("#fp-asof").innerText(), /^(Today|Yesterday|\d+d ago)$/); // stock freshness chip (current stock snapshot)
@@ -127,13 +127,12 @@ test("480 kg pinned plan and copy output agrees exactly with the screen", async 
   const box = await page.locator("#fp-toasts").boundingBox();
   const vp = page.viewportSize();
   assert.ok(box.x + box.width > vp.width - 40 && box.y + box.height > vp.height - 40, "toast sits at the bottom right");
-  const copied = await page.evaluate(() => navigator.clipboard.readText());
-  assert.match(copied, /Total bulk utilised:\s+479\.934 kg/);
-  assert.match(copied, /Remaining bulk:\s+0\.066 kg/);
-  assert.match(copied, /450 mL\s+441\s+193\s+634\s+259\.623/);
-  assert.match(copied, /\n\s*Total\s+479\.934/);
-  assert.doesNotMatch(copied, /All pack sizes/);
-  assert.doesNotMatch(copied, /Urgent\s+Auto/); // ordinary plan: no urgent/automatic columns in the copy either
+  const copied = (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n"); // the Windows clipboard returns CRLF
+  assert.match(copied, /^Date: .+/m);
+  assert.match(copied, /^Product: Sahacharadi Thailam$/m);
+  assert.match(copied, /^Bulk: 480 kg$/m);
+  assert.ok(copied.includes("FILL PLAN FOR REMAINING BULK\nRegion IK:\n450 mL x 441 Nos\n5000 mL x 33 Nos\n\nRegion OK:\n100 mL x 21 Nos\n450 mL x 193 Nos\n5000 mL x 15 Nos"), copied);
+  assert.doesNotMatch(copied, /Total|Residual|Utilised/);
   await page.click("#fp-workings > summary");
   await page.click("#fp-workings-copy");
   await page.waitForFunction(() => /workings copied/.test(document.getElementById("fp-toasts").textContent));
@@ -898,28 +897,34 @@ test("SKU Metrics: headers sit over their numbers; About these figures is inside
   await context.close();
 });
 
-test("text size control: three steps, remembered, smaller by default on a phone", async () => {
-  const { page, context } = await open({}, { width: 390, height: 800 });
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.fpSize), "s");
-  assert.equal(await page.locator("#fp-text-down").isDisabled(), true);
-  await page.click("#fp-text-up");
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.fpSize), "m");
-  const px = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
-  assert.equal(px, 16);
-  await page.click("#fp-text-up");
-  assert.equal(await page.locator("#fp-text-up").isDisabled(), true);
-  assert.equal(await page.evaluate(() => localStorage.getItem("sasv.fillPlanner.textSize")), "l");
-  await page.reload();
-  await page.waitForSelector("#fp-main:not([hidden])");
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.fpSize), "l");
-  await context.close();
+test("text size is fixed: no size control, one professional scale per screen class", async () => {
   const wide = await open({}, { width: 1440, height: 900 });
-  assert.equal(await wide.page.evaluate(() => document.documentElement.dataset.fpSize), "m");
+  assert.equal(await wide.page.locator("#fp-text-up, #fp-text-down").count(), 0);
+  assert.equal(await wide.page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)), 15);
   await wide.context.close();
+  const phone = await open({}, { width: 390, height: 800 });
+  assert.equal(await phone.page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)), 14);
+  await phone.context.close();
+});
+
+test("Fill Plan heading row: title, status pill and Copy on one line, on a phone too", async () => {
+  for (const width of [1280, 390]) {
+    const { page, context } = await open({}, { width, height: 800 });
+    await setCalc(page, ok(PLAN_240()));
+    await pick(page, 247);
+    await page.fill("#fp-bulk", "240");
+    await page.click("#fp-run");
+    await page.waitForSelector("#fp-result:not([hidden])");
+    const tops = await page.evaluate(() => ["fp-h-plan", "fp-status", "fp-copy-plan"].map((i) => { const r = document.getElementById(i).getBoundingClientRect(); return [Math.round(r.top + r.height / 2), Math.round(r.right)]; }));
+    assert.ok(Math.max(...tops.map((t) => t[0])) - Math.min(...tops.map((t) => t[0])) <= 6, `${width}px one line: ${JSON.stringify(tops)}`);
+    assert.ok(tops[2][1] <= width, "Copy stays on screen");
+    assert.equal(await page.locator("#fp-h-plan").innerText(), "Fill Plan");
+    await context.close();
+  }
 });
 
 test("buttons carry an icon; on a phone they are icon-only with an accessible name", async () => {
-  const names = ["#fp-run", "#fp-reset", "#fp-copy-plan", "#fp-workings-copy", "#fp-text-down", "#fp-text-up"];
+  const names = ["#fp-run", "#fp-reset", "#fp-copy-plan", "#fp-workings-copy"];
   const wide = await open({}, { width: 1280, height: 900 });
   for (const sel of names) assert.equal(await wide.page.locator(`${sel} svg`).count(), 1, sel + " has an icon");
   await pick(wide.page, 247);

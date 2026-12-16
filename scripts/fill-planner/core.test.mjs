@@ -114,9 +114,11 @@ for (const [bulk, mk] of [["240", PLAN_240], ["480", PLAN_480]]) {
     assert.equal(plan.overall.base, ex.used);
     assert.equal(plan.regions.length, 2);
     const text = planText(plan, { p_urgent: [], p_excluded: [] });
-    assert.match(text, new RegExp(`Total bulk utilised:\\s+${ex.used} kg`));
-    assert.match(text, new RegExp(`Remaining bulk:\\s+${ex.residual} kg`));
-    assert.doesNotMatch(text, /remaining bulk after urgent/i);
+    for (const s of plan.skus) {
+      const [ik, ok] = ex.units[s.sku_id];
+      if (ik > 0) assert.ok(text.includes(`${s.label} x ${ik} Nos`), `${s.label} IK in copy`);
+      if (ok > 0) assert.ok(text.includes(`${s.label} x ${ok} Nos`), `${s.label} OK in copy`);
+    }
   });
 }
 
@@ -189,11 +191,27 @@ test("page notes leave out the residual and missing-snapshot boxes (chip and wor
   assert.ok(!kinds.includes("residual") && !kinds.includes("missing-stock") && !kinds.includes("server"));
 });
 
-test("planText Total row carries the bulk only", () => {
+test("planText is the simple floor format: date, product, bulk, packs per region", () => {
   const plan = buildPlan(PLAN_240(), 247);
-  const text = planText(plan, { p_urgent: [], p_excluded: [] });
-  assert.match(text, /\n\s+Total\s+239\.967/);
-  assert.doesNotMatch(text, /All pack sizes/);
+  const text = planText(plan);
+  const L = text.split("\n");
+  assert.match(L[0], /^Date: \d{1,2}\/\d{1,2}\/\d{4}, \d{1,2}:\d{2}:\d{2} [AP]M$/);
+  assert.equal(L[1], "Product: Sahacharadi Thailam");
+  assert.equal(L[2], "Bulk: 240 kg");
+  assert.equal(L[3], "");
+  assert.equal(L[4], "FILL PLAN FOR REMAINING BULK");
+  assert.equal(L[5], "Region IK:");
+  assert.ok(L.includes("Region OK:"));
+  assert.ok(L.some((l) => /^.+ x \d+ Nos$/.test(l)));
+  assert.doesNotMatch(text, /Total|Residual|Utilised|MOS|Excluded/i);
+  assert.ok(!L.includes("URGENT ORDERS")); // only when there are urgent orders
+});
+
+test("planText lists urgent orders separately, skips zero lines and says None for an empty region", () => {
+  const plan = buildPlan(makeResponse({ bulk: "240", alloc: { 299: { OK: [2, 4] } } }), 247);
+  const text = planText(plan);
+  assert.match(text, /URGENT ORDERS\nRegion IK:\nNone\n\nRegion OK:\n5000 mL x 2 Nos\n/);
+  assert.match(text, /FILL PLAN FOR REMAINING BULK\nRegion IK:\nNone\n\nRegion OK:\n5000 mL x 4 Nos$/);
 });
 
 test("safeText strips control and bidi characters and caps length", () => {

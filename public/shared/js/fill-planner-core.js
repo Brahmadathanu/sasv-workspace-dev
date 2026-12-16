@@ -476,13 +476,6 @@ export const fmtMos = (v) => (v === null || v === undefined || !Number.isFinite(
 export const fmtInt = (n) => (Number.isFinite(n) ? String(n) : "—");
 export const fmtUnits = (n) => fmtInt(n);
 
-const pad = (s, w, right) => (right ? String(s).padStart(w) : String(s).padEnd(w));
-function table(headers, rows, rightCols = []) {
-  const w = headers.map((h, i) => Math.max(String(h).length, ...rows.map((r) => String(r[i]).length)));
-  const line = (cells) => cells.map((c, i) => pad(c, w[i], rightCols.includes(i))).join("  ").trimEnd();
-  return [line(headers), line(w.map((n) => "-".repeat(n))), ...rows.map(line)];
-}
-
 const requestEcho = (plan, req) => {
   const urgent = (req?.p_urgent || []).map((o) => {
     const s = plan.skus.find((x) => x.sku_id === o.sku_id);
@@ -534,45 +527,24 @@ export function compactPlan(plan) {
 const OFF_PAGE_NOTES = new Set(["residual", "missing-stock"]); // shown by the Residual chip and in the workings
 export const isDecisionNote = (g) => g.severity !== "info" && !OFF_PAGE_NOTES.has(g.kind);
 
-/* ───────────── copy: consolidated plan ───────────── */
+/* ───────────── copy: simple fill plan ───────────── */
 
-export function planText(plan, req) {
-  const { urgent, excl } = requestEcho(plan, req);
-  const u = plan.uomBase;
-  const t = plan.totals;
-  const c = compactPlan(plan);
-  const L = [];
-  L.push(`FILL PLAN — ${plan.item}`);
-  L.push(`Calculated: ${plan.calculatedAt || "—"}   Forecast month: ${plan.forecastMonth || "—"}`);
-  L.push(`Result: ${label(STATUS_LABEL, plan.status)}`);
-  L.push("");
-  L.push("BULK");
-  L.push(`  Available bulk:        ${t.available_bulk} ${u}`);
-  if (c.hasUrgent) L.push(`  Urgent orders:         ${t.urgent_bulk} ${u}`);
-  if (c.hasUrgent) L.push(`  Automatic filling:     ${t.auto_bulk} ${u}`);
-  L.push(`  Total bulk utilised:   ${t.used_bulk} ${u}`);
-  L.push(`  Remaining bulk:        ${t.residual_bulk} ${u}`);
-  if (compareDecimal(t.residual_bulk, "0") > 0) L.push(`  Residual reason:       ${label(RESIDUAL_LABEL, plan.residualReason)}`);
-  L.push("");
-  if (urgent.length) L.push("URGENT ORDERS", ...urgent.map((s) => `  ${s}`), "");
-  if (excl.length) L.push(`EXCLUDED PACK SIZES (both regions): ${excl.join(", ")}`, "");
-  const dash = (n) => (n === null ? "—" : n);
-  const headers = ["Pack", "IK", "OK", "Total", ...(c.hasUrgent ? ["Urgent", "Auto"] : []), `Bulk (${u})`];
-  const rowOf = (l) => [l.label + (l.excluded ? " (excluded)" : ""), dash(l.ik), dash(l.ok), l.total, ...(c.hasUrgent ? [l.urgent, l.auto] : []), l.base];
-  const right = headers.map((_, i) => i).slice(1);
-  L.push("FILL QUANTITIES (packs)");
-  L.push(
-    ...table(headers, [...c.lines.map(rowOf), ["Total", "", "", "", ...(c.hasUrgent ? ["", ""] : []), c.totals.base]], right).map((x) => `  ${x}`),
-  );
-  const w = classifyWarnings(plan).filter((x) => x.items.length);
-  if (w.length) {
-    L.push("", "REVIEW NOTES");
-    for (const g of w) {
-      L.push(`  ${g.title}`);
-      g.items.forEach((i) => L.push(`    - ${i}`));
+/** Plain, short text for the packing floor: date, product, bulk, then packs per region. */
+export function planText(plan) {
+  const when = new Date(plan.calculatedAt);
+  const date = (Number.isNaN(when.getTime()) ? new Date() : when).toLocaleString("en-US");
+  const regionBlock = (key) => {
+    const out = [];
+    for (const g of plan.regions) {
+      const lines = plan.rows.filter((r) => r.region_code === g.code && r[key] > 0).map((r) => `${r.label} x ${r[key]} Nos`);
+      out.push(`Region ${g.code}:`, ...(lines.length ? lines : ["None"]), "");
     }
-  }
-  return L.join("\n");
+    return out;
+  };
+  const L = [`Date: ${date}`, `Product: ${plan.item}`, `Bulk: ${plan.totals.available_bulk} ${plan.uomBase}`, ""];
+  if (plan.overall.urgent > 0) L.push("URGENT ORDERS", ...regionBlock("urgent"));
+  L.push("FILL PLAN FOR REMAINING BULK", ...regionBlock("auto"));
+  return L.join("\n").trimEnd();
 }
 
 /* ───────────── workings ───────────── */
