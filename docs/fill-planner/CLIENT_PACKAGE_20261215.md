@@ -95,3 +95,48 @@ No pre-calculation metrics table (owner-accepted); the hosted-origin sign-in and
 * **Typography and layout aligned with Executive Intelligence:** 1 rem page title with an xs subtitle, cards with a soft header strip and shared shadow, a hairline indicator strip for Available / Utilised / Residual, 13 px tables with 3×8 px cells, xs muted column headers (no capitals), tabular numerals. Only shared tokens are used.
 * Warnings are no longer duplicated between the page and the detail: decision-affecting notes sit with the plan, background server notes sit with the detail.
 * Tests: 50 pass (detail open by default, new columns, MRP value, collapsible).
+
+---
+
+# R3 — legacy-first correction (16 December 2026) — supersedes R2 / R2b presentation where they differ
+
+Owner direction (WORKFLOW_PLAN §12): the principal operator is an ordinary packaging assistant; the original screen is the baseline; modernise it incrementally, do not rebuild, do not remove useful information. Original files were retrieved from `00e36815` and rendered side by side with the local page.
+
+## Flow now (same order as the original)
+Header (title, **stock freshness chip**, HOME) → Product + Bulk → **SKU Metrics** (open as soon as a product is chosen) → **Urgent Orders (optional)** drawer → active-choices line → Calculate / Reset → Fill plan → Calculation workings.
+
+## Legacy feature mapping
+| Original element | Status | Now |
+|---|---|---|
+| Header snapshot chip (Today / Yesterday / Nd ago, dot colour) | **Restored** | Same chip and grammar, driven by the newest `v_sku_stock_current.as_of_date` for the pack sizes shown |
+| Product picker (searchable), Bulk input + UOM | Retained | Unchanged; bulk is validated and sent as an exact decimal string |
+| SKU Metrics table: MRP IK/OK | **Restored** | `v_sku_mrp_current` |
+| SKU Metrics: Stock IK / KKD / OK | **Restored** | `v_sku_stock_current` by godown (HO_IK, KKD, HO_OK) — the same stock the server engine uses |
+| SKU Metrics: Forecast IK / KKD / OK | **Restored, now governed** | `v_forecast_baseline_effective.demand_effective` for the planned month (server rule: next month after the 25th), by godown. The old page read raw `v_fill_inputs.forecast_units_pm`; that view is no longer used |
+| SKU Metrics: MOS IK / KKD / OK | **Restored** | stock ÷ governed forecast, shown "—" without forecast |
+| Mobile cards for SKU Metrics (IK/KKD/OK lines + MRP) | **Restored** | Same rows become one card per pack size ≤ 640 px |
+| Urgent Orders drawer (SKU, Qty) | **Retained, extended** | Same drawer, SKU rows, now with IK and OK columns (regional commitments); no free-form lines, no duplicates possible |
+| Fill result (region × SKU) + Target/Achieved MOS | **Relocated** | Result is SKU rows × IK / OK / Total (+ urgent / automatic only when urgent orders exist, + bulk). Target cover and MOS now / after per SKU-region are in *Stock and cover after filling* (closed technical drawer) |
+| Result cards on mobile | Retained in spirit | Plan table keeps Pack, IK, OK, Total on phones |
+| Calculation Workings drawer + Copy | **Retained** | Human-readable, server-derived; Copy workings; Copy plan mirrors the screen |
+| Fill-plan copy summary | Retained | Compact table, same numbers as on screen |
+| Allow overshoot | **Obsolete** | Removed by the owner decision (single canonical engine) |
+| Client-side urgent deduction, second debug RPC, benefit scores, "Server Debug" workings, Auto-scroll | **Obsolete** | Replaced by one server call that returns urgent/automatic splits and workings data |
+| Exclusion of a pack size | New (accepted) | An **Include** box on each SKU Metrics row; excluded rows are struck through, listed in the active-choices line, and cannot take urgent orders |
+
+Removed from R2/R2b: the KPI-style indicator boxes (bulk reconciliation is now one plain line), the boxed "Filling preferences" drawer, per-panel header strips, and MRP/forecast columns inside the result detail (they live in SKU Metrics).
+
+## What stays visible without opening anything
+SKU Metrics (stock, forecast, MOS, MRP per pack and depot), the Include choices, the active-choices line (exclusions, urgent orders), bulk available / utilised / residual, decision-affecting warnings, and the plan table.
+
+## Data access and limits
+* No Supabase permission or migration change. The four read-only sources above already grant SELECT to `authenticated` (the server engine itself runs `SECURITY DEFINER`; these direct reads are the same existing grants the original page used).
+* KKD is a depot of the IK region. Governed forecast exists per godown, so KKD stock, forecast and MOS are shown as in the original; the plan itself fills the IK **region** (IK depot + KKD) — stated under the table.
+* SKU Metrics MOS uses the governed forecast; the plan's "MOS now" (detail drawer) uses the server's protected demand. They can differ slightly; both are labelled.
+* Live finding, 16 Dec 2026: 450 mL and 5 L have no stock rows at all in `v_sku_stock_current`; the server treats this as zero stock and says so.
+* No server dependency was identified for ChatGPT review: every pre-calculation field is available from existing authorised views.
+
+## Verification
+* `npm run test:fill-planner`: core 17, browser 37, Electron 1 — all mocked Supabase except where stated; the browser tests include SKU Metrics values per depot, forecast-month selection, read failure that does not block the plan, include/urgent interplay, drawers, phone (360/390) and tablet (768/820/1024) overflow.
+* **Live (not mocked), read-only, signed-in session in the in-app browser against the production Supabase project:** product list loaded; SKU Metrics for Sahacharadi Thailam showed today's stock, MRP and governed forecast; Calculate at 240 kg returned 450 mL 214 IK / 94 OK, 5 L 16 IK / 9 OK, utilised 239.967 kg, residual 0.033 kg (matches the pinned baseline). Nothing is written by this module.
+* Service worker: `sw.js` is unchanged by R3 (v397 + network-first rule + pin from R2).

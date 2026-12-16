@@ -2,8 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   toDecimal, addDecimal, compareDecimal, sumDecimals, parseBulk, parseUnits, buildRequest, classifyRpcError,
-  buildPlan, PlanShapeError, classifyWarnings, planText, workingsSections, workingsText, safeText, rowStatus,
-} from "../../public/shared/js/fill-planner-core.js";
+  buildPlan, PlanShapeError, classifyWarnings, planText, workingsSections, workingsText, safeText, rowStatus, forecastMonth, coverOf } from "../../public/shared/js/fill-planner-core.js";
 import { PLAN_240, PLAN_480, EXPECT, makeResponse, SKUS_247 } from "./fixtures.mjs";
 
 test("decimal helpers are exact where doubles are not", () => {
@@ -183,4 +182,25 @@ test("safeText strips control and bidi characters and caps length", () => {
   assert.equal(safeText("a\u0000b‮c\n d"), "abc d");
   assert.equal(safeText("x".repeat(600), 10).length, 10);
   assert.equal(safeText(null), "");
+});
+
+test("forecastMonth follows the server rule (next month after the 25th)", () => {
+  assert.equal(forecastMonth(new Date(2026, 11, 16)), "2026-12-01");
+  assert.equal(forecastMonth(new Date(2026, 11, 25)), "2026-12-01");
+  assert.equal(forecastMonth(new Date(2026, 11, 26)), "2027-01-01");
+  assert.equal(forecastMonth(new Date(2026, 0, 1)), "2026-01-01");
+});
+
+test("coverOf is stock over governed forecast and null without forecast", () => {
+  assert.equal(coverOf(100, 50), 2);
+  assert.equal(coverOf(0, 54), 0);
+  assert.equal(coverOf(100, 0), null);
+  assert.equal(coverOf(100, undefined), null);
+  assert.equal(coverOf("x", 5), null);
+});
+
+test("buildRequest names the matrix cell in urgent messages", () => {
+  const r = buildRequest({ productId: 1, bulk: "5", urgentLines: [{ skuId: 9, region: "OK", units: "1.5", name: "450 mL OK" }] });
+  assert.equal(r.ok, false);
+  assert.match(r.errors[0].message, /^450 mL OK: /);
 });

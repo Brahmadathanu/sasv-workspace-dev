@@ -33,7 +33,9 @@ import {
   PlanShapeError,
   safeText,
   compareDecimal,
-} from "./fill-planner-core.js?v=20261215-fp2";
+  forecastMonth,
+  coverOf,
+} from "./fill-planner-core.js?v=20261216-fp3";
 
 const $ = (id) => document.getElementById(id);
 const CALC_TIMEOUT_MS = 60000;
@@ -73,13 +75,17 @@ const elAccessActions = $("fp-access-actions");
 const elAccessRetry = $("fp-access-retry");
 const elSetup = $("fp-setup");
 const elActions = $("fp-actions");
-const elSkuList = $("fp-sku-list");
+const elMetricsHead = $("fp-metrics-head");
+const elMetricsBody = $("fp-metrics-body");
+const elMetricsNote = $("fp-metrics-note");
+const elUrgentBody = $("fp-urgent-body");
+const elUrgentDrawer = $("fp-urgent-drawer");
+const elUrgentCount = $("fp-urgent-count");
+const elUpdated = $("fp-updated");
 const elExclCount = $("fp-excl-count");
 const elExclClear = $("fp-excl-clear");
 const elExclMsg = $("fp-excl-msg");
-const elUrgentLines = $("fp-urgent-lines");
 const elUrgentMsg = $("fp-urgent-msg");
-const elUrgentNote = $("fp-urgent-note");
 const elResult = $("fp-result");
 const elPlanHeading = $("fp-h-plan");
 const elStatus = $("fp-status");
@@ -88,7 +94,6 @@ const elRecon = $("fp-recon");
 const elNotes = $("fp-notes");
 const elHead = $("fp-head");
 const elFoot = $("fp-foot");
-const elPrefs = $("fp-prefs");
 const elPrefsLine = $("fp-prefs-line");
 const elDetailNotes = $("fp-detail-notes");
 const elDetailHead = $("fp-detail-head");
@@ -116,14 +121,15 @@ const state = {
   productId: "",
   skus: [], // [{ id, label }]
   excluded: new Set(),
-  urgent: [], // [{ key, skuId, region, units }]
-  lineKey: 0,
+  urgentQty: {}, // "skuId:region" -> text typed in the urgent table
   epoch: 0, // bumped whenever a result could belong to a different context
   seq: 0,
   active: null, // token of the in-flight calculation
   busy: false,
   loadSeq: 0,
   mrp: {},
+  metrics: null, // { stock, forecast, month } shown in the SKU Metrics matrix
+  godowns: null, // godown id -> IK | KKD | OK
   result: null, // { plan, request, text, workings, workingsText, stale }
 };
 
@@ -242,8 +248,6 @@ function clearResult() {
   elWorkCopy.disabled = true;
   elCopyState.textContent = "";
   elWorkState.textContent = "";
-  elAsOf.hidden = true;
-  elAsOf.textContent = "";
 }
 
 /** Invalidate everything that could belong to a previous product, user or request. */
@@ -256,10 +260,10 @@ function clearAll() {
 }
 
 function resetOptions() {
-  elPrefs.open = false;
+  elUrgentDrawer.open = false;
   state.excluded.clear();
-  state.urgent = [];
-  renderSkus();
+  state.urgentQty = {};
+  renderMatrix();
   renderUrgent();
   clearResult();
   elMsg.textContent = "";
@@ -308,15 +312,20 @@ async function onProductChange() {
   const id = String(elProd.value || "");
   clearAll();
   state.excluded.clear();
-  state.urgent = [];
+  state.urgentQty = {};
   state.skus = [];
   state.mrp = {};
-  elPrefs.open = false;
+  state.metrics = null;
+  elMetricsNote.textContent = "";
+  elExclMsg.textContent = "";
+  elUrgentMsg.textContent = "";
+  elUpdated.hidden = true;
+  elUrgentDrawer.open = false;
   state.productId = id;
   const rec = id ? state.products.get(id) : null;
   elUom.textContent = rec?.uom || "";
   elBulkErr.textContent = "";
-  renderSkus();
+  renderMatrix();
   renderUrgent();
   elSetup.hidden = !rec;
   elActions.hidden = !rec;
@@ -339,67 +348,137 @@ async function onProductChange() {
     return;
   }
   state.skus = (data || []).map((s) => ({ id: Number(s.id), label: safeText(`${s.pack_size} ${s.uom}`, 40) }));
-  renderSkus();
+  renderMatrix();
   renderUrgent();
   elBulk.focus();
-  state.mrp = {};
-  const ids = state.skus.map((s) => s.id);
-  if (ids.length) {
-    // reference MRP per pack (read-only, same current-MRP view the previous planner used); failure only hides the MRP column values
-    const { data: mrp } = await supabase.from("v_sku_mrp_current").select("sku_id, mrp_ik, mrp_ok").in("sku_id", ids);
-    if (mine === state.loadSeq && id === state.productId)
-      for (const r of mrp || []) state.mrp[Number(r.sku_id)] = { IK: r.mrp_ik, OK: r.mrp_ok };
-  }
+  if (state.skus.length) await loadMetrics(state.skus.map((k) => k.id), mine, id);
 }
 
-/* ───────────── preferences summary (always visible) ───────────── */
+/* ───────────── SKU Metrics matrix (stock, forecast and cover before filling) ───────────── */
 
-function updatePrefsLine() {
-  const parts = [];
-  const ex = state.skus.filter((k) => state.excluded.has(k.id)).map((k) => k.label);
-  if (ex.length) parts.push(`Excluded: ${ex.join(", ")}`);
-  const merged = new Map();
-  for (const u of state.urgent) {
-    const k = state.skus.find((x) => String(x.id) === String(u.skuId));
-    const n = Number(u.units);
-    if (!k || !u.region || !Number.isInteger(n) || n < 1) continue;
-    const key = `${k.label} → ${u.region}`;
-    merged.set(key, (merged.get(key) || 0) + n);
+const DEPOTS = ["IK", "KKD", "OK"];
+const depotOfGodown = (code) => {
+  const c = String(code || "").trim().toUpperCase();
+  return c === "HO_IK" ? "IK" : c === "KKD" ? "KKD" : c === "HO_OK" ? "OK" : null;
+};
+const REGION_NOTE = "IK region = IK depot + KKD; OK region = OK depot. The plan fills per region.";
+
+function snapshotChip(dateText) {
+  elUpdated.hidden = false;
+  const label = elAsOf;
+  let cls = "snapshot-stale";
+  let text = "No stock data";
+  let detail = "No current stock snapshot found for these pack sizes";
+  if (dateText) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const d = new Date(`${dateText}T00:00:00`);
+    const days = Math.floor((today - d) / 86400000);
+    text = days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days}d ago`;
+    cls = days <= 0 ? "snapshot-fresh" : days <= 7 ? "snapshot-warning" : "snapshot-stale";
+    detail = `Stock snapshot: ${dateText}${days > 7 ? " — data may be outdated" : ""}`;
   }
-  if (merged.size) parts.push(`Urgent: ${[...merged].map(([k, n]) => `${k} × ${n}`).join(", ")}`);
-  elPrefsLine.hidden = parts.length === 0;
-  elPrefsLine.textContent = parts.join("  ·  ");
+  label.textContent = text;
+  elUpdated.className = `sc-snapshot ${cls}`;
+  elUpdated.setAttribute("aria-label", detail);
+  elUpdated.title = detail;
 }
 
-/* ───────────── exclusions ───────────── */
+async function loadMetrics(ids, mine, pid) {
+  const current = () => mine === state.loadSeq && pid === state.productId;
+  elMetricsNote.textContent = "Loading stock and forecast…";
+  try {
+    if (!state.godowns) {
+      const { data, error } = await supabase.from("godowns").select("id, code");
+      if (error) throw error;
+      state.godowns = new Map((data || []).map((g) => [Number(g.id), depotOfGodown(g.code)]));
+    }
+    const month = forecastMonth();
+    const [stockRes, fcRes, mrpRes] = await Promise.all([
+      supabase.from("v_sku_stock_current").select("sku_id, godown_id, qty_units, as_of_date").in("sku_id", ids),
+      supabase.from("v_forecast_baseline_effective").select("sku_id, godown_id, demand_effective").in("sku_id", ids).eq("month_start", month),
+      supabase.from("v_sku_mrp_current").select("sku_id, mrp_ik, mrp_ok").in("sku_id", ids),
+    ]);
+    if (!current()) return;
+    if (stockRes.error || fcRes.error) throw stockRes.error || fcRes.error;
+    const stock = {};
+    const forecast = {};
+    let asOf = "";
+    const add = (map, sku, depot, n) => {
+      if (!depot) return;
+      const m = (map[sku] = map[sku] || {});
+      m[depot] = (m[depot] || 0) + (Number.isFinite(Number(n)) ? Number(n) : 0);
+    };
+    for (const r of stockRes.data || []) {
+      add(stock, Number(r.sku_id), state.godowns.get(Number(r.godown_id)), r.qty_units);
+      const d = safeText(r.as_of_date, 10);
+      if (d > asOf) asOf = d;
+    }
+    for (const r of fcRes.data || []) add(forecast, Number(r.sku_id), state.godowns.get(Number(r.godown_id)), r.demand_effective);
+    state.mrp = {};
+    for (const r of mrpRes.data || []) state.mrp[Number(r.sku_id)] = { IK: r.mrp_ik, OK: r.mrp_ok };
+    state.metrics = { stock, forecast, month };
+    snapshotChip(asOf);
+    elMetricsNote.textContent = `${REGION_NOTE} Forecast is the governed monthly forecast for ${month.slice(0, 7)}; MOS = stock ÷ forecast.`;
+  } catch {
+    if (!current()) return;
+    state.metrics = null;
+    snapshotChip("");
+    elMetricsNote.textContent = "Some stock or forecast details could not be loaded. The fill plan itself is not affected.";
+  }
+  renderMatrix();
+}
 
-function renderSkus() {
-  const items = state.skus.map((s) => {
+const numText = (n) => (Number.isInteger(n) ? String(n) : (Math.round(n * 100) / 100).toString());
+const mrpText = (sku, region) => {
+  const v = state.mrp?.[sku]?.[region];
+  return v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : String(Number(v));
+};
+
+function renderMatrix() {
+  const m = state.metrics;
+  const grp = (t) => h("th", { scope: "colgroup", colspan: "3", class: "fp-grp", text: t });
+  elMetricsHead.replaceChildren(
+    h("tr", {}, h("th", { rowspan: "2", scope: "col", text: "SKU" }), h("th", { colspan: "2", scope: "colgroup", class: "fp-grp", text: "MRP" }), grp("Stock"), grp("Forecast / month"), grp("MOS (months)"), h("th", { rowspan: "2", scope: "col", class: "fp-c-incl", text: "Include" })),
+    h("tr", {}, ["IK", "OK"].map((d) => h("th", { scope: "col", class: "num", text: d })), [0, 1, 2].flatMap(() => DEPOTS.map((d) => h("th", { scope: "col", class: "num", text: d })))),
+  );
+  const rows = state.skus.map((s) => {
     const off = state.excluded.has(s.id);
+    const cell = (label, text, cls) => h("td", { class: "num " + (cls || ""), "data-label": label, text });
+    const cells = [cell("MRP IK", mrpText(s.id, "IK"), "fp-c-mrp"), cell("MRP OK", mrpText(s.id, "OK"), "fp-c-mrp")];
+    const val = (map, d) => (m && map[s.id] && map[s.id][d] !== undefined ? map[s.id][d] : null);
+    for (const d of DEPOTS) cells.push(cell(`Stock ${d}`, m ? numText(val(m.stock, d) ?? 0) : "—"));
+    for (const d of DEPOTS) {
+      const f = val(m?.forecast || {}, d);
+      cells.push(cell(`Forecast ${d}`, m && f ? numText(f) : "—"));
+    }
+    for (const d of DEPOTS) {
+      const f = m ? val(m.forecast, d) : null;
+      const c = coverOf(m ? (val(m.stock, d) ?? 0) : 0, f);
+      cells.push(cell(`MOS ${d}`, m ? fmtMos(c) : "—"));
+    }
+    const box = h("input", {
+      type: "checkbox",
+      class: "fp-incl",
+      "data-sku": s.id,
+      checked: !off,
+      "aria-label": `Include ${s.label} in the fill`,
+    });
+    box.checked = !off;
+    box.addEventListener("change", () => toggleExclusion(s.id));
     return h(
-      "li",
-      { class: "fp-sku" + (off ? " is-excluded" : "") },
-      h("span", { class: "fp-sku-name", text: s.label }),
-      off ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null,
-      h("button", {
-        type: "button",
-        class: "btn fp-sku-toggle",
-        "aria-pressed": String(off),
-        "data-sku": s.id,
-        "aria-label": off ? `Include ${s.label} again` : `Exclude ${s.label}`,
-        text: off ? "Include" : "Exclude",
-        onclick: () => toggleExclusion(s.id),
-      }),
+      "tr",
+      { class: "fp-m" + (off ? " is-excluded" : ""), "data-metric-sku": s.id },
+      h("th", { scope: "row", class: "fp-c-pack" }, s.label, off ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null),
+      cells,
+      h("td", { class: "fp-c-incl", "data-label": "Include in fill" }, h("label", { class: "fp-incl-label" }, box, h("span", { class: "fp-incl-text", text: "Include" }))),
     );
   });
-  elSkuList.replaceChildren(...items);
+  elMetricsBody.replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan: "13", class: "fp-sku-empty", text: state.productId ? "No active pack sizes." : "" }))]));
   const n = state.excluded.size;
-  elExclCount.textContent = n ? `${n} excluded` : "";
+  elExclCount.textContent = n ? `${n} left out` : "";
   elExclClear.hidden = n === 0;
   updatePrefsLine();
-  if (!state.skus.length && state.productId) {
-    elSkuList.replaceChildren(h("li", { class: "fp-sku-empty", text: "No active pack sizes." }));
-  }
 }
 
 function toggleExclusion(skuId) {
@@ -407,131 +486,110 @@ function toggleExclusion(skuId) {
   if (state.busy) return;
   if (state.excluded.has(skuId)) state.excluded.delete(skuId);
   else {
-    if (state.urgent.some((u) => Number(u.skuId) === skuId)) {
-      const s = state.skus.find((x) => x.id === skuId);
+    const s = state.skus.find((x) => x.id === skuId);
+    if (urgentOf(skuId).length) {
       elExclMsg.textContent = `${s ? s.label : "This pack size"} has an urgent order. Remove or change the urgent order before excluding it.`;
+      renderMatrix();
       return;
     }
     if (state.excluded.size >= LIMITS.exclusions) {
       elExclMsg.textContent = `At most ${LIMITS.exclusions} pack sizes can be excluded.`;
+      renderMatrix();
       return;
     }
     state.excluded.add(skuId);
   }
-  renderSkus();
+  renderMatrix();
   renderUrgent();
   markStale();
-  const btn = elSkuList.querySelector(`[data-sku="${skuId}"]`);
-  btn?.focus();
+  elMetricsBody.querySelector(`[data-sku="${skuId}"]`)?.focus();
 }
 
-elExclClear.addEventListener("click", () => {
+elExclClear.addEventListener("click", (e) => {
+  e.preventDefault(); // inside the drawer summary: do not toggle it
+  e.stopPropagation();
   state.excluded.clear();
   elExclMsg.textContent = "";
-  renderSkus();
+  renderMatrix();
   renderUrgent();
   markStale();
-  elSkuList.querySelector("button")?.focus();
 });
 
-/* ───────────── urgent orders ───────────── */
+/* ───────────── urgent orders: SKU × region table ───────────── */
 
-function renderUrgent(focusKey) {
-  const rows = state.urgent.map((u, i) => {
-    const skuSel = h(
-      "select",
-      { class: "fp-line-sku", "aria-label": `Urgent order ${i + 1} pack size`, "data-key": u.key },
-      h("option", { value: "", text: "Pack size…" }),
-      state.skus.map((s) => {
-        const off = state.excluded.has(s.id);
-        return h("option", {
-          value: s.id,
-          disabled: off,
-          selected: String(s.id) === String(u.skuId),
-          text: off ? `${s.label} (excluded)` : s.label,
-        });
-      }),
-    );
-    skuSel.value = u.skuId || "";
-    const reg = h(
-      "select",
-      { class: "fp-line-region", "aria-label": `Urgent order ${i + 1} region` },
-      h("option", { value: "", text: "Region…" }),
-      Object.entries(REGIONS).map(([code, name]) =>
-        h("option", { value: code, selected: u.region === code, text: `${code} – ${name}` }),
-      ),
-    );
-    reg.value = u.region || "";
-    const qty = h("input", {
-      class: "fp-line-units",
-      type: "text",
-      inputmode: "numeric",
-      autocomplete: "off",
-      placeholder: "Packs",
-      "aria-label": `Urgent order ${i + 1} packs`,
-      value: u.units,
-    });
-    const err = h("div", { class: "fp-field-err fp-line-err", role: "alert" });
-    const wire = (el, key, ev) =>
-      el.addEventListener(ev, () => {
-        u[key] = el.value;
-        err.textContent = "";
-        el.removeAttribute("aria-invalid");
-        onUrgentChanged();
+const urgentKey = (sku, region) => `${sku}:${region}`;
+const cleanUnits = (v) => String(v ?? "").trim();
+/** Urgent entries (any non-blank) for one pack size. */
+const urgentOf = (skuId) => Object.keys(REGIONS).filter((r) => cleanUnits(state.urgentQty[urgentKey(skuId, r)]) !== "");
+let lastUrgentRefs = [];
+const urgentLinesIn = () => {
+  lastUrgentRefs = [];
+  const lines = [];
+  for (const s of state.skus)
+    for (const region of Object.keys(REGIONS)) {
+      const units = cleanUnits(state.urgentQty[urgentKey(s.id, region)]);
+      if (units === "") continue;
+      lines.push({ skuId: s.id, region, units, name: `${s.label} ${region}` });
+      lastUrgentRefs.push(urgentKey(s.id, region));
+    }
+  return lines;
+};
+
+function updatePrefsLine() {
+  const parts = [];
+  const ex = state.skus.filter((k) => state.excluded.has(k.id)).map((k) => k.label);
+  if (ex.length) parts.push(`Excluded: ${ex.join(", ")}`);
+  const urg = [];
+  for (const s of state.skus)
+    for (const region of Object.keys(REGIONS)) {
+      const t = cleanUnits(state.urgentQty[urgentKey(s.id, region)]);
+      if (/^[1-9][0-9]*$/.test(t)) urg.push(`${s.label} → ${region} × ${t}`);
+    }
+  if (urg.length) parts.push(`Urgent: ${urg.join(", ")}`);
+  elPrefsLine.hidden = parts.length === 0;
+  elPrefsLine.textContent = parts.join(" · ");
+  elUrgentCount.textContent = urg.length ? `${urg.length} order${urg.length === 1 ? "" : "s"}` : "";
+}
+
+function renderUrgent() {
+  const rows = state.skus.map((s) => {
+    const off = state.excluded.has(s.id);
+    const inp = (region) => {
+      const el = h("input", {
+        type: "text",
+        class: "fp-urg",
+        inputmode: "numeric",
+        autocomplete: "off",
+        placeholder: "0",
+        "data-sku": s.id,
+        "data-region": region,
+        "aria-label": `${s.label} urgent packs, ${region}`,
+        value: state.urgentQty[urgentKey(s.id, region)] || "",
+        disabled: off,
       });
-    wire(skuSel, "skuId", "change");
-    wire(reg, "region", "change");
-    wire(qty, "units", "input");
-    qty.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        elRun.click();
-      }
-    });
-    const del = h("button", {
-      type: "button",
-      class: "btn fp-line-del",
-      "aria-label": `Remove urgent order ${i + 1}`,
-      text: "✕",
-      onclick: () => {
-        state.urgent = state.urgent.filter((x) => x.key !== u.key);
-        renderUrgent();
-        onUrgentChanged();
-        (elUrgentLines.querySelector("select") || $("fp-urgent-add")).focus();
-      },
-    });
-    const line = h("div", { class: "fp-line", "data-key": u.key }, skuSel, reg, qty, del, err);
-    return line;
+      el.value = state.urgentQty[urgentKey(s.id, region)] || "";
+      el.disabled = off;
+      el.addEventListener("input", () => {
+        state.urgentQty[urgentKey(s.id, region)] = el.value;
+        el.removeAttribute("aria-invalid");
+        elUrgentMsg.textContent = "";
+        elExclMsg.textContent = "";
+        updatePrefsLine();
+        markStale();
+      });
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          elRun.click();
+        }
+      });
+      return h("td", { class: "num" }, el);
+    };
+    return h("tr", { class: off ? "is-excluded" : "" }, h("th", { scope: "row", class: "fp-c-pack" }, s.label, off ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null), inp("IK"), inp("OK"));
   });
-  elUrgentLines.replaceChildren(...rows);
-  if (focusKey) elUrgentLines.querySelector(`[data-key="${focusKey}"]`)?.focus();
+  elUrgentBody.replaceChildren(...rows);
   updatePrefsLine();
 }
-
-function onUrgentChanged() {
-  updatePrefsLine();
-  elUrgentMsg.textContent = "";
-  const pre = buildRequest({ productId: 1, bulk: "1", urgentLines: urgentLinesIn(), excluded: [...state.excluded] });
-  elUrgentNote.textContent = pre.merged.length
-    ? `${pre.merged.join(" ")} Combined automatically when you calculate.`
-    : "";
-  markStale();
-}
-
-const urgentLinesIn = () => state.urgent.map((u) => ({ skuId: u.skuId, region: u.region, units: u.units }));
-
-$("fp-urgent-add").addEventListener("click", () => {
-  if (state.busy) return;
-  if (state.urgent.length >= LIMITS.urgentLines) {
-    elUrgentMsg.textContent = `At most ${LIMITS.urgentLines} urgent lines are allowed.`;
-    return;
-  }
-  elPrefs.open = true;
-  const key = `u${++state.lineKey}`;
-  state.urgent.push({ key, skuId: "", region: "", units: "" });
-  renderUrgent(key);
-  markStale();
-});
 
 /* ───────────── stale handling ───────────── */
 
@@ -587,30 +645,32 @@ function focusFirstInvalid(errors) {
   if (first.field === "bulk") elBulk.focus();
   else if (first.field === "product") elProd._sasvSearch?.input?.focus?.();
   else if (first.field === "urgent" && first.line !== undefined) {
-    const u = state.urgent[first.line];
-    elUrgentLines.querySelector(`[data-key="${u?.key}"]`)?.focus();
+    const [sku, region] = String(lastUrgentRefs[first.line] || "").split(":");
+    elUrgentBody.querySelector(`[data-sku="${sku}"][data-region="${region}"]`)?.focus();
   }
 }
 
 function showValidation(errors) {
-  if (errors.some((e) => e.field === "urgent")) elPrefs.open = true;
+  if (errors.some((e) => e.field === "urgent")) elUrgentDrawer.open = true;
   elMsg.textContent = "";
   elBulkErr.textContent = "";
   elUrgentMsg.textContent = "";
-  elUrgentLines.querySelectorAll(".fp-line-err").forEach((n) => (n.textContent = ""));
+  elUrgentBody.querySelectorAll(".fp-urg").forEach((n) => n.removeAttribute("aria-invalid"));
   const general = [];
+  const urgentMsgs = [];
   for (const e of errors) {
     if (e.field === "bulk") {
       elBulkErr.textContent = e.message;
       elBulk.setAttribute("aria-invalid", "true");
-    } else if (e.field === "urgent" && e.line !== undefined) {
-      const u = state.urgent[e.line];
-      const slot = elUrgentLines.querySelector(`.fp-line[data-key="${u?.key}"] .fp-line-err`);
-      if (slot) slot.textContent = e.message;
-      else general.push(e.message);
-    } else if (e.field === "urgent") elUrgentMsg.textContent = e.message;
-    else general.push(e.message);
+    } else if (e.field === "urgent") {
+      urgentMsgs.push(e.message);
+      if (e.line !== undefined) {
+        const [sku, region] = String(lastUrgentRefs[e.line] || "").split(":");
+        elUrgentBody.querySelector(`[data-sku="${sku}"][data-region="${region}"]`)?.setAttribute("aria-invalid", "true");
+      }
+    } else general.push(e.message);
   }
+  elUrgentMsg.textContent = urgentMsgs.join(" ");
   if (general.length) elMsg.textContent = general.join(" ");
   focusFirstInvalid(errors);
 }
@@ -634,7 +694,6 @@ async function calculate() {
     return;
   }
   showValidation([]);
-  elUrgentNote.textContent = built.merged.length ? `${built.merged.join(" ")} Combined for this calculation.` : "";
 
   // New calculation: the previous plan no longer represents the inputs.
   clearResult();
@@ -757,13 +816,9 @@ function renderResult(plan, request) {
   elFoot.replaceChildren(h("tr", { class: "fp-sub" }, h("th", { scope: "row", text: "All pack sizes" }), ft.map((x, i) => h("td", { class: x.cls, "data-label": heads[i + 1][0], text: x.txt }))));
 
   /* detail drawer: stock, demand and cover by region */
-  const dcols = ["Pack", "Region", "MRP", "Stock", "Forecast / mo", "12-mo avg", "Demand used", "MOS now", "Urgent", "Auto", "MOS after", "Status"];
-  elDetailHead.replaceChildren(h("tr", {}, dcols.map((n, i) => h("th", { scope: "col", class: i >= 2 && i <= 10 ? "num" : "", text: n }))));
+  const dcols = ["Pack", "Region", "Stock", "Forecast / mo", "12-mo avg", "Demand used", "MOS now", "Urgent", "Auto", "MOS after", "Status"];
+  elDetailHead.replaceChildren(h("tr", {}, dcols.map((n, i) => h("th", { scope: "col", class: i >= 2 && i <= 9 ? "num" : "", text: n }))));
   const qty = (n) => (Number.isInteger(n) ? String(n) : (Math.round(n * 100) / 100).toFixed(2)); // display only
-  const mrpOf = (r) => {
-    const v = state.mrp?.[r.sku_id]?.[r.region_code];
-    return v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : String(Number(v));
-  };
   const drows = [];
   for (const s of plan.skus) {
     for (const r of s.rows) {
@@ -774,7 +829,6 @@ function renderResult(plan, request) {
           { class: ["fp-r", r.excluded ? "is-excluded" : "", review ? "is-review" : ""].join(" ").trim() },
           h("td", { class: "fp-c-pack", text: r.label }),
           h("td", { text: r.region_code }),
-          h("td", { class: "num", text: mrpOf(r) }),
           h("td", { class: "num", text: String(r.stock) }),
           h("td", { class: "num", text: r.forecast_missing ? "—" : qty(r.effective) }),
           h("td", { class: "num", text: qty(r.avg12) }),
@@ -789,13 +843,7 @@ function renderResult(plan, request) {
     }
   }
   elDetailBody.replaceChildren(...drows);
-  elDetail.open = true; // stock, forecast, MOS and MRP are decision inputs: shown with the plan, collapsible
-
-  /* as-of chip derived from the response only */
-  elAsOf.hidden = false;
-  elAsOf.textContent = plan.stockDates.length
-    ? `Stock as of ${plan.stockDates[0]}${plan.stockDates.length > 1 ? ` – ${plan.stockDates[plan.stockDates.length - 1]}` : ""}`
-    : "No stock snapshot";
+  $("fp-detail-sub").textContent = `by pack size and region, as used by the plan${plan.targetMos === null ? "" : ` · target cover ${fmtMos(plan.targetMos)} months`}`;
 
   /* workings (same sections as the clipboard text) */
   elWorkBody.replaceChildren(

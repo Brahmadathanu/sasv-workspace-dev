@@ -175,25 +175,26 @@ export function buildRequest({ productId, bulk, urgentLines = [], excluded = [] 
     const blank = !ln || (!ln.skuId && !String(ln.units ?? "").trim());
     if (blank) return; // an untouched blank line is simply ignored
     const lineNo = i + 1;
+    const who = ln.name || `Urgent line ${lineNo}`; // the matrix passes e.g. "450 mL IK"
     const skuId = Number(ln.skuId);
     if (!Number.isSafeInteger(skuId) || skuId < 1) {
-      errors.push({ field: "urgent", line: i, message: `Urgent line ${lineNo}: choose a pack size.` });
+      errors.push({ field: "urgent", line: i, message: `${who}: choose a pack size.` });
       return;
     }
     if (ln.region !== "IK" && ln.region !== "OK") {
-      errors.push({ field: "urgent", line: i, message: `Urgent line ${lineNo}: choose IK or OK.` });
+      errors.push({ field: "urgent", line: i, message: `${who}: choose IK or OK.` });
       return;
     }
     const u = parseUnits(ln.units);
     if (!u.ok) {
-      errors.push({ field: "urgent", line: i, message: `Urgent line ${lineNo}: ${u.error}` });
+      errors.push({ field: "urgent", line: i, message: `${who}: ${u.error}` });
       return;
     }
     if (exclSet.has(skuId)) {
       errors.push({
         field: "urgent",
         line: i,
-        message: `Urgent line ${lineNo}: this pack size is also excluded. Remove the exclusion or the urgent order.`,
+        message: `${who}: this pack size is also excluded. Remove the exclusion or the urgent order.`,
       });
       return;
     }
@@ -455,6 +456,21 @@ export function classifyWarnings(plan) {
 }
 
 /* ───────────── presentation helpers ───────────── */
+
+/** First day of the month the server plans for (same rule as the server: the next month after the 25th). */
+export function forecastMonth(now = new Date()) {
+  const y = now.getFullYear();
+  const m = now.getMonth() + (now.getDate() > 25 ? 1 : 0);
+  const d = new Date(y, m, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+}
+
+/** Pre-calculation months of stock: stock ÷ governed forecast; null when there is no forecast. Display only. */
+export function coverOf(stock, forecast) {
+  const f = Number(forecast);
+  const s = Number(stock);
+  return Number.isFinite(f) && f > 0 && Number.isFinite(s) ? s / f : null;
+}
 
 export const fmtMos = (v) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(2));
 export const fmtInt = (n) => (Number.isFinite(n) ? String(n) : "—");

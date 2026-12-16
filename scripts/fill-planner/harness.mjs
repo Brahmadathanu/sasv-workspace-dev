@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { forecastMonth } from "../../public/shared/js/fill-planner-core.js";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../public");
@@ -127,8 +128,32 @@ export const MRP_ROWS = [
   { sku_id: 295, mrp_ik: 100, mrp_ok: 110 },
   { sku_id: 297, mrp_ik: 410, mrp_ok: 420 },
 ];
+export const GODOWNS = [
+  { id: 1, code: "HO_IK" },
+  { id: 2, code: "HO_OK" },
+  { id: 3, code: "KKD" },
+];
+const TODAY = new Date().toISOString().slice(0, 10);
+export const STOCK_ROWS = [
+  { sku_id: 295, godown_id: 1, qty_units: "1021", as_of_date: TODAY },
+  { sku_id: 295, godown_id: 3, qty_units: "40", as_of_date: TODAY },
+  { sku_id: 295, godown_id: 2, qty_units: "175", as_of_date: TODAY },
+  { sku_id: 296, godown_id: 1, qty_units: "2268", as_of_date: TODAY },
+  { sku_id: 296, godown_id: 2, qty_units: "816", as_of_date: TODAY },
+];
+const MONTH = forecastMonth();
+export const FORECAST_ROWS = [
+  { sku_id: 295, godown_id: 1, month_start: MONTH, demand_effective: "190" },
+  { sku_id: 295, godown_id: 3, month_start: MONTH, demand_effective: "34" },
+  { sku_id: 295, godown_id: 2, month_start: MONTH, demand_effective: "54" },
+  { sku_id: 296, godown_id: 1, month_start: MONTH, demand_effective: "300" },
+  { sku_id: 296, godown_id: 2, month_start: MONTH, demand_effective: "143" },
+  { sku_id: 297, godown_id: 1, month_start: MONTH, demand_effective: "100" },
+  { sku_id: 297, godown_id: 2, month_start: MONTH, demand_effective: "54" },
+  { sku_id: 295, godown_id: 1, month_start: "2020-01-01", demand_effective: "9999" }, // another month: must be ignored
+];
 export const baseCfg = (over = {}) => ({
   session: SESSION, allowed: true,
-  tables: { products: PRODUCTS, product_skus: SKU_ROWS, v_sku_mrp_current: MRP_ROWS },
+  tables: { products: PRODUCTS, product_skus: SKU_ROWS, v_sku_mrp_current: MRP_ROWS, godowns: GODOWNS, v_sku_stock_current: STOCK_ROWS, v_forecast_baseline_effective: FORECAST_ROWS },
   ...over,
 });

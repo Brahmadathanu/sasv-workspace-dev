@@ -40,7 +40,7 @@ test("Electron serves and runs the shared Fill Planner route end to end (mocked 
     assert.ok(assets.some((n) => /fill-planner\.js\?v=/.test(n)) && assets.some((n) => /fill-planner-core\.js\?v=/.test(n)) && assets.some((n) => /sasv-fill-planner\.css\?v=/.test(n)), assets.join(", "));
     await win.evaluate((plan) => window.__fp.setRpc("calc_fill_plan", `async () => ({ data: ${JSON.stringify(plan)}, error: null })`), PLAN_240());
     await win.evaluate(() => { const s = document.getElementById("fp-product"); s.value = "247"; s.dispatchEvent(new Event("change", { bubbles: true })); });
-    await win.waitForSelector("#fp-sku-list li", { state: "attached" });
+    await win.waitForSelector("#fp-metrics-body tr.fp-m", { state: "attached" });
     await win.fill("#fp-bulk", "240");
     await win.click("#fp-run");
     await win.waitForSelector("#fp-result:not([hidden])");

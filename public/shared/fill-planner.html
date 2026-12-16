@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SASV WORKSPACE | Fill Planner</title>
     <link rel="stylesheet" href="../shared/css/style.css" />
-    <link rel="stylesheet" href="../shared/css/sasv-fill-planner.css?v=20261215-fp2" />
+    <link rel="stylesheet" href="../shared/css/sasv-fill-planner.css?v=20261216-fp3" />
     <link rel="manifest" href="../utilities-hub/manifest.webmanifest" />
     <link
       rel="icon"
@@ -34,11 +34,14 @@
         <div class="fp-header-copy">
           <h1 class="sasv-module-title">Fill Planner</h1>
           <p class="page-sub">
-            Distribute available bulk across pack sizes and regions.
+            Calculate fill quantities by product, bulk, and optional urgent orders.
           </p>
         </div>
         <div class="header-actions actions">
-          <span id="fp-asof" class="fp-asof" hidden></span>
+          <div id="fp-updated" class="sc-snapshot" role="status" aria-label="Stock snapshot" hidden>
+            <span class="sc-snapshot-dot" aria-hidden="true"></span>
+            <span class="sc-snapshot-label" id="fp-asof"></span>
+          </div>
           <button type="button" id="homeBtn" class="btn">HOME</button>
         </div>
       </header>
@@ -91,46 +94,54 @@
           </div>
         </section>
 
-        <!-- 2 · Filling preferences (optional): one drawer, summary always visible -->
+        <!-- 2 · SKU Metrics (stock, forecast and cover before filling) and optional urgent orders -->
         <div id="fp-setup" class="fp-setup" hidden>
-          <details id="fp-prefs" class="fp-drawer">
+          <details id="fp-metrics-drawer" class="fp-drawer" open>
             <summary class="fp-drawer-summary">
-              <span class="fp-drawer-title">Filling preferences</span>
-              <span class="fp-count">optional — exclude pack sizes, add urgent orders</span>
+              <span class="fp-drawer-title">SKU Metrics</span>
+              <span id="fp-excl-count" class="fp-count" aria-live="polite"></span>
+              <button type="button" id="fp-excl-clear" class="fp-link" hidden>
+                Include all
+              </button>
             </summary>
-            <div class="fp-prefs-body">
-              <section aria-labelledby="fp-h-skus">
-                <div class="fp-panel-head">
-                  <h2 id="fp-h-skus" class="fp-h">Pack sizes to exclude</h2>
-                  <span id="fp-excl-count" class="fp-count" aria-live="polite"></span>
-                  <button type="button" id="fp-excl-clear" class="fp-link" hidden>
-                    Clear exclusions
-                  </button>
-                </div>
-                <p class="fp-hint">
-                  An excluded pack size is left out in both regions. Its share
-                  goes to the other pack sizes.
-                </p>
-                <ul id="fp-sku-list" class="fp-sku-list"></ul>
-                <div id="fp-excl-msg" class="fp-field-err" role="alert"></div>
-              </section>
-
-              <section aria-labelledby="fp-h-urgent">
-                <div class="fp-panel-head">
-                  <h2 id="fp-h-urgent" class="fp-h">Urgent orders</h2>
-                </div>
-                <p class="fp-hint">
-                  Urgent packs are filled first. They use bulk but do not count
-                  as stock cover.
-                </p>
-                <div id="fp-urgent-lines" class="fp-urgent-lines"></div>
-                <div id="fp-urgent-msg" class="fp-field-err" role="alert"></div>
-                <div id="fp-urgent-note" class="fp-note" role="status"></div>
-                <button type="button" id="fp-urgent-add" class="btn">
-                  + Add urgent order
-                </button>
-              </section>
+            <div class="fp-table-wrap fp-metrics-wrap">
+              <table id="fp-metrics-table" class="fp-plan-table fp-metrics-table">
+                <caption class="sr-only">
+                  MRP, stock, forecast and months of stock (MOS) by pack size
+                  and depot, with a choice to include or leave out each pack
+                  size
+                </caption>
+                <thead id="fp-metrics-head"></thead>
+                <tbody id="fp-metrics-body"></tbody>
+              </table>
             </div>
+            <p id="fp-metrics-note" class="fp-hint"></p>
+            <div id="fp-excl-msg" class="fp-field-err" role="alert"></div>
+          </details>
+
+          <details id="fp-urgent-drawer" class="fp-drawer">
+            <summary class="fp-drawer-summary">
+              <span class="fp-drawer-title">Urgent Orders (optional)</span>
+              <span id="fp-urgent-count" class="fp-count" aria-live="polite"></span>
+            </summary>
+            <p class="fp-hint">
+              Packs to fill first for Inside Kerala (IK) or Outside Kerala (OK).
+              They use bulk but do not count as stock cover.
+            </p>
+            <div class="fp-table-wrap fp-urgent-wrap">
+              <table id="fp-urgent-table" class="fp-plan-table fp-urgent-table">
+                <caption class="sr-only">Urgent packs by pack size and region</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">SKU</th>
+                    <th scope="col" class="num">IK (Nos)</th>
+                    <th scope="col" class="num">OK (Nos)</th>
+                  </tr>
+                </thead>
+                <tbody id="fp-urgent-body"></tbody>
+              </table>
+            </div>
+            <div id="fp-urgent-msg" class="fp-field-err" role="alert"></div>
           </details>
           <p id="fp-prefs-line" class="fp-prefs-line" hidden></p>
         </div>
@@ -180,14 +191,16 @@
 
           <details id="fp-detail" class="fp-drawer fp-drawer--flat">
             <summary class="fp-drawer-summary">
-              <span class="fp-drawer-title">Stock, forecast, MOS and MRP by region</span>
+              <span class="fp-drawer-title">Stock and cover after filling</span>
+              <span id="fp-detail-sub" class="fp-count">by pack size and region, as used by the plan</span>
             </summary>
             <div id="fp-detail-notes" class="fp-notes"></div>
             <div class="fp-table-wrap">
               <table id="fp-detail-table" class="fp-plan-table fp-detail-table">
                 <caption class="sr-only">
-                  Reference MRP, stock, forecast, demand used and months of stock
-                  (MOS) before and after filling, by pack size and region
+                  Stock, forecast, demand used, urgent and automatic packs and
+                  months of stock (MOS) before and after filling, by pack size
+                  and region
                 </caption>
                 <thead id="fp-detail-head"></thead>
                 <tbody id="fp-detail-body"></tbody>
@@ -227,7 +240,7 @@
       </div>
     </div>
 
-    <script type="module" src="../shared/js/fill-planner.js?v=20261215-fp2"></script>
+    <script type="module" src="../shared/js/fill-planner.js?v=20261216-fp3"></script>
     <script>
       if ("serviceWorker" in navigator) {
         // Hosting-aware: Electron's loopback server serves the repo root (pages live
