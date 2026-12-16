@@ -294,6 +294,8 @@ export const num = (v) => (hasV(v) ? Number(v) : null);
 export function fmtInt(v) { return hasV(v) ? Math.round(Number(v)).toLocaleString("en-IN") : "—"; }
 export function fmtDec(v, dp = 1) { return hasV(v) ? Number(v).toLocaleString("en-IN", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : "—"; }
 export function fmtQty(v) { if (!hasV(v)) return "—"; const x = Number(v); return x.toLocaleString("en-IN", { maximumFractionDigits: Math.abs(x) >= 1000 ? 0 : Math.abs(x) >= 100 ? 1 : 2 }); }
+// Package counts are counts of packs, never weight or volume. Signed (a net return keeps its minus sign); null is "no observation" and is never shown as zero.
+export function fmtPkg(v) { if (!hasV(v)) return "—"; const x = Number(v); return `${x < 0 ? "−" : ""}${Math.abs(x).toLocaleString("en-IN", { maximumFractionDigits: Number.isInteger(x) ? 0 : 2 })}`; }
 export function fmtPct(v, dp = 1) { return hasV(v) ? `${Number(v).toLocaleString("en-IN", { minimumFractionDigits: dp, maximumFractionDigits: dp })}%` : "—"; }
 // Compact Indian money: ₹1.23 Cr / ₹4.5 L / ₹12,345. Presentation only; the exact amount is always in the annexure.
 export function fmtInr(v, { compact = true } = {}) {

@@ -1,9 +1,9 @@
 // Monthly Consolidated WIP Statement — formal Finance presentation, spreadsheet export and PDF.
 // The 13-cell rows, totals and every number come from the server document as exact decimal tokens. This module formats and lays out;
 // it performs no rate lookup, no ABS adjustment, no conversion and no summation. Export is refused unless the section is CERTIFIED.
-import { tokenOf, fmtToken, fmtDate, fmtInstant, statusInfo, reasonLabel, periodLabel, isoWeekday } from "./periodic-reporting-contract.js?v=20261217-pr4";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr4";
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261217-pr4";
+import { tokenOf, fmtToken, fmtDate, fmtInstant, statusInfo, reasonLabel, periodLabel, isoWeekday } from "./periodic-reporting-contract.js?v=20261217-pr5";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr5";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261217-pr5";
 
 export const GROUPS = Object.freeze([
   { title: "Without Packing", sub: "Bulk plus converted bottled stock", cols: [3, 4, 5] },

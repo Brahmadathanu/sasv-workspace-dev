@@ -1,10 +1,10 @@
 // Periodic Management Reporting — output: portrait share images, A4 PDF, print, downloads.
 // Images are drawn from the same report HTML through an SVG <foreignObject> (system and bundled fonts embedded), so what is shared is
 // what is on screen. Annexure tables are written as vector text so every row is present and searchable; nothing is truncated.
-import { PdfDoc, textWidth, fitText, winAnsi } from "./periodic-reporting-pdf.js?v=20261217-pr4";
-import { buildReportPdf } from "./periodic-reporting-report.js?v=20261217-pr4";
-import { zipStore } from "./periodic-reporting-wip.js?v=20261217-pr4";
-import { fmtDate, fmtInstant, periodLabel, KINDS } from "./periodic-reporting-contract.js?v=20261217-pr4";
+import { PdfDoc, textWidth, fitText, winAnsi } from "./periodic-reporting-pdf.js?v=20261217-pr5";
+import { buildReportPdf } from "./periodic-reporting-report.js?v=20261217-pr5";
+import { zipStore } from "./periodic-reporting-wip.js?v=20261217-pr5";
+import { fmtDate, fmtInstant, periodLabel, KINDS } from "./periodic-reporting-contract.js?v=20261217-pr5";
 
 const FONT_FILES = [
   ["Inter", 400, "../fonts/inter/latin-400-normal.woff2"], ["Inter", 500, "../fonts/inter/latin-500-normal.woff2"], ["Inter", 600, "../fonts/inter/latin-600-normal.woff2"], ["Inter", 700, "../fonts/inter/latin-700-normal.woff2"],
@@ -13,7 +13,7 @@ let assets = null;
 const b64 = (buf) => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 export async function loadAssets(base = new URL("./", import.meta.url)) {
   if (assets) return assets;
-  const cssUrl = new URL("../periodic-reporting/sasv-periodic-reporting.css?v=20261217-pr4", base);
+  const cssUrl = new URL("../periodic-reporting/sasv-periodic-reporting.css?v=20261217-pr5", base);
   let css = await (await fetch(cssUrl)).text();
   css = css.replace(/@font-face\s*\{[^}]*\}/g, "").replace(/@import[^;]+;/g, "");
   const faces = [];
