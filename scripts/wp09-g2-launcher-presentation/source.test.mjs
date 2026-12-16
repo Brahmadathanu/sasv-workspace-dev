@@ -34,7 +34,7 @@ check("W2 shared presentation module has no Supabase import, no network, no perm
 check("W3 contract is data only (79 frozen tuples; no routes, grants or targets)", (readFile("public/shared/js/launcher-presentation-contract.js").match(/Object\.freeze\(\[/g) || []).length === 79 && !/route_path|target_key|module:|\.html/.test(readFile("public/shared/js/launcher-presentation-contract.js").replace(/^\/\/.*$/gm, "")));
 
 // ---- exactly one default-off flag; no activation anywhere ----
-const flagHits = [...changed].filter((f) => /\.(js|html|mjs)$/.test(f) && !f.startsWith("scripts/") && !f.startsWith("docs/")).filter((f) => readFile(f).includes("LAUNCHER_PRESENTATION_V1"));
+const flagHits = [...changed].filter((f) => /\.(js|html|mjs)$/.test(f) && !f.startsWith("scripts/") && !f.startsWith("docs/")).filter((f) => fs.existsSync(`${repoRoot}/${f}`) && readFile(f).includes("LAUNCHER_PRESENTATION_V1"));
 check("X1 flag identifier LAUNCHER_PRESENTATION_V1 is defined once and read via localStorage exact value '1'", /export const LAUNCHER_PRESENTATION_V1 = "LAUNCHER_PRESENTATION_V1"/.test(lp) && /getItem\?\.\(LAUNCHER_PRESENTATION_V1\) === "1"/.test(lp));
 check("X2 no code anywhere sets the flag (no setItem of LAUNCHER_PRESENTATION_V1 in runtime files)", !flagHits.some((f) => /setItem\([^)]*LAUNCHER_PRESENTATION_V1/.test(readFile(f).replace(/^\s*\/\/.*$/gm, ""))) && !/setItem\(\s*(LAUNCHER_PRESENTATION_V1|"LAUNCHER_PRESENTATION_V1")/.test(lpCode));
 check("X3 flag is independent of the eleven COSTING_* flags", !/COSTING_/.test(lpCode));
@@ -45,12 +45,18 @@ function presentationEntryGuards(indexSource, hubSource) {
     /if \(presentationOn\) \{\s*document\.documentElement\.dataset\.launcherPresentation/.test(src)
   ) && /if \(!presentationOn\) \{[\s\S]*?section\.items\.map\(renderModuleLink\)[\s\S]*?else \{\s*const plan = planSection/.test(indexSource) &&
     /if \(!presentationOn\) \{[\s\S]*?list\.forEach[\s\S]*?else \{\s*html \+= renderSectionPresentation/.test(hubSource) &&
-    /if \(presentationOn\) renderHubTools\(session, utilities, accessMap\);/.test(hubSource) &&
     /if \(presentationOn\) syncPresentationGroups\(\);/.test(indexSource);
 }
-check("X4 presentation CSS, renderers and tools require explicit flag guards", presentationEntryGuards(idx, hub));
-check("X4M1 unconditional PWA tools mutation is rejected", !presentationEntryGuards(idx, hub.replace("if (presentationOn) renderHubTools(session, utilities, accessMap);", "renderHubTools(session, utilities, accessMap);")));
+function pwaToolGuards(hubSource) {
+  return /^\s{2}renderHubTools\(session, utilities, accessMap\);$/m.test(hubSource) &&
+    /async function render\(reason = "manual"\) \{\s*presentationRenderVersion\+\+;\s*clearHubTools\(\);/.test(hubSource) &&
+    /if \(renderVersion !== presentationRenderVersion\) return;/.test(hubSource) &&
+    !/presentationOn &&|presentationOn\) clearHubTools|presentationOn\) renderHubTools/.test(hubSource);
+}
+check("X4 optional presentation CSS, groups and Electron group sync remain flag-gated; PWA basic tools and lifecycle guards are always active", presentationEntryGuards(idx, hub) && pwaToolGuards(hub));
+check("X4M1 flag-gated PWA tools mutation is rejected", !pwaToolGuards(hub.replace("  renderHubTools(session, utilities, accessMap);", "  if (presentationOn) renderHubTools(session, utilities, accessMap);")));
 check("X4M2 unconditional Electron group sync mutation is rejected", !presentationEntryGuards(idx.replace("if (presentationOn) syncPresentationGroups();", "syncPresentationGroups();"), hub));
+check("X4M3 flag-gated PWA render invalidation mutation is rejected", !pwaToolGuards(hub.replace("  presentationRenderVersion++;", "  if (presentationOn) presentationRenderVersion++;")));
 
 // ---- service worker: delivery of the changed scripts without touching existing behaviour ----
 const sw = readFile("public/sw.js"), swBase = baselineFile("public/sw.js");
