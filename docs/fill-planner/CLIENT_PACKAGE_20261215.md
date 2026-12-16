@@ -10,7 +10,7 @@
 | `public/shared/js/fill-planner-core.js` (new) | DOM-free: request validation, exact decimal helpers, response validation/model, warnings, plan and workings text. No allocation logic. |
 | `public/shared/css/sasv-fill-planner.css` | Rewritten, scoped to `body.sasv-fill-planner`, shared tokens only. Desktop table, ≤640px cards. |
 | `scripts/fill-planner/*` (new) | `fixtures.mjs`, `core.test.mjs`, `harness.mjs`, `browser.test.mjs`, `serve.mjs` (owner preview). |
-| `package.json` | `test:fill-planner` script. |
+| `package.json` | unchanged from main (the `test:fill-planner` convenience script was withdrawn so the Debtor KYC "no package change" regression stays strict). |
 | `docs/fill-planner/evidence/*.png` | Screenshots from the mocked browser run. |
 
 Removed: client bulk deduction, per-line `product_skus` lookups at calculate time, separate normal/debug RPCs, overshoot switch, benefit/score text, `v_fill_inputs` and `sku_stock_snapshot` reads, `v_sku_mrp_current` pricing reads, depot-wise pre-calculation metrics table, global snapshot chip, localStorage-free (nothing is persisted).
@@ -77,7 +77,7 @@ Latest `origin/main` (`00e36815`) has `CACHE_NAME = "hub-cache-v396"` and no oth
 **Collateral test edits (assertion text only, no behaviour change):** about 40 existing tests that pin the current cache generation were advanced from `hub-cache-v396` to `hub-cache-v397`; `pec-protected-path-guard.test.mjs` gained a Fill Planner pin block (accept on its branch, reject on any other branch, extra character, removed rule, other cache generation, missing context, unreadable file, migration beside sw.js) and its two unconditional v396 assertions became conditional on the live file being that release; `wp10-g2-safeguards/wp11-approved-delta.mjs` gained the fourth exact permit (cache line + the four added lines); `mis-g7-reporting/static.test.mjs` accepts the sw.js only when it is the pinned hash. The `fixtures/sw-v39x.js` fixtures were left frozen. Before/after runs of all 139 service-worker-related scripts show no new failures; the ~85 scripts that already fail on main (missing local data, DB access, network) fail identically.
 
 ## Tests (R2)
-* `npm run test:fill-planner`: core 14 + browser 35 + Electron 1 = **50 pass, 0 fail** (browser tests use a stubbed Supabase module; Electron test launches the real unpackaged app and runs the shared route through its loopback server).
+* `node --test scripts/fill-planner/*.test.mjs`: core 14 + browser 35 + Electron 1 = **50 pass, 0 fail** (browser tests use a stubbed Supabase module; Electron test launches the real unpackaged app and runs the shared route through its loopback server).
 * New regression cases: sample/inactive SKUs never offered; very small bulk (`0.0001`), very large bulk (exact decimal string; over-limit rejected before any call); zero-demand and unallocated results; delayed response (mask held, plan rendered); 60 s timeout (abort, message, mask cleared, retry succeeds); closed-drawer summary keeps exclusions/urgent visible; no nested drawers; phones 360/390 px with no page or table overflow and usable control heights.
 * `scripts/pec-protected-path-guard.test.mjs`: 495/495.
 
@@ -137,7 +137,7 @@ SKU Metrics (stock, forecast, MOS, MRP per pack and depot), the Include choices,
 * No server dependency was identified for ChatGPT review: every pre-calculation field is available from existing authorised views.
 
 ## Verification
-* `npm run test:fill-planner`: core 17, browser 37, Electron 1 — all mocked Supabase except where stated; the browser tests include SKU Metrics values per depot, forecast-month selection, read failure that does not block the plan, include/urgent interplay, drawers, phone (360/390) and tablet (768/820/1024) overflow.
+* `node --test scripts/fill-planner/*.test.mjs`: core 17, browser 37, Electron 1 — all mocked Supabase except where stated; the browser tests include SKU Metrics values per depot, forecast-month selection, read failure that does not block the plan, include/urgent interplay, drawers, phone (360/390) and tablet (768/820/1024) overflow.
 * **Live (not mocked), read-only, signed-in session in the in-app browser against the production Supabase project:** product list loaded; SKU Metrics for Sahacharadi Thailam showed today's stock, MRP and governed forecast; Calculate at 240 kg returned 450 mL 214 IK / 94 OK, 5 L 16 IK / 9 OK, utilised 239.967 kg, residual 0.033 kg (matches the pinned baseline). Nothing is written by this module.
 * Service worker: `sw.js` is unchanged by R3 (v397 + network-first rule + pin from R2).
 
@@ -270,3 +270,12 @@ None was suppressed or edited.
 | Permission and session security | denied, fail-closed, expiry, sign-out, user-switch and stale-response tests |
 | Mask and workings | mask-before-RPC test; workings arithmetic and copy tests |
 | PWA cache invalidation | `sw.js` cache generation v397 plus Fill Planner network-first rule; asset versions `20261216-fp8`; `sw-delivery` passes |
+
+## 5. Second scoped governance authorisation (16 December 2026)
+
+CI check `reporting` (Debtor KYC regression, `scripts/mis-g7-reporting/debtor-kyc-overview.test.mjs`) asserted that `public/sw.js` has no difference from main, which contradicts the owner-reviewed Fill Planner service-worker delta (cache v397 plus the network-first rule). ChatGPT independently reviewed the delta and confirmed it matches the approved Fill Planner delta; the owner then authorised a narrow correction:
+
+* The test no longer lists `public/sw.js` in its raw no-diff check. It now reuses the existing canonical `normaliseApprovedSwDelta` (no new approval mechanism) and requires the normalised file to be **byte-identical to main**.
+* The restrictions on `supabase`, `electron`, `package.json` and `package-lock.json` and every Debtor KYC functional and cache-version assertion are unchanged.
+* A new test proves that an appended line, a widened network-first pattern, a different cache generation and an edited approved comment all still fail the comparison.
+* While doing this the test caught an unintended change on this branch: `package.json` had a `test:fill-planner` convenience script and CRLF line endings. It is restored to main's version (the script was used by no workflow), so the "no package change" restriction stays strict. Use `node --test scripts/fill-planner/*.test.mjs`.
