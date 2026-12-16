@@ -242,7 +242,7 @@ Pinned files: `public/shared/fill-planner.html`, `public/shared/js/fill-planner.
 
 ## 2. Verification on the merged branch (main `1a28ad83` merged in)
 
-* Fill Planner suite: 77 of 77 pass (core 19, browser 57, Electron 1); evidence screenshots in `evidence/` regenerated from the final design.
+* Fill Planner suite: 77 of 77 pass (core 20, browser 56, Electron 1); evidence screenshots in `evidence/` regenerated from the final design.
 * ESLint on the Fill Planner files and the new pin module: clean. (`source.test.mjs:55`, a pre-existing `\[` escape in S3, is the only lint finding in the touched files and is not ours.)
 * Repository safeguards, run as CI runs them in a clean LF checkout: `client-units`, `sw-delivery`, `source`, `draft-sql-static`, `phase1-registration`, `phase1-inventory` and `pec-protected-path-guard` all pass.
 
