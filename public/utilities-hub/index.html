@@ -295,7 +295,7 @@
       .skeleton { animation: pulse 1.3s ease-in-out infinite; background: #e3e8ee; border-radius: 8px; }
       @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
       @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } .hub-section .hub-card { transition: none; } }
-      #hub-root > .hub-card[role="status"] { display: block; padding: 14px; min-height: 0; }
+      #hub-root > .hub-card[role="status"] { grid-column: 1 / -1; display: block; padding: 14px; min-height: 0; }
       #hub-root > .hub-card[role="status"] h3 { font-size: 1rem; }
       #hub-root > .hub-card[role="status"] p { display: block; margin: 4px 0 0; color: var(--hub-muted); }
 
