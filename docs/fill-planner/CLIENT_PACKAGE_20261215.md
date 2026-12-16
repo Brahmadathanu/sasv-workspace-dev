@@ -227,3 +227,46 @@ Region OK:
   Zero lines are left out; an empty region reads "None". When urgent orders exist, a separate `URGENT ORDERS` block with the same layout comes first and the plan block lists only the automatic packs ("remaining bulk"). The date is the calculation time. Totals, residual and MOS are not in the copy (they are on screen and in the workings).
 
 Tests: 77 pass.
+
+---
+
+# Release readiness (16 December 2026)
+
+**Owner acceptance:** the owner approved the local implementation after R7 and the text-scale correction, and authorised client release preparation, including one scoped governance change (item 1 below).
+
+## 1. Governance change (owner-authorised, scoped)
+
+`scripts/wp10-g2-safeguards/fill-planner-approved-delta.mjs` pins the four client files by exact committed Git blob on branch `claude/fill-planner-client-modernisation` (same convention as `sw-registration-approved-delta.mjs`; no dirty or untracked exemption). `source.test.mjs` S4 consults it and a new test proves it rejects drift, other branches and other paths. No safeguard was disabled or relaxed and no other pin changed. Any further edit to one of the four files requires a deliberate re-pin.
+
+Pinned files: `public/shared/fill-planner.html`, `public/shared/js/fill-planner.js`, `public/shared/js/fill-planner-core.js`, `public/shared/css/sasv-fill-planner.css`. `public/sw.js` carries the already-reviewed Fill Planner network-first rule (S5 passes).
+
+## 2. Verification on the merged branch (main `1a28ad83` merged in)
+
+* Fill Planner suite: 77 of 77 pass (core 19, browser 57, Electron 1); evidence screenshots in `evidence/` regenerated from the final design.
+* ESLint on the Fill Planner files and the new pin module: clean. (`source.test.mjs:55`, a pre-existing `\[` escape in S3, is the only lint finding in the touched files and is not ours.)
+* Repository safeguards, run as CI runs them in a clean LF checkout: `client-units`, `sw-delivery`, `source`, `draft-sql-static`, `phase1-registration`, `phase1-inventory` and `pec-protected-path-guard` all pass.
+
+## 3. The 10 guard failures seen on a Windows working copy (also present on clean `origin/main`)
+
+| Failures | Cause | Affects Fill Planner release? |
+|---|---|---|
+| `guards`, `horizon`, `preview`, `provenance` (4 files) | These suites need a local PostgreSQL and report SKIPPED, which the runner counts as failed; CI provisions PostgreSQL | No: environment only |
+| `draft-sql-static` (S19, S20, S24) and `phase1-registration` (4 tests) | Windows `core.autocrlf` turns generated SQL and the guard registry into CRLF, so byte-parity and the `
+` marker check fail; all pass in an LF checkout | No: Windows working-copy artefact |
+| `wp09-g2-launcher-presentation/source.test.mjs` | Compares the tree with a historical WP09 authority commit, so any later main commit fails it (9 failing checks, identical on `origin/main`); no workflow or package script runs it | No: stale, not CI-gated; flagged for the programme owner, not changed here |
+
+None was suppressed or edited.
+
+## 4. Retained requirements (test evidence)
+
+| Requirement | Evidence |
+|---|---|
+| Familiar legacy layout and SKU matrix | "SKU Metrics matrix…", header alignment, wide fill and phone card tests |
+| Expandable supplementary information | "progressive disclosure…", About-inside-SKU-Metrics, workings and detail drawers |
+| SASV design language | EI-matched text scale, card grammar and tokens (text-scale test) |
+| Single canonical allocation, no client maths | "one canonical RPC with four named args…, no legacy reads" |
+| Regional urgent orders and exclusions | "urgent orders and exclusions…", validation and conflict tests |
+| Consolidated plan and exact reconciliation | 240 kg and 480 kg pinned plans; big and small bulk exactness |
+| Permission and session security | denied, fail-closed, expiry, sign-out, user-switch and stale-response tests |
+| Mask and workings | mask-before-RPC test; workings arithmetic and copy tests |
+| PWA cache invalidation | `sw.js` cache generation v397 plus Fill Planner network-first rule; asset versions `20261216-fp8`; `sw-delivery` passes |
