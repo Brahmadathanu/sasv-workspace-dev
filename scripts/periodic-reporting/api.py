@@ -57,6 +57,8 @@ try:
     for who in [None, 3]:
         request("report_context", month, who, 403 if who else 401)
     request("generate", month, 2, 403)
+    for who in [None, 2, 3]:
+        request("report_document", month, who, 403 if who else 401)
     assert request("report_section", dict(month, p_section="collections"), 2)["status"] == "WITHHELD"
     for kind, day in [("daily", "2026-12-14"), ("weekly", "2026-12-13"), ("monthly", "2026-11-30")]:
         args = dict(p_kind=kind, p_end=day)
@@ -67,6 +69,12 @@ try:
             part = request("report_section", dict(args, p_section=section))
             assert part["status"] == "COMING_SOON" and part["data"] is None
             assert part["reason"] == "SOURCE_INTEGRATION_PENDING"
+        on_demand = request("report_document", args)
+        assert on_demand["generation_state"] == "ON_DEMAND"
+        assert on_demand["audience"] == "REQUESTER_ONLY"
+        assert on_demand["report_id"] == context["report_id"]
+        assert not any(k in on_demand for k in ("snapshot_id", "published_at", "publication_state", "capabilities"))
+        assert all(on_demand["sections"][k]["status"] == "COMING_SOON" for k in planned)
         start = time.monotonic()
         ref = dict(p_snapshot=request("generate", args))
         elapsed = time.monotonic() - start
@@ -83,7 +91,8 @@ try:
     wip = dict(month, p_kind="wip")
     assert request("report_section", dict(wip, p_section="wip"))["status"] == "UNAVAILABLE"
     request("generate", wip, 1, 500)
-    print("All six RPCs passed, with issuer isolation and separate WIP gate")
+    request("report_document", wip, 1, 500)
+    print("All seven RPCs passed, with issuer isolation and separate WIP gate")
 finally:
     process.terminate()
     process.wait(timeout=10)
