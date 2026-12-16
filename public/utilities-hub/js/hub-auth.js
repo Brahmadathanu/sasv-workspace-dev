@@ -651,11 +651,13 @@ async function performRender() {
   try {
     const { data: isExternalReviewer, error: reviewerError } =
       await supabase.rpc("app_is_external_reviewer");
+    if (renderVersion !== presentationRenderVersion) return;
     if (reviewerError) throw reviewerError;
     const { data: reviewerState, error: stateError } =
       isExternalReviewer === true
         ? await supabase.rpc("app_external_reviewer_access_state")
         : { data: "staff", error: null };
+    if (renderVersion !== presentationRenderVersion) return;
     if (isExternalReviewer === true && (stateError || reviewerState !== "review_approved")) {
       clearHubTools();
       if (elRoot) {
@@ -674,6 +676,7 @@ async function performRender() {
     console.debug("External reviewer status unavailable", error);
   }
 
+  if (renderVersion !== presentationRenderVersion) return;
   if (resumeInventoryPreview(session)) return;
 
   let utilities;
@@ -716,7 +719,9 @@ async function performRender() {
 async function render(reason = "manual") {
   presentationRenderVersion++;
   clearHubTools();
-  if (elRoot) elRoot.innerHTML = "";
+  setBusy(true);
+  if (elEmpty) elEmpty.style.display = "none";
+  if (elRoot) elRoot.innerHTML = renderMessageCard("Loading modules…", "Checking your access…");
   if (activeRenderPromise) {
     queuedRenderReason = reason;
     return activeRenderPromise;
