@@ -1,7 +1,7 @@
 # Fill Planner — allocation correction and ERP workflow redesign
 
 **Date:** 2026-12-15 (IST)  
-**Status (15 December 2026, evening):** Server live and PR #620 merged; client implementation in local owner-review/refinement stage. See [production release](PRODUCTION_RELEASE_20261215.md), [current contract](SERVER_CONTRACT.md) and §12 below. Signed-in hosted client acceptance remains open. Earlier proposals below are historical where superseded.
+**Status (16 December 2026):** Server live (PR #620 merged). Client implementation accepted by the owner locally (G4 closed, rounds R3–R7); client release PR open and in CI/preview review (G5). Electron release (G6) not started and blocked on production PWA acceptance. See [production release](PRODUCTION_RELEASE_20261215.md), [client package and release readiness](CLIENT_PACKAGE_20261215.md).
 **Owner:** Dr. Brahmadathan U.  
 **Repository:** Brahmadathanu/sasv-workspace-dev  
 **Live Supabase:** qhmoqtxpeasamtlxaoak  
@@ -116,9 +116,9 @@ Owner reviews local via npm start, requests refinements; Claude updates same bra
 | G0 | This plan and reproducible investigation | ChatGPT | documented |
 | G1 | Server dependency audit and accepted allocation policy/contract | ChatGPT + Codex | complete |
 | G2 | Server implementation, regression/impact, CI, deploy/rollback verification | ChatGPT + Codex | live; PR #620 merged; signed-in HTTPS verification carried forward to G4 |
-| G3 | One complete Claude client package pinned to G2 contract | ChatGPT | delivered |
-| G4 | Local implementation and owner acceptance | Claude + owner | in progress; legacy-layout refinement required |
-| G5 | Push/CI/review/merge and PWA production acceptance | Claude/ChatGPT + owner | pending |
+| G3 | One complete Claude client package pinned to G2 contract | ChatGPT | delivered; see [CLIENT_PACKAGE_20261215.md](CLIENT_PACKAGE_20261215.md) |
+| G4 | Local implementation and owner acceptance | Claude + owner | accepted by owner locally on 16 December 2026 (legacy-first layout, rounds R3–R7) |
+| G5 | Push/CI/review/merge and PWA production acceptance | Claude/ChatGPT + owner | in progress: client PR open, CI and Netlify preview under review; merge awaits owner instruction |
 | G6 | New Electron release and closure | ChatGPT/Claude + owner | pending |
 
 Maintain this document as workflow index; append dated evidence or link dedicated server handover, client package, acceptance and closure files. Keep canonical current decisions clear; no duplicated conflicting specifications. Do not mark a gate complete without evidence. Next action is server PR review and isolated staging acceptance before the Claude package. No need to repeat confirmed defect investigation except to pin live baseline and check drift.
@@ -163,4 +163,4 @@ The [contract](SERVER_CONTRACT.md) supersedes the open calculation choices in §
 
 Inspect local status, preserve all uncommitted files and any ongoing refinement, then compare legacy and local page before editing. Complete targeted refinements, relevant regression/security tests, responsive and visual checks. Use signed-in read-only hosted verification where an authorised session is available; distinguish mocks from actual hosted checks. At completion launch the actual local Fill Planner in the owner's default browser against live Supabase, keeping the server running and normal login/permission gates intact. Do not just print a URL. Update local CLIENT_PACKAGE_20261215.md and screenshots with legacy-feature mapping, changes, tests and blockers. Stop at local owner acceptance; no push, PR, merge, deployment or Electron release before explicit approval.
 
-This is a documentation-only checkpoint; no production data, server functions or local Claude files are modified by ChatGPT. G4 remains open. Continue tomorrow morning from the existing local work.
+This is a documentation-only checkpoint; no production data, server functions or local Claude files are modified by ChatGPT. G4 was subsequently closed on 16 December 2026 (see the gate table). Continue tomorrow morning from the existing local work.

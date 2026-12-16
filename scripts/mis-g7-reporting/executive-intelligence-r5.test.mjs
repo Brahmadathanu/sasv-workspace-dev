@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { reportingScopePaths } from "./inventory-release-scope.mjs";
+import { fillPlannerScopePaths } from "./fill-planner-release-scope.mjs";
 import { execFileSync } from "node:child_process";
 import { EI_KYC_WORKBENCH_CLIENT_BLOBS, eiKycOverviewPins } from "../wp10-g2-safeguards/ei-approved-delta.mjs";
 import { freshnessModel, activityParts, FRESHNESS_GROUP_LABELS, ACTIVITY_LABELS } from "../../public/shared/js/executive-intelligence-model.js";
@@ -54,7 +55,7 @@ test("HOME parity (static): shared component only — mountModuleHome + Platform
 test("shared components and Stock Checker are byte-identical to the assignment checkpoint (no shared stylesheet, icon, chrome or platform edit)", () => {
   let changed;
   try { changed = git("diff", "--name-only", BASE, "HEAD", "--", "public/shared/css", "public/shared/js/sasv-module-chrome.js", "public/shared/js/ui-icons.js", "public/shared/js/platform.js", "public/shared/stock-checker.html", "public/shared/js/stock-checker.js", "public/sw.js", "electron", "supabase").split("\n").filter(Boolean); } catch { return; }
-  changed = reportingScopePaths(changed);
+  changed = fillPlannerScopePaths(reportingScopePaths(changed));
   const reviewed = new Map([["supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql", "ee3b7d406003ff2765cedd464e8773a036ed53ed"], ["public/shared/css/sasv-debtor-kyc-workbench.css", EI_KYC_WORKBENCH_CLIENT_BLOBS["public/shared/css/sasv-debtor-kyc-workbench.css"]], ...eiKycOverviewPins(process.env.GITHUB_HEAD_REF || git("branch", "--show-current").trim())]);
   assert.deepEqual(changed.filter(f => !reviewed.has(f) || git("rev-parse", "HEAD:"+f).trim() !== reviewed.get(f)), []);
 });

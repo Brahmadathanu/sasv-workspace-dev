@@ -60,7 +60,7 @@ check("X4M3 flag-gated PWA render invalidation mutation is rejected", !pwaToolGu
 
 // ---- service worker: delivery of the changed scripts without touching existing behaviour ----
 const sw = readFile("public/sw.js"), swBase = baselineFile("public/sw.js");
-check("SW1 CACHE_NAME is UNCHANGED (hub-cache-v396): network-first routing alone delivers the changed scripts, keeping the WP08 service-worker guards green", /CACHE_NAME = "hub-cache-v396"/.test(sw) && /CACHE_NAME = "hub-cache-v396"/.test(swBase));
+check("SW1 CACHE_NAME is UNCHANGED (hub-cache-v397): network-first routing alone delivers the changed scripts, keeping the WP08 service-worker guards green", /CACHE_NAME = "hub-cache-v397"/.test(sw) && /CACHE_NAME = "hub-cache-v397"/.test(swBase));
 const removedSw = swBase.split("\n").filter((l) => !sw.split("\n").includes(l));
 check("SW2 service-worker diff is ADD-ONLY (no existing line removed or edited; G2-0 and G2-1 patterns byte-identical)", removedSw.length === 0, removedSw.map((l) => l.slice(0, 60)).join(" | "));
 check("SW3 new files and the two changed cache-first scripts are network-first; PRECACHE list untouched (stale ETL precache cleanup deferred)", /launcher-presentation\(\?:-contract\)\?/.test(sw) && /launcher-presentation\\\.css/.test(sw) && /module-registry\\\.js/.test(sw) && /hub-auth\\\.js/.test(sw) && sw.split("const PRECACHE")[1].split("];")[0] === swBase.split("const PRECACHE")[1].split("];")[0]);

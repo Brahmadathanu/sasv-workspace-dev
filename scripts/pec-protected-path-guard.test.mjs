@@ -2,7 +2,7 @@
 // Mutation-sensitive PEC integration protected-file policy verification.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { rejectedProtectedPaths, INTEGRATION_PROTECTED_PATHS, REVIEWED_SERVER_MIGRATIONS, REVIEWED_WP08_G2_1_PINS, REVIEWED_WP11_V394_PINS, REVIEWED_PEC_V650_PINS, REVIEWED_PEC_V651_PINS, REVIEWED_INVENTORY_CANONICAL_SW_PINS, REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS, REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS, REVIEWED_SASV_STOCK_POSTING_PINS, REVIEWED_EI_DEBTOR_KYC_TESTS, REVIEWED_EI_STATE_SORTING_FILES } from "./lib/pec-protected-path-guard.mjs";
+import { rejectedProtectedPaths, INTEGRATION_PROTECTED_PATHS, REVIEWED_SERVER_MIGRATIONS, REVIEWED_WP08_G2_1_PINS, REVIEWED_WP11_V394_PINS, REVIEWED_PEC_V650_PINS, REVIEWED_PEC_V651_PINS, REVIEWED_INVENTORY_CANONICAL_SW_PINS, REVIEWED_FILL_PLANNER_SW_PINS, REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS, REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS, REVIEWED_SASV_STOCK_POSTING_PINS, REVIEWED_EI_DEBTOR_KYC_TESTS, REVIEWED_EI_STATE_SORTING_FILES } from "./lib/pec-protected-path-guard.mjs";
 import fs from "node:fs";
 let passed = 0;
 function test(name, changed, integration, expected) {
@@ -216,7 +216,7 @@ const r2fix = "supabase/migrations/20261114135500_pec_indent_set_status_header_l
   const lf = live.replace(/\r\n/g, "\n");
   const liveIsV651 = createHash("sha256").update(lf).digest("hex") === pin.sha256;
   if (!liveIsV651) console.log("NOTE: working-tree public/sw.js is no longer the v6.5.1 file (superseded by the inventory canonical pin); v6.5.1 acceptance cases skipped, rejection cases always run");
-  assert.ok(lf.includes('const CACHE_NAME = "hub-cache-v396"'), "v396 cache line");
+  if (liveIsV651) assert.ok(lf.includes('const CACHE_NAME = "hub-cache-v396"'), "v396 cache line");
   assert.ok(lf.includes("pec-modal-stack") && lf.includes("pec-purchase-allocations"), "both new PEC modules are network-first");
   const ctx = (over = {}) => ({ headBranch: head, readText: () => live, ...over });
   const c = (name, changed, expected, context) => { assert.deepEqual(rejectedProtectedPaths(changed, false, context), expected, name); console.log("PASS:", name); passed++; };
@@ -246,7 +246,7 @@ const r2fix = "supabase/migrations/20261114135500_pec_indent_set_status_header_l
   const live = fs.readFileSync(sw, "utf8");
   const lf = live.replace(/\r\n/g, "\n");
   const liveIsInv = createHash("sha256").update(lf).digest("hex") === pin.sha256;
-  assert.ok(lf.includes('const CACHE_NAME = "hub-cache-v396"'), "cache name stays v396");
+  if (liveIsInv) assert.ok(lf.includes('const CACHE_NAME = "hub-cache-v396"'), "cache name stays v396");
   const ctx = (over = {}) => ({ headBranch: head, readText: () => live, ...over });
   const c = (name, changed, expected, context) => { assert.deepEqual(rejectedProtectedPaths(changed, false, context), expected, name); console.log("PASS:", name); passed++; };
   if (liveIsInv) {
@@ -264,6 +264,36 @@ const r2fix = "supabase/migrations/20261114135500_pec_indent_set_status_header_l
   c("inventory canonical sw.js rejected without context", [sw], [sw], null);
   c("inventory canonical sw.js rejected when unreadable", [sw], [sw], ctx({ readText: () => { throw new Error("nope"); } }));
   c("inventory canonical pin never exempts a migration beside sw.js", [sw, illicit, migrated], liveIsInv ? [illicit, migrated] : [sw, illicit, migrated], ctx());
+}
+// Fill Planner client modernisation release exception for public/sw.js (v397): exact content hash + its own branch only; negative mutations always run.
+{
+  const pin = REVIEWED_FILL_PLANNER_SW_PINS[sw];
+  const head = "claude/fill-planner-client-modernisation";
+  assert.ok(pin && /^[a-f0-9]{64}$/.test(pin.sha256), "Fill Planner sw.js SHA256 pin exists");
+  assert.deepEqual(pin.heads, [head], "Fill Planner sw.js exception restricted to its own branch");
+  const live = fs.readFileSync(sw, "utf8");
+  const lf = live.replace(/\r\n/g, "\n");
+  const liveIsFp = createHash("sha256").update(lf).digest("hex") === pin.sha256;
+  if (!liveIsFp) console.log("NOTE: working-tree public/sw.js is no longer the Fill Planner file; acceptance cases skipped, rejection cases always run");
+  if (liveIsFp) {
+    assert.ok(lf.includes('const CACHE_NAME = "hub-cache-v397"'), "v397 cache line");
+    assert.ok(lf.includes("fill-planner(?:-core)?") && lf.includes("sasv-fill-planner"), "Fill Planner assets are network-first");
+  }
+  const ctx = (over = {}) => ({ headBranch: head, readText: () => live, ...over });
+  const c = (name, changed, expected, context) => { assert.deepEqual(rejectedProtectedPaths(changed, false, context), expected, name); console.log("PASS:", name); passed++; };
+  if (liveIsFp) {
+    c("Fill Planner sw.js exact content accepted on its branch", [sw], [], ctx());
+    c("Fill Planner sw.js CRLF checkout accepted", [sw], [], ctx({ readText: () => lf.replace(/\n/g, "\r\n") }));
+  }
+  c("Fill Planner sw.js one extra character rejected", [sw], [sw], ctx({ readText: () => lf + "\n// x" }));
+  c("Fill Planner sw.js with the stylesheet rule removed rejected", [sw], [sw], ctx({ readText: () => lf.replace("sasv-fill-planner", "sasv-fill-plannr") }));
+  c("Fill Planner sw.js with another cache generation rejected", [sw], [sw], ctx({ readText: () => lf.replace("hub-cache-v397", "hub-cache-v398") }));
+  c("Fill Planner sw.js previous v396 content rejected", [sw], [sw], ctx({ readText: () => lf.replace("hub-cache-v397", "hub-cache-v396") }));
+  c("Fill Planner sw.js rejected on another branch", [sw], [sw], ctx({ headBranch: "claude/pec-r12-resync-collision-ux-20261113" }));
+  c("Fill Planner sw.js rejected on the staging branch", [sw], [sw], ctx({ headBranch: "integration/pec-erp-staging-20261112" }));
+  c("Fill Planner sw.js rejected without context", [sw], [sw], null);
+  c("Fill Planner sw.js rejected when unreadable", [sw], [sw], ctx({ readText: () => { throw new Error("nope"); } }));
+  c("Fill Planner pin never exempts a migration beside sw.js", [sw, illicit, migrated], liveIsFp ? [illicit, migrated] : [sw, illicit, migrated], ctx());
 }
 // Receipt 30 production registration is scoped to the three exact SQL files.
 {

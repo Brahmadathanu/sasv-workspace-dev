@@ -117,8 +117,8 @@ assert(
   "exportPrFormPdf is unchanged by the continuation header",
 );
 assert(
-  /CACHE_NAME = "hub-cache-v396"/.test(swSrc),
-  "service worker cache generation is hub-cache-v396",
+  /CACHE_NAME = "hub-cache-v397"/.test(swSrc),
+  "service worker cache generation is hub-cache-v397",
 );
 
 function loadJsPdf() {

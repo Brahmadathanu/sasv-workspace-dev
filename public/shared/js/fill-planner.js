@@ -1,5 +1,9 @@
 /***************************************************************************
- * fill‑planner.js  –  pivoted table with emergency SKU deduction
+ * fill-planner.js — Fill Planner client (shared Electron + PWA module)
+ *
+ * One structured request to public.calc_fill_plan; the server response is
+ * the sole source of every quantity shown, copied or explained. This file
+ * holds no allocation, scoring, bulk-deduction or fallback logic.
  ***************************************************************************/
 import { supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
@@ -8,1636 +12,1014 @@ import {
   enhanceSearchableSelect,
   syncSearchableSelect,
 } from "./sasv-module-chrome.js";
+import {
+  MODULE_TARGET,
+  REGIONS,
+  LIMITS,
+  buildRequest,
+  buildPlan,
+  classifyRpcError,
+  classifyWarnings,
+  compactPlan,
+  isDecisionNote,
+  planText,
+  workingsSections,
+  workingsText,
+  rowStatus,
+  fmtMos,
+  label,
+  STATUS_LABEL,
+  REVIEW_MOS,
+  PlanShapeError,
+  safeText,
+  compareDecimal,
+  RESIDUAL_LABEL,
+  forecastMonth,
+  coverOf,
+} from "./fill-planner-core.js?v=20261216-fp8";
 
 const $ = (id) => document.getElementById(id);
+const CALC_TIMEOUT_MS = 60000;
+const ACCESS_RECHECK_MS = 30000;
 
-/** Canonical HOME chrome (presentation). Click handler remains on #homeBtn. */
-(function mountFillPlannerHome() {
-  const homeEl = $("homeBtn");
-  if (homeEl) mountModuleHome(homeEl);
-  if (document.readyState === "loading") {
-    document.addEventListener(
-      "DOMContentLoaded",
-      () => mountModuleHome($("homeBtn")),
-      { once: true },
-    );
+/* ───────────── tiny safe DOM builder (never injects HTML) ───────────── */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v === null || v === undefined) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : String(v));
   }
-})();
-
-/* ──────────────────────────────────────────────────────────────────────
-   WORKINGS PANEL — math-style logging (headings + neat equation lines)
-   ----------------------------------------------------------------------
-   Usage (from later steps):
-     wH("Inputs");
-     wEq("Bulk (base units)", "", 8000);
-     wDerive(["a = b × c = 10 × 5 = 50"]);
-     wNote("✓ Copied.");
-     wClear(); // to reset
-────────────────────────────────────────────────────────────────────── */
-
-// DOM refs (added in Step 1 HTML)
-const wToggle = $("fp-workings-toggle");
-const wPanel = $("fp-workings");
-const wBody = $("fp-workings-body");
-const wCopy = $("fp-workings-copy");
-const wAuto = $("fp-workings-autoscroll");
-
-// log buffer
-let __work = [];
-
-// number formatter (limits long floats)
-const nfmt = (v) =>
-  typeof v === "number" && isFinite(v) ? Math.round(v * 1000) / 1000 : v;
-
-// stronger number helpers for audit lines
-const nfmt6 = (v) =>
-  typeof v === "number" && isFinite(v) ? Math.round(v * 1e6) / 1e6 : v;
-
-const pct = (x) =>
-  typeof x === "number" && isFinite(x) ? `${nfmt6(x * 100)}%` : "—";
-
-// section heading
-function wH(title) {
-  __work.push(`\n— ${title} —`);
-  wRender();
-}
-
-// one-line equation: "Label: expr = value  → note"
-function wEq(label, expr, value, note) {
-  const L = label ? `${label}: ` : "";
-  const E = expr ? `${expr} = ` : "";
-  const V = value !== undefined && value !== null ? `${nfmt(value)}` : "";
-  const N = note ? `  → ${note}` : "";
-  __work.push(`${L}${E}${V}${N}`);
-  wRender();
-}
-
-// multi-line derivation block (indented lines)
-function wDerive(lines) {
-  lines.forEach((line) => __work.push(`  ${line}`));
-  wRender();
-}
-
-// plain note line (for remarks/errors)
-function wNote(text) {
-  __work.push(text);
-  wRender();
-}
-
-// clear log
-function wClear() {
-  __work = [];
-  wRender();
-}
-
-// open/close the <details> panel
-function wOpen(open = true) {
-  if (wPanel) wPanel.open = !!open;
-}
-
-// render into <pre>
-function wRender() {
-  if (!wBody) return;
-  wBody.textContent = __work.join("\n");
-  const box = wBody.parentElement; // scroll container
-  if (wAuto?.checked && box) box.scrollTop = box.scrollHeight;
-}
-// show/hide the <details> wrapper (CSS display switch)
-function wShow(show) {
-  if (wPanel) wPanel.style.display = show ? "" : "none";
-}
-
-/* ─────────── Metrics cache for MOS math ───────────
-   Will be filled in loadMetrics() and read in Calculate:
-   metricsCache[productId] = {
-     stock:    { IK: {skuId:units}, KKD:{}, OK:{} },
-     stockIKplusKKD: { skuId: units }, // convenience for IK
-     forecast: { IK: {skuId:units_pm}, OK:{skuId:units_pm} },
-     as_of_date: "YYYY-MM-DD" | ""
-   }
-*/
-const metricsCache = Object.create(null);
-
-// UI wiring
-wToggle?.addEventListener("click", () => wOpen(!wPanel.open));
-wCopy?.addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(wBody?.textContent || "");
-    wNote("✓ Copied.");
-  } catch {
-    wNote("✗ Copy failed.");
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
   }
-});
+  return el;
+}
 
-// (Optional test line — uncomment to verify the panel updates on load)
-// wNote("Workings panel is ready.");
-
-const elProd = $("fp-product"); // authoritative native select
+/* ───────────── elements ───────────── */
+const elProd = $("fp-product");
 const elBulk = $("fp-bulk");
 const elUom = $("fp-uom");
-const elRunBtn = $("fp-run");
+const elBulkErr = $("fp-bulk-err");
+const elRun = $("fp-run");
+const elReset = $("fp-reset");
 const elMsg = $("msg");
-const elTable = $("fp-table");
-const elHead = $("fp-head");
-const elBody = $("fp-body");
-const homeBtn = $("homeBtn");
-const emgTitle = $("fp-emg-title");
-const emgDrawer = $("fp-emg-drawer");
-const runWrap = $("fp-run-wrap");
-const fpTitle = $("fp-title");
-const emgBody = $("fp-emg-body");
-const emgTable = $("fp-emg-table");
-const metricsTitle = $("fp-metrics-title");
-const metricsTable = $("fp-metrics-table");
-const metricsHead = $("fp-metrics-head");
-const metricsBody = $("fp-metrics-body");
-const metricsHeader = $("fp-metrics-header");
-const metricsDrawer = $("fp-metrics-drawer");
-const metricsCardsWrap = $("fp-metrics-cards");
-const metricsCardsList = $("fp-metrics-cards-list");
-const planCardsWrap = $("fp-plan-cards");
-const planCardsList = $("fp-plan-cards-list");
+const elMain = $("fp-main");
+const elPage = $("fp-page");
+const elMask = $("fp-mask");
+const elAccess = $("fp-access");
+const elAccessText = $("fp-access-text");
+const elAccessActions = $("fp-access-actions");
+const elAccessRetry = $("fp-access-retry");
+const elSetup = $("fp-setup");
+const elActions = $("fp-actions");
+const elMetricsHead = $("fp-metrics-head");
+const elMetricsBody = $("fp-metrics-body");
+const elMetricsCards = $("fp-metrics-cards");
+const elPlanCards = $("fp-plan-cards");
+const elDetailCards = $("fp-detail-cards");
+const elMetricsNote = $("fp-metrics-note");
+const elUrgentBody = $("fp-urgent-body");
+const elUrgentDrawer = $("fp-urgent-drawer");
+const elUrgentCount = $("fp-urgent-count");
 const elUpdated = $("fp-updated");
-const elStatusDetail = $("fp-status-detail");
-const metricsWrap = wrapTable(metricsTable); // SKU Metrics
-const emgWrap = wrapTable(emgTable); // Urgent Orders
-const planWrap = wrapTable(elTable); // Fill Plan
-if (metricsWrap) metricsWrap.classList.add("fp-dual-table");
-if (planWrap) planWrap.classList.add("fp-dual-table");
-if (emgWrap) emgWrap.classList.add("fp-emg-wrap");
+const elExclCount = $("fp-excl-count");
+const elExclClear = $("fp-excl-clear");
+const elExclMsg = $("fp-excl-msg");
+const elUrgentMsg = $("fp-urgent-msg");
+const elResult = $("fp-result");
+const elPlanHeading = $("fp-h-plan");
+const elStatus = $("fp-status");
+const elStale = $("fp-stale");
+const elRecon = $("fp-recon");
+const elNotes = $("fp-notes");
+const elHead = $("fp-head");
+const elFoot = $("fp-foot");
+const elPrefsLine = $("fp-prefs-line");
+const elDetailHead = $("fp-detail-head");
+const elDetailBody = $("fp-detail-body");
+const elDetail = $("fp-detail");
+const elBody = $("fp-body");
+const elCopyPlan = $("fp-copy-plan");
+const elToasts = $("fp-toasts");
+const elMetricsDrawer = $("fp-metrics-drawer");
+const elMetricsInfo = $("fp-metrics-info");
+const elMetricsErr = $("fp-metrics-err");
+const elWorkWrap = $("fp-workings-wrap");
+const elWorkings = $("fp-workings");
+const elWorkBody = $("fp-workings-body");
+const elWorkCopy = $("fp-workings-copy");
+const elAsOf = $("fp-asof");
 
-metricsDrawer?.addEventListener("toggle", fitVisibleWraps);
-emgDrawer?.addEventListener("toggle", fitVisibleWraps);
+mountModuleHome($("homeBtn"));
+$("homeBtn")?.addEventListener("click", () => Platform.goHome());
 
-// copy summary button and cached data
-let copyPlanBtn = null;
-let latestSummaryData = null;
+/* ───────────── state ───────────── */
+const state = {
+  userId: null,
+  access: "checking", // checking | ok | denied | nosession | error | expired
+  lastAccessCheck: 0,
+  products: new Map(), // id -> { name, uom }
+  productId: "",
+  skus: [], // [{ id, label }]
+  excluded: new Set(),
+  urgentQty: {}, // "skuId:region" -> text typed in the urgent table
+  epoch: 0, // bumped whenever a result could belong to a different context
+  seq: 0,
+  active: null, // token of the in-flight calculation
+  busy: false,
+  loadSeq: 0,
+  mrp: {},
+  metrics: null, // { stock, forecast, month } shown in the SKU Metrics matrix
+  godowns: null, // godown id -> IK | KKD | OK
+  result: null, // { plan, request, text, workings, workingsText, stale }
+};
 
-// Create a small SVG-only copy button next to the Fill Plan title (hidden until a plan is generated)
-if (fpTitle) {
-  copyPlanBtn = document.createElement("button");
-  copyPlanBtn.type = "button";
-  copyPlanBtn.id = "fp-copy-summary";
-  copyPlanBtn.className = "fp-small-toggle";
-  copyPlanBtn.style.display = "none"; // hidden until plan available
-  // Presentation: sasv-fill-planner.css (#fp-copy-summary)
-  copyPlanBtn.innerHTML = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-    </svg>`;
-  // tooltip + accessibility label for hover/assistive tech
-  copyPlanBtn.title = "Copy plan summary to clipboard";
-  copyPlanBtn.setAttribute("aria-label", "Copy plan summary to clipboard");
-  copyPlanBtn.addEventListener("click", async () => {
-    if (!latestSummaryData) {
-      wNote("No plan to copy. Run Calculate first.");
-      return;
-    }
-    const s = latestSummaryData;
-    const lines = [];
-    lines.push(`Date: ${s.date}`);
-    lines.push(`Product: ${s.product}`);
-    lines.push(`Bulk: ${s.bulk} ${s.uom || "(base)"}`);
-    lines.push("");
-    if (s.urgents && s.urgents.length) {
-      lines.push("URGENT ORDERS");
-      s.urgents.forEach((u) => lines.push(`${u.label} x ${u.qty} Nos`));
-      lines.push("");
-    }
-    lines.push("FILL PLAN FOR REMAINING BULK");
-    Object.entries(s.fillPlan || {}).forEach(([region, items]) => {
-      lines.push(`Region ${region}:`);
-      items.forEach((it) => lines.push(`${it.label} x ${it.qty} Nos`));
-      lines.push("");
-    });
+/* ───────────── access guard (module:fill-planner) ───────────── */
 
-    const text = lines.join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-      wNote("✓ Summary copied to clipboard.");
-    } catch {
-      wNote("✗ Copy failed.");
-    }
+async function readPermission(uid) {
+  // Canonical module permission. Strict: only an explicit true grants.
+  const r = await supabase.rpc("app_has_permission", {
+    p_target: MODULE_TARGET,
+    p_mode: "view",
   });
-  fpTitle.appendChild(copyPlanBtn);
+  if (!r.error && typeof r.data === "boolean") return r.data;
+  if (!r.error && r.data && typeof r.data === "object" && typeof r.data.allowed === "boolean")
+    return r.data.allowed;
+  const g = await supabase.rpc("get_user_permissions", { p_user_id: uid });
+  if (!g.error && Array.isArray(g.data)) {
+    const hit = g.data.find((p) => p?.target === MODULE_TARGET);
+    return hit ? hit.can_view === true : false;
+  }
+  throw new Error("permission check unavailable");
 }
 
-let allProducts = [];
-let productMap = {}; // id -> { name, uom }
-let productSearchApi = null;
+function showAccess(kind, text, { retry = false } = {}) {
+  state.access = kind;
+  elMain.hidden = true;
+  elAccess.hidden = false;
+  elAccess.dataset.state = kind;
+  elAccessText.textContent = text;
+  elAccessActions.hidden = kind === "checking";
+  elAccessRetry.hidden = !retry;
+}
 
-initProductList();
-wireFreshnessChip();
-updateStockSnapshotLabel(); // header chip — global latest (Stock Checker pattern)
-
-// Authoritative product change → load metrics or reset linked state
-elProd?.addEventListener("change", () => {
-  const prodId = String(elProd.value || "");
-  if (!prodId) {
-    // Central Product-clear path: linked Bulk + product-dependent UI
-    applyProductClearedSideEffects();
+async function checkAccess({ silent = false } = {}) {
+  if (!silent) showAccess("checking", "Checking access…");
+  let session = null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    session = data?.session ?? null;
+  } catch {
+    session = null;
   }
-  onProductSelect().then(() => {
-    if (prodId) elBulk?.focus();
+  if (!session?.user?.id) {
+    clearAll("nosession");
+    showAccess("nosession", "You are not signed in. Go back to Home to sign in.");
+    return false;
+  }
+  const changedUser = state.userId && state.userId !== session.user.id;
+  if (changedUser) clearAll("user-changed");
+  state.userId = session.user.id;
+  let allowed;
+  try {
+    allowed = await readPermission(session.user.id);
+  } catch {
+    // Fail closed: if the grant cannot be confirmed, nothing is shown.
+    clearAll("access-error");
+    showAccess("error", "Access could not be confirmed. Nothing is shown until it is.", { retry: true });
+    return false;
+  }
+  state.lastAccessCheck = Date.now();
+  if (!allowed) {
+    clearAll("denied");
+    showAccess("denied", "You do not have access to Fill Planner. Ask an administrator to grant the Fill Planner module, or go back to Home.");
+    return false;
+  }
+  state.access = "ok";
+  elAccess.hidden = true;
+  elMain.hidden = false;
+  return true;
+}
+
+/* ───────────── calculation mask + busy handling ───────────── */
+
+function setBusy(on) {
+  state.busy = on;
+  elMask.hidden = !on;
+  elPage.toggleAttribute("inert", on);
+  elPage.setAttribute("aria-busy", on ? "true" : "false");
+  document.body.classList.toggle("fp-busy", on);
+  elRun.disabled = on || !state.productId;
+}
+
+function nextPaint() {
+  return new Promise((resolve) => {
+    let done = false;
+    const fin = () => {
+      if (!done) {
+        done = true;
+        resolve();
+      }
+    };
+    requestAnimationFrame(() => requestAnimationFrame(fin));
+    setTimeout(fin, 80); // background tabs do not run animation frames
   });
-});
-
-// Allow Enter in the Bulk input to trigger Calculate (desktop & mobile keyboards)
-elBulk?.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") {
-    e.preventDefault();
-    // emulate click on the Calculate button if enabled
-    if (elRunBtn && !elRunBtn.disabled) elRunBtn.click();
-  }
-});
-
-/**
- * Side effects when committed Product becomes empty.
- * Does NOT run while typing an uncommitted Product search query.
- */
-function applyProductClearedSideEffects() {
-  if (elBulk) elBulk.value = "";
-  if (elUom) elUom.textContent = "";
-  if (elRunBtn) elRunBtn.disabled = true;
-  latestSummaryData = null;
-  if (copyPlanBtn) copyPlanBtn.style.display = "none";
-  wClear();
-  wShow(false);
-  // Restore global snapshot chip (not product-scoped)
-  updateStockSnapshotLabel();
 }
 
-/* ─── make tables scrollable with sticky headers ─────────────────── */
-function wrapTable(el) {
-  const wrap = document.createElement("div");
-  wrap.className = "fp-table-wrap";
-  el.parentNode.insertBefore(wrap, el);
-  wrap.appendChild(el);
-  // keep wrapper hidden initially (tables already start hidden)
-  wrap.style.display = "none";
-  return wrap;
+/* ───────────── reset / clear ───────────── */
+
+function clearResult() {
+  state.result = null;
+  elResult.hidden = true;
+  elWorkWrap.hidden = true;
+  elWorkings.open = false;
+  elRecon.replaceChildren();
+  elNotes.replaceChildren();
+  elHead.replaceChildren();
+  elBody.replaceChildren();
+  elFoot.replaceChildren();
+  elPlanCards.replaceChildren();
+  elDetailCards.replaceChildren();
+  elDetailHead.replaceChildren();
+  elDetailBody.replaceChildren();
+  elDetail.open = false;
+  elWorkBody.replaceChildren();
+  elStale.hidden = true;
+  elResult.classList.remove("is-stale");
+  elCopyPlan.disabled = true;
+  elWorkCopy.disabled = true;
 }
 
-function collapseMetricsDrawer() {
-  if (metricsDrawer) metricsDrawer.open = false;
+/** Invalidate everything that could belong to a previous product, user or request. */
+function clearAll() {
+  state.epoch++;
+  state.active = null;
+  if (state.busy) setBusy(false);
+  clearResult();
+  elMsg.textContent = "";
 }
 
-function renderMetricsCards(
-  skus,
-  priceMap,
-  stockIK,
-  stockKKD,
-  stockOK,
-  forecastIK,
-  forecastKKD,
-  forecastOK,
-  fmtMOS,
-) {
-  if (!metricsCardsList) return;
-  metricsCardsList.innerHTML = skus
-    .map((s, i) => {
-      const p = priceMap[s.id] || {};
-      const stIK = stockIK[s.id] || 0;
-      const stKKD = stockKKD[s.id] || 0;
-      const stOK = stockOK[s.id] || 0;
-      const fIK = forecastIK[s.id] || 0;
-      const fKKD = forecastKKD[s.id] || 0;
-      const fOK = forecastOK[s.id] || 0;
-      const mosIK = fIK ? stIK / fIK : NaN;
-      const mosKKD = fKKD ? stKKD / fKKD : NaN;
-      const mosOK = fOK ? stOK / fOK : NaN;
-      const alt = i % 2 === 1 ? " fp-result-card--alt" : "";
-      const label = `${s.pack_size} ${s.uom}`;
-      return `<article class="fp-result-card fp-result-card--static${alt}">
-    <div class="fp-result-card-line1"><span class="fp-result-card-name">${escapeHtml(label)}</span></div>
-    <div class="fp-result-card-depot"><span class="fp-result-card-k">IK:</span> Stock ${stIK} · Forecast ${fIK || "—"} · MOS ${fmtMOS(mosIK)}</div>
-    <div class="fp-result-card-depot"><span class="fp-result-card-k">KKD:</span> Stock ${stKKD} · Forecast ${fKKD || "—"} · MOS ${fmtMOS(mosKKD)}</div>
-    <div class="fp-result-card-depot"><span class="fp-result-card-k">OK:</span> Stock ${stOK} · Forecast ${fOK || "—"} · MOS ${fmtMOS(mosOK)}</div>
-    <div class="fp-result-card-mrp"><span class="fp-result-card-k">MRP:</span> IK: ${p.ik ?? "—"} | OK: ${p.ok ?? "—"}</div>
-  </article>`;
-    })
-    .join("");
+function resetOptions() {
+  elUrgentDrawer.open = false;
+  elMetricsDrawer.open = true;
+  state.excluded.clear();
+  state.urgentQty = {};
+  renderMatrix();
+  renderUrgent();
+  clearResult();
+  elMsg.textContent = "";
+  elBulkErr.textContent = "";
 }
 
-function renderPlanCards(byRegion, cols, achievedByRegion) {
-  if (!planCardsList) return;
-  const entries = Object.entries(byRegion);
-  planCardsList.innerHTML = entries
-    .map(([region, skuRows], i) => {
-      const mos = Object.values(skuRows)[0]?.mos;
-      const achieved = achievedByRegion[region] || 0;
-      const alt = i % 2 === 1 ? " fp-result-card--alt" : "";
-      const skuLines = cols
-        .map((c) => {
-          const row = skuRows[c.id];
-          const qty =
-            row && row.units_to_fill != null && row.units_to_fill !== ""
-              ? row.units_to_fill
-              : 0;
-          return `<div class="fp-plan-fill-line">${escapeHtml(c.label)} x ${qty} Nos</div>`;
-        })
-        .join("");
-      const targetMos =
-        typeof mos === "number" && Number.isFinite(mos) ? mos.toFixed(2) : "—";
-      const achievedMos =
-        typeof achieved === "number" && Number.isFinite(achieved)
-          ? achieved.toFixed(2)
-          : "—";
-      return `<article class="fp-result-card fp-result-card--static${alt}">
-    <div class="fp-result-card-line1"><span class="fp-result-card-name">${escapeHtml(region)}</span></div>
-    <div class="fp-plan-fill-lines">${skuLines}</div>
-    <div class="fp-result-card-metric fp-result-card-metric--rule fp-result-card-mos"><span class="fp-result-card-k">Target MOS:</span> ${targetMos}</div>
-    <div class="fp-result-card-metric fp-result-card-mos"><span class="fp-result-card-k">Achieved MOS:</span> ${achievedMos}</div>
-  </article>`;
-    })
-    .join("");
-  if (planCardsWrap) planCardsWrap.hidden = false;
-}
+/* ───────────── products and SKUs ───────────── */
 
-// Load ALL products once and enhance native select as searchable single-select
-async function initProductList() {
-  if (!elProd) return;
-  elProd.innerHTML = `<option value="">Loading…</option>`;
-
+async function loadProducts() {
+  elProd.replaceChildren(h("option", { value: "", text: "Loading…" }));
   const { data, error } = await supabase
     .from("products")
     .select("id,item,uom_base,status")
     .eq("status", "Active")
     .order("item");
-
   if (error) {
-    console.error("Product load error:", error);
-    elMsg.textContent = "Failed to load products.";
-    elProd.innerHTML = `<option value=""></option>`;
+    const c = classifyRpcError(error);
+    if (c.kind === "denied") {
+      clearAll();
+      showAccess("denied", c.message);
+    } else {
+      elMsg.textContent = "Failed to load products. Reload the page to try again.";
+    }
+    elProd.replaceChildren(h("option", { value: "" }));
     return;
   }
-
-  allProducts = data || [];
-  productMap = {};
-
-  const opts = ['<option value=""></option>'];
-  allProducts.forEach((p) => {
-    const name = p.item || "";
+  state.products = new Map();
+  const opts = [h("option", { value: "" })];
+  for (const p of data || []) {
     const id = String(p.id);
-    opts.push(`<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`);
-    productMap[id] = { name, uom: p.uom_base };
-  });
-  elProd.innerHTML = opts.join("");
-
-  if (elProd._sasvSearch) {
-    syncSearchableSelect(elProd);
-  } else {
-    productSearchApi = enhanceSearchableSelect(elProd, {
+    state.products.set(id, { name: safeText(p.item, 200), uom: safeText(p.uom_base, 20) });
+    opts.push(h("option", { value: id, text: safeText(p.item, 200) }));
+  }
+  elProd.replaceChildren(...opts);
+  if (elProd._sasvSearch) syncSearchableSelect(elProd);
+  else
+    enhanceSearchableSelect(elProd, {
       placeholder: "Select product…",
       allowEmptyOption: true,
       debounceMs: 220,
       clearSelectedOnBackspace: true,
     });
-  }
 }
 
-// tiny helper to safely inject text into HTML
-function escapeHtml(s) {
-  return String(s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-/* resize helpers: keep wrapper within viewport height */
-function fitWrap(wrap) {
-  if (!wrap || wrap.style.display === "none" || wrap.offsetParent === null)
-    return;
-
-  const rect = wrap.getBoundingClientRect();
-  const gap = 16; // breathing room at bottom
-  const avail = Math.max(200, window.innerHeight - rect.top - gap);
-  wrap.style.maxHeight = `${avail}px`;
-
-  /* toggle edge lines only if vertical scrollbar is present */
-  if (wrap.scrollHeight > wrap.clientHeight + 1) {
-    wrap.classList.add("has-scroll");
-  } else {
-    wrap.classList.remove("has-scroll");
-  }
-}
-function fitVisibleWraps() {
-  [metricsWrap, emgWrap, planWrap].forEach(fitWrap);
-}
-window.addEventListener("resize", fitVisibleWraps);
-
-async function onProductSelect() {
-  const prodId = String(elProd?.value || "");
-  const rec = prodId ? productMap[prodId] : null;
-  // reset the workings log whenever product changes
-  wClear();
-  wShow(false);
+async function onProductChange() {
+  const id = String(elProd.value || "");
+  clearAll();
+  state.excluded.clear();
+  state.urgentQty = {};
+  state.skus = [];
+  state.mrp = {};
+  state.metrics = null;
+  elMetricsNote.textContent = "";
+  elMetricsErr.textContent = "";
+  elMetricsDrawer.open = true;
+  elMetricsInfo.open = false;
+  elExclMsg.textContent = "";
+  elUrgentMsg.textContent = "";
+  elUpdated.hidden = true;
+  elUrgentDrawer.open = false;
+  state.productId = id;
+  const rec = id ? state.products.get(id) : null;
+  elUom.textContent = rec?.uom || "";
+  elBulkErr.textContent = "";
+  renderMatrix();
+  renderUrgent();
+  elSetup.hidden = !rec;
+  elActions.hidden = !rec;
+  elRun.disabled = !rec;
   if (!rec) {
-    wNote("Product cleared.");
-  } else {
-    wH("Inputs");
-    wEq(
-      "Product",
-      `${rec.name || "(unknown)"}`,
-      null,
-      `id = ${prodId}, UOM = ${rec.uom || "(base)"}`,
+    state.productId = "";
+    return;
+  }
+  const mine = ++state.loadSeq;
+  const { data, error } = await supabase
+    .from("product_skus")
+    .select("id, pack_size, uom, is_active, is_sample")
+    .eq("product_id", Number(id))
+    .eq("is_active", true)
+    .eq("is_sample", false) // same eligibility as the server: active, non-sample commercial SKUs
+    .order("pack_size");
+  if (mine !== state.loadSeq || id !== state.productId) return; // a newer product won
+  if (error) {
+    elMsg.textContent = "Could not load pack sizes for this product.";
+    return;
+  }
+  state.skus = (data || []).map((s) => ({ id: Number(s.id), label: safeText(`${s.pack_size} ${s.uom}`, 40) }));
+  renderMatrix();
+  renderUrgent();
+  elBulk.focus();
+  if (state.skus.length) await loadMetrics(state.skus.map((k) => k.id), mine, id);
+}
+
+/* ───────────── SKU Metrics matrix (stock, forecast and cover before filling) ───────────── */
+
+const DEPOTS = ["IK", "KKD", "OK"];
+const depotOfGodown = (code) => {
+  const c = String(code || "").trim().toUpperCase();
+  return c === "HO_IK" ? "IK" : c === "KKD" ? "KKD" : c === "HO_OK" ? "OK" : null;
+};
+const REGION_NOTE = "IK region = IK depot + KKD; OK region = OK depot. The plan fills per region.";
+
+function snapshotChip(dateText) {
+  elUpdated.hidden = false;
+  const label = elAsOf;
+  let cls = "snapshot-stale";
+  let text = "No stock data";
+  let detail = "No current stock snapshot found for these pack sizes";
+  if (dateText) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const d = new Date(`${dateText}T00:00:00`);
+    const days = Math.floor((today - d) / 86400000);
+    text = days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days}d ago`;
+    cls = days <= 0 ? "snapshot-fresh" : days <= 7 ? "snapshot-warning" : "snapshot-stale";
+    detail = `Stock snapshot: ${dateText}${days > 7 ? " — data may be outdated" : ""}`;
+  }
+  label.textContent = text;
+  elUpdated.className = `sc-snapshot ${cls}`;
+  elUpdated.setAttribute("aria-label", detail);
+  elUpdated.title = detail;
+}
+
+async function loadMetrics(ids, mine, pid) {
+  const current = () => mine === state.loadSeq && pid === state.productId;
+  elMetricsErr.textContent = "";
+  try {
+    if (!state.godowns) {
+      const { data, error } = await supabase.from("godowns").select("id, code");
+      if (error) throw error;
+      state.godowns = new Map((data || []).map((g) => [Number(g.id), depotOfGodown(g.code)]));
+    }
+    const month = forecastMonth();
+    const [stockRes, fcRes, mrpRes] = await Promise.all([
+      supabase.from("v_sku_stock_current").select("sku_id, godown_id, qty_units, as_of_date").in("sku_id", ids),
+      supabase.from("v_forecast_baseline_effective").select("sku_id, godown_id, demand_effective").in("sku_id", ids).eq("month_start", month),
+      supabase.from("v_sku_mrp_current").select("sku_id, mrp_ik, mrp_ok").in("sku_id", ids),
+    ]);
+    if (!current()) return;
+    if (stockRes.error || fcRes.error) throw stockRes.error || fcRes.error;
+    const stock = {};
+    const forecast = {};
+    let asOf = "";
+    const add = (map, sku, depot, n) => {
+      if (!depot) return;
+      const m = (map[sku] = map[sku] || {});
+      m[depot] = (m[depot] || 0) + (Number.isFinite(Number(n)) ? Number(n) : 0);
+    };
+    for (const r of stockRes.data || []) {
+      add(stock, Number(r.sku_id), state.godowns.get(Number(r.godown_id)), r.qty_units);
+      const d = safeText(r.as_of_date, 10);
+      if (d > asOf) asOf = d;
+    }
+    for (const r of fcRes.data || []) add(forecast, Number(r.sku_id), state.godowns.get(Number(r.godown_id)), r.demand_effective);
+    state.mrp = {};
+    for (const r of mrpRes.data || []) state.mrp[Number(r.sku_id)] = { IK: r.mrp_ik, OK: r.mrp_ok };
+    state.metrics = { stock, forecast, month };
+    snapshotChip(asOf);
+    elMetricsNote.textContent = `${REGION_NOTE} Forecast is the governed monthly forecast for ${month.slice(0, 7)}; MOS = stock ÷ forecast.`;
+  } catch {
+    if (!current()) return;
+    state.metrics = null;
+    snapshotChip("");
+    elMetricsNote.textContent = REGION_NOTE;
+    elMetricsErr.textContent = "Some stock or forecast details could not be loaded. The fill plan itself is not affected.";
+  }
+  renderMatrix();
+}
+
+const numText = (n) => (Number.isInteger(n) ? String(n) : (Math.round(n * 100) / 100).toString());
+const rupee = (t) => (t === "—" ? t : `₹${t}`);
+const mrpText = (sku, region) => {
+  const v = state.mrp?.[sku]?.[region];
+  return v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : String(Number(v));
+};
+
+function renderMatrix() {
+  const m = state.metrics;
+  const grp = (t) => h("th", { scope: "colgroup", colspan: "3", class: "fp-grp", text: t });
+  elMetricsHead.replaceChildren(
+    h("tr", {}, h("th", { rowspan: "2", scope: "col", text: "SKU" }), h("th", { colspan: "2", scope: "colgroup", class: "fp-grp", text: "MRP" }), grp("Stock"), grp("Forecast / month"), grp("MOS (months)"), h("th", { rowspan: "2", scope: "col", class: "fp-c-incl", text: "Include" })),
+    h("tr", {}, ["IK", "OK"].map((d) => h("th", { scope: "col", class: "num", text: d })), [0, 1, 2].flatMap(() => DEPOTS.map((d) => h("th", { scope: "col", class: "num", text: d })))),
+  );
+  const val = (map, sku, d) => (m && map[sku] && map[sku][d] !== undefined ? map[sku][d] : null);
+  const tableRows = [];
+  const cardEls = [];
+  for (const s of state.skus) {
+    const off = state.excluded.has(s.id);
+    const stockT = {};
+    const fcT = {};
+    const mosT = {};
+    const mosC = {};
+    for (const d of DEPOTS) {
+      stockT[d] = m ? numText(val(m.stock, s.id, d) ?? 0) : "—";
+      const f = val(m?.forecast || {}, s.id, d);
+      fcT[d] = m && f ? numText(f) : "—";
+      const c = coverOf(m ? (val(m.stock, s.id, d) ?? 0) : 0, m ? val(m.forecast, s.id, d) : null);
+      mosT[d] = m ? fmtMos(c) : "—";
+      mosC[d] = c !== null && c < 1 ? "fp-mos-low" : c !== null && c > REVIEW_MOS ? "fp-mos-high" : "";
+    }
+    const mrpIK = mrpText(s.id, "IK");
+    const mrpOK = mrpText(s.id, "OK");
+    const mkBox = (cls) => {
+      const box = h("input", { type: "checkbox", class: cls, "data-sku": s.id, checked: !off, "aria-label": `Include ${s.label} in the fill` });
+      box.checked = !off;
+      box.addEventListener("change", () => toggleExclusion(s.id));
+      return box;
+    };
+
+    /* table row (wide screens) */
+    const cell = (label, text, cls) => h("td", { class: "num " + (cls || ""), "data-label": label, text });
+    const cells = [cell("MRP IK", mrpIK, "fp-c-mrp"), cell("MRP OK", mrpOK, "fp-c-mrp")];
+    for (const d of DEPOTS) cells.push(cell(`Stock ${d}`, stockT[d]));
+    for (const d of DEPOTS) cells.push(cell(`Forecast ${d}`, fcT[d]));
+    for (const d of DEPOTS) cells.push(cell(`MOS ${d}`, mosT[d], mosC[d]));
+    tableRows.push(
+      h(
+        "tr",
+        { class: "fp-m" + (off ? " is-excluded" : ""), "data-metric-sku": s.id },
+        h("th", { scope: "row", class: "fp-c-pack" }, s.label, off ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null),
+        cells,
+        h("td", { class: "fp-c-incl", "data-label": "Include in fill" }, h("label", { class: "fp-incl-label" }, mkBox("fp-incl"), h("span", { class: "fp-incl-text", text: "Include" }))),
+      ),
+    );
+
+    /* card (narrow screens): title bar, then a small Stock / Forecast / MOS grid by depot */
+    const g = (t, cls) => h("span", { class: "fp-mg-h" + (cls ? " " + cls : ""), text: t });
+    const gv = (t, cls) => h("span", { class: "fp-mg-v" + (cls ? " " + cls : ""), text: t });
+    cardEls.push(
+      h(
+        "article",
+        { class: "fp-card fp-mcard" + (off ? " is-excluded" : ""), "data-metric-card": s.id },
+        h(
+          "header",
+          { class: "fp-card-head" },
+          h("span", { class: "fp-card-title" }, s.label, off ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null),
+          h("span", { class: "fp-card-sub", text: `MRP ${rupee(mrpIK)} / ${rupee(mrpOK)}` }),
+          h("label", { class: "fp-incl-label" }, mkBox("fp-incl-card"), h("span", { class: "fp-incl-text", text: "Include" })),
+        ),
+        h(
+          "div",
+          { class: "fp-mgrid" },
+          g(""), ...DEPOTS.map((d) => g(d)),
+          g("Stock", "fp-mg-row"), ...DEPOTS.map((d) => gv(stockT[d])),
+          g("Forecast", "fp-mg-row"), ...DEPOTS.map((d) => gv(fcT[d])),
+          g("MOS", "fp-mg-row"), ...DEPOTS.map((d) => gv(mosT[d], mosC[d])),
+        ),
+      ),
     );
   }
-  if (!rec) {
-    // hide all downstream, as before (UOM text handled by applyProductClearedSideEffects)
-    runWrap.style.display = fpTitle.style.display = "none";
-    if (metricsDrawer) {
-      metricsDrawer.style.display = "none";
-      metricsDrawer.open = false;
-    }
-    if (emgDrawer) {
-      emgDrawer.style.display = "none";
-      emgDrawer.open = false;
-    }
-    emgTable.style.display =
-      metricsTable.style.display =
-      elTable.style.display =
-        "none";
-    emgWrap.style.display =
-      metricsWrap.style.display =
-      planWrap.style.display =
-        "none";
-    if (metricsCardsWrap) metricsCardsWrap.hidden = true;
-    if (metricsCardsList) metricsCardsList.innerHTML = "";
-    if (planCardsWrap) planCardsWrap.hidden = true;
-    if (planCardsList) planCardsList.innerHTML = "";
-    return;
-  }
-  if (elUom) elUom.textContent = rec.uom || "";
-  await loadForProduct(prodId);
+  elMetricsBody.replaceChildren(...(tableRows.length ? tableRows : [h("tr", {}, h("td", { colspan: "13", class: "fp-sku-empty", text: state.productId ? "No active pack sizes." : "" }))]));
+  elMetricsCards.replaceChildren(...cardEls);
+  const n = state.excluded.size;
+  elExclCount.textContent = n ? `${n} left out` : "";
+  elExclClear.hidden = n === 0;
+  updatePrefsLine();
 }
 
-/* ─── update UOM & emergency dropdown on product change ───────────── */
-
-async function loadForProduct(productId) {
-  wH("Scope");
-  wEq("Loading SKUs for product", "product_id", productId);
-  // --- build your Urgent orders rows ---
-  const { data: skus, error: skusErr } = await supabase
-    .from("product_skus")
-    .select("id, pack_size, uom")
-    .eq("product_id", productId) // <- use productId, not elProd.value
-    .eq("is_active", true)
-    .order("pack_size");
-  if (skusErr) {
-    elMsg.textContent = skusErr.message;
-    return;
+function toggleExclusion(skuId) {
+  elExclMsg.textContent = "";
+  if (state.busy) return;
+  if (state.excluded.has(skuId)) state.excluded.delete(skuId);
+  else {
+    const s = state.skus.find((x) => x.id === skuId);
+    if (urgentOf(skuId).length) {
+      elExclMsg.textContent = `${s ? s.label : "This pack size"} has an urgent order. Remove or change the urgent order before excluding it.`;
+      renderMatrix();
+      return;
+    }
+    if (state.excluded.size >= LIMITS.exclusions) {
+      elExclMsg.textContent = `At most ${LIMITS.exclusions} pack sizes can be excluded.`;
+      renderMatrix();
+      return;
+    }
+    state.excluded.add(skuId);
   }
-
-  emgBody.innerHTML = skus
-    .map(
-      (s) => `
-    <tr>
-      <td>${s.pack_size} ${s.uom}</td>
-      <td><input class="emg-qty" data-sku-id="${s.id}" type="number" min="0"></td>
-    </tr>
-  `,
-    )
-    .join("");
-
-  if (emgDrawer) {
-    emgDrawer.style.display = "";
-    emgDrawer.open = false;
-  }
-  emgTable.style.display = "";
-  emgWrap.style.display = "";
-  runWrap.style.display = "";
-  fitVisibleWraps();
-
-  // --- build your SKU Metrics ---
-  await loadMetrics(skus, productId);
-
-  // --- reveal your Fill Plan title, keep table hidden until calculate ---
-  fpTitle.style.display = "";
-  elTable.style.display = "";
-  planWrap.style.display = "";
-  fitVisibleWraps();
+  renderMatrix();
+  renderUrgent();
+  markStale();
+  [...document.querySelectorAll(`#fp-metrics-drawer input[data-sku="${skuId}"]`)].find((b) => b.offsetParent)?.focus(); // the visible one (table or card)
 }
 
-/* ─── helper: pack/UOM + price + conversion_to_base for a set of SKU ids ─── */
-async function fetchSkuInfo(skuIds) {
-  if (!skuIds.length) return {};
-  const { data, error } = await supabase
-    .from("product_skus")
-    .select(
-      `
-      id,
-      pack_size,
-      uom,
-      product:product_id ( conversion_to_base )
-    `,
-    )
-    .in("id", skuIds);
+elExclClear.addEventListener("click", (e) => {
+  e.preventDefault(); // inside the drawer summary: do not toggle it
+  e.stopPropagation();
+  state.excluded.clear();
+  elExclMsg.textContent = "";
+  renderMatrix();
+  renderUrgent();
+  markStale();
+});
 
-  if (error) throw error;
+/* ───────────── urgent orders: SKU × region table ───────────── */
 
-  const mrpMap = await fetchCanonicalMrp(skuIds);
+const urgentKey = (sku, region) => `${sku}:${region}`;
+const cleanUnits = (v) => String(v ?? "").trim();
+/** Urgent entries (any non-blank) for one pack size. */
+const urgentOf = (skuId) => Object.keys(REGIONS).filter((r) => cleanUnits(state.urgentQty[urgentKey(skuId, r)]) !== "");
+let lastUrgentRefs = [];
+const urgentLinesIn = () => {
+  lastUrgentRefs = [];
+  const lines = [];
+  for (const s of state.skus)
+    for (const region of Object.keys(REGIONS)) {
+      const units = cleanUnits(state.urgentQty[urgentKey(s.id, region)]);
+      if (units === "") continue;
+      lines.push({ skuId: s.id, region, units, name: `${s.label} ${region}` });
+      lastUrgentRefs.push(urgentKey(s.id, region));
+    }
+  return lines;
+};
 
-  const out = {};
-  data.forEach((r) => {
-    const mrp = mrpMap[r.id];
-    out[r.id] = {
-      label: `${r.pack_size} ${r.uom}`,
-      packSize: r.pack_size,
-      convBase: r.product?.conversion_to_base ?? 1,
-      priceIK: mrp?.mrp_ik ?? null,
-      priceOK: mrp?.mrp_ok ?? null,
+function updatePrefsLine() {
+  const parts = [];
+  const ex = state.skus.filter((k) => state.excluded.has(k.id)).map((k) => k.label);
+  if (ex.length) parts.push(`Excluded: ${ex.join(", ")}`);
+  const urg = [];
+  for (const s of state.skus)
+    for (const region of Object.keys(REGIONS)) {
+      const t = cleanUnits(state.urgentQty[urgentKey(s.id, region)]);
+      if (/^[1-9][0-9]*$/.test(t)) urg.push(`${s.label} → ${region} × ${t}`);
+    }
+  if (urg.length) parts.push(`Urgent: ${urg.join(", ")}`);
+  elPrefsLine.hidden = parts.length === 0;
+  elPrefsLine.textContent = parts.join(" · ");
+  elUrgentCount.textContent = urg.length ? `${urg.length} order${urg.length === 1 ? "" : "s"}` : "";
+}
+
+function renderUrgent() {
+  const rows = state.skus.map((s) => {
+    const off = state.excluded.has(s.id);
+    const inp = (region) => {
+      const el = h("input", {
+        type: "text",
+        class: "fp-urg",
+        inputmode: "numeric",
+        autocomplete: "off",
+        placeholder: "0",
+        "data-sku": s.id,
+        "data-region": region,
+        "aria-label": `${s.label} urgent packs, ${region}`,
+        value: state.urgentQty[urgentKey(s.id, region)] || "",
+        disabled: off,
+      });
+      el.value = state.urgentQty[urgentKey(s.id, region)] || "";
+      el.disabled = off;
+      el.addEventListener("input", () => {
+        state.urgentQty[urgentKey(s.id, region)] = el.value;
+        el.removeAttribute("aria-invalid");
+        elUrgentMsg.textContent = "";
+        elExclMsg.textContent = "";
+        updatePrefsLine();
+        markStale();
+      });
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          elRun.click();
+        }
+      });
+      return h("td", { class: "num", "data-label": `${region} (Nos)` }, el);
     };
+    return h("tr", { class: off ? "is-excluded" : "" }, h("th", { scope: "row", class: "fp-c-pack" }, s.label, off ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null), inp("IK"), inp("OK"));
   });
-  return out;
+  elUrgentBody.replaceChildren(...rows);
+  updatePrefsLine();
 }
 
-/* ─── helper: batched canonical MRP lookup (v_sku_mrp_current) ─────────── */
-// Returns { [sku_id]: { mrp_ik, mrp_ok } }; SKUs without a current MRP are
-// simply absent from the map (callers treat that as null).
-async function fetchCanonicalMrp(skuIds) {
-  if (!skuIds.length) return {};
-  const { data, error } = await supabase
-    .from("v_sku_mrp_current")
-    .select("sku_id, mrp_ik, mrp_ok")
-    .in("sku_id", skuIds);
-  if (error) throw error;
-  const map = {};
-  (data || []).forEach((r) => {
-    map[r.sku_id] = { mrp_ik: r.mrp_ik ?? null, mrp_ok: r.mrp_ok ?? null };
-  });
-  return map;
+/* ───────────── stale handling ───────────── */
+
+function markStale() {
+  const r = state.result;
+  if (!r || r.stale) return;
+  r.stale = true;
+  elResult.classList.add("is-stale");
+  elStale.hidden = false;
+  elCopyPlan.disabled = true;
+  elWorkCopy.disabled = true;
 }
 
-// Fetch product conversion_to_base and UOM for audit/readable maths
-async function fetchProductConv(productId) {
-  const { data, error } = await supabase
-    .from("products")
-    .select("id, conversion_to_base, uom_base, item")
-    .eq("id", productId)
-    .single();
-  if (error) throw error;
-  return {
-    conv: data?.conversion_to_base ?? 1,
-    uom: data?.uom_base ?? "(base)",
-    name: data?.item ?? "",
-  };
+elBulk.addEventListener("input", () => {
+  elBulkErr.textContent = "";
+  elBulk.removeAttribute("aria-invalid");
+  markStale();
+});
+elBulk.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (!elRun.disabled) elRun.click();
+  }
+});
+elProd.addEventListener("change", () => {
+  onProductChange();
+});
+elReset.addEventListener("click", () => {
+  if (state.busy) return;
+  resetOptions();
+});
+
+/* ───────────── calculate ───────────── */
+
+function withTimeout(builder, ms) {
+  const ctl = new AbortController();
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      ctl.abort();
+      const e = new Error("timed out");
+      e.fillPlannerTimeout = true;
+      reject(e);
+    }, ms);
+  });
+  const call = Promise.resolve(builder.abortSignal ? builder.abortSignal(ctl.signal) : builder);
+  return Promise.race([call, timeout]).finally(() => clearTimeout(timer));
 }
 
-/* ─── build the SKU Metrics table ────────────────────────────────── */
-async function loadMetrics(skus, productId) {
-  const ids = skus.map((s) => s.id);
-  if (!ids.length) {
-    if (metricsDrawer) {
-      metricsDrawer.style.display = "none";
-      metricsDrawer.open = false;
-    }
-    metricsTable.style.display = "none";
-    if (metricsWrap) metricsWrap.style.display = "none";
-    if (metricsCardsWrap) metricsCardsWrap.hidden = true;
-    if (metricsCardsList) metricsCardsList.innerHTML = "";
-    return;
+function focusFirstInvalid(errors) {
+  const first = errors[0];
+  if (!first) return;
+  if (first.field === "bulk") elBulk.focus();
+  else if (first.field === "product") elProd._sasvSearch?.input?.focus?.();
+  else if (first.field === "urgent" && first.line !== undefined) {
+    const [sku, region] = String(lastUrgentRefs[first.line] || "").split(":");
+    elUrgentBody.querySelector(`[data-sku="${sku}"][data-region="${region}"]`)?.focus();
   }
-
-  /* 1) prices — canonical current MRP (v_sku_mrp_current) */
-  const priceMap = {};
-  try {
-    const mrpMap = await fetchCanonicalMrp(ids);
-    ids.forEach((id) => {
-      const mrp = mrpMap[id];
-      priceMap[id] = {
-        ik: mrp?.mrp_ik ?? "—",
-        ok: mrp?.mrp_ok ?? "—",
-      };
-    });
-  } catch (e) {
-    console.error("Fill Planner: canonical MRP fetch failed", e);
-  }
-
-  /* 2+3) stock & forecast from existing v_fill_inputs ------------------ */
-  const { data: vfRows, error: vfErr } = await supabase
-    .from("v_fill_inputs")
-    .select("sku_id, region_code, godown_code, stock_units, forecast_units_pm")
-    .eq("product_id", productId);
-
-  if (vfErr) {
-    elMsg.textContent = vfErr.message;
-    return;
-  }
-
-  // ─── split stock: IK, KKD, OK ────────────────────────────────
-  const stockIK = {}; // HO_IK
-  const stockKKD = {}; // KKD
-  const stockOK = {}; // HO_OK
-
-  // ─── split stock: IK, KKD, OK and accumulate depot-wise forecasts ───
-  // We'll keep stock maps as before and also build depot-wise forecast maps
-  const forecastIK = {}; // HO_IK
-  const forecastKKD = {}; // KKD
-  const forecastOK = {}; // HO_OK
-
-  vfRows.forEach((r) => {
-    const sku = r.sku_id;
-    const god = (r.godown_code || "").trim().toUpperCase();
-
-    // STOCK by depot
-    if (god === "HO_IK") {
-      stockIK[sku] = (stockIK[sku] || 0) + (+r.stock_units || 0);
-      forecastIK[sku] = (forecastIK[sku] || 0) + (+r.forecast_units_pm || 0);
-    } else if (god === "KKD") {
-      stockKKD[sku] = (stockKKD[sku] || 0) + (+r.stock_units || 0);
-      forecastKKD[sku] = (forecastKKD[sku] || 0) + (+r.forecast_units_pm || 0);
-    } else if (god === "HO_OK") {
-      stockOK[sku] = (stockOK[sku] || 0) + (+r.stock_units || 0);
-      forecastOK[sku] = (forecastOK[sku] || 0) + (+r.forecast_units_pm || 0);
-    }
-    // ignore region roll-up rows for metrics (we want depot-wise forecasts)
-  });
-
-  // pretty printer for MOS cells
-  const fmtMOS = (x) => (Number.isFinite(x) ? nfmt(x) : "—");
-
-  /* ── Build and cache metrics for later MOS math (depot-wise forecasts) ── */
-  // ensure every SKU has a numeric entry (default 0)
-  skus.forEach((s) => {
-    const id = s.id;
-    forecastIK[id] = forecastIK[id] || 0;
-    forecastKKD[id] = forecastKKD[id] || 0;
-    forecastOK[id] = forecastOK[id] || 0;
-  });
-
-  const stockIKplusKKD = {};
-  skus.forEach((s) => {
-    stockIKplusKKD[s.id] = (stockIK[s.id] || 0) + (stockKKD[s.id] || 0);
-  });
-
-  metricsCache[productId] = {
-    stock: { IK: stockIK, KKD: stockKKD, OK: stockOK },
-    stockIKplusKKD,
-    // forecasts are depot-wise: HO_IK, KKD, HO_OK
-    forecast: { IK: forecastIK, KKD: forecastKKD, OK: forecastOK },
-    as_of_date: "",
-  };
-
-  /* ── Log a compact, human-readable metrics snapshot ── */
-  wH("SKU Metrics (inputs used)");
-  wNote(
-    "Note: Metrics are depot-wise. HO_IK, KKD and HO_OK forecasts are read from godown-level rows of v_fill_inputs.",
-  );
-  skus.forEach((s) => {
-    const id = s.id;
-    const label = `${s.pack_size} ${s.uom}`;
-    const stIK = stockIK[id] || 0;
-    const stK = stockKKD[id] || 0;
-    const stOK = stockOK[id] || 0;
-    const fIK = forecastIK[id] || 0;
-    const fOK = forecastOK[id] || 0;
-    const fKKD = forecastKKD[id] || 0;
-    wDerive([
-      `${label}`,
-      `  Stock_IK = ${stIK}, Stock_KKD = ${stK}, Stock_OK = ${stOK}`,
-      `  Forecast_IK ≈ ${nfmt(fIK)}, Forecast_KKD ≈ ${nfmt(
-        fKKD,
-      )}, Forecast_OK ≈ ${nfmt(fOK)}`,
-    ]);
-  });
-
-  /* 4) render */
-  metricsHead.innerHTML = `
-  <tr>
-    <th>SKU</th>
-    <th>MRP&nbsp;IK</th><th>MRP&nbsp;OK</th>
-    <th>Stock&nbsp;IK</th><th>Stock&nbsp;KKD</th><th>Stock&nbsp;OK</th>
-    <th>Forecast&nbsp;IK</th><th>Forecast&nbsp;KKD</th><th>Forecast&nbsp;OK</th>
-    <th>MOS&nbsp;IK</th><th>MOS&nbsp;KKD</th><th>MOS&nbsp;OK</th>
-  </tr>`;
-
-  metricsBody.innerHTML = skus
-    .map((s) => {
-      const p = priceMap[s.id] || {};
-
-      // stocks
-      const stIK = stockIK[s.id] || 0;
-      const stKKD = stockKKD[s.id] || 0;
-      const stOK = stockOK[s.id] || 0;
-
-      // forecasts (you already prepared numeric values earlier)
-      const fIK = forecastIK[s.id] || 0;
-      const fKKD = forecastKKD[s.id] || 0;
-      const fOK = forecastOK[s.id] || 0;
-
-      // Convention: MOS should be depot-wise now — IK means HO_IK only
-      const mosIK = fIK ? stIK / fIK : NaN;
-      const mosKKD = fKKD ? stKKD / fKKD : NaN;
-      const mosOK = fOK ? stOK / fOK : NaN;
-
-      return `
-      <tr>
-        <td>${s.pack_size}&nbsp;${s.uom}</td>
-        <td>${p.ik}</td><td>${p.ok}</td>
-        <td>${stIK}</td>
-        <td>${stKKD}</td>
-        <td>${stOK}</td>
-        <td>${fIK || "—"}</td>
-        <td>${fKKD || "—"}</td>
-        <td>${fOK || "—"}</td>
-        <td>${fmtMOS(mosIK)}</td>
-        <td>${fmtMOS(mosKKD)}</td>
-        <td>${fmtMOS(mosOK)}</td>
-      </tr>`;
-    })
-    .join("");
-
-  renderMetricsCards(skus, priceMap, stockIK, stockKKD, stockOK, forecastIK, forecastKKD, forecastOK, fmtMOS);
-
-  // fetch the most‑recent as_of_date for any of these SKUs
-  const { data: luRows, error: luErr } = await supabase
-    .from("sku_stock_snapshot")
-    .select("sku_id,as_of_date")
-    .in("sku_id", ids)
-    .order("as_of_date", { ascending: false })
-    .limit(1);
-
-  if (luErr) {
-    console.error("Unable to load stock snapshot:", luErr);
-    elMsg.textContent = "Could not load last stock update.";
-  } else if (luRows?.length) {
-    const dt = new Date(luRows[0].as_of_date);
-    // Header freshness chip (Stock Checker grammar); date source unchanged
-    applySnapshotDateToChip(dt);
-    // Cache and log the snapshot date too
-    const dstr = dt.toISOString().slice(0, 10);
-    if (metricsCache[productId]) metricsCache[productId].as_of_date = dstr;
-    wEq("Stock snapshot as_of_date", "", dstr);
-  } else {
-    // no snapshot rows for these SKUs → fall back to global latest
-    updateStockSnapshotLabel();
-  }
-
-  if (metricsDrawer) {
-    metricsDrawer.style.display = "";
-    metricsDrawer.open = true;
-  }
-  metricsTable.style.display = "";
-  metricsWrap.style.display = "";
-  if (metricsCardsWrap) metricsCardsWrap.hidden = false;
-  fitVisibleWraps();
 }
 
-/* ─── Calculate button ─────────────────────────────────────────────── */
-elRunBtn.addEventListener("click", async () => {
+function showValidation(errors) {
+  if (errors.some((e) => e.field === "urgent")) elUrgentDrawer.open = true;
   elMsg.textContent = "";
-  elBody.innerHTML = "";
-  elTable.style.display = "none";
-  if (planCardsList) planCardsList.innerHTML = "";
-  if (planCardsWrap) planCardsWrap.hidden = true;
-  wClear();
-  wShow();
-
-  const prodId = String(elProd?.value || "");
-  const rec = prodId ? productMap[prodId] : null;
-  if (!rec) {
-    elMsg.textContent = "Choose a valid product.";
-    return;
+  elBulkErr.textContent = "";
+  elUrgentMsg.textContent = "";
+  elUrgentBody.querySelectorAll(".fp-urg").forEach((n) => n.removeAttribute("aria-invalid"));
+  const general = [];
+  const urgentMsgs = [];
+  for (const e of errors) {
+    if (e.field === "bulk") {
+      elBulkErr.textContent = e.message;
+      elBulk.setAttribute("aria-invalid", "true");
+    } else if (e.field === "urgent") {
+      urgentMsgs.push(e.message);
+      if (e.line !== undefined) {
+        const [sku, region] = String(lastUrgentRefs[e.line] || "").split(":");
+        elUrgentBody.querySelector(`[data-sku="${sku}"][data-region="${region}"]`)?.setAttribute("aria-invalid", "true");
+      }
+    } else general.push(e.message);
   }
+  elUrgentMsg.textContent = urgentMsgs.join(" ");
+  if (general.length) elMsg.textContent = general.join(" ");
+  focusFirstInvalid(errors);
+}
 
-  const bulkInput = +elBulk.value;
-  let bulk = bulkInput;
-  const over = $("fp-overshoot").checked;
+elRun.addEventListener("click", calculate);
 
-  wH("Planning Inputs");
-  wEq("Bulk (base units)", "", +elBulk.value);
-  wEq("Allow overshoot", "", over ? "Yes" : "No");
-
-  if (!prodId) {
+async function calculate() {
+  if (state.busy || state.access !== "ok") return; // duplicate clicks / Enter are ignored
+  if (!state.productId) {
     elMsg.textContent = "Choose a product.";
     return;
   }
-  if (!bulk) {
-    elMsg.textContent = "Enter bulk quantity.";
+  const built = buildRequest({
+    productId: state.productId,
+    bulk: elBulk.value,
+    urgentLines: urgentLinesIn(),
+    excluded: [...state.excluded],
+  });
+  if (!built.ok) {
+    showValidation(built.errors);
     return;
   }
+  showValidation([]);
+  elMetricsDrawer.open = false; // the matrix has done its job; the plan takes over
 
-  /* --- deduct emergency requirements (all rows) ---------------------- */
-  const qtyInputs = document.querySelectorAll(".emg-qty");
-  let anyEmergency = false;
-  wH("Emergency Deduction (client-side, before server plan)");
-
-  for (const inp of qtyInputs) {
-    const qty = +inp.value;
-    const skuId = +inp.dataset.skuId;
-    if (!qty || !skuId) continue; // skip blank rows
-
-    anyEmergency = true;
-
-    /* fetch pack_size & conversion_to_base */
-    const { data: meta, error } = await supabase
-      .from("product_skus")
-      .select("pack_size, product:product_id ( conversion_to_base )")
-      .eq("id", skuId)
-      .single();
-    if (error) {
-      elMsg.textContent = error.message;
-      return;
-    }
-
-    const unitMass = meta.pack_size * meta.product.conversion_to_base;
-    const needBulk = qty * unitMass;
-
-    wDerive([
-      `SKU ${skuId}: qty_packs = ${nfmt(qty)}`,
-      `  base_per_pack = pack_size × conv_to_base = ${nfmt(meta.pack_size)} × ${nfmt(
-        meta.product.conversion_to_base,
-      )} = ${nfmt(unitMass)}`,
-      `  bulk_needed   = qty_packs × base_per_pack = ${nfmt(qty)} × ${nfmt(
-        unitMass,
-      )} = ${nfmt(needBulk)}`,
-      `  bulk_after    = ${nfmt(bulk)} − ${nfmt(needBulk)} = ${nfmt(bulk - needBulk)}`,
-    ]);
-
-    /* guard – not enough bulk */
-    if (needBulk > bulk + 1e-9) {
-      elMsg.textContent =
-        "Urgent quantities exceed available bulk. Reduce the numbers.";
-      wNote("✗ Urgent quantities exceed available bulk.");
-      return; // abort Calculate
-    }
-    bulk -= needBulk; // deduct
-  }
-
-  if (!anyEmergency) wNote("No urgent quantities entered.");
-
-  /* guard – bulk now zero */
-  if (bulk === 0) {
-    elMsg.textContent =
-      "Urgent orders consume the entire bulk—nothing left for planning.";
-    return; // skip calc_fill_plan
-  }
-
-  wH("Remaining Bulk After Deductions");
-  wEq("bulk_remaining (base units)", "", bulk);
-
-  elRunBtn.disabled = true;
+  // New calculation: the previous plan no longer represents the inputs.
+  clearResult();
+  const token = { seq: ++state.seq, epoch: state.epoch, productId: state.productId };
+  state.active = token;
+  setBusy(true); // mask is shown BEFORE any asynchronous work starts
+  const request = built.request;
   try {
-    /* 1) RPC */
-    wH("Allocation Call");
-    wDerive([
-      `calc_fill_plan( p_product_id = ${prodId},`,
-      `                p_bulk_base_qty = ${nfmt(bulk)},`,
-      `                p_allow_overshoot = ${over ? "TRUE" : "FALSE"} )`,
-    ]);
-    const { data: planRows, error: rpcError } = await supabase.rpc(
-      "calc_fill_plan",
-      {
-        p_product_id: +prodId,
-        p_bulk_base_qty: +bulk,
-        p_allow_overshoot: !!over,
-        p_debug: false, // disable diagnostics for cleaner output
-      },
-    );
-    if (rpcError) {
-      console.error("RPC calc_fill_plan failed:", rpcError);
-      throw new Error(rpcError.message || "RPC calc_fill_plan failed");
-    }
-    const plan = planRows || [];
-    if (!plan?.length) {
-      wH("No Allocation");
-      elMsg.textContent =
-        "Nothing to fill (all SKUs already at/above target or bulk too small for any pack).";
-      return;
-    }
-    /* ── Show the panel now that we have something meaningful to display ── */
-    wShow(true);
-
-    /* ── MOS target: use what the function computed (dynamic) ── */
-    const mosTarget = plan && plan.length ? Number(plan[0].mos) : null;
-    wDerive([`Target MOS (this run) = ${nfmt(mosTarget)}`]);
-
-    wH("Allocation Rules (server truth)");
-    wDerive([
-      "The server plans ONLY in base units and ONLY whole packs are allowed.",
-      "",
-      "Phase A — Target MOS equalisation:",
-      "  Greedy adds packs to bring regions/SKUs toward a common Target MOS.",
-      "  Preference lane rule: for each SKU, the higher-effective-demand region is preferred until it is not behind.",
-      "",
-      "Phase B — Drain remaining bulk (ERP finish):",
-      "  Drain is allocated proportionally by REGION effective-demand weight.",
-      "  When remaining bulk becomes small, the server switches to smallest-pack-first",
-      "  to minimize unpackable residue.",
-      "",
-      "Demand basis: the server uses effective demand (`fu_eff` / `fu_units_pm`) not raw forecast.",
-      "  fu_eff = max(spike-guarded forecast, avg12 × sales_k).",
-      "  Spike-guard prevents one-off spikes from inflating demand for a run; avg12 blending smooths extremes.",
-      "  Rare/low-throughput SKUs and very large packs may be capped or deprioritised (Policy B).",
-      "  Large packs may overshoot MOS at the SKU level because packs are discrete; the global plan still targets overall MOS.",
-      "",
-      "Stop condition:",
-      "  Stops when remaining bulk is smaller than the smallest pack (cannot fit another whole pack).",
-      "",
-      "Interpretation:",
-      "  leftover = unpackable residue due to integer pack constraints (expected, not an error).",
-    ]);
-
-    /* 2) Debug diagnostics (use as truth for MOS math in workings)
-       Fetch diagnostics first so we compute MOS from server-provided
-       effective demand (`fu_units_pm`) and stock used (`su_units`). */
-    const skuIds = [...new Set(plan.map((r) => r.sku_id))];
-
-    let planDbg = null;
-    const { data: dbgRows, error: dbgErr } = await supabase.rpc(
-      "calc_fill_plan",
-      {
-        p_product_id: +prodId,
-        p_bulk_base_qty: +bulk,
-        p_allow_overshoot: !!over,
-        p_debug: true,
-      },
-    );
-    if (dbgErr) {
-      // non-fatal — surface diagnostics failure in console and continue without debug
-      console.warn("RPC calc_fill_plan (debug) failed:", dbgErr);
-      planDbg = null;
-    } else {
-      planDbg = dbgRows || null;
-    }
-
-    // Build a quick lookup from debug rows keyed by region__sku
-    const keyRS = (region, skuId) => `${region}__${skuId}`;
-    const dbgByKey = {};
-    (planDbg || []).forEach((r) => {
-      dbgByKey[keyRS(r.region_code, r.sku_id)] = r;
-    });
-
-    // Optional: fetch SKU meta for labels and the UI table only (not used for MOS math)
-    // Urgent SKUs may be fully deducted and absent from the remaining-bulk plan.
-    // Include them in the display-label lookup without changing plan calculations.
-    const urgentSkuIds = [...document.querySelectorAll(".emg-qty")]
-      .filter((input) => Number(input.value) > 0)
-      .map((input) => Number(input.dataset.skuId))
-      .filter((id) => Number.isFinite(id) && id > 0);
-    const skuMap = await fetchSkuInfo([...new Set([...skuIds, ...urgentSkuIds])]);
-
-    // If debug diagnostics are available, surface a concise server-side score log
-    if (planDbg && planDbg.length) {
-      wH("Server Debug (final scores)");
-      (planDbg || []).forEach((r) => {
-        if (r.benefit_per_base == null) return;
-        const lbl = skuMap[r.sku_id]?.label || r.sku_id;
-        const b = Number(r.benefit_per_base);
-        const flag =
-          b <= -1e8
-            ? "FINAL-SNAPSHOT (bulk < smallest pack)"
-            : b === 0
-              ? "NO-GAP"
-              : "ELIGIBLE";
-        wDerive([`${r.region_code}  ${lbl}: score = ${nfmt(b)}  → ${flag}`]);
-      });
-      wNote(
-        "Note: Final scores shown here are a post-run snapshot. When remaining bulk is smaller than the smallest pack, the scoring rule sets large negative values (≈ -1e9) — this indicates the run ended, not a per-row eligibility ban.",
-      );
-      wH("Why a large pack may receive multiple packs");
-      wDerive([
-        "Server `fu_eff` calculation blends protections and long-term averages to avoid chasing spikes:",
-        "  fu_eff = max(spike-guarded forecast, avg12 × sales_k)",
-        "  Spike-guard reduces influence of one-off spikes; avg12 blending smooths demand over 12 months.",
-        "  The planner may also apply caps or deprioritisation for rare/low-throughput SKUs (Policy B).",
-        "  For very large packs, discrete pack sizes can cause per‑SKU MOS to jump — fills may overshoot MOS at SKU level because fractional packs are not allowed, while the global plan still targets overall MOS.",
-      ]);
-    }
-
-    // NOTE: metricsCache is available at `metricsCache[prodId]` for the UI,
-    // but MOS/demand math in the workings uses server debug rows (`planDbg`).
-
-    /* Summarize plan and show MOS math per region & SKU
-       Map RPC rows to normalized objects and compute all aggregates from the RPC rows. */
-    wH("Calculation Workings");
-
-    // Prefer debug rows (contain fu_units_pm) as the authoritative source
-    const sourceRows = planDbg && planDbg.length ? planDbg : plan || [];
-    // Normalize rows (use server values as authoritative)
-    const rows = sourceRows.map((r) => ({
-      skuId: r.sku_id,
-      region: r.region_code,
-      fillUnits: Number(r.units_to_fill || 0),
-      usedBase: Number(r.used_base_qty || 0),
-      targetMos: Number(r.mos || 0),
-      achievedMos: Number((r.curr_mos ?? r.mos) || 0),
-      gapMos: Number(r.gap_mos || 0),
-      demandUnitsPm: Number(r.fu_units_pm || 0), // effective demand (fu_eff)
-      stockUnits: Number(r.su_units || 0),
-      umBase: Number(r.um_base || 0),
-    }));
-
-    // helpers for display formatting
-    const fmt = (v, d = 3) =>
-      Number.isFinite(Number(v)) ? Number(Number(v)).toFixed(d) : "—";
-    const fmt5 = (v) => fmt(v, 5);
-    const fmt3 = (v) => fmt(v, 3);
-    // (fmt1 removed — not needed)
-
-    // Planning Inputs
-    wH("Planning Inputs");
-    wEq("Bulk (base units)", "", nfmt6(bulk));
-    wEq("Allow overshoot", "", over ? "Yes" : "No");
-    wEq("Product ID", "", prodId);
-
-    // Demand definition
-    wH("Demand definition");
-    wDerive([
-      "Note: `demand_units_pm` is effective demand (fu_eff), not raw forecast.",
-      "  fu_eff is derived by spike-guard + long-term blending: fu_eff = max(spike-guarded forecast, avg12 × sales_k)",
-      "  All MOS calculations below use demand_units_pm (fu_eff) provided by the server.",
-    ]);
-
-    // Global aggregates — compute from debug rows when available (they include fu_units_pm & um_base)
-    const dbgSource = planDbg && planDbg.length ? planDbg : plan || [];
-    if (!(planDbg && planDbg.length)) {
-      wNote("Debug rows missing; aggregates may be incomplete.");
-    }
-    const totalStockBase = dbgSource.reduce(
-      (s, r) => s + Number(r.su_units || 0) * Number(r.um_base || 0),
-      0,
-    );
-    const totalDemandBase = dbgSource.reduce(
-      (s, r) => s + Number(r.fu_units_pm || 0) * Number(r.um_base || 0),
-      0,
-    );
-    const usedBaseTotal = dbgSource.reduce(
-      (s, r) => s + Number(r.used_base_qty ?? r.usedBase ?? 0),
-      0,
-    );
-    const leftoverBase = bulk - usedBaseTotal;
-
-    const target_mos_exact = totalDemandBase
-      ? (Number(bulk) + totalStockBase) / totalDemandBase
-      : 0;
-    const achieved_mos_exact = totalDemandBase
-      ? (usedBaseTotal + totalStockBase) / totalDemandBase
-      : 0;
-    const targetMosServer = rows.length ? rows[0].targetMos : mosTarget;
-
-    wH("Global Target MOS (server)");
-    wDerive([
-      `total_stock_base = Σ(su_units × um_base) = ${nfmt6(totalStockBase)}`,
-      `total_demand_base = Σ(fu_units_pm × um_base) = ${nfmt6(totalDemandBase)}`,
-      `target_mos_exact = (bulk_input_base + Σ(stock_base)) ÷ Σ(fu_eff×um) = (${nfmt6(bulk)} + ${nfmt6(
-        totalStockBase,
-      )}) ÷ ${nfmt6(totalDemandBase)} = ${nfmt6(target_mos_exact)}`,
-    ]);
-
-    // Per-row breakdown grouped by region
-    wH("Per-row breakdown");
-    const rowsByRegion = {};
-    rows.forEach((r) =>
-      (rowsByRegion[r.region] = rowsByRegion[r.region] || []).push(r),
-    );
-    Object.entries(rowsByRegion).forEach(([region, rr]) => {
-      wNote(`Region ${region}`);
-      rr.forEach((r) => {
-        const mosBefore = r.demandUnitsPm ? r.stockUnits / r.demandUnitsPm : 0;
-        const mosAfter = r.demandUnitsPm
-          ? (r.stockUnits + r.fillUnits) / r.demandUnitsPm
-          : 0;
-        const usedBaseCheck = r.fillUnits * r.umBase;
-        const baseStock = r.stockUnits * r.umBase;
-        const baseDemand = r.demandUnitsPm * r.umBase;
-
-        wDerive([
-          `SKU ${r.skuId}: um_base = ${fmt5(r.umBase)}`,
-          `  stock_units = ${fmt3(r.stockUnits)}`,
-          `  demand_units_pm (effective) = ${fmt3(r.demandUnitsPm)}`,
-          `  base_stock = stock_units × um_base = ${fmt3(baseStock)}`,
-          `  base_demand = demand_units_pm × um_base = ${fmt3(baseDemand)}`,
-          `  mos_before = stock ÷ demand = ${fmt3(mosBefore)}`,
-          `  fill_units = ${fmt3(r.fillUnits)}`,
-          `  used_base (server) = ${fmt3(r.usedBase)}  (calc = ${fmt3(usedBaseCheck)})`,
-          `  mos_after = (stock + fill) ÷ demand = ${fmt3(mosAfter)}  (server achieved = ${fmt3(
-            r.achievedMos,
-          )})`,
-          `  target_mos = ${fmt3(r.targetMos)}  gap_mos = ${fmt3(r.gapMos)}`,
-        ]);
-
-        if (r.fillUnits === 0 && r.gapMos > 0) {
-          wNote(
-            `  ⚠ Not filled in this run (bulk exhausted before reaching it; caps/lane rules may also contribute); remaining gap = ${fmt3(
-              r.gapMos,
-            )}`,
-          );
-        }
-      });
-    });
-
-    // Bulk consumption check
-    wH("Bulk consumption check");
-    wDerive([
-      `used_base_total = Σ(used_base) = ${fmt3(usedBaseTotal)}`,
-      `leftover_base = bulk_input_base − used_base_total = ${fmt3(bulk)} − ${fmt3(usedBaseTotal)} = ${fmt3(
-        leftoverBase,
-      )}`,
-    ]);
-    wNote(
-      "Leftover is expected due to discrete pack sizes; typically < smallest um_base.",
-    );
-
-    // Global MOS after plan — clarify target vs achieved
-    wH("Global MOS after plan");
-    wDerive([
-      "Target MOS (server) is computed using the full bulk_input_base:",
-      `  target_mos_exact = (bulk_input_base + Σ(stock_base)) ÷ Σ(fu_eff×um) = (${nfmt6(bulk)} + ${nfmt6(
-        totalStockBase,
-      )}) ÷ ${nfmt6(totalDemandBase)} = ${nfmt6(target_mos_exact)}`,
-      "Achieved MOS after the plan uses only the base actually consumed into whole packs (used_base_total):",
-      `  achieved_mos_exact = (Σ(stock_base) + used_base_total) ÷ Σ(fu_eff×um) = (${nfmt6(
-        totalStockBase,
-      )} + ${nfmt6(usedBaseTotal)}) ÷ ${nfmt6(totalDemandBase)} = ${nfmt6(achieved_mos_exact)}`,
-      `  leftover_base (unpackable residue) = ${nfmt6(leftoverBase)} — this is why achieved_mos_exact ≈ ${nfmt6(
-        achieved_mos_exact,
-      )} which is slightly below target ${nfmt6(target_mos_exact)}.`,
-      `  delta_mos = target_mos_exact − achieved_mos_exact = ${nfmt6(target_mos_exact - achieved_mos_exact)}`,
-    ]);
-
-    // Render a flat table with per-row details (Region × SKU rows)
-    const flatCols = [
-      { k: "region", label: "Region" },
-      { k: "skuId", label: "SKU" },
-      { k: "umBase", label: "Pack base" },
-      { k: "stockUnits", label: "Stock units" },
-      { k: "demandUnitsPm", label: "Effective demand (units/month)" },
-      { k: "fillUnits", label: "Fill units" },
-      { k: "usedBase", label: "Used base" },
-      { k: "mosBefore", label: "MOS before" },
-      { k: "mosAfter", label: "MOS after" },
-      { k: "gapMos", label: "Gap MOS" },
-    ];
-
-    elHead.innerHTML = flatCols.map((c) => `<th>${c.label}</th>`).join("");
-    elBody.innerHTML = rows
-      .map((r) => {
-        const mosBefore = r.demandUnitsPm ? r.stockUnits / r.demandUnitsPm : 0;
-        const mosAfter = r.demandUnitsPm
-          ? (r.stockUnits + r.fillUnits) / r.demandUnitsPm
-          : 0;
-        return `<tr>
-          <td>${escapeHtml(String(r.region || ""))}</td>
-          <td>${escapeHtml(String(r.skuId))}</td>
-          <td style="text-align:right">${fmt5(r.umBase)}</td>
-          <td style="text-align:right">${fmt3(r.stockUnits)}</td>
-          <td style="text-align:right">${fmt3(r.demandUnitsPm)}</td>
-          <td style="text-align:right">${fmt3(r.fillUnits)}</td>
-          <td style="text-align:right">${fmt3(r.usedBase)}</td>
-          <td style="text-align:right">${fmt3(mosBefore)}</td>
-          <td style="text-align:right">${fmt3(mosAfter)}</td>
-          <td style="text-align:right">${fmt3(r.gapMos)}</td>
-        </tr>`;
-      })
-      .join("");
-
-    // show global target briefly
-    wNote(`Server target MOS = ${fmt3(targetMosServer)}`);
-
-    /* Bulk audit: trust server's used_base_qty (sum over normalized rows) */
-    const usedBase = rows.reduce((sum, r) => sum + Number(r.usedBase || 0), 0);
-    wEq(
-      "Bulk used by plan (base units)",
-      "",
-      usedBase,
-      "from server (should ≤ remaining bulk unless overshoot)",
-    );
-
-    // Show remaining bulk after plan (base units)
-    const bulkLeft = bulk - usedBase;
-    wEq("Bulk remaining after plan (base units)", "", nfmt(bulkLeft));
-
-    // --- Coverage / residue audit (base + derived SKU-UOM) ------------------
-    wH("Bulk Audit (coverage + residue)");
-
-    // product conversion_to_base: used for UOM audit if available
-    let prodConv = null;
-    try {
-      prodConv = await fetchProductConv(+prodId);
-    } catch {
-      prodConv = null;
-    }
-
-    wDerive([
-      `bulk_input_base = ${nfmt6(bulk)}`,
-      `used_base_qty   = Σ(server.used_base_qty) = ${nfmt6(usedBase)}`,
-      `leftover_base   = bulk_input_base − used_base_qty = ${nfmt6(bulk)} − ${nfmt6(
-        usedBase,
-      )} = ${nfmt6(bulkLeft)}`,
-    ]);
-
-    if (prodConv && prodConv.conv && prodConv.conv > 0) {
-      const totalUom = bulk / prodConv.conv;
-      const usedUom = usedBase / prodConv.conv;
-      const leftUom = bulkLeft / prodConv.conv;
-      const coverage = totalUom > 0 ? usedUom / totalUom : 0;
-
-      wDerive([
-        "",
-        `conversion_to_base = ${nfmt6(prodConv.conv)} (base units per 1 ${prodConv.uom || "uom"} — from products.uom_base)`,
-        `total_${prodConv.uom || "uom"} = bulk_base ÷ conversion_to_base = ${nfmt6(bulk)} ÷ ${nfmt6(
-          prodConv.conv,
-        )} = ${nfmt6(totalUom)}`,
-        `used_${prodConv.uom || "uom"}  = used_base ÷ conversion_to_base = ${nfmt6(usedBase)} ÷ ${nfmt6(
-          prodConv.conv,
-        )} = ${nfmt6(usedUom)}`,
-        `left_${prodConv.uom || "uom"}  = leftover_base ÷ conversion_to_base = ${nfmt6(bulkLeft)} ÷ ${nfmt6(
-          prodConv.conv,
-        )} = ${nfmt6(leftUom)}  (unpackable residue)`,
-        `coverage = used_uom ÷ total_uom = ${nfmt6(usedUom)} ÷ ${nfmt6(totalUom)} = ${pct(
-          coverage,
-        )}`,
-      ]);
-    } else {
-      wNote("Note: could not load product conversion_to_base for UOM audit.");
-    }
-
-    // Global MOS check using server debug rows (fu_eff and um_base)
-    try {
-      const dbgRows = planDbg && planDbg.length ? planDbg : plan || [];
-      let totalStockBase_dbg = 0;
-      let totalDemandBase_dbg = 0;
-      let totalFillBase_dbg = 0;
-      dbgRows.forEach((r) => {
-        const su = Number(r.su_units || 0);
-        const fuEff = Number(r.fu_units_pm || 0);
-        const um = Number(r.um_base || 0);
-        const fill = Number(r.units_to_fill || 0);
-        totalStockBase_dbg += su * um;
-        totalDemandBase_dbg += fuEff * um;
-        totalFillBase_dbg += fill * um;
-      });
-      const target_mos_exact_dbg = totalDemandBase_dbg
-        ? (Number(bulk) + totalStockBase_dbg) / totalDemandBase_dbg
-        : 0;
-      const achieved_mos_exact_dbg = totalDemandBase_dbg
-        ? (totalStockBase_dbg + totalFillBase_dbg) / totalDemandBase_dbg
-        : 0;
-      const delta_mos_dbg = target_mos_exact_dbg - achieved_mos_exact_dbg;
-      wH("Global MOS check (debug rows)");
-      wDerive([
-        `total_stock_base = Σ(su_units × um_base) = ${nfmt6(totalStockBase_dbg)}`,
-        `total_demand_base = Σ(fu_eff × um_base) = ${nfmt6(totalDemandBase_dbg)}`,
-        `total_fill_base = Σ(units_to_fill × um_base) = ${nfmt6(totalFillBase_dbg)}`,
-        `target_mos_exact = (${nfmt6(bulk)} + ${nfmt6(totalStockBase_dbg)}) ÷ ${nfmt6(
-          totalDemandBase_dbg,
-        )} = ${nfmt6(target_mos_exact_dbg)}`,
-        `achieved_mos_exact = (${nfmt6(totalStockBase_dbg)} + ${nfmt6(totalFillBase_dbg)}) ÷ ${nfmt6(
-          totalDemandBase_dbg,
-        )} = ${nfmt6(achieved_mos_exact_dbg)}`,
-        `delta_mos = target_mos_exact − achieved_mos_exact = ${nfmt6(delta_mos_dbg)}`,
-      ]);
-    } catch {
-      // Non-fatal if this approximation can't be computed
-    }
-
-    /* 3) column order */
-    const cols = skuIds
-      .map((id) => ({ id, label: skuMap[id]?.label || id }))
-      .sort((a, b) => parseFloat(a.label) - parseFloat(b.label));
-
-    /* header */
-    elHead.innerHTML =
-      "<th>Region</th>" +
-      cols.map((c) => `<th>${c.label}</th>`).join("") +
-      "<th>Target MOS</th><th>Achieved MOS</th>";
-
-    /* 4) group rows by region & render */
-    const byRegion = {};
-    plan.forEach((r) => {
-      (byRegion[r.region_code] = byRegion[r.region_code] || {})[r.sku_id] = r;
-    });
-
-    // Compute achieved MOS per region using server debug rows (fu_eff and um_base)
-    const achievedByRegion = {};
-    // Build a quick lookup for plan fills by (region, sku) for table rendering
-    const fillLookup = {};
-    Object.entries(byRegion).forEach(([region, skuRows]) => {
-      Object.entries(skuRows).forEach(([skuId, row]) => {
-        fillLookup[`${region}_${+skuId}`] = row.units_to_fill || 0;
-      });
-    });
-
-    const regionsFromDbg = Array.from(
-      new Set((planDbg || []).map((r) => r.region_code)),
-    );
-    regionsFromDbg.forEach((region) => {
-      let stockBase = 0,
-        demandBase = 0,
-        fillBase = 0;
-      (planDbg || []).forEach((r) => {
-        if (r.region_code !== region) return;
-        const su = Number(r.su_units || 0);
-        const fuEff = Number(r.fu_units_pm || 0);
-        const um = Number(r.um_base || 0);
-        const fill = Number(r.units_to_fill || 0);
-        stockBase += su * um;
-        demandBase += fuEff * um;
-        fillBase += fill * um;
-      });
-      achievedByRegion[region] = demandBase
-        ? (stockBase + fillBase) / demandBase
-        : 0;
-    });
-
-    // Clarify table meaning for layman readers
-    wNote(
-      "Table note: Target MOS is global from the server; Achieved MOS per region = (Σ su_units×um_base + Σ_plan units_to_fill×um_base) ÷ Σ fu_eff×um_base (from server debug rows).",
-    );
-
-    elBody.innerHTML = Object.entries(byRegion)
-      .map(([region, skuRows]) => {
-        const mos = Object.values(skuRows)[0].mos;
-        const achieved = achievedByRegion[region] || 0;
-        const cells = cols
-          .map((c) => {
-            const row = skuRows[c.id];
-            return row ? `<td>${row.units_to_fill}</td>` : "<td></td>";
-          })
-          .join("");
-        return `<tr><td>${region}</td>${cells}<td>${mos.toFixed(
-          2,
-        )}</td><td>${achieved.toFixed(2)}</td></tr>`;
-      })
-      .join("");
-
-    elTable.style.display = "";
-    renderPlanCards(byRegion, cols, achievedByRegion);
-    collapseMetricsDrawer();
-    try {
-      fpTitle?.scrollIntoView({ block: "start", behavior: "smooth" });
-    } catch {
-      void 0;
-    }
-
-    // Cache a simplified summary for the clipboard copy button
-    try {
-      const urgents = [];
-      const qtyInputs = document.querySelectorAll(".emg-qty");
-      for (const inp of qtyInputs) {
-        const q = +inp.value;
-        const skuId = +inp.dataset.skuId;
-        if (!q || !skuId) continue;
-        urgents.push({ label: skuMap[skuId]?.label || skuId, qty: q });
-      }
-
-      const fillPlan = {};
-      plan.forEach((r) => {
-        const region = r.region_code || "";
-        fillPlan[region] = fillPlan[region] || [];
-        fillPlan[region].push({
-          label: skuMap[r.sku_id]?.label || r.sku_id,
-          qty: r.units_to_fill || 0,
-        });
-      });
-
-      const prodName = productMap[prodId]?.name || "(unknown)";
-      const prodUom = productMap[prodId]?.uom || "(base)";
-      latestSummaryData = {
-        date: new Date().toLocaleString(),
-        product: prodName,
-        bulk: bulkInput,
-        uom: prodUom,
-        urgents,
-        fillPlan,
-      };
-      if (copyPlanBtn) copyPlanBtn.style.display = "inline-flex";
-    } catch {
-      // non-fatal: ignore summary caching failures
-      latestSummaryData = null;
-      if (copyPlanBtn) copyPlanBtn.style.display = "none";
-    }
+    await nextPaint();
+    const { data, error } = await withTimeout(supabase.rpc("calc_fill_plan", request), CALC_TIMEOUT_MS);
+    if (isStale(token)) return; // product/user/inputs changed while waiting; discard silently
+    if (error) throw error;
+    const plan = buildPlan(data, Number(token.productId));
+    renderResult(plan, request);
   } catch (err) {
-    wH("Error");
-    const msg = err?.message || err;
-    const det = err?.details || err?.hint || "";
-    wNote(String(msg));
-    if (det) wNote(String(det));
-    elMsg.textContent = det ? `${msg} — ${det}` : msg;
+    if (isStale(token)) return;
+    await handleFailure(err);
   } finally {
-    elRunBtn.disabled = false;
+    if (state.active === token) {
+      state.active = null;
+      setBusy(false);
+      afterCalc();
+    }
+  }
+}
+
+const isStale = (token) =>
+  state.active !== token || token.epoch !== state.epoch || token.productId !== state.productId;
+
+function afterCalc() {
+  if (state.result) {
+    elPlanHeading.focus();
+  } else if (state.access === "ok" && elMsg.textContent) {
+    elMsg.setAttribute("tabindex", "-1");
+    elMsg.focus();
+  }
+}
+
+async function handleFailure(err) {
+  clearResult(); // a failure must never look like an empty or successful plan
+  if (err instanceof PlanShapeError) {
+    elMsg.textContent = `The planner returned a response that could not be used. ${err.message} Nothing was calculated.`;
+    return;
+  }
+  const c = classifyRpcError(err);
+  if (c.kind === "denied") {
+    clearAll();
+    // Re-verify through the canonical check, then show the normal denied state.
+    const ok = await checkAccess({ silent: true });
+    if (ok) {
+      elMsg.textContent = c.message;
+      if (state.access === "ok") elMain.hidden = false;
+    }
+    return;
+  }
+  if (c.kind === "session") {
+    clearAll();
+    showAccess("expired", c.message);
+    return;
+  }
+  elMsg.textContent = c.message; // invalid input is shown safely and the form stays editable
+}
+
+/* ───────────── render result ───────────── */
+
+function renderResult(plan, request) {
+  const text = planText(plan, request);
+  const sections = workingsSections(plan, request);
+  state.result = { plan, request, text, workings: sections, workingsText: workingsText(sections, plan), stale: false };
+  const u = plan.uomBase;
+  const t = plan.totals;
+  const c = compactPlan(plan);
+
+  elStatus.textContent = label(STATUS_LABEL, plan.status);
+  elStatus.dataset.status = plan.status;
+  elStale.hidden = true;
+  elResult.classList.remove("is-stale");
+
+  /* bulk chips: available / (urgent, automatic) / utilised / residual */
+  const hasResidual = compareDecimal(t.residual_bulk, "0") > 0;
+  const chip = (k, v, cls, tip) =>
+    h("div", { class: "fp-chip" + (cls ? " " + cls : ""), title: tip || null }, h("dt", { text: k }), " ", h("dd", {}, `${v} `, h("span", { class: "fp-unit", text: u })));
+  elRecon.replaceChildren(
+    chip("Available bulk", t.available_bulk),
+    ...(c.hasUrgent ? [chip("Urgent", t.urgent_bulk), chip("Automatic", t.auto_bulk)] : []),
+    chip("Utilised", t.used_bulk, "is-key"),
+    chip("Residual", t.residual_bulk, hasResidual ? "is-warn" : "", hasResidual ? label(RESIDUAL_LABEL, plan.residualReason) : ""),
+  );
+
+  /* notes: only decision-affecting review notes stay on the page */
+  const groups = classifyWarnings(plan);
+  const noteEl = (g) =>
+    h("div", { class: `fp-note-group fp-note--${g.severity}` }, h("strong", { text: g.title }), h("ul", {}, g.items.map((i) => h("li", { text: i }))));
+  elNotes.replaceChildren(...groups.filter(isDecisionNote).map(noteEl));
+
+  /* fill plan table: IK, OK, total packs (+ urgent/auto only when urgent orders exist) and bulk */
+  const num = (txt, cls) => ({ txt, cls: "num " + (cls || "") + (txt === "0" ? " is-nil" : "") });
+  const heads = [["Pack", ""], ["IK", "num"], ["OK", "num"], ["Total packs", "num"]];
+  if (c.hasUrgent) heads.push(["Urgent", "num"], ["automatic", "num fp-col-opt"]);
+  heads.push([`Bulk (${u})`, "num fp-c-bulk"]);
+  elHead.replaceChildren(h("tr", {}, heads.map(([n, k]) => h("th", { scope: "col", class: k, text: n }))));
+  const cell = (n) => (n === null ? "—" : String(n));
+  const cardEls = [];
+  const rowsOut = c.lines.map((l) => {
+    const cells = [num(cell(l.ik)), num(cell(l.ok)), num(String(l.total), "fp-c-total")];
+    if (c.hasUrgent) cells.push(num(String(l.urgent)), num(String(l.auto), "fp-col-opt"));
+    const tds = cells.map((x, i) => h("td", { class: x.cls, "data-label": heads[i + 1][0], text: x.txt }));
+    tds.push(h("td", { class: "num fp-c-bulk", "data-label": heads[heads.length - 1][0], text: l.base }));
+    const reviewBadge = () => (l.review && !l.excluded ? h("span", { class: "fp-review", title: "Projected stock above 12 months — review", text: " ⚠ review" }) : null);
+    const exclBadge = () => (l.excluded ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null);
+
+    /* card (narrow screens): title bar with the pack total, then labelled quantities and the bulk */
+    const stat = (k, v) => h("span", { class: "fp-ps" }, h("span", { class: "fp-ps-k", text: k }), h("span", { class: "fp-ps-v", text: v }));
+    cardEls.push(
+      h(
+        "article",
+        { class: ["fp-card", "fp-pcard", l.excluded ? "is-excluded" : "", l.review && !l.excluded ? "is-review" : ""].join(" ").trim(), "data-card-sku": l.sku_id },
+        h("header", { class: "fp-card-head" }, h("span", { class: "fp-card-title" }, l.label, exclBadge(), reviewBadge()), h("span", { class: "fp-card-total" }, h("span", { class: "fp-ps-k", text: "Total packs" }), " ", h("b", { text: String(l.total) }))),
+        h(
+          "div",
+          { class: "fp-pgrid" },
+          stat("IK", cell(l.ik)), stat("OK", cell(l.ok)),
+          ...(c.hasUrgent ? [stat("Urgent", String(l.urgent)), stat("Automatic", String(l.auto))] : []),
+          stat(`Bulk (${u})`, l.base),
+        ),
+      ),
+    );
+    return h(
+      "tr",
+      { class: ["fp-r", l.excluded ? "is-excluded" : "", l.total === 0 ? "is-zero" : "", l.review && !l.excluded ? "is-review" : ""].join(" ").trim(), "data-row-sku": l.sku_id },
+      h("th", { scope: "row", class: "fp-c-pack" }, l.label, exclBadge(), reviewBadge()),
+      tds,
+    );
+  });
+  elBody.replaceChildren(...rowsOut);
+  cardEls.push(h("article", { class: "fp-card fp-pcard fp-pcard--total" }, h("header", { class: "fp-card-head" }, h("span", { class: "fp-card-title", text: "Total" }), h("span", { class: "fp-card-total" }, h("span", { class: "fp-ps-k", text: `Bulk (${u})` }), " ", h("b", { text: c.totals.base })))));
+  elPlanCards.replaceChildren(...cardEls);
+  /* Total row: only the bulk is totalled. Packs of different sizes are never added together. */
+  const blanks = heads.slice(1, -1).map(([n, k]) => h("td", { class: k, "data-label": n }));
+  elFoot.replaceChildren(h("tr", { class: "fp-sub" }, h("th", { scope: "row", text: "Total" }), blanks, h("td", { class: "num fp-c-bulk", "data-label": heads[heads.length - 1][0], text: c.totals.base })));
+
+  /* detail drawer: stock, demand and cover by region */
+  const dcols = ["Pack", "Region", "Stock", "Forecast / mo", "12-mo avg", "Demand used", "MOS now", "Urgent", "Auto", "MOS after", "Status"];
+  elDetailHead.replaceChildren(h("tr", {}, dcols.map((n, i) => h("th", { scope: "col", class: i >= 2 && i <= 9 ? "num" : "", text: n }))));
+  const qty = (n) => (Number.isInteger(n) ? String(n) : (Math.round(n * 100) / 100).toFixed(2)); // display only
+  const drows = [];
+  const dcards = [];
+  for (const s of plan.skus) {
+    for (const r of s.rows) {
+      const review = r.post_mos !== null && r.post_mos > REVIEW_MOS;
+      const cs = (k, v, cls) => h("span", { class: "fp-cs" }, h("span", { class: "fp-ps-k", text: k }), h("span", { class: "fp-ps-v" + (cls ? " " + cls : ""), text: v }));
+      dcards.push(
+        h(
+          "article",
+          { class: ["fp-card", "fp-dcard", r.excluded ? "is-excluded" : "", review ? "is-review" : ""].join(" ").trim() },
+          h("header", { class: "fp-card-head" }, h("span", { class: "fp-card-title" }, r.label, " ", h("span", { class: "fp-region", "data-region": r.region_code, text: r.region_code })), h("span", { class: "fp-status-pill" + (r.excluded ? " is-excl" : r.urgent > 0 || r.auto > 0 ? " is-filled" : ""), text: rowStatus(r) })),
+          h(
+            "div",
+            { class: "fp-cgrid" },
+            cs("Stock", String(r.stock)), cs("Forecast / mo", r.forecast_missing ? "—" : qty(r.effective)), cs("12-mo avg", qty(r.avg12)), cs("Demand used", qty(r.demand)),
+            cs("MOS now", fmtMos(r.pre_mos)), cs("Urgent", String(r.urgent)), cs("Auto", String(r.auto)), cs("MOS after", fmtMos(r.post_mos) + (review ? " ⚠" : ""), review ? "fp-review" : ""),
+          ),
+        ),
+      );
+      drows.push(
+        h(
+          "tr",
+          { class: ["fp-r", r.excluded ? "is-excluded" : "", review ? "is-review" : ""].join(" ").trim() },
+          h("td", { class: "fp-c-pack", text: r.label }),
+          h("td", {}, h("span", { class: "fp-region", "data-region": r.region_code, text: r.region_code })),
+          h("td", { class: "num", text: String(r.stock) }),
+          h("td", { class: "num", text: r.forecast_missing ? "—" : qty(r.effective) }),
+          h("td", { class: "num", text: qty(r.avg12) }),
+          h("td", { class: "num", text: qty(r.demand) }),
+          h("td", { class: "num", text: fmtMos(r.pre_mos) }),
+          h("td", { class: "num", text: String(r.urgent) }),
+          h("td", { class: "num", text: String(r.auto) }),
+          h("td", { class: "num" + (review ? " fp-review" : ""), text: fmtMos(r.post_mos) + (review ? " ⚠" : "") }),
+          h("td", {}, h("span", { class: "fp-status-pill" + (r.excluded ? " is-excl" : r.urgent > 0 || r.auto > 0 ? " is-filled" : ""), text: rowStatus(r) })),
+        ),
+      );
+    }
+  }
+  elDetailBody.replaceChildren(...drows);
+  elDetailCards.replaceChildren(...dcards);
+  $("fp-detail-sub").textContent = plan.targetMos === null ? "by pack size and region" : `by pack size and region · target cover ${fmtMos(plan.targetMos)} months`;
+
+  /* workings: one block per section; "name = expression = value" lines are split for reading, the copied text is identical */
+  const eqLine = (l) => {
+    const parts = l.split(" = ");
+    if (parts.length < 2) return h("li", { class: "fp-note-line", "data-line": l, text: l });
+    return h("li", { class: "fp-eq", "data-line": l }, h("span", { class: "fp-eq-name", text: parts[0] }), h("span", { class: "fp-eq-expr", text: parts.slice(1, -1).join(" = ") }), h("span", { class: "fp-eq-val", text: parts[parts.length - 1] }));
+  };
+  elWorkBody.replaceChildren(
+    ...state.result.workings.map((s) =>
+      h("section", { class: "fp-work-sec", "data-sec": s.id }, h("h3", { text: s.title }), h("ul", {}, s.lines.map(eqLine))),
+    ),
+  );
+
+  elResult.hidden = false;
+  elWorkWrap.hidden = false;
+  elCopyPlan.disabled = false;
+  elWorkCopy.disabled = false;
+}
+
+/* ───────────── copy ───────────── */
+
+function toast(message, kind = "ok") {
+  const t = h("div", { class: `fp-toast fp-toast--${kind}`, text: message });
+  while (elToasts.children.length >= 3) elToasts.firstElementChild.remove();
+  elToasts.append(t);
+  setTimeout(() => t.remove(), kind === "ok" ? 3000 : 6000);
+}
+
+async function copyText(text, doneMessage) {
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else {
+      const ta = h("textarea", { "aria-hidden": "true", class: "sr-only" });
+      ta.value = text;
+      document.body.append(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      if (!ok) throw new Error("copy blocked");
+    }
+    toast(doneMessage, "ok");
+  } catch {
+    toast("Copy failed. Select the text and copy it manually.", "error");
+  }
+}
+elCopyPlan.addEventListener("click", () => {
+  if (state.result && !state.result.stale) copyText(state.result.text, "Fill plan copied.");
+});
+elWorkCopy.addEventListener("click", () => {
+  if (state.result && !state.result.stale) copyText(state.result.workingsText, "Calculation workings copied.");
+});
+
+/* ───────────── session, access and lifecycle events ───────────── */
+
+elAccessRetry.addEventListener("click", async () => {
+  if (await checkAccess()) await loadProducts();
+});
+$("fp-access-home").addEventListener("click", () => Platform.goHome());
+
+supabase.auth.onAuthStateChange?.((event, session) => {
+  if (event === "SIGNED_OUT") {
+    clearAll();
+    state.userId = null;
+    state.productId = "";
+    state.products = new Map();
+    elProd.replaceChildren(h("option", { value: "" }));
+    if (elProd._sasvSearch) syncSearchableSelect(elProd);
+    elBulk.value = "";
+    showAccess("nosession", "You have signed out.");
+    Platform.goHome();
+  } else if (event === "SIGNED_IN" && session?.user?.id && state.userId && session.user.id !== state.userId) {
+    // A different user must never see the previous user's inputs or plan.
+    clearAll();
+    elBulk.value = "";
+    checkAccess().then((ok) => ok && loadProducts());
   }
 });
 
-// Unified HOME (CLEAR removed — Product searchable clear is canonical)
-homeBtn?.addEventListener("click", () => Platform.goHome());
-
-/* ─── Stock Checker–family freshness chip (header, before HOME) ───────── */
-function applySnapshotDateToChip(snapshotDate) {
-  if (!elUpdated || !snapshotDate || Number.isNaN(snapshotDate.getTime()))
-    return;
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const asOf = new Date(snapshotDate);
-  asOf.setHours(0, 0, 0, 0);
-
-  const diffMs = today - asOf;
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-  const labelEl = elUpdated.querySelector(".sc-snapshot-label");
-  let statusClass = "snapshot-fresh";
-  let statusText = "";
-  let detailText = "";
-
-  if (diffDays === 0) {
-    statusText = "Today";
-    detailText = `Stock snapshot: ${asOf.toLocaleDateString()} (today)`;
-    statusClass = "snapshot-fresh";
-  } else if (diffDays === 1) {
-    statusText = "Yesterday";
-    detailText = `Stock snapshot: ${asOf.toLocaleDateString()} (1 day ago)`;
-    statusClass = "snapshot-warning";
-  } else if (diffDays > 1 && diffDays <= 7) {
-    statusText = `${diffDays}d ago`;
-    detailText = `Stock snapshot: ${asOf.toLocaleDateString()} (${diffDays} days ago)`;
-    statusClass = "snapshot-warning";
-  } else {
-    statusText = `${diffDays}d ago`;
-    detailText = `Stock snapshot: ${asOf.toLocaleDateString()} (${diffDays} days ago) - Data may be outdated`;
-    statusClass = "snapshot-stale";
-  }
-
-  if (labelEl) labelEl.textContent = statusText;
-  if (elStatusDetail) elStatusDetail.textContent = detailText;
-  elUpdated.className =
-    elUpdated.className.replace(/snapshot-\w+/g, "").trim() +
-    " " +
-    statusClass;
-  elUpdated.setAttribute("aria-label", detailText);
+async function revalidate() {
+  if (document.visibilityState !== "visible") return;
+  if (state.busy || Date.now() - state.lastAccessCheck < ACCESS_RECHECK_MS) return;
+  if (state.access === "checking") return;
+  const before = state.access;
+  const ok = await checkAccess({ silent: true });
+  if (ok && before !== "ok") await loadProducts();
 }
+document.addEventListener("visibilitychange", revalidate);
+window.addEventListener("focus", revalidate);
 
-async function updateStockSnapshotLabel() {
-  if (!elUpdated) return;
-  try {
-    const { data, error } = await supabase
-      .from("sku_stock_snapshot")
-      .select("as_of_date")
-      .order("as_of_date", { ascending: false })
-      .limit(1);
-
-    if (error || !data || !data.length) {
-      const labelEl = elUpdated.querySelector(".sc-snapshot-label");
-      if (labelEl) labelEl.textContent = "No snapshot data";
-      elUpdated.className =
-        elUpdated.className.replace(/snapshot-\w+/g, "").trim() +
-        " snapshot-stale";
-      if (elStatusDetail) {
-        elStatusDetail.textContent = "No stock snapshot data available";
-      }
-      elUpdated.setAttribute("aria-label", "No stock snapshot data available");
-      return;
-    }
-
-    applySnapshotDateToChip(new Date(data[0].as_of_date));
-  } catch (err) {
-    console.error("Failed to load stock snapshot label", err);
-  }
-}
-
-function wireFreshnessChip() {
-  if (!elUpdated) return;
-
-  const margin = 8;
-  const MIN_WIDTH = 160;
-  const PREFERRED_MIN = 180;
-  const MAX_WIDTH = 420;
-
-  function hideStatusDetail(detail) {
-    if (!detail) return;
-    detail.style.display = "none";
-    detail.style.position = "";
-    detail.style.left = "";
-    detail.style.top = "";
-    detail.style.width = "";
-    detail.style.maxWidth = "";
-    detail.style.boxSizing = "";
-    detail.style.zIndex = "";
-  }
-
-  function positionStatusDetail(statusDetail) {
-    try {
-      if (!statusDetail || !elUpdated) return;
-      if (statusDetail.parentElement !== document.body)
-        document.body.appendChild(statusDetail);
-      statusDetail.style.display = "block";
-      statusDetail.style.position = "absolute";
-      statusDetail.style.boxSizing = "border-box";
-      statusDetail.style.zIndex = "9999";
-
-      const rect = elUpdated.getBoundingClientRect();
-      const vw = Math.max(
-        document.documentElement.clientWidth || 0,
-        window.innerWidth || 0,
-      );
-      const scrollX = window.scrollX || window.pageXOffset || 0;
-      const scrollY = window.scrollY || window.pageYOffset || 0;
-
-      const availableRight = Math.max(0, vw - rect.right - margin);
-      const availableLeft = Math.max(0, rect.left - margin);
-
-      let side = "right";
-      if (availableRight < PREFERRED_MIN && availableLeft >= PREFERRED_MIN)
-        side = "left";
-      else if (availableRight < MIN_WIDTH && availableLeft >= MIN_WIDTH)
-        side = "left";
-      else if (availableRight < MIN_WIDTH && availableLeft < MIN_WIDTH)
-        side = availableLeft > availableRight ? "left" : "right";
-
-      const avail = side === "right" ? availableRight : availableLeft;
-      statusDetail.style.width = "auto";
-      const natural = Math.ceil(
-        Math.max(
-          statusDetail.scrollWidth || 0,
-          statusDetail.getBoundingClientRect().width || 0,
-        ),
-      );
-      const cap = Math.min(MAX_WIDTH, vw - margin * 2);
-      let width;
-      if (natural && natural <= cap && (!avail || natural <= avail)) {
-        width = natural;
-      } else {
-        width = Math.min(cap, Math.max(PREFERRED_MIN, avail || PREFERRED_MIN));
-        if (avail && avail < PREFERRED_MIN) width = Math.max(MIN_WIDTH, avail);
-        width = Math.min(width, cap);
-      }
-
-      let left;
-      if (side === "right") {
-        left = rect.left + scrollX;
-        if (left + width > vw + scrollX - margin)
-          left = vw + scrollX - width - margin;
-        if (left < margin + scrollX) left = margin + scrollX;
-      } else {
-        left = rect.right + scrollX - width;
-        if (left < margin + scrollX) left = margin + scrollX;
-        if (left + width > vw + scrollX - margin)
-          left = vw + scrollX - width - margin;
-      }
-
-      statusDetail.style.left = left + "px";
-      statusDetail.style.top = rect.bottom + scrollY + 6 + "px";
-      statusDetail.style.width = width + "px";
-      statusDetail.style.maxWidth = Math.min(MAX_WIDTH, vw - margin * 2) + "px";
-    } catch {
-      try {
-        statusDetail.style.position = "";
-        statusDetail.style.display = "block";
-      } catch {
-        void 0;
-      }
-    }
-  }
-
-  elUpdated.addEventListener("click", (ev) => {
-    try {
-      ev.preventDefault();
-      const expanded = elUpdated.classList.toggle("sc-status-expanded");
-      elUpdated.setAttribute("aria-expanded", String(expanded));
-      if (!elStatusDetail) return;
-      if (expanded) positionStatusDetail(elStatusDetail);
-      else hideStatusDetail(elStatusDetail);
-    } catch {
-      void 0;
-    }
-  });
-
-  elUpdated.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter" || ev.key === " ") {
-      ev.preventDefault();
-      elUpdated.click();
-    }
-  });
-
-  document.addEventListener("click", (ev) => {
-    try {
-      if (elUpdated.contains(ev.target)) return;
-      if (elStatusDetail && elStatusDetail.contains(ev.target)) return;
-      if (!elUpdated.classList.contains("sc-status-expanded")) return;
-      elUpdated.classList.remove("sc-status-expanded");
-      elUpdated.setAttribute("aria-expanded", "false");
-      hideStatusDetail(elStatusDetail);
-    } catch {
-      void 0;
-    }
-  });
-
-  let repositionTimer = null;
-  const repositionIfOpen = () => {
-    if (repositionTimer) clearTimeout(repositionTimer);
-    repositionTimer = setTimeout(() => {
-      if (
-        elStatusDetail &&
-        elUpdated.classList.contains("sc-status-expanded")
-      ) {
-        positionStatusDetail(elStatusDetail);
-      }
-    }, 120);
-  };
-  window.addEventListener("resize", repositionIfOpen);
-  window.addEventListener("scroll", repositionIfOpen, { passive: true });
-}
+/* ───────────── boot ───────────── */
+(async function init() {
+  setBusy(false);
+  elRun.disabled = true;
+  clearResult();
+  if (await checkAccess()) await loadProducts();
+})();
