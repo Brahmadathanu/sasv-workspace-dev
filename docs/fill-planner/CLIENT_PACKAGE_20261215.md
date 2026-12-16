@@ -279,3 +279,15 @@ CI check `reporting` (Debtor KYC regression, `scripts/mis-g7-reporting/debtor-ky
 * The restrictions on `supabase`, `electron`, `package.json` and `package-lock.json` and every Debtor KYC functional and cache-version assertion are unchanged.
 * A new test proves that an appended line, a widened network-first pattern, a different cache generation and an edited approved comment all still fail the comparison.
 * While doing this the test caught an unintended change on this branch: `package.json` had a `test:fill-planner` convenience script and CRLF line endings. It is restored to main's version (the script was used by no workflow), so the "no package change" restriction stays strict. Use `node --test scripts/fill-planner/*.test.mjs`.
+
+## 6. Third scoped governance authorisation: release scope for the Executive Intelligence scope guards (16 December 2026)
+
+CI check `reporting` also runs `executive-intelligence-live.test.mjs` ("protected files…") and `executive-intelligence-r5.test.mjs` ("shared components…byte-identical"), which fail on any later change outside the Executive Intelligence module. ChatGPT reviewed the PR diff (including 42 mechanical cache-version test pins) and the owner authorised a bounded exception, implemented in `scripts/mis-g7-reporting/fill-planner-release-scope.mjs` and imported by those two tests:
+
+* Active **only** on `claude/fill-planner-client-modernisation`; every other branch is unchanged.
+* The four client files reuse the existing exact-blob pins; `public/sw.js` reuses the existing SHA-256 pin in the PEC protected-path guard. No approval mechanism is duplicated.
+* Fill Planner docs, evidence images, module tests and the guard-registration files are each listed by exact path and exact committed blob. There is no directory-wide exemption.
+* The 42 existing test files that only advance the service-worker cache generation are each listed by exact path and must equal main byte for byte after replacing `hub-cache-v396` with `hub-cache-v397`; any other difference fails.
+* Uncommitted modification, deletion, a different blob or any unlisted path is still reported by the calling guard.
+* `scripts/mis-g7-reporting/fill-planner-release-scope.test.mjs` proves the positive and negative cases with synthetic inputs, independent of the live cache generation, so it stays valid after later service-worker releases.
+* Reproduced locally in an LF checkout with the same base as CI (the two guards silently skip on Windows paths).
