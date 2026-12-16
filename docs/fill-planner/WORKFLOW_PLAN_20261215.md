@@ -1,7 +1,7 @@
 # Fill Planner — allocation correction and ERP workflow redesign
 
 **Date:** 2026-12-15 (IST)  
-**Status:** Server draft implemented and tested in isolated PostgreSQL. Hosted acceptance and deployment remain open. See [server evidence](SERVER_EVIDENCE.md) and [current contract](SERVER_CONTRACT.md). Earlier proposals below are historical where superseded.
+**Status (15 December 2026, evening):** Server live and PR #620 merged; client implementation in local owner-review/refinement stage. See [production release](PRODUCTION_RELEASE_20261215.md), [current contract](SERVER_CONTRACT.md) and §12 below. Signed-in hosted client acceptance remains open. Earlier proposals below are historical where superseded.
 **Owner:** Dr. Brahmadathan U.  
 **Repository:** Brahmadathanu/sasv-workspace-dev  
 **Live Supabase:** qhmoqtxpeasamtlxaoak  
@@ -114,10 +114,10 @@ Owner reviews local via npm start, requests refinements; Claude updates same bra
 | Gate | Deliverable | Responsible | Status |
 |---|---|---|---|
 | G0 | This plan and reproducible investigation | ChatGPT | documented |
-| G1 | Server dependency audit and accepted allocation policy/contract | ChatGPT + Codex | draft ready for owner review |
-| G2 | Server implementation, regression/impact, CI, deploy/rollback verification | ChatGPT + Codex | local SQL and rollback tested, hosted gate open |
-| G3 | One complete Claude client package pinned to G2 contract | ChatGPT | local package complete, see [CLIENT_PACKAGE_20261215.md](CLIENT_PACKAGE_20261215.md) |
-| G4 | Local implementation and owner acceptance | Claude + owner | implemented locally, awaiting owner acceptance |
+| G1 | Server dependency audit and accepted allocation policy/contract | ChatGPT + Codex | complete |
+| G2 | Server implementation, regression/impact, CI, deploy/rollback verification | ChatGPT + Codex | live; PR #620 merged; signed-in HTTPS verification carried forward to G4 |
+| G3 | One complete Claude client package pinned to G2 contract | ChatGPT | delivered; see [CLIENT_PACKAGE_20261215.md](CLIENT_PACKAGE_20261215.md) |
+| G4 | Local implementation and owner acceptance | Claude + owner | accepted by owner locally on 16 December 2026 (legacy-first layout, rounds R3–R7) |
 | G5 | Push/CI/review/merge and PWA production acceptance | Claude/ChatGPT + owner | pending |
 | G6 | New Electron release and closure | ChatGPT/Claude + owner | pending |
 
@@ -144,3 +144,23 @@ The Fill Planner is an operational decision-support calculator for distributing 
 ## 11. Server draft and security gate • 15 December 2026
 
 The [contract](SERVER_CONTRACT.md) supersedes the open calculation choices in §8 for review. One implementation serves both signatures. The [test receipt and rollback instructions](SERVER_EVIDENCE.md) supersede the prototype conclusions for server testing. No hosted changes or client edits. Keep G2 open until authenticated staging, consumer and release checks pass. The owner retains the production decision.
+
+
+## 12. Owner design correction and overnight continuation — 15 December 2026, 22:47 IST
+
+**Authoritative for the client presentation; supersedes any interpretation of C1–C4 as permission for a greenfield redesign or deletion of useful legacy information.** Resume on 16 December 2026 in the same local Claude session/worktree, retaining uncommitted work. Last reported local committed checkpoint: `claude/fill-planner-client-modernisation` at `a05c64f9` (subsequent refinement may exist locally; inspect actual HEAD and diff). Nothing pushed as reported. Server PR #620 merged at `00e368158e3ea0eceb8011e026d4864ef2208699`; live migration `20261215155701`. Do not restart server work or replace the client branch.
+
+### Design and information preservation
+
+- The principal operator is an ordinary packaging assistant, often unfamiliar with technical terminology or regular application use. The established, familiar original Fill Planner screen is the presentation baseline. Retrieve the pre-client-modernisation HTML, JS and CSS from server merge commit 00e36815 (client still unchanged there), inspect its real rendered layout and existing interactions, and compare against the current local version. Prefer incremental improvements over reconstruction. Reuse established SASV global design language; no new visual system.
+- Restore the useful original SKU matrix near the beginning of the workflow. Preserve its familiar SKU/region organisation, headings, practical stock/forecast/coverage/price context and other useful legacy information wherever supported by authorised current data. Inspect actual original content rather than guessing the matrix fields. Keep essential operational fields visible by default; retain additional technical fields in expandable details/drawers, using established application patterns. Do not remove useful information just to make the page visually sparse.
+- Audit legacy elements individually: product/bulk controls, SKU matrix, stock/MOS and MRP/price information, urgent-order controls, fill result, copy/export and workings, and any additional meaningful feature discovered. Map each to retained, restored, relocated or obsolete with justification. Remove only genuinely obsolete/conflicting elements (e.g. old algorithm scores, overshoot, duplicated calculation) and avoid unnecessary KPI chips, cards, stacked summaries and dashboard clutter.
+- Preserve a simple familiar flow: product selection, initial SKU matrix/context, bulk and optional filling preferences, Calculate, consolidated fill result. Urgent/exclusion controls and detailed diagnostics may use drawers where appropriate; active preferences and material warnings must remain obvious. Use familiar compact tables and responsive arrangements rather than making every row a prominent KPI card.
+- Preserve canonical server calculation, exact quantities, urgent region commitments, exclusions, masking, stale-result handling and security. No obsolete client allocation or forecast logic. Restoration of pre-calculation SKU context must not silently broaden access or rely on misleading raw-vs-governed figures. Inspect existing authorised sources; if a small read-only canonical projection is genuinely necessary, document exact fields, permissions and blocker for ChatGPT server review rather than unilaterally changing Supabase. No new server work is authorised by this note. The earlier temporary acceptance of removing pre-calculation metrics is superseded by the owner requirement to restore useful matrix context; if a field is not safely available, report that explicitly rather than inventing or silently dropping it.
+- Retain approved narrowly scoped service-worker correction and protected-path pin, using current main's actual cache version. Do not alter unrelated modules or design system.
+
+### Resume and acceptance
+
+Inspect local status, preserve all uncommitted files and any ongoing refinement, then compare legacy and local page before editing. Complete targeted refinements, relevant regression/security tests, responsive and visual checks. Use signed-in read-only hosted verification where an authorised session is available; distinguish mocks from actual hosted checks. At completion launch the actual local Fill Planner in the owner's default browser against live Supabase, keeping the server running and normal login/permission gates intact. Do not just print a URL. Update local CLIENT_PACKAGE_20261215.md and screenshots with legacy-feature mapping, changes, tests and blockers. Stop at local owner acceptance; no push, PR, merge, deployment or Electron release before explicit approval.
+
+This is a documentation-only checkpoint; no production data, server functions or local Claude files are modified by ChatGPT. G4 remains open. Continue tomorrow morning from the existing local work.
