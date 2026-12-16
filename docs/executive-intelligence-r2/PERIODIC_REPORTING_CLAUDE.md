@@ -1,5 +1,7 @@
 # Claude client implementation package · SASV periodic reporting v1
 
+> **16 December 2026 owner refinement:** the production [on-demand reporting contract and client handover](PERIODIC_REPORTING_ON_DEMAND.md) supersedes the normal snapshot-generation, archive and publication UI described below. Use the non-persistent complete document RPC for routine generation and exports. Preserve the prior RPCs for compatibility only; all existing source and permission semantics remain in force.
+
 Server v1 is deployed to Supabase project `qhmoqtxpeasamtlxaoak` at migration `20261215174138`. Client implementation and distribution require separate authorization. Use authenticated Supabase RPC calls with the active session. Never use service credentials. Reports are factual publications issued by Production. Readers include Management, Finance, Marketing, Production and Materials. No assignment, acknowledgment, contact lists, dispatch or scheduling.
 
 ## RPC and loading contract

@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/20261215174138_ei_periodic_reporting_v1.sql'
+      - 'supabase/migrations/20261216105254_ei_periodic_report_on_demand_v1.sql'
       - 'scripts/periodic-reporting/**'
       - 'docs/executive-intelligence-r2/PERIODIC_REPORTING_*'
       - '.github/workflows/periodic-reporting.yml'
@@ -42,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           cd scripts/periodic-reporting
-          psql -X -v ON_ERROR_STOP=1 -f fixture.sql -f candidate_v1.sql -f context_acceptance.sql -f authenticated_acceptance.sql -f scale_acceptance.sql -f benchmark.sql -f api.sql
+          psql -X -v ON_ERROR_STOP=1 -f fixture.sql -f candidate_v1.sql -f context_acceptance.sql -f authenticated_acceptance.sql -f scale_acceptance.sql -f benchmark.sql -f on_demand_acceptance.sql -f api.sql
           curl -fsSL --retry 2 https://github.com/PostgREST/postgrest/releases/download/v16.8/postgrest-v16.8-linux-static-x86-64.tar.xz -o api.tar.xz
           echo "b71a3d14938c9539d04080d14ecfb21bf2ee010feb8f20261abd38eabcaf2fac  api.tar.xz" | sha256sum -c -
           tar -xf api.tar.xz postgrest
