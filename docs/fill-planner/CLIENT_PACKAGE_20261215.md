@@ -140,3 +140,32 @@ SKU Metrics (stock, forecast, MOS, MRP per pack and depot), the Include choices,
 * `npm run test:fill-planner`: core 17, browser 37, Electron 1 — all mocked Supabase except where stated; the browser tests include SKU Metrics values per depot, forecast-month selection, read failure that does not block the plan, include/urgent interplay, drawers, phone (360/390) and tablet (768/820/1024) overflow.
 * **Live (not mocked), read-only, signed-in session in the in-app browser against the production Supabase project:** product list loaded; SKU Metrics for Sahacharadi Thailam showed today's stock, MRP and governed forecast; Calculate at 240 kg returned 450 mL 214 IK / 94 OK, 5 L 16 IK / 9 OK, utilised 239.967 kg, residual 0.033 kg (matches the pinned baseline). Nothing is written by this module.
 * Service worker: `sw.js` is unchanged by R3 (v397 + network-first rule + pin from R2).
+
+---
+
+# R4 — owner refinements, 13 points (16 December 2026)
+
+| # | Request | Done |
+|---|---|---|
+| 1 | Modernise the SKU Metrics table | Rounded frame, tinted two-row head with group rules, airy rows, row hover; cover (MOS) below 1 month in red, above 12 in amber; MRP muted; Include checkbox column |
+| 2 | Region/forecast note into a closed drawer | New closed drawer **About these figures** under SKU Metrics. A stock/forecast load failure still shows as a visible line inside SKU Metrics |
+| 3 | Urgent Orders table modern and not left-bound | Full width, equal IK and OK columns, inputs fill their cells |
+| 4 | Chevron instead of arrow head | CSS chevron on every drawer head (rotates when open) |
+| 5 | Card heads like the Executive Intelligence board | Drawers are cards: border, radius, soft shadow, tinted title bar (same tokens as the EI overview groups) |
+| 6 | Close SKU Metrics on Calculate | Closes when a valid Calculate starts (button or Enter); stays open if validation fails; reopens on Reset or a new product |
+| 7 | Copy confirmation as a toast | Bottom-right toast ("Fill plan copied." / "Calculation workings copied."), full width at the bottom on phones, self-dismissing; the text beside the buttons is gone |
+| 8 | Separator before the plan title | Hairline separator and spacing above "Fill plan — product" |
+| 9 | Bulk figures as chips | Available / (Urgent / Automatic when urgent orders exist) / Utilised / Residual as pills; wrap two per row on phones. The residual reason is the Residual chip's tooltip and in the workings |
+| 10 | Remove "Unallocated residual bulk" and "Missing stock snapshot" boxes | Removed from the page (still in the copied plan text and the workings). Review notes about excess cover stay |
+| 11 | Modern plan table; "Total" row; no column totals | Tinted head, pack rows with total-packs emphasis, zero values muted, bulk column with a share-of-bulk bar. Footer row is **Total** and totals the bulk only; IK, OK, Total packs (and urgent/automatic) are blank. Same in the copied text |
+| 12 | Detail drawer: remove server-notes box, modernise table | Notes box removed; region and status are pills; the header line shows the target cover |
+| 13 | Workings as step-wise arithmetic | Replaced the prose with `name = expression = value` lines (ASCII operators), one block per pack size and region (pack, stock, baseline, protected baseline, adjustment, demand, MOS now, urgent, auto, total, bulk, MOS after, cap, status) plus Inputs, Rules and Bulk balance. The copy is the same lines under `[Block]` headings, so it reads as a worked calculation and splits cleanly for a script |
+
+## Notes
+* Arithmetic lines show the expression only when the server's own figures reproduce it (demand = max(0, protected baseline + adjustment); MOS after = (stock + auto) / demand). Otherwise only the server value is shown; nothing is recomputed into a different answer.
+* `unit_limit = 1000000` is the server's value as received.
+* No server, permission or `sw.js` change.
+
+## Verification
+* Fill Planner suite: 65 tests pass (core 19, browser 45, Electron 1), including toast position, chevron, chips on a 360 px phone, SKU Metrics close/reopen, Total row, step-wise workings, tablet and phone overflow.
+* Live, read-only, signed-in in-app browser: Sahacharadi Thailam 240 kg — Enter calculates, SKU Metrics closes, chips read Available 240 / Utilised 239.967 / Residual 0.033, no residual or missing-snapshot boxes, Total row shows only 239.967.

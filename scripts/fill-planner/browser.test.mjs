@@ -21,6 +21,8 @@ const pick = async (page, id) => {
   await page.evaluate((v) => { const s = document.getElementById("fp-product"); s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); }, String(id));
   await page.waitForSelector("#fp-metrics-body tr.fp-m", { state: "attached" });
 };
+const openMetrics = (page) => page.evaluate(() => { document.getElementById("fp-metrics-drawer").open = true; });
+const toastText = async (page) => { await page.waitForSelector(".fp-toast"); return page.locator(".fp-toast").last().innerText(); };
 const openPrefs = (page) => page.evaluate(() => { document.getElementById("fp-urgent-drawer").open = true; });
 const urgent = async (page, sku, region, units) => { await openPrefs(page); await page.locator(`.fp-urg[data-sku="${sku}"][data-region="${region}"]`).fill(String(units)); };
 const packs = (page) => page.$$eval("#fp-metrics-body tr.fp-m > th", (ths) => ths.map((t) => t.firstChild.textContent));
@@ -92,12 +94,12 @@ test("240 kg: one canonical RPC with four named args, exact pinned plan, no lega
   assert.deepEqual(find("5000 mL").slice(1, 4), ["16", "9", "25"]);
   assert.equal(find("450 mL")[4], "126.126");
   assert.deepEqual(await page.$$eval("#fp-head th", (t) => t.map((x) => x.textContent)), ["Pack", "IK", "OK", "Total packs", "Bulk (kg)"]); // no urgent/auto columns for an ordinary plan
-  assert.deepEqual(await page.$$eval("#fp-foot td", (t) => t.map((x) => x.textContent)), ["230", "104", "334", "239.967"]);
+  assert.deepEqual(await page.$$eval("#fp-foot td", (t) => t.map((x) => x.textContent)), ["", "", "", "239.967"]); // Total row: only the bulk is totalled, never packs of different sizes
   const recon = (await page.locator("#fp-recon").innerText()).replace(/\s+/g, " ");
   assert.match(recon, /Available bulk 240 kg/);
   assert.match(recon, /Utilised 239\.967 kg/);
   assert.match(recon, /Residual 0\.033 kg/);
-  assert.equal(await page.locator("#fp-metrics-drawer").evaluate((d) => d.open), true); // SKU Metrics open after product selection
+  assert.equal(await page.locator("#fp-metrics-drawer").evaluate((d) => d.open), false); // SKU Metrics closes once the plan is calculated
   assert.equal(await page.locator("#fp-urgent-drawer").evaluate((d) => d.open), false);
   assert.equal(await page.locator("#fp-detail").evaluate((d) => d.open), false); // technical detail is a closed drawer
   assert.equal(await page.locator("#fp-h-plan").innerText(), "Fill plan — Sahacharadi Thailam");
@@ -121,20 +123,25 @@ test("480 kg pinned plan and copy output agrees exactly with the screen", async 
   const by = (pack) => rows.find((r) => r[0] === pack);
   assert.deepEqual([by("100 mL"), by("200 mL"), by("450 mL"), by("5000 mL")].map((r) => r.slice(1, 4).join("/")), ["0/21/21", "0/0/0", "441/193/634", "33/15/48"]);
   await page.click("#fp-copy-plan");
-  await page.waitForFunction(() => /Copied/.test(document.getElementById("fp-copy-state").textContent));
+  assert.equal(await toastText(page), "Fill plan copied.");
+  const box = await page.locator("#fp-toasts").boundingBox();
+  const vp = page.viewportSize();
+  assert.ok(box.x + box.width > vp.width - 40 && box.y + box.height > vp.height - 40, "toast sits at the bottom right");
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   assert.match(copied, /Total bulk utilised:\s+479\.934 kg/);
   assert.match(copied, /Remaining bulk:\s+0\.066 kg/);
   assert.match(copied, /450 mL\s+441\s+193\s+634\s+259\.623/);
-  assert.match(copied, /All pack sizes\s+474\s+229\s+703\s+479\.934/);
+  assert.match(copied, /\n\s*Total\s+479\.934/);
+  assert.doesNotMatch(copied, /All pack sizes/);
   assert.doesNotMatch(copied, /Urgent\s+Auto/); // ordinary plan: no urgent/automatic columns in the copy either
   await page.click("#fp-workings > summary");
   await page.click("#fp-workings-copy");
-  await page.waitForFunction(() => /Copied/.test(document.getElementById("fp-workings-state").textContent));
+  await page.waitForFunction(() => /workings copied/.test(document.getElementById("fp-toasts").textContent));
   const work = await page.evaluate(() => navigator.clipboard.readText());
-  const shown = await page.$$eval("#fp-workings-body li", (ls) => ls.map((l) => l.textContent));
+  const shown = await page.$$eval("#fp-workings-body li", (ls) => ls.map((l) => l.dataset.line));
   for (const line of shown) assert.ok(work.includes(line), "copied workings contain every displayed line: " + line);
-  assert.match(work, /Available 480 kg = urgent 0 \+ automatic 479\.934 \+ remaining 0\.066/);
+  assert.match(work, /residual_bulk = available_bulk - used_bulk = 480 - 479\.934 = 0\.066 kg/);
+  assert.match(work, /^\[Inputs\]$/m);
   assert.doesNotMatch(work, /benefit|score|-1e9/i);
   await shot(page, "workings-480-desktop");
   await context.close();
@@ -305,6 +312,7 @@ test("changing bulk, urgent orders or exclusions marks the plan stale and disabl
   await page.click("#fp-run");
   await page.waitForFunction(() => !document.getElementById("fp-result").hidden && document.getElementById("fp-mask").hidden && document.getElementById("fp-stale").hidden);
   assert.equal(await page.locator("#fp-copy-plan").isDisabled(), false);
+  await openMetrics(page);
   await openPrefs(page);
   await page.click('.fp-incl[data-sku="296"]');
   assert.equal(await page.locator("#fp-stale").isVisible(), true);
@@ -350,6 +358,7 @@ test("urgent orders and exclusions: request shape, conflict prevention and rever
   assert.equal(await page.locator("#fp-urgent-count").innerText(), "2 orders");
   await shot(page, "plan-urgent-excluded-desktop");
   // reverse
+  await openMetrics(page);
   await page.click('.fp-incl[data-sku="296"]');
   assert.equal(await page.locator("#fp-metrics-body tr.is-excluded").count(), 0);
   await context.close();
@@ -385,7 +394,8 @@ test("all SKUs excluded and urgent-only results render as normal plans with expl
   await page.click("#fp-run");
   await page.waitForSelector("#fp-result:not([hidden])");
   assert.match((await page.locator("#fp-recon").innerText()).replace(/\s+/g, " "), /Residual 240 kg/);
-  assert.match(await page.locator("#fp-notes").innerText(), /Every SKU was excluded/);
+  assert.match(await page.locator("#fp-recon .is-warn").getAttribute("title"), /Every SKU was excluded/);
+  assert.doesNotMatch(await page.locator("#fp-notes").innerText(), /Unallocated residual/);
   assert.equal(await page.locator("#fp-body tr.is-excluded").count(), 4);
   const uo = makeResponse({ bulk: "4.55", alloc: { 299: { OK: [1, 0] } }, residualReason: "no_demand" });
   await setCalc(page, ok(uo));
@@ -393,7 +403,8 @@ test("all SKUs excluded and urgent-only results render as normal plans with expl
   await urgent(page, "299", "OK", "1");
   await page.click("#fp-run");
   await page.waitForFunction(() => /Urgent orders only/.test(document.getElementById("fp-status").textContent));
-  assert.match((await page.locator("#fp-recon").innerText()).replace(/\s+/g, " "), /Urgent 4\.55 \+ automatic 0/);
+  assert.match((await page.locator("#fp-recon").innerText()).replace(/\s+/g, " "), /Urgent 4\.55 kg/);
+  assert.match((await page.locator("#fp-recon").innerText()).replace(/\s+/g, " "), /Automatic 0 kg/);
   assert.match((await page.locator("#fp-recon").innerText()).replace(/\s+/g, " "), /Residual 0 kg/);
   await context.close();
 });
@@ -512,7 +523,7 @@ test("very small bulk: exact string is sent and an all-zero plan with the full r
   assert.match(recon, /Utilised 0 kg/);
   assert.match(recon, /Residual 0\.0001 kg/);
   assert.match(await page.locator("#fp-status").innerText(), /Nothing allocated/);
-  assert.match(await page.locator("#fp-notes").innerText(), /smaller than any eligible pack/);
+  assert.match(await page.locator("#fp-recon .is-warn").getAttribute("title"), /smaller than any eligible pack/);
   assert.equal((await plan(page)).every((r) => r[3] === "0"), true);
   await context.close();
 });
@@ -548,7 +559,7 @@ test("zero demand: no allocation, dashes for MOS, explicit reason and residual",
   await page.click("#fp-run");
   await page.waitForSelector("#fp-result:not([hidden])");
   assert.match((await page.locator("#fp-recon").innerText()).replace(/\s+/g, " "), /Residual 50 kg/);
-  assert.match(await page.locator("#fp-notes").innerText(), /No eligible SKU has demand/);
+  assert.match(await page.locator("#fp-recon .is-warn").getAttribute("title"), /No eligible SKU has demand/);
   await page.click("#fp-detail > summary");
   const cells = await page.$$eval("#fp-detail-body tr", (trs) => trs.map((t) => [...t.children].map((c) => c.textContent)));
   assert.ok(cells.every((c) => c[6] === "—" && c[9] === "—" && c[10] === "No demand"), JSON.stringify(cells));
@@ -613,7 +624,10 @@ test("progressive disclosure: SKU Metrics open, urgent orders and workings close
   await page.waitForSelector("#fp-result:not([hidden])");
   assert.equal(await page.locator("#fp-recon").isVisible(), true);
   assert.equal(await page.locator("#fp-notes").isVisible(), true);
-  assert.equal(await page.locator("#fp-metrics-table").isVisible(), true); // the matrix stays available
+  assert.equal(await page.locator("#fp-metrics-table").isVisible(), false); // closed after Calculate; the plan takes over
+  await page.click("#fp-metrics-drawer > summary");
+  assert.equal(await page.locator("#fp-metrics-table").isVisible(), true); // and can be reopened
+  await page.click("#fp-metrics-drawer > summary");
   assert.equal(await page.locator("#fp-detail-table").isVisible(), false);
   assert.equal(await page.locator("#fp-workings-body").isVisible(), false);
   await page.click("#fp-detail > summary");
@@ -641,6 +655,7 @@ test("SKU Metrics matrix: MRP, depot stock, governed forecast for the planned mo
   assert.notEqual(rows[0][7], "10189");
   const calls = await page.evaluate(() => window.__fp.calls.filter((c) => c.type === "from" && c.table === "v_forecast_baseline_effective"));
   assert.match(calls[0].filters.month_start, /^\d{4}-\d{2}-01$/);
+  await page.click("#fp-metrics-info > summary");
   assert.equal(await page.locator("#fp-metrics-note").innerText().then((t) => /IK region = IK depot \+ KKD/.test(t)), true);
   await context.close();
 });
@@ -650,7 +665,7 @@ test("SKU Metrics: a failed stock or forecast read never blocks the plan and is 
   await page.evaluate(() => { window.__fp.tableError.v_sku_stock_current = { message: "boom" }; });
   await setCalc(page, ok(PLAN_240()));
   await pick(page, 247);
-  await page.waitForFunction(() => /could not be loaded/.test(document.getElementById("fp-metrics-note").textContent));
+  await page.waitForFunction(() => /could not be loaded/.test(document.getElementById("fp-metrics-err").textContent));
   assert.equal(await page.locator("#fp-run").isDisabled(), false);
   await page.fill("#fp-bulk", "240");
   await page.click("#fp-run");
@@ -699,4 +714,109 @@ test("tablet widths 768, 820 and 1024: SKU Metrics scrolls inside its own box an
     if (width === 820) await shot(page, "plan-240-tablet");
     await context.close();
   }
+});
+
+test("SKU Metrics closes when Calculate starts (button or Enter) and reopens on Reset or a new product", async () => {
+  const { page, context } = await open();
+  await setCalc(page, ok(PLAN_240()));
+  await pick(page, 247);
+  assert.equal(await page.locator("#fp-metrics-drawer").evaluate((d) => d.open), true);
+  await page.fill("#fp-bulk", "240");
+  await page.press("#fp-bulk", "Enter");
+  await page.waitForSelector("#fp-result:not([hidden])");
+  assert.equal(await page.locator("#fp-metrics-drawer").evaluate((d) => d.open), false);
+  assert.equal(await page.locator("#fp-prefs-line").isVisible(), false); // nothing excluded: no extra line
+  await page.click("#fp-reset");
+  assert.equal(await page.locator("#fp-metrics-drawer").evaluate((d) => d.open), true);
+  await page.fill("#fp-bulk", "240");
+  await page.click("#fp-run");
+  await page.waitForSelector("#fp-result:not([hidden])");
+  assert.equal(await page.locator("#fp-metrics-drawer").evaluate((d) => d.open), false);
+  await pick(page, 115);
+  assert.equal(await page.locator("#fp-metrics-drawer").evaluate((d) => d.open), true);
+  await context.close();
+});
+
+test("an invalid request leaves SKU Metrics open", async () => {
+  const { page, context } = await open();
+  await pick(page, 247);
+  await page.click("#fp-run"); // no bulk
+  assert.equal(await page.locator("#fp-metrics-drawer").evaluate((d) => d.open), true);
+  await context.close();
+});
+
+test("About these figures is a closed drawer; load failure is still plainly visible", async () => {
+  const { page, context } = await open();
+  await pick(page, 247);
+  assert.equal(await page.locator("#fp-metrics-info").evaluate((d) => d.open), false);
+  assert.equal(await page.locator("#fp-metrics-note").isVisible(), false);
+  await page.click("#fp-metrics-info > summary");
+  assert.match(await page.locator("#fp-metrics-note").innerText(), /IK region = IK depot \+ KKD; OK region = OK depot/);
+  assert.match(await page.locator("#fp-metrics-note").innerText(), /governed monthly forecast/);
+  await context.close();
+});
+
+test("drawer heads use a chevron, not an arrow head; bulk shows as chips; the plan sits under a separator", async () => {
+  const { page, context } = await open();
+  await setCalc(page, ok(PLAN_240()));
+  await pick(page, 247);
+  const marker = await page.$eval("#fp-urgent-drawer > summary", (el) => { const c = getComputedStyle(el, "::before"); return [c.content, c.borderRightWidth, c.borderBottomWidth, c.transform !== "none"]; });
+  assert.deepEqual(marker, ['""', "2px", "2px", true]);
+  await page.fill("#fp-bulk", "240");
+  await page.click("#fp-run");
+  await page.waitForSelector("#fp-result:not([hidden])");
+  const chips = await page.$$eval("#fp-recon .fp-chip", (cs) => cs.map((c) => c.textContent.replace(/\s+/g, " ").trim()));
+  assert.deepEqual(chips, ["Available bulk 240 kg", "Utilised 239.967 kg", "Residual 0.033 kg"]);
+  assert.equal(await page.$eval("#fp-result", (el) => getComputedStyle(el).borderTopWidth), "1px"); // separator before the title
+  assert.equal(await page.locator("#fp-notes").innerText().then((t) => /Unallocated residual bulk|Missing stock snapshot/.test(t)), false);
+  assert.equal(await page.locator("#fp-detail-notes").count(), 0); // no server-notes box in the detail drawer
+  assert.deepEqual(await page.$$eval("#fp-foot th, #fp-foot td", (t) => t.map((x) => x.textContent)), ["Total", "", "", "", "239.967"]);
+  await context.close();
+});
+
+test("chips wrap on a narrow phone without horizontal overflow", async () => {
+  const { page, context } = await open({}, { width: 360, height: 800 });
+  await setCalc(page, ok(PLAN_240()));
+  await pick(page, 247);
+  await page.fill("#fp-bulk", "240");
+  await page.click("#fp-run");
+  await page.waitForSelector("#fp-result:not([hidden])");
+  assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);
+  const tops = await page.$$eval("#fp-recon .fp-chip", (cs) => cs.map((c) => Math.round(c.getBoundingClientRect().top)));
+  assert.ok(new Set(tops).size >= 2, "chips wrap onto more than one row");
+  await context.close();
+});
+
+test("copy confirmation is a bottom-right toast, never text beside the button", async () => {
+  const { page, context } = await open();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+  await setCalc(page, ok(PLAN_240()));
+  await pick(page, 247);
+  await page.fill("#fp-bulk", "240");
+  await page.click("#fp-run");
+  await page.waitForSelector("#fp-result:not([hidden])");
+  await page.click("#fp-copy-plan");
+  assert.equal(await toastText(page), "Fill plan copied.");
+  assert.equal(await page.locator("#fp-copy-state, #fp-workings-state").count(), 0);
+  await page.click("#fp-workings > summary");
+  await page.click("#fp-workings-copy");
+  await page.waitForFunction(() => /Calculation workings copied\./.test(document.getElementById("fp-toasts").textContent));
+  await page.waitForFunction(() => document.querySelectorAll(".fp-toast").length === 0, null, { timeout: 8000 }); // toasts clear themselves
+  await context.close();
+});
+
+test("workings are step-wise arithmetic: pairs show the expression and its result", async () => {
+  const { page, context } = await open();
+  await setCalc(page, ok(PLAN_240()));
+  await pick(page, 247);
+  await page.fill("#fp-bulk", "240");
+  await page.click("#fp-run");
+  await page.waitForSelector("#fp-result:not([hidden])");
+  await page.click("#fp-workings > summary");
+  const lines = await page.$$eval("#fp-workings-body li.fp-eq", (ls) => ls.map((l) => l.dataset.line));
+  assert.ok(lines.some((l) => /^MOS_now = stock \/ demand = \d+ \/ [\d.]+ = [\d.]+ months$/.test(l)), "MOS_now shown as arithmetic");
+  assert.ok(lines.some((l) => /^bulk = total \* pack = /.test(l)));
+  assert.ok(lines.some((l) => /^residual_bulk = available_bulk - used_bulk = 240 - 239\.967 = 0\.033 kg$/.test(l)));
+  assert.equal(await page.locator("#fp-workings-body h3").count(), 2 + 8 + 1);
+  await context.close();
 });

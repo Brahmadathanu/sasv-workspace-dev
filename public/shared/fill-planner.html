@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SASV WORKSPACE | Fill Planner</title>
     <link rel="stylesheet" href="../shared/css/style.css" />
-    <link rel="stylesheet" href="../shared/css/sasv-fill-planner.css?v=20261216-fp3" />
+    <link rel="stylesheet" href="../shared/css/sasv-fill-planner.css?v=20261216-fp4" />
     <link rel="manifest" href="../utilities-hub/manifest.webmanifest" />
     <link
       rel="icon"
@@ -115,8 +115,15 @@
                 <tbody id="fp-metrics-body"></tbody>
               </table>
             </div>
-            <p id="fp-metrics-note" class="fp-hint"></p>
+            <div id="fp-metrics-err" class="fp-field-err" role="alert"></div>
             <div id="fp-excl-msg" class="fp-field-err" role="alert"></div>
+          </details>
+
+          <details id="fp-metrics-info" class="fp-drawer fp-drawer--info">
+            <summary class="fp-drawer-summary">
+              <span class="fp-drawer-title">About these figures</span>
+            </summary>
+            <p id="fp-metrics-note" class="fp-hint"></p>
           </details>
 
           <details id="fp-urgent-drawer" class="fp-drawer">
@@ -169,7 +176,6 @@
               <button type="button" id="fp-copy-plan" class="btn">
                 Copy plan
               </button>
-              <span id="fp-copy-state" class="fp-copy-state" role="status"></span>
             </div>
           </div>
           <div id="fp-stale" class="fp-stale" role="status" hidden>
@@ -194,7 +200,6 @@
               <span class="fp-drawer-title">Stock and cover after filling</span>
               <span id="fp-detail-sub" class="fp-count">by pack size and region, as used by the plan</span>
             </summary>
-            <div id="fp-detail-notes" class="fp-notes"></div>
             <div class="fp-table-wrap">
               <table id="fp-detail-table" class="fp-plan-table fp-detail-table">
                 <caption class="sr-only">
@@ -214,22 +219,20 @@
           <details id="fp-workings" class="fp-drawer">
             <summary class="fp-drawer-summary">
               <span class="fp-drawer-title">Calculation workings</span>
-              <span class="fp-count">how this plan was worked out</span>
+              <span class="fp-count">step-by-step arithmetic</span>
             </summary>
             <div class="fp-workings-toolbar">
               <button type="button" id="fp-workings-copy" class="btn">
                 Copy workings
               </button>
-              <span
-                id="fp-workings-state"
-                class="fp-copy-state"
-                role="status"
-              ></span>
             </div>
             <div id="fp-workings-body" class="fp-workings-body"></div>
           </details>
         </section>
       </div>
+
+      <!-- Toast (copy confirmations), bottom right -->
+      <div id="fp-toasts" class="fp-toasts" role="status" aria-live="polite"></div>
 
       <!-- Page-level calculation mask -->
       <div id="fp-mask" class="fp-mask" hidden>
@@ -240,7 +243,7 @@
       </div>
     </div>
 
-    <script type="module" src="../shared/js/fill-planner.js?v=20261216-fp3"></script>
+    <script type="module" src="../shared/js/fill-planner.js?v=20261216-fp4"></script>
     <script>
       if ("serviceWorker" in navigator) {
         // Hosting-aware: Electron's loopback server serves the repo root (pages live

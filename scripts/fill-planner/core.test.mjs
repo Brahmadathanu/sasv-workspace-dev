@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   toDecimal, addDecimal, compareDecimal, sumDecimals, parseBulk, parseUnits, buildRequest, classifyRpcError,
-  buildPlan, PlanShapeError, classifyWarnings, planText, workingsSections, workingsText, safeText, rowStatus, forecastMonth, coverOf } from "../../public/shared/js/fill-planner-core.js";
+  buildPlan, PlanShapeError, classifyWarnings, planText, workingsSections, workingsText, safeText, rowStatus, forecastMonth, coverOf, isDecisionNote } from "../../public/shared/js/fill-planner-core.js";
 import { PLAN_240, PLAN_480, EXPECT, makeResponse, SKUS_247 } from "./fixtures.mjs";
 
 test("decimal helpers are exact where doubles are not", () => {
@@ -166,16 +166,34 @@ test("plan text and workings derive from the same response and agree with the di
   const sections = workingsSections(plan, req);
   const text = workingsText(sections, plan);
   const ids = sections.map((s) => s.id);
-  assert.deepEqual(ids, ["inputs", "stock", "demand", "mos", "urgent", "rules", "final", "recon"]);
-  assert.match(text, /Forecast month used: 2027-01-01/);
-  assert.match(text, /do not increase freely available stock/);
-  assert.match(text, /Available 240 kg = urgent 0 \+ automatic 239\.967 \+ remaining 0\.033/);
-  assert.match(text, /Excluded pack sizes \(both regions.*: 200 mL/);
-  for (const r of plan.rows) {
-    const needle = `${r.label} ${r.region_code}: urgent ${r.urgent} + automatic ${r.auto} = ${r.total_units} packs (${r.used_base_qty} kg)`;
+  assert.deepEqual(ids.slice(0, 2), ["inputs", "rules"]);
+  assert.equal(ids.at(-1), "bulk");
+  assert.equal(ids.length, 2 + plan.rows.length + 1); // one block per pack size and region
+  assert.match(text, /^# CALCULATION WORKINGS - /);
+  assert.match(text, /forecast_month = 2027-01-01/);
+  assert.match(text, /residual_bulk = available_bulk - used_bulk = 240 - 239\.967 = 0\.033 kg/);
+  assert.match(text, /excluded = 200 mL/);
+  for (const r of plan.rows.filter((x) => !x.excluded)) {
+    const needle = `total = urgent + auto = ${r.urgent} + ${r.auto} = ${r.total_units} packs`;
     assert.ok(text.includes(needle), needle);
+    assert.ok(text.includes(`bulk = total * pack = ${r.total_units} * ${r.pack} = ${r.used_base_qty} kg`), r.label);
   }
+  // every line is `name = value` or `name = expression = value` so a script can split it
+  for (const s of sections) for (const l of s.lines) assert.ok(/^[A-Za-z_0-9]+ = /.test(l), l);
   assert.doesNotMatch(text, /benefit|-1e9|1e9|score/i);
+});
+
+test("page notes leave out the residual and missing-snapshot boxes (chip and workings carry them)", () => {
+  const plan = buildPlan(PLAN_240(), 247);
+  const kinds = classifyWarnings(plan).filter(isDecisionNote).map((g) => g.kind);
+  assert.ok(!kinds.includes("residual") && !kinds.includes("missing-stock") && !kinds.includes("server"));
+});
+
+test("planText Total row carries the bulk only", () => {
+  const plan = buildPlan(PLAN_240(), 247);
+  const text = planText(plan, { p_urgent: [], p_excluded: [] });
+  assert.match(text, /\n\s+Total\s+239\.967/);
+  assert.doesNotMatch(text, /All pack sizes/);
 });
 
 test("safeText strips control and bidi characters and caps length", () => {

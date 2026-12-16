@@ -531,7 +531,8 @@ export function compactPlan(plan) {
 }
 
 /** Notes that change the operator's decision stay on the page; background notes live in the detail drawer. */
-export const isDecisionNote = (g) => g.severity !== "info";
+const OFF_PAGE_NOTES = new Set(["residual", "missing-stock"]); // shown by the Residual chip and in the workings
+export const isDecisionNote = (g) => g.severity !== "info" && !OFF_PAGE_NOTES.has(g.kind);
 
 /* ───────────── copy: consolidated plan ───────────── */
 
@@ -561,7 +562,7 @@ export function planText(plan, req) {
   const right = headers.map((_, i) => i).slice(1);
   L.push("FILL QUANTITIES (packs)");
   L.push(
-    ...table(headers, [...c.lines.map(rowOf), ["All pack sizes", dash(c.totals.ik), dash(c.totals.ok), c.totals.total, ...(c.hasUrgent ? [c.totals.urgent, c.totals.auto] : []), c.totals.base]], right).map((x) => `  ${x}`),
+    ...table(headers, [...c.lines.map(rowOf), ["Total", "", "", "", ...(c.hasUrgent ? ["", ""] : []), c.totals.base]], right).map((x) => `  ${x}`),
   );
   const w = classifyWarnings(plan).filter((x) => x.items.length);
   if (w.length) {
@@ -576,107 +577,109 @@ export function planText(plan, req) {
 
 /* ───────────── workings ───────────── */
 
-/** Returns [{ id, title, lines }]. The screen and the clipboard both render THIS array. */
+/**
+ * Step-wise arithmetic. Every line is `name = value` or `name = expression = value`
+ * (ASCII operators only), so it reads like a worked calculation and can be split on " = " by a script.
+ * Returns [{ id, title, lines }]. The screen and the clipboard both render THIS array.
+ */
 export function workingsSections(plan, req) {
   const u = plan.uomBase;
   const t = plan.totals;
   const { urgent, excl } = requestEcho(plan, req);
   const S = [];
   const sec = (id, title, lines) => S.push({ id, title, lines });
+  const nf = (n) => (typeof n === "number" && Number.isFinite(n) ? String(Math.round(n * 10000) / 10000) : String(n));
+  const close = (a, b, tol = 0.005) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tol;
 
-  sec("inputs", "1. What was calculated", [
-    `Product: ${plan.item} (product ${plan.productId}), base unit ${u}.`,
-    `Planning policy: ${plan.policy || "—"}. Calculated ${plan.calculatedAt || "—"}.`,
-    `Forecast month used: ${plan.forecastMonth || "—"} (the server uses next month from day 26).`,
-    `Available bulk: ${t.available_bulk} ${u}.`,
-    `Urgent orders: ${urgent.length ? urgent.join("; ") : "none"}.`,
-    `Excluded pack sizes (both regions, this calculation only): ${excl.length ? excl.join(", ") : "none"}.`,
-    `Stock snapshot date${plan.stockDates.length === 1 ? "" : "s"}: ${plan.stockDates.length ? plan.stockDates.join(", ") : "none supplied"}.`,
+  sec("inputs", "Inputs", [
+    `product = ${plan.item} (id ${plan.productId})`,
+    `policy = ${plan.policy || "-"}`,
+    `calculated_at = ${plan.calculatedAt || "-"}`,
+    `forecast_month = ${plan.forecastMonth || "-"}`,
+    `stock_snapshot = ${plan.stockDates.length ? plan.stockDates.join(", ") : "none supplied"}`,
+    `available_bulk = ${t.available_bulk} ${u}`,
+    `urgent_orders = ${urgent.length ? urgent.join("; ") : "none"}`,
+    `excluded = ${excl.length ? excl.join(", ") : "none"}`,
   ]);
 
-  const stockLines = [];
-  for (const s of plan.skus) {
-    for (const r of s.rows) {
-      stockLines.push(`${r.label} ${r.region_code}: opening stock ${r.stock} packs (${r.stock_date ? "snapshot " + r.stock_date : "no snapshot; taken as 0"}); ${r.pack} ${u} per pack.`);
-    }
-  }
-  sec("stock", "2. Opening stock by pack size and region", [
-    "Stock is free regional stock before filling. IK and OK are separate: stock in one region never covers the other. A negative balance is a deficit.",
-    ...stockLines,
+  sec("rules", "Rules", [
+    "order = urgent first, then shortage seeding, then coverage balancing",
+    "shortage = 1 pack for each SKU-region with stock <= 0 and demand > 0, highest demand first",
+    "balancing = raise the lowest MOS together in whole packs while pack size <= remaining bulk",
+    "caps = rarely sold lines stop at 3 months, slow large packs at 2.5 months; other lines have no cap",
+    `target_mos = ${plan.targetMos === null ? "none (no balancing pass needed)" : fmtMos(plan.targetMos) + " months"}`,
+    `review_flag = MOS_after > ${REVIEW_MOS} months (a flag only, never a limit)`,
   ]);
 
-  const dem = [
-    "Monthly demand per pack size and region comes from the statistical forecast, plus governed forecast adjustments, with safeguards against one-off spikes.",
-    "Statistical forecast (baseline) + governed adjustment = effective forecast. Safeguards: the baseline is protected against one-off spikes (capped at six times the twelve-month average when that average is at least 0.2, with an 80% history floor). The whole governed adjustment is then added and the result is never below zero.",
-  ];
   for (const s of plan.skus) {
     for (const r of s.rows) {
-      dem.push(
-        `${r.label} ${r.region_code}: baseline ${r.raw}${r.forecast_missing ? " (forecast missing)" : ""}; adjustment ${r.delta >= 0 ? "+" : ""}${r.delta} → effective ${r.effective}; 12-month average ${r.avg12} (${r.nz12} positive month${r.nz12 === 1 ? "" : "s"}); protected baseline ${r.guarded_raw}; demand used ${r.demand} packs/month.`,
+      const L = [];
+      if (r.excluded) {
+        L.push(`stock = ${r.stock} packs`, "status = excluded, no packs filled");
+        sec(`r-${r.sku_id}-${r.region_code}`, `${r.label} ${r.region_code}`, L);
+        continue;
+      }
+      const demandCalc = Math.max(0, Number(r.guarded_raw) + Number(r.delta));
+      L.push(
+        `pack = ${r.pack} ${u} per pack`,
+        `stock = ${r.stock} packs${r.stock_date ? "" : " (no snapshot, taken as 0)"}`,
+        `baseline = ${r.raw}${r.forecast_missing ? " (forecast missing)" : ""}`,
+        `avg_12m = ${nf(r.avg12)} (${r.nz12} positive month${r.nz12 === 1 ? "" : "s"})`,
+        `protected_baseline = ${nf(r.guarded_raw)}`,
+        `adjustment = ${r.delta >= 0 ? "+" : ""}${nf(r.delta)}`,
+        close(demandCalc, Number(r.demand), 1e-6)
+          ? `demand = max(0, protected_baseline + adjustment) = max(0, ${nf(r.guarded_raw)} + ${nf(r.delta)}) = ${nf(r.demand)} packs/month`
+          : `demand = ${nf(r.demand)} packs/month`,
+        r.pre_mos === null
+          ? "MOS_now = stock / demand = undefined (no demand)"
+          : `MOS_now = stock / demand = ${r.stock} / ${nf(r.demand)} = ${fmtMos(r.pre_mos)} months`,
       );
-    }
-  }
-  sec("demand", "3. Effective monthly demand", dem);
-
-  const mos = [
-    "Current MOS (months of stock) = opening stock ÷ monthly demand. It uses free stock only.",
-    "Urgent orders are committed demand. They use bulk but do not increase freely available stock, so they are not counted as coverage when MOS is calculated.",
-  ];
-  for (const s of plan.skus) {
-    for (const r of s.rows) {
-      mos.push(`${r.label} ${r.region_code}: ${r.stock} ÷ ${r.demand} → current MOS ${fmtMos(r.pre_mos)}${r.pre_mos === null ? " (no demand)" : ""}.`);
-    }
-  }
-  sec("mos", "4. Current months of stock (MOS)", mos);
-
-  const urgentRows = plan.rows.filter((r) => r.urgent > 0);
-  sec("urgent", "5. Urgent commitments and exclusions", [
-    urgentRows.length
-      ? "Urgent orders were reserved first, before any automatic filling:"
-      : "No urgent orders were reserved.",
-    ...urgentRows.map((r) => `${r.label} ${r.region_code}: ${r.urgent} packs × ${r.pack} ${u} = ${r.urgent_base_qty} ${u}.`),
-    `Urgent bulk reserved: ${t.urgent_bulk} ${u}.`,
-    excl.length
-      ? `Excluded pack sizes received no automatic units: ${excl.join(", ")}. Their share was left for other eligible pack sizes.`
-      : "No pack size was excluded.",
-  ]);
-
-  const auto = [
-    "Automatic filling uses the bulk left after urgent orders, in this order:",
-    "  a. Shortage first: each feasible pair with no free stock (nonpositive stock) and demand receives one pack, highest demand first, then cheaper pack, SKU and region.",
-    "  b. Dynamic stock-coverage balancing: the lowest coverage is raised together, using whole packs, until bulk or the limits run out.",
-    "  c. Whole packs only: a pack is added only if it fits the remaining bulk. A cap is never rounded up.",
-    "  d. Slow-mover safeguards: rarely sold lines stop at 3 months of cover; slow, large packs stop at 2.5 months. Normal lines have no ceiling.",
-    plan.targetMos === null
-      ? "Balancing level: no balancing pass was needed."
-      : `First balancing level: ${fmtMos(plan.targetMos)} months of cover after shortages were seeded. Later feasible lines can end above it.`,
-  ];
-  sec("rules", "6. How automatic filling decides", auto);
-
-  const fin = [];
-  for (const s of plan.skus) {
-    for (const r of s.rows) {
-      const cap = r.cap_mos === null ? "no cap" : `cap ${fmtMos(r.cap_mos)} months`;
-      fin.push(
-        `${r.label} ${r.region_code}: urgent ${r.urgent} + automatic ${r.auto} = ${r.total_units} packs (${r.used_base_qty} ${u}); MOS ${fmtMos(r.pre_mos)} → ${fmtMos(r.post_mos)}; ${cap}, unit limit ${r.limit === null ? "none" : r.limit}. ${label(ROW_REASON_LABEL, r.reason)}.`,
+      if (r.urgent > 0) {
+        L.push(
+          `urgent = ${r.urgent} packs`,
+          `urgent_bulk = urgent * pack = ${r.urgent} * ${r.pack} = ${r.urgent_base_qty} ${u}`,
+        );
+      }
+      L.push(
+        `auto = ${r.auto} packs`,
+        `total = urgent + auto = ${r.urgent} + ${r.auto} = ${r.total_units} packs`,
+        `bulk = total * pack = ${r.total_units} * ${r.pack} = ${r.used_base_qty} ${u}`,
       );
+      const postCalc = Number(r.demand) > 0 ? (Number(r.stock) + Number(r.auto)) / Number(r.demand) : null;
+      L.push(
+        r.post_mos === null
+          ? "MOS_after = (stock + auto) / demand = undefined (no demand)"
+          : close(postCalc, r.post_mos)
+            ? `MOS_after = (stock + auto) / demand = (${r.stock} + ${r.auto}) / ${nf(r.demand)} = ${fmtMos(r.post_mos)} months`
+            : `MOS_after = ${fmtMos(r.post_mos)} months`,
+        `cap_mos = ${r.cap_mos === null ? "none" : fmtMos(r.cap_mos) + " months"}`,
+        `unit_limit = ${r.limit === null ? "none" : r.limit}`,
+        `status = ${label(ROW_REASON_LABEL, r.reason)}`,
+      );
+      if (r.post_mos !== null && r.post_mos > REVIEW_MOS) L.push(`review = MOS_after > ${REVIEW_MOS} = yes (flag only)`);
+      sec(`r-${r.sku_id}-${r.region_code}`, `${r.label} ${r.region_code}`, L);
     }
   }
-  sec("final", "7. Final allocation by pack size and region", fin);
 
-  sec("recon", "8. Reconciliation and residual bulk", [
-    `Available ${t.available_bulk} ${u} = urgent ${t.urgent_bulk} + automatic ${t.auto_bulk} + remaining ${t.residual_bulk}.`,
-    `Total bulk utilised: ${t.used_bulk} ${u}. Remaining bulk: ${t.residual_bulk} ${u}.`,
-    compareDecimal(t.residual_bulk, "0") > 0
-      ? `Why bulk remains: ${label(RESIDUAL_LABEL, plan.residualReason)}.`
-      : "No bulk remains.",
-    "Bulk is never overspent and is never forced into stock that does not need it. Twelve months of cover is a review flag only; it does not limit or move any allocation.",
-    ...plan.checks.map((c) => `CHECK FAILED: ${c}`),
+  const termsOf = (key) => plan.rows.filter((r) => r[key] > 0);
+  const autoRows = termsOf("auto");
+  const urgRows = termsOf("urgent");
+  sec("bulk", "Bulk balance", [
+    urgRows.length
+      ? `urgent_bulk = sum(urgent * pack) = ${urgRows.map((r) => `${r.urgent}*${r.pack}`).join(" + ")} = ${t.urgent_bulk} ${u}`
+      : `urgent_bulk = ${t.urgent_bulk} ${u}`,
+    autoRows.length
+      ? `auto_bulk = sum(auto * pack) = ${autoRows.map((r) => `${r.auto}*${r.pack}`).join(" + ")} = ${t.auto_bulk} ${u}`
+      : `auto_bulk = ${t.auto_bulk} ${u}`,
+    `used_bulk = urgent_bulk + auto_bulk = ${t.urgent_bulk} + ${t.auto_bulk} = ${t.used_bulk} ${u}`,
+    `residual_bulk = available_bulk - used_bulk = ${t.available_bulk} - ${t.used_bulk} = ${t.residual_bulk} ${u}`,
+    ...(compareDecimal(t.residual_bulk, "0") > 0 ? [`residual_reason = ${label(RESIDUAL_LABEL, plan.residualReason)}`] : []),
+    ...plan.checks.map((c) => `CHECK_FAILED = ${c}`),
   ]);
   return S;
 }
 
 export function workingsText(sections, plan) {
-  const head = plan ? [`CALCULATION WORKINGS — ${plan.item}`, ""] : [];
-  return [...head, ...sections.flatMap((s) => [s.title.toUpperCase(), ...s.lines.map((l) => `  ${l}`), ""])].join("\n").trimEnd();
+  const head = plan ? [`# CALCULATION WORKINGS - ${plan.item}`, "# line format: name = value  or  name = expression = value", ""] : [];
+  return [...head, ...sections.flatMap((s) => [`[${s.title}]`, ...s.lines, ""])].join("\n").trimEnd();
 }

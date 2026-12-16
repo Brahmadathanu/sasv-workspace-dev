@@ -33,9 +33,10 @@ import {
   PlanShapeError,
   safeText,
   compareDecimal,
+  RESIDUAL_LABEL,
   forecastMonth,
   coverOf,
-} from "./fill-planner-core.js?v=20261216-fp3";
+} from "./fill-planner-core.js?v=20261216-fp4";
 
 const $ = (id) => document.getElementById(id);
 const CALC_TIMEOUT_MS = 60000;
@@ -95,18 +96,19 @@ const elNotes = $("fp-notes");
 const elHead = $("fp-head");
 const elFoot = $("fp-foot");
 const elPrefsLine = $("fp-prefs-line");
-const elDetailNotes = $("fp-detail-notes");
 const elDetailHead = $("fp-detail-head");
 const elDetailBody = $("fp-detail-body");
 const elDetail = $("fp-detail");
 const elBody = $("fp-body");
 const elCopyPlan = $("fp-copy-plan");
-const elCopyState = $("fp-copy-state");
+const elToasts = $("fp-toasts");
+const elMetricsDrawer = $("fp-metrics-drawer");
+const elMetricsInfo = $("fp-metrics-info");
+const elMetricsErr = $("fp-metrics-err");
 const elWorkWrap = $("fp-workings-wrap");
 const elWorkings = $("fp-workings");
 const elWorkBody = $("fp-workings-body");
 const elWorkCopy = $("fp-workings-copy");
-const elWorkState = $("fp-workings-state");
 const elAsOf = $("fp-asof");
 
 mountModuleHome($("homeBtn"));
@@ -239,15 +241,12 @@ function clearResult() {
   elFoot.replaceChildren();
   elDetailHead.replaceChildren();
   elDetailBody.replaceChildren();
-  elDetailNotes.replaceChildren();
   elDetail.open = false;
   elWorkBody.replaceChildren();
   elStale.hidden = true;
   elResult.classList.remove("is-stale");
   elCopyPlan.disabled = true;
   elWorkCopy.disabled = true;
-  elCopyState.textContent = "";
-  elWorkState.textContent = "";
 }
 
 /** Invalidate everything that could belong to a previous product, user or request. */
@@ -261,6 +260,7 @@ function clearAll() {
 
 function resetOptions() {
   elUrgentDrawer.open = false;
+  elMetricsDrawer.open = true;
   state.excluded.clear();
   state.urgentQty = {};
   renderMatrix();
@@ -317,6 +317,9 @@ async function onProductChange() {
   state.mrp = {};
   state.metrics = null;
   elMetricsNote.textContent = "";
+  elMetricsErr.textContent = "";
+  elMetricsDrawer.open = true;
+  elMetricsInfo.open = false;
   elExclMsg.textContent = "";
   elUrgentMsg.textContent = "";
   elUpdated.hidden = true;
@@ -386,7 +389,7 @@ function snapshotChip(dateText) {
 
 async function loadMetrics(ids, mine, pid) {
   const current = () => mine === state.loadSeq && pid === state.productId;
-  elMetricsNote.textContent = "Loading stock and forecast…";
+  elMetricsErr.textContent = "";
   try {
     if (!state.godowns) {
       const { data, error } = await supabase.from("godowns").select("id, code");
@@ -424,7 +427,8 @@ async function loadMetrics(ids, mine, pid) {
     if (!current()) return;
     state.metrics = null;
     snapshotChip("");
-    elMetricsNote.textContent = "Some stock or forecast details could not be loaded. The fill plan itself is not affected.";
+    elMetricsNote.textContent = REGION_NOTE;
+    elMetricsErr.textContent = "Some stock or forecast details could not be loaded. The fill plan itself is not affected.";
   }
   renderMatrix();
 }
@@ -455,7 +459,7 @@ function renderMatrix() {
     for (const d of DEPOTS) {
       const f = m ? val(m.forecast, d) : null;
       const c = coverOf(m ? (val(m.stock, d) ?? 0) : 0, f);
-      cells.push(cell(`MOS ${d}`, m ? fmtMos(c) : "—"));
+      cells.push(cell(`MOS ${d}`, m ? fmtMos(c) : "—", c !== null && c < 1 ? "fp-mos-low" : c !== null && c > REVIEW_MOS ? "fp-mos-high" : ""));
     }
     const box = h("input", {
       type: "checkbox",
@@ -694,6 +698,7 @@ async function calculate() {
     return;
   }
   showValidation([]);
+  elMetricsDrawer.open = false; // the matrix has done its job; the plan takes over
 
   // New calculation: the previous plan no longer represents the inputs.
   clearResult();
@@ -773,47 +778,50 @@ function renderResult(plan, request) {
   elResult.classList.remove("is-stale");
   elPlanHeading.textContent = `Fill plan — ${plan.item}`;
 
-  /* bulk: available / utilised / remaining (urgent + automatic split only when relevant) */
+  /* bulk chips: available / (urgent, automatic) / utilised / residual */
   const hasResidual = compareDecimal(t.residual_bulk, "0") > 0;
-  const rec = (k, v, cls, sub) =>
-    h("div", { class: "fp-recon-item" + (cls ? " " + cls : "") }, h("dt", { text: k }), h("dd", {}, `${v} `, h("span", { class: "fp-unit", text: u })), sub ? h("div", { class: "fp-recon-sub", text: sub }) : null);
+  const chip = (k, v, cls, tip) =>
+    h("div", { class: "fp-chip" + (cls ? " " + cls : ""), title: tip || null }, h("dt", { text: k }), " ", h("dd", {}, `${v} `, h("span", { class: "fp-unit", text: u })));
   elRecon.replaceChildren(
-    rec("Available bulk", t.available_bulk),
-    rec("Utilised", t.used_bulk, "is-key", c.hasUrgent ? `Urgent ${t.urgent_bulk} + automatic ${t.auto_bulk}` : ""),
-    rec("Residual", t.residual_bulk, hasResidual ? "is-warn" : ""),
+    chip("Available bulk", t.available_bulk),
+    ...(c.hasUrgent ? [chip("Urgent", t.urgent_bulk), chip("Automatic", t.auto_bulk)] : []),
+    chip("Utilised", t.used_bulk, "is-key"),
+    chip("Residual", t.residual_bulk, hasResidual ? "is-warn" : "", hasResidual ? label(RESIDUAL_LABEL, plan.residualReason) : ""),
   );
 
-  /* notes: decision-affecting notes stay on the page; background notes go to the drawer */
+  /* notes: only decision-affecting review notes stay on the page */
   const groups = classifyWarnings(plan);
   const noteEl = (g) =>
     h("div", { class: `fp-note-group fp-note--${g.severity}` }, h("strong", { text: g.title }), h("ul", {}, g.items.map((i) => h("li", { text: i }))));
-  // decision-affecting notes sit with the plan; background notes (server remarks) sit with the detail table
   elNotes.replaceChildren(...groups.filter(isDecisionNote).map(noteEl));
-  elDetailNotes.replaceChildren(...groups.filter((g) => !isDecisionNote(g)).map(noteEl));
 
-  /* compact SKU-wise table: IK, OK, total (+ urgent/auto only when urgent orders exist) */
-  const num = (txt, cls) => ({ txt, cls: "num " + (cls || "") });
+  /* fill plan table: IK, OK, total packs (+ urgent/auto only when urgent orders exist) and bulk with its share */
+  const num = (txt, cls) => ({ txt, cls: "num " + (cls || "") + (txt === "0" ? " is-nil" : "") });
   const heads = [["Pack", ""], ["IK", "num"], ["OK", "num"], ["Total packs", "num"]];
   if (c.hasUrgent) heads.push(["Urgent", "num"], ["automatic", "num fp-col-opt"]);
-  heads.push([`Bulk (${u})`, "num fp-col-opt"]);
+  heads.push([`Bulk (${u})`, "num fp-c-bulk"]);
   elHead.replaceChildren(h("tr", {}, heads.map(([n, k]) => h("th", { scope: "col", class: k, text: n }))));
   const cell = (n) => (n === null ? "—" : String(n));
+  const usedNum = Number(t.used_bulk);
+  const share = (b) => (usedNum > 0 && Number.isFinite(Number(b)) ? Math.max(0, Math.min(1, Number(b) / usedNum)) : 0); // display only
   const rowsOut = c.lines.map((l) => {
     const cells = [num(cell(l.ik)), num(cell(l.ok)), num(String(l.total), "fp-c-total")];
     if (c.hasUrgent) cells.push(num(String(l.urgent)), num(String(l.auto), "fp-col-opt"));
-    cells.push(num(l.base, "fp-col-opt"));
+    const tds = cells.map((x, i) => h("td", { class: x.cls, "data-label": heads[i + 1][0], text: x.txt }));
+    const bar = h("span", { class: "fp-bar", "aria-hidden": "true" }, h("span", { class: "fp-bar-fill" }));
+    bar.firstChild.style.setProperty("--fp-share", `${Math.round(share(l.base) * 100)}%`);
+    tds.push(h("td", { class: "num fp-c-bulk", "data-label": heads[heads.length - 1][0] }, h("span", { class: "fp-bulk-val", text: l.base }), bar));
     return h(
       "tr",
       { class: ["fp-r", l.excluded ? "is-excluded" : "", l.total === 0 ? "is-zero" : "", l.review && !l.excluded ? "is-review" : ""].join(" ").trim(), "data-row-sku": l.sku_id },
       h("th", { scope: "row", class: "fp-c-pack" }, l.label, l.excluded ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null, l.review && !l.excluded ? h("span", { class: "fp-review", title: "Projected stock above 12 months — review", text: " ⚠ review" }) : null),
-      cells.map((x, i) => h("td", { class: x.cls, "data-label": heads[i + 1][0], text: x.txt })),
+      tds,
     );
   });
   elBody.replaceChildren(...rowsOut);
-  const ft = [num(cell(c.totals.ik)), num(cell(c.totals.ok)), num(String(c.totals.total), "fp-c-total")];
-  if (c.hasUrgent) ft.push(num(String(c.totals.urgent)), num(String(c.totals.auto), "fp-col-opt"));
-  ft.push(num(c.totals.base, "fp-col-opt"));
-  elFoot.replaceChildren(h("tr", { class: "fp-sub" }, h("th", { scope: "row", text: "All pack sizes" }), ft.map((x, i) => h("td", { class: x.cls, "data-label": heads[i + 1][0], text: x.txt }))));
+  /* Total row: only the bulk is totalled. Packs of different sizes are never added together. */
+  const blanks = heads.slice(1, -1).map(([n, k]) => h("td", { class: k, "data-label": n }));
+  elFoot.replaceChildren(h("tr", { class: "fp-sub" }, h("th", { scope: "row", text: "Total" }), blanks, h("td", { class: "num fp-c-bulk", "data-label": heads[heads.length - 1][0], text: c.totals.base })));
 
   /* detail drawer: stock, demand and cover by region */
   const dcols = ["Pack", "Region", "Stock", "Forecast / mo", "12-mo avg", "Demand used", "MOS now", "Urgent", "Auto", "MOS after", "Status"];
@@ -828,7 +836,7 @@ function renderResult(plan, request) {
           "tr",
           { class: ["fp-r", r.excluded ? "is-excluded" : "", review ? "is-review" : ""].join(" ").trim() },
           h("td", { class: "fp-c-pack", text: r.label }),
-          h("td", { text: r.region_code }),
+          h("td", {}, h("span", { class: "fp-region", "data-region": r.region_code, text: r.region_code })),
           h("td", { class: "num", text: String(r.stock) }),
           h("td", { class: "num", text: r.forecast_missing ? "—" : qty(r.effective) }),
           h("td", { class: "num", text: qty(r.avg12) }),
@@ -837,18 +845,23 @@ function renderResult(plan, request) {
           h("td", { class: "num", text: String(r.urgent) }),
           h("td", { class: "num", text: String(r.auto) }),
           h("td", { class: "num" + (review ? " fp-review" : ""), text: fmtMos(r.post_mos) + (review ? " ⚠" : "") }),
-          h("td", { text: rowStatus(r) }),
+          h("td", {}, h("span", { class: "fp-status-pill" + (r.excluded ? " is-excl" : r.urgent > 0 || r.auto > 0 ? " is-filled" : ""), text: rowStatus(r) })),
         ),
       );
     }
   }
   elDetailBody.replaceChildren(...drows);
-  $("fp-detail-sub").textContent = `by pack size and region, as used by the plan${plan.targetMos === null ? "" : ` · target cover ${fmtMos(plan.targetMos)} months`}`;
+  $("fp-detail-sub").textContent = plan.targetMos === null ? "by pack size and region" : `by pack size and region · target cover ${fmtMos(plan.targetMos)} months`;
 
-  /* workings (same sections as the clipboard text) */
+  /* workings: one block per section; "name = expression = value" lines are split for reading, the copied text is identical */
+  const eqLine = (l) => {
+    const parts = l.split(" = ");
+    if (parts.length < 2) return h("li", { class: "fp-note-line", "data-line": l, text: l });
+    return h("li", { class: "fp-eq", "data-line": l }, h("span", { class: "fp-eq-name", text: parts[0] }), h("span", { class: "fp-eq-expr", text: parts.slice(1, -1).join(" = ") }), h("span", { class: "fp-eq-val", text: parts[parts.length - 1] }));
+  };
   elWorkBody.replaceChildren(
     ...state.result.workings.map((s) =>
-      h("section", { class: "fp-work-sec" }, h("h3", { text: s.title }), h("ul", {}, s.lines.map((l) => h("li", { text: l })))),
+      h("section", { class: "fp-work-sec", "data-sec": s.id }, h("h3", { text: s.title }), h("ul", {}, s.lines.map(eqLine))),
     ),
   );
 
@@ -856,13 +869,18 @@ function renderResult(plan, request) {
   elWorkWrap.hidden = false;
   elCopyPlan.disabled = false;
   elWorkCopy.disabled = false;
-  elCopyState.textContent = "";
-  elWorkState.textContent = "";
 }
 
 /* ───────────── copy ───────────── */
 
-async function copyText(text, stateEl) {
+function toast(message, kind = "ok") {
+  const t = h("div", { class: `fp-toast fp-toast--${kind}`, text: message });
+  while (elToasts.children.length >= 3) elToasts.firstElementChild.remove();
+  elToasts.append(t);
+  setTimeout(() => t.remove(), kind === "ok" ? 3000 : 6000);
+}
+
+async function copyText(text, doneMessage) {
   try {
     if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
     else {
@@ -874,16 +892,16 @@ async function copyText(text, stateEl) {
       ta.remove();
       if (!ok) throw new Error("copy blocked");
     }
-    stateEl.textContent = "Copied.";
+    toast(doneMessage, "ok");
   } catch {
-    stateEl.textContent = "Copy failed. Select the text and copy it manually.";
+    toast("Copy failed. Select the text and copy it manually.", "error");
   }
 }
 elCopyPlan.addEventListener("click", () => {
-  if (state.result && !state.result.stale) copyText(state.result.text, elCopyState);
+  if (state.result && !state.result.stale) copyText(state.result.text, "Fill plan copied.");
 });
 elWorkCopy.addEventListener("click", () => {
-  if (state.result && !state.result.stale) copyText(state.result.workingsText, elWorkState);
+  if (state.result && !state.result.stale) copyText(state.result.workingsText, "Calculation workings copied.");
 });
 
 /* ───────────── session, access and lifecycle events ───────────── */
