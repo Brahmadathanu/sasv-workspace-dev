@@ -655,9 +655,6 @@ body.sasv-fill-planner .fp-metrics-table thead th {
   position: static;
   text-align: right;
 }
-body.sasv-fill-planner .fp-metrics-table thead th:first-child {
-  text-align: left;
-}
 body.sasv-fill-planner .fp-metrics-table th.fp-grp {
   text-align: center;
   border-left: 1px solid var(--sasv-divider);
@@ -1356,4 +1353,293 @@ body.sasv-fill-planner .fp-card .fp-incl-label {
   body.sasv-fill-planner #fp-plan-cards {
     margin-bottom: 4px;
   }
+}
+
+/* ── R6: header alignment, inline info, tinted cards, icon buttons, text size, compact phone layout ── */
+
+/* text size (tokens are rem, so the root size scales the whole module) */
+html[data-fp-size="s"] {
+  font-size: 87.5%;
+}
+html[data-fp-size="l"] {
+  font-size: 112.5%;
+}
+body.sasv-fill-planner .fp-textsize {
+  display: inline-flex;
+  gap: 4px;
+}
+
+/* SKU Metrics: only the corner SKU header is left aligned; depot headers sit over their numbers */
+body.sasv-fill-planner .fp-metrics-table thead th {
+  text-align: right;
+}
+body.sasv-fill-planner .fp-metrics-table thead th.fp-grp {
+  text-align: center;
+}
+body.sasv-fill-planner .fp-metrics-table thead th.fp-c-incl {
+  text-align: center;
+}
+body.sasv-fill-planner .fp-metrics-table thead tr:first-child > th:first-child {
+  text-align: left;
+}
+body.sasv-fill-planner .fp-metrics-table th,
+body.sasv-fill-planner .fp-metrics-table td {
+  padding-left: 10px;
+  padding-right: 14px;
+}
+body.sasv-fill-planner .fp-metrics-table td.fp-c-incl,
+body.sasv-fill-planner .fp-metrics-table th.fp-c-incl {
+  padding-right: 10px;
+}
+
+/* About these figures: a light disclosure inside the SKU Metrics card */
+body.sasv-fill-planner .fp-more-info {
+  margin-top: 6px;
+}
+body.sasv-fill-planner .fp-more-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--sasv-text-xs);
+  color: var(--sasv-text-secondary);
+}
+body.sasv-fill-planner .fp-more-summary::-webkit-details-marker {
+  display: none;
+}
+body.sasv-fill-planner .fp-more-summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+body.sasv-fill-planner .fp-more-info[open] > .fp-more-summary::before {
+  transform: rotate(45deg);
+}
+body.sasv-fill-planner .fp-more-summary:focus-visible {
+  outline: 3px solid var(--sasv-focus-ring);
+  outline-offset: 2px;
+}
+body.sasv-fill-planner .fp-more-info > .fp-hint {
+  margin: 2px 0 0;
+}
+
+/* Icon buttons */
+body.sasv-fill-planner .fp-ibtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+body.sasv-fill-planner .fp-ibtn .fp-ic {
+  flex: 0 0 auto;
+}
+body.sasv-fill-planner .fp-ibtn:disabled {
+  opacity: 0.45;
+}
+
+/* Cards: a light fill, tinted title bar */
+body.sasv-fill-planner .fp-card {
+  background: color-mix(in srgb, var(--sasv-action-primary-soft) 32%, var(--sasv-surface));
+}
+body.sasv-fill-planner .fp-card-head {
+  background: color-mix(in srgb, var(--sasv-action-primary-soft) 75%, var(--sasv-surface));
+}
+body.sasv-fill-planner .fp-card.is-excluded {
+  background: var(--sasv-surface-soft);
+}
+body.sasv-fill-planner .fp-card.is-excluded .fp-card-head {
+  background: var(--sasv-surface-soft);
+}
+body.sasv-fill-planner .fp-drawer > .fp-cards {
+  margin-top: 8px;
+}
+body.sasv-fill-planner .fp-mgrid {
+  gap: 0;
+  padding: 2px 10px 4px;
+}
+body.sasv-fill-planner .fp-mgrid > * {
+  padding: 2px 4px;
+}
+body.sasv-fill-planner .fp-mgrid > :nth-child(n + 5) {
+  border-top: 1px solid var(--sasv-divider);
+}
+body.sasv-fill-planner .fp-cgrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px 6px;
+  padding: 6px 10px 8px;
+}
+body.sasv-fill-planner .fp-cs {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+body.sasv-fill-planner .fp-dcard.is-review {
+  box-shadow: inset 3px 0 var(--sasv-warning), var(--sasv-shadow-sm);
+}
+
+@media (max-width: 640px) {
+  /* icon-only buttons */
+  body.sasv-fill-planner .fp-ibtn:not(.fp-ibtn--keep) .fp-ibtn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  body.sasv-fill-planner .fp-ibtn {
+    min-width: 40px;
+    min-height: 36px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  /* save vertical space: the plan is the point, the rest is support */
+  body.sasv-fill-planner > .header-card {
+    margin-bottom: 6px;
+  }
+  body.sasv-fill-planner .page-header {
+    padding-bottom: 6px;
+    align-items: center;
+  }
+  body.sasv-fill-planner .page-sub {
+    display: none;
+  }
+  body.sasv-fill-planner .fp-page,
+  body.sasv-fill-planner .fp-setup {
+    gap: 6px;
+  }
+  body.sasv-fill-planner .fp-input-row {
+    gap: 6px;
+    margin-top: 0;
+  }
+  body.sasv-fill-planner .fp-field {
+    gap: 2px;
+  }
+  body.sasv-fill-planner .fp-drawer-summary {
+    min-height: 32px;
+    padding: 3px 10px;
+  }
+  body.sasv-fill-planner .fp-drawer > summary + * {
+    margin-top: 6px;
+  }
+  body.sasv-fill-planner .fp-drawer[open] {
+    padding-bottom: 8px;
+  }
+  body.sasv-fill-planner .fp-drawer > .fp-cards {
+    margin-top: 6px;
+  }
+  body.sasv-fill-planner .fp-cards {
+    gap: 6px;
+  }
+  body.sasv-fill-planner .fp-result {
+    margin-top: 0;
+    padding-top: 8px;
+  }
+  body.sasv-fill-planner .fp-result .fp-panel-head {
+    margin-bottom: 6px;
+  }
+  body.sasv-fill-planner .fp-notes {
+    margin-bottom: 6px;
+  }
+  body.sasv-fill-planner .fp-note-group {
+    padding: 3px 8px;
+  }
+  body.sasv-fill-planner .fp-recon {
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  body.sasv-fill-planner .fp-chip {
+    flex: 1 1 calc(33.333% - 6px);
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 0;
+    padding: 3px 10px;
+    border-radius: 14px;
+  }
+  body.sasv-fill-planner .fp-card-head {
+    min-height: 28px;
+    padding: 2px 10px;
+  }
+  body.sasv-fill-planner .fp-pgrid {
+    padding: 3px 10px 5px;
+    gap: 2px 14px;
+  }
+  body.sasv-fill-planner .fp-cgrid {
+    padding: 4px 10px 6px;
+  }
+  body.sasv-fill-planner .fp-result .fp-drawer--flat {
+    margin-top: 8px;
+  }
+  body.sasv-fill-planner .fp-workings {
+    margin-top: 0;
+  }
+
+  /* Detail drawer becomes cards */
+  body.sasv-fill-planner #fp-detail .fp-table-wrap {
+    display: none;
+  }
+
+  /* Urgent orders: one card per pack size */
+  body.sasv-fill-planner .fp-urgent-wrap {
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+  body.sasv-fill-planner .fp-urgent-table,
+  body.sasv-fill-planner .fp-urgent-table tbody {
+    display: block;
+  }
+  body.sasv-fill-planner .fp-urgent-table thead {
+    display: none;
+  }
+  body.sasv-fill-planner .fp-urgent-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 6px;
+    border: 1px solid var(--sasv-border);
+    border-radius: var(--sasv-radius-lg, 10px);
+    background: color-mix(in srgb, var(--sasv-action-primary-soft) 32%, var(--sasv-surface));
+    box-shadow: var(--sasv-shadow-sm);
+    overflow: hidden;
+  }
+  body.sasv-fill-planner .fp-urgent-table tr.is-excluded {
+    background: var(--sasv-surface-soft);
+  }
+  body.sasv-fill-planner .fp-urgent-table tr > th {
+    grid-column: 1 / -1;
+    padding: 3px 10px;
+    min-height: 28px;
+    background: color-mix(in srgb, var(--sasv-action-primary-soft) 75%, var(--sasv-surface));
+    border: 0;
+    border-bottom: 1px solid var(--sasv-border);
+    font-size: var(--sasv-text-md);
+    font-weight: var(--sasv-fw-semibold);
+  }
+  body.sasv-fill-planner .fp-urgent-table tr.is-excluded > th {
+    background: var(--sasv-surface-soft);
+  }
+  body.sasv-fill-planner .fp-urgent-table tr > td {
+    display: block;
+    padding: 4px 10px 6px;
+    border: 0;
+    text-align: left;
+  }
+  body.sasv-fill-planner .fp-urgent-table tr > td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-size: var(--sasv-text-xs);
+    color: var(--sasv-text-secondary);
+  }
+}
+body.sasv-fill-planner .fp-page > section {
+  margin-bottom: 0;
 }

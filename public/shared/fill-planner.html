@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SASV WORKSPACE | Fill Planner</title>
     <link rel="stylesheet" href="../shared/css/style.css" />
-    <link rel="stylesheet" href="../shared/css/sasv-fill-planner.css?v=20261216-fp5" />
+    <link rel="stylesheet" href="../shared/css/sasv-fill-planner.css?v=20261216-fp6" />
     <link rel="manifest" href="../utilities-hub/manifest.webmanifest" />
     <link
       rel="icon"
@@ -42,6 +42,10 @@
             <span class="sc-snapshot-dot" aria-hidden="true"></span>
             <span class="sc-snapshot-label" id="fp-asof"></span>
           </div>
+          <div class="fp-textsize" role="group" aria-label="Text size">
+            <button type="button" id="fp-text-down" class="btn fp-ibtn fp-ibtn--keep" aria-label="Smaller text" title="Smaller text"><svg class="fp-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18 8 6l5 12"/><path d="M4.8 14h6.4"/><line x1="16" y1="12" x2="22" y2="12"/></svg></button>
+            <button type="button" id="fp-text-up" class="btn fp-ibtn fp-ibtn--keep" aria-label="Larger text" title="Larger text"><svg class="fp-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18 8 6l5 12"/><path d="M4.8 14h6.4"/><line x1="16" y1="12" x2="22" y2="12"/><line x1="19" y1="9" x2="19" y2="15"/></svg></button>
+          </div>
           <button type="button" id="homeBtn" class="btn">HOME</button>
         </div>
       </header>
@@ -51,11 +55,11 @@
     <section id="fp-access" class="fp-access" role="status" aria-live="polite">
       <p id="fp-access-text">Checking access…</p>
       <div class="fp-access-actions" id="fp-access-actions" hidden>
-        <button type="button" id="fp-access-retry" class="btn" hidden>
-          Try again
+        <button type="button" id="fp-access-retry" class="btn fp-ibtn fp-ibtn--keep" hidden>
+          <svg class="fp-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg>Try again
         </button>
-        <button type="button" id="fp-access-home" class="btn primary">
-          Back to Home
+        <button type="button" id="fp-access-home" class="btn primary fp-ibtn fp-ibtn--keep">
+          <svg class="fp-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>Back to Home
         </button>
       </div>
     </section>
@@ -100,8 +104,8 @@
             <summary class="fp-drawer-summary">
               <span class="fp-drawer-title">SKU Metrics</span>
               <span id="fp-excl-count" class="fp-count" aria-live="polite"></span>
-              <button type="button" id="fp-excl-clear" class="fp-link" hidden>
-                Include all
+              <button type="button" id="fp-excl-clear" class="fp-link fp-ibtn" hidden aria-label="Include all" title="Include all">
+                <svg class="fp-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span class="fp-ibtn-label">Include all</span>
               </button>
             </summary>
             <div class="fp-table-wrap fp-metrics-wrap">
@@ -116,16 +120,14 @@
               </table>
             </div>
             <div id="fp-metrics-cards" class="fp-cards"></div>
+            <details id="fp-metrics-info" class="fp-more-info">
+              <summary class="fp-more-summary">About these figures</summary>
+              <p id="fp-metrics-note" class="fp-hint"></p>
+            </details>
             <div id="fp-metrics-err" class="fp-field-err" role="alert"></div>
             <div id="fp-excl-msg" class="fp-field-err" role="alert"></div>
           </details>
 
-          <details id="fp-metrics-info" class="fp-drawer fp-drawer--info">
-            <summary class="fp-drawer-summary">
-              <span class="fp-drawer-title">About these figures</span>
-            </summary>
-            <p id="fp-metrics-note" class="fp-hint"></p>
-          </details>
 
           <details id="fp-urgent-drawer" class="fp-drawer">
             <summary class="fp-drawer-summary">
@@ -156,10 +158,10 @@
 
         <!-- 3 · Calculate -->
         <div id="fp-actions" class="fp-actions" hidden>
-          <button type="button" id="fp-run" class="btn primary" disabled>
-            Calculate
+          <button type="button" id="fp-run" class="btn primary fp-ibtn" disabled aria-label="Calculate" title="Calculate">
+            <svg class="fp-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8.01" y2="11"/><line x1="12" y1="11" x2="12.01" y2="11"/><line x1="16" y1="11" x2="16.01" y2="11"/><line x1="8" y1="15" x2="8.01" y2="15"/><line x1="12" y1="15" x2="12.01" y2="15"/><line x1="16" y1="15" x2="16.01" y2="15"/><line x1="8" y1="19" x2="12" y2="19"/></svg><span class="fp-ibtn-label">Calculate</span>
           </button>
-          <button type="button" id="fp-reset" class="btn">Reset</button>
+          <button type="button" id="fp-reset" class="btn fp-ibtn" aria-label="Reset" title="Reset"><svg class="fp-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><polyline points="3 3 3 9 9 9"/></svg><span class="fp-ibtn-label">Reset</span></button>
           <div id="msg" class="fp-msg" role="alert"></div>
         </div>
 
@@ -174,8 +176,8 @@
             <h2 id="fp-h-plan" class="fp-h" tabindex="-1">Fill plan</h2>
             <span id="fp-status" class="fp-badge"></span>
             <div class="fp-panel-tools">
-              <button type="button" id="fp-copy-plan" class="btn">
-                Copy plan
+              <button type="button" id="fp-copy-plan" class="btn fp-ibtn" aria-label="Copy plan" title="Copy plan">
+                <svg class="fp-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><span class="fp-ibtn-label">Copy plan</span>
               </button>
             </div>
           </div>
@@ -213,6 +215,7 @@
                 <tbody id="fp-detail-body"></tbody>
               </table>
             </div>
+            <div id="fp-detail-cards" class="fp-cards"></div>
           </details>
         </section>
 
@@ -224,8 +227,8 @@
               <span class="fp-count">step-by-step arithmetic</span>
             </summary>
             <div class="fp-workings-toolbar">
-              <button type="button" id="fp-workings-copy" class="btn">
-                Copy workings
+              <button type="button" id="fp-workings-copy" class="btn fp-ibtn" aria-label="Copy workings" title="Copy workings">
+                <svg class="fp-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><span class="fp-ibtn-label">Copy workings</span>
               </button>
             </div>
             <div id="fp-workings-body" class="fp-workings-body"></div>
@@ -245,7 +248,7 @@
       </div>
     </div>
 
-    <script type="module" src="../shared/js/fill-planner.js?v=20261216-fp5"></script>
+    <script type="module" src="../shared/js/fill-planner.js?v=20261216-fp6"></script>
     <script>
       if ("serviceWorker" in navigator) {
         // Hosting-aware: Electron's loopback server serves the repo root (pages live

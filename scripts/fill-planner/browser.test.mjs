@@ -635,7 +635,7 @@ test("progressive disclosure: SKU Metrics open, urgent orders and workings close
   await page.click("#fp-detail > summary");
   assert.equal(await page.locator("#fp-detail-body tr").count(), 8);
   assert.deepEqual(await page.$$eval("#fp-detail-head th", (t) => t.map((x) => x.textContent)), ["Pack", "Region", "Stock", "Forecast / mo", "12-mo avg", "Demand used", "MOS now", "Urgent", "Auto", "MOS after", "Status"]);
-  assert.equal(await page.locator("details details").count(), 0); // no nested drawers
+  assert.equal(await page.locator("details details").count(), 1); // the only nested disclosure is "About these figures" inside SKU Metrics
   await shot(page, "plan-urgent-detail-desktop");
   await page.click("#fp-reset");
   assert.equal(await page.locator("#fp-prefs-line").isVisible(), false);
@@ -785,7 +785,9 @@ test("chips wrap on a narrow phone without horizontal overflow", async () => {
   await page.waitForSelector("#fp-result:not([hidden])");
   assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);
   const tops = await page.$$eval("#fp-recon .fp-chip", (cs) => cs.map((c) => Math.round(c.getBoundingClientRect().top)));
-  assert.ok(new Set(tops).size >= 2, "chips wrap onto more than one row");
+  assert.equal(new Set(tops).size, 1, "three bulk chips share one row on a phone (saves height)");
+  const rights = await page.$$eval("#fp-recon .fp-chip", (cs) => cs.map((c) => c.getBoundingClientRect().right));
+  assert.ok(Math.max(...rights) <= 360, "chips stay inside the screen");
   await context.close();
 });
 
@@ -840,7 +842,7 @@ test("phone: SKU Metrics are compact EI-style cards (title bar, three-line depot
   const first = page.locator("#fp-metrics-cards .fp-mcard").first();
   const box = await first.boundingBox();
   assert.ok(box.height < 125, "each pack size takes a short card, not a long list (" + box.height + "px)");
-  assert.match((await first.locator(".fp-card-head").innerText()).replace(/\s+/g, " "), /^100 mL MRP 100 \/ 110 Include$/);
+  assert.match((await first.locator(".fp-card-head").innerText()).replace(/\s+/g, " "), /^100 mL MRP ₹100 \/ ₹110 Include$/);
   assert.deepEqual(await first.locator(".fp-mg-h").allInnerTexts(), ["", "IK", "KKD", "OK", "Stock", "Forecast", "MOS"]);
   assert.deepEqual(await first.locator(".fp-mg-v").allInnerTexts(), ["1021", "40", "175", "190", "34", "54", "5.37", "1.18", "3.24"]);
   // the card checkbox drives the same exclusion
@@ -877,4 +879,102 @@ test("focus rings on Product and Available bulk are not clipped at the left or r
     }
     await context.close();
   }
+});
+
+test("SKU Metrics: headers sit over their numbers; About these figures is inside the SKU Metrics card", async () => {
+  const { page, context } = await open({}, { width: 1280, height: 900 });
+  await pick(page, 247);
+  const al = await page.evaluate(() => {
+    const th = [...document.querySelectorAll("#fp-metrics-head tr:nth-child(2) th")].map((x) => getComputedStyle(x).textAlign);
+    const td = [...document.querySelectorAll("#fp-metrics-body tr:first-child td.num")].map((x) => getComputedStyle(x).textAlign);
+    return { th, td };
+  });
+  assert.ok(al.th.every((a) => a === "right"), "depot headers right-aligned: " + al.th);
+  assert.ok(al.td.every((a) => a === "right"));
+  assert.equal(await page.locator("#fp-metrics-drawer #fp-metrics-info").count(), 1);
+  const tbl = await page.locator("#fp-metrics-table").boundingBox();
+  const info = await page.locator("#fp-metrics-info").boundingBox();
+  assert.ok(info.y >= tbl.y + tbl.height, "About these figures sits under the table");
+  await context.close();
+});
+
+test("text size control: three steps, remembered, smaller by default on a phone", async () => {
+  const { page, context } = await open({}, { width: 390, height: 800 });
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.fpSize), "s");
+  assert.equal(await page.locator("#fp-text-down").isDisabled(), true);
+  await page.click("#fp-text-up");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.fpSize), "m");
+  const px = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+  assert.equal(px, 16);
+  await page.click("#fp-text-up");
+  assert.equal(await page.locator("#fp-text-up").isDisabled(), true);
+  assert.equal(await page.evaluate(() => localStorage.getItem("sasv.fillPlanner.textSize")), "l");
+  await page.reload();
+  await page.waitForSelector("#fp-main:not([hidden])");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.fpSize), "l");
+  await context.close();
+  const wide = await open({}, { width: 1440, height: 900 });
+  assert.equal(await wide.page.evaluate(() => document.documentElement.dataset.fpSize), "m");
+  await wide.context.close();
+});
+
+test("buttons carry an icon; on a phone they are icon-only with an accessible name", async () => {
+  const names = ["#fp-run", "#fp-reset", "#fp-copy-plan", "#fp-workings-copy", "#fp-text-down", "#fp-text-up"];
+  const wide = await open({}, { width: 1280, height: 900 });
+  for (const sel of names) assert.equal(await wide.page.locator(`${sel} svg`).count(), 1, sel + " has an icon");
+  await pick(wide.page, 247);
+  assert.equal(await wide.page.locator("#fp-run .fp-ibtn-label").isVisible(), true);
+  await wide.context.close();
+  const { page, context } = await open({}, { width: 390, height: 800 });
+  await pick(page, 247);
+  for (const sel of ["#fp-run", "#fp-reset"]) {
+    assert.equal(await page.locator(`${sel} .fp-ibtn-label`).evaluate((e) => e.getBoundingClientRect().width <= 1), true, sel + " label hidden");
+    assert.ok(await page.getAttribute(sel, "aria-label"));
+    assert.ok((await page.locator(sel).boundingBox()).height >= 36);
+  }
+  await context.close();
+});
+
+test("phone: Urgent Orders are cards with IK and OK inputs, tinted like the other cards", async () => {
+  const { page, context } = await open({}, { width: 390, height: 800 });
+  await pick(page, 247);
+  await openPrefs(page);
+  assert.equal(await page.locator("#fp-urgent-table thead").isVisible(), false);
+  const row = page.locator("#fp-urgent-body tr").first();
+  assert.deepEqual(await row.locator("td").evaluateAll((tds) => tds.map((t) => t.dataset.label)), ["IK (Nos)", "OK (Nos)"]);
+  const bg = await row.evaluate((e) => getComputedStyle(e).backgroundColor);
+  assert.notEqual(bg, "rgba(0, 0, 0, 0)");
+  await urgent(page, "299", "OK", "2");
+  assert.equal(await page.locator("#fp-prefs-line").innerText(), "Urgent: 5000 mL → OK × 2");
+  await context.close();
+});
+
+test("phone: cards have a light fill and the first card clears the title bar; rows have separators; detail drawer is cards", async () => {
+  const { page, context } = await open({}, { width: 390, height: 800 });
+  await setCalc(page, ok(PLAN_240()));
+  await pick(page, 247);
+  const gap = await page.evaluate(() => { const s = document.querySelector("#fp-metrics-drawer > summary").getBoundingClientRect(); const c = document.querySelector("#fp-metrics-cards .fp-mcard").getBoundingClientRect(); return c.top - s.bottom; });
+  assert.ok(gap >= 5, "first card clears the title bar: " + gap);
+  const bg = await page.$eval("#fp-metrics-cards .fp-mcard", (e) => getComputedStyle(e).backgroundColor);
+  assert.notEqual(bg, "rgb(255, 255, 255)");
+  assert.equal(await page.$eval("#fp-metrics-cards .fp-mg-v", (e) => getComputedStyle(e).borderTopWidth), "1px");
+  await page.fill("#fp-bulk", "240");
+  await page.click("#fp-run");
+  await page.waitForSelector("#fp-result:not([hidden])");
+  const pbg = await page.$eval("#fp-plan-cards .fp-pcard", (e) => getComputedStyle(e).backgroundColor);
+  assert.notEqual(pbg, "rgb(255, 255, 255)");
+  await page.click("#fp-detail > summary");
+  assert.equal(await page.locator("#fp-detail .fp-table-wrap").isVisible(), false);
+  assert.equal(await page.locator("#fp-detail-cards .fp-dcard").count(), 8);
+  assert.deepEqual(await page.locator("#fp-detail-cards .fp-dcard").first().locator(".fp-ps-k").allInnerTexts(), ["Stock", "Forecast / mo", "12-mo avg", "Demand used", "MOS now", "Urgent", "Auto", "MOS after"]);
+  await context.close();
+});
+
+test("phone: fewer lines before the plan (compact header, no spare gaps)", async () => {
+  const { page, context } = await open({}, { width: 390, height: 800 });
+  await pick(page, 247);
+  const m = await page.evaluate(() => ({ bulkBottom: document.getElementById("fp-bulk").getBoundingClientRect().bottom, metricsTop: document.getElementById("fp-metrics-drawer").getBoundingClientRect().top, sub: getComputedStyle(document.querySelector(".page-sub")).display }));
+  assert.ok(m.metricsTop - m.bulkBottom < 22, "no oversized gap between the bulk field and SKU Metrics: " + (m.metricsTop - m.bulkBottom));
+  assert.equal(m.sub, "none");
+  await context.close();
 });

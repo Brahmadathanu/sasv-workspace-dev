@@ -182,3 +182,21 @@ SKU Metrics (stock, forecast, MOS, MRP per pack and depot), the Include choices,
 | 4 | Remove the bar in the Bulk column | Removed; the column shows plain numbers |
 
 Wide screens keep the tables; the card lists are a second presentation of the same data and the Include checkboxes in either drive the same exclusions. Tests: 68 pass (core 19, browser 48, Electron 1), including width at 1920, phone cards, card checkbox and no bar.
+
+---
+
+# R6 — alignment, cards, icons, text size, compact phone layout (16 December 2026)
+
+| # | Request | Done |
+|---|---|---|
+| 1 | SKU Metrics header/data alignment | Only the corner SKU header is left aligned; the IK / KKD / OK and MRP headers are right aligned over their right-aligned numbers (the IK header under MRP had been left aligned by mistake) |
+| 2 | About these figures inside SKU Metrics | Now a light disclosure under the table inside the SKU Metrics card (closed by default); the separate drawer is gone |
+| 3 | SKU Metrics cards on a phone | Row separators, ₹ before the MRP figures in the title bar, a gap between the title bar and the first card, light tinted fill |
+| 4, 10 | Urgent Orders cards | On a phone each pack size is a tinted card with a title bar and IK / OK inputs side by side (same inputs, no duplicate controls) |
+| 5 | Oversized fonts | A text-size control (A− / A+) in the header: Small 87.5 %, Medium 100 %, Large 112.5 % of the root size; remembered on the device; Small by default on a phone, Medium on wide screens |
+| 6 | Button icons | Calculate, Reset, Copy plan, Copy workings, Include all, text size, Try again and Back to Home carry an inline SVG; on a phone the labels become icon-only (accessible name and tooltip kept) |
+| 7 | Fill plan cards fill | Same light tint as the other cards |
+| 8 | Stock and cover after filling as cards on a phone | One card per pack size and region: title bar with region and status, then Stock, Forecast / mo, 12-mo avg, Demand used, MOS now, Urgent, Auto, MOS after |
+| 9 | Less vertical scrolling on a phone | Subtitle hidden, tighter header and drawer bars, tighter card padding, bulk chips on one row, a stray 18 px gap under the bulk field removed, smaller default text |
+
+Tests: 75 pass (core 19, browser 55, Electron 1). The tinted fills use the shared action-primary-soft token mixed with the surface colour; no new colours.

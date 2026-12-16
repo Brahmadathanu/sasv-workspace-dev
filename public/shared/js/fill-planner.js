@@ -36,7 +36,7 @@ import {
   RESIDUAL_LABEL,
   forecastMonth,
   coverOf,
-} from "./fill-planner-core.js?v=20261216-fp5";
+} from "./fill-planner-core.js?v=20261216-fp6";
 
 const $ = (id) => document.getElementById(id);
 const CALC_TIMEOUT_MS = 60000;
@@ -80,6 +80,7 @@ const elMetricsHead = $("fp-metrics-head");
 const elMetricsBody = $("fp-metrics-body");
 const elMetricsCards = $("fp-metrics-cards");
 const elPlanCards = $("fp-plan-cards");
+const elDetailCards = $("fp-detail-cards");
 const elMetricsNote = $("fp-metrics-note");
 const elUrgentBody = $("fp-urgent-body");
 const elUrgentDrawer = $("fp-urgent-drawer");
@@ -112,6 +113,38 @@ const elWorkings = $("fp-workings");
 const elWorkBody = $("fp-workings-body");
 const elWorkCopy = $("fp-workings-copy");
 const elAsOf = $("fp-asof");
+
+/* text size: three steps, remembered on this device; smaller by default on a phone */
+const TEXT_SIZES = ["s", "m", "l"];
+const TEXT_KEY = "sasv.fillPlanner.textSize";
+let textSize = (() => {
+  try {
+    const v = localStorage.getItem(TEXT_KEY);
+    if (TEXT_SIZES.includes(v)) return v;
+  } catch {
+    /* storage blocked: fall back to the default */
+  }
+  return window.innerWidth <= 640 ? "s" : "m";
+})();
+function applyTextSize() {
+  document.documentElement.dataset.fpSize = textSize;
+  $("fp-text-down").disabled = textSize === TEXT_SIZES[0];
+  $("fp-text-up").disabled = textSize === TEXT_SIZES[TEXT_SIZES.length - 1];
+}
+function stepTextSize(d) {
+  const next = TEXT_SIZES[TEXT_SIZES.indexOf(textSize) + d];
+  if (!next) return;
+  textSize = next;
+  try {
+    localStorage.setItem(TEXT_KEY, textSize);
+  } catch {
+    /* not remembered, still applied */
+  }
+  applyTextSize();
+}
+$("fp-text-down").addEventListener("click", () => stepTextSize(-1));
+$("fp-text-up").addEventListener("click", () => stepTextSize(1));
+applyTextSize();
 
 mountModuleHome($("homeBtn"));
 $("homeBtn")?.addEventListener("click", () => Platform.goHome());
@@ -242,6 +275,7 @@ function clearResult() {
   elBody.replaceChildren();
   elFoot.replaceChildren();
   elPlanCards.replaceChildren();
+  elDetailCards.replaceChildren();
   elDetailHead.replaceChildren();
   elDetailBody.replaceChildren();
   elDetail.open = false;
@@ -437,6 +471,7 @@ async function loadMetrics(ids, mine, pid) {
 }
 
 const numText = (n) => (Number.isInteger(n) ? String(n) : (Math.round(n * 100) / 100).toString());
+const rupee = (t) => (t === "—" ? t : `₹${t}`);
 const mrpText = (sku, region) => {
   const v = state.mrp?.[sku]?.[region];
   return v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : String(Number(v));
@@ -502,7 +537,7 @@ function renderMatrix() {
           "header",
           { class: "fp-card-head" },
           h("span", { class: "fp-card-title" }, s.label, off ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null),
-          h("span", { class: "fp-card-sub", text: `MRP ${mrpIK} / ${mrpOK}` }),
+          h("span", { class: "fp-card-sub", text: `MRP ${rupee(mrpIK)} / ${rupee(mrpOK)}` }),
           h("label", { class: "fp-incl-label" }, mkBox("fp-incl-card"), h("span", { class: "fp-incl-text", text: "Include" })),
         ),
         h(
@@ -626,7 +661,7 @@ function renderUrgent() {
           elRun.click();
         }
       });
-      return h("td", { class: "num" }, el);
+      return h("td", { class: "num", "data-label": `${region} (Nos)` }, el);
     };
     return h("tr", { class: off ? "is-excluded" : "" }, h("th", { scope: "row", class: "fp-c-pack" }, s.label, off ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null), inp("IK"), inp("OK"));
   });
@@ -885,9 +920,24 @@ function renderResult(plan, request) {
   elDetailHead.replaceChildren(h("tr", {}, dcols.map((n, i) => h("th", { scope: "col", class: i >= 2 && i <= 9 ? "num" : "", text: n }))));
   const qty = (n) => (Number.isInteger(n) ? String(n) : (Math.round(n * 100) / 100).toFixed(2)); // display only
   const drows = [];
+  const dcards = [];
   for (const s of plan.skus) {
     for (const r of s.rows) {
       const review = r.post_mos !== null && r.post_mos > REVIEW_MOS;
+      const cs = (k, v, cls) => h("span", { class: "fp-cs" }, h("span", { class: "fp-ps-k", text: k }), h("span", { class: "fp-ps-v" + (cls ? " " + cls : ""), text: v }));
+      dcards.push(
+        h(
+          "article",
+          { class: ["fp-card", "fp-dcard", r.excluded ? "is-excluded" : "", review ? "is-review" : ""].join(" ").trim() },
+          h("header", { class: "fp-card-head" }, h("span", { class: "fp-card-title" }, r.label, " ", h("span", { class: "fp-region", "data-region": r.region_code, text: r.region_code })), h("span", { class: "fp-status-pill" + (r.excluded ? " is-excl" : r.urgent > 0 || r.auto > 0 ? " is-filled" : ""), text: rowStatus(r) })),
+          h(
+            "div",
+            { class: "fp-cgrid" },
+            cs("Stock", String(r.stock)), cs("Forecast / mo", r.forecast_missing ? "—" : qty(r.effective)), cs("12-mo avg", qty(r.avg12)), cs("Demand used", qty(r.demand)),
+            cs("MOS now", fmtMos(r.pre_mos)), cs("Urgent", String(r.urgent)), cs("Auto", String(r.auto)), cs("MOS after", fmtMos(r.post_mos) + (review ? " ⚠" : ""), review ? "fp-review" : ""),
+          ),
+        ),
+      );
       drows.push(
         h(
           "tr",
@@ -908,6 +958,7 @@ function renderResult(plan, request) {
     }
   }
   elDetailBody.replaceChildren(...drows);
+  elDetailCards.replaceChildren(...dcards);
   $("fp-detail-sub").textContent = plan.targetMos === null ? "by pack size and region" : `by pack size and region · target cover ${fmtMos(plan.targetMos)} months`;
 
   /* workings: one block per section; "name = expression = value" lines are split for reading, the copied text is identical */
