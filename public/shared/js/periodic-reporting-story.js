@@ -1,11 +1,11 @@
 // Periodic Management Reporting — the report as a short story of the functional areas.
 // One summary per Executive Intelligence area (Sales Performance, Production Performance, Finished Goods, Materials Inventory, Finance, Alerts),
 // each led by its headline figure and ONE distinctive visual (comparison dots, tile mosaic, flow, rings, donuts, heat tiles). Server figures only.
-import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261217-pr5";
-import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261217-pr5";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr5";
+import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261217-pr6";
+import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261217-pr6";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr6";
 import { humanise } from "./ei-production-model.js?ei-r8=24";
-import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261217-pr5";
+import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261217-pr6";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -201,7 +201,7 @@ function posture(doc, ctx) {
   }
   const mt = M.dataOf(doc, "materials") ? M.inventoryVm(doc, "materials") : null, sh = M.shortageInsight(doc);
   if (mt || sh) {
-    tiles.push(`<li class="pr-pos pr-pos-mat"><h4>Materials Inventory</h4><b>${mt ? esc(inrWords(mt.scope?.known_value)) : na()}</b><small>known stock value</small>${sh ? `<p class="pr-callout ${sh.lines ? "pr-callout-rust" : "pr-callout-ok"}"><b>${esc(fmtInt(sh.lines))}</b> physical shortage lines</p>` : ""}</li>`);
+    tiles.push(`<li class="pr-pos pr-pos-mat"><h4>Materials Inventory</h4><b>${mt ? esc(inrWords(mt.scope?.known_value)) : na()}</b><small>known stock value</small>${sh ? `<p class="pr-callout ${sh.lines ? "pr-callout-rust" : sh.complete ? "pr-callout-ok" : ""}"><b>${esc(sh.lines === 0 && !sh.complete ? "—" : fmtInt(sh.lines))}</b> ${sh.complete ? "physical shortage lines" : sh.lines ? "physical shortage lines observed (evidence incomplete)" : "shortage lines not established (evidence incomplete)"}</p>` : ""}</li>`);
   }
   const fin = M.dataOf(doc, "finance") ? M.financeVm(doc) : null;
   if (fin?.groups.length) tiles.push(`<li class="pr-pos pr-pos-fin"><h4>Finance</h4>${fin.groups.slice(0, 2).map((g) => `<div class="pr-pos-row"><span>${esc(g.label)}</span><b>${esc(inrWords(g.total))}</b></div>`).join("")}<small>outstanding as at ${esc(fmtDate(fin.asOf))}</small></li>`);

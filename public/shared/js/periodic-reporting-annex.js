@@ -1,8 +1,8 @@
 // Periodic Management Reporting — annexures: the complete detail behind the executive pages.
 // Each annexure is { id, title, note, cols:[{h, n?}], rows:[[text...]], count }. Rendering is chunked on screen and complete in print/PDF.
-import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261217-pr5";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr5";
-import { esc } from "./periodic-reporting-charts.js?v=20261217-pr5";
+import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261217-pr6";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr6";
+import { esc } from "./periodic-reporting-charts.js?v=20261217-pr6";
 import { yieldText, exceptionReason, evidenceLabel, measureLabel, pipelineStateLabel } from "./ei-production-model.js?ei-r8=24";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
@@ -67,9 +67,9 @@ export function buildAnnexures(doc) {
     pv.rows.map((r, i) => [pipelineStateLabel(r.state), r.product, r.batch || "—", r.size === null ? "—" : `${fmtQty(r.size)} ${r.sizeUom}`, r.bulkQty === null ? "—" : `${fmtQty(r.bulkQty)} ${r.uom}`, r.bottledUnits === null ? "—" : fmtInt(r.bottledUnits), r.wipStarted ? fmtDate(r.wipStarted) : "—", r.wipDue ? fmtDate(r.wipDue) : "—", pv.raw[i]?.past_due_days === null || pv.raw[i]?.past_due_days === undefined ? "—" : fmtInt(pv.raw[i].past_due_days), r.lastTransfer ? fmtDate(r.lastTransfer) : "—"])));
 
   const cv = M.constraintsVm(doc);
-  if (cv.rows?.length) push(A("annex-constraints", "Manufacturing constraints — material lines", "Line evidence. Quantities are in each material's own unit and are never summed across materials or lines.",
+  if (cv.rows?.length) { const sortedCv = [...cv.rows].sort((a, b) => M.ASSESSMENTS.findIndex((x) => x[0] === a.assessment) - M.ASSESSMENTS.findIndex((x) => x[0] === b.assessment)); const acv = A("annex-constraints", "Manufacturing constraints — material lines", "Line evidence. Quantities are in each material's own unit and are never summed across materials or lines.",
     [{ h: "Assessment" }, { h: "Kind" }, { h: "Product" }, { h: "Batch" }, { h: "Material" }, { h: "Unit" }, { h: "Required", n: 1 }, { h: "Ready", n: 1 }, { h: "Receiving", n: 1 }, { h: "Available", n: 1 }, { h: "Shortage", n: 1 }],
-    [...cv.rows].sort((a, b) => M.ASSESSMENTS.findIndex((x) => x[0] === a.assessment) - M.ASSESSMENTS.findIndex((x) => x[0] === b.assessment)).map((r) => [(M.ASSESSMENTS.find((x) => x[0] === r.assessment) || [, String(r.assessment)])[1], r.kind, r.product_name, r.batch_number, r.material, r.uom, fmtQty(r.required), fmtQty(r.ready), r.receiving === null || r.receiving === undefined ? "—" : fmtQty(r.receiving), fmtQty(r.available), fmtQty(r.shortage)])));
+    sortedCv.map((r) => [(M.ASSESSMENTS.find((x) => x[0] === r.assessment) || [, String(r.assessment)])[1], r.kind, r.product_name, r.batch_number, r.material, r.uom, fmtQty(r.required), fmtQty(r.ready), r.receiving === null || r.receiving === undefined ? "—" : fmtQty(r.receiving), fmtQty(r.available), fmtQty(r.shortage)])); acv.rowKeys = M.shortageLineKeys(doc, sortedCv); push(acv); }
 
   const pr = M.procurementVm(doc);
   if (pr.rows.length) push(A("annex-procurement", "Purchases — observed vouchers by item", "Observed purchase vouchers dated within the period.", [{ h: "Kind" }, { h: "Item" }, { h: "Last voucher" }, { h: "Observed (₹)", n: 1 }], pr.rows.map((r) => [r.kind, r.name, fmtDate(r.last), r.amount === null ? "—" : amt(r.amount)])));

@@ -869,17 +869,28 @@
 .ps-db > .ps-tw .ps-tb { table-layout: auto; } .ps-tb td.n, .ps-tb th.n { white-space: nowrap; }
 @media (max-width: 700px) { .ps-sm { white-space: normal; } .pb-card > .pb-mk { position: static; margin: 1px 0 2px; max-width: 100%; } }
 
-/* Compact half-width cards: label left, value right; only long values stack. */
-.pb-pair .pb-rows > div { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 8px; }
-.pb-pair .pb-rows dd { text-align: right; white-space: nowrap; }
-.pb-pair .pb-rows > div.pb-long, .pb-pair .pb-rows > div:has(dd small) { flex-direction: column; align-items: flex-start; gap: 0; }
-.pb-pair .pb-rows > div.pb-long dd, .pb-pair .pb-rows > div:has(dd small) dd { text-align: left; white-space: normal; }
-.pb-pair .pb-lead { grid-template-columns: 1fr; }
-/* The infographic keeps the figure and drops explanatory sub-lines (they stay on screen and in the PDF). */
-.pb-card:not(.pd-brief .pb-card) .pb-rows dd small, .pb-card:not(.pd-brief .pb-card) .pb-hint { display: none; }
-.pb-pair .pb-rows > div:has(dd small) { flex-direction: row; align-items: baseline; }
-.pb-pair .pb-rows > div:has(dd small) dd { text-align: right; }
-.pb-pair .pb-rows > div.pb-long:has(dd small) { flex-direction: column; align-items: flex-start; } 
-.pb-pair .pb-rows > div:not(.pb-long) dd { flex: none; overflow-wrap: normal; }
-.pb-pair .pb-rows > div:not(.pb-long) dt { flex: 1 1 auto; }
-.pb-pair .pb-rows > div:not(.pb-long) dt { padding-right: 8px; }
+/* Infographic (pb-): a concise selection; the marker sits on the title row, figures sit in compact horizontal cells, a priority item is one block. */
+.pb-ch { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pb-card > .pb-ch > .pb-mk { position: static; margin: 0; max-width: 100%; }
+.pb-card { gap: 4px; padding: 9px 12px 8px; }
+.pb-cells { list-style: none; margin: 2px 0 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; border-top: 1px solid color-mix(in srgb, var(--green) 12%, #fff); }
+.pb-cells li { display: grid; gap: 0; padding: 4px 8px 3px 0; min-width: 0; align-content: start; }
+.pb-cells li + li { padding-left: 8px; border-left: 1px solid color-mix(in srgb, var(--green) 12%, #fff); }
+.pb-cells span { font-size: 11px; line-height: 1.25; color: var(--muted); overflow-wrap: break-word; }
+.pb-cells b { font-size: 15px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; }
+.pb-cells .pb-cell-warn b { color: var(--amber, #b45309); }
+.pb-cap { margin: 3px 0 0; font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.pb-prio { display: grid; gap: 1px; padding: 6px 9px; margin: 2px 0 1px; border-radius: 8px; background: color-mix(in srgb, var(--rust, #b3412a) 7%, #fff); border: 1px solid color-mix(in srgb, var(--rust, #b3412a) 16%, #fff); min-width: 0; }
+.pb-prio span { font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.pb-prio b { font-size: 14px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; }
+.pb-prio em { font-style: normal; font-size: 12px; color: var(--rust, #b3412a); font-weight: 600; }
+.pb-pair .pb-lead { margin-top: 2px; }
+.pr-brief .pb-cells span { font-size: 13px; } .pr-brief .pb-cells b { font-size: 17px; } .pr-brief .pb-cells li { padding-top: 5px; }
+.pr-brief .pb-cap { font-size: 12.5px; } .pr-brief .pb-prio span { font-size: 12.5px; } .pr-brief .pb-prio b { font-size: 16.5px; } .pr-brief .pb-prio em { font-size: 14px; }
+.pr-brief .pb-card > .pb-ch > .pb-mk { font-size: 12px; }
+.pb-pair .pb-cells { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+.pb-pair .pb-cells li { padding: 4px 6px 3px 0; } .pb-pair .pb-cells li + li { padding-left: 0; border-left: 0; } .pb-pair .pb-cells li:nth-child(even) { padding-left: 8px; border-left: 1px solid color-mix(in srgb, var(--green) 12%, #fff); }
+.pb-pair .pb-rows > div { flex-direction: row; align-items: baseline; justify-content: space-between; } .pb-pair .pb-rows dd { text-align: right; }
+.pr-brief .pb-sales > .pb-lead, .pr-brief .pb-production > .pb-lead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.pr-brief .pb-sales > .pb-lead b, .pr-brief .pb-production > .pb-lead b { font-size: 28px; }
+.pr-brief .pb-head h1 { font-size: 25px; }

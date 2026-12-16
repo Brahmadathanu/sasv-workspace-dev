@@ -14,7 +14,7 @@ The Monthly Consolidated WIP Statement contract, formal presentation and Finance
 - **Finance and dates.** Finance ends with a standalone sentence such as "As at 16 December 2026." from the real `as_of`. FG and materials carry their own source dates (materials per source, differing dates stated). No common stock cutoff is invented.
 - **Sales quantities.** `rankRows()` keeps billed and actual package counts for the current, preceding and year-ago periods, average selling price per package and purchasing customers (current). Territory, product and SKU tables, overlays, on-screen annexures and PDF annexures show them. Signs are preserved, null is distinct from zero, customers are never summed. The PDF annexure splits into two coordinated tables that repeat the identifier column; no row is truncated.
 - **Reconciliation.** Package counts are proven against the authoritative totals (`periods[].selection/scope`) for every ranking, period and measure, beside the money proof that stays exact to the paisa. A row with no observation yields "Not compared", not a false agreement.
-- **Cache token** advanced `20261217-pr4` → `20261217-pr5` across every import and asset.
+- **Cache token** advanced `20261217-pr4` → `20261217-pr5` → `20261217-pr6` (correction pass) across every import and asset.
 
 ## Server dependency (not implemented here)
 The deployed document has no named-SKU evidence for FG urgency: `fg.zero_demand_stock` and `fg.low_demand_cover` return counts only. Smallest canonical enhancement: add `affected_entities` (top N, deterministic order, `sku_name`, godown, `stock_packs`, `monthly_packs`, `months_of_cover`, optional numeric `rank`) to those two rules, as the sales and debtor rules already do. The client consumes it when present and shows the explicit note "no named SKU in this document" meanwhile.
@@ -28,3 +28,21 @@ The deployed document has no named-SKU evidence for FG urgency: `fg.zero_demand_
 - Named FG critical SKU awaits the server enhancement above.
 - The infographic is taller than before; explanatory sub-lines are kept on screen and in the PDF only.
 - Results come from a simulated mock, not production.
+
+## Correction pass after independent review of `2e0b7cc` (PR #628)
+1. **Infographic compactness.** The infographic is now a concise selection drawn from the same canonical model (`infographicCards()`); screen and PDF keep every supporting figure. Related figures sit in compact horizontal cells, the marker shares the title row and carries a number-free phrase (the figure appears once), internal group headings and explanatory sub-lines are gone, and the priority item is one block. Typography is unchanged except the report title (27 → 25 px) so the monthly title fits one line. No name is truncated.
+2. **Production.** "Past due: 98 of 116", "Past due with RM shortage", "Past due with PM shortage", then "Bulk received during the day/week/month" under a caption; the phrase "a subset of those in process" is removed everywhere. The RM/PM overlap explanation stays on screen, in the detail view and in the PDF.
+3. **Canonical batch identity.** `batchKey()` used the name key even when a product id existed. Replaced by `batchResolver()`: product id + batch number first; normalised name + batch only as a fallback when it names exactly one pipeline batch; two different ids are never joined by name; a renamed product with one id counts once. `dueShortage()`, `shortageInsight()`, the annexure (`rowKeys`) and the PDF proofs all use it.
+4. **Incomplete evidence.** Partial FG coverage, unavailable cover, incomplete constraint rows or paging (`has_more`, rows below the total, rows without a batch or material) can no longer produce "No stock-outs or low cover" or "No physical shortage lines"; a zero with incomplete evidence reads "not established"; observed shortages are labelled partial; "Priority SKU" requires server ranks and a fully assessed coverage population, otherwise "Listed SKU".
+5. **FG and materials priority blocks.** Priority SKU (name, status or cover, godown) and Priority material (name, batches affected, overdue) in a dedicated block. The CSS rule that hid sub-lines was removed. No named SKU appears until the server supplies it (the dependency above is unchanged; no database change here).
+6. **Tests.** `refinement.test.mjs` gains identity (identical names with different ids, renamed same id, missing ids, RM/PM overlap), annexure/PDF identity, incomplete-evidence, priority SKU/material and compact-infographic tests.
+
+### Infographic height (1080 px wide)
+| Report | Original baseline | PR #628 at `2e0b7cc` | This pass |
+|---|---|---|---|
+| Daily | 2212 | 3094 | 2498 |
+| Weekly | 2272 | 3152 | 2498 |
+| Monthly | 2336 | 3218 | 2498 |
+
+### Rendered evidence (synthetic fixtures only)
+`docs/executive-intelligence-r2/periodic-reporting-refinement-evidence/`: three infographics, desktop and mobile screens, production / finished-goods / materials details, priority cards (named SKU ranked and unranked, very long names, incomplete evidence), PDF summary pages and two annexure pages.

@@ -2,9 +2,9 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261217-pr5";
-import { esc } from "./periodic-reporting-charts.js?v=20261217-pr5";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr5";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261217-pr6";
+import { esc } from "./periodic-reporting-charts.js?v=20261217-pr6";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr6";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -74,11 +74,11 @@ function productionCard(doc, mk) {
   // 1. The current production position: batches as the pipeline reads now. Past due is a SUBSET of the batches in process.
   if (pw.known) {
     lead = { label: "Batches currently in process", value: fmtInt(pw.inProcess) };
-    const r = [row("Past due (a subset of those in process)", fmtInt(pw.pastDue), pw.pastDue ? "warn" : "")];
+    const r = [row("Past due", `${fmtInt(pw.pastDue)} of ${fmtInt(pw.inProcess)}`, pw.pastDue ? "warn" : "")];
     let hint = "";
     if (pw.pastDue > 0) {
       if (pw.shortage) {
-        r.push(row("Past due, short of raw material", fmtInt(pw.shortage.rm), pw.shortage.rm ? "warn" : ""), row("Past due, short of packing material", fmtInt(pw.shortage.pm), pw.shortage.pm ? "warn" : ""));
+        r.push(row("Past due with RM shortage", fmtInt(pw.shortage.rm), pw.shortage.rm ? "warn" : ""), row("Past due with PM shortage", fmtInt(pw.shortage.pm), pw.shortage.pm ? "warn" : ""));
         if (pw.shortage.either < pw.shortage.rm + pw.shortage.pm) hint = `${fmtInt(pw.shortage.rm + pw.shortage.pm - pw.shortage.either)} past-due ${pw.shortage.rm + pw.shortage.pm - pw.shortage.either === 1 ? "batch is" : "batches are"} short of both, so the two groups overlap.`;
       } else r.push(row("Past due, with a material shortage", "not assessed"));
     }
@@ -86,7 +86,7 @@ function productionCard(doc, mk) {
   } else groups.push({ title: "Current production position", rows: [row("Batches in process", "not available")] });
   // 2. The activity recorded during the selected day, week or month.
   if (pw.activity) {
-    const a = pw.activity, r = [row("Bulk received", a.receipts.length ? a.receipts.map((x) => `${fmtQty(x.qty)} ${uom(x.uom)}`).join(" · ") : "none recorded")];
+    const a = pw.activity, r = [row(`Bulk received during ${noun(k)}`, a.receipts.length ? a.receipts.map((x) => `${fmtQty(x.qty)} ${uom(x.uom)}`).join(" · ") : "none recorded")];
     if (a.filled != null) r.push(row("Packages filled", fmtInt(a.filled)));
     if (a.transferred != null) r.push(row("Packages transferred to finished goods", fmtInt(a.transferred)));
     groups.push({ title: `Activity during ${noun(k)}`, rows: r });
@@ -124,7 +124,7 @@ function materialsCard(doc, mk) {
   if (!m && !sh) return { id: "materials", title: "Materials Inventory", note: "Materials stock is not available for this report." };
   const act = [];
   if (sh) {
-    act.push(row("Physical shortage lines", fmtInt(sh.lines), sh.lines ? "warn" : "", "material-by-batch lines"));
+    act.push(row("Physical shortage lines", sh.lines === 0 && !sh.complete ? "not established" : fmtInt(sh.lines), sh.lines ? "warn" : "", sh.lines === 0 && !sh.complete ? "the shortage evidence is incomplete" : "material-by-batch lines"));
     if (sh.lines) {
       act.push(row("Distinct materials short", fmtInt(sh.materials)));
       if (sh.top) act.push(row("Most production-constraining material", sh.top.name, "warn", `${sh.top.kind === "PM" ? "packing" : "raw"} material · holds up ${fmtInt(sh.top.batches)} batch${sh.top.batches === 1 ? "" : "es"}${sh.dueKnown ? `, ${fmtInt(sh.top.dueBatches)} past due` : ""}`));
@@ -158,15 +158,101 @@ export function briefingCards(doc) {
 }
 
 // A restrained marker: a small drawn shape (no font glyph, so it survives the image export) and a short plain phrase.
-const markerHtml = (m, cls) => (m ? `<span class="${cls} mk-${m.tone}" title="${esc(m.text)}"><i class="mk-i" aria-hidden="true"></i><span>${esc(m.text)}</span></span>` : "");
+const markerHtml = (m, cls, short = false) => (m ? `<span class="${cls} mk-${m.tone}" title="${esc(m.text)}"><i class="mk-i" aria-hidden="true"></i><span>${esc(short && m.short ? m.short : m.text)}</span></span>` : "");
 const rowHtml = (r, cls) => `<div class="${[r.tone ? `${cls}-${r.tone}` : "", String(r.value ?? "").length > 22 ? `${cls}-long` : ""].filter(Boolean).join(" ")}"><dt>${esc(r.label)}</dt><dd>${esc(r.value)}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</dd></div>`;
 const groupsHtml = (c, p, drop = () => false) => (c.groups || []).filter((g) => g.rows.some((r) => !drop(r))).map((g) => `<section class="${p}-grp${g.urgent ? ` ${p}-grp-act` : ""}"><h3>${esc(g.title)}</h3><dl class="${p}-rows">${g.rows.filter((r) => !drop(r)).map((r) => rowHtml(r, p)).join("")}</dl>${g.hint ? `<p class="${p}-hint">${esc(g.hint)}</p>` : ""}</section>`).join("");
 const datesHtml = (c, cls) => (c.dates?.length ? `<p class="${cls}">${c.dates.map(esc).join(" ")}</p>` : "");
 
+// ---- The infographic: a concise executive selection drawn from the same canonical model (the screen and the PDF keep every supporting figure) --------------
+// Blocks: cells (a compact horizontal row of figures), rows (label and value), prio (a priority item with its operational significance), cap (a small caption).
+const cell = (l, v, tone = "") => ({ l, v, tone });
+function igPriorityFg(cr) {
+  const c = cr.critical;
+  if (!c) return null;
+  const where = c.location ? String(c.location).replace(/_/g, " ") : null;
+  const status = c.stock === 0 || (c.rule === "zero_demand_stock" && (c.stock === null || c.stock === 0)) ? "Out of stock" : c.cover != null ? `${fmtQty(c.cover)} months of cover` : c.stock != null ? `${fmtPkg(c.stock)} packages in stock` : "Low cover";
+  const extra = c.stock !== 0 && c.cover != null && c.stock != null ? `${fmtPkg(c.stock)} in stock` : null;
+  return { label: cr.ranked ? "Priority SKU" : "Listed SKU", name: c.name, line: [status, where, extra].filter(Boolean).join(" · ") };
+}
+export function infographicCards(doc) {
+  const mk = M.managementMarkers(doc), k = doc.kind, n = { daily: "day", weekly: "week", monthly: "month" }[k], out = [];
+  // Sales
+  const sc = briefingCards(doc).find((c) => c.id === "sales");
+  if (sc) {
+    const g = (l) => sc.rows.find((r) => r.label === l);
+    const lbl = { daily: ["Previous day", "Last year"], weekly: ["Previous week", "Last year"], monthly: ["Previous month", "Last year"] }[k];
+    const prev = g({ daily: "Previous day", weekly: "Previous week", monthly: "Previous month" }[k]), yr = g({ daily: "Same day last year", weekly: "Same week last year", monthly: "Same month last year" }[k]), cum = g(k === "monthly" ? "Financial year to date" : "Month to date");
+    const blocks = [], c1 = [prev && cell(lbl[0], prev.value), yr && cell(lbl[1], yr.value), cum && cell(k === "monthly" ? "Year to date" : "Month to date", cum.value)].filter(Boolean);
+    if (c1.length) blocks.push({ type: "cells", items: c1 });
+    const rows = ["Leading territory", "Leading product"].map(g).filter(Boolean);
+    if (rows.length) blocks.push({ type: "rows", rows });
+    const pk = g("Packages billed"), cu = g("Purchasing customers"), c2 = [pk && cell("Packages billed", pk.value), cu && cell("Purchasing customers", cu.value)].filter(Boolean);
+    if (c2.length) blocks.push({ type: "cells", items: c2 });
+    out.push({ id: "sales", title: sc.title, marker: mk.sales, lead: sc.lead, blocks, note: sc.note, dates: [] });
+  }
+  // Production
+  const pw = M.productionView(doc);
+  if (pw.known || pw.activity) {
+    const blocks = [];
+    if (pw.known) {
+      const c1 = [cell("Past due", `${fmtInt(pw.pastDue)} of ${fmtInt(pw.inProcess)}`, pw.pastDue ? "warn" : "")];
+      if (pw.pastDue > 0 && pw.shortage) c1.push(cell("Past due with RM shortage", fmtInt(pw.shortage.rm), pw.shortage.rm ? "warn" : ""), cell("Past due with PM shortage", fmtInt(pw.shortage.pm), pw.shortage.pm ? "warn" : ""));
+      blocks.push({ type: "cells", items: c1 });
+    }
+    if (pw.activity) {
+      const a = pw.activity, c2 = [];
+      blocks.push({ type: "cap", text: `During ${noun(k)}` });
+      blocks.push({ type: "rows", rows: [row("Bulk received", a.receipts.length ? a.receipts.map((x) => `${fmtQty(x.qty)} ${uom(x.uom)}`).join(" · ") : "none recorded")] });
+      if (a.filled != null) c2.push(cell("Packages filled", fmtInt(a.filled)));
+      if (a.transferred != null) c2.push(cell("Transferred to finished goods", fmtInt(a.transferred)));
+      if (c2.length) blocks.push({ type: "cells", items: c2 });
+    }
+    out.push({ id: "production", title: "Production Performance", marker: mk.production, lead: pw.known ? { label: "Batches in process", value: fmtInt(pw.inProcess) } : null, blocks, dates: [] });
+  }
+  // Finished goods
+  const fc = briefingCards(doc).find((c) => c.id === "fg");
+  if (fc?.groups) {
+    const cov = M.fgCoverage(doc), cr = M.fgCritical(doc), blocks = [];
+    const pr = igPriorityFg(cr);
+    if (pr) blocks.push({ type: "prio", ...pr });
+    const items = [];
+    if (cov) { if (cov.zero != null) items.push(cell("Zero stock", fmtInt(cov.zero), cov.zero ? "warn" : "")); if (cov.below1 != null) items.push(cell("Under 1 month", fmtInt(cov.below1), cov.below1 ? "warn" : "")); if (cov.negative) items.push(cell("Negative", fmtInt(cov.negative), "warn")); }
+    if (cr.zeroDemand?.findings != null) items.push(cell("Stock-outs with demand", fmtInt(cr.zeroDemand.findings), cr.zeroDemand.findings ? "warn" : ""));
+    if (items.length) blocks.push({ type: "cells", items });
+    const pos = fc.groups[1]?.rows?.[0];
+    if (pos) blocks.push({ type: "rows", rows: [row("SKUs with stock", pos.value)] });
+    out.push({ id: "fg", title: fc.title, marker: mk.fg, lead: fc.lead && { label: "Stock value", value: fc.lead.value }, blocks, dates: fc.dates });
+  } else if (fc) out.push({ id: "fg", title: fc.title, note: fc.note, blocks: [], dates: [] });
+  // Materials
+  const mc = briefingCards(doc).find((c) => c.id === "materials"), sh = M.shortageInsight(doc);
+  if (mc?.groups) {
+    const blocks = [];
+    if (sh?.top && sh.lines) blocks.push({ type: "prio", label: "Priority material", name: sh.top.name, line: `${fmtInt(sh.top.batches)} batch${sh.top.batches === 1 ? "" : "es"} affected${sh.dueKnown ? ` · ${fmtInt(sh.top.dueBatches)} overdue` : ""}` });
+    if (sh) {
+      const items = [cell("Shortage lines", sh.lines === 0 && !sh.complete ? "not established" : sh.lines > 0 && !sh.complete ? `${fmtInt(sh.lines)} observed` : fmtInt(sh.lines), sh.lines ? "warn" : "")];
+      if (sh.lines) items.push(cell("Materials short", fmtInt(sh.materials)), cell("Batches affected", fmtInt(sh.batches)));
+      blocks.push({ type: "cells", items });
+    }
+    const sd = M.sourceDates(doc).materials, dates = sd.asOf ? [`Stock as at ${dated(sd.asOf)}.`] : sd.per.length ? ["Stock dates differ by source."] : sd.read ? [`Read on ${dated(sd.read)}.`] : [];
+    out.push({ id: "materials", title: mc.title, marker: mk.materials, lead: mc.lead, blocks, dates });
+  } else if (mc) out.push({ id: "materials", title: mc.title, note: mc.note, blocks: [], dates: [] });
+  // Finance
+  const nc = briefingCards(doc).find((c) => c.id === "finance");
+  if (nc) out.push({ id: "finance", title: nc.title, marker: mk.finance, blocks: nc.rows?.length ? [{ type: "cells", items: nc.rows.map((r) => cell(r.label, r.value)) }] : [], note: nc.note, dates: nc.dates });
+  return out;
+}
+const blockHtml = (b) => {
+  if (b.type === "cells") return `<ul class="pb-cells">${b.items.map((c) => `<li${c.tone ? ` class="pb-cell-${c.tone}"` : ""}><span>${esc(c.l)}</span><b>${esc(c.v)}</b></li>`).join("")}</ul>`;
+  if (b.type === "rows") return `<dl class="pb-rows">${b.rows.map((r) => rowHtml({ ...r, sub: "" }, "pb")).join("")}</dl>`;
+  if (b.type === "prio") return `<div class="pb-prio"><span>${esc(b.label)}</span><b>${esc(b.name)}</b><em>${esc(b.line)}</em></div>`;
+  if (b.type === "cap") return `<p class="pb-cap">${esc(b.text)}</p>`;
+  return "";
+};
 export const cardHtml = (c) => {
   const lead = c.lead ? `<p class="pb-lead"><span>${esc(c.lead.label)}</span><b>${esc(c.lead.value)}</b></p>` : "";
-  const body = c.groups ? groupsHtml(c, "pb") : c.rows?.length ? `<dl class="pb-rows">${c.rows.map((r) => rowHtml(r, "pb")).join("")}</dl>` : "";
-  return `<section class="pb-card pb-${c.id}"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[c.id]}</svg>${esc(c.title)}</h2>${markerHtml(c.marker, "pb-mk")}${c.actionFirst ? `${body}${lead}` : `${lead}${body}`}${c.note ? `<p class="pb-note">${esc(c.note)}</p>` : ""}${datesHtml(c, "pb-asof")}</section>`;
+  const blocks = (c.blocks || []).map(blockHtml).join("");
+  const bottom = ["fg", "materials"].includes(c.id);
+  return `<section class="pb-card pb-${c.id}"><header class="pb-ch"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[c.id]}</svg>${esc(c.title)}</h2>${markerHtml(c.marker, "pb-mk", true)}</header>${bottom ? `${blocks}${lead}` : `${lead}${blocks}`}${c.note ? `<p class="pb-note">${esc(c.note)}</p>` : ""}${datesHtml(c, "pb-asof")}</section>`;
 };
 
 // The on-screen dashboard: a compact key-figures strip (the executive-summary pattern of the Overview), then one filled card per lens holding its rows and,
@@ -192,7 +278,7 @@ export function dashboardHtml(doc, details = {}, extra = "") {
 
 // The briefing as one self-contained block.
 export function briefingHtml(doc, { header = true, footer = true, cls = "" } = {}) {
-  const cards = briefingCards(doc), by = Object.fromEntries(cards.map((c) => [c.id, c]));
+  const cards = infographicCards(doc), by = Object.fromEntries(cards.map((c) => [c.id, c]));
   const head = header ? `<header class="pb-head"><span class="pb-org">${esc(ORG_NAME)}</span><h1>${esc(KINDS[doc.kind].title)}</h1><p>${esc(briefingDate(doc))}</p></header>` : "";
   const pair = [by.fg, by.materials].filter(Boolean);
   const foot = footer ? `<footer class="pb-foot">Prepared ${esc(fmtInstant(doc.generated_at))}</footer>` : "";

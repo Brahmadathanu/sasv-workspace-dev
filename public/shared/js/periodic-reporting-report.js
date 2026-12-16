@@ -2,11 +2,11 @@
 // A written, printable ERP-style report built entirely as vector text: no images, nothing rasterised. Every summarised figure is shown with its full
 // value, tied to the section and annexure that supports it, and re-computed from the annexure rows in "Proof of reported figures".
 // All numbers are the server's; the only arithmetic here is adding or counting rows that are already in the document.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261217-pr5";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr5";
-import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261217-pr5";
-import { briefingCards, briefingDate, longDate, ORG_NAME } from "./periodic-reporting-brief.js?v=20261217-pr5";
-import { annexGroup } from "./periodic-reporting-annex.js?v=20261217-pr5";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261217-pr6";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr6";
+import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261217-pr6";
+import { briefingCards, briefingDate, longDate, ORG_NAME } from "./periodic-reporting-brief.js?v=20261217-pr6";
+import { annexGroup } from "./periodic-reporting-annex.js?v=20261217-pr6";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -231,7 +231,8 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
     checks.push({ area: "Production", figure: "Batches currently in process", reported: fmtInt(wip), basis: `Rows in state In process (${ref("annex-pipeline")})`, value: fmtInt(pv.rows.filter((x) => x.state === "WIP").length), diff: pv.rows.filter((x) => x.state === "WIP").length - wip });
     checks.push({ area: "Production", figure: "Past due, of the batches in process", reported: fmtInt(pv.pastDue.length), basis: `In-process rows with days past due above zero (${ref("annex-pipeline")})`, value: fmtInt(pv.raw.filter((x) => x.primary_state === "WIP" && Number(x.past_due_days) > 0).length), diff: pv.raw.filter((x) => x.primary_state === "WIP" && Number(x.past_due_days) > 0).length - pv.pastDue.length });
     if (ds) {
-      const hit = (kind) => new Set(cv.rows.filter((r) => r.assessment === "PHYSICAL_SHORTAGE" && (r.kind === "PM") === (kind === "PM") && pv.pastDue.some((x) => String(x.product).trim().toLowerCase() === String(r.product_name).trim().toLowerCase() && String(x.batch).trim().toLowerCase() === String(r.batch_number).trim().toLowerCase())).map((r) => `${r.product_name}|${r.batch_number}`)).size;
+      const rs = M.batchResolver(pv), dueKeys = new Set(pv.pastDue.map((x) => rs.key(x.productId, x.product, x.batch)));
+      const hit = (kind) => new Set(cv.rows.filter((r) => r.assessment === "PHYSICAL_SHORTAGE" && (r.kind === "PM") === (kind === "PM")).map((r) => rs.key(r.product_id, r.product_name, r.batch_number)).filter((k) => dueKeys.has(k))).size;
       checks.push({ area: "Production", figure: "Past-due batches short of raw material", reported: fmtInt(ds.rm), basis: `Distinct past-due batches with a physical-shortage RM line (${ref("annex-constraints")})`, value: fmtInt(hit("RM")), diff: hit("RM") - ds.rm });
       checks.push({ area: "Production", figure: "Past-due batches short of packing material", reported: fmtInt(ds.pm), basis: `Distinct past-due batches with a physical-shortage PM line (${ref("annex-constraints")})`, value: fmtInt(hit("PM")), diff: hit("PM") - ds.pm });
     }
@@ -269,7 +270,7 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
   else {
     if (sh) {
       f.h2("What physically holds manufacturing back");
-      const rows = [["Physical shortage lines (material-by-batch)", fmtInt(sh.lines)], ["Distinct materials short", fmtInt(sh.materials)], ["Distinct batches affected", fmtInt(sh.batches)]];
+      const rows = [["Physical shortage lines (material-by-batch)", sh.complete ? fmtInt(sh.lines) : sh.lines ? `${fmtInt(sh.lines)} observed; the line evidence is incomplete, so other shortages cannot be ruled out` : "Not established; the line evidence is incomplete"], ["Distinct materials short", fmtInt(sh.materials)], ["Distinct batches affected", fmtInt(sh.batches)]];
       if (sh.dueKnown) rows.push(["Of those batches, past due", fmtInt(sh.dueBatches)]);
       rows.push(["Lines by kind", `${fmtInt(sh.rm)} raw · ${fmtInt(sh.pm)} packing`]);
       f.table({ cols: [{ h: "Figure" }, { h: "Value", n: 1 }], rows, widths: [340, 150] });
@@ -291,7 +292,7 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
       const n = cv.matrix.PHYSICAL_SHORTAGE.RM + cv.matrix.PHYSICAL_SHORTAGE.PM, c = cv.rows.filter((r) => r.assessment === "PHYSICAL_SHORTAGE").length;
       checks.push({ area: "Materials", figure: "Physical shortage lines", reported: fmtInt(n), basis: `Rows assessed Physical shortage (${ref("annex-constraints")})`, value: fmtInt(c), diff: c - n });
       const an = annexures.find((a) => a.id === "annex-constraints");
-      if (an && sh) { const ai = an.cols.findIndex((x) => x.h === "Assessment"), pi = an.cols.findIndex((x) => x.h === "Product"), bi = an.cols.findIndex((x) => x.h === "Batch"); const set = new Set(an.rows.filter((r) => r[ai] === "Physical shortage").map((r) => `${String(r[pi]).trim().toLowerCase()}|${String(r[bi]).trim().toLowerCase()}`)); checks.push({ area: "Materials", figure: "Distinct batches with a physical shortage", reported: fmtInt(sh.batches), basis: `Distinct product and batch among shortage rows (${ref("annex-constraints")})`, value: fmtInt(set.size), diff: set.size - sh.batches }); }
+      if (an && sh) { const ai = an.cols.findIndex((x) => x.h === "Assessment"), pi = an.cols.findIndex((x) => x.h === "Product"), bi = an.cols.findIndex((x) => x.h === "Batch"); const set = new Set((an.rowKeys || []).filter((k, i) => an.rows[i][ai] === "Physical shortage")); checks.push({ area: "Materials", figure: "Distinct batches with a physical shortage", reported: fmtInt(sh.batches), basis: `Distinct canonical batch (product id and batch number) among shortage rows (${ref("annex-constraints")})`, value: fmtInt(set.size), diff: set.size - sh.batches }); }
     }
   }
 
