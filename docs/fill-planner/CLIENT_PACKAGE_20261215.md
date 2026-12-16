@@ -205,7 +205,7 @@ Tests: 75 pass (core 19, browser 55, Electron 1). The tinted fills use the share
 
 # R7 — fixed text size, Fill Plan heading, simple copy (16 December 2026)
 
-* **Text size is fixed.** The A− / A+ control is removed. One professional scale: 15 px root on screens wider than 640 px, 14 px on phones.
+* **Text size is fixed and matches Executive Intelligence and Stock & Purchase Explorer.** The A− / A+ control is removed and no root scaling is applied (16 px root, the shared `--sasv-text-*` tokens: 13 px body and cells, 14 px titles, 18 px page title). An interim 15 px / 14 px scale was too small and was withdrawn.
 * **Heading.** "Fill Plan" (no product name). The status pill and Copy button share the same line, on a phone too (the pill truncates before Copy would leave the screen).
 * **Copy plan** is now the short floor format:
 

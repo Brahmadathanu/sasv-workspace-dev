@@ -36,7 +36,7 @@ import {
   RESIDUAL_LABEL,
   forecastMonth,
   coverOf,
-} from "./fill-planner-core.js?v=20261216-fp7";
+} from "./fill-planner-core.js?v=20261216-fp8";
 
 const $ = (id) => document.getElementById(id);
 const CALC_TIMEOUT_MS = 60000;

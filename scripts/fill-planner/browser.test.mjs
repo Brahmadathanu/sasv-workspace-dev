@@ -897,14 +897,16 @@ test("SKU Metrics: headers sit over their numbers; About these figures is inside
   await context.close();
 });
 
-test("text size is fixed: no size control, one professional scale per screen class", async () => {
-  const wide = await open({}, { width: 1440, height: 900 });
-  assert.equal(await wide.page.locator("#fp-text-up, #fp-text-down").count(), 0);
-  assert.equal(await wide.page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)), 15);
-  await wide.context.close();
-  const phone = await open({}, { width: 390, height: 800 });
-  assert.equal(await phone.page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)), 14);
-  await phone.context.close();
+test("text scale matches Executive Intelligence and Stock & Purchase Explorer: root 16px, same tokens, no size control", async () => {
+  for (const [w, h] of [[1440, 900], [390, 800]]) {
+    const { page, context } = await open({}, { width: w, height: h });
+    assert.equal(await page.locator("#fp-text-up, #fp-text-down").count(), 0);
+    assert.equal(await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)), 16);
+    await pick(page, 247);
+    const px = await page.evaluate(() => ({ cell: parseFloat(getComputedStyle(document.querySelector("#fp-metrics-body td")).fontSize), title: parseFloat(getComputedStyle(document.querySelector(".sasv-module-title")).fontSize), input: parseFloat(getComputedStyle(document.getElementById("fp-bulk")).fontSize) }));
+    assert.deepEqual(px, { cell: 13, title: w > 520 ? 18 : 15, input: 13 }); // the shared module header shrinks to 15px on small phones
+    await context.close();
+  }
 });
 
 test("Fill Plan heading row: title, status pill and Copy on one line, on a phone too", async () => {

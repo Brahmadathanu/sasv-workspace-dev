@@ -55,7 +55,7 @@ body.sasv-fill-planner .fp-header-copy {
 }
 body.sasv-fill-planner .sasv-module-title {
   margin: 0;
-  font-size: var(--sasv-text-lg);
+  font-size: 1.125rem; /* same page title size as Executive Intelligence */
   font-weight: var(--sasv-fw-semibold);
   letter-spacing: 0;
   line-height: 1.25;
@@ -1356,16 +1356,6 @@ body.sasv-fill-planner .fp-card .fp-incl-label {
 }
 
 /* ── R6: header alignment, inline info, tinted cards, icon buttons, text size, compact phone layout ── */
-
-/* one fixed, professional text scale (tokens are rem, so the root size scales the whole module) */
-html.fp-root {
-  font-size: 93.75%;
-}
-@media (max-width: 640px) {
-  html.fp-root {
-    font-size: 87.5%;
-  }
-}
 
 /* SKU Metrics: only the corner SKU header is left aligned; depot headers sit over their numbers */
 body.sasv-fill-planner .fp-metrics-table thead th {
