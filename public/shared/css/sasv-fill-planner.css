@@ -126,6 +126,9 @@ body.sasv-fill-planner > .fp-main {
   min-height: 0;
   overflow: auto;
   position: relative;
+  /* room for focus rings and card shadows inside the scroll area (the negative margin keeps the alignment) */
+  padding: 6px;
+  margin: -6px;
 }
 body.sasv-fill-planner .fp-page {
   display: flex;

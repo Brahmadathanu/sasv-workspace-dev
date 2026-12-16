@@ -861,3 +861,20 @@ test("the Bulk column is plain numbers: no bar graphic", async () => {
   assert.equal(await page.locator("#fp-body td.fp-c-bulk").first().locator("*").count(), 0);
   await context.close();
 });
+
+test("focus rings on Product and Available bulk are not clipped at the left or right edge", async () => {
+  for (const width of [1920, 1280, 390]) {
+    const { page, context } = await open({}, { width, height: 800 });
+    await pick(page, 247);
+    for (const sel of [".sasv-search-select__input", "#fp-bulk"]) {
+      await page.focus(sel);
+      const r = await page.evaluate((q) => {
+        const el = document.querySelector(q).getBoundingClientRect();
+        const main = document.getElementById("fp-main").getBoundingClientRect();
+        return { left: el.left - main.left, right: main.right - el.right };
+      }, sel);
+      assert.ok(r.left >= 5 && r.right >= 5, `${width}px ${sel}: ring needs 4px, has ${JSON.stringify(r)}`);
+    }
+    await context.close();
+  }
+});
