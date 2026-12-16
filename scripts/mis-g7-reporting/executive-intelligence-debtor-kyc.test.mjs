@@ -57,7 +57,7 @@ test("bill export restarts mixed snapshots and rejects duplicate IDs", async () 
 
 test("PWA serves new exact asset versions with old cache present", async () => {
   const page = "/shared/executive-mis-dashboard.html";
-  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-prodalerts-15&stock=20261211&kyc=20261215e", "/shared/js/executive-intelligence-model.js?ei-r8=23", "/shared/js/ei-capabilities.js?ei-r8=2",
+  const assets = ["/shared/js/executive-mis-dashboard.js?mis-c1=ei-r8-prodalerts-15&stock=20261211&kyc=20261215e", "/shared/js/executive-intelligence-model.js?ei-r8=24", "/shared/js/ei-capabilities.js?ei-r8=2",
     "/shared/js/ei-debtor-contract.js?kyc=4", "/shared/js/ei-debtor-workspace.js?kyc=11", "/shared/js/debtor-kyc-workbench.js?v=20261215-kyc11", "/shared/js/debtor-kyc-access.js?v=20261215-kyc11", "/shared/js/debtor-kyc-model.js?v=20261215-kyc11", "/shared/js/debtor-kyc-masters.js?v=20261215-kyc11", "/shared/js/debtor-kyc-commercial.js?v=20261215-kyc11", "/shared/js/debtor-kyc-audit.js?v=20261215-kyc11", "/shared/js/debtor-kyc-ui.js?v=20261215-kyc11", "/shared/js/debtor-kyc-identity.js?v=20261215-kyc11", "/shared/js/debtor-kyc-overview.js?v=20261215-kyc11", "/shared/js/debtor-kyc-overview-model.js?v=20261215-kyc11"];
   const kyc6 = ["workbench", "access", "model", "masters", "commercial", "audit", "ui", "identity"].map((m) => [`/shared/js/debtor-kyc-${m}.js?v=20261214-kyc6`, { value: "kyc6 release (v6.7.0)" }]);
   const kyc7 = ["workbench", "overview", "overview-model"].map((m) => [`/shared/js/debtor-kyc-${m}.js?v=20261215-kyc7`, { value: "kyc7 preview" }]);
@@ -85,7 +85,7 @@ test("PWA serves new exact asset versions with old cache present", async () => {
   }));
   const html = fs.readFileSync(new URL("../../public" + page, import.meta.url), "utf8");
   assert.ok(html.includes(assets[0].split("/").at(-1).replaceAll("&", "&amp;")));
-  for (const asset of assets.slice(1)) assert.ok((readSource("executive-mis-dashboard.js") + readSource("debtor-kyc-workbench.js") + readSource("debtor-kyc-commercial.js") + readSource("debtor-kyc-masters.js") + readSource("debtor-kyc-overview.js")).includes(asset.split("/").at(-1)));
+  for (const asset of assets.slice(1)) assert.ok((readSource("executive-mis-dashboard.js") + readSource("debtor-kyc.js") + readSource("debtor-kyc-workbench.js") + readSource("debtor-kyc-commercial.js") + readSource("debtor-kyc-masters.js") + readSource("debtor-kyc-overview.js")).includes(asset.split("/").at(-1)));
   assert.equal((await get(page, "navigate")).value, page);
   for (const asset of assets) {
     assert.equal((await get(asset)).value, asset);
@@ -191,25 +191,12 @@ for (const engine of ["chromium", "webkit"]) {
             location.hash = "#finance/debtor-tools"; // the classification-master / commercial / alias / audit workspace keeps its own route
             return scroll.scrollTop;
           });
-          const wb = page.locator("dialog.kyc-dialog");
-          await wb.locator(".kyc-wb").waitFor();
-          assert.equal(await page.evaluate(() => document.querySelector("#tabPanel").firstElementChild === window.financeContent), true);
+          // Debtor KYC is its own module: the shortcut navigates to the standalone page (no embedded duplicate) and its route lands on the tools.
+          await page.waitForURL((u) => u.pathname === "/shared/debtor-kyc.html" && u.hash === "#tools");
+          assert.equal(await page.locator("dialog.kyc-dialog").count(), 0, "no embedded KYC dialog");
           await capture("03-debtor-workbench");
-          const fits = await page.evaluate(() => {
-            const d = document.querySelector("dialog.kyc-dialog");
-            return document.documentElement.scrollWidth <= innerWidth && d.getBoundingClientRect().width <= innerWidth && d.scrollWidth <= d.clientWidth + 1;
-          });
-          assert.ok(fits, `${engine} at ${width}px fits without horizontal overflow`);
-          await wb.locator(".kyc-dialog-close").click();
-          await page.locator("dialog.kyc-dialog").waitFor({ state: "detached" });
-          assert.equal(await finance.inputValue(), "Fixture");
-          assert.equal(await page.evaluate(() => document.activeElement.id), "openDebtorKyc");
-          const after = await page.evaluate(() => {
-            const panel = document.querySelector("#tabPanel");
-            const scroll = matchMedia("(max-width: 640px)").matches ? panel : document.querySelector("#financePartyTableWrap");
-            return { top: scroll.scrollTop, same: panel.firstElementChild === window.financeContent, locked: getComputedStyle(document.querySelector("#tabPanel")).overflowY === "hidden" };
-          });
-          assert.deepEqual(after, { top: before, same: true, locked: false });
+          await page.goBack();
+          await page.waitForURL((u) => u.pathname === "/shared/executive-mis-dashboard.html" && u.hash === "#finance");
         } finally { await context.close(); }
       }
     } finally { await browser?.close(); srv.server.close(); }
@@ -356,16 +343,10 @@ for (const engine of ["chromium", "webkit"]) {
     const trigger = page.locator("#openDebtorKyc");
     await trigger.waitFor();
     await trigger.click();
-    const dialog = page.getByRole("dialog", { name: "Debtor KYC", exact: true });
-    await dialog.locator(".kyc-wb").waitFor(); // the shared full-viewport workbench; it lands on the Overview, so the register is one section away
-    assert.equal(await dialog.locator(".kyc-wb").getAttribute("data-section"), "overview");
-    await dialog.locator("[data-section-select]").selectOption("register"); // 390px: the rail is a selection field
-    await dialog.locator(".kyc-row").first().waitFor();
-    assert.equal(new URL(page.url()).hash, "#sales/summary");
-    await page.keyboard.press("Escape");
-    await page.locator("dialog.kyc-dialog").waitFor({ state: "detached" });
-    assert.equal(new URL(page.url()).hash, "#sales/summary");
-    assert.equal(await page.evaluate(() => document.activeElement.id), "openDebtorKyc");
+    await page.waitForURL((u) => u.pathname === "/shared/debtor-kyc.html"); // the standalone module, not an embedded copy
+    assert.equal(await page.locator("dialog.kyc-dialog").count(), 0, "no embedded KYC dialog");
+    await page.goBack();
+    await page.waitForURL((u) => u.pathname === "/shared/executive-mis-dashboard.html" && u.hash === "#sales/summary");
     const denied = await scenario(t, "unauthorized", "finance", 1440, engine);
     assert.equal(await denied.page.locator("#openDebtorKyc").isVisible(), false);
   });

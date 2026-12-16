@@ -512,7 +512,7 @@ test("Export parity: history and exceptions export one page with scope, filters,
 test("Stale browser audit: executive session still has all lenses and every executive contract; sales module key unchanged", { skip: SK }, async () => {
   const { page } = await open({ lens: "overview", permission: "granted" });
   await page.waitForSelector(".ei-overview .kpi-card");
-  assert.deepEqual(await page.$$eval("#detailTabs .pill", (b) => b.map((x) => x.dataset.tab)), ["overview", "finance", "sales", "inventory", "finished-goods", "production", "alerts"]);
+  assert.deepEqual(await page.$$eval("#detailTabs .pill", (b) => b.map((x) => x.dataset.tab)), ["overview", "finance", "sales", "inventory", "finished-goods", "production", "alerts", "periodic"]);
   const names = new Set((await calls(page)).map((c) => c.name));
   for (const n of ["mv_mis_executive_summary", "v_mis_batch_pipeline", "v_mis_inventory_tab_summary"]) assert.ok(names.has(n), n);
   assert.equal(names.has("ei_sales_access"), false, "the retired sales-only probe is never called; ei_capabilities is the one contract");

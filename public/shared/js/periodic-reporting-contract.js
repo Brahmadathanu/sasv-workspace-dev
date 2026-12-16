@@ -182,7 +182,7 @@ export function classifyError(err) {
   const msg = String(err?.message ?? "");
   const base = { kind: "unknown", title: "Request failed", message: msg || "The request could not be completed.", clearState: false, retryRead: true, unknownOutcome: false, code };
   if (code === "42501" || status === 401 || status === 403 || /permission denied|insufficient[_ ]privilege/i.test(msg)) {
-    return { ...base, kind: "denied", title: "Not permitted", message: "Your account does not have permission for this report or snapshot, or its rights changed. Nothing from it is retained.", clearState: true, retryRead: false };
+    return { ...base, kind: "denied", title: "Not permitted", message: "Your account does not have permission for this report, or its rights changed. Nothing from it is retained.", clearState: true, retryRead: false };
   }
   if (code === "22023") return { ...base, kind: "invalid", title: "Check the period", message: "The server rejected the report type or period. Choose a closed period of the right kind.", retryRead: false };
   if (code === "55000") return { ...base, kind: "wip-gate", title: "No approved WIP close", message: "The WIP Statement cannot be issued: there is no approved, reconciled close for this month. The other reports are not affected.", retryRead: false };
@@ -339,7 +339,8 @@ export function canonical(value) {
   return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(",")}}`;
 }
 
-// Issuer capability gate for the explicit generate / publish controls (the server re-checks everything).
+// Issuer capability gate for the explicit generate control. It mirrors the server contract for every kind, daily included: entry edit, data export,
+// Finance export where Finance is visible, and Debtor KYC export (role:ei-debtor-export) where Debtor KYC is visible, except for the WIP statement, which is outside that check. The server re-checks everything.
 export function issuerRights(caps, kind) {
   const entryEdit = caps?.entry?.edit === true;
   const exportOk = caps?.specialized?.export?.view === true || caps?.specialized?.export?.edit === true;
@@ -352,6 +353,6 @@ export function issuerRights(caps, kind) {
   if (!entryEdit) problems.push("Executive Intelligence edit access");
   if (!exportOk) problems.push("Data export access");
   if (needsFinanceExport) problems.push("Finance export access");
-  if (kycPossible && kind !== "daily" && !kycExport) problems.push("Debtor KYC export access");
+  if (kycPossible && kind !== "wip" && !kycExport) problems.push("Debtor KYC export access");
   return { canIssue: problems.length === 0, missing: problems };
 }

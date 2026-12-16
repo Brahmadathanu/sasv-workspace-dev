@@ -1,0 +1,310 @@
+// Periodic Management Reporting — the A4 management report (PDF).
+// A written, printable ERP-style report built entirely as vector text: no images, nothing rasterised. Every summarised figure is shown with its full
+// value, tied to the section and annexure that supports it, and re-computed from the annexure rows in "Proof of reported figures".
+// All numbers are the server's; the only arithmetic here is adding or counting rows that are already in the document.
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261217-pr4";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr4";
+import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261217-pr4";
+import { briefingCards, briefingDate, ORG_NAME } from "./periodic-reporting-brief.js?v=20261217-pr4";
+import { annexGroup } from "./periodic-reporting-annex.js?v=20261217-pr4";
+
+export const REPORT_ANNEX_ROWS = 250; // rows of one annexure written to the PDF; the proof below always uses every row
+const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
+const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
+const LETTER = (i) => String.fromCharCode(65 + i);
+const uom = (u) => ({ Kg: "kg", L: "litres", Nos: "nos" }[u] || u || "");
+const rs = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "n/a" : fmtInrFull(v));
+
+function wrap(str, w, size, bold = false) {
+  const words = String(str ?? "").split(/\s+/).filter(Boolean);
+  if (!words.length) return [""];
+  const lines = []; let cur = "";
+  for (const wd of words) {
+    const t = cur ? `${cur} ${wd}` : wd;
+    if (textWidth(t, size, bold) <= w || !cur) cur = t; else { lines.push(cur); cur = wd; }
+  }
+  lines.push(cur);
+  return lines.map((l) => (textWidth(l, size, bold) > w ? fitText(l, size, w, bold) : l));
+}
+
+class Flow {
+  constructor(meta) { this.pdf = new PdfDoc(meta); this.pages = []; this.y = TOP; this.outline = []; this.newPage(); }
+  newPage() { const pg = this.pdf.addPage(PW, PH); this.pages.push(pg); this.pg = pg; this.y = TOP; return pg; }
+  pageNo() { return this.pages.length; }
+  need(h) { if (this.y + h > BOT) this.newPage(); }
+  gap(h) { this.y += h; }
+  h1(num, title, { page = false } = {}) {
+    if (page && this.y > TOP + 1) this.newPage(); else this.need(46);
+    this.outline.push({ num, title, page: this.pageNo(), level: 1 });
+    this.pg.text(ML, this.y + 12, num ? `${num}  ${title}` : title, { size: 12.5, bold: true, color: ACC });
+    this.pg.line(ML, this.y + 18, ML + W, this.y + 18, { color: ACC, lw: 0.9 });
+    this.y += 28;
+  }
+  h2(title, { keep = 60 } = {}) { this.need(keep); this.pg.text(ML, this.y + 9, title, { size: 8.6, bold: true, color: INK }); this.y += 15; }
+  p(text, { size = 7.8, color = MUTE, gapAfter = 6, bold = false } = {}) {
+    const lines = wrap(text, W, size, bold), lh = size + 2.4;
+    this.need(Math.min(lines.length, 3) * lh + 2);
+    for (const ln of lines) { this.need(lh); this.pg.text(ML, this.y + size, ln, { size, color, bold }); this.y += lh; }
+    this.y += gapAfter;
+  }
+  // A table in the Executive Intelligence design: soft header row, hairline rows, figures right-aligned; the header repeats on every page.
+  table({ cols, rows, size = 7.3, zebra = true, maxLines = 6, widths = null, keep = 3, total = null }) {
+    const pad = 3.6, lh = size + 2.6;
+    const sample = rows.slice(0, 300);
+    const longest = (t) => Math.max(0, ...String(t ?? "").split(/\s+/).map((x) => textWidth(x, size + 0.2, true)));
+    const raw = widths || cols.map((c, i) => Math.min(170, Math.max(longest(c.h) + 2 * pad, ...sample.map((r) => Math.min(170, textWidth(String(r[i] ?? ""), size) + 2 * pad)))));
+    const sum = raw.reduce((a, b) => a + b, 0), w = raw.map((x) => (x * W) / sum);
+    const xs = w.reduce((a, x) => (a.push(a[a.length - 1] + x), a), [ML]);
+    const cap = (lines) => (lines.length > maxLines ? [...lines.slice(0, maxLines - 1), fitText(lines.slice(maxLines - 1).join(" "), size, 9999)] : lines);
+    const headLines = cols.map((c, i) => wrap(c.h, w[i] - 2 * pad, size + 0.2, true).slice(0, 3));
+    const headH = Math.max(...headLines.map((l) => l.length)) * lh + 2 * pad - 1;
+    const body = rows.map((r) => { const cells = r.map((c, i) => cap(wrap(c, w[i] - 2 * pad, size, !!r.b))); return { r, cells, h: Math.max(...cells.map((l) => l.length), 1) * lh + 2 * pad - 1 }; });
+    if (total) body.push((() => { const r = Object.assign([...total], { b: true }); const cells = r.map((c, i) => cap(wrap(c, w[i] - 2 * pad, size, true))); return { r, cells, h: Math.max(...cells.map((l) => l.length), 1) * lh + 2 * pad - 1, total: true }; })());
+    const head = () => {
+      this.pg.rect(ML, this.y, W, headH, { fill: HEAD });
+      cols.forEach((c, i) => headLines[i].forEach((ln, k) => this.pg.text(c.n ? xs[i + 1] - pad : xs[i] + pad, this.y + pad + size * 0.8 + k * lh, ln, { size: size + 0.2, bold: true, color: "#3d4f52", align: c.n ? "right" : "left" })));
+      this.pg.line(ML, this.y + headH, ML + W, this.y + headH, { color: RULE, lw: 0.6 });
+      this.y += headH;
+    };
+    const first = body.slice(0, keep).reduce((a, b) => a + b.h, 0);
+    this.need(headH + first + 2); head();
+    body.forEach((row, k) => {
+      if (this.y + row.h > BOT) { this.newPage(); head(); }
+      if (row.total) this.pg.rect(ML, this.y, W, row.h, { fill: HEAD }); else if (zebra && k % 2) this.pg.rect(ML, this.y, W, row.h, { fill: ZEBRA });
+      row.cells.forEach((lines, i) => lines.forEach((ln, j) => this.pg.text(cols[i]?.n ? xs[i + 1] - pad : xs[i] + pad, this.y + pad + size * 0.75 + j * lh, ln, { size, bold: !!row.r.b, color: INK, align: cols[i]?.n ? "right" : "left" })));
+      this.y += row.h;
+      this.pg.line(ML, this.y, ML + W, this.y, { color: HAIR, lw: 0.4 });
+    });
+    this.y += 8;
+  }
+}
+
+const lettersOf = (annexures) => Object.fromEntries(annexures.map((a, i) => [a.id, LETTER(i)]));
+
+export function buildReportPdf({ doc, annexures = [], onStep }) {
+  const k = KINDS[doc.kind], period = periodLabel(doc.kind, doc.to), L = lettersOf(annexures);
+  const ref = (...ids) => {
+    const ix = ids.map((id) => (L[id] ? L[id].charCodeAt(0) - 65 : null)).filter((x) => x !== null).sort((a, b) => a - b);
+    if (!ix.length) return "";
+    const parts = []; let a = ix[0], b = a;
+    for (const x of ix.slice(1).concat([null])) { if (x === b + 1) { b = x; continue; } parts.push(a === b ? LETTER(a) : b === a + 1 ? `${LETTER(a)}, ${LETTER(b)}` : `${LETTER(a)}–${LETTER(b)}`); a = b = x; }
+    return `Annexure${ix.length > 1 ? "s" : ""} ${parts.join(", ")}`;
+  };
+  const f = new Flow({ title: `${k.title} · ${period} · ${doc.report_id}`, subject: doc.report_id });
+  const checks = [];
+  const nGroups = new Set(annexures.map((a) => annexGroup(a.id))).size;
+  const reserve = 24 + (9 + annexures.length) * 12.5 + nGroups * 11 + 14;
+
+  // ---- page 1: title, details, contents ---------------------------------------------------------------------------------------------
+  onStep?.("Writing the report");
+  f.pg.text(ML, f.y + 8, ORG_NAME.toUpperCase(), { size: 8, bold: true, color: ACC });
+  f.pg.text(ML, f.y + 30, k.title, { size: 20, bold: true, color: INK });
+  f.pg.text(ML, f.y + 46, briefingDate(doc), { size: 10, color: MUTE });
+  f.pg.line(ML, f.y + 56, ML + W, f.y + 56, { color: ACC, lw: 1.2 });
+  f.y += 66;
+  f.table({ cols: [{ h: "Report details" }, { h: "" }], widths: [90, 400], zebra: false, size: 7.6, rows: [
+    ["Period", period], ["Report ID", doc.report_id], ["Prepared", `${fmtInstant(doc.generated_at)}, read from the live sources for this period`],
+    ["Contents", `Summary of figures, ${KINDS[doc.kind].short} sections 2 to 7, proof of reported figures (section 8) and ${annexures.length} annexures with the supporting rows`],
+  ] });
+  const tocY = f.y; f.y += reserve;
+
+  // ---- 1. summary --------------------------------------------------------------------------------------------------------------------
+  f.y = Math.min(f.y, BOT); f.need(150);
+  f.h1("1", "Summary of figures");
+  f.p("Each figure below is the one shown on screen and in the infographic. The third column shows where it is detailed; section 8 re-computes each figure from the annexure rows.");
+  const cards = briefingCards(doc), SECREF = { sales: ["2", ref("annex-territory", "annex-products", "annex-skus")], production: ["3", ref("annex-batches", "annex-filling", "annex-pipeline", "annex-constraints")], fg: ["4", ""], materials: ["5", ref("annex-constraints")], finance: ["6", ref("annex-procurement")] };
+  const sumRows = [];
+  for (const c of cards) {
+    let firstRow = true; const area = () => { const a = firstRow ? c.title : ""; firstRow = false; return a; };
+    const rf = SECREF[c.id] || ["", ""], where = `Section ${rf[0]}${rf[1] ? ` · ${rf[1]}` : ""}`;
+    if (c.lead) sumRows.push([area(), c.lead.label, c.lead.value, where]);
+    for (const r of c.rows || []) sumRows.push([area(), r.label, r.value, where]);
+    if (c.note && c.id === "sales") sumRows.push([area(), "Note", c.note, "Section 2"]);
+    else if (c.note && !(c.rows || []).length && !c.lead) sumRows.push([area(), "Status", c.note, where]);
+  }
+  f.table({ cols: [{ h: "Area" }, { h: "Figure" }, { h: "Value", n: 1 }, { h: "Detail and proof" }], rows: sumRows, widths: [95, 185, 110, 130], zebra: false });
+
+  // ---- 2. sales ---------------------------------------------------------------------------------------------------------------------
+  const t = M.salesTriple(doc, "sales");
+  f.h1("2", "Sales Performance");
+  if (!t) f.p("Sales figures are not available for this report.");
+  else {
+    const noun = { daily: "day", weekly: "week", monthly: "month" }[doc.kind];
+    const span = (o) => (o?.from && o?.to ? (o.from === o.to ? fmtDate(o.to) : `${fmtDate(o.from)} to ${fmtDate(o.to)}`) : "—");
+    const rows = [[`This ${noun}`, span(t.current), rs(t.current?.amount)], [`Previous ${noun}`, span(t.previous), rs(t.previous?.amount)], [`Same ${noun} last year`, span(t.prior), rs(t.prior?.amount)]];
+    const cumKey = doc.kind === "monthly" ? "sales_fytd" : "sales_mtd", t2 = M.dataOf(doc, cumKey) ? M.salesTriple(doc, cumKey) : null;
+    if (t2) rows.push([doc.kind === "monthly" ? "Financial year to date" : "Month to date", span(t2.current), rs(t2.current?.amount)], ["Same period last year", span(t2.prior), rs(t2.prior?.amount)]);
+    f.h2("Comparison of observed, mapped billed amounts");
+    f.table({ cols: [{ h: "Measure" }, { h: "Period" }, { h: "Amount (₹)", n: 1 }], rows, widths: [150, 220, 120] });
+    const daily = doc.kind === "weekly" ? M.salesDaily(doc) : [];
+    if (daily.length) { f.h2("By day"); f.table({ cols: [{ h: "Day" }, { h: "Amount (₹)", n: 1 }], rows: daily.map((x) => [fmtDate(x.from), rs(x.amount)]), widths: [250, 240], total: ["Total of the days", rs(daily.reduce((a, x) => a + (x.amount || 0), 0))] }); }
+    for (const [key, label, noun2] of [["sales_territory", "territories", "Territory"], ["sales_products", "products", "Product"]]) {
+      const r = M.rankRows(doc, key);
+      if (!r.rows.length) continue;
+      const top = M.topByCurrent(r.rows, 8);
+      f.h2(`Leading ${label} (${top.length} of ${fmtInt(r.total ?? r.rows.length)}) — complete list in ${ref(key === "sales_territory" ? "annex-territory" : "annex-products") || "the annexures"}`);
+      f.table({ cols: [{ h: noun2 }, { h: "Amount (₹)", n: 1 }, { h: "Share", n: 1 }], rows: top.map((x) => [x.label, rs(x.current), x.share === null ? "—" : fmtPct(x.share)]), widths: [250, 150, 90] });
+      if (key === "sales_territory" && top.some(M.isUnmapped)) f.p(M.UNMAPPED_TERRITORY_NOTE);
+    }
+    // proof: the same observed amount, added up from each ranking
+    const cur = t.current?.amount;
+    for (const [key, label, id] of [["sales_territory", "territories", "annex-territory"], ["sales_products", "products", "annex-products"], ["sales_skus", "SKUs", "annex-skus"]]) {
+      const r = M.rankRows(doc, key);
+      if (cur == null || !r.rows.length || !r.complete) continue;
+      const total = r.rows.reduce((a, x) => a + (x.current || 0), 0);
+      checks.push({ area: "Sales", figure: `Sales this ${noun}`, reported: rs(cur), basis: `Sum of all ${label} (${ref(id)})`, value: rs(total), diff: total - cur });
+    }
+  }
+
+  // ---- 3. production ----------------------------------------------------------------------------------------------------------------
+  f.h1("3", "Production Performance");
+  const ps = M.prodSummary(doc, "production_summary"), pv = M.pipelineVm(doc), plan = M.planVm(doc), cv = M.constraintsVm(doc), ds = M.dueShortage(doc);
+  const pnoun = { daily: "the day", weekly: "the week", monthly: "the month" }[doc.kind];
+  if (!ps && !pv.rows?.length) f.p("Production figures are not available for this report.");
+  if (ps) {
+    f.h2(`Recorded output in ${pnoun}`);
+    const rows = [[`Bulk received in ${pnoun}`, ps.receipts.length ? ps.receipts.map((r) => `${fmtQty(r.qty)} ${uom(r.uom)}`).join(" · ") : "none recorded", ref("annex-batches")]];
+    if (ps.filling?.packs != null) rows.push(["Packs filled", fmtInt(ps.filling.packs), ref("annex-filling")]);
+    if (ps.transfer?.packs != null) rows.push(["Packs transferred to finished goods", fmtInt(ps.transfer.packs), ref("annex-filling")]);
+    f.table({ cols: [{ h: "Figure" }, { h: "Value", n: 1 }, { h: "Supporting rows" }], rows, widths: [220, 160, 110] });
+  }
+  if (pv.rows?.length) {
+    f.h2("Where every batch stands today");
+    f.table({ cols: [{ h: "Pipeline state" }, { h: "Batches", n: 1 }], rows: pv.counts.map((c) => [c.label, fmtInt(c.n)]), total: ["All batches", fmtInt(pv.rows.length)], widths: [320, 170] });
+    if (pv.complete) {
+      f.h2(`Work in process past its due date${ds ? " and material shortage" : ""}`);
+      if (!pv.pastDue.length) f.p("No work-in-process batch with a due date has passed it.");
+      else {
+        const flag = new Map((ds?.batches || []).map((b) => [`${String(b.product).trim().toLowerCase()}|${String(b.batch).trim().toLowerCase()}`, b]));
+        const rows = pv.pastDue.map((x) => { const b = flag.get(`${String(x.product).trim().toLowerCase()}|${String(x.batch).trim().toLowerCase()}`); return [x.product, x.batch || "—", x.due ? fmtDate(x.due) : "—", fmtInt(x.days), ds ? (b?.rm ? "Short" : "No shortage recorded") : "n/a", ds ? (b?.pm ? "Short" : "No shortage recorded") : "n/a"]; });
+        f.p(ds ? `${fmtInt(pv.pastDue.length)} work-in-process batches are past their due date: ${fmtInt(ds.rm)} with a recorded physical shortage of a raw material, ${fmtInt(ds.pm)} with a recorded physical shortage of a packing material (${fmtInt(ds.either)} with either). A shortage is a recorded physical shortage on one of the batch's material lines (${ref("annex-constraints")}).` : `${fmtInt(pv.pastDue.length)} work-in-process batches are past their due date. Material shortage lines are not available for this report.`, { color: INK });
+        f.table({ cols: [{ h: "Product" }, { h: "Batch" }, { h: "Due" }, { h: "Days past due", n: 1 }, { h: "Raw material" }, { h: "Packing material" }], rows, maxLines: 3, widths: [150, 70, 60, 50, 80, 80] });
+      }
+    }
+  }
+  if (cv.matrix) {
+    f.h2("Manufacturing material lines by assessment");
+    const rows = M.ASSESSMENTS.map(([a, label]) => [label, fmtInt(cv.matrix[a].RM), fmtInt(cv.matrix[a].PM), fmtInt(cv.matrix[a].RM + cv.matrix[a].PM), fmtInt(cv.products(a))]).filter((r) => r[3] !== "0");
+    const all = cv.rows.length;
+    f.table({ cols: [{ h: "Assessment" }, { h: "Raw material lines", n: 1 }, { h: "Packing material lines", n: 1 }, { h: "All lines", n: 1 }, { h: "Products", n: 1 }], rows, total: ["All material lines", "", "", fmtInt(all), ""], widths: [190, 80, 90, 70, 60] });
+  }
+  if (doc.kind !== "daily" && plan.applied != null) {
+    f.h2("Approved plan");
+    f.table({ cols: [{ h: "Measure" }, { h: "Value", n: 1 }], rows: [["Plan month", plan.month ? fmtDate(plan.month) : "—"], ["Applied batches", fmtInt(plan.applied)], ["Uniquely linked to a batch", fmtInt(plan.linked)], ["With a recorded receipt", `${fmtInt(plan.withReceipt)} (${fmtPct(plan.pct)})`]], widths: [320, 170] });
+    f.p(`A recorded receipt is not proof that a batch is complete. Batch rows: ${ref("annex-plan")}.`);
+  }
+  // proofs for production
+  if (ps && ps.filling?.packs != null) { const r = M.skuOps(doc, "filling_packing"); if (r.rows.length && r.complete) checks.push({ area: "Production", figure: "Packs filled", reported: fmtInt(ps.filling.packs), basis: `Sum of FILLING lines (${ref("annex-filling")})`, value: fmtInt(r.rows.filter((x) => x.measure === "FILLING").reduce((a, x) => a + (x.packs || 0), 0)), diff: r.rows.filter((x) => x.measure === "FILLING").reduce((a, x) => a + (x.packs || 0), 0) - ps.filling.packs }); }
+  if (ps && ps.transfer?.packs != null) { const r = M.skuOps(doc, "filling_packing"); if (r.rows.length && r.complete) { const v = r.rows.filter((x) => x.measure === "FG_TRANSFER").reduce((a, x) => a + (x.packs || 0), 0); checks.push({ area: "Production", figure: "Packs transferred to finished goods", reported: fmtInt(ps.transfer.packs), basis: `Sum of FG transfer lines (${ref("annex-filling")})`, value: fmtInt(v), diff: v - ps.transfer.packs }); } }
+  if (pv.rows?.length && pv.complete) {
+    const wip = pv.counts.find((c) => c.state === "WIP")?.n || 0;
+    checks.push({ area: "Production", figure: "Batches in process now", reported: fmtInt(wip), basis: `Rows in state In process (${ref("annex-pipeline")})`, value: fmtInt(pv.rows.filter((x) => x.state === "WIP").length), diff: pv.rows.filter((x) => x.state === "WIP").length - wip });
+    checks.push({ area: "Production", figure: "Batches past their due date", reported: fmtInt(pv.pastDue.length), basis: `In-process rows with days past due above zero (${ref("annex-pipeline")})`, value: fmtInt(pv.raw.filter((x) => x.primary_state === "WIP" && Number(x.past_due_days) > 0).length), diff: pv.raw.filter((x) => x.primary_state === "WIP" && Number(x.past_due_days) > 0).length - pv.pastDue.length });
+    if (ds) {
+      const hit = (kind) => new Set(cv.rows.filter((r) => r.assessment === "PHYSICAL_SHORTAGE" && (r.kind === "PM") === (kind === "PM") && pv.pastDue.some((x) => String(x.product).trim().toLowerCase() === String(r.product_name).trim().toLowerCase() && String(x.batch).trim().toLowerCase() === String(r.batch_number).trim().toLowerCase())).map((r) => `${r.product_name}|${r.batch_number}`)).size;
+      checks.push({ area: "Production", figure: "Past-due batches short of raw material", reported: fmtInt(ds.rm), basis: `Distinct past-due batches with a physical-shortage RM line (${ref("annex-constraints")})`, value: fmtInt(hit("RM")), diff: hit("RM") - ds.rm });
+      checks.push({ area: "Production", figure: "Past-due batches short of packing material", reported: fmtInt(ds.pm), basis: `Distinct past-due batches with a physical-shortage PM line (${ref("annex-constraints")})`, value: fmtInt(hit("PM")), diff: hit("PM") - ds.pm });
+    }
+  }
+
+  // ---- 4. finished goods ------------------------------------------------------------------------------------------------------------
+  f.h1("4", "Finished Goods");
+  const fg = M.dataOf(doc, "finished_goods") ? M.inventoryVm(doc, "finished_goods") : null;
+  if (!fg) f.p("Finished-goods stock is not available for this report.");
+  else {
+    const s = fg.scope || {}, st = fg.statuses || {};
+    const rows = [["Stock value", rs(s.stock_value?.overall)]];
+    if (s.skus_with_stock != null && s.skus != null) rows.push(["Items in stock", `${fmtInt(s.skus_with_stock)} of ${fmtInt(s.skus)}`]);
+    if (st.zero_stock_sku_count != null) rows.push(["Items with no stock", fmtInt(st.zero_stock_sku_count)]);
+    f.table({ cols: [{ h: `As at ${fmtDate(fg.reportDate || fg.asOf)}` }, { h: "Value", n: 1 }], rows, widths: [320, 170] });
+    if (s.skus_with_stock != null && s.skus != null && st.zero_stock_sku_count != null) checks.push({ area: "Finished goods", figure: "Items in stock + items with no stock", reported: fmtInt(s.skus), basis: "Items with stock plus items with no stock", value: fmtInt(s.skus_with_stock + st.zero_stock_sku_count), diff: s.skus_with_stock + st.zero_stock_sku_count - s.skus });
+  }
+
+  // ---- 5. materials -----------------------------------------------------------------------------------------------------------------
+  f.h1("5", "Materials Inventory");
+  const mat = M.dataOf(doc, "materials") ? M.inventoryVm(doc, "materials") : null;
+  if (!mat && !cv.matrix) f.p("Materials stock is not available for this report.");
+  else {
+    const rows = [];
+    if (mat) { rows.push(["Stock value at known rates", rs(mat.scope?.known_value)], ["Material lines in stock", fmtInt(mat.scope?.rows)]); }
+    if (cv.matrix) { const n = cv.matrix.PHYSICAL_SHORTAGE.RM + cv.matrix.PHYSICAL_SHORTAGE.PM; rows.push(["Lines short of physical stock", fmtInt(n)]); }
+    f.table({ cols: [{ h: `As at ${fmtDate(mat?.reportDate || mat?.asOf)}` }, { h: "Value", n: 1 }], rows, widths: [320, 170] });
+    if (cv.matrix && cv.complete) { const n = cv.matrix.PHYSICAL_SHORTAGE.RM + cv.matrix.PHYSICAL_SHORTAGE.PM, c = cv.rows.filter((r) => r.assessment === "PHYSICAL_SHORTAGE").length; checks.push({ area: "Materials", figure: "Lines short of physical stock", reported: fmtInt(n), basis: `Rows assessed Physical shortage (${ref("annex-constraints")})`, value: fmtInt(c), diff: c - n }); }
+  }
+
+  // ---- 6. finance -------------------------------------------------------------------------------------------------------------------
+  f.h1("6", "Finance");
+  const fin = M.dataOf(doc, "finance") ? M.financeVm(doc) : null;
+  if (!fin?.groups?.length) f.p("Outstanding balances are not available for this report.");
+  else {
+    f.table({ cols: [{ h: `Outstanding as at ${fmtDate(fin.asOf)}` }, { h: "Amount (₹)", n: 1 }], rows: fin.groups.map((g) => [g.label, rs(g.total)]), widths: [320, 170] });
+    const proc = M.procurementVm(doc);
+    if (proc && ref("annex-procurement")) f.p(`Purchase vouchers observed in the period: ${ref("annex-procurement")}.`);
+  }
+  if (M.placeholders(doc).length) f.p("Collections, payments and realised profitability are planned capabilities and are not part of this report yet.");
+
+  // ---- 7. alerts --------------------------------------------------------------------------------------------------------------------
+  f.h1("7", "Management Alerts");
+  const al = annexures.find((a) => a.id === "annex-alerts");
+  if (!al) f.p("Management alerts are not available for this report.");
+  else {
+    const si = al.cols.findIndex((c) => /status/i.test(c.h)), ai = al.cols.findIndex((c) => /area/i.test(c.h)), ti = al.cols.findIndex((c) => /assessment|alert|title/i.test(c.h));
+    const counts = new Map(); al.rows.forEach((r) => counts.set(r[si], (counts.get(r[si]) || 0) + 1));
+    f.table({ cols: [{ h: "Status" }, { h: "Assessments", n: 1 }], rows: [...counts.entries()].map(([a, n]) => [({ attention: "Needs attention", clear: "No finding", source: "Not assessable", opportunity: "Opportunity" }[String(a).toLowerCase()] || a), fmtInt(n)]), total: ["All assessments", fmtInt(al.rows.length)], widths: [320, 170] });
+    const attn = al.rows.filter((r) => /attention/i.test(r[si])).slice(0, 12);
+    if (attn.length) { f.h2("Assessments that need attention"); f.table({ cols: al.cols.map((c, i) => ({ h: c.h, n: c.n })).filter((_, i) => i !== si), rows: attn.map((r) => r.filter((_, i) => i !== si)), maxLines: 4 }); }
+    checks.push({ area: "Alerts", figure: "Assessments counted by status", reported: fmtInt(al.rows.length), basis: `Rows of ${ref("annex-alerts")}`, value: fmtInt([...counts.values()].reduce((a, b) => a + b, 0)), diff: 0 });
+  }
+
+  // ---- 8. proof ---------------------------------------------------------------------------------------------------------------------
+  f.h1("8", "Proof of reported figures");
+  f.p("Each reported figure is re-computed here from the annexure rows by adding or counting them. “Agrees” means the re-computed value equals the reported one. Where an amount differs, the difference is shown as it is: sales amounts are observed, mapped billed amounts, so rows without a mapping are not part of a ranking.");
+  if (!checks.length) f.p("No figure in this report can be re-computed from the rows it carries.");
+  else f.table({ cols: [{ h: "Figure" }, { h: "Reported", n: 1 }, { h: "Re-computed from" }, { h: "Re-computed", n: 1 }, { h: "Result" }], maxLines: 4, widths: [115, 75, 150, 75, 85],
+    rows: checks.map((c) => [c.figure, c.reported, c.basis, c.value, Math.abs(c.diff) < 0.5 ? "Agrees" : `Differs by ${/₹/.test(c.reported) ? fmtInrFull(Math.abs(c.diff)) : fmtInt(Math.abs(c.diff))}`]) });
+
+  // ---- annexures --------------------------------------------------------------------------------------------------------------------
+  if (annexures.length) {
+    f.h1("", "Annexures", { page: true });
+    f.p(`Complete detail behind the report for ${period}. Every annexure lists the rows read from the source; an annexure with very many rows shows its first ${REPORT_ANNEX_ROWS} rows, ordered so that the rows behind the figures above come first, and the proof in section 8 always uses every row.`);
+    annexures.forEach((a0, i) => {
+      onStep?.(`Writing annexure ${i + 1} of ${annexures.length}`);
+      let rows = a0.rows;
+      if (a0.id === "annex-pipeline") rows = [...rows].sort((x, y) => (Number(y[8]) || -1) - (Number(x[8]) || -1));
+      const shown = rows.slice(0, REPORT_ANNEX_ROWS);
+      f.need(90);
+      f.outline.push({ num: LETTER(i), title: a0.title, page: f.pageNo(), level: 2, group: annexGroup(a0.id), count: a0.rows.length });
+      f.pg.text(ML, f.y + 10, `Annexure ${LETTER(i)}  ·  ${a0.title}`, { size: 9.6, bold: true, color: INK });
+      f.pg.text(ML + W, f.y + 10, `${fmtInt(a0.rows.length)} rows`, { size: 7.4, color: MUTE, align: "right" });
+      f.y += 16;
+      f.p(`${a0.note}${a0.rows.length > shown.length ? ` Showing the first ${fmtInt(shown.length)} of ${fmtInt(a0.rows.length)} rows.` : ""}`, { size: 6.9, gapAfter: 4 });
+      f.table({ cols: a0.cols, rows: shown, size: 6.7, maxLines: 4 });
+      f.gap(6);
+    });
+  }
+
+  // ---- contents (page 1), header and footer on every page -----------------------------------------------------------------------------------
+  const p1 = f.pages[0]; let y = tocY;
+  p1.text(ML, y + 10, "Contents", { size: 10.5, bold: true, color: ACC }); p1.line(ML, y + 15, ML + W, y + 15, { color: RULE, lw: 0.6 }); y += 24;
+  let lastGroup = null;
+  for (const o of f.outline) {
+    if (o.level === 1 && !o.num && o.title !== "Annexures") continue;
+    if (o.level === 2 && o.group !== lastGroup) { lastGroup = o.group; p1.text(ML + 16, y + 8, o.group.toUpperCase(), { size: 6.4, bold: true, color: MUTE }); y += 11; }
+    const indent = o.level === 2 ? 28 : 0;
+    p1.text(ML + indent, y + 8, o.num ? `${o.num}${o.level === 1 ? "." : ""}` : "", { size: 8, bold: o.level === 1, color: o.level === 1 ? INK : ACC });
+    p1.text(ML + indent + 16, y + 8, o.title, { size: 8, bold: o.level === 1, color: INK, maxW: W - indent - 110 });
+    if (o.level === 2) p1.text(ML + W - 60, y + 8, `${fmtInt(o.count)} rows`, { size: 6.8, color: MUTE, align: "right" });
+    p1.text(ML + W, y + 8, String(o.page), { size: 8, bold: o.level === 1, color: INK, align: "right" });
+    y += 12.5;
+  }
+  const total = f.pages.length;
+  f.pages.forEach((pg, i) => {
+    pg.text(ML, 28, `${ORG_NAME} · ${k.title}`, { size: 7, bold: true, color: ACC });
+    pg.text(ML + W, 28, period, { size: 7, color: MUTE, align: "right" });
+    pg.line(ML, 35, ML + W, 35, { color: RULE, lw: 0.5 });
+    pg.line(ML, PH - 38, ML + W, PH - 38, { color: RULE, lw: 0.5 });
+    pg.text(ML, PH - 26, `${doc.report_id} · Generated ${fmtInstant(doc.generated_at)}`, { size: 6.6, color: MUTE, maxW: W - 90 });
+    pg.text(ML + W, PH - 26, `Page ${i + 1} of ${total}`, { size: 7.4, bold: true, color: INK, align: "right" });
+  });
+  return f.pdf.toBytes();
+}

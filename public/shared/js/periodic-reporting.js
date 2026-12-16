@@ -1,53 +1,39 @@
-// Periodic Management Reporting — workspace controller, mounted from the Executive Intelligence "Periodic Reporting" drawer (PWA and Electron).
-// It is NOT a standalone application module: there is no page, tile or registration of its own; it opens as a full-screen overlay over EI.
-// One authenticated session, six server RPCs. Live previews are reads; the formal frozen document is created only by an explicit,
-// single, never-retried generation request. Publication records issue inside the application and sends nothing anywhere.
+// Periodic Management Reporting — the Periodic Reporting lens of Executive Intelligence (PWA and Electron).
+// Generate Report reads ONE complete, non-persistent document (ei_periodic_report_document_v1) for the chosen report and period and holds it in memory only.
+// The same document feeds the on-screen report, the WhatsApp infographic and the A4 PDF: changing format never reads it again.
+// Nothing is stored on the server, in the browser or in any cache. People without full issuing rights get the permission-restricted live preview
+// (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261217-pr3";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261217-pr3";
-import { screenHtml, cardsHtml } from "./periodic-reporting-view.js?v=20261217-pr3";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261217-pr3";
-import { wipHtml, wipGateHtml, wipModel, wipXlsx, wipPdf } from "./periodic-reporting-wip.js?v=20261217-pr3";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr3";
-import * as X from "./periodic-reporting-export.js?v=20261217-pr3";
+import * as C from "./periodic-reporting-contract.js?v=20261217-pr4";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261217-pr4";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr4";
+import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261217-pr4";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261217-pr4";
+import { wipHtml, wipGateHtml, wipModel, wipXlsx, wipPdf } from "./periodic-reporting-wip.js?v=20261217-pr4";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr4";
+import * as X from "./periodic-reporting-export.js?v=20261217-pr4";
 
-let host = null, root = null, maskEl = null; // the full-screen workspace overlay, created by openPeriodicWorkspace()
+
+let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()
 const disposers = [];
 const api = liveApi(supabase);
 
-const SECTIONS_OF_CHAPTER = {
-  sales: ["sales_mtd", "sales_fytd", "sales_daily", "sales_territory", "sales_products", "sales_skus", "sales_coverage", "sales_refresh", "sales_comparison"],
-  production: ["production_previous", "production_prior_year", "production_fytd", "production_prior_fytd", "production_daily", "manufacturing", "filling_packing", "production_exceptions", "production_value"],
-  plan: ["plan_attainment", "pipeline"], constraints: ["material_shortages"],
-  position: ["finance", "materials", "finished_goods", "procurement", "kyc", "collections", "payments", "profitability"], alerts: ["alerts"],
-};
-const HEADLINE = ["sales", "production_summary", "plan_attainment", "pipeline", "material_shortages"];
-
 const S = {
+  nav: null, detail: null, annex: null, // detail: the card whose overlay is open
   access: { status: "loading", caps: null }, userId: null, sig: "",
-  kind: "daily", end: C.defaultEnd("daily"), mode: "live", tab: "report", // report | annex
-  ctx: null, ctxError: null, live: {}, loading: new Set(), liveErrors: {},
-  frozen: null, // { doc, meta, snapshot }
-  versions: [], busy: null, notice: null, epoch: 0, annexLimit: 200, view: "report",
+  kind: "daily", end: C.defaultEnd("daily"), view: "report", // report | annex
+  doc: null, abort: null, // the complete on-demand document, in memory only
+  ctx: null, ctxError: null, live: {}, loading: new Set(), liveErrors: {}, full: new Set(), // the restricted preview (section reads)
+  gen: { state: "idle", done: 0, total: 0, at: null }, // idle | loading | ready | partial
+  busy: null, notice: null, epoch: 0, annexLimit: 200,
 };
-let observer = null;
-
-// ---- persistence of issuer-held identifiers (UUIDs only, never document content) --------------------------------------------------------
-const vkey = () => `sasv.periodic.v1.${S.userId}`;
-const loadVersions = () => { try { S.versions = JSON.parse(localStorage.getItem(vkey()) || "[]").filter((v) => v && v.snapshot_id); } catch { S.versions = []; } };
-const saveVersions = () => { try { localStorage.setItem(vkey(), JSON.stringify(S.versions.slice(0, 60))); } catch { /* storage unavailable */ } };
-const rememberVersion = (doc, extra = {}) => {
-  const i = S.versions.findIndex((v) => v.snapshot_id === doc.snapshot_id);
-  const rec = { snapshot_id: doc.snapshot_id, kind: doc.kind, end: doc.to, report_id: doc.report_id, generated_at: doc.generated_at, published_at: doc.published_at || null, ...extra };
-  if (i >= 0) S.versions[i] = { ...S.versions[i], ...rec }; else S.versions.unshift(rec);
-  saveVersions();
-};
-function clearSensitive(reason) {
-  S.epoch++; S.ctx = null; S.live = {}; S.frozen = null; S.loading = new Set(); S.liveErrors = {}; S.versions = []; S.mode = "live";
-  try { if (S.userId) localStorage.removeItem(vkey()); } catch { /* ignore */ }
-  S.notice = reason ? { tone: "warn", text: reason } : null;
+const IDLE = () => ({ state: "idle", done: 0, total: 0, at: null });
+function dropReport() {
+  try { S.abort?.abort(); } catch { /* ignore */ }
+  S.abort = null; S.doc = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; annexCache = { key: "", list: [] };
 }
+function clearSensitive(reason) { S.epoch++; dropReport(); S.notice = reason ? { tone: "warn", text: reason } : null; }
 
 // ---- access ----------------------------------------------------------------------------------------------------------------------------
 async function readAccess() {
@@ -62,14 +48,13 @@ const hasEntry = (caps) => !!caps?.entry?.view;
 
 // ---- helpers -----------------------------------------------------------------------------------------------------------------------------
 const K = (k = S.kind) => C.KINDS[k];
-const doc = () => (S.mode === "frozen" && S.frozen ? S.frozen.doc : liveDoc());
-function liveDoc() {
+const doc = () => S.doc || previewDoc();
+function previewDoc() {
   if (!S.ctx) return null;
   const { capabilities, ...c } = S.ctx;
-  return { ...c, snapshot_id: null, generation_state: "LIVE", published_at: null, sections: S.live };
+  return { ...c, snapshot_id: null, generation_state: "PREVIEW", generated_at: S.gen.at, sections: S.live };
 }
 const issuer = () => C.issuerRights(S.access.caps, S.kind);
-const hardIssuerOk = () => S.access.caps?.entry?.edit === true && (S.access.caps?.specialized?.export?.view === true || S.access.caps?.specialized?.export?.edit === true);
 
 function setBusy(b) { S.busy = b; document.body.classList.toggle("pr-is-busy", !!b); renderMask(); const r = document.getElementById("prApp"); if (r) { if (b) r.setAttribute("inert", ""); else r.removeAttribute("inert"); } }
 let ticker = null;
@@ -80,120 +65,135 @@ function renderMask() {
   maskEl.hidden = false;
   const paint = () => {
     const secs = Math.floor((Date.now() - b.startedAt) / 1000);
-    maskEl.innerHTML = `<div class="pr-mask-card" role="alertdialog" aria-modal="true" aria-labelledby="prMaskT" aria-describedby="prMaskD" aria-busy="true"><div class="pr-orbit" aria-hidden="true"><i></i><i></i><i></i></div><h2 id="prMaskT">${esc(b.title)}</h2><p class="pr-mask-sub">${esc(b.subtitle || "")}</p><p id="prMaskD" class="pr-mask-step">${esc(b.step || "")}</p><div class="pr-indet" aria-hidden="true"><i></i></div><p class="pr-mask-clock" aria-live="off">${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} elapsed</p><p class="pr-mask-hint">${esc(b.hint || "")}</p></div>`;
+    maskEl.innerHTML = `<div class="pr-mask-card" role="alertdialog" aria-modal="true" aria-labelledby="prMaskT" aria-describedby="prMaskD" aria-busy="true"><div class="pr-spin" aria-hidden="true"></div><h2 id="prMaskT">${esc(b.title)}</h2><p class="pr-mask-sub">${esc(b.subtitle || "")}</p><p id="prMaskD" class="pr-mask-step">${esc(b.step || "")}</p><div class="pr-indet" aria-hidden="true"><i></i></div><p class="pr-mask-clock" aria-live="off">${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} elapsed</p><p class="pr-mask-hint">${esc(b.hint || "")}</p></div>`;
   };
   paint();
   clearInterval(ticker); ticker = setInterval(paint, 1000);
 }
 const updateBusy = (patch) => { if (S.busy) { Object.assign(S.busy, patch); renderMask(); } };
 
-// ---- context and live sections -------------------------------------------------------------------------------------------------------------
-async function loadContext() {
-  const epoch = ++S.epoch;
-  S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.frozen = S.mode === "frozen" ? S.frozen : null;
+// ---- generation ---------------------------------------------------------------------------------------------------------------------------
+// Generate Report. Full issuers read the complete document in one request; everyone else gets the restricted section-by-section preview.
+async function run() {
+  S.epoch++; const epoch = S.epoch;
+  dropReport(); S.view = "report"; S.notice = null;
   const problem = C.periodProblem(S.kind, S.end);
   if (problem) { S.ctxError = { kind: "invalid", title: "Check the period", message: problem }; render(); return; }
+  if (issuer().canIssue) return generateDocument(epoch);
+  return runPreview(epoch);
+}
+function assertDocument(d, kind, end) {
+  const bad = (message) => { throw new ReportError({ kind: "incomplete", title: "Incomplete report", message: message + " No report was produced.", retryRead: true }); };
+  if (!d || typeof d !== "object" || Array.isArray(d)) bad("The server returned no report.");
+  if (String(d.contract_version) !== String(C.CONTRACT_VERSION) || d.kind !== kind || d.to !== end || d.report_id !== C.reportId(kind, end)) bad("The report did not match the selected type and period.");
+  if (d.generation_state !== "ON_DEMAND") bad("The server did not return an on-demand report.");
+  if (!d.sections || typeof d.sections !== "object") bad("The report had no sections.");
+  for (const k of kind === "wip" ? ["wip"] : C.sectionKeys(kind)) {
+    const sec = d.sections[k], label = C.SECTION_LABELS[k] || k;
+    if (!sec || typeof sec !== "object") bad(`Section "${label}" is missing.`);
+    if (sec.section !== k || (sec.report_id && sec.report_id !== d.report_id)) bad(`Section "${label}" did not belong to this report.`);
+    const rows = sec.data?.rows;
+    if (Array.isArray(rows)) {
+      if (sec.data.has_more === true) bad(`Section "${label}" was cut short.`);
+      const total = sec.data.total_rows;
+      if (total !== null && total !== undefined && rows.length !== Number(String(total))) bad(`Section "${label}" has ${rows.length} rows but the server counted ${total}.`);
+    }
+  }
+}
+async function generateDocument(epoch) {
+  const kind = S.kind, end = S.end;
+  const ctl = new AbortController(); S.abort = ctl;
+  S.gen = { ...IDLE(), state: "loading" };
+  render();
+  let r;
+  try { r = await api.document(kind, end, { signal: ctl.signal }); }
+  catch (e) {
+    if (epoch !== S.epoch) return;
+    const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
+    S.gen = IDLE(); S.abort = null;
+    if (kind === "wip" && info.kind === "wip-gate") return runPreview(epoch, { fromDocument: true }); // no approved close: show the gate and the read-only diagnostics, never an export
+    return handleError(info, "ctx");
+  }
+  if (epoch !== S.epoch) return;
+  S.abort = null;
+  try { assertDocument(r.doc, kind, end); } catch (e) { S.gen = IDLE(); return handleError(e, "ctx"); }
+  S.doc = { ...r.doc, generated_at: r.doc.generated_at || new Date().toISOString() };
+  S.gen = { ...IDLE(), state: "ready", at: S.doc.generated_at };
+  render();
+}
+// ---- restricted preview: context, then every section, read in order for the person's own access; no exports ----------------------------------------------------
+async function runPreview(epoch, { fromDocument = false } = {}) {
+  S.ctx = null; S.live = {}; S.full = new Set(); S.loading = new Set(); S.liveErrors = {};
   render();
   try {
     const { data } = await api.context(S.kind, S.end);
     if (epoch !== S.epoch) return;
     if (data?.contract_version !== C.CONTRACT_VERSION || data.kind !== S.kind || data.to !== S.end) throw new ReportError({ kind: "schema", title: "Unexpected contract", message: "The server answered with an unknown contract version or period.", retryRead: true });
     S.ctx = data;
-    const sig = capabilitySignature(normalizeCapabilities(data.capabilities));
-    if (S.sig && sig !== S.sig) { clearSensitive("Your access changed. Data from the previous access was cleared."); S.ctx = data; }
-    S.sig = sig; S.access.caps = normalizeCapabilities(data.capabilities);
+    S.access.caps = normalizeCapabilities(data.capabilities);
+    // The server's own capability read is authoritative: a person with issuing rights gets the complete report from this same press of Generate Report.
+    if (!fromDocument && issuer().canIssue) { S.ctx = null; return generateDocument(epoch); }
   } catch (e) { if (epoch !== S.epoch) return; handleError(e, "ctx"); return; }
   render();
-  if (S.kind === "wip") { loadSections(["wip"], epoch); return; }
-  loadSections(HEADLINE.filter((k) => C.sectionKeys(S.kind).includes(k)), epoch);
+  generateReport(epoch);
 }
+async function generateReport(epoch) {
+  const kind = S.kind, end = S.end;
+  const keys = kind === "wip" ? ["wip"] : C.sectionKeys(kind);
+  S.gen = { state: "loading", done: 0, total: keys.length, at: null }; S.liveErrors = {};
+  renderReportOnly();
+  const q = keys.slice(); let done = 0;
+  const worker = async () => {
+    while (q.length) {
+      if (epoch !== S.epoch) return;
+      const k = q.shift(); S.loading.add(k);
+      try {
+        const data = await api.sectionAll(kind, end, k);
+        if (epoch !== S.epoch) return;
+        if (data?.report_id !== C.reportId(kind, end) || data?.section !== k) throw new ReportError({ kind: "unknown", title: "Mismatched section", message: "A section did not match the selected report and was discarded.", retryRead: true });
+        S.live[k] = data; S.full.add(k); delete S.liveErrors[k];
+      } catch (e) {
+        if (epoch !== S.epoch) return;
+        const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
+        if (info.clearState) return handleError(info);
+        S.liveErrors[k] = info;
+      } finally { S.loading.delete(k); if (epoch === S.epoch) { S.gen.done = ++done; schedule(); } }
+    }
+  };
+  await Promise.all(Array.from({ length: 3 }, worker));
+  if (epoch !== S.epoch) return;
+  S.gen = { ...S.gen, state: Object.keys(S.liveErrors).length ? "partial" : "ready", at: new Date().toISOString() };
+  render();
+}
+function loadingHtml() {
+  const g = S.gen, title = K().title, when = C.periodLabel(S.kind, S.end);
+  const sub = g.total ? `Reading ${g.done} of ${g.total} sections from the source.` : "Reading the live sources. This usually takes a few seconds and can take up to 30.";
+  return `<div class="pr-load" role="status" aria-live="polite" aria-busy="true"><div class="pr-spin" aria-hidden="true"></div><h2>Preparing the ${esc(title)}</h2><p class="pr-load-p">${esc(when)}</p><p class="pr-load-s">${esc(sub)}</p><div class="pr-indet" aria-hidden="true"><i></i></div></div>`;
+}
+const genBar = () => {
+  const g = S.gen;
+  if (g.state === "loading") {
+    if (!g.total) return `<p class="pr-gen" role="status"><span class="pr-gen-dot" aria-hidden="true"></span>Preparing the ${esc(K().title.toLowerCase())} from the source. This usually takes a few seconds and can take up to 30.<span class="pr-gen-bar pr-gen-indet" aria-hidden="true"><i></i></span></p>`;
+    return `<p class="pr-gen" role="status"><span class="pr-gen-dot" aria-hidden="true"></span>Reading the preview from the source: ${g.done} of ${g.total} sections.<span class="pr-gen-bar" aria-hidden="true"><i style="width:${Math.round((g.done / g.total) * 100)}%"></i></span></p>`;
+  }
+  if (g.state === "partial") return `<p class="pr-notice pr-notice-warn" role="alert">${Object.keys(S.liveErrors).length} section(s) could not be read. <button class="pr-linkbtn" data-act="regen">Try again</button></p>`;
+  if (g.state === "ready" && !S.doc) return S.kind === "wip" && issuer().canIssue ? "" : `<p class="pr-note">This is a read-only preview for your access. The infographic and PDF are available to people with full reporting rights.</p>`;
+  return "";
+};
 function handleError(e, where) {
   const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
   if (info.clearState) { clearSensitive(info.kind === "denied" ? "Access was refused by the server. Locally held report data was cleared." : null); readAccess().then((r) => { S.access = r; render(); }); }
   if (where === "ctx") S.ctxError = { kind: info.kind, title: info.title, message: info.message, retry: info.retryRead };
   render();
 }
-const queue = []; let running = 0;
-function loadSections(keys, epoch) {
-  let queued = false;
-  for (const k of keys) { if (S.live[k] || S.loading.has(k) || S.liveErrors[k] || queue.some((q) => q.k === k)) continue; S.loading.add(k); queue.push({ k, epoch }); queued = true; }
-  pump(); if (queued) schedule();
-}
-function pump() {
-  while (running < 3 && queue.length) {
-    const { k, epoch } = queue.shift();
-    if (epoch !== S.epoch) { S.loading.delete(k); continue; }
-    running++;
-    const kind = S.kind, end = S.end;
-    api.section(kind, end, k, 200, 0).then(({ data }) => {
-      if (epoch !== S.epoch) return;
-      if (data?.report_id !== C.reportId(kind, end) || data?.section !== k) throw new ReportError({ kind: "unknown", title: "Mismatched section", message: "A section did not match the selected report and was discarded.", retryRead: true });
-      S.live[k] = data; delete S.liveErrors[k];
-    }).catch((e) => {
-      if (epoch !== S.epoch) return;
-      const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
-      if (info.clearState) return handleError(info);
-      S.liveErrors[k] = info;
-    }).finally(() => { running--; S.loading.delete(k); if (S.kind === "wip" && k === "wip" && epoch === S.epoch) render(); else schedule(); pump(); });
-  }
-}
 let raf = 0;
 function schedule() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; renderReportOnly(); }); }
 
-// ---- explicit generation (version-creating, never retried) -----------------------------------------------------------------------------------
-async function generate() {
-  if (api.isGenerating() || S.busy) return;
-  const k = K();
-  const ok = await confirmDialog({ title: `Generate ${k.title}?`, body: `This freezes a new draft version of the report for ${C.periodLabel(S.kind, S.end)} on the server. Only you can read it. Nothing is sent to anyone.`, confirm: "Generate frozen version", tone: "primary" });
-  if (!ok) return;
-  const epoch = S.epoch;
-  const typical = C.TYPICAL_GENERATION_SECONDS[S.kind];
-  setBusy({ guard: true, startedAt: Date.now(), title: `Generating ${k.title}`, subtitle: C.periodLabel(S.kind, S.end), step: "The server is assembling and freezing the report.", hint: `${typical ? `Typically about ${Math.round(typical)} seconds. ` : ""}The server allows up to 30 seconds. Please keep this page open; nothing else can be started meanwhile.` });
-  let snapshot, ms;
-  try { ({ snapshot, ms } = await api.generate(S.kind, S.end)); }
-  catch (e) { setBusy(null); return showError(e, { generation: true }); }
-  const rec = { snapshot_id: snapshot, kind: S.kind, end: S.end, report_id: C.reportId(S.kind, S.end), generated_at: new Date().toISOString(), generate_ms: ms };
-  S.versions.unshift(rec); saveVersions();
-  await openSnapshot(snapshot, { fromGenerate: true, generateMs: ms, epoch });
-}
-async function openSnapshot(snapshot, { fromGenerate = false, generateMs = null } = {}) {
-  const k = K();
-  if (!S.busy) setBusy({ guard: true, startedAt: Date.now(), title: "Retrieving the frozen document", subtitle: C.periodLabel(S.kind, S.end), step: "Reading the manifest.", hint: "Large documents are read in server pages and checked for completeness." });
-  else updateBusy({ title: "Retrieving the frozen document", step: "Reading the manifest.", hint: "Large documents are read in server pages and checked for completeness." });
-  try {
-    const r = await api.retrieveFrozen(snapshot, { onProgress: ({ done, total, section }) => updateBusy({ step: `Section ${done} of ${total} verified · ${C.SECTION_LABELS[section] || section}` }) });
-    const d = r.doc;
-    S.kind = d.kind; S.end = d.to; S.mode = "frozen";
-    S.frozen = { doc: d, meta: { ...r.meta, generateMs }, snapshot };
-    rememberVersion(d, generateMs ? { generate_ms: generateMs } : {});
-    S.annexLimit = 200; S.view = "report";
-    S.notice = { tone: "ok", text: fromGenerate ? `Frozen version created${generateMs ? ` in ${(generateMs / 1000).toFixed(1)} s` : ""} and verified: ${r.meta.calls} server reads, document fingerprint ${r.meta.fingerprint}. It is a draft until you publish it.` : `Frozen document retrieved and verified (fingerprint ${r.meta.fingerprint}).` };
-  } catch (e) { setBusy(null); return showError(e, { retrieveSnapshot: snapshot }); }
-  setBusy(null);
-  render();
-}
-async function publish() {
-  const f = S.frozen; if (!f || S.busy) return;
-  const d = f.doc;
-  const ok = await confirmDialog({ title: "Publish this report?", body: "Publication records this version as the issued report inside the application. It does not email, message or send it to anyone. Publishing again is harmless.", confirm: "Publish", tone: "primary" });
-  if (!ok) return;
-  setBusy({ guard: true, startedAt: Date.now(), title: "Recording publication", subtitle: d.report_id, step: "Writing the issue timestamp.", hint: "No message is sent." });
-  try {
-    const { data } = await api.publish(f.snapshot);
-    d.published_at = typeof data === "string" ? data : String(data); d.publication_state = "PUBLISHED";
-    rememberVersion(d);
-    S.notice = { tone: "ok", text: `Published ${C.fmtInstant(d.published_at)}. Recorded in the application only; nothing was transmitted.` };
-  } catch (e) { setBusy(null); return showError(e, {}); }
-  setBusy(null); render();
-}
-
 // ---- errors / dialogs -----------------------------------------------------------------------------------------------------------------------
-function showError(e, o = {}) {
+function showError(e) {
   const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
   if (info.clearState) { clearSensitive(null); readAccess().then((r) => { S.access = r; render(); }); }
-  const extra = o.generation ? `<p class="pr-dlg-warn">${info.unknownOutcome ? "The server may or may not have created a frozen version. <b>No automatic retry was made</b> — a retry could create a second version. If you generate again, do so deliberately." : "No version was created and no retry was attempted."}</p>` : "";
-  const retry = o.retrieveSnapshot ? `<button class="pr-btn" data-act="retry-open" data-id="${esc(o.retrieveSnapshot)}">Retry reading this snapshot</button>` : "";
-  openDialog(`<h2>${esc(info.title)}</h2><p>${esc(info.message)}</p>${info.code ? `<p class="pr-fine">Code ${esc(info.code)}</p>` : ""}${extra}<div class="pr-dlg-actions">${retry}<button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`, { role: "alertdialog" });
+  openDialog(`<h2>${esc(info.title)}</h2><p>${esc(info.message)}</p>${info.code ? `<p class="pr-fine">Code ${esc(info.code)}</p>` : ""}<div class="pr-dlg-actions"><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`, { role: "alertdialog" });
   render();
 }
 let dlgEl = null;
@@ -203,157 +203,191 @@ function openDialog(html, { role = "dialog" } = {}) {
   dlgEl.innerHTML = `<div class="pr-dlg" role="${role}" aria-modal="true" tabindex="-1">${html}</div>`;
   host.appendChild(dlgEl);
   dlgEl.querySelector(".pr-dlg").focus();
-  dlgEl.addEventListener("click", (ev) => { const a = ev.target.closest("[data-act]")?.dataset.act; if (a === "dlg-close") closeDialog(); if (a === "retry-open") { const id = ev.target.closest("[data-id]").dataset.id; closeDialog(); openSnapshot(id); } });
+  dlgEl.addEventListener("click", (ev) => { const a = ev.target.closest("[data-act]")?.dataset.act; if (a === "dlg-close") closeDialog(); });
   dlgEl.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeDialog(); });
 }
 function closeDialog() { dlgEl?.remove(); dlgEl = null; }
-function confirmDialog({ title, body, confirm, tone }) {
-  return new Promise((resolve) => {
-    openDialog(`<h2>${esc(title)}</h2><p>${esc(body)}</p><div class="pr-dlg-actions"><button class="pr-btn pr-btn-${tone || "primary"}" data-c="1">${esc(confirm)}</button><button class="pr-btn pr-btn-ghost" data-c="0">Cancel</button></div>`);
-    dlgEl.addEventListener("click", (ev) => { const b = ev.target.closest("[data-c]"); if (b) { closeDialog(); resolve(b.dataset.c === "1"); } });
-    dlgEl.addEventListener("keydown", (ev) => { if (ev.key === "Escape") resolve(false); });
-  });
-}
 
 // ---- exports ------------------------------------------------------------------------------------------------------------------------------
-function ensureFrozenForExport() {
-  const f = S.frozen;
-  if (!f || S.mode !== "frozen") { S.notice = { tone: "warn", text: "Exports are produced from a frozen, verified document. Generate one first so every row is complete." }; render(); return null; }
-  return f.doc;
+// Two formats from the one in-memory document: a WhatsApp infographic and a complete A4 PDF. They need the export right and the complete document,
+// and read nothing further from the server. The WIP statement is exported only when the server has certified the close.
+const exportRight = (caps = S.access.caps) => caps?.specialized?.export?.view === true || caps?.specialized?.export?.edit === true;
+const wipCertified = () => S.doc?.sections?.wip?.status === "CERTIFIED";
+function exportWhy() {
+  if (S.gen.state === "loading") return "Available when the report is ready";
+  if (!S.doc) { const m = issuer().missing; return m.length ? `Needs ${m.join(", ")}` : S.gen.state === "ready" ? "Needs full reporting rights" : "Generate the report first"; }
+  if (!exportRight()) return "Needs the Finance export right";
+  if (S.kind === "wip" && !wipCertified()) return "Needs an approved, reconciled close";
+  return "";
+}
+const canExportNow = () => !S.busy && !exportWhy();
+function exportDoc() {
+  const why = exportWhy();
+  if (why) { S.notice = { tone: "warn", text: why + "." }; render(); return null; }
+  return S.doc;
 }
 async function withExport(title, fn) {
   if (S.busy) return;
   setBusy({ guard: true, startedAt: Date.now(), title, subtitle: K().title, step: "Preparing…", hint: "This runs on your device. Nothing is sent to a server." });
-  try { await fn((step) => updateBusy({ step })); } catch (e) { setBusy(null); return showError(Object.assign(e instanceof Error ? e : new Error(String(e)), { code: e?.code }), {}); }
+  try { await fn((step) => updateBusy({ step })); } catch (e) { setBusy(null); return showError(Object.assign(e instanceof Error ? e : new Error(String(e)), { code: e?.code })); }
   setBusy(null);
 }
-async function exportCards() {
-  const d = ensureFrozenForExport(); if (!d) return;
-  let fallback = null;
-  await withExport("Creating mobile report images", async (step) => {
-    const cards = cardsHtml(d, {});
+// Share infographic: one portrait image. The share sheet needs a fresh tap on iPhone, so the finished image is shown with Share and Save buttons.
+async function shareInfographic() {
+  const d = exportDoc(); if (!d) return;
+  const card = infographicCard(d);
+  let fallback = null, shown = null;
+  await withExport("Creating the infographic", async (step) => {
     step("Checking this browser can create images");
-    if (!(await X.rasterWorks())) { fallback = "This browser cannot turn report pages into image files (common on iPhone and iPad)."; return; }
-    let imgs;
-    try { imgs = await X.cardImages(cards, { onProgress: ({ done, total }) => step(`Image ${done} of ${total}`) }); }
+    if (!(await X.rasterWorks())) { fallback = "This browser cannot turn the infographic into an image file."; return; }
+    try { const [im] = await X.cardImages([card], { onProgress: () => step("Drawing the infographic") }); shown = im; }
     catch (e) { if (e instanceof X.RasterUnavailable) { fallback = e.message; return; } throw e; }
-    const files = imgs.map((im, i) => new File([im.blob], `${X.fileStem(d)}-${String(i + 1).padStart(2, "0")}-${im.id}.png`, { type: "image/png" }));
-    S.images = imgs;
-    setBusy(null);
-    openImagesDialog(imgs, files, d);
   });
-  if (fallback) openCardViewer(d, fallback);
+  if (shown) openInfographicDialog(shown, new File([shown.blob], `${X.fileStem(d)}-infographic.png`, { type: "image/png" }));
+  else if (fallback) openCardViewer(card, fallback);
 }
-// Reliable fallback where image files cannot be produced: the same portrait cards, shown natively at phone width, to screenshot and share.
-function openCardViewer(d, why) {
-  const cards = cardsHtml(d, {});
-  openDialog(`<h2>Report cards for screenshots</h2><p>${esc(why || "")} Here are the same portrait cards, ready to screenshot: on iPhone press <b>Side + Volume Up</b>, on Android <b>Power + Volume Down</b>, then share each screenshot into WhatsApp. The A4 PDF export is also available from the Export menu.</p><div class="pr-cardview" id="prCardView">${cards.map((c, i) => `<figure class="pr-cardview-i"><figcaption>${i + 1} of ${cards.length} · ${esc(c.title)}</figcaption><div class="pr-cardview-fit">${c.html}</div></figure>`).join("")}</div><div class="pr-dlg-actions"><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`);
+function openCardViewer(card, why) {
+  openDialog(`<h2>Infographic</h2><p>${esc(why || "")} Here is the same infographic. To share it, take a screenshot (iPhone: <b>Side + Volume Up</b>; Android: <b>Power + Volume Down</b>) and send that to WhatsApp. The PDF is also available.</p><div class="pr-cardview" id="prCardView"><figure class="pr-cardview-i"><div class="pr-cardview-fit">${card.html}</div></figure></div><div class="pr-dlg-actions"><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`);
   dlgEl.classList.add("pr-dlg-wide");
-  const fit = () => { const box = document.getElementById("prCardView"); if (!box) return; const z = Math.min(1, (box.clientWidth - 2) / 540); box.style.setProperty("--pr-z", String(z)); };
+  const fit = () => { const box = document.getElementById("prCardView"); if (!box) return; box.style.setProperty("--pr-z", String(Math.min(1, (box.clientWidth - 2) / 540))); };
   fit(); requestAnimationFrame(fit);
 }
-function openImagesDialog(imgs, files, d) {
-  const urls = imgs.map((im) => URL.createObjectURL(im.blob));
-  openDialog(`<h2>Mobile report images</h2><p>${imgs.length} portrait images (${imgs[0].width} px wide) in reading order. Share them one by one into WhatsApp, or save them. <button class="pr-linkbtn" data-act2="viewer">Screenshot view</button></p><div class="pr-imgstrip">${imgs.map((im, i) => `<figure><img src="${urls[i]}" alt="${esc(im.title)} — card ${i + 1} of ${imgs.length}" loading="lazy"><figcaption>${i + 1}. ${esc(im.title)} <a href="${urls[i]}" download="${esc(files[i].name)}">Save</a></figcaption></figure>`).join("")}</div><div class="pr-dlg-actions"><button class="pr-btn" data-act2="share">Share images…</button><button class="pr-btn pr-btn-ghost" data-act2="zip">Download all (zip)</button><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`);
+function openInfographicDialog(im, file) {
+  const url = URL.createObjectURL(im.blob);
+  const canShare = !!navigator.canShare?.({ files: [file] });
+  openDialog(`<h2>Infographic ready</h2><p>${esc(K().title)} · ${esc(C.periodLabel(S.kind, S.end))}. One portrait image (${im.width} × ${im.height} px) for WhatsApp.</p><div class="pr-imgstrip pr-imgone"><figure><img src="${url}" alt="${esc(K().title)} infographic for ${esc(C.periodLabel(S.kind, S.end))}"></figure></div><div class="pr-dlg-actions">${canShare ? `<button class="pr-btn pr-btn-primary" data-act2="share">Share…</button>` : ""}<a class="pr-btn${canShare ? "" : " pr-btn-primary"}" href="${url}" download="${esc(file.name)}">Save image</a><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`);
   dlgEl.classList.add("pr-dlg-wide");
-  dlgEl.addEventListener("click", async (ev) => {
-    const a = ev.target.closest("[data-act2]")?.dataset.act2;
-    if (a === "share") { const ok = await X.shareFiles(files, { title: `${K().title} · ${C.periodLabel(S.kind, S.end)}` }); if (!ok) S.notice = { tone: "warn", text: "This browser cannot open the share sheet for images. Use Save or Download all." }, render(); }
-    if (a === "viewer") { closeDialog(); openCardViewer(d, "Showing the cards for screenshots."); }
-    if (a === "zip") X.download(await X.zipImages(imgs, X.fileStem(d)), `${X.fileStem(d)}-images.zip`, "application/zip");
+  const mine = dlgEl;
+  mine.addEventListener("click", async (ev) => {
+    if (ev.target.closest("[data-act2]")?.dataset.act2 !== "share") return;
+    const ok = await X.shareFiles([file], { title: `${K().title} · ${C.periodLabel(S.kind, S.end)}` });
+    if (!ok) { S.notice = { tone: "warn", text: "This device could not open the share sheet. Use Save image." }; render(); }
   });
+  const obs = new MutationObserver(() => { if (dlgEl !== mine) { URL.revokeObjectURL(url); obs.disconnect(); } });
+  obs.observe(host, { childList: true });
 }
-const PDF_PARTS = {
-  executive: { label: "executive report", suffix: "executive", title: "Building the executive report PDF" },
-  annexures: { label: "detailed annexures", suffix: "annexures", title: "Building the annexures PDF" },
-  complete: { label: "complete document", suffix: "complete", title: "Building the complete A4 PDF" },
-};
-async function exportPdf(part = "complete") {
-  const d = ensureFrozenForExport(); if (!d) return;
-  const P = PDF_PARTS[part];
-  await withExport(P.title, async (step) => {
-    const ann = part === "executive" ? [] : buildAnnexures(d);
-    const execHtml = part === "annexures" ? "" : screenHtml(d, { a4: true });
-    const bytes = await X.managementPdf({ doc: d, execHtml, annexures: ann, onStep: step, part });
-    X.download(bytes, `${X.fileStem(d)}-${P.suffix}.pdf`, "application/pdf");
-    const rows = ann.reduce((a, x) => a + x.count, 0).toLocaleString("en-IN");
-    S.notice = { tone: "ok", text: part === "executive" ? "PDF created: executive report only (no annexures)." : part === "annexures" ? `PDF created: ${ann.length} annexures with every row (${rows} rows).` : `PDF created: executive report plus ${ann.length} annexures with every row (${rows} annexure rows).` };
+// Download PDF: the complete A4 report (executive pages plus the detailed annexures), or the formal Finance statement for WIP.
+async function downloadPdf() {
+  const d = exportDoc(); if (!d) return;
+  if (S.kind === "wip") return wipDownload("pdf");
+  await withExport("Building the A4 PDF", async (step) => {
+    const ann = buildAnnexures(d);
+    const bytes = await X.managementPdf({ doc: d, annexures: ann, onStep: step });
+    X.download(bytes, `${X.fileStem(d)}.pdf`, "application/pdf");
+    S.notice = { tone: "ok", text: `PDF created: the written report, the proof of every reported figure and ${ann.length} annexures.` };
   });
   render();
 }
-function printReport(mode = "executive") { // executive | annexures | complete
-  const d = ensureFrozenForExport(); if (!d) return;
-  document.body.classList.toggle("pr-print-annex", mode !== "executive");
-  document.body.classList.toggle("pr-print-annex-only", mode === "annexures");
-  S.printAll = mode !== "executive"; renderReportOnly(true);
-  X.printWith({ title: `${X.fileStem(d)}${mode === "executive" ? "-executive" : mode === "annexures" ? "-annexures" : "-complete"}`, header: `${d.report_id} · ${d.publication_state === "PUBLISHED" ? "Published" : "Draft"}`, wip: false });
-}
 function wipDownload(kind) {
-  const d = ensureFrozenForExport(); if (!d) return;
+  const d = exportDoc(); if (!d) return;
   const stem = `SASV-WIP-${d.to}`;
   try {
     if (kind === "xlsx") X.download(wipXlsx(d), `${stem}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     if (kind === "pdf") X.download(wipPdf(d), `${stem}.pdf`, "application/pdf");
-    if (kind === "print") X.printWith({ title: stem, landscape: true, header: `${d.report_id}`, wip: true });
   } catch (e) { showError(e); }
 }
 
 // ---- rendering ----------------------------------------------------------------------------------------------------------------------------
+const MONTHLY = (k) => k === "monthly" || k === "wip";
+const PERIOD_LABEL = { daily: "Day", weekly: "Week of", monthly: "Month", wip: "Month" };
+const PERIOD_TIP = { daily: "Choose the day (yesterday or earlier)", weekly: "Choose any date; the report covers that week, Monday to Sunday", monthly: "Choose the month", wip: "Choose the month of the statement" };
 function periodControls() {
-  const k = S.kind, ends = C.recentEnds(k, 14);
-  const opts = ends.map((e) => `<option value="${e}"${e === S.end ? " selected" : ""}>${esc(C.periodLabel(k, e))}</option>`).join("");
-  const custom = ends.includes(S.end) ? "" : `<option value="${S.end}" selected>${esc(C.periodLabel(k, S.end))}</option>`;
-  return `<div class="pr-field"><label for="prPeriod">Period</label><select id="prPeriod">${custom}${opts}</select></div><div class="pr-field pr-field-date"><label for="prArchive">Archive date</label><input id="prArchive" type="date" min="${C.ARCHIVE_START}" max="${C.defaultEnd(k)}" value="${esc(S.end)}" aria-describedby="prArchiveH"><small id="prArchiveH">${k === "weekly" ? "Snaps to the week’s Sunday" : k === "daily" ? "Yesterday or earlier" : "Snaps to a month end"}</small></div>`;
+  const k = S.kind, max = C.defaultEnd(k), m = MONTHLY(k);
+  const input = m
+    ? `<input type="month" id="prDate" value="${esc(S.end.slice(0, 7))}" min="${esc(C.ARCHIVE_START.slice(0, 7))}" max="${esc(max.slice(0, 7))}" aria-label="${esc(PERIOD_TIP[k])}">`
+    : `<input type="date" id="prDate" value="${esc(S.end)}" min="${esc(C.ARCHIVE_START)}" max="${esc(max)}" aria-label="${esc(PERIOD_TIP[k])}">`;
+  return `<span class="sx-chip sx-chip-info sx-chip-date sx-ctl" title="${esc(PERIOD_TIP[k])}"><label class="sx-ctl-lab"><span class="sx-ctl-l">${PERIOD_LABEL[k]}</span>${input}</label></span><span class="pr-range">${esc(C.periodLabel(k, S.end))}</span>`;
 }
-function versionsFor() { return S.versions.filter((v) => v.kind === S.kind && v.end === S.end); }
+const SV = (p) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const IC = { run: SV('<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/>'), share: SV('<path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>'), pdf: SV('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6"/><path d="m9.5 14.5 2.5 2.5 2.5-2.5"/>'), more: SV('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'), retry: SV('<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/>') };
+const ibtn = (cls, act, label, icon, extra = "") => `<button class="pr-btn ${cls} pr-ic" data-act="${act}" aria-label="${esc(label)}"${extra.includes("title=") ? "" : ` title="${esc(label)}"`}${extra}>${icon}<span class="pr-bl">${esc(label)}</span></button>`;
+function preparedNote() { const d = doc(); return d && S.kind !== "wip" && d.generated_at ? `<span class="pr-prep">Prepared ${esc(C.fmtInstant(d.generated_at))}</span>` : ""; }
 function toolbar() {
-  const d = doc(), frozen = S.mode === "frozen" && S.frozen;
-  const iss = issuer(), hard = hardIssuerOk();
-  const wipBlocked = S.kind === "wip" && !(S.live.wip?.status === "CERTIFIED");
-  const canGen = !!S.ctx && hard && !wipBlocked;
-  const genWhy = !S.ctx ? "" : !hard ? `Needs ${iss.missing.slice(0, 2).join(" and ") || "issuing rights"}` : wipBlocked ? "Server gate: no approved WIP close" : "";
-  const vs = versionsFor();
+  const ok = canExportNow(), why = exportWhy();
+  const dis = ok ? "" : ` disabled${why ? ` title="${esc(why)}"` : ""}`;
   return `<div class="pr-toolbar" role="toolbar" aria-label="Report actions">
-    <div class="pr-seg" role="tablist" aria-label="View">${["live", "frozen"].map((m) => `<button role="tab" aria-selected="${S.mode === m}" data-act="mode" data-m="${m}"${m === "frozen" && !frozen && !vs.length ? " disabled" : ""}>${m === "live" ? "Live preview" : "Frozen document"}</button>`).join("")}</div>
+    <div class="pr-tl">${periodControls()}${ibtn("pr-btn-primary", "run", "Generate Report", IC.run, S.busy || S.gen.state === "loading" ? " disabled" : "")}${preparedNote()}</div>
     <div class="pr-actions">
-      <button class="pr-btn pr-btn-primary" data-act="generate"${canGen && !S.busy ? "" : " disabled"} title="${esc(genWhy)}">Generate frozen version</button>
-      <button class="pr-btn" data-act="publish"${frozen && !d?.published_at && hard ? "" : " disabled"}>${frozen && d?.published_at ? "Published ✓" : "Publish"}</button>
-      <details class="pr-menu"><summary class="pr-btn"${frozen ? "" : ' aria-disabled="true"'}>Export ▾</summary><div class="pr-menu-list" role="menu">${S.kind === "wip" ? `<button role="menuitem" data-act="wip-xlsx">Spreadsheet (.xlsx)</button><button role="menuitem" data-act="wip-pdf">PDF file</button><button role="menuitem" data-act="wip-print">Print / save as PDF</button>` : `<p class="pr-menu-h" role="presentation">Executive report</p><button role="menuitem" data-act="cards">Mobile images (WhatsApp)</button><button role="menuitem" data-act="pdf-exec">A4 PDF · executive report</button><button role="menuitem" data-act="print-exec">Print · executive report</button><p class="pr-menu-h" role="presentation">Detailed annexures</p><button role="menuitem" data-act="pdf-annex">A4 PDF · annexures only</button><button role="menuitem" data-act="print-annex">Print · annexures only</button><p class="pr-menu-h" role="presentation">Complete document</p><button role="menuitem" data-act="pdf-all">A4 PDF · executive + annexures</button><button role="menuitem" data-act="print-all">Print · executive + annexures</button>`}</div></details>
-    </div></div>${genWhy && S.ctx && S.mode === "live" ? `<p class="pr-hint">${esc(genWhy)}.</p>` : ""}${!frozen && !S.busy ? `<p class="pr-hint pr-hint-soft">Exports use a frozen document so every row is complete.</p>` : ""}`;
-}
-function versionList() {
-  const vs = versionsFor();
-  return `<details class="pr-vers"${vs.length ? "" : " hidden"}><summary>Your frozen versions for this period (${vs.length})</summary><ul>${vs.map((v) => `<li><button class="pr-linkbtn" data-act="open" data-id="${esc(v.snapshot_id)}">${esc(C.fmtInstant(v.generated_at))}</button> ${v.published_at ? chip("Published", "certified") : chip("Draft", "provisional")}<code>${esc(v.snapshot_id.slice(0, 8))}…</code></li>`).join("")}</ul></details>
-  <details class="pr-open"><summary>Open a version by its ID</summary><form data-form="open"><label for="prSnap" class="pr-sr">Snapshot ID</label><input id="prSnap" inputmode="latin" autocomplete="off" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000" pattern="[0-9a-fA-F-]{36}"><button class="pr-btn">Open</button></form><p class="pr-fine">Snapshots are readable only by the account that generated them.</p></details>`;
+      ${ibtn("pr-btn-export", "share-image", "Share infographic", IC.share, dis)}
+      ${ibtn("pr-btn-export", "pdf", "Download PDF", IC.pdf, dis)}
+      ${S.kind === "wip" && ok ? `<details class="pr-menu pr-more"><summary class="pr-btn pr-ic" aria-label="More Finance exports" title="More Finance exports">${IC.more}<span class="pr-bl">More</span></summary><div class="pr-menu-list" role="menu"><button role="menuitem" data-act="wip-xlsx">Finance spreadsheet (.xlsx)</button></div></details>` : ""}
+    </div></div>`;
 }
 function body() {
   const d = doc();
-  if (S.ctxError) return `<div class="pr-error" role="alert"><h2>${esc(S.ctxError.title)}</h2><p>${esc(S.ctxError.message)}</p>${S.ctxError.retry ? `<button class="pr-btn" data-act="reload">Try again</button>` : ""}</div>`;
-  if (!d) return `<div class="pr-skel-doc" aria-busy="true"><i></i><i></i><i></i><i></i></div>`;
-  if (S.kind === "wip") return wipBody(d);
-  const ctx = { live: S.mode === "live", loading: S.loading };
+  if (S.ctxError) return `<div class="pr-error" role="alert"><h2>${esc(S.ctxError.title)}</h2><p>${esc(S.ctxError.message)}</p>${S.ctxError.retry ? ibtn("", "reload", "Try again", IC.retry) : ""}</div>`;
+  if (!d && S.gen.state === "idle" && !S.ctx) return idleHtml();
+  if (!d) return loadingHtml();
+  if (S.kind === "wip") return `${genBar()}${wipBody(d)}`;
+  const ctx = { live: !S.doc, loading: S.loading };
   const ann = buildAnnexuresCached(d);
-  const tabs = `<div class="pr-seg pr-seg-sub" role="tablist"><button role="tab" aria-selected="${S.view === "report"}" data-act="view" data-v="report">Report</button><button role="tab" aria-selected="${S.view === "annex"}" data-act="view" data-v="annex">Annexures${ann.length ? ` (${ann.length})` : ""}</button></div>`;
-  const annexHtml = `<div class="pr-annexes"><p class="pr-note">Complete detail behind the report. ${S.mode === "live" ? "Live preview rows are those loaded so far; the frozen document is complete." : "Every row of the frozen document is included in the PDF and print copies."}</p>${annexIndexHtml(ann)}${ann.map((a) => annexSectionHtml(a, S.printAll ? Infinity : S.annexLimit)).join("")}</div>`;
-  return `${tabs}<div class="pr-reportview" ${S.view === "report" ? "" : "hidden"}>${screenHtml(d, ctx)}</div><div class="pr-annexview${S.view === "annex" ? "" : " pr-print-only"}" ${S.view === "annex" ? "" : ""}>${S.view === "annex" || S.mode === "frozen" ? annexHtml : ""}</div>`;
+  const annexAll = `<div class="pr-annexes"><p class="pr-note">Complete detail behind the report, read from the source for this period. Every row is included in the PDF.</p>${annexIndexHtml(ann)}${ann.map((a) => annexSectionHtml(a, S.annexLimit)).join("")}</div>`;
+  return `${viewBar()}<div class="pr-scroll${S.view === "report" ? "" : " ps-fit"}">${genBar()}<div class="pr-reportview" ${S.view === "report" ? "" : "hidden"}>${screenHtml(d, ctx)}</div><div class="pr-annexview${S.view === "annex" ? "" : " pr-print-only"}">${S.view === "annex" ? annexScreen(ann) : S.gen.state === "ready" ? annexAll : ""}</div><div class="pr-notesview" ${S.view === "notes" ? "" : "hidden"}>${S.view === "notes" ? sourceNotesHtml(d) : ""}</div></div>`;
+}
+const LETTER = (i) => String.fromCharCode(65 + i);
+const AX_PAGE = 120; // rows drawn first and added per scroll
+function annexScreen(ann) {
+  if (!ann.length) return `<p class="pr-note">This report has no annexures.</p>`;
+  const cur = ann.find((a) => a.id === S.annex) || ann[0], idx = ann.indexOf(cur);
+  const items = ann.map((a, i) => ({ act: "annex", attr: `data-id="${esc(a.id)}"`, label: `${LETTER(i)} · ${a.title}`, purpose: `${a.count.toLocaleString("en-IN")} rows`, on: a.id === cur.id }));
+  const groups = []; ann.forEach((a, i) => { const g = annexGroup(a.id); let e = groups.find((x) => x[0] === g); if (!e) groups.push((e = [g, []])); e[1].push([a, i]); });
+  const toc = `<nav class="ps-toc" aria-label="Contents"><h3>Contents</h3>${groups.map(([g, list]) => `<div class="ps-toc-g"><h4>${esc(g)}</h4>${list.map(([a, i]) => `<button type="button" class="ps-toc-i${a.id === cur.id ? " on" : ""}" data-act="annex" data-id="${esc(a.id)}"${a.id === cur.id ? ' aria-current="true"' : ""}><b>${LETTER(i)}</b><span class="ps-toc-t">${esc(a.title)}</span><i aria-hidden="true"></i><small>${a.count.toLocaleString("en-IN")}</small></button>`).join("")}</div>`).join("")}</nav>`;
+  const shown = Math.min(AX_PAGE, cur.rows.length);
+  return `<div class="ps-ax">${toc}<div class="ps-ax-sel">${dropdown("annex", "Annexure", items)}</div><section class="ps-card ps-ax-card"><header class="ps-ch"><h2>Annexure ${LETTER(idx)} · ${esc(cur.title)}</h2><span class="ps-asof" data-ax-count>${axCount(shown, cur.rows.length)}</span></header><div class="ps-cb"><p class="ps-note ps-wide">${esc(cur.note)}</p><details class="ps-drawer ps-narrow"><summary>About this annexure</summary><p class="ps-note">${esc(cur.note)}</p></details><div class="ps-tbwrap" data-annex-id="${esc(cur.id)}" data-shown="${shown}">${annexTableHtml(cur, shown)}</div></div></section></div>`;
+}
+const axCount = (shown, total) => (shown < total ? `${shown.toLocaleString("en-IN")} of ${total.toLocaleString("en-IN")} rows` : `${total.toLocaleString("en-IN")} rows`);
+// Infinite scrolling: as the table nears its end the next rows are appended in place (no re-render, no button).
+function onTableScroll(ev) {
+  let w = ev.target;
+  if (w instanceof Element && (w.classList.contains("pr-scroll") || (w !== host && w.contains(host)))) { const t = w.querySelector(".ps-tbwrap[data-annex-id]"); if (!t || w.scrollTop + w.clientHeight < w.scrollHeight - 400) return; w = t; }
+  else if (!(w instanceof Element) || !w.classList.contains("ps-tbwrap") || !w.dataset.annexId) return;
+  else if (w.scrollTop + w.clientHeight < w.scrollHeight - 300) return;
+  const a = annexCache.list.find((x) => x.id === w.dataset.annexId), from = Number(w.dataset.shown);
+  if (!a || from >= a.rows.length) return;
+  const to = Math.min(a.rows.length, from + AX_PAGE);
+  w.querySelector("tbody").insertAdjacentHTML("beforeend", annexRowsHtml(a, from, to));
+  w.dataset.shown = String(to);
+  const c = host.querySelector("[data-ax-count]"); if (c) c.textContent = axCount(to, a.rows.length);
 }
 let annexCache = { key: "", list: [] };
 function buildAnnexuresCached(d) {
-  const key = `${d.snapshot_id}|${d.report_id}|${Object.keys(S.live).length}|${S.mode}|${Object.values(d.sections || {}).map((s) => s?.data?.rows?.length ?? 0).join(",")}`;
+  const key = `${d.report_id}|${d.generated_at}|${Object.keys(d.sections || {}).length}|${Object.values(d.sections || {}).map((s) => s?.data?.rows?.length ?? 0).join(",")}`;
   if (annexCache.key !== key) annexCache = { key, list: buildAnnexures(d) };
   return annexCache.list;
 }
 function wipBody(d) {
   const sec = d.sections?.wip;
-  if (S.mode === "live" || !S.frozen) {
-    if (!sec) return `<div class="pr-skel-doc" aria-busy="true"><i></i><i></i><i></i></div>`;
-    if (sec.status === "CERTIFIED") return `<div class="pw-ready"><p>${chip("Certified", "certified")} The server reports an approved, reconciled close for ${esc(C.periodLabel("wip", d.to))}. Generate a frozen version to review, publish and export it.</p></div>`;
-    const diag = sec.status === "PARTIAL" && sec.data ? `<details class="pw-diag-wrap"><summary>Diagnostic detail (not certified)</summary><div class="pw-diag-body">${wipHtml({ ...d, sections: { wip: sec } }, { diagnostic: true })}</div></details>` : "";
-    return wipGateHtml(sec) + diag;
-  }
-  return `<div class="pw-actions-note">${d.sections.wip.status === "CERTIFIED" ? "" : wipGateHtml(d.sections.wip, { live: false })}</div>${wipHtml(d)}`;
+  if (!sec) return loadingHtml();
+  if (sec.status === "CERTIFIED") return wipHtml(d);
+  const diag = sec.status === "PARTIAL" && sec.data ? `<details class="pw-diag-wrap"><summary>Diagnostic detail (not certified)</summary><div class="pw-diag-body">${wipHtml({ ...d, sections: { wip: sec } }, { diagnostic: true })}</div></details>` : "";
+  return wipGateHtml(sec) + diag;
 }
+const CHEV = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const CHECK = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+// Narrow screens: the tab strips become drop-downs, the same pattern as Sales Performance.
+function dropdown(id, cap, items) {
+  const cur = items.find((i) => i.on) || items[0], open = S.nav === id;
+  return `<div class="sx-sel pr-sel" data-sel="${id}"><button type="button" class="sx-sel-btn" data-act="nav" data-n="${id}" aria-haspopup="listbox" aria-expanded="${open}" aria-label="${esc(cap)}: ${esc(cur.label)}. Change"><span class="sx-sel-txt"><small>${esc(cap)}</small><b>${esc(cur.label)}</b></span>${CHEV}</button><div class="sx-sheet"${open ? "" : " hidden"}><ul class="sx-list" role="listbox" aria-label="${esc(cap)}">${items.map((i) => `<li role="option" class="sx-opt${i.on ? " active" : ""}" data-act="${i.act}" ${i.attr} aria-selected="${i.on}" tabindex="0"><span class="sx-opt-txt"><b>${esc(i.label)}</b><small>${esc(i.purpose)}</small></span>${i.on ? CHECK : ""}</li>`).join("")}</ul></div></div>`;
+}
+// Sub-tabs in the Materials Inventory pattern: captioned groups in one strip.
+function subTabs() {
+  const kinds = C.KIND_IDS.map((id) => `<button type="button" role="tab" class="sx-tab${S.kind === id ? " active" : ""}" data-act="kind" data-k="${id}" aria-selected="${S.kind === id}" tabindex="${S.kind === id ? "0" : "-1"}" title="${esc(C.KINDS[id].title)}">${esc(C.KINDS[id].short)}</button>`).join("");
+  const kindItems = C.KIND_IDS.map((id) => ({ act: "kind", attr: `data-k="${id}"`, label: C.KINDS[id].short, purpose: IDLE_PURPOSE[id] || "", on: S.kind === id }));
+  return `<div class="xs-bar pr-bar"><div class="sx-seg xs-tabs" role="tablist" aria-label="Periodic Reporting">${kinds}</div><div class="pr-sels">${dropdown("kind", "Report", kindItems)}</div></div>`;
+}
+// Views live inside each report, as Sales / Growth / Portfolio do inside Sales Performance.
+function viewBar() {
+  const d = doc();
+  if (!d || S.gen.state !== "ready" || S.kind === "wip") return "";
+  const items = [["report", "Report", "The summary report"], ["annex", "Annexures", "Complete detail behind the report"], ["notes", "Source notes", "How the figures were read, for reference"]];
+  const tabs = items.map(([v, l, t]) => `<button type="button" role="tab" class="sx-tab${S.view === v ? " active" : ""}" id="prView-${v}" data-v="${v}" data-act="view" aria-selected="${S.view === v}" aria-controls="prStage" tabindex="${S.view === v ? 0 : -1}" title="${esc(t)}">${esc(l)}</button>`).join("");
+  return `<div class="prd-bar pr-viewbar"><div class="sx-seg prd-seg pr-views" id="prViews" role="tablist" aria-label="Report views">${tabs}</div></div>`;
+}
+const IDLE_PURPOSE = { daily: "What happened yesterday and what needs a decision today.", weekly: "The week's movement and the priorities for the next one.", monthly: "The month against its comparisons, and the financial year so far.", wip: "The formal Monthly Consolidated WIP Statement, available once Finance has approved the close." };
+const IDLE_HOW = { daily: "Pick the day above (yesterday or earlier), then press Generate Report.", weekly: "Pick any date in the week you want, then press Generate Report. The report covers that week, Monday to Sunday.", monthly: "Pick the month above, then press Generate Report.", wip: "Pick the month of the statement, then press Generate Report. It is produced only once Finance has approved and reconciled that month's close." };
+const idleHtml = () => `<div class="pr-idle"><h2>${esc(K().title)}</h2><p>${esc(IDLE_PURPOSE[S.kind] || "")}</p><p class="pr-idle-how">${esc(IDLE_HOW[S.kind] || "")}</p><p class="pr-idle-fine">Read from the live sources when you generate it; nothing is saved.</p></div>`;
 function render() {
+  if (!host || !root) return; // the lens was left while a read was finishing
   if (S.access.status === "loading") { root.innerHTML = `<p class="pr-boot">Loading…</p>`; return; }
   if (S.access.status === "nosession") { root.innerHTML = `<div class="pr-denied" role="alert"><h1>Periodic Management Reporting</h1><p>Your session has ended. Please sign in again.</p><button class="pr-btn" data-act="home">Close</button></div>`; return; }
   if (S.access.status !== "ok" || !hasEntry(S.access.caps)) {
@@ -363,150 +397,112 @@ function render() {
   }
   root.setAttribute("aria-busy", "false");
   const focus = document.activeElement?.id;
-  root.innerHTML = `<div id="prApp" class="pr-app"><header class="pr-top"><button class="pr-btn pr-btn-ghost pr-home" data-act="home" aria-label="Close and return to Executive Intelligence">✕ Close</button><div class="pr-top-t"><span class="pr-top-k">SASV · Production</span><h1>Periodic Management Reporting</h1></div>${acceptanceEnabled() ? `<button class="pr-btn pr-btn-ghost" data-act="acceptance" title="Acceptance self-check (engineering)">Acceptance check</button>` : ""}</header>
+  root.innerHTML = `<div id="prApp" class="pr-app">
     ${S.notice ? `<p class="pr-notice pr-notice-${esc(S.notice.tone)}" role="status">${esc(S.notice.text)} <button class="pr-linkbtn" data-act="dismiss">Dismiss</button></p>` : ""}
-    <nav class="pr-kinds" role="tablist" aria-label="Report">${C.KIND_IDS.map((id) => `<button role="tab" aria-selected="${S.kind === id}" data-act="kind" data-k="${id}" class="pr-kind pr-kind-${id}"><span class="pr-kind-c">${esc(C.KINDS[id].cadence)}</span><b>${esc(C.KINDS[id].short)}</b><small>${id === "wip" ? "Finance · formal" : C.KINDS[id].title}</small></button>`).join("")}</nav>
-    <div class="pr-controls">${periodControls()}<div class="pr-ctx-id">${S.ctx ? `<span>${esc(S.ctx.report_id)}</span><span>${esc(C.fmtDate(S.ctx.from))} – ${esc(C.fmtDate(S.ctx.to))} · IST</span>` : ""}</div></div>
-    ${toolbar()}${versionList()}
-    <main class="pr-stage" id="prStage">${body()}</main></div>`;
+    ${subTabs()}
+    ${toolbar()}
+    <main class="pr-stage" id="prStage">${body()}</main><div id="prOv">${overlayHtml()}</div></div>`;
   if (focus) document.getElementById(focus)?.focus?.({ preventScroll: true });
-  observeChapters();
 }
+// Narrow screens: a table row is a one-line card; the rest of its columns open in an in-page dialog.
+function openRow(tr) {
+  if (!window.matchMedia("(max-width: 700px)").matches) return;
+  const cells = [...tr.children], title = cells[0]?.textContent.trim() || "", rest = cells.slice(1);
+  const o = document.getElementById("prOv"); if (!o) return;
+  const sub = host.querySelector(".ps-ax-card h2, .ps-tbl-card h2")?.textContent || "";
+  o.innerHTML = `<div class="ps-ov" data-act="ov-close"><section class="ps-dlg" role="dialog" aria-modal="true" aria-label="${esc(title)}" tabindex="-1"><header class="ps-dh"><div><h2>${esc(title)}</h2><p>${esc(sub)}</p></div><button type="button" class="pr-btn pr-ic" data-act="ov-close" data-ov-x="1" aria-label="Close" title="Close">${SV('<path d="M6 6l12 12M18 6 6 18"/>')}<span class="pr-bl">Close</span></button></header><div class="ps-db"><dl class="ps-kv">${rest.map((c) => `<div><dt>${esc(c.dataset.l || "")}</dt><dd>${esc(c.textContent.trim() || "—")}</dd></div>`).join("")}</dl></div></section></div>`;
+  o.querySelector(".ps-dlg")?.focus({ preventScroll: true });
+}
+function overlayHtml() { const d = doc(); return S.detail && d ? detailHtml(d, S.detail) : ""; }
+function showOverlay() { const o = document.getElementById("prOv"); if (!o) return; o.innerHTML = overlayHtml(); o.querySelector(".ps-dlg")?.focus({ preventScroll: true }); }
 function renderReportOnly(force = false) {
+  if (!host || !root) return;
   const stage = document.getElementById("prStage");
   if (!stage) return render();
-  const y = host.scrollTop;
+  const y = document.scrollingElement?.scrollTop || 0;
   stage.innerHTML = body();
-  host.scrollTop = y;
-  observeChapters();
-  if (force) return;
-}
-function observeChapters() {
-  observer?.disconnect();
-  if (S.mode !== "live" || S.kind === "wip" || !S.ctx || typeof IntersectionObserver === "undefined") return;
-  observer = new IntersectionObserver((entries) => {
-    for (const en of entries) if (en.isIntersecting) { const id = en.target.dataset.chapter; const keys = (SECTIONS_OF_CHAPTER[id] || []).filter((k) => C.sectionKeys(S.kind).includes(k)); if (keys.length) { observer.unobserve(en.target); loadSections(keys, S.epoch); } }
-  }, { rootMargin: "400px 0px" });
-  document.querySelectorAll(".pr-chapter[data-chapter]").forEach((el) => observer.observe(el));
+  if (document.scrollingElement) document.scrollingElement.scrollTop = y;
 }
 
 // ---- events -------------------------------------------------------------------------------------------------------------------------------
 const onClick = async (ev) => {
-  const el = ev.target.closest("[data-act]"); if (!el || el.closest(".pr-dlg-wrap")) return;
+  const el = ev.target.closest("[data-act]");
+  if (S.nav && (!el || el.dataset.act === "nav" || el.dataset.act === "kind" || el.dataset.act === "view")) { const same = el?.dataset.act === "nav" && el.dataset.n === S.nav; S.nav = null; if (!el || same) { render(); return; } }
+  if (!el || el.closest(".pr-dlg-wrap")) return;
   const a = el.dataset.act;
   if (S.busy) return;
   const menu = el.closest("details.pr-menu"); if (menu) menu.open = false;
-  if (a === "home") closeWorkspace();
-  else if (a === "dismiss") { S.notice = null; render(); }
-  else if (a === "kind") { if (S.kind !== el.dataset.k) { S.kind = el.dataset.k; S.end = C.defaultEnd(S.kind); S.mode = "live"; S.frozen = null; S.view = "report"; S.notice = null; await loadContext(); } }
-  else if (a === "mode") { if (el.dataset.m === "frozen") { const v = versionsFor()[0]; if (S.frozen && S.frozen.doc.to === S.end && S.frozen.doc.kind === S.kind) { S.mode = "frozen"; render(); } else if (v) openSnapshot(v.snapshot_id); } else { S.mode = "live"; render(); } }
-  else if (a === "view") { S.view = el.dataset.v; renderReportOnly(); document.querySelectorAll(".pr-seg-sub [role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.v === S.view))); }
-  else if (a === "generate") generate();
-  else if (a === "publish") publish();
-  else if (a === "open") openSnapshot(el.dataset.id);
-  else if (a === "reload") loadContext();
-  else if (a === "cards") exportCards();
-  else if (a === "pdf-exec") exportPdf("executive");
-  else if (a === "pdf-annex") exportPdf("annexures");
-  else if (a === "pdf-all") exportPdf("complete");
-  else if (a === "print-exec") printReport("executive");
-  else if (a === "print-annex") printReport("annexures");
-  else if (a === "print-all") printReport("complete");
+  if (a === "dismiss") { S.notice = null; render(); }
+  else if (a === "nav") { S.nav = S.nav === el.dataset.n ? null : el.dataset.n; render(); }
+  else if (a === "kind") { if (S.kind !== el.dataset.k) { S.kind = el.dataset.k; S.end = C.defaultEnd(S.kind); resetReport(); } }
+  else if (a === "run" || a === "reload") await run();
+  else if (a === "annex") { S.annex = el.dataset.id; S.annexLimit = 200; S.nav = null; render(); }
+  else if (a === "view") { S.view = el.dataset.v; S.detail = null; render(); }
+  else if (a === "row") { openRow(el); }
+  else if (a === "detail") { S.detail = el.dataset.d; showOverlay(); }
+  else if (a === "ov-close") { if (ev.target === el || ev.target.closest("[data-ov-x]")) { S.detail = null; showOverlay(); document.querySelector(`[data-act="detail"][data-d="${el.dataset.d || ""}"]`); } }
+  else if (a === "regen") { S.liveErrors = {}; generateReport(S.epoch); }
+  else if (a === "share-image") shareInfographic();
+  else if (a === "pdf") downloadPdf();
   else if (a === "wip-xlsx") wipDownload("xlsx");
-  else if (a === "wip-pdf") wipDownload("pdf");
-  else if (a === "wip-print") wipDownload("print");
-  else if (a === "acceptance") openAcceptance();
   const more = ev.target.closest("[data-annex-more]");
   if (more) { S.annexLimit = Infinity; renderReportOnly(); }
 };
+// A new report or period starts from nothing: no read happens until Generate Report.
+function resetReport() { S.epoch++; dropReport(); S.view = "report"; S.notice = null; render(); }
 const onChange = (ev) => {
   if (S.busy) return;
-  if (ev.target.id === "prPeriod") { S.end = ev.target.value; S.mode = "live"; S.frozen = null; S.view = "report"; loadContext(); }
-  if (ev.target.id === "prArchive") { S.end = C.snapEnd(S.kind, ev.target.value); S.mode = "live"; S.frozen = null; loadContext(); }
+  if (ev.target.id === "prDate" && ev.target.value) { const v = ev.target.value; S.end = C.snapEnd(S.kind, MONTHLY(S.kind) ? `${v}-01` : v); resetReport(); }
 };
-const onSubmit = (ev) => {
-  const f = ev.target.closest("[data-form=open]"); if (!f) return;
-  ev.preventDefault();
-  const id = f.querySelector("input").value.trim().toLowerCase();
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) { S.notice = { tone: "warn", text: "That is not a snapshot ID." }; return render(); }
-  openSnapshot(id);
-};
-const onAfterPrint = () => { if (S.printAll) { S.printAll = false; document.body.classList.remove("pr-print-annex", "pr-print-annex-only"); renderReportOnly(); } };
-
-// Acceptance self-check: an engineering tool, NOT part of the production interface. It is offered (and its code loaded) only when the page is
-// opened with ?periodic_acceptance=1 and the person is an issuer; ordinary users never see or load it.
-const acceptanceEnabled = () => { try { return new URLSearchParams(location.search).get("periodic_acceptance") === "1" && hardIssuerOk(); } catch { return false; } };
-async function openAcceptance() {
-  if (!acceptanceEnabled()) return;
-  const { mountAcceptance } = await import("./periodic-reporting-acceptance.js?v=20261217-pr3");
-  openDialog(`<div id="prAcc"></div>`);
-  dlgEl.classList.add("pr-dlg-wide");
-  mountAcceptance(document.getElementById("prAcc"), { api, supabase, C, getCaps: () => S.access.caps, onClose: closeDialog, remember: (rec) => { S.versions.unshift(rec); saveVersions(); } });
-}
 
 // ---- lifecycle ----------------------------------------------------------------------------------------------------------------------------
+let readSig = ""; // signature of the last ei_capabilities read, compared only with later reads of the same source
 async function refreshAccess() {
   const next = await readAccess();
   if (next.status === "nosession") { clearSensitive(); return render(); }
   if (next.status === "error" || next.status === "unavailable") return; // keep what was granted; the server enforces every request
   const sig = capabilitySignature(next.caps);
-  const had = S.access.caps ? capabilitySignature(S.access.caps) : "";
-  S.access = next;
+  const had = readSig;
+  S.access = next; readSig = next.caps ? sig : readSig;
   if (next.status !== "ok" || !hasEntry(next.caps)) { clearSensitive("Your access changed. Locally held report data was cleared."); return render(); }
-  if (had && sig !== had) { clearSensitive("Your access changed. Data from the previous access was cleared."); S.sig = sig; await loadContext(); }
+  if (had && sig !== had) { clearSensitive("Your access changed. Data from the previous access was cleared."); render(); }
 }
 let lastCheck = Date.now();
 const recheck = () => { if (S.busy || Date.now() - lastCheck < 30000) return; lastCheck = Date.now(); refreshAccess(); };
 const onVisible = () => { if (document.visibilityState === "visible") recheck(); };
 
-// ---- mounting: a full-screen overlay over Executive Intelligence ------------------------------------------------------------------------------
+// ---- mounting: inside the Executive Intelligence details card, in place of the lens content (header and lens rail stay) ------------------------------------------------------------------------------
 export function isWorkspaceOpen() { return !!host; }
-export function closeWorkspace() {
-  if (!host || S.busy) return;
+export function unmountPeriodicLens() {
+  if (!host) return;
   disposers.splice(0).forEach((f) => { try { f(); } catch { /* ignore */ } });
   clearInterval(ticker); window.onbeforeunload = null;
-  S.epoch++; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.frozen = null; S.ctx = null; S.mode = "live"; S.view = "report"; S.notice = null; // report content is not retained after closing
+  S.epoch++; dropReport(); S.view = "report"; S.notice = null; S.busy = null; // report content is not retained after leaving the lens
   document.body.classList.remove("pr-is-busy", "pr-ws-open");
-  const back = host.__return; host.remove(); host = root = maskEl = null;
-  document.querySelectorAll("[data-pr-inert]").forEach((el) => { el.inert = false; el.removeAttribute("data-pr-inert"); });
+  host.remove(); host = root = maskEl = null;
   window.dispatchEvent(new CustomEvent("sasv:periodic-closed"));
-  back?.isConnected && back.focus?.({ preventScroll: true });
 }
-/** Opens the workspace. opts: { kind, end, generate } — "generate" asks for the normal confirm-then-generate flow once the period is loaded. */
-export async function openPeriodicWorkspace(opts = {}) {
-  if (host) return;
+/** Mounts Periodic Reporting as an Executive Intelligence lens inside the given container (the lens panel). Nothing is read until Generate Report. */
+export async function mountPeriodicLens(container) {
+  unmountPeriodicLens();
   host = document.createElement("div");
-  host.className = "pr-overlay pr-page"; host.setAttribute("role", "dialog"); host.setAttribute("aria-modal", "true"); host.setAttribute("aria-label", "Periodic Management Reporting"); host.tabIndex = -1;
+  host.className = "pr-overlay pr-page pr-lens xs"; host.setAttribute("role", "region"); host.setAttribute("aria-label", "Periodic Reporting");
   host.innerHTML = `<div id="prRoot" aria-busy="true"></div><div id="prMask" class="pr-mask" hidden></div>`;
-  host.__return = opts.returnTo || document.activeElement;
   root = host.querySelector("#prRoot"); maskEl = host.querySelector("#prMask");
-  [...document.body.children].forEach((el) => { if (!el.hasAttribute("inert")) { el.inert = true; el.setAttribute("data-pr-inert", ""); } });
-  document.body.appendChild(host); document.body.classList.add("pr-ws-open");
-  host.addEventListener("click", onClick); host.addEventListener("change", onChange); host.addEventListener("submit", onSubmit);
-  host.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !S.busy && !dlgEl) closeWorkspace(); });
-  window.addEventListener("afterprint", onAfterPrint); document.addEventListener("visibilitychange", onVisible); window.addEventListener("focus", recheck);
-  const sub = supabase.auth.onAuthStateChange?.((event) => { if (event === "SIGNED_OUT") { clearSensitive(); S.busy = null; closeWorkspace(); } });
-  disposers.push(() => { window.removeEventListener("afterprint", onAfterPrint); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", recheck); sub?.data?.subscription?.unsubscribe?.(); });
-  host.focus({ preventScroll: true });
+  container.replaceChildren(host); document.body.classList.add("pr-ws-open"); window.dispatchEvent(new CustomEvent("sasv:periodic-opened"));
+  host.addEventListener("click", onClick); host.addEventListener("change", onChange); document.addEventListener("scroll", onTableScroll, true);
+  host.addEventListener("keydown", (ev) => {
+    const t = ev.target.closest?.("#prViews .sx-tab");
+    if (t && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) { const all = [...host.querySelectorAll("#prViews .sx-tab")], i = all.indexOf(t); const n = all[ev.key === "Home" ? 0 : ev.key === "End" ? all.length - 1 : (i + (ev.key === "ArrowRight" ? 1 : -1) + all.length) % all.length]; ev.preventDefault(); S.view = n.dataset.v; S.detail = null; render(); document.getElementById("prView-" + S.view)?.focus(); return; } if (ev.key === "Escape" && S.detail) { S.detail = null; showOverlay(); } });
+  document.addEventListener("visibilitychange", onVisible); window.addEventListener("focus", recheck);
+  const sub = supabase.auth.onAuthStateChange?.((event) => { if (event === "SIGNED_OUT") { clearSensitive(); S.access = { status: "nosession", caps: null }; if (host) render(); } });
+  disposers.push(() => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", recheck); sub?.data?.subscription?.unsubscribe?.(); });
   const mine = host;
+  S.kind = C.isKind(S.kind) ? S.kind : "daily"; S.end = C.periodProblem(S.kind, S.end) ? C.defaultEnd(S.kind) : S.end;
+  S.view = "report"; S.gen = IDLE();
+  render();
   S.access = await readAccess();
   if (host !== mine) return;
-  if (S.access.status === "ok" && hasEntry(S.access.caps)) {
-    loadVersions();
-    if (C.isKind(opts.kind)) { S.kind = opts.kind; S.end = C.defaultEnd(S.kind); }
-    if (opts.end && !C.periodProblem(S.kind, opts.end)) S.end = opts.end;
-    S.mode = "live"; S.view = "report";
-    render();
-    await loadContext();
-    if (host !== mine) return;
-    if (opts.snapshot && /^[0-9a-f-]{36}$/i.test(opts.snapshot)) return openSnapshot(opts.snapshot);
-    if (opts.generate) await generateWhenReady(mine);
-  } else render();
-}
-async function generateWhenReady(mine) {
-  if (S.kind === "wip") for (let i = 0; i < 60 && host === mine && !S.live.wip && !S.liveErrors.wip; i++) await new Promise((r) => setTimeout(r, 250));
-  if (host !== mine || !S.ctx) return;
-  const gated = S.kind === "wip" && S.live.wip?.status !== "CERTIFIED";
-  if (!hardIssuerOk() || gated) { S.notice = { tone: "warn", text: gated ? "The WIP Statement can be generated only after the server reports an approved, reconciled close." : "Generating a frozen version needs issuing rights." }; return render(); }
-  generate();
+  if (S.access.status === "ok" && hasEntry(S.access.caps)) readSig = capabilitySignature(S.access.caps);
+  render();
 }

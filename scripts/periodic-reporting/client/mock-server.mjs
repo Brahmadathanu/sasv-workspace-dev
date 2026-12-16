@@ -10,7 +10,7 @@ const err = (status, code, message) => ({ status, text: JSON.stringify({ code, m
 const ok = (body) => ({ status: 200, text: toText(body) });
 
 export function createMock(opts = {}) {
-  const st = { caps: opts.caps || "issuer", generateDelayMs: opts.generateDelayMs ?? 0, calls: [], snapshots: new Map(), seq: 0, wipState: opts.wipState || "none", failGenerate: null, withheld: opts.withheld || [], withoutCosting: !!opts.withoutCosting, now: opts.now || "2026-12-15T23:13:45+05:30", pageFailAt: null };
+  const st = { caps: opts.caps || "issuer", generateDelayMs: opts.generateDelayMs ?? 0, calls: [], snapshots: new Map(), seq: 0, wipState: opts.wipState || "none", failGenerate: null, failDocument: null, documentDelayMs: opts.documentDelayMs ?? 0, withheld: opts.withheld || [], withoutCosting: !!opts.withoutCosting, now: opts.now || "2026-12-15T23:13:45+05:30", pageFailAt: null };
   const clock = () => new Date().toISOString();
   const kindOk = (kind, end) => {
     if (!["daily", "weekly", "monthly", "wip"].includes(kind) || !isDate(end)) return false;
@@ -29,7 +29,7 @@ export function createMock(opts = {}) {
   async function handle(name, args = {}) {
     st.calls.push({ name, args, at: Date.now() });
     const caps = capsPreset(st.caps);
-    if (name === "ei_capabilities") return ok(caps);
+    if (name === "ei_capabilities") return ok(st.eiCaps ? capsPreset(st.eiCaps) : caps); // eiCaps: what the lens saw at mount, when it differs from the server context read
     if (!name.startsWith("ei_periodic_")) return err(404, "42883", `function ${name} does not exist`);
     if (st.caps === "denied" || (!caps.entry.view)) return err(403, "42501", "Reporting access denied");
     if (name === "ei_periodic_report_context_v1") {
@@ -53,6 +53,17 @@ export function createMock(opts = {}) {
       const id = uuid(++st.seq);
       st.snapshots.set(id, { ...c, sections: S, snapshot_id: id, generation_state: "FROZEN", audience: "ISSUER_ONLY", published_at: null, publication_state: "DRAFT", generated_at: clock() });
       return ok(id);
+    }
+    if (name === "ei_periodic_report_document_v1") {
+      // One complete, non-persistent document: the generation permissions, no snapshot, no publication, no stored state (migration 20261216105254).
+      if (!kindOk(args.p_kind, args.p_end)) return err(400, "22023", "Invalid closed reporting period");
+      if (st.caps === "viewer") return err(403, "42501", "Reporting access denied");
+      if (st.failDocument) { const f = st.failDocument; if (f.delayMs) await new Promise((r) => setTimeout(r, f.delayMs)); return f.response; }
+      if (args.p_kind === "wip" && st.wipState !== "certified") return err(400, "55000", "Approved reconciled close required");
+      if (st.documentDelayMs) await new Promise((r) => setTimeout(r, st.documentDelayMs));
+      const { c, S } = sectionsFor(args.p_kind, args.p_end);
+      const { publication_state: _p, ...cc } = c;
+      return ok({ ...cc, sections: S, generation_state: "ON_DEMAND", audience: "REQUESTER_ONLY", generated_at: clock() });
     }
     const doc = st.snapshots.get(args.p_snapshot);
     if (!doc) return err(403, "42501", "Reporting access denied");

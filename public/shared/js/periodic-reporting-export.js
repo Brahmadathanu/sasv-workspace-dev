@@ -1,19 +1,19 @@
 // Periodic Management Reporting — output: portrait share images, A4 PDF, print, downloads.
 // Images are drawn from the same report HTML through an SVG <foreignObject> (system and bundled fonts embedded), so what is shared is
 // what is on screen. Annexure tables are written as vector text so every row is present and searchable; nothing is truncated.
-import { PdfDoc, textWidth, fitText, winAnsi } from "./periodic-reporting-pdf.js?v=20261217-pr3";
-import { zipStore } from "./periodic-reporting-wip.js?v=20261217-pr3";
-import { fmtDate, fmtInstant, periodLabel, KINDS } from "./periodic-reporting-contract.js?v=20261217-pr3";
+import { PdfDoc, textWidth, fitText, winAnsi } from "./periodic-reporting-pdf.js?v=20261217-pr4";
+import { buildReportPdf } from "./periodic-reporting-report.js?v=20261217-pr4";
+import { zipStore } from "./periodic-reporting-wip.js?v=20261217-pr4";
+import { fmtDate, fmtInstant, periodLabel, KINDS } from "./periodic-reporting-contract.js?v=20261217-pr4";
 
 const FONT_FILES = [
-  ["Fraunces", 600, "../fonts/fraunces/fraunces-latin-600-normal.woff2"], ["Fraunces", 700, "../fonts/fraunces/fraunces-latin-700-normal.woff2"],
   ["Inter", 400, "../fonts/inter/latin-400-normal.woff2"], ["Inter", 500, "../fonts/inter/latin-500-normal.woff2"], ["Inter", 600, "../fonts/inter/latin-600-normal.woff2"], ["Inter", 700, "../fonts/inter/latin-700-normal.woff2"],
 ];
 let assets = null;
 const b64 = (buf) => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 export async function loadAssets(base = new URL("./", import.meta.url)) {
   if (assets) return assets;
-  const cssUrl = new URL("../periodic-reporting/sasv-periodic-reporting.css?v=20261217-pr3", base);
+  const cssUrl = new URL("../periodic-reporting/sasv-periodic-reporting.css?v=20261217-pr4", base);
   let css = await (await fetch(cssUrl)).text();
   css = css.replace(/@font-face\s*\{[^}]*\}/g, "").replace(/@import[^;]+;/g, "");
   const faces = [];
@@ -55,7 +55,7 @@ function looksDrawn(canvas, bg) {
   for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - r) > 10 || Math.abs(d[i + 1] - g) > 10 || Math.abs(d[i + 2] - b) > 10) return true;
   return false;
 }
-async function drawSvg(svg, w, h, scale, type, quality, bg = "#ffffff") {
+async function drawSvg(svg, w, h, scale, type, quality, bg = "#ffffff", trim = false) {
   const img = new Image();
   img.decoding = "sync";
   const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -72,8 +72,19 @@ async function drawSvg(svg, w, h, scale, type, quality, bg = "#ffffff") {
     try { drawn = looksDrawn(c, bg); } catch (e) { throw new RasterUnavailable("This browser does not allow report pages to be turned into image files.", e); }
   }
   if (!drawn) throw new RasterUnavailable("The browser drew an empty image for this report page.");
-  const blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new RasterUnavailable("Image encoding was refused by the browser."))), type, quality));
-  return { blob, width: c.width, height: c.height };
+  let out = c;
+  if (trim) { // the page is measured with the live fonts; the drawn image can come out a little shorter. Drop the empty strip below the content.
+    try {
+      const { data } = ctx.getImageData(0, 0, c.width, c.height), px = c.width * 4;
+      let last = c.height - 1;
+      const bgRow = (y) => { for (let x = 0; x < c.width; x++) { const i = y * px + x * 4; if (data[i] < 250 || data[i + 1] < 250 || data[i + 2] < 250) return false; } return true; };
+      while (last > 0 && bgRow(last)) last--;
+      const keep = Math.min(c.height, last + 1 + Math.round(14 * scale));
+      if (keep < c.height - 8) { out = document.createElement("canvas"); out.width = c.width; out.height = keep; const o = out.getContext("2d"); o.fillStyle = bg; o.fillRect(0, 0, out.width, out.height); o.drawImage(c, 0, 0); }
+    } catch { /* keep the full image */ }
+  }
+  const blob = await new Promise((res, rej) => out.toBlob((b) => (b ? res(b) : rej(new RasterUnavailable("Image encoding was refused by the browser."))), type, quality));
+  return { blob, width: out.width, height: out.height };
 }
 let probeResult = null;
 /** One small known drawing, checked pixel-wise: true when this browser can produce report images reliably. */
@@ -97,7 +108,7 @@ export async function rasterize(html, { width = 540, scale = 2, type = "image/pn
     const el = host.firstElementChild;
     const h = Math.ceil(el.getBoundingClientRect().height);
     const xhtml = new XMLSerializer().serializeToString(el);
-    return await drawSvg(svgFor(xhtml, width, h, css), width, h, scale, type, quality);
+    return await drawSvg(svgFor(xhtml, width, h, css), width, h, scale, type, quality, "#ffffff", cls === "pr-cardhost");
   } finally { host.remove(); }
 }
 
@@ -116,7 +127,7 @@ const PX = 794; // A4 width at 96 dpi
 // Safe cut points: bottoms of panels/headers where no other panel straddles the line.
 function cutPoints(root) {
   const base = root.getBoundingClientRect().top;
-  const boxes = [...root.querySelectorAll(".pr-panel, .pr-chh, .pr-mast, .pr-kpis, .pr-tablewrap, .pr-fine")].map((e) => { const r = e.getBoundingClientRect(); return [r.top - base, r.bottom - base]; });
+  const boxes = [...root.querySelectorAll(".pr-panel, .pr-chh, .pr-mast, .pr-kpis, .pr-tablewrap, .pr-fine, .pd-block, .pr-st-sub, .pd-narr")].map((e) => { const r = e.getBoundingClientRect(); return [r.top - base, r.bottom - base]; });
   const cuts = boxes.map((b) => b[1]).filter((y) => !boxes.some(([t, b]) => t < y - 1 && b > y + 1));
   return [...new Set(cuts.map((y) => Math.round(y)))].sort((a, b) => a - b);
 }
@@ -128,12 +139,15 @@ export async function executivePages(html, { pageH = 1000, scale = 2 } = {}) {
     const root = host.firstElementChild;
     const total = Math.ceil(root.getBoundingClientRect().height);
     const cuts = cutPoints(root);
+    const forced = [...root.querySelectorAll(".pd-break")].map((e) => Math.round(e.getBoundingClientRect().top - root.getBoundingClientRect().top)); // an explicit page end (after the briefing)
     const xhtml = new XMLSerializer().serializeToString(root);
     const slices = [];
     let y0 = 0;
     while (y0 < total - 2) {
       let y1 = Math.min(y0 + pageH, total);
-      if (y1 < total) { const ok = cuts.filter((c) => c > y0 + pageH * 0.45 && c <= y0 + pageH); if (ok.length) y1 = ok[ok.length - 1]; }
+      const fb = forced.find((f) => f > y0 + 20 && f <= y0 + pageH);
+      if (fb) y1 = fb;
+      else if (y1 < total) { const ok = cuts.filter((c) => c > y0 + pageH * 0.45 && c <= y0 + pageH); if (ok.length) y1 = ok[ok.length - 1]; }
       slices.push([y0, y1]); y0 = y1;
     }
     const pages = [];
@@ -148,59 +162,9 @@ export async function executivePages(html, { pageH = 1000, scale = 2 } = {}) {
   } finally { host.remove(); }
 }
 
-function drawAnnex(pdf, a, ctx, pagesOut) {
-  const landscape = a.cols.length > 6;
-  const PW = landscape ? 841.89 : 595.28, PH = landscape ? 595.28 : 841.89, M = 30, top = 70, rowH = 12.2, size = 6.6;
-  // column widths from content (first 400 rows), scaled to the printable width, with a floor
-  const sample = a.rows.slice(0, 400);
-  const raw = a.cols.map((c, i) => Math.min(190, Math.max(textWidth(c.h, size + 0.4, true) + 8, ...sample.map((r) => textWidth(String(r[i] ?? ""), size) + 8))));
-  const sum = raw.reduce((x, y) => x + y, 0), avail = PW - 2 * M;
-  const w = raw.map((x) => (x * avail) / sum);
-  const xs = w.reduce((acc, x) => (acc.push(acc[acc.length - 1] + x), acc), [M]);
-  const perPage = Math.floor((PH - top - 38) / rowH) - 1;
-  const total = Math.max(1, Math.ceil(a.rows.length / perPage));
-  for (let p = 0; p < total; p++) {
-    const pg = pdf.addPage(PW, PH);
-    pagesOut.push({ pg, PW, PH, title: a.title });
-    pg.text(M, 32, `Annexure · ${a.title}`, { size: 12, bold: true, color: "#14263b" });
-    pg.text(M, 45, `${ctx.title} · ${ctx.period} · ${a.rows.length.toLocaleString("en-IN")} rows${total > 1 ? ` · part ${p + 1} of ${total}` : ""}`, { size: 7, color: "#55606e" });
-    pg.text(M, 56, a.note, { size: 6.2, color: "#55606e", maxW: PW - 2 * M });
-    pg.rect(M, top - 12, avail, 14, { fill: "#14263b" });
-    a.cols.forEach((c, i) => pg.text(c.n ? xs[i + 1] - 3 : xs[i] + 3, top - 2.4, c.h, { size: size + 0.4, bold: true, color: "#ffffff", align: c.n ? "right" : "left", maxW: w[i] - 5 }));
-    a.rows.slice(p * perPage, (p + 1) * perPage).forEach((r, k) => {
-      const y = top + 2 + k * rowH;
-      if (k % 2) pg.rect(M, y - 0.5, avail, rowH, { fill: "#f6f3ec" });
-      r.forEach((cell, i) => pg.text(a.cols[i]?.n ? xs[i + 1] - 3 : xs[i] + 3, y + 8.2, String(cell ?? ""), { size, align: a.cols[i]?.n ? "right" : "left", maxW: w[i] - 5 }));
-    });
-  }
-}
-
-// Builds the management PDF: rasterised executive pages followed by vector annexure tables. Returns Uint8Array.
-// part: "executive" (executive pages only), "annexures" (detailed tables only) or "complete" (executive pages then every annexure row).
-export async function managementPdf({ doc, execHtml, annexures = [], onStep, part = "complete" }) {
-  const includeExecutive = part !== "annexures", includeAnnexures = part !== "executive";
-  const k = KINDS[doc.kind];
-  const ctx = { title: k.title, period: periodLabel(doc.kind, doc.to) };
-  const pdf = new PdfDoc({ title: `${k.title} · ${ctx.period} · ${doc.report_id}${part === "complete" ? "" : part === "executive" ? " · executive report" : " · annexures"}`, subject: doc.report_id });
-  const out = [];
-  if (includeExecutive) onStep?.("Drawing executive pages");
-  const pages = includeExecutive ? await executivePages(execHtml) : [];
-  const PW = 595.28, PH = 841.89, M = 18, scale = (PW - 2 * M) / PX;
-  pages.forEach((pgImg) => {
-    const pg = pdf.addPage(PW, PH);
-    pg.image(pgImg.bytes, pgImg.width, pgImg.height, M, 34, PX * scale, pgImg.cssH * scale);
-    out.push({ pg, PW, PH, title: "" });
-  });
-  if (includeAnnexures) for (let i = 0; i < annexures.length; i++) { onStep?.(`Writing annexure ${i + 1} of ${annexures.length}`); drawAnnex(pdf, annexures[i], ctx, out); }
-  out.forEach((o, i) => {
-    o.pg.text(30, 22, `SASV Production · ${k.short} · ${ctx.period}`, { size: 7, color: "#55606e" });
-    o.pg.text(o.PW - 30, 22, doc.report_id, { size: 7, color: "#55606e", align: "right" });
-    o.pg.line(30, o.PH - 28, o.PW - 30, o.PH - 28, { color: "#b9b2a3", lw: 0.4 });
-    o.pg.text(30, o.PH - 17, `${doc.publication_state === "PUBLISHED" ? `Published ${fmtInstant(doc.published_at)}` : "Draft · unpublished"} · generated ${fmtInstant(doc.generated_at)} · snapshot ${doc.snapshot_id || "live preview"}`, { size: 6.4, color: "#55606e", maxW: o.PW - 130 });
-    o.pg.text(o.PW - 30, o.PH - 17, `Page ${i + 1} of ${out.length}`, { size: 7.5, bold: true, color: "#14263b", align: "right" });
-  });
-  return pdf.toBytes();
-}
+// The PDF carries the leading rows of each annexure (about one page each) so it stays a readable report; every row stays in the on-screen Annexures view.
+// The management PDF is a written, vector A4 report (no images): see periodic-reporting-report.js.
+export async function managementPdf({ doc, annexures = [], onStep }) { return buildReportPdf({ doc, annexures, onStep }); }
 
 // ---- download / share / print ---------------------------------------------------------------------------------------------------------
 export function download(blobOrBytes, filename, type = "application/octet-stream") {

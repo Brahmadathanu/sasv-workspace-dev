@@ -22,7 +22,7 @@ const STUB = `export function createClient(url, key) {
   return self;
 }`;
 
-export const TOKEN_A = "20261217-pr3", TOKEN_B = "20261218-pr4";
+export const TOKEN_A = "20261217-pr4", TOKEN_B = "20261218-pr4";
 // Static server for public/. Also: "/sw-under-test.js" = the REAL public/sw.js with only the install-time PRECACHE list emptied (its hosts are not
 // reachable from every test machine); the fetch/caching logic is untouched. server.release.on simulates the next release by swapping the Periodic
 // Reporting cache-bust token in text assets; server.hits counts requests per URL (path + query).
@@ -71,6 +71,6 @@ export async function openApp(browser, base, { mockOptions = {}, viewport = { wi
     await route.fulfill({ status: r.status, contentType: "application/json", body: r.text });
   });
   await page.goto(`${base}${path}${query}`);
-  if (open) { await page.waitForSelector("#openPeriodic:not([hidden])", { timeout: 15000 }); await page.click("#openPeriodic"); await page.waitForSelector(".prd-panel"); }
+  if (open) { await page.waitForSelector("#lensTab-periodic", { timeout: 15000 }); await page.click("#lensTab-periodic"); await page.waitForSelector(".pr-lens .pr-bar"); }
   return { page, mock, errors, close: () => context.close() };
 }

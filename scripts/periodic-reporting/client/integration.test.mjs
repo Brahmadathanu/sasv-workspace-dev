@@ -1,11 +1,9 @@
-// Executive Intelligence integration of Periodic Reporting (drawer + full-screen workspace), against the in-repo mock server.
+// Executive Intelligence integration of Periodic Reporting (the eighth lens, full width), against the in-repo mock server.
 // Chromium only (WebKit is not installable in every environment). Run: node --test scripts/periodic-reporting/client/integration.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { startServer, launch, openApp } from "./harness.mjs";
-import { canOpenPeriodic, canIssue } from "../../../public/shared/js/ei-periodic-drawer.js";
-import { normalizeCapabilities, kycOnly } from "../../../public/shared/js/ei-capabilities.js";
 
 const root = new URL("../../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8");
@@ -14,60 +12,145 @@ test.before(async () => { ({ server, base } = await startServer()); browser = aw
 test.after(async () => { await browser?.close(); server?.close(); });
 const open = (o = {}) => openApp(browser, base, o);
 
-test("not a standalone module: no page, no registration artefacts, single trigger in the EI header", () => {
+test("not a standalone module: no page, no registration artefacts, no header button; Periodic Reporting is an EI lens", () => {
   assert.equal(fs.existsSync(new URL("public/shared/periodic-reporting.html", root)), false);
   assert.equal(fs.existsSync(new URL("docs/executive-intelligence-r2/PERIODIC_REPORTING_MODULE_REGISTRATION.sql", root)), false);
   const html = read("public/shared/executive-mis-dashboard.html");
-  assert.equal((html.match(/id="openPeriodic"/g) || []).length, 1);
-  assert.match(html, /ei-periodic-launcher\.js/);
+  assert.equal((html.match(/id="openPeriodic"/g) || []).length, 0);
+  assert.doesNotMatch(html, /ei-periodic-(launcher|drawer)/);
+  assert.match(read("public/shared/js/executive-intelligence-model.js"), /id: "periodic", label: "Periodic Reporting"/);
   assert.doesNotMatch(read("public/shared/js/module-registry.js"), /periodic/i);
   assert.equal(fs.readdirSync(new URL("supabase/migrations/", root)).some((f) => /periodic_reporting.*regist|module_regist.*periodic/i.test(f)), false);
 });
 
-test("existing EI wiring is untouched: dashboard controller and service worker unchanged", async () => {
+test("existing wiring is untouched: service worker, module registry and migrations unchanged", async () => {
   const { execFileSync } = await import("node:child_process");
-  const diff = execFileSync("git", ["diff", "--name-only", "origin/main", "--", "public/sw.js", "public/shared/js/executive-mis-dashboard.js", "public/shared/js/module-registry.js", "supabase/migrations"], { cwd: new URL(".", root).pathname }).toString().trim();
+  const { fileURLToPath } = await import("node:url");
+  const diff = execFileSync("git", ["diff", "--name-only", "origin/main", "--", "public/sw.js", "public/shared/js/module-registry.js", "supabase/migrations"], { cwd: fileURLToPath(new URL(".", root)) }).toString().trim();
   assert.equal(diff, "");
 });
 
-test("issuer: header trigger opens the drawer; seven lenses intact; preview opens a workspace and closes cleanly", async () => {
+test("issuer: Periodic Reporting is the eighth lens at full width; Generate Report makes one on-demand read and stores nothing; leaving the lens clears it", async () => {
   const app = await open({ open: true });
   const p = app.page;
-  assert.equal(await p.locator("#detailTabs [data-tab]").count(), 7);
-  assert.equal(await p.locator('.prd-kind').count(), 4);
-  assert.equal(await p.locator('[data-prd="generate"]').isDisabled(), false);
-  await p.click('[data-prd="preview"]');
-  await p.waitForSelector(".pr-overlay .pr-doc");
-  assert.equal(await p.locator("#openPeriodic").isVisible(), true);
-  assert.ok((await p.locator("[data-pr-inert]").count()) > 0, "page behind the workspace is inert");
-  await p.keyboard.press("Escape");
-  await p.waitForSelector(".pr-overlay", { state: "detached" });
-  assert.equal(await p.locator("[data-pr-inert]").count(), 0);
-  assert.equal(await p.evaluate(() => document.activeElement?.id), "openPeriodic");
-  assert.equal(await p.locator("#detailTabs [data-tab]").count(), 7);
+  assert.equal(await p.locator("#detailTabs [data-tab]").count(), 8);
+  assert.equal(await p.locator("#openPeriodic").count(), 0, "no header button");
+  assert.equal(await p.locator(".pr-lens .xs-bar .sx-tab").first().textContent(), "Daily Brief", "the report tabs follow the Sales Performance pattern");
+  assert.equal(await p.locator(".pr-lens .pr-doc").count(), 0, "nothing is shown before Generate Report");
+  assert.equal(app.mock.st.calls.filter((c) => /^ei_periodic_/.test(c.name)).length, 0, "nothing is read before Generate Report");
+  await p.click('[data-act="run"]');
+  await p.waitForSelector(".pr-lens .pr-doc");
+  await p.waitForSelector(".pr-lens .pr-gen", { state: "detached", timeout: 40000 });
+  assert.deepEqual(app.mock.st.calls.filter((c) => /^ei_periodic_/.test(c.name)).map((c) => c.name), ["ei_periodic_report_document_v1"], "one complete non-persistent document read; no snapshot, page, section or publication call");
+  assert.equal(app.mock.st.snapshots.size, 0);
+  const w = await p.evaluate(() => ({ doc: document.querySelector(".pr-lens .pr-doc").getBoundingClientRect().width, card: document.querySelector(".ei-shell .detail-section").getBoundingClientRect().width }));
+  assert.ok(w.doc > w.card * 0.9, `report uses the available width (${Math.round(w.doc)} of ${Math.round(w.card)})`);
+  assert.equal(await p.locator("#detailTabs [data-tab]").first().isVisible(), true, "the lens rail stays available");
+  await p.click("#lensTab-overview");
+  await p.waitForSelector(".pr-lens", { state: "detached" });
+  assert.equal(await p.evaluate(() => document.body.classList.contains("pr-ws-open")), false);
   await app.close();
 });
 
-test("drawer generate: confirm → mask → frozen document; generation never auto-retried", async () => {
-  const app = await open({ open: true, mockOptions: { generateDelayMs: 600 } });
+test("no saved copies, archive, frozen or publication surface; no browser storage of report data; switching format does not read the report again", { timeout: 240000 }, async () => {
+  const app = await open({ open: true, contextOptions: { acceptDownloads: true } });
   const p = app.page;
-  await p.click('.prd-kind[data-k="weekly"]');
-  await p.click('[data-prd="generate"]');
-  await p.waitForSelector(".pr-overlay .pr-dlg-wrap button.pr-btn-primary");
-  await p.click(".pr-overlay .pr-dlg-wrap button.pr-btn-primary");
-  await p.waitForSelector(".pr-overlay #prMask:not([hidden])");
-  await p.waitForSelector('.pr-overlay [data-act="mode"][data-m="frozen"][aria-selected="true"]', { timeout: 40000 });
-  assert.equal(app.mock.st.calls.filter((c) => c.name === "ei_periodic_generate_v1").length, 1);
+  await p.click('.pr-lens .xs-tabs [data-act="kind"][data-k="weekly"]');
+  await p.click('[data-act="run"]');
+  await p.waitForSelector(".pr-lens .pr-doc");
+  await p.waitForSelector(".pr-lens .pr-gen", { state: "detached", timeout: 40000 });
+  const text = await p.locator(".pr-lens .pr-bar, .pr-lens .pr-toolbar").allInnerTexts().then((t) => t.join(" ")); // the interface; report content carries source names
+  assert.doesNotMatch(text, /saved cop|frozen|snapshot|archive|publication/i);
+  assert.equal(await p.locator('.pr-lens [data-act="generate"], .pr-lens [data-act="publish"], .pr-lens [data-act="open"], .pr-lens .pr-open, .pr-lens .pr-more').count(), 0);
+  assert.deepEqual(await p.locator(".pr-lens .pr-actions button").allTextContents(), ["Share infographic", "Download PDF"], "two prominent exports");
+  await p.click('.pr-lens [data-act="share-image"]');
+  await p.waitForSelector(".pr-dlg img", { timeout: 60000 });
+  const img = await p.evaluate(() => { const i = document.querySelector(".pr-dlg img"); return [i.naturalWidth, i.naturalHeight]; });
+  assert.equal(img[0], 1080, "one portrait image, 1080 px wide");
+  assert.ok(img[1] > 1080 && img[1] < 4200, `a single concise infographic (${img[1]} px high)`);
+  assert.equal(await p.locator(".pr-dlg a[download]").count(), 1, "image download fallback");
+  await p.click('.pr-dlg [data-act="dlg-close"]');
+  const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 120000 }), p.click('.pr-lens [data-act="pdf"]')]);
+  assert.match(dl.suggestedFilename(), /^SASV-weekly-\d{4}-\d{2}-\d{2}\.pdf$/);
+  const server = app.mock.st.calls.filter((c) => /^ei_periodic_/.test(c.name));
+  assert.deepEqual(server.map((c) => c.name), ["ei_periodic_report_document_v1"], "the same in-memory document served the screen, the image and the PDF");
+  const stored = await p.evaluate(async () => ({ local: Object.keys(localStorage).filter((k) => /periodic|report/i.test(k)), session: Object.keys(sessionStorage).filter((k) => /periodic|report/i.test(k)), idb: (indexedDB.databases ? (await indexedDB.databases()).map((d) => d.name).filter((n) => /periodic|report/i.test(n || "")) : []) }));
+  assert.deepEqual(stored, { local: [], session: [], idb: [] }, "nothing about the report is persisted in the browser");
   await app.close();
 });
 
-test("WIP is gated: drawer-initiated generation is refused client-side without a certified close and creates nothing", async () => {
+test("changing the period or report discards the held document; a new Generate Report reads again", async () => {
+  const app = await open({ open: true });
+  const p = app.page;
+  await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc");
+  await p.fill("#prDate", "2026-12-10");
+  await p.waitForSelector(".pr-lens .pr-idle");
+  assert.equal(await p.locator('.pr-lens [data-act="share-image"]').isDisabled(), true, "exports wait for a new report");
+  await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc");
+  assert.equal(app.mock.st.calls.filter((c) => c.name === "ei_periodic_report_document_v1").length, 2);
+  await app.close();
+});
+
+test("first press of Generate Report is enough: exports are enabled even when the lens opened before issuing rights were confirmed", async () => {
+  const app = await open({ open: true, mockOptions: { eiCaps: "viewer" } });
+  const p = app.page;
+  await p.click('[data-act="run"]');
+  await p.waitForSelector(".pr-lens .pr-doc");
+  await p.waitForSelector(".pr-lens .pr-gen", { state: "detached", timeout: 40000 });
+  assert.equal(await p.locator('.pr-lens [data-act="share-image"]').isDisabled(), false);
+  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isDisabled(), false);
+  assert.equal(app.mock.st.calls.filter((c) => c.name === "ei_periodic_report_document_v1").length, 1);
+  await app.close();
+});
+
+test("one Sales-style date control per report; views sit inside the report; idle text is specific to each report", async () => {
+  const app = await open({ open: true });
+  const p = app.page;
+  assert.equal(await p.locator("#prPeriod, #prArchive").count(), 0, "no second period drop-down");
+  assert.equal(await p.locator("#prDate").getAttribute("type"), "date");
+  assert.deepEqual(await p.locator(".pr-lens .xs-tabs [role=tab]").allTextContents(), ["Daily Brief", "Weekly Review", "Monthly Executive", "WIP Statement"], "the tab bar holds the reports only");
+  assert.match(await p.locator(".pr-idle-how").innerText(), /Pick the day/);
+  await p.click('.pr-lens .xs-tabs [data-k="weekly"]');
+  assert.match(await p.locator(".pr-idle-how").innerText(), /Monday to Sunday/);
+  await p.click('.pr-lens .xs-tabs [data-k="monthly"]');
+  assert.equal(await p.locator("#prDate").getAttribute("type"), "month");
+  assert.equal(await p.locator(".pr-viewbar").count(), 0, "no views before a report exists");
+  await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc");
+  assert.deepEqual((await p.locator(".pr-viewbar .pr-views [role=tab]").allTextContents()).map((t) => t.replace(/\s*\(\d+\)/, "")), ["Report", "Annexures", "Source notes"]);
+  await app.close();
+});
+
+test("WIP is gated: without a certified close the statement is withheld, exports are held back and nothing is created", async () => {
   const app = await open({ open: true, mockOptions: { wipState: "none" } });
   const p = app.page;
-  await p.click('.prd-kind[data-k="wip"]');
-  await p.click('[data-prd="generate"]');
-  await p.waitForSelector(".pr-overlay .pw-gate, .pr-overlay .pr-notice");
-  assert.equal(app.mock.st.calls.filter((c) => c.name === "ei_periodic_generate_v1").length, 0);
+  await p.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
+  await p.click('[data-act="run"]');
+  await p.waitForSelector(".pr-lens .pw-gate");
+  await p.waitForSelector(".pr-lens .pr-gen", { state: "detached", timeout: 40000 });
+  assert.equal(await p.locator('.pr-lens [data-act="share-image"]').isDisabled(), true);
+  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isDisabled(), true);
+  assert.equal(await p.locator('.pr-lens [data-act="wip-xlsx"]').count(), 0);
+  assert.equal(app.mock.st.snapshots.size, 0);
+  assert.equal(app.mock.st.calls.filter((c) => c.name === "ei_periodic_report_document_v1").length, 1, "one refused attempt, never retried");
+  await app.close();
+});
+
+test("WIP certified: formal statement PDF and the infographic are offered; the Finance spreadsheet is a secondary action", { timeout: 240000 }, async () => {
+  const app = await open({ open: true, mockOptions: { wipState: "certified" }, contextOptions: { acceptDownloads: true } });
+  const p = app.page;
+  await p.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
+  await p.click('[data-act="run"]');
+  await p.waitForSelector(".pr-lens .pw-doc");
+  assert.equal(await p.locator('.pr-lens [data-act="share-image"]').isDisabled(), false);
+  assert.equal(await p.locator('.pr-lens [data-act="wip-xlsx"]').count(), 1, "spreadsheet lives in the secondary menu");
+  await p.click('.pr-lens [data-act="share-image"]');
+  await p.waitForSelector(".pr-dlg img", { timeout: 60000 });
+  await p.click('.pr-dlg [data-act="dlg-close"]');
+  const [dl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="pdf"]')]);
+  assert.match(dl.suggestedFilename(), /^SASV-WIP-/);
+  await p.click(".pr-lens .pr-more summary");
+  const [xl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="wip-xlsx"]')]);
+  assert.match(xl.suggestedFilename(), /\.xlsx$/);
   await app.close();
 });
 
@@ -75,62 +158,72 @@ for (const preset of ["viewer", "denied"]) {
   test(`capability preset "${preset}" is honoured`, async () => {
     const app = await open({ mockOptions: { caps: preset } });
     await app.page.waitForTimeout(1500);
-    const visible = await app.page.locator("#openPeriodic").isVisible();
-    if (preset === "viewer") { assert.equal(visible, true); await app.page.click("#openPeriodic"); await app.page.waitForSelector(".prd-panel"); assert.equal(await app.page.locator('[data-prd="generate"]').isDisabled(), true); }
-    else assert.equal(visible, false);
+    const visible = (await app.page.locator("#lensTab-periodic").count()) > 0;
+    if (preset === "viewer") {
+      assert.equal(visible, true);
+      await app.page.click("#lensTab-periodic"); await app.page.waitForSelector(".pr-lens .pr-bar");
+      await app.page.click('[data-act="run"]'); await app.page.waitForSelector(".pr-lens .pr-doc");
+      await app.page.waitForSelector(".pr-lens .pr-gen", { state: "detached", timeout: 40000 });
+      assert.equal(await app.page.locator('[data-act="share-image"]').isDisabled(), true, "a preview grants no export");
+      assert.equal(await app.page.locator('[data-act="pdf"]').isDisabled(), true);
+      assert.match(await app.page.locator(".pr-lens").innerText(), /read-only preview/i);
+      assert.equal(app.mock.st.calls.filter((c) => c.name === "ei_periodic_report_document_v1").length, 0, "the complete-document RPC needs issuing rights and is not called");
+      assert.ok(app.mock.st.calls.some((c) => c.name === "ei_periodic_report_section_v1"), "the permission-restricted preview is read section by section");
+    } else assert.equal(visible, false);
     await app.close();
   });
 }
 
-test("sign-out closes the workspace and clears report content", async () => {
+test("sign-out clears report content and ends the session view", async () => {
   const app = await open({ open: true });
   const p = app.page;
-  await p.click('[data-prd="preview"]'); await p.waitForSelector(".pr-overlay .pr-doc");
+  await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc");
   await p.evaluate(() => window.__authListeners.forEach((cb) => cb("SIGNED_OUT")));
-  await p.waitForSelector(".pr-overlay", { state: "detached" });
+  await p.waitForSelector(".pr-lens .pr-denied");
+  assert.equal(await p.locator(".pr-lens .pr-doc").count(), 0, "report content is cleared");
   await app.close();
 });
 
-test("a Debtor-KYC-only person (no lens) is not offered the facility; an EI entrant is; issuing needs entry edit + export", () => {
-  const L = (v, e = false) => ({ view: v, edit: e });
-  const mk = (over) => normalizeCapabilities({ entry: L(true), scope: "all", lenses: {}, specialized: { kyc: L(true), commercial: L(false), lifecycle: L(false), master: L(false), identity: L(false), audit: L(false), export: L(false), amendment: L(false), kyc_export: L(false) }, sources: {}, ...over });
-  assert.equal(canOpenPeriodic(mk({}), kycOnly), false);
-  assert.equal(canOpenPeriodic(null, kycOnly), false);
-  assert.equal(canIssue(mk({ entry: L(true, true), specialized: { export: L(true) } })), true);
-  assert.equal(canIssue(mk({ entry: L(true, false), specialized: { export: L(true) } })), false);
+test("a refused (42501) or incomplete document is never shown or exported", async () => {
+  const app = await open({ open: true });
+  const p = app.page;
+  app.mock.st.failDocument = { response: { status: 403, text: JSON.stringify({ code: "42501", message: "denied" }) } };
+  await p.click('[data-act="run"]');
+  await p.waitForSelector(".pr-lens .pr-error, .pr-lens .pr-idle, .pr-lens .pr-denied");
+  assert.equal(await p.locator(".pr-lens .pr-doc").count(), 0);
+  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isDisabled(), true);
+  await app.close();
+  const app2 = await open({ open: true });
+  const q = app2.page;
+  app2.mock.st.failDocument = { response: { status: 200, text: JSON.stringify({ contract_version: 1, kind: "daily", report_id: "sasv:daily:2020-01-01", to: "2020-01-01", generation_state: "ON_DEMAND", sections: {} }) } };
+  await q.click('[data-act="run"]');
+  await q.waitForSelector(".pr-lens .pr-error");
+  assert.match(await q.locator(".pr-lens .pr-error").innerText(), /did not match|incomplete/i);
+  assert.equal(await q.locator(".pr-lens .pr-doc").count(), 0);
+  await app2.close();
 });
 
-// ---- exports: executive vs annexures vs complete; ₹ in PDFs; Safari fallback; acceptance gating; service worker ------------------------------
+// ---- exports: the complete PDF; ₹ in PDFs; Safari fallback; no acceptance tooling; service worker ------------------------------
 import { PdfDoc, winAnsi } from "../../../public/shared/js/periodic-reporting-pdf.js";
 import { TOKEN_A, TOKEN_B } from "./harness.mjs";
 
 const pdfFacts = (bytes) => { const t = Buffer.from(bytes).toString("latin1"); return { pages: (t.match(/\/Type \/Page /g) || []).length, images: (t.match(/\/Subtype \/Image/g) || []).length, annexText: /Annexure/.test(t), curves: (t.match(/ c /g) || []).length }; };
-async function frozenDaily(app) {
-  const p = app.page;
-  await p.click('[data-prd="generate"]');
-  await p.waitForSelector(".pr-overlay .pr-dlg-wrap button.pr-btn-primary");
-  await p.click(".pr-overlay .pr-dlg-wrap button.pr-btn-primary");
-  await p.waitForSelector('.pr-overlay [data-act="mode"][data-m="frozen"][aria-selected="true"]', { timeout: 60000 });
-}
-async function exportVia(p, act) {
-  await p.click(".pr-overlay .pr-menu summary");
-  const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 120000 }), p.click(`.pr-overlay [data-act="${act}"]`)]);
-  const file = await dl.path(); return { name: dl.suggestedFilename(), bytes: fs.readFileSync(file) };
-}
 
-test("export menu separates executive report, annexures and complete document; the three PDFs differ as named", { timeout: 280000 }, async () => {
+test("Download PDF is a written vector A4 report: summary, sections, proof, annexures, page numbers, no images", { timeout: 280000 }, async () => {
   const app = await open({ open: true, contextOptions: { acceptDownloads: true } });
-  const p = app.page; await frozenDaily(app);
-  await p.click(".pr-overlay .pr-menu summary");
-  const labels = await p.locator(".pr-overlay .pr-menu-list [role=menuitem]").allTextContents();
-  for (const l of ["Mobile images (WhatsApp)", "A4 PDF · executive report", "A4 PDF · annexures only", "A4 PDF · executive + annexures", "Print · executive report", "Print · annexures only", "Print · executive + annexures"]) assert.ok(labels.includes(l), l);
-  await p.click(".pr-overlay .pr-menu summary"); // close the menu again
-  const ex = await exportVia(p, "pdf-exec"), an = await exportVia(p, "pdf-annex"), all = await exportVia(p, "pdf-all");
-  assert.match(ex.name, /-executive\.pdf$/); assert.match(an.name, /-annexures\.pdf$/); assert.match(all.name, /-complete\.pdf$/);
-  const [fe, fa, fc] = [ex, an, all].map((x) => pdfFacts(x.bytes));
-  assert.ok(fe.images > 0 && !fe.annexText, "executive: raster pages, no annexure tables");
-  assert.ok(fa.images === 0 && fa.annexText, "annexures: vector tables only");
-  assert.ok(fc.images === fe.images && fc.pages === fe.pages + fa.pages, `complete = executive + annexures (${fc.pages} vs ${fe.pages}+${fa.pages})`);
+  const p = app.page;
+  await p.click('[data-act="run"]');
+  await p.waitForSelector(".pr-lens .pr-doc");
+  await p.waitForSelector('.pr-lens [data-act="pdf"]:not([disabled])', { timeout: 60000 });
+  const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 120000 }), p.click('.pr-lens [data-act="pdf"]')]);
+  const bytes = fs.readFileSync(await dl.path());
+  const f = pdfFacts(bytes);
+  assert.equal(f.images, 0, "no raster image anywhere in the PDF");
+  assert.ok(f.annexText, "annexure tables are vector text");
+  const raw = Buffer.from(bytes).toString("latin1");
+  for (const h of ["Summary of figures", "Proof of reported figures", "Annexures", "Contents"]) assert.ok(raw.includes(h), h);
+  assert.ok(f.pages >= 6 && f.pages <= 80, `a bounded page count (${f.pages})`);
+  assert.match(Buffer.from(bytes).toString("latin1"), /Page \d+ of \d+/, "page numbering");
   await app.close();
 });
 
@@ -142,66 +235,115 @@ test("₹ is drawn as a real glyph in vector PDF text (never transliterated to I
   const raw = Buffer.from(d.toBytes()).toString("latin1"); assert.ok(!raw.includes("INR"));
 });
 
-test("Safari-style rasterisation failure falls back to on-device card view, never a broken or empty export", { timeout: 120000 }, async () => {
+test("Safari-style rasterisation failure falls back to an on-device infographic view, never a broken or empty export", { timeout: 120000 }, async () => {
   const app = await open({ open: true, contextOptions: { acceptDownloads: true } });
-  const p = app.page; await frozenDaily(app);
+  const p = app.page;
+  await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc");
+  await p.waitForSelector('.pr-lens [data-act="share-image"]:not([disabled])', { timeout: 60000 });
   await p.evaluate(() => { CanvasRenderingContext2D.prototype.drawImage = function () { /* blank, as WebKit can do */ }; });
-  await p.click(".pr-overlay .pr-menu summary"); await p.click('.pr-overlay [data-act="cards"]');
+  await p.click('.pr-lens [data-act="share-image"]');
   await p.waitForSelector(".pr-cardview .pr-card", { timeout: 60000 });
-  assert.ok((await p.locator(".pr-cardview .pr-card").count()) >= 5);
+  assert.equal(await p.locator(".pr-cardview .pr-card").count(), 1, "the same single infographic");
   assert.equal(await p.locator(".pr-imgstrip").count(), 0);
   assert.match(await p.locator(".pr-dlg").innerText(), /screenshot/i);
   await app.close();
 });
 
-test("acceptance self-check is absent from the production interface; opt-in URL for issuers only", async () => {
-  let app = await open({ open: true }); let p = app.page;
-  await p.click('[data-prd="preview"]'); await p.waitForSelector(".pr-overlay .pr-doc");
+test("engineering acceptance tooling is not part of the client at all", async () => {
+  assert.equal(fs.existsSync(new URL("public/shared/js/periodic-reporting-acceptance.js", root)), false);
+  const app = await open({ open: true, query: "?periodic_acceptance=1" }); const p = app.page;
+  await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc");
   assert.equal(await p.locator('[data-act="acceptance"]').count(), 0);
-  assert.equal(app.mock.st.calls.filter((c) => /acceptance/i.test(c.name)).length, 0);
-  await app.close();
-  app = await open({ open: true, query: "?periodic_acceptance=1" }); p = app.page;
-  await p.click('[data-prd="preview"]'); await p.waitForSelector(".pr-overlay .pr-doc");
-  assert.equal(await p.locator('[data-act="acceptance"]').count(), 1);
-  await app.close();
-  app = await open({ open: true, query: "?periodic_acceptance=1", mockOptions: { caps: "viewer" } }); p = app.page;
-  await p.click('[data-prd="preview"]'); await p.waitForSelector(".pr-overlay .pr-doc");
-  assert.equal(await p.locator('[data-act="acceptance"]').count(), 0, "viewers never get it");
   await app.close();
 });
 
 test("every Periodic Reporting import and asset carries the one cache-busting release token", () => {
   const dir = new URL("public/shared/js/", root);
-  const files = fs.readdirSync(dir).filter((f) => /^(periodic-reporting.*|ei-periodic.*)\.js$/.test(f));
+  const files = fs.readdirSync(dir).filter((f) => /^periodic-reporting.*\.js$/.test(f));
   for (const f of files) for (const m of fs.readFileSync(new URL(f, dir), "utf8").matchAll(/(?:from |import\()"\.\/((?:periodic-reporting[\w-]*|ei-periodic[\w-]*)\.js)([^"]*)"/g)) assert.equal(m[2], `?v=${TOKEN_A}`, `${f} → ${m[1]}`);
   const html = read("public/shared/executive-mis-dashboard.html");
-  assert.ok(html.includes(`sasv-periodic-reporting.css?v=${TOKEN_A}`) && html.includes(`ei-periodic-launcher.js?v=${TOKEN_A}`));
+  assert.ok(html.includes(`sasv-periodic-reporting.css?v=${TOKEN_A}`));
+  assert.ok(read("public/shared/js/executive-mis-dashboard.js").includes(`periodic-reporting.js?v=${TOKEN_A}`), "the lens loader carries the release token");
 });
 
 test("installed-PWA behaviour with the real service worker: assets cached on use, next release fetched fresh, offline code still opens", { timeout: 150000 }, async () => {
   const app = await open({});
   const p = app.page;
   await p.evaluate(async () => { await navigator.serviceWorker.register("/sw-under-test.js", { scope: "/" }); await navigator.serviceWorker.ready; });
-  await p.reload(); await p.waitForSelector("#openPeriodic:not([hidden])");
+  await p.reload(); await p.waitForSelector("#lensTab-periodic");
   assert.equal(await p.evaluate(() => !!navigator.serviceWorker.controller), true, "page controlled by the real worker");
-  await p.click("#openPeriodic"); await p.waitForSelector(".prd-panel"); await p.waitForTimeout(1500);
+  await p.click("#lensTab-periodic"); await p.waitForSelector(".pr-lens .pr-bar"); await p.waitForTimeout(1500);
   const cached = () => p.evaluate(async () => { const out = []; for (const k of await caches.keys()) out.push(...(await (await caches.open(k)).keys()).map((r) => r.url.replace(location.origin, ""))); return out; });
   const a = await cached();
-  for (const f of ["ei-periodic-launcher.js", "ei-periodic-drawer.js", "periodic-reporting.js", "periodic-reporting-contract.js", "periodic-reporting-export.js"]) assert.ok(a.some((u) => u.includes(`/${f}?v=${TOKEN_A}`)), `${f} cached`);
+  for (const f of ["periodic-reporting.js", "periodic-reporting-contract.js", "periodic-reporting-export.js"]) assert.ok(a.some((u) => u.includes(`/${f}?v=${TOKEN_A}`)), `${f} cached`);
   assert.ok(a.some((u) => u.includes(`sasv-periodic-reporting.css?v=${TOKEN_A}`)));
   // Offline: the already-cached modules still open the workspace; report data then reports a clean, recoverable error.
-  await p.click('[data-prd="close"]');
+  await p.click("#lensTab-overview"); await p.waitForSelector(".pr-lens", { state: "detached" });
   await app.page.context().setOffline(true);
-  await p.click("#openPeriodic"); await p.waitForSelector(".prd-panel"); await p.click('[data-prd="preview"]');
-  await p.waitForSelector(".pr-overlay", { timeout: 20000 });
-  await p.keyboard.press("Escape"); await p.waitForSelector(".pr-overlay", { state: "detached" }).catch(() => {});
+  await p.click("#lensTab-periodic"); await p.waitForSelector(".pr-lens .pr-bar", { timeout: 20000 }); await p.click('[data-act="run"]');
+  await p.waitForSelector(".pr-lens .pr-error, .pr-lens .pr-doc", { timeout: 20000 });
+  await p.click("#lensTab-overview"); await p.waitForSelector(".pr-lens", { state: "detached" }).catch(() => {});
   await app.page.context().setOffline(false);
   // Next release: new token → new URLs → fetched from the network, never served from the old cache entries.
   server.release.on = true; const before = new Map(server.hits);
-  await p.reload(); await p.waitForSelector("#openPeriodic:not([hidden])");
-  await p.click("#openPeriodic"); await p.waitForSelector(".prd-panel"); await p.waitForTimeout(1500);
+  await p.reload(); await p.waitForSelector("#lensTab-periodic");
+  await p.click("#lensTab-periodic"); await p.waitForSelector(".pr-lens .pr-bar"); await p.waitForTimeout(1500);
   const fresh = [...server.hits.keys()].filter((k) => k.includes(`?v=${TOKEN_B}`) && /periodic/.test(k) && !before.has(k));
-  assert.ok(fresh.some((k) => k.includes("ei-periodic-launcher.js")) && fresh.some((k) => k.includes("ei-periodic-drawer.js")), `new release fetched: ${fresh.join(", ")}`);
+  assert.ok(fresh.some((k) => k.includes("periodic-reporting.js")), `new release fetched: ${fresh.join(", ")}`);
   server.release.on = false;
+  await app.close();
+});
+
+test("screen: no title block; prepared time by the Generate button; key figures strip; details inside each card; source notes only as a view after the annexures", async () => {
+  const app = await open({ open: true });
+  const p = app.page;
+  await p.click('[data-act="run"]'); await p.waitForSelector(".pr-doc.ps-screen");
+  const t = await p.locator(".pr-reportview").innerText();
+  assert.doesNotMatch(t, /Santhigiri|Daily Management Brief|Source notes|data status|sasv:/i);
+  assert.match(await p.locator(".pr-tl .pr-prep").innerText(), /^Prepared /);
+  assert.ok(await p.locator(".ps-sum .ps-cell").count() >= 5);
+  assert.ok(await p.locator(".ps-card .ps-more").count() >= 4, "supporting detail sits inside the cards");
+  assert.equal(await p.locator(".ps-more[open]").count(), 0, "details start closed");
+  assert.equal(await p.locator(".ps-fold").count(), 0);
+  await p.click('[data-act="view"][data-v="notes"]');
+  assert.match(await p.locator(".pr-notesview").innerText(), /Not part of the report or its exports/);
+  assert.equal(await p.locator(".pr-annexview").innerText().then((x) => /Evidence and qualification register/.test(x)), false, "the register is not an annexure");
+  await app.close();
+});
+
+test("screen: views are tabs without counts; only the report scrolls; More detail opens an overlay without moving the layout; alerts is a card", async () => {
+  const app = await open({ open: true, viewport: { width: 1280, height: 760 } });
+  const p = app.page;
+  await p.click('[data-act="run"]'); await p.waitForSelector(".pr-doc.ps-screen");
+  assert.deepEqual(await p.locator(".pr-viewbar .pr-views [role=tab]").allTextContents(), ["Report", "Annexures", "Source notes"]);
+  assert.equal(await p.locator(".pr-viewbar .pr-sel").count(), 0, "tabs, not a drop-down");
+  const m = await p.evaluate(() => { const l = document.querySelector(".pr-lens"), s = document.querySelector(".pr-scroll"); return { lensFixed: l.scrollHeight <= l.clientHeight + 1, reportScrolls: s.scrollHeight > s.clientHeight }; });
+  assert.ok(m.lensFixed, "the lens itself does not scroll"); assert.ok(m.reportScrolls, "the report scrolls");
+  assert.equal(await p.locator(".ps-card.ps-c-alerts").count(), 1);
+  const before = await p.evaluate(() => document.querySelector(".ps-cards").getBoundingClientRect().height);
+  await p.click('[data-act="detail"][data-d="sales"]');
+  await p.waitForSelector(".ps-dlg");
+  assert.equal(await p.evaluate(() => document.querySelector(".ps-cards").getBoundingClientRect().height), before, "opening detail moves nothing");
+  assert.match(await p.locator(".ps-dlg").innerText(), /by territory/i);
+  assert.equal(await p.locator(".ps-db svg, .ps-db .pr-donut, .ps-db .pr-heat").count(), 0, "no charts in the overlay");
+  await p.keyboard.press("Escape");
+  assert.equal(await p.locator(".ps-dlg").count(), 0);
+  await app.close();
+});
+
+test("buttons carry an inline icon and keep an accessible name; views reuse the Products segment", async () => {
+  const app = await open({ open: true });
+  const p = app.page;
+  await p.click('[data-act="run"]'); await p.waitForSelector(".pr-doc.ps-screen");
+  for (const act of ["run", "share-image", "pdf"]) {
+    const b = p.locator(`.pr-toolbar [data-act="${act}"]`);
+    assert.equal(await b.locator("svg").count(), 1, `${act} has an icon`);
+    assert.ok((await b.getAttribute("aria-label"))?.length > 3, `${act} keeps its name`);
+  }
+  assert.equal(await p.locator("#prViews.sx-seg.prd-seg").count(), 1, "same segment as Sales / Growth / Portfolio");
+  await p.setViewportSize({ width: 390, height: 800 });
+  assert.equal(await p.locator('.pr-toolbar [data-act="pdf"] .pr-bl').isVisible(), false, "icon only on a phone");
+  await p.focus("#prView-report"); await p.keyboard.press("ArrowRight");
+  assert.equal(await p.locator("#prView-annex").getAttribute("aria-selected"), "true");
   await app.close();
 });

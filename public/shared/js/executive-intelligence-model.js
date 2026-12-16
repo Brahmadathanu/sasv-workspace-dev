@@ -10,6 +10,7 @@ export const LENSES = Object.freeze([
   { id: "finished-goods", label: "Finished Goods", short: "Finished Goods" },
   { id: "production", label: "Production Performance", short: "Production" },
   { id: "alerts", label: "Management Alerts", short: "Alerts" },
+  { id: "periodic", label: "Periodic Reporting", short: "Reporting" },
 ]);
 export const DEFAULT_LENS = "overview";
 
@@ -1520,7 +1521,7 @@ export function comparisonSeries(rows, { max = 5, total = null, window: win = nu
 // R8 shell and Products (presentation rules over ei_sales_territory results; the browser never invents a financial value).
 // ---------------------------------------------------------------------------------------------------------------------
 // Primary lens navigation icons: names from the shared ui-icons registry (24-unit stroke grammar).
-export const LENS_ICONS = Object.freeze({ overview: "layout-grid", finance: "calculator", sales: "chart", inventory: "package", "finished-goods": "layers", production: "factory", alerts: "alert-triangle" });
+export const LENS_ICONS = Object.freeze({ overview: "layout-grid", finance: "calculator", sales: "chart", inventory: "package", "finished-goods": "layers", production: "factory", alerts: "alert-triangle", periodic: "document" });
 
 export const PRD_MODES = Object.freeze([{ value: "sales", label: "Sales", purpose: "What was sold" }, { value: "growth", label: "Growth", purpose: "Change against an earlier period" }, { value: "portfolio", label: "Portfolio", purpose: "Who carries the sales" }]);
 export const PRD_GROUPS = Object.freeze([{ value: "product", label: "Product", plural: "products" }, { value: "sku", label: "SKU", plural: "SKUs" }]);

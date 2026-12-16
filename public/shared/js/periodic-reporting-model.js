@@ -1,8 +1,8 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo } from "./periodic-reporting-contract.js?v=20261217-pr3";
-import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=23";
+import { hasPayload, num, statusInfo } from "./periodic-reporting-contract.js?v=20261217-pr4";
+import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
 export const dataOf = (doc, key) => { const s = sec(doc, key); return hasPayload(s) ? s.data : null; };
@@ -34,6 +34,9 @@ export function rankRows(doc, key) {
   const total = num(d.total);
   return { state: s.status, rows, total, complete: d.has_more !== true && (total === null || rows.length >= total), basis: { comparison: d.comparison_basis ?? null, contribution: d.contribution_basis ?? null, completeness: d.import_completeness ?? null, classification: d.classification_basis ?? null } };
 }
+// The unmapped bucket ("Unresolved or missing") ranks first while territory mapping is incomplete; it is shown as it is, with a note.
+export const UNMAPPED_TERRITORY_NOTE = "Most sales are not yet mapped to a territory because the Debtor KYC updates are still in progress, so the leading territory shows as unresolved.";
+export const isUnmapped = (r) => !!r && (r.key === null || r.key === undefined || /^unresolved|missing/i.test(String(r.label || "")));
 export const topByCurrent = (rows, n) => rows.filter((r) => r.current !== null).sort((a, b) => b.current - a.current).slice(0, n);
 
 // ---- production ----------------------------------------------------------------------------------------------------------------------
@@ -119,6 +122,19 @@ export function constraintsVm(doc) {
   }
   const products = (a) => new Set(rows.filter((r) => r.assessment === a).map((r) => r.product_id ?? r.product_name)).size;
   return { state: s.status, rows, matrix, other, products, oldest: d.oldest_refresh || null, newest: d.newest_refresh || null, total: num(d.total_rows) ?? rows.length, complete: d.has_more !== true };
+}
+
+// Past-due work-in-process batches that also carry a recorded physical shortage of a raw (RM) or packing (PM) material line.
+// A batch is identified by product and batch number; only recorded shortage lines of the server's manufacturing-constraints section count.
+export function dueShortage(doc) {
+  const pv = pipelineVm(doc), cv = constraintsVm(doc);
+  if (!pv.rows?.length || !pv.complete || !cv.rows?.length || !pv.pastDue.length) return null;
+  const key = (p, b) => `${String(p ?? "").trim().toLowerCase()}|${String(b ?? "").trim().toLowerCase()}`;
+  const due = new Map(pv.pastDue.map((x) => [key(x.product, x.batch), x]));
+  const rm = new Set(), pm = new Set();
+  for (const r of cv.rows) { if (r.assessment !== "PHYSICAL_SHORTAGE") continue; const k = key(r.product_name, r.batch_number); if (!due.has(k)) continue; (r.kind === "PM" ? pm : rm).add(k); }
+  const either = new Set([...rm, ...pm]);
+  return { pastDue: pv.pastDue.length, rm: rm.size, pm: pm.size, either: either.size, batches: [...either].map((k) => ({ ...due.get(k), rm: rm.has(k), pm: pm.has(k) })).sort((a, b) => b.days - a.days) };
 }
 
 // ---- position ------------------------------------------------------------------------------------------------------------------------

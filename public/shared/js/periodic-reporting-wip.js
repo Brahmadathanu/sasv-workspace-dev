@@ -1,9 +1,9 @@
 // Monthly Consolidated WIP Statement — formal Finance presentation, spreadsheet export and PDF.
 // The 13-cell rows, totals and every number come from the server document as exact decimal tokens. This module formats and lays out;
 // it performs no rate lookup, no ABS adjustment, no conversion and no summation. Export is refused unless the section is CERTIFIED.
-import { tokenOf, fmtToken, fmtDate, fmtInstant, statusInfo, reasonLabel, periodLabel, isoWeekday } from "./periodic-reporting-contract.js?v=20261217-pr3";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr3";
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261217-pr3";
+import { tokenOf, fmtToken, fmtDate, fmtInstant, statusInfo, reasonLabel, periodLabel, isoWeekday } from "./periodic-reporting-contract.js?v=20261217-pr4";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr4";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261217-pr4";
 
 export const GROUPS = Object.freeze([
   { title: "Without Packing", sub: "Bulk plus converted bottled stock", cols: [3, 4, 5] },
@@ -38,7 +38,7 @@ export function wipGateHtml(sec, { live = true } = {}) {
 export function wipHtml(doc, { diagnostic = false } = {}) {
   const w = wipModel(doc);
   const end = doc.to;
-  const head = `<header class="pw-head"><div class="pw-org">SASV · Production</div><h1>Monthly Consolidated WIP Statement</h1><p class="pw-asat">Statement for the month of <b>${esc(periodLabel("wip", end))}</b> · closing position at <b>${esc(fmtDate(end))}</b>${w.cutoff ? ` · cutoff ${esc(fmtInstant(w.cutoff))}` : ""}</p><dl class="pw-meta"><div><dt>Report</dt><dd>${esc(doc.report_id || "")}</dd></div><div><dt>Revision</dt><dd>${esc(w.revision || "—")}</dd></div><div><dt>Status</dt><dd>${chip(statusInfo(w.status).label, statusInfo(w.status).tone)}${doc.publication_state === "PUBLISHED" ? chip("Published", "certified") : doc.generation_state === "FROZEN" ? chip("Draft", "provisional") : ""}</dd></div><div><dt>Units</dt><dd>Values in INR · rates in INR per reported UOM</dd></div></dl></header>`;
+  const head = `<header class="pw-head"><div class="pw-org">SASV · Production</div><h1>Monthly Consolidated WIP Statement</h1><p class="pw-asat">Statement for the month of <b>${esc(periodLabel("wip", end))}</b> · closing position at <b>${esc(fmtDate(end))}</b>${w.cutoff ? ` · cutoff ${esc(fmtInstant(w.cutoff))}` : ""}</p><dl class="pw-meta"><div><dt>Report</dt><dd>${esc(doc.report_id || "")}</dd></div><div><dt>Revision</dt><dd>${esc(w.revision || "—")}</dd></div><div><dt>Status</dt><dd>${chip(statusInfo(w.status).label, statusInfo(w.status).tone)}</dd></div><div><dt>Units</dt><dd>Values in INR · rates in INR per reported UOM</dd></div></dl></header>`;
   const banner = diagnostic || !w.certified ? `<p class="pw-banner" role="alert">${diagnostic ? "DIAGNOSTIC VIEW — NOT CERTIFIED. Not for issue, bank or Finance use." : "NOT CERTIFIED."}</p>` : "";
   const thead = `<thead><tr><th rowspan="2" class="pw-sn">SN</th><th rowspan="2" class="pw-item">Item</th><th rowspan="2" class="pw-uom">UOM</th>${GROUPS.map((g) => `<th colspan="3" class="pw-grp"><b>${esc(g.title)}</b><small>${esc(g.sub)}</small></th>`).join("")}<th rowspan="2" class="pw-tot">Total Value</th></tr><tr>${GROUPS.map(() => `<th class="n">Quantity</th><th class="n">Rate</th><th class="n">Value</th>`).join("")}</tr></thead>`;
   const body = w.rows.map((r) => `<tr>${r.map((v, i) => `<td class="${i === 1 ? "pw-item" : i === 2 ? "pw-uom" : i === 0 ? "pw-sn" : "n"}${i >= 3 && /^-?0(\.0+)?$/.test(tokenOf(v) || "") ? " z" : ""}">${esc(cellText(v, i))}</td>`).join("")}</tr>`).join("");
@@ -48,6 +48,15 @@ export function wipHtml(doc, { diagnostic = false } = {}) {
   const c = w.control;
   const foot = `<footer class="pw-foot"><p>${esc(String(w.rows.length))} items · rates and values as supplied by the certified close · display is rounded (quantity 3 decimals, rate and value 2); the spreadsheet carries the exact figures.</p>${c ? `<p class="pr-fine">Control: ${esc(c.matched)} of ${esc(c.items)} items matched the reference; ${esc(String(c.review.length))} review items; missing rates ${esc(c.missingRates)}; missing deductions ${esc(c.missingDeductions)}; unit conflicts ${esc(c.unitConflicts)}; repeated keys ${esc(c.repeated)}; excluded Siddha lines ${esc(c.excludedSiddha)}.</p>` : ""}</footer>`;
   return `<article class="pw-doc${w.certified && !diagnostic ? "" : " pw-diag"}" data-report="${esc(doc.report_id || "")}">${head}${banner}<div class="pw-tablewrap"><table class="pw-tbl">${thead}<tbody>${body}</tbody>${tfoot}</table></div>${foot}</article>`;
+}
+
+// ---- WhatsApp infographic: the certified totals only, exactly as the server supplied them (no arithmetic here) -----------------------------------
+export function wipSummaryHtml(doc, foot = "") {
+  const w = wipModel(doc), t = w.totals, c = w.control;
+  const tv = (i) => (t && t[i] !== null && t[i] !== undefined ? esc(fmtToken(tokenOf(t[i]), 2)) : "—");
+  const tiles = GROUPS.map((g, i) => `<li><span>${esc(g.title)}</span><b>₹ ${tv(i)}</b><small>${esc(g.sub)}</small></li>`).join("");
+  const st = statusInfo(w.status);
+  return `<div class="pr-card pr-infographic pr-ig-wip" data-card="infographic"><header class="pr-mast"><span class="pr-mast-kick">Finance · monthly</span><h1>Consolidated WIP Statement</h1><div class="pr-mast-period">${esc(periodLabel("wip", doc.to))}<span> · closing position at ${esc(fmtDate(doc.to))}</span></div><div class="pr-mast-chips">${chip(st.label, st.tone)}<span class="pr-mast-id">${esc(doc.report_id || "")}</span></div></header><section class="pr-ig-sec"><p class="pr-ig-lead">Total value of work in process</p><p class="pr-ig-big">₹ ${tv(3)}</p><ul class="pr-ig-tiles">${tiles}</ul><p class="pr-fine">${esc(String(w.rows.length))} items${c ? ` · ${esc(c.matched)} of ${esc(c.items)} matched the reference · ${esc(String(c.review.length))} for review` : ""}. The formal statement, with every item, rate and value, is in the PDF.</p></section>${foot}</div>`;
 }
 
 // ---- XLSX (office open xml) ---------------------------------------------------------------------------------------------------------
@@ -98,7 +107,7 @@ export function wipXlsx(doc) {
   const widths = [6, 34, 7, 12, 11, 14, 12, 11, 14, 12, 11, 14, 16];
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="6" topLeftCell="A7" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((x, i) => `<col min="${i + 1}" max="${i + 1}" width="${x}" customWidth="1"/>`).join("")}</cols><sheetData>${rowsXml.join("")}</sheetData><mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join("")}</mergeCells><pageMargins left="0.4" right="0.4" top="0.7" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddHeader>&amp;L&amp;"Arial,Bold"SASV Monthly Consolidated WIP Statement&amp;R${xe(doc.report_id)}</oddHeader><oddFooter>&amp;LValues in INR&amp;CPage &amp;P of &amp;N&amp;R${xe(w.revision || "")}</oddFooter></headerFooter></worksheet>`;
   const c = w.control;
-  const ctl = [["Report", doc.report_id], ["Month", periodLabel("wip", doc.to)], ["Cutoff", w.cutoff || ""], ["Revision", w.revision || ""], ["Status", w.status], ["Publication", doc.publication_state || ""], ["Snapshot", doc.snapshot_id || ""], ["Generated", doc.generated_at || ""], ["Items", c?.items], ["Matched", c?.matched], ["Review items", String(c?.review.length ?? "")], ["Missing rates", c?.missingRates], ["Missing deductions", c?.missingDeductions], ["Unit conflicts", c?.unitConflicts], ["Repeated keys", c?.repeated], ["First-rate delta", c?.firstRateDelta], ["ABS effect", c?.absEffect], ["Excluded Siddha lines", c?.excludedSiddha]];
+  const ctl = [["Report", doc.report_id], ["Month", periodLabel("wip", doc.to)], ["Cutoff", w.cutoff || ""], ["Revision", w.revision || ""], ["Status", w.status], ["Generated", doc.generated_at || ""], ["Items", c?.items], ["Matched", c?.matched], ["Review items", String(c?.review.length ?? "")], ["Missing rates", c?.missingRates], ["Missing deductions", c?.missingDeductions], ["Unit conflicts", c?.unitConflicts], ["Repeated keys", c?.repeated], ["First-rate delta", c?.firstRateDelta], ["ABS effect", c?.absEffect], ["Excluded Siddha lines", c?.excludedSiddha]];
   const sheet2 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="26" customWidth="1"/><col min="2" max="2" width="60" customWidth="1"/></cols><sheetData>${ctl.map((r, i) => `<row r="${i + 1}">${s(`A${i + 1}`, r[0], 3)}${s(`B${i + 1}`, r[1] ?? "", 4)}</row>`).join("")}</sheetData></worksheet>`;
   const numFmts = `<numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.000"/><numFmt numFmtId="165" formatCode="#,##0.00"/><numFmt numFmtId="166" formatCode="#,##0.00;[Red]-#,##0.00"/></numFmts>`;
   const font = (b, sz, col) => `<font>${b ? "<b/>" : ""}<sz val="${sz}"/><color rgb="${col}"/><name val="Arial"/></font>`;
@@ -137,7 +146,7 @@ export function wipPdf(doc) {
     pg.text(M, 52, "Monthly Consolidated WIP Statement", { size: 15, bold: true, color: ink });
     pg.text(M, 65, `Month: ${periodLabel("wip", doc.to)} · closing position ${fmtDate(doc.to)} · revision ${w.revision || "-"} · values in INR, rates in INR per reported UOM`, { size: 7.5, color: "#55606e" });
     pg.text(PW - M, 34, doc.report_id, { size: 8, align: "right", color: "#55606e" });
-    pg.text(PW - M, 52, `${statusInfo(w.status).label}${doc.publication_state === "PUBLISHED" ? " · Published" : ""}`, { size: 9, bold: true, align: "right", color: "#1d5c4d" });
+    pg.text(PW - M, 52, `${statusInfo(w.status).label}`, { size: 9, bold: true, align: "right", color: "#1d5c4d" });
     // header block
     pg.rect(M, headTop, PW - 2 * M, headH, { fill: "#14263b" });
     const hd = (i, j, t, sub) => { const wid = x0(j + 1) - x0(i); pg.text(x0(i) + wid / 2, headTop + (sub ? 11 : 20), t, { size: 7.5, bold: true, color: "#ffffff", align: "center", maxW: wid - 3 }); if (sub) pg.text(x0(i) + wid / 2, headTop + 20, sub, { size: 6, color: "#cfd8e2", align: "center", maxW: wid - 3 }); };

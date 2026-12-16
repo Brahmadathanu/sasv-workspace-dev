@@ -1,7 +1,5 @@
 import { CLASS_DIMENSIONS, KYC_ROUTE, INCOMPLETE_KYC_ROUTE, KYC_TOOLS_ROUTE, isKycRoute, classificationArgs, changeClassification, collectBillPages, debtorError } from "./ei-debtor-contract.js?kyc=4";
 import { classificationFields, swapFields } from "./ei-debtor-workspace.js?kyc=11";
-import { mountDebtorKycWorkbench } from "./debtor-kyc-workbench.js?v=20261215-kyc11";
-import { kycRightsFromWorkspace } from "./debtor-kyc-access.js?v=20261215-kyc11";
 import {
   emptyCapabilities, capabilitiesFromResponse, canLens, canSource, canEnterKyc, kycOnly, hasAnyAccess, landingTab, visibleTabIds, workspaceRights,
   capabilitySignature, lostRights, isPermissionDenied,
@@ -73,7 +71,7 @@ import {
   fractionHtml, cellKind, columnAlign, columnSemantic,
   HEALTH_VIEWS, HEALTH_VIEW_IDS, COVERAGE_FILTERS, coverageCalendar, coverageFilter, refreshChronology, refreshStateChips, reconciliationModel, facilitySegments, ATTRIBUTION_KIND,
   EXC_CATEGORIES, EXC_CATEGORY_IDS, excRegisterFilters, excCategoryFromParams, DECLINE_SORTS, declineRegister, attributionModel, ATTRIBUTION_KIND_LABELS,
-} from "./executive-intelligence-model.js?ei-r8=23";
+} from "./executive-intelligence-model.js?ei-r8=24";
 
 const MODULE_ID = "executive-mis-dashboard";
 
@@ -88,7 +86,8 @@ let CAPS = emptyCapabilities();
 let CAPS_STATE = "checking"; // checking | ok | denied | unavailable | error
 let CAPS_USER = "";
 let CAPS_READ_AT = 0;
-const can = (tabId) => canLens(CAPS, tabId);
+// Periodic Reporting is a lens of its own, offered to people who can use at least two analytical lenses (it spans Finance, Sales and Production); the server RPCs remain the authority.
+const can = (tabId) => (tabId === "periodic" ? visibleTabIds(CAPS).length >= 2 : canLens(CAPS, tabId));
 const source = (section) => canSource(CAPS, section);
 const rights = () => workspaceRights(CAPS);
 let KYC_HASH = isKycRoute(window.location.hash) ? window.location.hash : "";
@@ -1566,6 +1565,7 @@ function loadActiveTab() {
   if (ACTIVE_TAB !== "kyc" && !can(ACTIVE_TAB)) ACTIVE_TAB = kycOnly(CAPS) ? "kyc" : landingTab(CAPS) || "kyc";
   if (ACTIVE_TAB === "kyc") { renderKycHome(); return Promise.resolve(); }
   if (!hasAnyAccess(CAPS)) return Promise.resolve();
+  if (ACTIVE_TAB !== "periodic") PERIODIC?.unmountPeriodicLens();
   SX.filtersOpen = false; SX.sortOpen = false; SX.navOpen = false;
   document.body.classList.remove("ei-sheet-lock");
   ACTIVE_TAB_FAILED = false;
@@ -1594,9 +1594,20 @@ function loadActiveTab() {
   if (ACTIVE_TAB === "inventory") return loadInventoryTab();
   if (ACTIVE_TAB === "finished-goods") return loadFinishedGoodsTab();
   if (ACTIVE_TAB === "production") return loadProductionTab();
+  if (ACTIVE_TAB === "periodic") return loadPeriodicLens();
   return loadAlertsLens();
 }
 
+// Periodic Reporting: its modules load on first use and mount into the lens panel; nothing is requested until Generate Report.
+let PERIODIC = null;
+async function loadPeriodicLens() {
+  const tab = ACTIVE_TAB;
+  if (!PERIODIC && tabPanel) tabPanel.innerHTML = `<div class="ei-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading Periodic Reporting...</div>`;
+  try { PERIODIC ||= await import("./periodic-reporting.js?v=20261217-pr4"); }
+  catch (e) { console.error("[MIS] periodic reporting failed to load", e); if (tabPanel) tabPanel.innerHTML = `<div class="ei-state error" role="alert">Periodic Reporting could not be loaded. Check your connection and choose the lens again.</div>`; ACTIVE_TAB_FAILED = true; return; }
+  if (ACTIVE_TAB !== tab || !tabPanel) return;
+  await PERIODIC.mountPeriodicLens(tabPanel);
+}
 function renderActiveTab() {
   renderDetailTabs();
   return loadActiveTab();
@@ -1662,46 +1673,16 @@ function openFinanceLayer(title, { trigger = document.activeElement, workspace =
   return { el, body: el.lastElementChild };
 }
 
-// The EI shortcut mounts the SAME workbench as the standalone module (debtor-kyc.html), full viewport, over the same canonical RPCs.
-function openDebtorKyc(hash, trigger) {
-  if (!canEnterKyc(CAPS) || kycDialog?.open) return;
+// Debtor KYC is its own module. The EI shortcut navigates to the standalone page (debtor-kyc.html, same folder in the PWA and in Electron), exactly as
+// the launcher does; it never embeds a duplicate. The page re-reads the one capability contract itself and its HOME button returns to the launcher.
+function openDebtorKyc(hash) {
+  if (!canEnterKyc(CAPS)) return;
   closeAllFilterDrawers();
   closeKpiPopover();
-  const el = document.createElement("dialog");
-  el.className = "kyc-dialog";
-  el.setAttribute("aria-label", "Debtor KYC");
-  el.innerHTML = `<button type="button" class="kyc-btn kyc-icon kyc-dialog-close" aria-label="Close Debtor KYC" title="Close">${ICON_X}</button><div class="kyc-host" style="height:100%"></div>`;
-  const previousFocus = trigger || document.activeElement;
-  let workbench;
-  const guardClose = () => !workbench?.hasUnsaved() || window.confirm("You have unsaved changes in this debtor profile. Close Debtor KYC and discard them?");
-  el.querySelector(".kyc-dialog-close").onclick = () => { if (guardClose()) el.close(); };
-  el.addEventListener("cancel", (event) => { if (!guardClose()) event.preventDefault(); });
-  el.addEventListener("keydown", (event) => {
-    if (event.key === "Tab") { event.stopPropagation(); trapTab(el, event); }
-    if (event.key === "Escape") event.stopPropagation();
-  });
-  el.addEventListener("close", () => {
-    workbench?.dispose();
-    el.remove();
-    if (kycDialog === el) kycDialog = null;
-    if (isKycRoute(window.location.hash)) {
-      KYC_HASH = "";
-      window.history.replaceState(null, "", `#${ACTIVE_TAB}`);
-    }
-    (previousFocus?.isConnected ? previousFocus : $("openDebtorKyc"))?.focus?.({ preventScroll: true });
-  }, { once: true });
-  document.body.append(el);
-  el.showModal();
-  kycDialog = el;
-  // #finance/debtor-tools lands on the first management section the person may use (masters, then commercial terms), in the same workbench.
-  const initialSection = hash === KYC_TOOLS_ROUTE ? (rights().master.view ? "masters" : rights().commercial.view ? "commercial" : "register") : undefined;
-  workbench = mountDebtorKycWorkbench(el.querySelector(".kyc-host"), {
-    read: readDebtorRpc, rights: kycRightsFromWorkspace(rights()), mode: "embedded", initialSection,
-    initial: hash === INCOMPLETE_KYC_ROUTE ? { partition: "unclassified" } : undefined,
-    // A server refusal re-reads the one capability contract; the workbench then re-renders from what is still granted.
-    onDenied: async () => { await refreshCapabilities(); return kycRightsFromWorkspace(rights()); },
-    onChange: () => { financeClassificationChanged = true; financeLookups = null; },
-  });
+  KYC_HASH = "";
+  if (isKycRoute(window.location.hash)) window.history.replaceState(null, "", `#${ACTIVE_TAB}`); // Back returns to this lens, not to a KYC deep link
+  const target = hash === INCOMPLETE_KYC_ROUTE ? "#unclassified" : hash === KYC_TOOLS_ROUTE ? "#tools" : "";
+  window.location.assign(`./debtor-kyc.html${target}`);
 }
 
 function setTableLoading(

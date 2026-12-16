@@ -1,21 +1,24 @@
 // Periodic Management Reporting — annexures: the complete detail behind the executive pages.
 // Each annexure is { id, title, note, cols:[{h, n?}], rows:[[text...]], count }. Rendering is chunked on screen and complete in print/PDF.
-import { fmtInt, fmtQty, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261217-pr3";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr3";
-import { esc } from "./periodic-reporting-charts.js?v=20261217-pr3";
-import { yieldText, exceptionReason, evidenceLabel, measureLabel, pipelineStateLabel } from "./ei-production-model.js?ei-r8=23";
-import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=23";
-import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=23";
+import { fmtInt, fmtQty, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261217-pr4";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr4";
+import { esc } from "./periodic-reporting-charts.js?v=20261217-pr4";
+import { yieldText, exceptionReason, evidenceLabel, measureLabel, pipelineStateLabel } from "./ei-production-model.js?ei-r8=24";
+import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
+import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
 const g = (v) => (v === null || v === undefined ? "" : fmtPct(v));
 const A = (id, title, note, cols, rows) => ({ id, title, note, cols, rows, count: rows.length });
 
+// Rupee amounts to the paisa, signed: a negative change keeps its minus sign (the table header carries the unit).
+const amt = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "—" : `${Number(v) < 0 ? "−" : ""}${Math.abs(Number(v)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const SINGULAR = { territories: "Territory", products: "Product", skus: "SKU" };
 function rankAnnex(doc, key, id, title, noun) {
   const r = M.rankRows(doc, key);
   if (!r.rows.length) return null;
   return A(id, title, `${fmtInt(r.total ?? r.rows.length)} ${noun}. Amounts are observed mapped billed amounts in INR; contribution and growth are the server's figures. “—” means no observation, never zero.`,
-    [{ h: noun.replace(/s$/, "") }, { h: "Current (₹)", n: 1 }, { h: "Preceding (₹)", n: 1 }, { h: "Year ago (₹)", n: 1 }, { h: "Share", n: 1 }, { h: "Δ vs preceding", n: 1 }, { h: "Growth vs preceding", n: 1 }, { h: "Δ vs year ago", n: 1 }, { h: "Growth vs year ago", n: 1 }],
-    [...r.rows].sort((a, b) => (b.current ?? -Infinity) - (a.current ?? -Infinity)).map((x) => [x.label, x.current === null ? "—" : fmtInrFull(x.current).slice(1), x.preceding === null ? "—" : fmtInrFull(x.preceding).slice(1), x.yearAgo === null ? "—" : fmtInrFull(x.yearAgo).slice(1), g(x.share) || "—", x.dPre === null ? "—" : fmtInrFull(x.dPre).slice(1), g(x.gPre) || "—", x.dYa === null ? "—" : fmtInrFull(x.dYa).slice(1), g(x.gYa) || "—"]));
+    [{ h: SINGULAR[noun.toLowerCase()] || noun.replace(/s$/, "").replace(/^./, (c) => c.toUpperCase()) }, { h: "Current (₹)", n: 1 }, { h: "Preceding (₹)", n: 1 }, { h: "Year ago (₹)", n: 1 }, { h: "Share", n: 1 }, { h: "Change vs preceding (₹)", n: 1 }, { h: "Growth vs preceding", n: 1 }, { h: "Change vs year ago (₹)", n: 1 }, { h: "Growth vs year ago", n: 1 }],
+    [...r.rows].sort((a, b) => (b.current ?? -Infinity) - (a.current ?? -Infinity)).map((x) => [x.label, amt(x.current), amt(x.preceding), amt(x.yearAgo), g(x.share) || "—", amt(x.dPre), g(x.gPre) || "—", amt(x.dYa), g(x.gYa) || "—"]));
 }
 
 export function buildAnnexures(doc) {
@@ -56,24 +59,26 @@ export function buildAnnexures(doc) {
     [...cv.rows].sort((a, b) => M.ASSESSMENTS.findIndex((x) => x[0] === a.assessment) - M.ASSESSMENTS.findIndex((x) => x[0] === b.assessment)).map((r) => [(M.ASSESSMENTS.find((x) => x[0] === r.assessment) || [, String(r.assessment)])[1], r.kind, r.product_name, r.batch_number, r.material, r.uom, fmtQty(r.required), fmtQty(r.ready), r.receiving === null || r.receiving === undefined ? "—" : fmtQty(r.receiving), fmtQty(r.available), fmtQty(r.shortage)])));
 
   const pr = M.procurementVm(doc);
-  if (pr.rows.length) push(A("annex-procurement", "Purchases — observed vouchers by item", "Observed purchase vouchers dated within the period.", [{ h: "Kind" }, { h: "Item" }, { h: "Last voucher" }, { h: "Observed (₹)", n: 1 }], pr.rows.map((r) => [r.kind, r.name, fmtDate(r.last), r.amount === null ? "—" : fmtInrFull(r.amount).slice(1)])));
+  if (pr.rows.length) push(A("annex-procurement", "Purchases — observed vouchers by item", "Observed purchase vouchers dated within the period.", [{ h: "Kind" }, { h: "Item" }, { h: "Last voucher" }, { h: "Observed (₹)", n: 1 }], pr.rows.map((r) => [r.kind, r.name, fmtDate(r.last), r.amount === null ? "—" : amt(r.amount)])));
 
   const al = M.sec(doc, "alerts");
   if (hasPayload(al)) {
     const vm = alertsViewModel({ status: "ok", data: al.data });
     if (vm.state === "ok") { const p = alertsPresentation(vm); push(A("annex-alerts", "Management alerts — all assessments", "Published assessments in the server's rank order. Informational only.", [{ h: "Rank", n: 1 }, { h: "Area" }, { h: "Assessment" }, { h: "Result" }, { h: "Status" }, { h: "Evidence date" }], p.items.map((i) => [i.rank === null ? "—" : fmtInt(i.rank), i.areaLabel, i.title, `${i.figure.text}${i.denominator ? ` of ${fmtInt(i.denominator)}` : ""}`, i.status, i.evidenceDate ? fmtDate(i.evidenceDate) : "—"]))); }
   }
-  const ev = M.evidenceRegister(doc, SECTION_LABELS);
-  if (ev.length) push(A("annex-evidence", "Evidence and qualification register", "Every section's server status, scope, period, source and retrieval time, preserved for the printed copy.",
-    [{ h: "Section" }, { h: "Status" }, { h: "Scope" }, { h: "Period / date" }, { h: "Source" }, { h: "Qualification" }, { h: "Retrieved" }],
-    ev.map((r) => [r.label, statusInfo(r.status).label, scopeLabel(r.scope) || "—", r.from || r.to ? (r.from === r.to ? fmtDate(r.to) : `${fmtDate(r.from)} - ${fmtDate(r.to)}`) : "Latest", r.source || "—", reasonLabel(r.reason) || "—", fmtInstant(r.retrieved)])));
   return out;
 }
 
-export function annexTableHtml(a, limit = Infinity) {
-  const rows = a.rows.slice(0, limit);
-  return `<div class="pr-tablewrap"><table class="pr-tbl pr-annex-tbl" data-annex="${esc(a.id)}"><thead><tr>${a.cols.map((c) => `<th${c.n ? ' class="n"' : ""}>${esc(c.h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td${a.cols[i]?.n ? ' class="n"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+// Rows are also appended on demand as the on-screen table is scrolled; data-l carries each cell's column name for the narrow card layout.
+export function annexRowsHtml(a, from = 0, to = Infinity) {
+  return a.rows.slice(from, to).map((r) => `<tr data-act="row">${r.map((c, i) => `<td${a.cols[i]?.n ? ' class="n"' : ""} data-l="${esc(a.cols[i]?.h || "")}">${esc(c)}</td>`).join("")}</tr>`).join("");
 }
+export function annexTableHtml(a, limit = Infinity) {
+  return `<div class="pr-tablewrap"><table class="pr-tbl pr-annex-tbl" data-annex="${esc(a.id)}"><thead><tr>${a.cols.map((c) => `<th${c.n ? ' class="n"' : ""}>${esc(c.h)}</th>`).join("")}</tr></thead><tbody>${annexRowsHtml(a, 0, limit)}</tbody></table></div>`;
+}
+// The contents page groups the annexures by the report area they support.
+const GROUPS = [["Sales Performance", /^annex-(territory|products|skus)$/], ["Production Performance", /^annex-(batches|filling|exceptions|plan|pipeline)$/], ["Materials Inventory", /^annex-constraints$/], ["Finance", /^annex-procurement$/], ["Management Alerts", /^annex-alerts$/]];
+export const annexGroup = (id) => GROUPS.find(([, re]) => re.test(id))?.[0] || "Other";
 export function annexSectionHtml(a, limit = 200) {
   const more = a.rows.length > limit;
   return `<section class="pr-annex" id="${esc(a.id)}"><header><h3>${esc(a.title)}</h3><span class="pr-annex-n">${esc(fmtInt(a.count))} rows</span></header><p class="pr-note">${esc(a.note)}</p>${annexTableHtml(a, limit)}${more ? `<button type="button" class="pr-btn pr-btn-ghost pr-annex-more" data-annex-more="${esc(a.id)}">Show all ${esc(fmtInt(a.count))} rows (showing ${esc(fmtInt(limit))})</button>` : ""}</section>`;
