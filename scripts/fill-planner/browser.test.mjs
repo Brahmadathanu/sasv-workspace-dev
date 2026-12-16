@@ -457,7 +457,9 @@ test("mobile 390px: cards, no horizontal overflow, mask and plan readable", asyn
   await page.waitForSelector("#fp-result:not([hidden])");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(overflow <= 1, "horizontal overflow " + overflow);
-  assert.equal(await page.locator("#fp-head th").first().isVisible(), true); // compact table stays a table on a phone
+  assert.equal(await page.locator("#fp-table").isVisible(), false); // the plan becomes cards on a phone
+  assert.equal(await page.locator("#fp-plan-cards .fp-pcard").count(), 5); // four pack sizes + Total
+  assert.equal(await page.locator("#fp-plan-cards .fp-pcard").first().isVisible(), true);
   assert.deepEqual((await plan(page)).find((r) => r[0] === "450 mL").slice(1, 4), ["214", "94", "308"]);
   await page.locator("#fp-result").scrollIntoViewIfNeeded();
   await shot(page, "plan-240-mobile");
@@ -682,14 +684,14 @@ test("phone widths 360 and 390: no horizontal overflow with a plan, urgent colum
     await pick(page, 247);
     await page.fill("#fp-bulk", "240");
     await urgent(page, "299", "OK", "3");
-    await page.click('.fp-incl[data-sku="296"]');
+    await page.click('.fp-incl-card[data-sku="296"]');
     await shot(page, `prefs-open-mobile-${width}`);
     await page.click("#fp-run");
     await page.waitForSelector("#fp-result:not([hidden])");
       await page.click("#fp-workings > summary");
     const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(pageOverflow <= 1, `${width}px page overflow ${pageOverflow}`);
-    assert.equal(await page.locator("#fp-metrics-table thead").isVisible(), false); // matrix becomes one card per pack size
+    assert.equal(await page.locator("#fp-metrics-table").isVisible(), false); // matrix becomes one card per pack size
     const mainTable = await page.evaluate(() => { const w = document.querySelector("#fp-table").parentElement; return w.scrollWidth - w.clientWidth; });
     assert.ok(mainTable <= 1, `${width}px compact table fits without scrolling (${mainTable})`);
     const tiny = await page.$$eval("#fp-page button, #fp-page input:not([type=checkbox]), #fp-page select", (els) => els.filter((e) => e.offsetParent && e.getBoundingClientRect().height < 28).map((e) => e.id || e.className || e.tagName));
@@ -818,5 +820,44 @@ test("workings are step-wise arithmetic: pairs show the expression and its resul
   assert.ok(lines.some((l) => /^bulk = total \* pack = /.test(l)));
   assert.ok(lines.some((l) => /^residual_bulk = available_bulk - used_bulk = 240 - 239\.967 = 0\.033 kg$/.test(l)));
   assert.equal(await page.locator("#fp-workings-body h3").count(), 2 + 8 + 1);
+  await context.close();
+});
+
+test("wide screen: the page fills the viewport width instead of hugging the left", async () => {
+  const { page, context } = await open({}, { width: 1920, height: 1000 });
+  await pick(page, 247);
+  const w = await page.evaluate(() => { const r = document.getElementById("fp-page").getBoundingClientRect(); return [r.left, r.right, window.innerWidth]; });
+  assert.ok(w[1] > w[2] - 40, `content reaches the right edge (${w.join(",")})`);
+  const tbl = await page.evaluate(() => { const r = document.getElementById("fp-metrics-table").getBoundingClientRect(); return [r.right, window.innerWidth]; });
+  assert.ok(tbl[0] > tbl[1] - 60, "SKU Metrics spans the width");
+  await context.close();
+});
+
+test("phone: SKU Metrics are compact EI-style cards (title bar, three-line depot grid)", async () => {
+  const { page, context } = await open({}, { width: 390, height: 844 });
+  await pick(page, 247);
+  assert.equal(await page.locator("#fp-metrics-cards .fp-mcard").count(), 4);
+  const first = page.locator("#fp-metrics-cards .fp-mcard").first();
+  const box = await first.boundingBox();
+  assert.ok(box.height < 125, "each pack size takes a short card, not a long list (" + box.height + "px)");
+  assert.match((await first.locator(".fp-card-head").innerText()).replace(/\s+/g, " "), /^100 mL MRP 100 \/ 110 Include$/);
+  assert.deepEqual(await first.locator(".fp-mg-h").allInnerTexts(), ["", "IK", "KKD", "OK", "Stock", "Forecast", "MOS"]);
+  assert.deepEqual(await first.locator(".fp-mg-v").allInnerTexts(), ["1021", "40", "175", "190", "34", "54", "5.37", "1.18", "3.24"]);
+  // the card checkbox drives the same exclusion
+  await page.click('.fp-incl-card[data-sku="296"]');
+  assert.equal(await page.locator("#fp-metrics-cards .fp-mcard.is-excluded").count(), 1);
+  assert.equal(await page.locator("#fp-prefs-line").innerText(), "Excluded: 200 mL");
+  await context.close();
+});
+
+test("the Bulk column is plain numbers: no bar graphic", async () => {
+  const { page, context } = await open();
+  await setCalc(page, ok(PLAN_240()));
+  await pick(page, 247);
+  await page.fill("#fp-bulk", "240");
+  await page.click("#fp-run");
+  await page.waitForSelector("#fp-result:not([hidden])");
+  assert.equal(await page.locator("#fp-table .fp-bar, #fp-table .fp-bar-fill").count(), 0);
+  assert.equal(await page.locator("#fp-body td.fp-c-bulk").first().locator("*").count(), 0);
   await context.close();
 });

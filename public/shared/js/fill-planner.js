@@ -36,7 +36,7 @@ import {
   RESIDUAL_LABEL,
   forecastMonth,
   coverOf,
-} from "./fill-planner-core.js?v=20261216-fp4";
+} from "./fill-planner-core.js?v=20261216-fp5";
 
 const $ = (id) => document.getElementById(id);
 const CALC_TIMEOUT_MS = 60000;
@@ -78,6 +78,8 @@ const elSetup = $("fp-setup");
 const elActions = $("fp-actions");
 const elMetricsHead = $("fp-metrics-head");
 const elMetricsBody = $("fp-metrics-body");
+const elMetricsCards = $("fp-metrics-cards");
+const elPlanCards = $("fp-plan-cards");
 const elMetricsNote = $("fp-metrics-note");
 const elUrgentBody = $("fp-urgent-body");
 const elUrgentDrawer = $("fp-urgent-drawer");
@@ -239,6 +241,7 @@ function clearResult() {
   elHead.replaceChildren();
   elBody.replaceChildren();
   elFoot.replaceChildren();
+  elPlanCards.replaceChildren();
   elDetailHead.replaceChildren();
   elDetailBody.replaceChildren();
   elDetail.open = false;
@@ -446,39 +449,75 @@ function renderMatrix() {
     h("tr", {}, h("th", { rowspan: "2", scope: "col", text: "SKU" }), h("th", { colspan: "2", scope: "colgroup", class: "fp-grp", text: "MRP" }), grp("Stock"), grp("Forecast / month"), grp("MOS (months)"), h("th", { rowspan: "2", scope: "col", class: "fp-c-incl", text: "Include" })),
     h("tr", {}, ["IK", "OK"].map((d) => h("th", { scope: "col", class: "num", text: d })), [0, 1, 2].flatMap(() => DEPOTS.map((d) => h("th", { scope: "col", class: "num", text: d })))),
   );
-  const rows = state.skus.map((s) => {
+  const val = (map, sku, d) => (m && map[sku] && map[sku][d] !== undefined ? map[sku][d] : null);
+  const tableRows = [];
+  const cardEls = [];
+  for (const s of state.skus) {
     const off = state.excluded.has(s.id);
+    const stockT = {};
+    const fcT = {};
+    const mosT = {};
+    const mosC = {};
+    for (const d of DEPOTS) {
+      stockT[d] = m ? numText(val(m.stock, s.id, d) ?? 0) : "—";
+      const f = val(m?.forecast || {}, s.id, d);
+      fcT[d] = m && f ? numText(f) : "—";
+      const c = coverOf(m ? (val(m.stock, s.id, d) ?? 0) : 0, m ? val(m.forecast, s.id, d) : null);
+      mosT[d] = m ? fmtMos(c) : "—";
+      mosC[d] = c !== null && c < 1 ? "fp-mos-low" : c !== null && c > REVIEW_MOS ? "fp-mos-high" : "";
+    }
+    const mrpIK = mrpText(s.id, "IK");
+    const mrpOK = mrpText(s.id, "OK");
+    const mkBox = (cls) => {
+      const box = h("input", { type: "checkbox", class: cls, "data-sku": s.id, checked: !off, "aria-label": `Include ${s.label} in the fill` });
+      box.checked = !off;
+      box.addEventListener("change", () => toggleExclusion(s.id));
+      return box;
+    };
+
+    /* table row (wide screens) */
     const cell = (label, text, cls) => h("td", { class: "num " + (cls || ""), "data-label": label, text });
-    const cells = [cell("MRP IK", mrpText(s.id, "IK"), "fp-c-mrp"), cell("MRP OK", mrpText(s.id, "OK"), "fp-c-mrp")];
-    const val = (map, d) => (m && map[s.id] && map[s.id][d] !== undefined ? map[s.id][d] : null);
-    for (const d of DEPOTS) cells.push(cell(`Stock ${d}`, m ? numText(val(m.stock, d) ?? 0) : "—"));
-    for (const d of DEPOTS) {
-      const f = val(m?.forecast || {}, d);
-      cells.push(cell(`Forecast ${d}`, m && f ? numText(f) : "—"));
-    }
-    for (const d of DEPOTS) {
-      const f = m ? val(m.forecast, d) : null;
-      const c = coverOf(m ? (val(m.stock, d) ?? 0) : 0, f);
-      cells.push(cell(`MOS ${d}`, m ? fmtMos(c) : "—", c !== null && c < 1 ? "fp-mos-low" : c !== null && c > REVIEW_MOS ? "fp-mos-high" : ""));
-    }
-    const box = h("input", {
-      type: "checkbox",
-      class: "fp-incl",
-      "data-sku": s.id,
-      checked: !off,
-      "aria-label": `Include ${s.label} in the fill`,
-    });
-    box.checked = !off;
-    box.addEventListener("change", () => toggleExclusion(s.id));
-    return h(
-      "tr",
-      { class: "fp-m" + (off ? " is-excluded" : ""), "data-metric-sku": s.id },
-      h("th", { scope: "row", class: "fp-c-pack" }, s.label, off ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null),
-      cells,
-      h("td", { class: "fp-c-incl", "data-label": "Include in fill" }, h("label", { class: "fp-incl-label" }, box, h("span", { class: "fp-incl-text", text: "Include" }))),
+    const cells = [cell("MRP IK", mrpIK, "fp-c-mrp"), cell("MRP OK", mrpOK, "fp-c-mrp")];
+    for (const d of DEPOTS) cells.push(cell(`Stock ${d}`, stockT[d]));
+    for (const d of DEPOTS) cells.push(cell(`Forecast ${d}`, fcT[d]));
+    for (const d of DEPOTS) cells.push(cell(`MOS ${d}`, mosT[d], mosC[d]));
+    tableRows.push(
+      h(
+        "tr",
+        { class: "fp-m" + (off ? " is-excluded" : ""), "data-metric-sku": s.id },
+        h("th", { scope: "row", class: "fp-c-pack" }, s.label, off ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null),
+        cells,
+        h("td", { class: "fp-c-incl", "data-label": "Include in fill" }, h("label", { class: "fp-incl-label" }, mkBox("fp-incl"), h("span", { class: "fp-incl-text", text: "Include" }))),
+      ),
     );
-  });
-  elMetricsBody.replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan: "13", class: "fp-sku-empty", text: state.productId ? "No active pack sizes." : "" }))]));
+
+    /* card (narrow screens): title bar, then a small Stock / Forecast / MOS grid by depot */
+    const g = (t, cls) => h("span", { class: "fp-mg-h" + (cls ? " " + cls : ""), text: t });
+    const gv = (t, cls) => h("span", { class: "fp-mg-v" + (cls ? " " + cls : ""), text: t });
+    cardEls.push(
+      h(
+        "article",
+        { class: "fp-card fp-mcard" + (off ? " is-excluded" : ""), "data-metric-card": s.id },
+        h(
+          "header",
+          { class: "fp-card-head" },
+          h("span", { class: "fp-card-title" }, s.label, off ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null),
+          h("span", { class: "fp-card-sub", text: `MRP ${mrpIK} / ${mrpOK}` }),
+          h("label", { class: "fp-incl-label" }, mkBox("fp-incl-card"), h("span", { class: "fp-incl-text", text: "Include" })),
+        ),
+        h(
+          "div",
+          { class: "fp-mgrid" },
+          g(""), ...DEPOTS.map((d) => g(d)),
+          g("Stock", "fp-mg-row"), ...DEPOTS.map((d) => gv(stockT[d])),
+          g("Forecast", "fp-mg-row"), ...DEPOTS.map((d) => gv(fcT[d])),
+          g("MOS", "fp-mg-row"), ...DEPOTS.map((d) => gv(mosT[d], mosC[d])),
+        ),
+      ),
+    );
+  }
+  elMetricsBody.replaceChildren(...(tableRows.length ? tableRows : [h("tr", {}, h("td", { colspan: "13", class: "fp-sku-empty", text: state.productId ? "No active pack sizes." : "" }))]));
+  elMetricsCards.replaceChildren(...cardEls);
   const n = state.excluded.size;
   elExclCount.textContent = n ? `${n} left out` : "";
   elExclClear.hidden = n === 0;
@@ -506,7 +545,7 @@ function toggleExclusion(skuId) {
   renderMatrix();
   renderUrgent();
   markStale();
-  elMetricsBody.querySelector(`[data-sku="${skuId}"]`)?.focus();
+  [...document.querySelectorAll(`#fp-metrics-drawer input[data-sku="${skuId}"]`)].find((b) => b.offsetParent)?.focus(); // the visible one (table or card)
 }
 
 elExclClear.addEventListener("click", (e) => {
@@ -795,30 +834,48 @@ function renderResult(plan, request) {
     h("div", { class: `fp-note-group fp-note--${g.severity}` }, h("strong", { text: g.title }), h("ul", {}, g.items.map((i) => h("li", { text: i }))));
   elNotes.replaceChildren(...groups.filter(isDecisionNote).map(noteEl));
 
-  /* fill plan table: IK, OK, total packs (+ urgent/auto only when urgent orders exist) and bulk with its share */
+  /* fill plan table: IK, OK, total packs (+ urgent/auto only when urgent orders exist) and bulk */
   const num = (txt, cls) => ({ txt, cls: "num " + (cls || "") + (txt === "0" ? " is-nil" : "") });
   const heads = [["Pack", ""], ["IK", "num"], ["OK", "num"], ["Total packs", "num"]];
   if (c.hasUrgent) heads.push(["Urgent", "num"], ["automatic", "num fp-col-opt"]);
   heads.push([`Bulk (${u})`, "num fp-c-bulk"]);
   elHead.replaceChildren(h("tr", {}, heads.map(([n, k]) => h("th", { scope: "col", class: k, text: n }))));
   const cell = (n) => (n === null ? "—" : String(n));
-  const usedNum = Number(t.used_bulk);
-  const share = (b) => (usedNum > 0 && Number.isFinite(Number(b)) ? Math.max(0, Math.min(1, Number(b) / usedNum)) : 0); // display only
+  const cardEls = [];
   const rowsOut = c.lines.map((l) => {
     const cells = [num(cell(l.ik)), num(cell(l.ok)), num(String(l.total), "fp-c-total")];
     if (c.hasUrgent) cells.push(num(String(l.urgent)), num(String(l.auto), "fp-col-opt"));
     const tds = cells.map((x, i) => h("td", { class: x.cls, "data-label": heads[i + 1][0], text: x.txt }));
-    const bar = h("span", { class: "fp-bar", "aria-hidden": "true" }, h("span", { class: "fp-bar-fill" }));
-    bar.firstChild.style.setProperty("--fp-share", `${Math.round(share(l.base) * 100)}%`);
-    tds.push(h("td", { class: "num fp-c-bulk", "data-label": heads[heads.length - 1][0] }, h("span", { class: "fp-bulk-val", text: l.base }), bar));
+    tds.push(h("td", { class: "num fp-c-bulk", "data-label": heads[heads.length - 1][0], text: l.base }));
+    const reviewBadge = () => (l.review && !l.excluded ? h("span", { class: "fp-review", title: "Projected stock above 12 months — review", text: " ⚠ review" }) : null);
+    const exclBadge = () => (l.excluded ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null);
+
+    /* card (narrow screens): title bar with the pack total, then labelled quantities and the bulk */
+    const stat = (k, v) => h("span", { class: "fp-ps" }, h("span", { class: "fp-ps-k", text: k }), h("span", { class: "fp-ps-v", text: v }));
+    cardEls.push(
+      h(
+        "article",
+        { class: ["fp-card", "fp-pcard", l.excluded ? "is-excluded" : "", l.review && !l.excluded ? "is-review" : ""].join(" ").trim(), "data-card-sku": l.sku_id },
+        h("header", { class: "fp-card-head" }, h("span", { class: "fp-card-title" }, l.label, exclBadge(), reviewBadge()), h("span", { class: "fp-card-total" }, h("span", { class: "fp-ps-k", text: "Total packs" }), " ", h("b", { text: String(l.total) }))),
+        h(
+          "div",
+          { class: "fp-pgrid" },
+          stat("IK", cell(l.ik)), stat("OK", cell(l.ok)),
+          ...(c.hasUrgent ? [stat("Urgent", String(l.urgent)), stat("Automatic", String(l.auto))] : []),
+          stat(`Bulk (${u})`, l.base),
+        ),
+      ),
+    );
     return h(
       "tr",
       { class: ["fp-r", l.excluded ? "is-excluded" : "", l.total === 0 ? "is-zero" : "", l.review && !l.excluded ? "is-review" : ""].join(" ").trim(), "data-row-sku": l.sku_id },
-      h("th", { scope: "row", class: "fp-c-pack" }, l.label, l.excluded ? h("span", { class: "fp-badge fp-badge--excl", text: "Excluded" }) : null, l.review && !l.excluded ? h("span", { class: "fp-review", title: "Projected stock above 12 months — review", text: " ⚠ review" }) : null),
+      h("th", { scope: "row", class: "fp-c-pack" }, l.label, exclBadge(), reviewBadge()),
       tds,
     );
   });
   elBody.replaceChildren(...rowsOut);
+  cardEls.push(h("article", { class: "fp-card fp-pcard fp-pcard--total" }, h("header", { class: "fp-card-head" }, h("span", { class: "fp-card-title", text: "Total" }), h("span", { class: "fp-card-total" }, h("span", { class: "fp-ps-k", text: `Bulk (${u})` }), " ", h("b", { text: c.totals.base })))));
+  elPlanCards.replaceChildren(...cardEls);
   /* Total row: only the bulk is totalled. Packs of different sizes are never added together. */
   const blanks = heads.slice(1, -1).map(([n, k]) => h("td", { class: k, "data-label": n }));
   elFoot.replaceChildren(h("tr", { class: "fp-sub" }, h("th", { scope: "row", text: "Total" }), blanks, h("td", { class: "num fp-c-bulk", "data-label": heads[heads.length - 1][0], text: c.totals.base })));

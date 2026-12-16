@@ -169,3 +169,16 @@ SKU Metrics (stock, forecast, MOS, MRP per pack and depot), the Include choices,
 ## Verification
 * Fill Planner suite: 65 tests pass (core 19, browser 45, Electron 1), including toast position, chevron, chips on a 360 px phone, SKU Metrics close/reopen, Total row, step-wise workings, tablet and phone overflow.
 * Live, read-only, signed-in in-app browser: Sahacharadi Thailam 240 kg — Enter calculates, SKU Metrics closes, chips read Available 240 / Utilised 239.967 / Residual 0.033, no residual or missing-snapshot boxes, Total row shows only 239.967.
+
+---
+
+# R5 — width and narrow-screen cards (16 December 2026)
+
+| # | Request | Done |
+|---|---|---|
+| 1 | Content hugged the left on wide screens | The 1280 px cap on the page column is removed; product, SKU Metrics, urgent orders, plan and drawers now span the full viewport width (checked at 1920 px) |
+| 2 | Compact, EI-styled SKU Metrics on narrow screens | At ≤ 640 px each pack size is one short card (about 110 px): tinted title bar with pack, MRP IK / OK and the Include box, then a three-line depot grid (Stock, Forecast, MOS under IK / KKD / OK). Same card grammar as the Executive Intelligence cards; excluded cards are muted and struck through |
+| 3 | Card-styled fill plan on narrow screens | At ≤ 640 px the plan is a list of cards (as in the original Fill Planner): title bar with pack and total packs, then IK, OK (and Urgent, Automatic when present) and Bulk; a final Total card shows the bulk only |
+| 4 | Remove the bar in the Bulk column | Removed; the column shows plain numbers |
+
+Wide screens keep the tables; the card lists are a second presentation of the same data and the Include checkboxes in either drive the same exclusions. Tests: 68 pass (core 19, browser 48, Electron 1), including width at 1920, phone cards, card checkbox and no bar.

@@ -131,7 +131,7 @@ body.sasv-fill-planner .fp-page {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-width: 1280px;
+  width: 100%;
 }
 body.sasv-fill-planner .fp-panel {
   background: var(--sasv-surface);
@@ -986,24 +986,6 @@ body.sasv-fill-planner #fp-table tbody .fp-c-total {
 body.sasv-fill-planner .fp-c-bulk {
   min-width: 6.5rem;
 }
-body.sasv-fill-planner .fp-bulk-val {
-  display: block;
-}
-body.sasv-fill-planner .fp-bar {
-  display: block;
-  height: 4px;
-  margin-top: 4px;
-  border-radius: var(--sasv-radius-pill, 999px);
-  background: var(--sasv-divider);
-  overflow: hidden;
-}
-body.sasv-fill-planner .fp-bar-fill {
-  display: block;
-  height: 100%;
-  width: var(--fp-share, 0%);
-  border-radius: inherit;
-  background: var(--sasv-action-primary);
-}
 body.sasv-fill-planner .fp-plan-table tfoot th,
 body.sasv-fill-planner .fp-plan-table tfoot td,
 body.sasv-fill-planner .fp-plan-table tr.fp-sub th,
@@ -1206,15 +1188,134 @@ body.sasv-fill-planner .fp-eq-val {
   font-weight: var(--sasv-fw-semibold);
 }
 
+/* ── Cards (narrow screens): same grammar as the Executive Intelligence cards ───── */
+body.sasv-fill-planner .fp-cards {
+  display: none;
+}
+body.sasv-fill-planner .fp-card {
+  min-width: 0;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-lg, 10px);
+  background: var(--sasv-surface);
+  box-shadow: var(--sasv-shadow-sm);
+  overflow: hidden;
+}
+body.sasv-fill-planner .fp-card-head {
+  margin: 0;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  min-height: 34px;
+  padding: 4px 10px;
+  background: var(--sasv-surface-soft);
+  border-bottom: 1px solid var(--sasv-border);
+}
+body.sasv-fill-planner .fp-card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--sasv-text-md);
+  font-weight: var(--sasv-fw-semibold);
+  overflow-wrap: anywhere;
+}
+body.sasv-fill-planner .fp-card-sub {
+  font-size: var(--sasv-text-xs);
+  color: var(--sasv-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+body.sasv-fill-planner .fp-card-total {
+  font-size: var(--sasv-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+body.sasv-fill-planner .fp-card-total b {
+  font-size: var(--sasv-text-md);
+  font-weight: var(--sasv-fw-semibold);
+}
+body.sasv-fill-planner .fp-ps-k {
+  font-size: var(--sasv-text-xs);
+  color: var(--sasv-text-secondary);
+}
+body.sasv-fill-planner .fp-ps-v {
+  font-size: var(--sasv-text-sm);
+  font-weight: var(--sasv-fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+body.sasv-fill-planner .fp-ps {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+body.sasv-fill-planner .fp-pgrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding: 7px 10px 8px;
+}
+body.sasv-fill-planner .fp-pcard--total .fp-card-head {
+  border-bottom: 0;
+}
+body.sasv-fill-planner .fp-pcard.is-review {
+  box-shadow: inset 3px 0 var(--sasv-warning), var(--sasv-shadow-sm);
+}
+body.sasv-fill-planner .fp-card.is-excluded {
+  background: var(--sasv-surface-soft);
+  color: var(--sasv-text-muted);
+}
+body.sasv-fill-planner .fp-card.is-excluded .fp-card-title {
+  text-decoration: line-through;
+}
+body.sasv-fill-planner .fp-card.is-excluded .fp-badge {
+  text-decoration: none;
+  display: inline-block;
+}
+body.sasv-fill-planner .fp-mgrid {
+  display: grid;
+  grid-template-columns: auto repeat(3, minmax(0, 1fr));
+  align-items: baseline;
+  gap: 1px 8px;
+  padding: 5px 10px 7px;
+  font-size: var(--sasv-text-sm);
+}
+body.sasv-fill-planner .fp-mg-h {
+  font-size: var(--sasv-text-xs);
+  font-weight: var(--sasv-fw-medium);
+  color: var(--sasv-text-secondary);
+  text-align: right;
+}
+body.sasv-fill-planner .fp-mg-h.fp-mg-row {
+  text-align: left;
+  padding-right: 6px;
+}
+body.sasv-fill-planner .fp-mg-v {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+body.sasv-fill-planner .fp-mg-v.fp-mos-low {
+  color: var(--sasv-danger);
+  font-weight: var(--sasv-fw-semibold);
+}
+body.sasv-fill-planner .fp-mg-v.fp-mos-high {
+  color: var(--sasv-warning);
+  font-weight: var(--sasv-fw-semibold);
+}
+body.sasv-fill-planner .fp-card .fp-incl-text {
+  position: static;
+  width: auto;
+  height: auto;
+  clip: auto;
+  font-size: var(--sasv-text-xs);
+}
+body.sasv-fill-planner .fp-card .fp-incl-label {
+  min-height: 28px;
+}
+
 /* ── Responsive ─────────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
   body.sasv-fill-planner .fp-chip {
     flex: 1 1 calc(50% - 8px);
     justify-content: space-between;
     padding: 5px 12px;
-  }
-  body.sasv-fill-planner .fp-c-bulk {
-    min-width: 0;
   }
   body.sasv-fill-planner .fp-drawer > :not(summary) {
     margin-left: 8px;
@@ -1231,18 +1332,6 @@ body.sasv-fill-planner .fp-eq-val {
   }
   body.sasv-fill-planner .fp-plan-table th,
   body.sasv-fill-planner .fp-plan-table td {
-    padding-left: 6px;
-    padding-right: 6px;
-  }
-  body.sasv-fill-planner #fp-table th,
-  body.sasv-fill-planner #fp-table td {
-    white-space: normal;
-  }
-  body.sasv-fill-planner #fp-table .fp-col-opt {
-    display: none;
-  }
-  body.sasv-fill-planner .fp-plan-table th,
-  body.sasv-fill-planner .fp-plan-table td {
     padding: 5px 6px;
   }
   body.sasv-fill-planner .fp-input-row {
@@ -1252,58 +1341,16 @@ body.sasv-fill-planner .fp-eq-val {
     flex: 1 1 140px;
   }
 
-  /* SKU Metrics: one small card per pack size, depots in three columns (as the legacy mobile cards) */
-  body.sasv-fill-planner .fp-metrics-table,
-  body.sasv-fill-planner .fp-metrics-table tbody {
-    display: block;
-  }
-  body.sasv-fill-planner .fp-metrics-table thead {
+  /* SKU Metrics and the fill plan become cards */
+  body.sasv-fill-planner .fp-metrics-wrap,
+  body.sasv-fill-planner #fp-plan-wrap {
     display: none;
   }
-  body.sasv-fill-planner .fp-metrics-table tr.fp-m {
+  body.sasv-fill-planner .fp-cards {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 2px 8px;
-    padding: 8px 4px;
-    border-bottom: 1px solid var(--sasv-divider);
+    gap: 8px;
   }
-  body.sasv-fill-planner .fp-metrics-table tr.fp-m > th {
-    grid-column: 1 / -1;
-    padding: 0 0 2px;
-    border: 0;
-    font-size: var(--sasv-text-md);
-  }
-  body.sasv-fill-planner .fp-metrics-table tr.fp-m > td {
-    order: 2;
-    display: block;
-    padding: 0;
-    border: 0 !important;
-    text-align: left;
-  }
-  body.sasv-fill-planner .fp-metrics-table tr.fp-m > td.fp-c-mrp,
-  body.sasv-fill-planner .fp-metrics-table tr.fp-m > td.fp-c-incl {
-    order: 1;
-  }
-  body.sasv-fill-planner .fp-metrics-table tr.fp-m > td.fp-c-incl {
-    text-align: right;
-  }
-  body.sasv-fill-planner .fp-metrics-table tr.fp-m > td[data-label]::before {
-    content: attr(data-label);
-    display: block;
-    font-size: var(--sasv-text-xs);
-    color: var(--sasv-text-muted);
-  }
-  body.sasv-fill-planner .fp-metrics-table tr.fp-m > td.fp-c-incl::before {
-    content: none;
-  }
-  body.sasv-fill-planner .fp-incl-text {
-    position: static;
-    width: auto;
-    height: auto;
-    clip: auto;
-    font-size: var(--sasv-text-sm);
-  }
-  body.sasv-fill-planner .fp-incl-label {
-    min-height: 32px;
+  body.sasv-fill-planner #fp-plan-cards {
+    margin-bottom: 4px;
   }
 }

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SASV WORKSPACE | Fill Planner</title>
     <link rel="stylesheet" href="../shared/css/style.css" />
-    <link rel="stylesheet" href="../shared/css/sasv-fill-planner.css?v=20261216-fp4" />
+    <link rel="stylesheet" href="../shared/css/sasv-fill-planner.css?v=20261216-fp5" />
     <link rel="manifest" href="../utilities-hub/manifest.webmanifest" />
     <link
       rel="icon"
@@ -115,6 +115,7 @@
                 <tbody id="fp-metrics-body"></tbody>
               </table>
             </div>
+            <div id="fp-metrics-cards" class="fp-cards"></div>
             <div id="fp-metrics-err" class="fp-field-err" role="alert"></div>
             <div id="fp-excl-msg" class="fp-field-err" role="alert"></div>
           </details>
@@ -184,7 +185,7 @@
           </div>
           <dl id="fp-recon" class="fp-recon"></dl>
           <div id="fp-notes" class="fp-notes"></div>
-          <div class="fp-table-wrap">
+          <div id="fp-plan-wrap" class="fp-table-wrap">
             <table id="fp-table" class="fp-plan-table">
               <caption class="sr-only">
                 Packs to fill by pack size, Inside Kerala and Outside Kerala
@@ -194,6 +195,7 @@
               <tfoot id="fp-foot"></tfoot>
             </table>
           </div>
+          <div id="fp-plan-cards" class="fp-cards"></div>
 
           <details id="fp-detail" class="fp-drawer fp-drawer--flat">
             <summary class="fp-drawer-summary">
@@ -243,7 +245,7 @@
       </div>
     </div>
 
-    <script type="module" src="../shared/js/fill-planner.js?v=20261216-fp4"></script>
+    <script type="module" src="../shared/js/fill-planner.js?v=20261216-fp5"></script>
     <script>
       if ("serviceWorker" in navigator) {
         // Hosting-aware: Electron's loopback server serves the repo root (pages live
