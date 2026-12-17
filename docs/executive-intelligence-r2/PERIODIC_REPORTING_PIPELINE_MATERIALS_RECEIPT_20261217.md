@@ -129,3 +129,5 @@ Bounded refinement after owner review of the live Daily brief and PDF; architect
 **Tests** (`integration.test.mjs`): desktop and a 390 px touch viewport, each across daily, weekly and monthly: a click inside does not dismiss; Escape closes with focus on the image and with focus outside; backdrop click/tap closes; three repeated open/close cycles leave zero overlays and no scroll lock; focus returns to Share infographic; report HTML is identical before and after; Share/Save present. Plus a static check that the Escape listener is added and removed symmetrically. The desktop test was confirmed to fail on the previous code.
 
 **Not done.** No Electron release was initiated; the PR is not merged.
+
+**Merge note.** Main advanced during this package (#635 added the HOME-navigation block to `public/sw.js`). On merging it, the WP10 safeguard normaliser stripped that block from the Service Worker even when the base already contained it, so the byte-identity check failed regardless of this PR. `wp11-approved-delta.mjs` now normalises only when the base lacks the block; `public/sw.js` itself is untouched by this PR.
