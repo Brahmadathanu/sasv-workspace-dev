@@ -54,3 +54,5 @@ END $$;
 RESET ROLE;
 DO $$ BEGIN ASSERT (SELECT count(*) FROM periodic_private.snapshots)=(SELECT n+1 FROM original_count); END $$;
 ROLLBACK;
+
+\ir pipeline_materials_acceptance.sql
