@@ -162,8 +162,9 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog 
       AND s.approved_run_id=p_run AND s.approved_at IS NOT NULL
       AND s.approved_run_valuation_date=p_end AND s.official_valuation_date=p_end)
 $$;
-CREATE FUNCTION periodic_private.bank_close_rates_match(p_inputs jsonb,p_run bigint)
-RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $rates$
+CREATE FUNCTION periodic_private.bank_rate_candidates(p_run bigint)
+RETURNS TABLE(stage text,product_id bigint,sku_id bigint,uom text,rate numeric)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $rate_rows$
 WITH material AS MATERIALIZED (
  SELECT product_id, min(product_base_uom) uom, min(rm_cost_per_base_unit) rate,
  count(*) n, bool_and(coalesce(rm_costing_status='READY' AND rm_blocking_line_count=0
@@ -186,13 +187,20 @@ WITH material AS MATERIALIZED (
  FROM bulk b JOIN material m USING(product_id) WHERE b.ready AND m.ready AND b.uom=m.uom
  UNION ALL SELECT 'BOTTLED',product_id,sku_id,'PACK',rate FROM bottled WHERE ready
 )
+SELECT r.stage,r.product_id,r.sku_id,r.uom,r.rate FROM rates r;
+$rate_rows$;
+CREATE FUNCTION periodic_private.bank_close_rates_match(p_inputs jsonb,p_run bigint)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $rates$
+WITH rates AS MATERIALIZED (SELECT * FROM periodic_private.bank_rate_candidates(p_run))
 SELECT NOT EXISTS(
  SELECT 1 FROM jsonb_to_recordset(p_inputs) x(stage text,product_id bigint,sku_id bigint,uom text,rate numeric)
  WHERE NOT EXISTS(SELECT 1 FROM rates r WHERE r.stage=x.stage AND r.product_id=x.product_id
    AND r.sku_id IS NOT DISTINCT FROM x.sku_id AND r.uom=x.uom AND r.rate=x.rate)
 );
 $rates$;
-REVOKE ALL ON FUNCTION periodic_private.bank_close_rates_match(jsonb,bigint) FROM PUBLIC,anon,authenticated,service_role;
+
+REVOKE ALL ON FUNCTION periodic_private.bank_rate_candidates(bigint),
+periodic_private.bank_close_rates_match(jsonb,bigint) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION periodic_private.bank_close_evidence(w periodic_private.wip_close,p_approval text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
  SELECT jsonb_build_object('period_end',w.period_end,'cutoff',w.cutoff,'source_revision',w.source_revision,
@@ -201,13 +209,179 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS
  'shared_reconciled',coalesce((w.bank_meta->>'shared_reconciled')::boolean,false)
  AND NOT EXISTS(SELECT 1 FROM unnest(ARRAY['capture_reference','quantity_reconciliation_reference',
   'transfer_reconciliation_reference','pending_rm_reference','siddha_scope_reference','rate_reconciliation_reference']) k
-  WHERE nullif(btrim(w.bank_meta->>k),'') IS NULL),
+  WHERE nullif(btrim(w.bank_meta->>k),'') IS NULL)
+ AND (NOT (w.bank_meta ? 'raw_capture') OR (
+ nullif(btrim(w.bank_meta->>'cutoff_bridge_reference'),'') IS NOT NULL
+ AND w.bank_meta->>'raw_capture_sha256'=encode(sha256(convert_to((w.bank_meta->'raw_capture')::text,'UTF8')),'hex')
+ AND w.bank_meta->>'capture_reference'=w.bank_meta->>'raw_capture_sha256')),
  'finance_approval',p_approval,'approved_stages',jsonb_build_array('WIP','FG_BULK','BOTTLED'),
  'stage_manifest',w.expected,'components',w.inputs)
 $$;
 -- Custodian staging only. Inputs are NOT a client/API import contract: a reviewed server
 -- acquisition job must construct them from frozen evidence; human declarations need source references.
 -- An uncertified draft can contain exceptions and is never rendered as a bank statement.
+CREATE FUNCTION periodic_private.current_bank_observation(p_rate_period date)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog
+SET "TimeZone" TO 'Asia/Kolkata' AS $observation$
+WITH p AS MATERIALIZED (
+ SELECT statement_timestamp() observed_at,(SELECT latest_success_run_id FROM costing.v_costing_period_run_status
+ WHERE period_start=p_rate_period) rate_run_id,
+ (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date observed_date
+), rates AS MATERIALIZED (
+ SELECT r.* FROM p CROSS JOIN LATERAL periodic_private.bank_rate_candidates(p.rate_run_id) r
+), pipeline AS MATERIALIZED (
+ SELECT a.*,i.bmr_id exact_bmr_id,coalesce(i.matches,0) identity_matches,
+ count(*) OVER(PARTITION BY a.product_id,a.batch_number) key_count
+ FROM public.v_batch_canonical_in_process_keyed a
+ LEFT JOIN app_private.ei_production_bmr_identity i ON i.product_id=a.product_id AND i.bn=a.batch_number
+ WHERE a.state_sources && ARRAY['wip','fg_bulk','bottled']::text[]
+), bulk_ledger AS MATERIALIZED (
+ SELECT product_id::bigint,batch_number,sum(qty_base) signed_balance,
+ CASE WHEN abs(sum(qty_base))<0.005 THEN 0::numeric ELSE round(sum(qty_base),3) END displayed_balance,
+ count(*) FILTER(WHERE qty_base IS NULL) missing_qty_lines,
+ count(*) FILTER(WHERE movement_date>(SELECT observed_at FROM p) OR created_at>(SELECT observed_at FROM p)
+   OR movement_date IS NULL OR created_at IS NULL) time_exception_lines
+ FROM public.fg_bulk_stock_ledger GROUP BY 1,2
+), packed_ledger AS MATERIALIZED (
+ SELECT ps.product_id,dl.batch_number,e.sku_id,ps.pack_size,ps.uom,
+ sum(e.count::numeric*lkp.affects_bottled_stock) signed_packs,
+ count(*) FILTER(WHERE e.count IS NULL OR lkp.affects_bottled_stock IS NULL) missing_qty_lines,
+ count(*) FILTER(WHERE dl.log_date>(SELECT observed_date FROM p) OR pe.created_at>(SELECT observed_at FROM p)
+ OR dl.log_date IS NULL OR pe.created_at IS NULL) time_exception_lines
+ FROM public.packaging_events pe JOIN public.event_skus e ON e.packaging_event_id=pe.id
+ JOIN public.daily_work_log dl ON dl.id=pe.work_log_id JOIN public.product_skus ps ON ps.id=e.sku_id
+ JOIN public.event_type_lkp lkp ON lkp.code=pe.event_type::text AND lkp.is_packaging
+ GROUP BY 1,2,3,4,5
+), packed_totals AS (
+ SELECT product_id,batch_number,sum(signed_packs) FILTER(WHERE signed_packs>0) positive_packs
+ FROM packed_ledger GROUP BY 1,2
+), issue_counts AS (
+ SELECT i.product_id,i.bmr_id,count(*) FILTER(WHERE i.issue_type='RM' AND i.allocation_approx=false) exact_rm_issue_lines
+ FROM public.v_rm_pm_issues_clean i
+ JOIN (SELECT DISTINCT product_id,exact_bmr_id FROM pipeline WHERE 'wip'=ANY(state_sources)) a
+ ON a.product_id=i.product_id AND a.exact_bmr_id=i.bmr_id GROUP BY 1,2
+), rows AS (
+ SELECT 'WIP' stage,a.product_id,a.product_name,a.batch_number,a.exact_bmr_id bmr_id,NULL::bigint sku_id,
+ a.primary_state,a.state_sources,a.identity_matches,a.key_count,
+ a.expected_output_base_qty full_batch_reference_qty,NULL::numeric observed_remaining_qty,
+ a.base_uom_code quantity_uom,NULL::numeric pack_size,NULL::text pack_uom,
+ r.rate draft_reference_rate,
+ coalesce(ic.exact_rm_issue_lines,0) recorded_exact_rm_issue_lines,
+ CASE WHEN a.identity_matches<>1 OR a.key_count<>1 THEN 'BATCH_IDENTITY_REVIEW'
+      WHEN cardinality(a.state_sources)<>1 THEN 'RESIDUAL_STAGE_ALLOCATION_REQUIRED'
+      ELSE 'FULL_BATCH_REFERENCE_ONLY' END quantity_evidence,
+ 'PENDING_RM_DECLARATION_AND_RECONCILIATION_REQUIRED' material_evidence,
+ a.transferred_out_base_qty transfer_history_base_qty,
+ 'UNRECONCILED_AT_CUTOFF' transfer_evidence
+ FROM pipeline a LEFT JOIN rates r ON r.stage='WIP' AND r.product_id=a.product_id AND r.uom=a.base_uom_code
+ LEFT JOIN issue_counts ic ON ic.product_id=a.product_id AND ic.bmr_id=a.exact_bmr_id
+ WHERE 'wip'=ANY(a.state_sources)
+ UNION ALL
+ SELECT 'FG_BULK',a.product_id,a.product_name,a.batch_number,a.exact_bmr_id,NULL::bigint,
+ a.primary_state,a.state_sources,a.identity_matches,a.key_count,
+ NULL::numeric,b.signed_balance,a.base_uom_code,NULL::numeric,NULL::text,r.rate,NULL::bigint,
+ CASE WHEN a.identity_matches<>1 OR a.key_count<>1 THEN 'BATCH_IDENTITY_REVIEW'
+      WHEN b.signed_balance IS NULL OR b.signed_balance<=0 OR b.missing_qty_lines<>0 OR b.time_exception_lines<>0
+        OR b.displayed_balance IS DISTINCT FROM a.fg_bulk_on_hand_base_qty THEN 'BULK_LEDGER_REVIEW'
+      ELSE 'CURRENT_LEDGER_MATCH_ONLY' END,
+ 'NOT_APPLICABLE',a.transferred_out_base_qty,'UNRECONCILED_AT_CUTOFF'
+ FROM pipeline a LEFT JOIN bulk_ledger b USING(product_id,batch_number)
+ LEFT JOIN rates r ON r.stage='FG_BULK' AND r.product_id=a.product_id AND r.uom=a.base_uom_code
+ WHERE 'fg_bulk'=ANY(a.state_sources)
+ UNION ALL
+ SELECT 'BOTTLED',b.product_id,a.product_name,b.batch_number,a.exact_bmr_id,b.sku_id,
+ a.primary_state,a.state_sources,coalesce(a.identity_matches,0),coalesce(a.key_count,0),
+ NULL::numeric,b.signed_packs,'PACK',b.pack_size,b.uom,
+ CASE WHEN s.pack_size=b.pack_size AND s.pack_uom=b.uom THEN r.rate END,NULL::bigint,
+ CASE WHEN a.product_id IS NULL OR a.identity_matches<>1 OR a.key_count<>1 THEN 'BATCH_IDENTITY_REVIEW'
+      WHEN b.missing_qty_lines<>0 OR b.time_exception_lines<>0 OR NOT ('bottled'=ANY(a.state_sources))
+        OR t.positive_packs IS DISTINCT FROM a.bottled_on_hand_units THEN 'PACKED_LEDGER_REVIEW'
+      ELSE 'CURRENT_LEDGER_MATCH_ONLY' END,
+ 'NOT_APPLICABLE',a.transferred_out_base_qty,'UNRECONCILED_AT_CUTOFF'
+ FROM packed_ledger b LEFT JOIN pipeline a USING(product_id,batch_number)
+ LEFT JOIN packed_totals t USING(product_id,batch_number)
+ LEFT JOIN rates r ON r.stage='BOTTLED' AND r.product_id=b.product_id AND r.sku_id=b.sku_id
+ LEFT JOIN costing.sku_internal_loaded_cost_snapshot s ON s.refresh_run_id=(SELECT rate_run_id FROM p)
+  AND s.product_id=b.product_id AND s.sku_id=b.sku_id
+ WHERE b.signed_packs>0
+), stats AS (
+ SELECT stage,count(*) component_rows,count(*) FILTER(WHERE identity_matches=1 AND key_count=1) exact_identity_rows,
+ count(*) FILTER(WHERE draft_reference_rate IS NOT NULL) reference_rate_rows,
+ count(*) FILTER(WHERE quantity_evidence='CURRENT_LEDGER_MATCH_ONLY') current_ledger_matched_rows,
+ count(*) FILTER(WHERE quantity_evidence='RESIDUAL_STAGE_ALLOCATION_REQUIRED') residual_allocation_rows,
+ count(*) FILTER(WHERE quantity_evidence='FULL_BATCH_REFERENCE_ONLY') full_batch_reference_rows
+ FROM rows GROUP BY stage
+), transfer AS (
+ SELECT count(*) groups,count(*) FILTER(WHERE is_exact_breakdown_match IS TRUE) exact_groups,
+ count(*) FILTER(WHERE exists_in_tally AND NOT exists_in_log) tally_only,
+ count(*) FILTER(WHERE exists_in_log AND NOT exists_in_tally) log_only
+ FROM public.v_fg_transfer_reconciliation t CROSS JOIN p
+ WHERE t.transfer_date BETWEEN date_trunc('month',p.observed_date)::date AND p.observed_date
+)
+SELECT jsonb_build_object('contract','MANUFACTURING_CURRENT_POSITION_TRIAL_V1',
+ 'observed_at',p.observed_at,'observed_date',p.observed_date,'rate_run_id',p.rate_run_id,
+ 'scope','CURRENT_OBSERVATION_NOT_CLOSING_POSITION','bank_issue_allowed',false,'bank_total',NULL,
+ 'run',(SELECT to_jsonb(x) FROM (SELECT r.valuation_date,r.overall_status,s.approved_run_id,
+  coalesce(s.approved_run_id=r.id,false) AS designation_matches FROM costing.costing_refresh_run r
+  LEFT JOIN costing.v_costing_period_run_status s USING(period_start) WHERE r.id=p.rate_run_id) x),
+ 'summary',(SELECT jsonb_agg(to_jsonb(s) ORDER BY stage) FROM stats s),
+ 'negative_bulk_keys',(SELECT count(*) FROM bulk_ledger WHERE displayed_balance<0),
+ 'negative_packed_sku_batch_keys',(SELECT count(*) FROM packed_ledger WHERE signed_packs<0),
+ 'positive_bulk_keys_outside_pipeline',(SELECT count(*) FROM bulk_ledger b WHERE b.displayed_balance>0
+  AND NOT EXISTS(SELECT 1 FROM pipeline a WHERE a.product_id=b.product_id AND a.batch_number=b.batch_number AND 'fg_bulk'=ANY(a.state_sources))),
+ 'transfer_mtd',(SELECT to_jsonb(t) FROM transfer t),
+ 'negative_packed_evidence',(SELECT coalesce(jsonb_agg(jsonb_build_object('product_id',b.product_id,'batch_number',b.batch_number,
+   'sku_id',b.sku_id,'signed_packs',b.signed_packs,'active_pipeline_key',
+   EXISTS(SELECT 1 FROM pipeline a WHERE a.product_id=b.product_id AND a.batch_number=b.batch_number))
+   ORDER BY b.product_id,b.batch_number,b.sku_id),'[]') FROM packed_ledger b WHERE b.signed_packs<0),
+ 'transfer_exceptions',(SELECT coalesce(jsonb_agg(jsonb_build_object('transfer_date',t.transfer_date,'product_id',t.product_id,
+   'batch_number',t.batch_code,'recon_status',t.recon_status,'exists_in_tally',t.exists_in_tally,'exists_in_log',t.exists_in_log)
+   ORDER BY t.transfer_date,t.product_id,t.batch_code),'[]') FROM public.v_fg_transfer_reconciliation t
+   WHERE t.transfer_date BETWEEN date_trunc('month',p.observed_date)::date AND p.observed_date
+    AND t.is_exact_breakdown_match IS DISTINCT FROM true),
+ 'rows',(SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY stage,product_id,batch_number,sku_id),'[]') FROM rows r),
+ 'rows_sha256',(SELECT encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(r) ORDER BY stage,product_id,batch_number,sku_id),'[]')::text,'UTF8')),'hex') FROM rows r)
+) AS trial FROM p;
+
+$observation$;
+REVOKE ALL ON FUNCTION periodic_private.current_bank_observation(date) FROM PUBLIC,anon,authenticated,service_role;
+-- Exactly one monthly raw observation in the existing close row. The observation is not
+-- proof of cutoff: a reviewed bridge from exclusive cutoff to actual observation is required.
+-- Custodian-only; no cron or public write endpoint.
+CREATE FUNCTION periodic_private.bank_capture_window(p_end date,p_observed timestamptz)
+RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $window$
+ SELECT coalesce(p_observed >= ((p_end+1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+ AND p_observed < ((p_end+1)::timestamp AT TIME ZONE 'Asia/Kolkata')+interval '15 minutes',false)
+$window$;
+REVOKE ALL ON FUNCTION periodic_private.bank_capture_window(date,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION periodic_private.capture_bank_month_end(p_end date)
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp
+SET "TimeZone" TO 'Asia/Kolkata' AS $capture$
+DECLARE cutoff_at timestamptz; raw jsonb; digest text; manifest jsonb;
+BEGIN
+ IF p_end IS NULL OR NOT isfinite(p_end) OR p_end<date '2000-01-01'
+ OR p_end<>(date_trunc('month',p_end)+interval '1 month - 1 day')::date THEN RAISE invalid_parameter_value; END IF;
+ cutoff_at:=(p_end+1)::timestamp AT TIME ZONE 'Asia/Kolkata';
+ IF NOT periodic_private.bank_capture_window(p_end,statement_timestamp()) THEN
+   RAISE EXCEPTION 'Current observation outside month-end capture window' USING ERRCODE='55000';
+ END IF;
+ PERFORM pg_advisory_xact_lock(620636,p_end-date '2000-01-01');
+ IF EXISTS(SELECT 1 FROM periodic_private.wip_close WHERE period_end=p_end) THEN
+   RAISE EXCEPTION 'Close evidence already exists' USING ERRCODE='55000';
+ END IF;
+ raw:=periodic_private.current_bank_observation(date_trunc('month',p_end)::date);
+ digest:=encode(sha256(convert_to(raw::text,'UTF8')),'hex');
+ SELECT jsonb_agg(jsonb_build_object('stage',a.stage,'expected_rows',
+  (SELECT count(*) FROM jsonb_array_elements(raw->'rows') x WHERE x->>'stage'=a.stage),
+  'coverage_reconciled',false) ORDER BY a.ord)
+ INTO manifest FROM (VALUES ('WIP',1),('FG_BULK',2),('BOTTLED',3)) a(stage,ord);
+ INSERT INTO periodic_private.wip_close(period_end,cutoff,source_revision,inputs,expected,bank_meta)
+ VALUES(p_end,cutoff_at,'CAPTURE:'||digest,'[]',manifest,
+ jsonb_build_object('raw_capture',raw,'raw_capture_sha256',digest,'capture_reference',digest,
+ 'rate_run_id',raw->'rate_run_id','shared_reconciled',false));
+ RETURN digest;
+END $capture$;
+REVOKE ALL ON FUNCTION periodic_private.capture_bank_month_end(date) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION periodic_private.stage_bank_close(p_end date,p_revision text,p_meta jsonb,p_components jsonb,p_manifest jsonb)
 RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE w periodic_private.wip_close; previous periodic_private.wip_close;
@@ -224,6 +398,13 @@ BEGIN
  SELECT * INTO previous FROM periodic_private.wip_close WHERE period_end=p_end FOR UPDATE;
  IF FOUND AND (previous.finance_approval IS NOT NULL OR previous.bank_meta IS NULL) THEN
    RAISE EXCEPTION 'Approved or legacy close cannot be overwritten' USING ERRCODE='55000';
+ END IF;
+ IF NOT FOUND OR NOT (previous.bank_meta ? 'raw_capture') THEN
+  p_meta:=p_meta-'raw_capture'-'raw_capture_sha256';
+ ELSE
+  p_meta:=(p_meta-'raw_capture'-'raw_capture_sha256'-'capture_reference')||
+   jsonb_build_object('raw_capture',previous.bank_meta->'raw_capture',
+    'raw_capture_sha256',previous.bank_meta->'raw_capture_sha256','capture_reference',previous.bank_meta->'capture_reference');
  END IF;
  INSERT INTO periodic_private.wip_close(period_end,cutoff,source_revision,inputs,expected,bank_meta)
  VALUES(p_end,(p_end+1)::timestamp AT TIME ZONE 'Asia/Kolkata',p_revision,p_components,p_manifest,p_meta)
@@ -678,3 +859,33 @@ CREATE OR REPLACE FUNCTION public.ei_periodic_report_document_v1(p_kind text,p_e
 AS $document$
  SELECT public.ei_periodic_report_document_v1(p_kind,p_end,NULL::jsonb)
 $document$;
+
+-- Current-position trial for authorized bank-report issuers, separate from official
+-- document generation. No historical period or arbitrary prior-rate-run parameters.
+CREATE FUNCTION public.ei_periodic_manufacturing_trial_v1(p_stages jsonb DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp
+SET statement_timeout TO '30s' SET "TimeZone" TO 'Asia/Kolkata' SET "DateStyle" TO 'ISO, YMD'
+AS $trial$
+DECLARE c jsonb; ops jsonb; caps jsonb; chosen jsonb; result jsonb; selected jsonb; counts jsonb;
+BEGIN
+ c:=public.ei_periodic_report_context_v1('wip',date_trunc('month',current_date)::date-1);
+ PERFORM periodic_private.require_issuer(c);
+ caps:=c->'capabilities'; ops:=periodic_private.access_v1();
+ IF NOT coalesce(caps @> '{"lenses":{"finance":{"view":true},"production":{"view":true},"materials":{"view":true}}}',false)
+ OR NOT coalesce(ops @> '{"costing-control-center":true,"wip-stock":true}',false) THEN RAISE insufficient_privilege; END IF;
+ chosen:=coalesce(p_stages,'["WIP","FG_BULK","BOTTLED"]'::jsonb);
+ IF jsonb_typeof(chosen) IS DISTINCT FROM 'array' THEN RAISE invalid_parameter_value; END IF;
+ IF jsonb_array_length(chosen)=0 OR EXISTS(SELECT 1 FROM jsonb_array_elements(chosen) x
+ WHERE x NOT IN ('"WIP"'::jsonb,'"FG_BULK"'::jsonb,'"BOTTLED"'::jsonb)) THEN RAISE invalid_parameter_value; END IF;
+ SELECT jsonb_agg(a.stage ORDER BY a.ord) INTO chosen FROM (VALUES ('WIP',1),('FG_BULK',2),('BOTTLED',3)) a(stage,ord)
+ WHERE chosen @> jsonb_build_array(a.stage);
+ result:=periodic_private.current_bank_observation(date_trunc('month',current_date)::date);
+ SELECT coalesce(jsonb_agg(x ORDER BY ord),'[]') INTO selected FROM jsonb_array_elements(result->'rows') WITH ORDINALITY t(x,ord)
+ WHERE chosen @> jsonb_build_array(x->>'stage');
+ SELECT coalesce(jsonb_agg(x ORDER BY ord),'[]') INTO counts FROM jsonb_array_elements(result->'summary') WITH ORDINALITY t(x,ord)
+ WHERE chosen @> jsonb_build_array(x->>'stage');
+ RETURN (result-'rows'-'summary'-'rows_sha256')||jsonb_build_object('rows',selected,'summary',counts,
+ 'selected_stages',chosen,'all_source_rows_sha256',result->>'rows_sha256','bank_issue_allowed',false,'bank_total',NULL);
+END $trial$;
+REVOKE ALL ON FUNCTION public.ei_periodic_manufacturing_trial_v1(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.ei_periodic_manufacturing_trial_v1(jsonb) TO authenticated;

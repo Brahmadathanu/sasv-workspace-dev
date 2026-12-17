@@ -140,6 +140,14 @@ try:
     assert data["physical_stoppage_count"] is None
     assert "active_queue_coverage" not in (request("report_section", dict(daily, p_section="pipeline"), 2)["data"] or {})
     request("report_document", dict(daily, p_stages=["WIP"]), expected=400, error_code="22023")
+    trial = request("manufacturing_trial", {"p_stages":["FG_BULK","BOTTLED"]})
+    assert trial["bank_issue_allowed"] is False and trial["bank_total"] is None
+    assert trial["selected_stages"] == ["FG_BULK","BOTTLED"] and len(trial["rows"]) == 2
+    assert len(request("manufacturing_trial", {})["rows"]) == 3
+    request("manufacturing_trial", {"p_stages":[]}, expected=400, error_code="22023")
+    for who in [None, 2, 3]:
+        request("manufacturing_trial", {"p_stages":["WIP"]}, who, 403 if who else 401)
+    print("BANK_TRIAL_SIGNED_HTTP_ACCEPTANCE: no bank total, stage filters and issuer denials passed")
     print("BANK_SIGNED_HTTP_ACCEPTANCE: seven selections, default, invalid inputs, issuer isolation and queue coverage passed")
 finally:
     if bank_process is not None:
