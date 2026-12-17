@@ -51,3 +51,6 @@ See [workbench delivery](debtor-kyc/WORKBENCH_DELIVERY_20261212.md) and the [imp
 
 ## Periodic Management Reporting client (2026-12-15)
 See `PERIODIC_REPORTING_CLIENT_RECEIPT_20261215.md` (client delivery, acceptance steps), `PERIODIC_REPORTING_CLAUDE.md` / `PERIODIC_REPORTING_SERVER_EXECUTION.md` (server contract) — integrated into Executive Intelligence as a drawer + workspace overlay; no separate module registration.
+
+## Periodic Reporting — mandatory server readiness correction (18 December 2026)
+Current continuation: [stage-aware material readiness server handover](PERIODIC_REPORTING_READINESS_SERVER_HANDOVER_20261218.md). The first three reports are PWA-accepted (#632); bank and interim queue-coverage server #636 is deployed and merged. **Owner has not sent prior Claude assignments; client implementation is on hold until independent full-pipeline, stage-aware material readiness is established and verified.** Do not conflate planning flags with physical stoppage or hide coverage gaps. Afterwards issue one consolidated client assignment for all four reports. The earlier drawer+workspace description is historical (Periodic Reporting is now the eighth EI lens). No Electron release; preserve bank Finance approval safeguards and post-trial SP856 BOM action.
