@@ -286,10 +286,10 @@ BEGIN
  ASSERT d->>'status'='WITHHELD' AND d->'data'='null'::jsonb;
 END $check$;
 SET LOCAL ROLE authenticated;
-DO $ DECLARE d jsonb; BEGIN
+DO $authenticated$ DECLARE d jsonb; BEGIN
  d:=public.ei_periodic_report_document_v1('daily','2026-12-14');
  ASSERT d#>>'{sections,material_shortages,data,blocker_evidence,contract}'='peq_material_blocker_evidence_v1';
  ASSERT d->>'generation_state'='ON_DEMAND';
-END $;
+END $authenticated$;
 RESET ROLE;
 ROLLBACK;
