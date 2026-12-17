@@ -324,7 +324,7 @@ SELECT jsonb_build_object('contract','MANUFACTURING_CURRENT_POSITION_TRIAL_V1',
  'run',(SELECT to_jsonb(x) FROM (SELECT r.valuation_date,r.overall_status,s.approved_run_id,
   coalesce(s.approved_run_id=r.id,false) AS designation_matches FROM costing.costing_refresh_run r
   LEFT JOIN costing.v_costing_period_run_status s USING(period_start) WHERE r.id=p.rate_run_id) x),
- 'summary',(SELECT jsonb_agg(to_jsonb(s) ORDER BY stage) FROM stats s),
+ 'summary',(SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY stage),'[]') FROM stats s),
  'negative_bulk_keys',(SELECT count(*) FROM bulk_ledger WHERE displayed_balance<0),
  'negative_packed_sku_batch_keys',(SELECT count(*) FROM packed_ledger WHERE signed_packs<0),
  'positive_bulk_keys_outside_pipeline',(SELECT count(*) FROM bulk_ledger b WHERE b.displayed_balance>0
@@ -365,11 +365,17 @@ BEGIN
  IF NOT periodic_private.bank_capture_window(p_end,statement_timestamp()) THEN
    RAISE EXCEPTION 'Current observation outside month-end capture window' USING ERRCODE='55000';
  END IF;
- PERFORM pg_advisory_xact_lock(620636,p_end-date '2000-01-01');
+ IF NOT pg_try_advisory_xact_lock(620636,p_end-date '2000-01-01') THEN
+   RAISE EXCEPTION 'Close acquisition already in progress' USING ERRCODE='55000';
+ END IF;
  IF EXISTS(SELECT 1 FROM periodic_private.wip_close WHERE period_end=p_end) THEN
    RAISE EXCEPTION 'Close evidence already exists' USING ERRCODE='55000';
  END IF;
- raw:=periodic_private.current_bank_observation(date_trunc('month',p_end)::date);
+ raw:=periodic_private.current_bank_observation(date_trunc('month',p_end)::date)
+   ||jsonb_build_object('capture_completed_at',clock_timestamp());
+ IF NOT periodic_private.bank_capture_window(p_end,clock_timestamp()) THEN
+   RAISE EXCEPTION 'Capture did not complete inside month-end window' USING ERRCODE='55000';
+ END IF;
  digest:=encode(sha256(convert_to(raw::text,'UTF8')),'hex');
  SELECT jsonb_agg(jsonb_build_object('stage',a.stage,'expected_rows',
   (SELECT count(*) FROM jsonb_array_elements(raw->'rows') x WHERE x->>'stage'=a.stage),
