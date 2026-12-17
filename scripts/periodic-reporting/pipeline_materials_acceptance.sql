@@ -292,4 +292,6 @@ DO $authenticated$ DECLARE d jsonb; BEGIN
  ASSERT d->>'generation_state'='ON_DEMAND';
 END $authenticated$;
 RESET ROLE;
+-- Additional isolated bank-close lifecycle tests; existing assertions above unchanged.
+\ir bank-close-integration-acceptance.sql
 ROLLBACK;
