@@ -368,7 +368,8 @@ export const EI_PERIODIC_CLIENT_BLOBS = Object.freeze({
   "scripts/periodic-reporting/client/harness.mjs": "35d6549b6a14943aed92c4d5e21f9c3f308b9314",
   "scripts/periodic-reporting/client/integration.test.mjs": "1ce6c16886c5593f497706b775b30b5db0f04ca2",
   "scripts/periodic-reporting/client/refinement.test.mjs": "775145eac68c2e5cfd8928b6874bd640dfc973bc",
-  "scripts/periodic-reporting/client/mock-server.mjs": "d2b3746f02c70b01247c78ee1553e43fd210b10c"
+  "scripts/periodic-reporting/client/mock-server.mjs": "d2b3746f02c70b01247c78ee1553e43fd210b10c",
+  "scripts/wp10-g2-safeguards/wp11-approved-delta.mjs": "6fa3bb6d09796705a06a794af69393d1d74b337b"
 });
 export const eiPeriodicPins = (branch) => (branch === EI_PERIODIC_CLIENT_BRANCH ? Object.entries(EI_PERIODIC_CLIENT_BLOBS) : []);
 
