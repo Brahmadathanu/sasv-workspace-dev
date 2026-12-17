@@ -57,7 +57,7 @@ INSERT INTO public.v_rm_pm_issues_clean VALUES(22,1001,'RM',false);
 CREATE TABLE public.v_fg_transfer_reconciliation(transfer_date date,product_id bigint,batch_code text,recon_status text,
  is_exact_breakdown_match boolean,exists_in_tally boolean,exists_in_log boolean);
 INSERT INTO public.v_fg_transfer_reconciliation VALUES(current_date,23,'X','TALLY_ONLY',false,true,false);
-\ir prepared/bank-wip-close-integration-candidate.sql
+\ir ../../supabase/migrations/20261217175033_ei_manufacturing_bank_close_and_queue_readiness.sql
 DO $coverage$
 DECLARE j jsonb;
 BEGIN
