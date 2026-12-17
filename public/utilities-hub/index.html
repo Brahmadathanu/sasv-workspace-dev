@@ -99,22 +99,24 @@
         background: var(--hub-surface);
         border-bottom: 1px solid var(--hub-border);
       }
+      /* Keep branding quiet so the solid module buttons remain the primary actions. */
       body.hub-signed-in .hub-header {
         flex-wrap: nowrap;
-        background: #0f6157;
-        border-bottom-color: transparent;
-        box-shadow: 0 2px 6px rgba(15, 40, 42, 0.12);
+        background: #fdfdfb;
+        border-bottom-color: #cbd9d4;
+        box-shadow: 0 1px 3px rgba(15, 40, 42, .07);
       }
-      body.hub-signed-in .hub-title, body.hub-signed-in .hub-title span { color: #fff; }
-      body.hub-signed-in .hub-title small, body.hub-signed-in #hub-greeting,
-      body.hub-signed-in #hub-greeting .hub-hello { color: #d9e5e5; }
+      body.hub-signed-in .hub-title { color: var(--hub-text); }
+      body.hub-signed-in .hub-title span { color: #0f6157; }
+      body.hub-signed-in .hub-title small, body.hub-signed-in #hub-greeting .hub-hello { color: var(--hub-muted); }
+      body.hub-signed-in #hub-greeting { color: var(--hub-text); }
       body.hub-signed-in .hub-brand img { background: #fff; }
       body.hub-signed-in #hub-logout {
         min-height: 44px; padding: 0 10px; font-size: 13px;
-        background: transparent; color: #fff; border-color: #a9ddd3; white-space: nowrap;
+        background: transparent; color: #0f6157; border-color: #b6ccc3; white-space: nowrap;
       }
       body.hub-signed-in #hub-logout:hover, body.hub-signed-in #hub-logout:active {
-        background: #147a6c; border-color: #d5efe9;
+        background: #e8f3ed; border-color: #286b60;
       }
       .hub-brand { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
       .hub-brand img { width: 30px; height: 30px; border-radius: 8px; flex: none; }
