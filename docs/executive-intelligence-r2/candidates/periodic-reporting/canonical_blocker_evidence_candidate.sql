@@ -165,9 +165,9 @@ BEGIN
        (SELECT count(DISTINCT (product_id,batch_number)) FROM lines l WHERE l.kind=k.kind) explained_batches,
        (SELECT count(*) FROM lines l WHERE l.kind=k.kind) blocker_lines,
        (SELECT count(DISTINCT material_id) FROM lines l WHERE l.kind=k.kind AND material_id IS NOT NULL AND nullif(btrim(material),'') IS NOT NULL) named_materials,
-       (SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a.blocker_class COLLATE "C"),'[]'::jsonb)
+       (SELECT coalesce(jsonb_agg(to_jsonb(reason_row) ORDER BY reason_row.blocker_class COLLATE "C"),'[]'::jsonb)
           FROM (SELECT coalesce(blocker_class,'UNCLASSIFIED') blocker_class,count(*) blocker_lines,
-               count(DISTINCT (product_id,batch_number)) affected_batches FROM lines l WHERE l.kind=k.kind GROUP BY 1) a) reason_breakdown,
+               count(DISTINCT (product_id,batch_number)) affected_batches FROM lines l WHERE l.kind=k.kind GROUP BY 1) reason_row) reason_breakdown,
        (SELECT coalesce(jsonb_agg(to_jsonb(r)-'kind' ORDER BY r.rank),'[]'::jsonb) FROM ranked r
           WHERE r.kind=k.kind AND (complete OR r.rank<=10)) priority_items
      FROM (VALUES ('RM'),('PM')) k(kind)
