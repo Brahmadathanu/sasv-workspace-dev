@@ -315,8 +315,13 @@ export const EI_KYC_OVERVIEW_SERVER_BLOBS = Object.freeze({
   "supabase/migrations/20261214175407_debtor_kyc_management_overview.sql": "0de58ff104058e981daca367da6f19e827bbeac8",
   "supabase/tests/mis_g7/debtor_kyc/overview_acceptance.sql": "80861ba41a0156da3159c5feb6edd8e1722e4d30"
 });
+// Owner-approved FG priority evidence: exact production migration, registered 17 Dec 2026.
+export const EI_FG_PRIORITY_SERVER_BRANCH = "codex/ei-r8-fg-priority-evidence";
+export const EI_FG_PRIORITY_SERVER_BLOBS = Object.freeze({
+  "supabase/migrations/20261217041404_ei_r8_fg_priority_evidence.sql": "711c409381903ee7e34537e860a3df5f4985337b"
+});
 export function eiServerApproved(path,branch,committedBlob,workingBlob) {
- const pins = branch === EI_ALERTS_CLOSURE_BRANCH ? EI_ALERTS_CLOSURE_SERVER_BLOBS : branch === EI_ALERTS_RECOVERY_BRANCH ? EI_ALERTS_RECOVERY_SERVER_BLOBS : branch === EI_PRODUCTION_SCOPE_BRANCH ? EI_PRODUCTION_SCOPE_BLOBS : branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
+ const pins = branch === EI_FG_PRIORITY_SERVER_BRANCH ? EI_FG_PRIORITY_SERVER_BLOBS : branch === EI_ALERTS_CLOSURE_BRANCH ? EI_ALERTS_CLOSURE_SERVER_BLOBS : branch === EI_ALERTS_RECOVERY_BRANCH ? EI_ALERTS_RECOVERY_SERVER_BLOBS : branch === EI_PRODUCTION_SCOPE_BRANCH ? EI_PRODUCTION_SCOPE_BLOBS : branch === EI_PRODUCTION_ALERTS_BRANCH ? EI_PRODUCTION_ALERTS_SERVER_BLOBS : branch === EI_ACCESS_GOVERNANCE_BRANCH ? EI_ACCESS_GOVERNANCE_SERVER_BLOBS
    : branch === EI_KYC_OVERVIEW_SERVER_BRANCH ? EI_KYC_OVERVIEW_SERVER_BLOBS
    : branch === EI_KYC_SERVER_FINAL_BRANCH ? EI_KYC_SERVER_FINAL_BLOBS
    : branch === EI_DEBTOR_KYC_BRANCH ? EI_DEBTOR_KYC_SERVER_BLOBS
