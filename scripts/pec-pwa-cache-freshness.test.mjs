@@ -12,7 +12,7 @@ const current = readFileSync(path.join(root, "public/sw.js"), "utf8");
 const ORIGIN = "https://pec-hub.test";
 const JS = "/shared/js/procurement-execution-console.js";
 const CSS = "/shared/css/sasv-procurement-execution-console.css";
-const OTHER = ["/shared/js/stock-checker.js", "/shared/js/platform.js", "/shared/css/style.css"];
+const OTHER = ["/shared/js/toast.js", "/shared/js/platform.js", "/shared/css/style.css"];
 
 function load(source) {
   const listeners = {};

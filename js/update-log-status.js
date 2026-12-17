@@ -1,4 +1,5 @@
 import { supabase } from "../public/shared/js/supabaseClient.js";
+import { installHomeNavigation } from "../public/shared/js/sasv-home-nav.js";
 import { requireAuthAndPermission } from "../public/shared/js/appAuth.js";
 import { bootstrapApp } from "../public/shared/js/appBootstrap.js";
 /* global confirmDatePlugin, flatpickr */
@@ -544,7 +545,7 @@ async function loadSkuActivities() {
 
 const $ = (sel) => document.querySelector(sel);
 
-let homeBtn, bodyTbl;
+let bodyTbl;
 let sLogDate,
   sSection,
   sSub,
@@ -1420,7 +1421,6 @@ async function loadStatus() {
 let stockWarningModal, stockWarningOk, stockWarningText;
 
 async function init() {
-  homeBtn = $("#homeBtn");
   bodyTbl = $("#statusBody");
   sLogDate = $("#sLogDate");
   sSection = $("#sSection");
@@ -1541,10 +1541,7 @@ async function init() {
   sActivity.addEventListener("change", loadStatus);
   sStatusFilter.addEventListener("change", loadStatus);
 
-  homeBtn.addEventListener(
-    "click",
-    () => (window.location.href = "index.html"),
-  );
+  installHomeNavigation({ target: "index.html" }); // delegated; also bound early by the page
 
   sSection.addEventListener("change", () => {
     (async () => {

@@ -1,4 +1,5 @@
 import { supabase } from "./supabaseClient.js";
+import { installHomeNavigation, homeButtonHtml } from "./sasv-home-nav.js";
 const safe=value=>String(value??"—").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const presentations={
   "production-route-manager":{
@@ -44,15 +45,16 @@ function table(title,rows,cols){
  '</tbody></table></div>');
 }
 function display(moduleKey,data){
+ installHomeNavigation();
  const def=presentations[moduleKey];
  document.body.innerHTML='<main style="max-width:1200px;margin:0 auto;padding:22px 18px;font:14px/1.55 Arial,sans-serif;color:#26384a">'+
- '<h1 style="font-size:23px;margin-bottom:8px">'+safe(def.title)+'</h1><p>'+safe(def.description)+'</p>'+
+ '<div style="margin-bottom:12px">'+homeButtonHtml()+'</div><h1 style="font-size:23px;margin-bottom:8px">'+safe(def.title)+'</h1><p>'+safe(def.description)+'</p>'+
  '<p style="padding:12px 14px;background:#f0f5f8;border-left:3px solid #54829e">'+safe(data.note)+'</p>'+
  def.tables.map(v=>'<section style="background:#fff;border:1px solid #dce4ed;margin:15px 0;padding:15px;border-radius:8px">'+table(v[0],data.data?.[v[1]],v[2])+'</section>').join("")+
  '</main>';
 }
 export async function launchExternalReviewerOrStaff(moduleKey,staffLaunch){
- const showError=message=>{document.body.innerHTML='<main style="font:15px/1.5 Arial,sans-serif;padding:32px"><h2>Access unavailable</h2><p>'+safe(message)+'</p></main>';};
+ const showError=message=>{installHomeNavigation();document.body.innerHTML='<main style="font:15px/1.5 Arial,sans-serif;padding:32px"><div style="margin-bottom:14px">'+homeButtonHtml()+'</div><h2>Access unavailable</h2><p>'+safe(message)+'</p></main>';};
  try{
   const {data:session,error:authError}=await supabase.auth.getSession();
   if(authError||!session?.session?.user){showError("Sign in to SASV Utilities Hub first.");return;}

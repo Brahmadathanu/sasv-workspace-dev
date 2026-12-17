@@ -1,4 +1,5 @@
 import { supabase } from "./supabaseClient.js";
+import { installHomeNavigation } from "./sasv-home-nav.js";
 import { showToast } from "./toast.js";
 import {
   loadAccessContext,
@@ -688,12 +689,7 @@ async function viewLastRun() {
 }
 
 function wireUp() {
-  els
-    .homeBtn()
-    .addEventListener(
-      "click",
-      () => (window.location.href = "../../index.html")
-    );
+  // HOME is bound at DOMContentLoaded entry (before access context loads).
   try {
     const dr = els.dryRunBtn();
     if (dr) {
@@ -750,6 +746,7 @@ function wireUp() {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
+  installHomeNavigation({ target: "../../index.html" }); // historical contextual destination; works before access context loads
   // initialize shared access context and modal
   try {
     await loadAccessContext();

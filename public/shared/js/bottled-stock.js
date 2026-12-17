@@ -1,7 +1,7 @@
 import { isExternalReviewer, readExternalStock } from "./external-reviewer-stock-read.js";
 // js/bottled-stock.js
 import { supabase } from "./supabaseClient.js";
-import { Platform } from "./platform.js";
+import { installHomeNavigation } from "./sasv-home-nav.js";
 
 const homeBtn = document.getElementById("homeBtn");
 const filterCategory = document.getElementById("filterCategory");
@@ -363,7 +363,7 @@ async function exportPdf() {
 /** Initialize everything */
 document.addEventListener("DOMContentLoaded", async () => {
   if (await isExternalReviewer()) { downloadCsv.hidden=true; downloadPdf.hidden=true; downloadCsv.style.display="none"; downloadPdf.style.display="none"; }
-  if (homeBtn) homeBtn.onclick = () => Platform.goHome();
+  installHomeNavigation(); // canonical delegated HOME (also bound early by the page)
 
   const backBtn = document.getElementById("backBtn");
   if (backBtn) backBtn.style.display = "none";

@@ -14,7 +14,7 @@ import { swRegistrationClientApproved } from "./sw-registration-approved-delta.m
 import { fillPlannerClientApproved, FILL_PLANNER_CLIENT_BLOBS, FILL_PLANNER_CLIENT_BRANCH } from "./fill-planner-approved-delta.mjs";
 import { pmBomDeltaApproved, normaliseApprovedSwDelta, WP11_PM_BOM_PATH } from "./wp11-approved-delta.mjs";
 
-import { EI_R8_FINAL_CLIENT_BRANCH, EI_R8_FINAL_CLIENT_BLOBS } from "./ei-approved-delta.mjs";
+import { EI_R8_FINAL_CLIENT_BRANCH, EI_R8_FINAL_CLIENT_BLOBS, RUNTIME_RELIABILITY_BRANCH, RUNTIME_RELIABILITY_BLOBS } from "./ei-approved-delta.mjs";
 import { eiRetirementDeletionApproved, EI_FINAL_RETIREMENT_BRANCH, EI_FINAL_RETIREMENT_DELETIONS, EI_FINAL_RETIREMENT_BLOBS, EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS, EI_KYC_OVERVIEW_CLIENT_BRANCH, EI_KYC_OVERVIEW_CLIENT_BLOBS, eiKycOverviewPins, eiPeriodicPins, EI_PERIODIC_CLIENT_BRANCH, EI_PERIODIC_CLIENT_BLOBS, EI_KYC_WORKBENCH_BRANCH } from "./ei-approved-delta.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -69,7 +69,9 @@ test("S4 no new permission target, registry entry, launcher entry or route in th
   const pmBomDiff = git("diff", "-U0", "origin/main", "--", WP11_PM_BOM_PATH);
   assert.ok(pmBomDeltaApproved(pmBomDiff), `${WP11_PM_BOM_PATH} differs from main by more than the reviewed WP11 addition`);
   const misBranch = process.env.GITHUB_HEAD_REF || git("branch", "--show-current").trim();   // MIS G7 reporting-only reviewed delta: exact paths, this branch only
-  for (const f of [...changed, ...untracked]) assert.ok(allowed.has(f) || (changed.includes(f) && !untracked.includes(f) && (eiApproved(f) || retirementDeletionApproved(f))) || misG7ClientFileApproved(f, misBranch) || (changed.includes(f) && !untracked.includes(f) && swRegApproved(f)) || (changed.includes(f) && !untracked.includes(f) && fpApproved(f)) || (f === WP11_PM_BOM_PATH && changed.includes(f)), `unexpected changed client file: ${f}`);
+  // Cross-module runtime reliability (PR #635): exact paths AND exact committed blobs, that head branch only (no wildcard, no working-tree exemption).
+  const runtimeReliabilityApproved = (f) => misBranch === RUNTIME_RELIABILITY_BRANCH && Object.hasOwn(RUNTIME_RELIABILITY_BLOBS, f) && changed.includes(f) && !untracked.includes(f) && git("rev-parse", "HEAD:" + f).trim() === RUNTIME_RELIABILITY_BLOBS[f];
+  for (const f of [...changed, ...untracked]) assert.ok(allowed.has(f) || runtimeReliabilityApproved(f) || (changed.includes(f) && !untracked.includes(f) && (eiApproved(f) || retirementDeletionApproved(f))) || misG7ClientFileApproved(f, misBranch) || (changed.includes(f) && !untracked.includes(f) && swRegApproved(f)) || (changed.includes(f) && !untracked.includes(f) && fpApproved(f)) || (f === WP11_PM_BOM_PATH && changed.includes(f)), `unexpected changed client file: ${f}`);
 });
 
 test("S5 existing protected files remain byte-identical; SW differs only by approved classification network-first rule", () => {

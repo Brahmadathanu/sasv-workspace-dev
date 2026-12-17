@@ -1,6 +1,6 @@
 /* production-execution-queue.js */
 import { supabase } from "./supabaseClient.js";
-import { Platform } from "./platform.js";
+import { installHomeNavigation } from "./sasv-home-nav.js";
 
 const MODULE_ID = "production-execution-queue";
 let PERM_CAN_VIEW = false;
@@ -2628,7 +2628,7 @@ async function loadQueue() {
     renderLensPills();
     // Home button
     const _homeBtn = document.getElementById("homeBtn");
-    _homeBtn && _homeBtn.addEventListener("click", () => Platform.goHome());
+    installHomeNavigation(); // canonical delegated HOME (also bound early by the page)
     // Small-screen lens select: keep behavior consistent with pills
     if (lensSelect) {
       // sync initial value
