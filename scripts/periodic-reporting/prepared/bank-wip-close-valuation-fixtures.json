@@ -1,0 +1,1548 @@
+{
+  "description": "Synthetic only; no operational rows or actual Finance approvals. The evaluator must not be exposed to caller-supplied evidence.",
+  "base": {
+    "period_end": "2026-11-30",
+    "cutoff": "2026-12-01T00:00:00+05:30",
+    "source_revision": "synthetic-fixture",
+    "finance_approval": "synthetic-finance-ref",
+    "rate_run_id": 42,
+    "rate_run_approved": true,
+    "shared_reconciled": true,
+    "approved_stages": [
+      "WIP",
+      "FG_BULK",
+      "BOTTLED"
+    ],
+    "stage_manifest": [
+      {
+        "stage": "WIP",
+        "expected_rows": 2,
+        "coverage_reconciled": true
+      },
+      {
+        "stage": "FG_BULK",
+        "expected_rows": 1,
+        "coverage_reconciled": true
+      },
+      {
+        "stage": "BOTTLED",
+        "expected_rows": 1,
+        "coverage_reconciled": true
+      }
+    ],
+    "components": [
+      {
+        "rate_run_id": 42,
+        "quantity_verified": true,
+        "rate_verified": true,
+        "transfer_excluded": true,
+        "component_key": "w1",
+        "stage": "WIP",
+        "substage": "RM_COMPLETE",
+        "product_id": 1,
+        "bmr_id": 1,
+        "batch_number": "A",
+        "quantity": 10,
+        "uom": "Kg",
+        "rate": "10.011",
+        "rate_uom": "Kg",
+        "rate_basis": "APPROVED_STANDARD_RM",
+        "pending_rm_value": 0,
+        "material_evidence_verified": true
+      },
+      {
+        "rate_run_id": 42,
+        "quantity_verified": true,
+        "rate_verified": true,
+        "transfer_excluded": true,
+        "component_key": "w2",
+        "stage": "WIP",
+        "substage": "RM_PENDING",
+        "product_id": 2,
+        "bmr_id": 2,
+        "batch_number": "B",
+        "quantity": 5,
+        "uom": "L",
+        "rate": 10,
+        "rate_uom": "L",
+        "rate_basis": "APPROVED_STANDARD_RM",
+        "pending_rm_value": "12.345",
+        "material_evidence_verified": true
+      },
+      {
+        "rate_run_id": 42,
+        "quantity_verified": true,
+        "rate_verified": true,
+        "transfer_excluded": true,
+        "component_key": "b1",
+        "stage": "FG_BULK",
+        "substage": "BULK",
+        "product_id": 3,
+        "bmr_id": 3,
+        "batch_number": "C",
+        "quantity": 10,
+        "uom": "L",
+        "rate": "30.033",
+        "rate_uom": "L",
+        "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+      },
+      {
+        "rate_run_id": 42,
+        "quantity_verified": true,
+        "rate_verified": true,
+        "transfer_excluded": true,
+        "component_key": "p1",
+        "stage": "BOTTLED",
+        "substage": "PACKED",
+        "product_id": 3,
+        "bmr_id": 3,
+        "batch_number": "C",
+        "sku_id": 10,
+        "quantity": 4,
+        "uom": "PACK",
+        "rate": "10.11",
+        "rate_uom": "PACK",
+        "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "all",
+      "expected_total": "478.535",
+      "expected_valid": true,
+      "changes": {}
+    },
+    {
+      "id": "wip",
+      "selection": [
+        "WIP"
+      ],
+      "expected_total": "137.765",
+      "expected_valid": true,
+      "changes": {}
+    },
+    {
+      "id": "bulk",
+      "selection": [
+        "FG_BULK"
+      ],
+      "expected_total": "300.33",
+      "expected_valid": true,
+      "changes": {}
+    },
+    {
+      "id": "bottled",
+      "selection": [
+        "BOTTLED"
+      ],
+      "expected_total": "40.44",
+      "expected_valid": true,
+      "changes": {}
+    },
+    {
+      "id": "wip_bulk",
+      "selection": [
+        "FG_BULK",
+        "WIP"
+      ],
+      "expected_total": "438.095",
+      "expected_valid": true,
+      "changes": {}
+    },
+    {
+      "id": "wip_bottled",
+      "selection": [
+        "BOTTLED",
+        "WIP"
+      ],
+      "expected_total": "178.205",
+      "expected_valid": true,
+      "changes": {}
+    },
+    {
+      "id": "bulk_bottled",
+      "selection": [
+        "BOTTLED",
+        "FG_BULK"
+      ],
+      "expected_total": "340.77",
+      "expected_valid": true,
+      "changes": {}
+    },
+    {
+      "id": "duplicates",
+      "selection": [
+        "WIP",
+        "WIP"
+      ],
+      "expected_total": "137.765",
+      "expected_valid": true,
+      "changes": {}
+    },
+    {
+      "id": "empty",
+      "selection": [],
+      "expected_total": null,
+      "expected_valid": false,
+      "changes": {}
+    },
+    {
+      "id": "unknown",
+      "selection": [
+        "WIP",
+        "MIXED"
+      ],
+      "expected_total": null,
+      "expected_valid": false,
+      "changes": {}
+    },
+    {
+      "id": "json_null",
+      "selection": null,
+      "expected_total": null,
+      "expected_valid": false,
+      "changes": {}
+    },
+    {
+      "id": "null_member",
+      "selection": [
+        "WIP",
+        null
+      ],
+      "expected_total": null,
+      "expected_valid": false,
+      "changes": {}
+    },
+    {
+      "id": "object",
+      "selection": {
+        "WIP": true
+      },
+      "expected_total": null,
+      "expected_valid": false,
+      "changes": {}
+    },
+    {
+      "id": "draft_run",
+      "selection": [
+        "FG_BULK"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "rate_run_approved": false
+      }
+    },
+    {
+      "id": "no_finance",
+      "selection": [
+        "WIP"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "finance_approval": ""
+      }
+    },
+    {
+      "id": "shared_gate",
+      "selection": [
+        "BOTTLED"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "shared_reconciled": false
+      }
+    },
+    {
+      "id": "scope_unapproved",
+      "selection": [
+        "WIP"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "approved_stages": [
+          "FG_BULK"
+        ]
+      }
+    },
+    {
+      "id": "scope_approved",
+      "selection": [
+        "FG_BULK"
+      ],
+      "expected_total": "300.33",
+      "expected_valid": true,
+      "changes": {
+        "approved_stages": [
+          "FG_BULK"
+        ],
+        "stage_manifest": [
+          {
+            "stage": "WIP",
+            "expected_rows": 2,
+            "coverage_reconciled": false
+          },
+          {
+            "stage": "FG_BULK",
+            "expected_rows": 1,
+            "coverage_reconciled": true
+          },
+          {
+            "stage": "BOTTLED",
+            "expected_rows": 1,
+            "coverage_reconciled": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "wrong_cutoff",
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "cutoff": "2026-12-01T00:00:00Z"
+      }
+    },
+    {
+      "id": "not_month_end",
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "period_end": "2026-11-29",
+        "cutoff": "2026-11-30T00:00:00+05:30"
+      }
+    },
+    {
+      "id": "missing_rate",
+      "selection": [
+        "WIP"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w1",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": null,
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": "12.345",
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": "30.033",
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "p1",
+            "stage": "BOTTLED",
+            "substage": "PACKED",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "sku_id": 10,
+            "quantity": 4,
+            "uom": "PACK",
+            "rate": "10.11",
+            "rate_uom": "PACK",
+            "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+          }
+        ]
+      }
+    },
+    {
+      "id": "negative_pending",
+      "selection": [
+        "WIP"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w1",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": -3,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": "30.033",
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "p1",
+            "stage": "BOTTLED",
+            "substage": "PACKED",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "sku_id": 10,
+            "quantity": 4,
+            "uom": "PACK",
+            "rate": "10.11",
+            "rate_uom": "PACK",
+            "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+          }
+        ]
+      }
+    },
+    {
+      "id": "excess_pending",
+      "selection": [
+        "WIP"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w1",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 51,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": "30.033",
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "p1",
+            "stage": "BOTTLED",
+            "substage": "PACKED",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "sku_id": 10,
+            "quantity": 4,
+            "uom": "PACK",
+            "rate": "10.11",
+            "rate_uom": "PACK",
+            "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wrong_uom",
+      "selection": [
+        "FG_BULK"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w1",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": "12.345",
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": "30.033",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "p1",
+            "stage": "BOTTLED",
+            "substage": "PACKED",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "sku_id": 10,
+            "quantity": 4,
+            "uom": "PACK",
+            "rate": "10.11",
+            "rate_uom": "PACK",
+            "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wrong_rate_run",
+      "selection": [
+        "FG_BULK"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w1",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": "12.345",
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 43,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": "30.033",
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "p1",
+            "stage": "BOTTLED",
+            "substage": "PACKED",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "sku_id": 10,
+            "quantity": 4,
+            "uom": "PACK",
+            "rate": "10.11",
+            "rate_uom": "PACK",
+            "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+          }
+        ]
+      }
+    },
+    {
+      "id": "unreconciled_transfer",
+      "selection": [
+        "BOTTLED"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w1",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": "12.345",
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": "30.033",
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": false,
+            "component_key": "p1",
+            "stage": "BOTTLED",
+            "substage": "PACKED",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "sku_id": 10,
+            "quantity": 4,
+            "uom": "PACK",
+            "rate": "10.11",
+            "rate_uom": "PACK",
+            "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+          }
+        ]
+      }
+    },
+    {
+      "id": "duplicate_component",
+      "selection": [
+        "FG_BULK"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": "12.345",
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": "30.033",
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "p1",
+            "stage": "BOTTLED",
+            "substage": "PACKED",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "sku_id": 10,
+            "quantity": 4,
+            "uom": "PACK",
+            "rate": "10.11",
+            "rate_uom": "PACK",
+            "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+          }
+        ]
+      }
+    },
+    {
+      "id": "same_stage_duplicate",
+      "selection": [
+        "WIP"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "stage_manifest": [
+          {
+            "stage": "WIP",
+            "expected_rows": 3,
+            "coverage_reconciled": true
+          },
+          {
+            "stage": "FG_BULK",
+            "expected_rows": 1,
+            "coverage_reconciled": true
+          },
+          {
+            "stage": "BOTTLED",
+            "expected_rows": 1,
+            "coverage_reconciled": true
+          }
+        ],
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w1",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": "12.345",
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": "30.033",
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "p1",
+            "stage": "BOTTLED",
+            "substage": "PACKED",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "sku_id": 10,
+            "quantity": 4,
+            "uom": "PACK",
+            "rate": "10.11",
+            "rate_uom": "PACK",
+            "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w3",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "missing_manifest",
+      "selection": [
+        "WIP"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "stage_manifest": [
+          {
+            "stage": "FG_BULK",
+            "expected_rows": 1,
+            "coverage_reconciled": true
+          },
+          {
+            "stage": "BOTTLED",
+            "expected_rows": 1,
+            "coverage_reconciled": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "missing_row",
+      "selection": [
+        "WIP"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": "12.345",
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": "30.033",
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "p1",
+            "stage": "BOTTLED",
+            "substage": "PACKED",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "sku_id": 10,
+            "quantity": 4,
+            "uom": "PACK",
+            "rate": "10.11",
+            "rate_uom": "PACK",
+            "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+          }
+        ]
+      }
+    },
+    {
+      "id": "qualified_zero",
+      "selection": [
+        "BOTTLED"
+      ],
+      "expected_total": "0",
+      "expected_valid": true,
+      "changes": {
+        "stage_manifest": [
+          {
+            "stage": "WIP",
+            "expected_rows": 2,
+            "coverage_reconciled": true
+          },
+          {
+            "stage": "FG_BULK",
+            "expected_rows": 1,
+            "coverage_reconciled": true
+          },
+          {
+            "stage": "BOTTLED",
+            "expected_rows": 0,
+            "coverage_reconciled": true
+          }
+        ],
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w1",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": "12.345",
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": "30.033",
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          }
+        ]
+      }
+    },
+    {
+      "id": "unproven_zero",
+      "selection": [
+        "BOTTLED"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "stage_manifest": [
+          {
+            "stage": "WIP",
+            "expected_rows": 2,
+            "coverage_reconciled": true
+          },
+          {
+            "stage": "FG_BULK",
+            "expected_rows": 1,
+            "coverage_reconciled": true
+          },
+          {
+            "stage": "BOTTLED",
+            "expected_rows": 0,
+            "coverage_reconciled": false
+          }
+        ],
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w1",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": "12.345",
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": "30.033",
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          }
+        ]
+      }
+    },
+    {
+      "id": "unknown_stage_row",
+      "selection": [
+        "FG_BULK"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w1",
+            "stage": "MIXED",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": "12.345",
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": "30.033",
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "p1",
+            "stage": "BOTTLED",
+            "substage": "PACKED",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "sku_id": 10,
+            "quantity": 4,
+            "uom": "PACK",
+            "rate": "10.11",
+            "rate_uom": "PACK",
+            "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+          }
+        ]
+      }
+    },
+    {
+      "id": "zero_rate_not_approved",
+      "selection": [
+        "FG_BULK"
+      ],
+      "expected_total": null,
+      "expected_valid": true,
+      "changes": {
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w1",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": "12.345",
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": 0,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST"
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "p1",
+            "stage": "BOTTLED",
+            "substage": "PACKED",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "sku_id": 10,
+            "quantity": 4,
+            "uom": "PACK",
+            "rate": "10.11",
+            "rate_uom": "PACK",
+            "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+          }
+        ]
+      }
+    },
+    {
+      "id": "zero_rate_approved",
+      "selection": [
+        "FG_BULK"
+      ],
+      "expected_total": "0",
+      "expected_valid": true,
+      "changes": {
+        "components": [
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w1",
+            "stage": "WIP",
+            "substage": "RM_COMPLETE",
+            "product_id": 1,
+            "bmr_id": 1,
+            "batch_number": "A",
+            "quantity": 10,
+            "uom": "Kg",
+            "rate": "10.011",
+            "rate_uom": "Kg",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": 0,
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "w2",
+            "stage": "WIP",
+            "substage": "RM_PENDING",
+            "product_id": 2,
+            "bmr_id": 2,
+            "batch_number": "B",
+            "quantity": 5,
+            "uom": "L",
+            "rate": 10,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_STANDARD_RM",
+            "pending_rm_value": "12.345",
+            "material_evidence_verified": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "b1",
+            "stage": "FG_BULK",
+            "substage": "BULK",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "quantity": 10,
+            "uom": "L",
+            "rate": 0,
+            "rate_uom": "L",
+            "rate_basis": "APPROVED_BULK_MANUFACTURING_COST",
+            "zero_rate_authorized": true
+          },
+          {
+            "rate_run_id": 42,
+            "quantity_verified": true,
+            "rate_verified": true,
+            "transfer_excluded": true,
+            "component_key": "p1",
+            "stage": "BOTTLED",
+            "substage": "PACKED",
+            "product_id": 3,
+            "bmr_id": 3,
+            "batch_number": "C",
+            "sku_id": 10,
+            "quantity": 4,
+            "uom": "PACK",
+            "rate": "10.11",
+            "rate_uom": "PACK",
+            "rate_basis": "APPROVED_SKU_MANUFACTURING_COP"
+          }
+        ]
+      }
+    }
+  ]
+}
