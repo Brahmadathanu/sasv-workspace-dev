@@ -2,7 +2,7 @@ import { isExternalReviewer, readExternalStock } from "./external-reviewer-stock
 /* global TomSelect */
 // js/bmr-card-not-initiated.js
 import { supabase } from "./supabaseClient.js";
-import { Platform } from "./platform.js";
+import { installHomeNavigation } from "./sasv-home-nav.js";
 import { retainActiveBmrCandidates } from "./bmr-lifecycle.js";
 
 const homeBtn = document.getElementById("homeBtn");
@@ -484,7 +484,7 @@ async function exportPdf() {
 // ─── Home, clear & export hooks ────────────────────────────────
 document.addEventListener("DOMContentLoaded", async () => {
   if (await isExternalReviewer()) { downloadCsv.hidden=true; downloadPdf.hidden=true; downloadCsv.style.display="none"; downloadPdf.style.display="none"; }
-  if (homeBtn) homeBtn.onclick = () => Platform.goHome();
+  installHomeNavigation(); // canonical delegated HOME (also bound early by the page)
   clearBtn.onclick = () => {
     clearFilters();
     // also collapse advanced on clear

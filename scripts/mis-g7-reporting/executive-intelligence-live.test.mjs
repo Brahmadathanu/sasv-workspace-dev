@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { reportingScopePaths } from "./inventory-release-scope.mjs";
 import { fillPlannerScopePaths } from "./fill-planner-release-scope.mjs";
 import { execFileSync } from "node:child_process";
-import { EI_KYC_WORKBENCH_CLIENT_BLOBS, eiKycOverviewPins, eiPeriodicPins } from "../wp10-g2-safeguards/ei-approved-delta.mjs";
+import { EI_KYC_WORKBENCH_CLIENT_BLOBS, eiKycOverviewPins, eiPeriodicPins, runtimeReliabilityPins } from "../wp10-g2-safeguards/ei-approved-delta.mjs";
 import {
   HIERARCHY_LEVELS, emptyHierarchy, hierarchyOptions, reconcileHierarchy, hierarchyArgs, hierarchyActive, hierarchyLabels, exportScopeLine,
   refreshJobModel, refreshFreshnessModel, facilityModel, HISTORY_GROUPS,
@@ -178,6 +178,8 @@ test("protected files: PEC, PWL, Costing, e-Aushadhi, migrations, workflows and 
     // Periodic Reporting client (PR #622): exact reviewed blobs, active on that head branch only; empty on every other branch.
     ...eiPeriodicPins(process.env.GITHUB_HEAD_REF || execFileSync("git", ["branch", "--show-current"], { cwd: new URL(".", root).pathname, encoding: "utf8" }).trim()),
     ["js/production-planning-workbench.js", "349dac7e8746c352f5dcc46d39d6ece3279c5148"],
+    // Cross-module runtime reliability (PR #635): exact blobs, that head branch only. Placed after the fixed entries so it supersedes a same-path pin there.
+    ...runtimeReliabilityPins(process.env.GITHUB_HEAD_REF || execFileSync("git", ["branch", "--show-current"], { cwd: new URL(".", root).pathname, encoding: "utf8" }).trim()),
     ["public/shared/js/forecast-console.js", "4b00e15294e4ae54e9c5c82d35a3deac9ea1ebeb"],
     ["public/shared/js/module-registry.js", "9ae5177f0b91ee25081fa53f98dedd022e2111fe"],
     ["public/shared/js/launcher-presentation-contract.js", "60131a74ce1479ac34617c0fb805bf78cf5bcefd"],

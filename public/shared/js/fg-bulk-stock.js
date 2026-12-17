@@ -1,6 +1,6 @@
 import { isExternalReviewer, readExternalStock } from "./external-reviewer-stock-read.js";
 import { supabase } from "./supabaseClient.js";
-import { Platform } from "./platform.js";
+import { installHomeNavigation } from "./sasv-home-nav.js";
 
 /* ─── DOM ------------------------------------------------------- */
 const homeBtn = document.getElementById("homeBtn");
@@ -396,7 +396,7 @@ function exportPdf() {
 /* ─── INIT ------------------------------------------------------ */
 document.addEventListener("DOMContentLoaded", async () => {
   if (await isExternalReviewer()) { downloadCsv.hidden=true; downloadPdf.hidden=true; downloadCsv.style.display="none"; downloadPdf.style.display="none"; }
-  if (homeBtn) homeBtn.onclick = () => Platform.goHome();
+  installHomeNavigation(); // canonical delegated HOME (also bound early by the page)
 
   toggleAdv.onclick = () => {
     const open = advFilters.style.display === "flex";

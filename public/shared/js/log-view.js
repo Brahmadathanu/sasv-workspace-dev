@@ -1,7 +1,7 @@
 /* global flatpickr, confirmDatePlugin, TomSelect */
 
 import { supabase } from "./supabaseClient.js";
-import { Platform } from "./platform.js";
+import { installHomeNavigation } from "./sasv-home-nav.js";
 import { bootstrapApp } from "./appBootstrap.js";
 import { requireAuthAndPermission } from "./appAuth.js";
 
@@ -39,7 +39,6 @@ const attachMask = (el) =>
 const $ = (s) => document.querySelector(s);
 
 /* ── Element refs ----------------------------------------------------------- */
-const homeBtn = $("#homeBtn");
 const fDate = $("#filterDate");
 const fSection = $("#filterSection");
 const fSub = $("#filterSubsection");
@@ -285,9 +284,13 @@ let perPage = 25;
 let totalRows = null; // null = unknown
 
 /* ── Initial bootstrap ------------------------------------------------------ */
-document.addEventListener("DOMContentLoaded", async () => {
-  const boot = await bootstrapApp({ loginPage: "login.html" });
-  if (!boot.ok) return;
+let bootStarted = false;
+async function boot() {
+  if (bootStarted) return; // idempotent: DOMContentLoaded and the dynamic-import path may both reach here
+  bootStarted = true;
+  installHomeNavigation(); // HOME is live before bootstrap/auth/data
+  const result = await bootstrapApp({ loginPage: "login.html" });
+  if (!result.ok) return;
 
   const gate = await requireAuthAndPermission("module:view-logs", "view");
   if (!gate.ok) return;
@@ -296,11 +299,17 @@ document.addEventListener("DOMContentLoaded", async () => {
   console.log("[view-logs] auth gate passed");
 
   await init();
-});
+}
+// The reviewer entry imports this module dynamically after async access checks, i.e. usually AFTER DOMContentLoaded.
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", boot, { once: true });
+} else {
+  boot();
+}
 
 async function init() {
   // HOME → Hub home if in Hub, otherwise Workspace home
-  if (homeBtn) homeBtn.onclick = () => Platform.goHome();
+  installHomeNavigation(); // idempotent: canonical delegated HOME (also bound early by the page)
 
   /* Date picker + mask */
   attachMask(fDate);

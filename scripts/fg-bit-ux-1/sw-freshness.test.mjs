@@ -12,7 +12,7 @@ const current = fs.readFileSync(path.join(root, "public/sw.js"), "utf8").replace
 const ORIGIN = "https://hub.test";
 const JS = "/shared/js/fg-bulk-internal-transfer.js";
 const CSS = "/shared/css/sasv-fg-bulk-internal-transfer.css";
-const UNRELATED = ["/shared/js/sasv-module-chrome.js", "/shared/js/ui-icons.js", "/shared/css/sasv-stock-checker.css", "/shared/css/style.css", "/shared/js/fg-bulk-stock.js"];
+const UNRELATED = ["/shared/js/sasv-module-chrome.js", "/shared/js/ui-icons.js", "/shared/css/sasv-stock-checker.css", "/shared/css/style.css", "/shared/js/toast.js"];
 
 function load(src) {
   const listeners = {}; const store = new Map(); const net = { online: true, files: {}, calls: [] };
