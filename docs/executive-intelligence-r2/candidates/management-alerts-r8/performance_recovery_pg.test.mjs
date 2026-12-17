@@ -290,7 +290,7 @@ test('installed Management Alerts publication and retrieval', async (context) =>
     assert.equal(sql("SELECT count(*) FROM app_private.ei_alerts_status WHERE actor='00000000-0000-0000-0000-000000000102';"),'0');
     assert.equal(runDispatch().attempts.length,0);
     assert.notEqual(pg.psql(db,role(owner,['alerts','finance'])+' SELECT app_private.ei_alerts_dispatch(6);').status,0);
-    await context.test('evidence and metadata closure on installed recovery and dispatcher', async () => {
+    await context.test('evidence and metadata closure on installed recovery and dispatcher', async (closureContext) => {
       const signedBefore = sql(object);
       const computeBefore = sql("SELECT md5(pg_get_functiondef('app_private.ei_alerts_compute(text)'::regprocedure));");
       const candidate = read('20261211122646_ei_r8_management_alerts_evidence_metadata.sql');
@@ -442,6 +442,51 @@ test('installed Management Alerts publication and retrieval', async (context) =>
       assert.equal(call(owner,['alerts','finance']).rows.length,4);
       assert.ok(JSON.parse(sql(role(owner,capabilities)+" SET test.external='yes';"+body)).rows
         .every((row)=>row.affected_entities===undefined && row.deep_link===undefined));
+      await closureContext.test('bounded FG priority entity evidence follows canonical assessments and publication', async () => {
+        const originalCompute = sql("SELECT pg_get_functiondef('app_private.ei_alerts_compute(text)'::regprocedure);");
+        const acl = sql("SELECT proacl::text||':'||prosecdef::text||':'||provolatile::text FROM pg_proc WHERE oid='app_private.ei_alerts_compute(text)'::regprocedure;");
+        const priorityCandidate = read('fg_priority_evidence_candidate.sql');
+        const computeFg = (lenses=capabilities) => JSON.parse(sql(role(owner,lenses)+
+          " SELECT app_private.ei_alerts_compute('FINISHED_GOODS')->'rows';"));
+        const beforeFg = computeFg();
+        sql('BEGIN;\n'+priorityCandidate+'\nCOMMIT;');
+        try {
+          assert.equal(sql("SELECT proacl::text||':'||prosecdef::text||':'||provolatile::text FROM pg_proc WHERE oid='app_private.ei_alerts_compute(text)'::regprocedure;"),acl);
+          assert.notEqual(pg.psql(db,'BEGIN;\n'+priorityCandidate+'\nCOMMIT;').status,0);
+          const afterFg = computeFg();
+          assert.deepEqual(afterFg.map(({affected_entities,...r})=>r),beforeFg);
+          const low = item(afterFg,'fg.low_demand_cover');
+          assert.equal(low.affected_entities.length,1);
+          assert.equal(low.affected_entities[0].rank,null);
+          assert.equal(low.affected_entities[0].observed_rank,1);
+          assert.ok(low.affected_entities[0].stock_packs>0);
+          assert.ok(low.affected_entities[0].months_of_cover<1);
+          assert.ok(low.affected_entities[0].sku_name && low.affected_entities[0].godown && low.affected_entities[0].evidence_date);
+          assert.deepEqual(item(afterFg,'fg.zero_demand_stock').affected_entities,[]);
+          assert.deepEqual(computeFg(['alerts','finance']),[]);
+          assert.notEqual(pg.psql(db,role(owner,['finished-goods'])+" SELECT app_private.ei_alerts_compute('FINISHED_GOODS');").status,0);
+          sql("INSERT INTO public.v_sku_stock_current VALUES (9001,1,current_date,0),(9004,1,current_date,1);");
+          try {
+            const complete = computeFg();
+            const zero = item(complete,'fg.zero_demand_stock');
+            assert.equal(zero.affected_entities[0].sku_id,9001);
+            assert.equal(zero.affected_entities[0].rank,1);
+            assert.equal(zero.affected_entities[0].stock_packs,0);
+            const ranked = item(complete,'fg.low_demand_cover').affected_entities;
+            assert.equal(ranked[0].sku_id,9004);
+            assert.deepEqual(ranked.map(e=>e.rank),ranked.map((_,i)=>i+1));
+            assert.ok(ranked.length<=5);
+            assert.equal(refresh('FINISHED_GOODS'),'SUCCEEDED');
+            assert.deepEqual(item(call().rows,'fg.low_demand_cover').affected_entities,ranked);
+            assert.ok(call(owner,['alerts','finance']).rows.every(r=>!r.key.startsWith('fg.')));
+          } finally {
+            sql("DELETE FROM public.v_sku_stock_current WHERE (sku_id=9001 AND godown_id=1) OR (sku_id=9004 AND godown_id=1);");
+          }
+        } finally {
+          sql(originalCompute+';');
+          assert.equal(refresh('FINISHED_GOODS'),'SUCCEEDED');
+        }
+      });
       const closureTiming = sample();
       context.diagnostic(`closure cached full ${JSON.stringify(closureTiming)}`);
       assert.ok(closureTiming.every(({ms,bytes})=>ms<500 && bytes<65536));
