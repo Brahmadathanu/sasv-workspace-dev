@@ -131,3 +131,9 @@ Bounded refinement after owner review of the live Daily brief and PDF; architect
 **Not done.** No Electron release was initiated; the PR is not merged.
 
 **Merge note.** Main advanced during this package (#635 added the HOME-navigation block to `public/sw.js`). On merging it, the WP10 safeguard normaliser stripped that block from the Service Worker even when the base already contained it, so the byte-identity check failed regardless of this PR. `wp11-approved-delta.mjs` now normalises only when the base lacks the block; `public/sw.js` itself is untouched by this PR.
+
+## Owner acceptance and merge closure — 17 December 2026
+
+The owner confirmed live PWA acceptance of the three management reports and the Finance ageing correction, followed by explicit acceptance of the final infographic modal dismissal fix. The accepted head `776564a0e48a51f8678c7ca3e05f341262700b7d` passed all four GitHub Actions workflows and the Netlify deploy-preview status. PR #632 was squash-merged into main as `26abfe1915655a9d109d9196993745acbed89f1c` on 17 December 2026; GitHub confirmed it merged and closed. This supersedes earlier pending acceptance and unmerged statements in this receipt. No new server change, scheduling, automated external distribution, or Electron release was authorised or initiated by this closure. Production deployment status is to be verified separately from preview acceptance.
+
+Daily Management Brief, Weekly Management Review and Monthly Executive Performance Report are accepted at the PWA preview gate. The next distinct work item is Monthly Consolidated WIP Statement, subject to its independent Finance valuation and cutoff approval; the consolidated Electron release remains deferred until the relevant acceptance gates are completed.
