@@ -463,11 +463,16 @@ const REVIEWED_EI_KYC_OVERVIEW = Object.freeze({
   "supabase/tests/mis_g7/debtor_kyc/overview_acceptance.sql": Object.freeze({ sha256: "840a5bb438ab1f42c9ba4132542193bf642f5e16ff0bc02393b5303da0ded312", heads: Object.freeze(["feat/debtor-kyc-overview-server"]) }),
 });
 
+// Owner-approved FG priority evidence: exact deployed migration and branch only.
+const REVIEWED_EI_FG_PRIORITY = Object.freeze({
+  "supabase/migrations/20261217041404_ei_r8_fg_priority_evidence.sql": Object.freeze({ sha256: "ff96fa1445746dfef7a59aa4edc06b7ab515ce6f1e07e4cd05add5c6a1cc857e", heads: Object.freeze(["codex/ei-r8-fg-priority-evidence"]) }),
+});
+
 const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_FILL_PLANNER_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path], REVIEWED_EI_DEBTOR_KYC_FINAL[path], REVIEWED_EI_KYC_OVERVIEW[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_FILL_PLANNER_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path], REVIEWED_EI_DEBTOR_KYC_FINAL[path], REVIEWED_EI_KYC_OVERVIEW[path], REVIEWED_EI_FG_PRIORITY[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });
