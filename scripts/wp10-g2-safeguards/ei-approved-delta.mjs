@@ -410,7 +410,7 @@ export const RUNTIME_RELIABILITY_BLOBS = Object.freeze({
   "scripts/mis-g7-reporting/static.test.mjs": "9a3a5e9c85af8add30da7c18d7d6d81ad4e525c6",
   "scripts/pec-pwa-cache-freshness.test.mjs": "ada4b0cdabe8a7521371a589b830b1994feed218",
   "scripts/wp10-g2-safeguards/source.test.mjs": "905523b17e9bde45e514fa8ad515b7cc81a2b95d",
-  "scripts/wp10-g2-safeguards/wp11-approved-delta.mjs": "a0f102778452087d6c61bdc66830b0de5e81b95f",
+  "scripts/wp10-g2-safeguards/wp11-approved-delta.mjs": "7edfe08d9eea7ddc19ddb6b99bd676c6c98fcee6",
   "update-log-status.html": "00e11cf50d70d7facee9715d2bb44de41f93a846"
 });
 export const runtimeReliabilityPins = (branch) => (branch === RUNTIME_RELIABILITY_BRANCH ? Object.entries(RUNTIME_RELIABILITY_BLOBS) : []);
