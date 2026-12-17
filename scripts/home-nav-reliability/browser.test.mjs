@@ -214,8 +214,7 @@ test("Stock Checker: HOME works immediately and with failed PDF dependency; PDF 
   const first = attempts.length;
   assert.ok(first > 0, "export click attempted to load the PDF engine");
   await page.evaluate(() => document.getElementById("sc-export-godowns").click());
-  await page.waitForFunction((n) => true, first);
-  await page.waitForTimeout(1500);
+  for (let i = 0; i < 100 && attempts.length <= first; i++) await page.waitForTimeout(100);
   assert.ok(attempts.length > first, "second export click retries the PDF load (failed promise is not cached)");
   await page.click("#homeBtn");
   await page.waitForURL("**/utilities-hub/index.html");
