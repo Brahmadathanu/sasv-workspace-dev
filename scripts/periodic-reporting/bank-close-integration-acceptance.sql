@@ -11,7 +11,7 @@ CREATE TABLE costing.sku_internal_loaded_cost_snapshot(product_id bigint,sku_id 
  manufacturing_cop_status text,refresh_run_id bigint);
 CREATE FUNCTION app_private.ei_production_bulk_rate(v_run bigint)
  RETURNS TABLE(product_id bigint,base_uom text,per_base numeric) LANGUAGE sql STABLE AS $$
- SELECT 23::bigint,'Kg'::text,5::numeric WHERE v_run IN (160,161) $;
+ SELECT 23::bigint,'Kg'::text,5::numeric WHERE v_run IN (160,161) $$;
 INSERT INTO costing.v_costing_period_run_status VALUES ('2026-11-01',NULL,NULL,NULL,NULL);
 INSERT INTO costing.costing_refresh_run VALUES (160,'2026-11-01','2026-11-30','SUCCESS','SUCCESS');
 INSERT INTO costing.sku_material_cost_snapshot VALUES (22,'Kg',2,'READY',0,0,160),(23,'Kg',2,'READY',0,0,160);
