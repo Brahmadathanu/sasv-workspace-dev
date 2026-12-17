@@ -1,8 +1,8 @@
 // Periodic Management Reporting — annexures: the complete detail behind the executive pages.
 // Each annexure is { id, title, note, cols:[{h, n?}], rows:[[text...]], count }. Rendering is chunked on screen and complete in print/PDF.
-import { fmtInt, fmtQty, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261217-pr4";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr4";
-import { esc } from "./periodic-reporting-charts.js?v=20261217-pr4";
+import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261217-pr7";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr7";
+import { esc } from "./periodic-reporting-charts.js?v=20261217-pr7";
 import { yieldText, exceptionReason, evidenceLabel, measureLabel, pipelineStateLabel } from "./ei-production-model.js?ei-r8=24";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
@@ -13,12 +13,25 @@ const A = (id, title, note, cols, rows) => ({ id, title, note, cols, rows, count
 // Rupee amounts to the paisa, signed: a negative change keeps its minus sign (the table header carries the unit).
 const amt = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "—" : `${Number(v) < 0 ? "−" : ""}${Math.abs(Number(v)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const SINGULAR = { territories: "Territory", products: "Product", skus: "SKU" };
+// Quantities are package COUNTS (packs), signed as the server returns them; null is "no observation" and is never shown as zero.
+const pq = (v) => (v === null || v === undefined ? "—" : fmtPkg(v));
+const asp = (v) => (v === null || v === undefined ? "—" : amt(v));
+const RANK_COLS = [
+  { h: "" }, { h: "Current (₹)", n: 1 }, { h: "Preceding (₹)", n: 1 }, { h: "Year ago (₹)", n: 1 }, { h: "Share", n: 1 }, { h: "Change vs preceding (₹)", n: 1 }, { h: "Growth vs preceding", n: 1 }, { h: "Change vs year ago (₹)", n: 1 }, { h: "Growth vs year ago", n: 1 },
+  { h: "Billed packages, current", n: 1 }, { h: "Billed packages, preceding", n: 1 }, { h: "Billed packages, year ago", n: 1 }, { h: "Actual packages, current", n: 1 }, { h: "Actual packages, preceding", n: 1 }, { h: "Actual packages, year ago", n: 1 },
+  { h: "Per billed package, current (₹)", n: 1 }, { h: "Per actual package, current (₹)", n: 1 }, { h: "Purchasing customers, current", n: 1 },
+];
+// The PDF prints a wide annexure as two coordinated tables that repeat the identifier column, never at a smaller font.
+const RANK_SPLIT = [{ title: "Sales value, comparison and growth", cols: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, { title: "Package counts, price per package and purchasing customers", cols: [0, 9, 10, 11, 12, 13, 14, 15, 16, 17] }];
 function rankAnnex(doc, key, id, title, noun) {
   const r = M.rankRows(doc, key);
   if (!r.rows.length) return null;
-  return A(id, title, `${fmtInt(r.total ?? r.rows.length)} ${noun}. Amounts are observed mapped billed amounts in INR; contribution and growth are the server's figures. “—” means no observation, never zero.`,
-    [{ h: SINGULAR[noun.toLowerCase()] || noun.replace(/s$/, "").replace(/^./, (c) => c.toUpperCase()) }, { h: "Current (₹)", n: 1 }, { h: "Preceding (₹)", n: 1 }, { h: "Year ago (₹)", n: 1 }, { h: "Share", n: 1 }, { h: "Change vs preceding (₹)", n: 1 }, { h: "Growth vs preceding", n: 1 }, { h: "Change vs year ago (₹)", n: 1 }, { h: "Growth vs year ago", n: 1 }],
-    [...r.rows].sort((a, b) => (b.current ?? -Infinity) - (a.current ?? -Infinity)).map((x) => [x.label, amt(x.current), amt(x.preceding), amt(x.yearAgo), g(x.share) || "—", amt(x.dPre), g(x.gPre) || "—", amt(x.dYa), g(x.gYa) || "—"]));
+  const a = A(id, title, `${fmtInt(r.total ?? r.rows.length)} ${noun}. Amounts are observed mapped billed amounts in INR; contribution and growth are the server's figures. Billed and actual packages are counts of packs (net, signed), not weight or volume. Per-package prices are the server's. Purchasing customers is that row's own distinct count for the current period and is never added across rows. “—” means no observation, never zero.`,
+    RANK_COLS.map((c, i) => (i === 0 ? { h: SINGULAR[noun.toLowerCase()] || noun.replace(/s$/, "").replace(/^./, (x) => x.toUpperCase()) } : c)),
+    [...r.rows].sort((a, b) => (b.current ?? -Infinity) - (a.current ?? -Infinity)).map((x) => [x.label, amt(x.current), amt(x.preceding), amt(x.yearAgo), g(x.share) || "—", amt(x.dPre), g(x.gPre) || "—", amt(x.dYa), g(x.gYa) || "—",
+      pq(x.pk.cur?.billed), pq(x.pk.pre?.billed), pq(x.pk.ya?.billed), pq(x.pk.cur?.actual), pq(x.pk.pre?.actual), pq(x.pk.ya?.actual), asp(x.aspBilled), asp(x.aspActual), x.pk.cur?.customers == null ? "—" : fmtInt(x.pk.cur.customers)]));
+  a.split = RANK_SPLIT;
+  return a;
 }
 
 export function buildAnnexures(doc) {
@@ -36,8 +49,8 @@ export function buildAnnexures(doc) {
   }
   const fill = M.skuOps(doc, "filling_packing");
   if (fill.rows.length) {
-    push(A("annex-filling", "Filling, packing and FG transfers — SKU records", "Recorded SKU operations in packs. Filling and FG transfer are separate measures.",
-      [{ h: "Date" }, { h: "Product" }, { h: "SKU" }, { h: "Batch" }, { h: "Measure" }, { h: "Packs", n: 1 }, { h: "Evidence" }, { h: "Bulk coverage" }],
+    push(A("annex-filling", "Filling, packing and FG transfers — SKU records", "Recorded SKU operations in packages. Filling and FG transfer are separate measures.",
+      [{ h: "Date" }, { h: "Product" }, { h: "SKU" }, { h: "Batch" }, { h: "Measure" }, { h: "Packages", n: 1 }, { h: "Evidence" }, { h: "Bulk coverage" }],
       [...fill.rows].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.productName).localeCompare(String(b.productName))).map((r) => [fmtDateShort(r.date), r.productName, r.skuName, r.batch || "—", measureLabel(r.measure), fmtInt(r.packs), evidenceLabel(r.state), r.coverage ? r.coverage.replace(/_/g, " ").toLowerCase() : "—"])));
   }
   const ex = M.skuOps(doc, "production_exceptions");
@@ -54,9 +67,9 @@ export function buildAnnexures(doc) {
     pv.rows.map((r, i) => [pipelineStateLabel(r.state), r.product, r.batch || "—", r.size === null ? "—" : `${fmtQty(r.size)} ${r.sizeUom}`, r.bulkQty === null ? "—" : `${fmtQty(r.bulkQty)} ${r.uom}`, r.bottledUnits === null ? "—" : fmtInt(r.bottledUnits), r.wipStarted ? fmtDate(r.wipStarted) : "—", r.wipDue ? fmtDate(r.wipDue) : "—", pv.raw[i]?.past_due_days === null || pv.raw[i]?.past_due_days === undefined ? "—" : fmtInt(pv.raw[i].past_due_days), r.lastTransfer ? fmtDate(r.lastTransfer) : "—"])));
 
   const cv = M.constraintsVm(doc);
-  if (cv.rows?.length) push(A("annex-constraints", "Manufacturing constraints — material lines", "Line evidence. Quantities are in each material's own unit and are never summed across materials or lines.",
+  if (cv.rows?.length) { const sortedCv = [...cv.rows].sort((a, b) => M.ASSESSMENTS.findIndex((x) => x[0] === a.assessment) - M.ASSESSMENTS.findIndex((x) => x[0] === b.assessment)); const acv = A("annex-constraints", "Manufacturing constraints — material lines", "Line evidence. Quantities are in each material's own unit and are never summed across materials or lines.",
     [{ h: "Assessment" }, { h: "Kind" }, { h: "Product" }, { h: "Batch" }, { h: "Material" }, { h: "Unit" }, { h: "Required", n: 1 }, { h: "Ready", n: 1 }, { h: "Receiving", n: 1 }, { h: "Available", n: 1 }, { h: "Shortage", n: 1 }],
-    [...cv.rows].sort((a, b) => M.ASSESSMENTS.findIndex((x) => x[0] === a.assessment) - M.ASSESSMENTS.findIndex((x) => x[0] === b.assessment)).map((r) => [(M.ASSESSMENTS.find((x) => x[0] === r.assessment) || [, String(r.assessment)])[1], r.kind, r.product_name, r.batch_number, r.material, r.uom, fmtQty(r.required), fmtQty(r.ready), r.receiving === null || r.receiving === undefined ? "—" : fmtQty(r.receiving), fmtQty(r.available), fmtQty(r.shortage)])));
+    sortedCv.map((r) => [(M.ASSESSMENTS.find((x) => x[0] === r.assessment) || [, String(r.assessment)])[1], r.kind, r.product_name, r.batch_number, r.material, r.uom, fmtQty(r.required), fmtQty(r.ready), r.receiving === null || r.receiving === undefined ? "—" : fmtQty(r.receiving), fmtQty(r.available), fmtQty(r.shortage)])); acv.rowKeys = M.shortageLineKeys(doc, sortedCv); push(acv); }
 
   const pr = M.procurementVm(doc);
   if (pr.rows.length) push(A("annex-procurement", "Purchases — observed vouchers by item", "Observed purchase vouchers dated within the period.", [{ h: "Kind" }, { h: "Item" }, { h: "Last voucher" }, { h: "Observed (₹)", n: 1 }], pr.rows.map((r) => [r.kind, r.name, fmtDate(r.last), r.amount === null ? "—" : amt(r.amount)])));

@@ -132,6 +132,7 @@ test("past-due batches are counted once each against recorded RM and PM physical
   const due = pipelineVm(doc).pastDue;
   assert.ok(due.length >= 3);
   const rows = doc.sections.material_shortages.data.rows;
+  for (const r of rows) if (r.assessment === "PHYSICAL_SHORTAGE") r.assessment = "REVIEW"; // start from a clean slate: the fixture already links some past-due batches
   const add = (x, kind, assessment = "PHYSICAL_SHORTAGE") => rows.push({ assessment, kind, product_name: x.product, batch_number: x.batch, material: "Test material", uom: "Kg", required: 1, ready: 0, available: 0, shortage: 1 });
   add(due[0], "RM"); add(due[0], "RM"); add(due[0], "PM"); add(due[1], "RM"); add(due[2], "PM", "RECEIVING_BACKED");
   const ds = dueShortage(doc);
@@ -225,19 +226,16 @@ test("proof compares money in whole paise: one paisa is a difference, an exact m
   const run = () => [...Buffer.from(buildReportPdf({ doc, annexures: buildAnnexures(doc) })).toString("latin1").matchAll(/\(((?:[^()\\]|\\.)*)\) Tj/g)].map((m) => m[1]).join(" ");
   const line = (t) => (t.match(/Sum of all territories \\\(Annexure A\\\) ([\d,.]+) (Agrees to the paisa|Differs by +[\d,.]+)/) || [])[2];
   const diffOf = (l) => Number(String(l).replace(/[^\d.]/g, "")) || 0;
-  const first = line(run());
-  assert.match(first, /^Differs by/, "the synthetic territories do not add up to the reported sales");
-  const gap = diffOf(first);
-  const row = territory.find((r) => Number(r.current?.sales_value) > gap + 1);
-  const was = Number(row.current.sales_value), cents = (v) => String(Math.round(v * 100) / 100);
-  // the sign of the gap depends on the fixture: close it in whichever direction makes the territories add up to the reported sales
-  let exact = was - gap; row.current.sales_value = cents(exact);
-  if (line(run()) !== "Agrees to the paisa") { exact = was + gap; row.current.sales_value = cents(exact); }
-  assert.equal(line(run()), "Agrees to the paisa", "an exact match agrees");
-  row.current.sales_value = cents(exact + 0.01);
+  assert.equal(line(run()), "Agrees to the paisa", "the deployed-shape fixture's territories add up exactly to the reported sales");
+  const row = territory[0], was = Number(row.current.sales_value), cents = (v) => String(Math.round(v * 100) / 100);
+  row.current.sales_value = cents(was + 0.01);
   const one = line(run());
   assert.match(one, /^Differs by/, "a single paisa is reported as a difference");
   assert.equal(diffOf(one), 0.01);
+  row.current.sales_value = cents(was - 0.01);
+  assert.equal(diffOf(line(run())), 0.01, "a one-paisa shortfall is also a difference");
+  row.current.sales_value = cents(was);
+  assert.equal(line(run()), "Agrees to the paisa", "restoring the value agrees again");
   const t = run();
   assert.match(t, /internal reconciliation/i);
   assert.match(t, /not an independent verification/i);

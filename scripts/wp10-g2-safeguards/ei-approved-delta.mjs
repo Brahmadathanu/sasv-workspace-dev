@@ -324,34 +324,35 @@ export function eiServerApproved(path,branch,committedBlob,workingBlob) {
    : [EI_BRANCH,"fix/executive-intelligence-r1-server",EI_R8_BRANCH].includes(branch) ? EI_SERVER_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob===pins[path] && workingBlob===committedBlob;
 }
-// Owner-directed final correction pass on PR #622 (Periodic Reporting, the eighth Executive Intelligence lens): the exact reviewed client blobs, active on that head branch only.
+// Owner-directed final refinement of Periodic Reporting (the eighth Executive Intelligence lens): the exact reviewed client blobs, active on that head branch only.
 // Every other branch gets an empty list, so the protected-scope guard stays fully in force elsewhere. Any later edit to a listed file changes its blob and fails the guard until re-reviewed.
-export const EI_PERIODIC_CLIENT_BRANCH = "claude/beautiful-maxwell-4rqcxb";
+export const EI_PERIODIC_CLIENT_BRANCH = "claude/serene-volta-oc77kj";
 export const EI_PERIODIC_CLIENT_BLOBS = Object.freeze({
-  "public/shared/executive-mis-dashboard.html": "7170d2f492b123c027c32522f90f51f4b24156ff",
+  "public/shared/executive-mis-dashboard.html": "8cf76f504abf6d1b5c60fd70a95917276e056dd6",
   "public/shared/js/debtor-kyc.js": "f14257765017ac7682f45b00c0c7887cc41f974f",
   "public/shared/js/ei-production-model.js": "445571175a9fdb124322f288ef437d4123f6d747",
   "public/shared/js/executive-intelligence-model.js": "546b33a33025f6c9175527316268010962d215ca",
-  "public/shared/js/executive-mis-dashboard.js": "1da9081bf73be6c0fbe1296e9b455d24ed1bc2e6",
-  "public/shared/js/periodic-reporting-annex.js": "0429fe9a1a0866d5fd9af6fb79fa3ffe98790f0f",
-  "public/shared/js/periodic-reporting-api.js": "fd1a8af684684ea8e810097ae3b0397bcd1cb203",
-  "public/shared/js/periodic-reporting-brief.js": "95cd2d118ca05b5c02272d426a251074dc923769",
+  "public/shared/js/executive-mis-dashboard.js": "51f834829f5fd805c0a07bef45b942c14e4f9647",
+  "public/shared/js/periodic-reporting-annex.js": "208f7190592d211244c6f929430ffe2716ae702c",
+  "public/shared/js/periodic-reporting-api.js": "803a50311c6a2712cb43fcdcef15f0d832a71b2d",
+  "public/shared/js/periodic-reporting-brief.js": "1fc0edbda0b3cc2ccf99014c42536baeedfcbe49",
   "public/shared/js/periodic-reporting-charts.js": "8cba5e7bf3ae8376445d688e6fa46fcda5671225",
-  "public/shared/js/periodic-reporting-contract.js": "c87e8311e313840f3cb47a91484c51b2f4304b9c",
-  "public/shared/js/periodic-reporting-detail.js": "669824c43940e4a733ac689ab98ec15951dace44",
-  "public/shared/js/periodic-reporting-export.js": "c85fd9c36842f8cf5dbf374c668840c5a69c0ccb",
-  "public/shared/js/periodic-reporting-model.js": "4223549cbde531c4f83a7848277cfe26832f766c",
+  "public/shared/js/periodic-reporting-contract.js": "e52a33541bfaa88edcc79ad13e4e4faef5ff999a",
+  "public/shared/js/periodic-reporting-detail.js": "db77f5d8ec58678bbdde3bd3ad12ee7c2546a0cb",
+  "public/shared/js/periodic-reporting-export.js": "d22a7731f873ba4b36cabf6e8ec1512c81d69a4f",
+  "public/shared/js/periodic-reporting-model.js": "2d4a93bcfa40b5add1024c5b0ffd55053953326d",
   "public/shared/js/periodic-reporting-pdf.js": "b1de8c5dd8c8f0a7978dfd65a67dab37508e6e72",
-  "public/shared/js/periodic-reporting-report.js": "de2c66be131fb5d189a7fd09860e1a896f3fd7af",
-  "public/shared/js/periodic-reporting-story.js": "324a0e3a91f2158a0460fbd3bec2604747dea6e9",
-  "public/shared/js/periodic-reporting-view.js": "40644a8d6087c8f402da164863792e165967676d",
-  "public/shared/js/periodic-reporting-wip.js": "e174ab85d6c6463162a9f103614ca1ab833fdd71",
-  "public/shared/js/periodic-reporting.js": "394cc06a96a592115a26a30564bd63951410a8fe",
-  "public/shared/periodic-reporting/sasv-periodic-reporting.css": "8267218a6e093afc8453a22e18d3ed18ee44467d",
-  "scripts/periodic-reporting/client/client.test.mjs": "d646445fa55e4e584aee49588036dbeb39d042b9",
-  "scripts/periodic-reporting/client/fixtures.mjs": "3f9879d9c988d169780a56d204826d1aaac5d0f3",
-  "scripts/periodic-reporting/client/harness.mjs": "56ffa911dcc74a58e86988505cde94abea7bb696",
+  "public/shared/js/periodic-reporting-report.js": "c8d412b325194ebaff171d60de7b646aab8c8eda",
+  "public/shared/js/periodic-reporting-story.js": "44ff8286e6c79e2c7bd544a611933ac9777e8a21",
+  "public/shared/js/periodic-reporting-view.js": "724f674325840186953da0acfe9c214f83a61762",
+  "public/shared/js/periodic-reporting-wip.js": "1598cd08f2af21bc55e394c50f1c9219c9f5f2db",
+  "public/shared/js/periodic-reporting.js": "4cba9fce73c32e6367018576d37850bab28a02f3",
+  "public/shared/periodic-reporting/sasv-periodic-reporting.css": "45e7522b4643578a89beeb32258fe12a74b365c3",
+  "scripts/periodic-reporting/client/client.test.mjs": "2cc80e8662194e89faf864e71cb15f0e1ac8d41c",
+  "scripts/periodic-reporting/client/fixtures.mjs": "0f6477c4106badffba0e3f27cc2e7f8bc0d2e7ee",
+  "scripts/periodic-reporting/client/harness.mjs": "ceeadee0690672a0a2aae16ae591ac107ed2aa92",
   "scripts/periodic-reporting/client/integration.test.mjs": "03b7ae9f4f412097c75f55c3c38eea9f4aeae46b",
+  "scripts/periodic-reporting/client/refinement.test.mjs": "5a9cdb8ef2efe689d6a3f286d5710883422e676d",
   "scripts/periodic-reporting/client/mock-server.mjs": "042978f0dfaab4507443ad2c6af0dc7ca2b4fb20"
 });
 export const eiPeriodicPins = (branch) => (branch === EI_PERIODIC_CLIENT_BRANCH ? Object.entries(EI_PERIODIC_CLIENT_BLOBS) : []);

@@ -32,3 +32,6 @@ Continue existing PR #622. Simplify report selection and period, one Generate Re
 Separate small navigation refinement: EI Debtor KYC shortcut must navigate to canonical standalone `shared/debtor-kyc.html` using existing module navigation conventions in Electron and PWA, not open a full-page modal/embedded duplicate. Retain route access guard and visibility semantics. Verify standalone return/home navigation and KYC-only account access; do not change KYC server or editing rights.
 
 Keep PR #622 draft until visual, authenticated and regression acceptance. No merge, Electron release or external distribution without owner agreement.
+
+## Refinement · 16 December 2026
+Production PWA acceptance of #621, #625 and #622 is recorded. The final presentation and completeness refinement (production groups, FG priority and seven statuses, materials shortage ranking, markers, source dates, sales package counts and reconciliation) is described in `PERIODIC_REPORTING_REFINEMENT_RECEIPT_20261216.md`. Cache token `20261217-pr5`.
