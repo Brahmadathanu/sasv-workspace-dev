@@ -1,11 +1,11 @@
 // Periodic Management Reporting — the report as a short story of the functional areas.
 // One summary per Executive Intelligence area (Sales Performance, Production Performance, Finished Goods, Materials Inventory, Finance, Alerts),
 // each led by its headline figure and ONE distinctive visual (comparison dots, tile mosaic, flow, rings, donuts, heat tiles). Server figures only.
-import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261217-pr8";
-import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261217-pr8";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr8";
+import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261217-pr9";
+import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261217-pr9";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr9";
 import { humanise } from "./ei-production-model.js?ei-r8=24";
-import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261217-pr8";
+import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261217-pr9";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -89,9 +89,9 @@ function production(doc, ctx, compact) {
   const flowHtml = nodes.length ? `<div class="pr-st-sub"><h4>Activity during the ${esc(periodWord(doc.kind))}</h4>${flow(nodes)}</div>` : "";
   let pipe = "";
   if (pv.rows?.length) {
-    const c = pv.counts.filter((x) => x.n > 0);
-    const mx = M.pipelineMatrix(doc), gate = mx && mx.rmGate === "full" && mx.pmGate === "full";
-    pipe = `<div class="pr-st-sub"><h4>Current position: where every batch stands now</h4><ol class="pr-stages">${c.map((x) => `<li style="--t:${T(M.PIPELINE_STYLE[x.state] || "grey")}"><b>${esc(fmtInt(x.n))}</b><span>${esc(STAGE_LABEL[x.state] || x.label)}</span></li>`).join("")}</ol>${gate ? `<p class="pr-callout ${mx.either ? "pr-callout-rust" : "pr-callout-ok"}"><b>${esc(fmtInt(mx.either))}</b> unique batch${mx.either === 1 ? " is" : "es are"} blocked by RM or PM (${esc(fmtInt(mx.rm))} RM, ${esc(fmtInt(mx.pm))} PM, ${esc(fmtInt(mx.both))} both).</p>` : `<p class="pr-note">RM and PM gate status is not recorded for every batch in this document.</p>`}</div>`;
+    const mx = M.pipelineMatrix(doc), gate = mx && mx.rmAssessed > 0 && mx.pmAssessed > 0;
+    const c = pv.counts.filter((x) => x.n > 0 && x.state !== "TRANSFERRED_ONLY");
+    pipe = `<div class="pr-st-sub"><h4>Current position: where every active batch stands now</h4><ol class="pr-stages">${c.map((x) => `<li style="--t:${T(M.PIPELINE_STYLE[x.state] || "grey")}"><b>${esc(fmtInt(x.n))}</b><span>${esc(STAGE_LABEL[x.state] || x.label)}</span></li>`).join("")}</ol>${gate ? `<p class="pr-callout ${mx.either ? "pr-callout-rust" : "pr-callout-ok"}"><b>${esc(fmtInt(mx.either))}</b> unique batch${mx.either === 1 ? " is" : "es are"} blocked by RM or PM (${esc(fmtInt(mx.rm))} RM, ${esc(fmtInt(mx.pm))} PM, ${esc(fmtInt(mx.both))} both).</p>` : `<p class="pr-note">RM and PM gate status is not recorded for every batch in this document.</p>`}</div>`;
   }
   let plan = "";
   if (doc.kind !== "daily" && p.pct !== undefined && p.applied !== undefined && !compact) {
@@ -135,6 +135,15 @@ function materials(doc, ctx, compact) {
       const sh = M.shortageInsight(doc), phys = sh ? sh.ranked.slice(0, compact ? 3 : 5) : [];
       cons = `<div class="pr-st-sub"><h4>What holds manufacturing back</h4>${tiles.length ? `<ul class="pr-heat">${tiles.map((x) => `<li style="--t:${T(x.tone)}"><b>${esc(fmtInt(x.n))}</b><span>${esc(x.l)}</span><small>${esc(fmtInt(x.rm))} RM · ${esc(fmtInt(x.pm))} PM</small></li>`).join("")}</ul>` : `<p class="pr-callout pr-callout-ok">No qualified material constraint lines.</p>`}${phys.length ? `<ul class="pr-chips-row">${phys.map((r) => `<li>${esc(r.name)} · ${esc(fmtInt(r.batches))} batch${r.batches === 1 ? "" : "es"}</li>`).join("")}</ul><p class="pr-fine">Physical shortages ranked by the batches each material holds up; ${esc(fmtInt(sh.lines))} lines, ${esc(fmtInt(sh.materials))} materials, ${esc(fmtInt(sh.batches))} batches. Quantities stay in each material's own unit (annexure).</p>` : ""}</div>`;
     }
+  }
+  const be = M.blockerEvidence(doc);
+  if (be) {
+    const part = ["RM", "PM"].map((k) => {
+      const c = be.cats[k]; if (!c) return "";
+      if (c.blocked === null) return `<p class="pr-note">${k === "RM" ? "Raw" : "Packing"}-material blockers: not assessed.</p>`;
+      return `<p class="pr-callout ${c.blocked ? "pr-callout-rust" : "pr-callout-ok"}"><b>${esc(fmtInt(c.blocked))}</b> batch${c.blocked === 1 ? " is" : "es are"} blocked by ${k === "RM" ? "raw" : "packing"} material${c.unexplained ? `; ${esc(fmtInt(c.unexplained))} without a resolved reason` : ""}.</p>${c.items.length ? `<ul class="pr-chips-row">${c.items.slice(0, compact ? 3 : 5).map((r) => `<li>${esc(r.name)} · ${esc(fmtInt(r.batches))} batch${r.batches === 1 ? "" : "es"}</li>`).join("")}</ul>` : ""}`;
+    }).join("");
+    cons = `<div class="pr-st-sub"><h4>What blocks production batches</h4>${part}<p class="pr-fine">Queue-gate blockers: distinct batches, ranked by the batches each material blocks. Reasons overlap and are not added; this is separate from the physical-shortage evidence.</p></div>${cons}`;
   }
   return area("materials", "Materials Inventory", "Latest position and the evidence behind work that has not moved", `${top}${cons}`);
 }

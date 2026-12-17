@@ -2,11 +2,11 @@
 // A written, printable ERP-style report built entirely as vector text: no images, nothing rasterised. Every summarised figure is shown with its full
 // value, tied to the section and annexure that supports it, and re-computed from the annexure rows in "Proof of reported figures".
 // All numbers are the server's; the only arithmetic here is adding or counting rows that are already in the document.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261217-pr8";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr8";
-import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261217-pr8";
-import { briefingCards, briefingDate, longDate, ORG_NAME, pipelineTable, gateNote, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261217-pr8";
-import { annexGroup } from "./periodic-reporting-annex.js?v=20261217-pr8";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261217-pr9";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr9";
+import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261217-pr9";
+import { briefingCards, briefingDate, longDate, ORG_NAME, coverStatus, pipelineTable, gateNote, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261217-pr9";
+import { annexGroup } from "./periodic-reporting-annex.js?v=20261217-pr9";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -113,7 +113,7 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
   f.y = Math.min(f.y, BOT); f.need(150);
   f.h1("1", "Summary of figures");
   f.p("Each figure below is the one shown on screen and in the infographic. The third column shows where it is detailed; section 8 re-computes each figure from the annexure rows.");
-  const cards = briefingCards(doc), SECREF = { sales: ["2", ref("annex-territory", "annex-products", "annex-skus")], production: ["3", ref("annex-batches", "annex-filling", "annex-pipeline", "annex-constraints")], fg: ["4", ""], materials: ["5", ref("annex-constraints")], finance: ["6", ref("annex-procurement")] };
+  const cards = briefingCards(doc), SECREF = { sales: ["2", ref("annex-territory", "annex-products", "annex-skus")], production: ["3", ref("annex-batches", "annex-filling", "annex-pipeline", "annex-blockers", "annex-constraints")], fg: ["4", ""], materials: ["5", ref("annex-blockers", "annex-constraints")], finance: ["6", ref("annex-procurement")] };
   const sumRows = [];
   for (const c of cards) {
     let firstRow = true; const area = () => { const a = firstRow ? c.title : ""; firstRow = false; return a; };
@@ -183,10 +183,11 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
   if (!ps && !pv.rows?.length) f.p("Production figures are not available for this report.");
   if (pw.matrix && pw.known) {
     const T = pipelineTable(pw.matrix);
-    f.h2(`Current pipeline position${sd.pipeline.read ? ` — read on ${fmtDate(sd.pipeline.read)}` : ""}`);
-    f.p("This is where every batch stands now, read when the report was generated. It is not a closing position for the period and it is separate from the activity recorded in the period below.", { size: 7.2 });
-    f.table({ cols: [{ h: "Status" }, { h: "Batches", n: 1 }, { h: "RM blocked", n: 1 }, { h: "PM blocked", n: 1 }], rows: T.rows.filter((r) => !r.total).map((r) => [r.label, ...r.cells]), total: ["All batches", ...T.rows[T.rows.length - 1].cells], widths: [220, 90, 90, 90] });
+    f.h2(`Current active pipeline position${sd.pipeline.read ? ` — read on ${fmtDate(sd.pipeline.read)}` : ""}`);
+    f.p("This is where every active batch stands now, read when the report was generated. Historical transferred-only positions are excluded and shown separately below. It is not a closing position for the period and it is separate from the activity recorded in the period below.", { size: 7.2 });
+    f.table({ cols: [{ h: "Status" }, { h: "Batches", n: 1 }, { h: "RM blocked", n: 1 }, { h: "PM blocked", n: 1 }], rows: T.rows.filter((r) => !r.total).map((r) => [r.label, ...r.cells]), total: ["All active batches", ...T.rows[T.rows.length - 1].cells], widths: [220, 90, 90, 90] });
     f.p(`${gateNote(pw.matrix)} Batches are identified by product and batch number; ${ref("annex-pipeline")}.`, { size: 7.2 });
+    if (pw.matrix.history) f.table({ cols: [{ h: "Historical record (outside the active pipeline)" }, { h: "Positions", n: 1 }, { h: "Supporting rows" }], rows: [["Transferred-only positions (no active stage)", fmtInt(pw.matrix.history.batches), ref("annex-pipeline")]], widths: [270, 90, 130] });
   }
   if (ps) {
     f.h2(`Activity during ${pnoun} (recorded in the period)`);
@@ -216,11 +217,12 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
     if (mx) {
       const br = M.batchResolver(pv), seen = new Map();
       for (const x of pv.raw) { const k = br.key(x.product_id, x.product_name, x.batch_number); if (!seen.has(k)) seen.set(k, x); }
-      const tot = seen.size;
-      checks.push({ area: "Production", figure: "Distinct batches in the pipeline", reported: fmtInt(mx.total), basis: `Distinct product and batch number pairs (${ref("annex-pipeline")})`, value: fmtInt(tot), diff: tot - mx.total });
-      if (mx.rmGate === "full") { const n = [...seen.values()].filter((x) => M.gateOf(x).rm).length; checks.push({ area: "Production", figure: "RM-blocked batches", reported: fmtInt(mx.rm), basis: `Distinct batches whose raw-material gate is blocked (${ref("annex-pipeline")})`, value: fmtInt(n), diff: n - mx.rm }); }
-      if (mx.pmGate === "full") { const n = [...seen.values()].filter((x) => M.gateOf(x).pm).length; checks.push({ area: "Production", figure: "PM-blocked batches", reported: fmtInt(mx.pm), basis: `Distinct batches whose packing-material gate is blocked (${ref("annex-pipeline")})`, value: fmtInt(n), diff: n - mx.pm }); }
-      if (mx.rmGate === "full" && mx.pmGate === "full") { const n = [...seen.values()].filter((x) => M.gateOf(x).rm || M.gateOf(x).pm).length; checks.push({ area: "Production", figure: "Batches blocked by RM or PM (unique)", reported: fmtInt(mx.either), basis: `Distinct batches blocked by either gate; a batch blocked by both is counted once (${ref("annex-pipeline")})`, value: fmtInt(n), diff: n - mx.either }); }
+      const act = [...seen.values()].filter((x) => x.primary_state !== "TRANSFERRED_ONLY"), tot = act.length;
+      checks.push({ area: "Production", figure: "Distinct active batches in the pipeline", reported: fmtInt(mx.total), basis: `Distinct product and batch number pairs outside the transferred-only history (${ref("annex-pipeline")})`, value: fmtInt(tot), diff: tot - mx.total });
+      checks.push({ area: "Production", figure: "Historical transferred-only positions", reported: fmtInt(mx.historyTotal), basis: `Distinct transferred-only product and batch pairs (${ref("annex-pipeline")})`, value: fmtInt(seen.size - tot), diff: seen.size - tot - mx.historyTotal });
+      if (mx.rmAssessed) { const n = act.filter((x) => M.gateOf(x).rm).length; checks.push({ area: "Production", figure: "RM-blocked active batches", reported: fmtInt(mx.rm), basis: `Distinct active batches whose raw-material gate is blocked (${ref("annex-pipeline")})`, value: fmtInt(n), diff: n - mx.rm }); }
+      if (mx.pmAssessed) { const n = act.filter((x) => M.gateOf(x).pm).length; checks.push({ area: "Production", figure: "PM-blocked active batches", reported: fmtInt(mx.pm), basis: `Distinct active batches whose packing-material gate is blocked (${ref("annex-pipeline")})`, value: fmtInt(n), diff: n - mx.pm }); }
+      if (mx.rmAssessed && mx.pmAssessed) { const n = act.filter((x) => M.gateOf(x).rm || M.gateOf(x).pm).length; checks.push({ area: "Production", figure: "Active batches blocked by RM or PM (unique)", reported: fmtInt(mx.either), basis: `Distinct batches blocked by either gate; a batch blocked by both is counted once (${ref("annex-pipeline")})`, value: fmtInt(n), diff: n - mx.either }); }
     }
   }
 
@@ -235,7 +237,7 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
     if (cov) act.push(["SKUs with zero stock", fmtInt(cov.zero)], ["SKUs under one month of stock cover (stock above zero)", fmtInt(cov.below1)], ["SKUs with negative stock", fmtInt(cov.negative)]);
     if (cr.zeroDemand?.findings != null) act.push(["Zero-stock positions with recorded demand (SKU and godown)", `${fmtInt(cr.zeroDemand.findings)}${cr.zeroDemand.denominator != null ? ` of ${fmtInt(cr.zeroDemand.denominator)}` : ""}`]);
     if (cr.lowCover?.findings != null) act.push(["Under-one-month positions with recorded demand (SKU and godown)", fmtInt(cr.lowCover.findings)]);
-    if (cr.critical) { const c = cr.critical; act.push(["Critical stock item", `${c.name}${c.location ? `, ${String(c.location).replace(/_/g, " ")}` : ""}`]); if (c.stock != null) act.push(["  Stock", `${fmtPkg(c.stock)} packs`]); if (c.demand != null) act.push(["  Monthly demand", `${fmtPkg(c.demand)} packs`]); if (c.cover != null) act.push(["  Months of cover", fmtQty(c.cover)]); }
+    if (cr.critical) { const c = cr.critical; act.push(["Critical stock item", `${c.name}${c.location ? `, ${String(c.location).replace(/_/g, " ")}` : ""}`]); if (c.stock != null) act.push(["  Stock", `${fmtPkg(c.stock)} packs`]); if (c.demand != null) act.push(["  Monthly demand", `${fmtPkg(c.demand)} packs`]); act.push(["  Stock cover", coverStatus(c)]); }
     if (act.length) f.table({ cols: [{ h: "Priority items" }, { h: "Value", n: 1 }], rows: act, widths: [340, 150] });
     if (!cr.critical) f.p(cr.assessed ? "No named SKU is listed: the governed finished-goods alerts return counts but no listed items, so this report does not name a critical stock item." : "Named SKU evidence comes from the governed finished-goods alerts, which are not part of this report for your access.", { size: 7.2 });
     const rows = [["Stock value", rs(s.stock_value?.overall)]];
@@ -263,6 +265,27 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
       if (sh.ranked.length) {
         f.h2(`Materials holding up the most batches (${Math.min(10, sh.ranked.length)} of ${fmtInt(sh.materials)})`);
         f.table({ cols: [{ h: "Material" }, { h: "Kind" }, { h: "Unit" }, { h: "Batches held up", n: 1 }, { h: "Lines", n: 1 }], rows: sh.ranked.slice(0, 10).map((x) => [x.name, x.kind === "PM" ? "Packing" : "Raw", x.uom ? uom(x.uom) : "mixed", fmtInt(x.batches), fmtInt(x.lines)]), widths: [220, 60, 55, 80, 60], maxLines: 3 });
+      }
+    }
+    const be = M.blockerEvidence(doc);
+    if (be) {
+      f.h2(`Canonical production blockers (current queue gates${be.newest ? `, refreshed ${fmtDate(be.newest)}` : ""})`);
+      f.p("Distinct production batches whose queue RM or PM gate is blocked, and the materials behind them. This is not the physical-shortage evidence: a blocker is not proof of a physical stock shortage, reasons overlap, and no quantity is derived.", { size: 7.2 });
+      const na = (v) => (v === null || v === undefined ? "not assessed" : fmtInt(v));
+      f.table({ cols: [{ h: "Category" }, { h: "Assessed", n: 1 }, { h: "Blocked", n: 1 }, { h: "Explained", n: 1 }, { h: "Unexplained", n: 1 }, { h: "Lines", n: 1 }, { h: "Evidence" }], rows: ["RM", "PM"].filter((k) => be.cats[k]).map((k) => { const c = be.cats[k]; return [k, na(c.assessed), na(c.blocked), na(c.explained), na(c.unexplained), na(c.lines), String(c.state).replace(/_/g, " ").toLowerCase()]; }), widths: [60, 60, 60, 65, 70, 55, 120] });
+      for (const k of ["RM", "PM"]) {
+        const c = be.cats[k]; if (!c) continue;
+        if (c.items.length) { f.h2(`${k === "RM" ? "Raw materials" : "Packing materials"} blocking the most batches (${Math.min(10, c.items.length)} of ${na(c.namedMaterials)})`); f.table({ cols: [{ h: "Rank", n: 1 }, { h: "Material" }, { h: "Batches", n: 1 }, { h: "Lines", n: 1 }, { h: "Shortage class", n: 1 }, { h: "Issue unassigned", n: 1 }, { h: "Mandatory", n: 1 }, { h: "Label override", n: 1 }], rows: c.items.slice(0, 10).map((x) => [x.rank === null ? "—" : fmtInt(x.rank), x.name, na(x.batches), na(x.lines), na(x.shortageClass), na(x.unassigned), na(x.mandatory), na(x.labelOverride)]), widths: [32, 140, 50, 45, 55, 55, 55, 58], maxLines: 3 }); }
+        if (c.reasons.length) f.table({ cols: [{ h: `${k} blocker reason` }, { h: "Batches", n: 1 }, { h: "Lines", n: 1 }], rows: c.reasons.map((x) => [M.blockerClassLabel(x.cls), na(x.batches), na(x.lines)]), widths: [270, 100, 100] });
+      }
+      f.p(`Reasons overlap (a batch can carry several), so batch counts by reason are not added. Complete trace: ${ref("annex-blockers") || "not part of this preview"}.`, { size: 7.2 });
+      const an = annexures.find((a) => a.id === "annex-blockers");
+      if (an && be.traceComplete) for (const k of ["RM", "PM"]) {
+        const c = be.cats[k]; if (!c || c.lines === null) continue;
+        const rr = be.rows.filter((r) => (r.kind === "PM" ? "PM" : "RM") === k), keys = new Set(rr.map((r) => `${r.product_id}|${r.batch_number}`));
+        checks.push({ area: "Materials", figure: `${k} blocker lines`, reported: fmtInt(c.lines), basis: `Trace rows of kind ${k} (${ref("annex-blockers")})`, value: fmtInt(rr.length), diff: rr.length - c.lines });
+        if (c.explained !== null) checks.push({ area: "Materials", figure: `${k} batches with a named blocker`, reported: fmtInt(c.explained), basis: `Distinct product and batch pairs among ${k} trace rows (${ref("annex-blockers")})`, value: fmtInt(keys.size), diff: keys.size - c.explained });
+        for (const x of c.items.slice(0, 3)) { if (x.id === null || x.batches === null) continue; const n = new Set(rr.filter((r) => r.material_id === x.id).map((r) => `${r.product_id}|${r.batch_number}`)).size; checks.push({ area: "Materials", figure: `${k} batches blocked by ${x.name}`, reported: fmtInt(x.batches), basis: `Distinct batches in trace rows for this material (${ref("annex-blockers")})`, value: fmtInt(n), diff: n - x.batches }); }
       }
     }
     const mc = M.materialsByCategory(doc);

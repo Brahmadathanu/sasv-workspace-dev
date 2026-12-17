@@ -2,7 +2,7 @@
 
 Client-only change. No migration, RPC, permission or `public/sw.js` change. The report stays on demand and non-persistent
 (`ei_periodic_report_document_v1`); screen, infographic and PDF still share one canonical client model.
-Cache token `20261217-pr8`. Evidence: `periodic-reporting-refinement-evidence/` (replaced, not accumulated).
+Cache token `20261217-pr9`. Evidence: `periodic-reporting-refinement-evidence/` (replaced, not accumulated).
 
 ## What changed
 
@@ -48,3 +48,28 @@ batch counts with dashes in the RM/PM columns and the production marker reads "R
 
 * RM/PM blocked columns and IND priority stay unavailable in live output until the server enhancement above ships.
 * The PDF remains a long vector document (the pipeline and material annexures print every row, by design).
+
+
+## Live-acceptance correction (2026-12-17, same PR)
+
+Server evidence now deployed: PR #633 (queue gate fields, per-category counts, certified IND priorities) and migration `20261217072142`
+(`sections.material_shortages.data.blocker_evidence`, contract `peq_material_blocker_evidence_v1`, receipt
+`PERIODIC_REPORTING_CANONICAL_BLOCKER_RECEIPT_20261217.md`). The client consumes them as deployed; the earlier "server specification" above is now satisfied.
+
+* **Active pipeline.** `TRANSFERRED_ONLY` (historical positions back to 2025) is excluded from the active total and from every blockage denominator; it is
+  kept as a separate historical record in the PDF (own table, proof) and in Annexure H. Period activity (bulk received, units packed, units transferred in the
+  period) is unchanged and never mixed with it. Assessment coverage is one statement ("Material constraints assessed for N of M active batches"); unassessed is
+  "—", partial is marked, and a genuine zero is a zero.
+* **Blocker evidence.** RM and PM priority materials use the returned `priority_items[]` rank (distinct batches, then lines, then name, id); physical-shortage
+  lines are no longer the selector (they remain, labelled, as separate book evidence and as the fallback only when no blocker evidence exists). Categories,
+  reasons (overlapping, never added), unresolved batches and the authorised trace rows (new Annexure "Canonical RM and PM blockers — queue trace") are shown in
+  the screen overlay, narrative and PDF with proofs (blocker lines, batches with a named blocker, top-material batches recomputed from trace rows). Inconsistent
+  units show no unit and no quantity.
+* **Infographic.** No tables: a segmented active-pipeline bar with stage lines and RM/PM blocked indicators, and three tinted category bands (stock value,
+  in/out of stock, negative and missing-quantity counts only when present, one priority material with its key metric). The "Shortage lines" row is gone from
+  the infographic. Critical stock item cover is stated in days below one month ("Less than 1 day of cover"); only a true zero is a stock-out.
+* **Verification.** Fixture-based: the fixtures follow the deployed shapes (gate fields, `by_category` counts, IND `priority_items`, `affected_entities`,
+  `blocker_evidence` with trace rows, preview and partial variants). A signed-in live PWA generation was not possible from this container, so live acceptance
+  remains with the owner. Live figures quoted in the server receipts (for example 359 assessed queue batches, 2,686 trace rows) were not reproduced here.
+* **Exported infographic:** 1080 × 2646 (all three reports; before this correction 1080 × 2696, on main before #632 1080 × 2320). Before/after images are in the
+  evidence folder.

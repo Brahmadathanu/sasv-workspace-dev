@@ -127,9 +127,12 @@ function pipelineRows(c, gates = "full") {
     if (state === "FG_BULK" || state === "MIXED") { row.fg_bulk_on_hand_base_qty = r2(between(20, 900)); row.remaining_bulk_reference_value = R() < 0.8 ? r2(between(1e4, 2e5)) : null; row.last_fg_bulk_updated = "2026-12-10"; }
     if (state === "BOTTLED" || state === "MIXED") { row.bottled_on_hand_units = Math.round(between(100, 4000)); row.bottled_on_hand_base_qty = r2(between(30, 600)); }
     if (state === "TRANSFERRED_ONLY") row.last_transfer_date = "2026-11-" + String(1 + (n % 28)).padStart(2, "0");
-    if (gates === "full" || (gates === "partial" && state !== "TRANSFERRED_ONLY")) {
-      const rmB = ["WIP", "NOT_INITIATED", "MIXED"].includes(state) && n % 6 === 0, pmB = state !== "TRANSFERRED_ONLY" && n % 5 === 0;
-      Object.assign(row, { rm_gate_status: rmB ? "RM_BLOCKED" : "RM_OK", is_rm_ok_for_stage: !rmB, pm_gate_status: pmB ? "PM_BLOCKED" : "PM_OK", is_pm_blocked: pmB });
+    // Live shape: the queue gates cover active batches only (transferred-only history is outside the queue). "full" = every active row; "live" = ~6% of active rows
+    // unmatched (359 of 382 in production); "partial" = about a third of active rows unmatched; "all" = every row including history; "none" = no gate fields.
+    const active = state !== "TRANSFERRED_ONLY", has = gates === "all" || (active && (gates === "full" || (gates === "live" && n % 17 !== 0) || (gates === "partial" && n % 3 !== 0)));
+    if (has) {
+      const rmB = ["WIP", "NOT_INITIATED", "MIXED"].includes(state) && n % 6 === 0, pmB = active && n % 5 === 0;
+      Object.assign(row, { rm_gate_status: rmB ? "RM_BLOCKED" : "RM_OK", is_rm_ok_for_stage: !rmB, pm_gate_status: pmB ? "PM_BLOCKED" : "PM_OK", is_pm_blocked: pmB, gate_snapshot_refreshed_at: "2026-12-17T11:40:00+05:30" });
     }
     rows.push(row);
   }
@@ -204,7 +207,38 @@ function linkShortages(rows, pipe) {
 }
 
 // A full management document set: { sectionKey: envelope }.
-export function buildSections(kind, end, { withheld = [], withoutCosting = false, gates = "full", categoryEvidence = false, namedSku = false } = {}) {
+// SYNTHETIC FIXTURE in the deployed shape of peq_material_blocker_evidence_v1 (migration 20261217072142), built from the fixture pipeline gates so the counts reconcile.
+// mode: "full" (authorised export with trace rows) | "preview" (no trace rows, top 10 materials) | "partial" (one unresolved PM batch group) | false (absent).
+const RM_MATS = [[9001, "Ginger, dried, premium grade", null], [9002, "Cow ghee", "Kg"], [9003, "Sesame oil, cold pressed", "L"], [9004, LONG_MATERIAL, "L"], [9005, "Jaggery", "Kg"]];
+const PM_MATS = [[9101, "28 MM ROPP cap, gold", "Nos"], [9102, "Bottle 450 ml amber", "Nos"], [9103, "Carton, 12 pack", "Nos"], [9104, "Label, front, 450 ml", "Nos"]];
+const CLASS_OF = { RM: ["RM_SHORTAGE", "UNASSIGNED_ISSUE", "RM_SHORTAGE"], PM: ["MANDATORY", "MANDATORY", "LABEL_OVERRIDE", "UNASSIGNED_ISSUE"] };
+export function blockerEvidenceFixture(pipe, mode) {
+  if (!mode) return null;
+  const act = pipe.filter((r) => r.primary_state !== "TRANSFERRED_ONLY" && "is_pm_blocked" in r);
+  const rows = [], cats = [];
+  for (const kind of ["RM", "PM"]) {
+    const mats = kind === "RM" ? RM_MATS : PM_MATS, blocked = act.filter((r) => (kind === "RM" ? r.is_rm_ok_for_stage === false : r.is_pm_blocked === true));
+    let explained = 0, lines = 0; const by = new Map(), reason = new Map();
+    blocked.forEach((r, i) => {
+      if (mode === "partial" && kind === "PM" && i % 40 === 39) return; // unresolved: blocked gate without a named material
+      explained++;
+      const picks = i % 4 === 0 ? [0, 1] : [i % mats.length];
+      for (const mi of picks) {
+        const [id, name, uom] = mats[mi % mats.length], cls = CLASS_OF[kind][(i + mi) % CLASS_OF[kind].length];
+        rows.push({ kind, product_id: r.product_id, batch_number: r.batch_number, primary_state: r.primary_state, material_id: id, material: name, uom, blocker_class: cls }); lines++;
+        const m = by.get(id) || { id, name, uom, batches: new Set(), lines: 0, cls: {} }; m.batches.add(`${r.product_id}|${r.batch_number}`); m.lines++; (m.cls[cls] = m.cls[cls] || new Set()).add(`${r.product_id}|${r.batch_number}`); by.set(id, m);
+        const rs = reason.get(cls) || { lines: 0, batches: new Set() }; rs.lines++; rs.batches.add(`${r.product_id}|${r.batch_number}`); reason.set(cls, rs);
+      }
+    });
+    const items = [...by.values()].sort((a, b) => b.batches.size - a.batches.size || b.lines - a.lines || (a.name < b.name ? -1 : 1) || a.id - b.id).map((m, i) => ({ material_id: m.id, material: m.name, uom: m.uom, affected_batches: m.batches.size, blocker_lines: m.lines, shortage_class_batches: (m.cls.RM_SHORTAGE || new Set()).size, unassigned_issue_batches: (m.cls.UNASSIGNED_ISSUE || new Set()).size, mandatory_batches: (m.cls.MANDATORY || new Set()).size, label_override_batches: (m.cls.LABEL_OVERRIDE || new Set()).size, rank: i + 1, evidence_state: "OBSERVED_COMPLETE" }));
+    cats.push({ kind, assessed_batches: act.length, gate_blocked_batches: blocked.length, explained_batches: explained, unexplained_batches: blocked.length - explained, blocker_lines: lines, named_materials: items.length, evidence_state: blocked.length === explained ? "OBSERVED_COMPLETE" : "PARTIAL", priority_items: items.slice(0, 10),
+      reason_breakdown: [...reason.entries()].map(([cls, v]) => ({ blocker_class: cls, blocker_lines: v.lines, affected_batches: v.batches.size })) });
+  }
+  const out = { contract: "peq_material_blocker_evidence_v1", basis: "CURRENT_QUEUE_GATE_MATCHED_BLOCKERS", month_start: "2026-12-01", queue_batch_count: act.length, oldest_queue_refresh: "2026-12-17T11:40:00+05:30", newest_queue_refresh: "2026-12-17T11:40:00+05:30", line_count: rows.length, rows_included: mode === "preview" ? 0 : rows.length, categories: cats };
+  if (mode !== "preview") out.rows = rows;
+  return out;
+}
+export function buildSections(kind, end, { withheld = [], withoutCosting = false, gates = "full", categoryEvidence = false, namedSku = false, blockers = "full" } = {}) {
   const c = ctxFor(kind, end), k = kFor(kind), scale = { daily: 697234.34, weekly: 3372072.23, monthly: 14084965.1 }[kind];
   const S = {};
   const put = (key, extra) => { S[key] = extra; return S[key]; };
@@ -226,13 +260,14 @@ export function buildSections(kind, end, { withheld = [], withoutCosting = false
   // the headline filled / transferred package counts are the sum of the recorded SKU lines, so the report's internal proof can agree exactly
   for (const op of S.production_summary.data.sku_operations) op.recorded_packs = fill.filter((r) => r.measure === op.measure).reduce((a, r) => a + Number(r.packs || 0), 0);
   const pipe = pipelineRows(c, gates);
-  put("pipeline", pageable(c, "pipeline", { mode: "pipeline", rows: pipe, total_rows: pipe.length, has_more: false, period_from: null, export_scope: "ALL_FILTERED" }, { source: "ei_production_performance", scope: "CURRENT_POSITION", from: null, to: null }));
+  put("pipeline", pageable(c, "pipeline", { mode: "pipeline", rows: pipe, total_rows: pipe.length, has_more: false, period_from: null, export_scope: "ALL_FILTERED", ...(pipe.some((r) => "is_pm_blocked" in r) ? { queue_gate_evidence: { scope: "CURRENT_MONTH_QUEUE", month_start: "2026-12-01", matched_rows: pipe.filter((r) => "is_pm_blocked" in r).length, page_rows: pipe.length, oldest_refresh: "2026-12-17T11:40:00+05:30", newest_refresh: "2026-12-17T11:40:00+05:30" } } : {}) }, { source: "ei_production_performance", scope: "CURRENT_POSITION", from: null, to: null }));
   const exc = skuRows(c, 70, "mix", true);
   put("production_exceptions", pageable(c, "production_exceptions", { mode: "exceptions", rows: exc, total_rows: exc.length, has_more: false, period_from: c.from, export_scope: "ALL_FILTERED" }, { source: "ei_production_performance" }));
   put("plan_attainment", pageable(c, "plan_attainment", planRows(c), { source: "v_batch_plan_batches_status+ei_production_receipts", scope: "CURRENT_APPLIED_COHORT_MTD", status: "PARTIAL", reason: "OBSERVED_RECEIPT_NOT_COMPLETION", from: c.mtd_from }));
   const sh = shortageRows();
   linkShortages(sh.rows, pipe);
-  put("material_shortages", pageable(c, "material_shortages", { ...sh, total_rows: sh.rows.length, has_more: false }, { source: "priority_queue+rm_pm_status_snapshots", scope: "CURRENT_POSITION", status: "PARTIAL", reason: "LINE_EVIDENCE_NOT_ADDITIVE", from: null, to: null }));
+  const be = blockerEvidenceFixture(pipe, gates === "none" ? false : blockers);
+  put("material_shortages", pageable(c, "material_shortages", { ...sh, total_rows: sh.rows.length, has_more: false, ...(be ? { blocker_evidence: be } : {}) }, { source: "priority_queue+rm_pm_status_snapshots", scope: "CURRENT_POSITION", status: "PARTIAL", reason: "LINE_EVIDENCE_NOT_ADDITIVE", from: null, to: null }));
   put("finance", pageable(c, "finance", financeData(), { source: "get_mis_finance_ageing_summary", scope: "LATEST_POSITION", from: null, to: null }));
   for (const p of ["collections", "payments"]) put(p, envelope(c, p, { status: "COMING_SOON", reason: "SOURCE_INTEGRATION_PENDING", data: null, source: null }));
   put("materials", pageable(c, "materials", materialsData(false, categoryEvidence), { source: "get_mis_inventory_scope_analytics", scope: "LATEST_POSITION", from: null, to: null }));

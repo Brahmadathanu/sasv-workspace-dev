@@ -7,7 +7,7 @@ import { createMock } from "./mock-server.mjs";
 import { createReportApi } from "../../../public/shared/js/periodic-reporting-api.js";
 import * as C from "../../../public/shared/js/periodic-reporting-contract.js";
 import * as M from "../../../public/shared/js/periodic-reporting-model.js";
-import { briefingCards, briefingHtml, infographicCards, narrative, materialsMatrix, priorityMaterialLine } from "../../../public/shared/js/periodic-reporting-brief.js";
+import { briefingCards, briefingHtml, infographicCards, narrative, materialsMatrix, priorityMaterialLine, criticalLine } from "../../../public/shared/js/periodic-reporting-brief.js";
 import { buildAnnexures } from "../../../public/shared/js/periodic-reporting-annex.js";
 import { detailHtml, DETAIL_IDS } from "../../../public/shared/js/periodic-reporting-detail.js";
 import { buildReportPdf } from "../../../public/shared/js/periodic-reporting-report.js";
@@ -115,16 +115,20 @@ test("sales overlay, narrative and card use the server's whole-scope package and
 
 // ---- production: current position and period activity are separate groups --------------------------------------------------------------------
 // ---- production: the complete pipeline matrix with the canonical RM/PM gate counts; current position is separate from period activity -----------------------------
-const PIPE_ORDER = ["NOT_INITIATED", "WIP", "FG_BULK", "BOTTLED", "MIXED", "TRANSFERRED_ONLY"];
+const PIPE_ORDER = ["NOT_INITIATED", "WIP", "FG_BULK", "BOTTLED", "MIXED"]; // active statuses; TRANSFERRED_ONLY is historical
 const bk = (r) => `${r.product_id}|${r.batch_number}`;
 for (const kind of KINDS) {
   test(`${kind}: the pipeline matrix covers every status with distinct batches and RM/PM blocked counts from the queue gates; overlap is unique-counted; no overdue concept`, async () => {
     const doc = await get(kind);
     const pw = M.productionView(doc), mx = pw.matrix, rows = doc.sections.pipeline.data.rows;
     assert.ok(pw.known && mx.complete);
-    assert.deepEqual(mx.rows.map((r) => r.state), PIPE_ORDER, "every status, in the canonical order");
-    const uniq = new Map(); for (const r of rows) uniq.set(bk(r), r);
-    assert.equal(mx.total, uniq.size, "batches are distinct product-id + batch-number identities");
+    assert.deepEqual(mx.rows.map((r) => r.state), PIPE_ORDER, "every active status, in the canonical order; transferred-only history is not an active status");
+    const uniqAll = new Map(); for (const r of rows) uniqAll.set(bk(r), r);
+    const uniq = new Map([...uniqAll].filter(([, r]) => r.primary_state !== "TRANSFERRED_ONLY"));
+    assert.equal(mx.total, uniq.size, "active batches are distinct product-id + batch-number identities, without the transferred-only history");
+    assert.equal(mx.history.state, "TRANSFERRED_ONLY"); assert.equal(mx.historyTotal, uniqAll.size - uniq.size); assert.equal(mx.allTotal, uniqAll.size);
+    assert.ok(mx.historyTotal > 2000 && mx.total < 500, "the 2,304 historical positions are not in the active total");
+    assert.ok(mx.history.rmState === "none" && mx.history.pmState === "none", "history is outside the queue gates: unassessed, never clear");
     for (const r of mx.rows) {
       const own = [...uniq.values()].filter((x) => x.primary_state === r.state);
       assert.equal(r.batches, own.length, r.state);
@@ -135,6 +139,7 @@ for (const kind of KINDS) {
     assert.ok(both > 0, "the fixture has batches blocked by both gates");
     assert.equal(mx.both, both); assert.equal(mx.either, mx.rm + mx.pm - both, "a batch blocked by both is counted once in the unique total");
     assert.ok(mx.rows.find((r) => r.state === "FG_BULK").rm === 0 && mx.rows.find((r) => r.state === "BOTTLED").rm === 0, "RM is satisfied for the stage of bulk and bottled stock");
+    assert.equal(mx.rmAssessed, mx.total); assert.equal(mx.pmAssessed, mx.total);
     assert.equal("pastDue" in pw, false);
     assert.equal("shortage" in pw, false, "shortage lines are not blocked batches");
     const card = briefingCards(doc).find((c) => c.id === "production");
@@ -142,7 +147,9 @@ for (const kind of KINDS) {
     const act = card.groups[1].rows.map((r) => r.label);
     assert.ok(act.includes(`Bulk received during ${M_NOUN[kind]}`) && act.includes("Units packed") && act.includes("Units transferred to finished goods"));
     assert.deepEqual(card.groups[0].table.head, ["Status", "Batches", "RM blocked", "PM blocked"]);
-    assert.equal(card.groups[0].table.rows.length, mx.rows.length + 1, "every status plus the total");
+    assert.equal(card.groups[0].table.rows.length, mx.rows.length + 1, "every active status plus the total");
+    assert.ok(card.groups[0].table.rows.every((r) => r.label !== "Transferred"), "no historical row among the active statuses");
+    assert.match(card.groups[0].hint, /Material constraints assessed for all [\d,]+ active batches/); assert.match(card.groups[0].hint, /historical transferred-only positions/);
     assert.match(card.groups[0].hint, /overlap/);
     assert.ok(card.dates[0].startsWith("Current pipeline position as read on") || /not a closing position/.test(card.dates.join(" ")));
     const all = text(briefingHtml(doc)) + " " + text(detailHtml(doc, "production")) + " " + pdfText(doc);
@@ -158,27 +165,31 @@ test("the pipeline matrix does not equate shortage lines with blocked batches: l
 });
 test("identical product and batch rows are one batch; the same batch number under another product id is another", async () => {
   const doc = await get("daily");
-  const rows = doc.sections.pipeline.data.rows, n0 = M.pipelineMatrix(doc).total;
-  rows.push({ ...rows[0], row_key: "dup:1" });
+  const rows = doc.sections.pipeline.data.rows, n0 = M.pipelineMatrix(doc).total, a0 = rows.find((r) => r.primary_state === "WIP");
+  rows.push({ ...a0, row_key: "dup:1" });
   assert.equal(M.pipelineMatrix(doc).total, n0, "a duplicate row of the same identity is counted once");
-  rows.push({ ...rows[0], row_key: "other:1", product_id: 999999 });
+  rows.push({ ...a0, row_key: "other:1", product_id: 999999 });
   assert.equal(M.pipelineMatrix(doc).total, n0 + 1, "another product id is another batch");
 });
-test("gate evidence: absent gates show '—' (never zero); partial gates show 'n of known'; the unique blocked total is withheld unless complete", async () => {
-  const none = await (async () => { const m = createMock({ gates: "none" }); return (await createReportApi({ getToken: async () => "t", transport: m.transport }).document("daily", C.defaultEnd("daily"))).doc; })();
+test("gate evidence: unassessed active batches show '—' (never zero); partially assessed statuses say 'n of known'; coverage is stated once; totals cover assessed batches", async () => {
+  const none = await getWith({ gates: "none" });
   const mxn = M.pipelineMatrix(none);
-  assert.ok(mxn.complete && mxn.rmGate === "none" && mxn.pmGate === "none");
+  assert.ok(mxn.complete && mxn.rmGate === "none" && mxn.pmGate === "none" && mxn.rmAssessed === 0);
   let card = briefingCards(none).find((c) => c.id === "production");
   assert.ok(card.groups[0].table.rows.every((r) => r.cells[1] === "—" && r.cells[2] === "—"), "no gate evidence: dashes, not zeros");
+  assert.match(card.groups[0].hint, /not assessed for any active batch/);
   assert.equal(M.managementMarkers(none).production.tone, "unknown");
-  const part = await (async () => { const m = createMock({ gates: "partial" }); return (await createReportApi({ getToken: async () => "t", transport: m.transport }).document("daily", C.defaultEnd("daily"))).doc; })();
+  const part = await getWith({ gates: "partial" });
   const mxp = M.pipelineMatrix(part);
-  assert.equal(mxp.rmGate, "partial");
+  assert.equal(mxp.rmGate, "partial"); assert.ok(mxp.rmAssessed > 0 && mxp.rmAssessed < mxp.total);
   card = briefingCards(part).find((c) => c.id === "production");
-  const tr = card.groups[0].table.rows.find((r) => r.label === "Transferred");
-  assert.ok(tr && tr.cells[1] === "—", "a status with no gate rows shows a dash");
-  assert.ok(card.groups[0].table.rows.some((r) => /^\d[\d,]* of [\d,]+$/.test(r.cells[1]) || r.cells[1] !== "—"));
-  assert.ok(!card.groups[0].rows.some((r) => /unique/i.test(r.label)), "no unique blocked total when the gates are incomplete");
+  assert.ok(card.groups[0].table.rows.some((r) => /^[\d,]+ of [\d,]+$/.test(r.cells[1])), "a partially assessed status shows n of known");
+  assert.match(card.groups[0].hint, new RegExp(`assessed for ${C.fmtInt(mxp.rmAssessed)} of ${C.fmtInt(mxp.total)} active batches`));
+  assert.ok(card.groups[0].rows.some((r) => /unique/i.test(r.label)), "the unique blocked figure is among the assessed batches");
+  const info = text(briefingHtml(part));
+  assert.match(info, new RegExp(`assessed for ${C.fmtInt(mxp.rmAssessed)} of ${C.fmtInt(mxp.total)} active batches`), "one coverage statement in the infographic");
+  const live = await getWith({ gates: "live" });
+  assert.ok(M.pipelineMatrix(live).rmAssessed < M.pipelineMatrix(live).total, "the live-like fixture leaves a few active batches unmatched");
 });
 test("production without a complete pipeline is 'not available', never zero", async () => {
   const doc = await get("daily");
@@ -259,22 +270,27 @@ test("materials by category: RM, PM and IND columns reconcile to the scope total
   const d2 = JSON.parse(JSON.stringify(doc)); d2.sections.materials.data.by_category.push({ code: "UNCLASSIFIED", label: "Unclassified", rows: 12, known_value: 0, no_usable_rate: 12 });
   assert.deepEqual(materialsMatrix(M.materialsByCategory(d2)).head, ["", "RM", "PM", "IND", "Unclassified"]);
 });
-test("materials with the synthetic per-category evidence: in-stock, out-of-stock and review counts, and an IND priority from governed consumption and cover", async () => {
-  const d = await getWith({ categoryEvidence: true }), mc = M.materialsByCategory(d), t = materialsMatrix(mc);
+test("materials with per-category evidence: in-stock, out-of-stock, negative, missing counts, canonical blocker priorities for RM and PM, and an IND priority from certified cover", async () => {
+  const d = await getWith({ categoryEvidence: true }), mc = M.materialsByCategory(d), t = materialsMatrix(mc), be = M.blockerEvidence(d);
   assert.deepEqual(t.rows.find((r) => r.label === "Items in stock").cells, ["2,000", "1,700", "930"]);
   assert.deepEqual(t.rows.find((r) => r.label === "Items out of stock").cells, ["400", "150", "30"]);
-  assert.deepEqual(t.rows.find((r) => r.label === "Items to review").cells, ["10", "10", "1"]);
+  assert.deepEqual(t.rows.find((r) => r.label === "Negative stock").cells, ["2", "1", "0"]);
+  assert.deepEqual(t.rows.find((r) => r.label === "Missing quantity").cells, ["8", "9", "1"]);
+  for (const k of ["RM", "PM"]) {
+    const pr = mc.cols.find((c) => c.code === k).priority;
+    assert.equal(pr.source, "blocker", `${k} priority comes from the canonical blocker ranking`);
+    assert.equal(pr.name, be.cats[k].items[0].name); assert.equal(pr.batches, be.cats[k].items[0].batches);
+    assert.ok(be.cats[k].items.every((x, i, a) => i === 0 || a[i - 1].batches >= x.batches), "ranked by distinct batch impact");
+    assert.match(priorityMaterialLine(pr), /production batch(es)? blocked$/);
+  }
   const ind = mc.cols.find((c) => c.code === "IND").priority;
   assert.equal(ind.source, "inventory"); assert.equal(ind.name, "Industrial LPG cylinder, 19 kg commercial");
   assert.match(priorityMaterialLine(ind), /0\.25 months of cover/);
-  assert.equal(mc.cols.find((c) => c.code === "RM").priority.source, "constraint", "RM priority comes from demonstrated production constraints");
-  assert.equal(mc.cols.find((c) => c.code === "PM").priority.source, "constraint");
-  // IND is never tied to production batch shortages: a shortage line of kind IND (or any invented one) cannot create an IND priority
   const plain = await get("daily"), ind2 = M.materialsByCategory(plain).cols.find((c) => c.code === "IND");
   assert.equal(ind2.priority, null, "no governed IND evidence: no priority invented");
   const card = briefingCards(plain).find((c) => c.id === "materials");
   assert.ok(card.groups.find((g) => g.title === "Priority materials").rows.some((r) => r.label === "IND priority material" && /not available/i.test(r.value)));
-  const info = text(briefingHtml(plain)); assert.match(info, /Evidence not available/);
+  assert.match(text(briefingHtml(plain)), /Evidence not available/);
 });
 test("category priority: RM and PM are the materials holding up the most batches (batches, then lines, then name, then id); no overdue ranking", async () => {
   const doc = await get("daily");
@@ -310,11 +326,8 @@ test("the materials card and overlay carry the category matrix, the category pri
   assert.deepEqual(card.groups.map((g) => g.title), ["Stock by category", "Priority materials", "Physical shortage evidence", "Stock position"]);
   assert.deepEqual(card.groups[0].table.head, ["", "RM", "PM", "IND"]);
   const d = text(detailHtml(doc, "materials"));
-  for (const x of ["Stock by category", "Priority material by category", "With zero quantity", "Stock value is not evidence of a shortage"]) assert.match(d, new RegExp(x));
-  const rows = doc.sections.material_shortages.data.rows;
-  for (const r of rows) if (r.assessment === "PHYSICAL_SHORTAGE") r.assessment = "REVIEW";
-  rows.push({ assessment: "PHYSICAL_SHORTAGE", kind: "RM", product_id: 1, product_name: "P", batch_number: "B1", material_id: 77, material: LONG_MATERIAL, uom: "L", required: 1, ready: 0, available: 0, shortage: 1 });
-  assert.ok(text(briefingHtml(doc)).includes(LONG_MATERIAL) && pdfText(doc).includes(LONG_MATERIAL.slice(0, 30)));
+  for (const x of ["Stock by category", "Priority material by category", "With zero quantity", "Stock value is not evidence of a shortage", "Raw material blockers \\(queue gates\\)", "Packing material blockers", "blockers by reason"]) assert.match(d, new RegExp(x));
+  assert.ok(text(briefingHtml(doc)).includes(LONG_MATERIAL) || pdfText(doc).includes(LONG_MATERIAL.slice(0, 30)), "the long material name appears whole in a presentation");
 });
 
 // ---- dates: source evidence, never an invented common cut-off ----------------------------------------------------------------------------------
@@ -498,22 +511,101 @@ test("infographic critical stock item: a ranked or unranked named item reads 'Cr
   assert.equal(none.blocks.some((b) => b.type === "prio"), false, "no named evidence, no invented item");
   assert.ok(none.blocks.some((b) => b.type === "cells"), "the aggregate indicators remain");
 });
-test("infographic: five full-width cards, no pills, a compact pipeline matrix and materials matrix, category priorities, no overdue wording and no repeated figures", async () => {
+test("infographic: five full-width cards, no pills, no tables; a segmented active-pipeline bar with stage lines; category bands with one priority each; no overdue wording", async () => {
   for (const kind of KINDS) {
-    const doc = await getWith({ categoryEvidence: true, namedSku: "ranked" }, kind), sh = M.shortageInsight(doc);
-    const ig = infographicCards(doc), prio = ig.find((c) => c.id === "materials").blocks.find((b) => b.type === "prio");
-    assert.deepEqual(prio.items.map((x) => x.tag), ["RM", "PM", "IND"]);
-    assert.equal(prio.items[0].name, sh.topRM.name); assert.equal(prio.items[1].name, sh.topPM.name);
-    assert.match(prio.items[0].line, new RegExp(`^${sh.topRM.batches} batch(es)? affected`));
-    const html = briefingHtml(doc), t = text(html);
-    assert.ok(t.includes(sh.topRM.name), "the material name is not truncated");
-    assert.doesNotMatch(t, /past[ -]due|overdue|attention|Of which|subset of/i);
-    assert.doesNotMatch(html, /pb-mk|mk-i/, "no card-level pills or badges");
+    const doc = await getWith({ categoryEvidence: true, namedSku: "ranked" }, kind), be = M.blockerEvidence(doc), mx = M.pipelineMatrix(doc);
+    const ig = infographicCards(doc), html = briefingHtml(doc), t = text(html);
     assert.deepEqual(ig.map((c) => c.id), ["sales", "production", "fg", "materials", "finance"]);
-    assert.equal((html.match(/class="pb-mx"/g) || []).length, 2, "one pipeline matrix and one materials matrix");
-    const px = html.match(/<table class="pb-mx">.*?<\/table>/)[0];
-    for (const l of ["Not initiated", "Work in process", "Finished bulk", "Bottled stock", "Mixed stages", "Transferred", "RM blocked", "PM blocked"]) assert.ok(px.includes(l), l);
+    assert.doesNotMatch(html, /<table|<th[ >]|<thead/, "no conventional table anywhere in the infographic");
+    assert.doesNotMatch(html, /pb-mk|mk-i/, "no card-level pills or badges");
+    assert.doesNotMatch(t, /past[ -]due|overdue|attention|Shortage lines/i);
+    const pipe = ig.find((c) => c.id === "production").blocks.find((b) => b.type === "pipeline");
+    assert.equal(pipe.total, C.fmtInt(mx.total), "the headline is the ACTIVE batch count");
+    assert.deepEqual(pipe.stages.map((x) => x.state), ["NOT_INITIATED", "WIP", "FG_BULK", "BOTTLED", "MIXED"]);
+    assert.ok(!t.includes("Transferred 2,304") && !/2,683/.test(t), "historical transferred-only positions are not in the infographic pipeline");
+    assert.equal((html.match(/<i class="pb-t-/g) || []).length, mx.rows.length * 2, "one bar segment and one dot per active stage");
+    for (const l of ["Not initiated", "Work in process", "Finished bulk", "Bottled stock", "Mixed stages"]) assert.ok(t.includes(l), l);
+    assert.match(t, /Material constraints assessed for all [\d,]+ active batches/); assert.equal((t.match(/Material constraints assessed/g) || []).length, 1);
+    const cats = ig.find((c) => c.id === "materials").blocks.find((b) => b.type === "cats").items;
+    assert.deepEqual(cats.map((x) => x.tag), ["RM", "PM", "IND"]);
+    assert.equal(cats[0].name, be.cats.RM.items[0].name); assert.equal(cats[1].name, be.cats.PM.items[0].name);
+    assert.equal(cats[0].metric, `${C.fmtInt(be.cats.RM.items[0].batches)} production batches blocked`);
+    assert.match(cats[2].metric, /months of cover/);
+    assert.ok(cats.every((x) => x.stats.some((y) => /in stock/.test(y.t)) && x.stats.some((y) => /out of stock/.test(y.t))));
+    assert.doesNotMatch(t, /Items to review|Items in stock/);
     assert.match(t, /Bulk received/); assert.match(t, /Units packed/); assert.match(t, new RegExp(`During the ${{ daily: "day", weekly: "week", monthly: "month" }[kind]}`, "i"));
-    assert.ok(html.length < 24000, "compact markup");
+    assert.ok(html.length < 26000, "compact markup");
   }
+});
+
+// ---- canonical blocker evidence (peq_material_blocker_evidence_v1) ---------------------------------------------------------------------------------
+test("blocker evidence: categories, ranked priority items, reasons and trace rows reconcile; RM and PM priorities come from the returned ranking, not from physical-shortage lines", async () => {
+  const doc = await get("daily"), be = M.blockerEvidence(doc), mx = M.pipelineMatrix(doc);
+  assert.ok(be.traceComplete && be.rows.length === be.lineCount);
+  for (const k of ["RM", "PM"]) {
+    const c = be.cats[k], rr = be.rows.filter((r) => r.kind === k);
+    assert.equal(c.blocked, k === "RM" ? mx.rm : mx.pm, "the pipeline gate counts and the blocker evidence agree");
+    assert.equal(c.lines, rr.length); assert.equal(c.explained, new Set(rr.map((r) => `${r.product_id}|${r.batch_number}`)).size);
+    assert.equal(c.blocked, c.explained + c.unexplained);
+    assert.equal(c.reasons.reduce((a, x) => a + x.lines, 0), c.lines, "reason lines add up to the lines");
+    assert.ok(c.reasons.reduce((a, x) => a + x.batches, 0) >= c.explained, "reasons overlap: their batch counts are not additive");
+    const top = c.items[0];
+    assert.equal(top.batches, new Set(rr.filter((r) => r.material_id === top.id).map((r) => `${r.product_id}|${r.batch_number}`)).size);
+  }
+  // physical-shortage lines are removed entirely: the priority is still the canonical one
+  const d2 = await get("daily");
+  for (const r of d2.sections.material_shortages.data.rows) r.assessment = "REVIEW";
+  assert.equal(M.shortageInsight(d2).lines, 0);
+  assert.equal(M.materialsByCategory(d2).cols.find((c) => c.code === "RM").priority.name, be.cats.RM.items[0].name, "no physical shortage, yet the RM blocker priority is shown");
+  assert.equal(M.materialsByCategory(d2).cols.find((c) => c.code === "RM").priority.source, "blocker");
+  // an inconsistent unit has no unit and no quantity; blocker records never create a quantity
+  const inconsistent = be.cats.RM.items.find((x) => x.uom === null);
+  assert.ok(inconsistent, "the fixture has a material with inconsistent units"); assert.ok(!("shortage" in inconsistent));
+  const info = text(briefingHtml(doc)); assert.doesNotMatch(info, /short by/);
+});
+test("blocker evidence: incomplete detail, an unresolved batch group, a restricted preview and absent evidence are never shown as zero or invented", async () => {
+  const part = await getWith({ blockers: "partial" }), bp = M.blockerEvidence(part);
+  assert.ok(bp.cats.PM.unexplained > 0 && bp.cats.PM.state === "PARTIAL");
+  const d = text(detailHtml(part, "materials")); assert.match(d, /Without a resolved reason/); assert.match(d, /partial/);
+  assert.match(narrative(part).materials, /without a resolved reason/);
+  const prev = await getWith({ blockers: "preview" }), bw = M.blockerEvidence(prev);
+  assert.equal(bw.traceComplete, false); assert.equal(bw.rows, null);
+  assert.ok(bw.cats.RM.items.length > 0 && bw.cats.RM.items.length <= 10, "the preview keeps the ranked top materials");
+  assert.equal(buildAnnexures(prev).some((a) => a.id === "annex-blockers"), false, "no trace annexure without trace rows");
+  const full = await get("daily"); assert.ok(buildAnnexures(full).some((a) => a.id === "annex-blockers"));
+  const none = await getWith({ blockers: false });
+  assert.equal(M.blockerEvidence(none), null);
+  assert.equal(M.materialsByCategory(none).cols.find((c) => c.code === "RM").priority.source, "constraint", "without blocker evidence the physical-shortage fallback is labelled as such");
+  assert.match(priorityMaterialLine(M.materialsByCategory(none).cols.find((c) => c.code === "RM").priority), /with a physical shortage/);
+  const un = await get("daily"); un.sections.material_shortages.data.blocker_evidence.categories[1] = { kind: "PM", assessed_batches: null, gate_blocked_batches: null, explained_batches: null, unexplained_batches: null, blocker_lines: null, named_materials: null, evidence_state: "UNASSESSED", priority_items: [], reason_breakdown: [] };
+  const du = text(detailHtml(un, "materials")); assert.match(du, /not assessed/);
+  assert.match(narrative(un).materials, /Packing-material blocker evidence is not assessed/);
+  const card = briefingCards(un).find((c) => c.id === "materials"), row = card.groups.find((g) => g.title === "Priority materials").rows.find((r) => r.label === "PM priority material");
+  assert.ok(/not available|No blocking/i.test(row.value + (row.sub || "")), "unassessed PM shows no invented priority");
+});
+test("the PDF carries the active pipeline, the separate historical record, canonical blocker rankings, reasons, the trace annexure and reconciled proofs", async () => {
+  const doc = await get("monthly"), t = pdfText(doc), ann = buildAnnexures(doc), mx = M.pipelineMatrix(doc);
+  for (const x of ["Current active pipeline position", "Historical record", "Canonical production blockers", "blocking the most batches", "blocker reason", "Distinct active batches in the pipeline", "RM blocker lines", "PM batches with a named blocker"]) assert.match(t, new RegExp(x));
+  assert.match(t, /Agrees/);
+  assert.doesNotMatch(t, /Differs by/);
+  const pipe = ann.find((a) => a.id === "annex-pipeline"); assert.equal(pipe.rows.length, mx.allTotal, "the annexure lists every batch, active and historical");
+  assert.ok(pipe.rows.some((r) => r[0] === "Transferred only" || /Transferred/.test(r[0])), "historical rows stay in the pipeline annexure");
+  const bl = ann.find((a) => a.id === "annex-blockers"); assert.equal(bl.rows.length, M.blockerEvidence(doc).lineCount);
+  assert.deepEqual(bl.cols.map((c) => c.h), ["Kind", "Product", "Batch", "Stage", "Material", "Unit", "Reason"]);
+  assert.ok(bl.rows.some((r) => r[5] === "—"), "an inconsistent unit is a dash, not an invented unit");
+  // a tampered trace row is a difference
+  const tr = doc.sections.material_shortages.data.blocker_evidence.rows[0]; tr.kind = tr.kind === "RM" ? "PM" : "RM";
+  assert.match(pdfText(doc), /Differs by/);
+});
+
+// ---- finished goods: honest cover wording -------------------------------------------------------------------------------------------------------
+test("critical stock item: a small positive stock never reads as zero cover; a true stock-out stays a stock-out", () => {
+  const base = { name: "Sample 450 ml", location: "KKD_MAIN", demand: 900 };
+  assert.match(criticalLine({ ...base, stock: 4, cover: 0.004 }), /^Less than 1 day of cover · 4 available · demand 900 a month · KKD MAIN$/);
+  assert.doesNotMatch(criticalLine({ ...base, stock: 4, cover: 0.004 }), /0 months|Out of stock/);
+  assert.match(criticalLine({ ...base, stock: 60, cover: 0.07 }), /^2 days of cover/);
+  assert.match(criticalLine({ ...base, stock: 450, cover: 0.5 }), /^15 days of cover/);
+  assert.match(criticalLine({ ...base, stock: 900, cover: 1 }), /^1 months of cover|^1 month/);
+  assert.match(criticalLine({ ...base, stock: 0, cover: 0 }), /^Out of stock/);
+  assert.match(criticalLine({ name: "x", stock: 4, cover: 0.001 }), /^Less than 1 day of cover/, "supported by cover alone when demand is not stated");
 });

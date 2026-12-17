@@ -1,9 +1,9 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261217-pr8";
-import { esc } from "./periodic-reporting-charts.js?v=20261217-pr8";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr8";
-import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261217-pr8";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261217-pr9";
+import { esc } from "./periodic-reporting-charts.js?v=20261217-pr9";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr9";
+import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261217-pr9";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -53,6 +53,8 @@ function production(doc) {
     const T = pipelineTable(pw.matrix);
     out.push(table(T.head.map((h, i) => (i ? { h, n: 1 } : h)), T.rows.map((r) => [esc(r.label), ...r.cells.map((c) => esc(c))]), `Current pipeline position${src.pipeline.read ? `, read on ${fmtDate(src.pipeline.read)}` : ""}`));
     out.push(`<p class="ps-fine">${esc(gateNote(pw.matrix))}</p>`);
+    const hx = pw.matrix.history;
+    if (hx) out.push(kv([["Historical transferred-only positions", esc(fmtInt(hx.batches))], ["Treatment", "Kept apart from the active pipeline; listed in Annexure H"]], "Historical record (not in the active pipeline)"));
   }
   if (pw.activity) out.push(kv([["Bulk received", pw.activity.receipts.length ? pw.activity.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : "none recorded"], ["Units packed", esc(fmtInt(pw.activity.filled))], ["Units transferred to finished goods", esc(fmtInt(pw.activity.transferred))]], `Activity during ${noun}`));
   const wide = [];
@@ -73,7 +75,7 @@ function fg(doc) {
   if (cr.zeroDemand?.findings != null) act.push(["Zero-stock positions with recorded demand", `${esc(fmtInt(cr.zeroDemand.findings))}${cr.zeroDemand.denominator != null ? ` of ${esc(fmtInt(cr.zeroDemand.denominator))} assessed SKU-and-godown positions` : ""}`]);
   if (cr.lowCover?.findings != null) act.push(["Under-one-month positions with recorded demand", esc(fmtInt(cr.lowCover.findings))]);
   const c = cr.critical;
-  if (c) act.push(["Critical stock item", `${esc(c.name)}${c.location ? `, ${esc(String(c.location).replace(/_/g, " "))}` : ""}${c.stock != null ? `; ${esc(fmtPkg(c.stock))} packs in stock` : ""}${c.demand != null ? `; demand ${esc(fmtPkg(c.demand))} packs a month` : ""}${c.cover != null ? `; ${esc(fmtQty(c.cover))} months of cover` : ""}`]);
+  if (c) act.push(["Critical stock item", `${esc(c.name)}${c.location ? `, ${esc(String(c.location).replace(/_/g, " "))}` : ""}${c.stock != null ? `; ${esc(fmtPkg(c.stock))} packs in stock` : ""}${c.demand != null ? `; demand ${esc(fmtPkg(c.demand))} packs a month` : ""}; ${esc(coverStatus(c).toLowerCase().replace(/^out of stock$/, "out of stock"))}`]);
   const statusTbl = cov ? table(["Stock cover (every SKU in exactly one status)", { h: "SKUs", n: 1 }, { h: "Stock value", n: 1 }], cov.rows.map((r) => [esc(r.label), esc(fmtInt(r.skus)), esc(r.value === null ? (r.skus === 0 ? "—" : "n/a") : money(r.value))]).concat([[`<b>All SKUs</b>`, `<b>${esc(fmtInt(cov.sum))}</b>`, `<b>${esc(cov.valueSum === null ? "n/a" : money(cov.valueSum))}</b>`]]), "Items by stock cover") : "";
   const gap = c ? "" : note(cr.assessed ? "Named SKU evidence is not part of this report yet: the governed finished-goods alerts return counts but no listed items. A named most-critical SKU needs a server addition (see the on-demand reporting documentation)." : "Named SKU evidence comes from the governed finished-goods alerts, which are not part of this report for your access.");
   return { title: "Finished Goods", sub: sd.asOf ? `Stock as at ${fmtDate(sd.asOf)}` : "Latest stock position", body: `<div class="ps-two">${act.length ? kv(act, "Priority items") : ""}${kv(rows, "Position")}</div>${statusTbl}${gap}`, fine: "A stock-out with recorded demand is more actionable than a zero-stock SKU without demand evidence. Positions are SKU-and-godown pairs; SKUs are counted once in exactly one cover status." };
@@ -86,7 +88,17 @@ function materials(doc) {
     const r = [["Physical shortage lines (material-by-batch)", esc(sh.complete ? fmtInt(sh.lines) : sh.lines ? `${fmtInt(sh.lines)} observed; the line evidence is incomplete, so other shortages cannot be ruled out` : "not established; the line evidence is incomplete")], ["Distinct materials short", esc(fmtInt(sh.materials))], ["Distinct batches affected", esc(fmtInt(sh.batches))]];
     r.push(["Lines by kind", `${esc(fmtInt(sh.rm))} raw · ${esc(fmtInt(sh.pm))} packing`]);
     const top = sh.ranked.slice(0, 8);
-    out.push(`<div class="ps-two">${kv(r, "Physical shortages")}${top.length ? table(["Material", "Kind", "Unit", { h: "Batches held up", n: 1 }, { h: "Lines", n: 1 }], top.map((x) => [esc(x.name), x.kind === "PM" ? "Packing" : "Raw", esc(x.uom ? uom(x.uom) : "mixed"), esc(fmtInt(x.batches)), esc(fmtInt(x.lines))]), "Materials holding up the most batches") : ""}</div>`);
+    out.push(`<div class="ps-two">${kv(r, "Physical shortages (book assessments)")}${top.length ? table(["Material", "Kind", "Unit", { h: "Batches held up", n: 1 }, { h: "Lines", n: 1 }], top.map((x) => [esc(x.name), x.kind === "PM" ? "Packing" : "Raw", esc(x.uom ? uom(x.uom) : "mixed"), esc(fmtInt(x.batches)), esc(fmtInt(x.lines))]), "Materials holding up the most batches") : ""}</div>`);
+  }
+  const be = M.blockerEvidence(doc);
+  if (be) {
+    for (const kind of ["RM", "PM"]) {
+      const c = be.cats[kind]; if (!c) continue;
+      const nm = kind === "RM" ? "Raw material" : "Packing material";
+      out.push(`<div class="ps-two">${kv([["Active batches assessed", esc(c.assessed === null ? "not assessed" : fmtInt(c.assessed))], ["Batches blocked by the gate", esc(c.blocked === null ? "not assessed" : fmtInt(c.blocked))], ["Explained by a named material", esc(c.explained === null ? "not assessed" : fmtInt(c.explained))], ["Without a resolved reason", esc(c.unexplained === null ? "not assessed" : fmtInt(c.unexplained))], ["Blocker lines", esc(c.lines === null ? "not assessed" : fmtInt(c.lines))], ["Evidence", esc(String(c.state).replace(/_/g, " ").toLowerCase())]], `${nm} blockers (queue gates)`)}${c.items.length ? table(["Material", { h: "Batches blocked", n: 1 }, { h: "Lines", n: 1 }], c.items.slice(0, 10).map((x) => [esc(x.name), esc(fmtInt(x.batches)), esc(fmtInt(x.lines))]), `${nm}s blocking the most batches`) : ""}</div>`);
+      if (c.reasons.length) out.push(table(["Blocker reason", { h: "Batches", n: 1 }, { h: "Lines", n: 1 }], c.reasons.map((x) => [esc(M.blockerClassLabel(x.cls)), esc(x.batches === null ? "—" : fmtInt(x.batches)), esc(x.lines === null ? "—" : fmtInt(x.lines))]), `${nm} blockers by reason`));
+    }
+    out.push(`<p class="ps-fine">Queue blockers count distinct batches; a batch can have several reasons, so reasons overlap and are not added. No quantity is derived from blocker records, and a queue blocker is not a confirmed physical stock shortage.</p>`);
   }
   const mc = M.dataOf(doc, "materials") || M.dataOf(doc, "material_shortages") ? M.materialsByCategory(doc) : null;
   if (mc) {
