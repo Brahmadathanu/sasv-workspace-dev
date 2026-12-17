@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 key = secrets.token_hex(32)
@@ -21,7 +22,7 @@ def encode(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=")
 
 
-def request(name, body, identity=1, expected=200):
+def request(name, body, identity=1, expected=200, error_code=None):
     headers = {"Content-Type": "application/json"}
     if identity:
         claims = {"role": "authenticated",
@@ -39,7 +40,7 @@ def request(name, body, identity=1, expected=200):
         result = json.load(response)
         assert response.status == expected or (expected == 500 and response.status == 400), (identity, response.status, result)
         if expected != 200:
-            assert result["code"] == ("55000" if expected == 500 else "42501"), result
+            assert result["code"] == (error_code or ("55000" if expected == 500 else "42501")), result
         return result
 
 
@@ -96,3 +97,52 @@ try:
 finally:
     process.terminate()
     process.wait(timeout=10)
+
+# Test the new overload with signed HTTP without modifying the original fixture
+# database or its snapshot count. PostgreSQL service is disposable CI only.
+def psql(database, *args):
+    subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-d", database, *args], check=True)
+
+uri = urllib.parse.urlsplit(env["PGRST_DB_URI"])
+assert uri.path == "/postgres" and uri.hostname in ("localhost", "127.0.0.1"), "disposable loopback fixture only"
+psql("postgres", "-c", "CREATE DATABASE bank_http_fixture TEMPLATE postgres")
+bank_process = None
+try:
+    psql("bank_http_fixture", "-f", "bank-http-fixture.sql")
+    bank_env = dict(env, PGRST_DB_URI=urllib.parse.urlunsplit(uri._replace(path="/bank_http_fixture")))
+    bank_process = subprocess.Popen([sys.argv[1]], env=bank_env)
+    for _ in range(100):
+        try:
+            with urllib.request.urlopen(base + "/", timeout=1):
+                break
+        except urllib.error.URLError:
+            time.sleep(.1)
+    else:
+        raise RuntimeError("Bank PostgREST fixture did not start")
+    wip = dict(p_kind="wip", p_end="2026-11-30")
+    for stages, total in [(["WIP"], 17), (["FG_BULK"], 15), (["BOTTLED"], 28),
+                          (["WIP", "FG_BULK"], 32), (["WIP", "BOTTLED"], 45),
+                          (["FG_BULK", "BOTTLED"], 43), (["WIP", "FG_BULK", "BOTTLED"], 60)]:
+        doc = request("report_document", dict(wip, p_stages=stages))
+        data = doc["sections"]["wip"]["data"]
+        assert doc["generation_state"] == "ON_DEMAND" and doc["sections"]["wip"]["status"] == "CERTIFIED"
+        assert data["bank_total"] == total and data["selected_stages"] == stages
+        assert data["bank_issue_allowed"] and len(data["rows"]) == len(stages)
+        assert not any(k in doc for k in ("snapshot_id", "publication_state", "bank_stages"))
+    assert request("report_document", wip)["sections"]["wip"]["data"]["bank_total"] == 60
+    for stages in [[], ["UNKNOWN"], "WIP"]:
+        request("report_document", dict(wip, p_stages=stages), expected=400, error_code="22023")
+    for who in [None, 2, 3]:
+        request("report_document", dict(wip, p_stages=["FG_BULK"]), who, 403 if who else 401)
+    daily = dict(p_kind="daily", p_end="2026-12-14")
+    data = request("report_document", daily)["sections"]["pipeline"]["data"]["active_queue_coverage"]
+    assert data["active_pipeline_rows"] == 8 and data["matched_queue_rows"] == 2
+    assert data["physical_stoppage_count"] is None
+    assert "active_queue_coverage" not in (request("report_section", dict(daily, p_section="pipeline"), 2)["data"] or {})
+    request("report_document", dict(daily, p_stages=["WIP"]), expected=400, error_code="22023")
+    print("BANK_SIGNED_HTTP_ACCEPTANCE: seven selections, default, invalid inputs, issuer isolation and queue coverage passed")
+finally:
+    if bank_process is not None:
+        bank_process.terminate()
+        bank_process.wait(timeout=10)
+    psql("postgres", "-c", "DROP DATABASE bank_http_fixture")
