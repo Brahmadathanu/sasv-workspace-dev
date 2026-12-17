@@ -1,6 +1,8 @@
 # Monthly manufacturing valuation and management readiness — client implementation handover
 17 December 2026 IST | server PR #636 | production migration 20261217175033
 
+> **HOLD — superseded release sequence (18 December 2026):** The owner has not dispatched this assignment. Do not begin Claude/client work yet. First complete and verify [independent stage-aware material readiness server remediation](PERIODIC_REPORTING_READINESS_SERVER_HANDOVER_20261218.md). The bank contract below remains the tested baseline, but the GM section and client acceptance must be revised against the resulting canonical readiness contract. Do not pass this document unchanged to Claude.
+
 ## Owner objective
 Finish the fourth report inside the existing Executive Intelligence Periodic Reporting lens, not a new module. A professional monthly manufacturing inventory valuation statement supplements Tally stock for manufacturing inventory not yet transferred to the FG store. Do not duplicate Tally inventory. The existing workbook is evidence of intent, not a design template. Keep the three existing daily, weekly, monthly management reports concise; correct the misleading material-blockage claim across their screen, infographic PNG, PDF and drill-downs. No Excel, new snapshot/archive feature, new rate master, automatic publication, scheduling or Electron release. No unrelated protected file or access changes.
 
