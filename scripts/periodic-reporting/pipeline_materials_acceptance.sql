@@ -292,4 +292,13 @@ DO $authenticated$ DECLARE d jsonb; BEGIN
  ASSERT d->>'generation_state'='ON_DEMAND';
 END $authenticated$;
 RESET ROLE;
+-- Additional isolated bank-close lifecycle tests; existing assertions above unchanged.
+\ir bank-close-integration-acceptance.sql
+\if :{?bank_http_fixture}
+DO $$ BEGIN ASSERT current_database()='bank_http_fixture'; END $$;
+-- Restore the approved *synthetic* pointer after the revocation test for signed HTTP.
+UPDATE costing.v_costing_period_run_status SET approved_run_id=160 WHERE period_start='2026-11-01';
+COMMIT;
+\else
 ROLLBACK;
+\endif
