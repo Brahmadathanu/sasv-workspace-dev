@@ -290,7 +290,7 @@ test('installed Management Alerts publication and retrieval', async (context) =>
     assert.equal(sql("SELECT count(*) FROM app_private.ei_alerts_status WHERE actor='00000000-0000-0000-0000-000000000102';"),'0');
     assert.equal(runDispatch().attempts.length,0);
     assert.notEqual(pg.psql(db,role(owner,['alerts','finance'])+' SELECT app_private.ei_alerts_dispatch(6);').status,0);
-    await context.test('evidence and metadata closure on installed recovery and dispatcher', async () => {
+    await context.test('evidence and metadata closure on installed recovery and dispatcher', async (closureContext) => {
       const signedBefore = sql(object);
       const computeBefore = sql("SELECT md5(pg_get_functiondef('app_private.ei_alerts_compute(text)'::regprocedure));");
       const candidate = read('20261211122646_ei_r8_management_alerts_evidence_metadata.sql');
@@ -442,7 +442,7 @@ test('installed Management Alerts publication and retrieval', async (context) =>
       assert.equal(call(owner,['alerts','finance']).rows.length,4);
       assert.ok(JSON.parse(sql(role(owner,capabilities)+" SET test.external='yes';"+body)).rows
         .every((row)=>row.affected_entities===undefined && row.deep_link===undefined));
-      await context.test('bounded FG priority entity evidence follows canonical assessments and publication', async () => {
+      await closureContext.test('bounded FG priority entity evidence follows canonical assessments and publication', async () => {
         const originalCompute = sql("SELECT pg_get_functiondef('app_private.ei_alerts_compute(text)'::regprocedure);");
         const acl = sql("SELECT proacl::text||':'||prosecdef::text||':'||provolatile::text FROM pg_proc WHERE oid='app_private.ei_alerts_compute(text)'::regprocedure;");
         const priorityCandidate = read('fg_priority_evidence_candidate.sql');
