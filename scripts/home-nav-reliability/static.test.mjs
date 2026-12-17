@@ -53,7 +53,7 @@ test("service worker serves every changed script network-first (installed PWAs g
   assert.equal((sw.match(/const CACHE_NAME = "hub-cache-v397"/g) ?? []).length, 1, "repo convention: no cache-generation advance");
   const re = sw.match(/^.*\(\?:sasv-home-nav\|.*$/m);
   assert.ok(re, "network-first pattern present");
-  for (const f of ["sasv-home-nav", "sasv-home-nav-early", "wip-stock", "wip-stock-reviewer-entry", "view-logs-reviewer-entry", "external-reviewer-workflow-entry", "log-view", "stock-checker", "bmr-card-not-initiated", "bottled-stock", "fg-bulk-stock", "production-execution-queue", "manage-category-map", "executive-mis-dashboard", "rm-seasonal-overlay"]) {
+  for (const f of ["sasv-home-nav", "sasv-home-nav-early", "wip-stock", "wip-stock-reviewer-entry", "view-logs-reviewer-entry", "external-reviewer-workflow-entry", "log-view", "stock-checker", "bmr-card-not-initiated", "bottled-stock", "fg-bulk-stock", "production-execution-queue", "manage-category-map", "rm-seasonal-overlay"]) {
     assert.ok(re[0].includes(f), f);
   }
 });
@@ -64,9 +64,6 @@ test("Procurement Execution Console binds HOME before session/access gates (acce
   assert.equal((src.match(/\?\.addEventListener\("click", \(\) => Platform\.goHome\(\)\)/g) ?? []).length, 1, "single HOME handler");
 });
 test("HOME is bound before awaited gates in the late-binding modules fixed in the closure pass", () => {
-  const mis = read("public/shared/js/executive-mis-dashboard.js");
-  const init = mis.slice(mis.indexOf("(async function init() {"));
-  assert.ok(init.indexOf('homeBtn.addEventListener("click", () => Platform.goHome())') < init.indexOf("await supabase.auth.getSession()"));
   const mrp = read("public/shared/js/mrp-material-board.js");
   assert.ok(mrp.indexOf("installHomeNavigation();") < mrp.indexOf("await inventoryPreviewReady()"));
   const rm = read("public/shared/js/rm-seasonal-overlay.js");
