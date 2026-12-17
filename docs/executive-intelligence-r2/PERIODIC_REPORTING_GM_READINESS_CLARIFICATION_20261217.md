@@ -1,5 +1,7 @@
 # Owner and GM follow-up — production readiness and bank report completion (17 December 2026)
 
+> **18 December owner direction:** Historical diagnosis below remains valid for the observed cohort, but the parallel/early client recommendation is superseded. PR #636 is deployed and merged; the interim queue-coverage contract is diagnostic only. [Mandatory independent material readiness server handover](PERIODIC_REPORTING_READINESS_SERVER_HANDOVER_20261218.md) must be completed and verified before any Claude implementation. Do not reuse the suggested 25-unmatched wording as the final management solution.
+
 ## Fourth report: post-trial action
 Owner instructed that the Sudhipathram Kashayam Tablet BOM shall be added **after the trial runs**, before the first official bank close. Keep this in the release checklist. Use normal Costing Suite BOM entry, verified 10,000 Nos BMR SP856 and approved base UOM, recipe/yield/rates from the responsible department; no invented recipe or product-specific workaround. Refresh Costing, validate the resulting material and SKU snapshots, and obtain the required period approval. Continue the bank-report server integration now; exercise the missing-BOM refusal in trials. Do not change the master until the trial stage is finished and authoritative recipe is obtained.
 
