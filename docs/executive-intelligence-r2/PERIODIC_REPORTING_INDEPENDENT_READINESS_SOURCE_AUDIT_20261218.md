@@ -48,3 +48,6 @@ PM source uses v_product_sku_share_current_month (forecast or equal active SKU s
 5. Only after engineering/owner acceptance produce consolidated Claude assignment. SP856 BOM and Costing follow trial as directed; separate from bank close and management release. Note: if deferred SP856 blocks universal material readiness, management cannot receive a falsely complete headline; explicitly decide scoped verified report or await evidence.
 
 Progress checkpoint: investigation substantial; no production implementation, test certification or deployment completed. Owner communication must not imply server readiness complete.
+
+## Targeted Manjal follow-up
+Product 151 Meninokki Choornam has one mandatory root BOM line for stock item 569 Manjal Podi - Meninokki, 0.950 kg per 66 kg reference, marked stock_required. Affects NI batches 0203,0265,0266. Header last updated 7 Oct 2025; run 160 contains six other ingredient rows but no row for item 569, no Manjal-named replacement and no matching SEMI path. inv_rm_form_conversion has zero rows for consume item 569. This is a concrete source reconciliation exception, not authorization to assign another turmeric item's stock or recipe. Verify Costing exclusion/derivation and stock procurement basis with owner before correcting canonical master or evaluator.
