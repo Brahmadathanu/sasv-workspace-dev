@@ -1,14 +1,14 @@
 // Periodic Management Reporting — management report composition (daily, weekly, monthly).
 // Builds HTML strings from a document of sections (the complete on-demand report or the restricted preview). One composition feeds three outputs:
 // the screen/A4 report, the portrait share cards and the annexures. It displays server figures; it derives none.
-import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261217-pr7";
-import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261217-pr7";
-import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261217-pr7";
-import { story } from "./periodic-reporting-story.js?v=20261217-pr7";
-import { wipSummaryHtml } from "./periodic-reporting-wip.js?v=20261217-pr7";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr7";
+import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261217-pr8";
+import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261217-pr8";
+import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261217-pr8";
+import { story } from "./periodic-reporting-story.js?v=20261217-pr8";
+import { wipSummaryHtml } from "./periodic-reporting-wip.js?v=20261217-pr8";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr8";
 import { yieldText, pipelineTotals, exceptionReason, humanise, pipelineStateLabel, evidenceLabel, measureLabel } from "./ei-production-model.js?ei-r8=24";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr7";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr8";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -69,7 +69,7 @@ function kpis(doc, ctx) {
   const pv = M.pipelineVm(doc);
   if (pv.rows.length) {
     const c = Object.fromEntries(pv.counts.map((x) => [x.state, x.n]));
-    out.push(tile({ label: "Work in process", value: pv.complete ? esc(fmtInt(c.WIP || 0)) : na("partial"), unit: pv.complete ? "batches" : "", tone: "amber", sub: pv.complete ? `<b>${esc(fmtInt(pv.pastDue.length))}</b> past due · ${esc(fmtInt(c.NOT_INITIATED || 0))} not initiated` : "Preview rows only" }));
+    out.push(tile({ label: "Work in process", value: pv.complete ? esc(fmtInt(c.WIP || 0)) : na("partial"), unit: pv.complete ? "batches" : "", tone: "amber", sub: pv.complete ? `${esc(fmtInt(c.NOT_INITIATED || 0))} not initiated` : "Preview rows only" }));
   }
   const cv = M.constraintsVm(doc);
   if (cv.matrix && doc.kind !== "daily") {
@@ -141,7 +141,7 @@ function prodOps(doc, ctx) {
     const cur = M.prodSummary(doc, "production_summary"), prev = M.prodSummary(doc, "production_previous");
     const f = [cur?.filling?.packs ?? null, prev?.filling?.packs ?? null], t = [cur?.transfer?.packs ?? null, prev?.transfer?.packs ?? null];
     const lab = doc.kind === "daily" ? ["Day", "Previous day"] : doc.kind === "weekly" ? ["Week", "Previous week"] : ["Month", "Previous month"];
-    return `<div class="pr-two"><div><span class="pr-sub">Filled packs · ${esc(cur?.filling ? fmtInt(cur.filling.lines) + " SKU lines" : "")}</span>${compare3(f, (v) => `${fmtInt(v)} packs`, { labels: lab })}</div><div><span class="pr-sub">Packs transferred to FG · ${esc(cur?.transfer ? fmtInt(cur.transfer.lines) + " SKU lines" : "")}</span>${compare3(t, (v) => `${fmtInt(v)} packs`, { labels: lab })}</div></div><p class="pr-note">Recorded SKU operations in packs. Filling and FG transfer are different measures and are not combined.</p>`;
+    return `<div class="pr-two"><div><span class="pr-sub">Filled packs · ${esc(cur?.filling ? fmtInt(cur.filling.lines) + " SKU lines" : "")}</span>${compare3(f, (v) => `${fmtInt(v)} packs`, { labels: lab })}</div><div><span class="pr-sub">Units transferred to FG · ${esc(cur?.transfer ? fmtInt(cur.transfer.lines) + " SKU lines" : "")}</span>${compare3(t, (v) => `${fmtInt(v)} packs`, { labels: lab })}</div></div><p class="pr-note">Recorded SKU operations in packs. Filling and FG transfer are different measures and are not combined.</p>`;
   }, { wide: true, kicker: "Production" });
 }
 function prodDaily(doc, ctx) {
@@ -150,7 +150,7 @@ function prodDaily(doc, ctx) {
     const rows = M.prodDaily(doc);
     const lab = (i) => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i] || "";
     const pk = (r, m) => r.summary?.[m]?.packs ?? null;
-    return `<span class="pr-sub">Packs filled</span>${columns(rows.map((r, i) => ({ label: lab(i), value: pk(r, "filling") })), { fmt: fmtInt, tone: "blue" })}<span class="pr-sub">Packs transferred to FG</span>${columns(rows.map((r, i) => ({ label: lab(i), value: pk(r, "transfer") })), { fmt: fmtInt, tone: "teal" })}`;
+    return `<span class="pr-sub">Units packed</span>${columns(rows.map((r, i) => ({ label: lab(i), value: pk(r, "filling") })), { fmt: fmtInt, tone: "blue" })}<span class="pr-sub">Units transferred to FG</span>${columns(rows.map((r, i) => ({ label: lab(i), value: pk(r, "transfer") })), { fmt: fmtInt, tone: "teal" })}`;
   }, { wide: true, kicker: "Production" });
 }
 function prodFytd(doc, ctx) {
@@ -159,7 +159,7 @@ function prodFytd(doc, ctx) {
     const a = M.prodSummary(doc, "production_fytd"), b = M.prodSummary(doc, "production_prior_fytd");
     const uoms = [...new Set([a, b].filter(Boolean).flatMap((s) => s.receipts.map((r) => r.uom)))];
     const q = (s, u) => s?.receipts.find((x) => x.uom === u)?.qty ?? null;
-    return `<div class="pr-uom-grid">${uoms.map((u) => `<div class="pr-uom"><span class="pr-uom-h"><b>${esc(u)}</b></span>${compare3([q(a, u), q(b, u)], (v) => `${fmtQty(v)} ${u}`, { labels: [fiscalLabel(doc.to), "Prior FY, same period"] })}</div>`).join("")}</div><div class="pr-two pr-mt"><div><span class="pr-sub">Packs filled</span>${compare3([a?.filling?.packs ?? null, b?.filling?.packs ?? null], (v) => fmtInt(v), { labels: [fiscalLabel(doc.to), "Prior FY"] })}</div><div><span class="pr-sub">Packs to FG</span>${compare3([a?.transfer?.packs ?? null, b?.transfer?.packs ?? null], (v) => fmtInt(v), { labels: [fiscalLabel(doc.to), "Prior FY"] })}</div></div>`;
+    return `<div class="pr-uom-grid">${uoms.map((u) => `<div class="pr-uom"><span class="pr-uom-h"><b>${esc(u)}</b></span>${compare3([q(a, u), q(b, u)], (v) => `${fmtQty(v)} ${u}`, { labels: [fiscalLabel(doc.to), "Prior FY, same period"] })}</div>`).join("")}</div><div class="pr-two pr-mt"><div><span class="pr-sub">Units packed</span>${compare3([a?.filling?.packs ?? null, b?.filling?.packs ?? null], (v) => fmtInt(v), { labels: [fiscalLabel(doc.to), "Prior FY"] })}</div><div><span class="pr-sub">Units to FG</span>${compare3([a?.transfer?.packs ?? null, b?.transfer?.packs ?? null], (v) => fmtInt(v), { labels: [fiscalLabel(doc.to), "Prior FY"] })}</div></div>`;
   }, { wide: true, kicker: "Production" });
 }
 function batchPanel(doc, ctx) {
@@ -176,7 +176,7 @@ function fillingPanel(doc, ctx) {
     if (!so.rows.length) return `<p class="pr-state pr-state-unavail">No filling or FG transfer records in this period.</p>`;
     const byP = M.fillingByProduct(so.rows).sort((a, b) => b.filling - a.filling).slice(0, TOP.filling);
     const max = Math.max(...byP.map((p) => Math.max(p.filling, p.transfer)), 1);
-    return partialNote(doc, "filling_packing", ctx) + `<ul class="pr-dual">${byP.map((p) => `<li><span class="pr-dual-n"><b>${esc(p.product || "Unresolved")}</b><small>${fmtInt(p.skus)} SKU${p.skus === 1 ? "" : "s"}</small></span><span class="pr-dual-b"><i class="f" style="width:${((p.filling / max) * 100).toFixed(1)}%"></i><em>${esc(fmtInt(p.filling))}</em></span><span class="pr-dual-b"><i class="t" style="width:${((p.transfer / max) * 100).toFixed(1)}%"></i><em>${esc(fmtInt(p.transfer))}</em></span></li>`).join("")}</ul><div class="pr-key"><span><i class="f"></i>Packs filled</span><span><i class="t"></i>Packs to FG</span></div><p class="pr-note">Top ${byP.length} products by packs filled; ${fmtInt(so.rows.length)} SKU-level records are listed in the annexure.</p>`;
+    return partialNote(doc, "filling_packing", ctx) + `<ul class="pr-dual">${byP.map((p) => `<li><span class="pr-dual-n"><b>${esc(p.product || "Unresolved")}</b><small>${fmtInt(p.skus)} SKU${p.skus === 1 ? "" : "s"}</small></span><span class="pr-dual-b"><i class="f" style="width:${((p.filling / max) * 100).toFixed(1)}%"></i><em>${esc(fmtInt(p.filling))}</em></span><span class="pr-dual-b"><i class="t" style="width:${((p.transfer / max) * 100).toFixed(1)}%"></i><em>${esc(fmtInt(p.transfer))}</em></span></li>`).join("")}</ul><div class="pr-key"><span><i class="f"></i>Units packed</span><span><i class="t"></i>Units to FG</span></div><p class="pr-note">Top ${byP.length} products by packs filled; ${fmtInt(so.rows.length)} SKU-level records are listed in the annexure.</p>`;
   }, { wide: true, kicker: "SKU level" });
 }
 function exceptionsPanel(doc, ctx) {
@@ -216,15 +216,6 @@ function pipelinePanel(doc, ctx) {
     return partialNote(doc, "pipeline", ctx) + `<div class="pr-big"><b>${esc(fmtInt(pv.total ?? pv.rows.length))}</b> batches tracked${pv.complete ? "" : ` <small>(preview rows: ${esc(fmtInt(pv.rows.length))})</small>`}</div>${stackBar(segs)}${stock ? `<ul class="pr-facts pr-facts-tight">${stock}</ul>` : ""}<p class="pr-note">One row per product and batch; a mixed batch is one row. Transferred-only batches have finished-goods transfers recorded and no bulk or bottled stock remaining.</p>`;
   }, { wide: true, kicker: "Pipeline" });
 }
-function pastDuePanel(doc, ctx) {
-  return gated(doc, ctx, "pastdue", "Work in process past its due date", "pipeline", ["pipeline"], () => {
-    const pv = M.pipelineVm(doc);
-    if (!pv.pastDue.length) return `<p class="pr-state pr-state-ok">No work-in-process batch with a due date has passed it.</p>`;
-    const top = pv.pastDue.slice(0, 8);
-    return rankBars(top.map((x) => ({ label: `${x.product} · ${x.batch}`, value: x.days, text: `${x.days} d`, sub: x.due ? `due ${fmtDate(x.due)}` : "", tone: x.days > 30 ? "rust" : "amber" })), { tone: "amber" }) + `<p class="pr-note">${esc(fmtInt(pv.pastDue.length))} of ${esc(fmtInt(pv.wipCount))} WIP batches are past a recorded due date (IST days). Longest first; all rows in the annexure.</p>`;
-  }, { kicker: "Pipeline" });
-}
-
 // ---- Constraints ----------------------------------------------------------------------------------------------------------------------
 function constraintsPanel(doc, ctx) {
   return gated(doc, ctx, "constraints", "What is holding manufacturing back", "material_shortages", ["material_shortages"], () => {
@@ -348,7 +339,7 @@ function dKpis(doc) {
   }
   if (pv.rows?.length) {
     const c = Object.fromEntries(pv.counts.map((x) => [x.state, x.n]));
-    nodes.push({ label: "In process now", tone: pv.pastDue.length ? "amber" : "green", value: pv.complete ? `<b>${esc(fmtInt(c.WIP || 0))}</b>` : na("partial"), sub: pv.complete ? (pv.pastDue.length ? `<em class="pr-flow-warn">${esc(fmtInt(pv.pastDue.length))} past due</em>` : "none past due") : "" });
+    nodes.push({ label: "In process now", tone: "amber", value: pv.complete ? `<b>${esc(fmtInt(c.WIP || 0))}</b>` : na("partial"), sub: "" });
   }
   const flowHtml = nodes.length ? `<article class="pr-hero-card pr-hero-flow"><span class="pr-kpi-l">Production flow · ${esc(fmtDateShort(doc.to))}</span>${flow(nodes)}</article>` : "";
   return `<div class="pr-kpis pr-hero">${sales}${flowHtml}</div>`;
@@ -361,7 +352,6 @@ function dAttention(doc, ctx) {
     if (vm.state === "ok") alertsPresentation(vm).items.filter((i) => i.group === "attention").slice(0, 4).forEach((i) => items.push({ t: i.title, v: `${i.figure.text}${i.denominator ? ` of ${fmtInt(i.denominator)}` : ""}`, tone: "amber" }));
   }
   const pv = M.pipelineVm(doc);
-  if (pv.pastDue?.length) { const o = pv.pastDue[0]; items.push({ t: `${fmtInt(pv.pastDue.length)} work-in-process batches past their due date`, v: `oldest ${o.product} · ${o.batch}, ${fmtInt(o.days)} d`, tone: "rust" }); }
   const cv = M.constraintsVm(doc);
   if (cv.matrix) { const ph = cv.matrix.PHYSICAL_SHORTAGE; if (ph.RM + ph.PM) items.push({ t: "Material lines with a physical shortage", v: `${fmtInt(ph.RM + ph.PM)} lines`, tone: "rust" }); }
   const body = items.length ? `<ul class="pr-attn">${items.map((x) => `<li class="pr-attn-${x.tone}"><i aria-hidden="true"></i><span>${esc(x.t)}</span><b>${esc(x.v)}</b></li>`).join("")}</ul>` : (al || pv.rows?.length || cv.matrix ? `<p class="pr-state pr-state-ok">Nothing flagged for attention.</p>` : `<p class="pr-state pr-state-idle">Not loaded yet.</p>`);
@@ -390,13 +380,12 @@ function dProduction(doc, ctx) {
     const so = M.skuOps(doc, "filling_packing"); if (!so.rows.length) return `<p class="pr-state pr-state-unavail">No filling or FG transfer records.</p>`;
     const byP = M.fillingByProduct(so.rows).sort((a, b) => b.filling - a.filling).slice(0, 5);
     const max = Math.max(...byP.map((p) => Math.max(p.filling, p.transfer)), 1);
-    return partialNote(doc, "filling_packing", ctx) + `<ul class="pr-dual">${byP.map((p) => `<li><span class="pr-dual-n"><b>${esc(p.product || "Unresolved")}</b></span><span class="pr-dual-b"><i class="f" style="width:${((p.filling / max) * 100).toFixed(1)}%"></i><em>${esc(fmtInt(p.filling))}</em></span><span class="pr-dual-b"><i class="t" style="width:${((p.transfer / max) * 100).toFixed(1)}%"></i><em>${esc(fmtInt(p.transfer))}</em></span></li>`).join("")}</ul><div class="pr-key"><span><i class="f"></i>Packs filled</span><span><i class="t"></i>Packs to FG</span></div>`;
+    return partialNote(doc, "filling_packing", ctx) + `<ul class="pr-dual">${byP.map((p) => `<li><span class="pr-dual-n"><b>${esc(p.product || "Unresolved")}</b></span><span class="pr-dual-b"><i class="f" style="width:${((p.filling / max) * 100).toFixed(1)}%"></i><em>${esc(fmtInt(p.filling))}</em></span><span class="pr-dual-b"><i class="t" style="width:${((p.transfer / max) * 100).toFixed(1)}%"></i><em>${esc(fmtInt(p.transfer))}</em></span></li>`).join("")}</ul><div class="pr-key"><span><i class="f"></i>Units packed</span><span><i class="t"></i>Units to FG</span></div>`;
   }, {});
   const pv = M.pipelineVm(doc);
   let wip = "";
   if (pv.rows?.length && pv.complete !== false) {
-    const past = pv.pastDue.slice(0, 5);
-    wip = panel("wip", "Work in process", `<div class="pr-pair pr-pair-in"><div>${stackBar(pv.counts.map((x) => ({ label: x.label, value: x.n, text: fmtInt(x.n), tone: M.PIPELINE_STYLE[x.state] || "grey" })))}</div><div>${past.length ? `<span class="pr-sub">Longest past due</span>` + rankBars(past.map((x) => ({ label: `${x.product} · ${x.batch}`, value: x.days, text: `${fmtInt(x.days)} d`, tone: x.days > 30 ? "rust" : "amber" })), { tone: "amber" }) : `<p class="pr-state pr-state-ok">No batch is past its due date.</p>`}</div></div>`, { doc, keys: ["pipeline"], wide: true });
+    wip = panel("wip", "Work in process", `<div class="pr-pair pr-pair-in"><div>${stackBar(pv.counts.map((x) => ({ label: x.label, value: x.n, text: fmtInt(x.n), tone: M.PIPELINE_STYLE[x.state] || "grey" })))}</div></div>`, { doc, keys: ["pipeline"], wide: true });
   }
   return `<div class="pr-pair">${bulk}${fill}</div>${wip}`;
 }
@@ -423,13 +412,13 @@ export function composeManagement(doc, ctx = {}) {
     salesHeadline: salesHeadline(doc, ctx), salesDaily: salesDaily(doc, ctx), territory: rankPanel(doc, ctx, "territory", "Territory", "sales_territory", "territories", 8, false),
     products: rankPanel(doc, ctx, "products", "Products", "sales_products", "products", TOP.products, false), skus: rankPanel(doc, ctx, "skus", "SKUs", "sales_skus", "SKUs", TOP.skus, false), quality: qualityPanel(doc, ctx),
     receipts: prodReceipts(doc, ctx), ops: prodOps(doc, ctx), prodDaily: prodDaily(doc, ctx), fytd: prodFytd(doc, ctx), batches: batchPanel(doc, ctx), filling: fillingPanel(doc, ctx), exceptions: exceptionsPanel(doc, ctx), value: valuePanel(doc, ctx),
-    plan: planPanel(doc, ctx), pipeline: pipelinePanel(doc, ctx), pastDue: pastDuePanel(doc, ctx), constraints: constraintsPanel(doc, ctx),
+    plan: planPanel(doc, ctx), pipeline: pipelinePanel(doc, ctx), constraints: constraintsPanel(doc, ctx),
     finance: financePanel(doc, ctx), materials: materialsPanel(doc, ctx), fg: fgPanel(doc, ctx), procurement: procurementPanel(doc, ctx), kyc: kycPanel(doc, ctx), soon: soonPanel(doc), alerts: alertsPanel(doc, ctx),
   };
   const chapters = [
     { id: "sales", n: "01", title: "Sales", stand: "Observed mapped billed amounts, ranked by territory, product and SKU.", panels: [P.salesHeadline, P.salesDaily, P.territory, P.products, P.skus, P.quality] },
     { id: "production", n: "02", title: "Production", stand: "Recorded bulk receipts, filling and finished-goods transfers, by product, batch and SKU.", panels: [P.receipts, P.ops, P.prodDaily, P.fytd, P.batches, P.filling, P.exceptions, P.value] },
-    { id: "plan", n: "03", title: "Plan and pipeline", stand: "The approved monthly plan and where every batch stands today.", panels: [P.plan, P.pipeline, P.pastDue] },
+    { id: "plan", n: "03", title: "Plan and pipeline", stand: "The approved monthly plan and where every batch stands today.", panels: [P.plan, P.pipeline] },
     { id: "constraints", n: "04", title: "Manufacturing constraints", stand: "Qualified material evidence behind work that has not moved.", panels: [P.constraints] },
     { id: "position", n: "05", title: "Finance, materials and stock", stand: "Latest positions with their evidence dates.", panels: [P.finance, P.materials, P.fg, P.procurement, P.kyc, P.soon] },
     { id: "alerts", n: "06", title: "Management alerts", stand: "Published assessments in the server's rank order.", panels: [P.alerts] },
@@ -438,7 +427,7 @@ export function composeManagement(doc, ctx = {}) {
     ["sales", "Sales", [P.salesHeadline, P.salesDaily, P.territory, P.products]],
     ["output", "Production output", [P.receipts, P.ops, P.prodDaily, P.fytd]],
     ["batches", "Batches and SKUs", [P.batches, P.filling, P.exceptions]],
-    ["pipeline", "Plan and pipeline", [P.plan, P.pipeline, P.pastDue]],
+    ["pipeline", "Plan and pipeline", [P.plan, P.pipeline]],
     ["constraints", "Constraints", [P.constraints]],
     ["position", "Finance and stock", [P.finance, P.materials, P.fg, P.procurement, P.kyc]],
     ["close", "Alerts and evidence", [P.alerts, P.soon, P.quality]],

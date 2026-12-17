@@ -79,7 +79,7 @@ for (const kind of ["daily", "weekly", "monthly"]) {
     assert.ok(text.includes(ORG_NAME));
     assert.ok(text.includes(C.KINDS[kind].title));
     assert.deepEqual(briefingCards(doc).map((c) => c.id).sort(), ["fg", "finance", "materials", "production", "sales"], "a card for each relevant lens");
-    assert.doesNotMatch(text, /sasv:|report_id|Alert|attention|TRANSFERRED_ONLY|NOT_INITIATED|FG_BULK|Work in Process/i);
+    assert.doesNotMatch(text, /sasv:|report_id|Alert|attention|TRANSFERRED_ONLY|NOT_INITIATED|FG_BULK|WORK_IN_PROCESS/i);
     assert.doesNotMatch(html, /pr-mast-kick|pr-badge|pr-chip/);
     assert.match(text, /Recorded sales value for the (day|week|month)/);
     assert.match(text, /(lakh|crore)/);
@@ -123,27 +123,20 @@ for (const kind of ["daily", "monthly"]) {
   });
 }
 
-// ---- past-due batches short of raw or packing material ------------------------------------------------------------------------------------
-import { dueShortage, pipelineVm } from "../../../public/shared/js/periodic-reporting-model.js";
+// ---- the PDF is a vector report with proof ---------------------------------------------------------------------------------------------------------
+import { pipelineVm } from "../../../public/shared/js/periodic-reporting-model.js";
 import { buildReportPdf } from "../../../public/shared/js/periodic-reporting-report.js";
-test("past-due batches are counted once each against recorded RM and PM physical shortages; the PDF is a vector report with proof", async () => {
+test("the PDF is a vector report with proof, the pipeline matrix and no overdue concept", async () => {
   const { api } = mk({});
   const { doc } = await api.document("daily", C.defaultEnd("daily"));
-  const due = pipelineVm(doc).pastDue;
-  assert.ok(due.length >= 3);
-  const rows = doc.sections.material_shortages.data.rows;
-  for (const r of rows) if (r.assessment === "PHYSICAL_SHORTAGE") r.assessment = "REVIEW"; // start from a clean slate: the fixture already links some past-due batches
-  const add = (x, kind, assessment = "PHYSICAL_SHORTAGE") => rows.push({ assessment, kind, product_name: x.product, batch_number: x.batch, material: "Test material", uom: "Kg", required: 1, ready: 0, available: 0, shortage: 1 });
-  add(due[0], "RM"); add(due[0], "RM"); add(due[0], "PM"); add(due[1], "RM"); add(due[2], "PM", "RECEIVING_BACKED");
-  const ds = dueShortage(doc);
-  assert.equal(ds.rm, 2, "two batches have an RM shortage, each counted once");
-  assert.equal(ds.pm, 1, "only a physical-shortage PM line counts");
-  assert.equal(ds.either, 2);
+  assert.ok(pipelineVm(doc).rows.length > 0);
+  assert.equal("pastDue" in pipelineVm(doc), false, "the overdue-batch concept is removed from Periodic Reporting");
   const bytes = buildReportPdf({ doc, annexures: buildAnnexures(doc) });
   const txt = Buffer.from(bytes).toString("latin1");
   assert.ok(!/\/Subtype \/Image/.test(txt), "no raster images in the PDF");
   assert.ok(/Proof of reported figures/.test(txt) && /Agrees/.test(txt));
   assert.ok(/Page 1 of \d+/.test(txt));
+  assert.ok(!/past due|past-due|overdue/i.test(txt), "no overdue wording anywhere in the PDF");
 });
 
 // ---- generation eligibility is the exact truth table of periodic_private.require_issuer --------------------------------------------------------

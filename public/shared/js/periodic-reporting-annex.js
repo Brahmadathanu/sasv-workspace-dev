@@ -1,13 +1,14 @@
 // Periodic Management Reporting — annexures: the complete detail behind the executive pages.
 // Each annexure is { id, title, note, cols:[{h, n?}], rows:[[text...]], count }. Rendering is chunked on screen and complete in print/PDF.
-import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261217-pr7";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr7";
-import { esc } from "./periodic-reporting-charts.js?v=20261217-pr7";
+import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261217-pr8";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr8";
+import { esc } from "./periodic-reporting-charts.js?v=20261217-pr8";
 import { yieldText, exceptionReason, evidenceLabel, measureLabel, pipelineStateLabel } from "./ei-production-model.js?ei-r8=24";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
 const g = (v) => (v === null || v === undefined ? "" : fmtPct(v));
+const gateCell = (raw, w) => { const g = M.gateOf(raw || {}); const v = w === "rm" ? [g.rmKnown, g.rm] : [g.pmKnown, g.pm]; return v[0] ? (v[1] ? "Blocked" : "Clear") : "—"; };
 const A = (id, title, note, cols, rows) => ({ id, title, note, cols, rows, count: rows.length });
 
 // Rupee amounts to the paisa, signed: a negative change keeps its minus sign (the table header carries the unit).
@@ -18,15 +19,15 @@ const pq = (v) => (v === null || v === undefined ? "—" : fmtPkg(v));
 const asp = (v) => (v === null || v === undefined ? "—" : amt(v));
 const RANK_COLS = [
   { h: "" }, { h: "Current (₹)", n: 1 }, { h: "Preceding (₹)", n: 1 }, { h: "Year ago (₹)", n: 1 }, { h: "Share", n: 1 }, { h: "Change vs preceding (₹)", n: 1 }, { h: "Growth vs preceding", n: 1 }, { h: "Change vs year ago (₹)", n: 1 }, { h: "Growth vs year ago", n: 1 },
-  { h: "Billed packages, current", n: 1 }, { h: "Billed packages, preceding", n: 1 }, { h: "Billed packages, year ago", n: 1 }, { h: "Actual packages, current", n: 1 }, { h: "Actual packages, preceding", n: 1 }, { h: "Actual packages, year ago", n: 1 },
-  { h: "Per billed package, current (₹)", n: 1 }, { h: "Per actual package, current (₹)", n: 1 }, { h: "Purchasing customers, current", n: 1 },
+  { h: "SKU units billed, current", n: 1 }, { h: "SKU units billed, preceding", n: 1 }, { h: "SKU units billed, year ago", n: 1 }, { h: "Actual SKU units, current", n: 1 }, { h: "Actual SKU units, preceding", n: 1 }, { h: "Actual SKU units, year ago", n: 1 },
+  { h: "Per SKU unit billed, current (₹)", n: 1 }, { h: "Per actual SKU unit, current (₹)", n: 1 }, { h: "Purchasing customers, current", n: 1 },
 ];
 // The PDF prints a wide annexure as two coordinated tables that repeat the identifier column, never at a smaller font.
-const RANK_SPLIT = [{ title: "Sales value, comparison and growth", cols: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, { title: "Package counts, price per package and purchasing customers", cols: [0, 9, 10, 11, 12, 13, 14, 15, 16, 17] }];
+const RANK_SPLIT = [{ title: "Sales value, comparison and growth", cols: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, { title: "SKU unit counts, price per SKU unit and purchasing customers", cols: [0, 9, 10, 11, 12, 13, 14, 15, 16, 17] }];
 function rankAnnex(doc, key, id, title, noun) {
   const r = M.rankRows(doc, key);
   if (!r.rows.length) return null;
-  const a = A(id, title, `${fmtInt(r.total ?? r.rows.length)} ${noun}. Amounts are observed mapped billed amounts in INR; contribution and growth are the server's figures. Billed and actual packages are counts of packs (net, signed), not weight or volume. Per-package prices are the server's. Purchasing customers is that row's own distinct count for the current period and is never added across rows. “—” means no observation, never zero.`,
+  const a = A(id, title, `${fmtInt(r.total ?? r.rows.length)} ${noun}. Amounts are observed mapped billed amounts in INR; contribution and growth are the server's figures. Billed and actual SKU units are counts of packs (net, signed), not weight or volume. Per-package prices are the server's. Purchasing customers is that row's own distinct count for the current period and is never added across rows. “—” means no observation, never zero.`,
     RANK_COLS.map((c, i) => (i === 0 ? { h: SINGULAR[noun.toLowerCase()] || noun.replace(/s$/, "").replace(/^./, (x) => x.toUpperCase()) } : c)),
     [...r.rows].sort((a, b) => (b.current ?? -Infinity) - (a.current ?? -Infinity)).map((x) => [x.label, amt(x.current), amt(x.preceding), amt(x.yearAgo), g(x.share) || "—", amt(x.dPre), g(x.gPre) || "—", amt(x.dYa), g(x.gYa) || "—",
       pq(x.pk.cur?.billed), pq(x.pk.pre?.billed), pq(x.pk.ya?.billed), pq(x.pk.cur?.actual), pq(x.pk.pre?.actual), pq(x.pk.ya?.actual), asp(x.aspBilled), asp(x.aspActual), x.pk.cur?.customers == null ? "—" : fmtInt(x.pk.cur.customers)]));
@@ -49,8 +50,8 @@ export function buildAnnexures(doc) {
   }
   const fill = M.skuOps(doc, "filling_packing");
   if (fill.rows.length) {
-    push(A("annex-filling", "Filling, packing and FG transfers — SKU records", "Recorded SKU operations in packages. Filling and FG transfer are separate measures.",
-      [{ h: "Date" }, { h: "Product" }, { h: "SKU" }, { h: "Batch" }, { h: "Measure" }, { h: "Packages", n: 1 }, { h: "Evidence" }, { h: "Bulk coverage" }],
+    push(A("annex-filling", "Filling, packing and FG transfers — SKU records", "Recorded SKU operations in units. Filling and FG transfer are separate measures.",
+      [{ h: "Date" }, { h: "Product" }, { h: "SKU" }, { h: "Batch" }, { h: "Measure" }, { h: "Units packed", n: 1 }, { h: "Evidence" }, { h: "Bulk coverage" }],
       [...fill.rows].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.productName).localeCompare(String(b.productName))).map((r) => [fmtDateShort(r.date), r.productName, r.skuName, r.batch || "—", measureLabel(r.measure), fmtInt(r.packs), evidenceLabel(r.state), r.coverage ? r.coverage.replace(/_/g, " ").toLowerCase() : "—"])));
   }
   const ex = M.skuOps(doc, "production_exceptions");
@@ -62,9 +63,9 @@ export function buildAnnexures(doc) {
     pl.rows.map((r) => [r.product_name, fmtQty(r.batch_size), r.mapped_uom || "—", r.mapped_bn || "Not mapped", r.bmr_linked_at ? fmtInstant(r.bmr_linked_at) : "—", String(r.chronology_status || "—").replace(/_/g, " ").toLowerCase(), r.first_receipt ? fmtDate(r.first_receipt) : "—", r.ambiguous_link ? "Ambiguous" : r.bmr_id ? "Unique" : "—"])));
 
   const pv = M.pipelineVm(doc);
-  if (pv.rows.length) push(A("annex-pipeline", "Production pipeline — every batch", "State as at the generation date. Bulk and bottled quantities are in the product's base unit; they are not totalled across products.",
-    [{ h: "State" }, { h: "Product" }, { h: "Batch" }, { h: "Batch size", n: 1 }, { h: "Bulk on hand", n: 1 }, { h: "Bottled units", n: 1 }, { h: "WIP started" }, { h: "WIP due" }, { h: "Past due (d)", n: 1 }, { h: "Last transfer" }],
-    pv.rows.map((r, i) => [pipelineStateLabel(r.state), r.product, r.batch || "—", r.size === null ? "—" : `${fmtQty(r.size)} ${r.sizeUom}`, r.bulkQty === null ? "—" : `${fmtQty(r.bulkQty)} ${r.uom}`, r.bottledUnits === null ? "—" : fmtInt(r.bottledUnits), r.wipStarted ? fmtDate(r.wipStarted) : "—", r.wipDue ? fmtDate(r.wipDue) : "—", pv.raw[i]?.past_due_days === null || pv.raw[i]?.past_due_days === undefined ? "—" : fmtInt(pv.raw[i].past_due_days), r.lastTransfer ? fmtDate(r.lastTransfer) : "—"])));
+  if (pv.rows.length) push(A("annex-pipeline", "Production pipeline — every batch", "State as at the generation date. RM and PM gates are the Production Execution Queue statuses where the document carries them. Bulk and bottled quantities are in the product's base unit; they are not totalled across products.",
+    [{ h: "State" }, { h: "Product" }, { h: "Batch" }, { h: "Batch size", n: 1 }, { h: "Bulk on hand", n: 1 }, { h: "Bottled units", n: 1 }, { h: "WIP started" }, { h: "WIP due" }, { h: "RM gate" }, { h: "PM gate" }, { h: "Last transfer" }],
+    pv.rows.map((r, i) => [pipelineStateLabel(r.state), r.product, r.batch || "—", r.size === null ? "—" : `${fmtQty(r.size)} ${r.sizeUom}`, r.bulkQty === null ? "—" : `${fmtQty(r.bulkQty)} ${r.uom}`, r.bottledUnits === null ? "—" : fmtInt(r.bottledUnits), r.wipStarted ? fmtDate(r.wipStarted) : "—", r.wipDue ? fmtDate(r.wipDue) : "—", gateCell(pv.raw[i], "rm"), gateCell(pv.raw[i], "pm"), r.lastTransfer ? fmtDate(r.lastTransfer) : "—"])));
 
   const cv = M.constraintsVm(doc);
   if (cv.rows?.length) { const sortedCv = [...cv.rows].sort((a, b) => M.ASSESSMENTS.findIndex((x) => x[0] === a.assessment) - M.ASSESSMENTS.findIndex((x) => x[0] === b.assessment)); const acv = A("annex-constraints", "Manufacturing constraints — material lines", "Line evidence. Quantities are in each material's own unit and are never summed across materials or lines.",

@@ -63,3 +63,6 @@ Inter is retained. Weight and size were reduced through the existing shared styl
 Priority blocks use a lighter fill and border; warning colour stays only on the status line and on figures that are genuinely warnings. PDF (standard Helvetica, regular and bold only): the organisation line is no longer upper case or bold, the report title is 19 pt, running header, page numbers and contents group labels are regular; body, table and annexure sizes are unchanged so printed legibility is kept. No calculation, contract, identity, permission, evidence-completeness or content change.
 
 Infographic height at 1080 px wide: original 2212 / 2272 / 2336 → PR #628 at `fcde27c` 2498 → now **2320** for daily, weekly and monthly. The evidence folder now holds only the current set plus before/after comparisons (`compare-*`); superseded screenshots were removed.
+
+
+> Superseded in part (2026-12-17): the overdue-batch concept, "Packages" wording and "Listed SKU" were replaced; the evidence images referenced above were replaced. See `PERIODIC_REPORTING_PIPELINE_MATERIALS_RECEIPT_20261217.md`.

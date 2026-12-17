@@ -5,14 +5,14 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261217-pr7";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261217-pr7";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr7";
-import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261217-pr7";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261217-pr7";
-import { wipHtml, wipGateHtml, wipModel, wipXlsx, wipPdf } from "./periodic-reporting-wip.js?v=20261217-pr7";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr7";
-import * as X from "./periodic-reporting-export.js?v=20261217-pr7";
+import * as C from "./periodic-reporting-contract.js?v=20261217-pr8";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261217-pr8";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr8";
+import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261217-pr8";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261217-pr8";
+import { wipHtml, wipGateHtml, wipModel, wipXlsx, wipPdf } from "./periodic-reporting-wip.js?v=20261217-pr8";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr8";
+import * as X from "./periodic-reporting-export.js?v=20261217-pr8";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()

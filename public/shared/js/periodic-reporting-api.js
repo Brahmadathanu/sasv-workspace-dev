@@ -1,7 +1,7 @@
 // Periodic Management Reporting — authenticated RPC layer.
 // Only deployed ei_periodic_* read RPCs (context, section, on-demand document) and ei_capabilities are called, always with the signed-in user's session.
 // No service credential exists here. Nothing is created, stored or published on the server.
-import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261217-pr7";
+import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261217-pr8";
 
 export class ReportError extends Error {
   constructor(info, cause) { super(info.message); this.name = "ReportError"; Object.assign(this, info); this.cause = cause; }
@@ -19,6 +19,16 @@ export function browserTransport({ url, key }) {
   };
 }
 
+// Periodic Management Reporting has no overdue-batch concept: alert rows about past-due or overdue work are not presented (the source system keeps them).
+const OVERDUE = /past[\s_.-]?due|overdue|wip[\s_.-]*due/i;
+export function withoutOverdueAlerts(doc) {
+  const rows = doc?.sections?.alerts?.data?.rows;
+  if (!Array.isArray(rows)) return doc;
+  const keep = rows.filter((r) => !OVERDUE.test([r?.key, r?.label, r?.title].map((x) => String(x ?? "")).join(" ")));
+  if (keep.length === rows.length) return doc;
+  doc.sections.alerts.data.rows = keep;
+  return doc;
+}
 export function createReportApi({ getToken, transport, now = () => Date.now() }) {
   async function call(name, args, { timeoutMs = READ_TIMEOUT_MS, lossless = false, signal } = {}) {
     const token = await getToken();
@@ -66,7 +76,7 @@ export function createReportApi({ getToken, transport, now = () => Date.now() })
   // The complete on-demand document: one transient read, issuer/export rights enforced by the server, nothing stored. Reused for every format.
   async function document(kind, end, { signal } = {}) {
     const { data, ms, bytes } = await call("ei_periodic_report_document_v1", { p_kind: kind, p_end: end }, { timeoutMs: DOCUMENT_CLIENT_TIMEOUT_MS, lossless: kind === "wip", signal });
-    return { doc: data, ms, bytes };
+    return { doc: withoutOverdueAlerts(data), ms, bytes };
   }
 
   return { call, context, section, sectionAll, document };

@@ -1,0 +1,50 @@
+# Periodic Reporting — pipeline matrix, RM/PM/IND materials, SKU units and infographic redesign (receipt, 2026-12-17)
+
+Client-only change. No migration, RPC, permission or `public/sw.js` change. The report stays on demand and non-persistent
+(`ei_periodic_report_document_v1`); screen, infographic and PDF still share one canonical client model.
+Cache token `20261217-pr8`. Evidence: `periodic-reporting-refinement-evidence/` (replaced, not accumulated).
+
+## What changed
+
+| Area | Change |
+|---|---|
+| Sales | Card unchanged. "Packages billed / Actual packages" are now **SKU units billed / Actual SKU units** on screen, infographic, PDF tables, annexures and reconciliation proofs. Quantities sold stay distinct from the number of distinct SKUs. Calculations and reconciliation unchanged. |
+| Production | The entire overdue-batch concept is removed (counts, classification, pills, overdue-based material priority, narrative, charts, PDF, annexures; overdue alert rows are filtered at document load by `withoutOverdueAlerts`). The WIP-only headline is replaced by a compact **pipeline matrix**: Not initiated, Work in process, Finished bulk, Bottled stock, Mixed stages, Transferred (and any extra status the server returns) with distinct batches, RM-blocked and PM-blocked. Blocked counts come from the Production Execution Queue gate fields, never from shortage lines; a batch blocked by both is counted once in the unique total. Identity is product id + batch number. Current position is separate from period activity (bulk received, **units packed**, **units transferred**). |
+| Finished goods | "Listed SKU" → **Critical stock item**, from the deployed named-SKU evidence (migration 20261217041404): name with pack size, status or cover, quantity, demand, godown. Never called "most critical" and no single-SKU claim is made. Seven coverage statuses preserved. |
+| Materials | RM / PM / IND (+ Unclassified, shown only when it holds rows) comparison matrix: stock value, items in stock, out of stock, items to review, shortage lines. One priority material per category. RM and PM: demonstrated production constraints (batches held up, then lines, then name, then id). IND: governed consumption/stock/cover evidence only, never batch shortages. Unavailable figures show "—"/"Evidence not available", never zero. |
+| Infographic | Full-width stacked cards, **no card-level pills or badges**, Inter, lighter weights, aligned numeric matrices, warning colour only on individual metrics, tagged RM/PM/IND priorities, critical item on one line, no repeated figures, names never truncated. |
+| PDF | Pipeline matrix section, classified RM/PM/IND section with category priorities, critical stock item, SKU-unit tables/annexures, new proofs (distinct batches, RM-blocked, PM-blocked, unique blocked, stock value across categories), annexure H carries RM/PM gate columns and no overdue column. Finance keeps its "As at" sentence. |
+| Unchanged | Monthly Consolidated WIP Statement workflow, on-demand architecture, exact-blob/branch safeguards (pins recomputed only), EI and PEQ modules. |
+
+## Server dependencies — specification for ChatGPT/Codex (nothing deployed here)
+
+The client consumes these fields when present and shows "—" / "not available" when absent. Until then the pipeline matrix shows
+batch counts with dashes in the RM/PM columns and the production marker reads "RM and PM blocking not fully assessed".
+
+1. **PEQ gate fields on pipeline rows** (`pipeline` section of `ei_periodic_report_document_v1`, joined on `product_id` + `batch_number`
+   from `priority_queue_snapshot_current_month`): `rm_gate_status` (`RM_OK|RM_BLOCKED|RM_RECEIVING`), `is_rm_ok_for_stage`,
+   `pm_gate_status`, `is_pm_blocked`; plus the snapshot refresh time in the section source dates. Semantics used by the client:
+   RM blocked = `is_rm_ok_for_stage === false` (or `rm_gate_status = RM_BLOCKED`); PM blocked = `is_pm_blocked === true`.
+   Rows outside the snapshot must omit the fields (never default to "clear").
+2. **Per-category counts** in `by_category[]` of the materials scope: `in_stock_rows`, `zero_rows`, `negative_rows`, `missing_quantity_rows`.
+3. **Category priority items** `priority_items[]` per category (needed for IND): `item_id`, `name`, `uom`, `stock_qty`,
+   `monthly_consumption`, `months_of_cover`, `rank`, `basis` (governed consumption, stock and coverage evidence; not production batches).
+   RM/PM priority is derived client-side from the constraint lines.
+4. Optional: add `UNCLASSIFIED` to `by_category` when any row is unclassified (already honoured).
+
+## Test and acceptance status
+
+* Periodic Reporting client suites: 82/82 (fixtures for every pipeline status, gate overlap, identity/deduplication, none/partial/full gate evidence,
+  three categories + unclassified, category priority selection, named/unnamed/ranked critical item, long names, sales reconciliation, no overdue wording,
+  no pills, consistency across screen/infographic/PDF/annexures, permissions, on-demand with no persistence).
+* **Fixture acceptance only.** The gate fields, per-category counts and IND priority items are *synthetic* fixtures labelled in
+  `scripts/periodic-reporting/client/fixtures.mjs`; live generation was not possible in this container, so live production acceptance is pending
+  the server items above (and a signed-in live generation).
+* Infographic export (Chromium, 1080 px wide): **1080 × 2696** with full synthetic evidence, **1080 × 2590** in the deployed shape (before: 1080 × 2320 on main,
+  which carried far less content). The ~2320 target was a design target; the extra height is the complete pipeline and RM/PM/IND matrices.
+* WebKit is not installed locally; the four `webkit:` G7 tests run on the hosted runner.
+
+## Limitations
+
+* RM/PM blocked columns and IND priority stay unavailable in live output until the server enhancement above ships.
+* The PDF remains a long vector document (the pipeline and material annexures print every row, by design).
