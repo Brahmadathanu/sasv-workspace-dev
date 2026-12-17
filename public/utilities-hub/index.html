@@ -61,6 +61,13 @@
         --hub-surface: var(--sasv-surface, #fff);
         --hub-text: var(--sasv-text, #1f2937);
         --hub-muted: var(--sasv-text-muted, #5b6472);
+        /* Solid module actions, distinct from the green brand header and neutral page. */
+        --hub-module-fill: #285d73;
+        --hub-module-hover: #204b5d;
+        --hub-module-pressed: #193e4e;
+        --hub-module-ink: #ffffff;
+        --hub-module-secondary: #e2edf1;
+        --hub-search-fill: #f0f8f4;
       }
       * { box-sizing: border-box; }
       html { -webkit-text-size-adjust: 100%; }
@@ -196,10 +203,10 @@
       .hub-search__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
       #hub-tools .hub-search__input {
         display: block; width: 100%; max-width: none; min-width: 0; min-height: 46px; margin: 0; padding: 0 14px 0 40px; font: inherit; font-size: 14px; font-weight: 400; line-height: 1.4; color: var(--hub-text);
-        border: 1px solid var(--hub-border); border-radius: 12px; background: var(--hub-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%235b6472' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 13px center;
+        border: 1px solid #acccc0; border-radius: 12px; background: var(--hub-search-fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%235b6472' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 13px center;
       }
       #hub-tools .hub-search__input::placeholder { font-size: 14px; color: var(--hub-muted); opacity: 1; }
-      #hub-tools .hub-search__input:focus { border-color: var(--hub-brand); }
+      #hub-tools .hub-search__input:focus { background-color: #f8fcfa; border-color: var(--hub-brand); }
       #hub-tools .hub-search__results { margin: 6px 0 0; }
       #hub-tools .hub-search__result { min-height: 48px; padding: 2px 4px 2px 12px; background: var(--hub-surface); }
       #hub-tools .hub-search__result a { min-height: 44px; font-weight: 600; }
@@ -230,7 +237,7 @@
       #hub-tools .hub-quick__item { min-height: 42px; }
       #hub-tools .hub-quick__empty, #hub-tools .hub-quick > .hub-search__note { display: none; }
 
-      /* Module directory — neutral canvas, crisp surfaces, restrained brand accents. */
+      /* Module directory — solid action buttons on a contrasting neutral canvas. */
       #hub-root.hub-root-sectioned { display: block; }
       .hub-section { margin: 16px 0 0; }
       .hub-section-title {
@@ -247,7 +254,15 @@
         text-align: left; position: relative; box-shadow: 0 1px 2px rgba(15, 40, 42, .05);
       }
       .hub-section .hub-card:not(.muted) {
+        background: var(--hub-module-fill); border-color: var(--hub-module-fill);
+        color: var(--hub-module-ink); box-shadow: 0 2px 3px rgba(25, 62, 78, .12);
         transition: background-color .14s ease, border-color .14s ease, box-shadow .14s ease;
+      }
+      .hub-section .hub-card:not(.muted) h3,
+      .hub-section .hub-card:not(.muted) h3 a,
+      .hub-section .hub-card:not(.muted) h3 a:hover,
+      .hub-section .hub-card:not(.muted) h3 a:active {
+        color: var(--hub-module-ink); background: transparent;
       }
       .hub-card h3 { margin: 0; font-size: 0.875rem; font-weight: 600; flex: 1 1 auto; min-width: 0; }
       .hub-card h3 a, .hub-card h3 a:hover, .hub-card h3 a:active {
@@ -265,26 +280,42 @@
           radial-gradient(circle at 36% 64%, var(--hub-brand) 2px, transparent 2.7px),
           radial-gradient(circle at 64% 64%, var(--hub-brand) 2px, transparent 2.7px);
       }
+      .hub-section .hub-card:not(.muted) h3 a::before {
+        background-color: rgba(255, 255, 255, .14);
+        background-image:
+          radial-gradient(circle at 36% 36%, #fff 2px, transparent 2.7px),
+          radial-gradient(circle at 64% 36%, #fff 2px, transparent 2.7px),
+          radial-gradient(circle at 36% 64%, #fff 2px, transparent 2.7px),
+          radial-gradient(circle at 64% 64%, #fff 2px, transparent 2.7px);
+      }
       /* Stretch the existing accessible link to the entire enabled card, including its description. */
       .hub-section .hub-card:not(.muted) h3 a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 1; }
       .hub-section .hub-card:not(.muted)::after {
         content: ""; position: absolute; right: 13px; top: 50%; width: 7px; height: 7px;
-        border-top: 1.5px solid var(--hub-muted); border-right: 1.5px solid var(--hub-muted);
+        border-top: 1.5px solid var(--hub-module-secondary); border-right: 1.5px solid var(--hub-module-secondary);
         transform: translateY(-50%) rotate(45deg); pointer-events: none;
       }
       @media (hover: hover) and (pointer: fine) {
         .hub-section .hub-card:not(.muted):hover {
-          background: #f4faf9; border-color: var(--hub-brand); box-shadow: 0 3px 9px rgba(15, 40, 42, .12);
+          background: var(--hub-module-hover); border-color: var(--hub-module-hover); box-shadow: 0 4px 9px rgba(25, 62, 78, .20);
         }
       }
-      .hub-section .hub-card:not(.muted):focus-within,
-      .hub-section .hub-card:not(.muted):active {
-        background: #f4faf9; border-color: var(--hub-brand); box-shadow: 0 0 0 2px var(--sasv-focus-ring, #a9ddd3);
+      .hub-section .hub-card:not(.muted):focus-within {
+        background: var(--hub-module-hover); border-color: var(--hub-module-hover);
+        outline: 2px solid var(--hub-module-fill); outline-offset: 2px;
       }
+      .hub-section .hub-card:not(.muted):active {
+        background: var(--hub-module-pressed); border-color: var(--hub-module-pressed);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, .15);
+      }
+      .hub-section .hub-card:not(.muted) h3 a:focus-visible { outline: 0; }
       .hub-card p { display: none; }
       .hub-card .hub-card-note {
         flex: none; margin-right: 30px; padding: 3px 6px; border-radius: 5px;
         background: var(--hub-soft); color: var(--hub-brand); font-size: 0.6875rem; font-weight: 600; white-space: nowrap;
+      }
+      .hub-section .hub-card:not(.muted) .hub-card-note {
+        background: #e2edf1; color: #193e4e;
       }
       .hub-card:has(.hub-card-note) h3 a { padding-right: 4px; }
       .hub-card.muted { opacity: 1; background: #f1f4f5; box-shadow: none; }
@@ -318,6 +349,7 @@
         .hub-card { flex-wrap: wrap; align-content: center; }
         .hub-section .hub-card h3 { flex-basis: calc(100% - 110px); }
         .hub-section .hub-card p { flex-basis: 100%; order: 3; margin-top: -4px; }
+        .hub-section .hub-card:not(.muted) p { color: var(--hub-module-secondary); }
         .hub-section .hub-card:not(.muted)::after { top: 26px; }
         #hub-tools .hub-quick__list { flex-wrap: wrap; overflow: visible; }
       }
