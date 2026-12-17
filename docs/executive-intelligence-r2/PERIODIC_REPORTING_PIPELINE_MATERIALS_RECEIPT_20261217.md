@@ -115,3 +115,17 @@ Bounded refinement after owner review of the live Daily brief and PDF; architect
 **Fixture results (not live).** Infographic 1080×2674 daily, 1080×2844 weekly and monthly (weekly/monthly carry the added changes, high-cover and aged-finance lines). PDFs: daily 5 pages (74,450 bytes), weekly 6 (85,583), monthly 6 (85,301).
 
 **Remaining limitations.** No server evidence was missing for this package. Pipeline and full-queue blocker populations/dates can still differ and are reported, not forced to agree. Evidence is fixture-based; live PDF length will be somewhat higher.
+
+## Infographic modal lifecycle correction (cache token `20261217-pr12`)
+
+**Owner acceptance.** The owner confirmed PWA acceptance, including the Finance ageing correction and the periodic management reports, subject to this one minor modal correction.
+
+**Defect.** In the infographic preview, clicking outside did not dismiss it and Escape worked inconsistently.
+
+**Root causes** (`public/shared/js/periodic-reporting.js`, `openDialog`/`closeDialog`): (1) no backdrop handler existed; (2) Escape was a `keydown` listener on the dialog element itself, so it only fired while focus was inside it, and focus left after a click on the image or the backdrop; (3) no focus restore, and the app stayed scrollable behind the overlay; (4) the app is made inert while an export runs, so the opening control had already lost focus when the dialog opened.
+
+**Fix** (no redesign, no report, calculation or server change): the existing Executive Intelligence modal conventions are followed. Backdrop dismissal needs the press and the release both on the backdrop, so a drag that starts inside never closes, and a click inside never closes. One capture-phase Escape listener exists per open dialog and is removed on close, so the topmost dialog closes once. Opening a dialog closes any previous one without losing the original opener. `body.ei-sheet-open` locks page scrolling while open and is removed on close. Focus returns to the control that started the export (the originating control is recorded before the app goes inert; if it was re-rendered, the same-action control is found). The report document is never touched, so its content is intact after closing. Share and Save/download are unchanged. The error and fallback infographic dialogs share the same lifecycle.
+
+**Tests** (`integration.test.mjs`): desktop and a 390 px touch viewport, each across daily, weekly and monthly: a click inside does not dismiss; Escape closes with focus on the image and with focus outside; backdrop click/tap closes; three repeated open/close cycles leave zero overlays and no scroll lock; focus returns to Share infographic; report HTML is identical before and after; Share/Save present. Plus a static check that the Escape listener is added and removed symmetrically. The desktop test was confirmed to fail on the previous code.
+
+**Not done.** No Electron release was initiated; the PR is not merged.

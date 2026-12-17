@@ -5,14 +5,14 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261217-pr11";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261217-pr11";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr11";
-import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261217-pr11";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261217-pr11";
-import { wipHtml, wipGateHtml, wipModel, wipXlsx, wipPdf } from "./periodic-reporting-wip.js?v=20261217-pr11";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr11";
-import * as X from "./periodic-reporting-export.js?v=20261217-pr11";
+import * as C from "./periodic-reporting-contract.js?v=20261217-pr12";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261217-pr12";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr12";
+import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261217-pr12";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261217-pr12";
+import { wipHtml, wipGateHtml, wipModel, wipXlsx, wipPdf } from "./periodic-reporting-wip.js?v=20261217-pr12";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr12";
+import * as X from "./periodic-reporting-export.js?v=20261217-pr12";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()
@@ -196,17 +196,43 @@ function showError(e) {
   openDialog(`<h2>${esc(info.title)}</h2><p>${esc(info.message)}</p>${info.code ? `<p class="pr-fine">Code ${esc(info.code)}</p>` : ""}<div class="pr-dlg-actions"><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Close</button></div>`, { role: "alertdialog" });
   render();
 }
-let dlgEl = null;
+// One dialog at a time (the infographic preview, its on-device fallback and error notices). Lifecycle: opening replaces any open dialog without leaking its
+// listeners; ONE document-level Escape handler (capture phase, so the topmost dialog gets it whatever has focus, and the dashboard behind never sees it) and
+// ONE backdrop handler exist only while a dialog is open; closing removes them, restores the page scroll (the shared ei-sheet-open convention) and returns
+// focus to the control that opened it. The generated report underneath is never touched.
+let dlgEl = null, dlgOpener = null, dlgKey = null, exportTrigger = null; // exportTrigger: the control that started an export (the app is inert while it runs)
 function openDialog(html, { role = "dialog" } = {}) {
-  closeDialog();
-  dlgEl = document.createElement("div"); dlgEl.className = "pr-dlg-wrap";
-  dlgEl.innerHTML = `<div class="pr-dlg" role="${role}" aria-modal="true" tabindex="-1">${html}</div>`;
-  host.appendChild(dlgEl);
-  dlgEl.querySelector(".pr-dlg").focus();
-  dlgEl.addEventListener("click", (ev) => { const a = ev.target.closest("[data-act]")?.dataset.act; if (a === "dlg-close") closeDialog(); });
-  dlgEl.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeDialog(); });
+  const a0 = document.activeElement, opener = dlgEl ? dlgOpener : (a0 && a0 !== document.body ? a0 : exportTrigger);
+  closeDialog({ restore: false });
+  dlgOpener = opener;
+  const wrap = dlgEl = document.createElement("div"); wrap.className = "pr-dlg-wrap";
+  wrap.innerHTML = `<div class="pr-dlg" role="${role}" aria-modal="true" tabindex="-1">${html}</div>`;
+  host.appendChild(wrap);
+  document.body.classList.add("ei-sheet-open");
+  wrap.querySelector(".pr-dlg").focus();
+  let downOnBackdrop = false;
+  wrap.addEventListener("pointerdown", (ev) => { downOnBackdrop = ev.target === wrap; });
+  // A click closes only when it both started and ended on the backdrop itself: a click inside, or a drag that ends outside, never dismisses.
+  wrap.addEventListener("click", (ev) => {
+    if (ev.target === wrap) { if (downOnBackdrop) closeDialog(); return; }
+    const a = ev.target.closest("[data-act]")?.dataset.act; if (a === "dlg-close") closeDialog();
+  });
+  dlgKey = (ev) => {
+    if (ev.key !== "Escape") return;
+    if (!dlgEl?.isConnected) { closeDialog({ restore: false }); return; }
+    ev.preventDefault(); ev.stopPropagation(); closeDialog();
+  };
+  document.addEventListener("keydown", dlgKey, true);
 }
-function closeDialog() { dlgEl?.remove(); dlgEl = null; }
+function closeDialog({ restore = true } = {}) {
+  if (dlgKey) { document.removeEventListener("keydown", dlgKey, true); dlgKey = null; }
+  const had = !!dlgEl;
+  dlgEl?.remove(); dlgEl = null;
+  if (had) document.body.classList.remove("ei-sheet-open");
+  const o = dlgOpener; if (restore) dlgOpener = null;
+  const target = o && (o.isConnected ? o : (o.dataset?.act && host.querySelector(`[data-act="${o.dataset.act}"]:not([disabled])`)));
+  if (had && restore && target) { try { target.focus({ preventScroll: true }); } catch { /* the control is gone */ } }
+}
 
 // ---- exports ------------------------------------------------------------------------------------------------------------------------------
 // Two formats from the one in-memory document: a WhatsApp infographic and a complete A4 PDF. They need the export right and the complete document,
@@ -228,6 +254,7 @@ function exportDoc() {
 }
 async function withExport(title, fn) {
   if (S.busy) return;
+  exportTrigger = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
   setBusy({ guard: true, startedAt: Date.now(), title, subtitle: K().title, step: "Preparing…", hint: "This runs on your device. Nothing is sent to a server." });
   try { await fn((step) => updateBusy({ step })); } catch (e) { setBusy(null); return showError(Object.assign(e instanceof Error ? e : new Error(String(e)), { code: e?.code })); }
   setBusy(null);

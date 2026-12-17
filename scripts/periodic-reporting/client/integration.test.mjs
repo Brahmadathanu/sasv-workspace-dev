@@ -250,6 +250,52 @@ test("Safari-style rasterisation failure falls back to an on-device infographic 
   await app.close();
 });
 
+for (const [label, viewport, touch] of [["desktop", { width: 1280, height: 900 }, false], ["mobile", { width: 390, height: 780 }, true]]) {
+  test(`infographic modal lifecycle (${label}, daily/weekly/monthly): backdrop and Escape dismiss, inside clicks do not, focus and scroll restored, no stale overlays`, { timeout: 300000 }, async () => {
+    const app = await open({ open: true, contextOptions: { acceptDownloads: true, hasTouch: touch } });
+    const p = app.page; await p.setViewportSize(viewport);
+    const overlays = () => p.locator(".pr-dlg-wrap").count();
+    const locked = () => p.evaluate(() => document.body.classList.contains("ei-sheet-open"));
+    const backdrop = async () => { if (touch) await p.evaluate(() => { const w = document.querySelector(".pr-dlg-wrap"); const r = w.getBoundingClientRect(); const x = r.left + 3, y = r.top + 3; return [x, y]; }).then(([x, y]) => p.touchscreen.tap(x, y)); else await p.mouse.click(3, 3); };
+    for (const kind of ["daily", "weekly", "monthly"]) {
+      await p.locator(`.pr-lens .xs-tabs [data-act="kind"][data-k="${kind}"]`).dispatchEvent("click"); // the tab strip is collapsed on a phone
+      await p.click('[data-act="run"]');
+      await p.waitForSelector(".pr-lens .pr-doc");
+      await p.waitForSelector('.pr-lens [data-act="share-image"]:not([disabled])', { timeout: 60000 });
+      const before = await p.locator(".pr-lens .pr-doc").innerHTML();
+      const open = async () => { await p.focus('.pr-lens [data-act="share-image"]'); await p.click('.pr-lens [data-act="share-image"]'); await p.waitForSelector(".pr-dlg img", { timeout: 60000 }); };
+      await open();
+      assert.equal(await overlays(), 1); assert.equal(await locked(), true, "page scroll locked while open");
+      assert.equal(await p.locator('.pr-dlg a[download], .pr-dlg [data-act2="share"]').count() >= 1, true, "share/save preserved");
+      // inside click (the image itself) does not dismiss; Escape still works with focus on the image
+      await p.locator(".pr-dlg img").click(); assert.equal(await overlays(), 1, "a click inside never dismisses");
+      await p.keyboard.press("Escape"); await p.waitForSelector(".pr-dlg-wrap", { state: "detached" });
+      assert.equal(await locked(), false, "scrolling restored");
+      assert.equal(await p.evaluate(() => document.activeElement?.getAttribute("data-act")), "share-image", "focus returns to the trigger");
+      assert.equal(await p.locator(".pr-lens .pr-doc").innerHTML(), before, "the generated report is intact");
+      // backdrop click or tap dismisses
+      await open(); await backdrop(); await p.waitForSelector(".pr-dlg-wrap", { state: "detached" });
+      assert.equal(await locked(), false);
+      // Escape with focus outside the dialog still closes the topmost one
+      await open(); await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press("Escape");
+      await p.waitForSelector(".pr-dlg-wrap", { state: "detached" });
+      // repeated open/close leaves no stale overlay and one Escape closes one dialog
+      for (let i = 0; i < 3; i++) { await open(); assert.equal(await overlays(), 1); await p.keyboard.press("Escape"); await p.waitForSelector(".pr-dlg-wrap", { state: "detached" }); }
+      assert.equal(await overlays(), 0); assert.equal(await locked(), false);
+      assert.equal(await p.locator(".pr-lens .pr-doc").innerHTML(), before);
+    }
+    await app.close();
+  });
+}
+
+test("dialog lifecycle is symmetrical: one Escape listener per open dialog, removed on close", () => {
+  const src = read("public/shared/js/periodic-reporting.js");
+  assert.equal((src.match(/document\.addEventListener\("keydown", dlgKey, true\)/g) || []).length, 1);
+  assert.equal((src.match(/document\.removeEventListener\("keydown", dlgKey, true\)/g) || []).length, 1);
+  assert.match(src, /classList\.add\("ei-sheet-open"\)/); assert.match(src, /classList\.remove\("ei-sheet-open"\)/);
+  assert.match(src, /ev\.target === wrap/);
+});
+
 test("engineering acceptance tooling is not part of the client at all", async () => {
   assert.equal(fs.existsSync(new URL("public/shared/js/periodic-reporting-acceptance.js", root)), false);
   const app = await open({ open: true, query: "?periodic_acceptance=1" }); const p = app.page;
