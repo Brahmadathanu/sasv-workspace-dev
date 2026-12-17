@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { REVIEWED_FILL_PLANNER_SW_PINS } from "../lib/pec-protected-path-guard.mjs";
-const REVIEWED_RUNTIME_RELIABILITY_SW_SHA256 = "3edad6d270552d3f4f9f4611879f6940ddfb28e600afcdaf7ebc00abd4b3efff";
+const REVIEWED_RUNTIME_RELIABILITY_SW_SHA256 = "38f19f2f0d7d29dca23ad777b39595804a2d433143d2479bc23d7d7f1f1ebaae";
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 const root = new URL("../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8");

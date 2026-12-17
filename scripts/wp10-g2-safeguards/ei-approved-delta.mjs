@@ -407,8 +407,8 @@ export const RUNTIME_RELIABILITY_BLOBS = Object.freeze({
   "scripts/home-nav-reliability/audit-home-navigation.mjs": "734d568bddbec4bfec4477997a4f23b13fc93f85",
   "scripts/home-nav-reliability/browser.test.mjs": "7fc3fc7677bc27c761cb979f5f6ffcc8e8e3db2e",
   "scripts/home-nav-reliability/static.test.mjs": "cf0f94f84b7b605c695d1ed68d519ba15df1a269",
-  "scripts/lib/pec-protected-path-guard.mjs": "4a3b7827f33834fb30b345f6478b214370eb59e6",
-  "scripts/mis-g7-reporting/static.test.mjs": "e83161bbb971c574ce72de11a2db439ca6b472cb",
+  "scripts/lib/pec-protected-path-guard.mjs": "b97d6464032f1b0bf7980e6ff4b02e1b328932c5",
+  "scripts/mis-g7-reporting/static.test.mjs": "d4f4af6873dc7270cb5084795239a13b26fd4c80",
   "scripts/pec-pwa-cache-freshness.test.mjs": "ada4b0cdabe8a7521371a589b830b1994feed218",
   "scripts/wp10-g2-safeguards/wp11-approved-delta.mjs": "31a3d1e66e97aa911a58cc12de61337278bcd9eb",
   "update-log-status.html": "00e11cf50d70d7facee9715d2bb44de41f93a846"

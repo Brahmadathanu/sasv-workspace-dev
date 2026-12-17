@@ -230,7 +230,7 @@ export const REVIEWED_RUNTIME_RELIABILITY_SW_PINS = Object.freeze({
   // Cross-module runtime reliability: the ONLY change to public/sw.js is one network-first rule group (canonical HOME binder + the modules
   // changed to use it / to fix WIP Stock and Stock Checker initialisation). CACHE_NAME is unchanged (hub-cache-v397). Exact path, head branch, LF SHA-256.
   "public/sw.js": Object.freeze({
-    sha256: "3edad6d270552d3f4f9f4611879f6940ddfb28e600afcdaf7ebc00abd4b3efff",
+    sha256: "38f19f2f0d7d29dca23ad777b39595804a2d433143d2479bc23d7d7f1f1ebaae",
     heads: Object.freeze(["claude/cross-module-runtime-reliability"]),
   }),
 });
