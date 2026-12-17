@@ -209,7 +209,7 @@ import { TOKEN_A, TOKEN_B } from "./harness.mjs";
 
 const pdfFacts = (bytes) => { const t = Buffer.from(bytes).toString("latin1"); return { pages: (t.match(/\/Type \/Page /g) || []).length, images: (t.match(/\/Subtype \/Image/g) || []).length, annexText: /Annexure/.test(t), curves: (t.match(/ c /g) || []).length }; };
 
-test("Download PDF is a written vector A4 report: summary, sections, proof, annexures, page numbers, no images", { timeout: 280000 }, async () => {
+test("Download PDF is a concise vector A4 management report: summary, sections, reporting basis, page numbers, no images, no exhaustive annexures", { timeout: 280000 }, async () => {
   const app = await open({ open: true, contextOptions: { acceptDownloads: true } });
   const p = app.page;
   await p.click('[data-act="run"]');
@@ -219,10 +219,11 @@ test("Download PDF is a written vector A4 report: summary, sections, proof, anne
   const bytes = fs.readFileSync(await dl.path());
   const f = pdfFacts(bytes);
   assert.equal(f.images, 0, "no raster image anywhere in the PDF");
-  assert.ok(f.annexText, "annexure tables are vector text");
+  assert.ok(!f.annexText, "no annexure is printed");
   const raw = Buffer.from(bytes).toString("latin1");
-  for (const h of ["Summary of figures", "Proof of reported figures", "Annexures", "Contents"]) assert.ok(raw.includes(h), h);
-  assert.ok(f.pages >= 6 && f.pages <= 1500, `a page count that carries every annexure row (${f.pages})`);
+  for (const h of ["Headline figures", "Sales Performance", "Production Performance", "Finished Goods", "Materials Inventory", "Finance", "Reporting basis"]) assert.ok(raw.includes(h), h);
+  assert.ok(!/Proof of reported figures|Management Alerts|sasv:daily/.test(raw), "no proof chapter, alerts chapter or technical report id");
+  assert.ok(f.pages >= 3 && f.pages <= 8, `a concise page count (${f.pages})`);
   assert.match(Buffer.from(bytes).toString("latin1"), /Page \d+ of \d+/, "page numbering");
   await app.close();
 });
@@ -247,6 +248,52 @@ test("Safari-style rasterisation failure falls back to an on-device infographic 
   assert.equal(await p.locator(".pr-imgstrip").count(), 0);
   assert.match(await p.locator(".pr-dlg").innerText(), /screenshot/i);
   await app.close();
+});
+
+for (const [label, viewport, touch] of [["desktop", { width: 1280, height: 900 }, false], ["mobile", { width: 390, height: 780 }, true]]) {
+  test(`infographic modal lifecycle (${label}, daily/weekly/monthly): backdrop and Escape dismiss, inside clicks do not, focus and scroll restored, no stale overlays`, { timeout: 300000 }, async () => {
+    const app = await open({ open: true, contextOptions: { acceptDownloads: true, hasTouch: touch } });
+    const p = app.page; await p.setViewportSize(viewport);
+    const overlays = () => p.locator(".pr-dlg-wrap").count();
+    const locked = () => p.evaluate(() => document.body.classList.contains("ei-sheet-open"));
+    const backdrop = async () => { if (touch) await p.evaluate(() => { const w = document.querySelector(".pr-dlg-wrap"); const r = w.getBoundingClientRect(); const x = r.left + 3, y = r.top + 3; return [x, y]; }).then(([x, y]) => p.touchscreen.tap(x, y)); else await p.mouse.click(3, 3); };
+    for (const kind of ["daily", "weekly", "monthly"]) {
+      await p.locator(`.pr-lens .xs-tabs [data-act="kind"][data-k="${kind}"]`).dispatchEvent("click"); // the tab strip is collapsed on a phone
+      await p.click('[data-act="run"]');
+      await p.waitForSelector(".pr-lens .pr-doc");
+      await p.waitForSelector('.pr-lens [data-act="share-image"]:not([disabled])', { timeout: 60000 });
+      const before = await p.locator(".pr-lens .pr-doc").innerHTML();
+      const open = async () => { await p.focus('.pr-lens [data-act="share-image"]'); await p.click('.pr-lens [data-act="share-image"]'); await p.waitForSelector(".pr-dlg img", { timeout: 60000 }); };
+      await open();
+      assert.equal(await overlays(), 1); assert.equal(await locked(), true, "page scroll locked while open");
+      assert.equal(await p.locator('.pr-dlg a[download], .pr-dlg [data-act2="share"]').count() >= 1, true, "share/save preserved");
+      // inside click (the image itself) does not dismiss; Escape still works with focus on the image
+      await p.locator(".pr-dlg img").click(); assert.equal(await overlays(), 1, "a click inside never dismisses");
+      await p.keyboard.press("Escape"); await p.waitForSelector(".pr-dlg-wrap", { state: "detached" });
+      assert.equal(await locked(), false, "scrolling restored");
+      assert.equal(await p.evaluate(() => document.activeElement?.getAttribute("data-act")), "share-image", "focus returns to the trigger");
+      assert.equal(await p.locator(".pr-lens .pr-doc").innerHTML(), before, "the generated report is intact");
+      // backdrop click or tap dismisses
+      await open(); await backdrop(); await p.waitForSelector(".pr-dlg-wrap", { state: "detached" });
+      assert.equal(await locked(), false);
+      // Escape with focus outside the dialog still closes the topmost one
+      await open(); await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press("Escape");
+      await p.waitForSelector(".pr-dlg-wrap", { state: "detached" });
+      // repeated open/close leaves no stale overlay and one Escape closes one dialog
+      for (let i = 0; i < 3; i++) { await open(); assert.equal(await overlays(), 1); await p.keyboard.press("Escape"); await p.waitForSelector(".pr-dlg-wrap", { state: "detached" }); }
+      assert.equal(await overlays(), 0); assert.equal(await locked(), false);
+      assert.equal(await p.locator(".pr-lens .pr-doc").innerHTML(), before);
+    }
+    await app.close();
+  });
+}
+
+test("dialog lifecycle is symmetrical: one Escape listener per open dialog, removed on close", () => {
+  const src = read("public/shared/js/periodic-reporting.js");
+  assert.equal((src.match(/document\.addEventListener\("keydown", dlgKey, true\)/g) || []).length, 1);
+  assert.equal((src.match(/document\.removeEventListener\("keydown", dlgKey, true\)/g) || []).length, 1);
+  assert.match(src, /classList\.add\("ei-sheet-open"\)/); assert.match(src, /classList\.remove\("ei-sheet-open"\)/);
+  assert.match(src, /ev\.target === wrap/);
 });
 
 test("engineering acceptance tooling is not part of the client at all", async () => {
@@ -311,7 +358,7 @@ test("screen: no title block; prepared time by the Generate button; key figures 
   await app.close();
 });
 
-test("screen: views are tabs without counts; only the report scrolls; More detail opens an overlay without moving the layout; alerts is a card", async () => {
+test("screen: views are tabs without counts; only the report scrolls; More detail opens an overlay without moving the layout; there is no standalone alerts card", async () => {
   const app = await open({ open: true, viewport: { width: 1280, height: 760 } });
   const p = app.page;
   await p.click('[data-act="run"]'); await p.waitForSelector(".pr-doc.ps-screen");
@@ -319,7 +366,7 @@ test("screen: views are tabs without counts; only the report scrolls; More detai
   assert.equal(await p.locator(".pr-viewbar .pr-sel").count(), 0, "tabs, not a drop-down");
   const m = await p.evaluate(() => { const l = document.querySelector(".pr-lens"), s = document.querySelector(".pr-scroll"); return { lensFixed: l.scrollHeight <= l.clientHeight + 1, reportScrolls: s.scrollHeight > s.clientHeight }; });
   assert.ok(m.lensFixed, "the lens itself does not scroll"); assert.ok(m.reportScrolls, "the report scrolls");
-  assert.equal(await p.locator(".ps-card.ps-c-alerts").count(), 1);
+  assert.equal(await p.locator(".ps-card.ps-c-alerts").count(), 0, "no standalone Management Alerts card");
   const before = await p.evaluate(() => document.querySelector(".ps-cards").getBoundingClientRect().height);
   await p.click('[data-act="detail"][data-d="sales"]');
   await p.waitForSelector(".ps-dlg");

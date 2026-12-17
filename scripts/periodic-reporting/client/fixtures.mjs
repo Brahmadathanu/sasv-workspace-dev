@@ -115,16 +115,25 @@ function skuRows(c, count, measureMix, ex = false) {
   }
   return rows;
 }
-function pipelineRows(c) {
+// SYNTHETIC FIXTURE: the deployed pipeline rows do not yet carry the Production Execution Queue gate fields; they are added here (deterministically, from the row index, so the
+// PRNG stream is untouched) to exercise the client model that will consume them once the server enhancement specified in the receipt is deployed.
+function pipelineRows(c, gates = "full") {
   const mix = [["TRANSFERRED_ONLY", 2304], ["NOT_INITIATED", 197], ["WIP", 116], ["FG_BULK", 49], ["BOTTLED", 8], ["MIXED", 9]];
   const rows = []; let n = 0;
   for (const [state, count] of mix) for (let i = 0; i < count; i++, n++) {
     const p = PRODUCTS[n % PRODUCTS.length], uom = UOM_OF(p.form);
     const row = { row_key: `pipe:${n}`, product_id: p.id, product_name: p.name, batch_number: `${pick(["A", "B", "C", "D"])}${100 + (n % 150)}`, bmr_id: 5000 + (n % 4000), primary_state: state, state_sources: [state], base_uom_code: uom, bmr_uom: uom, corrected_batch_size: pick([200, 400, 500, 800]), sku_pack_uom: null };
-    if (state === "WIP") { const due = iso(new Date(Date.UTC(2026, 10, 20) + Math.floor(R() * 40) * 86400000)); row.wip_started_on = iso(new Date(Date.UTC(2026, 10, 1) + Math.floor(R() * 30) * 86400000)); row.wip_due_date = due; row.past_due_days = Math.max(0, Math.round((Date.UTC(2026, 11, 15) - Date.parse(due)) / 86400000)); row.material_issue_reference = { RM: { value: r2(between(5e3, 9e4)), status: "COMPLETE", observed_count: 6, qualified_count: 6 }, PM: { value: null, status: "UNAVAILABLE" } }; }
+    if (state === "WIP") { const due = iso(new Date(Date.UTC(2026, 10, 20) + Math.floor(R() * 40) * 86400000)); row.wip_started_on = iso(new Date(Date.UTC(2026, 10, 1) + Math.floor(R() * 30) * 86400000)); row.wip_due_date = due; row.material_issue_reference = { RM: { value: r2(between(5e3, 9e4)), status: "COMPLETE", observed_count: 6, qualified_count: 6 }, PM: { value: null, status: "UNAVAILABLE" } }; }
     if (state === "FG_BULK" || state === "MIXED") { row.fg_bulk_on_hand_base_qty = r2(between(20, 900)); row.remaining_bulk_reference_value = R() < 0.8 ? r2(between(1e4, 2e5)) : null; row.last_fg_bulk_updated = "2026-12-10"; }
     if (state === "BOTTLED" || state === "MIXED") { row.bottled_on_hand_units = Math.round(between(100, 4000)); row.bottled_on_hand_base_qty = r2(between(30, 600)); }
     if (state === "TRANSFERRED_ONLY") row.last_transfer_date = "2026-11-" + String(1 + (n % 28)).padStart(2, "0");
+    // Live shape: the queue gates cover active batches only (transferred-only history is outside the queue). "full" = every active row; "live" = ~6% of active rows
+    // unmatched (359 of 382 in production); "partial" = about a third of active rows unmatched; "all" = every row including history; "none" = no gate fields.
+    const active = state !== "TRANSFERRED_ONLY", has = gates === "all" || (active && (gates === "full" || (gates === "live" && n % 17 !== 0) || (gates === "partial" && n % 3 !== 0)));
+    if (has) {
+      const rmB = ["WIP", "NOT_INITIATED", "MIXED"].includes(state) && n % 6 === 0, pmB = active && n % 5 === 0;
+      Object.assign(row, { rm_gate_status: rmB ? "RM_BLOCKED" : "RM_OK", is_rm_ok_for_stage: !rmB, pm_gate_status: pmB ? "PM_BLOCKED" : "PM_OK", is_pm_blocked: pmB, gate_snapshot_refreshed_at: "2026-12-17T11:40:00+05:30" });
+    }
     rows.push(row);
   }
   return rows;
@@ -153,16 +162,28 @@ function financeData() {
   const g = (key, label, tot, scale) => { const b = [0.34, 0.27, 0.19, 0.12, 0.08].map((x) => r2(x * tot)); return { group: key, label, bucket_amounts: b.slice(0, 4), bucket_bill_counts: [120, 96, 61, 40], total_amount: r2(b.slice(0, 4).reduce((a, x) => a + x, 0) + tot * 0.08), bill_count: 330, party_count: Math.round(scale), oldest_age_days: 412, weighted_avg_age_days: 58.4, undated_amount: r2(tot * 0.08), undated_bill_count: 13 }; };
   return { as_of: "2026-12-15", basis: "bill_date", bounds: [30, 60, 90], groups: [g("payables", "Payables — Sundry Creditors", 21400000, 140), g("receivables", "Receivables — Sundry Debtors", 48600000, 310)] };
 }
-const materialsData = (same = false) => ({ contract: "inventory_scope_analytics_v1", as_of: same ? "2026-12-14" : null, report_date: "2026-12-15", scope: { rows: 5231, valued_rows: 4890, known_value: 183400000, zero_quantity: 410, negative_quantity: 3, missing_quantity: 0, no_usable_rate: 341 }, by_category: [{ code: "RM", label: "Raw materials", rows: 2410, known_value: 91200000, no_usable_rate: 120 }, { code: "PM", label: "Packing materials", rows: 1860, known_value: 38400000, no_usable_rate: 190 }, { code: "IND", label: "Indirect materials", rows: 961, known_value: 53800000, no_usable_rate: 31 }], source_dates: same ? { rm: "2026-12-14", plm: "2026-12-14", consumable: "2026-12-14", fuel: "2026-12-14" } : { rm: "2026-12-14", plm: "2026-12-12", consumable: "2026-12-10", fuel: "2026-12-14" } });
+// SYNTHETIC FIXTURE: per-category in-stock / zero / negative / missing counts and governed priority items (notably IND) are NOT in the deployed contract yet; they are added only
+// when `categoryEvidence` is requested, to exercise the client model against the enhancement specified in the receipt.
+const decorateCategories = (extras, d) => {
+  if (!extras) return d;
+  const x = { RM: { in_stock_rows: 2000, zero_rows: 400, negative_rows: 2, missing_quantity_rows: 8 }, PM: { in_stock_rows: 1700, zero_rows: 150, negative_rows: 1, missing_quantity_rows: 9 }, IND: { in_stock_rows: 930, zero_rows: 30, negative_rows: 0, missing_quantity_rows: 1 } };
+  d.by_category = d.by_category.map((c) => ({ ...c, ...x[c.code] }));
+  d.by_category.find((c) => c.code === "IND").priority_items = [{ item_id: 9101, name: "Industrial LPG cylinder, 19 kg commercial", uom: "NOS", stock_qty: 6, monthly_consumption: 24, months_of_cover: 0.25, rank: 1, basis: "GOVERNED_CONSUMPTION_COVER" }];
+  return d;
+};
+const materialsData = (same = false, extras = false) => decorateCategories(extras, { contract: "inventory_scope_analytics_v1", as_of: same ? "2026-12-14" : null, report_date: "2026-12-15", scope: { rows: 5231, valued_rows: 4890, known_value: 183400000, zero_quantity: 410, negative_quantity: 3, missing_quantity: 0, no_usable_rate: 341 }, by_category: [{ code: "RM", label: "Raw materials", rows: 2410, known_value: 91200000, no_usable_rate: 120 }, { code: "PM", label: "Packing materials", rows: 1860, known_value: 38400000, no_usable_rate: 190 }, { code: "IND", label: "Indirect materials", rows: 961, known_value: 53800000, no_usable_rate: 31 }], source_dates: same ? { rm: "2026-12-14", plm: "2026-12-14", consumable: "2026-12-14", fuel: "2026-12-14" } : { rm: "2026-12-14", plm: "2026-12-12", consumable: "2026-12-10", fuel: "2026-12-14" } });
 // get_mis_finished_goods_scope_analytics as deployed: statuses is an ARRAY of { key, skus, stock_value } (all seven mutually exclusive cover statuses).
 const FG_ROWS = [["NEGATIVE_STOCK", 2, -12000.5], ["ZERO_STOCK", 182, 0], ["BELOW_1_MONTH", 74, 9112345.25], ["ONE_TO_THREE_MONTHS", 120, 21700000], ["THREE_TO_SIX_MONTHS", 60, 18900000], ["ABOVE_6_MONTHS", 51, 14300000], ["COVER_UNAVAILABLE", 95, null]];
 const fgData = () => { const known = FG_ROWS.reduce((a, r) => a + Math.round((r[2] ?? 0) * 100), 0); const last = (7620000000 - known) / 100; return { contract: "fg_scope_analytics_v1", as_of: "2026-12-14", report_date: "2026-12-15", scope: { skus: 584, skus_with_stock: 402, missing_stock_cells: 0, missing_forecast_cells: 12, stock_value: { overall: 76200000, ik: 41000000, kkd: 20200000, ok: 15000000 }, stock_units: { overall: 612000 }, forecast_units: { overall: null } }, statuses: FG_ROWS.map(([key, skus, v]) => ({ key, skus, stock_value: key === "COVER_UNAVAILABLE" ? last : v })), whole_business_stock_evidence: null, source_limitations: "Sparse stock omissions are zero only for accepted, reconciled godowns." }; };
-function alertsData() {
+function alertsData(namedSku = false) {
   const areas = ["SALES", "FINANCE", "FINISHED_GOODS", "MATERIALS", "PRODUCTION"];
   const rows = Array.from({ length: 22 }, (_, i) => ({ key: `chk_${i}`, label: `Check ${i}`, title: ["WIP batches past due", "SKUs with zero finished-goods stock", "Debtor balances over 90 days", "Materials without a usable rate", "Territories below preceding period", "Filling records without bulk evidence"][i % 6] + (i >= 6 ? ` (${i})` : ""), kind: i % 5 === 0 ? "DATA_INTEGRITY" : "BUSINESS", area: areas[i % 5], rank: i + 1, state: i % 7 === 3 ? "UNAVAILABLE" : i % 3 === 0 ? "CLEAR" : "REVIEW", findings: i % 7 === 3 ? null : i % 3 === 0 ? 0 : Math.round(between(1, 120)), unit: { singular: "item", plural: "items" }, severity: "REVIEW_ONLY", condition: "ATTENTION", evidence_date: "2026-12-15", denominator: 500, assessment_refresh: { state: "PUBLISHED" } }));
   // The deployed finished-goods rules return counts, a denominator and metrics for SKU-and-godown positions, and NO affected_entities.
   const fgRule = (key, title, rank, findings, denominator) => ({ key, label: title, title, kind: "BUSINESS", area: "FINISHED_GOODS", rank, state: findings > 0 ? "REVIEW" : "CLEAR", findings, unit: { singular: "SKU and godown pair", plural: "SKU and godown pairs" }, severity: "REVIEW_ONLY", condition: "ATTENTION", evidence_date: "2026-12-14", denominator, assessment_refresh: { state: "PUBLISHED" }, scope: { assessment_basis: "GODOWN_STOCK_PACKS_DIVIDED_BY_MONTHLY_FORECAST_PACKS", entity_scope: "SKU_GODOWN", completeness: "OBSERVED_MATCHED_STOCK_EVIDENCE" }, metrics: { positive_forecast_positions: denominator } });
+  // SYNTHETIC FIXTURE in the shape deployed by migration 20261217041404 (affected_entities on the two FG rules); `rank` is present only when the demand population is fully assessed.
+  const ent = (rank, ranked) => ({ entity_type: "SKU_GODOWN", sku_id: 4100 + rank, sku_name: rank === 1 ? "Kottamchukkadi Thailam Classical Preparation, 450 ml" : `Sample Tailam ${rank * 100} ml`, godown: "KKD_MAIN", godown_id: 3, stock_packs: rank === 1 ? 0 : 40 * rank, monthly_packs: 900 - rank * 50, months_of_cover: rank === 1 ? 0 : 0.3 * rank, evidence_date: "2026-12-14", observed_rank: rank, ...(ranked ? { rank } : {}) });
   rows.push(fgRule("fg.zero_demand_stock", "Active demand with explicitly recorded zero stock", 260, 17, 640), fgRule("fg.low_demand_cover", "Finished goods below one month of cover", 261, 31, 640));
+  if (namedSku) { const ranked = namedSku === "ranked"; for (const r of rows) if (r.key === "fg.zero_demand_stock" || r.key === "fg.low_demand_cover") r.affected_entities = ranked ? [1, 2, 3].map((i) => ent(i, true)) : [ent(1, false)]; }
   return { rows, coverage: "PARTIAL_CATALOGUE", catalogue: "v1", served_at: IST("2026-12-15"), generated_at: IST("2026-12-15"), checks_assessed: 15, expected_checks: 29, unavailable_checks: 14 };
 }
 function procurementData(c) {
@@ -174,11 +195,11 @@ const valueData = (c) => ({ status: "PARTIAL_COVERAGE", report_month: c.from, as
 function pageable(c, key, data, extra) { return envelope(c, key, { status: "PROVISIONAL", data, ...extra }); }
 
 
-// Deterministic links between recorded PHYSICAL_SHORTAGE lines and past-due batches in process (the first physical lines are rewritten, so row counts do not change):
-// batch 0 is short of BOTH a raw and a packing material (RM/PM overlap), the long-named raw material holds up three past-due batches.
+// Deterministic links between recorded PHYSICAL_SHORTAGE lines and batches in process (the first physical lines are rewritten, so row counts do not change):
+// batch 0 is short of BOTH a raw and a packing material (RM/PM overlap), the long-named raw material holds up three batches.
 export const LONG_MATERIAL = "Kottamchukkadi Thailam base: virgin cold-pressed coconut oil, food grade, bulk drum of 190 litres";
 function linkShortages(rows, pipe) {
-  const due = pipe.filter((r) => r.primary_state === "WIP" && r.past_due_days > 0).slice(0, 4);
+  const due = pipe.filter((r) => r.primary_state === "WIP").slice(0, 4);
   const phys = rows.filter((r) => r.assessment === "PHYSICAL_SHORTAGE");
   const set = (line, d, kind, id, material, uom) => Object.assign(line, { product_id: d.product_id, product_name: d.product_name, batch_number: d.batch_number, kind, material_id: id, material, uom, required: 100, ready: 40, available: 40, shortage: 60, primary_state: "WIP" });
   const plan = [[0, "RM", 7001, LONG_MATERIAL, "L"], [0, "PM", 7002, "Bottle 450 ml", "Nos"], [1, "RM", 7001, LONG_MATERIAL, "L"], [2, "PM", 7002, "Bottle 450 ml", "Nos"], [2, "RM", 7003, "Sugar", "Kg"], [3, "RM", 7001, LONG_MATERIAL, "L"]];
@@ -186,7 +207,38 @@ function linkShortages(rows, pipe) {
 }
 
 // A full management document set: { sectionKey: envelope }.
-export function buildSections(kind, end, { withheld = [], withoutCosting = false } = {}) {
+// SYNTHETIC FIXTURE in the deployed shape of peq_material_blocker_evidence_v1 (migration 20261217072142), built from the fixture pipeline gates so the counts reconcile.
+// mode: "full" (authorised export with trace rows) | "preview" (no trace rows, top 10 materials) | "partial" (one unresolved PM batch group) | false (absent).
+const RM_MATS = [[9001, "Ginger, dried, premium grade", null], [9002, "Cow ghee", "Kg"], [9003, "Sesame oil, cold pressed", "L"], [9004, LONG_MATERIAL, "L"], [9005, "Jaggery", "Kg"]];
+const PM_MATS = [[9101, "28 MM ROPP cap, gold", "Nos"], [9102, "Bottle 450 ml amber", "Nos"], [9103, "Carton, 12 pack", "Nos"], [9104, "Label, front, 450 ml", "Nos"]];
+const CLASS_OF = { RM: ["RM_SHORTAGE", "UNASSIGNED_ISSUE", "RM_SHORTAGE"], PM: ["MANDATORY", "MANDATORY", "LABEL_OVERRIDE", "UNASSIGNED_ISSUE"] };
+export function blockerEvidenceFixture(pipe, mode) {
+  if (!mode) return null;
+  const act = pipe.filter((r) => r.primary_state !== "TRANSFERRED_ONLY" && "is_pm_blocked" in r);
+  const rows = [], cats = [];
+  for (const kind of ["RM", "PM"]) {
+    const mats = kind === "RM" ? RM_MATS : PM_MATS, blocked = act.filter((r) => (kind === "RM" ? r.is_rm_ok_for_stage === false : r.is_pm_blocked === true));
+    let explained = 0, lines = 0; const by = new Map(), reason = new Map();
+    blocked.forEach((r, i) => {
+      if (mode === "partial" && kind === "PM" && i % 40 === 39) return; // unresolved: blocked gate without a named material
+      explained++;
+      const picks = i % 4 === 0 ? [0, 1] : [i % mats.length];
+      for (const mi of picks) {
+        const [id, name, uom] = mats[mi % mats.length], cls = CLASS_OF[kind][(i + mi) % CLASS_OF[kind].length];
+        rows.push({ kind, product_id: r.product_id, batch_number: r.batch_number, primary_state: r.primary_state, material_id: id, material: name, uom, blocker_class: cls }); lines++;
+        const m = by.get(id) || { id, name, uom, batches: new Set(), lines: 0, cls: {} }; m.batches.add(`${r.product_id}|${r.batch_number}`); m.lines++; (m.cls[cls] = m.cls[cls] || new Set()).add(`${r.product_id}|${r.batch_number}`); by.set(id, m);
+        const rs = reason.get(cls) || { lines: 0, batches: new Set() }; rs.lines++; rs.batches.add(`${r.product_id}|${r.batch_number}`); reason.set(cls, rs);
+      }
+    });
+    const items = [...by.values()].sort((a, b) => b.batches.size - a.batches.size || b.lines - a.lines || (a.name < b.name ? -1 : 1) || a.id - b.id).map((m, i) => ({ material_id: m.id, material: m.name, uom: m.uom, affected_batches: m.batches.size, blocker_lines: m.lines, shortage_class_batches: (m.cls.RM_SHORTAGE || new Set()).size, unassigned_issue_batches: (m.cls.UNASSIGNED_ISSUE || new Set()).size, mandatory_batches: (m.cls.MANDATORY || new Set()).size, label_override_batches: (m.cls.LABEL_OVERRIDE || new Set()).size, rank: i + 1, evidence_state: "OBSERVED_COMPLETE" }));
+    cats.push({ kind, assessed_batches: act.length, gate_blocked_batches: blocked.length, explained_batches: explained, unexplained_batches: blocked.length - explained, blocker_lines: lines, named_materials: items.length, evidence_state: blocked.length === explained ? "OBSERVED_COMPLETE" : "PARTIAL", priority_items: items.slice(0, 10),
+      reason_breakdown: [...reason.entries()].map(([cls, v]) => ({ blocker_class: cls, blocker_lines: v.lines, affected_batches: v.batches.size })) });
+  }
+  const out = { contract: "peq_material_blocker_evidence_v1", basis: "CURRENT_QUEUE_GATE_MATCHED_BLOCKERS", month_start: "2026-12-01", queue_batch_count: act.length, oldest_queue_refresh: "2026-12-17T11:40:00+05:30", newest_queue_refresh: "2026-12-17T11:40:00+05:30", line_count: rows.length, rows_included: mode === "preview" ? 0 : rows.length, categories: cats };
+  if (mode !== "preview") out.rows = rows;
+  return out;
+}
+export function buildSections(kind, end, { withheld = [], withoutCosting = false, gates = "full", categoryEvidence = false, namedSku = false, blockers = "full" } = {}) {
   const c = ctxFor(kind, end), k = kFor(kind), scale = { daily: 697234.34, weekly: 3372072.23, monthly: 14084965.1 }[kind];
   const S = {};
   const put = (key, extra) => { S[key] = extra; return S[key]; };
@@ -207,20 +259,21 @@ export function buildSections(kind, end, { withheld = [], withoutCosting = false
   put("filling_packing", pageable(c, "filling_packing", { mode: "filling-packing", rows: fill, total_rows: fill.length, has_more: false, period_from: c.from, export_scope: "ALL_FILTERED" }, { source: "ei_production_performance" }));
   // the headline filled / transferred package counts are the sum of the recorded SKU lines, so the report's internal proof can agree exactly
   for (const op of S.production_summary.data.sku_operations) op.recorded_packs = fill.filter((r) => r.measure === op.measure).reduce((a, r) => a + Number(r.packs || 0), 0);
-  const pipe = pipelineRows(c);
-  put("pipeline", pageable(c, "pipeline", { mode: "pipeline", rows: pipe, total_rows: pipe.length, has_more: false, period_from: null, export_scope: "ALL_FILTERED" }, { source: "ei_production_performance", scope: "CURRENT_POSITION", from: null, to: null }));
+  const pipe = pipelineRows(c, gates);
+  put("pipeline", pageable(c, "pipeline", { mode: "pipeline", rows: pipe, total_rows: pipe.length, has_more: false, period_from: null, export_scope: "ALL_FILTERED", ...(pipe.some((r) => "is_pm_blocked" in r) ? { queue_gate_evidence: { scope: "CURRENT_MONTH_QUEUE", month_start: "2026-12-01", matched_rows: pipe.filter((r) => "is_pm_blocked" in r).length, page_rows: pipe.length, oldest_refresh: "2026-12-17T11:40:00+05:30", newest_refresh: "2026-12-17T11:40:00+05:30" } } : {}) }, { source: "ei_production_performance", scope: "CURRENT_POSITION", from: null, to: null }));
   const exc = skuRows(c, 70, "mix", true);
   put("production_exceptions", pageable(c, "production_exceptions", { mode: "exceptions", rows: exc, total_rows: exc.length, has_more: false, period_from: c.from, export_scope: "ALL_FILTERED" }, { source: "ei_production_performance" }));
   put("plan_attainment", pageable(c, "plan_attainment", planRows(c), { source: "v_batch_plan_batches_status+ei_production_receipts", scope: "CURRENT_APPLIED_COHORT_MTD", status: "PARTIAL", reason: "OBSERVED_RECEIPT_NOT_COMPLETION", from: c.mtd_from }));
   const sh = shortageRows();
   linkShortages(sh.rows, pipe);
-  put("material_shortages", pageable(c, "material_shortages", { ...sh, total_rows: sh.rows.length, has_more: false }, { source: "priority_queue+rm_pm_status_snapshots", scope: "CURRENT_POSITION", status: "PARTIAL", reason: "LINE_EVIDENCE_NOT_ADDITIVE", from: null, to: null }));
+  const be = blockerEvidenceFixture(pipe, gates === "none" ? false : blockers);
+  put("material_shortages", pageable(c, "material_shortages", { ...sh, total_rows: sh.rows.length, has_more: false, ...(be ? { blocker_evidence: be } : {}) }, { source: "priority_queue+rm_pm_status_snapshots", scope: "CURRENT_POSITION", status: "PARTIAL", reason: "LINE_EVIDENCE_NOT_ADDITIVE", from: null, to: null }));
   put("finance", pageable(c, "finance", financeData(), { source: "get_mis_finance_ageing_summary", scope: "LATEST_POSITION", from: null, to: null }));
   for (const p of ["collections", "payments"]) put(p, envelope(c, p, { status: "COMING_SOON", reason: "SOURCE_INTEGRATION_PENDING", data: null, source: null }));
-  put("materials", pageable(c, "materials", materialsData(), { source: "get_mis_inventory_scope_analytics", scope: "LATEST_POSITION", from: null, to: null }));
+  put("materials", pageable(c, "materials", materialsData(false, categoryEvidence), { source: "get_mis_inventory_scope_analytics", scope: "LATEST_POSITION", from: null, to: null }));
   put("finished_goods", pageable(c, "finished_goods", fgData(), { source: "get_mis_finished_goods_scope_analytics", scope: "LATEST_POSITION", from: null, to: null }));
   put("procurement", pageable(c, "procurement", procurementData(c), { source: "v_purchases_by_item", status: "PARTIAL", reason: "OBSERVED_VOUCHERS_ONLY" }));
-  put("alerts", pageable(c, "alerts", alertsData(), { source: "ei_management_alerts", scope: "CURRENT_POSITION", status: "PARTIAL", from: null, to: null }));
+  put("alerts", pageable(c, "alerts", alertsData(namedSku), { source: "ei_management_alerts", scope: "CURRENT_POSITION", status: "PARTIAL", from: null, to: null }));
   if (kind === "weekly") {
     const days = Array.from({ length: 7 }, (_, i) => { const d = iso(new Date(Date.parse(c.from) + i * 86400000)); return { from: d, to: d, status: "PROVISIONAL", source_watermark: IST(c.to), observed_mapped_amount: i === 6 ? 0 : r2(scale / 7 * between(0.5, 1.5)) }; });
     put("sales_daily", pageable(c, "sales_daily", { rows: days, total_rows: 7, has_more: false }, { source: "ei_sales_period_groups" }));

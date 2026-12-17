@@ -1603,7 +1603,7 @@ let PERIODIC = null;
 async function loadPeriodicLens() {
   const tab = ACTIVE_TAB;
   if (!PERIODIC && tabPanel) tabPanel.innerHTML = `<div class="ei-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading Periodic Reporting...</div>`;
-  try { PERIODIC ||= await import("./periodic-reporting.js?v=20261217-pr7"); }
+  try { PERIODIC ||= await import("./periodic-reporting.js?v=20261217-pr12"); }
   catch (e) { console.error("[MIS] periodic reporting failed to load", e); if (tabPanel) tabPanel.innerHTML = `<div class="ei-state error" role="alert">Periodic Reporting could not be loaded. Check your connection and choose the lens again.</div>`; ACTIVE_TAB_FAILED = true; return; }
   if (ACTIVE_TAB !== tab || !tabPanel) return;
   await PERIODIC.mountPeriodicLens(tabPanel);
@@ -8671,11 +8671,13 @@ function financeBillBands(row, labels) {
   const counts = row.bucket_bill_counts || [];
   const positive = amounts.reduce((sum, value) => sum + Math.max(value, 0), 0);
   const undatedCount = Number(row.bill_count) - counts.reduce((sum, count) => sum + Number(count), 0);
-  const chip = (label, value, count, css, share = "–") => `<li class="${css}"><span class="fin-chip-lab">${escapeHtml(label)}</span><span class="fin-chip-share">${share}</span><b>${escapeHtml(formatCurrencyINR(value))}</b><span class="fin-chip-n">${escapeHtml(formatIntegerIN(count))} ${Number(count) === 1 ? "bill" : "bills"}</span></li>`;
-  const bands = labels.map((label, index) => chip(label + " days", amounts[index], counts[index], ageBandClass(index, labels.length),
+  const money = (v) => escapeHtml(formatCurrencyINR(v));
+  const bills = (n) => `${escapeHtml(formatIntegerIN(n))} ${Number(n) === 1 ? "bill" : "bills"}`;
+  const line = (label, value, count, css, share = "–") => `<tr><th scope="row"><i class="fin-age-key ${css}" aria-hidden="true"></i>${escapeHtml(label)}</th><td class="num fin-bs-amt">${money(value)}</td><td class="num fin-bs-share">${share}</td><td class="num fin-bs-n">${bills(count)}</td></tr>`;
+  const bands = labels.map((label, index) => line(label + " days", amounts[index], counts[index], ageBandClass(index, labels.length),
     positive && amounts[index] > 0 ? `${Math.round(amounts[index] / positive * 1000) / 10}%` : "–"));
-  if (undatedCount > 0) bands.push(chip("No usable date", row.undated_amount, undatedCount, "fin-age-chip-undated"));
-  return `<ul class="fin-age-chips" aria-label="Bands for this party">${bands.join("")}</ul>`;
+  if (undatedCount > 0) bands.push(line("No usable date", row.undated_amount, undatedCount, "fin-age-chip-undated"));
+  return `<table class="fin-band-sum" aria-label="Bands for this party"><thead><tr><th scope="col">Age band</th><th scope="col" class="num">Outstanding</th><th scope="col" class="num">Share</th><th scope="col" class="num">Bills</th></tr></thead><tbody>${bands.join("")}</tbody></table>`;
 }
 
 function openFinancePartyDetails(row) {
@@ -8705,8 +8707,8 @@ function openFinancePartyDetails(row) {
   const billExport = $("financeBillExport");
   if (billExport) billExport.onclick = (event) => exportFinanceBills(event.currentTarget, row);
   const status = $("financeBillMore");
-  const tbody = financeModalContent.querySelector("tbody");
-  const cards = financeModalContent.querySelector("ul");
+  const tbody = financeModalContent.querySelector(".fin-bill-table tbody"); // the band summary has its own tbody: bills never go there
+  const cards = financeModalContent.querySelector(".fin-bill-cards"); // not the first <ul>: the band summary must never receive bill cards
   const observed = new Set();
   let offset = 0, total = Infinity, date, busy = false, retries = 0;
   const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !status.querySelector("button")) next(); });

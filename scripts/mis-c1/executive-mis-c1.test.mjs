@@ -547,3 +547,59 @@ for (const width of WIDTHS) {
     } finally { await page.context().close(); }
   });
 }
+
+// ---------------------------------------------------------------- Finance ageing drill-down (regression: overlapping KPI chips)
+// The party drill-down used to append its bill cards to the FIRST <ul> and its bill rows to the FIRST <tbody> of the dialog, which were the band
+// chips / band table, so a bill card sat on top of the last band chip and the amounts wrapped digit by digit. The bands are now one compact
+// summary table, and bills go only to their own list and table.
+test("static: the ageing drill-down targets its own bill list and table, and the bands are a compact summary, not chips", () => {
+  assert.match(js, /querySelector\("\.fin-bill-cards"\)/);
+  assert.match(js, /querySelector\("\.fin-bill-table tbody"\)/);
+  assert.equal(/financeModalContent\.querySelector\("(ul|tbody)"\)/.test(js), false, "no bare first-<ul>/<tbody> lookup in the drill-down");
+  assert.match(js, /class="fin-band-sum"/);
+  assert.equal(/<ul class="fin-age-chips"/.test(js), false);
+});
+for (const [width, height] of [[375, 740], [768, 900], [1280, 800]]) {
+  test(`Finance ageing drill-down at ${width}px: long party name and large amounts neither overlap, clip nor wrap digit by digit; repeated selection works`, { skip }, async () => {
+    const { page } = await open({ width, height });
+    try {
+      await setHandler(page, "get_mis_finance_ageing_party_page", (a) => {
+        const b = a.p_bounds || [30, 60, 90], split = (n, wt) => { const t = wt.reduce((x, y) => x + y, 0); return wt.map((x) => Math.round(n * x / t * 100) / 100); };
+        const rows = [0, 1, 2].map((i) => { const tot = 123456789.5 - i * 1000; return { party_name: i === 0 ? "Santhigiri Ayurveda Pharmaceuticals and Distributors Private Limited, Kozhikode North Branch Office" : `Party ${i + 1}`, mis_group_name: "Sundry Creditors", bill_count: 1234 + i, outstanding_amount_mis_value: tot, signed_outstanding_tally_value: tot, bucket_amounts: split(tot, [5, 4, 3, 2, 1, 1].slice(0, b.length + 1)), bucket_bill_counts: [123, 22, 31, 44, 55, 66].slice(0, b.length + 1), undated_amount: 1234567.89, oldest_age_days: 412, weighted_avg_age_days: 71 }; });
+        return { data: { total_rows: 3, rows, report_date: "2026-11-27" }, error: null };
+      });
+      await page.click("#financeAgeBtn");
+      await page.click('[data-act="age-apply"]');
+      const rowSel = width < 640 ? "#financePartyTableWrap .ei-rc" : ".finance-age-table tbody tr";
+      await page.waitForSelector(rowSel);
+      for (const pick of [0, 1, 0]) {
+        await page.locator(rowSel).nth(pick).click();
+        await page.waitForSelector("#financeModalContent .fin-band-sum");
+        await page.waitForFunction(() => document.querySelectorAll("#financeModalContent .fin-bill-table tbody tr, #financeModalContent .fin-bill-card").length > 0);
+        const m = await page.evaluate(() => {
+          const c = document.querySelector("#financeModalContent"), sum = c.querySelector(".fin-band-sum");
+          const rows = [...sum.querySelectorAll("tbody tr")];
+          const over = (e) => e.scrollWidth > e.clientWidth + 1;
+          return {
+            chips: c.querySelectorAll(".fin-age-chips").length,
+            billsInSummary: sum.querySelectorAll(".fin-bill-card, td:not(.num)").length,
+            billRows: c.querySelectorAll(".fin-bill-table tbody tr").length,
+            billCardsOutside: [...c.querySelectorAll(".fin-bill-card")].filter((e) => !e.closest(".fin-bill-cards")).length,
+            overflowing: [...sum.querySelectorAll("th, td")].filter(over).length + (over(c) ? 1 : 0),
+            amountLines: rows.map((r) => { const td = r.querySelector(".fin-bs-amt"); const cs = getComputedStyle(td); return Math.round((td.getBoundingClientRect().height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / (parseFloat(cs.fontSize) * 1.4)); }),
+            fits: sum.getBoundingClientRect().right <= c.getBoundingClientRect().right + 1 && sum.getBoundingClientRect().left >= c.getBoundingClientRect().left - 1,
+            rowBoxesOverlap: rows.some((r, i) => i && r.getBoundingClientRect().top < rows[i - 1].getBoundingClientRect().bottom - 1),
+          };
+        });
+        assert.equal(m.chips, 0, "no KPI chips");
+        assert.equal(m.billsInSummary, 0, "no bill card or row inside the band summary");
+        assert.equal(m.billCardsOutside, 0);
+        assert.equal(m.overflowing, 0, "nothing clips or overflows");
+        assert.ok(m.amountLines.every((n) => n <= 1), `amounts stay on one line (${m.amountLines})`);
+        assert.ok(m.fits && !m.rowBoxesOverlap);
+        await page.keyboard.press("Escape");
+        assert.equal(await page.$eval("#financeModalOverlay", (e) => e.classList.contains("hidden")), true, "closes");
+      }
+    } finally { await page.context().close(); }
+  });
+}

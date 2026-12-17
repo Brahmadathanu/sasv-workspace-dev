@@ -35,3 +35,8 @@ Keep PR #622 draft until visual, authenticated and regression acceptance. No mer
 
 ## Refinement · 16 December 2026
 Production PWA acceptance of #621, #625 and #622 is recorded. The final presentation and completeness refinement (production groups, FG priority and seven statuses, materials shortage ranking, markers, source dates, sales package counts and reconciliation) is described in `PERIODIC_REPORTING_REFINEMENT_RECEIPT_20261216.md`. Cache token `20261217-pr5`.
+
+
+## 2026-12-17 note
+
+The on-demand, non-persistent contract is unchanged. The report no longer presents any overdue-batch measure; production shows the pipeline matrix and the queue's RM/PM gate counts when the document carries them (see `PERIODIC_REPORTING_PIPELINE_MATERIALS_RECEIPT_20261217.md`).

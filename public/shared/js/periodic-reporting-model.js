@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo } from "./periodic-reporting-contract.js?v=20261217-pr7";
+import { hasPayload, num, statusInfo } from "./periodic-reporting-contract.js?v=20261217-pr12";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -55,8 +55,34 @@ export function packageSum(rank, period, field) {
   return { state: "ok", sum, total: t, diff: milli(sum) - milli(t) };
 }
 // The unmapped bucket ("Unresolved or missing") ranks first while territory mapping is incomplete; it is shown as it is, with a note.
-export const UNMAPPED_TERRITORY_NOTE = "Most sales are not yet mapped to a territory because the Debtor KYC updates are still in progress, so the leading territory shows as unresolved.";
 export const isUnmapped = (r) => !!r && (r.key === null || r.key === undefined || /^unresolved|missing/i.test(String(r.label || "")));
+// Percentage change of an unrounded authoritative amount against a comparison base. Only a positive base gives a meaningful growth rate: a zero,
+// negative or unavailable base (or an unavailable current amount) gives null and is never shown as a percentage.
+export function pctChange(cur, base) {
+  const c = typeof cur === "number" ? cur : cur === null || cur === undefined ? NaN : Number(cur), b = typeof base === "number" ? base : base === null || base === undefined ? NaN : Number(base);
+  if (!Number.isFinite(c) || !Number.isFinite(b) || !(b > 0)) return null;
+  return ((c - b) / b) * 100;
+}
+export function fmtChange(p) {
+  if (p === null || p === undefined || !Number.isFinite(p)) return "";
+  const r = Math.round(Math.abs(p) * 10) / 10;
+  return r === 0 ? "0.0%" : `${p > 0 ? "+" : "−"}${r.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+}
+// A note on unmapped territory sales, generated from the actual proportion of the ranked rows (never a fixed sentence).
+export function territoryNote(rows, { short = false } = {}) {
+  const list = (rows || []).filter((r) => r.current !== null && r.current !== undefined);
+  const un = list.filter(isUnmapped);
+  if (!un.length) return "";
+  const total = list.reduce((a, r) => a + (r.current || 0), 0);
+  const val = un.reduce((a, r) => a + (r.current || 0), 0);
+  const share = un.every((r) => r.share !== null && r.share !== undefined) ? un.reduce((a, r) => a + r.share, 0) : total > 0 ? (val * 100) / total : null;
+  if (share === null || !(share > 0)) return "";
+  const pct = `${share.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  if (short) return `${pct} of sales value awaits territory mapping`;
+  const why = "because the Debtor KYC updates are still in progress";
+  if (share > 50) return `Most sales (${pct}) are not yet mapped to a territory ${why}, so the unresolved group leads the ranking.`;
+  return `${pct} of sales value is not yet mapped to a territory ${why}; it appears as "Unresolved or missing".`;
+}
 export const topByCurrent = (rows, n) => rows.filter((r) => r.current !== null).sort((a, b) => b.current - a.current).slice(0, n);
 
 // ---- production ----------------------------------------------------------------------------------------------------------------------
@@ -106,10 +132,8 @@ export function pipelineVm(doc) {
   for (const r of rows) counts.set(r.state, (counts.get(r.state) || 0) + 1);
   const order = [...PIPELINE_ORDER, ...[...counts.keys()].filter((k) => !PIPELINE_ORDER.includes(k))];
   const raw = arr(d.rows);
-  const pastDue = raw.filter((r) => r.primary_state === "WIP" && Number(r.past_due_days) > 0);
   return {
     state: s.status, rows, total, complete, counts: order.filter((k) => counts.has(k)).map((k) => ({ state: k, label: pipelineStateLabel(k), n: counts.get(k) })),
-    pastDue: pastDue.map((r) => ({ productId: r.product_id ?? null, product: r.product_name, batch: r.batch_number, days: Number(r.past_due_days), due: r.wip_due_date || null, started: r.wip_started_on || null })).sort((a, b) => b.days - a.days),
     wipCount: counts.get("WIP") || 0, raw,
   };
 }
@@ -177,22 +201,52 @@ export function batchResolver(pv) {
   };
   return { key, state };
 }
-// Past-due work-in-process batches (a subset of the batches in process) that also carry a recorded physical shortage of a raw (RM) or packing (PM)
-// material line. The RM and PM groups may overlap (a batch short of both is in both), so they are never added: `either` is the distinct count.
-export function dueShortage(doc) {
-  const pv = pipelineVm(doc), cv = constraintsVm(doc);
-  if (!pv.rows?.length || !pv.complete || !cv.rows?.length || !pv.pastDue.length) return null;
-  const res = batchResolver(pv), due = new Map();
-  for (const x of pv.pastDue) due.set(res.key(x.productId, x.product, x.batch), x);
-  const rm = new Set(), pm = new Set();
-  for (const r of cv.rows) {
-    if (r.assessment !== "PHYSICAL_SHORTAGE") continue;
-    const k = res.key(r.product_id, r.product_name, r.batch_number);
-    if (!due.has(k)) continue;
-    (r.kind === "PM" ? pm : rm).add(k);
+// Canonical Production Execution Queue gates. A batch is RM-blocked when the queue says RM is not clear for its stage (is_rm_ok_for_stage === false, or
+// rm_gate_status RM_BLOCKED) and PM-blocked when is_pm_blocked is true. The ei_periodic_report_document_v1 pipeline rows must carry these fields (server
+// dependency, see the receipt); a row without any gate field is "not assessed", never "not blocked". Shortage lines are NOT blocked batches.
+export const gateOf = (r) => {
+  const rmKnown = typeof r.is_rm_ok_for_stage === "boolean" || (typeof r.rm_gate_status === "string" && r.rm_gate_status !== "");
+  const pmKnown = typeof r.is_pm_blocked === "boolean" || (typeof r.pm_gate_status === "string" && r.pm_gate_status !== "");
+  const rm = r.is_rm_ok_for_stage === false || String(r.rm_gate_status || "").toUpperCase() === "RM_BLOCKED";
+  const pm = r.is_pm_blocked === true;
+  return { rmKnown, pmKnown, rm: rmKnown ? rm : null, pm: pmKnown ? pm : null };
+};
+// The complete canonical pipeline position: every state the server returns (the six known states first, then any other), with distinct batches (product id +
+// batch number, one per row key) and the RM/PM-blocked batches of each. A batch with both blockers is in both columns, so the unique totals are kept apart.
+// Management wording for the status column (the governed Executive Intelligence labels are left untouched).
+const HISTORICAL_STATE = "TRANSFERRED_ONLY";
+const MATRIX_LABEL = Object.freeze({ NOT_INITIATED: "Not initiated", WIP: "Work in process", FG_BULK: "Finished bulk", BOTTLED: "Bottled stock", MIXED: "Mixed stages", TRANSFERRED_ONLY: "Transferred" });
+export function pipelineMatrix(doc) {
+  const pv = pipelineVm(doc);
+  if (!pv.rows?.length) return null;
+  const res = batchResolver(pv), by = new Map(), seen = new Map();
+  for (const r of pv.raw) {
+    const state = r.primary_state || "UNKNOWN", key = res.key(r.product_id, r.product_name, r.batch_number), g = gateOf(r);
+    if (seen.has(key)) continue; // one batch is one row; a repeated key is counted once
+    seen.set(key, state);
+    const e = by.get(state) || { state, label: MATRIX_LABEL[state] || pipelineStateLabel(state), batches: 0, rm: 0, pm: 0, either: 0, both: 0, rmKnown: 0, pmKnown: 0, rmUnknown: 0, pmUnknown: 0 };
+    e.batches++;
+    if (g.rmKnown) { e.rmKnown++; if (g.rm) e.rm++; } else e.rmUnknown++;
+    if (g.pmKnown) { e.pmKnown++; if (g.pm) e.pm++; } else e.pmUnknown++;
+    if (g.rm || g.pm) e.either++;
+    if (g.rm && g.pm) e.both++;
+    by.set(state, e);
   }
-  const either = new Set([...rm, ...pm]);
-  return { pastDue: pv.pastDue.length, rm: rm.size, pm: pm.size, either: either.size, complete: cv.complete, batches: [...either].map((k) => ({ ...due.get(k), rm: rm.has(k), pm: pm.has(k) })).sort((a, b) => b.days - a.days), ambiguous: res.state.ambiguous };
+  // Transferred-only positions are a historical record (some date back to 2025), not part of the active pipeline: they are kept apart and never enter
+  // the active total or the material-blockage denominators.
+  const order = [...PIPELINE_ORDER.filter((k) => k !== HISTORICAL_STATE), ...[...by.keys()].filter((k) => !PIPELINE_ORDER.includes(k))];
+  const fin = (e) => ({ ...e, rmState: e.rmUnknown ? (e.rmKnown ? "partial" : "none") : "full", pmState: e.pmUnknown ? (e.pmKnown ? "partial" : "none") : "full" });
+  const rows = order.filter((k) => by.has(k)).map((k) => fin(by.get(k)));
+  const history = by.has(HISTORICAL_STATE) ? fin(by.get(HISTORICAL_STATE)) : null;
+  const sum = (f) => rows.reduce((a, r) => a + r[f], 0);
+  const gate = (k) => (!rows.length ? "none" : rows.every((r) => r[k] === "full") ? "full" : rows.every((r) => r[k] === "none") ? "none" : "partial");
+  const total = sum("batches");
+  return { rows, history, historyTotal: history ? history.batches : 0, allTotal: seen.size, complete: pv.complete, total, rm: sum("rm"), pm: sum("pm"), either: sum("either"), both: sum("both"), rmAssessed: sum("rmKnown"), pmAssessed: sum("pmKnown"), rmGate: gate("rmState"), pmGate: gate("pmState"), read: ymd(sec(doc, "pipeline")?.retrieved_at), queue: queueEvidence(doc) };
+}
+// Aggregate queue evidence the server attaches to the pipeline section (matched rows and refresh times); absent means not stated.
+function queueEvidence(doc) {
+  const d = sec(doc, "pipeline")?.data?.queue_gate_evidence;
+  return obj(d) ? { matched: num(d.matched_rows), oldest: ymd(d.oldest_refresh), newest: ymd(d.newest_refresh), monthStart: ymd(d.month_start) } : null;
 }
 // Canonical keys of the PHYSICAL_SHORTAGE lines of a document, in the order of the rows given (the PDF proof counts these from the annexure rows).
 export function shortageLineKeys(doc, rows) {
@@ -201,40 +255,39 @@ export function shortageLineKeys(doc, rows) {
 }
 // What physically constrains manufacturing, from the section's recorded PHYSICAL_SHORTAGE lines only. Counts of lines, distinct materials and distinct
 // batches are kept apart (a material is short on many lines; a batch can be short of many materials). Materials are never added across units.
-// Ranking: batches past due that the material holds up (when the pipeline can say), then all affected batches, then lines, then name and id (code-unit order).
+// Ranking: batches the material holds up, then lines, then name and id (code-unit order). RM and PM rank separately; no due date takes part.
 export function shortageInsight(doc) {
   const cv = constraintsVm(doc);
   if (!cv.rows || !cv.matrix) return null;
-  const pv = pipelineVm(doc);
-  const dueKnown = !!(pv.rows?.length && pv.complete);
-  const res = batchResolver(pv), due = new Set();
-  if (dueKnown) for (const x of pv.pastDue) due.add(res.key(x.productId, x.product, x.batch));
+  const res = batchResolver(pipelineVm(doc));
   const lines = cv.rows.filter((r) => r.assessment === "PHYSICAL_SHORTAGE");
-  const batches = new Map(), mats = new Map();
+  const batches = new Set(), mats = new Map();
   for (const r of lines) {
     const bk = res.key(r.product_id, r.product_name, r.batch_number);
-    const isDue = dueKnown && due.has(bk);
-    batches.set(bk, isDue || batches.get(bk) === true);
+    batches.add(bk);
     const mk = r.material_id !== null && r.material_id !== undefined ? `id:${r.material_id}` : `n:${norm(r.material)}|${norm(r.uom)}|${r.kind === "PM" ? "PM" : "RM"}`;
-    const m = mats.get(mk) || { key: mk, id: r.material_id ?? null, name: r.material || "Unnamed material", kind: r.kind === "PM" ? "PM" : "RM", uoms: new Set(), lines: 0, batches: new Set(), dueBatches: new Set(), shortage: 0, shortageKnown: true };
-    m.lines++; m.uoms.add(r.uom || ""); m.batches.add(bk); if (isDue) m.dueBatches.add(bk);
+    const m = mats.get(mk) || { key: mk, id: r.material_id ?? null, name: r.material || "Unnamed material", kind: r.kind === "PM" ? "PM" : "RM", uoms: new Set(), lines: 0, batches: new Set(), shortage: 0, shortageKnown: true };
+    m.lines++; m.uoms.add(r.uom || ""); m.batches.add(bk);
     const q = num(r.shortage); if (q === null) m.shortageKnown = false; else m.shortage += q;
     mats.set(mk, m);
   }
-  const ranked = [...mats.values()].map((m) => ({ ...m, batches: m.batches.size, dueBatches: dueKnown ? m.dueBatches.size : null, uom: m.uoms.size === 1 ? [...m.uoms][0] : null, shortage: m.shortageKnown && m.uoms.size === 1 ? m.shortage : null }))
-    .sort((a, b) => (dueKnown ? b.dueBatches - a.dueBatches : 0) || b.batches - a.batches || b.lines - a.lines || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || String(a.id ?? a.key).localeCompare(String(b.id ?? b.key)));
-  return { complete: cv.complete, ambiguous: res.state.ambiguous, lines: lines.length, materials: mats.size, batches: batches.size, dueBatches: dueKnown ? [...batches.values()].filter(Boolean).length : null, dueKnown, top: ranked[0] || null, ranked, rm: lines.filter((r) => r.kind !== "PM").length, pm: lines.filter((r) => r.kind === "PM").length };
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const ranked = [...mats.values()].map((m) => ({ ...m, batches: m.batches.size, uom: m.uoms.size === 1 ? [...m.uoms][0] : null, shortage: m.shortageKnown && m.uoms.size === 1 ? m.shortage : null }))
+    .sort((a, b) => b.batches - a.batches || b.lines - a.lines || cmp(a.name, b.name) || String(a.id ?? a.key).localeCompare(String(b.id ?? b.key)));
+  const kindBatches = (k) => new Set(lines.filter((r) => (r.kind === "PM" ? "PM" : "RM") === k).map((r) => res.key(r.product_id, r.product_name, r.batch_number))).size;
+  return { complete: cv.complete, ambiguous: res.state.ambiguous, lines: lines.length, materials: mats.size, batches: batches.size, top: ranked[0] || null, ranked,
+    topRM: ranked.find((m) => m.kind === "RM") || null, topPM: ranked.find((m) => m.kind === "PM") || null,
+    rm: lines.filter((r) => r.kind !== "PM").length, pm: lines.filter((r) => r.kind === "PM").length, rmMaterials: ranked.filter((m) => m.kind === "RM").length, pmMaterials: ranked.filter((m) => m.kind === "PM").length, rmBatches: kindBatches("RM"), pmBatches: kindBatches("PM") };
 }
 
 // ---- production position and activity -------------------------------------------------------------------------------------------------
-// Two logically distinct groups: the CURRENT position (batches as the pipeline reads now; past due is a subset of in process) and the ACTIVITY recorded
-// during the selected day, week or month (bulk received, packages filled and transferred). Nothing in one group is a share of the other.
+// Two logically distinct groups: the CURRENT pipeline position (every batch as the canonical pipeline reads now, by status; not a historical closing position)
+// and the ACTIVITY recorded during the selected day, week or month (bulk received, units packed and transferred). Nothing in one group is a share of the other.
 export function productionView(doc) {
-  const k = doc.kind, ps = prodSummary(doc, "production_summary"), pv = pipelineVm(doc), ds = dueShortage(doc);
-  const known = !!(pv.rows?.length && pv.complete);
-  const inProcess = known ? (pv.counts.find((c) => c.state === "WIP")?.n || 0) : null;
+  const k = doc.kind, ps = prodSummary(doc, "production_summary"), mx = pipelineMatrix(doc);
+  const known = !!(mx && mx.complete);
   return {
-    known, inProcess, pastDue: known ? pv.pastDue.length : null, pastDueList: known ? pv.pastDue : [], shortage: known && pv.pastDue.length ? ds : null, shortageKnown: known && !!(constraintsVm(doc).rows?.length),
+    known, matrix: mx, total: known ? mx.total : null, inProcess: known ? mx.rows.find((r) => r.state === "WIP")?.batches || 0 : null,
     activity: ps ? { receipts: ps.receipts, filled: ps.filling?.packs ?? null, transferred: ps.transfer?.packs ?? null } : null, noun: { daily: "the day", weekly: "the week", monthly: "the month" }[k],
   };
 }
@@ -249,7 +302,55 @@ export const bandLabels = (bounds) => { const b = bounds || []; return [...b.map
 export function inventoryVm(doc, key) {
   const d = dataOf(doc, key);
   if (!obj(d)) return null;
-  return { asOf: d.as_of || null, reportDate: d.report_date || null, scope: obj(d.scope), categories: arr(d.by_category), sub: arr(d.by_subcategory), statuses: d.statuses ?? null, sourceDates: obj(d.source_dates), limitations: d.source_limitations ?? null, whole: d.whole_business_stock_evidence ?? null, top: d.top ?? null };
+  return { asOf: d.as_of || null, reportDate: d.report_date || null, scope: obj(d.scope), categories: Array.isArray(d.by_category) ? d.by_category : null, sub: arr(d.by_subcategory), statuses: d.statuses ?? null, sourceDates: obj(d.source_dates), limitations: d.source_limitations ?? null, whole: d.whole_business_stock_evidence ?? null, top: d.top ?? null };
+}
+
+// ---- materials by category: RM, PM, IND and Unclassified ---------------------------------------------------------------------------------------------------
+// get_mis_inventory_scope_analytics returns by_category = [{ code, label, rows, known_value, no_usable_rate }] for RM, PM, IND and UNCLASSIFIED. Further
+// per-category evidence is read when the server supplies it (in_stock_rows, zero_rows, negative_rows, missing_quantity_rows and priority_items); until then
+// those measures are null ("not available"), never zero. Rows are stock-report lines, not distinct materials.
+export const MATERIAL_CATEGORIES = Object.freeze([["RM", "RM", "Raw materials"], ["PM", "PM", "Packing materials"], ["IND", "IND", "Indirect materials and utilities"], ["UNCLASSIFIED", "Unclassified", "Unclassified"]]);
+// Canonical queue blocker evidence (peq_material_blocker_evidence_v1, section material_shortages): distinct batches whose RM or PM gate is actually blocked, with the
+// materials that block them. Counts are distinct product + batch number; reasons overlap, so reason counts are never added. No quantity is ever derived from it.
+// This is NOT the physical-shortage evidence (book assessments), which stays separate.
+export function blockerEvidence(doc) {
+  const sd = dataOf(doc, "material_shortages"), d = sd && obj(sd.blocker_evidence) ? sd.blocker_evidence : null;
+  if (!d) return null;
+  const cats = {};
+  for (const c of arr(d.categories).filter(obj)) {
+    const kind = c.kind === "PM" ? "PM" : c.kind === "RM" ? "RM" : null;
+    if (!kind) continue;
+    const items = arr(c.priority_items).filter(obj).map((x) => ({ id: x.material_id ?? null, name: x.material || "Unnamed material", uom: x.uom || null, batches: num(x.affected_batches), lines: num(x.blocker_lines), shortageClass: num(x.shortage_class_batches), unassigned: num(x.unassigned_issue_batches), mandatory: num(x.mandatory_batches), labelOverride: num(x.label_override_batches), rank: num(x.rank), state: x.evidence_state || null }));
+    items.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || (b.batches ?? 0) - (a.batches ?? 0) || (b.lines ?? 0) - (a.lines ?? 0) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    cats[kind] = { kind, assessed: num(c.assessed_batches), blocked: num(c.gate_blocked_batches), explained: num(c.explained_batches), unexplained: num(c.unexplained_batches), lines: num(c.blocker_lines), namedMaterials: num(c.named_materials), state: c.evidence_state || "UNASSESSED", items,
+      reasons: arr(c.reason_breakdown).filter(obj).map((x) => ({ cls: String(x.blocker_class || ""), lines: num(x.blocker_lines), batches: num(x.affected_batches) })) };
+  }
+  const rows = Array.isArray(d.rows) ? d.rows.filter(obj) : null, lineCount = num(d.line_count);
+  return { contract: d.contract || null, monthStart: ymd(d.month_start), queueBatches: num(d.queue_batch_count), oldest: ymd(d.oldest_queue_refresh), newest: ymd(d.newest_queue_refresh), lineCount, rowsIncluded: num(d.rows_included), rows, traceComplete: !!rows && lineCount !== null && rows.length === lineCount, cats };
+}
+export const BLOCKER_CLASS_LABEL = Object.freeze({ RM_SHORTAGE: "Shortage class", UNASSIGNED_ISSUE: "Issue not assigned", MANDATORY: "Mandatory item", LABEL_OVERRIDE: "Label override" });
+export const blockerClassLabel = (c) => BLOCKER_CLASS_LABEL[c] || humanise(String(c || "Unspecified").toLowerCase());
+export function materialsByCategory(doc) {
+  const m = dataOf(doc, "materials") ? inventoryVm(doc, "materials") : null;
+  if (!m || !Array.isArray(m.categories)) return null;
+  const sh = shortageInsight(doc), be = blockerEvidence(doc), by = new Map(m.categories.filter(obj).map((c) => [String(c.code), c]));
+  const opt = (c, k) => (c && c[k] !== undefined && c[k] !== null ? num(c[k]) : null);
+  const cols = MATERIAL_CATEGORIES.map(([code, short, label]) => {
+    const c = by.get(code);
+    const items = Array.isArray(c?.priority_items) ? c.priority_items.filter(obj).map((x) => ({ id: x.item_id ?? x.id ?? null, name: x.name ?? x.item ?? null, uom: x.uom ?? null, stock: num(x.stock_qty ?? x.stock), monthly: num(x.monthly_consumption ?? x.consumption), cover: num(x.months_of_cover ?? x.cover), rank: num(x.rank), basis: x.basis ?? null })).filter((x) => x.name) : [];
+    items.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || (a.cover ?? Infinity) - (b.cover ?? Infinity) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const kind = code === "RM" || code === "PM" ? code : null;
+    const bc = kind && be ? be.cats[kind] || null : null, top = kind && !bc ? (kind === "RM" ? sh?.topRM : sh?.topPM) || null : null;
+    const bt = bc && bc.items[0] ? bc.items[0] : null;
+    return { code, short, label, present: !!c, rows: opt(c, "rows"), value: opt(c, "known_value"), noRate: opt(c, "no_usable_rate"), inStock: opt(c, "in_stock_rows"), zero: opt(c, "zero_rows"), negative: opt(c, "negative_rows"), missing: opt(c, "missing_quantity_rows"),
+      shortageLines: kind && sh ? (kind === "RM" ? sh.rm : sh.pm) : null, shortageMaterials: kind && sh ? (kind === "RM" ? sh.rmMaterials : sh.pmMaterials) : null, shortageBatches: kind && sh ? (kind === "RM" ? sh.rmBatches : sh.pmBatches) : null, shortageComplete: !!sh?.complete,
+      blocker: bc, priorityEvidence: c && obj(c.priority_evidence) ? { assessed: num(c.priority_evidence.assessed_items), lowCover: num(c.priority_evidence.low_cover_items), scope: num(c.priority_evidence.scope_items) } : null,
+      priority: bt ? { source: "blocker", id: bt.id, name: bt.name, batches: bt.batches, lines: bt.lines, uom: bt.uom, rank: bt.rank } : top ? { source: "constraint", name: top.name, batches: top.batches, lines: top.lines, uom: top.uom, shortage: top.shortage } : items[0] ? { source: "inventory", ...items[0] } : null };
+  });
+  const scope = m.scope || {};
+  const rowSum = cols.every((c) => c.rows !== null) ? cols.reduce((a, c) => a + c.rows, 0) : null;
+  const valueSum = cols.every((c) => c.rows === 0 || c.value !== null) ? Math.round(cols.reduce((a, c) => a + Math.round((c.value || 0) * 100), 0)) / 100 : null;
+  return { cols, rowSum, valueSum, rows: num(scope.rows), value: num(scope.known_value), zero: num(scope.zero_quantity), negative: num(scope.negative_quantity), missing: num(scope.missing_quantity), noRate: num(scope.no_usable_rate), unclassified: num(scope.unclassified) };
 }
 
 // ---- finished goods: seven mutually exclusive coverage statuses, and named-SKU evidence ---------------------------------------------------------
@@ -296,6 +397,28 @@ export function fgCritical(doc) {
   return { zeroDemand: head(zr), lowCover: head(lr), entities: ents, critical: top, ranked: !!(top && top.rank !== null && ents.filter((e) => e.rule === top.rule).every((e) => e.rank !== null) && fgCoverage(doc)?.complete && head(top.rule === "zero_demand_stock" ? zr : lr)?.findings !== null), assessed: !!(zr || lr) };
 }
 
+// Stock cover above six months, from the seven governed coverage statuses: distinct SKUs and the stock value they hold, with their share of all SKUs and of
+// the overall stock value. It is a cover measure only: high cover is never evidence of obsolete or unusable stock. Null when the document does not carry it.
+export function fgHighCover(doc) {
+  const f = dataOf(doc, "finished_goods") ? inventoryVm(doc, "finished_goods") : null, cov = fgCoverage(doc);
+  const r = cov?.rows.find((x) => x.key === "ABOVE_6_MONTHS");
+  if (!f || !r || r.skus === null) return null;
+  const s = f.scope || {}, totalSkus = num(s.skus) ?? cov.sum, totalValue = num(s.stock_value?.overall);
+  const share = (a, b) => (a !== null && b !== null && b > 0 ? (a / b) * 100 : null);
+  return { skus: r.skus, skuShare: share(r.skus, totalSkus), totalSkus, value: r.value, valueShare: r.value !== null ? share(r.value, totalValue) : null };
+}
+// Aged financial exposure from the canonical ageing bands: balances older than 90 days per outstanding group, and their share of that group's total.
+// Only when 90 is one of the document's own band bounds; undated balances are not aged and are not included. Never a guess.
+export function finAged90(fin) {
+  if (!fin?.groups?.length || !Array.isArray(fin.bounds)) return [];
+  const i = fin.bounds.indexOf(90);
+  if (i < 0) return [];
+  return fin.groups.map((g) => {
+    if (!Array.isArray(g.buckets) || g.buckets.length !== fin.bounds.length + 1 || g.buckets.slice(i + 1).some((v) => v === null || v === undefined)) return { key: g.key, label: g.label, over: null, share: null, total: g.total };
+    const over = g.buckets.slice(i + 1).reduce((a, v) => a + v, 0);
+    return { key: g.key, label: g.label, over, total: g.total, share: g.total > 0 ? (over / g.total) * 100 : null };
+  });
+}
 // ---- source dates ----------------------------------------------------------------------------------------------------------------------
 // Dates come from the source evidence the server returned, never from the day the report was generated. Where inventory sources carry different dates no
 // common cut-off is invented: each source keeps its own date.
@@ -356,9 +479,12 @@ export function managementMarkers(doc) {
   const phrase = (d, w) => (d ? `${W[d]} ${w}` : null);
   const parts = [phrase(dp, prevW), phrase(dy, yearW)].filter(Boolean).join(" · ");
   out.sales = dp || dy ? { tone: dp || dy, text: parts.charAt(0).toUpperCase() + parts.slice(1) } : { tone: "unknown", text: "No comparison available" };
-  // Production: overdue position of the batches in process.
+  // Production: batches blocked by the Production Execution Queue RM or PM gate.
   const pvw = productionView(doc);
-  out.production = !pvw.known ? { tone: "unknown", text: "Overdue position not assessed", short: "Not assessed" } : pvw.pastDue > 0 ? { tone: "urgent", text: `${pvw.pastDue} past due`, short: "Overdue batches" } : { tone: "ok", text: "None past due", short: "None past due" };
+  const mx = pvw.matrix, both = mx && mx.rmGate === "full" && mx.pmGate === "full";
+  out.production = !pvw.known ? { tone: "unknown", text: "Pipeline not assessed", short: "Not assessed" }
+    : both ? (mx.either > 0 ? { tone: "watch", text: `${mx.either} batch${mx.either === 1 ? "" : "es"} blocked by RM or PM`, short: "Blocked batches" } : { tone: "ok", text: "No batches blocked by RM or PM", short: "None blocked" })
+    : { tone: "unknown", text: "RM and PM blocking not fully assessed", short: "Blocking not assessed" };
   // Finished goods: stock-outs with demonstrated demand are the most urgent; zero or low cover without demand evidence is a watch item.
   const cov = fgCoverage(doc), crit = fgCritical(doc);
   const zd = crit.zeroDemand?.findings;
@@ -369,11 +495,10 @@ export function managementMarkers(doc) {
     : cov.zero > 0 || cov.below1 > 0 || cov.negative > 0 ? { tone: "watch", text: obs || "Negative stock recorded", short: "Low or zero stock" }
     : !cov.complete || cov.unavailable > 0 ? { tone: "unknown", text: cov.complete ? `Cover not available for ${cov.unavailable} SKU${cov.unavailable === 1 ? "" : "s"}` : "Stock cover not fully assessed", short: "Not fully assessed" }
     : { tone: "ok", text: "No stock-outs or low cover", short: "No stock-outs or low cover" };
-  // Materials: physical shortage lines; urgent when a batch already past due is held up.
+  // Materials: physical shortage lines.
   const sh = shortageInsight(doc), part = sh && !sh.complete ? " (partial evidence)" : "";
   out.materials = !sh ? { tone: "unknown", text: "Shortages not assessed", short: "Not assessed" }
     : sh.lines === 0 ? (sh.complete ? { tone: "ok", text: "No physical shortage lines", short: "No shortage lines" } : { tone: "unknown", text: "Shortage evidence incomplete", short: "Evidence incomplete" })
-    : sh.dueBatches > 0 ? { tone: "urgent", text: `${sh.lines} shortage line${sh.lines === 1 ? "" : "s"}, ${sh.dueBatches} past-due batch${sh.dueBatches === 1 ? "" : "es"} held up${part}`, short: "Past-due batches held up" }
     : { tone: "watch", text: `${sh.lines} physical shortage line${sh.lines === 1 ? "" : "s"}${part}`, short: sh.complete ? "Shortages observed" : "Shortages observed (partial)" };
   // Finance: the position date of the authorised source. Before the report date it is flagged, because the figures then lag the period.
   const fd = sourceDates(doc).finance;

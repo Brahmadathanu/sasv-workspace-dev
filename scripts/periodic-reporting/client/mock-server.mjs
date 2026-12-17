@@ -20,7 +20,7 @@ export function createMock(opts = {}) {
     if (kind === "monthly" || kind === "wip") return new Date(d.getTime() + 86400000).getUTCDate() === 1;
     return true;
   };
-  const sectionsFor = (kind, end) => (kind === "wip" ? wipDoc(end, st.wipState === "certified" ? "certified" : st.wipState === "partial" ? "partial" : "none") : buildSections(kind, end, { withheld: st.withheld, withoutCosting: st.withoutCosting }));
+  const sectionsFor = (kind, end) => (kind === "wip" ? wipDoc(end, st.wipState === "certified" ? "certified" : st.wipState === "partial" ? "partial" : "none") : buildSections(kind, end, { withheld: st.withheld, withoutCosting: st.withoutCosting, gates: opts.gates || "full", categoryEvidence: !!opts.categoryEvidence, namedSku: opts.namedSku || false, blockers: opts.blockers === undefined ? "full" : opts.blockers }));
   const slice = (sec, limit, offset) => {
     if (!Array.isArray(sec?.data?.rows)) return { ...sec, limit, offset };
     const rows = sec.data.rows;

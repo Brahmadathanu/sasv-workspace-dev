@@ -54,6 +54,8 @@ const RUNTIME_RELIABILITY_BLOCK = ["    // Cross-module runtime reliability: the
 export function normaliseApprovedSwDelta(current, existing) {
   const cur = lf(current).split("\n"), base = lf(existing).split("\n");
   if (cur[1] === base[1]) {
+    // Once the reliability block is already merged into the base, the Service Worker must simply equal the base (nothing to normalise).
+    if (base.some((l, i) => l === RUNTIME_RELIABILITY_ANCHOR + " ||" && RUNTIME_RELIABILITY_BLOCK.every((b, k) => base[i + 1 + k] === b))) return cur.join("\n");
     const at = cur.findIndex((l, i) => l === RUNTIME_RELIABILITY_ANCHOR + " ||" && RUNTIME_RELIABILITY_BLOCK.every((b, k) => cur[i + 1 + k] === b));
     if (at < 0) return cur.join("\n");
     cur.splice(at + 1, RUNTIME_RELIABILITY_BLOCK.length);
