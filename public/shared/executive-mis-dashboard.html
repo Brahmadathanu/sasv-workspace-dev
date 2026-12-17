@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="../shared/css/style.css" />
     <link rel="stylesheet" href="../shared/css/sasv-debtor-kyc-workbench.css?v=20261215-kyc11" />
     <link rel="stylesheet" href="../shared/css/sasv-debtor-kyc-overview.css?v=20261215-kyc11" />
-    <link rel="stylesheet" href="../shared/periodic-reporting/sasv-periodic-reporting.css?v=20261217-pr10" />
+    <link rel="stylesheet" href="../shared/periodic-reporting/sasv-periodic-reporting.css?v=20261217-pr11" />
     <style>
       /*
        * MIS-C1: component-level aliases over the shared semantic tokens
@@ -2344,6 +2344,19 @@
       .fin-age-chips li .fin-chip-share { grid-area: share; color: var(--mis-muted); font-size: var(--ei-fs-xs); }
       .fin-age-chips li b { grid-area: amt; font-size: var(--ei-fs-sm); }
       .fin-age-chips li .fin-chip-n { grid-area: n; color: var(--mis-muted); font-size: var(--ei-fs-2xs); white-space: nowrap; }
+      /* Finance ageing drill-down: the band chips became one compact summary table (label, amount, share, bills), so amounts wrap to nothing and nothing overlaps. */
+      .fin-band-sum { width: 100%; border-collapse: collapse; margin: 0 0 8px; font-size: var(--ei-fs-sm); font-variant-numeric: tabular-nums; }
+      .fin-band-sum th, .fin-band-sum td { padding: 5px 8px; border-bottom: 1px solid var(--mis-divider); text-align: left; vertical-align: baseline; }
+      .fin-band-sum thead th { color: var(--mis-muted); font-size: var(--ei-fs-xs); font-weight: var(--sasv-fw-medium); }
+      .fin-band-sum tbody th { font-weight: var(--sasv-fw-regular, 400); white-space: nowrap; }
+      .fin-band-sum .num { text-align: right; }
+      .fin-band-sum .fin-bs-amt { white-space: nowrap; }
+      .fin-band-sum .fin-bs-share, .fin-band-sum .fin-bs-n { color: var(--mis-muted); white-space: nowrap; }
+      @media (max-width: 520px) { .fin-band-sum { font-size: var(--ei-fs-xs); } .fin-band-sum th, .fin-band-sum td { padding: 4px 5px; } .fin-band-sum thead .num:nth-child(3), .fin-band-sum .fin-bs-share { display: none; } }
+      /* Ageing breakdown figures: a quiet label/value list instead of boxed tiles. */
+      .fin-age-stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 2px 18px; }
+      .fin-age-stats li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 4px 0; border: 0; border-bottom: 1px solid var(--mis-divider); border-radius: 0; background: none; }
+      .fin-age-stats b { font-size: var(--ei-fs-sm); font-weight: var(--sasv-fw-regular, 400); text-align: right; }
       details.fin-about { margin-bottom: 8px; padding: 6px 10px; }
       details.fin-about > summary { cursor: pointer; font-weight: var(--sasv-fw-medium); }
       details.fin-about > p { margin: 6px 0 0; }
@@ -4521,6 +4534,6 @@
       </div>
     </div>
 
-    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-prodalerts-15&amp;stock=20261211&amp;kyc=20261215e&amp;pr=20261217-pr10"></script>
+    <script type="module" src="js/executive-mis-dashboard.js?mis-c1=ei-r8-prodalerts-15&amp;stock=20261211&amp;kyc=20261215e&amp;pr=20261217-pr11"></script>
   </body>
 </html>

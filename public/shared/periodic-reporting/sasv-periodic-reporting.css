@@ -879,6 +879,7 @@
 .pb-cells span { font-size: 11px; line-height: 1.25; color: var(--muted); overflow-wrap: break-word; }
 .pb-cells b { font-size: 15px; line-height: 1.25; font-weight: 500; overflow-wrap: anywhere; }
 .pb-cells .pb-cell-warn b { color: var(--amber, #b45309); }
+.pb-cells small { font-size: 11.5px; line-height: 1.25; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pb-cap { margin: 3px 0 0; font-size: 11.5px; letter-spacing: 0; color: var(--muted); font-weight: 500; }
 .pb-prio { display: grid; gap: 1px; padding: 6px 9px; margin: 2px 0 1px; border-radius: 8px; background: color-mix(in srgb, var(--rust, #b3412a) 3%, #fff); border: 1px solid color-mix(in srgb, var(--rust, #b3412a) 10%, #fff); min-width: 0; }
 .pb-prio span { font-size: 11.5px; letter-spacing: 0; color: var(--muted); font-weight: 500; }

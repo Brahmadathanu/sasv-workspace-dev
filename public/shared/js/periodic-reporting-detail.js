@@ -1,9 +1,9 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261217-pr10";
-import { esc } from "./periodic-reporting-charts.js?v=20261217-pr10";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr10";
-import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261217-pr10";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261217-pr11";
+import { esc } from "./periodic-reporting-charts.js?v=20261217-pr11";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr11";
+import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261217-pr11";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 

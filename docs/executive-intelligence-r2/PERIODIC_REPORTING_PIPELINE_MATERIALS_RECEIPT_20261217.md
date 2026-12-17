@@ -93,3 +93,25 @@ The PDF was rebuilt as a concise, designed management report. The two exports ar
 | Monthly | 354 pages, 10,496,683 bytes | 6 pages, 84,697 bytes | 1080×2646 |
 
 The owner's live daily report was 415 pages. The fixture is smaller than live data, so live page counts are expected to be somewhat higher; list lengths scale by report kind (6/8/10 entries). Evidence (labelled fixture, not live): `periodic-reporting-refinement-evidence/` holds desktop, mobile, detail, infographic and PDF page renders for all three reports plus the three fixture PDFs.
+
+## Final refinement package (cache token `20261217-pr11`)
+
+Bounded refinement after owner review of the live Daily brief and PDF; architecture and design unchanged. No server, migration, service-worker, Electron or workflow change; no new export or persistence.
+
+**Sales.** Percentage changes against the previous period and the same period last year, and month-to-date (financial year to date for monthly) against last year, are computed from the unrounded authoritative amounts (`pctChange`); a zero, negative or unavailable base gives no percentage (the PDF says n/a). The infographic territory statement is now "N% of sales value awaits territory mapping"; the PDF keeps the full explanation. Billed versus actual SKU units use the existing governed definition (billed = invoiced, actual = supplied, they can differ). Infographic shows both. The PDF territory chart uses a common 0–100% scale.
+
+**Production.** Infographic: "N of M assessed batches are material-blocked" (unique, no double counting), the pipeline position date, stage bar unchanged. PDF separates the current pipeline position, material assessment coverage and period activity, explains the RM/PM overlap, and states that units transferred in a period are not necessarily packed in the same period. Transferred-only history is no longer mentioned in management text (records and reconciliation unchanged).
+
+**Finished goods.** Distinct SKUs (the seven cover statuses) are distinguished from SKU–godown combinations (alerts). Weekly/monthly add stock cover over six months (SKUs, value, proportions of SKUs and of stock value), explicitly not a finding of obsolete stock. Daily infographic unchanged in size.
+
+**Materials.** PDF names three separate measures (active-pipeline RM/PM counts, full queue blocker assessment, physical shortages), no longer repeats overall blocked counts from a different population, and uses the stock source dates where the document carries them.
+
+**Finance (periodic).** Weekly/monthly show balances over 90 days and their share of each outstanding balance from the canonical ageing bands (only where 90 is a band bound; undated balances excluded). Collections, payments and realised profitability remain "coming soon".
+
+**Finance ageing drill-down defect (EI lens).** Root cause: the party bill drill-down appended bill cards to the first `<ul>` and bill rows to the first `<tbody>` of the dialog, which were the band chips and band table, so a bill card overlapped the last chip. Fixed at the cause (bill lists are addressed by their own classes) and the band chips are replaced by one compact summary table (band, amount, share, bills; share hidden below 520px). The breakdown figures are a quiet label/value list. Regression tests (`executive-mis-c1.test.mjs`) reproduce the original overlap at 375, 768 and 1280px with a very long party name and large amounts. Before/after captures: `periodic-reporting-refinement-evidence/finance-ageing-drilldown/`. Calculations, filters, access and other Finance features are untouched.
+
+**PDF.** Position-at-a-glance carries figures per area (no generic markers); production and finished-goods narrative paragraphs removed where tables already say it; sub-headings are never left alone at a page foot; the reporting basis separates period activity from dated current positions. Reconciliation is still computed and reported compactly.
+
+**Fixture results (not live).** Infographic 1080×2674 daily, 1080×2844 weekly and monthly (weekly/monthly carry the added changes, high-cover and aged-finance lines). PDFs: daily 5 pages (74,450 bytes), weekly 6 (85,583), monthly 6 (85,301).
+
+**Remaining limitations.** No server evidence was missing for this package. Pipeline and full-queue blocker populations/dates can still differ and are reported, not forced to agree. Evidence is fixture-based; live PDF length will be somewhat higher.

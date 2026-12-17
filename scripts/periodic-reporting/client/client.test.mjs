@@ -190,9 +190,11 @@ test("the unmapped-territory note is generated from the actual proportion of sal
   const card = briefingCards(doc).find((c) => c.id === "sales");
   const share = rankRows(doc, "sales_territory").rows.find(isUnmapped).share;
   assert.ok(share > 0 && share < 50, `a minority share (${share})`);
-  assert.match(card.note, new RegExp(`^${String(share.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })).replace(".", "\\.")}% of sales value is not yet mapped`));
-  assert.doesNotMatch(card.note, /^Most sales/, "a minority is never described as most sales");
-  assert.match(card.note, /Debtor KYC updates are still in progress/);
+  assert.match(card.note, new RegExp(`^${String(share.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })).replace(".", "\\.")}% of sales value awaits territory mapping$`));
+  assert.ok(card.note.length < 60, "the card and infographic statement is concise");
+  const full = territoryNote(rankRows(doc, "sales_territory").rows);
+  assert.doesNotMatch(full, /^Most sales/, "a minority is never described as most sales");
+  assert.match(full, /is not yet mapped/); assert.match(full, /Debtor KYC updates are still in progress/);
   assert.ok(card.rows.some((r) => r.label === "Leading territory" && /Unresolved or missing/.test(r.value)), "the row is not skipped");
   // a majority is described as such, from the numbers
   for (const r of rows) if (r !== top) r.contribution_pct = 1;
@@ -237,6 +239,6 @@ test("the reconciliation compares money in whole paise: one paisa is reported as
   assert.match(run(), /Differs by[^0-9]*0\.01/, "a one-paisa shortfall is also a difference");
   row.current.sales_value = cents(was);
   assert.ok(!/Differs by/.test(run()), "restoring the value agrees again");
-  assert.match(clean, /not an audit and does not certify the ledgers/, "no implied independent certification");
+  assert.match(clean, /not an audit; it does not certify the ledgers/, "no implied independent certification");
 });
 

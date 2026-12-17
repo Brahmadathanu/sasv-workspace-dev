@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo } from "./periodic-reporting-contract.js?v=20261217-pr10";
+import { hasPayload, num, statusInfo } from "./periodic-reporting-contract.js?v=20261217-pr11";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -56,8 +56,20 @@ export function packageSum(rank, period, field) {
 }
 // The unmapped bucket ("Unresolved or missing") ranks first while territory mapping is incomplete; it is shown as it is, with a note.
 export const isUnmapped = (r) => !!r && (r.key === null || r.key === undefined || /^unresolved|missing/i.test(String(r.label || "")));
+// Percentage change of an unrounded authoritative amount against a comparison base. Only a positive base gives a meaningful growth rate: a zero,
+// negative or unavailable base (or an unavailable current amount) gives null and is never shown as a percentage.
+export function pctChange(cur, base) {
+  const c = typeof cur === "number" ? cur : cur === null || cur === undefined ? NaN : Number(cur), b = typeof base === "number" ? base : base === null || base === undefined ? NaN : Number(base);
+  if (!Number.isFinite(c) || !Number.isFinite(b) || !(b > 0)) return null;
+  return ((c - b) / b) * 100;
+}
+export function fmtChange(p) {
+  if (p === null || p === undefined || !Number.isFinite(p)) return "";
+  const r = Math.round(Math.abs(p) * 10) / 10;
+  return r === 0 ? "0.0%" : `${p > 0 ? "+" : "−"}${r.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+}
 // A note on unmapped territory sales, generated from the actual proportion of the ranked rows (never a fixed sentence).
-export function territoryNote(rows) {
+export function territoryNote(rows, { short = false } = {}) {
   const list = (rows || []).filter((r) => r.current !== null && r.current !== undefined);
   const un = list.filter(isUnmapped);
   if (!un.length) return "";
@@ -66,6 +78,7 @@ export function territoryNote(rows) {
   const share = un.every((r) => r.share !== null && r.share !== undefined) ? un.reduce((a, r) => a + r.share, 0) : total > 0 ? (val * 100) / total : null;
   if (share === null || !(share > 0)) return "";
   const pct = `${share.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  if (short) return `${pct} of sales value awaits territory mapping`;
   const why = "because the Debtor KYC updates are still in progress";
   if (share > 50) return `Most sales (${pct}) are not yet mapped to a territory ${why}, so the unresolved group leads the ranking.`;
   return `${pct} of sales value is not yet mapped to a territory ${why}; it appears as "Unresolved or missing".`;
@@ -384,6 +397,28 @@ export function fgCritical(doc) {
   return { zeroDemand: head(zr), lowCover: head(lr), entities: ents, critical: top, ranked: !!(top && top.rank !== null && ents.filter((e) => e.rule === top.rule).every((e) => e.rank !== null) && fgCoverage(doc)?.complete && head(top.rule === "zero_demand_stock" ? zr : lr)?.findings !== null), assessed: !!(zr || lr) };
 }
 
+// Stock cover above six months, from the seven governed coverage statuses: distinct SKUs and the stock value they hold, with their share of all SKUs and of
+// the overall stock value. It is a cover measure only: high cover is never evidence of obsolete or unusable stock. Null when the document does not carry it.
+export function fgHighCover(doc) {
+  const f = dataOf(doc, "finished_goods") ? inventoryVm(doc, "finished_goods") : null, cov = fgCoverage(doc);
+  const r = cov?.rows.find((x) => x.key === "ABOVE_6_MONTHS");
+  if (!f || !r || r.skus === null) return null;
+  const s = f.scope || {}, totalSkus = num(s.skus) ?? cov.sum, totalValue = num(s.stock_value?.overall);
+  const share = (a, b) => (a !== null && b !== null && b > 0 ? (a / b) * 100 : null);
+  return { skus: r.skus, skuShare: share(r.skus, totalSkus), totalSkus, value: r.value, valueShare: r.value !== null ? share(r.value, totalValue) : null };
+}
+// Aged financial exposure from the canonical ageing bands: balances older than 90 days per outstanding group, and their share of that group's total.
+// Only when 90 is one of the document's own band bounds; undated balances are not aged and are not included. Never a guess.
+export function finAged90(fin) {
+  if (!fin?.groups?.length || !Array.isArray(fin.bounds)) return [];
+  const i = fin.bounds.indexOf(90);
+  if (i < 0) return [];
+  return fin.groups.map((g) => {
+    if (!Array.isArray(g.buckets) || g.buckets.length !== fin.bounds.length + 1 || g.buckets.slice(i + 1).some((v) => v === null || v === undefined)) return { key: g.key, label: g.label, over: null, share: null, total: g.total };
+    const over = g.buckets.slice(i + 1).reduce((a, v) => a + v, 0);
+    return { key: g.key, label: g.label, over, total: g.total, share: g.total > 0 ? (over / g.total) * 100 : null };
+  });
+}
 // ---- source dates ----------------------------------------------------------------------------------------------------------------------
 // Dates come from the source evidence the server returned, never from the day the report was generated. Where inventory sources carry different dates no
 // common cut-off is invented: each source keeps its own date.
