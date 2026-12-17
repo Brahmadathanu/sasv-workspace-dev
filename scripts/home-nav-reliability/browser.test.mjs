@@ -221,3 +221,17 @@ test("Stock Checker: HOME works immediately and with failed PDF dependency; PDF 
   assert.equal(page.__nav.length, 1);
   await page.__ctx.close();
 });
+
+test("A registered HOME guard that throws is not bypassed (stays on the page); a declining guard also stays", async () => {
+  const page = await open("/shared/wip-stock.html", { handler: (c) => c.rpc ? { data: false, error: null } : { data: [], error: null } });
+  await page.waitForSelector("#wipStatus[data-state=ready]");
+  await page.evaluate(async () => { const m = await import("/shared/js/sasv-home-nav.js"); m.registerHomeHandler(() => { throw new Error("guard exploded"); }); });
+  await page.click("#homeBtn");
+  await page.waitForTimeout(900);
+  assert.deepEqual(page.__nav, [], "no navigation when the guard throws");
+  await page.evaluate(async () => { const m = await import("/shared/js/sasv-home-nav.js"); m.registerHomeHandler(() => m.goHomeNow()); });
+  await page.waitForTimeout(700);
+  await page.click("#homeBtn");
+  await page.waitForURL("**/utilities-hub/index.html");
+  await page.__ctx.close();
+});

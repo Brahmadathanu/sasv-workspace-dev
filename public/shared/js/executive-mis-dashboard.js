@@ -8823,12 +8823,7 @@ function wireEvents() {
     }
     return can("overview") || can("finance") ? loadExecutiveSummary() : loadActiveTab();
   });
-  // Same lifecycle as Stock Checker: shared glyph/label/a11y via mountModuleHome, then Platform.goHome (PWA and Electron).
-  const homeBtn = $("homeBtn");
-  if (homeBtn) {
-    mountModuleHome(homeBtn);
-    homeBtn.addEventListener("click", () => Platform.goHome());
-  }
+  // HOME is mounted and bound at the very start of init() (before session / capability reads).
   const freshIcon = lastRefreshed?.querySelector(".ei-fresh-icon");
   if (freshIcon) freshIcon.innerHTML = iconHtml("database", 16); // shared glyph; shown (icon only) at <=520px
   detailTabs?.addEventListener("click", (ev) => {
@@ -9105,6 +9100,13 @@ function cancelPendingSearches() {
 }
 
 (async function init() {
+  // Shared glyph/label/a11y via mountModuleHome, then Platform.goHome (PWA and Electron): bound FIRST so HOME works
+  // while the session and capability reads are pending, failed or denied.
+  const homeBtn = $("homeBtn");
+  if (homeBtn) {
+    mountModuleHome(homeBtn);
+    homeBtn.addEventListener("click", () => Platform.goHome());
+  }
   const {
     data: { session },
   } = await supabase.auth.getSession();

@@ -98,9 +98,9 @@ export {};
 import { supabase, inventoryPreviewReady } from "./supabaseClient.js";
 import { renderOperationalStock } from "./operational-stock.js?v=20261211-stock";
 import { canonicalInventoryPreview, canonicalConsumption, renderCanonicalRates } from "./canonical-inventory-preview.js?v=20261211-stock";
-import { Platform } from "./platform.js";
 import { showToast as sasvShowToast } from "./toast.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
+import { installHomeNavigation } from "./sasv-home-nav.js";
 
 /** Canonical HOME chrome (presentation). Click handler remains on #homeBtn. */
 (function mountMrpMaterialBoardHome() {
@@ -1910,15 +1910,7 @@ function focusAfterModalClose() {
 }
 
 function wireUp() {
-  // Platform-aware HOME button: delegate to shared Platform helper
-  document.getElementById("homeBtn")?.addEventListener("click", () => {
-    try {
-      Platform.goHome();
-    } catch {
-      // fallback if Platform unavailable
-      window.location.href = "../../index.html";
-    }
-  });
+  // HOME is bound earlier (DOMContentLoaded entry) by the canonical delegated binder.
 
   document.getElementById("clearFilters")?.addEventListener("click", () => {
     // Reset everything to module defaults (as if re-accessing the module)
@@ -2586,6 +2578,7 @@ function hideLoading() {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
+  installHomeNavigation(); // HOME first: usable while the preview/session gate is pending or denied
   if (!(await inventoryPreviewReady())) return;
   // initialize state from URL, default horizon_start if missing
   readStateFromUrl();

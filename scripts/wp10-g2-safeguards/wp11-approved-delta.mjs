@@ -47,9 +47,19 @@ const FILL_PLANNER_BLOCK = [
  * everything else (any route / network-first / permission drift survives normalisation and fails). If current already equals base,
  * returns it unchanged.
  */
+// Cross-module runtime reliability (PR #635): ONE network-first rule group appended after the shared-ui/sasv-bom rule; CACHE_NAME and every other
+// line unchanged. The four added lines are pinned verbatim; the rule they follow only gains a trailing " ||".
+const RUNTIME_RELIABILITY_ANCHOR = "    /\\/shared\\/css\\/(?:shared-ui|sasv-bom)\\.css$/.test(url.pathname)";
+const RUNTIME_RELIABILITY_BLOCK = ["    // Cross-module runtime reliability: the canonical HOME binder and every", "    // script changed to use it / to fix WIP Stock + Stock Checker initialisation. The page HTML is network-first,", "    // so these must be too (network-first bypasses any older cache-first copy: no CACHE_NAME advance needed).", "    /\\/shared\\/js\\/(?:sasv-home-nav|sasv-home-nav-early|external-reviewer-workflow-entry|wip-stock|wip-stock-reviewer-entry|view-logs-reviewer-entry|log-view|stock-checker|bmr-card-not-initiated|bottled-stock|fg-bulk-stock|production-execution-queue|manage-category-map|executive-mis-dashboard|rm-seasonal-overlay)\\.js$/.test(url.pathname)"];
 export function normaliseApprovedSwDelta(current, existing) {
   const cur = lf(current).split("\n"), base = lf(existing).split("\n");
-  if (cur[1] === base[1]) return cur.join("\n");
+  if (cur[1] === base[1]) {
+    const at = cur.findIndex((l, i) => l === RUNTIME_RELIABILITY_ANCHOR + " ||" && RUNTIME_RELIABILITY_BLOCK.every((b, k) => cur[i + 1 + k] === b));
+    if (at < 0) return cur.join("\n");
+    cur.splice(at + 1, RUNTIME_RELIABILITY_BLOCK.length);
+    cur[at] = RUNTIME_RELIABILITY_ANCHOR;
+    return cur.join("\n");
+  }
   const m = /^const CACHE_NAME = "hub-cache-v393"; \/\/ (.*)$/.exec(base[1]);
   if (m && cur[1] === APPROVED_PREFIX + m[1]) { // WP11
     cur[1] = base[1];

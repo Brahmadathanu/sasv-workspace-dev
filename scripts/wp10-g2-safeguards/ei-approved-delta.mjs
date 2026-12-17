@@ -371,3 +371,46 @@ export const EI_PERIODIC_CLIENT_BLOBS = Object.freeze({
   "scripts/periodic-reporting/client/mock-server.mjs": "042978f0dfaab4507443ad2c6af0dc7ca2b4fb20"
 });
 export const eiPeriodicPins = (branch) => (branch === EI_PERIODIC_CLIENT_BRANCH ? Object.entries(EI_PERIODIC_CLIENT_BLOBS) : []);
+
+// Cross-module runtime reliability (PR #635): exact reviewed blobs of the client files this branch changes, active on that head branch only;
+// empty on every other branch. Any later edit to one of these files fails the protected-file guards until re-reviewed.
+export const RUNTIME_RELIABILITY_BRANCH = "claude/cross-module-runtime-reliability";
+export const RUNTIME_RELIABILITY_BLOBS = Object.freeze({
+  "js/production-planning-workbench.js": "78e85750328a6f9c49ea1e766d45d5700db65f7d",
+  "js/update-log-status.js": "deab15228bf673d685cd2223d17dc2265c587d0a",
+  "manage-category-map.html": "06a758dcd08598873c0b30bab0fbb1ad67fd8c16",
+  "production-planning-workbench.html": "23c3972e6eecf2a9256c0e399484d85044a8fe11",
+  "public/shared/bmr-card-not-initiated.html": "c5375945ceb2a3b800c9032d26bc4306d9e21516",
+  "public/shared/bottled-stock.html": "f3db7366c79ca2ca41fbfceff605edad2a23831f",
+  "public/shared/fg-bulk-stock.html": "1239c429559ec7e3cad26e00fc7e1095e998a72c",
+  "public/shared/js/bmr-card-not-initiated.js": "b2242c526de4803a5b277826069c6f7897ffe989",
+  "public/shared/js/bottled-stock.js": "dc9acf2bf9ea430ed65a9f3949fbfceec70c3a89",
+  "public/shared/js/executive-mis-dashboard.js": "5dd04447c8d1de834eb24a5aeec47d51466a8a7b",
+  "public/shared/js/external-reviewer-workflow-entry.js": "0f1352ea6c223fbbc89afaa7f56548b830a88c4a",
+  "public/shared/js/fg-bulk-stock.js": "5ef04aaca6e6df8c2b1ba7d30ce1cb51a34aa0ac",
+  "public/shared/js/log-view.js": "71065e78fe325e4d5da4a1e3d4ce2782056640ae",
+  "public/shared/js/manage-category-map.js": "2dd0e73f55153a305260907c3928e6109394cf41",
+  "public/shared/js/mrp-material-board.js": "b7015b57b23524d4144e5b36ba300d05cee9b871",
+  "public/shared/js/procurement-execution-console.js": "3d241242641be7e4648fb99e720b459e6c51da61",
+  "public/shared/js/production-execution-queue.js": "88f7e46b8e357da9515091971d46d664b2f07c81",
+  "public/shared/js/rm-seasonal-overlay.js": "7f87c3ef23669d9e53a6de4523c7ea741c6d2b1b",
+  "public/shared/js/sasv-home-nav-early.js": "852e6a7f3448fba51d178152f6220cf26c65d8c4",
+  "public/shared/js/sasv-home-nav.js": "ce21535233ef6322835887e4ae5fb55e31a9f6f4",
+  "public/shared/js/stock-checker.js": "13201d6b5c3891a2e413eef7b7c80ecd457c0dfe",
+  "public/shared/js/wip-stock.js": "c9e20a8d3ef0920dca701ce170ce9ff6bc858d41",
+  "public/shared/production-execution-queue.html": "ff760b6c936833d1cd6804542cd9fab147a14ea0",
+  "public/shared/stock-checker.html": "b8ef901a74adb357b3b2f8ebb5e6bbc816876aa7",
+  "public/shared/view-logs.html": "3360839c32c02b6862d3ef9969376c8c43fab70d",
+  "public/shared/wip-stock.html": "4b6dedaec39b2803edfc6949f67bfee4b425046e",
+  "public/sw.js": "ec00075f19a56761974e505d40e8cfa7819ea93b",
+  "scripts/fg-bit-ux-1/sw-freshness.test.mjs": "bb2d6970851ca61a4af20c7d902614adf7dfd36f",
+  "scripts/home-nav-reliability/audit-home-navigation.mjs": "734d568bddbec4bfec4477997a4f23b13fc93f85",
+  "scripts/home-nav-reliability/browser.test.mjs": "7fc3fc7677bc27c761cb979f5f6ffcc8e8e3db2e",
+  "scripts/home-nav-reliability/static.test.mjs": "cf0f94f84b7b605c695d1ed68d519ba15df1a269",
+  "scripts/lib/pec-protected-path-guard.mjs": "4a3b7827f33834fb30b345f6478b214370eb59e6",
+  "scripts/mis-g7-reporting/static.test.mjs": "e83161bbb971c574ce72de11a2db439ca6b472cb",
+  "scripts/pec-pwa-cache-freshness.test.mjs": "ada4b0cdabe8a7521371a589b830b1994feed218",
+  "scripts/wp10-g2-safeguards/wp11-approved-delta.mjs": "31a3d1e66e97aa911a58cc12de61337278bcd9eb",
+  "update-log-status.html": "00e11cf50d70d7facee9715d2bb44de41f93a846"
+});
+export const runtimeReliabilityPins = (branch) => (branch === RUNTIME_RELIABILITY_BRANCH ? Object.entries(RUNTIME_RELIABILITY_BLOBS) : []);

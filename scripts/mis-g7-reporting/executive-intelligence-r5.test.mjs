@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { reportingScopePaths } from "./inventory-release-scope.mjs";
 import { fillPlannerScopePaths } from "./fill-planner-release-scope.mjs";
 import { execFileSync } from "node:child_process";
-import { EI_KYC_WORKBENCH_CLIENT_BLOBS, eiKycOverviewPins } from "../wp10-g2-safeguards/ei-approved-delta.mjs";
+import { EI_KYC_WORKBENCH_CLIENT_BLOBS, eiKycOverviewPins, runtimeReliabilityPins } from "../wp10-g2-safeguards/ei-approved-delta.mjs";
 import { freshnessModel, activityParts, FRESHNESS_GROUP_LABELS, ACTIVITY_LABELS } from "../../public/shared/js/executive-intelligence-model.js";
 import { iconHtml } from "../../public/shared/js/ui-icons.js";
 import { launchBrowser, openDashboard, startServer, calls, WIDTHS, salesView } from "../mis-c1/mis-harness.mjs";
@@ -49,14 +49,19 @@ test("HOME parity (static): shared component only — mountModuleHome + Platform
   assert.doesNotMatch(html, /\.home-btn|home-label/, "no page-local HOME class or label"); assert.equal((html.match(/#homeBtn/g) || []).length, 2, "only the narrow token-based parity rule (font family, <=520 gap) ");
   assert.match(js, /import \{ mountModuleHome \} from "\.\/sasv-module-chrome\.js";/); assert.match(js, /mountModuleHome\(homeBtn\);/); assert.match(js, /homeBtn\.addEventListener\("click", \(\) => Platform\.goHome\(\)\);/);
   const stock = read("public/shared/js/stock-checker.js");
-  assert.match(stock, /mountModuleHome\(elHome\);\s*elHome\.addEventListener\("click", \(\) => Platform\.goHome\(\)\);/, "identical lifecycle to Stock Checker");
+  // Superseded by PR #635: Stock Checker still mounts the shared glyph via mountModuleHome, but its click is now the canonical delegated HOME binder
+  // (sasv-home-nav.js -> Platform.goHome), bound before any PDF/data work. The dashboard keeps the direct Platform.goHome handler, bound first in init().
+  assert.match(stock, /mountModuleHome\(elHome\);/, "Stock Checker mounts the shared HOME glyph");
+  assert.match(stock, /installHomeNavigation\(\);\s*mountModuleHome\(\$\("homeBtn"\)\);/, "Stock Checker binds canonical HOME first");
+  assert.doesNotMatch(stock, /elHome\.addEventListener/, "no competing Stock Checker HOME handler");
+  assert.match(read("public/shared/js/sasv-home-nav.js"), /Platform\.goHome\(\)/, "canonical binder routes through Platform.goHome");
 });
 
 test("shared components and Stock Checker are byte-identical to the assignment checkpoint (no shared stylesheet, icon, chrome or platform edit)", () => {
   let changed;
   try { changed = git("diff", "--name-only", BASE, "HEAD", "--", "public/shared/css", "public/shared/js/sasv-module-chrome.js", "public/shared/js/ui-icons.js", "public/shared/js/platform.js", "public/shared/stock-checker.html", "public/shared/js/stock-checker.js", "public/sw.js", "electron", "supabase").split("\n").filter(Boolean); } catch { return; }
   changed = fillPlannerScopePaths(reportingScopePaths(changed));
-  const reviewed = new Map([["supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql", "ee3b7d406003ff2765cedd464e8773a036ed53ed"], ["public/shared/css/sasv-debtor-kyc-workbench.css", EI_KYC_WORKBENCH_CLIENT_BLOBS["public/shared/css/sasv-debtor-kyc-workbench.css"]], ...eiKycOverviewPins(process.env.GITHUB_HEAD_REF || git("branch", "--show-current").trim())]);
+  const reviewed = new Map([["supabase/migrations/20261208052044_ei_r8_materials_finished_goods_canonical_analytics.sql", "ee3b7d406003ff2765cedd464e8773a036ed53ed"], ["public/shared/css/sasv-debtor-kyc-workbench.css", EI_KYC_WORKBENCH_CLIENT_BLOBS["public/shared/css/sasv-debtor-kyc-workbench.css"]], ...eiKycOverviewPins(process.env.GITHUB_HEAD_REF || git("branch", "--show-current").trim()), ...runtimeReliabilityPins(process.env.GITHUB_HEAD_REF || git("branch", "--show-current").trim())]);
   assert.deepEqual(changed.filter(f => !reviewed.has(f) || git("rev-parse", "HEAD:"+f).trim() !== reviewed.get(f)), []);
 });
 

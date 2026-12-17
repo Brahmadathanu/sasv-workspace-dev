@@ -31,8 +31,9 @@ async function run(event) {
   try {
     await (s.handler || defaultNavigate)(event);
   } catch (err) {
-    console.error("[home-nav] HOME handler failed; using default destination", err);
-    try { defaultNavigate(); } catch { /* nothing else to do */ }
+    // A registered guard (unsaved-change confirm, autosave flush) that throws must NOT be bypassed: stay on the page.
+    // Only a failure of the default destination itself is reported.
+    console.error("[home-nav] HOME blocked: navigation guard or destination failed", err);
   } finally {
     // Navigation normally unloads the page; if it was cancelled (beforeunload) HOME must be usable again.
     setTimeout(() => { s.busy = false; }, 600);
