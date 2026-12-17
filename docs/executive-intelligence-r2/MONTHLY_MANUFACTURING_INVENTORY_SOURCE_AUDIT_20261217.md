@@ -24,3 +24,30 @@ Read-only source [WIP workbook](https://docs.google.com/spreadsheets/d/1LNwoVEkf
 
 ## Gate
 Owner confirmed bank purpose and ERP-native design, not a new bank valuation accounting policy. Need explicit Finance/owner decision on switching from legacy rates (including the legacy admin component) to approved modern manufacturing COP without admin, and treatment of pending RM. Next implement the read-only candidate adapter with exact source lineage and diagnostic reconciliation once policy is settled; first genuine close may be December if November evidence cannot be recovered. No new migration, Finance approval, workbook change, bank issue or Electron release in this audit.
+
+## Approved development basis and historical preflight (17 Dec 2026)
+Owner confirmed proceeding with the proposed new manufacturing COP basis (raw material, applicable packing, labour and manufacturing overhead; excluding administrative, Finance/marketing and profit components). This is development direction, not approval of a specific cost run, closing balance, or bank release. The pending RM approach is full standard RM less evidenced outstanding required RM; negative, missing and ambiguous amounts are refused, not ABS-adjusted.
+
+Reusable existing private helpers discovered in migration 20261208161725: `app_private.ei_production_bulk_rate(run_id)` provides product-level RM+labour+production OH+QC+internal conversion+RM share of stores cost; it avoids SKU average and sale price. `app_private.ei_production_cost_reference(cutoff)` selects latest eligible approved run as of cutoff (may be earlier period; bank monthly report must not silently fall back). `app_private.ei_production_bmr_identity` captures renames/collisions. `app_private.ei_production_issue_values` is gross issue reference only and not a pending RM or net issue certificate. Use these rather than duplicate calculation logic. `costing.v_sku_detailed_cost_sheet` exposes manufacturing_cop_per_sku and cost-sheet status; exact SKU pack compatibility and approval still needed. The current bottled balance view uses packaging_events + event_skus + daily_work_log + event_type_lkp, with event coefficient -1 for transfer to FG store; the positive-only current view hides historical negative keys.
+
+### Executable read-only candidate
+`scripts/periodic-reporting/bank-wip-cutoff-diagnostic.sql` was executed successfully against production read-only using exact November cutoff (exclusive 01 Dec 2026 00:00 IST) and explicit run 158. It compares business-date and contemporaneously recorded balances, returns coverage counts, rate status and transfer reconciliation; bank_total is null and bank_issue_allowed false by construction. No schema/write operation. It does NOT reconstruct historical WIP or claim complete historical balances. Do not expose the query's private sources to authenticated clients; it is a custodian-only diagnostic.
+
+| Check | Observed |
+|---|---|
+| Nov run 158 | SUCCESS, valuation date 30 Nov, **not approved** |
+| Bulk positive recorded / business-date keys | 50 / 50 |
+| Bulk negative recorded keys | 0 |
+| Bulk positive with numeric reference and identity | 44 of 50 (screen only) |
+| Bottled positive recorded / business-date keys | 8 / 11 |
+| Bottled negative recorded keys | 9 |
+| Bottled positive with ready COP, identity and exact pack match | 1 of 8 (screen only) |
+| Late bulk movements / packaging events (separate query) | 2 / 2 |
+| November transfer groups exact match | 149 of 154 |
+| Tally-only transfer groups | 4; log-only 0 |
+| Certified bank total | withheld |
+
+Nine negative packaging keys date from 2025-09 to 2026-02; some have no recorded packing, others transferred more packs than recorded. They are historical lineage defects or opening-evidence gaps, not proof of negative physical inventory. Do not amend the operational ledger or treat as zero by inference. Investigate closure/opening evidence per key and prevent an unrelated historical gap from withholding an independently proven later stock balance; require affirmative disposition. The five nonexact November transfer groups need key-level cross-scope investigation. A draft run with correct valuation date is still unapproved. Current month run 160 has 123 READY full cost-sheet SKU rows, 506 REVIEW_REQUIRED and one BLOCKED; old October approved run 143 has 627 READY, no automatic use of October for November or December.
+
+### Next implementation gate
+A genuine historical WIP reconstruction needs event/lifecycle transitions, contemporaneous quantities and dated pending-material requirement/issue/return evidence; current RM/PM queue snapshot not suitable for past periods. Confirm Siddha opening coverage and Tally scope. Implement approved-cutoff evidence ingestion or reconstruction with late-posting reconciliation and one immutable approved close per month; no daily snapshots. Build bank document only on matched evidence, preserve strict server refusal. Draft diagnostic PR is deliberately non-deployable; no new RPC, migration or certified value yet. Finance approval is required for the specific closing rate run and stock valuation, not for further read-only investigation and isolated implementation.
