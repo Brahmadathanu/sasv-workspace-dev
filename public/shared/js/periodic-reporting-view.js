@@ -1,14 +1,14 @@
 // Periodic Management Reporting — management report composition (daily, weekly, monthly).
 // Builds HTML strings from a document of sections (the complete on-demand report or the restricted preview). One composition feeds three outputs:
 // the screen/A4 report, the portrait share cards and the annexures. It displays server figures; it derives none.
-import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261217-pr9";
-import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261217-pr9";
-import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261217-pr9";
-import { story } from "./periodic-reporting-story.js?v=20261217-pr9";
-import { wipSummaryHtml } from "./periodic-reporting-wip.js?v=20261217-pr9";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr9";
+import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261217-pr10";
+import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261217-pr10";
+import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261217-pr10";
+import { story } from "./periodic-reporting-story.js?v=20261217-pr10";
+import { wipSummaryHtml } from "./periodic-reporting-wip.js?v=20261217-pr10";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr10";
 import { yieldText, pipelineTotals, exceptionReason, humanise, pipelineStateLabel, evidenceLabel, measureLabel } from "./ei-production-model.js?ei-r8=24";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr9";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr10";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -84,7 +84,7 @@ export function masthead(doc, ctx = {}) {
   const k = KINDS[doc.kind] || KINDS.daily;
   const day = doc.kind === "daily" ? `${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(doc.to + "T00:00:00Z").getUTCDay()]} · ${fiscalLabel(doc.to)}` : `${fiscalLabel(doc.to)} · ${fmtDate(doc.from)} to ${fmtDate(doc.to)}`;
   const state = doc.generation_state === "PREVIEW" ? `Preview${doc.generated_at ? " read " + fmtInstant(doc.generated_at) : ""}` : `Generated${doc.generated_at ? " " + fmtInstant(doc.generated_at) : ""}`;
-  return `<header class="pr-mast"><span class="pr-mast-kick">${esc(k.cadence)}</span><h1>${esc(k.title)}</h1><div class="pr-mast-period">${esc(periodLabel(doc.kind, doc.to))}<span> · ${esc(day)}</span></div><div class="pr-mast-chips"><span class="pr-state-tag">${esc(state)}</span><span class="pr-mast-id">${esc(doc.report_id || "")}</span></div></header>`;
+  return `<header class="pr-mast"><span class="pr-mast-kick">${esc(k.cadence)}</span><h1>${esc(k.title)}</h1><div class="pr-mast-period">${esc(periodLabel(doc.kind, doc.to))}<span> · ${esc(day)}</span></div><div class="pr-mast-chips"><span class="pr-state-tag">${esc(state)}</span></div></header>`;
 }
 
 // ---- Sales ---------------------------------------------------------------------------------------------------------------------------
@@ -444,18 +444,7 @@ export function screenHtml(doc, ctx = {}) {
   const cards = briefingCards(doc);
   if (doc.generation_state === "PREVIEW" || !cards.length) return wrap("ps-gated", v.areas.join(""));
   const det = {}; for (const id of ["sales", "production", "fg", "materials", "finance"]) if (detailHtml(doc, id)) det[id] = true;
-  return wrap("", dashboardHtml(doc, det, alertsCard(doc, ctx)));
-}
-// Management Alerts as a card of the same family: counts in one line, the leading assessments as rows, every assessment in the detail overlay.
-function alertsCard(doc, ctx) {
-  const s = M.sec(doc, "alerts");
-  if (!s || s.status === "UNAVAILABLE" || s.status === "NOT_APPLICABLE" || !M.dataOf(doc, "alerts")) return "";
-  const vm = alertsViewModel({ status: "ok", data: s.data });
-  if (vm.state !== "ok") return "";
-  const p = alertsPresentation(vm), c = p.summary, top = p.items.filter((i) => i.group === "attention").slice(0, 3);
-  const counts = [["a", c.attention, "need attention"], ["o", c.opportunity, "opportunities"], ["c", c.clear, "with no finding"], ["u", c.unavailable, "not assessable"]];
-  const rows = top.map((i) => `<div class="ps-warn"><dt>${esc(i.title)}<small>${esc(i.areaLabel)}</small></dt><dd>${esc(i.figure.text)}${i.denominator && /d/.test(i.figure.text) ? ` of ${esc(fmtInt(i.denominator))}` : ""}</dd></div>`).join("");
-  return `<section class="ps-card ps-c-alerts"><header class="ps-ch"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4M12 17.5v.01"/></svg>Management Alerts</h2><button type="button" class="ps-more" data-act="detail" data-d="alerts">All assessments<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></header><div class="ps-cb"><p class="ps-counts">${counts.map(([k, n, l]) => `<span class="ps-n-${k}"><i></i><b>${esc(fmtInt(n))}</b> ${l}</span>`).join("")}</p>${rows ? `<dl class="ps-rows">${rows}</dl>` : ""}</div></section>`;
+  return wrap("", dashboardHtml(doc, det, ""));
 }
 // Source notes and data status: a reference view for the report's preparers, after the annexures. It is not part of the report or any export.
 export function sourceNotesHtml(doc) {
@@ -476,7 +465,7 @@ function igLeaders(doc) {
 }
 export function infographicCard(doc, ctx = {}) {
   const k = KINDS[doc.kind];
-  const foot = `<footer class="pr-cardfoot"><span>SASV Production · ${esc(k.short)} · ${esc(periodLabel(doc.kind, doc.to))}</span><span>${esc(doc.report_id)}</span></footer>`;
+  const foot = `<footer class="pr-cardfoot"><span>SASV Production · ${esc(k.short)} · ${esc(periodLabel(doc.kind, doc.to))}</span><span>Prepared ${esc(fmtDate(String(doc.generated_at || "").slice(0, 10)))}</span></footer>`;
   if (doc.kind === "wip") return { id: "infographic", title: "WIP Statement infographic", html: wipSummaryHtml(doc, foot) };
   return { id: "infographic", title: `${k.title} infographic`, html: briefingHtml(doc) };
 }

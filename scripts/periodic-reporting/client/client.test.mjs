@@ -103,22 +103,22 @@ test("narrative is built from returned figures and states no completion", async 
   assert.match(n.sales, /Recorded sales for/); assert.match(n.production, /does not by itself show a batch is complete/);
 });
 
-// ---- annexures in the PDF: all portrait A4 ----------------------------------------------------------------------------------------------
+// ---- the on-screen annexures stay; the PDF is a concise portrait A4 report -----------------------------------------------------------------------
 import { buildAnnexures } from "../../../public/shared/js/periodic-reporting-annex.js";
 import { managementPdf } from "../../../public/shared/js/periodic-reporting-export.js";
 for (const kind of ["daily", "monthly"]) {
-  test(`${kind} PDF annexures are all portrait A4, with signed amounts and singular headings`, async () => {
+  test(`${kind}: the investigation annexures are still built for the screen; the PDF is portrait A4 and does not print them`, async () => {
     const { api } = mk({});
     const { doc } = await api.document(kind, C.defaultEnd(kind));
     const ann = buildAnnexures(doc);
-    assert.ok(ann.length >= 5);
+    assert.ok(ann.length >= 5, "the on-screen annexures are intact");
     const terr = ann.find((a) => a.id === "annex-territory");
     assert.equal(terr.cols[0].h, "Territory");
     assert.ok(terr.rows.every((r) => !/^₹/.test(r[1]) && !/^₹/.test(r[5])), "unit is in the header, amounts carry no stray symbol");
-    const bytes = await managementPdf({ doc, execHtml: "", annexures: ann, part: "annexures" });
+    const bytes = await managementPdf({ doc, annexures: ann });
     const txt = Buffer.from(bytes).toString("latin1");
     const boxes = [...txt.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map((m) => `${m[1]}x${m[2]}`);
-    assert.ok(boxes.length >= ann.length);
+    assert.ok(boxes.length >= 3 && boxes.length < 20, `a concise report (${boxes.length} pages)`);
     assert.deepEqual([...new Set(boxes)], ["595.28x841.89"], "every page is portrait");
   });
 }
@@ -134,7 +134,8 @@ test("the PDF is a vector report with proof, the pipeline matrix and no overdue 
   const bytes = buildReportPdf({ doc, annexures: buildAnnexures(doc) });
   const txt = Buffer.from(bytes).toString("latin1");
   assert.ok(!/\/Subtype \/Image/.test(txt), "no raster images in the PDF");
-  assert.ok(/Proof of reported figures/.test(txt) && /Agrees/.test(txt));
+  assert.ok(/Reporting basis/.test(txt) && /Internal reconciliation: \d+ of \d+ reported figures/.test(txt));
+  assert.ok(!/Proof of reported figures|Annexure [A-Z]|Management Alerts/.test(txt), "no proof chapter, annexure or alerts chapter in the PDF");
   assert.ok(/Page 1 of \d+/.test(txt));
   assert.ok(!/past due|past-due|overdue/i.test(txt), "no overdue wording anywhere in the PDF");
 });
@@ -177,60 +178,65 @@ test("named examples: KYC export is conditional (monthly or Alerts), never for W
 });
 
 // ---- unmapped territory is shown as it is, with an explanatory note --------------------------------------------------------------------------
-import { isUnmapped, UNMAPPED_TERRITORY_NOTE, rankRows } from "../../../public/shared/js/periodic-reporting-model.js";
-test("an unmapped leading territory is kept and explained as pending Debtor KYC updates", async () => {
+import { isUnmapped, territoryNote, rankRows } from "../../../public/shared/js/periodic-reporting-model.js";
+test("the unmapped-territory note is generated from the actual proportion of sales, never a fixed sentence", async () => {
   const { api } = mk({});
   const { doc } = await api.document("daily", C.defaultEnd("daily"));
   const rows = doc.sections.sales_territory.data.rows;
   const top = [...rows].sort((a, b) => Number(b.current?.sales_value) - Number(a.current?.sales_value))[0];
-  assert.equal(briefingCards(doc).find((c) => c.id === "sales").note, "", "no note when the leader is mapped");
+  assert.equal(briefingCards(doc).find((c) => c.id === "sales").note, "", "no note when every territory is mapped");
   top.key = null; top.label = "Unresolved or missing";
   assert.ok(isUnmapped(rankRows(doc, "sales_territory").rows.find((r) => /unresolved/i.test(r.label))));
   const card = briefingCards(doc).find((c) => c.id === "sales");
-  assert.equal(card.note, UNMAPPED_TERRITORY_NOTE);
+  const share = rankRows(doc, "sales_territory").rows.find(isUnmapped).share;
+  assert.ok(share > 0 && share < 50, `a minority share (${share})`);
+  assert.match(card.note, new RegExp(`^${String(share.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })).replace(".", "\\.")}% of sales value is not yet mapped`));
+  assert.doesNotMatch(card.note, /^Most sales/, "a minority is never described as most sales");
+  assert.match(card.note, /Debtor KYC updates are still in progress/);
   assert.ok(card.rows.some((r) => r.label === "Leading territory" && /Unresolved or missing/.test(r.value)), "the row is not skipped");
-  assert.match(UNMAPPED_TERRITORY_NOTE, /Debtor KYC updates are still in progress/);
+  // a majority is described as such, from the numbers
+  for (const r of rows) if (r !== top) r.contribution_pct = 1;
+  top.contribution_pct = 90;
+  assert.match(territoryNote(rankRows(doc, "sales_territory").rows), /^Most sales \(90\.0%\)/);
+  assert.equal(territoryNote([]), "");
 });
 
-// ---- the PDF carries every annexure row; the proof compares money to the paisa ----------------------------------------------------------------
-test("Download PDF writes every row of every annexure (no cap, no 'first N' notice) with a bounded vector size", async () => {
+// ---- the PDF is concise whatever the size of the underlying evidence; the document itself stays complete -----------------------------------------------
+test("a very large evidence population never makes the PDF exhaustive: selected schedules only, bounded size, document untouched", async () => {
   const { api } = mk({});
   const { doc } = await api.document("daily", C.defaultEnd("daily"));
   const ann = buildAnnexures(doc);
   const big = ann.find((a) => a.id === "annex-skus") || ann.reduce((a, b) => (b.rows.length > a.rows.length ? b : a));
   const N = 3000, tpl = big.rows[0] || big.cols.map(() => "x");
   big.rows = Array.from({ length: N }, (_, i) => tpl.map((v, j) => (j === 0 ? `BULKROW-${String(i).padStart(5, "0")}` : v)));
-  const t0 = Date.now();
+  const before = JSON.stringify(doc.sections);
   const bytes = buildReportPdf({ doc, annexures: ann });
-  const ms = Date.now() - t0;
   const txt = Buffer.from(bytes).toString("latin1");
-  for (const i of [0, 1, 249, 250, 251, 1499, N - 1]) assert.ok(txt.includes(`BULKROW-${String(i).padStart(5, "0")}`), `row ${i + 1} is in the PDF`);
-  assert.ok(txt.includes(`${N.toLocaleString("en-IN")} rows`), "the contents state the full row count");
-  assert.ok(!/Showing the first/.test(txt) && !/first 250/.test(txt), "no truncation notice");
+  assert.ok(!txt.includes("BULKROW-"), "annexure rows are not printed");
+  assert.equal(JSON.stringify(doc.sections), before, "building the PDF leaves the server document untouched");
+  assert.ok(big.rows.length === N, "the evidence rows remain available to the screen");
+  const pages = (txt.match(/\/Type \/Page\b/g) || []).length;
+  assert.ok(pages >= 3 && pages <= 8, `daily PDF length ${pages}`);
+  assert.ok(bytes.length < 400 * 1024, `size ${bytes.length}`);
   assert.ok(!/\/Subtype \/Image/.test(txt));
-  assert.ok(bytes.length < 25 * 1024 * 1024, `size ${bytes.length}`);
-  assert.ok(ms < 30000, `built in ${ms} ms`);
 });
-test("proof compares money in whole paise: one paisa is a difference, an exact match agrees to the paisa", async () => {
+test("the reconciliation compares money in whole paise: one paisa is reported as a difference, an exact match is not", async () => {
   const { api } = mk({});
   const { doc } = await api.document("daily", C.defaultEnd("daily"));
   const territory = doc.sections.sales_territory.data.rows;
-  // text as drawn, line by line, joined with spaces (wrapped cells and paragraphs split across lines)
   const run = () => [...Buffer.from(buildReportPdf({ doc, annexures: buildAnnexures(doc) })).toString("latin1").matchAll(/\(((?:[^()\\]|\\.)*)\) Tj/g)].map((m) => m[1]).join(" ");
-  const line = (t) => (t.match(/Sum of all territories \\\(Annexure A\\\) ([\d,.]+) (Agrees to the paisa|Differs by +[\d,.]+)/) || [])[2];
-  const diffOf = (l) => Number(String(l).replace(/[^\d.]/g, "")) || 0;
-  assert.equal(line(run()), "Agrees to the paisa", "the deployed-shape fixture's territories add up exactly to the reported sales");
+  const clean = run();
+  assert.match(clean, /Internal reconciliation: (\d+) of \1 reported figures were re-computed from the underlying rows and agree/, "the fixture's territories add up exactly");
+  assert.ok(!/Differs by/.test(clean));
   const row = territory[0], was = Number(row.current.sales_value), cents = (v) => String(Math.round(v * 100) / 100);
   row.current.sales_value = cents(was + 0.01);
-  const one = line(run());
-  assert.match(one, /^Differs by/, "a single paisa is reported as a difference");
-  assert.equal(diffOf(one), 0.01);
+  const one = run();
+  assert.match(one, /\d+ differ, listed below/, "a single paisa is a difference");
+  assert.match(one, /Sales this day[^]*?Differs by[^0-9]*0\.01/);
   row.current.sales_value = cents(was - 0.01);
-  assert.equal(diffOf(line(run())), 0.01, "a one-paisa shortfall is also a difference");
+  assert.match(run(), /Differs by[^0-9]*0\.01/, "a one-paisa shortfall is also a difference");
   row.current.sales_value = cents(was);
-  assert.equal(line(run()), "Agrees to the paisa", "restoring the value agrees again");
-  const t = run();
-  assert.match(t, /internal reconciliation/i);
-  assert.match(t, /not an independent verification/i);
+  assert.ok(!/Differs by/.test(run()), "restoring the value agrees again");
+  assert.match(clean, /not an audit and does not certify the ledgers/, "no implied independent certification");
 });
 

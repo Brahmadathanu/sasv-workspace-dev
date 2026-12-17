@@ -73,3 +73,23 @@ Server evidence now deployed: PR #633 (queue gate fields, per-category counts, c
   remains with the owner. Live figures quoted in the server receipts (for example 359 assessed queue batches, 2,686 trace rows) were not reproduced here.
 * **Exported infographic:** 1080 × 2646 (all three reports; before this correction 1080 × 2696, on main before #632 1080 × 2320). Before/after images are in the
   evidence folder.
+
+## Concise management PDF package (cache token `20261217-pr10`)
+
+The PDF was rebuilt as a concise, designed management report. The two exports are unchanged (Share infographic, Download PDF); no Excel, CSV, ZIP, saved copy or archive was added. The server document, the on-demand RPC and the on-screen Annexures tab are untouched.
+
+**PDF structure.** Title (organisation, report, period, prepared time) with headline KPI tiles and a position-at-a-glance list; Sales (tiles for value, SKU units billed, actual SKU units and purchasing customers; comparison table; territory share bars; weekly by-day bars; selected leading territories, products and SKUs with SKU units; significant movements); Production (stacked active-pipeline bar, stage table, RM-blocked, PM-blocked and unique blocked-by-either with the overlap, assessed versus total, source dates, period activity kept apart, plan performance); Finished Goods (seven coverage statuses, selected critical positions); Materials (category table, priority materials with RM/PM/IND, leading RM/PM queue blockers, physical shortages, an explicit note that blockers and shortages are different evidence with their own date and population); Finance (payables, receivables, ageing, selected procurement, "As at" date, "coming soon" integrations); a short Reporting basis note. Running header, "Page i of N" footer; no technical report id.
+
+**Removed from the PDF.** Exhaustive annexures, the transferred-only listing, every pipeline record, every material assessment line, the full RM/PM trace, every product and SKU record, the alerts chapter and the proof table. The internal reconciliation is still computed; the PDF reports a count and lists only genuine differences or incomplete comparisons. No ledger certification is implied. The screen no longer has a standalone Management Alerts card.
+
+**Wording.** Territory note is generated from the actual unmapped share ("Most sales" only above 50%). Infographic: "Same day/week/month last year", "Stock cover under 1 month", IND stock-out "Out of stock · Monthly consumption: N units".
+
+**Before / after (fixture, live-shaped).**
+
+| Report | PDF before | PDF after | Infographic |
+|---|---|---|---|
+| Daily | 323 pages, 9,423,256 bytes | 5 pages, 75,103 bytes | 1080×2646 (unchanged) |
+| Weekly | 355 pages, 10,494,694 bytes | 6 pages, 84,986 bytes | 1080×2646 |
+| Monthly | 354 pages, 10,496,683 bytes | 6 pages, 84,697 bytes | 1080×2646 |
+
+The owner's live daily report was 415 pages. The fixture is smaller than live data, so live page counts are expected to be somewhat higher; list lengths scale by report kind (6/8/10 entries). Evidence (labelled fixture, not live): `periodic-reporting-refinement-evidence/` holds desktop, mobile, detail, infographic and PDF page renders for all three reports plus the three fixture PDFs.

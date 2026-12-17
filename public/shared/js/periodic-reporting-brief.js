@@ -2,9 +2,9 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261217-pr9";
-import { esc } from "./periodic-reporting-charts.js?v=20261217-pr9";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr9";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261217-pr10";
+import { esc } from "./periodic-reporting-charts.js?v=20261217-pr10";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr10";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -63,7 +63,7 @@ function salesCard(doc, mk) {
   const tc = terrR?.totals?.cur;
   if (tc && (tc.billed != null || tc.actual != null)) rows.push(row("SKU units billed", tc.billed != null ? fmtPkg(tc.billed) : "not available", "", tc.actual != null ? `${fmtPkg(tc.actual)} actual SKU units` : ""));
   if (tc?.customers != null) rows.push(row("Purchasing customers", fmtInt(tc.customers)));
-  return { id: "sales", title: "Sales Performance", marker: mk.sales, lead: { label: `Recorded sales value for the ${n}`, value: t?.current?.amount != null ? inrWords(t.current.amount) : "not available" }, rows, note: M.isUnmapped(terr) ? M.UNMAPPED_TERRITORY_NOTE : "" };
+  return { id: "sales", title: "Sales Performance", marker: mk.sales, lead: { label: `Recorded sales value for the ${n}`, value: t?.current?.amount != null ? inrWords(t.current.amount) : "not available" }, rows, note: terrR ? M.territoryNote(terrR.rows) : "" };
 }
 
 // The canonical pipeline matrix as a table model (shared by the screen, the PDF and the infographic): status, distinct batches, RM-blocked, PM-blocked.
@@ -165,6 +165,7 @@ export function priorityMaterialLine(p) {
   const n = (v) => `${fmtInt(v)} production batch${v === 1 ? "" : "es"}`;
   if (p.source === "blocker") return p.batches != null ? `${n(p.batches)} blocked` : "Blocks production batches";
   if (p.source === "constraint") return `${n(p.batches)} with a physical shortage${p.shortage != null && p.uom ? ` · short by ${fmtQty(p.shortage)} ${uom(p.uom)}` : ""}`;
+  if (p.stock === 0 && p.monthly != null) return `Out of stock · Monthly consumption: ${fmtQty(p.monthly)} ${!p.uom || /^nos$/i.test(p.uom) ? "units" : uom(p.uom)}`;
   return [p.cover != null ? `${fmtQty(p.cover)} months of cover` : null, p.stock != null ? `${fmtQty(p.stock)}${p.uom ? ` ${uom(p.uom)}` : ""} in stock` : null, p.monthly != null ? `uses ${fmtQty(p.monthly)} a month` : null].filter(Boolean).join(" · ") || "Replenishment priority";
 }
 function materialsCard(doc, mk) {
@@ -250,7 +251,7 @@ export function infographicCards(doc) {
   if (sc) {
     const g = (l) => sc.rows.find((r) => r.label === l);
     const prev = g({ daily: "Previous day", weekly: "Previous week", monthly: "Previous month" }[k]), yr = g({ daily: "Same day last year", weekly: "Same week last year", monthly: "Same month last year" }[k]), cum = g(k === "monthly" ? "Financial year to date" : "Month to date");
-    const blocks = [], c1 = [prev && cell({ daily: "Previous day", weekly: "Previous week", monthly: "Previous month" }[k], prev.value), yr && cell("Last year", yr.value), cum && cell(k === "monthly" ? "Year to date" : "Month to date", cum.value)].filter(Boolean);
+    const blocks = [], c1 = [prev && cell({ daily: "Previous day", weekly: "Previous week", monthly: "Previous month" }[k], prev.value), yr && cell({ daily: "Same day last year", weekly: "Same week last year", monthly: "Same month last year" }[k], yr.value), cum && cell(k === "monthly" ? "Year to date" : "Month to date", cum.value)].filter(Boolean);
     if (c1.length) blocks.push({ type: "cells", items: c1 });
     const rows = ["Leading territory", "Leading product"].map(g).filter(Boolean);
     if (rows.length) blocks.push({ type: "rows", rows });
@@ -277,7 +278,7 @@ export function infographicCards(doc) {
   const fc = card("fg");
   if (fc?.groups) {
     const cov = M.fgCoverage(doc), cr = M.fgCritical(doc), blocks = [], items = [];
-    if (cov) { if (cov.zero != null) items.push(cell("Zero stock", fmtInt(cov.zero), cov.zero ? "warn" : "")); if (cov.below1 != null) items.push(cell("Under 1 month", fmtInt(cov.below1), cov.below1 ? "warn" : "")); if (cov.negative) items.push(cell("Negative", fmtInt(cov.negative), "warn")); }
+    if (cov) { if (cov.zero != null) items.push(cell("Zero stock", fmtInt(cov.zero), cov.zero ? "warn" : "")); if (cov.below1 != null) items.push(cell("Stock cover under 1 month", fmtInt(cov.below1), cov.below1 ? "warn" : "")); if (cov.negative) items.push(cell("Negative", fmtInt(cov.negative), "warn")); }
     if (cr.zeroDemand?.findings != null) items.push(cell("Stock-outs with demand", fmtInt(cr.zeroDemand.findings), cr.zeroDemand.findings ? "warn" : ""));
     if (items.length) blocks.push({ type: "cells", items });
     if (cr.critical) blocks.push({ type: "prio", items: [{ label: "Critical stock item", name: cr.critical.name, line: criticalLine(cr.critical) }] });
@@ -371,6 +372,7 @@ export function narrative(doc) {
     const terr = M.dataOf(doc, "sales_territory") ? M.topByCurrent(M.rankRows(doc, "sales_territory").rows, 1)[0] : null;
     const prod = M.dataOf(doc, "sales_products") ? M.topByCurrent(M.rankRows(doc, "sales_products").rows, 1)[0] : null;
     if (terr) s += ` ${terr.label} was the leading territory (${inrWords(terr.current)}${terr.share != null ? `, ${fmtPct(terr.share)} of the total` : ""}).`;
+    if (M.dataOf(doc, "sales_territory")) { const tn = M.territoryNote(M.rankRows(doc, "sales_territory").rows); if (tn) s += ` ${tn}`; }
     if (prod) s += ` The leading product was ${prod.label} (${inrWords(prod.current)}).`;
     const tc = M.dataOf(doc, "sales_territory") ? M.rankRows(doc, "sales_territory").totals?.cur : null;
     if (tc && (tc.billed != null || tc.actual != null)) s += ` The period carried ${tc.billed != null ? `${fmtPkg(tc.billed)} SKU units billed` : "no billed SKU-unit count"}${tc.actual != null ? ` and ${fmtPkg(tc.actual)} actual SKU units` : ""} (counts of SKU units sold, not the number of distinct SKUs, and not weight or volume)${tc.customers != null ? `, bought by ${fmtInt(tc.customers)} distinct purchasing customers` : ""}.`;

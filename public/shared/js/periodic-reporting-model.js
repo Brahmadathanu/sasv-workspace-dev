@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo } from "./periodic-reporting-contract.js?v=20261217-pr9";
+import { hasPayload, num, statusInfo } from "./periodic-reporting-contract.js?v=20261217-pr10";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -55,8 +55,21 @@ export function packageSum(rank, period, field) {
   return { state: "ok", sum, total: t, diff: milli(sum) - milli(t) };
 }
 // The unmapped bucket ("Unresolved or missing") ranks first while territory mapping is incomplete; it is shown as it is, with a note.
-export const UNMAPPED_TERRITORY_NOTE = "Most sales are not yet mapped to a territory because the Debtor KYC updates are still in progress, so the leading territory shows as unresolved.";
 export const isUnmapped = (r) => !!r && (r.key === null || r.key === undefined || /^unresolved|missing/i.test(String(r.label || "")));
+// A note on unmapped territory sales, generated from the actual proportion of the ranked rows (never a fixed sentence).
+export function territoryNote(rows) {
+  const list = (rows || []).filter((r) => r.current !== null && r.current !== undefined);
+  const un = list.filter(isUnmapped);
+  if (!un.length) return "";
+  const total = list.reduce((a, r) => a + (r.current || 0), 0);
+  const val = un.reduce((a, r) => a + (r.current || 0), 0);
+  const share = un.every((r) => r.share !== null && r.share !== undefined) ? un.reduce((a, r) => a + r.share, 0) : total > 0 ? (val * 100) / total : null;
+  if (share === null || !(share > 0)) return "";
+  const pct = `${share.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  const why = "because the Debtor KYC updates are still in progress";
+  if (share > 50) return `Most sales (${pct}) are not yet mapped to a territory ${why}, so the unresolved group leads the ranking.`;
+  return `${pct} of sales value is not yet mapped to a territory ${why}; it appears as "Unresolved or missing".`;
+}
 export const topByCurrent = (rows, n) => rows.filter((r) => r.current !== null).sort((a, b) => b.current - a.current).slice(0, n);
 
 // ---- production ----------------------------------------------------------------------------------------------------------------------

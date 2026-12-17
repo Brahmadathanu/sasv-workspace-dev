@@ -209,7 +209,7 @@ import { TOKEN_A, TOKEN_B } from "./harness.mjs";
 
 const pdfFacts = (bytes) => { const t = Buffer.from(bytes).toString("latin1"); return { pages: (t.match(/\/Type \/Page /g) || []).length, images: (t.match(/\/Subtype \/Image/g) || []).length, annexText: /Annexure/.test(t), curves: (t.match(/ c /g) || []).length }; };
 
-test("Download PDF is a written vector A4 report: summary, sections, proof, annexures, page numbers, no images", { timeout: 280000 }, async () => {
+test("Download PDF is a concise vector A4 management report: summary, sections, reporting basis, page numbers, no images, no exhaustive annexures", { timeout: 280000 }, async () => {
   const app = await open({ open: true, contextOptions: { acceptDownloads: true } });
   const p = app.page;
   await p.click('[data-act="run"]');
@@ -219,10 +219,11 @@ test("Download PDF is a written vector A4 report: summary, sections, proof, anne
   const bytes = fs.readFileSync(await dl.path());
   const f = pdfFacts(bytes);
   assert.equal(f.images, 0, "no raster image anywhere in the PDF");
-  assert.ok(f.annexText, "annexure tables are vector text");
+  assert.ok(!f.annexText, "no annexure is printed");
   const raw = Buffer.from(bytes).toString("latin1");
-  for (const h of ["Summary of figures", "Proof of reported figures", "Annexures", "Contents"]) assert.ok(raw.includes(h), h);
-  assert.ok(f.pages >= 6 && f.pages <= 1500, `a page count that carries every annexure row (${f.pages})`);
+  for (const h of ["Headline figures", "Sales Performance", "Production Performance", "Finished Goods", "Materials Inventory", "Finance", "Reporting basis"]) assert.ok(raw.includes(h), h);
+  assert.ok(!/Proof of reported figures|Management Alerts|sasv:daily/.test(raw), "no proof chapter, alerts chapter or technical report id");
+  assert.ok(f.pages >= 3 && f.pages <= 8, `a concise page count (${f.pages})`);
   assert.match(Buffer.from(bytes).toString("latin1"), /Page \d+ of \d+/, "page numbering");
   await app.close();
 });
@@ -311,7 +312,7 @@ test("screen: no title block; prepared time by the Generate button; key figures 
   await app.close();
 });
 
-test("screen: views are tabs without counts; only the report scrolls; More detail opens an overlay without moving the layout; alerts is a card", async () => {
+test("screen: views are tabs without counts; only the report scrolls; More detail opens an overlay without moving the layout; there is no standalone alerts card", async () => {
   const app = await open({ open: true, viewport: { width: 1280, height: 760 } });
   const p = app.page;
   await p.click('[data-act="run"]'); await p.waitForSelector(".pr-doc.ps-screen");
@@ -319,7 +320,7 @@ test("screen: views are tabs without counts; only the report scrolls; More detai
   assert.equal(await p.locator(".pr-viewbar .pr-sel").count(), 0, "tabs, not a drop-down");
   const m = await p.evaluate(() => { const l = document.querySelector(".pr-lens"), s = document.querySelector(".pr-scroll"); return { lensFixed: l.scrollHeight <= l.clientHeight + 1, reportScrolls: s.scrollHeight > s.clientHeight }; });
   assert.ok(m.lensFixed, "the lens itself does not scroll"); assert.ok(m.reportScrolls, "the report scrolls");
-  assert.equal(await p.locator(".ps-card.ps-c-alerts").count(), 1);
+  assert.equal(await p.locator(".ps-card.ps-c-alerts").count(), 0, "no standalone Management Alerts card");
   const before = await p.evaluate(() => document.querySelector(".ps-cards").getBoundingClientRect().height);
   await p.click('[data-act="detail"][data-d="sales"]');
   await p.waitForSelector(".ps-dlg");

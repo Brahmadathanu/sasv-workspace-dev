@@ -5,14 +5,14 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261217-pr9";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261217-pr9";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr9";
-import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261217-pr9";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261217-pr9";
-import { wipHtml, wipGateHtml, wipModel, wipXlsx, wipPdf } from "./periodic-reporting-wip.js?v=20261217-pr9";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr9";
-import * as X from "./periodic-reporting-export.js?v=20261217-pr9";
+import * as C from "./periodic-reporting-contract.js?v=20261217-pr10";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261217-pr10";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr10";
+import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261217-pr10";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261217-pr10";
+import { wipHtml, wipGateHtml, wipModel, wipXlsx, wipPdf } from "./periodic-reporting-wip.js?v=20261217-pr10";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr10";
+import * as X from "./periodic-reporting-export.js?v=20261217-pr10";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()
@@ -266,7 +266,7 @@ function openInfographicDialog(im, file) {
   const obs = new MutationObserver(() => { if (dlgEl !== mine) { URL.revokeObjectURL(url); obs.disconnect(); } });
   obs.observe(host, { childList: true });
 }
-// Download PDF: the complete A4 report (executive pages plus the detailed annexures), or the formal Finance statement for WIP.
+// Download PDF: the concise A4 management report (summary, five sections, selected schedules), or the formal Finance statement for WIP.
 async function downloadPdf() {
   const d = exportDoc(); if (!d) return;
   if (S.kind === "wip") return wipDownload("pdf");
@@ -274,7 +274,7 @@ async function downloadPdf() {
     const ann = buildAnnexures(d);
     const bytes = await X.managementPdf({ doc: d, annexures: ann, onStep: step });
     X.download(bytes, `${X.fileStem(d)}.pdf`, "application/pdf");
-    S.notice = { tone: "ok", text: `PDF created: the written report, the proof of every reported figure and ${ann.length} annexures.` };
+    S.notice = { tone: "ok", text: "PDF created: the concise management report, with selected schedules." };
   });
   render();
 }
