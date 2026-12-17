@@ -1603,7 +1603,7 @@ let PERIODIC = null;
 async function loadPeriodicLens() {
   const tab = ACTIVE_TAB;
   if (!PERIODIC && tabPanel) tabPanel.innerHTML = `<div class="ei-state" role="status"><span class="table-loading-spinner" aria-hidden="true"></span> Loading Periodic Reporting...</div>`;
-  try { PERIODIC ||= await import("./periodic-reporting.js?v=20261217-pr6"); }
+  try { PERIODIC ||= await import("./periodic-reporting.js?v=20261217-pr7"); }
   catch (e) { console.error("[MIS] periodic reporting failed to load", e); if (tabPanel) tabPanel.innerHTML = `<div class="ei-state error" role="alert">Periodic Reporting could not be loaded. Check your connection and choose the lens again.</div>`; ACTIVE_TAB_FAILED = true; return; }
   if (ACTIVE_TAB !== tab || !tabPanel) return;
   await PERIODIC.mountPeriodicLens(tabPanel);

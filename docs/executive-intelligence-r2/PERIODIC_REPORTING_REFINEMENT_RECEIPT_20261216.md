@@ -14,7 +14,7 @@ The Monthly Consolidated WIP Statement contract, formal presentation and Finance
 - **Finance and dates.** Finance ends with a standalone sentence such as "As at 16 December 2026." from the real `as_of`. FG and materials carry their own source dates (materials per source, differing dates stated). No common stock cutoff is invented.
 - **Sales quantities.** `rankRows()` keeps billed and actual package counts for the current, preceding and year-ago periods, average selling price per package and purchasing customers (current). Territory, product and SKU tables, overlays, on-screen annexures and PDF annexures show them. Signs are preserved, null is distinct from zero, customers are never summed. The PDF annexure splits into two coordinated tables that repeat the identifier column; no row is truncated.
 - **Reconciliation.** Package counts are proven against the authoritative totals (`periods[].selection/scope`) for every ranking, period and measure, beside the money proof that stays exact to the paisa. A row with no observation yields "Not compared", not a false agreement.
-- **Cache token** advanced `20261217-pr4` → `20261217-pr5` → `20261217-pr6` (correction pass) across every import and asset.
+- **Cache token** advanced `20261217-pr4` → `20261217-pr5` → `20261217-pr6` (correction pass) → `20261217-pr7` (typography pass) across every import and asset.
 
 ## Server dependency (not implemented here)
 The deployed document has no named-SKU evidence for FG urgency: `fg.zero_demand_stock` and `fg.low_demand_cover` return counts only. Smallest canonical enhancement: add `affected_entities` (top N, deterministic order, `sku_name`, godown, `stock_packs`, `monthly_packs`, `months_of_cover`, optional numeric `rank`) to those two rules, as the sales and debtor rules already do. The client consumes it when present and shows the explicit note "no named SKU in this document" meanwhile.
@@ -46,3 +46,20 @@ The deployed document has no named-SKU evidence for FG urgency: `fg.zero_demand_
 
 ### Rendered evidence (synthetic fixtures only)
 `docs/executive-intelligence-r2/periodic-reporting-refinement-evidence/`: three infographics, desktop and mobile screens, production / finished-goods / materials details, priority cards (named SKU ranked and unranked, very long names, incomplete evidence), PDF summary pages and two annexure pages.
+
+## Typography refinement (lighter ERP/MIS style) · PR #628
+Inter is retained. Weight and size were reduced through the existing shared stylesheet (edited in place, no parallel theme), and the same philosophy applied to screen, infographic and PDF.
+
+| Element (before export scaling) | Before | Now |
+|---|---|---|
+| Report title | 25 px / 700 | 22 px / 600 |
+| Card headings | 13.5 px / 700, upper case | 12.5 px / 600, title case, no tracking |
+| Primary figures | 28 px / 700 | 23 px / 600 (21 px in half-width cards) |
+| Secondary figures (cells, rows) | 17 px / 700 | 15 px / 500 |
+| Priority item names | 16.5 px / 700 | 14 px / 500 |
+| Markers | 12 px / 600 | 11.5 px / 500, lighter border |
+| Group captions, priority labels, screen tags and table headings | upper case, wide tracking | sentence case, no tracking |
+
+Priority blocks use a lighter fill and border; warning colour stays only on the status line and on figures that are genuinely warnings. PDF (standard Helvetica, regular and bold only): the organisation line is no longer upper case or bold, the report title is 19 pt, running header, page numbers and contents group labels are regular; body, table and annexure sizes are unchanged so printed legibility is kept. No calculation, contract, identity, permission, evidence-completeness or content change.
+
+Infographic height at 1080 px wide: original 2212 / 2272 / 2336 → PR #628 at `fcde27c` 2498 → now **2320** for daily, weekly and monthly. The evidence folder now holds only the current set plus before/after comparisons (`compare-*`); superseded screenshots were removed.

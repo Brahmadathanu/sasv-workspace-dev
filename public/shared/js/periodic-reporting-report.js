@@ -2,11 +2,11 @@
 // A written, printable ERP-style report built entirely as vector text: no images, nothing rasterised. Every summarised figure is shown with its full
 // value, tied to the section and annexure that supports it, and re-computed from the annexure rows in "Proof of reported figures".
 // All numbers are the server's; the only arithmetic here is adding or counting rows that are already in the document.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261217-pr6";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr6";
-import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261217-pr6";
-import { briefingCards, briefingDate, longDate, ORG_NAME } from "./periodic-reporting-brief.js?v=20261217-pr6";
-import { annexGroup } from "./periodic-reporting-annex.js?v=20261217-pr6";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261217-pr7";
+import * as M from "./periodic-reporting-model.js?v=20261217-pr7";
+import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261217-pr7";
+import { briefingCards, briefingDate, longDate, ORG_NAME } from "./periodic-reporting-brief.js?v=20261217-pr7";
+import { annexGroup } from "./periodic-reporting-annex.js?v=20261217-pr7";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -98,8 +98,8 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
 
   // ---- page 1: title, details, contents ---------------------------------------------------------------------------------------------
   onStep?.("Writing the report");
-  f.pg.text(ML, f.y + 8, ORG_NAME.toUpperCase(), { size: 8, bold: true, color: ACC });
-  f.pg.text(ML, f.y + 30, k.title, { size: 20, bold: true, color: INK });
+  f.pg.text(ML, f.y + 8, ORG_NAME, { size: 8.6, color: ACC });
+  f.pg.text(ML, f.y + 30, k.title, { size: 19, bold: true, color: INK });
   f.pg.text(ML, f.y + 46, briefingDate(doc), { size: 10, color: MUTE });
   f.pg.line(ML, f.y + 56, ML + W, f.y + 56, { color: ACC, lw: 1.2 });
   f.y += 66;
@@ -359,7 +359,7 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
   let lastGroup = null;
   for (const o of f.outline) {
     if (o.level === 1 && !o.num && o.title !== "Annexures") continue;
-    if (o.level === 2 && o.group !== lastGroup) { lastGroup = o.group; p1.text(ML + 16, y + 8, o.group.toUpperCase(), { size: 6.4, bold: true, color: MUTE }); y += 11; }
+    if (o.level === 2 && o.group !== lastGroup) { lastGroup = o.group; p1.text(ML + 16, y + 8, o.group, { size: 7, color: MUTE }); y += 11; }
     const indent = o.level === 2 ? 28 : 0;
     p1.text(ML + indent, y + 8, o.num ? `${o.num}${o.level === 1 ? "." : ""}` : "", { size: 8, bold: o.level === 1, color: o.level === 1 ? INK : ACC });
     p1.text(ML + indent + 16, y + 8, o.title, { size: 8, bold: o.level === 1, color: INK, maxW: W - indent - 110 });
@@ -369,12 +369,12 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
   }
   const total = f.pages.length;
   f.pages.forEach((pg, i) => {
-    pg.text(ML, 28, `${ORG_NAME} · ${k.title}`, { size: 7, bold: true, color: ACC });
+    pg.text(ML, 28, `${ORG_NAME} · ${k.title}`, { size: 7, color: ACC });
     pg.text(ML + W, 28, period, { size: 7, color: MUTE, align: "right" });
     pg.line(ML, 35, ML + W, 35, { color: RULE, lw: 0.5 });
     pg.line(ML, PH - 38, ML + W, PH - 38, { color: RULE, lw: 0.5 });
     pg.text(ML, PH - 26, `${doc.report_id} · Generated ${fmtInstant(doc.generated_at)}`, { size: 6.6, color: MUTE, maxW: W - 90 });
-    pg.text(ML + W, PH - 26, `Page ${i + 1} of ${total}`, { size: 7.4, bold: true, color: INK, align: "right" });
+    pg.text(ML + W, PH - 26, `Page ${i + 1} of ${total}`, { size: 7.4, color: INK, align: "right" });
   });
   return f.pdf.toBytes();
 }
