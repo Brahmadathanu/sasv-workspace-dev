@@ -248,4 +248,48 @@ DO $$ DECLARE d jsonb; BEGIN
  ASSERT d->>'generation_state'='ON_DEMAND';
 END $$;
 RESET ROLE;
+-- Supplemental canonical blocker evidence, after the tested prior migration and fixtures.
+CREATE TABLE public.rm_blockers_snapshot_current_month(month_start date,product_id bigint,batch_number text,primary_state text,rm_stock_item_id bigint,rm_name text,rm_uom text,rm_blocker_class text);
+CREATE TABLE public.pm_blockers_snapshot_current_month(month_start date,product_id bigint,batch_number text,primary_state text,pm_stock_item_id bigint,pm_name text,pm_uom text,pm_blocker_class text);
+INSERT INTO public.priority_queue_snapshot_current_month VALUES(date_trunc('month',now()),26,'R','Second',37,'NOT_INITIATED',now(),'RM_BLOCKED',false,'PM_BLOCKED',true);
+INSERT INTO public.rm_blockers_snapshot_current_month VALUES
+ (date_trunc('month',now()),22,'A','WIP',31,'Seed','Kg','RM_SHORTAGE'),
+ (date_trunc('month',now()),22,'A','WIP',31,'Seed','Kg','RM_UNASSIGNED_ISSUE'),
+ (date_trunc('month',now()),26,'R','NOT_INITIATED',31,'Seed','Kg','RM_SHORTAGE'),
+ (date_trunc('month',now()),22,'A','WIP',32,'Another','Kg','RM_SHORTAGE'),
+ (date_trunc('month',now()),22,'A','FG_BULK',99,'Wrong stage','Kg','RM_SHORTAGE'),
+ (date_trunc('month',now()),24,'D','WIP',98,'Duplicate gate','Kg','RM_SHORTAGE'),
+ (date_trunc('month',now()),25,'Z','TRANSFERRED_ONLY',97,'No gate','Kg','RM_SHORTAGE'),
+ (date_trunc('month',now()),23,'X','WIP',96,'Clear gate','Kg','RM_SHORTAGE');
+INSERT INTO public.pm_blockers_snapshot_current_month VALUES
+ (date_trunc('month',now()),22,'A','WIP',11,'Cap','Nos','MANDATORY'),
+ (date_trunc('month',now()),22,'A','WIP',11,'Cap','Nos','LABEL_OR_OVERRIDE');
+\ir ../../docs/executive-intelligence-r2/candidates/periodic-reporting/canonical_blocker_evidence_candidate.sql
+DO $check$
+DECLARE c jsonb; ops jsonb; d jsonb; r jsonb; p jsonb;
+BEGIN
+ c:=public.ei_periodic_report_context_v1('daily','2026-12-14'); ops:=periodic_private.access_v1();
+ d:=periodic_private.section_v1(c,ops,'material_shortages',100,0,true)->'data';
+ ASSERT d#>>'{blocker_evidence,contract}'='peq_material_blocker_evidence_v1';
+ ASSERT d#>>'{blocker_evidence,rows_included}'='true' AND jsonb_array_length(d#>'{blocker_evidence,rows}')=6;
+ SELECT value INTO r FROM jsonb_array_elements(d#>'{blocker_evidence,categories}') WHERE value->>'kind'='RM';
+ SELECT value INTO p FROM jsonb_array_elements(d#>'{blocker_evidence,categories}') WHERE value->>'kind'='PM';
+ ASSERT r->>'gate_blocked_batches'='2' AND r->>'explained_batches'='2' AND r->>'blocker_lines'='4';
+ ASSERT r#>>'{priority_items,0,material_id}'='31' AND r#>>'{priority_items,0,affected_batches}'='2';
+ ASSERT r#>>'{priority_items,0,shortage_class_batches}'='2' AND r#>>'{priority_items,0,unassigned_issue_batches}'='1';
+ ASSERT r#>>'{priority_items,0,blocker_lines}'='3' AND r->>'evidence_state'='OBSERVED_COMPLETE';
+ ASSERT p->>'gate_blocked_batches'='2' AND p->>'explained_batches'='1' AND p->>'unexplained_batches'='1' AND p->>'evidence_state'='PARTIAL';
+ ASSERT p#>>'{priority_items,0,affected_batches}'='1' AND p#>>'{priority_items,0,mandatory_batches}'='1' AND p#>>'{priority_items,0,label_override_batches}'='1';
+ d:=periodic_private.section_v1(c,ops,'material_shortages',1,0,false)->'data';
+ ASSERT d#>>'{blocker_evidence,rows_included}'='false' AND d#>'{blocker_evidence,rows}'='null'::jsonb;
+ d:=periodic_private.section_v1(c,ops||'{"production-execution-queue":false}'::jsonb,'material_shortages',100,0,true);
+ ASSERT d->>'status'='WITHHELD' AND d->'data'='null'::jsonb;
+END $check$;
+SET LOCAL ROLE authenticated;
+DO $ DECLARE d jsonb; BEGIN
+ d:=public.ei_periodic_report_document_v1('daily','2026-12-14');
+ ASSERT d#>>'{sections,material_shortages,data,blocker_evidence,contract}'='peq_material_blocker_evidence_v1';
+ ASSERT d->>'generation_state'='ON_DEMAND';
+END $;
+RESET ROLE;
 ROLLBACK;
