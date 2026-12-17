@@ -54,6 +54,36 @@
       #homeBtn:hover {
         background: var(--home-btn-hover-bg);
       }
+      #wipStatus {
+        margin: 8px 12px;
+        padding: 10px 12px;
+        border-radius: 6px;
+        background: #f0f5f8;
+        border-left: 3px solid #54829e;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      #wipRetry {
+        min-height: 36px;
+        padding: 6px 14px;
+        cursor: pointer;
+      }
+      #wipStatus[hidden],
+      #wipRetry[hidden] {
+        display: none;
+      }
+      #wipStatus[data-state="failed"] {
+        background: #fdecea;
+        border-left-color: #c0392b;
+      }
+      @media (max-width: 520px) {
+        #homeBtn {
+          min-width: 44px;
+          min-height: 44px;
+        }
+      }
       #backBtn {
         background: #6c757d;
         color: #ffffff;
@@ -362,6 +392,10 @@
 
     <!-- ===== ROW COUNT PILL ============================================= -->
     <div id="rowCount"></div>
+    <div id="wipStatus" role="status" aria-live="polite" hidden>
+      <span id="wipStatusMsg"></span>
+      <button type="button" id="wipRetry" hidden>Retry</button>
+    </div>
 
     <!-- ===== EXPORT LINKS ================================================= -->
     <div id="exportLinks">
@@ -418,7 +452,8 @@
     <script src="../vendor/flatpickr.min.js"></script>
     <script src="../vendor/plugins/confirmDate/confirmDate.js"></script>
 
-    <!-- Your module (unchanged) -->
+    <!-- Canonical HOME binder first: HOME works while data/access checks are pending or failed -->
+    <script type="module" src="./js/sasv-home-nav-early.js" data-sasv-home-early></script>
     <script type="module" defer src="./js/wip-stock-reviewer-entry.js"></script>
   </body>
 </html>

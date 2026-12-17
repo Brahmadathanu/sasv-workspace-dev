@@ -3,8 +3,8 @@
  * Drop-in, refactored & robust (Electron + PWA)
  ***************************************************************************/
 import { supabase } from "./supabaseClient.js";
-import { Platform } from "./platform.js";
 import { mountModuleHome } from "./sasv-module-chrome.js";
+import { installHomeNavigation } from "./sasv-home-nav.js";
 
 // ─────────────────────────── Config (adjust paths if needed) ───────────────────────────
 const PDF_LOAD_MODE = "auto"; // "auto" | "umd" | "esm"
@@ -12,8 +12,13 @@ const PDF_UMD_PATHS = {
   jsPDF: "/libs/jspdf.umd.min.js",
   autoTable: "/libs/jspdf.plugin.autotable.min.js",
 };
+// ESM fallback (previously referenced but never defined, which turned any UMD miss into a ReferenceError).
+const PDF_ESM_PATHS = {
+  jsPDF: "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/+esm",
+  autoTable: "https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.3/+esm",
+};
 
-/* global PDF_ESM_PATHS, __sc_isDragging: true, __sc_ignoreNextClick: true, __sc_mouseDown: true,
+/* global __sc_isDragging: true, __sc_ignoreNextClick: true, __sc_mouseDown: true,
    elTotalValue: true, elToggleValue: true, elValueModal: true, elValueModalClose: true, elValueBody: true,
    elValueSnapshot: true, elRowModal: true, elRowModalClose: true, __pdfExporting: true */
 
@@ -417,12 +422,12 @@ async function applyCapsTabsPreset(enable) {
 }
 
 // ────────────── jsPDF / autoTable loader & guards ──────────────
-function ensurePdfReady() {
+function ensurePdfReady(quiet = false) {
   const hasJsPDF = !!(window.jspdf && window.jspdf.jsPDF);
   const hasAutoV2 = !!(window.jspdf && window.jspdf.autoTable);
   const hasAutoV3 = !!window.jspdf?.jsPDF?.API?.autoTable;
   const ok = hasJsPDF && (hasAutoV2 || hasAutoV3);
-  if (!ok) setMsg("PDF engine not loaded yet. Please try again in a second.");
+  if (!ok && !quiet) setMsg("PDF engine not loaded yet. Please try again in a second.");
   return ok;
 }
 function runAutoTable(doc, opts) {
@@ -445,33 +450,45 @@ async function loadScriptUMD(src) {
     document.head.appendChild(s);
   });
 }
+/**
+ * Load jsPDF + autoTable on demand (export actions only). Never throws: resolves true when ready, false otherwise.
+ * A failed attempt clears its cached promise so the next export click retries from scratch.
+ */
 async function loadPdfEngine() {
-  if (ensurePdfReady()) return;
-  if (__pdfLoading) {
-    await __pdfLoading;
-    return;
+  if (ensurePdfReady(true)) return true;
+  if (!__pdfLoading) {
+    __pdfLoading = (async () => {
+      try {
+        if (PDF_LOAD_MODE === "umd" || PDF_LOAD_MODE === "auto") {
+          try {
+            await loadScriptUMD(PDF_UMD_PATHS.jsPDF);
+            await loadScriptUMD(PDF_UMD_PATHS.autoTable);
+          } catch (err) {
+            console.warn("[stock-checker] UMD PDF load failed", err);
+          }
+        }
+        // If still not ready (or forced ESM), try ESM paths
+        if (
+          !ensurePdfReady(true) &&
+          (PDF_LOAD_MODE === "esm" || PDF_LOAD_MODE === "auto")
+        ) {
+          const jspdfMod = await import(/* @vite-ignore */ PDF_ESM_PATHS.jsPDF);
+          await import(/* @vite-ignore */ PDF_ESM_PATHS.autoTable);
+          if (!window.jspdf) window.jspdf = {};
+          window.jspdf.jsPDF = jspdfMod.jsPDF;
+        }
+      } catch (err) {
+        console.warn("[stock-checker] PDF engine failed to load", err);
+      } finally {
+        __pdfLoading = null; // allow retry after failure; success is detected via ensurePdfReady()
+      }
+      return ensurePdfReady(true);
+    })();
   }
-  __pdfLoading = (async () => {
-    try {
-      if (PDF_LOAD_MODE === "umd" || PDF_LOAD_MODE === "auto") {
-        await loadScriptUMD(PDF_UMD_PATHS.jsPDF);
-        await loadScriptUMD(PDF_UMD_PATHS.autoTable);
-      }
-      // If still not ready (or forced ESM), try ESM paths
-      if (
-        !ensurePdfReady() &&
-        (PDF_LOAD_MODE === "esm" || PDF_LOAD_MODE === "auto")
-      ) {
-        const jspdfMod = await import(/* @vite-ignore */ PDF_ESM_PATHS.jsPDF);
-        await import(/* @vite-ignore */ PDF_ESM_PATHS.autoTable);
-        if (!window.jspdf) window.jspdf = {};
-        window.jspdf.jsPDF = jspdfMod.jsPDF;
-      }
-    } finally {
-      // no-op
-    }
-  })();
-  await __pdfLoading;
+  const ok = await __pdfLoading;
+  if (!ok)
+    setMsg("PDF engine could not be loaded. Check your connection and try the export again.");
+  return ok;
 }
 
 // ---- Quick-chip helpers ----
@@ -1988,7 +2005,9 @@ onReady(init);
 
 async function init() {
   try {
-    await loadPdfEngine();
+    // HOME first, independent of PDF/data/filters (PDF engine now loads only when an export needs it).
+    installHomeNavigation();
+    mountModuleHome($("homeBtn"));
 
     // 0) Grab DOM refs
     elItemSel = $("sc-item");
@@ -3629,10 +3648,7 @@ async function init() {
     }
 
     // Navigation — canonical HOME glyph via ui-icons / mountModuleHome
-    if (elHome) {
-      mountModuleHome(elHome);
-      elHome.addEventListener("click", () => Platform.goHome());
-    }
+    if (elHome) mountModuleHome(elHome); // click handled by the canonical delegated HOME binder
     elClear && elClear.addEventListener("click", clearAll);
 
     // Primary filters
@@ -6108,8 +6124,7 @@ async function exportCoveragePDF() {
 
   try {
     setMsg("");
-    await loadPdfEngine();
-    if (!ensurePdfReady()) return;
+    if (!(await loadPdfEngine())) return; // sets its own failure message; next click retries
 
     // 1) FETCH DATA
     const sel =
@@ -6336,8 +6351,7 @@ async function exportCoveragePDFRegion() {
 
   try {
     setMsg("");
-    await loadPdfEngine();
-    if (!ensurePdfReady()) return;
+    if (!(await loadPdfEngine())) return; // sets its own failure message; next click retries
 
     // 1) FETCH DATA (same fields)
     const sel =
@@ -6558,8 +6572,7 @@ async function exportCoveragePDFHODepot() {
 
   try {
     setMsg("");
-    await loadPdfEngine();
-    if (!ensurePdfReady()) return;
+    if (!(await loadPdfEngine())) return; // sets its own failure message; next click retries
 
     // 1) FETCH DATA (same fields as others)
     const sel =

@@ -142,7 +142,11 @@ self.addEventListener("fetch", (event) => {
     // never pairs a new page with a stale cached copy.
     /\/shared\/js\/fill-planner(?:-core)?\.js$/.test(url.pathname) ||
     /\/shared\/css\/sasv-fill-planner\.css$/.test(url.pathname) ||
-    /\/shared\/css\/(?:shared-ui|sasv-bom)\.css$/.test(url.pathname)
+    /\/shared\/css\/(?:shared-ui|sasv-bom)\.css$/.test(url.pathname) ||
+    // Cross-module runtime reliability: the canonical HOME binder and every
+    // script changed to use it / to fix WIP Stock + Stock Checker initialisation. The page HTML is network-first,
+    // so these must be too (network-first bypasses any older cache-first copy: no CACHE_NAME advance needed).
+    /\/shared\/js\/(?:sasv-home-nav|sasv-home-nav-early|external-reviewer-workflow-entry|wip-stock|wip-stock-reviewer-entry|view-logs-reviewer-entry|log-view|stock-checker|bmr-card-not-initiated|bottled-stock|fg-bulk-stock|production-execution-queue|manage-category-map)\.js$/.test(url.pathname)
   ) {
     event.respondWith(
       (async () => {

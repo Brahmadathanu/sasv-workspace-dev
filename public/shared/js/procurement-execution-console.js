@@ -14180,6 +14180,12 @@ function wireVendorBuylistControls() {
 }
 
 (async function main() {
+  // HOME first: usable while the session/access checks are pending and in access-denied / error states.
+  mountModuleHome(document.getElementById("homeBtn"));
+  document
+    .getElementById("homeBtn")
+    ?.addEventListener("click", () => Platform.goHome());
+
   if (!(canonicalInventoryPreview ? await inventoryPreviewReady() : await requireSession())) return;
 
   try {
@@ -14203,11 +14209,6 @@ function wireVendorBuylistControls() {
   }
 
   applyPermissionUi();
-
-  mountModuleHome(document.getElementById("homeBtn"));
-  document
-    .getElementById("homeBtn")
-    ?.addEventListener("click", () => Platform.goHome());
 
   // Safety pass: ensure key icon buttons expose tooltip + label
   ensureIconBtnA11y("btnRefresh", "Refresh");

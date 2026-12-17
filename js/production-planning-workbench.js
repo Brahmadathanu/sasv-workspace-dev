@@ -1,5 +1,6 @@
 /* eslint-env browser */
 import { supabase } from "../public/shared/js/supabaseClient.js";
+import { installHomeNavigation } from "../public/shared/js/sasv-home-nav.js";
 import { showToast as sasvShowToast } from "../public/shared/js/toast.js";
 import { mountModuleHome } from "../public/shared/js/sasv-module-chrome.js";
 
@@ -4602,9 +4603,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (!currentUser) return;
 
   // Setup home button
-  document.getElementById("homeBtn").addEventListener("click", () => {
-    window.location.href = "index.html";
-  });
+  installHomeNavigation({ target: "index.html" }); // delegated; also bound early by the page
 
   // Set default dates
   setDefaultDates();

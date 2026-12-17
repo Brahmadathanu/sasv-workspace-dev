@@ -3,7 +3,7 @@
 /* global flatpickr, confirmDatePlugin, TomSelect */
 
 import { supabase } from "./supabaseClient.js";
-import { Platform } from "./platform.js";
+import { installHomeNavigation } from "./sasv-home-nav.js";
 
 /* ══════════════════════════════════════════════════════════════
    1.  HELPER FUNCTIONS
@@ -28,7 +28,7 @@ const hide = (el) => {
 
 /* ─── FLATPICKR & INPUT-MASK FOR DD-MM-YYYY ─────────────────── */
 // Base date-picker options
-const fpBase = {
+const fpBase = () => ({
   dateFormat: "d-m-Y",
   allowInput: true,
   clickOpens: true,
@@ -41,7 +41,7 @@ const fpBase = {
       clearText: "Clear",
     }),
   ],
-};
+});
 
 // Enforce digit-hyphen mask on an <input>
 function attachMask(el) {
@@ -59,11 +59,15 @@ let tableVersion = 0; // bump every time we start a new refresh
 let currentPage = 1;
 const pageSize = 20;
 let filteredRows = [];
+let allRows = []; // last successfully loaded + de-duplicated dataset
+let loadState = "idle"; // idle | loading | ready | failed
+let exportReady = false; // true only when filteredRows reflects a successful, complete load
+const PAGE_FETCH = 1000; // PostgREST page size used to guarantee completeness beyond the 1000-row cap
+const MAX_FETCH_PAGES = 50;
 
 /* ══════════════════════════════════════════════════════════════
    2.  DOM REFERENCES
    ══════════════════════════════════════════════════════════════ */
-const homeBtn = document.getElementById("homeBtn");
 const fSection = document.getElementById("filterSection");
 const fSub = document.getElementById("filterSubsection");
 const fArea = document.getElementById("filterArea");
@@ -80,6 +84,9 @@ const tbody = document.getElementById("wipTableBody");
 const overlay = document.getElementById("wipOverlay");
 const closeWip = document.getElementById("closeWip");
 const detailBody = document.getElementById("detailTable");
+const statusBox = document.getElementById("wipStatus");
+const statusMsg = document.getElementById("wipStatusMsg");
+const retryBtn = document.getElementById("wipRetry");
 
 /* ══════════════════════════════════════════════════════════════
    3.  GENERIC SELECT “POPULATE” HELPER
@@ -174,36 +181,59 @@ async function loadBNs() {
    5.  MAIN TABLE RENDER (WITH DE-DUPLICATION)
    ══════════════════════════════════════════════════════════════ */
 
-async function renderTable() {
-  const myVersion = ++tableVersion;
-  tbody.innerHTML = "";
-  // Fetch all “Doing” entries
-  const { data: raw = [], error } = await supabase
-    .from("daily_work_log")
-    .select(
-      `id, log_date, section_id, subsection_id, area_id,
+const esc = (v) =>
+  String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+/* ── user-facing state: loading / empty / failure (+ Retry) ── */
+function setState(kind, message) {
+  loadState = kind;
+  exportReady = kind === "ready";
+  if (!statusBox) return;
+  statusBox.hidden = kind === "ready" && !message;
+  statusBox.dataset.state = kind;
+  if (statusMsg) statusMsg.textContent = message || "";
+  if (retryBtn) retryBtn.hidden = kind !== "failed";
+  [downloadCsv, downloadPdf].forEach((a) => {
+    if (!a) return;
+    a.setAttribute("aria-disabled", String(!exportReady));
+    a.style.opacity = exportReady ? "" : "0.5";
+  });
+}
+
+/** Fetch every matching row (existing WIP query + semantics), paging past the PostgREST 1000-row cap. */
+async function fetchAllWipRows(isStale) {
+  const out = [];
+  for (let page = 0; page < MAX_FETCH_PAGES; page++) {
+    const from = page * PAGE_FETCH;
+    const { data, error } = await supabase
+      .from("daily_work_log")
+      .select(
+        `id, log_date, section_id, subsection_id, area_id,
       item, batch_number, batch_size, batch_uom,
       activity, started_on, due_date`
-    )
-    .or(
-      "status.eq.Doing," +
-        'and(status.eq."In Storage",activity.eq."Intermediate storage")'
-    );
-  if (error) {
-    console.error("loadStatus error:", error);
-    return;
+      )
+      .or(
+        "status.eq.Doing," +
+          'and(status.eq."In Storage",activity.eq."Intermediate storage")'
+      )
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_FETCH - 1);
+    if (error) throw error;
+    if (isStale()) return null;
+    out.push(...(data || []));
+    if (!data || data.length < PAGE_FETCH) return out;
   }
-  if (myVersion !== tableVersion) return;
-  // Deduplicate
+  throw new Error("WIP dataset exceeded the safe page limit; refusing to show a partial list.");
+}
+
+function dedupe(raw) {
   const uniq = new Map();
   raw.forEach((r) => {
-    const key = [
-      r.item,
-      r.batch_number,
-      r.batch_size,
-      r.batch_uom,
-      r.activity,
-    ].join("|");
+    const key = [r.item, r.batch_number, r.batch_size, r.batch_uom, r.activity].join("|");
     if (!uniq.has(key)) {
       uniq.set(key, { ...r });
     } else {
@@ -214,7 +244,36 @@ async function renderTable() {
         ex.due_date = r.due_date;
     }
   });
-  let rows = Array.from(uniq.values());
+  return Array.from(uniq.values());
+}
+
+/** Load from the database, then paint. Latest call wins; failures never leave a silent blank table. */
+async function renderTable() {
+  const myVersion = ++tableVersion;
+  const stale = () => myVersion !== tableVersion;
+  setState("loading", "Loading WIP stock…");
+  tbody.innerHTML = "";
+  document.getElementById("pagination").innerHTML = "";
+  document.getElementById("rowCount").textContent = "";
+  filteredRows = [];
+  let raw;
+  try {
+    raw = await fetchAllWipRows(stale);
+  } catch (error) {
+    if (stale()) return;
+    console.error("loadStatus error:", error);
+    allRows = [];
+    setState("failed", "Could not load WIP stock. Check your connection and try again.");
+    return;
+  }
+  if (raw === null || stale()) return;
+  allRows = dedupe(raw);
+  paint();
+}
+
+/** Apply filters to the loaded dataset and render the current page (no network). */
+function paint() {
+  let rows = allRows.slice();
   // Apply filters
   const dateFilter = document.getElementById("sLogDate").value;
   const actFilter = document.getElementById("sActivity").value;
@@ -234,8 +293,6 @@ async function renderTable() {
     if (fBN.value && r.batch_number !== fBN.value) return false;
     return true;
   });
-  // Store filtered rows for export
-  filteredRows = rows;
   // Sort
   rows.sort((a, b) => {
     if (fOverdue.checked) {
@@ -251,8 +308,18 @@ async function renderTable() {
     if (ci) return ci;
     return a.activity.localeCompare(b.activity);
   });
-  // Row count display
+  // Store filtered rows for export (only valid after a successful load)
+  filteredRows = rows;
+  tbody.innerHTML = "";
   document.getElementById("rowCount").textContent = `${rows.length} rows`;
+  setState(
+    "ready",
+    rows.length
+      ? ""
+      : allRows.length
+        ? "No WIP entries match the current filters."
+        : "No WIP entries are currently recorded (successful query, zero rows)."
+  );
   // Pagination
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
   if (currentPage > totalPages) currentPage = totalPages;
@@ -264,14 +331,14 @@ async function renderTable() {
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td>${fmtDate(r.log_date)}</td>
-      <td>${r.item}</td>
-      <td>${r.batch_number}</td>
-      <td>${r.batch_size ?? ""}</td>
-      <td>${r.batch_uom ?? ""}</td>
-      <td>${r.activity}</td>
+      <td>${esc(r.item)}</td>
+      <td>${esc(r.batch_number)}</td>
+      <td>${esc(r.batch_size)}</td>
+      <td>${esc(r.batch_uom)}</td>
+      <td>${esc(r.activity)}</td>
       <td>${fmtDate(r.started_on)}</td>
       <td>${fmtDate(r.due_date)}</td>
-      <td><a href="#" class="view-link" data-id="${r.id}">View</a></td>
+      <td><a href="#" class="view-link" data-id="${esc(r.id)}">View</a></td>
     `;
     tbody.append(tr);
   });
@@ -292,7 +359,7 @@ function renderPagination(totalPages) {
   prev.disabled = currentPage === 1;
   prev.onclick = () => {
     currentPage--;
-    renderTable();
+    paint();
   };
   pag.appendChild(prev);
   for (let i = 1; i <= totalPages; i++) {
@@ -301,7 +368,7 @@ function renderPagination(totalPages) {
     btn.disabled = i === currentPage;
     btn.onclick = () => {
       currentPage = i;
-      renderTable();
+      paint();
     };
     pag.appendChild(btn);
   }
@@ -310,7 +377,7 @@ function renderPagination(totalPages) {
   next.disabled = currentPage === totalPages;
   next.onclick = () => {
     currentPage++;
-    renderTable();
+    paint();
   };
   pag.appendChild(next);
 }
@@ -388,7 +455,18 @@ async function showDetails(evt) {
 /* ══════════════════════════════════════════════════════════════
    7.  EXPORTS
    ══════════════════════════════════════════════════════════════ */
+function exportBlocked() {
+  if (exportReady) return false;
+  alert(
+    loadState === "loading"
+      ? "WIP stock is still loading. Please try the export again in a moment."
+      : "Export is unavailable because the latest WIP stock refresh did not complete. Use Retry first."
+  );
+  return true;
+}
+
 function exportCsv() {
+  if (exportBlocked()) return;
   const headers = [
     "Date",
     "Item",
@@ -428,6 +506,11 @@ function exportCsv() {
 
 /* --------------  PDF (rows won't split across pages) --- */
 function exportPdf() {
+  if (exportBlocked()) return;
+  if (!window.jspdf?.jsPDF) {
+    alert("The PDF library could not be loaded. CSV export is still available; reload the page to retry PDF.");
+    return;
+  }
   const { jsPDF } = window.jspdf;
   const totalRows = filteredRows.length; // number to print
   const doc = new jsPDF({ unit: "pt", format: "a4" });
@@ -580,35 +663,6 @@ async function fetchItemsTS(q) {
   }));
 }
 
-const itemTS = new TomSelect("#filterItem", {
-  valueField: "item",
-  labelField: "item",
-  searchField: ["item"],
-  load: (q, cb) => (q ? fetchItemsTS(q).then(cb) : cb()),
-  maxOptions: 20,
-  create: false,
-});
-
-/* when an Item is actually chosen (click **or** Enter) */
-itemTS.on("item_add", async () => {
-  await loadBNs(); // repopulate BN list (enables #filterBN)
-  renderTable(); // refresh the grid
-
-  // release focus and move to BN
-  itemTS.control_input.blur();
-  itemTS.blur();
-  requestAnimationFrame(() => {
-    const bn = document.getElementById("filterBN");
-    if (!bn.disabled) bn.focus();
-  });
-});
-
-/* safeguard: programmatic value changes */
-document.getElementById("filterItem").addEventListener("change", async () => {
-  await loadBNs();
-  renderTable();
-});
-
 /* ---------- Activity (Tom Select) ---------------------------- */
 async function fetchActsTS(q) {
   let sb = supabase
@@ -632,6 +686,31 @@ async function fetchActsTS(q) {
   );
 }
 
+function initEnhancedSelects() {
+const itemTS = new TomSelect("#filterItem", {
+  valueField: "item",
+  labelField: "item",
+  searchField: ["item"],
+  load: (q, cb) => (q ? fetchItemsTS(q).then(cb) : cb()),
+  maxOptions: 20,
+  create: false,
+});
+
+/* when an Item is actually chosen (click **or** Enter) */
+itemTS.on("item_add", async () => {
+  await loadBNs(); // repopulate BN list (enables #filterBN)
+  renderTable(); // refresh the grid
+
+  // release focus and move to BN
+  itemTS.control_input.blur();
+  itemTS.blur();
+  requestAnimationFrame(() => {
+    const bn = document.getElementById("filterBN");
+    if (!bn.disabled) bn.focus();
+  });
+});
+
+
 // instantiate without assigning to avoid "assigned but never used"
 new TomSelect("#sActivity", {
   valueField: "activity",
@@ -641,57 +720,60 @@ new TomSelect("#sActivity", {
   maxOptions: 20,
   create: false,
 });
-
-document.getElementById("sActivity").addEventListener("change", renderTable);
+}
 
 /* ══════════════════════════════════════════════════════════════
-   9.  INITIALISATION
+   9.  INITIALISATION  (idempotent; safe whether or not DOMContentLoaded has fired)
    ══════════════════════════════════════════════════════════════ */
-async function init() {
-  // ─── Grab new controls ───────────────────────────────────────
+let initStarted = false;
+
+function setupOptionalControls() {
+  // Each optional enhancement is isolated: a missing vendor library or filter-list failure never blocks the table.
   const sLogDate = document.getElementById("sLogDate");
-  const sActivity = document.getElementById("sActivity");
+  try {
+    attachMask(sLogDate);
+    flatpickr(sLogDate, fpBase());
+  } catch (e) {
+    console.warn("[wip-stock] date picker unavailable", e);
+  }
+  try {
+    initEnhancedSelects();
+  } catch (e) {
+    console.warn("[wip-stock] searchable filters unavailable", e);
+  }
+  loadSections().catch((e) => console.warn("[wip-stock] section filter unavailable", e));
+}
+
+function init() {
+  if (initStarted) return;
+  initStarted = true;
+  installHomeNavigation(); // HOME first: independent of data, filters and exports
   const toggleAdvanced = document.getElementById("toggleAdvanced");
   const advancedFilters = document.getElementById("advancedFilters");
+  const sLogDate = document.getElementById("sLogDate");
+  const sActivity = document.getElementById("sActivity");
 
-  // ─── Date-picker & mask ──────────────────────────────────────
-  attachMask(sLogDate);
-  flatpickr(sLogDate, fpBase);
-
-  // ─── Core buttons ────────────────────────────────────────────
-  // HOME → Hub home if in Hub, otherwise Workspace home
-  if (homeBtn) homeBtn.onclick = () => Platform.goHome();
   closeWip.onclick = () => hide(overlay);
   downloadCsv.onclick = exportCsv;
   downloadPdf.onclick = exportPdf;
+  if (retryBtn) retryBtn.onclick = () => renderTable();
 
-  // ─── Clear filters + collapse Advanced ───────────────────────
   btnClear.onclick = () => {
     clearAll();
     advancedFilters.style.display = "none";
     toggleAdvanced.textContent = "Advanced ▾";
   };
-
-  // ─── Toggle Advanced filters row ─────────────────────────────
   toggleAdvanced.onclick = () => {
     const isOpen = advancedFilters.style.display === "flex";
     advancedFilters.style.display = isOpen ? "none" : "flex";
     toggleAdvanced.textContent = isOpen ? "Advanced ▾" : "Advanced ▴";
   };
 
-  // ─── Disable dependent selects initially ────────────────────
   fSub.disabled = fArea.disabled = fBN.disabled = true;
 
-  // ─── Load initial dropdowns ──────────────────────────────────
-  await loadSections();
-
-  // (removed: unused uniqueActs preload block)
-
-  // ─── Re-render table on date or activity change ────────────
+  // Filters re-query (latest request wins via tableVersion).
   sLogDate.addEventListener("change", renderTable);
   sActivity.addEventListener("change", renderTable);
-
-  // ─── Cascade listeners: Section → Sub → Area ────────────────
   fSection.onchange = async () => {
     await loadSubsections();
     fArea.innerHTML = '<option value="">Area</option>';
@@ -703,8 +785,6 @@ async function init() {
     renderTable();
   };
   fArea.onchange = renderTable;
-
-  // ─── Other filters: Item, BN, Overdue ────────────────────────
   fItem.onchange = async () => {
     await loadBNs();
     renderTable();
@@ -712,8 +792,13 @@ async function init() {
   fBN.onchange = renderTable;
   fOverdue.onchange = renderTable;
 
-  // ─── First paint ─────────────────────────────────────────────
-  await renderTable();
+  // First paint BEFORE any optional dependency is touched.
+  renderTable();
+  setupOptionalControls();
 }
 
-document.addEventListener("DOMContentLoaded", init);
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", init, { once: true });
+} else {
+  init();
+}

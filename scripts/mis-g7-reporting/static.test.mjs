@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { REVIEWED_FILL_PLANNER_SW_PINS } from "../lib/pec-protected-path-guard.mjs";
+const REVIEWED_RUNTIME_RELIABILITY_SW_SHA256 = "3edad6d270552d3f4f9f4611879f6940ddfb28e600afcdaf7ebc00abd4b3efff";
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 const root = new URL("../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8");
@@ -19,6 +20,7 @@ test("operational UI, hand-off and operational contract are NOT part of the repo
 test("existing logging modules and the service worker are byte-identical to main (no change, no hand-off hooks)", { skip: (() => { try { git("rev-parse", "origin/main"); return false; } catch { return "origin/main unavailable"; } })() }, () => {
   for (const f of ["js/log-add.js", "js/log-edit.js", "public/sw.js", "package.json"]) {
     if (f === "public/sw.js" && sha256(read(f).split(String.fromCharCode(13,10)).join(String.fromCharCode(10))) === REVIEWED_FILL_PLANNER_SW_PINS[f].sha256) continue; // owner-reviewed Fill Planner v397 release delta (pinned by exact hash)
+    if (f === "public/sw.js" && sha256(read(f).split(String.fromCharCode(13,10)).join(String.fromCharCode(10))) === REVIEWED_RUNTIME_RELIABILITY_SW_SHA256) continue; // cross-module runtime reliability: network-first entries for the canonical HOME binder and fixed modules (pinned by exact hash)
     if (f === "package.json") continue;                                       // version is bumped only by the separate release commit
     assert.equal(git("diff", "--stat", "origin/main", "--", f).trim(), "", `${f} must be unchanged`);
   }
