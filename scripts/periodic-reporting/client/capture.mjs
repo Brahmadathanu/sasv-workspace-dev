@@ -41,6 +41,12 @@ try {
     await app.page.click('[data-act="run"]'); await app.page.waitForSelector(".pr-lens .pw-doc");
     await shot(app.page, `statement-no-rate-${label}`);
     await app.close();
+    app = await openApp(browser, base, { open: true, contextOptions: { hasTouch: label === "mobile" }, mockOptions: { wipState: "dept-wipest" } });
+    await app.page.setViewportSize(viewport);
+    await app.page.locator(`.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]`).dispatchEvent("click");
+    await app.page.click('[data-act="run"]'); await app.page.waitForSelector(".pr-lens .pw-doc");
+    await shot(app.page, `statement-wip-estimate-${label}`);
+    await app.close();
     app = await openApp(browser, base, { open: true, contextOptions: { hasTouch: label === "mobile" }, mockOptions: { wipState: "none" } });
     await app.page.setViewportSize(viewport);
     await app.page.locator(`.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]`).dispatchEvent("click");

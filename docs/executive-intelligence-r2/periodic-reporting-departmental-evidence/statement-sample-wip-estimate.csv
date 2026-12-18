@@ -1,0 +1,9 @@
+﻿Stage,Product ID,Product,SKU ID,SKU,Batch,Sub-stage,UOM,Quantity,Rate,Rate basis,Value,Value basis,Standard-cost estimate
+Work in process,11,Kottamchukkadi Thailam,,,A101,Raw material complete,L,120.125,85.3333333,APPROVED_RATE_RUN,,standard cost estimate,10250.6666667
+Work in process,12,Dhanwantharam Kuzhambu,,,B207,Raw material pending,L,60.5,82.6446281,APPROVED_RATE_RUN,,standard cost estimate,5000.3333333
+Finished bulk,11,Kottamchukkadi Thailam,,,A102,Bulk,L,300.5,83.1884011,APPROVED_RATE_RUN,25000.1234567,evidenced inventory,
+Bottled stock,13,Yashti Lehyam,3001,Yashti Lehyam 450 g,C310,Packed,NOS,480,120.4566999,APPROVED_RATE_RUN,57819.2160000,evidenced inventory,
+
+Note,"Work in process is shown at standard batch cost (full batch quantity at the raw-material rate). It is an estimate, not an evidenced inventory value, because pending or unissued ingredients are not known; it is excluded from every total."
+Note,"Valued at the latest successful draft costing run for this month-end; not approved. WIP is a standard batch cost estimate, not an evidenced inventory value; it is excluded from every total."
+Note,No statement total is shown: 2 lines have no value yet and work in process is only a standard-cost estimate. Any figure above covers only the stage named.

@@ -1,31 +1,23 @@
-# Manufacturing Inventory Statement — departmental contract request for server PR #638
-18 December 2026. **Request only: no server SQL is written, merged or deployed by the client package.** Owner scope (PR #640 comments, 18 Dec): Production prepares the statement for **Finance**, who consolidate, reconcile, approve and submit to the bank. Finance approval is not a prerequisite for preparing it. Existing bank-issue safeguards stay exactly as they are.
+# Manufacturing Inventory Statement — departmental contract (implemented in server PR #638)
+18 December 2026. Production prepares the statement for **Finance**, who consolidate, reconcile, approve and submit to the bank; Finance approval is not a prerequisite for preparing it. **Status: implemented and tested on isolated PG16/PG17 and signed HTTP; not deployed.** Migration `supabase/migrations/20261218140000_ei_departmental_manufacturing_statement.sql`; rollback `scripts/periodic-reporting/prepared/departmental-statement-rollback.sql` (restores the exact live `render()` preimage, md5 `f9a6882675335b366c69702ba00bb335`).
 
-## What the client does today (PR #640 continuation)
-One departmental flow in Executive Intelligence → Periodic Reporting → Manufacturing Statement: month, stages (seven non-empty combinations, all three by default), one combined table, A4 PDF, CSV with source figures. Daily, Weekly and Monthly reports and their infographic/PDF are unchanged. The client **never** computes, looks up, converts or sums a figure; it renders what `ei_periodic_report_document_v1(p_kind:'wip', p_end, p_stages)` returns in `sections.wip.data`, and refuses anything it cannot validate.
-
-Accepted payloads:
-1. `BANK_MANUFACTURING_CLOSE_V1` — the existing server close (unchanged contract, qualified and bank-issuable). Rendered as the same table; no bank wording or approval metadata is shown.
-2. `DEPARTMENTAL_MANUFACTURING_STATEMENT_V1` — **requested below**. Until the server returns it, a month with no approved close answers `55000` and the client says only "The server has no manufacturing inventory statement for this month yet." No substitute calculation exists on the client.
-
-## Requested contract `DEPARTMENTAL_MANUFACTURING_STATEMENT_V1`
-Same RPC, same arguments, same permission and export gates; the `wip` section carries `data`:
+Same RPC as before: `ei_periodic_report_document_v1(p_kind:'wip', p_end, p_stages)`; same permission and export gates. An approved bank close (`BANK_MANUFACTURING_CLOSE_V1`) still takes precedence and is unchanged. Without one, `sections.wip.data` is `DEPARTMENTAL_MANUFACTURING_STATEMENT_V1`; if **no** requested stage can be established the legacy `55000` answer is kept.
 
 | field | rule |
 |---|---|
-| `contract` | `"DEPARTMENTAL_MANUFACTURING_STATEMENT_V1"` |
-| `selected_stages`, `excluded_stages` | exactly the requested set, canonical order `WIP, FG_BULK, BOTTLED`; together all three, no repeats |
-| `period_end`, `cutoff` | closing date and the historical valuation cutoff instant used. **Month-end evidence only**: a current observation is never returned for a past month |
-| `source_revision` | stock/source revision the figures were read at (shown as a small footer line only) |
-| `bank_issue_allowed` | `false`. `bank_total` and `bank_total_exact` absent/null. The client refuses the payload otherwise |
-| `rows[]` | one per stock line: `row_key` (stable, unique), `stage`, `substage`, `product_id`, `product_name`, `sku_id`, `sku_name`, `batch_number`, `uom`, `quantity`, `rate`, `rate_basis`, `value_exact`, `unvalued_reason` — exact decimal tokens as bare JSON numbers (lossless), canonical product/SKU/batch identity |
-| missing figures | `quantity`, `rate` or `value_exact` is `null` **with** `unvalued_reason` (e.g. `NO_RATE_FOR_PRODUCT_AT_CUTOFF`); never `0`, never a current rate for a historical month, never a whole-BOM quantity. A `value_exact` is allowed only with both `quantity` and `rate` |
-| `stage_totals`, `statement_total` | server-computed exact tokens, supplied **only when** `totals_complete` is `true` (every line valued); otherwise `null`. The client shows "No total is shown" and counts unvalued lines; it never sums |
-| `totals_complete` | boolean, required |
+| `selected_stages`, `excluded_stages`, `period_end`, `cutoff`, `source_revision` | requested set in canonical order; closing date and exclusive IST cutoff; a past month is read only from dated ledgers at that cutoff, never from the current position |
+| `stage_status[stage]` | `AVAILABLE` or `NOT_ESTABLISHED` + `reason` (`PERIOD_NOT_CLOSED`, `NO_LEDGER_HISTORY_AT_CUTOFF`, `NO_MONTH_END_CAPTURE`). An unavailable stage is never zero and carries no lines; other stages stay reportable. Available stages add `lines`, `unvalued_lines`, `excluded_exception_keys`, `complete`, `value_basis` |
+| `rows[]` | `row_key`, canonical identity, `value_basis`, `quantity`, `rate`, `rate_basis` (names the run: `APPROVED_RUN:<id>` or `DRAFT_RUN:<id>`), `value_exact`, `unvalued_reason`. Nulls carry a reason; never zero, never a current rate for a historical month |
+| FG bulk / bottled | recorded balance at the cutoff (created before the cutoff, dated on or before the closing day). Where recorded and business-date balances differ (late posting), or identity/rate/pack-size match is missing, the line is shown unvalued with a reason. Keys with a negative recorded balance are **excluded and named** in `stage_notes[].negative_keys`, and make that stage incomplete |
+| WIP | only from the month-end capture row (`wip_close.bank_meta.raw_capture`); quantity is the **full batch quantity** (owner decision) and only where the capture says `FULL_BATCH_REFERENCE_ONLY`. Value is a **standard batch cost estimate** in `estimated_value` (`value_basis: STANDARD_COST_ESTIMATE`); `value_exact` is always null because pending/unissued ingredient evidence is not available, so it is never an evidenced inventory value |
+| `stage_totals[stage]` | present only for a stage that is `complete` and evidenced; otherwise null |
+| `statement_total`, `totals_complete` | only when every selected stage is available, complete and evidenced. Any unavailable stage, unvalued line, excluded exception key or WIP estimate keeps both null/false |
+| `evidenced_scope` | `{stages, total, covers_all_selected}` — the subtotal of complete evidenced stages with its actual scope |
+| `estimate_totals` | WIP standard-cost estimate total (when every WIP line has one); never added to any total |
+| `valuation` | `rate_run_id`, `basis` (`APPROVED_RUN` when an approved run exists for the same cutoff, else `DRAFT_RUN`, else `NO_RATE_RUN`) and a concise `footer` carried to the screen, PDF and CSV |
+| `bank_issue_allowed` | always `false`; no bank total |
 
-Server-side obligations that remain unchanged and must not be relaxed by this contract: historical cutoff integrity, source reconciliation, non-double-counting of FG transfers, permission and export gates, the Finance approval and bank gate of `BANK_MANUFACTURING_CLOSE_V1`, and the approved-run designation. The departmental statement is not a bank document and must not populate bank issue evidence.
+Prospective WIP: `periodic_private.scheduled_month_end_capture(p_now)` wraps the existing `capture_bank_month_end`; first eligible month end **31 Dec 2026**, captured at 00:01 IST on 1 Jan 2027. The cron job (`prepared/departmental-statement-month-end-capture-cron.sql`, `31 18 * * *` UTC) is **not installed**.
 
-Open server decisions (owner/server, not the client): (a) which approved or draft rate run is used per line and what `rate_basis` token names it; (b) whether a month with no approved close may return departmental rows at all (needs the historical-cutoff quantity source — the 17 Dec bank-WIP source audit still governs); (c) latency under the existing 30 s budget.
-
-## Client behaviour pinned by tests (`scripts/periodic-reporting/client/statement.test.mjs`, `integration.test.mjs`)
-Exact requested-selection match; unknown/duplicate stages, duplicate or unkeyed lines, malformed numbers, bank fields on the departmental payload, totals claimed complete over unvalued lines — each refused with a reason. PDF text and CSV cells are compared with the on-screen table cell by cell.
+## Client behaviour (PR #640)
+Stage-level "not established" notices, WIP estimate labelled and kept out of totals, stage subtotals labelled "this stage only", valuation footer, all repeated in the PDF and in CSV `Note` rows; CSV adds `Value basis` and `Standard-cost estimate` columns. A payload that presents an estimate as evidenced, a total over an incomplete stage, or complete totals over an unavailable stage is refused.
