@@ -1819,6 +1819,141 @@ begin
   return v_rows;
 end;
 $function$;
+ALTER TABLE product_skus ADD COLUMN pack_size numeric, ADD COLUMN uom text;
+CREATE TABLE public.v_sku_plm_requirement_unit(product_id bigint,sku_id bigint);
+CREATE TABLE public.user_permissions_canonical(user_id uuid,target text,can_view bool,can_edit bool);
+INSERT INTO public.user_permissions_canonical VALUES('00000000-0000-4000-8000-000000000123','module:costing-control-center',true,false);
+CREATE OR REPLACE FUNCTION public.require_permission(p_target text, p_need_edit boolean DEFAULT false)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+BEGIN
+ IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Not authenticated' USING ERRCODE='42501'; END IF;
+ IF public.app_is_external_reviewer() AND p_target IN (
+   'module:production-route-manager','module:costing-control-center',
+   'module:material-cost-manager','module:cost-build-manager',
+   'module:view-logs','module:wip-stock'
+ ) THEN
+   RAISE EXCEPTION 'Original operational RPC is not available to external reviewers' USING ERRCODE='42501';
+ END IF;
+ IF NOT EXISTS(
+  SELECT 1 FROM public.user_permissions_canonical upc
+   WHERE upc.user_id=auth.uid() AND upc.target=p_target
+     AND upc.can_view AND (NOT p_need_edit OR upc.can_edit)
+ ) THEN
+  RAISE EXCEPTION 'Permission denied for % (edit=%)',p_target,p_need_edit USING ERRCODE='42501';
+ END IF;
+END;
+$function$;
+CREATE OR REPLACE FUNCTION public.rpc_get_current_material_foundation_diagnosis(p_product_id bigint, p_sku_id bigint DEFAULT NULL::bigint)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'costing', 'pg_temp'
+AS $function$
+declare
+  v_rm_header_count bigint;
+  v_rm_line_count bigint;
+  v_pm_line_count bigint;
+  v_product_name text;
+  v_sku_pack text;
+  v_rm_status text;
+  v_pm_status text;
+  v_overall_status text;
+  v_recommended_route text;
+  v_recommended_action text;
+begin
+  perform public.require_permission('module:costing-control-center', false);
+
+  if p_product_id is null then
+    raise exception 'product_id is required';
+  end if;
+
+  select p.item into v_product_name
+  from public.products p
+  where p.id = p_product_id;
+
+  if v_product_name is null then
+    raise exception 'Product not found';
+  end if;
+
+  select count(distinct h.id), count(l.id)
+  into v_rm_header_count, v_rm_line_count
+  from public.rm_bom_header h
+  left join public.rm_bom_line l on l.rm_bom_id = h.id
+  where h.product_id = p_product_id;
+
+  if p_sku_id is not null then
+    select concat_ws(' ', ps.pack_size::text, ps.uom)
+    into v_sku_pack
+    from public.product_skus ps
+    where ps.id = p_sku_id and ps.product_id = p_product_id;
+
+    select count(*)
+    into v_pm_line_count
+    from public.v_sku_plm_requirement_unit pm
+    where pm.product_id = p_product_id
+      and pm.sku_id = p_sku_id;
+  else
+    v_pm_line_count := null;
+  end if;
+
+  v_rm_status := case
+    when v_rm_header_count = 0 then 'MISSING_RM_BOM'
+    when v_rm_line_count = 0 then 'EMPTY_RM_BOM'
+    else 'RM_FOUNDATION_PRESENT'
+  end;
+
+  v_pm_status := case
+    when p_sku_id is null then 'NOT_EVALUATED_NO_SKU'
+    when coalesce(v_pm_line_count,0) = 0 then 'MISSING_PM_REQUIREMENT'
+    else 'PM_FOUNDATION_PRESENT'
+  end;
+
+  v_overall_status := case
+    when v_rm_status = 'MISSING_RM_BOM' and v_pm_status = 'MISSING_PM_REQUIREMENT' then 'MISSING_RM_AND_PM_FOUNDATION'
+    when v_rm_status in ('MISSING_RM_BOM','EMPTY_RM_BOM') then v_rm_status
+    when v_pm_status = 'MISSING_PM_REQUIREMENT' then v_pm_status
+    else 'FOUNDATION_PRESENT'
+  end;
+
+  v_recommended_route := case
+    when v_rm_status in ('MISSING_RM_BOM','EMPTY_RM_BOM') then 'RM_BOM_MANAGEMENT'
+    when v_pm_status = 'MISSING_PM_REQUIREMENT' then 'PM_REQUIREMENT_MANAGEMENT'
+    else null
+  end;
+
+  v_recommended_action := case
+    when v_overall_status = 'MISSING_RM_AND_PM_FOUNDATION' then 'Define the governed Product RM BOM and the governed SKU PM requirement before the next costing refresh.'
+    when v_rm_status = 'MISSING_RM_BOM' then 'Define the governed Product RM BOM before the next costing refresh.'
+    when v_rm_status = 'EMPTY_RM_BOM' then 'Complete the governed Product RM BOM lines before the next costing refresh.'
+    when v_pm_status = 'MISSING_PM_REQUIREMENT' then 'Define or correct the governed SKU PM requirement before the next costing refresh.'
+    else 'Current RM/PM foundation is present.'
+  end;
+
+  return jsonb_build_object(
+    'diagnosis_scope','CURRENT_SOURCE_STATE',
+    'diagnosed_at',clock_timestamp(),
+    'product_id',p_product_id,
+    'product_name',v_product_name,
+    'sku_id',p_sku_id,
+    'sku_pack',v_sku_pack,
+    'rm_bom_header_count',v_rm_header_count,
+    'rm_bom_line_count',v_rm_line_count,
+    'pm_requirement_line_count',v_pm_line_count,
+    'rm_foundation_status',v_rm_status,
+    'pm_foundation_status',v_pm_status,
+    'overall_foundation_status',v_overall_status,
+    'recommended_ui_route',v_recommended_route,
+    'recommended_action',v_recommended_action,
+    'historical_evidence_note','This diagnosis reflects current master-data state and does not rewrite or reinterpret frozen historical costing evidence.'
+  );
+end;
+$function$;
+REVOKE ALL ON FUNCTION public.rpc_get_current_material_foundation_diagnosis(bigint,bigint),public.require_permission(text,boolean) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.rpc_get_current_material_foundation_diagnosis(bigint,bigint),public.require_permission(text,boolean) TO authenticated,service_role;
 CREATE TEMP TABLE baseline_cost_shared AS SELECT * FROM costing.v_product_rm_standard_cost_line WHERE product_id IN(1,2);
 CREATE TEMP TABLE baseline_pipeline_shared AS SELECT * FROM v_batch_canonical_in_process WHERE product_id=1;
 CREATE TEMP TABLE baseline_picker_shared AS SELECT * FROM v_picker_products;
@@ -1835,7 +1970,7 @@ DO $rewrite$ DECLARE d text; v text; f regprocedure; opts text; BEGIN
  SELECT array_to_string(reloptions,', ') INTO opts FROM pg_class WHERE oid=('public.'||v)::regclass;
  EXECUTE format('CREATE OR REPLACE VIEW public.%I%s AS %s',v,CASE WHEN opts IS NULL THEN '' ELSE ' WITH ('||opts||')' END,d);
  END LOOP;
- FOREACH f IN ARRAY ARRAY['costing.fn_preview_canonical_rm_loss_boundary(bigint)'::regprocedure,'costing.fn_preview_standard_batch_net_output(bigint)'::regprocedure,'costing.fn_route_batch_charge(bigint,numeric,text,date)'::regprocedure,'costing.fn_validate_internal_material_source_lineage(bigint)'::regprocedure,'public.fn_run_mrp_rm_plan(uuid,date,date)'::regprocedure,'public.mrp_rm_plan_rebuild_month(date)'::regprocedure] LOOP
+ FOREACH f IN ARRAY ARRAY['costing.fn_preview_canonical_rm_loss_boundary(bigint)'::regprocedure,'costing.fn_preview_standard_batch_net_output(bigint)'::regprocedure,'costing.fn_route_batch_charge(bigint,numeric,text,date)'::regprocedure,'costing.fn_validate_internal_material_source_lineage(bigint)'::regprocedure,'public.fn_run_mrp_rm_plan(uuid,date,date)'::regprocedure,'public.mrp_rm_plan_rebuild_month(date)'::regprocedure,'public.rpc_get_current_material_foundation_diagnosis(bigint,bigint)'::regprocedure] LOOP
  d:=pg_get_functiondef(f);
  d:=regexp_replace(d,'(public\.)?\mrm_bom_header\M','public.v_rm_bom_header_effective','g');
  d:=regexp_replace(d,'(public\.)?\mrm_bom_line\M','public.v_rm_bom_line_effective','g');
@@ -1889,6 +2024,35 @@ DO $plan$ BEGIN
  ASSERT (SELECT abs(planned_total_rm_qty-(5+2*12.0*40/33))<0.0000001 FROM mrp_rm_plan_monthly WHERE rm_stock_item_id=10);
  ASSERT (SELECT abs(planned_total_rm_qty-(2*3.0*40/33))<0.0000001 FROM mrp_rm_plan_monthly WHERE rm_stock_item_id=11);
 END $plan$;
+-- Exact diagnostic and permission function, with fixture actor/permission evidence.
+SET LOCAL ROLE authenticated;
+SELECT set_config('test.actor','00000000-0000-4000-8000-000000000123',true);
+SELECT set_config('test.external','no',true);
+DO $diag$ DECLARE j jsonb; BEGIN
+ j:=public.rpc_get_current_material_foundation_diagnosis(3,NULL);
+ ASSERT j->>'rm_foundation_status'='RM_FOUNDATION_PRESENT' AND (j->>'rm_bom_line_count')::int=2;
+ ASSERT j->>'pm_foundation_status'='NOT_EVALUATED_NO_SKU';
+ ASSERT (public.rpc_get_current_material_foundation_diagnosis(5,NULL)->>'rm_foundation_status')='MISSING_RM_BOM';
+ PERFORM set_config('test.external','yes',true);
+ BEGIN
+  PERFORM public.rpc_get_current_material_foundation_diagnosis(3,NULL);
+  RAISE EXCEPTION 'expected external reviewer refusal' USING ERRCODE='XX000';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('test.external','no',true);
+ PERFORM set_config('test.actor','00000000-0000-4000-8000-000000000124',true);
+ BEGIN
+  PERFORM public.rpc_get_current_material_foundation_diagnosis(3,NULL);
+  RAISE EXCEPTION 'expected permission refusal' USING ERRCODE='XX000';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $diag$;
+RESET ROLE;
+DO $historical$ BEGIN
+ ASSERT NOT has_function_privilege('anon','public.rpc_get_current_material_foundation_diagnosis(bigint,bigint)','EXECUTE');
+ -- Exact EI lateral predicate for first receipt date: no backdating of a newly assigned root.
+ ASSERT NOT EXISTS(SELECT 1 FROM public.v_rm_bom_header_effective h JOIN public.inv_uom u ON u.id=h.reference_output_uom_id WHERE h.product_id=3 AND h.created_at::date<=current_date-1 AND h.last_updated_at::date<=current_date-1 AND h.reference_output_qty>0 AND h.process_loss_pct>=0 AND h.process_loss_pct<100 AND u.code='Kg');
+ ASSERT (SELECT count(*) FROM public.v_rm_bom_header_effective h JOIN public.inv_uom u ON u.id=h.reference_output_uom_id WHERE h.product_id=3 AND h.created_at::date<=current_date AND h.last_updated_at::date<=current_date AND h.reference_output_qty>0 AND h.process_loss_pct>=0 AND h.process_loss_pct<100 AND u.code='Kg')=1;
+END $historical$;
+SELECT 'SHARED_SEMI_ROOT_DIAGNOSTIC_PERMISSION_DATE_PREDICATE_PASS' AS acceptance;
 -- Both linked products follow authoritative recipe changes; physical ordinary BOM unchanged.
 UPDATE sp_bom_line SET qty_per_reference_output=15 WHERE id=1;
 UPDATE sp_bom_header SET reference_output_qty=30 WHERE id=41;
