@@ -556,11 +556,25 @@ function bindHubToolsOnce(root) {
   root.addEventListener("input", (event) => {
     if (event.target?.id === "hub-search-input") renderHubSearchResults(event.target.value);
   });
+  // Match the Electron launcher's keyboard shortcut without creating a second search UI.
+  // Resolve the input on each keypress: revalidation/sign-out clears and recreates it.
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+        !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+    const input = root.querySelector("#hub-search-input");
+    if (!input || input.disabled || !input.getClientRects().length) return;
+    event.preventDefault();
+    input.focus();
+    input.select();
+  });
   root.addEventListener("keydown", (event) => {
     const input = root.querySelector("#hub-search-input");
-    if (event.key === "Escape" && event.target === input && input.value) {
+    if (event.key === "Escape" && input?.value &&
+        (event.target === input || event.target.closest?.("#hub-search-results"))) {
+      event.preventDefault();
       input.value = "";
       renderHubSearchResults("");
+      input.focus();
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Enter") return;
@@ -612,7 +626,7 @@ function renderHubTools(session, utilities, accessMap) {
   if (!root) return;
   hubTools.scope = scopeFromUser(session?.user);
   hubTools.entries = buildHubEntries(utilities, accessMap);
-  root.innerHTML = `<div class="hub-search"><label class="hub-search__label" for="hub-search-input">Search tools by name, description, group or former name</label><input id="hub-search-input" class="hub-search__input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search tools…" aria-controls="hub-search-results"></div><ul id="hub-search-results" class="hub-search__results" aria-live="polite"></ul><div id="hub-quick" class="hub-quick"></div>`;
+  root.innerHTML = `<div class="hub-search"><label class="hub-search__label" for="hub-search-input">Search tools by name, description, group or former name</label><input id="hub-search-input" class="hub-search__input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search tools…" aria-controls="hub-search-results" aria-keyshortcuts="Control+K Meta+K" title="Search tools (Ctrl+K / Cmd+K)"></div><ul id="hub-search-results" class="hub-search__results" aria-live="polite"></ul><div id="hub-quick" class="hub-quick"></div>`;
   renderHubQuickAccess();
   bindHubToolsOnce(root);
 }
