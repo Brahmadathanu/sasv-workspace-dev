@@ -67,11 +67,13 @@ begin
       min(m.rm_uom) uom,min(m.planned_rm_qty) planned,min(m.issued_rm_qty) issued,
       min(m.remaining_rm_qty) remaining,
       bool_or(m.has_unassigned_issues is distinct from false or m.allocation_approx is distinct from false
-        or m.issued_rm_qty is null or m.remaining_rm_qty is null or m.rm_uom is null or m.over_issued_qty>0) issue_review
+        or m.issued_rm_qty is null or m.issued_rm_qty<0 or m.remaining_rm_qty is null or m.remaining_rm_qty<0 or nullif(btrim(m.rm_uom),'') is null or m.over_issued_qty>0) issue_review,
+      bool_or(m.is_optional_rm is null or m.rm_procurement_mode is distinct from 'stock_required' or m.planned_rm_qty is null or m.planned_rm_qty<0) requirement_review
     from public.v_mrp_rm_by_batch m
     join src s using(product_id,batch_number)
     where s.primary_state in ('NOT_INITIATED','WIP','MIXED')
-      and m.is_optional_rm is false and m.rm_procurement_mode='stock_required' and m.planned_rm_qty>0
+      and m.is_optional_rm is distinct from true and m.rm_procurement_mode is distinct from 'jit_procured'
+      and (m.planned_rm_qty is distinct from 0 or m.has_unassigned_issues is distinct from false)
     group by 1,2,3
   ), rm_res as (
     select r.product_id,r.batch_number,r.rm_stock_item_id,count(*) n,min(r.primary_state) stage,
@@ -81,12 +83,14 @@ begin
     from public.rm_reservation_snapshot_current_month r where r.month_start=v_month group by 1,2,3
   ), rm_lines as (
     select p.*, t.rm_status_class, t.shortage_after_ready_qty, t.shortage_after_receiving_qty,
-      case when p.n<>1 or p.issue_review then 'REVIEW'
+      case when p.n<>1 or p.issue_review or p.requirement_review then 'REVIEW'
            when p.remaining=0 then 'COVERED'
            when r.n is distinct from 1 or r.stage is distinct from s.primary_state
              or r.uom is distinct from p.uom or r.planned is distinct from p.planned
              or r.issued is distinct from p.issued or r.required is distinct from p.remaining
              or t.rm_stock_item_id is null or t.rm_uom is distinct from r.uom
+             or t.planned_rm_qty is distinct from p.planned or t.issued_rm_qty is distinct from p.issued
+             or r.stock is null or r.stock<0 or r.uncovered is null or r.uncovered<0
              or t.stock_qty is distinct from r.stock or t.uncovered_qty is distinct from r.uncovered
              or t.higher_priority_required_qty is distinct from coalesce(r.higher,0)
              or t.required_from_stock_qty is distinct from r.required
@@ -114,9 +118,10 @@ begin
     select m.product_id,m.batch_number,m.pm_stock_item_id,count(*) n,min(m.primary_state) stage,
       min(m.pm_uom) uom,min(m.planned_pm_qty_issue) planned,min(m.issued_pm_qty) issued,
       min(m.remaining_pm_qty_issue) remaining,bool_or(m.is_override_pm) override,
-      bool_or(m.allocation_approx_present is distinct from false or m.issued_pm_qty is null or m.remaining_pm_qty_issue is null) issue_review
+      bool_or(m.allocation_approx_present is distinct from false or m.issued_pm_qty is null or m.issued_pm_qty<0 or m.remaining_pm_qty_issue is null or m.remaining_pm_qty_issue<0) issue_review,
+      bool_or(m.is_optional_pm is null or m.planned_pm_qty_issue is null or m.planned_pm_qty_issue<0) requirement_review
     from public.v_mrp_pm_by_batch_issue_ready m join src s using(product_id,batch_number)
-    where m.is_optional_pm is false and m.planned_pm_qty_issue>0 group by 1,2,3
+    where m.is_optional_pm is distinct from true and m.planned_pm_qty_issue is distinct from 0 group by 1,2,3
   ), pm_res as (
     select r.product_id,r.batch_number,r.pm_stock_item_id,count(*) n,min(r.primary_state) stage,
       min(r.pm_uom) uom,min(r.planned_pm_qty_issue) planned,min(r.issued_pm_qty) issued,
@@ -124,10 +129,12 @@ begin
       min(r.uncovered_qty) uncovered
     from public.pm_reservation_snapshot_current_month r where r.month_start=v_month and r.is_optional_pm is false group by 1,2,3
   ), pm_lines as (
-    select p.*,case when p.n<>1 or p.stage is distinct from s.primary_state or p.uom is null or p.issue_review then 'REVIEW'
+    select p.*,case when p.n<>1 or p.stage is distinct from s.primary_state or nullif(btrim(p.uom),'') is null or p.issue_review or p.requirement_review then 'REVIEW'
       when r.n is distinct from 1 or r.stage is distinct from s.primary_state or r.uom is distinct from p.uom
         or r.planned is distinct from p.planned or r.issued is distinct from p.issued or r.required is distinct from p.remaining
         or t.pm_stock_item_id is null or t.primary_state is distinct from s.primary_state or t.pm_uom is distinct from p.uom
+        or t.planned_pm_qty is distinct from p.planned or t.issued_pm_qty is distinct from p.issued
+        or r.stock is null or r.stock<0 or r.uncovered<0
         or t.required_from_stock_qty is distinct from r.required or t.stock_qty is distinct from r.stock
         or t.uncovered_qty is distinct from r.uncovered or r.uncovered is null then 'REVIEW'
       when t.pm_status_class in ('BLOCKING_SHORTAGE','LABEL_OR_OVERRIDE_BLOCKING') and r.uncovered>0 then 'BLOCKED'
