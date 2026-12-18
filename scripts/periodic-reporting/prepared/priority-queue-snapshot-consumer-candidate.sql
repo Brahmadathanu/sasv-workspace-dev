@@ -1,6 +1,18 @@
--- Candidate only: queue allocation evidence, never current physically confirmed readiness.
--- Unknown gates remain NULL; queue scope is unchanged. No cron/ACL changes.
-CREATE OR REPLACE FUNCTION public.refresh_priority_queue_snapshot()
+-- Candidate only: ADDITIVE evidence contract. The live refresh body is preserved byte-for-byte as
+-- refresh_priority_queue_snapshot_legacy() and still writes every legacy column exactly as before, so installed
+-- clients (including Electron) read exactly what they read today. This wrapper then fills NEW columns that only
+-- updated clients read: unknown gates are REVIEW there, never blocked/ready and never a physical shortage.
+-- Queue allocation evidence only, never current physically confirmed readiness. No cron/ACL widening.
+ALTER TABLE public.priority_queue_snapshot_current_month
+  ADD COLUMN IF NOT EXISTS rm_evidence_state text,
+  ADD COLUMN IF NOT EXISTS pm_evidence_state text,
+  ADD COLUMN IF NOT EXISTS evidence_lane integer,
+  ADD COLUMN IF NOT EXISTS rm_evidence_pending_lines integer,
+  ADD COLUMN IF NOT EXISTS pm_evidence_pending_lines integer,
+  ADD COLUMN IF NOT EXISTS evidence_contract text;
+ALTER FUNCTION public.refresh_priority_queue_snapshot() RENAME TO refresh_priority_queue_snapshot_legacy;
+REVOKE ALL ON FUNCTION public.refresh_priority_queue_snapshot_legacy() FROM PUBLIC, anon, authenticated, service_role;
+CREATE FUNCTION public.refresh_priority_queue_snapshot()
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -10,56 +22,7 @@ declare
   v_month date := date_trunc('month', now())::date;
 begin
   perform set_config('statement_timeout', '10min', true);
-
-  delete from public.priority_queue_snapshot_current_month
-  where month_start = v_month;
-
-  insert into public.priority_queue_snapshot_current_month (
-    month_start,
-    product_id,
-    product_name,
-    batch_number,
-    primary_state,
-    expected_output_base_qty,
-    transferred_out_base_qty,
-    in_system_base_qty_est,
-    pm_gate_status,
-    pending_pm_lines,
-    has_mandatory_pm_pending,
-    has_label_or_override_pending,
-    pm_issue_completion_ratio,
-    rm_gate_status,
-    rm_pending_lines,
-    rm_issue_completion_ratio,
-    has_unassigned_rm_issues,
-    candidate_supply_base_qty,
-    is_pm_ok,
-    is_pm_blocked,
-    is_rm_ok_for_stage,
-    total_risk_reduction_units,
-    top_region,
-    top_sku_id,
-    top_sku_label,
-    top_risk_reduction_units,
-    stage_rank,
-    queue_lane,
-    time_sensitivity_score,
-    time_sensitivity_reason,
-    supply_continuity_score,
-    supply_continuity_reason,
-    priority_rank_v3,
-    priority_rank_v4,
-    rm_gate_status_display,
-    batch_size_declared,
-    batch_uom,
-    fg_bulk_on_hand_base_qty,
-    bottled_on_hand_units,
-    bottled_on_hand_base_qty,
-    rm_supply_tier,
-    rm_ready_shortage_qty,
-    rm_receiving_cover_qty,
-    rm_shortage_after_receiving_qty
-  )
+  perform public.refresh_priority_queue_snapshot_legacy();
   with src as materialized (
     select * from public.mv_production_priority_queue_current_month where month_start=v_month
   ), rm_plan as materialized (
@@ -158,25 +121,15 @@ begin
       case when p.blocked then 'PM_BLOCKED' when p.review is distinct from false then 'PM_EVIDENCE_REVIEW' else 'PM_OK' end pm_gate
     from src s left join rm_agg a using(product_id,batch_number) left join pm_agg p using(product_id,batch_number)
   )
-  select s.month_start,s.product_id,s.product_name,s.batch_number,s.primary_state,s.expected_output_base_qty,
-    s.transferred_out_base_qty,s.in_system_base_qty_est,
-    s.pm_gate,s.pm_pending::integer,
-    case when s.pm_gate='PM_EVIDENCE_REVIEW' then null else s.pm_gate='PM_BLOCKED' end,
-    case when s.pm_gate='PM_EVIDENCE_REVIEW' then null else s.override_blocked end,
-    s.pm_issue_completion_ratio,s.rm_gate,
-    case when s.primary_state in ('FG_BULK','BOTTLED') then 0 else s.rm_pending::integer end,
-    s.rm_issue_completion_ratio,s.rm_issue_review,s.candidate_supply_base_qty,
-    case when s.pm_gate='PM_EVIDENCE_REVIEW' then null else s.pm_gate='PM_OK' end,
-    case when s.pm_gate='PM_EVIDENCE_REVIEW' then null else s.pm_gate='PM_BLOCKED' end,
-    case when s.rm_gate='RM_EVIDENCE_REVIEW' then null else s.rm_gate in ('RM_OK','RM_RECEIVING') end,
-    s.total_risk_reduction_units,s.top_region,s.top_sku_id,s.top_sku_label,s.top_risk_reduction_units,s.stage_rank,
-    case when s.rm_gate in ('RM_BLOCKED','RM_EVIDENCE_REVIEW') then 3 when s.pm_gate<>'PM_OK' then 2 else 1 end,
-    s.time_sensitivity_score,s.time_sensitivity_reason,s.supply_continuity_score,s.supply_continuity_reason,s.priority_rank_v3,
-    (coalesce(s.priority_rank_v4,999999)::numeric*10)+case s.rm_gate when 'RM_BLOCKED' then 9 when 'RM_EVIDENCE_REVIEW' then 9 when 'RM_RECEIVING' then 5 else 0 end,
-    case when s.primary_state in ('FG_BULK','BOTTLED') then 'N/A' else s.rm_gate end,
-    s.batch_size_declared,s.batch_uom,s.fg_bulk_on_hand_base_qty,s.bottled_on_hand_units,s.bottled_on_hand_base_qty,
-    case s.rm_gate when 'RM_BLOCKED' then 2 when 'RM_RECEIVING' then 1 when 'RM_OK' then 0 else null end,
-    s.ready_shortage,s.receiving_cover,s.receiving_shortage
-  from gates s;
+  update public.priority_queue_snapshot_current_month t set
+    rm_evidence_state=case when s.primary_state in ('FG_BULK','BOTTLED') then 'NA' when s.rm_gate='RM_BLOCKED' then 'BLOCKED'
+      when s.rm_gate='RM_EVIDENCE_REVIEW' then 'REVIEW' when s.rm_gate='RM_RECEIVING' then 'RECEIVING' else 'CLEAR' end,
+    pm_evidence_state=case s.pm_gate when 'PM_BLOCKED' then 'BLOCKED' when 'PM_EVIDENCE_REVIEW' then 'REVIEW' else 'CLEAR' end,
+    evidence_lane=case when s.rm_gate in ('RM_BLOCKED','RM_EVIDENCE_REVIEW') then 3 when s.pm_gate<>'PM_OK' then 2 else 1 end,
+    rm_evidence_pending_lines=case when s.primary_state in ('FG_BULK','BOTTLED') then 0 else s.rm_pending::integer end,
+    pm_evidence_pending_lines=s.pm_pending::integer,
+    evidence_contract='GATE_EVIDENCE_V1'
+  from gates s
+  where t.month_start=v_month and t.product_id=s.product_id and t.batch_number=s.batch_number and t.primary_state=s.primary_state;
 end;
 $function$;

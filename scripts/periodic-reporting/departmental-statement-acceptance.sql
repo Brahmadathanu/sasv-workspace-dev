@@ -64,6 +64,15 @@ BEGIN
  j:=periodic_private.departmental_statement('2026-10-31','["BOTTLED"]');
  ASSERT j->'selected_stages'='["BOTTLED"]'::jsonb AND j->'excluded_stages'='["WIP","FG_BULK"]'::jsonb;
  ASSERT j->>'totals_complete'='true' AND (j->>'statement_total')::numeric=51;
+ -- Unavailable WIP + available bottled: bottled subtotal is shown with its scope; no statement total.
+ j:=periodic_private.departmental_statement('2026-10-31','["WIP","BOTTLED"]');
+ ASSERT j->'statement_total'='null'::jsonb AND j->>'totals_complete'='false';
+ ASSERT j->'stage_totals'->'WIP'='null'::jsonb AND (j#>>'{stage_totals,BOTTLED}')::numeric=51;
+ ASSERT j#>'{evidenced_scope,stages}'='["BOTTLED"]'::jsonb AND (j#>>'{evidenced_scope,total}')::numeric=51 AND j#>>'{evidenced_scope,covers_all_selected}'='false';
+ -- Excluded negative lineage key keeps FG_BULK incomplete even if every shown line were valued.
+ j:=periodic_private.departmental_statement('2026-10-31','["FG_BULK"]');
+ ASSERT j#>>'{stage_status,FG_BULK,excluded_exception_keys}'='1' AND j#>>'{stage_status,FG_BULK,complete}'='false' AND j->'statement_total'='null'::jsonb;
+ ASSERT j->'stage_totals'->'FG_BULK'='null'::jsonb;
  -- Approved run takes priority for the same cutoff.
  UPDATE costing.v_costing_period_run_status SET approved_run_id=171,approved_at=now(),approved_run_valuation_date='2026-10-31',official_valuation_date='2026-10-31' WHERE period_start='2026-10-01';
  j:=periodic_private.departmental_statement('2026-10-31','["FG_BULK"]');
@@ -71,16 +80,20 @@ BEGIN
  -- September: WIP only from capture, full batch quantity, standard batch cost, residual-allocation rows unvalued.
  j:=periodic_private.departmental_statement('2026-09-30','["WIP"]');
  ASSERT j#>>'{stage_status,WIP,status}'='AVAILABLE' AND j->>'totals_complete'='false';
- ASSERT (SELECT (x->>'value_exact')::numeric FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='WIP:22:A')=25;
+ ASSERT (SELECT (x->>'estimated_value')::numeric FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='WIP:22:A')=25;
+ ASSERT (SELECT x->'value_exact' FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='WIP:22:A')='null'::jsonb;
+ ASSERT (SELECT x->>'value_basis' FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='WIP:22:A')='STANDARD_COST_ESTIMATE';
+ ASSERT j#>>'{stage_status,WIP,complete}'='false' AND j#>>'{stage_status,WIP,value_basis}'='STANDARD_COST_ESTIMATE';
+ ASSERT j->'statement_total'='null'::jsonb AND j#>'{evidenced_scope,stages}'='[]'::jsonb AND j->'estimate_totals'->'WIP'='null'::jsonb;
  ASSERT (SELECT x->>'rate_basis' FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='WIP:22:A')='DRAFT_RUN:172:STANDARD_BATCH_COST';
  ASSERT (SELECT x->>'unvalued_reason' FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='WIP:23:Z')='RESIDUAL_STAGE_ALLOCATION_REQUIRED';
  ASSERT j#>>'{valuation,footer}' LIKE '%standard batch cost%not deducted%';
  -- No stage established: NULL.
  ASSERT periodic_private.departmental_statement('2026-08-31','["WIP"]') IS NULL;
  -- Scheduled wrapper is inert outside the first prospective period and not API-callable.
- ASSERT periodic_private.scheduled_month_end_capture() IN ('NOT_MONTH_END','BEFORE_FIRST_PROSPECTIVE_PERIOD');
+ ASSERT periodic_private.scheduled_month_end_capture('2026-12-15 12:00+05:30') IN ('NOT_MONTH_END','BEFORE_FIRST_PROSPECTIVE_PERIOD');
  ASSERT NOT has_function_privilege('authenticated','periodic_private.departmental_statement(date,jsonb)','EXECUTE');
- ASSERT NOT has_function_privilege('authenticated','periodic_private.scheduled_month_end_capture()','EXECUTE');
+ ASSERT NOT has_function_privilege('authenticated','periodic_private.scheduled_month_end_capture(timestamptz)','EXECUTE');
 END $dept$;
 SET LOCAL ROLE authenticated;
 DO $rpc$
@@ -97,5 +110,64 @@ BEGIN
  PERFORM set_config('test.ops','yes',true);
 END $rpc$;
 RESET ROLE;
+-- ===== Prospective month-end capture wrapper =====
+INSERT INTO costing.v_costing_period_run_status(period_start,latest_success_run_id)
+ SELECT d,173 FROM (VALUES(date '2026-12-01'),(date '2027-01-01')) v(d)
+ WHERE NOT EXISTS(SELECT 1 FROM costing.v_costing_period_run_status s WHERE s.period_start=v.d);
+UPDATE costing.v_costing_period_run_status SET latest_success_run_id=173 WHERE period_start IN('2026-12-01','2027-01-01');
+INSERT INTO costing.costing_refresh_run VALUES(173,'2026-12-01','2026-12-31','SUCCESS','SUCCESS');
+CREATE TEMP TABLE capture_count AS SELECT count(*) n FROM periodic_private.wip_close;
+DO $capture$
+DECLARE r text; before int; j jsonb;
+BEGIN
+ SELECT n INTO before FROM capture_count;
+ -- Schedule: 18:31 UTC is 00:01 IST, inside the 15 minute window that opens at IST midnight.
+ ASSERT to_char(timezone('UTC','2027-01-01 00:01+05:30'::timestamptz),'HH24:MI')='18:31';
+ ASSERT periodic_private.bank_capture_window('2026-12-31','2026-12-31 18:31+00');
+ ASSERT NOT periodic_private.bank_capture_window('2026-12-31','2026-12-31 18:29+00');
+ -- IST (not UTC) decides the closing date: 18:29 UTC on 31 Dec is still 23:59 IST on 31 Dec => 30 Dec is not a month end.
+ ASSERT periodic_private.scheduled_month_end_capture('2026-12-31 18:29+00')='NOT_MONTH_END';
+ ASSERT periodic_private.scheduled_month_end_capture('2026-11-01 00:01+05:30')='BEFORE_FIRST_PROSPECTIVE_PERIOD';
+ ASSERT periodic_private.scheduled_month_end_capture('2026-12-01 00:01+05:30')='BEFORE_FIRST_PROSPECTIVE_PERIOD';
+ -- Missed execution: a late run (00:20 IST) is a visible failure and writes nothing.
+ BEGIN PERFORM periodic_private.scheduled_month_end_capture('2027-02-01 00:20+05:30'); RAISE EXCEPTION 'Late capture accepted';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+ ASSERT (SELECT count(*) FROM periodic_private.wip_close)=before;
+END $capture$;
+-- The test clock cannot be moved, so only the window predicate (asserted above) is overridden from here.
+CREATE OR REPLACE FUNCTION periodic_private.bank_capture_window(p_end date,p_observed timestamptz) RETURNS boolean
+ LANGUAGE sql IMMUTABLE AS $$ SELECT true $$;
+DO $capture2$
+DECLARE r text; before int; row_ periodic_private.wip_close; again text;
+BEGIN
+ SELECT n INTO before FROM capture_count;
+ r:=periodic_private.scheduled_month_end_capture('2027-01-01 00:01+05:30');
+ ASSERT r ~ '^[0-9a-f]{64}$';
+ SELECT * INTO row_ FROM periodic_private.wip_close WHERE period_end='2026-12-31';
+ ASSERT row_.cutoff='2027-01-01 00:00+05:30'::timestamptz AND row_.bank_meta->>'raw_capture_sha256'=r AND row_.source_revision='CAPTURE:'||r;
+ ASSERT row_.bank_meta->'raw_capture'->'rows' IS NOT NULL AND row_.finance_approval IS NULL AND row_.bank_approved_at IS NULL;
+ -- Duplicate execution is a no-op; a direct second capture is refused; nothing is replaced.
+ again:=periodic_private.scheduled_month_end_capture('2027-01-01 00:01+05:30');
+ ASSERT again='ALREADY_CAPTURED' AND (SELECT count(*) FROM periodic_private.wip_close)=before+1;
+ BEGIN PERFORM periodic_private.capture_bank_month_end('2026-12-31'); RAISE EXCEPTION 'Duplicate capture accepted';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+ ASSERT (SELECT bank_meta->>'raw_capture_sha256' FROM periodic_private.wip_close WHERE period_end='2026-12-31')=r;
+ -- Failure handling: a source failure propagates and leaves no partial close row.
+ CREATE OR REPLACE FUNCTION periodic_private.current_bank_observation(p_rate_period date) RETURNS jsonb LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'source failure' USING ERRCODE='XX000'; END $f$;
+ BEGIN PERFORM periodic_private.scheduled_month_end_capture('2027-02-01 00:01+05:30'); RAISE EXCEPTION 'Failure swallowed';
+ EXCEPTION WHEN internal_error THEN NULL; END;
+ ASSERT NOT EXISTS(SELECT 1 FROM periodic_private.wip_close WHERE period_end='2027-01-31');
+ ASSERT (SELECT count(*) FROM periodic_private.wip_close)=before+1;
+END $capture2$;
+-- Rollback package: restores the previous render() and removes every new function; the cron script is separate and unscheduled here.
+\ir prepared/departmental-statement-rollback.sql
+DO $rb$
+BEGIN
+ ASSERT to_regprocedure('periodic_private.departmental_statement(date,jsonb)') IS NULL;
+ ASSERT to_regprocedure('periodic_private.scheduled_month_end_capture(timestamptz)') IS NULL;
+ BEGIN PERFORM periodic_private.render(public.ei_periodic_report_context_v1('wip','2026-10-31')||'{"bank_stages":["FG_BULK"]}','{}');
+ RAISE EXCEPTION 'Departmental output survived rollback';
+ EXCEPTION WHEN OTHERS THEN ASSERT SQLSTATE IN ('55000','42501','P0001','28000'); END;
+END $rb$;
 ROLLBACK TO SAVEPOINT dept_fixture_data;
 DO $$ BEGIN RAISE NOTICE 'DEPARTMENTAL_MANUFACTURING_STATEMENT PASS'; END $$;

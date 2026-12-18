@@ -49,25 +49,44 @@ UPDATE public.rm_status_snapshot_current_month s SET planned_rm_qty=r.planned_rm
  FROM public.rm_reservation_snapshot_current_month r WHERE s.product_id=r.product_id AND s.batch_number=r.batch_number AND s.rm_stock_item_id=r.rm_stock_item_id;
 UPDATE public.pm_status_snapshot_current_month s SET planned_pm_qty=r.planned_pm_qty_issue,issued_pm_qty=r.issued_pm_qty
  FROM public.pm_reservation_snapshot_current_month r WHERE s.product_id=r.product_id AND s.batch_number=r.batch_number AND s.pm_stock_item_id=r.pm_stock_item_id;
+-- Stand-in for the live legacy refresh: copies the legacy-algorithm gate columns exactly as the live function would write them.
+CREATE FUNCTION public.refresh_priority_queue_snapshot() RETURNS void LANGUAGE sql SECURITY DEFINER AS $legacy$
+ DELETE FROM public.priority_queue_snapshot_current_month WHERE month_start=date_trunc('month',now())::date;
+ INSERT INTO public.priority_queue_snapshot_current_month(month_start,product_id,batch_number,primary_state,rm_gate_status,pm_gate_status,is_rm_ok_for_stage,is_pm_ok,is_pm_blocked,queue_lane,rm_gate_status_display)
+ SELECT month_start,product_id,batch_number,primary_state,rm_gate_status,pm_gate_status,is_rm_ok_for_stage,is_pm_ok,is_pm_blocked,1,rm_gate_status
+ FROM public.mv_production_priority_queue_current_month WHERE month_start=date_trunc('month',now())::date $legacy$;
+GRANT EXECUTE ON FUNCTION public.refresh_priority_queue_snapshot() TO authenticated,service_role;
+CREATE TEMP TABLE legacy_before AS SELECT pg_get_functiondef('public.refresh_priority_queue_snapshot()'::regprocedure) h;
 \ir prepared/priority-queue-snapshot-consumer-candidate.sql
 REVOKE ALL ON FUNCTION public.refresh_priority_queue_snapshot() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.refresh_priority_queue_snapshot() TO authenticated;
 SELECT public.refresh_priority_queue_snapshot();
 DO $$ BEGIN
  ASSERT (SELECT count(*)=12 FROM priority_queue_snapshot_current_month);
- ASSERT (SELECT rm_gate_status='RM_EVIDENCE_REVIEW' AND is_rm_ok_for_stage IS NULL AND pm_gate_status='PM_EVIDENCE_REVIEW' AND is_pm_ok IS NULL FROM priority_queue_snapshot_current_month WHERE batch_number='MISSING');
- ASSERT (SELECT rm_gate_status='RM_BLOCKED' AND rm_ready_shortage_qty IS NULL AND rm_receiving_cover_qty IS NULL AND rm_shortage_after_receiving_qty IS NULL FROM priority_queue_snapshot_current_month WHERE batch_number='MIXED-UOM');
- ASSERT (SELECT rm_gate_status='RM_EVIDENCE_REVIEW' AND rm_ready_shortage_qty IS NULL FROM priority_queue_snapshot_current_month WHERE batch_number='UNKNOWN-STOCK');
- ASSERT (SELECT rm_gate_status='RM_OK' AND pm_gate_status='PM_OK' AND queue_lane=1 AND rm_ready_shortage_qty=0 FROM priority_queue_snapshot_current_month WHERE batch_number='COVERED');
- ASSERT (SELECT rm_gate_status='RM_EVIDENCE_REVIEW' FROM priority_queue_snapshot_current_month WHERE batch_number='CHANGED-STAGE');
- ASSERT (SELECT rm_gate_status_display='N/A' AND pm_gate_status='PM_BLOCKED' AND queue_lane=2 FROM priority_queue_snapshot_current_month WHERE batch_number='BULK');
- ASSERT (SELECT rm_gate_status='RM_RECEIVING' AND rm_receiving_cover_qty=3 AND rm_shortage_after_receiving_qty=0 FROM priority_queue_snapshot_current_month WHERE batch_number='RECEIVING');
- ASSERT (SELECT rm_gate_status='RM_EVIDENCE_REVIEW' AND has_unassigned_rm_issues FROM priority_queue_snapshot_current_month WHERE batch_number='ISSUE');
- ASSERT (SELECT rm_gate_status='RM_EVIDENCE_REVIEW' AND rm_ready_shortage_qty IS NULL FROM priority_queue_snapshot_current_month WHERE batch_number='PARTIAL');
- ASSERT (SELECT rm_gate_status='RM_OK' AND pm_gate_status='PM_EVIDENCE_REVIEW' FROM priority_queue_snapshot_current_month WHERE batch_number='WIP');
- ASSERT (SELECT rm_gate_status='RM_EVIDENCE_REVIEW' AND rm_ready_shortage_qty IS NULL FROM priority_queue_snapshot_current_month WHERE batch_number='BAD-RM');
- ASSERT (SELECT pm_gate_status='PM_EVIDENCE_REVIEW' AND is_pm_ok IS NULL AND rm_gate_status='RM_EVIDENCE_REVIEW' FROM priority_queue_snapshot_current_month WHERE batch_number='BAD-PM');
+ -- Compatibility: every legacy column is exactly what the legacy refresh wrote; no unknown/NULL leaks to installed clients.
+ ASSERT (SELECT count(*)=12 FROM priority_queue_snapshot_current_month WHERE rm_gate_status='RM_OK' AND pm_gate_status='PM_OK' AND is_rm_ok_for_stage IS TRUE AND is_pm_ok IS TRUE AND is_pm_blocked IS FALSE AND queue_lane=1);
+ ASSERT NOT EXISTS(SELECT 1 FROM priority_queue_snapshot_current_month WHERE rm_gate_status='RM_EVIDENCE_REVIEW' OR pm_gate_status='PM_EVIDENCE_REVIEW' OR is_rm_ok_for_stage IS NULL OR is_pm_ok IS NULL);
+ ASSERT replace(pg_get_functiondef('public.refresh_priority_queue_snapshot_legacy()'::regprocedure),'refresh_priority_queue_snapshot_legacy','refresh_priority_queue_snapshot')=(SELECT h FROM legacy_before);
+ ASSERT NOT has_function_privilege('authenticated','public.refresh_priority_queue_snapshot_legacy()','EXECUTE');
+ ASSERT NOT has_function_privilege('service_role','public.refresh_priority_queue_snapshot_legacy()','EXECUTE');
+ -- Additive evidence contract for updated clients.
+ ASSERT (SELECT count(*)=12 FROM priority_queue_snapshot_current_month WHERE evidence_contract='GATE_EVIDENCE_V1');
+ ASSERT (SELECT rm_evidence_state='REVIEW' AND pm_evidence_state='REVIEW' AND evidence_lane=3 FROM priority_queue_snapshot_current_month WHERE batch_number='MISSING');
+ ASSERT (SELECT rm_evidence_state='BLOCKED' FROM priority_queue_snapshot_current_month WHERE batch_number='MIXED-UOM');
+ ASSERT (SELECT rm_evidence_state='REVIEW' FROM priority_queue_snapshot_current_month WHERE batch_number='UNKNOWN-STOCK');
+ ASSERT (SELECT rm_evidence_state='CLEAR' AND pm_evidence_state='CLEAR' AND evidence_lane=1 FROM priority_queue_snapshot_current_month WHERE batch_number='COVERED');
+ ASSERT (SELECT rm_evidence_state='REVIEW' FROM priority_queue_snapshot_current_month WHERE batch_number='CHANGED-STAGE');
+ ASSERT (SELECT rm_evidence_state='NA' AND pm_evidence_state='BLOCKED' AND evidence_lane=2 FROM priority_queue_snapshot_current_month WHERE batch_number='BULK');
+ ASSERT (SELECT rm_evidence_state='RECEIVING' FROM priority_queue_snapshot_current_month WHERE batch_number='RECEIVING');
+ ASSERT (SELECT rm_evidence_state='REVIEW' FROM priority_queue_snapshot_current_month WHERE batch_number='ISSUE');
+ ASSERT (SELECT rm_evidence_state='REVIEW' FROM priority_queue_snapshot_current_month WHERE batch_number='PARTIAL');
+ ASSERT (SELECT rm_evidence_state='CLEAR' AND pm_evidence_state='REVIEW' FROM priority_queue_snapshot_current_month WHERE batch_number='WIP');
+ ASSERT (SELECT rm_evidence_state='REVIEW' FROM priority_queue_snapshot_current_month WHERE batch_number='BAD-RM');
+ ASSERT (SELECT pm_evidence_state='REVIEW' AND rm_evidence_state='REVIEW' FROM priority_queue_snapshot_current_month WHERE batch_number='BAD-PM');
  ASSERT NOT has_function_privilege('anon','public.refresh_priority_queue_snapshot()','EXECUTE');
+ -- Idempotent: a second refresh yields the same rows.
+ PERFORM public.refresh_priority_queue_snapshot();
+ ASSERT (SELECT count(*)=12 AND count(*) FILTER(WHERE evidence_contract IS NOT NULL)=12 FROM priority_queue_snapshot_current_month);
 END $$;
 SELECT 'PRIORITY_QUEUE_SNAPSHOT_CONSUMER_PASS' AS acceptance;
 ROLLBACK;
