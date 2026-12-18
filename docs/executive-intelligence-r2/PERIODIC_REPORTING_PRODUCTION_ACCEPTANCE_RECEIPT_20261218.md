@@ -60,3 +60,9 @@ Nine net-negative SKU/batch keys remain excluded and named in `stage_notes`; not
 6. Layout: toolbar stacks (month → stages → Generate → PDF/CSV), no sideways scrolling except the table.
 7. Production Execution Queue: opens; any unknown gate shows "Evidence review", never a physical shortage.
 8. Wording: nothing says "stopped"/"shortage" as physical fact for planning constraints.
+
+## Independent material reporting contract: activation HELD (performance gate failed)
+
+Guarded migration `ei_independent_material_report_contract` (preimage guards, view optimisation, helper, constraints_v1, section_v1) was applied with an in-transaction gate (authenticated Monthly 2026-11-30 must be <= 26 s). It raised `GATE_FAIL monthly=46657 ms` and rolled back completely: production is unchanged (helper absent; section_v1 `c5592622...`, constraints_v1 `762a79bc...`, view `f0a6a21f...`, render `223ffe30...`, job 80 and jobs 36-39/44 intact).
+
+Idle baseline Monthly without independent evidence: 20.6 s (17.6-24.9 s earlier). Independent evidence alone: about 9-15 s (view ~9 s; semijoin variant only ~5 % faster; enable_nestloop=off worse). The combined report cannot be shown to stay under the 30 s limit, so the contract is NOT retained. No timeout was raised and no semantics, permissions or sources were changed. Remaining options need an owner decision: a materialised evidence snapshot refreshed by schedule (new derived source), or serving the independent evidence as a separate on-demand section.
