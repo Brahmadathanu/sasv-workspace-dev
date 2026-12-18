@@ -301,4 +301,6 @@ UPDATE costing.v_costing_period_run_status SET approved_run_id=160 WHERE period_
 COMMIT;
 \else
 ROLLBACK;
+-- Run shared recipe tests in their own disposable transaction (no bank HTTP fixture mutation).
+\ir shared-semi-root-bom-acceptance.sql
 \endif
