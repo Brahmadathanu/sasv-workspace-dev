@@ -209,6 +209,21 @@
       }
       #hub-tools .hub-search__input::placeholder { font-size: 14px; color: var(--hub-muted); opacity: 1; }
       #hub-tools .hub-search__input:focus { background-color: #f8fcfa; border-color: var(--hub-brand); }
+      .hub-search__shortcut { display: none; }
+      @media (min-width: 600px) and (any-pointer: fine) {
+        #hub-tools #hub-search-input { padding-right: 106px; }
+        .hub-search__shortcut {
+          position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+          display: inline-flex; align-items: center; gap: 4px; pointer-events: none;
+          color: var(--hub-muted); font-size: 11px; line-height: 1;
+        }
+        .hub-search__shortcut kbd {
+          display: inline-flex; align-items: center; justify-content: center;
+          min-width: 22px; height: 24px; padding: 0 6px; border: 1px solid var(--hub-border);
+          border-radius: 5px; background: var(--hub-surface); color: var(--hub-muted);
+          font-family: inherit; font-size: 11px; font-weight: 600;
+        }
+      }
       #hub-tools .hub-search__results { margin: 6px 0 0; }
       #hub-tools .hub-search__result { min-height: 48px; padding: 2px 4px 2px 12px; background: var(--hub-surface); }
       #hub-tools .hub-search__result a { min-height: 44px; font-weight: 600; }
@@ -356,6 +371,34 @@
         #hub-tools .hub-quick__list { flex-wrap: wrap; overflow: visible; }
       }
       @media (min-width: 1280px) { .hub-grid, .hub-section .hub-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+      /* Ctrl/Cmd+K command palette — separate from the touch-first inline search. */
+      #hub-command-palette {
+        position: fixed; inset: 0; margin: min(12vh, 96px) auto auto; padding: 0;
+        width: min(620px, calc(100% - 24px)); max-width: calc(100% - 24px);
+        max-height: 78vh; max-height: 78dvh; overflow: hidden;
+        border: 1px solid var(--hub-border); border-radius: 14px;
+        color: var(--hub-text); background: var(--hub-surface);
+        box-shadow: 0 18px 55px rgba(15, 45, 39, .28);
+      }
+      #hub-command-palette:not([open]) { display: none; }
+      #hub-command-palette::backdrop { background: rgba(22, 46, 41, .48); }
+      .hub-command__panel { display: flex; flex-direction: column; max-height: 78vh; max-height: 78dvh; min-width: 0; }
+      .hub-command__header { display: flex; gap: 8px; align-items: center; padding: 12px; border-bottom: 1px solid var(--hub-border); }
+      #hub-tools #hub-command-input { flex: 1; width: auto; min-width: 0; border-radius: 9px; }
+      [data-hub-command-close] { min-height: 44px; min-width: 44px; padding: 0 8px; border: 1px solid var(--hub-border); border-radius: 8px; background: var(--hub-surface); color: var(--hub-muted); font: inherit; cursor: pointer; }
+      .hub-command__results { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; list-style: none; padding: 6px 8px; margin: 0; min-height: 0; }
+      .hub-command__result { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border: 1px solid transparent; border-radius: 8px; }
+      .hub-command__result.is-active, .hub-command__result:focus-within { background: var(--hub-search-fill); border-color: #acccc0; }
+      .hub-command__result a { display: flex; flex: 1; min-width: 0; min-height: 44px; justify-content: center; flex-direction: column; padding: 5px 8px; color: var(--hub-text); text-decoration: none; overflow-wrap: anywhere; }
+      .hub-command__name { font-size: 14px; font-weight: 600; }
+      .hub-command__result small { font-size: 12px; color: var(--hub-muted); }
+      .hub-command__footer { display: flex; flex-wrap: wrap; gap: 12px; padding: 9px 14px; border-top: 1px solid var(--hub-border); color: var(--hub-muted); font-size: 12px; }
+      @media (max-width: 520px) {
+        #hub-command-palette { margin-top: max(12px, env(safe-area-inset-top)); max-height: 84vh; max-height: 84dvh; }
+        .hub-command__panel { max-height: 84vh; max-height: 84dvh; }
+        #hub-tools #hub-command-input { font-size: 16px; }
+      }
     </style>
   </head>
 

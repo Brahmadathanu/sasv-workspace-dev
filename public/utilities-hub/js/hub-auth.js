@@ -474,7 +474,7 @@ async function logoutFlow() {
 // ---------------------------------------------------------------------------------------------------------------
 // WP09 G2: shared search + per-user LOCAL Quick Access for the PWA.
 // All data below is derived from the permission-filtered utilities of the CURRENT render; nothing is cached across users.
-const hubTools = { root: null, scope: "guest", entries: [], bound: false };
+const hubTools = { root: null, scope: "guest", entries: [], bound: false, paletteIndex: -1, paletteReturnFocus: null };
 
 function ensureHubToolsRoot() {
   if (hubTools.root) return hubTools.root;
@@ -489,6 +489,7 @@ function ensureHubToolsRoot() {
 }
 
 function clearHubTools() {
+  closeHubPalette(false);
   hubTools.scope = "guest";
   hubTools.entries = [];
   if (hubTools.root) hubTools.root.innerHTML = "";
@@ -505,6 +506,7 @@ function buildHubEntries(utilities, accessMap) {
         label: utility.label,
         description: utility.description || "",
         subgroup: contract ? contract.subgroup : "",
+        sectionLabel: utility.sectionLabel || formatSectionLabel(utility.sectionKey),
         aliases: getModuleKeyAliases(utility.moduleKey),
         locked: level === "view",
         href: level === "view" ? "#" : utility.href || "#",
@@ -550,17 +552,126 @@ function renderHubSearchResults(query) {
     : '<li class="hub-search__empty">No matching tools.</li>';
 }
 
+// Command palette: reuse the current permission-filtered entries and the same personal pins.
+function hubPalette() {
+  return hubTools.root?.querySelector("#hub-command-palette");
+}
+
+function closeHubPalette(restoreFocus = true) {
+  const dialog = hubPalette();
+  const wasOpen = dialog?.open;
+  const previous = hubTools.paletteReturnFocus;
+  hubTools.paletteReturnFocus = null;
+  hubTools.paletteIndex = -1;
+  if (wasOpen) dialog.close();
+  if (dialog) {
+    dialog.querySelector("#hub-command-input").value = "";
+    dialog.querySelector("#hub-command-results").innerHTML = "";
+    dialog.querySelector("#hub-command-status").textContent = "";
+  }
+  if (restoreFocus && wasOpen && previous?.isConnected) previous.focus();
+}
+
+function setHubPaletteActive(index, scroll = true) {
+  const dialog = hubPalette();
+  const rows = Array.from(dialog?.querySelectorAll(".hub-command__result") || []);
+  hubTools.paletteIndex = index >= 0 && index < rows.length ? index : -1;
+  rows.forEach((row, i) => row.classList.toggle("is-active", i === hubTools.paletteIndex));
+  const active = rows[hubTools.paletteIndex];
+  if (active && scroll) active.scrollIntoView({ block: "nearest" });
+  if (dialog) dialog.querySelector("#hub-command-status").textContent = active
+    ? active.querySelector(".hub-command__name").textContent
+    : `${rows.length} available tools`;
+}
+
+function renderHubPaletteResults(query, activeIndex = -1) {
+  const dialog = hubPalette();
+  if (!dialog?.open) return;
+  const list = dialog.querySelector("#hub-command-results");
+  const entries = hubTools.entries.filter((entry) => !entry.locked && entry.href && entry.href !== "#");
+  const hits = String(query || "").trim() ? matchModules(query, entries) : entries.slice(0, 20);
+  const pins = new Set(readPins(globalThis.localStorage, hubTools.scope));
+  list.innerHTML = hits.length
+    ? hits.map((entry) => {
+        const pinned = pins.has(normalizeModuleKey(entry.moduleKey));
+        const label = safeText(entry.label);
+        const key = safeText(entry.moduleKey);
+        const action = pinned ? "Unpin" : "Pin";
+        return `<li class="hub-command__result"><a href="${safeText(entry.href)}" data-module-key="${key}"><span class="hub-command__name">${label}</span><small>${safeText(entry.sectionLabel)}</small></a><button type="button" class="hub-pin" data-action="pin" data-module-key="${key}" aria-pressed="${pinned}" aria-label="${action} ${label} ${pinned ? "from" : "to"} Quick Access" title="${action} Quick Access">&#9733;</button></li>`;
+      }).join("")
+    : '<li class="hub-search__empty">No matching tools.</li>';
+  setHubPaletteActive(activeIndex, false);
+}
+
+function openHubPalette() {
+  const dialog = hubPalette();
+  const input = dialog?.querySelector("#hub-command-input");
+  if (!dialog || !input || typeof dialog.showModal !== "function") return false;
+  if (!dialog.open) {
+    hubTools.paletteReturnFocus = document.activeElement;
+    dialog.showModal();
+  }
+  input.value = "";
+  renderHubPaletteResults("");
+  input.focus();
+  return true;
+}
+
+function handleHubPaletteKey(event) {
+  const dialog = hubPalette();
+  const input = dialog?.querySelector("#hub-command-input");
+  if (!dialog?.open || !input || event.isComposing) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeHubPalette();
+    return;
+  }
+  // Keep focus in the search box while highlighting results, like Electron.
+  if (event.target !== input) return;
+  const rows = Array.from(dialog.querySelectorAll(".hub-command__result"));
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (!rows.length) return;
+    const next = event.key === "ArrowDown"
+      ? Math.min(hubTools.paletteIndex + 1, rows.length - 1)
+      : Math.max(hubTools.paletteIndex - 1, 0);
+    setHubPaletteActive(next);
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    const row = rows[hubTools.paletteIndex] || (rows.length === 1 ? rows[0] : null);
+    row?.querySelector("a").click();
+  }
+}
+
 function bindHubToolsOnce(root) {
   if (hubTools.bound) return;
   hubTools.bound = true;
   root.addEventListener("input", (event) => {
     if (event.target?.id === "hub-search-input") renderHubSearchResults(event.target.value);
+    if (event.target?.id === "hub-command-input") renderHubPaletteResults(event.target.value);
+  });
+  // Match the Electron launcher's keyboard shortcut without creating a second search UI.
+  // Resolve the input on each keypress: revalidation/sign-out clears and recreates it.
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+        !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+    const input = root.querySelector("#hub-search-input");
+    if (!input || input.disabled || !input.getClientRects().length) return;
+    event.preventDefault();
+    if (!openHubPalette()) { input.focus(); input.select(); }
   });
   root.addEventListener("keydown", (event) => {
+    if (event.target.closest?.("#hub-command-palette")) {
+      handleHubPaletteKey(event);
+      return;
+    }
     const input = root.querySelector("#hub-search-input");
-    if (event.key === "Escape" && event.target === input && input.value) {
+    if (event.key === "Escape" && input?.value &&
+        (event.target === input || event.target.closest?.("#hub-search-results"))) {
+      event.preventDefault();
       input.value = "";
       renderHubSearchResults("");
+      input.focus();
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Enter") return;
@@ -580,6 +691,20 @@ function bindHubToolsOnce(root) {
     else links[i - 1].focus();
   });
   root.addEventListener("click", (event) => {
+    const dialog = hubPalette();
+    if (event.target === dialog || event.target.closest?.("[data-hub-command-close]")) {
+      closeHubPalette();
+      return;
+    }
+    const paletteLink = event.target.closest?.("#hub-command-results a");
+    if (paletteLink) {
+      event.preventDefault();
+      const entry = hubTools.entries.find((e) => e.moduleKey === paletteLink.dataset.moduleKey);
+      if (!dialog?.open || !entry || entry.locked || !entry.href || entry.href === "#") return;
+      closeHubPalette();
+      window.location.href = entry.href;
+      return;
+    }
     const disabled = event.target.closest?.("a[aria-disabled='true']");
     if (disabled) {
       event.preventDefault();
@@ -594,6 +719,22 @@ function bindHubToolsOnce(root) {
     togglePin(globalThis.localStorage, hubTools.scope, key);
     renderHubQuickAccess();
     renderHubSearchResults(root.querySelector("#hub-search-input")?.value || "");
+    if (dialog?.open) {
+      const paletteInput = dialog.querySelector("#hub-command-input");
+      const wasKeyboardFocused = document.activeElement === btn;
+      renderHubPaletteResults(paletteInput.value, hubTools.paletteIndex);
+      if (wasKeyboardFocused) {
+        const replacement = Array.from(dialog.querySelectorAll("button.hub-pin"))
+          .find((b) => normalizeModuleKey(b.dataset.moduleKey) === key);
+        (replacement || paletteInput).focus();
+      }
+    }
+  });
+  root.addEventListener("pointerover", (event) => {
+    const row = event.target.closest?.(".hub-command__result");
+    if (!row || row.contains(event.relatedTarget)) return;
+    const rows = Array.from(hubPalette()?.querySelectorAll(".hub-command__result") || []);
+    setHubPaletteActive(rows.indexOf(row), false);
   });
   // Delegated family toggle (keyboard-accessible native buttons).
   elRoot?.addEventListener("click", (event) => {
@@ -612,7 +753,10 @@ function renderHubTools(session, utilities, accessMap) {
   if (!root) return;
   hubTools.scope = scopeFromUser(session?.user);
   hubTools.entries = buildHubEntries(utilities, accessMap);
-  root.innerHTML = `<div class="hub-search"><label class="hub-search__label" for="hub-search-input">Search tools by name, description, group or former name</label><input id="hub-search-input" class="hub-search__input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search tools…" aria-controls="hub-search-results"></div><ul id="hub-search-results" class="hub-search__results" aria-live="polite"></ul><div id="hub-quick" class="hub-quick"></div>`;
+  const shortcutModifier = /mac/i.test(navigator.userAgentData?.platform || navigator.platform || "") ? "⌘" : "Ctrl";
+  root.innerHTML = `<div class="hub-search"><label class="hub-search__label" for="hub-search-input">Search tools by name, description, group or former name</label><input id="hub-search-input" class="hub-search__input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search tools…" aria-controls="hub-search-results" title="Open command palette (Ctrl+K / Cmd+K)"><span class="hub-search__shortcut" aria-hidden="true"><kbd>${shortcutModifier}</kbd><span>+</span><kbd>K</kbd></span></div><ul id="hub-search-results" class="hub-search__results" aria-live="polite"></ul><div id="hub-quick" class="hub-quick"></div><dialog id="hub-command-palette" aria-label="Jump to module" aria-keyshortcuts="Control+K Meta+K"><div class="hub-command__panel"><div class="hub-command__header"><label class="hub-search__label" for="hub-command-input">Jump to module</label><input id="hub-command-input" class="hub-search__input" type="search" placeholder="Type a module name…" autocomplete="off" spellcheck="false" aria-controls="hub-command-results"><button type="button" data-hub-command-close aria-label="Close command palette" title="Close (Esc)">Esc</button></div><ul id="hub-command-results" class="hub-command__results"></ul><div id="hub-command-status" class="hub-search__label" role="status" aria-live="polite"></div><div class="hub-command__footer"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div></div></dialog>`;
+  const dialog = hubPalette();
+  dialog?.addEventListener("cancel", (event) => { event.preventDefault(); closeHubPalette(); });
   renderHubQuickAccess();
   bindHubToolsOnce(root);
 }
