@@ -82,6 +82,18 @@ export function statementOf(doc, requested) {
     if (bank && RATE_FIELDS.some((f) => !isTok(r[f]))) return { state: "INVALID", why: "A line of the approved close has no exact quantity, rate or value." };
     if (dept && ((present(r.value_exact) && (!isTok(r.quantity) || !isTok(r.rate))) )) return { state: "INVALID", why: "A line carries a value without the quantity and rate it rests on." };
   }
+  const ss = obj(d.stage_status), notices = [];
+  if (dept && ss) {
+    for (const t of sel) {
+      const e = obj(ss[t]);
+      if (!e || !["AVAILABLE", "NOT_ESTABLISHED"].includes(e.status)) return { state: "INVALID", why: "The statement did not say whether each stage could be established." };
+      if (e.status === "NOT_ESTABLISHED") {
+        if (rows.some((r) => r.stage === t)) return { state: "INVALID", why: "A stage that is not established still carried lines." };
+        if (d.totals_complete === true) return { state: "INVALID", why: "The statement claims complete totals although a stage is not established." };
+        notices.push({ stage: t, reason: present(e.reason) ? String(e.reason) : "NOT_ESTABLISHED" });
+      }
+    }
+  }
   const totals = obj(d.stage_totals) || {};
   if (Object.keys(totals).some((k) => !sel.includes(k)) || Object.values(totals).some((v) => present(v) && !isTok(v))) return { state: "INVALID", why: "The stage totals do not match the selected stages." };
   let complete, grand = null;
@@ -97,7 +109,7 @@ export function statementOf(doc, requested) {
   }
   const order = (r) => sel.indexOf(r.stage);
   const sorted = rows.map((r, i) => [r, i]).sort((a, b) => order(a[0]) - order(b[0]) || a[1] - b[1]).map((x) => x[0]); // stage in canonical order, the server's order within a stage
-  return { state: "OK", data: d, selected: sel, excluded: exc, rows: sorted, totals, complete, grand, contract: d.contract, unvalued: rows.filter((r) => !isTok(r.value_exact)).length };
+  return { state: "OK", notices, footer: dept && present(obj(d.valuation)?.footer) ? String(d.valuation.footer) : "", data: d, selected: sel, excluded: exc, rows: sorted, totals, complete, grand, contract: d.contract, unvalued: rows.filter((r) => !isTok(r.value_exact)).length };
 }
 
 // ---- the combined table, one model for the screen, the PDF and the CSV ---------------------------------------------------------------------------
@@ -110,6 +122,8 @@ export function tableModel(st) {
 const reasonText = (r) => (present(r.unvalued_reason) ? String(r.unvalued_reason).replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase()) : !isTok(r.quantity) ? "Quantity not available" : !isTok(r.rate) ? "No rate available" : "Value not available");
 export const totalsRows = (st) => (st.complete ? [...st.selected.map((t) => [`${stageLabel(t)} total`, money(st.totals[t])]), ["Statement total", money(st.grand)]] : []);
 export const ROUNDING_NOTE = `Quantities are shown to ${DP.qty} decimals, rates to ${DP.rate} and values to ${DP.value}, rounded for display. The CSV carries the source figures unrounded. A dash means the figure is not available; it is not zero.`;
+const whyNoTotal = (st) => [st.unvalued ? `${st.unvalued} line${st.unvalued === 1 ? " has" : "s have"} no value yet` : "", (st.notices || []).length ? `${st.notices.length} stage${st.notices.length === 1 ? " is" : "s are"} not established` : ""].filter(Boolean).join(" and ") || "the statement is incomplete";
+export const noticeLines = (st) => (st.notices || []).map((n) => `${stageLabel(n.stage)} is not established for this month-end (${String(n.reason).replace(/_/g, " ").toLowerCase()}). It is not zero and is left out of the table.`);
 export const CAVEAT = "Departmental statement prepared for Finance review. Finance consolidates, reconciles and approves it.";
 
 export function statementHtml(doc, requested) {
@@ -120,8 +134,8 @@ export function statementHtml(doc, requested) {
   const body = m.length ? m.map((r) => `<tr><td>${esc(r.stage)}</td><td class="pw-item">${esc(r.product)}</td><td>${esc(r.detail)}</td><td class="pw-uom">${esc(r.uom)}</td><td class="n">${esc(r.qty)}</td><td class="n">${esc(r.rate)}</td><td class="n">${esc(r.value)}${r.note ? `<small class="pw-why"> ${esc(r.note)}</small>` : ""}</td></tr>`).join("") : `<tr><td colspan="7">No inventory lines were returned for the selected stages. That is the server's answer for this month, not a value of zero.</td></tr>`;
   const table = `<section class="pw-stage"><div class="pw-tablewrap"><table class="pw-tbl pw-stmt" data-statement="1"><thead><tr><th>Stage</th><th class="pw-item">Product</th><th>Detail</th><th class="pw-uom">UOM</th><th class="n">Quantity</th><th class="n">Rate</th><th class="n">Value</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
   const tr = totalsRows(st);
-  const totals = tr.length ? `<section class="pw-totals"><table class="pw-tbl"><tbody>${tr.map(([k, v], i) => `<tr${i === tr.length - 1 && mult ? ' class="pw-total"' : ""}><td>${esc(k)}</td><td class="n">₹ ${esc(v)}</td></tr>`).join("")}</tbody></table></section>` : st.complete === false ? `<p class="pr-note" role="status">No total is shown: ${st.unvalued} line${st.unvalued === 1 ? " has" : "s have"} no value yet, and the server supplies a total only for a complete statement. Nothing is estimated on this device.</p>` : "";
-  return `<article class="pw-doc" data-report="${esc(doc.report_id || "")}" data-statement-root="1">${head}${table}${totals}<footer class="pw-foot"><p>${esc(ROUNDING_NOTE)}</p><p>${esc(CAVEAT)} Cutoff ${esc(fmtInstant(d.cutoff))}${present(d.source_revision) ? ` · source revision ${esc(String(d.source_revision))}` : ""}.</p></footer></article>`;
+  const totals = tr.length ? `<section class="pw-totals"><table class="pw-tbl"><tbody>${tr.map(([k, v], i) => `<tr${i === tr.length - 1 && mult ? ' class="pw-total"' : ""}><td>${esc(k)}</td><td class="n">₹ ${esc(v)}</td></tr>`).join("")}</tbody></table></section>` : st.complete === false ? `<p class="pr-note" role="status">No total is shown: ${whyNoTotal(st)}, and the server supplies a total only for a complete statement. Nothing is estimated on this device.</p>` : "";
+  return `<article class="pw-doc" data-report="${esc(doc.report_id || "")}" data-statement-root="1">${head}${noticeLines(st).map((t) => `<p class="pr-note" role="status" data-stage-notice="1">${esc(t)}</p>`).join("")}${table}${totals}<footer class="pw-foot"><p>${esc(ROUNDING_NOTE)}</p>${st.footer ? `<p data-valuation-basis="1">${esc(st.footer)}</p>` : ""}<p>${esc(CAVEAT)} Cutoff ${esc(fmtInstant(d.cutoff))}${present(d.source_revision) ? ` · source revision ${esc(String(d.source_revision))}` : ""}.</p></footer></article>`;
 }
 export function unavailableHtml(st, { denied = false } = {}) {
   const why = denied ? "Your permissions do not include the manufacturing statement." : st?.why || "The statement is not available.";
@@ -191,9 +205,11 @@ export function statementPdf(doc, requested) {
       else if (ln.t === "grand") { pg.rect(x0(4), y, PW - M - x0(4), rowH + 2, { fill: ink }); pg.text(x0(4) + cw[4] - 3, ty + 1, ln.k, { size: 8, bold: true, color: "#ffffff", align: "right" }); pg.text(x0(6) + cw[6] - 3, ty + 1, ln.v, { size: 8.2, bold: true, color: "#ffffff", align: "right" }); }
     });
     if (pi === pages.length - 1) {
-      const used = top + 14 + slice.length * rowH + 14;
+      const extra = [...noticeLines(st), ...(st.footer ? [st.footer] : [])];
+      const used = Math.min(top + 14 + slice.length * rowH + 14, PH - 46 - 9 * (extra.length + (st.complete === false ? 1 : 0)));
       pg.text(M, Math.min(PH - 46, used), ROUNDING_NOTE, { size: 6.4, color: "#55606e", maxW: PW - 2 * M });
-      if (st.complete === false) pg.text(M, Math.min(PH - 46, used) + 9, `No total is shown: ${st.unvalued} line${st.unvalued === 1 ? " has" : "s have"} no value yet.`, { size: 6.4, bold: true, color: "#55606e", maxW: PW - 2 * M });
+      extra.forEach((t, i) => pg.text(M, Math.min(PH - 46, used) + 18 + i * 8, t, { size: 6.4, color: "#55606e", maxW: PW - 2 * M }));
+      if (st.complete === false) pg.text(M, Math.min(PH - 46, used) + 9, `No total is shown: ${whyNoTotal(st)}.`, { size: 6.4, bold: true, color: "#55606e", maxW: PW - 2 * M });
     }
   });
   return pdf.toBytes();

@@ -391,7 +391,7 @@ export const EI_PMR_MATERIAL_BLOBS = Object.freeze({
   "public/shared/js/periodic-reporting-export.js": "cce02d50df39ddec922ac96464f92ff6fdd103d4",
   "public/shared/js/periodic-reporting-model.js": "ac05155248738ba640fb8299cc5d9a2d73bb90ef",
   "public/shared/js/periodic-reporting-report.js": "e4ddb38b036e43f1624c47758642cc34ab2df00d",
-  "public/shared/js/periodic-reporting-statement.js": "fe074442f61e695b46dface670d2f8e9714927fa",
+  "public/shared/js/periodic-reporting-statement.js": "cc685e317ef56dea2b0e81dd09a807876081f0c9",
   "public/shared/js/periodic-reporting-story.js": "6553bbae8be932627aa93f6ea67b73f9530f7d6b",
   "public/shared/js/periodic-reporting-view.js": "e7c3f353e8ffbc58758f2af87bcc14799b4f0e12",
   "public/shared/js/periodic-reporting-wip.js": "aff2deac9d56c46a51d5bd546423aa5f3209522d",

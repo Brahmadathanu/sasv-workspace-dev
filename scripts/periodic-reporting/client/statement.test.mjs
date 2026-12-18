@@ -147,3 +147,17 @@ test("no module of the departmental statement carries bank, certification, trial
   const ui = readFileSync(new URL("../../../public/shared/js/periodic-reporting.js", import.meta.url), "utf8");
   assert.doesNotMatch(ui, /ei_periodic_manufacturing_trial|openStageDialog|runTrial|data-act="trial"/);
 });
+
+test("an unestablished stage is stated, never zero; available stages stay reportable; valuation basis is a footer", async () => {
+  const doc = await get("dept-nowip"), st = ST.statementOf(doc, ALL);
+  assert.equal(st.state, "OK"); assert.equal(st.complete, false); assert.deepEqual(ST.totalsRows(st), []);
+  assert.ok(!st.rows.some((r) => r.stage === "WIP"));
+  assert.match(text(ST.statementHtml(doc, ALL)), /Work in process is not established for this month-end \(no month end capture\)\. It is not zero/);
+  assert.match(text(ST.statementHtml(doc, ALL)), /latest successful draft costing run.*not approved/);
+  const pdf = pdfOf(ST.statementPdf(doc, ALL)); assert.match(pdf, /not established/); assert.match(pdf, /draft costing run/);
+  // A stage claimed not established while carrying lines, or complete totals over it, is refused.
+  const bad = structuredClone(doc); bad.sections.wip.data.totals_complete = true;
+  assert.equal(ST.statementOf(bad, ALL).state, "INVALID");
+  const bad2 = structuredClone(doc); bad2.sections.wip.data.stage_status.FG_BULK = { status: "NOT_ESTABLISHED", reason: "X" };
+  assert.equal(ST.statementOf(bad2, ALL).state, "INVALID");
+});
