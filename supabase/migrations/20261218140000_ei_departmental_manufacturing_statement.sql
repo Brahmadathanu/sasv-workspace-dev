@@ -8,7 +8,7 @@ SET "TimeZone" TO 'Asia/Kolkata' AS $dept$
 DECLARE cutoff_at timestamptz; run_id bigint; run_basis text;
  sel text[]; st text; status jsonb:='{}'; rows_out jsonb:='[]'; stage_rows jsonb; reason text; w periodic_private.wip_close;
  complete boolean; totals jsonb:='{}'; total numeric:=0; all_complete boolean:=true; any_avail boolean:=false; n_unvalued int;
- notes jsonb:='[]'; excl integer:=0; est jsonb:='{}'; est_total numeric; part_stages jsonb:='[]'; part_total numeric:=0; basis text;
+ notes jsonb:='[]'; excl integer:=0; nkeys jsonb; est jsonb:='{}'; est_total numeric; part_stages jsonb:='[]'; part_total numeric:=0; basis text;
 BEGIN
  IF p_end IS NULL OR p_end<>(date_trunc('month',p_end)+interval '1 month - 1 day')::date THEN RAISE invalid_parameter_value; END IF;
  SELECT coalesce(array_agg(x ORDER BY o),'{}') INTO sel FROM (VALUES('WIP',1),('FG_BULK',2),('BOTTLED',3)) v(x,o)
@@ -50,9 +50,10 @@ BEGIN
     LEFT JOIN periodic_private.bank_rate_candidates(run_id) r ON r.stage='FG_BULK' AND r.product_id=l.product_id
     WHERE l.rec>0 OR l.bad>0 OR l.rec IS DISTINCT FROM l.biz;
     -- keys with a non-positive recorded balance and no inconsistency carry no stock and are excluded, never shown as zero
-    excl:=(SELECT count(*) FROM (SELECT 1 FROM public.fg_bulk_stock_ledger WHERE created_at<cutoff_at AND movement_date::date<=p_end
-       GROUP BY product_id,batch_number HAVING sum(qty_base)<0) z);
-    notes:=notes||jsonb_build_object('stage','FG_BULK','negative_recorded_keys',excl);
+    SELECT count(*),coalesce(jsonb_agg(jsonb_build_object('product_id',product_id,'batch_number',batch_number,'recorded_balance',q) ORDER BY product_id,batch_number),'[]')
+     INTO excl,nkeys FROM (SELECT product_id,batch_number,sum(qty_base) q FROM public.fg_bulk_stock_ledger WHERE created_at<cutoff_at AND movement_date::date<=p_end
+       GROUP BY product_id,batch_number HAVING sum(qty_base)<0) z;
+    notes:=notes||jsonb_build_object('stage','FG_BULK','negative_recorded_keys',excl,'negative_keys',nkeys);
    END IF;
   ELSIF st='BOTTLED' THEN
    IF NOT EXISTS(SELECT 1 FROM public.packaging_events WHERE created_at<cutoff_at) THEN reason:='NO_LEDGER_HISTORY_AT_CUTOFF'; END IF;
@@ -82,10 +83,11 @@ BEGIN
       JOIN costing.sku_internal_loaded_cost_snapshot s ON s.refresh_run_id=run_id AND s.product_id=d.product_id AND s.sku_id=d.sku_id
       WHERE d.stage='BOTTLED' AND d.product_id=l.product_id AND d.sku_id=l.sku_id AND s.pack_size=l.pack_size AND s.pack_uom=l.puom) rr ON true
     WHERE l.rec>0 OR l.bad>0 OR l.rec IS DISTINCT FROM l.biz;
-    excl:=(SELECT count(*) FROM (SELECT 1 FROM public.packaging_events pe JOIN public.event_skus e ON e.packaging_event_id=pe.id
-       JOIN public.daily_work_log dl ON dl.id=pe.work_log_id JOIN public.event_type_lkp lkp ON lkp.code=pe.event_type::text AND lkp.is_packaging
-       WHERE pe.created_at<cutoff_at AND dl.log_date<=p_end GROUP BY dl.batch_number,e.sku_id HAVING sum(e.count::numeric*lkp.affects_bottled_stock)<0) z);
-    notes:=notes||jsonb_build_object('stage','BOTTLED','negative_recorded_keys',excl);
+    SELECT count(*),coalesce(jsonb_agg(jsonb_build_object('product_id',product_id,'batch_number',batch_number,'sku_id',sku_id,'recorded_packs',q) ORDER BY product_id,batch_number,sku_id),'[]')
+     INTO excl,nkeys FROM (SELECT ps.product_id,dl.batch_number,e.sku_id,sum(e.count::numeric*lkp.affects_bottled_stock) q FROM public.packaging_events pe JOIN public.event_skus e ON e.packaging_event_id=pe.id
+       JOIN public.daily_work_log dl ON dl.id=pe.work_log_id JOIN public.product_skus ps ON ps.id=e.sku_id JOIN public.event_type_lkp lkp ON lkp.code=pe.event_type::text AND lkp.is_packaging
+       WHERE pe.created_at<cutoff_at AND dl.log_date<=p_end GROUP BY ps.product_id,dl.batch_number,e.sku_id HAVING sum(e.count::numeric*lkp.affects_bottled_stock)<0) z;
+    notes:=notes||jsonb_build_object('stage','BOTTLED','negative_recorded_keys',excl,'negative_keys',nkeys);
    END IF;
   ELSE -- WIP: only a month-end capture can evidence it
    SELECT * INTO w FROM periodic_private.wip_close WHERE period_end=p_end AND bank_meta->'raw_capture'->'rows' IS NOT NULL;

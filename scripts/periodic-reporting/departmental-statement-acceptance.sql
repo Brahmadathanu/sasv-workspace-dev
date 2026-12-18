@@ -29,6 +29,7 @@ BEGIN
  -- Negative recorded key excluded and counted, not displayed as zero.
  ASSERT NOT EXISTS(SELECT 1 FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='FG_BULK:31:NEG');
  ASSERT j->'stage_notes' @> '[{"stage":"FG_BULK","negative_recorded_keys":1}]';
+ ASSERT j->'stage_notes' @> '[{"stage":"FG_BULK","negative_keys":[{"product_id":31,"batch_number":"NEG","recorded_balance":-2}]}]';
  -- Bottled: pack-size matched rate only; unmatched SKU key unvalued.
  r:=(SELECT x FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='BOTTLED:29:PB:130');
  ASSERT (SELECT count(*) FROM jsonb_array_elements(j->'rows') x WHERE x->>'stage'='BOTTLED')=2;
