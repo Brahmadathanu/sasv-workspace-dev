@@ -5,7 +5,7 @@ DECLARE x record; p regprocedure;
 BEGIN
  FOR x IN SELECT * FROM (VALUES
  ('periodic_private.active_queue_coverage()','8b567669b76829d9be54e86fec20cd22','{postgres=X/postgres}'),
- ('periodic_private.constraints_v1(date)','762a79bcf9c47525f91f3b18f2262e','{postgres=X/postgres}'),
+ ('periodic_private.constraints_v1(date)','762a79bcf9c47525f91f1f3b18f2262e','{postgres=X/postgres}'),
  ('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)','c5592622645ebf58e671d912241c1016','{postgres=X/postgres}'),
  ('public.refresh_material_status_snapshots_current_month()','c20b11aeff00282303f76677b082b348','{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}'),
  ('public.refresh_mv_production_priority_queue_current_month()','3e3e8538842df275df934df3fd626542','{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}'),
