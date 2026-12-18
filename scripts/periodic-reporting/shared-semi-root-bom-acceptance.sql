@@ -41,7 +41,7 @@ INSERT INTO bmr_details VALUES (301,'Vatharakshasan Podi','SSP0605',40,'Kg',now(
 INSERT INTO bmr_card_not_initiated VALUES(301),(101);
 INSERT INTO v_wip_batches VALUES(4,'Second linked product','WIP-1',40,'Kg','Production',current_date,current_date,current_date,false);
 INSERT INTO v_batch_rm_usage VALUES(4,'Second linked product',401,'WIP-1','WIP-1',40,'Kg',10,'Ingredient A','Kg',2,false,current_date,current_date,ARRAY['V1'],ARRAY['S1']);
-CREATE VIEW public.v_batch_rm_requirement AS
+CREATE VIEW public.v_batch_rm_requirement WITH (security_invoker=true) AS
  WITH bmr_batches AS (
          SELECT DISTINCT v.product_id,
             v.product_name,
@@ -368,7 +368,7 @@ CREATE VIEW public.v_mrp_rm_trace_batch AS
            FROM bmr_details x
           WHERE x.id = c.batch_id AND x.lifecycle_status <> 'ACTIVE'::text));
 
-CREATE VIEW public.v_wip_expected_output_base AS
+CREATE VIEW public.v_wip_expected_output_base WITH (security_invoker=true) AS
  WITH w AS (
          SELECT v_wip_batches.product_id,
             v_wip_batches.item,
@@ -444,7 +444,7 @@ CREATE VIEW public.v_wip_expected_output_base AS
     expected_net_output_base
    FROM calc;
 -- Live canonical definition captured 18 Dec, md5 071c6c258b70fb7b658884d12cbae013.
-CREATE VIEW public.v_product_rm_requirement_unit AS
+CREATE VIEW public.v_product_rm_requirement_unit WITH (security_invoker=true) AS
  WITH RECURSIVE root_boms AS (
          SELECT h.product_id,
             p.item AS product_name,
@@ -1367,6 +1367,458 @@ CREATE VIEW public.v_rm_reservation_priority_current_month AS WITH params AS (
         END AS is_blocking_after_reservation,
     has_unassigned_issues
    FROM ranked;
+CREATE TABLE public.v_product_bulk_consolidated_effective(month_start date,product_id bigint,final_make_qty numeric);
+INSERT INTO public.v_product_bulk_consolidated_effective VALUES (date_trunc('month',current_date)::date,1,10),(date_trunc('month',current_date)::date,3,40),(date_trunc('month',current_date)::date,4,40);
+CREATE TABLE public.mrp_rm_plan_detail(mrp_run_id uuid,driver_type text,driver_ref_id text,month_start date,top_product_id bigint,plan_good_output_qty numeric,root_item_type text,root_item_id bigint,root_bom_id bigint,root_multiplier numeric,level int,parent_item_id bigint,parent_bom_type text,parent_bom_id bigint,parent_bom_line_id bigint,parent_multiplier numeric,parent_good_output_qty numeric,explosion_path jsonb,stock_item_id bigint,required_qty numeric,required_uom_id bigint,source text,calc_notes text);
+CREATE TABLE public.mrp_rm_plan_monthly(horizon_start date,horizon_end date,rm_stock_item_id bigint,rm_name text,rm_uom_id bigint,rm_uom_code text,planned_total_rm_qty numeric,top_consuming_products jsonb);
+CREATE OR REPLACE FUNCTION public.fn_run_mrp_rm_plan(p_mrp_run_id uuid, p_month_start date, p_month_end date)
+ RETURNS void
+ LANGUAGE sql
+ SET search_path TO 'pg_catalog', 'public', 'public', 'pg_temp'
+AS $function$
+with recursive
+
+-- 0) Clean previous rows for this run
+deleted as (
+  delete from mrp_rm_plan_detail
+   where mrp_run_id = p_mrp_run_id
+  returning 1
+),
+
+-- 1) Drivers = new planned production only
+plan_drivers as (
+  select
+    v.month_start,
+    v.product_id,
+    v.final_make_qty::numeric as plan_good_output_qty
+  from v_product_bulk_consolidated_effective v
+  where v.month_start between p_month_start and p_month_end
+    and v.final_make_qty > 0
+),
+
+-- 2) Attach RM BOM header & compute FP multiplier (header-level loss)
+root_boms as (
+  select
+    d.month_start,
+    d.product_id           as top_product_id,
+    d.plan_good_output_qty,
+    h.id                   as root_bom_id,
+    h.reference_output_qty,
+    coalesce(h.process_loss_pct, 0)::numeric as process_loss_pct,
+    (
+      d.plan_good_output_qty
+      / (h.reference_output_qty * (1 - coalesce(h.process_loss_pct, 0)))
+    )::numeric as root_multiplier
+  from plan_drivers d
+  join rm_bom_header h
+    on h.product_id = d.product_id
+),
+
+-- 3) Level-0 nodes: finished-product RM BOM lines
+initial_nodes as (
+  select
+    r.month_start,
+    r.top_product_id,
+    r.plan_good_output_qty,
+    r.root_bom_id,
+    r.root_multiplier,
+    0 as level,
+
+    -- parent context at level 0 = product RM BOM
+    r.top_product_id              as parent_item_id,
+    'RM_BOM'::text                as parent_bom_type,
+    r.root_bom_id                 as parent_bom_id,
+    l.id                          as parent_bom_line_id,
+    r.root_multiplier             as parent_multiplier,
+    r.plan_good_output_qty        as parent_good_output_qty, -- good output of product
+
+    -- node (child) context: the BOM line item (RM or SEMI)
+    l.stock_item_id               as node_item_id,
+    (l.qty_per_reference_output
+      * r.root_multiplier)::numeric  as node_good_output_qty,
+    l.uom_id                      as node_uom_id,
+
+    -- explosion path: PRODUCT -> (SEMI or RM)
+    jsonb_build_array(
+      format('PRODUCT:%s', r.top_product_id),
+      format(
+        '%s:%s',
+        case when s.is_semiprocess then 'SEMI' else 'RM' end,
+        l.stock_item_id
+      )
+    ) as explosion_path
+  from root_boms r
+  join rm_bom_line l
+    on l.rm_bom_id = r.root_bom_id
+  join v_stock_items_with_semiflag s
+    on s.stock_item_id = l.stock_item_id
+),
+
+-- 4) Recursive explosion of semi-processed items
+recursive_nodes as (
+  -- Base case: level-0 nodes
+  select
+    n.month_start,
+    n.top_product_id,
+    n.plan_good_output_qty,
+    n.root_bom_id,
+    n.root_multiplier,
+    n.level,
+    n.parent_item_id,
+    n.parent_bom_type,
+    n.parent_bom_id,
+    n.parent_bom_line_id,
+    n.parent_multiplier,
+    n.parent_good_output_qty,
+    n.node_item_id,
+    n.node_good_output_qty,
+    n.node_uom_id,
+    n.explosion_path
+  from initial_nodes n
+
+  union all
+
+  -- Recursive case: expand SEMI nodes using SP BOMs
+  select
+    rn.month_start,
+    rn.top_product_id,
+    rn.plan_good_output_qty,
+    rn.root_bom_id,
+    rn.root_multiplier,
+    rn.level + 1 as level,
+
+    -- new parent = current semi item
+    rn.node_item_id          as parent_item_id,
+    'SP_BOM'::text           as parent_bom_type,
+    sh.id                    as parent_bom_id,
+    sl.id                    as parent_bom_line_id,
+
+    -- SP header multiplier (header-level loss)
+    (
+      rn.node_good_output_qty
+      / (sh.reference_output_qty * (1 - coalesce(sh.process_loss_pct, 0)))
+    )::numeric as parent_multiplier,
+
+    -- parent_good_output_qty at this step = good output required of this semi
+    rn.node_good_output_qty  as parent_good_output_qty,
+
+    -- child node context: items from SP BOM lines
+    sl.stock_item_id         as node_item_id,
+    (
+      sl.qty_per_reference_output
+      * (
+        rn.node_good_output_qty
+        / (sh.reference_output_qty * (1 - coalesce(sh.process_loss_pct, 0)))
+      )
+    )::numeric               as node_good_output_qty,
+    sl.uom_id                as node_uom_id,
+
+    -- extend explosion path with (SEMI or RM) tag
+    rn.explosion_path || to_jsonb(
+      format(
+        '%s:%s',
+        case when s_child.is_semiprocess then 'SEMI' else 'RM' end,
+        sl.stock_item_id
+      )
+    ) as explosion_path
+  from recursive_nodes rn
+  join v_stock_items_with_semiflag s_parent
+    on s_parent.stock_item_id = rn.node_item_id
+   and s_parent.is_semiprocess = true           -- only expand semi items
+
+  join sp_bom_header sh
+    on sh.owner_item_id = rn.node_item_id
+
+  join sp_bom_line sl
+    on sl.sp_bom_id = sh.id
+
+  join v_stock_items_with_semiflag s_child
+    on s_child.stock_item_id = sl.stock_item_id
+),
+
+-- 5) Filter to final RM nodes (node_item is NOT semiprocess)
+rm_nodes as (
+  select
+    rn.month_start,
+    rn.top_product_id,
+    rn.plan_good_output_qty,
+    rn.root_bom_id,
+    rn.root_multiplier,
+    rn.level,
+    rn.parent_item_id,
+    rn.parent_bom_type,
+    rn.parent_bom_id,
+    rn.parent_bom_line_id,
+    rn.parent_multiplier,
+    rn.parent_good_output_qty,
+    rn.node_item_id         as stock_item_id,
+    rn.node_good_output_qty as required_qty,
+    rn.node_uom_id          as required_uom_id,
+    rn.explosion_path,
+    case when rn.parent_bom_type = 'RM_BOM'
+         then 'RM_BOM' else 'SP_BOM' end as source
+  from recursive_nodes rn
+  join v_stock_items_with_semiflag s
+    on s.stock_item_id = rn.node_item_id
+   and s.is_semiprocess = false
+)
+
+-- 6) Final insert into mrp_rm_plan_detail
+insert into mrp_rm_plan_detail (
+  mrp_run_id,
+  driver_type,
+  driver_ref_id,
+  month_start,
+
+  top_product_id,
+  plan_good_output_qty,
+  root_item_type,
+  root_item_id,
+  root_bom_id,
+  root_multiplier,
+
+  level,
+  parent_item_id,
+  parent_bom_type,
+  parent_bom_id,
+  parent_bom_line_id,
+  parent_multiplier,
+  parent_good_output_qty,
+  explosion_path,
+
+  stock_item_id,
+  required_qty,
+  required_uom_id,
+  source,
+  calc_notes
+)
+select
+  p_mrp_run_id                            as mrp_run_id,
+  'PLAN'::text                            as driver_type,
+  format('PLAN:%s:%s', top_product_id, month_start) as driver_ref_id,
+  month_start,
+
+  top_product_id,
+  plan_good_output_qty,
+  'PRODUCT'::text                         as root_item_type,
+  top_product_id                          as root_item_id,
+  root_bom_id,
+  root_multiplier,
+
+  level,
+  parent_item_id,
+  parent_bom_type,
+  parent_bom_id,
+  parent_bom_line_id,
+  parent_multiplier,
+  parent_good_output_qty,
+  explosion_path,
+
+  stock_item_id,
+  required_qty,
+  required_uom_id,
+  source,
+  null::text                              as calc_notes
+from rm_nodes;
+$function$;
+CREATE OR REPLACE FUNCTION public.mrp_rm_plan_rebuild_month(p_month_start date)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', 'public', 'public', 'pg_temp'
+AS $function$
+declare
+  v_month_start date := date_trunc('month', p_month_start)::date;
+  v_month_end   date := (date_trunc('month', p_month_start)::date + interval '1 month - 1 day')::date;
+  v_rows bigint;
+begin
+  -- wipe that month
+  delete from public.mrp_rm_plan_monthly
+   where horizon_start = v_month_start;
+
+  /*
+    RM explosion:
+    - Drivers: v_product_bulk_consolidated_effective.final_make_qty (good output) for that month
+    - Root BOM: rm_bom_header (+ header loss via process_loss_pct)
+    - Lines: rm_bom_line
+    - If line item is SEMI, explode via sp_bom_header/sp_bom_line recursively
+    - Final nodes: non-semi items (true RM stock items)
+  */
+
+  with recursive
+  plan_drivers as (
+    select
+      v.month_start,
+      v.product_id,
+      v.final_make_qty::numeric as plan_good_output_qty
+    from public.v_product_bulk_consolidated_effective v
+    where v.month_start = v_month_start
+      and v.final_make_qty > 0
+  ),
+
+  root_boms as (
+    select
+      d.month_start,
+      d.product_id           as top_product_id,
+      d.plan_good_output_qty,
+      h.id                   as root_bom_id,
+      h.reference_output_qty,
+      coalesce(h.process_loss_pct, 0)::numeric as process_loss_pct,
+      (
+        d.plan_good_output_qty
+        / (h.reference_output_qty * (1 - coalesce(h.process_loss_pct, 0)))
+      )::numeric as root_multiplier
+    from plan_drivers d
+    join public.rm_bom_header h
+      on h.product_id = d.product_id
+  ),
+
+  initial_nodes as (
+    select
+      r.month_start,
+      r.top_product_id,
+      r.plan_good_output_qty,
+      r.root_bom_id,
+      r.root_multiplier,
+      0 as level,
+
+      r.top_product_id              as parent_item_id,
+      'RM_BOM'::text                as parent_bom_type,
+      r.root_bom_id                 as parent_bom_id,
+      l.id                          as parent_bom_line_id,
+      r.root_multiplier             as parent_multiplier,
+      r.plan_good_output_qty        as parent_good_output_qty,
+
+      l.stock_item_id               as node_item_id,
+      (l.qty_per_reference_output * r.root_multiplier)::numeric as node_good_output_qty,
+      l.uom_id                      as node_uom_id,
+
+      jsonb_build_array(
+        format('PRODUCT:%s', r.top_product_id),
+        format('ITEM:%s', l.stock_item_id)
+      ) as explosion_path
+    from root_boms r
+    join public.rm_bom_line l
+      on l.rm_bom_id = r.root_bom_id
+  ),
+
+  recursive_nodes as (
+    select * from initial_nodes
+
+    union all
+
+    select
+      rn.month_start,
+      rn.top_product_id,
+      rn.plan_good_output_qty,
+      rn.root_bom_id,
+      rn.root_multiplier,
+      rn.level + 1 as level,
+
+      rn.node_item_id          as parent_item_id,
+      'SP_BOM'::text           as parent_bom_type,
+      sh.id                    as parent_bom_id,
+      sl.id                    as parent_bom_line_id,
+
+      (
+        rn.node_good_output_qty
+        / (sh.reference_output_qty * (1 - coalesce(sh.process_loss_pct, 0)))
+      )::numeric as parent_multiplier,
+
+      rn.node_good_output_qty  as parent_good_output_qty,
+
+      sl.stock_item_id         as node_item_id,
+      (
+        sl.qty_per_reference_output
+        * (
+          rn.node_good_output_qty
+          / (sh.reference_output_qty * (1 - coalesce(sh.process_loss_pct, 0)))
+        )
+      )::numeric               as node_good_output_qty,
+      sl.uom_id                as node_uom_id,
+
+      rn.explosion_path || to_jsonb(format('ITEM:%s', sl.stock_item_id)) as explosion_path
+    from recursive_nodes rn
+    join public.v_stock_items_with_semiflag s_parent
+      on s_parent.stock_item_id = rn.node_item_id
+     and s_parent.is_semiprocess = true
+
+    join public.sp_bom_header sh
+      on sh.owner_item_id = rn.node_item_id
+
+    join public.sp_bom_line sl
+      on sl.sp_bom_id = sh.id
+  ),
+
+  rm_nodes as (
+    select
+      rn.month_start,
+      rn.top_product_id,
+      rn.node_item_id         as rm_stock_item_id,
+      rn.node_good_output_qty as required_qty,
+      rn.node_uom_id          as required_uom_id
+    from recursive_nodes rn
+    join public.v_stock_items_with_semiflag s
+      on s.stock_item_id = rn.node_item_id
+     and s.is_semiprocess = false
+  ),
+
+  agg as (
+    select
+      month_start,
+      rm_stock_item_id,
+      required_uom_id,
+      sum(required_qty) as planned_total_rm_qty
+    from rm_nodes
+    group by month_start, rm_stock_item_id, required_uom_id
+  ),
+
+  top_consumers as (
+    select
+      x.rm_stock_item_id,
+      jsonb_agg(x.obj order by x.planned_rm_qty desc) as top_consuming_products
+    from (
+      select
+        rn.rm_stock_item_id,
+        jsonb_build_object(
+          'product_id', rn.top_product_id,
+          'product_name', p.item,
+          'planned_rm_qty', sum(rn.required_qty)
+        ) as obj,
+        sum(rn.required_qty) as planned_rm_qty,
+        row_number() over (partition by rn.rm_stock_item_id order by sum(rn.required_qty) desc) as rnk
+      from rm_nodes rn
+      left join public.products p on p.id = rn.top_product_id
+      group by rn.rm_stock_item_id, rn.top_product_id, p.item
+    ) x
+    where x.rnk <= 10
+    group by x.rm_stock_item_id
+  )
+
+  insert into public.mrp_rm_plan_monthly (
+    horizon_start, horizon_end,
+    rm_stock_item_id, rm_name,
+    rm_uom_id, rm_uom_code,
+    planned_total_rm_qty,
+    top_consuming_products
+  )
+  select
+    v_month_start as horizon_start,
+    v_month_end   as horizon_end,
+    a.rm_stock_item_id,
+    si.name       as rm_name,
+    a.required_uom_id as rm_uom_id,
+    u.code        as rm_uom_code,
+    a.planned_total_rm_qty,
+    tc.top_consuming_products
+  from agg a
+  left join public.inv_stock_item si on si.id = a.rm_stock_item_id
+  left join public.inv_uom u          on u.id  = a.required_uom_id
+  left join top_consumers tc          on tc.rm_stock_item_id = a.rm_stock_item_id;
+
+  get diagnostics v_rows = row_count;
+  return v_rows;
+end;
+$function$;
 CREATE TEMP TABLE baseline_cost_shared AS SELECT * FROM costing.v_product_rm_standard_cost_line WHERE product_id IN(1,2);
 CREATE TEMP TABLE baseline_pipeline_shared AS SELECT * FROM v_batch_canonical_in_process WHERE product_id=1;
 CREATE TEMP TABLE baseline_picker_shared AS SELECT * FROM v_picker_products;
@@ -1375,14 +1827,15 @@ CREATE TEMP TABLE baseline_shared_bom AS SELECT * FROM v_product_rm_requirement_
 CREATE TEMP TABLE baseline_mrp_shared AS SELECT * FROM v_mrp_rm_by_batch WHERE product_id=1;
 \ir prepared/shared-semi-root-bom-core.sql
 -- Exact relation substitution as prepared migration; other consumers still need separate end-to-end testing.
-DO $rewrite$ DECLARE d text; v text; f regprocedure; BEGIN
+DO $rewrite$ DECLARE d text; v text; f regprocedure; opts text; BEGIN
  FOREACH v IN ARRAY ARRAY['v_batch_canonical_in_process','v_picker_products','v_product_rm_requirement_unit','v_mrp_rm_by_batch','v_mrp_rm_trace_batch','v_batch_rm_requirement','v_wip_expected_output_base'] LOOP
  d:=pg_get_viewdef(('public.'||v)::regclass,true);
  d:=regexp_replace(d,'(public\.)?\mrm_bom_header\M','public.v_rm_bom_header_effective','g');
  d:=regexp_replace(d,'(public\.)?\mrm_bom_line\M','public.v_rm_bom_line_effective','g');
- EXECUTE format('CREATE OR REPLACE VIEW public.%I AS %s',v,d);
+ SELECT array_to_string(reloptions,', ') INTO opts FROM pg_class WHERE oid=('public.'||v)::regclass;
+ EXECUTE format('CREATE OR REPLACE VIEW public.%I%s AS %s',v,CASE WHEN opts IS NULL THEN '' ELSE ' WITH ('||opts||')' END,d);
  END LOOP;
- FOREACH f IN ARRAY ARRAY['costing.fn_preview_canonical_rm_loss_boundary(bigint)'::regprocedure,'costing.fn_preview_standard_batch_net_output(bigint)'::regprocedure,'costing.fn_route_batch_charge(bigint,numeric,text,date)'::regprocedure,'costing.fn_validate_internal_material_source_lineage(bigint)'::regprocedure] LOOP
+ FOREACH f IN ARRAY ARRAY['costing.fn_preview_canonical_rm_loss_boundary(bigint)'::regprocedure,'costing.fn_preview_standard_batch_net_output(bigint)'::regprocedure,'costing.fn_route_batch_charge(bigint,numeric,text,date)'::regprocedure,'costing.fn_validate_internal_material_source_lineage(bigint)'::regprocedure,'public.fn_run_mrp_rm_plan(uuid,date,date)'::regprocedure,'public.mrp_rm_plan_rebuild_month(date)'::regprocedure] LOOP
  d:=pg_get_functiondef(f);
  d:=regexp_replace(d,'(public\.)?\mrm_bom_header\M','public.v_rm_bom_header_effective','g');
  d:=regexp_replace(d,'(public\.)?\mrm_bom_line\M','public.v_rm_bom_line_effective','g');
@@ -1423,10 +1876,19 @@ DO $test$ BEGIN
  ASSERT (SELECT abs(sum(reserved_qty)-20)<0.0000001 AND abs(sum(required_from_stock_qty)-sum(reserved_qty)-sum(uncovered_qty))<0.0000001 FROM v_rm_reservation_priority_current_month WHERE rm_stock_item_id=10);
  ASSERT (SELECT count(*) FROM v_rm_reservation_priority_current_month WHERE product_id=3)=2;
  ASSERT (SELECT abs(required_from_stock_qty-(12.0*40/33-2))<0.0000001 AND uncovered_qty>0 FROM v_rm_reservation_priority_current_month WHERE product_id=4 AND rm_stock_item_id=10);
- ASSERT (SELECT reloptions @> ARRAY['security_invoker=true'] FROM pg_class WHERE oid='public.v_batch_canonical_in_process'::regclass);
+ ASSERT (SELECT count(*) FROM pg_class WHERE oid IN ('public.v_batch_canonical_in_process'::regclass,'public.v_batch_rm_requirement'::regclass,'public.v_wip_expected_output_base'::regclass,'public.v_product_rm_requirement_unit'::regclass) AND reloptions @> ARRAY['security_invoker=true'])=4;
  ASSERT NOT has_table_privilege('anon','public.v_rm_bom_header_effective','SELECT');
  ASSERT NOT has_table_privilege('authenticated','public.v_rm_bom_line_effective','UPDATE');
 END $test$;
+-- Execute the real MRP planning writers only in the disposable fixture.
+SELECT public.fn_run_mrp_rm_plan('00000000-0000-4000-8000-000000000001',date_trunc('month',current_date)::date,current_date);
+SELECT public.mrp_rm_plan_rebuild_month(current_date);
+DO $plan$ BEGIN
+ ASSERT (SELECT count(*) FROM mrp_rm_plan_detail WHERE top_product_id IN(3,4) AND parent_bom_line_id<0)=4;
+ ASSERT (SELECT abs(sum(required_qty)-(5+2*12.0*40/33))<0.0000001 FROM mrp_rm_plan_detail WHERE stock_item_id=10);
+ ASSERT (SELECT abs(planned_total_rm_qty-(5+2*12.0*40/33))<0.0000001 FROM mrp_rm_plan_monthly WHERE rm_stock_item_id=10);
+ ASSERT (SELECT abs(planned_total_rm_qty-(2*3.0*40/33))<0.0000001 FROM mrp_rm_plan_monthly WHERE rm_stock_item_id=11);
+END $plan$;
 -- Both linked products follow authoritative recipe changes; physical ordinary BOM unchanged.
 UPDATE sp_bom_line SET qty_per_reference_output=15 WHERE id=1;
 UPDATE sp_bom_header SET reference_output_qty=30 WHERE id=41;
