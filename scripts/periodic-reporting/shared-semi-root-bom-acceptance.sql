@@ -2,7 +2,7 @@
 -- Disposable PG16/17 only. Exercises exact prepared core and live canonical root reader.
 BEGIN;
 SET LOCAL search_path=pg_catalog,public,pg_temp;
-DO $ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF; END $;
+DO $role$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF; END $role$;
 CREATE TABLE public.products(id bigint PRIMARY KEY,item text,status text,uom_base text,conversion_to_base numeric);
 CREATE TABLE public.inv_uom(id bigint PRIMARY KEY,code text);
 CREATE TABLE public.inv_stock_item(id bigint PRIMARY KEY,name text,active bool,rm_procurement_mode text DEFAULT 'stock_required');
