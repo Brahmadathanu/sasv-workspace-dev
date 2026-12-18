@@ -502,7 +502,7 @@ WITH params AS (
             m.last_issue_date,
             m.issue_vouchers,
             m.issue_source_keys,
-            r.stock_qty_current,
+            r.stock_qty_current AS stock_qty,
             r.uncovered_qty AS effective_shortage_qty,
             r.is_blocking_after_reservation
            FROM v_mrp_pm_by_batch_issue_ready m
