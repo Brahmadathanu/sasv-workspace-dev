@@ -19,7 +19,7 @@ CREATE TABLE public.rm_reservation_snapshot_current_month(month_start date,produ
 CREATE TABLE public.pm_reservation_snapshot_current_month(month_start date,product_id bigint,batch_number text,pm_stock_item_id bigint,primary_state text,pm_uom text,planned_pm_qty_issue numeric,issued_pm_qty numeric,required_from_stock_qty numeric,stock_qty_current numeric,uncovered_qty numeric,is_optional_pm boolean);
 INSERT INTO public.mv_production_priority_queue_current_month(month_start,product_id,batch_number,primary_state,priority_rank_v4,rm_gate_status,pm_gate_status,is_rm_ok_for_stage,is_pm_ok,is_pm_blocked)
 SELECT date_trunc('month',current_date)::date,1,b,stage,ordinality,'RM_OK','PM_OK',true,true,false
-FROM unnest(ARRAY['MISSING','MIXED-UOM','UNKNOWN-STOCK','COVERED','CHANGED-STAGE','BULK','RECEIVING','ISSUE','PARTIAL','WIP'],ARRAY['NOT_INITIATED','NOT_INITIATED','NOT_INITIATED','NOT_INITIATED','NOT_INITIATED','FG_BULK','NOT_INITIATED','NOT_INITIATED','NOT_INITIATED','WIP']) WITH ORDINALITY x(b,stage,ordinality);
+FROM unnest(ARRAY['MISSING','MIXED-UOM','UNKNOWN-STOCK','COVERED','CHANGED-STAGE','BULK','RECEIVING','ISSUE','PARTIAL','WIP','BAD-RM','BAD-PM'],ARRAY['NOT_INITIATED','NOT_INITIATED','NOT_INITIATED','NOT_INITIATED','NOT_INITIATED','FG_BULK','NOT_INITIATED','NOT_INITIATED','NOT_INITIATED','WIP','NOT_INITIATED','NOT_INITIATED']) WITH ORDINALITY x(b,stage,ordinality);
 INSERT INTO v_mrp_rm_by_batch SELECT 1,b,11,'Kg',5,0,5,0,false,false,false,'stock_required' FROM unnest(ARRAY['MIXED-UOM','UNKNOWN-STOCK','COVERED','CHANGED-STAGE','RECEIVING','PARTIAL','WIP']) b;
 INSERT INTO v_mrp_rm_by_batch VALUES (1,'MIXED-UOM',12,'L',5,0,5,0,false,false,false,'stock_required'),(1,'ISSUE',11,'Kg',5,NULL,NULL,0,true,true,false,'stock_required'),(1,'PARTIAL',12,'Kg',5,0,5,0,false,false,false,'stock_required');
 INSERT INTO rm_reservation_snapshot_current_month SELECT date_trunc('month',current_date),1,b,11,stage,'Kg',5,0,5,stock,uncovered,0 FROM
@@ -33,12 +33,28 @@ INSERT INTO v_mrp_pm_by_batch_issue_ready VALUES(1,'BULK',21,'FG_BULK','Nos',5,0
 INSERT INTO pm_reservation_snapshot_current_month VALUES(date_trunc('month',current_date),1,'BULK',21,'FG_BULK','Nos',5,0,5,1,4,false),(date_trunc('month',current_date),1,'COVERED',21,'NOT_INITIATED','Nos',5,0,5,5,0,false);
 INSERT INTO pm_status_snapshot_current_month(month_start,product_id,batch_number,pm_stock_item_id,primary_state,pm_uom,required_from_stock_qty,stock_qty,uncovered_qty,pm_status_class)
 SELECT month_start,product_id,batch_number,pm_stock_item_id,primary_state,pm_uom,required_from_stock_qty,stock_qty_current,uncovered_qty,CASE WHEN uncovered_qty>0 THEN 'BLOCKING_SHORTAGE' ELSE 'SUFFICIENT_MANDATORY' END FROM pm_reservation_snapshot_current_month;
+-- A valid line cannot mask another mandatory malformed requirement; optional/JIT need not reserve stock.
+INSERT INTO public.v_mrp_rm_by_batch VALUES
+ (1,'BAD-RM',11,'Kg',5,5,0,0,false,false,false,'stock_required'),
+ (1,'BAD-RM',12,'Kg',-1,0,0,0,false,false,false,'stock_required'),
+ (1,'BAD-PM',11,'Kg',5,0,5,0,false,false,false,'jit_procured');
+INSERT INTO public.v_mrp_pm_by_batch_issue_ready VALUES
+ (1,'BAD-PM',21,'NOT_INITIATED','Nos',5,5,0,false,false,false),
+ (1,'BAD-PM',22,'NOT_INITIATED','Nos',NULL,0,0,false,false,false);
+INSERT INTO public.pm_reservation_snapshot_current_month VALUES
+ (date_trunc('month',current_date),1,'BAD-PM',21,'NOT_INITIATED','Nos',5,5,0,5,0,false);
+INSERT INTO public.pm_status_snapshot_current_month(month_start,product_id,batch_number,pm_stock_item_id,primary_state,pm_uom,required_from_stock_qty,stock_qty,uncovered_qty,pm_status_class)
+ VALUES(date_trunc('month',current_date),1,'BAD-PM',21,'NOT_INITIATED','Nos',0,5,0,'SUFFICIENT_MANDATORY');
+UPDATE public.rm_status_snapshot_current_month s SET planned_rm_qty=r.planned_rm_qty,issued_rm_qty=r.issued_rm_qty
+ FROM public.rm_reservation_snapshot_current_month r WHERE s.product_id=r.product_id AND s.batch_number=r.batch_number AND s.rm_stock_item_id=r.rm_stock_item_id;
+UPDATE public.pm_status_snapshot_current_month s SET planned_pm_qty=r.planned_pm_qty_issue,issued_pm_qty=r.issued_pm_qty
+ FROM public.pm_reservation_snapshot_current_month r WHERE s.product_id=r.product_id AND s.batch_number=r.batch_number AND s.pm_stock_item_id=r.pm_stock_item_id;
 \ir prepared/priority-queue-snapshot-consumer-candidate.sql
 REVOKE ALL ON FUNCTION public.refresh_priority_queue_snapshot() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.refresh_priority_queue_snapshot() TO authenticated;
 SELECT public.refresh_priority_queue_snapshot();
 DO $$ BEGIN
- ASSERT (SELECT count(*)=10 FROM priority_queue_snapshot_current_month);
+ ASSERT (SELECT count(*)=12 FROM priority_queue_snapshot_current_month);
  ASSERT (SELECT rm_gate_status='RM_EVIDENCE_REVIEW' AND is_rm_ok_for_stage IS NULL AND pm_gate_status='PM_EVIDENCE_REVIEW' AND is_pm_ok IS NULL FROM priority_queue_snapshot_current_month WHERE batch_number='MISSING');
  ASSERT (SELECT rm_gate_status='RM_BLOCKED' AND rm_ready_shortage_qty IS NULL AND rm_receiving_cover_qty IS NULL AND rm_shortage_after_receiving_qty IS NULL FROM priority_queue_snapshot_current_month WHERE batch_number='MIXED-UOM');
  ASSERT (SELECT rm_gate_status='RM_EVIDENCE_REVIEW' AND rm_ready_shortage_qty IS NULL FROM priority_queue_snapshot_current_month WHERE batch_number='UNKNOWN-STOCK');
@@ -49,6 +65,8 @@ DO $$ BEGIN
  ASSERT (SELECT rm_gate_status='RM_EVIDENCE_REVIEW' AND has_unassigned_rm_issues FROM priority_queue_snapshot_current_month WHERE batch_number='ISSUE');
  ASSERT (SELECT rm_gate_status='RM_EVIDENCE_REVIEW' AND rm_ready_shortage_qty IS NULL FROM priority_queue_snapshot_current_month WHERE batch_number='PARTIAL');
  ASSERT (SELECT rm_gate_status='RM_OK' AND pm_gate_status='PM_EVIDENCE_REVIEW' FROM priority_queue_snapshot_current_month WHERE batch_number='WIP');
+ ASSERT (SELECT rm_gate_status='RM_EVIDENCE_REVIEW' AND rm_ready_shortage_qty IS NULL FROM priority_queue_snapshot_current_month WHERE batch_number='BAD-RM');
+ ASSERT (SELECT pm_gate_status='PM_EVIDENCE_REVIEW' AND is_pm_ok IS NULL AND rm_gate_status='RM_EVIDENCE_REVIEW' FROM priority_queue_snapshot_current_month WHERE batch_number='BAD-PM');
  ASSERT NOT has_function_privilege('anon','public.refresh_priority_queue_snapshot()','EXECUTE');
 END $$;
 SELECT 'PRIORITY_QUEUE_SNAPSHOT_CONSUMER_PASS' AS acceptance;
