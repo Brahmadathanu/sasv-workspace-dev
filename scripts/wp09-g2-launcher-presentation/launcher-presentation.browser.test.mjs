@@ -50,6 +50,7 @@ try {
     check(`O2 ${client}: flag unset => no presentation attribute, no families/subgroups, no shared-search bridge${client === "pwa" ? "; PWA basic search + Quick Access present independent of the flag" : ", no tools"}`, flags.attr === null && flags.fam === 0 && flags.ls === false);
     if (client === "pwa") {
       check("O2b pwa: flag unset => basic search input available and a search finds a visible module", await (async () => { await cur.page.fill("#hub-search-input", REG.pwa[0].label.slice(0, 4)); return (await cur.page.$$("#hub-search-results .hub-search__result")).length > 0; })());
+      check("O2h pwa: desktop search advertises the command palette shortcut", await cur.page.locator(".hub-search__shortcut").isVisible() && (await cur.page.locator(".hub-search__shortcut kbd").allTextContents()).join("+").match(/^(Ctrl|⌘)\+K$/) !== null);
       await cur.page.evaluate(() => document.activeElement?.blur());
       await cur.page.keyboard.press("Control+k");
       check("O2c pwa: Ctrl+K opens the command palette with focus and initial suggestions, flag unset", await cur.page.$eval("#hub-command-palette", (e) => e.open && document.activeElement.id === "hub-command-input" && e.querySelectorAll(".hub-command__result").length > 0));
@@ -135,6 +136,7 @@ try {
     await s.close();
     const p = await open("pwa", { width: 390 });
     await p.page.keyboard.press("Control+k");
+    check("F5d pwa: narrow search does not display the keyboard hint", !(await p.page.locator(".hub-search__shortcut").isVisible()));
     check("F5a pwa: Ctrl+K opens the palette with the presentation flag enabled", await p.page.$eval("#hub-command-palette", (e) => e.open && document.activeElement.id === "hub-command-input"));
     await p.page.fill("#hub-command-input", "route manager");
     check("F5b pwa: palette finds Production Route Manager in existing permission-filtered matcher", await p.page.locator('#hub-command-results a[data-module-key="production-route-manager"]').count() === 1);
