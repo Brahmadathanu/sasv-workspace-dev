@@ -25,6 +25,12 @@ BEGIN
    IF NEW.shared_sp_bom_id IS NOT NULL AND current_user <> (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid='public.rm_bom_header'::regclass) THEN
      RAISE EXCEPTION 'Shared recipe assignment requires database custodian' USING ERRCODE='42501';
    END IF;
+   IF NEW.shared_sp_bom_id IS NOT NULL THEN
+     IF current_setting('transaction_isolation') NOT IN ('read committed','read uncommitted') THEN
+       RAISE EXCEPTION 'Shared recipe maintenance requires read committed isolation' USING ERRCODE='25001';
+     END IF;
+     PERFORM pg_advisory_xact_lock(190641,1274);
+   END IF;
    IF NEW.shared_sp_bom_id IS NOT NULL AND NOT EXISTS (
      SELECT 1 FROM public.sp_bom_header s JOIN public.products p ON p.id=NEW.product_id JOIN public.inv_uom u ON u.id=s.reference_output_uom_id
      WHERE s.id=NEW.shared_sp_bom_id AND lower(trim(u.code))=lower(trim(p.uom_base))
@@ -94,3 +100,48 @@ REVOKE ALL ON FUNCTION app_private.shared_sp_bom_source_lines_guard() FROM PUBLI
 CREATE CONSTRAINT TRIGGER shared_sp_bom_source_lines_guard AFTER INSERT OR UPDATE OR DELETE ON public.sp_bom_line
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION app_private.shared_sp_bom_source_lines_guard();
 
+
+-- Serialize recipe-graph edits and link creation. Read committed is required so that
+-- the deferred graph check observes prior committed writers after the lock wait.
+-- This lock is isolated to recipe maintenance, never planning reads.
+CREATE FUNCTION app_private.shared_sp_bom_graph_lock() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $f$
+BEGIN
+ IF current_setting('transaction_isolation') NOT IN ('read committed','read uncommitted') THEN
+   RAISE EXCEPTION 'Shared recipe maintenance requires read committed isolation' USING ERRCODE='25001';
+ END IF;
+ PERFORM pg_advisory_xact_lock(190641,1274);
+ RETURN NULL;
+END $f$;
+REVOKE ALL ON FUNCTION app_private.shared_sp_bom_graph_lock() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER shared_sp_bom_graph_lock BEFORE INSERT OR UPDATE OR DELETE ON public.sp_bom_header FOR EACH STATEMENT EXECUTE FUNCTION app_private.shared_sp_bom_graph_lock();
+CREATE TRIGGER shared_sp_bom_graph_lock BEFORE INSERT OR UPDATE OR DELETE ON public.sp_bom_line FOR EACH STATEMENT EXECUTE FUNCTION app_private.shared_sp_bom_graph_lock();
+
+-- Validate the entire transitive graph. Existing unrelated recipes are not changed.
+CREATE FUNCTION app_private.shared_sp_bom_graph_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $f$
+DECLARE bad boolean;
+BEGIN
+ WITH RECURSIVE walk AS (
+  SELECT DISTINCT s.id,s.owner_item_id,ARRAY[s.owner_item_id]::bigint[] path,false cycle,0 depth
+  FROM public.rm_bom_header h JOIN public.sp_bom_header s ON s.id=h.shared_sp_bom_id
+  UNION ALL
+  SELECT s.id,s.owner_item_id,w.path||s.owner_item_id,s.owner_item_id=ANY(w.path),w.depth+1
+  FROM walk w JOIN public.sp_bom_line l ON l.sp_bom_id=w.id
+  JOIN public.sp_bom_header s ON s.owner_item_id=l.stock_item_id
+  WHERE NOT w.cycle AND w.depth<40
+ )
+ SELECT EXISTS(
+   SELECT 1 FROM walk w WHERE w.cycle OR w.depth>=40
+     OR (SELECT count(*) FROM public.sp_bom_header s WHERE s.owner_item_id=w.owner_item_id)<>1
+     OR NOT EXISTS(SELECT 1 FROM public.sp_bom_line l WHERE l.sp_bom_id=w.id AND NOT l.is_optional)
+     OR EXISTS(SELECT 1 FROM public.sp_bom_line l WHERE l.sp_bom_id=w.id AND
+                   (l.id<=0 OR l.qty_per_reference_output IS NULL OR l.qty_per_reference_output<=0))
+ ) INTO bad;
+ IF bad THEN RAISE EXCEPTION 'Shared recipe graph has cyclic, ambiguous or invalid ingredient evidence'; END IF;
+ RETURN NULL;
+END $f$;
+REVOKE ALL ON FUNCTION app_private.shared_sp_bom_graph_guard() FROM PUBLIC,anon,authenticated,service_role;
+CREATE CONSTRAINT TRIGGER shared_sp_bom_graph_guard AFTER INSERT OR UPDATE OR DELETE ON public.sp_bom_line DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION app_private.shared_sp_bom_graph_guard();
+CREATE CONSTRAINT TRIGGER shared_sp_bom_graph_guard AFTER INSERT OR UPDATE OR DELETE ON public.sp_bom_header DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION app_private.shared_sp_bom_graph_guard();
+CREATE CONSTRAINT TRIGGER shared_sp_bom_graph_guard AFTER INSERT ON public.rm_bom_header DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.shared_sp_bom_id IS NOT NULL) EXECUTE FUNCTION app_private.shared_sp_bom_graph_guard();
