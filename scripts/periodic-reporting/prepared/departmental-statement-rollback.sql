@@ -15,6 +15,7 @@ BEGIN
   IF kind='monthly' THEN keys:=keys||ARRAY['sales_fytd','production_prior_year','production_fytd',
     'production_prior_fytd','kyc','production_value','profitability']; END IF;
  END IF;
+ -- Aggregate once so large pipeline and material arrays are not copied for each later section.
  WITH parts AS MATERIALIZED (
    SELECT k,periodic_private.section_v1(c,ops,k,200,0,true) AS part
    FROM unnest(keys) t(k) WHERE kind<>'monthly' OR k<>'sales_mtd'

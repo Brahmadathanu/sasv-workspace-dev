@@ -137,6 +137,7 @@ END $capture2$;
 \ir prepared/departmental-statement-rollback.sql
 DO $rb$
 BEGIN
+ ASSERT md5(pg_get_functiondef('periodic_private.render(jsonb,jsonb)'::regprocedure))='f9a6882675335b366c69702ba00bb335'; -- exact live preimage restored
  ASSERT to_regprocedure('periodic_private.departmental_statement(date,jsonb)') IS NULL;
  ASSERT to_regprocedure('periodic_private.scheduled_month_end_capture(timestamptz)') IS NULL;
  BEGIN PERFORM periodic_private.render(public.ei_periodic_report_context_v1('wip','2026-10-31')||'{"bank_stages":["FG_BULK"]}','{}');
