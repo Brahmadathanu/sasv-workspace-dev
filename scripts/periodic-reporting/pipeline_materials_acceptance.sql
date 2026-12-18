@@ -303,4 +303,7 @@ COMMIT;
 ROLLBACK;
 -- Run shared recipe tests in their own disposable transaction (no bank HTTP fixture mutation).
 \ir shared-semi-root-bom-acceptance.sql
+\set queue_snapshot_fixture 1
+\ir priority-queue-snapshot-acceptance.sql
+\unset queue_snapshot_fixture
 \endif
