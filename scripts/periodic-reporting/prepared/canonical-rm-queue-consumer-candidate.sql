@@ -248,8 +248,8 @@ WITH params AS (
                    FROM params)) AND (q.primary_state = ANY (ARRAY['NOT_INITIATED'::text, 'WIP'::text, 'MIXED'::text]))
         ), rm_stock AS (
          SELECT s.inv_stock_item_id AS rm_stock_item_id,
-            COALESCE(s.qty_value, 0::numeric) AS stock_qty_current
-           FROM v_stock_current_by_item s
+            CASE WHEN count(*)=1 AND min(s.qty_value)>=0 THEN min(s.qty_value) END AS stock_qty_current
+           FROM v_stock_current_by_item s WHERE s.source_kind='rm' GROUP BY s.inv_stock_item_id
         ), demand AS (
          SELECT pq.month_start,
             pq.queue_lane,
@@ -291,10 +291,11 @@ WITH params AS (
             d.has_unassigned_issues,
             d.required_from_stock_qty,
             d.batch_created_at,
-            s.stock_qty_current,
+            CASE WHEN lower(trim(d.rm_uom))=lower(trim(cu.code)) THEN s.stock_qty_current END AS stock_qty_current,
             sum(d.required_from_stock_qty) OVER (PARTITION BY d.rm_stock_item_id,d.rm_uom ORDER BY d.batch_created_at, d.product_id, d.batch_number ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS higher_priority_required_qty
            FROM demand d
              LEFT JOIN rm_stock s ON s.rm_stock_item_id = d.rm_stock_item_id
+             LEFT JOIN inv_stock_item si ON si.id=d.rm_stock_item_id LEFT JOIN inv_uom cu ON cu.id=si.default_uom_id
         )
  SELECT month_start,
     queue_lane,
@@ -313,9 +314,10 @@ WITH params AS (
     stock_qty_current,
     higher_priority_required_qty,
     stock_qty_current - COALESCE(higher_priority_required_qty, 0::numeric) AS available_before_reservation,
-    GREATEST(LEAST(required_from_stock_qty, GREATEST(stock_qty_current - COALESCE(higher_priority_required_qty, 0::numeric), 0::numeric)), 0::numeric) AS reserved_qty,
-    GREATEST(required_from_stock_qty - GREATEST(LEAST(required_from_stock_qty, GREATEST(stock_qty_current - COALESCE(higher_priority_required_qty, 0::numeric), 0::numeric)), 0::numeric), 0::numeric) AS uncovered_qty,
+    CASE WHEN stock_qty_current IS NOT NULL THEN GREATEST(LEAST(required_from_stock_qty, GREATEST(stock_qty_current - COALESCE(higher_priority_required_qty, 0::numeric), 0::numeric)), 0::numeric) END AS reserved_qty,
+    CASE WHEN stock_qty_current IS NOT NULL THEN GREATEST(required_from_stock_qty - GREATEST(LEAST(required_from_stock_qty, GREATEST(stock_qty_current - COALESCE(higher_priority_required_qty, 0::numeric), 0::numeric)), 0::numeric), 0::numeric) END AS uncovered_qty,
         CASE
+            WHEN stock_qty_current IS NULL OR has_unassigned_issues THEN true
             WHEN GREATEST(required_from_stock_qty - GREATEST(LEAST(required_from_stock_qty, GREATEST(stock_qty_current - COALESCE(higher_priority_required_qty, 0::numeric), 0::numeric)), 0::numeric), 0::numeric) > 0::numeric THEN true
             ELSE false
         END AS is_blocking_after_reservation,
@@ -349,7 +351,7 @@ WITH params AS (
             m.rm_uom,
             m.planned_rm_qty,
             m.issued_rm_qty,
-            CASE WHEN m.remaining_rm_qty IS NULL OR m.has_unassigned_issues THEN NULL::numeric ELSE COALESCE(r.uncovered_qty, 0::numeric) END AS remaining_rm_qty,
+            CASE WHEN m.remaining_rm_qty IS NULL OR m.has_unassigned_issues THEN NULL::numeric ELSE r.uncovered_qty END AS remaining_rm_qty,
             m.over_issued_qty,
             m.allocation_approx,
             (COALESCE(m.has_unassigned_issues,false) OR EXISTS ( SELECT 1
@@ -360,7 +362,8 @@ WITH params AS (
             m.rm_trace_path,
             COALESCE(m.is_optional_rm, false) AS is_optional_rm,
             COALESCE(m.rm_procurement_mode, 'stock_required'::text) AS rm_procurement_mode,
-            COALESCE(r.is_blocking_after_reservation, false) AS is_blocking_after_reservation
+            COALESCE(r.is_blocking_after_reservation, false) AS is_blocking_after_reservation,
+            r.rm_stock_item_id IS NOT NULL AND r.stock_qty_current IS NULL AS stock_evidence_review
            FROM v_mrp_rm_by_batch m
              LEFT JOIN rm_reservation_snapshot_current_month r ON r.month_start = (( SELECT params.month_start
                    FROM params)) AND r.product_id = m.product_id AND r.batch_number = m.batch_number AND r.rm_stock_item_id = m.rm_stock_item_id
@@ -391,6 +394,7 @@ WITH params AS (
     rl.rm_trace_path,
         CASE
             WHEN rl.has_unassigned_issues = true THEN 'RM_UNASSIGNED_ISSUE'::text
+            WHEN rl.stock_evidence_review THEN 'RM_STOCK_EVIDENCE_REVIEW'::text
             WHEN COALESCE(rl.is_blocking_after_reservation, false) = true THEN 'RM_SHORTAGE'::text
             ELSE 'OTHER'::text
         END AS rm_blocker_class,
@@ -446,12 +450,12 @@ begin
       max(coalesce(r.planned_rm_qty, 0)) as planned_rm_qty,
       case when bool_and(r.issued_rm_qty is not null) then max(r.issued_rm_qty) end as issued_rm_qty,
       bool_or(coalesce(r.has_unassigned_issues,false)) as canonical_issue_review,
-      max(coalesce(r.stock_qty_current, 0)) as ready_stock_qty,
+      case when count(*)=1 AND min(r.stock_qty_current)>=0 then max(r.stock_qty_current) end as ready_stock_qty,
       max(coalesce(r.required_from_stock_qty, 0)) as required_from_stock_qty,
       max(coalesce(r.higher_priority_required_qty, 0)) as higher_priority_required_qty,
       max(coalesce(r.available_before_reservation, 0)) as available_before_reservation,
-      max(coalesce(r.reserved_qty, 0)) as reserved_qty,
-      max(coalesce(r.uncovered_qty, 0)) as uncovered_qty
+      case when count(*)=1 then max(r.reserved_qty) end as reserved_qty,
+      case when count(*)=1 then max(r.uncovered_qty) end as uncovered_qty
     from public.rm_reservation_snapshot_current_month r
     where r.month_start = v_month_start
     group by
@@ -503,9 +507,9 @@ begin
   scored as (
     select
       b.*,
-      (coalesce(b.ready_stock_qty, 0) + coalesce(b.receiving_stock_qty, 0)) as effective_stock_qty,
-      case when not b.has_actionable_issue then greatest(b.uncovered_qty,0) end as shortage_after_ready_qty,
-      case when not b.has_actionable_issue then greatest(b.uncovered_qty - greatest(b.receiving_stock_qty - greatest(b.higher_priority_required_qty - b.ready_stock_qty,0),0),0) end as shortage_after_receiving_qty
+      (b.ready_stock_qty + coalesce(b.receiving_stock_qty, 0)) as effective_stock_qty,
+      case when not b.has_actionable_issue AND b.ready_stock_qty IS NOT NULL AND b.uncovered_qty IS NOT NULL then greatest(b.uncovered_qty,0) end as shortage_after_ready_qty,
+      case when not b.has_actionable_issue AND b.ready_stock_qty IS NOT NULL AND b.uncovered_qty IS NOT NULL then greatest(b.uncovered_qty - greatest(b.receiving_stock_qty - greatest(b.higher_priority_required_qty - b.ready_stock_qty,0),0),0) end as shortage_after_receiving_qty
     from base b
   )
   select
@@ -531,15 +535,17 @@ begin
     s.is_optional_rm,
     s.rm_procurement_mode,
     s.has_actionable_issue as has_unassigned_issues,
-    (s.has_actionable_issue or s.shortage_after_receiving_qty > 0) as is_blocking_line,
+    (s.has_actionable_issue or s.ready_stock_qty IS NULL OR s.uncovered_qty IS NULL OR s.shortage_after_receiving_qty > 0) as is_blocking_line,
     case
       when s.has_actionable_issue then 'UNASSIGNED_ISSUE'
+      when s.ready_stock_qty IS NULL OR s.uncovered_qty IS NULL then 'RM_STOCK_EVIDENCE_REVIEW'
       when s.shortage_after_receiving_qty > 0 then 'BLOCKING_SHORTAGE'
       when s.shortage_after_ready_qty > 0 and s.shortage_after_receiving_qty = 0 then 'RECEIVING_BACKED'
       else 'SUFFICIENT_STOCK_REQUIRED'
     end as rm_status_class,
     case
       when s.has_actionable_issue then 'Canonical issue discrepancy or actionable issue exists; shortage not established.'
+      when s.ready_stock_qty IS NULL OR s.uncovered_qty IS NULL then 'Missing, negative or incompatible stock evidence; shortage not established.'
       when s.shortage_after_receiving_qty > 0 then 'Planning constraint after priority reservation of ready and receiving stock.'
       when s.shortage_after_ready_qty > 0 and s.shortage_after_receiving_qty = 0 then 'Covered using receiving stock pending preprocessing.'
       else 'Covered by ready stock.'
