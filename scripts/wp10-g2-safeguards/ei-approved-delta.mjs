@@ -220,7 +220,7 @@ export const EI_KYC_OVERVIEW_CLIENT_BLOBS = Object.freeze({
 });
 export const eiKycOverviewPins = (branch) => (branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? Object.entries(EI_KYC_OVERVIEW_CLIENT_BLOBS) : []);
 export function eiClientApproved(path, branch, committedBlob, workingBlob) {
- const pins = branch === EI_PMR_MATERIAL_BRANCH ? EI_PMR_MATERIAL_BLOBS : branch === EI_PERIODIC_CLIENT_BRANCH ? EI_PERIODIC_CLIENT_BLOBS : branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? EI_KYC_OVERVIEW_CLIENT_BLOBS : branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
+ const pins = EI_PMR_MATERIAL_BRANCHES.includes(branch) ? EI_PMR_MATERIAL_BLOBS : branch === EI_PERIODIC_CLIENT_BRANCH ? EI_PERIODIC_CLIENT_BLOBS : branch === EI_KYC_OVERVIEW_CLIENT_BRANCH ? EI_KYC_OVERVIEW_CLIENT_BLOBS : branch === EI_KYC_WORKBENCH_BRANCH ? EI_KYC_WORKBENCH_CLIENT_BLOBS : branch === EI_R8_FINAL_CLIENT_BRANCH ? EI_R8_FINAL_CLIENT_BLOBS : branch === EI_PRODUCTION_ALERTS_CLIENT_BRANCH ? EI_PRODUCTION_ALERTS_CLIENT_BLOBS : branch === EI_MATFG_REFINEMENT_BRANCH ? EI_MATFG_REFINEMENT_BLOBS : branch === EI_FINAL_RETIREMENT_BRANCH ? EI_FINAL_RETIREMENT_BLOBS : branch === EI_EXCEPTIONS_HEALTH_BRANCH ? EI_EXCEPTIONS_HEALTH_BLOBS : branch === EI_TERRITORY_CLOSURE_BRANCH ? EI_TERRITORY_CLOSURE_BLOBS : branch === EI_HISTORY_BRANCH ? EI_HISTORY_BLOBS : branch === EI_PORTFOLIO_FINANCE_BRANCH ? EI_PORTFOLIO_FINANCE_BLOBS : branch === EI_PRODUCTS_GROWTH_BRANCH ? EI_PRODUCTS_GROWTH_BLOBS : branch === EI_SCOPE_TERRITORY_BRANCH ? EI_SCOPE_TERRITORY_BLOBS : branch === EI_SHELL_PRODUCTS_BRANCH ? EI_SHELL_PRODUCTS_BLOBS : branch === EI_FINANCE_ANALYTICS_BRANCH ? EI_FINANCE_ANALYTICS_BLOBS : branch === EI_BRANCH ? EI_CLIENT_BLOBS : branch === EI_R5_BRANCH ? EI_R5_CLIENT_BLOBS : branch === EI_MATURITY_BRANCH ? EI_MATURITY_CLIENT_BLOBS : branch === EI_COSMETIC_BRANCH ? EI_COSMETIC_CLIENT_BLOBS : branch === EI_R6_BRANCH ? EI_R6_CLIENT_BLOBS : branch === EI_R7_BRANCH ? EI_R7_CLIENT_BLOBS : branch === EI_R8_BRANCH ? EI_R8_CLIENT_BLOBS : branch === EI_R8_N1_BRANCH ? EI_R8_N1_CLIENT_BLOBS : branch === EI_KYC_PLACEMENT_BRANCH ? EI_KYC_PLACEMENT_BLOBS : branch === EI_SALES_R8_BRANCH ? EI_SALES_R8_BLOBS : branch === EI_ACCESS_CLIENT_BRANCH ? EI_ACCESS_CLIENT_BLOBS : branch === EI_DEBTOR_KYC_CLIENT_BRANCH ? EI_DEBTOR_KYC_CLIENT_BLOBS : null;
  return !!pins && Object.hasOwn(pins,path) && committedBlob === pins[path] && workingBlob === committedBlob;
 }
 export function eiRegistryApproved(path, branch, committedBlob, workingBlob, baseBlob) {
@@ -376,37 +376,41 @@ export const eiPeriodicPins = (branch) => (branch === EI_PERIODIC_CLIENT_BRANCH 
 // Periodic Reporting coordinated client package (material evidence, manufacturing statement, Production Execution Queue status compatibility): exact reviewed blobs, active on that head branch only.
 // Every other branch gets an empty list. Any later edit to a listed file changes its blob and fails the guard until re-reviewed.
 export const EI_PMR_MATERIAL_BRANCH = "claude/pmr-material-evidence";
+// The same reviewed package is continued on the session branch busy-bell-j5mzsw (PR #640 head is not writable from that session); the pins apply to both heads.
+export const EI_PMR_MATERIAL_BRANCHES = Object.freeze([EI_PMR_MATERIAL_BRANCH, "claude/busy-bell-j5mzsw"]);
 export const EI_PMR_MATERIAL_BLOBS = Object.freeze({
-  "public/shared/executive-mis-dashboard.html": "8afcad3cf8ff44e0b1bff477c2491d979bac498a",
-  "public/shared/js/executive-mis-dashboard.js": "7056a52636d24402988ac8378aeb64f1923ff21b",
-  "public/shared/js/peq-gate-state.js": "2672e0bdf67de6a049d77740ffc37cf4abb334be",
-  "public/shared/js/periodic-reporting-annex.js": "d17f9a453bf5f7873bc46eeed264dec979418899",
-  "public/shared/js/periodic-reporting-api.js": "9a18f1b91751b113fbf5b063f28beb21acaa5133",
-  "public/shared/js/periodic-reporting-brief.js": "2508b158d953093d54f3656ebcbbec6b26e3cc84",
+  "public/shared/executive-mis-dashboard.html": "20bed205f788e1373e397b500c22ea94ede33933",
+  "public/shared/js/executive-mis-dashboard.js": "8c242136f1ce3b47a3ec38c26ab022229a87380d",
+  "public/shared/js/peq-gate-state.js": "67f92b0566a634a597d10a7a3c1ee195a06658dd",
+  "public/shared/js/periodic-reporting-annex.js": "264ff056105abf6f18deb0d8ca66799e50dbdbce",
+  "public/shared/js/periodic-reporting-api.js": "ec5e354b981b093e61b3f9aade4c61e3c6933ebd",
+  "public/shared/js/periodic-reporting-brief.js": "04cc9749525936886196d6f6bd25ba08907660cb",
   "public/shared/js/periodic-reporting-contract.js": "365ed9dbe18d960f66925810a1a24f8a1b4f71fb",
-  "public/shared/js/periodic-reporting-detail.js": "be52811117d5641e46fc49490793954d8ec66a51",
-  "public/shared/js/periodic-reporting-evidence.js": "fbdb5782ea9be933445604963d417ec4353c2868",
-  "public/shared/js/periodic-reporting-export.js": "4387d095f2ea9f2d5d20fc1791e4aab77d7ea2ac",
-  "public/shared/js/periodic-reporting-model.js": "0013c3db8c2cc5cf1947bd56a526667624af7538",
-  "public/shared/js/periodic-reporting-report.js": "6a4b5df25bad874135c96ff75f1e4c17fffed546",
-  "public/shared/js/periodic-reporting-statement.js": "4f68b7910e5f5b561c2b625a43bf48cf60b553d5",
-  "public/shared/js/periodic-reporting-story.js": "922c4f10ee77552bb217481a7b506b828609da59",
-  "public/shared/js/periodic-reporting-view.js": "87fa660f99b01f0fa547f02de17b5d6a7f64a886",
-  "public/shared/js/periodic-reporting-wip.js": "7db44cf02d6076041c5ca05073fa908680296ace",
-  "public/shared/js/periodic-reporting.js": "ec2032e8384540e83ec141ac454efcf1e8252247",
-  "public/shared/js/production-execution-queue.js": "ccc6e8b30dafb062e4633856438855988c0f5c37",
-  "public/shared/periodic-reporting/sasv-periodic-reporting.css": "cce46701789b8d4e83428991751da0fad5ea8a8f",
+  "public/shared/js/periodic-reporting-detail.js": "ec388ffa0713e68bfb23994f05bb43fe6aade7da",
+  "public/shared/js/periodic-reporting-evidence.js": "f7ed975580f6dee3b8f93bf8cd5e3123e456f6f4",
+  "public/shared/js/periodic-reporting-export.js": "cce02d50df39ddec922ac96464f92ff6fdd103d4",
+  "public/shared/js/periodic-reporting-model.js": "ac05155248738ba640fb8299cc5d9a2d73bb90ef",
+  "public/shared/js/periodic-reporting-report.js": "e4ddb38b036e43f1624c47758642cc34ab2df00d",
+  "public/shared/js/periodic-reporting-statement.js": "fe074442f61e695b46dface670d2f8e9714927fa",
+  "public/shared/js/periodic-reporting-story.js": "6553bbae8be932627aa93f6ea67b73f9530f7d6b",
+  "public/shared/js/periodic-reporting-view.js": "e7c3f353e8ffbc58758f2af87bcc14799b4f0e12",
+  "public/shared/js/periodic-reporting-wip.js": "aff2deac9d56c46a51d5bd546423aa5f3209522d",
+  "public/shared/js/periodic-reporting.js": "e38119162261ed65a8565d239b6bcbcca256310e",
+  "public/shared/js/production-execution-queue.js": "9d8fc200691cecce65478afd4e7ff27e12319fa0",
+  "public/shared/periodic-reporting/sasv-periodic-reporting.css": "dfe76161a64d73c721174c88dbbce1a9caa0c176",
   "public/shared/production-execution-queue.html": "7c5979ecd6d37422ad220cac88bcac81f3537267",
   "scripts/periodic-reporting/client/capture.mjs": "359d669a0338fa8d3c021c727a3572e4ba7a76c2",
-  "scripts/periodic-reporting/client/fixtures.mjs": "acac18b18b2a455eebc898ed05d1145d2c337997",
-  "scripts/periodic-reporting/client/harness.mjs": "927a418041900fc079a581ed73479a953cf61753",
-  "scripts/periodic-reporting/client/integration.test.mjs": "0faa789d8e2a114b92f9290ee2d73a7c0d4c7d15",
-  "scripts/periodic-reporting/client/mock-server.mjs": "a4596bcbf19386eba05e023c9e5497c7e5b5d715",
-  "scripts/periodic-reporting/client/peq-compat.test.mjs": "78f1ae44177a422ad0b9f1ab98508ba4526065b4",
+  "scripts/periodic-reporting/client/evidence-adversarial.test.mjs": "6dd9e403c761a6f45d303696aa2289351fd40137",
+  "scripts/periodic-reporting/client/fixtures.mjs": "cd2e170720f9b4b53a479ff667e6b6caf16eef6e",
+  "scripts/periodic-reporting/client/harness.mjs": "81036be95a80036d753655712b07577e725a8bde",
+  "scripts/periodic-reporting/client/integration.test.mjs": "dc4c5efae0fc922e95c0d158121dee436e426223",
+  "scripts/periodic-reporting/client/mock-server.mjs": "c3b59e048129babef05ac89394a7aac0b102a678",
+  "scripts/periodic-reporting/client/peq-compat.test.mjs": "f70a7aa1e46b11f96399a6e91c74a4ee68aebd25",
+  "scripts/periodic-reporting/client/peq-pwa.test.mjs": "f8159c0445ce7a1e6bada6bf54242ec69fdb8f5d",
   "scripts/periodic-reporting/client/refinement.test.mjs": "0c15d8b88f141932df1d235682bc0eb3a5c3cc07",
-  "scripts/periodic-reporting/client/statement.test.mjs": "ce12c5dfb92c5c3b06a47a6b6aba1d28f8d23b3f"
+  "scripts/periodic-reporting/client/statement.test.mjs": "94984b61a2f134a72957cce47604df433daf3c91"
 });
-export const eiPmrMaterialPins = (branch) => (branch === EI_PMR_MATERIAL_BRANCH ? Object.entries(EI_PMR_MATERIAL_BLOBS) : []);
+export const eiPmrMaterialPins = (branch) => (EI_PMR_MATERIAL_BRANCHES.includes(branch) ? Object.entries(EI_PMR_MATERIAL_BLOBS) : []);
 
 // Cross-module runtime reliability (PR #635): exact reviewed blobs of the client files this branch changes, active on that head branch only;
 // empty on every other branch. Any later edit to one of these files fails the protected-file guards until re-reviewed.

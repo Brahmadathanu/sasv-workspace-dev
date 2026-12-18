@@ -1,7 +1,7 @@
 /* production-execution-queue.js */
 import { supabase } from "./supabaseClient.js";
 import { installHomeNavigation } from "./sasv-home-nav.js";
-import { isPmOk, isPmBlocked, isRmClearForExecution, isFastConversion, rmGateState, pmGateState, rmDisplay, pmDisplay, laneLabel, laneClass, recommendedAction, executionLogic, laneCounts, lensMatches, lineClassLabel, EVIDENCE_REVIEW_TEXT, EVIDENCE_REVIEW_HINT } from "./peq-gate-state.js";
+import { isPmOk, isPmBlocked, isRmClearForExecution, isFastConversion, rmGateState, pmGateState, rmDisplay, pmDisplay, laneLabel, laneClass, recommendedAction, executionLogic, laneCounts, lensMatches, lineClassLabel, EVIDENCE_REVIEW_TEXT, EVIDENCE_REVIEW_HINT } from "./peq-gate-state.js?v=20261218-pr14";
 
 const MODULE_ID = "production-execution-queue";
 let PERM_CAN_VIEW = false;
