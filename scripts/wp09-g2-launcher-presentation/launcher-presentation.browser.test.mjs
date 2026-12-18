@@ -50,6 +50,16 @@ try {
     check(`O2 ${client}: flag unset => no presentation attribute, no families/subgroups, no shared-search bridge${client === "pwa" ? "; PWA basic search + Quick Access present independent of the flag" : ", no tools"}`, flags.attr === null && flags.fam === 0 && flags.ls === false);
     if (client === "pwa") {
       check("O2b pwa: flag unset => basic search input available and a search finds a visible module", await (async () => { await cur.page.fill("#hub-search-input", REG.pwa[0].label.slice(0, 4)); return (await cur.page.$$("#hub-search-results .hub-search__result")).length > 0; })());
+      await cur.page.evaluate(() => document.activeElement?.blur());
+      await cur.page.keyboard.press("Control+k");
+      check("O2c pwa: Ctrl+K focuses existing search and selects its query, flag unset", await cur.page.$eval("#hub-search-input", (e) => document.activeElement === e && e.selectionStart === 0 && e.selectionEnd === e.value.length));
+      await cur.page.evaluate(() => document.activeElement?.blur());
+      await cur.page.keyboard.press("Meta+k");
+      check("O2d pwa: Cmd+K also focuses search and selects the query", await cur.page.$eval("#hub-search-input", (e) => document.activeElement === e && e.selectionStart === 0 && e.selectionEnd === e.value.length));
+      await cur.page.keyboard.press("ArrowDown");
+      check("O2e pwa: ArrowDown moves to an enabled result", await cur.page.evaluate(() => document.activeElement?.matches("#hub-search-results a:not([aria-disabled='true'])")));
+      await cur.page.keyboard.press("Escape");
+      check("O2f pwa: Escape from a result clears search and restores focus", await cur.page.$eval("#hub-search-input", (e) => document.activeElement === e && !e.value && !document.querySelector("#hub-search-results li")));
     }
     await base.close(); await cur.close();
     for (const v of ["0", "true", "on", " 1", ""]) {
@@ -122,6 +132,8 @@ try {
     check("F4 electron: pin works with the family collapsed; Quick Access chip routes to the registered destination", qa.length === 1 && qa[0].id === "production-route-manager" && qa[0].href === regRoutes["production-route-manager"]);
     await s.close();
     const p = await open("pwa", { width: 390 });
+    await p.page.keyboard.press("Control+k");
+    check("F5a pwa: Ctrl+K focuses search with the presentation flag enabled", await p.page.$eval("#hub-search-input", (e) => document.activeElement === e));
     await p.page.fill("#hub-search-input", "route manager");
     await p.page.waitForTimeout(150);
     const pr = await p.page.$$eval("#hub-search-results .hub-search__result a", (as) => as.map((a) => ({ k: a.dataset.moduleKey, href: a.getAttribute("href") })));
@@ -265,6 +277,7 @@ try {
       await a.page.evaluate(() => { window.__NO_SESSION = true; window.dispatchEvent(new Event("pageshow")); });
       await a.page.waitForTimeout(700);
       check("P7 pwa: sign-out clears tools (no pins/search state remain)", (await a.page.$$eval("#hub-tools *", (e) => e.length)) === 0);
+      check("P7b pwa: after sign-out Ctrl+K is not intercepted", await a.page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }))));
     } else {
       await a.page.close();
       const b = await open(client, { storage: seed, context: ctx, userId: U_B });
@@ -312,6 +325,7 @@ try {
     const cleared = await pending.page.evaluate(() => document.querySelectorAll("#hub-tools *, #hub-root a[data-module-key]").length === 0);
     check(`R1 pwa (${mode}): tools/search/modules disappear while revalidation permissions are held`, cleared);
     check(`R1b pwa (${mode}): loading status is shown without module disclosure`, await pending.page.evaluate(() => document.querySelector("#hub-root[aria-busy='true'] [role='status']")?.textContent.includes("Checking your access") === true));
+    check(`R1c pwa (${mode}): Ctrl+K is not intercepted during access revalidation`, await pending.page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }))));
     await pending.page.evaluate((user) => {
       window.__USER_ID = user; window.__GRANTS = [];
       for (const callback of window.__AUTH_CALLBACKS || []) callback("SIGNED_IN", { user: { id: user } });
@@ -321,6 +335,8 @@ try {
     check(`R2 pwa (${mode}): changed SIGNED_IN is queued and stale response never republishes tools`, await pending.page.evaluate(() => document.querySelectorAll("#hub-tools *, #hub-root a[data-module-key]").length === 0));
     await pending.page.evaluate(() => { window.__HOLD_PERMISSIONS = false; window.__PERM_PENDING.shift().resolve(); });
     await pending.page.waitForSelector("#hub-search-input");
+    await pending.page.keyboard.press("Control+k");
+    check(`R3a pwa (${mode}): Ctrl+K focuses the newly rendered search input`, await pending.page.$eval("#hub-search-input", (e) => document.activeElement === e));
     await pending.page.fill("#hub-search-input", rows[0].label);
     check(`R3 pwa (${mode}): final denied identity gets neither prior pins, modules nor search hits`, await pending.page.evaluate(() => document.querySelectorAll("#hub-quick a, #hub-root a[data-module-key], #hub-search-results .hub-search__result").length === 0));
     await pending.close();
