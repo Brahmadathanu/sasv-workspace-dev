@@ -631,16 +631,762 @@ CREATE VIEW public.v_product_rm_requirement_unit AS
    FROM final_rm_nodes n
      LEFT JOIN inv_stock_item i ON i.id = n.node_item_id
      LEFT JOIN inv_uom u ON u.id = n.node_uom_id;
+
+-- Production-shaped leaf inputs for exact remaining reader definitions.
+ALTER TABLE bmr_card_not_initiated ADD COLUMN product_id bigint, ADD COLUMN item text, ADD COLUMN bn text, ADD COLUMN batch_size numeric, ADD COLUMN uom text, ADD COLUMN created_at timestamptz;
+UPDATE bmr_card_not_initiated n SET product_id=b.product_id,item=b.item,bn=b.bn,batch_size=b.batch_size,uom=b.uom,created_at=b.created_at FROM bmr_details b WHERE b.id=n.bmr_id;
+ALTER TABLE fg_bulk_stock ADD COLUMN item text, ADD COLUMN on_hand_qty_uom text, ADD COLUMN last_updated timestamptz;
+CREATE TABLE public.v_ppq_bottled_stock_by_batch_product_base(product_id bigint,batch_number text,bottled_on_hand_units numeric,bottled_on_hand_base_qty numeric);
+CREATE TABLE public.v_batch_transfer_out_agg(product_id bigint,batch_number text,transferred_out_base_qty numeric,transferred_out_amount numeric,last_transfer_date date);
+INSERT INTO fg_bulk_stock(product_id,bn,qty_on_hand,item,on_hand_qty_uom,last_updated) VALUES(4,'WIP-1',5,'Second linked product','Kg',now());
+CREATE VIEW public.v_product_details AS SELECT id product_id,item product_name,status,uom_base FROM products;
+CREATE VIEW public.v_batch_canonical_in_process WITH (security_invoker=true) AS WITH ni AS (
+         SELECT n.product_id,
+            n.item AS product_name,
+            n.bn AS batch_number,
+            (n.bmr_id)::bigint AS bmr_id,
+            n.batch_size AS batch_size_declared,
+            n.uom AS batch_uom,
+            n.created_at AS not_initiated_created_at,
+            true AS has_not_initiated,
+            false AS has_wip,
+            false AS has_fg_bulk,
+            false AS has_bottled
+           FROM bmr_card_not_initiated n
+        ), wip AS (
+         SELECT (w.product_id)::bigint AS product_id,
+            w.item AS product_name,
+            w.batch_number,
+            NULL::bigint AS bmr_id,
+            w.batch_size AS batch_size_declared,
+            w.batch_uom,
+            NULL::timestamp with time zone AS not_initiated_created_at,
+            false AS has_not_initiated,
+            true AS has_wip,
+            false AS has_fg_bulk,
+            false AS has_bottled,
+            w.started_on AS wip_started_on,
+            w.due_date AS wip_due_date
+           FROM v_wip_batches w
+          WHERE (w.product_id IS NOT NULL)
+        ), fgb AS (
+         SELECT (f.product_id)::bigint AS product_id,
+            f.item AS product_name,
+            f.bn AS batch_number,
+            NULL::bigint AS bmr_id,
+            NULL::numeric AS batch_size_declared,
+            f.on_hand_qty_uom AS batch_uom,
+            NULL::timestamp with time zone AS not_initiated_created_at,
+            false AS has_not_initiated,
+            false AS has_wip,
+            true AS has_fg_bulk,
+            false AS has_bottled,
+            max(f.last_updated) AS last_fg_bulk_updated,
+            sum(COALESCE(f.qty_on_hand, (0)::numeric)) AS fg_bulk_on_hand_base_qty
+           FROM fg_bulk_stock f
+          WHERE (COALESCE(f.qty_on_hand, (0)::numeric) > (0)::numeric)
+          GROUP BY f.product_id, f.item, f.bn, f.on_hand_qty_uom
+        ), bot AS (
+         SELECT pbb.product_id,
+            p.item AS product_name,
+            pbb.batch_number,
+            NULL::bigint AS bmr_id,
+            NULL::numeric AS batch_size_declared,
+            NULL::text AS batch_uom,
+            NULL::timestamp with time zone AS not_initiated_created_at,
+            false AS has_not_initiated,
+            false AS has_wip,
+            false AS has_fg_bulk,
+            true AS has_bottled,
+            pbb.bottled_on_hand_units,
+            pbb.bottled_on_hand_base_qty
+           FROM (v_ppq_bottled_stock_by_batch_product_base pbb
+             JOIN products p ON ((p.id = pbb.product_id)))
+        ), tr AS (
+         SELECT x.product_id,
+            p.item AS product_name,
+            x.batch_number,
+            NULL::bigint AS bmr_id,
+            NULL::numeric AS batch_size_declared,
+            NULL::text AS batch_uom,
+            NULL::timestamp with time zone AS not_initiated_created_at,
+            false AS has_not_initiated,
+            false AS has_wip,
+            false AS has_fg_bulk,
+            false AS has_bottled,
+            true AS has_transfer,
+            x.transferred_out_base_qty,
+            x.transferred_out_amount,
+            x.last_transfer_date
+           FROM (v_batch_transfer_out_agg x
+             JOIN products p ON ((p.id = x.product_id)))
+        ), signals AS (
+         SELECT ni.product_id,
+            ni.product_name,
+            ni.batch_number,
+            ni.bmr_id,
+            ni.batch_size_declared,
+            ni.batch_uom,
+            ni.not_initiated_created_at,
+            NULL::date AS wip_started_on,
+            NULL::date AS wip_due_date,
+            NULL::timestamp with time zone AS last_fg_bulk_updated,
+            NULL::numeric AS fg_bulk_on_hand_base_qty,
+            NULL::numeric AS bottled_on_hand_units,
+            NULL::numeric AS bottled_on_hand_base_qty,
+            false AS has_transfer,
+            NULL::numeric AS transferred_out_base_qty,
+            NULL::numeric AS transferred_out_amount,
+            NULL::date AS last_transfer_date,
+            ni.has_not_initiated,
+            ni.has_wip,
+            ni.has_fg_bulk,
+            ni.has_bottled
+           FROM ni
+        UNION ALL
+         SELECT wip.product_id,
+            wip.product_name,
+            wip.batch_number,
+            wip.bmr_id,
+            wip.batch_size_declared,
+            wip.batch_uom,
+            wip.not_initiated_created_at,
+            wip.wip_started_on,
+            wip.wip_due_date,
+            NULL::timestamp with time zone AS timestamptz,
+            NULL::numeric AS "numeric",
+            NULL::numeric AS "numeric",
+            NULL::numeric AS "numeric",
+            false,
+            NULL::numeric AS "numeric",
+            NULL::numeric AS "numeric",
+            NULL::date AS date,
+            wip.has_not_initiated,
+            wip.has_wip,
+            wip.has_fg_bulk,
+            wip.has_bottled
+           FROM wip
+        UNION ALL
+         SELECT fgb.product_id,
+            fgb.product_name,
+            fgb.batch_number,
+            fgb.bmr_id,
+            fgb.batch_size_declared,
+            fgb.batch_uom,
+            fgb.not_initiated_created_at,
+            NULL::date AS date,
+            NULL::date AS date,
+            fgb.last_fg_bulk_updated,
+            fgb.fg_bulk_on_hand_base_qty,
+            NULL::numeric AS "numeric",
+            NULL::numeric AS "numeric",
+            false,
+            NULL::numeric AS "numeric",
+            NULL::numeric AS "numeric",
+            NULL::date AS date,
+            fgb.has_not_initiated,
+            fgb.has_wip,
+            fgb.has_fg_bulk,
+            fgb.has_bottled
+           FROM fgb
+        UNION ALL
+         SELECT bot.product_id,
+            bot.product_name,
+            bot.batch_number,
+            bot.bmr_id,
+            bot.batch_size_declared,
+            bot.batch_uom,
+            bot.not_initiated_created_at,
+            NULL::date AS date,
+            NULL::date AS date,
+            NULL::timestamp with time zone AS timestamptz,
+            NULL::numeric AS "numeric",
+            bot.bottled_on_hand_units,
+            bot.bottled_on_hand_base_qty,
+            false,
+            NULL::numeric AS "numeric",
+            NULL::numeric AS "numeric",
+            NULL::date AS date,
+            bot.has_not_initiated,
+            bot.has_wip,
+            bot.has_fg_bulk,
+            bot.has_bottled
+           FROM bot
+        UNION ALL
+         SELECT tr.product_id,
+            tr.product_name,
+            tr.batch_number,
+            tr.bmr_id,
+            tr.batch_size_declared,
+            tr.batch_uom,
+            tr.not_initiated_created_at,
+            NULL::date AS date,
+            NULL::date AS date,
+            NULL::timestamp with time zone AS timestamptz,
+            NULL::numeric AS "numeric",
+            NULL::numeric AS "numeric",
+            NULL::numeric AS "numeric",
+            tr.has_transfer,
+            tr.transferred_out_base_qty,
+            tr.transferred_out_amount,
+            tr.last_transfer_date,
+            false,
+            false,
+            false,
+            false
+           FROM tr
+        ), rolled AS (
+         SELECT s.product_id,
+            max(s.product_name) AS product_name,
+            s.batch_number,
+            max(s.bmr_id) AS bmr_id,
+            max(s.batch_size_declared) FILTER (WHERE s.has_not_initiated) AS batch_size_from_not_initiated,
+            max(s.batch_size_declared) FILTER (WHERE s.has_wip) AS batch_size_from_wip,
+            max(s.batch_uom) FILTER (WHERE s.has_not_initiated) AS batch_uom_from_not_initiated,
+            max(s.batch_uom) FILTER (WHERE s.has_wip) AS batch_uom_from_wip,
+            min(s.not_initiated_created_at) AS not_initiated_created_at,
+            min(s.wip_started_on) AS wip_started_on,
+            min(s.wip_due_date) AS wip_due_date,
+            max(s.last_fg_bulk_updated) AS last_fg_bulk_updated,
+            sum(COALESCE(s.fg_bulk_on_hand_base_qty, (0)::numeric)) AS fg_bulk_on_hand_base_qty,
+            sum(COALESCE(s.bottled_on_hand_units, (0)::numeric)) AS bottled_on_hand_units,
+            sum(COALESCE(s.bottled_on_hand_base_qty, (0)::numeric)) AS bottled_on_hand_base_qty,
+            bool_or(s.has_not_initiated) AS has_not_initiated,
+            bool_or(s.has_wip) AS has_wip,
+            bool_or(s.has_fg_bulk) AS has_fg_bulk,
+            bool_or(s.has_bottled) AS has_bottled,
+            bool_or(s.has_transfer) AS has_transfer,
+            sum(COALESCE(s.transferred_out_base_qty, (0)::numeric)) AS transferred_out_base_qty,
+            sum(COALESCE(s.transferred_out_amount, (0)::numeric)) AS transferred_out_amount,
+            max(s.last_transfer_date) AS last_transfer_date
+           FROM signals s
+          GROUP BY s.product_id, s.batch_number
+        ), enriched AS (
+         SELECT r.product_id,
+            r.product_name,
+            r.batch_number,
+            r.bmr_id,
+            r.batch_size_from_not_initiated,
+            r.batch_size_from_wip,
+            r.batch_uom_from_not_initiated,
+            r.batch_uom_from_wip,
+            r.not_initiated_created_at,
+            r.wip_started_on,
+            r.wip_due_date,
+            r.last_fg_bulk_updated,
+            r.fg_bulk_on_hand_base_qty,
+            r.bottled_on_hand_units,
+            r.bottled_on_hand_base_qty,
+            r.has_not_initiated,
+            r.has_wip,
+            r.has_fg_bulk,
+            r.has_bottled,
+            r.has_transfer,
+            r.transferred_out_base_qty,
+            r.transferred_out_amount,
+            r.last_transfer_date,
+            COALESCE(r.batch_size_from_wip, r.batch_size_from_not_initiated, bd.batch_size) AS batch_size_declared,
+            COALESCE(r.batch_uom_from_wip, r.batch_uom_from_not_initiated, bd.uom) AS batch_uom,
+            (bh.process_loss_pct)::numeric AS process_loss_pct,
+            p.uom_base AS base_uom_code
+           FROM (((rolled r
+             LEFT JOIN rm_bom_header bh ON ((bh.product_id = r.product_id)))
+             LEFT JOIN products p ON ((p.id = r.product_id)))
+             LEFT JOIN bmr_details bd ON (((bd.product_id = r.product_id) AND (bd.bn = r.batch_number))))
+        )
+ SELECT product_id,
+    product_name,
+    batch_number,
+    bmr_id,
+    batch_uom,
+    batch_size_declared,
+        CASE
+            WHEN (((((has_wip)::integer + (has_fg_bulk)::integer) + (has_bottled)::integer) + (has_not_initiated)::integer) > 1) THEN 'MIXED'::text
+            WHEN has_wip THEN 'WIP'::text
+            WHEN has_not_initiated THEN 'NOT_INITIATED'::text
+            WHEN has_fg_bulk THEN 'FG_BULK'::text
+            WHEN has_bottled THEN 'BOTTLED'::text
+            WHEN has_transfer THEN 'TRANSFERRED_ONLY'::text
+            ELSE 'UNKNOWN'::text
+        END AS primary_state,
+    array_remove(ARRAY[
+        CASE
+            WHEN has_not_initiated THEN 'not_initiated'::text
+            ELSE NULL::text
+        END,
+        CASE
+            WHEN has_wip THEN 'wip'::text
+            ELSE NULL::text
+        END,
+        CASE
+            WHEN has_fg_bulk THEN 'fg_bulk'::text
+            ELSE NULL::text
+        END,
+        CASE
+            WHEN has_bottled THEN 'bottled'::text
+            ELSE NULL::text
+        END,
+        CASE
+            WHEN has_transfer THEN 'transfer'::text
+            ELSE NULL::text
+        END], NULL::text) AS state_sources,
+    has_not_initiated,
+    has_wip,
+    has_fg_bulk,
+    has_bottled,
+    has_transfer,
+    not_initiated_created_at,
+    wip_started_on,
+    wip_due_date,
+    last_fg_bulk_updated,
+    last_transfer_date,
+    COALESCE(process_loss_pct, (0)::numeric) AS process_loss_pct,
+    base_uom_code,
+        CASE
+            WHEN (batch_size_declared IS NULL) THEN NULL::numeric
+            ELSE (batch_size_declared * ((1)::numeric - (COALESCE(process_loss_pct, (0)::numeric) / 100.0)))
+        END AS expected_output_base_qty,
+    fg_bulk_on_hand_base_qty,
+    bottled_on_hand_units,
+    COALESCE(transferred_out_base_qty, (0)::numeric) AS transferred_out_base_qty,
+    transferred_out_amount,
+        CASE
+            WHEN (batch_size_declared IS NULL) THEN NULL::numeric
+            ELSE GREATEST(((batch_size_declared * ((1)::numeric - (COALESCE(process_loss_pct, (0)::numeric) / 100.0))) - COALESCE(transferred_out_base_qty, (0)::numeric)), (0)::numeric)
+        END AS in_system_base_qty_est,
+    bottled_on_hand_base_qty
+   FROM enriched e;
+CREATE VIEW public.v_picker_products AS SELECT product_id AS id,
+    product_name AS label,
+    uom_base AS uom_code
+   FROM v_product_details v
+  WHERE ((COALESCE(status, ''::text) ~~* 'active'::text) OR (EXISTS ( SELECT 1
+           FROM rm_bom_header h
+          WHERE (h.product_id = v.product_id))))
+  ORDER BY product_name;
+CREATE TABLE public.inv_rm_form_conversion(consume_stock_item_id bigint,purchase_stock_item_id bigint,factor numeric,consume_uom_id bigint,purchase_uom_id bigint,is_active bool,effective_from date,effective_to date);
+CREATE VIEW public.v_product_rm_requirement_unit_purchase_form AS WITH active_conversion AS (
+         SELECT inv_rm_form_conversion.consume_stock_item_id,
+            inv_rm_form_conversion.purchase_stock_item_id,
+            inv_rm_form_conversion.factor,
+            inv_rm_form_conversion.consume_uom_id,
+            inv_rm_form_conversion.purchase_uom_id
+           FROM inv_rm_form_conversion
+          WHERE inv_rm_form_conversion.is_active = true AND (inv_rm_form_conversion.effective_from IS NULL OR inv_rm_form_conversion.effective_from <= CURRENT_DATE) AND (inv_rm_form_conversion.effective_to IS NULL OR inv_rm_form_conversion.effective_to >= CURRENT_DATE)
+        ), converted AS (
+         SELECT r.product_id,
+            r.product_name,
+            r.product_base_uom,
+            r.conversion_to_base,
+            r.root_bom_id,
+            r.reference_output_qty,
+            r.reference_output_uom_id,
+            r.reference_output_uom_code,
+            r.process_loss_pct,
+            r.consume_stock_item_id,
+            r.consume_stock_item_name,
+            COALESCE(c_1.purchase_stock_item_id, r.consume_stock_item_id) AS purchase_stock_item_id,
+            r.required_uom_id AS consume_uom_id,
+            r.required_uom_code AS consume_uom_code,
+            COALESCE(c_1.purchase_uom_id, r.required_uom_id) AS purchase_uom_id,
+            r.qty_consume_form_per_base_unit,
+            r.qty_consume_form_per_base_unit * COALESCE(c_1.factor, 1::numeric) AS qty_purchase_form_per_base_unit,
+            COALESCE(c_1.factor, 1::numeric) AS form_conversion_factor,
+            c_1.purchase_stock_item_id IS NOT NULL AS form_conversion_applied,
+            r.wastage_pct,
+            r.is_optional,
+            r.source,
+            r.level,
+            r.parent_bom_type,
+            r.explosion_path,
+            r.calculation_warning_flag,
+            r.calculation_warning_code
+           FROM v_product_rm_requirement_unit r
+             LEFT JOIN active_conversion c_1 ON c_1.consume_stock_item_id = r.consume_stock_item_id
+        )
+ SELECT c.product_id,
+    c.product_name,
+    c.product_base_uom,
+    c.conversion_to_base,
+    c.root_bom_id,
+    c.reference_output_qty,
+    c.reference_output_uom_id,
+    c.reference_output_uom_code,
+    c.process_loss_pct,
+    c.consume_stock_item_id,
+    c.consume_stock_item_name,
+    c.purchase_stock_item_id,
+    pi.name AS purchase_stock_item_name,
+    c.consume_uom_id,
+    c.consume_uom_code,
+    c.purchase_uom_id,
+    pu.code AS purchase_uom_code,
+    c.qty_consume_form_per_base_unit,
+    c.qty_purchase_form_per_base_unit,
+    c.form_conversion_factor,
+    c.form_conversion_applied,
+    c.wastage_pct,
+    c.is_optional,
+    c.source,
+    c.level,
+    c.parent_bom_type,
+    c.explosion_path,
+    c.calculation_warning_flag,
+    c.calculation_warning_code
+   FROM converted c
+     LEFT JOIN inv_stock_item pi ON pi.id = c.purchase_stock_item_id
+     LEFT JOIN inv_uom pu ON pu.id = c.purchase_uom_id;
+CREATE SCHEMA IF NOT EXISTS costing;
+CREATE TABLE costing.v_material_rate_effective(stock_item_id bigint,selected_rate numeric,rate_source text,rate_date date,warning_flag bool,warning_code text,warning_text text);
+INSERT INTO costing.v_material_rate_effective VALUES (10,10,'FIXTURE',current_date,false,null,null),(11,20,'FIXTURE',current_date,false,null,null);
+CREATE VIEW costing.v_product_rm_standard_cost_line AS SELECT r.product_id,
+    r.product_name,
+    r.product_base_uom,
+    r.conversion_to_base,
+    r.root_bom_id,
+    r.reference_output_qty,
+    r.reference_output_uom_code,
+    r.process_loss_pct,
+    r.consume_stock_item_id,
+    r.consume_stock_item_name,
+    r.purchase_stock_item_id,
+    r.purchase_stock_item_name,
+    r.consume_uom_id,
+    r.consume_uom_code,
+    r.purchase_uom_id,
+    r.purchase_uom_code,
+    r.qty_consume_form_per_base_unit,
+    r.qty_purchase_form_per_base_unit,
+    r.form_conversion_factor,
+    r.form_conversion_applied,
+    r.source,
+    r.level,
+    r.parent_bom_type,
+    r.explosion_path,
+    COALESCE(r.is_optional, false) AS is_optional,
+    rate.selected_rate,
+    rate.rate_source,
+    rate.rate_date,
+    rate.warning_flag AS rate_warning_flag,
+    rate.warning_code AS rate_warning_code,
+    rate.warning_text AS rate_warning_text,
+        CASE
+            WHEN (rate.selected_rate IS NOT NULL) THEN (r.qty_purchase_form_per_base_unit * rate.selected_rate)
+            ELSE NULL::numeric
+        END AS rm_cost_per_base_unit_line,
+        CASE
+            WHEN (r.calculation_warning_flag = true) THEN 'REVIEW_CALCULATION'::text
+            WHEN ((rate.selected_rate IS NULL) AND (COALESCE(r.is_optional, false) = false)) THEN 'BLOCKING_MISSING_REQUIRED_RATE'::text
+            WHEN ((rate.selected_rate IS NULL) AND (COALESCE(r.is_optional, false) = true)) THEN 'OPTIONAL_MISSING_RATE'::text
+            WHEN (rate.warning_code = ANY (ARRAY['STALE_PURCHASE_RATE'::text, 'STOCK_VALUATION_FALLBACK'::text, 'MANUAL_RATE_USED'::text])) THEN 'REVIEW_RATE'::text
+            ELSE 'OK'::text
+        END AS action_required,
+        CASE
+            WHEN ((rate.selected_rate IS NULL) AND (COALESCE(r.is_optional, false) = false)) THEN true
+            WHEN (r.calculation_warning_flag = true) THEN true
+            ELSE false
+        END AS approval_block_flag,
+    r.calculation_warning_flag,
+    r.calculation_warning_code
+   FROM (v_product_rm_requirement_unit_purchase_form r
+     LEFT JOIN costing.v_material_rate_effective rate ON ((rate.stock_item_id = r.purchase_stock_item_id)));
+CREATE TABLE costing.route_batch_charge_unit_mass(product_id bigint,unit_mass_kg numeric,effective_from date,effective_to date);
+CREATE TABLE costing.internal_material_source_lineage(id bigint PRIMARY KEY,consume_stock_item_id bigint,source_product_id bigint,transfer_uom_id bigint,status text,effective_from date,effective_to date);
+INSERT INTO costing.internal_material_source_lineage VALUES(1,10,3,1,'DRAFT',current_date,null),(2,20,5,1,'DRAFT',current_date,null);
+CREATE FUNCTION costing.fn_preview_standard_batch_workload(bigint) RETURNS TABLE(product_id bigint, product_name text, preferred_batch_size numeric, base_uom text, foundation_status text) LANGUAGE sql STABLE AS $stub$
+ SELECT id,item,40::numeric,uom_base,'STANDARD_BATCH_REFERENCE_READY'::text FROM public.products
+$stub$;
+CREATE OR REPLACE FUNCTION costing.fn_preview_canonical_rm_loss_boundary(p_refresh_run_id bigint)
+ RETURNS TABLE(product_id bigint, product_name text, preferred_batch_size numeric, base_uom text, rm_bom_id bigint, rm_reference_output_qty numeric, rm_process_loss_pct numeric, rm_input_multiplier numeric, output_basis_status text)
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'costing', 'public', 'pg_temp'
+AS $function$
+select b.product_id,b.product_name,b.preferred_batch_size,b.base_uom,
+h.id::bigint,h.reference_output_qty,h.process_loss_pct,
+case when h.process_loss_pct between 0 and 0.999999 then 1+h.process_loss_pct else null::numeric end,
+case when h.id is null then 'BLOCKED_MISSING_RM_BOM'
+when h.process_loss_pct is null or h.process_loss_pct<0 or h.process_loss_pct>=1 then 'BLOCKED_INVALID_PROCESS_LOSS'
+else 'RM_INPUT_ALLOWANCE_VERIFIED_OUTPUT_NOT_INFERRED' end
+from costing.fn_preview_standard_batch_workload(p_refresh_run_id) b
+left join public.rm_bom_header h on h.product_id=b.product_id
+$function$;
+CREATE OR REPLACE FUNCTION costing.fn_preview_standard_batch_net_output(p_refresh_run_id bigint)
+ RETURNS TABLE(product_id bigint, product_name text, base_uom text, preferred_batch_input numeric, rm_bom_id bigint, process_loss_fraction numeric, expected_net_output numeric, output_status text)
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'costing', 'public', 'pg_temp'
+AS $function$
+select b.product_id,b.product_name,b.base_uom,b.preferred_batch_size,h.id::bigint,h.process_loss_pct,
+case when b.foundation_status='STANDARD_BATCH_REFERENCE_READY' and h.process_loss_pct>=0 and h.process_loss_pct<1
+then case when lower(btrim(b.base_uom))='nos' then round(b.preferred_batch_size*(1-h.process_loss_pct),0)
+else b.preferred_batch_size*(1-h.process_loss_pct) end else null::numeric end,
+case when b.foundation_status<>'STANDARD_BATCH_REFERENCE_READY' then 'BLOCKED_BATCH_REFERENCE'
+when h.id is null then 'BLOCKED_RM_BOM_MISSING'
+when h.process_loss_pct is null or h.process_loss_pct<0 or h.process_loss_pct>=1 then 'BLOCKED_INVALID_LOSS'
+when lower(btrim(b.base_uom))='nos' and round(b.preferred_batch_size*(1-h.process_loss_pct),0)<=0 then 'BLOCKED_ZERO_ROUNDED_OUTPUT'
+when b.preferred_batch_size*(1-h.process_loss_pct)<=0 then 'BLOCKED_ZERO_OUTPUT'
+else 'READY_EXPECTED_NET_OUTPUT' end
+from costing.fn_preview_standard_batch_workload(p_refresh_run_id) b
+left join public.rm_bom_header h on h.product_id=b.product_id
+$function$;
+CREATE OR REPLACE FUNCTION costing.fn_route_batch_charge(p_product_id bigint, p_batch_size numeric, p_base_uom text, p_valuation_date date)
+ RETURNS TABLE(solid_kg numeric, output_qty numeric, output_uom text, charge_source text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'costing', 'public', 'pg_temp'
+AS $function$
+  with um as (select u.unit_mass_kg from costing.route_batch_charge_unit_mass u
+               where u.product_id = p_product_id and u.effective_from <= p_valuation_date
+                 and (u.effective_to is null or u.effective_to >= p_valuation_date)
+               order by u.effective_from desc limit 1),
+  h as (select h.id, h.reference_output_qty ref from public.rm_bom_header h
+         where h.product_id = p_product_id and coalesce(h.reference_output_qty,0) > 0 order by h.id desc limit 1),
+  b as (select h.ref,
+               sum(l.qty_per_reference_output * case u.code when 'Kg' then 1 when 'g' then 0.001 else 0 end) kg,
+               sum(l.qty_per_reference_output * case u.code when 'L' then 1 when 'mL' then 0.001 else 0 end) lt
+          from h join public.rm_bom_line l on l.rm_bom_id = h.id join public.inv_uom u on u.id = l.uom_id
+         group by h.ref)
+  select case when (select unit_mass_kg from um) is not null then p_batch_size * (select unit_mass_kg from um)
+              when p_base_uom = 'Kg' then p_batch_size
+              when (select kg from b) > 0 then p_batch_size * (select kg from b) / (select ref from b)
+              when p_base_uom = 'L' then p_batch_size
+              when (select kg + lt from b) > 0 then p_batch_size * (select kg + lt from b) / (select ref from b) end,
+         case when (select unit_mass_kg from um) is not null then p_batch_size * (select unit_mass_kg from um)
+              when p_base_uom in ('Kg','L') then p_batch_size
+              when (select kg + lt from b) > 0 then p_batch_size * (select kg + lt from b) / (select ref from b) end,
+         case when (select unit_mass_kg from um) is null and p_base_uom = 'L' then 'L' else 'Kg' end,
+         case when (select unit_mass_kg from um) is not null then 'UNIT_MASS_OVERRIDE'
+              when p_base_uom in ('Kg','L') or (select kg + lt from b) > 0 then 'BATCH_SIZE_REF_AND_RM_BOM'
+              else 'NO_CHARGE_EVIDENCE_ONE_LOAD' end
+$function$;
+CREATE OR REPLACE FUNCTION costing.fn_validate_internal_material_source_lineage(p_lineage_id bigint)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'costing', 'public', 'pg_temp'
+AS $function$
+declare
+  v costing.internal_material_source_lineage%rowtype;
+  v_stock_name text;
+  v_source_name text;
+  v_source_status text;
+  v_transfer_uom text;
+  v_overlap_count bigint;
+  v_cycle boolean := false;
+  v_ok boolean;
+  v_issues jsonb := '[]'::jsonb;
+begin
+  select * into v
+  from costing.internal_material_source_lineage
+  where id=p_lineage_id;
+
+  if not found then
+    return jsonb_build_object('ok',false,'lineage_id',p_lineage_id,'issues',jsonb_build_array('LINEAGE_NOT_FOUND'));
+  end if;
+
+  select name into v_stock_name from public.inv_stock_item where id=v.consume_stock_item_id;
+  select item,status into v_source_name,v_source_status from public.products where id=v.source_product_id;
+  select code into v_transfer_uom from public.inv_uom where id=v.transfer_uom_id;
+
+  if v_source_status is distinct from 'Active' then
+    v_issues := v_issues || jsonb_build_array('SOURCE_PRODUCT_NOT_ACTIVE');
+  end if;
+
+  if upper(coalesce(v_transfer_uom,'')) not in ('KG','L','NOS') then
+    v_issues := v_issues || jsonb_build_array('UNSUPPORTED_TRANSFER_UOM');
+  end if;
+
+  select count(*) into v_overlap_count
+  from costing.internal_material_source_lineage x
+  where x.id<>v.id
+    and x.consume_stock_item_id=v.consume_stock_item_id
+    and x.status='APPROVED'
+    and daterange(x.effective_from,coalesce(x.effective_to,'infinity'::date),'[]')
+        && daterange(v.effective_from,coalesce(v.effective_to,'infinity'::date),'[]');
+
+  if v_overlap_count>0 then
+    v_issues := v_issues || jsonb_build_array('OVERLAPPING_APPROVED_LINEAGE');
+  end if;
+
+  /*
+    Cycle semantics are based on actual BOM dependencies, not name equality.
+    Each active/draft lineage creates graph edges:
+      consumer Product (whose RM BOM consumes the stock item)
+        -> source Product.
+    The candidate is cyclic only if its source Product can already reach one
+    of the candidate's consumer Products through that graph.
+  */
+  with recursive all_lineage as (
+    select x.consume_stock_item_id,x.source_product_id
+    from costing.internal_material_source_lineage x
+    where x.status in ('DRAFT','APPROVED')
+  ), edges as (
+    select distinct h.product_id as consumer_product_id,
+                    l.source_product_id
+    from public.rm_bom_header h
+    join public.rm_bom_line bl on bl.rm_bom_id=h.id
+    join all_lineage l on l.consume_stock_item_id=bl.stock_item_id
+  ), candidate_consumers as (
+    select distinct h.product_id
+    from public.rm_bom_header h
+    join public.rm_bom_line bl on bl.rm_bom_id=h.id
+    where bl.stock_item_id=v.consume_stock_item_id
+  ), walk(product_id,path,depth) as (
+    select v.source_product_id,array[v.source_product_id]::bigint[],0
+    union all
+    select e.source_product_id,w.path||e.source_product_id,w.depth+1
+    from walk w
+    join edges e on e.consumer_product_id=w.product_id
+    where w.depth<30
+      and not e.source_product_id=any(w.path)
+  )
+  select exists(
+    select 1
+    from walk w
+    join candidate_consumers c on c.product_id=w.product_id
+  ) into v_cycle;
+
+  if v_cycle then
+    v_issues := v_issues || jsonb_build_array('LINEAGE_CYCLE_DETECTED');
+  end if;
+
+  v_ok := jsonb_array_length(v_issues)=0;
+
+  return jsonb_build_object(
+    'ok',v_ok,
+    'lineage_id',v.id,
+    'status',v.status,
+    'consume_stock_item_id',v.consume_stock_item_id,
+    'consume_stock_item_name',v_stock_name,
+    'source_product_id',v.source_product_id,
+    'source_product_name',v_source_name,
+    'source_product_status',v_source_status,
+    'transfer_uom',v_transfer_uom,
+    'effective_from',v.effective_from,
+    'effective_to',v.effective_to,
+    'overlapping_approved_count',v_overlap_count,
+    'cycle_detected',v_cycle,
+    'issues',v_issues
+  );
+end;
+$function$;
+CREATE TABLE app_private.mv_production_priority_queue_current_month(month_start date,queue_lane text,priority_rank_v4 integer,product_id bigint,product_name text,batch_number text,primary_state text);
+CREATE TABLE public.v_stock_current_by_item(inv_stock_item_id bigint,qty_value numeric);
+INSERT INTO v_stock_current_by_item VALUES(10,20),(11,20);
+UPDATE bmr_details SET created_at=CASE product_id WHEN 1 THEN now()-interval '3 days' WHEN 3 THEN now()-interval '2 days' ELSE now()-interval '1 day' END;
+INSERT INTO app_private.mv_production_priority_queue_current_month
+ SELECT date_trunc('month',current_date)::date,'FIXTURE',product_id::integer,product_id,item,bn,CASE WHEN product_id=4 THEN 'MIXED' ELSE 'NOT_INITIATED' END FROM bmr_details;
+CREATE VIEW public.v_rm_reservation_priority_current_month AS WITH params AS (
+         SELECT (date_trunc('month'::text, (CURRENT_DATE)::timestamp with time zone))::date AS month_start
+        ), pq AS (
+         SELECT q.month_start,
+            q.queue_lane,
+            q.priority_rank_v4,
+            q.product_id,
+            q.product_name,
+            q.batch_number,
+            q.primary_state,
+            COALESCE(b.created_at, '1900-01-01 00:00:00'::timestamp without time zone) AS batch_created_at
+           FROM (app_private.mv_production_priority_queue_current_month q
+             LEFT JOIN bmr_details b ON (((b.product_id = q.product_id) AND (b.bn = q.batch_number))))
+          WHERE ((q.month_start = ( SELECT params.month_start
+                   FROM params)) AND (q.primary_state = ANY (ARRAY['NOT_INITIATED'::text, 'WIP'::text, 'MIXED'::text])))
+        ), rm_stock AS (
+         SELECT s.inv_stock_item_id AS rm_stock_item_id,
+            COALESCE(s.qty_value, (0)::numeric) AS stock_qty_current
+           FROM v_stock_current_by_item s
+        ), demand AS (
+         SELECT pq.month_start,
+            pq.queue_lane,
+            pq.priority_rank_v4,
+            pq.product_id,
+            pq.product_name,
+            pq.batch_number,
+            pq.primary_state,
+            m.batch_id,
+            m.rm_stock_item_id,
+            m.rm_name,
+            m.rm_uom,
+            COALESCE(m.planned_rm_qty, (0)::numeric) AS planned_rm_qty,
+            COALESCE(m.issued_rm_qty, (0)::numeric) AS issued_rm_qty,
+            COALESCE(m.is_optional_rm, false) AS is_optional_rm,
+            COALESCE(m.rm_procurement_mode, 'stock_required'::text) AS rm_procurement_mode,
+            COALESCE(m.has_unassigned_issues, false) AS has_unassigned_issues,
+            GREATEST((COALESCE(m.planned_rm_qty, (0)::numeric) - COALESCE(m.issued_rm_qty, (0)::numeric)), (0)::numeric) AS required_from_stock_qty,
+            pq.batch_created_at
+           FROM (v_mrp_rm_by_batch m
+             JOIN pq ON (((pq.product_id = m.product_id) AND (pq.batch_number = m.batch_number))))
+          WHERE ((COALESCE(m.is_optional_rm, false) = false) AND (COALESCE(m.rm_procurement_mode, 'stock_required'::text) = 'stock_required'::text) AND (GREATEST((COALESCE(m.planned_rm_qty, (0)::numeric) - COALESCE(m.issued_rm_qty, (0)::numeric)), (0)::numeric) > (0)::numeric))
+        ), ranked AS (
+         SELECT d.month_start,
+            d.queue_lane,
+            d.priority_rank_v4,
+            d.product_id,
+            d.product_name,
+            d.batch_number,
+            d.primary_state,
+            d.batch_id,
+            d.rm_stock_item_id,
+            d.rm_name,
+            d.rm_uom,
+            d.planned_rm_qty,
+            d.issued_rm_qty,
+            d.is_optional_rm,
+            d.rm_procurement_mode,
+            d.has_unassigned_issues,
+            d.required_from_stock_qty,
+            d.batch_created_at,
+            s.stock_qty_current,
+            sum(d.required_from_stock_qty) OVER (PARTITION BY d.rm_stock_item_id ORDER BY d.batch_created_at, d.product_id, d.batch_number ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS higher_priority_required_qty
+           FROM (demand d
+             LEFT JOIN rm_stock s ON ((s.rm_stock_item_id = d.rm_stock_item_id)))
+        )
+ SELECT month_start,
+    queue_lane,
+    priority_rank_v4,
+    product_id,
+    product_name,
+    batch_number,
+    primary_state,
+    batch_id,
+    rm_stock_item_id,
+    rm_name,
+    rm_uom,
+    planned_rm_qty,
+    issued_rm_qty,
+    required_from_stock_qty,
+    stock_qty_current,
+    higher_priority_required_qty,
+    (stock_qty_current - COALESCE(higher_priority_required_qty, (0)::numeric)) AS available_before_reservation,
+    GREATEST(LEAST(required_from_stock_qty, GREATEST((stock_qty_current - COALESCE(higher_priority_required_qty, (0)::numeric)), (0)::numeric)), (0)::numeric) AS reserved_qty,
+    GREATEST((required_from_stock_qty - GREATEST(LEAST(required_from_stock_qty, GREATEST((stock_qty_current - COALESCE(higher_priority_required_qty, (0)::numeric)), (0)::numeric)), (0)::numeric)), (0)::numeric) AS uncovered_qty,
+        CASE
+            WHEN (GREATEST((required_from_stock_qty - GREATEST(LEAST(required_from_stock_qty, GREATEST((stock_qty_current - COALESCE(higher_priority_required_qty, (0)::numeric)), (0)::numeric)), (0)::numeric)), (0)::numeric) > (0)::numeric) THEN true
+            ELSE false
+        END AS is_blocking_after_reservation,
+    has_unassigned_issues
+   FROM ranked;
+CREATE TEMP TABLE baseline_cost_shared AS SELECT * FROM costing.v_product_rm_standard_cost_line WHERE product_id IN(1,2);
+CREATE TEMP TABLE baseline_pipeline_shared AS SELECT * FROM v_batch_canonical_in_process WHERE product_id=1;
+CREATE TEMP TABLE baseline_picker_shared AS SELECT * FROM v_picker_products;
+
 CREATE TEMP TABLE baseline_shared_bom AS SELECT * FROM v_product_rm_requirement_unit;
 CREATE TEMP TABLE baseline_mrp_shared AS SELECT * FROM v_mrp_rm_by_batch WHERE product_id=1;
 \ir prepared/shared-semi-root-bom-core.sql
 -- Exact relation substitution as prepared migration; other consumers still need separate end-to-end testing.
-DO $rewrite$ DECLARE d text; v text; BEGIN
- FOREACH v IN ARRAY ARRAY['v_product_rm_requirement_unit','v_mrp_rm_by_batch','v_mrp_rm_trace_batch','v_batch_rm_requirement','v_wip_expected_output_base'] LOOP
+DO $rewrite$ DECLARE d text; v text; f regprocedure; BEGIN
+ FOREACH v IN ARRAY ARRAY['v_batch_canonical_in_process','v_picker_products','v_product_rm_requirement_unit','v_mrp_rm_by_batch','v_mrp_rm_trace_batch','v_batch_rm_requirement','v_wip_expected_output_base'] LOOP
  d:=pg_get_viewdef(('public.'||v)::regclass,true);
  d:=regexp_replace(d,'(public\.)?\mrm_bom_header\M','public.v_rm_bom_header_effective','g');
  d:=regexp_replace(d,'(public\.)?\mrm_bom_line\M','public.v_rm_bom_line_effective','g');
  EXECUTE format('CREATE OR REPLACE VIEW public.%I AS %s',v,d);
+ END LOOP;
+ FOREACH f IN ARRAY ARRAY['costing.fn_preview_canonical_rm_loss_boundary(bigint)'::regprocedure,'costing.fn_preview_standard_batch_net_output(bigint)'::regprocedure,'costing.fn_route_batch_charge(bigint,numeric,text,date)'::regprocedure,'costing.fn_validate_internal_material_source_lineage(bigint)'::regprocedure] LOOP
+ d:=pg_get_functiondef(f);
+ d:=regexp_replace(d,'(public\.)?\mrm_bom_header\M','public.v_rm_bom_header_effective','g');
+ d:=regexp_replace(d,'(public\.)?\mrm_bom_line\M','public.v_rm_bom_line_effective','g');
+ EXECUTE d;
  END LOOP;
 END $rewrite$;
 INSERT INTO rm_bom_header(id,product_id,reference_output_qty,reference_output_uom_id,process_loss_pct,shared_sp_bom_id) VALUES (103,3,33,1,0,41),(104,4,33,1,0,41);
@@ -661,6 +1407,23 @@ DO $test$ BEGIN
  ASSERT (SELECT count(*) FROM v_batch_rm_requirement WHERE product_id=4)=2;
  ASSERT (SELECT expected_net_output_base=40 AND NOT no_bom_record FROM v_wip_expected_output_base WHERE product_id=4);
  ASSERT NOT EXISTS((SELECT * FROM baseline_mrp_shared EXCEPT ALL SELECT * FROM v_mrp_rm_by_batch WHERE product_id=1) UNION ALL (SELECT * FROM v_mrp_rm_by_batch WHERE product_id=1 EXCEPT ALL SELECT * FROM baseline_mrp_shared));
+
+ ASSERT (SELECT count(*) FROM costing.v_product_rm_standard_cost_line WHERE product_id=3 AND NOT approval_block_flag)=2;
+ ASSERT (SELECT abs(sum(rm_cost_per_base_unit_line)*40-40*(12.0*10+3.0*20)/33)<0.0000001 FROM costing.v_product_rm_standard_cost_line WHERE product_id=3);
+ ASSERT NOT EXISTS((SELECT * FROM baseline_cost_shared EXCEPT ALL SELECT * FROM costing.v_product_rm_standard_cost_line WHERE product_id IN(1,2)) UNION ALL (SELECT * FROM costing.v_product_rm_standard_cost_line WHERE product_id IN(1,2) EXCEPT ALL SELECT * FROM baseline_cost_shared));
+ ASSERT (SELECT output_basis_status='RM_INPUT_ALLOWANCE_VERIFIED_OUTPUT_NOT_INFERRED' AND rm_reference_output_qty=33 AND rm_input_multiplier=1 FROM costing.fn_preview_canonical_rm_loss_boundary(1) WHERE product_id=3);
+ ASSERT (SELECT output_status='READY_EXPECTED_NET_OUTPUT' AND expected_net_output=40 FROM costing.fn_preview_standard_batch_net_output(1) WHERE product_id=3);
+ ASSERT (SELECT solid_kg=40 AND output_qty=40 FROM costing.fn_route_batch_charge(3,40,'Kg',current_date));
+ ASSERT (costing.fn_validate_internal_material_source_lineage(1)->>'cycle_detected')::boolean;
+ ASSERT (costing.fn_validate_internal_material_source_lineage(2)->>'ok')::boolean;
+ ASSERT (SELECT primary_state='NOT_INITIATED' AND expected_output_base_qty=40 FROM v_batch_canonical_in_process WHERE product_id=3);
+ ASSERT (SELECT primary_state='MIXED' AND expected_output_base_qty=40 AND fg_bulk_on_hand_base_qty=5 FROM v_batch_canonical_in_process WHERE product_id=4);
+ ASSERT NOT EXISTS((SELECT * FROM baseline_pipeline_shared EXCEPT ALL SELECT * FROM v_batch_canonical_in_process WHERE product_id=1) UNION ALL (SELECT * FROM v_batch_canonical_in_process WHERE product_id=1 EXCEPT ALL SELECT * FROM baseline_pipeline_shared));
+ ASSERT NOT EXISTS((SELECT * FROM baseline_picker_shared EXCEPT ALL SELECT * FROM v_picker_products) UNION ALL (SELECT * FROM v_picker_products EXCEPT ALL SELECT * FROM baseline_picker_shared));
+ ASSERT (SELECT abs(sum(reserved_qty)-20)<0.0000001 AND abs(sum(required_from_stock_qty)-sum(reserved_qty)-sum(uncovered_qty))<0.0000001 FROM v_rm_reservation_priority_current_month WHERE rm_stock_item_id=10);
+ ASSERT (SELECT count(*) FROM v_rm_reservation_priority_current_month WHERE product_id=3)=2;
+ ASSERT (SELECT abs(required_from_stock_qty-(12.0*40/33-2))<0.0000001 AND uncovered_qty>0 FROM v_rm_reservation_priority_current_month WHERE product_id=4 AND rm_stock_item_id=10);
+ ASSERT (SELECT reloptions @> ARRAY['security_invoker=true'] FROM pg_class WHERE oid='public.v_batch_canonical_in_process'::regclass);
  ASSERT NOT has_table_privilege('anon','public.v_rm_bom_header_effective','SELECT');
  ASSERT NOT has_table_privilege('authenticated','public.v_rm_bom_line_effective','UPDATE');
 END $test$;
@@ -709,4 +1472,5 @@ DO $$ BEGIN
 END $$;
 SET CONSTRAINTS ALL IMMEDIATE;
 SELECT 'SHARED_SEMI_ROOT_CORE_REQUIREMENT_MRP_TRACE_WIP_PASS' AS acceptance;
+SELECT 'SHARED_SEMI_ROOT_COSTING_PIPELINE_PICKER_RESERVATION_PASS' AS acceptance;
 ROLLBACK;
