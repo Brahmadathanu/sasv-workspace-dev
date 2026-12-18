@@ -1933,6 +1933,38 @@ DO $$ BEGIN
  EXCEPTION WHEN foreign_key_violation THEN NULL; END;
 END $$;
 SET CONSTRAINTS ALL IMMEDIATE;
+
+-- Actual Artiban recipe has nested semi-process ingredients. Reproduce this shape:
+-- add a shared nested node, confirm correctly exploded cost and reject cycles/deletion.
+SET CONSTRAINTS ALL DEFERRED;
+INSERT INTO inv_stock_item(id,name,active) VALUES (21,'Nested semi-process',true);
+INSERT INTO sp_bom_header(id,owner_item_id,reference_output_qty,reference_output_uom_id,process_loss_pct) VALUES(42,21,10,1,0);
+INSERT INTO sp_bom_line(id,sp_bom_id,line_no,stock_item_id,qty_per_reference_output,uom_id,wastage_pct,is_optional) VALUES(3,42,1,11,5,1,0,false);
+UPDATE sp_bom_line SET stock_item_id=21 WHERE id=2;
+SET CONSTRAINTS ALL IMMEDIATE;
+DO $nested$ BEGIN
+ ASSERT (SELECT abs(qty_consume_form_per_base_unit-0.05)<0.0000001 FROM v_product_rm_requirement_unit WHERE product_id=3 AND consume_stock_item_id=11 AND level=1);
+ ASSERT (SELECT abs(qty_consume_form_per_base_unit-0.05)<0.0000001 FROM v_product_rm_requirement_unit WHERE product_id=4 AND consume_stock_item_id=11 AND level=1);
+ BEGIN
+  UPDATE sp_bom_line SET stock_item_id=20 WHERE id=3;
+  RAISE EXCEPTION 'expected indirect cycle refusal' USING ERRCODE='XX000';
+ EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='Shared recipe graph has cyclic, ambiguous or invalid ingredient evidence'; END;
+ BEGIN
+  DELETE FROM sp_bom_line WHERE id=3;
+  RAISE EXCEPTION 'expected nested empty refusal' USING ERRCODE='XX000';
+ EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='Shared recipe graph has cyclic, ambiguous or invalid ingredient evidence'; END;
+ BEGIN
+  DELETE FROM sp_bom_header WHERE id=42;
+  RAISE EXCEPTION 'expected nested header refusal' USING ERRCODE='XX000';
+ EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='Linked nested recipe requires governed route change'; END;
+ BEGIN
+  TRUNCATE sp_bom_line;
+  RAISE EXCEPTION 'expected truncate refusal' USING ERRCODE='XX000';
+ EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='Linked recipe tables cannot be truncated'; END;
+ ASSERT (SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND classid=190641 AND objid=1274 AND granted)=1;
+END $nested$;
+SELECT 'SHARED_SEMI_ROOT_NESTED_GRAPH_GUARDS_PASS' AS acceptance;
+
 SELECT 'SHARED_SEMI_ROOT_CORE_REQUIREMENT_MRP_TRACE_WIP_PASS' AS acceptance;
 SELECT 'SHARED_SEMI_ROOT_COSTING_PIPELINE_PICKER_RESERVATION_PASS' AS acceptance;
 ROLLBACK;
