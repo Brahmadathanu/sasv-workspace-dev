@@ -978,3 +978,10 @@
 /* Manufacturing statement tables fit the lens at desktop width and scroll inside their own frame below it; the totals table never needs to scroll */
 .pw-stage .pw-tbl { min-width: 860px; } .pw-totals .pw-tbl { min-width: 0; max-width: 560px; } .pw-totals h2 { font: 600 var(--fs-md) var(--sans); margin: 18px 0 6px; }
 @media (max-width: 700px) { .pw-stage .pw-tbl { min-width: 760px; } .pw-totals .pw-tbl { max-width: none; } }
+
+/* manufacturing statement: stage selection sits in the toolbar */
+.pr-stage-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; padding: 4px 10px; min-width: 0; }
+.pr-stage-inline legend { float: left; padding: 0 6px 0 0; margin: 0; }
+.pr-stage-inline .pr-stage-opt { min-height: 36px; }
+.pw-why { color: #8a5a00; font-size: .85em; }
+.pw-stmt td.n, .pw-stmt th.n { white-space: nowrap; font-variant-numeric: tabular-nums; }

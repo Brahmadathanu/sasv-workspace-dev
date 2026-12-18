@@ -1,10 +1,10 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261218-pr13";
-import { esc } from "./periodic-reporting-charts.js?v=20261218-pr13";
-import * as M from "./periodic-reporting-model.js?v=20261218-pr13";
-import * as E from "./periodic-reporting-evidence.js?v=20261218-pr13";
-import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261218-pr13";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261218-pr14";
+import { esc } from "./periodic-reporting-charts.js?v=20261218-pr14";
+import * as M from "./periodic-reporting-model.js?v=20261218-pr14";
+import * as E from "./periodic-reporting-evidence.js?v=20261218-pr14";
+import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261218-pr14";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -59,7 +59,7 @@ function evidenceDetail(doc, ev, qd) {
     if (st.length) parts.push(table(["Stage", "Material", "Planning status", { h: "Batches", n: 1 }], st.map((r) => [esc(r.stage), esc(r.kind), esc(r.status), esc(fmtInt(r.n))]), "Every planning status by stage and material"));
     const mb = E.missingBasisRows(ev, doc);
     if (mb && mb.length) parts.push(table(["Product", "Batch", "Stage", "Basis missing", "What to do"], mb.map((r) => [esc(r.product), esc(r.batch), esc(r.stage), esc(r.kinds), esc(r.action)]), `Batches with no requirement basis (${fmtInt(mb.length)})`));
-    if (ev.missingMismatch) parts.push(note("The missing-basis list did not agree with the stage counts, so it is not shown."));
+    
     if (ev.preview) parts.push(note("This preview shows the stage counts and the missing-basis batches. The complete evidence rows are in the full export."));
   }
   if (qd) parts.push(note(E.queueSentence(qd)));

@@ -28,19 +28,57 @@ for (const [label, r, rm, pm, rmText, pmText] of CASES) {
   });
 }
 
-test("a batch under evidence review is never Ready, never RM Blocked and never PM Blocked, whatever its lane", () => {
+const CLEAR = { rm_gate_status: "RM_OK", is_rm_ok_for_stage: true, pm_gate_status: "PM_OK", is_pm_blocked: false };
+const RM_REV = { rm_gate_status: "RM_EVIDENCE_REVIEW", is_rm_ok_for_stage: null }, PM_REV = { pm_gate_status: "PM_EVIDENCE_REVIEW", is_pm_blocked: null };
+const RM_BLK = { rm_gate_status: "RM_BLOCKED", is_rm_ok_for_stage: false }, PM_BLK = { pm_gate_status: "PM_BLOCKED", is_pm_blocked: true };
+const shown = (r) => `${G.laneLabel(r).text}|${G.laneClass(r)}|${G.recommendedAction(r).text}|${G.executionLogic(r).text}`;
+
+test("a batch under evidence review is never Ready, RM Blocked or PM Blocked, whatever its lane or which gate is under review", () => {
   for (const lane of [1, 2, 3]) {
-    for (const r of [row({ queue_lane: lane, rm_gate_status: "RM_EVIDENCE_REVIEW", is_rm_ok_for_stage: null }), row({ queue_lane: lane, pm_gate_status: "PM_EVIDENCE_REVIEW", is_pm_blocked: null })]) {
+    for (const gates of [RM_REV, PM_REV, { ...RM_REV, ...PM_REV }]) {
+      const r = row({ queue_lane: lane, ...gates });
       assert.equal(G.isReadyToExecute(r), false, `lane ${lane} not ready`);
       assert.equal(G.isEvidenceReview(r), true);
       assert.equal(G.isPmBlockedLane(r), false); assert.equal(G.isRmBlockedLane(r), false);
-      const l = G.laneLabel(r);
-      if (lane === 3 && G.rmGateState(r) !== "review") continue; // lane 3 with a clear RM gate and PM review: scheduling lane only
-      assert.ok(!/Ready|RM Blocked|PM Blocked/.test(l.text) || (lane === 3 && G.rmGateState(r) !== "review"), `${lane}: ${l.text}`);
+      assert.equal(G.laneLabel(r).text, "Evidence review", `lane ${lane} ${JSON.stringify(gates)}`);
+      assert.equal(G.laneClass(r), "lane-review");
+      assert.doesNotMatch(shown(r), /Ready|RM Blocked|PM Blocked|Resolve raw material blocker|Resolve packing material blocker|gates are clear/);
     }
   }
-  const noShortage = G.recommendedAction(row({ rm_gate_status: "RM_EVIDENCE_REVIEW", is_rm_ok_for_stage: null })).text;
-  assert.match(noShortage, /not a confirmed shortage/); assert.doesNotMatch(noShortage, /Resolve raw material blocker/);
+  // the reviewed case: lane 3 with the RM gate KNOWN CLEAR and only PM under review must not invent an RM block
+  const r = row({ queue_lane: 3, ...PM_REV });
+  assert.equal(G.rmGateState(r), "ok"); assert.equal(G.laneLabel(r).text, "Evidence review"); assert.equal(G.laneClass(r), "lane-review");
+  assert.match(G.recommendedAction(r).text, /Packing-material evidence is under review.*not a confirmed shortage/);
+  assert.match(G.recommendedAction(row({ ...RM_REV })).text, /not a confirmed shortage/);
+});
+
+test("contradictory lane and gate fixtures, all lanes: the displayed state follows the validated gates, never the lane alone", () => {
+  // lane 2 or 3 although both gates are clear: neither blocked nor ready, and never "all clear"
+  for (const lane of [2, 3]) {
+    const r = row({ queue_lane: lane, ...CLEAR });
+    assert.equal(G.laneAgrees(r), false); assert.equal(G.laneLabel(r).text, "Evidence review"); assert.equal(G.isEvidenceReview(r), true);
+    assert.doesNotMatch(G.recommendedAction(r).text, /Both gates are clear/); assert.doesNotMatch(G.executionLogic(r).text, /gates are clear/);
+    assert.equal(G.executionLogic(r).hasReview, true); assert.equal(G.isPmBlockedLane(r), false); assert.equal(G.isRmBlockedLane(r), false);
+  }
+  // lane 1 although a gate is known blocked: the known block is shown, not Ready
+  assert.equal(G.laneLabel(row({ queue_lane: 1, ...RM_BLK })).text, "RM Blocked");
+  assert.equal(G.laneLabel(row({ queue_lane: 1, ...PM_BLK })).text, "PM Blocked");
+  assert.equal(G.isReadyToExecute(row({ queue_lane: 1, ...PM_BLK })), false);
+  // lane 2 with an RM block only, lane 3 with a PM block only: the known gate is named
+  assert.equal(G.laneLabel(row({ queue_lane: 2, ...RM_BLK })).text, "RM Blocked");
+  assert.equal(G.laneLabel(row({ queue_lane: 3, ...PM_BLK })).text, "PM Blocked");
+  // both blocked: the lane picks which known block heads the badge, as before
+  assert.equal(G.laneLabel(row({ queue_lane: 2, ...RM_BLK, ...PM_BLK })).text, "PM Blocked");
+  assert.equal(G.laneLabel(row({ queue_lane: 3, ...RM_BLK, ...PM_BLK })).text, "RM Blocked");
+  // a gate that contradicts its own boolean is unknown, so even lane 3 with RM_BLOCKED and a true boolean is not "RM Blocked"
+  const bad = row({ queue_lane: 3, rm_gate_status: "RM_BLOCKED", is_rm_ok_for_stage: true });
+  assert.equal(G.laneLabel(bad).text, "Evidence review"); assert.doesNotMatch(G.recommendedAction(bad).text, /Both gates are clear|Resolve raw material blocker/);
+  // an unknown lane is shown as a lane, with no state claimed
+  assert.equal(G.laneLabel(row({ queue_lane: 7, ...CLEAR })).text, "Lane 7"); assert.equal(G.laneLabel(row({ queue_lane: null, ...CLEAR })).text, "Lane ?");
+  // FG bulk and bottled: RM is not a gate; lane 3 with a clear PM gate is still a contradiction, not an RM block
+  assert.equal(G.laneLabel(row({ primary_state: "BOTTLED", queue_lane: 3, rm_gate_status: null, is_rm_ok_for_stage: null })).text, "Evidence review");
+  // old consistent payloads read exactly as before
+  assert.deepEqual([G.laneLabel(row({})).text, G.laneLabel(row({ queue_lane: 2, ...PM_BLK })).text, G.laneLabel(row({ queue_lane: 3, ...RM_BLK })).text], ["Ready", "PM Blocked", "RM Blocked"]);
 });
 
 test("old and new payloads count identically in the summary strip, and an evidence-review batch is in its own lens", () => {

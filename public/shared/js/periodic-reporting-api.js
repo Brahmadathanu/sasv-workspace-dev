@@ -1,7 +1,7 @@
 // Periodic Management Reporting — authenticated RPC layer.
 // Only deployed ei_periodic_* read RPCs (context, section, on-demand document) and ei_capabilities are called, always with the signed-in user's session.
 // No service credential exists here. Nothing is created, stored or published on the server.
-import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261218-pr13";
+import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261218-pr14";
 
 export class ReportError extends Error {
   constructor(info, cause) { super(info.message); this.name = "ReportError"; Object.assign(this, info); this.cause = cause; }
@@ -84,13 +84,7 @@ export function createReportApi({ getToken, transport, now = () => Date.now() })
     const { data, ms, bytes } = await call("ei_periodic_report_document_v1", args, { timeoutMs: DOCUMENT_CLIENT_TIMEOUT_MS, lossless: kind === "wip", signal });
     return { doc: withoutOverdueAlerts(data), ms, bytes };
   }
-  // The internal current-position trial: current observation only, no date, no rate-run override, nothing stored, never exported.
-  async function trial({ signal, stages } = {}) {
-    const { data, ms, bytes } = await call("ei_periodic_manufacturing_trial_v1", { p_stages: cleanStages(stages || STAGE_TOKENS) }, { timeoutMs: DOCUMENT_CLIENT_TIMEOUT_MS, lossless: true, signal });
-    return { trial: data, ms, bytes };
-  }
-
-  return { call, context, section, sectionAll, document, trial };
+  return { call, context, section, sectionAll, document };
 }
 
 // Build the live transport/token pair from the shared Supabase client.

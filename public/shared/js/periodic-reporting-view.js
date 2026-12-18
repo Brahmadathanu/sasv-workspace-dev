@@ -1,14 +1,13 @@
 // Periodic Management Reporting — management report composition (daily, weekly, monthly).
 // Builds HTML strings from a document of sections (the complete on-demand report or the restricted preview). One composition feeds three outputs:
 // the screen/A4 report, the portrait share cards and the annexures. It displays server figures; it derives none.
-import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261218-pr13";
-import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261218-pr13";
-import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261218-pr13";
-import { story } from "./periodic-reporting-story.js?v=20261218-pr13";
-import { wipSummaryHtml } from "./periodic-reporting-wip.js?v=20261218-pr13";
-import * as M from "./periodic-reporting-model.js?v=20261218-pr13";
+import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261218-pr14";
+import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261218-pr14";
+import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261218-pr14";
+import { story } from "./periodic-reporting-story.js?v=20261218-pr14";
+import * as M from "./periodic-reporting-model.js?v=20261218-pr14";
 import { yieldText, pipelineTotals, exceptionReason, humanise, pipelineStateLabel, evidenceLabel, measureLabel } from "./ei-production-model.js?ei-r8=24";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261218-pr13";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261218-pr14";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -466,7 +465,6 @@ function igLeaders(doc) {
 export function infographicCard(doc, ctx = {}) {
   const k = KINDS[doc.kind];
   const foot = `<footer class="pr-cardfoot"><span>SASV Production · ${esc(k.short)} · ${esc(periodLabel(doc.kind, doc.to))}</span><span>Prepared ${esc(fmtDate(String(doc.generated_at || "").slice(0, 10)))}</span></footer>`;
-  if (doc.kind === "wip") return { id: "infographic", title: "WIP Statement infographic", html: wipSummaryHtml(doc, foot) };
   return { id: "infographic", title: `${k.title} infographic`, html: briefingHtml(doc) };
 }
 

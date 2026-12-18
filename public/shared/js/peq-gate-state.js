@@ -41,7 +41,7 @@ export const isRmReview = (row) => rmGateState(row) === "review";
 export const isRmBlocked = (row) => rmGateState(row) === "blocked";
 /** RM does not stop execution: clear, receiving-backed awaiting processing, or not an execution gate at this stage. */
 export const isRmClearForExecution = (row) => ["ok", "receiving"].includes(rmGateState(row));
-export const isEvidenceReview = (row) => isRmReview(row) || isPmReview(row);
+export const isEvidenceReview = (row) => isRmReview(row) || isPmReview(row) || (displayState(row).key === "conflict");
 export const isFastConversion = (row) => NA_STAGES.includes(up(row?.primary_state));
 const lane = (row) => Number(row?.queue_lane);
 /** Ready to execute: the server's lane 1 AND both gates known clear (never a batch whose evidence is under review). */
@@ -71,21 +71,47 @@ export function pmDisplay(row) {
     default: return { text: EVIDENCE_REVIEW_TEXT, cls: "pm-review" };
   }
 }
-/** The lane badge: lanes 2 and 3 are scheduling lanes; a lane is named a constraint only when the gate behind it is KNOWN blocked. */
-export function laneLabel(row) {
+/** Do the scheduling lane and the gates agree? Lane 1 needs both gates known clear, lane 2 a known PM block, lane 3 a known RM block. Any other pairing is a contradiction, never read as a block or as ready. */
+export function laneAgrees(row) {
   const l = lane(row);
-  if (l === 1) return isReadyToExecute(row) ? { text: "Ready", type: "ok" } : { text: EVIDENCE_REVIEW_TEXT, type: "warn" };
-  if (l === 2) return isPmBlocked(row) ? { text: "PM Blocked", type: "warn" } : { text: EVIDENCE_REVIEW_TEXT, type: "warn" };
-  if (l === 3) return isRmBlocked(row) ? { text: "RM Blocked", type: "block" } : isRmReview(row) ? { text: EVIDENCE_REVIEW_TEXT, type: "warn" } : { text: "RM Blocked", type: "block" };
-  return { text: `Lane ${l || "?"}`, type: "na" };
+  if (l === 1) return isReadyToExecute(row);
+  if (l === 2) return isPmBlocked(row);
+  if (l === 3) return isRmBlocked(row);
+  return false;
+}
+/** The one displayed state of a row, derived from the VALIDATED GATES. The lane is only a scheduling hint: it picks between two known blocks (lane 2 names PM, lane 3 names RM) and
+ *  never invents a block or a ready reading. { key: ready | rm_blocked | pm_blocked | review | conflict | other } */
+export function displayState(row) {
+  const l = lane(row);
+  if (![1, 2, 3].includes(l)) return { key: "other" };
+  const rm = rmGateState(row), pm = pmGateState(row), rmB = rm === "blocked", pmB = pm === "blocked";
+  if (l === 3 && rmB) return { key: "rm_blocked" };
+  if (l === 2 && pmB) return { key: "pm_blocked" };
+  if (rmB) return { key: "rm_blocked" };
+  if (pmB) return { key: "pm_blocked" };
+  if (rm === "review" || pm === "review") return { key: "review" };
+  if (l === 1) return { key: "ready" };
+  return { key: "conflict" }; // lane 2 or 3 although both gates are known clear
+}
+/** The lane badge: a state named only when the gate behind it is known; a lane that disagrees with clear gates reads as an evidence review. */
+export function laneLabel(row) {
+  switch (displayState(row).key) {
+    case "ready": return { text: "Ready", type: "ok" };
+    case "rm_blocked": return { text: "RM Blocked", type: "block" };
+    case "pm_blocked": return { text: "PM Blocked", type: "warn" };
+    case "review": case "conflict": return { text: EVIDENCE_REVIEW_TEXT, type: "warn" };
+    default: return { text: `Lane ${lane(row) || "?"}`, type: "na" };
+  }
 }
 /** The lane marker class of a table row (colour only). */
 export function laneClass(row) {
-  const l = lane(row);
-  if (l === 1) return isReadyToExecute(row) ? "lane-ready" : "lane-review";
-  if (l === 2) return isPmBlocked(row) ? "lane-pm-block" : "lane-review";
-  if (l === 3) return isRmBlocked(row) ? "lane-rm-block" : isRmReview(row) ? "lane-review" : "lane-rm-block";
-  return "";
+  switch (displayState(row).key) {
+    case "ready": return "lane-ready";
+    case "rm_blocked": return "lane-rm-block";
+    case "pm_blocked": return "lane-pm-block";
+    case "review": case "conflict": return "lane-review";
+    default: return "";
+  }
 }
 /** What to do next, from the gates: known blocked first (raw material before packing), then evidence review, then clear. No issue completion is inferred. */
 export function recommendedAction(row) {
@@ -94,6 +120,7 @@ export function recommendedAction(row) {
   if (pm === "blocked") return { text: "Resolve packing material blocker first. Refer to the PM Status tab.", cls: "action-warn" };
   if (!fg && rm === "review") return { text: "Raw-material evidence is under review. Confirm the material records before scheduling; this is not a confirmed shortage.", cls: "action-warn" };
   if (pm === "review") return { text: "Packing-material evidence is under review. Confirm the material records before scheduling; this is not a confirmed shortage.", cls: "action-warn" };
+  if (displayState(row).key === "conflict") return { text: "The queue lane and the material gates do not agree. Confirm the records before scheduling; no shortage is established.", cls: "action-warn" };
   if (fg) return { text: "Prioritize this batch for fast conversion into finished supply.", cls: "action-ok" };
   return { text: "Both gates are clear. Proceed with production execution for this batch.", cls: "action-ok" };
 }
@@ -105,7 +132,9 @@ export function executionLogic(row) {
   if (rm === "blocked") out.push("Raw material not sufficient after higher-priority reservation.");
   if (pm === "review") out.push("Packing-material evidence is under review: the gate is neither cleared nor blocked.");
   if (rm === "review") out.push("Raw-material evidence is under review: the gate is neither cleared nor blocked.");
-  return { text: out.length ? out.join(" ") : "Reservation-aware execution gates are clear.", hasBlocker: pm === "blocked" || rm === "blocked", hasReview: pm === "review" || rm === "review" };
+  const conflict = displayState(row).key === "conflict";
+  if (conflict) out.push("The queue lane and the material gates do not agree, so the batch is neither cleared nor blocked until the records are confirmed.");
+  return { text: out.length ? out.join(" ") : "Reservation-aware execution gates are clear.", hasBlocker: pm === "blocked" || rm === "blocked", hasReview: pm === "review" || rm === "review" || conflict };
 }
 /** Counts for the summary strip (the lens predicates, so the strip and the lenses always agree). Evidence review counts batches of either gate. */
 export function laneCounts(queue) {

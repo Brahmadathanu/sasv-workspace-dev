@@ -2,10 +2,10 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261218-pr13";
-import { esc } from "./periodic-reporting-charts.js?v=20261218-pr13";
-import * as M from "./periodic-reporting-model.js?v=20261218-pr13";
-import * as E from "./periodic-reporting-evidence.js?v=20261218-pr13";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261218-pr14";
+import { esc } from "./periodic-reporting-charts.js?v=20261218-pr14";
+import * as M from "./periodic-reporting-model.js?v=20261218-pr14";
+import * as E from "./periodic-reporting-evidence.js?v=20261218-pr14";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));

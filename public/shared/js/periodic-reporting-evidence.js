@@ -3,8 +3,8 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261218-pr13";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261218-pr13";
+import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261218-pr14";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261218-pr14";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -79,7 +79,10 @@ const rmMeta = (c) => RM_STATUS[c] || unknownStatus("RM", c);
 const pmMeta = (c) => PM_STATUS[c] || unknownStatus("PM", c);
 
 // ---- the contract, validated ---------------------------------------------------------------------------------------------------------------
-const group = (list, key) => { const m = new Map(); for (const r of arr(list).filter(obj)) { const s = String(r.primary_state ?? ""), n = int(r.batches); if (!s || n === null || !String(r[key] ?? "")) return null; const a = m.get(s) || []; a.push({ code: String(r[key]), n }); m.set(s, a); } return m; };
+const group = (list, key, known) => { const m = new Map(), seen = new Set(); for (const r of arr(list).filter(obj)) { const s = String(r.primary_state ?? ""), n = int(r.batches), code = String(r[key] ?? ""); if (!s || n === null || !code) return { error: "A stage or status count was malformed." }; if (!STAGES.includes(s)) return { error: `The server returned a stage this report does not recognise (${s}).` }; if (!known[code]) return { error: `The server returned a status this report does not recognise (${code}).` }; if (seen.has(`${s}|${code}`)) return { error: `The status ${code} was counted twice for the ${stageLabel(s).toLowerCase()} stage.` }; seen.add(`${s}|${code}`); const a = m.get(s) || []; a.push({ code, n }); m.set(s, a); } return { map: m }; };
+const keyOf = (r) => `${r.product_id ?? ""}|${String(r.batch_number ?? "").trim().toLowerCase()}`;
+/** A list of batch keys is valid only when every row names a product, a batch and a known stage and no key repeats. */
+const keyedList = (list, label) => { const seen = new Set(); for (const r of list) { if (r.product_id === null || r.product_id === undefined || r.product_id === "" || !String(r.batch_number ?? "").trim()) return `${label} contained a row without a product and batch.`; if (!STAGES.includes(String(r.primary_state ?? ""))) return `${label} contained a row with a stage this report does not recognise.`; const k = keyOf(r); if (seen.has(k)) return `${label} named the same batch twice.`; seen.add(k); } return null; };
 /** The independent stage-aware evidence of a document, or the precise reason there is none. status: OK | EMPTY | CONFLICT | LEGACY | WITHHELD | UNAVAILABLE | NOT_IN_REPORT. */
 export function independentEvidence(doc) {
   const s = sec(doc, "material_shortages");
@@ -96,12 +99,17 @@ export function independentEvidence(doc) {
   if (["physical_shortage_count", "work_stoppage_count", "ready_batch_count"].some((k) => e[k] !== null && e[k] !== undefined)) return conflict("The server supplied a physical-shortage, stoppage or ready-batch count that this evidence cannot support. It was not used.");
   const active = int(e.active_batches), rows = int(e.evidence_rows), keys = int(e.evidence_keys);
   if (active === null || rows !== active || keys !== active || int(e.invalid_rows) !== 0 || int(e.mismatched_rows) !== 0 || int(e.unsupported_claim_rows) !== 0) return conflict("The evidence counts do not agree with the active pipeline.");
-  const rmBy = group(e.rm_status_counts, "status"), pmBy = group(e.pm_status_counts, "status");
-  if (!Array.isArray(e.stages) || !rmBy || !pmBy) return conflict("The stage counts were not supplied in the agreed shape.");
+  const rmG = group(e.rm_status_counts, "status", RM_STATUS), pmG = group(e.pm_status_counts, "status", PM_STATUS);
+  if (!Array.isArray(e.stages) || !Array.isArray(e.rm_status_counts) || !Array.isArray(e.pm_status_counts)) return conflict("The stage counts were not supplied in the agreed shape.");
+  if (rmG.error || pmG.error) return conflict(rmG.error || pmG.error);
+  const rmBy = rmG.map, pmBy = pmG.map, seenStages = new Set();
   const stages = [];
   for (const st of arr(e.stages).filter(obj)) {
     const state = String(st.primary_state ?? ""), n = int(st.batches), mr = int(st.missing_rm_basis), mp = int(st.missing_pm_basis), mb = int(st.missing_both_basis), me = int(st.missing_either_basis);
     const rm = rmBy.get(state) || [], pm = pmBy.get(state) || [];
+    if (!STAGES.includes(state)) return conflict(`The server returned a stage this report does not recognise (${state || "blank"}).`);
+    if (seenStages.has(state)) return conflict(`The ${stageLabel(state).toLowerCase()} stage was counted twice.`);
+    seenStages.add(state);
     if (!state || [n, mr, mp, mb, me].includes(null) || rm.reduce((a, x) => a + x.n, 0) !== n || pm.reduce((a, x) => a + x.n, 0) !== n || me !== mr + mp - mb) return conflict(`The ${stageLabel(state).toLowerCase()} stage counts do not agree.`);
     stages.push({ state, label: stageLabel(state), batches: n, missingRm: mr, missingPm: mp, missingBoth: mb, missingEither: me, rm: rm.slice().sort((a, b) => a.code < b.code ? -1 : 1), pm: pm.slice().sort((a, b) => a.code < b.code ? -1 : 1) });
   }
@@ -110,11 +118,25 @@ export function independentEvidence(doc) {
   stages.sort(order);
   const totalBy = (key) => { const m = new Map(); for (const st of stages) for (const r of st[key]) m.set(r.code, (m.get(r.code) || 0) + r.n); return [...m].map(([code, n]) => ({ code, n })).sort((a, b) => b.n - a.n || (a.code < b.code ? -1 : 1)); };
   const sum = (f) => stages.reduce((a, x) => a + x[f], 0);
-  const miss = Array.isArray(e.missing_basis) ? e.missing_basis.filter(obj) : null;
-  const missingOk = !!miss && miss.length === sum("missingEither");
-  const exportRows = e.rows_included === true && Array.isArray(e.rows) && e.rows.length === active ? e.rows.filter(obj) : null;
+  // The list of batches without a basis and the optional complete export are reconciled to the stage counts; any disagreement fails the whole evidence closed.
+  if (!Array.isArray(e.missing_basis)) return conflict("The missing-basis list was not supplied, so the missing-basis counts cannot be reconciled.");
+  const miss = e.missing_basis.filter(obj);
+  if (miss.length !== e.missing_basis.length) return conflict("The missing-basis list contained a malformed entry.");
+  if (miss.length !== sum("missingEither")) return conflict(`The missing-basis list has ${miss.length} batch${miss.length === 1 ? "" : "es"} but the stage counts say ${sum("missingEither")}.`);
+  const missKeyErr = keyedList(miss, "The missing-basis list"); if (missKeyErr) return conflict(missKeyErr);
+  for (const st of stages) if (miss.filter((r) => r.primary_state === st.state).length !== st.missingEither) return conflict(`The missing-basis list does not match the ${st.label.toLowerCase()} stage count.`);
+  let exportRows = null;
+  if (e.rows_included === true) {
+    if (!Array.isArray(e.rows)) return conflict("The complete evidence export was announced but not supplied.");
+    const rows = e.rows.filter(obj);
+    if (rows.length !== e.rows.length || rows.length !== active) return conflict(`The complete evidence export has ${e.rows.length} rows for ${active} active batches.`);
+    const rk = keyedList(rows, "The complete evidence export"); if (rk) return conflict(rk);
+    for (const st of stages) if (rows.filter((r) => r.primary_state === st.state).length !== st.batches) return conflict(`The complete evidence export does not match the ${st.label.toLowerCase()} stage count.`);
+    const have = new Set(rows.map(keyOf)); if (miss.some((r) => !have.has(keyOf(r)))) return conflict("A batch in the missing-basis list is not in the complete evidence export.");
+    exportRows = rows;
+  } else if (e.rows !== null && e.rows !== undefined) return conflict("Evidence rows were supplied without the complete-export flag, so they were not used.");
   const base = { status: active === 0 ? "EMPTY" : "OK", observedAt: e.observed_at || null, observed: ymd(e.observed_at), rmBook: ymd(e.rm_book_as_of), pmBook: ymd(e.pm_book_as_of), active, stages, rm: totalBy("rm"), pm: totalBy("pm"),
-    missingRm: sum("missingRm"), missingPm: sum("missingPm"), missingBoth: sum("missingBoth"), missingEither: sum("missingEither"), missing: missingOk ? miss : null, missingMismatch: !!miss && !missingOk, rows: exportRows, rowsIncluded: !!exportRows, preview: e.rows_included !== true };
+    missingRm: sum("missingRm"), missingPm: sum("missingPm"), missingBoth: sum("missingBoth"), missingEither: sum("missingEither"), missing: miss, missingMismatch: false, rows: exportRows, rowsIncluded: !!exportRows, preview: e.rows_included !== true };
   return base;
 }
 /** A product name for a batch of the evidence, from the pipeline rows of the same document (the evidence rows carry product ids). */

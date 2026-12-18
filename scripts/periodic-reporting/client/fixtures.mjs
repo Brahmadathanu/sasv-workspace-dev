@@ -413,18 +413,26 @@ export function bankDoc(end, stages) {
   const env = { contract_version: 1, report_id: c.report_id, section: "wip", retrieved_at: "2026-12-15T23:13:45+05:30", limit: null, offset: 0, scope: "CLOSING_POSITION", from: end, to: end, source: "wip_close", status: "CERTIFIED", reason: null, data: bankData(stages, end) };
   return { c, S: { wip: env } };
 }
-export function trialData(stages = ["WIP", "FG_BULK", "BOTTLED"], mode = "full") {
+// DEPARTMENTAL_MANUFACTURING_STATEMENT_V1: the statement the server is asked to supply under #638 (no Finance approval needed; no bank total or issue right).
+// mode: "full" (every line valued, totals complete) | "partial" (one line has no rate: value null with a reason, totals withheld) | "empty" (no lines).
+const DEPT_ROWS = [
+  { row_key: "wip:801:RM_COMPLETE", stage: "WIP", substage: "RM_COMPLETE", product_id: 11, product_name: "Kottamchukkadi Thailam", batch_number: "A101", sku_id: null, quantity: "120.125", uom: "L", rate: "85.3333333", rate_basis: "APPROVED_RATE_RUN", value_exact: "10250.6666667" },
+  { row_key: "wip:802:RM_PENDING", stage: "WIP", substage: "RM_PENDING", product_id: 12, product_name: "Dhanwantharam Kuzhambu", batch_number: "B207", sku_id: null, quantity: "60.5", uom: "L", rate: "82.6446281", rate_basis: "APPROVED_RATE_RUN", value_exact: "5000.3333333" },
+  { row_key: "bulk:803", stage: "FG_BULK", substage: "BULK", product_id: 11, product_name: "Kottamchukkadi Thailam", batch_number: "A102", sku_id: null, quantity: "300.5", uom: "L", rate: "83.1884011", rate_basis: "APPROVED_RATE_RUN", value_exact: "25000.1234567" },
+  { row_key: "pack:804:3001", stage: "BOTTLED", substage: "PACKED", product_id: 13, product_name: "Yashti Lehyam", batch_number: "C310", sku_id: 3001, sku_name: "Yashti Lehyam 450 g", quantity: "480", uom: "NOS", rate: "120.4566999", rate_basis: "APPROVED_RATE_RUN", value_exact: "57819.2160000" },
+];
+export function deptData(stages = ["WIP", "FG_BULK", "BOTTLED"], end = "2026-11-30", mode = "full") {
   const all = ["WIP", "FG_BULK", "BOTTLED"], sel = all.filter((s) => stages.includes(s));
-  const rows = mode === "empty" ? [] : [
-    { stage: "WIP", product_id: 11, product_name: "Kottamchukkadi Thailam", batch_number: "A101", bmr_id: 801, sku_id: null, quantity_evidence: "RESIDUAL_STAGE_ALLOCATION_REQUIRED", material_evidence: "PENDING_RM_NOT_DECLARED", transfer_evidence: "UNRECONCILED_AT_CUTOFF", observed_remaining_qty: null, full_batch_reference_qty: T("500"), quantity_uom: "L", draft_reference_rate: T("85.3333333") },
-    { stage: "FG_BULK", product_id: 11, product_name: "Kottamchukkadi Thailam", batch_number: "A102", bmr_id: 803, sku_id: null, quantity_evidence: "CURRENT_LEDGER_MATCH_ONLY", material_evidence: "NOT_APPLICABLE", transfer_evidence: "NOT_APPLICABLE", observed_remaining_qty: T("0"), full_batch_reference_qty: null, quantity_uom: "L", draft_reference_rate: null },
-    { stage: "BOTTLED", product_id: 13, product_name: "Yashti Lehyam", batch_number: "C310", bmr_id: 804, sku_id: 3001, quantity_evidence: "CURRENT_LEDGER_MATCH_ONLY", material_evidence: "NOT_APPLICABLE", transfer_evidence: "UNRECONCILED_AT_CUTOFF", observed_remaining_qty: T("480"), full_batch_reference_qty: null, quantity_uom: "NOS", pack_size: T("450"), pack_uom: "g", draft_reference_rate: T("120.4566999") },
-  ].filter((r) => sel.includes(r.stage));
-  const summary = sel.map((s) => ({ stage: s, component_rows: rows.filter((r) => r.stage === s).length, exact_identity_rows: rows.filter((r) => r.stage === s).length, reference_rate_rows: rows.filter((r) => r.stage === s && r.draft_reference_rate).length, current_ledger_matched_rows: rows.filter((r) => r.stage === s && r.quantity_evidence === "CURRENT_LEDGER_MATCH_ONLY").length, residual_allocation_rows: rows.filter((r) => r.stage === s && r.quantity_evidence === "RESIDUAL_STAGE_ALLOCATION_REQUIRED").length, full_batch_reference_rows: 0 }));
-  const d = { contract: "MANUFACTURING_CURRENT_POSITION_TRIAL_V1", observed_at: "2026-12-18T09:30:00+05:30", observed_date: "2026-12-18", rate_run_id: 4415, scope: "CURRENT_OBSERVATION_NOT_CLOSING_POSITION", bank_issue_allowed: false, bank_total: null,
-    run: { valuation_date: "2026-12-17", overall_status: "DRAFT_REFERENCE", approved_run_id: 4412, designation_matches: false }, summary, negative_bulk_keys: 0, negative_packed_sku_batch_keys: 1, positive_bulk_keys_outside_pipeline: 0, transfer_mtd: { groups: 5, exact_groups: 4, tally_only: 1, log_only: 0 },
-    negative_packed_evidence: [{ product_id: 13, batch_number: "C999", sku_id: 3005, signed_packs: -4, active_pipeline_key: false }], transfer_exceptions: [{ transfer_date: "2026-12-10", product_id: 13, batch_number: "C310", recon_status: "TALLY_ONLY", exists_in_tally: true, exists_in_log: false }], rows, rows_sha256: "ab12" };
-  if (mode === "claims-total") { d.bank_total = T("123.00"); }
-  if (mode === "issue") d.bank_issue_allowed = true;
-  return d;
+  const src = mode === "empty" ? [] : DEPT_ROWS.map((r) => (mode === "partial" && r.row_key === "bulk:803" ? { ...r, rate: null, rate_basis: "NO_RATE_FOUND", value_exact: null, unvalued_reason: "NO_RATE_FOR_PRODUCT_AT_CUTOFF" } : r));
+  const rows = src.filter((r) => sel.includes(r.stage)).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, ["quantity", "rate", "value_exact"].includes(k) && v !== null ? T(v) : v])));
+  const complete = rows.every((r) => r.value_exact !== null);
+  const totals = Object.fromEntries(sel.map((s) => [s, complete ? T(fromSc7(src.filter((r) => r.stage === s).reduce((a, r) => a + sc7(r.value_exact), 0n))) : null]));
+  const exact = complete ? sel.reduce((a, s) => a + sc7(totals[s].__t), 0n) : 0n;
+  return { contract: "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1", selected_stages: sel, excluded_stages: all.filter((s) => !sel.includes(s)), period_end: end, cutoff: "2026-12-01T00:00:00+05:30", source_revision: "rev-20261201-1", bank_issue_allowed: false, bank_total: null,
+    rows, stage_totals: totals, totals_complete: complete, statement_total: complete ? T(fromSc7(exact)) : null };
+}
+export function deptDoc(end, stages, mode) {
+  const c = ctxFor("wip", end);
+  const env = { contract_version: 1, report_id: c.report_id, section: "wip", retrieved_at: "2026-12-15T23:13:45+05:30", limit: null, offset: 0, scope: "CLOSING_POSITION", from: end, to: end, source: "departmental_statement", status: "AVAILABLE", reason: null, data: deptData(stages, end, mode) };
+  return { c, S: { wip: env } };
 }
