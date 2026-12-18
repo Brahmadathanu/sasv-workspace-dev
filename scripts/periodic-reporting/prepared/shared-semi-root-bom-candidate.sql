@@ -30,13 +30,14 @@ END $pre$;
 -- Change relation sources only; no formula, priority or permission policy change.
 -- Existing views' ownership, grants, column types and options must be preserved.
 DO $rewrite$
-DECLARE v text; d text; f regprocedure;
+DECLARE v text; d text; f regprocedure; opts text;
 BEGIN
  FOREACH v IN ARRAY ARRAY['public.v_batch_canonical_in_process','public.v_batch_rm_requirement','public.v_mrp_rm_by_batch','public.v_mrp_rm_trace_batch','public.v_picker_products','public.v_product_rm_requirement_unit','public.v_wip_expected_output_base'] LOOP
    d:=pg_get_viewdef(v::regclass,true);
    d:=regexp_replace(d,'(public\.)?\mrm_bom_header\M','public.v_rm_bom_header_effective','g');
    d:=regexp_replace(d,'(public\.)?\mrm_bom_line\M','public.v_rm_bom_line_effective','g');
-   EXECUTE format('CREATE OR REPLACE VIEW %s AS %s',v,d);
+   SELECT array_to_string(reloptions,', ') INTO opts FROM pg_class WHERE oid=v::regclass;
+   EXECUTE format('CREATE OR REPLACE VIEW %s%s AS %s',v,CASE WHEN opts IS NULL THEN '' ELSE ' WITH ('||opts||')' END,d);
  END LOOP;
  FOREACH f IN ARRAY ARRAY['costing.fn_preview_canonical_rm_loss_boundary(bigint)'::regprocedure,'costing.fn_preview_standard_batch_net_output(bigint)'::regprocedure,'costing.fn_route_batch_charge(bigint,numeric,text,date)'::regprocedure,'costing.fn_validate_internal_material_source_lineage(bigint)'::regprocedure,'public.ei_production_performance(text,date,date,bigint,integer,integer,boolean,text,jsonb)'::regprocedure,'public.fn_run_mrp_rm_plan(uuid,date,date)'::regprocedure,'public.mrp_rm_plan_rebuild_month(date)'::regprocedure,'public.rpc_get_current_material_foundation_diagnosis(bigint,bigint)'::regprocedure] LOOP
    d:=pg_get_functiondef(f);
