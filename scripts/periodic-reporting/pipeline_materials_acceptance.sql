@@ -294,6 +294,7 @@ END $authenticated$;
 RESET ROLE;
 -- Additional isolated bank-close lifecycle tests; existing assertions above unchanged.
 \ir bank-close-integration-acceptance.sql
+\ir departmental-statement-acceptance.sql
 \ir independent-material-report-acceptance.sql
 \if :{?bank_http_fixture}
 DO $$ BEGIN ASSERT current_database()='bank_http_fixture'; END $$;
