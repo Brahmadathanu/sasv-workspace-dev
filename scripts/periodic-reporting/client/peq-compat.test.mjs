@@ -105,3 +105,35 @@ test("the queue page uses the shared gate helpers rather than re-deriving them f
   assert.match(src, /peq-gate-state\.js/);
   assert.doesNotMatch(src, /is_rm_ok_for_stage\s*===?\s*false/, "no raw-boolean RM Blocked derivation");
 });
+
+// ---- Additive server evidence contract (GATE_EVIDENCE_V1): legacy columns stay as installed clients read them; updated clients overlay the evidence columns. ----
+const ev = (o) => row({ evidence_contract: "GATE_EVIDENCE_V1", rm_evidence_state: "CLEAR", pm_evidence_state: "CLEAR", evidence_lane: 1, ...o });
+test("PEQ evidence contract: a row without the contract is returned unchanged (older server, or pre-cutover)", () => {
+  const r = row({}); assert.equal(G.applyEvidenceContract(r), r);
+  const legacy = row({ rm_gate_status: "RM_OK", is_rm_ok_for_stage: true, evidence_contract: null }); assert.equal(G.applyEvidenceContract(legacy), legacy);
+});
+test("PEQ evidence contract: legacy columns say ready/blocked while the evidence says REVIEW => updated client shows Evidence review, never ready or blocked", () => {
+  const r = G.applyEvidenceContract(ev({ rm_evidence_state: "REVIEW", pm_evidence_state: "REVIEW", evidence_lane: 3 }));
+  assert.equal(G.rmGateState(r), "review"); assert.equal(G.pmGateState(r), "review");
+  assert.equal(G.rmDisplay(r).text, "Evidence review"); assert.equal(G.pmDisplay(r).text, "Evidence review");
+  assert.equal(G.isReadyToExecute(r), false); assert.equal(G.isRmBlocked(r), false); assert.equal(G.isPmBlocked(r), false);
+  assert.equal(G.laneAgrees(r), false, "lane 3 without a known RM block is a conflict, not a block");
+});
+test("PEQ evidence contract: every evidence state maps to one display state and a consistent lane", () => {
+  const map = [["CLEAR", "CLEAR", 1, "ok", "ok"], ["BLOCKED", "CLEAR", 3, "blocked", "ok"], ["CLEAR", "BLOCKED", 2, "ok", "blocked"], ["RECEIVING", "CLEAR", 1, "receiving", "ok"], ["NA", "CLEAR", 1, "na", "ok"]];
+  for (const [rm, pm, lane, wantRm, wantPm] of map) {
+    const r = G.applyEvidenceContract(ev({ primary_state: rm === "NA" ? "FG_BULK" : "WIP", rm_evidence_state: rm, pm_evidence_state: pm, evidence_lane: lane, rm_gate_status: "RM_OK", is_rm_ok_for_stage: true, queue_lane: 1 }));
+    assert.equal(G.rmGateState(r), wantRm, rm); assert.equal(G.pmGateState(r), wantPm, pm); assert.equal(Number(r.queue_lane), lane); assert.equal(G.laneAgrees(r), true, `${rm}/${pm}`);
+  }
+});
+test("PEQ evidence contract: a malformed evidence row fails closed to Evidence review", () => {
+  for (const bad of [{ rm_evidence_state: "WHATEVER" }, { pm_evidence_state: null }, { evidence_lane: 9 }, { evidence_lane: null }]) {
+    const r = G.applyEvidenceContract(ev(bad)); assert.equal(G.rmGateState(r), "review"); assert.equal(G.pmGateState(r), "review"); assert.equal(G.isReadyToExecute(r), false);
+  }
+});
+test("PEQ loader asks for the evidence columns first and falls back to the legacy columns when they do not exist yet", async () => {
+  const fs = await import("node:fs"); const src = fs.readFileSync(new URL("../../../public/shared/js/production-execution-queue.js", import.meta.url), "utf8");
+  assert.match(src, /EVIDENCE_COLS = ",evidence_contract,rm_evidence_state,pm_evidence_state,evidence_lane"/);
+  assert.match(src, /let \{ data, error \} = await run\(cols \+ EVIDENCE_COLS\);\s*if \(error\) \(\{ data, error \} = await run\(cols\)\);/);
+  assert.match(src, /enrichRowWithClassification\(applyEvidenceContract\(r\)\)/);
+});

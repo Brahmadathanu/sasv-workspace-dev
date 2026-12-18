@@ -405,7 +405,7 @@ export const EI_PMR_MATERIAL_BLOBS = Object.freeze({
   "scripts/periodic-reporting/client/harness.mjs": "db1d1c85c26f005e6faeb6cc33bb9b3431522ebd",
   "scripts/periodic-reporting/client/integration.test.mjs": "3428f1f21be7c44b3020af1bf0c3bcd2ae6d462a",
   "scripts/periodic-reporting/client/mock-server.mjs": "c3b59e048129babef05ac89394a7aac0b102a678",
-  "scripts/periodic-reporting/client/peq-compat.test.mjs": "f70a7aa1e46b11f96399a6e91c74a4ee68aebd25",
+  "scripts/periodic-reporting/client/peq-compat.test.mjs": "d77f9e7ba6635f11c9ed3108a959ee4058a9d1e3",
   "scripts/periodic-reporting/client/peq-pwa.test.mjs": "5bccfcd98c33fc9508ebace6980506d8b3537f99",
   "scripts/periodic-reporting/client/refinement.test.mjs": "0c15d8b88f141932df1d235682bc0eb3a5c3cc07",
   "scripts/periodic-reporting/client/statement.test.mjs": "2cc0a6f4f7a197c4245ad92627605e0f137bcf6b"
