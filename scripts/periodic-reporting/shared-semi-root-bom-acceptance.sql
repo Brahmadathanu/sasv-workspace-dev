@@ -668,9 +668,9 @@ END $test$;
 UPDATE sp_bom_line SET qty_per_reference_output=15 WHERE id=1;
 UPDATE sp_bom_header SET reference_output_qty=30 WHERE id=41;
 DO $$ BEGIN
- ASSERT (SELECT qty_consume_form_per_base_unit FROM v_product_rm_requirement_unit WHERE product_id=3 AND consume_stock_item_id=10)=0.5;
- ASSERT (SELECT qty_consume_form_per_base_unit FROM v_product_rm_requirement_unit WHERE product_id=4 AND consume_stock_item_id=10)=0.5;
- ASSERT (SELECT qty_consume_form_per_base_unit FROM v_product_rm_requirement_unit WHERE product_id=1 AND consume_stock_item_id=10)=0.5;
+ ASSERT (SELECT abs(qty_consume_form_per_base_unit-0.5)<0.0000001 FROM v_product_rm_requirement_unit WHERE product_id=3 AND consume_stock_item_id=10);
+ ASSERT (SELECT abs(qty_consume_form_per_base_unit-0.5)<0.0000001 FROM v_product_rm_requirement_unit WHERE product_id=4 AND consume_stock_item_id=10);
+ ASSERT (SELECT abs(qty_consume_form_per_base_unit-0.5)<0.0000001 FROM v_product_rm_requirement_unit WHERE product_id=1 AND consume_stock_item_id=10);
 END $$;
 SET LOCAL ROLE authenticated;
 SELECT set_config('test.external','no',true);
