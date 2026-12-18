@@ -88,5 +88,15 @@ DO $$ BEGIN
  PERFORM public.refresh_priority_queue_snapshot();
  ASSERT (SELECT count(*)=12 AND count(*) FILTER(WHERE evidence_contract IS NOT NULL)=12 FROM priority_queue_snapshot_current_month);
 END $$;
+-- Rollback restores the legacy function byte-for-byte and removes the evidence columns.
+\ir prepared/priority-queue-snapshot-rollback.sql
+DO $$ BEGIN
+ ASSERT pg_get_functiondef('public.refresh_priority_queue_snapshot()'::regprocedure)=(SELECT h FROM legacy_before);
+ ASSERT to_regprocedure('public.refresh_priority_queue_snapshot_legacy()') IS NULL;
+ ASSERT NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='priority_queue_snapshot_current_month' AND column_name LIKE '%evidence%');
+ ASSERT has_function_privilege('authenticated','public.refresh_priority_queue_snapshot()','EXECUTE');
+ PERFORM public.refresh_priority_queue_snapshot();
+ ASSERT (SELECT count(*)=12 FROM priority_queue_snapshot_current_month);
+END $$;
 SELECT 'PRIORITY_QUEUE_SNAPSHOT_CONSUMER_PASS' AS acceptance;
 ROLLBACK;
