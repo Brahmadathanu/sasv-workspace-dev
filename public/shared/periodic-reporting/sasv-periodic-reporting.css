@@ -985,3 +985,7 @@
 .pr-stage-inline .pr-stage-opt { min-height: 36px; }
 .pw-why { color: #8a5a00; font-size: .85em; }
 .pw-stmt td.n, .pw-stmt th.n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pr-lens .pr-btn[data-act="csv"] { background: #fff; border: 1px solid #cfe6df; color: #17695c; } .pr-lens .pr-btn[data-act="csv"] svg { background: #dff1ec; color: #147a6c; }
+.pr-lens .pr-btn[data-act="csv"]:not(:disabled):hover { color: #17695c; background: #f4fbf9; } .pr-lens .pr-btn[data-act="csv"]:not(:disabled):hover svg { color: #147a6c; }
+.pr-lens .pr-actions [data-act="csv"] { order: 5; }
+@media (max-width: 700px) { .pr-stage-inline { padding: 2px 8px; } .pr-stage-inline legend { width: 100%; float: none; } }
