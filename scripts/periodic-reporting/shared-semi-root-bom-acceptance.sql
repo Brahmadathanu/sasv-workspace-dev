@@ -5063,4 +5063,12 @@ DO $stock$ BEGIN
 END $stock$;
 SELECT 'CANONICAL_RM_STOCK_EVIDENCE_PASS' AS acceptance;
 
+CREATE TEMP TABLE independent_pre_optimization AS SELECT * FROM periodic_private.v_independent_stage_material_evidence;
+\ir prepared/independent-stage-material-evidence-performance-candidate.sql
+DO $parity$ BEGIN
+ ASSERT NOT EXISTS((SELECT * FROM independent_pre_optimization EXCEPT ALL SELECT * FROM periodic_private.v_independent_stage_material_evidence) UNION ALL (SELECT * FROM periodic_private.v_independent_stage_material_evidence EXCEPT ALL SELECT * FROM independent_pre_optimization));
+ ASSERT NOT has_table_privilege('anon','periodic_private.v_independent_stage_material_evidence','SELECT');
+ ASSERT NOT has_table_privilege('authenticated','periodic_private.v_independent_stage_material_evidence','SELECT');
+END $parity$;
+SELECT 'INDEPENDENT_MATERIAL_VIEW_OPTIMIZATION_PARITY_PASS' AS acceptance;
 ROLLBACK;
