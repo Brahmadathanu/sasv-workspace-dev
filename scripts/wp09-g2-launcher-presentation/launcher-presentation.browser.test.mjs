@@ -52,14 +52,16 @@ try {
       check("O2b pwa: flag unset => basic search input available and a search finds a visible module", await (async () => { await cur.page.fill("#hub-search-input", REG.pwa[0].label.slice(0, 4)); return (await cur.page.$$("#hub-search-results .hub-search__result")).length > 0; })());
       await cur.page.evaluate(() => document.activeElement?.blur());
       await cur.page.keyboard.press("Control+k");
-      check("O2c pwa: Ctrl+K focuses existing search and selects its query, flag unset", await cur.page.$eval("#hub-search-input", (e) => document.activeElement === e && e.selectionStart === 0 && e.selectionEnd === e.value.length));
-      await cur.page.evaluate(() => document.activeElement?.blur());
-      await cur.page.keyboard.press("Meta+k");
-      check("O2d pwa: Cmd+K also focuses search and selects the query", await cur.page.$eval("#hub-search-input", (e) => document.activeElement === e && e.selectionStart === 0 && e.selectionEnd === e.value.length));
+      check("O2c pwa: Ctrl+K opens the command palette with focus and initial suggestions, flag unset", await cur.page.$eval("#hub-command-palette", (e) => e.open && document.activeElement.id === "hub-command-input" && e.querySelectorAll(".hub-command__result").length > 0));
+      await cur.page.fill("#hub-command-input", "stock");
       await cur.page.keyboard.press("ArrowDown");
-      check("O2e pwa: ArrowDown moves to an enabled result", await cur.page.evaluate(() => document.activeElement?.matches("#hub-search-results a:not([aria-disabled='true'])")));
+      check("O2d pwa: ArrowDown selects a result while input retains focus", await cur.page.$eval("#hub-command-palette", (e) => e.querySelector(".hub-command__result.is-active a") && document.activeElement.id === "hub-command-input"));
       await cur.page.keyboard.press("Escape");
-      check("O2f pwa: Escape from a result clears search and restores focus", await cur.page.$eval("#hub-search-input", (e) => document.activeElement === e && !e.value && !document.querySelector("#hub-search-results li")));
+      check("O2e pwa: Escape closes palette and clears its results without changing inline search", await cur.page.$eval("#hub-command-palette", (e) => !e.open && !e.querySelector("#hub-command-results li") && !!document.querySelector("#hub-search-input").value));
+      await cur.page.keyboard.press("Meta+k");
+      check("O2f pwa: Cmd+K also opens the palette with a fresh query", await cur.page.$eval("#hub-command-palette", (e) => e.open && !e.querySelector("#hub-command-input").value));
+      await cur.page.mouse.click(2, 2);
+      check("O2g pwa: outside click dismisses palette", await cur.page.$eval("#hub-command-palette", (e) => !e.open));
     }
     await base.close(); await cur.close();
     for (const v of ["0", "true", "on", " 1", ""]) {
@@ -133,7 +135,13 @@ try {
     await s.close();
     const p = await open("pwa", { width: 390 });
     await p.page.keyboard.press("Control+k");
-    check("F5a pwa: Ctrl+K focuses search with the presentation flag enabled", await p.page.$eval("#hub-search-input", (e) => document.activeElement === e));
+    check("F5a pwa: Ctrl+K opens the palette with the presentation flag enabled", await p.page.$eval("#hub-command-palette", (e) => e.open && document.activeElement.id === "hub-command-input"));
+    await p.page.fill("#hub-command-input", "route manager");
+    check("F5b pwa: palette finds Production Route Manager in existing permission-filtered matcher", await p.page.locator('#hub-command-results a[data-module-key="production-route-manager"]').count() === 1);
+    await p.page.click('#hub-command-results button[data-module-key="production-route-manager"]');
+    check("F5c pwa: palette pin persists in the same Quick Access", await p.page.locator('#hub-quick a[data-module-key="production-route-manager"]').count() === 1);
+    await p.page.click('#hub-command-results button[data-module-key="production-route-manager"]');
+    await p.page.keyboard.press("Escape");
     await p.page.fill("#hub-search-input", "route manager");
     await p.page.waitForTimeout(150);
     const pr = await p.page.$$eval("#hub-search-results .hub-search__result a", (as) => as.map((a) => ({ k: a.dataset.moduleKey, href: a.getAttribute("href") })));
@@ -142,6 +150,14 @@ try {
     await p.page.click("#hub-search-results button.hub-pin");
     const pqa = await p.page.$$eval("#hub-quick .hub-quick__item a", (as) => as.map((a) => a.dataset.moduleKey));
     check("F6 pwa: pin works from search with family collapsed (per-user local Quick Access)", pqa.join() === "production-route-manager" && (await p.page.evaluate((k) => localStorage.getItem(k), pinKey(U_A))) === '["production-route-manager"]');
+    // Exercise native browser navigation without loading the destination module.
+    await p.page.keyboard.press("Control+k");
+    await p.page.fill("#hub-command-input", prReg.label);
+    const destination = new URL(await p.page.locator('#hub-command-results a[data-module-key="production-route-manager"]').getAttribute("href"), p.page.url()).href;
+    await p.page.route(destination, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Mock destination</title>" }));
+    await p.page.keyboard.press("ArrowDown");
+    await Promise.all([p.page.waitForURL(destination), p.page.keyboard.press("Enter")]);
+    check("F6b pwa: Enter opens selected module at its registered route", p.page.url() === destination);
     await p.close();
   }
 
@@ -187,6 +203,10 @@ try {
       await viewerS.page.fill("#hub-search-input", REG.pwa.find((r) => r.min_nav_mode === "view").label);
       const res = await viewerS.page.$$eval("#hub-search-results .hub-search__result", (rs) => rs.map((r) => ({ disabled: r.getAttribute("aria-disabled") === "true", href: r.querySelector("a").getAttribute("href"), pin: !!r.querySelector("button.hub-pin") })));
       check("R1 pwa viewer: already-visible locked result is shown DISABLED (href '#', no pin button), never enabled", res.length > 0 && res.every((r) => r.disabled && r.href === "#" && !r.pin));
+      await viewerS.page.keyboard.press("Control+k");
+      await viewerS.page.fill("#hub-command-input", REG.pwa.find((r) => r.min_nav_mode === "view").label);
+      check("R1a pwa viewer: palette excludes locked module", await viewerS.page.locator(`#hub-command-results a[data-module-key="${REG.pwa.find((r) => r.min_nav_mode === "view").module_key}"]`).count() === 0);
+      await viewerS.page.keyboard.press("Escape");
       await viewerS.page.click("#hub-search-results a[aria-disabled='true']").catch(() => {});
       check("R2 pwa viewer: clicking a locked result does not navigate", viewerS.page.url().includes("/utilities-hub/"));
     }
@@ -336,7 +356,8 @@ try {
     await pending.page.evaluate(() => { window.__HOLD_PERMISSIONS = false; window.__PERM_PENDING.shift().resolve(); });
     await pending.page.waitForSelector("#hub-search-input");
     await pending.page.keyboard.press("Control+k");
-    check(`R3a pwa (${mode}): Ctrl+K focuses the newly rendered search input`, await pending.page.$eval("#hub-search-input", (e) => document.activeElement === e));
+    check(`R3a pwa (${mode}): palette reopens after revalidation without prior-user results`, await pending.page.$eval("#hub-command-palette", (e) => e.open && !e.querySelector(".hub-command__result")));
+    await pending.page.keyboard.press("Escape");
     await pending.page.fill("#hub-search-input", rows[0].label);
     check(`R3 pwa (${mode}): final denied identity gets neither prior pins, modules nor search hits`, await pending.page.evaluate(() => document.querySelectorAll("#hub-quick a, #hub-root a[data-module-key], #hub-search-results .hub-search__result").length === 0));
     await pending.close();
