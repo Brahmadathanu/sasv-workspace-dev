@@ -145,3 +145,36 @@ REVOKE ALL ON FUNCTION app_private.shared_sp_bom_graph_guard() FROM PUBLIC,anon,
 CREATE CONSTRAINT TRIGGER shared_sp_bom_graph_guard AFTER INSERT OR UPDATE OR DELETE ON public.sp_bom_line DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION app_private.shared_sp_bom_graph_guard();
 CREATE CONSTRAINT TRIGGER shared_sp_bom_graph_guard AFTER INSERT OR UPDATE OR DELETE ON public.sp_bom_header DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION app_private.shared_sp_bom_graph_guard();
 CREATE CONSTRAINT TRIGGER shared_sp_bom_graph_guard AFTER INSERT ON public.rm_bom_header DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.shared_sp_bom_id IS NOT NULL) EXECUTE FUNCTION app_private.shared_sp_bom_graph_guard();
+
+-- A reachable nested recipe must not disappear and silently become purchased RM.
+CREATE FUNCTION app_private.shared_sp_bom_nested_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $f$
+DECLARE referenced boolean;
+BEGIN
+ IF TG_OP='UPDATE' AND NEW.owner_item_id IS NOT DISTINCT FROM OLD.owner_item_id THEN RETURN NEW; END IF;
+ WITH RECURSIVE reach(id,owner_item_id) AS (
+  SELECT s.id,s.owner_item_id FROM public.rm_bom_header h JOIN public.sp_bom_header s ON s.id=h.shared_sp_bom_id
+  UNION
+  SELECT s.id,s.owner_item_id FROM reach r JOIN public.sp_bom_line l ON l.sp_bom_id=r.id JOIN public.sp_bom_header s ON s.owner_item_id=l.stock_item_id
+ )
+ SELECT EXISTS(SELECT 1 FROM reach WHERE id=OLD.id) AND NOT EXISTS(SELECT 1 FROM public.rm_bom_header WHERE shared_sp_bom_id=OLD.id) INTO referenced;
+ IF referenced THEN RAISE EXCEPTION 'Linked nested recipe requires governed route change'; END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+END $f$;
+REVOKE ALL ON FUNCTION app_private.shared_sp_bom_nested_guard() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER zz_shared_sp_bom_nested_guard BEFORE UPDATE OR DELETE ON public.sp_bom_header FOR EACH ROW EXECUTE FUNCTION app_private.shared_sp_bom_nested_guard();
+
+CREATE FUNCTION app_private.shared_sp_bom_truncate_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $f$
+BEGIN
+ PERFORM pg_advisory_xact_lock(190641,1274);
+ IF EXISTS(SELECT 1 FROM public.rm_bom_header WHERE shared_sp_bom_id IS NOT NULL) THEN
+   RAISE EXCEPTION 'Linked recipe tables cannot be truncated';
+ END IF;
+ RETURN NULL;
+END $f$;
+REVOKE ALL ON FUNCTION app_private.shared_sp_bom_truncate_guard() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER shared_sp_bom_truncate_guard BEFORE TRUNCATE ON public.sp_bom_header FOR EACH STATEMENT EXECUTE FUNCTION app_private.shared_sp_bom_truncate_guard();
+CREATE TRIGGER shared_sp_bom_truncate_guard BEFORE TRUNCATE ON public.sp_bom_line FOR EACH STATEMENT EXECUTE FUNCTION app_private.shared_sp_bom_truncate_guard();
+CREATE TRIGGER shared_sp_bom_truncate_guard BEFORE TRUNCATE ON public.rm_bom_header FOR EACH STATEMENT EXECUTE FUNCTION app_private.shared_sp_bom_truncate_guard();
+CREATE TRIGGER shared_sp_bom_truncate_guard BEFORE TRUNCATE ON public.rm_bom_line FOR EACH STATEMENT EXECUTE FUNCTION app_private.shared_sp_bom_truncate_guard();
