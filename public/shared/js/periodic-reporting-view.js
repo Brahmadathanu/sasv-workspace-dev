@@ -1,14 +1,14 @@
 // Periodic Management Reporting — management report composition (daily, weekly, monthly).
 // Builds HTML strings from a document of sections (the complete on-demand report or the restricted preview). One composition feeds three outputs:
 // the screen/A4 report, the portrait share cards and the annexures. It displays server figures; it derives none.
-import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261217-pr12";
-import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261217-pr12";
-import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261217-pr12";
-import { story } from "./periodic-reporting-story.js?v=20261217-pr12";
-import { wipSummaryHtml } from "./periodic-reporting-wip.js?v=20261217-pr12";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr12";
+import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261218-pr13";
+import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261218-pr13";
+import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261218-pr13";
+import { story } from "./periodic-reporting-story.js?v=20261218-pr13";
+import { wipSummaryHtml } from "./periodic-reporting-wip.js?v=20261218-pr13";
+import * as M from "./periodic-reporting-model.js?v=20261218-pr13";
 import { yieldText, pipelineTotals, exceptionReason, humanise, pipelineStateLabel, evidenceLabel, measureLabel } from "./ei-production-model.js?ei-r8=24";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr12";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261218-pr13";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -73,8 +73,8 @@ function kpis(doc, ctx) {
   }
   const cv = M.constraintsVm(doc);
   if (cv.matrix && doc.kind !== "daily") {
-    const ph = cv.matrix.PHYSICAL_SHORTAGE, ip = cv.matrix.ISSUE_PENDING_STOCK_AVAILABLE;
-    out.push(tile({ label: "Manufacturing constraints", value: esc(fmtInt(ph.RM + ph.PM)), unit: "shortage lines", tone: "rust", sub: `<b>${esc(fmtInt(ip.RM + ip.PM))}</b> lines: issue pending, stock available` }));
+    const ph = cv.matrix.BOOK_STOCK_DEFICIT, ip = cv.matrix.ISSUE_PENDING_STOCK_AVAILABLE;
+    if (M.deficitInsight(doc)?.readable) out.push(tile({ label: "Material constraint lines", value: esc(fmtInt(ph.RM + ph.PM)), unit: "book-stock deficit lines", tone: "amber", sub: `<b>${esc(fmtInt(ip.RM + ip.PM))}</b> lines: issue pending, stock available` }));
   }
   return `<div class="pr-kpis">${out.join("")}</div>`;
 }
@@ -218,14 +218,14 @@ function pipelinePanel(doc, ctx) {
 }
 // ---- Constraints ----------------------------------------------------------------------------------------------------------------------
 function constraintsPanel(doc, ctx) {
-  return gated(doc, ctx, "constraints", "What is holding manufacturing back", "material_shortages", ["material_shortages"], () => {
+  return gated(doc, ctx, "constraints", "Material constraint lines (dated book evidence)", "material_shortages", ["material_shortages"], () => {
     const c = M.constraintsVm(doc);
-    if (!c.rows.length) return `<p class="pr-state pr-state-ok">No qualified material constraint lines.</p>`;
+    if (!c.rows.length) return `<p class="pr-state pr-state-idle">No material constraint lines were returned. This is not a statement that no material is short.</p>`;
     const mx = Math.max(...Object.values(c.matrix).flatMap((v) => [v.RM, v.PM]), 1);
     const head = `<thead><tr><th>Assessment</th><th class="n">RM lines</th><th class="n">PM lines</th><th class="n">Products</th></tr></thead>`;
     const body = M.ASSESSMENTS.map(([k, l, tone]) => `<tr class="pr-as-${tone}"><th scope="row"><i style="background:${TONES[tone]}"></i>${esc(l)}</th><td class="n" style="${heat(c.matrix[k].RM, mx, tone)}">${esc(fmtInt(c.matrix[k].RM))}</td><td class="n" style="${heat(c.matrix[k].PM, mx, tone)}">${esc(fmtInt(c.matrix[k].PM))}</td><td class="n">${esc(fmtInt(c.products(k)))}</td></tr>`).join("");
-    const phys = c.rows.filter((r) => r.assessment === "PHYSICAL_SHORTAGE").sort((a, b) => Number(b.shortage) - Number(a.shortage)).slice(0, 6);
-    return partialNote(doc, "material_shortages", ctx) + `<table class="pr-tbl pr-matrix">${head}<tbody>${body}</tbody></table>${phys.length ? `<span class="pr-sub">Largest physical shortages (own units)</span><ul class="pr-short">${phys.map((r) => `<li><span><b>${esc(r.material)}</b> <small>${esc(r.kind)}</small><em>${esc(r.product_name)} · batch ${esc(r.batch_number)}</em></span><span class="pr-short-q">short <b>${esc(fmtQty(r.shortage))}</b> ${esc(r.uom)}<small>need ${esc(fmtQty(r.required))} · have ${esc(fmtQty(r.ready))}</small></span></li>`).join("")}</ul>` : ""}<p class="pr-note">Counts are of material lines. Line quantities are never summed across materials. “Issue pending · stock available” means stock exists but has not been issued — not a shortage. Source records refreshed ${esc(fmtInstant(c.oldest))}${c.newest && c.newest !== c.oldest ? ` to ${esc(fmtInstant(c.newest))}` : ""}.</p>`;
+    const phys = M.deficitInsight(doc)?.readable ? c.rows.filter((r) => r.assessment === "BOOK_STOCK_DEFICIT" && r.shortage !== null && r.shortage !== undefined).sort((a, b) => Number(b.shortage) - Number(a.shortage)).slice(0, 6) : [];
+    return partialNote(doc, "material_shortages", ctx) + `<table class="pr-tbl pr-matrix">${head}<tbody>${body}</tbody></table>${phys.length ? `<span class="pr-sub">Largest book-stock deficits (own units, dated book evidence)</span><ul class="pr-short">${phys.map((r) => `<li><span><b>${esc(r.material)}</b> <small>${esc(r.kind)}</small><em>${esc(r.product_name)} · batch ${esc(r.batch_number)}</em></span><span class="pr-short-q">uncovered after reservation <b>${esc(fmtQty(r.shortage))}</b> ${esc(r.uom)}<small>need ${esc(fmtQty(r.required))} · have ${esc(fmtQty(r.ready))}</small></span></li>`).join("")}</ul>` : ""}<p class="pr-note">Counts are of material lines. Line quantities are never summed across materials. “Issue pending · stock available” means stock exists but has not been issued. A book-stock deficit is a dated book or plan discrepancy, not a physical count, and “earlier server basis” lines are not interpreted. Source records refreshed ${esc(fmtInstant(c.oldest))}${c.newest && c.newest !== c.oldest ? ` to ${esc(fmtInstant(c.newest))}` : ""}.</p>`;
   }, { wide: true, kicker: "Constraints" });
 }
 
@@ -353,7 +353,7 @@ function dAttention(doc, ctx) {
   }
   const pv = M.pipelineVm(doc);
   const cv = M.constraintsVm(doc);
-  if (cv.matrix) { const ph = cv.matrix.PHYSICAL_SHORTAGE; if (ph.RM + ph.PM) items.push({ t: "Material lines with a physical shortage", v: `${fmtInt(ph.RM + ph.PM)} lines`, tone: "rust" }); }
+  if (cv.matrix && M.deficitInsight(doc)?.readable) { const ph = cv.matrix.BOOK_STOCK_DEFICIT; if (ph.RM + ph.PM) items.push({ t: "Material lines with a book-stock deficit", v: `${fmtInt(ph.RM + ph.PM)} lines`, tone: "amber" }); }
   const body = items.length ? `<ul class="pr-attn">${items.map((x) => `<li class="pr-attn-${x.tone}"><i aria-hidden="true"></i><span>${esc(x.t)}</span><b>${esc(x.v)}</b></li>`).join("")}</ul>` : (al || pv.rows?.length || cv.matrix ? `<p class="pr-state pr-state-ok">Nothing flagged for attention.</p>` : `<p class="pr-state pr-state-idle">Not loaded yet.</p>`);
   return panel("attention", "", body, { doc, keys: ["alerts"], wide: true });
 }

@@ -11,7 +11,7 @@ export const KINDS = Object.freeze({
   daily: { id: "daily", title: "Daily Management Brief", short: "Daily Brief", cadence: "Daily", period: "day", management: true },
   weekly: { id: "weekly", title: "Weekly Management Review", short: "Weekly Review", cadence: "Weekly", period: "week", management: true },
   monthly: { id: "monthly", title: "Monthly Executive Performance Report", short: "Monthly Executive", cadence: "Monthly", period: "month", management: true },
-  wip: { id: "wip", title: "Monthly Consolidated WIP Statement", short: "WIP Statement", cadence: "Monthly", period: "month", management: false },
+  wip: { id: "wip", title: "Manufacturing Inventory Statement", short: "Manufacturing Statement", cadence: "Monthly", period: "month", management: false },
 });
 export const KIND_IDS = Object.freeze(Object.keys(KINDS));
 export const isKind = (k) => Object.prototype.hasOwnProperty.call(KINDS, k);

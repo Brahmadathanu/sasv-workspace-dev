@@ -1,6 +1,7 @@
 /* production-execution-queue.js */
 import { supabase } from "./supabaseClient.js";
 import { installHomeNavigation } from "./sasv-home-nav.js";
+import { isPmOk, isPmBlocked, isRmClearForExecution, isFastConversion, rmGateState, pmGateState, rmDisplay, pmDisplay, laneLabel, laneClass, recommendedAction, executionLogic, laneCounts, lensMatches, lineClassLabel, EVIDENCE_REVIEW_TEXT, EVIDENCE_REVIEW_HINT } from "./peq-gate-state.js";
 
 const MODULE_ID = "production-execution-queue";
 let PERM_CAN_VIEW = false;
@@ -677,6 +678,7 @@ const LENSES = [
   { id: "pm_blocked", label: "PM Blocked" },
   { id: "rm_blocked", label: "RM Blocked" },
   { id: "rm_receiving", label: "RM Receiving" },
+  { id: "evidence_review", label: "Evidence review" },
   { id: "all", label: "All Batches" },
 ];
 
@@ -783,36 +785,9 @@ function renderLensPills() {
   if (lensSelect) lensSelect.value = CURRENT_LENS;
 }
 
-// Status helper utilities
-function isPmOk(row) {
-  const s = String(row?.pm_gate_status || "").toUpperCase();
-  return s === "OK" || s === "PM_OK";
-}
-// Stage-aware RM readiness helper (preferred)
-function isRmClearForExecution(row) {
-  return row?.is_rm_ok_for_stage === true;
-}
+// Gate state helpers live in peq-gate-state.js: a gate is known blocked, known clear, or under evidence review (never blocked or ready by default).
+const getRmDisplay = rmDisplay;
 
-function isFastConversion(row) {
-  const s = String(row?.primary_state || "").toUpperCase();
-  return s === "FG_BULK" || s === "BOTTLED";
-}
-
-function getRmDisplay(row) {
-  const state = String(row?.primary_state || "").toUpperCase();
-  if (state === "FG_BULK" || state === "BOTTLED") {
-    return { text: "N/A", cls: "rm-na" };
-  }
-  const gate = String(row?.rm_gate_status || "").toUpperCase();
-  if (gate === "RM_RECEIVING") {
-    return { text: "RM Receiving", cls: "rm-receiving" };
-  }
-  return isRmClearForExecution(row)
-    ? { text: "RM OK", cls: "rm-ok" }
-    : { text: "RM Blocked", cls: "rm-block" };
-}
-
-// â”€â”€ Modal display helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function formatStatusBadge(text, type) {
   const S = {
     ok: "background:#e7f8ef;color:#1d8f54",
@@ -829,36 +804,11 @@ function makeSummaryCardHtml(label, value) {
 }
 
 function getLaneLabel(row) {
-  const l = Number(row?.queue_lane);
-  if (l === 1) return { text: "Ready", type: "ok" };
-  if (l === 2) return { text: "PM Blocked", type: "warn" };
-  if (l === 3) return { text: "RM Blocked", type: "block" };
-  return { text: `Lane ${l || "?"}`, type: "na" };
+  return laneLabel(row);
 }
 
 function getRecommendedAction(row) {
-  const fgBtl = isFastConversion(row);
-  const rmClear = fgBtl || isRmClearForExecution(row);
-  const pmClear = isPmOk(row);
-  if (!rmClear)
-    return {
-      text: "Resolve raw material blocker first. Refer to the RM Status tab.",
-      cls: "action-warn",
-    };
-  if (!pmClear)
-    return {
-      text: "Resolve packing material blocker first. Refer to the PM Status tab.",
-      cls: "action-warn",
-    };
-  if (fgBtl)
-    return {
-      text: "Prioritize this batch for fast conversion into finished supply.",
-      cls: "action-ok",
-    };
-  return {
-    text: "All gates clear. Proceed with production execution for this batch.",
-    cls: "action-ok",
-  };
+  return recommendedAction(row);
 }
 
 // Formatter: human-readable batch size
@@ -904,30 +854,8 @@ function formatStorageQty(row) {
 function applyLensFilter() {
   if (!Array.isArray(QUEUE)) QUEUE = [];
   let rows = applyQueueFilters([...QUEUE]);
-  switch (CURRENT_LENS) {
-    case "ready":
-      rows = rows.filter((r) => Number(r.queue_lane) === 1);
-      break;
-    case "fast_conversion":
-      rows = rows.filter((r) => isFastConversion(r));
-      break;
-    case "pm_blocked":
-      rows = rows.filter((r) => Number(r.queue_lane) === 2);
-      break;
-    case "rm_blocked":
-      rows = rows.filter((r) => Number(r.queue_lane) === 3);
-      break;
-    case "rm_receiving":
-      rows = rows.filter(
-        (r) =>
-          String(r.rm_gate_status || "").toUpperCase() === "RM_RECEIVING" ||
-          Number(r.rm_supply_tier) === 1,
-      );
-      break;
-    case "all":
-    default:
-      break;
-  }
+  // Lenses read the server gates, not the queue lane alone: known planning constraints and evidence reviews stay apart.
+  rows = rows.filter((r) => lensMatches(CURRENT_LENS, r));
   // Default sort by priority_rank_v4 ascending
   rows.sort((a, b) => {
     const A = Number(a.priority_rank_v4 ?? 0);
@@ -966,13 +894,8 @@ function applySearch() {
 
 function renderSummaryStrip(rowsDisplayed) {
   const total = QUEUE.length || 0;
-  const readyCount = QUEUE.filter((r) => Number(r.queue_lane) === 1).length;
-  const pmBlocked = QUEUE.filter((r) => Number(r.queue_lane) === 2).length;
-  const rmBlocked = QUEUE.filter((r) => Number(r.queue_lane) === 3).length;
-  const rmReceiving = QUEUE.filter(
-    (r) => String(r.rm_gate_status || "").toUpperCase() === "RM_RECEIVING",
-  ).length;
-  const fastConv = QUEUE.filter((r) => isFastConversion(r)).length;
+  const counts = laneCounts(QUEUE);
+  const readyCount = counts.ready, pmBlocked = counts.pmBlocked, rmBlocked = counts.rmBlocked, rmReceiving = counts.receiving, fastConv = counts.fast, reviewCount = counts.review;
 
   const visibleRows = Array.isArray(rowsDisplayed) ? rowsDisplayed : VIEW;
   const visibleRisk = (visibleRows || []).reduce(
@@ -994,6 +917,7 @@ function renderSummaryStrip(rowsDisplayed) {
     { key: "pm-blocked", label: "PM Blocked", value: pmBlocked },
     { key: "rm-blocked", label: "RM Blocked", value: rmBlocked },
     { key: "rm-receiving", label: "RM Receiving", value: rmReceiving },
+    { key: "evidence-review", label: EVIDENCE_REVIEW_TEXT, value: reviewCount },
     { key: "fast-conv", label: "Fast Conversion", value: fastConv },
     {
       key: "visible-risk",
@@ -1073,15 +997,7 @@ function renderTable(rows) {
     };
 
     // Lane indicator: narrow coloured td (background only, no content)
-    const laneNum = Number(r.queue_lane);
-    const laneCls =
-      laneNum === 1
-        ? "lane-ready"
-        : laneNum === 2
-          ? "lane-pm-block"
-          : laneNum === 3
-            ? "lane-rm-block"
-            : "";
+    const laneCls = laneClass(r);
     const laneTd = document.createElement("td");
     laneTd.className = `lane-col${laneCls ? " " + laneCls : ""}`;
 
@@ -1116,11 +1032,15 @@ function renderTable(rows) {
     const pmTd = document.createElement("td");
     pmTd.className = "c-center";
     const pmChip = document.createElement("span");
-    pmChip.className = `status-chip ${isPmOk(r) ? "pm-ok" : "pm-block"}`;
-    pmChip.textContent = isPmOk(r) ? "PM OK" : "PM Blocked";
-    pmChip.title = isPmOk(r)
-      ? "PM gates are clear"
-      : "Blocked after priority-based reservation of packing material";
+    const pmD = pmDisplay(r);
+    pmChip.className = `status-chip ${pmD.cls}`;
+    pmChip.textContent = pmD.text;
+    pmChip.title =
+      pmD.cls === "pm-ok"
+        ? "PM gates are clear"
+        : pmD.cls === "pm-block"
+          ? "Blocked after priority-based reservation of packing material"
+          : EVIDENCE_REVIEW_HINT;
     pmTd.appendChild(pmChip);
 
     // RM chip
@@ -1135,7 +1055,11 @@ function renderTable(rows) {
         ? "RM is not an execution gate for FG_BULK / BOTTLED stages"
         : rmDisplay.cls === "rm-ok"
           ? "RM gates are clear"
-          : "Blocked after priority-based reservation of raw material";
+          : rmDisplay(r).cls === "rm-receiving"
+            ? "Receiving-backed: incoming stock covers the requirement, awaiting processing"
+            : rmDisplay(r).cls === "rm-review"
+              ? EVIDENCE_REVIEW_HINT
+              : "Blocked after priority-based reservation of raw material";
     rmTd.appendChild(rmChip);
     if (shouldShowIssueBadge(r)) {
       const miniChip = document.createElement("span");
@@ -1278,7 +1202,8 @@ async function loadRmBlockers(row) {
 function formatPmStatusClass(value) {
   const map = {
     LABEL_OR_OVERRIDE_BLOCKING: "Label / Override Blocking",
-    BLOCKING_SHORTAGE: "Blocking Shortage",
+    BLOCKING_SHORTAGE: "Allocation shortfall",
+    PM_EVIDENCE_REVIEW: "Evidence review",
     OPTIONAL_PM: "Optional PM",
     SUFFICIENT_MANDATORY: "Sufficient Mandatory",
   };
@@ -1288,7 +1213,9 @@ function formatPmStatusClass(value) {
 
 function formatRmStatusClass(value) {
   const map = {
-    BLOCKING_SHORTAGE: "Stock Shortage",
+    BLOCKING_SHORTAGE: "Allocation shortfall",
+    RM_STOCK_EVIDENCE_REVIEW: "Evidence review",
+    NOT_IN_QUEUE_RESERVATION: "Not in queue reservation",
     RECEIVING_BACKED: "Receiving Backed",
     UNASSIGNED_ISSUE: "Issue Allocation",
     OPTIONAL_RM: "Optional",
@@ -1355,7 +1282,7 @@ function _rmStatusChip(value) {
             ? "sufficient"
             : "optional";
   const label = isBlocking
-    ? "Stock Shortage"
+    ? "Allocation shortfall"
     : isUnassigned
       ? "Issue Allocation"
       : isOptional
@@ -1429,7 +1356,7 @@ function buildPmStatusCopyText(rows, row) {
     "Planned",
     "Issued",
     "Stock",
-    "Shortage",
+    "Uncovered after reservation",
     "Status",
     "Class",
     "Reason",
@@ -1462,7 +1389,7 @@ function buildRmStatusCopyText(rows, row) {
     "Planned",
     "Issued",
     "Stock",
-    "Shortage",
+    "Uncovered after reservation",
     "Mode",
     "Status",
     "Class",
@@ -1528,7 +1455,7 @@ function buildPmStatusShareableText(rows, row) {
       `Stock: ${fmtQty(r.stock_qty)}`,
     ];
     const shortage = fmtShortage(r);
-    if (shortage) parts.push(`Shortage: ${shortage}`);
+    if (shortage) parts.push(`Uncovered after reservation: ${shortage}`);
     parts.push(`Class: ${formatPmStatusClass(r.pm_status_class)}`);
     return [parts.join(" | "), `   Reason: ${r.pm_status_reason || "-"}`].join(
       "\n",
@@ -1572,7 +1499,7 @@ function buildRmStatusShareableText(rows, row) {
       `Stock: ${fmtQty(r.stock_qty)}`,
     ];
     const shortage = fmtShortage(r);
-    if (shortage) parts.push(`Shortage: ${shortage}`);
+    if (shortage) parts.push(`Uncovered after reservation: ${shortage}`);
     parts.push(
       `Mode: ${formatRmProcurementMode(r.rm_procurement_mode)}`,
       `Class: ${formatRmStatusClass(r.rm_status_class)}`,
@@ -1656,11 +1583,11 @@ function _pmStatusRow(r, muted = false, showWhoBtn = false) {
 function renderPmBlockers(row, rows) {
   const _content = document.getElementById("drawerContent");
   if (!_content) return;
-  const pmOk = isPmOk(row);
+  const pmD = pmDisplay(row);
   const headerHtml = `
     <div class="peq-card" style="margin-bottom:14px">
       <div class="peq-card-title">PM Gate</div>
-      <div class="peq-kv"><span class="peq-k">Decision</span><span class="peq-v">${formatStatusBadge(pmOk ? "PM OK" : "PM Blocked", pmOk ? "ok" : "block")}</span></div>
+      <div class="peq-kv"><span class="peq-k">Decision</span><span class="peq-v">${formatStatusBadge(pmD.text, pmD.cls === "pm-ok" ? "ok" : pmD.cls === "pm-block" ? "block" : "warn")}</span></div>
       <div class="peq-kv"><span class="peq-k">Status</span><span class="peq-v">${row.pm_gate_status || "-"}</span></div>
     </div>`;
 
@@ -1674,9 +1601,9 @@ function renderPmBlockers(row, rows) {
   const { blocking, nonBlocking } = groupStatusRows(rows);
   const total = rows.length;
   const blockingColHeaders =
-    `${_th("PM Item")}${_th("Planned", "right")}${_th("Issued", "right")}${_th("Stock", "right")}${_th("Shortage", "right")}${_th("Class")}${_th("Reason")}` +
+    `${_th("PM Item")}${_th("Planned", "right")}${_th("Issued", "right")}${_th("Stock", "right")}${_th("Uncovered", "right")}${_th("Class")}${_th("Reason")}` +
     `<th style="padding:5px 8px;border-bottom:2px solid var(--border);font-size:11px;text-transform:uppercase;color:var(--muted,#6b7280);font-weight:600"></th>`;
-  const colHeaders = `${_th("PM Item")}${_th("Planned", "right")}${_th("Issued", "right")}${_th("Stock", "right")}${_th("Shortage", "right")}${_th("Class")}${_th("Reason")}`;
+  const colHeaders = `${_th("PM Item")}${_th("Planned", "right")}${_th("Issued", "right")}${_th("Stock", "right")}${_th("Uncovered", "right")}${_th("Class")}${_th("Reason")}`;
   const infoBox = `<div style="margin-bottom:12px;padding:8px 12px;background:rgba(37,99,235,0.04);border-left:3px solid var(--erp-accent,#2563eb);border-radius:4px;font-size:12.5px;color:var(--erp-text,#374151)">PM status is evaluated after allocating shared PM stock to higher-priority batches first.</div>`;
   const tabActionsHtml = `
     <div class="peq-tab-actions">
@@ -1845,7 +1772,7 @@ function _rmStatusCard(r) {
       <span>Planned: <strong>${r.planned_rm_qty ?? "\u2014"}</strong></span>
       <span>Issued: <strong>${r.issued_rm_qty ?? "\u2014"}</strong></span>
       <span>Stock: <strong>${r.stock_qty ?? "\u2014"}</strong></span>
-      ${shortage != null ? `<span>Shortage: <strong style="color:#b91c1c">${shortage}</strong></span>` : ""}
+      ${shortage != null ? `<span>Uncovered after reservation: <strong style="color:#b91c1c">${shortage}</strong></span>` : ""}
       <span>Mode: <strong>${formatRmProcurementMode(r.rm_procurement_mode)}</strong></span>
     </div>
     <div class="peq-rm-status-reason">${getRmStatusReason(r)}</div>
@@ -1861,7 +1788,7 @@ function renderRmBlockers(row, rows) {
       ? "ok"
       : rmD.cls === "rm-block"
         ? "block"
-        : rmD.cls === "rm-receiving"
+        : rmD.cls === "rm-receiving" || rmD.cls === "rm-review"
           ? "warn"
           : "na";
   const headerHtml = `
@@ -1903,7 +1830,7 @@ function renderRmBlockers(row, rows) {
     return (_ord[a.rm_status_class] ?? 2) - (_ord[b.rm_status_class] ?? 2);
   });
   const total = rows.length;
-  const nonBlockingColHeaders = `${_th("RM Item")}${_th("Planned", "right")}${_th("Issued", "right")}${_th("Stock", "right")}${_th("Shortage", "right")}${_th("Mode")}${_th("Class")}${_th("Reason")}`;
+  const nonBlockingColHeaders = `${_th("RM Item")}${_th("Planned", "right")}${_th("Issued", "right")}${_th("Stock", "right")}${_th("Uncovered", "right")}${_th("Mode")}${_th("Class")}${_th("Reason")}`;
   const infoBox = `<div style="margin-bottom:12px;padding:8px 12px;background:rgba(37,99,235,0.04);border-left:3px solid var(--erp-accent,#2563eb);border-radius:4px;font-size:12.5px;color:var(--erp-text,#374151)">RM status is evaluated after allocating shared RM stock to higher-priority batches first.</div>`;
   const receivingBackedSummary = receivingBacked.length
     ? `, ${receivingBacked.length} receiving-backed`
@@ -1936,7 +1863,7 @@ function renderRmBlockers(row, rows) {
   if (receivingBacked.length) {
     html += `<div class="peq-status-section">
       <div class="peq-status-section-title peq-status-section-title--receiving">Receiving-backed lines</div>
-      <p class="peq-status-note">Stock shortage exists at RMS ready stock but is covered by incoming stock at Warehouse No.2 (receiving). These lines are not blocking execution.</p>
+      <p class="peq-status-note">Ready stock at RMS is below the requirement but is covered by incoming stock at Warehouse No.2 (receiving). These lines are not blocking execution.</p>
       <div style="overflow-x:auto">
         <table style="width:100%;border-collapse:collapse">
           <thead><tr>${_th("RM Item")}${_th("Planned", "right")}${_th("Ready Stock", "right")}${_th("Receiving Stock", "right")}${_th("Effective", "right")}${_th("Mode")}${_th("Class")}</tr></thead>
@@ -2100,23 +2027,16 @@ function renderDetailPanel(row) {
   const action = getRecommendedAction(row);
   const fgBtl = isFastConversion(row);
   const rmTypeKey =
-    rmD.cls === "rm-ok" ? "ok" : rmD.cls === "rm-block" ? "block" : "na";
-  const _pmBlocked = !isPmOk(row);
-  const _rmBlocked = !fgBtl && !isRmClearForExecution(row);
-  const execLogic =
-    _pmBlocked && _rmBlocked
-      ? "Packing material not sufficient after higher-priority reservation. Raw material not sufficient after higher-priority reservation."
-      : _pmBlocked
-        ? "Packing material not sufficient after higher-priority reservation."
-        : _rmBlocked
-          ? "Raw material not sufficient after higher-priority reservation."
-          : "Reservation-aware execution gates are clear.";
-  const hasBlocker = _pmBlocked || _rmBlocked;
+    rmD.cls === "rm-ok" ? "ok" : rmD.cls === "rm-block" ? "block" : rmD.cls === "rm-receiving" || rmD.cls === "rm-review" ? "warn" : "na";
+  const pmD = pmDisplay(row), pmTypeKey = pmD.cls === "pm-ok" ? "ok" : pmD.cls === "pm-block" ? "block" : "warn";
+  const _logic = executionLogic(row);
+  const execLogic = _logic.text;
+  const hasBlocker = _logic.hasBlocker || _logic.hasReview;
 
   _content.innerHTML = `
     <div class="peq-summary-strip">
       ${makeSummaryCardHtml("State", row.primary_state || "-")}
-      ${makeSummaryCardHtml("PM Status", formatStatusBadge(isPmOk(row) ? "PM OK" : "PM Blocked", isPmOk(row) ? "ok" : "block"))}
+      ${makeSummaryCardHtml("PM Status", formatStatusBadge(pmD.text, pmTypeKey))}
       ${makeSummaryCardHtml("RM Status", formatStatusBadge(rmD.text, rmTypeKey))}
       ${makeSummaryCardHtml("Risk Reduc.", String(row.total_risk_reduction_units ?? "-"))}
       ${makeSummaryCardHtml("Storage Qty", formatStorageQty(row))}
@@ -2148,7 +2068,7 @@ function renderDetailPanel(row) {
       </div>
       <div class="peq-card">
         <div class="peq-card-title">Execution Gate Status</div>
-        <div class="peq-kv"><span class="peq-k">PM Gate</span><span class="peq-v">${formatStatusBadge(isPmOk(row) ? "PM OK" : "PM Blocked", isPmOk(row) ? "ok" : "block")}</span></div>
+        <div class="peq-kv"><span class="peq-k">PM Gate</span><span class="peq-v">${formatStatusBadge(pmD.text, pmTypeKey)}</span></div>
         <div class="peq-kv"><span class="peq-k">PM Status</span><span class="peq-v">${row.pm_gate_status || "-"}</span></div>
         <div class="peq-kv"><span class="peq-k">RM Gate</span><span class="peq-v">${formatStatusBadge(rmD.text, rmTypeKey)}</span></div>
         <div class="peq-kv"><span class="peq-k">RM Status</span><span class="peq-v">${row.rm_gate_status_display || row.rm_gate_status || "-"}</span></div>
@@ -3010,12 +2930,12 @@ function renderReservationChainModal(kind, rows, statusRow, batchContext) {
       <div class="rcm-context-row"><span class="rcm-context-label">Stock Qty</span><span class="rcm-context-value">${formatReservationQty(stockQty, uom)}</span></div>
       <div class="rcm-context-row"><span class="rcm-context-label">Required Qty</span><span class="rcm-context-value">${formatReservationQty(requiredQty, uom)}</span></div>
       <div class="rcm-context-row"><span class="rcm-context-label">Reserved Qty</span><span class="rcm-context-value">${formatReservationQty(reservedQty, uom)}</span></div>
-      <div class="rcm-context-row"><span class="rcm-context-label">Shortage Qty</span><span class="rcm-context-value${shortageIsPositive ? ' style="color:#b91c1c;font-weight:600"' : ""}">${formatReservationQty(shortageQty, uom)}</span></div>
+      <div class="rcm-context-row"><span class="rcm-context-label">Uncovered Qty</span><span class="rcm-context-value${shortageIsPositive ? ' style="color:#b91c1c;font-weight:600"' : ""}">${formatReservationQty(shortageQty, uom)}</span></div>
     </div>`;
 
   const explanationNote = `
     <div class="rcm-explanation">
-      This ${kind} is blocked because available stock has already been reserved by earlier / higher-priority batches in the reservation chain.${shortageIsPositive ? ` <strong>Current shortage: ${formatReservationQty(shortageQty, uom)}</strong>` : ""}
+      This ${kind} is blocked because available stock has already been reserved by earlier / higher-priority batches in the reservation chain.${shortageIsPositive ? ` <strong>Uncovered after reservation: ${formatReservationQty(shortageQty, uom)}</strong>` : ""}
     </div>`;
 
   const warningBanner =
@@ -3092,7 +3012,7 @@ function renderReservationChainModal(kind, rows, statusRow, batchContext) {
     <th class="rcm-th rcm-td--right">Rank</th>
     <th class="rcm-th rcm-td--right">Required</th>
     <th class="rcm-th rcm-td--right">Reserved</th>
-    <th class="rcm-th rcm-td--right">Shortage</th>
+    <th class="rcm-th rcm-td--right">Uncovered</th>
   </tr>`;
 
   const afterId = "rcmAfterRows_" + Date.now();
@@ -3160,7 +3080,7 @@ function _buildReservationChainTsv(modal) {
     "Item",
     "Required",
     "Reserved",
-    "Shortage",
+    "Uncovered after reservation",
     "Lane",
     "Rank",
     "Position",

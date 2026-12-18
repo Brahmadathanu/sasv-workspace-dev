@@ -1,7 +1,7 @@
 // Periodic Management Reporting — authenticated RPC layer.
 // Only deployed ei_periodic_* read RPCs (context, section, on-demand document) and ei_capabilities are called, always with the signed-in user's session.
 // No service credential exists here. Nothing is created, stored or published on the server.
-import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261217-pr12";
+import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261218-pr13";
 
 export class ReportError extends Error {
   constructor(info, cause) { super(info.message); this.name = "ReportError"; Object.assign(this, info); this.cause = cause; }
@@ -74,12 +74,23 @@ export function createReportApi({ getToken, transport, now = () => Date.now() })
     return { ...head, offset: 0, data: { ...head.data, rows: all, has_more: false } };
   }
   // The complete on-demand document: one transient read, issuer/export rights enforced by the server, nothing stored. Reused for every format.
-  async function document(kind, end, { signal } = {}) {
-    const { data, ms, bytes } = await call("ei_periodic_report_document_v1", { p_kind: kind, p_end: end }, { timeoutMs: DOCUMENT_CLIENT_TIMEOUT_MS, lossless: kind === "wip", signal });
+  // stages is sent only for the manufacturing statement (kind "wip"), only as a non-empty subset of the three canonical stage tokens; never for daily, weekly or monthly.
+  const STAGE_TOKENS = ["WIP", "FG_BULK", "BOTTLED"];
+  const cleanStages = (stages) => { if (!Array.isArray(stages) || !stages.length || stages.some((x) => !STAGE_TOKENS.includes(x)) || new Set(stages).size !== stages.length) throw Object.assign(new Error("Choose at least one valid manufacturing stage."), { code: "22023" }); return STAGE_TOKENS.filter((t) => stages.includes(t)); };
+  async function document(kind, end, { signal, stages } = {}) {
+    const args = { p_kind: kind, p_end: end };
+    if (kind === "wip") args.p_stages = cleanStages(stages || STAGE_TOKENS);
+    else if (stages !== undefined) throw Object.assign(new Error("Stages apply only to the manufacturing statement."), { code: "22023" });
+    const { data, ms, bytes } = await call("ei_periodic_report_document_v1", args, { timeoutMs: DOCUMENT_CLIENT_TIMEOUT_MS, lossless: kind === "wip", signal });
     return { doc: withoutOverdueAlerts(data), ms, bytes };
   }
+  // The internal current-position trial: current observation only, no date, no rate-run override, nothing stored, never exported.
+  async function trial({ signal, stages } = {}) {
+    const { data, ms, bytes } = await call("ei_periodic_manufacturing_trial_v1", { p_stages: cleanStages(stages || STAGE_TOKENS) }, { timeoutMs: DOCUMENT_CLIENT_TIMEOUT_MS, lossless: true, signal });
+    return { trial: data, ms, bytes };
+  }
 
-  return { call, context, section, sectionAll, document };
+  return { call, context, section, sectionAll, document, trial };
 }
 
 // Build the live transport/token pair from the shared Supabase client.

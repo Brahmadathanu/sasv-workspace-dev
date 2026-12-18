@@ -108,7 +108,7 @@ test("one Sales-style date control per report; views sit inside the report; idle
   const p = app.page;
   assert.equal(await p.locator("#prPeriod, #prArchive").count(), 0, "no second period drop-down");
   assert.equal(await p.locator("#prDate").getAttribute("type"), "date");
-  assert.deepEqual(await p.locator(".pr-lens .xs-tabs [role=tab]").allTextContents(), ["Daily Brief", "Weekly Review", "Monthly Executive", "WIP Statement"], "the tab bar holds the reports only");
+  assert.deepEqual(await p.locator(".pr-lens .xs-tabs [role=tab]").allTextContents(), ["Daily Brief", "Weekly Review", "Monthly Executive", "Manufacturing Statement"], "the tab bar holds the reports only");
   assert.match(await p.locator(".pr-idle-how").innerText(), /Pick the day/);
   await p.click('.pr-lens .xs-tabs [data-k="weekly"]');
   assert.match(await p.locator(".pr-idle-how").innerText(), /Monday to Sunday/);
@@ -120,38 +120,79 @@ test("one Sales-style date control per report; views sit inside the report; idle
   await app.close();
 });
 
-test("WIP is gated: without a certified close the statement is withheld, exports are held back and nothing is created", async () => {
+const pickStages = async (p, stages) => {
+  await p.waitForSelector(".pr-dlg .pr-stage-set");
+  for (const t of ["WIP", "FG_BULK", "BOTTLED"]) await p.setChecked(`.pr-dlg input[value="${t}"]`, stages.includes(t));
+};
+test("Manufacturing statement: Generate opens the stage dialog (all three by default, at least one required, Esc and backdrop cancel without a read); no approved close shows the Finance message, no amount, no export", async () => {
   const app = await open({ open: true, mockOptions: { wipState: "none" } });
-  const p = app.page;
+  const p = app.page, docCalls = () => app.mock.st.calls.filter((c) => c.name === "ei_periodic_report_document_v1");
   await p.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
   await p.click('[data-act="run"]');
+  await p.waitForSelector(".pr-dlg .pr-stage-set");
+  assert.deepEqual(await p.locator('.pr-dlg input[name="stage"]:checked').evaluateAll((n) => n.map((x) => x.value)), ["WIP", "FG_BULK", "BOTTLED"], "default: all three stages");
+  assert.deepEqual(await p.locator(".pr-dlg .pr-stage-opt span").allTextContents(), ["Work in process", "Finished bulk", "Bottled stock"]);
+  await pickStages(p, []);
+  await p.click('.pr-dlg [data-act="stage-go"]');
+  assert.equal(await p.locator(".pr-dlg .pr-stage-err").isVisible(), true, "at least one stage is required");
+  assert.equal(docCalls().length, 0, "nothing is read for an empty selection");
+  await p.keyboard.press("Escape");
+  assert.equal(await p.locator(".pr-dlg").count(), 0, "Esc closes the dialog without a read");
+  assert.equal(docCalls().length, 0);
+  await p.click('[data-act="run"]'); await p.waitForSelector(".pr-dlg");
+  await p.mouse.click(5, 5);
+  assert.equal(await p.locator(".pr-dlg").count(), 0, "the backdrop closes the dialog");
+  await p.click('[data-act="run"]'); await pickStages(p, ["FG_BULK", "BOTTLED"]);
+  await p.click('.pr-dlg [data-act="stage-go"]');
   await p.waitForSelector(".pr-lens .pw-gate");
-  await p.waitForSelector(".pr-lens .pr-gen", { state: "detached", timeout: 40000 });
-  assert.equal(await p.locator('.pr-lens [data-act="share-image"]').isDisabled(), true);
+  assert.match(await p.locator(".pr-lens .pw-gate").innerText(), /Finance-approved month-end inventory not yet available/);
   assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isDisabled(), true);
-  assert.equal(await p.locator('.pr-lens [data-act="wip-xlsx"]').count(), 0);
+  assert.equal(await p.locator('.pr-lens [data-act="share-image"]').count(), 0, "no infographic for the statement");
+  assert.equal(await p.locator('.pr-lens [data-act="wip-xlsx"]').count(), 0, "no spreadsheet");
+  assert.doesNotMatch(await p.locator(".pr-lens").innerText(), /₹\s?\d/, "no amount is shown");
   assert.equal(app.mock.st.snapshots.size, 0);
-  assert.equal(app.mock.st.calls.filter((c) => c.name === "ei_periodic_report_document_v1").length, 1, "one refused attempt, never retried");
+  assert.equal(docCalls().length, 1, "one refused attempt, never retried"); assert.deepEqual(docCalls()[0].args.p_stages, ["FG_BULK", "BOTTLED"], "the selected stages are sent in canonical order");
   await app.close();
 });
 
-test("WIP certified: formal statement PDF and the infographic are offered; the Finance spreadsheet is a secondary action", { timeout: 240000 }, async () => {
-  const app = await open({ open: true, mockOptions: { wipState: "certified" }, contextOptions: { acceptDownloads: true } });
+test("Manufacturing statement: a qualified close shows the exact statement for the selected stages with scope labels, exports a PDF only, and never the trial", { timeout: 240000 }, async () => {
+  const app = await open({ open: true, mockOptions: { wipState: "bank" }, contextOptions: { acceptDownloads: true } });
   const p = app.page;
   await p.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
-  await p.click('[data-act="run"]');
+  await p.click('[data-act="run"]'); await pickStages(p, ["WIP", "BOTTLED"]);
+  await p.click('.pr-dlg [data-act="stage-go"]');
   await p.waitForSelector(".pr-lens .pw-doc");
-  assert.equal(await p.locator('.pr-lens [data-act="share-image"]').isDisabled(), false);
-  assert.equal(await p.locator('.pr-lens [data-act="wip-xlsx"]').count(), 1, "spreadsheet lives in the secondary menu");
-  await p.click('.pr-lens [data-act="share-image"]');
-  await p.waitForSelector(".pr-dlg img", { timeout: 60000 });
-  await p.click('.pr-dlg [data-act="dlg-close"]');
+  const t = await p.locator(".pr-lens .pw-doc").innerText();
+  assert.match(t, /Work in process, Bottled stock only · excluded: Finished bulk/);
+  assert.match(t, /Yashti Lehyam 450 g/); assert.doesNotMatch(t, /Finished bulk\s+\d+ line/, "an excluded stage is not listed");
+  assert.match(t, /Bank total \(rounded by the server\)/);
+  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isDisabled(), false);
+  assert.equal(await p.locator('.pr-lens [data-act="wip-xlsx"]').count(), 0);
   const [dl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="pdf"]')]);
-  assert.match(dl.suggestedFilename(), /^SASV-WIP-/);
-  await p.click(".pr-lens .pr-more summary");
-  const [xl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="wip-xlsx"]')]);
-  assert.match(xl.suggestedFilename(), /\.xlsx$/);
+  assert.match(dl.suggestedFilename(), /^SASV-Manufacturing-Statement-2026-11-30-WIP-BOTTLED\.pdf$/);
   await app.close();
+});
+
+test("Manufacturing statement: the current-position trial is separate, labelled internal, carries no bank total, no export, and respects the stage selection and denial", async () => {
+  const app = await open({ open: true, mockOptions: { wipState: "none" } });
+  const p = app.page, trialCalls = () => app.mock.st.calls.filter((c) => c.name === "ei_periodic_manufacturing_trial_v1");
+  await p.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
+  await p.click('[data-act="trial"]'); await pickStages(p, ["WIP", "FG_BULK"]);
+  await p.click('.pr-dlg [data-act="stage-go"]');
+  await p.waitForSelector(".pr-lens .pw-doc[data-trial]");
+  const t = await p.locator(".pr-lens .pw-doc").innerText();
+  assert.match(t, /INTERNAL CURRENT-POSITION TRIAL/); assert.match(t, /not a closing position/); assert.match(t, /Bank total\s*None/i);
+  assert.doesNotMatch(t, /Yashti/, "an unselected stage is not shown");
+  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isDisabled(), true, "the trial is never exported");
+  assert.deepEqual(trialCalls().map((c) => c.args), [{ p_stages: ["WIP", "FG_BULK"] }], "no date and no rate-run override");
+  assert.equal(app.mock.st.calls.filter((c) => c.name === "ei_periodic_report_document_v1").length, 0, "the trial never calls the official document");
+  await app.close();
+  const v = await open({ open: true, mockOptions: { caps: "viewer" } });
+  await v.page.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
+  await v.page.click('[data-act="trial"]'); await v.page.waitForSelector(".pr-dlg"); await v.page.click('.pr-dlg [data-act="stage-go"]');
+  await v.page.waitForSelector(".pr-lens .pw-gate");
+  assert.match(await v.page.locator(".pr-lens .pw-gate").innerText(), /do not have permission/i, "a permission refusal is distinct from an unavailable close");
+  await v.close();
 });
 
 for (const preset of ["viewer", "denied"]) {

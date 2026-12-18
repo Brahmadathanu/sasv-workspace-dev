@@ -473,7 +473,7 @@
 .pr-stages { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .pr-stages li { min-width: 74px; padding: 8px 10px; border-radius: 14px; text-align: center; border: 2px solid var(--t); background: color-mix(in srgb, var(--t) 10%, #fff); display: grid; }
 .pr-stages b { font-size: 1.3rem; line-height: 1.1; color: var(--t); } .pr-stages span { font-size: var(--fs-xs); font-weight: 600; color: var(--ink2); }
-.pr-callout { margin: 0; padding: 9px 12px; border-radius: 12px; font-size: var(--fs-sm); } .pr-callout-rust { background: var(--rustsoft, #fef2f2); color: #7f1d1d; border-left: 4px solid var(--rust); } .pr-callout-ok { background: var(--tealsoft); color: #0f5c4f; border-left: 4px solid var(--teal); }
+.pr-callout { margin: 0; padding: 9px 12px; border-radius: 12px; font-size: var(--fs-sm); } .pr-callout-rust { background: var(--rustsoft, #fef2f2); color: #7f1d1d; border-left: 4px solid var(--rust); } .pr-callout-amber { background: #fff7ed; color: #7c4a03; border-left: 4px solid #d97706; } .pr-callout-ok { background: var(--tealsoft); color: #0f5c4f; border-left: 4px solid var(--teal); }
 .pr-plan-row { display: flex; gap: 12px; align-items: center; } .pr-plan-row p { margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .pr-fyline { margin: 0; padding-top: 10px; border-top: 1px dashed var(--line); font-size: var(--fs-sm); color: var(--ink2); }
 .pr-donutrow { display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: center; }
@@ -963,3 +963,18 @@
 .pr-brief .pb-stages .pb-sn, .pr-brief .pb-stages li > b { font-size: 13.5px; }
 .pb-ind.pb-p { font-style: italic; }
 .pb-stages li { grid-template-columns: 10px minmax(0, 1fr) 40px 70px 70px; }
+
+/* Manufacturing Inventory Statement: stage selection dialog, scope line, product groups */
+.pr-stage-set { border: 1px solid var(--line, #d9d4c7); border-radius: 10px; padding: 8px 12px 10px; margin: 10px 0; display: grid; gap: 6px; }
+.pr-stage-set legend { padding: 0 6px; font-size: var(--fs-xs); color: var(--muted); }
+.pr-stage-opt { display: flex; align-items: center; gap: 10px; min-height: 38px; font-size: var(--fs-md, 14px); cursor: pointer; }
+.pr-stage-opt input { width: 18px; height: 18px; accent-color: var(--green); }
+.pr-stage-err { margin: 0 0 8px; color: #8a2a18; font-size: var(--fs-sm); }
+.pw-scope { margin: 2px 0 8px; font-size: var(--fs-sm); color: var(--ink2); }
+.pw-stage h2 { font: 600 var(--fs-md) var(--sans); margin: 16px 0 6px; } .pw-stage h2 small { font-weight: 400; color: var(--muted); margin-left: 8px; }
+.pw-stmt .pw-prod th { text-align: left; background: #f6f3ec; font-weight: 600; font-size: var(--fs-sm); }
+.pw-exc { margin: 4px 0 0; padding-left: 18px; font-size: var(--fs-sm); line-height: 1.5; }
+@media (max-width: 700px) { .pw-stmt { font-size: 12px; } }
+/* Manufacturing statement tables fit the lens at desktop width and scroll inside their own frame below it; the totals table never needs to scroll */
+.pw-stage .pw-tbl { min-width: 860px; } .pw-totals .pw-tbl { min-width: 0; max-width: 560px; } .pw-totals h2 { font: 600 var(--fs-md) var(--sans); margin: 18px 0 6px; }
+@media (max-width: 700px) { .pw-stage .pw-tbl { min-width: 760px; } .pw-totals .pw-tbl { max-width: none; } }

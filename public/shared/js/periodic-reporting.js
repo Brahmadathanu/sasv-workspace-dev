@@ -5,14 +5,14 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261217-pr12";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261217-pr12";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261217-pr12";
-import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261217-pr12";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261217-pr12";
-import { wipHtml, wipGateHtml, wipModel, wipXlsx, wipPdf } from "./periodic-reporting-wip.js?v=20261217-pr12";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261217-pr12";
-import * as X from "./periodic-reporting-export.js?v=20261217-pr12";
+import * as C from "./periodic-reporting-contract.js?v=20261218-pr13";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261218-pr13";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261218-pr13";
+import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261218-pr13";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261218-pr13";
+import * as ST from "./periodic-reporting-statement.js?v=20261218-pr13";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261218-pr13";
+import * as X from "./periodic-reporting-export.js?v=20261218-pr13";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()
@@ -27,13 +27,14 @@ const S = {
   ctx: null, ctxError: null, live: {}, loading: new Set(), liveErrors: {}, full: new Set(), // the restricted preview (section reads)
   gen: { state: "idle", done: 0, total: 0, at: null }, // idle | loading | ready | partial
   busy: null, notice: null, epoch: 0, annexLimit: 200,
+  stages: [...ST.DEFAULT_STAGES], docStages: null, refusal: null, trial: { state: "idle" }, // the manufacturing statement: selected stages, the stages of the held document, a refusal (55000 / 42501) and the separate current-position trial
 };
 const IDLE = () => ({ state: "idle", done: 0, total: 0, at: null });
 function dropReport() {
   try { S.abort?.abort(); } catch { /* ignore */ }
-  S.abort = null; S.doc = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; annexCache = { key: "", list: [] };
+  S.abort = null; S.doc = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; annexCache = { key: "", list: [] }; S.docStages = null; S.refusal = null;
 }
-function clearSensitive(reason) { S.epoch++; dropReport(); S.notice = reason ? { tone: "warn", text: reason } : null; }
+function clearSensitive(reason) { S.epoch++; dropReport(); S.trial = { state: "idle" }; closeDialog({ restore: false }); S.notice = reason ? { tone: "warn", text: reason } : null; }
 
 // ---- access ----------------------------------------------------------------------------------------------------------------------------
 async function readAccess() {
@@ -75,6 +76,7 @@ const updateBusy = (patch) => { if (S.busy) { Object.assign(S.busy, patch); rend
 // ---- generation ---------------------------------------------------------------------------------------------------------------------------
 // Generate Report. Full issuers read the complete document in one request; everyone else gets the restricted section-by-section preview.
 async function run() {
+  if (S.kind === "wip") return openStageDialog("official"); // the manufacturing statement always asks which stages first
   S.epoch++; const epoch = S.epoch;
   dropReport(); S.view = "report"; S.notice = null;
   const problem = C.periodProblem(S.kind, S.end);
@@ -100,25 +102,62 @@ function assertDocument(d, kind, end) {
     }
   }
 }
-async function generateDocument(epoch) {
+async function runOfficial() {
+  S.epoch++; const epoch = S.epoch;
+  dropReport(); S.view = "report"; S.notice = null;
+  const problem = C.periodProblem(S.kind, S.end);
+  if (problem) { S.ctxError = { kind: "invalid", title: "Check the period", message: problem }; render(); return; }
+  if (!issuer().canIssue) { S.refusal = { code: "42501" }; render(); return; }
+  return generateDocument(epoch, S.stages.slice());
+}
+async function generateDocument(epoch, stages) {
   const kind = S.kind, end = S.end;
   const ctl = new AbortController(); S.abort = ctl;
   S.gen = { ...IDLE(), state: "loading" };
   render();
   let r;
-  try { r = await api.document(kind, end, { signal: ctl.signal }); }
+  try { r = await api.document(kind, end, kind === "wip" ? { signal: ctl.signal, stages } : { signal: ctl.signal }); }
   catch (e) {
     if (epoch !== S.epoch) return;
     const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
     S.gen = IDLE(); S.abort = null;
-    if (kind === "wip" && info.kind === "wip-gate") return runPreview(epoch, { fromDocument: true }); // no approved close: show the gate and the read-only diagnostics, never an export
+    if (kind === "wip" && info.kind === "wip-gate") { S.refusal = { code: "55000" }; return render(); } // no approved close: the gate only, never an amount or an export
     return handleError(info, "ctx");
   }
   if (epoch !== S.epoch) return;
   S.abort = null;
   try { assertDocument(r.doc, kind, end); } catch (e) { S.gen = IDLE(); return handleError(e, "ctx"); }
-  S.doc = { ...r.doc, generated_at: r.doc.generated_at || new Date().toISOString() };
+  S.doc = { ...r.doc, generated_at: r.doc.generated_at || new Date().toISOString() }; S.docStages = kind === "wip" ? stages : null;
   S.gen = { ...IDLE(), state: "ready", at: S.doc.generated_at };
+  render();
+}
+// ---- manufacturing statement: stage selection (seven non-empty combinations, default all three), the official run and the separate current-position trial -----
+function openStageDialog(mode) {
+  if (S.busy || S.gen.state === "loading" || S.trial.state === "loading") return;
+  const trial = mode === "trial", label = ST.STAGES.map(([t, l]) => `<label class="pr-stage-opt"><input type="checkbox" name="stage" value="${t}"${S.stages.includes(t) ? " checked" : ""}> <span>${esc(l)}</span></label>`).join("");
+  openDialog(`<h2>${trial ? "Current-position trial" : "Manufacturing Inventory Statement"}</h2><p>${trial ? "Runs the internal trial on today's records for the stages below. It is a current observation, not a closing position: it has no bank total and cannot be exported." : `Choose the manufacturing stages to include for ${esc(C.periodLabel("wip", S.end))}. The server issues the statement only for a Finance-approved month-end close; choosing fewer stages cannot cure an incomplete close.`}</p><fieldset class="pr-stage-set"><legend>Stages to include</legend>${label}</fieldset><p class="pr-stage-err" role="alert" hidden>Choose at least one stage.</p><div class="pr-dlg-actions"><button class="pr-btn pr-btn-ghost" data-act="dlg-close">Cancel</button><button class="pr-btn pr-btn-primary" data-act="stage-go" data-mode="${mode}">${trial ? "Run current-position trial" : "Generate statement"}</button></div>`);
+  dlgEl?.addEventListener("click", (ev) => {
+    const go = ev.target.closest('[data-act="stage-go"]'); if (!go) return;
+    const picked = [...dlgEl.querySelectorAll('input[name="stage"]:checked')].map((x) => x.value), sel = ST.normalizeStages(picked), err = dlgEl.querySelector(".pr-stage-err");
+    if (!sel) { if (err) err.hidden = false; return; }
+    S.stages = sel; closeDialog({ restore: false });
+    if (go.dataset.mode === "trial") runTrial(); else runOfficial();
+  });
+}
+async function runTrial() {
+  if (S.trial.state === "loading") return;
+  const stages = S.stages.slice(), epoch = S.epoch, ctl = new AbortController();
+  S.trial = { state: "loading", stages, ctl }; render();
+  try {
+    const r = await api.trial({ stages, signal: ctl.signal });
+    if (epoch !== S.epoch || S.trial.ctl !== ctl) return;
+    S.trial = { state: "ready", stages, res: r.trial, at: new Date().toISOString() };
+  } catch (e) {
+    if (epoch !== S.epoch || S.trial.ctl !== ctl) return;
+    const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
+    S.trial = { state: "error", stages, message: ST.refusalMessage(info.code === "42501" || info.kind === "denied" ? "42501" : "") || info.message };
+    if (info.clearState) { handleError(info); S.trial = { state: "error", stages, message: ST.refusalMessage("42501") }; return render(); }
+  }
   render();
 }
 // ---- restricted preview: context, then every section, read in order for the person's own access; no exports ----------------------------------------------------
@@ -238,12 +277,12 @@ function closeDialog({ restore = true } = {}) {
 // Two formats from the one in-memory document: a WhatsApp infographic and a complete A4 PDF. They need the export right and the complete document,
 // and read nothing further from the server. The WIP statement is exported only when the server has certified the close.
 const exportRight = (caps = S.access.caps) => caps?.specialized?.export?.view === true || caps?.specialized?.export?.edit === true;
-const wipCertified = () => S.doc?.sections?.wip?.status === "CERTIFIED";
+const wipQualified = () => ST.officialStatement(S.doc, S.docStages).state === "OK";
 function exportWhy() {
   if (S.gen.state === "loading") return "Available when the report is ready";
   if (!S.doc) { const m = issuer().missing; return m.length ? `Needs ${m.join(", ")}` : S.gen.state === "ready" ? "Needs full reporting rights" : "Generate the report first"; }
   if (!exportRight()) return "Needs the Finance export right";
-  if (S.kind === "wip" && !wipCertified()) return "Needs an approved, reconciled close";
+  if (S.kind === "wip" && !wipQualified()) return "Needs a Finance-approved, qualified close";
   return "";
 }
 const canExportNow = () => !S.busy && !exportWhy();
@@ -296,7 +335,7 @@ function openInfographicDialog(im, file) {
 // Download PDF: the concise A4 management report (summary, five sections, selected schedules), or the formal Finance statement for WIP.
 async function downloadPdf() {
   const d = exportDoc(); if (!d) return;
-  if (S.kind === "wip") return wipDownload("pdf");
+  if (S.kind === "wip") return wipDownload();
   await withExport("Building the A4 PDF", async (step) => {
     const ann = buildAnnexures(d);
     const bytes = await X.managementPdf({ doc: d, annexures: ann, onStep: step });
@@ -305,16 +344,11 @@ async function downloadPdf() {
   });
   render();
 }
-function wipDownload(kind) {
+function wipDownload() {
   const d = exportDoc(); if (!d) return;
-  const stem = `SASV-WIP-${d.to}`;
-  try {
-    if (kind === "xlsx") X.download(wipXlsx(d), `${stem}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    if (kind === "pdf") X.download(wipPdf(d), `${stem}.pdf`, "application/pdf");
-  } catch (e) { showError(e); }
+  try { X.download(ST.officialPdf(d, S.docStages), `SASV-Manufacturing-Statement-${d.to}-${S.docStages.join("-")}.pdf`, "application/pdf"); S.notice = { tone: "ok", text: "PDF created: the qualified manufacturing statement." }; render(); } catch (e) { showError(e); }
 }
 
-// ---- rendering ----------------------------------------------------------------------------------------------------------------------------
 const MONTHLY = (k) => k === "monthly" || k === "wip";
 const PERIOD_LABEL = { daily: "Day", weekly: "Week of", monthly: "Month", wip: "Month" };
 const PERIOD_TIP = { daily: "Choose the day (yesterday or earlier)", weekly: "Choose any date; the report covers that week, Monday to Sunday", monthly: "Choose the month", wip: "Choose the month of the statement" };
@@ -333,19 +367,18 @@ function toolbar() {
   const ok = canExportNow(), why = exportWhy();
   const dis = ok ? "" : ` disabled${why ? ` title="${esc(why)}"` : ""}`;
   return `<div class="pr-toolbar" role="toolbar" aria-label="Report actions">
-    <div class="pr-tl">${periodControls()}${ibtn("pr-btn-primary", "run", "Generate Report", IC.run, S.busy || S.gen.state === "loading" ? " disabled" : "")}${preparedNote()}</div>
+    <div class="pr-tl">${periodControls()}${ibtn("pr-btn-primary", "run", "Generate Report", IC.run, S.busy || S.gen.state === "loading" || S.trial.state === "loading" ? " disabled" : "")}${preparedNote()}</div>
     <div class="pr-actions">
-      ${ibtn("pr-btn-export", "share-image", "Share infographic", IC.share, dis)}
+      ${S.kind === "wip" ? ibtn("pr-btn-ghost", "trial", "Run current-position trial", IC.run, S.busy || S.gen.state === "loading" || S.trial.state === "loading" ? " disabled" : "") : ibtn("pr-btn-export", "share-image", "Share infographic", IC.share, dis)}
       ${ibtn("pr-btn-export", "pdf", "Download PDF", IC.pdf, dis)}
-      ${S.kind === "wip" && ok ? `<details class="pr-menu pr-more"><summary class="pr-btn pr-ic" aria-label="More Finance exports" title="More Finance exports">${IC.more}<span class="pr-bl">More</span></summary><div class="pr-menu-list" role="menu"><button role="menuitem" data-act="wip-xlsx">Finance spreadsheet (.xlsx)</button></div></details>` : ""}
     </div></div>`;
 }
 function body() {
   const d = doc();
   if (S.ctxError) return `<div class="pr-error" role="alert"><h2>${esc(S.ctxError.title)}</h2><p>${esc(S.ctxError.message)}</p>${S.ctxError.retry ? ibtn("", "reload", "Try again", IC.retry) : ""}</div>`;
+  if (S.kind === "wip") return wipStage();
   if (!d && S.gen.state === "idle" && !S.ctx) return idleHtml();
   if (!d) return loadingHtml();
-  if (S.kind === "wip") return `${genBar()}${wipBody(d)}`;
   const ctx = { live: !S.doc, loading: S.loading };
   const ann = buildAnnexuresCached(d);
   const annexAll = `<div class="pr-annexes"><p class="pr-note">Complete detail behind the report, read from the source for this period. Every row is included in the PDF.</p>${annexIndexHtml(ann)}${ann.map((a) => annexSectionHtml(a, S.annexLimit)).join("")}</div>`;
@@ -382,12 +415,17 @@ function buildAnnexuresCached(d) {
   if (annexCache.key !== key) annexCache = { key, list: buildAnnexures(d) };
   return annexCache.list;
 }
-function wipBody(d) {
-  const sec = d.sections?.wip;
-  if (!sec) return loadingHtml();
-  if (sec.status === "CERTIFIED") return wipHtml(d);
-  const diag = sec.status === "PARTIAL" && sec.data ? `<details class="pw-diag-wrap"><summary>Diagnostic detail (not certified)</summary><div class="pw-diag-body">${wipHtml({ ...d, sections: { wip: sec } }, { diagnostic: true })}</div></details>` : "";
-  return wipGateHtml(sec) + diag;
+function wipStage() {
+  const parts = [];
+  if (S.gen.state === "loading") parts.push(loadingHtml());
+  else if (S.refusal) parts.push(ST.unavailableHtml({ why: ST.refusalMessage(S.refusal.code) }, { denied: S.refusal.code === "42501" }));
+  else if (S.doc) parts.push(ST.officialHtml(S.doc, S.docStages));
+  const t = S.trial;
+  if (t.state === "loading") parts.push(`<p class="pr-gen" role="status"><span class="pr-gen-dot" aria-hidden="true"></span>Running the current-position trial. Nothing is saved.</p>`);
+  else if (t.state === "ready") parts.push(ST.trialHtml(t.res, t.stages));
+  else if (t.state === "error") parts.push(`<section class="pw-gate" role="alert"><div class="pw-gate-ic" aria-hidden="true">⛔</div><div><h2>The trial could not be run</h2><p><b>${esc(t.message)}</b></p></div></section>`);
+  if (!parts.length) return idleHtml();
+  return parts.join("");
 }
 const CHEV = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const CHECK = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -410,8 +448,8 @@ function viewBar() {
   const tabs = items.map(([v, l, t]) => `<button type="button" role="tab" class="sx-tab${S.view === v ? " active" : ""}" id="prView-${v}" data-v="${v}" data-act="view" aria-selected="${S.view === v}" aria-controls="prStage" tabindex="${S.view === v ? 0 : -1}" title="${esc(t)}">${esc(l)}</button>`).join("");
   return `<div class="prd-bar pr-viewbar"><div class="sx-seg prd-seg pr-views" id="prViews" role="tablist" aria-label="Report views">${tabs}</div></div>`;
 }
-const IDLE_PURPOSE = { daily: "What happened yesterday and what needs a decision today.", weekly: "The week's movement and the priorities for the next one.", monthly: "The month against its comparisons, and the financial year so far.", wip: "The formal Monthly Consolidated WIP Statement, available once Finance has approved the close." };
-const IDLE_HOW = { daily: "Pick the day above (yesterday or earlier), then press Generate Report.", weekly: "Pick any date in the week you want, then press Generate Report. The report covers that week, Monday to Sunday.", monthly: "Pick the month above, then press Generate Report.", wip: "Pick the month of the statement, then press Generate Report. It is produced only once Finance has approved and reconciled that month's close." };
+const IDLE_PURPOSE = { daily: "What happened yesterday and what needs a decision today.", weekly: "The week's movement and the priorities for the next one.", monthly: "The month against its comparisons, and the financial year so far.", wip: "The bank Manufacturing Inventory Statement for a month-end, available only once Finance has approved the close. A separate internal trial shows today's position without a bank total." };
+const IDLE_HOW = { daily: "Pick the day above (yesterday or earlier), then press Generate Report.", weekly: "Pick any date in the week you want, then press Generate Report. The report covers that week, Monday to Sunday.", monthly: "Pick the month above, then press Generate Report.", wip: "Pick the month of the statement, press Generate Report and choose the stages. It is produced only once Finance has approved and reconciled that month's close. Run current-position trial is separate and never a bank document." };
 const idleHtml = () => `<div class="pr-idle"><h2>${esc(K().title)}</h2><p>${esc(IDLE_PURPOSE[S.kind] || "")}</p><p class="pr-idle-how">${esc(IDLE_HOW[S.kind] || "")}</p><p class="pr-idle-fine">Read from the live sources when you generate it; nothing is saved.</p></div>`;
 function render() {
   if (!host || !root) return; // the lens was left while a read was finishing
@@ -471,12 +509,12 @@ const onClick = async (ev) => {
   else if (a === "regen") { S.liveErrors = {}; generateReport(S.epoch); }
   else if (a === "share-image") shareInfographic();
   else if (a === "pdf") downloadPdf();
-  else if (a === "wip-xlsx") wipDownload("xlsx");
+  else if (a === "trial") openStageDialog("trial");
   const more = ev.target.closest("[data-annex-more]");
   if (more) { S.annexLimit = Infinity; renderReportOnly(); }
 };
 // A new report or period starts from nothing: no read happens until Generate Report.
-function resetReport() { S.epoch++; dropReport(); S.view = "report"; S.notice = null; render(); }
+function resetReport() { S.epoch++; dropReport(); S.trial = { state: "idle" }; S.view = "report"; S.notice = null; render(); }
 const onChange = (ev) => {
   if (S.busy) return;
   if (ev.target.id === "prDate" && ev.target.value) { const v = ev.target.value; S.end = C.snapEnd(S.kind, MONTHLY(S.kind) ? `${v}-01` : v); resetReport(); }
@@ -504,7 +542,7 @@ export function unmountPeriodicLens() {
   if (!host) return;
   disposers.splice(0).forEach((f) => { try { f(); } catch { /* ignore */ } });
   clearInterval(ticker); window.onbeforeunload = null;
-  S.epoch++; dropReport(); S.view = "report"; S.notice = null; S.busy = null; // report content is not retained after leaving the lens
+  S.epoch++; dropReport(); S.trial = { state: "idle" }; S.view = "report"; S.notice = null; S.busy = null; // report content is not retained after leaving the lens
   document.body.classList.remove("pr-is-busy", "pr-ws-open");
   host.remove(); host = root = maskEl = null;
   window.dispatchEvent(new CustomEvent("sasv:periodic-closed"));
