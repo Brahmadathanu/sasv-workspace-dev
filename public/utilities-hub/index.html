@@ -209,6 +209,21 @@
       }
       #hub-tools .hub-search__input::placeholder { font-size: 14px; color: var(--hub-muted); opacity: 1; }
       #hub-tools .hub-search__input:focus { background-color: #f8fcfa; border-color: var(--hub-brand); }
+      .hub-search__shortcut { display: none; }
+      @media (min-width: 600px) and (any-pointer: fine) {
+        #hub-tools #hub-search-input { padding-right: 106px; }
+        .hub-search__shortcut {
+          position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+          display: inline-flex; align-items: center; gap: 4px; pointer-events: none;
+          color: var(--hub-muted); font-size: 11px; line-height: 1;
+        }
+        .hub-search__shortcut kbd {
+          display: inline-flex; align-items: center; justify-content: center;
+          min-width: 22px; height: 24px; padding: 0 6px; border: 1px solid var(--hub-border);
+          border-radius: 5px; background: var(--hub-surface); color: var(--hub-muted);
+          font-family: inherit; font-size: 11px; font-weight: 600;
+        }
+      }
       #hub-tools .hub-search__results { margin: 6px 0 0; }
       #hub-tools .hub-search__result { min-height: 48px; padding: 2px 4px 2px 12px; background: var(--hub-surface); }
       #hub-tools .hub-search__result a { min-height: 44px; font-weight: 600; }
