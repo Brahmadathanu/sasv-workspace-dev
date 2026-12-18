@@ -2976,7 +2976,7 @@ CREATE TABLE public.rm_reservation_snapshot_current_month AS SELECT * FROM publi
 CREATE TABLE public.mrp_rm_issue_lines(product_id bigint,batch_number text,rm_stock_item_id bigint,allocation_status text);
 CREATE VIEW public.v_production_priority_queue_current_month AS SELECT q.*, 'RM_BLOCKED'::text rm_gate_status,1::bigint rm_pending_lines,'PM_OK'::text pm_gate_status,0::numeric total_risk_reduction_units,1::integer stage_rank,q.priority_rank_v4 priority_rank_v3 FROM app_private.mv_production_priority_queue_current_month q;
 CREATE TABLE public.v_rm_rms_stock_current(inv_stock_item_id bigint,qty_value numeric,mapping_status text,stock_stage text);
-CREATE FUNCTION public.rm_issue_actionable_exists(date,bigint,text,bigint) RETURNS boolean LANGUAGE sql AS $SELECT false$;
+CREATE FUNCTION public.rm_issue_actionable_exists(date,bigint,text,bigint) RETURNS boolean LANGUAGE sql AS $stub$SELECT false$stub$;
 CREATE TABLE public.rm_status_snapshot_current_month(
 month_start date,product_id bigint,batch_number text,rm_stock_item_id bigint,rm_name text,rm_uom text,planned_rm_qty numeric,issued_rm_qty numeric,stock_qty numeric,ready_stock_qty numeric,receiving_stock_qty numeric,effective_stock_qty numeric,required_from_stock_qty numeric,higher_priority_required_qty numeric,available_before_reservation numeric,reserved_qty numeric,uncovered_qty numeric,shortage_after_ready_qty numeric,shortage_after_receiving_qty numeric,is_optional_rm boolean,rm_procurement_mode text,has_unassigned_issues boolean,is_blocking_line boolean,rm_status_class text,rm_status_reason text,refreshed_at timestamptz,PRIMARY KEY(month_start,product_id,batch_number,rm_stock_item_id));
 -- PREPARED DDL only; must be regression tested before migration.
