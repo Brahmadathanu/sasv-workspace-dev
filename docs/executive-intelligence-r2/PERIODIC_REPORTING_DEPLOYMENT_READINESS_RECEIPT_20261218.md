@@ -24,7 +24,7 @@
 
 ## Deployment sequence (prepared, NOT executed)
 0. Owner approval; rerun `prepared/coordinated-readiness-cutover-preflight.sql` (read-only).
-1. Migration order: `20261218140000_ei_departmental_manufacturing_statement` (after the existing #638 migrations, `lock_timeout` 5 s, additive). Rollback: `prepared/departmental-statement-rollback.sql`.
+1. Migration order: `20261218160406_ei_departmental_manufacturing_statement` (after the existing #638 migrations, `lock_timeout` 5 s, additive). Rollback: `prepared/departmental-statement-rollback.sql`.
 2. Queue evidence cutover: `prepared/priority-queue-snapshot-consumer-candidate.sql` (additive columns on a 3,191-row table; legacy function renamed). Rollback: `prepared/priority-queue-snapshot-rollback.sql` (tested: legacy function restored byte-for-byte, columns dropped).
 3. Controlled refresh in dependency order recorded in the queue-snapshot checkpoint (no cron change, no role-timeout change); reconcile populations (independent 372 keys vs queue match) and legacy-column equality before/after; run an authenticated signed production call per stage combination within the 30 s budget.
 4. Deploy PWA #640 after the server is verified; PEQ works before and after (fallback).

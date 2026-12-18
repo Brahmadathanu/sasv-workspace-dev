@@ -2,7 +2,7 @@
 -- Disposable fixture transaction only; included inside the bank-close acceptance transaction.
 CREATE TABLE public.products(id bigint PRIMARY KEY,item text);
 INSERT INTO public.products VALUES(22,'Fixture WIP'),(23,'Fixture bulk'),(29,'Fixture bottled'),(31,'Late bulk');
-\ir ../../supabase/migrations/20261218140000_ei_departmental_manufacturing_statement.sql
+\ir ../../supabase/migrations/20261218160406_ei_departmental_manufacturing_statement.sql
 SAVEPOINT dept_fixture_data; -- fixture rows must not leak into the current-observation assertions that follow
 \ir departmental-fixture-data.sql
 DO $dept$

@@ -133,3 +133,6 @@ begin
   where t.month_start=v_month and t.product_id=s.product_id and t.batch_number=s.batch_number and t.primary_state=s.primary_state;
 end;
 $function$;
+-- Restore the exact pre-cutover ACL of the public wrapper (postgres, authenticated, service_role); the new function must not be executable by anon/PUBLIC.
+REVOKE ALL ON FUNCTION public.refresh_priority_queue_snapshot() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.refresh_priority_queue_snapshot() TO authenticated, service_role;

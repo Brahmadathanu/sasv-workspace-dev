@@ -1,4 +1,4 @@
--- Rollback of 20261218140000: restore the previous render() (55000 unless CERTIFIED) and drop the new functions.
+-- Rollback of 20261218160406: restore the previous render() (55000 unless CERTIFIED) and drop the new functions.
 DO $$ BEGIN IF to_regclass('cron.job') IS NOT NULL THEN
  EXECUTE $c$SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname='ei_periodic_month_end_capture'$c$; END IF; END $$;
 CREATE OR REPLACE FUNCTION periodic_private.render(c jsonb,ops jsonb) RETURNS jsonb
