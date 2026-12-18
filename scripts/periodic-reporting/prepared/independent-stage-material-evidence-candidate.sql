@@ -2,7 +2,7 @@
 -- This reads the canonical RM view after the planned in-place issue-grain correction;
 -- for read-only preview substitute the SELECT body of canonical-rm-issue-grain-candidate.sql
 -- into CTE candidate. Current-stage and later-stage evidence distinct; no monthly demand join.
-with active as materialized (select product_id,batch_number,min(primary_state) primary_state,count(*) pipeline_rows from public.v_batch_canonical_in_process_keyed where primary_state<>'TRANSFERRED_ONLY' group by 1,2),
+with active as materialized (select product_id,batch_number,min(primary_state) primary_state,count(*) pipeline_rows,min(fg_bulk_on_hand_base_qty) bulk_qty from public.v_batch_canonical_in_process_keyed where primary_state<>'TRANSFERRED_ONLY' group by 1,2),
 candidate as materialized (select * from public.v_mrp_rm_by_batch),
 stock as materialized (select inv_stock_item_id,count(*) n,min(qty_value) book_qty from v_stock_current_by_item where source_kind='rm' group by 1),
 planned as materialized (select a.product_id,a.batch_number,c.rm_stock_item_id,c.rm_uom,c.planned_rm_qty,c.issued_rm_qty,c.remaining_rm_qty,c.allocation_approx,c.has_unassigned_issues,coalesce(f.is_semiprocess,false) semi,s.n stock_rows,s.book_qty,lower(trim(c.rm_uom)) is not distinct from lower(trim(u.code)) unit_match
@@ -47,13 +47,15 @@ identity as materialized (
  from costing.v_product_process_route_readiness where product_id in(select product_id from active) group by 1
 ), sku as materialized (
  select a.product_id,count(distinct s.id) filter(where s.is_active) active_skus,
-        count(distinct s.id) filter(where not s.is_active) inactive_skus
- from(select distinct product_id from active) a left join public.product_skus s using(product_id) group by 1
+        count(distinct s.id) filter(where not s.is_active) inactive_skus,
+        count(distinct s.id) filter(where s.is_active and r.qty_required_unit_final>0 and not r.is_optional) active_skus_with_pm_basis,
+        min(s.pack_size*p.conversion_to_base) filter(where s.is_active and s.pack_size*p.conversion_to_base>0) min_pack_base
+ from(select distinct product_id from active) a join public.products p on p.id=a.product_id left join public.product_skus s on s.product_id=a.product_id left join public.v_sku_plm_requirement_unit r on r.sku_id=s.id group by 1
 ), corroboration as (
  select a.product_id,a.batch_number,a.primary_state,a.pipeline_rows,i.bmr_rows,i.active_bmr_rows,
  coalesce(r.route_status,'NO_CATALOGUE_RECORD') route_evidence,coalesce(r.route_rows,0) route_rows,
  w.activities,w.packing_observed,w.packaged_holding,w.intermediate_storage,w.activity_mapping_gap,
- sk.active_skus,sk.inactive_skus,c.reason start_screen_reason,
+ sk.active_skus,sk.inactive_skus,sk.active_skus_with_pm_basis,sk.min_pack_base,a.bulk_qty,c.reason start_screen_reason,
  c.lines,c.issue_or_unit_review,c.has_semi,c.book_exception,c.gross_book_deficit,c.aggregate_gross_contention,c.positive_gross_issue,
  CASE
   WHEN a.pipeline_rows<>1 OR i.bmr_rows<>1 OR i.active_bmr_rows<>1 THEN 'IDENTITY_EXCEPTION'
@@ -69,8 +71,10 @@ identity as materialized (
   WHEN w.activity_mapping_gap THEN 'ACTIVITY_IDENTITY_EXCEPTION'
   WHEN w.packing_observed AND sk.active_skus=0 THEN 'CURRENT_PACKING_SKU_MASTER_GAP'
   WHEN w.packaged_holding THEN 'PACKAGED_HOLDING_STOCK_RECONCILIATION_REQUIRED'
+  WHEN sk.active_skus>0 AND sk.active_skus_with_pm_basis=0 THEN 'PM_REQUIREMENT_MASTER_GAP'
   WHEN w.packing_observed THEN 'CURRENT_PACKING_RESIDUAL_COMMITMENT_REQUIRED'
   WHEN sk.active_skus=0 THEN 'PACKING_ROUTE_NOT_ESTABLISHED'
+  WHEN a.primary_state='FG_BULK' AND a.bulk_qty>0 AND a.bulk_qty<sk.min_pack_base THEN 'BULK_BELOW_SMALLEST_ACTIVE_PACK'
   WHEN a.primary_state='BOTTLED' THEN 'PACKAGING_COMPLETION_NOT_ESTABLISHED'
   WHEN a.primary_state IN('FG_BULK','MIXED') THEN 'RESIDUAL_PACK_COMMITMENT_REQUIRED'
   WHEN a.primary_state IN('NOT_INITIATED','WIP') THEN 'LATER_PACK_REQUIREMENT_NOT_ESTABLISHED'
