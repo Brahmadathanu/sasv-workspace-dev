@@ -3,6 +3,7 @@
 CREATE TABLE public.products(id bigint PRIMARY KEY,item text);
 INSERT INTO public.products VALUES(22,'Fixture WIP'),(23,'Fixture bulk'),(29,'Fixture bottled'),(31,'Late bulk');
 \ir ../../supabase/migrations/20261218140000_ei_departmental_manufacturing_statement.sql
+SAVEPOINT dept_fixture_data; -- fixture rows must not leak into the current-observation assertions that follow
 -- Historical October close fixtures: draft run 170, then approved run 171 later.
 CREATE OR REPLACE FUNCTION app_private.ei_production_bulk_rate(v_run bigint)
  RETURNS TABLE(product_id bigint,base_uom text,per_base numeric) LANGUAGE sql STABLE AS $$
@@ -96,4 +97,5 @@ BEGIN
  PERFORM set_config('test.ops','yes',true);
 END $rpc$;
 RESET ROLE;
+ROLLBACK TO SAVEPOINT dept_fixture_data;
 DO $$ BEGIN RAISE NOTICE 'DEPARTMENTAL_MANUFACTURING_STATEMENT PASS'; END $$;
