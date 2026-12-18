@@ -140,6 +140,26 @@ try:
     assert data["physical_stoppage_count"] is None
     assert "active_queue_coverage" not in (request("report_section", dict(daily, p_section="pipeline"), 2)["data"] or {})
     request("report_document", dict(daily, p_stages=["WIP"]), expected=400, error_code="22023")
+    for kind, day in [("daily","2026-12-14"),("weekly","2026-12-13"),("monthly","2026-11-30")]:
+        args = dict(p_kind=kind,p_end=day)
+        doc = request("report_document", args)
+        material = doc["sections"]["material_shortages"]["data"]
+        evidence = material["independent_material_evidence"]
+        assert evidence["identity_reconciled"] and evidence["active_batches"] == 8
+        assert evidence["state"] == "PLANNING_EVIDENCE_ONLY"
+        assert evidence["physical_shortage_count"] is None and evidence["work_stoppage_count"] is None
+        assert len(evidence["rows"]) == 8 and len(evidence["missing_basis"]) == 2
+        assert sum(x["batches"] for x in evidence["rm_status_counts"]) == 8
+        assert sum(x["batches"] for x in evidence["pm_status_counts"]) == 8
+        assert all(x["assessment"] != "PHYSICAL_SHORTAGE" for x in material["rows"])
+        preview = request("report_section", dict(args,p_section="material_shortages"))
+        pe = preview["data"]["independent_material_evidence"]
+        assert pe["rows"] is None and not pe["rows_included"]
+        assert pe["stages"] == evidence["stages"] and pe["rm_status_counts"] == evidence["rm_status_counts"]
+        restricted = request("report_section", dict(args,p_section="material_shortages"),2)
+        assert restricted["status"] == "WITHHELD" and restricted["data"] is None
+    print("INDEPENDENT_MATERIAL_REPORT_SIGNED_HTTP_PASS")
+
     trial = request("manufacturing_trial", {"p_stages":["FG_BULK","BOTTLED"]})
     assert trial["bank_issue_allowed"] is False and trial["bank_total"] is None
     assert trial["selected_stages"] == ["FG_BULK","BOTTLED"] and len(trial["rows"]) == 2
