@@ -177,10 +177,12 @@ for (const [name, wipState] of [["a departmental statement (no Finance approval)
     const [csvDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="csv"]')]);
     assert.equal(csvDl.suggestedFilename(), "SASV-Manufacturing-Inventory-2026-11-WIP-BOTTLED.csv");
     const raw = fs.readFileSync(await csvDl.path(), "utf8"), cells = csvCells(raw);
-    assert.deepEqual(cells[0], ["Stage", "Product ID", "Product", "SKU ID", "SKU", "Batch", "Sub-stage", "UOM", "Quantity", "Rate", "Rate basis", "Value"]);
-    assert.equal(cells.length - 1, rows.length, "the CSV has exactly the displayed lines");
+    assert.deepEqual(cells[0], ["Stage", "Product ID", "Product", "SKU ID", "SKU", "Batch", "Sub-stage", "UOM", "Quantity", "Rate", "Rate basis", "Value", "Value basis", "Standard-cost estimate"]);
+    const blank = cells.findIndex((c) => c.length === 1 && c[0] === ""), table = blank < 0 ? cells : cells.slice(0, blank);
+    assert.ok(blank < 0 || cells.slice(blank + 1).every((c) => c[0] === "Note"), "only notes follow the table");
+    assert.equal(table.length - 1, rows.length, "the CSV has exactly the displayed lines");
     const { roundToken, fmtToken } = await import("../../../public/shared/js/periodic-reporting-contract.js");
-    cells.slice(1).forEach((c, i) => {
+    table.slice(1).forEach((c, i) => {
       assert.equal(c[0], rows[i][0]); assert.equal(c[2], rows[i][1]); assert.equal(c[7], rows[i][3]);
       assert.equal(fmtToken(c[8], 3), rows[i][4], "quantity: the CSV source figure rounds to the displayed one");
       assert.equal(fmtToken(c[9], 4), rows[i][5]); assert.equal(fmtToken(c[11], 2), rows[i][6].replace(/\s.*$/, ""));
@@ -198,7 +200,7 @@ test("Manufacturing statement: a line without a rate stays blank, no total is sh
   await p.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
   await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pw-doc");
   const t = await p.locator(".pr-lens .pw-doc").innerText();
-  assert.match(t, /No rate for product at cutoff/i); assert.match(t, /No total is shown: 1 line has no value yet/);
+  assert.match(t, /No rate for product at cutoff/i); assert.match(t, /No statement total is shown: 1 line has no value yet/);
   assert.doesNotMatch(t, /Statement total/);
   const [csvDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="csv"]')]);
   const cells = csvCells(fs.readFileSync(await csvDl.path(), "utf8")), line = cells.find((c) => c[5] === "A102");
@@ -455,3 +457,25 @@ test("buttons carry an inline icon and keep an accessible name; views reuse the 
   assert.equal(await p.locator("#prView-annex").getAttribute("aria-selected"), "true");
   await app.close();
 });
+
+for (const [w, h] of [[320, 640], [390, 844], [768, 1024]]) {
+  test(`Manufacturing statement at ${w}px: reading order, 44px touch targets, labelled buttons, no page overflow, estimate and unavailable-stage limits on screen`, { timeout: 240000 }, async () => {
+    const app = await open({ open: true, contextOptions: { hasTouch: true }, mockOptions: { wipState: "dept-wipest" } });
+    const p = app.page; await p.setViewportSize({ width: w, height: h });
+    await p.locator('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]').dispatchEvent("click");
+    await p.waitForSelector(".pr-lens .pr-stage-set");
+    const geo = await p.evaluate(() => { const box = (el) => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; };
+      const q = (s) => document.querySelector(s);
+      return { overflow: document.documentElement.scrollWidth - innerWidth, month: box(q(".pr-lens input[type=month], .pr-lens .pr-range input")), stage: box(q(".pr-lens .pr-stage-inline")), run: box(q('.pr-lens [data-act="run"]')), pdf: box(q('.pr-lens [data-act="pdf"]')), csv: box(q('.pr-lens [data-act="csv"]')),
+        opts: [...document.querySelectorAll(".pr-lens .pr-stage-opt")].map(box), runLabel: q('.pr-lens [data-act="run"] .pr-bl')?.offsetWidth > 0 }; });
+    assert.equal(geo.overflow, 0, "no horizontal page scroll");
+    for (const k of ["month", "run", "pdf", "csv"]) assert.ok(geo[k].h >= 44 - 0.5, `${k} touch height ${geo[k].h}`);
+    for (const o of geo.opts) assert.ok(o.h >= 44 - 0.5, "stage option touch height");
+    if (w <= 700) { assert.ok(geo.month.y < geo.stage.y && geo.stage.y < geo.run.y, "month, then stages, then Generate"); assert.ok(geo.run.y < geo.pdf.y && geo.pdf.y === geo.csv.y, "PDF and CSV sit together below Generate"); assert.ok(geo.runLabel, "Generate keeps a visible label"); }
+    await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pw-doc");
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, "the statement does not widen the page; the table scrolls inside its own frame");
+    const t = await p.locator(".pr-lens .pw-doc").innerText();
+    assert.match(t, /standard batch cost/i); assert.match(t, /No statement total is shown/); assert.match(t, /not an evidenced inventory value/);
+    await app.close();
+  });
+}

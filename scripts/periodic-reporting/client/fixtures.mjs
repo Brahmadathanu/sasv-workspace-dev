@@ -423,14 +423,21 @@ const DEPT_ROWS = [
 ];
 export function deptData(stages = ["WIP", "FG_BULK", "BOTTLED"], end = "2026-11-30", mode = "full") {
   const all = ["WIP", "FG_BULK", "BOTTLED"], sel = all.filter((s) => stages.includes(s));
-  const src = mode === "empty" ? [] : DEPT_ROWS.map((r) => (mode === "partial" && r.row_key === "bulk:803" ? { ...r, rate: null, rate_basis: "NO_RATE_FOUND", value_exact: null, unvalued_reason: "NO_RATE_FOR_PRODUCT_AT_CUTOFF" } : r));
-  const noWip = mode === "nowip";
-  const rows = src.filter((r) => sel.includes(r.stage) && !(noWip && r.stage === "WIP")).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, ["quantity", "rate", "value_exact"].includes(k) && v !== null ? T(v) : v])));
-  const complete = rows.every((r) => r.value_exact !== null) && !(noWip && sel.includes("WIP"));
-  const totals = Object.fromEntries(sel.map((s) => [s, complete ? T(fromSc7(src.filter((r) => r.stage === s).reduce((a, r) => a + sc7(r.value_exact), 0n))) : null]));
-  const exact = complete ? sel.reduce((a, s) => a + sc7(totals[s].__t), 0n) : 0n;
-  return { contract: "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1", selected_stages: sel, excluded_stages: all.filter((s) => !sel.includes(s)), period_end: end, cutoff: "2026-12-01T00:00:00+05:30", source_revision: "rev-20261201-1", bank_issue_allowed: false, bank_total: null,
-    rows, stage_status: Object.fromEntries(sel.map((t) => [t, noWip && t === "WIP" ? { status: "NOT_ESTABLISHED", reason: "NO_MONTH_END_CAPTURE" } : { status: "AVAILABLE", reason: null }])), valuation: { rate_run_id: 158, basis: "DRAFT_RUN", footer: "Valued at the latest successful draft costing run for this month-end; not approved." }, stage_totals: totals, totals_complete: complete, statement_total: complete ? T(fromSc7(exact)) : null };
+  const noWip = mode === "nowip", est = mode === "wipest"; // wipest: WIP is a standard-cost estimate, as the server returns it today
+  const src = (mode === "empty" ? [] : DEPT_ROWS).map((r) => (mode === "partial" && r.row_key === "bulk:803" ? { ...r, rate: null, rate_basis: "NO_RATE_FOUND", value_exact: null, unvalued_reason: "NO_RATE_FOR_PRODUCT_AT_CUTOFF" } : r))
+    .map((r) => (est && r.stage === "WIP" ? { ...r, estimated_value: r.value_exact, value_exact: null, value_basis: "STANDARD_COST_ESTIMATE", unvalued_reason: "STANDARD_COST_ESTIMATE_ONLY_PENDING_MATERIAL_EVIDENCE_UNAVAILABLE" } : r));
+  const rows = src.filter((r) => sel.includes(r.stage) && !(noWip && r.stage === "WIP")).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, ["quantity", "rate", "value_exact", "estimated_value"].includes(k) && v !== null ? T(v) : v])));
+  const stageOk = (t) => !(noWip && t === "WIP") && rows.filter((r) => r.stage === t).every((r) => r.value_exact !== null);
+  const totals = Object.fromEntries(sel.map((t) => [t, stageOk(t) ? T(fromSc7(src.filter((r) => r.stage === t).reduce((a, r) => a + sc7(r.value_exact), 0n))) : null]));
+  const complete = sel.every(stageOk);
+  const exact = complete ? sel.reduce((a, t) => a + sc7(totals[t].__t), 0n) : 0n;
+  const okStages = sel.filter(stageOk), partTotal = okStages.reduce((a, t) => a + sc7(totals[t].__t), 0n);
+  return { contract: "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1", selected_stages: sel, excluded_stages: all.filter((s) => !sel.includes(s)), period_end: end, cutoff: "2026-12-01T00:00:00+05:30", source_revision: "rev-20261201-1", bank_issue_allowed: false,
+    rows, stage_status: Object.fromEntries(sel.map((t) => [t, noWip && t === "WIP" ? { status: "NOT_ESTABLISHED", reason: "NO_MONTH_END_CAPTURE" } : { status: "AVAILABLE", reason: null, complete: stageOk(t), value_basis: est && t === "WIP" ? "STANDARD_COST_ESTIMATE" : "EVIDENCED_INVENTORY", excluded_exception_keys: 0 }])),
+    valuation: { rate_run_id: 158, basis: "DRAFT_RUN", footer: "Valued at the latest successful draft costing run for this month-end; not approved." + (est && sel.includes("WIP") ? " WIP is a standard batch cost estimate, not an evidenced inventory value; it is excluded from every total." : "") },
+    stage_totals: totals, totals_complete: complete, statement_total: complete ? T(fromSc7(exact)) : null,
+    evidenced_scope: { stages: okStages, total: okStages.length ? T(fromSc7(partTotal)) : null, covers_all_selected: complete },
+    estimate_totals: est && sel.includes("WIP") ? { WIP: T(fromSc7(src.filter((r) => r.stage === "WIP").reduce((a, r) => a + sc7(r.estimated_value), 0n))) } : {} };
 }
 export function deptDoc(end, stages, mode) {
   const c = ctxFor("wip", end);

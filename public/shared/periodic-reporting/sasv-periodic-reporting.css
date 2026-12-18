@@ -989,3 +989,24 @@
 .pr-lens .pr-btn[data-act="csv"]:not(:disabled):hover { color: #17695c; background: #f4fbf9; } .pr-lens .pr-btn[data-act="csv"]:not(:disabled):hover svg { color: #147a6c; }
 .pr-lens .pr-actions [data-act="csv"] { order: 5; }
 @media (max-width: 700px) { .pr-stage-inline { padding: 2px 8px; } .pr-stage-inline legend { width: 100%; float: none; } }
+
+/* Manufacturing Inventory Statement toolbar on narrow screens: one column in reading order (month, stages, Generate, PDF/CSV), 44px touch targets,
+   visible button labels, no horizontal overflow. Scoped to the statement toolbar only; Daily, Weekly and Monthly are unchanged. */
+@media (max-width: 700px) {
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: stretch; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) > *, .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-tl > * { width: auto; min-width: 0; max-width: 100%; margin: 0; box-sizing: border-box; flex: none; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-tl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; order: 1; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-tl .sx-ctl, .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-tl .pr-range { order: 1; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-stage-inline { order: 2; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 2px 10px; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-stage-inline legend { grid-column: 1 / -1; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) [data-act="run"] { order: 3; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-actions { order: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; width: 100%; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-stage-opt { min-height: 44px; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-stage-opt input { width: 22px; height: 22px; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) input[type="month"], .pr-lens .pr-toolbar:has(.pr-stage-inline) select { min-height: 44px; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-btn { min-height: 44px; width: 100%; padding: 0 12px; justify-content: center; gap: 8px; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-btn .pr-bl { display: inline; }
+  .pr-lens .pr-toolbar:has(.pr-stage-inline) .pr-btn.pr-btn-export svg { width: 26px; height: 26px; padding: 5px; }
+}
+/* 44px touch targets for the statement toolbar at every width (tablets included). */
+.pr-lens .pr-toolbar:has(.pr-stage-inline) :is(input[type="month"], select, .pr-btn, .pr-stage-opt) { min-height: 44px; }

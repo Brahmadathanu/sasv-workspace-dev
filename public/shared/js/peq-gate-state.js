@@ -166,3 +166,22 @@ export function knownQty(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
+
+/** Additive server evidence contract (GATE_EVIDENCE_V1). The legacy columns stay exactly what installed clients have always read; updated clients overlay the
+ *  evidence columns so unknown gates are "Evidence review", never blocked, ready or a physical shortage. Rows without the contract are returned unchanged. */
+export function applyEvidenceContract(row) {
+  if (!row || row.evidence_contract !== "GATE_EVIDENCE_V1") return row;
+  const rm = up(row.rm_evidence_state), pm = up(row.pm_evidence_state), lane = Number(row.evidence_lane);
+  if (!["BLOCKED", "REVIEW", "RECEIVING", "CLEAR", "NA"].includes(rm) || !["BLOCKED", "REVIEW", "CLEAR"].includes(pm) || ![1, 2, 3].includes(lane)) {
+    return { ...row, rm_gate_status: "RM_EVIDENCE_REVIEW", is_rm_ok_for_stage: null, pm_gate_status: "PM_EVIDENCE_REVIEW", is_pm_ok: null, is_pm_blocked: null, queue_lane: 3 };
+  }
+  return {
+    ...row,
+    rm_gate_status: rm === "BLOCKED" ? "RM_BLOCKED" : rm === "REVIEW" ? "RM_EVIDENCE_REVIEW" : rm === "RECEIVING" ? "RM_RECEIVING" : "RM_OK",
+    is_rm_ok_for_stage: rm === "REVIEW" ? null : rm !== "BLOCKED",
+    pm_gate_status: pm === "BLOCKED" ? "PM_BLOCKED" : pm === "REVIEW" ? "PM_EVIDENCE_REVIEW" : "PM_OK",
+    is_pm_ok: pm === "REVIEW" ? null : pm === "CLEAR",
+    is_pm_blocked: pm === "REVIEW" ? null : pm === "BLOCKED",
+    queue_lane: lane,
+  };
+}

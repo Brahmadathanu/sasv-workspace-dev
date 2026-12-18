@@ -64,10 +64,10 @@ test("display precision: quantity 3 dp, rate 4 dp, value 2 dp, rounded from exac
 
 test("missing figures are never invented: null stays blank, totals are withheld, the CSV cell is empty", async () => {
   const doc = await get("dept-partial"), st = ST.statementOf(doc, ALL);
-  assert.equal(st.state, "OK"); assert.equal(st.complete, false); assert.equal(st.unvalued, 1); assert.deepEqual(ST.totalsRows(st), []);
+  assert.equal(st.state, "OK"); assert.equal(st.complete, false); assert.equal(st.unvalued, 1); assert.deepEqual(ST.totalsRows(st).map((r) => r[0]), ["Work in process total (this stage only)", "Bottled stock total (this stage only)"]); assert.equal(st.grand, null);
   const line = ST.tableModel(st).find((r) => r.detail.includes("A102"));
   assert.deepEqual([line.rate, line.value, line.note], ["—", "—", "No rate for product at cutoff"]);
-  assert.match(text(ST.statementHtml(doc, ALL)), /No total is shown: 1 line has no value yet/);
+  assert.match(text(ST.statementHtml(doc, ALL)), /No statement total is shown: 1 line has no value yet/);
   const cells = Buffer.from(ST.statementCsv(doc, ALL)).toString("utf8").split("\r\n").map((l) => l.split(",")).find((c) => c[5] === "A102");
   assert.deepEqual([cells[8], cells[9], cells[11]], ["300.5", "", ""]);
   assert.doesNotMatch(pdfOf(ST.statementPdf(doc, ALL)), /Statement total/);
@@ -90,7 +90,7 @@ test("adversarial responses are refused with a reason: other selection, unknown 
   bad("rows not an array", (d) => { d.rows = "x"; }, /rows were not supplied/);
   bad("a bank total on a departmental statement", (d) => { d.bank_total = "1.00"; }, /bank total or an issue right/);
   bad("a bank issue right on a departmental statement", (d) => { d.bank_issue_allowed = true; }, /bank total or an issue right/);
-  bad("totals claimed complete although a line has no value", (d) => { d.rows[0].value_exact = null; }, /complete totals although/);
+  bad("totals claimed complete although a line has no value", (d) => { d.rows[0].value_exact = null; }, /complete/);
   bad("totals_complete missing", (d) => { delete d.totals_complete; }, /whether its totals are complete/);
   bad("a stage total for an unselected stage", (d) => { d.stage_totals.NOPE = "1.00"; }, /stage totals do not match/);
   bad("no cutoff", (d) => { d.cutoff = null; }, /closing date and cutoff/);
@@ -125,7 +125,9 @@ test("a long statement paginates with a repeating header and correct page count"
 test("CSV: header, native numeric source figures (unrounded), identity columns, one row per displayed line, UTF-8 with a byte-order mark, formula text neutralised", async () => {
   const doc = await get("dept"), st = ST.statementOf(doc, ALL), raw = Buffer.from(ST.statementCsv(doc, ALL));
   assert.deepEqual([...raw.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
-  const lines = raw.toString("utf8").replace(/^\uFEFF/, "").split("\r\n"); assert.equal(lines.at(-1), "");
+  const all = raw.toString("utf8").replace(/^\uFEFF/, "").split("\r\n"); assert.equal(all.at(-1), "");
+  const cut = all.indexOf(""), lines = [...all.slice(0, cut), ""]; // table, then a blank line and the notes that carry the valuation basis
+  assert.ok(all.slice(cut + 1, -1).every((l) => l.startsWith("Note,")) && all.slice(cut + 1, -1).some((l) => /draft costing run/.test(l)));
   assert.equal(lines[0], ST.CSV_HEADER.join(","));
   assert.equal(lines.length - 2, st.rows.length);
   const c = lines[1].split(",");
@@ -150,7 +152,7 @@ test("no module of the departmental statement carries bank, certification, trial
 
 test("an unestablished stage is stated, never zero; available stages stay reportable; valuation basis is a footer", async () => {
   const doc = await get("dept-nowip"), st = ST.statementOf(doc, ALL);
-  assert.equal(st.state, "OK"); assert.equal(st.complete, false); assert.deepEqual(ST.totalsRows(st), []);
+  assert.equal(st.state, "OK"); assert.equal(st.complete, false); assert.deepEqual(ST.totalsRows(st).map((r) => r[0]), ["Finished bulk total (this stage only)", "Bottled stock total (this stage only)"]); assert.equal(st.grand, null);
   assert.ok(!st.rows.some((r) => r.stage === "WIP"));
   assert.match(text(ST.statementHtml(doc, ALL)), /Work in process is not established for this month-end \(no month end capture\)\. It is not zero/);
   assert.match(text(ST.statementHtml(doc, ALL)), /latest successful draft costing run.*not approved/);
@@ -160,4 +162,25 @@ test("an unestablished stage is stated, never zero; available stages stay report
   assert.equal(ST.statementOf(bad, ALL).state, "INVALID");
   const bad2 = structuredClone(doc); bad2.sections.wip.data.stage_status.FG_BULK = { status: "NOT_ESTABLISHED", reason: "X" };
   assert.equal(ST.statementOf(bad2, ALL).state, "INVALID");
+});
+
+test("a standard-cost WIP estimate is never an evidenced value: separate label, no total, stated in the screen, PDF and CSV", async () => {
+  const doc = await get("dept-wipest"), st = ST.statementOf(doc, ALL);
+  assert.equal(st.state, "OK"); assert.equal(st.complete, false); assert.equal(st.grand, null);
+  const wip = ST.tableModel(st).filter((r) => r.stage === "Work in process");
+  assert.ok(wip.length && wip.every((r) => /^est\. /.test(r.value) && /Standard-cost estimate, not an evidenced value/.test(r.note)));
+  assert.deepEqual(ST.totalsRows(st).map((r) => r[0]), ["Finished bulk total (this stage only)", "Bottled stock total (this stage only)", "Work in process standard-cost estimate (not in any total)"]);
+  const html = text(ST.statementHtml(doc, ALL));
+  assert.match(html, /Work in process is shown at standard batch cost.*not an evidenced inventory value.*excluded from every total/);
+  assert.match(html, /No statement total is shown: .*work in process is only a standard-cost estimate/);
+  assert.match(pdfOf(ST.statementPdf(doc, ALL)), /standard batch cost/);
+  const csv = Buffer.from(ST.statementCsv(doc, ALL)).toString("utf8");
+  assert.match(csv, /standard cost estimate/); assert.match(csv, /Note,"?Work in process is shown at standard batch cost/);
+  const first = csv.split("\r\n")[1].split(","); assert.equal(first[11], ""); assert.match(first[13], /^\d+(\.\d+)?$/);
+  // Presenting an estimate as evidenced, or a stage total over an estimated stage, is refused.
+  const bad = (f) => { const d = structuredClone(doc); f(d.sections.wip.data); return ST.statementOf(d, ALL); };
+  assert.equal(bad((d) => { d.rows[0].value_exact = d.rows[0].estimated_value; }).state, "INVALID");
+  assert.equal(bad((d) => { d.stage_totals.WIP = d.statement_total ?? { __t: "1" }; }).state, "INVALID");
+  assert.equal(bad((d) => { d.stage_status.WIP.complete = true; }).state, "INVALID");
+  assert.equal(bad((d) => { d.rows[0].value_basis = "EVIDENCED_INVENTORY"; }).state, "INVALID");
 });

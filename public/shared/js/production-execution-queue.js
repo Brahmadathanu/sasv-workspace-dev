@@ -1,7 +1,7 @@
 /* production-execution-queue.js */
 import { supabase } from "./supabaseClient.js";
 import { installHomeNavigation } from "./sasv-home-nav.js";
-import { isPmOk, isPmBlocked, isRmClearForExecution, isFastConversion, rmGateState, pmGateState, rmDisplay, pmDisplay, laneLabel, laneClass, recommendedAction, executionLogic, laneCounts, lensMatches, lineClassLabel, EVIDENCE_REVIEW_TEXT, EVIDENCE_REVIEW_HINT } from "./peq-gate-state.js?v=20261218-pr14";
+import { isPmOk, isPmBlocked, isRmClearForExecution, isFastConversion, rmGateState, pmGateState, rmDisplay, pmDisplay, laneLabel, laneClass, recommendedAction, executionLogic, laneCounts, lensMatches, lineClassLabel, EVIDENCE_REVIEW_TEXT, EVIDENCE_REVIEW_HINT, applyEvidenceContract } from "./peq-gate-state.js?v=20261218-pr15";
 
 const MODULE_ID = "production-execution-queue";
 let PERM_CAN_VIEW = false;
@@ -2369,13 +2369,19 @@ async function loadQueue() {
       "rm_shortage_after_receiving_qty",
     ].join(",");
 
+    // Additive gate-evidence columns exist only after the coordinated server cutover. Ask for them first and fall back to the legacy columns,
+    // so this client works before and after the server change.
+    const EVIDENCE_COLS = ",evidence_contract,rm_evidence_state,pm_evidence_state,evidence_lane";
     async function fetchQueueRowsForMonth(targetMonthStart) {
-      const { data, error } = await supabase
-        .from("priority_queue_snapshot_current_month")
-        .select(cols)
-        .eq("month_start", targetMonthStart)
-        .order("priority_rank_v4", { ascending: true })
-        .limit(1000);
+      const run = (select) =>
+        supabase
+          .from("priority_queue_snapshot_current_month")
+          .select(select)
+          .eq("month_start", targetMonthStart)
+          .order("priority_rank_v4", { ascending: true })
+          .limit(1000);
+      let { data, error } = await run(cols + EVIDENCE_COLS);
+      if (error) ({ data, error } = await run(cols));
       return { data: data || [], error };
     }
 
@@ -2422,7 +2428,7 @@ async function loadQueue() {
 
     ACTIVE_SNAPSHOT_MONTH_START = effectiveMonthStart;
 
-    QUEUE = (data || []).map(enrichRowWithClassification);
+    QUEUE = (data || []).map((r) => enrichRowWithClassification(applyEvidenceContract(r)));
     logMissingClassificationSummary(QUEUE);
     console.debug("PEQ rows loaded:", QUEUE.length, QUEUE.slice(0, 5));
     console.debug(
