@@ -1,4 +1,4 @@
--- Rollback for 20261219090000_stock_purchase_value_base_canonical_item_grain.sql
+-- Rollback for 20261219092854_stock_purchase_value_base_canonical_item_grain.sql
 -- Valid while app_private.mv_stock_purchase_value_base_pre_20261219 still exists (kept for the 72 h observation period).
 -- It restores the exact pre-change object: same definition, same (stale) data, same indexes, pre-change ACL.
 -- WARNING: the restored definition reproduces the known job 48 failure (duplicate key, rm_receiving / item 1122) for as long

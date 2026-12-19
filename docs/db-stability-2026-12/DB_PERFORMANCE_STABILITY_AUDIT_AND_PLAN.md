@@ -166,13 +166,13 @@ Consumer: `public.fn_stock_purchase_value_summary` (feeds the Stock & Purchase E
 
 ### Fix (prepared, not applied)
 
-`supabase/migrations/20261219090000_stock_purchase_value_base_canonical_item_grain.sql`
+`supabase/migrations/20261219092854_stock_purchase_value_base_canonical_item_grain.sql`
 
 - Aggregates the receiving branch by canonical item: `round(sum(coalesce(stock_value,0)),2)`. Per-line values are already `round(qty*rate,2)`, so the sum is exact. Other branches unchanged.
 - Builds the replacement beside the live MV, verifies uniqueness and reconciliation **inside the migration** (it aborts atomically on mismatch), then swaps.
 - Retains the old MV as `mv_stock_purchase_value_base_pre_20261219` (access revoked) so rollback is an instant rename. Drop it after the observation period.
 - Recreates the `security_invoker` public view and restores SELECT-only ACLs (SA5 intent); see F-08.
-- Companion `20261219090100_revoke_maintain_from_authenticated_on_serving_mv.sql` removes the stray MAINTAIN grant on the second MV.
+- Companion `20261219092911_revoke_maintain_from_authenticated_on_serving_mv.sql` removes the stray MAINTAIN grant on the second MV.
 
 ### Read-only reconciliation of the proposed definition (run against production)
 

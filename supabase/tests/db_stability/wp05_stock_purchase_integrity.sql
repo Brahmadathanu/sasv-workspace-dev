@@ -1,4 +1,4 @@
--- WP-05 / WP-07 verification for the stock & purchase serving MV. Run AFTER applying 20261219090000 and 20261219090100.
+-- WP-05 / WP-07 verification for the stock & purchase serving MV. Run AFTER applying 20261219092854 and 20261219092911.
 -- Section A is read-only. Section B performs the production refresh that job 48 performs (idempotent, ~2 s).
 -- Every check returns one row: (check, ok, detail). Any ok=false is a failure.
 
