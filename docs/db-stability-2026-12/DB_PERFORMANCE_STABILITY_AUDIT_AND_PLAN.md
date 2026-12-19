@@ -1,5 +1,7 @@
 # SASV database performance, resource governance and stability programme
 
+> **Resume point:** see `CHECKPOINT_2026-12-19.md` (compute upgrade deferred; ETL migration pending).
+
 Project `qhmoqtxpeasamtlxaoak` · audit date 2026-12-19 (read-only) · branch `claude/festive-galileo-qcocgx`
 
 Times: **UTC** unless marked IST (IST = UTC+5:30). pg_cron schedules are UTC.

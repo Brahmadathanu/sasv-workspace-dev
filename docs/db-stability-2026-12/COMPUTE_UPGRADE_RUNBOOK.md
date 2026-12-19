@@ -1,6 +1,6 @@
 # Compute upgrade runbook — Micro → Small only (Medium not approved)
 
-**Status: NOT started. Requires owner confirmation of a maintenance window first.**
+**Status: DEFERRED by owner pending evidence (optimisation + Supabase Support findings). Not to be started without explicit new approval.**
 
 ## Cost (from Supabase published pricing; verify on the dashboard confirmation screen)
 - Micro $0.01344/h, Small $0.0206/h. Billed hourly in arrears; no upfront charge.
