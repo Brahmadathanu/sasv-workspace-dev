@@ -8,9 +8,9 @@
 //   BANK_MANUFACTURING_CLOSE_V1                    the existing server close (qualified; every figure present). Its bank-issue fields are the server's own safeguard and stay there.
 //   DEPARTMENTAL_MANUFACTURING_STATEMENT_V1        the departmental statement requested under server PR #638 (see PERIODIC_REPORTING_DEPARTMENTAL_STATEMENT_CONTRACT_20261218.md):
 //                                                  historical-cutoff rows, figures may be null with a reason, no bank total and no bank-issue right.
-import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261219-pr16";
-import { esc } from "./periodic-reporting-charts.js?v=20261219-pr16";
-import { PdfDoc } from "./periodic-reporting-pdf.js?v=20261219-pr16";
+import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261219-pr17";
+import { esc } from "./periodic-reporting-charts.js?v=20261219-pr17";
+import { PdfDoc } from "./periodic-reporting-pdf.js?v=20261219-pr17";
 
 export const BANK_CONTRACT = "BANK_MANUFACTURING_CLOSE_V1";
 export const DEPT_CONTRACT = "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1";
@@ -51,6 +51,8 @@ export const rate = (v) => shown(v, DP.rate);
 const text = (v) => (v === null || v === undefined || v === "" ? "—" : String(v));
 const basisText = (v) => (present(v) ? String(v).replace(/_/g, " ").toLowerCase() : "—");
 const RATE_FIELDS = ["quantity", "rate", "value_exact"];
+export const CLASS_LABEL = Object.freeze({ ESTABLISHED: "Established", PROVISIONAL: "Provisional", UNAVAILABLE: "Unavailable", STANDARD_COST_ESTIMATE: "Estimate" });
+const isProv = (r) => r.valuation_class === "PROVISIONAL";
 const rowKey = (r) => (present(r.row_key) ? String(r.row_key) : present(r.component_key) ? String(r.component_key) : [r.stage, r.product_id ?? "", r.sku_id ?? "", r.batch_number ?? "", r.substage ?? "", r.uom ?? ""].join("|"));
 
 // ---- the statement, validated ---------------------------------------------------------------------------------------------------------------
@@ -78,11 +80,14 @@ export function statementOf(doc, requested) {
     if (!present(r.product_id) && !present(r.product_name)) return { state: "INVALID", why: "A statement row has no product identity." };
     const k = rowKey(r); if (seen.has(k)) return { state: "INVALID", why: "The statement repeated a line, so it was not used." };
     seen.add(k);
-    for (const f of [...RATE_FIELDS, "pending_rm_value"]) if (present(r[f]) && !isTok(r[f])) return { state: "INVALID", why: `A statement row carried a ${f.replace(/_/g, " ")} that is not an exact number.` };
+    for (const f of [...RATE_FIELDS, "pending_rm_value", "value_provisional"]) if (present(r[f]) && !isTok(r[f])) return { state: "INVALID", why: `A statement row carried a ${f.replace(/_/g, " ")} that is not an exact number.` };
     if (bank && RATE_FIELDS.some((f) => !isTok(r[f]))) return { state: "INVALID", why: "A line of the approved close has no exact quantity, rate or value." };
     if (dept && present(r.estimated_value) && !isTok(r.estimated_value)) return { state: "INVALID", why: "A line carried a standard-cost estimate that is not an exact number." };
     if (dept && r.value_basis === "STANDARD_COST_ESTIMATE" && present(r.value_exact)) return { state: "INVALID", why: "A standard-cost estimate was presented as an evidenced value." };
     if (dept && present(r.estimated_value) && r.value_basis !== "STANDARD_COST_ESTIMATE") return { state: "INVALID", why: "An estimate was not labelled as a standard-cost estimate." };
+    if (dept && present(r.value_provisional) && (!isProv(r) || present(r.value_exact) || !isTok(r.quantity) || !isTok(r.rate))) return { state: "INVALID", why: "A provisional value was presented without the quantity and rate it rests on, or alongside an established value." };
+    if (dept && isProv(r) && !isTok(r.value_provisional)) return { state: "INVALID", why: "A provisional line carried no exact provisional value." };
+    if (dept && present(r.valuation_class) && !Object.keys(CLASS_LABEL).includes(r.valuation_class)) return { state: "INVALID", why: "A line carried a valuation class this report does not recognise." };
     if (dept && ((present(r.value_exact) && (!isTok(r.quantity) || !isTok(r.rate))) )) return { state: "INVALID", why: "A line carries a value without the quantity and rate it rests on." };
   }
   const ss = obj(d.stage_status), notices = [];
@@ -105,6 +110,12 @@ export function statementOf(doc, requested) {
       }
     }
   }
+  const vt = dept ? obj(d.valuation_totals) : null;
+  if (vt) {
+    for (const f of ["established_total", "provisional_total", "established_and_provisional_total"]) if (present(vt[f]) && !isTok(vt[f])) return { state: "INVALID", why: "A valuation subtotal was not an exact number." };
+    if (present(vt.established_and_provisional_total) && (Number(vt.unavailable_lines || 0) > 0 || Number(vt.excluded_exception_keys || 0) > 0 || vt.stage_unavailable === true)) return { state: "INVALID", why: "A combined total was supplied although lines are unavailable or excluded." };
+    if (vt.wip_estimate_included === true) return { state: "INVALID", why: "A work-in-process estimate was included in a valuation total." };
+  }
   const totals = obj(d.stage_totals) || {};
   if (Object.keys(totals).some((k) => !sel.includes(k)) || Object.values(totals).some((v) => present(v) && !isTok(v))) return { state: "INVALID", why: "The stage totals do not match the selected stages." };
   let complete, grand = null;
@@ -120,25 +131,34 @@ export function statementOf(doc, requested) {
   }
   const order = (r) => sel.indexOf(r.stage);
   const sorted = rows.map((r, i) => [r, i]).sort((a, b) => order(a[0]) - order(b[0]) || a[1] - b[1]).map((x) => x[0]); // stage in canonical order, the server's order within a stage
-  return { state: "OK", notices, footer: dept && present(obj(d.valuation)?.footer) ? String(d.valuation.footer) : "", data: d, selected: sel, excluded: exc, rows: sorted, totals, complete, grand, contract: d.contract, unvalued: rows.filter((r) => !isTok(r.value_exact)).length };
+  return { state: "OK", notices, footer: dept && present(obj(d.valuation)?.footer) ? String(d.valuation.footer) : "", data: d, selected: sel, excluded: exc, rows: sorted, totals, complete, grand, contract: d.contract, vt, classes: classCounts(rows), unvalued: rows.filter((r) => !isTok(r.value_exact)).length };
 }
 
+const classCounts = (rows) => rows.reduce((a, r) => { if (r.stage !== "WIP" && present(r.valuation_class)) a[r.valuation_class] = (a[r.valuation_class] || 0) + 1; return a; }, {});
 // ---- the combined table, one model for the screen, the PDF and the CSV ---------------------------------------------------------------------------
 export const detailOf = (r) => [r.sku_name ? `SKU ${r.sku_name}` : null, r.batch_number ? `Batch ${r.batch_number}` : null, r.substage ? SUBSTAGE_LABEL[r.substage] || String(r.substage).replace(/_/g, " ").toLowerCase() : null].filter(Boolean).join(" · ");
 const productOf = (r) => r.product_name || (r.product_id != null ? `Product ${r.product_id}` : "Product not identified");
 /** The displayed cells of every line, exactly as the screen and the PDF print them. */
 export function tableModel(st) {
-  return st.rows.map((r) => ({ stage: stageLabel(r.stage), product: productOf(r), detail: detailOf(r) || "—", uom: text(r.uom), qty: qty(r.quantity), rate: rate(r.rate), value: !isTok(r.value_exact) && isTok(r.estimated_value) ? `est. ${money(r.estimated_value)}` : money(r.value_exact), basis: basisText(r.rate_basis), note: !isTok(r.value_exact) ? (isTok(r.estimated_value) ? "Standard-cost estimate, not an evidenced value" : reasonText(r)) : "" }));
+  return st.rows.map((r) => ({ stage: stageLabel(r.stage), product: productOf(r), detail: detailOf(r) || "—", uom: text(r.uom), qty: qty(r.quantity), rate: rate(r.rate), value: isProv(r) ? `prov. ${money(r.value_provisional)}` : !isTok(r.value_exact) && isTok(r.estimated_value) ? `est. ${money(r.estimated_value)}` : money(r.value_exact), cls: CLASS_LABEL[r.valuation_class] || "", basis: basisText(r.rate_basis), note: isProv(r) ? "Provisional: reviewed rate warnings, not accepted" : !isTok(r.value_exact) ? (isTok(r.estimated_value) ? "Standard-cost estimate, not an evidenced value" : reasonText(r)) : "" }));
 }
-const reasonText = (r) => (present(r.unvalued_reason) ? String(r.unvalued_reason).replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase()) : !isTok(r.quantity) ? "Quantity not available" : !isTok(r.rate) ? "No rate available" : "Value not available");
+const reasonText = (r) => (present(r.valuation_reason) ? String(r.valuation_reason).replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase()) : present(r.unvalued_reason) ? String(r.unvalued_reason).replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase()) : !isTok(r.quantity) ? "Quantity not available" : !isTok(r.rate) ? "No rate available" : "Value not available");
 export const totalsRows = (st) => {
   const out = [], est = obj(st.data?.estimate_totals) || {};
   for (const t of st.selected) if (isTok(st.totals[t])) out.push([`${stageLabel(t)} ${st.complete ? "total" : "total (this stage only)"}`, money(st.totals[t])]);
   if (st.complete) out.push(["Statement total", money(st.grand)]);
+  const vt = st.vt;
+  if (vt && !st.complete) {
+    for (const t of st.selected) { const e = obj(st.data?.stage_status?.[t]); if (e && t !== "WIP" && isTok(e.established_subtotal)) out.push([`${stageLabel(t)} established subtotal`, money(e.established_subtotal)]), Number(e.provisional_lines || 0) ? out.push([`${stageLabel(t)} provisional subtotal (separate)`, `prov. ${money(e.provisional_subtotal)}`]) : 0; }
+    if (isTok(vt.established_total) && st.selected.some((t) => t !== "WIP")) out.push(["Established total, stages shown", money(vt.established_total)]);
+    if (isTok(vt.provisional_total) && Number(st.classes.PROVISIONAL || 0) > 0) out.push(["Provisional total (separate, not established)", `prov. ${money(vt.provisional_total)}`]);
+    if (isTok(vt.established_and_provisional_total)) out.push(["Established plus provisional", money(vt.established_and_provisional_total)]);
+  }
   for (const t of st.selected) if (isTok(est[t])) out.push([`${stageLabel(t)} standard-cost estimate (not in any total)`, `est. ${money(est[t])}`]);
   return out;
 };
 export const ROUNDING_NOTE = `Quantities are shown to ${DP.qty} decimals, rates to ${DP.rate} and values to ${DP.value}, rounded for display. The CSV carries the source figures unrounded. A dash means the figure is not available; it is not zero.`;
+const classLine = (st) => { const c = st.classes || {}, n = (k) => Number(c[k] || 0); return (n("ESTABLISHED") + n("PROVISIONAL") + n("UNAVAILABLE")) ? `${n("ESTABLISHED")} established, ${n("PROVISIONAL")} provisional, ${n("UNAVAILABLE")} unavailable` : ""; };
 const whyNoTotal = (st) => [st.unvalued ? `${st.unvalued} line${st.unvalued === 1 ? " has" : "s have"} no value yet` : "", (st.notices || []).filter((n) => !n.note && !n.estimate).length ? `${st.notices.filter((n) => !n.note && !n.estimate).length} stage${st.notices.filter((n) => !n.note && !n.estimate).length === 1 ? " is" : "s are"} not established` : "", (st.notices || []).some((n) => n.estimate) ? "work in process is only a standard-cost estimate" : "", (st.notices || []).some((n) => n.note) ? "some stock keys are excluded as exceptions" : ""].filter(Boolean).join(" and ") || "the statement is incomplete";
 export const noticeLines = (st) => (st.notices || []).map((n) => n.estimate ? `${stageLabel(n.stage)} is shown at standard batch cost (full batch quantity at the raw-material rate). It is an estimate, not an evidenced inventory value, because pending or unissued ingredients are not known; it is excluded from every total.`
   : n.note ? `${stageLabel(n.stage)}: ${n.keys} stock key${n.keys === 1 ? " is" : "s are"} excluded as unresolved exceptions (negative recorded balance), so this stage is not a complete stock position and has no total.`
@@ -155,7 +175,7 @@ export function statementHtml(doc, requested) {
   const tr = totalsRows(st);
   const totals = tr.length ? `<section class="pw-totals"><table class="pw-tbl"><tbody>${tr.map(([k, v], i) => `<tr${k === "Statement total" && mult ? ' class="pw-total"' : ""}><td>${esc(k)}</td><td class="n">₹ ${esc(v)}</td></tr>`).join("")}</tbody></table></section>` : "";
   const noTotal = st.complete === false ? `<p class="pr-note" role="status" data-no-total="1">No statement total is shown: ${whyNoTotal(st)}. Any figure above covers only the stage named. Nothing is estimated on this device.</p>` : "";
-  return `<article class="pw-doc" data-report="${esc(doc.report_id || "")}" data-statement-root="1">${head}${noticeLines(st).map((t) => `<p class="pr-note" role="status" data-stage-notice="1">${esc(t)}</p>`).join("")}${table}${totals}${noTotal}<footer class="pw-foot"><p>${esc(ROUNDING_NOTE)}</p>${st.footer ? `<p data-valuation-basis="1">${esc(st.footer)}</p>` : ""}<p>${esc(CAVEAT)} Cutoff ${esc(fmtInstant(d.cutoff))}${present(d.source_revision) ? ` · source revision ${esc(String(d.source_revision))}` : ""}.</p></footer></article>`;
+  return `<article class="pw-doc" data-report="${esc(doc.report_id || "")}" data-statement-root="1">${head}${noticeLines(st).map((t) => `<p class="pr-note" role="status" data-stage-notice="1">${esc(t)}</p>`).join("")}${table}${totals}${noTotal}${classLine(st) ? `<p class="pr-note" role="status" data-valuation-classes="1">Valuation: ${esc(classLine(st))}. Established lines use accepted costing rates; provisional lines use the run's complete cost with reviewed rate warnings and are subtotalled separately; unavailable lines have no value. The work-in-process estimate is never part of a total.</p>` : ""}<footer class="pw-foot"><p>${esc(ROUNDING_NOTE)}</p>${st.footer ? `<p data-valuation-basis="1">${esc(st.footer)}</p>` : ""}<p>${esc(CAVEAT)} Cutoff ${esc(fmtInstant(d.cutoff))}${present(d.source_revision) ? ` · source revision ${esc(String(d.source_revision))}` : ""}.</p></footer></article>`;
 }
 export function unavailableHtml(st, { denied = false } = {}) {
   const why = denied ? "Your permissions do not include the manufacturing statement." : st?.why || "The statement is not available.";
@@ -170,18 +190,18 @@ export function refusalMessage(code, stages = null) {
 }
 
 // ---- CSV: the combined table, source figures unrounded and native numeric ----------------------------------------------------------------------
-export const CSV_HEADER = Object.freeze(["Stage", "Product ID", "Product", "SKU ID", "SKU", "Batch", "Sub-stage", "UOM", "Quantity", "Rate", "Rate basis", "Value", "Value basis", "Standard-cost estimate"]);
+export const CSV_HEADER = Object.freeze(["Stage", "Product ID", "Product", "SKU ID", "SKU", "Batch", "Sub-stage", "UOM", "Quantity", "Rate", "Rate basis", "Value", "Value basis", "Standard-cost estimate", "Valuation class", "Valuation reason", "Provisional value"]);
 const csvText = (v) => { if (v === null || v === undefined || v === "") return ""; let s = String(v).replace(/\r?\n/g, " "); if (/^[=+@\t]/.test(s) || /^-(?!\d)/.test(s)) s = `'${s}`; return /[",\n]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const csvNum = (v) => (isTok(v) ? tok(v) : "");
 export function csvRows(st) {
-  return st.rows.map((r) => [stageLabel(r.stage), r.product_id ?? "", r.product_name ?? "", r.sku_id ?? "", r.sku_name ?? "", r.batch_number ?? "", r.substage ? SUBSTAGE_LABEL[r.substage] || r.substage : "", r.uom ?? "", csvNum(r.quantity), csvNum(r.rate), r.rate_basis ?? "", csvNum(r.value_exact), r.value_basis ? String(r.value_basis).replace(/_/g, " ").toLowerCase() : "evidenced inventory", csvNum(r.estimated_value)]);
+  return st.rows.map((r) => [stageLabel(r.stage), r.product_id ?? "", r.product_name ?? "", r.sku_id ?? "", r.sku_name ?? "", r.batch_number ?? "", r.substage ? SUBSTAGE_LABEL[r.substage] || r.substage : "", r.uom ?? "", csvNum(r.quantity), csvNum(r.rate), r.rate_basis ?? "", csvNum(r.value_exact), r.value_basis ? String(r.value_basis).replace(/_/g, " ").toLowerCase() : "evidenced inventory", csvNum(r.estimated_value), CLASS_LABEL[r.valuation_class] || "", r.valuation_reason ?? "", csvNum(r.value_provisional)]);
 }
 export function statementCsv(doc, requested) {
   const st = statementOf(doc, requested);
   if (st.state !== "OK") throw new Error("The statement is not available; no CSV is produced.");
-  const numeric = new Set([1, 3, 8, 9, 11, 13]);
+  const numeric = new Set([1, 3, 8, 9, 11, 13, 16]);
   const lines = [CSV_HEADER.map(csvText).join(","), ...csvRows(st).map((row) => row.map((c, i) => (numeric.has(i) && /^-?\d+(\.\d+)?$/.test(String(c)) ? String(c) : csvText(c))).join(","))];
-  const notes = [...noticeLines(st), ...(st.footer ? [st.footer] : []), ...(st.complete === false ? [`No statement total is shown: ${whyNoTotal(st)}. Any figure above covers only the stage named.`] : [])];
+  const notes = [...noticeLines(st), ...(st.footer ? [st.footer] : []), ...(classLine(st) ? [`Valuation: ${classLine(st)}.`] : []), ...(st.complete === false ? [`No statement total is shown: ${whyNoTotal(st)}. Any figure above covers only the stage named.`] : [])];
   if (notes.length) lines.push("", ...notes.map((n) => [csvText("Note"), csvText(n)].join(",")));
   const body = `\uFEFF${lines.join("\r\n")}\r\n`;
   return new TextEncoder().encode(body);
@@ -228,7 +248,7 @@ export function statementPdf(doc, requested) {
       else if (ln.t === "grand") { pg.rect(x0(4), y, PW - M - x0(4), rowH + 2, { fill: ink }); pg.text(x0(4) + cw[4] - 3, ty + 1, ln.k, { size: 8, bold: true, color: "#ffffff", align: "right" }); pg.text(x0(6) + cw[6] - 3, ty + 1, ln.v, { size: 8.2, bold: true, color: "#ffffff", align: "right" }); }
     });
     if (pi === pages.length - 1) {
-      const extra = [...noticeLines(st), ...(st.footer ? [st.footer] : [])];
+      const extra = [...noticeLines(st), ...(st.footer ? [st.footer] : []), ...(classLine(st) ? [`Valuation: ${classLine(st)}.`] : [])];
       const used = Math.min(top + 14 + slice.length * rowH + 14, PH - 46 - 9 * (extra.length + (st.complete === false ? 1 : 0)));
       pg.text(M, Math.min(PH - 46, used), ROUNDING_NOTE, { size: 6.4, color: "#55606e", maxW: PW - 2 * M });
       extra.forEach((t, i) => pg.text(M, Math.min(PH - 46, used) + 18 + i * 8, t, { size: 6.4, color: "#55606e", maxW: PW - 2 * M }));

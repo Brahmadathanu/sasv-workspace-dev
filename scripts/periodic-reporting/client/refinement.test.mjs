@@ -691,7 +691,7 @@ test("production PDF: queue allocation flags are a unique-counted diagnostic wit
 });
 test("the PDF explains that queue allocation flags, planning evidence and book-stock deficits are different evidence with their own date and population", async () => {
   const doc = await getWith({ blockers: "full", gates: "live" }, "weekly"), t = pdfText(doc);
-  assert.match(t, /does not rank individual materials/);
+  assert.doesNotMatch(t, /does not rank individual materials|scheduling diagnostics/);
   assert.doesNotMatch(t, /Dated book-stock deficits recorded against manufacturing/);
   assert.match(t, /Material planning evidence/);
   assert.deepEqual(claims(t), []);
@@ -777,7 +777,7 @@ test("the territory chart uses one common 0-100% scale: bars are shares, never s
   assert.ok(bars.every((b) => b.value >= 0 && b.value <= SHARE_SCALE.max), "every bar value is a percentage on the 0-100 scale");
   assert.deepEqual(bars.map((b) => b.value), M.topByCurrent(r.rows, 6).filter((x) => x.share != null).map((x) => x.share), "the bar value is the row's own share, not rescaled");
   assert.ok(bars[0].value < 100 && !bars.some((b) => b.value === 100 && bars[0].value !== 100), "the largest bar is not stretched to full width");
-  assert.match(pdfText(doc), /0.{1,3}100% scale/);
+  assert.doesNotMatch(pdfText(doc), /0.{1,3}100% scale/, "the territory share is stated once, in the ranking table, not repeated as a chart");
 });
 test("infographic production: independent planning evidence, the queue allocation diagnostic with its coverage, and the pipeline position date", async () => {
   const doc = await getWith({ gates: "live" }, "daily"), mx = M.pipelineMatrix(doc), q = E.queueDiagnostic(doc), ig = text(briefingHtml(doc));
@@ -794,7 +794,7 @@ test("materials PDF does not repeat the overall RM/PM flag counts of another pop
   const doc = await getWith({ blockers: "full", gates: "live", categoryEvidence: true }, "weekly"), pdf = pdfText(doc), be = M.blockerEvidence(doc), mx = M.pipelineMatrix(doc);
   assert.doesNotMatch(pdf, /Production batches blocked/, "the category table omits the overall flagged-batch row");
   assert.doesNotMatch(pdf, new RegExp(`${be.cats.RM.blocked} of ${be.cats.RM.assessed} assessed queue batches are blocked`));
-  assert.doesNotMatch(pdf, /Production Execution Queue allocation flags/); assert.match(pdf, /does not rank individual materials/); assert.match(pdf, /active pipeline/);
+  assert.doesNotMatch(pdf, /Production Execution Queue allocation flags/); assert.doesNotMatch(pdf, /does not rank individual materials|scheduling diagnostics/); assert.match(pdf, /active pipeline/);
   const sd = M.sourceDates(doc);
   if (sd.materials.per.length) assert.match(pdf, /Stock dates by source: /);
   assert.ok(mx.rm >= 0);

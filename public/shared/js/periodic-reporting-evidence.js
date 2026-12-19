@@ -3,8 +3,8 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261219-pr16";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261219-pr16";
+import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261219-pr17";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261219-pr17";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -161,6 +161,24 @@ function nameIndex(doc) {
 const dated = (d) => (d ? fmtDate(d) : "date not recorded");
 
 // ---- what to say --------------------------------------------------------------------------------------------------------------------------
+export const RM_PRIORITY_CAUSE = Object.freeze({
+  STOCK_RECORD_EXCEPTION_NEGATIVE_BOOK_QUANTITY: "Stock record shows a negative balance",
+  STOCK_RECORD_EXCEPTION_NO_STOCK_ROW: "No stock record for the item",
+  STOCK_RECORD_EXCEPTION_DUPLICATE_ROWS: "More than one stock record for the item",
+  STOCK_RECORD_EXCEPTION_NO_QUANTITY: "Stock record has no quantity",
+  RECORDED_QUANTITY_BELOW_REQUIREMENT: "Recorded stock below a batch requirement",
+  COMPETING_DEMAND: "Demand from several batches exceeds recorded stock",
+  INTERNAL_SEMI_ROUTE: "Made in-house (semi-process route)",
+  ISSUE_OR_UNIT_DISCREPANCY: "Issue or unit discrepancy" });
+/** Raw-material priority from the server's reconciled book evidence of not-initiated batches. Null unless the server states it ESTABLISHED and its batch count reconciles. */
+export function rmPriority(doc) {
+  const s = sec(doc, "material_shortages"), d = hasPayload(s) ? s.data : null, p = d && typeof d === "object" ? d.rm_material_priority : null;
+  if (!p || typeof p !== "object" || p.contract !== "RM_MATERIAL_PRIORITY_V1") return null;
+  if (p.state !== "ESTABLISHED" || p.reconciliation?.reconciles !== true || !Array.isArray(p.items)) return { established: false, state: String(p.state || "NOT_ESTABLISHED") };
+  const items = p.items.filter((x) => x && typeof x === "object" && x.name).map((x) => ({ rank: num(x.rank), name: String(x.name), uom: x.uom ? String(x.uom) : "", cause: String(x.cause || ""), label: RM_PRIORITY_CAUSE[x.cause] || String(x.cause || "").replace(/_/g, " ").toLowerCase(), batches: num(x.batches), book: x.book_quantity, exception: String(x.cause || "").startsWith("STOCK_RECORD_EXCEPTION") }));
+  const summary = (Array.isArray(p.cause_summary) ? p.cause_summary : []).filter((x) => x && typeof x === "object").map((x) => ({ cause: String(x.cause || ""), label: RM_PRIORITY_CAUSE[x.cause] || String(x.cause || "").replace(/_/g, " ").toLowerCase(), items: num(x.items), batches: num(x.batches_with_item) }));
+  return { established: true, items, summary, exceptionBatches: num(p.reconciliation.stock_record_exception_batches_derived), assessed: num(p.batches_assessed), exceptions: items.filter((x) => x.exception), limitation: p.limitation ? String(p.limitation) : "", packing: p.packing_material?.state === "NOT_ESTABLISHED" ? String(p.packing_material.reason || "") : "" };
+}
 export const DISCLAIMER = "This is dated book and planning evidence for the current active batches. It does not show a physical shortage, a work stoppage or that a batch is ready, and no percentage of ready or blocked production is stated.";
 export function evidenceDates(ev) {
   if (!ev || (ev.status !== "OK" && ev.status !== "EMPTY")) return "";

@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261219-pr16";
+import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261219-pr17";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -43,6 +43,24 @@ export function salesCoverageDays(doc) {
     rows.push({ date: day, raw, mapped, differs: raw !== null && mapped !== null && raw !== mapped, reading });
   }
   return { rows, differing: rows.filter((r) => r.differs).length, latestMapped: d.latest_mapped_date || null, latestRaw: d.latest_raw_date || null };
+}
+/** Raw sales rows that never reach the mapped sales, with their financial significance, exactly as the server's sales_raw_unmapped states them. */
+export function rawUnmapped(doc) {
+  const d = dataOf(doc, "sales_coverage"), u = obj(d) ? d.raw_unmapped : null;
+  if (!obj(u) || u.contract !== "SALES_RAW_UNMAPPED_V1" || u.state === "NOT_ESTABLISHED") return null;
+  const rows = num(u.raw_rows), un = num(u.unmapped_rows), val = num(u.unmapped_value), raw = num(u.raw_value), share = num(u.unmapped_value_share_pct);
+  if ([rows, un, val, raw].includes(null) || un > rows) return null;
+  const NAMES = { SKU_ALIAS_MISSING: "No SKU alias for the item", SKU_ALIAS_AMBIGUOUS: "Item alias matches more than one SKU", GODOWN_ALIAS_MISSING: "No godown alias for the location", GODOWN_ALIAS_AMBIGUOUS: "Location alias matches more than one godown" };
+  return { from: u.from || null, to: u.to || null, rows, unmapped: un, value: val, rawValue: raw, share,
+    causes: arr(u.causes).filter(obj).map((c) => ({ cause: String(c.cause || ""), label: NAMES[c.cause] || humanText(c.cause), rows: num(c.rows), value: num(c.value), items: num(c.items) })),
+    top: arr(u.top_items).filter(obj).map((c) => ({ item: String(c.item || ""), label: NAMES[c.cause] || humanText(c.cause), rows: num(c.rows), value: num(c.value) })) };
+}
+const humanText = (v) => String(v || "").replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+/** Raw against mapped rows summed over the period (for the monthly report, which shows a summary instead of a day table). */
+export function salesCoverageSummary(doc) {
+  const c = salesCoverageDays(doc); if (!c) return null;
+  const ok = c.rows.filter((r) => r.raw !== null && r.mapped !== null);
+  return { days: c.rows.length, observedDays: ok.length, raw: ok.reduce((a, r) => a + r.raw, 0), mapped: ok.reduce((a, r) => a + r.mapped, 0), differingDays: c.differing, latestMapped: c.latestMapped, latestRaw: c.latestRaw };
 }
 /** The sales period reading of the sales section: whether the source covers the whole period, only part of it or none of it. */
 export function salesAvailability(doc) {
