@@ -390,6 +390,7 @@ export const EI_PMR_MATERIAL_BLOBS = Object.freeze({
   "public/shared/js/periodic-reporting-evidence.js": "035abf49e55bb54aa34efb9c06a8046e6439da2c",
   "public/shared/js/periodic-reporting-export.js": "31557d5b670897b85bed2a628a621a3e52e0deaa",
   "public/shared/js/periodic-reporting-model.js": "0546fcbd82b64920a4d2b3913527fbc7cb02d022",
+  "public/shared/js/periodic-reporting-pdf.js": "d188c8649ab3acd110329c3333ad8fed390a0230",
   "public/shared/js/periodic-reporting-report.js": "77bed897c1bd6d7216374cfbe24504ea5130a996",
   "public/shared/js/periodic-reporting-statement.js": "d0cfe389a0e50c66041dad4c3b320308d1156b63",
   "public/shared/js/periodic-reporting-story.js": "5b7b707700afab99dbb2b9148602562b0f2ca92d",
@@ -403,11 +404,11 @@ export const EI_PMR_MATERIAL_BLOBS = Object.freeze({
   "scripts/periodic-reporting/client/evidence-adversarial.test.mjs": "6dd9e403c761a6f45d303696aa2289351fd40137",
   "scripts/periodic-reporting/client/fixtures.mjs": "1687127810f1cc28f3d527230a8efe2dd7ac54db",
   "scripts/periodic-reporting/client/harness.mjs": "db1d1c85c26f005e6faeb6cc33bb9b3431522ebd",
-  "scripts/periodic-reporting/client/integration.test.mjs": "3428f1f21be7c44b3020af1bf0c3bcd2ae6d462a",
+  "scripts/periodic-reporting/client/integration.test.mjs": "7ffe2fccdb2da16c4e0dc90025cedaa5802b3c02",
   "scripts/periodic-reporting/client/mock-server.mjs": "c3b59e048129babef05ac89394a7aac0b102a678",
   "scripts/periodic-reporting/client/peq-compat.test.mjs": "d77f9e7ba6635f11c9ed3108a959ee4058a9d1e3",
   "scripts/periodic-reporting/client/peq-pwa.test.mjs": "5bccfcd98c33fc9508ebace6980506d8b3537f99",
-  "scripts/periodic-reporting/client/refinement.test.mjs": "61e1fe03da55408f73746b74c75e25060829a359",
+  "scripts/periodic-reporting/client/refinement.test.mjs": "d58479d3ca2b1602c464699238eefb880242e9a6",
   "scripts/periodic-reporting/client/statement.test.mjs": "2cc0a6f4f7a197c4245ad92627605e0f137bcf6b"
 });
 export const eiPmrMaterialPins = (branch) => (EI_PMR_MATERIAL_BRANCHES.includes(branch) ? Object.entries(EI_PMR_MATERIAL_BLOBS) : []);
