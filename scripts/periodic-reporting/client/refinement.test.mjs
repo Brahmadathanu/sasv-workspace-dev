@@ -342,7 +342,7 @@ test("materials: stock value never reads as a shortage; incomplete deficit evide
   for (const r of doc.sections.material_shortages.data.rows) if (r.assessment === "BOOK_STOCK_DEFICIT") r.assessment = "REVIEW";
   const card = briefingCards(doc).find((c) => c.id === "materials");
   const sh = card.groups.find((g) => g.title === "Dated book-stock evidence");
-  assert.equal(sh.rows[0].label, "Batches with a direct gross book-stock deficit"); assert.match(sh.rows[0].tone || "", /^$|warn/);
+  assert.equal(sh.rows[0].label, "Batches with recorded raw-material quantity below requirement"); assert.match(sh.rows[0].tone || "", /^$|warn/);
   assert.ok(card.lead.value.includes("crore"), "the value is still shown, as a value");
   const old = await getWith({ contract: "legacy" }), c3 = briefingCards(old).find((c) => c.id === "materials");
   assert.ok(c3.groups.find((g) => g.title === "Dated book-stock evidence").rows.some((r) => r.value === "not available"), "an earlier assessment basis is withheld, not summarised");
@@ -367,7 +367,7 @@ test("source dates: FG uses the stock as_of rather than the generation day; mate
   assert.equal(sd.materials.differ, true);
   const cards = briefingCards(doc), by = Object.fromEntries(cards.map((c) => [c.id, c]));
   assert.deepEqual(by.fg.dates, ["Stock as at 14 December 2026."]);
-  assert.match(by.materials.dates[0], /^Stock dates differ by source: Raw materials 14 Dec 2026 · Packing materials 12 Dec 2026 · Consumables 10 Dec 2026 · Fuel 14 Dec 2026\.$/);
+  assert.match(by.materials.dates[0], /^Stock as at Raw materials 14 Dec 2026 · Packing materials 12 Dec 2026 · Consumables 10 Dec 2026 · Fuel 14 Dec 2026\.$/);
   assert.equal(by.materials.dates.some((d) => /2026-12-1|as at 15 December/.test(d) && /^Stock as at/.test(d)), false);
   assert.deepEqual(by.finance.dates, ["As at 15 December 2026."]);
   // a finance as_of that differs from the report and generation dates is shown exactly
@@ -556,7 +556,7 @@ test("infographic: five full-width cards, no pills, no tables; a segmented activ
     const cats = ig.find((c) => c.id === "materials").blocks.find((b) => b.type === "cats").items;
     assert.deepEqual(cats.map((x) => x.tag), ["RM", "PM", "IND"]);
     assert.equal(cats[0].name, null); assert.equal(cats[1].name, null, "no per-material ranking: the queue ranking is not a shortage ranking");
-    assert.match(cats[0].metric, /No per-material ranking/); assert.ok(!t.includes(be.cats.RM.items[0].name), "the queue-ranked material is not in the infographic");
+    assert.equal(cats[0].metric, "", "no repeated per-material ranking limitation in the summary card"); assert.ok(!t.includes(be.cats.RM.items[0].name), "the queue-ranked material is not in the infographic");
     assert.match(cats[2].metric, /months of cover/);
     assert.ok(cats.every((x) => x.stats.some((y) => /in stock/.test(y.t)) && x.stats.some((y) => /out of stock/.test(y.t))));
     assert.doesNotMatch(t, /Items to review|Items in stock/);
@@ -691,7 +691,7 @@ test("production PDF: queue allocation flags are a unique-counted diagnostic wit
 });
 test("the PDF explains that queue allocation flags, planning evidence and book-stock deficits are different evidence with their own date and population", async () => {
   const doc = await getWith({ blockers: "full", gates: "live" }, "weekly"), t = pdfText(doc);
-  assert.match(t, /different population and refresh, are not independent shortage rankings/);
+  assert.match(t, /does not rank individual materials/);
   assert.doesNotMatch(t, /Dated book-stock deficits recorded against manufacturing/);
   assert.match(t, /Material planning evidence/);
   assert.deepEqual(claims(t), []);
@@ -794,7 +794,7 @@ test("materials PDF does not repeat the overall RM/PM flag counts of another pop
   const doc = await getWith({ blockers: "full", gates: "live", categoryEvidence: true }, "weekly"), pdf = pdfText(doc), be = M.blockerEvidence(doc), mx = M.pipelineMatrix(doc);
   assert.doesNotMatch(pdf, /Production batches blocked/, "the category table omits the overall flagged-batch row");
   assert.doesNotMatch(pdf, new RegExp(`${be.cats.RM.blocked} of ${be.cats.RM.assessed} assessed queue batches are blocked`));
-  assert.doesNotMatch(pdf, /Production Execution Queue allocation flags/); assert.match(pdf, /no ranking of materials by shortage|A ranking of materials by shortage is not established/); assert.match(pdf, /active pipeline/);
+  assert.doesNotMatch(pdf, /Production Execution Queue allocation flags/); assert.match(pdf, /does not rank individual materials/); assert.match(pdf, /active pipeline/);
   const sd = M.sourceDates(doc);
   if (sd.materials.per.length) assert.match(pdf, /Stock dates by source: /);
   assert.ok(mx.rm >= 0);
@@ -839,7 +839,7 @@ test("position at a glance is informative (figures, not generic markers) and the
   for (const kind of KINDS) {
     const doc = await getWith({ namedSku: "ranked", categoryEvidence: true, gates: "live" }, kind), pdf = pdfText(doc);
     assert.doesNotMatch(pdf, /Position marker|RM and PM blocking not fully assessed|Position date current|physical shortage lines\./);
-    assert.match(pdf, /Position at a glance/); assert.match(pdf, /Sales: .*lakh/); assert.match(pdf, /book-stock deficit/); assert.deepEqual(claims(pdf), []);
+    assert.match(pdf, /Position at a glance/); assert.match(pdf, /Sales: .*lakh/); assert.match(pdf, /below the gross requirement/); assert.deepEqual(claims(pdf), []);
     assert.match(pdf, /are for .{3,40}\. Production, stock and outstanding figures are current positions, each as of its own source date/);
     assert.match(pdf, /production pipeline read \d/);
     assert.doesNotMatch(pdf, /Management summary/);
@@ -852,4 +852,44 @@ test("PDF layout: no sub-heading is left alone at the foot of a page", async () 
     const pages = raw.split(/\/Type \/Page\b/).slice(1);
     for (const [i, pg] of pages.entries()) { const t = [...pg.matchAll(/\(((?:[^()\\]|\\.)*)\) Tj/g)].map((m) => m[1]); const body = t.filter((x) => !/^Prepared |^Page \d+ of|Santhigiri Ayurveda Siddha Vaidyasala ·/.test(x)); if (body.length) assert.ok(body.length > 3, `${kind} page ${i + 1} is not an orphan`); }
   }
+});
+
+// ---- Owner acceptance follow-up, 19 Dec 2026 --------------------------------------------------------------------------------------------------
+test("territory ranking: the unassigned group never leads; it is shown separately with its amount and share; currency in notes is formatted", async () => {
+  const api = mk({});
+  const { doc } = await api.document("daily", C.defaultEnd("daily"));
+  const rows = doc.sections.sales_territory.data.rows;
+  const top = [...rows].sort((a, b) => Number(b.current?.sales_value) - Number(a.current?.sales_value))[0];
+  top.key = null; top.label = "Unresolved or missing"; for (const r of rows) if (r !== top) r.contribution_pct = 5; top.contribution_pct = 63;
+  const card = briefingCards(doc).find((c) => c.id === "sales");
+  assert.ok(!card.rows.some((r) => r.label === "Leading assigned territory" && /Unresolved/i.test(r.value)), "the unassigned group is never the leading territory");
+  assert.ok(card.rows.some((r) => r.label === "Not assigned to a territory" && /₹/.test(r.value)));
+  assert.doesNotMatch(narrative(doc).sales || "", /Unresolved or missing was the leading/);
+  const note = M.territoryNote(M.rankRows(doc, "sales_territory").rows, { reasons: [{ status: "KYC_NOT_ASSIGNED", ledgers: 2, value: 260557.42 }] });
+  assert.doesNotMatch(note, /(^|[^₹\d,.])\d{5,}\.\d\d/, "no unformatted currency");
+});
+test("plan breakdown: mutually exclusive account of every applied batch that adds up to the applied count, from the server's rows", () => {
+  const mkRow = (st, on) => ({ chronology_status: st, commenced_on: on, bmr_id: st === "UNMAPPED" ? null : 1 });
+  const rows = [...Array(16).fill(0).map(() => mkRow("VALID", "2026-12-10")), ...Array(7).fill(0).map(() => mkRow("VALID", "2026-12-20")), ...Array(75).fill(0).map(() => mkRow("NO_COMMENCEMENT_EVIDENCE", null))];
+  const b = M.planBreakdown({ applied: 98, through: "2026-12-13", rows, commencement: { cutoff: "2026-12-13" } });
+  assert.equal(b.exact, true); assert.equal(b.sum, 98);
+  assert.deepEqual(b.rows.map((r) => r.n), [16, 7, 75, 0]);
+  const short = M.planBreakdown({ applied: 99, through: "2026-12-13", rows, commencement: { cutoff: "2026-12-13" } });
+  assert.equal(short.exact, false, "rows that do not match the applied count are not itemised as if complete");
+  const odd = M.planBreakdown({ applied: 1, through: "2026-12-13", rows: [mkRow("SOMETHING_NEW", null)] });
+  assert.equal(odd.rows.find((r) => /not classified/.test(r.label)).n, 1, "an unknown status is shown, never absorbed");
+});
+test("exception annexure: categories are consistent between the summary and the rows; a missing recipe record keeps the source status; residual bulk is a disposition, not a missing record", () => {
+  const ev = { status: "OK", missing: [
+    { product_id: 1, batch_number: "A1", primary_state: "NOT_INITIATED", missing_rm_basis: true, rm_evidence_status: "ROUTINE_STORAGE_PENDING_RM_NOT_ESTABLISHED" },
+    { product_id: 2, batch_number: "B2", primary_state: "FG_BULK", missing_rm_basis: false, mandatory_bom_lines: 3, missing_pm_basis: true, pm_mandatory_lines: 0, pm_evidence_status: "BULK_BELOW_SMALLEST_ACTIVE_PACK" },
+    { product_id: 3, batch_number: "C3", primary_state: "WIP", missing_rm_basis: false, mandatory_bom_lines: 3, missing_pm_basis: true, pm_mandatory_lines: 0, pm_evidence_status: "PACKING_ROUTE_NOT_ESTABLISHED" },
+  ] };
+  const ex = E.requirementExceptions(ev, { sections: {} });
+  assert.deepEqual(ex.map((r) => r.category), [E.EXCEPTION_CATEGORY.RECIPE, E.EXCEPTION_CATEGORY.RESIDUAL, E.EXCEPTION_CATEGORY.PACKING]);
+  assert.match(ex[0].reason, /no mandatory recipe line is recorded; source status: Routine intermediate storage/);
+  assert.match(ex[1].reason, /Bulk below the smallest active pack/); assert.match(ex[1].action, /not a stock shortage/);
+  const s = E.exceptionSummary(ex);
+  assert.match(s, /3 active batches have a material requirement exception/); assert.match(s, /1 with no mandatory recipe line recorded/); assert.match(s, /1 holding residual bulk below the smallest active pack/);
+  assert.doesNotMatch(s, /missing mandatory basis/);
 });

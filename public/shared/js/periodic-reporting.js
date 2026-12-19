@@ -5,14 +5,14 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261218-pr15";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261218-pr15";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261218-pr15";
-import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261218-pr15";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261218-pr15";
-import * as ST from "./periodic-reporting-statement.js?v=20261218-pr15";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261218-pr15";
-import * as X from "./periodic-reporting-export.js?v=20261218-pr15";
+import * as C from "./periodic-reporting-contract.js?v=20261219-pr16";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261219-pr16";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261219-pr16";
+import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261219-pr16";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261219-pr16";
+import * as ST from "./periodic-reporting-statement.js?v=20261219-pr16";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261219-pr16";
+import * as X from "./periodic-reporting-export.js?v=20261219-pr16";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()
@@ -118,7 +118,7 @@ async function generateDocument(epoch, stages) {
     if (epoch !== S.epoch) return;
     const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
     S.gen = IDLE(); S.abort = null;
-    if (kind === "wip" && info.kind === "wip-gate") { S.refusal = { code: "55000" }; return render(); } // the server has no statement source for the month: nothing is estimated, nothing is exported
+    if (kind === "wip" && info.kind === "wip-gate") { S.refusal = { code: "55000", stages: [...stages] }; return render(); } // the server has no statement source for the month: nothing is estimated, nothing is exported
     return handleError(info, "ctx");
   }
   if (epoch !== S.epoch) return;
@@ -394,7 +394,7 @@ function buildAnnexuresCached(d) {
 }
 function wipStage() {
   if (S.gen.state === "loading") return loadingHtml();
-  if (S.refusal) return ST.unavailableHtml({ why: ST.refusalMessage(S.refusal.code) }, { denied: S.refusal.code === "42501" });
+  if (S.refusal) return ST.unavailableHtml({ why: ST.refusalMessage(S.refusal.code, S.refusal.stages) }, { denied: S.refusal.code === "42501" });
   if (S.doc) return ST.statementHtml(S.doc, S.docStages);
   return idleHtml();
 }

@@ -195,7 +195,7 @@ test("the unmapped-territory note is generated from the actual proportion of sal
   const full = territoryNote(rankRows(doc, "sales_territory").rows);
   assert.doesNotMatch(full, /^Most sales/, "a minority is never described as most sales");
   assert.match(full, /is not assigned to a territory/); assert.doesNotMatch(full, /Debtor KYC updates are still in progress/, "no fixed reason: the reason comes from the server");
-  assert.ok(card.rows.some((r) => r.label === "Leading territory" && /Unresolved or missing/.test(r.value)), "the row is not skipped");
+  assert.ok(card.rows.some((r) => r.label === "Not assigned to a territory" && /%/.test(r.value)) && !card.rows.some((r) => r.label === "Leading assigned territory" && /Unresolved/.test(r.value)), "the unassigned group is shown separately and never leads");
   // a majority is described as such, from the numbers
   for (const r of rows) if (r !== top) r.contribution_pct = 1;
   top.contribution_pct = 90;
@@ -242,3 +242,13 @@ test("the reconciliation compares money in whole paise: one paisa is reported as
   assert.match(clean, /not an audit; it does not certify the ledgers/, "no implied independent certification");
 });
 
+
+test("parseLossless reads number tokens of any length exactly (production tokens reach 120 characters) and still rejects malformed JSON", () => {
+  const long = `${"9".repeat(60)}.${"1234567890".repeat(6)}`; // 121 characters
+  for (const tok of [long, `-${"7".repeat(100)}`, `1.${"0".repeat(110)}e+12`, "0", "-0.5", "1E-7", `${"3".repeat(64)}`, `${"3".repeat(65)}`]) {
+    const v = C.parseLossless(`{"a":${tok},"n":[null,${tok}],"s":"x"}`);
+    assert.equal(v.a.token, tok); assert.equal(v.n[1].token, tok); assert.equal(v.n[0], null);
+  }
+  assert.equal(C.parseLossless(`[${"1".repeat(120)}]`)[0].token, "1".repeat(120), "the exact digits are kept, never a binary float");
+  for (const bad of ['{"a":}', '{"a":1.}', '{"a":-}', '{"a":01}', '{"a":1e}', '[1,]', '{"a":12 3}', '[1] x', '']) assert.throws(() => C.parseLossless(bad), SyntaxError, bad);
+});

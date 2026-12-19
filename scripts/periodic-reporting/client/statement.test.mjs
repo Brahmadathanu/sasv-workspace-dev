@@ -184,3 +184,25 @@ test("a standard-cost WIP estimate is never an evidenced value: separate label, 
   assert.equal(bad((d) => { d.stage_status.WIP.complete = true; }).state, "INVALID");
   assert.equal(bad((d) => { d.rows[0].value_basis = "EVIDENCED_INVENTORY"; }).state, "INVALID");
 });
+
+// Owner acceptance 19 Dec 2026: production statement numeric tokens reach 120 characters; the lossless parser must not cut them at 64.
+test("production-length numeric tokens (up to 120 characters) parse exactly: every stage selection renders the same figures as the short form", async () => {
+  const pad = (t) => t.replace(/(\d+\.\d{3,})(?=[,}\]])/g, (m) => m + "0".repeat(Math.max(0, 118 - m.length)));
+  for (const state of ["dept", "bank"]) for (const sel of ST.stageCombinations()) {
+    const base = mk({ wipState: state }), wide = createMock({ wipState: state });
+    const longApi = createReportApi({ getToken: async () => "t", transport: async (req) => { const r = await wide.transport(req); return typeof r?.text === "string" ? { ...r, text: pad(r.text) } : r; } });
+    const a = ST.statementOf((await base.api.document("wip", END, { stages: sel })).doc, sel);
+    const rawText = [];
+    const b = ST.statementOf((await longApi.document("wip", END, { stages: sel })).doc, sel);
+    assert.equal(b.state, a.state, `${state} ${sel}`); assert.equal(a.state, "OK");
+    assert.deepEqual(ST.tableModel(b), ST.tableModel(a), `${state} ${sel}: figures unchanged by trailing-zero tokens`);
+    assert.deepEqual(ST.totalsRows(b), ST.totalsRows(a));
+    void rawText;
+  }
+});
+
+test("refusal wording: a WIP-only refusal says what the server requires; other selections keep the neutral message", () => {
+  assert.match(ST.refusalMessage("55000", ["WIP"]), /WIP-only statement.*approved, reconciled close/);
+  assert.match(ST.refusalMessage("55000", ["WIP", "FG_BULK"]), /no manufacturing inventory statement for this month yet/);
+  assert.match(ST.refusalMessage("55000"), /no manufacturing inventory statement for this month yet/);
+});

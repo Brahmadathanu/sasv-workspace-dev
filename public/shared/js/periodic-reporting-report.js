@@ -2,11 +2,11 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261218-pr15";
-import * as M from "./periodic-reporting-model.js?v=20261218-pr15";
-import * as E from "./periodic-reporting-evidence.js?v=20261218-pr15";
-import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261218-pr15";
-import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261218-pr15";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261219-pr16";
+import * as M from "./periodic-reporting-model.js?v=20261219-pr16";
+import * as E from "./periodic-reporting-evidence.js?v=20261219-pr16";
+import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261219-pr16";
+import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261219-pr16";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -168,7 +168,7 @@ function glance(doc) {
   const fgv = M.dataOf(doc, "finished_goods") ? M.inventoryVm(doc, "finished_goods") : null, cov = fgv ? M.fgCoverage(doc) : null;
   if (fgv) { const bits = []; if (cov?.zero != null) bits.push(`${fmtInt(cov.zero)} SKUs with zero stock`); if (cov?.below1 != null) bits.push(`${fmtInt(cov.below1)} with cover under 1 month`); out.push(["Finished goods", `stock value ${inrWords(fgv.scope?.stock_value?.overall)}${bits.length ? `; ${bits.join(", ")}` : ""}.`]); }
   const mat = M.dataOf(doc, "materials") ? M.inventoryVm(doc, "materials") : null;
-  if (mat) { const ev = E.independentEvidence(doc), dd = ev.status === "OK" ? ev.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0 : null; out.push(["Materials", `stock value ${inrWords(mat.scope?.known_value)}${dd !== null ? `; ${fmtInt(dd)} active batch${dd === 1 ? "" : "es"} with a direct gross book-stock deficit and ${fmtInt(ev.missingEither)} with a material requirement exception` : ""}.`]); }
+  if (mat) { const ev = E.independentEvidence(doc), dd = ev.status === "OK" ? ev.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0 : null; out.push(["Materials", `stock value ${inrWords(mat.scope?.known_value)}${dd !== null ? `; ${E.deficitPhrase(ev)}; ${E.contendPhrase(ev)}; ${fmtInt(ev.missingEither)} with a material requirement exception` : ""}.`]); }
   const fin = M.dataOf(doc, "finance") ? M.financeVm(doc) : null;
   if (fin?.groups?.length) {
     const bits = fin.groups.slice(0, 2).map((g) => `${/receiv|debtor/i.test(g.label) ? "receivables" : /payab|creditor/i.test(g.label) ? "payables" : g.label} ${inrWords(g.total)}`);
@@ -396,8 +396,9 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
   if (doc.kind !== "daily" && plan.applied != null) {
     f.h2("Plan performance");
     const cm = plan.commencement, nz = (v) => (v === null || v === undefined ? "—" : fmtInt(v));
+    const bd = M.planBreakdown(plan);
     f.table({ cols: [{ h: "Measure" }, { h: "Value", n: 1 }], rows: [["Plan month", plan.month ? fmtDate(plan.month) : "—"], ["Applied batches", fmtInt(plan.applied)], ["Uniquely linked to a batch", fmtInt(plan.linked)],
-      ...(cm ? [[`Commenced by ${fmtDate(cm.cutoff)} (commencement log)`, nz(cm.byCutoff)], ["  of which chronology valid", nz(cm.valid)], ["  of which chronology conflict", nz(cm.conflict)], ["  of which same-day, to review", nz(cm.sameDay)], ["No commencement evidence", nz(cm.none)]] : []),
+      ...(bd?.rows.length ? [[`Every applied batch, by commencement (cutoff ${fmtDate(bd.cutoff)})`, bd.exact ? `${fmtInt(bd.sum)} of ${fmtInt(plan.applied)}` : `${fmtInt(bd.sum)} of ${fmtInt(plan.applied)}: does not add up`], ...bd.rows.map((r) => [`  ${r.label}`, fmtInt(r.n)]), ...(bd.sub.valid + bd.sub.conflict + bd.sub.same ? [["  of those commenced by the cutoff: chronology valid", fmtInt(bd.sub.valid)], ["  of those commenced by the cutoff: chronology conflict", fmtInt(bd.sub.conflict)], ["  of those commenced by the cutoff: same day, to review", fmtInt(bd.sub.same)]] : [])] : cm ? [[`Commenced by ${fmtDate(cm.cutoff)} (commencement log)`, nz(cm.byCutoff)], ["No commencement evidence", nz(cm.none)]] : []),
       ["Receipts recorded (batches with a positive receipt)", `${fmtInt(plan.withReceipt)} (${fmtPct(plan.pct)})`]], widths: [330, 160], size: 8 });
     f.note(`${cm?.note || "A recorded receipt is not proof that a batch is complete."} Commencement, chronology and receipts are separate readings; none is a completion or an attainment percentage.`);
   }
@@ -450,10 +451,10 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
       f.h2("Material planning evidence — assessed per batch");
       if (ev.status === "OK") {
         const cnt = (key, code) => ev[key].find((x) => x.code === code)?.n || 0;
-        f.table({ cols: [{ h: "Reading" }, { h: "Batches", n: 1 }], rows: [["Active batches assessed", fmtInt(ev.active)], ["Direct gross book-stock deficit on a mandatory raw material", fmtInt(cnt("rm", "DIRECT_GROSS_BOOK_DEFICIT"))], ["Competing for the same book stock (shared gross demand)", fmtInt(cnt("rm", "START_POPULATION_GROSS_CONTENTION"))], ["Material requirement exception (listed in the annexure)", fmtInt(ev.missingEither)]], widths: [380, 110], size: 8 });
+        f.table({ cols: [{ h: "Reading" }, { h: "Batches", n: 1 }], rows: [["Active batches assessed", fmtInt(ev.active)], ["Recorded raw-material quantity below the gross requirement", fmtInt(cnt("rm", "DIRECT_GROSS_BOOK_DEFICIT"))], ["Competing demand for the same book stock", fmtInt(cnt("rm", "START_POPULATION_GROSS_CONTENTION"))], ["Material requirement exception (listed in the annexure)", fmtInt(ev.missingEither)]], widths: [380, 110], size: 8 });
         f.note(`${E.evidenceDates(ev)} ${E.DISCLAIMER}`);
       } else f.note(E.evidenceUnavailable(ev));
-      f.note("The independent evidence is assessed per batch. A ranking of materials by shortage is not established by that evidence, so none is shown: the queue allocation flags and the queue-derived deficit lines belong to a different population and refresh, are not independent shortage rankings, and stay in the on-screen technical evidence.");
+      f.note("Materials are assessed batch by batch, so this report does not rank individual materials. The scheduling diagnostics behind the queue are a separate technical view.");
     }
     const proc = M.procurementVm(doc);
     if (proc?.rows?.length) {
@@ -499,7 +500,7 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
     const ev = E.independentEvidence(doc), ex = ev.status === "OK" ? E.requirementExceptions(ev, doc) : null;
     if (ex?.length) {
       f.h1("A", "Annexure A — Batch-level material requirement exceptions", { page: true });
-      f.p(`${fmtInt(ex.length)} active batch${ex.length === 1 ? "" : "es"} ${ex.length === 1 ? "has" : "have"} a material requirement exception: a mandatory raw-material or packing-material requirement is not recorded. Each batch is listed once with the exact recorded reason and the corrective action. These are record exceptions, not stock shortages, and not-applicable is never assumed. ${E.evidenceDates(ev)}`, { size: 8, color: INK, gapAfter: 6 });
+      f.p(`${E.exceptionSummary(ex)} Each batch is listed once with the recorded reason and the corrective action. These are record exceptions, not stock shortages, and not-applicable is never assumed. ${E.evidenceDates(ev)}`, { size: 8, color: INK, gapAfter: 6 });
       f.table({ cols: [{ h: "Product" }, { h: "Batch" }, { h: "Stage" }, { h: "Reason" }, { h: "Corrective action" }], rows: ex.map((r) => [r.product, r.batch, r.stage, r.reason, r.action]), widths: [105, 55, 62, 140, 170], size: 7.3, maxLines: 24, zebra: true });
     }
   }

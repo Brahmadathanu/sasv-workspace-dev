@@ -201,6 +201,7 @@ export function classifyError(err) {
 // ---- lossless JSON (WIP) -----------------------------------------------------------------------------------------------------------
 // Parses JSON keeping EVERY number as its exact source token (a string). Used for the WIP document only; the formal statement is
 // displayed and exported from these tokens and never passes through a binary floating-point number.
+const NUMBER_TOKEN = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 export function parseLossless(text) {
   let i = 0;
   const n = text.length;
@@ -218,7 +219,8 @@ export function parseLossless(text) {
     return number();
   }
   function number() {
-    const m = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text.slice(i, i + 64));
+    NUMBER_TOKEN.lastIndex = i; // sticky: consumes the whole token at i, whatever its length (production tokens reach 120 characters)
+    const m = NUMBER_TOKEN.exec(text);
     if (!m) fail("number expected");
     i += m[0].length;
     return new DecimalToken(m[0]);

@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo } from "./periodic-reporting-contract.js?v=20261218-pr15";
+import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261219-pr16";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -115,7 +115,7 @@ export function unassignedReasons(doc) {
 }
 const REASON_PHRASE = { CLASSIFICATION_MISSING: ["from {n} debtor{s} whose classification is missing (draft debtor{s})", "classification missing"], KYC_INCOMPLETE: ["with KYC incomplete", "KYC incomplete"], IDENTITY_UNMAPPED: ["whose customer identity is not mapped to a debtor", "identity not mapped"] };
 // A note on sales not assigned to a territory: the proportion of the ranked rows and, when the server supplies them, the actual reasons (never a fixed sentence).
-export function territoryNote(rows, { short = false, reasons = [], money = (v) => String(v) } = {}) {
+export function territoryNote(rows, { short = false, reasons = [], money = (v) => fmtInrFull(v) } = {}) {
   const list = (rows || []).filter((r) => r.current !== null && r.current !== undefined);
   const un = list.filter(isUnmapped);
   if (!un.length) return "";
@@ -555,4 +555,38 @@ export function managementMarkers(doc) {
   const fd = sourceDates(doc).finance;
   out.finance = fd ? { tone: fd < doc.to ? "watch" : "dated", text: fd < doc.to ? "Position date precedes the report date" : "Position date current", short: fd < doc.to ? "Position date earlier" : "Position date current" } : { tone: "unknown", text: "Position date not available", short: "Date not available" };
   return out;
+}
+
+/** Ranking of the actual assigned territories only: the unassigned group is never the "leading territory". Returns the leader (or null) and the unassigned group, each with its value and share. */
+export function territoryLeaders(rows) {
+  const list = (rows || []).filter((r) => r.current !== null && r.current !== undefined);
+  const assigned = list.filter((r) => !isUnmapped(r)), un = list.filter(isUnmapped);
+  const lead = assigned.slice().sort((a, b) => b.current - a.current)[0] || null;
+  const total = list.reduce((a, r) => a + (r.current || 0), 0);
+  const value = un.reduce((a, r) => a + (r.current || 0), 0);
+  const share = un.length && un.every((r) => r.share !== null && r.share !== undefined) ? un.reduce((a, r) => a + r.share, 0) : un.length && total > 0 ? (value * 100) / total : null;
+  return { lead, unassigned: un.length && value !== 0 ? { value, share } : null };
+}
+
+/** A mutually exclusive account of every applied plan batch, built from the server's own rows (never inferred): not mapped to a batch; commencement logged by the
+ *  cutoff; commencement logged after the cutoff; or no commencement evidence. Any batch that fits none of these is shown as "status as returned", so the lines
+ *  always add up to the applied count or the shortfall is stated. Receipts are a separate reading and are not part of this account. */
+export function planBreakdown(plan) {
+  if (!plan || plan.applied === null || plan.applied === undefined) return null;
+  const cut = plan.commencement?.cutoff || plan.through || null, rows = plan.rows || [];
+  if (!cut || rows.length !== plan.applied) return { exact: false, total: plan.applied, rows: [], note: "The batch rows were not returned in full, so the batches are not itemised here." };
+  const ymd = (v) => (typeof v === "string" ? v.slice(0, 10) : null);
+  const b = { unmapped: 0, by: 0, after: 0, none: 0, other: 0 }, sub = { valid: 0, conflict: 0, same: 0, otherBy: 0 };
+  for (const r of rows) {
+    const c = ymd(r.commenced_on), st = r.chronology_status;
+    if (st === "UNMAPPED") b.unmapped++;
+    else if (c && c <= cut) { b.by++; if (st === "VALID") sub.valid++; else if (st === "CONFLICT") sub.conflict++; else if (st === "REVIEW_SAME_DAY") sub.same++; else sub.otherBy++; }
+    else if (c && c > cut) b.after++;
+    else if (st === "NO_COMMENCEMENT_EVIDENCE") b.none++;
+    else b.other++;
+  }
+  const out = [["Commenced on or before the cutoff", b.by], ["Commenced after the cutoff", b.after], ["No commencement evidence", b.none], ["Not mapped to a batch", b.unmapped]];
+  if (b.other) out.push(["Status as returned, not classified", b.other]);
+  const sum = out.reduce((a, [, n]) => a + n, 0);
+  return { exact: sum === plan.applied, total: plan.applied, sum, rows: out.map(([label, n]) => ({ label, n })), sub, cutoff: cut };
 }
