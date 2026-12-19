@@ -23,7 +23,7 @@ function qualLine(doc, keys) {
 export function stateBody(doc, key, ctx) {
   const s = M.sec(doc, key);
   if (!s) return ctx?.loading?.has(key) ? `<div class="pr-skel" aria-busy="true"><i></i><i></i><i></i></div>` : ctx?.live ? `<p class="pr-state pr-state-idle">Not loaded yet.</p>` : `<p class="pr-state pr-state-idle">Not included in this document.</p>`;
-  if (s.status === "COMING_SOON") return `<p class="pr-state pr-state-soon"><span class="pr-soon-dot"></span>Coming soon</p>`;
+  if (s.status === "COMING_SOON") return `<p class="pr-state pr-state-soon"><span class="pr-soon-dot"></span>Not yet available</p>`;
   if (s.status === "WITHHELD") return `<p class="pr-state pr-state-withheld">Withheld · restricted by permissions</p>`;
   if (s.status === "UNAVAILABLE") return `<p class="pr-state pr-state-unavail"><b>Unavailable.</b> ${esc(reasonLabel(s.reason) || "The source cannot provide qualified information.")}${s.source ? ` <span class="pr-src">Source: ${esc(s.source)}</span>` : ""}</p>`;
   if (s.status === "NOT_APPLICABLE") return `<p class="pr-state pr-state-na">Not applicable to this report.</p>`;
@@ -91,8 +91,9 @@ function salesHeadline(doc, ctx) {
   const k = doc.kind;
   return gated(doc, ctx, "sales-headline", "Sales — observed mapped amounts", "sales", ["sales", k === "monthly" ? "sales_fytd" : "sales_mtd"], () => {
     const t = M.salesTriple(doc, "sales");
+    const notice = M.salesNotice(doc, { fmt: fmtDate });
     const lab = k === "daily" ? ["The day", "Previous day", "Same day last year"] : k === "weekly" ? ["The week", "Previous week", "Same week last year"] : ["The month", "Previous month", "Same month last year"];
-    let b = `<div class="pr-two"><div><span class="pr-sub">${esc(periodLabel(k, doc.to))}</span>${compare3([t.current?.amount ?? null, t.previous?.amount ?? null, t.prior?.amount ?? null], (v) => fmtInr(v), { labels: lab })}</div>`;
+    let b = (notice ? `<p class="pr-note">${esc(notice)}</p>` : "") + `<div class="pr-two"><div><span class="pr-sub">${esc(periodLabel(k, doc.to))}</span>${compare3([t.current?.amount ?? null, t.previous?.amount ?? null, t.prior?.amount ?? null], (v) => fmtInr(v), { labels: lab })}</div>`;
     const secKey = k === "monthly" ? "sales_fytd" : "sales_mtd";
     const t2 = M.salesTriple(doc, secKey);
     const sb = stateBody(doc, secKey, ctx);
@@ -109,7 +110,9 @@ function salesDaily(doc, ctx) {
   return gated(doc, ctx, "sales-daily", "Sales by day of the week", "sales_daily", ["sales_daily"], () => {
     const rows = M.salesDaily(doc);
     const days = rows.map((r) => ({ label: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][(new Date(`${r.from}T00:00:00Z`).getUTCDay() + 6) % 7], value: r.amount, hl: false }));
-    return columns(days, { fmt: (v) => fmtInr(v) , tone: "green" });
+    const gaps = rows.filter((r) => r.reading !== "AMOUNT");
+    return columns(days.map((d) => ({ ...d, value: d.value ?? 0 })), { fmt: (v) => fmtInr(v), tone: "green" })
+      + (gaps.length ? `<p class="pr-note">${gaps.map((r) => `${esc(fmtDateShort(r.from))}: ${esc(r.text)}`).join("; ")}. A day without an amount is not a zero.</p>` : "");
   }, { kicker: "Sales" });
 }
 function rankPanel(doc, ctx, id, title, key, noun, n, wide) {
@@ -419,7 +422,7 @@ export function composeManagement(doc, ctx = {}) {
     { id: "production", n: "02", title: "Production", stand: "Recorded bulk receipts, filling and finished-goods transfers, by product, batch and SKU.", panels: [P.receipts, P.ops, P.prodDaily, P.fytd, P.batches, P.filling, P.exceptions, P.value] },
     { id: "plan", n: "03", title: "Plan and pipeline", stand: "The approved monthly plan and where every batch stands today.", panels: [P.plan, P.pipeline] },
     { id: "constraints", n: "04", title: "Manufacturing constraints", stand: "Qualified material evidence behind work that has not moved.", panels: [P.constraints] },
-    { id: "position", n: "05", title: "Finance, materials and stock", stand: "Latest positions with their evidence dates.", panels: [P.finance, P.materials, P.fg, P.procurement, P.kyc, P.soon] },
+    { id: "position", n: "05", title: "Finance, materials and stock", stand: "Latest positions with their evidence dates.", panels: [P.finance, P.materials, P.procurement, P.fg, P.kyc, P.soon] },
     { id: "alerts", n: "06", title: "Management alerts", stand: "Published assessments in the server's rank order.", panels: [P.alerts] },
   ].map((c) => ({ ...c, panels: c.panels.filter(Boolean) })).filter((c) => c.panels.length);
   const cardGroups = [
@@ -428,7 +431,7 @@ export function composeManagement(doc, ctx = {}) {
     ["batches", "Batches and SKUs", [P.batches, P.filling, P.exceptions]],
     ["pipeline", "Plan and pipeline", [P.plan, P.pipeline]],
     ["constraints", "Constraints", [P.constraints]],
-    ["position", "Finance and stock", [P.finance, P.materials, P.fg, P.procurement, P.kyc]],
+    ["position", "Finance and stock", [P.finance, P.materials, P.procurement, P.fg, P.kyc]],
     ["close", "Alerts and evidence", [P.alerts, P.soon, P.quality]],
   ];
   const cards = cardGroups.map(([id, title, ps]) => ({ id, title, panels: ps.filter(Boolean) })).filter((c) => c.panels.length);

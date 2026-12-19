@@ -75,7 +75,7 @@ export function pipelineTable(mx, ev) {
   const gap = ev?.status === "OK" ? new Map(ev.stages.map((x) => [x.state, x.missingEither])) : null;
   const rows = mx.rows.map((r) => ({ label: r.label, cells: gap ? [fmtInt(r.batches), gap.has(r.state) ? fmtInt(gap.get(r.state)) : "—"] : [fmtInt(r.batches)], warn: gap ? [false, (gap.get(r.state) || 0) > 0] : [false] }));
   const tot = { label: "All active batches", total: true, cells: gap ? [fmtInt(mx.total), fmtInt(ev.missingEither)] : [fmtInt(mx.total)], warn: gap ? [false, ev.missingEither > 0] : [false] };
-  return { head: gap ? ["Status", "Batches", "No requirement basis"] : ["Status", "Batches"], rows: [...rows, tot] };
+  return { head: gap ? ["Status", "Batches", "Requirement exceptions"] : ["Status", "Batches"], rows: [...rows, tot] };
 }
 // One concise statement of what the independent evidence says about the active pipeline, or why it says nothing.
 export const gateNote = (mx, ev) => (ev?.status === "OK" ? E.evidenceHeadline(ev) : E.evidenceUnavailable(ev));
@@ -146,8 +146,6 @@ export function materialsMatrix(mc) {
     line("Items out of stock", (c) => n(c.zero), (c) => (c.zero || 0) > 0),
     line("Negative stock", (c) => n(c.negative), (c) => (c.negative || 0) > 0),
     line("Missing quantity", (c) => n(c.missing), (c) => (c.missing || 0) > 0),
-    line("Queue batches flagged", (c) => (c.blocker ? n(c.blocker.blocked) : "—"), (c) => (c.blocker?.blocked || 0) > 0),
-    line("Book-stock deficit lines", (c) => (c.deficitLines === null ? "—" : c.deficitComplete || c.deficitLines > 0 ? fmtInt(c.deficitLines) : "—"), (c) => (c.deficitLines || 0) > 0),
   ];
   return { head: ["", ...cols.map((c) => c.short)], rows, cols };
 }
@@ -155,8 +153,6 @@ export function priorityMaterialLine(p) {
   if (!p) return null;
   const n = (v, w) => `${fmtInt(v)} ${w} batch${v === 1 ? "" : "es"}`;
   // The queue ranking counts batches whose queue allocation flag names the material: a planning flag, not a physical shortage.
-  if (p.source === "blocker") return p.batches != null ? `${n(p.batches, "queue")} flagged` : "Named on queue allocation flags";
-  if (p.source === "constraint") return `${n(p.batches, "production")} with a book-stock deficit${p.uncovered != null && p.uom ? ` · uncovered after reservation ${fmtQty(p.uncovered)} ${uom(p.uom)}` : ""}`;
   if (p.stock === 0 && p.monthly != null) return `Out of stock · Monthly consumption: ${fmtQty(p.monthly)} ${!p.uom || /^nos$/i.test(p.uom) ? "units" : uom(p.uom)}`;
   return [p.cover != null ? `${fmtQty(p.cover)} months of cover` : null, p.stock != null ? `${fmtQty(p.stock)}${p.uom ? ` ${uom(p.uom)}` : ""} in stock` : null, p.monthly != null ? `uses ${fmtQty(p.monthly)} a month` : null].filter(Boolean).join(" · ") || "Replenishment priority";
 }
@@ -166,13 +162,11 @@ function materialsCard(doc, mk) {
   if (!m && !sh) return { id: "materials", title: "Materials Inventory", note: "Materials stock is not available for this report." };
   const groups = [];
   const act = [];
-  if (sh && sh.readable) {
-    act.push(row("Book-stock deficit lines", sh.lines === 0 && !sh.complete ? "not established" : fmtInt(sh.lines), sh.lines ? "warn" : "", sh.lines === 0 && !sh.complete ? "the line evidence is incomplete" : "dated book evidence by material and batch; not a physical count"));
-    if (sh.lines) act.push(row("Distinct materials with a deficit", fmtInt(sh.materials)), row("Distinct batches affected", fmtInt(sh.batches)));
-  } else act.push(row("Book-stock deficit lines", "not available", "", sh ? "the server returned an earlier assessment basis, which is not summarised" : "the current material evidence was not supplied"));
+  const ev0 = E.independentEvidence(doc);
+  if (ev0.status === "OK") { const dd = ev0.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0; act.push(row("Batches with a direct gross book-stock deficit", fmtInt(dd), dd ? "warn" : "", "independent evidence, assessed per batch; dated book evidence, not a physical count")); if (ev0.missingEither) act.push(row("Batches with a material requirement exception", fmtInt(ev0.missingEither), "warn", "the batches and corrective actions are listed in the annexure")); }
+  else act.push(row("Material evidence", "not available", "", E.evidenceUnavailable(ev0) || ""));
   const prio = [];
-  if (mc) for (const c of mc.cols.filter((x) => x.code !== "UNCLASSIFIED")) prio.push(row(`${c.short} priority material`, c.priority?.name || "not available", c.priority ? "warn" : "", c.priority ? priorityMaterialLine(c.priority) : c.code === "IND" ? "needs governed consumption and cover evidence" : c.deficitComplete ? "no book-stock deficit recorded" : "deficit evidence not available"));
-  else if (sh?.readable && sh.top) prio.push(row("Material with the most book-stock deficits", sh.top.name, "warn", `${sh.top.kind === "PM" ? "packing" : "raw"} material · book-stock deficit on ${fmtInt(sh.top.batches)} batch${sh.top.batches === 1 ? "" : "es"}`));
+  if (mc) for (const c of mc.cols.filter((x) => x.code === "IND" || x.code === "RM" || x.code === "PM")) prio.push(row(`${c.short} priority material`, c.priority?.name || (c.code === "IND" ? "not available" : "not established"), c.priority ? "warn" : "", c.priority ? priorityMaterialLine(c.priority) : c.code === "IND" ? "needs governed consumption and cover evidence" : "material evidence is assessed per batch, so no per-material ranking is made"));
   groups.push({ title: "Stock by category", rows: [], table: mc ? materialsMatrix(mc) : null });
   groups.push({ title: "Priority materials", rows: prio, urgent: true });
   groups.push({ title: "Dated book-stock evidence", rows: act });
@@ -229,7 +223,7 @@ export function categoryBands(mc) {
     if (c.negative) stats.push({ t: `${fmtInt(c.negative)} negative stock`, warn: true });
     if (c.missing) stats.push({ t: `${fmtInt(c.missing)} without quantity`, warn: true });
     if (!stats.length) stats.push({ t: c.rows !== null ? `${fmtInt(c.rows)} items` : "Stock counts not available" });
-    const p = c.priority, none = c.code === "IND" ? "Evidence not available" : c.blocker ? "No blocking material identified" : "Blocker evidence not available";
+    const p = c.priority, none = c.code === "IND" ? "Evidence not available" : "No per-material ranking: evidence is assessed per batch";
     return { code: c.code, tag: c.short, label: c.label, value: c.value === null ? "—" : inrWords(c.value), stats, name: p ? p.name : null, metric: p ? priorityMaterialLine(p) : none, warn: !!p && p.source !== "inventory" ? true : !!p };
   });
 }
@@ -257,10 +251,9 @@ export function infographicCards(doc) {
   const pw = M.productionView(doc);
   if (pw.known || pw.activity) {
     const blocks = [];
-    const ev = E.independentEvidence(doc), qd = E.queueDiagnostic(doc);
+    const ev = E.independentEvidence(doc);
     if (pw.known) blocks.push({ type: "pipeline", ...pipelineInfo(pw.matrix, ev) });
     if (ev.status === "OK") blocks.push({ type: "cap", text: E.evidenceDates(ev) });
-    if (qd?.ok && qd.either !== null) blocks.push({ type: "cap", text: `Queue allocation flags (scheduling diagnostic): ${fmtInt(qd.either)} of ${fmtInt(qd.matched)} queue-matched batches flagged; ${fmtInt(qd.unmatched)} of ${fmtInt(qd.active)} active batches not matched.` });
     if (pw.activity) {
       const a = pw.activity, c2 = [];
       blocks.push({ type: "cap", text: `During ${noun(k)}` });
@@ -304,9 +297,9 @@ const blockHtml = (b) => {
   if (b.type === "pipeline") {
     const tot = b.stages.reduce((a, x) => a + x.n, 0) || 1, w = (n) => Math.max(1.2, (n / tot) * 100).toFixed(2);
     const chip = (lab, v) => `<span class="pb-ind${v.warn ? " pb-w" : ""}${v.unk ? " pb-u" : ""}${v.part ? " pb-p" : ""}"><small>${lab}</small>${esc(v.t)}</span>`;
-    return `<div class="pb-pipe"><div class="pb-pipe-h"><p><span>Active batches${b.date ? ` at ${esc(b.date)}` : ""}</span><b>${esc(b.total)}</b></p><p class="pb-pipe-agg">${chip("No requirement basis", b.gap)}</p></div>`
+    return `<div class="pb-pipe"><div class="pb-pipe-h"><p><span>Active batches${b.date ? ` at ${esc(b.date)}` : ""}</span><b>${esc(b.total)}</b></p><p class="pb-pipe-agg">${chip("Requirement exceptions", b.gap)}</p></div>`
       + `<div class="pb-seg" role="img" aria-label="Active batches by stage">${b.stages.map((x) => `<i class="pb-t-${x.tone}" style="width:${w(x.n)}%"></i>`).join("")}</div>`
-      + `<ul class="pb-stages">${b.stages.map((x) => `<li><i class="pb-t-${x.tone}"></i><span class="pb-sn">${esc(x.label)}</span><b>${esc(x.count)}</b>${chip("No basis", x.gap)}</li>`).join("")}</ul><p class="pb-cov">${esc(b.headline)}</p></div>`;
+      + `<ul class="pb-stages">${b.stages.map((x) => `<li><i class="pb-t-${x.tone}"></i><span class="pb-sn">${esc(x.label)}</span><b>${esc(x.count)}</b>${chip("Exceptions", x.gap)}</li>`).join("")}</ul><p class="pb-cov">${esc(b.headline)}</p></div>`;
   }
   if (b.type === "cats") return `<div class="pb-cats">${b.items.map((x) => `<div class="pb-cat pb-cat-${x.code.toLowerCase()}"><p class="pb-cat-h"><i>${esc(x.tag)}</i><span>${esc(x.label)}</span><b>${esc(x.value)}</b></p><p class="pb-cat-s">${x.stats.map((t) => `<span${t.warn ? ' class="pb-w"' : ""}>${esc(t.t)}</span>`).join("")}</p><p class="pb-cat-p">${x.name ? `<b>${esc(x.name)}</b>` : ""}<span${x.warn ? ' class="pb-w"' : ""}>${esc(x.metric)}</span></p></div>`).join("")}</div>`;
   if (b.type === "prio") return `<div class="pb-prios">${b.items.map((x) => `<div class="pb-prio">${x.tag ? `<i>${esc(x.tag)}</i>` : ""}<span>${esc(x.label)}</span>${x.name ? `<b>${esc(x.name)}</b>` : ""}<em>${esc(x.line)}</em></div>`).join("")}</div>`;
@@ -371,7 +364,7 @@ export function narrative(doc) {
     const terr = M.dataOf(doc, "sales_territory") ? M.topByCurrent(M.rankRows(doc, "sales_territory").rows, 1)[0] : null;
     const prod = M.dataOf(doc, "sales_products") ? M.topByCurrent(M.rankRows(doc, "sales_products").rows, 1)[0] : null;
     if (terr) s += ` ${terr.label} was the leading territory (${inrWords(terr.current)}${terr.share != null ? `, ${fmtPct(terr.share)} of the total` : ""}).`;
-    if (M.dataOf(doc, "sales_territory")) { const tn = M.territoryNote(M.rankRows(doc, "sales_territory").rows); if (tn) s += ` ${tn}`; }
+    if (M.dataOf(doc, "sales_territory")) { const tn = M.territoryNote(M.rankRows(doc, "sales_territory").rows, { reasons: M.unassignedReasons(doc) }); if (tn) s += ` ${tn}`; }
     if (prod) s += ` The leading product was ${prod.label} (${inrWords(prod.current)}).`;
     const tc = M.dataOf(doc, "sales_territory") ? M.rankRows(doc, "sales_territory").totals?.cur : null;
     if (tc && (tc.billed != null || tc.actual != null)) s += ` The period carried ${tc.billed != null ? `${fmtPkg(tc.billed)} SKU units billed` : "no billed SKU-unit count"}${tc.actual != null ? ` and ${fmtPkg(tc.actual)} actual SKU units` : ""} (counts of SKU units sold, not the number of distinct SKUs, and not weight or volume)${tc.customers != null ? `, bought by ${fmtInt(tc.customers)} distinct purchasing customers` : ""}.`;
@@ -383,9 +376,8 @@ export function narrative(doc) {
     if (pw.known) {
       const mx = pw.matrix;
       s += `The active pipeline holds ${fmtInt(mx.total)} batch${mx.total === 1 ? "" : "es"}: ${mx.rows.map((r) => `${fmtInt(r.batches)} ${r.label.toLowerCase()}`).join(", ")}${M.sourceDates(doc).pipeline.read ? `, as read on ${fmtDate(M.sourceDates(doc).pipeline.read)}` : ""}. This is the current position, not a closing position.`;
-      const ev = E.independentEvidence(doc), qd = E.queueDiagnostic(doc);
+      const ev = E.independentEvidence(doc);
       s += ev.status === "OK" ? ` Independent planning evidence for these batches: ${E.evidenceHeadline(ev)} ${E.evidenceDates(ev)}` : ` ${E.evidenceUnavailable(ev)}`;
-      if (qd) s += ` ${E.queueSentence(qd)}`;
     }
     if (pw.activity) {
       const b = [pw.activity.receipts.length ? `${pw.activity.receipts.map((r) => `${fmtQty(r.qty)} ${uom(r.uom)}`).join(", ")} of bulk was received` : "no bulk receipt was recorded"];
@@ -413,14 +405,8 @@ export function narrative(doc) {
     let s = m ? `Materials stock is valued at ${inrWords(m.scope?.known_value)} at known rates; the stock report records ${fmtInt(m.scope?.rows)} material lines.` : "";
     const mc = M.materialsByCategory(doc);
     if (mc) { const cl = mc.cols.filter((c) => c.value !== null && c.code !== "UNCLASSIFIED"); if (cl.length) s += ` By category: ${cl.map((c) => `${c.label.toLowerCase()} ${inrWords(c.value)}`).join(", ")}.`; }
-    const be = M.blockerEvidence(doc);
-    if (be) for (const kind of ["RM", "PM"]) {
-      const c = be.cats[kind];
-      if (!c || c.blocked === null) { s += ` ${kind === "RM" ? "Raw" : "Packing"}-material queue flag evidence is not assessed.`; continue; }
-      if (c.items[0]) s += ` On the Production Execution Queue allocation flags, a different population from the active pipeline, the ${kind === "RM" ? "raw" : "packing"} material named on the most flagged queue batches is ${c.items[0].name} (${fmtInt(c.items[0].batches)}); this is a planning flag, not a physical shortage.`;
-    }
-    if (sh && sh.readable) s += ` Separately, ${fmtInt(sh.lines)} material-by-batch lines carry a dated book-stock deficit, covering ${fmtInt(sh.materials)} distinct materials and ${fmtInt(sh.batches)} distinct batches${sh.complete ? "" : " (the line evidence is incomplete)"}; this is book evidence, not a physical count, and is not the same measure as a queue flag.`;
-    else if (sh) s += " The material constraint lines come from an earlier server basis and are not summarised.";
+    const ev = E.independentEvidence(doc);
+    if (ev.status === "OK") { const dd = ev.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0; s += ` Independent planning evidence, assessed per batch: ${fmtInt(dd)} active batch${dd === 1 ? "" : "es"} show a direct gross book-stock deficit on a mandatory raw material${ev.missingEither ? `, and ${fmtInt(ev.missingEither)} batch${ev.missingEither === 1 ? " has" : "es have"} a material requirement exception (listed with corrective actions in the annexure)` : ""}. This is dated book evidence, not a physical count, and no material-by-material shortage ranking is made.`; }
     out.materials = s.trim();
   }
   const fin = M.dataOf(doc, "finance") ? M.financeVm(doc) : null;

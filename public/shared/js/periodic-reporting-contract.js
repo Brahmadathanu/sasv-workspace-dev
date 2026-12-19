@@ -169,6 +169,8 @@ export const REASON_LABELS = Object.freeze({
   NOT_CERTIFIED: "Source import not certified", OBSERVED_VOUCHERS_ONLY: "Observed purchase vouchers only", LINE_EVIDENCE_NOT_ADDITIVE: "Line evidence; quantities are not additive across materials",
   OBSERVED_RECEIPT_NOT_COMPLETION: "Observed receipts are not proof of completion", PARTIAL_COVERAGE: "Partial valuation coverage", PARITY_OR_APPROVAL_REQUIRED: "Parity and Finance approval required",
   ANCHOR_NOT_AVAILABLE: "Comparison anchor not available", NO_EVIDENCE: "No evidence from the source",
+  SALES_SOURCE_LAGS_REQUESTED_PERIOD: "Sales source ends before the period end; available days only", SALES_NOT_AVAILABLE_FOR_PERIOD: "Sales not yet available for this period",
+  SALES_NOT_YET_AVAILABLE: "Sales not yet available for this period", NO_TRANSACTIONS_RECORDED: "No transactions recorded",
 });
 export const reasonLabel = (r) => (r ? REASON_LABELS[r] || String(r).replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase()) : "");
 export const SCOPE_LABELS = Object.freeze({ PERIOD_FLOW: "Period flow", CURRENT_POSITION: "Current position", LATEST_POSITION: "Latest position", CLOSING_POSITION: "Closing position", ANCHOR_MTD: "Anchor month to date", ANCHOR_MONTH: "Anchor month", CURRENT_APPLIED_COHORT_MTD: "Applied plan cohort, month to date" });
