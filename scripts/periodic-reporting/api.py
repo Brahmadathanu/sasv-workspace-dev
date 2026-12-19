@@ -159,6 +159,42 @@ try:
         restricted = request("report_section", dict(args,p_section="material_shortages"),2)
         assert restricted["status"] == "WITHHELD" and restricted["data"] is None
     print("INDEPENDENT_MATERIAL_REPORT_SIGNED_HTTP_PASS")
+    # ---- Lagging sales source (issue 641) through signed HTTP: latest mapped date 17 Dec in this fixture ----
+    def sec(kind, day, name, who=1):
+        return request("report_section", dict(p_kind=kind, p_end=day, p_section=name), who)
+    doc = request("report_document", dict(p_kind="daily", p_end="2026-12-18"))
+    assert doc["generation_state"] == "ON_DEMAND" and doc["to"] == "2026-12-18"
+    t = doc["sections"]["sales_territory"]
+    assert t["status"] == "UNAVAILABLE" and t["reason"] == "SALES_NOT_AVAILABLE_FOR_PERIOD" and t["to"] == "2026-12-18" and not (t["data"].get("rows"))
+    assert t["data"]["source_availability"]["state"] == "NOT_AVAILABLE_FOR_PERIOD" and t["data"]["source_availability"]["latest_mapped_date"] == "2026-12-17"
+    assert doc["sections"]["sales_comparison"]["reason"] == "ANCHOR_NOT_AVAILABLE" and doc["sections"]["sales_comparison"]["status"] == "UNAVAILABLE"
+    assert doc["sections"]["sales_coverage"]["status"] == "PARTIAL" and doc["sections"]["sales_coverage"]["data"]["days_not_yet_available"] == ["2026-12-18"]
+    assert doc["sections"]["sales"]["status"] != "PROVISIONAL" and doc["sections"]["sales"]["reason"] == "SALES_NOT_AVAILABLE_FOR_PERIOD"
+    prior = sec("daily", "2026-12-17", "sales_territory")
+    assert prior["status"] == "PARTIAL" and prior["reason"] == "NOT_CERTIFIED" and prior["data"]["source_availability"]["state"] == "AVAILABLE_THROUGH_REQUEST"
+    request("report_document", dict(p_kind="daily", p_end="2027-12-18"), expected=400, error_code="22023")
+    request("report_document", dict(p_kind="weekly", p_end="2026-12-12"), expected=400, error_code="22023")
+    for who in [None, 2, 3]:
+        request("report_document", dict(p_kind="daily", p_end="2026-12-18"), who, 403 if who else 401)
+    # Partial weekly: source ends Thu 10 Dec, period ends Sun 13 Dec.
+    psql("bank_http_fixture", "-c", "DELETE FROM public.v_sales_daily_normalized WHERE sales_date > date '2026-12-10'")
+    wk = request("report_document", dict(p_kind="weekly", p_end="2026-12-13"))
+    t = wk["sections"]["sales_territory"]
+    assert t["status"] == "PARTIAL" and t["reason"] == "SALES_SOURCE_LAGS_REQUESTED_PERIOD" and t["to"] == "2026-12-13"
+    assert t["data"]["source_availability"]["source_through"] == "2026-12-10" and len(t["data"]["unassigned_reasons"]) == 3
+    assert len(wk["sections"]["sales_coverage"]["data"]["days_not_yet_available"]) == 3
+    assert wk["sections"]["sales"]["reason"] == "SALES_SOURCE_LAGS_REQUESTED_PERIOD" and wk["sections"]["sales_comparison"]["status"] == "UNAVAILABLE"
+    # Partial monthly: source ends 20 Nov, period ends 30 Nov; and monthly with no sales history at all.
+    psql("bank_http_fixture", "-c", "DELETE FROM public.v_sales_daily_normalized WHERE sales_date > date '2026-11-20'")
+    mo = request("report_document", dict(p_kind="monthly", p_end="2026-11-30"))
+    t = mo["sections"]["sales_territory"]
+    assert t["status"] == "PARTIAL" and t["reason"] == "SALES_SOURCE_LAGS_REQUESTED_PERIOD" and t["data"]["source_availability"]["source_through"] == "2026-11-20"
+    assert mo["sections"]["sales"]["status"] != "PROVISIONAL"
+    psql("bank_http_fixture", "-c", "DELETE FROM public.v_sales_daily_normalized")
+    mo = request("report_document", dict(p_kind="monthly", p_end="2026-11-30"))
+    assert mo["sections"]["sales_territory"]["status"] == "UNAVAILABLE" and mo["sections"]["sales_territory"]["data"]["source_availability"]["state"] == "NO_SALES_DATA"
+    psql("bank_http_fixture", "-c", "INSERT INTO public.v_sales_daily_normalized SELECT g::date FROM generate_series(date '2026-10-01', date '2026-12-17', interval '1 day') g")
+    print("LAGGING_SALES_SIGNED_HTTP_PASS")
 
     trial = request("manufacturing_trial", {"p_stages":["FG_BULK","BOTTLED"]})
     assert trial["bank_issue_allowed"] is False and trial["bank_total"] is None

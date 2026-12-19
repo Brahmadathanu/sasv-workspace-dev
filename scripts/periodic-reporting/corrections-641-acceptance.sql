@@ -11,7 +11,7 @@ SELECT n||'_pre641',pg_get_functiondef(o::regprocedure),md5(pg_get_functiondef(o
 CREATE OR REPLACE FUNCTION public.ei_sales_territory(p_from date DEFAULT NULL, p_to date DEFAULT NULL, p_group text DEFAULT 'region', p_period text DEFAULT 'mtd', p_filters jsonb DEFAULT '{}', p_sort text DEFAULT 'value_desc', p_limit int DEFAULT 50, p_offset int DEFAULT 0, p_export boolean DEFAULT false, p_include_dimensions boolean DEFAULT false, p_search text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$ BEGIN
  IF p_to>(SELECT max(sales_date) FROM public.v_sales_daily_normalized) THEN RAISE EXCEPTION 'Invalid Territory anchor' USING ERRCODE='22023'; END IF;
- RETURN jsonb_build_object('export_scope','ALL_FILTERED','total',0,'period',p_period,'group',p_group,'has_more',false,'rows','[]'::jsonb,
+ RETURN jsonb_build_object('import_completeness','NOT_CERTIFIED','export_scope','ALL_FILTERED','total',0,'period',p_period,'group',p_group,'has_more',false,'rows','[]'::jsonb,
   'periods',jsonb_build_array(jsonb_build_object('key','CURRENT','from',p_from,'to',p_to,'scope_statuses',jsonb_build_object(
    'CLASSIFIED',jsonb_build_object('sales_value',100,'parent_rows',5,'source_ledgers',3),
    'CLASSIFICATION_MISSING',jsonb_build_object('sales_value',16,'parent_rows',2,'source_ledgers',1),
@@ -26,6 +26,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE AS $$ BEGIN
  IF p_anchor>(SELECT max(sales_date) FROM public.v_sales_daily_normalized) THEN RAISE EXCEPTION 'Invalid anchor' USING ERRCODE='22023'; END IF;
  RETURN jsonb_build_object('anchor',p_anchor); END $$;
 \ir prepared/corrections-641-functions.sql
+\ir prepared/corrections-641-followup.sql
 SET LOCAL ROLE authenticated;
 DO $c$
 DECLARE d jsonb; s jsonb; k text; n int; sec text; rc text;
@@ -41,10 +42,10 @@ BEGIN
  s:=public.ei_periodic_report_section_v1('daily',date '2026-12-18','sales_comparison');
  ASSERT s->>'reason'='ANCHOR_NOT_AVAILABLE' AND s->>'status'='UNAVAILABLE' AND s#>>'{data,source_availability,state}'='SOURCE_LAGS_REQUEST', s::text;
  s:=public.ei_periodic_report_section_v1('daily',date '2026-12-18','sales');
- ASSERT s#>>'{data,current,availability,state}'='NOT_AVAILABLE_FOR_PERIOD' AND s->>'status'<>'PROVISIONAL', s::text;
+ ASSERT s#>>'{data,current,availability,state}'='NOT_AVAILABLE_FOR_PERIOD' AND s->>'status'<>'PROVISIONAL' AND s->>'reason'='SALES_NOT_AVAILABLE_FOR_PERIOD', s::text;
  -- the prior day is normal
  s:=public.ei_periodic_report_section_v1('daily',date '2026-12-17','sales_territory');
- ASSERT s->>'status'='PROVISIONAL' AND s#>>'{data,source_availability,state}'='AVAILABLE_THROUGH_REQUEST', s::text;
+ ASSERT s->>'status'='PARTIAL' AND s->>'reason'='NOT_CERTIFIED' AND s#>>'{data,source_availability,state}'='AVAILABLE_THROUGH_REQUEST', s::text;
  -- 2. Weekly ending after the latest date: clamped, partial, not full-period
  DELETE FROM public.v_sales_daily_normalized WHERE sales_date>date '2026-12-10';
  s:=public.ei_periodic_report_section_v1('weekly',date '2026-12-13','sales_territory');
@@ -53,7 +54,7 @@ BEGIN
  s:=public.ei_periodic_report_section_v1('weekly',date '2026-12-13','sales_coverage');
  ASSERT s->>'status'='PARTIAL' AND jsonb_array_length(s#>'{data,days_not_yet_available}')=3, s::text;
  s:=public.ei_periodic_report_section_v1('weekly',date '2026-12-13','sales');
- ASSERT s->>'status'='PARTIAL' AND s#>>'{data,current,availability,state}'='SOURCE_LAGS_REQUEST', s::text;
+ ASSERT s->>'status'='PARTIAL' AND s->>'reason'='SALES_SOURCE_LAGS_REQUESTED_PERIOD' AND s#>>'{data,current,availability,state}'='SOURCE_LAGS_REQUEST', s::text;
  -- 3. Monthly with the whole history missing: no failure, unavailable, never zero
  DELETE FROM public.v_sales_daily_normalized;
  d:=public.ei_periodic_report_document_v1('monthly',date '2026-11-30');
@@ -62,7 +63,7 @@ BEGIN
  INSERT INTO public.v_sales_daily_normalized SELECT g::date FROM generate_series(date '2026-10-01',date '2026-12-17',interval '1 day') g;
  -- 4. A day inside the available range with no rows is "no transactions recorded", not unavailable source and not a fabricated zero
  s:=public.ei_periodic_report_section_v1('monthly',date '2026-11-30','sales_territory');
- ASSERT s->>'status'='PROVISIONAL', s::text;
+ ASSERT s->>'status'='PARTIAL' AND s->>'reason'='NOT_CERTIFIED', s::text;
  -- 5. A genuinely invalid period still fails with 22023 (never swallowed)
  BEGIN PERFORM public.ei_periodic_report_document_v1('daily',date '2027-12-18'); ASSERT false; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM public.ei_periodic_report_document_v1('weekly',date '2026-12-12'); ASSERT false; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
@@ -93,4 +94,25 @@ BEGIN
  UPDATE public.v_stock_current_by_item SET qty_value=qty_value+1 WHERE code='B';
  ASSERT app_private.material_readiness_source_fingerprint()=a;
 END $f$;
+-- 10. Rollback and restoration (savepoint: the corrected state is restored afterwards)
+CREATE TEMP TABLE rb641_expected AS SELECT name,definition_md5 FROM app_private.material_readiness_rollback_defs WHERE name LIKE '%\_pre641';
+CREATE TEMP TABLE rb641_new AS SELECT md5(pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure)) section_md5;
+SAVEPOINT rb641;
+\ir prepared/corrections-641-rollback-body.sql
+DO $rb$ DECLARE d jsonb; BEGIN
+ ASSERT (SELECT count(*) FROM rb641_expected)=4;
+ ASSERT md5(pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure))=(SELECT definition_md5 FROM rb641_expected WHERE name='section_v1_pre641');
+ ASSERT md5(pg_get_functiondef('periodic_private.sales(date,date)'::regprocedure))=(SELECT definition_md5 FROM rb641_expected WHERE name='sales_pre641');
+ ASSERT md5(pg_get_functiondef('periodic_private.plan(date,date)'::regprocedure))=(SELECT definition_md5 FROM rb641_expected WHERE name='plan_pre641');
+ ASSERT md5(pg_get_functiondef('app_private.material_readiness_source_fingerprint()'::regprocedure))=(SELECT definition_md5 FROM rb641_expected WHERE name='fingerprint_pre641');
+ ASSERT to_regprocedure('periodic_private.sales_availability(date,date)') IS NULL AND to_regprocedure('app_private.material_readiness_dependency_revision()') IS NULL
+   AND to_regprocedure('app_private.material_readiness_dependency_catalog()') IS NULL AND to_regprocedure('app_private.material_readiness_dependency_audit()') IS NULL;
+ ASSERT NOT EXISTS(SELECT FROM app_private.material_readiness_rollback_defs WHERE name LIKE '%\_pre641');
+ ASSERT NOT (app_private.material_readiness_source_fingerprint() ? 'stock_items');
+END $rb$;
+ROLLBACK TO SAVEPOINT rb641;
+DO $rb$ BEGIN
+ ASSERT md5(pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure))=(SELECT section_md5 FROM rb641_new);
+ ASSERT to_regprocedure('periodic_private.sales_availability(date,date)') IS NOT NULL AND (SELECT count(*) FROM app_private.material_readiness_rollback_defs WHERE name LIKE '%\_pre641')=4;
+END $rb$;
 SELECT 'CORRECTIONS_641_SERVER_PASS' AS acceptance;
