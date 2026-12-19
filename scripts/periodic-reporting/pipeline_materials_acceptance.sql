@@ -296,6 +296,7 @@ RESET ROLE;
 \ir bank-close-integration-acceptance.sql
 \ir departmental-statement-acceptance.sql
 \ir independent-material-report-acceptance.sql
+\ir corrections-641-acceptance.sql
 \if :{?bank_http_fixture}
 DO $$ BEGIN ASSERT current_database()='bank_http_fixture'; END $$;
 -- Restore the approved *synthetic* pointer after the revocation test for signed HTTP.
