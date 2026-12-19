@@ -1,10 +1,10 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261218-pr15";
-import { esc } from "./periodic-reporting-charts.js?v=20261218-pr15";
-import * as M from "./periodic-reporting-model.js?v=20261218-pr15";
-import * as E from "./periodic-reporting-evidence.js?v=20261218-pr15";
-import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261218-pr15";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261219-pr16";
+import { esc } from "./periodic-reporting-charts.js?v=20261219-pr16";
+import * as M from "./periodic-reporting-model.js?v=20261219-pr16";
+import * as E from "./periodic-reporting-evidence.js?v=20261219-pr16";
+import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261219-pr16";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 

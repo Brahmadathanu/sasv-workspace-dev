@@ -2,10 +2,10 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261218-pr15";
-import { esc } from "./periodic-reporting-charts.js?v=20261218-pr15";
-import * as M from "./periodic-reporting-model.js?v=20261218-pr15";
-import * as E from "./periodic-reporting-evidence.js?v=20261218-pr15";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261219-pr16";
+import { esc } from "./periodic-reporting-charts.js?v=20261219-pr16";
+import * as M from "./periodic-reporting-model.js?v=20261219-pr16";
+import * as E from "./periodic-reporting-evidence.js?v=20261219-pr16";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -58,9 +58,10 @@ function salesCard(doc, mk) {
   const t2 = M.dataOf(doc, cumKey) ? M.salesTriple(doc, cumKey) : null;
   if (t2?.current?.amount != null) { const d = chg(t2.current.amount, t2.prior?.amount); rows.push(withDelta(row(k === "monthly" ? "Financial year to date" : "Month to date", inrWords(t2.current.amount)), d ? `${d} vs last year` : "")); }
   const terrR = M.dataOf(doc, "sales_territory") ? M.rankRows(doc, "sales_territory") : null;
-  const terr = terrR ? M.topByCurrent(terrR.rows, 1)[0] : null;
+  const tl = terrR ? M.territoryLeaders(terrR.rows) : null, terr = tl?.lead || null;
   const prod = M.dataOf(doc, "sales_products") ? M.topByCurrent(M.rankRows(doc, "sales_products").rows, 1)[0] : null;
-  if (terr) rows.push(row("Leading territory", `${terr.label} · ${inrWords(terr.current)}`));
+  if (terr) rows.push(row("Leading assigned territory", `${terr.label} · ${inrWords(terr.current)}`));
+  if (tl?.unassigned) rows.push(row("Not assigned to a territory", `${inrWords(tl.unassigned.value)}${tl.unassigned.share != null ? ` · ${fmtPct(tl.unassigned.share)}` : ""}`, "warn"));
   if (prod) rows.push(row("Leading product", `${prod.label} · ${inrWords(prod.current)}`));
   // Package counts and distinct purchasing customers are the server's whole-scope figures for the period (never a sum of the rows' customer counts).
   const tc = terrR?.totals?.cur;
@@ -163,7 +164,7 @@ function materialsCard(doc, mk) {
   const groups = [];
   const act = [];
   const ev0 = E.independentEvidence(doc);
-  if (ev0.status === "OK") { const dd = ev0.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0; act.push(row("Batches with a direct gross book-stock deficit", fmtInt(dd), dd ? "warn" : "", "independent evidence, assessed per batch; dated book evidence, not a physical count")); if (ev0.missingEither) act.push(row("Batches with a material requirement exception", fmtInt(ev0.missingEither), "warn", "the batches and corrective actions are listed in the annexure")); }
+  if (ev0.status === "OK") { const dd = ev0.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0; act.push(row("Batches with recorded raw-material quantity below requirement", fmtInt(dd), dd ? "warn" : "", "independent evidence, assessed per batch; dated book evidence, not a physical count")); if (ev0.missingEither) act.push(row("Batches with a material requirement exception", fmtInt(ev0.missingEither), "warn", "the batches and corrective actions are listed in the annexure")); }
   else act.push(row("Material evidence", "not available", "", E.evidenceUnavailable(ev0) || ""));
   const prio = [];
   if (mc) for (const c of mc.cols.filter((x) => x.code === "IND" || x.code === "RM" || x.code === "PM")) prio.push(row(`${c.short} priority material`, c.priority?.name || (c.code === "IND" ? "not available" : "not established"), c.priority ? "warn" : "", c.priority ? priorityMaterialLine(c.priority) : c.code === "IND" ? "needs governed consumption and cover evidence" : "material evidence is assessed per batch, so no per-material ranking is made"));
@@ -175,7 +176,7 @@ function materialsCard(doc, mk) {
   const dates = [];
   if (m) {
     if (src.materials.asOf) dates.push(`Stock as at ${dated(src.materials.asOf)}.`);
-    else if (src.materials.per.length) dates.push(`Stock dates differ by source: ${src.materials.per.map((x) => `${x.label} ${shortDated(x.date)}`).join(" · ")}.`);
+    else if (src.materials.per.length) dates.push(`Stock as at ${src.materials.per.map((x) => `${x.label} ${shortDated(x.date)}`).join(" · ")}.`);
     else if (src.materials.read) dates.push(`Read on ${dated(src.materials.read)}; the stock source records no as-at date.`);
   }
   if (sh?.readable && src.shortages.newest) dates.push(src.shortages.oldest && src.shortages.oldest !== src.shortages.newest ? `Book-stock evidence refreshed ${shortDated(src.shortages.oldest)} to ${shortDated(src.shortages.newest)}.` : `Book-stock evidence refreshed ${shortDated(src.shortages.newest)}.`);
@@ -223,7 +224,7 @@ export function categoryBands(mc) {
     if (c.negative) stats.push({ t: `${fmtInt(c.negative)} negative stock`, warn: true });
     if (c.missing) stats.push({ t: `${fmtInt(c.missing)} without quantity`, warn: true });
     if (!stats.length) stats.push({ t: c.rows !== null ? `${fmtInt(c.rows)} items` : "Stock counts not available" });
-    const p = c.priority, none = c.code === "IND" ? "Evidence not available" : "No per-material ranking: evidence is assessed per batch";
+    const p = c.priority, none = c.code === "IND" ? "Evidence not available" : "";
     return { code: c.code, tag: c.short, label: c.label, value: c.value === null ? "—" : inrWords(c.value), stats, name: p ? p.name : null, metric: p ? priorityMaterialLine(p) : none, warn: !!p && p.source !== "inventory" ? true : !!p };
   });
 }
@@ -241,7 +242,7 @@ export function infographicCards(doc) {
     const prev = g({ daily: "Previous day", weekly: "Previous week", monthly: "Previous month" }[k]), yr = g({ daily: "Same day last year", weekly: "Same week last year", monthly: "Same month last year" }[k]), cum = g(k === "monthly" ? "Financial year to date" : "Month to date");
     const blocks = [], c1 = [prev && cell({ daily: "Previous day", weekly: "Previous week", monthly: "Previous month" }[k], prev.value, "", prev.delta), yr && cell({ daily: "Same day last year", weekly: "Same week last year", monthly: "Same month last year" }[k], yr.value, "", yr.delta), cum && cell(k === "monthly" ? "Year to date" : "Month to date", cum.value, "", cum.delta)].filter(Boolean);
     if (c1.length) blocks.push({ type: "cells", items: c1 });
-    const rows = ["Leading territory", "Leading product"].map(g).filter(Boolean);
+    const rows = ["Leading assigned territory", "Not assigned to a territory", "Leading product"].map(g).filter(Boolean);
     if (rows.length) blocks.push({ type: "rows", rows });
     const pk = g("SKU units billed"), cu = g("Purchasing customers"), c2 = [pk && cell("SKU units billed", pk.value), pk?.sub && cell("Actual SKU units", String(pk.sub).replace(/ actual SKU units$/, "")), cu && cell("Purchasing customers", cu.value)].filter(Boolean);
     if (c2.length) blocks.push({ type: "cells", items: c2 });
@@ -282,7 +283,7 @@ export function infographicCards(doc) {
   if (mcard?.groups) {
     const blocks = [];
     if (mc) blocks.push({ type: "cats", items: categoryBands(mc) });
-    const sd = M.sourceDates(doc).materials, dates = sd.asOf ? [`Stock as at ${dated(sd.asOf)}.`] : sd.per.length ? ["Stock dates differ by source."] : sd.read ? [`Read on ${dated(sd.read)}.`] : [];
+    const sd = M.sourceDates(doc).materials, dates = sd.asOf ? [`Stock as at ${dated(sd.asOf)}.`] : sd.per.length ? [`Stock as at ${sd.per.map((x) => `${x.label} ${shortDated(x.date)}`).join(" · ")}.`] : sd.read ? [`Read on ${dated(sd.read)}.`] : [];
     out.push({ id: "materials", title: mcard.title, lead: mcard.lead, blocks, dates });
   } else if (mcard) out.push({ id: "materials", title: mcard.title, note: mcard.note, blocks: [], dates: [] });
   // Finance
@@ -361,9 +362,9 @@ export function narrative(doc) {
     let s = bits[0] + (cmps.length ? `, ${cmps.join(" and ")}` : "") + ".";
     const ck = k === "monthly" ? "sales_fytd" : "sales_mtd", t2 = M.dataOf(doc, ck) ? M.salesTriple(doc, ck) : null;
     if (t2?.current?.amount != null) s += ` ${k === "monthly" ? "The financial year to date stands at" : "The month to date stands at"} ${inrWords(t2.current.amount)}${t2.prior?.amount != null ? `, against ${inrWords(t2.prior.amount)} a year earlier${pc(t2.current.amount, t2.prior.amount)}` : ""}.`;
-    const terr = M.dataOf(doc, "sales_territory") ? M.topByCurrent(M.rankRows(doc, "sales_territory").rows, 1)[0] : null;
+    const terr = M.dataOf(doc, "sales_territory") ? M.territoryLeaders(M.rankRows(doc, "sales_territory").rows).lead : null;
     const prod = M.dataOf(doc, "sales_products") ? M.topByCurrent(M.rankRows(doc, "sales_products").rows, 1)[0] : null;
-    if (terr) s += ` ${terr.label} was the leading territory (${inrWords(terr.current)}${terr.share != null ? `, ${fmtPct(terr.share)} of the total` : ""}).`;
+    if (terr) s += ` ${terr.label} was the leading assigned territory (${inrWords(terr.current)}${terr.share != null ? `, ${fmtPct(terr.share)} of the total` : ""}).`;
     if (M.dataOf(doc, "sales_territory")) { const tn = M.territoryNote(M.rankRows(doc, "sales_territory").rows, { reasons: M.unassignedReasons(doc) }); if (tn) s += ` ${tn}`; }
     if (prod) s += ` The leading product was ${prod.label} (${inrWords(prod.current)}).`;
     const tc = M.dataOf(doc, "sales_territory") ? M.rankRows(doc, "sales_territory").totals?.cur : null;
@@ -406,7 +407,7 @@ export function narrative(doc) {
     const mc = M.materialsByCategory(doc);
     if (mc) { const cl = mc.cols.filter((c) => c.value !== null && c.code !== "UNCLASSIFIED"); if (cl.length) s += ` By category: ${cl.map((c) => `${c.label.toLowerCase()} ${inrWords(c.value)}`).join(", ")}.`; }
     const ev = E.independentEvidence(doc);
-    if (ev.status === "OK") { const dd = ev.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0; s += ` Independent planning evidence, assessed per batch: ${fmtInt(dd)} active batch${dd === 1 ? "" : "es"} show a direct gross book-stock deficit on a mandatory raw material${ev.missingEither ? `, and ${fmtInt(ev.missingEither)} batch${ev.missingEither === 1 ? " has" : "es have"} a material requirement exception (listed with corrective actions in the annexure)` : ""}. This is dated book evidence, not a physical count, and no material-by-material shortage ranking is made.`; }
+    if (ev.status === "OK") { const dd = ev.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0; s += ` Independent planning evidence, assessed per batch: ${E.deficitPhrase(ev)}; ${E.contendPhrase(ev)}${ev.missingEither ? `, and ${fmtInt(ev.missingEither)} batch${ev.missingEither === 1 ? " has" : "es have"} a material requirement exception (listed with corrective actions in the annexure)` : ""}. This is dated book evidence, not a physical count.`; }
     out.materials = s.trim();
   }
   const fin = M.dataOf(doc, "finance") ? M.financeVm(doc) : null;

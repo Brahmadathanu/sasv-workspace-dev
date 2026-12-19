@@ -3,8 +3,8 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261218-pr15";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261218-pr15";
+import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261219-pr16";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261219-pr16";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -28,10 +28,10 @@ export const stageLabel = (s) => STAGE_LABEL[s] || String(s || "Unknown stage").
 //   context   a stage fact that is not a requirement or a problem
 //   neutral   no gross deficit observed in book evidence (not allocated, not readiness)
 export const RM_STATUS = Object.freeze({
-  DIRECT_GROSS_BOOK_DEFICIT: { group: "deficit", short: "Direct gross book deficit", v: "have", rest: "a direct gross book-stock deficit on at least one mandatory raw material" },
-  START_POPULATION_GROSS_CONTENTION: { group: "contend", short: "Shared gross demand", v: "compete", rest: "for the same book stock as other batches that may start (shared gross demand, not a deficit of their own)" },
+  DIRECT_GROSS_BOOK_DEFICIT: { group: "deficit", short: "Recorded quantity below requirement", v: "have", rest: "recorded raw-material quantity below the gross requirement on at least one mandatory raw material (book record, not a physical count)" },
+  START_POPULATION_GROSS_CONTENTION: { group: "contend", short: "Competing demand", v: "compete", rest: "for the same book stock as other batches that may start (competing demand, not a shortage of their own)" },
   NO_GROSS_DEFICIT_OBSERVED_NOT_ALLOCATED: { group: "neutral", short: "No gross deficit observed", v: "show", rest: "no gross book deficit; stock is not allocated to the batch, so this is not a readiness reading" },
-  BOOK_EVIDENCE_EXCEPTION: { group: "review", short: "Stock record exception", v: "have", rest: "a stock-record exception to resolve" },
+  BOOK_EVIDENCE_EXCEPTION: { group: "review", short: "Stock record exception", v: "have", rest: "a stock-record exception on a mandatory raw material: the book record has to be resolved before the batch can be read. It is not evidence of a physical shortage, and the batch is not cleared" },
   INTERNAL_SEMI_ROUTE_REVIEW: { group: "review", short: "Semi-finished route", v: "use", rest: "an internal semi-finished route that needs review" },
   GROSS_ISSUE_RECONCILIATION_REQUIRED: { group: "review", short: "Issues to reconcile", v: "have", rest: "raw-material issues recorded that need reconciling" },
   ISSUE_OR_UOM_REVIEW: { group: "review", short: "Issue or unit review", v: "have", rest: "issue or unit-of-measure records to review" },
@@ -74,6 +74,10 @@ const evStatus = (c) => EVIDENCE_STATUS[c] || [String(c || "Not stated").replace
 const CONJ = { have: "has", are: "is", use: "uses", compete: "competes", show: "shows", carry: "carries" };
 const pred = (m, n) => `${n === 1 ? CONJ[m.v] || m.v : m.v} ${m.rest}`;
 const batches = (n) => `${fmtInt(n)} ${n === 1 ? "batch" : "batches"}`;
+/** "not-initiated " when every batch with this raw-material status is in the not-initiated stage (the start population), otherwise nothing: never assumed. */
+const startWord = (ev, code) => { const tot = ev.rm.find((x) => x.code === code)?.n || 0, ni = ev.stages.find((x) => x.state === "NOT_INITIATED")?.rm.find((x) => x.code === code)?.n || 0; return tot > 0 && tot === ni ? "not-initiated " : ""; };
+export const deficitPhrase = (ev) => { const n = ev.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0; return `${fmtInt(n)} ${startWord(ev, "DIRECT_GROSS_BOOK_DEFICIT")}batch${n === 1 ? "" : "es"} with recorded raw-material quantity below the gross requirement`; };
+export const contendPhrase = (ev) => { const n = ev.rm.find((x) => x.code === "START_POPULATION_GROSS_CONTENTION")?.n || 0; return `${fmtInt(n)} ${startWord(ev, "START_POPULATION_GROSS_CONTENTION")}batch${n === 1 ? "" : "es"} with competing demand for the same book stock`; };
 export const unknownStatus = (kind, code) => ({ group: "review", short: String(code || "Status not stated").replace(/_/g, " ").toLowerCase().replace(/^./, (x) => x.toUpperCase()), v: "carry", rest: `a status this report does not recognise (${code}); it is shown as received` , unmapped: true, kind });
 const rmMeta = (c) => RM_STATUS[c] || unknownStatus("RM", c);
 const pmMeta = (c) => PM_STATUS[c] || unknownStatus("PM", c);
@@ -202,8 +206,8 @@ export function evidenceHeadline(ev) {
   const find = (list, code) => list.find((x) => x.code === code)?.n || 0;
   const d = find(ev.rm, "DIRECT_GROSS_BOOK_DEFICIT"), c = find(ev.rm, "START_POPULATION_GROSS_CONTENTION");
   const bits = [];
-  if (d) bits.push(`${batches(d)} with a direct gross book-stock deficit`);
-  if (c) bits.push(`${batches(c)} competing for shared book stock`);
+  if (d) bits.push(deficitPhrase(ev));
+  if (c) bits.push(contendPhrase(ev));
   if (ev.missingEither) bits.push(`${batches(ev.missingEither)} with a material requirement exception`);
   return bits.length ? `${bits.join(" · ")} of ${fmtInt(ev.active)} active. Planning evidence only.` : `No gross book deficit, shared-stock contention or missing basis observed among ${fmtInt(ev.active)} active batches. Planning evidence only.`;
 }
@@ -213,7 +217,7 @@ export function evidenceTable(ev) {
   const cnt = (st, key, code) => st[key].find((r) => r.code === code)?.n || 0;
   const rows = ev.stages.map((st) => ({ label: st.label, cells: [fmtInt(st.batches), st.state === "NOT_INITIATED" || cnt(st, "rm", "DIRECT_GROSS_BOOK_DEFICIT") ? fmtInt(cnt(st, "rm", "DIRECT_GROSS_BOOK_DEFICIT")) : "—", st.state === "NOT_INITIATED" || cnt(st, "rm", "START_POPULATION_GROSS_CONTENTION") ? fmtInt(cnt(st, "rm", "START_POPULATION_GROSS_CONTENTION")) : "—", fmtInt(st.missingEither)], warn: [false, cnt(st, "rm", "DIRECT_GROSS_BOOK_DEFICIT") > 0, cnt(st, "rm", "START_POPULATION_GROSS_CONTENTION") > 0, st.missingEither > 0] }));
   const tot = { label: "All active batches", total: true, cells: [fmtInt(ev.active), fmtInt(ev.rm.find((r) => r.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0), fmtInt(ev.rm.find((r) => r.code === "START_POPULATION_GROSS_CONTENTION")?.n || 0), fmtInt(ev.missingEither)], warn: [false, false, false, ev.missingEither > 0] };
-  return { head: ["Stage", "Batches", "Direct gross deficit", "Shared demand", "Requirement exceptions"], rows: [...rows, tot] };
+  return { head: ["Stage", "Batches", "Quantity below requirement", "Competing demand", "Requirement exceptions"], rows: [...rows, tot] };
 }
 /** The full status table of the detail view and the PDF: stage, material kind, status, batches. */
 export function statusRows(ev) {
@@ -236,18 +240,34 @@ export function missingBasisRows(ev, doc) {
     return { product: name(pid, r.batch_number) || (pid !== null ? `Product ${pid}` : "Product not identified"), productId: pid, batch: String(r.batch_number ?? "—"), stage: stageLabel(r.primary_state), state: r.primary_state, kinds: [rmGap ? "RM" : null, pmGap ? "PM" : null].filter(Boolean).join(" + ") || "—", rmEvidence: rmE ? rmE[0] : "—", pmEvidence: pmE ? pmE[0] : "—", action: acts.join(" ") };
   });
 }
-/** The batch-level material requirement exceptions: product, batch, stage, the exact recorded reason and the corrective action. Never assumes not-applicable. */
+/** The batch-level material requirement exceptions: product, batch, stage, the exact recorded reason and the corrective action. Never assumes not-applicable.
+ *  Each row also carries a category so the summary and the annexure agree: a missing recipe record, a missing packing record or route, or a residual bulk
+ *  disposition (bulk below the smallest active pack, which is a disposition decision and not a missing record). When the recipe record is missing but the
+ *  source classes the batch otherwise (for example routine intermediate storage), both facts are shown; neither is hidden. */
+const ROUTE_CODES = new Set(["PACKING_ROUTE_NOT_ESTABLISHED", "CURRENT_PACKING_SKU_MASTER_GAP"]);
+export const EXCEPTION_CATEGORY = Object.freeze({ RECIPE: "Recipe record missing", PACKING: "Packing requirement or route not recorded", RESIDUAL: "Residual bulk awaiting disposition" });
 export function requirementExceptions(ev, doc) {
   const rows = missingBasisRows(ev, doc);
   if (!rows) return null;
-  const why = (r, src) => src;
   return rows.map((r, i) => {
     const m = ev.missing[i] || {}, parts = [], acts = [];
     const rmE = m.rm_evidence_status ? evStatus(m.rm_evidence_status) : null, pmE = m.pm_evidence_status ? evStatus(m.pm_evidence_status) : null;
-    if (r.kinds.includes("RM")) { parts.push(`Raw material: ${rmE ? rmE[0] : "no mandatory recipe line is recorded"}`); acts.push(rmE?.[1] ? `Raw material: ${rmE[1]}` : "Raw material: record the mandatory recipe basis. Not-applicable is not assumed."); }
+    const residualOnly = !r.kinds.includes("RM") && m.pm_evidence_status === "BULK_BELOW_SMALLEST_ACTIVE_PACK";
+    if (r.kinds.includes("RM")) {
+      // The matrix counts a missing recipe line; the source may also class the batch (for example routine intermediate storage). Both are stated.
+      parts.push(`Raw material: no mandatory recipe line is recorded${rmE && rmE[0] ? `; source status: ${rmE[0]}` : ""}`);
+      acts.push(rmE?.[1] && !/^None/i.test(rmE[1]) ? `Raw material: ${rmE[1]}` : "Raw material: record the mandatory recipe basis, or document the route. Not-applicable is not assumed.");
+    }
     if (r.kinds.includes("PM")) { parts.push(`Packing material: ${pmE ? pmE[0] : "no mandatory packing-material requirement is recorded"}`); acts.push(`Packing material: ${pmE?.[1] || "record the packing-material requirement or the documented packing route. Not-applicable is not assumed."}`); }
-    return { product: r.product, batch: r.batch, stage: r.stage, reason: parts.join("; ") || why(r, "Requirement basis not recorded"), action: acts.join(" ") };
+    const category = residualOnly ? EXCEPTION_CATEGORY.RESIDUAL : r.kinds.includes("RM") ? EXCEPTION_CATEGORY.RECIPE : EXCEPTION_CATEGORY.PACKING;
+    return { product: r.product, batch: r.batch, stage: r.stage, category, reason: parts.join("; ") || "Requirement basis not recorded", action: acts.join(" ") };
   });
+}
+/** One sentence that describes the exception list by category, from the same rows the annexure prints (so the summary and the annexure always agree). */
+export function exceptionSummary(list) {
+  const n = list.length, by = (c) => list.filter((r) => r.category === c).length;
+  const bits = [[EXCEPTION_CATEGORY.RECIPE, "with no mandatory recipe line recorded"], [EXCEPTION_CATEGORY.PACKING, "with no packing-material requirement or route recorded"], [EXCEPTION_CATEGORY.RESIDUAL, "holding residual bulk below the smallest active pack, awaiting a disposition decision"]].map(([c, t]) => (by(c) ? `${fmtInt(by(c))} ${t}` : "")).filter(Boolean);
+  return `${fmtInt(n)} active batch${n === 1 ? "" : "es"} ${n === 1 ? "has" : "have"} a material requirement exception: ${bits.join("; ")}.`;
 }
 /** Every active evidence key with its statuses (the complete export view; null for a preview, which carries counts and the missing-basis list only). */
 export function evidenceRowsAll(ev, doc) {

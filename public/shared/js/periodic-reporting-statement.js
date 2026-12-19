@@ -8,9 +8,9 @@
 //   BANK_MANUFACTURING_CLOSE_V1                    the existing server close (qualified; every figure present). Its bank-issue fields are the server's own safeguard and stay there.
 //   DEPARTMENTAL_MANUFACTURING_STATEMENT_V1        the departmental statement requested under server PR #638 (see PERIODIC_REPORTING_DEPARTMENTAL_STATEMENT_CONTRACT_20261218.md):
 //                                                  historical-cutoff rows, figures may be null with a reason, no bank total and no bank-issue right.
-import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261218-pr15";
-import { esc } from "./periodic-reporting-charts.js?v=20261218-pr15";
-import { PdfDoc } from "./periodic-reporting-pdf.js?v=20261218-pr15";
+import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261219-pr16";
+import { esc } from "./periodic-reporting-charts.js?v=20261219-pr16";
+import { PdfDoc } from "./periodic-reporting-pdf.js?v=20261219-pr16";
 
 export const BANK_CONTRACT = "BANK_MANUFACTURING_CLOSE_V1";
 export const DEPT_CONTRACT = "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1";
@@ -162,8 +162,9 @@ export function unavailableHtml(st, { denied = false } = {}) {
   return `<section class="pw-gate" role="status"><div class="pw-gate-ic" aria-hidden="true">⛔</div><div><h2>${denied ? "Not permitted" : "The statement is not available"}</h2><p><b>${esc(why)}</b></p><p>Nothing is estimated on this device: every quantity, rate and value comes from the server.</p></div></section>`;
 }
 /** The message for a refusal of the call: 55000 = the server has no statement source for the month, 42501 = no permission. */
-export function refusalMessage(code) {
-  if (code === "55000") return "The server has no manufacturing inventory statement for this month yet.";
+export function refusalMessage(code, stages = null) {
+  if (code === "55000" && Array.isArray(stages) && stages.length === 1 && stages[0] === "WIP") return "The server cannot issue a WIP-only statement for this month: it requires an approved, reconciled close, and none is recorded. Other stage selections and the other reports are not affected; nothing is estimated here.";
+  if (code === "55000") return "The server has no manufacturing inventory statement for this selection and month. Nothing is estimated here.";
   if (code === "42501") return "You do not have permission for the manufacturing statement.";
   return null;
 }
