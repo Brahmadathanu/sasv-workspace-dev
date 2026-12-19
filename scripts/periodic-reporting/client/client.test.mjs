@@ -135,7 +135,7 @@ test("the PDF is a vector report with proof, the pipeline matrix and no overdue 
   const txt = Buffer.from(bytes).toString("latin1");
   assert.ok(!/\/Subtype \/Image/.test(txt), "no raster images in the PDF");
   assert.ok(/Reporting basis/.test(txt) && /Internal reconciliation: \d+ of \d+ reported figures/.test(txt));
-  assert.ok(!/Proof of reported figures|Annexure [A-Z]|Management Alerts/.test(txt), "no proof chapter, annexure or alerts chapter in the PDF");
+  assert.ok(!/Proof of reported figures|Annexure [B-Z]|Management Alerts/.test(txt), "no proof chapter, annexure or alerts chapter in the PDF");
   assert.ok(/Page 1 of \d+/.test(txt));
   assert.ok(!/past due|past-due|overdue/i.test(txt), "no overdue wording anywhere in the PDF");
 });
@@ -190,11 +190,11 @@ test("the unmapped-territory note is generated from the actual proportion of sal
   const card = briefingCards(doc).find((c) => c.id === "sales");
   const share = rankRows(doc, "sales_territory").rows.find(isUnmapped).share;
   assert.ok(share > 0 && share < 50, `a minority share (${share})`);
-  assert.match(card.note, new RegExp(`^${String(share.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })).replace(".", "\\.")}% of sales value awaits territory mapping$`));
+  assert.match(card.note, new RegExp(`^${String(share.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })).replace(".", "\\.")}% of sales value is not assigned to a territory$`));
   assert.ok(card.note.length < 60, "the card and infographic statement is concise");
   const full = territoryNote(rankRows(doc, "sales_territory").rows);
   assert.doesNotMatch(full, /^Most sales/, "a minority is never described as most sales");
-  assert.match(full, /is not yet mapped/); assert.match(full, /Debtor KYC updates are still in progress/);
+  assert.match(full, /is not assigned to a territory/); assert.doesNotMatch(full, /Debtor KYC updates are still in progress/, "no fixed reason: the reason comes from the server");
   assert.ok(card.rows.some((r) => r.label === "Leading territory" && /Unresolved or missing/.test(r.value)), "the row is not skipped");
   // a majority is described as such, from the numbers
   for (const r of rows) if (r !== top) r.contribution_pct = 1;
@@ -217,7 +217,7 @@ test("a very large evidence population never makes the PDF exhaustive: selected 
   assert.ok(!txt.includes("BULKROW-"), "annexure rows are not printed");
   assert.equal(JSON.stringify(doc.sections), before, "building the PDF leaves the server document untouched");
   assert.ok(big.rows.length === N, "the evidence rows remain available to the screen");
-  const pages = (txt.match(/\/Type \/Page\b/g) || []).length;
+  const pages = bytes.meta?.mainPages ?? (txt.match(/\/Type \/Page\b/g) || []).length;
   assert.ok(pages >= 3 && pages <= 8, `daily PDF length ${pages}`);
   assert.ok(bytes.length < 400 * 1024, `size ${bytes.length}`);
   assert.ok(!/\/Subtype \/Image/.test(txt));

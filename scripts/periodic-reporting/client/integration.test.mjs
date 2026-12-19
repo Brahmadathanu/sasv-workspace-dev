@@ -3,6 +3,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { execFileSync } from "node:child_process";
 import { startServer, launch, openApp } from "./harness.mjs";
 
 const root = new URL("../../../", import.meta.url);
@@ -270,7 +273,7 @@ test("a refused (42501) or incomplete document is never shown or exported", asyn
 import { PdfDoc, winAnsi } from "../../../public/shared/js/periodic-reporting-pdf.js";
 import { TOKEN_A, TOKEN_B } from "./harness.mjs";
 
-const pdfFacts = (bytes) => { const t = Buffer.from(bytes).toString("latin1"); return { pages: (t.match(/\/Type \/Page /g) || []).length, images: (t.match(/\/Subtype \/Image/g) || []).length, annexText: /Annexure/.test(t), curves: (t.match(/ c /g) || []).length }; };
+const pdfFacts = (bytes) => { const t = Buffer.from(bytes).toString("latin1"); return { pages: (t.match(/\/Type \/Page /g) || []).length, images: (t.match(/\/Subtype \/Image/g) || []).length, annexText: /Annexure [B-Z]/.test(t), curves: (t.match(/ c /g) || []).length }; };
 
 test("Download PDF is a concise vector A4 management report: summary, sections, reporting basis, page numbers, no images, no exhaustive annexures", { timeout: 280000 }, async () => {
   const app = await open({ open: true, contextOptions: { acceptDownloads: true } });
@@ -286,7 +289,10 @@ test("Download PDF is a concise vector A4 management report: summary, sections, 
   const raw = Buffer.from(bytes).toString("latin1");
   for (const h of ["Headline figures", "Sales Performance", "Production Performance", "Finished Goods", "Materials Inventory", "Finance", "Reporting basis"]) assert.ok(raw.includes(h), h);
   assert.ok(!/Proof of reported figures|Management Alerts|sasv:daily/.test(raw), "no proof chapter, alerts chapter or technical report id");
-  assert.ok(f.pages >= 3 && f.pages <= 8, `a concise page count (${f.pages})`);
+  const tmp = path.join(os.tmpdir(), `pr-${process.pid}.pdf`); fs.writeFileSync(tmp, bytes);
+  const pageTxt = execFileSync("pdftotext", ["-layout", tmp, "-"], { encoding: "utf8" }).split("\f");
+  const firstAnnex = pageTxt.findIndex((t) => /Annexure A/.test(t)), mainPages = firstAnnex === -1 ? f.pages : firstAnnex;
+  assert.ok(mainPages >= 3 && mainPages <= 8, `a concise main report (${mainPages} pages before the annexure; ${f.pages} in all)`);
   assert.match(Buffer.from(bytes).toString("latin1"), /Page \d+ of \d+/, "page numbering");
   await app.close();
 });

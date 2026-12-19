@@ -42,7 +42,7 @@ function sales(doc) {
   const wide = [rankTable(doc, "sales_territory", "Territory", "By territory"), rankTable(doc, "sales_products", "Product", "By product"), rankTable(doc, "sales_skus", "SKU", "By SKU")].filter(Boolean);
   if (k === "weekly" && M.dataOf(doc, "sales_daily")) {
     const r = M.salesDaily(doc);
-    wide.push(table(["Day", { h: "Sales value", n: 1 }], r.map((x) => [esc(fmtDate(x.from)), esc(money(x.amount))]), "By day"));
+    wide.push(table(["Day", { h: "Sales value", n: 1 }], r.map((x) => [esc(fmtDate(x.from)), esc(x.amount != null ? money(x.amount) : x.text || "Not reported")]), "By day"));
   }
   return { title: "Sales Performance", sub: "Observed, mapped billed amounts", body: out.join("") + wide.join(""), fine: "Sales are observed, mapped billed amounts; comparisons are as reported by the source and are not a certified measure. Package counts are counts of packs, not weight or volume; “—” means no observation. Purchasing customers are distinct counts and are not additive across territories or products." };
 }

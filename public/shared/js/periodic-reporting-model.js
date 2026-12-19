@@ -18,7 +18,47 @@ export function salesTriple(doc, key) {
 }
 export function salesDaily(doc) {
   const d = dataOf(doc, "sales_daily");
-  return arr(d?.rows).map((r) => ({ from: r.from || null, to: r.to || null, amount: num(r.observed_mapped_amount), status: r.status || "", watermark: r.source_watermark || null }));
+  const rows = arr(d?.rows).map((r) => ({ from: r.from || null, to: r.to || null, amount: num(r.observed_mapped_amount), status: r.status || "", reason: r.unavailable_reason || null, state: obj(r.availability) ? r.availability.state || null : null, watermark: r.source_watermark || null }));
+  // A weekly report always lists its seven calendar days. A day with no amount is either "no transactions recorded" (the source covers the day and holds no
+  // rows) or "unavailable" (the source does not yet reach the day); it is never shown as a zero.
+  const start = typeof doc?.from === "string" ? doc.from.slice(0, 10) : null;
+  const by = new Map(rows.map((r) => [r.from, r]));
+  const days = start && /^\d{4}-\d{2}-\d{2}$/.test(start) ? Array.from({ length: 7 }, (_, i) => { const dt = new Date(`${start}T00:00:00Z`); dt.setUTCDate(dt.getUTCDate() + i); return dt.toISOString().slice(0, 10); }) : rows.map((r) => r.from);
+  return days.map((day) => {
+    const r = by.get(day) || { from: day, to: day, amount: null, status: "", reason: null, state: null, watermark: null };
+    const reading = r.amount !== null && r.amount !== undefined ? "AMOUNT" : r.reason === "NO_TRANSACTIONS_RECORDED" ? "NO_TRANSACTIONS" : r.reason === "SALES_NOT_YET_AVAILABLE" || r.state === "NOT_AVAILABLE_FOR_PERIOD" || r.state === "NO_SALES_DATA" || r.state === "SOURCE_LAGS_REQUEST" ? "UNAVAILABLE" : by.has(day) ? "UNAVAILABLE" : "NOT_REPORTED";
+    return { ...r, reading, text: reading === "NO_TRANSACTIONS" ? "No transactions recorded" : reading === "UNAVAILABLE" ? "Unavailable" : reading === "NOT_REPORTED" ? "Not reported" : null };
+  });
+}
+/** Raw and mapped sales rows for the days of the period, from the coverage section (the days carry their own state; nothing is inferred). */
+export function salesCoverageDays(doc) {
+  const d = dataOf(doc, "sales_coverage"), from = typeof doc?.from === "string" ? doc.from.slice(0, 10) : null, to = typeof doc?.to === "string" ? doc.to.slice(0, 10) : null;
+  if (!obj(d) || !from || !to) return null;
+  const by = new Map(arr(d.days).filter(obj).map((x) => [String(x.transaction_date || "").slice(0, 10), x]));
+  const lag = new Set(arr(d.days_not_yet_available).map((x) => String(x).slice(0, 10)));
+  const rows = [];
+  for (let t = new Date(`${from}T00:00:00Z`); t.toISOString().slice(0, 10) <= to; t.setUTCDate(t.getUTCDate() + 1)) {
+    const day = t.toISOString().slice(0, 10), x = by.get(day), raw = x ? num(x.raw_rows) : null, mapped = x ? num(x.mapped_rows) : null;
+    const reading = lag.has(day) ? "Not yet available from the source" : !x ? "No rows recorded" : raw === null || mapped === null ? "Counts not stated" : raw === mapped ? "Raw and mapped rows agree" : mapped < raw ? `${raw - mapped} raw row${raw - mapped === 1 ? "" : "s"} not mapped` : "More mapped than raw rows";
+    rows.push({ date: day, raw, mapped, differs: raw !== null && mapped !== null && raw !== mapped, reading });
+  }
+  return { rows, differing: rows.filter((r) => r.differs).length, latestMapped: d.latest_mapped_date || null, latestRaw: d.latest_raw_date || null };
+}
+/** The sales period reading of the sales section: whether the source covers the whole period, only part of it or none of it. */
+export function salesAvailability(doc) {
+  const d = dataOf(doc, "sales"), c = obj(d?.current) ? d.current : null, a = obj(c?.availability) ? c.availability : null;
+  if (!a) return null;
+  return { state: a.state || null, latest: a.latest_mapped_date || null, through: a.source_through || null, from: a.requested_from || null, to: a.requested_to || null, reason: c.unavailable_reason || null };
+}
+/** One management sentence when the period's sales are unavailable, partial or recorded as no transactions; "" when the source covers the period. */
+export function salesNotice(doc, { fmt = (x) => x } = {}) {
+  const a = salesAvailability(doc);
+  if (!a) return "";
+  const at = (x) => (x ? fmt(x) : "");
+  if (a.state === "NOT_AVAILABLE_FOR_PERIOD" || a.state === "NO_SALES_DATA") return a.latest ? `Sales for this period are not yet available: the sales source runs to ${at(a.latest)}. No figure is shown, and none is shown as zero.` : "Sales for this period are not yet available from the sales source. No figure is shown, and none is shown as zero.";
+  if (a.state === "SOURCE_LAGS_REQUEST") return `The sales source runs to ${at(a.through || a.latest)}, before the end of the period. Sales cover the available days only and are not a full-period figure.`;
+  if (a.reason === "NO_TRANSACTIONS_RECORDED") return "The sales source covers this period and records no sales transactions for it.";
+  return "";
 }
 // One period's measure object of an ei_sales_territory row or total: value, billed and actual package counts and distinct purchasing customers.
 // A missing observation stays null (never zero); a signed value keeps its sign. Package counts are counts of packs, not weight or volume.
@@ -68,8 +108,14 @@ export function fmtChange(p) {
   const r = Math.round(Math.abs(p) * 10) / 10;
   return r === 0 ? "0.0%" : `${p > 0 ? "+" : "−"}${r.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 }
-// A note on unmapped territory sales, generated from the actual proportion of the ranked rows (never a fixed sentence).
-export function territoryNote(rows, { short = false } = {}) {
+/** The server's reasons for sales not assigned to a territory (scope statuses), largest first. */
+export function unassignedReasons(doc) {
+  const d = dataOf(doc, "sales_territory");
+  return arr(d?.unassigned_reasons).filter(obj).map((r) => ({ status: String(r.status || ""), value: num(r.sales_value), rows: num(r.parent_rows), ledgers: num(r.source_ledgers), reason: r.reason || null })).filter((r) => r.status).sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
+}
+const REASON_PHRASE = { CLASSIFICATION_MISSING: ["from {n} debtor{s} whose classification is missing (draft debtor{s})", "classification missing"], KYC_INCOMPLETE: ["with KYC incomplete", "KYC incomplete"], IDENTITY_UNMAPPED: ["whose customer identity is not mapped to a debtor", "identity not mapped"] };
+// A note on sales not assigned to a territory: the proportion of the ranked rows and, when the server supplies them, the actual reasons (never a fixed sentence).
+export function territoryNote(rows, { short = false, reasons = [], money = (v) => String(v) } = {}) {
   const list = (rows || []).filter((r) => r.current !== null && r.current !== undefined);
   const un = list.filter(isUnmapped);
   if (!un.length) return "";
@@ -78,10 +124,10 @@ export function territoryNote(rows, { short = false } = {}) {
   const share = un.every((r) => r.share !== null && r.share !== undefined) ? un.reduce((a, r) => a + r.share, 0) : total > 0 ? (val * 100) / total : null;
   if (share === null || !(share > 0)) return "";
   const pct = `${share.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
-  if (short) return `${pct} of sales value awaits territory mapping`;
-  const why = "because the Debtor KYC updates are still in progress";
-  if (share > 50) return `Most sales (${pct}) are not yet mapped to a territory ${why}, so the unresolved group leads the ranking.`;
-  return `${pct} of sales value is not yet mapped to a territory ${why}; it appears as "Unresolved or missing".`;
+  if (short) return `${pct} of sales value is not assigned to a territory`;
+  const parts = (reasons || []).filter((r) => r.value !== null && REASON_PHRASE[r.status]).map((r) => { const n = r.ledgers, t = REASON_PHRASE[r.status][0].replace("{n}", n === null ? "some" : String(n)).replace(/\{s\}/g, n === 1 ? "" : "s"); return `${money(r.value)} ${t}`; });
+  const lead = share > 50 ? `Most sales (${pct}) are not assigned to a territory, so the unassigned group leads the ranking.` : `${pct} of sales value is not assigned to a territory.`;
+  return parts.length ? `${lead} Of this, ${parts.join("; ")}. Territories are not assigned automatically and KYC is not altered by this report.` : `${lead} The source did not state the reason.`;
 }
 export const topByCurrent = (rows, n) => rows.filter((r) => r.current !== null).sort((a, b) => b.current - a.current).slice(0, n);
 
@@ -144,7 +190,10 @@ export function planVm(doc) {
   const rows = arr(d.rows);
   const warn = rows.filter((r) => r.chronology_status && r.chronology_status !== "VALID" && r.chronology_status !== "UNMAPPED").length || rows.filter((r) => r.ambiguous_link).length;
   const unmapped = rows.filter((r) => r.chronology_status === "UNMAPPED").length;
-  return { state: s.status, month: d.month, through: d.through, applied: num(d.applied_batches), linked: num(d.linked), withReceipt: num(d.with_receipt), pct: num(d.observed_receipt_pct), rows, warnings: warn, unmapped, reason: s.reason };
+  // Commencement, chronology and receipts are separate readings: a receipt count is never completion, and commencement is only what the log shows by the cutoff.
+  const c = obj(d.commencement) ? d.commencement : null;
+  const commencement = c ? { cutoff: d.through || null, byCutoff: num(c.commenced_by_cutoff), valid: num(c.commenced_valid), conflict: num(c.chronology_conflict), sameDay: num(c.same_day_review), after: num(c.commenced_after_cutoff), none: num(c.no_commencement_evidence), notMapped: num(c.not_mapped), note: c.receipt_note || null } : null;
+  return { state: s.status, month: d.month, through: d.through, applied: num(d.applied_batches), linked: num(d.linked), withReceipt: num(d.with_receipt), pct: num(d.observed_receipt_pct), rows, warnings: warn, unmapped, reason: s.reason, commencement };
 }
 
 // ---- constraints ---------------------------------------------------------------------------------------------------------------------
@@ -351,12 +400,15 @@ export function materialsByCategory(doc) {
     return { code, short, label, present: !!c, rows: opt(c, "rows"), value: opt(c, "known_value"), noRate: opt(c, "no_usable_rate"), inStock: opt(c, "in_stock_rows"), zero: opt(c, "zero_rows"), negative: opt(c, "negative_rows"), missing: opt(c, "missing_quantity_rows"),
       deficitLines: kind && sh && sh.readable ? (kind === "RM" ? sh.rm : sh.pm) : null, deficitMaterials: kind && sh && sh.readable ? (kind === "RM" ? sh.rmMaterials : sh.pmMaterials) : null, deficitBatches: kind && sh && sh.readable ? (kind === "RM" ? sh.rmBatches : sh.pmBatches) : null, deficitComplete: !!sh?.complete && !!sh?.readable,
       blocker: bc, priorityEvidence: c && obj(c.priority_evidence) ? { assessed: num(c.priority_evidence.assessed_items), lowCover: num(c.priority_evidence.low_cover_items), scope: num(c.priority_evidence.scope_items) } : null,
-      priority: bt ? { source: "blocker", id: bt.id, name: bt.name, batches: bt.batches, lines: bt.lines, uom: bt.uom, rank: bt.rank } : top ? { source: "constraint", name: top.name, batches: top.batches, lines: top.lines, uom: top.uom, uncovered: top.uncovered } : items[0] ? { source: "inventory", ...items[0] } : null };
+      // Only certified observed low-cover inventory evidence names a priority material. Queue allocation flags and queue-derived deficit lines are a different
+      // population and are not independent shortage rankings: they stay in the technical evidence (blocker, deficit fields) and never become the priority.
+      priority: items[0] ? { source: "inventory", ...items[0] } : null };
   });
   const scope = m.scope || {};
   const rowSum = cols.every((c) => c.rows !== null) ? cols.reduce((a, c) => a + c.rows, 0) : null;
-  const valueSum = cols.every((c) => c.rows === 0 || c.value !== null) ? Math.round(cols.reduce((a, c) => a + Math.round((c.value || 0) * 100), 0)) / 100 : null;
-  return { cols, rowSum, valueSum, rows: num(scope.rows), value: num(scope.known_value), zero: num(scope.zero_quantity), negative: num(scope.negative_quantity), missing: num(scope.missing_quantity), noRate: num(scope.no_usable_rate), unclassified: num(scope.unclassified) };
+  const valueKnown = cols.every((c) => c.rows === 0 || c.value !== null);
+  const valueSum = valueKnown ? Math.round(cols.reduce((a, c) => a + Math.round((c.value || 0) * 100), 0)) / 100 : null, valueExact = valueKnown ? cols.reduce((a, c) => a + (c.value || 0), 0) : null;
+  return { cols, rowSum, valueSum, valueExact, rows: num(scope.rows), value: num(scope.known_value), zero: num(scope.zero_quantity), negative: num(scope.negative_quantity), missing: num(scope.missing_quantity), noRate: num(scope.no_usable_rate), unclassified: num(scope.unclassified) };
 }
 
 // ---- finished goods: seven mutually exclusive coverage statuses, and named-SKU evidence ---------------------------------------------------------
@@ -378,7 +430,7 @@ export function fgCoverage(doc) {
   const known = all.every((r) => r.skus !== null);
   const sum = known ? all.reduce((a, r) => a + r.skus, 0) : null;
   const valueKnown = all.every((r) => r.skus === 0 || r.value !== null);
-  return { rows: all, complete: known && by.size >= FG_STATUSES.length, zero: get("ZERO_STOCK"), negative: get("NEGATIVE_STOCK"), below1: get("BELOW_1_MONTH"), unavailable: get("COVER_UNAVAILABLE"), sum, valueSum: known && valueKnown ? all.reduce((a, r) => a + Math.round((r.value || 0) * 100), 0) / 100 : null };
+  return { rows: all, complete: known && by.size >= FG_STATUSES.length, zero: get("ZERO_STOCK"), negative: get("NEGATIVE_STOCK"), below1: get("BELOW_1_MONTH"), unavailable: get("COVER_UNAVAILABLE"), sum, valueSum: known && valueKnown ? all.reduce((a, r) => a + Math.round((r.value || 0) * 100), 0) / 100 : null, valueExact: known && valueKnown ? all.reduce((a, r) => a + (r.value || 0), 0) : null };
 }
 // Named SKU evidence comes only from the governed FG alert rows already in the document (zero_demand_stock: positive forecast and explicitly recorded zero
 // stock; low_demand_cover: positive stock under one month of forecast), via their server-listed affected entities, which are SKU-and-godown positions.
@@ -458,8 +510,9 @@ export function valueRefVm(doc) {
   const d = dataOf(doc, "production_value");
   return obj(d) ? d : null;
 }
-export function placeholders(doc) {
-  return ["collections", "payments", "profitability"].filter((k) => sec(doc, k)).map((k) => ({ key: k, status: sec(doc, k).status, reason: sec(doc, k).reason || null }));
+// Planned integrations are no longer announced in shared reports: nothing here is shown to readers.
+export function placeholders() {
+  return [];
 }
 
 // ---- evidence register (every section's qualification, kept in printed copies) -------------------------------------------------------

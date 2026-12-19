@@ -26,7 +26,7 @@ const head = (id, title, sub) => `<header class="pr-st-h"><span class="pr-st-ic"
 function stateLine(doc, key, ctx, label) {
   const s = M.sec(doc, key);
   if (!s) return `<p class="pr-state pr-state-idle">${esc(label)}: ${ctx?.loading?.has(key) ? "loading…" : "not included in this document."}</p>`;
-  if (s.status === "COMING_SOON") return `<p class="pr-state pr-state-soon"><span class="pr-soon-dot"></span>${esc(label)}: coming soon</p>`;
+  if (s.status === "COMING_SOON") return `<p class="pr-state pr-state-soon"><span class="pr-soon-dot"></span>${esc(label)}: not yet available</p>`;
   if (s.status === "WITHHELD") return `<p class="pr-state pr-state-withheld">${esc(label)}: withheld by permissions</p>`;
   if (s.status === "NOT_APPLICABLE") return "";
   if (s.status === "UNAVAILABLE" || !M.dataOf(doc, key)) return `<p class="pr-state pr-state-unavail"><b>${esc(label)} unavailable.</b> ${esc(statusInfo(s.status).label)}</p>`;
@@ -146,7 +146,7 @@ function materials(doc, ctx, compact) {
     }).join("");
     cons = `<div class="pr-st-sub"><h4>Queue allocation flags</h4>${part}<p class="pr-fine">Queue flags are a planning and scheduling diagnostic: distinct batches, ranked by the batches each material is named on. Reasons overlap and are not added. A flag is not a physical shortage and not a stoppage.</p></div>${cons}`;
   }
-  return area("materials", "Materials Inventory", "Latest position and the evidence behind work that has not moved", `${top}${cons}`);
+  return area("materials", "Materials Inventory", "Latest position, the evidence behind work that has not moved, and purchases", `${top}${cons}${materialProcurement(doc)}`);
 }
 
 function finance(doc, ctx, compact) {
@@ -174,7 +174,7 @@ function finance(doc, ctx, compact) {
     if (e.length) kyc = `<div class="pr-st-sub"><h4>Debtor KYC</h4><ul class="pr-chipgrid">${e.map(([k2, v]) => `<li><b>${esc(fmtInt(v))}</b><span>${esc(humanise(k2))}</span></li>`).join("")}</ul></div>`;
   }
   if (!body && !soonHtml) return "";
-  return area("finance", "Finance", "Outstanding position, purchases and the planned finance integrations", `${body}${procHtml}${kyc}${soonHtml}`);
+  return area("finance", "Finance", "Outstanding position and debtor KYC", `${body}${kyc}${soonHtml}`);
 }
 
 function alerts(doc, ctx, compact) {
@@ -228,4 +228,9 @@ export function story(doc, ctx = {}, { compact = false, narrate = false } = {}) 
   }
   if (compact) return { headlines: headlines(doc, ctx), areas: [sales(doc, ctx, true), production(doc, ctx, true), posture(doc, ctx)].filter(Boolean) };
   return { headlines: headlines(doc, ctx), areas: [sales(doc, ctx, compact), production(doc, ctx, compact), finishedGoods(doc, ctx), materials(doc, ctx, compact), finance(doc, ctx, compact), alerts(doc, ctx, compact)].filter(Boolean) };
+}
+
+function materialProcurement(doc) {
+  const proc = M.dataOf(doc, "procurement") ? M.procurementVm(doc) : null;
+  return proc?.rows?.length ? `<div class="pr-st-sub"><h4>Purchases in the period</h4>${stat("Observed purchase vouchers", esc(inrWords(proc.total)), `${esc(fmtInt(proc.rows.length))} parties`, "gold")}</div>` : "";
 }

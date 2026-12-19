@@ -54,7 +54,8 @@ export class PdfDoc {
         const base = h - y, font = bold ? "F2" : "F1", rgbFill = hex(color);
         let run = "";
         const flush = () => { if (run) { p.ops.push(`BT /${font} ${size} Tf ${rgbFill} rg ${f2(cx)} ${f2(base)} Td (${esc(run)}) Tj ET`); cx += textWidth(run, size, bold); run = ""; } };
-        for (const ch of t) { if (VECTOR_GLYPHS.has(ch)) { flush(); p.ops.push(glyphOps(ch, cx, base, size, bold, rgbFill)); cx += ((W[ch] ?? 556) * (bold ? 1.04 : 1) / 1000) * size; } else run += ch; }
+        // A vector glyph carries its text meaning (ActualText over an invisible space), so extraction, search and screen readers still read the rupee sign.
+        for (const ch of t) { if (VECTOR_GLYPHS.has(ch)) { flush(); const actual = ch === "\u20b9" ? "<FEFF20B9>" : ch === "\u25b2" ? "<FEFF25B2>" : "<FEFF25BC>"; p.ops.push(`/Span << /ActualText ${actual} >> BDC q BT 3 Tr /${font} ${size} Tf ${f2(cx)} ${f2(base)} Td ( ) Tj ET Q ${glyphOps(ch, cx, base, size, bold, rgbFill)} EMC`); cx += ((W[ch] ?? 556) * (bold ? 1.04 : 1) / 1000) * size; } else run += ch; }
         flush();
       },
       rect: (x, y, rw, rh, { fill, stroke, lw = 0.5 } = {}) => {

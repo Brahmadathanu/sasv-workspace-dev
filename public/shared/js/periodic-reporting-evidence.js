@@ -191,7 +191,7 @@ export function evidenceStatements(ev) {
       out.push({ tone, kind: key, stage: st.state, text: `${label}, ${st.label.toLowerCase()} (${batches(st.batches)}): ${parts.map((p) => `${batches(p.n)} ${pred(p.m, p.n)}`).join("; ")}.` });
     }
   }
-  if (ev.missingEither) out.push({ tone: "review", text: `${batches(ev.missingEither)} ${ev.missingEither === 1 ? "has" : "have"} no recorded mandatory requirement basis (raw material ${fmtInt(ev.missingRm)}, packing material ${fmtInt(ev.missingPm)}, both ${fmtInt(ev.missingBoth)}); a batch missing both is counted once. These are record gaps to close, not stock shortages.` });
+  if (ev.missingEither) out.push({ tone: "review", text: `${batches(ev.missingEither)} ${ev.missingEither === 1 ? "has" : "have"} a material requirement exception: no recorded mandatory requirement basis (raw material ${fmtInt(ev.missingRm)}, packing material ${fmtInt(ev.missingPm)}, both ${fmtInt(ev.missingBoth)}); a batch missing both is counted once. These are record gaps to close, not stock shortages.` });
   else out.push({ tone: "note", text: "Every active batch has a recorded mandatory requirement basis for both raw and packing material." });
   out.push({ tone: "note", text: DISCLAIMER });
   return out;
@@ -204,7 +204,7 @@ export function evidenceHeadline(ev) {
   const bits = [];
   if (d) bits.push(`${batches(d)} with a direct gross book-stock deficit`);
   if (c) bits.push(`${batches(c)} competing for shared book stock`);
-  if (ev.missingEither) bits.push(`${batches(ev.missingEither)} without a requirement basis`);
+  if (ev.missingEither) bits.push(`${batches(ev.missingEither)} with a material requirement exception`);
   return bits.length ? `${bits.join(" · ")} of ${fmtInt(ev.active)} active. Planning evidence only.` : `No gross book deficit, shared-stock contention or missing basis observed among ${fmtInt(ev.active)} active batches. Planning evidence only.`;
 }
 /** Stage table: rows by stage, columns batches, direct gross deficit, shared contention, basis gaps (either). Counts are the server's, never summed across statuses here. */
@@ -213,7 +213,7 @@ export function evidenceTable(ev) {
   const cnt = (st, key, code) => st[key].find((r) => r.code === code)?.n || 0;
   const rows = ev.stages.map((st) => ({ label: st.label, cells: [fmtInt(st.batches), st.state === "NOT_INITIATED" || cnt(st, "rm", "DIRECT_GROSS_BOOK_DEFICIT") ? fmtInt(cnt(st, "rm", "DIRECT_GROSS_BOOK_DEFICIT")) : "—", st.state === "NOT_INITIATED" || cnt(st, "rm", "START_POPULATION_GROSS_CONTENTION") ? fmtInt(cnt(st, "rm", "START_POPULATION_GROSS_CONTENTION")) : "—", fmtInt(st.missingEither)], warn: [false, cnt(st, "rm", "DIRECT_GROSS_BOOK_DEFICIT") > 0, cnt(st, "rm", "START_POPULATION_GROSS_CONTENTION") > 0, st.missingEither > 0] }));
   const tot = { label: "All active batches", total: true, cells: [fmtInt(ev.active), fmtInt(ev.rm.find((r) => r.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0), fmtInt(ev.rm.find((r) => r.code === "START_POPULATION_GROSS_CONTENTION")?.n || 0), fmtInt(ev.missingEither)], warn: [false, false, false, ev.missingEither > 0] };
-  return { head: ["Stage", "Batches", "Direct gross deficit", "Shared demand", "Basis gap"], rows: [...rows, tot] };
+  return { head: ["Stage", "Batches", "Direct gross deficit", "Shared demand", "Requirement exceptions"], rows: [...rows, tot] };
 }
 /** The full status table of the detail view and the PDF: stage, material kind, status, batches. */
 export function statusRows(ev) {
@@ -234,6 +234,19 @@ export function missingBasisRows(ev, doc) {
     if (pmGap) acts.push(`Packing material: ${pmE?.[1] || "record the packing-material requirement or the documented packing route"}`);
     const pid = r.product_id ?? null;
     return { product: name(pid, r.batch_number) || (pid !== null ? `Product ${pid}` : "Product not identified"), productId: pid, batch: String(r.batch_number ?? "—"), stage: stageLabel(r.primary_state), state: r.primary_state, kinds: [rmGap ? "RM" : null, pmGap ? "PM" : null].filter(Boolean).join(" + ") || "—", rmEvidence: rmE ? rmE[0] : "—", pmEvidence: pmE ? pmE[0] : "—", action: acts.join(" ") };
+  });
+}
+/** The batch-level material requirement exceptions: product, batch, stage, the exact recorded reason and the corrective action. Never assumes not-applicable. */
+export function requirementExceptions(ev, doc) {
+  const rows = missingBasisRows(ev, doc);
+  if (!rows) return null;
+  const why = (r, src) => src;
+  return rows.map((r, i) => {
+    const m = ev.missing[i] || {}, parts = [], acts = [];
+    const rmE = m.rm_evidence_status ? evStatus(m.rm_evidence_status) : null, pmE = m.pm_evidence_status ? evStatus(m.pm_evidence_status) : null;
+    if (r.kinds.includes("RM")) { parts.push(`Raw material: ${rmE ? rmE[0] : "no mandatory recipe line is recorded"}`); acts.push(rmE?.[1] ? `Raw material: ${rmE[1]}` : "Raw material: record the mandatory recipe basis. Not-applicable is not assumed."); }
+    if (r.kinds.includes("PM")) { parts.push(`Packing material: ${pmE ? pmE[0] : "no mandatory packing-material requirement is recorded"}`); acts.push(`Packing material: ${pmE?.[1] || "record the packing-material requirement or the documented packing route. Not-applicable is not assumed."}`); }
+    return { product: r.product, batch: r.batch, stage: r.stage, reason: parts.join("; ") || why(r, "Requirement basis not recorded"), action: acts.join(" ") };
   });
 }
 /** Every active evidence key with its statuses (the complete export view; null for a preview, which carries counts and the missing-basis list only). */
@@ -275,7 +288,7 @@ export { deficitInsight, LEGACY_ASSESSMENTS };
 // ---- markers (restrained; never a positive readiness reading) --------------------------------------------------------------------------------
 export function evidenceMarkers(doc) {
   const ev = independentEvidence(doc), out = {};
-  out.production = ev.status === "OK" ? (ev.missingEither ? { tone: "watch", text: `${batches(ev.missingEither)} without a requirement basis`, short: "Basis gaps" } : { tone: "dated", text: "Planning evidence only", short: "Planning evidence" })
+  out.production = ev.status === "OK" ? (ev.missingEither ? { tone: "watch", text: `${batches(ev.missingEither)} with a material requirement exception`, short: "Requirement exceptions" } : { tone: "dated", text: "Planning evidence only", short: "Planning evidence" })
     : { tone: "unknown", text: "Material evidence not available", short: "Not available" };
   const di = ev.status === "OK" ? deficitInsight(doc) : null;
   out.materials = !di || !di.readable ? { tone: "unknown", text: "Material evidence not available", short: "Not available" }
