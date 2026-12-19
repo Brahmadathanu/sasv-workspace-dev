@@ -400,6 +400,7 @@ export const EI_PMR_MATERIAL_BLOBS = Object.freeze({
   "public/shared/js/production-execution-queue.js": "1f1d82dfec255037d039f5c50632d9a75eb135fe",
   "public/shared/periodic-reporting/sasv-periodic-reporting.css": "1bd856fa31a4c75eed4aabec69a7a519cda571c5",
   "public/shared/production-execution-queue.html": "7c5979ecd6d37422ad220cac88bcac81f3537267",
+  "scripts/periodic-reporting/client/client.test.mjs": "4cbf86f508938848e3a6cecec27b6dd0de890f73",
   "scripts/periodic-reporting/client/capture.mjs": "cc10c582393dcd7d5fd00927caf9ae9b28a2e694",
   "scripts/periodic-reporting/client/evidence-adversarial.test.mjs": "6dd9e403c761a6f45d303696aa2289351fd40137",
   "scripts/periodic-reporting/client/fixtures.mjs": "1687127810f1cc28f3d527230a8efe2dd7ac54db",
