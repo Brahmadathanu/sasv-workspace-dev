@@ -194,6 +194,13 @@ test("independent evidence: it does not depend on the queue gates; a legacy or c
   assert.equal(ec.status, "CONFLICT"); assert.match(prod(bad).groups[0].hint, /did not reconcile/);
   assert.doesNotMatch(text(briefingHtml(bad)), /Planning evidence only|ready/i);
   const mism = await getWith({ evidence: "mismatch" }); assert.equal(E.independentEvidence(mism).status, "CONFLICT");
+  // serving-layer freshness: stale, failed and not-yet-assessed evidence is never presented as current
+  for (const [state, re] of [["STALE_AGE", /older than the freshness limit/], ["STALE_DATE", /older than the freshness limit/], ["STALE_REFRESH_FAILED", /did not complete/], ["STALE_SOURCE_CHANGED", /changed after/], ["NOT_ESTABLISHED", /not been assessed yet/]]) {
+    const st = await get("daily"), ev0 = st.sections.material_shortages.data.independent_material_evidence;
+    ev0.state = state; ev0.evidence_current = false; ev0.freshness = { freshness_state: state, calculated_at: "2026-12-17T06:00:00+00:00" };
+    const es = E.independentEvidence(st); assert.equal(es.status, "STALE", state); assert.match(E.evidenceUnavailable(es), re, state);
+    assert.doesNotMatch(text(briefingHtml(st)), /Planning evidence only/i, `${state} is not shown as a current reading`);
+  }
   // a null claim count is refused when it carries a value
   const claim = await get("daily"); claim.sections.material_shortages.data.independent_material_evidence.physical_shortage_count = 0;
   assert.equal(E.independentEvidence(claim).status, "CONFLICT", "a physical-shortage count of zero is not displayed as zero");

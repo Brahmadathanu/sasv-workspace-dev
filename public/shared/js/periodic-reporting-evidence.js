@@ -94,6 +94,15 @@ export function independentEvidence(doc) {
   if (e === undefined || e === null) return { status: "LEGACY" }; // an older server: no independent evidence, nothing is reconstructed
   if (!obj(e) || e.contract !== EVIDENCE_CONTRACT) return { status: "LEGACY", invalid: true };
   const conflict = (why, extra = {}) => ({ status: "CONFLICT", state: String(e.state || "UNSTATED"), why, observedAt: e.observed_at || null, active: int(e.active_batches), evidenceRows: int(e.evidence_rows), evidenceKeys: int(e.evidence_keys), mismatched: int(e.mismatched_rows), invalid: int(e.invalid_rows), unsupported: int(e.unsupported_claim_rows), ...extra });
+  // Stale, failed or not-yet-assessed serving states: the earlier assessment is never shown as current, and no reading is inferred.
+  if (typeof e.state === "string" && (e.state === "NOT_ESTABLISHED" || e.state.startsWith("STALE_"))) {
+    const fr = obj(e.freshness) ? e.freshness : {}, when = ymd(fr.calculated_at || e.observed_at);
+    const why = e.state === "NOT_ESTABLISHED" ? "The material evidence has not been assessed yet, so no readiness reading is shown until the first assessment completes."
+      : e.state === "STALE_REFRESH_FAILED" ? `The latest material evidence refresh did not complete. The last successful assessment${when ? ` (${fmtDate(when)})` : ""} is not shown as current; a retry is scheduled.`
+      : e.state === "STALE_SOURCE_CHANGED" ? `Production stages or stock changed after the last material assessment${when ? ` (${fmtDate(when)})` : ""}, so that assessment is not shown as current; a refresh is queued.`
+      : `The last material assessment${when ? ` (${fmtDate(when)})` : ""} is older than the freshness limit, so it is not shown as current.`;
+    return { status: "STALE", state: e.state, why, observedAt: fr.calculated_at || e.observed_at || null };
+  }
   if (e.state !== "PLANNING_EVIDENCE_ONLY" || e.identity_reconciled !== true) return conflict("The source batch identities or evidence did not reconcile on the server, so no readiness reading is shown.");
   // Deliberately null claims: a value here would be an unsupported claim, and it is refused rather than displayed.
   if (["physical_shortage_count", "work_stoppage_count", "ready_batch_count"].some((k) => e[k] !== null && e[k] !== undefined)) return conflict("The server supplied a physical-shortage, stoppage or ready-batch count that this evidence cannot support. It was not used.");
@@ -161,7 +170,7 @@ export function evidenceUnavailable(ev) {
   if (ev.status === "OK") return null;
   if (ev.status === "EMPTY") return "The server reports no active batches, so there is no material evidence to read. This is not the same as unavailable evidence.";
   if (ev.status === "WITHHELD") return "Material evidence is withheld for your access. It needs production and materials rights and the Production Execution Queue and material-board permissions; nothing is reconstructed from other tabs.";
-  if (ev.status === "CONFLICT") return ev.why;
+  if (ev.status === "CONFLICT" || ev.status === "STALE") return ev.why;
   if (ev.status === "LEGACY") return "The server did not supply independent stage-aware material evidence (it is running an earlier version). No material readiness reading is shown, and none is inferred from queue flags or stock lines.";
   if (ev.status === "NOT_IN_REPORT") return "The material evidence section is not part of this report.";
   return "The material evidence could not be read for this report.";
