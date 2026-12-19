@@ -13,6 +13,7 @@ CREATE TABLE public.godown_aliases(alias_text text,godown_id bigint);
 CREATE TABLE public.tally_sales_vreg_snapshot(voucher_date date,godown_label text,tally_item_name text,billed_amount_value numeric);
 CREATE FUNCTION public.normalize_key(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(btrim(t)) $$;
 \ir prepared/valuation-641b-functions.sql
+\ir prepared/valuation-641b-priority-single-pass.sql
 -- Statement fixture: August 2026, draft run 180 (rolled back below so the signed-HTTP fixture keeps its exact row counts).
 SAVEPOINT data641b;
 CREATE OR REPLACE FUNCTION app_private.ei_production_bulk_rate(v_run bigint)
