@@ -14,6 +14,8 @@ CREATE TABLE public.tally_sales_vreg_snapshot(voucher_date date,godown_label tex
 CREATE FUNCTION public.normalize_key(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(btrim(t)) $$;
 \ir prepared/valuation-641b-functions.sql
 \ir prepared/valuation-641b-priority-single-pass.sql
+ALTER TABLE public.products ADD COLUMN uom_base text;
+\ir prepared/valuation-641c-uom-pack.sql
 -- Statement fixture: August 2026, draft run 180 (rolled back below so the signed-HTTP fixture keeps its exact row counts).
 SAVEPOINT data641b;
 CREATE OR REPLACE FUNCTION app_private.ei_production_bulk_rate(v_run bigint)
@@ -21,7 +23,8 @@ CREATE OR REPLACE FUNCTION app_private.ei_production_bulk_rate(v_run bigint)
  SELECT 23::bigint,'Kg'::text,5::numeric WHERE v_run IN (160,161,170,171)
  UNION ALL SELECT 31::bigint,'Kg'::text,1::numeric WHERE v_run IN (170,171)
  UNION ALL SELECT p::bigint,'Kg'::text,1::numeric FROM unnest(ARRAY[41,42,43,44,48]) p WHERE v_run=180 $$;
-INSERT INTO public.products VALUES(41,'Established bulk'),(42,'Provisional bulk'),(43,'Internal source bulk'),(44,'Missing rate bulk'),(45,'Component gap bulk'),(46,'No snapshot bulk'),(47,'Aug bottled'),(48,'Late bulk'),(49,'Transfer only');
+INSERT INTO public.products(id,item) VALUES(41,'Established bulk'),(42,'Provisional bulk'),(43,'Internal source bulk'),(44,'Missing rate bulk'),(45,'Component gap bulk'),(46,'No snapshot bulk'),(47,'Aug bottled'),(48,'Late bulk'),(49,'Transfer only');
+UPDATE public.products SET uom_base='Kg' WHERE id IN (41,42,43,44,45,46,48);
 INSERT INTO costing.v_costing_period_run_status(period_start,latest_success_run_id,approved_run_id) VALUES('2026-08-01',180,NULL);
 INSERT INTO costing.costing_refresh_run VALUES(180,'2026-08-01','2026-08-31','SUCCESS','SUCCESS');
 INSERT INTO costing.sku_material_cost_snapshot VALUES(41,'Kg',2,'READY',0,0,180),(42,'Kg',3,'REVIEW_REQUIRED',0,2,180),(43,'Kg',3,'REVIEW_REQUIRED',0,1,180),
