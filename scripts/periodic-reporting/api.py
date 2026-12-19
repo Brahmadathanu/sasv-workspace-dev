@@ -140,6 +140,26 @@ try:
     assert data["physical_stoppage_count"] is None
     assert "active_queue_coverage" not in (request("report_section", dict(daily, p_section="pipeline"), 2)["data"] or {})
     request("report_document", dict(daily, p_stages=["WIP"]), expected=400, error_code="22023")
+    for kind, day in [("daily","2026-12-14"),("weekly","2026-12-13"),("monthly","2026-11-30")]:
+        args = dict(p_kind=kind,p_end=day)
+        doc = request("report_document", args)
+        material = doc["sections"]["material_shortages"]["data"]
+        evidence = material["independent_material_evidence"]
+        assert evidence["identity_reconciled"] and evidence["active_batches"] == 8
+        assert evidence["state"] == "PLANNING_EVIDENCE_ONLY"
+        assert evidence["physical_shortage_count"] is None and evidence["work_stoppage_count"] is None
+        assert len(evidence["rows"]) == 8 and len(evidence["missing_basis"]) == 2
+        assert sum(x["batches"] for x in evidence["rm_status_counts"]) == 8
+        assert sum(x["batches"] for x in evidence["pm_status_counts"]) == 8
+        assert all(x["assessment"] != "PHYSICAL_SHORTAGE" for x in material["rows"])
+        preview = request("report_section", dict(args,p_section="material_shortages"))
+        pe = preview["data"]["independent_material_evidence"]
+        assert pe["rows"] is None and not pe["rows_included"]
+        assert pe["stages"] == evidence["stages"] and pe["rm_status_counts"] == evidence["rm_status_counts"]
+        restricted = request("report_section", dict(args,p_section="material_shortages"),2)
+        assert restricted["status"] == "WITHHELD" and restricted["data"] is None
+    print("INDEPENDENT_MATERIAL_REPORT_SIGNED_HTTP_PASS")
+
     trial = request("manufacturing_trial", {"p_stages":["FG_BULK","BOTTLED"]})
     assert trial["bank_issue_allowed"] is False and trial["bank_total"] is None
     assert trial["selected_stages"] == ["FG_BULK","BOTTLED"] and len(trial["rows"]) == 2
@@ -147,6 +167,64 @@ try:
     request("manufacturing_trial", {"p_stages":[]}, expected=400, error_code="22023")
     for who in [None, 2, 3]:
         request("manufacturing_trial", {"p_stages":["WIP"]}, who, 403 if who else 401)
+    # ---- Departmental statement through signed HTTP (after the current-observation assertions above) ----
+    psql("bank_http_fixture", "-f", "departmental-fixture-data.sql")
+    combos = [["WIP"], ["FG_BULK"], ["BOTTLED"], ["WIP", "FG_BULK"], ["WIP", "BOTTLED"], ["FG_BULK", "BOTTLED"], ["WIP", "FG_BULK", "BOTTLED"]]
+    oct_ = dict(p_kind="wip", p_end="2026-10-31")
+
+    def dept(args, stages, who=1):
+        doc = request("report_document", dict(args, p_stages=stages), who)
+        sec = doc["sections"]["wip"]
+        assert sec["status"] == "AVAILABLE" and doc["generation_state"] == "ON_DEMAND" and not any(k in doc for k in ("snapshot_id", "publication_state"))
+        data = sec["data"]
+        assert data["contract"] == "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1" and data["bank_issue_allowed"] is False
+        assert "bank_total" not in data and data["selected_stages"] == stages
+        assert set(data["stage_status"]) == set(stages)
+        assert all(r["stage"] in stages for r in data["rows"])
+        return data
+
+    for stages in combos:  # draft run; WIP is not established for October, so no combination with WIP can total
+        if stages == ["WIP"]:  # nothing can be established: the legacy answer, never a zero statement
+            request("report_document", dict(oct_, p_stages=stages), expected=500)
+            continue
+        data = dept(oct_, stages)
+        assert data["valuation"]["basis"] == "DRAFT_RUN" and data["valuation"]["rate_run_id"] == 170
+        if "WIP" in stages:
+            assert data["stage_status"]["WIP"] == {"status": "NOT_ESTABLISHED", "reason": "NO_MONTH_END_CAPTURE"}
+            assert not any(r["stage"] == "WIP" for r in data["rows"])
+        if "WIP" in stages or "FG_BULK" in stages:
+            assert data["totals_complete"] is False and data["statement_total"] is None, stages
+        if stages == ["BOTTLED"]:
+            assert data["totals_complete"] is True and data["statement_total"] == 51 and data["stage_totals"]["BOTTLED"] == 51
+        if "FG_BULK" in stages:  # late posting, missing identity, excluded negative lineage key: never a complete stage
+            fg = data["stage_status"]["FG_BULK"]
+            assert fg["status"] == "AVAILABLE" and fg["complete"] is False and fg["excluded_exception_keys"] == 1 and fg["unvalued_lines"] == 2
+            assert data["stage_totals"]["FG_BULK"] is None
+            assert any(r["unvalued_reason"] == "RECORDED_AND_BUSINESS_DATE_BALANCE_DIFFER" and r["quantity"] is None and r["value_exact"] is None for r in data["rows"])
+        if stages == ["WIP", "BOTTLED"]:  # available stage keeps its own scope-labelled subtotal
+            assert data["evidenced_scope"] == {"stages": ["BOTTLED"], "total": 51, "covers_all_selected": False}
+    # Approved rates take priority for the same cutoff.
+    psql("bank_http_fixture", "-c", "UPDATE costing.v_costing_period_run_status SET approved_run_id=171,approved_at=now(),approved_run_valuation_date='2026-10-31',official_valuation_date='2026-10-31' WHERE period_start='2026-10-01'")
+    approved = dept(oct_, ["BOTTLED"])
+    assert approved["valuation"]["basis"] == "APPROVED_RUN" and approved["valuation"]["rate_run_id"] == 171 and approved["statement_total"] == 51
+    assert all(r["rate_basis"] == "APPROVED_RUN:171" for r in approved["rows"])
+    psql("bank_http_fixture", "-c", "UPDATE costing.v_costing_period_run_status SET approved_run_id=NULL WHERE period_start='2026-10-01'")
+    # September: WIP exists only from a capture and is an estimate, never an evidenced total.
+    sep = dept(dict(p_kind="wip", p_end="2026-09-30"), ["WIP", "FG_BULK"])
+    assert sep["stage_status"]["WIP"]["value_basis"] == "STANDARD_COST_ESTIMATE" and sep["stage_status"]["WIP"]["complete"] is False
+    assert sep["stage_status"]["FG_BULK"]["status"] == "NOT_ESTABLISHED" and sep["statement_total"] is None and sep["totals_complete"] is False
+    row = next(r for r in sep["rows"] if r["row_key"] == "WIP:22:A")
+    assert row["value_exact"] is None and row["estimated_value"] == 25 and row["value_basis"] == "STANDARD_COST_ESTIMATE"
+    assert "not an evidenced inventory value" in sep["valuation"]["footer"]
+    # No evidence for any selected stage keeps the legacy answer; permissions are unchanged.
+    request("report_document", dict(p_kind="wip", p_end="2026-08-31", p_stages=["WIP"]), expected=500)
+    for who in [None, 2, 3]:
+        request("report_document", dict(oct_, p_stages=["BOTTLED"]), who, 403 if who else 401)
+    request("report_document", dict(oct_, p_stages=["UNKNOWN"]), expected=400, error_code="22023")
+    request("report_document", dict(oct_, p_stages=[]), expected=400, error_code="22023")
+    # The approved November bank close is untouched by the departmental path.
+    assert request("report_document", dict(p_kind="wip", p_end="2026-11-30", p_stages=["FG_BULK"]))["sections"]["wip"]["data"]["bank_total"] == 15
+    print("DEPARTMENTAL_SIGNED_HTTP_ACCEPTANCE: seven combinations, draft and approved rates, unavailable and incomplete stages, permissions passed")
     print("BANK_TRIAL_SIGNED_HTTP_ACCEPTANCE: no bank total, stage filters and issuer denials passed")
     print("BANK_SIGNED_HTTP_ACCEPTANCE: seven selections, default, invalid inputs, issuer isolation and queue coverage passed")
 finally:
