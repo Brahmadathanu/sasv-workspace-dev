@@ -1,13 +1,13 @@
 // Periodic Management Reporting — management report composition (daily, weekly, monthly).
 // Builds HTML strings from a document of sections (the complete on-demand report or the restricted preview). One composition feeds three outputs:
 // the screen/A4 report, the portrait share cards and the annexures. It displays server figures; it derives none.
-import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261219-pr16";
-import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261219-pr16";
-import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261219-pr16";
-import { story } from "./periodic-reporting-story.js?v=20261219-pr16";
-import * as M from "./periodic-reporting-model.js?v=20261219-pr16";
+import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261219-pr17";
+import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261219-pr17";
+import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261219-pr17";
+import { story } from "./periodic-reporting-story.js?v=20261219-pr17";
+import * as M from "./periodic-reporting-model.js?v=20261219-pr17";
 import { yieldText, pipelineTotals, exceptionReason, humanise, pipelineStateLabel, evidenceLabel, measureLabel } from "./ei-production-model.js?ei-r8=24";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261219-pr16";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261219-pr17";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -119,10 +119,11 @@ function rankPanel(doc, ctx, id, title, key, noun, n, wide) {
   return gated(doc, ctx, id, title, key, [key], () => {
     const r = M.rankRows(doc, key);
     if (!r.rows.length) return `<p class="pr-state pr-state-unavail">No rows returned for this period.</p>`;
-    const top = M.topByCurrent(r.rows, n);
+    const assignedOnly = key === "sales_territory" ? r.rows.filter((x) => !M.isUnmapped(x)) : r.rows, un = key === "sales_territory" ? M.territoryLeaders(r.rows).unassigned : null;
+    const top = M.topByCurrent(assignedOnly, n);
     const g = (x) => (x.gYa !== null ? `<span class="pr-gchip ${x.gYa >= 0 ? "up" : "down"}">${x.gYa >= 0 ? "▲" : "▼"} ${esc(fmtPct(Math.abs(x.gYa)))} vs yr-ago</span>` : x.gPre !== null ? `<span class="pr-gchip ${x.gPre >= 0 ? "up" : "down"}">${x.gPre >= 0 ? "▲" : "▼"} ${esc(fmtPct(Math.abs(x.gPre)))} vs prev</span>` : "");
     return partialNote(doc, key, ctx) + rankBars(top.map((x) => ({ label: x.label, value: x.current, text: `${fmtInr(x.current)}${x.share !== null ? ` · ${fmtPct(x.share)}` : ""}`, chips: g(x) })), { tone: key === "sales_territory" ? "green" : key === "sales_products" ? "teal" : "blue" })
-      + `<p class="pr-note">Top ${top.length} of ${fmtInt(r.total ?? r.rows.length)} ${esc(noun)} by observed sales. Shares and growth are the server's figures; the complete list is in the annexure.</p>`;
+      + `<p class="pr-note">Top ${top.length} of ${fmtInt(key === "sales_territory" ? assignedOnly.length : r.total ?? r.rows.length)} ${key === "sales_territory" ? "assigned " : ""}${esc(noun)} by observed sales; the complete list is in the annexure.${un ? ` ${esc(fmtInr(un.value))}${un.share != null ? ` (${esc(fmtPct(un.share))})` : ""} of sales is not assigned to a territory and is not ranked.` : ""}</p>`;
   }, { wide, kicker: "Sales" });
 }
 
@@ -302,7 +303,7 @@ function qualityPanel(doc, ctx) {
 }
 function describeQuality(k, d) {
   if (!d) return "";
-  if (k === "sales_coverage") return `Latest mapped sales date ${fmtDate(d.latest_mapped_date)}${d.latest_raw_date ? ` · latest raw ${fmtDate(d.latest_raw_date)}` : ""} · import ${humanise(d.import_completeness || "unknown").toLowerCase()}.`;
+  if (k === "sales_coverage") { const ru = M.rawUnmapped({ sections: { sales_coverage: { data: d, status: "AVAILABLE" } } }); return `Latest mapped sales date ${fmtDate(d.latest_mapped_date)}${d.latest_raw_date ? ` · latest raw ${fmtDate(d.latest_raw_date)}` : ""} · import ${humanise(d.import_completeness || "unknown").toLowerCase()}.${ru && ru.unmapped ? ` ${fmtInt(ru.unmapped)} of ${fmtInt(ru.rows)} raw rows (${fmtInr(ru.value)}${ru.share != null ? `, ${fmtPct(ru.share)}` : ""}) are not mapped to a SKU alias and are not in the sales figures.` : ""}`; }
   if (k === "sales_refresh") return `Refresh job ${humanise(d.refresh_job_status || "unknown").toLowerCase()} · coverage ${humanise(d.coverage || "unknown").toLowerCase()}.`;
   if (k === "sales_comparison") return `Comparison anchor ${fmtDate(d.anchor)}.`;
   return "";
@@ -364,7 +365,7 @@ function dSales(doc, ctx) {
   const cmp = (key, title, t, labels) => gated(doc, ctx, key, title, key === "sales-day" ? "sales" : "sales_mtd", [key === "sales-day" ? "sales" : "sales_mtd"], () => (t ? compare3([t.current?.amount ?? null, t.previous?.amount ?? null, t.prior?.amount ?? null], (v) => fmtInr(v), { labels }) : `<p class="pr-state pr-state-unavail">Not available.</p>`), {});
   const top = (key, title, n) => gated(doc, ctx, key, title, key, [key], () => {
     const r = M.rankRows(doc, key); if (!r.rows.length) return `<p class="pr-state pr-state-unavail">No rows returned.</p>`;
-    const t = M.topByCurrent(r.rows, n);
+    const t = M.topByCurrent(key === "sales_territory" ? r.rows.filter((x) => !M.isUnmapped(x)) : r.rows, n);
     return rankBars(t.map((x) => ({ label: x.label, value: x.current, text: `${fmtInr(x.current)}${x.share !== null ? ` · ${fmtPct(x.share)}` : ""}` })), { tone: key === "sales_territory" ? "green" : "teal" });
   }, {});
   return `<div class="pr-pair">${cmp("sales-day", "", day, ["Yesterday", "Previous day", "Same day last year"])}${cmp("sales-mtd", "", mtd, ["Month to date", "Previous month, same days", "Last year, same month"])}</div>

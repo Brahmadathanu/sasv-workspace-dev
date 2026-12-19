@@ -180,7 +180,7 @@ for (const [name, wipState] of [["a departmental statement (no Finance approval)
     const [csvDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="csv"]')]);
     assert.equal(csvDl.suggestedFilename(), "SASV-Manufacturing-Inventory-2026-11-WIP-BOTTLED.csv");
     const raw = fs.readFileSync(await csvDl.path(), "utf8"), cells = csvCells(raw);
-    assert.deepEqual(cells[0], ["Stage", "Product ID", "Product", "SKU ID", "SKU", "Batch", "Sub-stage", "UOM", "Quantity", "Rate", "Rate basis", "Value", "Value basis", "Standard-cost estimate"]);
+    assert.deepEqual(cells[0], ["Stage", "Product ID", "Product", "SKU ID", "SKU", "Batch", "Sub-stage", "UOM", "Quantity", "Rate", "Rate basis", "Value", "Value basis", "Standard-cost estimate", "Valuation class", "Valuation reason", "Provisional value"]);
     const blank = cells.findIndex((c) => c.length === 1 && c[0] === ""), table = blank < 0 ? cells : cells.slice(0, blank);
     assert.ok(blank < 0 || cells.slice(blank + 1).every((c) => c[0] === "Note"), "only notes follow the table");
     assert.equal(table.length - 1, rows.length, "the CSV has exactly the displayed lines");
