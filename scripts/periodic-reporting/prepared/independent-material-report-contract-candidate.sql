@@ -1,61 +1,5 @@
--- Prepared contract only; no production execution. Preserve existing section permission boundary.
-CREATE OR REPLACE FUNCTION periodic_private.independent_material_evidence(include_rows boolean)
-RETURNS jsonb LANGUAGE sql STABLE SET search_path TO 'pg_catalog'
-AS $function$
-WITH e AS MATERIALIZED (
- SELECT * FROM periodic_private.v_independent_stage_material_evidence
-), pipeline AS MATERIALIZED (
- SELECT product_id,batch_number,primary_state FROM public.v_batch_canonical_in_process_keyed
- WHERE primary_state<>'TRANSFERRED_ONLY'
-), reconciliation AS (
- SELECT
- (SELECT count(*) FROM pipeline) pipeline_rows,
- (SELECT count(*) FROM e) evidence_rows,
- (SELECT count(DISTINCT (product_id,batch_number)) FROM e) evidence_keys,
- (SELECT count(*) FROM e WHERE product_id IS NULL OR nullif(btrim(batch_number),'') IS NULL OR primary_state IS NULL OR rm_planning_status IS NULL OR pm_planning_status IS NULL) invalid_rows,
- (SELECT count(*) FROM ((SELECT product_id,batch_number,primary_state FROM pipeline EXCEPT ALL SELECT product_id,batch_number,primary_state FROM e) UNION ALL
- (SELECT product_id,batch_number,primary_state FROM e EXCEPT ALL SELECT product_id,batch_number,primary_state FROM pipeline)) mismatch) mismatched_rows,
- (SELECT count(*) FROM e WHERE confirmed_physical_shortage IS NOT NULL OR confirmed_work_stoppage IS NOT NULL) unsupported_claim_rows
-), stages AS (
- SELECT primary_state,count(*) batches,
- count(*) FILTER(WHERE coalesce(mandatory_bom_lines,0)=0) missing_rm_basis,
- count(*) FILTER(WHERE coalesce(pm_mandatory_lines,0)=0) missing_pm_basis,
- count(*) FILTER(WHERE coalesce(mandatory_bom_lines,0)=0 AND coalesce(pm_mandatory_lines,0)=0) missing_both_basis,
- count(*) FILTER(WHERE coalesce(mandatory_bom_lines,0)=0 OR coalesce(pm_mandatory_lines,0)=0) missing_either_basis
- FROM e GROUP BY 1
-), rm AS (
- SELECT primary_state,rm_planning_status status,count(*) batches FROM e GROUP BY 1,2
-), pm AS (
- SELECT primary_state,pm_planning_status status,count(*) batches FROM e GROUP BY 1,2
-), dates AS (
- SELECT CASE WHEN count(rm_book_as_of)=count(*) AND min(rm_book_as_of)=max(rm_book_as_of) THEN min(rm_book_as_of) END rm_book_as_of,
- CASE WHEN count(pm_book_as_of)=count(*) AND min(pm_book_as_of)=max(pm_book_as_of) THEN min(pm_book_as_of) END pm_book_as_of FROM e
-), ok AS (
- SELECT *,pipeline_rows=evidence_rows AND evidence_rows=evidence_keys AND invalid_rows=0 AND mismatched_rows=0 AND unsupported_claim_rows=0 AS reconciled FROM reconciliation
-), detail AS (
- SELECT product_id,batch_number,primary_state,rm_planning_status,pm_planning_status,rm_evidence_status,pm_evidence_status,
- mandatory_bom_lines,recorded_bom_outstanding_lines,rm_issue_review_lines,outstanding_book_deficit_lines,unresolved_outstanding_lines,
- pm_mandatory_lines,pm_book_evidence_gaps,pm_gross_book_deficit_lines,pm_gross_population_contention_lines,pm_approx_groups,pm_issue_unit_gaps,
- intermediate_storage,packing_observed,rm_book_as_of,pm_book_as_of,
- coalesce(mandatory_bom_lines,0)=0 missing_rm_basis,coalesce(pm_mandatory_lines,0)=0 missing_pm_basis
- FROM e
-)
-SELECT jsonb_build_object('contract','INDEPENDENT_STAGE_MATERIAL_EVIDENCE_V1','scope','CURRENT_ACTIVE_BATCHES',
- 'basis','DATED_BOOK_AND_CANONICAL_REQUIREMENT_PLANNING_EVIDENCE_NOT_PHYSICAL_STOPPAGE','observed_at',statement_timestamp(),
- 'state',CASE WHEN reconciled THEN 'PLANNING_EVIDENCE_ONLY' ELSE 'SOURCE_IDENTITY_OR_EVIDENCE_CONFLICT' END,
- 'active_batches',pipeline_rows,'evidence_rows',evidence_rows,'evidence_keys',evidence_keys,'identity_reconciled',reconciled,
- 'mismatched_rows',mismatched_rows,'invalid_rows',invalid_rows,'unsupported_claim_rows',unsupported_claim_rows,
- 'rm_book_as_of',dates.rm_book_as_of,'pm_book_as_of',dates.pm_book_as_of,
- 'physical_shortage_count',NULL,'work_stoppage_count',NULL,'ready_batch_count',NULL,
- 'stages',CASE WHEN reconciled THEN (SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY primary_state),'[]') FROM stages s) END,
- 'rm_status_counts',CASE WHEN reconciled THEN (SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY primary_state,status),'[]') FROM rm r) END,
- 'pm_status_counts',CASE WHEN reconciled THEN (SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY primary_state,status),'[]') FROM pm p) END,
- 'missing_basis',CASE WHEN reconciled THEN (SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY primary_state,product_id,batch_number),'[]') FROM detail d WHERE missing_rm_basis OR missing_pm_basis) END,
- 'rows_included',reconciled AND include_rows,
- 'rows',CASE WHEN reconciled AND include_rows THEN (SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY primary_state,product_id,batch_number),'[]') FROM detail d) END)
- FROM ok CROSS JOIN dates
-$function$;
-REVOKE ALL ON FUNCTION periodic_private.independent_material_evidence(boolean) FROM PUBLIC,anon,authenticated;
+-- Report adapter: consumes the shared serving layer (material-readiness-serving-layer.sql must be applied first).
+-- Preserves existing section permission boundary.
 
 CREATE OR REPLACE FUNCTION periodic_private.constraints_v1(m date)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path TO 'pg_catalog'
@@ -316,7 +260,7 @@ BEGIN
    INTO blocker_evidence;
    v:=coalesce(v,jsonb_build_object('rows','[]'::jsonb))||jsonb_build_object(
      'blocker_evidence',blocker_evidence,
-     'independent_material_evidence',periodic_private.independent_material_evidence(complete));
+     'independent_material_evidence',app_private.material_readiness_serving_v1(complete));
    src:='independent_stage_material_evidence+queue_allocation_diagnostics';
 
  WHEN 'procurement' THEN src:='v_purchases_by_item'; v:=periodic_private.purchases(f,d); reason:='OBSERVED_VOUCHERS_ONLY'; s:='PARTIAL';
