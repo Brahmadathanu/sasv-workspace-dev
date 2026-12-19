@@ -190,8 +190,9 @@ test("the unmapped-territory note is generated from the actual proportion of sal
   const card = briefingCards(doc).find((c) => c.id === "sales");
   const share = rankRows(doc, "sales_territory").rows.find(isUnmapped).share;
   assert.ok(share > 0 && share < 50, `a minority share (${share})`);
-  assert.match(card.note, new RegExp(`^${String(share.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })).replace(".", "\\.")}% of sales value is not assigned to a territory$`));
-  assert.ok(card.note.length < 60, "the card and infographic statement is concise");
+  const pct = share.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  assert.equal(card.note, "", "the unassigned share is a row of the card, so it is not repeated as a note");
+  assert.equal(card.rows.filter((r) => /Not assigned to a territory/.test(r.label) && r.value.includes(`${pct}%`)).length, 1, "the proportion is stated exactly once");
   const full = territoryNote(rankRows(doc, "sales_territory").rows);
   assert.doesNotMatch(full, /^Most sales/, "a minority is never described as most sales");
   assert.match(full, /is not assigned to a territory/); assert.doesNotMatch(full, /Debtor KYC updates are still in progress/, "no fixed reason: the reason comes from the server");
