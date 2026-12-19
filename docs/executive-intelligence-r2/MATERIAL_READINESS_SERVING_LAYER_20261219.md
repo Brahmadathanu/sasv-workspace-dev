@@ -52,7 +52,13 @@ the PWA then shows no readiness reading and says why (it never shows a stale ass
 * Seven statement stage combinations: six AVAILABLE; `["WIP"]` alone still refuses with the approved-reconciled-close requirement (unchanged).
 * ACLs: serving functions and tables `{postgres}` only; the two public RPCs execute for `authenticated` only.
 * Storage: control 32 KB; current table 188 KB after the first refresh, 311 KB after three (dead tuples before autovacuum; autovacuum threshold 200). Rollback defs 80 KB.
-  See the receipt for the later measurement.
+  After autovacuum (it ran automatically): 0 dead tuples, current table 264 KB (heap 184 KB, index 40 KB), so repeated refreshes do not grow storage without bound.
+
+## Acceptance tests (all passed)
+PostgreSQL 16 and 17 hosted CI plus local signed HTTP (PostgREST): initial refresh, exact parity, aggregate parity, five repeated refreshes (one run id, 372 rows, no growth),
+duplicate-key, unsupported-claim and missing-row failures that preserve the previous assessment and read as `STALE_REFRESH_FAILED`, retry after 15 min, `STALE_AGE`, `STALE_DATE`,
+stage change and stock change detection with throttling, manual request (authorised, denied, rate limited, executed by tick), permissions, and Daily/Weekly/Monthly report integration.
+Separate two-session test: a concurrent refresh returns `SKIPPED_REFRESH_IN_PROGRESS`, and a reader during a refresh sees the previous complete assessment. Rollback script verified: original functions restored byte-for-byte, all serving objects removed.
 
 ## Rollback
 `scripts/periodic-reporting/prepared/material-readiness-serving-rollback.sql` restores the exact captured `constraints_v1` and `section_v1`, unschedules jobs 81/82 and drops every serving object.
