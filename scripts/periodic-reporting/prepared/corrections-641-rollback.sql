@@ -1,4 +1,4 @@
--- Restores the exact pre-#641 definitions captured by migration 20261219200000 and drops the new helpers.
+-- Restores the exact pre-#641 definitions captured by migration 20261219031139 and drops the new helpers.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 DO $rb$ DECLARE d record; BEGIN
