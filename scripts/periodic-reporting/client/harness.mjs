@@ -22,7 +22,7 @@ const STUB = `export function createClient(url, key) {
   return self;
 }`;
 
-export const TOKEN_A = "20261219-pr17", TOKEN_B = "20261219-pr18";
+export const TOKEN_A = "20261219-pr18", TOKEN_B = "20261219-pr19";
 // Static server for public/. Also: "/sw-under-test.js" = the REAL public/sw.js with only the install-time PRECACHE list emptied (its hosts are not
 // reachable from every test machine); the fetch/caching logic is untouched. server.release.on simulates the next release by swapping the Periodic
 // Reporting cache-bust token in text assets; server.hits counts requests per URL (path + query).

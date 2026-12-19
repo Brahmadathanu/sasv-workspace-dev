@@ -2,10 +2,10 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261219-pr17";
-import { esc } from "./periodic-reporting-charts.js?v=20261219-pr17";
-import * as M from "./periodic-reporting-model.js?v=20261219-pr17";
-import * as E from "./periodic-reporting-evidence.js?v=20261219-pr17";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261219-pr18";
+import { esc } from "./periodic-reporting-charts.js?v=20261219-pr18";
+import * as M from "./periodic-reporting-model.js?v=20261219-pr18";
+import * as E from "./periodic-reporting-evidence.js?v=20261219-pr18";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -67,7 +67,7 @@ function salesCard(doc, mk) {
   const tc = terrR?.totals?.cur;
   if (tc && (tc.billed != null || tc.actual != null)) rows.push(row("SKU units billed", tc.billed != null ? fmtPkg(tc.billed) : "not available", "", tc.actual != null ? `${fmtPkg(tc.actual)} actual SKU units` : ""));
   if (tc?.customers != null) rows.push(row("Purchasing customers", fmtInt(tc.customers)));
-  return { id: "sales", title: "Sales Performance", marker: mk.sales, lead: { label: `Recorded sales value for the ${n}`, value: t?.current?.amount != null ? inrWords(t.current.amount) : "not available" }, rows, note: terrR ? M.territoryNote(terrR.rows, { short: true }) : "" };
+  return { id: "sales", title: "Sales Performance", marker: mk.sales, lead: { label: `Recorded sales value for the ${n}`, value: t?.current?.amount != null ? inrWords(t.current.amount) : "not available" }, rows, note: terrR && !tl?.unassigned ? M.territoryNote(terrR.rows, { short: true }) : "" }; // the unassigned share is already a row: never print it twice
 }
 
 // The canonical pipeline position as a table model (shared by the screen, the PDF and the infographic): status, distinct batches and, from the independent
@@ -170,6 +170,7 @@ function materialsCard(doc, mk) {
   if (mc) for (const c of mc.cols.filter((x) => x.code === "IND" || x.code === "RM" || x.code === "PM")) prio.push(row(`${c.short} priority material`, c.priority?.name || (c.code === "IND" ? "not available" : "not established"), c.priority ? "warn" : "", c.priority ? priorityMaterialLine(c.priority) : c.code === "IND" ? "needs governed consumption and cover evidence" : "material evidence is assessed per batch, so no per-material ranking is made"));
   groups.push({ title: "Stock by category", rows: [], table: mc ? materialsMatrix(mc) : null });
   groups.push({ title: "Priority materials", rows: prio, urgent: true });
+  const rpx = E.rmPriority(doc); if (rpx?.established && rpx.exceptionBatches) act.push(row("Batches with a stock-record exception on a raw material", fmtInt(rpx.exceptionBatches), "warn", "record issues to correct, not measured shortages"));
   groups.push({ title: "Dated book-stock evidence", rows: act });
   const pos = [];
   if (m?.scope?.rows != null) pos.push(row("Material lines recorded", fmtInt(m.scope.rows), "", "one line per stock item, including zero and negative"));

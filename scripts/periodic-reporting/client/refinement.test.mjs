@@ -763,7 +763,8 @@ test("sales: the territory statement is concise in the infographic and full in t
   const doc = await get("daily"), rows = doc.sections.sales_territory.data.rows;
   const top = [...rows].sort((a, b) => Number(b.current?.sales_value) - Number(a.current?.sales_value))[0]; top.key = null; top.label = "Unresolved or missing";
   const ig = text(briefingHtml(doc)), pdf = pdfText(doc);
-  assert.match(ig, /\d+\.\d% of sales value is not assigned to a territory/);
+  assert.equal((ig.match(/Not assigned to a territory/g) || []).length, 1, "the unassigned proportion appears once in the infographic");
+  assert.match(ig, /Not assigned to a territory[^%]*\d+\.\d%/);
   assert.doesNotMatch(ig, /Debtor KYC/);
   assert.doesNotMatch(pdf, /Debtor KYC updates are still in progress/, "the reason is the server's, never a fixed sentence");
   assert.match(pdf, /is not assigned to a territory/);
