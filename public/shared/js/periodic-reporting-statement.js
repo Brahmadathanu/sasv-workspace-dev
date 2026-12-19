@@ -164,7 +164,7 @@ export function unavailableHtml(st, { denied = false } = {}) {
 /** The message for a refusal of the call: 55000 = the server has no statement source for the month, 42501 = no permission. */
 export function refusalMessage(code, stages = null) {
   if (code === "55000" && Array.isArray(stages) && stages.length === 1 && stages[0] === "WIP") return "The server cannot issue a WIP-only statement for this month: it requires an approved, reconciled close, and none is recorded. Other stage selections and the other reports are not affected; nothing is estimated here.";
-  if (code === "55000") return "The server has no manufacturing inventory statement for this selection and month. Nothing is estimated here.";
+  if (code === "55000") return "The server has no manufacturing inventory statement for this month yet.";
   if (code === "42501") return "You do not have permission for the manufacturing statement.";
   return null;
 }

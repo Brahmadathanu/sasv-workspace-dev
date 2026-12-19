@@ -200,3 +200,9 @@ test("production-length numeric tokens (up to 120 characters) parse exactly: eve
     void rawText;
   }
 });
+
+test("refusal wording: a WIP-only refusal says what the server requires; other selections keep the neutral message", () => {
+  assert.match(ST.refusalMessage("55000", ["WIP"]), /WIP-only statement.*approved, reconciled close/);
+  assert.match(ST.refusalMessage("55000", ["WIP", "FG_BULK"]), /no manufacturing inventory statement for this month yet/);
+  assert.match(ST.refusalMessage("55000"), /no manufacturing inventory statement for this month yet/);
+});

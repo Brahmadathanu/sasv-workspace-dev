@@ -392,7 +392,7 @@ export const EI_PMR_MATERIAL_BLOBS = Object.freeze({
   "public/shared/js/periodic-reporting-model.js": "75f3effbb22fc8a9b8f03dccb503a6f21a590abe",
   "public/shared/js/periodic-reporting-pdf.js": "d188c8649ab3acd110329c3333ad8fed390a0230",
   "public/shared/js/periodic-reporting-report.js": "894be87c85b134623171010256296d2866f64258",
-  "public/shared/js/periodic-reporting-statement.js": "86167517055f028e8a2ff12241d254681b56c110",
+  "public/shared/js/periodic-reporting-statement.js": "498ba43770b4a4c74f7959bd3ed4292436d75950",
   "public/shared/js/periodic-reporting-story.js": "2b189ba727a9a7e7e7033fbe593c7586ead2748a",
   "public/shared/js/periodic-reporting-view.js": "856e9d5a21d30ba5a4dea08ba1feca41f132e1fd",
   "public/shared/js/periodic-reporting-wip.js": "aff2deac9d56c46a51d5bd546423aa5f3209522d",
@@ -409,7 +409,7 @@ export const EI_PMR_MATERIAL_BLOBS = Object.freeze({
   "scripts/periodic-reporting/client/peq-compat.test.mjs": "d77f9e7ba6635f11c9ed3108a959ee4058a9d1e3",
   "scripts/periodic-reporting/client/peq-pwa.test.mjs": "9c55d25710c33119fbf3d936b52db4ad94627a88",
   "scripts/periodic-reporting/client/refinement.test.mjs": "ceb13767e2bd2a2df162a342cdc3fc05505fa3f8",
-  "scripts/periodic-reporting/client/statement.test.mjs": "efdaa56de50a16c4f964b12e1681b7bc7a2ab620"
+  "scripts/periodic-reporting/client/statement.test.mjs": "772206b5a7b853f3f71e4ab82bf1fe6b22004dc5"
 });
 export const eiPmrMaterialPins = (branch) => (EI_PMR_MATERIAL_BRANCHES.includes(branch) ? Object.entries(EI_PMR_MATERIAL_BLOBS) : []);
 
