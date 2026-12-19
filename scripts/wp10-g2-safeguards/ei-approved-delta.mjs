@@ -410,7 +410,8 @@ export const EI_PMR_MATERIAL_BLOBS = Object.freeze({
   "scripts/periodic-reporting/client/peq-compat.test.mjs": "d77f9e7ba6635f11c9ed3108a959ee4058a9d1e3",
   "scripts/periodic-reporting/client/peq-pwa.test.mjs": "9529f1c6506adc53ed2b5a20b1ee7a19af45d9d7",
   "scripts/periodic-reporting/client/refinement.test.mjs": "1ddc61ae52eca23476d38a202913b078fc018a84",
-  "scripts/periodic-reporting/client/statement.test.mjs": "772206b5a7b853f3f71e4ab82bf1fe6b22004dc5"
+  "scripts/periodic-reporting/client/statement.test.mjs": "772206b5a7b853f3f71e4ab82bf1fe6b22004dc5",
+  "scripts/periodic-reporting/client/valuation.test.mjs": "22d37a255ab55b33a7518005e6d075210e8c00ab"
 });
 export const eiPmrMaterialPins = (branch) => (EI_PMR_MATERIAL_BRANCHES.includes(branch) ? Object.entries(EI_PMR_MATERIAL_BLOBS) : []);
 
