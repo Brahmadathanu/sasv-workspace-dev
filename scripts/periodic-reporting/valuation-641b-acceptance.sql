@@ -61,7 +61,7 @@ BEGIN
  ASSERT r->>'valuation_class'='PROVISIONAL' AND r->'value_exact'='null'::jsonb AND (r->>'value_provisional')::numeric=4 AND r->>'rate_basis'='DRAFT_RUN:180:PROVISIONAL'
    AND (r#>>'{provenance,stale_purchase_rate_lines}')::int=1 AND (r#>>'{provenance,manual_rate_lines}')::int=1, r::text;
  r:=(SELECT x FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='BOTTLED:47:QB:140');
- ASSERT r->>'valuation_class'='PROVISIONAL' AND (r->>'value_provisional')::numeric=18 AND r->'value_exact'='null'::jsonb, r::text;
+ ASSERT r->>'valuation_class'='PROVISIONAL' AND (r->>'value_provisional')::numeric=18 AND r->'value_exact'='null'::jsonb AND r->>'uom'='PACK', r::text;
  -- Unavailable, each with its own specific reason: no partial cost, no substitution.
  ASSERT (SELECT x->>'valuation_reason' FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='FG_BULK:43:B')='INTERNAL_SOURCE_REVIEW_REQUIRED';
  ASSERT (SELECT x->>'valuation_reason' FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='FG_BULK:44:B')='RM_RATE_MISSING';

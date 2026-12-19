@@ -112,7 +112,7 @@ BEGIN
           'balance_evidence',periodic_private.dept_balance_evidence(x->>'stage',(x->>'product_id')::bigint,x->>'batch_number',(x->>'sku_id')::bigint,p_end,p_cutoff))
         WHEN x->>'unvalued_reason'='BATCH_IDENTITY_NOT_ESTABLISHED' THEN x||jsonb_build_object('valuation_class','UNAVAILABLE','valuation_reason','BATCH_IDENTITY_NOT_ESTABLISHED')
         WHEN c.valuation_class='PROVISIONAL' AND x->>'quantity' IS NOT NULL THEN x||jsonb_build_object('valuation_class','PROVISIONAL','valuation_reason','PROVISIONAL_RATE_WITH_REVIEWED_WARNINGS',
-          'unvalued_reason','PROVISIONAL_RATE_WITH_REVIEWED_WARNINGS','uom',coalesce(baseuom->>(x->>'product_id'),c.uom),'uom_source',CASE WHEN baseuom ? (x->>'product_id') THEN 'PRODUCT_BASE_UOM' ELSE 'RATE_UOM' END,'rate',c.rate,'rate_basis',(SELECT j->'valuation'->>'basis')||':'||p_run||':PROVISIONAL',
+          'unvalued_reason','PROVISIONAL_RATE_WITH_REVIEWED_WARNINGS','uom',CASE WHEN x->>'stage'='FG_BULK' THEN coalesce(baseuom->>(x->>'product_id'),c.uom) ELSE x->>'uom' END,'uom_source',CASE WHEN x->>'stage'<>'FG_BULK' THEN 'PACK' WHEN baseuom ? (x->>'product_id') THEN 'PRODUCT_BASE_UOM' ELSE 'RATE_UOM' END,'rate',c.rate,'rate_basis',(SELECT j->'valuation'->>'basis')||':'||p_run||':PROVISIONAL',
           'value_provisional',(x->>'quantity')::numeric*c.rate,'provenance',c.provenance)
         ELSE x||jsonb_build_object('valuation_class','UNAVAILABLE','valuation_reason',coalesce(c.reason,CASE x->>'stage' WHEN 'FG_BULK' THEN 'NO_COSTING_SNAPSHOT_FOR_PRODUCT' ELSE 'NO_SKU_COST_SNAPSHOT' END),'provenance',c.provenance) END
    ORDER BY ord),'[]') INTO out_rows
