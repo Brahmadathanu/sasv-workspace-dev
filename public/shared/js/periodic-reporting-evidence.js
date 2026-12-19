@@ -1,0 +1,285 @@
+// Periodic Management Reporting — independent stage-aware material evidence (INDEPENDENT_STAGE_MATERIAL_EVIDENCE_V1) and the queue diagnostic.
+// Pure and DOM-free. Everything here READS the server's canonical counts; nothing is recalculated. The evidence is dated book and planning evidence for
+// the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
+// work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
+// contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
+import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261218-pr15";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261218-pr15";
+
+const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
+const arr = (v) => (Array.isArray(v) ? v : []);
+const ymd = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
+const int = (v) => { const n = num(v); return n !== null && Number.isInteger(n) && n >= 0 ? n : null; };
+
+export const EVIDENCE_CONTRACT = "INDEPENDENT_STAGE_MATERIAL_EVIDENCE_V1";
+export const QUEUE_CONTRACT = "PIPELINE_QUEUE_READINESS_V1";
+export const STAGES = Object.freeze(PIPELINE_ORDER.filter((s) => s !== "TRANSFERRED_ONLY"));
+export const STAGE_LABEL = Object.freeze({ NOT_INITIATED: "Not initiated", WIP: "Work in process", FG_BULK: "Finished bulk", BOTTLED: "Bottled stock", MIXED: "Mixed stages" });
+const STAGE_ADJ = Object.freeze({ NOT_INITIATED: "not-initiated", WIP: "work-in-process", FG_BULK: "finished-bulk", BOTTLED: "bottled", MIXED: "mixed-stage" });
+export const stageLabel = (s) => STAGE_LABEL[s] || String(s || "Unknown stage").replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+
+// ---- exhaustive status wording -----------------------------------------------------------------------------------------------------------
+// Every status the server's planning and evidence layers can return (perf candidate and stage evidence candidate), in plain management language.
+// v = verb (conjugated for one or many), rest = the predicate, short = a table label, group = how it is read:
+//   deficit   a dated book-stock deficit on a mandatory item (book discrepancy, not a physical count)
+//   contend   shared gross demand against the same book stock (competition between batches, not a shortage)
+//   review    records to reconcile or resolve before the position can be read
+//   basis     the mandatory requirement basis is missing
+//   context   a stage fact that is not a requirement or a problem
+//   neutral   no gross deficit observed in book evidence (not allocated, not readiness)
+export const RM_STATUS = Object.freeze({
+  DIRECT_GROSS_BOOK_DEFICIT: { group: "deficit", short: "Direct gross book deficit", v: "have", rest: "a direct gross book-stock deficit on at least one mandatory raw material" },
+  START_POPULATION_GROSS_CONTENTION: { group: "contend", short: "Shared gross demand", v: "compete", rest: "for the same book stock as other batches that may start (shared gross demand, not a deficit of their own)" },
+  NO_GROSS_DEFICIT_OBSERVED_NOT_ALLOCATED: { group: "neutral", short: "No gross deficit observed", v: "show", rest: "no gross book deficit; stock is not allocated to the batch, so this is not a readiness reading" },
+  BOOK_EVIDENCE_EXCEPTION: { group: "review", short: "Stock record exception", v: "have", rest: "a stock-record exception to resolve" },
+  INTERNAL_SEMI_ROUTE_REVIEW: { group: "review", short: "Semi-finished route", v: "use", rest: "an internal semi-finished route that needs review" },
+  GROSS_ISSUE_RECONCILIATION_REQUIRED: { group: "review", short: "Issues to reconcile", v: "have", rest: "raw-material issues recorded that need reconciling" },
+  ISSUE_OR_UOM_REVIEW: { group: "review", short: "Issue or unit review", v: "have", rest: "issue or unit-of-measure records to review" },
+  NO_MANDATORY_STOCK_LINE_EVIDENCE: { group: "basis", short: "No mandatory stock line", v: "have", rest: "no mandatory stock-held raw-material line recorded" },
+  IDENTITY_REVIEW: { group: "review", short: "Batch identity", v: "have", rest: "a batch identity to review" },
+  WHOLE_BOM_BASIS_MISSING: { group: "basis", short: "No recipe basis", v: "have", rest: "no mandatory raw-material basis recorded" },
+  WHOLE_BOM_ISSUE_RECONCILIATION: { group: "review", short: "Issues to reconcile", v: "have", rest: "issue records to reconcile against the recipe" },
+  WHOLE_BOM_OUTSTANDING_OPERATION_UNCONFIRMED: { group: "context", short: "Recipe balance outstanding", v: "have", rest: "whole-recipe balances outstanding; the current operation is not confirmed, so this is not a need for material now" },
+  NO_RECORDED_BOM_OUTSTANDING_OPERATION_UNCONFIRMED: { group: "context", short: "No recipe balance recorded", v: "have", rest: "no outstanding recipe line recorded; the current operation is not confirmed" },
+  PRIOR_STAGE_RM_NOT_CURRENT_READINESS_EVIDENCE: { group: "context", short: "Earlier-stage material", v: "are", rest: "past the raw-material stage; earlier requirements are not current needs" },
+});
+export const PM_STATUS = Object.freeze({
+  PM_PLAN_MISSING_OR_NO_FILLABLE_UNITS: { group: "basis", short: "No packing plan", v: "have", rest: "no packing-material plan, or no fillable unit" },
+  LATER_STAGE_ESTIMATED_PM: { group: "context", short: "Later-stage estimate", v: "carry", rest: "packing material estimated for a later stage (a planning estimate, not a current requirement)" },
+  RESIDUAL_BULK_ESTIMATED_PM: { group: "context", short: "Residual-bulk estimate", v: "carry", rest: "packing material estimated from the residual bulk (a planning estimate)" },
+  BOTTLED_SECONDARY_GROSS_PM: { group: "context", short: "Secondary packing, gross", v: "show", rest: "secondary packing material gross; this is not a verified current operation" },
+  CURRENT_PACKING_COMMITMENT_UNCONFIRMED: { group: "review", short: "Packing commitment", v: "are", rest: "packing; the packing commitment is not confirmed" },
+});
+// Row-level evidence statuses (full export and the missing-basis list): the cause, and what has to be done. None of them is a stock shortage.
+export const EVIDENCE_STATUS = Object.freeze({
+  IDENTITY_EXCEPTION: ["Batch identity exception", "Resolve the batch record so one active record matches the pipeline."],
+  ACTIVITY_IDENTITY_EXCEPTION: ["Activity cannot be tied to the batch", "Map the logged activity to a single activity kind."],
+  RM_PRIOR_STAGE_EVIDENCE_REQUIRED: ["Earlier raw-material stage to confirm", "Confirm the earlier raw-material evidence; it is not re-required as a current need."],
+  ROUTINE_STORAGE_PENDING_RM_NOT_ESTABLISHED: ["Routine intermediate storage", "None: intermediate storage can be normal while the batch waits for a production slot; it is not a shortage."],
+  CURRENT_OPERATION_PENDING_RM_NOT_ESTABLISHED: ["Current operation; raw material not established", "Confirm which raw materials the current operation still needs."],
+  HISTORICAL_RM_CURRENT_APPLICABILITY_NOT_ESTABLISHED: ["Earlier raw material, applicability not established", "None for raw material: past-stage requirements are not re-required."],
+  STAGE_EVIDENCE_EXCEPTION: ["Stage evidence exception", "Review the stage record for this batch."],
+  CURRENT_PACKING_SKU_MASTER_GAP: ["Packing in progress, no active SKU", "Record the active SKU, or document a bulk or internal-use route. Not-applicable is not assumed."],
+  PACKAGED_HOLDING_STOCK_RECONCILIATION_REQUIRED: ["Packaged holding to reconcile", "Reconcile the packaged holding stock."],
+  PM_REQUIREMENT_MASTER_GAP: ["No packing-material requirement on the active SKU", "Record the packing-material requirement for the active SKU."],
+  CURRENT_PACKING_RESIDUAL_COMMITMENT_REQUIRED: ["Packing; residual commitment needed", "Record the residual packing commitment."],
+  PACKING_ROUTE_NOT_ESTABLISHED: ["No packing route", "Record the active SKU or a documented bulk or internal-use route. Not-applicable is not assumed."],
+  BULK_BELOW_SMALLEST_ACTIVE_PACK: ["Bulk below the smallest active pack", "Decide the disposition of the residual bulk. It is not a stock shortage."],
+  PACKAGING_COMPLETION_NOT_ESTABLISHED: ["Packaging completion not established", "Confirm packaging completion."],
+  RESIDUAL_PACK_COMMITMENT_REQUIRED: ["Residual pack commitment needed", "Record the residual pack commitment."],
+  LATER_PACK_REQUIREMENT_NOT_ESTABLISHED: ["Later pack requirement not established", "Record the later packing requirement."],
+  ...Object.fromEntries(Object.entries(RM_STATUS).map(([k, m]) => [k, [m.short, ""]])),
+});
+const evStatus = (c) => EVIDENCE_STATUS[c] || [String(c || "Not stated").replace(/_/g, " ").toLowerCase().replace(/^./, (x) => x.toUpperCase()), ""];
+const CONJ = { have: "has", are: "is", use: "uses", compete: "competes", show: "shows", carry: "carries" };
+const pred = (m, n) => `${n === 1 ? CONJ[m.v] || m.v : m.v} ${m.rest}`;
+const batches = (n) => `${fmtInt(n)} ${n === 1 ? "batch" : "batches"}`;
+export const unknownStatus = (kind, code) => ({ group: "review", short: String(code || "Status not stated").replace(/_/g, " ").toLowerCase().replace(/^./, (x) => x.toUpperCase()), v: "carry", rest: `a status this report does not recognise (${code}); it is shown as received` , unmapped: true, kind });
+const rmMeta = (c) => RM_STATUS[c] || unknownStatus("RM", c);
+const pmMeta = (c) => PM_STATUS[c] || unknownStatus("PM", c);
+
+// ---- the contract, validated ---------------------------------------------------------------------------------------------------------------
+const group = (list, key, known) => { const m = new Map(), seen = new Set(); for (const r of arr(list).filter(obj)) { const s = String(r.primary_state ?? ""), n = int(r.batches), code = String(r[key] ?? ""); if (!s || n === null || !code) return { error: "A stage or status count was malformed." }; if (!STAGES.includes(s)) return { error: `The server returned a stage this report does not recognise (${s}).` }; if (!known[code]) return { error: `The server returned a status this report does not recognise (${code}).` }; if (seen.has(`${s}|${code}`)) return { error: `The status ${code} was counted twice for the ${stageLabel(s).toLowerCase()} stage.` }; seen.add(`${s}|${code}`); const a = m.get(s) || []; a.push({ code, n }); m.set(s, a); } return { map: m }; };
+const keyOf = (r) => `${r.product_id ?? ""}|${String(r.batch_number ?? "").trim().toLowerCase()}`;
+/** A list of batch keys is valid only when every row names a product, a batch and a known stage and no key repeats. */
+const keyedList = (list, label) => { const seen = new Set(); for (const r of list) { if (r.product_id === null || r.product_id === undefined || r.product_id === "" || !String(r.batch_number ?? "").trim()) return `${label} contained a row without a product and batch.`; if (!STAGES.includes(String(r.primary_state ?? ""))) return `${label} contained a row with a stage this report does not recognise.`; const k = keyOf(r); if (seen.has(k)) return `${label} named the same batch twice.`; seen.add(k); } return null; };
+/** The independent stage-aware evidence of a document, or the precise reason there is none. status: OK | EMPTY | CONFLICT | LEGACY | WITHHELD | UNAVAILABLE | NOT_IN_REPORT. */
+export function independentEvidence(doc) {
+  const s = sec(doc, "material_shortages");
+  if (!s) return { status: "NOT_IN_REPORT" };
+  if (s.status === "WITHHELD") return { status: "WITHHELD", reason: s.reason || null };
+  const d = hasPayload(s) ? s.data : null;
+  if (!obj(d)) return { status: "UNAVAILABLE", sectionStatus: s.status || null, reason: s.reason || null };
+  const e = d.independent_material_evidence;
+  if (e === undefined || e === null) return { status: "LEGACY" }; // an older server: no independent evidence, nothing is reconstructed
+  if (!obj(e) || e.contract !== EVIDENCE_CONTRACT) return { status: "LEGACY", invalid: true };
+  const conflict = (why, extra = {}) => ({ status: "CONFLICT", state: String(e.state || "UNSTATED"), why, observedAt: e.observed_at || null, active: int(e.active_batches), evidenceRows: int(e.evidence_rows), evidenceKeys: int(e.evidence_keys), mismatched: int(e.mismatched_rows), invalid: int(e.invalid_rows), unsupported: int(e.unsupported_claim_rows), ...extra });
+  // Stale, failed or not-yet-assessed serving states: the earlier assessment is never shown as current, and no reading is inferred.
+  if (typeof e.state === "string" && (e.state === "NOT_ESTABLISHED" || e.state.startsWith("STALE_"))) {
+    const fr = obj(e.freshness) ? e.freshness : {}, when = ymd(fr.calculated_at || e.observed_at);
+    const why = e.state === "NOT_ESTABLISHED" ? "The material evidence has not been assessed yet, so no readiness reading is shown until the first assessment completes."
+      : e.state === "STALE_REFRESH_FAILED" ? `The latest material evidence refresh did not complete. The last successful assessment${when ? ` (${fmtDate(when)})` : ""} is not shown as current; a retry is scheduled.`
+      : e.state === "STALE_SOURCE_CHANGED" ? `Production stages or stock changed after the last material assessment${when ? ` (${fmtDate(when)})` : ""}, so that assessment is not shown as current; a refresh is queued.`
+      : `The last material assessment${when ? ` (${fmtDate(when)})` : ""} is older than the freshness limit, so it is not shown as current.`;
+    return { status: "STALE", state: e.state, why, observedAt: fr.calculated_at || e.observed_at || null };
+  }
+  if (e.state !== "PLANNING_EVIDENCE_ONLY" || e.identity_reconciled !== true) return conflict("The source batch identities or evidence did not reconcile on the server, so no readiness reading is shown.");
+  // Deliberately null claims: a value here would be an unsupported claim, and it is refused rather than displayed.
+  if (["physical_shortage_count", "work_stoppage_count", "ready_batch_count"].some((k) => e[k] !== null && e[k] !== undefined)) return conflict("The server supplied a physical-shortage, stoppage or ready-batch count that this evidence cannot support. It was not used.");
+  const active = int(e.active_batches), rows = int(e.evidence_rows), keys = int(e.evidence_keys);
+  if (active === null || rows !== active || keys !== active || int(e.invalid_rows) !== 0 || int(e.mismatched_rows) !== 0 || int(e.unsupported_claim_rows) !== 0) return conflict("The evidence counts do not agree with the active pipeline.");
+  const rmG = group(e.rm_status_counts, "status", RM_STATUS), pmG = group(e.pm_status_counts, "status", PM_STATUS);
+  if (!Array.isArray(e.stages) || !Array.isArray(e.rm_status_counts) || !Array.isArray(e.pm_status_counts)) return conflict("The stage counts were not supplied in the agreed shape.");
+  if (rmG.error || pmG.error) return conflict(rmG.error || pmG.error);
+  const rmBy = rmG.map, pmBy = pmG.map, seenStages = new Set();
+  const stages = [];
+  for (const st of arr(e.stages).filter(obj)) {
+    const state = String(st.primary_state ?? ""), n = int(st.batches), mr = int(st.missing_rm_basis), mp = int(st.missing_pm_basis), mb = int(st.missing_both_basis), me = int(st.missing_either_basis);
+    const rm = rmBy.get(state) || [], pm = pmBy.get(state) || [];
+    if (!STAGES.includes(state)) return conflict(`The server returned a stage this report does not recognise (${state || "blank"}).`);
+    if (seenStages.has(state)) return conflict(`The ${stageLabel(state).toLowerCase()} stage was counted twice.`);
+    seenStages.add(state);
+    if (!state || [n, mr, mp, mb, me].includes(null) || rm.reduce((a, x) => a + x.n, 0) !== n || pm.reduce((a, x) => a + x.n, 0) !== n || me !== mr + mp - mb) return conflict(`The ${stageLabel(state).toLowerCase()} stage counts do not agree.`);
+    stages.push({ state, label: stageLabel(state), batches: n, missingRm: mr, missingPm: mp, missingBoth: mb, missingEither: me, rm: rm.slice().sort((a, b) => a.code < b.code ? -1 : 1), pm: pm.slice().sort((a, b) => a.code < b.code ? -1 : 1) });
+  }
+  if (stages.reduce((a, x) => a + x.batches, 0) !== active || [...rmBy.keys(), ...pmBy.keys()].some((k) => !stages.some((x) => x.state === k))) return conflict("The stage counts do not add up to the active batches.");
+  const order = (a, b) => { const i = STAGES.indexOf(a.state), j = STAGES.indexOf(b.state); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || (a.state < b.state ? -1 : 1); };
+  stages.sort(order);
+  const totalBy = (key) => { const m = new Map(); for (const st of stages) for (const r of st[key]) m.set(r.code, (m.get(r.code) || 0) + r.n); return [...m].map(([code, n]) => ({ code, n })).sort((a, b) => b.n - a.n || (a.code < b.code ? -1 : 1)); };
+  const sum = (f) => stages.reduce((a, x) => a + x[f], 0);
+  // The list of batches without a basis and the optional complete export are reconciled to the stage counts; any disagreement fails the whole evidence closed.
+  if (!Array.isArray(e.missing_basis)) return conflict("The missing-basis list was not supplied, so the missing-basis counts cannot be reconciled.");
+  const miss = e.missing_basis.filter(obj);
+  if (miss.length !== e.missing_basis.length) return conflict("The missing-basis list contained a malformed entry.");
+  if (miss.length !== sum("missingEither")) return conflict(`The missing-basis list has ${miss.length} batch${miss.length === 1 ? "" : "es"} but the stage counts say ${sum("missingEither")}.`);
+  const missKeyErr = keyedList(miss, "The missing-basis list"); if (missKeyErr) return conflict(missKeyErr);
+  for (const st of stages) if (miss.filter((r) => r.primary_state === st.state).length !== st.missingEither) return conflict(`The missing-basis list does not match the ${st.label.toLowerCase()} stage count.`);
+  let exportRows = null;
+  if (e.rows_included === true) {
+    if (!Array.isArray(e.rows)) return conflict("The complete evidence export was announced but not supplied.");
+    const rows = e.rows.filter(obj);
+    if (rows.length !== e.rows.length || rows.length !== active) return conflict(`The complete evidence export has ${e.rows.length} rows for ${active} active batches.`);
+    const rk = keyedList(rows, "The complete evidence export"); if (rk) return conflict(rk);
+    for (const st of stages) if (rows.filter((r) => r.primary_state === st.state).length !== st.batches) return conflict(`The complete evidence export does not match the ${st.label.toLowerCase()} stage count.`);
+    const have = new Set(rows.map(keyOf)); if (miss.some((r) => !have.has(keyOf(r)))) return conflict("A batch in the missing-basis list is not in the complete evidence export.");
+    exportRows = rows;
+  } else if (e.rows !== null && e.rows !== undefined) return conflict("Evidence rows were supplied without the complete-export flag, so they were not used.");
+  const base = { status: active === 0 ? "EMPTY" : "OK", observedAt: e.observed_at || null, observed: ymd(e.observed_at), rmBook: ymd(e.rm_book_as_of), pmBook: ymd(e.pm_book_as_of), active, stages, rm: totalBy("rm"), pm: totalBy("pm"),
+    missingRm: sum("missingRm"), missingPm: sum("missingPm"), missingBoth: sum("missingBoth"), missingEither: sum("missingEither"), missing: miss, missingMismatch: false, rows: exportRows, rowsIncluded: !!exportRows, preview: e.rows_included !== true };
+  return base;
+}
+/** A product name for a batch of the evidence, from the pipeline rows of the same document (the evidence rows carry product ids). */
+function nameIndex(doc) {
+  const m = new Map();
+  for (const r of pipelineVm(doc).raw || []) if (r && r.product_id !== null && r.product_id !== undefined) m.set(`${r.product_id}|${String(r.batch_number ?? "").trim().toLowerCase()}`, r.product_name || null);
+  return (id, batch) => m.get(`${id}|${String(batch ?? "").trim().toLowerCase()}`) || null;
+}
+const dated = (d) => (d ? fmtDate(d) : "date not recorded");
+
+// ---- what to say --------------------------------------------------------------------------------------------------------------------------
+export const DISCLAIMER = "This is dated book and planning evidence for the current active batches. It does not show a physical shortage, a work stoppage or that a batch is ready, and no percentage of ready or blocked production is stated.";
+export function evidenceDates(ev) {
+  if (!ev || (ev.status !== "OK" && ev.status !== "EMPTY")) return "";
+  const parts = [ev.observed ? `Read on ${fmtDate(ev.observed)}` : "Read date not recorded"];
+  parts.push(ev.rmBook && ev.pmBook && ev.rmBook === ev.pmBook ? `raw- and packing-material book stock as at ${fmtDate(ev.rmBook)}` : `raw-material book stock as at ${dated(ev.rmBook)}, packing-material book stock as at ${dated(ev.pmBook)}`);
+  return `${parts.join("; ")}. This is the current position, whatever period was selected.`;
+}
+/** Why there is no reading, in one sentence (null when there is one). */
+export function evidenceUnavailable(ev) {
+  if (!ev) return "Independent stage-aware material evidence is not available for this report.";
+  if (ev.status === "OK") return null;
+  if (ev.status === "EMPTY") return "The server reports no active batches, so there is no material evidence to read. This is not the same as unavailable evidence.";
+  if (ev.status === "WITHHELD") return "Material evidence is withheld for your access. It needs production and materials rights and the Production Execution Queue and material-board permissions; nothing is reconstructed from other tabs.";
+  if (ev.status === "CONFLICT" || ev.status === "STALE") return ev.why;
+  if (ev.status === "LEGACY") return "The server did not supply independent stage-aware material evidence (it is running an earlier version). No material readiness reading is shown, and none is inferred from queue flags or stock lines.";
+  if (ev.status === "NOT_IN_REPORT") return "The material evidence section is not part of this report.";
+  return "The material evidence could not be read for this report.";
+}
+const stageHead = (st) => `${st.label} (${fmtInt(st.batches)})`;
+const stageParts = (st, key, meta) => st[key].map((r) => ({ m: meta(r.code), n: r.n, code: r.code }));
+/** Sentences for the narrative, the PDF and the detail view: one per stage and material kind, each naming its cause. */
+export function evidenceStatements(ev) {
+  if (!ev || (ev.status !== "OK" && ev.status !== "EMPTY")) return [];
+  if (ev.status === "EMPTY") return [{ tone: "note", text: evidenceUnavailable(ev) }];
+  const out = [];
+  out.push({ tone: "note", text: `Independent planning evidence covers ${batches(ev.active)} in the active pipeline (${ev.stages.map((s) => `${fmtInt(s.batches)} ${STAGE_ADJ[s.state] || s.label.toLowerCase()}`).join(", ")}). ${evidenceDates(ev)}` });
+  for (const [key, label, meta] of [["rm", "Raw material", rmMeta], ["pm", "Packing material", pmMeta]]) {
+    for (const st of ev.stages) {
+      const parts = stageParts(st, key, meta).sort((a, b) => ({ deficit: 0, contend: 1, basis: 2, review: 3, context: 4, neutral: 5 }[a.m.group] - { deficit: 0, contend: 1, basis: 2, review: 3, context: 4, neutral: 5 }[b.m.group]) || b.n - a.n || (a.code < b.code ? -1 : 1));
+      if (!parts.length) continue;
+      const tone = parts.some((p) => p.m.group === "deficit") ? "deficit" : parts.some((p) => ["contend", "basis", "review"].includes(p.m.group)) ? "review" : "note";
+      out.push({ tone, kind: key, stage: st.state, text: `${label}, ${st.label.toLowerCase()} (${batches(st.batches)}): ${parts.map((p) => `${batches(p.n)} ${pred(p.m, p.n)}`).join("; ")}.` });
+    }
+  }
+  if (ev.missingEither) out.push({ tone: "review", text: `${batches(ev.missingEither)} ${ev.missingEither === 1 ? "has" : "have"} no recorded mandatory requirement basis (raw material ${fmtInt(ev.missingRm)}, packing material ${fmtInt(ev.missingPm)}, both ${fmtInt(ev.missingBoth)}); a batch missing both is counted once. These are record gaps to close, not stock shortages.` });
+  else out.push({ tone: "note", text: "Every active batch has a recorded mandatory requirement basis for both raw and packing material." });
+  out.push({ tone: "note", text: DISCLAIMER });
+  return out;
+}
+/** One short line for the cards: the two headline planning observations, never a readiness reading. */
+export function evidenceHeadline(ev) {
+  if (!ev || ev.status !== "OK") return evidenceUnavailable(ev);
+  const find = (list, code) => list.find((x) => x.code === code)?.n || 0;
+  const d = find(ev.rm, "DIRECT_GROSS_BOOK_DEFICIT"), c = find(ev.rm, "START_POPULATION_GROSS_CONTENTION");
+  const bits = [];
+  if (d) bits.push(`${batches(d)} with a direct gross book-stock deficit`);
+  if (c) bits.push(`${batches(c)} competing for shared book stock`);
+  if (ev.missingEither) bits.push(`${batches(ev.missingEither)} without a requirement basis`);
+  return bits.length ? `${bits.join(" · ")} of ${fmtInt(ev.active)} active. Planning evidence only.` : `No gross book deficit, shared-stock contention or missing basis observed among ${fmtInt(ev.active)} active batches. Planning evidence only.`;
+}
+/** Stage table: rows by stage, columns batches, direct gross deficit, shared contention, basis gaps (either). Counts are the server's, never summed across statuses here. */
+export function evidenceTable(ev) {
+  if (!ev || ev.status !== "OK") return null;
+  const cnt = (st, key, code) => st[key].find((r) => r.code === code)?.n || 0;
+  const rows = ev.stages.map((st) => ({ label: st.label, cells: [fmtInt(st.batches), st.state === "NOT_INITIATED" || cnt(st, "rm", "DIRECT_GROSS_BOOK_DEFICIT") ? fmtInt(cnt(st, "rm", "DIRECT_GROSS_BOOK_DEFICIT")) : "—", st.state === "NOT_INITIATED" || cnt(st, "rm", "START_POPULATION_GROSS_CONTENTION") ? fmtInt(cnt(st, "rm", "START_POPULATION_GROSS_CONTENTION")) : "—", fmtInt(st.missingEither)], warn: [false, cnt(st, "rm", "DIRECT_GROSS_BOOK_DEFICIT") > 0, cnt(st, "rm", "START_POPULATION_GROSS_CONTENTION") > 0, st.missingEither > 0] }));
+  const tot = { label: "All active batches", total: true, cells: [fmtInt(ev.active), fmtInt(ev.rm.find((r) => r.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0), fmtInt(ev.rm.find((r) => r.code === "START_POPULATION_GROSS_CONTENTION")?.n || 0), fmtInt(ev.missingEither)], warn: [false, false, false, ev.missingEither > 0] };
+  return { head: ["Stage", "Batches", "Direct gross deficit", "Shared demand", "Basis gap"], rows: [...rows, tot] };
+}
+/** The full status table of the detail view and the PDF: stage, material kind, status, batches. */
+export function statusRows(ev) {
+  if (!ev || ev.status !== "OK") return [];
+  const out = [];
+  for (const [key, kind, meta] of [["rm", "Raw material", rmMeta], ["pm", "Packing material", pmMeta]]) for (const st of ev.stages) for (const r of st[key]) { const m = meta(r.code); out.push({ stage: st.label, kind, status: m.short, reading: `${m.rest.charAt(0).toUpperCase()}${m.rest.slice(1)}`, group: m.group, n: r.n, code: r.code, unmapped: !!m.unmapped }); }
+  return out;
+}
+/** The batches without a requirement basis, with product, stage, what the evidence says and what to do. Never assumes not-applicable. */
+export function missingBasisRows(ev, doc) {
+  if (!ev || ev.status !== "OK" || !ev.missing) return null;
+  const name = nameIndex(doc);
+  return ev.missing.map((r) => {
+    const rmGap = r.missing_rm_basis === true || int(r.mandatory_bom_lines) === 0 || r.mandatory_bom_lines === null || r.mandatory_bom_lines === undefined, pmGap = r.missing_pm_basis === true || int(r.pm_mandatory_lines) === 0 || r.pm_mandatory_lines === null || r.pm_mandatory_lines === undefined;
+    const rmE = r.rm_evidence_status ? evStatus(r.rm_evidence_status) : null, pmE = r.pm_evidence_status ? evStatus(r.pm_evidence_status) : null;
+    const acts = [];
+    if (rmGap) acts.push(`Raw material: record the mandatory recipe basis (no recipe line is on file)${rmE?.[1] ? `. ${rmE[1]}` : ""}`.replace(/\.\.$/, "."));
+    if (pmGap) acts.push(`Packing material: ${pmE?.[1] || "record the packing-material requirement or the documented packing route"}`);
+    const pid = r.product_id ?? null;
+    return { product: name(pid, r.batch_number) || (pid !== null ? `Product ${pid}` : "Product not identified"), productId: pid, batch: String(r.batch_number ?? "—"), stage: stageLabel(r.primary_state), state: r.primary_state, kinds: [rmGap ? "RM" : null, pmGap ? "PM" : null].filter(Boolean).join(" + ") || "—", rmEvidence: rmE ? rmE[0] : "—", pmEvidence: pmE ? pmE[0] : "—", action: acts.join(" ") };
+  });
+}
+/** Every active evidence key with its statuses (the complete export view; null for a preview, which carries counts and the missing-basis list only). */
+export function evidenceRowsAll(ev, doc) {
+  if (!ev || ev.status !== "OK" || !ev.rows) return null;
+  const name = nameIndex(doc);
+  return ev.rows.map((r) => ({ product: name(r.product_id, r.batch_number) || (r.product_id != null ? `Product ${r.product_id}` : "Product not identified"), productId: r.product_id ?? null, batch: String(r.batch_number ?? "—"), stage: stageLabel(r.primary_state), state: r.primary_state, rm: rmMeta(r.rm_planning_status).short, pm: pmMeta(r.pm_planning_status).short, rmEvidence: r.rm_evidence_status ? evStatus(r.rm_evidence_status)[0] : "—", pmEvidence: r.pm_evidence_status ? evStatus(r.pm_evidence_status)[0] : "—", rmCode: r.rm_planning_status, pmCode: r.pm_planning_status, key: `${r.product_id}|${r.batch_number}`,
+    lines: [["Mandatory recipe lines", r.mandatory_bom_lines], ["Recipe lines outstanding", r.recorded_bom_outstanding_lines], ["Packing-material lines", r.pm_mandatory_lines]].map(([l, v]) => [l, v === null || v === undefined ? "—" : fmtInt(v)]) }));
+}
+
+// ---- queue diagnostic (a scheduling observation, never a stoppage or a readiness reading) ----------------------------------------------------
+export const QUEUE_REASON = Object.freeze({
+  MATCHED_QUEUE_GATES: "matched to the queue", MISSING_PIPELINE_KEY: "pipeline key missing", DUPLICATE_PIPELINE_KEY: "duplicate pipeline key", DUPLICATE_QUEUE_KEY: "duplicate queue key",
+  STAGE_MISMATCH: "queue stage differs from the pipeline", GATE_NOT_AVAILABLE: "queue gate not available", ABSENT_QUANTITY_UNKNOWN: "no usable quantity", ABSENT_NONPOSITIVE_CANDIDATE_QTY: "quantity not positive",
+  ABSENT_NO_MONTH_DEMAND_INPUT: "no current-month demand input", ABSENT_OTHER_OR_SNAPSHOT_LAG: "not in the queue; cause not determined",
+});
+export function queueDiagnostic(doc) {
+  const s = sec(doc, "pipeline"), d = hasPayload(s) ? s.data : null, q = d && obj(d.active_queue_coverage) ? d.active_queue_coverage : null;
+  if (!q || q.contract !== QUEUE_CONTRACT) return null;
+  const active = int(q.active_pipeline_rows), matched = int(q.matched_queue_rows), un = int(q.unmatched_rows);
+  const ok = active !== null && matched !== null && un !== null && matched + un === active;
+  const rows = arr(q.coverage_rows).filter(obj).map((r) => ({ state: String(r.primary_state ?? ""), coverage: String(r.coverage ?? ""), batches: int(r.batches), rm: int(r.rm_gate_flagged), pm: int(r.pm_gate_flagged), either: int(r.either_gate_flagged), both: int(r.both_gate_flagged), none: int(r.no_queue_gate_flag) }));
+  const reasons = new Map(); for (const r of rows) if (r.coverage !== "MATCHED_QUEUE_GATES" && r.batches !== null) reasons.set(r.coverage, (reasons.get(r.coverage) || 0) + r.batches);
+  const reasonList = [...reasons].map(([code, n]) => ({ code, n, label: QUEUE_REASON[code] || String(code).replace(/_/g, " ").toLowerCase() })).sort((a, b) => b.n - a.n || (a.code < b.code ? -1 : 1));
+  const reasonSum = reasonList.reduce((a, x) => a + x.n, 0);
+  return { ok: ok && reasonSum === un, active, matched, unmatched: un, rm: int(q.rm_gate_flagged), pm: int(q.pm_gate_flagged), either: int(q.either_gate_flagged), both: int(q.both_gate_flagged), none: int(q.no_queue_gate_flag), observed: ymd(q.pipeline_observed_at), month: ymd(q.queue_month), oldest: ymd(q.oldest_queue_refresh), newest: ymd(q.newest_queue_refresh), rows, reasons: reasonList };
+}
+/** The queue-flag sentence. "Flagged" is a queue allocation flag; nothing here says that work has stopped. */
+export function queueSentence(q) {
+  if (!q) return "Queue allocation coverage was not supplied by the server; no queue reading is shown.";
+  if (!q.ok) return "The queue coverage counts did not reconcile, so no queue reading is shown.";
+  const f = q.either === null ? "" : `${fmtInt(q.either)} of ${fmtInt(q.matched)} queue-matched batches carry a raw- or packing-material allocation flag (${fmtInt(q.rm)} raw, ${fmtInt(q.pm)} packing, ${fmtInt(q.both)} both; ${fmtInt(q.none)} none).`;
+  return `${f} ${fmtInt(q.unmatched)} of ${fmtInt(q.active)} active batches are not matched to the queue${q.reasons.length ? `: ${q.reasons.map((r) => `${fmtInt(r.n)} ${r.label}`).join(", ")}` : ""}. Queue flags are a scheduling diagnostic; no flag does not mean ready, and a flag does not mean work has stopped.`.trim();
+}
+
+// ---- material constraint lines: see deficitInsight in the model (BOOK_STOCK_DEFICIT only; the earlier server's PHYSICAL_SHORTAGE lines are legacy book inferences and are not counted) ----
+export { deficitInsight, LEGACY_ASSESSMENTS };
+
+// ---- markers (restrained; never a positive readiness reading) --------------------------------------------------------------------------------
+export function evidenceMarkers(doc) {
+  const ev = independentEvidence(doc), out = {};
+  out.production = ev.status === "OK" ? (ev.missingEither ? { tone: "watch", text: `${batches(ev.missingEither)} without a requirement basis`, short: "Basis gaps" } : { tone: "dated", text: "Planning evidence only", short: "Planning evidence" })
+    : { tone: "unknown", text: "Material evidence not available", short: "Not available" };
+  const di = ev.status === "OK" ? deficitInsight(doc) : null;
+  out.materials = !di || !di.readable ? { tone: "unknown", text: "Material evidence not available", short: "Not available" }
+    : di.lines ? { tone: "watch", text: `${di.lines} book-stock deficit line${di.lines === 1 ? "" : "s"} (dated book evidence)`, short: "Book-stock deficits" } : { tone: "dated", text: "Dated book evidence only", short: "Book evidence" };
+  return out;
+}
+export { fmtInstant };

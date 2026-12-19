@@ -1,9 +1,10 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261217-pr12";
-import { esc } from "./periodic-reporting-charts.js?v=20261217-pr12";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr12";
-import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261217-pr12";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261218-pr15";
+import { esc } from "./periodic-reporting-charts.js?v=20261218-pr15";
+import * as M from "./periodic-reporting-model.js?v=20261218-pr15";
+import * as E from "./periodic-reporting-evidence.js?v=20261218-pr15";
+import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261218-pr15";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -46,22 +47,40 @@ function sales(doc) {
   return { title: "Sales Performance", sub: "Observed, mapped billed amounts", body: out.join("") + wide.join(""), fine: "Sales are observed, mapped billed amounts; comparisons are as reported by the source and are not a certified measure. Package counts are counts of packs, not weight or volume; “—” means no observation. Purchasing customers are distinct counts and are not additive across territories or products." };
 }
 
+// The independent stage-aware planning evidence (current position) and, separately, the queue allocation diagnostic.
+function evidenceDetail(doc, ev, qd) {
+  const parts = [];
+  if (ev.status !== "OK") parts.push(note(E.evidenceUnavailable(ev)));
+  else {
+    const T = E.evidenceTable(ev);
+    parts.push(table(T.head.map((h, i) => (i ? { h, n: 1 } : h)), T.rows.map((r) => [esc(r.label), ...r.cells.map((c) => esc(c))]), "Planning evidence by stage (current position)"));
+    parts.push(E.evidenceStatements(ev).map((x) => `<p class="ps-fine">${esc(x.text)}</p>`).join(""));
+    const st = E.statusRows(ev);
+    if (st.length) parts.push(table(["Stage", "Material", "Planning status", { h: "Batches", n: 1 }], st.map((r) => [esc(r.stage), esc(r.kind), esc(r.status), esc(fmtInt(r.n))]), "Every planning status by stage and material"));
+    const mb = E.missingBasisRows(ev, doc);
+    if (mb && mb.length) parts.push(table(["Product", "Batch", "Stage", "Basis missing", "What to do"], mb.map((r) => [esc(r.product), esc(r.batch), esc(r.stage), esc(r.kinds), esc(r.action)]), `Batches with no requirement basis (${fmtInt(mb.length)})`));
+    
+    if (ev.preview) parts.push(note("This preview shows the stage counts and the missing-basis batches. The complete evidence rows are in the full export."));
+  }
+  if (qd) parts.push(note(E.queueSentence(qd)));
+  return parts.join("");
+}
 function production(doc) {
   const k = doc.kind, noun = { daily: "the day", weekly: "the week", monthly: "the month" }[k], out = [];
   const pw = M.productionView(doc), pv = M.pipelineVm(doc), p = M.planVm(doc), src = M.sourceDates(doc);
   if (pw.known && pw.matrix) {
-    const T = pipelineTable(pw.matrix);
+    const T = pipelineTable(pw.matrix, E.independentEvidence(doc));
     out.push(table(T.head.map((h, i) => (i ? { h, n: 1 } : h)), T.rows.map((r) => [esc(r.label), ...r.cells.map((c) => esc(c))]), `Current pipeline position${src.pipeline.read ? `, read on ${fmtDate(src.pipeline.read)}` : ""}`));
-    out.push(`<p class="ps-fine">${esc(gateNote(pw.matrix))}</p>`);
     const hx = pw.matrix.history;
     if (hx) out.push(kv([["Historical transferred-only positions", esc(fmtInt(hx.batches))], ["Treatment", "Kept apart from the active pipeline; listed in Annexure H"]], "Historical record (not in the active pipeline)"));
   }
+  if (M.sec(doc, "material_shortages") || M.sec(doc, "pipeline")) out.push(evidenceDetail(doc, E.independentEvidence(doc), E.queueDiagnostic(doc)));
   if (pw.activity) out.push(kv([["Bulk received", pw.activity.receipts.length ? pw.activity.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : "none recorded"], ["Units packed", esc(fmtInt(pw.activity.filled))], ["Units transferred to finished goods", esc(fmtInt(pw.activity.transferred))]], `Activity during ${noun}`));
   const wide = [];
   if (k !== "daily" && p.pct !== undefined && p.applied !== undefined) wide.push(kv([["Plan batches", esc(fmtInt(p.applied))], ["With a recorded receipt", `${esc(fmtInt(p.withReceipt))}${p.pct != null ? ` (${esc(fmtPct(p.pct))})` : ""}`], ...(p.through ? [["Read through", esc(fmtDateShort(p.through))]] : [])], "Monthly plan"));
   const fy = k === "monthly" ? M.prodSummary(doc, "production_fytd") : null;
   if (fy) wide.push(kv([["Bulk received", fy.receipts.length ? fy.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : "none recorded"], ["Units packed", esc(fmtInt(fy.filling?.packs))], ["Units transferred to finished goods", esc(fmtInt(fy.transfer?.packs))]], "Activity, financial year to date"));
-  return { title: "Production Performance", sub: "Current batch position and recorded activity", body: out.join("") + (wide.length ? `<div class="ps-two">${wide.join("")}</div>` : ""), fine: "The current position is read when the report is generated; the activity figures are recorded during the selected period. A recorded receipt is not evidence that a batch is complete." };
+  return { title: "Production Performance", sub: "Current batch position and recorded activity", body: out.join("") + (wide.length ? `<div class="ps-two">${wide.join("")}</div>` : ""), fine: "The current position is read when the report is generated; the activity figures are recorded during the selected period. A recorded receipt is not evidence that a batch is complete. Material planning evidence is not a physical shortage, stoppage or readiness reading." };
 }
 
 function fg(doc) {
@@ -83,22 +102,23 @@ function fg(doc) {
 
 function materials(doc) {
   const out = [];
-  const m = M.dataOf(doc, "materials") ? M.inventoryVm(doc, "materials") : null, sh = M.shortageInsight(doc), src = M.sourceDates(doc).materials;
-  if (sh) {
-    const r = [["Physical shortage lines (material-by-batch)", esc(sh.complete ? fmtInt(sh.lines) : sh.lines ? `${fmtInt(sh.lines)} observed; the line evidence is incomplete, so other shortages cannot be ruled out` : "not established; the line evidence is incomplete")], ["Distinct materials short", esc(fmtInt(sh.materials))], ["Distinct batches affected", esc(fmtInt(sh.batches))]];
+  const m = M.dataOf(doc, "materials") ? M.inventoryVm(doc, "materials") : null, sh = M.deficitInsight(doc), src = M.sourceDates(doc).materials;
+  if (sh && !sh.readable) out.push(note("The material constraint lines come from an earlier server basis (book-stock gaps inferred before the current evidence contract). They are listed in the annexure but are not counted, ranked or described as shortages."));
+  if (sh && sh.readable) {
+    const r = [["Book-stock deficit lines (material-by-batch)", esc(sh.complete ? fmtInt(sh.lines) : sh.lines ? `${fmtInt(sh.lines)} observed; the line evidence is incomplete` : "not established; the line evidence is incomplete")], ["Distinct materials with a deficit", esc(fmtInt(sh.materials))], ["Distinct batches affected", esc(fmtInt(sh.batches))]];
     r.push(["Lines by kind", `${esc(fmtInt(sh.rm))} raw · ${esc(fmtInt(sh.pm))} packing`]);
     const top = sh.ranked.slice(0, 8);
-    out.push(`<div class="ps-two">${kv(r, "Physical shortages (book assessments)")}${top.length ? table(["Material", "Kind", "Unit", { h: "Batches held up", n: 1 }, { h: "Lines", n: 1 }], top.map((x) => [esc(x.name), x.kind === "PM" ? "Packing" : "Raw", esc(x.uom ? uom(x.uom) : "mixed"), esc(fmtInt(x.batches)), esc(fmtInt(x.lines))]), "Materials holding up the most batches") : ""}</div>`);
+    out.push(`<div class="ps-two">${kv(r, "Dated book-stock evidence")}${top.length ? table(["Material", "Kind", "Unit", { h: "Batches", n: 1 }, { h: "Lines", n: 1 }, { h: "Uncovered after reservation", n: 1 }], top.map((x) => [esc(x.name), x.kind === "PM" ? "Packing" : "Raw", esc(x.uom ? uom(x.uom) : "mixed"), esc(fmtInt(x.batches)), esc(fmtInt(x.lines)), esc(x.uncovered !== null && x.uom ? `${fmtQty(x.uncovered)} ${uom(x.uom)}` : "not available")]), "Materials with a book-stock deficit on the most batches") : ""}</div>`);
   }
   const be = M.blockerEvidence(doc);
   if (be) {
     for (const kind of ["RM", "PM"]) {
       const c = be.cats[kind]; if (!c) continue;
       const nm = kind === "RM" ? "Raw material" : "Packing material";
-      out.push(`<div class="ps-two">${kv([["Active batches assessed", esc(c.assessed === null ? "not assessed" : fmtInt(c.assessed))], ["Batches blocked by the gate", esc(c.blocked === null ? "not assessed" : fmtInt(c.blocked))], ["Explained by a named material", esc(c.explained === null ? "not assessed" : fmtInt(c.explained))], ["Without a resolved reason", esc(c.unexplained === null ? "not assessed" : fmtInt(c.unexplained))], ["Blocker lines", esc(c.lines === null ? "not assessed" : fmtInt(c.lines))], ["Evidence", esc(String(c.state).replace(/_/g, " ").toLowerCase())]], `${nm} blockers (queue gates)`)}${c.items.length ? table(["Material", { h: "Batches blocked", n: 1 }, { h: "Lines", n: 1 }], c.items.slice(0, 10).map((x) => [esc(x.name), esc(fmtInt(x.batches)), esc(fmtInt(x.lines))]), `${nm}s blocking the most batches`) : ""}</div>`);
-      if (c.reasons.length) out.push(table(["Blocker reason", { h: "Batches", n: 1 }, { h: "Lines", n: 1 }], c.reasons.map((x) => [esc(M.blockerClassLabel(x.cls)), esc(x.batches === null ? "—" : fmtInt(x.batches)), esc(x.lines === null ? "—" : fmtInt(x.lines))]), `${nm} blockers by reason`));
+      out.push(`<div class="ps-two">${kv([["Active batches assessed", esc(c.assessed === null ? "not assessed" : fmtInt(c.assessed))], ["Queue batches flagged", esc(c.blocked === null ? "not assessed" : fmtInt(c.blocked))], ["Explained by a named material", esc(c.explained === null ? "not assessed" : fmtInt(c.explained))], ["Without a resolved reason", esc(c.unexplained === null ? "not assessed" : fmtInt(c.unexplained))], ["Flag lines", esc(c.lines === null ? "not assessed" : fmtInt(c.lines))], ["Evidence", esc(String(c.state).replace(/_/g, " ").toLowerCase())]], `${nm} queue allocation flags`)}${c.items.length ? table(["Material", { h: "Queue batches flagged", n: 1 }, { h: "Lines", n: 1 }], c.items.slice(0, 10).map((x) => [esc(x.name), esc(fmtInt(x.batches)), esc(fmtInt(x.lines))]), `${nm}s named on the most flagged queue batches`) : ""}</div>`);
+      if (c.reasons.length) out.push(table(["Flag reason", { h: "Batches", n: 1 }, { h: "Lines", n: 1 }], c.reasons.map((x) => [esc(M.blockerClassLabel(x.cls)), esc(x.batches === null ? "—" : fmtInt(x.batches)), esc(x.lines === null ? "—" : fmtInt(x.lines))]), `${nm} queue flags by reason`));
     }
-    out.push(`<p class="ps-fine">Queue blockers count distinct batches; a batch can have several reasons, so reasons overlap and are not added. No quantity is derived from blocker records, and a queue blocker is not a confirmed physical stock shortage.</p>`);
+    out.push(`<p class="ps-fine">Queue flags count distinct batches; a batch can have several reasons, so reasons overlap and are not added. No quantity is derived from flag records. A queue flag is a planning and allocation observation; it is not a confirmed physical stock shortage and not a work stoppage.</p>`);
   }
   const mc = M.dataOf(doc, "materials") || M.dataOf(doc, "material_shortages") ? M.materialsByCategory(doc) : null;
   if (mc) {
@@ -116,10 +136,10 @@ function materials(doc) {
     const c = M.constraintsVm(doc);
     if (c.matrix) {
       const rows = M.ASSESSMENTS.map(([k, l]) => [l, c.matrix[k].RM, c.matrix[k].PM]).filter((r) => r[1] + r[2] > 0);
-      out.push(rows.length ? table(["What holds manufacturing back", { h: "Raw material lines", n: 1 }, { h: "Packing material lines", n: 1 }], rows.map((r) => [esc(r[0]), esc(fmtInt(r[1])), esc(fmtInt(r[2]))]), "Manufacturing constraints (lines)") : `<p class="ps-fn">No qualified material constraint lines.</p>`);
+      out.push(rows.length ? table(["Dated book and reservation assessment", { h: "Raw material lines", n: 1 }, { h: "Packing material lines", n: 1 }], rows.map((r) => [esc(r[0]), esc(fmtInt(r[1])), esc(fmtInt(r[2]))]), "Material constraint lines (dated book evidence)") : `<p class="ps-fn">No material constraint lines were returned.</p>`);
     }
   }
-  return { title: "Materials Inventory", sub: "Stock position and what physically holds manufacturing back", body: out.join(""), fine: "Stock value is not evidence of a shortage. Counts of shortage lines, distinct materials and distinct batches are different counts. Quantities stay in each material's own unit (annexure); they are never added across materials. The recorded line count includes zero and negative rows." };
+  return { title: "Materials Inventory", sub: "Stock position and the dated book evidence behind manufacturing", body: out.join(""), fine: "Stock value is not evidence of a shortage. Counts of deficit lines, distinct materials and distinct batches are different counts; a book-stock deficit is a dated book or plan discrepancy, not a physical count. Quantities stay in each material's own unit (annexure); they are never added across materials. The recorded line count includes zero and negative rows." };
 }
 
 function finance(doc) {

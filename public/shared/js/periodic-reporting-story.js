@@ -1,11 +1,12 @@
 // Periodic Management Reporting — the report as a short story of the functional areas.
 // One summary per Executive Intelligence area (Sales Performance, Production Performance, Finished Goods, Materials Inventory, Finance, Alerts),
 // each led by its headline figure and ONE distinctive visual (comparison dots, tile mosaic, flow, rings, donuts, heat tiles). Server figures only.
-import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261217-pr12";
-import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261217-pr12";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr12";
+import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261218-pr15";
+import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261218-pr15";
+import * as M from "./periodic-reporting-model.js?v=20261218-pr15";
+import * as E from "./periodic-reporting-evidence.js?v=20261218-pr15";
 import { humanise } from "./ei-production-model.js?ei-r8=24";
-import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261217-pr12";
+import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261218-pr15";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -89,9 +90,9 @@ function production(doc, ctx, compact) {
   const flowHtml = nodes.length ? `<div class="pr-st-sub"><h4>Activity during the ${esc(periodWord(doc.kind))}</h4>${flow(nodes)}</div>` : "";
   let pipe = "";
   if (pv.rows?.length) {
-    const mx = M.pipelineMatrix(doc), gate = mx && mx.rmAssessed > 0 && mx.pmAssessed > 0;
+    const ev = E.independentEvidence(doc), qd = E.queueDiagnostic(doc);
     const c = pv.counts.filter((x) => x.n > 0 && x.state !== "TRANSFERRED_ONLY");
-    pipe = `<div class="pr-st-sub"><h4>Current position: where every active batch stands now</h4><ol class="pr-stages">${c.map((x) => `<li style="--t:${T(M.PIPELINE_STYLE[x.state] || "grey")}"><b>${esc(fmtInt(x.n))}</b><span>${esc(STAGE_LABEL[x.state] || x.label)}</span></li>`).join("")}</ol>${gate ? `<p class="pr-callout ${mx.either ? "pr-callout-rust" : "pr-callout-ok"}"><b>${esc(fmtInt(mx.either))}</b> unique batch${mx.either === 1 ? " is" : "es are"} blocked by RM or PM (${esc(fmtInt(mx.rm))} RM, ${esc(fmtInt(mx.pm))} PM, ${esc(fmtInt(mx.both))} both).</p>` : `<p class="pr-note">RM and PM gate status is not recorded for every batch in this document.</p>`}</div>`;
+    pipe = `<div class="pr-st-sub"><h4>Current position: where every active batch stands now</h4><ol class="pr-stages">${c.map((x) => `<li style="--t:${T(M.PIPELINE_STYLE[x.state] || "grey")}"><b>${esc(fmtInt(x.n))}</b><span>${esc(STAGE_LABEL[x.state] || x.label)}</span></li>`).join("")}</ol>${ev.status === "OK" ? `<p class="pr-callout ${ev.missingEither ? "pr-callout-amber" : "pr-callout-ok"}">${esc(E.evidenceHeadline(ev))}</p><p class="pr-fine">${esc(E.evidenceDates(ev))} ${esc(E.DISCLAIMER)}</p>` : `<p class="pr-note">${esc(E.evidenceUnavailable(ev))}</p>`}${qd ? `<p class="pr-fine">${esc(E.queueSentence(qd))}</p>` : ""}</div>`;
   }
   let plan = "";
   if (doc.kind !== "daily" && p.pct !== undefined && p.applied !== undefined && !compact) {
@@ -132,18 +133,18 @@ function materials(doc, ctx, compact) {
     const c = M.constraintsVm(doc);
     if (c.matrix) {
       const tiles = M.ASSESSMENTS.map(([k, l, tone]) => ({ l, tone, n: c.matrix[k].RM + c.matrix[k].PM, rm: c.matrix[k].RM, pm: c.matrix[k].PM })).filter((x) => x.n > 0);
-      const sh = M.shortageInsight(doc), phys = sh ? sh.ranked.slice(0, compact ? 3 : 5) : [];
-      cons = `<div class="pr-st-sub"><h4>What holds manufacturing back</h4>${tiles.length ? `<ul class="pr-heat">${tiles.map((x) => `<li style="--t:${T(x.tone)}"><b>${esc(fmtInt(x.n))}</b><span>${esc(x.l)}</span><small>${esc(fmtInt(x.rm))} RM · ${esc(fmtInt(x.pm))} PM</small></li>`).join("")}</ul>` : `<p class="pr-callout pr-callout-ok">No qualified material constraint lines.</p>`}${phys.length ? `<ul class="pr-chips-row">${phys.map((r) => `<li>${esc(r.name)} · ${esc(fmtInt(r.batches))} batch${r.batches === 1 ? "" : "es"}</li>`).join("")}</ul><p class="pr-fine">Physical shortages ranked by the batches each material holds up; ${esc(fmtInt(sh.lines))} lines, ${esc(fmtInt(sh.materials))} materials, ${esc(fmtInt(sh.batches))} batches. Quantities stay in each material's own unit (annexure).</p>` : ""}</div>`;
+      const sh = M.deficitInsight(doc), phys = sh && sh.readable ? sh.ranked.slice(0, compact ? 3 : 5) : [];
+      cons = `<div class="pr-st-sub"><h4>Dated book and reservation evidence</h4>${sh && !sh.readable ? `<p class="pr-note">These lines come from an earlier server basis and are not summarised.</p>` : tiles.length ? `<ul class="pr-heat">${tiles.map((x) => `<li style="--t:${T(x.tone)}"><b>${esc(fmtInt(x.n))}</b><span>${esc(x.l)}</span><small>${esc(fmtInt(x.rm))} RM · ${esc(fmtInt(x.pm))} PM</small></li>`).join("")}</ul>` : `<p class="pr-note">No material constraint lines were returned.</p>`}${phys.length ? `<ul class="pr-chips-row">${phys.map((r) => `<li>${esc(r.name)} · ${esc(fmtInt(r.batches))} batch${r.batches === 1 ? "" : "es"}</li>`).join("")}</ul><p class="pr-fine">Book-stock deficits ranked by the batches each material appears on; ${esc(fmtInt(sh.lines))} lines, ${esc(fmtInt(sh.materials))} materials, ${esc(fmtInt(sh.batches))} batches. This is book evidence, not a physical count. Quantities stay in each material's own unit (annexure).</p>` : ""}</div>`;
     }
   }
   const be = M.blockerEvidence(doc);
   if (be) {
     const part = ["RM", "PM"].map((k) => {
       const c = be.cats[k]; if (!c) return "";
-      if (c.blocked === null) return `<p class="pr-note">${k === "RM" ? "Raw" : "Packing"}-material blockers: not assessed.</p>`;
-      return `<p class="pr-callout ${c.blocked ? "pr-callout-rust" : "pr-callout-ok"}"><b>${esc(fmtInt(c.blocked))}</b> batch${c.blocked === 1 ? " is" : "es are"} blocked by ${k === "RM" ? "raw" : "packing"} material${c.unexplained ? `; ${esc(fmtInt(c.unexplained))} without a resolved reason` : ""}.</p>${c.items.length ? `<ul class="pr-chips-row">${c.items.slice(0, compact ? 3 : 5).map((r) => `<li>${esc(r.name)} · ${esc(fmtInt(r.batches))} batch${r.batches === 1 ? "" : "es"}</li>`).join("")}</ul>` : ""}`;
+      if (c.blocked === null) return `<p class="pr-note">${k === "RM" ? "Raw" : "Packing"}-material queue flags: not assessed.</p>`;
+      return `<p class="pr-callout ${c.blocked ? "pr-callout-amber" : "pr-callout-ok"}"><b>${esc(fmtInt(c.blocked))}</b> queue batch${c.blocked === 1 ? " carries" : "es carry"} a ${k === "RM" ? "raw" : "packing"}-material allocation flag${c.unexplained ? `; ${esc(fmtInt(c.unexplained))} without a resolved reason` : ""}.</p>${c.items.length ? `<ul class="pr-chips-row">${c.items.slice(0, compact ? 3 : 5).map((r) => `<li>${esc(r.name)} · ${esc(fmtInt(r.batches))} batch${r.batches === 1 ? "" : "es"}</li>`).join("")}</ul>` : ""}`;
     }).join("");
-    cons = `<div class="pr-st-sub"><h4>What blocks production batches</h4>${part}<p class="pr-fine">Queue-gate blockers: distinct batches, ranked by the batches each material blocks. Reasons overlap and are not added; this is separate from the physical-shortage evidence.</p></div>${cons}`;
+    cons = `<div class="pr-st-sub"><h4>Queue allocation flags</h4>${part}<p class="pr-fine">Queue flags are a planning and scheduling diagnostic: distinct batches, ranked by the batches each material is named on. Reasons overlap and are not added. A flag is not a physical shortage and not a stoppage.</p></div>${cons}`;
   }
   return area("materials", "Materials Inventory", "Latest position and the evidence behind work that has not moved", `${top}${cons}`);
 }
@@ -208,9 +209,9 @@ function posture(doc, ctx) {
     const segs = cov ? cov.rows.filter((r) => r.skus).map((r) => ({ label: r.label, value: r.skus, text: fmtInt(r.skus), tone: r.tone })) : [];
     tiles.push(`<li class="pr-pos pr-pos-fg"><h4>Finished Goods</h4><b>${esc(inrWords(s.stock_value?.overall))}</b><small>stock value · ${esc(fmtInt(s.skus_with_stock))} of ${esc(fmtInt(s.skus))} SKUs in stock</small>${segs.length ? donut(segs, { centre: fmtInt(cov.zero), sub: "zero stock", size: 84 }) : ""}</li>`);
   }
-  const mt = M.dataOf(doc, "materials") ? M.inventoryVm(doc, "materials") : null, sh = M.shortageInsight(doc);
+  const mt = M.dataOf(doc, "materials") ? M.inventoryVm(doc, "materials") : null, sh = M.deficitInsight(doc);
   if (mt || sh) {
-    tiles.push(`<li class="pr-pos pr-pos-mat"><h4>Materials Inventory</h4><b>${mt ? esc(inrWords(mt.scope?.known_value)) : na()}</b><small>known stock value</small>${sh ? `<p class="pr-callout ${sh.lines ? "pr-callout-rust" : sh.complete ? "pr-callout-ok" : ""}"><b>${esc(sh.lines === 0 && !sh.complete ? "—" : fmtInt(sh.lines))}</b> ${sh.complete ? "physical shortage lines" : sh.lines ? "physical shortage lines observed (evidence incomplete)" : "shortage lines not established (evidence incomplete)"}</p>` : ""}</li>`);
+    tiles.push(`<li class="pr-pos pr-pos-mat"><h4>Materials Inventory</h4><b>${mt ? esc(inrWords(mt.scope?.known_value)) : na()}</b><small>known stock value</small>${sh && sh.readable ? `<p class="pr-callout ${sh.lines ? "pr-callout-amber" : ""}"><b>${esc(sh.lines === 0 && !sh.complete ? "—" : fmtInt(sh.lines))}</b> ${sh.complete ? "book-stock deficit lines" : sh.lines ? "book-stock deficit lines observed (evidence incomplete)" : "deficit lines not established (evidence incomplete)"}</p>` : ""}</li>`);
   }
   const fin = M.dataOf(doc, "finance") ? M.financeVm(doc) : null;
   if (fin?.groups.length) tiles.push(`<li class="pr-pos pr-pos-fin"><h4>Finance</h4>${fin.groups.slice(0, 2).map((g) => `<div class="pr-pos-row"><span>${esc(g.label)}</span><b>${esc(inrWords(g.total))}</b></div>`).join("")}<small>outstanding as at ${esc(fmtDate(fin.asOf))}</small></li>`);

@@ -1,14 +1,15 @@
 // Periodic Management Reporting — annexures: the complete detail behind the executive pages.
 // Each annexure is { id, title, note, cols:[{h, n?}], rows:[[text...]], count }. Rendering is chunked on screen and complete in print/PDF.
-import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261217-pr12";
-import * as M from "./periodic-reporting-model.js?v=20261217-pr12";
-import { esc } from "./periodic-reporting-charts.js?v=20261217-pr12";
+import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261218-pr15";
+import * as M from "./periodic-reporting-model.js?v=20261218-pr15";
+import * as E from "./periodic-reporting-evidence.js?v=20261218-pr15";
+import { esc } from "./periodic-reporting-charts.js?v=20261218-pr15";
 import { yieldText, exceptionReason, evidenceLabel, measureLabel, pipelineStateLabel } from "./ei-production-model.js?ei-r8=24";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
 const g = (v) => (v === null || v === undefined ? "" : fmtPct(v));
-const gateCell = (raw, w) => { const g = M.gateOf(raw || {}); const v = w === "rm" ? [g.rmKnown, g.rm] : [g.pmKnown, g.pm]; return v[0] ? (v[1] ? "Blocked" : "Clear") : "—"; };
+const gateCell = (raw, w) => { const g = M.gateOf(raw || {}); const v = w === "rm" ? [g.rmKnown, g.rm] : [g.pmKnown, g.pm]; return v[0] ? (v[1] ? "Flagged" : "No flag") : (w === "rm" ? g.rmReview : g.pmReview) ? "Evidence review" : "—"; };
 const A = (id, title, note, cols, rows) => ({ id, title, note, cols, rows, count: rows.length });
 
 // Rupee amounts to the paisa, signed: a negative change keeps its minus sign (the table header carries the unit).
@@ -63,17 +64,32 @@ export function buildAnnexures(doc) {
     pl.rows.map((r) => [r.product_name, fmtQty(r.batch_size), r.mapped_uom || "—", r.mapped_bn || "Not mapped", r.bmr_linked_at ? fmtInstant(r.bmr_linked_at) : "—", String(r.chronology_status || "—").replace(/_/g, " ").toLowerCase(), r.first_receipt ? fmtDate(r.first_receipt) : "—", r.ambiguous_link ? "Ambiguous" : r.bmr_id ? "Unique" : "—"])));
 
   const pv = M.pipelineVm(doc);
-  if (pv.rows.length) push(A("annex-pipeline", "Production pipeline — every batch", "State as at the generation date; transferred-only rows are the historical record, outside the active pipeline. RM and PM gates are the Production Execution Queue statuses where the document carries them. Bulk and bottled quantities are in the product's base unit; they are not totalled across products.",
-    [{ h: "State" }, { h: "Product" }, { h: "Batch" }, { h: "Batch size", n: 1 }, { h: "Bulk on hand", n: 1 }, { h: "Bottled units", n: 1 }, { h: "WIP started" }, { h: "WIP due" }, { h: "RM gate" }, { h: "PM gate" }, { h: "Last transfer" }],
+  if (pv.rows.length) push(A("annex-pipeline", "Production pipeline — every batch", "State as at the generation date; transferred-only rows are the historical record, outside the active pipeline. The RM and PM columns are Production Execution Queue allocation flags where the document carries them (“No flag” is not “ready”; “Evidence review” means the queue could not assess the batch). They are a scheduling diagnostic, not a physical shortage or a stoppage. Bulk and bottled quantities are in the product's base unit; they are not totalled across products.",
+    [{ h: "State" }, { h: "Product" }, { h: "Batch" }, { h: "Batch size", n: 1 }, { h: "Bulk on hand", n: 1 }, { h: "Bottled units", n: 1 }, { h: "WIP started" }, { h: "WIP due" }, { h: "RM queue flag" }, { h: "PM queue flag" }, { h: "Last transfer" }],
     pv.rows.map((r, i) => [pipelineStateLabel(r.state), r.product, r.batch || "—", r.size === null ? "—" : `${fmtQty(r.size)} ${r.sizeUom}`, r.bulkQty === null ? "—" : `${fmtQty(r.bulkQty)} ${r.uom}`, r.bottledUnits === null ? "—" : fmtInt(r.bottledUnits), r.wipStarted ? fmtDate(r.wipStarted) : "—", r.wipDue ? fmtDate(r.wipDue) : "—", gateCell(pv.raw[i], "rm"), gateCell(pv.raw[i], "pm"), r.lastTransfer ? fmtDate(r.lastTransfer) : "—"])));
 
+  const ev = E.independentEvidence(doc);
+  if (ev.status === "OK") {
+    const st = E.statusRows(ev);
+    push(A("annex-evidence-status", "Material planning evidence — status counts by stage", `Independent stage-aware planning evidence for the current active batches. ${E.evidenceDates(ev)} Counts are the server's own; each batch appears once in the raw-material status list and once in the packing-material list. ${E.DISCLAIMER}`,
+      [{ h: "Stage" }, { h: "Material" }, { h: "Planning status" }, { h: "Reading" }, { h: "Batches", n: 1 }],
+      st.map((r) => [r.stage, r.kind, r.status, r.reading, fmtInt(r.n)])));
+    const mb = E.missingBasisRows(ev, doc);
+    if (mb) push(A("annex-evidence-missing", "Material planning evidence — batches with no requirement basis", "Each batch lacks a recorded mandatory raw-material or packing-material requirement basis. A missing basis is a record gap to close: it is not a stock shortage, and not-applicable is never assumed for an absent SKU or route.",
+      [{ h: "Product" }, { h: "Batch" }, { h: "Stage" }, { h: "Basis missing" }, { h: "Raw-material evidence" }, { h: "Packing evidence" }, { h: "What to do" }],
+      mb.map((r) => [r.product, r.batch, r.stage, r.kinds, r.rmEvidence, r.pmEvidence, r.action])));
+    const all = E.evidenceRowsAll(ev, doc);
+    if (all) push(A("annex-evidence-rows", "Material planning evidence — every active batch", "One row per active product and batch, in the order the server returned. Present only in the complete report.",
+      [{ h: "Product" }, { h: "Batch" }, { h: "Stage" }, { h: "Raw-material status" }, { h: "Packing-material status" }, { h: "Raw-material evidence" }, { h: "Packing evidence" }, { h: "Recipe lines", n: 1 }, { h: "Outstanding", n: 1 }, { h: "Packing lines", n: 1 }],
+      all.map((r) => [r.product, r.batch, r.stage, r.rm, r.pm, r.rmEvidence, r.pmEvidence, r.lines[0][1], r.lines[1][1], r.lines[2][1]])));
+  }
   const cv = M.constraintsVm(doc);
-  if (cv.rows?.length) { const sortedCv = [...cv.rows].sort((a, b) => M.ASSESSMENTS.findIndex((x) => x[0] === a.assessment) - M.ASSESSMENTS.findIndex((x) => x[0] === b.assessment)); const acv = A("annex-constraints", "Manufacturing constraints — material lines", "Line evidence. Quantities are in each material's own unit and are never summed across materials or lines.",
-    [{ h: "Assessment" }, { h: "Kind" }, { h: "Product" }, { h: "Batch" }, { h: "Material" }, { h: "Unit" }, { h: "Required", n: 1 }, { h: "Ready", n: 1 }, { h: "Receiving", n: 1 }, { h: "Available", n: 1 }, { h: "Shortage", n: 1 }],
-    sortedCv.map((r) => [(M.ASSESSMENTS.find((x) => x[0] === r.assessment) || [, String(r.assessment)])[1], r.kind, r.product_name, r.batch_number, r.material, r.uom, fmtQty(r.required), fmtQty(r.ready), r.receiving === null || r.receiving === undefined ? "—" : fmtQty(r.receiving), fmtQty(r.available), fmtQty(r.shortage)])); acv.rowKeys = M.shortageLineKeys(doc, sortedCv); push(acv); }
+  if (cv.rows?.length) { const sortedCv = [...cv.rows].sort((a, b) => M.ASSESSMENTS.findIndex((x) => x[0] === a.assessment) - M.ASSESSMENTS.findIndex((x) => x[0] === b.assessment)); const acv = A("annex-constraints", "Material constraint lines — dated book and reservation evidence", "Line evidence from dated book and queue-reservation records, not a physical count. Quantities are in each material's own unit and are never summed across materials, lines or competing reservations. \"Uncovered after reservation\" is a per-material figure; a blank dash is unavailable, not zero. Lines marked \"earlier server basis\" come from an earlier assessment and are not interpreted.",
+    [{ h: "Assessment" }, { h: "Kind" }, { h: "Product" }, { h: "Batch" }, { h: "Material" }, { h: "Unit" }, { h: "Required", n: 1 }, { h: "Ready", n: 1 }, { h: "Receiving", n: 1 }, { h: "Available", n: 1 }, { h: "Uncovered after reservation", n: 1 }],
+    sortedCv.map((r) => [(M.ASSESSMENTS.find((x) => x[0] === r.assessment) || [, String(r.assessment)])[1], r.kind, r.product_name, r.batch_number, r.material, r.uom, fmtQty(r.required), fmtQty(r.ready), r.receiving === null || r.receiving === undefined ? "—" : fmtQty(r.receiving), fmtQty(r.available), r.shortage === null || r.shortage === undefined ? "—" : fmtQty(r.shortage)])); acv.rowKeys = M.constraintLineKeys(doc, sortedCv); push(acv); }
 
   const be = M.blockerEvidence(doc);
-  if (be?.rows?.length) push(A("annex-blockers", "Canonical RM and PM blockers — queue trace", `Current-month Production Execution Queue blockers matched by product id, batch number and stage${be.traceComplete ? "" : "; the trace is incomplete, so rows may be missing"}. One row per blocking material line. Reasons overlap and no quantity is derived from these records. This is separate from the physical-shortage annexure.`,
+  if (be?.rows?.length) push(A("annex-blockers", "Queue allocation flags by material — queue trace", `Current-month Production Execution Queue allocation flags matched by product id, batch number and stage${be.traceComplete ? "" : "; the trace is incomplete, so rows may be missing"}. One row per flagged material line. Reasons overlap and no quantity is derived from these records. This is a planning and scheduling diagnostic, separate from the material evidence and the constraint lines; it is not a physical shortage.`,
     [{ h: "Kind" }, { h: "Product" }, { h: "Batch" }, { h: "Stage" }, { h: "Material" }, { h: "Unit" }, { h: "Reason" }],
     be.rows.map((r) => [r.kind === "PM" ? "PM" : "RM", String(r.product_name || (r.product_id !== null && r.product_id !== undefined ? `Product ${r.product_id}` : "—")), r.batch_number || "—", pipelineStateLabel(r.primary_state), r.material || "Unnamed material", r.uom || "—", M.blockerClassLabel(r.blocker_class)])));
 
@@ -96,7 +112,7 @@ export function annexTableHtml(a, limit = Infinity) {
   return `<div class="pr-tablewrap"><table class="pr-tbl pr-annex-tbl" data-annex="${esc(a.id)}"><thead><tr>${a.cols.map((c) => `<th${c.n ? ' class="n"' : ""}>${esc(c.h)}</th>`).join("")}</tr></thead><tbody>${annexRowsHtml(a, 0, limit)}</tbody></table></div>`;
 }
 // The contents page groups the annexures by the report area they support.
-const GROUPS = [["Sales Performance", /^annex-(territory|products|skus)$/], ["Production Performance", /^annex-(batches|filling|exceptions|plan|pipeline)$/], ["Materials Inventory", /^annex-(constraints|blockers)$/], ["Finance", /^annex-procurement$/], ["Management Alerts", /^annex-alerts$/]];
+const GROUPS = [["Sales Performance", /^annex-(territory|products|skus)$/], ["Production Performance", /^annex-(batches|filling|exceptions|plan|pipeline)$/], ["Materials Inventory", /^annex-(evidence-status|evidence-missing|evidence-rows|constraints|blockers)$/], ["Finance", /^annex-procurement$/], ["Management Alerts", /^annex-alerts$/]];
 export const annexGroup = (id) => GROUPS.find(([, re]) => re.test(id))?.[0] || "Other";
 export function annexSectionHtml(a, limit = 200) {
   const more = a.rows.length > limit;

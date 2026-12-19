@@ -108,7 +108,7 @@ test("one Sales-style date control per report; views sit inside the report; idle
   const p = app.page;
   assert.equal(await p.locator("#prPeriod, #prArchive").count(), 0, "no second period drop-down");
   assert.equal(await p.locator("#prDate").getAttribute("type"), "date");
-  assert.deepEqual(await p.locator(".pr-lens .xs-tabs [role=tab]").allTextContents(), ["Daily Brief", "Weekly Review", "Monthly Executive", "WIP Statement"], "the tab bar holds the reports only");
+  assert.deepEqual(await p.locator(".pr-lens .xs-tabs [role=tab]").allTextContents(), ["Daily Brief", "Weekly Review", "Monthly Executive", "Manufacturing Statement"], "the tab bar holds the reports only");
   assert.match(await p.locator(".pr-idle-how").innerText(), /Pick the day/);
   await p.click('.pr-lens .xs-tabs [data-k="weekly"]');
   assert.match(await p.locator(".pr-idle-how").innerText(), /Monday to Sunday/);
@@ -120,38 +120,101 @@ test("one Sales-style date control per report; views sit inside the report; idle
   await app.close();
 });
 
-test("WIP is gated: without a certified close the statement is withheld, exports are held back and nothing is created", async () => {
+const pickStages = async (p, stages) => { for (const t of ["WIP", "FG_BULK", "BOTTLED"]) await p.setChecked(`.pr-lens input[name="stage"][value="${t}"]`, stages.includes(t)); };
+const screenTable = (p) => p.locator(".pr-lens table[data-statement] tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.firstChild && c.firstChild.nodeType === 3 ? c.firstChild.textContent.trim() : c.textContent.trim())));
+const pdfText = async (path) => { const { execFileSync } = await import("node:child_process"); return execFileSync("pdftotext", ["-layout", path, "-"]).toString(); };
+const csvCells = (txt) => txt.replace(/^\uFEFF/, "").trim().split(/\r?\n/).map((l) => l.split(","));
+
+test("Manufacturing statement: stage selection is inline (all three by default, at least one required); no statement source shows a neutral message, no amount, no export, no bank wording", async () => {
   const app = await open({ open: true, mockOptions: { wipState: "none" } });
-  const p = app.page;
+  const p = app.page, docCalls = () => app.mock.st.calls.filter((c) => c.name === "ei_periodic_report_document_v1");
   await p.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
+  assert.deepEqual(await p.locator('.pr-lens input[name="stage"]:checked').evaluateAll((n) => n.map((x) => x.value)), ["WIP", "FG_BULK", "BOTTLED"], "default: all three stages");
+  assert.deepEqual(await p.locator(".pr-lens .pr-stage-opt span").allTextContents(), ["Work in process", "Finished bulk", "Bottled stock"]);
+  assert.equal(await p.locator(".pr-dlg").count(), 0, "no dialog is needed");
+  assert.equal(await p.locator('[data-act="trial"]').count(), 0, "no separate trial workflow");
+  await pickStages(p, []);
+  assert.equal(await p.locator(".pr-stage-err").isVisible(), true, "at least one stage is required");
+  await p.click('[data-act="run"]');
+  assert.equal(docCalls().length, 0, "nothing is read for an empty selection");
+  await pickStages(p, ["FG_BULK", "BOTTLED"]);
   await p.click('[data-act="run"]');
   await p.waitForSelector(".pr-lens .pw-gate");
-  await p.waitForSelector(".pr-lens .pr-gen", { state: "detached", timeout: 40000 });
-  assert.equal(await p.locator('.pr-lens [data-act="share-image"]').isDisabled(), true);
-  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isDisabled(), true);
-  assert.equal(await p.locator('.pr-lens [data-act="wip-xlsx"]').count(), 0);
+  const t = await p.locator(".pr-lens").innerText();
+  assert.match(t, /no manufacturing inventory statement for this month yet/i);
+  assert.doesNotMatch(t, /bank|certif|Finance-approved|trial|infographic/i, "no bank, certification or trial wording in the departmental interface");
+  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isDisabled(), true); assert.equal(await p.locator('.pr-lens [data-act="csv"]').isDisabled(), true);
+  assert.equal(await p.locator('.pr-lens [data-act="share-image"]').count(), 0, "no infographic for the statement");
+  assert.doesNotMatch(await p.locator(".pr-lens").innerText(), /₹\s?\d/, "no amount is shown");
   assert.equal(app.mock.st.snapshots.size, 0);
-  assert.equal(app.mock.st.calls.filter((c) => c.name === "ei_periodic_report_document_v1").length, 1, "one refused attempt, never retried");
+  assert.equal(docCalls().length, 1, "one refused attempt, never retried"); assert.deepEqual(docCalls()[0].args.p_stages, ["FG_BULK", "BOTTLED"], "the selected stages are sent in canonical order");
+  await pickStages(p, ["WIP"]);
+  assert.equal(await p.locator(".pr-lens .pw-gate").count(), 0, "changing the selection clears the previous result");
   await app.close();
 });
 
-test("WIP certified: formal statement PDF and the infographic are offered; the Finance spreadsheet is a secondary action", { timeout: 240000 }, async () => {
-  const app = await open({ open: true, mockOptions: { wipState: "certified" }, contextOptions: { acceptDownloads: true } });
+for (const [name, wipState] of [["a departmental statement (no Finance approval)", "dept"], ["an existing approved close", "bank"]]) {
+  test(`Manufacturing statement: ${name} shows one combined table; the PDF and CSV agree with the screen cell by cell`, { timeout: 240000 }, async () => {
+    const app = await open({ open: true, mockOptions: { wipState }, contextOptions: { acceptDownloads: true } });
+    const p = app.page;
+    await p.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
+    await pickStages(p, ["WIP", "BOTTLED"]);
+    await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pw-doc");
+    const t = await p.locator(".pr-lens .pw-doc").innerText();
+    assert.match(t, /Work in process, Bottled stock only \(excluded: Finished bulk\)/);
+    assert.equal(await p.locator(".pr-lens table[data-statement]").count(), 1, "one combined table, not one per stage");
+    assert.match(t, /Yashti Lehyam 450 g/); assert.doesNotMatch(t, /Kottamchukkadi Thailam[\s\S]*A102/, "an excluded stage is not listed");
+    assert.doesNotMatch(t, /bank|certif|approved by|digest|rate run|trial/i, "no bank, certification or technical metadata");
+    assert.equal(await p.locator('.pr-lens [data-act="share-image"]').count(), 0); assert.equal(await p.locator('.pr-lens [data-act="wip-xlsx"]').count(), 0);
+    const rows = await screenTable(p);
+    assert.equal(rows.length, 3, "two WIP lines and one bottled line");
+    assert.deepEqual(rows.map((r) => r[0]), ["Work in process", "Work in process", "Bottled stock"], "stage order");
+    const [pdfDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="pdf"]')]);
+    assert.equal(pdfDl.suggestedFilename(), "SASV-Manufacturing-Inventory-2026-11-WIP-BOTTLED.pdf");
+    const pdfPath = await pdfDl.path(), txt = await pdfText(pdfPath);
+    for (const r of rows) for (const cell of [r[1], r[4], r[5], r[6]]) assert.ok(txt.replace(/\s+/g, " ").includes(cell), `PDF carries the displayed "${cell}"`);
+    assert.doesNotMatch(txt, /bank|certif|infographic/i);
+    const [csvDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="csv"]')]);
+    assert.equal(csvDl.suggestedFilename(), "SASV-Manufacturing-Inventory-2026-11-WIP-BOTTLED.csv");
+    const raw = fs.readFileSync(await csvDl.path(), "utf8"), cells = csvCells(raw);
+    assert.deepEqual(cells[0], ["Stage", "Product ID", "Product", "SKU ID", "SKU", "Batch", "Sub-stage", "UOM", "Quantity", "Rate", "Rate basis", "Value", "Value basis", "Standard-cost estimate"]);
+    const blank = cells.findIndex((c) => c.length === 1 && c[0] === ""), table = blank < 0 ? cells : cells.slice(0, blank);
+    assert.ok(blank < 0 || cells.slice(blank + 1).every((c) => c[0] === "Note"), "only notes follow the table");
+    assert.equal(table.length - 1, rows.length, "the CSV has exactly the displayed lines");
+    const { roundToken, fmtToken } = await import("../../../public/shared/js/periodic-reporting-contract.js");
+    table.slice(1).forEach((c, i) => {
+      assert.equal(c[0], rows[i][0]); assert.equal(c[2], rows[i][1]); assert.equal(c[7], rows[i][3]);
+      assert.equal(fmtToken(c[8], 3), rows[i][4], "quantity: the CSV source figure rounds to the displayed one");
+      assert.equal(fmtToken(c[9], 4), rows[i][5]); assert.equal(fmtToken(c[11], 2), rows[i][6].replace(/\s.*$/, ""));
+      for (const k of [8, 9, 11]) assert.match(c[k], /^-?\d+(\.\d+)?$/, "native numeric: no thousands separator, no quotes, no currency");
+    });
+    assert.ok(cells.some((c) => c[9] === "85.3333333"), "source precision is kept unrounded");
+    void roundToken;
+    await app.close();
+  });
+}
+
+test("Manufacturing statement: a line without a rate stays blank, no total is shown, and the CSV leaves the cell empty rather than zero", { timeout: 240000 }, async () => {
+  const app = await open({ open: true, mockOptions: { wipState: "dept-partial" }, contextOptions: { acceptDownloads: true } });
   const p = app.page;
   await p.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
-  await p.click('[data-act="run"]');
-  await p.waitForSelector(".pr-lens .pw-doc");
-  assert.equal(await p.locator('.pr-lens [data-act="share-image"]').isDisabled(), false);
-  assert.equal(await p.locator('.pr-lens [data-act="wip-xlsx"]').count(), 1, "spreadsheet lives in the secondary menu");
-  await p.click('.pr-lens [data-act="share-image"]');
-  await p.waitForSelector(".pr-dlg img", { timeout: 60000 });
-  await p.click('.pr-dlg [data-act="dlg-close"]');
-  const [dl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="pdf"]')]);
-  assert.match(dl.suggestedFilename(), /^SASV-WIP-/);
-  await p.click(".pr-lens .pr-more summary");
-  const [xl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="wip-xlsx"]')]);
-  assert.match(xl.suggestedFilename(), /\.xlsx$/);
+  await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pw-doc");
+  const t = await p.locator(".pr-lens .pw-doc").innerText();
+  assert.match(t, /No rate for product at cutoff/i); assert.match(t, /No statement total is shown: 1 line has no value yet/);
+  assert.doesNotMatch(t, /Statement total/);
+  const [csvDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="csv"]')]);
+  const cells = csvCells(fs.readFileSync(await csvDl.path(), "utf8")), line = cells.find((c) => c[5] === "A102");
+  assert.equal(line[9], ""); assert.equal(line[11], ""); assert.equal(line[8], "300.5");
   await app.close();
+});
+
+test("Manufacturing statement: a viewer is refused by permission and shown a permission message", async () => {
+  const v = await open({ open: true, mockOptions: { caps: "viewer" } });
+  await v.page.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
+  await v.page.click('[data-act="run"]'); await v.page.waitForSelector(".pr-lens .pw-gate");
+  assert.match(await v.page.locator(".pr-lens .pw-gate").innerText(), /permissions do not include|do not have permission/i, "a permission refusal is distinct from an unavailable statement");
+  assert.equal(v.mock.st.calls.filter((c) => c.name === "ei_periodic_report_document_v1").length, 0);
+  await v.close();
 });
 
 for (const preset of ["viewer", "denied"]) {
@@ -394,3 +457,25 @@ test("buttons carry an inline icon and keep an accessible name; views reuse the 
   assert.equal(await p.locator("#prView-annex").getAttribute("aria-selected"), "true");
   await app.close();
 });
+
+for (const [w, h] of [[320, 640], [390, 844], [768, 1024]]) {
+  test(`Manufacturing statement at ${w}px: reading order, 44px touch targets, labelled buttons, no page overflow, estimate and unavailable-stage limits on screen`, { timeout: 240000 }, async () => {
+    const app = await open({ open: true, contextOptions: { hasTouch: true }, mockOptions: { wipState: "dept-wipest" } });
+    const p = app.page; await p.setViewportSize({ width: w, height: h });
+    await p.locator('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]').dispatchEvent("click");
+    await p.waitForSelector(".pr-lens .pr-stage-set");
+    const geo = await p.evaluate(() => { const box = (el) => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; };
+      const q = (s) => document.querySelector(s);
+      return { overflow: document.documentElement.scrollWidth - innerWidth, month: box(q(".pr-lens input[type=month], .pr-lens .pr-range input")), stage: box(q(".pr-lens .pr-stage-inline")), run: box(q('.pr-lens [data-act="run"]')), pdf: box(q('.pr-lens [data-act="pdf"]')), csv: box(q('.pr-lens [data-act="csv"]')),
+        opts: [...document.querySelectorAll(".pr-lens .pr-stage-opt")].map(box), runLabel: q('.pr-lens [data-act="run"] .pr-bl')?.offsetWidth > 0 }; });
+    assert.equal(geo.overflow, 0, "no horizontal page scroll");
+    for (const k of ["month", "run", "pdf", "csv"]) assert.ok(geo[k].h >= 44 - 0.5, `${k} touch height ${geo[k].h}`);
+    for (const o of geo.opts) assert.ok(o.h >= 44 - 0.5, "stage option touch height");
+    if (w <= 700) { assert.ok(geo.month.y < geo.stage.y && geo.stage.y < geo.run.y, "month, then stages, then Generate"); assert.ok(geo.run.y < geo.pdf.y && geo.pdf.y === geo.csv.y, "PDF and CSV sit together below Generate"); assert.ok(geo.runLabel, "Generate keeps a visible label"); }
+    await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pw-doc");
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, "the statement does not widen the page; the table scrolls inside its own frame");
+    const t = await p.locator(".pr-lens .pw-doc").innerText();
+    assert.match(t, /standard batch cost/i); assert.match(t, /No statement total is shown/); assert.match(t, /not an evidenced inventory value/);
+    await app.close();
+  });
+}

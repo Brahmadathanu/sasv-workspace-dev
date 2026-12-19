@@ -1,0 +1,5 @@
+﻿Stage,Product ID,Product,SKU ID,SKU,Batch,Sub-stage,UOM,Quantity,Rate,Rate basis,Value
+Work in process,11,Kottamchukkadi Thailam,,,A101,Raw material complete,L,120.125,85.3333333,APPROVED_RATE_RUN,10250.6666667
+Work in process,12,Dhanwantharam Kuzhambu,,,B207,Raw material pending,L,60.5,82.6446281,APPROVED_RATE_RUN,5000.3333333
+Finished bulk,11,Kottamchukkadi Thailam,,,A102,Bulk,L,300.5,83.1884011,APPROVED_RATE_RUN,25000.1234567
+Bottled stock,13,Yashti Lehyam,3001,Yashti Lehyam 450 g,C310,Packed,NOS,480,120.4566999,APPROVED_RATE_RUN,57819.2160000

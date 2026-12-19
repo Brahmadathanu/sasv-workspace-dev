@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo } from "./periodic-reporting-contract.js?v=20261217-pr12";
+import { hasPayload, num, statusInfo } from "./periodic-reporting-contract.js?v=20261218-pr15";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -149,8 +149,9 @@ export function planVm(doc) {
 
 // ---- constraints ---------------------------------------------------------------------------------------------------------------------
 export const ASSESSMENTS = Object.freeze([
-  ["PHYSICAL_SHORTAGE", "Physical shortage", "rust"], ["STOCK_GAP_RECEIVING_UNKNOWN", "Stock gap · receiving unknown", "amber"], ["RECEIVING_BACKED", "Receiving-backed", "blue"],
-  ["ISSUE_PENDING_STOCK_AVAILABLE", "Issue pending · stock available", "teal"], ["RESERVATION_OR_EVIDENCE_REVIEW", "Reservation / evidence review", "violet"], ["REVIEW", "Other review", "grey"],
+  ["BOOK_STOCK_DEFICIT", "Book-stock deficit", "rust"], ["RESERVATION_CONSTRAINT", "Shared-allocation constraint", "amber"], ["RECEIVING_BACKED", "Receiving-backed", "blue"],
+  ["ISSUE_PENDING_STOCK_AVAILABLE", "Issue pending · stock available", "teal"], ["REVIEW", "Review", "grey"],
+  ["PHYSICAL_SHORTAGE", "Book-stock gap (earlier server basis)", "grey"], ["STOCK_GAP_RECEIVING_UNKNOWN", "Stock gap · receiving unknown (earlier server basis)", "grey"], ["RESERVATION_OR_EVIDENCE_REVIEW", "Reservation / evidence review (earlier server basis)", "grey"],
 ]);
 export function constraintsVm(doc) {
   const s = sec(doc, "material_shortages");
@@ -205,11 +206,13 @@ export function batchResolver(pv) {
 // rm_gate_status RM_BLOCKED) and PM-blocked when is_pm_blocked is true. The ei_periodic_report_document_v1 pipeline rows must carry these fields (server
 // dependency, see the receipt); a row without any gate field is "not assessed", never "not blocked". Shortage lines are NOT blocked batches.
 export const gateOf = (r) => {
-  const rmKnown = typeof r.is_rm_ok_for_stage === "boolean" || (typeof r.rm_gate_status === "string" && r.rm_gate_status !== "");
-  const pmKnown = typeof r.is_pm_blocked === "boolean" || (typeof r.pm_gate_status === "string" && r.pm_gate_status !== "");
-  const rm = r.is_rm_ok_for_stage === false || String(r.rm_gate_status || "").toUpperCase() === "RM_BLOCKED";
-  const pm = r.is_pm_blocked === true;
-  return { rmKnown, pmKnown, rm: rmKnown ? rm : null, pm: pmKnown ? pm : null };
+  // A boolean gate is the server's own answer (is_rm_ok_for_stage false = flagged; is_pm_blocked true = flagged). Without it only an explicit gate status
+  // counts. RM_EVIDENCE_REVIEW / PM_EVIDENCE_REVIEW and a null boolean mean the evidence is under review: neither flagged nor clear.
+  const rs = String(r.rm_gate_status || "").toUpperCase(), ps = String(r.pm_gate_status || "").toUpperCase();
+  const rmBool = typeof r.is_rm_ok_for_stage === "boolean", pmBool = typeof r.is_pm_blocked === "boolean";
+  const rmKnown = rmBool || ["RM_BLOCKED", "RM_OK", "RM_RECEIVING"].includes(rs), pmKnown = pmBool || ["PM_BLOCKED", "PM_OK"].includes(ps);
+  const rm = rmBool ? r.is_rm_ok_for_stage === false : rs === "RM_BLOCKED", pm = pmBool ? r.is_pm_blocked === true : ps === "PM_BLOCKED";
+  return { rmKnown, pmKnown, rm: rmKnown ? rm : null, pm: pmKnown ? pm : null, rmReview: !rmKnown && (rs === "RM_EVIDENCE_REVIEW" || (rs !== "" && rs !== "N/A")), pmReview: !pmKnown && (ps === "PM_EVIDENCE_REVIEW" || ps !== "") };
 };
 // The complete canonical pipeline position: every state the server returns (the six known states first, then any other), with distinct batches (product id +
 // batch number, one per row key) and the RM/PM-blocked batches of each. A batch with both blockers is in both columns, so the unique totals are kept apart.
@@ -248,36 +251,39 @@ function queueEvidence(doc) {
   const d = sec(doc, "pipeline")?.data?.queue_gate_evidence;
   return obj(d) ? { matched: num(d.matched_rows), oldest: ymd(d.oldest_refresh), newest: ymd(d.newest_refresh), monthStart: ymd(d.month_start) } : null;
 }
-// Canonical keys of the PHYSICAL_SHORTAGE lines of a document, in the order of the rows given (the PDF proof counts these from the annexure rows).
-export function shortageLineKeys(doc, rows) {
-  const res = batchResolver(pipelineVm(doc));
-  return (rows || constraintsVm(doc).rows).map((r) => res.key(r.product_id, r.product_name, r.batch_number));
-}
-// What physically constrains manufacturing, from the section's recorded PHYSICAL_SHORTAGE lines only. Counts of lines, distinct materials and distinct
-// batches are kept apart (a material is short on many lines; a batch can be short of many materials). Materials are never added across units.
-// Ranking: batches the material holds up, then lines, then name and id (code-unit order). RM and PM rank separately; no due date takes part.
-export function shortageInsight(doc) {
+// Book-stock deficit lines of the material constraint section (assessment BOOK_STOCK_DEFICIT: a dated book or plan discrepancy per material and batch).
+// These are NOT physical shortages and not blocked batches. Lines, distinct materials and distinct batches are kept apart; a quantity is the server's own
+// per-material uncovered figure, shown only for a single unit, never added across units or across competing reservations. Ranking: batches, lines, name.
+// An earlier server's PHYSICAL_SHORTAGE lines are a legacy book inference: they are not counted, ranked or described (readable === false).
+export const LEGACY_ASSESSMENTS = Object.freeze(["PHYSICAL_SHORTAGE", "STOCK_GAP_RECEIVING_UNKNOWN", "RESERVATION_OR_EVIDENCE_REVIEW"]);
+export function deficitInsight(doc, rowsIn) {
   const cv = constraintsVm(doc);
-  if (!cv.rows || !cv.matrix) return null;
-  const res = batchResolver(pipelineVm(doc));
-  const lines = cv.rows.filter((r) => r.assessment === "PHYSICAL_SHORTAGE");
-  const batches = new Set(), mats = new Map();
+  if (!rowsIn && (!cv.rows || !cv.matrix)) return null;
+  const list = rowsIn || cv.rows;
+  const legacy = list.filter((r) => LEGACY_ASSESSMENTS.includes(r.assessment)).length;
+  const lines = list.filter((r) => r.assessment === "BOOK_STOCK_DEFICIT");
+  const res = batchResolver(pipelineVm(doc)), batches = new Set(), mats = new Map();
   for (const r of lines) {
-    const bk = res.key(r.product_id, r.product_name, r.batch_number);
-    batches.add(bk);
-    const mk = r.material_id !== null && r.material_id !== undefined ? `id:${r.material_id}` : `n:${norm(r.material)}|${norm(r.uom)}|${r.kind === "PM" ? "PM" : "RM"}`;
-    const m = mats.get(mk) || { key: mk, id: r.material_id ?? null, name: r.material || "Unnamed material", kind: r.kind === "PM" ? "PM" : "RM", uoms: new Set(), lines: 0, batches: new Set(), shortage: 0, shortageKnown: true };
-    m.lines++; m.uoms.add(r.uom || ""); m.batches.add(bk);
-    const q = num(r.shortage); if (q === null) m.shortageKnown = false; else m.shortage += q;
+    const bk = res.key(r.product_id, r.product_name, r.batch_number); batches.add(bk);
+    const kind = r.kind === "PM" ? "PM" : "RM", mk = r.material_id !== null && r.material_id !== undefined ? `id:${kind}:${r.material_id}` : `n:${norm(r.material)}|${norm(r.uom)}|${kind}`;
+    const m = mats.get(mk) || { key: mk, id: r.material_id ?? null, name: r.material || "Unnamed material", kind, uoms: new Set(), lines: 0, batches: new Set(), uncovered: 0, uncoveredKnown: true };
+    m.lines++; m.uoms.add(String(r.uom ?? "")); m.batches.add(bk);
+    const q = r.shortage === null || r.shortage === undefined ? null : num(r.shortage); if (q === null || Number.isNaN(q)) m.uncoveredKnown = false; else m.uncovered += q;
     mats.set(mk, m);
   }
-  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-  const ranked = [...mats.values()].map((m) => ({ ...m, batches: m.batches.size, uom: m.uoms.size === 1 ? [...m.uoms][0] : null, shortage: m.shortageKnown && m.uoms.size === 1 ? m.shortage : null }))
-    .sort((a, b) => b.batches - a.batches || b.lines - a.lines || cmp(a.name, b.name) || String(a.id ?? a.key).localeCompare(String(b.id ?? b.key)));
+  const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+  const ranked = [...mats.values()].map((m) => ({ ...m, batches: m.batches.size, uom: m.uoms.size === 1 ? [...m.uoms][0] || null : null, uncovered: m.uncoveredKnown && m.uoms.size === 1 ? m.uncovered : null }))
+    .sort((x, y) => y.batches - x.batches || y.lines - x.lines || cmp(x.name, y.name) || String(x.id ?? x.key).localeCompare(String(y.id ?? y.key)));
   const kindBatches = (k) => new Set(lines.filter((r) => (r.kind === "PM" ? "PM" : "RM") === k).map((r) => res.key(r.product_id, r.product_name, r.batch_number))).size;
-  return { complete: cv.complete, ambiguous: res.state.ambiguous, lines: lines.length, materials: mats.size, batches: batches.size, top: ranked[0] || null, ranked,
+  return { complete: cv.complete, readable: legacy === 0, legacy, ambiguous: res.state.ambiguous, lines: lines.length, materials: mats.size, batches: batches.size, top: ranked[0] || null, ranked,
     topRM: ranked.find((m) => m.kind === "RM") || null, topPM: ranked.find((m) => m.kind === "PM") || null,
-    rm: lines.filter((r) => r.kind !== "PM").length, pm: lines.filter((r) => r.kind === "PM").length, rmMaterials: ranked.filter((m) => m.kind === "RM").length, pmMaterials: ranked.filter((m) => m.kind === "PM").length, rmBatches: kindBatches("RM"), pmBatches: kindBatches("PM") };
+    rm: lines.filter((r) => r.kind !== "PM").length, pm: lines.filter((r) => r.kind === "PM").length, rmMaterials: ranked.filter((m) => m.kind === "RM").length, pmMaterials: ranked.filter((m) => m.kind === "PM").length,
+    rmBatches: kindBatches("RM"), pmBatches: kindBatches("PM") };
+}
+// Canonical keys of the lines given (product id + batch number), in the order given (the PDF proof counts these from the annexure rows).
+export function constraintLineKeys(doc, rows) {
+  const res = batchResolver(pipelineVm(doc));
+  return (rows || constraintsVm(doc).rows).map((r) => res.key(r.product_id, r.product_name, r.batch_number));
 }
 
 // ---- production position and activity -------------------------------------------------------------------------------------------------
@@ -333,19 +339,19 @@ export const blockerClassLabel = (c) => BLOCKER_CLASS_LABEL[c] || humanise(Strin
 export function materialsByCategory(doc) {
   const m = dataOf(doc, "materials") ? inventoryVm(doc, "materials") : null;
   if (!m || !Array.isArray(m.categories)) return null;
-  const sh = shortageInsight(doc), be = blockerEvidence(doc), by = new Map(m.categories.filter(obj).map((c) => [String(c.code), c]));
+  const sh = deficitInsight(doc), be = blockerEvidence(doc), by = new Map(m.categories.filter(obj).map((c) => [String(c.code), c]));
   const opt = (c, k) => (c && c[k] !== undefined && c[k] !== null ? num(c[k]) : null);
   const cols = MATERIAL_CATEGORIES.map(([code, short, label]) => {
     const c = by.get(code);
     const items = Array.isArray(c?.priority_items) ? c.priority_items.filter(obj).map((x) => ({ id: x.item_id ?? x.id ?? null, name: x.name ?? x.item ?? null, uom: x.uom ?? null, stock: num(x.stock_qty ?? x.stock), monthly: num(x.monthly_consumption ?? x.consumption), cover: num(x.months_of_cover ?? x.cover), rank: num(x.rank), basis: x.basis ?? null })).filter((x) => x.name) : [];
     items.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || (a.cover ?? Infinity) - (b.cover ?? Infinity) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const kind = code === "RM" || code === "PM" ? code : null;
-    const bc = kind && be ? be.cats[kind] || null : null, top = kind && !bc ? (kind === "RM" ? sh?.topRM : sh?.topPM) || null : null;
+    const bc = kind && be ? be.cats[kind] || null : null, top = kind && !bc && sh?.readable ? (kind === "RM" ? sh?.topRM : sh?.topPM) || null : null;
     const bt = bc && bc.items[0] ? bc.items[0] : null;
     return { code, short, label, present: !!c, rows: opt(c, "rows"), value: opt(c, "known_value"), noRate: opt(c, "no_usable_rate"), inStock: opt(c, "in_stock_rows"), zero: opt(c, "zero_rows"), negative: opt(c, "negative_rows"), missing: opt(c, "missing_quantity_rows"),
-      shortageLines: kind && sh ? (kind === "RM" ? sh.rm : sh.pm) : null, shortageMaterials: kind && sh ? (kind === "RM" ? sh.rmMaterials : sh.pmMaterials) : null, shortageBatches: kind && sh ? (kind === "RM" ? sh.rmBatches : sh.pmBatches) : null, shortageComplete: !!sh?.complete,
+      deficitLines: kind && sh && sh.readable ? (kind === "RM" ? sh.rm : sh.pm) : null, deficitMaterials: kind && sh && sh.readable ? (kind === "RM" ? sh.rmMaterials : sh.pmMaterials) : null, deficitBatches: kind && sh && sh.readable ? (kind === "RM" ? sh.rmBatches : sh.pmBatches) : null, deficitComplete: !!sh?.complete && !!sh?.readable,
       blocker: bc, priorityEvidence: c && obj(c.priority_evidence) ? { assessed: num(c.priority_evidence.assessed_items), lowCover: num(c.priority_evidence.low_cover_items), scope: num(c.priority_evidence.scope_items) } : null,
-      priority: bt ? { source: "blocker", id: bt.id, name: bt.name, batches: bt.batches, lines: bt.lines, uom: bt.uom, rank: bt.rank } : top ? { source: "constraint", name: top.name, batches: top.batches, lines: top.lines, uom: top.uom, shortage: top.shortage } : items[0] ? { source: "inventory", ...items[0] } : null };
+      priority: bt ? { source: "blocker", id: bt.id, name: bt.name, batches: bt.batches, lines: bt.lines, uom: bt.uom, rank: bt.rank } : top ? { source: "constraint", name: top.name, batches: top.batches, lines: top.lines, uom: top.uom, uncovered: top.uncovered } : items[0] ? { source: "inventory", ...items[0] } : null };
   });
   const scope = m.scope || {};
   const rowSum = cols.every((c) => c.rows !== null) ? cols.reduce((a, c) => a + c.rows, 0) : null;
@@ -479,12 +485,9 @@ export function managementMarkers(doc) {
   const phrase = (d, w) => (d ? `${W[d]} ${w}` : null);
   const parts = [phrase(dp, prevW), phrase(dy, yearW)].filter(Boolean).join(" · ");
   out.sales = dp || dy ? { tone: dp || dy, text: parts.charAt(0).toUpperCase() + parts.slice(1) } : { tone: "unknown", text: "No comparison available" };
-  // Production: batches blocked by the Production Execution Queue RM or PM gate.
-  const pvw = productionView(doc);
-  const mx = pvw.matrix, both = mx && mx.rmGate === "full" && mx.pmGate === "full";
-  out.production = !pvw.known ? { tone: "unknown", text: "Pipeline not assessed", short: "Not assessed" }
-    : both ? (mx.either > 0 ? { tone: "watch", text: `${mx.either} batch${mx.either === 1 ? "" : "es"} blocked by RM or PM`, short: "Blocked batches" } : { tone: "ok", text: "No batches blocked by RM or PM", short: "None blocked" })
-    : { tone: "unknown", text: "RM and PM blocking not fully assessed", short: "Blocking not assessed" };
+  // Production and Materials markers come from the independent stage-aware evidence (periodic-reporting-evidence.js evidenceMarkers); this model states no blocked or shortage reading.
+  out.production = { tone: "unknown", text: "Material evidence not assessed", short: "Not assessed" };
+  out.materials = out.production;
   // Finished goods: stock-outs with demonstrated demand are the most urgent; zero or low cover without demand evidence is a watch item.
   const cov = fgCoverage(doc), crit = fgCritical(doc);
   const zd = crit.zeroDemand?.findings;
@@ -495,11 +498,6 @@ export function managementMarkers(doc) {
     : cov.zero > 0 || cov.below1 > 0 || cov.negative > 0 ? { tone: "watch", text: obs || "Negative stock recorded", short: "Low or zero stock" }
     : !cov.complete || cov.unavailable > 0 ? { tone: "unknown", text: cov.complete ? `Cover not available for ${cov.unavailable} SKU${cov.unavailable === 1 ? "" : "s"}` : "Stock cover not fully assessed", short: "Not fully assessed" }
     : { tone: "ok", text: "No stock-outs or low cover", short: "No stock-outs or low cover" };
-  // Materials: physical shortage lines.
-  const sh = shortageInsight(doc), part = sh && !sh.complete ? " (partial evidence)" : "";
-  out.materials = !sh ? { tone: "unknown", text: "Shortages not assessed", short: "Not assessed" }
-    : sh.lines === 0 ? (sh.complete ? { tone: "ok", text: "No physical shortage lines", short: "No shortage lines" } : { tone: "unknown", text: "Shortage evidence incomplete", short: "Evidence incomplete" })
-    : { tone: "watch", text: `${sh.lines} physical shortage line${sh.lines === 1 ? "" : "s"}${part}`, short: sh.complete ? "Shortages observed" : "Shortages observed (partial)" };
   // Finance: the position date of the authorised source. Before the report date it is flagged, because the figures then lag the period.
   const fd = sourceDates(doc).finance;
   out.finance = fd ? { tone: fd < doc.to ? "watch" : "dated", text: fd < doc.to ? "Position date precedes the report date" : "Position date current", short: fd < doc.to ? "Position date earlier" : "Position date current" } : { tone: "unknown", text: "Position date not available", short: "Date not available" };
