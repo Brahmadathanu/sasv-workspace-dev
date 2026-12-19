@@ -217,6 +217,11 @@ try:
         assert "bank_total" not in data and data["selected_stages"] == stages
         assert set(data["stage_status"]) == set(stages)
         assert all(r["stage"] in stages for r in data["rows"])
+        vt = data["valuation_totals"]  # classification (#641 follow-up): every row classified, WIP never in a total
+        assert vt["contract"] == "DEPARTMENTAL_VALUATION_CLASSES_V1" and vt["wip_estimate_included"] is False
+        assert all(r.get("valuation_class") for r in data["rows"])
+        assert all(r["valuation_class"] == "STANDARD_COST_ESTIMATE" for r in data["rows"] if r["stage"] == "WIP")
+        assert vt["established_and_provisional_total"] is None or (vt["unavailable_lines"] == 0 and vt["excluded_exception_keys"] == 0)
         return data
 
     for stages in combos:  # draft run; WIP is not established for October, so no combination with WIP can total
