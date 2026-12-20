@@ -341,6 +341,7 @@ try:
     for who in [None, 2, 3]:
         request("report_document", dict(oct_, p_stages=["WIP"]), who, 403 if who else 401)
     psql("bank_http_fixture", "-f", "../../supabase/migrations/20261220150000_ei_periodic_final_server_641_material_priority.sql")
+    psql("bank_http_fixture", "-f", "../../supabase/migrations/20261220160000_ei_periodic_final_server_641_requirement_exceptions_fix.sql")
     mdoc = request("report_document", month)["sections"]
     mp = mdoc["material_shortages"]["data"]["material_priority_v1"]
     assert mp["contract"] == "MATERIAL_PRIORITY_V1" and mp["physical_shortage_verified"] is False and {k["kind"] for k in mp["kinds"]} == {"RM", "PM"}

@@ -35,19 +35,6 @@ BEGIN
  -- limited page: only the top items are listed when the complete set is not requested
  ASSERT jsonb_array_length((SELECT x->'items' FROM jsonb_array_elements(periodic_private.material_priority_v1('[]',NULL,false)->'kinds') x WHERE x->>'kind'='RM'))=0;
  ASSERT periodic_private.material_priority_v1(NULL,NULL,false)#>>'{kinds,0,actionable_batches}'='0';
- -- requirement exceptions re-read the existing per-batch independent evidence (counts are distinct batches, one status per batch per kind)
- v:=periodic_private.requirement_exceptions_v1('{"state":"PLANNING_EVIDENCE_ONLY","evidence_current":true,"active_batches":20,
-   "stages":[{"primary_state":"NOT_INITIATED","batches":12,"missing_rm_basis":1,"missing_pm_basis":3,"missing_both_basis":1},{"primary_state":"FG_BULK","batches":8,"missing_rm_basis":0,"missing_pm_basis":2,"missing_both_basis":0}],
-   "pm_status_counts":[{"primary_state":"FG_BULK","status":"BULK_BELOW_SMALLEST_ACTIVE_PACK","batches":2},{"primary_state":"FG_BULK","status":"RESIDUAL_PACK_COMMITMENT_REQUIRED","batches":6},
-     {"primary_state":"NOT_INITIATED","status":"PACKING_ROUTE_NOT_ESTABLISHED","batches":4},{"primary_state":"NOT_INITIATED","status":"LATER_PACK_REQUIREMENT_NOT_ESTABLISHED","batches":7},
-     {"primary_state":"NOT_INITIATED","status":"PM_REQUIREMENT_MASTER_GAP","batches":1},{"primary_state":"WIP","status":"CURRENT_PACKING_RESIDUAL_COMMITMENT_REQUIRED","batches":0}],
-   "rm_status_counts":[{"primary_state":"NOT_INITIATED","status":"DIRECT_GROSS_BOOK_DEFICIT","batches":5},{"primary_state":"NOT_INITIATED","status":"START_POPULATION_GROSS_CONTENTION","batches":3},
-     {"primary_state":"NOT_INITIATED","status":"BOOK_EVIDENCE_EXCEPTION","batches":4},{"primary_state":"FG_BULK","status":"HISTORICAL_RM_CURRENT_APPLICABILITY_NOT_ESTABLISHED","batches":8}]}'::jsonb);
- ASSERT v->>'state'='PLANNING_EVIDENCE_ONLY' AND (v->>'missing_recipe_batches')::int=1 AND (v->>'missing_packing_material_basis_batches')::int=5 AND (v->>'missing_recipe_and_packing_basis_batches')::int=1, v::text;
- ASSERT (v#>>'{pm_batches_by_category,RESIDUAL_BULK_DISPOSITION}')::int=2 AND (v#>>'{pm_batches_by_category,RESIDUAL_BULK_PACK_COMMITMENT_REQUIRED}')::int=6 AND (v#>>'{pm_batches_by_category,MISSING_PACKING_ROUTE}')::int=4
-    AND (v#>>'{pm_batches_by_category,LATER_STAGE_PACKING}')::int=7 AND (v#>>'{pm_batches_by_category,MISSING_PACKING_REQUIREMENT}')::int=1 AND (v#>>'{pm_batches_by_category,IMMEDIATE_PACKING_COMMITMENT_REQUIRED}')::int=0, v::text;
- ASSERT (v#>>'{rm_batches_by_category,RECORDED_STOCK_DEFICIT}')::int=5 AND (v#>>'{rm_batches_by_category,COMPETING_DEMAND}')::int=3 AND (v#>>'{rm_batches_by_category,STOCK_RECORD_EXCEPTION}')::int=4 AND v->>'physical_shortage_verified'='false', v::text;
- ASSERT periodic_private.requirement_exceptions_v1(NULL)->>'state'='NOT_ESTABLISHED' AND periodic_private.requirement_exceptions_v1('{"state":"X"}')->>'state'='NOT_ESTABLISHED';
  -- WP-07: observed, established zero and unavailable are different outcomes (the fixture work log runs past the July period end)
  INSERT INTO public.daily_work_log(id,item,batch_number,log_date,started_on,status,activity,created_at) VALUES (9190,'Fx Act','ACT','2026-08-03','2026-08-03','Done','Sieving','2026-08-03 05:00');
  v:=periodic_private.production_activity_state('{"observed_receipt_groups":0,"observed_sku_rows":0,"x":1}','summary','2026-07-01','2026-07-31');
@@ -67,6 +54,7 @@ BEGIN
     AND NOT has_function_privilege('authenticated','periodic_private.requirement_exceptions_v1(jsonb)','EXECUTE') AND NOT has_function_privilege('service_role','periodic_private.production_activity_state(jsonb,text,date,date)','EXECUTE') AND NOT has_function_privilege('authenticated','periodic_private.production_activity_state(jsonb,text,date,date)','EXECUTE');
  RAISE NOTICE 'FINAL_SERVER_641_MATERIAL_PRIORITY_PASS';
 END $s641b$;
+\ir final-server-641-requirement-exceptions-acceptance.sql
 SAVEPOINT s641b_rb;
 \ir final-server-641-material-priority-rollback.sql
 DO $rb641b$ BEGIN
