@@ -452,10 +452,13 @@ z as (
         union all select 'PENDING_VERIFICATION:QC_AWAITING_REVIEW' where qc_prepared and qc_approval in ('NOT_VERIFIED','PARTIALLY_APPROVED')
         union all select 'PENDING_APPROVAL:QC_AWAITING_APPROVER' where qc_prepared and qc_approval = 'PENDING_APPROVAL'
         union all select 'PENDING_VERIFICATION:QC_READINESS_NOT_MET' where qc_prepared and qc_approval = 'APPROVED' and q_ready < q_n and q_unbound = 0
+        -- a recorded AMBIGUOUS Save outcome stays unresolved until a portal-verified QC stage exists, whatever status the run carries
         union all select 'EXECUTION:AMBIGUOUS_SAVE_UNRECONCILED' where qr_last_status = 'SAVE_AMBIGUOUS'
+            or (upper(coalesce(qr_last_save_outcome,'')) = 'AMBIGUOUS' and qr_last_status <> 'FULLY_VERIFIED' and not qc_pv)
         union all select 'EXECUTION:' || qr_last_status where qr_last_status in ('SAVE_UNAUTHORIZED','SAVE_FOUND_UNAUTHORIZED','ROW_MISMATCH','DOCUMENT_MISMATCH')
         union all select 'IN_FLIGHT:ACTIVE_RUN' where qr_last_status = 'SAVE_ARMED'
         union all select 'IN_FLIGHT:QC_PORTAL_VERIFICATION_PENDING' where (not qc_pv) and qr_last_status in ('SAVE_CONFIRMED','ROW_VERIFIED_DOCUMENT_NOT_VERIFIED')
+            and upper(coalesce(qr_last_save_outcome,'')) <> 'AMBIGUOUS'
       ) q group by b) as qc_blockers
   from y2
 ),
@@ -501,7 +504,8 @@ select
   -- QC Register
   w.qc_prep, (case when w.qc_prepared and w.q_unbound = 0 and w.q_drift = 0 then 'VALID' else 'INVALID' end) as qc_validation, w.qc_approval,
   (w.qc_prepared and w.qc_approval = 'APPROVED' and w.id_ok and w.q_unbound = 0 and w.q_drift = 0 and w.q_ready = w.q_n
-     and (not w.qc_pv) and w.qr_active_run_id is null and coalesce(w.qr_last_status,'') <> 'SAVE_AMBIGUOUS') as qc_portal_ready,
+     and (not w.qc_pv) and w.qr_active_run_id is null and coalesce(w.qr_last_status,'') <> 'SAVE_AMBIGUOUS'
+     and not (upper(coalesce(w.qr_last_save_outcome,'')) = 'AMBIGUOUS' and w.qr_last_status <> 'FULLY_VERIFIED')) as qc_portal_ready,
   w.qc_portal_status, greatest(w.q_n, 1) as qc_required, w.q_complete as qc_complete, w.q_v as qc_verified, w.q_ir as qc_in_review, w.qc_blockers,
   w.qr_active_run_id as qc_active_run_id, coalesce(w.qr_last_save_outcome, w.qr_last_status) as qc_last_outcome, w.qs_pv_at as qc_portal_verified_at,
   case when w.qr_last_run_id is not null then 'qc_prep_run:' || w.qr_last_run_id::text end as qc_evidence_reference,
@@ -597,7 +601,7 @@ language sql stable set search_path to 'regulatory','public','pg_temp' as $f$
         'active_run_id', r.pd_active_run_id, 'last_outcome', r.pd_last_outcome,
         'portal_verified_at', r.pd_portal_verified_at, 'evidence_reference', r.pd_evidence_reference,
         'row_version', r.pd_row_version, 'content_hash', null,
-        'execution_authorized', r.gate_enabled),
+        'data_ready', r.pd_portal_ready, 'execution_authorized', r.gate_enabled, 'executable', (r.pd_portal_ready and r.gate_enabled)),
     'composition', jsonb_build_object(
         'stage', 'COMPOSITION', 'applicable', true, 'preparation_status', r.cp_prep,
         'validation_status', r.cp_validation, 'approval_status', r.cp_approval, 'portal_ready', r.cp_portal_ready,
@@ -608,7 +612,7 @@ language sql stable set search_path to 'regulatory','public','pg_temp' as $f$
         'portal_verified_at', r.cp_portal_verified_at, 'evidence_reference', r.cp_evidence_reference,
         'row_version', r.cp_row_version, 'content_hash', r.cp_content_hash,
         'governed_line_count', r.cp_governed_line_count, 'portal_match_count', r.cp_portal_match_count,
-        'execution_authorized', r.gate_enabled),
+        'data_ready', r.cp_portal_ready, 'execution_authorized', r.gate_enabled, 'executable', (r.cp_portal_ready and r.gate_enabled)),
     'qc_register', jsonb_build_object(
         'stage', 'QC_REGISTER', 'applicable', true, 'preparation_status', r.qc_prep,
         'validation_status', r.qc_validation, 'approval_status', r.qc_approval, 'portal_ready', r.qc_portal_ready,
@@ -619,7 +623,7 @@ language sql stable set search_path to 'regulatory','public','pg_temp' as $f$
         'portal_verified_at', r.qc_portal_verified_at, 'evidence_reference', r.qc_evidence_reference,
         'row_version', r.qc_row_version, 'content_hash', r.qc_content_hash,
         'readiness_status', r.qc_readiness_status, 'provisional_laboratory', r.qc_provisional_lab,
-        'execution_authorized', r.gate_enabled),
+        'data_ready', r.qc_portal_ready, 'execution_authorized', r.gate_enabled, 'executable', (r.qc_portal_ready and r.gate_enabled)),
     'overall_status', r.overall_status,
     'portal_ready', r.portal_ready,
     'blockers', regulatory.eaushadhi_blockers_json_v1(r.blockers),
