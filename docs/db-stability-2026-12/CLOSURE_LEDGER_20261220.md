@@ -180,3 +180,5 @@ SELECT 'v_rm_unassigned_issues_current_month' AS check_name, count(*) AS differe
 ROLLBACK;
 ```
 - 20 Dec — Gate 09 exact aggregate equivalence SQL prepared from live definitions. No production mutation or heavy execution. 3/12 verified. Next: execute in safe window and construct guarded function migration only on zero differences.
+
+- 20 Dec 11:50 IST — No other active SQL sessions at sample. Non-executing EXPLAIN of PM priority view shows estimated total cost 107,402,793.44 (planner units, not seconds), estimated output one row; nested joins and sort. A quiet instant does not establish memory headroom. Owner offered SQL Editor assistance; first bounded PM-only equivalence test may be run with 90s statement timeout and 2s lock timeout, in quiet conditions. Do not run all three heavy comparisons together. No production changes; 3/12 verified.
