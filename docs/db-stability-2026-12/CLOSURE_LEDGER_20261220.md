@@ -1139,3 +1139,6 @@ $function$
 
 ```
 - 20 Dec — Full job40 candidate and exact original definition prepared; no production changes. 3/12 verified.
+
+## Gate 08 — direct dependency audit
+Live definitions confirm RM reservation (37) reads priority MV (36); PM reservation (38) reads live priority view; blockers (40), execution gates (41), leverage (42/43) read blocker views using reservation snapshots; material status (44) reads reservations; priority snapshot (39) reads MV, reservations and material status. Current 37 before 36 and 40/41 before 37/38 are direct sequencing defects within each cycle. Candidate topological order: 36 → 37 → 38 → 44 → 39 → 40 → 41 → 42 → 43, with 27 preceding if transitive dependency confirms. This is not yet a schedule: verify transitive dependencies/cycles, other callers, morning/night timing and freshness; prefer success-gated coordination rather than assuming fixed offsets guarantee success. Preserve separate daytime 39 refresh and independent 41 fallback. No cron edits applied. 3/12 verified.
