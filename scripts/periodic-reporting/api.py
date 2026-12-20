@@ -295,6 +295,12 @@ try:
             request("report_document", dict(oct_, p_stages=stages), expected=500)
         else:
             dept(oct_, stages)
+    # Legacy synthetic September raw fixture predates #657 checksum; it must refuse until the disposable fixture is made valid.
+    request("report_document",dict(p_kind="wip",p_end="2026-09-30",p_stages=["WIP"]),expected=500)
+    psql("bank_http_fixture", "-c", """UPDATE periodic_private.wip_close SET
+       source_revision='CAPTURE:'||encode(sha256(convert_to((bank_meta->'raw_capture')::text,'UTF8')),'hex'),
+       bank_meta=bank_meta||jsonb_build_object('raw_capture_sha256',encode(sha256(convert_to((bank_meta->'raw_capture')::text,'UTF8')),'hex'))
+       WHERE period_end='2026-09-30'""")
     assert dept(dict(p_kind="wip",p_end="2026-09-30"),["WIP"])["statement_total"] is None
     print("FINAL_OPERATIONAL_CANDIDATE_SIGNED_HTTP_PASS")
 finally:
