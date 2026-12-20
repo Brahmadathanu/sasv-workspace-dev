@@ -356,7 +356,7 @@ Dedicated task branches/worktrees, no direct implementation on main, server auth
 - DEC-EA-SF-6: Data readiness is not execution authority; the Product-262 gate is only reported. No bulk portal execution, no native Save, no final Submit surface. `entry_status = SUBMITTED` is an EXECUTION blocker.
 - DEC-EA-SF-7: 13 legacy `rpc_eaushadhi_*` functions with anonymous EXECUTE are hardened (anon/PUBLIC revoked, authenticated retained).
 - DEC-EA-SF-8: Read RPCs pin `jit = off` (JIT compile of the wide view cost ~10 s at 1,000 rows).
-- DEC-EA-SF-9: PR #122's nine SQL files are registered unexecuted, byte-identical to the live ledger (pkg1 without 4 stray CR bytes); #122 itself is untouched and can be retired after this merges.
+- DEC-EA-SF-9: PR #122's nine SQL files are registered unexecuted, byte-identical to the live ledger (git blobs equal PR #122; the earlier 'CR bytes' remark for pkg1 was a character-vs-byte miscount, corrected in EA-SERVER-FINAL-CLOSURE); #122 itself is untouched and can be retired after this merges.
 - Finding (not fixed, out of scope): ≈52 live e-Aushadhi migrations are absent from the repository under their live versions; production is not replayable from the repo.
 
 

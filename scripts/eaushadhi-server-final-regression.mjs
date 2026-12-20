@@ -60,13 +60,18 @@ function parityGate() {
   if (!existsSync(manifest)) return fail('historical parity manifest missing: ' + manifest);
   const rows = readFileSync(manifest, 'utf8').trim().split('\n').slice(1).map((l) => l.split('\t'));
   let ok = 0;
-  for (const [version, name, md5] of rows) {
+  for (const [version, name, blob, bytes, repoMd5, md5] of rows) {
     const file = path.join(migDir, `${version}_${name}.sql`);
     if (!existsSync(file)) { fail(`historical migration missing from repo: ${version}_${name}`); continue; }
-    const got = createHash('md5').update(readFileSync(file)).digest('hex');
-    if (got !== md5) fail(`historical SQL parity mismatch ${version}: repo ${got} != live ${md5}`); else ok++;
+    const buf = readFileSync(file);
+    const got = createHash('md5').update(buf).digest('hex');
+    const gitBlob = createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${buf.length}\0`), buf])).digest('hex');
+    if (got !== md5 || repoMd5 !== md5) fail(`historical SQL parity mismatch ${version}: repo ${got} != live ${md5}`);
+    else if (String(buf.length) !== bytes || gitBlob !== blob) fail(`historical SQL byte/blob mismatch ${version}: ${buf.length}/${gitBlob} != ${bytes}/${blob}`);
+    else if (buf.includes(13)) fail(`historical SQL contains CR bytes ${version}`);
+    else ok++;
   }
-  log(`[pre-gate] historical SQL parity: ${ok}/${rows.length} files byte-identical to the live ledger statement MD5`);
+  log(`[pre-gate] historical SQL parity: ${ok}/${rows.length} files byte-identical (git blob, size, MD5, no CR) to the live ledger statement`);
 }
 // ---- pre-gate 2: only authorised paths changed on this branch ----------------------------------------------------
 function pathGate() {
