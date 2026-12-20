@@ -82,3 +82,9 @@ The server regression gate has passed. The single authoritative [final client co
 - Open defect: `requirement_exceptions_v1` counts planning statuses instead of evidence statuses. Corrective migration `20261220160000_…_requirement_exceptions_fix.sql` is committed (`76d69c1`), tested locally on PG16, NOT applied; needs owner authorisation. Rollback order if ever needed: the fix rollback first, then `final-server-641-material-priority-rollback.sql`, then `final-server-641-rollback.sql`.
 - Still open: signed-in 24 + 8 performance matrix; consumables validator installation on the agent machine and the Tally-side cause; December month-end capture; 1 Jan 2027 capture and costing verification; IND priority basis; retention job 85 trend.
 - Unchanged: PR #659 unmerged, issue #641 open, no Electron release, no client presentation change, protected client files untouched.
+
+## Checkpoint 4 — corrective migration deployed (20 Dec 2026)
+- `20261220160000_ei_periodic_final_server_641_requirement_exceptions_fix.sql` applied as ledger `20261220151237`; fingerprints, ACLs, requirement-exception counts, annexure consistency and the November statement all read back clean (receipt section T). Exact head `78dd6f8` CI green.
+- The open defect in checkpoint 3 is closed. Rollback order: fix rollback, then material-priority rollback, then `final-server-641-rollback.sql`.
+- The consolidated, authoritative client implementation package is the last section of `PERIODIC_REPORTING_FINAL_CLIENT_PACKAGE_20261220.md`.
+- Still open: signed-in 24 + 8 performance matrix; consumables validator installation (agent machine) and the Tally-side cause; December capture; 1 Jan 2027 verification; IND basis; job 85 trend. Unchanged: PR #659 unmerged, issue #641 open, no Electron release, protected applied migration untouched.

@@ -79,3 +79,5 @@ The deployed client rejects the whole manufacturing statement (`INVALID`) when `
 
 ## Addendum — deployment status (20 Dec 2026)
 Migrations `20261220120500` and `20261220150000` were applied as ledger versions `20261220144144` and `20261220144933` with `lock_timeout=3s`, `statement_timeout=60s`. Added file scope since the allowlist: `.gitattributes` (one `-text` line) and `scripts/migration-eol-guard.test.mjs` (pinned count) for the owner-approved guard correction; `supabase/migrations/20261220160000_ei_periodic_final_server_641_requirement_exceptions_fix.sql`, `scripts/periodic-reporting/final-server-641-requirement-exceptions-{acceptance,rollback}.sql` and `api.py` for the pending corrective migration (not applied). Rollback order: fix rollback, then material-priority rollback, then `final-server-641-rollback.sql`. Evidence: receipt section S.
+
+Update: the corrective migration was applied as ledger `20261220151237` after separate owner authorisation; see receipt section T.
