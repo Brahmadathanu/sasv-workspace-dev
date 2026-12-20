@@ -80,3 +80,6 @@ Any further change to these blobs requires renewed approval. Not touched by the 
 - Signed-in Daily/Weekly/Monthly/statement timings (cold/warm, two concurrent), live November statement vs actual PDF/CSV exports, management PNG/PDF parity on live responses: need an owner-authorised signed-in session; none available, none impersonated.
 - Owner phone PWA acceptance on preview, merge approval, post-merge production token/performance/export verification and final owner acceptance.
 - Operational: job 85 first scheduled run and 1 Jan 2027 December capture/costing verification remain due. Issue #641 stays open.
+
+### Preview readback (unauthenticated, static only)
+`deploy-preview-659` serves `executive-mis-dashboard.html` (HTTP 200) with cache token `20261220-pr21` and `periodic-reporting-statement.js` whose git blob SHA equals the PR head's `d94820cf…`. This confirms the deployed preview matches head 633432a; it is not signed-in, fresh/stale-cache or device acceptance.
