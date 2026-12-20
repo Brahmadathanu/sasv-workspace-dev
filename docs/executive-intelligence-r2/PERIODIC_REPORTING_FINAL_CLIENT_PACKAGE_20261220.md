@@ -83,3 +83,17 @@ Any further change to these blobs requires renewed approval. Not touched by the 
 
 ### Preview readback (unauthenticated, static only)
 `deploy-preview-659` serves `executive-mis-dashboard.html` (HTTP 200) with cache token `20261220-pr21` and `periodic-reporting-statement.js` whose git blob SHA equals the PR head's `d94820cf…`. This confirms the deployed preview matches head 633432a; it is not signed-in, fresh/stale-cache or device acceptance.
+
+### Gate 1 correction — manifest incomplete (20 Dec 2026)
+Owner approved the 15 blobs above; all 15 SHAs were independently confirmed against PR #659 head 633432a via the GitHub contents API (15/15 match). Running the guard locally (`executive-intelligence-live.test.mjs`, base 20466937) shows it flags **23** paths, not 15: the manifest omitted the 8 below. Nothing is registered yet; registering them exceeds the approval, so a further explicit owner approval is required.
+
+| Path | Blob SHA |
+|---|---|
+| public/shared/periodic-reporting/sasv-periodic-reporting.css | 07e2e9275f9a985ee418640928112d67b83de19f |
+| scripts/periodic-reporting/client/final-c1-browser.test.mjs | 6ed9a4fe94b6c127d3ff9f8435ba6c953491cabf |
+| scripts/periodic-reporting/client/final-c1.test.mjs | 41f0a9465482224224681f347839d94b00ed3a66 |
+| scripts/periodic-reporting/client/fixtures.mjs | 88f7b2809d6276c6699f8ce8077b4c9048e8c959 |
+| scripts/periodic-reporting/client/harness.mjs | 2dbff5fec9abdf4063cd4592d504f56f84661fad |
+| scripts/periodic-reporting/client/integration.test.mjs | 9d71e67041041b8987b8adf3e2d8cbf1d3520955 |
+| scripts/periodic-reporting/client/peq-pwa.test.mjs | add2bac146ee9bf28628d96018cc8ca736f76d54 |
+| scripts/periodic-reporting/client/refinement.test.mjs | 5ccb617d444016970b8486bc7824eca4c53d9f06 |
