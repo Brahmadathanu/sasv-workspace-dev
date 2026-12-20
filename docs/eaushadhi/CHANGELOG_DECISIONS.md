@@ -365,3 +365,12 @@ Dedicated task branches/worktrees, no direct implementation on main, server auth
 
 PR #661 candidate 54d53d7fc404984e27600178a7ae4b6746de30d4: Claude reports 284/284 isolated assertions, 8/8 named smokes, 44/51 wider smokes (same seven failures on baseline). Not deployed or accepted. Owner confirms A1: every Proprietary product requires one current shelf-life SUPPORTING_DOCUMENT in addition to approved copy; A2: Product Details, Composition and QC Register mandatory for every licensed product; A3: reconcile Product 262 DONE versus COMPLETE through read-only portal evidence, no fabricated facts or status override. Preserve ambiguity until resolved; no Save/Submit. Supporting-document registration is not trusted byte verification. Final correction must verify nine historical migration ledger matches (including four-CR discrepancy), inventory missing e-Aushadhi migration dependencies and prove compatibility with faithful isolated catalog, distinguish data readiness from execution authorization and completion, and rerun regression. Owner authorizes narrowly scoped WP-10 G2 safeguard correction for PR #661 exact branch and final blob hashes only; no wildcard or weakened existing checks. No merge, production deployment or client work authorized. Historical 46% programme baseline retained pending acceptance.
 
+
+## 2026-12-20 — EA-SERVER-FINAL-CLOSURE final continuation (candidate, PR #661, not deployed)
+
+- Owner decisions final: A1 (Proprietary needs current approved copy + current byte-verified supporting document; Classical not blocked), A2 (Product Details, Composition and QC Register mandatory, no NOT_APPLICABLE), A3 (Product 262 reconciliation read-only).
+- Added local-only Edge Function `eaushadhi-support-doc-verify` and service-only RPCs `rpc_eaushadhi_support_doc_byte_check_target_v1` / `rpc_eaushadhi_support_doc_record_byte_check_v1`; the recorder is bound to the current SUPPORTING_DOCUMENT of the product. QC report verification unchanged. No deployment.
+- Registered (unexecuted) the two historical foundation migrations recovered byte-exact from the live ledger; manifest 16/16.
+- Production grants fingerprint compared read-only: 142/143 rows equal, one documented stand-in divergence.
+- JIT pin retained only on summary and inventory RPCs (measured 27 s unpinned vs 0.2 s); removed from single-product readiness.
+- Regression 365/365 on PostgreSQL 16.15 and 17.12. Programme completion percentage unchanged pending independent acceptance. Product 262 remains incomplete.

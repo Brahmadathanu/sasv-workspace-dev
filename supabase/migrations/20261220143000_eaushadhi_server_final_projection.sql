@@ -697,8 +697,10 @@ begin
 end
 $f$;
 
+-- JIT: deliberately NOT pinned here. Measured 2026-12-20 (PG16 with LLVM JIT, n=4000 products): the single-product plan stays below jit_above_cost
+-- and never JIT-compiles, whereas the set-based summary and inventory RPCs below JIT-compile for ~6.5 s and are pinned to jit=off (27 s vs 0.2 s).
 create or replace function public.rpc_eaushadhi_product_readiness_v1(p_product_id integer) returns jsonb
-language plpgsql stable security definer set search_path to 'public','regulatory','extensions','pg_temp' set jit to off as $f$
+language plpgsql stable security definer set search_path to 'public','regulatory','extensions','pg_temp' as $f$
 declare v jsonb;
 begin
   perform public.rpc_eaushadhi_require_permission(false);

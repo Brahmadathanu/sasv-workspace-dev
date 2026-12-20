@@ -3,7 +3,8 @@
 Status: **candidate — in a draft pull request, NOT applied to production.** Everything below is implemented by
 `supabase/migrations/20261220143000_eaushadhi_server_final_projection.sql` and
 `supabase/migrations/20261220143100_eaushadhi_anon_rpc_execute_hardening.sql` and proved by
-`supabase/tests/eaushadhi/01…10_*.sql` (see `SERVER_FINAL_REGRESSION_20261220.md`).
+`supabase/tests/eaushadhi/01…13_*.sql` (see `SERVER_FINAL_REGRESSION_20261220.md`). The closure continuation adds the trusted
+supporting-document byte-verification path (§11) and two registered historical foundation migrations (§12).
 It is additive: no existing table, column, row or function is altered, and nothing is persisted as a snapshot or a
 manual completion flag. Completeness is **derived on every read** from the existing authoritative tables.
 
@@ -35,7 +36,7 @@ All new `public` RPCs are `SECURITY DEFINER`, `search_path = 'public','regulator
 two preparation RPCs: `'public','regulatory','pg_temp'`), `EXECUTE` revoked from `PUBLIC`/`anon` and granted to
 `authenticated`; each re-checks `module:e-aushadhi-automation` (view permission for reads, edit for mutations) and
 derives the actor from `auth.uid()` — a caller-supplied actor is never accepted. The three read RPCs pin
-`jit = off` (see §9). Helper functions and the view are not granted to any API role.
+`jit = off` where measured to matter (summary and inventory only; see §9). Helper functions and the view are not granted to any API role.
 
 | Object | Signature | Permission | Notes |
 |---|---|---|---|
@@ -195,20 +196,91 @@ message prefixes; legacy RPC messages are mapped by pattern and are not rewritte
 
 ## 9. Performance
 
-Set-based single-view design: no per-product query loops. Measured on PostgreSQL 16, 1,000 / 4,000 licensed products
-(with composition lines and QC rows): summary 216 / 769 ms; page of 50: 255 / 607 ms; single product 57 / 74 ms.
-**Finding:** with default `jit = on` the view planner spent ~10 s JIT-compiling the wide expression at 1,000 rows
-(90 ms with `jit = off`); the three read RPCs therefore pin `SET jit = off`. Direct `SELECT` on the view (internal only)
-should be run with `jit = off`. Inventory paging re-evaluates the view per call (bounded by `p_limit ≤ 200`); cursor and
-offset have the same cost. Index coverage on the live schema (product_id indexes on the review/run tables) is assumed;
-the disposable fixture does not replicate every live index.
+Set-based single-view design: no per-product query loops. Final evidence (`supabase/tests/eaushadhi/bench/perf_evidence.sql`,
+rolled back, n = 1,000 / 4,000 licensed products with composition lines and QC rows), PostgreSQL 16.15 with LLVM JIT:
+view 42 / 35 ms; summary 206 / 945 ms; first page of 50: 338 / 1,076 ms; deep page 278 / 1,094 ms; single product 75 / 96 ms.
+PostgreSQL 17.12 (conda build, no JIT provider): n=1,000 summary ~169, first page 212; n=4,000 summary 814, first page 1,088,
+single product 68 ms.
 
-## 10. Assumptions and open owner decisions
+**JIT finding (measured, not assumed).** Without a pin, at n=1,000 the summary RPC took 26,921 ms and the first inventory page
+27,678 ms; `EXPLAIN (ANALYZE)` at n=4,000 shows a JIT block (505 functions, 6.5 s of 6.64 s). With `jit = off` the same query is
+~165 ms. Therefore `rpc_eaushadhi_programme_summary_v1` and `rpc_eaushadhi_product_inventory_v1` keep `SET jit = off`.
+`rpc_eaushadhi_product_readiness_v1` (single product, 75 ms unpinned, no JIT trigger) carries **no** pin: it showed no measured
+benefit. Production is PG 17.4 with JIT available, so the pins on the two list RPCs remain required. Direct `SELECT` on the view
+(internal only) should be run with `jit = off`. Inventory paging re-evaluates the view per call (bounded by `p_limit <= 200`).
+No index, table, job or materialised snapshot was added.
 
-- **A1** Proprietary products require one current `SUPPORTING_DOCUMENT` (shelf-life support) in addition to the approved copy.
-  Owner to confirm the document-purpose mapping and that Classical products need no second document.
-- **A2** All three portal stages are mandatory for every licensed product; nothing is `NOT_APPLICABLE`.
-- Hash recomputation authority stays in the existing preflight RPCs; the projection exposes stored hashes and detects
-  drift through payload hashes and `updated_at` anchors rather than re-deriving Product Details hashes per product.
-- The live worklist (`rpc_eaushadhi_worklist_v1`) reports Product 262 portal DONE; this projection does not call 262
-  COMPLETE (Proprietary, no support document registered; QC portal verification is `SAVE_CONFIRMED`/`AMBIGUOUS` rather than `FULLY_VERIFIED`).
+## 10. Final owner decisions (closure, no longer open)
+
+- **A1 (final).** Every Proprietary product needs one **current approved copy** and one **current `SUPPORTING_DOCUMENT`
+  (shelf-life support)** whose bytes are verified by the trusted verifier (§11): until `integrity_status = VERIFIED_BYTES`
+  the blocker `MISSING_DATA:ATTACHMENT_INTEGRITY_UNVERIFIED` is raised. Classical products are not blocked by this. Superseded
+  versions are retained as history and never count.
+- **A2 (final).** Product Details, Composition and QC Register are mandatory for every licensed product; there is no
+  `NOT_APPLICABLE` bypass.
+- **A3 (final).** Product 262 DONE-vs-COMPLETE reconciliation is read-only. 262 stays classified incomplete /
+  reconciliation-required (ambiguous QC Save, no `eaushadhi_qc_stage` rows, no supporting document). The operator procedure is
+  `wp07/PRODUCT_262_READONLY_RECONCILIATION.md`. No evidence was fabricated and no portal write was made.
+- Hash recomputation authority stays in the existing preflight RPCs; the projection exposes stored hashes and detects drift
+  through payload hashes and `updated_at` anchors.
+- The live worklist (`rpc_eaushadhi_worklist_v1`) reports Product 262 portal DONE; this projection does not call it COMPLETE.
+
+## 11. Trusted supporting-document byte verification
+
+State machine of `regulatory.eaushadhi_attachment_assets.integrity_status` for the current `SUPPORTING_DOCUMENT`:
+`UNVERIFIED -> VERIFIED_BYTES | BYTES_MISMATCH` (and, on read, `OBJECT_MISSING | OBJECT_CHANGED` when the stored object is gone
+or replaced). Only the service role may record a result; a caller-supplied checksum alone is never trusted.
+
+**Edge Function `eaushadhi-support-doc-verify`** (`supabase/functions/eaushadhi-support-doc-verify/index.ts`; new, NOT deployed;
+deploy with `verify_jwt = true`). `POST {product_id:int>0, asset_id:int>0}`, `Authorization: Bearer <user JWT>`.
+1. Caller identity/permission: `rpc_eaushadhi_require_permission(p_edit := true)` with the anon key + caller JWT (viewer, anon
+   or missing token refused). The service-role key exists only inside the function and is never returned or logged.
+2. `rpc_eaushadhi_support_doc_byte_check_target_v1(p_product_id, p_asset_id)` (service_role only) returns
+   `{product_id, asset_id, bucket, path, storage_object_id, storage_object_version, file_size_bytes, claimed_sha256, is_active,
+   integrity_status, state}` only when the asset is the **current** SUPPORTING_DOCUMENT of that product, else null.
+3. The function downloads that bucket/path, requires `%PDF-` header and size equal to the registered object (<= 20 MiB),
+   computes SHA-256 itself, and records via `rpc_eaushadhi_support_doc_record_byte_check_v1(p_product_id, p_asset_id, p_actor,
+   p_object_id, p_object_version, p_computed_sha256, p_computed_size)` (service_role only) which re-checks asset/product binding
+   and the storage object id/version/size, then writes the status and an audit row carrying `product_id` and `actor_user_id`.
+
+| Outcome | HTTP | code |
+|---|---:|---|
+| not current / wrong product | 404 | `SUPPORT_DOCUMENT_NOT_CURRENT` |
+| superseded asset | 409 | `SUPPORT_DOCUMENT_INACTIVE` |
+| object absent / replaced since registration | 409 | `OBJECT_MISSING` / `OBJECT_CHANGED` |
+| invalid object id/version/size or > 20 MiB | 409 | `ASSET_NOT_VERIFIABLE` |
+| not a PDF | 422 | `NOT_A_PDF` (nothing recorded) |
+| already recorded | 200 | `already_checked` (no re-hash) |
+| recorder refusal | 409 | `OBJECT_CHANGED` / `INVALID_TRANSITION` / `RECORD_FAILED` |
+
+`eaushadhi-qc-report-verify` is unchanged. Out of scope here (named dependencies): a `supabase/config.toml` function entry, and
+the client/worker that invokes the verifier. Proved by `supabase/tests/eaushadhi/12_support_doc_verifier_acceptance.sql` (22) and
+`scripts/eaushadhi-server-support-doc-verify.test.mjs` (9 mocked Edge Function tests).
+
+## 12. Migration provenance, fingerprints
+
+- Sixteen live-ledger migrations are byte-identical to the live statement MD5 (`pr122-reconciliation/live-md5-manifest.tsv`,
+  16/16). The two historical foundation migrations `20260901144223_create_regulatory_foundation.sql` (51,326 bytes, MD5
+  `fa96e67da49e941f26f9d1d1e5b882db`) and `20260901150723_add_immutable_source_capture_and_relational_resolution.sql` (14,638
+  bytes, MD5 `1342a647ecd9cd225ca5047f017a0a6b`) were recovered verbatim from the ledger; they are **registered, never
+  executed** against production.
+- Catalog fingerprint (columns, constraints, indexes, RLS, triggers, functions): fixture EQUAL to production.
+- Grants fingerprint (`catalog/grants_fingerprint.sql`, 143 production rows): 142 equal; the single documented divergence is the
+  `public.v_product_details` stand-in (table locally, `security_invoker` view in production). Production-only, not reproducible
+  locally: `postgres`/`supabase_storage_admin` memberships, the `supabase_admin` default ACL, owner naming. New RPCs have no
+  anon/PUBLIC EXECUTE; the verifier RPCs and the byte-check recorder are service_role only; the hardening migration's 13 functions
+  equal exactly the 13 live anon-executable `rpc_eaushadhi_*` functions. Suite 13 enforces this.
+
+## 13. Deployment sequence (awaiting independent approval — nothing below has been run)
+
+1. Merge only after the architect accepts PR #661 and the WP-10 G2 lane pins match the final blobs.
+2. Register (do not execute) the historical migrations in the ledger-reconciliation step per `pr122-reconciliation/README.md`.
+3. Apply `20261220143000_eaushadhi_server_final_projection.sql`, then `20261220143100_eaushadhi_anon_rpc_execute_hardening.sql`
+   (ordering matters: the second assumes the first's RPCs).
+4. Deploy Edge Function `eaushadhi-support-doc-verify` (`verify_jwt = true`; needs `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+   `SUPABASE_SERVICE_ROLE_KEY` as platform secrets). The migrations must precede it.
+5. Post-deployment acceptance: re-run `grants_fingerprint.sql` and compare to `prod_fingerprint_20261220.txt` plus the 13
+   hardened functions; call the readiness/summary RPCs as authenticated (allowed) and anon (42501); verify a test document via the
+   function with a real PDF and with a replaced object (expect `OBJECT_CHANGED`); confirm Product 262 is still reported incomplete.
+6. Rollback: Edge Function — delete/disable it (no data dependency). Migrations — additive; `drop function` the new RPCs/view
+   (listed in §2) and re-grant anon EXECUTE only if the architect explicitly requires reverting the hardening. No data is migrated.

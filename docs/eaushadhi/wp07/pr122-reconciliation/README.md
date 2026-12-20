@@ -23,9 +23,13 @@ All nine PR #122 files are byte-identical to live; none needed correction. Relat
 2026 are absent from the repository under their live versions (the repo holds differently-timestamped equivalents), so the
 production schema is **not replayable from the repository**; this is why the regression uses structural stand-ins.
 
+## Final manifest (closure continuation)
+`live-md5-manifest.tsv` now lists **16** rows (9 PR #122 files, 5 recovered table creators, 2 foundation creators); the regression
+runner reports 16/16 byte-identical to the live statement MD5. The two foundation files are registered, not executed.
+
 ## How PR #122 can be retired
 1. Merge this branch (it supersedes #122's nine SQL files byte-for-byte).
 2. Compare #122's eleven documentation files with `docs/eaushadhi/wp07/` and carry across anything still wanted (the
    package did not alter them).
-3. Merge prerequisite: the WP-10 G2 supabase-path guard (`scripts/wp10-g2-safeguards`) must first gain an approved e-Aushadhi server lane for the registered blobs (see `SERVER_FINAL_REGRESSION_20261220.md`); it rejects the same files in #122.
+3. The WP-10 G2 approved e-Aushadhi server lane (branch + exact blob pins) is part of this branch; PR #122 must not be merged separately and is not closed by this work.
 4. The owner then closes #122 as superseded. This package did not merge, close, rebase or comment on #122.

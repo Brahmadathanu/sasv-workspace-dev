@@ -75,9 +75,12 @@ Scope delivered in the branch `claude/bold-wozniak-mmhuxw` (draft PR; nothing me
 one derived completeness projection (`regulatory.v_eaushadhi_server_readiness_v1`) with inventory / readiness / programme-summary
 RPCs, error-semantics classifier, an idempotent bulk-preparation RPC, a governed proprietary supporting-document RPC, and
 anon-EXECUTE hardening of 13 legacy RPCs. Contract: `SERVER_FINAL_CONTRACT_20261220.md`. Evidence: `SERVER_FINAL_REGRESSION_20261220.md`
-(284 assertions, all 30 edge cases, two-session concurrency, 4,000-product scale). PR #122's nine SQL files are reconciled to the live
-ledger (`wp07/pr122-reconciliation/README.md`). Open owner decisions: A1 (proprietary shelf-life support document), A2 (all three
-stages mandatory). Client Package: not started (by instruction).
+(365 assertions on PostgreSQL 16.15 and 17.12, all 30 edge cases, two-session concurrency, 4,000-product scale). PR #122's nine SQL files are reconciled to the live
+ledger (`wp07/pr122-reconciliation/README.md`). Final owner decisions: A1 (proprietary: approved copy + byte-verified shelf-life support document), A2 (all three
+stages mandatory), A3 (Product 262 reconciliation read-only). Closure continuation adds the trusted supporting-document
+Edge Function (local only, not deployed), the two registered foundation migrations and a production grants fingerprint.
+Status remains CANDIDATE: the accepted programme completion percentage is NOT increased before independent acceptance.
+Product 262 stays incomplete / reconciliation-required (portal evidence outstanding). Client Package: not started (by instruction).
 
 Live read-only findings, 2026-12-20: 931 licensed products (Classical 799 / Proprietary 132; Ayurveda 647 / Siddha 284), 931 in-scope dossiers,
 0 duplicate names/orphans; dossier status BLOCKED 2 / SOURCE_MATCH_PENDING 440 / RECONCILIATION_PENDING 489; only Product 262 is dossier-ready;
