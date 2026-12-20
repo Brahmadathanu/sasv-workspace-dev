@@ -7,6 +7,7 @@ select test.seed_users();
 select test.seed_product(901, 'Conc A'); select test.seed_resolution(901); select test.seed_composition(901, 4, 'PENDING', 'NONE', false);
 select test.seed_product(902, 'Conc B'); select test.seed_resolution(902); select test.seed_composition(902, 3, 'PENDING', 'NONE', false);
 select test.seed_product(903, 'Conc Support', 'Ayurveda', 'Proprietary');
+select test.put_object('supporting-document/903/S_V01.pdf', 10); select test.put_object('supporting-document/903/S_V02.pdf', 11); select test.put_object('supporting-document/903/S_V03.pdf', 12);
 select test.seed_product(904, 'Conc Run'); insert into regulatory.eaushadhi_product_workflow(product_id) values (904); select test.seed_ready_product(905);
 -- everything above is committed (autocommit) so the other sessions can see it.
 

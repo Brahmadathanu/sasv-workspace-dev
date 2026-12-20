@@ -45,6 +45,7 @@ select test.eq('worker content hash is 64 hex', length(regulatory.eaushadhi_work
 do $d$ begin for i in 1..6 loop update regulatory.eaushadhi_product_workflow set updated_at = now() where product_id = 501; end loop; end $d$;
 select test.eq('E11 row_version in the projection follows the workflow row', (select (regulatory.eaushadhi_readiness_json_v1(v)->>'row_version')::int from regulatory.v_eaushadhi_server_readiness_v1 v where product_id = 501), 7);
 select test.seed_product(510, 'Support Stale', 'Ayurveda', 'Proprietary');
+select test.put_object('supporting-document/510/S_V01.pdf', 1); select test.put_object('supporting-document/510/S_V02.pdf', 1);
 select test.login(test.u('editor'));
 select public.rpc_eaushadhi_register_supporting_document_v1(510, 'supporting-document/510/S_V01.pdf', 'S_V01.pdf', 'application/pdf', 1, repeat('1',64), null, 'first registration here', gen_random_uuid());
 select test.raises('E11 stale expected asset id is rejected as STALE_ROW_VERSION', $q$select public.rpc_eaushadhi_register_supporting_document_v1(510, 'supporting-document/510/S_V02.pdf', 'S_V02.pdf', 'application/pdf', 1, repeat('2',64), 123456, 'stale replace attempt', gen_random_uuid())$q$, 'P0001', 'STALE_ROW_VERSION%');

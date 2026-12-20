@@ -17,11 +17,13 @@
 --   public.rpc_eaushadhi_prepare_stage_rows_v1(...)              S2     idempotent bulk preparation
 --   public.rpc_eaushadhi_register_supporting_document_v1(...)    S2     proprietary shelf-life support document
 --
--- Documented assumptions (owner confirmation requested in the contract document):
---   A1 Proprietary products require one current SUPPORTING_DOCUMENT (shelf-life support, WP-03) in addition to the
---      APPROVED_PRODUCT_COPY. product_document allows exactly one current row per (product, purpose).
---   A2 All three portal stages are mandatory for every licensed product (programme closure criterion), so a stage is
---      never reported NOT_APPLICABLE; missing evidence is reported as missing.
+-- Owner decisions (2026-12-20, EA-SERVER-FINAL-CLOSURE):
+--   A1 Every Proprietary product needs one current approved product copy AND one current supporting shelf-life document.
+--      The supporting document counts only when its bytes were verified by trusted server-side verification; a storage
+--      path, a claimed checksum or a successful registration alone is reported as REGISTERED_UNVERIFIED and keeps the
+--      blocker. Classical products are not subject to the supporting-document requirement.
+--   A2 Product Details, Composition and QC Register are mandatory for every licensed product; there is no discretionary
+--      NOT_APPLICABLE bypass, and an absent record or source stays a blocker.
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- helpers
@@ -51,6 +53,30 @@ language sql stable set search_path to 'regulatory','public','pg_temp' as $f$
                   where m.controlled_term_id = p_term_id and m.portal_code = 'E_AUSHADHI'
                     and m.mapping_status = 'DRAFT') then 'CANDIDATE'
     else 'MISSING' end
+$f$;
+
+-- Supporting-document integrity state (A1). A registration records only a CLAIMED digest. The document counts as
+-- VERIFIED only after eaushadhi_support_doc_record_byte_check_v1 (service role) stored a digest computed over the bytes
+-- of the exact storage object that is still present, unchanged, now. States:
+--   MISSING (no row) | INACTIVE | REGISTERED_UNVERIFIED | VERIFIED | BYTES_MISMATCH | OBJECT_MISSING | OBJECT_CHANGED
+create or replace function regulatory.eaushadhi_support_doc_state_v1(p_asset_id bigint) returns text
+language sql stable security definer set search_path to 'regulatory','storage','pg_temp' as $f$
+  select case
+    when a.id is null then 'MISSING'
+    when not a.is_active or a.content_sha256 is null then 'INACTIVE'
+    when a.generation_status = 'FAILED' then 'BYTES_MISMATCH'
+    when o.id is null or coalesce(o.is_delete_marker, false) or o.archived_at is not null then 'OBJECT_MISSING'
+    when o.bucket_id is distinct from a.storage_bucket or o.name is distinct from a.storage_path
+      or o.version is distinct from a.metadata_json->>'storage_object_version'
+      or (o.metadata->>'size') is distinct from a.file_size_bytes::text then 'OBJECT_CHANGED'
+    when a.generation_status = 'VERIFIED'
+      and a.metadata_json->>'verified_sha256' = a.content_sha256
+      and a.metadata_json->>'verified_size_bytes' = a.file_size_bytes::text
+      and a.metadata_json->>'verified_object_version' = o.version then 'VERIFIED'
+    else 'REGISTERED_UNVERIFIED' end
+  from (select 1) one
+  left join regulatory.document_asset a on a.id = p_asset_id
+  left join storage.objects o on o.id = nullif(a.metadata_json->>'storage_object_id','')::uuid
 $f$;
 
 -- Error semantics: maps a SQLSTATE/message pair (new codes and the legacy messages catalogued 2026-12-20) to one of
@@ -110,7 +136,8 @@ doc as (
          bool_or(pd.document_purpose = 'APPROVED_PRODUCT_COPY') as copy_present,
          bool_or(pd.document_purpose = 'APPROVED_PRODUCT_COPY' and a.is_active and a.content_sha256 is not null) as copy_ok,
          bool_or(pd.document_purpose = 'SUPPORTING_DOCUMENT') as support_present,
-         bool_or(pd.document_purpose = 'SUPPORTING_DOCUMENT' and a.is_active and a.content_sha256 is not null) as support_ok
+         (array_agg(regulatory.eaushadhi_support_doc_state_v1(a.id) order by a.id desc)
+            filter (where pd.document_purpose = 'SUPPORTING_DOCUMENT'))[1] as support_state
     from regulatory.product_document pd
     join regulatory.document_asset a on a.id = pd.document_asset_id
    where pd.is_current
@@ -271,7 +298,8 @@ s as (
     w.review_status as wf_review, w.entry_status as wf_entry, w.row_version as wf_rv, w.verified_at as wf_verified_at,
     w.portal_verified_at as wf_portal_verified_at, coalesce(g.enabled, false) as gate_enabled,
     coalesce(doc.copy_present,false) as copy_present, coalesce(doc.copy_ok,false) as copy_ok,
-    coalesce(doc.support_present,false) as support_present, coalesce(doc.support_ok,false) as support_ok,
+    coalesce(doc.support_present,false) as support_present, (doc.support_state = 'VERIFIED') is true as support_ok,
+    coalesce(doc.support_state, 'MISSING') as support_state,
     (lower(btrim(coalesce(b.classification,''))) = 'proprietary') as is_proprietary,
     pdc.details_prepared, pdc.class_prepared, pdc.actions_prepared, pdc.details_verified, pdc.class_verified,
     pdc.actions_verified, pdc.details_in_review, pdc.class_in_review, pdc.actions_in_review, pdc.changed_after_anchor,
@@ -375,11 +403,14 @@ z as (
         case when not in_dossier_scope then 'NOT_IN_DOSSIER_SCOPE' end,
         case when not in_licensed_scope then 'NOT_LICENSED_CLASSIFICATION' end,
         case when name_count > 1 then 'AMBIGUOUS_PRODUCT_NAME' end]) c where c is not null) as id_blockers,
-    array(select 'MISSING_DATA:' || c from unnest(array[
-        case when not copy_present then 'APPROVED_PRODUCT_COPY_MISSING' end,
-        case when copy_present and not copy_ok then 'ATTACHMENT_INTEGRITY_UNVERIFIED' end,
-        case when is_proprietary and not support_present then 'SHELF_LIFE_SUPPORT_DOCUMENT_MISSING' end,
-        case when is_proprietary and support_present and not support_ok then 'ATTACHMENT_INTEGRITY_UNVERIFIED' end]) c
+    array(select c from unnest(array[
+        case when not copy_present then 'MISSING_DATA:APPROVED_PRODUCT_COPY_MISSING' end,
+        case when copy_present and not copy_ok then 'MISSING_DATA:ATTACHMENT_INTEGRITY_UNVERIFIED' end,
+        case when is_proprietary and not support_present then 'MISSING_DATA:SHELF_LIFE_SUPPORT_DOCUMENT_MISSING' end,
+        case when is_proprietary and support_present and support_state = 'INACTIVE' then 'MISSING_DATA:ATTACHMENT_INTEGRITY_UNVERIFIED' end,
+        case when is_proprietary and support_present and support_state = 'REGISTERED_UNVERIFIED' then 'PENDING_VERIFICATION:SHELF_LIFE_SUPPORT_DOCUMENT_BYTES_UNVERIFIED' end,
+        case when is_proprietary and support_present and support_state in ('BYTES_MISMATCH','OBJECT_MISSING','OBJECT_CHANGED')
+             then 'MISSING_DATA:SHELF_LIFE_SUPPORT_DOCUMENT_INTEGRITY_FAILED' end]) c
         where c is not null group by c) as att_blockers,
     array(select b from (
         select 'MISSING_DATA:' || r as b from unnest(dossier_reasons) r where r <> 'APPROVED_PRODUCT_COPY_MISSING'
@@ -437,7 +468,7 @@ w0 as (
 ),
 w as (
   select w0.*,
-    (w0.complete_base and not exists (select 1 from unnest(w0.all_blockers) b where b like 'EXECUTION:%')) as is_complete
+    (w0.complete_base and cardinality(w0.all_blockers) = 0) as is_complete   -- never bypasses approval, evidence integrity or source consistency
   from w0
 )
 select
@@ -446,7 +477,7 @@ select
   w.portal_product_name, w.system_of_medicine, w.classification, w.dossier_status, w.dossier_row_version,
   w.in_dossier_scope, w.in_licensed_scope, w.product_exists, w.name_count, w.id_ok,
   w.has_resolution, w.src_lines,
-  w.att_required, w.att_complete, w.copy_present, w.copy_ok, w.support_present, w.support_ok, w.is_proprietary,
+  w.att_required, w.att_complete, w.copy_present, w.copy_ok, w.support_present, w.support_ok, w.support_state, w.is_proprietary,
   w.terminology_status, w.l_n as line_count, w.l_tv as terminology_verified_lines, w.l_tc as terminology_candidate_lines,
   w.l_tm as terminology_missing_lines,
   w.wf_review, w.wf_entry, w.wf_rv, w.gate_enabled,
@@ -506,6 +537,7 @@ select
     when w.is_complete then 'NONE'
     when exists (select 1 from unnest(w.all_blockers) b where b like 'EXECUTION:%' or b = 'STALE:SOURCE_CHANGED_AFTER_PORTAL_VERIFICATION') then 'RECONCILE_PORTAL_OUTCOME'
     when w.pd_prep <> 'PREPARED' or w.cp_prep <> 'PREPARED' or w.qc_prep <> 'PREPARED' then 'PREPARE_SOURCE_DATA'
+    when w.att_complete < w.att_required and w.copy_ok and w.support_state = 'REGISTERED_UNVERIFIED' then 'VERIFY_DOCUMENT_INTEGRITY'
     when w.att_complete < w.att_required then 'REGISTER_REQUIRED_DOCUMENT'
     when w.terminology_status in ('MISSING_MAPPING','CANDIDATE_ONLY') then 'VERIFY_TERMINOLOGY_MAPPING'
     when 'STALE' in (w.pd_approval, w.cp_approval, w.qc_approval) then 'REVERIFY_CHANGED_CONTENT'
@@ -546,8 +578,10 @@ language sql stable set search_path to 'regulatory','public','pg_temp' as $f$
     'attachment_status', jsonb_build_object(
         'required_count', r.att_required, 'complete_count', r.att_complete,
         'approved_product_copy', case when r.copy_ok then 'REGISTERED' when r.copy_present then 'INTEGRITY_UNVERIFIED' else 'MISSING' end,
+        'approved_product_copy_integrity', case when r.copy_ok then 'CLAIMED_DIGEST_ONLY_NOT_BYTE_VERIFIED' else null end,
         'shelf_life_support_document', case when not r.is_proprietary then 'NOT_REQUIRED'
-              when r.support_ok then 'REGISTERED' when r.support_present then 'INTEGRITY_UNVERIFIED' else 'MISSING' end,
+              when r.support_present then r.support_state else 'MISSING' end,
+        'shelf_life_support_document_integrity', case when not r.is_proprietary then null when r.support_present then r.support_state else 'MISSING' end,
         'blockers', regulatory.eaushadhi_blockers_json_v1(r.att_blockers)),
     'terminology_status', r.terminology_status,
     'terminology_detail', jsonb_build_object('lines', r.line_count, 'verified', r.terminology_verified_lines,
@@ -856,6 +890,7 @@ create or replace function public.rpc_eaushadhi_register_supporting_document_v1(
 language plpgsql security definer set search_path to 'public','regulatory','pg_temp' as $f$
 declare
   v_actor uuid; v_class text; v_path text; v_current bigint; v_existing record; v_asset bigint; v_audit bigint; v_resp jsonb;
+  v_obj record;
 begin
   v_actor := public.rpc_eaushadhi_require_permission(true);
   if p_product_id is null or p_product_id <= 0 or p_idempotency_key is null then
@@ -887,8 +922,23 @@ begin
   if p_content_sha256 is null or p_content_sha256 !~ '^[0-9a-fA-F]{64}$' then
     raise exception using errcode = '22023', message = 'INVALID_INPUT: a SHA-256 digest is required';
   end if;
+  if p_file_size_bytes > 20971520 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: file exceeds the 20 MiB bucket limit';
+  end if;
 
   perform pg_advisory_xact_lock(hashtextextended('eaushadhi:supporting-document:' || p_product_id::text, 0));
+  -- the object must actually exist at the governed location, with the stated size and type, before anything is recorded
+  select so.id, so.version, so.metadata->>'size' as sz, so.metadata->>'mimetype' as mt, so.archived_at, coalesce(so.is_delete_marker, false) as del
+    into v_obj from storage.objects so where so.bucket_id = 'eaushadhi-evidence' and so.name = v_path;
+  if not found or v_obj.del or v_obj.archived_at is not null then
+    raise exception using errcode = 'P0002', message = 'MISSING_EVIDENCE: no uploaded storage object exists at ' || v_path;
+  end if;
+  if v_obj.sz is distinct from p_file_size_bytes::text then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: stated file size does not match the stored object';
+  end if;
+  if lower(btrim(coalesce(v_obj.mt, ''))) <> 'application/pdf' then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: the stored object is not application/pdf';
+  end if;
   select a.id, a.content_sha256, a.is_active,
          exists (select 1 from regulatory.product_document pd where pd.product_id = p_product_id
                   and pd.document_asset_id = a.id and pd.document_purpose = 'SUPPORTING_DOCUMENT' and pd.is_current) as is_current
@@ -899,7 +949,9 @@ begin
     end if;
     if v_existing.is_current and v_existing.is_active then
       return jsonb_build_object('success', true, 'product_id', p_product_id, 'stage', 'ATTACHMENTS', 'resulting_row_version', null,
-        'validation_result', jsonb_build_object('valid', true), 'blockers', '[]'::jsonb, 'resulting_status', 'REGISTERED',
+        'validation_result', jsonb_build_object('valid', true), 'blockers', '[]'::jsonb,
+        'resulting_status', regulatory.eaushadhi_support_doc_state_v1(v_existing.id),
+        'integrity_state', regulatory.eaushadhi_support_doc_state_v1(v_existing.id),
         'document_asset_id', v_existing.id, 'replayed', true, 'audit_event_id', null);
     end if;
   end if;
@@ -915,6 +967,8 @@ begin
   values ('OTHER', 'eaushadhi-evidence', v_path, p_original_file_name, 'application/pdf', p_file_size_bytes,
           lower(p_content_sha256), 'SOURCE', true,
           jsonb_build_object('registered_via', 'rpc_eaushadhi_register_supporting_document_v1', 'support_kind', 'SHELF_LIFE',
+                             'integrity_status', 'UNVERIFIED_BYTES', 'claimed_sha256', lower(p_content_sha256),
+                             'storage_object_id', v_obj.id, 'storage_object_version', v_obj.version,
                              'idempotency_key', p_idempotency_key, 'reason', btrim(p_reason)), v_actor)
   on conflict (storage_bucket, storage_path) do update set is_active = true
   returning id into v_asset;
@@ -925,7 +979,8 @@ begin
   on conflict (product_id, document_asset_id, document_purpose) do update set is_current = true, mapping_notes = excluded.mapping_notes;
 
   v_resp := jsonb_build_object('success', true, 'product_id', p_product_id, 'stage', 'ATTACHMENTS', 'resulting_row_version', null,
-    'validation_result', jsonb_build_object('valid', true), 'blockers', '[]'::jsonb, 'resulting_status', 'REGISTERED',
+    'validation_result', jsonb_build_object('valid', true), 'blockers', '[]'::jsonb,
+    'resulting_status', 'REGISTERED_UNVERIFIED', 'integrity_state', regulatory.eaushadhi_support_doc_state_v1(v_asset),
     'document_asset_id', v_asset, 'replaced_asset_id', v_current, 'actor_user_id', v_actor, 'replayed', false);
   insert into regulatory.audit_event(entity_schema, entity_table, entity_key, action, new_data, actor_user_id, application_name)
   values ('public', 'eaushadhi_supporting_document', p_product_id::text, 'INSERT', v_resp || jsonb_build_object('event', 'REGISTER_SUPPORTING_DOCUMENT'), v_actor, current_setting('application_name', true))
@@ -933,6 +988,72 @@ begin
   return v_resp || jsonb_build_object('audit_event_id', v_audit);
 end
 $f$;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- A1 trusted byte verification (server-side recorder). Called ONLY by a service-role job (an Edge Function / worker that
+-- downloaded the exact storage object and computed SHA-256 over its bytes). Mirrors eaushadhi_qc_report_record_byte_check_v1:
+-- single-shot, audited, refuses a changed object, never trusts the registered claim.
+-- ---------------------------------------------------------------------------------------------------------------
+create or replace function regulatory.eaushadhi_support_doc_record_byte_check_v1(
+  p_asset_id bigint, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_size_bytes bigint
+) returns jsonb
+language plpgsql security definer set search_path to 'regulatory','storage','public','pg_temp' as $f$
+declare
+  a regulatory.document_asset%rowtype; o record; v_ok boolean; v_sha text := lower(coalesce(p_computed_sha256, '')); v_audit bigint; v_prior text;
+begin
+  if p_asset_id is null or p_object_id is null or p_object_version is null or v_sha !~ '^[0-9a-f]{64}$' or p_size_bytes is null or p_size_bytes <= 0 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: asset, object id, object version, computed digest and size are required';
+  end if;
+  select * into a from regulatory.document_asset where id = p_asset_id for update;
+  if not found or not exists (select 1 from regulatory.product_document pd where pd.document_asset_id = a.id and pd.document_purpose = 'SUPPORTING_DOCUMENT') then
+    raise exception using errcode = 'P0002', message = 'NOT_FOUND: supporting document asset not found';
+  end if;
+  if not a.is_active then
+    raise exception using errcode = 'P0001', message = 'INVALID_TRANSITION: the asset is not active';
+  end if;
+  select so.id, so.bucket_id, so.name, so.version, so.metadata->>'size' as sz, so.archived_at, coalesce(so.is_delete_marker, false) as del
+    into o from storage.objects so where so.id = p_object_id;
+  if not found or o.del or o.archived_at is not null then
+    raise exception using errcode = 'P0001', message = 'OBJECT_CHANGED: the storage object no longer exists';
+  end if;
+  if o.id is distinct from nullif(a.metadata_json->>'storage_object_id','')::uuid or o.bucket_id is distinct from a.storage_bucket
+     or o.name is distinct from a.storage_path or o.version is distinct from p_object_version
+     or o.version is distinct from a.metadata_json->>'storage_object_version'
+     or o.sz is distinct from p_size_bytes::text or p_size_bytes is distinct from a.file_size_bytes then
+    raise exception using errcode = 'P0001', message = 'OBJECT_CHANGED: the object differs from the registered object';
+  end if;
+  v_prior := a.metadata_json->>'integrity_status';
+  if v_prior in ('VERIFIED_BYTES', 'BYTES_MISMATCH') then
+    if (v_prior = 'VERIFIED_BYTES') = (v_sha = a.content_sha256) and coalesce(a.metadata_json->>'computed_sha256', a.metadata_json->>'verified_sha256') = v_sha then
+      return jsonb_build_object('success', true, 'asset_id', a.id, 'integrity_status', v_prior, 'replayed', true);
+    end if;
+    raise exception using errcode = 'P0001', message = 'INVALID_TRANSITION: the byte check was already recorded with a different result';
+  end if;
+  v_ok := (v_sha = a.content_sha256);
+  update regulatory.document_asset set
+      generation_status = case when v_ok then 'VERIFIED' else 'FAILED' end,
+      metadata_json = metadata_json || jsonb_build_object(
+        'integrity_status', case when v_ok then 'VERIFIED_BYTES' else 'BYTES_MISMATCH' end,
+        'computed_sha256', v_sha, 'bytes_checked_at', now(),
+        'verified_sha256', case when v_ok then v_sha else null end,
+        'verified_size_bytes', case when v_ok then p_size_bytes else null end,
+        'verified_object_id', case when v_ok then o.id else null end,
+        'verified_object_version', case when v_ok then o.version else null end)
+    where id = a.id;
+  insert into regulatory.audit_event(entity_schema, entity_table, entity_key, action, new_data, actor_user_id, application_name)
+  values ('public', 'eaushadhi_supporting_document', a.id::text, 'UPDATE',
+          jsonb_build_object('event', case when v_ok then 'SUPPORT_DOC_BYTES_VERIFIED' else 'SUPPORT_DOC_BYTES_MISMATCH' end,
+                             'asset_id', a.id, 'claimed_sha256', a.content_sha256, 'computed_sha256', v_sha, 'size_bytes', p_size_bytes,
+                             'object_id', o.id, 'object_version', o.version),
+          null, current_setting('application_name', true))
+  returning id into v_audit;
+  return jsonb_build_object('success', true, 'asset_id', a.id, 'integrity_status', case when v_ok then 'VERIFIED_BYTES' else 'BYTES_MISMATCH' end,
+                            'replayed', false, 'audit_event_id', v_audit);
+end
+$f$;
+revoke all on function regulatory.eaushadhi_support_doc_record_byte_check_v1(bigint, uuid, text, text, bigint) from public, anon, authenticated;
+grant execute on function regulatory.eaushadhi_support_doc_record_byte_check_v1(bigint, uuid, text, text, bigint) to service_role;
+revoke all on function regulatory.eaushadhi_support_doc_state_v1(bigint) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- grants: new objects are callable by authenticated users only (each re-checks module permission); never anon/PUBLIC

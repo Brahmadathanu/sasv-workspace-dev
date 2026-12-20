@@ -11,6 +11,7 @@ create table if not exists storage.objects (id uuid primary key default gen_rand
   created_at timestamptz default now(), updated_at timestamptz default now(), last_accessed_at timestamptz default now(), metadata jsonb,
   path_tokens text[], version text, owner_id text, user_metadata jsonb, archived_at timestamptz, is_delete_marker boolean not null default false,
   is_versioned boolean);
+create unique index if not exists bucketid_objname on storage.objects (bucket_id, name);
 
 -- ===== tables =====
 create table regulatory.audit_event (id bigint generated always as identity not null, entity_schema text not null, entity_table text not null, entity_key text, action text not null, old_data jsonb, new_data jsonb, actor_user_id uuid, application_name text, occurred_at timestamp with time zone default now() not null);

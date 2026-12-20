@@ -241,6 +241,29 @@ begin
   return v;
 end $f$;
 
+-- an uploaded object in the governed bucket (what the client uploads before it registers a document)
+create or replace function test.put_object(p_path text, p_size bigint default 1000, p_version text default 'v1', p_mime text default 'application/pdf') returns uuid language plpgsql as $f$
+declare v uuid;
+begin
+  insert into storage.objects(bucket_id, name, version, metadata) values ('eaushadhi-evidence', p_path, p_version, jsonb_build_object('size', p_size, 'mimetype', p_mime))
+    on conflict (bucket_id, name) do update set version = excluded.version, metadata = excluded.metadata returning id into v;
+  return v;
+end $f$;
+
+-- a CURRENT supporting document exactly as the registration RPC leaves it (claimed digest, UNVERIFIED_BYTES); p_verify runs the trusted byte check
+create or replace function test.seed_support_doc(p_id integer, p_verify boolean default true, p_suffix text default 'V01') returns bigint language plpgsql as $f$
+declare v_path text := 'supporting-document/'||p_id||'/S_'||p_suffix||'.pdf'; v_obj uuid; v_asset bigint; v_sha text := encode(extensions.digest(convert_to('support:'||p_id||':'||p_suffix,'UTF8'),'sha256'),'hex');
+begin
+  v_obj := test.put_object(v_path, 1000, 'v1');
+  insert into regulatory.document_asset(document_type, storage_bucket, storage_path, original_file_name, mime_type, file_size_bytes, content_sha256, generation_status, metadata_json)
+    values ('OTHER','eaushadhi-evidence', v_path, 'S_'||p_suffix||'.pdf','application/pdf', 1000, v_sha, 'SOURCE',
+            jsonb_build_object('integrity_status','UNVERIFIED_BYTES','claimed_sha256',v_sha,'storage_object_id',v_obj,'storage_object_version','v1')) returning id into v_asset;
+  update regulatory.product_document set is_current = false where product_id = p_id and document_purpose = 'SUPPORTING_DOCUMENT' and is_current;
+  insert into regulatory.product_document(product_id, document_asset_id, document_purpose, is_current) values (p_id, v_asset, 'SUPPORTING_DOCUMENT', true);
+  if p_verify then perform regulatory.eaushadhi_support_doc_record_byte_check_v1(v_asset, v_obj, 'v1', v_sha, 1000); end if;
+  return v_asset;
+end $f$;
+
 -- A product whose every stage is APPROVED and data-ready but nothing has been entered in the portal
 create or replace function test.seed_ready_product(p_id integer, p_name text default null, p_class text default 'Classical',
   p_system text default 'Ayurveda') returns uuid language plpgsql as $f$
@@ -252,12 +275,7 @@ begin
   perform test.seed_pd(p_id, 'VERIFIED');
   perform test.seed_composition(p_id, 2, 'VERIFIED');
   v_prep := test.seed_qc(p_id, 'VERIFIED', null, true, true);
-  if lower(p_class) = 'proprietary' then
-    insert into regulatory.document_asset(document_type, storage_bucket, storage_path, original_file_name, mime_type, content_sha256)
-      values ('OTHER','eaushadhi-evidence','supporting-document/'||p_id||'/s.pdf','s.pdf','application/pdf',encode(extensions.digest(convert_to('support:'||p_id,'UTF8'),'sha256'),'hex'));
-    insert into regulatory.product_document(product_id, document_asset_id, document_purpose)
-      values (p_id, currval('regulatory.document_asset_id_seq'), 'SUPPORTING_DOCUMENT');
-  end if;
+  if lower(p_class) = 'proprietary' then perform test.seed_support_doc(p_id, true); end if;
   return v_prep;
 end $f$;
 
@@ -292,6 +310,9 @@ begin perform set_config('request.jwt.claim.sub', coalesce(p_user::text,''), tru
 set check_function_bodies = off;
 create or replace function test.row(p_id integer) returns jsonb language sql stable as $f$
   select to_jsonb(r) from regulatory.v_eaushadhi_server_readiness_v1 r where r.product_id = p_id $f$;
+-- the response document (the JSON contract) of one product, built by the same builder the RPCs use
+create or replace function test.rj(p_id integer) returns jsonb language sql stable as $f$
+  select regulatory.eaushadhi_readiness_json_v1(r) from regulatory.v_eaushadhi_server_readiness_v1 r where r.product_id = p_id $f$;
 create or replace function test.has_blocker(p_id integer, p_code text) returns boolean language sql stable as $f$
   select exists (select 1 from regulatory.v_eaushadhi_server_readiness_v1 r, unnest(r.blockers) b
                   where r.product_id = p_id and (b = p_code or substr(b, position(':' in b) + 1) = p_code)) $f$;

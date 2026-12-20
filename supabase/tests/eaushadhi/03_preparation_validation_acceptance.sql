@@ -93,27 +93,79 @@ select test.raises('missing idempotency key rejected', $q$select public.rpc_eaus
 select test.logout();
 select test.eq('seeded products now show a prepared-but-unreviewed composition', test.row(310)->>'cp_prep', 'IN_PREPARATION');
 
--- governed supporting document registration (proprietary shelf-life support)
+-- governed supporting document registration (A1: proprietary shelf-life support; bytes must be trusted-verified)
 select test.seed_product(320, 'Support Proprietary', 'Ayurveda', 'Proprietary');
 select test.seed_product(321, 'Support Classical', 'Ayurveda', 'Classical');
 select test.login(test.u('editor'));
+select test.raises('A1 registration without an uploaded object is refused', $q$select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/SUPPORT_P0320_V01.pdf', 'SUPPORT_P0320_V01.pdf', 'application/pdf', 1234, repeat('d',64), null, 'registered shelf-life stability support', gen_random_uuid())$q$, 'P0002', 'MISSING_EVIDENCE%');
+select test.logout();
+select test.put_object('supporting-document/320/SUPPORT_P0320_V01.pdf', 1234, 'v1');
+select test.login(test.u('editor'));
+select test.raises('A1 stated size must equal the stored object size', $q$select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/SUPPORT_P0320_V01.pdf', 'SUPPORT_P0320_V01.pdf', 'application/pdf', 1235, repeat('d',64), null, 'registered shelf-life stability support', gen_random_uuid())$q$, '22023', 'INVALID_INPUT%');
 create temp table _d1 as select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/SUPPORT_P0320_V01.pdf', 'SUPPORT_P0320_V01.pdf',
     'application/pdf', 1234, repeat('d',64), null, 'registered shelf-life stability support', '00000000-0000-4000-8000-0000000000b1') r;
 select test.logout();
-select test.ok('support doc registered with envelope keys', (select r ? 'success' and r ? 'audit_event_id' and r->>'stage' = 'ATTACHMENTS' and r->>'resulting_status' = 'REGISTERED' from _d1));
-select test.ok('support doc is the current SUPPORTING_DOCUMENT and the blocker clears', not test.has_blocker(320,'SHELF_LIFE_SUPPORT_DOCUMENT_MISSING'));
+select test.ok('support doc registered with envelope keys', (select r ? 'success' and r ? 'audit_event_id' and r->>'stage' = 'ATTACHMENTS' and r->>'resulting_status' = 'REGISTERED_UNVERIFIED' and r->>'integrity_state' = 'REGISTERED_UNVERIFIED' from _d1));
+select test.ok('A1 registration clears MISSING but a registered document is NOT yet verified evidence', not test.has_blocker(320,'SHELF_LIFE_SUPPORT_DOCUMENT_MISSING') and test.has_blocker(320,'SHELF_LIFE_SUPPORT_DOCUMENT_BYTES_UNVERIFIED'));
+select test.eq('A1 registered-but-unverified is reported as such, never as complete', test.rj(320)->'attachment_status'->>'shelf_life_support_document', 'REGISTERED_UNVERIFIED');
+select test.ok('A1 registered-but-unverified is not counted toward attachment completeness', (select (r->'attachment_status'->>'complete_count')::int from (select regulatory.eaushadhi_readiness_json_v1(v) r from regulatory.v_eaushadhi_server_readiness_v1 v where product_id = 320) q) < 2);
 select test.login(test.u('editor'));
 select test.ok('re-registering identical bytes replays without change', (select (public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/SUPPORT_P0320_V01.pdf',
     'SUPPORT_P0320_V01.pdf', 'application/pdf', 1234, repeat('d',64), null, 'registered shelf-life stability support', gen_random_uuid())->>'replayed')::boolean));
-select test.raises('same path with different content is an invalid transition', $q$select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/SUPPORT_P0320_V01.pdf', 'SUPPORT_P0320_V01.pdf', 'application/pdf', 99, repeat('e',64), null, 'attempt to overwrite bytes', gen_random_uuid())$q$, 'P0001', 'INVALID_TRANSITION%');
-select test.raises('replacement without the current asset id is stale', $q$select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/SUPPORT_P0320_V02.pdf', 'SUPPORT_P0320_V02.pdf', 'application/pdf', 99, repeat('f',64), null, 'replacement attempt stale', gen_random_uuid())$q$, 'P0001', 'STALE_ROW_VERSION%');
+select test.raises('same path with different content is an invalid transition', $q$select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/SUPPORT_P0320_V01.pdf', 'SUPPORT_P0320_V01.pdf', 'application/pdf', 1234, repeat('e',64), null, 'attempt to overwrite bytes', gen_random_uuid())$q$, 'P0001', 'INVALID_TRANSITION%');
+select test.raises('replacement without the current asset id is stale', $q$select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/SUPPORT_P0320_V02.pdf', 'SUPPORT_P0320_V02.pdf', 'application/pdf', 99, repeat('f',64), null, 'replacement attempt stale', gen_random_uuid())$q$, 'P0002', 'MISSING_EVIDENCE%');
+select test.logout();
+select test.put_object('supporting-document/320/SUPPORT_P0320_V02.pdf', 99, 'v1');
+select test.put_object('supporting-document/321/S_V01.pdf', 9, 'v1');
+select test.put_object('supporting-document/320/NOTPDF_V01.pdf', 9, 'v1', 'image/png');
+select test.login(test.u('editor'));
+select test.raises('replacement without the current asset id is stale (object present)', $q$select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/SUPPORT_P0320_V02.pdf', 'SUPPORT_P0320_V02.pdf', 'application/pdf', 99, repeat('f',64), null, 'replacement attempt stale', gen_random_uuid())$q$, 'P0001', 'STALE_ROW_VERSION%');
 select test.raises('classical product cannot take a shelf-life support document', $q$select public.rpc_eaushadhi_register_supporting_document_v1(321, 'supporting-document/321/S_V01.pdf', 'S_V01.pdf', 'application/pdf', 9, repeat('f',64), null, 'wrong class attempt here', gen_random_uuid())$q$, '22023', 'INVALID_INPUT%');
 select test.raises('bad digest rejected', $q$select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/S_V03.pdf', 'S_V03.pdf', 'application/pdf', 9, 'nothex', test.cur_support(320), 'bad digest attempt here', gen_random_uuid())$q$, '22023', 'INVALID_INPUT%');
 select test.raises('governed path enforced', $q$select public.rpc_eaushadhi_register_supporting_document_v1(320, 'elsewhere/x.pdf', 'S_V03.pdf', 'application/pdf', 9, repeat('f',64), null, 'wrong path attempt here', gen_random_uuid())$q$, '22023', 'INVALID_INPUT%');
+select test.raises('A1 a stored object that is not a PDF is refused', $q$select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/NOTPDF_V01.pdf', 'NOTPDF_V01.pdf', 'application/pdf', 9, repeat('f',64), test.cur_support(320), 'non pdf object attempt', gen_random_uuid())$q$, '22023', 'INVALID_INPUT%');
 select test.raises('unknown product', $q$select public.rpc_eaushadhi_register_supporting_document_v1(99999, 'supporting-document/99999/S_V01.pdf', 'S_V01.pdf', 'application/pdf', 9, repeat('f',64), null, 'unknown product attempt', gen_random_uuid())$q$, 'P0002', 'NOT_FOUND%');
-select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/SUPPORT_P0320_V02.pdf', 'SUPPORT_P0320_V02.pdf', 'application/pdf', 77, repeat('9',64),
+select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/SUPPORT_P0320_V02.pdf', 'SUPPORT_P0320_V02.pdf', 'application/pdf', 99, repeat('9',64),
    test.cur_support(320), 'replacement with correct expected asset', gen_random_uuid());
 select test.logout();
 select test.eq('replacement keeps exactly one current support document', (select count(*) from regulatory.product_document where product_id = 320 and document_purpose = 'SUPPORTING_DOCUMENT' and is_current), 1::bigint);
 select test.eq('replaced support document is retained as history', (select count(*) from regulatory.product_document where product_id = 320 and document_purpose = 'SUPPORTING_DOCUMENT'), 2::bigint);
+
+-- A1 trusted byte verification: only the service-role recorder can turn a claim into verified evidence
+select test.login(test.u('editor'));
+select test.raises('A1 an authenticated user cannot record a byte check', $q$select regulatory.eaushadhi_support_doc_record_byte_check_v1(1, gen_random_uuid(), 'v1', repeat('9',64), 99)$q$, '42501', '%permission denied%');
+select test.logout();
+select test.login_anon();
+select test.raises('A1 anon cannot record a byte check', $q$select regulatory.eaushadhi_support_doc_record_byte_check_v1(1, gen_random_uuid(), 'v1', repeat('9',64), 99)$q$, '42501', '%permission denied%');
+select test.logout();
+create temp table _a2 as select document_asset_id a, (metadata_json->>'storage_object_id')::uuid o from regulatory.product_document pd join regulatory.document_asset da on da.id = pd.document_asset_id where pd.product_id = 320 and pd.is_current and pd.document_purpose = 'SUPPORTING_DOCUMENT';
+select test.eq('A1 digest mismatch is recorded as BYTES_MISMATCH and keeps the blocker', (select regulatory.eaushadhi_support_doc_record_byte_check_v1(a, o, 'v1', repeat('a',64), 99)->>'integrity_status' from _a2), 'BYTES_MISMATCH');
+select test.ok('A1 actual integrity failure is an explicit blocker, never complete', test.has_blocker(320,'SHELF_LIFE_SUPPORT_DOCUMENT_INTEGRITY_FAILED') and test.rj(320)->'attachment_status'->>'shelf_life_support_document' = 'BYTES_MISMATCH');
+select test.raises('A1 a recorded result cannot be flipped', format($q$select regulatory.eaushadhi_support_doc_record_byte_check_v1(%s, %L, 'v1', repeat('9',64), 99)$q$, (select a from _a2), (select o from _a2)), 'P0001', 'INVALID_TRANSITION%');
+select test.raises('A1 a byte check against a changed object version is refused', format($q$select regulatory.eaushadhi_support_doc_record_byte_check_v1(%s, %L, 'v2', repeat('9',64), 99)$q$, (select a from _a2), (select o from _a2)), 'P0001', 'OBJECT_CHANGED%');
+-- a fresh replacement verified correctly clears the blocker
+select test.put_object('supporting-document/320/SUPPORT_P0320_V03.pdf', 55, 'v1');
+select test.login(test.u('editor'));
+select public.rpc_eaushadhi_register_supporting_document_v1(320, 'supporting-document/320/SUPPORT_P0320_V03.pdf', 'SUPPORT_P0320_V03.pdf', 'application/pdf', 55, repeat('3',64), test.cur_support(320), 'replace after failed verification', gen_random_uuid());
+select test.logout();
+create temp table _a3 as select document_asset_id a, (metadata_json->>'storage_object_id')::uuid o from regulatory.product_document pd join regulatory.document_asset da on da.id = pd.document_asset_id where pd.product_id = 320 and pd.is_current and pd.document_purpose = 'SUPPORTING_DOCUMENT';
+select test.eq('A1 matching trusted digest verifies the bytes', (select regulatory.eaushadhi_support_doc_record_byte_check_v1(a, o, 'v1', repeat('3',64), 55)->>'integrity_status' from _a3), 'VERIFIED_BYTES');
+select test.eq('A1 the same result recorded again is an idempotent replay', (select (regulatory.eaushadhi_support_doc_record_byte_check_v1(a, o, 'v1', repeat('3',64), 55)->>'replayed')::boolean from _a3), true);
+select test.ok('A1 verified support document clears every support blocker', not test.has_blocker(320,'SHELF_LIFE_SUPPORT_DOCUMENT_BYTES_UNVERIFIED') and not test.has_blocker(320,'SHELF_LIFE_SUPPORT_DOCUMENT_INTEGRITY_FAILED') and not test.has_blocker(320,'SHELF_LIFE_SUPPORT_DOCUMENT_MISSING') and test.rj(320)->'attachment_status'->>'shelf_life_support_document' = 'VERIFIED');
+select test.eq('A1 byte-check audit trail exists (verified + mismatch)', (select count(*) from regulatory.audit_event where entity_table = 'eaushadhi_supporting_document' and new_data->>'event' like 'SUPPORT_DOC_BYTES_%'), 2::bigint);
+-- the object changing after verification invalidates it
+update storage.objects set version = 'v2' where bucket_id = 'eaushadhi-evidence' and name = 'supporting-document/320/SUPPORT_P0320_V03.pdf';
+select test.ok('A1 verified document whose object changed afterwards is flagged OBJECT_CHANGED', test.has_blocker(320,'SHELF_LIFE_SUPPORT_DOCUMENT_INTEGRITY_FAILED') and test.rj(320)->'attachment_status'->>'shelf_life_support_document' = 'OBJECT_CHANGED');
+update storage.objects set version = 'v1' where bucket_id = 'eaushadhi-evidence' and name = 'supporting-document/320/SUPPORT_P0320_V03.pdf';
+select test.eq('A1 restoring the identical object restores VERIFIED', test.rj(320)->'attachment_status'->>'shelf_life_support_document', 'VERIFIED');
+delete from storage.objects where bucket_id = 'eaushadhi-evidence' and name = 'supporting-document/320/SUPPORT_P0320_V03.pdf';
+select test.ok('A1 verified document whose object disappeared is flagged OBJECT_MISSING', test.has_blocker(320,'SHELF_LIFE_SUPPORT_DOCUMENT_INTEGRITY_FAILED') and test.rj(320)->'attachment_status'->>'shelf_life_support_document' = 'OBJECT_MISSING');
+
+-- A1 scope: Classical products are never blocked by the supporting-document requirement
+select test.seed_product(322, 'Classical Needs No Support', 'Ayurveda', 'Classical'); select test.seed_dossier_complete(322, true);
+select test.ok('A1 classical product with only the approved copy has no attachment blocker', cardinality((select att_blockers from regulatory.v_eaushadhi_server_readiness_v1 where product_id = 322)) = 0
+   and test.rj(322)->'attachment_status'->>'shelf_life_support_document' = 'NOT_REQUIRED' and (test.rj(322)->'attachment_status'->>'required_count')::int = 1);
+select test.seed_product(323, 'Proprietary Needs Two', 'Ayurveda', 'Proprietary'); select test.seed_dossier_complete(323, true);
+select test.ok('A1 proprietary product needs two attachments and lacks the second', (test.rj(323)->'attachment_status'->>'required_count')::int = 2 and test.has_blocker(323,'SHELF_LIFE_SUPPORT_DOCUMENT_MISSING'));
+select test.seed_product(324, 'Proprietary Missing Copy', 'Ayurveda', 'Proprietary');
 rollback;
