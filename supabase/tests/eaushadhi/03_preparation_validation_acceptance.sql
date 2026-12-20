@@ -45,14 +45,14 @@ select test.eq('E8 the candidate mapping stays DRAFT after every projection and 
 -- alias path: raw reference text resolved through a VERIFIED alias + VERIFIED mapping
 select test.seed_product(306, 'Alias Path Product');
 select test.seed_resolution(306);
-insert into regulatory.source_composition_line(matched_product_id, match_status, raw_reference_text) values (306, 'AUTO_MATCHED', '  Sahasrayogam  ');
-insert into regulatory.controlled_term_alias(domain_code, controlled_term_id, alias_text, alias_key, mapping_status)
-  values ('REFERENCE_WORK', test.ref_term('VERIFIED'), 'Sahasrayogam', 'sahasrayogam', 'VERIFIED');
+insert into regulatory.source_composition_line(source_import_id, source_row_no, source_product_name, matched_product_id, match_status, raw_reference_text) values (306, 1, 'P306', 306, 'AUTO_MATCHED', '  Sahasrayogam  ');
+insert into regulatory.controlled_term_alias(domain_code, controlled_term_id, alias_text, mapping_status, verified_by, verified_at)
+  values ('REFERENCE_WORK', test.ref_term('VERIFIED'), 'Sahasrayogam', 'VERIFIED', test.u('approver'), now());
 insert into regulatory.eaushadhi_line_review(source_composition_line_id, product_id, selected_ingredient_type_option_id, selected_ingredient_form_option_id,
    selected_part_used_option_id, selected_measurement_option_id)
-  select id, 306, 1, 2, 3, 4 from regulatory.source_composition_line where matched_product_id = 306;
+  select id, 306, test.opt('INGREDIENT_TYPE'), test.opt('INGREDIENT_FORM'), test.opt('PART_USED'), test.opt('MEASUREMENT_UNIT') from regulatory.source_composition_line where matched_product_id = 306;
 select test.eq('alias path: verified alias + mapping => VERIFIED', test.row(306)->>'terminology_status', 'VERIFIED');
-update regulatory.controlled_term_alias set mapping_status = 'DRAFT' where alias_key = 'sahasrayogam';
+update regulatory.controlled_term_alias set mapping_status = 'DRAFT', verified_by = null, verified_at = null where alias_key = 'sahasrayogam';
 select test.eq('alias path: draft alias => CANDIDATE_ONLY', test.row(306)->>'terminology_status', 'CANDIDATE_ONLY');
 
 -- bulk preparation (E14 repeated, E15 preserves verified data)

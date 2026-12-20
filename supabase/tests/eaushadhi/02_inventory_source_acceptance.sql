@@ -17,7 +17,10 @@ select test.eq('E2 ambiguous product next action', test.row(202)->>'next_require
 -- licensed (classification) but no in-scope dossier / dossier in scope but not licensed class / missing product record
 select test.seed_product(204, 'Held Product', 'Ayurveda', 'Classical', false);
 select test.seed_product(205, 'Wrong Class Product', 'Ayurveda', 'Patent');
+-- production has an FK product_dossier.product_id -> products; this defensive row can only exist if the FK were bypassed, so simulate that explicitly
+set local session_replication_role = replica;
 insert into regulatory.product_dossier(product_id, scope_decision) values (206, 'IN_SCOPE');          -- no products row
+set local session_replication_role = origin;
 select test.ok('E2 licensed product without in-scope dossier is listed', test.has_blocker(204,'NOT_IN_DOSSIER_SCOPE'));
 select test.ok('E2 in-scope dossier with non-licensed classification is listed', test.has_blocker(205,'NOT_LICENSED_CLASSIFICATION'));
 select test.ok('E2 in-scope dossier without product record is listed', test.has_blocker(206,'PRODUCT_RECORD_MISSING'));

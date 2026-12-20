@@ -45,21 +45,21 @@ select test.as_actor(test.u('editor'));
 update regulatory.eaushadhi_line_review set review_status = 'IN_REVIEW', review_notes = 'checked' where product_id = 410;
 select test.eq('saving for review records the saver', (select saved_for_review_by from regulatory.eaushadhi_line_review where product_id = 410), test.u('editor'));
 select test.as_actor(test.u('editor2'));
-select test.raises('approval by a non-approver is refused', $q$update regulatory.eaushadhi_line_review set review_status = 'VERIFIED', reviewed_at = now() where product_id = 410$q$, '42501', 'APPROVER_ROLE_REQUIRED%');
+select test.raises('approval by a non-approver is refused', $q$update regulatory.eaushadhi_line_review set review_status = 'VERIFIED', reviewed_by = auth.uid(), reviewed_at = now() where product_id = 410$q$, '42501', 'APPROVER_ROLE_REQUIRED%');
 -- E10: the person who saved for review holds the approver role too
 select test.as_actor(test.u('approver'));
-update regulatory.eaushadhi_line_review set review_notes = 'approver edits', selected_ingredient_type_option_id = 9 where product_id = 410;
+update regulatory.eaushadhi_line_review set review_notes = 'approver edits', selected_ingredient_type_option_id = test.opt('INGREDIENT_TYPE','T2') where product_id = 410;
 select test.eq('an approver who changes content becomes the saver', (select saved_for_review_by from regulatory.eaushadhi_line_review where product_id = 410), test.u('approver'));
-select test.raises('E10 same actor cannot approve what they saved', $q$update regulatory.eaushadhi_line_review set review_status = 'VERIFIED', reviewed_at = now() where product_id = 410$q$, '42501', 'FOUR_EYES_SAME_PERSON%');
+select test.raises('E10 same actor cannot approve what they saved', $q$update regulatory.eaushadhi_line_review set review_status = 'VERIFIED', reviewed_by = auth.uid(), reviewed_at = now() where product_id = 410$q$, '42501', 'FOUR_EYES_SAME_PERSON%');
 select test.as_actor(test.u('approver2'));
-select test.raises('approving while changing content is refused', $q$update regulatory.eaushadhi_line_review set review_status = 'VERIFIED', selected_ingredient_type_option_id = 10, reviewed_at = now() where product_id = 410$q$, '42501', 'FOUR_EYES_CHANGED_ON_APPROVE%');
-update regulatory.eaushadhi_line_review set review_status = 'VERIFIED', reviewed_at = now() where product_id = 410;
+select test.raises('approving while changing content is refused', $q$update regulatory.eaushadhi_line_review set review_status = 'VERIFIED', reviewed_by = auth.uid(), selected_ingredient_type_option_id = test.opt('INGREDIENT_TYPE','T3'), reviewed_at = now() where product_id = 410$q$, '42501', 'FOUR_EYES_CHANGED_ON_APPROVE%');
+update regulatory.eaushadhi_line_review set review_status = 'VERIFIED', reviewed_by = auth.uid(), reviewed_at = now() where product_id = 410;
 select test.eq('a different approver approves', (select review_status from regulatory.eaushadhi_line_review where product_id = 410), 'VERIFIED');
 select test.as_actor(null);
 -- stage never saved for review cannot be approved in one step
 select test.seed_product(411, 'One Step Product'); select test.seed_resolution(411); select test.seed_composition(411, 1, 'PENDING', 'VERIFIED');
 select test.as_actor(test.u('approver'));
-select test.raises('approval without a prior save-for-review is refused', $q$update regulatory.eaushadhi_line_review set review_status = 'VERIFIED', reviewed_at = now() where product_id = 411$q$, '42501', 'FOUR_EYES_NOT_SAVED_FOR_REVIEW%');
+select test.raises('approval without a prior save-for-review is refused', $q$update regulatory.eaushadhi_line_review set review_status = 'VERIFIED', reviewed_by = auth.uid(), reviewed_at = now() where product_id = 411$q$, '42501', 'FOUR_EYES_NOT_SAVED_FOR_REVIEW%');
 select test.as_actor(null);
 -- error semantics
 select test.eq('class: APPROVER_ROLE_REQUIRED', regulatory.eaushadhi_error_class_v1('APPROVER_ROLE_REQUIRED','42501'), 'PERMISSION_DENIED');
@@ -88,6 +88,6 @@ select test.eq('E29 a ready product has no execution authority without its gate'
 select test.ok('E29 portal_ready is true yet execution_authorized is false', (public.rpc_eaushadhi_product_readiness_v1(401)->>'portal_ready')::boolean);
 select test.logout();
 select test.raises('E29 gate refuses a product that is not enabled (Product != pilot)', $q$select regulatory.eaushadhi_portal_entry_require_v1(401)$q$, '42501', 'PORTAL_ENTRY_NOT_ENABLED%');
-insert into regulatory.eaushadhi_portal_entry_gate(product_id, enabled, notes) values (401, true, 'pilot');
+insert into regulatory.eaushadhi_portal_entry_gate(product_id, enabled, notes) values (401, true, 'pilot gate enabled for test');
 select test.eq('gate enabled reflected in projection', (test.row(401)->>'gate_enabled')::boolean, true);
 rollback;

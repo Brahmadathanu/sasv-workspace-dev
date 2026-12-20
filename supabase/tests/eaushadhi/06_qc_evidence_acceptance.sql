@@ -53,12 +53,12 @@ select test.qcprod(632, test.qc_payload(), 'PREPARING', false, true);
 select test.ok('QC still being prepared is not ready', not (test.row(632)->>'portal_ready')::boolean);
 -- binding recorded against a different payload hash is not evidence for this payload
 select test.qcprod(633, test.qc_payload(), 'VERIFIED', false, true);
-insert into regulatory.eaushadhi_qc_evidence_binding(preparation_id, preparation_row_version, verified_payload_hash, bound_by)
-  select preparation_id, 1, repeat('0',64), test.u('editor') from regulatory.eaushadhi_qc_preparation where product_id = 633;
+select test.bind_qc_evidence(preparation_id, repeat('c',64), repeat('0',64)) from regulatory.eaushadhi_qc_preparation where product_id = 633;
 select test.ok('E6 a binding for a different hash is not accepted', test.has_blocker(633, 'QC_REPORT_EVIDENCE_NOT_BOUND') and not (test.row(633)->>'portal_ready')::boolean);
 -- E18: provisional readiness is never presented as full verification
-select test.eq('E18 provisional readiness label is exposed', test.row(601)->>'qc_readiness_status', 'READY_PROVISIONAL');
-select test.ok('E18 the QC stage carries provisional_laboratory=true', (select (r->'qc_register'->>'provisional_laboratory')::boolean from (select regulatory.eaushadhi_readiness_json_v1(v) r from regulatory.v_eaushadhi_server_readiness_v1 v where product_id = 601) q));
-select test.ok('E18 provisional readiness is not PORTAL_VERIFIED and not complete', test.row(601)->>'qc_portal_status' <> 'PORTAL_VERIFIED' and not (test.row(601)->>'is_complete')::boolean);
-select test.ok('E18 provisional readiness does not count as verified in the summary partition', test.row(601)->>'overall_status' = 'PORTAL_ENTRY_PENDING');
+select test.eq('E18 provisional readiness label is exposed', test.row(621)->>'qc_readiness_status', 'READY_PROVISIONAL');
+select test.eq('E18 in-house QC with bound evidence is READY (not provisional)', test.row(601)->>'qc_readiness_status', 'READY');
+select test.ok('E18 the QC stage carries provisional_laboratory=true', (select (r->'qc_register'->>'provisional_laboratory')::boolean from (select regulatory.eaushadhi_readiness_json_v1(v) r from regulatory.v_eaushadhi_server_readiness_v1 v where product_id = 621) q));
+select test.ok('E18 provisional readiness is not PORTAL_VERIFIED and not complete', test.row(621)->>'qc_portal_status' <> 'PORTAL_VERIFIED' and not (test.row(621)->>'is_complete')::boolean);
+select test.ok('E18 provisional readiness does not count as verified in the summary partition', test.row(621)->>'overall_status' = 'PORTAL_ENTRY_PENDING');
 rollback;

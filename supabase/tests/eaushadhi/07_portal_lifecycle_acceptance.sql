@@ -21,44 +21,43 @@ select test.seed_ready_product(703); select test.mark_pd_portal_verified(703); s
 select test.eq('E25 fully verified product is COMPLETE', test.row(703)->>'overall_status', 'COMPLETE');
 select test.ok('E25 no stage is offered again for any lifecycle', not (test.row(703)->>'pd_portal_ready')::boolean and not (test.row(703)->>'cp_portal_ready')::boolean and not (test.row(703)->>'qc_portal_ready')::boolean);
 select test.ok('E25 complete product is not portal-ready and has no next action', not (test.row(703)->>'portal_ready')::boolean and test.row(703)->>'next_required_action' = 'NONE');
-insert into regulatory.eaushadhi_qc_prep_run(armed_by, product_id, preparation_id, run_status) select test.u('editor'), 703, preparation_id, 'SAVE_ARMED' from regulatory.eaushadhi_qc_preparation where product_id = 703;
+select test.seed_qc_run(703, 'SAVE_ARMED');
 select test.ok('E25 a completed QC stage fails closed in the projection even with a fresh run recorded after', not (test.row(703)->>'qc_portal_ready')::boolean);
-delete from regulatory.eaushadhi_qc_prep_run where product_id = 703;
 
 -- E21: active run
 select test.seed_ready_product(710);
 select test.ok('E21 baseline portal ready', (test.row(710)->>'portal_ready')::boolean);
-insert into regulatory.eaushadhi_worker_run(product_id, run_status, started_by) values (710, 'RUNNING', test.u('editor'));
+select test.seed_worker_run(710, 'RUNNING', test.u('editor'));
 select test.ok('E21 active run is reported as IN_FLIGHT and blocks new entry', test.has_blocker(710, 'ACTIVE_RUN') and not (test.row(710)->>'portal_ready')::boolean);
 select test.ok('E21 active run id is exposed on the stage', (select (regulatory.eaushadhi_readiness_json_v1(v)->'product_details'->>'active_run_id') is not null from regulatory.v_eaushadhi_server_readiness_v1 v where product_id = 710));
-select test.raises('E21 a second concurrent run is impossible (duplicate prevention)', $q$insert into regulatory.eaushadhi_worker_run(product_id, run_status, started_by) values (710, 'RUNNING', test.u('editor2'))$q$, '23505', null);
+select test.raises('E21 a second concurrent run is impossible (duplicate prevention)', $q$select test.seed_worker_run(710, 'RUNNING', test.u('editor2'))$q$, '23505', null);
 select test.ok('E21 an active run is not mislabelled as an unreconciled outcome', not test.has_blocker(710, 'AMBIGUOUS_SAVE_UNRECONCILED'));
 select test.seed_ready_product(711);
-insert into regulatory.eaushadhi_composition_run(product_id, run_status, armed_by) values (711, 'SAVE_ARMED', test.u('editor'));
+select test.seed_comp_run(711, 'SAVE_ARMED', test.u('editor'));
 select test.ok('E21 composition active run blocks entry', test.has_blocker(711, 'ACTIVE_RUN') and not (test.row(711)->>'portal_ready')::boolean);
-select test.raises('E21 second composition run is impossible', $q$insert into regulatory.eaushadhi_composition_run(product_id, run_status, armed_by) values (711, 'SAVE_ARMED', test.u('editor2'))$q$, '23505', null);
+select test.raises('E21 second composition run is impossible', $q$select test.seed_comp_run(711, 'SAVE_ARMED', test.u('editor2'))$q$, '23505', null);
 select test.seed_ready_product(712);
-insert into regulatory.eaushadhi_qc_prep_run(armed_by, product_id, preparation_id, run_status) select test.u('editor'), 712, preparation_id, 'SAVE_ARMED' from regulatory.eaushadhi_qc_preparation where product_id = 712;
+select test.seed_qc_run(712, 'SAVE_ARMED');
 select test.ok('E21 QC active run blocks entry', test.has_blocker(712, 'ACTIVE_RUN') and not (test.row(712)->>'portal_ready')::boolean);
-select test.raises('E21 second QC run is impossible', $q$insert into regulatory.eaushadhi_qc_prep_run(armed_by, product_id, preparation_id, run_status) select test.u('editor'), 712, preparation_id, 'SAVE_ARMED' from regulatory.eaushadhi_qc_preparation where product_id = 712$q$, '23505', null);
+select test.raises('E21 second QC run is impossible', $q$select test.seed_qc_run(712, 'SAVE_ARMED')$q$, '23505', null);
 
 -- E22: ambiguous Save is never treated as success and requires reconciliation
 select test.seed_ready_product(720);
-insert into regulatory.eaushadhi_worker_run(product_id, run_status, started_by, last_save_outcome) values (720, 'RUNNING', test.u('editor'), 'AMBIGUOUS');
+select test.seed_worker_run(720, 'RUNNING', null, 'AMBIGUOUS');
 select test.ok('E22 Product Details ambiguous Save is an EXECUTION blocker', test.has_blocker(720, 'AMBIGUOUS_SAVE_UNRECONCILED'));
 select test.eq('E22 ambiguous Save drops to EXECUTION_BLOCKED', test.row(720)->>'overall_status', 'EXECUTION_BLOCKED');
 select test.eq('E22 next action is reconciliation, not retry', test.row(720)->>'next_required_action', 'RECONCILE_PORTAL_OUTCOME');
 select test.ok('E22 ambiguous Save is neither complete nor portal ready', not (test.row(720)->>'is_complete')::boolean and not (test.row(720)->>'portal_ready')::boolean);
 select test.seed_ready_product(721);
-insert into regulatory.eaushadhi_composition_run(product_id, run_status, armed_by) values (721, 'SAVE_AMBIGUOUS', test.u('editor'));
+select test.seed_comp_run(721, 'SAVE_AMBIGUOUS', test.u('editor'));
 select test.ok('E22 composition ambiguous Save is an EXECUTION blocker', test.has_blocker(721, 'AMBIGUOUS_SAVE_UNRECONCILED') and test.row(721)->>'overall_status' = 'EXECUTION_BLOCKED');
 select test.seed_ready_product(722);
-insert into regulatory.eaushadhi_qc_prep_run(armed_by, product_id, preparation_id, run_status, save_outcome) select test.u('editor'), 722, preparation_id, 'SAVE_AMBIGUOUS', 'AMBIGUOUS' from regulatory.eaushadhi_qc_preparation where product_id = 722;
+select test.seed_qc_run(722, 'SAVE_AMBIGUOUS', 'AMBIGUOUS');
 select test.ok('E22 QC ambiguous Save is an EXECUTION blocker', test.has_blocker(722, 'AMBIGUOUS_SAVE_UNRECONCILED') and test.row(722)->>'overall_status' = 'EXECUTION_BLOCKED');
 select test.ok('E22 an ambiguous run is not double counted as an active run', not test.has_blocker(722, 'ACTIVE_RUN'));
 -- QC run recorded SAVE_CONFIRMED with an ambiguous outcome is not FULLY_VERIFIED
 select test.seed_ready_product(723);
-insert into regulatory.eaushadhi_qc_prep_run(armed_by, product_id, preparation_id, run_status, save_outcome) select test.u('editor'), 723, preparation_id, 'SAVE_CONFIRMED', 'AMBIGUOUS' from regulatory.eaushadhi_qc_preparation where product_id = 723;
+select test.seed_qc_run(723, 'SAVE_CONFIRMED', 'AMBIGUOUS');
 select test.ok('E22 SAVE_CONFIRMED without FULLY_VERIFIED is not portal verified', test.row(723)->>'qc_portal_status' <> 'PORTAL_VERIFIED' and not (test.row(723)->>'is_complete')::boolean);
 
 -- E23: duplicate portal row

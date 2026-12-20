@@ -13,11 +13,11 @@ begin
   for i in 810..811 loop perform test.seed_product(i, 'PD only '||i); perform test.seed_dossier_complete(i); perform test.seed_resolution(i);
                          perform test.seed_pd(i, 'VERIFIED'); perform test.mark_pd_portal_verified(i); end loop;
   perform test.seed_ready_product(812);
-  insert into regulatory.eaushadhi_worker_run(product_id, run_status, started_by, last_save_outcome) values (812, 'RUNNING', test.u('editor'), 'AMBIGUOUS');
+  perform test.seed_worker_run(812, 'RUNNING', null, 'AMBIGUOUS');
   perform test.seed_product(813, 'Twin Name'); perform test.seed_product(814, 'twin name');
   perform test.seed_ready_product(815, 'Prop no support', 'Proprietary');
   delete from regulatory.product_document where product_id = 815 and document_purpose = 'SUPPORTING_DOCUMENT';
-  for i in 816..817 loop perform test.seed_ready_product(i); insert into regulatory.eaushadhi_worker_run(product_id, run_status, started_by) values (i, 'RUNNING', test.u('editor')); end loop;
+  for i in 816..817 loop perform test.seed_ready_product(i); perform test.seed_worker_run(i, 'RUNNING'); end loop;
   perform test.seed_ready_product(818); update regulatory.eaushadhi_line_review set updated_at = now() where product_id = 818;
   perform test.seed_product(819, 'OUT lab missing'); perform test.seed_dossier_complete(819); perform test.seed_resolution(819); perform test.seed_pd(819,'VERIFIED');
   perform test.seed_composition(819, 1, 'VERIFIED'); perform test.seed_qc(819, 'VERIFIED', test.qc_payload('OUT'), true, false);

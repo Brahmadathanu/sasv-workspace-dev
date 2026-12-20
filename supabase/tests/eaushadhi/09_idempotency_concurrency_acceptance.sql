@@ -7,7 +7,7 @@ select test.seed_users();
 select test.seed_product(901, 'Conc A'); select test.seed_resolution(901); select test.seed_composition(901, 4, 'PENDING', 'NONE', false);
 select test.seed_product(902, 'Conc B'); select test.seed_resolution(902); select test.seed_composition(902, 3, 'PENDING', 'NONE', false);
 select test.seed_product(903, 'Conc Support', 'Ayurveda', 'Proprietary');
-select test.seed_product(904, 'Conc Run'); select test.seed_ready_product(905);
+select test.seed_product(904, 'Conc Run'); insert into regulatory.eaushadhi_product_workflow(product_id) values (904); select test.seed_ready_product(905);
 -- everything above is committed (autocommit) so the other sessions can see it.
 
 -- run two statements at the same time in two independent sessions; returns each outcome
@@ -76,8 +76,8 @@ select test.ok('replacement race: the loser gets a stale-version error, not corr
 select test.eq('replacement race: still exactly one current document', (select count(*) from regulatory.product_document where product_id = 903 and document_purpose = 'SUPPORTING_DOCUMENT' and is_current), 1::bigint);
 
 -- 5. active portal run duplicate prevention at the database level (two sessions, same product)
-create temp table _p5 as select * from test.par(null, $$insert into regulatory.eaushadhi_worker_run(product_id, run_status, started_by) values (904,'RUNNING','00000000-0000-4000-8000-000000000001') returning run_id::text$$,
-   null, $$insert into regulatory.eaushadhi_worker_run(product_id, run_status, started_by) values (904,'RUNNING','00000000-0000-4000-8000-000000000002') returning run_id::text$$, current_user::text);
+create temp table _p5 as select * from test.par(null, $$insert into regulatory.eaushadhi_worker_run(product_id, run_status, start_workflow_row_version, current_workflow_row_version, start_content_hash, started_by) values (904,'RUNNING',1,1,repeat('c',64),'00000000-0000-4000-8000-000000000001') returning run_id::text$$,
+   null, $$insert into regulatory.eaushadhi_worker_run(product_id, run_status, start_workflow_row_version, current_workflow_row_version, start_content_hash, started_by) values (904,'RUNNING',1,1,repeat('c',64),'00000000-0000-4000-8000-000000000002') returning run_id::text$$, current_user::text);
 select test.eq('active run race: exactly one run was created', (select count(*) from _p5 where error is null), 1::bigint);
 select test.ok('active run race: the other fails with a unique violation', (select count(*) from _p5 where error like '23505%') = 1);
 select test.eq('active run race: one active run row exists', (select count(*) from regulatory.eaushadhi_worker_run where product_id = 904 and run_status in ('RUNNING','ENTERED')), 1::bigint);
@@ -88,6 +88,7 @@ select test.eq('projection is stable between repeated reads', md5((select jsonb_
                                                              md5((select jsonb_agg(to_jsonb(r) order by product_id)::text from regulatory.v_eaushadhi_server_readiness_v1 r where product_id between 901 and 906)));
 
 -- cleanup of the committed fixture rows (the runner also drops the database)
+set session_replication_role = replica;   -- append-only guards are ordinary triggers; cleanup of the committed fixture bypasses them deliberately
 truncate regulatory.eaushadhi_worker_run, regulatory.eaushadhi_line_review, regulatory.eaushadhi_product_review, regulatory.eaushadhi_product_classification_review,
          regulatory.eaushadhi_product_action_review, regulatory.eaushadhi_product_workflow, regulatory.eaushadhi_composition_stage, regulatory.eaushadhi_composition_run,
          regulatory.eaushadhi_qc_prep_run, regulatory.eaushadhi_qc_lab_basis, regulatory.eaushadhi_qc_evidence_binding, regulatory.eaushadhi_qc_preparation,
@@ -95,4 +96,5 @@ truncate regulatory.eaushadhi_worker_run, regulatory.eaushadhi_line_review, regu
          regulatory.product_pharmacological_action, regulatory.product_controlled_declaration, regulatory.formulation_version, regulatory.product_dossier,
          regulatory.audit_event cascade;
 delete from public.v_product_details; delete from public.products;
+set session_replication_role = origin;
 select test.eq('cleanup left an empty population', (select count(*) from regulatory.v_eaushadhi_server_readiness_v1), 0::bigint);

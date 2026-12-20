@@ -13,14 +13,14 @@ begin
       from generate_series(p_from, p_to) g;
   insert into regulatory.product_dossier(product_id, scope_decision, dossier_status, system_term_id, medicine_class_term_id, dosage_form_term_id, subtype_term_id,
         permission_purpose_term_id, composition_title, diseases_conditions_text)
-    select g, 'IN_SCOPE', 'RECONCILIATION_PENDING', case when g % 2 = 0 then 1 end, 1, 1, 1, 1, case when g % 2 = 0 then 'T' end, case when g % 2 = 0 then 'D' end
+    select g, 'IN_SCOPE', 'RECONCILIATION_PENDING', case when g % 2 = 0 then test.dom_term('SYSTEM') end, test.dom_term('MEDICINE_CLASS'), test.dom_term('DOSAGE_FORM'), test.dom_term('PRODUCT_SUBTYPE'), test.dom_term('PERMISSION_PURPOSE'), case when g % 2 = 0 then 'T' end, case when g % 2 = 0 then 'D' end
       from generate_series(p_from, p_to) g;
-  insert into regulatory.source_product_resolution(product_id, resolution_status) select g, 'VERIFIED' from generate_series(p_from, p_to) g where g % 3 < 2;
-  insert into regulatory.source_composition_line(matched_product_id, match_status, raw_ingredient_name)
-    select g, 'AUTO_MATCHED', 'ing'||l from generate_series(p_from, p_to) g, generate_series(1, 6) l where g % 3 < 2;
+  insert into regulatory.source_product_resolution(source_product_record_id, product_id, resolution_status) select g, g, 'VERIFIED' from generate_series(p_from, p_to) g where g % 3 < 2;
+  insert into regulatory.source_composition_line(source_import_id, source_row_no, source_product_name, matched_product_id, match_status, raw_ingredient_name)
+    select g, l, 'P'||g, g, 'AUTO_MATCHED', 'ing'||l from generate_series(p_from, p_to) g, generate_series(1, 6) l where g % 3 < 2;
   insert into regulatory.eaushadhi_line_review(source_composition_line_id, product_id, review_status, selected_ingredient_type_option_id, selected_ingredient_form_option_id,
-        selected_part_used_option_id, selected_measurement_option_id, reviewed_at, updated_at)
-    select s.id, s.matched_product_id, case s.matched_product_id % 4 when 0 then 'VERIFIED' when 1 then 'IN_REVIEW' else 'PENDING' end, 1, 2, 3, 4, now() - interval '2 hours', now() - interval '2 hours'
+        selected_part_used_option_id, selected_measurement_option_id, reviewed_by, reviewed_at, updated_at)
+    select s.id, s.matched_product_id, case s.matched_product_id % 4 when 0 then 'VERIFIED' when 1 then 'IN_REVIEW' else 'PENDING' end, test.opt('INGREDIENT_TYPE'), test.opt('INGREDIENT_FORM'), test.opt('PART_USED'), test.opt('MEASUREMENT_UNIT'), test.u('approver'), now() - interval '2 hours', now() - interval '2 hours'
       from regulatory.source_composition_line s where s.matched_product_id between p_from and p_to;
   insert into regulatory.eaushadhi_qc_preparation(product_id, source_key, draft_payload, preparation_status, created_by, updated_by)
     select g, 'S1', test.qc_payload(), 'PREPARING', test.u('editor'), test.u('editor') from generate_series(p_from, p_to) g where g % 5 = 0;

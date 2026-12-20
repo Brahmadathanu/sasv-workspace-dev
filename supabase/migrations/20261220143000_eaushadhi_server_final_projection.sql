@@ -839,7 +839,7 @@ begin
     'created', jsonb_build_object('workflow', v_wf, 'product_review', v_pr, 'classification_review', v_cr, 'line_review', v_ln),
     'preserved_verified_rows', v_preserved, 'replayed', false);
   insert into regulatory.audit_event(entity_schema, entity_table, entity_key, action, new_data, actor_user_id, application_name)
-  values ('public', 'eaushadhi_prepare_stage_rows', p_idempotency_key::text, 'PREPARE', v_resp, v_actor,
+  values ('public', 'eaushadhi_prepare_stage_rows', p_idempotency_key::text, 'INSERT', v_resp || jsonb_build_object('event', 'PREPARE_STAGE_ROWS'), v_actor,
           current_setting('application_name', true))
   returning id into v_audit;
   return v_resp || jsonb_build_object('audit_event_id', v_audit);
@@ -928,7 +928,7 @@ begin
     'validation_result', jsonb_build_object('valid', true), 'blockers', '[]'::jsonb, 'resulting_status', 'REGISTERED',
     'document_asset_id', v_asset, 'replaced_asset_id', v_current, 'actor_user_id', v_actor, 'replayed', false);
   insert into regulatory.audit_event(entity_schema, entity_table, entity_key, action, new_data, actor_user_id, application_name)
-  values ('public', 'eaushadhi_supporting_document', p_product_id::text, 'REGISTER', v_resp, v_actor, current_setting('application_name', true))
+  values ('public', 'eaushadhi_supporting_document', p_product_id::text, 'INSERT', v_resp || jsonb_build_object('event', 'REGISTER_SUPPORTING_DOCUMENT'), v_actor, current_setting('application_name', true))
   returning id into v_audit;
   return v_resp || jsonb_build_object('audit_event_id', v_audit);
 end

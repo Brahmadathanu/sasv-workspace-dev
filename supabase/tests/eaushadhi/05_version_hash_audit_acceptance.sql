@@ -21,9 +21,9 @@ select test.ok('E24 QC payload drift blocks readiness', not (test.row(503)->>'po
 -- the verified hash is the server-computed sha256 of the frozen payload, never a caller value
 select test.eq('QC verified hash equals server sha256 of the frozen payload',
   (select verified_payload_hash from regulatory.eaushadhi_qc_preparation where product_id = 501),
-  encode(extensions.digest(convert_to(test.qc_payload()::text, 'UTF8'), 'sha256'), 'hex'));
+  (select encode(extensions.digest(convert_to(draft_payload::text, 'UTF8'), 'sha256'), 'hex') from regulatory.eaushadhi_qc_preparation where product_id = 501));
 select test.eq('QC stage content_hash exposed by the projection is that hash', test.row(501)->>'qc_content_hash',
-  encode(extensions.digest(convert_to(test.qc_payload()::text, 'UTF8'), 'sha256'), 'hex'));
+  (select encode(extensions.digest(convert_to(draft_payload::text, 'UTF8'), 'sha256'), 'hex') from regulatory.eaushadhi_qc_preparation where product_id = 501));
 -- E24: source changed after portal verification of a frozen stage
 select test.seed_ready_product(504);
 select test.mark_pd_portal_verified(504); select test.mark_cp_portal_verified(504);
@@ -41,7 +41,8 @@ select test.ok('worker content hash changes with content', regulatory.eaushadhi_
 select test.eq('worker content hash is 64 hex', length(regulatory.eaushadhi_worker_content_hash('{"product":{}}')), 64);
 
 -- E11: stale row version. Projection reports the live workflow row_version; mutation RPCs compare it.
-update regulatory.eaushadhi_product_workflow set row_version = 7 where product_id = 501;
+-- the live trg_set_updated_at trigger owns row_version (+1 per UPDATE); six updates take it 1 -> 7
+do $d$ begin for i in 1..6 loop update regulatory.eaushadhi_product_workflow set updated_at = now() where product_id = 501; end loop; end $d$;
 select test.eq('E11 row_version in the projection follows the workflow row', (select (regulatory.eaushadhi_readiness_json_v1(v)->>'row_version')::int from regulatory.v_eaushadhi_server_readiness_v1 v where product_id = 501), 7);
 select test.seed_product(510, 'Support Stale', 'Ayurveda', 'Proprietary');
 select test.login(test.u('editor'));
