@@ -37,3 +37,14 @@ Retained rollback target: `app_private.mv_stock_purchase_value_base_pre_20261219
 
 ## Do not repeat
 Audit of restarts, 48 cron jobs, findings F-01..F-12, WP-05 reconciliation/impact, ETL retention/FK review, drift counts, upgrade pricing — all in this folder.
+
+
+---
+## Update 2026-12-20 02:20 UTC (supersedes the "Pending migrations" and "Verification" items above where they differ)
+- Job 48 first scheduled success: 22:50 UTC 19 Dec (04:20 IST). Second (02:50 UTC / 08:20 IST): **to verify** — see `EXECUTION_LOG_2026-12-19.md`.
+- `20261220021133_etl_jobs_batched_cleanup` **applied**, regression test PASS, file renamed to server version. First nightly batch 20:12 UTC 20 Dec — verify with monitoring query M6.
+- PR #645: all migration files now match the server versions; ready to complete after (a) job 48 second run succeeds and (b) first ETL nightly batch is observed (or owner waives (b)).
+- WP-03/04 read-only profiling and the ranked change set (P1–P4): `WP03_WP04_PROFILING_FINDINGS.md`. No optimisation applied yet; quiet-window `EXPLAIN` still to run.
+- WP-08: native monitoring pack `MONITORING_QUERIES.sql` (no objects created).
+- Support request ready for the owner to submit: `SUPABASE_SUPPORT_REQUEST.md`.
+- Compute: Micro retained; no upgrade authorised. 72 h observation starts only after P1–P3 are done.
