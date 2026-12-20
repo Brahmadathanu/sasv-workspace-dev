@@ -1,7 +1,7 @@
 # SASV database stability — execution and closure ledger
 **Project:** qhmoqtxpeasamtlxaoak | **Owner:** SASV | **Primary implementation:** ChatGPT | **Optional independent review:** Claude (maximum 1–2 consolidated runs; preserve e-Aushadhi allowance).
 **Target:** complete safe active corrections 20 Dec 2026 IST. This is an execution target, not permission to bypass acceptance gates. Automated observation follows the final change for 72 hours; it does not require continuous owner involvement.
-**Last verified:** 20 Dec 2026, 10:17 IST. This ledger supersedes older status statements in PR descriptions/checkpoints; historical findings remain in their original documents.
+**Last verified:** 20 Dec 2026, 10:17 IST. Canonical draft PR [#656](https://github.com/Brahmadathanu/sasv-workspace-dev/pull/656). This ledger supersedes older status statements in PR descriptions/checkpoints; historical findings remain in their original documents.
 
 ## Progress — 3/12 implementation/acceptance gates verified (25%)
 Equal gate count, not estimated effort/time. OPEN includes partial and blocked gates. Observation and external support are tracked separately. Never count code merely prepared as applied or scheduled jobs not yet run as successful.
@@ -55,4 +55,5 @@ Every substantive response in this workflow must first update this file with the
 No claim of unattended monitoring until an actual supported schedule is created. Existing Claude scheduled checks are not assumed to execute while its allowance is exhausted.
 
 ## Execution log
-- 20 Dec 10:17 IST — ChatGPT took over. Revalidated live migration presence, uptime, both job 48 runs, MAINTAIN grant and monitor_ro disabled, discovered successful weekly ETL batch and shared 40/41 snapshot computations. Read-only catalogue checks only; no production change. Established single closure ledger and six-step active workflow. Next: security decision and profiling/coordination, prioritising actual impact. 
+- 20 Dec 10:17 IST — ChatGPT took over. Revalidated live migration presence, uptime, both job 48 runs, MAINTAIN grant and monitor_ro disabled, discovered successful weekly ETL batch and shared 40/41 snapshot computations. Read-only catalogue checks only; no production change. Established single closure ledger and eight-step execution workflow. Next: security decision and profiling/coordination, prioritising actual impact.
+- 20 Dec — Opened documentation-only draft PR #656; corrected stale #645 description (ETL applied, both job 48 successes) and #651 description (NOLOGIN; no password/secret/workflow enablement). No merges or production changes. Gate count remains 3/12. 
