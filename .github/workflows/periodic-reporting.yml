@@ -69,6 +69,8 @@ jobs:
           node-version: '22'
       - name: Fetch main for protected-file comparison
         run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+      - name: PDF text extraction for export parity tests
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Isolated Chromium
         run: |
           echo "NODE_PATH=$RUNNER_TEMP/prdeps/node_modules" >> "$GITHUB_ENV"
