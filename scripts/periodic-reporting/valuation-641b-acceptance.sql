@@ -151,7 +151,7 @@ END $s$;
 ROLLBACK TO SAVEPOINT sales641b;
 -- Final hardening: execute the exact candidate against disposable data.
 SAVEPOINT final_hardening;
-\ir prepared/final-hardening-candidate.sql
+\ir ../../supabase/migrations/20261220054202_ei_periodic_final_departmental_hardening.sql
 DO $hard$
 DECLARE j jsonb; r jsonb; t jsonb;
 BEGIN
