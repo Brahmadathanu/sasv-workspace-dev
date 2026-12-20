@@ -208,6 +208,7 @@ BEGIN
 END $op641$;
 -- Final server correction #641: historical WIP lower bound, stage positions and reconciliation.
 \ir final-server-641-acceptance.sql
+\ir final-server-641-material-priority-acceptance.sql
 ROLLBACK TO SAVEPOINT final_hardening;
 ROLLBACK TO SAVEPOINT data641b;
 -- Rollback and restoration (savepoint: the new state is restored afterwards).

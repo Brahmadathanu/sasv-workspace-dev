@@ -7,7 +7,7 @@
 -- Existing signatures, grants, RPCs and the FG_BULK/BOTTLED valuation logic are unchanged.
 -- Rollback: scripts/periodic-reporting/final-server-641-rollback.sql restores the exact prior definitions.
 
-CREATE OR REPLACE FUNCTION periodic_private.dept_wip_partial_rows(p_end date, p_cutoff timestamptz)
+CREATE OR REPLACE FUNCTION periodic_private.dept_wip_partial_rows(p_end date, p_cutoff timestamptz, p_run bigint DEFAULT NULL, p_run_basis text DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE sql
 STABLE
@@ -18,8 +18,12 @@ AS $function$
  -- daily_work_log.created_at is a UTC wall-clock timestamp (default CURRENT_TIMESTAMP, no zone).
  -- Status and completed_on are edited in place with no edit-time history, so a row that is open now,
  -- or was completed after the cutoff, is provably open at the cutoff; rows completed on or before it
- -- cannot be proven closed at the cutoff. Completeness is therefore never claimed and no quantity or
- -- value is produced (nominal batch size is not remaining WIP quantity).
+ -- cannot be proven closed at the cutoff. Completeness is therefore never claimed and no residual quantity or
+ -- stage value is produced (nominal batch size is not remaining WIP quantity).
+ -- Incurred raw-material cost (additive evidence, never a WIP value and never in a total): recorded RM issues to the batch,
+ -- dated and entered on or before the cutoff, valued at the costing run's single resolved rate per item in the issue unit.
+ -- It excludes packing material, conversion and overhead, cannot net returns or reversals (none are recorded), and is not
+ -- separable from cost already attributed to bulk or packed output, so it is withheld where output is already recorded.
  WITH src AS (
   SELECT w.id, lower(btrim(w.item)) ik, w.batch_number, w.activity, w.status,
          coalesce(w.started_on,w.log_date) commenced_on, w.batch_size, w.batch_uom
@@ -38,19 +42,52 @@ AS $function$
          array_agg(DISTINCT s.activity ORDER BY s.activity) acts, min(s.commenced_on) commenced,
          count(DISTINCT (s.batch_size,s.batch_uom)) n_sizes
   FROM src s GROUP BY s.ik, s.batch_number
+ ), rate AS (
+  SELECT l.consume_stock_item_id sid, min(l.selected_rate) rate, min(l.selected_uom_id) uom_id
+  FROM costing.product_rm_material_cost_line_snapshot l
+  WHERE p_run IS NOT NULL AND l.refresh_run_id=p_run AND l.period_start=date_trunc('month',p_end)::date
+    AND l.rate_resolution_status='RESOLVED' AND l.selected_rate IS NOT NULL
+  GROUP BY l.consume_stock_item_id HAVING count(DISTINCT (l.selected_rate,l.selected_uom_id))=1
  ), rows_ AS (
   SELECT g.*, p.item pname, i.bmr_id, coalesce(i.matches,0) idm,
          coalesce((SELECT sum(l.qty_base) FROM public.fg_bulk_stock_ledger l
                    WHERE l.product_id=g.pid AND l.batch_number=g.batch_number
-                     AND l.created_at<p_cutoff AND l.movement_date::date<=p_end),0)>0 bulk_at_cutoff
+                     AND l.created_at<p_cutoff AND l.movement_date::date<=p_end),0)>0 bulk_at_cutoff,
+         (EXISTS (SELECT 1 FROM public.daily_work_log w2 JOIN public.packaging_events e ON e.work_log_id=w2.id
+                  WHERE lower(btrim(w2.item))=g.ik AND w2.batch_number=g.batch_number AND e.created_at<p_cutoff)
+          OR EXISTS (SELECT 1 FROM public.daily_work_log w3
+                  WHERE lower(btrim(w3.item))=g.ik AND w3.batch_number=g.batch_number AND w3.activity='FG bulk storage'
+                    AND (w3.created_at AT TIME ZONE 'UTC')<p_cutoff)) output_at_cutoff
   FROM grp g JOIN public.products p ON p.id=g.pid
   LEFT JOIN app_private.ei_production_bmr_identity i ON i.product_id=g.pid AND i.bn=g.batch_number
   WHERE g.n_match=1
+ ), inc AS (
+  SELECT r.pid, r.batch_number,
+    count(m.id) n_lines, count(m.id) FILTER (WHERE rt.sid IS NOT NULL AND rt.uom_id=m.rm_uom_id AND m.qty_issued>0) n_valued,
+    sum(m.qty_issued*rt.rate) FILTER (WHERE rt.sid IS NOT NULL AND rt.uom_id=m.rm_uom_id AND m.qty_issued>0) val,
+    (SELECT count(*) FROM public.mrp_rm_issue_lines x WHERE x.product_id=r.pid AND x.batch_number=r.batch_number AND x.issue_date>p_end) n_after_cutoff,
+    (SELECT count(*) FROM public.mrp_rm_issue_lines x WHERE x.product_id=r.pid AND x.batch_number=r.batch_number AND x.issue_date<=p_end AND x.created_at>=p_cutoff) n_entered_late
+  FROM rows_ r
+  LEFT JOIN public.mrp_rm_issue_lines m ON m.product_id=r.pid AND m.batch_number=r.batch_number AND m.issue_date<=p_end AND m.created_at<p_cutoff
+  LEFT JOIN rate rt ON rt.sid=m.rm_stock_item_id
+  GROUP BY r.pid, r.batch_number
  )
  SELECT jsonb_build_object(
    'basis','DAILY_WORK_LOG_RECORDED_BEFORE_CUTOFF','position','LOWER_BOUND_ONLY',
    'candidate_batches',(SELECT count(*) FROM grp),
    'unresolved_identity_keys',(SELECT count(*) FROM grp WHERE n_match<>1),
+   'incurred_material_summary',(SELECT jsonb_build_object(
+       'basis','RM_ISSUES_RECORDED_BEFORE_CUTOFF_AT_COSTING_RUN_RATE','in_statement_totals',false,
+       'rate_basis',CASE WHEN p_run IS NOT NULL THEN coalesce(p_run_basis,'RUN')||':'||p_run END,
+       'batches',count(*),
+       'no_issue_evidence',count(*) FILTER (WHERE a.n_lines=0),
+       'output_already_recorded',count(*) FILTER (WHERE a.n_lines>0 AND r.output_at_cutoff),
+       'partly_valued',count(*) FILTER (WHERE a.n_lines>0 AND NOT r.output_at_cutoff AND a.n_valued<a.n_lines),
+       'fully_valued',count(*) FILTER (WHERE a.n_lines>0 AND NOT r.output_at_cutoff AND a.n_valued=a.n_lines),
+       'lower_bound_amount_fully_valued',sum(a.val) FILTER (WHERE a.n_lines>0 AND NOT r.output_at_cutoff AND a.n_valued=a.n_lines),
+       'lower_bound_amount_partly_valued',sum(a.val) FILTER (WHERE a.n_lines>0 AND NOT r.output_at_cutoff AND a.n_valued<a.n_lines),
+       'issue_lines_after_cutoff_excluded',sum(a.n_after_cutoff),'issue_lines_entered_after_cutoff_excluded',sum(a.n_entered_late))
+     FROM rows_ r JOIN inc a ON a.pid=r.pid AND a.batch_number=r.batch_number),
    'rows',coalesce((SELECT jsonb_agg(jsonb_build_object(
      'row_key','WIP:'||r.pid||':'||r.batch_number,'stage','WIP','value_basis','HISTORICAL_OPEN_BATCH_LOWER_BOUND','substage','OPEN_AT_CUTOFF',
      'product_id',r.pid,'product_name',r.pname,'sku_id',NULL::bigint,'sku_name',NULL::text,'bmr_id',r.bmr_id,'batch_number',r.batch_number,
@@ -59,12 +96,22 @@ AS $function$
      'unvalued_reason','HISTORICAL_WIP_QUANTITY_NOT_EVIDENCED',
      'reconstruction',jsonb_build_object('commenced_on',r.commenced,'open_activities',to_jsonb(r.acts),'work_log_rows',r.n_rows,
         'open_at_read_rows',r.n_open_now,'completed_after_cutoff_rows',r.n_done_after,'conflicting_batch_sizes',r.n_sizes>1,
-        'bulk_recorded_at_cutoff',r.bulk_at_cutoff),
+        'bulk_recorded_at_cutoff',r.bulk_at_cutoff,'output_recorded_at_cutoff',r.output_at_cutoff),
+     'incurred_material',jsonb_build_object('basis','RM_ISSUES_RECORDED_BEFORE_CUTOFF_AT_COSTING_RUN_RATE','in_statement_totals',false,
+        'state',CASE WHEN a.n_lines=0 THEN 'NO_ISSUE_EVIDENCE'
+                     WHEN r.output_at_cutoff THEN 'OUTPUT_ALREADY_RECORDED_NOT_SEPARABLE'
+                     WHEN a.n_valued<a.n_lines THEN 'PARTLY_VALUED_LOWER_BOUND' ELSE 'VALUED_LOWER_BOUND' END,
+        'issue_lines',a.n_lines,'valued_lines',a.n_valued,'unvalued_lines',a.n_lines-a.n_valued,
+        'value',CASE WHEN a.n_lines>0 AND NOT r.output_at_cutoff THEN a.val END,
+        'value_class',CASE WHEN a.n_lines>0 AND NOT r.output_at_cutoff AND a.val IS NOT NULL THEN 'PROVISIONAL' END,
+        'rate_basis',CASE WHEN p_run IS NOT NULL THEN coalesce(p_run_basis,'RUN')||':'||p_run END,
+        'excludes','Packing material, conversion, overhead, returns and reversals are not evidenced; cost already attributed to bulk or packed output is not separable.',
+        'issue_lines_after_cutoff_excluded',a.n_after_cutoff,'issue_lines_entered_after_cutoff_excluded',a.n_entered_late),
      'remarks','Open at cutoff per dated work-log records; remaining quantity and value not evidenced.'
        ||CASE WHEN r.bulk_at_cutoff THEN ' Bulk was also recorded for this batch at the cutoff (mixed stage); residual not allocated.' ELSE '' END)
-     ORDER BY r.pid,r.batch_number) FROM rows_ r),'[]'::jsonb))
+     ORDER BY r.pid,r.batch_number) FROM rows_ r JOIN inc a ON a.pid=r.pid AND a.batch_number=r.batch_number),'[]'::jsonb))
 $function$;
-REVOKE ALL ON FUNCTION periodic_private.dept_wip_partial_rows(date,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION periodic_private.dept_wip_partial_rows(date,timestamptz,bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 
 -- WP-06: category-specific source freshness for the materials section (additive; the original source_dates are untouched).
 -- A daily snapshot older than one day is STALE: an unchanged stock position still produces a new dated snapshot row each day,
@@ -192,7 +239,7 @@ BEGIN
    SELECT * INTO w FROM periodic_private.wip_close WHERE period_end=p_end AND bank_meta->'raw_capture'->'rows' IS NOT NULL;
    IF NOT FOUND THEN
     -- No month-end capture: list only batches that dated records prove open at the cutoff (lower bound; never a complete position).
-    partial:=periodic_private.dept_wip_partial_rows(p_end,cutoff_at);
+    partial:=periodic_private.dept_wip_partial_rows(p_end,cutoff_at,run_id,run_basis);
     IF jsonb_array_length(partial->'rows')>0 THEN wip_partial:=true; stage_rows:=partial->'rows';
     ELSE reason:='NO_MONTH_END_CAPTURE'; END IF;
    ELSIF w.cutoff IS DISTINCT FROM cutoff_at
@@ -230,7 +277,7 @@ BEGIN
    complete:=st<>'WIP' AND n_unvalued=0 AND excl=0;
    basis:=CASE WHEN wip_partial THEN 'HISTORICAL_OPEN_BATCH_LOWER_BOUND' WHEN st='WIP' THEN 'STANDARD_COST_ESTIMATE' ELSE 'EVIDENCED_INVENTORY' END;
    pos:=CASE WHEN wip_partial THEN 'PARTIAL' WHEN st='WIP' THEN 'CAPTURED' WHEN jsonb_array_length(stage_rows)=0 AND excl=0 THEN 'ESTABLISHED_ZERO' ELSE 'RECONSTRUCTED' END;
-   status:=status||jsonb_build_object(st,jsonb_build_object('status',CASE WHEN wip_partial THEN 'PARTIAL' ELSE 'AVAILABLE' END,
+   status:=status||jsonb_build_object(st,jsonb_build_object('status','AVAILABLE',
      'reason',CASE WHEN wip_partial THEN 'HISTORICAL_WIP_LOWER_BOUND_ONLY_COMPLETENESS_NOT_ESTABLISHED' END,
      'position_availability',pos,'detail_row_count',jsonb_array_length(stage_rows),'lines',jsonb_array_length(stage_rows),
      'unvalued_lines',n_unvalued,'excluded_exception_keys',excl,'complete',complete,'value_basis',basis)
@@ -252,7 +299,7 @@ BEGIN
  RETURN periodic_private.dept_valuation_overlay(p_end,cutoff_at,run_id,jsonb_build_object('contract','DEPARTMENTAL_MANUFACTURING_STATEMENT_V1','period_end',p_end,'cutoff',cutoff_at,
   'selected_stages',to_jsonb(sel),'excluded_stages',(SELECT coalesce(jsonb_agg(x ORDER BY o),'[]') FROM (VALUES('WIP',1),('FG_BULK',2),('BOTTLED',3)) v(x,o) WHERE x<>ALL(sel)),
   'bank_issue_allowed',false,'capture_observed_at',CASE WHEN status#>>'{WIP,status}'='AVAILABLE' THEN w.bank_meta#>'{raw_capture,observed_at}' END,'capture_cutoff_review',CASE WHEN status#>>'{WIP,status}'='AVAILABLE' THEN w.bank_meta#>'{raw_capture,cutoff_review}' END,'source_revision','LEDGER_AT_CUTOFF:'||to_char(cutoff_at,'YYYY-MM-DD"T"HH24:MI:SSOF'),
-  'stage_status',status,'stage_notes',notes,'rows',rows_out,'historical_wip_evidence',CASE WHEN status#>>'{WIP,status}'='PARTIAL' THEN partial-'rows' END,'totals_complete',all_complete,
+  'stage_status',status,'stage_notes',notes,'rows',rows_out,'historical_wip_evidence',CASE WHEN status#>>'{WIP,position_availability}'='PARTIAL' THEN partial-'rows' END,'totals_complete',all_complete,
   'stage_totals',totals,'statement_total',CASE WHEN all_complete THEN total END,
   'evidenced_scope',jsonb_build_object('stages',part_stages,'total',CASE WHEN jsonb_array_length(part_stages)>0 THEN part_total END,'covers_all_selected',all_complete),
   'estimate_totals',est,
@@ -260,7 +307,7 @@ BEGIN
    'footer',CASE run_basis WHEN 'APPROVED_RUN' THEN 'Valued at the approved costing run for this month-end.'
      WHEN 'DRAFT_RUN' THEN 'Valued at the latest successful draft costing run for this month-end; not approved.'
      ELSE 'No costing run exists for this month-end; lines are not valued.' END
-   ||CASE WHEN 'WIP'=ANY(sel) THEN CASE WHEN status#>>'{WIP,status}'='PARTIAL' THEN ' Historical WIP lists only batches that dated records prove were open at the cutoff. Completeness, quantity and value are not established, so no WIP quantity or value is shown and WIP is excluded from every total.' ELSE ' WIP is a standard batch cost estimate (full batch quantity at raw-material rate), not an evidenced inventory value: pending or unissued ingredients are not deducted because that evidence is not available, so WIP is excluded from every total.' END ELSE '' END)));
+   ||CASE WHEN 'WIP'=ANY(sel) THEN CASE WHEN status#>>'{WIP,position_availability}'='PARTIAL' THEN ' Historical WIP lists only batches that dated records prove were open at the cutoff. Completeness, quantity and value are not established, so no WIP quantity or value is shown and WIP is excluded from every total.' ELSE ' WIP is a standard batch cost estimate (full batch quantity at raw-material rate), not an evidenced inventory value: pending or unissued ingredients are not deducted because that evidence is not available, so WIP is excluded from every total.' END ELSE '' END)));
 END $function$;
 CREATE OR REPLACE FUNCTION periodic_private.dept_valuation_overlay(p_end date, p_cutoff timestamp with time zone, p_run bigint, j jsonb)
  RETURNS jsonb
@@ -293,7 +340,7 @@ BEGIN
  LEFT JOIN jsonb_to_recordset(cand) AS c(stage text,product_id bigint,sku_id bigint,uom text,rate numeric,valuation_class text,reason text,provenance jsonb) ON c.stage=x->>'stage' AND c.product_id=(x->>'product_id')::bigint AND c.sku_id IS NOT DISTINCT FROM (x->>'sku_id')::bigint;
  FOR st IN SELECT jsonb_object_keys(stg) LOOP
   ss:=stg->st;
-  IF st='WIP' AND ss->>'status'='PARTIAL' THEN
+  IF st='WIP' AND ss->>'position_availability'='PARTIAL' THEN
    SELECT count(*) INTO wip_partial_n FROM jsonb_array_elements(out_rows) x WHERE x->>'stage'='WIP';
    stg:=jsonb_set(stg,ARRAY[st],ss||jsonb_build_object('established_lines',0,'provisional_lines',0,'unavailable_lines',wip_partial_n,
      'established_subtotal',NULL::numeric,'provisional_subtotal',NULL::numeric,'subtotal_basis','NOT_VALUED_HISTORICAL_LOWER_BOUND'));
@@ -316,6 +363,16 @@ BEGIN
  END IF;
  RETURN (j-'rows'-'stage_status'-'stage_notes')||jsonb_build_object('rows',out_rows,'stage_status',stg,'stage_notes',notes,
   'valuation_totals',jsonb_build_object('contract','DEPARTMENTAL_VALUATION_CLASSES_V1',
+    'wip_position_availability',stg#>>'{WIP,position_availability}',
+    'wip_incurred_material',(SELECT CASE WHEN count(*)>0 THEN jsonb_build_object('basis','RM_ISSUES_RECORDED_BEFORE_CUTOFF_AT_COSTING_RUN_RATE','in_statement_totals',false,
+        'value_class','PROVISIONAL','rows',count(*),
+        'no_issue_evidence_rows',count(*) FILTER (WHERE x#>>'{incurred_material,state}'='NO_ISSUE_EVIDENCE'),
+        'output_recorded_rows',count(*) FILTER (WHERE x#>>'{incurred_material,state}'='OUTPUT_ALREADY_RECORDED_NOT_SEPARABLE'),
+        'partly_valued_rows',count(*) FILTER (WHERE x#>>'{incurred_material,state}'='PARTLY_VALUED_LOWER_BOUND'),
+        'valued_rows',count(*) FILTER (WHERE x#>>'{incurred_material,state}'='VALUED_LOWER_BOUND'),
+        'valued_lower_bound',sum((x#>>'{incurred_material,value}')::numeric) FILTER (WHERE x#>>'{incurred_material,state}'='VALUED_LOWER_BOUND'),
+        'partly_valued_lower_bound',sum((x#>>'{incurred_material,value}')::numeric) FILTER (WHERE x#>>'{incurred_material,state}'='PARTLY_VALUED_LOWER_BOUND')) END
+      FROM jsonb_array_elements(out_rows) x WHERE x->>'stage'='WIP' AND x ? 'incurred_material'),
     'established_total',tot_est,'provisional_total',tot_prv,'unavailable_lines',tot_un,'wip_partial_unavailable_lines',wip_partial_n,'unavailable_lines_all_stages',tot_un+wip_partial_n,'detail_row_count',jsonb_array_length(out_rows),'excluded_exception_keys',excl,'stage_unavailable',unavailable_stage,
     'established_and_provisional_total',CASE WHEN (stg ? 'FG_BULK' OR stg ? 'BOTTLED') AND tot_un=0 AND excl=0 AND NOT unavailable_stage THEN tot_est+tot_prv END,
     'total_state',CASE WHEN NOT (stg ? 'FG_BULK' OR stg ? 'BOTTLED') THEN 'INCOMPLETE' WHEN tot_un=0 AND excl=0 AND NOT unavailable_stage THEN CASE WHEN tot_prv=0 THEN 'COMPLETE_ESTABLISHED' ELSE 'COMPLETE_INCLUDES_PROVISIONAL' END ELSE 'INCOMPLETE' END,

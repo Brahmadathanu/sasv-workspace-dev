@@ -222,4 +222,4 @@ BEGIN
  END IF;
 END $unfresh$;
 DROP FUNCTION IF EXISTS periodic_private.materials_source_freshness(jsonb,date);
-DROP FUNCTION IF EXISTS periodic_private.dept_wip_partial_rows(date,timestamptz);
+DROP FUNCTION IF EXISTS periodic_private.dept_wip_partial_rows(date,timestamptz,bigint,text);

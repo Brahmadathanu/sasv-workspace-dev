@@ -308,18 +308,28 @@ try:
       ADD COLUMN IF NOT EXISTS item text, ADD COLUMN IF NOT EXISTS created_at timestamp, ADD COLUMN IF NOT EXISTS status text,
       ADD COLUMN IF NOT EXISTS activity text, ADD COLUMN IF NOT EXISTS started_on date, ADD COLUMN IF NOT EXISTS completed_on date,
       ADD COLUMN IF NOT EXISTS batch_size numeric, ADD COLUMN IF NOT EXISTS batch_uom text""")
+    psql("bank_http_fixture", "-c", """CREATE SCHEMA IF NOT EXISTS costing;
+      CREATE TABLE IF NOT EXISTS public.mrp_rm_issue_lines(product_id bigint,batch_number text,rm_stock_item_id bigint,allocation_status text);
+      ALTER TABLE public.mrp_rm_issue_lines ADD COLUMN IF NOT EXISTS id bigint, ADD COLUMN IF NOT EXISTS rm_uom_id bigint, ADD COLUMN IF NOT EXISTS qty_issued numeric,
+        ADD COLUMN IF NOT EXISTS issue_date date, ADD COLUMN IF NOT EXISTS created_at timestamptz;
+      CREATE TABLE IF NOT EXISTS costing.product_rm_material_cost_line_snapshot(refresh_run_id bigint);
+      ALTER TABLE costing.product_rm_material_cost_line_snapshot ADD COLUMN IF NOT EXISTS consume_stock_item_id bigint, ADD COLUMN IF NOT EXISTS selected_uom_id bigint,
+        ADD COLUMN IF NOT EXISTS period_start date, ADD COLUMN IF NOT EXISTS rate_resolution_status text, ADD COLUMN IF NOT EXISTS selected_rate numeric""")
     psql("bank_http_fixture", "-f", "../../supabase/migrations/20261220120500_ei_periodic_final_server_641.sql")
     psql("bank_http_fixture", "-c", """INSERT INTO public.products(id,item) VALUES(9001,'Fx Open');
       INSERT INTO public.daily_work_log(id,item,batch_number,log_date,started_on,status,activity,created_at,batch_size,batch_uom)
         VALUES(9101,'Fx Open','0150','2026-10-20','2026-10-20','Doing','Pulverization','2026-10-20 05:00',100,'Kg')""")
     partial = request("report_document", dict(oct_, p_stages=["WIP"]))["sections"]["wip"]["data"]
     pw = partial["stage_status"]["WIP"]
-    assert pw["status"] == "PARTIAL" and pw["position_availability"] == "PARTIAL" and pw["detail_row_count"] == 1 and pw["complete"] is False
+    assert pw["status"] == "AVAILABLE" and pw["position_availability"] == "PARTIAL" and pw["detail_row_count"] == 1 and pw["complete"] is False
     assert partial["statement_total"] is None and partial["totals_complete"] is False and partial["valuation_totals"]["wip_estimate_included"] is False
     prow = partial["rows"][0]
     assert prow["stage"] == "WIP" and prow["batch_number"] == "0150" and prow["quantity"] is None and prow["value_exact"] is None and prow["rate"] is None
     assert prow["valuation_class"] == "UNAVAILABLE" and prow["position_basis"] == "RECONSTRUCTED" and prow["row_key"] == "WIP:9001:0150"
     assert partial["historical_wip_evidence"]["position"] == "LOWER_BOUND_ONLY"
+    # Currently deployed client contract: stage status is AVAILABLE or NOT_ESTABLISHED only; an AVAILABLE stage that is not complete has no stage total
+    assert all(v["status"] in ("AVAILABLE", "NOT_ESTABLISHED") for v in partial["stage_status"].values()) and partial["stage_totals"]["WIP"] is None
+    assert prow["incurred_material"]["state"] == "NO_ISSUE_EVIDENCE" and prow["incurred_material"]["value"] is None
     for stages in combos:
         data = request("report_document", dict(oct_, p_stages=stages))["sections"]["wip"]["data"]
         assert data["selected_stages"] == stages and all(r["stage"] in stages and r["position_basis"] for r in data["rows"])
@@ -330,6 +340,15 @@ try:
         assert data["statement_total"] is None or "WIP" not in stages
     for who in [None, 2, 3]:
         request("report_document", dict(oct_, p_stages=["WIP"]), who, 403 if who else 401)
+    psql("bank_http_fixture", "-f", "../../supabase/migrations/20261220150000_ei_periodic_final_server_641_material_priority.sql")
+    mdoc = request("report_document", month)["sections"]
+    mp = mdoc["material_shortages"]["data"]["material_priority_v1"]
+    assert mp["contract"] == "MATERIAL_PRIORITY_V1" and mp["physical_shortage_verified"] is False and {k["kind"] for k in mp["kinds"]} == {"RM", "PM"}
+    assert all(k["double_counting"] is False for k in mp["kinds"]) and len(mp["unsupported_distinctions"]) == 5
+    for key in ("production_summary", "production_previous", "manufacturing", "filling_packing", "production_exceptions"):
+        assert mdoc[key]["data"]["activity_state"] in ("OBSERVED", "ESTABLISHED_ZERO", "UNAVAILABLE"), key
+    assert "activity_state" not in mdoc["pipeline"]["data"]
+    print("FINAL_SERVER_641_MATERIAL_PRIORITY_SIGNED_HTTP_PASS")
     print("FINAL_SERVER_641_SIGNED_HTTP_PASS")
 finally:
     if bank_process is not None:
