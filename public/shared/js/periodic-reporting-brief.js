@@ -2,10 +2,10 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261219-pr18";
-import { esc } from "./periodic-reporting-charts.js?v=20261219-pr18";
-import * as M from "./periodic-reporting-model.js?v=20261219-pr18";
-import * as E from "./periodic-reporting-evidence.js?v=20261219-pr18";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261219-pr19";
+import { esc } from "./periodic-reporting-charts.js?v=20261219-pr19";
+import * as M from "./periodic-reporting-model.js?v=20261219-pr19";
+import * as E from "./periodic-reporting-evidence.js?v=20261219-pr19";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -366,7 +366,7 @@ export function narrative(doc) {
     const terr = M.dataOf(doc, "sales_territory") ? M.territoryLeaders(M.rankRows(doc, "sales_territory").rows).lead : null;
     const prod = M.dataOf(doc, "sales_products") ? M.topByCurrent(M.rankRows(doc, "sales_products").rows, 1)[0] : null;
     if (terr) s += ` ${terr.label} was the leading assigned territory (${inrWords(terr.current)}${terr.share != null ? `, ${fmtPct(terr.share)} of the total` : ""}).`;
-    if (M.dataOf(doc, "sales_territory")) { const tn = M.territoryNote(M.rankRows(doc, "sales_territory").rows, { reasons: M.unassignedReasons(doc) }); if (tn) s += ` ${tn}`; }
+    if (M.dataOf(doc, "sales_territory")) { const tn = M.territoryNote(M.rankRows(doc, "sales_territory").rows, { short: true }); if (tn) s += ` ${tn}`; }
     if (prod) s += ` The leading product was ${prod.label} (${inrWords(prod.current)}).`;
     const tc = M.dataOf(doc, "sales_territory") ? M.rankRows(doc, "sales_territory").totals?.cur : null;
     if (tc && (tc.billed != null || tc.actual != null)) s += ` The period carried ${tc.billed != null ? `${fmtPkg(tc.billed)} SKU units billed` : "no billed SKU-unit count"}${tc.actual != null ? ` and ${fmtPkg(tc.actual)} actual SKU units` : ""} (counts of SKU units sold, not the number of distinct SKUs, and not weight or volume)${tc.customers != null ? `, bought by ${fmtInt(tc.customers)} distinct purchasing customers` : ""}.`;

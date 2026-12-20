@@ -1,9 +1,9 @@
 // Periodic Management Reporting — annexures: the complete detail behind the executive pages.
 // Each annexure is { id, title, note, cols:[{h, n?}], rows:[[text...]], count }. Rendering is chunked on screen and complete in print/PDF.
-import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261219-pr18";
-import * as M from "./periodic-reporting-model.js?v=20261219-pr18";
-import * as E from "./periodic-reporting-evidence.js?v=20261219-pr18";
-import { esc } from "./periodic-reporting-charts.js?v=20261219-pr18";
+import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261219-pr19";
+import * as M from "./periodic-reporting-model.js?v=20261219-pr19";
+import * as E from "./periodic-reporting-evidence.js?v=20261219-pr19";
+import { esc } from "./periodic-reporting-charts.js?v=20261219-pr19";
 import { yieldText, exceptionReason, evidenceLabel, measureLabel, pipelineStateLabel } from "./ei-production-model.js?ei-r8=24";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";

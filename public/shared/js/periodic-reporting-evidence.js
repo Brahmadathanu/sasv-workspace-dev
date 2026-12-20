@@ -3,8 +3,8 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261219-pr18";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261219-pr18";
+import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261219-pr19";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261219-pr19";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -227,7 +227,7 @@ export function evidenceHeadline(ev) {
   if (d) bits.push(deficitPhrase(ev));
   if (c) bits.push(contendPhrase(ev));
   if (ev.missingEither) bits.push(`${batches(ev.missingEither)} with a material requirement exception`);
-  return bits.length ? `${bits.join(" · ")} of ${fmtInt(ev.active)} active. Planning evidence only.` : `No gross book deficit, shared-stock contention or missing basis observed among ${fmtInt(ev.active)} active batches. Planning evidence only.`;
+  return bits.length ? `${bits.join(" · ")} of ${fmtInt(ev.active)} active. Based on recorded stock and the recorded requirement of each batch, not a physical count.` : `No gross book deficit, shared-stock contention or missing basis observed among ${fmtInt(ev.active)} active batches, on recorded stock and the recorded requirement of each batch (not a physical count).`;
 }
 /** Stage table: rows by stage, columns batches, direct gross deficit, shared contention, basis gaps (either). Counts are the server's, never summed across statuses here. */
 export function evidenceTable(ev) {

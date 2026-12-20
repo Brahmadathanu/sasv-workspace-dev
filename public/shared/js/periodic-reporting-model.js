@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261219-pr18";
+import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261219-pr19";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -46,7 +46,10 @@ export function salesCoverageDays(doc) {
 }
 /** Raw sales rows that never reach the mapped sales, with their financial significance, exactly as the server's sales_raw_unmapped states them. */
 export function rawUnmapped(doc) {
-  const d = dataOf(doc, "sales_coverage"), u = obj(d) ? d.raw_unmapped : null;
+  const d = dataOf(doc, "sales_coverage");
+  // The management reports use the report period's own figure (report_period_raw_unmapped: the report context's from-date through the available date), never the month-to-date one.
+  // Only a monthly report may fall back to raw_unmapped, because its period is the month; a null report-period field means there is no applicable period.
+  const u = !obj(d) ? null : Object.hasOwn(d, "report_period_raw_unmapped") ? d.report_period_raw_unmapped : doc?.kind === "monthly" ? d.raw_unmapped : null;
   if (!obj(u) || u.contract !== "SALES_RAW_UNMAPPED_V1" || u.state === "NOT_ESTABLISHED") return null;
   const rows = num(u.raw_rows), un = num(u.unmapped_rows), val = num(u.unmapped_value), raw = num(u.raw_value), share = num(u.unmapped_value_share_pct);
   if ([rows, un, val, raw].includes(null) || un > rows) return null;
@@ -144,7 +147,7 @@ export function territoryNote(rows, { short = false, reasons = [], money = (v) =
   const pct = `${share.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
   if (short) return `${pct} of sales value is not assigned to a territory`;
   const parts = (reasons || []).filter((r) => r.value !== null && REASON_PHRASE[r.status]).map((r) => { const n = r.ledgers, t = REASON_PHRASE[r.status][0].replace("{n}", n === null ? "some" : String(n)).replace(/\{s\}/g, n === 1 ? "" : "s"); return `${money(r.value)} ${t}`; });
-  const lead = share > 50 ? `Most sales (${pct}) are not assigned to a territory, so the unassigned group leads the ranking.` : `${pct} of sales value is not assigned to a territory.`;
+  const lead = share > 50 ? `Most sales (${pct}) are not assigned to a territory; the territory ranking shows assigned territories only.` : `${pct} of sales value is not assigned to a territory.`;
   return parts.length ? `${lead} Of this, ${parts.join("; ")}. Territories are not assigned automatically and KYC is not altered by this report.` : `${lead} The source did not state the reason.`;
 }
 export const topByCurrent = (rows, n) => rows.filter((r) => r.current !== null).sort((a, b) => b.current - a.current).slice(0, n);
