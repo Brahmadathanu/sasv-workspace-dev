@@ -36,7 +36,7 @@ Outcome mapping onto the existing contract:
 |---|---|---|
 | Captured (month-end capture, unchanged) | `AVAILABLE` | `CAPTURED` |
 | Reconstructed (ledger stages, on demand from dated ledgers) | `AVAILABLE` | `RECONSTRUCTED` |
-| Partial (lower bound, no capture) | `PARTIAL` | `PARTIAL` |
+| Partial (lower bound, no capture) | `AVAILABLE` with `complete=false` (legacy-client compatible; see addendum) | `PARTIAL` |
 | Unavailable | `NOT_ESTABLISHED` | `UNAVAILABLE` |
 | Established zero (ledger evidence, no keys, no exclusions) | `AVAILABLE` | `ESTABLISHED_ZERO` |
 
@@ -44,10 +44,35 @@ Established zero for WIP is never produced without a capture (an empty lower bou
 
 ### New fields
 - Every detail row: `position_basis` (`CAPTURED` | `RECONSTRUCTED`). WIP lower-bound rows: `quantity/uom/rate/rate_basis/value_exact/estimated_value = null`, `valuation_class='UNAVAILABLE'`, `unvalued_reason/valuation_reason='HISTORICAL_WIP_QUANTITY_NOT_EVIDENCED'`, `identity_matches`, `reconstruction{commenced_on,open_activities[],work_log_rows,open_at_read_rows,completed_after_cutoff_rows,conflicting_batch_sizes,bulk_recorded_at_cutoff}`, `remarks`. Existing `row_key` (`WIP:<product_id>:<batch>`), `stage`, `value_basis='HISTORICAL_OPEN_BATCH_LOWER_BOUND'`.
-- Every `stage_status[stage]`: `position_availability`, `detail_row_count`; PARTIAL adds `reason='HISTORICAL_WIP_LOWER_BOUND_ONLY_COMPLETENESS_NOT_ESTABLISHED'`, `established_lines=0`, `provisional_lines=0`, `unavailable_lines=n`, `reconstruction_basis`, `unresolved_identity_keys`.
+- Every `stage_status[stage]`: `position_availability`, `detail_row_count`; a PARTIAL position adds `reason='HISTORICAL_WIP_LOWER_BOUND_ONLY_COMPLETENESS_NOT_ESTABLISHED'`, `established_lines=0`, `provisional_lines=0`, `unavailable_lines=n`, `reconstruction_basis`, `unresolved_identity_keys`.
 - Top level: `historical_wip_evidence{basis,position:'LOWER_BOUND_ONLY',candidate_batches,unresolved_identity_keys}` (PARTIAL only). `valuation_totals`: `detail_row_count`, `wip_partial_unavailable_lines`, `unavailable_lines_all_stages`. Existing `unavailable_lines` keeps its meaning (FG_BULK/BOTTLED only) so prior reconciliation holds.
 - WIP never enters any total; current WIP is never read (`v_wip_batches`/`v_batch_canonical_*` are not referenced); `statement_total` and `complete_inventory_value` remain null unless every selected stage is complete.
 - Materials section: `data.source_freshness{basis,stale_after_days:1,as_of,sources[{source_kind,source_as_at,age_days,state}]}` with `state ∈ CURRENT|STALE|MISSING`; original `source_dates` retained.
 
 ## Deliberately not changed (see receipt, section H)
 WP-04 (performance), WP-05 (material priority ranking) and WP-07 (zero-vs-unavailable and exception taxonomy) were investigated but not implemented: they need an authenticated session for measurement and/or edits to `ei_production_performance` (a separate Executive Intelligence module outside this package's allowlist). No speculative optimisation was made.
+
+## Addendum — expanded scope and compatibility (owner decisions, 20 Dec 2026)
+
+### Expanded file-level allowlist (additions)
+| Path | Change |
+|---|---|
+| `supabase/migrations/20261220150000_ei_periodic_final_server_641_material_priority.sql` | new forward-only migration: `material_priority_v1`, `production_activity_state`, two guarded `section_v1` hooks |
+| `scripts/periodic-reporting/final-server-641-material-priority-acceptance.sql` / `-rollback.sql` | new focused test and rollback, hooked into the existing chain |
+| `supabase/migrations/20261220120500_ei_periodic_final_server_641.sql` | still unapplied, so revised in place (legacy-compatible status, incurred-material evidence) |
+| `scripts/periodic-reporting/final-server-641-acceptance.sql`, `final-server-641-rollback.sql`, `valuation-641b-acceptance.sql`, `api.py` | extended for the above |
+| `tools/tally-agent-canonical/changesets/consumables-stock-structure-641/**` | separately governed worker change set (patch, test, scope); **not applied** to `agent_files` |
+
+Functions identified for WP-05/07: `periodic_private.section_v1` (the only call site of `constraints_v1`, `rm_material_priority`, `material_readiness_serving_v1` and `public.ei_production_performance` for the report), `periodic_private.constraints_v1`, `periodic_private.rm_material_priority`, `periodic_private.rm_priority_lines`, `app_private.material_readiness_serving_v1`, `public.ei_production_performance`. **None of those is edited.** The new functions only post-process what `section_v1` already holds, so there is no parallel readiness or priority engine and `ei_production_performance` (a CRLF-bodied public RPC) keeps its text, signature and grants. Regression files that cover them: `independent-material-report-acceptance.sql`, `pipeline_materials_acceptance.sql`, `priority-queue-snapshot-acceptance.sql`, `valuation-641b-acceptance.sql` (rm priority), `final-server-641-material-priority-acceptance.sql`.
+
+### Legacy-client compatibility (reads `public/shared/js/periodic-reporting-statement.js`, not modified)
+The deployed client rejects the whole manufacturing statement (`INVALID`) when `stage_status[stage].status` is anything other than `AVAILABLE` or `NOT_ESTABLISHED`, and when a `NOT_ESTABLISHED` stage carries rows. A literal `PARTIAL` status would therefore blank the statement. The contract is therefore **additive**: a historical lower bound is `status='AVAILABLE'`, `complete=false`, `position_availability='PARTIAL'`, no stage total, no standard-cost-estimate basis, so the existing client renders the rows (status label "Estimate", remark "Historical wip quantity not evidenced", and the footer that says the position is not established) without error. The distinguishing label for Finance needs the client package (new client code reads `position_availability` and `historical_wip_evidence`). Both the server-only and server-then-client sequences are safe; the reverse (client first) is also safe because the new client falls back when the fields are absent.
+
+### Contract additions (all additive)
+- Each WIP lower-bound row: `incurred_material{basis,in_statement_totals:false,state,issue_lines,valued_lines,unvalued_lines,value,value_class,rate_basis,excludes,issue_lines_after_cutoff_excluded,issue_lines_entered_after_cutoff_excluded}`; `state` = `NO_ISSUE_EVIDENCE | OUTPUT_ALREADY_RECORDED_NOT_SEPARABLE | PARTLY_VALUED_LOWER_BOUND | VALUED_LOWER_BOUND`; `value` is a provisional raw-material-only lower bound at the costing run's single resolved rate per item and issue unit, issues dated and entered on or before the cutoff, and is never in any total.
+- `historical_wip_evidence.incurred_material_summary`; `valuation_totals.wip_position_availability`, `valuation_totals.wip_incurred_material{valued_lower_bound,partly_valued_lower_bound,rows,...}`.
+- `sections.material_shortages.data.material_priority_v1` (`MATERIAL_PRIORITY_V1`): per kind RM/PM `assessed_batches`, `actionable_batches` (distinct, counted once), `sum_of_item_batches`, `distinct_batches_by_class`, `actionable_batches_by_queue_state`, ranked `items` (recorded stock deficit first, then competing demand), `rm_stock_record_exceptions` (missing, duplicate, negative, issue discrepancy — never "verified physical shortage"), `consistency`, and `unsupported_distinctions` (missing recipe, missing packing requirement, residual-bulk disposition, immediate-versus-later packing, IND priority: `NOT_ESTABLISHED`, source evidence absent).
+- Production sections (`production_summary|previous|prior_year|fytd|prior_fytd|manufacturing|filling_packing|production_exceptions`): `activity_state` `OBSERVED | ESTABLISHED_ZERO | UNAVAILABLE`, `activity_basis`, `activity_observed_rows` (null when unavailable), `source_latest_activity_date`. Zero is claimed only when the work log runs past the period end.
+
+### Deployment sequence (when authorised) and rollback
+1. Apply `20261220120500…` then `20261220150000…` (guarded; each asserts the `section_v1` ACL is unchanged). 2. Read back S10 (bridge, ACLs, `position_availability`, hook presence, no change to the applied migrations). 3. Release the client package (separate protected-file approval) afterwards or independently; either order is safe. Rollback: `final-server-641-material-priority-rollback.sql` then `final-server-641-rollback.sql` (each restores the exact prior definitions and ACLs, proven in CI).
