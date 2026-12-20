@@ -16,6 +16,13 @@ CREATE FUNCTION public.normalize_key(t text) RETURNS text LANGUAGE sql IMMUTABLE
 \ir prepared/valuation-641b-priority-single-pass.sql
 ALTER TABLE public.products ADD COLUMN uom_base text;
 \ir prepared/valuation-641c-uom-pack.sql
+\ir prepared/valuation-641d-report-period-unmapped.sql
+DO $d$ BEGIN
+ ASSERT position('report_period_raw_unmapped' in pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure))>0;
+ ASSERT position('raw_unmapped'',periodic_private.sales_raw_unmapped(date_trunc(' in pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure))>0, 'month-to-date field kept';
+END $d$;
+\ir prepared/valuation-641d-report-period-unmapped.sql
+DO $d2$ BEGIN ASSERT (SELECT count(*) FROM regexp_matches(pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure),'report_period_raw_unmapped','g'))=1, 'idempotent'; END $d2$;
 -- Statement fixture: August 2026, draft run 180 (rolled back below so the signed-HTTP fixture keeps its exact row counts).
 SAVEPOINT data641b;
 CREATE OR REPLACE FUNCTION app_private.ei_production_bulk_rate(v_run bigint)
