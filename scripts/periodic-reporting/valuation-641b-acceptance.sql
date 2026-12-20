@@ -149,6 +149,44 @@ DO $s$ DECLARE u jsonb; BEGIN
  ASSERT u#>>'{causes,0,cause}'='SKU_ALIAS_MISSING' AND (u#>>'{causes,0,items}')::int=2 AND (u#>>'{causes,1,cause}')='GODOWN_ALIAS_MISSING', u::text;
 END $s$;
 ROLLBACK TO SAVEPOINT sales641b;
+-- Final hardening: execute the exact candidate against disposable data.
+SAVEPOINT final_hardening;
+\ir ../../supabase/migrations/20261220054202_ei_periodic_final_departmental_hardening.sql
+DO $hard$
+DECLARE j jsonb; r jsonb; t jsonb;
+BEGIN
+ j:=periodic_private.departmental_statement('2026-08-31','["FG_BULK"]');
+ r:=(SELECT x FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='FG_BULK:46:B');
+ ASSERT r->>'uom'='Kg' AND r->>'valuation_class'='UNAVAILABLE' AND r->>'uom_source'='PRODUCT_BASE_UOM', r::text;
+ UPDATE public.products SET uom_base='L' WHERE id IN (41,42);
+ j:=periodic_private.departmental_statement('2026-08-31','["FG_BULK"]');
+ ASSERT NOT EXISTS(SELECT 1 FROM jsonb_array_elements(j->'rows') x WHERE x->>'product_id' IN ('41','42') AND (x->>'uom' IS DISTINCT FROM 'L' OR x->>'value_exact' IS NOT NULL OR x->>'value_provisional' IS NOT NULL)), j::text;
+ UPDATE public.products SET uom_base='Kg' WHERE id IN (41,42);
+ INSERT INTO costing.costing_refresh_run VALUES(181,'2026-08-01','2026-08-30','SUCCESS','SUCCESS');
+ UPDATE costing.v_costing_period_run_status SET latest_success_run_id=181 WHERE period_start='2026-08-01';
+ j:=periodic_private.departmental_statement('2026-08-31','["FG_BULK"]');
+ ASSERT j#>>'{valuation,rate_run_id}'='180', j::text;
+ j:=periodic_private.departmental_statement('2026-09-30','["FG_BULK"]');
+ r:=(SELECT x FROM jsonb_array_elements(j->'rows') x WHERE x->>'row_key'='FG_BULK:46:B');
+ ASSERT r->>'uom'='Kg' AND r->>'value_exact' IS NULL, r::text;
+ -- Corrupt or incomplete capture cannot establish WIP even if it contains rows.
+ INSERT INTO periodic_private.wip_close(period_end,cutoff,source_revision,inputs,expected,bank_meta)
+ VALUES('2026-08-31','2026-09-01 00:00+05:30','CAPTURE:invalid','[]','[{"stage":"WIP","expected_rows":1}]','{"raw_capture":{"rows":[]},"raw_capture_sha256":"invalid"}');
+ j:=periodic_private.departmental_statement('2026-08-31','["WIP","FG_BULK"]');
+ ASSERT j#>>'{stage_status,WIP,reason}'='MONTH_END_CAPTURE_INTEGRITY_FAILED', j::text;
+ ASSERT periodic_private.departmental_statement('2026-08-31','["WIP"]') IS NULL;
+ -- A correctly hashed WIP capture remains readable, without inventing any evidenced inventory value.
+ UPDATE periodic_private.wip_close SET bank_meta=jsonb_build_object('raw_capture',raw,'raw_capture_sha256',encode(sha256(convert_to(raw::text,'UTF8')),'hex')),
+  source_revision='CAPTURE:'||encode(sha256(convert_to(raw::text,'UTF8')),'hex')
+ FROM (SELECT '{"observed_at":"2026-09-01T00:01:00+05:30","rows":[{"stage":"WIP","product_id":41,"product_name":"Fixture WIP","bmr_id":4101,"batch_number":"W","quantity_uom":"Kg","full_batch_reference_qty":10,"identity_matches":1,"quantity_evidence":"FULL_BATCH_REFERENCE_ONLY"}]}'::jsonb raw) q
+ WHERE period_end='2026-08-31';
+ j:=periodic_private.departmental_statement('2026-08-31','["WIP"]');
+ ASSERT j#>>'{stage_status,WIP,status}'='AVAILABLE' AND jsonb_array_length(j->'rows')=1 AND j->>'statement_total' IS NULL AND j->>'capture_observed_at' IS NOT NULL, j::text;
+ t:=periodic_private.dept_valuation_overlay('2026-08-31','2026-09-01 00:00+05:30',NULL,'{"rows":[],"stage_status":{"WIP":{"status":"AVAILABLE"}},"stage_notes":[],"valuation":{"footer":"F"}}')->'valuation_totals';
+ ASSERT t->>'total_state'='INCOMPLETE' AND t->>'established_and_provisional_total' IS NULL, t::text;
+ ASSERT NOT has_function_privilege('authenticated','periodic_private.departmental_statement(date,jsonb)','EXECUTE');
+END $hard$;
+ROLLBACK TO SAVEPOINT final_hardening;
 ROLLBACK TO SAVEPOINT data641b;
 -- Rollback and restoration (savepoint: the new state is restored afterwards).
 CREATE TEMP TABLE rb641b_expected AS SELECT name,definition_md5 FROM app_private.material_readiness_rollback_defs WHERE name LIKE '%\_pre641b';
