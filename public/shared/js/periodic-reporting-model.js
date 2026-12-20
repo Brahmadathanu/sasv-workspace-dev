@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261219-pr19";
+import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261220-pr21";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -589,6 +589,13 @@ export function territoryLeaders(rows) {
   return { lead, unassigned: un.length && value !== 0 ? { value, share } : null };
 }
 
+/** Compact plan counts for the infographic: applied, commenced by the cutoff (the commencement log's own count, else the itemised rows) and with a recorded receipt. null = not known, never zero. */
+export function planCounts(plan) {
+  if (!plan || plan.applied === null || plan.applied === undefined) return null;
+  const bd = planBreakdown(plan), fromRows = bd?.exact ? bd.rows.find((r) => r.label.startsWith("Commenced on or before"))?.n : undefined;
+  const commenced = plan.commencement?.byCutoff ?? fromRows ?? null;
+  return { applied: plan.applied, commenced, withReceipt: plan.withReceipt ?? null, cutoff: plan.commencement?.cutoff || plan.through || null };
+}
 /** A mutually exclusive account of every applied plan batch, built from the server's own rows (never inferred): not mapped to a batch; commencement logged by the
  *  cutoff; commencement logged after the cutoff; or no commencement evidence. Any batch that fits none of these is shown as "status as returned", so the lines
  *  always add up to the applied count or the shortfall is stated. Receipts are a separate reading and are not part of this account. */

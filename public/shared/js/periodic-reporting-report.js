@@ -2,11 +2,11 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261219-pr19";
-import * as M from "./periodic-reporting-model.js?v=20261219-pr19";
-import * as E from "./periodic-reporting-evidence.js?v=20261219-pr19";
-import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261219-pr19";
-import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261219-pr19";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261220-pr21";
+import * as M from "./periodic-reporting-model.js?v=20261220-pr21";
+import * as E from "./periodic-reporting-evidence.js?v=20261220-pr21";
+import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261220-pr21";
+import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261220-pr21";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -396,8 +396,9 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
   if (doc.kind !== "daily" && plan.applied != null) {
     f.h2("Plan performance");
     const cm = plan.commencement, nz = (v) => (v === null || v === undefined ? "—" : fmtInt(v));
-    const bd = M.planBreakdown(plan);
-    f.table({ cols: [{ h: "Measure" }, { h: "Value", n: 1 }], rows: [["Plan month", plan.month ? fmtDate(plan.month) : "—"], ["Applied batches", fmtInt(plan.applied)], ["Uniquely linked to a batch", fmtInt(plan.linked)],
+    const bd = M.planBreakdown(plan), pcn = M.planCounts(plan);
+    if (pcn) f.tiles([{ label: "Applied plan batches", value: fmtInt(pcn.applied), sub: plan.month ? `plan month ${fmtDate(plan.month)}` : "" }, { label: pcn.cutoff ? `Commenced by ${fmtDate(pcn.cutoff)}` : "Commenced", value: nz(pcn.commenced), sub: "commencement log" }, { label: "With a recorded receipt", value: nz(pcn.withReceipt), sub: pcn.applied ? `of ${fmtInt(pcn.applied)} applied` : "" }]);
+    f.table({ keep: 99, cols: [{ h: "Measure" }, { h: "Value", n: 1 }], rows: [["Plan month", plan.month ? fmtDate(plan.month) : "—"], ["Applied batches", fmtInt(plan.applied)], ["Uniquely linked to a batch", fmtInt(plan.linked)],
       ...(bd?.rows.length ? [[`Every applied batch, by commencement (cutoff ${fmtDate(bd.cutoff)})`, bd.exact ? `${fmtInt(bd.sum)} of ${fmtInt(plan.applied)}` : `${fmtInt(bd.sum)} of ${fmtInt(plan.applied)}: does not add up`], ...bd.rows.map((r) => [`  ${r.label}`, fmtInt(r.n)]), ...(bd.sub.valid + bd.sub.conflict + bd.sub.same ? [["  of those commenced by the cutoff: chronology valid", fmtInt(bd.sub.valid)], ["  of those commenced by the cutoff: chronology conflict", fmtInt(bd.sub.conflict)], ["  of those commenced by the cutoff: same day, to review", fmtInt(bd.sub.same)]] : [])] : cm ? [[`Commenced by ${fmtDate(cm.cutoff)} (commencement log)`, nz(cm.byCutoff)], ["No commencement evidence", nz(cm.none)]] : []),
       ["Receipts recorded (batches with a positive receipt)", `${fmtInt(plan.withReceipt)} (${fmtPct(plan.pct)})`]], widths: [330, 160], size: 8 });
     f.note(`${cm?.note || "A recorded receipt is not proof that a batch is complete."} Commencement, chronology and receipts are separate readings; none is a completion or an attainment percentage.`);

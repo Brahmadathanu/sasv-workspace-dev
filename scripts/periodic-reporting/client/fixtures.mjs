@@ -423,9 +423,9 @@ const DEPT_ROWS = [
 ];
 export function deptData(stages = ["WIP", "FG_BULK", "BOTTLED"], end = "2026-11-30", mode = "full") {
   const all = ["WIP", "FG_BULK", "BOTTLED"], sel = all.filter((s) => stages.includes(s));
-  const noWip = mode === "nowip", est = mode === "wipest"; // wipest: WIP is a standard-cost estimate, as the server returns it today
+  const noWip = mode === "nowip", review = mode === "wipreview", est = mode === "wipest" || review; // wipest: WIP is a standard-cost estimate, as the server returns it today
   const src = (mode === "empty" ? [] : DEPT_ROWS).map((r) => (mode === "partial" && r.row_key === "bulk:803" ? { ...r, rate: null, rate_basis: "NO_RATE_FOUND", value_exact: null, unvalued_reason: "NO_RATE_FOR_PRODUCT_AT_CUTOFF" } : r))
-    .map((r) => (est && r.stage === "WIP" ? { ...r, estimated_value: r.value_exact, value_exact: null, value_basis: "STANDARD_COST_ESTIMATE", unvalued_reason: "STANDARD_COST_ESTIMATE_ONLY_PENDING_MATERIAL_EVIDENCE_UNAVAILABLE" } : r));
+    .map((r) => (est && r.stage === "WIP" ? (review && r.batch_number === "B207" ? { ...r, quantity: null, rate: null, rate_basis: null, estimated_value: null, value_exact: null, value_basis: "STANDARD_COST_ESTIMATE", unvalued_reason: "POST_CUTOFF_ACTIVITY_REVIEW" } : { ...r, estimated_value: r.value_exact, value_exact: null, value_basis: "STANDARD_COST_ESTIMATE", unvalued_reason: "STANDARD_COST_ESTIMATE_ONLY_PENDING_MATERIAL_EVIDENCE_UNAVAILABLE" }) : r));
   const rows = src.filter((r) => sel.includes(r.stage) && !(noWip && r.stage === "WIP")).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, ["quantity", "rate", "value_exact", "estimated_value"].includes(k) && v !== null ? T(v) : v])));
   const stageOk = (t) => !(noWip && t === "WIP") && rows.filter((r) => r.stage === t).every((r) => r.value_exact !== null);
   const totals = Object.fromEntries(sel.map((t) => [t, stageOk(t) ? T(fromSc7(src.filter((r) => r.stage === t).reduce((a, r) => a + sc7(r.value_exact), 0n))) : null]));
@@ -433,11 +433,12 @@ export function deptData(stages = ["WIP", "FG_BULK", "BOTTLED"], end = "2026-11-
   const exact = complete ? sel.reduce((a, t) => a + sc7(totals[t].__t), 0n) : 0n;
   const okStages = sel.filter(stageOk), partTotal = okStages.reduce((a, t) => a + sc7(totals[t].__t), 0n);
   return { contract: "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1", selected_stages: sel, excluded_stages: all.filter((s) => !sel.includes(s)), period_end: end, cutoff: "2026-12-01T00:00:00+05:30", source_revision: "rev-20261201-1", bank_issue_allowed: false,
+    ...(est && sel.includes("WIP") ? { capture_observed_at: "2026-12-01T00:03:12+05:30", capture_cutoff_review: { basis: "OBSERVATION_NOT_HISTORICAL_REPLAY", affected_wip_keys: review ? [{ product_id: 12, batch_number: "B207" }] : [], limitation: "Mutable work log stage membership cannot be reconstructed at midnight; recorded post-cutoff activity withholds affected estimates." } } : {}),
     rows, stage_status: Object.fromEntries(sel.map((t) => [t, noWip && t === "WIP" ? { status: "NOT_ESTABLISHED", reason: "NO_MONTH_END_CAPTURE" } : { status: "AVAILABLE", reason: null, complete: stageOk(t), value_basis: est && t === "WIP" ? "STANDARD_COST_ESTIMATE" : "EVIDENCED_INVENTORY", excluded_exception_keys: 0 }])),
     valuation: { rate_run_id: 158, basis: "DRAFT_RUN", footer: "Valued at the latest successful draft costing run for this month-end; not approved." + (est && sel.includes("WIP") ? " WIP is a standard batch cost estimate, not an evidenced inventory value; it is excluded from every total." : "") },
     stage_totals: totals, totals_complete: complete, statement_total: complete ? T(fromSc7(exact)) : null,
     evidenced_scope: { stages: okStages, total: okStages.length ? T(fromSc7(partTotal)) : null, covers_all_selected: complete },
-    estimate_totals: est && sel.includes("WIP") ? { WIP: T(fromSc7(src.filter((r) => r.stage === "WIP").reduce((a, r) => a + sc7(r.estimated_value), 0n))) } : {} };
+    estimate_totals: est && sel.includes("WIP") ? { WIP: src.filter((r) => r.stage === "WIP").some((r) => r.estimated_value === null) ? null : T(fromSc7(src.filter((r) => r.stage === "WIP").reduce((a, r) => a + sc7(r.estimated_value), 0n))) } : {} };
 }
 export function deptDoc(end, stages, mode) {
   const c = ctxFor("wip", end);

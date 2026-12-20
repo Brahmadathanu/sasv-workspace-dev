@@ -2,10 +2,10 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261219-pr19";
-import { esc } from "./periodic-reporting-charts.js?v=20261219-pr19";
-import * as M from "./periodic-reporting-model.js?v=20261219-pr19";
-import * as E from "./periodic-reporting-evidence.js?v=20261219-pr19";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261220-pr21";
+import { esc } from "./periodic-reporting-charts.js?v=20261220-pr21";
+import * as M from "./periodic-reporting-model.js?v=20261220-pr21";
+import * as E from "./periodic-reporting-evidence.js?v=20261220-pr21";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -95,8 +95,11 @@ function productionCard(doc, mk) {
     if (a.transferred != null) r.push(row("Units transferred to finished goods", fmtInt(a.transferred)));
     groups.push({ title: `Activity during ${noun(k)}`, rows: r });
   }
+  if (k !== "daily") {
+    const p = M.planVm(doc), pc = M.planCounts(p), n = (v) => (v === null || v === undefined ? "—" : fmtInt(v));
+    if (pc && p.pct != null) groups.push({ title: `Monthly plan${p.month ? ` · ${fmtDate(p.month).replace(/^1 /, "")}` : ""}`, rows: [row("Applied plan batches", n(pc.applied)), row(pc.cutoff ? `Commenced by ${fmtDate(pc.cutoff)}` : "Commenced", n(pc.commenced), "", "commencement log; not completion"), row("With a recorded receipt", `${n(pc.withReceipt)} of ${n(pc.applied)} (${fmtPct(p.pct)})`, "", "a receipt is not completion")] });
+  }
   const rows = groups.flatMap((g) => g.rows);
-  if (k !== "daily") { const p = M.planVm(doc); if (p.pct != null && p.applied != null) { const pr = row("Monthly plan batches with a recorded receipt", `${fmtInt(p.withReceipt)} of ${fmtInt(p.applied)} (${fmtPct(p.pct)})`); rows.push(pr); groups[groups.length - 1].rows.push(pr); } }
   return { id: "production", title: "Production Performance", marker: mk.production, lead: null, groups, rows, dates: [...(src.pipeline.read ? [`Current pipeline position as read on ${dated(src.pipeline.read)}; it is not a closing position.`] : ["Current pipeline position at the time of reading; it is not a closing position."]), ...(E.independentEvidence(doc).status === "OK" ? [E.evidenceDates(E.independentEvidence(doc))] : [])] };
 }
 
@@ -164,13 +167,16 @@ function materialsCard(doc, mk) {
   const groups = [];
   const act = [];
   const ev0 = E.independentEvidence(doc);
-  if (ev0.status === "OK") { const dd = ev0.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0; act.push(row("Batches with recorded raw-material quantity below requirement", fmtInt(dd), dd ? "warn" : "", "independent evidence, assessed per batch; dated book evidence, not a physical count")); if (ev0.missingEither) act.push(row("Batches with a material requirement exception", fmtInt(ev0.missingEither), "warn", "the batches and corrective actions are listed in the annexure")); }
+  if (ev0.status === "OK") { const dd = ev0.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0; act.push(row("Batches with recorded raw-material quantity below requirement", fmtInt(dd), dd ? "warn" : "", "independent evidence, assessed per batch; dated book evidence, not a physical count")); 
+    // Both record-exception counts side by side, so neither reads as the whole story: a requirement exception is a batch with no recorded requirement basis; a stock-record exception is a raw-material book record to correct.
+    const rp0 = E.rmPriority(doc);
+    act.push(row("Batches with a material requirement exception", fmtInt(ev0.missingEither), ev0.missingEither ? "warn" : "", "no recorded requirement basis; listed with corrective actions in the annexure"));
+    act.push(row("Batches with a stock-record exception", rp0?.established ? fmtInt(rp0.exceptionBatches) : "not established", rp0?.established && rp0.exceptionBatches ? "warn" : "", "a raw-material book record to correct; not a measured shortage")); }
   else act.push(row("Material evidence", "not available", "", E.evidenceUnavailable(ev0) || ""));
   const prio = [];
   if (mc) for (const c of mc.cols.filter((x) => x.code === "IND" || x.code === "RM" || x.code === "PM")) prio.push(row(`${c.short} priority material`, c.priority?.name || (c.code === "IND" ? "not available" : "not established"), c.priority ? "warn" : "", c.priority ? priorityMaterialLine(c.priority) : c.code === "IND" ? "needs governed consumption and cover evidence" : "material evidence is assessed per batch, so no per-material ranking is made"));
   groups.push({ title: "Stock by category", rows: [], table: mc ? materialsMatrix(mc) : null });
   groups.push({ title: "Priority materials", rows: prio, urgent: true });
-  const rpx = E.rmPriority(doc); if (rpx?.established && rpx.exceptionBatches) act.push(row("Batches with a stock-record exception on a raw material", fmtInt(rpx.exceptionBatches), "warn", "record issues to correct, not measured shortages"));
   groups.push({ title: "Dated book-stock evidence", rows: act });
   const pos = [];
   if (m?.scope?.rows != null) pos.push(row("Material lines recorded", fmtInt(m.scope.rows), "", "one line per stock item, including zero and negative"));

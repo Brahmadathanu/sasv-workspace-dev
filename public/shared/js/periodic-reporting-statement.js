@@ -8,9 +8,9 @@
 //   BANK_MANUFACTURING_CLOSE_V1                    the existing server close (qualified; every figure present). Its bank-issue fields are the server's own safeguard and stay there.
 //   DEPARTMENTAL_MANUFACTURING_STATEMENT_V1        the departmental statement requested under server PR #638 (see PERIODIC_REPORTING_DEPARTMENTAL_STATEMENT_CONTRACT_20261218.md):
 //                                                  historical-cutoff rows, figures may be null with a reason, no bank total and no bank-issue right.
-import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261219-pr19";
-import { esc } from "./periodic-reporting-charts.js?v=20261219-pr19";
-import { PdfDoc, textWidth } from "./periodic-reporting-pdf.js?v=20261219-pr19";
+import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261220-pr21";
+import { esc } from "./periodic-reporting-charts.js?v=20261220-pr21";
+import { PdfDoc, textWidth } from "./periodic-reporting-pdf.js?v=20261220-pr21";
 
 export const BANK_CONTRACT = "BANK_MANUFACTURING_CLOSE_V1";
 export const DEPT_CONTRACT = "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1";
@@ -91,6 +91,13 @@ export function statementOf(doc, requested) {
     if (dept && ((present(r.value_exact) && (!isTok(r.quantity) || !isTok(r.rate))) )) return { state: "INVALID", why: "A line carries a value without the quantity and rate it rests on." };
   }
   const ss = obj(d.stage_status), notices = [];
+  if (dept) {
+    const v = obj(d.valuation);
+    if (v) {
+      if (!COSTING_BASIS.includes(v.basis)) return { state: "INVALID", why: "The statement did not state a recognised costing basis." };
+      if (v.basis !== "NO_RATE_RUN" && !(Number.isInteger(Number(v.rate_run_id)) && Number(v.rate_run_id) > 0)) return { state: "INVALID", why: "The statement names a costing run without identifying it." };
+    }
+  }
   if (dept && ss) {
     for (const t of sel) {
       const e = obj(ss[t]);
@@ -109,6 +116,11 @@ export function statementOf(doc, requested) {
         notices.push({ stage: t, reason: present(e.reason) ? String(e.reason) : "NOT_ESTABLISHED" });
       }
     }
+  }
+  if (dept && sel.includes("WIP") && obj(ss?.WIP)?.status === "AVAILABLE") {
+    const w = reviewOf(d, rows);
+    if (w.invalid) return { state: "INVALID", why: w.invalid };
+    notices.push({ stage: "WIP", info: true, reason: "OBSERVATION", observedAt: w.observedAt, affected: w.affected, reviewed: w.reviewed });
   }
   const vt = dept ? obj(d.valuation_totals) : null;
   if (vt) {
@@ -134,21 +146,53 @@ export function statementOf(doc, requested) {
   return { state: "OK", notices, footer: dept && present(obj(d.valuation)?.footer) ? String(d.valuation.footer) : "", data: d, selected: sel, excluded: exc, rows: sorted, totals, complete, grand, contract: d.contract, vt, classes: classCounts(rows), unvalued: rows.filter((r) => !isTok(r.value_exact)).length };
 }
 
+export const COSTING_BASIS = Object.freeze(["APPROVED_RUN", "DRAFT_RUN", "NO_RATE_RUN"]);
+/** The prospective WIP observation (not a replay of the cutoff) and the post-cutoff review. { invalid } on malformed or conflicting evidence. */
+function reviewOf(d, rows) {
+  const out = { observedAt: null, affected: 0, reviewed: false };
+  if (present(d.capture_observed_at)) {
+    const t = Date.parse(String(d.capture_observed_at)), c = Date.parse(String(d.cutoff));
+    if (!Number.isFinite(t) || !/[zZ]|[+-]\d\d:?\d\d$/.test(String(d.capture_observed_at))) return { invalid: "The WIP observation time is not a valid timestamp." };
+    if (Number.isFinite(c) && t < c) return { invalid: "The WIP observation is dated before the cutoff, which is not possible for a month-end observation." };
+    out.observedAt = d.capture_observed_at;
+  }
+  const wipRows = rows.filter((r) => r.stage === "WIP"), flagged = wipRows.filter((r) => r.unvalued_reason === "POST_CUTOFF_ACTIVITY_REVIEW");
+  const rv = d.capture_cutoff_review;
+  if (rv === null || rv === undefined) { if (flagged.length) return { invalid: "Batches are under post-cutoff review but the review evidence was not supplied." }; return out; }
+  if (!obj(rv) || rv.basis !== "OBSERVATION_NOT_HISTORICAL_REPLAY" || !Array.isArray(rv.affected_wip_keys)) return { invalid: "The post-cutoff review evidence is malformed, so work in process is not shown." };
+  const keyOf = (p, b) => `${p}\u0001${b}`, ids = new Set();
+  for (const k of rv.affected_wip_keys) {
+    if (!obj(k) || !present(k.product_id) || !present(k.batch_number)) return { invalid: "The post-cutoff review lists a batch without a product and batch number." };
+    const id = keyOf(k.product_id, k.batch_number); if (ids.has(id)) return { invalid: "The post-cutoff review repeats a batch." };
+    ids.add(id);
+    if (!wipRows.some((r) => keyOf(r.product_id, r.batch_number) === id)) return { invalid: "The post-cutoff review names a batch that is not in the statement." };
+  }
+  for (const r of wipRows) {
+    const under = ids.has(keyOf(r.product_id, r.batch_number));
+    if (under && (isTok(r.quantity) || isTok(r.rate) || isTok(r.estimated_value) || isTok(r.value_exact))) return { invalid: "A batch under post-cutoff review still carries a quantity or estimate, which conflicts with the review." };
+    if (under !== (r.unvalued_reason === "POST_CUTOFF_ACTIVITY_REVIEW")) return { invalid: "The post-cutoff review and the batch lines disagree." };
+  }
+  return { ...out, affected: ids.size, reviewed: true };
+}
 const classCounts = (rows) => rows.reduce((a, r) => { if (r.stage !== "WIP" && present(r.valuation_class)) a[r.valuation_class] = (a[r.valuation_class] || 0) + 1; return a; }, {});
 // ---- the combined table, one model for the screen, the PDF and the CSV ---------------------------------------------------------------------------
 export const detailOf = (r) => [r.sku_name ? `SKU ${r.sku_name}` : null, r.batch_number ? `Batch ${r.batch_number}` : null, r.substage ? SUBSTAGE_LABEL[r.substage] || String(r.substage).replace(/_/g, " ").toLowerCase() : null].filter(Boolean).join(" · ");
 const productOf = (r) => r.product_name || (r.product_id != null ? `Product ${r.product_id}` : "Product not identified");
 /** Remarks in plain words for a line that is not an established, evidenced value. */
 export const REMARK_TEXT = Object.freeze({ INTERNAL_SOURCE_REVIEW_REQUIRED: "No value: raw-material source under internal review", HISTORICAL_BALANCE_DISCREPANCY: "No value: recorded and dated balances differ (late entry)", BULK_COST_COMPONENT_INCOMPLETE: "No value: a bulk cost component is incomplete", NO_COSTING_SNAPSHOT_FOR_PRODUCT: "No value: no costing for this product", NO_SKU_COST_SNAPSHOT: "No value: no costing for this pack", RM_RATE_MISSING: "No value: a raw-material rate is missing", UOM_INCONSISTENT: "No value: the cost unit differs from the stock unit", BATCH_IDENTITY_NOT_ESTABLISHED: "No value: the batch is not identified", SKU_PACK_SIZE_OR_UOM_MISMATCH: "No value: the costed pack differs from the SKU master", SKU_ALLOCATION_REVIEW: "No value: pack cost allocation under review", SKU_MATERIAL_RATE_MISSING: "No value: a pack material rate is missing", SKU_COST_BLOCKED: "No value: the pack cost is blocked" });
-const STOCK_STATUS = Object.freeze({ WIP: "In process", FG_BULK: "In stock", BOTTLED: "In stock" });
-const remarkOf = (r) => (r.stage === "WIP" ? (isTok(r.estimated_value) ? "Standard-cost estimate; not an evidenced value" : present(r.unvalued_reason) ? reasonText(r) : "") : isProv(r) ? "Provisional: rate warnings reviewed but not yet accepted" : r.valuation_class === "UNAVAILABLE" || (!isTok(r.value_exact) && r.valuation_class !== "ESTABLISHED") ? REMARK_TEXT[r.valuation_reason] || REMARK_TEXT[r.unvalued_reason] || `No value: ${reasonText(r).toLowerCase()}` : "");
+/** Status is the valuation class of a line (never its stage). Withheld WIP lines read "Under review"; a bank-close line is Established. */
+const statusLabel = (r) => (r.stage === "WIP" ? (r.unvalued_reason === "POST_CUTOFF_ACTIVITY_REVIEW" ? "Under review" : isTok(r.estimated_value) ? "Estimate" : "No value") : CLASS_LABEL[r.valuation_class] || (isTok(r.value_exact) ? "Established" : "No value"));
+const SUBSTAGE_NOTE = Object.freeze({ RM_COMPLETE: "Raw material complete", RM_PENDING: "Raw material pending" });
+const join = (...a) => a.filter(Boolean).join("; ");
+const baseRemark = (r) => (r.stage === "WIP" ? (isTok(r.estimated_value) ? "Standard-cost estimate; not an evidenced value" : r.unvalued_reason === "POST_CUTOFF_ACTIVITY_REVIEW" ? "Withheld: activity recorded after the cutoff; review required" : present(r.unvalued_reason) ? reasonText(r) : "") : isProv(r) ? "Provisional; see note 1" : r.valuation_class === "UNAVAILABLE" || (!isTok(r.value_exact) && r.valuation_class !== "ESTABLISHED") ? REMARK_TEXT[r.valuation_reason] || REMARK_TEXT[r.unvalued_reason] || `No value: ${reasonText(r).toLowerCase()}` : "");
+const remarkOf = (r) => join(baseRemark(r), SUBSTAGE_NOTE[r.substage]);
 const numCell = (v, dp) => (isTok(v) ? fmtToken(tok(v), dp) : "");
 const valueTok = (r) => (isProv(r) ? r.value_provisional : isTok(r.value_exact) ? r.value_exact : isTok(r.estimated_value) ? r.estimated_value : null);
 export const COLUMNS = Object.freeze(["Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
 const productWithPack = (r) => (r.stage === "BOTTLED" && present(r.sku_name) ? `${productOf(r)} — ${r.sku_name}` : productOf(r));
 /** The displayed cells of every stock line (numeric cells hold numbers only, blank when unavailable), exactly as the screen and the PDF print them. */
 export function tableModel(st) {
-  return st.rows.map((r) => ({ token: r.stage, stage: stageLabel(r.stage), product: productWithPack(r), batch: present(r.batch_number) ? String(r.batch_number) : "", status: r.substage ? SUBSTAGE_LABEL[r.substage] || String(r.substage).replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase()) : STOCK_STATUS[r.stage] || "",
+  return st.rows.map((r) => ({ token: r.stage, stage: stageLabel(r.stage), product: productWithPack(r), batch: present(r.batch_number) ? String(r.batch_number) : "", status: statusLabel(r),
     qty: numCell(r.quantity, DP.qty), uom: present(r.uom) ? String(r.uom) : "", rate: numCell(r.rate, DP.rate), value: numCell(valueTok(r), DP.value), remarks: remarkOf(r), cls: CLASS_LABEL[r.valuation_class] || "",
     raw: { qty: isTok(r.quantity) ? tok(r.quantity) : "", rate: isTok(r.rate) ? tok(r.rate) : "", value: isTok(valueTok(r)) ? tok(valueTok(r)) : "" } }));
 }
@@ -200,17 +244,23 @@ export const totalsRows = (st) => {
 };
 export const ROUNDING_NOTE = `Quantities are shown to ${DP.qty} decimals, rates to ${DP.rate} and values to ${DP.value}, rounded for display. The CSV carries the source figures unrounded. A dash means the figure is not available; it is not zero.`;
 const classLine = (st) => { const c = st.classes || {}, n = (k) => Number(c[k] || 0); return (n("ESTABLISHED") + n("PROVISIONAL") + n("UNAVAILABLE")) ? `${n("ESTABLISHED")} established, ${n("PROVISIONAL")} provisional, ${n("UNAVAILABLE")} unavailable` : ""; };
-const whyNoTotal = (st) => [unavailableCount(st) ? `${unavailableCount(st)} line${unavailableCount(st) === 1 ? " has" : "s have"} no value yet` : "", (st.notices || []).filter((n) => !n.note && !n.estimate).length ? `${st.notices.filter((n) => !n.note && !n.estimate).length} stage${st.notices.filter((n) => !n.note && !n.estimate).length === 1 ? " is" : "s are"} not established` : "", (st.notices || []).some((n) => n.estimate) ? "work in process is only a standard-cost estimate" : "", (st.notices || []).some((n) => n.note) ? "some stock keys are excluded as exceptions" : ""].filter(Boolean).join(" and ") || "the statement is incomplete";
-export const noticeLines = (st) => (st.notices || []).map((n) => n.estimate ? `${stageLabel(n.stage)} is shown at standard batch cost (full batch quantity at the raw-material rate). It is an estimate, not an evidenced inventory value, because pending or unissued ingredients are not known; it is excluded from every total.`
+const whyNoTotal = (st) => [unavailableCount(st) ? `${unavailableCount(st)} line${unavailableCount(st) === 1 ? " has" : "s have"} no value yet` : "", (st.notices || []).filter((n) => !n.note && !n.estimate && !n.info).length ? `${st.notices.filter((n) => !n.note && !n.estimate).length} stage${st.notices.filter((n) => !n.note && !n.estimate).length === 1 ? " is" : "s are"} not established` : "", (st.notices || []).some((n) => n.estimate) ? "work in process is only a standard-cost estimate" : "", (st.notices || []).some((n) => n.note) ? "some stock keys are excluded as exceptions" : ""].filter(Boolean).join(" and ") || "the statement is incomplete";
+const PROV_NOTE = "Note 1 — Provisional: the rate carries warnings that were reviewed but not yet accepted. The value is shown for information, is subtotalled separately and is not part of any established subtotal or total.";
+export const basisLine = (st) => { const v = obj(st.data?.valuation); if (!v) return ""; const on = fmtDate(st.data.period_end), id = present(v.rate_run_id) ? ` #${v.rate_run_id}` : "";
+  return v.basis === "APPROVED_RUN" ? `Costing: approved run${id}, rates as at month-end ${on}` : v.basis === "DRAFT_RUN" ? `Costing: draft run${id}, rates as at month-end ${on} — not approved` : `Costing: no run for month-end ${on}; lines are not valued`; };
+export const observationLine = (st) => { const n = (st.notices || []).find((x) => x.reason === "OBSERVATION"); if (!n) return "";
+  return n.observedAt ? `Work in process observed ${fmtInstant(n.observedAt)} (after the ${fmtDate(st.data.period_end)} cutoff)` : "Work in process observation time was not supplied"; };
+export const noticeLines = (st) => [...(st.notices || []).map((n) => n.reason === "OBSERVATION" ? `${stageLabel("WIP")} is a prospective month-end observation, not a replay of the cutoff. ${n.reviewed ? (n.affected ? `${n.affected} batch${n.affected === 1 ? " shows" : "es show"} work-log or stock activity recorded after the cutoff; ${n.affected === 1 ? "its" : "their"} estimate is withheld pending review. ` : "No post-cutoff activity was recorded against the observed batches, but absence of a marker does not prove a batch was unchanged. ") : "The post-cutoff review was not supplied, so batch membership at the cutoff is uncertain. "}No value is invented for a batch whose membership is uncertain.` : n.estimate ? `${stageLabel(n.stage)} is shown at standard batch cost (full batch quantity at the raw-material rate). It is an estimate, not an evidenced inventory value, because pending or unissued ingredients are not known; it is excluded from every total.`
   : n.note ? `${stageLabel(n.stage)}: ${n.keys} stock key${n.keys === 1 ? " is" : "s are"} excluded as unresolved exceptions (negative recorded balance), so this stage is not a complete stock position and has no total.`
-  : `${stageLabel(n.stage)} is not established for this month-end (${String(n.reason).replace(/_/g, " ").toLowerCase()}). It is not zero and is left out of the table.`);
+  : `${stageLabel(n.stage)} is not established for this month-end (${String(n.reason).replace(/_/g, " ").toLowerCase()}). It is not zero and is left out of the table.`),
+  ...((st.classes?.PROVISIONAL || 0) > 0 ? [PROV_NOTE] : [])];
 export const CAVEAT = "Departmental statement prepared for Finance review. Finance consolidates, reconciles and approves it.";
 
 export function statementHtml(doc, requested) {
   const st = statementOf(doc, requested);
   if (st.state !== "OK") return unavailableHtml(st);
   const d = st.data, lines = statementLines(st);
-  const head = `<header class="pw-head"><div class="pw-org">SASV · Production</div><h1>Manufacturing Inventory Statement</h1><p class="pw-asat">Month of <b>${esc(periodLabel("wip", d.period_end))}</b> · position at <b>${esc(fmtDate(d.period_end))}</b></p><p class="pw-scope"><b>Stages:</b> ${esc(scopeText(st.selected))}</p></header>`;
+  const head = `<header class="pw-head"><div class="pw-org">SASV · Production</div><h1>Manufacturing Inventory Statement</h1><p class="pw-asat">Month of <b>${esc(periodLabel("wip", d.period_end))}</b> · position at <b>${esc(fmtDate(d.period_end))}</b></p><p class="pw-scope"><b>Stages:</b> ${esc(scopeText(st.selected))}</p>${basisLine(st) ? `<p class="pw-basis" data-costing-basis="1">${esc(basisLine(st))}</p>` : ""}${observationLine(st) ? `<p class="pw-basis" data-wip-observed="1">${esc(observationLine(st))}</p>` : ""}</header>`;
   const cls = (i) => (i >= 4 && i !== 5 && i !== 8 ? ' class="n"' : "");
   const tr = (l) => { const cells = [l.t === "line" && l.first ? l.stage : l.t === "line" ? "" : "", l.product, l.batch, l.status, l.qty, l.uom, l.rate, l.value, l.remarks];
     return `<tr class="${l.t === "line" ? "" : `pw-sub pw-${l.t}`}">${cells.map((c, i) => `<td${cls(i)}${i === 1 ? ' class="pw-item"' : ""}>${i === 8 && c ? `<small class="pw-why">${esc(c)}</small>` : esc(c)}</td>`).join("")}</tr>`; };
@@ -242,7 +292,7 @@ export function statementCsv(doc, requested) {
   if (st.state !== "OK") throw new Error("The statement is not available; no CSV is produced.");
   const numeric = new Set([4, 6, 7]);
   const lines = [CSV_HEADER.map(csvText).join(","), ...csvRows(st).map((row) => row.map((c, i) => (numeric.has(i) && /^-?\d+(\.\d+)?$/.test(String(c)) ? String(c) : csvText(c))).join(","))];
-  const notes = [...noticeLines(st), ...(st.footer ? [st.footer] : [])];
+  const notes = [basisLine(st), observationLine(st), ...noticeLines(st), ...(st.footer ? [st.footer] : [])].filter(Boolean);
   if (notes.length) lines.push("", ...notes.map((n) => [csvText("Note"), csvText(n)].join(",")));
   const body = `\uFEFF${lines.join("\r\n")}\r\n`;
   return new TextEncoder().encode(body);
@@ -259,7 +309,7 @@ export function statementPdf(doc, requested) {
   const PW = 841.89, PH = 595.28, M = 32, ink = "#14263b", fs = 6.8, lh = 8.0, pad = 2.4, W = PW - 2 * M;
   const colW = [50, 172, 50, 58, 52, 26, 48, 66, 222], sc = W / colW.reduce((a, b) => a + b, 0), cw = colW.map((x) => x * sc);
   const x0 = (i) => M + cw.slice(0, i).reduce((a, b) => a + b, 0), rightCols = [4, 6, 7];
-  const top = 98, bottom = PH - 44;
+  const top = 116, bottom = PH - 44;
   const lines = st.rows.length ? all : [{ t: "empty" }, ...all];
   // Row heights from wrapped text (product, status, remarks, label): nothing is truncated.
   const items = lines.map((l) => { if (l.t === "empty") return { l, h: 12, cells: [] };
@@ -267,10 +317,10 @@ export function statementPdf(doc, requested) {
     const bold = l.t !== "line", wrapped = cells.map((v, i) => (i === 1 || i === 3 || i === 8 || i === 0 || i === 2 ? wrap(v, fs, cw[i] - 6, bold && i === 1) : [v]));
     return { l, cells: wrapped, h: Math.max(...wrapped.map((w) => w.length)) * lh + pad * 2 - 1 }; });
   // Pagination: a subtotal / total group never starts a page without the line before it.
-  const notes = [...noticeLines(st), ...(st.footer ? [st.footer] : []), ROUNDING_NOTE].flatMap((t) => wrap(t, 6.3, W));
-  items.push({ l: { t: "notes" }, cells: [], h: notes.length * 7.6 + 8 }); // the notes travel with the last rows: never a page of their own
+  // Each note is its own item so a long set of notes can break between notes, never mid-note; the first note travels with the last rows (never a page of its own).
+  [...noticeLines(st), ...(st.footer ? [st.footer] : []), ROUNDING_NOTE].forEach((t, i) => { const w = wrap(t, 6.3, W); items.push({ l: { t: "notes", first: i === 0 }, lines: w, cells: [], h: w.length * 7.6 + (i === 0 ? 8 : 2) }); });
   const pages = [[]]; let y = top + 1; const cap = bottom;
-  const isTot = (it) => it.l.t !== "line" && it.l.t !== "empty";
+  const isTot = (it) => it.l.t !== "line" && it.l.t !== "empty" && !(it.l.t === "notes" && !it.l.first);
   items.forEach((it, i) => { if (y + it.h > cap && pages[pages.length - 1].length) { const cur = pages[pages.length - 1]; const carry = []; if (isTot(it)) { while (cur.length > 1 && isTot(cur[cur.length - 1])) carry.unshift(cur.pop()); if (cur.length > 1) carry.unshift(cur.pop()); } pages.push(carry); y = top + 1 + carry.reduce((a, x) => a + x.h, 0); } pages[pages.length - 1].push(it); y += it.h; });
   const total = pages.length;
   const header = (pg, nn) => {
@@ -279,6 +329,7 @@ export function statementPdf(doc, requested) {
     pg.text(M, 61, `Month of ${periodLabel("wip", d.period_end)} · position at ${fmtDate(d.period_end)} · values in INR`, { size: 7.5, color: "#55606e" });
     pg.text(M, 71, `Stages: ${scopeText(st.selected)}`, { size: 7.5, bold: true, color: ink, maxW: W });
     const cnt = n("ESTABLISHED") + n("PROVISIONAL") + n("UNAVAILABLE"); if (cnt) pg.text(M, 81, `${cnt} stock lines: ${n("ESTABLISHED")} established · ${n("PROVISIONAL")} provisional · ${n("UNAVAILABLE")} unavailable`, { size: 7.3, bold: true, color: "#1d5c4d", maxW: W });
+    let hy = cnt ? 91 : 81; for (const t of [basisLine(st), observationLine(st)].filter(Boolean)) { pg.text(M, hy, t, { size: 7.1, color: ink, maxW: W }); hy += 9.5; }
     pg.rect(M, top - 12, W, 13, { fill: ink });
     COLUMNS.forEach((h, i) => pg.text(rightCols.includes(i) ? x0(i) + cw[i] - 3 : x0(i) + 3, top - 3, h, { size: 7, bold: true, color: "#ffffff", align: rightCols.includes(i) ? "right" : "left" }));
     pg.line(M, PH - 36, PW - M, PH - 36, { color: "#b9b2a3", lw: 0.4 });
@@ -290,7 +341,7 @@ export function statementPdf(doc, requested) {
     const pg = pdf.addPage(PW, PH); header(pg, pi + 1);
     let yy = top + 1, zebra = 0;
     slice.forEach((it) => { const l = it.l, ty0 = yy + pad + 5.6;
-      if (l.t === "notes") { let ny = yy + 8; notes.forEach((t) => { pg.text(M, ny, t, { size: 6.3, color: "#55606e" }); ny += 7.6; }); yy += it.h; return; }
+      if (l.t === "notes") { let ny = yy + (l.first ? 8 : 2) + 5; it.lines.forEach((t) => { pg.text(M, ny, t, { size: 6.3, color: "#55606e" }); ny += 7.6; }); yy += it.h; return; }
       if (l.t === "empty") { pg.text(M + 3, yy + 8, "No inventory lines were returned for the selected stages.", { size: 7.6 }); yy += it.h; return; }
       if (l.t === "line") { if (zebra++ % 2) pg.rect(M, yy, W, it.h, { fill: "#f7f5ef" }); }
       else { pg.rect(M, yy, W, it.h, { fill: l.t === "grand" ? "#dfe8e3" : l.t === "prov" ? "#f1ecdf" : "#ecefe9" }); pg.line(M, yy, PW - M, yy, { color: ink, lw: l.t === "grand" ? 0.8 : 0.4 }); zebra = 0; }

@@ -1,16 +1,27 @@
 // Periodic Management Reporting — the report as a short story of the functional areas.
 // One summary per Executive Intelligence area (Sales Performance, Production Performance, Finished Goods, Materials Inventory, Finance, Alerts),
 // each led by its headline figure and ONE distinctive visual (comparison dots, tile mosaic, flow, rings, donuts, heat tiles). Server figures only.
-import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261219-pr19";
-import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261219-pr19";
-import * as M from "./periodic-reporting-model.js?v=20261219-pr19";
-import * as E from "./periodic-reporting-evidence.js?v=20261219-pr19";
+import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261220-pr21";
+import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261220-pr21";
+import * as M from "./periodic-reporting-model.js?v=20261220-pr21";
+import * as E from "./periodic-reporting-evidence.js?v=20261220-pr21";
 import { humanise } from "./ei-production-model.js?ei-r8=24";
-import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261219-pr19";
+import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261220-pr21";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
 const T = (t) => TONES[t] || t;
+/** Compact applied / commenced / received plan counts. A count that is not known reads as a dash, never zero. */
+export function planCountsHtml(p) {
+  const pc = M.planCounts(p), cnt = (v) => (v === null || v === undefined ? "—" : esc(fmtInt(v)));
+  return pc ? `<ul class="pr-plan-counts" data-plan-counts="1"><li><b>${cnt(pc.applied)}</b><span>applied</span></li><li><b>${cnt(pc.commenced)}</b><span>commenced${pc.cutoff ? ` by ${esc(fmtDateShort(pc.cutoff))}` : ""}</span></li><li><b>${cnt(pc.withReceipt)}</b><span>with a receipt</span></li></ul>` : "";
+}
+/** Material requirement exceptions (no recorded requirement basis) and stock-record exceptions (a raw material whose book record needs correcting) side by side; both are record issues, not shortages. */
+export function exceptionPair(ev, doc) {
+  if (!ev || ev.status !== "OK") return "";
+  const rp = E.rmPriority(doc), n = (v) => (v === null || v === undefined ? "—" : esc(fmtInt(v)));
+  return `<ul class="pr-excpair" data-exception-pair="1"><li class="${ev.missingEither ? "pr-exc-on" : ""}"><b>${n(ev.missingEither)}</b><span>material requirement exceptions</span></li><li class="${rp?.established && rp.exceptionBatches ? "pr-exc-on" : ""}"><b>${rp?.established ? n(rp.exceptionBatches) : "—"}</b><span>stock-record exceptions</span></li></ul>`;
+}
 const na = (txt = "n/a") => `<em class="pr-na">${esc(txt)}</em>`;
 const ICON = {
   sales: `<path d="M4 19V9m6 10V5m6 14v-7m5 7H3"/>`,
@@ -92,13 +103,14 @@ function production(doc, ctx, compact) {
   if (pv.rows?.length) {
     const ev = E.independentEvidence(doc), qd = E.queueDiagnostic(doc);
     const c = pv.counts.filter((x) => x.n > 0 && x.state !== "TRANSFERRED_ONLY");
-    pipe = `<div class="pr-st-sub"><h4>Current position: where every active batch stands now</h4><ol class="pr-stages">${c.map((x) => `<li style="--t:${T(M.PIPELINE_STYLE[x.state] || "grey")}"><b>${esc(fmtInt(x.n))}</b><span>${esc(STAGE_LABEL[x.state] || x.label)}</span></li>`).join("")}</ol>${ev.status === "OK" ? `<p class="pr-callout ${ev.missingEither ? "pr-callout-amber" : "pr-callout-ok"}">${esc(E.evidenceHeadline(ev))}</p><p class="pr-fine">${esc(E.evidenceDates(ev))} ${esc(E.DISCLAIMER)}</p>` : `<p class="pr-note">${esc(E.evidenceUnavailable(ev))}</p>`}${qd ? `<p class="pr-fine">${esc(E.queueSentence(qd))}</p>` : ""}</div>`;
+    pipe = `<div class="pr-st-sub"><h4>Current position: where every active batch stands now</h4><ol class="pr-stages">${c.map((x) => `<li style="--t:${T(M.PIPELINE_STYLE[x.state] || "grey")}"><b>${esc(fmtInt(x.n))}</b><span>${esc(STAGE_LABEL[x.state] || x.label)}</span></li>`).join("")}</ol>${exceptionPair(ev, doc)}${ev.status === "OK" ? `<p class="pr-callout ${ev.missingEither ? "pr-callout-amber" : "pr-callout-ok"}">${esc(E.evidenceHeadline(ev))}</p><p class="pr-fine">${esc(E.evidenceDates(ev))} ${esc(E.DISCLAIMER)}</p>` : `<p class="pr-note">${esc(E.evidenceUnavailable(ev))}</p>`}${qd ? `<p class="pr-fine">${esc(E.queueSentence(qd))}</p>` : ""}</div>`;
   }
   let plan = "";
+  const planCounts = planCountsHtml(p);
   if (doc.kind !== "daily" && p.pct !== undefined && p.applied !== undefined && !compact) {
-    plan = `<div class="pr-st-sub pr-planbox"><h4>Monthly plan</h4><div class="pr-plan-row">${ring(p.pct, { size: 104, label: p.pct === null ? "" : fmtPct(p.pct), sub: "receipt seen" })}<p><b>${esc(fmtInt(p.withReceipt))}</b> of <b>${esc(fmtInt(p.applied))}</b> applied plan batches have a recorded receipt${p.through ? ` through ${esc(fmtDateShort(p.through))}` : ""}.</p></div></div>`;
+    plan = `<div class="pr-st-sub pr-planbox"><h4>Monthly plan</h4><div class="pr-plan-row">${ring(p.pct, { size: 104, label: p.pct === null ? "" : fmtPct(p.pct), sub: "receipt seen" })}<p><b>${esc(fmtInt(p.withReceipt))}</b> of <b>${esc(fmtInt(p.applied))}</b> applied plan batches have a recorded receipt${p.through ? ` through ${esc(fmtDateShort(p.through))}` : ""}.</p></div>${planCounts}</div>`;
   } else if (doc.kind !== "daily" && p.pct !== undefined && compact) {
-    plan = `<div class="pr-st-sub pr-planbox"><h4>Monthly plan</h4><div class="pr-plan-row">${ring(p.pct, { size: 92, label: p.pct === null ? "" : fmtPct(p.pct), sub: "receipt seen" })}<p><b>${esc(fmtInt(p.withReceipt))}</b> of <b>${esc(fmtInt(p.applied))}</b> plan batches received.</p></div></div>`;
+    plan = `<div class="pr-st-sub pr-planbox"><h4>Monthly plan</h4><div class="pr-plan-row">${ring(p.pct, { size: 92, label: p.pct === null ? "" : fmtPct(p.pct), sub: "receipt seen" })}<p><b>${esc(fmtInt(p.withReceipt))}</b> of <b>${esc(fmtInt(p.applied))}</b> plan batches received.</p></div>${planCounts}</div>`;
   }
   const fy = doc.kind === "monthly" && !compact ? M.prodSummary(doc, "production_fytd") : null;
   const fyHtml = fy ? `<p class="pr-fyline">${esc(fiscalLabel(doc.to))} to date: ${fy.receipts.map((r) => `<b>${esc(fmtQty(r.qty))}</b> ${esc(r.uom)}`).join(" · ") || "no bulk receipts"} · <b>${esc(fmtInt(fy.filling?.packs))}</b> units packed · <b>${esc(fmtInt(fy.transfer?.packs))}</b> units to finished goods</p>` : "";

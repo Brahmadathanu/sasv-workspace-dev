@@ -1010,3 +1010,13 @@
 }
 /* 44px touch targets for the statement toolbar at every width (tablets included). */
 .pr-lens .pr-toolbar:has(.pr-stage-inline) :is(input[type="month"], select, .pr-btn, .pr-stage-opt) { min-height: 44px; }
+
+/* Final C1 refinements (issue 641): plan counts, exception pair, statement basis lines. Wraps at 320px; no horizontal clipping. */
+.pr-plan-counts, .pr-excpair { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.pr-plan-counts li, .pr-excpair li { flex: 1 1 88px; min-width: 0; display: grid; gap: 2px; padding: 6px 10px; border-radius: 12px; background: var(--card2, #f3f6f6); border: 1px solid var(--line, #dde4e6); text-align: center; }
+.pr-plan-counts b, .pr-excpair b { font-size: 1.15rem; line-height: 1.1; color: var(--ink, #152528); font-variant-numeric: tabular-nums; }
+.pr-plan-counts span, .pr-excpair span { font-size: var(--fs-xs, .72rem); font-weight: 600; color: var(--ink2, #3d4f52); overflow-wrap: anywhere; }
+.pr-excpair { margin: 0 0 10px; } .pr-excpair li { flex-basis: 140px; }
+.pr-excpair li.pr-exc-on { border-color: #c9a227; background: #fbf3e4; } .pr-excpair li.pr-exc-on b { color: #7a5c14; }
+.pw-basis { margin: 2px 0 0; font-size: .82rem; color: #3d4f52; overflow-wrap: anywhere; }
+@media (max-width: 400px) { .pr-plan-counts li { flex-basis: 30%; padding: 6px 6px; } .pr-excpair li { flex-basis: 100%; } }
