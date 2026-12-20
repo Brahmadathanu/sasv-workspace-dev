@@ -29,7 +29,7 @@ test("not a standalone module: no page, no registration artefacts, no header but
 test("existing wiring is untouched: service worker, module registry and migrations unchanged", async () => {
   const { execFileSync } = await import("node:child_process");
   const { fileURLToPath } = await import("node:url");
-  const diff = execFileSync("git", ["diff", "--name-only", "--ignore-space-at-eol", "origin/main", "--", "public/sw.js", "public/shared/js/module-registry.js", "supabase/migrations"], { cwd: fileURLToPath(new URL(".", root)) }).toString().trim();
+  const diff = execFileSync("git", ["diff", "--stat", "--ignore-space-at-eol", "origin/main", "--", "public/sw.js", "public/shared/js/module-registry.js", "supabase/migrations"], { cwd: fileURLToPath(new URL(".", root)) }).toString().trim();
   assert.equal(diff, "");
 });
 
