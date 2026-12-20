@@ -97,3 +97,8 @@ Owner approved the 15 blobs above; all 15 SHAs were independently confirmed agai
 | scripts/periodic-reporting/client/integration.test.mjs | 9d71e67041041b8987b8adf3e2d8cbf1d3520955 |
 | scripts/periodic-reporting/client/peq-pwa.test.mjs | add2bac146ee9bf28628d96018cc8ca736f76d54 |
 | scripts/periodic-reporting/client/refinement.test.mjs | 5ccb617d444016970b8486bc7824eca4c53d9f06 |
+
+### Gate 1 closed — pins registered, exact-head CI green (20 Dec 2026)
+Owner approved all 23 blobs (15 + 8 above) for branch `claude/zealous-johnson-z0vbqk` only. All 23 blob SHAs were verified against PR head 633432a (git rev-parse) and matched the approved list before registration. Change: `scripts/wp10-g2-safeguards/ei-approved-delta.mjs` only — new `EI_PERIODIC_C1_BRANCH`/`EI_PERIODIC_C1_BLOBS`, applied through the existing `eiPeriodicPins` and `eiClientApproved` helpers; exact blobs, one branch, no wildcard, guard logic otherwise unchanged. Commits 4469278 (pins for the reporting guard) and 4b7082d (same pins in the shared wp10 client check, which the first commit exposed because `wp10-offline` runs when this file changes; 4469278's wp10-offline failure was resolved by 4b7082d).
+Exact PR head `4b7082d89dbc0957ca13581fd4c2493cf78e419a`, all checks green: reporting/EI regression 50615116449, client suite 50615116400, PEC browser 50615116487, periodic server PG16/17 50615116404, WP10 offline 50615116446, Netlify header/redirect rules success. Preview readback: token `20261220-pr21`, statement blob unchanged. PR mergeable_state `clean`; not merged.
+Still pending: owner signed-in mobile PWA acceptance, signed-in timings and live export parity, merge approval, post-merge production verification. Issue #641 open.
