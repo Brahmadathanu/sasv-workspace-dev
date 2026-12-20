@@ -206,6 +206,8 @@ BEGIN
  j:=periodic_private.departmental_statement('2026-08-31','["WIP"]');
  ASSERT j#>>'{rows,0,unvalued_reason}'='POST_CUTOFF_ACTIVITY_REVIEW' AND j#>>'{rows,0,estimated_value}' IS NULL AND j#>>'{rows,0,quantity}' IS NULL AND j->>'statement_total' IS NULL,j::text;
 END $op641$;
+-- Final server correction #641: historical WIP lower bound, stage positions and reconciliation.
+\ir final-server-641-acceptance.sql
 ROLLBACK TO SAVEPOINT final_hardening;
 ROLLBACK TO SAVEPOINT data641b;
 -- Rollback and restoration (savepoint: the new state is restored afterwards).

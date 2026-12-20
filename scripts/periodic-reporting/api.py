@@ -303,6 +303,34 @@ try:
        WHERE period_end='2026-09-30'""")
     assert dept(dict(p_kind="wip",p_end="2026-09-30"),["WIP"])["statement_total"] is None
     print("FINAL_OPERATIONAL_CANDIDATE_SIGNED_HTTP_PASS")
+    # ---- Final server correction #641: historical WIP lower bound and stage positions through signed HTTP ----
+    psql("bank_http_fixture", "-c", """ALTER TABLE public.daily_work_log
+      ADD COLUMN IF NOT EXISTS item text, ADD COLUMN IF NOT EXISTS created_at timestamp, ADD COLUMN IF NOT EXISTS status text,
+      ADD COLUMN IF NOT EXISTS activity text, ADD COLUMN IF NOT EXISTS started_on date, ADD COLUMN IF NOT EXISTS completed_on date,
+      ADD COLUMN IF NOT EXISTS batch_size numeric, ADD COLUMN IF NOT EXISTS batch_uom text""")
+    psql("bank_http_fixture", "-f", "../../supabase/migrations/20261220120500_ei_periodic_final_server_641.sql")
+    psql("bank_http_fixture", "-c", """INSERT INTO public.products(id,item) VALUES(9001,'Fx Open');
+      INSERT INTO public.daily_work_log(id,item,batch_number,log_date,started_on,status,activity,created_at,batch_size,batch_uom)
+        VALUES(9101,'Fx Open','0150','2026-10-20','2026-10-20','Doing','Pulverization','2026-10-20 05:00',100,'Kg')""")
+    partial = request("report_document", dict(oct_, p_stages=["WIP"]))["sections"]["wip"]["data"]
+    pw = partial["stage_status"]["WIP"]
+    assert pw["status"] == "PARTIAL" and pw["position_availability"] == "PARTIAL" and pw["detail_row_count"] == 1 and pw["complete"] is False
+    assert partial["statement_total"] is None and partial["totals_complete"] is False and partial["valuation_totals"]["wip_estimate_included"] is False
+    prow = partial["rows"][0]
+    assert prow["stage"] == "WIP" and prow["batch_number"] == "0150" and prow["quantity"] is None and prow["value_exact"] is None and prow["rate"] is None
+    assert prow["valuation_class"] == "UNAVAILABLE" and prow["position_basis"] == "RECONSTRUCTED" and prow["row_key"] == "WIP:9001:0150"
+    assert partial["historical_wip_evidence"]["position"] == "LOWER_BOUND_ONLY"
+    for stages in combos:
+        data = request("report_document", dict(oct_, p_stages=stages))["sections"]["wip"]["data"]
+        assert data["selected_stages"] == stages and all(r["stage"] in stages and r["position_basis"] for r in data["rows"])
+        assert len({r["row_key"] for r in data["rows"]}) == len(data["rows"])
+        for s_ in stages:
+            assert data["stage_status"][s_]["detail_row_count"] == sum(1 for r in data["rows"] if r["stage"] == s_)
+        assert data["valuation_totals"]["detail_row_count"] == len(data["rows"])
+        assert data["statement_total"] is None or "WIP" not in stages
+    for who in [None, 2, 3]:
+        request("report_document", dict(oct_, p_stages=["WIP"]), who, 403 if who else 401)
+    print("FINAL_SERVER_641_SIGNED_HTTP_PASS")
 finally:
     if bank_process is not None:
         bank_process.terminate()
