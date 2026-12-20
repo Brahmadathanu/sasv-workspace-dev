@@ -371,7 +371,35 @@ export const EI_PERIODIC_CLIENT_BLOBS = Object.freeze({
   "scripts/periodic-reporting/client/mock-server.mjs": "d2b3746f02c70b01247c78ee1553e43fd210b10c",
   "scripts/wp10-g2-safeguards/wp11-approved-delta.mjs": "6fa3bb6d09796705a06a794af69393d1d74b337b"
 });
-export const eiPeriodicPins = (branch) => (branch === EI_PERIODIC_CLIENT_BRANCH ? Object.entries(EI_PERIODIC_CLIENT_BLOBS) : []);
+// Owner-approved final C1 client package (PR #659, 20 Dec 2026): the 23 exact reviewed blobs, active on that head branch only; empty on every other branch.
+// Any later edit to a listed file changes its blob and fails the guard until re-approved.
+export const EI_PERIODIC_C1_BRANCH = "claude/zealous-johnson-z0vbqk";
+export const EI_PERIODIC_C1_BLOBS = Object.freeze({
+  "public/shared/executive-mis-dashboard.html": "b27f976ae297d8429300a5c2f09ba8bd7c02be3d",
+  "public/shared/js/executive-mis-dashboard.js": "0b566518b95abed96dd6a4ee617f29d4fcf1bea9",
+  "public/shared/js/periodic-reporting-annex.js": "d2b34c80ab66c374d75748254c87176f777e0e87",
+  "public/shared/js/periodic-reporting-api.js": "42cee6382d2a3a393b3554b99e3b637f1b8726b9",
+  "public/shared/js/periodic-reporting-brief.js": "714e8854b93479f1a52a16d4414507c0d5644bcb",
+  "public/shared/js/periodic-reporting-detail.js": "4a56b85152830b5f2b16dc566a5642599d2b8b3f",
+  "public/shared/js/periodic-reporting-evidence.js": "714951d9fabe9875af8bf7343cb90fa8965d138f",
+  "public/shared/js/periodic-reporting-export.js": "de40a7d8edf15068f2055a9bc53729ed608cf465",
+  "public/shared/js/periodic-reporting-model.js": "c8493c0cc617a4c484943f7940d5cb06c5396832",
+  "public/shared/js/periodic-reporting-report.js": "0089fe812bb79e1c795d94a65c808c115854e675",
+  "public/shared/js/periodic-reporting-statement.js": "d94820cf959def24d4d62c6bb5a67b66c7614b83",
+  "public/shared/js/periodic-reporting-story.js": "82efdf6abf34575687e77630c9e203f70c5ca06e",
+  "public/shared/js/periodic-reporting-view.js": "416a9d3226bcfacc82784f3d2ccd593fbe9f7265",
+  "public/shared/js/periodic-reporting.js": "9cffef5d357098d264eda0c1aab1f8bde6c07f75",
+  "public/shared/js/production-execution-queue.js": "08d998c364a7bdd361c2ef1efc7c23bbafde5c81",
+  "public/shared/periodic-reporting/sasv-periodic-reporting.css": "07e2e9275f9a985ee418640928112d67b83de19f",
+  "scripts/periodic-reporting/client/final-c1-browser.test.mjs": "6ed9a4fe94b6c127d3ff9f8435ba6c953491cabf",
+  "scripts/periodic-reporting/client/final-c1.test.mjs": "41f0a9465482224224681f347839d94b00ed3a66",
+  "scripts/periodic-reporting/client/fixtures.mjs": "88f7b2809d6276c6699f8ce8077b4c9048e8c959",
+  "scripts/periodic-reporting/client/harness.mjs": "2dbff5fec9abdf4063cd4592d504f56f84661fad",
+  "scripts/periodic-reporting/client/integration.test.mjs": "9d71e67041041b8987b8adf3e2d8cbf1d3520955",
+  "scripts/periodic-reporting/client/peq-pwa.test.mjs": "add2bac146ee9bf28628d96018cc8ca736f76d54",
+  "scripts/periodic-reporting/client/refinement.test.mjs": "5ccb617d444016970b8486bc7824eca4c53d9f06"
+});
+export const eiPeriodicPins = (branch) => (branch === EI_PERIODIC_CLIENT_BRANCH ? Object.entries(EI_PERIODIC_CLIENT_BLOBS) : branch === EI_PERIODIC_C1_BRANCH ? Object.entries(EI_PERIODIC_C1_BLOBS) : []);
 
 // Periodic Reporting coordinated client package (material evidence, manufacturing statement, Production Execution Queue status compatibility): exact reviewed blobs, active on that head branch only.
 // Every other branch gets an empty list. Any later edit to a listed file changes its blob and fails the guard until re-reviewed.
