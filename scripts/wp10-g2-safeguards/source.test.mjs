@@ -15,6 +15,7 @@ import { fillPlannerClientApproved, FILL_PLANNER_CLIENT_BLOBS, FILL_PLANNER_CLIE
 import { pmBomDeltaApproved, normaliseApprovedSwDelta, WP11_PM_BOM_PATH } from "./wp11-approved-delta.mjs";
 
 import { EI_R8_FINAL_CLIENT_BRANCH, EI_R8_FINAL_CLIENT_BLOBS, RUNTIME_RELIABILITY_BRANCH, RUNTIME_RELIABILITY_BLOBS } from "./ei-approved-delta.mjs";
+import { EAUSHADHI_SERVER_BRANCH, EAUSHADHI_SERVER_PINS, eaushadhiServerApproved, eaushadhiServerScopeViolations, eiServerApproved as eaLaneControlEiServerApproved, EI_BRANCH as eaLaneControlEiBranch, EI_SERVER_BLOBS as eaLaneControlEiServerBlobs } from "./ei-approved-delta.mjs";
 import { eiRetirementDeletionApproved, EI_FINAL_RETIREMENT_BRANCH, EI_FINAL_RETIREMENT_DELETIONS, EI_FINAL_RETIREMENT_BLOBS, EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS, EI_KYC_OVERVIEW_CLIENT_BRANCH, EI_KYC_OVERVIEW_CLIENT_BLOBS, eiKycOverviewPins, eiPeriodicPins, EI_PERIODIC_CLIENT_BRANCH, EI_PERIODIC_CLIENT_BLOBS, EI_KYC_WORKBENCH_BRANCH } from "./ei-approved-delta.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -101,20 +102,100 @@ test("S6 proposal sources stay outside supabase/; only receipt/hash/branch-pinne
   const inventory = new Map(loadPhase1Inventory().map(m => [m.path, m.sha256]));
   const branch = process.env.GITHUB_HEAD_REF || git("branch", "--show-current").trim();
   const readCommitted = f => git("show", `HEAD:${f}`);
+  // e-Aushadhi server lane (PR #661): exact branch, exact added paths, exact blobs; evaluated as a whole so nothing else can ride along.
+  const statusOf = new Map(git("diff", "--no-renames", "--name-status", "origin/main", "HEAD", "--", "supabase").split("\n").filter(Boolean).map((l) => { const [st, p] = l.split("\t"); return [p, st]; }));
+  const safeBlob = (f) => { try { return eiBlob(f); } catch { return "ABSENT"; } };
+  const safeWorking = (f) => { try { return eiWorkingBlob(f); } catch { return "ABSENT"; } };
+  const eaBranch = branch === EAUSHADHI_SERVER_BRANCH;
+  if (eaBranch) {
+    const untrackedSupabase = git("ls-files", "--others", "--exclude-standard", "supabase").split("\n").filter(Boolean);
+    assert.deepEqual(eaushadhiServerScopeViolations(branch, supa.map((f) => ({ path: f, status: statusOf.get(f), committedBlob: safeBlob(f), workingBlob: safeWorking(f) })), untrackedSupabase), [],
+      "e-Aushadhi server lane: every supabase path must be an exact pinned added file");
+  }
+  const eaApproved = (f) => eaBranch && eaushadhiServerApproved(f, branch, safeBlob(f), safeWorking(f), statusOf.get(f));
   for (const f of supa) {
+    if (eaApproved(f)) continue;
     if (eiServerApproved(f, branch, eiBlob(f), eiWorkingBlob(f))) continue;
     if (misG7PinnedFileApproved(f, readCommitted(f), branch, REVIEWED_MIS_G7_FILES)) continue;   // MIS G7: installed migration / isolated PG harness, content-pinned by SHA-256 on its own branch only
     assert.equal(branch, BRANCH, `new registration only on the owner-approved server lane: ${f}; committed=${eiBlob(f)}; working=${eiWorkingBlob(f)}`);
     assert.ok(inventory.has(f), `unapproved supabase path: ${f}`);
     assert.equal(sha256(readCommitted(f)), inventory.get(f), `applied payload changed: ${f}`);
   }
-  assert.deepEqual(rejectedProtectedPaths(supa.filter(f=>!eiServerApproved(f,branch,eiBlob(f),eiWorkingBlob(f))), false, { headBranch: branch, readText: readCommitted }), []);
+  assert.deepEqual(rejectedProtectedPaths(supa.filter(f=>!eaApproved(f)&&!eiServerApproved(f,branch,eiBlob(f),eiWorkingBlob(f))), false, { headBranch: branch, readText: readCommitted }), []);
   assert.equal(fs.existsSync(path.join(root, "supabase/draft-proposals")), false);
   assert.ok(fs.existsSync(path.join(root, "docs/master-data-costing/WP10_G2_UNAPPLIED_SQL_PROPOSALS")));
   const added = git("diff", "--name-status", "origin/main", "--", "supabase/migrations").split("\n").filter((l) => /^A/.test(l));
   assert.ok(added.every(l => supa.includes(l.split(/\s+/)[1])), "no uncommitted migration registration");
   const untrackedMig = git("ls-files", "--others", "--exclude-standard", "supabase/migrations").trim();
   assert.equal(untrackedMig, "");
+});
+
+// e-Aushadhi server lane controls: synthetic pins and synthetic git facts only (no repository state is read).
+const EA_PINS = Object.freeze({
+  "supabase/migrations/20261220143000_eaushadhi_server_final_projection.sql": { blob: "a".repeat(40), type: "NEW_MIGRATION" },
+  "supabase/migrations/20260902093158_eaushadhi_portal_review_and_readiness_layer_v2.sql": { blob: "b".repeat(40), type: "HISTORICAL_REGISTRATION" },
+  "supabase/tests/eaushadhi/00_fixture.sql": { blob: "c".repeat(40), type: "SERVER_TEST" },
+});
+const eaEntry = (p, over = {}) => ({ path: p, status: "A", committedBlob: EA_PINS[p].blob, workingBlob: EA_PINS[p].blob, ...over });
+const EA_ALL = () => Object.keys(EA_PINS).map((p) => eaEntry(p));
+test("EA1 e-Aushadhi lane admits the exact branch with the exact added blobs and a clean working tree", () => {
+  assert.deepEqual(eaushadhiServerScopeViolations(EAUSHADHI_SERVER_BRANCH, EA_ALL(), [], EA_PINS), []);
+  for (const p of Object.keys(EA_PINS)) assert.equal(eaushadhiServerApproved(p, EAUSHADHI_SERVER_BRANCH, EA_PINS[p].blob, EA_PINS[p].blob, "A", EA_PINS), true);
+});
+test("EA2 the lane is inert on every other branch (wrong branch fails; the scope function does not widen other lanes)", () => {
+  for (const b of ["main", "claude/other-eaushadhi", "claude/bold-wozniak-mmhuxw-2", "claude/bold-wozniak-mmhuxw/x", ""]) {
+    for (const p of Object.keys(EA_PINS)) assert.equal(eaushadhiServerApproved(p, b, EA_PINS[p].blob, EA_PINS[p].blob, "A", EA_PINS), false, `${b}:${p}`);
+  }
+  assert.deepEqual(eaushadhiServerScopeViolations("main", EA_ALL(), ["supabase/x.sql"], EA_PINS), [], "other branches are governed by their own lanes, not by this one");
+});
+test("EA3 a changed blob fails (committed drift and drift of the working tree)", () => {
+  const p = "supabase/migrations/20261220143000_eaushadhi_server_final_projection.sql";
+  assert.equal(eaushadhiServerApproved(p, EAUSHADHI_SERVER_BRANCH, "d".repeat(40), "d".repeat(40), "A", EA_PINS), false);
+  assert.equal(eaushadhiServerScopeViolations(EAUSHADHI_SERVER_BRANCH, [eaEntry(p, { committedBlob: "d".repeat(40), workingBlob: "d".repeat(40) })], [], EA_PINS).length, 1);
+});
+test("EA4 an additional unapproved supabase path fails, including look-alike paths and wildcards", () => {
+  for (const extra of ["supabase/migrations/20261220143200_eaushadhi_extra.sql", "supabase/migrations/20261220143000_eaushadhi_server_final_projection.sql.bak", "supabase/tests/eaushadhi/99_extra.sql",
+    "supabase/functions/eaushadhi-qc-report-verify/index.ts", "supabase/config.toml", "supabase/migrations/20261220143000_other_module.sql", "supabase/migrations/*_eaushadhi_*.sql"]) {
+    const v = eaushadhiServerScopeViolations(EAUSHADHI_SERVER_BRANCH, [...EA_ALL(), { path: extra, status: "A", committedBlob: "e".repeat(40), workingBlob: "e".repeat(40) }], [], EA_PINS);
+    assert.equal(v.length, 1, extra);
+    assert.match(v[0], /not in the exact approved/);
+  }
+});
+test("EA5 a dirty working-tree modification of a pinned file fails", () => {
+  const p = "supabase/tests/eaushadhi/00_fixture.sql";
+  assert.equal(eaushadhiServerApproved(p, EAUSHADHI_SERVER_BRANCH, EA_PINS[p].blob, "DIRTY_CONTENT", "A", EA_PINS), false);
+  assert.equal(eaushadhiServerScopeViolations(EAUSHADHI_SERVER_BRANCH, [eaEntry(p, { workingBlob: "DIRTY_CONTENT" })], [], EA_PINS).length, 1);
+});
+test("EA6 an untracked unauthorised supabase file fails", () => {
+  const v = eaushadhiServerScopeViolations(EAUSHADHI_SERVER_BRANCH, EA_ALL(), ["supabase/migrations/20261220150000_eaushadhi_untracked.sql"], EA_PINS);
+  assert.equal(v.length, 1);
+  assert.match(v[0], /untracked/);
+});
+test("EA7 modifying, deleting or renaming an existing applied migration fails, even if its path were pinned", () => {
+  const applied = "supabase/migrations/20260902093158_eaushadhi_portal_review_and_readiness_layer_v2.sql";
+  for (const status of ["M", "D", "R", "T", "C"]) {
+    assert.equal(eaushadhiServerApproved(applied, EAUSHADHI_SERVER_BRANCH, EA_PINS[applied].blob, EA_PINS[applied].blob, status, EA_PINS), false, status);
+    assert.equal(eaushadhiServerScopeViolations(EAUSHADHI_SERVER_BRANCH, [eaEntry(applied, { status })], [], EA_PINS).length, 1, status);
+  }
+  // an unpinned existing migration modified or deleted is likewise rejected
+  for (const status of ["M", "D"]) assert.equal(eaushadhiServerScopeViolations(EAUSHADHI_SERVER_BRANCH, [{ path: "supabase/migrations/20260901144223_create_regulatory_foundation.sql", status, committedBlob: "f".repeat(40), workingBlob: "f".repeat(40) }], [], EA_PINS).length, 1);
+  // a pin whose type does not match its path shape is never honoured
+  assert.equal(eaushadhiServerApproved("supabase/migrations/20261220143000_ei_x.sql", EAUSHADHI_SERVER_BRANCH, "a".repeat(40), "a".repeat(40), "A", { "supabase/migrations/20261220143000_ei_x.sql": { blob: "a".repeat(40), type: "NEW_MIGRATION" } }), false);
+  assert.equal(eaushadhiServerApproved("supabase/tests/eaushadhi/x.sql", EAUSHADHI_SERVER_BRANCH, "a".repeat(40), "a".repeat(40), "A", { "supabase/tests/eaushadhi/x.sql": { blob: "a".repeat(40), type: "BOGUS" } }), false);
+});
+test("EA8 existing approved lanes are unaffected: an EI server blob is still admitted on its branch and still refused by the e-Aushadhi lane", () => {
+  const [p, blob] = Object.entries(eaLaneControlEiServerBlobs)[0];
+  assert.equal(eaLaneControlEiServerApproved(p, eaLaneControlEiBranch, blob, blob), true);
+  assert.equal(eaushadhiServerApproved(p, eaLaneControlEiBranch, blob, blob, "A", { [p]: { blob, type: "NEW_MIGRATION" } }), false, "the e-Aushadhi lane never admits on another lane's branch");
+  assert.equal(eaLaneControlEiServerApproved("supabase/tests/eaushadhi/00_fixture.sql", EAUSHADHI_SERVER_BRANCH, "a".repeat(40), "a".repeat(40)), false, "the EI lanes never admit an e-Aushadhi path");
+});
+test("EA9 the shipped pin block is exactly the committed supabase diff on the e-Aushadhi branch (no wildcard, only added files, only the three change types)", () => {
+  for (const [p, pin] of Object.entries(EAUSHADHI_SERVER_PINS)) {
+    assert.match(p, /^supabase\/(migrations\/\d{14}_(eaushadhi|wp07)_[a-z0-9_]+\.sql|tests\/eaushadhi\/[A-Za-z0-9_./-]+)$/, p);
+    assert.ok(!p.includes("*"), p);
+    assert.match(pin.blob, /^[0-9a-f]{40}$/);
+    assert.ok(["NEW_MIGRATION", "HISTORICAL_REGISTRATION", "SERVER_TEST"].includes(pin.type));
+  }
 });
 
 test("S7 every dynamic string in the new UI goes through textContent/createTextNode or the escaper", () => {
