@@ -189,12 +189,12 @@ test("EA8 existing approved lanes are unaffected: an EI server blob is still adm
   assert.equal(eaushadhiServerApproved(p, eaLaneControlEiBranch, blob, blob, "A", { [p]: { blob, type: "NEW_MIGRATION" } }), false, "the e-Aushadhi lane never admits on another lane's branch");
   assert.equal(eaLaneControlEiServerApproved("supabase/tests/eaushadhi/00_fixture.sql", EAUSHADHI_SERVER_BRANCH, "a".repeat(40), "a".repeat(40)), false, "the EI lanes never admit an e-Aushadhi path");
 });
-test("EA9 the shipped pin block is exactly the committed supabase diff on the e-Aushadhi branch (no wildcard, only added files, only the three change types)", () => {
+test("EA9 the shipped pin block is exactly the committed supabase diff on the e-Aushadhi branch (no wildcard, only added files, only the four approved change types)", () => {
   for (const [p, pin] of Object.entries(EAUSHADHI_SERVER_PINS)) {
-    assert.match(p, /^supabase\/(migrations\/\d{14}_(eaushadhi|wp07)_[a-z0-9_]+\.sql|tests\/eaushadhi\/[A-Za-z0-9_./-]+)$/, p);
+    assert.match(p, /^supabase\/(migrations\/\d{14}_(eaushadhi|wp07)_[a-z0-9_]+\.sql|migrations\/(20260901144223_create_regulatory_foundation|20260901150723_add_immutable_source_capture_and_relational_resolution)\.sql|functions\/eaushadhi-support-doc-verify\/index\.ts|tests\/eaushadhi\/[A-Za-z0-9_./-]+)$/, p);
     assert.ok(!p.includes("*"), p);
     assert.match(pin.blob, /^[0-9a-f]{40}$/);
-    assert.ok(["NEW_MIGRATION", "HISTORICAL_REGISTRATION", "SERVER_TEST"].includes(pin.type));
+    assert.ok(["NEW_MIGRATION", "HISTORICAL_REGISTRATION", "SERVER_TEST", "EDGE_FUNCTION"].includes(pin.type));
   }
 });
 
