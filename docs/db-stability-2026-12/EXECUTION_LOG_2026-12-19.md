@@ -51,3 +51,9 @@ Consumers: only `public.fn_stock_purchase_value_summary` (SECURITY DEFINER) → 
 ## Update 2026-12-20 04:23 UTC — job 48 second scheduled run
 - **Job 48 run 2026-12-20 02:50 UTC (08:20 IST): `succeeded`**, 1.3 s. Two consecutive scheduled successes (22:50 and 02:50 UTC). Reconciliation after the run: A1 unique grain 1,995 rows; A2 rm_receiving 1,220,400.42 = source; A4 item 1122 single row 73,985.96; A5 other sections = `v_stock_current_by_item`. No unclean restart since 2026-12-19 12:28:54 UTC.
 - WP-05 acceptance on the scheduled-refresh item is met. PR #645 still waits for the first nightly ETL cleanup batch (20:12 UTC tonight; check scheduled 21:00 UTC).
+
+## Update 2026-12-20 21:00 UTC — first nightly ETL cleanup batches
+- Cron `etl_jobs_cleanup_batched_night`: 5 of 5 ticks (20:12, 20:22, 20:32, 20:42, 20:54 UTC) `succeeded`, 2,000 rows each, 0.54–4.8 s, **no `DEFERRED_BUSY`**. Weekly job 7 (repaired `cleanup_old_jobs`) also ran at 04:30 UTC and succeeded (first success since the enum defect): 2,000 rows. Total deleted today 12,000; eligible remaining 121,255 (~7 more nights at 20,000/night).
+- Protected-record integrity: candidate set contains 0 non-`done`, 0 `error_text`, 0 current-FY VREG rows; the 2 `error` rows remain. History audit: 0 orphaned job ids in the last 2 days, 0 with a non-`done` last state. The morning's 116 queued / 1 in_progress rows were processed by the ETL agent (361 `done` and 360 `in_progress` transitions in 18 h, last at 04:34 UTC), not deleted.
+- ETL operational integrity: agent heartbeat fresh; no new jobs since 04:34 UTC (Sunday, no source activity). No restart since 2026-12-19 12:28:54 UTC.
+- Quiet-window profiling window (16:30 UTC) was missed by the scheduler (session idle) and is rescheduled; see CHECKPOINT.
