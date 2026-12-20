@@ -17,3 +17,10 @@ Postgres logs show crash recovery but no OOM line in either window. Earlier "ser
 5. For a planned change Micro → Small: the expected downtime, whether it is an in-place restart or a host replacement, and anything that would help us pick a low-impact window.
 
 We are not asserting a root cause; we want the evidence before deciding. Additional detail (cron timeline, memory graphs) is in our audit doc and can be sent on request.
+
+---
+## Additional question — pg_net (`net` schema) privileges
+On this project (pg_net 0.14.0) the `net` schema and its tables carry PUBLIC grants: `net.http_request_queue` and `net._http_response` have `ALL` to PUBLIC, the queue sequence has `rwU` to PUBLIC, and schema `net` has `USAGE` to PUBLIC (plus explicit grants to postgres, anon, authenticated, service_role, supabase_functions_admin). The tables are owned by `supabase_admin`; `postgres` cannot alter these privileges. Metadata only was inspected; no payloads were read.
+1. Are PUBLIC grants on these objects intended for 0.14.0 (the `net.http_*` functions are SECURITY INVOKER here, so callers need INSERT on the queue)?
+2. Is there a supported way to restrict them to the platform roles (e.g. replace PUBLIC grants with explicit grants to postgres, service_role, supabase_functions_admin, anon, authenticated) without breaking Database Webhooks or pg_cron + pg_net? Can Supabase apply it, or confirm the project may?
+3. Please confirm that request/response rows (including headers) are visible to any role with database access, and whether `pg_net.ttl` can be shortened for us.
