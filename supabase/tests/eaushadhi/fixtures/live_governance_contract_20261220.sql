@@ -60,40 +60,6 @@ begin
 end
 $f$;
 
-create function regulatory.eaushadhi_saver_track() returns trigger
- language plpgsql security definer set search_path to 'public','regulatory','pg_temp' as $f$
-declare v_uid uuid := auth.uid(); v_new text; v_old text;
-begin
-  v_new := to_jsonb(new)->>TG_ARGV[0];
-  if TG_OP = 'INSERT' then
-    if v_uid is not null and v_new not in ('PENDING','VERIFIED') then
-      new.saved_for_review_by := v_uid; new.saved_for_review_at := now();
-    else
-      new.saved_for_review_by := null; new.saved_for_review_at := null;
-    end if;
-    return new;
-  end if;
-  v_old := to_jsonb(old)->>TG_ARGV[0];
-  if TG_ARGV[1] = 'claim' then
-    if v_uid is not null and v_new not in ('PENDING','VERIFIED') and v_old is distinct from 'VERIFIED'
-       and new.saved_for_review_by is null then
-      new.saved_for_review_by := v_uid; new.saved_for_review_at := now();
-    end if;
-    return new;
-  end if;
-  new.saved_for_review_by := old.saved_for_review_by; new.saved_for_review_at := old.saved_for_review_at;
-  if v_new = 'VERIFIED' then return new; end if;
-  if v_old = 'VERIFIED' or v_new = 'PENDING' then
-    new.saved_for_review_by := null; new.saved_for_review_at := null; return new;
-  end if;
-  if v_uid is not null and regulatory.eaushadhi_review_content_v1(TG_TABLE_NAME, to_jsonb(new))
-       is distinct from regulatory.eaushadhi_review_content_v1(TG_TABLE_NAME, to_jsonb(old)) then
-    new.saved_for_review_by := v_uid; new.saved_for_review_at := now();
-  end if;
-  return new;
-end
-$f$;
-
 create function regulatory.eaushadhi_portal_entry_enabled_v1(p_product_id integer) returns boolean
  language sql stable security definer set search_path to 'public','regulatory','pg_temp' as $f$
   select coalesce((select g.enabled from regulatory.eaushadhi_portal_entry_gate g where g.product_id = p_product_id), false);
@@ -119,45 +85,3 @@ begin
   end if;
   return v_user;
 end; $f$;
-
--- Triggers as installed live (product_review / classification_review / line_review / qc_preparation).
-create trigger eaushadhi_product_review_four_eyes before update on regulatory.eaushadhi_product_review
-  for each row execute function regulatory.eaushadhi_four_eyes_guard('review_status');
-create trigger eaushadhi_product_review_saver_1_track before insert or update on regulatory.eaushadhi_product_review
-  for each row execute function regulatory.eaushadhi_saver_track('review_status','track');
-create trigger eaushadhi_product_review_saver_2_claim before update of review_status on regulatory.eaushadhi_product_review
-  for each row execute function regulatory.eaushadhi_saver_track('review_status','claim');
-create trigger eaushadhi_line_review_four_eyes before update on regulatory.eaushadhi_line_review
-  for each row execute function regulatory.eaushadhi_four_eyes_guard('review_status');
-create trigger eaushadhi_line_review_saver_1_track before insert or update on regulatory.eaushadhi_line_review
-  for each row execute function regulatory.eaushadhi_saver_track('review_status','track');
-create trigger eaushadhi_line_review_saver_2_claim before update of review_status on regulatory.eaushadhi_line_review
-  for each row execute function regulatory.eaushadhi_saver_track('review_status','claim');
-create trigger eaushadhi_qc_preparation_four_eyes before update on regulatory.eaushadhi_qc_preparation
-  for each row execute function regulatory.eaushadhi_four_eyes_guard('preparation_status');
-create trigger eaushadhi_qc_preparation_saver_1_track before insert or update on regulatory.eaushadhi_qc_preparation
-  for each row execute function regulatory.eaushadhi_saver_track('preparation_status','track');
-create trigger eaushadhi_qc_preparation_saver_2_claim before update of preparation_status on regulatory.eaushadhi_qc_preparation
-  for each row execute function regulatory.eaushadhi_saver_track('preparation_status','claim');
-
--- live regulatory.eaushadhi_worker_content_hash (server-side hashing authority for Product Details payloads)
-create function regulatory.eaushadhi_worker_content_hash(p_payload jsonb) returns text
- language sql immutable set search_path to 'public','regulatory','extensions','pg_temp' as $f$
-with action_items as (
-  select coalesce(jsonb_agg((e.value - array['review_status','is_verified','row_version']::text[]) order by e.ord), '[]'::jsonb) as value
-  from jsonb_array_elements(coalesce(p_payload->'actions','[]'::jsonb)) with ordinality as e(value, ord)
-), composition_items as (
-  select coalesce(jsonb_agg((e.value - array['review_status','is_verified','row_version','source_composition_line_id']::text[]) order by e.ord), '[]'::jsonb) as value
-  from jsonb_array_elements(coalesce(p_payload->'composition','[]'::jsonb)) with ordinality as e(value, ord)
-), classification_item as (
-  select case when jsonb_typeof(p_payload->'classification') = 'object'
-    then (p_payload->'classification') - array['review_status','is_verified','row_version']::text[] else '{}'::jsonb end as value
-), canonical as (
-  select jsonb_build_object('product', coalesce(p_payload->'product','{}'::jsonb),
-    'details', coalesce(p_payload->'details','{}'::jsonb) - array['review_status','is_verified','row_version']::text[],
-    'actions', action_items.value, 'composition', composition_items.value,
-    'evidence', coalesce(p_payload->'evidence','{}'::jsonb), 'classification', classification_item.value) as value
-  from action_items, composition_items, classification_item
-)
-select encode(digest(convert_to(canonical.value::text,'UTF8'),'sha256'),'hex') from canonical;
-$f$;
