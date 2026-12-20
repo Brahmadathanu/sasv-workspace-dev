@@ -21,6 +21,12 @@ create schema if not exists auth;
 create schema if not exists extensions;
 create schema if not exists regulatory;
 create schema if not exists test;
+-- Production role attributes / memberships (read-only inspection 2026-12-20). `postgres` and `supabase_storage_admin` memberships are
+-- platform-managed and deliberately not created here (cluster-global roles; they would trip the runner's disposable-cluster marker).
+do $r$ begin
+  if not exists (select 1 from pg_roles where rolname = 'authenticator') then create role authenticator login noinherit; end if;
+end $r$;
+grant anon, authenticated, service_role to authenticator;
 create extension if not exists pgcrypto with schema extensions;
 create extension if not exists dblink with schema extensions;
 
@@ -28,7 +34,17 @@ create or replace function auth.uid() returns uuid language sql stable as
 $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 
 grant usage on schema public, auth, extensions, test to anon, authenticated, service_role;
-grant usage on schema regulatory to authenticated, service_role;     -- usage only: no table privileges (as live)
+grant usage on schema regulatory to service_role;     -- live: ONLY service_role holds USAGE on regulatory; clients reach it solely through SECURITY DEFINER RPCs
+-- live default privileges (pg_default_acl, 2026-12-20): objects created later inherit exactly what production objects inherited
+alter default privileges in schema regulatory revoke all on tables from public, anon, authenticated;
+alter default privileges in schema regulatory grant select, insert, update, delete on tables to service_role;
+alter default privileges in schema regulatory revoke all on sequences from public, anon, authenticated;
+alter default privileges in schema regulatory grant usage, select on sequences to service_role;
+alter default privileges in schema regulatory revoke execute on functions from public, anon, authenticated;
+alter default privileges in schema regulatory grant execute on functions to service_role;
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- assertion helpers (suite output is parsed by the runner: ASSERT_PASS| / ASSERT_FAIL|)
@@ -108,10 +124,10 @@ set check_function_bodies = on;
 \ir catalog/11_catalog_tables.sql
 
 -- live definition of the licensed scope view and the dossier readiness view (verbatim semantics)
-create view regulatory.licensed_product_scope as
+create view regulatory.licensed_product_scope with (security_invoker = true) as
   select product_id, product_name, malayalam_name, status, category_name, subcategory_name, sub_group_name as group_name, sub_group_name, product_hierarchy
     from public.v_product_details v where lower(btrim(subcategory_name)) = any (array['classical','proprietary']);
-create view regulatory.v_product_dossier_readiness as
+create view regulatory.v_product_dossier_readiness with (security_invoker = true) as
  select d.product_id, p.item as product_name, d.scope_decision, d.dossier_status,
   array_remove(array[
    case when d.scope_decision <> 'IN_SCOPE' then 'NOT_IN_SCOPE' end,
@@ -142,6 +158,5 @@ create view regulatory.v_product_dossier_readiness as
 
 \ir fixtures/scenario_helpers.sql
 
--- Supabase-style default: no table privileges for API roles on regulatory.*; functions executable by PUBLIC unless revoked.
-revoke all on all tables in schema regulatory from public, anon, authenticated;
-grant select on regulatory.eaushadhi_composition_stage to service_role;
+-- production table/view privilege profile (catalog/grants_fingerprint.sql compares this to the live catalog)
+\ir catalog/12_grants.sql

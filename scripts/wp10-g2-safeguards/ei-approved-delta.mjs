@@ -466,13 +466,23 @@ export const runtimeReliabilityPins = (branch) => (branch === RUNTIME_RELIABILIT
 // scripts/eaushadhi-server-pins.mjs after implementation and tests are frozen; do not edit it by hand.
 // ---------------------------------------------------------------------------------------------------------------
 export const EAUSHADHI_SERVER_BRANCH = "claude/bold-wozniak-mmhuxw";
-export const EAUSHADHI_CHANGE_TYPES = Object.freeze(["NEW_MIGRATION", "HISTORICAL_REGISTRATION", "SERVER_TEST"]);
+export const EAUSHADHI_CHANGE_TYPES = Object.freeze(["NEW_MIGRATION", "HISTORICAL_REGISTRATION", "SERVER_TEST", "EDGE_FUNCTION"]);
 // EAUSHADHI_SERVER_PINS_BEGIN
 export const EAUSHADHI_SERVER_PINS = Object.freeze({});
 // EAUSHADHI_SERVER_PINS_END
 const EA_MIGRATION_RE = /^supabase\/migrations\/\d{14}_(eaushadhi|wp07)_[a-z0-9_]+\.sql$/;
 const EA_TEST_RE = /^supabase\/tests\/eaushadhi\/[A-Za-z0-9_./-]+$/;
-const eaPathMatchesType = (p, type) => (type === "SERVER_TEST" ? EA_TEST_RE.test(p) : EA_MIGRATION_RE.test(p));
+// The two foundation registrations (owner-approved 2026-12-20) are exact paths, not a pattern; the single new Edge Function is an exact path too.
+const EA_FOUNDATION_PATHS = Object.freeze([
+  "supabase/migrations/20260901144223_create_regulatory_foundation.sql",
+  "supabase/migrations/20260901150723_add_immutable_source_capture_and_relational_resolution.sql",
+]);
+const EA_EDGE_FUNCTION_PATH = "supabase/functions/eaushadhi-support-doc-verify/index.ts";
+const eaPathMatchesType = (p, type) =>
+  type === "SERVER_TEST" ? EA_TEST_RE.test(p)
+  : type === "EDGE_FUNCTION" ? p === EA_EDGE_FUNCTION_PATH
+  : type === "HISTORICAL_REGISTRATION" ? EA_MIGRATION_RE.test(p) || EA_FOUNDATION_PATHS.includes(p)
+  : EA_MIGRATION_RE.test(p);
 // One path: admitted only on the exact branch, with the exact committed blob, an unmodified working tree, and change status "A" (added).
 export function eaushadhiServerApproved(path, branch, committedBlob, workingBlob, changeStatus, pins = EAUSHADHI_SERVER_PINS) {
   if (branch !== EAUSHADHI_SERVER_BRANCH || changeStatus !== "A") return false;

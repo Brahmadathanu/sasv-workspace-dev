@@ -999,7 +999,8 @@ $f$;
 -- single-shot, audited, refuses a changed object, never trusts the registered claim.
 -- ---------------------------------------------------------------------------------------------------------------
 create or replace function regulatory.eaushadhi_support_doc_record_byte_check_v1(
-  p_asset_id bigint, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_size_bytes bigint
+  p_asset_id bigint, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_size_bytes bigint,
+  p_product_id integer default null, p_actor uuid default null
 ) returns jsonb
 language plpgsql security definer set search_path to 'regulatory','storage','public','pg_temp' as $f$
 declare
@@ -1014,6 +1015,12 @@ begin
   end if;
   if not a.is_active then
     raise exception using errcode = 'P0001', message = 'INVALID_TRANSITION: the asset is not active';
+  end if;
+  -- bind the check to the exact CURRENT supporting document (and, when supplied, the exact product)
+  if not exists (select 1 from regulatory.product_document pd
+                  where pd.document_asset_id = a.id and pd.document_purpose = 'SUPPORTING_DOCUMENT' and pd.is_current
+                    and (p_product_id is null or pd.product_id = p_product_id)) then
+    raise exception using errcode = 'P0001', message = 'INVALID_TRANSITION: the asset is not the current supporting document of this product';
   end if;
   select so.id, so.bucket_id, so.name, so.version, so.metadata->>'size' as sz, so.archived_at, coalesce(so.is_delete_marker, false) as del
     into o from storage.objects so where so.id = p_object_id;
@@ -1048,15 +1055,38 @@ begin
   values ('public', 'eaushadhi_supporting_document', a.id::text, 'UPDATE',
           jsonb_build_object('event', case when v_ok then 'SUPPORT_DOC_BYTES_VERIFIED' else 'SUPPORT_DOC_BYTES_MISMATCH' end,
                              'asset_id', a.id, 'claimed_sha256', a.content_sha256, 'computed_sha256', v_sha, 'size_bytes', p_size_bytes,
-                             'object_id', o.id, 'object_version', o.version),
-          null, current_setting('application_name', true))
+                             'object_id', o.id, 'object_version', o.version, 'product_id', p_product_id),
+          p_actor, current_setting('application_name', true))
   returning id into v_audit;
   return jsonb_build_object('success', true, 'asset_id', a.id, 'integrity_status', case when v_ok then 'VERIFIED_BYTES' else 'BYTES_MISMATCH' end,
                             'replayed', false, 'audit_event_id', v_audit);
 end
 $f$;
-revoke all on function regulatory.eaushadhi_support_doc_record_byte_check_v1(bigint, uuid, text, text, bigint) from public, anon, authenticated;
-grant execute on function regulatory.eaushadhi_support_doc_record_byte_check_v1(bigint, uuid, text, text, bigint) to service_role;
+revoke all on function regulatory.eaushadhi_support_doc_record_byte_check_v1(bigint, uuid, text, text, bigint, integer, uuid) from public, anon, authenticated;
+grant execute on function regulatory.eaushadhi_support_doc_record_byte_check_v1(bigint, uuid, text, text, bigint, integer, uuid) to service_role;
+
+-- Service-only RPC surface for the trusted verifier (Edge Function eaushadhi-support-doc-verify). Mirrors the QC
+-- report pair rpc_eaushadhi_qc_report_byte_check_target_v1 / rpc_eaushadhi_qc_report_record_byte_check_v1: the Edge
+-- Function resolves bucket/path/object server-side from the governed asset, never from client input.
+create or replace function public.rpc_eaushadhi_support_doc_byte_check_target_v1(p_product_id integer, p_asset_id bigint)
+returns jsonb language sql stable security definer set search_path to 'regulatory','storage','public','pg_temp' as $f$
+  select jsonb_build_object('product_id', pd.product_id, 'asset_id', a.id, 'bucket', a.storage_bucket, 'path', a.storage_path,
+    'storage_object_id', a.metadata_json->>'storage_object_id', 'storage_object_version', a.metadata_json->>'storage_object_version',
+    'file_size_bytes', a.file_size_bytes, 'claimed_sha256', a.content_sha256, 'is_active', a.is_active,
+    'integrity_status', coalesce(a.metadata_json->>'integrity_status', 'UNVERIFIED_BYTES'),
+    'state', regulatory.eaushadhi_support_doc_state_v1(a.id))
+  from regulatory.product_document pd join regulatory.document_asset a on a.id = pd.document_asset_id
+  where pd.product_id = p_product_id and pd.document_asset_id = p_asset_id and pd.document_purpose = 'SUPPORTING_DOCUMENT' and pd.is_current
+$f$;
+create or replace function public.rpc_eaushadhi_support_doc_record_byte_check_v1(
+  p_product_id integer, p_asset_id bigint, p_actor uuid, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_computed_size bigint
+) returns jsonb language sql security definer set search_path to 'public','pg_temp' as $f$
+  select regulatory.eaushadhi_support_doc_record_byte_check_v1($2, $4, $5, $6, $7, $1, $3)
+$f$;
+revoke all on function public.rpc_eaushadhi_support_doc_byte_check_target_v1(integer, bigint) from public, anon, authenticated;
+grant execute on function public.rpc_eaushadhi_support_doc_byte_check_target_v1(integer, bigint) to service_role;
+revoke all on function public.rpc_eaushadhi_support_doc_record_byte_check_v1(integer, bigint, uuid, uuid, text, text, bigint) from public, anon, authenticated;
+grant execute on function public.rpc_eaushadhi_support_doc_record_byte_check_v1(integer, bigint, uuid, uuid, text, text, bigint) to service_role;
 revoke all on function regulatory.eaushadhi_support_doc_state_v1(bigint) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------
