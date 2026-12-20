@@ -46,3 +46,36 @@ BEGIN
  ASSERT app_private.periodic_operational_health(cutoff+interval '20 minutes')->>'tick_ok'='false';
  ASSERT NOT has_function_privilege('authenticated','app_private.periodic_operational_health(timestamptz)','EXECUTE');
 END $test$;
+
+-- Exercise actual capture, post-cutoff evidence, duplicate and failure paths with a disposable clock predicate.
+ALTER TABLE periodic_private.wip_close ADD COLUMN inputs jsonb, ADD PRIMARY KEY(period_end);
+CREATE TABLE public.daily_work_log(id bigint,batch_number text,log_date date);
+CREATE TABLE public.fg_bulk_stock_ledger(product_id bigint,batch_number text,created_at timestamptz,movement_date timestamptz);
+CREATE TABLE public.packaging_events(id bigint,work_log_id bigint,created_at timestamptz);
+CREATE TABLE public.event_skus(packaging_event_id bigint,sku_id bigint);
+CREATE TABLE public.product_skus(id bigint,product_id bigint);
+CREATE FUNCTION periodic_private.current_bank_observation(p_rate_period date) RETURNS jsonb LANGUAGE sql STABLE AS $fixture$
+ WITH x AS (SELECT '[{"stage":"WIP","product_id":1,"batch_number":"A","quantity_evidence":"FULL_BATCH_REFERENCE_ONLY"},{"stage":"WIP","product_id":2,"batch_number":"B","quantity_evidence":"RESIDUAL_STAGE_ALLOCATION_REQUIRED"}]'::jsonb rows)
+ SELECT jsonb_build_object('rows',rows,'rows_sha256',encode(sha256(convert_to(rows::text,'UTF8')),'hex'),
+ 'observed_at','2026-11-01T00:01:00+05:30','observed_date','2026-11-01','summary','[{"stage":"WIP","component_rows":2,"residual_allocation_rows":1}]'::jsonb) FROM x
+$fixture$;
+DO $late$ BEGIN
+ BEGIN PERFORM periodic_private.capture_bank_month_end('2026-10-31'); RAISE EXCEPTION 'late accepted'; EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+ ASSERT NOT EXISTS(SELECT 1 FROM periodic_private.wip_close WHERE period_end='2026-10-31');
+END $late$;
+-- Only the already separately verified timing predicate is overridden; no real capture clock is changed.
+CREATE OR REPLACE FUNCTION periodic_private.bank_capture_window(p_end date,p_observed timestamptz) RETURNS boolean LANGUAGE sql IMMUTABLE AS $fixture$ SELECT true $fixture$;
+INSERT INTO public.fg_bulk_stock_ledger VALUES(1,'A','2026-11-01 00:01+05:30','2026-11-01 00:01+05:30');
+DO $cap$
+DECLARE digest text; w periodic_private.wip_close;
+BEGIN
+ digest:=periodic_private.capture_bank_month_end('2026-10-31');
+ SELECT * INTO w FROM periodic_private.wip_close WHERE period_end='2026-10-31';
+ ASSERT w.source_revision='CAPTURE:'||digest;
+ ASSERT w.bank_meta#>'{raw_capture,cutoff_review,affected_wip_keys}'='[{"product_id":1,"batch_number":"A"}]'::jsonb;
+ ASSERT periodic_private.departmental_capture_valid(w.period_end,w.cutoff,w.source_revision,w.expected,w.bank_meta);
+ BEGIN PERFORM periodic_private.capture_bank_month_end('2026-10-31'); RAISE EXCEPTION 'duplicate accepted'; EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+ ASSERT (SELECT count(*) FROM periodic_private.wip_close WHERE period_end='2026-10-31')=1;
+ BEGIN PERFORM periodic_private.capture_bank_month_end('2026-11-30'); RAISE EXCEPTION 'mismatching observation accepted'; EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+ ASSERT NOT EXISTS(SELECT 1 FROM periodic_private.wip_close WHERE period_end='2026-11-30');
+END $cap$;
