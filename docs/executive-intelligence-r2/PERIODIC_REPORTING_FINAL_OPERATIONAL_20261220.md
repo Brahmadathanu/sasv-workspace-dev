@@ -26,3 +26,24 @@ Do not claim closure until exact head tests, guarded deployment, live readback, 
 - Live health: CURRENT, tick_ok=true, scheduled_refresh_ok=true, refresh_result_ok=true, capture NOT_YET_DUE. Last readiness refresh 04:55 UTC; last tick 06:03 UTC. No actual month-end capture yet.
 - Approved live retention: 833 old successes + 4167 old failures deleted in one bounded transaction, latest per job/user/command/status retained. New job 85 sasv_cron_history_retention_daily active at 14:17 UTC (19:47 IST); first scheduled run not yet observed. All old jobs untouched. 379,432 rows remaining after new cron inserts; relation allocation 89,833,472 bytes (deleting frees reusable space; no immediate size shrink claimed). Remaining eligible history ~306k; will decrease gradually, 5k daily max. Disable with cron.unschedule by job name if needed; no VACUUM FULL. Legacy API kept intentionally pending older installed-client evidence.
 - 30 s management timeout remains. No claim of <20 s full production report or load certification from the per-expression measurement; production user-signed PWA measurements remain a gate. No Electron release. 
+
+## Server regression receipt — 20 Dec 2026 (no implementation change)
+Base commit `254b8c08f95631aa29c05a465c1c4f65a46b9dab` (= origin/main). Issue #641 stays open. Only this documentation file changed; no migration, script, client or schedule change. No GitHub Actions run was triggered (no PR); the sequences below were executed locally in this session using the workflow's exact commands, so there are **no new CI run IDs** (last CI evidence remains runs 50589167747 / 50588891259).
+
+### Isolated acceptance (disposable servers, ON_ERROR_STOP=1, nothing skipped)
+- PostgreSQL 16.15 and 17.12 (each a fresh server): fixture, candidate_v1, context_acceptance, authenticated_acceptance, scale_acceptance, benchmark, on_demand_acceptance, api.sql — all passed; `api.py` against checksum-verified PostgREST v16.8 (sha256 b71a3d14…ac2fac) passed (all seven RPCs, issuer isolation, WIP gate, FINAL_OPERATIONAL_CANDIDATE_SIGNED_HTTP_PASS); rollback.sql passed, leaving exactly 3 fixture snapshots and 0 public `ei_periodic_%` functions. Separate fresh database `final-operational-641-acceptance.sql` passed on both versions (departmental statement, independent material report, corrections, valuation, capture/health/retention PASS notices).
+- The HTTP 500 lines in the PostgREST log are the intended negative cases (asserted by api.py).
+
+### Production read-only verification
+- Migration `20261220060311 ei_periodic_final_operational_641` registered; prior periodic migrations present.
+- Function hashes match the receipt: capture 120747c5…, validator 1787449c…, departmental_statement fbcf2741…, section_v1 18822fbb…, dept_valuation_overlay 467b734a… ACLs: private helpers postgres-only; public RPCs authenticated (generate/page/publish/retrieve/context/section also service_role as before); no anon/PUBLIC.
+- Cron 80 (31,36,41 18 UTC), 81, 82, 85 (17 14 UTC, active) and 66–68 present and unchanged. Job 85 has not yet run (first run 19:47 IST today). `periodic_private.snapshots` = 0; no new snapshot storage.
+- November statement (FG_BULK+BOTTLED, 30 Nov) recomputed read-only: 61 rows, 18 established / 29 provisional / 14 unavailable, 9 excluded keys, rate run 158, statement_total null, bank_issue_allowed false, contract DEPARTMENTAL_MANUFACTURING_STATEMENT_V1. Established 1007080.2675461028459844…5000 and provisional 1355293.3836896230457973…4800 are digit-for-digit identical to the receipt above.
+
+### Performance
+- Disposable fixture only (PG16): Daily/Weekly/Monthly documents 16–21 ms sequentially; 15 overlapping calls (5 each) 13–30 ms, no errors, no snapshot rows. This is fixture scale and **not** production latency evidence.
+- **Pending gate:** production signed-in Daily/Weekly/Monthly timing. No legitimately authorised user session is available to this server-only run and none was impersonated. Prior production mean 20.06 s / max 28.04 s remains the last real measurement; <20 s is not claimed. 30 s timeout, work_mem and indexes untouched; no speculative optimisation made.
+
+### Limitations / open
+- First scheduled retention run (job 85) and 1 Jan 2027 month-end capture verification remain operationally due.
+- Working tree contained an uncommitted CRLF-only (line-ending) difference in the applied migration file; it was left untouched and not committed.
