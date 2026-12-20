@@ -345,3 +345,17 @@ Dedicated task branches/worktrees, no direct implementation on main, server auth
 - Product 262 shows only "Already saved and confirmed on the portal."
 - Same-person text from stage saver data is informational only and never disables UI.
 - Gate get/set and save_authorization wait for PKG3a (Phase B).
+
+## 2026-12-20 — EA-SERVER-FINAL consolidated server completion (candidate)
+**Status:** CANDIDATE (draft PR; not applied to production)
+- DEC-EA-SF-1: Completeness is **derived**, never stored — one view, no snapshot, no manual completion flag. A product is COMPLETE only when identity, attachments, terminology and all three stages are PORTAL_VERIFIED with no EXECUTION blocker; one verified stage never completes a product.
+- DEC-EA-SF-2: Population = licensed products (not SKUs); identity problems are surfaced as blockers, never excluded.
+- DEC-EA-SF-3 (assumption A1, owner to confirm): Proprietary products need one current SUPPORTING_DOCUMENT (shelf-life support) in addition to the approved copy.
+- DEC-EA-SF-4 (assumption A2): all three stages are mandatory; nothing is NOT_APPLICABLE.
+- DEC-EA-SF-5: QC READY_PROVISIONAL is portal-ready (decision of 2026-10-12) but is exposed as provisional and never counts as PORTAL_VERIFIED; QC dates are never inferred from lab analysis dates.
+- DEC-EA-SF-6: Data readiness is not execution authority; the Product-262 gate is only reported. No bulk portal execution, no native Save, no final Submit surface. `entry_status = SUBMITTED` is an EXECUTION blocker.
+- DEC-EA-SF-7: 13 legacy `rpc_eaushadhi_*` functions with anonymous EXECUTE are hardened (anon/PUBLIC revoked, authenticated retained).
+- DEC-EA-SF-8: Read RPCs pin `jit = off` (JIT compile of the wide view cost ~10 s at 1,000 rows).
+- DEC-EA-SF-9: PR #122's nine SQL files are registered unexecuted, byte-identical to the live ledger (pkg1 without 4 stray CR bytes); #122 itself is untouched and can be retired after this merges.
+- Finding (not fixed, out of scope): ≈52 live e-Aushadhi migrations are absent from the repository under their live versions; production is not replayable from the repo.
+
