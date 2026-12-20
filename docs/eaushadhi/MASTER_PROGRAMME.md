@@ -1,5 +1,13 @@
 # E-AUSHADHI AUTOMATION — MASTER PROGRAMME
 
+## Current controlling decision — 20 December 2026
+
+Owner releases the 1 November WP-07 pause. ChatGPT is architect and independent auditor only; Claude implements bounded server and later client packages. This expressly supersedes earlier worker-ownership assignments, not safety or approval rules. No full implementation code by ChatGPT. One server package, one regression receipt and independent audit, then a separate fresh-chat client package. No intermediate approval stops except genuine ambiguity/security/live mutation/merge gates. Original closure objective unchanged: licensed product inventory, canonical data and evidence completion, human validation and approval, governed portal entry and verified completeness across Product Details, Composition and QC. No new features outside closure.
+
+Observed main: 2d0437634446b9db2b55999d3b3758cde21a003c. Historical PR #120 and #124 integrated; #124 squash a6d35b93945b92626789f4f35a9eb25365026427; Windows 142 core tests and seven UX smoke files passed at 3075c63. PR #122 remains unmerged at 28ca7e22c799eff0fede24db7847825dceebb36b, nine applied SQL files and eleven docs; nine exact live statement/MD5 matches were established 1 November, not a current recheck. Reconcile against current main and live ledger before any integration; preserve historical SQL bytes and never reapply. Previous 63 legacy failures are historical, not an automatic waiver. Do not assume old cache, role, RPC or source contracts remain current. Refresh evidence and milestone percentages; no invented progress.
+
+Server package: inventory existing authoritative sources and RPCs; reconcile migration provenance; close only necessary data ingestion/manual gap, validation, four-eyes approval, stage-specific readiness, frozen payload and audit/completeness contracts. Reuse existing canonical tables and lifecycle; no parallel v2 authority. Product 262 remains the controlled portal pilot; no new portal authorization, native Save, Submit, deployment or production mutation. Test isolated fixtures and read-only production inspection; explicit approval for merge or live change. Preserve all existing rules except the expressly changed implementation ownership. Client package deferred until server regression acceptance.
+
 ## Programme objective
 Build a complete SASV-to-e-Aushadhi pipeline in which every licensed Ayurveda/Siddha product is fully represented on the server, gaps can be completed and verified, required attachments are present, canonical terminology is mapped to portal terminology, and only verified products proceed through Product Details, Composition, and QC Register portal stages with a durable audit trail.
 

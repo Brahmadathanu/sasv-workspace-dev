@@ -1,5 +1,9 @@
 # E-AUSHADHI AUTOMATION — IMPLEMENTATION RULES
 
+## Controlling execution amendment — 20 December 2026
+
+By explicit owner direction, ChatGPT now performs architecture, documentation and independent audit; Claude implements server and client in separate bounded packages, server first. This replaces earlier implementation-worker assignments in sections 1–3 only where inconsistent. All permission, data authority, portal, branch, explicit merge/live approval and scope safeguards remain intact. Claude works autonomously through local implementation, regression, self-review and draft PR; stops only for genuine business ambiguity, scope/security conflict or separately authorized live action. No client package until server regression passes.
+
 ## 1. Ownership
 - ChatGPT is the architect and programme controller.
 - Since 2026-10-10 (user-authorised), Jarvis (the user's Grok Bot assistant) drives WP-07 day to day in ChatGPT's role in these rules (planning, server work, independent audit); ChatGPT is updated after milestones. Merge authorisation remains the user's.
