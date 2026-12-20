@@ -61,3 +61,122 @@ No claim of unattended monitoring until an actual supported schedule is created.
 - 20 Dec 11:44 IST — Independently fetched deployed cleanup-raw v6 source: verify_jwt=false, no handler authentication, service-role storage list/remove, up to 365 dated folders; job 15 at 19:00 UTC has neither Vault reference nor authorization header. No destructive endpoint invocation. Uptime unchanged since 19 Dec 17:58:54 IST; no failed cron runs in preceding 90 minutes; one active SQL session. Gate 07 confirmed exposure, not remediated. Next: supported authenticated scheduler design with no reusable privileged credentials in pg_net, and read-only performance profiling. No production changes; 3/12 gates verified. Existing schedule retained pending safe replacement.
 
 - 20 Dec, subsequent checkpoint — Live three-day cron baseline: job 40 failed 4/6, max 133.32s; 41 failed 1/6, max 88.49s; 79 failed 0/65, max 62.82s. Job 38 max 57.75s, 39 max 67.19s, 42 max 70.05s. Active schedule confirms jobs 40/41 currently precede RM/PM reservation refreshes 37/38 and production priority MV 36 within both twice-daily cycles. This is a sequencing concern, not yet proof of stale results; inspect dependencies before rescheduling. Job 40 performs five expensive source evaluations (PM/RM detail plus three summaries), job 41 performs three more. Candidate raw staging reduces job 40 to two source evaluations, preserving raw multiplicity and existing deduplication for detail; job 41 independent contract retained until validated. Job 85 cron-history retention now active, separate periodic-reporting package; avoid duplicate cleanup. No production changes or benchmark executed. Gate count remains 3/12. Next: guarded candidate SQL and equivalence test; cleanup authentication remains unresolved.
+
+## Gate 09 — prepared equivalence test (not executed)
+Extracted all three live aggregate view definitions. Candidate changes only source relation references to raw temporary tables, preserving every expression and raw multiplicity. Run sequentially in a quiet window, not during business load; each difference count must be zero. This is a test, not deployment. Transaction rollback removes temporary objects; it does not eliminate resource cost. The full function rewrite and timing acceptance remain pending.
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SET LOCAL statement_timeout='120s';
+SET LOCAL lock_timeout='2s';
+CREATE TEMP TABLE sasv_pm_raw ON COMMIT DROP AS SELECT * FROM public.v_pm_blockers_priority_batches_current_month;
+CREATE TEMP TABLE sasv_rm_raw ON COMMIT DROP AS SELECT * FROM public.v_rm_blockers_priority_batches_current_month;
+CREATE TEMP TABLE test_v_pm_issue_priority_current_month ON COMMIT DROP AS  WITH params AS (
+         SELECT date_trunc('month'::text, CURRENT_DATE::timestamp with time zone)::date AS month_start
+        ), blockers AS (
+         SELECT sasv_pm_raw.month_start,
+            sasv_pm_raw.priority_rank,
+            sasv_pm_raw.queue_lane,
+            sasv_pm_raw.product_id,
+            sasv_pm_raw.batch_number,
+            sasv_pm_raw.primary_state,
+            sasv_pm_raw.pm_gate_status,
+            sasv_pm_raw.stage_rank,
+            sasv_pm_raw.total_risk_reduction_units,
+            sasv_pm_raw.top_region,
+            sasv_pm_raw.top_sku_id,
+            sasv_pm_raw.top_risk_reduction_units,
+            sasv_pm_raw.pm_stock_item_id,
+            sasv_pm_raw.pm_name,
+            sasv_pm_raw.pm_uom,
+            sasv_pm_raw.planned_pm_qty,
+            sasv_pm_raw.issued_pm_qty,
+            sasv_pm_raw.remaining_pm_qty,
+            sasv_pm_raw.over_issued_qty,
+            sasv_pm_raw.is_optional_pm,
+            sasv_pm_raw.is_override_pm,
+            sasv_pm_raw.pm_blocker_class,
+            sasv_pm_raw.allocation_approx_present,
+            sasv_pm_raw.first_issue_date,
+            sasv_pm_raw.last_issue_date,
+            sasv_pm_raw.issue_vouchers,
+            sasv_pm_raw.issue_source_keys
+           FROM sasv_pm_raw
+          WHERE sasv_pm_raw.month_start = (( SELECT params.month_start
+                   FROM params))
+        )
+ SELECT month_start,
+    pm_stock_item_id,
+    pm_name,
+    pm_uom,
+    count(DISTINCT (product_id::text || '|'::text) || batch_number) AS blocked_batch_count,
+    sum(remaining_pm_qty) AS total_remaining_pm_qty,
+    sum(total_risk_reduction_units) AS total_risk_unlocked_units,
+    sum(total_risk_reduction_units) / NULLIF(sum(remaining_pm_qty), 0::numeric) AS risk_per_pm_qty
+   FROM blockers
+  WHERE COALESCE(remaining_pm_qty, 0::numeric) > 0::numeric
+  GROUP BY month_start, pm_stock_item_id, pm_name, pm_uom;
+SELECT 'v_pm_issue_priority_current_month' AS check_name, count(*) AS differences FROM ((SELECT * FROM public.v_pm_issue_priority_current_month EXCEPT ALL SELECT * FROM test_v_pm_issue_priority_current_month) UNION ALL (SELECT * FROM test_v_pm_issue_priority_current_month EXCEPT ALL SELECT * FROM public.v_pm_issue_priority_current_month)) d;
+CREATE TEMP TABLE test_v_rm_issue_priority_current_month ON COMMIT DROP AS  WITH params AS (
+         SELECT date_trunc('month'::text, CURRENT_DATE::timestamp with time zone)::date AS month_start
+        ), shortage_lines AS (
+         SELECT b.month_start,
+            b.product_id,
+            b.batch_number,
+            b.rm_stock_item_id,
+            b.rm_name,
+            b.rm_uom,
+            b.remaining_rm_qty,
+            b.total_risk_reduction_units
+           FROM sasv_rm_raw b
+          WHERE b.month_start = (( SELECT params.month_start
+                   FROM params)) AND b.rm_blocker_class = 'RM_SHORTAGE'::text AND COALESCE(b.remaining_rm_qty, 0::numeric) > 0::numeric
+        ), batch_shortage_counts AS (
+         SELECT s.month_start,
+            s.product_id,
+            s.batch_number,
+            count(*) AS rm_shortage_line_count
+           FROM shortage_lines s
+          GROUP BY s.month_start, s.product_id, s.batch_number
+        ), scored AS (
+         SELECT l.month_start,
+            l.rm_stock_item_id,
+            l.rm_name,
+            l.rm_uom,
+            l.product_id,
+            l.batch_number,
+            l.remaining_rm_qty,
+            l.total_risk_reduction_units,
+            c.rm_shortage_line_count,
+            l.total_risk_reduction_units / NULLIF(c.rm_shortage_line_count::numeric, 0::numeric) AS risk_share_units
+           FROM shortage_lines l
+             JOIN batch_shortage_counts c ON c.month_start = l.month_start AND c.product_id = l.product_id AND c.batch_number = l.batch_number
+        )
+ SELECT month_start,
+    rm_stock_item_id,
+    rm_name,
+    rm_uom,
+    count(DISTINCT ROW(product_id, batch_number)) AS blocked_batch_count,
+    sum(remaining_rm_qty) AS total_remaining_rm_qty,
+    sum(risk_share_units) AS total_risk_share_units,
+    sum(risk_share_units) / NULLIF(sum(remaining_rm_qty), 0::numeric) AS risk_share_per_rm_qty
+   FROM scored
+  GROUP BY month_start, rm_stock_item_id, rm_name, rm_uom;
+SELECT 'v_rm_issue_priority_current_month' AS check_name, count(*) AS differences FROM ((SELECT * FROM public.v_rm_issue_priority_current_month EXCEPT ALL SELECT * FROM test_v_rm_issue_priority_current_month) UNION ALL (SELECT * FROM test_v_rm_issue_priority_current_month EXCEPT ALL SELECT * FROM public.v_rm_issue_priority_current_month)) d;
+CREATE TEMP TABLE test_v_rm_unassigned_issues_current_month ON COMMIT DROP AS  WITH params AS (
+         SELECT date_trunc('month'::text, CURRENT_DATE::timestamp with time zone)::date AS month_start
+        )
+ SELECT month_start,
+    rm_stock_item_id,
+    max(rm_name) AS rm_name,
+    max(rm_uom) AS rm_uom,
+    count(DISTINCT ROW(product_id, batch_number)) AS affected_batches,
+    sum(COALESCE(total_risk_reduction_units, 0::numeric)) AS total_risk_locked_units,
+    max(last_issue_voucher_date) AS last_issue_voucher_date
+   FROM sasv_rm_raw b
+  WHERE month_start = (( SELECT params.month_start
+           FROM params)) AND rm_blocker_class = 'RM_UNASSIGNED_ISSUE'::text
+  GROUP BY month_start, rm_stock_item_id;
+SELECT 'v_rm_unassigned_issues_current_month' AS check_name, count(*) AS differences FROM ((SELECT * FROM public.v_rm_unassigned_issues_current_month EXCEPT ALL SELECT * FROM test_v_rm_unassigned_issues_current_month) UNION ALL (SELECT * FROM test_v_rm_unassigned_issues_current_month EXCEPT ALL SELECT * FROM public.v_rm_unassigned_issues_current_month)) d;
+ROLLBACK;
+```
+- 20 Dec — Gate 09 exact aggregate equivalence SQL prepared from live definitions. No production mutation or heavy execution. 3/12 verified. Next: execute in safe window and construct guarded function migration only on zero differences.
