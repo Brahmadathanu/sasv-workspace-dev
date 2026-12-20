@@ -28,4 +28,5 @@ production schema is **not replayable from the repository**; this is why the reg
 1. Merge this branch (it supersedes #122's nine SQL files byte-for-byte, with the pkg1 CR correction).
 2. Compare #122's eleven documentation files with `docs/eaushadhi/wp07/` and carry across anything still wanted (the
    package did not alter them).
-3. The owner then closes #122 as superseded. This package did not merge, close, rebase or comment on #122.
+3. Merge prerequisite: the WP-10 G2 supabase-path guard (`scripts/wp10-g2-safeguards`) must first gain an approved e-Aushadhi server lane for the registered blobs (see `SERVER_FINAL_REGRESSION_20261220.md`); it rejects the same files in #122.
+4. The owner then closes #122 as superseded. This package did not merge, close, rebase or comment on #122.

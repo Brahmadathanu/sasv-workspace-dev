@@ -56,7 +56,16 @@ The view's wide expression triggers a ~10 s JIT compile at default settings; the
 |---|---|---|
 | 8 named e-Aushadhi contract smokes (`node --test …`) | not run separately | **8/8 pass** |
 | all 51 `scripts/eaushadhi-*-smoke.mjs` | 44 pass / 7 fail | 44 pass / 7 fail (identical set) |
-| 79 scripts that reference `supabase/migrations` | 470 pass / 22 fail (493) | 469 pass / 23 fail (493): the single extra failure is `wp10-g2-safeguards` S6 “no uncommitted migration registration”, which passes once the new migrations are committed (re-run recorded below) |
+| 79 scripts that reference `supabase/migrations` | 470 pass / 22 fail (493) | 469 pass / 23 fail (493): the one extra failure is `scripts/wp10-g2-safeguards/source.test.mjs` S6, see below |
+
+**Merge blocker found (not waived, not edited): WP-10 G2 supabase-path guard.** `source.test.mjs` S6 (run by
+`.github/workflows/wp10-g2-offline-verification.yml`) fails any branch that adds files under `supabase/` unless that
+branch and the exact blob SHA of each file are pinned in `scripts/wp10-g2-safeguards/ei-approved-delta.mjs`
+(Executive-Intelligence/Costing lanes). The ten new/registered migration files on this branch are therefore rejected
+("new registration only on the owner-approved server lane"). That guard, its pins and its workflow are outside the
+authorised paths for this package, so they were not touched. To merge, the owner/architect must add an approved
+e-Aushadhi server lane (branch + blob pins) in a separate, explicitly authorised change. The same guard would reject
+PR #122's nine migration files. Until then the draft PR's `wp10-g2-offline-verification` check is expected to fail.
 
 The seven e-Aushadhi smoke failures are client/UX/packaging files this package does not touch
 (`ux10-consistency, ux6-layout, ux61-card-colours, ux62-controls, ux7-composition-table, ux91-composition-toolbar,
