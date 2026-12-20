@@ -13,7 +13,7 @@ Rollbacks: `supabase/rollback-evidence/db-stability-20261219/`.
 
 ## Pending / not yet applied
 
-- `20261219120000_etl_jobs_batched_cleanup` — written and reviewed, **not applied**: the Supabase-side confirmation prompt for `apply_migration` was not answered (timed out after 230 s). A read-only check confirmed nothing was applied. The DDL was deliberately not routed through `execute_sql` to bypass that gate. Needs owner approval of the prompt, then a retry. Not part of the PR until applied.
+- `20261220021133_etl_jobs_batched_cleanup` — written and reviewed, **not applied**: the Supabase-side confirmation prompt for `apply_migration` was not answered (timed out after 230 s). A read-only check confirmed nothing was applied. The DDL was deliberately not routed through `execute_sql` to bypass that gate. Needs owner approval of the prompt, then a retry. Not part of the PR until applied.
 - Job 48 **scheduled** run (22:50 UTC today, then 02:50 UTC) has not been observed yet. Closure of WP-05 requires `cron.job_run_details` showing `succeeded`.
 
 ## WP-05 root cause
@@ -40,3 +40,10 @@ Consumers: only `public.fn_stock_purchase_value_summary` (SECURITY DEFINER) → 
 
 - `authenticated` held `MAINTAIN` on two small MVs: fixed (#1, #2). The expensive `mv_mis_executive_summary` was not exposed.
 - `cleanup_old_jobs` executable by `authenticated`, no client use found: narrowed in the pending ETL migration.
+
+## Update 2026-12-20 (UTC)
+
+- **Job 48 scheduled run 2026-12-19 22:50 UTC (= 04:20 IST 20 Dec): `succeeded`** (`REFRESH MATERIALIZED VIEW`, 1.5 s, runid 383398) — first success since 2026-05-21. Post-run reconciliation: unique grain 1995 rows, rm_receiving 1,220,400.42 = source, item 1122 single row 73,985.96, other sections = `v_stock_current_by_item`. Second scheduled run (02:50 UTC / 08:20 IST) — see below.
+- No further unclean restart: `pg_postmaster_start_time()` = 2026-12-19 12:28:54 UTC.
+- **Applied `20261220021133_etl_jobs_batched_cleanup`** (via `apply_migration`, after the owner answered the confirmation prompt). Regression test `supabase/tests/db_stability/etl_jobs_cleanup.sql` PASS on production (rolled back). 133,069 rows eligible, 128 queued/in_progress/error rows protected; cron `etl_jobs_cleanup_batched_night` active; first run 20:12 UTC. Test note: `etl_jobs` has an insert trigger that rewrites `validation_status`, `vreg_date_extracted` and `error_text` on done rows, so those protections are asserted on real rows.
+- Other sessions applied `ei_*` migrations today (20261219015925 … 20261219130451); they are class A drift (remote-only) in `MIGRATION_DRIFT_CLASSIFICATION.md`.

@@ -1,4 +1,4 @@
--- Rollback for 20261219120000_etl_jobs_batched_cleanup.sql
+-- Rollback for 20261220021133_etl_jobs_batched_cleanup.sql
 -- Rows already deleted by the batched clean-up are NOT restorable from this script (they were `done` jobs past retention;
 -- the audit trail in etl_job_status_history was not touched). Stop further deletion first:
 SELECT cron.unschedule('etl_jobs_cleanup_batched_night');

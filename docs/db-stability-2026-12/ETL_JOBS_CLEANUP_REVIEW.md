@@ -10,7 +10,7 @@ Problem: weekly cron job 7 `cleanup_old_jobs(60)` fails (enum has no `'cancelled
 - 422 `done` rows carry `error_text`: kept. Validation status of all `done` rows is ACCEPTED/null.
 - Eligible under the rule: **133,186** rows.
 
-## Design (migration `20261219120000_etl_jobs_batched_cleanup`, pending apply)
+## Design (migration `20261220021133_etl_jobs_batched_cleanup`, pending apply)
 Only `status='done'`, finished > 60 days, `error_text IS NULL`, validation ACCEPTED, and VREG date null or before current IST financial-year start. Never queued/in_progress/error. 2,000-row batches, 30 s statement timeout, 2 s lock timeout, advisory lock, deferral if another session has been active > 20 s, logged in `app_private.etl_jobs_cleanup_log`. Scheduled 01:30–03:29 IST (`12,22,32,42,52 20-21 * * *` UTC), ≤ 20,000 rows/night (~7 nights to drain). No VACUUM FULL; autovacuum reclaims. `cleanup_old_jobs` is kept (service_role only) and delegates to the batch function.
 
 Tests: `supabase/tests/db_stability/etl_jobs_cleanup.sql` (rolled back). Rollback: `supabase/rollback-evidence/db-stability-20261219/rollback_etl_jobs_batched_cleanup.sql`.
