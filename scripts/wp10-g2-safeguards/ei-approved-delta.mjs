@@ -468,7 +468,50 @@ export const runtimeReliabilityPins = (branch) => (branch === RUNTIME_RELIABILIT
 export const EAUSHADHI_SERVER_BRANCH = "claude/bold-wozniak-mmhuxw";
 export const EAUSHADHI_CHANGE_TYPES = Object.freeze(["NEW_MIGRATION", "HISTORICAL_REGISTRATION", "SERVER_TEST", "EDGE_FUNCTION"]);
 // EAUSHADHI_SERVER_PINS_BEGIN
-export const EAUSHADHI_SERVER_PINS = Object.freeze({});
+export const EAUSHADHI_SERVER_PINS = Object.freeze({
+  "supabase/functions/eaushadhi-support-doc-verify/index.ts": { blob: "693cd4c2bf9b0ca73763a093978d3de5e1ee1552", type: "EDGE_FUNCTION" },
+  "supabase/migrations/20260901144223_create_regulatory_foundation.sql": { blob: "7cf7901553569f4a6dd634c00fd62141fda6e9fe", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20260901150723_add_immutable_source_capture_and_relational_resolution.sql": { blob: "9c8423df550512ac8570e797fd93c3ac18032923", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20260902093158_eaushadhi_portal_review_and_readiness_layer_v2.sql": { blob: "e129bb8ada2916ea67ea754957797dbed043f2d6", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20260902100248_eaushadhi_product_review_overlay_v2.sql": { blob: "5852bc39acfc5231ec0b39ac8ba4f202b43db668", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20260902101044_eaushadhi_pharmacological_action_review_and_evidence_status_v2.sql": { blob: "908d977d16fa28f9af6c0038986f313dbfb60f9c", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20260907150958_eaushadhi_first_controlled_worker_lifecycle.sql": { blob: "47fe341d6adffe7370bfdb3026b83f99991b8ad1", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20260908085948_eaushadhi_product_portal_classification_review.sql": { blob: "70c0c881ba15545fd3934c76d9733f5149b075cd", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20261025163252_wp07_ux1_2_worklist_classification.sql": { blob: "50b5f4f5f4d138a256304054a8c1df10b291d48f", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20261025173239_wp07_ux1_four_eyes.sql": { blob: "f8fb5b7b9950a0e1b4efe8dcb6a1742d31767ef8", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20261026133841_wp07_ux2_stage_review_state.sql": { blob: "cd7a3710e73f29fa1a9ef924a7974ca396482665", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20261027135522_wp07_ux3_bulk_seed_review_rows.sql": { blob: "c3fcb3eb01788fd4ae8b7052870bb909c2966977", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20261027161124_wp07_ux4_saved_for_review_by.sql": { blob: "46f9bd7feda2bc375091a9bf72086e18cbb333dc", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20261029141456_wp07_pkg2_correction_note_separator.sql": { blob: "09b4fee3fb07bb57e6de94dd4f57b89dd763309e", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20261029141512_wp07_pkg3a_portal_entry_gate.sql": { blob: "146a5c08637bdd2c68f9b41f460651edb9218977", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20261029144643_wp07_pkg1_portal_option_capture_load.sql": { blob: "1f43d13f5319ccc42b319f3b5026c6f43d203199", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20261031102139_eaushadhi_ux9_bulk_source_reference.sql": { blob: "047bf5a2ae1f6efb1f9b8f760923f4f7aab458ed", type: "HISTORICAL_REGISTRATION" },
+  "supabase/migrations/20261220143000_eaushadhi_server_final_projection.sql": { blob: "cbc988b3140f1efae21fee4c480d9f8c6c0a6440", type: "NEW_MIGRATION" },
+  "supabase/migrations/20261220143100_eaushadhi_anon_rpc_execute_hardening.sql": { blob: "679face770c8e390237b34e617909165d8c60c15", type: "NEW_MIGRATION" },
+  "supabase/tests/eaushadhi/00_fixture.sql": { blob: "3b79a9e961492136e053c3c7eb78eb2b59243df0", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/01_migration_acceptance.sql": { blob: "ce3b7ba02c6699fb0823069326eea7bc146c862b", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/02_inventory_source_acceptance.sql": { blob: "e2a9a7c03274b684fc2e0633a72a45ebc97068c6", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/03_preparation_validation_acceptance.sql": { blob: "114d72a7b07dcf6cf7bfea65103ac71d774a87c4", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/04_permissions_four_eyes_acceptance.sql": { blob: "c194b6222b98c31f1396ebc47a576c39d4bd5e43", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/05_version_hash_audit_acceptance.sql": { blob: "15508fb5a13fa8c7a4b62ffa658751280e940bc7", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/06_qc_evidence_acceptance.sql": { blob: "64f7c80120e94fbbfa12304958b39a79689802f5", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/07_portal_lifecycle_acceptance.sql": { blob: "1a36420d59406e4fe521a397ac0330386cf1f4df", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/08_completeness_acceptance.sql": { blob: "907a4ca85085de08eab9dc111ff2d271d430d0d9", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/09_idempotency_concurrency_acceptance.sql": { blob: "bd6b3565efc196759f2ce94856c682798a4f833b", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/10_scale_acceptance.sql": { blob: "6a86217ce62b5b78bf9fdb37e15b123f7a91cf20", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/11_closure_semantics_acceptance.sql": { blob: "a5cbf1c6774ff2731579cd1838fa6a579c3f0073", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/12_support_doc_verifier_acceptance.sql": { blob: "11f1c63a96fe29cef9606e77ed6614c57c873e7b", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/13_production_authorization_compat.sql": { blob: "46a4f872b8257d56ee3041639c87aef6d9abfe46", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/bench/perf_evidence.sql": { blob: "65416bfdb2fb43e3d5cc6f0177c1d4d0dbdd1461", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/catalog/10_catalog_functions.sql": { blob: "3f832c97290eaf7bcfd81647768d40f305645461", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/catalog/11_catalog_tables.sql": { blob: "d8e66b579abc1ad75ae79307c280134f3205609a", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/catalog/12_grants.sql": { blob: "11902221130eb5f09640a8725160432d51917f28", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/catalog/catalog_fingerprint.sql": { blob: "8d2b1bf074e4ab8d73008cc069f78afd2d7b0d1a", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/catalog/grants_fingerprint.sql": { blob: "734591d5a95aed5bd7f0f7401d82d0bdbd95c3e7", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/catalog/prod_fingerprint_20261220.txt": { blob: "e8d0315b0e185e08ddf840d0dd79167a45d9b5a8", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/fixtures/live_governance_contract_20261220.sql": { blob: "ded5d173176f93b09a297f7bfc9fe8aea2ff1501", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/fixtures/scenario_helpers.sql": { blob: "d24dac8639125f72c9b78c58f816542e0d418822", type: "SERVER_TEST" }
+});
 // EAUSHADHI_SERVER_PINS_END
 const EA_MIGRATION_RE = /^supabase\/migrations\/\d{14}_(eaushadhi|wp07)_[a-z0-9_]+\.sql$/;
 const EA_TEST_RE = /^supabase\/tests\/eaushadhi\/[A-Za-z0-9_./-]+$/;
