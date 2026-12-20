@@ -2,11 +2,11 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261219-pr18";
-import * as M from "./periodic-reporting-model.js?v=20261219-pr18";
-import * as E from "./periodic-reporting-evidence.js?v=20261219-pr18";
-import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261219-pr18";
-import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261219-pr18";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261219-pr19";
+import * as M from "./periodic-reporting-model.js?v=20261219-pr19";
+import * as E from "./periodic-reporting-evidence.js?v=20261219-pr19";
+import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261219-pr19";
+import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261219-pr19";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -38,8 +38,8 @@ class Flow {
     if (this.pend) { this.pg.text(ML, this.pend.y + 9, this.pend.title, { size: 8.6, bold: true, color: INK }); this.pend = null; }
   }
   gap(h) { this.y += h; }
-  h1(num, title, { page = false } = {}) {
-    if (page && this.y > TOP + 1) this.newPage(); else this.need(120);
+  h1(num, title, { page = false, min = 120 } = {}) {
+    if (page && this.y > TOP + 1) this.newPage(); else this.need(min);
     this.outline.push({ num, title, page: this.pageNo(), level: 1 });
     this.pg.text(ML, this.y + 12, num ? `${num}  ${title}` : title, { size: 12.5, bold: true, color: ACC });
     this.pg.line(ML, this.y + 18, ML + W, this.y + 18, { color: ACC, lw: 0.9 });
@@ -331,7 +331,7 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
     }
     if (terrR?.rows?.length) {
       const top = M.topByCurrent(terrR.rows, Math.min(n, 6));
-      const rsn = M.unassignedReasons(doc), note = M.territoryNote(terrR.rows, { reasons: rsn, money: rs }); if (note) f.note(note);
+      const rsn = M.unassignedReasons(doc), note = M.territoryNote(terrR.rows, rsn.length ? { short: true } : { money: rs }); // the reasons are in the table below: never stated twice if (note) f.note(note);
       if (rsn.length) {
         const NAMES = { CLASSIFICATION_MISSING: "Debtor classification missing (draft debtor)", KYC_INCOMPLETE: "Debtor KYC incomplete", IDENTITY_UNMAPPED: "Customer identity not mapped to a debtor" };
         f.h2("Sales not assigned to a territory, by reason");
@@ -340,7 +340,7 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
     }
     const cvs = doc.kind === "monthly" ? M.salesCoverageSummary(doc) : null, cvd = doc.kind !== "monthly" ? M.salesCoverageDays(doc) : null;
     if (cvs?.observedDays) { f.h2("Sales source coverage for the month (raw against mapped rows)"); f.table({ cols: [{ h: "Reading" }, { h: "Value", n: 1 }], rows: [["Days with raw and mapped counts", fmtInt(cvs.observedDays)], ["Raw rows", fmtInt(cvs.raw)], ["Mapped rows", fmtInt(cvs.mapped)], ["Days where mapped differs from raw", fmtInt(cvs.differingDays)]], widths: [300, 120], size: 7.8 }); }
-    { const ru = M.rawUnmapped(doc); if (ru && ru.unmapped) { f.h2("Raw sales rows that are not mapped, and their value"); f.table({ cols: [{ h: "Cause" }, { h: "Raw rows", n: 1 }, { h: "Sales value", n: 1 }], rows: ru.causes.map((c) => [c.label, c.rows === null ? "—" : fmtInt(c.rows), c.value === null ? "—" : rs(c.value)]), total: ["Not mapped", fmtInt(ru.unmapped), rs(ru.value)], widths: [270, 70, 100], size: 7.8, maxLines: 2 }); f.note(`${fmtInt(ru.unmapped)} of ${fmtInt(ru.rows)} raw rows (${rs(ru.value)}${ru.share != null ? `, ${fmtPct(ru.share)} of raw sales value` : ""}) are not in the mapped figures above${ru.top.length ? `; the largest are ${ru.top.slice(0, 3).map((x) => `${x.item} (${rs(x.value)})`).join(", ")}` : ""}. They are items with no SKU alias; adding an alias is a master-data decision, so they are reported here and not added to the sales totals.`); } }
+    { const ru = M.rawUnmapped(doc); if (ru && ru.unmapped) { f.h2(`Raw sales rows that are not mapped, and their value${ru.from && ru.to ? ` (${fmtDate(ru.from)}${ru.from === ru.to ? "" : ` to ${fmtDate(ru.to)}`})` : ""}`); f.table({ cols: [{ h: "Cause" }, { h: "Raw rows", n: 1 }, { h: "Sales value", n: 1 }], rows: ru.causes.map((c) => [c.label, c.rows === null ? "—" : fmtInt(c.rows), c.value === null ? "—" : rs(c.value)]), total: ["Not mapped", fmtInt(ru.unmapped), rs(ru.value)], widths: [270, 70, 100], size: 7.8, maxLines: 2 }); f.note(`${fmtInt(ru.unmapped)} of ${fmtInt(ru.rows)} raw rows (${rs(ru.value)}${ru.share != null ? `, ${fmtPct(ru.share)} of raw sales value` : ""}) are not in the mapped figures above${ru.top.length ? `; the largest are ${ru.top.slice(0, 3).map((x) => `${x.item} (${rs(x.value)})`).join(", ")}` : ""}. They are items with no SKU alias; adding an alias is a master-data decision, so they are reported here and not added to the sales totals.`); } }
     if (cvd?.rows.length) {
       f.h2("Sales source coverage for the period (raw against mapped rows)");
       f.table({ cols: [{ h: "Date" }, { h: "Raw rows", n: 1 }, { h: "Mapped rows", n: 1 }, { h: "Reading" }], rows: cvd.rows.map((r) => [fmtDate(r.date), r.raw === null ? "—" : fmtInt(r.raw), r.mapped === null ? "—" : fmtInt(r.mapped), r.reading]), widths: [110, 70, 80, 230], size: 7.6, maxLines: 2 });
@@ -487,7 +487,7 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
 
   // ---- reporting basis ----------------------------------------------------------------------------------------------------------------
   const checks = reconcile(doc, annexures), bad = checks.filter((c) => !c.skip && !isAgreed(c)), skipped = checks.filter((c) => c.skip);
-  f.h1("", "Reporting basis");
+  f.h1("", "Reporting basis", { min: 70 });
   const dates = [];
   if (sd.pipeline.read) dates.push(`production pipeline read ${fmtDate(sd.pipeline.read)}`);
   if (sd.fg.asOf || sd.fg.read) dates.push(`finished-goods stock ${sd.fg.asOf ? `as at ${fmtDate(sd.fg.asOf)}` : `read ${fmtDate(sd.fg.read)}`}`);

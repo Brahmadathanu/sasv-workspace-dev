@@ -26,11 +26,12 @@ test("a provisional line is shown separately, never as an established value, and
   const doc = await withClasses(), st = ST.statementOf(doc, ["WIP", "FG_BULK", "BOTTLED"]);
   assert.equal(st.state, "OK", st.why);
   const m = ST.tableModel(st);
-  assert.ok(m.some((r) => r.cls === "Provisional" && /^prov\. 12\.50$/.test(r.value)));
-  assert.ok(m.some((r) => r.cls === "Unavailable" && r.note === "Rm rate missing"));
+  assert.ok(m.some((r) => r.cls === "Provisional" && r.value === "12.50" && /^Provisional/.test(r.remarks)), "a number only; the qualification is in Remarks");
+  assert.ok(m.some((r) => r.cls === "Unavailable" && r.value === "" && r.remarks === "No value: a raw-material rate is missing"));
   assert.equal(st.complete, false); assert.equal(st.grand, null);
-  assert.ok(ST.totalsRows(st).some(([k]) => /Established total/.test(k)) && ST.totalsRows(st).some(([k, v]) => /Provisional total/.test(k) && /^prov\./.test(v)));
-  assert.ok(!ST.totalsRows(st).some(([k]) => k === "Statement total" || /Established plus provisional/.test(k)), "no combined total while lines are unavailable");
+  const ln = ST.statementLines(st);
+  assert.ok(ln.some((l) => l.t === "avail" && /Established amount/.test(l.product) && l.value === "100.25") && ln.some((l) => l.t === "avail" && /Provisional amount, separate/.test(l.product) && l.value === "12.50"));
+  assert.ok(ln.some((l) => l.t === "grand" && l.value === "" && /Incomplete/.test(l.remarks)) && !ln.some((l) => /Established plus provisional/.test(l.product)), "no combined total while lines are unavailable");
   const html = ST.statementHtml(doc, ["WIP", "FG_BULK", "BOTTLED"]);
   assert.match(html, /data-valuation-classes="1"/); assert.match(html, /No statement total is shown/);
 });
@@ -46,14 +47,13 @@ test("a provisional value must rest on quantity and rate and cannot sit beside a
 test("CSV keeps every earlier column and adds class, reason and the exact provisional value; PDF states the classes", async () => {
   const doc = await withClasses(), ALL = ["WIP", "FG_BULK", "BOTTLED"];
   const csv = Buffer.from(ST.statementCsv(doc, ALL)).toString("utf8").replace(/^\uFEFF/, "").split("\r\n");
-  assert.deepEqual(csv[0].split(",").slice(0, 14), ["Stage", "Product ID", "Product", "SKU ID", "SKU", "Batch", "Sub-stage", "UOM", "Quantity", "Rate", "Rate basis", "Value", "Value basis", "Standard-cost estimate"]);
-  assert.deepEqual(csv[0].split(",").slice(14), ["Valuation class", "Valuation reason", "Provisional value"]);
-  const prov = csv.map((l) => l.split(",")).find((c) => c[14] === "Provisional");
-  assert.equal(prov[16], "12.50", "the provisional value is the server's exact token"); assert.equal(prov[11], "", "no established value");
+  assert.deepEqual(csv[0].split(","), ["Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
+  const prov = csv.map((l) => l.split(",")).find((c) => /^Provisional/.test(c[8] || ""));
+  assert.equal(prov[7], "12.50", "the provisional value is the server's exact token"); assert.equal(prov[8].replace(/^"|"$/g, "").startsWith("Provisional"), true);
   assert.match(pdfOf(ST.statementPdf(doc, ALL)), /1 provisional · 1 unavailable/);
 });
 test("raw unmapped sales: reconciled significance is read; an inconsistent block is refused", () => {
-  const mk = (u) => ({ sections: { sales_coverage: { status: "AVAILABLE", data: { raw_unmapped: u } } } });
+  const mk = (u, kind = "daily") => ({ kind, sections: { sales_coverage: { status: "AVAILABLE", data: { raw_unmapped: { ...(u || {}), unmapped_rows: 999999 }, report_period_raw_unmapped: u } } } });
   const ok = { contract: "SALES_RAW_UNMAPPED_V1", raw_rows: 5579, raw_value: 8317576.21, unmapped_rows: 111, unmapped_value: 145097.18, unmapped_value_share_pct: 1.74, causes: [{ cause: "SKU_ALIAS_MISSING", rows: 111, value: 145097.18, items: 10 }], top_items: [{ item: "CHARMA MAHIMA 75 GM", cause: "SKU_ALIAS_MISSING", rows: 24, value: 44975.56 }] };
   const r = M.rawUnmapped(mk(ok));
   assert.equal(r.unmapped, 111); assert.equal(r.share, 1.74); assert.equal(r.causes[0].label, "No SKU alias for the item"); assert.equal(r.top[0].item, "CHARMA MAHIMA 75 GM");
@@ -95,13 +95,12 @@ test("actual-sized statement: unavailable count is 14 (not every unvalued line),
   const rows = csv.replace(/^\uFEFF/, "").split("\r\n").slice(1, 1 + 2 + 61).map((l) => l.split(","));
   assert.ok(ST.tableModel(st).filter((r) => r.token !== "WIP").every((r) => r.uom && r.uom !== "—"), "no stock line is missing its unit");
   assert.equal(ST.exceptionSummary(st), "5 internal review, 4 late balance, 3 cost gap, 1 no snapshot, 1 RM rate missing");
+  if (process.env.WRITE_PDF) (await import("node:fs")).writeFileSync(process.env.WRITE_PDF, ST.statementPdf(doc, ALL));
   const bytes = ST.statementPdf(doc, ALL), text = pdfOf(bytes), pages = (Buffer.from(bytes).toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length;
-  assert.ok(pages <= 2, `no orphan third page (${pages})`);
-  assert.match(text, /61 lines: 18 established · 29 provisional · 14 unavailable/);
-  assert.match(text, /Totals . not a complete statement total/); assert.match(text, /No statement total is shown: 14 lines have no value yet/);
+  assert.ok(pages <= 3, `compact (${pages} pages for 70 rows)`);
+  assert.match(text, /61 stock lines: 18 established · 29 provisional · 14 unavailable/);
+  assert.match(text, /Grand Total \(A\+B\+C\)/); assert.match(text, /Incomplete: no complete total is shown \(14 lines have no value yet/); assert.match(text, /Subtotal \(A\)/); assert.doesNotMatch(text, /No statement total is shown/);
   assert.doesNotMatch(text, /\.\.\./, "no truncated cell or note");
-  assert.doesNotMatch(text, /Bulk|Packed/, "no repeated Bulk/Packed detail");
-  assert.match(text, /Pack size/);
   assert.ok(rows.length > 0);
 });
 test("infographic: the 117 stock-record exceptions are bound from the server's reconciled priority block, once", async () => {
@@ -114,4 +113,13 @@ test("infographic: the 117 stock-record exceptions are bound from the server's r
   const card = briefingCards(doc).find((c) => c.id === "materials");
   const hits = card.groups.flatMap((g) => g.rows).filter((r) => /stock-record exception/.test(r.label));
   assert.equal(hits.length, 1); assert.equal(hits[0].value, "117");
+});
+test("raw unmapped sales: the report-period field is used, never month-to-date; a null period reads as not applicable", () => {
+  const u = { contract: "SALES_RAW_UNMAPPED_V1", from: "2026-12-07", to: "2026-12-13", raw_rows: 2244, raw_value: 3442822.55, unmapped_rows: 45, unmapped_value: 70750.32, unmapped_value_share_pct: 2.06, causes: [], top_items: [] };
+  const mkd = (extra, kind) => ({ kind, sections: { sales_coverage: { status: "AVAILABLE", data: extra } } });
+  assert.equal(M.rawUnmapped(mkd({ raw_unmapped: { ...u, unmapped_rows: 204 }, report_period_raw_unmapped: u }, "weekly")).unmapped, 45);
+  assert.equal(M.rawUnmapped(mkd({ raw_unmapped: u, report_period_raw_unmapped: null }, "weekly")), null, "no applicable period: month-to-date is not substituted");
+  assert.equal(M.rawUnmapped(mkd({ raw_unmapped: u }, "daily")), null, "a daily or weekly report never falls back to month-to-date");
+  assert.equal(M.rawUnmapped(mkd({ raw_unmapped: u }, "monthly")).unmapped, 45, "a monthly report's period is the month");
+  assert.equal(M.rawUnmapped(mkd({ report_period_raw_unmapped: u }, "weekly")).from, "2026-12-07");
 });

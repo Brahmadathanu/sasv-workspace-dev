@@ -124,7 +124,7 @@ test("one Sales-style date control per report; views sit inside the report; idle
 });
 
 const pickStages = async (p, stages) => { for (const t of ["WIP", "FG_BULK", "BOTTLED"]) await p.setChecked(`.pr-lens input[name="stage"][value="${t}"]`, stages.includes(t)); };
-const screenTable = (p) => p.locator(".pr-lens table[data-statement] tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.firstChild && c.firstChild.nodeType === 3 ? c.firstChild.textContent.trim() : c.textContent.trim())));
+const screenTable = (p) => p.locator(".pr-lens table[data-statement] tbody tr:not(.pw-sub)").evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.firstChild && c.firstChild.nodeType === 3 ? c.firstChild.textContent.trim() : c.textContent.trim())));
 const pdfText = async (path) => { const { execFileSync } = await import("node:child_process"); return execFileSync("pdftotext", ["-layout", path, "-"]).toString(); };
 const csvCells = (txt) => txt.replace(/^\uFEFF/, "").trim().split(/\r?\n/).map((l) => l.split(","));
 
@@ -171,27 +171,30 @@ for (const [name, wipState] of [["a departmental statement (no Finance approval)
     assert.equal(await p.locator('.pr-lens [data-act="share-image"]').count(), 0); assert.equal(await p.locator('.pr-lens [data-act="wip-xlsx"]').count(), 0);
     const rows = await screenTable(p);
     assert.equal(rows.length, 3, "two WIP lines and one bottled line");
-    assert.deepEqual(rows.map((r) => r[0]), ["Work in process", "Work in process", "Bottled stock"], "stage order");
+    assert.deepEqual(rows.map((r) => r[0]), ["Work in process", "", "Bottled stock"], "stage order (the stage is named once per group)");
+    assert.deepEqual(await p.locator(".pr-lens table[data-statement] thead th").allInnerTexts(), ["Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
+    assert.ok((await p.locator(".pr-lens table[data-statement] tr.pw-sub").allInnerTexts()).some((x) => /Grand Total \(A\+B\)/.test(x)), "dynamic lettering for the selected stages");
     const [pdfDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="pdf"]')]);
     assert.equal(pdfDl.suggestedFilename(), "SASV-Manufacturing-Inventory-2026-11-WIP-BOTTLED.pdf");
     const pdfPath = await pdfDl.path(), txt = await pdfText(pdfPath);
-    for (const r of rows) for (const cell of [r[1], r[4], r[5], r[6]]) assert.ok(txt.replace(/\s+/g, " ").includes(cell), `PDF carries the displayed "${cell}"`);
+    for (const r of rows) for (const cell of [r[1].split(" ")[0], r[4], r[6], r[7]].filter(Boolean)) assert.ok(txt.replace(/\s+/g, " ").includes(cell), `PDF carries the displayed "${cell}"`);
     assert.doesNotMatch(txt, /bank|certif|infographic/i);
     const [csvDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="csv"]')]);
     assert.equal(csvDl.suggestedFilename(), "SASV-Manufacturing-Inventory-2026-11-WIP-BOTTLED.csv");
     const raw = fs.readFileSync(await csvDl.path(), "utf8"), cells = csvCells(raw);
-    assert.deepEqual(cells[0], ["Stage", "Product ID", "Product", "SKU ID", "SKU", "Batch", "Sub-stage", "UOM", "Quantity", "Rate", "Rate basis", "Value", "Value basis", "Standard-cost estimate", "Valuation class", "Valuation reason", "Provisional value"]);
+    assert.deepEqual(cells[0], ["Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
     const blank = cells.findIndex((c) => c.length === 1 && c[0] === ""), table = blank < 0 ? cells : cells.slice(0, blank);
     assert.ok(blank < 0 || cells.slice(blank + 1).every((c) => c[0] === "Note"), "only notes follow the table");
-    assert.equal(table.length - 1, rows.length, "the CSV has exactly the displayed lines");
+    const lineCsv = table.slice(1).filter((c) => c[2] !== "");
+    assert.equal(lineCsv.length, rows.length, "the CSV has exactly the displayed stock lines (plus the subtotal rows)");
     const { roundToken, fmtToken } = await import("../../../public/shared/js/periodic-reporting-contract.js");
-    table.slice(1).forEach((c, i) => {
-      assert.equal(c[0], rows[i][0]); assert.equal(c[2], rows[i][1]); assert.equal(c[7], rows[i][3]);
-      assert.equal(fmtToken(c[8], 3), rows[i][4], "quantity: the CSV source figure rounds to the displayed one");
-      assert.equal(fmtToken(c[9], 4), rows[i][5]); assert.equal(fmtToken(c[11], 2), rows[i][6].replace(/\s.*$/, ""));
-      for (const k of [8, 9, 11]) assert.match(c[k], /^-?\d+(\.\d+)?$/, "native numeric: no thousands separator, no quotes, no currency");
+    lineCsv.forEach((c, i) => {
+      if (rows[i][0]) assert.equal(c[0], rows[i][0]); assert.equal(c[5], rows[i][5]);
+      assert.equal(fmtToken(c[4], 3), rows[i][4], "quantity: the CSV source figure rounds to the displayed one");
+      assert.equal(fmtToken(c[6], 4), rows[i][6]); assert.equal(fmtToken(c[7], 2), rows[i][7]);
+      for (const k of [4, 6, 7]) assert.match(c[k], /^-?\d+(\.\d+)?$/, "native numeric: no thousands separator, no quotes, no currency");
     });
-    assert.ok(cells.some((c) => c[9] === "85.3333333"), "source precision is kept unrounded");
+    assert.ok(cells.some((c) => c[6] === "85.3333333"), "source precision is kept unrounded");
     void roundToken;
     await app.close();
   });
@@ -206,8 +209,8 @@ test("Manufacturing statement: a line without a rate stays blank, no total is sh
   assert.match(t, /No rate for product at cutoff/i); assert.match(t, /No statement total is shown: 1 line has no value yet/);
   assert.doesNotMatch(t, /Statement total/);
   const [csvDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="csv"]')]);
-  const cells = csvCells(fs.readFileSync(await csvDl.path(), "utf8")), line = cells.find((c) => c[5] === "A102");
-  assert.equal(line[9], ""); assert.equal(line[11], ""); assert.equal(line[8], "300.5");
+  const cells = csvCells(fs.readFileSync(await csvDl.path(), "utf8")), line = cells.find((c) => c[2] === "A102");
+  assert.equal(line[6], ""); assert.equal(line[7], ""); assert.equal(line[4], "300.5");
   await app.close();
 });
 

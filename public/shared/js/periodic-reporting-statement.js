@@ -8,9 +8,9 @@
 //   BANK_MANUFACTURING_CLOSE_V1                    the existing server close (qualified; every figure present). Its bank-issue fields are the server's own safeguard and stay there.
 //   DEPARTMENTAL_MANUFACTURING_STATEMENT_V1        the departmental statement requested under server PR #638 (see PERIODIC_REPORTING_DEPARTMENTAL_STATEMENT_CONTRACT_20261218.md):
 //                                                  historical-cutoff rows, figures may be null with a reason, no bank total and no bank-issue right.
-import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261219-pr18";
-import { esc } from "./periodic-reporting-charts.js?v=20261219-pr18";
-import { PdfDoc, textWidth } from "./periodic-reporting-pdf.js?v=20261219-pr18";
+import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261219-pr19";
+import { esc } from "./periodic-reporting-charts.js?v=20261219-pr19";
+import { PdfDoc, textWidth } from "./periodic-reporting-pdf.js?v=20261219-pr19";
 
 export const BANK_CONTRACT = "BANK_MANUFACTURING_CLOSE_V1";
 export const DEPT_CONTRACT = "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1";
@@ -138,9 +138,44 @@ const classCounts = (rows) => rows.reduce((a, r) => { if (r.stage !== "WIP" && p
 // ---- the combined table, one model for the screen, the PDF and the CSV ---------------------------------------------------------------------------
 export const detailOf = (r) => [r.sku_name ? `SKU ${r.sku_name}` : null, r.batch_number ? `Batch ${r.batch_number}` : null, r.substage ? SUBSTAGE_LABEL[r.substage] || String(r.substage).replace(/_/g, " ").toLowerCase() : null].filter(Boolean).join(" · ");
 const productOf = (r) => r.product_name || (r.product_id != null ? `Product ${r.product_id}` : "Product not identified");
-/** The displayed cells of every line, exactly as the screen and the PDF print them. */
+/** Remarks in plain words for a line that is not an established, evidenced value. */
+export const REMARK_TEXT = Object.freeze({ INTERNAL_SOURCE_REVIEW_REQUIRED: "No value: raw-material source under internal review", HISTORICAL_BALANCE_DISCREPANCY: "No value: recorded and dated balances differ (late entry)", BULK_COST_COMPONENT_INCOMPLETE: "No value: a bulk cost component is incomplete", NO_COSTING_SNAPSHOT_FOR_PRODUCT: "No value: no costing for this product", NO_SKU_COST_SNAPSHOT: "No value: no costing for this pack", RM_RATE_MISSING: "No value: a raw-material rate is missing", UOM_INCONSISTENT: "No value: the cost unit differs from the stock unit", BATCH_IDENTITY_NOT_ESTABLISHED: "No value: the batch is not identified", SKU_PACK_SIZE_OR_UOM_MISMATCH: "No value: the costed pack differs from the SKU master", SKU_ALLOCATION_REVIEW: "No value: pack cost allocation under review", SKU_MATERIAL_RATE_MISSING: "No value: a pack material rate is missing", SKU_COST_BLOCKED: "No value: the pack cost is blocked" });
+const STOCK_STATUS = Object.freeze({ WIP: "In process", FG_BULK: "In stock", BOTTLED: "In stock" });
+const remarkOf = (r) => (r.stage === "WIP" ? (isTok(r.estimated_value) ? "Standard-cost estimate; not an evidenced value" : present(r.unvalued_reason) ? reasonText(r) : "") : isProv(r) ? "Provisional: rate warnings reviewed but not yet accepted" : r.valuation_class === "UNAVAILABLE" || (!isTok(r.value_exact) && r.valuation_class !== "ESTABLISHED") ? REMARK_TEXT[r.valuation_reason] || REMARK_TEXT[r.unvalued_reason] || `No value: ${reasonText(r).toLowerCase()}` : "");
+const numCell = (v, dp) => (isTok(v) ? fmtToken(tok(v), dp) : "");
+const valueTok = (r) => (isProv(r) ? r.value_provisional : isTok(r.value_exact) ? r.value_exact : isTok(r.estimated_value) ? r.estimated_value : null);
+export const COLUMNS = Object.freeze(["Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
+const productWithPack = (r) => (r.stage === "BOTTLED" && present(r.sku_name) ? `${productOf(r)} — ${r.sku_name}` : productOf(r));
+/** The displayed cells of every stock line (numeric cells hold numbers only, blank when unavailable), exactly as the screen and the PDF print them. */
 export function tableModel(st) {
-  return st.rows.map((r) => ({ stage: stageLabel(r.stage), product: productOf(r), detail: detailOf(r) || "—", uom: text(r.uom), qty: qty(r.quantity), rate: rate(r.rate), value: isProv(r) ? `prov. ${money(r.value_provisional)}` : !isTok(r.value_exact) && isTok(r.estimated_value) ? `est. ${money(r.estimated_value)}` : money(r.value_exact), cls: CLASS_LABEL[r.valuation_class] || "", token: r.stage, batch: text(r.batch_number), pack: r.stage === "BOTTLED" && r.sku_name ? String(r.sku_name) : "", status: statusOf(r), basis: basisText(r.rate_basis), note: isProv(r) ? "Provisional: reviewed rate warnings, not accepted" : !isTok(r.value_exact) ? (isTok(r.estimated_value) ? "Standard-cost estimate, not an evidenced value" : reasonText(r)) : "" }));
+  return st.rows.map((r) => ({ token: r.stage, stage: stageLabel(r.stage), product: productWithPack(r), batch: present(r.batch_number) ? String(r.batch_number) : "", status: r.substage ? SUBSTAGE_LABEL[r.substage] || String(r.substage).replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase()) : STOCK_STATUS[r.stage] || "",
+    qty: numCell(r.quantity, DP.qty), uom: present(r.uom) ? String(r.uom) : "", rate: numCell(r.rate, DP.rate), value: numCell(valueTok(r), DP.value), remarks: remarkOf(r), cls: CLASS_LABEL[r.valuation_class] || "",
+    raw: { qty: isTok(r.quantity) ? tok(r.quantity) : "", rate: isTok(r.rate) ? tok(r.rate) : "", value: isTok(valueTok(r)) ? tok(valueTok(r)) : "" } }));
+}
+/** The integrated statement: stock lines grouped by stage, each stage followed by its subtotal rows, then the grand total. Every figure is one the server supplied; nothing is added up here,
+ *  and unlike units are never summed (subtotals are values only). Lettering follows the selected stages. */
+export function statementLines(st) {
+  const m = tableModel(st), sel = st.selected, L = Object.fromEntries(sel.map((t, i) => [t, String.fromCharCode(65 + i)])), out = [], est = obj(st.data?.estimate_totals) || {};
+  const blank = { stage: "", product: "", batch: "", status: "", qty: "", uom: "", rate: "", value: "", remarks: "", raw: { qty: "", rate: "", value: "" } };
+  const sub = (kind, label, v, remarks, token = "") => out.push({ t: kind, ...blank, token, product: label, value: numCell(v, DP.value), remarks, raw: { qty: "", rate: "", value: isTok(v) ? tok(v) : "" } });
+  for (const t of sel) {
+    const rows = m.filter((r) => r.token === t); rows.forEach((r, i) => out.push({ t: "line", ...r, first: i === 0 }));
+    const e = obj(st.data?.stage_status?.[t]) || {}, name = `(${L[t]}) — ${stageLabel(t)}`;
+    if (t === "WIP") { if (isTok(st.totals[t])) sub("sub", `Subtotal ${name}`, st.totals[t], "", t); else if (isTok(est[t])) sub("sub", `Subtotal ${name}`, est[t], "Standard-cost estimate; not an evidenced value and not in any total", t); else sub("sub", `Subtotal ${name}`, null, e.status && e.status !== "AVAILABLE" ? "Not established for this month-end" : "No value available", t); continue; }
+    if (e.status && e.status !== "AVAILABLE") { sub("sub", `Subtotal ${name}`, null, "Not established for this month-end", t); continue; }
+    if (isTok(st.totals[t])) sub("sub", `Subtotal ${name}`, st.totals[t], "", t);
+    else { const un = Number(e.unavailable_lines || 0); sub("sub", `Subtotal ${name}`, isTok(e.established_subtotal) ? e.established_subtotal : null, `Established lines only${un ? `; ${un} line${un === 1 ? " has" : "s have"} no value` : ""}${Number(e.excluded_exception_keys || 0) ? "; stock keys excluded as exceptions" : ""}`, t); }
+    if (Number(e.provisional_lines || 0) > 0 && isTok(e.provisional_subtotal)) sub("prov", `Provisional subtotal ${name}`, e.provisional_subtotal, "Reported separately; not in the established subtotal", t);
+  }
+  const label = `Grand Total (${sel.map((t) => L[t]).join("+")})`;
+  if (st.complete) sub("grand", label, st.grand, "");
+  else {
+    sub("grand", label, null, `Incomplete: no complete total is shown (${whyNoTotal(st)})`);
+    const vt = st.vt;
+    if (vt && isTok(vt.established_total) && sel.some((t) => t !== "WIP")) sub("avail", "Established amount available, stages shown", vt.established_total, "Not a complete total");
+    if (vt && isTok(vt.provisional_total) && Number(st.classes?.PROVISIONAL || 0) > 0) sub("avail", "Provisional amount, separate", vt.provisional_total, "Not established; not in the established amount");
+  }
+  return out;
 }
 export const SHORT_REASON = Object.freeze({ INTERNAL_SOURCE_REVIEW_REQUIRED: "Internal review", HISTORICAL_BALANCE_DISCREPANCY: "Late balance", BULK_COST_COMPONENT_INCOMPLETE: "Cost gap", NO_COSTING_SNAPSHOT_FOR_PRODUCT: "No snapshot", RM_RATE_MISSING: "RM rate missing", NO_SKU_COST_SNAPSHOT: "No snapshot", UOM_INCONSISTENT: "Unit mismatch", BATCH_IDENTITY_NOT_ESTABLISHED: "Batch not identified" });
 /** A short status for the table: nothing for an established line. */
@@ -174,14 +209,15 @@ export const CAVEAT = "Departmental statement prepared for Finance review. Finan
 export function statementHtml(doc, requested) {
   const st = statementOf(doc, requested);
   if (st.state !== "OK") return unavailableHtml(st);
-  const d = st.data, m = tableModel(st), mult = st.selected.length > 1;
+  const d = st.data, lines = statementLines(st);
   const head = `<header class="pw-head"><div class="pw-org">SASV · Production</div><h1>Manufacturing Inventory Statement</h1><p class="pw-asat">Month of <b>${esc(periodLabel("wip", d.period_end))}</b> · position at <b>${esc(fmtDate(d.period_end))}</b></p><p class="pw-scope"><b>Stages:</b> ${esc(scopeText(st.selected))}</p></header>`;
-  const body = m.length ? m.map((r) => `<tr><td>${esc(r.stage)}</td><td class="pw-item">${esc(r.product)}</td><td>${esc(r.detail)}</td><td class="pw-uom">${esc(r.uom)}</td><td class="n">${esc(r.qty)}</td><td class="n">${esc(r.rate)}</td><td class="n">${esc(r.value)}${r.note ? `<small class="pw-why"> ${esc(r.note)}</small>` : ""}</td></tr>`).join("") : `<tr><td colspan="7">No inventory lines were returned for the selected stages. That is the server's answer for this month, not a value of zero.</td></tr>`;
-  const table = `<section class="pw-stage"><div class="pw-tablewrap"><table class="pw-tbl pw-stmt" data-statement="1"><thead><tr><th>Stage</th><th class="pw-item">Product</th><th>Detail</th><th class="pw-uom">UOM</th><th class="n">Quantity</th><th class="n">Rate</th><th class="n">Value</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
-  const tr = totalsRows(st);
-  const totals = tr.length ? `<section class="pw-totals"><table class="pw-tbl"><tbody>${tr.map(([k, v], i) => `<tr${k === "Statement total" && mult ? ' class="pw-total"' : ""}><td>${esc(k)}</td><td class="n">₹ ${esc(v)}</td></tr>`).join("")}</tbody></table></section>` : "";
-  const noTotal = st.complete === false ? `<p class="pr-note" role="status" data-no-total="1">No statement total is shown: ${whyNoTotal(st)}. Any figure above covers only the stage named. Nothing is estimated on this device.</p>` : "";
-  return `<article class="pw-doc" data-report="${esc(doc.report_id || "")}" data-statement-root="1">${head}${noticeLines(st).map((t) => `<p class="pr-note" role="status" data-stage-notice="1">${esc(t)}</p>`).join("")}${table}${totals}${noTotal}${classLine(st) ? `<p class="pr-note" role="status" data-valuation-classes="1">Valuation: ${esc(classLine(st))}. Established lines use accepted costing rates; provisional lines use the run's complete cost with reviewed rate warnings and are subtotalled separately; unavailable lines have no value. The work-in-process estimate is never part of a total.</p>` : ""}<footer class="pw-foot"><p>${esc(ROUNDING_NOTE)}</p>${st.footer ? `<p data-valuation-basis="1">${esc(st.footer)}</p>` : ""}<p>${esc(CAVEAT)} Cutoff ${esc(fmtInstant(d.cutoff))}${present(d.source_revision) ? ` · source revision ${esc(String(d.source_revision))}` : ""}.</p></footer></article>`;
+  const cls = (i) => (i >= 4 && i !== 5 && i !== 8 ? ' class="n"' : "");
+  const tr = (l) => { const cells = [l.t === "line" && l.first ? l.stage : l.t === "line" ? "" : "", l.product, l.batch, l.status, l.qty, l.uom, l.rate, l.value, l.remarks];
+    return `<tr class="${l.t === "line" ? "" : `pw-sub pw-${l.t}`}">${cells.map((c, i) => `<td${cls(i)}${i === 1 ? ' class="pw-item"' : ""}>${i === 8 && c ? `<small class="pw-why">${esc(c)}</small>` : esc(c)}</td>`).join("")}</tr>`; };
+  const body = (st.rows.length ? "" : `<tr><td colspan="9">No inventory lines were returned for the selected stages. That is the server's answer for this month, not a value of zero.</td></tr>`) + lines.map(tr).join("");
+  const table = `<section class="pw-stage"><div class="pw-tablewrap"><table class="pw-tbl pw-stmt" data-statement="1"><thead><tr>${COLUMNS.map((h, i) => `<th${cls(i)}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div></section>`;
+  const noTotal = st.complete === false ? `<p class="pr-note" role="status" data-no-total="1">No statement total is shown: ${whyNoTotal(st)}. Nothing is estimated on this device.</p>` : "";
+  return `<article class="pw-doc" data-report="${esc(doc.report_id || "")}" data-statement-root="1">${head}${noticeLines(st).map((t) => `<p class="pr-note" role="status" data-stage-notice="1">${esc(t)}</p>`).join("")}${table}${noTotal}${classLine(st) ? `<p class="pr-note" role="status" data-valuation-classes="1">Valuation: ${esc(classLine(st))}. Provisional lines are subtotalled separately; unavailable lines have no value; the work-in-process estimate is never part of a total.</p>` : ""}<footer class="pw-foot"><p>${esc(ROUNDING_NOTE)}</p>${st.footer ? `<p data-valuation-basis="1">${esc(st.footer)}</p>` : ""}<p>${esc(CAVEAT)} Cutoff ${esc(fmtInstant(d.cutoff))}${present(d.source_revision) ? ` · source revision ${esc(String(d.source_revision))}` : ""}.</p></footer></article>`;
 }
 export function unavailableHtml(st, { denied = false } = {}) {
   const why = denied ? "Your permissions do not include the manufacturing statement." : st?.why || "The statement is not available.";
@@ -195,85 +231,73 @@ export function refusalMessage(code, stages = null) {
   return null;
 }
 
-// ---- CSV: the combined table, source figures unrounded and native numeric ----------------------------------------------------------------------
-export const CSV_HEADER = Object.freeze(["Stage", "Product ID", "Product", "SKU ID", "SKU", "Batch", "Sub-stage", "UOM", "Quantity", "Rate", "Rate basis", "Value", "Value basis", "Standard-cost estimate", "Valuation class", "Valuation reason", "Provisional value"]);
+// ---- CSV: the same nine columns as the screen and the PDF, source figures unrounded and native numeric ---------------------------------------------
+export const CSV_HEADER = COLUMNS;
 const csvText = (v) => { if (v === null || v === undefined || v === "") return ""; let s = String(v).replace(/\r?\n/g, " "); if (/^[=+@\t]/.test(s) || /^-(?!\d)/.test(s)) s = `'${s}`; return /[",\n]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-const csvNum = (v) => (isTok(v) ? tok(v) : "");
 export function csvRows(st) {
-  return st.rows.map((r) => [stageLabel(r.stage), r.product_id ?? "", r.product_name ?? "", r.sku_id ?? "", r.sku_name ?? "", r.batch_number ?? "", r.substage ? SUBSTAGE_LABEL[r.substage] || r.substage : "", r.uom ?? "", csvNum(r.quantity), csvNum(r.rate), r.rate_basis ?? "", csvNum(r.value_exact), r.value_basis ? String(r.value_basis).replace(/_/g, " ").toLowerCase() : "evidenced inventory", csvNum(r.estimated_value), CLASS_LABEL[r.valuation_class] || "", r.valuation_reason ?? "", csvNum(r.value_provisional)]);
+  return statementLines(st).map((l) => [l.t === "line" ? l.stage : l.t === "sub" || l.t === "prov" ? stageLabel(l.token) : "", l.product, l.batch, l.status, l.raw.qty, l.uom, l.raw.rate, l.raw.value, l.remarks]);
 }
 export function statementCsv(doc, requested) {
   const st = statementOf(doc, requested);
   if (st.state !== "OK") throw new Error("The statement is not available; no CSV is produced.");
-  const numeric = new Set([1, 3, 8, 9, 11, 13, 16]);
+  const numeric = new Set([4, 6, 7]);
   const lines = [CSV_HEADER.map(csvText).join(","), ...csvRows(st).map((row) => row.map((c, i) => (numeric.has(i) && /^-?\d+(\.\d+)?$/.test(String(c)) ? String(c) : csvText(c))).join(","))];
-  const notes = [...noticeLines(st), ...(st.footer ? [st.footer] : []), ...(classLine(st) ? [`Valuation: ${classLine(st)}.`] : []), ...(st.complete === false ? [`No statement total is shown: ${whyNoTotal(st)}. Any figure above covers only the stage named.`] : [])];
+  const notes = [...noticeLines(st), ...(st.footer ? [st.footer] : [])];
   if (notes.length) lines.push("", ...notes.map((n) => [csvText("Note"), csvText(n)].join(",")));
   const body = `\uFEFF${lines.join("\r\n")}\r\n`;
   return new TextEncoder().encode(body);
 }
 export const fileStem = (doc, requested) => { const st = statementOf(doc, requested), sel = st.selected || normalizeStages(requested) || []; return `SASV-Manufacturing-Inventory-${String(doc?.to || "").slice(0, 7)}-${sel.join("-")}`; };
 
-// ---- PDF (A4 landscape, vector text, one table, repeating header, page numbers) ----------------------------------------------------------------
-const wrap = (str, size, maxW, bold = false) => { const out = []; let cur = ""; for (const w of String(str).split(/\s+/).filter(Boolean)) { const t = cur ? `${cur} ${w}` : w; if (cur && textWidth(t, size, bold) > maxW) { out.push(cur); cur = w; } else cur = t; } if (cur) out.push(cur); return out; };
+// ---- PDF (A4 landscape, vector text, one integrated table, repeating header, continuous page numbers) --------------------------------------------
+const wrap = (str, size, maxW, bold = false) => { const out = []; let cur = ""; for (let w of String(str).split(/\s+/).filter(Boolean)) { while (textWidth(w, size, bold) > maxW) { let k = w.length; while (k > 1 && textWidth(w.slice(0, k), size, bold) > maxW) k--; if (cur) { out.push(cur); cur = ""; } out.push(w.slice(0, k)); w = w.slice(k); } const t = cur ? `${cur} ${w}` : w; if (cur && textWidth(t, size, bold) > maxW) { out.push(cur); cur = w; } else cur = t; } if (cur) out.push(cur); return out.length ? out : [""]; };
 export function statementPdf(doc, requested) {
   const st = statementOf(doc, requested);
   if (st.state !== "OK") throw new Error("The statement is not available; no PDF is produced.");
-  const d = st.data, m = tableModel(st), tr = totalsRows(st);
+  const d = st.data, all = statementLines(st), c = st.classes || {}, n = (k) => Number(c[k] || 0);
   const pdf = new PdfDoc({ title: `SASV Manufacturing Inventory Statement ${d.period_end}`, subject: `Manufacturing inventory ${d.period_end}` });
-  const PW = 841.89, PH = 595.28, M = 28, ink = "#14263b", rowH = 11.8, fs = 6.8, W = PW - 2 * M;
-  // Product / Batch / Pack size / UOM / Qty / Rate / Value / Status
-  const colW = [190, 86, 92, 34, 82, 70, 92, 94], sc = W / colW.reduce((a, b) => a + b, 0), cw = colW.map((x) => x * sc);
-  const x0 = (i) => M + cw.slice(0, i).reduce((a, b) => a + b, 0);
-  const lines = []; let last = null;
-  m.forEach((r) => { if (r.token !== last) { lines.push({ t: "band", k: r.stage }); last = r.token; } lines.push({ t: "row", r }); });
-  if (!lines.length) lines.push({ t: "empty" });
-  // The closing block (counts, labelled totals, a short exception note, wrapped footnotes) is kept together on the last page.
-  const c = st.classes || {}, n = (k) => Number(c[k] || 0), un = unavailableCount(st), ex = exceptionSummary(st);
-  const block = [];
-  if (tr.length) { block.push({ t: "h", k: st.complete ? "Totals" : "Totals — not a complete statement total" }); tr.forEach(([k, v]) => block.push({ t: "tot", k, v })); }
-  const txt = [];
-  if (st.complete === false) txt.push(`No statement total is shown: ${whyNoTotal(st)}. The figures above cover only the lines that have a value.`);
-  if (ex) txt.push(`Unavailable lines (${un}): ${ex}. Each is marked in the Status column; nothing is estimated or chosen between.`);
-  txt.push(...noticeLines(st), ...(st.footer ? [st.footer] : []), ROUNDING_NOTE);
-  txt.forEach((t) => wrap(t, 6.4, W).forEach((l) => block.push({ t: "txt", k: l })));
-  const top = 100, usable = PH - top - 46, perPage = Math.floor(usable / rowH);
-  const pages = []; for (let i = 0; i < lines.length; i += perPage) pages.push(lines.slice(i, i + perPage));
-  const blockH = block.length * 8.6 + 8, lastUsed = pages.length ? pages[pages.length - 1].length * rowH : 0;
-  const blockPage = lastUsed + blockH <= usable ? pages.length - 1 : pages.length; if (blockPage === pages.length) pages.push([]);
-  const total = Math.max(1, pages.length);
-  const left = [0, 1, 2, 3, 7];
+  const PW = 841.89, PH = 595.28, M = 32, ink = "#14263b", fs = 6.8, lh = 8.0, pad = 2.4, W = PW - 2 * M;
+  const colW = [50, 172, 50, 58, 52, 26, 48, 66, 222], sc = W / colW.reduce((a, b) => a + b, 0), cw = colW.map((x) => x * sc);
+  const x0 = (i) => M + cw.slice(0, i).reduce((a, b) => a + b, 0), rightCols = [4, 6, 7];
+  const top = 98, bottom = PH - 44;
+  const lines = st.rows.length ? all : [{ t: "empty" }, ...all];
+  // Row heights from wrapped text (product, status, remarks, label): nothing is truncated.
+  const items = lines.map((l) => { if (l.t === "empty") return { l, h: 12, cells: [] };
+    const cells = [l.t === "line" && l.first ? l.stage : "", l.product, l.batch, l.status, l.qty, l.uom, l.rate, l.value, l.remarks];
+    const bold = l.t !== "line", wrapped = cells.map((v, i) => (i === 1 || i === 3 || i === 8 || i === 0 || i === 2 ? wrap(v, fs, cw[i] - 6, bold && i === 1) : [v]));
+    return { l, cells: wrapped, h: Math.max(...wrapped.map((w) => w.length)) * lh + pad * 2 - 1 }; });
+  // Pagination: a subtotal / total group never starts a page without the line before it.
+  const notes = [...noticeLines(st), ...(st.footer ? [st.footer] : []), ROUNDING_NOTE].flatMap((t) => wrap(t, 6.3, W));
+  items.push({ l: { t: "notes" }, cells: [], h: notes.length * 7.6 + 8 }); // the notes travel with the last rows: never a page of their own
+  const pages = [[]]; let y = top + 1; const cap = bottom;
+  const isTot = (it) => it.l.t !== "line" && it.l.t !== "empty";
+  items.forEach((it, i) => { if (y + it.h > cap && pages[pages.length - 1].length) { const cur = pages[pages.length - 1]; const carry = []; if (isTot(it)) { while (cur.length > 1 && isTot(cur[cur.length - 1])) carry.unshift(cur.pop()); if (cur.length > 1) carry.unshift(cur.pop()); } pages.push(carry); y = top + 1 + carry.reduce((a, x) => a + x.h, 0); } pages[pages.length - 1].push(it); y += it.h; });
+  const total = pages.length;
   const header = (pg, nn) => {
     pg.text(M, 32, "SASV · Production", { size: 8, bold: true, color: "#1d5c4d" });
-    pg.text(M, 50, "Manufacturing Inventory Statement", { size: 15, bold: true, color: ink });
-    pg.text(M, 62, `Month of ${periodLabel("wip", d.period_end)} · position at ${fmtDate(d.period_end)} · values in INR`, { size: 7.5, color: "#55606e" });
-    pg.text(M, 72, `Stages: ${scopeText(st.selected)}`, { size: 7.5, bold: true, color: ink, maxW: W });
-    pg.text(M, 82, n("ESTABLISHED") + n("PROVISIONAL") + un ? `${n("ESTABLISHED") + n("PROVISIONAL") + un} lines: ${n("ESTABLISHED")} established · ${n("PROVISIONAL")} provisional · ${un} unavailable` : `${m.length} lines`, { size: 7.5, bold: true, color: "#1d5c4d", maxW: W });
+    pg.text(M, 49, "Manufacturing Inventory Statement", { size: 15, bold: true, color: ink });
+    pg.text(M, 61, `Month of ${periodLabel("wip", d.period_end)} · position at ${fmtDate(d.period_end)} · values in INR`, { size: 7.5, color: "#55606e" });
+    pg.text(M, 71, `Stages: ${scopeText(st.selected)}`, { size: 7.5, bold: true, color: ink, maxW: W });
+    const cnt = n("ESTABLISHED") + n("PROVISIONAL") + n("UNAVAILABLE"); if (cnt) pg.text(M, 81, `${cnt} stock lines: ${n("ESTABLISHED")} established · ${n("PROVISIONAL")} provisional · ${n("UNAVAILABLE")} unavailable`, { size: 7.3, bold: true, color: "#1d5c4d", maxW: W });
     pg.rect(M, top - 12, W, 13, { fill: ink });
-    ["Product", "Batch", "Pack size", "UOM", "Quantity", "Rate", "Value", "Status"].forEach((h, i) => pg.text(left.includes(i) ? x0(i) + 3 : x0(i) + cw[i] - 3, top - 3, h, { size: 7, bold: true, color: "#ffffff", align: left.includes(i) ? "left" : "right" }));
+    COLUMNS.forEach((h, i) => pg.text(rightCols.includes(i) ? x0(i) + cw[i] - 3 : x0(i) + 3, top - 3, h, { size: 7, bold: true, color: "#ffffff", align: rightCols.includes(i) ? "right" : "left" }));
     pg.line(M, PH - 36, PW - M, PH - 36, { color: "#b9b2a3", lw: 0.4 });
-    pg.text(M, PH - 26, CAVEAT, { size: 6.6, color: "#55606e", maxW: W - 80 });
-    pg.text(M, PH - 17, `Cutoff ${fmtInstant(d.cutoff)}${present(d.source_revision) ? ` · source revision ${String(d.source_revision)}` : ""} · generated ${fmtInstant(new Date().toISOString())}`, { size: 6.2, color: "#55606e", maxW: W - 80 });
+    pg.text(M, PH - 26, CAVEAT, { size: 6.6, color: "#55606e", maxW: W - 90 });
+    pg.text(M, PH - 17, `Cutoff ${fmtInstant(d.cutoff)}${present(d.source_revision) ? ` · source revision ${String(d.source_revision)}` : ""} · generated ${fmtInstant(new Date().toISOString())}`, { size: 6.2, color: "#55606e", maxW: W - 90 });
     pg.text(PW - M, PH - 17, `Page ${nn} of ${total}`, { size: 7.5, bold: true, align: "right", color: ink });
   };
   pages.forEach((slice, pi) => {
     const pg = pdf.addPage(PW, PH); header(pg, pi + 1);
-    slice.forEach((ln, i) => {
-      const y = top + 1 + i * rowH, ty = y + 8.4;
-      if (ln.t === "band") { pg.rect(M, y, W, rowH, { fill: "#e6efe9" }); pg.text(M + 3, ty, ln.k, { size: fs + 0.4, bold: true, color: "#1d5c4d" }); }
-      else if (ln.t === "row") { const r = ln.r; if (i % 2) pg.rect(M, y, W, rowH, { fill: "#f6f3ec" });
-        pg.text(x0(0) + 3, ty, r.product, { size: fs, bold: true, maxW: cw[0] - 6 }); pg.text(x0(1) + 3, ty, r.batch, { size: fs, maxW: cw[1] - 6 }); pg.text(x0(2) + 3, ty, r.pack, { size: fs, maxW: cw[2] - 6 });
-        pg.text(x0(3) + 3, ty, r.uom, { size: fs }); pg.text(x0(4) + cw[4] - 3, ty, r.qty, { size: fs, align: "right" }); pg.text(x0(5) + cw[5] - 3, ty, r.rate, { size: fs, align: "right" }); pg.text(x0(6) + cw[6] - 3, ty, r.value, { size: fs, align: "right" });
-        pg.text(x0(7) + 3, ty, r.status, { size: fs - 0.2, color: r.cls === "Unavailable" ? "#8a2f2f" : "#55606e", maxW: cw[7] - 6 }); }
-      else if (ln.t === "empty") pg.text(M + 3, ty, "No inventory lines were returned for the selected stages.", { size: 7.6 });
-    });
-    if (pi === blockPage) {
-      let y = top + 1 + slice.length * rowH + 8; pg.line(M, y - 3, PW - M, y - 3, { color: ink, lw: 0.5 });
-      block.forEach((b) => { y += 8.6;
-        if (b.t === "h") pg.text(M, y, b.k, { size: 7.2, bold: true, color: ink });
-        else if (b.t === "tot") { pg.text(x0(6) - 6, y, b.k, { size: 7, bold: true, align: "right", color: ink }); pg.text(x0(6) + cw[6] - 3, y, `₹ ${b.v}`, { size: 7, bold: true, align: "right", color: ink }); }
-        else pg.text(M, y, b.k, { size: 6.4, color: "#55606e" }); });
-    }
+    let yy = top + 1, zebra = 0;
+    slice.forEach((it) => { const l = it.l, ty0 = yy + pad + 5.6;
+      if (l.t === "notes") { let ny = yy + 8; notes.forEach((t) => { pg.text(M, ny, t, { size: 6.3, color: "#55606e" }); ny += 7.6; }); yy += it.h; return; }
+      if (l.t === "empty") { pg.text(M + 3, yy + 8, "No inventory lines were returned for the selected stages.", { size: 7.6 }); yy += it.h; return; }
+      if (l.t === "line") { if (zebra++ % 2) pg.rect(M, yy, W, it.h, { fill: "#f7f5ef" }); }
+      else { pg.rect(M, yy, W, it.h, { fill: l.t === "grand" ? "#dfe8e3" : l.t === "prov" ? "#f1ecdf" : "#ecefe9" }); pg.line(M, yy, PW - M, yy, { color: ink, lw: l.t === "grand" ? 0.8 : 0.4 }); zebra = 0; }
+      if (l.t === "line" && it === slice[0] && pi > 0 && !it.cells[0][0]) it.cells[0] = wrap(l.stage, fs, cw[0] - 6);
+      it.cells.forEach((w, i) => w.forEach((txt, k) => { if (txt === "") return; const bold = l.t !== "line" && (i === 1 || i === 7) || l.t === "line" && i === 1;
+        pg.text(rightCols.includes(i) ? x0(i) + cw[i] - 3 : x0(i) + 3, ty0 + k * lh, txt, { size: i === 8 ? fs - 0.3 : fs, bold, align: rightCols.includes(i) ? "right" : "left", color: i === 8 ? "#55606e" : ink }); }));
+      yy += it.h; });
   });
   return pdf.toBytes();
 }

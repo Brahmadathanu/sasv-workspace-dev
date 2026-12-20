@@ -153,7 +153,7 @@ for (const kind of KINDS) {
     assert.deepEqual(card.groups[0].table.head, ["Status", "Batches", "Requirement exceptions"]);
     assert.equal(card.groups[0].table.rows.length, mx.rows.length + 1, "every active status plus the total");
     assert.ok(card.groups[0].table.rows.every((r) => r.label !== "Transferred"), "no historical row among the active statuses");
-    assert.match(card.groups[0].hint, /Planning evidence only/); assert.doesNotMatch(card.groups[0].hint, /historical|transferred-only/i, "history is not part of the management statement");
+    assert.match(card.groups[0].hint, /recorded stock and the recorded requirement of each batch/); assert.doesNotMatch(card.groups[0].hint, /historical|transferred-only/i, "history is not part of the management statement");
     assert.doesNotMatch(card.groups[0].hint, /blocked|shortage|ready/i, "the evidence never reads as a block, a shortage or readiness");
     assert.ok(card.dates[0].startsWith("Current pipeline position as read on") || /not a closing position/.test(card.dates.join(" ")));
     const all = text(briefingHtml(doc)) + " " + text(detailHtml(doc, "production")) + " " + pdfText(doc);
@@ -192,14 +192,14 @@ test("independent evidence: it does not depend on the queue gates; a legacy or c
   // a conflict: identity_reconciled false is stated, with no verdict
   const bad = await getWith({ evidence: "conflict" }), ec = E.independentEvidence(bad);
   assert.equal(ec.status, "CONFLICT"); assert.match(prod(bad).groups[0].hint, /did not reconcile/);
-  assert.doesNotMatch(text(briefingHtml(bad)), /Planning evidence only|ready/i);
+  assert.doesNotMatch(text(briefingHtml(bad)), /recorded stock and the recorded requirement of each batch|ready/i);
   const mism = await getWith({ evidence: "mismatch" }); assert.equal(E.independentEvidence(mism).status, "CONFLICT");
   // serving-layer freshness: stale, failed and not-yet-assessed evidence is never presented as current
   for (const [state, re] of [["STALE_AGE", /older than the freshness limit/], ["STALE_DATE", /older than the freshness limit/], ["STALE_REFRESH_FAILED", /did not complete/], ["STALE_SOURCE_CHANGED", /changed after/], ["NOT_ESTABLISHED", /not been assessed yet/]]) {
     const st = await get("daily"), ev0 = st.sections.material_shortages.data.independent_material_evidence;
     ev0.state = state; ev0.evidence_current = false; ev0.freshness = { freshness_state: state, calculated_at: "2026-12-17T06:00:00+00:00" };
     const es = E.independentEvidence(st); assert.equal(es.status, "STALE", state); assert.match(E.evidenceUnavailable(es), re, state);
-    assert.doesNotMatch(text(briefingHtml(st)), /Planning evidence only/i, `${state} is not shown as a current reading`);
+    assert.doesNotMatch(text(briefingHtml(st)), /recorded stock and the recorded requirement of each batch/i, `${state} is not shown as a current reading`);
   }
   // a null claim count is refused when it carries a value
   const claim = await get("daily"); claim.sections.material_shortages.data.independent_material_evidence.physical_shortage_count = 0;
@@ -551,7 +551,7 @@ test("infographic: five full-width cards, no pills, no tables; a segmented activ
     assert.ok(!t.includes("Transferred 2,304") && !/2,683/.test(t), "historical transferred-only positions are not in the infographic pipeline");
     assert.equal((html.match(/<i class="pb-t-/g) || []).length, mx.rows.length * 2, "one bar segment and one dot per active stage");
     for (const l of ["Not initiated", "Work in process", "Finished bulk", "Bottled stock", "Mixed stages"]) assert.ok(t.includes(l), l);
-    assert.match(t, /Planning evidence only/); assert.equal((t.match(/Planning evidence only/g) || []).length, 1, "the evidence basis is stated once");
+    assert.match(t, /recorded stock and the recorded requirement of each batch/); assert.equal((t.match(/recorded stock and the recorded requirement of each batch/g) || []).length, 1, "the evidence basis is stated once");
     assert.deepEqual(claims(t), []);
     const cats = ig.find((c) => c.id === "materials").blocks.find((b) => b.type === "cats").items;
     assert.deepEqual(cats.map((x) => x.tag), ["RM", "PM", "IND"]);
@@ -610,7 +610,7 @@ test("blocker evidence: incomplete detail, an unresolved batch group, a restrict
 });
 test("the PDF carries the active pipeline, the independent planning evidence, the queue allocation flags with their overlap and a short reconciliation; the history and traces stay out of it", async () => {
   const doc = await get("monthly"), t = pdfText(doc), ann = buildAnnexures(doc), mx = M.pipelineMatrix(doc);
-  for (const x of ["Current active pipeline position", "Material planning evidence", "Requirement exceptions", "Planning evidence only", "Annexure A"]) assert.match(t, new RegExp(x), x);
+  for (const x of ["Current active pipeline position", "Material planning evidence", "Requirement exceptions", "recorded stock and the recorded requirement of each batch", "Annexure A"]) assert.match(t, new RegExp(x), x);
   assert.doesNotMatch(t, /Production Execution Queue allocation flags|named on the most flagged queue batches|No requirement basis|No basis/, "queue diagnostics and the old wording are not in the management PDF");
   assert.deepEqual(claims(t), [], "no physical-shortage or stoppage claim in the PDF");
   assert.doesNotMatch(t, /RM-blocked|PM-blocked|Blocked by RM or PM|Material assessment coverage and blockage|ready batches|% ready/i);
@@ -784,7 +784,7 @@ test("infographic production: independent planning evidence, the queue allocatio
   const doc = await getWith({ gates: "live" }, "daily"), mx = M.pipelineMatrix(doc), q = E.queueDiagnostic(doc), ig = text(briefingHtml(doc));
   assert.doesNotMatch(ig, /queue-matched batches flagged/, "queue diagnostics are not in the infographic");
   assert.ok(mx.either < mx.rm + mx.pm, "overlapping batches are not double counted");
-  assert.match(ig, /Read on \d+ \w+ 20\d\d; raw-material book stock as at/); assert.match(ig, /Planning evidence only/);
+  assert.match(ig, /Read on \d+ \w+ 20\d\d; raw-material book stock as at/); assert.match(ig, /recorded stock and the recorded requirement of each batch/);
   assert.doesNotMatch(ig, /transferred-only|historical|material-blocked|% ready/i); assert.deepEqual(claims(ig), []);
   const pdf = pdfText(doc);
   assert.match(pdf, /Material planning evidence/); assert.match(pdf, /Current active pipeline position/); assert.match(pdf, /Activity recorded during the day/);
