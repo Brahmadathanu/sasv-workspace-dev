@@ -4,6 +4,8 @@
 -- taxonomy and (2) an explicit activity state that separates observed activity, established zero and unavailable evidence.
 -- Existing RPC signatures, grants, section keys and fields are unchanged. Nothing here states a verified physical shortage.
 -- Rollback: scripts/periodic-reporting/final-server-641-material-priority-rollback.sql.
+-- WP-05/07 distinctions (missing recipe, missing packing requirement or route, residual bulk, immediate vs later packing) reuse the
+-- existing canonical per-batch material evidence; no new source, table, data-entry obligation or readiness method is introduced.
 
 CREATE OR REPLACE FUNCTION periodic_private.material_priority_v1(p_rows jsonb, p_rm jsonb, p_complete boolean)
 RETURNS jsonb
@@ -64,13 +66,65 @@ AS $function$
      'item_batches_le_actionable_times_items',(SELECT bool_and(sum_of_item_batches>=actionable_batches) FROM kinds),
      'summary_and_annex_source','SAME_ROWS'),
   'unsupported_distinctions',jsonb_build_array(
-     jsonb_build_object('distinction','MISSING_RECIPE_REQUIREMENT','state','NOT_ESTABLISHED','reason','The queue and reservation sources do not mark a missing recipe separately from a zero requirement.'),
-     jsonb_build_object('distinction','MISSING_PACKING_REQUIREMENT','state','NOT_ESTABLISHED','reason','No per-item packing requirement source exists; packing-material gaps appear only as stock-level PM lines.'),
-     jsonb_build_object('distinction','RESIDUAL_BULK_DISPOSITION','state','NOT_ESTABLISHED','reason','Residual bulk has no recorded disposition source; it is not inferred.'),
-     jsonb_build_object('distinction','IMMEDIATE_PACKING_VERSUS_LATER_STAGE','state','NOT_ESTABLISHED','reason','Only the batch queue state is evidenced (see actionable_batches_by_queue_state); per-material stage timing is not.'),
-     jsonb_build_object('distinction','IND_PRIORITY','state','NOT_ESTABLISHED','reason','Indirect materials are reported by the materials section months-of-stock preview, not ranked here.')))
+     jsonb_build_object('distinction','IND_PRIORITY','state','NOT_ESTABLISHED','reason','Indirect materials (consumables and fuel) have stock records but no requirement basis, and the consumables stock source is stale; they are reported by the materials section and are not ranked here.')))
 $function$;
 REVOKE ALL ON FUNCTION periodic_private.material_priority_v1(jsonb,jsonb,boolean) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Requirement-exception taxonomy: re-reads the EXISTING per-batch independent material evidence (app_private.material_readiness_current,
+-- served by material_readiness_serving_v1). Each active batch carries exactly one rm_evidence_status and one pm_evidence_status, so the
+-- counts below are distinct batches per kind with no double counting. Missing recipe uses the evidence's own mandatory_bom_lines=0 basis flag.
+CREATE OR REPLACE FUNCTION periodic_private.requirement_exceptions_v1(p_evidence jsonb)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+ WITH ok AS (SELECT coalesce(jsonb_typeof(p_evidence->'pm_status_counts')='array' AND jsonb_typeof(p_evidence->'rm_status_counts')='array' AND jsonb_typeof(p_evidence->'stages')='array',false) ok),
+ pm AS (
+  SELECT x->>'primary_state' stage, x->>'status' status, (x->>'batches')::int n,
+   CASE x->>'status'
+    WHEN 'PM_REQUIREMENT_MASTER_GAP' THEN 'MISSING_PACKING_REQUIREMENT' WHEN 'CURRENT_PACKING_SKU_MASTER_GAP' THEN 'MISSING_PACKING_REQUIREMENT'
+    WHEN 'PACKING_ROUTE_NOT_ESTABLISHED' THEN 'MISSING_PACKING_ROUTE'
+    WHEN 'BULK_BELOW_SMALLEST_ACTIVE_PACK' THEN 'RESIDUAL_BULK_DISPOSITION'
+    WHEN 'CURRENT_PACKING_RESIDUAL_COMMITMENT_REQUIRED' THEN 'IMMEDIATE_PACKING_COMMITMENT_REQUIRED'
+    WHEN 'RESIDUAL_PACK_COMMITMENT_REQUIRED' THEN 'RESIDUAL_BULK_PACK_COMMITMENT_REQUIRED'
+    WHEN 'LATER_PACK_REQUIREMENT_NOT_ESTABLISHED' THEN 'LATER_STAGE_PACKING'
+    ELSE 'OTHER_EVIDENCE_EXCEPTION' END cat
+  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_evidence->'pm_status_counts')='array' THEN p_evidence->'pm_status_counts' ELSE '[]'::jsonb END) x
+ ), rm AS (
+  SELECT x->>'primary_state' stage, x->>'status' status, (x->>'batches')::int n,
+   CASE x->>'status'
+    WHEN 'DIRECT_GROSS_BOOK_DEFICIT' THEN 'RECORDED_STOCK_DEFICIT' WHEN 'START_POPULATION_GROSS_CONTENTION' THEN 'COMPETING_DEMAND'
+    WHEN 'BOOK_EVIDENCE_EXCEPTION' THEN 'STOCK_RECORD_EXCEPTION' WHEN 'GROSS_ISSUE_RECONCILIATION_REQUIRED' THEN 'ISSUE_DISCREPANCY'
+    WHEN 'INTERNAL_SEMI_ROUTE_REVIEW' THEN 'INTERNAL_SEMI_ROUTE' WHEN 'NO_MANDATORY_STOCK_LINE_EVIDENCE' THEN 'MISSING_STOCK_LINE_EVIDENCE'
+    WHEN 'NO_GROSS_DEFICIT_OBSERVED_NOT_ALLOCATED' THEN 'NO_DEFICIT_OBSERVED'
+    WHEN 'RM_PRIOR_STAGE_EVIDENCE_REQUIRED' THEN 'PRIOR_STAGE_EVIDENCE_REQUIRED'
+    WHEN 'HISTORICAL_RM_CURRENT_APPLICABILITY_NOT_ESTABLISHED' THEN 'HISTORICAL_RM_NOT_APPLICABLE_TO_CURRENT_STAGE'
+    WHEN 'CURRENT_OPERATION_PENDING_RM_NOT_ESTABLISHED' THEN 'CURRENT_OPERATION_RM_NOT_ESTABLISHED'
+    WHEN 'ROUTINE_STORAGE_PENDING_RM_NOT_ESTABLISHED' THEN 'ROUTINE_STORAGE_RM_NOT_ESTABLISHED'
+    ELSE 'OTHER_EVIDENCE_EXCEPTION' END cat
+  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_evidence->'rm_status_counts')='array' THEN p_evidence->'rm_status_counts' ELSE '[]'::jsonb END) x
+ ), st AS (
+  SELECT coalesce(sum((x->>'missing_rm_basis')::int),0) missing_recipe, coalesce(sum((x->>'missing_pm_basis')::int),0) missing_pm_basis,
+         coalesce(sum((x->>'missing_both_basis')::int),0) missing_both, coalesce(sum((x->>'batches')::int),0) batches
+  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_evidence->'stages')='array' THEN p_evidence->'stages' ELSE '[]'::jsonb END) x
+ )
+ SELECT CASE WHEN NOT (SELECT ok FROM ok) THEN jsonb_build_object('contract','REQUIREMENT_EXCEPTIONS_V1','state','NOT_ESTABLISHED',
+    'reason','The independent material evidence is not available for this read.')
+  ELSE jsonb_build_object('contract','REQUIREMENT_EXCEPTIONS_V1','state',coalesce(p_evidence->>'state','NOT_ESTABLISHED'),
+   'basis','EXISTING_PER_BATCH_INDEPENDENT_MATERIAL_EVIDENCE_NOT_PHYSICAL_SHORTAGE','physical_shortage_verified',false,
+   'observed_at',p_evidence->'observed_at','evidence_current',p_evidence->'evidence_current','active_batches',p_evidence->'active_batches',
+   'missing_recipe_batches',(SELECT missing_recipe FROM st),
+   'missing_packing_material_basis_batches',(SELECT missing_pm_basis FROM st),
+   'missing_recipe_and_packing_basis_batches',(SELECT missing_both FROM st),
+   'rm_batches_by_category',(SELECT coalesce(jsonb_object_agg(cat,n),'{}') FROM (SELECT cat,sum(n) n FROM rm GROUP BY cat) z),
+   'pm_batches_by_category',(SELECT coalesce(jsonb_object_agg(cat,n),'{}') FROM (SELECT cat,sum(n) n FROM pm GROUP BY cat) z),
+   'pm_batches_by_stage_and_source_status',(SELECT coalesce(jsonb_agg(jsonb_build_object('stage',stage,'source_status',status,'category',cat,'batches',n) ORDER BY stage,status),'[]') FROM pm),
+   'rm_batches_by_stage_and_source_status',(SELECT coalesce(jsonb_agg(jsonb_build_object('stage',stage,'source_status',status,'category',cat,'batches',n) ORDER BY stage,status),'[]') FROM rm),
+   'note','Each batch has one RM and one PM evidence status, so counts do not double count within a kind. A batch can appear in both the RM and PM views. Missing recipe and missing packing basis are the evidence''s own mandatory-line flags and overlap the status categories.')
+  END
+$function$;
+REVOKE ALL ON FUNCTION periodic_private.requirement_exceptions_v1(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Zero versus unavailable activity. A period with no observed rows is an ESTABLISHED_ZERO only when the work log itself
 -- shows later activity (the source is current past the period end); otherwise the evidence is UNAVAILABLE, never zero.
@@ -104,7 +158,7 @@ BEGIN
  IF (length(d)-length(replace(d,h1,'')))/length(h1)<>1 OR (length(d)-length(replace(d,h2,'')))/length(h2)<>1 THEN
   RAISE EXCEPTION 'section_v1 hook anchors not found exactly once'; END IF;
  n:=replace(d,h1,h1||' v:=periodic_private.production_activity_state(v,mode,f,d);');
- n:=replace(n,h2,h2||' v:=v||jsonb_build_object(''material_priority_v1'',periodic_private.material_priority_v1(v->''rows'',v->''rm_material_priority'',complete));');
+ n:=replace(n,h2,h2||' v:=v||jsonb_build_object(''material_priority_v1'',periodic_private.material_priority_v1(v->''rows'',v->''rm_material_priority'',complete)||jsonb_build_object(''requirement_exceptions'',periodic_private.requirement_exceptions_v1(v->''independent_material_evidence'')));');
  EXECUTE n;
  IF (SELECT proacl::text FROM pg_proc WHERE oid='periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure) IS DISTINCT FROM acl THEN RAISE EXCEPTION 'section_v1 ACL changed'; END IF;
 END $hooks$;

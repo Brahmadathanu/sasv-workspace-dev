@@ -344,7 +344,7 @@ try:
     mdoc = request("report_document", month)["sections"]
     mp = mdoc["material_shortages"]["data"]["material_priority_v1"]
     assert mp["contract"] == "MATERIAL_PRIORITY_V1" and mp["physical_shortage_verified"] is False and {k["kind"] for k in mp["kinds"]} == {"RM", "PM"}
-    assert all(k["double_counting"] is False for k in mp["kinds"]) and len(mp["unsupported_distinctions"]) == 5
+    assert all(k["double_counting"] is False for k in mp["kinds"]) and len(mp["unsupported_distinctions"]) == 1 and mp["requirement_exceptions"]["contract"] == "REQUIREMENT_EXCEPTIONS_V1"
     for key in ("production_summary", "production_previous", "manufacturing", "filling_packing", "production_exceptions"):
         assert mdoc[key]["data"]["activity_state"] in ("OBSERVED", "ESTABLISHED_ZERO", "UNAVAILABLE"), key
     assert "activity_state" not in mdoc["pipeline"]["data"]
