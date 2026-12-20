@@ -61,3 +61,6 @@ Owner's latest direction: because the previous implementation session reached it
 - Server functional regression accepted; production authenticated timing remains pending, to be measured during signed-in PWA acceptance. Fixture latency is not production evidence. No speculative server changes. Job 85 first scheduled execution and Jan 1 capture remain due. Issue #641 stays open.
 - Leave applied migration CRLF normalization discrepancy untouched; no migration or protected-path edits for cosmetic git cleanliness.
 - Next phase: fresh chat for client package only, using existing PR #659, not rebuilding it. Preserve exact-blob approval gate and all earlier safeguards; verify current branch/head before proceeding. No Electron. No client package generated in this checkpoint.
+
+## Final client assignment issued — 20 Dec 2026
+The server regression gate has passed. The single authoritative [final client completion package](PERIODIC_REPORTING_FINAL_CLIENT_PACKAGE_20261220.md) is now on main (e2428811). Continue existing PR #659 only; protected exact-blob owner approval, exact-head CI, signed-in performance, export parity and owner PWA acceptance remain pending. No implementation or migration changes in this checkpoint. Issue #641 remains open; no Electron release.
