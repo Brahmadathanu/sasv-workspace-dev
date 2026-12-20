@@ -47,3 +47,7 @@ Consumers: only `public.fn_stock_purchase_value_summary` (SECURITY DEFINER) → 
 - No further unclean restart: `pg_postmaster_start_time()` = 2026-12-19 12:28:54 UTC.
 - **Applied `20261220021133_etl_jobs_batched_cleanup`** (via `apply_migration`, after the owner answered the confirmation prompt). Regression test `supabase/tests/db_stability/etl_jobs_cleanup.sql` PASS on production (rolled back). 133,069 rows eligible, 128 queued/in_progress/error rows protected; cron `etl_jobs_cleanup_batched_night` active; first run 20:12 UTC. Test note: `etl_jobs` has an insert trigger that rewrites `validation_status`, `vreg_date_extracted` and `error_text` on done rows, so those protections are asserted on real rows.
 - Other sessions applied `ei_*` migrations today (20261219015925 … 20261219130451); they are class A drift (remote-only) in `MIGRATION_DRIFT_CLASSIFICATION.md`.
+
+## Update 2026-12-20 04:23 UTC — job 48 second scheduled run
+- **Job 48 run 2026-12-20 02:50 UTC (08:20 IST): `succeeded`**, 1.3 s. Two consecutive scheduled successes (22:50 and 02:50 UTC). Reconciliation after the run: A1 unique grain 1,995 rows; A2 rm_receiving 1,220,400.42 = source; A4 item 1122 single row 73,985.96; A5 other sections = `v_stock_current_by_item`. No unclean restart since 2026-12-19 12:28:54 UTC.
+- WP-05 acceptance on the scheduled-refresh item is met. PR #645 still waits for the first nightly ETL cleanup batch (20:12 UTC tonight; check scheduled 21:00 UTC).
