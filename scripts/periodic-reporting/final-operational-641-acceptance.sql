@@ -1,10 +1,10 @@
 \set ON_ERROR_STOP on
 -- Run on a fresh disposable database only; explicit fixture, no production data.
-DO $ BEGIN
+DO $roles$ BEGIN
  IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF;
  IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF;
  IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF;
-END $;
+END $roles$;
 CREATE SCHEMA periodic_private;
 CREATE SCHEMA app_private;
 CREATE SCHEMA cron;
