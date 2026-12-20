@@ -12,6 +12,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { classifyTarget, CATALOG_MARKER_SQL, isDisposableCatalog, DB_NAME_RE } from './eaushadhi-server-runner-safety.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const testDir = path.join(root, 'supabase', 'tests', 'eaushadhi');
@@ -31,6 +32,7 @@ const ALLOWED = [
   /^supabase\/migrations\/[^/]*_eaushadhi_[^/]*\.sql$/, /^supabase\/migrations\/[^/]*_wp07_[^/]*\.sql$/,
   /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/tests\/eaushadhi\//,
   /^scripts\/eaushadhi-server-[^/]*\.mjs$/, /^docs\/eaushadhi\//,
+  /^scripts\/wp10-g2-safeguards\/(ei-approved-delta|source\.test)\.mjs$/,
 ];
 
 let failures = 0, totalAsserts = 0;
@@ -39,8 +41,8 @@ const fail = (m) => { failures++; console.error('FAIL: ' + m); };
 
 function refuse(msg) { console.error('REFUSED: ' + msg); process.exit(2); }
 const adminUrl = process.env.EAUSHADHI_TEST_PG_URL;
-if (!adminUrl) refuse('EAUSHADHI_TEST_PG_URL is not set. The runner never defaults to a database; point it at a disposable cluster.');
-if (/supabase\.(co|com)|pooler|qhmoqtxpeasamtlxaoak/i.test(adminUrl) || adminUrl.includes(PROD_REF)) refuse('the URL looks like a hosted Supabase / production database.');
+// 1. classify the target BEFORE any process that could connect is spawned: absent, hosted/production and non-local targets are refused here
+{ const t = classifyTarget(adminUrl, process.env); if (!t.ok) refuse(t.reason); }
 const psqlVersion = spawnSync('psql', ['--version'], { encoding: 'utf8' });
 if (psqlVersion.status !== 0) refuse('psql client not found on PATH.');
 
@@ -91,7 +93,12 @@ function newFileGate() {
 parityGate(); pathGate(); newFileGate();
 if (failures) { console.error(`\nRESULT: FAIL (${failures} pre-gate failure(s))`); process.exit(1); }
 
+// 2. positively identify a plain disposable cluster from its own catalog before creating anything (read-only query)
+{ const id = psql(adminUrl, ['-At', '-c', CATALOG_MARKER_SQL]);
+  if (id.status !== 0) refuse('cannot identify the target cluster: ' + (id.stderr || '').slice(0, 300));
+  if (!isDisposableCatalog(id.stdout)) refuse('the target cluster carries Supabase / regulatory catalog markers; it is not a disposable test cluster.'); }
 const dbName = 'eaushadhi_reg_' + randomBytes(4).toString('hex');
+if (!DB_NAME_RE.test(dbName)) refuse('internal error: unexpected database name');
 log(`[setup] creating disposable database ${dbName}`);
 let r = psql(adminUrl, ['-c', `create database ${dbName}`]);
 if (r.status !== 0) refuse('cannot create database: ' + r.stderr);
