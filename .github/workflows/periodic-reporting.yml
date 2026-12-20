@@ -51,3 +51,6 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f rollback.sql
           test "$(psql -XAtc "select count(*) from periodic_private.snapshots")" = 3
           test "$(psql -XAtc "select count(*) from pg_proc where pronamespace='public'::regnamespace and proname like 'ei_periodic_%'")" = 0
+
+          createdb periodic_operational_fixture
+          psql -X -d periodic_operational_fixture -v ON_ERROR_STOP=1 -f final-operational-641-acceptance.sql

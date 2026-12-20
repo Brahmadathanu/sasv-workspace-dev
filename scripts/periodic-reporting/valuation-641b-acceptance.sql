@@ -186,6 +186,26 @@ BEGIN
  ASSERT t->>'total_state'='INCOMPLETE' AND t->>'established_and_provisional_total' IS NULL, t::text;
  ASSERT NOT has_function_privilege('authenticated','periodic_private.departmental_statement(date,jsonb)','EXECUTE');
 END $hard$;
+-- Candidate statement and section parity against the same disposable cost/stock evidence.
+CREATE SCHEMA IF NOT EXISTS cron;
+CREATE TABLE IF NOT EXISTS cron.job(jobid bigint,jobname text,active boolean);
+CREATE TABLE IF NOT EXISTS cron.job_run_details(runid bigint,jobid bigint,status text,start_time timestamptz,end_time timestamptz);
+DO $roles641$ BEGIN IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF; END $roles641$;
+CREATE TEMP TABLE final_operational_baseline AS SELECT periodic_private.departmental_statement('2026-08-31','["FG_BULK","BOTTLED"]') AS d;
+\ir prepared/final-operational-641-candidate.sql
+\ir prepared/final-report-performance-641-candidate.sql
+DO $op641$
+DECLARE j jsonb; raw jsonb; dg text;
+BEGIN
+ j:=periodic_private.departmental_statement('2026-08-31','["FG_BULK","BOTTLED"]');
+ ASSERT j-'capture_cutoff_review'=(SELECT d FROM final_operational_baseline), 'Historical statement changed';
+ SELECT bank_meta->'raw_capture' INTO raw FROM periodic_private.wip_close WHERE period_end='2026-08-31';
+ raw:=raw||'{"cutoff_review":{"basis":"OBSERVATION_NOT_HISTORICAL_REPLAY","affected_wip_keys":[{"product_id":41,"batch_number":"W"}]}}';
+ dg:=encode(sha256(convert_to(raw::text,'UTF8')),'hex');
+ UPDATE periodic_private.wip_close SET bank_meta=jsonb_build_object('raw_capture',raw,'raw_capture_sha256',dg),source_revision='CAPTURE:'||dg WHERE period_end='2026-08-31';
+ j:=periodic_private.departmental_statement('2026-08-31','["WIP"]');
+ ASSERT j#>>'{rows,0,unvalued_reason}'='POST_CUTOFF_ACTIVITY_REVIEW' AND j#>>'{rows,0,estimated_value}' IS NULL AND j#>>'{rows,0,quantity}' IS NULL AND j->>'statement_total' IS NULL,j::text;
+END $op641$;
 ROLLBACK TO SAVEPOINT final_hardening;
 ROLLBACK TO SAVEPOINT data641b;
 -- Rollback and restoration (savepoint: the new state is restored afterwards).
