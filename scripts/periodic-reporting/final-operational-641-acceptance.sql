@@ -79,3 +79,19 @@ BEGIN
  BEGIN PERFORM periodic_private.capture_bank_month_end('2026-11-30'); RAISE EXCEPTION 'mismatching observation accepted'; EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
  ASSERT NOT EXISTS(SELECT 1 FROM periodic_private.wip_close WHERE period_end='2026-11-30');
 END $cap$;
+
+-- Owner-approved retention: latest per identity/status, recent history, and nonterminal rows are protected.
+ALTER TABLE cron.job_run_details ADD COLUMN username text, ADD COLUMN command text;
+INSERT INTO cron.job_run_details(runid,jobid,status,start_time,end_time,username,command) VALUES
+(101,100,'succeeded',now()-interval '40 days',now()-interval '40 days','postgres','fixture'),
+(102,100,'succeeded',now()-interval '35 days',now()-interval '35 days','postgres','fixture'),
+(103,100,'succeeded',now()-interval '29 days',now()-interval '29 days','postgres','fixture'),
+(104,100,'failed',now()-interval '100 days',now()-interval '100 days','postgres','fixture'),
+(105,100,'failed',now()-interval '95 days',now()-interval '95 days','postgres','fixture'),
+(106,100,'running',now()-interval '100 days',NULL,'postgres','fixture'),
+(107,101,'succeeded',now()-interval '40 days',now()-interval '40 days','postgres','fixture');
+\ir prepared/cron-history-retention-641.sql
+DO $retention$ BEGIN
+ ASSERT NOT EXISTS(SELECT 1 FROM cron.job_run_details WHERE runid IN (101,102,104));
+ ASSERT (SELECT count(*) FROM cron.job_run_details WHERE runid IN (103,105,106,107))=4;
+END $retention$;
