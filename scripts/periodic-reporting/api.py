@@ -268,6 +268,35 @@ try:
     print("DEPARTMENTAL_SIGNED_HTTP_ACCEPTANCE: seven combinations, draft and approved rates, unavailable and incomplete stages, permissions passed")
     print("BANK_TRIAL_SIGNED_HTTP_ACCEPTANCE: no bank total, stage filters and issuer denials passed")
     print("BANK_SIGNED_HTTP_ACCEPTANCE: seven selections, default, invalid inputs, issuer isolation and queue coverage passed")
+
+    # Candidate itself, not just its preimage, must pass signed HTTP on the disposable clone.
+    psql("bank_http_fixture", "-f", "../../supabase/migrations/20261220054202_ei_periodic_final_departmental_hardening.sql")
+    psql("bank_http_fixture", "-f", "../../supabase/migrations/20261220090000_ei_periodic_reporting_641d_report_period_unmapped.sql")
+    before = dept(oct_, ["FG_BULK", "BOTTLED"])
+    before_cov = sec("monthly", "2026-11-30", "sales_coverage")["data"]
+    psql("bank_http_fixture", "-c", """CREATE SCHEMA IF NOT EXISTS cron;
+      CREATE TABLE IF NOT EXISTS cron.job(jobid bigint,jobname text,active boolean);
+      CREATE TABLE IF NOT EXISTS cron.job_run_details(runid bigint,jobid bigint,status text,start_time timestamptz,end_time timestamptz);
+      INSERT INTO cron.job VALUES(81,'ei_material_readiness_refresh',true),(82,'ei_material_readiness_tick',true);
+      INSERT INTO cron.job_run_details VALUES(1,81,'succeeded',now(),now()),(2,82,'succeeded',now(),now());
+      UPDATE app_private.material_readiness_control SET last_success_at=now(),last_attempt_outcome='SUCCESS';
+      DO $role$ BEGIN IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF; END $role$;""")
+    psql("bank_http_fixture", "-f", "prepared/final-operational-641-candidate.sql", "-f", "prepared/final-report-performance-641-candidate.sql")
+    after = dept(oct_, ["FG_BULK", "BOTTLED"])
+    assert after.pop("capture_cutoff_review") is None and before == after
+    after_cov = sec("monthly", "2026-11-30", "sales_coverage")["data"]
+    assert before_cov == after_cov and after_cov["raw_unmapped"] == after_cov["report_period_raw_unmapped"]
+    for kind, day in [("daily","2026-12-14"),("weekly","2026-12-13"),("monthly","2026-11-30")]:
+        latest = request("report_document", dict(p_kind=kind,p_end=day))
+        assert latest["sections"]["material_shortages"]["data"]["independent_material_evidence"]["freshness"]["operational_health"]["tick_ok"]
+        request("report_document", dict(p_kind=kind,p_end=day), 2, 403)
+    for stages in combos:
+        if stages == ["WIP"]:
+            request("report_document", dict(oct_, p_stages=stages), expected=500)
+        else:
+            dept(oct_, stages)
+    assert dept(dict(p_kind="wip",p_end="2026-09-30"),["WIP"])["statement_total"] is None
+    print("FINAL_OPERATIONAL_CANDIDATE_SIGNED_HTTP_PASS")
 finally:
     if bank_process is not None:
         bank_process.terminate()
