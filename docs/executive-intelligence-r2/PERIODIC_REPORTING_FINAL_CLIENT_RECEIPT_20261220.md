@@ -46,3 +46,14 @@ Cache and asset token: `20261220-pr21` → `20261220-pr23` in every module impor
 ## 5. Separately tracked operational obligations (not part of this receipt)
 
 Authenticated 24 + 8 performance matrix; consumables validator installation and the Tally-side cause; December month-end capture and the 1 Jan 2027 capture and costing check; retention job 85 trend; the IND requirement basis.
+
+## Delivery record (21 Dec 2026)
+
+- Implementation head: `21df8c2338331401babc33f97b127b677fae2ae0` (client commit `e57bdc7a` plus the merge of `origin/main`). The merge touched no protected client file.
+- Protected scope: 29 blobs registered in `EI_PERIODIC_C1_BLOBS` (26 owner-approved exact blobs plus 3 unchanged). Committed, pinned and working blobs were verified equal after the merge.
+- Test 59 ("existing wiring is untouched") failed only because the branch lacked three newer `origin/main` db-stability migrations. The merge cleared it; the assertion is unchanged.
+- Local regression on the final tree: 209 tests, 209 pass, 0 fail.
+- Hosted CI at that head: client, reporting, isolated (16), isolated (17), integrated-pec, wp10-offline, header rules and redirect rules all success; Pages changed neutral.
+- Preview: https://deploy-preview-659--sasv-utilities-hub.netlify.app, cache token `20261220-pr23`. The served client JS blobs equal the approved blobs.
+- Still open and tracked separately: authenticated 24 + 8 performance matrix, consumables ETL correction, IND priority evidence, retention trends, December month-end and 1 Jan 2027 verification.
+- PR #659 is unmerged pending owner acceptance. Issue #641 is open. No Electron release.
