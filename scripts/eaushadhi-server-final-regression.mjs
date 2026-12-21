@@ -22,7 +22,7 @@ const SUITES = [
   '00_fixture.sql', '01_migration_acceptance.sql', '02_inventory_source_acceptance.sql',
   '03_preparation_validation_acceptance.sql', '04_permissions_four_eyes_acceptance.sql',
   '05_version_hash_audit_acceptance.sql', '06_qc_evidence_acceptance.sql', '07_portal_lifecycle_acceptance.sql',
-  '08_completeness_acceptance.sql', '09_idempotency_concurrency_acceptance.sql', '10_scale_acceptance.sql', '11_closure_semantics_acceptance.sql', '12_support_doc_verifier_acceptance.sql', '13_production_authorization_compat.sql', '14_support_document_read.sql',
+  '08_completeness_acceptance.sql', '09_idempotency_concurrency_acceptance.sql', '10_scale_acceptance.sql', '11_closure_semantics_acceptance.sql', '12_support_doc_verifier_acceptance.sql', '13_production_authorization_compat.sql', '14_support_document_read.sql', '15_support_document_fail_closed.sql',
 ];
 const CANDIDATE_MIGRATIONS = [
   '20261221120000_eaushadhi_server_final_projection.sql',
@@ -35,6 +35,7 @@ const ALLOWED = [
   /^supabase\/migrations\/20260901144223_create_regulatory_foundation\.sql$/,
   /^supabase\/migrations\/20260901150723_add_immutable_source_capture_and_relational_resolution\.sql$/,
   /^scripts\/eaushadhi-server-[^/]*\.mjs$/, /^docs\/eaushadhi\//,
+  /^\.github\/workflows\/eaushadhi-server-regression-pg16-pg17\.yml$/,
   /^scripts\/wp10-g2-safeguards\/(ei-approved-delta|source\.test)\.mjs$/,
 ];
 

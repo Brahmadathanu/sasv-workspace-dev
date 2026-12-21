@@ -38,7 +38,9 @@ begin
   r as materialized (
     select r0.product_id, r0.in_dossier_scope, r0.support_present, r0.support_state,
            regulatory.eaushadhi_readiness_json_v1(r0) as j,
-           case lower(btrim(coalesce(r0.classification, ''))) when 'proprietary' then true when 'classical' then false end as applies
+           -- more than one readiness row for the product means the licensed classification is ambiguous: applicability stays unknown (fail closed)
+           case when count(*) over () > 1 then null else
+             case lower(btrim(coalesce(r0.classification, ''))) when 'proprietary' then true when 'classical' then false end end as applies
       from regulatory.v_eaushadhi_server_readiness_v1 r0
      where r0.product_id = p_product_id),
   -- document actions exist only for an in-scope (registration-eligible) Proprietary product

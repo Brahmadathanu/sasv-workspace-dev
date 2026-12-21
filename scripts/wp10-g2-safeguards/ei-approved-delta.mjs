@@ -559,3 +559,38 @@ export function eaushadhiServerScopeViolations(branch, entries, untracked = [], 
   for (const u of untracked) out.push(`${u}: untracked supabase path is not admitted`);
   return out;
 }
+
+// ---- e-Aushadhi support-document read closure lane (PR #668, owner-approved exact permit; server receipt section 8) ----------------
+// Exact branch, exact paths, exact committed blob == working-tree blob, no wildcard. Added files, plus a modification only of an existing
+// e-Aushadhi test file from exactly its recorded previous blob. supabase/config.toml, supabase/functions/**, historical migrations and every
+// other path are never admitted. Every pin must be used, nothing may be untracked.
+export const EAUSHADHI_CLOSURE_BRANCH = "feat/eaushadhi-support-doc-read-20261221";
+export const EAUSHADHI_CLOSURE_PINS = Object.freeze({
+  "supabase/migrations/20261221150000_eaushadhi_extend_product_readiness_document_detail.sql": { blob: "d45b3bfdd6a56e8968e6c44a87285228e64e4fa3", status: "A" },
+  "supabase/tests/eaushadhi/01_migration_acceptance.sql": { blob: "017cf9a4453acc2a69f72e2e0cb3dfb3159b38c6", status: "M", previous: "3e05e74422e08f1ff36998f050cd58628349c740" },
+  "supabase/tests/eaushadhi/08_completeness_acceptance.sql": { blob: "d87a26a8f00f5a3cab5991b18dbeea93d7e732f7", status: "M", previous: "907a4ca85085de08eab9dc111ff2d271d430d0d9" },
+  "supabase/tests/eaushadhi/14_support_document_read.sql": { blob: "c1ac980f30d6259a85291f530b65f1b1db92f4ca", status: "A" },
+  "supabase/tests/eaushadhi/15_support_document_fail_closed.sql": { blob: "9b7dc573772394e7f5cd8e3d63899c1ec1bb7c2f", status: "A" },
+});
+const EA_CLOSURE_BLOB_RE = /^[0-9a-f]{40}$/;
+const EA_CLOSURE_MIGRATION_RE = /^supabase\/migrations\/\d{14}_eaushadhi_[a-z0-9_]+\.sql$/;
+const EA_CLOSURE_TEST_RE = /^supabase\/tests\/eaushadhi\/[A-Za-z0-9_./-]+$/;
+const eaClosureNever = (p) => p === "supabase/config.toml" || p.startsWith("supabase/functions/") || p.includes("..");
+export function eaushadhiClosureApproved(path, branch, facts, pins = EAUSHADHI_CLOSURE_PINS) {
+  if (branch !== EAUSHADHI_CLOSURE_BRANCH || eaClosureNever(path) || !Object.hasOwn(pins, path)) return false;
+  const pin = pins[path];
+  if (!EA_CLOSURE_BLOB_RE.test(pin.blob) || !EA_CLOSURE_BLOB_RE.test(String(facts.committed)) || !EA_CLOSURE_BLOB_RE.test(String(facts.working))) return false;
+  if (facts.status !== pin.status) return false;
+  if (facts.committed !== pin.blob || facts.working !== pin.blob) return false;
+  if (pin.status === "A") return (EA_CLOSURE_MIGRATION_RE.test(path) || EA_CLOSURE_TEST_RE.test(path)) && facts.previous == null && pin.previous == null;
+  return pin.status === "M" && EA_CLOSURE_TEST_RE.test(path) && EA_CLOSURE_BLOB_RE.test(String(pin.previous)) && facts.previous === pin.previous;
+}
+export function eaushadhiClosureScopeViolations(branch, entries, pins = EAUSHADHI_CLOSURE_PINS, untracked = []) {
+  if (branch !== EAUSHADHI_CLOSURE_BRANCH) return [];
+  const out = [];
+  for (const e of entries) if (!eaushadhiClosureApproved(e.path, branch, e, pins)) out.push(`${e.path}: status ${e.status} / blob ${e.committed} is not the exact approved change`);
+  const seen = new Set(entries.map((e) => e.path));
+  for (const q of Object.keys(pins)) if (!seen.has(q)) out.push(`pinned path not changed: ${q}`);
+  for (const u of untracked) out.push(`${u}: untracked supabase path is not admitted`);
+  return out;
+}
