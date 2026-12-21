@@ -105,3 +105,7 @@ The latest authoritative remaining server assignment is [PERIODIC_REPORTING_FINA
 
 ## Checkpoint 7 — authorisation-before-admission and performance investigation (21 Dec 2026)
 - Section-level rights are now decided before the report gate (gate moved into `section_v1`, public RPC only); signed HTTP contention tests cover authorised, unauthorised and withheld callers. Read-only performance investigation after the Micro to Small upgrade: no post-upgrade monthly timing exists; the only spilling multi-second source in the path is `v_mrp_rm_by_batch` (outside the allowlist); a scope-extension proposal (re-measure first) is in the receipt, section 4. Not deployed. PR #659, issue #641, the CRLF discrepancy and the Electron position are unchanged.
+
+## Checkpoint 8 — final safety/WIP migration deployed (21 Dec 2026, owner-authorised)
+- `20261221061721_ei_periodic_final_safety_wip_641.sql` (md5 `adaaaa5d…`) applied to production as ledger `20261221074459`; schema reloaded; every touched function md5 matches the reference exactly, ACLs unchanged, no new table, 0 locks held; November reconciles exactly (149 rows, established ₹10,07,080.27, provisional ₹13,55,293.38, 88/88 WIP batch quantities, 43 exact rates). Details and the final client contract: `PERIODIC_REPORTING_FINAL_SERVER_RECEIPT_20261221.md` sections 10 and 11.
+- Option A (one monthly report on the Small instance) is pending an owner signed-in run; the database baseline is recorded. PR #660 is not merged; PR #659 frozen; issue #641 open; no Electron release.
