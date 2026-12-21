@@ -43,3 +43,6 @@ Portal execution; colleague production entry; therapeutic-guide development.
 
 ## Current gate
 Comprehensive source and gap inventory from actual Google Sheets against live server product registry.
+
+## EA-SERVER-FINAL update (2026-12-20) — candidate
+Progress 25% → 60% (in branch; live unchanged). Delivered: `v_eaushadhi_server_readiness_v1`, `rpc_eaushadhi_product_inventory_v1`, `rpc_eaushadhi_product_readiness_v1` (population = licensed products; identity conflicts surfaced; source status NO_SOURCE/PARTIAL/COMPLETE). Live inventory 2026-12-20: 931 licensed products = 931 in-scope dossiers; 692 VERIFIED source resolutions over 491 products; 4,608 AUTO_MATCHED composition source lines over 313 products. Remaining: comprehensive comparison against the actual Google Sheets and filling the 930/931 dossier gaps (data work, not code). See `SERVER_FINAL_CONTRACT_20261220.md`.

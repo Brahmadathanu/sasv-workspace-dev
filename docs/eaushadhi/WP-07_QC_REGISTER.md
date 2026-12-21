@@ -364,3 +364,6 @@ Open questions: D-01 sheet/tab source, second-reviewer availability, first produ
 - A disabled action shows a short reason under the button. Technical ids, hashes, the build marker, and recovery buttons sit in a collapsed "Technical details" drawer that is added only for approvers.
 - Product 262 (Karpooradi Thailam) is Done. Save, Arm, and Dry run stay off with "Already saved and confirmed on the portal." and those calls are not sent.
 - UI build UX-1. Cache `hub-cache-v374`. The Save guards from D7.3 through D7.3.2 are unchanged, and a normal app start still cannot press Save.
+
+## EA-SERVER-FINAL update (2026-12-20) — candidate
+Progress 50% → 55%. The projection validates QC dates (strict ISO, start ≤ end ≤ report ≤ today; never inferred from analysis dates; `date_basis` required and must not name analysis dates), OUT-lab evidence, report-evidence binding hash, payload drift, and exposes READY_PROVISIONAL as provisional. Product 262: QC preparation VERIFIED, `qc_prep_run` SAVE_CONFIRMED with an AMBIGUOUS save outcome (not FULLY_VERIFIED), `eaushadhi_qc_stage` has no row — the strict projection therefore does not count 262's QC as PORTAL_VERIFIED. Owner to reconcile. Historical PR #122 SQL registered: `wp07/pr122-reconciliation/README.md`. `eaushadhi-qc-report-verify` unchanged.

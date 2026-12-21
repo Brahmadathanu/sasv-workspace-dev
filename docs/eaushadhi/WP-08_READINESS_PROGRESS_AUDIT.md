@@ -33,3 +33,6 @@ Expected high-level components:
 
 ## Current gate
 Architecture can be refined while upstream stage contracts stabilize, but implementation must not outrun them.
+
+## EA-SERVER-FINAL update (2026-12-20) — candidate
+Progress 15% → 70%. Truthful derived overall status, exclusive status partition, overlapping counts documented, `rpc_eaushadhi_programme_summary_v1`, product drill-down, blocker taxonomy and error classes are implemented and proven (284 assertions; summary reconciles to the paged drill-down). Outstanding: live apply/acceptance, client display (Client Package, not started), audit-trail reporting UI.

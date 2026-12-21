@@ -1,5 +1,17 @@
 # E-AUSHADHI AUTOMATION — MASTER PROGRAMME
 
+## Owner decision and final server correction — 20 December 2026
+
+PR #661 candidate 54d53d7fc404984e27600178a7ae4b6746de30d4: Claude reports 284/284 isolated assertions, 8/8 named smokes, 44/51 wider smokes (same seven failures on baseline). Not deployed or accepted. Owner confirms A1: every Proprietary product requires one current shelf-life SUPPORTING_DOCUMENT in addition to approved copy; A2: Product Details, Composition and QC Register mandatory for every licensed product; A3: reconcile Product 262 DONE versus COMPLETE through read-only portal evidence, no fabricated facts or status override. Preserve ambiguity until resolved; no Save/Submit. Supporting-document registration is not trusted byte verification. Final correction must verify nine historical migration ledger matches (including four-CR discrepancy), inventory missing e-Aushadhi migration dependencies and prove compatibility with faithful isolated catalog, distinguish data readiness from execution authorization and completion, and rerun regression. Owner authorizes narrowly scoped WP-10 G2 safeguard correction for PR #661 exact branch and final blob hashes only; no wildcard or weakened existing checks. No merge, production deployment or client work authorized. Historical 46% programme baseline retained pending acceptance.
+
+## Current controlling decision — 20 December 2026
+
+Owner releases the 1 November WP-07 pause. ChatGPT is architect and independent auditor only; Claude implements bounded server and later client packages. This expressly supersedes earlier worker-ownership assignments, not safety or approval rules. No full implementation code by ChatGPT. One server package, one regression receipt and independent audit, then a separate fresh-chat client package. No intermediate approval stops except genuine ambiguity/security/live mutation/merge gates. Original closure objective unchanged: licensed product inventory, canonical data and evidence completion, human validation and approval, governed portal entry and verified completeness across Product Details, Composition and QC. No new features outside closure.
+
+Observed main: 2d0437634446b9db2b55999d3b3758cde21a003c. Historical PR #120 and #124 integrated; #124 squash a6d35b93945b92626789f4f35a9eb25365026427; Windows 142 core tests and seven UX smoke files passed at 3075c63. PR #122 remains unmerged at 28ca7e22c799eff0fede24db7847825dceebb36b, nine applied SQL files and eleven docs; nine exact live statement/MD5 matches were established 1 November, not a current recheck. Reconcile against current main and live ledger before any integration; preserve historical SQL bytes and never reapply. Previous 63 legacy failures are historical, not an automatic waiver. Do not assume old cache, role, RPC or source contracts remain current. Refresh evidence and milestone percentages; no invented progress.
+
+Server package: inventory existing authoritative sources and RPCs; reconcile migration provenance; close only necessary data ingestion/manual gap, validation, four-eyes approval, stage-specific readiness, frozen payload and audit/completeness contracts. Reuse existing canonical tables and lifecycle; no parallel v2 authority. Product 262 remains the controlled portal pilot; no new portal authorization, native Save, Submit, deployment or production mutation. Test isolated fixtures and read-only production inspection; explicit approval for merge or live change. Preserve all existing rules except the expressly changed implementation ownership. Client package deferred until server regression acceptance.
+
 ## Programme objective
 Build a complete SASV-to-e-Aushadhi pipeline in which every licensed Ayurveda/Siddha product is fully represented on the server, gaps can be completed and verified, required attachments are present, canonical terminology is mapped to portal terminology, and only verified products proceed through Product Details, Composition, and QC Register portal stages with a durable audit trail.
 
@@ -56,6 +68,39 @@ Each stage must maintain its own readiness/execution lifecycle. Overall product 
 | WP-09 | Operational Handover & Colleague Enablement | BLOCKED | 0% | Opens only after production pipeline acceptance |
 | WP-10 | Acceptance, Stabilisation & Programme Closure | BLOCKED | 0% | Final regression/usability/closure |
 | WP-11 | Post-Closure Enhancements / Parked Backlog | PARKED | N/A | Scope sink; not part of closure percentage |
+
+## EA-SERVER-FINAL — consolidated server completion package (20 December 2026) — CANDIDATE, draft PR, not live
+
+Scope delivered in the branch `claude/bold-wozniak-mmhuxw` (draft PR; nothing merged, deployed or run against production):
+one derived completeness projection (`regulatory.v_eaushadhi_server_readiness_v1`) with inventory / readiness / programme-summary
+RPCs, error-semantics classifier, an idempotent bulk-preparation RPC, a governed proprietary supporting-document RPC, and
+anon-EXECUTE hardening of 13 legacy RPCs. Contract: `SERVER_FINAL_CONTRACT_20261220.md`. Evidence: `SERVER_FINAL_REGRESSION_20261220.md`
+(365 assertions on PostgreSQL 16.15 and 17.12, all 30 edge cases, two-session concurrency, 4,000-product scale). PR #122's nine SQL files are reconciled to the live
+ledger (`wp07/pr122-reconciliation/README.md`). Final owner decisions: A1 (proprietary: approved copy + byte-verified shelf-life support document), A2 (all three
+stages mandatory), A3 (Product 262 reconciliation read-only). Closure continuation adds the trusted supporting-document
+Edge Function (local only, not deployed), the two registered foundation migrations and a production grants fingerprint.
+Status remains CANDIDATE: the accepted programme completion percentage is NOT increased before independent acceptance.
+Product 262 stays incomplete / reconciliation-required (portal evidence outstanding).
+Final deployment resolution (21 December 2026): the two migrations are re-versioned to 20261221120000/20261221120100 and deployment is by isolated Supabase CLI on the owner's PC (contract §13); still not deployed, no percentage change. Acceptance closeout (21 December 2026): `supabase/config.toml` verify_jwt entry added for the verifier (owner-approved, bounded); contract/receipt reconciled (predicates, fixture limits, rollback, deployment commands). Still a candidate; nothing deployed; no percentage change. Client Package: not started (by instruction).
+
+Live read-only findings, 2026-12-20: 931 licensed products (Classical 799 / Proprietary 132; Ayurveda 647 / Siddha 284), 931 in-scope dossiers,
+0 duplicate names/orphans; dossier status BLOCKED 2 / SOURCE_MATCH_PENDING 440 / RECONCILIATION_PENDING 489; only Product 262 is dossier-ready;
+491 products have workflow rows (1 VERIFIED / 1 PORTAL_VERIFIED); 6,895 composition line reviews over 446 products (3 VERIFIED);
+portal-entry gate enabled only for Product 262. Product 262 is the only product with any portal-verified stage; under the strict projection it
+is **not** COMPLETE (Proprietary without a registered support document; QC prep run is SAVE_CONFIRMED/AMBIGUOUS, not FULLY_VERIFIED) while the legacy
+worklist marks it portal DONE — reconcile with the owner before relying on either.
+
+### Milestone recalculation (evidence-based; unweighted work-pack mean, WP-11 excluded)
+| WP | Before | In-branch candidate | Basis |
+|---|---:|---:|---|
+| WP-01 | 25% | 60% | derived population/inventory/gap projection + tests built; source/gap data itself unchanged (930/931 not dossier-ready) |
+| WP-03 | 20% | 45% | class-specific document requirement modelled; governed support-document RPC; A1 unconfirmed; no documents uploaded |
+| WP-04 | 75% | 75% | no change to Product Details execution |
+| WP-05 | 45% | 50% | idempotent bulk preparation, terminology state surfaced; no source-path/manual-entry change |
+| WP-07 | 50% | 55% | QC date/OUT-lab/evidence/readiness projection proven; no QC execution change |
+| WP-08 | 15% | 70% | truthful derived overall status, drill-down, summary, error semantics; live acceptance and client display outstanding |
+Unweighted mean over WP-00…WP-10: 48.2% → 59.5% (+11.4 points). **Headline programme completion stays at the 46% live-evidence baseline until
+the candidate is merged, applied and accepted live; on that event it moves by the same +11 points (≈57%).** Percentages are tracking indicators only.
 
 ### Programme completion baseline
 **46% — milestone-based tracking baseline, not an effort/time estimate.**
