@@ -31,3 +31,8 @@ Investigate actual current dossier/evidence schema and portal/document requireme
 
 ## EA-SERVER-FINAL update (2026-12-20) — candidate
 Progress 20% → 45%. Class-specific requirements modelled in the projection: APPROVED_PRODUCT_COPY (all) plus one current SUPPORTING_DOCUMENT for Proprietary products (**assumption A1, owner to confirm**). New `rpc_eaushadhi_register_supporting_document_v1` (governed path, PDF, SHA-256, optimistic expected-asset check, idempotent, audited). Integrity: an asset without a digest or inactive is `ATTACHMENT_INTEGRITY_UNVERIFIED`, never complete. No documents were uploaded; live: 1 product with an approved copy.
+
+
+## Final client dependency — 21 December 2026
+
+2026-12-21 — Architect approved one additive read-only supporting-document current-asset RPC after independent client PR #665 review (docs head c5ffc53f, tested code e8e784bb). Live project latest migration 20261221120100; current RPC absent; supporting-document mappings and registration audit events both zero. Existing verifier v2/CORS/JWT boundary preserved. Exact contract, permissions, history/audit semantics, allowed paths and acceptance gates: [SUPPORT_DOCUMENT_READ_SERVER_CLOSURE_PACKAGE_20261221.md](SUPPORT_DOCUMENT_READ_SERVER_CLOSURE_PACKAGE_20261221.md). Implementation and isolated regression pending; no production deployment, client merge, live evidence mutation, portal Save/Submit or rollout authorized. Final client integration and S4 pins deferred until read contract passes server acceptance; 46% programme baseline remains.
