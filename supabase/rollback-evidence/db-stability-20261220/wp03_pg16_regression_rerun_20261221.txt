@@ -1,0 +1,109 @@
+PASS: R01 refresh_execution_gate_snapshots_current_month: args/defaults/return/owner/secdef/search_path/volatility/lang identical to original
+PASS: R01 refresh_blocker_snapshots_current_month: args/defaults/return/owner/secdef/search_path/volatility/lang identical to original
+PASS: R01 ACLs unchanged (postgres, authenticated, service_role only; no anon/PUBLIC)
+PASS: R01 anon has no EXECUTE
+PASS: R01 job41 default argument text identical
+PASS: job40 parity [random-A]: zero differences on all 5 outputs (detail rows=215; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [random-A] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [random-A]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [random-A] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [exact raw duplicates]: zero differences on all 5 outputs (detail rows=179; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [exact raw duplicates] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [exact raw duplicates]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [exact raw duplicates] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [null/zero/negative remaining]: zero differences on all 5 outputs (detail rows=176; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [null/zero/negative remaining] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [null/zero/negative remaining]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [null/zero/negative remaining] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [high-precision numerics]: zero differences on all 5 outputs (detail rows=181; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [high-precision numerics] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [high-precision numerics]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [high-precision numerics] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [unassigned issues only]: zero differences on all 5 outputs (detail rows=188; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [unassigned issues only] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [unassigned issues only]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [unassigned issues only] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [empty sources + stale rows]: zero differences on all 5 outputs (detail rows=1; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [empty sources + stale rows] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [empty sources + stale rows]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [empty sources + stale rows] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [rows only for next month (rollover isolation)]: zero differences on all 5 outputs (detail rows=1; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [rows only for next month (rollover isolation)] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [rows only for next month]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [rows only for next month] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [non-current month = previous]: zero differences (evals orig PM/RM=1/1 new=1/1)
+PASS: job41 parity [non-current month = next]: zero differences (evals orig PM/RM=1/1 new=1/1)
+PASS: job40 parity [seed 1]: zero differences on all 5 outputs (detail rows=114; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [seed 1] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [seed 1]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [seed 1] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [seed 2]: zero differences on all 5 outputs (detail rows=129; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [seed 2] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [seed 2]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [seed 2] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [seed 3]: zero differences on all 5 outputs (detail rows=136; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [seed 3] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [seed 3]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [seed 3] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [seed 4]: zero differences on all 5 outputs (detail rows=152; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [seed 4] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [seed 4]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [seed 4] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [seed 5]: zero differences on all 5 outputs (detail rows=169; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [seed 5] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [seed 5]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [seed 5] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [seed 6]: zero differences on all 5 outputs (detail rows=169; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [seed 6] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [seed 6]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [seed 6] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [seed 7]: zero differences on all 5 outputs (detail rows=184; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [seed 7] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [seed 7]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [seed 7] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [seed 8]: zero differences on all 5 outputs (detail rows=191; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [seed 8] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [seed 8]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [seed 8] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [seed 9]: zero differences on all 5 outputs (detail rows=193; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [seed 9] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [seed 9]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [seed 9] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [seed 10]: zero differences on all 5 outputs (detail rows=199; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [seed 10] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [seed 10]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [seed 10] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [seed 11]: zero differences on all 5 outputs (detail rows=205; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [seed 11] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [seed 11]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [seed 11] evaluates PM<=1 and RM<=1 source
+PASS: job40 parity [seed 12]: zero differences on all 5 outputs (detail rows=201; evals orig PM/RM=2/3 new=1/1)
+PASS: job40 [seed 12] evaluates PM<=1 and RM<=1 source
+PASS: job41 parity [seed 12]: zero differences (evals orig PM/RM=1/2 new=1/1)
+PASS: job41 [seed 12] evaluates PM<=1 and RM<=1 source
+PASS: R07 zero duplicate output keys on all five outputs
+PASS: R07 aggregate uses RAW multiplicity (equals raw sum) while deduplicated detail sum is smaller - aggregates not derived from deduped detail
+PASS: R08 stale current-month rows removed from all five outputs
+PASS: R08 other-month rows untouched (including their old refreshed_at)
+PASS: R08 refreshed_at = statement-transaction timestamp for rewritten current-month aggregates
+PASS: R09 repeated calls (2x40, 2x41, same transaction) leave identical state
+PASS: R09 no ungranted advisory locks
+PASS: job41 parity [changed unassigned definition -> original-view fallback]: zero differences (evals orig PM/RM=1/2 new=1/2)
+PASS: job41 [changed unassigned definition -> original-view fallback] falls back to original views (RM evals=2)
+PASS: job40 parity [changed unassigned definition -> original-view fallback]: zero differences on all 5 outputs (detail rows=167; evals orig PM/RM=2/3 new=1/2)
+PASS: job40 [changed unassigned definition -> original-view fallback] uses original view for the changed aggregate (RM evaluated again, evals=2)
+PASS: fallback publishes the CHANGED view definition (not the staged formula)
+PASS: R10 job40 fails with injected error at the LAST publication step
+PASS: R10 job40 failure: no partial publication, previous valid snapshot intact (all 5 tables)
+PASS: R10 job41 fails with injected error
+PASS: R10 job41 failure: no partial publication, previous valid snapshot intact
+PASS: R10 failed calls acquire no lasting advisory lock (count unchanged vs before the failures)
+PASS: R10 null product_id: original and replacement both raise 23502
+PASS: R10 null identifier failure leaves previous snapshot intact
+PASS: R10 jobs recover on next call after failure
+PASS: R11 static: no unqualified staging-relation references (all pg_temp.-qualified)
+PASS: R11 job41 (SECURITY DEFINER) ignores public/temp decoy relations and decoy hashtext/md5 functions: output identical to clean run
+PASS: R11 job40 is SECURITY INVOKER: an unprivileged caller gets permission denied and changes nothing (no privilege escalation)
+PASS: R11 job40 still runs for the owner with decoys present
+PASS: R11 only the 2 caller-made decoys exist in public; function created none
+ALL SERVER ASSERTIONS PASSED
