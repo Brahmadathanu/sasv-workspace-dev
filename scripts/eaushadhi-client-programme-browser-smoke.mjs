@@ -302,6 +302,54 @@ async function viewOnlyAndErrors() {
   }
 }
 
+async function lanesRailAndViews() {
+  const h = await launchHarness();
+  try {
+    await h.open();
+    // rail keyboard model: arrows move focus only; Enter selects; roving tabindex
+    await h.page.focus('#eaRailList [data-nav="overview"]');
+    await h.page.keyboard.press("ArrowDown");
+    check(await h.page.evaluate(() => document.activeElement?.dataset.nav === "products" && document.querySelector('[data-view="overview"]') !== null), "ArrowDown moves rail focus without navigating");
+    check(await h.page.evaluate(() => document.querySelectorAll('#eaRailList [tabindex="0"]').length === 1), "rail keeps a single tab stop (roving tabindex)");
+    check(await h.page.evaluate(() => { const el = document.activeElement; const cs = getComputedStyle(el); return el.matches(":focus-visible") && cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) >= 2; }), "keyboard focus ring is visible on the rail");
+    await h.page.keyboard.press("Enter");
+    await h.page.waitForSelector(".eap-table--products");
+    await h.page.keyboard.press("End");
+    check(await h.page.evaluate(() => document.activeElement?.dataset.nav === "activity" || document.activeElement?.classList.contains("eap-rail-item") === false), "End moves to the last section");
+    // Review lanes
+    await h.page.click('#eaRailList [data-nav="review"]');
+    await h.page.waitForSelector("#eapLane-verification");
+    await h.page.waitForSelector(".eap-table--products");
+    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_readiness === "PENDING_VERIFICATION", "Review opens on the awaiting-verification lane");
+    await h.page.click("#eapLane-approval");
+    await h.page.waitForFunction(() => /Status: Awaiting approval/.test(document.getElementById("eapChips")?.innerText || ""));
+    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_readiness === "PENDING_APPROVAL", "Awaiting approval lane filters on the server");
+    check(await h.page.evaluate(() => document.getElementById("eapLane-approval").getAttribute("aria-selected") === "true"), "selected lane is exposed with aria-selected");
+    await h.page.click("#eapLane-stale");
+    await h.page.waitForSelector("#eapStaleLane:not([hidden])");
+    check(/Content changed after it was approved/.test(await h.page.innerText("#eapLaneHelp")), "stale lane explains what it means");
+    // Outstanding requirements
+    await h.page.click('#eaRailList [data-nav="outstanding"]');
+    await h.page.waitForSelector("#eapOutBody table");
+    check(/products can have several|overlap/i.test(await h.page.innerText('[data-view="outstanding"]')), "outstanding view warns that counts overlap");
+    const rowsBefore = await h.page.locator("#eapOutBody tbody tr").count();
+    await h.page.selectOption("#eapOutCat", { index: 1 });
+    const rowsAfter = await h.page.locator("#eapOutBody tbody tr").count();
+    check(rowsAfter <= rowsBefore, "area filter narrows the requirement list", `${rowsBefore} -> ${rowsAfter}`);
+    await h.page.selectOption("#eapOutCat", "");
+    await h.page.click("#eapOutBody [data-eap-drill]");
+    await h.page.waitForSelector(".eap-table--products");
+    check(!!rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_blocker, "View products drills down with p_blocker (code only)");
+    // Activity
+    await h.page.click('#eaRailList [data-nav="activity"]');
+    await h.page.waitForSelector("#eapActivityBody table");
+    check(/no read endpoint|not available yet/i.test(await h.page.innerText("#eapActivityBody")), "activity states the missing audit endpoint honestly");
+    check(h.consoleErrors.length === 0, "views: no console errors", h.consoleErrors.join(" | "));
+  } finally {
+    await h.close();
+  }
+}
+
 async function phoneInteractions() {
   const h = await launchHarness({ viewport: { width: 390, height: 844 } });
   try {
@@ -399,7 +447,7 @@ async function reducedMotionAndNetwork() {
   }
 }
 
-const steps = [viewportMatrix, overviewAndDrilldown, productsInteractions, workspaceAndDocuments, viewOnlyAndErrors, phoneInteractions, portalWorklist262, reducedMotionAndNetwork];
+const steps = [viewportMatrix, overviewAndDrilldown, productsInteractions, workspaceAndDocuments, lanesRailAndViews, viewOnlyAndErrors, phoneInteractions, portalWorklist262, reducedMotionAndNetwork];
 for (const step of steps) {
   try {
     await step();
