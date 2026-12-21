@@ -394,3 +394,8 @@ PR #661 candidate 54d53d7fc404984e27600178a7ae4b6746de30d4: Claude reports 284/2
 - Owner-approved narrow re-versioning of the two unapplied migrations to `20261221120000` / `20261221120100` (after ledger latest `20261220151237`); SQL bytes unchanged. Reason: the live ledger already contains later versions, and the SQL connector cannot pin versions.
 - Deployment mechanism: Supabase CLI from an isolated workspace on the owner's developer PC, aligned with `supabase migration fetch`, dry-run must list exactly the two files; no `--include-all`, repair, historical replay or manual ledger write. The connector is not used.
 - Production grants fingerprint comparison completed: 143/143 oracle rows equal; the extra rows are production-only functions/memberships. No deployment, merge or production change performed.
+
+
+## Final client dependency — 21 December 2026
+
+2026-12-21 — Architect approved one additive read-only supporting-document current-asset RPC after independent client PR #665 review (docs head c5ffc53f, tested code e8e784bb). Live project latest migration 20261221120100; current RPC absent; supporting-document mappings and registration audit events both zero. Existing verifier v2/CORS/JWT boundary preserved. Exact contract, permissions, history/audit semantics, allowed paths and acceptance gates: [SUPPORT_DOCUMENT_READ_SERVER_CLOSURE_PACKAGE_20261221.md](SUPPORT_DOCUMENT_READ_SERVER_CLOSURE_PACKAGE_20261221.md). Implementation and isolated regression pending; no production deployment, client merge, live evidence mutation, portal Save/Submit or rollout authorized. Final client integration and S4 pins deferred until read contract passes server acceptance; 46% programme baseline remains.
