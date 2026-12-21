@@ -399,3 +399,13 @@ PR #661 candidate 54d53d7fc404984e27600178a7ae4b6746de30d4: Claude reports 284/2
 - Owner-approved narrow re-versioning of the two unapplied migrations to `20261221120000` / `20261221120100` (after ledger latest `20261220151237`); SQL bytes unchanged. Reason: the live ledger already contains later versions, and the SQL connector cannot pin versions.
 - Deployment mechanism: Supabase CLI from an isolated workspace on the owner's developer PC, aligned with `supabase migration fetch`, dry-run must list exactly the two files; no `--include-all`, repair, historical replay or manual ledger write. The connector is not used.
 - Production grants fingerprint comparison completed: 143/143 oracle rows equal; the extra rows are production-only functions/memberships. No deployment, merge or production change performed.
+
+## 2026-12-21 — Client review round 1 corrections (PR #665, draft)
+
+- Programme status is now part of every legacy worklist row (server answer, or an explicit unavailable / not-refreshed / no-record state). The legacy Done queue is labelled "Review done" in the programme layer and the legacy hard-coded Product 262 DONE is shown as history beside the server's EXECUTION_BLOCKED answer; the legacy label and normaliser assertions are unchanged.
+- Supporting-document lifecycle: no mutating registration is used to identify a document; replacement carries an explicit expected asset or is switched off; byte check works without the original PDF where the asset is known; success is claimed only when the server status re-read says VERIFIED.
+- Existing write RPCs announce success to the programme layer, which coalesces one refresh of what is on screen. A failed summary is never zero stale products.
+- Every asynchronous operation is bound to session generation, user and workspace instance; editor permission is checked at each mutation entry point in the client (server enforcement unchanged).
+- New server read contract PROPOSED (not implemented): `docs/eaushadhi/SUPPORT_DOCUMENT_READ_CONTRACT_PROPOSAL_20261221.md`. Server remains frozen.
+- WP10 S4 pin request prepared, not applied: `docs/eaushadhi/CLIENT_S4_PIN_REQUEST_20261221.md`. Programme percentage unchanged; Product 262 incomplete.
+
