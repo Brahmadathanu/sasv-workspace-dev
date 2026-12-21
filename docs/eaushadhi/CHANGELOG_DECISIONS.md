@@ -4,6 +4,11 @@
 
 # E-AUSHADHI AUTOMATION — DECISION REGISTER
 
+## DEC-EA-CLIENT-20261221 — Consolidated client scope and owner-directed usability
+
+Owner directs one implementation-ready client assignment for Claude, guided by actual EI and Stock & Purchase Explorer implementations and SASV shared design language, usable by nontechnical staff. Product-centric workflow from preparation and terminology through verification, distinct approval, stage-specific portal worklist, outstanding requirements and audit history. Integrate deployed inventory/readiness/summary/error/bulk-preparation/support-document RPCs and JWT verifier; all statuses server-authoritative. Preserve legacy functional capabilities and all guardrails. Resolve seven deferred client smoke failures, run desktop/mobile PWA acceptance first then Electron compatibility; preserve independent review and exact-head merge/deploy/release gates. Package: [CLIENT_CONSOLIDATED_IMPLEMENTATION_PACKAGE_20261221.md](CLIENT_CONSOLIDATED_IMPLEMENTATION_PACKAGE_20261221.md). No server reopening, no live mutation, no native Save/Submit or colleague rollout authorized. 46% formal baseline retained pending independent evidence.
+
+
 ## 21 December 2026 — deployed, partial acceptance
 PR #661 merged and both authorized migrations plus JWT verifier deployed. See [production receipt](SERVER_PRODUCTION_RECEIPT_20261221.md) for actual results and outstanding gates. This supersedes earlier deployment holds and candidate-only status; no client work or portal writes authorized. Formal acceptance remains pending.
 
