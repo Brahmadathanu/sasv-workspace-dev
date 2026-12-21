@@ -329,7 +329,7 @@ export function createProgrammeUi(host) {
         ${topBlockers.length ? `<ul class="eap-plain">${topBlockers.map((b) => { const d = M.describeBlocker(b); return `<li><span>${drill(d.label, M.blockerDrilldown(b.code), b.products)}<span class="eap-sub">${esc(d.categoryLabel)}</span></span><strong class="eap-num">${esc(b.products)}</strong></li>`; }).join("")}</ul>
         <button type="button" class="eap-btn eap-btn--secondary" data-nav="outstanding">See all requirements</button>` : `<p class="eap-muted">Nothing is outstanding.</p>`}</section>
       <section class="eap-card" aria-labelledby="eapClassT"><h3 id="eapClassT">By system and class</h3>
-        <div class="eap-table-scroll"><table class="eap-table"><thead><tr><th scope="col">System</th><th scope="col">Class</th><th scope="col" class="eap-r">Products</th><th scope="col" class="eap-r">Fully complete</th></tr></thead><tbody>${data.classificationBreakdown.map((r) => `<tr><td>${esc(r.system_of_medicine)}</td><td>${esc(r.classification)}</td><td class="eap-r">${esc(r.total)}</td><td class="eap-r">${esc(r.fully_complete)}</td></tr>`).join("")}</tbody></table></div></section>
+        <div class="eap-table-scroll"><table class="eap-table eap-table--stack"><thead><tr><th scope="col">System</th><th scope="col">Class</th><th scope="col" class="eap-r">Products</th><th scope="col" class="eap-r">Fully complete</th></tr></thead><tbody>${data.classificationBreakdown.map((r) => `<tr><td data-label="System">${esc(r.system_of_medicine)}</td><td data-label="Class">${esc(r.classification)}</td><td class="eap-r" data-label="Products">${esc(r.total)}</td><td class="eap-r" data-label="Fully complete">${esc(r.fully_complete)}</td></tr>`).join("")}</tbody></table></div></section>
       <p class="eap-muted eap-note">These figures are operational completion read from the server. Programme engineering milestones are tracked separately and are not shown here.</p>`;
   }
 
@@ -525,6 +525,11 @@ export function createProgrammeUi(host) {
       L.error = await describeError(err, "inventory");
     }
     paintList();
+    if (L.restoreFocus != null) {
+      const el = $("eapListBody")?.querySelector(`[data-open-product="${L.restoreFocus}"]`);
+      if (el) el.focus({ preventScroll: true });
+      L.restoreFocus = null;
+    }
     announce(L.status === "ready" ? `${L.data.total} products match` : "The product list could not be loaded");
   }
 
@@ -789,6 +794,7 @@ export function createProgrammeUi(host) {
     if (origin.view === "products" || origin.view === "review") {
       renderListShell(origin.view);
       S.list.focusId = origin.focusId;
+      S.list.restoreFocus = origin.focusId;
       paintList();
       requestAnimationFrame(() => {
         const wrap = $("eapListScroll");

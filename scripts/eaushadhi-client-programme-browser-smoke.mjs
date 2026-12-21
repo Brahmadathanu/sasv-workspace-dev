@@ -40,6 +40,11 @@ const MATRIX = [
 async function noOverflow(page, label) {
   const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, bw: document.body.scrollWidth }));
   check(m.sw <= m.cw + 1 && m.bw <= m.cw + 1, `${label}: no page-level horizontal overflow`, JSON.stringify(m));
+  const inner = await page.evaluate(() => {
+    if (innerWidth > 1180) return [];
+    return [...document.querySelectorAll("#programmeView .eap-table-scroll")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => `${el.className}:${el.scrollWidth}>${el.clientWidth}`);
+  });
+  check(inner.length === 0, `${label}: no clipped table content on narrow widths`, inner.join(", "));
 }
 
 async function shot(page, name, vp) {
@@ -221,9 +226,11 @@ async function workspaceAndDocuments() {
     check(/Product Details/.test(await h.page.innerText("#eapWsStatus")) && (await h.page.locator("#eapWsStatus table").count()) === 1, "overview shows the server stage matrix");
     check(/Being ready is not permission to enter/.test(await h.page.innerText("#eapWsStatus")), "stage matrix separates ready from authorised");
     check(/SASV desktop app/.test(await h.page.innerText("#eapWsStatus")), "web version explains that portal entry needs the desktop app");
+    await shot(h.page, "workspace-overview-1440x900", { w: 1440, h: 900 });
     // Documents tab
     await h.page.click("#wf-tab-evidence");
     await h.page.waitForSelector('[data-testid="support-card"]');
+    await shot(h.page, "documents-1440x900", { w: 1440, h: 900 });
     check(/Missing|Not added/i.test(await h.page.innerText('[data-testid="support-card"]')), "Proprietary support card shows the server document state");
     check(await h.page.evaluate(() => document.querySelector('[data-eap-doc="register"]').disabled), "register is disabled until a PDF and reason exist");
     await h.page.setInputFiles("#eapSupportFile", { name: "shelf-life-study.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nfixture body\n%%EOF") });
@@ -246,6 +253,7 @@ async function workspaceAndDocuments() {
     await h.page.waitForFunction(() => /Byte check passed|verified|matches/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
     const verify = h.calls.find((c) => c.name === "edge.verify");
     check(verify && verify.args.product_id === 10 && verify.args.asset_id === 5001 && verify.headers.authorization === "Bearer mock-token" && !!verify.headers.apikey, "Edge verifier receives {product_id, asset_id} with bearer and apikey");
+    await shot(h.page, "documents-registered-1440x900", { w: 1440, h: 900 });
     // History tab
     await h.page.click("#wf-tab-history");
     check(/not available yet|no read endpoint/i.test(await h.page.innerText("#tab-history")), "History states the audit read gap honestly");
@@ -323,6 +331,15 @@ async function phoneInteractions() {
     await h.page.check('[data-select-product="3"]');
     await shot(h.page, "select-390x844", { w: 390, h: 844 });
     await noOverflow(h.page, "390 selection mode");
+    await h.page.click('[data-eap-act="toggle-select"]');
+    await h.page.click('[data-open-product="3"]');
+    await h.page.waitForSelector("#eapHeaderStatus .eap-badge");
+    await noOverflow(h.page, "390 product overview");
+    await shot(h.page, "workspace-overview-390x844", { w: 390, h: 844 });
+    await h.page.click("#wf-tab-evidence");
+    await noOverflow(h.page, "390 documents tab");
+    await h.page.click("#wf-tab-history");
+    await noOverflow(h.page, "390 history tab");
   } finally {
     await h.close();
   }
@@ -331,6 +348,8 @@ async function phoneInteractions() {
     await t.open();
     await t.page.click("#eaRailToggle");
     check(await t.page.evaluate(() => document.getElementById("eaRail").classList.contains("is-open") && document.getElementById("eaRailToggle").getAttribute("aria-expanded") === "true"), "icon rail opens a labelled drawer");
+    await t.page.waitForTimeout(350);
+    check(await t.page.evaluate(() => Math.round(document.getElementById("eaRail").getBoundingClientRect().width) >= 230), "open drawer shows full-width labelled navigation");
     await shot(t.page, "drawer-900x700", { w: 900, h: 700 });
     await t.page.keyboard.press("Escape");
     check(await t.page.evaluate(() => !document.getElementById("eaRail").classList.contains("is-open")), "Escape closes the drawer");

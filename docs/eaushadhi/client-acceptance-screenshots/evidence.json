@@ -1,8 +1,6 @@
 {
-  "passed": 149,
-  "failures": [
-    "Back restores focus to the product that was opened"
-  ],
+  "passed": 208,
+  "failures": [],
   "viewports": [
     "1440x900 (100%)",
     "1440x900 at 125%",
@@ -73,6 +71,27 @@
       }
     },
     {
+      "file": "workspace-overview-1440x900.png",
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      }
+    },
+    {
+      "file": "documents-1440x900.png",
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      }
+    },
+    {
+      "file": "documents-registered-1440x900.png",
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      }
+    },
+    {
       "file": "filters-390x844.png",
       "viewport": {
         "w": 390,
@@ -81,6 +100,13 @@
     },
     {
       "file": "select-390x844.png",
+      "viewport": {
+        "w": 390,
+        "h": 844
+      }
+    },
+    {
+      "file": "workspace-overview-390x844.png",
       "viewport": {
         "w": 390,
         "h": 844

@@ -909,7 +909,7 @@ html.eap-scroll-lock body {
 }
 
 /* Cards instead of a wide table on narrow screens (SPE pattern, <=860px) */
-@media (max-width: 860px) {
+@media (max-width: 1180px) {
   .eap-table--stack thead {
     position: absolute;
     width: 1px;
@@ -1295,4 +1295,122 @@ body.sasv-eaushadhi-review .workflow-nav .workflow-step {
 .eap-facts dd {
   margin: 0 0 var(--sasv-space-2);
   overflow-wrap: anywhere;
+}
+
+/* ---- refinements found in visual review ---- */
+.eap-filter-fields {
+  align-content: start;
+}
+.eap-table td,
+.eap-table th {
+  background: transparent;
+}
+.eap-table tbody tr:hover > td,
+.eap-table tbody tr:hover > th {
+  background: var(--sasv-primary-50);
+}
+@media (max-width: 1180px) {
+  .eap-table--stack tbody tr:hover > td,
+  .eap-table--stack tbody tr:hover > th {
+    background: transparent;
+  }
+  .eap-table--stack td[data-label] {
+    display: grid;
+    grid-template-columns: minmax(84px, 38%) minmax(0, 1fr);
+    gap: var(--sasv-space-2);
+    align-items: start;
+  }
+  .eap-table--stack td[data-label]::before {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    width: auto;
+    max-width: none;
+  }
+  .eap-table--stack td[data-label] > * {
+    grid-column: 2;
+    justify-self: end;
+    text-align: right;
+  }
+  .eap-table--stack td[data-label] .eap-why {
+    margin-top: 0;
+  }
+}
+@media (max-width: 520px) {
+  body.sasv-eaushadhi-review.ea-mode-programme .page-header .page-sub:not(#signedInRole) {
+    display: none;
+  }
+}
+
+/* Global table rules in style.css force nowrap + ellipsis; programme tables wrap like normal content. */
+body.sasv-eaushadhi-review .eap-table td,
+body.sasv-eaushadhi-review .eap-table th {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  font-size: var(--sasv-text-md);
+  overflow-wrap: anywhere;
+}
+body.sasv-eaushadhi-review .eap-table thead th {
+  font-size: var(--sasv-text-sm);
+  overflow-wrap: normal;
+}
+@media (max-width: 1180px) {
+  body.sasv-eaushadhi-review .eap-table--stack tbody tr:hover > td,
+  body.sasv-eaushadhi-review .eap-table--stack tbody tr:hover > th {
+    background: transparent !important;
+  }
+  body.sasv-eaushadhi-review .eap-table--stack td,
+  body.sasv-eaushadhi-review .eap-table--stack th {
+    padding: 4px 0 !important;
+    border: 0 !important;
+    transition: none;
+  }
+  body.sasv-eaushadhi-review .eap-table--stack td[data-label]::before {
+    grid-row: 1;
+  }
+  body.sasv-eaushadhi-review .eap-table--stack tr {
+    padding: var(--sasv-space-3) var(--sasv-space-4);
+  }
+  body.sasv-eaushadhi-review .eap-table--stack th[data-label="Product"] {
+    padding-bottom: var(--sasv-space-2) !important;
+    margin-bottom: var(--sasv-space-1);
+    border-bottom: 1px solid var(--sasv-divider) !important;
+  }
+}
+
+body.sasv-eaushadhi-review .eap-table .eap-badge {
+  white-space: nowrap;
+}
+body.sasv-eaushadhi-review .eap-table .eap-badge-text {
+  overflow-wrap: normal;
+}
+body.sasv-eaushadhi-review .eap-table td,
+body.sasv-eaushadhi-review .eap-table th {
+  overflow-wrap: break-word;
+}
+body.sasv-eaushadhi-review .eap-table tbody tr:hover > td,
+body.sasv-eaushadhi-review .eap-table tbody tr:hover > th {
+  background: var(--sasv-primary-50);
+}
+
+@media (max-width: 1180px) {
+  .eap-table--products tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+    gap: var(--sasv-space-3);
+  }
+  .eap-table--products tbody tr {
+    margin: 0;
+  }
+}
+
+@media (max-width: 1180px) {
+  .eap-table--stack tr,
+  .eap-table--stack td[data-label] > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .eap-table--stack td[data-label] .eap-badge {
+    white-space: normal;
+  }
 }
