@@ -3077,3 +3077,1424 @@ body.sasv-eaushadhi-review select.sasv-control:disabled {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* ===================================================================================================== */
+/* Programme layer (navigation, overview, licensed products, workspace status/documents).                 */
+/* Lives in this network-first stylesheet so public/sw.js (a WP10 G2 protected path) is left untouched.   */
+/* ===================================================================================================== */
+/* e-Aushadhi programme layer: section navigation (EI R8 pattern), overview, licensed products, workspace status and documents.
+   Tokens only (css/design-tokens.css). Reference modules (Executive Intelligence, Stock & Purchase Explorer) are not modified. */
+
+/* ------------------------------ shell + navigation ------------------------------ */
+body.sasv-eaushadhi-review .ea-shell {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: var(--sasv-space-4);
+  align-items: stretch;
+}
+body.sasv-eaushadhi-review .ea-main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+body.sasv-eaushadhi-review .eap-rail {
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sasv-space-2);
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-lg);
+  background: var(--sasv-surface);
+}
+.eap-rail-toggle,
+.eap-nav-select {
+  display: none;
+}
+#eaRailList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.eap-rail-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sasv-space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--sasv-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--sasv-radius-md);
+  background: transparent;
+  color: var(--sasv-text-secondary);
+  font: inherit;
+  font-size: var(--sasv-text-md);
+  font-weight: var(--sasv-fw-medium);
+  text-align: left;
+  cursor: pointer;
+}
+.eap-rail-item:hover {
+  background: var(--sasv-primary-50);
+  color: var(--sasv-text);
+}
+.eap-rail-item.active {
+  background: var(--sasv-action-primary-soft);
+  border-color: var(--sasv-action-primary-soft-border);
+  color: var(--sasv-action-primary);
+  font-weight: var(--sasv-fw-semibold);
+}
+.eap-rail-item svg {
+  flex: none;
+}
+.eap-rail-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.eap-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgb(15 23 42 / 0.4);
+}
+.eap-nav-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  max-height: 80vh;
+  overflow: auto;
+  padding: var(--sasv-space-3) var(--sasv-space-4) var(--sasv-space-6);
+  border-radius: var(--sasv-radius-xl) var(--sasv-radius-xl) 0 0;
+  background: var(--sasv-surface);
+  box-shadow: 0 -8px 32px rgb(15 23 42 / 0.25);
+}
+.eap-nav-sheet[hidden],
+.eap-scrim[hidden] {
+  display: none;
+}
+.eap-nav-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--sasv-space-2);
+}
+#eaNavSheetList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#eaNavSheetList li {
+  display: flex;
+  align-items: center;
+  gap: var(--sasv-space-3);
+  min-height: 48px;
+  padding: 0 var(--sasv-space-3);
+  border-radius: var(--sasv-radius-md);
+  cursor: pointer;
+}
+#eaNavSheetList li[aria-selected="true"] {
+  background: var(--sasv-action-primary-soft);
+  color: var(--sasv-action-primary);
+  font-weight: var(--sasv-fw-semibold);
+}
+
+/* Icon rail with drawer (700px to 1099px) */
+@media (max-width: 1099px) and (min-width: 700px) {
+  body.sasv-eaushadhi-review .ea-shell {
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: var(--sasv-space-3);
+  }
+  body.sasv-eaushadhi-review .eap-rail {
+    position: relative;
+    z-index: 45;
+    width: 56px;
+    padding: var(--sasv-space-2) 6px;
+    transition: width 0.15s ease;
+  }
+  .eap-rail-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 44px;
+    margin-bottom: var(--sasv-space-1);
+    border: 1px solid var(--sasv-border);
+    border-radius: var(--sasv-radius-md);
+    background: var(--sasv-surface);
+    color: var(--sasv-text);
+    cursor: pointer;
+  }
+  .eap-rail-item {
+    justify-content: center;
+    padding: 0;
+  }
+  .eap-rail-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  body.sasv-eaushadhi-review .eap-rail.is-open {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 240px;
+    box-shadow: 0 12px 32px rgb(15 23 42 / 0.25);
+  }
+  .eap-rail.is-open .eap-rail-item {
+    justify-content: flex-start;
+    padding: 0 var(--sasv-space-3);
+  }
+  .eap-rail.is-open .eap-rail-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip: auto;
+    white-space: normal;
+  }
+}
+
+/* Selector + bottom sheet (<700px) */
+@media (max-width: 699px) {
+  body.sasv-eaushadhi-review .ea-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: var(--sasv-space-2);
+  }
+  body.sasv-eaushadhi-review .eap-rail {
+    display: none;
+  }
+  .eap-nav-select {
+    display: flex;
+    align-items: center;
+    gap: var(--sasv-space-2);
+    width: 100%;
+    min-height: 44px;
+    padding: 0 var(--sasv-space-3);
+    border: 1px solid var(--sasv-control-border);
+    border-radius: var(--sasv-radius-md);
+    background: var(--sasv-control-bg);
+    color: var(--sasv-text);
+    font: inherit;
+    font-weight: var(--sasv-fw-semibold);
+    cursor: pointer;
+  }
+  .eap-sel-name {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* ------------------------------ mode switching ------------------------------ */
+body.sasv-eaushadhi-review:not(.ea-mode-programme) #programmePanel {
+  display: none !important;
+}
+body.sasv-eaushadhi-review.ea-mode-programme #programmePanel {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+body.sasv-eaushadhi-review.ea-mode-programme #queuePanel,
+body.sasv-eaushadhi-review.ea-mode-programme #workspacePanel,
+body.sasv-eaushadhi-review.ea-mode-programme #referenceDictionaryPanel {
+  display: none !important;
+}
+#programmeView {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: var(--sasv-space-6);
+}
+html.eap-scroll-lock,
+html.eap-scroll-lock body {
+  overflow: hidden;
+}
+
+/* ------------------------------ primitives ------------------------------ */
+.eap-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.eap-muted {
+  color: var(--sasv-text-muted);
+  font-size: var(--sasv-text-sm);
+  margin: 2px 0;
+}
+.eap-note {
+  margin-top: var(--sasv-space-3);
+}
+.eap-sub {
+  display: block;
+  color: var(--sasv-text-muted);
+  font-size: var(--sasv-text-xs);
+  font-weight: var(--sasv-fw-regular);
+}
+.eap-num {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--sasv-fw-semibold);
+}
+.eap-r {
+  text-align: right;
+}
+.eap-code {
+  display: inline-block;
+  margin-left: var(--sasv-space-2);
+  padding: 0 6px;
+  border-radius: var(--sasv-radius-sm);
+  background: var(--sasv-neutral-100);
+  color: var(--sasv-text-secondary);
+  font-family: var(--sasv-font-mono);
+  font-size: var(--sasv-text-xs);
+  overflow-wrap: anywhere;
+}
+.eap-pre {
+  max-height: 260px;
+  overflow: auto;
+  margin: var(--sasv-space-2) 0 0;
+  padding: var(--sasv-space-3);
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-md);
+  background: var(--sasv-neutral-50);
+  font-family: var(--sasv-font-mono);
+  font-size: var(--sasv-text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.eap-card {
+  margin: 0 0 var(--sasv-space-4);
+  padding: var(--sasv-space-4);
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-lg);
+  background: var(--sasv-surface);
+}
+.eap-card h3,
+.eap-view h4 {
+  margin: 0 0 var(--sasv-space-2);
+  font-size: var(--sasv-text-lg);
+}
+.eap-view h4,
+.eap-dialog h4 {
+  font-size: var(--sasv-text-md);
+  margin: var(--sasv-space-4) 0 var(--sasv-space-2);
+}
+.eap-view-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sasv-space-3);
+  margin-bottom: var(--sasv-space-4);
+}
+.eap-view-head h2 {
+  margin: 0;
+  font-size: var(--sasv-text-xl);
+}
+.eap-view-tools {
+  display: flex;
+  gap: var(--sasv-space-2);
+}
+.eap-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--sasv-control-md);
+  padding: 6px var(--sasv-space-3);
+  border: 1px solid var(--sasv-control-border);
+  border-radius: var(--sasv-radius-md);
+  background: var(--sasv-control-bg);
+  color: var(--sasv-text);
+  font: inherit;
+  font-size: var(--sasv-text-md);
+  font-weight: var(--sasv-fw-medium);
+  cursor: pointer;
+}
+.eap-btn:hover:not(:disabled) {
+  border-color: var(--sasv-control-border-hover);
+  background: var(--sasv-primary-50);
+}
+.eap-btn--primary {
+  border-color: var(--sasv-action-primary);
+  background: var(--sasv-action-primary);
+  color: var(--sasv-text-on-primary);
+}
+.eap-btn--primary:hover:not(:disabled) {
+  background: var(--sasv-action-primary-hover);
+  border-color: var(--sasv-action-primary-hover);
+}
+.eap-btn--quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--sasv-action-primary);
+}
+.eap-btn--danger {
+  border-color: var(--sasv-danger);
+  background: var(--sasv-danger);
+  color: #fff;
+}
+.eap-btn--sm {
+  min-height: 32px;
+  padding: 2px var(--sasv-space-2);
+  font-size: var(--sasv-text-sm);
+}
+.eap-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.eap-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sasv-link);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.eap-link:hover {
+  color: var(--sasv-link-hover);
+}
+.eap-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--sasv-radius-sm);
+  background: transparent;
+  color: var(--sasv-text-muted);
+  cursor: pointer;
+}
+.eap-icon-btn--lg {
+  min-width: 44px;
+  min-height: 44px;
+}
+.eap-icon-btn:hover {
+  background: var(--sasv-neutral-100);
+  color: var(--sasv-text);
+}
+.eap-rail-item:focus-visible,
+.eap-btn:focus-visible,
+.eap-link:focus-visible,
+.eap-icon-btn:focus-visible,
+.eap-chip:focus-visible,
+.eap-tab:focus-visible,
+.eap-product-link:focus-visible,
+.eap-control:focus-visible,
+.eap-search input:focus-visible,
+.eap-nav-select:focus-visible,
+.eap-rail-toggle:focus-visible,
+#eaNavSheetList li:focus-visible,
+.eap-dialog:focus-visible,
+.eap-pre:focus-visible,
+.eap-filter-panel:focus-visible {
+  outline: 2px solid var(--sasv-focus-ring-strong-raw, var(--sasv-action-primary));
+  outline-offset: 2px;
+}
+.eap-control {
+  min-height: var(--sasv-control-md);
+  width: 100%;
+  padding: 4px var(--sasv-space-2);
+  border: 1px solid var(--sasv-control-border);
+  border-radius: var(--sasv-radius-md);
+  background: var(--sasv-control-bg);
+  color: var(--sasv-text);
+  font: inherit;
+}
+.eap-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--sasv-text-sm);
+  font-weight: var(--sasv-fw-medium);
+}
+.eap-field.eap-inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sasv-space-2);
+}
+.eap-field.eap-inline .eap-control {
+  width: auto;
+}
+.eap-disabled-reason {
+  margin: var(--sasv-space-1) 0 0;
+  color: var(--sasv-text-muted);
+  font-size: var(--sasv-text-sm);
+}
+.eap-disabled-reason:empty {
+  display: none;
+}
+
+/* badges: always a mark plus text, never colour alone */
+.eap-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-pill);
+  background: var(--sasv-neutral-100);
+  color: var(--sasv-text-secondary);
+  font-size: var(--sasv-text-xs);
+  font-weight: var(--sasv-fw-semibold);
+  line-height: 1.4;
+}
+.eap-badge-mark {
+  flex: none;
+  font-weight: 700;
+}
+.eap-badge-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.eap-badge--success {
+  background: var(--sasv-success-bg);
+  border-color: var(--sasv-success-border);
+  color: var(--sasv-success);
+}
+.eap-badge--warning {
+  background: var(--sasv-warning-bg);
+  border-color: var(--sasv-warning-border);
+  color: var(--sasv-warning);
+}
+.eap-badge--danger {
+  background: var(--sasv-danger-bg);
+  border-color: var(--sasv-danger-border);
+  color: var(--sasv-danger);
+}
+.eap-badge--info {
+  background: var(--sasv-info-bg);
+  border-color: var(--sasv-info-border);
+  color: var(--sasv-info);
+}
+.eap-inline-msg {
+  margin: var(--sasv-space-2) 0;
+  padding: var(--sasv-space-2) var(--sasv-space-3);
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-md);
+  background: var(--sasv-neutral-50);
+  font-size: var(--sasv-text-sm);
+}
+.eap-inline-msg--info {
+  background: var(--sasv-info-bg);
+  border-color: var(--sasv-info-border);
+}
+.eap-inline-msg--warning {
+  background: var(--sasv-warning-bg);
+  border-color: var(--sasv-warning-border);
+}
+.eap-inline-msg--danger {
+  background: var(--sasv-danger-bg);
+  border-color: var(--sasv-danger-border);
+}
+.eap-inline-msg--success {
+  background: var(--sasv-success-bg);
+  border-color: var(--sasv-success-border);
+}
+.eap-error {
+  padding: var(--sasv-space-3) var(--sasv-space-4);
+  border: 1px solid var(--sasv-danger-border);
+  border-radius: var(--sasv-radius-lg);
+  background: var(--sasv-danger-bg);
+}
+.eap-error-title {
+  margin: 0 0 4px;
+  font-weight: var(--sasv-fw-semibold);
+  color: var(--sasv-danger);
+}
+.eap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sasv-space-2);
+  margin-top: var(--sasv-space-2);
+}
+.eap-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--sasv-space-2);
+  padding: var(--sasv-space-4);
+  color: var(--sasv-text-muted);
+}
+.eap-loading--inline {
+  padding: var(--sasv-space-1) 0;
+}
+.eap-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--sasv-border-strong);
+  border-top-color: var(--sasv-action-primary);
+  border-radius: 50%;
+  animation: eap-spin 0.8s linear infinite;
+}
+@keyframes eap-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.eap-skel {
+  display: block;
+  height: 14px;
+  border-radius: var(--sasv-radius-sm);
+  background: var(--sasv-neutral-150);
+  animation: eap-pulse 1.4s ease-in-out infinite;
+}
+@keyframes eap-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eap-spinner,
+  .eap-skel {
+    animation: none;
+  }
+  .eap-rail {
+    transition: none !important;
+  }
+}
+.eap-empty {
+  padding: var(--sasv-space-8) var(--sasv-space-4);
+  text-align: center;
+  border: 1px dashed var(--sasv-border-strong);
+  border-radius: var(--sasv-radius-lg);
+}
+
+/* ------------------------------ overview ------------------------------ */
+.eap-bar {
+  display: flex;
+  height: 14px;
+  margin: var(--sasv-space-3) 0;
+  overflow: hidden;
+  border-radius: var(--sasv-radius-pill);
+  background: var(--sasv-neutral-150);
+  gap: 2px;
+}
+.eap-bar-seg {
+  min-width: 4px;
+}
+.eap-tone-success {
+  background: var(--sasv-success);
+}
+.eap-tone-warning {
+  background: var(--sasv-warning);
+}
+.eap-tone-danger {
+  background: var(--sasv-danger);
+}
+.eap-tone-info {
+  background: var(--sasv-info);
+}
+.eap-tone-neutral {
+  background: var(--sasv-neutral-400);
+}
+.eap-partition {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 4px var(--sasv-space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.eap-partition li {
+  display: flex;
+  align-items: center;
+  gap: var(--sasv-space-2);
+  min-height: 32px;
+}
+.eap-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.eap-part-label {
+  flex: 1;
+  min-width: 0;
+}
+.eap-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--sasv-space-3);
+}
+.eap-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sasv-space-3);
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-md);
+  background: var(--sasv-neutral-50);
+}
+.eap-stat-label {
+  font-size: var(--sasv-text-sm);
+  color: var(--sasv-text-secondary);
+}
+.eap-stat-value {
+  font-size: var(--sasv-text-2xl);
+  font-weight: var(--sasv-fw-bold);
+  font-variant-numeric: tabular-nums;
+}
+.eap-stat-of {
+  font-size: var(--sasv-text-sm);
+  font-weight: var(--sasv-fw-regular);
+  color: var(--sasv-text-muted);
+}
+.eap-stat-pct {
+  font-size: var(--sasv-text-sm);
+  color: var(--sasv-text-muted);
+}
+.eap-plain {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.eap-plain li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sasv-space-3);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--sasv-divider);
+}
+.eap-plain li:last-child {
+  border-bottom: 0;
+}
+
+/* ------------------------------ lists, toolbar, tables ------------------------------ */
+.eap-toolbar {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sasv-space-2);
+  margin-bottom: var(--sasv-space-2);
+}
+.eap-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 480px;
+}
+.eap-search > svg {
+  position: absolute;
+  left: 10px;
+  color: var(--sasv-text-muted);
+  pointer-events: none;
+}
+.eap-search input {
+  width: 100%;
+  min-height: var(--sasv-control-md);
+  padding: 4px 36px 4px 32px;
+  border: 1px solid var(--sasv-control-border);
+  border-radius: var(--sasv-radius-md);
+  background: var(--sasv-control-bg);
+  color: var(--sasv-text);
+  font: inherit;
+}
+.eap-search .eap-icon-btn {
+  position: absolute;
+  right: 4px;
+}
+.eap-filter-btn {
+  position: relative;
+}
+.eap-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--sasv-radius-pill);
+  background: var(--sasv-action-primary);
+  color: var(--sasv-text-on-primary);
+  font-size: var(--sasv-text-xs);
+  text-align: center;
+}
+.eap-toolbar-actions {
+  margin-left: auto;
+}
+.eap-viewer-note {
+  font-style: italic;
+}
+.eap-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sasv-space-2);
+  margin-bottom: var(--sasv-space-2);
+}
+.eap-chips:empty {
+  display: none;
+}
+.eap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--sasv-action-primary-soft-border);
+  border-radius: var(--sasv-radius-pill);
+  background: var(--sasv-action-primary-soft);
+  color: var(--sasv-action-primary);
+  font: inherit;
+  font-size: var(--sasv-text-sm);
+  cursor: pointer;
+}
+.eap-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sasv-space-2);
+  margin-bottom: var(--sasv-space-2);
+  padding: var(--sasv-space-2) var(--sasv-space-3);
+  border: 1px solid var(--sasv-info-border);
+  border-radius: var(--sasv-radius-md);
+  background: var(--sasv-info-bg);
+}
+.eap-selection[hidden] {
+  display: none;
+}
+.eap-count-line {
+  margin: var(--sasv-space-1) 0 var(--sasv-space-2);
+  color: var(--sasv-text-muted);
+  font-size: var(--sasv-text-sm);
+}
+.eap-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sasv-space-1);
+  margin-bottom: var(--sasv-space-2);
+  border-bottom: 1px solid var(--sasv-border);
+}
+.eap-tab {
+  min-height: 40px;
+  padding: 0 var(--sasv-space-4);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--sasv-text-secondary);
+  font: inherit;
+  font-weight: var(--sasv-fw-medium);
+  cursor: pointer;
+}
+.eap-tab.active {
+  border-bottom-color: var(--sasv-action-primary);
+  color: var(--sasv-action-primary);
+  font-weight: var(--sasv-fw-semibold);
+}
+.eap-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-lg);
+  background: var(--sasv-surface);
+}
+.eap-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--sasv-text-md);
+}
+.eap-table th,
+.eap-table td {
+  padding: 10px var(--sasv-space-3);
+  border-bottom: 1px solid var(--sasv-divider);
+  text-align: left;
+  vertical-align: top;
+}
+.eap-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--sasv-neutral-50);
+  color: var(--sasv-text-secondary);
+  font-size: var(--sasv-text-sm);
+  font-weight: var(--sasv-fw-semibold);
+  white-space: nowrap;
+}
+.eap-table tbody th {
+  font-weight: var(--sasv-fw-semibold);
+}
+.eap-table .eap-r {
+  text-align: right;
+}
+.eap-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.eap-row.is-selected {
+  background: var(--sasv-primary-50);
+}
+.eap-check {
+  width: 36px;
+}
+.eap-check input {
+  width: 20px;
+  height: 20px;
+}
+.eap-product-link {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sasv-link);
+  font: inherit;
+  font-weight: var(--sasv-fw-semibold);
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.eap-product-link:hover .eap-product-name {
+  text-decoration: underline;
+}
+.eap-why {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--sasv-text-sm);
+}
+.eap-next-cell {
+  display: block;
+}
+.eap-server-flag {
+  display: block;
+  margin-top: 4px;
+}
+.eap-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sasv-space-3);
+  margin-top: var(--sasv-space-3);
+}
+.eap-pager:empty {
+  display: none;
+}
+
+/* Cards instead of a wide table on narrow screens (SPE pattern, <=860px) */
+@media (max-width: 1180px) {
+  .eap-table--stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .eap-table--stack,
+  .eap-table--stack tbody {
+    display: block;
+  }
+  .eap-table--stack tr {
+    display: block;
+    margin: 0 0 var(--sasv-space-3);
+    padding: var(--sasv-space-3);
+    border: 1px solid var(--sasv-border);
+    border-radius: var(--sasv-radius-lg);
+    background: var(--sasv-surface);
+  }
+  .eap-table--stack th,
+  .eap-table--stack td {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--sasv-space-3);
+    padding: 4px 0;
+    border: 0;
+  }
+  .eap-table--stack td[data-label]::before,
+  .eap-table--stack th[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    width: 40%;
+    max-width: 150px;
+    color: var(--sasv-text-muted);
+    font-size: var(--sasv-text-xs);
+    font-weight: var(--sasv-fw-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+  .eap-table--stack th[data-label="Product"] {
+    display: block;
+  }
+  .eap-table--stack th[data-label="Product"]::before {
+    display: none;
+  }
+  .eap-table--stack td:not([data-label]) {
+    justify-content: flex-start;
+  }
+  .eap-table--stack td > * {
+    min-width: 0;
+    text-align: right;
+  }
+  .eap-table-scroll {
+    border: 0;
+    background: transparent;
+  }
+  .eap-table--stack .eap-check {
+    width: auto;
+  }
+}
+@media (max-width: 520px) {
+  .eap-view-head {
+    flex-direction: column;
+  }
+  .eap-stat-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .eap-toolbar-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+  .eap-pager {
+    justify-content: space-between;
+  }
+}
+
+/* ------------------------------ filter popover / full-page sheet ------------------------------ */
+.eap-filter-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  width: min(360px, calc(100vw - 32px));
+  margin-top: 4px;
+  border: 1px solid var(--sasv-border-strong);
+  border-radius: var(--sasv-radius-lg);
+  background: var(--sasv-surface);
+  box-shadow: 0 12px 32px rgb(15 23 42 / 0.2);
+}
+.eap-filter-panel[hidden] {
+  display: none;
+}
+.eap-filter-inner {
+  display: flex;
+  flex-direction: column;
+  max-height: min(70vh, 560px);
+}
+.eap-filter-head,
+.eap-filter-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sasv-space-2);
+  padding: var(--sasv-space-2) var(--sasv-space-4);
+}
+.eap-filter-head h3 {
+  margin: 0;
+  font-size: var(--sasv-text-lg);
+}
+.eap-filter-fields {
+  display: grid;
+  gap: var(--sasv-space-3);
+  padding: var(--sasv-space-2) var(--sasv-space-4);
+  overflow-y: auto;
+}
+.eap-filter-foot {
+  border-top: 1px solid var(--sasv-divider);
+}
+.eap-filter-inner > .eap-muted:empty {
+  display: none;
+}
+@media (max-width: 640px) {
+  .eap-filter-panel.is-sheet {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    width: auto;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .eap-filter-panel.is-sheet .eap-filter-inner {
+    height: 100%;
+    max-height: none;
+  }
+  .eap-filter-panel.is-sheet .eap-filter-fields {
+    flex: 1;
+  }
+}
+
+/* ------------------------------ dialogs ------------------------------ */
+.eap-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sasv-space-4);
+  background: rgb(15 23 42 / 0.5);
+}
+.eap-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: calc(100vh - 32px);
+  border-radius: var(--sasv-radius-xl);
+  background: var(--sasv-surface);
+  box-shadow: 0 24px 64px rgb(15 23 42 / 0.4);
+}
+.eap-dialog--lg {
+  width: min(760px, 100%);
+}
+.eap-dialog-head,
+.eap-dialog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sasv-space-3);
+  padding: var(--sasv-space-3) var(--sasv-space-5);
+}
+.eap-dialog-head {
+  border-bottom: 1px solid var(--sasv-divider);
+}
+.eap-dialog-title {
+  margin: 0;
+  font-size: var(--sasv-text-lg);
+  overflow-wrap: anywhere;
+}
+.eap-dialog-body {
+  padding: var(--sasv-space-4) var(--sasv-space-5);
+  overflow-y: auto;
+}
+.eap-dialog-foot {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--sasv-divider);
+}
+.eap-dialog textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: var(--sasv-space-2);
+  border: 1px solid var(--sasv-control-border);
+  border-radius: var(--sasv-radius-md);
+  background: var(--sasv-control-bg);
+  color: var(--sasv-text);
+  font: inherit;
+}
+.eap-dialog.is-busy {
+  cursor: progress;
+}
+@media (max-width: 520px) {
+  .eap-dialog-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .eap-dialog {
+    max-height: 92vh;
+    border-radius: var(--sasv-radius-xl) var(--sasv-radius-xl) 0 0;
+  }
+  .eap-dialog-foot .eap-btn {
+    flex: 1 1 140px;
+  }
+}
+
+/* ------------------------------ workspace status, stages, documents ------------------------------ */
+.eap-status-card {
+  margin: 0 0 var(--sasv-space-4);
+  padding: var(--sasv-space-4);
+  border: 1px solid var(--sasv-border);
+  border-left-width: 4px;
+  border-radius: var(--sasv-radius-lg);
+  background: var(--sasv-surface);
+}
+.eap-status-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sasv-space-2) var(--sasv-space-3);
+}
+.eap-eyebrow {
+  color: var(--sasv-text-muted);
+  font-size: var(--sasv-text-xs);
+  font-weight: var(--sasv-fw-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.eap-fresh {
+  margin-left: auto;
+  color: var(--sasv-text-muted);
+  font-size: var(--sasv-text-xs);
+}
+.eap-next {
+  margin-top: var(--sasv-space-3);
+}
+.eap-next-label {
+  display: block;
+  font-size: var(--sasv-text-lg);
+  font-weight: var(--sasv-fw-semibold);
+}
+.eap-who {
+  margin: 2px 0;
+  font-size: var(--sasv-text-sm);
+  color: var(--sasv-text-secondary);
+}
+.eap-header-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sasv-space-2);
+}
+.eap-header-next {
+  font-size: var(--sasv-text-sm);
+  color: var(--sasv-text-secondary);
+}
+.eap-ws-status,
+.eap-ws-docs {
+  margin-bottom: var(--sasv-space-3);
+}
+.eap-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--sasv-space-2) var(--sasv-space-4);
+  margin: var(--sasv-space-3) 0 0;
+}
+.eap-blocker-group {
+  margin: 0 0 var(--sasv-space-3);
+}
+.eap-blocker-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sasv-space-2);
+  margin-bottom: 4px;
+}
+.eap-blocker-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.eap-blocker-list li {
+  padding: var(--sasv-space-2) 0;
+  border-bottom: 1px solid var(--sasv-divider);
+}
+.eap-blocker-name {
+  font-weight: var(--sasv-fw-semibold);
+}
+.eap-blocker-action {
+  display: block;
+  color: var(--sasv-text-secondary);
+  font-size: var(--sasv-text-sm);
+}
+.eap-tech {
+  margin-top: var(--sasv-space-3);
+}
+.eap-tech summary {
+  cursor: pointer;
+  color: var(--sasv-text-muted);
+  font-size: var(--sasv-text-sm);
+}
+.eap-doc-card,
+.eap-docs > section {
+  margin-bottom: var(--sasv-space-3);
+}
+.eap-upload,
+.eap-verify {
+  display: grid;
+  gap: var(--sasv-space-2);
+  margin-top: var(--sasv-space-3);
+  padding-top: var(--sasv-space-3);
+  border-top: 1px solid var(--sasv-divider);
+}
+.eap-file {
+  overflow-wrap: anywhere;
+}
+.eap-problems {
+  margin: 4px 0;
+  padding-left: 20px;
+  color: var(--sasv-danger);
+  font-size: var(--sasv-text-sm);
+}
+.eap-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.eap-timeline li {
+  padding: var(--sasv-space-2) 0;
+  border-bottom: 1px solid var(--sasv-divider);
+}
+.eap-history {
+  display: grid;
+  gap: var(--sasv-space-3);
+}
+@media (max-width: 520px) {
+  .eap-fresh {
+    margin-left: 0;
+    width: 100%;
+  }
+  .eap-actions .eap-btn {
+    flex: 1 1 100%;
+  }
+}
+
+/* The product workspace needs room for 8 tabs; allow them to scroll horizontally rather than the page. */
+body.sasv-eaushadhi-review .workflow-nav {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+body.sasv-eaushadhi-review .workflow-nav .workflow-step {
+  flex: none;
+}
+
+/* Native [hidden] must win over component display rules. */
+.eap-search .eap-icon-btn[hidden],
+.eap-count[hidden],
+.eap-selection[hidden],
+.eap-chips[hidden],
+.eap-pager[hidden],
+.eap-nav-sheet[hidden],
+.eap-scrim[hidden],
+.eap-filter-panel[hidden] {
+  display: none !important;
+}
+
+.eap-facts dt {
+  color: var(--sasv-text-muted);
+  font-size: var(--sasv-text-xs);
+  font-weight: var(--sasv-fw-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.eap-facts dd {
+  margin: 0 0 var(--sasv-space-2);
+  overflow-wrap: anywhere;
+}
+
+/* ---- refinements found in visual review ---- */
+.eap-filter-fields {
+  align-content: start;
+}
+.eap-table td,
+.eap-table th {
+  background: transparent;
+}
+.eap-table tbody tr:hover > td,
+.eap-table tbody tr:hover > th {
+  background: var(--sasv-primary-50);
+}
+@media (max-width: 1180px) {
+  .eap-table--stack tbody tr:hover > td,
+  .eap-table--stack tbody tr:hover > th {
+    background: transparent;
+  }
+  .eap-table--stack td[data-label] {
+    display: grid;
+    grid-template-columns: minmax(84px, 38%) minmax(0, 1fr);
+    gap: var(--sasv-space-2);
+    align-items: start;
+  }
+  .eap-table--stack td[data-label]::before {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    width: auto;
+    max-width: none;
+  }
+  .eap-table--stack td[data-label] > * {
+    grid-column: 2;
+    justify-self: end;
+    text-align: right;
+  }
+  .eap-table--stack td[data-label] .eap-why {
+    margin-top: 0;
+  }
+}
+@media (max-width: 520px) {
+  body.sasv-eaushadhi-review.ea-mode-programme .page-header .page-sub:not(#signedInRole) {
+    display: none;
+  }
+}
+
+/* Global table rules in style.css force nowrap + ellipsis; programme tables wrap like normal content. */
+body.sasv-eaushadhi-review .eap-table td,
+body.sasv-eaushadhi-review .eap-table th {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  font-size: var(--sasv-text-md);
+  overflow-wrap: anywhere;
+}
+body.sasv-eaushadhi-review .eap-table thead th {
+  font-size: var(--sasv-text-sm);
+  overflow-wrap: normal;
+}
+@media (max-width: 1180px) {
+  body.sasv-eaushadhi-review .eap-table--stack tbody tr:hover > td,
+  body.sasv-eaushadhi-review .eap-table--stack tbody tr:hover > th {
+    background: transparent !important;
+  }
+  body.sasv-eaushadhi-review .eap-table--stack td,
+  body.sasv-eaushadhi-review .eap-table--stack th {
+    padding: 4px 0 !important;
+    border: 0 !important;
+    transition: none;
+  }
+  body.sasv-eaushadhi-review .eap-table--stack td[data-label]::before {
+    grid-row: 1;
+  }
+  body.sasv-eaushadhi-review .eap-table--stack tr {
+    padding: var(--sasv-space-3) var(--sasv-space-4);
+  }
+  body.sasv-eaushadhi-review .eap-table--stack th[data-label="Product"] {
+    padding-bottom: var(--sasv-space-2) !important;
+    margin-bottom: var(--sasv-space-1);
+    border-bottom: 1px solid var(--sasv-divider) !important;
+  }
+}
+
+body.sasv-eaushadhi-review .eap-table .eap-badge {
+  white-space: nowrap;
+}
+body.sasv-eaushadhi-review .eap-table .eap-badge-text {
+  overflow-wrap: normal;
+}
+body.sasv-eaushadhi-review .eap-table td,
+body.sasv-eaushadhi-review .eap-table th {
+  overflow-wrap: break-word;
+}
+body.sasv-eaushadhi-review .eap-table tbody tr:hover > td,
+body.sasv-eaushadhi-review .eap-table tbody tr:hover > th {
+  background: var(--sasv-primary-50);
+}
+
+@media (max-width: 1180px) {
+  .eap-table--products tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+    gap: var(--sasv-space-3);
+  }
+  .eap-table--products tbody tr {
+    margin: 0;
+  }
+}
+
+@media (max-width: 1180px) {
+  .eap-table--stack tr,
+  .eap-table--stack td[data-label] > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .eap-table--stack td[data-label] .eap-badge {
+    white-space: normal;
+  }
+}

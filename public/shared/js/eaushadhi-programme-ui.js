@@ -21,7 +21,7 @@ import {
   issueReference,
 } from "./eaushadhi-programme-api.js";
 import * as M from "./eaushadhi-programme-model.js";
-import { announce, badge, confirmDialog, esc, openDialog, pushLayer, removeLayer, setBackgroundInert, skeletonRows, wireLayerKeys } from "./eaushadhi-programme-dom.js";
+import { announce, badge, confirmDialog, esc, openDialog, pushLayer, removeLayer, skeletonRows, wireLayerKeys } from "./eaushadhi-programme-dom.js";
 import * as W from "./eaushadhi-programme-workspace.js";
 import { uploadApprovedProductCopyObject } from "./eaushadhi-review-api.js";
 
@@ -671,7 +671,7 @@ export function createProgrammeUi(host) {
               keys.release(fingerprint);
               for (const id of res.eligible) S.list.selected.delete(id);
               c.setBusy(false);
-              showPrepareResult(c, res, ids.length);
+              showPrepareResult(c, res);
               void loadSummary({ quiet: true });
               void loadList();
               host.refreshAfterWrite?.();
@@ -697,7 +697,7 @@ export function createProgrammeUi(host) {
     });
   }
 
-  function showPrepareResult(c, res, requested) {
+  function showPrepareResult(c, res) {
     const created = res.created;
     c.q(".eap-dialog-title").textContent = res.replayed ? "Already prepared (same request replayed)" : "Preparation finished";
     c.body.innerHTML = `${res.replayed ? `<p class="eap-inline-msg eap-inline-msg--info">This exact request was already applied earlier. Nothing new was created now.</p>` : ""}

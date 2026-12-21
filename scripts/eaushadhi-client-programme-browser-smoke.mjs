@@ -65,7 +65,6 @@ async function viewportMatrix() {
       await h.page.waitForSelector(".eap-stat-grid");
       await noOverflow(h.page, `${label} overview`);
       if (w === 1440 || w === 390 || w === 1093) await shot(h.page, `overview-${w}x${hgt}`, { w, h: hgt });
-      const nav = w >= 1100 ? "rail" : w >= 700 ? "icon rail" : "selector";
       const vis = await h.page.evaluate(() => ({
         rail: getComputedStyle(document.getElementById("eaRail")).display !== "none",
         sel: getComputedStyle(document.getElementById("eaNavSelBtn")).display !== "none",

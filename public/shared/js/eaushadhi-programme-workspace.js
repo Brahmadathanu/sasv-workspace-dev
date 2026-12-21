@@ -13,7 +13,6 @@ import {
   describeDocumentState,
   describeNextAction,
   describeOverallStatus,
-  describeStage,
   formatIst,
   humanizeCode,
   rolesSummary,
@@ -163,7 +162,6 @@ export function documentsHtml(item, ui = {}) {
   const d = documentsStateOf(item);
   const qcReport = (item.qc_register?.blockers || []).some((b) => b.code === "QC_REPORT_EVIDENCE_NOT_BOUND");
   const canEdit = ui.canEdit === true;
-  const doc = ui.doc || {};
   const supportCard = !d.isProprietary
     ? `<section class="eap-doc-card" aria-labelledby="eapDocSupportT"><h4 id="eapDocSupportT">Shelf-life support document</h4>${badge("Not required", "neutral")}<p class="eap-muted">Classical products do not need a shelf-life support document.</p></section>`
     : `<section class="eap-doc-card" aria-labelledby="eapDocSupportT" data-testid="support-card">
