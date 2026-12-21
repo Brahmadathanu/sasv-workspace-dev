@@ -29,3 +29,15 @@ Source: `pg_stat_statements` since the 2026-12-19 12:28 UTC restart (~14 h) and 
 
 ## Order of work after allowance reset
 P1 (design, apply off-hours) → quiet-window EXPLAINs for 40/41/79/78/82 → P2/P3 → start the **72-hour observation** only after these are in.
+
+---
+## Quiet-window profiling — 2026-12-21 00:35 UTC (06:05 IST), job 40 PM staging read
+Live pre-checks all passed (no cron run active, 0 sessions active > 5 s, ETL queue empty, no startup timeouts/failures in 30 min, job 72 succeeded 00:15, no restart since 12-19 12:28 UTC). One workload, `SET LOCAL statement_timeout='60s'`, `EXPLAIN (ANALYZE, BUFFERS)` of `SELECT * FROM public.v_pm_blockers_priority_batches_current_month WHERE month_start = <current month>` (read-only; the whole probe finished in ~70 s). After the run: no long sessions, no cron problems, no restart.
+
+**Job 40's function itself is already staged sensibly** (each source view is read once into a temp table and reused). The cost sits inside the two staging reads.
+
+**PM staging read result:** returns **1,412 rows** but touches **571,557 shared buffers (~4.5 GB of buffer touches)** and **writes 20,087 temp blocks (~157 MB)**; the plan has **5,681 lines**. The inner sort under `Merge Join` alone shows 430,771 buffer hits and 16,752 temp blocks written. Sub-plan aliases such as `products p_93`, `godowns g_13`, `regions r_13` show the view expanding the same sub-queries many times, i.e. repeated inlined computation, not one slow operator. Conclusions:
+1. The cost driver is **view shape / repeated inlined subqueries / sorts on computed CASE keys**, not work_mem. Do not raise `work_mem` or timeouts.
+2. Intermediate row counts at the leaves are small (1,109–1,917 rows); the multiplier is how many times they are recomputed.
+3. Candidate remedy (package P2, not yet written): compute the shared sub-results once (`WITH … AS MATERIALIZED` or staged temp tables in the refresh function), keep the view definition's output unchanged, and prove equivalence row-for-row (`EXCEPT` both directions on all 28 columns) before and after, plus `EXPLAIN` buffer counts as the acceptance metric (target: > 10× fewer buffer touches, temp writes ≈ 0).
+4. The RM staging view, job 41 and job 79 are **not yet profiled** (stopped after the first workload by design). Next window: 2026-12-22 00:35 UTC.
