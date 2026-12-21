@@ -1,0 +1,12 @@
+CREATE TABLE v_mrp_procurement_plan(month_start date,material_kind text,stock_item_id bigint,stock_item_name text,uom_id bigint,uom_code text,gross_required_qty_pre_ceiling numeric,gross_required_qty numeric,opening_qty numeric,net_need_qty numeric,moq_qty numeric,procure_qty numeric,closing_qty numeric);
+CREATE TABLE v_mrp_horizon_active(horizon_start date,horizon_end date);
+CREATE TABLE mrp_plm_fill_plan_monthly(horizon_start date,product_id bigint,sku_id bigint,units_to_fill integer);
+CREATE TABLE v_forecast_production_plan_net_sku(month_start date,sku_id bigint,net_production_qty numeric);
+CREATE TABLE v_sku_catalog_enriched(sku_id bigint,product_id bigint,is_active boolean,status text);
+CREATE TABLE v_sku_plm_requirement_unit(sku_id bigint,stock_item_id bigint,stock_item_name text,uom_code text,is_optional boolean,qty_required_unit_final numeric);
+INSERT INTO v_mrp_procurement_plan VALUES ('2027-01-01','raw_material',1,'Fixture Material',1,'Kg',20,20,5,15,10,20,5);
+INSERT INTO v_mrp_horizon_active VALUES ('2026-12-01','2027-03-01');
+INSERT INTO v_forecast_production_plan_net_sku VALUES ('2027-01-01',1,25),('2027-01-01',2,10),('2027-01-01',3,2);
+INSERT INTO v_sku_catalog_enriched VALUES (1,1,true,'Active'),(2,1,false,'Active'),(3,1,true,'Active');
+INSERT INTO mrp_plm_fill_plan_monthly VALUES ('2027-01-01',1,1,10),('2027-01-01',1,1,10);
+INSERT INTO v_sku_plm_requirement_unit VALUES (1,10,'Label','Nos',false,2),(1,11,'Carton','Nos',true,1);
