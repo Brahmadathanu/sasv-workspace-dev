@@ -18,28 +18,68 @@ Scope: server only, PR #660 (`claude/fervent-sagan-lcsky1`). Issue #641 stays op
 ## 3. S1 — admission control (implemented, fixture-proven)
 - Helper `periodic_private.report_admission_v1()`: `pg_try_advisory_xact_lock(641221, 1)`, transaction-scoped, nonblocking, not keyed by user, kind or date. ACL: no PUBLIC/anon/authenticated/service_role; plpgsql, `search_path = pg_catalog, pg_temp`.
 - Collision check: the month-end capture lock uses `(620636, date)`; all other advisory locks use `hashtext(...)` or single 64-bit keys. Different keyspace, test asserts it.
-- Called after auth and cheap validation, before expensive work, in: `report_document_v1(text,date,jsonb)` (the two-argument overload delegates), `generate_v1`, `report_section_v1`, `manufacturing_trial_v1`. Nested private functions take no lock.
+- Called after auth and cheap validation, before expensive work, in: `report_document_v1(text,date,jsonb)` (the two-argument overload delegates), `generate_v1`, `manufacturing_trial_v1`, and, for the section RPC, **inside `periodic_private.section_v1` after every section-level authorisation decision** (see 3a). Document rendering and the month-end capture call `section_v1` with `complete=true` and are not gated there.
 - Busy: SQLSTATE `PT409`, message `REPORT_GENERATION_BUSY`, HTTP 409 body `{"code":"PT409","details":null,"hint":null,"message":"REPORT_GENERATION_BUSY"}`, no data.
 - Section RPC now carries `SET statement_timeout TO '30s'` (previously none).
 - No table, queue, session lock or setting change.
-- Caveats: (a) PostgREST caches function settings; apply `NOTIFY pgrst, 'reload schema'` after deployment. (b) A direct SQL session is governed by its own session timeout (a function-level SET does not re-arm a running timer); HTTP enforces 30 s. (c) Under contention an authenticated caller who lacks the section right can receive the 409 on the section RPC; it carries no data. Unauthorised callers get 401/403 before the gate.
+- Caveats: (a) PostgREST caches function settings; apply `NOTIFY pgrst, 'reload schema'` after deployment. (b) A direct SQL session is governed by its own session timeout (a function-level SET does not re-arm a running timer); HTTP enforces 30 s. (c) Resolved in 3a.
 
-## 4. S2 — optimisation (NOT accepted)
-- Measured, isolated: assembly of a 30-section 7.8 MB payload (`render`/`section_v1` layer) takes about 60 ms with no spill; a loop alternative was slower. No change was made to `render` or `section_v1` (md5 unchanged); no speculative change was invented.
-- The cost lies in upstream canonical functions invoked by `section_v1` (production performance modes, `get_mis_*`, material readiness/priority, sales), which are outside the allowlist, and `track_functions` is off, so per-source production timing is unavailable and fixtures stub those sources.
-- **The 20 s target is not demonstrated; the 30 s ceiling is enforced; S2 is unaccepted.** Proposal needing owner approval: a source-level review of the production-performance path, and optionally temporary `track_functions='pl'` for a read-only measurement window. The gate removes concurrent load, the likely multiplier of the observed timeouts.
-- The signed-in 24 + 8 performance matrix remains pending an owner session.
+### 3a. Authorisation before admission (owner correction, 21 Dec)
+`section_v1` decides every section right (lens view, KYC, plan attainment, material shortages, procurement, costing, WIP) and returns the existing `WITHHELD` or `NOT_APPLICABLE` envelope. The earlier placement in the public RPC admitted before that decision, so an authenticated caller lacking a section right could be told "busy". The gate now sits in `section_v1` immediately before the dispatch `CASE k`, applies only when `complete=false` (the public section RPC), and `section_v1` otherwise differs from the deployed definition by that single line (acceptance asserts it). Migration patches the live definition by an exactly-once anchor and aborts if the anchor is missing or does not follow the authorisation block; rollback removes exactly that line. Read-only check on production: `section_v1` md5 `7cdefcd4e1096d0ed79bb2d447347e6b`, ACL `{postgres=X/postgres}`, anchor present once, authorisation precedes it; the expected post-migration md5 is `f676a5e83fcddcc9f437598d7b01f60b`.
+Signed HTTP under contention (one computation held): no token 401; no right 403 (never 409); an executive reader without finance/production/materials/alerts/KYC rights receives HTTP 200 `WITHHELD` for those sections in under 1.5 s; `sales_daily` on a daily report is `NOT_APPLICABLE`; invalid section 400/22023; the reader's authorised `sales_territory` is 409 `REPORT_GENERATION_BUSY`; after release it returns 200 data. Document, generate and trial still require the issuer right before the gate.
+
+## 4. S2 — performance investigation (read-only; optimisation NOT implemented, scope extension proposed)
+**Infrastructure first.** The database restarted at 06:32 UTC on 21 Dec for the Micro to Small upgrade. Settings now: `shared_buffers` 512 MB (was 256 MB), `effective_cache_size` 1.5 GB, `work_mem` 5 MB (was 3,500 kB), `max_connections` 60, `random_page_cost` 1.1. Heap cache hit ratio 0.979, index 0.999. Every measurement below is post-upgrade and warm. **No post-upgrade monthly report timing exists** (the 20.7 s / 47,056-temp-block statistics are pre-upgrade), so how much of that was infrastructure cannot be separated until an owner signed-in session measures it.
+
+**Method.** Existing statistics, function definitions and one `EXPLAIN (ANALYZE, BUFFERS)` per canonical source, each run once, read-only, no setting changed. Functions that require an owner identity (`ei_production_performance`, `get_mis_production_value_summary`) were not impersonated and were not timed; their inputs were timed instead.
+
+| Source (called by report) | Warm time | Buffers | Temp spill |
+|---|---|---|---|
+| `public.v_mrp_rm_by_batch` inside `periodic_private.rm_priority_lines()` → `rm_material_priority(true)` (material shortages, once per report) | **2.8 s** (view alone 1.9 s) | 176,486 hit | **4,423 blocks (35 MB) written** |
+| `app_private.ei_production_issue_values` (pipeline mode; timed on 1,291 BMRs, real page ≤200, so an upper bound) | 1.6 s | 23,907 | 3,038 blocks |
+| `v_batch_canonical_in_process_keyed` (pipeline) | 0.38 s | 22,332 | none |
+| `get_mis_finance_ageing_summary` | 0.42 s | 3,638 | none |
+| `get_mis_finished_goods_scope_analytics` | 0.34 s | 69,669 | none |
+| `get_mis_inventory_scope_analytics` | 0.18 s | 5,256 | none |
+| `material_readiness_serving_v1(true)` (called twice in material shortages) | 0.12 s each | 7,974 | none |
+| `requirement_exceptions_v1` | 0.12 s | 8,022 | none |
+| `ei_sales_cells`, one month (sales layer is called about 10 times per monthly) | 0.09 s | 2,015 | none |
+| `ei_production_receipts(cutoff)` | 0.04 s | 7,996 | none |
+| `ei_production_sku_operation_source` (one month) | 0.04 s | 3,092 | none |
+| `purchases` (one month) | 0.07 s | 4,264 | none |
+
+**Findings.**
+1. The only spilling, multi-second consumer in the reporting path is `v_mrp_rm_by_batch` (its `issue_raw` CTE aggregates 35,767 issue lines over `v_rm_pm_issues_clean`: 1.2 to 1.4 s and 3,267 temp blocks, then an anti-join over 35,165 rows). It is the canonical RM requirement view shared with the material board and readiness refresh. `material_readiness_tick` (max 25.4 s, 8,369 temp blocks over 88 calls) and `refresh_priority_queue_snapshot` (14.3 s, 6,000 temp blocks) draw on the same source family, so background refreshes can overlap a report; that overlap is the likeliest multiplier of the two 57014 timeouts and the restart window, but **causation is not proven**.
+2. Table sizes are small (receipts ledger 7 k rows, work log 23 k, sales fact 814 k). No missing-index evidence was found; the 3 to 3.5 GB marketing snapshot tables are not in the reporting path (0 scans).
+3. Redundant evaluation inside the report: `material_readiness_serving_v1(true)` runs twice per material-shortages section; the monthly sales sections `sales`, `sales_mtd`, `sales_fytd` evaluate overlapping periods (current period identical to month-to-date on a monthly report). Each is cheap (about 0.1 s), so neither explains the observed 20 s.
+4. The five `ei_production_performance` summary calls and the manufacturing, pipeline, filling-packing and exceptions modes could not be timed without an owner session. Their components timed above total well under 1 s each warm, so they are not suspected, but that is inference.
+5. The sum of the timed isolated pieces is roughly 4 to 7 s warm. The pre-upgrade 20.7 s mean is therefore explained only by a mix of cold cache, spill on a 3.5 MB `work_mem`, and concurrent refresh jobs; the split is unmeasured.
+
+**No optimisation was implemented.** Content, dates and freshness must not change and the only identified spill lies outside the allowlist. **The 20 s target is not demonstrated and S2 is unaccepted.** The 30 s ceiling and global admission are in place.
+
+**Scope-extension proposal (needs your approval; nothing implemented).**
+- *A. Re-measure first, no code:* one signed-in owner run of the monthly report (first and repeat) now that the instance is Small; this alone may meet 20 s because the 5 MB `work_mem` and doubled cache remove most spill.
+- *B. If B is still over 20 s: `public.v_mrp_rm_by_batch` / `periodic_private.rm_priority_lines`.* Proposed change: keep the view's output byte-identical but make the issue aggregation spill-free (pre-aggregate `v_rm_pm_issues_clean` by the join keys before the unit join, and replace the anti-join with a keyed NOT EXISTS), measured by an A/B on production-shaped data. Consumers to regress: material board, `material_readiness_tick`, `refresh_priority_queue_snapshot`, `rm_material_priority`, WIP/requirement evidence, queue consumers. Exact files: a new migration replacing only the view body (not in the current allowlist) plus its acceptance fixture. Expected gain is up to about 2.5 s per report plus a faster background refresh; no content change.
+- *C. Optional, only if A and B are insufficient:* a short, owner-approved window with `track_functions='pl'` (a settings change; not proposed unless necessary) to time the nested production-performance calls.
 
 ## 5. S3 — inline WIP issued material (implemented)
 Additive fields in `incurred_material` for reconstructed and valid captured rows: `batch_quantity`, `batch_uom`, `quantity_basis` (`BMR_BATCH_SIZE`/`NOT_ESTABLISHED`), `quantity_reason`, `rate_per_batch_unit` (value / batch size, unrounded), `rate_unit_basis` (`ISSUED_RM_COST_PER_BMR_UNIT`), `unvalued_reason`, `unvalued_lines_by_reason`. Existing fields are unchanged; totals unchanged. Batch size is the BMR size at cutoff (earliest completed post-cutoff size correction's old size, else current), withheld for ambiguous identity, post-cutoff creation or relink, non-positive size, or missing/mismatched UOM. Value is gross recorded RM issues.
 
 Production read-only reconciliation (Nov 2026, run 158, new logic evaluated without deployment): 88 rows, old fields identical 88/88; 37 no issue evidence; 8 output recorded; 25 valued ₹4,14,267.26; 18 partly valued ₹2,90,750.22; 20 post-cutoff lines excluded; batch quantity established 88/88 (Kg 62, Nos 18, L 8); 43 rates present, all exactly value ÷ quantity; no rate where value is null; unvalued lines 15 no resolved rate, 32 unit differs, 0 non-positive, 0 edited after cutoff. Matches the prior evidence exactly.
 
-## 6. Regression (local PG16 only)
-`FINAL_SAFETY_WIP_641_PARITY_PASS`, `_ROLLBACK_PASS`, `_PASS`, `_SIGNED_HTTP_PASS`, `_CONCURRENCY_PASS`, plus all prior notices, then workflow tail: `rollback.sql`, snapshots = 3, zero public `ei_periodic_%` functions, operational fixture pass. Busy refusals max 0.012 s over 12 cases and an 8-thread burst; cancel, disconnect and release recover; 30 s ceiling measured at 30.0 s (57014). The 21 pre/post statements are byte-identical after stripping only the additive keys, and byte-identical to baseline after rollback. **PG17 has not been run locally; it is proven only by hosted CI.**
+## 6. Regression
+Local PG16 (before the final CI): parity, rollback, data-case, signed-HTTP and concurrency notices pass, then `rollback.sql`, snapshots = 3, zero public `ei_periodic_%` functions, operational fixture. Exact-head hosted PG16 and PG17 results, run IDs and the log-verified notices are recorded in section 9. Busy refusals max 0.013 s; the 30 s ceiling measured at 30.0 s (57014); cancel, disconnect and release recover. The 21 pre/post statements are byte-identical after stripping only the additive keys, and byte-identical to baseline after rollback.
 
-## 7. Deployment readiness
-Not production-ready on fixture evidence alone. Plan on approval: quiet window; apply the migration; `NOTIFY pgrst, 'reload schema'`; read back md5s, ACLs, helper config, no new tables; one sequential 409/200 smoke test by an owner session; rollback script (asserts md5 equality with the pre-image). Outstanding: S2 target, 24 + 8 matrix, consumables ETL, IND evidence, December capture, job 85 trend.
+## 7. Deployment readiness and guarded procedure
+Not production-ready on fixture evidence; ready for approval. Migration `supabase/migrations/20261221061721_ei_periodic_final_safety_wip_641.sql`: see section 9 for the final hash. Procedure on approval:
+1. Quiet window (no month-end capture, no `material_readiness_tick`/refresh running; check `pg_stat_activity`). `SET lock_timeout='3s'` for the apply session.
+2. Pre-read: md5 of the 8 touched functions against the package values (section_v1 `7cdefcd4…`), ACLs, `report_admission_v1` absent.
+3. Apply the migration (one transaction; the guard aborts on any pre-image difference and the section anchor check aborts if section_v1 differs).
+4. `NOTIFY pgrst, 'reload schema'`.
+5. Read back: md5s (section_v1 expected `f676a5e83fcddcc9f437598d7b01f60b`), ACLs unchanged, helper ACL `{postgres=X/postgres}`, `statement_timeout=30s` on the section RPC, no new table, snapshots count unchanged, zero advisory locks held.
+6. November reconciliation by the read-only query: 88 rows, 25 / 18 / 37 / 8, 20 post-cutoff lines, ₹4,14,267.26 and ₹2,90,750.22, statement totals 149 rows, 18 established ₹10,07,080.27, 29 provisional ₹13,55,293.38, 14 unavailable, 9 excluded keys, no grand total.
+7. Bounded smoke test by an owner session, sequential and one at a time: a daily document (expect 200), then a second request from another session while the first is held is not required in production; instead confirm a single gate acquire/release by `pg_locks` (class 641221) returning to zero. No stress test, no repeated heavy calls.
+8. Rollback if any read-back differs: `scripts/periodic-reporting/final-safety-wip-641-rollback.sql` (asserts md5 restoration of all 8 functions and removal of the helper); then `NOTIFY pgrst, 'reload schema'`.
 
 ## 8. Client contract
-Busy: HTTP 409 `REPORT_GENERATION_BUSY` — show "Another report is being generated, retry shortly"; do not auto-retry in a loop. New `incurred_material` fields are additive; older clients ignore them. Statement totals and stage statuses are unchanged.
+Busy: HTTP 409 `{"code":"PT409","message":"REPORT_GENERATION_BUSY"}`; show "Another report is being generated, retry shortly"; no automatic retry loop. A section the user may not see returns 200 `WITHHELD` even while the system is busy. New `incurred_material` fields are additive; older clients ignore them.
