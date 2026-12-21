@@ -401,6 +401,7 @@ export const EI_PERIODIC_C1_BLOBS = Object.freeze({
   "public/shared/js/production-execution-queue.js": "489b5ce143460ce1e61c77cace75a8b530b1f0b0",
   "public/shared/periodic-reporting/sasv-periodic-reporting.css": "e35224012b2f65621f8769fe24c9a08370e5509b",
   "scripts/periodic-reporting/client/capture-final.mjs": "34d052ffaf0c0ce15ab04a5bee6c8d7fee702e52",
+  "scripts/periodic-reporting/client/console-measure.test.mjs": "0f80b247a84bf478ec750ca237e9e0fc84177ff8",
   "scripts/periodic-reporting/client/final-c1-browser.test.mjs": "6ed9a4fe94b6c127d3ff9f8435ba6c953491cabf",
   "scripts/periodic-reporting/client/final-c1.test.mjs": "74f7e5887617b0bea057395adb648635da9e7f25",
   "scripts/periodic-reporting/client/final-client-browser.test.mjs": "cff777ddbcf6d5e5bd29f302604367660e2544a3",
