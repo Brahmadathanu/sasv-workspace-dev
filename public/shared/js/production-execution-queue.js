@@ -1055,9 +1055,9 @@ function renderTable(rows) {
         ? "RM is not an execution gate for FG_BULK / BOTTLED stages"
         : rmDisplay.cls === "rm-ok"
           ? "RM gates are clear"
-          : rmDisplay(r).cls === "rm-receiving"
+          : rmDisplay.cls === "rm-receiving"
             ? "Receiving-backed: incoming stock covers the requirement, awaiting processing"
-            : rmDisplay(r).cls === "rm-review"
+            : rmDisplay.cls === "rm-review"
               ? EVIDENCE_REVIEW_HINT
               : "Blocked after priority-based reservation of raw material";
     rmTd.appendChild(rmChip);
