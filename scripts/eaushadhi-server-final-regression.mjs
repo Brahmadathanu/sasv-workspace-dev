@@ -22,11 +22,12 @@ const SUITES = [
   '00_fixture.sql', '01_migration_acceptance.sql', '02_inventory_source_acceptance.sql',
   '03_preparation_validation_acceptance.sql', '04_permissions_four_eyes_acceptance.sql',
   '05_version_hash_audit_acceptance.sql', '06_qc_evidence_acceptance.sql', '07_portal_lifecycle_acceptance.sql',
-  '08_completeness_acceptance.sql', '09_idempotency_concurrency_acceptance.sql', '10_scale_acceptance.sql', '11_closure_semantics_acceptance.sql', '12_support_doc_verifier_acceptance.sql', '13_production_authorization_compat.sql',
+  '08_completeness_acceptance.sql', '09_idempotency_concurrency_acceptance.sql', '10_scale_acceptance.sql', '11_closure_semantics_acceptance.sql', '12_support_doc_verifier_acceptance.sql', '13_production_authorization_compat.sql', '14_support_document_read.sql',
 ];
 const CANDIDATE_MIGRATIONS = [
   '20261221120000_eaushadhi_server_final_projection.sql',
   '20261221120100_eaushadhi_anon_rpc_execute_hardening.sql',
+  '20261221150000_eaushadhi_extend_product_readiness_document_detail.sql',
 ];
 const ALLOWED = [
   /^supabase\/migrations\/[^/]*_eaushadhi_[^/]*\.sql$/, /^supabase\/migrations\/[^/]*_wp07_[^/]*\.sql$/,

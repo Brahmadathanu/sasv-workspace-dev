@@ -36,6 +36,8 @@ select test.ok('no function in the migration name contains submit (final Submit 
 -- re-application: both migrations are re-runnable without error and without changing the function set
 create temp table _before as select proname, md5(pg_get_functiondef(oid)) h from pg_proc where proname like '%eaushadhi%';
 \ir ../../migrations/20261221120000_eaushadhi_server_final_projection.sql
+-- the ordered ledger is replayed: the later additive migration redefines the readiness RPC that the line above restores to its original body
+\ir ../../migrations/20261221150000_eaushadhi_extend_product_readiness_document_detail.sql
 -- hardening migration against stand-ins for the 13 live anon-executable functions
 create function public.rpc_eaushadhi_product_review_get(p_product_id integer) returns integer language sql as $$ select 1 $$;
 create function public.rpc_eaushadhi_register_approved_product_copy(p_product_id integer) returns integer language sql as $$ select 1 $$;
