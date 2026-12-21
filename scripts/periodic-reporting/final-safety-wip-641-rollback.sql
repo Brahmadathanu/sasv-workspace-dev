@@ -368,6 +368,17 @@ BEGIN
    ||CASE WHEN 'WIP'=ANY(sel) THEN CASE WHEN status#>>'{WIP,position_availability}'='PARTIAL' THEN ' Historical WIP lists only batches that dated records prove were open at the cutoff. Completeness, quantity and value are not established, so no WIP quantity or value is shown and WIP is excluded from every total.' ELSE ' WIP is a standard batch cost estimate (full batch quantity at raw-material rate), not an evidenced inventory value: pending or unissued ingredients are not deducted because that evidence is not available, so WIP is excluded from every total.' END ELSE '' END)));
 END $function$;
 
+DO $sectiongate$
+DECLARE d text; n text; acl text; gate constant text:=E'\n IF NOT complete THEN PERFORM periodic_private.report_admission_v1(); END IF;\n CASE k\n';
+BEGIN
+ SELECT proacl::text INTO acl FROM pg_proc WHERE oid='periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure;
+ d:=pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure);
+ IF (length(d)-length(replace(d,gate,'')))/length(gate)<>1 THEN RAISE EXCEPTION 'section_v1 gate not found exactly once'; END IF;
+ EXECUTE replace(d,gate,E'\n CASE k\n');
+ IF position('report_admission_v1' in pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure))>0 THEN RAISE EXCEPTION 'section_v1 still gated'; END IF;
+ IF (SELECT proacl::text FROM pg_proc WHERE oid='periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure) IS DISTINCT FROM acl THEN RAISE EXCEPTION 'section_v1 ACL changed'; END IF;
+END $sectiongate$;
+
 DROP FUNCTION periodic_private.report_admission_v1();
 DO $rb$
 BEGIN

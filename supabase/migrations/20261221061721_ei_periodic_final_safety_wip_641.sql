@@ -102,9 +102,24 @@ BEGIN
  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 200 OR p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 20000 THEN
    RAISE invalid_parameter_value;
  END IF;
- PERFORM periodic_private.report_admission_v1();
  RETURN periodic_private.section_v1(c,periodic_private.access_v1(),p_section,p_limit,p_offset,false);
 END $function$;
+
+-- S1 (authorisation before admission): section-level rights (lens, KYC, plan attainment, materials, procurement, costing, WIP) are decided inside
+-- section_v1, which returns the existing WITHHELD / NOT_APPLICABLE envelopes. The gate is therefore added inside section_v1, after those decisions and
+-- before the first expensive branch, and only for the public section RPC (complete=false). Document rendering (complete=true) is admitted by its own gate.
+DO $sectiongate$
+DECLARE d text; n text; acl text; hook constant text:=E'\n CASE k\n'; gate constant text:=E'\n IF NOT complete THEN PERFORM periodic_private.report_admission_v1(); END IF;\n CASE k\n';
+BEGIN
+ SELECT proacl::text INTO acl FROM pg_proc WHERE oid='periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure;
+ d:=pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure);
+ IF position('report_admission_v1' in d)>0 THEN RAISE EXCEPTION 'section_v1 already gated'; END IF;
+ IF (length(d)-length(replace(d,hook,'')))/length(hook)<>1 THEN RAISE EXCEPTION 'section_v1 dispatch anchor not found exactly once'; END IF;
+ IF position('WITHHELD' in d)=0 OR position('WITHHELD' in d)>position(hook in d) THEN RAISE EXCEPTION 'section_v1 authorisation does not precede the dispatch anchor'; END IF;
+ n:=replace(d,hook,gate);
+ EXECUTE n;
+ IF (SELECT proacl::text FROM pg_proc WHERE oid='periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure) IS DISTINCT FROM acl THEN RAISE EXCEPTION 'section_v1 ACL changed'; END IF;
+END $sectiongate$;
 
 CREATE OR REPLACE FUNCTION public.ei_periodic_manufacturing_trial_v1(p_stages jsonb DEFAULT NULL::jsonb)
  RETURNS jsonb

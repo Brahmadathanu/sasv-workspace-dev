@@ -35,7 +35,7 @@ CREATE FUNCTION pg_temp.strip(d jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $
    '{historical_wip_evidence}',coalesce(CASE WHEN d->'historical_wip_evidence' IS NULL OR d->'historical_wip_evidence'='null' THEN d->'historical_wip_evidence' ELSE
      jsonb_set(d->'historical_wip_evidence','{incurred_material_summary}',(d#>'{historical_wip_evidence,incurred_material_summary}')-'batch_quantity_established'-'batch_quantity_not_established') END,'null'::jsonb)) END $$;
 DO $s641c$
-DECLARE r record; j jsonb; k jsonb; im jsonb; n int:=0;
+DECLARE r record; j jsonb; k jsonb; im jsonb; n int:=0; sd text;
 BEGIN
  -- ACL, security mode, volatility and the new helper (S1/7 of the package)
  FOR r IN SELECT key, value FROM jsonb_each((SELECT f FROM s641s_pre)) LOOP
@@ -44,8 +44,7 @@ BEGIN
  END LOOP;
  ASSERT (SELECT f->'public.ei_periodic_report_document_v1(text,date)'->>'md5' FROM s641s_post)=(SELECT f->'public.ei_periodic_report_document_v1(text,date)'->>'md5' FROM s641s_pre), '2-argument document overload must be unchanged (it delegates)';
  ASSERT (SELECT f->'periodic_private.render(jsonb,jsonb)'->>'md5' FROM s641s_post)=(SELECT f->'periodic_private.render(jsonb,jsonb)'->>'md5' FROM s641s_pre)
-    AND (SELECT f->'periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'->>'md5' FROM s641s_post)=(SELECT f->'periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'->>'md5' FROM s641s_pre)
-    AND (SELECT f->'periodic_private.dept_valuation_overlay(date,timestamp with time zone,bigint,jsonb)'->>'md5' FROM s641s_post)=(SELECT f->'periodic_private.dept_valuation_overlay(date,timestamp with time zone,bigint,jsonb)'->>'md5' FROM s641s_pre), 'render, section_v1 and overlay are not touched';
+    AND (SELECT f->'periodic_private.dept_valuation_overlay(date,timestamp with time zone,bigint,jsonb)'->>'md5' FROM s641s_post)=(SELECT f->'periodic_private.dept_valuation_overlay(date,timestamp with time zone,bigint,jsonb)'->>'md5' FROM s641s_pre), 'render and overlay are not touched';
  ASSERT (SELECT proacl::text FROM pg_proc WHERE oid='periodic_private.report_admission_v1()'::regprocedure)='{postgres=X/postgres}' AND NOT has_function_privilege('authenticated','periodic_private.report_admission_v1()','EXECUTE')
     AND NOT has_function_privilege('anon','periodic_private.report_admission_v1()','EXECUTE') AND NOT has_function_privilege('service_role','periodic_private.report_admission_v1()','EXECUTE')
     AND NOT has_function_privilege('public','periodic_private.report_admission_v1()','EXECUTE'), 'helper ACL';
@@ -54,14 +53,19 @@ BEGIN
  -- Gate placement: after authorisation (context/issuer checks) and before any expensive computation, in every public heavy path.
  FOR r IN SELECT sig, anchor FROM (VALUES
    ('public.ei_periodic_generate_v1(text,date)','require_issuer'),('public.ei_periodic_report_document_v1(text,date,jsonb)','require_issuer'),
-   ('public.ei_periodic_manufacturing_trial_v1(jsonb)','require_issuer'),('public.ei_periodic_report_section_v1(text,date,text,integer,integer)','ei_periodic_report_context_v1')) v(sig,anchor) LOOP
+   ('public.ei_periodic_manufacturing_trial_v1(jsonb)','require_issuer')) v(sig,anchor) LOOP
   ASSERT position('report_admission_v1' in pg_get_functiondef(r.sig::regprocedure))>position(r.anchor in pg_get_functiondef(r.sig::regprocedure)), 'gate before authorisation in '||r.sig;
  END LOOP;
  ASSERT position('report_admission_v1' in pg_get_functiondef('public.ei_periodic_generate_v1(text,date)'::regprocedure))<position('INSERT INTO' in pg_get_functiondef('public.ei_periodic_generate_v1(text,date)'::regprocedure))
     AND position('report_admission_v1' in pg_get_functiondef('public.ei_periodic_report_document_v1(text,date,jsonb)'::regprocedure))<position('periodic_private.render' in pg_get_functiondef('public.ei_periodic_report_document_v1(text,date,jsonb)'::regprocedure))
-    AND position('report_admission_v1' in pg_get_functiondef('public.ei_periodic_manufacturing_trial_v1(jsonb)'::regprocedure))<position('current_bank_observation' in pg_get_functiondef('public.ei_periodic_manufacturing_trial_v1(jsonb)'::regprocedure))
-    AND position('report_admission_v1' in pg_get_functiondef('public.ei_periodic_report_section_v1(text,date,text,integer,integer)'::regprocedure))<position('periodic_private.section_v1' in pg_get_functiondef('public.ei_periodic_report_section_v1(text,date,text,integer,integer)'::regprocedure)), 'gate before expensive work';
- ASSERT NOT EXISTS(SELECT 1 FROM pg_proc WHERE pronamespace IN ('periodic_private'::regnamespace) AND proname IN ('render','section_v1','departmental_statement') AND position('report_admission_v1' in prosrc)>0), 'nested private calls take no independent lock';
+    AND position('report_admission_v1' in pg_get_functiondef('public.ei_periodic_manufacturing_trial_v1(jsonb)'::regprocedure))<position('current_bank_observation' in pg_get_functiondef('public.ei_periodic_manufacturing_trial_v1(jsonb)'::regprocedure)), 'gate before expensive work';
+ ASSERT NOT EXISTS(SELECT 1 FROM pg_proc WHERE pronamespace IN ('periodic_private'::regnamespace) AND proname IN ('render','departmental_statement') AND position('report_admission_v1' in prosrc)>0), 'nested private calls take no independent lock';
+ -- section_v1: the gate follows every authorisation decision (WITHHELD / NOT_APPLICABLE envelopes), precedes the dispatch, applies only to the public RPC (complete=false), and nothing else changed.
+ sd:=pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure);
+ ASSERT position('WITHHELD' in sd)>0 AND position('WITHHELD' in sd)<position('report_admission_v1' in sd)
+    AND position('NOT_APPLICABLE' in sd)<position('report_admission_v1' in sd) AND position('report_admission_v1' in sd)<position(E'\n CASE k\n' in sd), 'section gate follows every authorisation decision and precedes dispatch';
+ ASSERT position('IF NOT complete THEN PERFORM periodic_private.report_admission_v1(); END IF;' in sd)>0, 'gate applies to the public section RPC only';
+ ASSERT md5(replace(sd,E'\n IF NOT complete THEN PERFORM periodic_private.report_admission_v1(); END IF;\n CASE k\n',E'\n CASE k\n'))=(SELECT f->'periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'->>'md5' FROM s641s_pre), 'section_v1 differs from the pre-image only by the gate';
  ASSERT (SELECT count(*) FROM pg_proc WHERE prosrc LIKE '%report_admission_v1%')=4, 'exactly the four public heavy paths call the gate';
  -- Collision check of the advisory class/object against every two-key advisory user in the repository.
  ASSERT 641221 NOT IN (620636,hashtext('PEC_S4_HORIZON'),hashtext('ei_sales_month_state'),hashtext('ei_material_readiness_refresh')), 'advisory class collision';

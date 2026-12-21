@@ -189,6 +189,21 @@ def main():
             assert status == expected and result.get("code") != "PT409", (who, status, result)
             status, result, _ = call("generate", daily, who, timeout=10)
             assert status == expected and result.get("code") != "PT409", (who, status, result)
+        # section-level authorisation is decided before admission: under contention an unauthorised section is WITHHELD (never 409), an authorised one is refused busy
+        for who in (None, NOBODY):
+            status, result, _ = call("report_section", dict(daily, p_section="sales_territory"), who, timeout=10)
+            assert status == (401 if who is None else 403) and result.get("code") != "PT409", (who, status, result)
+        for section in ("production_summary", "finance", "kyc", "materials", "alerts"):
+            started = time.time()
+            status, result, _ = call("report_section", dict(daily, p_section=section), READER, timeout=10)
+            assert status == 200 and result["status"] == "WITHHELD" and result["data"] is None and time.time() - started < 1.5, (section, status, result)
+        status, result, _ = call("report_section", dict(daily, p_section="sales_territory"), READER, timeout=10)
+        assert status == 409 and result["message"] == "REPORT_GENERATION_BUSY" and result["code"] == "PT409", ("authorised section must be busy", status, result)
+        status, result, _ = call("report_section", dict(daily, p_section="sales_daily"), READER, timeout=10)  # not applicable for a daily report: decided before admission
+        assert status == 200 and result["status"] == "NOT_APPLICABLE", result
+        status, result, _ = call("report_section", dict(daily, p_section="no_such_section"), READER, timeout=10)
+        assert status == 400 and result["code"] == "22023", result
+        assert waiters() == 1 and gates() == 1
         status, result, _ = call("report_document", {"p_kind": "daily", "p_end": "2027-12-18"}, timeout=10)
         assert status == 400 and result["code"] == "22023", result
         status, result, _ = call("report_document", dict(daily, p_stages=["WIP"]), timeout=10)
@@ -227,6 +242,8 @@ def main():
         wait_for(lambda: gates() == 0, "gate release after cancel", 5)
         hold.release()
         assert call("report_document", daily, ISSUER_B)[0] == 200
+        status, result, _ = call("report_section", dict(daily, p_section="sales_territory"), READER)
+        assert status == 200 and result["status"] != "WITHHELD", (status, result)  # the authorised section recovers once the gate is free
         # ---- a disconnected backend releases the gate and the pool recovers ----
         hold = Holder()
         first, box = background("report_document", month, ISSUER_A)
