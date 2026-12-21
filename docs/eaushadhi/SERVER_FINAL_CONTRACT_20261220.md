@@ -35,8 +35,8 @@ envelope (§4) is used by the two new mutation RPCs only; legacy RPCs keep their
 All new `public` RPCs are `SECURITY DEFINER`, `search_path = 'public','regulatory','extensions','pg_temp'` (the
 two preparation RPCs: `'public','regulatory','pg_temp'`), `EXECUTE` revoked from `PUBLIC`/`anon` and granted to
 `authenticated`; each re-checks `module:e-aushadhi-automation` (view permission for reads, edit for mutations) and
-derives the actor from `auth.uid()` — a caller-supplied actor is never accepted. The three read RPCs pin
-`jit = off` where measured to matter (summary and inventory only; see §9). Helper functions and the view are not granted to any API role.
+derives the actor from `auth.uid()` — a caller-supplied actor is never accepted. Only the programme-summary and inventory RPCs pin
+`jit = off` (measured; the single-product readiness RPC does not; see §9). Helper functions and the view are not granted to any API role.
 
 | Object | Signature | Permission | Notes |
 |---|---|---|---|
@@ -129,7 +129,7 @@ counts as portal-ready (operator decision 2026-10-12) but is exposed as `provisi
 `PORTAL_VERIFIED`.
 
 Main blockers: MISSING_DATA — `APPROVED_PRODUCT_COPY_MISSING`, `SHELF_LIFE_SUPPORT_DOCUMENT_MISSING`,
-`ATTACHMENT_INTEGRITY_UNVERIFIED`, dossier reasons (`SYSTEM_MISSING`, `COMPOSITION_TITLE_MISSING`, …),
+`ATTACHMENT_INTEGRITY_UNVERIFIED` (inactive copy/support, byte mismatch, object missing or changed), `PENDING_VERIFICATION:SHELF_LIFE_SUPPORT_DOCUMENT_BYTES_UNVERIFIED` (registered, not yet byte-checked), dossier reasons (`SYSTEM_MISSING`, `COMPOSITION_TITLE_MISSING`, …),
 `SOURCE_RESOLUTION_MISSING`, `COMPOSITION_SOURCE_MISSING`, `COMPOSITION_LINE_OPTIONS_INCOMPLETE`,
 `TERMINOLOGY_MAPPING_MISSING`, `QC_PREPARATION_MISSING`, `QC_DATES_INVALID_OR_MISSING`,
 `QC_DATE_BASIS_MISSING_OR_NOT_ALLOWED`, `QC_OUT_LAB_EVIDENCE_MISSING`, `QC_REPORT_EVIDENCE_NOT_BOUND`;
@@ -143,6 +143,23 @@ PENDING_APPROVAL — `…_AWAITING_APPROVER`; STALE — `PRODUCT_DETAILS_APPROVA
 `next_required_action`: `RESOLVE_PRODUCT_IDENTITY → RECONCILE_PORTAL_OUTCOME → PREPARE_SOURCE_DATA →
 REGISTER_REQUIRED_DOCUMENT → VERIFY_TERMINOLOGY_MAPPING → (verify/approve actions) → ENTER_PORTAL_PRODUCT_DETAILS /
 COMPOSITION / QC_REGISTER → NONE`. There is no submit action.
+
+### Exact predicates (as implemented in `regulatory.v_eaushadhi_server_readiness_v1`)
+- `att_required` = 2 for Proprietary (approved copy + shelf-life support document), 1 for Classical.
+  `att_complete` = (current approved copy active with a content SHA-256 ? 1 : 0) + (Proprietary and support state = `VERIFIED` ? 1 : 0).
+  Support state (`regulatory.eaushadhi_support_doc_state_v1`): `MISSING` | `INACTIVE` (superseded or no SHA) | `BYTES_MISMATCH` |
+  `OBJECT_MISSING` | `OBJECT_CHANGED` | `VERIFIED` (recorded byte check whose SHA, size and object version equal the registered
+  asset and the live storage object) | `REGISTERED_UNVERIFIED`. The approved copy is **not** byte-verified by this projection
+  (active + stored SHA only); the shelf-life support document is.
+- `is_complete` = `id_ok` AND `att_complete = att_required` AND all three stages portal-verified (`pd_pv`, `cp_pv`, `qc_pv`) AND all three
+  approvals `APPROVED` AND **zero blockers of any category** (including `EXECUTION` and `STALE`). `overall_status` precedence:
+  IDENTITY_CONFLICT -> COMPLETE -> EXECUTION_BLOCKED (any `EXECUTION:*` or source-changed-after-portal-verification) -> MISSING_DATA ->
+  PENDING_VERIFICATION (incl. other `STALE:*`) -> PENDING_APPROVAL -> PORTAL_ENTRY_PENDING.
+- Product `portal_ready` = `id_ok` AND `att_complete = att_required` AND not complete AND all three stages prepared AND all three approvals
+  `APPROVED` AND no blocker. Stage readiness: Product Details = prepared + APPROVED + identity ok + approved copy ok + not portal-verified +
+  portal status NOT_STARTED; Composition = prepared + APPROVED + identity ok + not verified + no active run + no duplicate/conflicting portal rows +
+  last run not SAVE_AMBIGUOUS; QC = prepared + APPROVED + identity ok + every QC row evidence-bound and not drifted + all rows ready + not verified +
+  no active run + no unreconciled AMBIGUOUS Save. Stage `executable` additionally requires the Product-262 gate row (`execution_authorized`).
 
 ### Rules proved by the regression
 - QC Study Start/End/Report dates are **never inferred from laboratory analysis dates**; a `date_basis` that names
@@ -192,7 +209,10 @@ message prefixes; legacy RPC messages are mapped by pattern and are not rewritte
 - Audit rows are append-only for API roles; failed calls leave no audit row.
 - Two-session tests (dblink): same-key race executes once; different-key races never duplicate rows; racing document
   replacement has one winner; the unique active-run indexes prevent a second concurrent run.
-- No new broad grants; no `service_role`-only paths.
+- No new broad grants. **Service-role-only objects exist and are intentional** (final state): `regulatory.eaushadhi_support_doc_record_byte_check_v1`
+  (7 args), `public.rpc_eaushadhi_support_doc_byte_check_target_v1` and `public.rpc_eaushadhi_support_doc_record_byte_check_v1` are
+  EXECUTE-granted to `service_role` only (revoked from PUBLIC/anon/authenticated); they are reachable solely through the Edge Function
+  (§11). Every other new RPC is `authenticated` with a permission gate (`rpc_eaushadhi_require_permission`), and `anon` is denied.
 
 ## 9. Performance
 
@@ -228,8 +248,8 @@ No index, table, job or materialised snapshot was added.
 ## 11. Trusted supporting-document byte verification
 
 State machine of `regulatory.eaushadhi_attachment_assets.integrity_status` for the current `SUPPORTING_DOCUMENT`:
-`UNVERIFIED -> VERIFIED_BYTES | BYTES_MISMATCH` (and, on read, `OBJECT_MISSING | OBJECT_CHANGED` when the stored object is gone
-or replaced). Only the service role may record a result; a caller-supplied checksum alone is never trusted.
+`UNVERIFIED_BYTES -> VERIFIED_BYTES | BYTES_MISMATCH` (stored in `document_asset.metadata_json.integrity_status`; the projection additionally
+reports `OBJECT_MISSING | OBJECT_CHANGED` on read when the stored object is gone or replaced). Only the service role may record a result; a caller-supplied checksum alone is never trusted.
 
 **Edge Function `eaushadhi-support-doc-verify`** (`supabase/functions/eaushadhi-support-doc-verify/index.ts`; new, NOT deployed;
 deploy with `verify_jwt = true`). `POST {product_id:int>0, asset_id:int>0}`, `Authorization: Bearer <user JWT>`.
@@ -264,23 +284,75 @@ the client/worker that invokes the verifier. Proved by `supabase/tests/eaushadhi
   `fa96e67da49e941f26f9d1d1e5b882db`) and `20260901150723_add_immutable_source_capture_and_relational_resolution.sql` (14,638
   bytes, MD5 `1342a647ecd9cd225ca5047f017a0a6b`) were recovered verbatim from the ledger; they are **registered, never
   executed** against production.
-- Catalog fingerprint (columns, constraints, indexes, RLS, triggers, functions): fixture EQUAL to production.
+- Catalog fingerprint (`catalog/catalog_fingerprint.sql` vs `prod_fingerprint_20261220.txt`), exact scope: **all 17 regulatory function
+  definitions are equal, including the authoritative live `regulatory.eaushadhi_qc_readiness_v1` (md5 `36c977dd…`; it is loaded verbatim from
+  `catalog/10_catalog_functions.sql`, not a stub)**, and columns/constraints/indexes/RLS/triggers are equal for the 33 e-Aushadhi/regulatory
+  tables. **Not equivalent (stand-ins):** `public.products` and `public.user_permissions_canonical` (reduced columns, constraints, indexes, triggers
+  and RLS policy text), the `public.v_product_details` table-for-view stand-in and the `regulatory.licensed_product_scope` view text. Platform
+  roles/default ACLs are modelled, not reproduced. Full catalog equivalence is therefore **not** claimed.
 - Grants fingerprint (`catalog/grants_fingerprint.sql`, 143 production rows): 142 equal; the single documented divergence is the
   `public.v_product_details` stand-in (table locally, `security_invoker` view in production). Production-only, not reproducible
   locally: `postgres`/`supabase_storage_admin` memberships, the `supabase_admin` default ACL, owner naming. New RPCs have no
   anon/PUBLIC EXECUTE; the verifier RPCs and the byte-check recorder are service_role only; the hardening migration's 13 functions
   equal exactly the 13 live anon-executable `rpc_eaushadhi_*` functions. Suite 13 enforces this.
 
-## 13. Deployment sequence (awaiting independent approval — nothing below has been run)
+## 13. Deployment, verification and rollback (awaiting independent approval — NOTHING below has been run)
 
-1. Merge only after the architect accepts PR #661 and the WP-10 G2 lane pins match the final blobs.
-2. Register (do not execute) the historical migrations in the ledger-reconciliation step per `pr122-reconciliation/README.md`.
-3. Apply `20261220143000_eaushadhi_server_final_projection.sql`, then `20261220143100_eaushadhi_anon_rpc_execute_hardening.sql`
-   (ordering matters: the second assumes the first's RPCs).
-4. Deploy Edge Function `eaushadhi-support-doc-verify` (`verify_jwt = true`; needs `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
-   `SUPABASE_SERVICE_ROLE_KEY` as platform secrets). The migrations must precede it.
-5. Post-deployment acceptance: re-run `grants_fingerprint.sql` and compare to `prod_fingerprint_20261220.txt` plus the 13
-   hardened functions; call the readiness/summary RPCs as authenticated (allowed) and anon (42501); verify a test document via the
-   function with a real PDF and with a replaced object (expect `OBJECT_CHANGED`); confirm Product 262 is still reported incomplete.
-6. Rollback: Edge Function — delete/disable it (no data dependency). Migrations — additive; `drop function` the new RPCs/view
-   (listed in §2) and re-grant anon EXECUTE only if the architect explicitly requires reverting the hardening. No data is migrated.
+### 13.1 Order
+1. Merge PR #661 only after architect acceptance (PR #122 is neither merged nor closed by this work).
+2. **Historical migrations are never executed and never inserted into the ledger.** All 16 recovered files (9 PR #122, 5 table creators,
+   2 foundation) carry versions that production already records (verified 16/16 by statement MD5). Merging them only brings the repository
+   into agreement with the ledger; the CLI sees them as already applied.
+3. Apply exactly two migrations, in this order: `20261220143000_eaushadhi_server_final_projection.sql`, then
+   `20261220143100_eaushadhi_anon_rpc_execute_hardening.sql`.
+4. Deploy Edge Function `eaushadhi-support-doc-verify` **after** step 3 (it calls the new RPCs). `supabase/config.toml` sets
+   `[functions.eaushadhi-support-doc-verify] verify_jwt = true`; never pass `--no-verify-jwt`. Platform secrets `SUPABASE_URL`,
+   `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` are injected by the platform; none is placed in the repository or the client.
+5. Client/worker integration that calls the function is a separate, later package.
+
+### 13.2 Commands (reference only; to be run by the authorised operator)
+```bash
+supabase link --project-ref qhmoqtxpeasamtlxaoak
+supabase migration list --linked          # expect: the 16 historical versions present on BOTH sides; local-only = the two 20261220* files (and any unrelated pending main migrations, which must be reviewed separately)
+supabase db push --linked --dry-run       # must list exactly 20261220143000 and 20261220143100; STOP if it lists any historical version
+supabase db push --linked                 # applies the two migrations in version order
+supabase functions deploy eaushadhi-support-doc-verify --project-ref qhmoqtxpeasamtlxaoak   # JWT verification stays on (config.toml)
+supabase functions list --project-ref qhmoqtxpeasamtlxaoak                                 # expect verify_jwt = true
+```
+Do not use `supabase migration repair` for the historical versions (they are already recorded) and do not use `--include-all`.
+
+### 13.3 Post-deployment acceptance checks (read-only unless stated)
+1. `select version, name from supabase_migrations.schema_migrations where version in ('20261220143000','20261220143100')` returns two rows; the
+   count of the 16 historical versions is unchanged.
+2. Run `catalog/grants_fingerprint.sql` against production: equal to the pre-deployment fingerprint except the new objects; none of the 13
+   hardened `rpc_eaushadhi_*` functions, and none of the new RPCs, is EXECUTE-able by `anon`/PUBLIC; the three verifier functions are `service_role` only.
+3. As anon: each new RPC returns `42501`. As a viewer: readiness/inventory/summary succeed, `prepare_stage_rows`/`register_supporting_document` are refused.
+4. `rpc_eaushadhi_programme_summary_v1()` partition sums to 931 (current licensed count) and completes in < 2 s; Product 262 is still reported
+   incomplete / reconciliation-required.
+5. Edge Function: no token -> 401; a viewer token -> 403 `FORBIDDEN`; an editor with a wrong product/asset pair -> 404 `SUPPORT_DOCUMENT_NOT_CURRENT`;
+   a real PDF at the registered object -> `VERIFIED_BYTES`; (on a disposable asset) a replaced object -> 409 `OBJECT_CHANGED`. Verification of a real
+   product document is a production write and requires explicit owner approval.
+
+### 13.4 Rollback
+- **Edge Function:** delete or disable it (`supabase functions delete eaushadhi-support-doc-verify`); no data depends on it.
+- **New objects (migration 1):** drop in reverse dependency order — the three verifier functions, `rpc_eaushadhi_register_supporting_document_v1`,
+  `rpc_eaushadhi_prepare_stage_rows_v1`, `rpc_eaushadhi_error_classify_v1`, `rpc_eaushadhi_programme_summary_v1`,
+  `rpc_eaushadhi_product_readiness_v1`, `rpc_eaushadhi_product_inventory_v1`, then `regulatory.eaushadhi_readiness_json_v1`,
+  `eaushadhi_blockers_json_v1`, view `regulatory.v_eaushadhi_server_readiness_v1`, and the helpers (`eaushadhi_support_doc_state_v1`,
+  `eaushadhi_support_doc_record_byte_check_v1`, `eaushadhi_error_class_v1`, `eaushadhi_ref_mapping_state_v1`, `eaushadhi_try_date_v1`).
+  The migration creates no table, column, index or trigger, so there is nothing else to drop.
+- **Permissions (migration 2):** reverting means re-granting `anon` EXECUTE on the 13 legacy functions. That re-opens an anonymous
+  surface and is done only if the architect explicitly requires it; the default is to keep the hardening even when migration 1 is dropped.
+- **Persisted data written after deployment is retained, not deleted:**
+  - `regulatory.audit_event` is append-only history; the audit rows of the two mutation RPCs (`entity_table` `eaushadhi_prepare_stage_rows`,
+    `entity_key` = the idempotency key, and `eaushadhi_supporting_document`) **are the idempotency records**. They are never deleted; after the
+    functions are dropped they are inert.
+  - Rows seeded by `prepare_stage_rows` are ordinary PENDING review rows (identifiable by `suggestion_basis->>'seeded_from' =
+    'rpc_eaushadhi_prepare_stage_rows_v1'`; workflow rows by the audited `created_by`/time). Leave them; remove only rows still PENDING and unreviewed, and
+    only by an explicitly approved, audited script. Never remove a row a human has since verified or approved.
+  - Registered supporting documents: `document_asset`/`product_document` rows with `metadata_json.registered_via` = the register RPC. Do not delete;
+    the previous document remains as history.
+  - **Document-integrity state:** `metadata_json.integrity_status` (`VERIFIED_BYTES`/`BYTES_MISMATCH`), `computed_sha256`, `verified_*` and
+    `generation_status` (`VERIFIED`/`FAILED`) are written by the recorder. After rollback the state is simply no longer read. To invalidate a
+    specific check, an approved service-role script resets `integrity_status` to `UNVERIFIED_BYTES`, `generation_status` to `SOURCE` and removes the
+    `verified_*` keys, with its own audit row; blanket resets are not part of rollback.

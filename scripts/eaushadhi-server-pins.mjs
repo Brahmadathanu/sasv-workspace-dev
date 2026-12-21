@@ -20,13 +20,14 @@ const FOUNDATION = new Set([
   "supabase/migrations/20260901144223_create_regulatory_foundation.sql",
   "supabase/migrations/20260901150723_add_immutable_source_capture_and_relational_resolution.sql",
 ]);
+const CONFIG = "supabase/config.toml";
 const EDGE_FUNCTION = "supabase/functions/eaushadhi-support-doc-verify/index.ts";
 
 const rows = git("diff", "--no-renames", "--name-status", "origin/main", "HEAD", "--", "supabase").split("\n").filter(Boolean).map((l) => l.split("\t"));
 const pins = {};
 for (const [status, p] of rows) {
-  if (status !== "A") throw new Error(`refusing to pin ${p}: change status ${status} (only added files may be pinned)`);
-  const type = p.startsWith("supabase/tests/eaushadhi/") ? "SERVER_TEST" : NEW_MIGRATIONS.has(p) ? "NEW_MIGRATION" : p === EDGE_FUNCTION ? "EDGE_FUNCTION" : FOUNDATION.has(p) ? "HISTORICAL_REGISTRATION" : /^supabase\/migrations\/\d{14}_(eaushadhi|wp07)_/.test(p) ? "HISTORICAL_REGISTRATION" : null;
+  if (status !== "A" && !(status === "M" && p === CONFIG)) throw new Error(`refusing to pin ${p}: change status ${status} (only added files may be pinned)`);
+  const type = p === CONFIG ? "CONFIG_ENTRY" : p.startsWith("supabase/tests/eaushadhi/") ? "SERVER_TEST" : NEW_MIGRATIONS.has(p) ? "NEW_MIGRATION" : p === EDGE_FUNCTION ? "EDGE_FUNCTION" : FOUNDATION.has(p) ? "HISTORICAL_REGISTRATION" : /^supabase\/migrations\/\d{14}_(eaushadhi|wp07)_/.test(p) ? "HISTORICAL_REGISTRATION" : null;
   if (!type) throw new Error(`path outside the approved e-Aushadhi scope: ${p}`);
   pins[p] = { blob: git("rev-parse", `HEAD:${p}`).trim(), type };
 }

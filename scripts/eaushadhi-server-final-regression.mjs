@@ -30,7 +30,7 @@ const CANDIDATE_MIGRATIONS = [
 ];
 const ALLOWED = [
   /^supabase\/migrations\/[^/]*_eaushadhi_[^/]*\.sql$/, /^supabase\/migrations\/[^/]*_wp07_[^/]*\.sql$/,
-  /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/functions\/eaushadhi-support-doc-verify\/index\.ts$/, /^supabase\/tests\/eaushadhi\//,
+  /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/functions\/eaushadhi-support-doc-verify\/index\.ts$/, /^supabase\/config\.toml$/, /^supabase\/tests\/eaushadhi\//,
   /^supabase\/migrations\/20260901144223_create_regulatory_foundation\.sql$/,
   /^supabase\/migrations\/20260901150723_add_immutable_source_capture_and_relational_resolution\.sql$/,
   /^scripts\/eaushadhi-server-[^/]*\.mjs$/, /^docs\/eaushadhi\//,

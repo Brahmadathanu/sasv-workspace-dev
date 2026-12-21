@@ -466,9 +466,10 @@ export const runtimeReliabilityPins = (branch) => (branch === RUNTIME_RELIABILIT
 // scripts/eaushadhi-server-pins.mjs after implementation and tests are frozen; do not edit it by hand.
 // ---------------------------------------------------------------------------------------------------------------
 export const EAUSHADHI_SERVER_BRANCH = "claude/bold-wozniak-mmhuxw";
-export const EAUSHADHI_CHANGE_TYPES = Object.freeze(["NEW_MIGRATION", "HISTORICAL_REGISTRATION", "SERVER_TEST", "EDGE_FUNCTION"]);
+export const EAUSHADHI_CHANGE_TYPES = Object.freeze(["NEW_MIGRATION", "HISTORICAL_REGISTRATION", "SERVER_TEST", "EDGE_FUNCTION", "CONFIG_ENTRY"]);
 // EAUSHADHI_SERVER_PINS_BEGIN
 export const EAUSHADHI_SERVER_PINS = Object.freeze({
+  "supabase/config.toml": { blob: "7bcfaf6e61db853ff209c87c2f4a147f339e8980", type: "CONFIG_ENTRY" },
   "supabase/functions/eaushadhi-support-doc-verify/index.ts": { blob: "693cd4c2bf9b0ca73763a093978d3de5e1ee1552", type: "EDGE_FUNCTION" },
   "supabase/migrations/20260901144223_create_regulatory_foundation.sql": { blob: "7cf7901553569f4a6dd634c00fd62141fda6e9fe", type: "HISTORICAL_REGISTRATION" },
   "supabase/migrations/20260901150723_add_immutable_source_capture_and_relational_resolution.sql": { blob: "9c8423df550512ac8570e797fd93c3ac18032923", type: "HISTORICAL_REGISTRATION" },
@@ -520,17 +521,23 @@ const EA_FOUNDATION_PATHS = Object.freeze([
   "supabase/migrations/20260901144223_create_regulatory_foundation.sql",
   "supabase/migrations/20260901150723_add_immutable_source_capture_and_relational_resolution.sql",
 ]);
+// The one bounded configuration change (owner-approved 2026-12-21): the single [functions.eaushadhi-support-doc-verify] stanza in supabase/config.toml.
+// It is the only modified (status "M") path the lane admits, and only at its exact pinned blob.
+const EA_CONFIG_PATH = "supabase/config.toml";
 const EA_EDGE_FUNCTION_PATH = "supabase/functions/eaushadhi-support-doc-verify/index.ts";
 const eaPathMatchesType = (p, type) =>
   type === "SERVER_TEST" ? EA_TEST_RE.test(p)
   : type === "EDGE_FUNCTION" ? p === EA_EDGE_FUNCTION_PATH
+  : type === "CONFIG_ENTRY" ? p === EA_CONFIG_PATH
   : type === "HISTORICAL_REGISTRATION" ? EA_MIGRATION_RE.test(p) || EA_FOUNDATION_PATHS.includes(p)
   : EA_MIGRATION_RE.test(p);
 // One path: admitted only on the exact branch, with the exact committed blob, an unmodified working tree, and change status "A" (added).
 export function eaushadhiServerApproved(path, branch, committedBlob, workingBlob, changeStatus, pins = EAUSHADHI_SERVER_PINS) {
-  if (branch !== EAUSHADHI_SERVER_BRANCH || changeStatus !== "A") return false;
+  if (branch !== EAUSHADHI_SERVER_BRANCH) return false;
   if (!Object.hasOwn(pins, path)) return false;
   const pin = pins[path];
+  // added files only, except the single pinned config entry which is a modification of an existing file
+  if (changeStatus !== (pin.type === "CONFIG_ENTRY" ? "M" : "A")) return false;
   return EAUSHADHI_CHANGE_TYPES.includes(pin.type) && eaPathMatchesType(path, pin.type) && committedBlob === pin.blob && workingBlob === committedBlob;
 }
 // Whole-branch evaluation: every supabase/ entry the branch changes plus every untracked supabase/ file. Returns violations (empty = admitted).
@@ -539,7 +546,7 @@ export function eaushadhiServerScopeViolations(branch, entries, untracked = [], 
   if (branch !== EAUSHADHI_SERVER_BRANCH) return [];
   const out = [];
   for (const e of entries) {
-    if (e.status !== "A") out.push(`${e.path}: change status ${e.status} is not admitted (added files only; applied migrations are immutable)`);
+    if (e.status !== "A" && !(e.status === "M" && pins[e.path]?.type === "CONFIG_ENTRY")) out.push(`${e.path}: change status ${e.status} is not admitted (added files only; applied migrations are immutable)`);
     else if (!Object.hasOwn(pins, e.path)) out.push(`${e.path}: not in the exact approved e-Aushadhi server scope`);
     else if (!eaushadhiServerApproved(e.path, branch, e.committedBlob, e.workingBlob, e.status, pins)) out.push(`${e.path}: blob ${e.committedBlob} / working ${e.workingBlob} differs from the pinned ${pins[e.path].blob}`);
   }

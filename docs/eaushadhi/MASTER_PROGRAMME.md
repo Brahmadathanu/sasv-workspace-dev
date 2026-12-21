@@ -80,7 +80,8 @@ ledger (`wp07/pr122-reconciliation/README.md`). Final owner decisions: A1 (propr
 stages mandatory), A3 (Product 262 reconciliation read-only). Closure continuation adds the trusted supporting-document
 Edge Function (local only, not deployed), the two registered foundation migrations and a production grants fingerprint.
 Status remains CANDIDATE: the accepted programme completion percentage is NOT increased before independent acceptance.
-Product 262 stays incomplete / reconciliation-required (portal evidence outstanding). Client Package: not started (by instruction).
+Product 262 stays incomplete / reconciliation-required (portal evidence outstanding).
+Acceptance closeout (21 December 2026): `supabase/config.toml` verify_jwt entry added for the verifier (owner-approved, bounded); contract/receipt reconciled (predicates, fixture limits, rollback, deployment commands). Still a candidate; nothing deployed; no percentage change. Client Package: not started (by instruction).
 
 Live read-only findings, 2026-12-20: 931 licensed products (Classical 799 / Proprietary 132; Ayurveda 647 / Siddha 284), 931 in-scope dossiers,
 0 duplicate names/orphans; dossier status BLOCKED 2 / SOURCE_MATCH_PENDING 440 / RECONCILIATION_PENDING 489; only Product 262 is dossier-ready;

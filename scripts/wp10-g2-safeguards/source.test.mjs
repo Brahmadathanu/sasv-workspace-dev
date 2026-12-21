@@ -155,11 +155,34 @@ test("EA3 a changed blob fails (committed drift and drift of the working tree)",
 });
 test("EA4 an additional unapproved supabase path fails, including look-alike paths and wildcards", () => {
   for (const extra of ["supabase/migrations/20261220143200_eaushadhi_extra.sql", "supabase/migrations/20261220143000_eaushadhi_server_final_projection.sql.bak", "supabase/tests/eaushadhi/99_extra.sql",
-    "supabase/functions/eaushadhi-qc-report-verify/index.ts", "supabase/config.toml", "supabase/migrations/20261220143000_other_module.sql", "supabase/migrations/*_eaushadhi_*.sql"]) {
+    "supabase/functions/eaushadhi-qc-report-verify/index.ts", "supabase/functions/other/index.ts", "supabase/config.production.toml", "supabase/migrations/20261220143000_other_module.sql", "supabase/migrations/*_eaushadhi_*.sql"]) {
     const v = eaushadhiServerScopeViolations(EAUSHADHI_SERVER_BRANCH, [...EA_ALL(), { path: extra, status: "A", committedBlob: "e".repeat(40), workingBlob: "e".repeat(40) }], [], EA_PINS);
     assert.equal(v.length, 1, extra);
     assert.match(v[0], /not in the exact approved/);
   }
+});
+test("EA10 supabase/config.toml: only the single pinned config entry is admitted, as a modification, at its exact blob", () => {
+  const cfg = "supabase/config.toml";
+  const pins = { ...EA_PINS, [cfg]: { blob: "9".repeat(40), type: "CONFIG_ENTRY" } };
+  const ent = (o = {}) => ({ path: cfg, status: "M", committedBlob: "9".repeat(40), workingBlob: "9".repeat(40), ...o });
+  assert.deepEqual(eaushadhiServerScopeViolations(EAUSHADHI_SERVER_BRANCH, [...EA_ALL(), ent()], [], pins), []);
+  assert.equal(eaushadhiServerApproved(cfg, EAUSHADHI_SERVER_BRANCH, "9".repeat(40), "9".repeat(40), "M", pins), true);
+  for (const bad of [{ status: "A" }, { status: "D" }, { status: "R" }, { committedBlob: "8".repeat(40) }, { workingBlob: "8".repeat(40) }]) assert.equal(eaushadhiServerScopeViolations(EAUSHADHI_SERVER_BRANCH, [ent(bad)], [], pins).length, 1, JSON.stringify(bad));
+  // unpinned (as in EA_PINS) it is refused, as is a CONFIG_ENTRY pin on any other path, and no other path may be "M"
+  assert.equal(eaushadhiServerScopeViolations(EAUSHADHI_SERVER_BRANCH, [ent()], [], EA_PINS).length, 1);
+  assert.equal(eaushadhiServerApproved("supabase/tests/eaushadhi/00_fixture.sql", EAUSHADHI_SERVER_BRANCH, "c".repeat(40), "c".repeat(40), "M", EA_PINS), false);
+  assert.equal(eaushadhiServerApproved("supabase/functions/x/index.ts", EAUSHADHI_SERVER_BRANCH, "a".repeat(40), "a".repeat(40), "M", { "supabase/functions/x/index.ts": { blob: "a".repeat(40), type: "CONFIG_ENTRY" } }), false);
+  assert.equal(eaushadhiServerApproved(cfg, "main", "9".repeat(40), "9".repeat(40), "M", pins), false);
+});
+test("EA11 the real config.toml change on this branch is exactly one added [functions.eaushadhi-support-doc-verify] stanza with verify_jwt = true and removes nothing", () => {
+  if (git("branch", "--show-current").trim() !== EAUSHADHI_SERVER_BRANCH && !process.env.GITHUB_HEAD_REF) return;
+  const d = git("diff", "--unified=0", "origin/main", "HEAD", "--", "supabase/config.toml").split("\n").filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
+  assert.deepEqual(d.filter((l) => l.startsWith("-")), []);
+  const added = d.map((l) => l.slice(1));
+  assert.ok(added.includes("[functions.eaushadhi-support-doc-verify]"));
+  assert.ok(added.includes("verify_jwt = true"));
+  assert.equal(added.filter((l) => /^\[/.test(l)).length, 1);
+  assert.equal(added.filter((l) => /^[a-z_]+\s*=/.test(l)).length, 1);
 });
 test("EA5 a dirty working-tree modification of a pinned file fails", () => {
   const p = "supabase/tests/eaushadhi/00_fixture.sql";
@@ -191,10 +214,10 @@ test("EA8 existing approved lanes are unaffected: an EI server blob is still adm
 });
 test("EA9 the shipped pin block is exactly the committed supabase diff on the e-Aushadhi branch (no wildcard, only added files, only the four approved change types)", () => {
   for (const [p, pin] of Object.entries(EAUSHADHI_SERVER_PINS)) {
-    assert.match(p, /^supabase\/(migrations\/\d{14}_(eaushadhi|wp07)_[a-z0-9_]+\.sql|migrations\/(20260901144223_create_regulatory_foundation|20260901150723_add_immutable_source_capture_and_relational_resolution)\.sql|functions\/eaushadhi-support-doc-verify\/index\.ts|tests\/eaushadhi\/[A-Za-z0-9_./-]+)$/, p);
+    assert.match(p, /^supabase\/(migrations\/\d{14}_(eaushadhi|wp07)_[a-z0-9_]+\.sql|migrations\/(20260901144223_create_regulatory_foundation|20260901150723_add_immutable_source_capture_and_relational_resolution)\.sql|functions\/eaushadhi-support-doc-verify\/index\.ts|config\.toml|tests\/eaushadhi\/[A-Za-z0-9_./-]+)$/, p);
     assert.ok(!p.includes("*"), p);
     assert.match(pin.blob, /^[0-9a-f]{40}$/);
-    assert.ok(["NEW_MIGRATION", "HISTORICAL_REGISTRATION", "SERVER_TEST", "EDGE_FUNCTION"].includes(pin.type));
+    assert.ok(["NEW_MIGRATION", "HISTORICAL_REGISTRATION", "SERVER_TEST", "EDGE_FUNCTION", "CONFIG_ENTRY"].includes(pin.type));
   }
 });
 

@@ -350,12 +350,12 @@ Dedicated task branches/worktrees, no direct implementation on main, server auth
 **Status:** CANDIDATE (draft PR; not applied to production)
 - DEC-EA-SF-1: Completeness is **derived**, never stored — one view, no snapshot, no manual completion flag. A product is COMPLETE only when identity, attachments, terminology and all three stages are PORTAL_VERIFIED with no EXECUTION blocker; one verified stage never completes a product.
 - DEC-EA-SF-2: Population = licensed products (not SKUs); identity problems are surfaced as blockers, never excluded.
-- DEC-EA-SF-3 (assumption A1, owner to confirm): Proprietary products need one current SUPPORTING_DOCUMENT (shelf-life support) in addition to the approved copy.
-- DEC-EA-SF-4 (assumption A2): all three stages are mandatory; nothing is NOT_APPLICABLE.
+- DEC-EA-SF-3 (A1, now final): Proprietary products need one current SUPPORTING_DOCUMENT (shelf-life support) in addition to the approved copy.
+- DEC-EA-SF-4 (A2, now final): all three stages are mandatory; nothing is NOT_APPLICABLE.
 - DEC-EA-SF-5: QC READY_PROVISIONAL is portal-ready (decision of 2026-10-12) but is exposed as provisional and never counts as PORTAL_VERIFIED; QC dates are never inferred from lab analysis dates.
 - DEC-EA-SF-6: Data readiness is not execution authority; the Product-262 gate is only reported. No bulk portal execution, no native Save, no final Submit surface. `entry_status = SUBMITTED` is an EXECUTION blocker.
 - DEC-EA-SF-7: 13 legacy `rpc_eaushadhi_*` functions with anonymous EXECUTE are hardened (anon/PUBLIC revoked, authenticated retained).
-- DEC-EA-SF-8: Read RPCs pin `jit = off` (JIT compile of the wide view cost ~10 s at 1,000 rows).
+- DEC-EA-SF-8 (superseded by the final configuration): only the summary and inventory RPCs pin `jit = off` (27 s unpinned at 1,000 products); single-product readiness does not.
 - DEC-EA-SF-9: PR #122's nine SQL files are registered unexecuted, byte-identical to the live ledger (git blobs equal PR #122; the earlier 'CR bytes' remark for pkg1 was a character-vs-byte miscount, corrected in EA-SERVER-FINAL-CLOSURE); #122 itself is untouched and can be retired after this merges.
 - Finding (not fixed, out of scope): ≈52 live e-Aushadhi migrations are absent from the repository under their live versions; production is not replayable from the repo.
 
@@ -374,3 +374,10 @@ PR #661 candidate 54d53d7fc404984e27600178a7ae4b6746de30d4: Claude reports 284/2
 - Production grants fingerprint compared read-only: 142/143 rows equal, one documented stand-in divergence.
 - JIT pin retained only on summary and inventory RPCs (measured 27 s unpinned vs 0.2 s); removed from single-product readiness.
 - Regression 365/365 on PostgreSQL 16.15 and 17.12. Programme completion percentage unchanged pending independent acceptance. Product 262 remains incomplete.
+
+## 2026-12-21 — EA-SERVER-FINAL acceptance closeout (candidate, PR #661, not deployed)
+
+- Fixture honesty corrected: the fixture already loads the authoritative live `regulatory.eaushadhi_qc_readiness_v1` (md5 equal to production); the receipt wording "simplified" was stale. Real stand-ins that remain: `public.products`, `public.user_permissions_canonical`, `public.v_product_details`, `regulatory.licensed_product_scope` text. Full catalog equivalence is not claimed.
+- Owner-approved (by forwarding the package) exact bounded configuration change: `supabase/config.toml` gains only `[functions.eaushadhi-support-doc-verify]` with `verify_jwt = true`. The safeguard lane admits it as a single pinned `CONFIG_ENTRY` modification (control EA10/EA11).
+- Contract reconciled: service-role-only verifier paths are intentional; JIT pinned on summary and inventory only; exact COMPLETE/readiness predicates documented; historical migrations are never executed or inserted into the ledger (already recorded in production); rollback now covers objects, grants, document-integrity state and the audit/idempotency records.
+- Deployment order and commands documented, not executed. Programme completion percentage unchanged. Product 262 stays reconciliation-required.

@@ -137,3 +137,16 @@ test("static: service-role key is read only from the function environment and is
   assert.equal((src.match(/SERVICE_KEY/g) ?? []).length, 2); // one declaration, one server-side client
   assert.ok(!/console\.(log|error|warn)/.test(src));
 });
+
+test("config: the function has exactly one config stanza with verify_jwt = true and the pre-existing config is preserved byte-for-byte", () => {
+  const cfg = readFileSync(path.join(root, "supabase/config.toml"), "utf8");
+  const stanzas = [...cfg.matchAll(/^\[functions\.([^\]]+)\]\s*$/gm)].map((m) => m[1]);
+  assert.deepEqual(stanzas, ["eaushadhi-support-doc-verify"], "only this function is configured; eaushadhi-qc-report-verify keeps the platform default (JWT verified)");
+  const block = cfg.slice(cfg.indexOf("[functions.eaushadhi-support-doc-verify]")).split(/\n\[/)[0];
+  assert.match(block, /^verify_jwt = true$/m);
+  assert.doesNotMatch(block, /verify_jwt\s*=\s*false/);
+  // removing the stanza reproduces the previous file exactly
+  const stripped = cfg.replace(/\n\[functions\.eaushadhi-support-doc-verify\]\n# Platform JWT[^\n]*\nverify_jwt = true\n/, "");
+  assert.ok(stripped.length < cfg.length);
+  assert.doesNotMatch(stripped, /functions\.eaushadhi/);
+});
