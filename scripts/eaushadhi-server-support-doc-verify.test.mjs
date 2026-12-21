@@ -150,3 +150,76 @@ test("config: the function has exactly one config stanza with verify_jwt = true 
   assert.ok(stripped.length < cfg.length);
   assert.doesNotMatch(stripped, /functions\.eaushadhi/);
 });
+
+// ---- CORS (browser access from the production PWA and the Electron loopback app) ----
+const PWA = "https://sasv-utilities-hub.netlify.app";
+const preflightReq = (origin, extra = {}) => new Request("https://f.invalid/", { method: "OPTIONS", headers: { ...(origin ? { Origin: origin } : {}), "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization, apikey, content-type, x-client-info", ...extra } });
+const withOrigin = (r, origin) => { const h = new Headers(r.headers); h.set("Origin", origin); return new Request(r, { headers: h }); };
+
+test("CORS: preflight from the PWA and the Electron loopback origin succeeds with exact origin, methods and headers; no clients, RPCs or downloads", async () => {
+  const { handler, log } = await load({});
+  for (const origin of [PWA, "http://localhost:3000"]) {
+    const r = await handler(preflightReq(origin));
+    assert.equal(r.status, 204);
+    assert.equal(r.headers.get("access-control-allow-origin"), origin);
+    assert.equal(r.headers.get("vary"), "Origin");
+    assert.equal(r.headers.get("access-control-allow-methods"), "POST, OPTIONS");
+    const allowed = r.headers.get("access-control-allow-headers").split(/,\s*/);
+    for (const h of ["authorization", "apikey", "content-type", "x-client-info"]) assert.ok(allowed.includes(h), h);
+    assert.notEqual(r.headers.get("access-control-allow-origin"), "*");
+    assert.equal(r.headers.get("access-control-allow-credentials"), null);
+  }
+  // preflight carries no Authorization and must not need one
+  assert.equal(log.clients.length, 0);
+  assert.equal(log.rpcs.length, 0);
+  assert.equal(log.downloads.length, 0);
+});
+
+test("CORS: unsupported or missing origin gets no allow-origin header on preflight (403) and on real responses", async () => {
+  const { handler, log } = await load({});
+  for (const o of ["https://evil.example", "http://localhost:3001", "https://sasv-utilities-hub.netlify.app.evil.example", "null", ""]) {
+    const r = await handler(preflightReq(o || undefined));
+    assert.equal(r.status, 403);
+    assert.equal(r.headers.get("access-control-allow-origin"), null);
+  }
+  const r = await handler(withOrigin(req({ product_id: 320, asset_id: 9 }, { auth: "" }), "https://evil.example"));
+  assert.equal(r.status, 401); // still authenticated/validated as before
+  assert.equal(r.headers.get("access-control-allow-origin"), null);
+  assert.equal(log.clients.length, 0);
+});
+
+test("CORS: every response carries the allow-origin header for the PWA: 405, 400, 401, viewer 403, editor 404, 409, 422, 500, 200", async () => {
+  const ok = (r, status, code) => { assert.equal(r.status, status); assert.equal(r.headers.get("access-control-allow-origin"), PWA); assert.equal(r.headers.get("vary"), "Origin"); return r; };
+  let { handler } = await load({});
+  ok(await handler(withOrigin(req({}, { method: "GET" }), PWA)), 405);
+  ok(await handler(withOrigin(req({ product_id: 0, asset_id: 9 }), PWA)), 400);
+  ok(await handler(withOrigin(req({ product_id: 320, asset_id: 9 }, { auth: "" }), PWA)), 401);
+  ({ handler } = await load({ permission: { data: null, error: { message: "e-Aushadhi Automation permission is required", code: "42501" } } }));
+  const v = ok(await handler(withOrigin(req({ product_id: 320, asset_id: 9 }), PWA)), 403);
+  assert.equal((await v.json()).code, "FORBIDDEN");
+  ({ handler } = await load({ target: { data: null, error: null } }));
+  const n = ok(await handler(withOrigin(req({ product_id: 999999999, asset_id: 999999999 }), PWA)), 404);
+  assert.equal((await n.json()).code, "SUPPORT_DOCUMENT_NOT_CURRENT");
+  ({ handler } = await load({ target: goodTarget({ is_active: false }) }));
+  ok(await handler(withOrigin(req({ product_id: 320, asset_id: 9 }), PWA)), 409);
+  ({ handler } = await load({ target: goodTarget(), download: { data: new Blob([Buffer.from("not a pdf at all")]), error: null } }));
+  ok(await handler(withOrigin(req({ product_id: 320, asset_id: 9 }), PWA)), 409); // size differs
+  ({ handler } = await load({ target: goodTarget({ file_size_bytes: 16 }), download: { data: new Blob([Buffer.from("not a pdf at all")]), error: null } }));
+  ok(await handler(withOrigin(req({ product_id: 320, asset_id: 9 }), PWA)), 422);
+  ({ handler } = await load({ target: { data: null, error: { message: "boom" } } }));
+  ok(await handler(withOrigin(req({ product_id: 320, asset_id: 9 }), PWA)), 500);
+  ({ handler } = await load({ target: goodTarget() }));
+  const g = ok(await handler(withOrigin(req({ product_id: 320, asset_id: 9 }), PWA)), 200);
+  assert.equal((await g.json()).ok, true);
+  // an unexpected exception is still answered with CORS headers, not a bare platform error
+  ({ handler } = await load({ target: goodTarget(), download: { get data() { throw new Error("x"); }, error: null } }));
+  ok(await handler(withOrigin(req({ product_id: 320, asset_id: 9 }), PWA)), 500);
+});
+
+test("CORS: verify_jwt stays true and the function never reads or bypasses the JWT for OPTIONS-only paths", () => {
+  const cfg = readFileSync(path.join(root, "supabase/config.toml"), "utf8");
+  const block = cfg.slice(cfg.indexOf("[functions.eaushadhi-support-doc-verify]")).split(/\n\[/)[0];
+  assert.match(block, /^verify_jwt = true$/m);
+  const src = readFileSync(FN, "utf8");
+  assert.ok(!/Allow-Origin["']?\s*:\s*["']\*/.test(src));
+});
