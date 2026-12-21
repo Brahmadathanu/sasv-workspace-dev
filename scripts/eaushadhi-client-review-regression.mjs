@@ -5,7 +5,18 @@
  *   R1  authoritative worklist status        R2  supporting-document lifecycle
  *   R3  refresh and stale-data honesty        R4  asynchronous identity and permission safety
  */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { launchHarness } from "./eaushadhi-client-browser-harness.mjs";
+
+const SHOTS = process.env.EAUSHADHI_SHOTS || "";
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const shotLog = [];
+async function shot(page, name, { w, h }) {
+  if (!SHOTS) return;
+  await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: false });
+  shotLog.push({ name, viewport: `${w}x${h}`, deviceScaleFactor: 1 });
+}
 
 let passed = 0;
 const failures = [];
@@ -30,7 +41,10 @@ const worklistRows = () => [
 
 async function openWorklist(h) {
   await h.open();
-  await h.page.click('#eaRailList [data-nav="portal"]');
+  if (await h.page.locator("#eaNavSelBtn").isVisible()) {
+    await h.page.click("#eaNavSelBtn");
+    await h.page.click("#eaOpt-portal");
+  } else await h.page.click('#eaRailList [data-nav="portal"]');
   await h.page.waitForSelector("#worklistTabs [data-worklist-queue]");
   await h.page.click('#worklistTabs [data-worklist-queue="DONE"]');
   await h.page.waitForSelector("#worklistBody tr[data-product-id]");
@@ -399,7 +413,47 @@ async function r4Safety() {
   }
 }
 
-const steps = [r1WorklistAuthority, r2Documents, r3Refresh, r4Safety].filter((s) => !process.env.ONLY || process.env.ONLY.split(",").includes(s.name));
+async function uxScreens() {
+  for (const [w, hgt] of [[1440, 900], [768, 1024], [390, 844]]) {
+    const h = await launchHarness({ viewport: { width: w, height: hgt }, handlers: { rpc_eaushadhi_worklist_v1: worklistRows } });
+    try {
+      await openWorklist(h);
+      await waitCells(h, 5);
+      const o = await h.page.evaluate(() => ({ page: document.documentElement.scrollWidth - window.innerWidth, wrap: (() => { const t = document.getElementById("worklistTableWrap"); return t ? t.scrollWidth - t.clientWidth : 0; })() }));
+      check(o.page <= 1, `UX worklist at ${w}px has no page-level horizontal scroll`, JSON.stringify(o));
+      const cell = await h.page.evaluate(() => { const c = document.querySelector('#worklistBody tr[data-product-id="262"] td.eap-wl-cell'); const r = c.getBoundingClientRect(); return { visible: r.width > 0 && r.height > 0, clipped: c.scrollWidth > c.clientWidth + 1 }; });
+      check(cell.visible && !cell.clipped, `UX worklist status cell at ${w}px is visible and not clipped`, JSON.stringify(cell));
+      check(h.consoleErrors.length === 0, `UX worklist at ${w}px has no console errors`, h.consoleErrors.join(" | "));
+      await h.page.evaluate(() => document.querySelector('#worklistBody tr[data-product-id="262"]').scrollIntoView({ block: "center" }));
+      await shot(h.page, `worklist-authority-${w}x${hgt}`, { w, h: hgt });
+    } finally {
+      await h.close();
+    }
+  }
+  // documents when the registered file cannot be identified, and the not-refreshed workspace
+  const h = await launchHarness({ viewport: { width: 1440, height: 900 } });
+  h.supportState.set(10, "REGISTERED_UNVERIFIED");
+  try {
+    await h.open();
+    await openProduct(h, "Synthetic Proprietary 10", 10);
+    await docsTab(h);
+    await shot(h.page, "documents-unidentified-1440x900", { w: 1440, h: 900 });
+    h.table.rpc_eaushadhi_product_readiness_v1 = () => { throw new Error("network down"); };
+    await h.page.click('[data-eap-act="retry-workspace"]').catch(() => {});
+  } finally {
+    await h.close();
+  }
+  const h2 = await launchHarness({ viewport: { width: 390, height: 844 }, handlers: { rpc_eaushadhi_worklist_v1: worklistRows, rpc_eaushadhi_product_inventory_v1: () => { throw new Error("network down"); } } });
+  try {
+    await openWorklist(h2);
+    await h2.page.waitForSelector("#eapWlNote .eap-inline-msg--warning", { timeout: 8000 });
+    await shot(h2.page, "worklist-unavailable-390x844", { w: 390, h: 844 });
+  } finally {
+    await h2.close();
+  }
+}
+
+const steps = [r1WorklistAuthority, r2Documents, r3Refresh, r4Safety, uxScreens].filter((s) => !process.env.ONLY || process.env.ONLY.split(",").includes(s.name));
 for (const step of steps) {
   try {
     await step();
@@ -408,6 +462,7 @@ for (const step of steps) {
     console.error("FAIL", step.name, String(err.stack).split("\n").slice(0, 6).join(" | "));
   }
 }
+if (SHOTS) writeFileSync(join(SHOTS, "review-evidence.json"), JSON.stringify({ shots: shotLog }, null, 2));
 console.log(`eaushadhi-client-review-regression: ${passed} checks passed, ${failures.length} failed`);
 for (const f of failures) console.log(" -", f);
 process.exit(failures.length ? 1 : 0);

@@ -975,7 +975,7 @@ export function createProgrammeUi(host) {
 
   function worklistNoteHtml() {
     const w = S.wl;
-    const lead = "The progress dots show the older review checklist. <strong>Programme status</strong> is the server\u2019s answer and is the only thing that says whether a product is complete.";
+    const lead = "The older review checklist is shown for reference. <strong>Programme status</strong> is the server\u2019s answer and is the only thing that says whether a product is complete.";
     let state;
     if (w.status === "loading" && w.byId.size === 0) state = `${loadingHtml("Reading the server status\u2026")}`;
     else if (w.status === "error") state = `<p class="eap-inline-msg eap-inline-msg--warning" role="alert"><strong>Server status ${w.byId.size ? "could not be refreshed" : "is unavailable"}.</strong> ${w.byId.size ? `Rows show what was read at ${esc(M.formatIst(w.asOf))} and are marked as not refreshed.` : "No row can be shown as complete until it is read."} <button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-act="refresh-worklist-status">Try again</button></p>`;

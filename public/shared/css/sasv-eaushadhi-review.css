@@ -4492,7 +4492,20 @@ body.sasv-eaushadhi-review .eap-table tbody tr:hover > th {
 tr.eap-legacy-conflict .worklist-dots { opacity: .45; filter: grayscale(1); }
 tr.eap-legacy-conflict .worklist-dots::before { content: "Older checklist"; font-size: 11px; margin-right: 6px; color: var(--muted, #5b6676); }
 tr.eap-legacy-conflict td.eap-wl-cell { box-shadow: inset 3px 0 0 var(--warning, #b7791f); }
-@media (max-width: 700px) { .eap-wl-cell { min-width: 150px; } }
+/* Tablet and phone: the server answer is the point of the row, so each row becomes a card with it in plain view (no sideways scrolling to find it). */
+@media (max-width: 1180px) {
+  body.sasv-eaushadhi-review #worklistHome #worklistTableWrap table.data-table, body.sasv-eaushadhi-review #worklistHome #worklistTableWrap tbody { display: block !important; width: 100% !important; min-width: 0 !important; }
+  body.sasv-eaushadhi-review #worklistHome #worklistTableWrap thead { display: none !important; }
+  body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row { display: grid !important; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; height: auto !important; padding: 10px 12px; border-bottom: 1px solid var(--sasv-divider, #d9dee7); }
+  body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td { display: block !important; height: auto !important; line-height: 1.4 !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; max-width: none !important; white-space: normal !important; overflow: visible !important; text-overflow: clip !important; min-width: 0; }
+  body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td.worklist-class-cell, body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td:nth-child(4), body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td:nth-child(6) { display: none !important; }
+  body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td.worklist-next { grid-column: 1 / -1; font-size: 12px; color: var(--sasv-text-secondary, #5b6676); }
+  body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td.worklist-next::before { content: "Older checklist, next step: "; }
+  body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row > td.eap-wl-cell { grid-column: 1 / -1; }
+}
+/* Desktop and tablet: the status cell may wrap and is not held to the fixed 40px legacy row height. */
+body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row { min-height: 40px; }
+body.sasv-eaushadhi-review #worklistHome .data-table td.eap-wl-cell { height: auto; line-height: 1.4; padding: 8px; max-width: 360px; white-space: normal; overflow: visible; text-overflow: clip; }
 
 /* UX-6.2: readable locked controls; enabled fields and buttons keep their styles. */
 body.sasv-eaushadhi-review :is(input, textarea).sasv-control:disabled,

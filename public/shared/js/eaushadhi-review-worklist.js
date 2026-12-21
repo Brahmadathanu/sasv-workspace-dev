@@ -591,6 +591,8 @@ export function decorateWorkspace(root, context = {}) {
   const unclassified = [];
   root.querySelectorAll("button").forEach((button) => {
     if (isNavigationButton(button)) return;
+    // The programme panels state their own reasons next to each control (and name who can act); do not stack a generic line on top.
+    if (button.closest && button.closest("#eapWsStatus, #eapWsDocs")) return;
     const decision = actionDecision(buttonContext(button, context));
     if (decision.requiresApprover) button.setAttribute("data-requires-role", "APPROVER");
     setActionState(button, decision);
