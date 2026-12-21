@@ -16,7 +16,6 @@ const STUB = `export function createClient(url, key) {
   const listeners = [];
   window.__authListeners = listeners;
   const self = { supabaseUrl: url, supabaseKey: key, schema() { return self; },
-    from(t) { const row = window.__staff === undefined ? { user_id: "00000000-0000-4000-8000-0000000000aa", full_name: "Test Exporter" } : window.__staff; const q = { select() { return q; }, eq() { return q; }, async maybeSingle() { return { data: t === "v_current_user_staff_context" ? row : null, error: null }; } }; return q; },
     auth: { getUser: async () => ({ data: { user: window.__exporter === undefined ? { id: "00000000-0000-4000-8000-0000000000aa", email: "stub@example.test", user_metadata: { full_name: "Unverified Metadata Name" } } : window.__exporter } }), getSession: async () => ({ data: { session: window.__noSession ? null : session } }), onAuthStateChange(cb) { listeners.push(cb); return { data: { subscription: { unsubscribe() {} } } }; } },
     rpc: async (name, args) => { const r = await fetch(url + "/rest/v1/rpc/" + name, { method: "POST", headers: { apikey: key, Authorization: "Bearer stub-token", "Content-Type": "application/json" }, body: JSON.stringify(args || {}) }); const t = await r.text(); const b = t ? JSON.parse(t) : null; return r.ok ? { data: b, error: null } : { data: null, error: { code: b && b.code, message: b && b.message, status: r.status } }; },
   };

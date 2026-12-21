@@ -41,7 +41,7 @@ Each pair: A starts first; B is started within about two seconds, while A is sti
 | O7 | Monthly | Manufacturing statement, November | one account | statement path (same document RPC and gate) | 409, then recovery 200 |
 | O8 | Monthly (issuer) | Preview by a restricted reader (executive without issuing right) | two accounts, only if such an authorised account exists | guarded section RPC: an authorised section read is 409; a section the reader may not see is 200 `WITHHELD`, never 409 | per section, as stated; if no such account is approved, mark "not available", do not substitute |
 
-Not run in production, by design: legacy snapshot generate and manufacturing trial. The client has no path to them (no snapshot generation, no trial workflow) and the server receipt proves their gate in fixtures; running them would need direct RPC calls with a real token.
+Not run in production, by design: legacy snapshot generate and manufacturing trial. The client has no path to them (no snapshot generation, no trial workflow) and the server receipt proves their gate in fixtures; running them would need direct RPC calls with a real token. Server regression evidence for these and the gate itself: server receipt `PERIODIC_REPORTING_FINAL_SERVER_RECEIPT_20261221.md` sections 3 and 3a (admission control, authorisation before admission, `WITHHELD`/`NOT_APPLICABLE` never 409) and section 9 (hosted PG16/PG17 jobs `isolated (16)` 156595535385 and `isolated (17)` 156595535599 at `4fc61650`: `FINAL_SAFETY_WIP_641_CONCURRENCY_PASS`, `_SIGNED_HTTP_PASS`, busy refusal max 0.013 s, 30 s ceiling).
 
 After every pair confirm from the owner database console, read-only: no advisory lock of class 641221 remains held (`pg_locks`), no new snapshot rows, no restart.
 

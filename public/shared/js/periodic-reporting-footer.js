@@ -18,23 +18,15 @@ export function exporterFromUser(user, expectedId = null) {
   if (expectedId && String(user.id) !== String(expectedId)) return { id: null, name: null, at: new Date() };
   return { id: String(user.id), name: clean(user.email), at: new Date() };
 }
-export const STAFF_CONTEXT_VIEW = "v_current_user_staff_context";
 /**
- * Resolve the exporter at export time. Identity comes from auth.getUser(), which the auth server verifies (the session cache is not trusted), and must be the signed-in
- * user of this page. The display name is the staff-master name for that verified account (the user-scoped staff context view, accepted only when its user_id is the
- * verified id); without one the verified e-mail is used, and without that the footer says the name is not verified. Never throws.
+ * Resolve the exporter at export time from auth.getUser(), which the auth server verifies (the session cache is not trusted); it must be the signed-in user of this
+ * page. The name printed is that account's verified e-mail. Display names are deliberately not used: auth metadata is user-editable, and the staff mapping
+ * (public.user_staff_map) is writable by every signed-in user, so neither can attribute an export. Without a verified account the footer says so. Never throws.
  */
 export async function resolveExporter(supabase, expectedId = null) {
   try {
     const { data } = await supabase.auth.getUser();
-    const r = exporterFromUser(data?.user, expectedId);
-    if (!r.id) return { ...r, at: new Date() };
-    try {
-      const q = await supabase.from(STAFF_CONTEXT_VIEW).select("user_id, full_name").eq("user_id", r.id).maybeSingle();
-      const row = q && !q.error ? q.data : null;
-      if (row && String(row.user_id) === r.id && clean(row.full_name)) return { id: r.id, name: clean(row.full_name), at: new Date() };
-    } catch { /* the staff context is optional; the verified e-mail remains */ }
-    return { ...r, at: new Date() };
+    return { ...exporterFromUser(data?.user, expectedId), at: new Date() };
   } catch { return { id: null, name: null, at: new Date() }; }
 }
 /** The footer line. The exporter object carries the name (or null) and the export instant; nothing else is ever printed. */

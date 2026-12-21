@@ -12,14 +12,11 @@ test("footer: IST export time, verified name, honest fallback, no hardcoded name
   assert.equal(exportStamp(new Date("2026-12-21T09:05:00Z")), "21 Dec 2026, 02:35 PM IST");
   assert.equal(footerText({ name: "A B", at: new Date("2026-12-21T09:05:00Z") }), "Exported by: A B | 21 Dec 2026, 02:35 PM IST");
   assert.match(footerText({ name: null, at: new Date() }), /^Exported by: name not verified \| /);
-  const mk = (staff, user) => ({ auth: { getUser: async () => ({ data: { user } }) }, from: () => { const q = { select: () => q, eq: () => q, maybeSingle: async () => staff }; return q; } });
+  const mk = (user) => ({ auth: { getUser: async () => ({ data: { user } }) }, from: () => { throw new Error("no table or view may be read for the exporter"); } });
   const u = { id: U, email: "x@y.z", user_metadata: { full_name: "Spoofable Name" } };
-  assert.equal((await resolveExporter(mk({ data: { user_id: U, full_name: "Dr X" }, error: null }, u), U)).name, "Dr X", "the staff-master name for the verified account");
-  assert.equal((await resolveExporter(mk({ data: null, error: null }, u), U)).name, "x@y.z", "verified e-mail when there is no staff record; editable metadata is never used");
-  assert.equal((await resolveExporter(mk({ data: { user_id: "other", full_name: "Someone Else" }, error: null }, u), U)).name, "x@y.z", "a staff row of another account is ignored");
-  assert.equal((await resolveExporter(mk({ data: null, error: { code: "42501" } }, u), U)).name, "x@y.z", "an unreadable staff view falls back safely");
-  assert.equal((await resolveExporter(mk(null, { ...u, id: "other" }), U)).name, null, "a different signed-in account is never attributed");
-  assert.equal((await resolveExporter(mk(null, null), U)).name, null);
+  assert.equal((await resolveExporter(mk(u), U)).name, "x@y.z", "the verified e-mail; editable metadata is never used");
+  assert.equal((await resolveExporter(mk({ ...u, id: "other" }), U)).name, null, "a different signed-in account is never attributed");
+  assert.equal((await resolveExporter(mk(null), U)).name, null);
   assert.equal(exporterFromUser(u, U).name, "x@y.z"); assert.equal(exporterFromUser({ id: "other", email: "a@b.c" }, U).name, null);
   assert.equal((await resolveExporter({ auth: { getUser: async () => { throw new Error("x"); } } }, U)).name, null, "never throws");
   for (const f of fs.readdirSync(new URL("../../../public/shared/js/", import.meta.url)).filter((x) => /^periodic-reporting/.test(x)))
