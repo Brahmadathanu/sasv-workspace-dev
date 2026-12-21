@@ -1,0 +1,17 @@
+# PEQ row-render incident and hotfix — 21 Dec 2026
+
+**Status:** owner approved exact two protected blobs for separate hotfix branch; local reproduction/fix passes; hosted checks, merge and owner PWA/app validation pending. PR #659 stays untouched; reporting issue #641 stays open.
+
+## Live read-only evidence
+- Main at investigation: 0fa723d463a1b9a66514f41e74326dae5049f3ec. PEQ main client blob 2fec349fa27aba5e49eebea2eba0b0a6306deb62. PR #659 head e2b4f5b7f7e6f61090c28ca6a853ad83b7d4accb contains the same defect (different release token); after hotfix merge Claude must integrate both changes and re-pin the exact merged blob with approval.
+- Authenticated production GET /rest/v1/priority_queue_snapshot_current_month on 21 Dec 12:19:30 UTC (17:49:30 IST) returned HTTP 200, content-range 0-350/* (351 rows), origin_time 78 (log field). The same current-month snapshot contains 351 rows, all ranked: 20 Ready, 253 RM-blocked lens, 29 PM-blocked lens, 53 evidence review (lenses may overlap), 51 fast-conversion. 287 rows have RM evidence neither CLEAR nor NA. These are queue classifications, not physical shortage claims.
+- Job 39 succeeded at 06:10 UTC (14.32 s); job 36 succeeded at 02:45 UTC (15.04 s); RLS remains enabled and table has authenticated SELECT. Verified database postmaster start 06:32:42 UTC, unchanged at 12:41 UTC with no other active session. No production refresh, schema change or data write performed. No evidence of an empty snapshot or endpoint timeout in this observed request.
+
+## Root cause
+In public/shared/js/production-execution-queue.js renderTable(), const rmDisplay = getRmDisplay(r) is an object, but the tooltip chain calls rmDisplay(r).cls twice. For raw-material blocked, receiving and evidence-review rows this throws TypeError: rmDisplay is not a function, aborting row rendering; especially evident in All Batches / RM-blocked lenses. Ready rows (RM OK or N/A) may still render. This is a confirmed client defect, not a reason to reset database views or weaken evidence rules. Exact user's session console not observed; signed-in app validation remains necessary.
+
+## Narrow correction and tests
+- Replace only the two rmDisplay(r).cls expressions with rmDisplay.cls. Approved blob e27aef84dae7b763e31eaa52abbad484aa89852e. No changes to gate model, data, cache child module, SW or server.
+- New scripts/periodic-reporting/client/peq-render-regression.test.mjs blob e234d8b5df0a38fc118d1607dc01d485c3ca79bb evaluates actual renderTable with DOM stubs and shared real gate helpers: five status chips and tooltip branches, baseline fails TypeError, fixed passes. Existing peq-compat plus new test 23/23 pass on isolated local Node 24.24.0. Main lacks PR #659's client workflow; its existing local test glob will include this test after integration. Do not claim hosted browser acceptance of this new test unless explicitly executed.
+- Exact owner-approved branch pins registered in ei-approved-delta.mjs, no wildcard. Baseline EA11 issue reported by Claude may affect wp10-offline; separate correction underway, do not bypass it.
+- Acceptance: green exact-head required CI, then owner's explicit merge approval. Verify PWA network-first PEQ parent module loads new bytes; open All Batches, RM Blocked, Evidence Review and Ready; verify actual rows and detail drawer, no TypeError, no server change. Existing installed Electron may require its normal update process; developer npm start uses updated main. No Electron release here.
