@@ -490,7 +490,7 @@ export const EAUSHADHI_SERVER_PINS = Object.freeze({
   "supabase/migrations/20261221120000_eaushadhi_server_final_projection.sql": { blob: "cbc988b3140f1efae21fee4c480d9f8c6c0a6440", type: "NEW_MIGRATION" },
   "supabase/migrations/20261221120100_eaushadhi_anon_rpc_execute_hardening.sql": { blob: "679face770c8e390237b34e617909165d8c60c15", type: "NEW_MIGRATION" },
   "supabase/tests/eaushadhi/00_fixture.sql": { blob: "3b79a9e961492136e053c3c7eb78eb2b59243df0", type: "SERVER_TEST" },
-  "supabase/tests/eaushadhi/01_migration_acceptance.sql": { blob: "ce3b7ba02c6699fb0823069326eea7bc146c862b", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/01_migration_acceptance.sql": { blob: "3e05e74422e08f1ff36998f050cd58628349c740", type: "SERVER_TEST" },
   "supabase/tests/eaushadhi/02_inventory_source_acceptance.sql": { blob: "e2a9a7c03274b684fc2e0633a72a45ebc97068c6", type: "SERVER_TEST" },
   "supabase/tests/eaushadhi/03_preparation_validation_acceptance.sql": { blob: "114d72a7b07dcf6cf7bfea65103ac71d774a87c4", type: "SERVER_TEST" },
   "supabase/tests/eaushadhi/04_permissions_four_eyes_acceptance.sql": { blob: "c194b6222b98c31f1396ebc47a576c39d4bd5e43", type: "SERVER_TEST" },
