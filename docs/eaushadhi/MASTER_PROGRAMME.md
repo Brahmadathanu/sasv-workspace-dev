@@ -4,6 +4,11 @@
 
 # E-AUSHADHI AUTOMATION — MASTER PROGRAMME
 
+## Controlling client package checkpoint — 21 December 2026
+
+The owner requests one consolidated client implementation assignment, with ChatGPT architect and independent acceptance reviewer, Claude engineer. [CLIENT_CONSOLIDATED_IMPLEMENTATION_PACKAGE_20261221.md](CLIENT_CONSOLIDATED_IMPLEMENTATION_PACKAGE_20261221.md) freezes the bounded functional/UI scope, exact deployed server contracts, seven outstanding smoke files, PWA-first/Electron-second acceptance, and explicit rollout gates. It supersedes earlier client-not-started/assignment-deferred descriptions only when accepted by the owner. Reference design language is that of current Executive Intelligence and Stock & Purchase Explorer; use shared SASV tokens, Home, rail, tabs, responsive filters, forms, tables and accessible actions, without modifying reference modules. Ordinary Production, QC and Regulatory staff must be able to navigate by product and next required action; technical evidence is retained but subordinate. Server freeze preserved; real PDF/changed-object and Product 262 read-only acceptance pending. Local executor unavailable during package preparation: source review via GitHub; exact dynamic failure reproduction and transitive dependency audit are mandatory Claude internal checkpoints. No implementation, production write, portal Save/Submit, merge, deployment or release. No change to historical 46% programme progress; WP09 remains closed.
+
+
 ## 21 December 2026 — deployed, partial acceptance
 PR #661 merged and both authorized migrations plus JWT verifier deployed. See [production receipt](SERVER_PRODUCTION_RECEIPT_20261221.md) for actual results and outstanding gates. This supersedes earlier deployment holds and candidate-only status; no client work or portal writes authorized. Formal acceptance remains pending.
 
