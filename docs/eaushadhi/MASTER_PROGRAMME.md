@@ -1,5 +1,8 @@
 # E-AUSHADHI AUTOMATION — MASTER PROGRAMME
 
+## 21 December 2026 — deployed, partial acceptance
+PR #661 merged and both authorized migrations plus JWT verifier deployed. See [production receipt](SERVER_PRODUCTION_RECEIPT_20261221.md) for actual results and outstanding gates. This supersedes earlier deployment holds and candidate-only status; no client work or portal writes authorized. Formal acceptance remains pending.
+
 ## Owner decision and final server correction — 20 December 2026
 
 PR #661 candidate 54d53d7fc404984e27600178a7ae4b6746de30d4: Claude reports 284/284 isolated assertions, 8/8 named smokes, 44/51 wider smokes (same seven failures on baseline). Not deployed or accepted. Owner confirms A1: every Proprietary product requires one current shelf-life SUPPORTING_DOCUMENT in addition to approved copy; A2: Product Details, Composition and QC Register mandatory for every licensed product; A3: reconcile Product 262 DONE versus COMPLETE through read-only portal evidence, no fabricated facts or status override. Preserve ambiguity until resolved; no Save/Submit. Supporting-document registration is not trusted byte verification. Final correction must verify nine historical migration ledger matches (including four-CR discrepancy), inventory missing e-Aushadhi migration dependencies and prove compatibility with faithful isolated catalog, distinguish data readiness from execution authorization and completion, and rerun regression. Owner authorizes narrowly scoped WP-10 G2 safeguard correction for PR #661 exact branch and final blob hashes only; no wildcard or weakened existing checks. No merge, production deployment or client work authorized. Historical 46% programme baseline retained pending acceptance.

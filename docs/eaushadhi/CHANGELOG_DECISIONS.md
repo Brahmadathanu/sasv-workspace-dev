@@ -1,5 +1,8 @@
 # E-AUSHADHI AUTOMATION — DECISION REGISTER
 
+## 21 December 2026 — deployed, partial acceptance
+PR #661 merged and both authorized migrations plus JWT verifier deployed. See [production receipt](SERVER_PRODUCTION_RECEIPT_20261221.md) for actual results and outstanding gates. This supersedes earlier deployment holds and candidate-only status; no client work or portal writes authorized. Formal acceptance remains pending.
+
 ## DEC-001 — Server-first authority
 **Status:** ACTIVE  
 The server is the authoritative preparation/governance layer. Portal execution consumes verified server data.
