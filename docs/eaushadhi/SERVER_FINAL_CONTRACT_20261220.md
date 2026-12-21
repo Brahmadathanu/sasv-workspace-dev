@@ -1,8 +1,8 @@
 # E-AUSHADHI — SERVER FINAL CONTRACT (EA-SERVER-FINAL, 20 December 2026)
 
 Status: **candidate — in a draft pull request, NOT applied to production.** Everything below is implemented by
-`supabase/migrations/20261220143000_eaushadhi_server_final_projection.sql` and
-`supabase/migrations/20261220143100_eaushadhi_anon_rpc_execute_hardening.sql` and proved by
+`supabase/migrations/20261221120000_eaushadhi_server_final_projection.sql` and
+`supabase/migrations/20261221120100_eaushadhi_anon_rpc_execute_hardening.sql` and proved by
 `supabase/tests/eaushadhi/01…13_*.sql` (see `SERVER_FINAL_REGRESSION_20261220.md`). The closure continuation adds the trusted
 supporting-document byte-verification path (§11) and two registered historical foundation migrations (§12).
 It is additive: no existing table, column, row or function is altered, and nothing is persisted as a snapshot or a
@@ -48,7 +48,7 @@ derives the actor from `auth.uid()` — a caller-supplied actor is never accepte
 | `public.rpc_eaushadhi_prepare_stage_rows_v1` | `(p_product_ids int[], p_reason text, p_idempotency_key uuid) → jsonb` | **edit** | S2 |
 | `public.rpc_eaushadhi_register_supporting_document_v1` | `(p_product_id int, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_expected_current_asset_id bigint, p_reason text, p_idempotency_key uuid) → jsonb` | **edit** | S2/S3 (WP-03) |
 
-Hardening migration `20261220143100`: revokes `anon`/`PUBLIC` `EXECUTE` and grants `authenticated` on the 13 live
+Hardening migration `20261221120100`: revokes `anon`/`PUBLIC` `EXECUTE` and grants `authenticated` on the 13 live
 `rpc_eaushadhi_*` functions that currently expose `EXECUTE` to `anon` (all already enforce the module check
 internally; this removes the anonymous surface). It resolves the functions by name and is a no-op where they are
 absent. Listed: capture_portal_vocabulary, document_upload_contract, pharmacological_action_options,
@@ -298,31 +298,62 @@ the client/worker that invokes the verifier. Proved by `supabase/tests/eaushadhi
 
 ## 13. Deployment, verification and rollback (awaiting independent approval — NOTHING below has been run)
 
-### 13.1 Order
-1. Merge PR #661 only after architect acceptance (PR #122 is neither merged nor closed by this work).
-2. **Historical migrations are never executed and never inserted into the ledger.** All 16 recovered files (9 PR #122, 5 table creators,
-   2 foundation) carry versions that production already records (verified 16/16 by statement MD5). Merging them only brings the repository
-   into agreement with the ledger; the CLI sees them as already applied.
-3. Apply exactly two migrations, in this order: `20261220143000_eaushadhi_server_final_projection.sql`, then
-   `20261220143100_eaushadhi_anon_rpc_execute_hardening.sql`.
-4. Deploy Edge Function `eaushadhi-support-doc-verify` **after** step 3 (it calls the new RPCs). `supabase/config.toml` sets
-   `[functions.eaushadhi-support-doc-verify] verify_jwt = true`; never pass `--no-verify-jwt`. Platform secrets `SUPABASE_URL`,
-   `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` are injected by the platform; none is placed in the repository or the client.
-5. Client/worker integration that calls the function is a separate, later package.
+### 13.1 Order and mechanism (final resolution, 21 December 2026)
+Live ledger on 2026-12-21: 947 entries, latest version `20261220151237`, none newer. The two new migrations were **re-versioned** (filename only; SQL bytes
+unchanged) to sort after every existing version:
 
-### 13.2 Commands (reference only; to be run by the authorised operator)
+| Old filename version | **Final filename** | git blob (unchanged) | MD5 (unchanged) |
+|---|---|---|---|
+| `20261220143000` | `20261221120000_eaushadhi_server_final_projection.sql` | `cbc988b3140f1efae21fee4c480d9f8c6c0a6440` | `de1dee3b0b149dd0cbcce4adddbbc599` |
+| `20261220143100` | `20261221120100_eaushadhi_anon_rpc_execute_hardening.sql` | `679face770c8e390237b34e617909165d8c60c15` | `8f8c10042c42279a9cc80187590be9ac` |
+
+Because both versions are later than the latest ledger version, no `--include-all`, `migration repair` or ledger write is ever needed.
+
+**Mechanism.** The Supabase SQL connector (`apply_migration`) takes only a name and SQL; it stamps its own call-time version, so repository filenames
+can never match the ledger in advance and would need a second renaming commit afterwards. It is therefore **not** used. The supported mechanism is the
+Supabase CLI from an isolated workspace on the owner's developer PC, aligned to the live ledger with `supabase migration fetch` (read-only download of
+the recorded history; nothing is executed or written to production), so that `db push` sees no remote-only versions and selects exactly the two new files.
+This sandbox cannot run it (the Supabase hosts and Postgres wire protocol are not reachable and there are no credentials here).
+
+1. Merge PR #661 only after architect acceptance (PR #122 is neither merged nor closed).
+2. Historical migrations (the 16 recovered files and all older ones) are never executed or inserted; the CLI treats their versions as already applied.
+3. Run §13.2 on the developer PC. 4. Deploy the Edge Function after step 3 (it calls the new RPCs). 5. Client/worker integration is a later package.
+
+### 13.2 Executable procedure (developer PC; nothing here has been run)
+Prerequisites: Supabase CLI >= 2.x logged in (`supabase login`), the project database password, `git`, and the merge commit of PR #661 (or its exact approved head
+`<APPROVED_SHA>`; the file bytes are identical on both).
 ```bash
-supabase link --project-ref qhmoqtxpeasamtlxaoak
-supabase migration list --linked          # expect: the 16 historical versions present on BOTH sides; local-only = the two 20261220* files (and any unrelated pending main migrations, which must be reviewed separately)
-supabase db push --linked --dry-run       # must list exactly 20261220143000 and 20261220143100; STOP if it lists any historical version
-supabase db push --linked                 # applies the two migrations in version order
-supabase functions deploy eaushadhi-support-doc-verify --project-ref qhmoqtxpeasamtlxaoak   # JWT verification stays on (config.toml)
-supabase functions list --project-ref qhmoqtxpeasamtlxaoak                                 # expect verify_jwt = true
+# 0. Clean, isolated workspace OUTSIDE any operational checkout
+git clone https://github.com/Brahmadathanu/sasv-workspace-dev.git ea-src && git -C ea-src checkout <APPROVED_SHA>
+mkdir ea-deploy && cd ea-deploy && supabase init
+supabase link --project-ref qhmoqtxpeasamtlxaoak          # prompts for the database password
+
+# 1. Align the workspace with the live ledger (read-only; writes only local files)
+supabase migration fetch --linked                           # answer yes to overwrite the empty local folder
+supabase migration list --linked                            # Local == Remote for every row (947 versions), latest 20261220151237
+
+# 2. Add exactly the two approved files, byte-for-byte
+cp ../ea-src/supabase/migrations/20261221120000_eaushadhi_server_final_projection.sql    supabase/migrations/
+cp ../ea-src/supabase/migrations/20261221120100_eaushadhi_anon_rpc_execute_hardening.sql supabase/migrations/
+md5sum supabase/migrations/20261221120000_*.sql supabase/migrations/20261221120100_*.sql
+#   expect de1dee3b0b149dd0cbcce4adddbbc599 and 8f8c10042c42279a9cc80187590be9ac
+
+# 3. Dry run: it MUST list exactly these two versions and nothing else. Abort otherwise.
+supabase db push --linked --dry-run
+#   Would push these migrations:  * 20261221120000_eaushadhi_server_final_projection.sql  * 20261221120100_eaushadhi_anon_rpc_execute_hardening.sql
+
+# 4. Apply (still no --include-all, no repair, no other flags)
+supabase db push --linked
+
+# 5. Edge Function (JWT verification from supabase/config.toml; never --no-verify-jwt)
+cd ../ea-src && supabase functions deploy eaushadhi-support-doc-verify --project-ref qhmoqtxpeasamtlxaoak
+supabase functions list --project-ref qhmoqtxpeasamtlxaoak     # VERIFY_JWT must be true
 ```
-Do not use `supabase migration repair` for the historical versions (they are already recorded) and do not use `--include-all`.
+If `migration fetch` is unavailable in the installed CLI, update the CLI; do **not** substitute `migration repair`. If the dry run lists anything other
+than the two files, stop and report.
 
 ### 13.3 Post-deployment acceptance checks (read-only unless stated)
-1. `select version, name from supabase_migrations.schema_migrations where version in ('20261220143000','20261220143100')` returns two rows; the
+1. `select version, name from supabase_migrations.schema_migrations where version in ('20261221120000','20261221120100')` returns two rows; the
    count of the 16 historical versions is unchanged.
 2. Run `catalog/grants_fingerprint.sql` against production: equal to the pre-deployment fingerprint except the new objects; none of the 13
    hardened `rpc_eaushadhi_*` functions, and none of the new RPCs, is EXECUTE-able by `anon`/PUBLIC; the three verifier functions are `service_role` only.

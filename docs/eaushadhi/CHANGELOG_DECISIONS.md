@@ -381,3 +381,9 @@ PR #661 candidate 54d53d7fc404984e27600178a7ae4b6746de30d4: Claude reports 284/2
 - Owner-approved (by forwarding the package) exact bounded configuration change: `supabase/config.toml` gains only `[functions.eaushadhi-support-doc-verify]` with `verify_jwt = true`. The safeguard lane admits it as a single pinned `CONFIG_ENTRY` modification (control EA10/EA11).
 - Contract reconciled: service-role-only verifier paths are intentional; JIT pinned on summary and inventory only; exact COMPLETE/readiness predicates documented; historical migrations are never executed or inserted into the ledger (already recorded in production); rollback now covers objects, grants, document-integrity state and the audit/idempotency records.
 - Deployment order and commands documented, not executed. Programme completion percentage unchanged. Product 262 stays reconciliation-required.
+
+## 2026-12-21 — Final deployment resolution (candidate, PR #661)
+
+- Owner-approved narrow re-versioning of the two unapplied migrations to `20261221120000` / `20261221120100` (after ledger latest `20261220151237`); SQL bytes unchanged. Reason: the live ledger already contains later versions, and the SQL connector cannot pin versions.
+- Deployment mechanism: Supabase CLI from an isolated workspace on the owner's developer PC, aligned with `supabase migration fetch`, dry-run must list exactly the two files; no `--include-all`, repair, historical replay or manual ledger write. The connector is not used.
+- Production grants fingerprint comparison completed: 143/143 oracle rows equal; the extra rows are production-only functions/memberships. No deployment, merge or production change performed.

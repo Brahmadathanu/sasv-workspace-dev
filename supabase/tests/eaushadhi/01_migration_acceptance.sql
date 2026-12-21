@@ -35,14 +35,14 @@ select test.ok('no function in the migration name contains submit (final Submit 
 
 -- re-application: both migrations are re-runnable without error and without changing the function set
 create temp table _before as select proname, md5(pg_get_functiondef(oid)) h from pg_proc where proname like '%eaushadhi%';
-\ir ../../migrations/20261220143000_eaushadhi_server_final_projection.sql
+\ir ../../migrations/20261221120000_eaushadhi_server_final_projection.sql
 -- hardening migration against stand-ins for the 13 live anon-executable functions
 create function public.rpc_eaushadhi_product_review_get(p_product_id integer) returns integer language sql as $$ select 1 $$;
 create function public.rpc_eaushadhi_register_approved_product_copy(p_product_id integer) returns integer language sql as $$ select 1 $$;
 select test.ok('stand-in live RPCs start with anon EXECUTE (default PUBLIC grant)',
   has_function_privilege('anon', 'public.rpc_eaushadhi_product_review_get(integer)', 'execute'));
-\ir ../../migrations/20261220143100_eaushadhi_anon_rpc_execute_hardening.sql
-\ir ../../migrations/20261220143100_eaushadhi_anon_rpc_execute_hardening.sql
+\ir ../../migrations/20261221120100_eaushadhi_anon_rpc_execute_hardening.sql
+\ir ../../migrations/20261221120100_eaushadhi_anon_rpc_execute_hardening.sql
 select test.ok('hardening removed anon/PUBLIC EXECUTE', not has_function_privilege('anon', 'public.rpc_eaushadhi_product_review_get(integer)', 'execute')
    and not has_function_privilege('anon', 'public.rpc_eaushadhi_register_approved_product_copy(integer)', 'execute'));
 select test.ok('hardening kept authenticated EXECUTE', has_function_privilege('authenticated', 'public.rpc_eaushadhi_product_review_get(integer)', 'execute'));

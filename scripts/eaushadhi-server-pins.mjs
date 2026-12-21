@@ -12,8 +12,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const target = path.join(root, "scripts/wp10-g2-safeguards/ei-approved-delta.mjs");
 const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8" });
 const NEW_MIGRATIONS = new Set([
-  "supabase/migrations/20261220143000_eaushadhi_server_final_projection.sql",
-  "supabase/migrations/20261220143100_eaushadhi_anon_rpc_execute_hardening.sql",
+  "supabase/migrations/20261221120000_eaushadhi_server_final_projection.sql",
+  "supabase/migrations/20261221120100_eaushadhi_anon_rpc_execute_hardening.sql",
 ]);
 
 const FOUNDATION = new Set([

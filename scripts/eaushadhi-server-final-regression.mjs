@@ -25,8 +25,8 @@ const SUITES = [
   '08_completeness_acceptance.sql', '09_idempotency_concurrency_acceptance.sql', '10_scale_acceptance.sql', '11_closure_semantics_acceptance.sql', '12_support_doc_verifier_acceptance.sql', '13_production_authorization_compat.sql',
 ];
 const CANDIDATE_MIGRATIONS = [
-  '20261220143000_eaushadhi_server_final_projection.sql',
-  '20261220143100_eaushadhi_anon_rpc_execute_hardening.sql',
+  '20261221120000_eaushadhi_server_final_projection.sql',
+  '20261221120100_eaushadhi_anon_rpc_execute_hardening.sql',
 ];
 const ALLOWED = [
   /^supabase\/migrations\/[^/]*_eaushadhi_[^/]*\.sql$/, /^supabase\/migrations\/[^/]*_wp07_[^/]*\.sql$/,

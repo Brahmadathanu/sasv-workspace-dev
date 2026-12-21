@@ -81,3 +81,15 @@ The dirty CRLF EI migration is never exempted.
 
 Production deployment, production writes, portal operation, native Save, final Submit, and any browser/Electron run were not
 performed. `eaushadhi-qc-report-verify` was not changed (no defect proven). Supabase MCP access to production was SELECT-only.
+
+## Final deployment resolution — 21 December 2026
+
+- **Re-versioning.** `20261220143000_…` -> `20261221120000_eaushadhi_server_final_projection.sql`; `20261220143100_…` -> `20261221120100_eaushadhi_anon_rpc_execute_hardening.sql`
+  (live ledger: 947 entries, latest `20261220151237`). `git mv` only: git blobs `cbc988b3…` / `679face7…` and MD5 `de1dee3b…` / `8f8c1004…` are identical before and after.
+  Regression references, the pin generator, the safeguard pins and the contract were updated; no SQL changed.
+- **Production grants fingerprint, completed (read-only, 2026-12-21).** All 143 oracle rows equal production: 38 column-privilege, 38 relation-owner/RLS, 38 relation-privilege
+  rows, the 19 modelled function rows (EXECUTE, owner, SECURITY DEFINER, search_path), role attributes, the three authenticator memberships and the three schema grants.
+  The additional rows seen in the current production query are **not discrepancies**: the production catalogue has 142 e-Aushadhi/regulatory functions (100 `rpc_eaushadhi_*`, 41 in
+  `regulatory`) against the 19 the isolated catalogue models (the other 123 are legacy RPCs outside this fixture, covered by the anon-hardening migration list and the catalog
+  fingerprint), plus production-only platform memberships (`postgres`, `supabase_storage_admin`) and default ACLs that a disposable cluster cannot hold.
+- Regression after re-versioning: see the final report (365/365 on PG16 and PG17).
