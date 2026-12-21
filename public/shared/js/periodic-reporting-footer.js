@@ -12,20 +12,30 @@ export function exportStamp(at = new Date()) {
 }
 
 const clean = (v) => (typeof v === "string" && v.trim() ? v.trim().replace(/\s+/g, " ") : null);
-/** A verified exporter from an authenticated user object (the Supabase auth user), or { name: null }. Display name first, then the verified e-mail; both only for the expected user. */
+/** The verified account of an authenticated user object (the Supabase auth user): id and e-mail only. User-editable profile metadata is never used as a name. */
 export function exporterFromUser(user, expectedId = null) {
-  if (!user || typeof user !== "object" || !user.id) return { name: null, at: new Date() };
-  if (expectedId && String(user.id) !== String(expectedId)) return { name: null, at: new Date() };
-  const meta = user.user_metadata && typeof user.user_metadata === "object" ? user.user_metadata : {};
-  return { name: clean(meta.full_name) || clean(meta.name) || clean(user.email), at: new Date() };
+  if (!user || typeof user !== "object" || !user.id) return { id: null, name: null, at: new Date() };
+  if (expectedId && String(user.id) !== String(expectedId)) return { id: null, name: null, at: new Date() };
+  return { id: String(user.id), name: clean(user.email), at: new Date() };
 }
-/** Resolve the exporter at export time from the server-verified session (auth.getUser verifies the token with the server). Never throws. */
+export const STAFF_CONTEXT_VIEW = "v_current_user_staff_context";
+/**
+ * Resolve the exporter at export time. Identity comes from auth.getUser(), which the auth server verifies (the session cache is not trusted), and must be the signed-in
+ * user of this page. The display name is the staff-master name for that verified account (the user-scoped staff context view, accepted only when its user_id is the
+ * verified id); without one the verified e-mail is used, and without that the footer says the name is not verified. Never throws.
+ */
 export async function resolveExporter(supabase, expectedId = null) {
   try {
     const { data } = await supabase.auth.getUser();
     const r = exporterFromUser(data?.user, expectedId);
+    if (!r.id) return { ...r, at: new Date() };
+    try {
+      const q = await supabase.from(STAFF_CONTEXT_VIEW).select("user_id, full_name").eq("user_id", r.id).maybeSingle();
+      const row = q && !q.error ? q.data : null;
+      if (row && String(row.user_id) === r.id && clean(row.full_name)) return { id: r.id, name: clean(row.full_name), at: new Date() };
+    } catch { /* the staff context is optional; the verified e-mail remains */ }
     return { ...r, at: new Date() };
-  } catch { return { name: null, at: new Date() }; }
+  } catch { return { id: null, name: null, at: new Date() }; }
 }
 /** The footer line. The exporter object carries the name (or null) and the export instant; nothing else is ever printed. */
 export function footerText(exporter) {

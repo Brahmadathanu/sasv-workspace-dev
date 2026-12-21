@@ -64,7 +64,7 @@ function salesCard(doc, mk) {
   if (terr) rows.push(row("Leading assigned territory", `${terr.label} · ${inrWords(terr.current)}`));
   if (tl?.unassigned) rows.push(row("Not assigned to a territory", `${inrWords(tl.unassigned.value)}${tl.unassigned.share != null ? ` · ${fmtPct(tl.unassigned.share)}` : ""}`, "warn"));
   if (prod) rows.push(row("Leading product", `${prod.label} · ${inrWords(prod.current)}`));
-  { const so = M.salesObservation(doc); if (so && !so.complete) rows.push(row("Sales evidence", so.through ? `through ${fmtDate(so.through)}` : `${so.observed} of ${so.total} days`, "warn", so.text)); }
+  { const so = M.salesObservation(doc); if (so && !so.complete) rows.push(row("Sales evidence", so.through ? `through ${fmtDate(so.through)} · ${so.observed} of ${so.total} days observed` : `${so.observed} of ${so.total} days observed`, "warn", so.text)); }
   { const ru = M.rawUnmapped(doc); if (ru && ru.unmapped) rows.push(row("Sales not mapped to a product", `${inrWords(ru.value)}${ru.share != null ? ` · ${fmtPct(ru.share)} of raw sales` : ""}`, "warn", `${fmtInt(ru.unmapped)} of ${fmtInt(ru.rows)} raw rows are not in the mapped figures: the item or location is not yet matched`)); }
   // Package counts and distinct purchasing customers are the server's whole-scope figures for the period (never a sum of the rows' customer counts).
   const tc = terrR?.totals?.cur;
@@ -266,7 +266,7 @@ export function infographicCards(doc) {
     const prev = g({ daily: "Previous day", weekly: "Previous week", monthly: "Previous month" }[k]), yr = g({ daily: "Same day last year", weekly: "Same week last year", monthly: "Same month last year" }[k]), cum = g(k === "monthly" ? "Financial year to date" : "Month to date");
     const blocks = [], c1 = [prev && cell({ daily: "Previous day", weekly: "Previous week", monthly: "Previous month" }[k], prev.value, "", prev.delta), yr && cell({ daily: "Same day last year", weekly: "Same week last year", monthly: "Same month last year" }[k], yr.value, "", yr.delta), cum && cell(k === "monthly" ? "Year to date" : "Month to date", cum.value, "", cum.delta)].filter(Boolean);
     if (c1.length) blocks.push({ type: "cells", items: c1 });
-    const rows = ["Leading assigned territory", "Not assigned to a territory", "Leading product", "Sales not mapped to a product"].map(g).filter(Boolean);
+    const rows = ["Sales evidence", "Leading assigned territory", "Not assigned to a territory", "Leading product", "Sales not mapped to a product"].map(g).filter(Boolean);
     if (rows.length) blocks.push({ type: "rows", rows });
     const pk = g("SKU units billed"), cu = g("Purchasing customers"), c2 = [pk && cell("SKU units billed", pk.value), pk?.sub && cell("Actual SKU units", String(pk.sub).replace(/ actual SKU units$/, "")), cu && cell("Purchasing customers", cu.value)].filter(Boolean);
     if (c2.length) blocks.push({ type: "cells", items: c2 });
