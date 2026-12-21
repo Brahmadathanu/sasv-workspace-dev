@@ -1,0 +1,17 @@
+PASS: C1 job41 waits (1 ungranted advisory lock observed) while job40 publishes
+PASS: C1 job41 completed after job40 released the shared lock (elapsed 3064ms)
+PASS: C1 aggregates consistent with canonical views after concurrent run
+PASS: C1 no advisory locks leaked
+PASS: C2 second concurrent job40 skips immediately (34ms)
+PASS: C3 job40 waited for in-flight job41 (3060ms)
+PASS: C3 aggregates consistent
+PASS: C4 final aggregates reflect the NEWEST source (queued writer recomputed after waiting; no stale overwrite)
+PASS: C5 20 simultaneous 40+41 launches: zero errors/deadlocks
+PASS: C5 aggregates consistent after race loop
+PASS: C5 no advisory locks leaked
+PASS: C6 bounded wait: job41 raised lock timeout after 60034ms
+PASS: C6 snapshot untouched by the timed-out call
+PASS: C6 no advisory locks leaked
+grep: /var/tmp/pgfx/pg.log: No such file or directory
+PASS: server log: zero deadlocks
+ALL CONCURRENCY ASSERTIONS PASSED
