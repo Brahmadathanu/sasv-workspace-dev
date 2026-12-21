@@ -36,3 +36,8 @@ Architecture can be refined while upstream stage contracts stabilize, but implem
 
 ## EA-SERVER-FINAL update (2026-12-20) — candidate
 Progress 15% → 70%. Truthful derived overall status, exclusive status partition, overlapping counts documented, `rpc_eaushadhi_programme_summary_v1`, product drill-down, blocker taxonomy and error classes are implemented and proven (284 assertions; summary reconciles to the paged drill-down). Outstanding: live apply/acceptance, client display (Client Package, not started), audit-trail reporting UI.
+
+
+## Final client dependency — 21 December 2026
+
+2026-12-21 — Architect approved one additive read-only supporting-document current-asset RPC after independent client PR #665 review (docs head c5ffc53f, tested code e8e784bb). Live project latest migration 20261221120100; current RPC absent; supporting-document mappings and registration audit events both zero. Existing verifier v2/CORS/JWT boundary preserved. Exact contract, permissions, history/audit semantics, allowed paths and acceptance gates: [SUPPORT_DOCUMENT_READ_SERVER_CLOSURE_PACKAGE_20261221.md](SUPPORT_DOCUMENT_READ_SERVER_CLOSURE_PACKAGE_20261221.md). Implementation and isolated regression pending; no production deployment, client merge, live evidence mutation, portal Save/Submit or rollout authorized. Final client integration and S4 pins deferred until read contract passes server acceptance; 46% programme baseline remains.
