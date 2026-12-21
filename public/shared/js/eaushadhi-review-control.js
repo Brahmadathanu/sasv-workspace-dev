@@ -204,7 +204,6 @@ import {
   uploadQcReportObject,
   removeQcReportObject,
   verifyProduct,
-  onReviewWrite,
 } from "./eaushadhi-review-api.js";
 import {
   CACHE_NAME_UX1,
@@ -13189,7 +13188,6 @@ function programmeHost() {
 
 async function initPage() {
   programme = createProgrammeUi(programmeHost());
-  onReviewWrite((event) => programme?.onLegacyWrite(event));
   setAppMode("programme");
   renderLenses();
   wireEvents();

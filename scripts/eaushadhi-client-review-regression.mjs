@@ -60,6 +60,7 @@ async function r1WorklistAuthority() {
   try {
     await openWorklist(h);
     await waitCells(h, 5);
+    check(/Review done/.test(await h.page.innerText('#worklistTabs [data-worklist-queue="DONE"]')), "R1 the legacy Done queue is labelled as done on the older review checklist");
     const t262 = await rowText(h, 262);
     check(/Portal outcome to reconcile|Reconcile the portal outcome|Execution blocked/i.test(t262) && !/\bComplete\b/.test(t262.replace(/Not complete/i, "")), "R1 Product 262 row shows the server's blocked status and never Complete", t262);
     check(await h.page.evaluate(() => document.querySelector('#worklistBody tr[data-product-id="262"]').classList.contains("eap-legacy-conflict")), "R1 Product 262 is marked as an older-checklist conflict");

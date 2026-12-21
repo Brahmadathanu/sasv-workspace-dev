@@ -24,7 +24,7 @@ import * as M from "./eaushadhi-programme-model.js";
 import { announce, badge, confirmDialog, esc, openDialog, pushLayer, removeLayer, skeletonRows, wireLayerKeys } from "./eaushadhi-programme-dom.js";
 import * as W from "./eaushadhi-programme-workspace.js";
 import { emptyWorklistStatus, readServerStatusMap, rowAuthority, rowNote } from "./eaushadhi-programme-worklist.js";
-import { uploadApprovedProductCopyObject } from "./eaushadhi-review-api.js";
+import { onReviewWrite, uploadApprovedProductCopyObject } from "./eaushadhi-review-api.js";
 
 export const NAV_ITEMS = Object.freeze([
   { id: "overview", label: "Overview", icon: "chart", kind: "programme" },
@@ -989,6 +989,13 @@ export function createProgrammeUi(host) {
     const body = $("worklistBody");
     if (!body) return;
     ensureWorklistChrome();
+    // The legacy "Done" queue means done on the older review checklist, not complete in the programme; the tab says so.
+    const doneTab = $("worklistTabs")?.querySelector('[data-worklist-queue="DONE"]');
+    const doneText = doneTab?.firstChild;
+    if (doneText && doneText.nodeType === 3 && /^\s*Done\b/.test(doneText.data)) {
+      doneText.data = doneText.data.replace(/^(\s*)Done\b/, "$1Review done");
+      doneTab.title = "Done on the older review checklist. Programme status, shown for each product, says whether it is complete.";
+    }
     const note = $("eapWlNote");
     if (note) {
       const html = worklistNoteHtml();
@@ -1739,8 +1746,11 @@ export function createProgrammeUi(host) {
     S.started = true;
     wireShell();
     renderNav();
+    onReviewWrite((event) => onLegacyWrite(event)); // every successful existing write re-reads what it can affect
     const wl = $("worklistBody");
     if (wl && typeof MutationObserver === "function") new MutationObserver(() => annotateWorklist()).observe(wl, { childList: true });
+    const wt = $("worklistTabs");
+    if (wt && typeof MutationObserver === "function") new MutationObserver(() => annotateWorklist()).observe(wt, { childList: true });
     const hash = window.location.hash.replace(/^#/, "");
     const first = NAV_ITEMS.find((n) => n.id === hash && n.kind === "programme");
     try {
