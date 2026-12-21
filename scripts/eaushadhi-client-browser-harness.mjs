@@ -88,13 +88,31 @@ export function makeCatalog() {
   return items;
 }
 
-export async function launchHarness({ viewport = { width: 1440, height: 900 }, deviceScaleFactor = 1, handlers = {}, reducedMotion = false, roles = { is_verifier: true, is_approver: false, can_edit: true }, canEdit = true } = {}) {
+export async function launchHarness({ viewport = { width: 1440, height: 900 }, deviceScaleFactor = 1, reducedMotion = false, ...mockOptions } = {}) {
   const require = createRequire(import.meta.url);
   const { chromium } = require("playwright");
   const { server, origin } = await startStaticServer();
   const browser = await chromium.launch({ executablePath: BROWSER, args: ["--no-sandbox"] });
   const context = await browser.newContext({ viewport, deviceScaleFactor, reducedMotion: reducedMotion ? "reduce" : "no-preference" });
   const page = await context.newPage();
+  const mocks = await attachMocks(page, origin, mockOptions);
+  return {
+    ...mocks,
+    page,
+    origin,
+    async open(path = "/shared/e-aushadhi-review-control.html") {
+      await page.goto(`${origin}${path}`, { waitUntil: "load" });
+      await page.waitForSelector("#programmeView .eap-view", { timeout: 15000 });
+    },
+    async close() {
+      await browser.close();
+      server.close();
+    },
+  };
+}
+
+/** Install the supabase stub, RPC handlers, Edge responder and the fail-closed network guard on any Playwright page (Chromium or Electron). */
+export async function attachMocks(page, origin, { handlers = {}, roles = { is_verifier: true, is_approver: false, can_edit: true }, canEdit = true } = {}) {
   const calls = [];
   const blocked = [];
   const consoleErrors = [];
@@ -147,7 +165,7 @@ export async function launchHarness({ viewport = { width: 1440, height: 900 }, d
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin === origin) return route.continue();
-    if (url.hostname === "esm.sh" && url.pathname.includes("supabase-js")) return route.fulfill({ status: 200, contentType: "text/javascript", body: STUB });
+    if (url.hostname === "esm.sh" && url.pathname.includes("supabase-js")) return route.fulfill({ status: 200, contentType: "text/javascript", body: STUB, headers: { "access-control-allow-origin": "*" } });
     if (url.pathname.includes("/functions/v1/eaushadhi-support-doc-verify")) {
       calls.push({ name: "edge.verify", args: JSON.parse(route.request().postData() || "{}"), headers: route.request().headers() });
       const h = table["edge.verify"];
@@ -159,21 +177,5 @@ export async function launchHarness({ viewport = { width: 1440, height: 900 }, d
   });
   page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
   page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${e.message}`));
-  return {
-    page,
-    origin,
-    calls,
-    blocked,
-    consoleErrors,
-    catalog,
-    table,
-    async open(path = "/shared/e-aushadhi-review-control.html") {
-      await page.goto(`${origin}${path}`, { waitUntil: "load" });
-      await page.waitForSelector("#programmeView .eap-view", { timeout: 15000 });
-    },
-    async close() {
-      await browser.close();
-      server.close();
-    },
-  };
+  return { calls, blocked, consoleErrors, catalog, table };
 }

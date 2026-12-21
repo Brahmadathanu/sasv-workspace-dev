@@ -224,7 +224,7 @@ async function workspaceAndDocuments() {
     check(/Draft progress on this page/.test(await h.page.innerText("#tab-overview")) && !/Review Progress/.test(await h.page.innerText("#tab-overview")), "local progress is labelled as a draft view");
     check(/Product Details/.test(await h.page.innerText("#eapWsStatus")) && (await h.page.locator("#eapWsStatus table").count()) === 1, "overview shows the server stage matrix");
     check(/Being ready is not permission to enter/.test(await h.page.innerText("#eapWsStatus")), "stage matrix separates ready from authorised");
-    check(/SASV desktop app/.test(await h.page.innerText("#eapWsStatus")), "web version explains that portal entry needs the desktop app");
+    check(/This web version shows status only/.test(await h.page.innerText("#eapWsStatus")), "web version explains that portal entry needs the desktop app");
     await shot(h.page, "workspace-overview-1440x900", { w: 1440, h: 900 });
     // Documents tab
     await h.page.click("#wf-tab-evidence");
