@@ -64,3 +64,7 @@ Owner's latest direction: because the previous implementation session reached it
 
 ## Final client assignment issued — 20 Dec 2026
 The server regression gate has passed. The single authoritative [final client completion package](PERIODIC_REPORTING_FINAL_CLIENT_PACKAGE_20261220.md) is now on main (e2428811). Continue existing PR #659 only; protected exact-blob owner approval, exact-head CI, signed-in performance, export parity and owner PWA acceptance remain pending. No implementation or migration changes in this checkpoint. Issue #641 remains open; no Electron release.
+
+
+## Owner acceptance revision — 21 Dec 2026
+The latest authoritative remaining server assignment is [PERIODIC_REPORTING_FINAL_SERVER_PACKAGE_20261221.md](PERIODIC_REPORTING_FINAL_SERVER_PACKAGE_20261221.md). Read-only production evidence confirms two report timeouts and a real PostgreSQL restart today, but not the restart cause; all 88 November reconstructed WIP batches have unique positive-size BMRs with matching product UOM. The new package requires global report admission control, measured optimisation and inline issued-material WIP evidence, followed by a separate client adjustment. Continue PR #660 preserving its three deployed corrections; PR #659 remains unmerged and frozen pending server work. Issue #641 stays open. No implementation/deployment or Electron release in this documentation checkpoint. Applied migration CRLF left untouched.
