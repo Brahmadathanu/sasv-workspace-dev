@@ -62,15 +62,15 @@ select test.seed_product(1508, 'P1508 verified metadata does not match its event
 select test.reg(1502, 1);
 insert into public.v_product_details(product_id, product_name, status, subcategory_name, category_name) values (1502, 'P1502 conflicting licensed rows', 'ACTIVE', 'Classical', 'Ayurveda');
 insert into public.v_product_details(product_id, product_name, status, subcategory_name, category_name) values (1503, 'P1503 identical duplicate licensed rows', 'ACTIVE', 'Classical', 'Ayurveda');
-select test.ok('fixture: the existing readiness view yields more than one row for each ambiguous product (pre-existing behaviour, see D2)',
-  (select count(*) from regulatory.v_eaushadhi_server_readiness_v1 where product_id = 1502) > 1 and (select count(*) from regulatory.v_eaushadhi_server_readiness_v1 where product_id = 1503) > 1);
+select test.ok('canonical uniqueness: the readiness view yields exactly one row for each duplicated product (D2 corrected)',
+  (select count(*) from regulatory.v_eaushadhi_server_readiness_v1 where product_id = 1502) = 1 and (select count(*) from regulatory.v_eaushadhi_server_readiness_v1 where product_id = 1503) = 1);
 select test.eq('conflicting classification fails closed: applicability unknown, no identity, no history, actions disabled',
   test.dd(1502), jsonb_build_object('applies', null, 'available', false, 'unavailable_reason', 'CLASSIFICATION_UNCONFIRMED', 'current', null, 'history', '[]'::jsonb));
-select test.eq('identical duplicate rows are equally ambiguous (never silently trusted)',
-  test.dd(1503), jsonb_build_object('applies', null, 'available', false, 'unavailable_reason', 'CLASSIFICATION_UNCONFIRMED', 'current', null, 'history', '[]'::jsonb));
+select test.ok('identical duplicate rows collapse to the one common classification (Classical): no document applies, nothing ambiguous',
+  test.dd(1503)->>'applies' = 'false' and test.rd(1503)->>'classification' = 'Classical');
 select test.ok('the answer is stable across repeated reads (no row-order dependence)',
   (select count(distinct test.dd(1502)::text) from generate_series(1, 8)) = 1);
-select test.ok('ambiguity never alters any pre-existing readiness value: the builder output for the chosen row is returned unchanged',
+select test.ok('ambiguity never alters any pre-existing readiness value: the builder output for the single row is returned unchanged',
   (select bool_or((test.rd(1502) - 'as_of') #- '{attachment_status,supporting_document_detail}' = regulatory.eaushadhi_readiness_json_v1(r)) from regulatory.v_eaushadhi_server_readiness_v1 r where r.product_id = 1502));
 select test.ok('control: a product with a single licensed row is unaffected', test.dd(1501)->>'available' = 'true' and test.dd(1501)->>'applies' = 'true');
 
@@ -102,10 +102,13 @@ select test.ok('verified object id in metadata disagrees with the trusted event:
   and test.dd(1508)->'current'->'verified_at' = 'null'::jsonb and test.dd(1508)->'current'->'verified_by_user_id' = 'null'::jsonb
   and test.dd(1508)->'current'->'verified_sha256' = 'null'::jsonb and test.dd(1508)->'current'->'verified_size_bytes' = 'null'::jsonb);
 
--- ===== D1 (pre-existing defect, reported separately): a non-UUID storage object id breaks the AUTHORITATIVE state function ============
+-- ===== D1 (corrected): a non-UUID storage object id fails closed for THAT document only =====================================
 select test.reg(1504, 1) as a4 \gset
 update regulatory.document_asset set metadata_json = metadata_json || '{"storage_object_id":"not-a-uuid"}' where id = :a4;
-select test.raises('D1 the unchanged state function itself raises 22P02 for a non-UUID object id', format($q$select regulatory.eaushadhi_support_doc_state_v1(%s)$q$, :a4), '22P02', 'invalid input syntax for type uuid%');
-select test.raises('D1 so the product read fails closed with the same error (no partial or misleading answer is returned)', $q$select test.rd(1504)$q$, '22P02', 'invalid input syntax for type uuid%');
-select test.raises('D1 the unchanged readiness view fails for that product with the same error', $q$select regulatory.eaushadhi_readiness_json_v1(r) from regulatory.v_eaushadhi_server_readiness_v1 r where r.product_id = 1504$q$, '22P02', 'invalid input syntax for type uuid%');
+select test.eq('D1 the authoritative state function returns OBJECT_MISSING for a non-UUID object id (no exception)', regulatory.eaushadhi_support_doc_state_v1(:a4), 'OBJECT_MISSING');
+select test.ok('D1 the product read succeeds: shelf-life document OBJECT_MISSING with the existing integrity blocker, identity retained',
+  test.rd(1504)->'attachment_status'->>'shelf_life_support_document' = 'OBJECT_MISSING'
+  and test.has_blocker(1504, 'SHELF_LIFE_SUPPORT_DOCUMENT_INTEGRITY_FAILED')
+  and test.dd(1504)->>'available' = 'true' and test.dd(1504)->'current'->'verified_at' = 'null'::jsonb);
+select test.ok('D1 the product is never complete while its evidence is malformed', coalesce((test.rd(1504)->>'is_complete')::boolean, false) = false);
 rollback;

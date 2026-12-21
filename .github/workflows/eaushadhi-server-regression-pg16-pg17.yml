@@ -48,7 +48,11 @@ jobs:
         env:
           PGPASSWORD: fixture_only
           EAUSHADHI_TEST_PG_URL: postgres://postgres:fixture_only@127.0.0.1:5432/postgres
-        run: node scripts/eaushadhi-server-final-regression.mjs 2>&1 | tee "$RUNNER_TEMP/regression.txt"
+        # explicit pipefail: a failing regression must fail this step even though its output is piped through tee
+        shell: bash
+        run: |
+          set -eo pipefail
+          node scripts/eaushadhi-server-final-regression.mjs 2>&1 | tee "$RUNNER_TEMP/regression.txt"
       - name: Evidence summary
         if: always()
         run: grep -E "pre-gate|suites executed|RESULT|^FAIL|perf:" "$RUNNER_TEMP/regression.txt" || true

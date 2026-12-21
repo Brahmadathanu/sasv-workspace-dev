@@ -496,7 +496,7 @@ export const EAUSHADHI_SERVER_PINS = Object.freeze({
   "supabase/migrations/20261221120000_eaushadhi_server_final_projection.sql": { blob: "cbc988b3140f1efae21fee4c480d9f8c6c0a6440", type: "NEW_MIGRATION" },
   "supabase/migrations/20261221120100_eaushadhi_anon_rpc_execute_hardening.sql": { blob: "679face770c8e390237b34e617909165d8c60c15", type: "NEW_MIGRATION" },
   "supabase/tests/eaushadhi/00_fixture.sql": { blob: "3b79a9e961492136e053c3c7eb78eb2b59243df0", type: "SERVER_TEST" },
-  "supabase/tests/eaushadhi/01_migration_acceptance.sql": { blob: "3e05e74422e08f1ff36998f050cd58628349c740", type: "SERVER_TEST" },
+  "supabase/tests/eaushadhi/01_migration_acceptance.sql": { blob: "c04f5ef08b55f186a73a9dedf9d6f5d2ddead38b", type: "SERVER_TEST" },
   "supabase/tests/eaushadhi/02_inventory_source_acceptance.sql": { blob: "e2a9a7c03274b684fc2e0633a72a45ebc97068c6", type: "SERVER_TEST" },
   "supabase/tests/eaushadhi/03_preparation_validation_acceptance.sql": { blob: "114d72a7b07dcf6cf7bfea65103ac71d774a87c4", type: "SERVER_TEST" },
   "supabase/tests/eaushadhi/04_permissions_four_eyes_acceptance.sql": { blob: "c194b6222b98c31f1396ebc47a576c39d4bd5e43", type: "SERVER_TEST" },
@@ -567,10 +567,12 @@ export function eaushadhiServerScopeViolations(branch, entries, untracked = [], 
 export const EAUSHADHI_CLOSURE_BRANCH = "feat/eaushadhi-support-doc-read-20261221";
 export const EAUSHADHI_CLOSURE_PINS = Object.freeze({
   "supabase/migrations/20261221150000_eaushadhi_extend_product_readiness_document_detail.sql": { blob: "d45b3bfdd6a56e8968e6c44a87285228e64e4fa3", status: "A" },
-  "supabase/tests/eaushadhi/01_migration_acceptance.sql": { blob: "017cf9a4453acc2a69f72e2e0cb3dfb3159b38c6", status: "M", previous: "3e05e74422e08f1ff36998f050cd58628349c740" },
+  "supabase/migrations/20261221160000_eaushadhi_canonical_uniqueness_and_integrity_resilience.sql": { blob: "3a80c1ea011a76b4e2cd149e35a791f2554cd448", status: "A" },
+  "supabase/tests/eaushadhi/01_migration_acceptance.sql": { blob: "c04f5ef08b55f186a73a9dedf9d6f5d2ddead38b", status: "M", previous: "3e05e74422e08f1ff36998f050cd58628349c740" },
   "supabase/tests/eaushadhi/08_completeness_acceptance.sql": { blob: "d87a26a8f00f5a3cab5991b18dbeea93d7e732f7", status: "M", previous: "907a4ca85085de08eab9dc111ff2d271d430d0d9" },
   "supabase/tests/eaushadhi/14_support_document_read.sql": { blob: "c1ac980f30d6259a85291f530b65f1b1db92f4ca", status: "A" },
-  "supabase/tests/eaushadhi/15_support_document_fail_closed.sql": { blob: "9b7dc573772394e7f5cd8e3d63899c1ec1bb7c2f", status: "A" },
+  "supabase/tests/eaushadhi/15_support_document_fail_closed.sql": { blob: "4d35a337a7b986313b69b5e85b27338395e30aec", status: "A" },
+  "supabase/tests/eaushadhi/16_canonical_uniqueness_and_integrity_resilience.sql": { blob: "c1ecd48e6adc250c485ff1d82269e97c4135765f", status: "A" },
 });
 const EA_CLOSURE_BLOB_RE = /^[0-9a-f]{40}$/;
 const EA_CLOSURE_MIGRATION_RE = /^supabase\/migrations\/\d{14}_eaushadhi_[a-z0-9_]+\.sql$/;
