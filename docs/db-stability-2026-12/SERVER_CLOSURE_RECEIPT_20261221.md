@@ -22,7 +22,8 @@ supabase/tests/db_stability/run_wp03_concurrency.sh
 Results: regression **108 PASS / 0 FAIL, "ALL SERVER ASSERTIONS PASSED"** (identical to the S1 session's committed run — the earlier "109" figure in handoff text was the PASS lines plus the closing line); concurrency **15 PASS / 0 FAIL**, zero deadlocks. Output: `supabase/rollback-evidence/db-stability-20261220/wp03_pg16_regression_rerun_20261221.txt`, `…_concurrency_rerun_20261221.txt`. The rollback script was exercised as the preimage installer in the same harness; it has not been run against production.
 Scheduled production evidence (unchanged by me): job 40 34.889 s / 33.589 s; job 41 26.019 s / 26.405 s (pre-S1 avg 73.9 s / 41.7 s); live 21 Dec 02:00/02:05 UTC runs `succeeded`; postmaster start still 2026-12-19 12:28:54 UTC (no restart).
 
-### R01–R20 matrix (numbering: R01–R11 per `wp03_regression.sql`; R12–R20 are the items the ledger lists as outstanding — ChatGPT should confirm this mapping)
+### R01–R20 matrix — CORRECTED 21 Dec (numbering caveat)
+Only R01–R11 are numbered in a retrievable source (`wp03_regression.sql`). For R12–R20 the only retrievable labels are the S1 handoff note: **R12 replacement timing, R14 (unspecified), R15–R18 acceptance queries, R19 repo/CI alignment, R20 CI**; R13 is unspecified there. The first version of this table assigned R13 = C2 guards and R14 = PG17; **that assignment was not from the original Server Package and is withdrawn**. The rows below keep results but are labelled by item; R13/R14 and the exact R15–R18 split must be confirmed against the original Server Package text, which I could not recover. PG17 repetition remains mandatory for full server acceptance and is listed as an unnumbered item.
 | ID | Item | Result |
 |---|---|---|
 | R01 | columns/types/ACL/owner/signature/defaults parity | PASS (PG16) |
@@ -33,12 +34,13 @@ Scheduled production evidence (unchanged by me): job 40 34.889 s / 33.589 s; job
 | R10 | failure atomicity | PASS |
 | R11 | temp-schema spoofing / security | PASS |
 | R12 | measured isolated runtime/temp-IO improvement | **NOT MEASURED** (fixture counts only; production scheduled durations above) |
-| R13 | C2 (job 79) fingerprint/generation atomicity | **NOT RUN** (no C2 change exists; design only) |
-| R14 | PostgreSQL 17 repetition | **NOT RUN** (binaries unavailable) |
-| R15 | existing job 48/probe/lab/monitor guards | PASS live, read-only 21 Dec: job 48 succeeded 02:50 UTC 1.27 s; job 72/84 succeeded; lab ACL `{postgres,authenticated,service_role}`, anon false; `monitor_ro` NOLOGIN |
-| R16 | ETL protected-record integrity | PASS (see WP3) |
-| R17 | cron dependency/frequency/freshness | schedules unchanged; all of 36–44, 48, 74, 79, 83, 84 last-run `succeeded`; coordination change not deployed → design only |
-| R18 | rollback evidence | S1 rollback runs on PG16 fixture; production rollback not executed |
+| R13 | (definition not recoverable) — item "C2 (job 79) fingerprint/generation atomicity" from the mandatory-regression list | **NOT RUN** (no C2 change exists; design only) |
+| R14 | (definition not recoverable) | not assessed |
+| (unnumbered, mandatory) | PostgreSQL 17 repetition of the S1 regression | **NOT RUN** — official PostgreSQL binaries only; third-party packages not to be used; blocked by environment permissions |
+| R15–R18 (S4 acceptance queries; split unconfirmed) | existing job 48/probe/lab/monitor guards | PASS live, read-only 21 Dec: job 48 succeeded 02:50 UTC 1.27 s; job 72/84 succeeded; lab ACL `{postgres,authenticated,service_role}`, anon false; `monitor_ro` NOLOGIN |
+| (within R15–R18) | ETL protected-record integrity | PASS (see WP3) |
+| (within R15–R18) | cron dependency/frequency/freshness | schedules unchanged; all of 36–44, 48, 74, 79, 83, 84 last-run `succeeded`; coordination change not deployed → design only |
+| (within R15–R18) | rollback evidence | S1 rollback runs on PG16 fixture; production rollback not executed |
 | R19 | repo ↔ production alignment | PASS (WP1 table) |
 | R20 | existing relevant server CI | none covers this path (Netlify checks only); **OPEN** |
 

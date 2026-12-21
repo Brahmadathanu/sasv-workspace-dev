@@ -27,3 +27,9 @@ Compute Micro, shared_buffers 256 MB, work_mem 3.5 MB, statement_timeout 2 min; 
 2. Reconcile all restarts since 19 Dec, with host metrics (memory, swap, disk I/O, burst-balance/credit exhaustion for Micro).
 3. Is the pooler or management API connection path implicated?
 4. Can PUBLIC execute on pg_net functions be revoked or is there a supported alternative?
+
+## Addendum 21 Dec 2026 — latest restart (independently confirmed)
+- `pg_postmaster_start_time()` = **2026-12-21 05:25:45.711887 UTC (10:55:45 IST)**. The instance therefore restarted after the 20 Dec ~10:04–10:35 UTC stall, which had no restart. Prior postmaster start was 19 Dec 12:28:54 UTC (up ~40 h 57 m before this restart). The cause of this restart is not established; no claim is made about whether it was clean.
+- Preceding cron activity (read-only `cron.job_run_details`, 04:40–05:40 UTC, runs of >5 s or non-success only): no failed, running or unfinished job in that window. Longest: job 79 (C2 serving refresh) 04:55:00–04:55:51 (51 s), job 81 04:55:00–04:55:27, job 82 04:40 (28 s), 05:25 (22 s), 05:30 (25 s), job 78 04:45 (17 s). The scheduled 02:00–03:00 UTC cluster (jobs 36–44, 48, 52, 74, including S1 jobs 40/41 at 33.6 s / 26.4 s) had finished more than two hours earlier; no S1/cluster job ran within ~2.5 h before the restart. Job 79 had completed ~30 min before the restart.
+- Note: I did not retrieve platform/Postgres logs for 05:00–05:40 UTC in this step; Support should reconcile the restart with host metrics (memory, swap, I/O, Micro credit exhaustion) and the 19 Dec 12:28:54 UTC start. S1 is retained pending the infrastructure assessment; this is not an attribution of cause to S1 or to any job.
+- Question added: was the 05:25:45 UTC restart a planned platform/host event, an OOM kill, or a crash, and are all three restarts (19 Dec 12:28:54, earlier 19 Dec events, 21 Dec 05:25:45) related?
