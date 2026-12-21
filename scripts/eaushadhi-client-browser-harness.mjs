@@ -13,7 +13,8 @@ import { createRequire } from "node:module";
 import * as F from "./eaushadhi-client-fixtures.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const publicDir = join(here, "..", "public");
+// EAUSHADHI_PUBLIC_DIR lets the same acceptance scripts run against another checkout (for example the review baseline).
+export const publicDir = process.env.EAUSHADHI_PUBLIC_DIR || join(here, "..", "public");
 export const BROWSER = process.env.EAUSHADHI_BROWSER_PATH || process.env.UX10_BROWSER_PATH || "/opt/pw-browsers/chromium-1243/chrome-linux64/chrome";
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
 
@@ -51,7 +52,7 @@ export const createClient = (url, key) => {
     supabaseKey: key,
     auth: {
       getSession: async () => ({ data: { session: { user: { id: "00000000-0000-4000-8000-000000000001" }, access_token: "mock-token" } }, error: null }),
-      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+      onAuthStateChange: (cb) => { (window.__authCbs = window.__authCbs || []).push(cb); return { data: { subscription: { unsubscribe() {} } } }; },
       signOut: async () => ({ error: null }),
     },
     rpc: (name, args) => builder(name, args, null),
@@ -119,6 +120,13 @@ export async function attachMocks(page, origin, { handlers = {}, roles = { is_ve
   const catalog = makeCatalog();
   const readinessById = new Map(catalog.map((c) => [c.product_id, c]));
   const summaryData = F.summary();
+  // Support-document state as the server would report it: registering moves a product to REGISTERED_UNVERIFIED and a
+  // successful byte check to VERIFIED. Tests can override either handler to simulate a server that does not confirm.
+  const supportState = new Map();
+  const overlay = (r) => {
+    const st = supportState.get(r.product_id);
+    return st ? { ...r, attachment_status: { ...r.attachment_status, shelf_life_support_document: st, shelf_life_support_document_integrity: st } } : r;
+  };
   const base = {
     get_user_permissions: () => [{ target: "module:e-aushadhi-automation", can_view: true, can_edit: canEdit }],
     rpc_eaushadhi_my_roles_v1: () => [{ user_id: "u1", ...roles }],
@@ -136,14 +144,14 @@ export async function attachMocks(page, origin, { handlers = {}, roles = { is_ve
       const total = rows.length;
       const after = args.p_after_product_id || 0;
       const start = after ? rows.findIndex((r) => r.product_id > after) : args.p_offset || 0;
-      const slice = start < 0 ? [] : rows.slice(start, start + args.p_limit);
+      const slice = (start < 0 ? [] : rows.slice(start, start + args.p_limit)).map(overlay);
       const next = start >= 0 && start + args.p_limit < rows.length ? slice[slice.length - 1].product_id : null;
       return { ...F.inventoryPage(slice, { total, limit: args.p_limit, offset: after ? 0 : args.p_offset || 0, afterProductId: after || null }), next_cursor: next };
     },
-    rpc_eaushadhi_product_readiness_v1: (args) => ({ ...(readinessById.get(args.p_product_id) || F.item(args.p_product_id)), as_of: "2026-12-21T09:00:00+00:00" }),
-    rpc_eaushadhi_error_classify_v1: () => ({ class: "UNCLASSIFIED", retryable: false }),
+    rpc_eaushadhi_product_readiness_v1: (args) => ({ ...overlay(readinessById.get(args.p_product_id) || F.item(args.p_product_id)), as_of: "2026-12-21T09:00:00+00:00" }),
+    rpc_eaushadhi_error_classify_v1: (args) => (/^STALE_ROW_VERSION/.test(String(args.p_message || "")) ? { class: "STALE_ROW_VERSION", retryable: false } : { class: "UNCLASSIFIED", retryable: false }),
     rpc_eaushadhi_prepare_stage_rows_v1: (args) => F.prepareResponse({ ids: [...new Set(args.p_product_ids)].sort((a, b) => a - b), key: args.p_idempotency_key }),
-    rpc_eaushadhi_register_supporting_document_v1: (args) => F.registerResponse({ productId: args.p_product_id }),
+    rpc_eaushadhi_register_supporting_document_v1: (args) => { supportState.set(args.p_product_id, "REGISTERED_UNVERIFIED"); return F.registerResponse({ productId: args.p_product_id }); },
   };
   const table = { ...base, ...handlers };
   await page.exposeFunction("__rpc", async (name, args) => {
@@ -167,8 +175,10 @@ export async function attachMocks(page, origin, { handlers = {}, roles = { is_ve
     if (url.origin === origin) return route.continue();
     if (url.hostname === "esm.sh" && url.pathname.includes("supabase-js")) return route.fulfill({ status: 200, contentType: "text/javascript", body: STUB, headers: { "access-control-allow-origin": "*" } });
     if (url.pathname.includes("/functions/v1/eaushadhi-support-doc-verify")) {
-      calls.push({ name: "edge.verify", args: JSON.parse(route.request().postData() || "{}"), headers: route.request().headers() });
+      const sent = JSON.parse(route.request().postData() || "{}");
+      calls.push({ name: "edge.verify", args: sent, headers: route.request().headers() });
       const h = table["edge.verify"];
+      if (!h) supportState.set(sent.product_id, "VERIFIED");
       const out = h ? await h() : { status: 200, body: { ok: true, integrity_status: "VERIFIED_BYTES" } };
       return route.fulfill({ status: out.status, contentType: "application/json", body: JSON.stringify(out.body), headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "*" } });
     }
@@ -177,5 +187,5 @@ export async function attachMocks(page, origin, { handlers = {}, roles = { is_ve
   });
   page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
   page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${e.message}`));
-  return { calls, blocked, consoleErrors, catalog, table };
+  return { calls, blocked, consoleErrors, catalog, table, supportState };
 }

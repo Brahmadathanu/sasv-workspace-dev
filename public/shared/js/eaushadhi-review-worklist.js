@@ -16,7 +16,7 @@ export const WORKLIST_QUEUES = [
   { id: "NEEDS_DATA", label: "Needs data" },
   { id: "AWAITING_APPROVAL", label: "Awaiting approval" },
   { id: "READY_FOR_PORTAL", label: "Ready for portal" },
-  { id: "DONE", label: "Done" },
+  { id: "DONE", label: "Review done" },
 ];
 
 export const STAGE_DOTS = [

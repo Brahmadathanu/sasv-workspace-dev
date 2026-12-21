@@ -243,7 +243,7 @@ async function workspaceAndDocuments() {
     const reg = rpcCalls(h, "rpc_eaushadhi_register_supporting_document_v1")[0];
     check(reg && Object.keys(reg.args).length === 9 && reg.args.p_mime_type === "application/pdf" && /^[0-9a-f]{64}$/.test(reg.args.p_content_sha256), "registration sends nine named parameters with a SHA-256", JSON.stringify(reg && Object.keys(reg.args)));
     check(!h.calls.some((c) => c.name === "storage.remove"), "no storage object was deleted");
-    check(!/verified/i.test((await h.page.innerText("#eapWsDocs .eap-inline-msg")).replace(/not counted as verified/i, "")), "registration does not claim the file is verified");
+    check(!/verified/i.test((await h.page.innerText("#eapWsDocs .eap-inline-msg")).replace(/(not counted|does not count) as verified/i, "")), "registration does not claim the file is verified");
     // byte check requires explicit confirmation
     await h.page.click('[data-eap-doc="verify"]');
     await h.page.waitForSelector(".eap-dialog");
@@ -414,7 +414,7 @@ async function portalWorklist262() {
     await h.page.waitForSelector("#worklistTabs [data-worklist-queue]");
     await h.page.click('#worklistTabs [data-worklist-queue="DONE"]');
     await h.page.waitForSelector("#worklistBody tr[data-product-id]");
-    await h.page.waitForSelector('#worklistBody tr[data-product-id="262"] .eap-server-flag', { timeout: 8000 });
+    await h.page.waitForSelector('#worklistBody tr[data-product-id="262"] td.eap-wl-cell .eap-badge', { timeout: 8000 });
     const row = await h.page.innerText('#worklistBody tr[data-product-id="262"]');
     check(/Portal outcome to reconcile/.test(row), "Product 262 shows the server status next to the legacy worklist row", row);
     check(!/Server: Complete/.test(row), "Product 262 is never shown as server-complete");

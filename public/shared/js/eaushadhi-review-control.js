@@ -204,6 +204,7 @@ import {
   uploadQcReportObject,
   removeQcReportObject,
   verifyProduct,
+  onReviewWrite,
 } from "./eaushadhi-review-api.js";
 import {
   CACHE_NAME_UX1,
@@ -10422,6 +10423,7 @@ async function backToQueue() {
 
 function showPortalWorklistSurface() {
   setAppMode("queue");
+  programme?.onWorklistShown();
   renderLenses();
   syncSearchClear();
   const search = $("queueSearch");
@@ -12061,7 +12063,7 @@ function wireEvents() {
       toastError(err);
     }
   });
-  $("worklistRefresh")?.addEventListener("click", () => void loadReviewHome().catch(toastError));
+  $("worklistRefresh")?.addEventListener("click", () => void loadReviewHome().then(() => programme?.onWorklistShown()).catch(toastError));
   $("worklistTabs")?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-worklist-queue]");
     if (!button) return;
@@ -13156,6 +13158,7 @@ function programmeHost() {
     isProductMode,
     currentSurface: () => state.surface,
     selectedProductId: () => state.selectedProductId,
+    getWorklistRow: (productId) => (Array.isArray(state.worklist) ? state.worklist.find((row) => Number(row?.product_id) === Number(productId)) || null : null),
     leaveProduct: () => leaveProduct("backToQueueBtn"),
     setBackLabel: (label) => {
       const btn = $("backToQueueBtn");
@@ -13186,6 +13189,7 @@ function programmeHost() {
 
 async function initPage() {
   programme = createProgrammeUi(programmeHost());
+  onReviewWrite((event) => programme?.onLegacyWrite(event));
   setAppMode("programme");
   renderLenses();
   wireEvents();

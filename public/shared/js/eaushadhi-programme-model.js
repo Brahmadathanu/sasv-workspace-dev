@@ -329,6 +329,13 @@ export const VERIFY_OUTCOME_COPY = Object.freeze({
 });
 
 export function describeVerifyOutcome(outcome) {
+  // "Already checked" is a fact about WHEN, not about the result: a recorded mismatch must never read as a pass.
+  if (outcome?.kind === "ALREADY_CHECKED" && outcome.integrityStatus === "BYTES_MISMATCH") {
+    return { title: "Already checked: bytes do not match", message: "A byte check was already recorded and it found a mismatch. Register a corrected file.", tone: "danger", kind: "ALREADY_CHECKED" };
+  }
+  if (outcome?.kind === "ALREADY_CHECKED" && outcome.integrityStatus !== "VERIFIED_BYTES") {
+    return { title: "Already checked, result not confirmed", message: "A check was recorded earlier, but this page cannot confirm that it passed. Refresh and read the document status.", tone: "warning", kind: "ALREADY_CHECKED" };
+  }
   const hit = VERIFY_OUTCOME_COPY[outcome?.kind] || VERIFY_OUTCOME_COPY.UNKNOWN_RESULT;
   return { ...hit, kind: outcome?.kind ?? "UNKNOWN_RESULT" };
 }

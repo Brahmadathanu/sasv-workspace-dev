@@ -23,6 +23,7 @@ import {
 import * as M from "./eaushadhi-programme-model.js";
 import { announce, badge, confirmDialog, esc, openDialog, pushLayer, removeLayer, skeletonRows, wireLayerKeys } from "./eaushadhi-programme-dom.js";
 import * as W from "./eaushadhi-programme-workspace.js";
+import { emptyWorklistStatus, readServerStatusMap, rowAuthority, rowNote } from "./eaushadhi-programme-worklist.js";
 import { uploadApprovedProductCopyObject } from "./eaushadhi-review-api.js";
 
 export const NAV_ITEMS = Object.freeze([
@@ -65,6 +66,7 @@ export function createProgrammeUi(host) {
   const listRunner = createLatestRunner();
   const readinessRunner = createLatestRunner();
   const statusRunner = createLatestRunner();
+  const worklistRunner = createLatestRunner();
 
   const S = {
     view: "overview",
@@ -76,6 +78,13 @@ export function createProgrammeUi(host) {
     activity: { status: "idle", data: null, error: null },
     serverStatus: new Map(),
     ws: { productId: null, status: "idle", data: null, error: null, doc: { phase: "idle", reason: "", file: null, inspect: null, uploaded: false }, registered: null },
+    wl: emptyWorklistStatus(),
+    staleLane: { status: "idle", error: null },
+    docMemo: new Map(),
+    sessionUser: null,
+    gen: 0,
+    dirty: new Set(),
+    refreshTimer: null,
     busy: false,
     navOpen: "",
     navTrigger: null,
@@ -89,6 +98,40 @@ export function createProgrammeUi(host) {
   const roles = () => host.getRoles?.() || null;
   const canEdit = () => host.canEdit?.() === true;
   const portalAvailable = () => host.workerAvailable?.() === true;
+  const currentUserId = () => roles()?.user_id ?? null;
+
+  /* ---- asynchronous operation identity ----
+   * Every server round trip that can change what is on screen captures who started it, which session generation it
+   * belongs to and which workspace instance it was started from. A late answer for anything else is dropped (the fact is
+   * still recorded against the product it belongs to, never against whatever is open now). */
+  let wsToken = 0;
+  function beginOp(kind) {
+    return { kind, gen: S.gen, userId: currentUserId(), productId: S.ws.productId, token: S.ws.token };
+  }
+  function sameSession(op) {
+    // A request begun before the roles loaded (userId null) belongs to whoever then becomes the signed-in user of this page.
+    return op.gen === S.gen && (op.userId == null || op.userId === currentUserId());
+  }
+  function sameWorkspace(op) {
+    return sameSession(op) && op.token === S.ws.token && op.productId === S.ws.productId;
+  }
+
+  /** A different person on the same page must never inherit the previous person's server data or half-finished work. */
+  function syncSession() {
+    const now = currentUserId();
+    if (S.sessionUser && now && S.sessionUser !== now) clearOnSignOut();
+    if (now) S.sessionUser = now;
+  }
+
+  /** The server enforces authorization; this only stops the client from starting a request it knows will be refused. */
+  function requireEditor(what) {
+    syncSession();
+    if (canEdit() && currentUserId()) return true;
+    const msg = `You have view-only access, so ${what} is not available.`;
+    host.toast?.(msg, "warning");
+    announce(msg);
+    return false;
+  }
 
   async function describeError(err, operation) {
     const cls = await api.classifyError(err);
@@ -197,9 +240,7 @@ export function createProgrammeUi(host) {
     if (item.kind === "worklist") {
       host.showPortalWorklist();
       renderNav();
-      annotateWorklist();
-      ensureBlockedStatuses();
-      return;
+      return; // showing the worklist asks onWorklistShown() to read the server status
     }
     S.view = id;
     host.showSurface("programme");
@@ -246,22 +287,36 @@ export function createProgrammeUi(host) {
 
   /* ---- summary ---- */
   async function loadSummary({ quiet = false } = {}) {
+    syncSession();
+    const op = beginOp("summary");
     S.summary = { ...S.summary, status: "loading", error: null };
     if (!quiet) paintSummaryViews();
     try {
       const out = await summaryRunner.run((signal) => api.fetchSummary({ signal }));
-      if (out === STALE) return;
+      if (out === STALE || !sameSession(op)) return;
       S.summary = { status: "ready", data: out, error: null };
     } catch (err) {
-      S.summary = { status: "error", data: S.summary.data, error: await describeError(err, "summary") };
+      const info = await describeError(err, "summary");
+      if (!sameSession(op)) return;
+      S.summary = { status: "error", data: S.summary.data, error: info, dirty: true };
     }
     paintSummaryViews();
+  }
+
+  /** Retained figures are never shown as current: when the latest read failed or a change is pending, say so. */
+  function summaryStaleHtml(extraRetry = "refresh-summary") {
+    const sm = S.summary;
+    if (!sm.data || !(sm.status === "error" || sm.dirty)) return "";
+    return `<p class="eap-inline-msg eap-inline-msg--warning" role="status"><strong>Not refreshed.</strong> ${sm.status === "error" ? "The latest read failed. " : "A change was just made. "}These figures are from ${esc(M.formatIst(sm.data.asOf))} and may be out of date. <button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-act="${esc(extraRetry)}">Refresh</button></p>`;
   }
 
   function paintSummaryViews() {
     if (S.view === "overview") paintOverview();
     else if (S.view === "outstanding") paintOutstanding();
-    else if (S.view === "products" || S.view === "review") paintFilterOptions();
+    else if (S.view === "products" || S.view === "review") {
+      paintFilterOptions();
+      if (S.view === "review" && S.reviewLane === "stale") paintStaleLane();
+    }
   }
 
   function renderOverviewShell() {
@@ -304,7 +359,7 @@ export function createProgrammeUi(host) {
         ${percent ? `<span class="eap-stat-pct">${esc(percent)}</span>` : ""}${hint ? `<span class="eap-muted">${esc(hint)}</span>` : ""}</div>`;
     const topBlockers = data.blockerBreakdown.slice(0, 5);
     const unknown = data.unknownFields.length ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The server sent fields this page does not display (${esc(data.unknownFields.join(", "))}). They were ignored.</p>` : "";
-    body.innerHTML = `${error ? errorBlockHtml(error, "refresh-summary", "") : ""}${unknown}
+    body.innerHTML = `${summaryStaleHtml()}${error ? errorBlockHtml(error, "refresh-summary", "") : ""}${unknown}
       <section class="eap-card" aria-labelledby="eapPartT"><h3 id="eapPartT">Where every licensed product stands</h3>
         <p class="eap-muted">${esc(total)} licensed products. Each product is counted once.</p>${bar}<ul class="eap-partition">${partitionRows}</ul>
         ${c.fully_complete_count === 0 ? `<p class="eap-muted">No product is complete yet. A product is complete only when Product Details, Composition and QC Register are all verified on the portal, with nothing outstanding.</p>` : ""}</section>
@@ -508,21 +563,25 @@ export function createProgrammeUi(host) {
 
   async function loadList() {
     const L = S.list;
+    syncSession();
+    const op = beginOp("inventory");
     L.status = "loading";
     L.error = null;
     paintList();
     const cursor = L.cursors[L.page] ?? null;
     try {
       const out = await listRunner.run((signal) => api.fetchInventory(L.filters, { limit: L.pageSize, afterProductId: cursor }, { signal }));
-      if (out === STALE) return;
+      if (out === STALE || !sameSession(op)) return;
       L.data = out;
       L.status = "ready";
       for (const it of out.items) S.serverStatus.set(it.product_id, { overall: it.overall_status, next: it.next_required_action, asOf: out.asOf });
       if (L.page + 1 < L.cursors.length) L.cursors.length = L.page + 1;
       if (out.nextCursor != null) L.cursors[L.page + 1] = out.nextCursor;
     } catch (err) {
+      const info = await describeError(err, "inventory");
+      if (!sameSession(op)) return;
       L.status = "error";
-      L.error = await describeError(err, "inventory");
+      L.error = info;
     }
     paintList();
     if (L.restoreFocus != null) {
@@ -643,6 +702,7 @@ export function createProgrammeUi(host) {
   }
 
   function prepareDialog(ids, { returnFocus, names = [] } = {}) {
+    if (!requireEditor("preparing review rows")) return;
     const n = ids.length;
     const sample = names.slice(0, 6);
     openDialog({
@@ -661,27 +721,43 @@ export function createProgrammeUi(host) {
           primary: true,
           disabled: true,
           onClick: async (c) => {
+            if (!requireEditor("preparing review rows")) {
+              c.close({ restoreFocus: true });
+              return;
+            }
+            if (S.busy) return; // a double click must not start a second request
+            const op = beginOp("prepare");
             const reason = c.q("#eapPrepReason").value;
             const fingerprint = prepareFingerprint(ids, reason);
+            S.busy = true;
             const key = keys.keyFor(fingerprint);
             c.setBusy(true);
             c.q("#eapPrepOut").innerHTML = loadingHtml("Preparing\u2026 please wait.");
             try {
               const res = await api.prepareStageRows({ productIds: ids, reason, idempotencyKey: key });
               keys.release(fingerprint);
+              if (!sameSession(op)) {
+                c.close({ restoreFocus: false });
+                return;
+              }
               for (const id of res.eligible) S.list.selected.delete(id);
               c.setBusy(false);
               showPrepareResult(c, res);
-              void loadSummary({ quiet: true });
-              void loadList();
-              host.refreshAfterWrite?.();
+              invalidate({ scopes: ALL_SCOPES });
+              void flushRefresh({ now: true });
             } catch (err) {
+              if (!sameSession(op)) {
+                c.close({ restoreFocus: false });
+                return;
+              }
               c.setBusy(false);
               const info = await describeError(err, "prepare");
               const unknown = !err?.sqlstate && err?.name === "ProgrammeRequestError";
               if (!unknown) keys.release(fingerprint);
               c.q("#eapPrepOut").innerHTML = errorBlockHtml(info, "", unknown ? `<p class="eap-muted">The outcome is unknown. Pressing the button again repeats exactly this request with the same key, so it cannot create duplicates.</p>` : "");
-              if (info.refresh) void loadList();
+              if (unknown) invalidate({ scopes: ALL_SCOPES });
+            } finally {
+              S.busy = false;
             }
           },
         },
@@ -742,6 +818,7 @@ export function createProgrammeUi(host) {
         void openProductFromUi(productId, { tab: next.tab, trigger });
       });
       foot.querySelector('[data-dlg-action="prepare"]')?.addEventListener("click", () => {
+        if (!requireEditor("preparing review rows")) return;
         ctx.close({ restoreFocus: false });
         prepareDialog([productId], { returnFocus: trigger, names: [item.canonical_product_name] });
       });
@@ -832,7 +909,7 @@ export function createProgrammeUi(host) {
       body.innerHTML = `<div class="eap-empty"><p><strong>${data.blockerBreakdown.length ? "No requirements match." : "Nothing is outstanding."}</strong></p></div>`;
       return;
     }
-    body.innerHTML = `<p class="eap-muted" role="status">${rows.length} ${rows.length === 1 ? "requirement" : "requirements"} \u00b7 as of ${esc(M.formatIst(data.asOf))}</p>
+    body.innerHTML = `${summaryStaleHtml()}<p class="eap-muted" role="status">${rows.length} ${rows.length === 1 ? "requirement" : "requirements"} \u00b7 as of ${esc(M.formatIst(data.asOf))}</p>
       <div class="eap-table-scroll"><table class="eap-table eap-table--stack"><thead><tr><th scope="col">Area</th><th scope="col">Requirement</th><th scope="col">What to do</th><th scope="col" class="eap-r">Products</th><th scope="col"><span class="eap-sr-only">Action</span></th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td data-label="Area">${badge(r.d.categoryLabel, r.d.tone)}</td><th scope="row" data-label="Requirement">${esc(r.d.label)}<code class="eap-code">${esc(r.category)}:${esc(r.code)}</code></th><td data-label="What to do">${esc(r.d.action)}</td><td class="eap-r" data-label="Products"><strong>${esc(r.products)}</strong></td><td><button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-drill='${esc(JSON.stringify(M.blockerDrilldown(r.code)))}'>View products</button></td></tr>`).join("")}</tbody></table></div>`;
   }
@@ -865,57 +942,155 @@ export function createProgrammeUi(host) {
       ${rows.length ? `<div class="eap-table-scroll"><table class="eap-table eap-table--stack"><thead><tr><th scope="col">Product</th><th scope="col">Last updated (IST)</th><th scope="col">Server status</th><th scope="col"><span class="eap-sr-only">Open</span></th></tr></thead><tbody>${rows.slice(0, 50).map((r) => { const s = S.serverStatus.get(r.product_id); const o = s ? M.describeOverallStatus(s.overall) : null; return `<tr><th scope="row" data-label="Product"><span class="eap-product-name">${esc(r.product_name || `Product ${r.product_id}`)}</span><span class="eap-sub">ID ${esc(r.product_id)}</span></th><td data-label="Last updated">${esc(M.formatIst(r.updated_at))}</td><td data-label="Server status">${o ? badge(o.label, o.tone) : `<span class="eap-muted">Open to check</span>`}</td><td><button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-open-product="${esc(r.product_id)}">Open</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="eap-empty"><p><strong>No recent activity is available.</strong></p></div>`}`;
   }
 
-  /* ---------------------------------- portal worklist overlay ---------------------------------- */
-  async function ensureBlockedStatuses() {
-    const d = S.summary.data;
-    if (!d) await loadSummary({ quiet: true });
-    const blocked = S.summary.data?.counts.blocked_count || 0;
-    if (!blocked || blocked > 200) {
-      annotateWorklist();
-    } else try {
-      const out = await api.fetchInventory({ readiness: "EXECUTION_BLOCKED" }, { limit: 200 });
-      for (const it of out.items) S.serverStatus.set(it.product_id, { overall: it.overall_status, next: it.next_required_action, asOf: out.asOf });
-      annotateWorklist();
-    } catch {
-      /* the overlay is advisory; the worklist itself is unchanged */
+  /* ---------------------------------- portal worklist: the server answer is part of every row ---------------------------------- */
+  async function loadWorklistStatus() {
+    syncSession();
+    const op = beginOp("worklist-status");
+    const prev = S.wl;
+    S.wl = { ...prev, status: "loading", error: null };
+    annotateWorklist();
+    try {
+      const out = await worklistRunner.run((signal) => readServerStatusMap(api, { signal }));
+      if (out === STALE || !sameSession(op)) return;
+      S.wl = { status: "ready", byId: out.byId, asOf: out.asOf, total: out.total, truncated: out.truncated, error: null, dirty: false, userId: op.userId, readAt: new Date().toISOString() };
+      for (const [id, r] of out.byId) S.serverStatus.set(id, { overall: r.overall, next: r.next, asOf: r.asOf });
+    } catch (err) {
+      if (!sameSession(op)) return;
+      const info = await describeError(err, "worklist-status");
+      S.wl = { ...prev, status: "error", error: info };
     }
-    // The legacy worklist hard-codes Product 262 as DONE. Read its server status so that override is never the only word.
+    annotateWorklist();
+  }
+
+  function ensureWorklistChrome() {
     const body = $("worklistBody");
-    const row262 = body?.querySelector('tr[data-product-id="262"]');
-    if (row262 && !S.serverStatus.has(262)) {
-      try {
-        const it = await api.fetchReadiness(262);
-        S.serverStatus.set(262, { overall: it.overall_status, next: it.next_required_action, asOf: it.asOf });
-        annotateWorklist();
-      } catch {
-        /* advisory only */
-      }
-    }
+    if (!body) return false;
+    const table = body.closest("table");
+    const headRow = table?.querySelector("thead tr");
+    if (headRow && !headRow.querySelector("#eapWlTh")) headRow.insertAdjacentHTML("beforeend", '<th scope="col" id="eapWlTh">Programme status</th>');
+    const wrap = $("worklistTableWrap");
+    if (wrap && !$("eapWlNote")) wrap.insertAdjacentHTML("beforebegin", '<div id="eapWlNote" class="eap-wl-note" role="region" aria-label="About the status shown here"></div>');
+    return true;
+  }
+
+  function worklistNoteHtml() {
+    const w = S.wl;
+    const lead = "The progress dots show the older review checklist. <strong>Programme status</strong> is the server\u2019s answer and is the only thing that says whether a product is complete.";
+    let state;
+    if (w.status === "loading" && w.byId.size === 0) state = `${loadingHtml("Reading the server status\u2026")}`;
+    else if (w.status === "error") state = `<p class="eap-inline-msg eap-inline-msg--warning" role="alert"><strong>Server status ${w.byId.size ? "could not be refreshed" : "is unavailable"}.</strong> ${w.byId.size ? `Rows show what was read at ${esc(M.formatIst(w.asOf))} and are marked as not refreshed.` : "No row can be shown as complete until it is read."} <button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-act="refresh-worklist-status">Try again</button></p>`;
+    else if (w.truncated) state = `<p class="eap-inline-msg eap-inline-msg--warning" role="status">Only the first ${esc(w.byId.size)} of ${esc(w.total)} products were read. Other rows say so. <button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-act="refresh-worklist-status">Read again</button></p>`;
+    else if (w.status === "ready") state = `<p class="eap-muted" role="status">Server status as of ${esc(M.formatIst(w.asOf))}${w.dirty ? " \u2013 a change was just made; refreshing\u2026" : ""}. <button type="button" class="eap-link" data-eap-act="refresh-worklist-status">Refresh</button></p>`;
+    else state = "";
+    return `<p>${lead}</p>${state}`;
   }
 
   function annotateWorklist() {
     const body = $("worklistBody");
     if (!body) return;
+    ensureWorklistChrome();
+    const note = $("eapWlNote");
+    if (note) {
+      const html = worklistNoteHtml();
+      if (note.dataset.sig !== html) {
+        note.innerHTML = html;
+        note.dataset.sig = html;
+      }
+      note.setAttribute("aria-busy", S.wl.status === "loading" ? "true" : "false");
+    }
     for (const tr of body.querySelectorAll("tr[data-product-id]")) {
+      const id = Number(tr.dataset.productId);
+      const legacyDone = host.getWorklistRow?.(id)?.queue === "DONE";
+      const a = rowAuthority({ productId: id, wl: S.wl, legacyDone });
       tr.querySelector(".eap-server-flag")?.remove();
-      const s = S.serverStatus.get(Number(tr.dataset.productId));
-      if (!s) continue;
-      const o = M.describeOverallStatus(s.overall);
-      if (s.overall === "COMPLETE") continue;
-      const cell = tr.querySelector("td:nth-child(2), th:nth-child(2)") || tr.firstElementChild;
-      if (cell && o.tone !== "neutral" && (s.overall === "EXECUTION_BLOCKED" || s.overall === "IDENTITY_CONFLICT" || tr.dataset.productId === "262")) {
-        cell.insertAdjacentHTML("beforeend", `<span class="eap-server-flag">${badge(`Server: ${o.label}`, o.tone)}</span>`);
+      let cell = tr.querySelector("td.eap-wl-cell");
+      if (!cell) {
+        cell = document.createElement("td");
+        cell.className = "eap-wl-cell";
+        tr.appendChild(cell);
+      }
+      const note_ = rowNote(a, { productId: id });
+      const sig = `${a.state}|${a.overall}|${a.label}|${a.legacyConflict}|${note_}`;
+      if (cell.dataset.sig !== sig) {
+        cell.dataset.sig = sig;
+        cell.innerHTML = `${badge(a.label, a.tone, { title: a.detail })}${note_ ? `<span class="eap-wl-sub">${esc(note_)}</span>` : ""}`;
+      }
+      tr.classList.toggle("eap-legacy-conflict", a.legacyConflict);
+      if (a.legacyConflict) tr.title = note_;
+      tr.dataset.serverState = a.complete ? "complete" : a.state === "ready" ? String(a.overall || "").toLowerCase() : a.state;
+      const dots = tr.querySelector(".worklist-dots");
+      if (dots) dots.setAttribute("data-legacy", "older review checklist");
+    }
+  }
+
+  /* ---------------------------------- refresh after a successful write ----------------------------------
+   * Every successful write (the existing editing, verification, approval, reopening and terminology actions, plus this
+   * page's own prepare / register / verify) marks what it can affect as dirty. One debounced flush then re-reads only what
+   * is on screen; the other surfaces re-read when they are next shown. Until then retained data is marked "not refreshed". */
+  const REFRESH_DEBOUNCE_MS = 400;
+  const ALL_SCOPES = ["workspace", "summary", "inventory", "worklist", "outstanding", "activity", "stale"];
+
+  function invalidate({ productId = null, scopes = ALL_SCOPES } = {}) {
+    for (const sc of scopes) S.dirty.add(sc);
+    if (S.summary.data && !S.summary.dirty) S.summary = { ...S.summary, dirty: true };
+    if (scopes.includes("workspace") && S.ws.productId && (productId == null || Number(productId) === S.ws.productId)) {
+      S.ws.dirty = true;
+      if (S.ws.data) paintWorkspace();
+    }
+    if (scopes.includes("worklist") && S.wl.byId.size && !S.wl.dirty) {
+      S.wl = { ...S.wl, dirty: true };
+      annotateWorklist();
+    }
+    clearTimeout(S.refreshTimer);
+    S.refreshTimer = setTimeout(() => void flushRefresh(), REFRESH_DEBOUNCE_MS);
+  }
+
+  async function flushRefresh({ now = false } = {}) {
+    clearTimeout(S.refreshTimer);
+    if (!S.dirty.size) return;
+    syncSession();
+    const want = new Set(S.dirty);
+    S.dirty.clear();
+    const jobs = [];
+    const productOpen = host.isProductMode?.() === true;
+    const surface = host.currentSurface?.();
+    if (want.has("workspace") && productOpen && S.ws.productId) jobs.push(loadWorkspaceReadiness());
+    if (!productOpen) {
+      if (surface === "programme") {
+        if (S.view === "overview" || S.view === "outstanding") jobs.push(loadSummary({ quiet: true }));
+        else if (S.view === "products" || S.view === "review") {
+          if (want.has("summary") || want.has("stale")) jobs.push(loadSummary({ quiet: true }));
+          if (S.view === "review" && S.reviewLane === "stale") jobs.push(loadStaleLane());
+          else if (want.has("inventory")) jobs.push(loadList());
+        } else if (S.view === "activity") jobs.push(loadActivity());
+      } else if (surface === "queue" && want.has("worklist")) {
+        jobs.push(loadWorklistStatus());
       }
     }
+    if (want.has("worklist") && !now) host.refreshAfterWrite?.(); // the legacy worklist rows themselves (queues, next step)
+    await Promise.allSettled(jobs);
+  }
+
+  /** Entry point for the existing legacy write actions (see onReviewWrite in eaushadhi-review-api.js). */
+  function onLegacyWrite(evt) {
+    const pid = evt?.productId ?? (host.isProductMode?.() ? S.ws.productId : null);
+    invalidate({ productId: pid, scopes: ALL_SCOPES });
+  }
+
+  /** The legacy page showed its worklist again (for example Back from a product). Read the server answer for its rows. */
+  function onWorklistShown() {
+    annotateWorklist();
+    void loadWorklistStatus();
   }
 
   /* ---------------------------------- workspace integration ---------------------------------- */
   function resetWorkspace() {
-    S.ws = { productId: null, status: "idle", data: null, error: null, doc: { phase: "idle", reason: "", file: null, inspect: null, uploaded: false }, registered: null };
+    S.ws = { productId: null, token: ++wsToken, status: "idle", data: null, error: null, dirty: false, doc: { phase: "idle", reason: "", file: null, inspect: null, uploaded: false, unknown: false } };
     readinessRunner.cancel();
   }
 
   async function onProductOpened(productId) {
+    syncSession();
     if (S.ws.productId !== Number(productId)) resetWorkspace();
     S.ws.productId = Number(productId);
     await loadWorkspaceReadiness();
@@ -929,19 +1104,23 @@ export function createProgrammeUi(host) {
   async function loadWorkspaceReadiness() {
     const id = S.ws.productId;
     if (!id) return;
+    syncSession();
+    const op = beginOp("workspace-readiness");
     S.ws.status = "loading";
     S.ws.error = null;
     paintWorkspace();
     try {
       const out = await readinessRunner.run((signal) => api.fetchReadiness(id, { signal }));
-      if (out === STALE || S.ws.productId !== id) return;
+      if (out === STALE || !sameWorkspace(op)) return;
       S.ws.data = out;
       S.ws.status = "ready";
+      S.ws.dirty = false;
       S.serverStatus.set(out.product_id, { overall: out.overall_status, next: out.next_required_action, asOf: out.asOf });
     } catch (err) {
-      if (S.ws.productId !== id) return;
+      if (!sameWorkspace(op)) return;
       S.ws.status = "error";
       S.ws.error = await describeError(err, "readiness");
+      if (!sameWorkspace(op)) return;
     }
     paintWorkspace();
   }
@@ -955,14 +1134,14 @@ export function createProgrammeUi(host) {
       stat.setAttribute("aria-busy", status === "loading" ? "true" : "false");
       if (status === "loading" && !data) stat.innerHTML = loadingHtml("Loading the server status\u2026");
       else if (!data) stat.innerHTML = error ? errorBlockHtml(error, "retry-workspace") : "";
-      else stat.innerHTML = `${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools, freshness: `As of ${M.formatIst(data.asOf)}${status === "loading" ? " \u2013 refreshing\u2026" : ""}` })}
+      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools, freshness: `As of ${M.formatIst(data.asOf)}${status === "loading" ? " \u2013 refreshing\u2026" : error ? " \u2013 NOT refreshed" : S.ws.dirty ? " \u2013 a change was just made; refreshing\u2026" : ""}` })}
         <section class="eap-card"><h3>Outstanding for this product</h3>${W.blockersHtml(data)}</section>
         <section class="eap-card"><h3>Portal stages</h3>${W.stageMatrixHtml(data, tools)}</section>${W.techDrawerHtml(data)}`;
     }
     const docs = $("eapWsDocs");
     if (docs) {
       if (!data) docs.innerHTML = status === "loading" ? loadingHtml("Loading documents\u2026") : error ? errorBlockHtml(error, "retry-workspace") : "";
-      else docs.innerHTML = W.documentsHtml(data, { roles: roles(), canEdit: canEdit(), registered: S.ws.registered, doc: S.ws.doc });
+      else docs.innerHTML = W.documentsHtml(data, docUi());
     }
     const hist = $("tab-history");
     if (hist && !hist.hidden) {
@@ -977,92 +1156,179 @@ export function createProgrammeUi(host) {
     }
   }
 
-  /* ---- documents controller ---- */
+  /* ---- documents controller ----
+   * The deployed readiness projection reports the support-document STATE but not which asset is current, and no existing
+   * read returns it. The page therefore never guesses and never uses a mutating registration as a look-up. It keeps a
+   * hint of what this signed-in user registered in this tab (per product, sessionStorage); the server re-checks the hint
+   * on every verify and every replacement (SUPPORT_DOCUMENT_NOT_CURRENT / STALE_ROW_VERSION), so a wrong hint can only
+   * be refused, never applied. */
+  const HINT_PREFIX = "eaushadhi.supportDocHint.v1";
+  const hintKey = (userId, productId) => `${HINT_PREFIX}.${userId}.${productId}`;
+
+  function readHint(productId) {
+    const uid = currentUserId();
+    if (!uid) return null;
+    const mem = S.docMemo.get(Number(productId));
+    if (mem && mem.userId === uid) return mem;
+    try {
+      const raw = window.sessionStorage.getItem(hintKey(uid, productId));
+      const h = raw ? JSON.parse(raw) : null;
+      if (h && Number.isInteger(h.assetId) && h.assetId > 0 && h.userId === uid && Number(h.productId) === Number(productId)) {
+        S.docMemo.set(Number(productId), h);
+        return h;
+      }
+    } catch {
+      /* storage is a convenience; without it the page simply asks for the server read contract's answer */
+    }
+    return null;
+  }
+
+  function writeHint(productId, h) {
+    const uid = currentUserId();
+    if (!uid) return;
+    const rec = h ? { productId: Number(productId), userId: uid, assetId: h.assetId, fileName: h.fileName || null, at: new Date().toISOString() } : null;
+    if (rec) S.docMemo.set(Number(productId), rec);
+    else S.docMemo.delete(Number(productId));
+    try {
+      if (rec) window.sessionStorage.setItem(hintKey(uid, productId), JSON.stringify(rec));
+      else window.sessionStorage.removeItem(hintKey(uid, productId));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** What the page may send as p_expected_current_asset_id. `unknown` blocks replacement; it is never silently null. */
+  function expectedAsset(item, productId) {
+    const code = item?.attachment_status?.shelf_life_support_document;
+    if (code === "MISSING") return { known: true, assetId: null };
+    const h = readHint(productId);
+    return h ? { known: true, assetId: h.assetId, hint: h } : { known: false, assetId: null };
+  }
+
+  function docUi() {
+    const id = S.ws.productId;
+    const item = S.ws.data;
+    const exp = id && item ? expectedAsset(item, id) : { known: false, assetId: null };
+    const fresh = S.ws.status === "ready" && !S.ws.error && !S.ws.dirty;
+    return { roles: roles(), canEdit: canEdit(), registered: exp.hint || null, identityKnown: exp.known, fresh, doc: S.ws.doc, busy: S.busy };
+  }
+
   async function onFileChosen(file) {
     const doc = S.ws.doc;
+    const tok = S.ws.token;
     doc.file = file || null;
     doc.inspect = null;
     doc.message = "";
     doc.uploaded = false;
+    doc.unknown = false;
     doc.phase = "idle";
     paintWorkspace();
     if (!file) return;
-    doc.inspect = await inspectSupportPdf(file);
+    const inspect = await inspectSupportPdf(file);
+    if (tok !== S.ws.token || doc.file !== file) return; // another product or another file was chosen meanwhile
+    doc.inspect = inspect;
     paintWorkspace();
   }
 
-  function docRequest() {
-    const doc = S.ws.doc;
-    const id = S.ws.productId;
-    const item = S.ws.data;
-    return {
-      productId: id,
-      originalFileName: doc.file.name,
-      mimeType: "application/pdf",
-      fileSizeBytes: doc.file.size,
-      contentSha256: doc.inspect.sha256,
-      expectedCurrentAssetId: S.ws.registered?.assetId ?? null,
-      reason: doc.reason,
-      classification: item?.classification,
-    };
+  function isExistsError(err) {
+    const o = err?.original || {};
+    const text = `${err?.message || ""} ${o.message || ""} ${o.error || ""}`;
+    return /already exists|duplicate|resource already exists/i.test(text) || [err?.status, err?.statusCode, o.status, o.statusCode].some((v) => String(v) === "409");
   }
 
-  async function registerFlow({ skipUpload = false, identifyOnly = false } = {}) {
+  async function registerFlow({ skipUpload = false } = {}) {
+    if (!requireEditor("adding a document")) return;
     const doc = S.ws.doc;
     if (!doc.file || !doc.inspect?.ok || S.busy) return;
+    const item = S.ws.data;
+    const op = beginOp("register-support-document");
+    const productId = op.productId;
+    if (!item || !docUi().fresh) {
+      doc.phase = "error";
+      doc.messageTone = "warning";
+      doc.message = "The server status on this page is not up to date, so a document cannot be registered safely. Refresh the status and try again.";
+      paintWorkspace();
+      return;
+    }
+    const exp = expectedAsset(item, productId);
+    if (!exp.known) {
+      doc.phase = "error";
+      doc.messageTone = "warning";
+      doc.message = "A document is already registered for this product, but this page cannot tell which one. Replacing it is not available until the server can report the current document.";
+      paintWorkspace();
+      return;
+    }
+    const file = doc.file;
+    const input = { productId, originalFileName: file.name, mimeType: "application/pdf", fileSizeBytes: file.size, contentSha256: doc.inspect.sha256, expectedCurrentAssetId: exp.assetId, reason: doc.reason, classification: item.classification };
+    const path = supportDocumentStoragePath(productId, input.originalFileName);
+    const fingerprint = registerFingerprint(input);
+    const mine = () => (sameWorkspace(op) ? S.ws.doc : null);
     S.busy = true;
-    const fpInput = docRequest();
-    const path = supportDocumentStoragePath(fpInput.productId, fpInput.originalFileName);
-    const fingerprint = registerFingerprint(fpInput);
     try {
-      if (!skipUpload && !identifyOnly) {
-        doc.phase = "uploading";
-        doc.message = "Uploading the file\u2026";
-        doc.messageTone = "info";
+      if (!skipUpload) {
+        Object.assign(doc, { phase: "uploading", message: "Uploading the file\u2026", messageTone: "info", unknown: false });
         paintWorkspace();
         try {
-          await uploadApprovedProductCopyObject(path, doc.file, "application/pdf"); // existing governed bucket call; upsert is false
-          doc.uploaded = true;
+          await uploadApprovedProductCopyObject(path, file, "application/pdf"); // governed bucket call; upsert is false so nothing is overwritten
+          const d = mine();
+          if (d) d.uploaded = true;
         } catch (err) {
-          const exists = /exist|duplicate|409/i.test(String(err?.message || "")) || err?.status === 409 || err?.statusCode === "409";
-          doc.phase = "error";
-          doc.uploaded = exists;
-          doc.messageTone = "danger";
-          doc.message = exists
-            ? "A file with this name is already stored for this product, and it was not replaced. If it is your file from an earlier attempt, choose \u201cRegister the stored file\u201d. Otherwise rename your file and choose it again."
-            : `The file could not be uploaded. Nothing was registered. ${err?.message ? "" : ""}Try again.`;
+          const d = mine();
+          if (!d) return;
+          const exists = isExistsError(err);
+          d.phase = "error";
+          d.uploaded = exists;
+          d.messageTone = exists ? "warning" : "danger";
+          d.message = exists
+            ? "A file with this name is already stored for this product and it was not replaced. If it is your file from an earlier attempt, choose \u201cRegister the stored file\u201d: the server records your file\u2019s fingerprint and the byte check then confirms the stored file matches it. Otherwise rename your file and choose it again."
+            : "The file could not be uploaded, so nothing was registered. Try again.";
           return;
         }
+        if (!sameSession(op)) return;
       }
-      doc.phase = "registering";
-      doc.message = "Registering the file\u2026";
-      doc.messageTone = "info";
+      const d1 = mine();
+      if (d1) Object.assign(d1, { phase: "registering", message: "Registering the file\u2026", messageTone: "info" });
       paintWorkspace();
       const key = keys.keyFor(fingerprint);
-      const res = await api.registerSupportingDocument({ ...fpInput, storagePath: path, idempotencyKey: key });
+      const res = await api.registerSupportingDocument({ ...input, storagePath: path, idempotencyKey: key });
       keys.release(fingerprint);
-      S.ws.registered = { assetId: res.assetId, fileName: fpInput.originalFileName, status: res.resultingStatus };
-      doc.phase = "registered";
-      doc.messageTone = "success";
-      doc.message = res.replayed
-        ? "The server already had this exact file. No new version was created. You can now run the byte check."
-        : "The file is registered. It is not counted as verified until you run the byte check below.";
-      doc.file = null;
-      doc.inspect = null;
-      doc.uploaded = false;
-      await loadWorkspaceReadiness();
-      host.refreshAfterWrite?.();
+      if (!sameSession(op)) return;
+      writeHint(productId, { assetId: res.assetId, fileName: input.originalFileName }); // a fact about this product, valid whichever workspace is open now
+      const d = mine();
+      if (d) {
+        d.phase = "registered";
+        d.messageTone = "success";
+        d.unknown = false;
+        d.message = res.replayed
+          ? "The server already had this exact file registered as the current document. No new version was created. It still has to pass the byte check."
+          : "The file is registered. It does not count as verified until the byte check below succeeds.";
+        d.file = null;
+        d.inspect = null;
+        d.uploaded = false;
+      }
+      invalidate({ productId, scopes: ["workspace", "summary", "inventory", "worklist", "outstanding", "activity", "stale"] });
+      await flushRefresh({ now: true });
     } catch (err) {
-      doc.phase = "error";
-      doc.messageTone = "danger";
+      if (!sameSession(op)) return;
       const info = await describeError(err, "register-support-document");
       const unknown = !err?.sqlstate && err?.name === "ProgrammeRequestError";
       if (!unknown) keys.release(fingerprint);
-      doc.message = `${info.title}. ${info.action}${unknown ? " The outcome is unknown; trying again repeats the same request safely." : ""}${info.reference ? ` Reference: ${info.reference}.` : ""}`;
+      const d = mine();
+      if (d) {
+        d.phase = "error";
+        d.messageTone = "danger";
+        d.unknown = unknown;
+        d.message = unknown
+          ? `${info.title}. The outcome is unknown: the file may or may not have been registered. Check the server status first (do not upload again). Pressing \u201cTry the same request again\u201d repeats exactly this request, which cannot create a duplicate.${info.reference ? ` Reference: ${info.reference}.` : ""}`
+          : `${info.title}. ${info.action}${info.reference ? ` Reference: ${info.reference}.` : ""}`;
+      }
       if (info.class === "STALE_ROW_VERSION") {
-        doc.message += " The current document was reloaded; check it before registering again.";
-        S.ws.registered = null;
-        await loadWorkspaceReadiness();
+        writeHint(productId, null);
+        if (d) d.message += " The current document changed since this page last read it. The status was reloaded; check it before registering again.";
+      }
+      if (unknown || info.class === "STALE_ROW_VERSION") {
+        invalidate({ productId, scopes: ["workspace"] });
+        await flushRefresh({ now: true });
       }
     } finally {
       S.busy = false;
@@ -1071,34 +1337,60 @@ export function createProgrammeUi(host) {
   }
 
   async function verifyFlow(trigger) {
-    const reg = S.ws.registered;
-    if (!reg?.assetId || S.busy) return;
+    if (!requireEditor("the byte check")) return;
+    if (S.busy) return;
+    const op = beginOp("verify-support-document");
+    const productId = op.productId;
+    const hint = readHint(productId);
+    if (!hint) return;
     const ok = await confirmDialog({
       title: "Run byte check?",
       returnFocus: trigger,
       confirmLabel: "Run byte check",
-      bodyHtml: `<p>The server will download <strong>${esc(reg.fileName || "the registered file")}</strong>, confirm it is a PDF, and compare its size and fingerprint with what was registered.</p><p>The result is recorded permanently and attributed to you. It does not enter anything on the portal.</p>`,
+      bodyHtml: `<p>The server will download <strong>${esc(hint.fileName || "the registered file")}</strong>, confirm it is a PDF, and compare its size and fingerprint with what was registered. You do not need the original file on this computer.</p><p>The result is recorded permanently and attributed to you. It does not enter anything on the portal.</p>`,
     });
-    if (!ok) return;
+    if (!ok || !sameSession(op) || S.busy) return;
+    const mine = () => (sameWorkspace(op) ? S.ws.doc : null);
     S.busy = true;
-    const doc = S.ws.doc;
-    doc.phase = "verifying";
-    doc.message = "Checking the stored file\u2026";
-    doc.messageTone = "info";
+    const d0 = mine();
+    if (d0) Object.assign(d0, { phase: "verifying", message: "Checking the stored file\u2026", messageTone: "info", unknown: false });
     paintWorkspace();
+    let message = "";
     try {
-      const out = await api.verifySupportingDocument({ productId: S.ws.productId, assetId: reg.assetId });
+      const out = await api.verifySupportingDocument({ productId, assetId: hint.assetId });
+      if (!sameSession(op)) return;
       const copy = M.describeVerifyOutcome(out);
-      doc.phase = out.kind === "VERIFIED_BYTES" || out.kind === "ALREADY_CHECKED" ? "registered" : "error";
-      doc.messageTone = copy.tone;
-      doc.message = `${copy.title}. ${copy.message}`;
-      if (out.refresh) await loadWorkspaceReadiness();
-      if (out.kind === "NOT_CURRENT" || out.kind === "SUPPORT_DOCUMENT_INACTIVE") S.ws.registered = null;
-      host.refreshAfterWrite?.();
+      const recordedVerified = (out.kind === "VERIFIED_BYTES" || out.kind === "ALREADY_CHECKED") && out.integrityStatus === "VERIFIED_BYTES";
+      if (out.kind === "NOT_CURRENT" || out.kind === "SUPPORT_DOCUMENT_INACTIVE") writeHint(productId, null);
+      if (out.refresh) {
+        invalidate({ productId, scopes: ["workspace", "summary", "inventory", "worklist", "outstanding", "stale"] });
+        await flushRefresh({ now: true });
+      }
+      // Success is only claimed when the server's own status, re-read after the check, says VERIFIED.
+      const after = sameWorkspace(op) ? S.ws.data?.attachment_status?.shelf_life_support_document : null;
+      let tone = copy.tone;
+      message = `${copy.title}. ${copy.message}`;
+      if (recordedVerified && sameWorkspace(op) && after !== "VERIFIED") {
+        tone = "warning";
+        message = "The check reported success, but the server status has not confirmed the document as verified yet. Refresh the status before relying on it.";
+      }
+      const d = mine();
+      if (d) {
+        d.phase = recordedVerified && after === "VERIFIED" ? "registered" : "error";
+        d.messageTone = tone;
+        d.message = message;
+        d.unknown = out.kind === "UNKNOWN_OUTCOME";
+      }
+    } catch (err) {
+      if (!sameSession(op)) return;
+      const info = await describeError(err, "verify-support-document");
+      message = `The byte check could not be run. Nothing was recorded. ${info.action}`;
+      const d = mine();
+      if (d) Object.assign(d, { phase: "error", messageTone: "danger", message });
     } finally {
       S.busy = false;
       paintWorkspace();
-      announce(doc.message);
+      if (message) announce(message);
     }
   }
 
@@ -1164,7 +1456,6 @@ export function createProgrammeUi(host) {
       const k = docBtn.dataset.eapDoc;
       if (k === "register") void registerFlow();
       else if (k === "register-stored") void registerFlow({ skipUpload: true });
-      else if (k === "identify") void registerFlow({ identifyOnly: true });
       else if (k === "verify") void verifyFlow(docBtn);
       return;
     }
@@ -1180,21 +1471,36 @@ export function createProgrammeUi(host) {
     }
   }
 
-  async function loadStaleLane() {
-    const host_ = $("eapListBody");
+  function paintStaleLane() {
     const note = $("eapStaleLane");
-    if (!host_) return;
-    if (!S.summary.data) await loadSummary({ quiet: true });
-    const codes = (S.summary.data?.blockerBreakdown || []).filter((b) => b.category === "STALE");
-    if (note) {
-      note.hidden = false;
-      note.innerHTML = codes.length
-        ? `<p class="eap-muted">Choose what changed:</p><div class="eap-chips">${codes.map((b) => `<button type="button" class="eap-chip eap-chip--action" data-eap-drill='${esc(JSON.stringify(M.blockerDrilldown(b.code)))}'>${esc(M.describeBlocker(b).label)} (${esc(b.products)})</button>`).join("")}</div>`
-        : `<p class="eap-muted">No product has changed since approval.</p>`;
-    }
+    if (!note || S.view !== "review" || S.reviewLane !== "stale") return;
+    note.hidden = false;
+    const sm = S.summary;
     $("eapListBody").innerHTML = "";
     $("eapCountLine").textContent = "";
     $("eapPager").innerHTML = "";
+    if (!sm.data && (sm.status === "loading" || sm.status === "idle")) {
+      note.innerHTML = loadingHtml("Reading what changed since approval\u2026");
+      return;
+    }
+    if (!sm.data) {
+      // A failed read says nothing about how many products changed. It must never look like zero.
+      note.innerHTML = `${errorBlockHtml(sm.error || { title: "The summary could not be read", action: "Try again.", class: "UNCLASSIFIED", raw: "" }, "retry-stale")}<p class="eap-muted">This is not the same as \u201cnothing has changed\u201d. The count is unknown until the server answers.</p>`;
+      return;
+    }
+    const codes = (sm.data.blockerBreakdown || []).filter((b) => b.category === "STALE");
+    const staleNote = sm.status === "error" || sm.dirty ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. This is from ${esc(M.formatIst(sm.data.asOf))} and may be out of date. <button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-act="retry-stale">Try again</button></p>` : "";
+    note.innerHTML = `${staleNote}${codes.length
+      ? `<p class="eap-muted">Choose what changed:</p><div class="eap-chips">${codes.map((b) => `<button type="button" class="eap-chip eap-chip--action" data-eap-drill='${esc(JSON.stringify(M.blockerDrilldown(b.code)))}'>${esc(M.describeBlocker(b).label)} (${esc(b.products)})</button>`).join("")}</div>`
+      : `<p class="eap-muted">No product has changed since approval (server data as of ${esc(M.formatIst(sm.data.asOf))}).</p>`}`;
+  }
+
+  async function loadStaleLane() {
+    if (!$("eapListBody")) return;
+    syncSession();
+    paintStaleLane();
+    if (S.summary.status !== "loading") await loadSummary({ quiet: true });
+    paintStaleLane();
   }
 
   function handleAct(name, el) {
@@ -1202,6 +1508,8 @@ export function createProgrammeUi(host) {
     else if (name === "refresh-list" || name === "retry-list") void loadList();
     else if (name === "refresh-activity") void loadActivity();
     else if (name === "retry-workspace") void loadWorkspaceReadiness();
+    else if (name === "retry-stale") void loadStaleLane();
+    else if (name === "refresh-worklist-status") void loadWorklistStatus();
     else if (name === "open-filters") (S.filtersOpen ? closeFilters() : openFilters());
     else if (name === "close-filters") closeFilters();
     else if (name === "apply-filters") applyFilters(readFilterPanel());
@@ -1229,6 +1537,7 @@ export function createProgrammeUi(host) {
         void loadList();
       }
     } else if (name === "toggle-select") {
+      if (!S.list.selectMode && !requireEditor("selecting products to prepare")) return;
       S.list.selectMode = !S.list.selectMode;
       if (!S.list.selectMode) S.list.selected.clear();
       paintToolbarActions();
@@ -1238,6 +1547,7 @@ export function createProgrammeUi(host) {
       paintSelectionBar();
       paintList();
     } else if (name === "open-prepare") {
+      if (!requireEditor("preparing review rows")) return;
       const ids = [...S.list.selected.keys()];
       prepareDialog(ids, { returnFocus: el, names: [...S.list.selected.values()] });
     }
@@ -1382,23 +1692,46 @@ export function createProgrammeUi(host) {
   }
 
   function resetSensitive() {
-    S.ws.doc = { phase: "idle", reason: "", file: null, inspect: null, uploaded: false };
-    S.ws.registered = null;
+    S.ws.doc = { phase: "idle", reason: "", file: null, inspect: null, uploaded: false, unknown: false };
     keys.clear();
+  }
+
+  function clearHints() {
+    S.docMemo.clear();
+    try {
+      for (const k of Object.keys(window.sessionStorage)) if (k.startsWith(HINT_PREFIX)) window.sessionStorage.removeItem(k);
+    } catch {
+      /* ignore */
+    }
   }
 
   /** Logout / account switch: drop every in-memory server result, selection, file and idempotency key. */
   function clearOnSignOut() {
+    S.gen += 1; // every request started before this moment is now for someone else and will be dropped
+    clearTimeout(S.refreshTimer);
     summaryRunner.cancel();
     listRunner.cancel();
     readinessRunner.cancel();
     statusRunner.cancel();
+    worklistRunner.cancel();
     S.summary = { status: "idle", data: null, error: null };
     S.list.data = null;
+    S.list.status = "idle";
     S.list.selected.clear();
+    S.list.cursors = [null];
+    S.list.page = 0;
+    S.activity = { status: "idle", data: null, error: null };
+    S.staleLane = { status: "idle", error: null };
     S.serverStatus.clear();
+    S.wl = emptyWorklistStatus();
+    S.dirty.clear();
+    S.busy = false;
+    S.sessionUser = currentUserId();
+    clearHints();
     resetWorkspace();
     keys.clear();
+    paintWorkspace();
+    annotateWorklist();
   }
 
   async function start() {
@@ -1410,14 +1743,15 @@ export function createProgrammeUi(host) {
     if (wl && typeof MutationObserver === "function") new MutationObserver(() => annotateWorklist()).observe(wl, { childList: true });
     const hash = window.location.hash.replace(/^#/, "");
     const first = NAV_ITEMS.find((n) => n.id === hash && n.kind === "programme");
-    await navigate(first ? first.id : "overview", { focus: false });
     try {
+      // Registered before the first read so a sign-out during it is never missed.
       supabase.auth.onAuthStateChange((evt) => {
         if (evt === "SIGNED_OUT" || evt === "USER_UPDATED") clearOnSignOut();
       });
     } catch {
       /* auth listener is a privacy convenience; a failure must not break the page */
     }
+    await navigate(first ? first.id : "overview", { focus: false });
   }
 
   return {
@@ -1432,6 +1766,10 @@ export function createProgrammeUi(host) {
     restoreOrigin,
     hasOrigin: () => Boolean(S.origin),
     annotateWorklist,
+    onLegacyWrite,
+    onWorklistShown,
+    invalidate,
+    flushRefresh,
     clearOnSignOut,
     state: S,
     _api: api,

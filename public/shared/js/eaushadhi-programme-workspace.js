@@ -187,46 +187,58 @@ export function documentsHtml(item, ui = {}) {
 
 function supportActionsHtml(d, ui, canEdit) {
   const doc = ui.doc || {};
-  const known = ui.registered;
+  const hint = ui.registered;
   const code = d.supportCode;
   const parts = [];
   if (!canEdit) {
-    parts.push(`<p class="eap-disabled-reason" role="note">You have view-only access, so documents cannot be added or checked.</p>`);
+    parts.push(`<p class="eap-disabled-reason" role="note">You have view-only access, so documents cannot be added or checked. Ask an editor to do this.</p>`);
     return parts.join("");
+  }
+  const busy = Boolean(ui.busy) || (doc.phase && !["idle", "registered", "error"].includes(doc.phase));
+  const fresh = ui.fresh !== false;
+  const identityKnown = ui.identityKnown === true;
+  if (!fresh) {
+    parts.push(`<p class="eap-inline-msg eap-inline-msg--warning" role="status">The server status above is not up to date, so documents cannot be changed or checked until it is refreshed. <button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-act="retry-workspace">Refresh the status</button></p>`);
   }
   if (code === "VERIFIED") {
     parts.push(`<p class="eap-muted">This document is verified. To replace it, choose a new file below; the verified file stays as history.</p>`);
   }
-  const busy = doc.phase && !["idle", "registered", "error"].includes(doc.phase);
+  if (code !== "MISSING" && code !== "NOT_REQUIRED") {
+    parts.push(hint
+      ? `<p class="eap-muted" data-testid="doc-identity">Recorded in this browser tab: <strong>${esc(hint.fileName || "a file")}</strong> (registered by you). The server confirms it is still the current file when you run the byte check or replace it.</p>`
+      : `<p class="eap-disabled-reason" data-testid="doc-identity" role="note">The page cannot tell which file is registered: the server reports the status but not the file itself, and this tab did not register it. Checking or replacing it from here is not available until the server can report the current document. Nothing is lost; earlier versions are kept.</p>`);
+  }
   const insp = doc.inspect;
   const fileLine = doc.file
-    ? `<p class="eap-file" data-testid="chosen-file"><strong>${esc(doc.file.name)}</strong> · ${esc(formatBytes(doc.file.size))}${insp?.ok ? ` · fingerprint ${esc(insp.sha256.slice(0, 12))}\u2026` : ""}</p>${insp && !insp.ok ? `<ul class="eap-problems" role="alert">${insp.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}`
+    ? `<p class="eap-file" data-testid="chosen-file"><strong>${esc(doc.file.name)}</strong> \u00b7 ${esc(formatBytes(doc.file.size))}${insp?.ok ? ` \u00b7 fingerprint ${esc(insp.sha256.slice(0, 12))}\u2026` : ""}</p>${insp && !insp.ok ? `<ul class="eap-problems" role="alert">${insp.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}`
     : `<p class="eap-muted">No file chosen.</p>`;
   const reason = String(doc.reason || "");
   const reasonOk = reason.trim().length >= 10;
-  const ready = Boolean(doc.file && insp?.ok && reasonOk);
-  const need = !doc.file ? "Choose a PDF first." : !insp?.ok ? "The chosen file cannot be used." : !reasonOk ? "Enter a reason of at least 10 characters." : "";
+  const canRegister = fresh && (identityKnown || code === "MISSING");
+  const ready = Boolean(doc.file && insp?.ok && reasonOk && canRegister);
+  const need = !canRegister ? (fresh ? "Replacing is not available until the current document can be identified." : "Refresh the server status first.") : !doc.file ? "Choose a PDF first." : !insp?.ok ? "The chosen file cannot be used." : !reasonOk ? "Enter a reason of at least 10 characters." : "";
   parts.push(`<div class="eap-upload">
     <label class="eap-btn eap-btn--secondary eap-file-btn" for="eapSupportFile">Choose PDF\u2026</label>
-    <input id="eapSupportFile" class="eap-sr-only" type="file" accept="application/pdf,.pdf" ${busy ? "disabled" : ""} />
+    <input id="eapSupportFile" class="eap-sr-only" type="file" accept="application/pdf,.pdf" ${busy || !canRegister ? "disabled" : ""} />
     ${fileLine}
     <label class="eap-field"><span>Why is this document being added? (at least 10 characters)</span>
       <textarea id="eapSupportReason" rows="2" maxlength="500" ${busy ? "disabled" : ""}>${esc(reason)}</textarea></label>
     <div class="eap-actions">
       <button type="button" class="eap-btn eap-btn--primary" data-eap-doc="register" ${ready && !busy ? "" : "disabled"} aria-describedby="eapSupportNeed">${busy ? "Working\u2026" : "Upload and register"}</button>
-      ${doc.uploaded && doc.phase === "error" ? `<button type="button" class="eap-btn eap-btn--secondary" data-eap-doc="register-stored">Register the stored file</button>` : ""}
+      ${doc.uploaded && doc.phase === "error" && !busy ? `<button type="button" class="eap-btn eap-btn--secondary" data-eap-doc="register-stored" ${ready ? "" : "disabled"}>Register the stored file</button>` : ""}
+      ${doc.unknown && !busy ? `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="retry-workspace">Check the server status</button><button type="button" class="eap-btn eap-btn--secondary" data-eap-doc="register-stored" ${ready ? "" : "disabled"}>Try the same request again</button>` : ""}
     </div>
     <p id="eapSupportNeed" class="eap-disabled-reason">${esc(ready ? "" : need)}</p>
-    <p class="eap-muted eap-note">A new file is stored under a new name and never replaces an existing one. It is only registered after you confirm here.</p>
+    <p class="eap-muted eap-note">Uploading and registering are two steps. A new file is stored under its own name and never replaces an existing one; it is only registered after the upload succeeds. Registering does not verify it.</p>
   </div>`);
-  if (code === "REGISTERED_UNVERIFIED" || (known && code !== "VERIFIED")) {
-    const canCheck = Boolean(known?.assetId);
+  if (code === "REGISTERED_UNVERIFIED" || code === "OBJECT_CHANGED" || (hint && code !== "VERIFIED")) {
+    const canCheck = Boolean(hint?.assetId) && fresh && code !== "MISSING";
+    const why = !hint ? "Not available until the current document can be identified (see above)." : !fresh ? "Refresh the server status first." : "";
     parts.push(`<div class="eap-verify">
       <h5>Byte check</h5>
-      <p class="eap-muted">The server downloads the stored file, confirms it is a PDF, and records its size and fingerprint against your name. A registered file alone does not count until this check succeeds.</p>
+      <p class="eap-muted">The server downloads the stored file, confirms it is a PDF, and records its size and fingerprint against your name. You do not need the original file. A registered file alone does not count until this check succeeds.</p>
       <button type="button" class="eap-btn eap-btn--primary" data-eap-doc="verify" ${canCheck && !busy ? "" : "disabled"} aria-describedby="eapVerifyNeed">Run byte check\u2026</button>
-      <p id="eapVerifyNeed" class="eap-disabled-reason">${canCheck ? "" : "To check a file registered earlier, choose the same PDF again and press \u201cIdentify registered file\u201d. The server recognises an identical file and returns its record without creating a new version."}</p>
-      ${canCheck ? "" : `<button type="button" class="eap-btn eap-btn--secondary" data-eap-doc="identify" ${doc.file && insp?.ok && reasonOk && !busy ? "" : "disabled"}>Identify registered file</button>`}
+      <p id="eapVerifyNeed" class="eap-disabled-reason">${esc(canCheck ? "" : why)}</p>
     </div>`);
   }
   if (doc.message) parts.push(`<div class="eap-inline-msg eap-inline-msg--${esc(doc.messageTone || "info")}" role="${doc.messageTone === "danger" ? "alert" : "status"}">${doc.messageHtml || esc(doc.message)}</div>`);

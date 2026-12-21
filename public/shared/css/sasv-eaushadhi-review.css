@@ -4483,6 +4483,17 @@ body.sasv-eaushadhi-review .eap-table tbody tr:hover > th {
   }
 }
 
+/* Authoritative worklist status (programme layer): the server answer sits in every row, legacy checklist is history. */
+.eap-wl-note { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--border, #d9dee7); border-radius: 10px; background: var(--surface-2, #f6f8fb); font-size: 13px; line-height: 1.45; }
+.eap-wl-note p { margin: 0 0 6px; }
+.eap-wl-note p:last-child { margin-bottom: 0; }
+.eap-wl-cell { min-width: 190px; white-space: normal !important; vertical-align: top; }
+.eap-wl-sub { display: block; margin-top: 4px; font-size: 12px; line-height: 1.35; color: var(--muted, #5b6676); white-space: normal; }
+tr.eap-legacy-conflict .worklist-dots { opacity: .45; filter: grayscale(1); }
+tr.eap-legacy-conflict .worklist-dots::before { content: "Older checklist"; font-size: 11px; margin-right: 6px; color: var(--muted, #5b6676); }
+tr.eap-legacy-conflict td.eap-wl-cell { box-shadow: inset 3px 0 0 var(--warning, #b7791f); }
+@media (max-width: 700px) { .eap-wl-cell { min-width: 150px; } }
+
 /* UX-6.2: readable locked controls; enabled fields and buttons keep their styles. */
 body.sasv-eaushadhi-review :is(input, textarea).sasv-control:disabled,
 body.sasv-eaushadhi-review :is(input, textarea).sasv-control[readonly],
