@@ -3062,22 +3062,6 @@ body.sasv-eaushadhi-review #tab-composition .line-notes-row textarea {
   }
 }
 
-/* UX-6.2: readable locked controls; enabled fields and buttons keep their styles. */
-body.sasv-eaushadhi-review :is(input, textarea).sasv-control:disabled,
-body.sasv-eaushadhi-review :is(input, textarea).sasv-control[readonly],
-body.sasv-eaushadhi-review select.sasv-control:disabled {
-  background: var(--sasv-surface-soft);
-  color: var(--sasv-text-secondary);
-  -webkit-text-fill-color: var(--sasv-text-secondary);
-  border-color: var(--sasv-border);
-  cursor: not-allowed;
-  outline: none;
-  box-shadow: none;
-  opacity: 1;
-  user-select: text;
-  -webkit-user-select: text;
-}
-
 /* ===================================================================================================== */
 /* Programme layer (navigation, overview, licensed products, workspace status/documents).                 */
 /* Lives in this network-first stylesheet so public/sw.js (a WP10 G2 protected path) is left untouched.   */
@@ -3800,7 +3784,7 @@ html.eap-scroll-lock body {
   align-items: center;
   flex: 1 1 240px;
   min-width: 0;
-  max-width: 480px;
+  max-width: 30rem;
 }
 .eap-search > svg {
   position: absolute;
@@ -4055,7 +4039,7 @@ html.eap-scroll-lock body {
     width: auto;
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 521px) {
   .eap-view-head {
     flex-direction: column;
   }
@@ -4196,7 +4180,7 @@ html.eap-scroll-lock body {
 .eap-dialog.is-busy {
   cursor: progress;
 }
-@media (max-width: 520px) {
+@media (max-width: 521px) {
   .eap-dialog-backdrop {
     align-items: flex-end;
     padding: 0;
@@ -4338,7 +4322,7 @@ html.eap-scroll-lock body {
   display: grid;
   gap: var(--sasv-space-3);
 }
-@media (max-width: 520px) {
+@media (max-width: 521px) {
   .eap-fresh {
     margin-left: 0;
     width: 100%;
@@ -4419,7 +4403,7 @@ body.sasv-eaushadhi-review .workflow-nav .workflow-step {
     margin-top: 0;
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 521px) {
   body.sasv-eaushadhi-review.ea-mode-programme .page-header .page-sub:not(#signedInRole) {
     display: none;
   }
@@ -4497,4 +4481,20 @@ body.sasv-eaushadhi-review .eap-table tbody tr:hover > th {
   .eap-table--stack td[data-label] .eap-badge {
     white-space: normal;
   }
+}
+
+/* UX-6.2: readable locked controls; enabled fields and buttons keep their styles. */
+body.sasv-eaushadhi-review :is(input, textarea).sasv-control:disabled,
+body.sasv-eaushadhi-review :is(input, textarea).sasv-control[readonly],
+body.sasv-eaushadhi-review select.sasv-control:disabled {
+  background: var(--sasv-surface-soft);
+  color: var(--sasv-text-secondary);
+  -webkit-text-fill-color: var(--sasv-text-secondary);
+  border-color: var(--sasv-border);
+  cursor: not-allowed;
+  outline: none;
+  box-shadow: none;
+  opacity: 1;
+  user-select: text;
+  -webkit-user-select: text;
 }
