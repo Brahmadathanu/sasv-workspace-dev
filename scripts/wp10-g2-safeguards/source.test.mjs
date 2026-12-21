@@ -15,6 +15,7 @@ import { fillPlannerClientApproved, FILL_PLANNER_CLIENT_BLOBS, FILL_PLANNER_CLIE
 import { pmBomDeltaApproved, normaliseApprovedSwDelta, WP11_PM_BOM_PATH } from "./wp11-approved-delta.mjs";
 
 import { EI_R8_FINAL_CLIENT_BRANCH, EI_R8_FINAL_CLIENT_BLOBS, RUNTIME_RELIABILITY_BRANCH, RUNTIME_RELIABILITY_BLOBS } from "./ei-approved-delta.mjs";
+import { EAUSHADHI_CLOSURE_BRANCH, EAUSHADHI_CLOSURE_PINS, eaushadhiClosureApproved, eaushadhiClosureScopeViolations } from "./ei-approved-delta.mjs";
 import { EAUSHADHI_SERVER_BRANCH, EAUSHADHI_SERVER_PINS, eaushadhiServerApproved, eaushadhiServerScopeViolations, eiServerApproved as eaLaneControlEiServerApproved, EI_BRANCH as eaLaneControlEiBranch, EI_SERVER_BLOBS as eaLaneControlEiServerBlobs } from "./ei-approved-delta.mjs";
 import { eiRetirementDeletionApproved, EI_FINAL_RETIREMENT_BRANCH, EI_FINAL_RETIREMENT_DELETIONS, EI_FINAL_RETIREMENT_BLOBS, EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS, EI_KYC_OVERVIEW_CLIENT_BRANCH, EI_KYC_OVERVIEW_CLIENT_BLOBS, eiKycOverviewPins, eiPeriodicPins, EI_PERIODIC_CLIENT_BRANCH, EI_PERIODIC_CLIENT_BLOBS, EI_KYC_WORKBENCH_BRANCH } from "./ei-approved-delta.mjs";
 
@@ -113,15 +114,24 @@ test("S6 proposal sources stay outside supabase/; only receipt/hash/branch-pinne
       "e-Aushadhi server lane: every supabase path must be an exact pinned added file");
   }
   const eaApproved = (f) => eaBranch && eaushadhiServerApproved(f, branch, safeBlob(f), safeWorking(f), statusOf.get(f));
+  // e-Aushadhi support-document read closure lane (PR #668): exact branch, exact pinned paths and blobs, evaluated as a whole.
+  const closureBranch = branch === EAUSHADHI_CLOSURE_BRANCH;
+  const closureFacts = (f) => ({ status: statusOf.get(f), committed: safeBlob(f), working: safeWorking(f), previous: statusOf.get(f) === "A" ? null : git("rev-parse", `origin/main:${f}`).trim() });
+  if (closureBranch) {
+    const untrackedClosure = git("ls-files", "--others", "--exclude-standard", "supabase").split("\n").filter(Boolean);
+    assert.deepEqual(eaushadhiClosureScopeViolations(branch, supa.map((f) => ({ path: f, ...closureFacts(f) })), EAUSHADHI_CLOSURE_PINS, untrackedClosure), [],
+      "e-Aushadhi closure lane: every supabase path must be an exact pinned change");
+  }
+  const closureApproved = (f) => closureBranch && eaushadhiClosureApproved(f, branch, closureFacts(f), EAUSHADHI_CLOSURE_PINS);
   for (const f of supa) {
-    if (eaApproved(f)) continue;
+    if (eaApproved(f) || closureApproved(f)) continue;
     if (eiServerApproved(f, branch, eiBlob(f), eiWorkingBlob(f))) continue;
     if (misG7PinnedFileApproved(f, readCommitted(f), branch, REVIEWED_MIS_G7_FILES)) continue;   // MIS G7: installed migration / isolated PG harness, content-pinned by SHA-256 on its own branch only
     assert.equal(branch, BRANCH, `new registration only on the owner-approved server lane: ${f}; committed=${eiBlob(f)}; working=${eiWorkingBlob(f)}`);
     assert.ok(inventory.has(f), `unapproved supabase path: ${f}`);
     assert.equal(sha256(readCommitted(f)), inventory.get(f), `applied payload changed: ${f}`);
   }
-  assert.deepEqual(rejectedProtectedPaths(supa.filter(f=>!eaApproved(f)&&!eiServerApproved(f,branch,eiBlob(f),eiWorkingBlob(f))), false, { headBranch: branch, readText: readCommitted }), []);
+  assert.deepEqual(rejectedProtectedPaths(supa.filter(f=>!eaApproved(f)&&!closureApproved(f)&&!eiServerApproved(f,branch,eiBlob(f),eiWorkingBlob(f))), false, { headBranch: branch, readText: readCommitted }), []);
   assert.equal(fs.existsSync(path.join(root, "supabase/draft-proposals")), false);
   assert.ok(fs.existsSync(path.join(root, "docs/master-data-costing/WP10_G2_UNAPPLIED_SQL_PROPOSALS")));
   const added = git("diff", "--name-status", "origin/main", "--", "supabase/migrations").split("\n").filter((l) => /^A/.test(l));

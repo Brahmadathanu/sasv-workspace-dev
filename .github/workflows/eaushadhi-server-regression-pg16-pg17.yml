@@ -1,0 +1,58 @@
+name: e-Aushadhi server regression (isolated PostgreSQL 16 and 17)
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/*eaushadhi*"
+      - "supabase/tests/eaushadhi/**"
+      - "scripts/eaushadhi-server-*.mjs"
+      - ".github/workflows/eaushadhi-server-regression-pg16-pg17.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: ["16", "17"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git fetch --no-tags origin main:refs/remotes/origin/main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Runner safety and verifier tests (no database)
+        run: node --test scripts/eaushadhi-server-runner-safety.test.mjs scripts/eaushadhi-server-support-doc-verify.test.mjs
+      - name: Server version
+        env:
+          PGPASSWORD: fixture_only
+        run: psql -X -h 127.0.0.1 -U postgres -d postgres -Atc "select version()"
+      - name: Full regression in a throw-away database of a disposable service container (never production)
+        env:
+          PGPASSWORD: fixture_only
+          EAUSHADHI_TEST_PG_URL: postgres://postgres:fixture_only@127.0.0.1:5432/postgres
+        # explicit pipefail: a failing regression must fail this step even though its output is piped through tee
+        shell: bash
+        run: |
+          set -eo pipefail
+          node scripts/eaushadhi-server-final-regression.mjs 2>&1 | tee "$RUNNER_TEMP/regression.txt"
+      - name: Evidence summary
+        if: always()
+        run: grep -E "pre-gate|suites executed|RESULT|^FAIL|perf:" "$RUNNER_TEMP/regression.txt" || true

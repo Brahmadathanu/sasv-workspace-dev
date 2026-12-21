@@ -76,7 +76,7 @@ An identity blocker forces `overall_status = IDENTITY_CONFLICT`, never complete,
 ### 4.1 Product readiness (item of `inventory.items[]`, and `rpc_eaushadhi_product_readiness_v1`)
 `product_id, canonical_product_name, licence_identity{…}, system_of_medicine, classification,
 source_status (NO_SOURCE|PARTIAL|COMPLETE), attachment_status{required_count,complete_count,approved_product_copy,
-shelf_life_support_document,blockers}, terminology_status (NO_SOURCE|MISSING_MAPPING|CANDIDATE_ONLY|VERIFIED),
+shelf_life_support_document,blockers,supporting_document_detail}, terminology_status (NO_SOURCE|MISSING_MAPPING|CANDIDATE_ONLY|VERIFIED),
 terminology_detail{lines,verified,candidate_only,missing}, verification_status (NOT_STARTED|PARTIAL|COMPLETE),
 approval_status (NOT_STARTED|PARTIAL|STALE|COMPLETE), product_details, composition, qc_register, overall_status,
 portal_ready, blockers[{category,code}], next_required_action, row_version (workflow row), content_hash{…},
@@ -389,3 +389,7 @@ than the two files, stop and report.
     `generation_status` (`VERIFIED`/`FAILED`) are written by the recorder. After rollback the state is simply no longer read. To invalidate a
     specific check, an approved service-role script resets `integrity_status` to `UNVERIFIED_BYTES`, `generation_status` to `SOURCE` and removes the
     `verified_*` keys, with its own audit row; blanket resets are not part of rollback.
+
+## Amendment 2026-12-21 — supporting-document identity (single canonical read)
+
+`rpc_eaushadhi_product_readiness_v1` returns one additional nested object, `attachment_status.supporting_document_detail`, and nothing else changes (name, signature, permission, errors 22023/P0002/42501, every pre-existing key and value). Keys: `applies` (true|false|null), `available`, `unavailable_reason` (null|SCOPE_UNCONFIRMED|CLASSIFICATION_UNCONFIRMED|CURRENT_MAPPING_CONFLICT|ASSET_UNAVAILABLE|INTEGRITY_UNAVAILABLE), `current` (null | `asset_id`, `original_file_name`, `file_size_bytes`, `claimed_sha256`, `registered_at`, `registered_by_user_id`, `verified_at`, `verified_by_user_id`, `verified_sha256`, `verified_size_bytes`), `history` (up to 20 historical, nullable entries `asset_id`, `original_file_name`, `registered_at`, `superseded_at`, `last_state`; never usable for readiness, verification or replacement). When `available` is false, `current` is null, `history` is empty and document actions must be disabled. `registered_*` come only from the latest governed registration audit event of that product and asset, `verified_*` only from the exact trusted verification event that matches the stored metadata while the canonical state is VERIFIED; absent evidence is null, never invented. Inventory and programme summary are unchanged. Candidate, not deployed: see SUPPORT_DOCUMENT_READ_SERVER_RECEIPT_20261221.md.
