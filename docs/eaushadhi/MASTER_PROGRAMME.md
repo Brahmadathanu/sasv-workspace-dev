@@ -1,3 +1,7 @@
+<!-- Latest acceptance checkpoint -->
+
+> 2026-12-21 — Owner-reported live PWA acceptance on deployed support verifier v2: viewer balublablee@gmail.com HTTP 403 FORBIDDEN pass=true; editor drbrahmadathanu@gmail.com HTTP 404 SUPPORT_DOCUMENT_NOT_CURRENT pass=true, using nonexistent product/asset 999999999. Both browser requests completed, establishing effective CORS access; standalone OPTIONS status not separately captured. JWT remains enabled. Server development freeze recommended; real current PDF byte verification and replaced-object acceptance remain open, to be separately authorized and conducted with genuine evidence or disposable fixture. No portal writes or client implementation authorized by these receipts. See SERVER_PRODUCTION_RECEIPT_20261221.md.
+
 # E-AUSHADHI AUTOMATION — MASTER PROGRAMME
 
 ## 21 December 2026 — deployed, partial acceptance
