@@ -83,3 +83,9 @@ Not production-ready on fixture evidence; ready for approval. Migration `supabas
 
 ## 8. Client contract
 Busy: HTTP 409 `{"code":"PT409","message":"REPORT_GENERATION_BUSY"}`; show "Another report is being generated, retry shortly"; no automatic retry loop. A section the user may not see returns 200 `WITHHELD` even while the system is busy. New `incurred_material` fields are additive; older clients ignore them.
+
+## 9. Final migration and exact-head regression
+- Migration `supabase/migrations/20261221061721_ei_periodic_final_safety_wip_641.sql`: md5 `adaaaa5d3dff03deaa3d363d9a8ba85e`, sha256 `025c141b800411cf421aaa0e2302cff69b16859fe5aaa6abdcd42d723d50466d`. Rollback `final-safety-wip-641-rollback.sql` md5 `eb53717be5cdf9cfbd04039c641a5c42`.
+- Code head `a1f73470` (last code change) and documentation head `4fc61650`: hosted CI green on both. Periodic reporting server acceptance run 50747051418 (`a1f73470`) and 50747173827 (`4fc61650`); SASV inventory readiness runs 50747051234 and 50747173821; `explorer-chromium` and the Netlify checks passed.
+- Hosted logs read for jobs `isolated (16)` (156595535385, PostgreSQL 16.16) and `isolated (17)` (156595535599, PostgreSQL 17.12) at `4fc61650`: `FINAL_SAFETY_WIP_641_PARITY_PASS`, `_ROLLBACK_PASS`, `_PASS` (twice each: standalone and in the savepoint chain), `_SIGNED_HTTP_PASS`, `_CONCURRENCY_PASS` once each, plus every earlier notice (`FINAL_SERVER_641_*`, `VALUATION_641B_SERVER_PASS`, material priority and requirement-exception signed HTTP). Busy refusals max 0.011 s on both versions; ceiling enforced at 30.0 s and gate released. The `ERROR` lines in the logs are the expected server-side messages of the negative tests (busy, cancel, statement timeout, invalid parameter).
+- The three previously applied migrations and the protected CRLF-discrepancy migration are untouched; valuation totals are unchanged (parity tests).
