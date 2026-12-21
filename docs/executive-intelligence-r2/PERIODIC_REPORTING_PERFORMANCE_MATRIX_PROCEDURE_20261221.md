@@ -6,6 +6,8 @@ Authority: server package 20261221 section on production acceptance (24 sequenti
 - Client busy handling against the mock (HTTP 409 `PT409` / `REPORT_GENERATION_BUSY`): friendly message, no automatic retry, selections and previous report kept, manual retry works, double click = one request, export = zero extra RPCs (`final-lifecycle.test.mjs`).
 - Server admission control, 30 s ceiling and busy latency (max 0.013 s) are fixture-proven in the hosted PG16/PG17 jobs recorded in the server receipt section 9. No signed non-production environment is reachable from the agent session, so no substitute benchmark is claimed.
 
+Console assistance: `periodic-reporting-console-measure.js` records every run and pair (see `PERIODIC_REPORTING_OWNER_ACCEPTANCE_20261221.md`, section F); it is passive and enforces the stop rules by disabling Generate.
+
 ## 1. Preconditions and stop rules
 1. Quiet window; no import, month-end capture or other heavy job running; note the database baseline (uptime, temp files, active sessions, advisory locks) and the stats-reset time. Do not flush the database cache.
 2. Only owner-authorised, real accounts. Never share tokens or screenshots showing them. Record the role per session, redacted.
