@@ -327,6 +327,10 @@ deno_version = 2
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
+[functions.eaushadhi-support-doc-verify]
+# Platform JWT verification stays ON; the function additionally enforces edit permission itself.
+verify_jwt = true
+
 [analytics]
 enabled = true
 port = 54327

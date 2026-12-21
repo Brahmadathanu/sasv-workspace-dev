@@ -1,4 +1,11 @@
+<!-- Latest acceptance checkpoint -->
+
+> 2026-12-21 — Owner-reported live PWA acceptance on deployed support verifier v2: viewer balublablee@gmail.com HTTP 403 FORBIDDEN pass=true; editor drbrahmadathanu@gmail.com HTTP 404 SUPPORT_DOCUMENT_NOT_CURRENT pass=true, using nonexistent product/asset 999999999. Both browser requests completed, establishing effective CORS access; standalone OPTIONS status not separately captured. JWT remains enabled. Server development freeze recommended; real current PDF byte verification and replaced-object acceptance remain open, to be separately authorized and conducted with genuine evidence or disposable fixture. No portal writes or client implementation authorized by these receipts. See SERVER_PRODUCTION_RECEIPT_20261221.md.
+
 # E-AUSHADHI AUTOMATION — DECISION REGISTER
+
+## 21 December 2026 — deployed, partial acceptance
+PR #661 merged and both authorized migrations plus JWT verifier deployed. See [production receipt](SERVER_PRODUCTION_RECEIPT_20261221.md) for actual results and outstanding gates. This supersedes earlier deployment holds and candidate-only status; no client work or portal writes authorized. Formal acceptance remains pending.
 
 ## DEC-001 — Server-first authority
 **Status:** ACTIVE  
@@ -345,3 +352,45 @@ Dedicated task branches/worktrees, no direct implementation on main, server auth
 - Product 262 shows only "Already saved and confirmed on the portal."
 - Same-person text from stage saver data is informational only and never disables UI.
 - Gate get/set and save_authorization wait for PKG3a (Phase B).
+
+## 2026-12-20 — EA-SERVER-FINAL consolidated server completion (candidate)
+**Status:** CANDIDATE (draft PR; not applied to production)
+- DEC-EA-SF-1: Completeness is **derived**, never stored — one view, no snapshot, no manual completion flag. A product is COMPLETE only when identity, attachments, terminology and all three stages are PORTAL_VERIFIED with no EXECUTION blocker; one verified stage never completes a product.
+- DEC-EA-SF-2: Population = licensed products (not SKUs); identity problems are surfaced as blockers, never excluded.
+- DEC-EA-SF-3 (A1, now final): Proprietary products need one current SUPPORTING_DOCUMENT (shelf-life support) in addition to the approved copy.
+- DEC-EA-SF-4 (A2, now final): all three stages are mandatory; nothing is NOT_APPLICABLE.
+- DEC-EA-SF-5: QC READY_PROVISIONAL is portal-ready (decision of 2026-10-12) but is exposed as provisional and never counts as PORTAL_VERIFIED; QC dates are never inferred from lab analysis dates.
+- DEC-EA-SF-6: Data readiness is not execution authority; the Product-262 gate is only reported. No bulk portal execution, no native Save, no final Submit surface. `entry_status = SUBMITTED` is an EXECUTION blocker.
+- DEC-EA-SF-7: 13 legacy `rpc_eaushadhi_*` functions with anonymous EXECUTE are hardened (anon/PUBLIC revoked, authenticated retained).
+- DEC-EA-SF-8 (superseded by the final configuration): only the summary and inventory RPCs pin `jit = off` (27 s unpinned at 1,000 products); single-product readiness does not.
+- DEC-EA-SF-9: PR #122's nine SQL files are registered unexecuted, byte-identical to the live ledger (git blobs equal PR #122; the earlier 'CR bytes' remark for pkg1 was a character-vs-byte miscount, corrected in EA-SERVER-FINAL-CLOSURE); #122 itself is untouched and can be retired after this merges.
+- Finding (not fixed, out of scope): ≈52 live e-Aushadhi migrations are absent from the repository under their live versions; production is not replayable from the repo.
+
+
+
+## Owner decision and final server correction — 20 December 2026
+
+PR #661 candidate 54d53d7fc404984e27600178a7ae4b6746de30d4: Claude reports 284/284 isolated assertions, 8/8 named smokes, 44/51 wider smokes (same seven failures on baseline). Not deployed or accepted. Owner confirms A1: every Proprietary product requires one current shelf-life SUPPORTING_DOCUMENT in addition to approved copy; A2: Product Details, Composition and QC Register mandatory for every licensed product; A3: reconcile Product 262 DONE versus COMPLETE through read-only portal evidence, no fabricated facts or status override. Preserve ambiguity until resolved; no Save/Submit. Supporting-document registration is not trusted byte verification. Final correction must verify nine historical migration ledger matches (including four-CR discrepancy), inventory missing e-Aushadhi migration dependencies and prove compatibility with faithful isolated catalog, distinguish data readiness from execution authorization and completion, and rerun regression. Owner authorizes narrowly scoped WP-10 G2 safeguard correction for PR #661 exact branch and final blob hashes only; no wildcard or weakened existing checks. No merge, production deployment or client work authorized. Historical 46% programme baseline retained pending acceptance.
+
+
+## 2026-12-20 — EA-SERVER-FINAL-CLOSURE final continuation (candidate, PR #661, not deployed)
+
+- Owner decisions final: A1 (Proprietary needs current approved copy + current byte-verified supporting document; Classical not blocked), A2 (Product Details, Composition and QC Register mandatory, no NOT_APPLICABLE), A3 (Product 262 reconciliation read-only).
+- Added local-only Edge Function `eaushadhi-support-doc-verify` and service-only RPCs `rpc_eaushadhi_support_doc_byte_check_target_v1` / `rpc_eaushadhi_support_doc_record_byte_check_v1`; the recorder is bound to the current SUPPORTING_DOCUMENT of the product. QC report verification unchanged. No deployment.
+- Registered (unexecuted) the two historical foundation migrations recovered byte-exact from the live ledger; manifest 16/16.
+- Production grants fingerprint compared read-only: 142/143 rows equal, one documented stand-in divergence.
+- JIT pin retained only on summary and inventory RPCs (measured 27 s unpinned vs 0.2 s); removed from single-product readiness.
+- Regression 365/365 on PostgreSQL 16.15 and 17.12. Programme completion percentage unchanged pending independent acceptance. Product 262 remains incomplete.
+
+## 2026-12-21 — EA-SERVER-FINAL acceptance closeout (candidate, PR #661, not deployed)
+
+- Fixture honesty corrected: the fixture already loads the authoritative live `regulatory.eaushadhi_qc_readiness_v1` (md5 equal to production); the receipt wording "simplified" was stale. Real stand-ins that remain: `public.products`, `public.user_permissions_canonical`, `public.v_product_details`, `regulatory.licensed_product_scope` text. Full catalog equivalence is not claimed.
+- Owner-approved (by forwarding the package) exact bounded configuration change: `supabase/config.toml` gains only `[functions.eaushadhi-support-doc-verify]` with `verify_jwt = true`. The safeguard lane admits it as a single pinned `CONFIG_ENTRY` modification (control EA10/EA11).
+- Contract reconciled: service-role-only verifier paths are intentional; JIT pinned on summary and inventory only; exact COMPLETE/readiness predicates documented; historical migrations are never executed or inserted into the ledger (already recorded in production); rollback now covers objects, grants, document-integrity state and the audit/idempotency records.
+- Deployment order and commands documented, not executed. Programme completion percentage unchanged. Product 262 stays reconciliation-required.
+
+## 2026-12-21 — Final deployment resolution (candidate, PR #661)
+
+- Owner-approved narrow re-versioning of the two unapplied migrations to `20261221120000` / `20261221120100` (after ledger latest `20261220151237`); SQL bytes unchanged. Reason: the live ledger already contains later versions, and the SQL connector cannot pin versions.
+- Deployment mechanism: Supabase CLI from an isolated workspace on the owner's developer PC, aligned with `supabase migration fetch`, dry-run must list exactly the two files; no `--include-all`, repair, historical replay or manual ledger write. The connector is not used.
+- Production grants fingerprint comparison completed: 143/143 oracle rows equal; the extra rows are production-only functions/memberships. No deployment, merge or production change performed.

@@ -28,3 +28,6 @@ Karpooradi Thailam Product Details portal verification remains valid, but overal
 
 ## Current gate
 Investigate actual current dossier/evidence schema and portal/document requirements before implementing.
+
+## EA-SERVER-FINAL update (2026-12-20) — candidate
+Progress 20% → 45%. Class-specific requirements modelled in the projection: APPROVED_PRODUCT_COPY (all) plus one current SUPPORTING_DOCUMENT for Proprietary products (**assumption A1, owner to confirm**). New `rpc_eaushadhi_register_supporting_document_v1` (governed path, PDF, SHA-256, optimistic expected-asset check, idempotent, audited). Integrity: an asset without a digest or inactive is `ATTACHMENT_INTEGRITY_UNVERIFIED`, never complete. No documents were uploaded; live: 1 product with an approved copy.

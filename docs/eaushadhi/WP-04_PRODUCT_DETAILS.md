@@ -26,3 +26,6 @@ Generalize the already-proven Product Details pipeline into a bulk-safe, auditab
 
 ## Current gate
 Do not reopen Karpooradi Product Details absent verified exceptional need. Closure work resumes after WP-02/WP-03 contracts stabilize.
+
+## EA-SERVER-FINAL update (2026-12-20)
+No change to Product Details execution (75%). Stage state (preparation, validation, approval, portal status, active/ambiguous run, SUBMITTED) is now reported through the common projection; Product 262 restriction and the portal-entry gate are preserved and only reported.

@@ -1,4 +1,4 @@
-// Root-cause guard for the seven CR-bearing reviewed migrations: .gitattributes must mark them -text so a commit can never
+// Root-cause guard for the eight CR-bearing reviewed migrations: .gitattributes must mark them -text so a commit can never
 // re-normalise their bytes (which breaks the SHA-256 pins and fails integrated-pec).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ test("every committed migration containing CR is exempt from line-ending normali
     const attr = execFileSync("git", ["check-attr", "text", "--", f], { encoding: "utf8" });
     if (!/: text: unset\s*$/.test(attr.trim())) offenders.push(f);
   }
-  assert.equal(withCr, 7, "the CR-bearing reviewed migration set changed; review the pins and .gitattributes");
+  assert.equal(withCr, 8, "the CR-bearing reviewed migration set changed; review the pins and .gitattributes");
   assert.deepEqual(offenders, []);
 });
 test(".gitattributes keeps LF normalisation for all other migrations", () => {

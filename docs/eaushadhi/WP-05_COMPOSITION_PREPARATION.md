@@ -95,3 +95,6 @@ Current large per-ingredient cards are not yet the desired high-volume operator 
 
 ## Current gate
 The READY v1 boundary is frozen and may be consumed by WP-06 for controlled execution architecture. WP-05 remains open for source-path/manual-entry completion, high-volume UX, and representative multi-product acceptance; freezing the v1 boundary does not close WP-05.
+
+## EA-SERVER-FINAL update (2026-12-20) — candidate
+Progress 45% → 50%. `rpc_eaushadhi_prepare_stage_rows_v1` supersedes the one-time UX3 seed for reusable, idempotent, non-overwriting PENDING row preparation. Terminology state per line (VERIFIED / CANDIDATE_ONLY / MISSING_MAPPING) is surfaced; candidate (DRAFT) mappings are never promoted. Live: 6,895 line reviews, 3 VERIFIED, 3 with a selected reference; 24 DRAFT / 2 VERIFIED portal mappings.
