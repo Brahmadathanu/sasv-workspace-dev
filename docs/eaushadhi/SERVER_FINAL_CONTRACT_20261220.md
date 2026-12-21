@@ -273,6 +273,8 @@ deploy with `verify_jwt = true`). `POST {product_id:int>0, asset_id:int>0}`, `Au
 | already recorded | 200 | `already_checked` (no re-hash) |
 | recorder refusal | 409 | `OBJECT_CHANGED` / `INVALID_TRANSITION` / `RECORD_FAILED` |
 
+**Browser access (CORS), added 2026-12-21 after live PWA acceptance found the preflight rejected.** `OPTIONS` is answered first (204, no authentication, body, client, database or storage access). Exact-match origin allow-list, no wildcard, no credentials mode: `https://sasv-utilities-hub.netlify.app` (production PWA) and `http://localhost:3000` (Electron embedded loopback app, `electron/security-hardening.js` `appOrigin`). Allowed methods `POST, OPTIONS`; allowed headers `authorization, apikey, content-type, x-client-info`; `Max-Age` 86400; `Vary: Origin`. Every application-generated response (200/400/401/403/404/405/409/422/500) carries the allow-origin header for an allowed origin; any other origin gets none (preflight 403). CORS is a browser read gate only: JWT verification (`verify_jwt = true`) and every permission, binding and verification rule are unchanged. Open evidence: confirm on the deployed function that the Supabase gateway forwards the unauthenticated `OPTIONS` preflight to the function under `verify_jwt = true` (documented platform behaviour; not provable offline).
+
 `eaushadhi-qc-report-verify` is unchanged. Out of scope here (named dependencies): a `supabase/config.toml` function entry, and
 the client/worker that invokes the verifier. Proved by `supabase/tests/eaushadhi/12_support_doc_verifier_acceptance.sql` (22) and
 `scripts/eaushadhi-server-support-doc-verify.test.mjs` (9 mocked Edge Function tests).
