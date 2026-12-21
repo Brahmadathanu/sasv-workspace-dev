@@ -161,3 +161,12 @@ PR #659 stays untouched until the consolidated final client package is issued. T
 3. **Footer:** the verified signed-in exporter display name and export date and time in IST only; no source token or administrative paragraph; safe verified fallback required if the profile is unavailable.
 4. **Exports and requests:** PDF and CSV exact row parity including source decimals for all seven selections; no statement PNG; management report screen, PDF and PNG from one response with no extra fetch at export; no simultaneous client requests; friendly handling of 409 `REPORT_GENERATION_BUSY` (manual retry only) and of a 30 s timeout.
 5. **Process:** new exact-blob approvals and a cache token for changed protected paths; owner phone acceptance; explicit merge approval; production signed-in acceptance including the 24 + 8 matrix in bounded sessions.
+
+## 15. Merge and server closure (21 Dec 2026)
+- PR #660 squash-merged to `main` at `cfb626d2297fb924e666e1ddda833978fca2f4b9`, pinned to the accepted head `97f65062e677f661216fa21c8ee00a63b3a553ce` (CI green on that head, mergeable clean). Owner approval given in writing for that exact head.
+- Production reconciliation (read-only, at merge): ledger holds `20261220144144`, `20261220144933`, `20261220151237` and `20261221074459 ei_periodic_final_safety_wip_641`; `report_admission_v1` md5 `afda24bcc08c2b4dc516c45c4c0c6ea3`. The merged migration blob has MD5 `adaaaa5d3dff03deaa3d363d9a8ba85e` and SHA256 `025c141b…0466d`, equal to the applied package. No migration was reapplied. The CRLF discrepancy on `20261220060311_ei_periodic_final_operational_641.sql` is preserved (file unchanged on main).
+- Server implementation and preliminary production acceptance (Option A) are recorded as complete.
+- Deferred: upstream optimisation (`v_mrp_rm_by_batch`), subject to the final 24 + 8 matrix and subsequent monitoring. Reopen only on over 20 s, a timeout, a restart or a health deterioration.
+- Monitored consideration: monthly report still spills about 150 MB of temporary disk per generation; watch temp-file volume and report latency during operations.
+- Separate maintenance item (not part of this workflow): two `permission denied for table user_presence` errors in the PostgreSQL log at 08:06 UTC on 21 Dec 2026, unrelated to reporting; investigate separately.
+- Remaining: full 24 + 8 authenticated matrix in bounded sessions during final client acceptance; consolidated final client package for PR #659 (open, untouched, head `369b51e9`); issue #641 stays open; no Electron release.
