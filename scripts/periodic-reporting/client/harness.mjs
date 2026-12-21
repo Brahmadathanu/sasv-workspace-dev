@@ -16,13 +16,13 @@ const STUB = `export function createClient(url, key) {
   const listeners = [];
   window.__authListeners = listeners;
   const self = { supabaseUrl: url, supabaseKey: key, schema() { return self; },
-    auth: { getSession: async () => ({ data: { session: window.__noSession ? null : session } }), onAuthStateChange(cb) { listeners.push(cb); return { data: { subscription: { unsubscribe() {} } } }; } },
+    auth: { getUser: async () => ({ data: { user: window.__exporter === undefined ? { id: "00000000-0000-4000-8000-0000000000aa", email: "stub@example.test", user_metadata: { full_name: "Test Exporter" } } : window.__exporter } }), getSession: async () => ({ data: { session: window.__noSession ? null : session } }), onAuthStateChange(cb) { listeners.push(cb); return { data: { subscription: { unsubscribe() {} } } }; } },
     rpc: async (name, args) => { const r = await fetch(url + "/rest/v1/rpc/" + name, { method: "POST", headers: { apikey: key, Authorization: "Bearer stub-token", "Content-Type": "application/json" }, body: JSON.stringify(args || {}) }); const t = await r.text(); const b = t ? JSON.parse(t) : null; return r.ok ? { data: b, error: null } : { data: null, error: { code: b && b.code, message: b && b.message, status: r.status } }; },
   };
   return self;
 }`;
 
-export const TOKEN_A = "20261220-pr23", TOKEN_B = "20261220-pr24";
+export const TOKEN_A = "20261221-pr25", TOKEN_B = "20261221-pr26";
 // Static server for public/. Also: "/sw-under-test.js" = the REAL public/sw.js with only the install-time PRECACHE list emptied (its hosts are not
 // reachable from every test machine); the fetch/caching logic is untouched. server.release.on simulates the next release by swapping the Periodic
 // Reporting cache-bust token in text assets; server.hits counts requests per URL (path + query).

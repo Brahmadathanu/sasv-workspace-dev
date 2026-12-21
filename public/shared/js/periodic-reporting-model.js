@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261220-pr23";
+import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261221-pr25";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -44,6 +44,20 @@ export function salesCoverageDays(doc) {
   }
   return { rows, differing: rows.filter((r) => r.differs).length, latestMapped: d.latest_mapped_date || null, latestRaw: d.latest_raw_date || null };
 }
+/** How much of the report period the sales evidence covers. { complete: true } when every day is observed; otherwise the observed days, the last observed date and a plain sentence.
+ *  An unobserved day is "not yet available", never a day of zero sales; a partially observed period is never described as complete. null when the coverage section is absent. */
+export function salesObservation(doc) {
+  const d = dataOf(doc, "sales_coverage"); if (!obj(d)) return null;
+  const sy = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null), from = sy(doc?.from), to = sy(doc?.to), through = sy(d.latest_mapped_date);
+  if (!from || !to) return null;
+  const day = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 86400000, total = day(to) - day(from) + 1;
+  const lag = arr(d.days_not_yet_available).map(sy).filter((x) => x && x >= from && x <= to);
+  const behind = through && through < to ? day(to) - Math.max(day(through), day(from) - 1) : 0, missing = Math.min(total, Math.max(new Set(lag).size, behind));
+  if (!missing) return { complete: true, total, observed: total };
+  const observed = total - missing, last = through && through >= from && through < to ? through : null;
+  return { complete: false, total, observed, missing, through: last, text: `${last ? `Sales evidence is available only through ${fmtDateOf(last)}: ` : ""}${observed} of ${total} day${total === 1 ? "" : "s"} observed, so the sales figures are partial, not a full ${doc.kind === "daily" ? "day" : doc.kind === "weekly" ? "week" : "month"}. Days not yet available are not zero sales.` };
+}
+const fmtDateOf = (s) => new Date(`${s}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 /** Raw sales rows that never reach the mapped sales, with their financial significance, exactly as the server's sales_raw_unmapped states them. */
 export function rawUnmapped(doc) {
   const d = dataOf(doc, "sales_coverage");
@@ -198,7 +212,10 @@ export function fillingByProduct(rows) {
 }
 
 export const PIPELINE_ORDER = Object.freeze(["NOT_INITIATED", "WIP", "FG_BULK", "BOTTLED", "MIXED", "TRANSFERRED_ONLY"]);
-export const PIPELINE_STYLE = Object.freeze({ NOT_INITIATED: "grey", WIP: "amber", FG_BULK: "teal", BOTTLED: "blue", MIXED: "violet", TRANSFERRED_ONLY: "green" });
+// One stage palette for the screen, the infographic, the share image and the PDF. The colours differ in lightness (grey-scale values about 219/165/129/86/59), so the stages stay readable in black and white.
+export const STAGE_HEX = Object.freeze({ PLANNED: "#d5dde0", NOT_INITIATED: "#9aa9ad", WIP: "#b7791f", FG_BULK: "#0f766e", BOTTLED: "#1e3a8a", MIXED: "#6f56a8", TRANSFERRED_ONLY: "#147a6c" });
+export const STAGE_TONE_KEY = Object.freeze({ PLANNED: "stPlan", NOT_INITIATED: "stNot", WIP: "stWip", FG_BULK: "stFg", BOTTLED: "stBot", MIXED: "stMix", TRANSFERRED_ONLY: "stTr" });
+export const PIPELINE_STYLE = STAGE_TONE_KEY;
 export function pipelineVm(doc) {
   const s = sec(doc, "pipeline");
   const d = hasPayload(s) ? s.data : null;

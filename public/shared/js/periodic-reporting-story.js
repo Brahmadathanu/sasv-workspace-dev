@@ -1,12 +1,12 @@
 // Periodic Management Reporting — the report as a short story of the functional areas.
 // One summary per Executive Intelligence area (Sales Performance, Production Performance, Finished Goods, Materials Inventory, Finance, Alerts),
 // each led by its headline figure and ONE distinctive visual (comparison dots, tile mosaic, flow, rings, donuts, heat tiles). Server figures only.
-import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261220-pr23";
-import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261220-pr23";
-import * as M from "./periodic-reporting-model.js?v=20261220-pr23";
-import * as E from "./periodic-reporting-evidence.js?v=20261220-pr23";
+import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261221-pr25";
+import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261221-pr25";
+import * as M from "./periodic-reporting-model.js?v=20261221-pr25";
+import * as E from "./periodic-reporting-evidence.js?v=20261221-pr25";
 import { humanise } from "./ei-production-model.js?ei-r8=24";
-import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261220-pr23";
+import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261221-pr25";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -139,8 +139,9 @@ export function priorityHtml(doc, compact) {
 }
 /** Raw sales rows that do not reach the mapped figures: the value is disclosed, never hidden. */
 export function unmappedHtml(doc) {
-  const ru = M.rawUnmapped(doc); if (!ru || !ru.unmapped) return "";
-  return `<p class="pr-callout pr-callout-amber" data-unmapped-sales="1"><b>${esc(inrWords(ru.value))}</b> of sales (${esc(fmtInt(ru.unmapped))} of ${esc(fmtInt(ru.rows))} raw rows${ru.share != null ? `, ${esc(fmtPct(ru.share))} of raw sales value` : ""}) is not in the mapped figures above because the item or location is not yet matched.${ru.top.length ? ` Largest: ${esc(ru.top.slice(0, 2).map((x) => x.item).join(", "))}.` : ""}</p>`;
+  const so = M.salesObservation(doc), obs = so && !so.complete ? `<p class="pr-callout pr-callout-amber" data-sales-observation="1">${esc(so.text)}</p>` : "";
+  const ru = M.rawUnmapped(doc); if (!ru || !ru.unmapped) return obs;
+  return obs + `<p class="pr-callout pr-callout-amber" data-unmapped-sales="1"><b>${esc(inrWords(ru.value))}</b> of sales (${esc(fmtInt(ru.unmapped))} of ${esc(fmtInt(ru.rows))} raw rows${ru.share != null ? `, ${esc(fmtPct(ru.share))} of raw sales value` : ""}) is not in the mapped figures above because the item or location is not yet matched.${ru.top.length ? ` Largest: ${esc(ru.top.slice(0, 2).map((x) => x.item).join(", "))}.` : ""}</p>`;
 }
 /** The share-image form: one callout and one fine-print line, the same figures as the full section. */
 export function priorityCompact(doc) {

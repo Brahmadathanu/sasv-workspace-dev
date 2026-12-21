@@ -2,10 +2,11 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261220-pr23";
-import { esc } from "./periodic-reporting-charts.js?v=20261220-pr23";
-import * as M from "./periodic-reporting-model.js?v=20261220-pr23";
-import * as E from "./periodic-reporting-evidence.js?v=20261220-pr23";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261221-pr25";
+import { esc } from "./periodic-reporting-charts.js?v=20261221-pr25";
+import * as M from "./periodic-reporting-model.js?v=20261221-pr25";
+import * as E from "./periodic-reporting-evidence.js?v=20261221-pr25";
+import { footerText } from "./periodic-reporting-footer.js?v=20261221-pr25";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -63,6 +64,7 @@ function salesCard(doc, mk) {
   if (terr) rows.push(row("Leading assigned territory", `${terr.label} · ${inrWords(terr.current)}`));
   if (tl?.unassigned) rows.push(row("Not assigned to a territory", `${inrWords(tl.unassigned.value)}${tl.unassigned.share != null ? ` · ${fmtPct(tl.unassigned.share)}` : ""}`, "warn"));
   if (prod) rows.push(row("Leading product", `${prod.label} · ${inrWords(prod.current)}`));
+  { const so = M.salesObservation(doc); if (so && !so.complete) rows.push(row("Sales evidence", so.through ? `through ${fmtDate(so.through)}` : `${so.observed} of ${so.total} days`, "warn", so.text)); }
   { const ru = M.rawUnmapped(doc); if (ru && ru.unmapped) rows.push(row("Sales not mapped to a product", `${inrWords(ru.value)}${ru.share != null ? ` · ${fmtPct(ru.share)} of raw sales` : ""}`, "warn", `${fmtInt(ru.unmapped)} of ${fmtInt(ru.rows)} raw rows are not in the mapped figures: the item or location is not yet matched`)); }
   // Package counts and distinct purchasing customers are the server's whole-scope figures for the period (never a sum of the rows' customer counts).
   const tc = terrR?.totals?.cur;
@@ -228,13 +230,13 @@ const groupsHtml = (c, p, drop = () => false) => (c.groups || []).filter((g) => 
 const datesHtml = (c, cls) => (c.dates?.length ? `<p class="${cls}">${c.dates.map(esc).join(" ")}</p>` : "");
 
 // Infographic models for the two redesigned cards (no tables): the active pipeline as a segmented bar with stage lines, and RM / PM / IND category bands.
-const STAGE_TONE = { NOT_INITIATED: "grey", WIP: "amber", FG_BULK: "teal", BOTTLED: "blue", MIXED: "violet" };
+const STAGE_TONE = M.PIPELINE_STYLE;
 export function pipelineInfo(mx, ev) {
   const ok = ev?.status === "OK", gap = ok ? new Map(ev.stages.map((x) => [x.state, x.missingEither])) : null;
   const q = null;
   return {
     total: fmtInt(mx.total), gap: ok ? { t: fmtInt(ev.missingEither), warn: ev.missingEither > 0 } : { t: "—", unk: true },
-    stages: mx.rows.map((r) => ({ state: r.state, tone: STAGE_TONE[r.state] || "grey", label: r.label, n: r.batches, count: fmtInt(r.batches), gap: gap && gap.has(r.state) ? { t: fmtInt(gap.get(r.state)), warn: gap.get(r.state) > 0 } : { t: "—", unk: true } })),
+    stages: mx.rows.map((r) => ({ state: r.state, tone: STAGE_TONE[r.state] || "stNot", label: r.label, n: r.batches, count: fmtInt(r.batches), gap: gap && gap.has(r.state) ? { t: fmtInt(gap.get(r.state)), warn: gap.get(r.state) > 0 } : { t: "—", unk: true } })),
     date: mx.read ? fmtDate(mx.read) : "", headline: gateNote(mx, ev), q,
   };
 }
@@ -362,10 +364,11 @@ export function dashboardHtml(doc, details = {}, extra = "") {
 }
 
 // The briefing as one self-contained block.
-export function briefingHtml(doc, { header = true, footer = true, cls = "" } = {}) {
+export function briefingHtml(doc, { header = true, footer = true, cls = "", exporter = null } = {}) {
   const cards = infographicCards(doc), by = Object.fromEntries(cards.map((c) => [c.id, c]));
   const head = header ? `<header class="pb-head"><span class="pb-org">${esc(ORG_NAME)}</span><h1>${esc(KINDS[doc.kind].title)}</h1><p>${esc(briefingDate(doc))}</p></header>` : "";
-    const foot = footer ? `<footer class="pb-foot">Prepared ${esc(fmtInstant(doc.generated_at))}</footer>` : "";
+  // An exported image carries the verified exporter and the export time; the on-screen briefing keeps the report's own preparation time.
+  const foot = footer ? `<footer class="pb-foot">${exporter ? esc(footerText(exporter)) : `Prepared ${esc(fmtInstant(doc.generated_at))}`}</footer>` : "";
   return `<div class="pr-card pr-brief ${cls}" data-card="infographic">${head}${["sales", "production", "fg", "materials", "finance"].map((id) => (by[id] ? cardHtml(by[id]) : "")).join("")}${foot}</div>`;
 }
 

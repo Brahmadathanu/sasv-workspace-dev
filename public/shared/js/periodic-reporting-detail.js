@@ -1,10 +1,10 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261220-pr23";
-import { esc } from "./periodic-reporting-charts.js?v=20261220-pr23";
-import * as M from "./periodic-reporting-model.js?v=20261220-pr23";
-import * as E from "./periodic-reporting-evidence.js?v=20261220-pr23";
-import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261220-pr23";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261221-pr25";
+import { esc } from "./periodic-reporting-charts.js?v=20261221-pr25";
+import * as M from "./periodic-reporting-model.js?v=20261221-pr25";
+import * as E from "./periodic-reporting-evidence.js?v=20261221-pr25";
+import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261221-pr25";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -32,6 +32,7 @@ function sales(doc) {
   const t = M.salesTriple(doc, "sales");
   const labs = { daily: ["The day", "Previous day", "Same day last year"], weekly: ["The week", "Previous week", "Same week last year"], monthly: ["The month", "Previous month", "Same month last year"] }[k];
   if (t) out.push(kv([[labs[0], esc(money(t.current?.amount))], [labs[1], esc(money(t.previous?.amount))], [labs[2], esc(money(t.prior?.amount))]], "Comparison"));
+  { const so = M.salesObservation(doc); if (so && !so.complete) out.push(note(so.text)); }
   { const ru = M.rawUnmapped(doc); if (ru && ru.unmapped) out.push(kv([["Value not in the mapped figures", esc(money(ru.value))], ["Raw rows not mapped", `${esc(fmtInt(ru.unmapped))} of ${esc(fmtInt(ru.rows))}`], ...(ru.share != null ? [["Share of raw sales value", esc(fmtPct(ru.share))]] : []), ...ru.causes.map((c) => [c.label, `${esc(c.rows === null ? "—" : fmtInt(c.rows))} rows · ${esc(c.value === null ? "—" : money(c.value))}`])], "Sales not mapped (disclosed, never hidden)")); }
   const cumKey = k === "monthly" ? "sales_fytd" : "sales_mtd";
   const t2 = M.dataOf(doc, cumKey) ? M.salesTriple(doc, cumKey) : null;
@@ -55,7 +56,7 @@ function evidenceDetail(doc, ev, qd) {
   else {
     const T = E.evidenceTable(ev);
     parts.push(table(T.head.map((h, i) => (i ? { h, n: 1 } : h)), T.rows.map((r) => [esc(r.label), ...r.cells.map((c) => esc(c))]), "Planning evidence by stage (current position)"));
-    parts.push(E.evidenceStatements(ev).map((x) => `<p class="ps-fine">${esc(x.text)}</p>`).join(""));
+    parts.push(E.evidenceStatements(ev, doc).map((x) => `<p class="ps-fine">${esc(x.text)}</p>`).join(""));
     const st = E.statusRows(ev);
     if (st.length) parts.push(table(["Stage", "Material", "Planning status", { h: "Batches", n: 1 }], st.map((r) => [esc(r.stage), esc(r.kind), esc(r.status), esc(fmtInt(r.n))]), "Every planning status by stage and material"));
     const mb = E.missingBasisRows(ev, doc);

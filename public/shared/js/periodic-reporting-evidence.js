@@ -3,8 +3,8 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261220-pr23";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261220-pr23";
+import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261221-pr25";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261221-pr25";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -200,7 +200,7 @@ export function evidenceUnavailable(ev) {
 const stageHead = (st) => `${st.label} (${fmtInt(st.batches)})`;
 const stageParts = (st, key, meta) => st[key].map((r) => ({ m: meta(r.code), n: r.n, code: r.code }));
 /** Sentences for the narrative, the PDF and the detail view: one per stage and material kind, each naming its cause. */
-export function evidenceStatements(ev) {
+export function evidenceStatements(ev, doc = null) {
   if (!ev || (ev.status !== "OK" && ev.status !== "EMPTY")) return [];
   if (ev.status === "EMPTY") return [{ tone: "note", text: evidenceUnavailable(ev) }];
   const out = [];
@@ -213,10 +213,20 @@ export function evidenceStatements(ev) {
       out.push({ tone, kind: key, stage: st.state, text: `${label}, ${st.label.toLowerCase()} (${batches(st.batches)}): ${parts.map((p) => `${batches(p.n)} ${pred(p.m, p.n)}`).join("; ")}.` });
     }
   }
-  if (ev.missingEither) out.push({ tone: "review", text: `${batches(ev.missingEither)} ${ev.missingEither === 1 ? "has" : "have"} a material requirement exception: no recorded mandatory requirement basis (raw material ${fmtInt(ev.missingRm)}, packing material ${fmtInt(ev.missingPm)}, both ${fmtInt(ev.missingBoth)}); a batch missing both is counted once. These are record gaps to close, not stock shortages.` });
-  else out.push({ tone: "note", text: "Every active batch has a recorded mandatory requirement basis for both raw and packing material." });
+  { const note = requirementExceptionNote(ev, doc); if (note) out.push({ tone: ev.missingEither || /^Requirement exceptions/.test(note) ? "review" : "note", text: note }); }
   out.push({ tone: "note", text: DISCLAIMER });
   return out;
+}
+/** The one sentence on material requirement exceptions, shared by every surface. With the deployed requirement-exception contract it states the distinct causes and never claims a blanket "no recorded
+ *  requirement basis"; for an older server it keeps the earlier reading. Empty when there is nothing to say. */
+export function requirementExceptionNote(ev, doc) {
+  const x = doc ? requirementExceptionsV1(doc) : null;
+  if (x?.established) {
+    const causes = [x.recipe ? `${fmtInt(x.recipe)} with no recorded recipe` : "", x.pack ? `${fmtInt(x.pack)} with no packing-material basis${x.both ? ` (${fmtInt(x.both)} with neither)` : ""}` : ""].filter(Boolean);
+    return `Requirement exceptions have distinct causes${causes.length ? `: ${causes.join(" and ")}` : ""}. The other readings (a later packing stage, residual bulk, not applicable) are listed by cause in the requirement exceptions, each with its own action and some needing none yet. They are record or planning exceptions, not stock shortages.`;
+  }
+  if (ev.missingEither) return `${batches(ev.missingEither)} ${ev.missingEither === 1 ? "has" : "have"} a material requirement exception: no recorded mandatory requirement basis (raw material ${fmtInt(ev.missingRm)}, packing material ${fmtInt(ev.missingPm)}, both ${fmtInt(ev.missingBoth)}); a batch missing both is counted once. These are record gaps to close, not stock shortages.`;
+  return "Every active batch has a recorded mandatory requirement basis for both raw and packing material.";
 }
 /** One short line for the cards: the two headline planning observations, never a readiness reading. */
 export function evidenceHeadline(ev) {

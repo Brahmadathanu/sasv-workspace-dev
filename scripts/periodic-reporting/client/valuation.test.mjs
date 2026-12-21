@@ -33,7 +33,7 @@ test("a provisional line is shown separately, never as an established value, and
   assert.ok(ln.some((l) => l.t === "avail" && /Established amount/.test(l.product) && l.value === "100.25") && ln.some((l) => l.t === "avail" && /Provisional amount, separate/.test(l.product) && l.value === "12.50"));
   assert.ok(ln.some((l) => l.t === "grand" && l.value === "" && /Incomplete/.test(l.remarks)) && !ln.some((l) => /Established plus provisional/.test(l.product)), "no combined total while lines are unavailable");
   const html = ST.statementHtml(doc, ["WIP", "FG_BULK", "BOTTLED"]);
-  assert.match(html, /data-valuation-classes="1"/); assert.match(html, /No statement total is shown/);
+  assert.match(html, /data-valuation-classes="1"/); assert.match(html, /Incomplete: no complete total is shown/);
 });
 test("a provisional value must rest on quantity and rate and cannot sit beside an established value; combined total only when nothing is missing", async () => {
   const bad = async (fn) => { const d = await withClasses(); fn(d.sections.wip.data); return ST.statementOf(d, ["WIP", "FG_BULK", "BOTTLED"]); };

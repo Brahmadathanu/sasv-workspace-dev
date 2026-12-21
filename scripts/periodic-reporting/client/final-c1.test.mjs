@@ -66,11 +66,11 @@ test("provisional lines carry a compact remark and one footnote shared by screen
   for (const s of Object.values(x.stage_status)) if (s.status === "AVAILABLE") s.complete = false;
   const st = ST.statementOf(d, ALL); assert.equal(st.state, "OK", st.why);
   const prov = ST.tableModel(st).filter((r) => r.status === "Provisional"); assert.equal(prov.length, 2);
-  assert.ok(prov.every((r) => r.remarks === "Provisional; see note 1"));
-  assert.equal(ST.noticeLines(st).filter((t) => /^Note 1/.test(t)).length, 1);
-  assert.equal((ST.statementHtml(d, ALL).match(/Note 1 — Provisional/g) || []).length, 1);
-  assert.equal((csvOf(d, ALL).match(/Note 1 — Provisional/g) || []).length, 1);
-  assert.match(pdfText(ST.statementPdf(d, ALL)), /Note 1/);
+  assert.ok(prov.every((r) => r.remarks === "Provisional"));
+  assert.equal(ST.noticeLines(st).filter((t) => t === ST.PROVISIONAL_NOTE).length, 1);
+  assert.equal((ST.statementHtml(d, ALL).match(/Provisional rates await Finance approval/g) || []).length, 1);
+  assert.equal((csvOf(d, ALL).match(/Provisional rates await Finance approval/g) || []).length, 1);
+  assert.match(pdfText(ST.statementPdf(d, ALL)), /Provisional rates await Finance approval\. Unavailable figures are left blank/);
 });
 test("all seven stage selections render with parity between screen rows, CSV rows and PDF", async () => {
   for (const sel of ST.stageCombinations()) {
