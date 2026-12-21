@@ -68,8 +68,8 @@ assert.match(modeAuthority, /panel\.setAttribute\("aria-hidden", "true"\)/);
 assert.match(modeAuthority, /dictionaryActive = mode === "reference-dictionary"/);
 assert.match(modeAuthority, /dictionaryButton\.disabled = dictionaryActive/);
 assert.match(modeAuthority, /dictionaryButton\.setAttribute\("aria-disabled", String\(dictionaryActive\)\)/);
-assert.match(control, /async function initPage\(\) \{\s*setAppMode\("queue"\)/);
-assert.match(control, /backFromReferenceDictionaryBtn[\s\S]*?closeWorkerMenu\(\)[\s\S]*?setAppMode\("queue"\)[\s\S]*?openReferenceDictionaryBtn[^\n]*focus/);
+assert.match(control, /async function initPage\(\) \{\s*programme = createProgrammeUi\(programmeHost\(\)\);\s*setAppMode\("programme"\)/);
+assert.match(control, /backFromReferenceDictionaryBtn[\s\S]*?closeWorkerMenu\(\)[\s\S]*?programme\?\.navigate\("overview"\)/);
 assert.match(css, /#mainPanel > section\[hidden\][\s\S]*?display: none !important/);
 
 assert.equal((html.match(/id="referenceDictionaryFilterBtn"/g) || []).length, 1);

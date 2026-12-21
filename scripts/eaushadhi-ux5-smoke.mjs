@@ -70,7 +70,8 @@ check(
   "Goal 2 openQcConfirm supports cancelLabel",
 );
 check(
-  control.includes('await confirmLeaveDirty("backToQueueBtn")')
+  control.includes('await leaveProduct("backToQueueBtn")')
+    && /async function leaveProduct\(returnFocus = "backToQueueBtn"\) \{\s*if \(!\(await confirmLeaveDirty\(returnFocus\)\)\) return false;/.test(control)
     && control.includes('await confirmLeaveDirty("homeBtn")')
     && control.includes('await confirmLeaveDirty("openReferenceDictionaryBtn")'),
   "Goal 2 leave confirm is awaited at exit paths",

@@ -110,7 +110,7 @@ self.addEventListener("fetch", (event) => {
     /\/shared\/js\/costing-feature-flags\.js$/.test(url.pathname) ||
     /\/shared\/js\/eaushadhi-review-.*\.js$/.test(url.pathname) ||
     /\/shared\/js\/eaushadhi-.*\.js$/.test(url.pathname) ||
-    /\/shared\/css\/sasv-eaushadhi-review\.css$/.test(url.pathname) ||
+    /\/shared\/css\/sasv-eaushadhi-(?:review|programme)\.css$/.test(url.pathname) ||
     // WP09 G2: launcher presentation (flag-gated) modules, and the two previously cache-first scripts that import
     // them, are served network-first so an installed PWA never pairs new code with a stale cached copy.
     // (Network-first bypasses an older cached entry, so no CACHE_NAME advance is needed.)

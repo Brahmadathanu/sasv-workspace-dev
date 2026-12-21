@@ -6,9 +6,10 @@
     <title>SASV WORKSPACE | e-Aushadhi Review &amp; Control</title>
     <link rel="stylesheet" href="css/style.css" />
     <link rel="stylesheet" href="css/sasv-eaushadhi-review.css" />
+    <link rel="stylesheet" href="css/sasv-eaushadhi-programme.css" />
   </head>
-  <body class="sasv-module sasv-module--app sasv-eaushadhi-review ea-mode-queue" data-theme="system">
-    <div class="page-header">
+  <body class="sasv-module sasv-module--app sasv-eaushadhi-review ea-mode-programme" data-theme="system">
+    <div class="page-header" id="eaPageHeader">
       <div>
         <h1>e-Aushadhi Review &amp; Control</h1>
         <div class="page-sub">
@@ -46,7 +47,23 @@
     </div>
     <div id="statusArea" role="status" aria-live="polite" hidden></div>
 
+    <div id="eaShell" class="ea-shell">
+      <button type="button" id="eaNavSelBtn" class="eap-nav-select" aria-haspopup="listbox" aria-expanded="false" aria-controls="eaNavSheet"></button>
+      <div id="eaNavScrim" class="eap-scrim" hidden></div>
+      <nav id="eaRail" class="eap-rail" aria-label="e-Aushadhi sections">
+        <button type="button" id="eaRailToggle" class="eap-rail-toggle" aria-expanded="false" aria-controls="eaRail" aria-label="Show section names"></button>
+        <div id="eaRailList" role="tablist" aria-orientation="vertical" aria-label="Sections"></div>
+      </nav>
+      <div id="eaNavSheet" class="eap-nav-sheet" role="dialog" aria-modal="true" aria-label="Choose a section" hidden>
+        <div class="eap-nav-sheet-head"><strong>Go to</strong><button type="button" id="eaNavSheetClose" class="eap-icon-btn eap-icon-btn--lg" aria-label="Close">&#10005;</button></div>
+        <ul id="eaNavSheetList" role="listbox" aria-label="Sections"></ul>
+      </div>
+      <div id="eaMain" class="ea-main">
     <div id="mainPanel">
+      <section id="programmePanel" class="ea-programme" aria-label="e-Aushadhi programme" aria-hidden="true" inert hidden>
+        <div id="programmeView"></div>
+      </section>
+
       <section id="queuePanel">
         <div id="worklistLoading" class="status-banner" role="status">Loading worklist...</div>
         <div id="worklistFallback" class="status-banner" hidden>
@@ -236,7 +253,8 @@
             <button type="button" class="workflow-step" role="tab" id="wf-tab-composition" data-tab="composition" aria-controls="tab-composition" aria-selected="false" aria-describedby="compositionActionHint">Composition <span class="composition-info-icon" aria-hidden="true"><span class="composition-info-glyph">i</span></span></button>
             <button type="button" class="workflow-step" role="tab" id="wf-tab-actions" data-tab="actions" aria-controls="tab-actions" aria-selected="false">Pharmacological Action</button>
             <button type="button" class="workflow-step" role="tab" id="wf-tab-qc" data-tab="qc" aria-controls="tab-qc" aria-selected="false">QC Register</button>
-            <button type="button" class="workflow-step" role="tab" id="wf-tab-evidence" data-tab="evidence" aria-controls="tab-evidence" aria-selected="false">Evidence</button>
+            <button type="button" class="workflow-step" role="tab" id="wf-tab-evidence" data-tab="evidence" aria-controls="tab-evidence" aria-selected="false">Documents</button>
+            <button type="button" class="workflow-step" role="tab" id="wf-tab-history" data-tab="history" aria-controls="tab-history" aria-selected="false">History</button>
             <button type="button" class="workflow-step" role="tab" id="wf-tab-readiness" data-tab="readiness" aria-controls="tab-readiness" aria-selected="false">Readiness</button>
           </div>
           <span id="compositionActionHint" class="composition-info-tooltip" role="tooltip">Changes save automatically. Verify when the section is correct.</span>
@@ -296,9 +314,12 @@
           <div id="tab-actions" class="tab-panel" role="tabpanel" data-tab-panel="actions" aria-labelledby="wf-tab-actions" hidden></div>
           <div id="tab-qc" class="tab-panel" role="tabpanel" data-tab-panel="qc" aria-labelledby="wf-tab-qc" hidden></div>
           <div id="tab-evidence" class="tab-panel" role="tabpanel" data-tab-panel="evidence" aria-labelledby="wf-tab-evidence" hidden></div>
+          <div id="tab-history" class="tab-panel" role="tabpanel" data-tab-panel="history" aria-labelledby="wf-tab-history" hidden></div>
           <div id="tab-readiness" class="tab-panel" role="tabpanel" data-tab-panel="readiness" aria-labelledby="wf-tab-readiness" hidden></div>
         </div>
       </section>
+    </div>
+      </div>
     </div>
 
     <script type="module" src="js/eaushadhi-review-control.js"></script>

@@ -358,13 +358,14 @@ export function createProgrammeUi(host) {
       <div class="eap-toolbar" role="search">
         <button type="button" class="eap-btn eap-btn--secondary eap-filter-btn" id="eapFilterBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="eapFilterPanel" data-eap-act="open-filters">${iconHtml("filter", 16)}<span>Filters</span><span class="eap-count" id="eapFilterCount" hidden></span></button>
         <div class="eap-search"><label class="eap-sr-only" for="eapSearch">Search by product name or ID</label>${iconHtml("search", 16)}<input id="eapSearch" type="search" inputmode="search" autocomplete="off" placeholder="Search name or ID" value="${esc(L.filters.search)}" /><button type="button" class="eap-icon-btn" id="eapSearchClear" aria-label="Clear search" ${L.filters.search ? "" : "hidden"}>\u2715</button></div>
-        <div class="eap-toolbar-actions" id="eapToolbarActions"></div></div>
+        <div class="eap-toolbar-actions" id="eapToolbarActions"></div>
+        <div id="eapFilterPanel" class="eap-filter-panel" role="dialog" aria-labelledby="eapFilterTitle" aria-modal="false" tabindex="-1" hidden></div></div>
       <div id="eapChips" class="eap-chips" aria-label="Active filters"></div>
       <div id="eapSelectionBar" class="eap-selection" hidden></div>
       <p id="eapCountLine" class="eap-count-line" role="status" aria-live="polite"></p>
       <div class="eap-list-wrap" id="eapListWrap"><div id="eapListBody"></div></div>
       <nav class="eap-pager" id="eapPager" aria-label="Pages"></nav>
-      <div id="eapFilterPanel" class="eap-filter-panel" role="dialog" aria-labelledby="eapFilterTitle" aria-modal="false" tabindex="-1" hidden></div></div>`;
+      </div>`;
     paintToolbarActions();
     paintChips();
     paintSelectionBar();
@@ -863,13 +864,26 @@ export function createProgrammeUi(host) {
     const d = S.summary.data;
     if (!d) await loadSummary({ quiet: true });
     const blocked = S.summary.data?.counts.blocked_count || 0;
-    if (!blocked || blocked > 200) return;
-    try {
+    if (!blocked || blocked > 200) {
+      annotateWorklist();
+    } else try {
       const out = await api.fetchInventory({ readiness: "EXECUTION_BLOCKED" }, { limit: 200 });
       for (const it of out.items) S.serverStatus.set(it.product_id, { overall: it.overall_status, next: it.next_required_action, asOf: out.asOf });
       annotateWorklist();
     } catch {
       /* the overlay is advisory; the worklist itself is unchanged */
+    }
+    // The legacy worklist hard-codes Product 262 as DONE. Read its server status so that override is never the only word.
+    const body = $("worklistBody");
+    const row262 = body?.querySelector('tr[data-product-id="262"]');
+    if (row262 && !S.serverStatus.has(262)) {
+      try {
+        const it = await api.fetchReadiness(262);
+        S.serverStatus.set(262, { overall: it.overall_status, next: it.next_required_action, asOf: it.asOf });
+        annotateWorklist();
+      } catch {
+        /* advisory only */
+      }
     }
   }
 
@@ -883,7 +897,7 @@ export function createProgrammeUi(host) {
       const o = M.describeOverallStatus(s.overall);
       if (s.overall === "COMPLETE") continue;
       const cell = tr.querySelector("td:nth-child(2), th:nth-child(2)") || tr.firstElementChild;
-      if (cell && o.tone !== "neutral" && (s.overall === "EXECUTION_BLOCKED" || s.overall === "IDENTITY_CONFLICT")) {
+      if (cell && o.tone !== "neutral" && (s.overall === "EXECUTION_BLOCKED" || s.overall === "IDENTITY_CONFLICT" || tr.dataset.productId === "262")) {
         cell.insertAdjacentHTML("beforeend", `<span class="eap-server-flag">${badge(`Server: ${o.label}`, o.tone)}</span>`);
       }
     }
@@ -1344,7 +1358,6 @@ export function createProgrammeUi(host) {
   function wireShell() {
     wireLayerKeys();
     $("eaShell")?.addEventListener("click", onClick);
-    document.addEventListener("click", onClick, false);
     document.addEventListener("click", onDocumentClick, true);
     document.addEventListener("input", onInput);
     document.addEventListener("change", onChange);
@@ -1387,6 +1400,8 @@ export function createProgrammeUi(host) {
     S.started = true;
     wireShell();
     renderNav();
+    const wl = $("worklistBody");
+    if (wl && typeof MutationObserver === "function") new MutationObserver(() => annotateWorklist()).observe(wl, { childList: true });
     const hash = window.location.hash.replace(/^#/, "");
     const first = NAV_ITEMS.find((n) => n.id === hash && n.kind === "programme");
     await navigate(first ? first.id : "overview", { focus: false });

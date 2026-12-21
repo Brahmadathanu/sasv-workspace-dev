@@ -1,0 +1,114 @@
+{
+  "passed": 149,
+  "failures": [
+    "Back restores focus to the product that was opened"
+  ],
+  "viewports": [
+    "1440x900 (100%)",
+    "1440x900 at 125%",
+    "1366x768 (100%)",
+    "1366x768 at 125%",
+    "768x1024",
+    "1366x768 at 200%",
+    "600x768",
+    "390x844",
+    "360x800",
+    "320x640"
+  ],
+  "shots": [
+    {
+      "file": "overview-1440x900.png",
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      }
+    },
+    {
+      "file": "products-1440x900.png",
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      }
+    },
+    {
+      "file": "products-1366x768.png",
+      "viewport": {
+        "w": 1366,
+        "h": 768
+      }
+    },
+    {
+      "file": "overview-1093x614.png",
+      "viewport": {
+        "w": 1093,
+        "h": 614
+      }
+    },
+    {
+      "file": "products-768x1024.png",
+      "viewport": {
+        "w": 768,
+        "h": 1024
+      }
+    },
+    {
+      "file": "overview-390x844.png",
+      "viewport": {
+        "w": 390,
+        "h": 844
+      }
+    },
+    {
+      "file": "products-390x844.png",
+      "viewport": {
+        "w": 390,
+        "h": 844
+      }
+    },
+    {
+      "file": "products-320x640.png",
+      "viewport": {
+        "w": 320,
+        "h": 640
+      }
+    },
+    {
+      "file": "filters-390x844.png",
+      "viewport": {
+        "w": 390,
+        "h": 844
+      }
+    },
+    {
+      "file": "select-390x844.png",
+      "viewport": {
+        "w": 390,
+        "h": 844
+      }
+    },
+    {
+      "file": "drawer-900x700.png",
+      "viewport": {
+        "w": 900,
+        "h": 700
+      }
+    },
+    {
+      "file": "portal-worklist-262-1440x900.png",
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      }
+    }
+  ],
+  "requestCounts": {
+    "get_user_permissions": 1,
+    "rpc_eaushadhi_my_roles_v1": 1,
+    "rpc_eaushadhi_programme_summary_v1": 1,
+    "rpc_eaushadhi_worklist_v1": 1,
+    "rpc_eaushadhi_portal_options": 5,
+    "rpc_eaushadhi_permission_purpose_options": 1,
+    "rpc_eaushadhi_pharmacological_action_options": 1,
+    "rpc_eaushadhi_product_inventory_v1": 1
+  }
+}
