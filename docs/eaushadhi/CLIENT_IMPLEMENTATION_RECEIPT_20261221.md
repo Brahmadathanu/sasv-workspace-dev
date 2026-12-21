@@ -94,3 +94,67 @@ No service-role key, no new host, no new storage path beyond the specified `supp
 - [ ] WP10 G2 pins (owner)
 - [ ] CI results: pending on the draft PR
 - [ ] Live gates (owner)
+
+---
+
+# Phase 2 — review round 1 corrections (2026-12-21)
+
+Facts only. No work-package completion is claimed; 46% baseline retained; Product 262 remains incomplete (it is not reconciled under its runbook).
+
+## P1. SHAs
+- Base `origin/main`: `0fa723d463a1b9a66514f41e74326dae5049f3ec`
+- Independent review baseline: `5316c106b02fd2874d47a768fdfd91aba7268457`
+- Verified code head: `e8e784bbdef51096dc651d547697b249c3937f83` (every command below ran on this code; later commits are docs only and change no `public/**` blob).
+- Draft PR #665 stays draft. Not merged, not deployed, no Electron release.
+
+## P2. Finding-by-finding resolution
+| # | Finding | Resolution | Evidence |
+|---|---|---|---|
+| 1 | Worklist status: legacy DONE vs server readiness; readiness was an optional overlay (`ensureBlockedStatuses`/`annotateWorklist`) | `ensureBlockedStatuses` removed. New `eaushadhi-programme-worklist.js`: bounded paging of the existing inventory RPC (200/page, max 10 pages, `truncated` flag); `rowAuthority` returns ready/loading/unavailable/stale/no-record. Every row gets a "Programme status" cell. A legacy DONE row the server does not confirm as COMPLETE is flagged `eap-legacy-conflict` with its dots muted. Legacy tab relabelled "Review done" in the DOM (the legacy label is pinned by the ux1 smoke and left unchanged). Historical portal evidence is worded as history, not completion. No readiness is computed in JS. | Regression R1; screenshots `worklist-authority-*`, `worklist-unavailable-390x844.png` |
+| 2 | Supporting-document lifecycle relied on `S.ws.registered?.assetId`, cleared by `resetWorkspace()`; identify-by-registration | No lawful read contract exists (see P4). Identify-by-registration removed. Interim: per-user, per-product hint `{assetId, fileName}` in memory and `sessionStorage`, cleared at sign-out. The server re-checks the hint on every verify (`SUPPORT_DOCUMENT_NOT_CURRENT`) and replacement (`STALE_ROW_VERSION`). With no hint and a state other than MISSING, byte check and replacement are disabled with an explanation. Registering and verifying are separate; uploads use `upsert:false`; the idempotency key is retained on unknown outcomes; success is claimed only if the Edge result is VERIFIED_BYTES and the re-read state is VERIFIED. | Regression R2; `documents-unidentified-1440x900.png` |
+| 3 | Refresh/error consistency; failed summary treated as zero stale | `invalidate`/`flushRefresh` (400 ms debounce, only visible scopes); `REVIEW_WRITE_RPCS` (27 write RPCs) announced from the legacy `callRpc` after success and consumed by the programme UI. Failed stale summary shows an error with Retry, never "nothing changed". Retained data is labelled "Not refreshed"; actions are restricted when freshness is unknown. | Regression R3 |
+| 4 | Async and permission safety | `beginOp` captures generation, user, product and workspace token; late results are dropped. Auth listener registered before first read. `requireEditor` at every client mutation entry (prepare, select, open-prepare, register, verify). Double clicks guarded by `S.busy`. Server enforcement unchanged. | Regression R4 |
+| 5 | UI/UX | Ordinary-staff wording first; technical detail collapsed; worklist becomes cards at ≤1180 px; no generic "not available yet" on programme buttons. Visuals re-checked at 1440, 768, 390. | Screenshots |
+| 6 | WP10 S4 CSS failure | Not self-authorised. Exact manifest and proposed permit in `docs/eaushadhi/CLIENT_S4_PIN_REQUEST_20261221.md`, `scripts/eaushadhi-client-s4-pin-proposal.mjs` (+ 7 negative tests). Not wired into any safeguard. | See P5 |
+
+## P3. Regression evidence (code head `e8e784bb`)
+| Command | Result |
+|---|---|
+| `electron-builder --dir` (packed `EAUSHADHI_PACK_DIST=dist-eaushadhi-client-proof`) | exit 0 |
+| all 52 `eaushadhi-*smoke*.mjs` (live-probe, session-probe, electron-compat excluded as before) | 52 pass, 0 fail |
+| client-programme contract tests | 36/36 |
+| `eaushadhi-client-review-contract.test.mjs` | 11/11 |
+| `eaushadhi-client-s4-pin-proposal.test.mjs` | 7/7 |
+| PWA browser smoke | 221 checks, 0 failed |
+| Review regression (`eaushadhi-client-review-regression.mjs`) on branch | 54 checks, 0 failed |
+| Same regression against review baseline `5316c106` | 5 passed, 9 failed (defects reproduced: no status column, identify-by-registration control present, redundant readiness re-reads, missing terminology refresh, late result painted after product switch and after sign-out). Logs: `client-acceptance-screenshots/review-regression-on-*.log` |
+| Electron compat, dev / packaged (xvfb) | 15/15 / 15/15 |
+| `npm run test:electron` branch vs `origin/main` | identical: 20 tests, 16 pass, 3 fail, 1 skipped. Same failures (5: esm.sh blocked; 9: local feed; 10: IPv6). No regression. |
+| WP10 G2 safeguards, branch | 237/238; sole failure is S4 `unexpected changed client file: public/shared/css/sasv-eaushadhi-review.css` (awaiting owner pins). Baseline 238/238. |
+| Server runner safety on detached `origin/main` | 9/9. On this client branch 3/9 fail by design (pre-gate rejects `public/**` changes); must be re-run on a detached server baseline. |
+| `git diff --exit-code origin/main...HEAD -- supabase public/sw.js main.js preload.js electron` | exit 0 |
+| `node --check`, eslint on programme files and scripts | clean |
+
+No historical assertion was altered to obtain green. Where a smoke pinned legacy text/ordering (ux1 "Done" label, reference-dictionary `initPage` sequence), the code was adapted instead.
+Pre-existing failures identical on baseline and branch (about 34 unrelated sw.js tests, mis-g7 and wp09 pins) are unchanged.
+
+## P4. Outstanding contract dependency (ChatGPT approval)
+`docs/eaushadhi/SUPPORT_DOCUMENT_READ_CONTRACT_PROPOSAL_20261221.md` proposes the additive read-only `rpc_eaushadhi_support_document_current_v1(p_product_id)`. PROPOSED only; nothing implemented or deployed. Until it exists, current-document identification after reload relies on the session hint above.
+
+## P5. Safeguard pin approval request (owner)
+`docs/eaushadhi/CLIENT_S4_PIN_REQUEST_20261221.md`: 12 `public/**` paths with previous and proposed Git blobs, justification and negative-test evidence. The manifest must be regenerated if any `public/**` file changes again.
+
+## P6. Updated visual evidence
+`docs/eaushadhi/client-acceptance-screenshots/`: `worklist-authority-1440x900/768x1024/390x844.png`, `worklist-unavailable-390x844.png`, `documents-unidentified-1440x900.png`, refreshed overview/products/workspace/documents/drawer/filter screenshots, `evidence.json`, `review-evidence.json`.
+
+## P7. CI at `e8e784bb`
+Read at time of writing: Redirect rules, Header rules: success; Pages changed: neutral; `integrated-pec`: in progress (recorded in the PR once finished).
+
+## P8. Remaining controlled steps (responsible actor)
+1. Owner: approve or reject S4 pins (P5).
+2. ChatGPT: approve the read contract (P4); server team implements and deploys it separately.
+3. Server baseline: re-run runner-safety on a detached server baseline.
+4. Operator: real PDF byte verification and changed-object fixture, under the authorised evidence lifecycle.
+5. Operator: Product 262 read-only reconciliation per its runbook.
+6. Owner: separately approved deployment, then signed-in production PWA check.
+7. Owner: Electron release and WP09 rollout decisions.
