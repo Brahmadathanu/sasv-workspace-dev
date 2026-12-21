@@ -400,6 +400,7 @@ export const EI_PERIODIC_C1_BLOBS = Object.freeze({
   "public/shared/js/periodic-reporting.js": "097e8a98c6d7f8a7f8597db5e752346199ef07b5",
   "public/shared/js/production-execution-queue.js": "489b5ce143460ce1e61c77cace75a8b530b1f0b0",
   "public/shared/periodic-reporting/sasv-periodic-reporting.css": "e35224012b2f65621f8769fe24c9a08370e5509b",
+  "scripts/periodic-reporting/client/capture-final.mjs": "34d052ffaf0c0ce15ab04a5bee6c8d7fee702e52",
   "scripts/periodic-reporting/client/final-c1-browser.test.mjs": "6ed9a4fe94b6c127d3ff9f8435ba6c953491cabf",
   "scripts/periodic-reporting/client/final-c1.test.mjs": "74f7e5887617b0bea057395adb648635da9e7f25",
   "scripts/periodic-reporting/client/final-client-browser.test.mjs": "cff777ddbcf6d5e5bd29f302604367660e2544a3",
@@ -414,6 +415,7 @@ export const EI_PERIODIC_C1_BLOBS = Object.freeze({
   "scripts/periodic-reporting/client/november-benchmark.test.mjs": "a3c573b891c46dcd07e190e1765f43aaa9555afe",
   "scripts/periodic-reporting/client/partial-wip.test.mjs": "04195dd1b715a502849e61bd3d809b715b55fd3c",
   "scripts/periodic-reporting/client/peq-pwa.test.mjs": "f745ab3a9fb55cb5f53a9bc2182b834dc4902c8f",
+  "scripts/periodic-reporting/client/peq-render-regression.test.mjs": "e234d8b5df0a38fc118d1607dc01d485c3ca79bb",
   "scripts/periodic-reporting/client/refinement.test.mjs": "5ccb617d444016970b8486bc7824eca4c53d9f06",
   "scripts/periodic-reporting/client/statement.test.mjs": "368c1a09d26a15895960a6b0362f36b0bfb00cac",
   "scripts/periodic-reporting/client/valuation.test.mjs": "c1ea42b35ac16bc0ddda04ae1055572d9f05d906"
