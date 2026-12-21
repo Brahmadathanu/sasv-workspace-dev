@@ -1,0 +1,20 @@
+--- a/agent_files/scripts/tally_source_validate.py	2026-12-20 11:48:57.936625777 +0000
++++ b/agent_files/scripts/tally_source_validate.py	2026-12-20 14:04:38.733139728 +0000
+@@ -469,6 +469,17 @@
+         if saw_envelope and header_status == "0":
+             # already handled above; keep for clarity
+             pass
++        if dspaccname_count == 0 and not (saw_envelope and saw_body and header_status == "1"):
++            # A confirmed-empty stock report still carries the full envelope (HEADER/STATUS=1 and BODY).
++            # A bare or truncated envelope is not evidence that the group is empty; it must not read as success.
++            return _fail(
++                outcome="EXPECTED_REPORT_MISSING",
++                code="MISSING_STOCK_DSP_STRUCTURE",
++                retryable=True,
++                size=size,
++                digest=digest,
++                detail="stock/DSP response has no items and lacks HEADER/STATUS=1 and BODY, so emptiness is not confirmed",
++            )
+         if dspaccname_count == 0:
+             return _ok(
+                 outcome="SUCCESS_ZERO_ROWS_CONFIRMED",

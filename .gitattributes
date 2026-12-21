@@ -8,3 +8,4 @@ supabase/migrations/20261112143000_pec_safe_resync_preserve_manual_lines.sql -te
 supabase/migrations/20261112152000_pec_mrp_rollup_use_strict_factor.sql -text
 supabase/migrations/20261126102211_executive_intelligence_r3_r4_reporting_parity.sql -text
 supabase/migrations/20261129081907_ei_r8_kyc_canonical_refinement.sql -text
+supabase/migrations/20261220060311_ei_periodic_final_operational_641.sql -text

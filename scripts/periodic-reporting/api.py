@@ -303,6 +303,89 @@ try:
        WHERE period_end='2026-09-30'""")
     assert dept(dict(p_kind="wip",p_end="2026-09-30"),["WIP"])["statement_total"] is None
     print("FINAL_OPERATIONAL_CANDIDATE_SIGNED_HTTP_PASS")
+    # ---- Final server correction #641: historical WIP lower bound and stage positions through signed HTTP ----
+    psql("bank_http_fixture", "-c", """ALTER TABLE public.daily_work_log
+      ADD COLUMN IF NOT EXISTS item text, ADD COLUMN IF NOT EXISTS created_at timestamp, ADD COLUMN IF NOT EXISTS status text,
+      ADD COLUMN IF NOT EXISTS activity text, ADD COLUMN IF NOT EXISTS started_on date, ADD COLUMN IF NOT EXISTS completed_on date,
+      ADD COLUMN IF NOT EXISTS batch_size numeric, ADD COLUMN IF NOT EXISTS batch_uom text""")
+    psql("bank_http_fixture", "-c", """CREATE SCHEMA IF NOT EXISTS costing;
+      CREATE TABLE IF NOT EXISTS public.mrp_rm_issue_lines(product_id bigint,batch_number text,rm_stock_item_id bigint,allocation_status text);
+      ALTER TABLE public.mrp_rm_issue_lines ADD COLUMN IF NOT EXISTS id bigint, ADD COLUMN IF NOT EXISTS rm_uom_id bigint, ADD COLUMN IF NOT EXISTS qty_issued numeric,
+        ADD COLUMN IF NOT EXISTS issue_date date, ADD COLUMN IF NOT EXISTS created_at timestamptz;
+      CREATE TABLE IF NOT EXISTS costing.product_rm_material_cost_line_snapshot(refresh_run_id bigint);
+      ALTER TABLE costing.product_rm_material_cost_line_snapshot ADD COLUMN IF NOT EXISTS consume_stock_item_id bigint, ADD COLUMN IF NOT EXISTS selected_uom_id bigint,
+        ADD COLUMN IF NOT EXISTS period_start date, ADD COLUMN IF NOT EXISTS rate_resolution_status text, ADD COLUMN IF NOT EXISTS selected_rate numeric""")
+    psql("bank_http_fixture", "-f", "../../supabase/migrations/20261220120500_ei_periodic_final_server_641.sql")
+    psql("bank_http_fixture", "-c", """INSERT INTO public.products(id,item) VALUES(9001,'Fx Open');
+      INSERT INTO public.daily_work_log(id,item,batch_number,log_date,started_on,status,activity,created_at,batch_size,batch_uom)
+        VALUES(9101,'Fx Open','0150','2026-10-20','2026-10-20','Doing','Pulverization','2026-10-20 05:00',100,'Kg')""")
+    partial = request("report_document", dict(oct_, p_stages=["WIP"]))["sections"]["wip"]["data"]
+    pw = partial["stage_status"]["WIP"]
+    assert pw["status"] == "AVAILABLE" and pw["position_availability"] == "PARTIAL" and pw["detail_row_count"] == 1 and pw["complete"] is False
+    assert partial["statement_total"] is None and partial["totals_complete"] is False and partial["valuation_totals"]["wip_estimate_included"] is False
+    prow = partial["rows"][0]
+    assert prow["stage"] == "WIP" and prow["batch_number"] == "0150" and prow["quantity"] is None and prow["value_exact"] is None and prow["rate"] is None
+    assert prow["valuation_class"] == "UNAVAILABLE" and prow["position_basis"] == "RECONSTRUCTED" and prow["row_key"] == "WIP:9001:0150"
+    assert partial["historical_wip_evidence"]["position"] == "LOWER_BOUND_ONLY"
+    # Currently deployed client contract: stage status is AVAILABLE or NOT_ESTABLISHED only; an AVAILABLE stage that is not complete has no stage total
+    assert all(v["status"] in ("AVAILABLE", "NOT_ESTABLISHED") for v in partial["stage_status"].values()) and partial["stage_totals"]["WIP"] is None
+    assert prow["incurred_material"]["state"] == "NO_ISSUE_EVIDENCE" and prow["incurred_material"]["value"] is None
+    for stages in combos:
+        data = request("report_document", dict(oct_, p_stages=stages))["sections"]["wip"]["data"]
+        assert data["selected_stages"] == stages and all(r["stage"] in stages and r["position_basis"] for r in data["rows"])
+        assert len({r["row_key"] for r in data["rows"]}) == len(data["rows"])
+        for s_ in stages:
+            assert data["stage_status"][s_]["detail_row_count"] == sum(1 for r in data["rows"] if r["stage"] == s_)
+        assert data["valuation_totals"]["detail_row_count"] == len(data["rows"])
+        assert data["statement_total"] is None or "WIP" not in stages
+    for who in [None, 2, 3]:
+        request("report_document", dict(oct_, p_stages=["WIP"]), who, 403 if who else 401)
+    psql("bank_http_fixture", "-f", "../../supabase/migrations/20261220150000_ei_periodic_final_server_641_material_priority.sql")
+    psql("bank_http_fixture", "-f", "../../supabase/migrations/20261220160000_ei_periodic_final_server_641_requirement_exceptions_fix.sql")
+    mdoc = request("report_document", month)["sections"]
+    mp = mdoc["material_shortages"]["data"]["material_priority_v1"]
+    assert mp["contract"] == "MATERIAL_PRIORITY_V1" and mp["physical_shortage_verified"] is False and {k["kind"] for k in mp["kinds"]} == {"RM", "PM"}
+    assert all(k["double_counting"] is False for k in mp["kinds"]) and len(mp["unsupported_distinctions"]) == 1 and mp["requirement_exceptions"]["contract"] == "REQUIREMENT_EXCEPTIONS_V1"
+    for section_key in ("production_summary", "production_previous", "manufacturing", "filling_packing", "production_exceptions"):  # not "key": that is the JWT signing secret
+        assert mdoc[section_key]["data"]["activity_state"] in ("OBSERVED", "ESTABLISHED_ZERO", "UNAVAILABLE"), section_key
+    assert "activity_state" not in mdoc["pipeline"]["data"]
+    print("FINAL_SERVER_641_MATERIAL_PRIORITY_SIGNED_HTTP_PASS")
+    print("FINAL_SERVER_641_SIGNED_HTTP_PASS")
+
+    # ---- Final safety and inline WIP issued material (#641): the new migration is applied to the same signed-HTTP clone ----
+    psql("bank_http_fixture", "-c", """CREATE TABLE IF NOT EXISTS public.bmr_details(id integer PRIMARY KEY, item text, bn text, batch_size numeric, uom text, created_at timestamp, product_id bigint, lifecycle_status text);
+      CREATE TABLE IF NOT EXISTS public.bmr_administrative_corrections(id bigint PRIMARY KEY, operation_type text, status text, product_id bigint, old_bmr_id integer, new_bmr_id integer,
+        old_bmr_batch_size numeric, new_bmr_batch_size numeric, executed_at timestamptz);
+      ALTER TABLE public.mrp_rm_issue_lines ADD COLUMN IF NOT EXISTS updated_at timestamptz""")
+    before_safety = {tuple(c): dept(oct_, c) for c in combos if "WIP" not in c}
+    psql("bank_http_fixture", "-f", "../../supabase/migrations/20261221061721_ei_periodic_final_safety_wip_641.sql")
+    psql("bank_http_fixture", "-c", """UPDATE public.products SET uom_base='Kg' WHERE id=9001;
+      INSERT INTO public.bmr_details VALUES(7001,'Fx Open','0150',100,'Kg','2026-10-01 05:00',9001,'ACTIVE');
+      INSERT INTO app_private.ei_production_bmr_identity VALUES(9001,'0150',7001,1);
+      INSERT INTO costing.product_rm_material_cost_line_snapshot(refresh_run_id,period_start,consume_stock_item_id,selected_rate,selected_uom_id,rate_resolution_status)
+        VALUES(171,'2026-10-01',7001,10,1,'RESOLVED');
+      INSERT INTO public.mrp_rm_issue_lines(id,product_id,batch_number,rm_stock_item_id,rm_uom_id,qty_issued,issue_date,created_at)
+        VALUES(9501,9001,'0150',7001,1,3,'2026-10-22','2026-10-22 06:00+00')""")
+    for stages in combos:  # every selection keeps its previous contract; WIP-only keeps the legacy partial answer
+        data = request("report_document", dict(oct_, p_stages=stages))["sections"]["wip"]["data"]
+        assert data["selected_stages"] == stages and all(r["stage"] in stages for r in data["rows"])
+        if "WIP" not in stages:
+            after = dept(oct_, stages)
+            assert after == before_safety[tuple(stages)], stages
+    wrow = request("report_document", dict(oct_, p_stages=["WIP"]))["sections"]["wip"]["data"]["rows"][0]
+    inc = wrow["incurred_material"]
+    assert wrow["quantity"] is None and wrow["rate"] is None and wrow["value_exact"] is None and wrow["valuation_class"] == "UNAVAILABLE"
+    assert inc["state"] == "VALUED_LOWER_BOUND" and inc["value"] == 30 and inc["in_statement_totals"] is False, inc
+    assert inc["batch_quantity"] == 100 and inc["batch_uom"] == "Kg" and inc["quantity_basis"] == "BMR_BATCH_SIZE" and inc["quantity_reason"] is None
+    assert inc["rate_per_batch_unit"] == 0.3 and inc["rate_unit_basis"] == "ISSUED_RM_COST_PER_BMR_UNIT" and inc["unvalued_reason"] is None
+    assert inc["unvalued_lines_by_reason"] == {"quantity_not_positive": 0, "edited_after_cutoff_unverifiable": 0, "no_resolved_rate": 0, "issue_unit_differs_from_rate_unit": 0}
+    summary = request("report_document", dict(oct_, p_stages=["WIP"]))["sections"]["wip"]["data"]["historical_wip_evidence"]["incurred_material_summary"]
+    assert summary["batch_quantity_established"] == 1 and summary["lower_bound_amount_fully_valued"] == 30 and summary["fully_valued"] == 1
+    for who in [None, 2, 3]:
+        request("report_document", dict(oct_, p_stages=["WIP"]), who, 403 if who else 401)
+    print("FINAL_SAFETY_WIP_641_SIGNED_HTTP_PASS")
+    conc_env = dict(os.environ, CONC_BASE=base, CONC_KEY=key, CONC_DB="bank_http_fixture")
+    subprocess.run([sys.executable, "final-safety-wip-641-concurrency.py"], env=conc_env, check=True, timeout=300)
 finally:
     if bank_process is not None:
         bank_process.terminate()
