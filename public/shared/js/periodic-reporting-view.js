@@ -1,14 +1,14 @@
 // Periodic Management Reporting — management report composition (daily, weekly, monthly).
 // Builds HTML strings from a document of sections (the complete on-demand report or the restricted preview). One composition feeds three outputs:
 // the screen/A4 report, the portrait share cards and the annexures. It displays server figures; it derives none.
-import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261220-pr21";
-import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261220-pr21";
-import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261220-pr21";
-import { story, planCountsHtml, exceptionPair } from "./periodic-reporting-story.js?v=20261220-pr21";
-import * as M from "./periodic-reporting-model.js?v=20261220-pr21";
-import * as E from "./periodic-reporting-evidence.js?v=20261220-pr21";
+import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261220-pr23";
+import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261220-pr23";
+import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261220-pr23";
+import { story, planCountsHtml, exceptionPair } from "./periodic-reporting-story.js?v=20261220-pr23";
+import * as M from "./periodic-reporting-model.js?v=20261220-pr23";
+import * as E from "./periodic-reporting-evidence.js?v=20261220-pr23";
 import { yieldText, pipelineTotals, exceptionReason, humanise, pipelineStateLabel, evidenceLabel, measureLabel } from "./ei-production-model.js?ei-r8=24";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261220-pr21";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261220-pr23";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -57,7 +57,7 @@ function kpis(doc, ctx) {
   } else out.push(tile({ label: "Sales", value: na(statusInfo(ss?.status || "UNAVAILABLE").label.toLowerCase()), tone: "grey" }));
   const ps = M.prodSummary(doc, "production_summary");
   if (ps) {
-    out.push(tile({ label: "Bulk received", value: ps.receipts.length ? "" : na("none recorded"), tone: "teal",
+    out.push(tile({ label: "Bulk received", value: ps.receipts.length ? "" : na(M.noReceipts(ps)), tone: "teal",
       extra: ps.receipts.length ? `<ul class="pr-kpi-uoms">${ps.receipts.map((r) => `<li><b>${esc(fmtQty(r.qty))}</b> ${esc(r.uom)}<span>${fmtInt(r.batches)} ${r.batches === 1 ? "batch" : "batches"}</span></li>`).join("")}</ul>` : "", sub: ps.receipts.length ? "Recorded receipts, by unit" : "" }));
     out.push(tile({ label: "Filling and FG transfers", value: ps.filling ? esc(fmtInt(ps.filling.packs)) : na(), unit: ps.filling ? "packs filled" : "", tone: "blue", sub: ps.transfer ? `<b>${esc(fmtInt(ps.transfer.packs))}</b> packs transferred to FG` : "" }));
   } else out.push(tile({ label: "Production", value: na(statusInfo(M.sec(doc, "production_summary")?.status || "UNAVAILABLE").label.toLowerCase()), tone: "grey" }));
@@ -337,7 +337,7 @@ function dKpis(doc) {
   const ps = M.prodSummary(doc, "production_summary"), pv = M.pipelineVm(doc);
   const nodes = [];
   if (ps) {
-    nodes.push({ label: "Bulk received", tone: "teal", value: ps.receipts.length ? `<ul class="pr-flow-uoms">${ps.receipts.map((r) => `<li><b>${esc(fmtQty(r.qty))}</b> ${esc(r.uom)}</li>`).join("")}</ul>` : na("none recorded") });
+    nodes.push({ label: "Bulk received", tone: "teal", value: ps.receipts.length ? `<ul class="pr-flow-uoms">${ps.receipts.map((r) => `<li><b>${esc(fmtQty(r.qty))}</b> ${esc(r.uom)}</li>`).join("")}</ul>` : na(M.noReceipts(ps)) });
     nodes.push({ label: "Filled", tone: "blue", value: ps.filling?.packs == null ? na() : `<b>${esc(fmtInt(ps.filling.packs))}</b>`, sub: "packs" });
     nodes.push({ label: "To finished goods", tone: "green", value: ps.transfer?.packs == null ? na() : `<b>${esc(fmtInt(ps.transfer.packs))}</b>`, sub: "packs" });
   }

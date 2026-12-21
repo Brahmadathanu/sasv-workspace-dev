@@ -47,9 +47,9 @@ test("a provisional value must rest on quantity and rate and cannot sit beside a
 test("CSV keeps every earlier column and adds class, reason and the exact provisional value; PDF states the classes", async () => {
   const doc = await withClasses(), ALL = ["WIP", "FG_BULK", "BOTTLED"];
   const csv = Buffer.from(ST.statementCsv(doc, ALL)).toString("utf8").replace(/^\uFEFF/, "").split("\r\n");
-  assert.deepEqual(csv[0].split(","), ["Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
-  const prov = csv.map((l) => l.split(",")).find((c) => /^Provisional/.test(c[8] || ""));
-  assert.equal(prov[7], "12.50", "the provisional value is the server's exact token"); assert.equal(prov[8].replace(/^"|"$/g, "").startsWith("Provisional"), true);
+  assert.deepEqual(csv[0].split(","), ["No.", "Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
+  const prov = csv.map((l) => l.split(",")).find((c) => /^Provisional/.test(c[9] || ""));
+  assert.equal(prov[8], "12.50", "the provisional value is the server's exact token"); assert.equal(prov[9].replace(/^"|"$/g, "").startsWith("Provisional"), true);
   assert.match(pdfOf(ST.statementPdf(doc, ALL)), /1 provisional · 1 unavailable/);
 });
 test("raw unmapped sales: reconciled significance is read; an inconsistent block is refused", () => {

@@ -2,11 +2,11 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261220-pr21";
-import * as M from "./periodic-reporting-model.js?v=20261220-pr21";
-import * as E from "./periodic-reporting-evidence.js?v=20261220-pr21";
-import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261220-pr21";
-import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261220-pr21";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261220-pr23";
+import * as M from "./periodic-reporting-model.js?v=20261220-pr23";
+import * as E from "./periodic-reporting-evidence.js?v=20261220-pr23";
+import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261220-pr23";
+import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261220-pr23";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -387,7 +387,7 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
   }
   if (ps) {
     f.h2(`Activity recorded during ${pnoun} (separate from the pipeline position)`);
-    const rows = [[`Bulk received`, ps.receipts.length ? ps.receipts.map((r) => `${fmtQty(r.qty)} ${uom(r.uom)}`).join(" · ") : "none recorded"]];
+    const rows = [[`Bulk received`, ps.receipts.length ? ps.receipts.map((r) => `${fmtQty(r.qty)} ${uom(r.uom)}`).join(" · ") : M.noReceipts(ps)]];
     if (ps.filling?.packs != null) rows.push(["Units packed", fmtInt(ps.filling.packs)]);
     if (ps.transfer?.packs != null) rows.push(["Units transferred to finished goods", fmtInt(ps.transfer.packs)]);
     f.table({ cols: [{ h: "Measure" }, { h: "Recorded", n: 1 }], rows, widths: [330, 160], size: 8 });
@@ -455,6 +455,25 @@ export function buildReportPdf({ doc, annexures = [], onStep }) {
         f.table({ cols: [{ h: "Reading" }, { h: "Batches", n: 1 }], rows: [["Active batches assessed", fmtInt(ev.active)], ["Recorded raw-material quantity below the gross requirement", fmtInt(cnt("rm", "DIRECT_GROSS_BOOK_DEFICIT"))], ["Competing demand for the same book stock", fmtInt(cnt("rm", "START_POPULATION_GROSS_CONTENTION"))], ["Material requirement exception (listed in the annexure)", fmtInt(ev.missingEither)]], widths: [380, 110], size: 8 });
         f.note(`${E.evidenceDates(ev)} Recorded book and planning evidence, not a physical count.`);
       } else f.note(E.evidenceUnavailable(ev));
+      { const pv = E.priorityView(doc, 8);
+        if (pv) {
+          f.h2("Material priorities — recorded book stock, not a verified physical shortage");
+          for (const t of pv.invalid) f.note(t);
+          if (pv.kinds.length) {
+            f.table({ cols: [{ h: "Reading (distinct batches)" }, ...pv.kinds.map((k) => ({ h: k.name, n: 1 }))], rows: [["Batches assessed", ...pv.kinds.map((k) => fmtInt(k.assessed))], ["Batches needing attention", ...pv.kinds.map((k) => fmtInt(k.actionable))], ["With a recorded stock deficit", ...pv.kinds.map((k) => fmtInt(k.deficit))], ["Competing for the same stock", ...pv.kinds.map((k) => fmtInt(k.competing))], ["Evidence to review", ...pv.kinds.map((k) => fmtInt(k.review))]], widths: [230, 130, 130], size: 8 });
+            for (const k of pv.kinds) if (k.items.length) { f.h2(`${k.name}: priority materials${k.complete ? "" : ` (top ${fmtInt(k.shown)} of ${fmtInt(k.ranked)})`}`); f.table({ cols: [{ h: "#", n: 1 }, { h: "Material" }, { h: "Unit" }, { h: "Batches", n: 1 }, { h: "Deficit", n: 1 }, { h: "Competing", n: 1 }], rows: k.items.map((i) => [fmtInt(i.rank), i.name, i.uom || "mixed", fmtInt(i.affected), fmtInt(i.deficit), fmtInt(i.competing)]), widths: [24, 220, 50, 60, 60, 66], size: 7.8, maxLines: 2 }); }
+            f.note("A batch short of several materials is counted once in the batch totals and appears under each material, so the material rows do not add up to the batch totals.");
+          }
+          if (pv.records.length) { f.h2("Stock records to correct before the material can be judged"); f.table({ cols: [{ h: "Raw material" }, { h: "Unit" }, { h: "Batches", n: 1 }, { h: "Stock-record issue" }], rows: pv.records.slice(0, 10).map((r) => [r.name, r.uom || "—", r.batches === null ? "—" : fmtInt(r.batches), r.label]), widths: [210, 50, 60, 170], size: 7.8, maxLines: 2 }); }
+          if (pv.ind) f.note(`Indirect materials: priority not established. ${pv.ind}`);
+          if (pv.exc) {
+            f.h2(`Requirement exceptions — ${fmtInt(pv.exc.evidence)} active batches assessed`);
+            f.note(`${fmtInt(pv.exc.recipe)} batches have no recorded recipe and ${fmtInt(pv.exc.pack)} have no packing-material basis (${fmtInt(pv.exc.both)} have neither). Each batch is counted once per table.`);
+            f.table({ cols: [{ h: "Packing material reading" }, { h: "Batches", n: 1 }, { h: "Action" }], rows: pv.exc.pm.filter((c) => c.n).map((c) => [c.label, fmtInt(c.n), c.action]), widths: [210, 50, 230], size: 7.6, maxLines: 3 });
+            f.table({ cols: [{ h: "Raw material reading" }, { h: "Batches", n: 1 }, { h: "Action" }], rows: pv.exc.rm.map((c) => [c.label, fmtInt(c.n), c.action]), widths: [210, 50, 230], size: 7.6, maxLines: 3 });
+          }
+          for (const t of pv.freshness) f.note(t);
+        } }
       const rp = E.rmPriority(doc);
       if (rp?.established && rp.items.length) {
         f.h2("Raw-material priorities — not-initiated batches");

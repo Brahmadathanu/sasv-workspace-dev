@@ -1,12 +1,12 @@
 // Periodic Management Reporting — the report as a short story of the functional areas.
 // One summary per Executive Intelligence area (Sales Performance, Production Performance, Finished Goods, Materials Inventory, Finance, Alerts),
 // each led by its headline figure and ONE distinctive visual (comparison dots, tile mosaic, flow, rings, donuts, heat tiles). Server figures only.
-import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261220-pr21";
-import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261220-pr21";
-import * as M from "./periodic-reporting-model.js?v=20261220-pr21";
-import * as E from "./periodic-reporting-evidence.js?v=20261220-pr21";
+import { KINDS, statusInfo, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtDec, periodLabel, fiscalLabel } from "./periodic-reporting-contract.js?v=20261220-pr23";
+import { esc, dumbbell, flow, ring, TONES } from "./periodic-reporting-charts.js?v=20261220-pr23";
+import * as M from "./periodic-reporting-model.js?v=20261220-pr23";
+import * as E from "./periodic-reporting-evidence.js?v=20261220-pr23";
 import { humanise } from "./ei-production-model.js?ei-r8=24";
-import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261220-pr21";
+import { STAGE_LABEL, narrative, inrWords } from "./periodic-reporting-brief.js?v=20261220-pr23";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -85,7 +85,7 @@ function sales(doc, ctx, compact) {
     const r = M.salesDaily(doc), mx = Math.max(...r.map((x) => (x.amount > 0 ? x.amount : 0)), 1);
     days = `<div class="pr-st-sub"><h4>Through the week</h4><ol class="pr-bubbles">${r.map((x) => { const d = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][(new Date(`${x.from}T00:00:00Z`).getUTCDay() + 6) % 7]; const s = x.amount > 0 ? 18 + (x.amount / mx) * 34 : 10; return `<li><i style="width:${s.toFixed(0)}px;height:${s.toFixed(0)}px"></i><span>${d}</span><small>${x.amount == null ? "n/a" : esc(inrWords(x.amount))}</small></li>`; }).join("")}</ol></div>`;
   }
-  return area("sales", "Sales Performance", "Observed, mapped billed amounts", `<div class="pr-lead">${hero}${cum}</div>${dots}<div class="pr-cols">${terrHtml}${compact ? "" : prodHtml}</div>${days}`);
+  return area("sales", "Sales Performance", "Observed, mapped billed amounts", `<div class="pr-lead">${hero}${cum}</div>${dots}<div class="pr-cols">${terrHtml}${compact ? "" : prodHtml}</div>${days}${unmappedHtml(doc)}`);
 }
 
 function production(doc, ctx, compact) {
@@ -94,7 +94,7 @@ function production(doc, ctx, compact) {
   const ps = M.prodSummary(doc, "production_summary"), pv = M.pipelineVm(doc), p = M.planVm(doc);
   const nodes = [];
   if (ps) {
-    nodes.push({ label: "Bulk received", tone: "teal", value: ps.receipts.length ? `<ul class="pr-flow-uoms">${ps.receipts.map((r) => `<li><b>${esc(fmtQty(r.qty))}</b> ${esc(r.uom)}</li>`).join("")}</ul>` : na("none recorded") });
+    nodes.push({ label: "Bulk received", tone: "teal", value: ps.receipts.length ? `<ul class="pr-flow-uoms">${ps.receipts.map((r) => `<li><b>${esc(fmtQty(r.qty))}</b> ${esc(r.uom)}</li>`).join("")}</ul>` : na(M.noReceipts(ps)) });
     nodes.push({ label: "Packed", tone: "blue", value: ps.filling?.packs == null ? na() : `<b>${esc(fmtInt(ps.filling.packs))}</b>`, sub: "units" });
     nodes.push({ label: "To finished goods", tone: "green", value: ps.transfer?.packs == null ? na() : `<b>${esc(fmtInt(ps.transfer.packs))}</b>`, sub: "units" });
   }
@@ -129,6 +129,27 @@ function finishedGoods(doc, ctx) {
   return area("fg", "Finished Goods", when, `${act}${crit}<div class="pr-lead"><div class="pr-hero-n"><span>Stock value</span><b>${esc(inrWords(sv.overall))}</b></div>${stat("SKUs with stock", esc(fmtInt(s.skus_with_stock)), `of ${esc(fmtInt(s.skus))} SKUs`, "teal")}</div>${segs.length ? `<div class="pr-donutrow">${donut(segs, { centre: fmtInt(s.skus), sub: "SKUs" })}${key(segs)}</div>` : ""}`);
 }
 
+/** Material priorities, requirement exceptions and stale sources (server contracts of 20 Dec 2026). Recorded book stock only: never a verified physical shortage. */
+export function priorityHtml(doc, compact) {
+  const v = E.priorityView(doc, compact ? 3 : 5); if (!v) return "";
+  const kinds = v.kinds.map((k) => `<div class="pr-prio" data-priority-kind="${k.kind}"><h5>${esc(k.name)}</h5><p class="pr-callout ${k.actionable ? "pr-callout-amber" : "pr-callout-ok"}"><b>${esc(fmtInt(k.actionable))}</b> of ${esc(fmtInt(k.assessed))} batches assessed need attention: ${esc(fmtInt(k.deficit))} with a recorded stock deficit, ${esc(fmtInt(k.competing))} competing for the same stock.</p>${k.items.length ? `<ol class="pr-prio-items">${k.items.map((i) => `<li><b>${esc(i.name)}</b>${i.uom ? ` <span>(${esc(i.uom)})</span>` : ""}<small>${esc(i.line)}</small></li>`).join("")}</ol>${k.complete ? "" : `<p class="pr-fine">Top ${esc(fmtInt(k.shown))} of ${esc(fmtInt(k.ranked))} materials; the full list is in the annexure.</p>`}` : ""}</div>`).join("");
+  const exc = v.exc ? `<div class="pr-st-sub" data-requirement-exceptions="1"><h4>Batches whose records need action</h4><ul class="pr-excpair"><li class="${v.exc.recipe ? "pr-exc-on" : ""}"><b>${esc(fmtInt(v.exc.recipe))}</b><span>with no recorded recipe</span></li><li class="${v.exc.pack ? "pr-exc-on" : ""}"><b>${esc(fmtInt(v.exc.pack))}</b><span>with no packing-material basis</span></li></ul><ul class="pr-actions">${[...v.exc.pm.filter((c) => c.n && c.actionNeeded).map((c) => ["Packing", c]), ...v.exc.rm.filter((c) => c.actionNeeded).map((c) => ["Raw material", c])].slice(0, compact ? 5 : 12).map(([kind, c]) => `<li><b>${esc(fmtInt(c.n))}</b> <span>${esc(kind)}: ${esc(c.label)}</span><small>${esc(c.action)}</small></li>`).join("")}</ul><p class="pr-fine">Counts are distinct active batches (${esc(fmtInt(v.exc.evidence))} assessed). A batch can appear under both raw and packing material.</p></div>` : "";
+  const note = [...v.invalid.map((t) => `<p class="pr-note">${esc(t)}</p>`), v.ind ? `<p class="pr-note" data-ind-priority="1">Indirect materials: priority not established. ${esc(v.ind)}</p>` : "", ...v.freshness.map((t) => `<p class="pr-note pr-stale" data-stale-source="1">${esc(t)}</p>`)].join("");
+  return `<div class="pr-st-sub" data-material-priority="1"><h4>Material priorities</h4>${kinds ? `<div class="pr-cols">${kinds}</div><p class="pr-fine">${esc(v.wording)} Batches are counted once; a batch short of several materials appears under each.</p>` : ""}</div>${exc}${note}`;
+}
+/** Raw sales rows that do not reach the mapped figures: the value is disclosed, never hidden. */
+export function unmappedHtml(doc) {
+  const ru = M.rawUnmapped(doc); if (!ru || !ru.unmapped) return "";
+  return `<p class="pr-callout pr-callout-amber" data-unmapped-sales="1"><b>${esc(inrWords(ru.value))}</b> of sales (${esc(fmtInt(ru.unmapped))} of ${esc(fmtInt(ru.rows))} raw rows${ru.share != null ? `, ${esc(fmtPct(ru.share))} of raw sales value` : ""}) is not in the mapped figures above because the item or location is not yet matched.${ru.top.length ? ` Largest: ${esc(ru.top.slice(0, 2).map((x) => x.item).join(", "))}.` : ""}</p>`;
+}
+/** The share-image form: one callout and one fine-print line, the same figures as the full section. */
+export function priorityCompact(doc) {
+  const v = E.priorityView(doc, 0); if (!v) return "";
+  const k = Object.fromEntries(v.kinds.map((x) => [x.kind, x]));
+  const head = k.RM && k.PM ? `<p class="pr-callout ${k.RM.actionable || k.PM.actionable ? "pr-callout-amber" : "pr-callout-ok"}" data-priority-compact="1"><b>${esc(fmtInt(k.RM.actionable))}</b> of ${esc(fmtInt(k.RM.assessed))} raw-material and <b>${esc(fmtInt(k.PM.actionable))}</b> of ${esc(fmtInt(k.PM.assessed))} packing-material batches need attention. Recorded in book stock; not a verified physical shortage.</p>` : "";
+  const fine = [v.exc ? `${fmtInt(v.exc.recipe)} batches have no recorded recipe and ${fmtInt(v.exc.pack)} no packing-material basis.` : "", v.ind ? "Indirect materials: priority not established." : "", ...v.invalid, ...v.freshness].filter(Boolean);
+  return `${head}${fine.length ? `<p class="pr-fine pr-stale">${esc(fine.join(" "))}</p>` : ""}`;
+}
 function materials(doc, ctx, compact) {
   if (!M.sec(doc, "materials") && !M.sec(doc, "material_shortages")) return "";
   const bad = need(doc, ctx, ["materials"], "Materials");
@@ -158,7 +179,7 @@ function materials(doc, ctx, compact) {
     }).join("");
     cons = `<div class="pr-st-sub"><h4>Queue allocation flags</h4>${part}<p class="pr-fine">Queue flags are a planning and scheduling diagnostic: distinct batches, ranked by the batches each material is named on. Reasons overlap and are not added. A flag is not a physical shortage and not a stoppage.</p></div>${cons}`;
   }
-  return area("materials", "Materials Inventory", "Latest position, the evidence behind work that has not moved, and purchases", `${top}${cons}${materialProcurement(doc)}`);
+  return area("materials", "Materials Inventory", "Latest position, the evidence behind work that has not moved, and purchases", `${top}${cons}${priorityHtml(doc, compact)}${materialProcurement(doc)}`);
 }
 
 function finance(doc, ctx, compact) {
@@ -223,7 +244,7 @@ function posture(doc, ctx) {
   }
   const mt = M.dataOf(doc, "materials") ? M.inventoryVm(doc, "materials") : null, sh = M.deficitInsight(doc);
   if (mt || sh) {
-    tiles.push(`<li class="pr-pos pr-pos-mat"><h4>Materials Inventory</h4><b>${mt ? esc(inrWords(mt.scope?.known_value)) : na()}</b><small>known stock value</small>${sh && sh.readable ? `<p class="pr-callout ${sh.lines ? "pr-callout-amber" : ""}"><b>${esc(sh.lines === 0 && !sh.complete ? "—" : fmtInt(sh.lines))}</b> ${sh.complete ? "book-stock deficit lines" : sh.lines ? "book-stock deficit lines observed (evidence incomplete)" : "deficit lines not established (evidence incomplete)"}</p>` : ""}</li>`);
+    tiles.push(`<li class="pr-pos pr-pos-mat"><h4>Materials Inventory</h4><b>${mt ? esc(inrWords(mt.scope?.known_value)) : na()}</b><small>known stock value</small>${sh && sh.readable ? `<p class="pr-callout ${sh.lines ? "pr-callout-amber" : ""}"><b>${esc(sh.lines === 0 && !sh.complete ? "—" : fmtInt(sh.lines))}</b> ${sh.complete ? "book-stock deficit lines" : sh.lines ? "book-stock deficit lines observed (evidence incomplete)" : "deficit lines not established (evidence incomplete)"}</p>` : ""}${priorityCompact(doc)}</li>`);
   }
   const fin = M.dataOf(doc, "finance") ? M.financeVm(doc) : null;
   if (fin?.groups.length) tiles.push(`<li class="pr-pos pr-pos-fin"><h4>Finance</h4>${fin.groups.slice(0, 2).map((g) => `<div class="pr-pos-row"><span>${esc(g.label)}</span><b>${esc(inrWords(g.total))}</b></div>`).join("")}<small>outstanding as at ${esc(fmtDate(fin.asOf))}</small></li>`);

@@ -57,7 +57,7 @@ for (const state of ["dept", "bank"]) {
 
 test("display precision: quantity 3 dp, rate 4 dp, value 2 dp, rounded from exact tokens; the note says so and no label claims the rounded figures are exact", async () => {
   const doc = await get("dept"), st = ST.statementOf(doc, ALL), m = ST.tableModel(st);
-  assert.deepEqual([m[0].qty, m[0].rate, m[0].value], ["120.125", "85.3333", "10,250.67"]); assert.deepEqual(ST.COLUMNS, ["Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
+  assert.deepEqual([m[0].qty, m[0].rate, m[0].value], ["120.125", "85.3333", "10,250.67"]); assert.deepEqual(ST.COLUMNS, ["No.", "Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
   assert.match(ST.ROUNDING_NOTE, /rounded for display.*CSV carries the source figures unrounded/);
   assert.doesNotMatch(text(ST.statementHtml(doc, ALL)), /exact decimals|bank|certif|digest/i);
 });
@@ -68,8 +68,8 @@ test("missing figures are never invented: null stays blank, totals are withheld,
   const line = ST.tableModel(st).find((r) => r.batch === "A102");
   assert.deepEqual([line.rate, line.value, line.remarks], ["", "", "No value: no rate for product at cutoff"]);
   assert.match(text(ST.statementHtml(doc, ALL)), /No statement total is shown: 1 line has no value yet/);
-  const cells = Buffer.from(ST.statementCsv(doc, ALL)).toString("utf8").split("\r\n").map((l) => l.split(",")).find((c) => c[2] === "A102");
-  assert.deepEqual([cells[4], cells[6], cells[7]], ["300.5", "", ""]);
+  const cells = Buffer.from(ST.statementCsv(doc, ALL)).toString("utf8").split("\r\n").map((l) => l.split(",")).find((c) => c[3] === "A102");
+  assert.deepEqual([cells[5], cells[7], cells[8]], ["300.5", "", ""]);
   assert.doesNotMatch(pdfOf(ST.statementPdf(doc, ALL)), /Statement total/);
   const empty = await get("dept-empty"); assert.equal(ST.statementOf(empty, ALL).state, "OK"); assert.match(text(ST.statementHtml(empty, ALL)), /No inventory lines were returned/);
 });
@@ -132,8 +132,8 @@ test("CSV: header, native numeric source figures (unrounded), identity columns, 
   const nLines = ST.statementLines(st).length;
   assert.equal(lines.length - 2, nLines, "one CSV row per displayed row, subtotals included");
   const c = lines[1].split(",");
-  assert.deepEqual([c[0], c[2], c[4], c[5], c[6], c[7]], ["Work in process", "A101", "120.125", "L", "85.3333333", "10250.6666667"]);
-  for (const l of lines.slice(1, -1).slice(0, st.rows.filter((x) => x.stage === "WIP").length)) { const cells = l.split(","); for (const i of [4, 6, 7]) assert.match(cells[i], /^-?\d+(\.\d+)?$/); }
+  assert.deepEqual([c[1], c[3], c[5], c[6], c[7], c[8]], ["Work in process", "A101", "120.125", "L", "85.3333333", "10250.6666667"]);
+  for (const l of lines.slice(1, -1).slice(0, st.rows.filter((x) => x.stage === "WIP").length)) { const cells = l.split(","); for (const i of [5, 7, 8]) assert.match(cells[i], /^-?\d+(\.\d+)?$/); }
   const nasty = edit(doc, (d) => { d.rows[0].product_name = '=HYPERLINK("x"), "q"'; d.rows[1].product_name = "Kalka, Gulika\nline"; });
   const out = Buffer.from(ST.statementCsv(nasty, ALL)).toString("utf8");
   assert.match(out, /"'=HYPERLINK\(""x""\), ""q"""/); assert.match(out, /"Kalka, Gulika line"/);

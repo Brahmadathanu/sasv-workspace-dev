@@ -1020,3 +1020,8 @@
 .pr-excpair li.pr-exc-on { border-color: #c9a227; background: #fbf3e4; } .pr-excpair li.pr-exc-on b { color: #7a5c14; }
 .pw-basis { margin: 2px 0 0; font-size: .82rem; color: #3d4f52; overflow-wrap: anywhere; }
 @media (max-width: 400px) { .pr-plan-counts li { flex-basis: 30%; padding: 6px 6px; } .pr-excpair li { flex-basis: 100%; } }
+
+/* final client package: material priorities, actions and stale-source notes */
+.pr-prio h5 { margin: 0 0 6px; font-size: var(--fs-sm, .82rem); } .pr-prio-items, .pr-actions { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 5px; font-size: var(--fs-sm, .82rem); }
+.pr-prio-items small, .pr-actions small { display: block; color: var(--muted, #5b6b6e); font-size: var(--fs-xs, .72rem); } .pr-actions { list-style: none; padding-left: 0; } .pr-actions li { overflow-wrap: anywhere; }
+.pr-stale { border-left: 3px solid #d97706; padding-left: 8px; } .pw-annex-h { font-size: .9rem; margin: 14px 0 6px; } .pw-annex td.n, .pw-annex th.n { text-align: right; }

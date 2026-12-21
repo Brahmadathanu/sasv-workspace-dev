@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261220-pr21";
+import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261220-pr23";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -153,7 +153,18 @@ export function territoryNote(rows, { short = false, reasons = [], money = (v) =
 export const topByCurrent = (rows, n) => rows.filter((r) => r.current !== null).sort((a, b) => b.current - a.current).slice(0, n);
 
 // ---- production ----------------------------------------------------------------------------------------------------------------------
-export const prodSummary = (doc, key) => { const d = dataOf(doc, key); return obj(d) ? summaryModel(d) : null; };
+/** The server's own statement of whether a production section had activity: OBSERVED, ESTABLISHED_ZERO (source current, nothing recorded) or UNAVAILABLE (source not current past the period end). Never inferred here. */
+export const ACTIVITY_STATES = Object.freeze(["OBSERVED", "ESTABLISHED_ZERO", "UNAVAILABLE"]);
+export const activityStateOf = (d) => (obj(d) && ACTIVITY_STATES.includes(d.activity_state) ? d.activity_state : null);
+/** Wording for "no bulk receipt" that keeps an established zero apart from an unavailable source. */
+export const noReceipts = (x) => { const s = x?.activityState ?? x?.state; return s === "UNAVAILABLE" ? "not available" : s === "ESTABLISHED_ZERO" ? "none recorded; source current" : "none recorded"; };
+export const prodSummary = (doc, key) => {
+  const d = dataOf(doc, key); if (!obj(d)) return null;
+  const m = summaryModel(d), st = activityStateOf(d); if (!m || !st) return m;
+  if (st === "UNAVAILABLE") return { ...m, activityState: st, receipts: [], filling: null, transfer: null, latestActivity: d.source_latest_activity_date || null };
+  if (st === "ESTABLISHED_ZERO") return { ...m, activityState: st, receipts: [], filling: m.filling ?? { packs: 0 }, transfer: m.transfer ?? { packs: 0 }, latestActivity: d.source_latest_activity_date || null };
+  return { ...m, activityState: st };
+};
 export function prodDaily(doc) {
   const d = dataOf(doc, "production_daily");
   return arr(d?.rows).map((r) => (obj(r) ? { asOf: r.as_of_date || r.period_from || null, summary: summaryModel(r) } : null)).filter(Boolean);
@@ -364,7 +375,7 @@ export function productionView(doc) {
   const known = !!(mx && mx.complete);
   return {
     known, matrix: mx, total: known ? mx.total : null, inProcess: known ? mx.rows.find((r) => r.state === "WIP")?.batches || 0 : null,
-    activity: ps ? { receipts: ps.receipts, filled: ps.filling?.packs ?? null, transferred: ps.transfer?.packs ?? null } : null, noun: { daily: "the day", weekly: "the week", monthly: "the month" }[k],
+    activity: ps ? { receipts: ps.receipts, filled: ps.filling?.packs ?? null, transferred: ps.transfer?.packs ?? null, state: ps.activityState || null } : null, noun: { daily: "the day", weekly: "the week", monthly: "the month" }[k],
   };
 }
 

@@ -2,10 +2,10 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261220-pr21";
-import { esc } from "./periodic-reporting-charts.js?v=20261220-pr21";
-import * as M from "./periodic-reporting-model.js?v=20261220-pr21";
-import * as E from "./periodic-reporting-evidence.js?v=20261220-pr21";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261220-pr23";
+import { esc } from "./periodic-reporting-charts.js?v=20261220-pr23";
+import * as M from "./periodic-reporting-model.js?v=20261220-pr23";
+import * as E from "./periodic-reporting-evidence.js?v=20261220-pr23";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -63,6 +63,7 @@ function salesCard(doc, mk) {
   if (terr) rows.push(row("Leading assigned territory", `${terr.label} · ${inrWords(terr.current)}`));
   if (tl?.unassigned) rows.push(row("Not assigned to a territory", `${inrWords(tl.unassigned.value)}${tl.unassigned.share != null ? ` · ${fmtPct(tl.unassigned.share)}` : ""}`, "warn"));
   if (prod) rows.push(row("Leading product", `${prod.label} · ${inrWords(prod.current)}`));
+  { const ru = M.rawUnmapped(doc); if (ru && ru.unmapped) rows.push(row("Sales not mapped to a product", `${inrWords(ru.value)}${ru.share != null ? ` · ${fmtPct(ru.share)} of raw sales` : ""}`, "warn", `${fmtInt(ru.unmapped)} of ${fmtInt(ru.rows)} raw rows are not in the mapped figures: the item or location is not yet matched`)); }
   // Package counts and distinct purchasing customers are the server's whole-scope figures for the period (never a sum of the rows' customer counts).
   const tc = terrR?.totals?.cur;
   if (tc && (tc.billed != null || tc.actual != null)) rows.push(row("SKU units billed", tc.billed != null ? fmtPkg(tc.billed) : "not available", "", tc.actual != null ? `${fmtPkg(tc.actual)} actual SKU units` : ""));
@@ -90,7 +91,7 @@ function productionCard(doc, mk) {
     groups.push({ title: "Current pipeline position", rows: [], table: pw.known ? pipelineTable(mx, ev) : null, hint: pw.known ? gateNote(mx, ev) : "The pipeline list is incomplete, so the position is not shown as a total." });
   } else groups.push({ title: "Current pipeline position", rows: [row("Batches in the pipeline", "not available")] });
   if (pw.activity) {
-    const a = pw.activity, r = [row(`Bulk received during ${noun(k)}`, a.receipts.length ? a.receipts.map((x) => `${fmtQty(x.qty)} ${uom(x.uom)}`).join(" · ") : "none recorded")];
+    const a = pw.activity, r = [row(`Bulk received during ${noun(k)}`, a.receipts.length ? a.receipts.map((x) => `${fmtQty(x.qty)} ${uom(x.uom)}`).join(" · ") : M.noReceipts(a))];
     if (a.filled != null) r.push(row("Units packed", fmtInt(a.filled)));
     if (a.transferred != null) r.push(row("Units transferred to finished goods", fmtInt(a.transferred)));
     groups.push({ title: `Activity during ${noun(k)}`, rows: r });
@@ -173,14 +174,28 @@ function materialsCard(doc, mk) {
     act.push(row("Batches with a material requirement exception", fmtInt(ev0.missingEither), ev0.missingEither ? "warn" : "", "no recorded requirement basis; listed with corrective actions in the annexure"));
     act.push(row("Batches with a stock-record exception", rp0?.established ? fmtInt(rp0.exceptionBatches) : "not established", rp0?.established && rp0.exceptionBatches ? "warn" : "", "a raw-material book record to correct; not a measured shortage")); }
   else act.push(row("Material evidence", "not available", "", E.evidenceUnavailable(ev0) || ""));
+  { const pv = E.priorityView(doc, 3);
+    if (pv) {
+      for (const k of pv.kinds) act.push(row(`${k.name}: batches needing attention`, `${fmtInt(k.actionable)} of ${fmtInt(k.assessed)}`, k.actionable ? "warn" : "", `${fmtInt(k.deficit)} recorded deficit, ${fmtInt(k.competing)} competing for the same stock; recorded in book stock, not a verified physical shortage`));
+      if (pv.exc) { act.push(row("Batches with no recorded recipe", fmtInt(pv.exc.recipe), pv.exc.recipe ? "warn" : "", "corrective action: record the recipe")); act.push(row("Batches with no packing-material basis", fmtInt(pv.exc.pack), pv.exc.pack ? "warn" : "", "corrective action: record the packing requirement and route")); }
+      if (pv.ind) act.push(row("Indirect materials priority", "not established", "", pv.ind));
+      for (const t of pv.invalid) act.push(row("Material priorities", "not shown", "", t));
+    } }
   const prio = [];
-  if (mc) for (const c of mc.cols.filter((x) => x.code === "IND" || x.code === "RM" || x.code === "PM")) prio.push(row(`${c.short} priority material`, c.priority?.name || (c.code === "IND" ? "not available" : "not established"), c.priority ? "warn" : "", c.priority ? priorityMaterialLine(c.priority) : c.code === "IND" ? "needs governed consumption and cover evidence" : "material evidence is assessed per batch, so no per-material ranking is made"));
+  { const pv1 = E.priorityView(doc, 1);
+    if (mc) for (const c of mc.cols.filter((x) => x.code === "IND" || x.code === "RM" || x.code === "PM")) {
+      const top = pv1?.kinds.find((k) => k.kind === c.code)?.items[0];
+      if (top) prio.push(row(`${c.short} priority material`, top.name, "warn", `${top.line}; recorded in book stock, not a verified physical shortage`));
+      else if (c.code === "IND" && pv1) prio.push(row(`${c.short} priority material`, "not established", "", "no requirement basis exists for consumables and fuel, so none is ranked"));
+      else prio.push(row(`${c.short} priority material`, c.priority?.name || (c.code === "IND" ? "not available" : "not established"), c.priority ? "warn" : "", c.priority ? priorityMaterialLine(c.priority) : c.code === "IND" ? "needs governed consumption and cover evidence" : "material evidence is assessed per batch, so no per-material ranking is made"));
+    } }
   groups.push({ title: "Stock by category", rows: [], table: mc ? materialsMatrix(mc) : null });
   groups.push({ title: "Priority materials", rows: prio, urgent: true });
   groups.push({ title: "Dated book-stock evidence", rows: act });
   const pos = [];
   if (m?.scope?.rows != null) pos.push(row("Material lines recorded", fmtInt(m.scope.rows), "", "one line per stock item, including zero and negative"));
   const dates = [];
+  for (const t of E.freshnessNotes(E.sourceFreshness(doc))) dates.push(t);
   if (m) {
     if (src.materials.asOf) dates.push(`Stock as at ${dated(src.materials.asOf)}.`);
     else if (src.materials.per.length) dates.push(`Stock as at ${src.materials.per.map((x) => `${x.label} ${shortDated(x.date)}`).join(" · ")}.`);
@@ -249,7 +264,7 @@ export function infographicCards(doc) {
     const prev = g({ daily: "Previous day", weekly: "Previous week", monthly: "Previous month" }[k]), yr = g({ daily: "Same day last year", weekly: "Same week last year", monthly: "Same month last year" }[k]), cum = g(k === "monthly" ? "Financial year to date" : "Month to date");
     const blocks = [], c1 = [prev && cell({ daily: "Previous day", weekly: "Previous week", monthly: "Previous month" }[k], prev.value, "", prev.delta), yr && cell({ daily: "Same day last year", weekly: "Same week last year", monthly: "Same month last year" }[k], yr.value, "", yr.delta), cum && cell(k === "monthly" ? "Year to date" : "Month to date", cum.value, "", cum.delta)].filter(Boolean);
     if (c1.length) blocks.push({ type: "cells", items: c1 });
-    const rows = ["Leading assigned territory", "Not assigned to a territory", "Leading product"].map(g).filter(Boolean);
+    const rows = ["Leading assigned territory", "Not assigned to a territory", "Leading product", "Sales not mapped to a product"].map(g).filter(Boolean);
     if (rows.length) blocks.push({ type: "rows", rows });
     const pk = g("SKU units billed"), cu = g("Purchasing customers"), c2 = [pk && cell("SKU units billed", pk.value), pk?.sub && cell("Actual SKU units", String(pk.sub).replace(/ actual SKU units$/, "")), cu && cell("Purchasing customers", cu.value)].filter(Boolean);
     if (c2.length) blocks.push({ type: "cells", items: c2 });
@@ -265,7 +280,7 @@ export function infographicCards(doc) {
     if (pw.activity) {
       const a = pw.activity, c2 = [];
       blocks.push({ type: "cap", text: `During ${noun(k)}` });
-      blocks.push({ type: "rows", rows: [row("Bulk received", a.receipts.length ? a.receipts.map((x) => `${fmtQty(x.qty)} ${uom(x.uom)}`).join(" · ") : "none recorded")] });
+      blocks.push({ type: "rows", rows: [row("Bulk received", a.receipts.length ? a.receipts.map((x) => `${fmtQty(x.qty)} ${uom(x.uom)}`).join(" · ") : M.noReceipts(a))] });
       if (a.filled != null) c2.push(cell("Units packed", fmtInt(a.filled)));
       if (a.transferred != null) c2.push(cell("Units transferred to finished goods", fmtInt(a.transferred)));
       if (c2.length) blocks.push({ type: "cells", items: c2 });
@@ -290,8 +305,10 @@ export function infographicCards(doc) {
   if (mcard?.groups) {
     const blocks = [];
     if (mc) blocks.push({ type: "cats", items: categoryBands(mc) });
+    { const pr = ["Raw materials: batches needing attention", "Packing materials: batches needing attention", "Batches with no recorded recipe", "Batches with no packing-material basis", "Indirect materials priority"].map((l) => mcard.rows.find((r) => r.label === l)).filter(Boolean);
+      if (pr.length) { blocks.push({ type: "rows", rows: pr }); if (pr.some((r) => /needing attention/.test(r.label))) blocks.push({ type: "cap", text: "Recorded in book stock; not a verified physical shortage." }); } }
     const sd = M.sourceDates(doc).materials, dates = sd.asOf ? [`Stock as at ${dated(sd.asOf)}.`] : sd.per.length ? [`Stock as at ${sd.per.map((x) => `${x.label} ${shortDated(x.date)}`).join(" · ")}.`] : sd.read ? [`Read on ${dated(sd.read)}.`] : [];
-    out.push({ id: "materials", title: mcard.title, lead: mcard.lead, blocks, dates });
+    out.push({ id: "materials", title: mcard.title, lead: mcard.lead, blocks, dates: [...dates, ...E.freshnessNotes(E.sourceFreshness(doc))] });
   } else if (mcard) out.push({ id: "materials", title: mcard.title, note: mcard.note, blocks: [], dates: [] });
   // Finance
   const nc = card("finance");
@@ -388,7 +405,7 @@ export function narrative(doc) {
       s += ev.status === "OK" ? ` Independent planning evidence for these batches: ${E.evidenceHeadline(ev)} ${E.evidenceDates(ev)}` : ` ${E.evidenceUnavailable(ev)}`;
     }
     if (pw.activity) {
-      const b = [pw.activity.receipts.length ? `${pw.activity.receipts.map((r) => `${fmtQty(r.qty)} ${uom(r.uom)}`).join(", ")} of bulk was received` : "no bulk receipt was recorded"];
+      const b = [pw.activity.receipts.length ? `${pw.activity.receipts.map((r) => `${fmtQty(r.qty)} ${uom(r.uom)}`).join(", ")} of bulk was received` : pw.activity.state === "UNAVAILABLE" ? "bulk receipt is not available for this period" : "no bulk receipt was recorded"];
       if (pw.activity.filled != null) b.push(`${fmtInt(pw.activity.filled)} units were packed`);
       if (pw.activity.transferred != null) b.push(`${fmtInt(pw.activity.transferred)} units were transferred to finished goods`);
       s += ` Recorded during ${periodWord[k]}, separately from that position: ${b.join(", ")}.`;

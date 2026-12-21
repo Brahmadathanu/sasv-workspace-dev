@@ -297,7 +297,7 @@ export function queueCoverageFixture(pipe) {
     pipeline_observed_at: "2026-12-17T11:40:00+05:30", queue_month: "2026-12-01", oldest_queue_refresh: "2026-12-17T11:40:00+05:30", newest_queue_refresh: "2026-12-17T11:40:00+05:30", physical_stoppage_count: null, physical_stoppage_status: "NOT_ESTABLISHED", coverage_rows: [...cov.values()] };
 }
 const NEW_ASSESSMENT = { PHYSICAL_SHORTAGE: "BOOK_STOCK_DEFICIT", RESERVATION_OR_EVIDENCE_REVIEW: "RESERVATION_CONSTRAINT", STOCK_GAP_RECEIVING_UNKNOWN: "RECEIVING_BACKED" };
-export function buildSections(kind, end, { withheld = [], withoutCosting = false, gates = "full", categoryEvidence = false, namedSku = false, blockers = "full", contract = "new", evidence = "full", queue = true } = {}) {
+export function buildSections(kind, end, { withheld = [], withoutCosting = false, gates = "full", categoryEvidence = false, namedSku = false, blockers = "full", contract = "new", evidence = "full", queue = true, final = false, activity = null } = {}) {
   const c = ctxFor(kind, end), k = kFor(kind), scale = { daily: 697234.34, weekly: 3372072.23, monthly: 14084965.1 }[kind];
   const S = {};
   const put = (key, extra) => { S[key] = extra; return S[key]; };
@@ -348,8 +348,38 @@ export function buildSections(kind, end, { withheld = [], withoutCosting = false
     else put("production_value", pageable(c, "production_value", valueData(c), { source: "get_mis_production_value_summary", status: "PARTIAL", reason: "PARTIAL_COVERAGE", from: c.mtd_from }));
     put("profitability", withoutCosting ? envelope(c, "profitability", { status: "WITHHELD", data: null }) : envelope(c, "profitability", { status: "COMING_SOON", reason: "SOURCE_INTEGRATION_PENDING", data: null }));
   }
+  if (final) finalServer(S, kind, activity);
   for (const w of withheld) if (S[w]) S[w] = envelope(c, w, { status: "WITHHELD", data: null });
   return { c, S };
+}
+
+// The deployed final server contracts (20 Dec 2026): MATERIAL_PRIORITY_V1 with REQUIREMENT_EXCEPTIONS_V1, materials source_freshness and the production activity_state.
+// Figures are the live read-back of 20 Dec 2026 (369 active batches; RM 295 assessed / 248 actionable; PM 350 / 265).
+const kindBlock = (kind, assessed, actionable, sum, ranked, items, classes) => ({ kind, assessed_batches: assessed, actionable_batches: actionable, distinct_batches_by_class: classes, actionable_batches_by_queue_state: { NOT_INITIATED: Math.round(actionable * 0.8), WIP: actionable - Math.round(actionable * 0.8) }, ranked_items: ranked, items_included: items.length, items, sum_of_item_batches: sum, double_counting: false,
+  overlap_note: "A batch that needs several short materials is counted once in actionable_batches and once under each material; the item batch counts therefore do not add up to actionable_batches." });
+const mItem = (rank, material, uom, d, cdm, aff) => ({ rank, material_id: 900 + rank, material, uom, affected_batches: aff, deficit_batches: d, competing_demand_batches: cdm, requirement_lines: aff });
+export function priorityV1Fixture() {
+  return { contract: "MATERIAL_PRIORITY_V1", physical_shortage_verified: false, basis: "RECOMPUTED_FROM_THE_SAME_QUEUE_STAGE_RESERVATION_ROWS_AND_RM_STOCK_RECORDS_NOT_PHYSICAL_SHORTAGE",
+    kinds: [kindBlock("RM", 295, 248, 1151, 127, [mItem(1, "Cow ghee", "Kg", 21, 3, 24), mItem(2, "Sesame oil", "L", 12, 6, 18), mItem(3, "Dried ginger", "Kg", 8, 5, 13)], { RECORDED_STOCK_DEFICIT: 120, COMPETING_DEMAND: 128, RECEIVING_BACKED: 9, ISSUE_PENDING_STOCK_AVAILABLE: 4, EVIDENCE_REVIEW: 34 }),
+            kindBlock("PM", 350, 265, 612, 71, [mItem(1, "Amber bottle 200 ml", "Nos", 30, 4, 34), mItem(2, "Carton 450 g", "Nos", 11, 9, 20)], { RECORDED_STOCK_DEFICIT: 150, COMPETING_DEMAND: 115, EVIDENCE_REVIEW: 85 })],
+    rm_stock_record_exceptions: { basis: "NOT_INITIATED_MANDATORY_STOCK_REQUIRED_RM_RECORDED_BOOK_STOCK", state: "ESTABLISHED", physical_shortage_verified: false, items: [{ rm_stock_item_id: 1, name: "Neem oil", uom: "L", batches: 6, record_class: "NEGATIVE_STOCK_RECORD", source_cause: "STOCK_RECORD_EXCEPTION_NEGATIVE_BOOK_QUANTITY", physical_shortage_verified: false }, { rm_stock_item_id: 2, name: "Turmeric", uom: "Kg", batches: 3, record_class: "MISSING_STOCK_RECORD", source_cause: "STOCK_RECORD_EXCEPTION_NO_STOCK_ROW", physical_shortage_verified: false }] },
+    consistency: { annex_rows: 6029, item_batches_le_actionable_times_items: true, summary_and_annex_source: "SAME_ROWS" },
+    unsupported_distinctions: [{ distinction: "IND_PRIORITY", state: "NOT_ESTABLISHED", reason: "Indirect materials (consumables and fuel) have stock records but no requirement basis, and the consumables stock source is stale; they are reported by the materials section and are not ranked here." }],
+    requirement_exceptions: { contract: "REQUIREMENT_EXCEPTIONS_V1", state: "ESTABLISHED", basis: "EXISTING_PER_BATCH_MATERIAL_READINESS_EVIDENCE", physical_shortage_verified: false, observed_at: "2026-12-20T09:41:00+05:30", evidence_current: true, active_batches: 369, evidence_batches: 369,
+      missing_recipe_batches: 2, missing_packing_material_basis_batches: 10, missing_recipe_and_packing_basis_batches: 2,
+      pm_batches_by_category: { LATER_STAGE_PACKING: 290, RESIDUAL_BULK_PACK_COMMITMENT_REQUIRED: 48, IMMEDIATE_PACKING_COMMITMENT_REQUIRED: 12, MISSING_PACKING_ROUTE: 7, RESIDUAL_BULK_DISPOSITION: 2, MISSING_PACKING_REQUIREMENT: 1, OTHER_EVIDENCE_EXCEPTION: 9 },
+      rm_batches_by_category: { STOCK_RECORD_EXCEPTION: 117, ROUTINE_STORAGE_RM_NOT_ESTABLISHED: 60, HISTORICAL_RM_NOT_APPLICABLE_TO_CURRENT_STAGE: 59, CURRENT_OPERATION_RM_NOT_ESTABLISHED: 42, RECORDED_STOCK_DEFICIT: 28, COMPETING_DEMAND: 28, PRIOR_STAGE_EVIDENCE_REQUIRED: 14, INTERNAL_SEMI_ROUTE: 12, NO_DEFICIT_OBSERVED: 6, ISSUE_DISCREPANCY: 2, MISSING_STOCK_LINE_EVIDENCE: 1, OTHER_EVIDENCE_EXCEPTION: 0 },
+      pm_batches_by_stage_and_source_status: {}, rm_batches_by_stage_and_source_status: {}, note: "Counts are distinct active batches from the existing readiness evidence; recorded in book stock, not a physical shortage." } };
+}
+function finalServer(S, kind, activity) {
+  if (S.material_shortages?.data) S.material_shortages.data.material_priority_v1 = priorityV1Fixture();
+  if (S.sales_coverage?.data) { const u = { contract: "SALES_RAW_UNMAPPED_V1", state: "ESTABLISHED", from: S.sales_coverage.data.anchor.slice(0, 7) + "-01", to: S.sales_coverage.data.anchor, raw_rows: 5400, unmapped_rows: 312, raw_value: 21500000, unmapped_value: 1830000, unmapped_value_share_pct: 8.5, causes: [{ cause: "SKU_ALIAS_MISSING", rows: 300, value: 1700000, items: 41 }, { cause: "GODOWN_ALIAS_MISSING", rows: 12, value: 130000, items: 3 }], top_items: [{ item: "Dhanwantharam Thailam 200 ml", cause: "SKU_ALIAS_MISSING", rows: 40, value: 410000 }, { item: "Ksheerabala 100 ml", cause: "SKU_ALIAS_MISSING", rows: 22, value: 190000 }] }; S.sales_coverage.data.report_period_raw_unmapped = u; S.sales_coverage.data.raw_unmapped = u; }
+  if (S.materials?.data) S.materials.data.source_dates = { ...(S.materials.data.source_dates || {}), consumable: "2026-12-12" }; S.materials.data.source_freshness = { basis: "DAILY_SNAPSHOT_AGE_DAYS", stale_after_days: 1, as_of: "2026-12-20", sources: [{ source_kind: "consumable", source_as_at: "2026-12-12", age_days: 8, state: "STALE" }, { source_kind: "fuel", source_as_at: "2026-12-20", age_days: 0, state: "CURRENT" }, { source_kind: "plm", source_as_at: "2026-12-20", age_days: 0, state: "CURRENT" }, { source_kind: "rm", source_as_at: "2026-12-20", age_days: 0, state: "CURRENT" }] };
+  if (activity) for (const key of ["production_summary", "manufacturing", "filling_packing", "production_exceptions"]) if (S[key]?.data) {
+    const d = S[key].data;
+    if (activity === "ESTABLISHED_ZERO" || activity === "UNAVAILABLE") { if (key === "production_summary") { d.receipt_quantities = []; d.sku_operations = []; d.observed_receipt_groups = 0; d.observed_sku_rows = 0; } else { d.rows = []; d.total_rows = 0; } }
+    Object.assign(d, activity === "OBSERVED" ? { activity_state: "OBSERVED", activity_basis: "OBSERVED_SOURCE_ROWS" } : activity === "ESTABLISHED_ZERO" ? { activity_state: "ESTABLISHED_ZERO", activity_basis: "WORK_LOG_CURRENT_PAST_PERIOD_END_NO_ROWS_IN_PERIOD", activity_observed_rows: 0, source_latest_activity_date: "2026-12-20" } : { activity_state: "UNAVAILABLE", activity_basis: "WORK_LOG_NOT_CURRENT_PAST_PERIOD_END", activity_observed_rows: null, source_latest_activity_date: "2026-12-12" });
+  }
 }
 
 // ---- WIP (exact decimal tokens kept as strings and emitted as bare JSON numbers) ----------------------------------------------------
@@ -421,7 +451,27 @@ const DEPT_ROWS = [
   { row_key: "bulk:803", stage: "FG_BULK", substage: "BULK", product_id: 11, product_name: "Kottamchukkadi Thailam", batch_number: "A102", sku_id: null, quantity: "300.5", uom: "L", rate: "83.1884011", rate_basis: "APPROVED_RATE_RUN", value_exact: "25000.1234567" },
   { row_key: "pack:804:3001", stage: "BOTTLED", substage: "PACKED", product_id: 13, product_name: "Yashti Lehyam", batch_number: "C310", sku_id: 3001, sku_name: "Yashti Lehyam 450 g", quantity: "480", uom: "NOS", rate: "120.4566999", rate_basis: "APPROVED_RATE_RUN", value_exact: "57819.2160000" },
 ];
+// "wippartial": the historical-month statement the deployed server returns when no month-end WIP capture exists (stage AVAILABLE / PARTIAL / not complete, no stage total, null quantity and value on every WIP line,
+// issued-material evidence beside each line and in valuation_totals, never in a total). Batch "007" keeps its leading zeros.
+const INC = (state, issue, valued, value) => ({ basis: "RM_ISSUES_RECORDED_BEFORE_CUTOFF_AT_COSTING_RUN_RATE", in_statement_totals: false, state, issue_lines: issue, valued_lines: valued, unvalued_lines: issue - valued, value: value === null ? null : T(value), value_class: value === null ? null : "PROVISIONAL", rate_basis: "DRAFT_RUN:158", excludes: "Packing material, conversion, overhead, returns and reversals are not evidenced.", issue_lines_after_cutoff_excluded: 0, issue_lines_entered_after_cutoff_excluded: 0 });
+const PWIP = (id, name, batch, inc, rec = {}) => ({ row_key: `WIP:${id}:${batch}`, stage: "WIP", value_basis: "HISTORICAL_OPEN_BATCH_LOWER_BOUND", substage: "OPEN_AT_CUTOFF", product_id: id, product_name: name, sku_id: null, sku_name: null, batch_number: batch, uom: null, quantity: null, rate: null, value_exact: null, estimated_value: null, position_basis: "RECONSTRUCTED", valuation_class: "UNAVAILABLE", unvalued_reason: "HISTORICAL_WIP_QUANTITY_NOT_EVIDENCED", reconstruction: { commenced_on: "2026-11-20", open_activities: ["Mixing"], work_log_rows: 3, bulk_recorded_at_cutoff: false, output_recorded_at_cutoff: false, conflicting_batch_sizes: false, ...rec }, incurred_material: inc, remarks: "Open at cutoff per dated work-log records; remaining quantity and value not evidenced." });
+function partialize(d, sel) {
+  const wip = [PWIP(11, "Kottamchukkadi Thailam", "007", INC("VALUED_LOWER_BOUND", 4, 4, "41426.7")), PWIP(12, "Dhanwantharam Kuzhambu", "B208", INC("PARTLY_VALUED_LOWER_BOUND", 3, 2, "2500.5")), PWIP(14, "Yashti Lehyam", "C310", INC("NO_ISSUE_EVIDENCE", 0, 0, null)), PWIP(15, "Mahanarayana Thailam", "D411", INC("OUTPUT_ALREADY_RECORDED_NOT_SEPARABLE", 5, 5, null), { output_recorded_at_cutoff: true })];
+  const rest = d.rows.filter((r) => r.stage !== "WIP").map((r) => ({ ...r, valuation_class: "ESTABLISHED", position_basis: "RECONSTRUCTED" }));
+  const rows = [...(sel.includes("WIP") ? wip : []), ...rest], est = rest.reduce((a, r) => a + sc7(r.value_exact.__t), 0n);
+  const stage_status = { ...d.stage_status }, totals = { ...d.stage_totals };
+  if (sel.includes("WIP")) { stage_status.WIP = { status: "AVAILABLE", reason: "HISTORICAL_WIP_LOWER_BOUND_ONLY_COMPLETENESS_NOT_ESTABLISHED", position_availability: "PARTIAL", detail_row_count: 4, lines: 4, unvalued_lines: 4, excluded_exception_keys: 0, complete: false, value_basis: "HISTORICAL_OPEN_BATCH_LOWER_BOUND", reconstruction_basis: "DAILY_WORK_LOG_RECORDED_BEFORE_CUTOFF", unresolved_identity_keys: 0, established_lines: 0, provisional_lines: 0, unavailable_lines: 4, established_subtotal: null, provisional_subtotal: null, subtotal_basis: "NOT_VALUED_HISTORICAL_LOWER_BOUND" }; totals.WIP = null; }
+  const { capture_observed_at, capture_cutoff_review, ...keep } = d;
+  return { ...keep, rows, stage_status, stage_totals: totals, totals_complete: !sel.includes("WIP"), statement_total: sel.includes("WIP") ? null : d.statement_total, evidenced_scope: { ...d.evidenced_scope, covers_all_selected: !sel.includes("WIP") }, estimate_totals: sel.includes("WIP") ? { WIP: null } : {},
+    valuation_totals: { contract: "DEPARTMENTAL_VALUATION_CLASSES_V1", wip_position_availability: sel.includes("WIP") ? "PARTIAL" : null, ...(sel.includes("WIP") ? { wip_incurred_material: { basis: "RM_ISSUES_RECORDED_BEFORE_CUTOFF_AT_COSTING_RUN_RATE", in_statement_totals: false, value_class: "PROVISIONAL", rows: 4, no_issue_evidence_rows: 1, output_recorded_rows: 1, partly_valued_rows: 1, valued_rows: 1, valued_lower_bound: T("41426.7"), partly_valued_lower_bound: T("2500.5") } } : {}),
+      established_total: T(fromSc7(est)), provisional_total: T("0"), unavailable_lines: 0, wip_partial_unavailable_lines: sel.includes("WIP") ? 4 : 0, unavailable_lines_all_stages: sel.includes("WIP") ? 4 : 0, detail_row_count: rows.length, excluded_exception_keys: 0, stage_unavailable: false,
+      established_and_provisional_total: T(fromSc7(est)), total_state: sel.includes("WIP") ? "INCOMPLETE" : "COMPLETE_ESTABLISHED", wip_estimate_included: false } };
+}
 export function deptData(stages = ["WIP", "FG_BULK", "BOTTLED"], end = "2026-11-30", mode = "full") {
+  const sel = ["WIP", "FG_BULK", "BOTTLED"].filter((s) => stages.includes(s));
+  return mode === "wippartial" ? partialize(deptDataBase(stages, end, "full"), sel) : deptDataBase(stages, end, mode);
+}
+function deptDataBase(stages = ["WIP", "FG_BULK", "BOTTLED"], end = "2026-11-30", mode = "full") {
   const all = ["WIP", "FG_BULK", "BOTTLED"], sel = all.filter((s) => stages.includes(s));
   const noWip = mode === "nowip", review = mode === "wipreview", est = mode === "wipest" || review; // wipest: WIP is a standard-cost estimate, as the server returns it today
   const src = (mode === "empty" ? [] : DEPT_ROWS).map((r) => (mode === "partial" && r.row_key === "bulk:803" ? { ...r, rate: null, rate_basis: "NO_RATE_FOUND", value_exact: null, unvalued_reason: "NO_RATE_FOR_PRODUCT_AT_CUTOFF" } : r))
