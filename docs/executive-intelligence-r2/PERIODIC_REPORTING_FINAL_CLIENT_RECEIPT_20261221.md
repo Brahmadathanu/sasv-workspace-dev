@@ -37,3 +37,10 @@ Consumables ETL; IND priority evidence; December month-end capture; job 85 reten
 
 ## 7. PEQ hotfix PR #667 (merged first, owner-approved)
 Synchronised with main (merge `c6be67cb`), the two owner-approved protected blobs unchanged (`production-execution-queue.js` `e27aef84…`, regression test `e234d8b5…`, pin file `df8306e1…`, identical to the accepted head `d3f5092f`). All hosted checks green on `c6be67cb`; squash-merged at `a0fa41a7`. Production verification: `https://sasv-utilities-hub.netlify.app/shared/js/production-execution-queue.js` served byte-identical to the merged blob (git blob `e27aef84dae7b763e31eaa52abbad484aa89852e`), with no `rmDisplay(` call and five `rmDisplay.cls` uses; service worker cache `hub-cache-v397`. PEQ rendering correction is preserved in #659 by synchronising with main (no edit to that file in #659).
+
+## 8. Final head and acceptance package index (21 Dec 2026)
+- **PR #659 head:** `b4d9d6ee64f324e3a9d5154ff6d997cd9be49ad5` (synchronised with main after #666 `28bf7b13` and #667 `a0fa41a7`). Preview: https://deploy-preview-659--sasv-utilities-hub.netlify.app (serves cache token `20261221-pr25`; the footer module and the PEQ file are byte-identical to the head's blobs). Not merged; awaits your acceptance.
+- **Hosted CI on that exact head:** `client`, `reporting`, `integrated-pec`, `wp10-offline`, `isolated (16)`, `isolated (17)` and the three Netlify checks all passed (an earlier head `fc57d36e` failed `reporting` because the new capture script was not yet pinned; pinned, re-run green).
+- **Local:** client suite 232/232; guard suites 263/263 including with `GITHUB_HEAD_REF` set as in CI.
+- **Pins:** 38 exact blobs in `EI_PERIODIC_C1_BLOBS`, branch-scoped, no wildcard; the PEQ file's pin is the merged blob (main's two-expression fix preserved: no `rmDisplay(` call, five `rmDisplay.cls` uses).
+- **Remaining owner actions:** preview acceptance of the checklist in section 4, the 24 + 8 matrix, explicit merge approval. Separately tracked obligations remain open. Issue #641 open; no Electron release.
