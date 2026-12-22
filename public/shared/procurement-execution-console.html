@@ -2481,7 +2481,7 @@
       }
 </style>
     <!-- PEC-ERP-C1: SASV Workspace specialisation after inline legacy styles so token rules win the cascade -->
-    <link rel="stylesheet" href="../shared/css/sasv-procurement-execution-console.css" />
+    <link rel="stylesheet" href="../shared/css/sasv-procurement-execution-console.css?v=20261222-cleanup" />
   </head>
 
   <body class="sasv-pec" data-theme="system">
@@ -2585,40 +2585,6 @@
       <div id="viewOnlyBanner" class="view-only-banner" role="status" aria-live="polite" hidden>
         Read-only access: workflow actions are disabled for your account.
       </div>
-
-      <details id="canonicalPlannerPreview" hidden>
-        <summary>Canonical S4 and S5 planning review</summary>
-        <form id="canonicalPlannerForm">
-          <label>Planner <select name="planner"><option value="s5">S5</option><option value="s4">S4</option></select></label>
-          <label>From month <input type="month" name="start" required /></label>
-          <label>To month <input type="month" name="end" required /></label>
-          <label>Material class <select name="materialClass"><option value="1">RM</option><option value="2">PM</option><option value="5">IND</option></select></label>
-          <label>RM scope <select name="scope"><option value="normal">Normal</option><option value="jit">JIT</option><option value="all">All</option></select></label>
-          <label>S5 method <select name="method"><option value="hybrid">Plan + consumption</option><option value="plan">Plan</option></select></label>
-          <label><input type="checkbox" name="compare" checked /> Compare consumption</label>
-          <button type="submit">Review plan</button>
-        </form>
-        <p id="canonicalPlannerResult" role="status"></p>
-        <div id="canonicalPlannerRows"></div>
-        <p><a href="stock-purchase-explorer.html?inventoryPreview=canonical">Stock &amp; Purchase Explorer and MOS</a> ·
-          <a href="mrp-material-board.html?inventoryPreview=canonical">MRP Material Board</a></p>
-      </details>
-
-      <details id="canonicalJitPreview" hidden>
-        <summary>Canonical JIT comparison</summary>
-        <form id="canonicalJitForm">
-          <label>From month <input type="month" name="start" required /></label>
-          <label>To month <input type="month" name="end" required /></label>
-          <button type="submit">Run comparison</button>
-        </form>
-        <p id="canonicalJitResult" role="status" aria-live="polite"></p>
-        <table aria-label="Canonical JIT comparison">
-          <thead>
-            <tr><th>Material</th><th>MRP net</th><th>Open indents</th><th>12-month use</th><th>Consumption status</th></tr>
-          </thead>
-          <tbody id="canonicalJitRows"></tbody>
-        </table>
-      </details>
 
       <div id="procSnapshotRefreshOverlay" class="pec-refresh-overlay" hidden>
         <div class="pec-refresh-card" role="status" aria-live="polite">
@@ -6827,37 +6793,10 @@
     </div>
 
     <script type="module" src="js/supabaseClient.js"></script>
-    <script type="module" src="js/procurement-execution-console.js?v=20261211-stock"></script>
+    <script type="module" src="js/procurement-execution-console.js?v=20261222-cleanup"></script>
     <script>
-      /* ── pec-search-card: filter drawer + clear button wiring ──── */
+      /* ── PEC filter badges and mobile tab selector ──── */
       (function () {
-        var _clearTimers = {};
-
-        // Fire an Enter keydown on the input to trigger existing search listeners
-        function fireEnter(inputId) {
-          var el = document.getElementById(inputId);
-          if (el)
-            el.dispatchEvent(
-              new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-            );
-        }
-
-        // Wire a search input + its clear button
-        function wireSearch(inputId, clearId) {
-          var inp = document.getElementById(inputId);
-          var btn = document.getElementById(clearId);
-          if (!inp || !btn) return;
-          inp.addEventListener("input", function () {
-            btn.style.display = inp.value ? "flex" : "none";
-          });
-          btn.addEventListener("click", function () {
-            inp.value = "";
-            btn.style.display = "none";
-            inp.focus();
-            fireEnter(inputId);
-          });
-        }
-
         // Update the badge count for a filter button
         function updateBadge(badgeId, btnId, selectIds) {
           var badge = document.getElementById(badgeId);
@@ -6873,7 +6812,7 @@
         }
 
         // Filter badge only: open/close/sheet behaviour lives in the module (bindFilterTrigger)
-        function wireFilterDrawer(btnId, drawerId, badgeId, selectIds) {
+        function wireFilterBadge(btnId, badgeId, selectIds) {
           selectIds.forEach(function (id) {
             var el = document.getElementById(id);
             if (!el) return;
@@ -6883,34 +6822,20 @@
           });
         }
 
-        // Wire each tab's search + clear
-        wireSearch("fSearch", "fSearchClear");
-        wireSearch("prSearch", "prSearchClear");
-        wireSearch("iSearch", "iSearchClear");
-        wireSearch("eSearch", "eSearchClear");
-
         // Wire each tab's filter drawer
-        wireFilterDrawer("aqFilterBtn", "aqFilterDrawer", "aqFilterBadge", [
+        wireFilterBadge("aqFilterBtn", "aqFilterBadge", [
           "fIndent",
           "fBand",
           "fClass",
           "fNeeds",
         ]);
-        wireFilterDrawer("prFilterBtn", "prFilterDrawer", "prFilterBadge", [
+        wireFilterBadge("prFilterBtn", "prFilterBadge", [
           "prFilterStatus",
           "prFilterClass",
         ]);
-        wireFilterDrawer("iFilterBtn", "iFilterDrawer", "iFilterBadge", [
+        wireFilterBadge("iFilterBtn", "iFilterBadge", [
           "iStatus",
           "iClass",
-        ]);
-        wireFilterDrawer("vwlFilterBtn", "vwlFilterDrawer", "vwlFilterBadge", [
-          "vwlVendorFilter",
-          "vwlMaterialClassFilter",
-          "vwlRmScopeFilter",
-          "vwlRateStatusFilter",
-          "vwlAssignmentStatusFilter",
-          "vwlShowSplitOnly",
         ]);
 
         // Mobile tab select parity with segmented tab pills

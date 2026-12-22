@@ -22,6 +22,12 @@ ok(html.indexOf("sasv-procurement-execution-console.css") > html.indexOf("</styl
 ok(/mountModuleHome\(document\.getElementById\("homeBtn"\)\)/.test(js), "HOME mounted via shared mountModuleHome");
 ok(/<h1 class="sasv-module-title">/.test(html), "canonical module title class");
 ok(!/#[0-9a-fA-F]{6}\b/.test(css), "design layer uses semantic tokens, no raw hex");
+ok(!/canonicalPlanner(?:Preview|Form|Rows|Result)|canonicalJit(?:Preview|Form|Rows|Result)|runCanonical(?:Planner|Jit)Preview|proc_pec_inventory_plan_preview|proc_pec_jit_mrp_plan_canonical_preview/.test(html + js + css),
+  "retired technical planner and JIT review surfaces absent");
+ok(!/function wireSearch\(|_clearTimers|wireFilterBadge\("vwlFilterBtn"/.test(html), "duplicate inline search and vendor badge wiring removed");
+ok(/proc_pec_ccf_pr_canonical_preview/.test(js) && /proc_pec_s4_pr_evidence/.test(js),
+  "saved PR consumption coverage and frozen history retained");
+
 
 // Single shared source: no copies of the module under electron/ or other public dirs
 const copies = sh("git ls-files").split("\n").filter((f) => /procurement-execution-console\.(html|js)$/.test(f));
@@ -51,8 +57,6 @@ if (mainJs) {
     // S5 (issue #508): installed server contract 20261122191542 (SQL pinned on the merged server PR #509).
     "proc_pec_s5_review_plan", "proc_pec_s5_generate_pr",
     "proc_pec_ind_list_planned_requirements", "proc_pec_ind_set_planned_requirement",
-    // Inventory canonical preview (PR #573): read-only, opt-in (?inventoryPreview=canonical) planner reviews; no writers.
-    "proc_pec_inventory_plan_preview", "proc_pec_jit_mrp_plan_canonical_preview",
   ]);
   const unexpected = added.filter((x) => !ALLOWED_NEW.has(x));
   ok(unexpected.length === 0, `no unexpected RPC names introduced (${unexpected.join(",") || "none"}; paged contract names allowed: ${added.filter((x) => ALLOWED_NEW.has(x)).length})`);

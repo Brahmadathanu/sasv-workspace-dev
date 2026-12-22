@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = fs.readFileSync(path.join(root, "public/shared/js/procurement-execution-console.js"), "utf8");
 const begin = source.indexOf("async function fetchAllVendorBuylistPagedRows(");
-const end = source.indexOf("\nasync function fetchVendorBuylistFilteredRows(", begin);
+const end = source.indexOf("\nconst vwlFeed = createFeed(", begin);
 assert.ok(begin >= 0 && end > begin, "real multi-page collector available");
 const productionFunction = source.slice(begin, end);
 const limit = 200;

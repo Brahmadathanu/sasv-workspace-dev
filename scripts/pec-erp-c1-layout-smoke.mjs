@@ -57,6 +57,7 @@ const mk = (d) => ({ data: d, error: null });
 export const supabase = {
   auth: { getSession: async () => ({ data: { session: { user: { id: "fixture-user" } } }, error: null }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) },
   rpc: async (name, params) => {
+    globalThis.__pecAllRpcCalls = (globalThis.__pecAllRpcCalls || []); globalThis.__pecAllRpcCalls.push({name, params});
     const __r = __pagedRpc(name, params || {}, { indents: data.proc_pec_indent_headers, prs: data.proc_pec_pr_headers, excess: data.proc_pec_purchase_excess, audit: [] });
     if (__r && __r.__error) return { data: null, error: { message: __r.__error } };
     if (S.failReads && (name.startsWith("proc_pec_") || name === "proc_procurement_action_queue_paged")) return { data: null, error: { message: "fixture failure" }, status: 400 };
@@ -219,6 +220,24 @@ for (const vp of VIEWPORTS) {
   const sel = vp.width <= 520 ? "#procTabSelect" : null;
 
   check(await page.locator("body.sasv-pec").count() === 1, `${tag} body.sasv-pec scope present`);
+  check(await page.locator("#canonicalPlannerPreview, #canonicalJitPreview").count() === 0,
+    `${tag} obsolete technical drawers absent from the DOM`);
+  check(await page.locator(".tabs .tab-btn[data-tab]").count() === 6, `${tag} all six operational lenses retained`);
+  const initialPrCalls = await page.evaluate(() => (globalThis.__pecAllRpcCalls || [])
+    .filter(c => c.name === "proc_pec_pr_headers_filtered_paged").length);
+  await page.evaluate(() => {
+    const input = document.getElementById("prSearch");
+    input.value = "PR";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    document.getElementById("prSearchClear").click();
+  });
+  await page.waitForTimeout(450);
+  check(await page.inputValue("#prSearch") === "", `${tag} PR search clears`);
+  const searchCalls = await page.evaluate(() => (globalThis.__pecAllRpcCalls || [])
+    .filter(c => c.name === "proc_pec_pr_headers_filtered_paged"));
+  check(initialPrCalls > 0 && searchCalls.length === initialPrCalls + 1 && !searchCalls.at(-1).params.p_q,
+    `${tag} initial read + one clear read (pending search cancelled)`);
+
   const fam = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
   check(/Inter/.test(fam), `${tag} Inter typography (${fam.slice(0, 30)})`);
   const h1 = await page.evaluate(() => { const e = document.querySelector(".page-header h1"); const c = getComputedStyle(e); return [c.fontSize, c.fontWeight]; });
