@@ -284,3 +284,12 @@ Response to the architect review of head `d47f8f665f1db09fc75b4a8da046730f635874
 3. Server pre-gate 23/23 in a Linux/PostgreSQL environment.
 4. Owner: decision on the phone workspace-scroller contract (C5), if a pinned-header change is wanted.
 5. Operator gates and Product 262 unchanged: real PDF byte verification, changed-object fixture, Product 262 read-only reconciliation; separately approved merge, deployment, signed-in installed-PWA check, Electron release and WP09 rollout.
+
+---
+
+# Phase 5 — owner approval, safeguard wiring, merge and PWA deployment (2026-12-22)
+
+Owner approval (22 Dec 2026): the 12 exact S4 pins at head `99479b4c22cae44d7ce131338e4b08ebdf8fc837`, the reviewed safeguard wiring, and retention of the current phone scrolling behaviour (C5 limitation accepted as is; no layout change). Merge and controlled PWA deployment authorised subject to all checks. Electron release and any portal or evidence mutation remain excluded.
+
+- Reconciled with current `origin/main` `066dec55` (#659, periodic reporting). Clean merge, no conflicts. The 12 client files do not overlap with it; the manifest (previous and final blobs) was re-checked and is **identical** to the approved one.
+- The reviewed lane patch was applied to `scripts/wp10-g2-safeguards/source.test.mjs` unchanged (`git apply` of `CLIENT_S4_LANE_PROPOSAL_20261222.patch`); S6 and the server lane are untouched. `source.test.mjs` 38/38.
