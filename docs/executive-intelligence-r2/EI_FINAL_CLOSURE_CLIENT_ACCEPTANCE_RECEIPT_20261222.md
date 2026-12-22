@@ -100,3 +100,26 @@ Time-gated: scheduled summary refresh read-back; December month-end and 1 Jan 20
 - Preview `deploy-preview-675--sasv-utilities-hub.netlify.app` serves cache token `20261222-pr28` (periodic-reporting.js ×9, executive-mis-dashboard.html ×2, production-execution-queue.js ×1) and contains the Stock Checker origin selector and the Manage Products origin field. Host allowed in this session's network for this check.
 - Signed-in acceptance (Product Master, Stock Checker, Fill Planner, PEQ, EI, reports, statement, export email/IST), mobile checks on the live preview and performance observations: **not performed** — no authenticated session is available to this agent; synthetic-fixture evidence in §2 only.
 - Scheduled summary refresh: **not yet occurred** (next 23 Dec 04:30 IST); read-back pending, no refresh forced.
+
+## 8. Owner-authorised guard integration and final hosted CI (head `f10f1195be66619d2d163bd0c77f92ad4be6ae13`)
+The owner authorised minimal recognition of the existing branch-scoped exact-blob registry in five guard files. No safeguard was relaxed: a path is recognised only on branch `claude/fervent-curie-9js68j`, with the exact path and exact blob (migrations additionally require git status `A`). Other branches' pins are untouched; applied migrations, the CRLF discrepancy (`20261220060311_ei_periodic_final_operational_641.sql`), `public/sw.js` and `module-registry.js` are untouched.
+
+| Guard file | Old blob (`2b98b41`) | New blob (`f10f119`) |
+|---|---|---|
+| `scripts/wp10-g2-safeguards/source.test.mjs` (S5 allowance for `manage-products.html`; negative regression tests appended) | `e31e0b39717850d1d27bb444fa0964fd7276bd0e` | `aea38ac3a5100008cc04d8053aa7cbf8acccef40` |
+| `scripts/mis-g7-reporting/debtor-kyc-overview.test.mjs` (excludes only exact approved migration additions from the "no server change" diff) | `baeb9be9a3ce4689715b98491caa4c5b60dde626` | `74124dbb828caebd3dd9fc156c2a20e5bfa0be32` |
+| `scripts/lib/pec-protected-path-guard.mjs` (two migrations pinned by path + head branch + LF-SHA256) | `d42d5075f7da3a3b1b50e80dead89d2a2c8329bc` | `d66abd50cb09c83fcf62472357767e5c3cd4a5ab` |
+| `scripts/mis-g7-reporting/executive-intelligence-r5.test.mjs` (pin spread) | `345a0c30e7bbf860e4edb5109d1b03fe0a8c2f2d` | `16f327c7ff676aa51ea631c0cf01c16cf4b41183` |
+| `scripts/mis-g7-reporting/executive-intelligence-live.test.mjs` (pin spread + exact migration-addition allowance) | `e71437fcab7e080d6a2415d7df20db947a5d5139` | `95ba9a2e6d373ebc896408402e5590e14eafa46a` |
+| `scripts/wp10-g2-safeguards/ei-approved-delta.mjs` (the registry itself; adds workflow pin and `eiFinalClosureMigrationApproved`) | `67ad463bfaa43549b57e4a8b2428350e0fc869f1` | `d88a729b8a3ce5ddc2370e9f768ca0af217b2bb6` |
+
+**Workflow blob.** `.github/workflows/periodic-reporting.yml` = `1cfec6aaf677709809216c7e277a2e6ed6b3aa12`. Verified against `origin/main` (`82e7afd`): the diff is exactly two added path triggers (the two deployed migrations) and two added candidate steps running `ei-final-closure-641-run.sh` and `ei-final-closure-641-origin-run.sh` (both exist), from the reviewed server commits `4e12435` and `6d58530`; no permission change. It is pinned in `EI_FINAL_CLOSURE_CI_BLOBS`.
+
+**Negative regression** (in `source.test.mjs`, 5 tests, passing): wrong committed blob, dirty working copy, unapproved path, wrong branch, `sw.js` and `module-registry.js` never pinned, migration modification, deletion, the applied CRLF migration, an unapproved migration path, other branches receiving no pins (`[]`), pin count exactly 34 + 2 + 1, and the PEC guard rejecting wrong branch, edited content, unapproved SQL, `sw.js` and a no-context call. Earlier live stray-file run (§ integration guard) also failed as required.
+
+**Hosted checks on `f10f119` - all green:** client, contrast, explorer-chromium, hosted-provenance, integrated-pec, isolated, isolated (16), isolated (17), reporting, wp10-offline, Netlify header and redirect rules; Pages-changed neutral. Local guard run: 333/334; the one residual local failure (`executive-intelligence-live` "protected files") lists the 22 candidate-harness files under `scripts/periodic-reporting/ei-final-closure-641-*` that were added in the reviewed server phase; it is not run by the hosted workflows (hosted `reporting` passes) and was not edited.
+
+Honest scope: this receipt update is docs-only, so path-filtered workflows do not re-run on it; the green results above are for the last code head `f10f119`.
+
+## 9. Owner acceptance checklist
+See `EI_FINAL_CLOSURE_OWNER_ACCEPTANCE_CHECKLIST_20261222.md`.
