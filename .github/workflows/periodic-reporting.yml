@@ -4,6 +4,7 @@ on:
     paths:
       - 'supabase/migrations/20261215174138_ei_periodic_reporting_v1.sql'
       - 'supabase/migrations/20261216105254_ei_periodic_report_on_demand_v1.sql'
+      - 'supabase/migrations/20261222110046_ei_final_closure_traded_products_641.sql'
       - 'scripts/periodic-reporting/**'
       - 'docs/executive-intelligence-r2/PERIODIC_REPORTING_*'
       - '.github/workflows/periodic-reporting.yml'
@@ -54,3 +55,13 @@ jobs:
 
           createdb periodic_operational_fixture
           psql -X -d periodic_operational_fixture -v ON_ERROR_STOP=1 -f final-operational-641-acceptance.sql
+
+      - name: EI final closure traded-product candidate (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          bash scripts/periodic-reporting/ei-final-closure-641-run.sh
