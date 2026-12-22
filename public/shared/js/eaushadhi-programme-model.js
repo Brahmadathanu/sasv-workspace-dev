@@ -69,6 +69,8 @@ export const BLOCKER_CATEGORY_COPY = Object.freeze({
 export const BLOCKER_CODE_COPY = Object.freeze({
   PRODUCT_RECORD_MISSING: ["Product record missing", "Create or link the product record before this licence can proceed."],
   NOT_IN_DOSSIER_SCOPE: ["Not in dossier scope", "Bring the product into the licensed dossier scope."],
+  LICENSED_CLASSIFICATION_CONFLICT: ["Licensed classification conflict", "The licence records give this product more than one classification (Classical or Proprietary). Correct the licensed product record so there is exactly one; nothing can be registered for this product until then."],
+  LICENSED_SYSTEM_OF_MEDICINE_CONFLICT: ["Licensed system of medicine conflict", "The licence records give this product more than one system of medicine. Correct the licensed product record so there is exactly one; nothing can be registered for this product until then."],
   NOT_LICENSED_CLASSIFICATION: ["Not a licensed classification", "The product is not classified as Classical or Proprietary."],
   AMBIGUOUS_PRODUCT_NAME: ["Product name is shared", "More than one product has this name. Resolve which one holds the licence."],
   APPROVED_PRODUCT_COPY_MISSING: ["Approved product copy missing", "Upload and register the approved product copy."],
@@ -149,6 +151,84 @@ export function describeDocumentState(code) {
   const hit = SUPPORT_DOCUMENT_COPY[code];
   if (hit) return { ...hit, known: true, code };
   return { label: `Unknown (${humanizeCode(code)})`, tone: "neutral", help: "Not recognised by this version of the page. It is not counted as verified.", known: false, code };
+}
+
+/* ------------------------------------------------------------------------------------------------------------------ *
+ * Supporting-document evidence. The single canonical source is the product readiness response:
+ *   attachment_status.shelf_life_support_document  (the only state)  +  attachment_status.supporting_document_detail
+ * (identity and provenance). This function checks that the two agree and describes what may be shown or done; it never
+ * derives a readiness predicate, never reads storage, and never uses a remembered identity.
+ * ------------------------------------------------------------------------------------------------------------------ */
+export const SUPPORT_UNAVAILABLE_COPY = Object.freeze({
+  SCOPE_UNCONFIRMED: { title: "Not yet confirmed in the licence scope", help: "The product is not confirmed as in scope of the licence dossier, so documents cannot be registered yet." },
+  CLASSIFICATION_UNCONFIRMED: { title: "Classification not confirmed", help: "The licence records do not give this product one clear classification (Classical or Proprietary), so it is not known whether a shelf-life support document is required. Correct the licensed product record." },
+  CURRENT_MAPPING_CONFLICT: { title: "More than one current document", help: "The server found conflicting current documents for this product. Nothing can be changed from this page. Ask support to resolve it." },
+  ASSET_UNAVAILABLE: { title: "The current document record is unavailable", help: "The server cannot report the current document record. Refresh; if it persists, ask support." },
+  INTEGRITY_UNAVAILABLE: { title: "Document integrity could not be read", help: "The server cannot read the stored document identity. Refresh; if it persists, ask support." },
+  UNRECOGNISED: { title: "Document details could not be understood", help: "The server returned a reason this page does not recognise, so it is treated as unavailable. Refresh; if it persists, ask support." },
+  DETAIL_CONTRADICTION: { title: "Document details do not agree with the status", help: "The document details and the document status disagree, so nothing is shown as current and nothing can be changed. Refresh; if it persists, ask support." },
+});
+const SUPPORT_CURRENT_STATES = ["REGISTERED_UNVERIFIED", "VERIFIED", "BYTES_MISMATCH", "OBJECT_MISSING", "OBJECT_CHANGED"];
+const SUPPORT_VERIFIABLE_STATES = ["REGISTERED_UNVERIFIED", "OBJECT_CHANGED"];
+const HISTORY_STATE_COPY = Object.freeze({
+  VERIFIED: "Was verified",
+  BYTES_MISMATCH: "Bytes did not match",
+  REGISTERED_UNVERIFIED: "Registered, never verified",
+});
+export function describeHistoryState(code) {
+  if (code == null) return "No outcome recorded";
+  return HISTORY_STATE_COPY[code] || `Outcome: ${humanizeCode(code)}`;
+}
+
+export function supportDocumentView(item) {
+  const a = item?.attachment_status || {};
+  const stateCode = a.shelf_life_support_document ?? null;
+  const state = describeDocumentState(stateCode);
+  const d = a.supporting_document_detail;
+  const identityConflict = item?.overall_status === "IDENTITY_CONFLICT" || (item?.blockers || []).some((b) => b?.category === "IDENTITY");
+  const base = { stateCode, state, identityConflict, current: null, history: [], applies: null, reason: null, copy: null, canRegister: false, canVerify: false, expectedAssetId: null, firstRegistration: false, provenance: "none", verified: null };
+  const unavailable = (reason) => ({ ...base, mode: "unavailable", reason, copy: SUPPORT_UNAVAILABLE_COPY[reason] || SUPPORT_UNAVAILABLE_COPY.UNRECOGNISED });
+  if (!d || typeof d !== "object") return unavailable("DETAIL_CONTRADICTION");
+  if (d.available !== true) {
+    const r = d.unavailable_reason;
+    const known = typeof r === "string" && r !== "UNRECOGNISED" && r !== "DETAIL_CONTRADICTION" && Object.prototype.hasOwnProperty.call(SUPPORT_UNAVAILABLE_COPY, r);
+    if (d.current != null || (Array.isArray(d.history) && d.history.length)) return unavailable("DETAIL_CONTRADICTION");
+    return { ...unavailable(known ? r : "UNRECOGNISED"), applies: d.applies ?? null };
+  }
+  if (d.unavailable_reason != null || d.applies == null || !Array.isArray(d.history)) return unavailable("DETAIL_CONTRADICTION");
+  const history = d.history;
+  if (d.applies === false) {
+    if (stateCode !== "NOT_REQUIRED" || d.current != null) return unavailable("DETAIL_CONTRADICTION");
+    return { ...base, mode: "not-required", applies: false, history };
+  }
+  // applies === true: a Proprietary product, so a shelf-life support document is required.
+  if (stateCode === "NOT_REQUIRED") return unavailable("DETAIL_CONTRADICTION");
+  const cur = d.current ?? null;
+  if (cur == null) {
+    if (stateCode !== "MISSING") return unavailable("DETAIL_CONTRADICTION");
+    return { ...base, mode: "missing", applies: true, history, canRegister: !identityConflict, firstRegistration: true, expectedAssetId: null };
+  }
+  if (!SUPPORT_CURRENT_STATES.includes(stateCode)) return unavailable("DETAIL_CONTRADICTION");
+  // Trusted verification evidence is shown only when the canonical state is VERIFIED and all four fields are present.
+  let provenance = "none";
+  let verified = null;
+  if (stateCode === "VERIFIED") {
+    const complete = cur.verified_at != null && cur.verified_by_user_id != null && cur.verified_sha256 != null && cur.verified_size_bytes != null;
+    provenance = complete ? "trusted" : "unavailable";
+    verified = complete ? { at: cur.verified_at, byUserId: cur.verified_by_user_id, sha256: cur.verified_sha256, sizeBytes: cur.verified_size_bytes } : null;
+  }
+  return {
+    ...base,
+    mode: "current",
+    applies: true,
+    current: cur,
+    history,
+    provenance,
+    verified,
+    canRegister: !identityConflict,
+    expectedAssetId: cur.asset_id,
+    canVerify: SUPPORT_VERIFIABLE_STATES.includes(stateCode),
+  };
 }
 
 export const STAGE_LABEL = Object.freeze({ PRODUCT_DETAILS: "Product Details", COMPOSITION: "Composition", QC_REGISTER: "QC Register" });

@@ -50,8 +50,10 @@ import {
   prepareResponse,
   product262,
   proprietaryMissingSupport,
+  readinessWithDetail,
   registerResponse,
   summary,
+  supportDetail,
 } from "./eaushadhi-client-fixtures.mjs";
 
 const KEY = "11111111-2222-4333-8444-555555555555";
@@ -121,7 +123,7 @@ test("cursor and offset are never mixed; limit and filters are validated before 
 
 test("readiness, summary, classify use exact parameter names", async () => {
   const { api, calls } = harness(async (name) => {
-    if (name === "rpc_eaushadhi_product_readiness_v1") return { data: { ...item(7), as_of: "2026-12-21T09:00:00Z" } };
+    if (name === "rpc_eaushadhi_product_readiness_v1") return { data: readinessWithDetail(item(7), supportDetail({ applies: false }), {}) };
     if (name === "rpc_eaushadhi_programme_summary_v1") return { data: summary() };
     return { data: { class: "STALE_ROW_VERSION", retryable: true } };
   });

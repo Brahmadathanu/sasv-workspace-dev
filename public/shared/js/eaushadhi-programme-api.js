@@ -264,12 +264,68 @@ export function validateInventory(resp, request = {}) {
   };
 }
 
+/* ---- attachment_status.supporting_document_detail (deployed 22 Dec 2026, migration 20261221150000) ----
+ * Required on the FULL product readiness response only. Inventory and summary deliberately do not carry it, so
+ * validateReadinessItem (shared with inventory) does not ask for it. Structure is validated strictly and fails closed;
+ * agreement with the canonical document state is judged separately by the model (supportDocumentView). */
+const SUPPORT_DETAIL_KEYS = ["applies", "available", "unavailable_reason", "current", "history"];
+const SUPPORT_CURRENT_KEYS = ["asset_id", "original_file_name", "file_size_bytes", "claimed_sha256", "registered_at", "registered_by_user_id", "verified_at", "verified_by_user_id", "verified_sha256", "verified_size_bytes"];
+const SUPPORT_HISTORY_KEYS = ["asset_id", "original_file_name", "registered_at", "superseded_at", "last_state"];
+export const SUPPORT_HISTORY_LIMIT = 20;
+const isSafePositiveInt = (v) => Number.isSafeInteger(v) && v > 0;
+const isSafeNonNegInt = (v) => Number.isSafeInteger(v) && v >= 0;
+const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
+const isTimestamp = (v) => typeof v === "string" && TIMESTAMP_RE.test(v) && !Number.isNaN(Date.parse(v));
+
+function exactKeys(obj, keys, where, label) {
+  need(isPlainObject(obj), where, `${label} must be an object`);
+  for (const k of keys) need(k in obj, where, `${label}.${k} missing`);
+  const extra = keysOf(obj).filter((k) => !keys.includes(k));
+  need(extra.length === 0, where, `${label} has unexpected field ${extra[0]}`);
+}
+const nullOr = (v, test) => v === null || test(v);
+
+export function validateSupportingDocumentDetail(detail, where = "supporting document detail") {
+  exactKeys(detail, SUPPORT_DETAIL_KEYS, where, "supporting_document_detail");
+  need(detail.applies === true || detail.applies === false || detail.applies === null, where, "applies must be true, false or null");
+  need(typeof detail.available === "boolean", where, "available must be a boolean");
+  need(detail.unavailable_reason === null || typeof detail.unavailable_reason === "string", where, "unavailable_reason must be null or text");
+  let current = null;
+  if (detail.current !== null) {
+    const c = detail.current;
+    exactKeys(c, SUPPORT_CURRENT_KEYS, where, "current");
+    need(isSafePositiveInt(c.asset_id), where, "current.asset_id must be a positive safe integer");
+    need(nullOr(c.original_file_name, (v) => typeof v === "string"), where, "current.original_file_name must be text or null");
+    need(nullOr(c.file_size_bytes, isSafeNonNegInt), where, "current.file_size_bytes must be a non-negative integer or null");
+    need(nullOr(c.claimed_sha256, (v) => typeof v === "string" && SHA256_RE.test(v)), where, "current.claimed_sha256 must be a SHA-256 digest or null");
+    need(nullOr(c.verified_sha256, (v) => typeof v === "string" && SHA256_RE.test(v)), where, "current.verified_sha256 must be a SHA-256 digest or null");
+    need(nullOr(c.verified_size_bytes, isSafeNonNegInt), where, "current.verified_size_bytes must be a non-negative integer or null");
+    for (const k of ["registered_at", "verified_at"]) need(nullOr(c[k], isTimestamp), where, `current.${k} must be a timestamp or null`);
+    for (const k of ["registered_by_user_id", "verified_by_user_id"]) need(nullOr(c[k], (v) => typeof v === "string" && UUID_RE.test(v)), where, `current.${k} must be an id or null`);
+    current = { ...c };
+  }
+  need(Array.isArray(detail.history), where, "history must be an array");
+  need(detail.history.length <= SUPPORT_HISTORY_LIMIT, where, `history has more than ${SUPPORT_HISTORY_LIMIT} entries`);
+  const history = detail.history.map((h, i) => {
+    const label = `history[${i}]`;
+    exactKeys(h, SUPPORT_HISTORY_KEYS, where, label);
+    need(isSafePositiveInt(h.asset_id), where, `${label}.asset_id must be a positive safe integer`);
+    need(nullOr(h.original_file_name, (v) => typeof v === "string"), where, `${label}.original_file_name must be text or null`);
+    for (const k of ["registered_at", "superseded_at"]) need(nullOr(h[k], isTimestamp), where, `${label}.${k} must be a timestamp or null`);
+    need(nullOr(h.last_state, (v) => typeof v === "string"), where, `${label}.last_state must be text or null`);
+    return { ...h };
+  });
+  return { applies: detail.applies, available: detail.available, unavailable_reason: detail.unavailable_reason, current, history };
+}
+
 export function validateReadiness(resp, requestedProductId) {
   const where = "product readiness";
   const item = validateReadinessItem(resp, where);
   need("as_of" in resp, where, "as_of missing");
   need(item.product_id === Number(requestedProductId), where, `response is for product ${item.product_id}, requested ${requestedProductId}`);
-  return { ...item, asOf: resp.as_of };
+  need("supporting_document_detail" in item.attachment_status, where, "attachment_status.supporting_document_detail missing");
+  const detail = validateSupportingDocumentDetail(item.attachment_status.supporting_document_detail, where);
+  return { ...item, attachment_status: { ...item.attachment_status, supporting_document_detail: detail }, asOf: resp.as_of };
 }
 
 const SUMMARY_COUNT_KEYS = [

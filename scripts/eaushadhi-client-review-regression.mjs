@@ -136,9 +136,10 @@ async function r2Documents() {
     await docsTab(h);
     const t = await h.page.innerText('[data-testid="support-card"]');
     check(!/Identify registered file/i.test(t), "R2 there is no identify-by-registration control");
-    check(await h.page.evaluate(() => document.querySelector('[data-eap-doc="verify"]').disabled), "R2 byte check is off when the current document cannot be identified");
-    check(/cannot tell which file is registered/i.test(await h.page.innerText('[data-testid="doc-identity"]')), "R2 the page says why it cannot identify the current document");
-    check(await h.page.evaluate(() => document.getElementById("eapSupportFile").disabled), "R2 replacing is off when the expected current document is unknown");
+    check(!(await h.page.evaluate(() => document.querySelector('[data-eap-doc="verify"]').disabled)), "R2 a document registered earlier (fresh tab, nothing remembered) can be byte-checked: the server reports which file is current");
+    const idText = await h.page.innerText('[data-testid="doc-identity"]');
+    check(/support-document.pdf/.test(idText) && /aaaaaaaaaaaa/.test(idText), "R2 the current file name and fingerprint come from the server read");
+    check(!(await h.page.evaluate(() => document.getElementById("eapSupportFile").disabled)), "R2 replacing is available and will carry the server-reported current document id");
     check(rpc(h, "rpc_eaushadhi_register_supporting_document_v1").length === 0, "R2 nothing was registered to look something up");
   } finally {
     await h.close();
@@ -183,7 +184,7 @@ async function r2Documents() {
     await h.page.click('[data-eap-doc="register"]');
     await h.page.waitForFunction(() => /not replaced/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
     check(rpc(h, "rpc_eaushadhi_register_supporting_document_v1").length === 0, "R2 an existing storage object is not overwritten and nothing is registered");
-    check(!!(await h.page.$('[data-eap-doc="register-stored"]')), "R2 registering the stored file is a separate, explicit action");
+    check(!(await h.page.$('[data-eap-doc="register-stored"]')) && /Rename your file/i.test(await h.page.innerText("#eapWsDocs .eap-inline-msg")), "R2 an object this page did not upload is never adopted: the user is told to rename the file");
   } finally {
     await h.close();
   }
@@ -214,7 +215,7 @@ async function r2Documents() {
     await h.page.waitForFunction(() => /is registered/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
     await h.page.click('[data-eap-doc="verify"]');
     await h.page.click('[data-dlg-action="ok"]');
-    await h.page.waitForFunction(() => /not confirmed the document as verified/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""), null, { timeout: 8000 });
+    await h.page.waitForFunction(() => /does not confirm this document as verified/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""), null, { timeout: 8000 });
     check(true, "R2 success is only claimed once the server status re-read says verified");
   } finally {
     await h.close();
@@ -234,22 +235,26 @@ async function r2Documents() {
   } finally {
     await h.close();
   }
-  // f) an ambiguous registration outcome repeats exactly the same request (same key) and offers a status check first
+  // f) an ambiguous registration outcome freezes the exact request; the page reads the server first and only then repeats the same request
   let n = 0;
-  h = await launchHarness({ handlers: { rpc_eaushadhi_register_supporting_document_v1: (args) => { n += 1; if (n === 1) throw new Error("fetch failed"); return { success: true, product_id: args.p_product_id, stage: "ATTACHMENTS", resulting_row_version: null, validation_result: { valid: true }, blockers: [], resulting_status: "REGISTERED_UNVERIFIED", integrity_state: "REGISTERED_UNVERIFIED", document_asset_id: 5001, replaced_asset_id: null, actor_user_id: "u1", replayed: false, audit_event_id: 1 }; } } });
+  h = await launchHarness();
+  const realRegister = h.table.rpc_eaushadhi_register_supporting_document_v1;
+  h.table.rpc_eaushadhi_register_supporting_document_v1 = (args) => { n += 1; if (n === 1) throw new Error("fetch failed"); return realRegister(args); };
   try {
     await h.open();
     await openProduct(h, "Synthetic Proprietary 10", 10);
     await docsTab(h);
     await chooseAndRegister(h);
     await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForSelector('[data-eap-doc="register-stored"]', { timeout: 8000 });
-    check(/outcome is unknown/i.test(await h.page.innerText("#eapWsDocs .eap-inline-msg")) && !!(await h.page.$('#eapWsDocs [data-eap-act="retry-workspace"]')), "R2 an ambiguous outcome says so and offers a status check");
-    await h.page.click('[data-eap-doc="register-stored"]');
+    await h.page.waitForSelector('[data-testid="doc-attempt"]', { timeout: 8000 });
+    await h.page.waitForFunction(() => !document.querySelector('[data-eap-doc="replay"]')?.disabled, null, { timeout: 8000 });
+    check(/not known/i.test(await h.page.innerText("#eapWsDocs")) && !!(await h.page.$('[data-eap-doc="reconcile"]')), "R2 an ambiguous outcome says so and offers a status check first");
+    check(await h.page.evaluate(() => document.getElementById("eapSupportReason").disabled && document.getElementById("eapSupportFile").disabled), "R2 the frozen request cannot be edited while it is unresolved");
+    await h.page.click('[data-eap-doc="replay"]');
     await h.page.waitForFunction(() => /is registered/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""), null, { timeout: 8000 });
     const regs = rpc(h, "rpc_eaushadhi_register_supporting_document_v1");
-    check(regs.length === 2 && regs[0].args.p_idempotency_key === regs[1].args.p_idempotency_key, "R2 the retry repeats the same idempotency key", regs.map((r) => r.args.p_idempotency_key).join(" / "));
-    check(h.calls.filter((c) => c.name === "storage.upload").length === 1, "R2 the retry does not upload the file again");
+    check(regs.length === 2 && JSON.stringify(regs[0].args) === JSON.stringify(regs[1].args), "R2 the replay repeats the exact same request, key and expected document", regs.map((r) => r.args.p_idempotency_key).join(" / "));
+    check(h.calls.filter((c) => c.name === "storage.upload").length === 1, "R2 the replay does not upload the file again");
   } finally {
     await h.close();
   }
@@ -352,7 +357,11 @@ async function r4Safety() {
     const state = await h.page.evaluate(() => ({ msg: document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || "", pid: document.getElementById("workspaceBadges") ? 1 : 0 }));
     check(!/registered/i.test(state.msg), "R4 a late registration result does not appear on another product's workspace", state.msg);
     const hint = await h.page.evaluate(() => Object.entries(sessionStorage).filter(([k]) => k.startsWith("eaushadhi.supportDocHint")).map(([k]) => k));
-    check(hint.length === 1 && /\.10$/.test(hint[0]), "R4 the late result is kept only against the product it belongs to", hint.join(","));
+    check(hint.length === 0, "R4 nothing about the late result is remembered in the browser tab (the server read is the only identity)", hint.join(","));
+    await h.page.click("#backToQueueBtn");
+    await openProduct(h, "Synthetic Proprietary 10", 10);
+    await docsTab(h);
+    check(/No document is registered/.test(await h.page.innerText('[data-testid="doc-identity"]')), "R4 the product it belongs to shows only what the server reports (the late response is not promoted to identity)");
   } finally {
     await h.close();
   }
