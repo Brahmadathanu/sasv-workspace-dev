@@ -31,9 +31,9 @@ test("a provisional line is shown separately, never as an established value, and
   assert.equal(st.complete, false); assert.equal(st.grand, null);
   const ln = ST.statementLines(st);
   assert.ok(ln.some((l) => l.t === "avail" && /Established amount/.test(l.product) && l.value === "100.25") && ln.some((l) => l.t === "avail" && /Provisional amount, separate/.test(l.product) && l.value === "12.50"));
-  assert.ok(ln.some((l) => l.t === "grand" && l.value === "" && /Incomplete/.test(l.remarks)) && !ln.some((l) => /Established plus provisional/.test(l.product)), "no combined total while lines are unavailable");
+  assert.ok(!ln.some((l) => l.t === "grand") && !ln.some((l) => /Established plus provisional/.test(l.product)), "no combined total while lines are unavailable");
   const html = ST.statementHtml(doc, ["WIP", "FG_BULK", "BOTTLED"]);
-  assert.match(html, /data-valuation-classes="1"/); assert.match(html, /No statement total is shown/);
+  assert.match(html, /data-valuation-classes="1"/); assert.match(html, /No complete total is shown/);
 });
 test("a provisional value must rest on quantity and rate and cannot sit beside an established value; combined total only when nothing is missing", async () => {
   const bad = async (fn) => { const d = await withClasses(); fn(d.sections.wip.data); return ST.statementOf(d, ["WIP", "FG_BULK", "BOTTLED"]); };
@@ -47,9 +47,9 @@ test("a provisional value must rest on quantity and rate and cannot sit beside a
 test("CSV keeps every earlier column and adds class, reason and the exact provisional value; PDF states the classes", async () => {
   const doc = await withClasses(), ALL = ["WIP", "FG_BULK", "BOTTLED"];
   const csv = Buffer.from(ST.statementCsv(doc, ALL)).toString("utf8").replace(/^\uFEFF/, "").split("\r\n");
-  assert.deepEqual(csv[0].split(","), ["Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
-  const prov = csv.map((l) => l.split(",")).find((c) => /^Provisional/.test(c[8] || ""));
-  assert.equal(prov[7], "12.50", "the provisional value is the server's exact token"); assert.equal(prov[8].replace(/^"|"$/g, "").startsWith("Provisional"), true);
+  assert.deepEqual(csv[0].split(","), ["No.", "Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
+  const prov = csv.map((l) => l.split(",")).find((c) => /^Provisional/.test(c[9] || ""));
+  assert.equal(prov[8], "12.50", "the provisional value is the server's exact token"); assert.equal(prov[9].replace(/^"|"$/g, "").startsWith("Provisional"), true);
   assert.match(pdfOf(ST.statementPdf(doc, ALL)), /1 provisional · 1 unavailable/);
 });
 test("raw unmapped sales: reconciled significance is read; an inconsistent block is refused", () => {
@@ -99,7 +99,7 @@ test("actual-sized statement: unavailable count is 14 (not every unvalued line),
   const bytes = ST.statementPdf(doc, ALL), text = pdfOf(bytes), pages = (Buffer.from(bytes).toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length;
   assert.ok(pages <= 3, `compact (${pages} pages for 70 rows)`);
   assert.match(text, /61 stock lines: 18 established · 29 provisional · 14 unavailable/);
-  assert.match(text, /Grand Total \(A\+B\+C\)/); assert.match(text, /Incomplete: no complete total is shown \(14 lines have no value yet/); assert.match(text, /Subtotal \(A\)/); assert.doesNotMatch(text, /No statement total is shown/);
+  assert.doesNotMatch(text, /Grand Total/); assert.match(text, /No complete total is shown: 14 lines have no value yet/); assert.match(text, /Subtotal \(A\)/); assert.doesNotMatch(text, /No statement total is shown/);
   assert.doesNotMatch(text, /\.\.\./, "no truncated cell or note");
   assert.ok(rows.length > 0);
 });

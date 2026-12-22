@@ -1,15 +1,16 @@
 // Periodic Management Reporting — annexures: the complete detail behind the executive pages.
 // Each annexure is { id, title, note, cols:[{h, n?}], rows:[[text...]], count }. Rendering is chunked on screen and complete in print/PDF.
-import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261219-pr19";
-import * as M from "./periodic-reporting-model.js?v=20261219-pr19";
-import * as E from "./periodic-reporting-evidence.js?v=20261219-pr19";
-import { esc } from "./periodic-reporting-charts.js?v=20261219-pr19";
+import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261222-pr26";
+import * as M from "./periodic-reporting-model.js?v=20261222-pr26";
+import * as E from "./periodic-reporting-evidence.js?v=20261222-pr26";
+import { esc } from "./periodic-reporting-charts.js?v=20261222-pr26";
 import { yieldText, exceptionReason, evidenceLabel, measureLabel, pipelineStateLabel } from "./ei-production-model.js?ei-r8=24";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
 
 const g = (v) => (v === null || v === undefined ? "" : fmtPct(v));
 const gateCell = (raw, w) => { const g = M.gateOf(raw || {}); const v = w === "rm" ? [g.rmKnown, g.rm] : [g.pmKnown, g.pm]; return v[0] ? (v[1] ? "Flagged" : "No flag") : (w === "rm" ? g.rmReview : g.pmReview) ? "Evidence review" : "—"; };
+const commencementText = (r, cut) => { const c = typeof r.commenced_on === "string" ? r.commenced_on.slice(0, 10) : null; if (r.chronology_status === "UNMAPPED") return "Not mapped"; if (!c) return "No evidence"; return cut && c > String(cut).slice(0, 10) ? `After cutoff, ${fmtDate(c)}` : `Commenced ${fmtDate(c)}`; };
 const A = (id, title, note, cols, rows) => ({ id, title, note, cols, rows, count: rows.length });
 
 // Rupee amounts to the paisa, signed: a negative change keeps its minus sign (the table header carries the unit).
@@ -59,9 +60,9 @@ export function buildAnnexures(doc) {
   if (ex.rows.length) push(A("annex-exceptions", "Production exceptions", "Records whose evidence needs review. Not performance figures.", [{ h: "Date" }, { h: "Kind" }, { h: "Product" }, { h: "SKU" }, { h: "Batch" }, { h: "Quantity", n: 1 }, { h: "Reason" }], ex.rows.map((r) => [fmtDateShort(r.date), r.kind === "receipt" ? "Receipt" : "SKU operation", r.productName, r.skuName || "—", r.batch || "—", r.qty === null ? "—" : `${fmtQty(r.qty)} ${r.uom}`, exceptionReason(r)])));
 
   const pl = M.planVm(doc);
-  if (pl.rows?.length) push(A("annex-plan", "Approved plan — applied batches", `Plan month ${fmtDate(pl.month)} through ${fmtDate(pl.through)}. Observed receipt counts a uniquely linked batch with a positive recorded receipt on or after mapping; it is not completion.`,
-    [{ h: "Product" }, { h: "Planned size", n: 1 }, { h: "Unit" }, { h: "Mapped batch" }, { h: "Linked at" }, { h: "Chronology" }, { h: "First receipt" }, { h: "Link" }],
-    pl.rows.map((r) => [r.product_name, fmtQty(r.batch_size), r.mapped_uom || "—", r.mapped_bn || "Not mapped", r.bmr_linked_at ? fmtInstant(r.bmr_linked_at) : "—", String(r.chronology_status || "—").replace(/_/g, " ").toLowerCase(), r.first_receipt ? fmtDate(r.first_receipt) : "—", r.ambiguous_link ? "Ambiguous" : r.bmr_id ? "Unique" : "—"])));
+  if (pl.rows?.length) push(A("annex-plan", "Approved plan — applied batches, commencement and receipt", `Plan month ${fmtDate(pl.month)} through ${fmtDate(pl.through)}. Observed receipt counts a uniquely linked batch with a positive recorded receipt on or after mapping; it is not completion.`,
+    [{ h: "Product" }, { h: "Planned size", n: 1 }, { h: "Unit" }, { h: "Mapped batch" }, { h: "Linked at" }, { h: "Commencement" }, { h: "Chronology" }, { h: "First receipt" }, { h: "Link" }],
+    pl.rows.map((r) => [r.product_name, fmtQty(r.batch_size), r.mapped_uom || "—", r.mapped_bn || "Not mapped", r.bmr_linked_at ? fmtInstant(r.bmr_linked_at) : "—", commencementText(r, pl.commencement?.cutoff || pl.through), String(r.chronology_status || "—").replace(/_/g, " ").toLowerCase(), r.first_receipt ? fmtDate(r.first_receipt) : "—", r.ambiguous_link ? "Ambiguous" : r.bmr_id ? "Unique" : "—"])));
 
   const pv = M.pipelineVm(doc);
   if (pv.rows.length) push(A("annex-pipeline", "Production pipeline — every batch", "State as at the generation date; transferred-only rows are the historical record, outside the active pipeline. The RM and PM columns are Production Execution Queue allocation flags where the document carries them (“No flag” is not “ready”; “Evidence review” means the queue could not assess the batch). They are a scheduling diagnostic, not a physical shortage or a stoppage. Bulk and bottled quantities are in the product's base unit; they are not totalled across products.",
@@ -75,7 +76,7 @@ export function buildAnnexures(doc) {
       [{ h: "Stage" }, { h: "Material" }, { h: "Planning status" }, { h: "Reading" }, { h: "Batches", n: 1 }],
       st.map((r) => [r.stage, r.kind, r.status, r.reading, fmtInt(r.n)])));
     const mb = E.missingBasisRows(ev, doc);
-    if (mb) push(A("annex-evidence-missing", "Material planning evidence — batches with no requirement basis", "Each batch lacks a recorded mandatory raw-material or packing-material requirement basis. A missing basis is a record gap to close: it is not a stock shortage, and not-applicable is never assumed for an absent SKU or route.",
+    if (mb) push(A("annex-evidence-missing", "Material planning evidence — batches with a requirement exception", "Each batch has a requirement exception: a recorded raw-material or packing-material requirement is missing or needs review. An exception is a record issue to resolve: it is not a stock shortage, and not-applicable is never assumed for an absent SKU or route.",
       [{ h: "Product" }, { h: "Batch" }, { h: "Stage" }, { h: "Basis missing" }, { h: "Raw-material evidence" }, { h: "Packing evidence" }, { h: "What to do" }],
       mb.map((r) => [r.product, r.batch, r.stage, r.kinds, r.rmEvidence, r.pmEvidence, r.action])));
     const all = E.evidenceRowsAll(ev, doc);

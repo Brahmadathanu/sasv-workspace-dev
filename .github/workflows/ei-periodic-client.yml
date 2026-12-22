@@ -1,0 +1,38 @@
+name: Periodic Reporting client suite
+on:
+  pull_request:
+    paths:
+      - 'public/shared/js/periodic-reporting*.js'
+      - 'public/shared/periodic-reporting/**'
+      - 'scripts/periodic-reporting/client/**'
+      - '.github/workflows/ei-periodic-client.yml'
+permissions:
+  contents: read
+jobs:
+  client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch main for protected-file comparison
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+      - name: PDF text extraction for export parity tests
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends poppler-utils
+      - name: Isolated Chromium
+        run: |
+          echo "NODE_PATH=$RUNNER_TEMP/prdeps/node_modules" >> "$GITHUB_ENV"
+          npm install --prefix "$RUNNER_TEMP/prdeps" --no-save --no-audit --no-fund --ignore-scripts playwright@1.62.1
+          "$RUNNER_TEMP/prdeps/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Periodic Reporting client suite (synthetic fixtures, no live access)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test --test-reporter=tap scripts/periodic-reporting/client/*.test.mjs | tee "$RUNNER_TEMP/pr-client.log"
+          grep -Eq '^# pass [1-9][0-9]+' "$RUNNER_TEMP/pr-client.log"
+          if grep -Eq '^# (fail|skipped|cancelled) [1-9]' "$RUNNER_TEMP/pr-client.log"; then exit 1; fi

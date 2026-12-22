@@ -1,10 +1,10 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261219-pr19";
-import { esc } from "./periodic-reporting-charts.js?v=20261219-pr19";
-import * as M from "./periodic-reporting-model.js?v=20261219-pr19";
-import * as E from "./periodic-reporting-evidence.js?v=20261219-pr19";
-import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261219-pr19";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261222-pr26";
+import { esc } from "./periodic-reporting-charts.js?v=20261222-pr26";
+import * as M from "./periodic-reporting-model.js?v=20261222-pr26";
+import * as E from "./periodic-reporting-evidence.js?v=20261222-pr26";
+import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261222-pr26";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -32,6 +32,8 @@ function sales(doc) {
   const t = M.salesTriple(doc, "sales");
   const labs = { daily: ["The day", "Previous day", "Same day last year"], weekly: ["The week", "Previous week", "Same week last year"], monthly: ["The month", "Previous month", "Same month last year"] }[k];
   if (t) out.push(kv([[labs[0], esc(money(t.current?.amount))], [labs[1], esc(money(t.previous?.amount))], [labs[2], esc(money(t.prior?.amount))]], "Comparison"));
+  { const so = M.salesObservation(doc); if (so && !so.complete) out.push(note(so.text)); }
+  { const ru = M.rawUnmapped(doc); if (ru && ru.unmapped) out.push(kv([["Value not in the mapped figures", esc(money(ru.value))], ["Raw rows not mapped", `${esc(fmtInt(ru.unmapped))} of ${esc(fmtInt(ru.rows))}`], ...(ru.share != null ? [["Share of raw sales value", esc(fmtPct(ru.share))]] : []), ...ru.causes.map((c) => [c.label, `${esc(c.rows === null ? "—" : fmtInt(c.rows))} rows · ${esc(c.value === null ? "—" : money(c.value))}`])], "Sales not mapped (disclosed, never hidden)")); }
   const cumKey = k === "monthly" ? "sales_fytd" : "sales_mtd";
   const t2 = M.dataOf(doc, cumKey) ? M.salesTriple(doc, cumKey) : null;
   if (t2) out.push(kv([[k === "monthly" ? "Financial year to date" : "Month to date", esc(money(t2.current?.amount))], ["Same period last year", esc(money(t2.prior?.amount))]], "Cumulative"));
@@ -54,7 +56,7 @@ function evidenceDetail(doc, ev, qd) {
   else {
     const T = E.evidenceTable(ev);
     parts.push(table(T.head.map((h, i) => (i ? { h, n: 1 } : h)), T.rows.map((r) => [esc(r.label), ...r.cells.map((c) => esc(c))]), "Planning evidence by stage (current position)"));
-    parts.push(E.evidenceStatements(ev).map((x) => `<p class="ps-fine">${esc(x.text)}</p>`).join(""));
+    parts.push(E.evidenceStatements(ev, doc).map((x) => `<p class="ps-fine">${esc(x.text)}</p>`).join(""));
     const st = E.statusRows(ev);
     if (st.length) parts.push(table(["Stage", "Material", "Planning status", { h: "Batches", n: 1 }], st.map((r) => [esc(r.stage), esc(r.kind), esc(r.status), esc(fmtInt(r.n))]), "Every planning status by stage and material"));
     const mb = E.missingBasisRows(ev, doc);
@@ -75,11 +77,11 @@ function production(doc) {
     if (hx) out.push(kv([["Historical transferred-only positions", esc(fmtInt(hx.batches))], ["Treatment", "Kept apart from the active pipeline; listed in Annexure H"]], "Historical record (not in the active pipeline)"));
   }
   if (M.sec(doc, "material_shortages") || M.sec(doc, "pipeline")) out.push(evidenceDetail(doc, E.independentEvidence(doc), E.queueDiagnostic(doc)));
-  if (pw.activity) out.push(kv([["Bulk received", pw.activity.receipts.length ? pw.activity.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : "none recorded"], ["Units packed", esc(fmtInt(pw.activity.filled))], ["Units transferred to finished goods", esc(fmtInt(pw.activity.transferred))]], `Activity during ${noun}`));
+  if (pw.activity) out.push(kv([["Bulk received", pw.activity.receipts.length ? pw.activity.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : M.noReceipts(pw.activity)], ["Units packed", esc(fmtInt(pw.activity.filled))], ["Units transferred to finished goods", esc(fmtInt(pw.activity.transferred))]], `Activity during ${noun}`));
   const wide = [];
   if (k !== "daily" && p.pct !== undefined && p.applied !== undefined) wide.push(kv([["Plan batches", esc(fmtInt(p.applied))], ["With a recorded receipt", `${esc(fmtInt(p.withReceipt))}${p.pct != null ? ` (${esc(fmtPct(p.pct))})` : ""}`], ...(p.through ? [["Read through", esc(fmtDateShort(p.through))]] : [])], "Monthly plan"));
   const fy = k === "monthly" ? M.prodSummary(doc, "production_fytd") : null;
-  if (fy) wide.push(kv([["Bulk received", fy.receipts.length ? fy.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : "none recorded"], ["Units packed", esc(fmtInt(fy.filling?.packs))], ["Units transferred to finished goods", esc(fmtInt(fy.transfer?.packs))]], "Activity, financial year to date"));
+  if (fy) wide.push(kv([["Bulk received", fy.receipts.length ? fy.receipts.map((r) => `${esc(fmtQty(r.qty))} ${esc(uom(r.uom))}`).join(" · ") : M.noReceipts(fy)], ["Units packed", esc(fmtInt(fy.filling?.packs))], ["Units transferred to finished goods", esc(fmtInt(fy.transfer?.packs))]], "Activity, financial year to date"));
   return { title: "Production Performance", sub: "Current batch position and recorded activity", body: out.join("") + (wide.length ? `<div class="ps-two">${wide.join("")}</div>` : ""), fine: "The current position is read when the report is generated; the activity figures are recorded during the selected period. A recorded receipt is not evidence that a batch is complete. Material planning evidence is not a physical shortage, stoppage or readiness reading." };
 }
 
@@ -120,6 +122,23 @@ function materials(doc) {
     }
     out.push(`<p class="ps-fine">Queue flags count distinct batches; a batch can have several reasons, so reasons overlap and are not added. No quantity is derived from flag records. A queue flag is a planning and allocation observation; it is not a confirmed physical stock shortage and not a work stoppage.</p>`);
   }
+  { const pv = E.priorityView(doc, 10);
+    if (pv) {
+      for (const t of pv.invalid) out.push(note(t));
+      for (const k of pv.kinds) {
+        out.push(kv([["Batches assessed", esc(fmtInt(k.assessed))], ["Batches needing attention", esc(fmtInt(k.actionable))], ["With a recorded stock deficit", esc(fmtInt(k.deficit))], ["Competing for the same stock", esc(fmtInt(k.competing))], ["Evidence to review", esc(fmtInt(k.review))]], `${k.name}: batches (counted once each)`));
+        if (k.items.length) out.push(table(["#", "Material", "Unit", { h: "Batches affected", n: 1 }, { h: "Recorded deficit", n: 1 }, { h: "Competing", n: 1 }], k.items.map((i) => [esc(fmtInt(i.rank)), esc(i.name), esc(i.uom || "mixed"), esc(fmtInt(i.affected)), esc(fmtInt(i.deficit)), esc(fmtInt(i.competing))]), `${k.name}: priority materials${k.complete ? "" : ` (top ${fmtInt(k.shown)} of ${fmtInt(k.ranked)})`}`));
+      }
+      if (pv.kinds.length) out.push(note(`${pv.wording} A batch short of several materials is counted once in the batch totals and appears under each material.`));
+      if (pv.records.length) out.push(table(["Raw material", "Unit", { h: "Batches", n: 1 }, "Stock-record issue"], pv.records.slice(0, 12).map((r) => [esc(r.name), esc(r.uom || "—"), esc(r.batches === null ? "—" : fmtInt(r.batches)), esc(r.label)]), "Stock records to correct before the material can be judged"));
+      if (pv.ind) out.push(note(`Indirect materials: priority not established. ${pv.ind}`));
+      if (pv.exc) {
+        out.push(kv([["Active batches assessed", esc(fmtInt(pv.exc.evidence))], ["No recorded recipe", esc(fmtInt(pv.exc.recipe))], ["No packing-material basis", esc(fmtInt(pv.exc.pack))], ["Both", esc(fmtInt(pv.exc.both))]], "Requirement exceptions (distinct batches)"));
+        out.push(table(["Packing material reading", { h: "Batches", n: 1 }, "Action"], pv.exc.pm.filter((c) => c.n).map((c) => [esc(c.label), esc(fmtInt(c.n)), esc(c.action)]), "Packing material: what needs doing"));
+        out.push(table(["Raw material reading", { h: "Batches", n: 1 }, "Action"], pv.exc.rm.map((c) => [esc(c.label), esc(fmtInt(c.n)), esc(c.action)]), "Raw material: what needs doing"));
+      }
+      for (const t of pv.freshness) out.push(note(t));
+    } }
   const mc = M.dataOf(doc, "materials") || M.dataOf(doc, "material_shortages") ? M.materialsByCategory(doc) : null;
   if (mc) {
     const T = materialsMatrix(mc);
