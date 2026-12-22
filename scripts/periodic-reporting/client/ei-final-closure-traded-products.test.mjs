@@ -204,3 +204,20 @@ for (const w of [320, 390, 768, 1280]) {
     await context.close();
   });
 }
+
+test("traded exclusion is confined to the three manufacturing coverage PDFs: commercial valuation, the register and the CSV export read stock_checker_query and never exclude traded stock", () => {
+  const js = read("public/shared/js/stock-checker.js");
+  const uses = [...js.matchAll(/withoutTraded\(supabase/g)].length;
+  assert.equal(uses, 3, "exactly three call sites");
+  for (const fn of ["exportCoveragePDF", "exportCoveragePDFRegion", "exportCoveragePDFHODepot"]) {
+    const start = js.indexOf(`async function ${fn}(`); assert.ok(start > 0, fn);
+    assert.match(js.slice(start, start + 1500), /withoutTraded\(/, `${fn} excludes traded`);
+  }
+  const s0 = js.indexOf("function exportCSV"), s1 = js.indexOf("async function fetchTradedProductIds") > s0 ? js.indexOf("async function fetchTradedProductIds") : js.indexOf("function fetchTradedProductIds");
+  assert.ok(s0 > 0 && s1 > s0, "exportCSV precedes the coverage-PDF helpers");
+  const csv = js.slice(s0, s1);
+  assert.doesNotMatch(csv, /withoutTraded|fetchTradedProductIds/, "the commercial CSV never excludes traded");
+  assert.match(js, /rpc\("stock_checker_query"/);
+  const valueModal = js.slice(js.indexOf("sc-value-origin-split") - 1500, js.indexOf("sc-value-origin-split") + 200);
+  assert.doesNotMatch(valueModal, /withoutTraded/, "the value modal uses the server totals, traded included");
+});

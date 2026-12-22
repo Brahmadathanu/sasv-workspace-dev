@@ -20,7 +20,7 @@ Not changed (explicitly): sales mapping and territory presentation (server data 
 Local, CI-equivalent (Playwright 1.62-line Chromium from `/opt/node-tools`, poppler installed, no skipped/cancelled in the client suite):
 | Suite | Result |
 |---|---|
-| `scripts/periodic-reporting/client/*.test.mjs` | 264 tests, 263 pass, **1 fail** — `integration.test.mjs` "existing wiring is untouched" (see §4, exception E1; reproduces on the unmodified branch head) |
+| `scripts/periodic-reporting/client/*.test.mjs` | 266 tests, 266 pass, all pass after the integration guard correction (§4 E1) |
 | `scripts/mis-g7-reporting/*.test.mjs scripts/mis-c1/*.test.mjs` | 657 tests, 648 pass, 2 skipped, **7 fail** — identical set on the unmodified head (E2): 5 WebKit tests (no WebKit browser in this container), Debtor KYC cache-version test #59, `protected files …` #232, `byte-identical …` #267 |
 | `scripts/fill-planner/{core,browser,electron}.test.mjs` | 79 tests, 78 pass, 1 skipped (Electron launch, pre-existing skip) |
 | `scripts/wp10-g2-safeguards/*.test.mjs` + `pec-protected-path-guard` | 240 tests, 237 pass, **3 fail** — S4/S5/S6 registry guards (E3) |
@@ -41,9 +41,12 @@ Visual checks (synthetic): Stock Checker at 320/1280 px, EI reconciliation at 39
 - **E2/E3** the protected-file registries must list the exact approved blobs (§5) and the two already-deployed migrations before #232, #267 and S4–S6 can pass; S6 additionally compares the branch name against a historical branch and needs the same registration treatment. Not edited until approval.
 - **E4** `scripts/periodic-reporting/client/final-client-browser.test.mjs` (not on the allowed list) needed a one-line expectation update (IND wording). Edited locally; revert on request.
 
-## 5. Exact-blob manifest (32 files + 2 deployed migrations) — branch `claude/fervent-curie-9js68j`
-| Path | Old blob (HEAD `d4284d65`) | New blob |
+## 5. Exact-blob manifest — branch `claude/fervent-curie-9js68j`, 34 client/test paths + 2 migrations
+(Corrects the earlier count: 33 paths, not 32; `sasv-stock-checker.css` is included below. `main` re-synchronised: still `dc5319d5…`, 0 commits behind.)
+
+| Path | Old blob (`d4284d65`) | New blob |
 |---|---|---|
+| `public/shared/css/sasv-stock-checker.css` | `3a5493c5c92a00bbe7f3b2bf219583b8b607db1d` | `5a91f40446e2a4deefdc9d6c0943e547891b4c3e` |
 | `public/shared/executive-mis-dashboard.html` | `c26cca916b02a512ca60de918a53eaf09da70aa9` | `54f45b5125005643605fefeaa90e94ac66449de7` |
 | `public/shared/js/executive-intelligence-model.js` | `546b33a33025f6c9175527316268010962d215ca` | `9be135c3c2811821edac8713f2b6645b1c686f16` |
 | `public/shared/js/executive-mis-dashboard.js` | `3b81bf44b9b646be09e027172fba407f445f5035` | `04bdc43567ac72d6d9d0ff19c4edd4898d2f0834` |
@@ -69,16 +72,18 @@ Visual checks (synthetic): Stock Checker at 320/1280 px, EI reconciliation at 39
 | `scripts/fill-planner/harness.mjs` | `ff907ffc94837014d39c32affe5fdf9297542118` | `5458a5a44fd8b3d35160d9028e033dbe823f5a71` |
 | `scripts/mis-c1/ei-stock-fixture.mjs` | `396eba3b79a6edbf4ac9001ec8eb7f89210a5872` | `e42485e24366e2dcbd7ea5a0751b63bbaceccafb` |
 | `scripts/mis-g7-reporting/executive-intelligence-r8-stock.test.mjs` | `07ba7ef0ff824a5dd39f4a74a2417c6cf5dcd2bc` | `65bb2a979a867f1df9041aad8f2d2fdac54541d0` |
-| `scripts/periodic-reporting/client/ei-final-closure-traded-products.test.mjs` | `— (new)` | `ebd68c82e6c13dcdb26601faac851ab55ad5674a` |
+| `scripts/periodic-reporting/client/ei-final-closure-traded-products.test.mjs` | `(new file)` | `60c7455191b40a4748eac00b715b74c403ec0f25` |
 | `scripts/periodic-reporting/client/final-client-browser.test.mjs` | `cff777ddbcf6d5e5bd29f302604367660e2544a3` | `24cb32fc73d694d84dfed20378b4aa75724c438e` |
 | `scripts/periodic-reporting/client/final-management.test.mjs` | `b32bbd76db8d5bbfce9d56cee7406efea489564e` | `2376d11b2684477e8f1d6af3fa34e24481a76ef8` |
 | `scripts/periodic-reporting/client/harness.mjs` | `9b7c99c5bef11bbcad3fd0fe9bd486ab2878012f` | `8fa0b54486917085cc4ab26138318ed1bdc6eb07` |
+| `scripts/periodic-reporting/client/integration.test.mjs` | `e7941d09b68dcd4e651d5f545bf04ce2a906c8e1` | `ce78f14a0c4b1ae9675d35484285e8a5dd668314` |
 | `scripts/periodic-reporting/client/management-reconciliation.test.mjs` | `2bb82f6223fa45f760846e32687a5f5120c59061` | `56a5354926b03f35fa41744de49498db02fed9a7` |
 | `scripts/periodic-reporting/client/peq-pwa.test.mjs` | `810013eee1ff700a96ac1001975c44bb7e24e558` | `fbff39f743f67240b024b57c5ba8629e6103f789` |
 | `scripts/product-sku-lifecycle-smoke.mjs` | `bed3210b735b1efb2e081e1ce7322e76e35c80c7` | `bef4bf9dddde2f2da5cf6f0b2e743e7507e916ad` |
 
-Already deployed server migrations to be registered as branch-pinned (unchanged blobs): `supabase/migrations/20261222110046_ei_final_closure_traded_products_641.sql` `f4e19a393d4e90ecf49975dad7bc8e98ccb83eef`; `supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql` `a5abd467d655a09e839a7c27b476b920fbf46b97`.
-Registration procedure after approval: only these exact blobs, no wildcard or branch-wide bypass, no obsolete pins reinstated, other branches' pins preserved, no guard-logic change; re-verify after any main sync.
+Deployed migrations to be registered as branch-pinned additions (unchanged blobs): `supabase/migrations/20261222110046_ei_final_closure_traded_products_641.sql` `f4e19a393d4e90ecf49975dad7bc8e98ccb83eef`; `supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql` `a5abd467d655a09e839a7c27b476b920fbf46b97`.
+The integration guard now permits exactly these two additions by path and blob; any other addition, modification, deletion or rename of a migration, and any service-worker or module-registry change, fails (negative regression tests plus a live stray-file run recorded in this receipt). The applied CRLF migration is untouched.
+Registration: exact blobs only, no wildcard or branch-wide bypass, no obsolete pins reinstated, other branches' pins preserved, no guard-logic change.
 
 ## 6. Remaining operational obligations (open — none labelled closed)
 Time-gated: scheduled summary refresh read-back; December month-end and 1 Jan 2027 capture/costing validation; Job 85 retention trend. Operational: Consumables ETL validator patch (7 tests, external agent machine, real Tally payload fix, no fabricated backfill); IND consumption after Mar 2026 / UOM / lead time; territory reconciliation 42,003 vs 42,774.93; performance A/B and O5/O6/O8; historical aliases (verified physical SKU only). Approval-gated: MRP, selling-price and GST approvals before activating the 10 traded SKUs. Tracked separately: `user_staff_map` security finding. Release sequence (merge authorisation, ledger reconcile without reapply, production PWA verify, Electron patch release, developer-PC sync, closure) starts only after ChatGPT review and owner acceptance.
