@@ -1,6 +1,7 @@
 # EI Final Closure #641 — origin-split and commercial finished-goods correction (pre-deployment receipt, exact head)
 
 Date: 2026-12-22 · Draft PR #675 · Branch `claude/fervent-curie-9js68j`
+Status: DEPLOYED to production on 2026-12-22 — see EI_FINAL_CLOSURE_SERVER_FINAL_PRODUCTION_RECEIPT_20261222.md.
 Code head verified by CI: `3e7912585595473edc98317810e0d33b24183e71` (this receipt is a documentation-only commit on top).
 Migration: `supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql` — sha256 `31842ec622f23f0c6578b42f6f47b4cead956abf27f4a2aea0a7b0d39acb3221` (27,434 bytes).
 Rollback: `scripts/periodic-reporting/ei-final-closure-641-origin-split-rollback.sql` — sha256 `cd6667b016b5c943c0a3726767e519ac790bd5eee81f68cdb2557979102a4567`.
