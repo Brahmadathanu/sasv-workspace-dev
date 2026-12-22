@@ -1,5 +1,5 @@
 diff --git a/scripts/wp10-g2-safeguards/source.test.mjs b/scripts/wp10-g2-safeguards/source.test.mjs
-index aafe99ed..11a9047b 100644
+index aafe99ed..e31e0b39 100644
 --- a/scripts/wp10-g2-safeguards/source.test.mjs
 +++ b/scripts/wp10-g2-safeguards/source.test.mjs
 @@ -16,6 +16,7 @@ import { pmBomDeltaApproved, normaliseApprovedSwDelta, WP11_PM_BOM_PATH } from "
@@ -18,10 +18,10 @@ index aafe99ed..11a9047b 100644
 +const EAUSHADHI_CLIENT_PINS = Object.freeze({
 +  "public/shared/css/sasv-eaushadhi-review.css": {"blob":"4ae6a153ebfb719725aa09e7c8dc08cc29706922","status":"M","previous":"1c9b55350abe4accc2570af453fcda18511aab46"},
 +  "public/shared/e-aushadhi-review-control.html": {"blob":"2fc410e55343f3da62a075da90e17b688248763a","status":"M","previous":"ef68081191fa153bd5cf8429e1c0c52108598f75"},
-+  "public/shared/js/eaushadhi-programme-api.js": {"blob":"c19301f4839d3cbe0affdb72a3e876a79a5665ab","status":"A"},
++  "public/shared/js/eaushadhi-programme-api.js": {"blob":"b87d591e4bfc0ebfc2807e4e02080194d586c5a7","status":"A"},
 +  "public/shared/js/eaushadhi-programme-dom.js": {"blob":"4060e224e82f7c974079959d7a4fb5daba7fdb4f","status":"A"},
-+  "public/shared/js/eaushadhi-programme-model.js": {"blob":"b44a24b4a664b8dd2ab4da9761ddb47a463bcfcd","status":"A"},
-+  "public/shared/js/eaushadhi-programme-ui.js": {"blob":"73f3675c62ac3e5bdffeb6df9739484561a9f062","status":"A"},
++  "public/shared/js/eaushadhi-programme-model.js": {"blob":"7dd09f5b17eaaa5b9afaa642d1418cd5c9d9ba8a","status":"A"},
++  "public/shared/js/eaushadhi-programme-ui.js": {"blob":"4dbcddc90d7ea71e30191561ffb58e2f37881b51","status":"A"},
 +  "public/shared/js/eaushadhi-programme-worklist.js": {"blob":"9bf762fa691c3891839fc22d8d787b4e005d5dae","status":"A"},
 +  "public/shared/js/eaushadhi-programme-workspace.js": {"blob":"84275c32ea8f4c1d74da0adf0145f0e9054535db","status":"A"},
 +  "public/shared/js/eaushadhi-review-api.js": {"blob":"6d2ef4084192bbc2ed0b435cb528d5884dd399d9","status":"M","previous":"54d946b44ba2c4033c81c30a2fbb2d767c4029c5"},

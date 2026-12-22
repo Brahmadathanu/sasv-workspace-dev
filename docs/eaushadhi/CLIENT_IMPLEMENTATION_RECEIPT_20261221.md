@@ -234,3 +234,53 @@ Zero diff for `supabase/**`, `public/sw.js`, `main.js`, `preload.js`, `electron/
 3. Server baseline 23/23 on an environment with the PostgreSQL shim (F5).
 4. Operator: real PDF byte verification and changed-object fixture under the authorised evidence lifecycle; Product 262 read-only portal reconciliation.
 5. Owner: separately approved merge, deployment, signed-in installed-PWA check, Electron release and WP09 rollout.
+
+---
+
+# Phase 4 — independent architect review corrections (2026-12-22)
+
+Response to the architect review of head `d47f8f665f1db09fc75b4a8da046730f635874da` (PR #665, comment 7941012928). Same draft PR and branch; frozen server, single canonical source of truth, no hint, no fallback, no new SQL/RPC/Edge/permission, no `sw.js`/worker/IPC/protected change. Not merged, not deployed, no Electron release, no safeguard or pin self-authorised, no production or portal operation, no live evidence mutation. Phase 3 (F1–F9) stays as history; where it differs, this section supersedes it.
+
+## C1. SHAs
+- Base `origin/main` `2a1fb1e698915b78b4c6f006e6dd899c2a39d03b`. Reviewed head `d47f8f66`.
+- **Code head (the 12 pinned `public/**` blobs are those of this head): `bccba207b8b4f67feffed80be10d48e85b5fd2f3`.** Later commits are documentation, screenshots and the regenerated S4 manifest only. The final head and its exact-head CI are stated in the PR description.
+
+## C2. Finding by finding
+| # | Review finding | Resolution | Evidence |
+|---|---|---|---|
+| 1 | Replay used the cached REPLAYABLE verdict | The frozen request is classified again against the latest clean read **immediately before dispatch** (`classifyAttempt` on `gate.view`) and again after every workspace refresh (`reclassifyAttempt`, also for a failed or dirty read, which becomes UNAVAILABLE). COMPETING, OBSERVED, BLOCKED and UNAVAILABLE refuse with a stated reason: no upload, no new key, no request. Only when REPLAYABLE is the exact stored payload and key sent. | D7 (competing refresh, forced replay, failed read, restore, then byte-identical replay) |
+| 2 | Global `S.busy` boolean; stale finishes unlock and announce; session/actor binding | `S.busy` is replaced by a lease: `acquireLock(op)` returns a release that only unlocks its own lease; `clearOnSignOut` clears the lock. Key release is `releaseKey(op, …)`, honoured only for the owning session; the prepare, register, reconcile and verify flows use it. Registration hands over to reconciliation by releasing its own lease first. `loadWorkspaceReadiness` syncs the session before it captures the product id and assigns the error only after the awaited classification and a fresh `sameWorkspace` check; registration error classification re-checks the session before any message or invalidation. Verify announces only a result that belongs to the product still on screen. The verifier token is looked up for the **captured actor** (`getAccessToken(expectedUserId)` returns null for another user), and an `authorize` callback re-validates session, product and exact document after the lookup, immediately before the request leaves (`SESSION_CHANGED` outcome, nothing sent). | D8: account switch during token retrieval, sign-out during token retrieval, old completion while a new operation is active (no stale unlock, message or extra request) |
+| 3 | Trusted provenance without comparison; contradictions | `supportDocumentView`: verification fields are all-or-nothing (a part is a contradiction); a complete set must equal the registered digest and size or it is a contradiction. A contradiction gives no evidence, no action and no trusted provenance, while the product status and counts stay exactly as the server gave them (no readiness logic duplicated in JavaScript). Nullable provenance stays explicitly "unavailable". `applies:false` with any history, duplicate history asset ids, and the current document listed in its own history are contradictions. | Unit S20, S21; browser D7 (4 metadata variants) |
+| 4 | Verify and registration success wording | Verify success needs a clean fresh read showing the same asset VERIFIED **and** trusted matching evidence; with unavailable evidence the message is a warning ("cannot confirm that this request produced it"), the authoritative status is kept, no success state. Registration confirmation needs a clean (not dirty) read showing the same asset **and** the same file name, size and fingerprint, and states the actual canonical state ("Its status is …"); the "does not count as verified" sentence appears only for REGISTERED_UNVERIFIED. Different metadata or asset gives a warning. | D7 |
+| 5 | Tests | Replacement during confirmation: when the replacement is already visible, the assertion is now **zero** byte-check requests (the earlier at-most-one case is kept for the not-yet-visible race). New deterministic replay after a competing refresh, partial and mismatching metadata, failed/dirty read, token/auth/lock ownership negatives. No previous assertion was weakened; five hint-era wording checks (`is registered`) were updated to the canonical wording in the same way as in Phase 3. | New browser scenarios D7, D8, D9; unit S9 (updated), S20, S21 |
+| 6 | Receipt name; screenshots | F3 now names `rpc_eaushadhi_register_supporting_document_v1` (matches `supabase/migrations/20261221120000_…`). Screenshots are real scrolled viewport captures, not element captures (see C5). | below |
+
+## C3. Test results (code head `bccba207`)
+| Command | Result |
+|---|---|
+| `node --test` programme contract / review contract / support-document / S4 proposal | 36 / 11 / 21 / 13 pass, 0 fail |
+| `eaushadhi-client-support-document-browser-smoke.mjs` | 248 checks, 0 failed (was 169) |
+| `eaushadhi-client-programme-browser-smoke.mjs` | 221 checks, 0 failed |
+| `eaushadhi-client-review-regression.mjs` | 56 checks, 0 failed |
+| `eaushadhi-client-pwa-cache-smoke.mjs` | 14 checks, 0 failed |
+| all 54 `eaushadhi-*smoke*.mjs` except live-probe, session-probe, electron-compat | all exit 0 (fresh sweep after the final code head) |
+| fresh `electron-builder --dir` package, `npm run test:electron`, Electron compat (dev runtime) | exit 0; 20/20; 15/15 |
+| `node --check`, eslint on modified files | clean |
+| WP10 G2 safeguards, lane **not** wired | 239 tests, 234 pass; failing: S4 (the expected sole rejection) plus `guards`, `horizon`, `preview`, `provenance` (need PostgreSQL; identical on `origin/main`, which passes 235) |
+| server baseline (detached `origin/main`) pre-gate | not re-run: 20/23 on this Windows host with the three runner-safety tests failing only for the missing Unix-socket PostgreSQL shim (result recorded in F5, identical on unchanged main). **Explicit limitation:** 23/23 needs a Linux/PostgreSQL environment |
+| `git diff --exit-code origin/main...HEAD -- supabase public/sw.js main.js preload.js electron index.html package.json package-lock.json` | exit 0 |
+| negative control: the new document smoke against the reviewed head `d47f8f66` | 16 failed checks |
+
+## C4. S4
+`CLIENT_S4_PIN_REQUEST_20261221.md` is regenerated from the committed blobs of `bccba207` (12 paths; every previous blob or absence verified by the generator; clean working tree, nothing untracked). `CLIENT_S4_LANE_PROPOSAL_20261222.patch` is regenerated from the same facts (`git apply --check` passes) and is **not applied**. In an isolated copy it makes `source.test.mjs` pass 38/38, and that copy fails again for a dirty pinned file and for an untracked client file. S6 and the server lane are untouched. Owner approval of the exact manifest is still required.
+
+## C5. Visual and reachability evidence
+`docs/eaushadhi/client-acceptance-screenshots/`: `support-card-top-{390x844,320x640}.png`, `support-actions-*.png`, `support-history-scrolled-*.png`, `support-confirm-*.png`, desktop and matrix captures. These are what a person sees after scrolling the real workspace scroller (not an element capture, and not a scroll of the hidden app shell, which no user can do and which had produced the earlier clipped image). D9 asserts at 320 and 390 with a touch-capable context: no page overflow on opening, after scrolling to the actions and the history, and with the confirmation open; every document action lies inside the viewport width and is at least 36px tall; the byte-check control is reachable by Tab from the document card; a tap opens the confirmation, its buttons are inside the viewport, and a tap on Cancel sends nothing.
+**Disclosed limitation (legacy shell, not changed):** on phones the product header and tab bar stay pinned and the inner workspace scroller is short (about 185px of scroll area at 320x640, about 384px at 390x844). Everything is reachable and nothing overflows the page, but reading is cramped. I tried letting the whole workspace scroll as one column on phones; it conflicts with the existing UX-10 contract that `#workspaceScroll` owns the single vertical scrollbar (6 checks fail), so it was reverted rather than weakening that test. Changing it needs an owner decision on that contract.
+
+## C6. Gates still open (unchanged in kind)
+1. Owner: approve or reject the exact S4 manifest (C4); until then S4 is red by design.
+2. Exact-head CI on the final head (recorded in the PR).
+3. Server pre-gate 23/23 in a Linux/PostgreSQL environment.
+4. Owner: decision on the phone workspace-scroller contract (C5), if a pinned-header change is wanted.
+5. Operator gates and Product 262 unchanged: real PDF byte verification, changed-object fixture, Product 262 read-only reconciliation; separately approved merge, deployment, signed-in installed-PWA check, Electron release and WP09 rollout.
