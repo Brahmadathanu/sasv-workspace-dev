@@ -214,7 +214,7 @@ Protected paths changed: none (see F8). Conflict resolution: the only conflict w
 | `eaushadhi-client-electron-compat-smoke.mjs` | 15/15 in the dev runtime (`electron .`). The packaged executable cannot be driven by Playwright because Electron hardening rejects `--inspect`; its contents were checked by the packaging smoke instead. |
 | `node --check` modified JS; eslint on modified files | clean |
 | `node --test scripts/wp10-g2-safeguards/*.test.mjs` | 239 tests: 234 pass, 5 fail = **S4 (the sole expected rejection, `unexpected changed client file: public/shared/css/sasv-eaushadhi-review.css`)** plus `guards`, `horizon`, `preview`, `provenance`, which need PostgreSQL. On detached `origin/main` (`2a1fb1e6`): 239 tests, 235 pass, the same four environmental failures. |
-| server baseline, detached `origin/main`: `node --test scripts/eaushadhi-server-runner-safety.test.mjs scripts/eaushadhi-server-support-doc-verify.test.mjs` | **20/23 here, not the 23/23 the package expects.** The 3 failures are the runner-safety tests that start a disposable PostgreSQL through a Unix-socket shim and fail in this Windows environment with `connection to server on socket "/tmp/disposable-sock/.s.PGSQL.1" failed: Network is down`. The result is identical on the unchanged baseline, so it is environmental, not caused by this branch; it needs a run on an environment with that shim (Linux CI or the server lane). |
+| server baseline, detached `origin/main`: `node --test scripts/eaushadhi-server-runner-safety.test.mjs scripts/eaushadhi-server-support-doc-verify.test.mjs` | **20/23 on this Windows host, not the 23/23 the package expects (RESOLVED, see D2: 23/23 on Linux).** The 3 failures are the runner-safety tests that start a disposable PostgreSQL through a Unix-socket shim and fail in this Windows environment with `connection to server on socket "/tmp/disposable-sock/.s.PGSQL.1" failed: Network is down`. The result is identical on the unchanged baseline, so it is environmental, not caused by this branch; it needs a run on an environment with that shim (Linux CI or the server lane). |
 | `git diff --exit-code origin/main...HEAD -- supabase public/sw.js main.js preload.js electron index.html package.json package-lock.json` | exit 0 (empty) |
 
 No historical assertion was altered to obtain green except the five review-regression checks named above (hint-era expectations replaced by the canonical equivalents).
@@ -267,7 +267,7 @@ Response to the architect review of head `d47f8f665f1db09fc75b4a8da046730f635874
 | fresh `electron-builder --dir` package, `npm run test:electron`, Electron compat (dev runtime) | exit 0; 20/20; 15/15 |
 | `node --check`, eslint on modified files | clean |
 | WP10 G2 safeguards, lane **not** wired | 239 tests, 234 pass; failing: S4 (the expected sole rejection) plus `guards`, `horizon`, `preview`, `provenance` (need PostgreSQL; identical on `origin/main`, which passes 235) |
-| server baseline (detached `origin/main`) pre-gate | not re-run: 20/23 on this Windows host with the three runner-safety tests failing only for the missing Unix-socket PostgreSQL shim (result recorded in F5, identical on unchanged main). **Explicit limitation:** 23/23 needs a Linux/PostgreSQL environment |
+| server baseline (detached `origin/main`) pre-gate | not re-run: 20/23 on this Windows host with the three runner-safety tests failing only for the missing Unix-socket PostgreSQL shim (result recorded in F5, identical on unchanged main). **Limitation, now RESOLVED (D2):** 23/23 was independently established on Linux |
 | `git diff --exit-code origin/main...HEAD -- supabase public/sw.js main.js preload.js electron index.html package.json package-lock.json` | exit 0 |
 | negative control: the new document smoke against the reviewed head `d47f8f66` | 16 failed checks |
 
@@ -281,7 +281,7 @@ Response to the architect review of head `d47f8f665f1db09fc75b4a8da046730f635874
 ## C6. Gates still open (unchanged in kind)
 1. Owner: approve or reject the exact S4 manifest (C4); until then S4 is red by design.
 2. Exact-head CI on the final head (recorded in the PR).
-3. Server pre-gate 23/23 in a Linux/PostgreSQL environment.
+3. ~~Server pre-gate 23/23 in a Linux/PostgreSQL environment.~~ RESOLVED (D2).
 4. Owner: decision on the phone workspace-scroller contract (C5), if a pinned-header change is wanted.
 5. Operator gates and Product 262 unchanged: real PDF byte verification, changed-object fixture, Product 262 read-only reconciliation; separately approved merge, deployment, signed-in installed-PWA check, Electron release and WP09 rollout.
 
@@ -293,3 +293,17 @@ Owner approval (22 Dec 2026): the 12 exact S4 pins at head `99479b4c22cae44d7ce1
 
 - Reconciled with current `origin/main` `066dec55` (#659, periodic reporting). Clean merge, no conflicts. The 12 client files do not overlap with it; the manifest (previous and final blobs) was re-checked and is **identical** to the approved one.
 - The reviewed lane patch was applied to `scripts/wp10-g2-safeguards/source.test.mjs` unchanged (`git apply` of `CLIENT_S4_LANE_PROPOSAL_20261222.patch`); S6 and the server lane are untouched. `source.test.mjs` 38/38.
+
+## D1. Outcome (recorded after the merge)
+- Final PR head `ccd93dba949df625e2499d591afdfd6d15a01726` (code head `bccba207…`, pins identical to the approved manifest, re-verified on base `066dec55`). Exact-head CI: integrated-pec, wp10-offline, hosted-provenance, Netlify header, redirect and preview checks all green. Local WP10 safeguards with the lane wired: 235 of 239 pass; the 4 failures are the PostgreSQL-dependent files that fail identically on main.
+- PR #665 squash-merged to `main` as `c7ae1611608949d7d73f7fc57747944b178f463c` (22 Dec 2026, 08:11 UTC), `--match-head-commit` on the exact head. Post-merge CI on that commit: integrated-pec and hosted-provenance success.
+- PWA deployment: Netlify site `sasv-utilities-hub` publishes `public/` from main with no build step. Read-only check of the production site after the merge: the 12 client files and `public/sw.js` match the merged Git blobs byte for byte, except that Netlify injects an HTML comment into the served review page (nothing else differs); `sw.js` is unchanged (`hub-cache-v397`, `Cache-Control: no-cache`); the programme script no longer contains any hint code. These checks used public static files only: no sign-in, no RPC, no portal action.
+- Not done (outside this authorisation or operator gates): signed-in viewer and editor PWA checks, real verifier checks (no-token 401, viewer 403, wrong-pair editor 404), real PDF registration and byte verification, changed-object fixture, Product 262 reconciliation, Electron release, WP09 rollout.
+
+## D2. Independent Linux server pre-gate (resolves the earlier Windows-specific limitation)
+Recorded in the PR #665 comment `7942358891` (22 Dec 2026, 07:59 UTC), independently completed by ChatGPT: on Linux, on a clean detached checkout of the exact baseline `2a1fb1e698915b78b4c6f006e6dd899c2a39d03b`, Node v24.24.0, the command
+
+`node --test scripts/eaushadhi-server-runner-safety.test.mjs scripts/eaushadhi-server-support-doc-verify.test.mjs`
+
+passed **23/23, 0 failures, exit 0**. Scope, as stated in that comment: this is the fake-psql runner-safety test and the mocked verifier test, not a new live PostgreSQL regression and not a production operation; no database was contacted, and the prior server acceptance remains frozen. The three failures seen on the Windows host were the environment-dependent Unix-socket shim tests; they are therefore **resolved**, not a defect of this branch (they failed identically on unchanged main). The same comment states that the full WP10 239/239 was not independently established and that the browser regression counts in this receipt are implementer evidence; both statements stand. It also records the reviewer's recommendation to accept the cramped phone scroller (185px at 320px) for controlled rollout under the existing UX-10 rule, with owner signed-in mobile acceptance; the owner has since approved retaining the current scrolling behaviour.
+Operational gates are unchanged: signed-in viewer and editor PWA acceptance (including mobile), real verifier checks, real PDF registration and byte verification, changed-object fixture, Product 262 read-only reconciliation, native Save/Submit restrictions, Electron release and WP09 rollout.

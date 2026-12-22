@@ -448,3 +448,8 @@ Controlling next instruction: [CLIENT_FINAL_INTEGRATION_PACKAGE_20261222.md](CLI
 ## Client final integration — 22 December 2026
 
 Decision: the client consumes one canonical document model (`supporting_document_detail`); the session hint, `docMemo` and registration-response identity are removed; ambiguous registration freezes the exact request and offers read-reconcile or an explicit exact replay, never a blind re-upload; the byte check targets exactly `current.asset_id` and success needs a fresh VERIFIED read of the same asset. Server frozen: no SQL, RPC, Edge or permission change. `SUPPORT_DOCUMENT_READ_CONTRACT_PROPOSAL_20261221.md` is marked WITHDRAWN. WP10 S4 is not self-authorised: the manifest in `CLIENT_S4_PIN_REQUEST_20261221.md` and the unapplied lane patch await the owner. Evidence and open gates: Phase 3 of `CLIENT_IMPLEMENTATION_RECEIPT_20261221.md`. Draft PR #665 stays draft; no merge, deployment or Electron release.
+
+## Client merge and PWA deployment — 22 December 2026
+Owner approved the 12 exact S4 client pins (head `99479b4c`), the reviewed safeguard lane wiring, retention of the current phone scrolling behaviour, merge and controlled PWA deployment. Done: reconciled with main `066dec55` (clean), lane wired, exact-head CI green, squash-merged as `c7ae1611`, production static files verified identical to the merged blobs. Excluded and still open: Electron release, portal or evidence mutations, operator acceptance gates, Product 262.
+
+Server pre-gate: independently completed on Linux (detached baseline `2a1fb1e6`): 23/23 pass, 0 fail (PR #665 comment 7942358891). The earlier Windows-specific limitation is resolved; scope is the fake-psql runner-safety and mocked verifier tests only, no database contact.
