@@ -80,4 +80,5 @@ begin
   );
 end;
 $function$;
+REVOKE ALL ON FUNCTION public.stock_checker_query(jsonb,integer,integer,text,text) FROM PUBLIC, anon;   -- production ACL: postgres, authenticated, service_role only
 GRANT EXECUTE ON FUNCTION public.stock_checker_query(jsonb,integer,integer,text,text) TO authenticated, service_role;

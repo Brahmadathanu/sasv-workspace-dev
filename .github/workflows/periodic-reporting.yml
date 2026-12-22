@@ -62,6 +62,8 @@ jobs:
           PGPORT: ${{ job.services.postgres.ports[5432] }}
           PGUSER: postgres
           PGPASSWORD: fixture-only
+          POSTGREST: ${{ github.workspace }}/scripts/periodic-reporting/postgrest
         run: |
           set -euo pipefail
+          test -x "$POSTGREST"
           bash scripts/periodic-reporting/ei-final-closure-641-run.sh

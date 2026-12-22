@@ -77,4 +77,12 @@ echo EI_FINAL_CLOSURE_641_SEED_FAILURE_MATRIX_PASS
 # unbounded baseline for comparison (what the seed would cost WITHOUT the bounded publication): one full refresh per statement
 psql -X -d "${SEEDDB}_nomap" -q -c "TRUNCATE app_private.ei_sales_refresh_log" -c "DO \$\$ BEGIN FOR g IN 1..14 LOOP INSERT INTO public.sku_aliases(alias_text,sku_id) VALUES ('BASELINE '||g, 9500); END LOOP; FOR g IN 1..10 LOOP INSERT INTO public.product_skus(product_id,pack_size,uom) VALUES (950,100+g,'g'); END LOOP; END \$\$" >/dev/null
 echo "EI_FINAL_CLOSURE_641_UNBOUNDED_BASELINE_REFRESHES=$(psql -X -d "${SEEDDB}_nomap" -Atc "select count(*) from app_private.ei_sales_refresh_log")_FOR_14_ALIAS_AND_10_SKU_STATEMENTS_WITHOUT_BOUNDED_PUBLICATION"
+# signed HTTP against the seeded candidate (set POSTGREST=/path/to/postgrest; CI always sets it)
+if [ -n "${POSTGREST:-}" ]; then
+  psql -X -d "$SEEDDB" -v ON_ERROR_STOP=1 -q -f ei-final-closure-641-api-setup.sql
+  case "$HOST" in /*) URIHOST="localhost:${PGPORT:-5432}"; URIQ="?host=$HOST";; *) URIHOST="${HOST}:${PGPORT:-5432}"; URIQ="";; esac
+  PGRST_DB_URI="postgresql://fixture_api_641:fixture-only@${URIHOST}/${SEEDDB}${URIQ}" python3 ei-final-closure-641-api.py "$POSTGREST"
+else
+  echo "NOTE: POSTGREST not set; signed-HTTP step skipped"
+fi
 echo EI_FINAL_CLOSURE_641_HARNESS_DONE
