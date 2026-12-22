@@ -44,7 +44,7 @@ The read checks were run through the execute-SQL connector with the viewer, edit
 ## 5. Limits of this evidence (stated, not hidden)
 - The readiness view's MD5 computed here by `pg_get_viewdef` (`452eabf63896200f2126374e4548c3cf`) uses a different method from the package's value (`3bbb296c…`), so it is not compared. Its effect is verified instead: one row per product (931/931) and unchanged partition counts.
 - A literal browser session in the PWA was not performed; the claims-based RPC reads above stand in for it. Operator acceptance remains separate.
-- `regulatory.document_asset` (2 rows) and `regulatory.product_document` (1 row) were counted after deployment only; no pre-deployment count was taken by this execution. The earlier baseline records no supporting-document mappings, and the audit table shows no activity, so these rows predate the deployment.
+- `regulatory.document_asset` (2 rows) and `regulatory.product_document` (1 row) were counted after deployment only; no pre-deployment count was taken by this execution. The earlier baseline records no supporting-document mappings, and the audit table shows no activity. This is consistent with pre-existing rows but does not independently establish their pre-deployment count or provenance.
 - The workspace was deployed from the merge commit's blobs, and `main` has since advanced (`ecc569b5`, docs only).
 
 ## 6. Conclusion
