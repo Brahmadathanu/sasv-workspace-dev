@@ -51,7 +51,8 @@ export const createClient = (url, key) => {
     supabaseUrl: url,
     supabaseKey: key,
     auth: {
-      getSession: async () => ({ data: { session: { user: { id: "00000000-0000-4000-8000-000000000001" }, access_token: "mock-token" } }, error: null }),
+      // Test hooks: a pending token lookup (window.__getSessionHook) and the signed-in user (window.__sessionUser).
+      getSession: async () => { if (window.__getSessionHook) await window.__getSessionHook(); return { data: { session: { user: { id: window.__sessionUser || "00000000-0000-4000-8000-000000000001" }, access_token: "mock-token" } }, error: null }; },
       onAuthStateChange: (cb) => { (window.__authCbs = window.__authCbs || []).push(cb); return { data: { subscription: { unsubscribe() {} } } }; },
       signOut: async () => ({ error: null }),
     },
@@ -89,12 +90,12 @@ export function makeCatalog() {
   return items;
 }
 
-export async function launchHarness({ viewport = { width: 1440, height: 900 }, deviceScaleFactor = 1, reducedMotion = false, ...mockOptions } = {}) {
+export async function launchHarness({ viewport = { width: 1440, height: 900 }, deviceScaleFactor = 1, reducedMotion = false, hasTouch = false, ...mockOptions } = {}) {
   const require = createRequire(import.meta.url);
   const { chromium } = require("playwright");
   const { server, origin } = await startStaticServer();
   const browser = await chromium.launch({ executablePath: BROWSER, args: ["--no-sandbox"] });
-  const context = await browser.newContext({ viewport, deviceScaleFactor, reducedMotion: reducedMotion ? "reduce" : "no-preference" });
+  const context = await browser.newContext({ viewport, deviceScaleFactor, hasTouch, isMobile: false, reducedMotion: reducedMotion ? "reduce" : "no-preference" });
   const page = await context.newPage();
   const mocks = await attachMocks(page, origin, mockOptions);
   return {

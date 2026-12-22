@@ -152,7 +152,7 @@ async function r2Documents() {
     await docsTab(h);
     await chooseAndRegister(h);
     await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForFunction(() => /is registered/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
+    await h.page.waitForFunction(() => /as the current document/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
     const reg1 = rpc(h, "rpc_eaushadhi_register_supporting_document_v1")[0];
     check(reg1.args.p_expected_current_asset_id === null, "R2 first registration expects no current document", String(reg1.args.p_expected_current_asset_id));
     await h.page.reload({ waitUntil: "load" });
@@ -196,7 +196,7 @@ async function r2Documents() {
     await docsTab(h);
     await chooseAndRegister(h);
     await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForFunction(() => /is registered/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
+    await h.page.waitForFunction(() => /as the current document/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
     await h.page.click('[data-eap-doc="verify"]');
     await h.page.click('[data-dlg-action="ok"]');
     await h.page.waitForFunction(() => /unknown|could not|rejected|failed/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""), null, { timeout: 8000 });
@@ -212,7 +212,7 @@ async function r2Documents() {
     await docsTab(h);
     await chooseAndRegister(h);
     await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForFunction(() => /is registered/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
+    await h.page.waitForFunction(() => /as the current document/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
     await h.page.click('[data-eap-doc="verify"]');
     await h.page.click('[data-dlg-action="ok"]');
     await h.page.waitForFunction(() => /does not confirm this document as verified/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""), null, { timeout: 8000 });
@@ -251,7 +251,7 @@ async function r2Documents() {
     check(/not known/i.test(await h.page.innerText("#eapWsDocs")) && !!(await h.page.$('[data-eap-doc="reconcile"]')), "R2 an ambiguous outcome says so and offers a status check first");
     check(await h.page.evaluate(() => document.getElementById("eapSupportReason").disabled && document.getElementById("eapSupportFile").disabled), "R2 the frozen request cannot be edited while it is unresolved");
     await h.page.click('[data-eap-doc="replay"]');
-    await h.page.waitForFunction(() => /is registered/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""), null, { timeout: 8000 });
+    await h.page.waitForFunction(() => /as the current document/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""), null, { timeout: 8000 });
     const regs = rpc(h, "rpc_eaushadhi_register_supporting_document_v1");
     check(regs.length === 2 && JSON.stringify(regs[0].args) === JSON.stringify(regs[1].args), "R2 the replay repeats the exact same request, key and expected document", regs.map((r) => r.args.p_idempotency_key).join(" / "));
     check(h.calls.filter((c) => c.name === "storage.upload").length === 1, "R2 the replay does not upload the file again");

@@ -189,7 +189,7 @@ Protected paths changed: none (see F8). Conflict resolution: the only conflict w
 |---|---|
 | `rpc_eaushadhi_product_readiness_v1` | Full readiness incl. `supporting_document_detail` (required, strictly validated) |
 | inventory / summary readiness RPCs | Unchanged validators; state only |
-| `rpc_eaushadhi_register_shelf_life_support_document_v1` | The existing nine parameters; `p_expected_current_asset_id` null only for a proven first registration, otherwise the exact current id; registration response is never promoted to identity (a re-read follows) |
+| `rpc_eaushadhi_register_supporting_document_v1` | The existing nine parameters; `p_expected_current_asset_id` null only for a proven first registration, otherwise the exact current id; registration response is never promoted to identity (a re-read follows) |
 | existing verifier Edge function | `{product_id, asset_id}` with `asset_id` = exactly `current.asset_id`; 403/404/409/422/5xx handled with distinct wording |
 | legacy review endpoints | Unchanged |
 | any other RPC / SQL / permission | none |

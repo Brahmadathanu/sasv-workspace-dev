@@ -713,7 +713,7 @@ export function mapVerifyResponse(httpStatus, body) {
 /**
  * @param {object} deps
  * @param {(name:string,args:object,opts?:{signal?:AbortSignal})=>Promise<{data:any,error:any}>} deps.rpc
- * @param {()=>Promise<string|null>} deps.getAccessToken  resolves the signed-in user's JWT, or null when signed out
+ * @param {(expectedUserId?:string|null)=>Promise<string|null>} deps.getAccessToken  resolves the JWT of the signed-in user, or null when signed out or when the signed-in user is not expectedUserId
  * @param {string} deps.functionsBaseUrl  e.g. https://<ref>.supabase.co/functions/v1
  * @param {string} deps.anonKey           the public anon key (apikey header)
  * @param {typeof fetch} [deps.fetch]
@@ -796,12 +796,15 @@ export function createProgrammeApi(deps) {
      * POST eaushadhi-support-doc-verify {product_id, asset_id} with the user's JWT. Resolves to a mapped outcome;
      * never throws for HTTP status. Rejects only for invalid input or when there is no session (no request is sent).
      */
-    async verifySupportingDocument({ productId, assetId, signal } = {}) {
+    async verifySupportingDocument({ productId, assetId, signal, expectedUserId = null, authorize = null } = {}) {
       const p = Number(productId);
       const a = Number(assetId);
       if (!isPositiveInt(p) || !isPositiveInt(a)) throw new ProgrammeInputError("Invalid product or document.", "ids");
-      const token = await getAccessToken();
+      // The token is looked up for the actor who started the check, and the caller may refuse the send after the lookup returns
+      // (the account may have been switched while it was pending). Neither a token of another user nor a refused send reaches the network.
+      const token = await getAccessToken(expectedUserId);
       if (!token) return { kind: "SIGN_IN_REQUIRED", httpStatus: null, code: "NO_SESSION", refresh: false, recordedOutcome: "NONE" };
+      if (typeof authorize === "function" && !(await authorize(token))) return { kind: "SESSION_CHANGED", httpStatus: null, code: "SESSION_CHANGED", refresh: false, recordedOutcome: "NONE" };
       let res;
       try {
         res = await doFetch(`${functionsBaseUrl}/${SUPPORT_VERIFY_FUNCTION}`, {

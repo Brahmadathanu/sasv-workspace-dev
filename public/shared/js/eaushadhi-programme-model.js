@@ -197,8 +197,12 @@ export function supportDocumentView(item) {
   }
   if (d.unavailable_reason != null || d.applies == null || !Array.isArray(d.history)) return unavailable("DETAIL_CONTRADICTION");
   const history = d.history;
+  // Earlier versions are distinct documents: a repeated id, or the current document listed as its own history, is a contradiction.
+  const historyIds = history.map((h) => h?.asset_id);
+  if (new Set(historyIds).size !== historyIds.length) return unavailable("DETAIL_CONTRADICTION");
+  if (d.current != null && historyIds.includes(d.current.asset_id)) return unavailable("DETAIL_CONTRADICTION");
   if (d.applies === false) {
-    if (stateCode !== "NOT_REQUIRED" || d.current != null) return unavailable("DETAIL_CONTRADICTION");
+    if (stateCode !== "NOT_REQUIRED" || d.current != null || history.length > 0) return unavailable("DETAIL_CONTRADICTION");
     return { ...base, mode: "not-required", applies: false, history };
   }
   // applies === true: a Proprietary product, so a shelf-life support document is required.
@@ -213,7 +217,12 @@ export function supportDocumentView(item) {
   let provenance = "none";
   let verified = null;
   if (stateCode === "VERIFIED") {
-    const complete = cur.verified_at != null && cur.verified_by_user_id != null && cur.verified_sha256 != null && cur.verified_size_bytes != null;
+    const supplied = [cur.verified_at, cur.verified_by_user_id, cur.verified_sha256, cur.verified_size_bytes].filter((x) => x != null).length;
+    // Evidence is all or nothing. A part of it is a contradiction, and so is a check that does not match what was registered:
+    // neither may produce evidence or any action, but the authoritative status and counts of the product are left as the server gave them.
+    if (supplied !== 0 && supplied !== 4) return unavailable("DETAIL_CONTRADICTION");
+    const complete = supplied === 4;
+    if (complete && (cur.verified_sha256 !== cur.claimed_sha256 || cur.verified_size_bytes !== cur.file_size_bytes)) return unavailable("DETAIL_CONTRADICTION");
     provenance = complete ? "trusted" : "unavailable";
     verified = complete ? { at: cur.verified_at, byUserId: cur.verified_by_user_id, sha256: cur.verified_sha256, sizeBytes: cur.verified_size_bytes } : null;
   }
@@ -391,6 +400,7 @@ export const VERIFY_OUTCOME_COPY = Object.freeze({
   ALREADY_CHECKED: { title: "Already checked", message: "A byte check was already recorded for this document. No new check was made.", tone: "info" },
   BYTES_MISMATCH: { title: "Bytes do not match", message: "The check was recorded as a mismatch. Register a corrected file.", tone: "danger" },
   SIGN_IN_REQUIRED: { title: "Please sign in again", message: "Your session has ended. Sign in and try again.", tone: "warning" },
+  SESSION_CHANGED: { title: "The check was not sent", message: "The signed-in user, the product or the current document changed before the check was sent, so nothing was sent. Review the status and start it again if it is still needed.", tone: "warning" },
   FORBIDDEN: { title: "You cannot run this check", message: "Only users with edit access can run the byte check.", tone: "warning" },
   NOT_CURRENT: { title: "Not the current document", message: "This is no longer the current support document. The page was refreshed.", tone: "warning" },
   OBJECT_MISSING: { title: "Stored file is missing", message: "The file is no longer in storage. Register it again.", tone: "danger" },

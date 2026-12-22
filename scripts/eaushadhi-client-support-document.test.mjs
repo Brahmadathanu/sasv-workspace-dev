@@ -145,8 +145,9 @@ test("S9 verification evidence is trusted only when the canonical state is VERIF
   const full = { verified_at: "2026-12-21T09:30:00+00:00", verified_by_user_id: OTHER_ACTOR, verified_sha256: DIGEST_A, verified_size_bytes: 22 };
   const ok = view(prop("VERIFIED", supportDetail({ current: supportCurrent(full) })));
   assert.deepEqual([ok.provenance, ok.verified.byUserId, ok.canVerify], ["trusted", OTHER_ACTOR, false]);
-  const partial = view(prop("VERIFIED", supportDetail({ current: supportCurrent({ ...full, verified_by_user_id: null }) })));
-  assert.deepEqual([partial.provenance, partial.verified, partial.stateCode], ["unavailable", null, "VERIFIED"]);
+  // legitimately nullable provenance (none of the four supplied) stays explicitly unavailable; the authoritative state is kept
+  const none = view(prop("VERIFIED", supportDetail({ current: supportCurrent() })));
+  assert.deepEqual([none.mode, none.provenance, none.verified, none.stateCode], ["current", "unavailable", null, "VERIFIED"]);
   // verified_* present but the canonical state is not VERIFIED: never presented as trusted
   const stale = view(prop("REGISTERED_UNVERIFIED", supportDetail({ current: supportCurrent(full) })));
   assert.deepEqual([stale.provenance, stale.verified], ["none", null]);
@@ -256,4 +257,36 @@ test("S19 no session hint, memo or remembered document identity remains in the p
   const uses = [...ui.matchAll(/sessionStorage[^\n]*/g)].map((m) => m[0]);
   assert.ok(uses.length && uses.every((u) => /Object\.keys\(window\.sessionStorage\)|removeItem/.test(u)), uses.join(" | "));
   assert.doesNotMatch(ui, /isProprietary|classification\)\.toLowerCase|\.classification\s*===/);
+});
+
+test("S20 partial or mismatching verification metadata is a contradiction: no evidence, no action, no trusted provenance; state is kept", () => {
+  const full = { verified_at: "2026-12-21T09:30:00+00:00", verified_by_user_id: OTHER_ACTOR, verified_sha256: DIGEST_A, verified_size_bytes: 22 };
+  const contradiction = (v, why) => {
+    assert.equal(v.mode, "unavailable", why);
+    assert.equal(v.reason, "DETAIL_CONTRADICTION", why);
+    assert.deepEqual([v.provenance, v.verified, v.canRegister, v.canVerify, v.current], ["none", null, false, false, null], why);
+    assert.equal(v.stateCode, "VERIFIED", why + ": the authoritative state is preserved");
+  };
+  for (const k of Object.keys(full)) contradiction(view(prop("VERIFIED", supportDetail({ current: supportCurrent({ ...full, [k]: null }) }))), `partial: ${k} missing`);
+  contradiction(view(prop("VERIFIED", supportDetail({ current: supportCurrent({ ...full, verified_sha256: DIGEST_B }) }))), "checked digest differs from the registered digest");
+  contradiction(view(prop("VERIFIED", supportDetail({ current: supportCurrent({ ...full, verified_size_bytes: 23 }) }))), "checked size differs from the registered size");
+  contradiction(view(prop("VERIFIED", supportDetail({ current: supportCurrent({ ...full, claimed_sha256: null }) }))), "complete evidence but no registered digest to compare with");
+  contradiction(view(prop("VERIFIED", supportDetail({ current: supportCurrent({ ...full, file_size_bytes: null }) }))), "complete evidence but no registered size to compare with");
+  // the rendered card offers nothing for a contradiction, for an editor
+  const out = html(prop("VERIFIED", supportDetail({ current: supportCurrent({ ...full, verified_sha256: DIGEST_B }) })));
+  assert.equal(/data-eap-doc="(verify|register|choose)"/.test(out), false);
+  assert.equal(/data-testid="doc-name"/.test(out), false);
+  assert.match(out, /do not agree with the status/);
+});
+
+test("S21 history contradictions: false applicability with history, duplicate ids, and the current document listed as its own history", () => {
+  const dup = view(prop("MISSING", supportDetail({ history: [supportHistory({ asset_id: 4001 }), supportHistory({ asset_id: 4001 })] })));
+  assert.deepEqual([dup.mode, dup.reason, dup.canRegister], ["unavailable", "DETAIL_CONTRADICTION", false]);
+  const own = view(prop("REGISTERED_UNVERIFIED", supportDetail({ current: supportCurrent({ asset_id: 5001 }), history: [supportHistory({ asset_id: 5001 })] })));
+  assert.deepEqual([own.mode, own.reason, own.canVerify, own.canRegister], ["unavailable", "DETAIL_CONTRADICTION", false, false]);
+  const notRequired = view(classical(supportDetail({ applies: false, history: [supportHistory()] })));
+  assert.deepEqual([notRequired.mode, notRequired.reason], ["unavailable", "DETAIL_CONTRADICTION"]);
+  assert.equal(view(classical()).mode, "not-required");
+  // distinct earlier versions remain fine
+  assert.equal(view(prop("REGISTERED_UNVERIFIED", supportDetail({ current: supportCurrent(), history: [supportHistory({ asset_id: 4001 }), supportHistory({ asset_id: 4002 })] }))).mode, "current");
 });

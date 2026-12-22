@@ -35,11 +35,24 @@ async function shot(page, name, vp) {
   await page.screenshot({ path: join(SHOTS, `${name}.png`) });
   shotLog.push({ name, viewport: vp });
 }
-async function cardShot(page, name, vp) {
-  if (!SHOTS) return;
-  await page.locator('[data-testid="support-card"]').scrollIntoViewIfNeeded();
-  await page.locator('[data-testid="support-card"]').screenshot({ path: join(SHOTS, `${name}.png`) });
-  shotLog.push({ name, viewport: vp, element: "support-card" });
+/** What a person sees after scrolling to `selector`: the real viewport, never a clipped element capture. */
+async function scrolledShot(page, selector, name, vp) {
+  const el = page.locator(selector).first();
+  if (!(await el.count())) return false;
+  // Scroll only what a person can scroll: the nearest scrollable ancestor (the workspace). scrollIntoView would also move the
+  // overflow:hidden app-shell ancestors, which no user can do, and produce a misleading blank-space capture.
+  await el.evaluate((node) => {
+    let sc = node.parentElement;
+    while (sc && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+    if (!sc) return;
+    sc.scrollTop += node.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+  });
+  await sleep(150);
+  if (SHOTS) {
+    await page.screenshot({ path: join(SHOTS, `${name}.png`) });
+    shotLog.push({ name, viewport: vp, scrolledTo: selector });
+  }
+  return true;
 }
 async function openProduct(h, search, id) {
   if (await h.page.locator("#eaNavSelBtn").isVisible()) {
@@ -66,6 +79,17 @@ async function choose(h, reason = "Stability study for shelf life", file = PDF) 
   await h.page.setInputFiles("#eapSupportFile", file);
   await h.page.waitForSelector('[data-testid="chosen-file"]');
   await h.page.fill("#eapSupportReason", reason);
+}
+/** Re-read the workspace the way the page's own retry control does (a plain click works while a modal is open). */
+async function refreshWorkspace(h) {
+  await h.page.evaluate(() => {
+    const b = document.createElement("button");
+    b.dataset.eapAct = "retry-workspace";
+    b.id = "forced-refresh";
+    document.getElementById("eaMain").append(b);
+    b.click();
+    b.remove();
+  });
 }
 async function withHarness(opts, fn) {
   const h = await launchHarness(opts);
@@ -135,7 +159,7 @@ async function d2Registration() {
     check(/No document is registered/.test(await card(h)), "first Proprietary: nothing registered");
     await choose(h);
     await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForFunction(() => /is registered/i.test(document.querySelector('#eapWsDocs [data-testid="doc-message"]')?.textContent || ""), null, { timeout: 8000 });
+    await h.page.waitForFunction(() => /as the current document/i.test(document.querySelector('#eapWsDocs [data-testid="doc-message"]')?.textContent || ""), null, { timeout: 8000 });
     const reg = rpc(h, REG)[0];
     check(Object.keys(reg.args).length === 9 && reg.args.p_expected_current_asset_id === null && reg.args.p_storage_path === "supporting-document/10/shelf-life-study.pdf", "first registration: nine parameters, expected current null, governed path");
     check(/shelf-life-study\.pdf/.test(await card(h)) && /Not verified/.test(await card(h)), "after registration the card shows the server-observed current file, unverified");
@@ -333,6 +357,20 @@ async function d4Verify() {
     const sent = h.calls.filter((c) => c.name === "edge.verify");
     check(sent.length <= 1 && (sent.length === 0 || sent[0].args.asset_id === d.current.asset_id), "a confirmation never verifies a different document than the one it named");
   });
+  // the replacement is ALREADY VISIBLE on the page when the confirmation is given: not one request may be sent
+  await withHarness({}, async (h) => {
+    h.supportState.set(10, "REGISTERED_UNVERIFIED");
+    await openProduct(h, "Synthetic Proprietary 10", 10);
+    await h.page.click('[data-eap-doc="verify"]');
+    await h.page.waitForSelector(".eap-dialog");
+    const d = h.docs.get(10);
+    h.docs.set(10, { state: "REGISTERED_UNVERIFIED", current: F.supportCurrent({ asset_id: 9100, original_file_name: "other-editor.pdf" }), history: [F.supportHistory({ asset_id: d.current.asset_id })] });
+    await refreshWorkspace(h);
+    await h.page.waitForFunction(() => /other-editor\.pdf/.test(document.querySelector('[data-testid="doc-identity"]')?.textContent || ""), null, { timeout: 8000 });
+    await h.page.click('[data-dlg-action="ok"]');
+    await h.page.waitForFunction(() => /changed while the confirmation was open/i.test(document.querySelector('#eapWsDocs [data-testid="doc-message"]')?.textContent || ""), null, { timeout: 8000 });
+    check(h.calls.filter((c) => c.name === "edge.verify").length === 0, "a replacement that is already visible: zero byte-check requests are sent");
+  });
   // product switch during the dialog: the late confirmation belongs to nothing and sends nothing
   await withHarness({}, async (h) => {
     h.supportState.set(10, "REGISTERED_UNVERIFIED");
@@ -387,7 +425,7 @@ async function d5Ambiguous() {
     await h.page.waitForFunction(() => !document.querySelector('[data-eap-doc="replay"]')?.disabled, null, { timeout: 8000 });
     check(await h.page.evaluate(() => document.getElementById("eapSupportReason").disabled && document.getElementById("eapSupportFile").disabled), "the frozen request cannot be edited");
     await h.page.click('[data-eap-doc="replay"]');
-    await h.page.waitForFunction(() => /is registered/i.test(document.querySelector('#eapWsDocs [data-testid="doc-message"]')?.textContent || ""), null, { timeout: 8000 });
+    await h.page.waitForFunction(() => /as the current document/i.test(document.querySelector('#eapWsDocs [data-testid="doc-message"]')?.textContent || ""), null, { timeout: 8000 });
     const regs = rpc(h, REG);
     check(regs.length === 2 && JSON.stringify(regs[0].args) === JSON.stringify(regs[1].args) && regs[1].args.p_expected_current_asset_id === cur, "replay is byte-identical: same key, payload and expected current id");
     check(h.calls.filter((c) => c.name === "storage.upload").length === 1, "no blind re-upload");
@@ -439,7 +477,7 @@ async function d6Visual() {
       const clipped = await h.page.evaluate(() => [...document.querySelectorAll('[data-testid="support-card"] *')].filter((el) => el.getBoundingClientRect().right > document.documentElement.clientWidth + 1).map((el) => el.tagName + "." + el.className).slice(0, 3));
       check(clipped.length === 0, `${w}x${hh}: nothing in the document card is clipped off-screen`, clipped.join(","));
       await shot(h.page, `support-verified-${w}x${hh}`, `${w}x${hh}`);
-      await cardShot(h.page, `support-card-verified-${w}x${hh}`, `${w}x${hh}`);
+      await scrolledShot(h.page, '[data-testid="doc-history"]', `support-history-${w}x${hh}`, `${w}x${hh}`);
     });
   }
   await withHarness({ viewport: { width: 390, height: 844 }, reducedMotion: true }, async (h) => {
@@ -458,16 +496,223 @@ async function d6Visual() {
     h.detailOverrides.set(10, (r) => ({ ...r, attachment_status: { ...r.attachment_status, supporting_document_detail: F.supportDetail({ applies: null, available: false, unavailable_reason: "CLASSIFICATION_UNCONFIRMED" }) } }));
     await openProduct(h, "Synthetic Proprietary 10", 10);
     await shot(h.page, "support-unavailable-1440x900", "1440x900");
-    await cardShot(h.page, "support-card-unavailable-1440x900", "1440x900");
   });
   await withHarness({ viewport: { width: 1440, height: 900 } }, async (h) => {
     await openProduct(h, "Synthetic Proprietary 10", 10);
     await shot(h.page, "support-first-registration-1440x900", "1440x900");
-    await cardShot(h.page, "support-card-first-registration-1440x900", "1440x900");
+    await scrolledShot(h.page, "#eapSupportFile", "support-first-registration-actions-1440x900", "1440x900");
   });
 }
 
-const steps = [d1FreshSession, d2Registration, d3Unavailable, d4Verify, d5Ambiguous, d6Visual];
+/* ---- D7: review corrections: replay eligibility, contradictory metadata, honest success wording, session and lock ownership ---- */
+const ALL_REG = (h) => rpc(h, REG).length;
+const docMsg = (h) => h.page.innerText('#eapWsDocs [data-testid="doc-message"]').catch(() => "");
+async function forceReplay(h) {
+  await h.page.evaluate(() => { const b = document.querySelector('[data-eap-doc="replay"]'); if (b) { b.disabled = false; b.click(); } });
+}
+async function d7Corrections() {
+  // replay is judged again after a refresh that shows a competing document, and again after a failed read
+  await withHarness({}, async (h) => {
+    h.supportState.set(10, "REGISTERED_UNVERIFIED");
+    const cur = h.docs.get(10).current.asset_id;
+    const real = h.table[REG];
+    let n = 0;
+    h.table[REG] = (args) => { n += 1; if (n === 1) throw new Error("fetch failed"); return real(args); };
+    await openProduct(h, "Synthetic Proprietary 10", 10);
+    await choose(h, "Replacement study after reformulation");
+    await h.page.click('[data-eap-doc="register"]');
+    await h.page.waitForFunction(() => !document.querySelector('[data-eap-doc="replay"]')?.disabled, null, { timeout: 8000 });
+    // another editor replaces the document; the page re-reads: the stored verdict must not survive
+    const d = h.docs.get(10);
+    h.docs.set(10, { state: "REGISTERED_UNVERIFIED", current: F.supportCurrent({ asset_id: 9300, original_file_name: "competitor.pdf" }), history: [F.supportHistory({ asset_id: d.current.asset_id })] });
+    await refreshWorkspace(h);
+    await h.page.waitForFunction(() => document.querySelector('[data-eap-doc="replay"]')?.disabled === true, null, { timeout: 8000 });
+    check(true, "a refresh that shows a competing document switches the replay off");
+    await forceReplay(h);
+    await sleep(600);
+    check(ALL_REG(h) === 1 && h.calls.filter((c) => c.name === "storage.upload").length === 1, "a forced replay after a competing refresh sends no request and no upload");
+    check(/no longer the one this request was prepared for/i.test(await docMsg(h)), "the refusal says why");
+    // the competitor disappears again (the other editor's change is reverted): replay becomes possible again, exactly the same request
+    h.docs.set(10, { state: "REGISTERED_UNVERIFIED", current: F.supportCurrent({ asset_id: cur, original_file_name: d.current.original_file_name }), history: [] });
+    await refreshWorkspace(h);
+    await h.page.waitForFunction(() => document.querySelector('[data-eap-doc="replay"]')?.disabled === false, null, { timeout: 8000 });
+    // a failed read: nothing may be replayed on it
+    const readReal = h.table[READ];
+    h.table[READ] = () => { throw new Error("network down"); };
+    await refreshWorkspace(h);
+    await h.page.waitForFunction(() => document.querySelector('[data-eap-doc="replay"]')?.disabled === true, null, { timeout: 8000 });
+    await forceReplay(h);
+    await sleep(500);
+    check(ALL_REG(h) === 1, "a failed read switches the replay off and a forced replay sends nothing");
+    h.table[READ] = readReal;
+    await refreshWorkspace(h);
+    await h.page.waitForFunction(() => document.querySelector('[data-eap-doc="replay"]')?.disabled === false, null, { timeout: 8000 });
+    await h.page.click('[data-eap-doc="replay"]');
+    await h.page.waitForFunction(() => /as the current document|current document/i.test(document.querySelector('#eapWsDocs [data-testid="doc-message"]')?.textContent || ""), null, { timeout: 8000 });
+    const regs = rpc(h, REG);
+    check(regs.length === 2 && JSON.stringify(regs[0].args) === JSON.stringify(regs[1].args) && regs[1].args.p_expected_current_asset_id === cur, "after a clean read the replay is exactly the same payload, key and expected current id", JSON.stringify(regs.map((r) => r.args.p_expected_current_asset_id)));
+    check(h.calls.filter((c) => c.name === "storage.upload").length === 1, "no upload was repeated");
+  });
+  // partial or mismatching verification metadata: no evidence, no action; the authoritative state stays
+  for (const [name, over] of [["partial (no verifier)", { verified_by_user_id: null }], ["partial (no time)", { verified_at: null }], ["digest differs from the registered digest", { verified_sha256: "b".repeat(64) }], ["size differs from the registered size", { verified_size_bytes: 999 }]]) {
+    await withHarness({}, async (h) => {
+      h.supportState.set(10, "VERIFIED");
+      Object.assign(h.docs.get(10).current, { claimed_sha256: "a".repeat(64), file_size_bytes: 22, verified_at: "2026-12-21T09:30:00+00:00", verified_by_user_id: F.OTHER_ACTOR, verified_sha256: "a".repeat(64), verified_size_bytes: 22, ...over });
+      await openProduct(h, "Synthetic Proprietary 10", 10);
+      const t = await card(h);
+      check(/do not agree with the status/i.test(t) && (await mutating(h)).length === 0 && !(await has(h, "#eapSupportFile")), `contradictory metadata (${name}): no document control`);
+      check(!/Verified by|checked size/i.test(t) && !(await has(h, '[data-testid="doc-name"]')), `contradictory metadata (${name}): no evidence is shown`);
+      check((await h.page.innerText("#eapHeaderStatus")).trim().length > 0, `contradictory metadata (${name}): the product status from the server is still shown`);
+      check(rpc(h, REG).length === 0 && !h.calls.some((c) => c.name === "edge.verify"), `contradictory metadata (${name}): nothing is sent`);
+    });
+  }
+  // a registration whose re-read shows different metadata gets no success wording
+  await withHarness({}, async (h) => {
+    const real = h.table[REG];
+    h.table[REG] = (args) => { const out = real(args); Object.assign(h.docs.get(10).current, { file_size_bytes: 1 }); return out; };
+    await openProduct(h, "Synthetic Proprietary 10", 10);
+    await choose(h);
+    await h.page.click('[data-eap-doc="register"]');
+    await h.page.waitForFunction(() => /different file name, size or fingerprint/i.test(document.querySelector('#eapWsDocs [data-testid="doc-message"]')?.textContent || ""), null, { timeout: 8000 });
+    check(!/does not count as verified/i.test(await docMsg(h)), "mismatching metadata after registration: warning, not the success sentence");
+  });
+  // the registration wording follows the canonical state, not an assumption
+  await withHarness({}, async (h) => {
+    const real = h.table[REG];
+    h.table[REG] = (args) => { const out = real(args); h.supportState.set(10, "OBJECT_MISSING"); return out; };
+    await openProduct(h, "Synthetic Proprietary 10", 10);
+    await choose(h);
+    await h.page.click('[data-eap-doc="register"]');
+    await h.page.waitForFunction(() => /Its status is/i.test(document.querySelector('#eapWsDocs [data-testid="doc-message"]')?.textContent || ""), null, { timeout: 8000 });
+    const m = await docMsg(h);
+    check(!/does not count as verified/i.test(m) && /Its status is/.test(m), "registration wording states the actual canonical state (not unconditional 'unverified')", m.slice(0, 200));
+  });
+  // verification success needs matching, attributable evidence; without it there is no success for this request
+  await withHarness({ handlers: { "edge.verify": () => ({ status: 200, body: { ok: true, integrity_status: "VERIFIED_BYTES" } }) } }, async (h) => {
+    h.supportState.set(10, "REGISTERED_UNVERIFIED");
+    await openProduct(h, "Synthetic Proprietary 10", 10);
+    h.table["edge.verify"] = () => { h.supportState.set(10, "VERIFIED"); Object.assign(h.docs.get(10).current, { verified_at: null, verified_by_user_id: null, verified_sha256: null, verified_size_bytes: null }); return { status: 200, body: { ok: true, integrity_status: "VERIFIED_BYTES" } }; };
+    await h.page.click('[data-eap-doc="verify"]');
+    await h.page.click('[data-dlg-action="ok"]');
+    await h.page.waitForFunction(() => /cannot confirm that this request produced it/i.test(document.querySelector('#eapWsDocs [data-testid="doc-message"]')?.textContent || ""), null, { timeout: 8000 });
+    check(/Verified \(server status\)/.test(await h.page.innerText('[data-testid="doc-identity"]')), "unavailable evidence: the authoritative status is retained, as the server gave it");
+    check(!/as verified, with the check recorded by/i.test(await docMsg(h)), "unavailable evidence: no success statement for this request");
+    check(await h.page.evaluate(() => document.querySelector('#eapWsDocs [data-testid="doc-message"]')?.className.includes("success") === false), "unavailable evidence: the message is not styled as success");
+  });
+}
+
+/* ---- D8: sign-in and lock ownership ---- */
+async function d8Ownership() {
+  const gateSession = (h) => h.page.evaluate(() => { window.__getSessionHook = () => new Promise((r) => { window.__releaseSession = r; }); });
+  const releaseSession = (h) => h.page.evaluate(() => { const r = window.__releaseSession; window.__getSessionHook = null; r && r(); });
+  const startVerify = async (h) => {
+    await h.page.click('[data-eap-doc="verify"]');
+    await h.page.waitForSelector(".eap-dialog");
+    await gateSession(h);
+    await h.page.click('[data-dlg-action="ok"]');
+    await h.page.waitForFunction(() => typeof window.__releaseSession === "function", null, { timeout: 8000 });
+  };
+  // the account changes while the token is being retrieved: the other user's token is never used, nothing is sent
+  await withHarness({}, async (h) => {
+    h.supportState.set(10, "REGISTERED_UNVERIFIED");
+    await openProduct(h, "Synthetic Proprietary 10", 10);
+    await startVerify(h);
+    await h.page.evaluate((other) => { window.__sessionUser = other; }, F.OTHER_ACTOR);
+    await releaseSession(h);
+    await sleep(700);
+    check(h.calls.filter((c) => c.name === "edge.verify").length === 0, "account switch during token retrieval: the other user's token is not used and no request is sent");
+    check(!/Document verified|as verified/i.test(await docMsg(h)), "account switch during token retrieval: no result is announced as a byte check");
+  });
+  // the page session ends while the token is being retrieved (same token user): the request is refused after the lookup
+  await withHarness({}, async (h) => {
+    h.supportState.set(10, "REGISTERED_UNVERIFIED");
+    await openProduct(h, "Synthetic Proprietary 10", 10);
+    await startVerify(h);
+    await h.page.evaluate(() => (window.__authCbs || []).forEach((cb) => cb("SIGNED_OUT")));
+    await releaseSession(h);
+    await sleep(700);
+    check(h.calls.filter((c) => c.name === "edge.verify").length === 0, "sign-out during token retrieval: the request is refused after the lookup and nothing is sent");
+  });
+  // an old completion while a new operation is active: no stale unlock, no stale message, no extra request
+  await withHarness({}, async (h) => {
+    h.supportState.set(10, "REGISTERED_UNVERIFIED");
+    let releaseA;
+    const gateA = new Promise((r) => { releaseA = r; });
+    let calls = 0;
+    h.table["edge.verify"] = async (sent) => {
+      calls += 1;
+      if (calls === 1) { await gateA; return { status: 200, body: { ok: true, integrity_status: "VERIFIED_BYTES" } }; }
+      await new Promise((r) => setTimeout(r, 1500));
+      h.supportState.set(sent.product_id, "VERIFIED");
+      Object.assign(h.docs.get(sent.product_id).current, { verified_at: "2026-12-22T05:30:00+00:00", verified_by_user_id: F.ACTOR, verified_sha256: h.docs.get(sent.product_id).current.claimed_sha256, verified_size_bytes: h.docs.get(sent.product_id).current.file_size_bytes });
+      return { status: 200, body: { ok: true, integrity_status: "VERIFIED_BYTES" } };
+    };
+    await openProduct(h, "Synthetic Proprietary 10", 10);
+    await h.page.click('[data-eap-doc="verify"]');
+    await h.page.click('[data-dlg-action="ok"]');
+    await h.page.waitForFunction(() => document.querySelector('[data-eap-doc="verify"]')?.disabled === true || /Checking/i.test(document.querySelector('#eapWsDocs')?.textContent || ""), null, { timeout: 8000 });
+    // sign-out (a new session generation) and the same product opened again by the new session
+    await h.page.evaluate(() => (window.__authCbs || []).forEach((cb) => cb("SIGNED_OUT")));
+    await sleep(300);
+    await back(h);
+    await openProduct(h, "Synthetic Proprietary 10", 10);
+    await h.page.click('[data-eap-doc="verify"]');
+    await h.page.click('[data-dlg-action="ok"]');
+    await h.page.waitForFunction(() => document.querySelector('[data-eap-doc="verify"]')?.disabled === true, null, { timeout: 8000 });
+    releaseA(); // the OLD request completes while the NEW one is active
+    await sleep(500);
+    check(await h.page.evaluate(() => document.querySelector('[data-eap-doc="verify"]')?.disabled === true), "the old completion does not unlock the new operation");
+    check(!/Document verified/i.test(await docMsg(h)), "the old completion paints no message into the new session");
+    await h.page.evaluate(() => { const b = document.querySelector('[data-eap-doc="verify"]'); if (b) { b.disabled = false; b.click(); } });
+    await sleep(400);
+    check(!(await has(h, ".eap-dialog")) && calls === 2, "while the new operation runs, a second byte check cannot be started", String(calls));
+    await h.page.waitForFunction(() => /as verified/i.test(document.querySelector('#eapWsDocs [data-testid="doc-message"]')?.textContent || ""), null, { timeout: 8000 });
+    check(true, "the new operation completes normally");
+  });
+}
+
+/* ---- D9: narrow viewports: real scrolled screenshots, keyboard and touch reachability, no page overflow ---- */
+async function d9Narrow() {
+  for (const [w, hh] of [[390, 844], [320, 640]]) {
+    const vp = `${w}x${hh}`;
+    await withHarness({ viewport: { width: w, height: hh }, hasTouch: true }, async (h) => {
+      h.supportState.set(10, "REGISTERED_UNVERIFIED");
+      Object.assign(h.docs.get(10).current, { original_file_name: LONG, asset_id: 7301 });
+      h.docs.get(10).history = Array.from({ length: 20 }, (_, i) => F.supportHistory({ asset_id: 100 + i, original_file_name: `${"long-name-".repeat(6)}${i}.pdf` }));
+      await openProduct(h, "Synthetic Proprietary 10", 10);
+      const overflow = () => h.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      check((await overflow()) <= 1, `${vp}: no page overflow on opening`);
+      await scrolledShot(h.page, '[data-testid="support-card"]', `support-card-top-${vp}`, vp);
+      await scrolledShot(h.page, '[data-eap-doc="verify"]', `support-actions-${vp}`, vp);
+      await scrolledShot(h.page, '[data-testid="doc-history"]', `support-history-scrolled-${vp}`, vp);
+      check((await overflow()) <= 1, `${vp}: no page overflow after scrolling to the actions and the history`);
+      // every document action is fully inside the viewport width once scrolled to, and is large enough to touch
+      const boxes = await h.page.evaluate(() => [...document.querySelectorAll('#eapWsDocs [data-eap-doc], #eapSupportFile, #eapSupportReason')].map((el) => { el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); return { id: el.dataset.eapDoc || el.id, left: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height), vw: document.documentElement.clientWidth }; }));
+      check(boxes.length >= 2 && boxes.every((b) => b.left >= 0 && b.right <= b.vw + 1), `${vp}: document actions sit inside the viewport width`, JSON.stringify(boxes));
+      check(boxes.filter((b) => b.id !== "eapSupportFile" && b.id !== "eapSupportReason").every((b) => b.h >= 36), `${vp}: document buttons are at least 36px tall`, JSON.stringify(boxes));
+      // keyboard: the byte-check control is reachable by Tab from the document card
+      await h.page.evaluate(() => { document.querySelector('[data-testid="support-card"]').scrollIntoView(); document.querySelector('[data-testid="support-card"]').setAttribute("tabindex", "-1"); document.querySelector('[data-testid="support-card"]').focus(); });
+      let reached = false;
+      for (let i = 0; i < 30 && !reached; i += 1) {
+        await h.page.keyboard.press("Tab");
+        reached = await h.page.evaluate(() => document.activeElement?.dataset?.eapDoc === "verify");
+      }
+      check(reached, `${vp}: the byte-check control is reachable by keyboard from the document card`);
+      // touch: tap opens the confirmation, the modal buttons are inside the viewport and tappable, Escape/Cancel restores focus
+      await h.page.tap('[data-eap-doc="verify"]');
+      await h.page.waitForSelector(".eap-dialog");
+      const dlg = await h.page.evaluate(() => { const d = document.querySelector(".eap-dialog"); const r = d.getBoundingClientRect(); const btns = [...d.querySelectorAll("button")].map((b) => { const q = b.getBoundingClientRect(); return { t: b.textContent.trim(), top: Math.round(q.top), bottom: Math.round(q.bottom), left: Math.round(q.left), right: Math.round(q.right) }; }); return { l: r.left, r: r.right, t: r.top, b: r.bottom, vw: innerWidth, vh: innerHeight, btns }; });
+      check(dlg.l >= 0 && dlg.r <= dlg.vw + 1 && dlg.b <= dlg.vh + 1 && dlg.btns.every((b) => b.left >= 0 && b.right <= dlg.vw + 1 && b.bottom <= dlg.vh + 1), `${vp}: the confirmation fits the viewport with its buttons reachable`, JSON.stringify(dlg));
+      check((await overflow()) <= 1, `${vp}: no page overflow with the confirmation open`);
+      await shot(h.page, `support-confirm-${vp}`, vp);
+      await h.page.tap('[data-dlg-action="cancel"], .eap-dialog button:not([data-dlg-action="ok"])');
+      await sleep(200);
+      check(!(await has(h, ".eap-dialog")) && !h.calls.some((c) => c.name === "edge.verify"), `${vp}: cancelling by touch sends nothing`);
+    });
+  }
+}
+
+const steps = [d1FreshSession, d2Registration, d3Unavailable, d4Verify, d5Ambiguous, d6Visual, d7Corrections, d8Ownership, d9Narrow];
 for (const step of steps) {
   try {
     await step();
