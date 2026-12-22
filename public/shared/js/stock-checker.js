@@ -69,6 +69,17 @@ function setMsg(msg) {
 function fmtInt(n) {
   return (n ?? 0).toLocaleString("en-IN");
 }
+// traded rows carry no manufacturing demand/cover: show "—", never an artificial 0
+const isTradedRow = (r) => !!r && r.is_traded_product === true;
+const isInactiveSkuRow = (r) => !!r && r.sku_is_active === false;
+function originTagsHtml(r) {
+  let h = "";
+  if (isTradedRow(r)) h += '<span class="sc-tag sc-tag-traded" title="Traded product (bought-in goods)">Traded</span>';
+  if (isInactiveSkuRow(r)) h += '<span class="sc-tag sc-tag-inactive" title="SKU is not commercially active; stock is held">Inactive SKU</span>';
+  return h;
+}
+const dmdInt = (r, v) => (isTradedRow(r) && v == null ? "—" : fmtInt(v));
+const mosDash = (r, v) => (isTradedRow(r) && v == null ? "—" : fmt3(v));
 function fmt3(n) {
   return n == null ? "" : Number(n).toFixed(3);
 }
@@ -208,6 +219,9 @@ function csvEscape(v) {
 function buildStockCheckerFiltersPayload() {
   const payload = {};
   payload.product_id = selectedProductId || null;
+  // origin filter: absent = all; 'exclude' = manufactured only; 'only' = traded only (server contract, not boolean)
+  if (state.origin === "traded") payload.traded = "only";
+  else if (state.origin === "manufactured") payload.traded = "exclude";
   payload.pack_size =
     state.pack_size && state.pack_size !== "" ? state.pack_size : null;
   payload.uom = state.uom && state.uom !== "" ? state.uom : null;
@@ -1810,6 +1824,7 @@ let __lastFocusBeforeValueModal = null;
 let selectedProductId = "";
 
 const state = {
+  origin: "all",
   pack_size: "",
   uom: "",
   quick: { mosLt3: false, raso: false, capsTabs: false, samples: false },
@@ -1877,7 +1892,7 @@ function renderRowModal(row) {
   // ── Item title ──────────────────────────────────────────────────────────────
   if (elRowHeader) {
     const itemName = escapeHtml(row.item || row.item_name || "");
-    elRowHeader.innerHTML = `<div class="sc-row-title">${itemName}</div>`;
+    elRowHeader.innerHTML = `<div class="sc-row-title">${itemName}${originTagsHtml(row)}</div>`;
   }
 
   // ── Identity + classification (key-value rows) ─────────────────────────────
@@ -1921,16 +1936,16 @@ function renderRowModal(row) {
         { label: "Overall", value: fmtInt(stockOverall) },
       ]) +
       ledgerTable("Demand", [
-        { label: "IK", value: fmtInt(fIK) },
-        { label: "OK", value: fmtInt(fOK) },
-        { label: "KKD", value: fmtInt(fKKD) },
-        { label: "Overall", value: fmtInt(forecastOverall) },
+        { label: "IK", value: dmdInt(row, row.forecast_ik) },
+        { label: "OK", value: dmdInt(row, row.forecast_ok) },
+        { label: "KKD", value: dmdInt(row, row.forecast_kkd) },
+        { label: "Overall", value: isTradedRow(row) && row.forecast_ik == null && row.forecast_kkd == null && row.forecast_ok == null ? "—" : fmtInt(forecastOverall) },
       ]) +
       ledgerTable("MOS", [
-        { label: "IK", value: fmt3(row.mos_ik) },
-        { label: "OK", value: fmt3(row.mos_ok) },
-        { label: "KKD", value: fmt3(row.mos_kkd) },
-        { label: "Overall", value: fmt3(row.mos_overall) },
+        { label: "IK", value: mosDash(row, row.mos_ik) },
+        { label: "OK", value: mosDash(row, row.mos_ok) },
+        { label: "KKD", value: mosDash(row, row.mos_kkd) },
+        { label: "Overall", value: mosDash(row, row.mos_overall) },
       ]) +
       `</div>`;
   }
@@ -2508,11 +2523,12 @@ async function init() {
             });
             if (error) throw error;
             const totals = (data && data.totals) || null;
+            // no artificial zero: a missing totals object is shown as unavailable
             const t = totals || {
-              value_ik: 0,
-              value_kkd: 0,
-              value_ok: 0,
-              value_overall: 0,
+              value_ik: null,
+              value_kkd: null,
+              value_ok: null,
+              value_overall: null,
               snapshot_date: null,
             };
             // Display authoritative SKU count returned by RPC (fall back to cached rows)
@@ -2531,6 +2547,9 @@ async function init() {
               <div style="margin-top:8px">Overall: <strong>${fmtINR(
                 t.value_overall,
               )}</strong></div>
+              <div id="sc-value-origin-split" style="margin-top:6px">Manufactured: <strong>${fmtINR(
+                t.value_manufactured,
+              )}</strong> · Traded: <strong>${fmtINR(t.value_traded)}</strong></div>
             `;
             // Unmapped Stock card — matches other value cards; SVG-only details button opens modal
             try {
@@ -3771,6 +3790,17 @@ async function init() {
         }
       });
       setChip(elQfSamples, state.quick.samples === true);
+    }
+    {
+      const elOrigin = $("sc-origin");
+      if (elOrigin) {
+        elOrigin.value = state.origin || "all";
+        elOrigin.addEventListener("change", () => {
+          state.origin = elOrigin.value === "traded" || elOrigin.value === "manufactured" ? elOrigin.value : "all";
+          page = 1;
+          runQuery(); // superseded in-flight responses are discarded by the generation guard in runQuery
+        });
+      }
     }
 
     wireClassificationFilters();
@@ -5444,13 +5474,13 @@ function buildResultCard(r, i) {
       <polyline points="9 6 15 12 9 18"></polyline>
     </svg>
     <div class="sc-result-card-line1">
-      <span class="sc-result-card-name">${name}</span>
+      <span class="sc-result-card-name">${name}</span>${originTagsHtml(r)}
       ${pack ? `<span class="sc-result-card-pack">${pack}</span>` : ""}
       ${uom ? `<span class="sc-result-card-uom">${uom}</span>` : ""}
     </div>
     <div class="sc-result-card-line2"><span class="sc-result-card-k">Stock:</span> IK - ${fmtInt(r.stock_ik)} || OK - ${fmtInt(r.stock_ok)} || KKD - ${fmtInt(r.stock_kkd)}</div>
-    <div class="sc-result-card-line-demand"><span class="sc-result-card-k">Demand:</span> IK - ${fmtInt(r.forecast_ik)} || OK - ${fmtInt(r.forecast_ok)} || KKD - ${fmtInt(r.forecast_kkd)}</div>
-    <div class="sc-result-card-line3"><span class="sc-result-card-k">MOS:</span> IK - ${fmt3(r.mos_ik)} || OK - ${fmt3(r.mos_ok)} || KKD - ${fmt3(r.mos_kkd)}</div>
+    <div class="sc-result-card-line-demand"><span class="sc-result-card-k">Demand:</span> IK - ${dmdInt(r, r.forecast_ik)} || OK - ${dmdInt(r, r.forecast_ok)} || KKD - ${dmdInt(r, r.forecast_kkd)}</div>
+    <div class="sc-result-card-line3"><span class="sc-result-card-k">MOS:</span> IK - ${mosDash(r, r.mos_ik)} || OK - ${mosDash(r, r.mos_ok)} || KKD - ${mosDash(r, r.mos_kkd)}</div>
   </article>`;
 }
 
@@ -5652,6 +5682,7 @@ async function runQuery(opts = {}) {
           (totals.value_overall != null || totals.value_overall === 0)
         ) {
           elTotalValue.dataset.valueText = `Value: ${fmtINR(totals.value_overall)}`;
+          elTotalValue.title = `Manufactured ${fmtINR(totals.value_manufactured)} · Traded ${fmtINR(totals.value_traded)}`;
         } else if (!append) {
           elTotalValue.dataset.valueText = `Value: —`;
         }
@@ -5765,6 +5796,7 @@ function renderRows(rows) {
       const fKKD = Number(r.forecast_kkd) || 0;
       const fOK = Number(r.forecast_ok) || 0;
       const forecastOverall = fIK + fKKD + fOK;
+      const fAllNull = isTradedRow(r) && r.forecast_ik == null && r.forecast_kkd == null && r.forecast_ok == null;
 
       return `
     <tr data-row-idx="${i}">
@@ -5773,7 +5805,7 @@ function renderRows(rows) {
         <button type="button" class="sc-btn sc-row-details" title="Details" aria-label="Details" data-row-idx="${i}">
           <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.2"/><path d="M12 8h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.5 11h1v5h-1z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <span class="sc-item-name">${escapeHtml(r.item || "")}</span>
+        <span class="sc-item-name">${escapeHtml(r.item || "")}</span>${originTagsHtml(r)}
         </div>
       </td>
       <td class="col-meta" style="text-align:center">${escapeHtml(
@@ -5808,24 +5840,14 @@ function renderRows(rows) {
       `
           : ""
       }
-      <td class="col-demand" style="text-align:center" data-value="${Number(r.forecast_ik) || 0}">${fmtInt(
-        r.forecast_ik,
-      )}</td>
-      <td class="col-demand" style="text-align:center" data-value="${Number(r.forecast_kkd) || 0}">${fmtInt(
-        r.forecast_kkd,
-      )}</td>
-      <td class="col-demand" style="text-align:center" data-value="${Number(r.forecast_ok) || 0}">${fmtInt(
-        r.forecast_ok,
-      )}</td>
-      <td class="col-overall" style="text-align:center" data-value="${Number(forecastOverall) || 0}">${fmtInt(
-        forecastOverall,
-      )}</td>
-      <td class="col-mos" style="text-align:center" data-value="${Number(r.mos_ik) || 0}">${fmt3(r.mos_ik)}</td>
-      <td class="col-mos" style="text-align:center" data-value="${Number(r.mos_kkd) || 0}">${fmt3(r.mos_kkd)}</td>
-      <td class="col-mos" style="text-align:center" data-value="${Number(r.mos_ok) || 0}">${fmt3(r.mos_ok)}</td>
-      <td class="col-overall" style="text-align:center" data-value="${Number(r.mos_overall) || 0}">${fmt3(
-        r.mos_overall,
-      )}</td>
+      <td class="col-demand" style="text-align:center" data-value="${Number(r.forecast_ik) || 0}">${dmdInt(r, r.forecast_ik)}</td>
+      <td class="col-demand" style="text-align:center" data-value="${Number(r.forecast_kkd) || 0}">${dmdInt(r, r.forecast_kkd)}</td>
+      <td class="col-demand" style="text-align:center" data-value="${Number(r.forecast_ok) || 0}">${dmdInt(r, r.forecast_ok)}</td>
+      <td class="col-overall" style="text-align:center" data-value="${Number(forecastOverall) || 0}">${fAllNull ? "—" : fmtInt(forecastOverall)}</td>
+      <td class="col-mos" style="text-align:center" data-value="${Number(r.mos_ik) || 0}">${mosDash(r, r.mos_ik)}</td>
+      <td class="col-mos" style="text-align:center" data-value="${Number(r.mos_kkd) || 0}">${mosDash(r, r.mos_kkd)}</td>
+      <td class="col-mos" style="text-align:center" data-value="${Number(r.mos_ok) || 0}">${mosDash(r, r.mos_ok)}</td>
+      <td class="col-overall" style="text-align:center" data-value="${Number(r.mos_overall) || 0}">${mosDash(r, r.mos_overall)}</td>
     </tr>`;
     })
     .join("");
@@ -6000,6 +6022,7 @@ async function exportCSV() {
     const PAGE = 500; // RPC page size
     const CAP = 20000;
     let out = [];
+    let exportTotals = null;
     let p = 1;
     while (out.length < CAP) {
       const { data, error } = await supabase.rpc("stock_checker_query", {
@@ -6011,6 +6034,7 @@ async function exportCSV() {
       });
       if (error) throw error;
       const rows = (data && data.rows) || [];
+      if (p === 1 && data && data.totals) exportTotals = data.totals;
       if (!rows || !rows.length) break;
       out = out.concat(rows);
       if (rows.length < PAGE) break;
@@ -6053,6 +6077,8 @@ async function exportCSV() {
       "Rate KKD",
       "Rate OK",
       "Rate Overall",
+      "Origin",
+      "SKU status",
     ];
     const csv = [
       headers.join(","),
@@ -6075,9 +6101,11 @@ async function exportCSV() {
           r.forecast_ik,
           r.forecast_kkd,
           r.forecast_ok,
-          (Number(r.forecast_ik) || 0) +
-            (Number(r.forecast_kkd) || 0) +
-            (Number(r.forecast_ok) || 0),
+          isTradedRow(r) && r.forecast_ik == null && r.forecast_kkd == null && r.forecast_ok == null
+            ? ""
+            : (Number(r.forecast_ik) || 0) +
+              (Number(r.forecast_kkd) || 0) +
+              (Number(r.forecast_ok) || 0),
           r.mos_ik,
           r.mos_kkd,
           r.mos_ok,
@@ -6092,10 +6120,18 @@ async function exportCSV() {
           r.rate_kkd,
           r.rate_ok,
           r.rate_overall,
+          r.is_traded_product === true ? "Traded" : r.is_traded_product === false ? "Manufactured" : "",
+          r.sku_is_active === false ? "Inactive" : r.sku_is_active === true ? "Active" : "",
         ]
           .map(csvEscape)
           .join(","),
       ),
+      ...(exportTotals
+        ? [
+            "",
+            ["Total value (server)", "overall", exportTotals.value_overall, "manufactured", exportTotals.value_manufactured, "traded", exportTotals.value_traded].map(csvEscape).join(","),
+          ]
+        : []),
     ].join("\n");
 
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -6113,6 +6149,20 @@ async function exportCSV() {
     console.error(err);
     setMsg("Export failed: " + (err.message || String(err)));
   }
+}
+
+// Manufacturing coverage documents never include traded products (no forecast or cover applies to bought-in goods).
+// Origin comes from the authorised products read; if it cannot be read the document is not produced (never silently unfiltered).
+async function fetchTradedProductIds() {
+  const { data, error } = await supabase
+    .from("products")
+    .select("id")
+    .eq("is_traded_product", true);
+  if (error) throw error;
+  return (data || []).map((r) => Number(r.id)).filter((n) => Number.isFinite(n));
+}
+function withoutTraded(query, tradedIds) {
+  return tradedIds.length ? query.not("product_id", "in", `(${tradedIds.join(",")})`) : query;
 }
 
 /* ───────────────────── Export Coverage PDF (page break at 'SIDDHA') ───────────────────── */
@@ -6135,9 +6185,8 @@ async function exportCoveragePDF() {
       "stock_ok,forecast_ok,mos_ok," +
       "shade_flag";
 
-    const { data: rows, error } = await supabase
-      .from("v_stock_checker")
-      .select(sel)
+    const tradedIds = await fetchTradedProductIds();
+    const { data: rows, error } = await withoutTraded(supabase.from("v_stock_checker").select(sel), tradedIds)
       .order("category_name")
       .order("product_group_name")
       .order("sub_group_name")
@@ -6362,9 +6411,8 @@ async function exportCoveragePDFRegion() {
       "stock_ok,forecast_ok,mos_ok," +
       "shade_flag";
 
-    const { data: rows, error } = await supabase
-      .from("v_stock_checker")
-      .select(sel)
+    const tradedIds = await fetchTradedProductIds();
+    const { data: rows, error } = await withoutTraded(supabase.from("v_stock_checker").select(sel), tradedIds)
       .order("category_name")
       .order("product_group_name")
       .order("sub_group_name")
@@ -6583,9 +6631,8 @@ async function exportCoveragePDFHODepot() {
       "stock_ok,forecast_ok,mos_ok," +
       "shade_flag";
 
-    const { data: rows, error } = await supabase
-      .from("v_stock_checker")
-      .select(sel)
+    const tradedIds = await fetchTradedProductIds();
+    const { data: rows, error } = await withoutTraded(supabase.from("v_stock_checker").select(sel), tradedIds)
       .order("category_name")
       .order("product_group_name")
       .order("sub_group_name")
@@ -6802,6 +6849,8 @@ function clearAll() {
   setChip(elQfMosLt3, false);
   setChip(elQfRaso, false);
   state.quick = { mosLt3: false, raso: false };
+  state.origin = "all";
+  { const o = document.getElementById("sc-origin"); if (o) o.value = "all"; }
 
   const classifDrawer = $("drawer-classification");
   const advDrawer = $("drawer-advanced");
@@ -6884,6 +6933,7 @@ function clearAll() {
   if (advCount) advCount.style.display = "none";
 
   Object.assign(state, {
+    origin: "all",
     pack_size: "",
     uom: "",
     category_id: "",

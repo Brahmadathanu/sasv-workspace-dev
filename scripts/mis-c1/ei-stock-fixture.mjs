@@ -166,6 +166,11 @@ export function stockFixture(mode = "editor", opts = {}) {
     skus[13].stock_ik = 0; skus[13].stock_kkd = 0; skus[13].stock_ok = 0; skus[13].forecast_ik = 30; // confirmed zero stock WITH demand
     if (gapsMode === "stock") { skus[3].stock_kkd = null; skus[16].stock_ok = null; skus[16].stock_ik = null; }
   }
+  // Traded stock (EI final closure #641): the last product is traded (bought-in goods) with held stock and NO forecast, so the register must say so
+  // by the products origin flag and never infer it from the cover status. origin=traded | traded-denied (products read refused) | none.
+  const originMode = optv("origin", "none");
+  const TRADED_PID = PRODUCTS.length;
+  if (originMode !== "none") skus.filter((r) => r.product_id === TRADED_PID).forEach((r) => { r.forecast_ik = null; r.forecast_kkd = null; r.forecast_ok = null; r.stock_ik = Math.max(r.stock_ik, 10); r.stock_kkd = Math.max(r.stock_kkd, 0); r.stock_ok = Math.max(r.stock_ok, 0); });
   // Three-valued like the SQL: a NULL cell makes the aggregate NULL; a comparison with NULL is never true.
   const addN = (...v) => (v.some((x) => x == null) ? null : v.reduce((a, b) => a + b, 0));
   const fgBuild = (r) => {
@@ -212,6 +217,13 @@ export function stockFixture(mode = "editor", opts = {}) {
       return true;
     });
   };
+  // The authorised products read (id, is_traded_product) for the displayed product ids; refused in traded-denied.
+  mis.handlers.products = (_a, steps) => {
+    if (originMode === "traded-denied") return { data: null, error: { code: "42501", message: "permission denied for table products" } };
+    if (originMode === "none") return { data: null, error: null };
+    const inStep = (steps || []).find((s) => s[0] === "in"), ids = inStep ? inStep[2] : [];
+    return { data: ids.map((id) => ({ id, is_traded_product: id === TRADED_PID })), error: null };
+  };
   mis.handlers.get_mis_finished_goods_sku_page = (a) => {
     if (!candidate && ["p_sort", "p_location", "p_export"].some((k) => k in a)) return fail("PGRST202", "Could not find the function public.get_mis_finished_goods_sku_page with the requested arguments in the schema cache");
     const list = fgFilter(a).sort(candidate ? fgSorters[a.p_sort || "priority"] || fgByPrio : fgByPrio);
@@ -233,10 +245,11 @@ export function stockFixture(mode = "editor", opts = {}) {
   // Whole-business stock evidence (the server's independently gated object). Active SASV value is the sum of the active SKUs.
   const evidence = () => {
     const active = round(fgAll.reduce((x, r) => x + (r.stock_value_overall || 0), 0), 2);
+    const tradedValue = originMode === "none" ? 0 : round(fgAll.filter((r) => r.product_id === TRADED_PID).reduce((x, r) => x + (r.stock_value_overall || 0), 0), 2);
     const other = 1284560.5, inactive = 96240.25, unclassified = evMode === "unclassified" ? 18400 : 0;
     const cov = { HO_IK: true, KKD: true, HO_OK: gapsMode !== "stock" && evMode !== "incomplete" };
     const raw = round(active + other + inactive + unclassified + (evMode === "difference" ? 5230.75 : 0), 2);
-    return { as_of: "2026-12-07", coverage: cov, raw_value: raw, other_unit_value: other, other_unit_rows: 14, unclassified_rows: unclassified ? 3 : 0, unclassified_value: unclassified || null, inactive_value: inactive, inactive_rows: 6 };
+    return { as_of: "2026-12-07", coverage: cov, raw_value: raw, other_unit_value: other, other_unit_rows: 14, unclassified_rows: unclassified ? 3 : 0, unclassified_value: unclassified || null, inactive_value: inactive, inactive_rows: 6, ...(originMode === "none" ? {} : { traded_value: tradedValue, traded_rows: skus.filter((r) => r.product_id === TRADED_PID).length }) };
   };
   mis.handlers.get_mis_finished_goods_scope_analytics = candidate ? (a) => {
     const l = fgFilter({ ...a });
@@ -248,6 +261,7 @@ export function stockFixture(mode = "editor", opts = {}) {
     const out = { contract: "fg_scope_analytics_v1", as_of: "2026-12-07", report_date: "2026-12-08", source_limitations: "Sparse stock omissions are zero only for accepted, reconciled godowns.",
       scope: { skus: l.length, missing_stock_cells: cells("stock"), missing_forecast_cells: cells("forecast"), skus_with_stock: l.filter((r) => r.stock_overall > 0).length, stock_value: grp("stock_value"), stock_units: grp("stock"), forecast_units: grp("forecast") },
       statuses: keys.map((k) => { const m = l.filter((r) => r.cover_status === k); return { key: k, skus: m.length, stock_value: m.length && m.every((r) => r.stock_value_overall != null) ? round(m.reduce((s, r) => s + r.stock_value_overall, 0), 2) : null }; }) };
+    if (originMode !== "none") { const tv = round(fgAll.filter((r) => r.product_id === TRADED_PID).reduce((x, r) => x + (r.stock_value_overall || 0), 0), 2), tot = out.scope.stock_value.overall; out.scope.skus_traded = l.filter((r) => r.product_id === TRADED_PID).length; out.scope.stock_value_by_origin = { manufactured: tot == null ? null : round(tot - tv, 2), traded: tv }; }
     if (evMode !== "absent") out.whole_business_stock_evidence = evidence();
     return ok(out);
   } : () => fail("PGRST202", "Could not find the function public.get_mis_finished_goods_scope_analytics in the schema cache");

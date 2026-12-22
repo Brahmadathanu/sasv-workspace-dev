@@ -2,12 +2,12 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261222-pr26";
-import * as M from "./periodic-reporting-model.js?v=20261222-pr26";
-import * as E from "./periodic-reporting-evidence.js?v=20261222-pr26";
-import { footerText } from "./periodic-reporting-footer.js?v=20261222-pr26";
-import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261222-pr26";
-import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261222-pr26";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261222-pr28";
+import * as M from "./periodic-reporting-model.js?v=20261222-pr28";
+import * as E from "./periodic-reporting-evidence.js?v=20261222-pr28";
+import { footerText } from "./periodic-reporting-footer.js?v=20261222-pr28";
+import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261222-pr28";
+import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261222-pr28";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -416,6 +416,7 @@ export function buildReportPdf({ doc, annexures = [], onStep, exporter = null })
       s.skus != null && { label: "SKUs with stock", value: s.skus_with_stock != null ? `${fmtInt(s.skus_with_stock)} of ${fmtInt(s.skus)}` : fmtInt(s.skus) },
       cov?.below1 != null && { label: "Stock cover under 1 month", value: fmtInt(cov.below1), warn: cov.below1 > 0, sub: "distinct SKUs, stock above zero" },
     ]);
+    { const fo = M.fgOrigin(doc); if (fo) { f.tiles([{ label: "Held traded stock (included in the value)", value: fo.traded !== null ? rs(fo.traded) : "not available", sub: `${fo.skus !== null ? `${fmtInt(fo.skus)} traded SKUs` : "traded SKUs"}${fo.manufactured !== null ? ` · manufactured ${rs(fo.manufactured)}` : ""}` }]); f.note("Traded stock is bought-in goods held for resale. It is part of the stock value and has no manufacturing cover."); } }
     const hc = M.fgHighCover(doc);
     if (hc) f.tiles([{ label: "Stock cover over 6 months", value: `${fmtInt(hc.skus)} SKUs`, sub: hc.skuShare !== null ? `${fmtPct(hc.skuShare)} of ${fmtInt(hc.totalSkus)} SKUs` : "" }, hc.value !== null && { label: "Stock value at that cover", value: inrWords(hc.value), sub: hc.valueShare !== null ? `${fmtPct(hc.valueShare)} of stock value` : "" }].filter(Boolean), { perRow: 3 });
     if (hc) f.note("High stock cover describes how long current stock would last at recorded demand. It is not a finding that the stock is obsolete or unusable.");
@@ -467,7 +468,7 @@ export function buildReportPdf({ doc, annexures = [], onStep, exporter = null })
             f.note("A batch short of several materials is counted once in the batch totals and appears under each material, so the material rows do not add up to the batch totals.");
           }
           if (pv.records.length) { f.h2("Stock records to correct before the material can be judged"); f.table({ cols: [{ h: "Raw material" }, { h: "Unit" }, { h: "Batches", n: 1 }, { h: "Stock-record issue" }], rows: pv.records.slice(0, 10).map((r) => [r.name, r.uom || "—", r.batches === null ? "—" : fmtInt(r.batches), r.label]), widths: [210, 50, 60, 170], size: 7.8, maxLines: 2 }); }
-          if (pv.ind) f.note(`Indirect materials: priority not established. ${pv.ind}`);
+          if (pv.ind) f.note(`Indirect materials: ${pv.indHead}. ${pv.ind}`);
           if (pv.exc) {
             f.h2(`Requirement exceptions — ${fmtInt(pv.exc.evidence)} active batches assessed`);
             f.note(`${fmtInt(pv.exc.recipe)} batches have no recorded recipe and ${fmtInt(pv.exc.pack)} have no packing-material basis (${fmtInt(pv.exc.both)} have neither). Each batch is counted once per table.`);

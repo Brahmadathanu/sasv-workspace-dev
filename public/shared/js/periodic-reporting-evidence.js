@@ -3,8 +3,8 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261222-pr26";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261222-pr26";
+import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261222-pr28";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261222-pr28";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -102,9 +102,9 @@ export function independentEvidence(doc) {
   if (typeof e.state === "string" && (e.state === "NOT_ESTABLISHED" || e.state.startsWith("STALE_"))) {
     const fr = obj(e.freshness) ? e.freshness : {}, when = ymd(fr.calculated_at || e.observed_at);
     const why = e.state === "NOT_ESTABLISHED" ? "The material evidence has not been assessed yet, so no readiness reading is shown until the first assessment completes."
-      : e.state === "STALE_REFRESH_FAILED" ? `The latest material evidence refresh did not complete. The last successful assessment${when ? ` (${fmtDate(when)})` : ""} is not shown as current; a retry is scheduled.`
-      : e.state === "STALE_SOURCE_CHANGED" ? `Production stages or stock changed after the last material assessment${when ? ` (${fmtDate(when)})` : ""}, so that assessment is not shown as current; a refresh is queued.`
-      : `The last material assessment${when ? ` (${fmtDate(when)})` : ""} is older than the freshness limit, so it is not shown as current.`;
+      : e.state === "STALE_REFRESH_FAILED" ? `Assessment unavailable: the latest material evidence refresh did not complete. The last successful assessment${when ? ` (${fmtDate(when)})` : ""} is not shown as current; a retry is scheduled.`
+      : e.state === "STALE_SOURCE_CHANGED" ? `Material assessment updating: production stages or stock changed after the last material assessment${when ? ` (${fmtDate(when)})` : ""}, so that assessment is not shown as current; a refresh is queued.`
+      : `Assessment unavailable: the last material assessment${when ? ` (${fmtDate(when)})` : ""} is older than the freshness limit, so it is not shown as current.`;
     return { status: "STALE", state: e.state, why, observedAt: fr.calculated_at || e.observed_at || null };
   }
   if (e.state !== "PLANNING_EVIDENCE_ONLY" || e.identity_reconciled !== true) return conflict("The source batch identities or evidence did not reconcile on the server, so no readiness reading is shown.");
@@ -416,6 +416,9 @@ export function priorityView(doc, nItems = 5) {
         items: b.items.slice(0, nItems).map((i) => ({ rank: i.rank, name: i.name, uom: i.uom, deficit: i.deficit, competing: i.competing, affected: i.affected, line: `${fmtInt(i.affected)} batch${i.affected === 1 ? "" : "es"} affected: ${fmtInt(i.deficit)} with a recorded deficit, ${fmtInt(i.competing)} competing for the same stock` })) });
     }
     out.records = p.records.filter((r) => r.name);
+    // The head states the genuine source state only: a stale or missing consumables/fuel stock source (an update is pending), or otherwise just that the priority data is unavailable. RM/PM methodology is never applied.
+    const indSrc = (fr?.sources || []).filter((s) => ["consumable", "fuel"].includes(String(s.kind).toLowerCase()));
+    out.indHead = p.indEstablished ? "" : indSrc.some((s) => s.state === "STALE" || s.state === "MISSING") ? "Consumables stock update pending" : "Priority data unavailable";
     out.ind = p.indEstablished ? null : (p.indReason || "Indirect materials (consumables and fuel) have no requirement basis in the evidence, so no priority is established for them.");
   }
   if (x?.invalid) out.invalid.push(x.invalid);

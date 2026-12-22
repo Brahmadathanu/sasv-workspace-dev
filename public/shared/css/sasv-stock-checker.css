@@ -1921,3 +1921,25 @@ body.sasv-stock-checker .sc-modal-header h3 {
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Origin (EI #641): traded / inactive-SKU tags and origin filter ───────────── */
+body.sasv-stock-checker .sc-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 400;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+body.sasv-stock-checker .sc-tag-traded { background: #e8f1fb; color: #1f4f86; border: 1px solid #c4d9f0; }
+body.sasv-stock-checker .sc-tag-inactive { background: #f3f1ec; color: #5b5648; border: 1px solid #ddd8cb; }
+body.sasv-stock-checker .sc-origin-inline select {
+  width: 100%;
+  max-width: 16rem;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+}
