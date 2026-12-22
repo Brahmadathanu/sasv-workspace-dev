@@ -102,6 +102,7 @@ test("S5 existing protected files remain byte-identical; SW differs only by appr
   for (const f of ["public/shared/manage-products.html", "index.html", "public/shared/js/module-registry.js", "public/shared/js/hub-auth.js", "public/shared/js/master-data-write-guard.js"]) {
     if (!fs.existsSync(path.join(root, f))) continue;
     if (f === "public/shared/js/module-registry.js" && eiRegistryApproved(f, eiBranch(), eiBlob(f), eiWorkingBlob(f), git("rev-parse","origin/main:"+f).trim())) continue;
+    if (f === "public/shared/manage-products.html" && eiApproved(f)) continue; // EI final closure #641: exact branch + exact committed and working blob only
     assert.equal(git("diff", "--stat", "origin/main", "--", f).trim(), "", `${f} must be unchanged`);
   }
   const existing=git("show", "origin/main:public/sw.js").replace(/\r\n/g,"\n");
@@ -481,4 +482,47 @@ test("Fill Planner client pins permit exactly the four reviewed blobs on their o
   assert.equal(fillPlannerClientApproved(file, "claude/other-branch", blob, blob), false);
   assert.equal(fillPlannerClientApproved("public/shared/js/module-registry.js", FILL_PLANNER_CLIENT_BRANCH, blob, blob), false);
   assert.equal(fillPlannerClientApproved("public/sw.js", FILL_PLANNER_CLIENT_BRANCH, blob, blob), false);
+});
+import * as FC from "./ei-approved-delta.mjs";
+// ------------------------------------------------------------------------------------------------ guard registration: negative regression
+
+const { EI_FINAL_CLOSURE_BRANCH, EI_FINAL_CLOSURE_BLOBS, EI_FINAL_CLOSURE_SERVER_BLOBS, EI_FINAL_CLOSURE_CI_BLOBS, eiFinalClosurePins, eiClientApproved: fcClientApproved, eiServerApproved: fcServerApproved, eiFinalClosureMigrationApproved } = FC;
+const [CP, CB] = Object.entries(EI_FINAL_CLOSURE_BLOBS)[0], [MP1, MB1] = Object.entries(EI_FINAL_CLOSURE_SERVER_BLOBS)[0], [MP2] = Object.entries(EI_FINAL_CLOSURE_SERVER_BLOBS)[1];
+const WRONG = "0".repeat(40);
+test("registry: exact path + branch + blob for client files; wrong hash, unapproved path, wrong branch or dirty working copy all fail", () => {
+  assert.equal(fcClientApproved(CP, EI_FINAL_CLOSURE_BRANCH, CB, CB), true);
+  assert.equal(fcClientApproved(CP, EI_FINAL_CLOSURE_BRANCH, WRONG, WRONG), false, "wrong committed blob");
+  assert.equal(fcClientApproved(CP, EI_FINAL_CLOSURE_BRANCH, CB, WRONG), false, "dirty working copy");
+  assert.equal(fcClientApproved("public/shared/js/not-approved.js", EI_FINAL_CLOSURE_BRANCH, CB, CB), false, "unapproved path");
+  assert.equal(fcClientApproved(CP, "some/other-branch", CB, CB), false, "wrong branch");
+  assert.equal(fcClientApproved("public/sw.js", EI_FINAL_CLOSURE_BRANCH, CB, CB), false, "service worker is never pinned");
+  assert.equal(fcClientApproved("public/shared/js/module-registry.js", EI_FINAL_CLOSURE_BRANCH, CB, CB), false, "module registry is never pinned");
+});
+test("registry: the two migrations are approved only as exact added blobs on the exact branch", () => {
+  assert.equal(eiFinalClosureMigrationApproved(MP1, EI_FINAL_CLOSURE_BRANCH, "A", MB1), true);
+  for (const [p, b, br, st, why] of [[MP1, WRONG, EI_FINAL_CLOSURE_BRANCH, "A", "wrong blob"], [MP1, MB1, "other", "A", "wrong branch"], [MP1, MB1, EI_FINAL_CLOSURE_BRANCH, "M", "modification"], [MP1, MB1, EI_FINAL_CLOSURE_BRANCH, "D", "deletion"], ["supabase/migrations/20261220060311_ei_periodic_final_operational_641.sql", MB1, EI_FINAL_CLOSURE_BRANCH, "A", "applied CRLF migration"], ["supabase/migrations/29990101000000_other.sql", MB1, EI_FINAL_CLOSURE_BRANCH, "A", "unapproved path"]]) assert.equal(eiFinalClosureMigrationApproved(p, br, st, b), false, why);
+  assert.equal(fcServerApproved(MP1, EI_FINAL_CLOSURE_BRANCH, MB1, MB1), true);
+  assert.equal(fcServerApproved(MP1, "other", MB1, MB1), false); assert.equal(fcServerApproved(MP1, EI_FINAL_CLOSURE_BRANCH, WRONG, WRONG), false);
+});
+test("registry: other branches get no final-closure pins; the pin set is exactly 34 client/test + 2 migrations + 1 workflow", () => {
+  assert.deepEqual(eiFinalClosurePins("main"), []); assert.deepEqual(eiFinalClosurePins("claude/fill-planner-client-modernisation"), []);
+  assert.equal(Object.keys(EI_FINAL_CLOSURE_BLOBS).length, 34); assert.equal(Object.keys(EI_FINAL_CLOSURE_SERVER_BLOBS).length, 2); assert.equal(Object.keys(EI_FINAL_CLOSURE_CI_BLOBS).length, 1);
+  assert.equal(eiFinalClosurePins(EI_FINAL_CLOSURE_BRANCH).length, 37);
+});
+test("PEC protected-path guard: the two migrations pass only on the exact branch with the exact content; edits, other branches and other SQL or the service worker are still rejected", () => {
+  const files = Object.fromEntries([MP1, MP2].map((p) => [p, read(p)]));
+  const ctx = (branch, over = {}) => ({ headBranch: branch, readText: (p) => over[p] ?? files[p] });
+  assert.deepEqual(rejectedProtectedPaths([MP1, MP2], false, ctx(EI_FINAL_CLOSURE_BRANCH)), []);
+  assert.deepEqual(rejectedProtectedPaths([MP1], false, ctx("other-branch")), [MP1], "wrong branch");
+  assert.deepEqual(rejectedProtectedPaths([MP1], false, ctx(EI_FINAL_CLOSURE_BRANCH, { [MP1]: files[MP1] + "\n-- edit" })), [MP1], "edited content");
+  assert.deepEqual(rejectedProtectedPaths(["supabase/migrations/29990101000000_other.sql"], false, ctx(EI_FINAL_CLOSURE_BRANCH)), ["supabase/migrations/29990101000000_other.sql"], "unapproved path");
+  assert.deepEqual(rejectedProtectedPaths(["public/sw.js"], false, ctx(EI_FINAL_CLOSURE_BRANCH)), ["public/sw.js"], "service worker");
+  assert.deepEqual(rejectedProtectedPaths([MP1], false), [MP1], "no context, no exemption (working-tree changes are never exempt)");
+  });
+test("workflow pin matches the reviewed server change: two candidate steps and the two migration triggers, nothing else", () => {
+  const wf = read(".github/workflows/periodic-reporting.yml");
+  assert.match(wf, /ei-final-closure-641-run\.sh/); assert.match(wf, /ei-final-closure-641-origin-run\.sh/);
+  assert.match(wf, /20261222110046_ei_final_closure_traded_products_641\.sql/); assert.match(wf, /20261222153000_ei_final_closure_stock_origin_split_641\.sql/);
+  assert.ok(fs.existsSync(path.join(root, "scripts/periodic-reporting/ei-final-closure-641-run.sh")) && fs.existsSync(path.join(root, "scripts/periodic-reporting/ei-final-closure-641-origin-run.sh")));
+  assert.doesNotMatch(wf, /permissions:\s*\n\s*(contents|id-token|pull-requests): write/);
 });

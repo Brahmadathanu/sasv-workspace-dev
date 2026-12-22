@@ -486,11 +486,17 @@ const REVIEWED_EI_PERIODIC_BLOCKER = Object.freeze({
   "supabase/migrations/20261217072142_ei_periodic_canonical_blocker_evidence.sql": Object.freeze({ sha256: "c5195c7b12096456ad323166b4262f69458c13490e592e19e9341fb775d8dfd6", heads: Object.freeze(["codex/ei-periodic-canonical-blocker-evidence"]) }),
 });
 
+// EI final closure #641 (PR #675): the two already-deployed migrations, exact path + exact head branch + LF-SHA256; any edit, rename, other branch or other migration is still rejected.
+const REVIEWED_EI_FINAL_CLOSURE = Object.freeze({
+  "supabase/migrations/20261222110046_ei_final_closure_traded_products_641.sql": Object.freeze({ sha256: "464950df9673548f3784cdcb9a5652f7d1924d20759a920c4016393286998c34", heads: Object.freeze(["claude/fervent-curie-9js68j"]) }),
+  "supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql": Object.freeze({ sha256: "31842ec622f23f0c6578b42f6f47b4cead956abf27f4a2aea0a7b0d39acb3221", heads: Object.freeze(["claude/fervent-curie-9js68j"]) }),
+});
+
 const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_FILL_PLANNER_SW_PINS[path], REVIEWED_RUNTIME_RELIABILITY_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path], REVIEWED_EI_DEBTOR_KYC_FINAL[path], REVIEWED_EI_KYC_OVERVIEW[path], REVIEWED_EI_FG_PRIORITY[path], REVIEWED_EI_PERIODIC_EVIDENCE[path], REVIEWED_EI_PERIODIC_BLOCKER[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_FILL_PLANNER_SW_PINS[path], REVIEWED_RUNTIME_RELIABILITY_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path], REVIEWED_EI_DEBTOR_KYC_FINAL[path], REVIEWED_EI_KYC_OVERVIEW[path], REVIEWED_EI_FG_PRIORITY[path], REVIEWED_EI_PERIODIC_EVIDENCE[path], REVIEWED_EI_PERIODIC_BLOCKER[path], REVIEWED_EI_FINAL_CLOSURE[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });

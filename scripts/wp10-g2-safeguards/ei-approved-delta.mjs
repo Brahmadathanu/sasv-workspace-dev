@@ -552,7 +552,13 @@ export const EI_FINAL_CLOSURE_SERVER_BLOBS = Object.freeze({
   "supabase/migrations/20261222110046_ei_final_closure_traded_products_641.sql": "f4e19a393d4e90ecf49975dad7bc8e98ccb83eef",
   "supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql": "a5abd467d655a09e839a7c27b476b920fbf46b97"
 });
-export const eiFinalClosurePins = (branch) => (branch === EI_FINAL_CLOSURE_BRANCH ? [...Object.entries(EI_FINAL_CLOSURE_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_SERVER_BLOBS)] : []);
+// The candidate-harness workflow change already reviewed in the server phase (commits 4e12435, 6d58530: two candidate steps and the two migration path triggers).
+export const EI_FINAL_CLOSURE_CI_BLOBS = Object.freeze({
+  ".github/workflows/periodic-reporting.yml": "1cfec6aaf677709809216c7e277a2e6ed6b3aa12"
+});
+export const eiFinalClosurePins = (branch) => (branch === EI_FINAL_CLOSURE_BRANCH ? [...Object.entries(EI_FINAL_CLOSURE_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_SERVER_BLOBS), ...Object.entries(EI_FINAL_CLOSURE_CI_BLOBS)] : []);
+// A migration addition is approved only for the exact branch, exact path, status "A" (added, never modified, deleted or renamed) and exact blob.
+export const eiFinalClosureMigrationApproved = (path, branch, status, blob) => branch === EI_FINAL_CLOSURE_BRANCH && status === "A" && Object.hasOwn(EI_FINAL_CLOSURE_SERVER_BLOBS, path) && EI_FINAL_CLOSURE_SERVER_BLOBS[path] === blob;
 
 // ---------------------------------------------------------------------------------------------------------------
 // e-Aushadhi EA-SERVER-FINAL-CLOSURE server lane (draft PR #661). Active on the exact head branch below and nowhere else.
