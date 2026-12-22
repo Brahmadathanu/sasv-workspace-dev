@@ -25,8 +25,9 @@ $P -f ei-final-closure-641-fixture.sql
 sed 's/$/\r/' ei-final-closure-641-fixture-stockchecker.sql | $P -f -
 $P -1 -f "$C1"                                   # migration 1 (already deployed) applied first
 $P -f ei-final-closure-641-origin-fixture.sql
+$P -f ei-final-closure-641-origin-fg-fixture.sql
 $P -f ei-final-closure-641-origin-data.sql
-SIG="select string_agg(o||'='||h, ',' order by o) from (select c.relname o, md5(pg_get_viewdef(c.oid))||coalesce(c.reloptions::text,'') h from pg_class c where c.relnamespace='public'::regnamespace and c.relname in ('v_stock_checker','v_fill_inputs','v_fill_inputs_monthly','v_mis_fg_inventory_position','v_mis_finished_goods_tab_summary') union all select 'fill_result', md5(pg_get_functiondef('app_private.fill_result(bigint,numeric,jsonb,jsonb)'::regprocedure))) z"
+SIG="select string_agg(o||'='||h, ',' order by o) from (select c.relname o, md5(pg_get_viewdef(c.oid))||coalesce(c.reloptions::text,'') h from pg_class c where c.relnamespace='public'::regnamespace and c.relname in ('v_stock_checker','v_fill_inputs','v_fill_inputs_monthly','v_mis_fg_inventory_position','v_mis_finished_goods_tab_summary') union all select p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) from pg_proc p where p.oid in ('app_private.fill_result(bigint,numeric,jsonb,jsonb)'::regprocedure,'app_private.ei_fg_scope(text,text,text)'::regprocedure,'app_private.ei_fg_stock_evidence()'::regprocedure,'public.get_mis_finished_goods_scope_analytics(text,text,text)'::regprocedure)) z"
 PRE="$($P -Atc "$SIG")"
 $P -f ei-final-closure-641-origin-acceptance-pre.sql
 echo EI_FINAL_CLOSURE_641_ORIGIN_DEFECT_REPRODUCED

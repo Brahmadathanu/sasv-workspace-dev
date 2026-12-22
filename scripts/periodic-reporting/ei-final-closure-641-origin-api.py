@@ -68,10 +68,30 @@ try:
     call("POST", "/rpc/calc_fill_plan", {"p_product_id": 100, "p_bulk_base_qty": 1000, "p_urgent": [], "p_excluded": []}, token(U["1"]), 403)
     call("POST", "/rpc/calc_fill_plan", {"p_product_id": 100, "p_bulk_base_qty": 1000, "p_urgent": [], "p_excluded": []}, token(U["4"]), 403)
     call("POST", "/rpc/calc_fill_plan", {"p_product_id": 100, "p_bulk_base_qty": 1000, "p_urgent": [], "p_excluded": []}, None, 401)
-    # --- executive finished-goods position is manufactured-only for every lens viewer ----------------------------------------------------------------
-    for u in ("6", "7"):
+    # --- commercial finished-goods position: identical for every Finished Goods lens holder whatever modules they hold; none without the lens ----------
+    for u in ("5", "6", "7"):
         mis = call("GET", "/v_mis_fg_inventory_position", tok=token(U[u]))
-        assert len(mis) == 1 and mis[0]["fg_inventory_value_overall"] == 210 and mis[0]["fg_sku_count"] == 2, mis
+        assert len(mis) == 1 and mis[0]["fg_inventory_value_overall"] == 1910 and mis[0]["fg_stock_units_overall"] == 38 and "fg_inventory_value_traded" not in mis[0], mis
+        tab = call("GET", "/v_mis_finished_goods_tab_summary", tok=token(U[u]))
+        assert len(tab) == 1 and tab[0]["stock_value_overall"] == 1910 and "stock_value_traded" not in tab[0], tab
+        # counts keep the manufactured stock register: unavailable (never a misleading zero) for the lens-only holder
+        assert (mis[0]["fg_sku_count"] is None) == (u == "5") and (u == "5" or mis[0]["fg_sku_count"] == 2), mis
+    assert call("GET", "/v_mis_fg_inventory_position", tok=token(None, "service_role"))[0]["fg_inventory_value_overall"] == 1910
+    for u in ("1", "2", "3", "4"):
+        assert call("GET", "/v_mis_fg_inventory_position", tok=token(U[u])) == [] and call("GET", "/v_mis_finished_goods_tab_summary", tok=token(U[u])) == []
+    call("GET", "/v_mis_fg_inventory_position", tok=None, expect=401)
+    # --- executive Finished Goods analytics / register / evidence ----------------------------------------------------------------------------------
+    for u in ("5", "6", "7"):
+        an = call("POST", "/rpc/get_mis_finished_goods_scope_analytics", {}, token(U[u]))
+        sc = an["scope"]
+        assert sc["skus"] == 4 and sc["skus_traded"] == 2 and sc["stock_value"]["overall"] == 1910 and sc["stock_value_by_origin"] == {"manufactured": 210, "traded": 1700}, sc
+        ev = an["whole_business_stock_evidence"]
+        assert ev["inactive_value"] == 55 and ev["traded_value"] == 1700 and ev["traded_rows"] == 4 and ev["raw_value"] == 1965, ev
+        pg = call("POST", "/rpc/get_mis_finished_goods_sku_page", {"p_limit": 100}, token(U[u]))
+        assert sorted(r["sku_id"] for r in pg) == [1000, 1003, 2000, 2001] and all(r["total_rows"] == 4 for r in pg), pg
+    for u in ("1", "3"):
+        call("POST", "/rpc/get_mis_finished_goods_scope_analytics", {}, token(U[u]), 403)
+    call("POST", "/rpc/get_mis_finished_goods_scope_analytics", {}, None, 401)
     print("EI_FINAL_CLOSURE_641_ORIGIN_SIGNED_HTTP_PASS")
 finally:
     proc.terminate()

@@ -198,28 +198,7 @@ CREATE VIEW public.v_stock_checker AS
            FROM (((agg a JOIN sku ON ((sku.sku_id = a.sku_id))) JOIN cls ON ((cls.product_id = a.product_id))) LEFT JOIN v_sku_mrp_current sp ON ((sp.sku_id = a.sku_id)))) source
   WHERE ( SELECT app_private.ei_read_fg_stock() AS ei_read_fg_stock);
 
--- MIS finished-goods views (same CTE shape and gate; reduced select lists)
-CREATE VIEW public.v_mis_fg_inventory_position AS
- SELECT fg_stock_units_overall, fg_inventory_value_overall, fg_items_below_1_month_cover, fg_sku_count
-   FROM ( WITH base AS (
-                 SELECT COALESCE(v_stock_checker.stock_ik, (0)::numeric) AS stock_ik, COALESCE(v_stock_checker.stock_kkd, (0)::numeric) AS stock_kkd,
-                    COALESCE(v_stock_checker.stock_ok, (0)::numeric) AS stock_ok, COALESCE(v_stock_checker.stock_value_overall, (0)::numeric) AS stock_value_overall, v_stock_checker.mos_overall
-                   FROM v_stock_checker
-                ), summary AS (
-                 SELECT sum(((base.stock_ik + base.stock_kkd) + base.stock_ok)) AS fg_stock_units_overall, sum(base.stock_value_overall) AS fg_inventory_value_overall,
-                    count(*) FILTER (WHERE ((base.mos_overall IS NOT NULL) AND (base.mos_overall < (1)::numeric))) AS fg_items_below_1_month_cover, count(*) AS fg_sku_count
-                   FROM base
-                )
-         SELECT round(COALESCE(summary.fg_stock_units_overall, (0)::numeric), 2) AS fg_stock_units_overall, round(COALESCE(summary.fg_inventory_value_overall, (0)::numeric), 2) AS fg_inventory_value_overall,
-            COALESCE(summary.fg_items_below_1_month_cover, (0)::bigint) AS fg_items_below_1_month_cover, COALESCE(summary.fg_sku_count, (0)::bigint) AS fg_sku_count
-           FROM summary) ei_row
-  WHERE ( SELECT app_private.ei_read_lens('finished-goods'::text) AS ei_can_read_executive);
-CREATE VIEW public.v_mis_finished_goods_tab_summary AS
- SELECT report_date, sku_count, stock_value_overall, zero_stock_sku_count
-   FROM ( SELECT CURRENT_DATE AS report_date, count(*) AS sku_count, sum(v_stock_checker.stock_value_overall) AS stock_value_overall,
-            count(*) FILTER (WHERE (((COALESCE(v_stock_checker.stock_ik, (0)::numeric) + COALESCE(v_stock_checker.stock_kkd, (0)::numeric)) + COALESCE(v_stock_checker.stock_ok, (0)::numeric)) = (0)::numeric)) AS zero_stock_sku_count
-           FROM v_stock_checker) ei_row
-  WHERE ( SELECT app_private.ei_read_lens('finished-goods'::text) AS ei_can_read_executive);
+-- (executive MIS finished-goods views and the Finished Goods lens functions are created by ei-final-closure-641-origin-fg-fixture.sql, verbatim production text)
 
 -- Fill Planner server entry: production gate/validation and the exact product-lookup anchor; the plan body is reduced to the candidate SKU set
 CREATE FUNCTION app_private.fill_result(p_product_id bigint, p_bulk_base_qty numeric, p_urgent jsonb, p_excluded jsonb) RETURNS jsonb
