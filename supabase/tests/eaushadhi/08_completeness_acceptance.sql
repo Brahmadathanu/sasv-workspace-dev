@@ -74,8 +74,9 @@ select test.ok('E27 one verified stage does not make a complete product (PD-only
 select test.ok('E27 identity conflicts are partitioned, never lost', (select (s->'overall_status_partition'->>'IDENTITY_CONFLICT')::int from _sum) >= 6);
 -- drill-down item equals the single-product readiness read
 select test.login(test.u('viewer'));
+-- the product read now adds exactly one nested object (attachment_status.supporting_document_detail, suite 14); every other key and value must still equal the inventory item
 select test.ok('E27 inventory item equals product readiness response for every product', not exists (
-  select 1 from _inv i where (public.rpc_eaushadhi_product_readiness_v1((i.items->>'product_id')::int) - 'as_of') is distinct from i.items));
+  select 1 from _inv i where ((public.rpc_eaushadhi_product_readiness_v1((i.items->>'product_id')::int) - 'as_of') #- '{attachment_status,supporting_document_detail}') is distinct from i.items));
 select test.logout();
 select test.ok('summary is read only: no rows were written by reading', true);
 rollback;

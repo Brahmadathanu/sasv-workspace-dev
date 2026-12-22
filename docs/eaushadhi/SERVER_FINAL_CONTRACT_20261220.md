@@ -76,7 +76,7 @@ An identity blocker forces `overall_status = IDENTITY_CONFLICT`, never complete,
 ### 4.1 Product readiness (item of `inventory.items[]`, and `rpc_eaushadhi_product_readiness_v1`)
 `product_id, canonical_product_name, licence_identity{…}, system_of_medicine, classification,
 source_status (NO_SOURCE|PARTIAL|COMPLETE), attachment_status{required_count,complete_count,approved_product_copy,
-shelf_life_support_document,blockers}, terminology_status (NO_SOURCE|MISSING_MAPPING|CANDIDATE_ONLY|VERIFIED),
+shelf_life_support_document,blockers,supporting_document_detail}, terminology_status (NO_SOURCE|MISSING_MAPPING|CANDIDATE_ONLY|VERIFIED),
 terminology_detail{lines,verified,candidate_only,missing}, verification_status (NOT_STARTED|PARTIAL|COMPLETE),
 approval_status (NOT_STARTED|PARTIAL|STALE|COMPLETE), product_details, composition, qc_register, overall_status,
 portal_ready, blockers[{category,code}], next_required_action, row_version (workflow row), content_hash{…},
@@ -389,3 +389,12 @@ than the two files, stop and report.
     `generation_status` (`VERIFIED`/`FAILED`) are written by the recorder. After rollback the state is simply no longer read. To invalidate a
     specific check, an approved service-role script resets `integrity_status` to `UNVERIFIED_BYTES`, `generation_status` to `SOURCE` and removes the
     `verified_*` keys, with its own audit row; blanket resets are not part of rollback.
+
+## Amendment 2026-12-21 — supporting-document identity (single canonical read)
+
+`rpc_eaushadhi_product_readiness_v1` returns one additional nested object, `attachment_status.supporting_document_detail`, and nothing else changes (name, signature, permission, errors 22023/P0002/42501, every pre-existing key and value). Keys: `applies` (true|false|null), `available`, `unavailable_reason` (null|SCOPE_UNCONFIRMED|CLASSIFICATION_UNCONFIRMED|CURRENT_MAPPING_CONFLICT|ASSET_UNAVAILABLE|INTEGRITY_UNAVAILABLE), `current` (null | `asset_id`, `original_file_name`, `file_size_bytes`, `claimed_sha256`, `registered_at`, `registered_by_user_id`, `verified_at`, `verified_by_user_id`, `verified_sha256`, `verified_size_bytes`), `history` (up to 20 historical, nullable entries `asset_id`, `original_file_name`, `registered_at`, `superseded_at`, `last_state`; never usable for readiness, verification or replacement). When `available` is false, `current` is null, `history` is empty and document actions must be disabled. `registered_*` come only from the latest governed registration audit event of that product and asset, `verified_*` only from the exact trusted verification event that matches the stored metadata while the canonical state is VERIFIED; absent evidence is null, never invented. Inventory and programme summary are unchanged. Deployed and database-level accepted 22 December 2026: see SUPPORT_DOCUMENT_READ_SERVER_RECEIPT_20261221.md and SUPPORT_DOCUMENT_READ_PRODUCTION_ACCEPTANCE_RECEIPT_20261222.md.
+
+
+### Final canonical integrity/uniqueness amendment (deployed 22 December 2026)
+
+Migration 20261221160000 corrects D1/D2 in place: malformed storage-object identity fails closed as OBJECT_MISSING on that document; the canonical readiness view groups licensed scope per product, collapses matching classification/system duplicates and returns explicit IDENTITY_CONFLICT with LICENSED_CLASSIFICATION_CONFLICT or LICENSED_SYSTEM_OF_MEDICINE_CONFLICT for conflicting values. Registration reads that same canonical row and refuses unresolved identity before mutation. The existing RPC signatures, state enum, inventory/summary shapes and authorization are preserved. The readiness detail may be available for a known proprietary classification while a separate identity blocker prevents registration; the client must honor both. No standalone read, cached document identity fallback or parallel readiness path. Final deployment ledger and acceptance evidence: SUPPORT_DOCUMENT_READ_PRODUCTION_ACCEPTANCE_RECEIPT_20261222.md. Server frozen; operational evidence acceptance remains separate. Client uses CLIENT_FINAL_INTEGRATION_PACKAGE_20261222.md.

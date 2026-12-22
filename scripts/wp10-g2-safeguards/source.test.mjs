@@ -15,6 +15,7 @@ import { fillPlannerClientApproved, FILL_PLANNER_CLIENT_BLOBS, FILL_PLANNER_CLIE
 import { pmBomDeltaApproved, normaliseApprovedSwDelta, WP11_PM_BOM_PATH } from "./wp11-approved-delta.mjs";
 
 import { EI_R8_FINAL_CLIENT_BRANCH, EI_R8_FINAL_CLIENT_BLOBS, RUNTIME_RELIABILITY_BRANCH, RUNTIME_RELIABILITY_BLOBS } from "./ei-approved-delta.mjs";
+import { EAUSHADHI_CLOSURE_BRANCH, EAUSHADHI_CLOSURE_PINS, eaushadhiClosureApproved, eaushadhiClosureScopeViolations } from "./ei-approved-delta.mjs";
 import { EAUSHADHI_SERVER_BRANCH, EAUSHADHI_SERVER_PINS, eaushadhiServerApproved, eaushadhiServerScopeViolations, eiServerApproved as eaLaneControlEiServerApproved, EI_BRANCH as eaLaneControlEiBranch, EI_SERVER_BLOBS as eaLaneControlEiServerBlobs } from "./ei-approved-delta.mjs";
 import { eiRetirementDeletionApproved, EI_FINAL_RETIREMENT_BRANCH, EI_FINAL_RETIREMENT_DELETIONS, EI_FINAL_RETIREMENT_BLOBS, EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS, EI_KYC_OVERVIEW_CLIENT_BRANCH, EI_KYC_OVERVIEW_CLIENT_BLOBS, eiKycOverviewPins, eiPeriodicPins, EI_PERIODIC_CLIENT_BRANCH, EI_PERIODIC_CLIENT_BLOBS, EI_KYC_WORKBENCH_BRANCH } from "./ei-approved-delta.mjs";
 
@@ -113,15 +114,24 @@ test("S6 proposal sources stay outside supabase/; only receipt/hash/branch-pinne
       "e-Aushadhi server lane: every supabase path must be an exact pinned added file");
   }
   const eaApproved = (f) => eaBranch && eaushadhiServerApproved(f, branch, safeBlob(f), safeWorking(f), statusOf.get(f));
+  // e-Aushadhi support-document read closure lane (PR #668): exact branch, exact pinned paths and blobs, evaluated as a whole.
+  const closureBranch = branch === EAUSHADHI_CLOSURE_BRANCH;
+  const closureFacts = (f) => ({ status: statusOf.get(f), committed: safeBlob(f), working: safeWorking(f), previous: statusOf.get(f) === "A" ? null : git("rev-parse", `origin/main:${f}`).trim() });
+  if (closureBranch) {
+    const untrackedClosure = git("ls-files", "--others", "--exclude-standard", "supabase").split("\n").filter(Boolean);
+    assert.deepEqual(eaushadhiClosureScopeViolations(branch, supa.map((f) => ({ path: f, ...closureFacts(f) })), EAUSHADHI_CLOSURE_PINS, untrackedClosure), [],
+      "e-Aushadhi closure lane: every supabase path must be an exact pinned change");
+  }
+  const closureApproved = (f) => closureBranch && eaushadhiClosureApproved(f, branch, closureFacts(f), EAUSHADHI_CLOSURE_PINS);
   for (const f of supa) {
-    if (eaApproved(f)) continue;
+    if (eaApproved(f) || closureApproved(f)) continue;
     if (eiServerApproved(f, branch, eiBlob(f), eiWorkingBlob(f))) continue;
     if (misG7PinnedFileApproved(f, readCommitted(f), branch, REVIEWED_MIS_G7_FILES)) continue;   // MIS G7: installed migration / isolated PG harness, content-pinned by SHA-256 on its own branch only
     assert.equal(branch, BRANCH, `new registration only on the owner-approved server lane: ${f}; committed=${eiBlob(f)}; working=${eiWorkingBlob(f)}`);
     assert.ok(inventory.has(f), `unapproved supabase path: ${f}`);
     assert.equal(sha256(readCommitted(f)), inventory.get(f), `applied payload changed: ${f}`);
   }
-  assert.deepEqual(rejectedProtectedPaths(supa.filter(f=>!eaApproved(f)&&!eiServerApproved(f,branch,eiBlob(f),eiWorkingBlob(f))), false, { headBranch: branch, readText: readCommitted }), []);
+  assert.deepEqual(rejectedProtectedPaths(supa.filter(f=>!eaApproved(f)&&!closureApproved(f)&&!eiServerApproved(f,branch,eiBlob(f),eiWorkingBlob(f))), false, { headBranch: branch, readText: readCommitted }), []);
   assert.equal(fs.existsSync(path.join(root, "supabase/draft-proposals")), false);
   assert.ok(fs.existsSync(path.join(root, "docs/master-data-costing/WP10_G2_UNAPPLIED_SQL_PROPOSALS")));
   const added = git("diff", "--name-status", "origin/main", "--", "supabase/migrations").split("\n").filter((l) => /^A/.test(l));
@@ -174,15 +184,48 @@ test("EA10 supabase/config.toml: only the single pinned config entry is admitted
   assert.equal(eaushadhiServerApproved("supabase/functions/x/index.ts", EAUSHADHI_SERVER_BRANCH, "a".repeat(40), "a".repeat(40), "M", { "supabase/functions/x/index.ts": { blob: "a".repeat(40), type: "CONFIG_ENTRY" } }), false);
   assert.equal(eaushadhiServerApproved(cfg, "main", "9".repeat(40), "9".repeat(40), "M", pins), false);
 });
-test("EA11 the real config.toml change on this branch is exactly one added [functions.eaushadhi-support-doc-verify] stanza with verify_jwt = true and removes nothing", () => {
+// EA11: the only approved supabase/config.toml content for the EA support-doc function is one [functions.eaushadhi-support-doc-verify] stanza with verify_jwt = true.
+// Pure comparison of the base (origin/main) and head config text. Once main already carries the approved stanza, an unchanged config is correct; any other change is refused.
+const EA_STANZA = "[functions.eaushadhi-support-doc-verify]";
+const EA_BLOCK_RE = /\n?\[functions\.eaushadhi-support-doc-verify\]\n(?:(?!\[)[^\n]*(?:\n|$))*/g;
+const eaNorm = (t) => t.replace(/\r\n/g, "\n").replace(/\s+$/g, "");
+export function eaConfigViolations(baseToml, headToml) {
+  const base = eaNorm(baseToml), head = eaNorm(headToml), out = [];
+  const headHas = head.split("\n").filter((l) => l.trim() === EA_STANZA).length;
+  if (headHas !== 1) out.push(`head must carry exactly one ${EA_STANZA} stanza (found ${headHas})`);
+  else {
+    const block = (head.match(EA_BLOCK_RE) || [""])[0].split("\n").map((l) => l.trim()).filter((l) => l && l !== EA_STANZA && !l.startsWith("#"));
+    if (block.length !== 1 || block[0] !== "verify_jwt = true") out.push(`the stanza must contain exactly verify_jwt = true (found: ${block.join(" | ")})`);
+  }
+  const baseHas = base.split("\n").some((l) => l.trim() === EA_STANZA);
+  if (baseHas) { if (head !== base) out.push("main already carries the approved stanza: config.toml must be unchanged"); }
+  else if (headHas === 1 && eaNorm(head.replace(EA_BLOCK_RE, "\n")) !== base) out.push("config.toml must differ from main only by the one added stanza and remove nothing");
+  return out;
+}
+test("EA11 the real config.toml on this branch is main's, or main's plus exactly the one approved [functions.eaushadhi-support-doc-verify] stanza with verify_jwt = true, and removes nothing", () => {
   if (git("branch", "--show-current").trim() !== EAUSHADHI_SERVER_BRANCH && !process.env.GITHUB_HEAD_REF) return;
-  const d = git("diff", "--unified=0", "origin/main", "HEAD", "--", "supabase/config.toml").split("\n").filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
-  assert.deepEqual(d.filter((l) => l.startsWith("-")), []);
-  const added = d.map((l) => l.slice(1));
-  assert.ok(added.includes("[functions.eaushadhi-support-doc-verify]"));
-  assert.ok(added.includes("verify_jwt = true"));
-  assert.equal(added.filter((l) => /^\[/.test(l)).length, 1);
-  assert.equal(added.filter((l) => /^[a-z_]+\s*=/.test(l)).length, 1);
+  const show = (ref) => git("show", `${ref}:supabase/config.toml`);
+  assert.deepEqual(eaConfigViolations(show("origin/main"), show("HEAD")), []);
+});
+test("EA11b regression evidence: accepted and refused config.toml changes (synthetic)", () => {
+  const BASE = "project_id = \"x\"\n\n[functions.a]\nverify_jwt = false\n";
+  const ST = "\n[functions.eaushadhi-support-doc-verify]\n# platform JWT verification stays on\nverify_jwt = true\n";
+  // positive: stanza added to a base without it; unchanged config when main already has it (also with CRLF)
+  assert.deepEqual(eaConfigViolations(BASE, BASE + ST), []);
+  assert.deepEqual(eaConfigViolations(BASE + ST, BASE + ST), []);
+  assert.deepEqual(eaConfigViolations((BASE + ST).replace(/\n/g, "\r\n"), BASE + ST), []);
+  // negative: no stanza at all, wrong value, extra key, duplicate stanza
+  assert.notEqual(eaConfigViolations(BASE, BASE).length, 0);
+  assert.notEqual(eaConfigViolations(BASE, BASE + ST.replace("true", "false")).length, 0);
+  assert.notEqual(eaConfigViolations(BASE, BASE + ST + "import_map = \"x\"\n").length, 0);
+  assert.notEqual(eaConfigViolations(BASE + ST, BASE + ST + ST).length, 0);
+  // negative: unauthorised additions, deletions and modifications beside the stanza
+  assert.notEqual(eaConfigViolations(BASE, BASE + ST + "\n[functions.evil]\nverify_jwt = false\n").length, 0);
+  assert.notEqual(eaConfigViolations(BASE + ST, BASE + ST + "\n[functions.evil]\nverify_jwt = false\n").length, 0);
+  assert.notEqual(eaConfigViolations(BASE + ST, "project_id = \"x\"\n" + ST).length, 0, "deleting another stanza is refused");
+  assert.notEqual(eaConfigViolations(BASE + ST, BASE.replace("false", "true") + ST).length, 0, "modifying another value is refused");
+  assert.notEqual(eaConfigViolations(BASE + ST, BASE + ST.replace("true", "false")).length, 0, "weakening the approved value is refused");
+  assert.notEqual(eaConfigViolations(BASE, BASE.replace("false", "true") + ST).length, 0, "a modification riding along with the addition is refused");
 });
 test("EA5 a dirty working-tree modification of a pinned file fails", () => {
   const p = "supabase/tests/eaushadhi/00_fixture.sql";
