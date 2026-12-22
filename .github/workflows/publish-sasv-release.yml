@@ -78,10 +78,12 @@ jobs:
         run: |
           set -euo pipefail
           cat > release-notes.md <<'NOTES'
-          SASV Workspace v6.8.0 — Debtor KYC management Overview.
+          SASV Workspace v6.9.0 — E-Aushadhi supporting documents, Periodic Reporting, Fill Planner and Hub refinements.
 
-          - NEW: A management Overview opens first in Debtor KYC, and from the Executive Intelligence shortcut: headline counts, a short worklist of items needing attention, and four views (Status, Network, Classification, Exceptions). Counts open the exact Debtors register filter. Active (KYC status) is never commercial activity, and the Overview is counts only, with no financial data.
-          - IMPROVED: Compact layout aligned with the Executive Intelligence Overview, a dropdown for the views on narrow screens, and the verified progress kept visible on phones. Includes the Overview server contract (already deployed).
+          - NEW: E-Aushadhi programme workspace. Shelf-life supporting documents are read from one canonical server state (current document plus up to 20 history entries), with exact-asset registration, verification through the existing verifier, and clear replay and recovery messages. Native Save and Submit restrictions and Product 262 restrictions are unchanged.
+          - NEW: Periodic Management Reporting, the eighth Executive Intelligence lens, with on-demand reports, statements, evidence, exports and PDF.
+          - IMPROVED: Fill Planner modernised on the canonical server calculation. Production Execution Queue readiness and RM status rows, WIP Stock reliability, and cross-module HOME navigation.
+          - IMPROVED: PWA Utilities Hub launcher redesign, mobile search, Quick Access and an Electron-style command palette.
           - This installer performs no database migration or permission grant. Existing stable installs may upgrade through the app updater after publication verification.
 
           UNSIGNED WINDOWS INSTALLER: no code-signing certificate; SmartScreen or antivirus may warn. Verify the SHA-256 in SHA256SUMS.txt. Existing stable installs may upgrade through the app updater after publication verification.
