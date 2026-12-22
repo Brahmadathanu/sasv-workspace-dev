@@ -1,0 +1,19 @@
+pair,label,request,tab,start_ist,http,ms,note
+O1,A,daily,tab 1,10:56:35,200,11247,computed; advisory lock 641221 held during the computation
+O1,B,daily,tab 2,10:56:35,409,109,REPORT_GENERATION_BUSY; message and Try again shown
+O1,B-recovery,daily,tab 2,10:57:10,200,10856,manual Try again after A finished
+O2,B,monthly,tab 2,11:02:43,200,16445,computed (this request reached the server first; roles swapped against the plan)
+O2,A,monthly,tab 1,11:02:43,409,296,busy
+O2,A-recovery,monthly,tab 1,11:03:04,200,23977,recovery succeeded; over the 20 s target
+O3,B,daily,tab 2,11:08:33,200,12314,computed (reached the server first; roles swapped)
+O3,A,monthly,tab 1,11:08:33,409,299,busy (cross-kind)
+O3,A-recovery,monthly,tab 1,11:08:52,200,15640,recovery succeeded
+O4,A,weekly,tab 2,11:13:58,200,13327,computed
+O4,B,monthly,tab 1,11:13:59,409,82,busy (cross-kind)
+O4,B-recovery,monthly,tab 1,11:14:19,200,15274,recovery succeeded
+O7,B,statement (Nov 2026),tab 1,11:19:33,200,2499,computed first and finished in 2.5 s (roles swapped; the statement is much faster than a report)
+O7,A,monthly,tab 2,11:19:33,409,197,busy (statement and report share the gate)
+O7,A-recovery,monthly,tab 2,11:19:44,200,16987,recovery succeeded
+O5,-,monthly+monthly two accounts,-,-,-,-,NOT RUN: needs a second authorised account in a separate browser session
+O6,-,weekly+daily two accounts,-,-,-,-,NOT RUN: needs a second authorised account in a separate browser session
+O8,-,monthly then restricted-reader preview,-,-,-,-,NOT RUN: needs an approved restricted-reader account

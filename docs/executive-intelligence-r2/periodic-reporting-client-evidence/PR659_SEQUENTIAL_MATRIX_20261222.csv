@@ -1,0 +1,27 @@
+seq,label,kind,period,start_ist,http,server_to_response_ms,render_ms,response_bytes,note
+1,D-F1,daily,2026-12-21,09:57:11,200,13313,14327,10134211,fresh load
+2,D-R1,daily,2026-12-21,09:59:03,200,11228,14356,10134213,repeat in same client (auto-labelled D-F2 by helper; relabelled)
+3,D-F2,daily,2026-12-21,10:00:02,200,14705,18117,10134181,fresh load
+4,D-F3,daily,2026-12-21,10:02:00,200,11495,15206,10134157,fresh load (auto-labelled W-F1 by helper after a selector fault; relabelled); gap to previous run end under 2 min
+5,W-F1,weekly,2026-12-20,10:04:40,200,12738,17055,10875325,fresh load
+6,M-F1,monthly,2026-11-30,10:07:02,200,16518,17519,11894291,fresh load
+7,D-F4,daily,2026-12-21,10:09:22,200,11026,11798,10134155,fresh load
+8,W-F2,weekly,2026-12-20,10:11:39,200,12836,13751,10875367,fresh load
+9,M-F2,monthly,2026-11-30,10:13:58,200,16280,20079,11894333,fresh load; render time 20.1 s
+10,M-R1,monthly,2026-11-30,10:15:12,200,15040,19003,11894298,repeat; started about 1 min after M-F2 ended (gap deviation)
+-,ABORTED,monthly,2026-11-30,10:20:16,network,398,,,client abort caused by operator page reload; not a server timeout; excluded from the matrix
+11,M-F3,monthly,2026-11-30,10:22:19,200,16814,17773,11894320,fresh load
+12,M-R2,monthly,2026-11-30,10:24:40,200,17931,18834,11894318,repeat
+13,M-R3,monthly,2026-11-30,10:27:01,200,16127,17071,11895365,repeat
+14,M-R4,monthly,2026-11-30,10:29:21,200,16189,17440,11895363,repeat
+15,M-F4,monthly,2026-11-30,10:31:42,200,15450,16485,11895367,fresh load
+16,W-F3,weekly,2026-12-20,10:34:01,200,22557,26433,10876401,fresh load; over the 20 s target
+17,W-R1,weekly,2026-12-20,10:36:31,200,21344,23733,10876401,repeat; over the 20 s target
+18,W-R2,weekly,2026-12-20,10:38:57,200,13106,15551,10876401,repeat
+19,W-F4,weekly,2026-12-20,10:41:15,200,12659,14758,10876401,fresh load
+20,W-R3,weekly,2026-12-20,10:43:33,200,18631,21041,10876402,repeat
+21,W-R4,weekly,2026-12-20,10:45:57,200,12990,15287,10876402,repeat
+22,D-X1,daily,2026-12-21,10:48:16,200,12810,14619,10135234,extra fresh load (not in the approved 24); needed so the remaining daily repeats follow a fresh load
+23,D-R2,daily,2026-12-21,10:50:33,200,16704,18330,10135234,repeat
+24,D-R3,daily,2026-12-21,10:52:55,200,18731,20580,10135234,repeat
+25,D-R4,daily,2026-12-21,10:55:18,200,11342,13202,10135234,repeat
