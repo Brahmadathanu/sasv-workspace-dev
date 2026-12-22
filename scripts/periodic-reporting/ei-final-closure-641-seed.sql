@@ -2,7 +2,11 @@
 -- independent verification and explicit owner authorisation.  Dry-run by default (ROLLBACK unless :commit = 1).
 --
 --   psql -X -v ON_ERROR_STOP=1 -v actor=<uuid of an authorised editor> -v approval_ref='<owner approval id>' \
---        -v sub_group_id=65 -v stock_date=2026-12-22 -v commit=0 -f ei-final-closure-641-seed.sql
+--        -v sg_map='{"Honey":<sub_group_id>, ...one entry per product...}' -v stock_date=2026-12-22 -v commit=0 -f ei-final-closure-641-seed.sql
+--
+-- sg_map is mandatory and has NO default: the owner assigns each traded product its commercial sub-group (existing taxonomy only, nothing is created).
+-- Run as the database owner role (postgres): the bounded sales-state publication touches app_private. The actor must already hold EDIT permission on
+-- module:manage-products and module:tally-inv-mapping in user_permissions_canonical; the governed writers authorise that actor for real (no bypass).
 --
 -- The actor must hold module:manage-products (edit) and module:tally-inv-mapping (edit); every write goes through the existing governed
 -- writers (rpc_create_product, rpc_create_product_sku, upsert_sku_alias) so audit, normalised-conflict refusal and permission checks apply.
@@ -21,9 +25,9 @@
   \echo 'approval_ref is required'
   \quit
 \endif
-\if :{?sub_group_id}
+\if :{?sg_map}
 \else
-  \echo 'sub_group_id is required'
+  \echo 'sg_map is required (JSON object: product item -> existing sub_group id)'
   \quit
 \endif
 \if :{?stock_date}
@@ -38,8 +42,21 @@
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10min';
-SELECT set_config('seed.actor', :'actor', true), set_config('seed.ref', :'approval_ref', true), set_config('seed.sg', :'sub_group_id', true), set_config('seed.date', :'stock_date', true);
+SELECT set_config('seed.actor', :'actor', true), set_config('seed.ref', :'approval_ref', true), set_config('seed.sgmap', :'sg_map', true), set_config('seed.date', :'stock_date', true);
 SELECT set_config('request.jwt.claim.sub', :'actor', true);   -- governed writers read auth.uid(); no request.jwt.claims is set (admin context)
+
+-- Bounded publication: ~24 statement-level triggers (sku_aliases / product_skus) would each run a FULL refresh of every sales month. The canonical
+-- month-state flag is switched off for THIS transaction only (readers outside it keep seeing the committed state), and the full refresh is run once
+-- before the same transaction commits (see 'PUBLISH' below). Nothing is disabled outside the transaction; abort/dry-run restores it automatically.
+DO $gate$
+BEGIN
+ IF to_regclass('app_private.ei_sales_month_state') IS NOT NULL THEN
+  IF NOT (SELECT ready FROM app_private.ei_sales_month_state FOR UPDATE) THEN
+   RAISE EXCEPTION 'SEED_PRECONDITION: sales month state is not ready (a backfill is running); retry later';
+  END IF;
+  UPDATE app_private.ei_sales_month_state SET ready = false;
+ END IF;
+END $gate$;
 
 -- the approved manifest: 8 traded product identities, 10 SKUs, 14 raw aliases (exact raw text; '?' is the stored form of the rupee sign in Tally names)
 CREATE TEMP TABLE seed_manifest(ord int, product_item text, pack numeric, uom text, is_sample boolean, raw_alias text) ON COMMIT DROP;
@@ -71,16 +88,31 @@ CREATE TEMP TABLE seed_before ON COMMIT DROP AS
 
 DO $seed$
 DECLARE
- v_ref text := current_setting('seed.ref'); v_sg int := current_setting('seed.sg')::int; v_date date := current_setting('seed.date')::date;
- r record; k record; v_pid int; v_sid bigint; v_traded boolean; v_n int;
+ v_ref text := current_setting('seed.ref'); v_map jsonb := current_setting('seed.sgmap')::jsonb; v_sg int; v_date date := current_setting('seed.date')::date;
+ r record; k record; v_pid int; v_sid bigint; v_traded boolean; v_n int; v_cnt int; v_chain text; v_actor uuid := current_setting('seed.actor')::uuid;
 BEGIN
  -- preconditions ------------------------------------------------------------------------------------------------------
  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='products' AND column_name='is_traded_product') THEN
   RAISE EXCEPTION 'SEED_PRECONDITION: migration 20261222110046 is not applied';
  END IF;
- IF NOT EXISTS (SELECT 1 FROM public.sub_groups WHERE id = v_sg AND sub_group_name = 'Miscellaneous Items') THEN
-  RAISE EXCEPTION 'SEED_PRECONDITION: sub_group % is not the reviewed "Miscellaneous Items" bucket', v_sg;
+ -- the actor must really hold edit rights (the governed writers re-check this through auth.uid(); this gives a clear early failure)
+ IF to_regclass('public.user_permissions_canonical') IS NOT NULL THEN
+  IF (SELECT count(DISTINCT target) FROM public.user_permissions_canonical WHERE user_id = v_actor AND can_view AND can_edit AND target IN ('module:manage-products','module:tally-inv-mapping')) <> 2 THEN
+   RAISE EXCEPTION 'SEED_PRECONDITION: actor % lacks edit permission on module:manage-products and/or module:tally-inv-mapping', v_actor;
+  END IF;
  END IF;
+ -- every manifest product needs an owner-assigned, complete taxonomy path; no silent default
+ FOR r IN SELECT DISTINCT product_item FROM seed_manifest LOOP
+  IF jsonb_typeof(v_map) <> 'object' OR NOT (v_map ? r.product_item) OR jsonb_typeof(v_map -> r.product_item) <> 'number' THEN
+   RAISE EXCEPTION 'SEED_PRECONDITION: sg_map has no sub_group id for product "%"', r.product_item;
+  END IF;
+  v_sg := (v_map ->> r.product_item)::int;
+  SELECT c.category_name || ' > ' || sc.subcategory_name || ' > ' || pg.group_name || ' > ' || sg.sub_group_name INTO v_chain
+   FROM public.sub_groups sg JOIN public.product_groups pg ON pg.id = sg.product_group_id JOIN public.sub_categories sc ON sc.id = pg.sub_category_id JOIN public.categories c ON c.id = sc.category_id WHERE sg.id = v_sg;
+  IF v_chain IS NULL THEN RAISE EXCEPTION 'SEED_PRECONDITION: sub_group % for "%" does not exist or has an incomplete category hierarchy', v_sg, r.product_item; END IF;
+  RAISE NOTICE 'SEED_TAXONOMY % -> % (%)', r.product_item, v_sg, v_chain;
+ END LOOP;
+ IF (SELECT count(*) FROM jsonb_object_keys(v_map)) <> (SELECT count(DISTINCT product_item) FROM seed_manifest) THEN RAISE EXCEPTION 'SEED_PRECONDITION: sg_map has entries that are not in the manifest'; END IF;
  IF EXISTS (SELECT 1 FROM seed_manifest GROUP BY public.sku_alias_identity(raw_alias) HAVING count(*) > 1) THEN RAISE EXCEPTION 'SEED_PRECONDITION: manifest alias identity collision'; END IF;
  IF (SELECT count(*) FROM seed_manifest) <> 14 OR (SELECT count(DISTINCT product_item) FROM seed_manifest) <> 8
     OR (SELECT count(DISTINCT (product_item, pack, uom)) FROM seed_manifest) <> 10 THEN RAISE EXCEPTION 'SEED_PRECONDITION: manifest shape is not 8 products / 10 SKUs / 14 aliases'; END IF;
@@ -91,15 +123,19 @@ BEGIN
  -- products and SKUs --------------------------------------------------------------------------------------------------
  FOR r IN SELECT DISTINCT product_item FROM seed_manifest ORDER BY 1 LOOP
   v_pid := NULL; v_sid := NULL;
-  SELECT p.id, p.is_traded_product INTO v_pid, v_traded FROM public.products p WHERE public.normalize_key(p.item) = public.normalize_key(r.product_item);
+  SELECT count(*), min(p.id), bool_and(p.is_traded_product) INTO v_cnt, v_pid, v_traded FROM public.products p WHERE public.normalize_key(p.item) = public.normalize_key(r.product_item);
+  IF v_cnt > 1 THEN RAISE EXCEPTION 'SEED_AMBIGUOUS: % products match "%"; resolve in the product master first', v_cnt, r.product_item; END IF;
+  IF v_cnt = 0 THEN v_pid := NULL; END IF;
   IF v_pid IS NULL THEN
-   SELECT c.product_id INTO v_pid FROM public.rpc_create_product(r.product_item, v_sg, NULL, 'Active', NULL, NULL, false, false, NULL, NULL, false,
+   SELECT c.product_id INTO v_pid FROM public.rpc_create_product(r.product_item, (v_map ->> r.product_item)::int, NULL, 'Active', NULL, NULL, false, false, NULL, NULL, false,
      'EI final closure #641: owner-confirmed traded product (not manufactured by SASV)', v_ref, true) c;
   ELSIF v_traded IS NOT TRUE THEN
    RAISE EXCEPTION 'SEED_CONFLICT: product "%" exists (id %) but is not classified traded; reconcile manually, nothing is reclassified by this seed', r.product_item, v_pid;
   END IF;
   FOR k IN SELECT DISTINCT pack, uom, is_sample FROM seed_manifest WHERE product_item = r.product_item LOOP
-   SELECT s.id INTO v_sid FROM public.product_skus s WHERE s.product_id = v_pid AND s.pack_size = k.pack AND lower(btrim(s.uom)) = lower(k.uom);
+   SELECT count(*), min(s.id) INTO v_cnt, v_sid FROM public.product_skus s WHERE s.product_id = v_pid AND s.pack_size = k.pack AND lower(btrim(s.uom)) = lower(k.uom);
+   IF v_cnt > 1 THEN RAISE EXCEPTION 'SEED_AMBIGUOUS: % SKUs match product % pack % %', v_cnt, v_pid, k.pack, k.uom; END IF;
+   IF v_cnt = 0 THEN v_sid := NULL; END IF;
    IF v_sid IS NULL THEN
     SELECT c.sku_id INTO v_sid FROM public.rpc_create_product_sku(v_pid, k.pack, k.uom, false, k.is_sample,
       'EI final closure #641: traded SKU (pack ' || k.pack || ' ' || k.uom || CASE WHEN k.is_sample THEN ', sample' ELSE '' END || ')', v_ref) c;
@@ -110,12 +146,16 @@ BEGIN
  END LOOP;
  -- aliases through the governed writer ---------------------------------------------------------------------------------
  FOR r IN SELECT m.* FROM seed_manifest m ORDER BY m.ord LOOP
-  SELECT s.id INTO v_sid FROM public.product_skus s JOIN public.products p ON p.id = s.product_id
+  SELECT count(*), min(s.id) INTO v_cnt, v_sid FROM public.product_skus s JOIN public.products p ON p.id = s.product_id
    WHERE public.normalize_key(p.item) = public.normalize_key(r.product_item) AND s.pack_size = r.pack AND lower(btrim(s.uom)) = lower(r.uom);
-  IF v_sid IS NULL THEN RAISE EXCEPTION 'SEED_INTERNAL: SKU not resolved for %', r.raw_alias; END IF;
+  IF v_cnt <> 1 THEN RAISE EXCEPTION 'SEED_AMBIGUOUS: % SKUs resolve for alias % (exactly one required)', v_cnt, r.raw_alias; END IF;
   PERFORM public.upsert_sku_alias(r.raw_alias, v_sid::int, 'EI final closure #641 owner-approved traded mapping, ref ' || v_ref);   -- conflicting existing alias raises
  END LOOP;
- -- atomic publication of the mapped stock for the requested date ----------------------------------------------------------
+ -- PUBLISH: one canonical full refresh of the sales month state under the new mappings, then the mapped stock for the requested date -----------------------------------------------------------
+ IF to_regclass('app_private.ei_sales_month_state') IS NOT NULL THEN
+  PERFORM app_private.ei_sales_refresh_months(ARRAY(SELECT DISTINCT date_trunc('month', voucher_date)::date FROM app_private.ei_sales_fact));
+  UPDATE app_private.ei_sales_month_state SET ready = true;
+ END IF;
  v_n := public.push_stock_snapshot_from_aliases(v_date);
  RAISE NOTICE 'SEED_NOTE: snapshot publication processed % godowns for %', v_n, v_date;
 END $seed$;

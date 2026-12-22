@@ -28,6 +28,10 @@ CREATE FUNCTION public.normalize_key(p text) RETURNS text LANGUAGE sql IMMUTABLE
 CREATE FUNCTION public.f_norm_key(input_text text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path TO 'pg_catalog','public','pg_temp' AS $$
  select nullif(lower(trim(regexp_replace(regexp_replace(replace(replace(coalesce(input_text,''),chr(160),' '),chr(65279),''),'[[:cntrl:]]+',' ','g'),'\s+',' ','g'))),'') $$;
 CREATE TABLE public.sub_groups(id serial PRIMARY KEY, product_group_id int, sub_group_name text);
+CREATE TABLE public.categories(id int PRIMARY KEY, category_name text);
+CREATE TABLE public.sub_categories(id int PRIMARY KEY, category_id int, subcategory_name text);
+CREATE TABLE public.product_groups(id int PRIMARY KEY, sub_category_id int, group_name text);
+CREATE VIEW public.user_permissions_canonical AS SELECT uid AS user_id, module AS target, true AS can_view, can_edit FROM public.fixture_permissions;
 CREATE TABLE public.season_profile(id serial PRIMARY KEY);
 CREATE TABLE public.products(
  id serial PRIMARY KEY, item text NOT NULL, sub_group_id int NOT NULL REFERENCES public.sub_groups(id), malayalam_name text, status text NOT NULL,
@@ -192,14 +196,35 @@ begin
   select godown_code, rows_json from payload
  loop perform public.upsert_godown_stock_snapshot(rec.godown_code, p_date, rec.rows_json); v_count := v_count + 1; end loop;
  return v_count; end $$;
--- reduced Stock Checker source: v_stock_checker is the production view surface the function reads (flag NOT present, exactly as live)
+-- reduced Stock Checker source with the production structure that matters: v_sku_stock_current (latest snapshot per sku/godown) and the
+-- stock-checker branch `JOIN product_skus p ON (p.id = s.sku_id) AND p.is_active` (flag NOT present, exactly as live).
+CREATE VIEW public.v_sku_stock_current AS
+ WITH latest_date AS (SELECT max(sku_stock_snapshot.as_of_date) AS max_date FROM sku_stock_snapshot WHERE sku_stock_snapshot.as_of_date <= CURRENT_DATE)
+ SELECT DISTINCT ON (s.sku_id, s.godown_id) s.sku_id, s.godown_id, s.qty_units, s.as_of_date, s.stock_value, s.stock_rate
+ FROM (sku_stock_snapshot s JOIN latest_date ld ON ((s.as_of_date = ld.max_date))) ORDER BY s.sku_id, s.godown_id, s.as_of_date DESC;
 CREATE VIEW public.v_stock_checker AS
- SELECT p.id AS product_id, p.item, s.id AS sku_id, s.pack_size, s.uom, 1::int AS category_id,
-  COALESCE(sum(CASE WHEN g.code='HO_IK' THEN k.stock_value END),0) AS stock_value_ik, COALESCE(sum(CASE WHEN g.code='KKD' THEN k.stock_value END),0) AS stock_value_kkd,
-  COALESCE(sum(CASE WHEN g.code='HO_OK' THEN k.stock_value END),0) AS stock_value_ok, COALESCE(sum(k.stock_value),0) AS stock_value_overall
- FROM public.sku_stock_snapshot k JOIN public.product_skus s ON s.id=k.sku_id AND s.is_active JOIN public.products p ON p.id=s.product_id JOIN public.godowns g ON g.id=k.godown_id
- WHERE k.as_of_date = (SELECT max(as_of_date) FROM public.sku_stock_snapshot) GROUP BY p.id,p.item,s.id,s.pack_size,s.uom;
+ SELECT category_id, product_id, item, sku_id, pack_size, uom, stock_ik, stock_kkd, stock_ok, stock_value_ik, stock_value_kkd, stock_value_ok, stock_value_overall
+ FROM ( WITH src AS (
+    SELECT (p.product_id)::integer AS product_id, s.sku_id, g.code AS godown_code, sum(s.qty_units) AS stock_units, sum(COALESCE(s.stock_value, (0)::numeric)) AS stock_value
+    FROM ((v_sku_stock_current s JOIN product_skus p ON (((p.id = s.sku_id) AND p.is_active))) JOIN godowns g ON ((g.id = s.godown_id)))
+    GROUP BY p.product_id, s.sku_id, g.code
+    HAVING ((sum(s.qty_units) <> (0)::numeric) OR (sum(COALESCE(s.stock_value, (0)::numeric)) <> (0)::numeric))
+   ), agg AS (
+    SELECT s.product_id, s.sku_id,
+     sum(CASE WHEN upper(s.godown_code) = 'HO_IK' THEN s.stock_units ELSE 0::numeric END) AS stock_ik,
+     sum(CASE WHEN upper(s.godown_code) = 'KKD' THEN s.stock_units ELSE 0::numeric END) AS stock_kkd,
+     sum(CASE WHEN upper(s.godown_code) = 'HO_OK' THEN s.stock_units ELSE 0::numeric END) AS stock_ok,
+     sum(CASE WHEN upper(s.godown_code) = 'HO_IK' THEN s.stock_value ELSE 0::numeric END) AS stock_value_ik,
+     sum(CASE WHEN upper(s.godown_code) = 'KKD' THEN s.stock_value ELSE 0::numeric END) AS stock_value_kkd,
+     sum(CASE WHEN upper(s.godown_code) = 'HO_OK' THEN s.stock_value ELSE 0::numeric END) AS stock_value_ok
+    FROM src s GROUP BY s.product_id, s.sku_id)
+   SELECT 1 AS category_id, pr.id AS product_id, pr.item, sku.id AS sku_id, sku.pack_size, sku.uom,
+    COALESCE(a.stock_ik, 0::numeric) AS stock_ik, COALESCE(a.stock_kkd, 0::numeric) AS stock_kkd, COALESCE(a.stock_ok, 0::numeric) AS stock_ok,
+    COALESCE(a.stock_value_ik, 0::numeric) AS stock_value_ik, COALESCE(a.stock_value_kkd, 0::numeric) AS stock_value_kkd, COALESCE(a.stock_value_ok, 0::numeric) AS stock_value_ok,
+    (COALESCE(a.stock_value_ik, 0::numeric) + COALESCE(a.stock_value_kkd, 0::numeric) + COALESCE(a.stock_value_ok, 0::numeric)) AS stock_value_overall
+   FROM ((agg a JOIN product_skus sku ON ((sku.id = a.sku_id))) JOIN products pr ON ((pr.id = a.product_id)))) source;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated, service_role;
+CREATE TABLE public.fixture_marker(x int);
 SELECT 'EI_FINAL_CLOSURE_FIXTURE_READY' AS notice;
 -- governed alias writer (production semantics, verbatim logic) used by the seed test
 CREATE FUNCTION public.upsert_sku_alias(p_alias text, p_sku_id integer, p_note text DEFAULT NULL::text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
@@ -221,3 +246,22 @@ begin
  insert into public.sku_aliases (alias_text, sku_id, note) values (v_alias_text, p_sku_id, p_note);
 end $$;
 GRANT EXECUTE ON FUNCTION public.upsert_sku_alias(text,integer,text) TO authenticated, service_role;
+
+-- sales month-state publication stubs: production structure/signatures of the statement-level refresh machinery (app_private.ei_sales_*),
+-- with a call log so the harness can prove how many full refreshes a seed triggers.
+CREATE TABLE app_private.ei_sales_month_state(singleton boolean PRIMARY KEY DEFAULT true, next_month date, ready boolean NOT NULL);
+INSERT INTO app_private.ei_sales_month_state VALUES (true, '2027-01-01', true);
+CREATE TABLE app_private.ei_sales_fact(voucher_date date);
+INSERT INTO app_private.ei_sales_fact SELECT d::date FROM generate_series('2023-04-05'::date, '2026-12-21'::date, interval '1 month') d;
+CREATE TABLE app_private.ei_sales_refresh_log(id bigserial PRIMARY KEY, months int);
+CREATE FUNCTION app_private.ei_sales_refresh_months(p_months date[]) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog','pg_temp' AS $$
+BEGIN INSERT INTO app_private.ei_sales_refresh_log(months) VALUES (coalesce(array_length(p_months,1),0)); END $$;
+CREATE FUNCTION app_private.ei_sales_refresh_all_months() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog','pg_temp' AS $$
+BEGIN
+  IF (SELECT ready FROM app_private.ei_sales_month_state) THEN
+    PERFORM app_private.ei_sales_refresh_months(ARRAY(SELECT DISTINCT date_trunc('month',voucher_date)::date FROM app_private.ei_sales_fact));
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER ei_sales_state_sku_alias AFTER INSERT OR DELETE OR UPDATE ON public.sku_aliases FOR EACH STATEMENT EXECUTE FUNCTION app_private.ei_sales_refresh_all_months();
+CREATE TRIGGER ei_sales_state_sku_row AFTER INSERT OR DELETE ON public.product_skus FOR EACH STATEMENT EXECUTE FUNCTION app_private.ei_sales_refresh_all_months();

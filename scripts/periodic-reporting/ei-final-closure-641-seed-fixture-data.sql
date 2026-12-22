@@ -1,5 +1,6 @@
 -- Fixture data for the seed test: the 21 grouped production stock rows observed read-only on 2026-12-22 (raw Tally names, godown labels, qty, value).
-INSERT INTO public.sub_groups(id, product_group_id, sub_group_name) VALUES (1, 1, 'Fixture manufactured'), (65, 9, 'Miscellaneous Items') ON CONFLICT DO NOTHING;
+INSERT INTO public.categories VALUES (1,'Fixture Category'); INSERT INTO public.sub_categories VALUES (1,1,'Fixture Subcategory'); INSERT INTO public.product_groups VALUES (1,1,'Fixture Group'),(9,1,'Fixture Misc Group');
+INSERT INTO public.sub_groups(id, product_group_id, sub_group_name) VALUES (1, 1, 'Fixture manufactured'), (65, 9, 'Fixture traded bucket') ON CONFLICT DO NOTHING;
 INSERT INTO public.godowns(id,code) VALUES (1,'HO_IK'),(2,'KKD'),(3,'HO_OK') ON CONFLICT DO NOTHING;
 INSERT INTO public.godown_aliases(alias_text,godown_id) VALUES ('Head Office Depot - IK',1),('Kozhikode Depot',2),('Head Office Depot - OK',3);
 INSERT INTO public.fixture_permissions VALUES ('00000000-0000-0000-0000-0000000000f1','module:manage-products',true),('00000000-0000-0000-0000-0000000000f1','module:tally-inv-mapping',true);
@@ -19,5 +20,9 @@ INSERT INTO public.tally_stock_by_name(as_of_date, godown_label, tally_item_name
  -- one already-mapped manufactured row and one genuine exception that must survive untouched
  ('2026-12-22','Head Office Depot - IK','EXISTING MAPPED PRODUCT 100 ML',10,1000),('2026-12-22','Head Office Depot - IK','GENUINELY UNKNOWN 1 KG',3,300);
 INSERT INTO public.products(id,item,sub_group_id,status) VALUES (900,'Existing Mapped Product',1,'Active');
-INSERT INTO public.product_skus(id,product_id,pack_size,uom,is_active) VALUES (9000,900,100,'mL',false);
+-- legacy ACTIVE manufactured SKU (predates the activation guard in the fixture)
+ALTER TABLE public.product_skus DISABLE TRIGGER trg_sku_activation_completeness_guard;
+INSERT INTO public.product_skus(id,product_id,pack_size,uom,is_active) VALUES (9000,900,100,'mL',true);
+ALTER TABLE public.product_skus ENABLE TRIGGER trg_sku_activation_completeness_guard;
 INSERT INTO public.sku_aliases(alias_text,sku_id) VALUES ('EXISTING MAPPED PRODUCT 100 ML',9000);
+TRUNCATE app_private.ei_sales_refresh_log;

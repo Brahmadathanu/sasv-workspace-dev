@@ -138,8 +138,25 @@ SELECT pg_temp.ok((SELECT count(*) FROM (SELECT public.sku_alias_identity(alias_
 INSERT INTO public.fixture_activation_ready(sku_id,mrp,selling) VALUES (1001,true,true) ON CONFLICT DO NOTHING;
 CREATE TEMP TABLE sc AS SELECT public.stock_checker_query('{}'::jsonb) j, public.stock_checker_query('{"traded":"only"}'::jsonb) jt, public.stock_checker_query('{"traded":"exclude"}'::jsonb) jm;
 SELECT pg_temp.ok((SELECT j ? 'count' AND j ? 'page' AND j ? 'snapshot_date' AND j->'totals' ? 'value_ik' AND j->'totals' ? 'value_overall' AND j->'rows'->0 ? 'is_traded_product' FROM sc), 'old keys retained; additive row flag');
-SELECT pg_temp.ok((SELECT (j->'totals'->>'value_traded')::numeric + (j->'totals'->>'value_manufactured')::numeric = (j->'totals'->>'value_overall')::numeric AND (j->'totals'->>'value_traded')::numeric = 88259.44 AND (j->'totals'->>'value_manufactured')::numeric = 28703.02 FROM sc), 'traded + manufactured = overall, no double count');
-SELECT pg_temp.ok((SELECT (jt->>'count')::int=1 AND (jm->>'count')::int=1 AND NOT (jm->'rows'->0->>'is_traded_product')::boolean AND (jt->'rows'->0->>'is_traded_product')::boolean FROM sc), 'traded filter only / exclude');
+SELECT pg_temp.ok((SELECT (j->'totals'->>'value_traded')::numeric + (j->'totals'->>'value_manufactured')::numeric = (j->'totals'->>'value_overall')::numeric AND (j->'totals'->>'value_traded')::numeric = 88752.46 AND (j->'totals'->>'value_manufactured')::numeric = 28703.02 FROM sc), 'traded + manufactured = overall, no double count');
+SELECT pg_temp.ok((SELECT (jt->>'count')::int=2 AND (jm->>'count')::int=1 AND NOT (jm->'rows'->0->>'is_traded_product')::boolean AND (jt->'rows'->0->>'is_traded_product')::boolean FROM sc), 'traded filter only / exclude');
+SELECT pg_temp.ok((SELECT bool_and(is_traded) FROM (SELECT (r->>'is_traded_product')::boolean is_traded FROM sc, jsonb_array_elements(jt->'rows') r) x), 'only-filter returns traded rows only');
+-- held traded stock stays visible whatever the SKU activation state: the inactive 15 g sample SKU shows its stock with an explicit lifecycle flag
+SELECT pg_temp.ok((SELECT count(*) FROM sc, jsonb_array_elements(jt->'rows') r WHERE (r->>'sku_is_active')::boolean IS FALSE AND (r->>'stock_value_ik')::numeric=493.02 AND (r->>'stock_ik')::numeric=166)=1
+   AND (SELECT count(*) FROM sc, jsonb_array_elements(jt->'rows') r WHERE (r->>'sku_is_active')::boolean IS TRUE)=1, 'inactive traded SKU visible with lifecycle flag; active one unchanged');
+SELECT pg_temp.ok((SELECT stock_value_overall FROM public.v_stock_checker WHERE sku_id=(SELECT sku_id FROM s2))=493.02, 'v_stock_checker itself exposes the inactive traded SKU (every consumer of the view agrees)');
+-- the widening is scoped: an INACTIVE MANUFACTURED SKU with held stock stays hidden exactly as before
+INSERT INTO public.product_skus(id,product_id,pack_size,uom) VALUES (1002,100,50,'g');
+INSERT INTO public.sku_stock_snapshot(sku_id,godown_id,qty_units,as_of_date,stock_value) VALUES (1002,1,5,'2026-12-22',55);
+SELECT pg_temp.ok((SELECT count(*) FROM public.v_stock_checker WHERE sku_id=1002)=0 AND (public.stock_checker_query('{}'::jsonb)->>'count')::int=3, 'inactive manufactured SKU stays hidden');
+-- pagination and sorting stay consistent with totals; filters compose
+SELECT pg_temp.ok((SELECT (public.stock_checker_query('{}'::jsonb,1,2)->>'count')::int=3 AND jsonb_array_length(public.stock_checker_query('{}'::jsonb,1,2)->'rows')=2 AND jsonb_array_length(public.stock_checker_query('{}'::jsonb,2,2)->'rows')=1
+   AND public.stock_checker_query('{}'::jsonb,1,2)->'totals' = public.stock_checker_query('{}'::jsonb,2,2)->'totals'), 'pagination: count/totals independent of page');
+SELECT pg_temp.ok((SELECT (public.stock_checker_query('{"quick":{"samples":true}}'::jsonb)->>'count')::int=1 AND (public.stock_checker_query('{"traded":"only","quick":{"samples":true}}'::jsonb)->>'count')::int=1), 'sample filter keeps the sample SKU separate and composes with traded');
+-- godown reconciliation of visible stock to the mapped snapshot (traded + manufactured, quantity and value, per godown)
+SELECT pg_temp.ok((SELECT bool_and(a.v = b.v) FROM (SELECT g.code, sum(sc.stock_value) v FROM public.sku_stock_snapshot sc JOIN public.godowns g ON g.id=sc.godown_id WHERE sc.sku_id<>1002 GROUP BY 1) a
+   JOIN (SELECT 'HO_IK' code, sum(stock_value_ik) v FROM public.v_stock_checker UNION ALL SELECT 'KKD', sum(stock_value_kkd) FROM public.v_stock_checker UNION ALL SELECT 'HO_OK', sum(stock_value_ok) FROM public.v_stock_checker) b USING (code)), 'visible per-godown value = mapped snapshot per godown');
+DELETE FROM public.sku_stock_snapshot WHERE sku_id=1002; DELETE FROM public.product_skus WHERE id=1002;
 SELECT pg_temp.denied($q$SELECT public.stock_checker_query('{"traded":"bogus"}'::jsonb)$q$, 'invalid traded filter rejected');
 SELECT pg_temp.ok((SELECT j = public.stock_checker_query('{"traded":null}'::jsonb) FROM sc), 'null filter equals absent filter');
 

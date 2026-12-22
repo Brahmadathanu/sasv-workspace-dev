@@ -35,6 +35,15 @@ BEGIN
  EXECUTE 'CREATE OR REPLACE VIEW public.v_product_bulk_consolidated_effective AS ' || rtrim(replace(d, a, '(product.status = ''Active''::text)'), E';\n ');
 END $v$;
 
+-- Stock Checker view: remove exactly the inserted traded-visibility predicate (pg_get_viewdef re-wraps the sub-select, so match on structure)
+DO $vsc$
+DECLARE d text := pg_get_viewdef('public.v_stock_checker'::regclass);
+ pat text := '\(p\.id = s\.sku_id\) AND \(p\.is_active OR \(EXISTS \(\s*SELECT 1\s+FROM products tp\s+WHERE \(\(tp\.id = p\.product_id\) AND \(tp\.is_traded_product IS TRUE\)\)\)\)\)';
+BEGIN
+ IF (SELECT count(*) FROM regexp_matches(d, pat, 'g')) <> 1 THEN RAISE EXCEPTION 'rollback anchor not unique (stock checker view)'; END IF;
+ EXECUTE 'CREATE OR REPLACE VIEW public.v_stock_checker AS ' || rtrim(regexp_replace(d, pat, '(p.id = s.sku_id) AND p.is_active'), E';\n ');
+END $vsc$;
+
 -- Stock Checker query: reverse the nine anchored patches in reverse order
 DO $sc$
 DECLARE d text := pg_get_functiondef('public.stock_checker_query(jsonb,integer,integer,text,text)'::regprocedure);
@@ -44,7 +53,7 @@ DECLARE d text := pg_get_functiondef('public.stock_checker_query(jsonb,integer,i
   ARRAY['-- validate sort dir',
         E'if f_traded is not null and f_traded not in (''only'',''exclude'') then\r\n    raise exception ''Invalid traded filter: use only or exclude'';\r\n  end if;\r\n\r\n  -- validate sort dir'],
   ARRAY[E'select *\r\n    from public.v_stock_checker v',
-        E'select v.*, coalesce((select pp.is_traded_product from public.products pp where pp.id = v.product_id), false) as is_traded_product\r\n    from public.v_stock_checker v'],
+        E'select v.*, coalesce((select pp.is_traded_product from public.products pp where pp.id = v.product_id), false) as is_traded_product, (select ps.is_active from public.product_skus ps where ps.id = v.sku_id) as sku_is_active\r\n    from public.v_stock_checker v'],
   ARRAY['and (f_category_id is null or v.category_id = f_category_id)',
         E'and (f_category_id is null or v.category_id = f_category_id)\r\n      and (f_traded is null or (f_traded = ''only'') = coalesce((select pp.is_traded_product from public.products pp where pp.id = v.product_id), false))'],
   ARRAY['v_sum_ov numeric := 0;', E'v_sum_ov numeric := 0;\r\n  v_sum_tr numeric := 0;'],
@@ -81,6 +90,7 @@ CREATE OR REPLACE VIEW public.v_unmapped_stock_today AS
  WHERE ((ga.godown_id IS NULL) OR (sa.sku_id IS NULL))
  GROUP BY s.as_of_date, s.godown_label, s.tally_item_name, ga.godown_id, sa.sku_id
  ORDER BY (sum(s.stock_value)) DESC NULLS LAST, (sum(s.qty_units)) DESC NULLS LAST;
+DROP INDEX IF EXISTS public.ux_sku_aliases_canonical_identity;
 DROP FUNCTION IF EXISTS public.sku_alias_identity(text);
 
 -- activation helper: original text
@@ -569,7 +579,8 @@ BEGIN
   ('f','public.stock_checker_query(jsonb,integer,integer,text,text)','a37b0f4ab3d1ceb3b5f8bdd097dbf19c'),
   ('v','public.v_product_bulk_consolidated_effective','c7c3b71aa62f3bde6b22e2fc2a2dde34'),
   ('v','public.v_stock_to_ids','eb354c4244afa177bb4aa99e495978c4'),
-  ('v','public.v_unmapped_stock_today','2cb18a1063d4aa8dd25c38ef7b262752')
+  ('v','public.v_unmapped_stock_today','2cb18a1063d4aa8dd25c38ef7b262752'),
+  ('v','public.v_stock_checker','411ed8444ddf5823b1e33f69f6d8c191')
  ) v(k,sig,m) WHERE md5(CASE v.k WHEN 'f' THEN pg_get_functiondef(v.sig::regprocedure) ELSE pg_get_viewdef(v.sig::regclass) END) IS DISTINCT FROM v.m;
  IF bad IS NOT NULL THEN RAISE EXCEPTION 'rollback verification: restored definition differs from the recorded pre-image for %', bad; END IF;
 END $verify$;
