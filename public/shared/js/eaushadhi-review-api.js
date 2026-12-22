@@ -40,11 +40,71 @@ function throwIfRpcError(rpcName, error) {
   throw new EaushadhiRpcError(rpcName, error, classified);
 }
 
+/**
+ * Successful writes announce themselves so the programme layer can refresh the server readiness it shows. This is an
+ * allow-list of the existing write RPCs; reads never notify. A listener failure never affects the write that succeeded.
+ */
+export const REVIEW_WRITE_RPCS = Object.freeze(new Set([
+  "rpc_eaushadhi_correct_working_source_line",
+  "rpc_eaushadhi_portal_entry_gate_set_v1",
+  "rpc_eaushadhi_post_entry_reconcile_line_ingredient_form",
+  "rpc_eaushadhi_product_actions_save",
+  "rpc_eaushadhi_product_classification_review_save",
+  "rpc_eaushadhi_product_dossier_portal_fields_save",
+  "rpc_eaushadhi_product_portal_text_save",
+  "rpc_eaushadhi_product_review_save",
+  "rpc_eaushadhi_promote_verified_formulation",
+  "rpc_eaushadhi_reference_alias_draft_create",
+  "rpc_eaushadhi_reference_alias_verify",
+  "rpc_eaushadhi_reference_mapping_verify",
+  "rpc_eaushadhi_reference_portal_mapping_draft_create",
+  "rpc_eaushadhi_reference_work_create",
+  "rpc_eaushadhi_register_approved_product_copy",
+  "rpc_eaushadhi_reopen_line_review",
+  "rpc_eaushadhi_reopen_product_actions",
+  "rpc_eaushadhi_reopen_product_classification",
+  "rpc_eaushadhi_reopen_product_review",
+  "rpc_eaushadhi_resolve_source_issue",
+  "rpc_eaushadhi_save_line_review",
+  "rpc_eaushadhi_set_source_reference_bulk_v1",
+  "rpc_eaushadhi_verify_product",
+  "rpc_eaushadhi_worker_mark_entered",
+  "rpc_eaushadhi_worker_mark_portal_verified",
+  "rpc_eaushadhi_worker_run_begin",
+  "rpc_eaushadhi_worker_run_resume",
+]));
+
+const writeListeners = new Set();
+
+/** @returns {() => void} unsubscribe */
+export function onReviewWrite(listener) {
+  writeListeners.add(listener);
+  return () => writeListeners.delete(listener);
+}
+
+function announceWrite(rpcName, args) {
+  if (!REVIEW_WRITE_RPCS.has(rpcName) || writeListeners.size === 0) return;
+  const pid = Number(args?.p_product_id);
+  const event = {
+    rpc: rpcName,
+    productId: Number.isInteger(pid) && pid > 0 ? pid : null,
+    kind: rpcName.includes("_reference_") ? "terminology" : "review",
+  };
+  for (const fn of [...writeListeners]) {
+    try {
+      fn(event);
+    } catch (err) {
+      console.error("[eaushadhi] write listener failed", err);
+    }
+  }
+}
+
 async function callRpc(rpcName, args) {
   const { data, error } = args
     ? await supabase.rpc(rpcName, args)
     : await supabase.rpc(rpcName);
   throwIfRpcError(rpcName, error);
+  announceWrite(rpcName, args);
   return data;
 }
 

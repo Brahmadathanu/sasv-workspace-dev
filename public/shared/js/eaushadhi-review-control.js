@@ -2,6 +2,7 @@ import { supabase } from "./supabaseClient.js";
 import { Platform } from "./platform.js";
 import { mountModuleActionIcons } from "./sasv-module-chrome.js";
 import { showToast } from "./toast.js";
+import { createProgrammeUi } from "./eaushadhi-programme-ui.js";
 import {
   AUTOSAVE_DEBOUNCE_MS,
   CLASS_LENSES,
@@ -596,8 +597,11 @@ function canWrite() {
   return access.canEdit === true;
 }
 
+let programme = null;
+
 function setAppMode(mode) {
   const surfaces = {
+    programme: "programmePanel",
     queue: "queuePanel",
     product: "workspacePanel",
     "reference-dictionary": "referenceDictionaryPanel",
@@ -611,6 +615,7 @@ function setAppMode(mode) {
     dictionaryButton.setAttribute("aria-disabled", String(dictionaryActive));
   }
   if (mode !== "reference-dictionary") closeReferenceDictionaryFilterMenu();
+  document.body.classList.toggle("ea-mode-programme", mode === "programme");
   document.body.classList.toggle("ea-mode-queue", mode === "queue");
   document.body.classList.toggle("ea-mode-product", mode === "product");
   document.body.classList.toggle("ea-mode-reference-dictionary", mode === "reference-dictionary");
@@ -623,6 +628,7 @@ function setAppMode(mode) {
     if (active) panel.removeAttribute("aria-hidden");
     else panel.setAttribute("aria-hidden", "true");
   });
+  programme?.renderNav();
 }
 
 function isProductMode() {
@@ -1688,11 +1694,9 @@ function renderProductHeader() {
           row.composition_lines ?? evidence.composition_lines_total,
         ),
       )}</span>`,
-      row.is_ready_for_entry === true
-        ? chip("success", "READY")
-        : chip("neutral", "Not ready"),
     ].join("");
   }
+  programme?.paintWorkspace();
 }
 
 function combinedDeclarationControl(draft) {
@@ -1759,6 +1763,7 @@ function renderOverview() {
     ["Readiness", "readiness"],
   ];
   host.innerHTML = `
+    <div id="eapWsStatus" class="eap-ws-status" aria-live="polite"></div>
     <div class="section-card">
       <h3 class="section-title">What is this product?</h3>
       <div class="meta-grid">
@@ -1769,28 +1774,30 @@ function renderOverview() {
       </div>
     </div>
     <div class="section-card">
-      <h3 class="section-title">Review Progress</h3>
+      <h3 class="section-title">Draft progress on this page</h3>
+      <p class="muted-note">Shows what has been filled in here. The status above, read from the server, decides what is complete.</p>
       <div class="progress-list">
         ${progress
           .map(
             ([label, id]) =>
               `<div class="progress-row"><span>${escapeHtml(label)}</span>${
                 workflowStageComplete(id, ctx)
-                  ? chip("success", "Complete")
-                  : chip("neutral", "Incomplete")
+                  ? chip("success", "Draft complete")
+                  : chip("neutral", "Draft incomplete")
               }</div>`,
           )
           .join("")}
       </div>
     </div>
     <div class="section-card">
-      <h3 class="section-title">Next required action</h3>
+      <h3 class="section-title">Suggested next step on this page</h3>
       <div class="next-action">${escapeHtml(next.label)}</div>
     </div>
     <div class="section-card">
       <h3 class="section-title">Attention required</h3>
       ${renderIssues(state.issues, "No open issues for this product.")}
     </div>`;
+  programme?.paintWorkspace();
 }
 
 function portalShelfmonthOptionsHtml(selectedValue) {
@@ -3016,6 +3023,7 @@ async function openReferenceDictionary() {
     await flushClassificationAutosave();
     await flushActionsAutosave();
     state.selectedProductId = null;
+    programme?.onProductClosed();
   }
   setAppMode("reference-dictionary");
   renderReferenceDictionary();
@@ -4584,6 +4592,7 @@ function renderEvidence() {
   const canUpload = governedCopyUploadReady({ file: pick?.file, contract: state.copyContract }) && !pick?.error;
   const copyChip = pick?.file || !hasCopy ? chip("neutral", "Pending") : chip("success", "Present");
   host.innerHTML = `
+    <div id="eapWsDocs" class="eap-ws-docs" aria-live="polite"></div>
     <div class="section-card ea-copy-card">
       <div class="ea-copy-head">
         <div class="ea-copy-title-group">
@@ -4637,6 +4646,7 @@ function renderEvidence() {
       </div>
     </div>`;
   applyPermissionUi();
+  programme?.paintWorkspace();
 }
 
 function gateStatus(met, blocked) {
@@ -9918,7 +9928,9 @@ function renderActiveTab() {
   else if (tab === "actions") renderActions();
   else if (tab === "qc") renderQc();
   else if (tab === "evidence") renderEvidence();
+  else if (tab === "history") programme?.paintWorkspace();
   else if (tab === "readiness") renderReadiness();
+  programme?.paintWorkspace();
   applyWorkspaceChrome();
 }
 
@@ -10265,6 +10277,7 @@ async function openProduct(productId, returnFocus = null) {
     renderProductHeader();
     renderActiveTab();
     setStatus("");
+    void programme?.onProductOpened(productId);
   } catch (err) {
     toastError(err);
     setStatus(err.message || "Failed to load product.", "error");
@@ -10327,8 +10340,12 @@ async function reloadSelected({
   }
 }
 
-async function backToQueue() {
-  if (!(await confirmLeaveDirty("backToQueueBtn"))) return;
+/**
+ * Leave the open product: guard unsaved edits, flush autosaves, clear per-product state. Returns false when the
+ * user chose to stay. Shared by Back, the programme rail and Home so the unsaved-edit guard is never bypassed.
+ */
+async function leaveProduct(returnFocus = "backToQueueBtn") {
+  if (!(await confirmLeaveDirty(returnFocus))) return false;
   await flushDetailsAutosave();
   await flushClassificationAutosave();
   await flushAllLineAutosaves();
@@ -10390,7 +10407,22 @@ async function backToQueue() {
   };
   state.preservedAfterStale = false;
   $("staleBanner").hidden = true;
+  programme?.onProductClosed();
+  return true;
+}
+
+async function backToQueue() {
+  if (!(await leaveProduct("backToQueueBtn"))) return;
+  if (programme?.hasOrigin()) {
+    await programme.restoreOrigin();
+    return;
+  }
+  showPortalWorklistSurface();
+}
+
+function showPortalWorklistSurface() {
   setAppMode("queue");
+  programme?.onWorklistShown();
   renderLenses();
   syncSearchClear();
   const search = $("queueSearch");
@@ -12013,18 +12045,24 @@ function wireEvents() {
     await flushClassificationAutosave();
     await flushAllLineAutosaves();
     await flushActionsAutosave();
+    programme?.clearOnSignOut();
     Platform.goHome();
   });
   $("refreshBtn")?.addEventListener("click", async () => {
     try {
       if (state.surface === "reference-dictionary") await loadReferenceDictionary({ force: true });
-      else if (state.selectedProductId) await reloadSelected({ preserveDrafts: true });
-      else await loadReviewHome();
+      else if (state.selectedProductId) {
+        await reloadSelected({ preserveDrafts: true });
+        await programme?.refreshWorkspace();
+      } else {
+        await loadReviewHome();
+        if (state.surface === "programme") await programme?.navigate(programme.state.view, { focus: false });
+      }
     } catch (err) {
       toastError(err);
     }
   });
-  $("worklistRefresh")?.addEventListener("click", () => void loadReviewHome().catch(toastError));
+  $("worklistRefresh")?.addEventListener("click", () => void loadReviewHome().then(() => programme?.onWorklistShown()).catch(toastError));
   $("worklistTabs")?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-worklist-queue]");
     if (!button) return;
@@ -12131,8 +12169,7 @@ function wireEvents() {
   $("openReferenceDictionaryBtn")?.addEventListener("click", () => void openReferenceDictionary().catch(toastError));
   $("backFromReferenceDictionaryBtn")?.addEventListener("click", () => {
     closeWorkerMenu();
-    setAppMode("queue");
-    $("openReferenceDictionaryBtn")?.focus();
+    void programme?.navigate("overview");
   });
   $("refreshReferenceDictionaryBtn")?.addEventListener("click", () => void loadReferenceDictionary({ force: true }).catch(toastError));
   $("referenceDictionarySearch")?.addEventListener("input", (event) => {
@@ -13112,8 +13149,46 @@ async function loadAccessState() {
   access.loaded = true;
 }
 
+function programmeHost() {
+  return {
+    getRoles: () => (state.myRoles ? { ...state.myRoles } : null),
+    canEdit: () => canWrite(),
+    workerAvailable: () => workerApiAvailable(),
+    isProductMode,
+    currentSurface: () => state.surface,
+    selectedProductId: () => state.selectedProductId,
+    getWorklistRow: (productId) => (Array.isArray(state.worklist) ? state.worklist.find((row) => Number(row?.product_id) === Number(productId)) || null : null),
+    leaveProduct: () => leaveProduct("backToQueueBtn"),
+    setBackLabel: (label) => {
+      const btn = $("backToQueueBtn");
+      if (btn) btn.textContent = label || "Back to queue";
+    },
+    showSurface: (mode) => setAppMode(mode),
+    openTerminology: () => openReferenceDictionary(),
+    showPortalWorklist: () => showPortalWorklistSurface(),
+    openProduct: async (productId, trigger) => {
+      await ensureProductQueue();
+      await openProduct(productId, trigger);
+    },
+    selectTab: (tab) => selectWorkflowTab(tab),
+    fetchRecentActivity: async () => {
+      const rows = Array.isArray(state.worklist) ? state.worklist : (await fetchWorklist()).map((row) => normalizeWorklistRow(row));
+      return rows
+        .filter((row) => row && row.updated_at)
+        .map((row) => ({ product_id: Number(row.product_id), product_name: row.product_name, updated_at: row.updated_at }))
+        .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+    },
+    refreshAfterWrite: () => {
+      void loadReviewHome().catch(() => {});
+    },
+    getStageReview: () => (Array.isArray(state.stageReview) ? state.stageReview : []),
+    toast: (message, tone) => showToast(message, tone || "info", 4200),
+  };
+}
+
 async function initPage() {
-  setAppMode("queue");
+  programme = createProgrammeUi(programmeHost());
+  setAppMode("programme");
   renderLenses();
   wireEvents();
   try {
@@ -13134,7 +13209,10 @@ async function initPage() {
   syncWorkerToolbarUi();
   setStatus("Loading product queue...");
   try {
-    await loadReviewHome();
+    const home = loadReviewHome();
+    void programme.start();
+    await home;
+    programme.annotateWorklist();
     setStatus("");
   } catch (err) {
     console.error("[eaushadhi] initial load failed", err);

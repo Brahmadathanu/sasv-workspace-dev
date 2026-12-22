@@ -4,6 +4,11 @@
 
 # E-AUSHADHI AUTOMATION — DECISION REGISTER
 
+## DEC-EA-CLIENT-20261221 — Consolidated client scope and owner-directed usability
+
+Owner directs one implementation-ready client assignment for Claude, guided by actual EI and Stock & Purchase Explorer implementations and SASV shared design language, usable by nontechnical staff. Product-centric workflow from preparation and terminology through verification, distinct approval, stage-specific portal worklist, outstanding requirements and audit history. Integrate deployed inventory/readiness/summary/error/bulk-preparation/support-document RPCs and JWT verifier; all statuses server-authoritative. Preserve legacy functional capabilities and all guardrails. Resolve seven deferred client smoke failures, run desktop/mobile PWA acceptance first then Electron compatibility; preserve independent review and exact-head merge/deploy/release gates. Package: [CLIENT_CONSOLIDATED_IMPLEMENTATION_PACKAGE_20261221.md](CLIENT_CONSOLIDATED_IMPLEMENTATION_PACKAGE_20261221.md). No server reopening, no live mutation, no native Save/Submit or colleague rollout authorized. 46% formal baseline retained pending independent evidence.
+
+
 ## 21 December 2026 — deployed, partial acceptance
 PR #661 merged and both authorized migrations plus JWT verifier deployed. See [production receipt](SERVER_PRODUCTION_RECEIPT_20261221.md) for actual results and outstanding gates. This supersedes earlier deployment holds and candidate-only status; no client work or portal writes authorized. Formal acceptance remains pending.
 
@@ -395,6 +400,16 @@ PR #661 candidate 54d53d7fc404984e27600178a7ae4b6746de30d4: Claude reports 284/2
 - Deployment mechanism: Supabase CLI from an isolated workspace on the owner's developer PC, aligned with `supabase migration fetch`, dry-run must list exactly the two files; no `--include-all`, repair, historical replay or manual ledger write. The connector is not used.
 - Production grants fingerprint comparison completed: 143/143 oracle rows equal; the extra rows are production-only functions/memberships. No deployment, merge or production change performed.
 
+## 2026-12-21 — Client review round 1 corrections (PR #665, draft)
+
+- Programme status is now part of every legacy worklist row (server answer, or an explicit unavailable / not-refreshed / no-record state). The legacy Done queue is labelled "Review done" in the programme layer and the legacy hard-coded Product 262 DONE is shown as history beside the server's EXECUTION_BLOCKED answer; the legacy label and normaliser assertions are unchanged.
+- Supporting-document lifecycle: no mutating registration is used to identify a document; replacement carries an explicit expected asset or is switched off; byte check works without the original PDF where the asset is known; success is claimed only when the server status re-read says VERIFIED.
+- Existing write RPCs announce success to the programme layer, which coalesces one refresh of what is on screen. A failed summary is never zero stale products.
+- Every asynchronous operation is bound to session generation, user and workspace instance; editor permission is checked at each mutation entry point in the client (server enforcement unchanged).
+- New server read contract PROPOSED (not implemented): `docs/eaushadhi/SUPPORT_DOCUMENT_READ_CONTRACT_PROPOSAL_20261221.md`. Server remains frozen.
+- WP10 S4 pin request prepared, not applied: `docs/eaushadhi/CLIENT_S4_PIN_REQUEST_20261221.md`. Programme percentage unchanged; Product 262 incomplete.
+
+
 
 ## Final client dependency — 21 December 2026 (superseding owner directive)
 
@@ -429,3 +444,7 @@ Outstanding operational gates (not performed, not claimed): real PDF byte verifi
 Owner approved server closure and progression to client. PR #669 merged `009b3c8016a7697f3d2ffc1c9242ecdaa037a75d`; the production acceptance receipt records exact versions/ledger statements/function fingerprints, view ACL, canonical counts and verifier. Server development, deployment and database-level acceptance are closed; do not reopen absent evidence of a genuine defect. Claims-based checks are not signed-in PWA acceptance. Real PDF, disposable changed-object, Product 262 read-only portal reconciliation, PWA/Electron and WP09 remain operational gates. Programme baseline 46% retained.
 
 Controlling next instruction: [CLIENT_FINAL_INTEGRATION_PACKAGE_20261222.md](CLIENT_FINAL_INTEGRATION_PACKAGE_20261222.md). Resume draft PR #665 (starting head `c5ffc53fb0b197efdc7024207f011c5826a08a98`) on its existing branch, reconcile current main, remove session document identity hint and withdrawn standalone proposal as active authority, integrate deployed nested readiness detail, correct ambiguous retry and same-asset verification, finish regression/visual proof and regenerate exact S4 pins. ChatGPT remains architect/reviewer; Claude implements. No S4 permit authorization before exact final manifest, no merge/deploy/release or portal/evidence mutation under this package. No duplicate implementation. Previous candidate/hold text remains historical.
+
+## Client final integration — 22 December 2026
+
+Decision: the client consumes one canonical document model (`supporting_document_detail`); the session hint, `docMemo` and registration-response identity are removed; ambiguous registration freezes the exact request and offers read-reconcile or an explicit exact replay, never a blind re-upload; the byte check targets exactly `current.asset_id` and success needs a fresh VERIFIED read of the same asset. Server frozen: no SQL, RPC, Edge or permission change. `SUPPORT_DOCUMENT_READ_CONTRACT_PROPOSAL_20261221.md` is marked WITHDRAWN. WP10 S4 is not self-authorised: the manifest in `CLIENT_S4_PIN_REQUEST_20261221.md` and the unapplied lane patch await the owner. Evidence and open gates: Phase 3 of `CLIENT_IMPLEMENTATION_RECEIPT_20261221.md`. Draft PR #665 stays draft; no merge, deployment or Electron release.

@@ -1,0 +1,49 @@
+diff --git a/scripts/wp10-g2-safeguards/source.test.mjs b/scripts/wp10-g2-safeguards/source.test.mjs
+index aafe99ed..e31e0b39 100644
+--- a/scripts/wp10-g2-safeguards/source.test.mjs
++++ b/scripts/wp10-g2-safeguards/source.test.mjs
+@@ -16,6 +16,7 @@ import { pmBomDeltaApproved, normaliseApprovedSwDelta, WP11_PM_BOM_PATH } from "
+ 
+ import { EI_R8_FINAL_CLIENT_BRANCH, EI_R8_FINAL_CLIENT_BLOBS, RUNTIME_RELIABILITY_BRANCH, RUNTIME_RELIABILITY_BLOBS } from "./ei-approved-delta.mjs";
+ import { EAUSHADHI_CLOSURE_BRANCH, EAUSHADHI_CLOSURE_PINS, eaushadhiClosureApproved, eaushadhiClosureScopeViolations } from "./ei-approved-delta.mjs";
++import { EAUSHADHI_CLIENT_BRANCH, eaushadhiClientApproved, eaushadhiClientScopeViolations } from "../eaushadhi-client-s4-pin-proposal.mjs";
+ import { EAUSHADHI_SERVER_BRANCH, EAUSHADHI_SERVER_PINS, eaushadhiServerApproved, eaushadhiServerScopeViolations, eiServerApproved as eaLaneControlEiServerApproved, EI_BRANCH as eaLaneControlEiBranch, EI_SERVER_BLOBS as eaLaneControlEiServerBlobs } from "./ei-approved-delta.mjs";
+ import { eiRetirementDeletionApproved, EI_FINAL_RETIREMENT_BRANCH, EI_FINAL_RETIREMENT_DELETIONS, EI_FINAL_RETIREMENT_BLOBS, EI_ACCESS_GOVERNANCE_BRANCH, EI_ACCESS_GOVERNANCE_SERVER_BLOBS, eiClientApproved, eiRegistryApproved, EI_BRANCH, EI_CLIENT_BLOBS, EI_REGISTRY_BASE, EI_R5_BRANCH, EI_R5_CLIENT_BLOBS, EI_MATURITY_BRANCH, EI_MATURITY_CLIENT_BLOBS, eiServerApproved, EI_SERVER_BLOBS, EI_DEBTOR_KYC_BRANCH, EI_DEBTOR_KYC_SERVER_BLOBS, EI_DEBTOR_KYC_CLIENT_BRANCH, EI_DEBTOR_KYC_CLIENT_BLOBS, EI_KYC_PLACEMENT_BRANCH, EI_KYC_PLACEMENT_BLOBS, EI_KYC_OVERVIEW_CLIENT_BRANCH, EI_KYC_OVERVIEW_CLIENT_BLOBS, eiKycOverviewPins, eiPeriodicPins, EI_PERIODIC_CLIENT_BRANCH, EI_PERIODIC_CLIENT_BLOBS, EI_KYC_WORKBENCH_BRANCH } from "./ei-approved-delta.mjs";
+ 
+@@ -59,6 +60,22 @@ test("S3 new client modules call no writer and no table API; only the read-only
+   assert.match(core, /rpc_wp10_get_operational_expiry_horizon/);
+ });
+ 
++// e-Aushadhi client lane (PR #665): exact branch, exact paths, exact committed blob == working-tree blob, base blob verified. PROPOSED; wired only after owner approval of the exact manifest.
++const EAUSHADHI_CLIENT_PINS = Object.freeze({
++  "public/shared/css/sasv-eaushadhi-review.css": {"blob":"4ae6a153ebfb719725aa09e7c8dc08cc29706922","status":"M","previous":"1c9b55350abe4accc2570af453fcda18511aab46"},
++  "public/shared/e-aushadhi-review-control.html": {"blob":"2fc410e55343f3da62a075da90e17b688248763a","status":"M","previous":"ef68081191fa153bd5cf8429e1c0c52108598f75"},
++  "public/shared/js/eaushadhi-programme-api.js": {"blob":"b87d591e4bfc0ebfc2807e4e02080194d586c5a7","status":"A"},
++  "public/shared/js/eaushadhi-programme-dom.js": {"blob":"4060e224e82f7c974079959d7a4fb5daba7fdb4f","status":"A"},
++  "public/shared/js/eaushadhi-programme-model.js": {"blob":"7dd09f5b17eaaa5b9afaa642d1418cd5c9d9ba8a","status":"A"},
++  "public/shared/js/eaushadhi-programme-ui.js": {"blob":"4dbcddc90d7ea71e30191561ffb58e2f37881b51","status":"A"},
++  "public/shared/js/eaushadhi-programme-worklist.js": {"blob":"9bf762fa691c3891839fc22d8d787b4e005d5dae","status":"A"},
++  "public/shared/js/eaushadhi-programme-workspace.js": {"blob":"84275c32ea8f4c1d74da0adf0145f0e9054535db","status":"A"},
++  "public/shared/js/eaushadhi-review-api.js": {"blob":"6d2ef4084192bbc2ed0b435cb528d5884dd399d9","status":"M","previous":"54d946b44ba2c4033c81c30a2fbb2d767c4029c5"},
++  "public/shared/js/eaushadhi-review-control.js": {"blob":"13c8d5b0084d5624cd9a0afcaebc6e74c70a0bc3","status":"M","previous":"873e461eae6a4caa722c6a748f04e3f1c18a6240"},
++  "public/shared/js/eaushadhi-review-helpers.js": {"blob":"0bce5eabc675911cf3ac3fa12d879ffbd878bd0a","status":"M","previous":"6e9807e4ba746623d1958331786985b30684e64a"},
++  "public/shared/js/eaushadhi-review-worklist.js": {"blob":"561841ddfce50c9d73fc0d3f39e0971ef7f59aea","status":"M","previous":"1b1997c6547e02911f2f8a7df54c443d54e9ab24"},
++});
++
+ test("S4 no new permission target, registry entry, launcher entry or route in the client package", () => {
+   for (const src of [core, ui]) assert.equal(/module:[a-z-]+/.test(src), false);
+   const changed = git("diff", "--name-only", "origin/main", "--", "public", "index.html", "main.js", "electron").split("\n").filter(Boolean);
+@@ -73,7 +90,12 @@ test("S4 no new permission target, registry entry, launcher entry or route in th
+   const misBranch = process.env.GITHUB_HEAD_REF || git("branch", "--show-current").trim();   // MIS G7 reporting-only reviewed delta: exact paths, this branch only
+   // Cross-module runtime reliability (PR #635): exact paths AND exact committed blobs, that head branch only (no wildcard, no working-tree exemption).
+   const runtimeReliabilityApproved = (f) => misBranch === RUNTIME_RELIABILITY_BRANCH && Object.hasOwn(RUNTIME_RELIABILITY_BLOBS, f) && changed.includes(f) && !untracked.includes(f) && git("rev-parse", "HEAD:" + f).trim() === RUNTIME_RELIABILITY_BLOBS[f];
+-  for (const f of [...changed, ...untracked]) assert.ok(allowed.has(f) || runtimeReliabilityApproved(f) || (changed.includes(f) && !untracked.includes(f) && (eiApproved(f) || retirementDeletionApproved(f))) || misG7ClientFileApproved(f, misBranch) || (changed.includes(f) && !untracked.includes(f) && swRegApproved(f)) || (changed.includes(f) && !untracked.includes(f) && fpApproved(f)) || (f === WP11_PM_BOM_PATH && changed.includes(f)), `unexpected changed client file: ${f}`);
++  // e-Aushadhi client lane: evaluated as a whole so nothing else can ride along, and per file below.
++  const eaClientFacts = (f) => { const st = git("diff", "--no-renames", "--name-status", "origin/main", "HEAD", "--", f).split("	")[0].trim(); let working = "ABSENT"; try { working = git("hash-object", "--", f).trim(); } catch { /* absent */ } let committed = "ABSENT"; try { committed = git("rev-parse", "HEAD:" + f).trim(); } catch { /* absent */ } return { status: st, committed, working, previous: st === "A" ? null : git("rev-parse", "origin/main:" + f).trim() }; };
++  const eaClientBranch = misBranch === EAUSHADHI_CLIENT_BRANCH;
++  if (eaClientBranch) assert.deepEqual(eaushadhiClientScopeViolations(misBranch, changed.map((f) => ({ path: f, ...eaClientFacts(f) })), EAUSHADHI_CLIENT_PINS, untracked), [], "e-Aushadhi client lane: every changed client path must be an exact pinned change");
++  const eaClientApproved = (f) => eaClientBranch && changed.includes(f) && !untracked.includes(f) && eaushadhiClientApproved(f, misBranch, eaClientFacts(f), EAUSHADHI_CLIENT_PINS);
++  for (const f of [...changed, ...untracked]) assert.ok(allowed.has(f) || eaClientApproved(f) || runtimeReliabilityApproved(f) || (changed.includes(f) && !untracked.includes(f) && (eiApproved(f) || retirementDeletionApproved(f))) || misG7ClientFileApproved(f, misBranch) || (changed.includes(f) && !untracked.includes(f) && swRegApproved(f)) || (changed.includes(f) && !untracked.includes(f) && fpApproved(f)) || (f === WP11_PM_BOM_PATH && changed.includes(f)), `unexpected changed client file: ${f}`);
+ });
+ 
+ test("S5 existing protected files remain byte-identical; SW differs only by approved classification network-first rule", () => {

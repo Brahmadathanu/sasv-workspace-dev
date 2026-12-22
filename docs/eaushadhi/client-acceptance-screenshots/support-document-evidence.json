@@ -1,0 +1,153 @@
+{
+  "shots": [
+    {
+      "name": "support-viewer-1440x900",
+      "viewport": "1440x900"
+    },
+    {
+      "name": "support-verified-1440x900",
+      "viewport": "1440x900"
+    },
+    {
+      "name": "support-history-1440x900",
+      "viewport": "1440x900",
+      "scrolledTo": "[data-testid=\"doc-history\"]"
+    },
+    {
+      "name": "support-verified-1366x768",
+      "viewport": "1366x768"
+    },
+    {
+      "name": "support-history-1366x768",
+      "viewport": "1366x768",
+      "scrolledTo": "[data-testid=\"doc-history\"]"
+    },
+    {
+      "name": "support-verified-1152x720",
+      "viewport": "1152x720"
+    },
+    {
+      "name": "support-history-1152x720",
+      "viewport": "1152x720",
+      "scrolledTo": "[data-testid=\"doc-history\"]"
+    },
+    {
+      "name": "support-verified-1093x614",
+      "viewport": "1093x614"
+    },
+    {
+      "name": "support-history-1093x614",
+      "viewport": "1093x614",
+      "scrolledTo": "[data-testid=\"doc-history\"]"
+    },
+    {
+      "name": "support-verified-768x1024",
+      "viewport": "768x1024"
+    },
+    {
+      "name": "support-history-768x1024",
+      "viewport": "768x1024",
+      "scrolledTo": "[data-testid=\"doc-history\"]"
+    },
+    {
+      "name": "support-verified-683x768",
+      "viewport": "683x768"
+    },
+    {
+      "name": "support-history-683x768",
+      "viewport": "683x768",
+      "scrolledTo": "[data-testid=\"doc-history\"]"
+    },
+    {
+      "name": "support-verified-600x768",
+      "viewport": "600x768"
+    },
+    {
+      "name": "support-history-600x768",
+      "viewport": "600x768",
+      "scrolledTo": "[data-testid=\"doc-history\"]"
+    },
+    {
+      "name": "support-verified-390x844",
+      "viewport": "390x844"
+    },
+    {
+      "name": "support-history-390x844",
+      "viewport": "390x844",
+      "scrolledTo": "[data-testid=\"doc-history\"]"
+    },
+    {
+      "name": "support-verified-360x800",
+      "viewport": "360x800"
+    },
+    {
+      "name": "support-history-360x800",
+      "viewport": "360x800",
+      "scrolledTo": "[data-testid=\"doc-history\"]"
+    },
+    {
+      "name": "support-verified-320x640",
+      "viewport": "320x640"
+    },
+    {
+      "name": "support-history-320x640",
+      "viewport": "320x640",
+      "scrolledTo": "[data-testid=\"doc-history\"]"
+    },
+    {
+      "name": "support-confirm-390x844",
+      "viewport": "390x844"
+    },
+    {
+      "name": "support-unavailable-1440x900",
+      "viewport": "1440x900"
+    },
+    {
+      "name": "support-first-registration-1440x900",
+      "viewport": "1440x900"
+    },
+    {
+      "name": "support-first-registration-actions-1440x900",
+      "viewport": "1440x900",
+      "scrolledTo": "#eapSupportFile"
+    },
+    {
+      "name": "support-card-top-390x844",
+      "viewport": "390x844",
+      "scrolledTo": "[data-testid=\"support-card\"]"
+    },
+    {
+      "name": "support-actions-390x844",
+      "viewport": "390x844",
+      "scrolledTo": "[data-eap-doc=\"verify\"]"
+    },
+    {
+      "name": "support-history-scrolled-390x844",
+      "viewport": "390x844",
+      "scrolledTo": "[data-testid=\"doc-history\"]"
+    },
+    {
+      "name": "support-confirm-390x844",
+      "viewport": "390x844"
+    },
+    {
+      "name": "support-card-top-320x640",
+      "viewport": "320x640",
+      "scrolledTo": "[data-testid=\"support-card\"]"
+    },
+    {
+      "name": "support-actions-320x640",
+      "viewport": "320x640",
+      "scrolledTo": "[data-eap-doc=\"verify\"]"
+    },
+    {
+      "name": "support-history-scrolled-320x640",
+      "viewport": "320x640",
+      "scrolledTo": "[data-testid=\"doc-history\"]"
+    },
+    {
+      "name": "support-confirm-320x640",
+      "viewport": "320x640"
+    }
+  ]
+}

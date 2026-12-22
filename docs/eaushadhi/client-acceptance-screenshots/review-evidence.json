@@ -1,0 +1,29 @@
+{
+  "shots": [
+    {
+      "name": "worklist-authority-1440x900",
+      "viewport": "1440x900",
+      "deviceScaleFactor": 1
+    },
+    {
+      "name": "worklist-authority-768x1024",
+      "viewport": "768x1024",
+      "deviceScaleFactor": 1
+    },
+    {
+      "name": "worklist-authority-390x844",
+      "viewport": "390x844",
+      "deviceScaleFactor": 1
+    },
+    {
+      "name": "documents-unidentified-1440x900",
+      "viewport": "1440x900",
+      "deviceScaleFactor": 1
+    },
+    {
+      "name": "worklist-unavailable-390x844",
+      "viewport": "390x844",
+      "deviceScaleFactor": 1
+    }
+  ]
+}

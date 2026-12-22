@@ -579,7 +579,7 @@ assert(controlSrc.includes("can_view === true"), "fail-closed strict can_view");
 assert(htmlSrc.includes("id=\"workspaceTabs\""), "workspace tabs exist");
 assert(htmlSrc.includes("Composition"), "composition tab copy");
 assert(htmlSrc.includes("Readiness"), "readiness tab copy");
-assert(htmlSrc.includes("ea-mode-queue"), "queue mode class is present");
+assert(htmlSrc.includes("ea-mode-programme") && controlSrc.includes('classList.toggle("ea-mode-queue"'), "programme boot mode class is present and the queue mode class is still applied by setAppMode");
 assert(controlSrc.includes("ea-mode-product"), "product mode is applied in controller");
 assert(controlSrc.includes("QUEUE_RENDER_CHUNK"), "progressive queue chunk is used");
 assert(controlSrc.includes("renderedCount"), "queue view keeps renderedCount");

@@ -20,6 +20,7 @@ export const WORKSPACE_TABS = Object.freeze([
   "composition",
   "actions",
   "evidence",
+  "history",
   "readiness",
 ]);
 
@@ -28,8 +29,9 @@ export const WORKFLOW_STAGES = Object.freeze([
   { id: "details", step: 2, label: "Product Details" },
   { id: "composition", step: 3, label: "Composition" },
   { id: "actions", step: 4, label: "Pharmacological Action" },
-  { id: "evidence", step: 5, label: "Evidence" },
-  { id: "readiness", step: 6, label: "Readiness" },
+  { id: "evidence", step: 5, label: "Documents" },
+  { id: "history", step: 6, label: "History" },
+  { id: "readiness", step: 7, label: "Readiness" },
 ]);
 
 export const QUEUE_RENDER_CHUNK = 40;
