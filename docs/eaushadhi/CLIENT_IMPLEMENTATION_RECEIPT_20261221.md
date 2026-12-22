@@ -158,3 +158,79 @@ Read at time of writing: Redirect rules, Header rules: success; Pages changed: n
 5. Operator: Product 262 read-only reconciliation per its runbook.
 6. Owner: separately approved deployment, then signed-in production PWA check.
 7. Owner: Electron release and WP09 rollout decisions.
+
+---
+
+# Phase 3 — final client integration (2026-12-22)
+
+Controlling package: [CLIENT_FINAL_INTEGRATION_PACKAGE_20261222.md](CLIENT_FINAL_INTEGRATION_PACKAGE_20261222.md). Facts only. No product completion is claimed, the 46% baseline is retained, Product 262 is not reconciled, and live counts are deliberately not hard-coded here. The sections above remain as history; where Phase 2 says the read contract is outstanding (P4) or that identify-by-hint is interim (P2 #2), this section supersedes it.
+
+## F1. SHAs
+- PR #665 stays **draft**, same branch `claude/modest-gauss-nickgp`. Not merged, not deployed, no Electron release, no pin self-authorised.
+- Starting head `c5ffc53fb0b197efdc7024207f011c5826a08a98`; main reconciled by merge `c7afc26b` (main `2a1fb1e698915b78b4c6f006e6dd899c2a39d03b`, which contains #668 `e31b0538` and #669 `009b3c80`).
+- Code head (the 12 pinned `public/**` blobs are those of this head): `e4d49a83567db4cdd35f5e98e93557337d12f914`. Commits after it are documentation, screenshots and test scripts only. The final head is stated in the PR description.
+
+## F2. What changed and why
+| Area | Change | Reason |
+|---|---|---|
+| `eaushadhi-programme-api.js` | `validateSupportingDocumentDetail`: exact key sets, safe-integer asset id, SHA-256 hex or null, integer sizes, timestamps/UUIDs, history ≤ 20. `validateReadiness` requires `attachment_status.supporting_document_detail` on full readiness only; inventory and summary unchanged. | One canonical read; a malformed or missing detail fails closed. |
+| `eaushadhi-programme-model.js` | `supportDocumentView`: modes unavailable / not-required / missing / current; contradiction rules between state and detail; verification only for REGISTERED_UNVERIFIED or OBJECT_CHANGED; trusted provenance only for VERIFIED with all four verified fields; plain wording for `LICENSED_CLASSIFICATION_CONFLICT` and `LICENSED_SYSTEM_OF_MEDICINE_CONFLICT`; identity conflict never allows registration or replacement. | Server-proven facts only. |
+| `eaushadhi-programme-workspace.js` | Documents section rebuilt: current file, size, short digest, registered-by/at, byte-check evidence, history (0..20, server order), viewer parity without mutation controls, unavailable and not-required states, attempt panel (reconcile, replay, close), complete-audit-log wording. | Replace the old "no read endpoint" text. |
+| `eaushadhi-programme-ui.js` | `HINT_PREFIX`, `readHint`, `writeHint`, `docMemo`, `expectedAsset`, `clearHints` removed; legacy keys are only deleted (`purgeLegacyHintKeys`), never read. Dispatch-time gate, frozen registration attempt with explicit exact replay, reconcile by reading, identity from the server only, verifier bound to exactly `current.asset_id` and re-checked after the dialog, success claimed only after a fresh read shows the same asset VERIFIED. | One source of truth; no blind re-upload; no "nothing recorded" claim on ambiguous paths. |
+| `sasv-eaushadhi-review.css` | Styles for the document evidence, history and facts grid. | Long names and digests wrap at every viewport. |
+| other review JS/HTML | Unchanged in this phase (still the Phase 2 additive wiring). | |
+| Tests/fixtures | New `eaushadhi-client-support-document.test.mjs` (19), `eaushadhi-client-support-document-browser-smoke.mjs` (169 checks, 10 viewports), `eaushadhi-client-pwa-cache-smoke.mjs` (14); harness and fixtures now model the canonical document, including replay and stale-expectation behaviour; five review-regression checks adapted to the canonical model with equal or stronger assertions (two added). | Evidence. |
+| S4 | `eaushadhi-client-s4-pin-proposal.mjs` now verifies the previous blob (13 negative tests); request regenerated; wiring prepared as a patch and demonstrated in isolation only. | Owner decision pending. |
+
+Protected paths changed: none (see F8). Conflict resolution: the only conflict was `CHANGELOG_DECISIONS.md` (append against append), resolved by keeping both. The three WP10 costing screenshots are restored from main (zero diff).
+
+## F3. Contract matrix (six deployed RPCs, legacy endpoints, verifier; no new server surface)
+| Surface | Client use |
+|---|---|
+| `rpc_eaushadhi_product_readiness_v1` | Full readiness incl. `supporting_document_detail` (required, strictly validated) |
+| inventory / summary readiness RPCs | Unchanged validators; state only |
+| `rpc_eaushadhi_register_shelf_life_support_document_v1` | The existing nine parameters; `p_expected_current_asset_id` null only for a proven first registration, otherwise the exact current id; registration response is never promoted to identity (a re-read follows) |
+| existing verifier Edge function | `{product_id, asset_id}` with `asset_id` = exactly `current.asset_id`; 403/404/409/422/5xx handled with distinct wording |
+| legacy review endpoints | Unchanged |
+| any other RPC / SQL / permission | none |
+
+## F4. Hint-removal proof
+- `grep -rnwE "HINT_PREFIX|readHint|writeHint|docMemo|clearHints|expectedAsset" public/shared/js` → 0 matches.
+- `grep -rn "sessionStorage.getItem" public/shared/js/eaushadhi-programme-*.js` → 0 matches; the only `sessionStorage` use is the delete-only purge.
+- Test S19 (comments stripped before scanning) and browser scenario D4 (a poisoned hint left in storage is ignored and deleted) both pass.
+- Negative control: the new browser smoke run against the previous head `c5ffc53f` fails: 34 failed checks before the 400 s time limit stopped the run (exit 124; many scenarios hang on 30 s selector timeouts), e.g. no document evidence for a fresh viewer, unavailable states offering controls, malformed detail not failing closed.
+
+## F5. Test counts (code head `e4d49a83`, Windows, Chromium from the installed Playwright cache)
+| Command | Result |
+|---|---|
+| `node --test` programme contract / review contract / support-document / S4 proposal | 36 / 11 / 19 / 13 pass, 0 fail |
+| `eaushadhi-client-programme-browser-smoke.mjs` (PWA) | 221 checks, 0 failed |
+| `eaushadhi-client-review-regression.mjs` | 56 checks, 0 failed |
+| `eaushadhi-client-support-document-browser-smoke.mjs` | 169 checks, 0 failed |
+| `eaushadhi-client-pwa-cache-smoke.mjs` (real unchanged `sw.js`, old tree → new tree → offline → reconnect) | 14 checks, 0 failed |
+| all other `eaushadhi-*smoke*.mjs` except live-probe, session-probe, electron-compat (53 files incl. the two new/extended ones above) | all exit 0 on re-run. In the first sequential sweep `ux10` reported 123 passed / 1 failed once and 124 / 0 on three consecutive re-runs (not reproducible; no code changed between). `worker-packaging` exited 1 in the sweep because the sweep passed an absolute `EAUSHADHI_PACK_DIST` (the script joins it to the repo root); with the relative name it passes. |
+| `electron-builder --dir --publish never -c.directories.output=dist-eaushadhi-client-proof` | exit 0 (fresh unpacked package; `dist-eaushadhi-client-proof/` is untracked and not committed) |
+| `npm run test:electron` | 20 tests, 20 pass |
+| `eaushadhi-client-electron-compat-smoke.mjs` | 15/15 in the dev runtime (`electron .`). The packaged executable cannot be driven by Playwright because Electron hardening rejects `--inspect`; its contents were checked by the packaging smoke instead. |
+| `node --check` modified JS; eslint on modified files | clean |
+| `node --test scripts/wp10-g2-safeguards/*.test.mjs` | 239 tests: 234 pass, 5 fail = **S4 (the sole expected rejection, `unexpected changed client file: public/shared/css/sasv-eaushadhi-review.css`)** plus `guards`, `horizon`, `preview`, `provenance`, which need PostgreSQL. On detached `origin/main` (`2a1fb1e6`): 239 tests, 235 pass, the same four environmental failures. |
+| server baseline, detached `origin/main`: `node --test scripts/eaushadhi-server-runner-safety.test.mjs scripts/eaushadhi-server-support-doc-verify.test.mjs` | **20/23 here, not the 23/23 the package expects.** The 3 failures are the runner-safety tests that start a disposable PostgreSQL through a Unix-socket shim and fail in this Windows environment with `connection to server on socket "/tmp/disposable-sock/.s.PGSQL.1" failed: Network is down`. The result is identical on the unchanged baseline, so it is environmental, not caused by this branch; it needs a run on an environment with that shim (Linux CI or the server lane). |
+| `git diff --exit-code origin/main...HEAD -- supabase public/sw.js main.js preload.js electron index.html package.json package-lock.json` | exit 0 (empty) |
+
+No historical assertion was altered to obtain green except the five review-regression checks named above (hint-era expectations replaced by the canonical equivalents).
+
+## F6. Visual acceptance
+`docs/eaushadhi/client-acceptance-screenshots/`: `support-verified-{1440x900,1366x768,1152x720,1093x614,768x1024,683x768,600x768,390x844,360x800,320x640}.png`, `support-card-*.png` (element shots), `support-unavailable-1440x900.png`, `support-first-registration-1440x900.png`, `support-confirm-390x844.png`, `support-document-evidence.json`. The scenario scripts also assert, per viewport, no horizontal overflow, and cover 100/125/200% zoom (programme smoke), long file names and digests, loading, unavailable, history 0 and 20, viewer and editor, modal Escape and focus restore, keyboard reachability and reduced motion.
+
+## F7. S4
+`CLIENT_S4_PIN_REQUEST_20261221.md` (regenerated, 12 paths, previous and final blobs) and `CLIENT_S4_LANE_PROPOSAL_20261222.patch` (prepared, **not applied**; `git apply --check` passes; in an isolated copy `source.test.mjs` goes 38/38 and fails again on a dirty pinned file or an untracked client file). S6 pins and server-lane logic untouched.
+
+## F8. Protected paths
+Zero diff for `supabase/**`, `public/sw.js`, `main.js`, `preload.js`, `electron/**`, `index.html`, `package.json`, `package-lock.json`, shared auth, chrome and the module registry.
+
+## F9. Genuine gates still open (responsible actor)
+1. Owner: approve or reject the exact S4 manifest (F7); until then S4 is red by design.
+2. CI: read after the push (recorded in the PR).
+3. Server baseline 23/23 on an environment with the PostgreSQL shim (F5).
+4. Operator: real PDF byte verification and changed-object fixture under the authorised evidence lifecycle; Product 262 read-only portal reconciliation.
+5. Owner: separately approved merge, deployment, signed-in installed-PWA check, Electron release and WP09 rollout.

@@ -1,6 +1,8 @@
 # Proposal: read-only supporting-document contract (for architectural approval)
 
-Status: **PROPOSED, NOT IMPLEMENTED, NOT DEPLOYED.** The server stays frozen. No migration, Edge change or grant is made by this work.
+> **WITHDRAWN — HISTORICAL ONLY (22 December 2026).** This proposed standalone `rpc_eaushadhi_support_document_current_v1` was withdrawn before implementation by the owner's 21 December directive (one canonical source of truth). It was **never implemented and must not be implemented**. The accepted and deployed contract is the extended `rpc_eaushadhi_product_readiness_v1` (`attachment_status.supporting_document_detail`), see `SERVER_FINAL_CONTRACT_20261220.md`, `SUPPORT_DOCUMENT_READ_SERVER_RECEIPT_20261221.md` and `SUPPORT_DOCUMENT_READ_PRODUCTION_ACCEPTANCE_RECEIPT_20261222.md`. Nothing below is current guidance.
+
+Status: **WITHDRAWN (historical).** Previously: PROPOSED, NOT IMPLEMENTED, NOT DEPLOYED. The server stays frozen. No migration, Edge change or grant is made by this work.
 Raised by: client implementation, review of PR #665. Approver: ChatGPT (architecture). Server author: server lane.
 
 ## 1. Why a contract is needed

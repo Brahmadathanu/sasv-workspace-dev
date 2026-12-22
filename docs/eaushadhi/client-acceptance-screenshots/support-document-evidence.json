@@ -9,40 +9,90 @@
       "viewport": "1440x900"
     },
     {
+      "name": "support-card-verified-1440x900",
+      "viewport": "1440x900",
+      "element": "support-card"
+    },
+    {
       "name": "support-verified-1366x768",
       "viewport": "1366x768"
+    },
+    {
+      "name": "support-card-verified-1366x768",
+      "viewport": "1366x768",
+      "element": "support-card"
     },
     {
       "name": "support-verified-1152x720",
       "viewport": "1152x720"
     },
     {
+      "name": "support-card-verified-1152x720",
+      "viewport": "1152x720",
+      "element": "support-card"
+    },
+    {
       "name": "support-verified-1093x614",
       "viewport": "1093x614"
+    },
+    {
+      "name": "support-card-verified-1093x614",
+      "viewport": "1093x614",
+      "element": "support-card"
     },
     {
       "name": "support-verified-768x1024",
       "viewport": "768x1024"
     },
     {
+      "name": "support-card-verified-768x1024",
+      "viewport": "768x1024",
+      "element": "support-card"
+    },
+    {
       "name": "support-verified-683x768",
       "viewport": "683x768"
+    },
+    {
+      "name": "support-card-verified-683x768",
+      "viewport": "683x768",
+      "element": "support-card"
     },
     {
       "name": "support-verified-600x768",
       "viewport": "600x768"
     },
     {
+      "name": "support-card-verified-600x768",
+      "viewport": "600x768",
+      "element": "support-card"
+    },
+    {
       "name": "support-verified-390x844",
       "viewport": "390x844"
+    },
+    {
+      "name": "support-card-verified-390x844",
+      "viewport": "390x844",
+      "element": "support-card"
     },
     {
       "name": "support-verified-360x800",
       "viewport": "360x800"
     },
     {
+      "name": "support-card-verified-360x800",
+      "viewport": "360x800",
+      "element": "support-card"
+    },
+    {
       "name": "support-verified-320x640",
       "viewport": "320x640"
+    },
+    {
+      "name": "support-card-verified-320x640",
+      "viewport": "320x640",
+      "element": "support-card"
     },
     {
       "name": "support-confirm-390x844",
@@ -53,8 +103,18 @@
       "viewport": "1440x900"
     },
     {
+      "name": "support-card-unavailable-1440x900",
+      "viewport": "1440x900",
+      "element": "support-card"
+    },
+    {
       "name": "support-first-registration-1440x900",
       "viewport": "1440x900"
+    },
+    {
+      "name": "support-card-first-registration-1440x900",
+      "viewport": "1440x900",
+      "element": "support-card"
     }
   ]
 }
