@@ -440,14 +440,14 @@ async function uxScreens() {
       await h.close();
     }
   }
-  // documents when the registered file cannot be identified, and the not-refreshed workspace
+  // documents showing the current file reported by the server, and the not-refreshed workspace
   const h = await launchHarness({ viewport: { width: 1440, height: 900 } });
   h.supportState.set(10, "REGISTERED_UNVERIFIED");
   try {
     await h.open();
     await openProduct(h, "Synthetic Proprietary 10", 10);
     await docsTab(h);
-    await shot(h.page, "documents-unidentified-1440x900", { w: 1440, h: 900 });
+    await shot(h.page, "documents-current-from-server-1440x900", { w: 1440, h: 900 });
     h.table.rpc_eaushadhi_product_readiness_v1 = () => { throw new Error("network down"); };
     await h.page.click('[data-eap-act="retry-workspace"]').catch(() => {});
   } finally {

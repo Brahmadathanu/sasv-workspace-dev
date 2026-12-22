@@ -4507,6 +4507,42 @@ tr.eap-legacy-conflict td.eap-wl-cell { box-shadow: inset 3px 0 0 var(--warning,
 body.sasv-eaushadhi-review #worklistHome tbody tr.queue-row { min-height: 40px; }
 body.sasv-eaushadhi-review #worklistHome .data-table td.eap-wl-cell { height: auto; line-height: 1.4; padding: 8px; max-width: 360px; white-space: normal; overflow: visible; text-overflow: clip; }
 
+/* Supporting-document evidence (canonical server read): the file name spans the row, long names and digests wrap, history reads as stacked entries. */
+.eap-facts--doc {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+.eap-facts--doc > div:first-child {
+  grid-column: 1 / -1;
+}
+.eap-doc-evidence {
+  margin-top: var(--sasv-space-3);
+}
+.eap-doc-evidence .eap-pre {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.eap-doc-history {
+  margin-top: var(--sasv-space-3);
+  padding-top: var(--sasv-space-3);
+  border-top: 1px solid var(--sasv-divider);
+}
+.eap-doc-history h5,
+.eap-verify h5 {
+  margin: 0 0 var(--sasv-space-2);
+}
+.eap-doc-history .eap-timeline li {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.eap-doc-history .eap-timeline li > span:last-child {
+  color: var(--sasv-text-secondary);
+  font-size: var(--sasv-text-sm);
+}
+.eap-inline-msg .eap-problems {
+  margin: 6px 0;
+}
+
 /* UX-6.2: readable locked controls; enabled fields and buttons keep their styles. */
 body.sasv-eaushadhi-review :is(input, textarea).sasv-control:disabled,
 body.sasv-eaushadhi-review :is(input, textarea).sasv-control[readonly],

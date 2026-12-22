@@ -21,6 +21,7 @@ const classical = (detail = supportDetail({ applies: false })) => readinessWithD
 const valid = (r) => validateReadiness(r, r.product_id);
 const bad = (r, re) => assert.throws(() => valid(r), (e) => e instanceof ProgrammeContractError && (re ? re.test(e.message) : true));
 const withCurrent = (over) => prop("REGISTERED_UNVERIFIED", supportDetail({ current: supportCurrent(over) }));
+const omit = (o, k) => Object.fromEntries(Object.entries(o).filter(([key]) => key !== k));
 const view = (r) => supportDocumentView(valid(r));
 
 /* -------------------------------- strict validation -------------------------------- */
@@ -50,13 +51,13 @@ test("S3 missing, extra, null and mistyped fields fail closed", () => {
   const cases = [
     ["detail is null", prop("MISSING", null)],
     ["detail is an array", prop("MISSING", [])],
-    ["applies missing", prop("MISSING", (({ applies, ...r }) => r)(supportDetail({})))],
+    ["applies missing", prop("MISSING", omit(supportDetail({}), "applies"))],
     ["applies is a string", prop("MISSING", supportDetail({ applies: "true" }))],
     ["available not boolean", prop("MISSING", supportDetail({ available: "yes" }))],
     ["reason not text", prop("MISSING", supportDetail({ unavailable_reason: 4 }))],
     ["extra detail key", prop("MISSING", { ...supportDetail({}), path: "supporting-document/10/x.pdf" })],
     ["current extra key (storage path)", prop("MISSING", supportDetail({ current: { ...cur, storage_path: "supporting-document/10/x.pdf" } }))],
-    ["current key missing", prop("MISSING", supportDetail({ current: (({ verified_at, ...r }) => r)(cur) }))],
+    ["current key missing", prop("MISSING", supportDetail({ current: omit(cur, "verified_at") }))],
     ["asset id zero", prop("MISSING", supportDetail({ current: { ...cur, asset_id: 0 } }))],
     ["asset id negative", prop("MISSING", supportDetail({ current: { ...cur, asset_id: -3 } }))],
     ["asset id fractional", prop("MISSING", supportDetail({ current: { ...cur, asset_id: 5001.5 } }))],
