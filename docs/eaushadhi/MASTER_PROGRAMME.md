@@ -237,3 +237,6 @@ Draft PR #665 now carries the complete client integration against the frozen, pr
 
 ## Client merged and deployed — 22 December 2026
 PR #665 (consolidated client, canonical supporting-document read, no session hint) is merged to main (`c7ae1611608949d7d73f7fc57747944b178f463c`) after owner approval of the exact S4 pins and the reviewed safeguard wiring, with exact-head CI green. The PWA deployment is Netlify publishing `public/` from main; the production files were checked byte-for-byte against the merged blobs. Server boundary, single canonical source of truth and Product 262 restrictions unchanged. Operator acceptance (signed-in PWA, real verifier and PDF evidence, changed-object fixture, Product 262) and the Electron release remain open and unclaimed. Details: [CLIENT_IMPLEMENTATION_RECEIPT_20261221.md](CLIENT_IMPLEMENTATION_RECEIPT_20261221.md) Phase 5 and D1.
+
+## Electron v6.9.0 published — 22 December 2026
+Stable Latest `v6.9.0` published from main `7aebde9d` (candidate run 51016538964, installer SHA-256 `929df4f1…abc59`, publish run 51024173296). E-Aushadhi PWA acceptance remains provisional; all operational, evidence, portal and colleague-rollout gates are unchanged. Receipt: [ELECTRON_690_RELEASE_PREPARATION_20261222.md](ELECTRON_690_RELEASE_PREPARATION_20261222.md).

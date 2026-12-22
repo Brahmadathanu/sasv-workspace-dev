@@ -453,3 +453,6 @@ Decision: the client consumes one canonical document model (`supporting_document
 Owner approved the 12 exact S4 client pins (head `99479b4c`), the reviewed safeguard lane wiring, retention of the current phone scrolling behaviour, merge and controlled PWA deployment. Done: reconciled with main `066dec55` (clean), lane wired, exact-head CI green, squash-merged as `c7ae1611`, production static files verified identical to the merged blobs. Excluded and still open: Electron release, portal or evidence mutations, operator acceptance gates, Product 262.
 
 Server pre-gate: independently completed on Linux (detached baseline `2a1fb1e6`): 23/23 pass, 0 fail (PR #665 comment 7942358891). The earlier Windows-specific limitation is resolved; scope is the fake-psql runner-safety and mocked verifier tests only, no database contact.
+
+## Electron v6.9.0 stable publication — 22 December 2026
+Owner authorised publication of exactly main `7aebde9d`, run 51016538964, installer SHA-256 `929df4f1e8cccded10bcc29be6ffb6790bda57aac6fed0fe36ebb1a6214abc59`. Published and independently verified; previous assets unchanged. Windows test-portability issue in `peq-pwa.test.mjs` disclosed and deferred. Developer-PC upgrade check pending the owner; PWA acceptance still provisional.
