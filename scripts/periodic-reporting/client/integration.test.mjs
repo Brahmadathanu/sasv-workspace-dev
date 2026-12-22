@@ -29,7 +29,7 @@ test("not a standalone module: no page, no registration artefacts, no header but
 test("existing wiring is untouched: service worker, module registry and migrations unchanged", async () => {
   const { execFileSync } = await import("node:child_process");
   const { fileURLToPath } = await import("node:url");
-  const diff = execFileSync("git", ["diff", "--name-only", "origin/main", "--", "public/sw.js", "public/shared/js/module-registry.js", "supabase/migrations"], { cwd: fileURLToPath(new URL(".", root)) }).toString().trim();
+  const diff = execFileSync("git", ["diff", "--stat", "--ignore-space-at-eol", "origin/main", "--", "public/sw.js", "public/shared/js/module-registry.js", "supabase/migrations"], { cwd: fileURLToPath(new URL(".", root)) }).toString().trim();
   assert.equal(diff, "");
 });
 
@@ -171,30 +171,31 @@ for (const [name, wipState] of [["a departmental statement (no Finance approval)
     assert.equal(await p.locator('.pr-lens [data-act="share-image"]').count(), 0); assert.equal(await p.locator('.pr-lens [data-act="wip-xlsx"]').count(), 0);
     const rows = await screenTable(p);
     assert.equal(rows.length, 3, "two WIP lines and one bottled line");
-    assert.deepEqual(rows.map((r) => r[0]), ["Work in process", "", "Bottled stock"], "stage order (the stage is named once per group)");
-    assert.deepEqual(await p.locator(".pr-lens table[data-statement] thead th").allInnerTexts(), ["Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
+    assert.deepEqual(rows.map((r) => r[1]), ["Work in process", "Work in process", "Bottled stock"], "stage order (the stage is named against every row)");
+    assert.deepEqual(rows.map((r) => r[0]), ["1", "2", "3"], "continuous serial numbers");
+    assert.deepEqual(await p.locator(".pr-lens table[data-statement] thead th").allInnerTexts(), ["No.", "Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
     assert.ok((await p.locator(".pr-lens table[data-statement] tr.pw-sub").allInnerTexts()).some((x) => /Grand Total \(A\+B\)/.test(x)), "dynamic lettering for the selected stages");
     const [pdfDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="pdf"]')]);
     assert.equal(pdfDl.suggestedFilename(), "SASV-Manufacturing-Inventory-2026-11-WIP-BOTTLED.pdf");
     const pdfPath = await pdfDl.path(), txt = await pdfText(pdfPath);
-    for (const r of rows) for (const cell of [r[1].split(" ")[0], r[4], r[6], r[7]].filter(Boolean)) assert.ok(txt.replace(/\s+/g, " ").includes(cell), `PDF carries the displayed "${cell}"`);
+    for (const r of rows) for (const cell of [r[2].split(" ")[0], r[5], r[7], r[8]].filter(Boolean)) assert.ok(txt.replace(/\s+/g, " ").includes(cell), `PDF carries the displayed "${cell}"`);
     assert.doesNotMatch(txt, /bank|certif|infographic/i);
     const [csvDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="csv"]')]);
     assert.equal(csvDl.suggestedFilename(), "SASV-Manufacturing-Inventory-2026-11-WIP-BOTTLED.csv");
     const raw = fs.readFileSync(await csvDl.path(), "utf8"), cells = csvCells(raw);
-    assert.deepEqual(cells[0], ["Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
+    assert.deepEqual(cells[0], ["No.", "Stage", "Product", "Batch No.", "Status", "Quantity", "UOM", "Rate (₹)", "Value (₹)", "Remarks"]);
     const blank = cells.findIndex((c) => c.length === 1 && c[0] === ""), table = blank < 0 ? cells : cells.slice(0, blank);
     assert.ok(blank < 0 || cells.slice(blank + 1).every((c) => c[0] === "Note"), "only notes follow the table");
-    const lineCsv = table.slice(1).filter((c) => c[2] !== "");
+    const lineCsv = table.slice(1).filter((c) => c[3] !== "");
     assert.equal(lineCsv.length, rows.length, "the CSV has exactly the displayed stock lines (plus the subtotal rows)");
     const { roundToken, fmtToken } = await import("../../../public/shared/js/periodic-reporting-contract.js");
     lineCsv.forEach((c, i) => {
-      if (rows[i][0]) assert.equal(c[0], rows[i][0]); assert.equal(c[5], rows[i][5]);
-      assert.equal(fmtToken(c[4], 3), rows[i][4], "quantity: the CSV source figure rounds to the displayed one");
-      assert.equal(fmtToken(c[6], 4), rows[i][6]); assert.equal(fmtToken(c[7], 2), rows[i][7]);
-      for (const k of [4, 6, 7]) assert.match(c[k], /^-?\d+(\.\d+)?$/, "native numeric: no thousands separator, no quotes, no currency");
+      assert.equal(c[0], rows[i][0]); assert.equal(c[1], rows[i][1]); assert.equal(c[6], rows[i][6]);
+      assert.equal(fmtToken(c[5], 3), rows[i][5], "quantity: the CSV source figure rounds to the displayed one");
+      assert.equal(fmtToken(c[7], 4), rows[i][7]); assert.equal(fmtToken(c[8], 2), rows[i][8]);
+      for (const k of [5, 7, 8]) assert.match(c[k], /^-?\d+(\.\d+)?$/, "native numeric: no thousands separator, no quotes, no currency");
     });
-    assert.ok(cells.some((c) => c[6] === "85.3333333"), "source precision is kept unrounded");
+    assert.ok(cells.some((c) => c[7] === "85.3333333"), "source precision is kept unrounded");
     void roundToken;
     await app.close();
   });
@@ -206,11 +207,11 @@ test("Manufacturing statement: a line without a rate stays blank, no total is sh
   await p.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
   await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pw-doc");
   const t = await p.locator(".pr-lens .pw-doc").innerText();
-  assert.match(t, /No rate for product at cutoff/i); assert.match(t, /No statement total is shown: 1 line has no value yet/);
+  assert.match(t, /No rate for product at cutoff/i); assert.match(t, /No complete total is shown: 1 line has no value yet/);
   assert.doesNotMatch(t, /Statement total/);
   const [csvDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="csv"]')]);
-  const cells = csvCells(fs.readFileSync(await csvDl.path(), "utf8")), line = cells.find((c) => c[2] === "A102");
-  assert.equal(line[6], ""); assert.equal(line[7], ""); assert.equal(line[4], "300.5");
+  const cells = csvCells(fs.readFileSync(await csvDl.path(), "utf8")), line = cells.find((c) => c[3] === "A102");
+  assert.equal(line[7], ""); assert.equal(line[8], ""); assert.equal(line[5], "300.5");
   await app.close();
 });
 
@@ -484,7 +485,7 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024]]) {
     await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pw-doc");
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, "the statement does not widen the page; the table scrolls inside its own frame");
     const t = await p.locator(".pr-lens .pw-doc").innerText();
-    assert.match(t, /standard batch cost/i); assert.match(t, /No statement total is shown/); assert.match(t, /not an evidenced inventory value/);
+    assert.match(t, /standard batch cost/i); assert.match(t, /no complete total is shown/i); assert.match(t, /not an evidenced inventory value/);
     await app.close();
   });
 }

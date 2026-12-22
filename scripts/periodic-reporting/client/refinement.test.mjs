@@ -147,7 +147,8 @@ for (const kind of KINDS) {
     assert.equal("pastDue" in pw, false);
     assert.equal("shortage" in pw, false, "shortage lines are not blocked batches");
     const card = briefingCards(doc).find((c) => c.id === "production");
-    assert.deepEqual(card.groups.map((g) => g.title), ["Current pipeline position", `Activity during ${M_NOUN[kind]}`]);
+    assert.deepEqual(card.groups.map((g) => g.title).filter((t) => !/^Monthly plan/.test(t)), ["Current pipeline position", `Activity during ${M_NOUN[kind]}`]);
+    if (kind !== "daily") { const pg = card.groups.find((g) => /^Monthly plan/.test(g.title)); assert.deepEqual(pg.rows.map((r) => r.label.replace(/ by .*/, "")), ["Applied plan batches", "Commenced", "With a recorded receipt"]); }
     const act = card.groups[1].rows.map((r) => r.label);
     assert.ok(act.includes(`Bulk received during ${M_NOUN[kind]}`) && act.includes("Units packed") && act.includes("Units transferred to finished goods"));
     assert.deepEqual(card.groups[0].table.head, ["Status", "Batches", "Requirement exceptions"]);

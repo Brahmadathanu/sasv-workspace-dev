@@ -4,8 +4,9 @@ export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&a
 
 export const TONES = Object.freeze({
   green: "#147a6c", leaf: "#3aa897", amber: "#b45309", rust: "#b91c1c", blue: "#0369a1", violet: "#6f56a8", teal: "#1f8f7e", grey: "#9aa9ad", ink: "#152528", gold: "#7a5c14",
+  stPlan: "#d5dde0", stNot: "#9aa9ad", stWip: "#b7791f", stFg: "#0f766e", stBot: "#1e3a8a", stMix: "#6f56a8", stTr: "#147a6c",
 });
-export const TONE_SOFT = Object.freeze({ green: "#eef8f6", leaf: "#eef8f6", amber: "#fffbeb", rust: "#fef2f2", blue: "#f0f9ff", violet: "#f1eef8", teal: "#eef8f6", grey: "#edf2f3", ink: "#e1e8e9", gold: "#f7f0df" });
+export const TONE_SOFT = Object.freeze({ green: "#eef8f6", leaf: "#eef8f6", amber: "#fffbeb", rust: "#fef2f2", blue: "#f0f9ff", violet: "#f1eef8", teal: "#eef8f6", grey: "#edf2f3", ink: "#e1e8e9", gold: "#f7f0df", stPlan: "#eef2f3", stNot: "#edf2f3", stWip: "#fbf3e3", stFg: "#e6f4f2", stBot: "#e8edf8", stMix: "#f1eef8", stTr: "#eef8f6" });
 
 // Status chip: the reader label of a server status. Neutral for COMING_SOON.
 export function chip(label, tone = "grey", title = "") {

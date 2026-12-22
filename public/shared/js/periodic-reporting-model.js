@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261219-pr19";
+import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261222-pr26";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -44,6 +44,20 @@ export function salesCoverageDays(doc) {
   }
   return { rows, differing: rows.filter((r) => r.differs).length, latestMapped: d.latest_mapped_date || null, latestRaw: d.latest_raw_date || null };
 }
+/** How much of the report period the sales evidence covers. { complete: true } when every day is observed; otherwise the observed days, the last observed date and a plain sentence.
+ *  An unobserved day is "not yet available", never a day of zero sales; a partially observed period is never described as complete. null when the coverage section is absent. */
+export function salesObservation(doc) {
+  const d = dataOf(doc, "sales_coverage"); if (!obj(d)) return null;
+  const sy = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null), from = sy(doc?.from), to = sy(doc?.to), through = sy(d.latest_mapped_date);
+  if (!from || !to) return null;
+  const day = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 86400000, total = day(to) - day(from) + 1;
+  const lag = arr(d.days_not_yet_available).map(sy).filter((x) => x && x >= from && x <= to);
+  const behind = through && through < to ? day(to) - Math.max(day(through), day(from) - 1) : 0, missing = Math.min(total, Math.max(new Set(lag).size, behind));
+  if (!missing) return { complete: true, total, observed: total };
+  const observed = total - missing, last = through && through >= from && through < to ? through : null;
+  return { complete: false, total, observed, missing, through: last, text: `${last ? `Sales evidence is available only through ${fmtDateOf(last)}: ` : ""}${observed} of ${total} day${total === 1 ? "" : "s"} observed, so the sales figures are partial, not a full ${doc.kind === "daily" ? "day" : doc.kind === "weekly" ? "week" : "month"}. Days not yet available are not zero sales.` };
+}
+const fmtDateOf = (s) => new Date(`${s}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 /** Raw sales rows that never reach the mapped sales, with their financial significance, exactly as the server's sales_raw_unmapped states them. */
 export function rawUnmapped(doc) {
   const d = dataOf(doc, "sales_coverage");
@@ -153,7 +167,18 @@ export function territoryNote(rows, { short = false, reasons = [], money = (v) =
 export const topByCurrent = (rows, n) => rows.filter((r) => r.current !== null).sort((a, b) => b.current - a.current).slice(0, n);
 
 // ---- production ----------------------------------------------------------------------------------------------------------------------
-export const prodSummary = (doc, key) => { const d = dataOf(doc, key); return obj(d) ? summaryModel(d) : null; };
+/** The server's own statement of whether a production section had activity: OBSERVED, ESTABLISHED_ZERO (source current, nothing recorded) or UNAVAILABLE (source not current past the period end). Never inferred here. */
+export const ACTIVITY_STATES = Object.freeze(["OBSERVED", "ESTABLISHED_ZERO", "UNAVAILABLE"]);
+export const activityStateOf = (d) => (obj(d) && ACTIVITY_STATES.includes(d.activity_state) ? d.activity_state : null);
+/** Wording for "no bulk receipt" that keeps an established zero apart from an unavailable source. */
+export const noReceipts = (x) => { const s = x?.activityState ?? x?.state; return s === "UNAVAILABLE" ? "not available" : s === "ESTABLISHED_ZERO" ? "none recorded; source current" : "none recorded"; };
+export const prodSummary = (doc, key) => {
+  const d = dataOf(doc, key); if (!obj(d)) return null;
+  const m = summaryModel(d), st = activityStateOf(d); if (!m || !st) return m;
+  if (st === "UNAVAILABLE") return { ...m, activityState: st, receipts: [], filling: null, transfer: null, latestActivity: d.source_latest_activity_date || null };
+  if (st === "ESTABLISHED_ZERO") return { ...m, activityState: st, receipts: [], filling: m.filling ?? { packs: 0 }, transfer: m.transfer ?? { packs: 0 }, latestActivity: d.source_latest_activity_date || null };
+  return { ...m, activityState: st };
+};
 export function prodDaily(doc) {
   const d = dataOf(doc, "production_daily");
   return arr(d?.rows).map((r) => (obj(r) ? { asOf: r.as_of_date || r.period_from || null, summary: summaryModel(r) } : null)).filter(Boolean);
@@ -187,7 +212,10 @@ export function fillingByProduct(rows) {
 }
 
 export const PIPELINE_ORDER = Object.freeze(["NOT_INITIATED", "WIP", "FG_BULK", "BOTTLED", "MIXED", "TRANSFERRED_ONLY"]);
-export const PIPELINE_STYLE = Object.freeze({ NOT_INITIATED: "grey", WIP: "amber", FG_BULK: "teal", BOTTLED: "blue", MIXED: "violet", TRANSFERRED_ONLY: "green" });
+// One stage palette for the screen, the infographic, the share image and the PDF. The colours differ in lightness (grey-scale values about 219/165/129/86/59), so the stages stay readable in black and white.
+export const STAGE_HEX = Object.freeze({ PLANNED: "#d5dde0", NOT_INITIATED: "#9aa9ad", WIP: "#b7791f", FG_BULK: "#0f766e", BOTTLED: "#1e3a8a", MIXED: "#6f56a8", TRANSFERRED_ONLY: "#147a6c" });
+export const STAGE_TONE_KEY = Object.freeze({ PLANNED: "stPlan", NOT_INITIATED: "stNot", WIP: "stWip", FG_BULK: "stFg", BOTTLED: "stBot", MIXED: "stMix", TRANSFERRED_ONLY: "stTr" });
+export const PIPELINE_STYLE = STAGE_TONE_KEY;
 export function pipelineVm(doc) {
   const s = sec(doc, "pipeline");
   const d = hasPayload(s) ? s.data : null;
@@ -364,7 +392,7 @@ export function productionView(doc) {
   const known = !!(mx && mx.complete);
   return {
     known, matrix: mx, total: known ? mx.total : null, inProcess: known ? mx.rows.find((r) => r.state === "WIP")?.batches || 0 : null,
-    activity: ps ? { receipts: ps.receipts, filled: ps.filling?.packs ?? null, transferred: ps.transfer?.packs ?? null } : null, noun: { daily: "the day", weekly: "the week", monthly: "the month" }[k],
+    activity: ps ? { receipts: ps.receipts, filled: ps.filling?.packs ?? null, transferred: ps.transfer?.packs ?? null, state: ps.activityState || null } : null, noun: { daily: "the day", weekly: "the week", monthly: "the month" }[k],
   };
 }
 
@@ -589,6 +617,13 @@ export function territoryLeaders(rows) {
   return { lead, unassigned: un.length && value !== 0 ? { value, share } : null };
 }
 
+/** Compact plan counts for the infographic: applied, commenced by the cutoff (the commencement log's own count, else the itemised rows) and with a recorded receipt. null = not known, never zero. */
+export function planCounts(plan) {
+  if (!plan || plan.applied === null || plan.applied === undefined) return null;
+  const bd = planBreakdown(plan), fromRows = bd?.exact ? bd.rows.find((r) => r.label.startsWith("Commenced on or before"))?.n : undefined;
+  const commenced = plan.commencement?.byCutoff ?? fromRows ?? null;
+  return { applied: plan.applied, commenced, withReceipt: plan.withReceipt ?? null, cutoff: plan.commencement?.cutoff || plan.through || null };
+}
 /** A mutually exclusive account of every applied plan batch, built from the server's own rows (never inferred): not mapped to a batch; commencement logged by the
  *  cutoff; commencement logged after the cutoff; or no commencement evidence. Any batch that fits none of these is shown as "status as returned", so the lines
  *  always add up to the applied count or the shortfall is stated. Receipts are a separate reading and are not part of this account. */

@@ -182,7 +182,11 @@ export function classifyError(err) {
   const code = String(err?.code ?? "");
   const status = Number(err?.status ?? 0);
   const msg = String(err?.message ?? "");
-  const base = { kind: "unknown", title: "Request failed", message: msg || "The request could not be completed.", clearState: false, retryRead: true, unknownOutcome: false, code };
+  // Raw database text is never shown to management users: a SQLSTATE-style code or a server-side failure gets plain wording; the original stays on the error for diagnostics only.
+  const raw = code && /^[0-9A-Z]{5}$/.test(code) || status >= 500;
+  const base = { kind: "unknown", title: "Request failed", message: raw ? "The report could not be prepared. Please try again shortly." : msg || "The request could not be completed.", clearState: false, retryRead: true, unknownOutcome: false, code };
+  // The server runs one expensive report at a time. HTTP 409 REPORT_GENERATION_BUSY (SQLSTATE PT409) is a busy answer, never a failure and never a permission problem; the retry is manual.
+  if (status === 409 || code === "PT409" || /REPORT_GENERATION_BUSY/.test(msg)) return { ...base, kind: "busy", title: "Another report is being generated", message: "Another report is being generated. Please try again shortly.", retryRead: true };
   if (code === "42501" || status === 401 || status === 403 || /permission denied|insufficient[_ ]privilege/i.test(msg)) {
     return { ...base, kind: "denied", title: "Not permitted", message: "Your account does not have permission for this report, or its rights changed. Nothing from it is retained.", clearState: true, retryRead: false };
   }
@@ -190,11 +194,11 @@ export function classifyError(err) {
   if (code === "55000") return { ...base, kind: "wip-gate", title: "No approved WIP close", message: "The WIP Statement cannot be issued: there is no approved, reconciled close for this month. The other reports are not affected.", retryRead: false };
   if (code === "54000") return { ...base, kind: "incomplete", title: "Incomplete source export", message: "A source export did not reconcile or was incomplete, so no incomplete report is produced.", retryRead: true };
   if (code === "57014" || status === 504 || status === 524 || status === 408 || err?.name === "TimeoutError" || err?.timedOut) {
-    return { ...base, kind: "timeout", title: "The request timed out", message: "The server did not answer in time.", unknownOutcome: true };
+    return { ...base, kind: "timeout", title: "The report took too long", message: "The report took too long to prepare and was stopped. Please try again in a few minutes.", unknownOutcome: true };
   }
   if (code === "42883" || code === "PGRST202" || status === 404) return { ...base, kind: "schema", title: "Reporting service unavailable", message: "The reporting functions were not found on this server (unknown schema).", retryRead: true };
   if (err?.name === "AbortError") return { ...base, kind: "aborted", title: "Cancelled", message: "The request was cancelled.", retryRead: true };
-  if (err?.network || err instanceof TypeError || /failed to fetch|network|load failed/i.test(msg)) return { ...base, kind: "network", title: "Network problem", message: "The connection failed before a response arrived.", unknownOutcome: true };
+  if (err?.network || err instanceof TypeError || /failed to fetch|network|load failed/i.test(msg)) return { ...base, kind: "network", title: "Network problem", message: "The connection was interrupted before the report arrived. Check your connection and try again.", unknownOutcome: true };
   return base;
 }
 

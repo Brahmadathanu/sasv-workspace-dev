@@ -1,13 +1,14 @@
 // Periodic Management Reporting — management report composition (daily, weekly, monthly).
 // Builds HTML strings from a document of sections (the complete on-demand report or the restricted preview). One composition feeds three outputs:
 // the screen/A4 report, the portrait share cards and the annexures. It displays server figures; it derives none.
-import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261219-pr19";
-import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261219-pr19";
-import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261219-pr19";
-import { story } from "./periodic-reporting-story.js?v=20261219-pr19";
-import * as M from "./periodic-reporting-model.js?v=20261219-pr19";
+import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261222-pr26";
+import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261222-pr26";
+import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261222-pr26";
+import { story, planCountsHtml, exceptionPair } from "./periodic-reporting-story.js?v=20261222-pr26";
+import * as M from "./periodic-reporting-model.js?v=20261222-pr26";
+import * as E from "./periodic-reporting-evidence.js?v=20261222-pr26";
 import { yieldText, pipelineTotals, exceptionReason, humanise, pipelineStateLabel, evidenceLabel, measureLabel } from "./ei-production-model.js?ei-r8=24";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261219-pr19";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261222-pr26";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -56,7 +57,7 @@ function kpis(doc, ctx) {
   } else out.push(tile({ label: "Sales", value: na(statusInfo(ss?.status || "UNAVAILABLE").label.toLowerCase()), tone: "grey" }));
   const ps = M.prodSummary(doc, "production_summary");
   if (ps) {
-    out.push(tile({ label: "Bulk received", value: ps.receipts.length ? "" : na("none recorded"), tone: "teal",
+    out.push(tile({ label: "Bulk received", value: ps.receipts.length ? "" : na(M.noReceipts(ps)), tone: "teal",
       extra: ps.receipts.length ? `<ul class="pr-kpi-uoms">${ps.receipts.map((r) => `<li><b>${esc(fmtQty(r.qty))}</b> ${esc(r.uom)}<span>${fmtInt(r.batches)} ${r.batches === 1 ? "batch" : "batches"}</span></li>`).join("")}</ul>` : "", sub: ps.receipts.length ? "Recorded receipts, by unit" : "" }));
     out.push(tile({ label: "Filling and FG transfers", value: ps.filling ? esc(fmtInt(ps.filling.packs)) : na(), unit: ps.filling ? "packs filled" : "", tone: "blue", sub: ps.transfer ? `<b>${esc(fmtInt(ps.transfer.packs))}</b> packs transferred to FG` : "" }));
   } else out.push(tile({ label: "Production", value: na(statusInfo(M.sec(doc, "production_summary")?.status || "UNAVAILABLE").label.toLowerCase()), tone: "grey" }));
@@ -205,10 +206,10 @@ function planPanel(doc, ctx) {
   return gated(doc, ctx, "plan", "Approved monthly production plan", "plan_attainment", ["plan_attainment", "production_summary"], () => {
     const p = M.planVm(doc), ps = M.prodSummary(doc, "production_summary");
     const plans = ps?.plans?.length ? ps.plans.map((x) => `<span class="pr-chip pr-t-${/APPLIED/.test(x.current) ? "certified" : "provisional"}">Plan ${esc(x.month ? fmtDate(x.month).slice(2) : "")} · ${esc(humanise(x.current))}</span>`).join(" ") : "";
-    return `<div class="pr-plan"><div class="pr-plan-ring">${ring(p.pct, { label: p.pct === null ? "" : fmtPct(p.pct), sub: "receipt observed" })}</div><ul class="pr-facts pr-facts-tight"><li><span>Applied plan batches</span><b>${esc(fmtInt(p.applied))}</b></li><li><span>Linked to a BMR</span><b>${esc(fmtInt(p.linked))}</b></li><li><span>With qualifying receipt</span><b>${esc(fmtInt(p.withReceipt))}</b></li><li><span>Chronology warnings</span><b>${esc(fmtInt(p.warnings + (p.rows.filter((r) => r.ambiguous_link).length)))}</b></li></ul></div>${plans ? `<div class="pr-chips">${plans}</div>` : ""}<p class="pr-note">Observed receipt percentage = applied batches with a positive recorded receipt on or after mapping, through ${esc(fmtDate(p.through))}. ${ps?.planAchievement === null || ps?.planAchievement === undefined ? "Plan attainment against a fixed comparable target is not yet available." : `Server plan attainment: ${esc(fmtPct(ps.planAchievement))}.`} A receipt is not completion.</p>`;
+    return `<div class="pr-plan"><div class="pr-plan-ring">${ring(p.pct, { label: p.pct === null ? "" : fmtPct(p.pct), sub: "receipt observed" })}</div><ul class="pr-facts pr-facts-tight"><li><span>Applied plan batches</span><b>${esc(fmtInt(p.applied))}</b></li><li><span>Linked to a BMR</span><b>${esc(fmtInt(p.linked))}</b></li><li><span>With qualifying receipt</span><b>${esc(fmtInt(p.withReceipt))}</b></li><li><span>Chronology warnings</span><b>${esc(fmtInt(p.warnings + (p.rows.filter((r) => r.ambiguous_link).length)))}</b></li></ul></div>${planCountsHtml(p)}${plans ? `<div class="pr-chips">${plans}</div>` : ""}<p class="pr-note">Observed receipt percentage = applied batches with a positive recorded receipt on or after mapping, through ${esc(fmtDate(p.through))}. ${ps?.planAchievement === null || ps?.planAchievement === undefined ? "Plan attainment against a fixed comparable target is not yet available." : `Server plan attainment: ${esc(fmtPct(ps.planAchievement))}.`} A receipt is not completion.</p>`;
   }, { kicker: "Plan" });
 }
-const STATE_TONE = { NOT_INITIATED: "grey", WIP: "amber", FG_BULK: "teal", BOTTLED: "blue", MIXED: "violet", TRANSFERRED_ONLY: "green" };
+const STATE_TONE = M.PIPELINE_STYLE; // one stage-colour map for the screen, the infographic and the share image
 function pipelinePanel(doc, ctx) {
   return gated(doc, ctx, "pipeline", "Production pipeline — where every batch stands now", "pipeline", ["pipeline"], () => {
     const pv = M.pipelineVm(doc);
@@ -216,7 +217,7 @@ function pipelinePanel(doc, ctx) {
     const segs = pv.counts.map((c) => ({ label: c.label, value: c.n, text: fmtInt(c.n), tone: STATE_TONE[c.state] || "grey" }));
     const tot = pipelineTotals(pv.rows, pv.total);
     const stock = [...tot.bulk.map((b) => `<li><span>Bulk in FG-bulk stock</span><b>${esc(fmtQty(b.qty))} ${esc(b.uom)}</b></li>`), ...tot.bottled.map((b) => `<li><span>Bottled stock (base qty)</span><b>${esc(fmtQty(b.qty))} ${esc(b.uom)}</b></li>`)].join("");
-    return partialNote(doc, "pipeline", ctx) + `<div class="pr-big"><b>${esc(fmtInt(pv.total ?? pv.rows.length))}</b> batches tracked${pv.complete ? "" : ` <small>(preview rows: ${esc(fmtInt(pv.rows.length))})</small>`}</div>${stackBar(segs)}${stock ? `<ul class="pr-facts pr-facts-tight">${stock}</ul>` : ""}<p class="pr-note">One row per product and batch; a mixed batch is one row. Transferred-only batches have finished-goods transfers recorded and no bulk or bottled stock remaining.</p>`;
+    return partialNote(doc, "pipeline", ctx) + `<div class="pr-big"><b>${esc(fmtInt(pv.total ?? pv.rows.length))}</b> batches tracked${pv.complete ? "" : ` <small>(preview rows: ${esc(fmtInt(pv.rows.length))})</small>`}</div>${stackBar(segs)}${exceptionPair(E.independentEvidence(doc), doc)}${stock ? `<ul class="pr-facts pr-facts-tight">${stock}</ul>` : ""}<p class="pr-note">One row per product and batch; a mixed batch is one row. Transferred-only batches have finished-goods transfers recorded and no bulk or bottled stock remaining.</p>`;
   }, { wide: true, kicker: "Pipeline" });
 }
 // ---- Constraints ----------------------------------------------------------------------------------------------------------------------
@@ -336,7 +337,7 @@ function dKpis(doc) {
   const ps = M.prodSummary(doc, "production_summary"), pv = M.pipelineVm(doc);
   const nodes = [];
   if (ps) {
-    nodes.push({ label: "Bulk received", tone: "teal", value: ps.receipts.length ? `<ul class="pr-flow-uoms">${ps.receipts.map((r) => `<li><b>${esc(fmtQty(r.qty))}</b> ${esc(r.uom)}</li>`).join("")}</ul>` : na("none recorded") });
+    nodes.push({ label: "Bulk received", tone: "teal", value: ps.receipts.length ? `<ul class="pr-flow-uoms">${ps.receipts.map((r) => `<li><b>${esc(fmtQty(r.qty))}</b> ${esc(r.uom)}</li>`).join("")}</ul>` : na(M.noReceipts(ps)) });
     nodes.push({ label: "Filled", tone: "blue", value: ps.filling?.packs == null ? na() : `<b>${esc(fmtInt(ps.filling.packs))}</b>`, sub: "packs" });
     nodes.push({ label: "To finished goods", tone: "green", value: ps.transfer?.packs == null ? na() : `<b>${esc(fmtInt(ps.transfer.packs))}</b>`, sub: "packs" });
   }
@@ -468,8 +469,7 @@ function igLeaders(doc) {
 }
 export function infographicCard(doc, ctx = {}) {
   const k = KINDS[doc.kind];
-  const foot = `<footer class="pr-cardfoot"><span>SASV Production · ${esc(k.short)} · ${esc(periodLabel(doc.kind, doc.to))}</span><span>Prepared ${esc(fmtDate(String(doc.generated_at || "").slice(0, 10)))}</span></footer>`;
-  return { id: "infographic", title: `${k.title} infographic`, html: briefingHtml(doc) };
+  return { id: "infographic", title: `${k.title} infographic`, html: briefingHtml(doc, { exporter: ctx.exporter || null }) };
 }
 
 // The PDF dossier: the executive briefing first, then narrative analytical sections, then the annexures.
