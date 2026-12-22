@@ -201,3 +201,23 @@ CREATE VIEW public.v_stock_checker AS
  WHERE k.as_of_date = (SELECT max(as_of_date) FROM public.sku_stock_snapshot) GROUP BY p.id,p.item,s.id,s.pack_size,s.uom;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated, service_role;
 SELECT 'EI_FINAL_CLOSURE_FIXTURE_READY' AS notice;
+-- governed alias writer (production semantics, verbatim logic) used by the seed test
+CREATE FUNCTION public.upsert_sku_alias(p_alias text, p_sku_id integer, p_note text DEFAULT NULL::text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
+declare v_alias_text text; v_normalized_key text; v_existing_alias_key text; v_existing_sku_id integer;
+begin
+ perform public.require_permission('module:tally-inv-mapping', true);
+ if p_alias is null or btrim(p_alias) = '' then raise exception 'SKU alias must not be blank'; end if;
+ if p_sku_id is null then raise exception 'SKU ID must not be null'; end if;
+ if not exists (select 1 from public.product_skus ps where ps.id = p_sku_id) then raise exception 'SKU % does not exist', p_sku_id; end if;
+ v_alias_text := regexp_replace(translate(btrim(p_alias),'–—−‐-‒﹘﹣⸺⸻','----------'),'\s+',' ','g');
+ v_normalized_key := public.normalize_key(v_alias_text);
+ if v_normalized_key is null or v_normalized_key = '' then raise exception 'SKU alias normalizes to an empty key'; end if;
+ perform pg_advisory_xact_lock(hashtext('SKU_ALIAS:' || v_normalized_key));
+ select sa.alias_key, sa.sku_id into v_existing_alias_key, v_existing_sku_id from public.sku_aliases sa where public.normalize_key(sa.alias_text) = v_normalized_key for update;
+ if found then
+  if v_existing_sku_id <> p_sku_id then raise exception 'SKU alias conflict: normalized alias "%" is already assigned to SKU %, requested SKU %', v_normalized_key, v_existing_sku_id, p_sku_id; end if;
+  update public.sku_aliases set alias_text = v_alias_text, note = coalesce(p_note, note) where alias_key = v_existing_alias_key; return;
+ end if;
+ insert into public.sku_aliases (alias_text, sku_id, note) values (v_alias_text, p_sku_id, p_note);
+end $$;
+GRANT EXECUTE ON FUNCTION public.upsert_sku_alias(text,integer,text) TO authenticated, service_role;
