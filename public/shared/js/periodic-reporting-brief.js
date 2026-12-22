@@ -2,11 +2,11 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261221-pr25";
-import { esc } from "./periodic-reporting-charts.js?v=20261221-pr25";
-import * as M from "./periodic-reporting-model.js?v=20261221-pr25";
-import * as E from "./periodic-reporting-evidence.js?v=20261221-pr25";
-import { footerText } from "./periodic-reporting-footer.js?v=20261221-pr25";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261222-pr26";
+import { esc } from "./periodic-reporting-charts.js?v=20261222-pr26";
+import * as M from "./periodic-reporting-model.js?v=20261222-pr26";
+import * as E from "./periodic-reporting-evidence.js?v=20261222-pr26";
+import { footerText } from "./periodic-reporting-footer.js?v=20261222-pr26";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -171,9 +171,9 @@ function materialsCard(doc, mk) {
   const act = [];
   const ev0 = E.independentEvidence(doc);
   if (ev0.status === "OK") { const dd = ev0.rm.find((x) => x.code === "DIRECT_GROSS_BOOK_DEFICIT")?.n || 0; act.push(row("Batches with recorded raw-material quantity below requirement", fmtInt(dd), dd ? "warn" : "", "independent evidence, assessed per batch; dated book evidence, not a physical count")); 
-    // Both record-exception counts side by side, so neither reads as the whole story: a requirement exception is a batch with no recorded requirement basis; a stock-record exception is a raw-material book record to correct.
+    // Both record-exception counts side by side, so neither reads as the whole story: a requirement exception is a batch whose requirement evidence needs review; a stock-record exception is a raw-material book record to correct.
     const rp0 = E.rmPriority(doc);
-    act.push(row("Batches with a material requirement exception", fmtInt(ev0.missingEither), ev0.missingEither ? "warn" : "", "no recorded requirement basis; listed with corrective actions in the annexure"));
+    act.push(row("Batches with a material requirement exception", fmtInt(ev0.missingEither), ev0.missingEither ? "warn" : "", "requirement evidence to review; listed with corrective actions in the annexure"));
     act.push(row("Batches with a stock-record exception", rp0?.established ? fmtInt(rp0.exceptionBatches) : "not established", rp0?.established && rp0.exceptionBatches ? "warn" : "", "a raw-material book record to correct; not a measured shortage")); }
   else act.push(row("Material evidence", "not available", "", E.evidenceUnavailable(ev0) || ""));
   { const pv = E.priorityView(doc, 3);
@@ -181,7 +181,7 @@ function materialsCard(doc, mk) {
       for (const k of pv.kinds) act.push(row(`${k.name}: batches needing attention`, `${fmtInt(k.actionable)} of ${fmtInt(k.assessed)}`, k.actionable ? "warn" : "", `${fmtInt(k.deficit)} recorded deficit, ${fmtInt(k.competing)} competing for the same stock; recorded in book stock, not a verified physical shortage`));
       if (pv.exc) { act.push(row("Batches with no recorded recipe", fmtInt(pv.exc.recipe), pv.exc.recipe ? "warn" : "", "corrective action: record the recipe")); act.push(row("Batches with no packing-material basis", fmtInt(pv.exc.pack), pv.exc.pack ? "warn" : "", "corrective action: record the packing requirement and route")); }
       if (pv.ind) act.push(row("Indirect materials priority", "not established", "", pv.ind));
-      for (const t of pv.invalid) act.push(row("Material priorities", "not shown", "", t));
+      for (const t of pv.invalid) act.push(/^Requirement exception causes/.test(t) ? row("Requirement exception causes", "not available", "", t) : row("Material priorities", "not shown", "", t));
     } }
   const prio = [];
   { const pv1 = E.priorityView(doc, 1);

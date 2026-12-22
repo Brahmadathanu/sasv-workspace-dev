@@ -92,5 +92,5 @@ test("a long set of notes paginates without clipping and keeps totals with their
   const bytes = ST.statementPdf(d, ALL), pt = pdfText(bytes);
   assert.ok(pdfPages(bytes) >= 2);
   for (const t of ST.noticeLines(ST.statementOf(d, ALL))) assert.ok(pt.includes(t.slice(0, 30)), "note present");
-  assert.equal((pt.match(/Grand Total/g) || []).length, 1);
+  assert.equal((pt.match(/Grand Total/g) || []).length, 0, "no blank grand-total row when there is no complete total");
 });

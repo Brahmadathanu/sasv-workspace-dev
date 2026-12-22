@@ -8,10 +8,10 @@
 //   BANK_MANUFACTURING_CLOSE_V1                    the existing server close (qualified; every figure present). Its bank-issue fields are the server's own safeguard and stay there.
 //   DEPARTMENTAL_MANUFACTURING_STATEMENT_V1        the departmental statement requested under server PR #638 (see PERIODIC_REPORTING_DEPARTMENTAL_STATEMENT_CONTRACT_20261218.md):
 //                                                  historical-cutoff rows, figures may be null with a reason, no bank total and no bank-issue right.
-import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261221-pr25";
-import { esc } from "./periodic-reporting-charts.js?v=20261221-pr25";
-import { PdfDoc, textWidth } from "./periodic-reporting-pdf.js?v=20261221-pr25";
-import { footerText } from "./periodic-reporting-footer.js?v=20261221-pr25";
+import { tokenOf, fmtToken, fmtDate, fmtInstant, periodLabel } from "./periodic-reporting-contract.js?v=20261222-pr26";
+import { esc } from "./periodic-reporting-charts.js?v=20261222-pr26";
+import { PdfDoc, textWidth } from "./periodic-reporting-pdf.js?v=20261222-pr26";
+import { footerText } from "./periodic-reporting-footer.js?v=20261222-pr26";
 
 export const BANK_CONTRACT = "BANK_MANUFACTURING_CLOSE_V1";
 export const DEPT_CONTRACT = "DEPARTMENTAL_MANUFACTURING_STATEMENT_V1";
@@ -282,10 +282,9 @@ export function statementLines(st) {
     else { const un = Number(e.unavailable_lines || 0); sub("sub", `Subtotal ${name}`, isTok(e.established_subtotal) ? e.established_subtotal : null, `Established lines only${un ? `; ${plural(un, "line has", "lines have")} no value` : ""}${Number(e.excluded_exception_keys || 0) ? "; some stock excluded" : ""}`, t); }
     if (Number(e.provisional_lines || 0) > 0 && isTok(e.provisional_subtotal)) sub("prov", `Provisional subtotal ${name}`, e.provisional_subtotal, "Reported separately; not in the established subtotal", t);
   }
-  const label = `Grand Total (${sel.map((t) => L[t]).join("+")})`;
-  if (st.complete) sub("grand", label, st.grand, "");
+  if (st.complete) sub("grand", `Grand Total (${sel.map((t) => L[t]).join("+")})`, st.grand, "");
   else {
-    sub("grand", label, null, `Incomplete: no complete total is shown (${whyNoTotal(st)})`);
+    // No blank "Grand Total" row: the reason there is no complete total is one note (noticeLines), the amounts that are established are the rows below.
     const vt = st.vt;
     if (vt && isTok(vt.established_total) && sel.some((t) => t !== "WIP")) sub("avail", "Established amount available, stages shown", vt.established_total, "Not a complete total");
     if (vt && isTok(vt.provisional_total) && Number(st.classes?.PROVISIONAL || 0) > 0) sub("avail", "Provisional amount, separate", vt.provisional_total, "Not established; not in the established amount");
@@ -331,9 +330,18 @@ export const wipEvidenceLine = (st) => { if (!st.partialWip || !(st.incurred || 
   const after = nz(obj(st.data?.historical_wip_evidence?.incurred_material_summary)?.issue_lines_after_cutoff_excluded);
   const parts = [[c.issued, "fully valued"], [c.partial, "partly valued"], [c.uncosted, "issued but not costed"], [c.none, "with no issue recorded"], [c.output, "with output already recorded"]].filter(([n]) => n > 0).map(([n, t]) => `${n} ${t}`);
   return `WIP batches: ${st.incurred.length} (${parts.join(", ")}).${after ? ` ${plural(after, "issue entry", "issue entries")} dated after month-end excluded.` : ""}`; };
+/** The server's valuation footer. With the inline WIP contract its opening sentences (the costing run, already stated in the basis line, and "no WIP quantity or value is shown") are obsolete and contradict the table,
+ *  so only the provisional-lines explanation is kept; for an older server the footer is shown whole. */
+export const footerNotes = (st) => {
+  if (!st.footer) return [];
+  if (!(st.partialWip && (st.incurred || []).length > 0)) return [st.footer];
+  const parts = String(st.footer).split(/(?<=\.)\s+(?=[A-Z])/), i = parts.findIndex((p) => /^Provisional lines\b/.test(p));
+  return i < 0 ? [] : [parts.slice(i).join(" ")];
+};
 export const noticeLines = (st) => {
   const out = [], inline = st.partialWip && (st.incurred || []).length > 0;
   if (inline) out.push(WIP_BASIS_NOTE, wipEvidenceLine(st));
+  if (!st.complete && whyNoTotal(st)) out.push(`No complete total is shown: ${whyNoTotal(st)}.`);
   if ((st.classes?.PROVISIONAL || 0) > 0 || inline) out.push(PROVISIONAL_NOTE);
   for (const n of st.notices || []) {
     if (n.partial) out.push(`${stageLabel(n.stage)} is rebuilt from dated work-log records for a month already closed, so it may be incomplete and is not a full month-end capture.${inline ? "" : " Quantity and value are not established; this is not zero and is in no total."}${n.unresolved ? ` ${plural(n.unresolved, "work-log batch key", "work-log batch keys")} could not be identified and ${n.unresolved === 1 ? "is" : "are"} not listed.` : ""}`);
@@ -356,7 +364,7 @@ export function statementHtml(doc, requested, { exporter } = {}) {
     return `<tr class="${rowClass(l)}">${cells.map((c, i) => `<td${cls(i)}${i === 2 ? ' class="pw-item"' : ""}>${i === 9 && c ? `<small class="pw-why">${esc(c)}</small>` : esc(c)}</td>`).join("")}</tr>`; };
   const body = (st.rows.length ? "" : `<tr><td colspan="10">No inventory lines were returned for the selected stages. That is the server's answer for this month, not a value of zero.</td></tr>`) + lines.map(tr).join("");
   const table = `<section class="pw-stage"><div class="pw-tablewrap"><table class="pw-tbl pw-stmt" data-statement="1"><thead><tr>${COLUMNS.map((h, i) => `<th${cls(i)}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div></section>`;
-  const notes = [...noticeLines(st), ...(st.footer ? [st.footer] : []), ROUNDING_NOTE];
+  const notes = [...noticeLines(st), ...footerNotes(st), ROUNDING_NOTE];
   const counts = classLine(st) ? `<p class="pr-note" role="status" data-valuation-classes="1">Valuation: ${esc(classLine(st))}.</p>` : "";
   return `<article class="pw-doc" data-report="${esc(doc.report_id || "")}" data-statement-root="1">${head}${table}<div class="pw-notes">${counts}${notes.map((t) => `<p class="pr-note" role="status" data-stage-notice="1">${esc(t)}</p>`).join("")}</div>${exporter ? `<footer class="pw-foot"><p data-export-footer="1">${esc(footerText(exporter))}</p></footer>` : ""}</article>`;
 }
@@ -383,7 +391,7 @@ export function statementCsv(doc, requested, { exporter } = {}) {
   if (st.state !== "OK") throw new Error("The statement is not available; no CSV is produced.");
   const numeric = new Set([5, 7, 8]);
   const lines = [CSV_HEADER.map(csvText).join(","), ...csvRows(st).map((row) => row.map((c, i) => (numeric.has(i) && /^-?\d+(\.\d+)?$/.test(String(c)) ? String(c) : csvText(c))).join(","))];
-  const notes = [basisLine(st), observationLine(st), ...noticeLines(st), ...(st.footer ? [st.footer] : []), ...(exporter ? [footerText(exporter)] : [])].filter(Boolean);
+  const notes = [basisLine(st), observationLine(st), ...noticeLines(st), ...footerNotes(st), ...(exporter ? [footerText(exporter)] : [])].filter(Boolean);
   if (notes.length) lines.push("", ...notes.map((n) => [csvText("Note"), csvText(n)].join(",")));
   const body = `\uFEFF${lines.join("\r\n")}\r\n`;
   return new TextEncoder().encode(body);
@@ -409,7 +417,7 @@ export function statementPdf(doc, requested, { exporter } = {}) {
     const bold = SUBS.has(l.t), wrapped = cells.map((v, i) => (i === 2 || i === 4 || i === 9 || i === 1 || i === 3 ? wrap(v, i === 9 ? fs - 0.4 : fs, cw[i] - 7, bold && i === 2) : [v]));
     return { l, cells: wrapped, h: Math.max(...wrapped.map((w) => w.length)) * lh + pad * 2 }; });
   // Pagination: a subtotal / total group never starts a page without the detail line before it. Each note is its own item so a long set of notes can break between notes, never mid-note.
-  const notes = [...noticeLines(st), ...(st.footer ? [st.footer] : []), ROUNDING_NOTE];
+  const notes = [...noticeLines(st), ...footerNotes(st), ROUNDING_NOTE];
   notes.forEach((t, i) => { const w = wrap(t, 6.5, W); items.push({ l: { t: "notes", first: i === 0 }, lines: w, cells: [], h: w.length * 7.8 + (i === 0 ? 9 : 1.5) }); });
   const pages = [[]]; let y = top + 1; const cap = bottom;
   const isTot = (it) => it.l.t !== "line" && it.l.t !== "empty" && !(it.l.t === "notes" && !it.l.first);

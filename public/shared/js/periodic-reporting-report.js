@@ -2,12 +2,12 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261221-pr25";
-import * as M from "./periodic-reporting-model.js?v=20261221-pr25";
-import * as E from "./periodic-reporting-evidence.js?v=20261221-pr25";
-import { footerText } from "./periodic-reporting-footer.js?v=20261221-pr25";
-import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261221-pr25";
-import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261221-pr25";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261222-pr26";
+import * as M from "./periodic-reporting-model.js?v=20261222-pr26";
+import * as E from "./periodic-reporting-evidence.js?v=20261222-pr26";
+import { footerText } from "./periodic-reporting-footer.js?v=20261222-pr26";
+import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261222-pr26";
+import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261222-pr26";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -238,7 +238,7 @@ function reconcile(doc, annexures) {
       const stages = ev.stages.reduce((a, x) => a + x.batches, 0);
       checks.push({ area: "Production", figure: "Batches across the evidence stages", reported: fmtInt(ev.active), basis: `Sum of the stage counts (${ref("annex-evidence-status")})`, value: fmtInt(stages), diff: stages - ev.active });
       const am = annexures.find((a) => a.id === "annex-evidence-missing");
-      if (am) checks.push({ area: "Production", figure: "Batches with no requirement basis", reported: fmtInt(ev.missingEither), basis: `Rows of the missing-basis list (${ref("annex-evidence-missing")})`, value: fmtInt(am.rows.length), diff: am.rows.length - ev.missingEither });
+      if (am) checks.push({ area: "Production", figure: "Batches with a requirement exception", reported: fmtInt(ev.missingEither), basis: `Rows of the missing-basis list (${ref("annex-evidence-missing")})`, value: fmtInt(am.rows.length), diff: am.rows.length - ev.missingEither });
       const ar = annexures.find((a) => a.id === "annex-evidence-rows");
       if (ar) checks.push({ area: "Production", figure: "Every active batch in the evidence rows", reported: fmtInt(ev.active), basis: `Rows of the every-batch evidence list (${ref("annex-evidence-rows")})`, value: fmtInt(ar.rows.length), diff: ar.rows.length - ev.active });
     }

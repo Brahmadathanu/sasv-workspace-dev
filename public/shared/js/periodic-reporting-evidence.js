@@ -3,8 +3,8 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261221-pr25";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261221-pr25";
+import { hasPayload, num, fmtInt, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261222-pr26";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261222-pr26";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -225,7 +225,7 @@ export function requirementExceptionNote(ev, doc) {
     const causes = [x.recipe ? `${fmtInt(x.recipe)} with no recorded recipe` : "", x.pack ? `${fmtInt(x.pack)} with no packing-material basis${x.both ? ` (${fmtInt(x.both)} with neither)` : ""}` : ""].filter(Boolean);
     return `Requirement exceptions have distinct causes${causes.length ? `: ${causes.join(" and ")}` : ""}. The other readings (a later packing stage, residual bulk, not applicable) are listed by cause in the requirement exceptions, each with its own action and some needing none yet. They are record or planning exceptions, not stock shortages.`;
   }
-  if (ev.missingEither) return `${batches(ev.missingEither)} ${ev.missingEither === 1 ? "has" : "have"} a material requirement exception: no recorded mandatory requirement basis (raw material ${fmtInt(ev.missingRm)}, packing material ${fmtInt(ev.missingPm)}, both ${fmtInt(ev.missingBoth)}); a batch missing both is counted once. These are record gaps to close, not stock shortages.`;
+  if (ev.missingEither) return `${batches(ev.missingEither)} ${ev.missingEither === 1 ? "has" : "have"} a material requirement exception (raw material ${fmtInt(ev.missingRm)}, packing material ${fmtInt(ev.missingPm)}, both ${fmtInt(ev.missingBoth)}); a batch with both is counted once. The breakdown by cause is not available for this report. These are record exceptions to review, not stock shortages.`;
   return "Every active batch has a recorded mandatory requirement basis for both raw and packing material.";
 }
 /** One short line for the cards: the two headline planning observations, never a readiness reading. */
@@ -420,6 +420,6 @@ export function priorityView(doc, nItems = 5) {
   }
   if (x?.invalid) out.invalid.push(x.invalid);
   else if (x?.established) out.exc = { active: x.active, evidence: x.evidence, recipe: x.recipe, pack: x.pack, both: x.both, observedAt: x.observedAt, pm: x.pm.map((c) => ({ ...c, action: PM_ACTION[c.code] || "Review the batch evidence", actionNeeded: !/^(LATER_STAGE_PACKING)$/.test(c.code) })), rm: x.rm.filter((c) => c.n > 0).map((c) => ({ ...c, action: RM_ACTION[c.code] || "Review the batch evidence", actionNeeded: !/^(NO_DEFICIT_OBSERVED|HISTORICAL_RM_NOT_APPLICABLE_TO_CURRENT_STAGE|CURRENT_OPERATION_RM_NOT_ESTABLISHED|ROUTINE_STORAGE_RM_NOT_ESTABLISHED)$/.test(c.code) })), note: x.note };
-  else if (x && !x.established) out.invalid.push(`Requirement exceptions are not established (${x.state.replace(/_/g, " ").toLowerCase()}).`);
+  else if (x && !x.established) out.invalid.push(`Requirement exception causes are not available (${x.state.replace(/_/g, " ").toLowerCase()}): the breakdown by cause comes from the material-priority assessment, which is not current. Any batch count of requirement exceptions comes from the independent evidence and is a separate reading.`);
   return out;
 }

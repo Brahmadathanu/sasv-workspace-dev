@@ -41,14 +41,14 @@ test("raw values stay exact and numeric in the CSV; unavailable cells are empty,
 
 test("WIP issued-cost subtotals sit directly after the WIP lines, are separate, and never enter a total", async () => {
   const doc = await get(), st = ST.statementOf(doc, ALL), lines = ST.statementLines(st);
-  assert.deepEqual(lines.map((l) => l.t), ["line", "line", "line", "line", "line", "isub", "isub", "line", "sub", "line", "sub", "grand", "avail"]);
+  assert.deepEqual(lines.map((l) => l.t), ["line", "line", "line", "line", "line", "isub", "isub", "line", "sub", "line", "sub", "avail"]);
   const [s1, s2] = lines.filter((l) => l.t === "isub");
   assert.match(s1.product, /^Subtotal \(A\) — Work in process: fully valued issued cost \(1 batch\)$/); assert.equal(s1.raw.value, "41426.7"); assert.match(s1.remarks, /not stock value; in no total/);
   assert.match(s2.product, /partly valued issued cost \(1 batch\)$/); assert.equal(s2.raw.value, "2500.5");
   const t = text(ST.statementHtml(doc, ALL));
   assert.doesNotMatch(t, /43,927/, "the two lower bounds are never summed on the device");
   assert.equal(lines.find((l) => l.t === "avail").value, "82,819.34", "the established amount is unchanged by the WIP evidence");
-  assert.equal(lines.find((l) => l.t === "grand").value, "");
+  assert.equal(lines.find((l) => l.t === "grand"), undefined);
   assert.equal(lines.filter((l) => l.t !== "line").every((l) => l.no === ""), true, "subtotal rows carry no serial number");
 });
 

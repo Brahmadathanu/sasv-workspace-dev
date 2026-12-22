@@ -67,7 +67,7 @@ test("missing figures are never invented: null stays blank, totals are withheld,
   assert.equal(st.state, "OK"); assert.equal(st.complete, false); assert.equal(st.unvalued, 1); assert.equal(st.grand, null);
   const line = ST.tableModel(st).find((r) => r.batch === "A102");
   assert.deepEqual([line.rate, line.value, line.remarks], ["", "", "No value: no rate for product at cutoff"]);
-  assert.match(text(ST.statementHtml(doc, ALL)), /Incomplete: no complete total is shown \(1 line has no value yet/);
+  assert.match(text(ST.statementHtml(doc, ALL)), /No complete total is shown: 1 line has no value yet/);
   const cells = Buffer.from(ST.statementCsv(doc, ALL)).toString("utf8").split("\r\n").map((l) => l.split(",")).find((c) => c[3] === "A102");
   assert.deepEqual([cells[5], cells[7], cells[8]], ["300.5", "", ""]);
   assert.doesNotMatch(pdfOf(ST.statementPdf(doc, ALL)), /Statement total/);
@@ -170,10 +170,10 @@ test("a standard-cost WIP estimate is never an evidenced value: separate label, 
   assert.equal(st.state, "OK"); assert.equal(st.complete, false); assert.equal(st.grand, null);
   const wip = ST.tableModel(st).filter((r) => r.stage === "Work in process");
   assert.ok(wip.length && wip.every((r) => /^[\d,]+(\.\d+)?$/.test(r.value) && /Standard-cost estimate; not an evidenced value/.test(r.remarks)));
-  const gl = ST.statementLines(st).find((l) => l.t === "grand"); assert.equal(gl.value, ""); assert.match(gl.remarks, /Incomplete/);
+  assert.equal(ST.statementLines(st).find((l) => l.t === "grand"), undefined); assert.ok(ST.noticeLines(st).some((n) => /^No complete total is shown: /.test(n)));
   const html = text(ST.statementHtml(doc, ALL));
   assert.match(html, /Work in process is a standard batch cost estimate, not an evidenced inventory value; it is in no total/);
-  assert.match(html, /Incomplete: no complete total is shown \(.*work in process is only a standard-cost estimate/);
+  assert.match(html, /No complete total is shown: .*work in process is only a standard-cost estimate/);
   assert.match(pdfOf(ST.statementPdf(doc, ALL)), /standard batch cost estimate/);
   const csv = Buffer.from(ST.statementCsv(doc, ALL)).toString("utf8");
   assert.match(csv, /Standard-cost estimate; not an evidenced value/); assert.match(csv, /Note,"?Work in process is a standard batch cost estimate/);

@@ -1,9 +1,9 @@
 // Periodic Management Reporting — annexures: the complete detail behind the executive pages.
 // Each annexure is { id, title, note, cols:[{h, n?}], rows:[[text...]], count }. Rendering is chunked on screen and complete in print/PDF.
-import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261221-pr25";
-import * as M from "./periodic-reporting-model.js?v=20261221-pr25";
-import * as E from "./periodic-reporting-evidence.js?v=20261221-pr25";
-import { esc } from "./periodic-reporting-charts.js?v=20261221-pr25";
+import { fmtInt, fmtQty, fmtPkg, fmtInr, fmtInrFull, fmtPct, fmtDate, fmtDateShort, fmtInstant, SECTION_LABELS, statusInfo, reasonLabel, scopeLabel, hasPayload } from "./periodic-reporting-contract.js?v=20261222-pr26";
+import * as M from "./periodic-reporting-model.js?v=20261222-pr26";
+import * as E from "./periodic-reporting-evidence.js?v=20261222-pr26";
+import { esc } from "./periodic-reporting-charts.js?v=20261222-pr26";
 import { yieldText, exceptionReason, evidenceLabel, measureLabel, pipelineStateLabel } from "./ei-production-model.js?ei-r8=24";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation } from "./ei-alerts-model.js?ei-r8=24";
@@ -76,7 +76,7 @@ export function buildAnnexures(doc) {
       [{ h: "Stage" }, { h: "Material" }, { h: "Planning status" }, { h: "Reading" }, { h: "Batches", n: 1 }],
       st.map((r) => [r.stage, r.kind, r.status, r.reading, fmtInt(r.n)])));
     const mb = E.missingBasisRows(ev, doc);
-    if (mb) push(A("annex-evidence-missing", "Material planning evidence — batches with no requirement basis", "Each batch lacks a recorded mandatory raw-material or packing-material requirement basis. A missing basis is a record gap to close: it is not a stock shortage, and not-applicable is never assumed for an absent SKU or route.",
+    if (mb) push(A("annex-evidence-missing", "Material planning evidence — batches with a requirement exception", "Each batch has a requirement exception: a recorded raw-material or packing-material requirement is missing or needs review. An exception is a record issue to resolve: it is not a stock shortage, and not-applicable is never assumed for an absent SKU or route.",
       [{ h: "Product" }, { h: "Batch" }, { h: "Stage" }, { h: "Basis missing" }, { h: "Raw-material evidence" }, { h: "Packing evidence" }, { h: "What to do" }],
       mb.map((r) => [r.product, r.batch, r.stage, r.kinds, r.rmEvidence, r.pmEvidence, r.action])));
     const all = E.evidenceRowsAll(ev, doc);

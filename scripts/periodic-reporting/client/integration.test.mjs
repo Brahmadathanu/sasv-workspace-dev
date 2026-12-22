@@ -207,7 +207,7 @@ test("Manufacturing statement: a line without a rate stays blank, no total is sh
   await p.click('.pr-lens .xs-tabs [data-act="kind"][data-k="wip"]');
   await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pw-doc");
   const t = await p.locator(".pr-lens .pw-doc").innerText();
-  assert.match(t, /No rate for product at cutoff/i); assert.match(t, /Incomplete: no complete total is shown \(1 line has no value yet/);
+  assert.match(t, /No rate for product at cutoff/i); assert.match(t, /No complete total is shown: 1 line has no value yet/);
   assert.doesNotMatch(t, /Statement total/);
   const [csvDl] = await Promise.all([p.waitForEvent("download"), p.click('.pr-lens [data-act="csv"]')]);
   const cells = csvCells(fs.readFileSync(await csvDl.path(), "utf8")), line = cells.find((c) => c[3] === "A102");
@@ -485,7 +485,7 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024]]) {
     await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pw-doc");
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, "the statement does not widen the page; the table scrolls inside its own frame");
     const t = await p.locator(".pr-lens .pw-doc").innerText();
-    assert.match(t, /standard batch cost/i); assert.match(t, /no complete total is shown/); assert.match(t, /not an evidenced inventory value/);
+    assert.match(t, /standard batch cost/i); assert.match(t, /no complete total is shown/i); assert.match(t, /not an evidenced inventory value/);
     await app.close();
   });
 }

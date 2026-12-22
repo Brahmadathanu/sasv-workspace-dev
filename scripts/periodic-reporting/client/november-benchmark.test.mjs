@@ -44,10 +44,10 @@ test("November benchmark: ten columns, continuous serials, inline WIP figures, s
   assert.ok(wip.every((l) => l.qty !== "" && l.uom !== ""), "every WIP batch size is shown, with its unit, even where no cost exists");
   assert.equal(wip.filter((l) => l.rate !== "").length, 43); assert.equal(wip.filter((l) => l.value !== "").length, 43, "blank, never zero, where the value is unavailable");
   assert.ok(wip.filter((l) => l.status === "Cost unavailable").every((l) => l.rate === "" && l.value === "" && l.remarks));
-  // Placement: each stage's subtotals come directly after that stage's last detail line; the grand row and the separate amounts come last.
+  // Placement: each stage's subtotals come directly after that stage's last detail line; the separate amounts come last (there is no blank grand-total row).
   const kinds = lines.map((l) => (l.t === "line" ? l.token : l.t)), seq = kinds.filter((k, i) => k !== kinds[i - 1]);
-  assert.deepEqual(seq, ["WIP", "isub", "FG_BULK", "sub", "prov", "BOTTLED", "sub", "prov", "grand", "avail"]);
-  assert.equal(lines.filter((l) => l.t === "grand")[0].value, "", "no combined inventory grand total");
+  assert.deepEqual(seq, ["WIP", "isub", "FG_BULK", "sub", "prov", "BOTTLED", "sub", "prov", "avail"]);
+  assert.equal(lines.filter((l) => l.t === "grand").length, 0, "no combined inventory grand total, and no blank row for one");
   assert.ok(!lines.some((l) => /7,05,017/.test(l.value)), "the combined issue cost is not added or shown on the statement");
   const html = ST.statementHtml(doc, ALL), t = text(html);
   assert.doesNotMatch(t, /Annexure|lower bound|No basis|[A-Z]+_[A-Z_]+/); assert.match(t, /4 finished bulk stock balances are excluded pending reconciliation/); assert.match(t, /5 bottled stock balances are excluded pending reconciliation/);
