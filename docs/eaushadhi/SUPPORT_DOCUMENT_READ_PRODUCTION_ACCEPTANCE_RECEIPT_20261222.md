@@ -51,3 +51,6 @@ The read checks were run through the execute-SQL connector with the viewer, edit
 Production server closure for the support-document read extension and the D1/D2 corrections is **accepted** on the checks above. No discrepancy was found.
 
 Still separate operational gates (not performed here): real PDF byte verification, changed-object fixture, Product 262 read-only portal reconciliation, signed-in PWA/Electron/WP09 acceptance, and the final client integration on #665.
+
+## 7. Independent verification (ChatGPT, as relayed by the owner)
+Recorded as reported, not re-executed by the deploying session: both exact migration versions; all seven ledger statements matched against the approved source files; seven function fingerprints matched; readiness view access restrictions preserved; 931 unique products; unchanged status partition; ACTIVE verifier version 2 with JWT enabled. The limitations in section 5 and the operational gates at the end of section 6 stand unchanged.
