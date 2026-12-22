@@ -47,14 +47,13 @@ const helperSrc = [
   extractNamed(src, "canonicalMaterialClassCode"),
   extractNamed(src, "canonicalMaterialClassText"),
   extractNamed(src, "displayMaterialClassCode"),
-  extractNamed(src, "displayMaterialClassText"),
   extractNamed(src, "materialClassIdFromCategoryCode"),
 ].join("\n");
 
 let helpers = null;
 try {
   helpers = new Function(
-    `${helperSrc}\nreturn {\n  canonicalMaterialClassCode,\n  canonicalMaterialClassText,\n  displayMaterialClassCode,\n  displayMaterialClassText,\n  materialClassIdFromCategoryCode,\n};`,
+    `${helperSrc}\nreturn {\n  canonicalMaterialClassCode,\n  canonicalMaterialClassText,\n  displayMaterialClassCode,\n  materialClassIdFromCategoryCode,\n};`,
   )();
 } catch (err) {
   assert(false, `helper eval failed: ${err.message}`);
@@ -65,7 +64,6 @@ if (helpers) {
     canonicalMaterialClassCode,
     canonicalMaterialClassText,
     displayMaterialClassCode,
-    displayMaterialClassText,
     materialClassIdFromCategoryCode,
   } = helpers;
 
@@ -101,10 +99,6 @@ if (helpers) {
   assert(
     displayMaterialClassCode("PLM") === "PM",
     "displayMaterialClassCode wraps canonical helper",
-  );
-  assert(
-    displayMaterialClassText("PLM") === "PM",
-    "displayMaterialClassText wraps canonical helper",
   );
 
   assert(materialClassIdFromCategoryCode("RM") === 1, "RM -> material_class_id 1");

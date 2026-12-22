@@ -74,11 +74,6 @@ function applyPermissionUi() {
     if (canonicalInventoryPreview) banner.textContent = "Inventory review · Read only";
   }
 
-  for (const id of ["canonicalPlannerPreview", "canonicalJitPreview"]) {
-    const panel = qs(id);
-    if (panel) panel.hidden = !(canonicalConsumption && hasAccess);
-  }
-
   const moreActions = qs("prSecondaryActions");
   if (moreActions) {
     // View-only users get no menu of writer actions at all (not merely disabled items).
@@ -213,18 +208,6 @@ async function rpcPecIndentLines(indentId) {
   return asRpcRows(data);
 }
 
-async function rpcPecPurchaseExcess() {
-  const { data, error } = await supabase.rpc("proc_pec_purchase_excess");
-  if (error) throw error;
-  return asRpcRows(data);
-}
-
-async function rpcPecExcessAcceptanceAudit() {
-  const { data, error } = await supabase.rpc("proc_pec_excess_acceptance_audit");
-  if (error) throw error;
-  return asRpcRows(data);
-}
-
 async function rpcPecBuylistMaterialClassOptions() {
   const { data, error } = await supabase.rpc(
     "proc_pec_buylist_material_class_options",
@@ -260,13 +243,6 @@ async function rpcPecVendorDetails(vendorIds) {
   });
   if (error) throw error;
   return asRpcRows(data);
-}
-
-function ilikeContains(haystack, needle) {
-  if (!needle) return true;
-  return String(haystack ?? "")
-    .toLowerCase()
-    .includes(String(needle).toLowerCase());
 }
 
 function compareNumAsc(a, b) {
@@ -686,12 +662,6 @@ function createFeed(cfg) {
     fill: maybeFill,
   };
   return feed;
-}
-
-function slicePage(rows, page, pageSize) {
-  const size = Number(pageSize || DEFAULT_PAGE_SIZE);
-  const start = Number(page || 0) * size;
-  return rows.slice(start, start + size);
 }
 
 let prLineAll = [];
@@ -1416,10 +1386,6 @@ function canonicalMaterialClassText(value) {
 
 function displayMaterialClassCode(code) {
   return canonicalMaterialClassCode(code);
-}
-
-function displayMaterialClassText(text) {
-  return canonicalMaterialClassText(text);
 }
 
 function normalizeRmProcurementMode(row) {
@@ -2424,12 +2390,6 @@ function isVendorAssignmentCleared(row) {
 function getActionQueueAssignedVendorLabel(row) {
   if (isVendorAssignmentCleared(row)) return "UNASSIGNED";
   return row?.resolved_vendor_name || "";
-}
-
-function getActionQueueAssignedVendorRate(row) {
-  if (isVendorAssignmentCleared(row)) return null;
-  const rate = row?.resolved_rate;
-  return rate == null || rate === "" ? null : rate;
 }
 
 function hasActionQueueResolvedVendor(row) {
@@ -4207,7 +4167,15 @@ function wireLiveSearchInput({ inputId, clearId, onSearch, debounceMs = 220 }) {
       });
   };
 
-  const runSearchDebounced = debounce(runSearch, debounceMs);
+  let searchTimer = null;
+  const cancelScheduledSearch = () => {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+  };
+  const runSearchNow = () => {
+    cancelScheduledSearch();
+    return runSearch();
+  };
 
   const syncClearBtn = () => {
     if (!clearBtn) return;
@@ -4218,13 +4186,14 @@ function wireLiveSearchInput({ inputId, clearId, onSearch, debounceMs = 220 }) {
 
   input.addEventListener("input", () => {
     syncClearBtn();
-    runSearchDebounced();
+    cancelScheduledSearch();
+    searchTimer = setTimeout(runSearchNow, debounceMs);
   });
 
   input.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    runSearch();
+    runSearchNow();
   });
 
   if (clearBtn) {
@@ -4232,7 +4201,7 @@ function wireLiveSearchInput({ inputId, clearId, onSearch, debounceMs = 220 }) {
       if (!input.value) return;
       input.value = "";
       syncClearBtn();
-      runSearch();
+      runSearchNow();
       input.focus();
     });
   }
@@ -9215,95 +9184,6 @@ function exportPrFormPdf(pr) {
   }
 }
 
-async function runCanonicalPlannerPreview(event) {
-  event.preventDefault();
-  if (!canonicalConsumption || !canAccessModule()) return;
-
-  const form = event.currentTarget;
-  const fields = new FormData(form);
-  const status = qs("canonicalPlannerResult");
-  const results = qs("canonicalPlannerRows");
-  const submit = form.querySelector('button[type="submit"]');
-  const materialClass = Number(fields.get("materialClass"));
-  const planner = fields.get("planner");
-  results.replaceChildren();
-  if (fields.get("end") < fields.get("start")) {
-    status.textContent = "Select a valid planning range.";
-    return;
-  }
-  submit.disabled = true;
-  status.textContent = "Loading canonical planning review…";
-  try {
-    const { data, error } = await supabase.rpc("proc_pec_inventory_plan_preview", {
-      p_planner: planner,
-      p_start: `${fields.get("start")}-01`,
-      p_end: `${fields.get("end")}-01`,
-      p_class: materialClass,
-      p_rm_scope: materialClass === 1 ? fields.get("scope") : "normal",
-      p_method: fields.get("method"),
-      p_compare_history: fields.has("compare"),
-    });
-    if (error) throw error;
-    if (!canAccessModule()) return;
-
-    const materials = asRpcRows(data);
-    status.textContent = `${materials.length} material lines · Recommendations withheld pending physical stock verification.`;
-    const operationalPlan = planner === "s5" && materialClass === 5;
-    results.innerHTML = materials.map(row => `<details>
-      <summary>${esc(row.stock_item_name)} · ${esc(row.uom_code ?? "—")} · ${esc(row.consumption_status)}</summary>
-      <p>${operationalPlan ? "Operational plan" : "Recorded MRP net"} ${esc(ccfPreviewNumber(operationalPlan ? row.planned_gross_qty : row.mrp_net_qty))}
-      · Open indents ${esc(ccfPreviewNumber(row.outstanding_indent_qty))}
-      · 12-month replenishment use ${esc(ccfPreviewNumber(row.usage_12m))}
-      · Period consumption ${esc(ccfPreviewNumber(row.period_consumption))}</p>
-    </details>`).join("");
-  } catch (error) {
-    status.textContent = `Planning review unavailable: ${pecErrText(error)}`;
-  } finally {
-    submit.disabled = false;
-  }
-}
-
-async function runCanonicalJitPreview(event) {
-  event.preventDefault();
-  if (!canonicalConsumption || !canAccessModule()) return;
-  const form = event.currentTarget;
-  const result = qs("canonicalJitResult");
-  const rows = qs("canonicalJitRows");
-  const submit = form.querySelector('button[type="submit"]');
-  const start = form.elements.namedItem("start").value;
-  const end = form.elements.namedItem("end").value;
-  if (!start || !end || end < start) {
-    result.textContent = "Select a valid planning period.";
-    return;
-  }
-
-  submit.disabled = true;
-  rows.replaceChildren();
-  result.textContent = "Loading JIT comparison…";
-  try {
-    const { data, error } = await supabase.rpc("proc_pec_jit_mrp_plan_canonical_preview", {
-      p_start: `${start}-01`,
-      p_end: `${end}-01`,
-      p_compare_consumption: true,
-    });
-    if (error) throw error;
-    if (!canAccessModule()) return;
-    const materials = asRpcRows(data);
-    result.textContent = `${materials.length} material lines · Physical stock pending reconciliation.`;
-    rows.innerHTML = materials.map(row => `<tr>
-      <td>${esc(row.stock_item_name)} · ${esc(row.uom_code ?? "—")}</td>
-      <td>${esc(ccfPreviewNumber(row.mrp_net_qty))}</td>
-      <td>${esc(ccfPreviewNumber(row.outstanding_indent_qty))}</td>
-      <td>${esc(ccfPreviewNumber(row.usage_12m))}</td>
-      <td>${esc(row.consumption_status ?? "NO_DATA")}</td>
-    </tr>`).join("");
-  } catch (error) {
-    result.textContent = `JIT preview unavailable: ${pecErrText(error)}`;
-  } finally {
-    submit.disabled = false;
-  }
-}
-
 // PEC S4: read-only consumption-coverage review for saved PRs.
 // This surface deliberately contains no quantity-writing action.
 let ccfPreviewRows = [];
@@ -10572,8 +10452,6 @@ function wirePrControls() {
   // PR detail modal
   qs("btnPrViewClose").addEventListener("click", closePrViewModal);
   qs("btnPrCoveragePreview")?.addEventListener("click", openCcfPreview);
-  qs("canonicalPlannerForm")?.addEventListener("submit", runCanonicalPlannerPreview);
-  qs("canonicalJitForm")?.addEventListener("submit", runCanonicalJitPreview);
   qs("btnCcfPreviewClose")?.addEventListener("click", closeCcfPreview);
   qs("btnCcfPreviewDone")?.addEventListener("click", closeCcfPreview);
   qs("ccfPreviewFilter")?.addEventListener("change", renderCcfPreview);
@@ -11344,11 +11222,6 @@ function populateVwlOperationalVendorFilter(rows, presetOptions = null) {
   }
 }
 
-function countVwlOperationalBuckets(rows) {
-  return new Set((rows || []).map((row) => getVwlOperationalBucketKey(row)))
-    .size;
-}
-
 function normalizeRateStatus(row) {
   const explicit = String(row?.rate_status ?? "").trim();
   if (CANONICAL_RATE_STATUSES.has(explicit)) return explicit;
@@ -11820,14 +11693,6 @@ function normalizeVwlBreakdown(raw) {
     rm_scope: entry?.rm_scope ?? null,
     rm_scope_label: entry?.rm_scope_label ?? null,
   }));
-}
-
-function isVwlLocalVariableSupplier(line) {
-  return (
-    String(line?.actual_vendor_type ?? "")
-      .trim()
-      .toUpperCase() === "LOCAL_VARIABLE_SUPPLIER"
-  );
 }
 
 function getVwlActualVendorName(line) {
@@ -13242,23 +13107,6 @@ async function fetchAllVendorBuylistPagedRows({
   return rows;
 }
 
-async function fetchVendorBuylistFilteredRows({
-  signal = null,
-  params = null,
-} = {}) {
-  const { data, error } = await withVwlAbortSignal(
-    supabase.rpc(
-      "proc_vendorwise_buylist_filtered",
-      params || buildVwlRpcFilterParams(),
-    ),
-    signal,
-  );
-
-  if (error) throw error;
-
-  return data || [];
-}
-
 const vwlFeed = createFeed({
   name: "vwl",
   scrollId: "vwlScroll",
@@ -13488,14 +13336,6 @@ function pdfSafeText(value) {
   return String(value ?? "")
     .replace(/\s+/g, " ")
     .trim();
-}
-
-function pdfMoney(value) {
-  const n = Number(value || 0);
-  return n.toLocaleString("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
 }
 
 function pdfOptionalMoney(value, fallback = "—") {

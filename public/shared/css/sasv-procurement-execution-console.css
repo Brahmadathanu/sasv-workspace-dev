@@ -304,7 +304,6 @@ body.sasv-pec .card {
   border-radius: var(--sasv-radius-md, 8px);
   box-shadow: var(--sasv-shadow-sm);
 }
-body.sasv-pec .section-title,
 body.sasv-pec .card h2 {
   margin: 0;
   font-size: var(--sasv-text-lg, 1rem);
@@ -549,16 +548,6 @@ body.sasv-pec .pec-refresh-title {
 body.sasv-pec .pec-refresh-subtitle,
 body.sasv-pec .pec-refresh-message {
   color: var(--sasv-text-muted);
-}
-body.sasv-pec .pec-vendor-mapping-note {
-  margin: 8px 0 0;
-  padding: 8px 10px;
-  border-radius: var(--sasv-radius-sm, 6px);
-  border: 1px solid var(--sasv-info-border);
-  background: var(--sasv-info-bg);
-  color: var(--sasv-info);
-  font-size: var(--sasv-text-xs, 0.75rem);
-  line-height: 1.4;
 }
 
 /* Save-succeeded-but-refresh-failed notice in the indent modal (C2) */

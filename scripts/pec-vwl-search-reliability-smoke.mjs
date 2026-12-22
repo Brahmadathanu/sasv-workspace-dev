@@ -65,7 +65,6 @@ const code = [
     "buildVwlRpcFilterParams",
     "withVwlAbortSignal",
     "refreshVwlSplitLookup",
-    "fetchVendorBuylistFilteredRows",
     "loadVendorBuylist",
     "fetchAllVendorBuylistRows",
   ].map(extractFunction),
@@ -154,8 +153,7 @@ const tick = () => new Promise((r) => setImmediate(r));
 const main = (h) =>
   h.calls.filter(
     (c) =>
-      c.name === "proc_vendorwise_buylist_operational_paged" ||
-      c.name === "proc_vendorwise_buylist_filtered",
+      c.name === "proc_vendorwise_buylist_operational_paged",
   );
 const split = (h) =>
   h.calls.filter((c) => c.name === "proc_vendorwise_buylist_split_items");
@@ -435,10 +433,8 @@ const type = (h, q) => {
 // static contract guards
 assert(/p_q: q \|\| null/.test(src), "RPC contract keeps p_q");
 assert(
-  !/Promise\.all\(\[\s*fetchVendorBuylistFilteredRows\(\),\s*refreshVwlSplitLookup\(\)/.test(
-    src,
-  ),
-  "list render no longer awaits split lookup unconditionally",
+  !/async function fetchVendorBuylistFilteredRows\(/.test(src),
+  "obsolete unpaged list helper removed; paged list and export retained",
 );
 
 if (fails.length) {
