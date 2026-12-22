@@ -5,6 +5,7 @@ on:
       - 'supabase/migrations/20261215174138_ei_periodic_reporting_v1.sql'
       - 'supabase/migrations/20261216105254_ei_periodic_report_on_demand_v1.sql'
       - 'supabase/migrations/20261222110046_ei_final_closure_traded_products_641.sql'
+      - 'supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql'
       - 'scripts/periodic-reporting/**'
       - 'docs/executive-intelligence-r2/PERIODIC_REPORTING_*'
       - '.github/workflows/periodic-reporting.yml'
@@ -67,3 +68,15 @@ jobs:
           set -euo pipefail
           test -x "$POSTGREST"
           bash scripts/periodic-reporting/ei-final-closure-641-run.sh
+
+      - name: EI final closure stock/fill origin-split correction candidate (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+          POSTGREST: ${{ github.workspace }}/scripts/periodic-reporting/postgrest
+        run: |
+          set -euo pipefail
+          test -x "$POSTGREST"
+          bash scripts/periodic-reporting/ei-final-closure-641-origin-run.sh
