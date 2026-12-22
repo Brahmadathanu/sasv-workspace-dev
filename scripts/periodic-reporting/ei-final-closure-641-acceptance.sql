@@ -108,7 +108,7 @@ INSERT INTO public.fixture_bulk VALUES (100,'2026-12-01',50,10,5,20,50,50,0,fals
 SELECT pg_temp.ok((SELECT count(*) FROM public.v_product_bulk_consolidated_effective WHERE product_id=100)=1 AND (SELECT count(*) FROM public.v_product_bulk_consolidated_effective WHERE product_id=(SELECT product_id FROM r2))=0, 'effective planning view: traded excluded, manufactured retained');
 
 -- alias identity and canonical stock reconciliation ---------------------------------------------------------------------------------
-SELECT pg_temp.ok(public.sku_alias_identity(E'AGARBATHI \u2013  JASMIN\u00a027 GM') = 'agarbathi - jasmin 27 gm' AND public.sku_alias_identity(E'\ufeffHONEY\t250 GM ') = 'honey 250 gm' AND public.sku_alias_identity('  ') IS NULL, 'identity covers dash, NBSP, BOM, control, spacing');
+SELECT pg_temp.ok(public.normalize_key(E'AGARBATHI \u2013  JASMIN 27 GM') = 'agarbathi - jasmin 27 gm' AND public.normalize_key('  ') = '' AND public.normalize_key(chr(65279)||'HONEY 250 GM') <> public.normalize_key('HONEY 250 GM'), 'canonical identity = normalize_key: dash/spacing equal; a BOM-prefixed name is a DIFFERENT identity in sales AND stock (consistent, visible exception)');
 INSERT INTO public.godowns(id,code) VALUES (1,'HO_IK'),(2,'KKD'),(3,'HO_OK');
 INSERT INTO public.godown_aliases(alias_text,godown_id) VALUES ('Head Office Depot - IK',1),('Kozhikode Depot',2),('Head Office Depot - OK',3);
 INSERT INTO public.sku_aliases(alias_text,sku_id) SELECT 'CHARMA FIXTURE 75 GM', sku_id FROM s1 UNION ALL SELECT 'CHARMA FIXTURE 75 GM MRP ?68/-', sku_id FROM s1 UNION ALL SELECT 'CHARMA FIXTURE 75 GM - ?35/-', sku_id FROM s1
@@ -131,8 +131,8 @@ CREATE TEMP TABLE snap1 AS SELECT * FROM public.sku_stock_snapshot;
 SELECT public.push_stock_snapshot_from_aliases('2026-12-22');
 SELECT pg_temp.ok((SELECT count(*) FROM (SELECT * FROM public.sku_stock_snapshot EXCEPT SELECT * FROM snap1) a)=0 AND (SELECT count(*) FROM public.sku_stock_snapshot)=6, 'republication is idempotent');
 -- both normalisation paths: sales-style normalize_key and stock identity agree on every alias; no alias collision under the shared identity
-SELECT pg_temp.ok((SELECT count(*) FROM public.sku_aliases WHERE public.normalize_key(alias_text) IS DISTINCT FROM public.sku_alias_identity(alias_text))=0, 'sales and stock identities agree for clean aliases');
-SELECT pg_temp.ok((SELECT count(*) FROM (SELECT public.sku_alias_identity(alias_text) FROM public.sku_aliases GROUP BY 1 HAVING count(*)>1) c)=0, 'no alias identity collision');
+SELECT pg_temp.ok((SELECT count(*) FROM public.sku_aliases WHERE public.normalize_key(alias_text) IS NULL OR public.normalize_key(alias_text) = '')=0, 'no empty alias identity');
+SELECT pg_temp.ok((SELECT count(*) FROM (SELECT public.normalize_key(alias_text) FROM public.sku_aliases GROUP BY 1 HAVING count(*)>1) c)=0, 'no alias identity collision (production unique index uq_sku_aliases_normalized_alias_text)');
 
 -- Stock Checker contract ----------------------------------------------------------------------------------------------------------
 INSERT INTO public.fixture_activation_ready(sku_id,mrp,selling) VALUES (1001,true,true) ON CONFLICT DO NOTHING;

@@ -80,11 +80,22 @@ INSERT INTO seed_manifest VALUES
 CREATE TEMP TABLE seed_before ON COMMIT DROP AS
  SELECT 'stock_unmapped_rows' k, count(*)::numeric v FROM public.v_unmapped_stock_today
  UNION ALL SELECT 'stock_unmapped_value', coalesce(sum(stock_value),0) FROM public.v_unmapped_stock_today
- UNION ALL SELECT 'stock_unmapped_target_value', coalesce(sum(u.stock_value),0) FROM public.v_unmapped_stock_today u JOIN seed_manifest m ON public.sku_alias_identity(m.raw_alias)=public.sku_alias_identity(u.tally_item_name)
+ UNION ALL SELECT 'stock_unmapped_target_value', coalesce(sum(u.stock_value),0) FROM public.v_unmapped_stock_today u JOIN seed_manifest m ON public.normalize_key(m.raw_alias)=public.normalize_key(u.tally_item_name)
  UNION ALL SELECT 'stock_raw_value', coalesce(sum(stock_value),0) FROM public.tally_stock_by_name WHERE as_of_date = current_setting('seed.date')::date
  UNION ALL SELECT 'stock_raw_qty', coalesce(sum(qty_units),0) FROM public.tally_stock_by_name WHERE as_of_date = current_setting('seed.date')::date
  UNION ALL SELECT 'snapshot_rows', count(*)::numeric FROM public.sku_stock_snapshot WHERE as_of_date = current_setting('seed.date')::date
  UNION ALL SELECT 'snapshot_value', coalesce(sum(stock_value),0) FROM public.sku_stock_snapshot WHERE as_of_date = current_setting('seed.date')::date;
+
+-- sales attribution evidence (real resolver views: v_sales_daily_normalized = mapped, v_sales_unmapped_skus = SKU-unresolved) for the stock month-to-date and the stock day
+CREATE TEMP TABLE seed_sales_before ON COMMIT DROP AS
+ WITH w(label, d_from, d_to) AS (VALUES ('day', current_setting('seed.date')::date, current_setting('seed.date')::date), ('mtd', date_trunc('month', current_setting('seed.date')::date)::date, current_setting('seed.date')::date))
+ SELECT w.label, (SELECT coalesce(sum(billed_amount_value),0) FROM public.tally_sales_vreg_snapshot r WHERE r.voucher_date BETWEEN w.d_from AND w.d_to) raw_value,
+  (SELECT coalesce(sum(billed_amount),0) FROM public.v_sales_daily_normalized m WHERE m.sales_date BETWEEN w.d_from AND w.d_to) mapped_value,
+  (SELECT coalesce(sum(r.billed_amount_value),0) FROM public.tally_sales_vreg_snapshot r WHERE r.voucher_date BETWEEN w.d_from AND w.d_to AND NOT EXISTS (SELECT 1 FROM public.sku_aliases a WHERE public.normalize_key(a.alias_text)=public.normalize_key(r.tally_item_name))) unmapped_value,
+  (SELECT count(*) FROM public.v_sales_unmapped_skus u WHERE u.sales_date BETWEEN w.d_from AND w.d_to) unmapped_rows_view,
+  (SELECT count(*) FROM public.tally_sales_vreg_snapshot r WHERE r.voucher_date BETWEEN w.d_from AND w.d_to AND NOT EXISTS (SELECT 1 FROM public.sku_aliases a WHERE public.normalize_key(a.alias_text)=public.normalize_key(r.tally_item_name))) unmapped_rows_raw,
+  (SELECT coalesce(sum(billed_amount_value),0) FROM public.tally_sales_vreg_snapshot r JOIN seed_manifest m ON public.normalize_key(m.raw_alias)=public.normalize_key(r.tally_item_name) WHERE r.voucher_date BETWEEN w.d_from AND w.d_to
+     AND NOT EXISTS (SELECT 1 FROM public.sku_aliases a WHERE public.normalize_key(a.alias_text)=public.normalize_key(r.tally_item_name))) target_unmapped_value FROM w;
 
 DO $seed$
 DECLARE
@@ -113,13 +124,17 @@ BEGIN
   RAISE NOTICE 'SEED_TAXONOMY % -> % (%)', r.product_item, v_sg, v_chain;
  END LOOP;
  IF (SELECT count(*) FROM jsonb_object_keys(v_map)) <> (SELECT count(DISTINCT product_item) FROM seed_manifest) THEN RAISE EXCEPTION 'SEED_PRECONDITION: sg_map has entries that are not in the manifest'; END IF;
- IF EXISTS (SELECT 1 FROM seed_manifest GROUP BY public.sku_alias_identity(raw_alias) HAVING count(*) > 1) THEN RAISE EXCEPTION 'SEED_PRECONDITION: manifest alias identity collision'; END IF;
+ IF EXISTS (SELECT 1 FROM seed_manifest GROUP BY public.normalize_key(raw_alias) HAVING count(*) > 1) THEN RAISE EXCEPTION 'SEED_PRECONDITION: manifest alias identity collision'; END IF;
  IF (SELECT count(*) FROM seed_manifest) <> 14 OR (SELECT count(DISTINCT product_item) FROM seed_manifest) <> 8
     OR (SELECT count(DISTINCT (product_item, pack, uom)) FROM seed_manifest) <> 10 THEN RAISE EXCEPTION 'SEED_PRECONDITION: manifest shape is not 8 products / 10 SKUs / 14 aliases'; END IF;
- FOR r IN SELECT m.raw_alias, a.sku_id FROM seed_manifest m JOIN public.sku_aliases a ON public.sku_alias_identity(a.alias_text) = public.sku_alias_identity(m.raw_alias) LOOP
+ FOR r IN SELECT m.raw_alias, a.sku_id FROM seed_manifest m JOIN public.sku_aliases a ON public.normalize_key(a.alias_text) = public.normalize_key(m.raw_alias) LOOP
   -- a pre-existing alias is accepted only if it already points at the SKU this manifest line resolves to (checked after SKU resolution below)
   RAISE NOTICE 'SEED_NOTE: alias already registered: % -> sku %', r.raw_alias, r.sku_id;
  END LOOP;
+ -- a manifest identity must not already carry an incompatible Sales scope classification (it would turn into CLASSIFICATION_CONFLICT)
+ IF to_regclass('public.sales_item_scope') IS NOT NULL AND EXISTS (SELECT 1 FROM seed_manifest m JOIN public.sales_item_scope c ON c.alias_key = public.normalize_key(m.raw_alias) WHERE c.scope NOT IN ('UNCLASSIFIED','SASV_HISTORICAL_PACK','SASV_SAMPLE')) THEN
+  RAISE EXCEPTION 'SEED_CONFLICT: a manifest alias already has a Sales scope classification; reconcile in Sales scope administration first';
+ END IF;
  -- products and SKUs --------------------------------------------------------------------------------------------------
  FOR r IN SELECT DISTINCT product_item FROM seed_manifest ORDER BY 1 LOOP
   v_pid := NULL; v_sid := NULL;
@@ -164,16 +179,25 @@ END $seed$;
 CREATE TEMP TABLE seed_after ON COMMIT DROP AS
  SELECT 'stock_unmapped_rows' k, count(*)::numeric v FROM public.v_unmapped_stock_today
  UNION ALL SELECT 'stock_unmapped_value', coalesce(sum(stock_value),0) FROM public.v_unmapped_stock_today
- UNION ALL SELECT 'stock_unmapped_target_value', coalesce(sum(u.stock_value),0) FROM public.v_unmapped_stock_today u JOIN seed_manifest m ON public.sku_alias_identity(m.raw_alias)=public.sku_alias_identity(u.tally_item_name)
+ UNION ALL SELECT 'stock_unmapped_target_value', coalesce(sum(u.stock_value),0) FROM public.v_unmapped_stock_today u JOIN seed_manifest m ON public.normalize_key(m.raw_alias)=public.normalize_key(u.tally_item_name)
  UNION ALL SELECT 'stock_raw_value', coalesce(sum(stock_value),0) FROM public.tally_stock_by_name WHERE as_of_date = current_setting('seed.date')::date
  UNION ALL SELECT 'stock_raw_qty', coalesce(sum(qty_units),0) FROM public.tally_stock_by_name WHERE as_of_date = current_setting('seed.date')::date
  UNION ALL SELECT 'snapshot_rows', count(*)::numeric FROM public.sku_stock_snapshot WHERE as_of_date = current_setting('seed.date')::date
  UNION ALL SELECT 'snapshot_value', coalesce(sum(stock_value),0) FROM public.sku_stock_snapshot WHERE as_of_date = current_setting('seed.date')::date;
+CREATE TEMP TABLE seed_sales_after ON COMMIT DROP AS
+ WITH w(label, d_from, d_to) AS (VALUES ('day', current_setting('seed.date')::date, current_setting('seed.date')::date), ('mtd', date_trunc('month', current_setting('seed.date')::date)::date, current_setting('seed.date')::date))
+ SELECT w.label, (SELECT coalesce(sum(billed_amount_value),0) FROM public.tally_sales_vreg_snapshot r WHERE r.voucher_date BETWEEN w.d_from AND w.d_to) raw_value,
+  (SELECT coalesce(sum(billed_amount),0) FROM public.v_sales_daily_normalized m WHERE m.sales_date BETWEEN w.d_from AND w.d_to) mapped_value,
+  (SELECT coalesce(sum(r.billed_amount_value),0) FROM public.tally_sales_vreg_snapshot r WHERE r.voucher_date BETWEEN w.d_from AND w.d_to AND NOT EXISTS (SELECT 1 FROM public.sku_aliases a WHERE public.normalize_key(a.alias_text)=public.normalize_key(r.tally_item_name))) unmapped_value,
+  (SELECT count(*) FROM public.v_sales_unmapped_skus u WHERE u.sales_date BETWEEN w.d_from AND w.d_to) unmapped_rows_view,
+  (SELECT count(*) FROM public.tally_sales_vreg_snapshot r WHERE r.voucher_date BETWEEN w.d_from AND w.d_to AND NOT EXISTS (SELECT 1 FROM public.sku_aliases a WHERE public.normalize_key(a.alias_text)=public.normalize_key(r.tally_item_name))) unmapped_rows_raw,
+  (SELECT coalesce(sum(billed_amount_value),0) FROM public.tally_sales_vreg_snapshot r JOIN seed_manifest m ON public.normalize_key(m.raw_alias)=public.normalize_key(r.tally_item_name) WHERE r.voucher_date BETWEEN w.d_from AND w.d_to
+     AND NOT EXISTS (SELECT 1 FROM public.sku_aliases a WHERE public.normalize_key(a.alias_text)=public.normalize_key(r.tally_item_name))) target_unmapped_value FROM w;
 DO $assert$
-DECLARE b record; bad int; v_date date := current_setting('seed.date')::date;
+DECLARE b record; sb record; bad int; v_date date := current_setting('seed.date')::date;
 BEGIN
- IF (SELECT count(*) FROM seed_manifest m JOIN public.sku_aliases a ON public.sku_alias_identity(a.alias_text)=public.sku_alias_identity(m.raw_alias)) <> 14 THEN RAISE EXCEPTION 'SEED_ASSERT: 14 aliases not all registered'; END IF;
- SELECT count(*) INTO bad FROM seed_manifest m JOIN public.sku_aliases a ON public.sku_alias_identity(a.alias_text)=public.sku_alias_identity(m.raw_alias)
+ IF (SELECT count(*) FROM seed_manifest m JOIN public.sku_aliases a ON public.normalize_key(a.alias_text)=public.normalize_key(m.raw_alias)) <> 14 THEN RAISE EXCEPTION 'SEED_ASSERT: 14 aliases not all registered'; END IF;
+ SELECT count(*) INTO bad FROM seed_manifest m JOIN public.sku_aliases a ON public.normalize_key(a.alias_text)=public.normalize_key(m.raw_alias)
    JOIN public.product_skus s ON s.id=a.sku_id JOIN public.products p ON p.id=s.product_id
   WHERE NOT (p.is_traded_product AND public.normalize_key(p.item)=public.normalize_key(m.product_item) AND s.pack_size=m.pack AND lower(btrim(s.uom))=lower(m.uom) AND s.is_sample=m.is_sample);
  IF bad > 0 THEN RAISE EXCEPTION 'SEED_ASSERT: % aliases resolve to an unexpected product/SKU', bad; END IF;
@@ -186,12 +210,22 @@ BEGIN
   RAISE EXCEPTION 'SEED_ASSERT: raw value % <> mapped % + residual %', (SELECT v FROM seed_after WHERE k='stock_raw_value'), (SELECT v FROM seed_after WHERE k='snapshot_value'), (SELECT v FROM seed_after WHERE k='stock_unmapped_value');
  END IF;
  IF EXISTS (SELECT 1 FROM public.sku_stock_snapshot WHERE as_of_date=v_date GROUP BY sku_id, godown_id HAVING count(*)>1) THEN RAISE EXCEPTION 'SEED_ASSERT: duplicate snapshot grain'; END IF;
- SELECT count(*) INTO bad FROM (SELECT DISTINCT a.sku_id FROM seed_manifest m JOIN public.sku_aliases a ON public.sku_alias_identity(a.alias_text)=public.sku_alias_identity(m.raw_alias)
-   JOIN public.tally_stock_by_name t ON public.sku_alias_identity(t.tally_item_name)=public.sku_alias_identity(m.raw_alias) AND t.as_of_date=v_date) x
+ SELECT count(*) INTO bad FROM (SELECT DISTINCT a.sku_id FROM seed_manifest m JOIN public.sku_aliases a ON public.normalize_key(a.alias_text)=public.normalize_key(m.raw_alias)
+   JOIN public.tally_stock_by_name t ON public.normalize_key(t.tally_item_name)=public.normalize_key(m.raw_alias) AND t.as_of_date=v_date) x
   WHERE NOT EXISTS (SELECT 1 FROM public.sku_stock_snapshot k WHERE k.sku_id=x.sku_id AND k.as_of_date=v_date);
  IF bad > 0 THEN RAISE EXCEPTION 'SEED_ASSERT: % mapped SKUs with source stock are missing from the stock snapshot', bad; END IF;
  FOR b IN SELECT * FROM seed_before LOOP
   RAISE NOTICE 'SEED_RECON % before=% after=%', b.k, b.v, (SELECT x.v FROM seed_after x WHERE x.k = b.k);
+ END LOOP;
+ -- sales attribution: raw never changes; everything the manifest names leaves 'unresolved'; value moves unresolved -> mapped (or to a godown residual), nothing disappears
+ FOR sb IN SELECT b2.label, b2.raw_value rb, a2.raw_value ra, b2.mapped_value mb, a2.mapped_value ma, b2.unmapped_value ub, a2.unmapped_value ua, a2.target_unmapped_value ta FROM seed_sales_before b2 JOIN seed_sales_after a2 USING (label) LOOP
+  RAISE NOTICE 'SEED_SALES_RECON % raw=% mapped % -> % sku_unresolved % -> % (manifest names still unresolved: %)', sb.label, sb.ra, sb.mb, sb.ma, sb.ub, sb.ua, sb.ta;
+  IF sb.rb <> sb.ra THEN RAISE EXCEPTION 'SEED_ASSERT: raw sales changed (%)', sb.label; END IF;
+  IF (SELECT unmapped_rows_view <> unmapped_rows_raw FROM seed_sales_after WHERE label = sb.label) THEN RAISE EXCEPTION 'SEED_ASSERT: v_sales_unmapped_skus disagrees with the alias anti-join (%)', sb.label; END IF;
+  IF sb.ta <> 0 THEN RAISE EXCEPTION 'SEED_ASSERT: manifest names still unresolved in sales (%)', sb.label; END IF;
+  IF sb.ma < sb.mb OR sb.ua > sb.ub THEN RAISE EXCEPTION 'SEED_ASSERT: sales attribution moved the wrong way (%)', sb.label; END IF;
+  IF sb.ra < sb.ma + sb.ua THEN RAISE EXCEPTION 'SEED_ASSERT: mapped + unresolved exceeds raw (%)', sb.label; END IF;
+  IF round((sb.ma - sb.mb) - (sb.ub - sb.ua), 2) > 0 THEN RAISE EXCEPTION 'SEED_ASSERT: mapped value grew by more than the unresolved value removed (%)', sb.label; END IF;
  END LOOP;
  IF to_regprocedure('periodic_private.sales_raw_unmapped(date,date)') IS NOT NULL THEN
   RAISE NOTICE 'SEED_SALES_RECON 21Dec %', periodic_private.sales_raw_unmapped('2026-12-21','2026-12-21');
@@ -200,7 +234,7 @@ BEGIN
 END $assert$;
 -- SKU activation status (activation is never forced here)
 SELECT s.id AS sku_id, p.item, s.pack_size, s.uom, s.is_sample, s.is_active, costing.fn_sku_activation_missing_items(s.id, s.product_id)->'missing' AS activation_missing
-FROM seed_manifest m JOIN public.sku_aliases a ON public.sku_alias_identity(a.alias_text)=public.sku_alias_identity(m.raw_alias)
+FROM seed_manifest m JOIN public.sku_aliases a ON public.normalize_key(a.alias_text)=public.normalize_key(m.raw_alias)
 JOIN public.product_skus s ON s.id=a.sku_id JOIN public.products p ON p.id=s.product_id GROUP BY s.id, p.item ORDER BY p.item, s.pack_size DESC;
 \if :commit
  \echo 'COMMIT requested'

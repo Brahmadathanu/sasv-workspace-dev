@@ -90,8 +90,6 @@ CREATE OR REPLACE VIEW public.v_unmapped_stock_today AS
  WHERE ((ga.godown_id IS NULL) OR (sa.sku_id IS NULL))
  GROUP BY s.as_of_date, s.godown_label, s.tally_item_name, ga.godown_id, sa.sku_id
  ORDER BY (sum(s.stock_value)) DESC NULLS LAST, (sum(s.qty_units)) DESC NULLS LAST;
-DROP INDEX IF EXISTS public.ux_sku_aliases_canonical_identity;
-DROP FUNCTION IF EXISTS public.sku_alias_identity(text);
 
 -- activation helper: original text
 CREATE OR REPLACE FUNCTION costing.fn_sku_activation_missing_items(p_sku_id bigint, p_product_id bigint DEFAULT NULL::bigint)
@@ -580,7 +578,11 @@ BEGIN
   ('v','public.v_product_bulk_consolidated_effective','c7c3b71aa62f3bde6b22e2fc2a2dde34'),
   ('v','public.v_stock_to_ids','eb354c4244afa177bb4aa99e495978c4'),
   ('v','public.v_unmapped_stock_today','2cb18a1063d4aa8dd25c38ef7b262752'),
-  ('v','public.v_stock_checker','411ed8444ddf5823b1e33f69f6d8c191')
+  ('v','public.v_stock_checker','411ed8444ddf5823b1e33f69f6d8c191'),
+  ('v','public.v_sales_daily_normalized','0b745127a99e140c8477558ce524b1a7'),
+  ('v','public.v_sales_unmapped_skus','bccc1b7fd5d72a7023d5c0db3828a153'),
+  ('v','app_private.ei_sales_sku_keys','1b80c297b5789d3054ad6ad674386f1f'),
+  ('f','public.upsert_sku_alias(text,integer,text)','f2f033bf33aa75e3626455bb12d130bd')
  ) v(k,sig,m) WHERE md5(CASE v.k WHEN 'f' THEN pg_get_functiondef(v.sig::regprocedure) ELSE pg_get_viewdef(v.sig::regclass) END) IS DISTINCT FROM v.m;
  IF bad IS NOT NULL THEN RAISE EXCEPTION 'rollback verification: restored definition differs from the recorded pre-image for %', bad; END IF;
 END $verify$;

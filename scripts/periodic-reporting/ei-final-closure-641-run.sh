@@ -45,6 +45,7 @@ $P -f ei-final-closure-641-acceptance-postrollback.sql
 build "$SEEDDB"
 S="psql -X -d $SEEDDB -v ON_ERROR_STOP=1 -q"
 $S -f ei-final-closure-641-seed-fixture-data.sql
+$S -f ei-final-closure-641-seed-fixture-sales.sql
 $S -f ei-final-closure-641-seed-acceptance.sql
 # --- seed failure matrix: each refusal must be for the EXPECTED reason, change nothing, and leave the sales month state ready ---------------------------------
 SGMAP='{"Charma Mahima":65,"Charma Sudhi":65,"Kripa Virgin Coconut Oil":65,"Nallamangalam Blue":65,"Agarbathi \u2013 Jasmin":65,"Agarbathi \u2013 Raat Rani":65,"Agarbathi \u2013 Sandal":65,"Honey":65}'
@@ -55,7 +56,7 @@ seed_fail() { # $1=db $2=expected message fragment ; remaining args are extra ps
   echo "$out" | grep -q "$want" || { echo "seed failed for the wrong reason on $db (wanted: $want)"; echo "$out"; exit 1; }
   test "$(psql -X -d "$db" -Atc "select (select count(*) from products where is_traded_product)||','||(select count(*) from sku_aliases)||','||(select ready from app_private.ei_sales_month_state)||','||(select count(*) from app_private.ei_sales_refresh_log)")" = "0,1,true,0" || { echo "failed seed left state behind on $db"; exit 1; }
 }
-for CASE in conflict ambiguous noperm notready nomap; do build "${SEEDDB}_$CASE"; psql -X -d "${SEEDDB}_$CASE" -v ON_ERROR_STOP=1 -q -f ei-final-closure-641-seed-fixture-data.sql; done
+for CASE in conflict ambiguous noperm notready nomap; do build "${SEEDDB}_$CASE"; psql -X -d "${SEEDDB}_$CASE" -v ON_ERROR_STOP=1 -q -f ei-final-closure-641-seed-fixture-data.sql -f ei-final-closure-641-seed-fixture-sales.sql; done
 psql -X -d "${SEEDDB}_conflict" -qc "INSERT INTO public.products(item,sub_group_id,status) VALUES ('Honey',1,'Active')"
 seed_fail "${SEEDDB}_conflict" "SEED_CONFLICT"
 psql -X -d "${SEEDDB}_ambiguous" -qc "INSERT INTO public.products(item,sub_group_id,status) VALUES ('Honey',1,'Active'),('HONEY',1,'Active')"
@@ -70,9 +71,9 @@ seed_fail "${SEEDDB}_nomap" "has no sub_group id" -v 'sg_map={"Honey":65}'
 psql -X -d "${SEEDDB}_nomap" -v ON_ERROR_STOP=1 -q -c "INSERT INTO public.products(id,item,sub_group_id,status) VALUES (950,'Race Product',1,'Active') ON CONFLICT DO NOTHING" -c "INSERT INTO public.product_skus(id,product_id,pack_size,uom) VALUES (9500,950,10,'g') ON CONFLICT DO NOTHING"
 ( psql -X -d "${SEEDDB}_nomap" -q -c "BEGIN" -c "INSERT INTO public.sku_aliases(alias_text,sku_id) VALUES ('RACE ALIAS 10 GM',9500)" -c "SELECT pg_sleep(2)" -c "COMMIT" >/dev/null 2>&1 ) &
 sleep 0.7
-if psql -X -d "${SEEDDB}_nomap" -q -v ON_ERROR_STOP=1 -c "INSERT INTO public.sku_aliases(alias_text,sku_id) VALUES (E'race\u00a0alias  10 gm',9500)" 2>/dev/null; then echo "concurrent duplicate identity accepted"; exit 1; fi
+if psql -X -d "${SEEDDB}_nomap" -q -v ON_ERROR_STOP=1 -c "INSERT INTO public.sku_aliases(alias_text,sku_id) VALUES (E'race   alias  10 gm',9500)" 2>/dev/null; then echo "concurrent duplicate identity accepted"; exit 1; fi
 wait
-test "$(psql -X -d "${SEEDDB}_nomap" -Atc "select count(*) from sku_aliases where sku_alias_identity(alias_text)='race alias 10 gm'")" = 1
+test "$(psql -X -d "${SEEDDB}_nomap" -Atc "select count(*) from sku_aliases where normalize_key(alias_text)='race alias 10 gm'")" = 1
 echo EI_FINAL_CLOSURE_641_SEED_FAILURE_MATRIX_PASS
 # unbounded baseline for comparison (what the seed would cost WITHOUT the bounded publication): one full refresh per statement
 psql -X -d "${SEEDDB}_nomap" -q -c "TRUNCATE app_private.ei_sales_refresh_log" -c "DO \$\$ BEGIN FOR g IN 1..14 LOOP INSERT INTO public.sku_aliases(alias_text,sku_id) VALUES ('BASELINE '||g, 9500); END LOOP; FOR g IN 1..10 LOOP INSERT INTO public.product_skus(product_id,pack_size,uom) VALUES (950,100+g,'g'); END LOOP; END \$\$" >/dev/null

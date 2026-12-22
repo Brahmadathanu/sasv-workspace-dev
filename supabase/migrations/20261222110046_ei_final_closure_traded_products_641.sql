@@ -11,8 +11,8 @@
 --      Behaviour and output for is_traded_product=false are unchanged. The activation trigger is untouched.
 --   D. Manufacturing boundaries: v_product_bulk_consolidated_effective (single source of batch/BMR/fill planning) excludes traded
 --      products; authoritative manufacturing writers and plan tables refuse traded products through one guard function.
---   E. One SKU alias identity (public.sku_alias_identity) for the Stock Checker resolver views, a strict superset of both the
---      sales normalize_key and the stock f_norm_key semantics; precondition proves no existing alias collides.
+--   E. One SKU alias identity = normalize_key (as already used by sales, the governed alias writer and its UNIQUE index); the stock
+--      resolver views are moved onto the identical expression; precondition proves no prior stock mapping changes.
 --   F. public.stock_checker_query: additive is_traded_product row field, optional filters.traded ('only'|'exclude') and additive
 --      totals value_traded / value_manufactured. Old response keys are unchanged.
 -- Rollback: scripts/periodic-reporting/ei-final-closure-641-rollback.sql.
@@ -34,7 +34,12 @@ BEGIN
   ('v','public.v_product_bulk_consolidated_effective','c7c3b71aa62f3bde6b22e2fc2a2dde34'),
   ('v','public.v_stock_to_ids','eb354c4244afa177bb4aa99e495978c4'),
   ('v','public.v_unmapped_stock_today','2cb18a1063d4aa8dd25c38ef7b262752'),
-  ('v','public.v_stock_checker','411ed8444ddf5823b1e33f69f6d8c191')
+  ('v','public.v_stock_checker','411ed8444ddf5823b1e33f69f6d8c191'),
+  -- sales alias consumers that this migration deliberately does NOT change; drift here would invalidate the single-identity proof
+  ('v','public.v_sales_daily_normalized','0b745127a99e140c8477558ce524b1a7'),
+  ('v','public.v_sales_unmapped_skus','bccc1b7fd5d72a7023d5c0db3828a153'),
+  ('v','app_private.ei_sales_sku_keys','1b80c297b5789d3054ad6ad674386f1f'),
+  ('f','public.upsert_sku_alias(text,integer,text)','f2f033bf33aa75e3626455bb12d130bd')
  ) v(k,sig,m) WHERE md5(CASE v.k WHEN 'f' THEN pg_get_functiondef(v.sig::regprocedure) ELSE pg_get_viewdef(v.sig::regclass) END) IS DISTINCT FROM v.m;
  IF bad IS NOT NULL THEN RAISE EXCEPTION 'source guard: pre-image changed for %',bad; END IF;
 END $guard$;
@@ -45,33 +50,29 @@ ALTER TABLE public.products ADD COLUMN is_traded_product boolean NOT NULL DEFAUL
 COMMENT ON COLUMN public.products.is_traded_product IS
  'Canonical: product is acquired for resale and not manufactured by SASV. Governed by rpc_create_product/rpc_update_product only. Distinct from is_pto. Never inferred from group or name.';
 
--- E. one SKU alias identity -----------------------------------------------------------------------------------------------------
-CREATE FUNCTION public.sku_alias_identity(p_text text) RETURNS text
- LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog, public
- AS $$ SELECT public.normalize_key(public.f_norm_key(p_text)) $$;
-REVOKE ALL ON FUNCTION public.sku_alias_identity(text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.sku_alias_identity(text) TO authenticated, service_role;
-
+-- E. ONE SKU alias identity: public.normalize_key(alias_text), already used by the governed writer (upsert_sku_alias, its advisory lock and
+-- conflict check), the existing UNIQUE index uq_sku_aliases_normalized_alias_text (race-safe for every writer), v_sales_daily_normalized,
+-- v_sales_unmapped_skus, app_private.ei_sales_sku_keys, v_sales_item_classification / sales_item_scope (scope alias_key) and 12 Sales
+-- EI functions. The Stock Checker resolver views are moved onto the SAME expression, so stock and sales cannot disagree. No normaliser is
+-- redefined and no sales object is modified. Precondition: for every distinct stock item name the set of SKUs resolved by the old stock rule
+-- (alias_key = f_norm_key(name)) equals the set resolved by normalize_key, i.e. no prior mapped result changes; otherwise fail closed.
 DO $coll$
 DECLARE n int;
 BEGIN
- SELECT count(*) INTO n FROM (SELECT public.sku_alias_identity(alias_text) FROM public.sku_aliases GROUP BY 1 HAVING count(*) > 1) x;
- IF n > 0 THEN RAISE EXCEPTION 'alias identity collision: % groups; resolve in SKU alias administration before deploying', n; END IF;
- IF EXISTS (SELECT 1 FROM public.sku_aliases WHERE public.sku_alias_identity(alias_text) IS NULL) THEN
-  RAISE EXCEPTION 'alias with empty identity exists';
- END IF;
+ SELECT count(*) INTO n FROM (
+  SELECT x.name,
+   (SELECT array_agg(DISTINCT a.sku_id ORDER BY a.sku_id) FROM public.sku_aliases a WHERE a.alias_key = public.f_norm_key(x.name)) old_set,
+   (SELECT array_agg(DISTINCT a.sku_id ORDER BY a.sku_id) FROM public.sku_aliases a WHERE public.normalize_key(a.alias_text) = public.normalize_key(x.name)) new_set
+  FROM (SELECT DISTINCT tally_item_name AS name FROM public.tally_stock_by_name) x) d
+ WHERE d.old_set IS DISTINCT FROM d.new_set;
+ IF n > 0 THEN RAISE EXCEPTION 'stock alias resolution would change for % item names; reconcile aliases/source names first', n; END IF;
 END $coll$;
-
--- Race-safe invariant: the canonical identity is UNIQUE for every writer (governed RPC, direct DML, concurrent sessions), not only checked once.
--- A second alias with the same identity (Unicode dashes, NBSP, BOM, control characters, case, whitespace) is refused with 23505.
-CREATE UNIQUE INDEX ux_sku_aliases_canonical_identity ON public.sku_aliases ((public.sku_alias_identity(alias_text)));
-COMMENT ON INDEX public.ux_sku_aliases_canonical_identity IS 'One canonical alias identity (sku_alias_identity) shared by the sales resolver and the stock mapping views. EI final closure #641.';
 
 CREATE OR REPLACE VIEW public.v_stock_to_ids AS
  SELECT s.as_of_date, s.godown_label, s.tally_item_name, s.qty_units, ga.godown_id, sa.sku_id
  FROM ((public.tally_stock_by_name s
    LEFT JOIN public.godown_aliases ga ON ((ga.alias_key = lower(btrim(s.godown_label)))))
-   LEFT JOIN public.sku_aliases sa ON ((public.sku_alias_identity(sa.alias_text) = public.sku_alias_identity(s.tally_item_name))));
+   LEFT JOIN public.sku_aliases sa ON ((public.normalize_key(sa.alias_text) = public.normalize_key(s.tally_item_name))));
 
 CREATE OR REPLACE VIEW public.v_unmapped_stock_today AS
  WITH d AS (
@@ -84,7 +85,7 @@ CREATE OR REPLACE VIEW public.v_unmapped_stock_today AS
  FROM (((public.tally_stock_by_name s
    JOIN d ON ((d.as_of_date = s.as_of_date)))
    LEFT JOIN public.godown_aliases ga ON ((ga.alias_key = lower(btrim(s.godown_label)))))
-   LEFT JOIN public.sku_aliases sa ON ((public.sku_alias_identity(sa.alias_text) = public.sku_alias_identity(s.tally_item_name))))
+   LEFT JOIN public.sku_aliases sa ON ((public.normalize_key(sa.alias_text) = public.normalize_key(s.tally_item_name))))
  WHERE ((ga.godown_id IS NULL) OR (sa.sku_id IS NULL))
  GROUP BY s.as_of_date, s.godown_label, s.tally_item_name, ga.godown_id, sa.sku_id
  ORDER BY (sum(s.stock_value)) DESC NULLS LAST, (sum(s.qty_units)) DESC NULLS LAST;

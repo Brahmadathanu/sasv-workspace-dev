@@ -223,6 +223,20 @@ CREATE VIEW public.v_stock_checker AS
     COALESCE(a.stock_value_ik, 0::numeric) AS stock_value_ik, COALESCE(a.stock_value_kkd, 0::numeric) AS stock_value_kkd, COALESCE(a.stock_value_ok, 0::numeric) AS stock_value_ok,
     (COALESCE(a.stock_value_ik, 0::numeric) + COALESCE(a.stock_value_kkd, 0::numeric) + COALESCE(a.stock_value_ok, 0::numeric)) AS stock_value_overall
    FROM ((agg a JOIN product_skus sku ON ((sku.id = a.sku_id))) JOIN products pr ON ((pr.id = a.product_id)))) source;
+-- production sales alias consumers (verbatim definitions, unchanged by the candidate) and the production UNIQUE alias index
+CREATE UNIQUE INDEX uq_sku_aliases_normalized_alias_text ON public.sku_aliases (normalize_key(alias_text));
+CREATE TABLE public.tally_sales_vreg_snapshot(id bigserial PRIMARY KEY, voucher_date date, godown_label text, tally_item_name text, act_qty_value numeric, bill_qty_value numeric, billed_amount_value numeric, source_key text, inserted_at timestamptz DEFAULT now());
+CREATE VIEW public.v_sales_daily_normalized AS
+ SELECT s.voucher_date AS sales_date, sa.sku_id, ps.product_id, ga.godown_id, g.region_id, s.act_qty_value AS qty_units, s.bill_qty_value AS qty_billed, s.billed_amount_value AS billed_amount, s.source_key, s.inserted_at
+ FROM ((((tally_sales_vreg_snapshot s JOIN sku_aliases sa ON ((normalize_key(sa.alias_text) = normalize_key(s.tally_item_name))))
+   JOIN product_skus ps ON ((ps.id = sa.sku_id))) JOIN godown_aliases ga ON ((normalize_key(ga.alias_text) = normalize_key(s.godown_label)))) JOIN godowns g ON ((g.id = ga.godown_id)));
+CREATE VIEW public.v_sales_unmapped_skus AS
+ SELECT s.voucher_date AS sales_date, s.godown_label, s.tally_item_name, s.act_qty_value, s.bill_qty_value, s.source_key, s.inserted_at
+ FROM (tally_sales_vreg_snapshot s LEFT JOIN sku_aliases sa ON ((normalize_key(sa.alias_text) = normalize_key(s.tally_item_name)))) WHERE (sa.sku_id IS NULL);
+CREATE VIEW app_private.ei_sales_sku_keys AS
+ SELECT normalize_key(a.alias_text) AS key, min(k.id) AS sku_id, min(k.product_id) AS product_id, bool_or(k.is_active) AS is_active, count(*) AS matches
+ FROM (sku_aliases a JOIN product_skus k ON ((k.id = a.sku_id))) GROUP BY (normalize_key(a.alias_text));
+CREATE TABLE public.sales_item_scope(id bigserial PRIMARY KEY, alias_text text, alias_key text, effective_from date, scope text);
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated, service_role;
 CREATE TABLE public.fixture_marker(x int);
 SELECT 'EI_FINAL_CLOSURE_FIXTURE_READY' AS notice;
