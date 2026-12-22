@@ -368,30 +368,6 @@
         flex-direction: column;
       }
 
-      /* ── Toolbar text-action buttons (not icon-only) ── */
-      .toolbar .text-btn {
-        display: inline-flex;
-        align-items: center;
-        padding: 7px 12px;
-        border-radius: 6px;
-        border: 1px solid var(--border, #e5e7eb);
-        background: var(--panel-bg, #fff);
-        font-size: 13px;
-        font-weight: 500;
-        cursor: pointer;
-        gap: 4px;
-      }
-      .toolbar .text-btn:hover {
-        background: #f3f4f6;
-      }
-      .toolbar .spacer {
-        margin-left: auto;
-      }
-      .export-btn-group {
-        display: inline-flex;
-        gap: 6px;
-        margin-left: auto;
-      }
       /* ── export dropdown menu ───────────────────────────────────── */
       .export-menu {
         position: relative;
@@ -445,36 +421,6 @@
       }
       .export-dropdown button + button {
         border-top: 1px solid var(--border, #e5e7eb);
-      }
-      .workflow-guide {
-        margin: 0 0 14px;
-        padding: 10px 12px;
-      }
-      .workflow-toggle {
-        width: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        border: 1px solid var(--border, #e5e7eb);
-        border-radius: 8px;
-        padding: 8px 10px;
-        background: rgba(0, 90, 141, 0.04);
-        cursor: pointer;
-        font-weight: 600;
-      }
-      .workflow-toggle svg {
-        transition: transform 0.16s ease;
-      }
-      .workflow-toggle[aria-expanded="true"] svg {
-        transform: rotate(180deg);
-      }
-      .workflow-content {
-        margin-top: 10px;
-        padding: 8px 2px 2px;
-      }
-      .workflow-content[hidden] {
-        display: none;
       }
       .workflow-list {
         margin: 0;
@@ -623,14 +569,6 @@
         background: rgba(0, 90, 141, 0.09);
         color: #005a8d;
       }
-      .row-actions button {
-        margin-right: 6px;
-        padding: 5px 9px;
-        border-radius: 6px;
-        border: 1px solid var(--border, #e5e7eb);
-        background: transparent;
-        cursor: pointer;
-      }
       .excess-summary-grid .summary-item {
         border: 1px solid var(--border, #e5e7eb);
         border-radius: 8px;
@@ -662,16 +600,6 @@
         padding: 12px;
         background: var(--panel-bg, #fff);
       }
-      pre.json {
-        white-space: pre-wrap;
-        word-break: break-word;
-        font-size: 12px;
-        background: rgba(0, 0, 0, 0.04);
-        padding: 10px;
-        border-radius: 8px;
-        overflow: auto;
-        max-height: 320px;
-      }
 
       .modal-backdrop {
         position: fixed;
@@ -697,29 +625,6 @@
         display: flex;
         flex-direction: column;
         max-height: calc(100vh - 60px);
-      }
-      .aq-vendor-search-results {
-        display: grid;
-        gap: 4px;
-        margin-top: 6px;
-        max-height: 180px;
-        overflow: auto;
-      }
-      .aq-vendor-search-hit {
-        display: block;
-        width: 100%;
-        text-align: left;
-        padding: 7px 8px;
-        border: 1px solid var(--border, #e5e7eb);
-        border-radius: 6px;
-        background: var(--panel-bg, #fff);
-        cursor: pointer;
-      }
-      .aq-vendor-search-hit:hover,
-      .aq-vendor-search-hit:focus-visible {
-        border-color: rgba(0, 90, 141, 0.35);
-        background: rgba(0, 90, 141, 0.035);
-        outline: none;
       }
       .aq-vendor-selected-summary {
         margin-top: 10px;
@@ -1108,10 +1013,6 @@
         border-radius: 50%;
         animation: pecSpin 0.7s linear infinite;
       }
-      .toolbar-row {
-        display: flex;
-        align-items: center;
-      }
       #iLinesPager {
         min-height: 34px;
         align-items: center;
@@ -1143,9 +1044,6 @@
       }
       .table-scroll.modal-scroll {
         max-height: 60vh;
-      }
-      .modal-lg {
-        max-width: 980px;
       }
       .erp-table {
         width: 100%;
@@ -1241,12 +1139,6 @@
         gap: 8px;
         margin-top: 12px;
         flex-shrink: 0;
-      }
-      .modal-footer .redundant-close {
-        display: none !important;
-      }
-      .actions .redundant-close {
-        display: none !important;
       }
       .inline-item-search-wrap {
         position: relative;
