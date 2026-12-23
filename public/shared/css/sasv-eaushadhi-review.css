@@ -4336,20 +4336,8 @@ body.sasv-eaushadhi-review #worklistHome .data-table td.eap-wl-cell { height: au
 
 
 
-/* Overview dashboard: status tiles (exclusive statuses) */
-.eap-kpis {
-  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
-  margin-top: var(--sasv-space-3);
-}
-.eap-kpi .eap-stat-label {
-  display: flex;
-  align-items: center;
-  gap: var(--sasv-space-2);
-}
-.eap-kpi .eap-stat-value {
-  font-size: var(--sasv-text-xl, 1.5rem);
-}
-.eap-table thead th.eap-r {
+
+body.sasv-eaushadhi-review .eap-table thead th.eap-r {
   text-align: right;
 }
 
@@ -4435,27 +4423,15 @@ body.sasv-eaushadhi-review .ea-worker-trigger {
 .eap-view-head--sr {
   margin: 0;
 }
-.eap-exec {
-  overflow: hidden;
-  margin-bottom: var(--sasv-space-3);
-  border: 1px solid var(--sasv-action-primary-soft-border);
-  border-radius: var(--sasv-radius-lg);
-  background: color-mix(in srgb, var(--sasv-action-primary-soft) 38%, var(--sasv-surface));
-  box-shadow: var(--sasv-shadow-sm);
+.eap-insights--bare {
+  padding: 0 !important;
+  margin: 0 0 var(--sasv-space-3) !important;
 }
-.eap-exec-title,
-.eap-panel-title {
-  margin: 0;
-  padding: 8px 12px;
-  min-height: 38px;
-  box-sizing: border-box;
+.eap-ins-line {
   display: flex;
-  align-items: center;
-  border-bottom: 1px solid var(--sasv-border);
-  background: var(--sasv-surface-soft);
-  color: var(--sasv-text);
-  font-size: var(--sasv-text-md);
-  font-weight: var(--sasv-fw-semibold);
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 6px;
 }
 .eap-insights {
   margin: 0;
@@ -4540,98 +4516,93 @@ button.eap-ins-link::after {
   font-size: var(--sasv-text-xs);
   line-height: 1.35;
 }
-.eap-panel {
-  margin-bottom: var(--sasv-space-3);
-  overflow: hidden;
-  border: 1px solid var(--sasv-border);
-  border-radius: var(--sasv-radius-lg);
-  background: var(--sasv-surface);
-  box-shadow: var(--sasv-shadow-sm);
-}
-.eap-panel > :not(.eap-panel-title) {
-  margin-inline: 12px;
-}
-.eap-panel-note {
-  margin-top: var(--sasv-space-2);
-  margin-bottom: var(--sasv-space-2);
-}
-.eap-panel > :last-child {
-  margin-bottom: 12px;
-}
 .eap-panels {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
   gap: 0 var(--sasv-space-3);
   align-items: start;
 }
-.eap-board {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
-  gap: 12px;
-  padding-bottom: 4px;
-}
-.eap-board > .eap-group {
-  padding: 0;
-  margin: 0;
+.eap-view .eap-group {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  margin: 0 0 var(--sasv-space-3);
+  padding: 0;
   overflow: hidden;
   border: 1px solid var(--sasv-border);
   border-radius: var(--sasv-radius-lg);
   background: var(--sasv-surface);
   box-shadow: var(--sasv-shadow-sm);
 }
-.eap-group > .eap-group-head {
-  margin: 0;
+.eap-view .eap-group > .eap-group-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 38px;
-  padding: 8px 12px;
+  gap: 4px 10px;
+  min-height: 34px;
+  margin: 0;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--sasv-border);
   background: var(--sasv-surface-soft);
 }
-.eap-group .eap-group-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.eap-view .eap-group .eap-group-title {
   margin: 0;
-  min-width: 0;
   font-size: var(--sasv-text-md);
   font-weight: var(--sasv-fw-semibold);
   color: var(--sasv-text);
-}
-.eap-group-count {
-  font-size: var(--sasv-text-lg, 1.125rem);
-  font-weight: var(--sasv-fw-bold);
-  font-variant-numeric: tabular-nums;
-}
-.eap-group-meta {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 2px 10px;
-  padding: 6px 12px 0;
 }
 .eap-asof {
   color: var(--sasv-text-muted);
   font-size: var(--sasv-text-xs);
   font-weight: 500;
 }
-.eap-group-meta .eap-link {
+.eap-group-head .eap-link {
   margin-left: auto;
   font-size: var(--sasv-text-xs);
 }
-.eap-link-arrow {
-  color: var(--sasv-action-primary);
-  margin-left: -8px;
+.eap-group-foot {
+  margin: 0;
+  padding: 6px 12px 8px;
+  color: var(--sasv-text-muted);
+  font-size: var(--sasv-text-xs);
+}
+.eap-group-foot strong {
+  color: var(--sasv-text);
+  font-variant-numeric: tabular-nums;
+}
+.eap-kgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 6px;
+  padding: 8px 12px 10px;
+}
+.eap-k {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  padding: 6px 9px 7px;
+  border: 1px solid var(--sasv-border);
+  border-left: 3px solid var(--sasv-action-primary);
+  border-radius: var(--sasv-radius-md);
+  background: var(--sasv-surface);
+}
+.eap-k-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--sasv-text-xs);
+  font-weight: 600;
+  line-height: 1.25;
+}
+.eap-k-value {
+  font-size: var(--sasv-text-lg, 1rem);
+  font-weight: var(--sasv-fw-semibold);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
 .eap-dbar {
   display: block;
   height: 4px;
-  margin: 6px 12px 2px;
+  margin-top: 3px;
   border-radius: 2px;
   background: var(--sasv-neutral-100);
   overflow: hidden;
@@ -4648,59 +4619,39 @@ button.eap-ins-link::after {
 .eap-dbar.eap-tone-danger > span { background: var(--sasv-danger); }
 .eap-group-list {
   margin: 0;
-  padding: 2px 12px 4px;
+  padding: 0 12px;
   list-style: none;
-  flex: 1 1 auto;
 }
-.eap-group-list li + li {
+.eap-rowitem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+}
+.eap-rowitem + .eap-rowitem {
   border-top: 1px solid var(--sasv-divider);
 }
-.eap-kempty {
-  padding: 10px 0;
-  color: var(--sasv-text-muted);
+.eap-rowitem-main {
+  display: grid;
+  min-width: 0;
   font-size: var(--sasv-text-sm);
 }
-.eap-krow {
-  all: unset;
-  box-sizing: border-box;
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "t v" "b v";
-  align-items: center;
-  column-gap: 8px;
-  width: 100%;
-  padding: 5px 0;
-  cursor: pointer;
-}
-.eap-krow:hover .eap-krow-title {
-  text-decoration: underline;
-}
-.eap-krow:focus-visible {
-  outline: 2px solid var(--sasv-focus-ring-strong-raw, var(--sasv-action-primary));
-  outline-offset: 1px;
-}
-.eap-krow-title {
-  grid-area: t;
-  color: var(--sasv-text);
-  font-size: var(--sasv-text-xs);
-  font-weight: 600;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.eap-krow-basis {
-  grid-area: b;
+.eap-rowitem-sub {
   color: var(--sasv-text-muted);
   font-size: var(--sasv-text-xs);
   line-height: 1.2;
 }
-.eap-krow-value {
-  grid-area: v;
-  color: var(--sasv-text-secondary);
-  font-size: var(--sasv-text-sm);
-  font-weight: var(--sasv-fw-semibold);
+.eap-rowitem-value {
   font-variant-numeric: tabular-nums;
-  text-align: right;
+}
+.eap-table--compact th,
+.eap-table--compact td {
+  padding: 4px 12px;
+}
+.eap-group .eap-table-scroll,
+.eap-group > table {
+  margin: 0;
 }
 
 /* UX-6.2: readable locked controls; enabled fields and buttons keep their styles. */
