@@ -1,212 +1,214 @@
-# E-Aushadhi: product preparation must not depend on an imported source — revised server handover
+# E-Aushadhi: native manual preparation, optional backend backfill — final server architecture proposal
 
-Date: 2026-12-23 (revision 2). Branch: `claude/eaushadhi-live-finetune`.
+Date: 2026-12-23 (revision 3, replaces revisions 1 and 2). Branch: `claude/eaushadhi-live-finetune`.
 Status: **proposal for independent architectural review. Nothing has been applied.** All database evidence was read with SELECT only against
 project `qhmoqtxpeasamtlxaoak`. No production data, permission or schema was changed.
 
-**Revision 2 replaces revision 1.** Revision 1 proposed seeding working records automatically when a source resolution becomes VERIFIED.
-That proposal is withdrawn: it deepens the dependency on Google-Sheet imports that the owner has ruled out.
+Revision 1 (seed rows when a source is verified) and revision 2 (a per-product artificial import parent for manual lines) are withdrawn.
+Both kept the import as the foundation. This revision starts from the owner's operating model.
 
-## 0. Owner's business decision (authoritative)
+## 0. Operating model (owner, authoritative)
 
-Google Sheets were a one-time data collection and migration mechanism. After import the database is the single operational source.
-Authorised staff must be able to enter regulatory information, including composition, manually in the application. An imported or
-verified sheet must never be a prerequisite for preparing a licensed product. Historical import provenance stays available for audit;
-later changes to old sheets never overwrite canonical data; verification, approval, document integrity, audit and portal execution
-safeguards stay as they are.
+E-Aushadhi is a manual regulatory data preparation and portal-entry assistance application. The licensed product master gives identity. The database
+holds canonical regulatory information. Authorised staff enter and maintain it in SASV Workspace. Sheets or other sources are an occasional
+**backend backfill** by administrators; backfilled data lands in the same working structures, is never auto-verified or auto-approved, never
+overwrites manual, verified or approved data, keeps provenance, and after backfill lives only in the database. Readiness depends on regulatory
+information and its verification, approval and portal status, never on origin. Viewing must not mutate. No employee-facing import, adoption,
+source-management or sync facility.
 
-## 1. Findings (read-only)
+## 1. What the schema already provides (reuse)
 
-Terms. **Import provenance**: the file/sheet and its raw rows (`source_import`, `source_composition_line`, snapshots).
-**Canonical regulatory data**: what staff have reviewed and selected (`eaushadhi_*_review`, `product_dossier`, `formulation_version/line`).
-**Regulatory verification**: `review_status`, approvals, four-eyes guards, portal verification.
+| Capability | Existing object | Source-dependent? |
+|---|---|---|
+| Product identity / universe | view `regulatory.licensed_product_scope` over `v_product_details` (subcategory Classical or Proprietary); 931 products | No. A new product with that subcategory appears automatically. |
+| Product dossier | `regulatory.product_dossier` (PK product_id, scope_decision, term ids, composition title, ...) | No creator function exists; rows came from migrations/loads. `dossier_status` has source-flavoured values (440 are `SOURCE_MATCH_PENDING`). |
+| Product Details / classification / actions | `eaushadhi_product_review`, `..._classification_review`, `rpc_eaushadhi_product_actions_save`, `*_save`, `*_reopen_*` | Only through the row-must-exist gate (below). |
+| Verification / approval | four-eyes guard triggers, `eaushadhi_role_grant` (VERIFIER, APPROVER), `rpc_eaushadhi_promote_verified_formulation`, row versions | No. |
+| Documents | `rpc_eaushadhi_register_supporting_document_v1`, `rpc_eaushadhi_document_upload_contract`, `regulatory.product_document` | No. Needs a role split. |
+| QC Register | `eaushadhi_qc_preparation*`, `rpc_eaushadhi_qc_preparation_save_v1`, `..._reopen_v1` | No (confirm `source_key` is an internal key). |
+| Composition working store | `source_composition_line` (22 columns, raw_* text, `matched_product_id`) + `eaushadhi_line_review` (staff selections) + append-only `source_line_resolution` (identity, terms) | Yes, structurally (see 2.2). |
+| Approved composition | `formulation_version` / `formulation_line` / `formulation_line_evidence`, approved-row guard triggers | Evidence row must point at a `source_composition_line`. |
+| Portal execution | `eaushadhi_composition_run`, QC runs, worker payload/hash, `portal_entry_gate`, restriction to Product 262 | No dependency on source resolution. Stays unchanged. |
+| Operational BOMs | `plm_bom_*`, `rm_bom_*` | Production recipes; not a regulatory master; never copied silently. |
 
-### 1.1 What makes preparation depend on an imported source
+Not reusable and therefore genuinely missing: a way to **create/edit/remove composition lines** natively, a way to **select or create an
+ingredient identity** natively (349 identities, no creator function; identity rows are written only by `resolve_source_issue` and
+`correct_working_source_line`), a way to **revise an approved formulation** (`promote` refuses while an active APPROVED version exists and no function
+retires one), and **responsibility roles beyond VERIFIER/APPROVER**.
 
-| # | Object | Dependency | Nature |
-|---|---|---|---|
-| 1 | `rpc_eaushadhi_prepare_stage_rows_v1` | eligible only if `source_product_resolution.resolution_status='VERIFIED'`; line rows seeded only from `source_composition_line.match_status='AUTO_MATCHED'`; skip reason `NO_VERIFIED_SOURCE` | **Gate.** Only creator of working rows besides one-off migrations. |
-| 2 | `rpc_eaushadhi_product_review_save`, `..._product_classification_review_save`, `..._product_actions_save`, `..._save_line_review` | each raises "row not found" when the working row does not exist | **Indirect gate.** Without a seeded row nobody can save even Product Details, so (1) blocks every stage. |
-| 3 | `regulatory.v_eaushadhi_server_readiness_v1` (1,520 lines; consumed by the programme RPCs and the client) | `srcres` CTE from VERIFIED resolutions; `scl` CTE counts AUTO_MATCHED source lines; `pd_prep='NO_SOURCE'` when no resolution and no review row; `cp_prep='NO_SOURCE'` when no review lines and no source lines; `qc_prep='NO_SOURCE'` when no QC rows; blockers `SOURCE_RESOLUTION_MISSING`, `COMPOSITION_SOURCE_MISSING`, `COMPOSITION_REVIEW_NOT_SEEDED`, `COMPOSITION_LINES_NOT_SEEDED` (source lines exceed review lines); next action `PREPARE_SOURCE_DATA`; `source_status` | **Presentation and blocking logic.** Wording and blockers speak in import terms. |
-| 4 | `eaushadhi_line_review` | PK `source_composition_line_id`, FK to `source_composition_line` (RESTRICT) | **Structural.** A reviewed composition line cannot exist without a source line. |
-| 5 | `source_composition_line` | `source_import_id NOT NULL` FK to `source_import` (CASCADE); the `source_type` check has no manual kind (allows `OTHER`, `OPERATIONAL_BOM`, ...) | **Structural.** Every composition line must belong to an import. |
-| 6 | `formulation_line_evidence` | PK includes `source_line_id`, FK to `source_composition_line` (RESTRICT) | Provenance of an approved formulation. Correct to keep; written only by promotion. |
-| 7 | `rpc_eaushadhi_promote_verified_formulation` | reads reviewed lines joined to source lines for raw quantity, unit and reference text, plus `latest_source_line_resolution` for identity | Promotion works from line review + source line. |
-| 8 | `eaushadhi_composition_run.target_source_composition_line_id`, worker payload and content hash (`eaushadhi_composition_snapshot_v1`, `eaushadhi_worker_content_hash`) | FK / reads source lines | Portal execution reads the same lines. Not itself an import dependency once lines exist. |
+## 2. Source dependencies to remove or relax (complete list)
 
-RLS policies on these tables are generic (deny direct client access plus the external-reviewer quarantine) and carry no source logic.
-No trigger on `source_product_resolution`, `source_composition_line`, `eaushadhi_product_workflow` or `eaushadhi_line_review` creates or
-removes working rows. No function inserts into `product_dossier`; dossier rows come from migrations or loads outside the database
-functions (open question 4).
+### 2.1 Gates and wording
+1. `rpc_eaushadhi_prepare_stage_rows_v1`: eligibility requires a VERIFIED source resolution; line rows only from `AUTO_MATCHED` lines.
+2. Save RPCs (`product_review_save`, `product_classification_review_save`, `product_actions_save`, `save_line_review`): raise "row not found" when the
+   working row was never seeded, so (1) blocks every stage for 440 products.
+3. `v_eaushadhi_server_readiness_v1`: CTEs `srcres` (VERIFIED resolutions) and `scl` (`AUTO_MATCHED` lines); `NO_SOURCE` for prep states; blockers
+   `SOURCE_RESOLUTION_MISSING`, `COMPOSITION_SOURCE_MISSING`, `COMPOSITION_REVIEW_NOT_SEEDED`, `COMPOSITION_LINES_NOT_SEEDED`; next action
+   `PREPARE_SOURCE_DATA`; column `source_status`. Also uses `dossier_status` (9 references, to be reviewed).
+4. `rpc_eaushadhi_worklist_v1` (reads resolution, `AUTO_MATCHED`, `source_import`, `dossier_status`) and `eaushadhi_readiness_json_v1` (`dossier_status`).
 
-### 1.2 Are existing working records structurally dependent on source identifiers?
+### 2.2 Structural constraints
+5. `source_composition_line.source_import_id NOT NULL` (FK to `source_import`, ON DELETE CASCADE).
+6. `source_composition_line.match_status` check has no value for "entered directly for this product".
+7. `source_composition_line_source_row_key UNIQUE (source_import_id, source_row_no)` cannot number lines that have no import.
+8. `formulation_line_evidence.evidence_role` check has no manual role, and promotion writes `STRUCTURED_SOURCE`/`NORMALIZED_MATCH` regardless of origin
+   (would assert a source comparison that never happened).
+9. `product_dossier.dossier_status` vocabulary encodes the source pipeline; not a hard gate but misleading.
 
-Only the composition lines (item 4). Product workflow, Product Details review, classification review and QC preparation rows are keyed by
-`product_id` alone and carry no source column. (`eaushadhi_qc_preparation` has a `source_key` text column; I have not confirmed that it is
-not an import reference.)
+### 2.3 Not dependencies (confirmed)
+Verification, approval, document integrity, QC preparation, portal payload and hash, execution gates and the Product 262 restriction do not read
+source resolution or import status. The 262 restriction covers execution RPCs only (composition and QC run arm/save/verify, stage portal-verified,
+post-entry reconcile); no preparation RPC mentions 262.
 
-### 1.3 Can manually entered composition be persisted today?
+## 3. Final architecture
 
-**No.** No write path creates a composition line. `rpc_eaushadhi_correct_working_source_line` and `rpc_eaushadhi_set_source_reference_bulk_v1`
-only update existing source lines; the only inserts into `source_composition_line` come from loads outside the database functions. A manual
-ingredient cannot be stored without a `source_import` parent.
+**One working structure, any origin.** Composition working lines stay in `source_composition_line` + `eaushadhi_line_review` + `source_line_resolution`.
+The table name is historical; renaming 20+ functions is churn with no benefit now (a later cosmetic view/rename is optional). No import record is ever
+created for manual lines. Provenance is a property of the line, not a parent.
 
-### 1.4 Other stages with unnecessary composition-source dependencies
+### 3.1 Schema changes (small, additive, no data rewrite)
+1. `source_composition_line.source_import_id` DROP NOT NULL; FK `ON DELETE RESTRICT` (provenance may never silently delete working lines).
+2. Add `line_origin text NOT NULL DEFAULT 'IMPORT' CHECK (line_origin IN ('IMPORT','BACKFILL','MANUAL'))`. All 6,895 existing lines become `IMPORT`
+   by default (no rewrite). CHECK: `line_origin='MANUAL'` <=> `source_import_id IS NULL`.
+3. Extend `match_status` with `'DIRECT_ENTRY'` (manual lines are linked to their product by construction; this is not a verification).
+4. Manual row numbering: partial unique index `(matched_product_id, source_row_no) WHERE source_import_id IS NULL`; numbers allocated under the
+   workflow row lock.
+5. Extend `formulation_line_evidence.evidence_role` with `MANUAL_ENTRY` and `BACKFILL_SOURCE`; promotion picks the role from `line_origin`
+   (comparison_result `NOT_COMPARED` for manual lines).
+6. `product_dossier.dossier_status`: stop using it as a gate; extend the vocabulary with `NOT_STARTED` (default for lazily created dossiers) and
+   leave the existing 440 `SOURCE_MATCH_PENDING` values untouched (informational only after the change).
+7. `eaushadhi_role_grant.role` check extended (see 3.6).
 
-- Product Details, classification, actions: no dependency except the row-seeding gate (items 1, 2).
-- QC: `qc_prep='NO_SOURCE'` means "no QC preparation row"; it is wording, not a data dependency.
-- Documents: independent of sources.
-- Readiness `terminology_status='NO_SOURCE'` follows the composition line count (the lines are what is mapped), so it stays correct once manual lines exist.
+### 3.2 Working records: transparent, server-side, only on an authorised write
+- One internal function `regulatory.eaushadhi_ensure_working_rows_v1(p_product_id int, p_actor uuid)` (no client grant). Preconditions: the
+  product is in `licensed_product_scope`. It creates, `ON CONFLICT DO NOTHING`: the `product_dossier` row if absent (`scope_decision='IN_SCOPE'`,
+  `dossier_status='NOT_STARTED'`, no term values), then workflow, Product Details review, classification review. It writes no placeholder values,
+  never verifies or approves.
+- Called by the existing save/reopen RPCs and by the new composition RPCs **after** the permission and role check and **before** the row lookup;
+  first save passes `expected_row_version = 0`, accepted only when the row did not exist. Concurrent first saves resolve through the primary keys:
+  one set of rows, the loser receives the existing stale-version error.
+- Read paths never call it. Viewers fail the permission check before it. Opening a product mutates nothing.
+- `rpc_eaushadhi_prepare_stage_rows_v1`, "Bulk prepare" and the per-product "Prepare review rows" dialog are **retired**: the RPC is dropped in the
+  same release (no repair need: rows are created exactly when the first authorised write needs them, and the 491 existing products already have them).
 
-### 1.5 How canonical composition is stored after import
+### 3.3 Native composition and ingredient identity (three small RPCs)
+All three: module edit permission + the `COMPOSITION_EDITOR` role, `ensure` first, row-version checked, refuse when the line is VERIFIED or an APPROVED
+formulation is active (revision path 3.5), audited by the existing triggers.
+1. `rpc_eaushadhi_composition_line_save_v1(product, expected_workflow_row_version, line_id|null, raw name, scientific name, part used text, quantity text/value,
+   unit text, reference text, reason)`: creates a `MANUAL` line (`DIRECT_ENTRY`, `raw_json='{}'`, `source_product_name` = product master name, row number
+   allocated) with its PENDING `eaushadhi_line_review` row; or edits an existing line of any origin (replaces the logic of
+   `rpc_eaushadhi_correct_working_source_line`, which then becomes a thin wrapper or is retired, so there is no second edit path).
+2. `rpc_eaushadhi_composition_line_remove_v1(...)`: allowed only before the line review is VERIFIED; deletes the PENDING/IN_REVIEW `line_review` row and
+   sets the line `REJECTED` (evidence kept, never hard-deleted); readiness and promotion ignore `REJECTED` lines.
+3. `rpc_eaushadhi_line_identity_set_v1(line, ingredient_identity_id, ...)` and `rpc_eaushadhi_ingredient_identity_create_v1(canonical_name, scientific_name,
+   kind, ...)`: select an existing identity (appends a `source_line_resolution` row, status never VERIFIED by this call) or create a new one with
+   case-insensitive duplicate protection and no placeholder names. If `rpc_eaushadhi_resolve_source_issue` already covers identity selection it is
+   reused instead of adding; the reviewer decides.
+Terminology options per line continue through the existing `rpc_eaushadhi_save_line_review` and the reference dictionary RPCs. Pharmacological action,
+Product Details, classification: existing RPCs, unchanged except `ensure`.
 
-Import writes raw rows to `source_composition_line` (449 composition imports: 320 `PROD_ING_INDIVIDUAL`, 129 `MEDICINE_14_COLUMN`, all Google Drive;
-6,895 reviewed lines). Staff mapping lives in `eaushadhi_line_review` (selected option ids), identity in `source_line_resolution` (append-only),
-and on approval `rpc_eaushadhi_promote_verified_formulation` writes an APPROVED `formulation_version` plus `formulation_line` rows with
-`formulation_line_evidence` back to the source lines. Today exactly **1** formulation exists (Product 262). So the canonical regulatory
-composition is the approved formulation; before approval the working composition is "source line + line review".
-`rpc_eaushadhi_correct_working_source_line` already lets staff edit raw source values in place before verification (audited), so the source
-line table already behaves as an editable working store before approval.
+### 3.4 Backend backfill (administrators only)
+`regulatory.eaushadhi_backfill_composition_v1(p_product_id, p_lines jsonb, p_provenance jsonb, p_reason)` granted to `postgres`/`service_role` only. It
+optionally records one `source_import` as provenance, inserts lines `line_origin='BACKFILL'` with PENDING line reviews, calls `ensure`, and writes an
+audit event. **Refuses** (reported in a result list, nothing written for that product) when the product has any MANUAL line, any IN_REVIEW/VERIFIED line
+review, an APPROVED formulation, or any existing non-rejected lines. Idempotent (`source_row_no` unique per provenance import). It never changes status.
+No employee UI, no scheduler, no sync. All existing imported lines remain as `IMPORT` and are already working information.
 
-### 1.6 Can later imports overwrite manually maintained data?
+### 3.5 Controlled revision of approved information
+- Product Details, classification, actions, line review and QC preparation: existing `*_reopen_*` RPCs (verifier/approver roles unchanged).
+- Approved formulation: new `rpc_eaushadhi_formulation_revise_v1(product, reason)` (APPROVER role). It reopens the composition for editing without
+  touching the APPROVED version: lines return to editable review, the product's composition approval becomes STALE through the existing content-hash
+  mechanism, and the active APPROVED version stays in force until the new promotion creates version N+1 and the old version gets `effective_to`
+  (status RETIRED). `promote` is changed to allow a new version when a revision is open and to retire the previous one in the same transaction.
+  Portal-verified state is invalidated by the existing stale detection. Product 262 is excluded from revision during the controlled rollout.
 
-Imports insert new `source_import` / `source_composition_line` rows. Nothing in the database updates `eaushadhi_line_review`, `formulation_*` or
-`product_dossier` from an import. Verified lines are locked by the correction RPC; approved formulations are locked by
-`trg_guard_approved_formulation(_line)`. **Residual risk:** readiness counts `AUTO_MATCHED` source lines per product across all imports. If a
-replay or second sheet is matched to a product that already has reviewed or manual lines, `src_lines > l_n` raises
-`COMPOSITION_LINES_NOT_SEEDED`, and a later run of the prepare RPC would seed duplicate review lines. What sets `matched_product_id` and
-`match_status` happens outside the database functions I could inspect and must be confirmed (open question 3).
+### 3.6 Responsibility roles (existing SASV architecture)
+Use `eaushadhi_role_grant` (already per user, audited, `granted_by <> user_id`, checked by `eaushadhi_has_role_v1`) under the module permission
+`module:e-aushadhi-automation` (`user_permissions_canonical`). Extend its role check with: `COMPOSITION_EDITOR`, `DOCUMENT_EDITOR`, `QC_EDITOR`.
+Existing `VERIFIER`, `APPROVER` and the portal-entry gate stay.
 
-### 1.7 Readiness, next action, verification, approval, portal payload
-
-- Readiness and next action depend on source only through item 3. The verification and approval RPCs (four-eyes guard, role grants, row-version
-  checks) do not read source resolution. Portal payload generation reads source lines through the review rows (item 8), not resolution status.
-- `STALE:SOURCE_CHANGED_AFTER_PORTAL_VERIFICATION` compares content hashes and remains valid for manual lines.
-
-### 1.8 Product 262
-
-The 262 restriction is on **execution only**: composition run arm/save/verify, composition stage portal-verified, post-entry line reconcile,
-QC run arm, QC prep run arm and QC stage portal-verified all raise "restricted to Product 262". None of the preparation or review RPCs mention
-262. So it does not prevent general preparation; it is a deliberate portal-execution rollout gate and must stay. State to preserve: workflow
-VERIFIED / PORTAL_VERIFIED, row version 11, 3 line rows, 1 approved formulation, 1 QC preparation row.
-
-### 1.9 Existing formula masters elsewhere in SASV
-
-`public.plm_bom_header` (1,731), `public.rm_bom_header` (831) and `sp_bom_*` hold operational manufacturing BOMs: production recipes in stock units,
-with no ingredient identity, part used, form or portal terminology. Using them as the regulatory master would create a second authority. They can at
-most **pre-fill a suggestion** for a manual draft, never be copied silently. `regulatory.formulation_version/line` is already the canonical
-regulatory formulation store.
-
-### 1.10 Current numbers
-
-931 licensed products (all IN_SCOPE; none lack a dossier row). 491 have working rows (all with a VERIFIED source); 440 have none and cannot get
-them. Line reviews: 6,886 PENDING, 6 IN_REVIEW, 3 VERIFIED. No product is currently "eligible but unseeded", so the existing button already does nothing.
-
-## 2. Gap
-
-1. Preparing a product requires a verified imported source; 440 products (47%) and every future product without a sheet cannot be prepared.
-2. Composition can only come from an import; there is no governed way to type it.
-3. Readiness describes missing data as missing imports and tells staff to "prepare source data", which they cannot do.
-4. A replayed or additional import can desynchronise the working composition (1.6).
-5. The responsibility split (document-only vs formula editor vs viewer) is not available: one module permission (`module:e-aushadhi-automation`,
-   edit or view) plus `eaushadhi_role_grant` VERIFIER / APPROVER.
-
-## 3. Proposed correction (smallest sustainable change)
-
-Principle: **the licensed product (scope + dossier) is the only starting point. Provenance is optional evidence attached to canonical data, never a gate.**
-
-### 3.1 Working records: created transactionally on the first authorised save, not on view and not by trigger
-
-- Add one internal function `regulatory.eaushadhi_ensure_working_rows_v1(p_product_id, p_actor)` (not granted to clients). It inserts the workflow,
-  Product Details review and classification review rows with `ON CONFLICT DO NOTHING` when `product_dossier.scope_decision='IN_SCOPE'`. It never
-  verifies or approves and writes no placeholder values (selected fields stay null; `suggestion_basis` states that no suggestion exists).
-- Call it from the existing save RPCs (`product_review_save`, `classification_review_save`, `actions_save`, and the composition line save in 3.2)
-  **after** `rpc_eaushadhi_require_permission(true)` and before the "row not found" test. A viewer fails the permission check first and nothing is
-  written. Opening a product creates nothing.
-- Expected row version `0` is accepted for a first save only when no row existed. Concurrent first saves: `ON CONFLICT DO NOTHING`, then
-  `SELECT ... FOR UPDATE`; the second caller sees version 1 and gets the existing stale-version error. Primary keys already prevent duplicates.
-- `rpc_eaushadhi_prepare_stage_rows_v1` drops the VERIFIED-source eligibility (keeps `IN_SCOPE`) and calls the same function, so there is one code
-  path. With lazy creation it is not needed for ordinary work. **Recommendation:** keep it only as an administrator repair, remove its grant from
-  ordinary editors and the button from the ordinary UI, and delete it after one release if unused.
-- Rejected: creating rows for all products automatically (440 inactive rows with no human action; misleading counts); creating on first view (turns
-  a read into a write); triggers on resolution or dossier (more hidden paths).
-
-### 3.2 Manual composition without a new authority (decision for the reviewer)
-
-**Option A (recommended): keep `source_composition_line` as the pre-approval working line store and allow a governed manual parent.**
-One new RPC `rpc_eaushadhi_composition_line_save_v1` (add / edit / remove a line while the product's composition is not VERIFIED and no APPROVED
-formulation exists), editors only. On first use it creates one `source_import` per product with `source_system='SASV_APPLICATION'`,
-`import_status='IMPORTED'` and a manual source type (extend the `source_type` check with `MANUAL_ENTRY`; `OTHER` is a fallback). It allocates
-`source_row_no` under the product lock, inserts the line with `matched_product_id` set and an explicit manual match status, and creates its
-`eaushadhi_line_review` row. Everything downstream is reused unchanged: line review save, identity resolution, promotion, evidence, worker payload,
-hash and execution gates. Provenance stays distinguishable (`source_system`), is audited by the existing row audit trigger, and is never mixed with
-Drive imports. Edits to imported lines continue to use `rpc_eaushadhi_correct_working_source_line`. No placeholder ingredients: a product without
-composition simply has no lines and reads "Composition not entered".
-
-**Option B: make `formulation_version(status='DRAFT', authority_type='WORKING_DRAFT')` / `formulation_line` the working store** and re-point line
-review at it. Cleaner long term (one canonical table; imports become suggestions) but it changes the line review key, worker payload, content hash,
-composition run FK and promotion. Much larger and riskier. Not recommended now; recorded as the target if the reviewer prefers one canonical table.
-
-### 3.3 Readiness (edit the existing view; no second logic)
-
-- `has_resolution` no longer influences preparation. `NO_SOURCE` becomes `NOT_STARTED`. Blockers `SOURCE_RESOLUTION_MISSING`,
-  `COMPOSITION_SOURCE_MISSING`, `COMPOSITION_REVIEW_NOT_SEEDED`, `COMPOSITION_LINES_NOT_SEEDED` become real requirements
-  (`PRODUCT_DETAILS_NOT_ENTERED`, `COMPOSITION_NOT_ENTERED`, `COMPOSITION_LINES_INCOMPLETE`).
-- Next action `PREPARE_SOURCE_DATA` becomes `ENTER_PRODUCT_INFORMATION` (per stage where the view already distinguishes stages).
-- The `src_lines > l_n` check counts only **adopted** lines (lines of the product's working composition), so a stray import cannot create a blocker or
-  duplicates (3.4).
-- This is a readiness code contract change: the client and programme summary RPC need a coordinated update, and it moves Overview counts (Information
-  missing). No stored data changes.
-
-### 3.4 Imports and historical provenance
-
-- Imports stay append-only evidence. A new or replayed import lands unmatched/staged, and only a governed, audited "adopt this import for the product"
-  action makes its lines part of the working composition. Until adopted they affect neither readiness nor seeding.
-- The 491 existing products and their 6,895 lines keep their current state (they are the adopted lines). No backfill, no data rewrite.
-
-### 3.5 Roles (depends on the responsibility matrix awaiting owner approval)
-
-Reuse `eaushadhi_role_grant` rather than new tables. Needed beyond VERIFIER/APPROVER: a composition editor and a documents-only editor. Until the
-owner approves the matrix, behaviour stays as today (any editor edits all stages), and the composition RPC checks the existing editor permission
-through a single role-check hook the matrix can later fill in.
-
-## 4. Acceptance cases (server tests) and how each is met
-
-| Case | Expected result |
+| Action | Requirement |
 |---|---|
-| Imported product with verified information | No change: rows, review status, approvals and evidence untouched; `ensure` is a no-op. |
-| Imported product needing manual correction | Before verification: `correct_working_source_line` as today. After VERIFIED it is locked and needs the existing reopen path. |
-| Licensed product, no source at all | The first editor save creates the working rows; readiness says "Product details not entered", not "no source". |
-| Partially imported composition | Staff add missing lines through the manual save (3.2); both kinds of lines are reviewed and promoted together. |
-| Newly licensed product | Needs only a scope/dossier row (outside this change; open question 4) and an editor's first save. No sheet. |
-| Authorised manual composition | Line saved under the product's `SASV_APPLICATION` import; audited; promotion path unchanged. |
-| Document-only employee denied formula editing | Not enforceable until the matrix is approved (3.5). The test is specified now and activated with the role hook. |
-| Viewer denied all preparation | `require_permission(true)` fails before `ensure`; assert zero rows created, including a first save with version 0. |
-| Repeated and concurrent preparation | Two parallel first saves yield exactly one set of rows; the second gets stale-version; manual line row numbers are unique under the product lock. |
-| Historical import replay | The new import stays staged/unmatched; working composition, line reviews, formulation and readiness unchanged until an explicit adopt action. |
-| Verification, approval, portal safeguards | Four-eyes trigger, role grants, row-version checks, approved-formulation guards, content hash and stale detection untouched; their tests re-run unchanged. |
-| Product 262 | Workflow VERIFIED/PORTAL_VERIFIED rv 11, 3 line rows, 1 approved formulation and the QC row identical before and after; execution still restricted to 262. |
-| Product with no composition | Never gets placeholder ingredients; the composition requirement stays open; no completion state. |
+| View anything | module view |
+| Product Details, classification, actions preparation | module edit |
+| Composition lines and ingredient identity | module edit + `COMPOSITION_EDITOR` |
+| Register / upload supporting documents | module edit + `DOCUMENT_EDITOR` (document upload never implies formula editing) |
+| QC Register preparation | module edit + `QC_EDITOR` |
+| Verify | module edit + `VERIFIER`, not the saver (existing four-eyes) |
+| Approve / revise approved | `APPROVER`, not the verifier (existing) |
+| Portal execution | existing portal-entry gate and Product 262 restriction |
 
-Migration safety checks: row counts and checksums of `eaushadhi_*`, `formulation_*`, `source_*` identical before and after; grants fingerprint changes
-only for the new RPC and any removed grant; a readiness regression compares `overall_status` for every product before and after (expected identical for
-the 491 existing products apart from renamed blocker codes).
+The migration adds roles to the check only. **No grants are created.** Role assignments (including for the three current editors) are an owner action
+after approval; the proposal does not use an implicit fallback. Until assigned, composition and document functions deny everyone, which is why the
+deployment is sequenced after the owner approves the matrix.
 
-## 5. Client implications (not to be built until the server is settled)
+### 3.7 Readiness and next action
+- Remove `srcres`, `scl`, `has_resolution`, `src_lines`; count working lines as `matched_product_id` lines with `match_status <> 'REJECTED'` of any origin.
+- `NO_SOURCE` -> `NOT_STARTED`; `source_status` -> `preparation_status` (alias kept one release).
+- Blockers become real requirements: `PRODUCT_DETAILS_NOT_ENTERED`, `COMPOSITION_NOT_ENTERED`, `COMPOSITION_LINES_INCOMPLETE` (lines missing identity/terms/
+  quantity), plus the existing verification, approval, document and QC blockers.
+- Next action `PREPARE_SOURCE_DATA` -> per stage: `ENTER_PRODUCT_DETAILS`, `ENTER_COMPOSITION`, `COMPLETE_TERMINOLOGY`, then existing verify/approve/document codes.
+- A licensed product with no dossier row is `NOT_STARTED`, not an identity error (the exact `id_ok` rule must be checked in implementation).
+- `rpc_eaushadhi_worklist_v1`, `eaushadhi_readiness_json_v1` and the programme summary are updated from the same view; no duplicate logic.
 
-Flow: select product -> prepare or update -> submit for verification -> approval -> controlled portal entry. Remove Bulk prepare and all
-source/working-record wording. Replace "Prepare the source data" with the real requirement ("Enter product details", "Add the composition"). Add a
-composition editor for manual lines. The per-product "Prepare review rows..." dialog action goes with the repair RPC. Hiding the button alone is not
-acceptable: the server dependency (1.1 items 1-3) has to be removed first.
+### 3.8 Newly licensed product lifecycle
+Product master created with subcategory Classical/Proprietary -> appears in the programme universe as `NOT_STARTED` -> first authorised save creates
+dossier and working rows -> prepare -> verify -> approve -> controlled portal entry. No sheet, resolution, import or bulk action at any point.
 
-## 6. Open questions for the reviewer
+## 4. Exact implementation scope
 
-1. Option A or Option B for manual composition (3.2)? Is a new `source_type` value acceptable?
-2. Should the repair RPC remain once saves create rows lazily?
-3. What sets `matched_product_id` / `match_status` on import (outside the functions I could read), and can it be constrained to staged until adoption?
-4. How does a newly licensed product receive its `product_dossier` row? No function in `public` or `regulatory` inserts it.
-5. Exact role model for composition vs documents-only editing, once the owner approves the responsibility matrix.
-6. Readiness code renames: acceptable break for the client contract, or aliases for one release?
-7. 491 products have a verified source but only 446 have composition lines, so about 45 may have an empty composition. Under the new model they are
-   ordinary "Composition not entered" products.
-8. Is `eaushadhi_qc_preparation.source_key` an import reference or an internal key?
+One migration, one regulatory regression suite, one client change set (after server acceptance).
+
+Server objects changed: `source_composition_line` (columns/constraints/index), `formulation_line_evidence` (check), `eaushadhi_role_grant` (check),
+`product_dossier` (check), `v_eaushadhi_server_readiness_v1`, `rpc_eaushadhi_worklist_v1`, `eaushadhi_readiness_json_v1`, `rpc_eaushadhi_programme_summary_v1`
+if it forwards `source_status`, the four save RPCs plus the five `reopen` RPCs (add `ensure` where the row may be absent),
+`rpc_eaushadhi_promote_verified_formulation`, `rpc_eaushadhi_register_supporting_document_v1`, `rpc_eaushadhi_qc_preparation_save_v1` (role checks),
+`rpc_eaushadhi_correct_working_source_line` (wrap or retire), `rpc_eaushadhi_prepare_stage_rows_v1` (drop).
+New: `eaushadhi_ensure_working_rows_v1` (internal), `eaushadhi_backfill_composition_v1` (admin), and RPCs `composition_line_save_v1`,
+`composition_line_remove_v1`, `line_identity_set_v1`, `ingredient_identity_create_v1`, `formulation_revise_v1`. Nothing else: no new tables, no triggers,
+no import-management layer.
+
+Client (later): remove Bulk prepare and the "Prepare review rows" dialog; replace source wording; add composition editor (lines, identity, terminology);
+role-aware controls from `my_roles`; revision actions.
+
+## 5. Acceptance tests
+
+Data preservation (run before and after, must match): row counts and checksums of `eaushadhi_*`, `formulation_*`, `source_*`, `product_dossier`,
+`product_document`; Product 262 workflow VERIFIED/PORTAL_VERIFIED rv 11, 3 line rows, 1 approved formulation, QC row; readiness `overall_status` for all
+931 products identical except renamed codes/labels; grants fingerprint diff limited to the listed objects.
+
+| # | Case | Expected |
+|---|---|---|
+| 1 | Existing imported product with verified info | untouched; `ensure` no-op; approvals intact |
+| 2 | Existing imported product needing correction | editable until VERIFIED via `composition_line_save`; after VERIFIED needs reopen; approved needs revise |
+| 3 | Product with no information at all | first authorised save creates dossier + rows; all stages preparable end to end without any import, resolution or bulk action |
+| 4 | Partially imported composition | manual lines added beside imported ones; both reviewed and promoted together; evidence role per origin |
+| 5 | Newly licensed product (new product master row) | appears as NOT_STARTED, no mutation; first save creates records; no identity error |
+| 6 | Manual composition: add, edit, remove | audited; removed lines `REJECTED`, evidence retained, ignored by readiness/promotion; row numbers unique under concurrency |
+| 7 | Ingredient identity: select existing / create new | no duplicates (case-insensitive); never VERIFIED automatically; no placeholder identity |
+| 8 | Document-only employee | can register documents; composition, identity and QC RPCs return permission denied |
+| 9 | Composition editor without verifier role | cannot verify; saver cannot verify own work (four-eyes) |
+| 10 | Viewer | every preparation RPC denied; zero rows written, including first-save with version 0 |
+| 11 | Viewing a product / calling readiness | zero writes (row counts unchanged) |
+| 12 | Repeated and concurrent first saves | exactly one dossier/workflow/review/classification set; loser gets stale-version |
+| 13 | Backfill into a blank product | lines `BACKFILL`, PENDING, not verified/approved; provenance and audit recorded |
+| 14 | Backfill into a product with manual / reviewed / approved data | refused for that product, nothing written, reason reported |
+| 15 | Backfill replay | idempotent; no duplicates; no status change |
+| 16 | Revision of approved formulation | old APPROVED stays until new approval; stale detection fires; version N+1 promoted; old retired; audit trail |
+| 17 | Verification, approval, document integrity, portal gates | existing test suites pass unchanged |
+| 18 | Product 262 | state identical; execution still restricted; revision excluded |
+| 19 | Readiness vocabulary | no `SOURCE_*`/`NOT_SEEDED` code or `PREPARE_SOURCE_DATA` anywhere in RPC output; actionable codes present |
+| 20 | Role administration | roles can be added to the check; no grant exists after migration |
+
+## 6. Decisions requested from the reviewer
+
+1. Accept relaxing `source_composition_line` instead of creating a new working table (3.1). The alternative (draft `formulation_line` as the working
+   store) would need a larger change to line review, worker payload, hash and run FKs.
+2. `line_origin` + `DIRECT_ENTRY` + the evidence roles in 3.1 (alternative: derive origin from NULL `source_import_id`).
+3. Drop `prepare_stage_rows_v1` in the same release (recommended) rather than keeping an admin repair.
+4. Role set `COMPOSITION_EDITOR`, `DOCUMENT_EDITOR`, `QC_EDITOR` and owner-driven grant assignment (3.6); and whether existing editors may keep QC and
+   documents without a new grant during a transition (the proposal says no implicit fallback).
+5. Revision semantics in 3.5, in particular retirement of the old APPROVED version only at promotion of the new one.
+6. Whether `rpc_eaushadhi_resolve_source_issue` already provides identity selection (so `line_identity_set_v1` can be avoided).
+7. Open facts to confirm during implementation: the exact `id_ok` rule for a licensed product without a dossier; that `eaushadhi_qc_preparation.source_key`
+   is not an import reference; where `matched_product_id`/`match_status` are set by the existing loads (they should switch to the backfill function).
