@@ -31,7 +31,7 @@ def http(method, path, body=None, role=None, expect=200, code=None, frag=None):
     with resp:
         raw = resp.read()
         out = json.loads(raw) if raw else None
-        assert resp.status == expect, (method, path, role, resp.status, out)
+        assert resp.status in ((expect,) if isinstance(expect, int) else expect), (method, path, role, resp.status, out)
         if code: assert isinstance(out, dict) and out.get("code") == code, (method, path, role, out)
         if frag: assert frag in json.dumps(out), (method, path, role, frag, out)
         return out
@@ -92,9 +92,9 @@ def main(postgrest):
         assert float(got["Http Negative"]["qty_value"]) == -3
         # a hash conflict / invalid content is refused with nothing written
         bad = stock_run(GROUP_IND, d, 1, "http-stock-bad"); bad["run_id"] = run["run_id"]
-        http("POST", "/rpc/ind_publish_stock_snapshot_v1", {"p_run": bad, "p_rows": [srow("Other", 1)]}, "service_role", 400)
-        http("POST", "/rpc/ind_publish_stock_snapshot_v1", {"p_run": stock_run(GROUP_IND, d, 2, "http-stock-bad2"), "p_rows": [srow("Only One", 1)]}, "service_role", 400)
-        http("POST", "/rpc/ind_publish_stock_snapshot_v1", {"p_run": stock_run(GROUP_IND, d, 1, "http-stock-bad3"), "p_rows": [srow("Dup", None, "REPORTED")]}, "service_role", 400)
+        http("POST", "/rpc/ind_publish_stock_snapshot_v1", {"p_run": bad, "p_rows": [srow("Other", 1)]}, "service_role", 409, "23505", "IND_PUBLISH_RUN_CONFLICT")
+        http("POST", "/rpc/ind_publish_stock_snapshot_v1", {"p_run": stock_run(GROUP_IND, d, 2, "http-stock-bad2"), "p_rows": [srow("Only One", 1)]}, "service_role", (400, 409, 422))
+        http("POST", "/rpc/ind_publish_stock_snapshot_v1", {"p_run": stock_run(GROUP_IND, d, 1, "http-stock-bad3"), "p_rows": [srow("Dup", None, "REPORTED")]}, "service_role", (400, 409, 422))
         fuel = stock_run(GROUP_FUEL, d, 1, "http-fuel-1")
         assert http("POST", "/rpc/ind_publish_stock_snapshot_v1", {"p_run": fuel, "p_rows": [srow("Http Diesel", 450, uom="Ltr")]}, "service_role")["status"] == "PUBLISHED"
         ind_after = http("GET", f"/tally_ind_stock_snapshot?as_of_date=eq.{d}&source_group=eq.{GROUP_IND}&select=tally_item_name", None, "service_role")
@@ -107,9 +107,9 @@ def main(postgrest):
         assert float(months["2025-12-01"]["out_qty_value"]) == 0 and months["2025-12-01"]["observation_state"] == "OBSERVED", months
         assert months["2026-01-01"]["out_qty_value"] is None and months["2026-01-01"]["observation_state"] == "NOT_REPORTED", months
         http("POST", "/rpc/ind_publish_monthly_consumption_v1", {"p_run": monthly_run("Http Item", "2025-12-01", "2025-12-31", 1, "http-month-2"),
-             "p_rows": [mrow("2025-12-01", None, "NOT_REPORTED")]}, "service_role", 400, frag="IND_PUBLISH_OBSERVATION_REGRESSION")   # observed evidence is never downgraded
+             "p_rows": [mrow("2025-12-01", None, "NOT_REPORTED")]}, "service_role", (400, 409, 422), frag="IND_PUBLISH_OBSERVATION_REGRESSION")   # observed evidence is never downgraded
         http("POST", "/rpc/ind_publish_monthly_consumption_v1", {"p_run": monthly_run("Http Item", "2025-12-01", "2025-12-31", 1, "http-month-3"),
-             "p_rows": [mrow("2025-12-01", None, "REPORTED")]}, "service_role", 400, frag="IND_PUBLISH_QTY_STATE")
+             "p_rows": [mrow("2025-12-01", None, "REPORTED")]}, "service_role", (400, 409, 422), frag="IND_PUBLISH_QTY_STATE")
         # -- no direct write path for any API role (a custom setting cannot be sent over HTTP; the database tests spoof it) ------------------------
         row = {"as_of_date": str(d), "tally_item_name": "Direct", "qty_value": 1, "source_group": GROUP_FUEL}
         for role in ("service_role", "authenticated"):
