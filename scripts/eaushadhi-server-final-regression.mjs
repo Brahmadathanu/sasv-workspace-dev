@@ -22,13 +22,16 @@ const SUITES = [
   '00_fixture.sql', '01_migration_acceptance.sql', '02_inventory_source_acceptance.sql',
   '03_preparation_validation_acceptance.sql', '04_permissions_four_eyes_acceptance.sql',
   '05_version_hash_audit_acceptance.sql', '06_qc_evidence_acceptance.sql', '07_portal_lifecycle_acceptance.sql',
-  '08_completeness_acceptance.sql', '09_idempotency_concurrency_acceptance.sql', '10_scale_acceptance.sql', '11_closure_semantics_acceptance.sql', '12_support_doc_verifier_acceptance.sql', '13_production_authorization_compat.sql', '14_support_document_read.sql', '15_support_document_fail_closed.sql', '16_canonical_uniqueness_and_integrity_resilience.sql',
+  '08_completeness_acceptance.sql', '09_idempotency_concurrency_acceptance.sql', '10_scale_acceptance.sql', '11_closure_semantics_acceptance.sql', '12_support_doc_verifier_acceptance.sql', '13_production_authorization_compat.sql', '14_support_document_read.sql', '15_support_document_fail_closed.sql', '16_canonical_uniqueness_and_integrity_resilience.sql', '17_native_preparation_acceptance.sql', '18_responsibility_acceptance.sql', '19_backfill_acceptance.sql', '20_controlled_revision_acceptance.sql',
 ];
 const CANDIDATE_MIGRATIONS = [
   '20261221120000_eaushadhi_server_final_projection.sql',
   '20261221120100_eaushadhi_anon_rpc_execute_hardening.sql',
   '20261221150000_eaushadhi_extend_product_readiness_document_detail.sql',
   '20261221160000_eaushadhi_canonical_uniqueness_and_integrity_resilience.sql',
+];
+const NATIVE_PREP_MIGRATIONS = [
+  '20261223210000_eaushadhi_native_manual_preparation.sql',
 ];
 const ALLOWED = [
   /^supabase\/migrations\/[^/]*_eaushadhi_[^/]*\.sql$/, /^supabase\/migrations\/[^/]*_wp07_[^/]*\.sql$/,
@@ -133,6 +136,10 @@ function runFile(label, file, extra = []) {
 
 let proceed = runFile('00_fixture.sql', path.join(testDir, '00_fixture.sql'));
 for (const m of CANDIDATE_MIGRATIONS) { if (proceed) proceed = runFile('migration ' + m, path.join(migDir, m)); }
+// EA-NATIVE-PREP: the baseline adds the legacy lineage tables and older production RPCs the reduced catalog omits (test infrastructure only),
+// then the native-manual-preparation migration is applied on top of the four historical candidate migrations.
+if (proceed) proceed = runFile('baseline fixtures/native_prep_baseline_20261223.sql', path.join(testDir, 'fixtures', 'native_prep_baseline_20261223.sql'));
+for (const m of NATIVE_PREP_MIGRATIONS) { if (proceed) proceed = runFile('migration ' + m, path.join(migDir, m)); }
 for (const s of SUITES.slice(1)) { if (!proceed) break; proceed = runFile(s, path.join(testDir, s)); }
 
 log('\n--- summary ---');

@@ -1,0 +1,96 @@
+# E-Aushadhi native manual preparation — server implementation receipt
+
+Date: 2026-12-23 · Branch: `claude/eaushadhi-native-preparation-server` (cut from `origin/main` `2a7428d2`) · Head: reported in the hand-off message (a commit cannot contain its own hash)
+Authority: owner authorisation "Native Manual Preparation: Server Implementation Authorization"; ChatGPT-accepted handover revision 3 (`SERVER_HANDOVER_AUTOMATIC_PREPARATION_20261223.md`).
+Environment boundary: **dev/test only.** No production mutation, no migration deployment, no role assignment, no Edge Function deployment, no merge, no release.
+Production was touched only by earlier SELECT-only reads (shape/ACL/definition harvesting).
+
+## 1. What changed, in one paragraph
+
+A licensed product is now the starting point of preparation. Product Details, the working composition, documents and QC can be prepared by staff directly in
+the application with **no import record, no verified source resolution and no placeholder data**. Working records are created transparently inside the first
+authorised write (viewing never creates a record). Imports/backfill remain only as provenance-tagged *pre-population* through the same canonical tables.
+Responsibility-based authorisation (five editor roles + administrator) is implemented but **off by default** and assigns nobody. An approved formulation can be
+revised through a controlled, approver-opened revision that keeps the approved version and its evidence immutable until the replacement is approved.
+
+## 2. Deliverables on the branch
+
+| Item | Path |
+|---|---|
+| Migration package (one additive, idempotent migration, no explicit BEGIN/COMMIT) | `supabase/migrations/20261223210000_eaushadhi_native_manual_preparation.sql` |
+| Test baseline (reduced-catalog extension: 51 live production function bodies, lineage tables; **never deployed**) | `supabase/tests/eaushadhi/fixtures/native_prep_baseline_20261223.sql` |
+| New suites 17–20 | `supabase/tests/eaushadhi/17_native_preparation_acceptance.sql`, `18_responsibility_acceptance.sql`, `19_backfill_acceptance.sql`, `20_controlled_revision_acceptance.sql` |
+| Data-preservation check (row-level fingerprints before/after the migration) | `scripts/eaushadhi-server-data-preservation.mjs` + `fixtures/preservation_seed_20261223.sql` |
+| Runner changes (baseline + native migration + suites 17–20) | `scripts/eaushadhi-server-final-regression.mjs` |
+| CI: preservation step added to the PG16/17 workflow | `.github/workflows/eaushadhi-server-regression-pg16-pg17.yml` |
+| Edge Functions (responsibility check; **not deployed**) | `supabase/functions/eaushadhi-support-doc-verify/index.ts`, `eaushadhi-qc-report-verify/index.ts` |
+| Owner role proposal | `docs/eaushadhi/NATIVE_PREPARATION_ROLE_TRANSITION_20261223.md` |
+
+The migration version `20261223210000` follows the production ledger's latest entry (`20261223120000`) and sorts after the four earlier e-Aushadhi candidates.
+
+## 3. Design decisions that need a reviewer's eyes
+
+1. **Membership.** The working composition = rows of `eaushadhi_line_review` joined to `source_composition_line`. Readiness (`cp_required`), snapshot, content hash, payload, promotion and execution already used this; the migration removes the last places that inferred membership from imports or demanded a verified source resolution.
+2. **`source_composition_line` is reused**, not duplicated. `source_import_id` is now nullable; new `line_origin` (`IMPORT`/`BACKFILL`/`MANUAL`) with `CHECK ((line_origin='MANUAL') = (source_import_id is null))`, `match_status` gains `DIRECT_ENTRY`, evidence roles gain `MANUAL_ENTRY` and `BACKFILL_SOURCE`. Every existing line stays `IMPORT` (preservation check proves it).
+3. **Dossier status.** The CHECK has no `NOT_STARTED`; new dossiers use the existing `DISCOVERED` with `scope_decision='IN_SCOPE'`. *Deliberate deviation from the handover wording.* An explicit HOLD/out-of-scope decision, an unknown product, or an ambiguous licensed classification is **refused** (`PRODUCT_NOT_IN_SCOPE`, `NOT_FOUND`, `IDENTITY_CONFLICT`) and creates nothing.
+4. **FK `source_composition_line.source_import_id` stays `ON DELETE CASCADE`** (not changed to RESTRICT): changing an existing constraint on a production table is outside "additive"; evidence FKs are already RESTRICT and the new evidence trigger blocks mutation/deletion of evidencing lines.
+5. **First-save convention.** The version a client holds for a not-yet-existing row is **0**. The write creates the row set (version 1) and the caller's own handshake is honoured: concurrent first saves → exactly one wins, the other gets `40001 STALE_ROW_VERSION` (suite 09b proves it with two real sessions).
+6. **Documents** use a *soft* ensure: an unresolved identity is reported by the write's own historical validation (22023), not a new error.
+7. **Promotion authorisation.** Pre-existing behaviour (module edit access) is kept; `APPROVER` is additionally required once enforcement is on. Every verified input to promotion was already `APPROVER`-gated by the four-eyes triggers.
+8. **No revision cancel.** A revision is completed by re-verification and promotion. Cancelling would need its own safe-delete rules; listed as an open item.
+9. **`worklist_v1`** (legacy, source-resolution based queue present only in production) is intentionally untouched; it is not used by the new flow and is a candidate for retirement with the legacy bulk path.
+10. `has_resolution` / `src_lines` readiness columns are **kept for column-order compatibility but deprecated** (constants `true` / `0`); the bulk RPC keeps its response shape and adds `deprecated: true`.
+
+## 4. Affected-object manifest (exact)
+
+**New tables:** `regulatory.eaushadhi_responsibility_setting` (singleton, RLS, audit + external-reviewer triggers).
+**Altered tables:** `regulatory.eaushadhi_role_grant` (role CHECK → 8 roles); `regulatory.source_composition_line` (`source_import_id` nullable, `line_origin`, CHECKs for `match_status`/origin, partial unique index `source_composition_line_manual_row_key`, trigger `source_composition_line_evidence_guard`); `regulatory.formulation_line_evidence` (role CHECK widened); `regulatory.formulation_version` (unique partial index `formulation_version_open_revision_uidx`).
+**New client RPCs (public; authenticated + service_role; revoked from anon/PUBLIC):** `rpc_eaushadhi_preparation_state_v1`, `rpc_eaushadhi_composition_line_save_v1`, `rpc_eaushadhi_composition_line_remove_v1`, `rpc_eaushadhi_line_identity_set_v1`, `rpc_eaushadhi_ingredient_identity_create_v1`, `rpc_eaushadhi_ingredient_identity_search_v1`, `rpc_eaushadhi_formulation_revision_open_v1`, `rpc_eaushadhi_require_responsibility_v1`, `rpc_eaushadhi_responsibility_enforcement_set_v1`.
+**Rewritten RPCs (same signature/ACL):** `rpc_eaushadhi_promote_verified_formulation`, `rpc_eaushadhi_prepare_stage_rows_v1`, `rpc_eaushadhi_role_grant_set_v1`, `rpc_eaushadhi_my_roles_v1` (additive keys), `rpc_eaushadhi_support_doc_record_byte_check_v1` (support-doc byte-check service wrapper).
+**Patched in place from the live catalog body (single permission call wrapped, nothing else changed):** product_review_save, classification_review_save, actions_save, portal_text_save, dossier_portal_fields_save, reopen_product_review/classification/actions (PRODUCT_DETAILS_EDITOR); save_line_review, reopen_line_review, correct_working_source_line, resolve_source_issue, set_source_reference_bulk_v1 (COMPOSITION_EDITOR); register_supporting_document_v1, register_approved_product_copy (DOCUMENT_EDITOR); qc_preparation_save_v1, qc_preparation_reopen_v1, qc_report_reserve_v1, qc_report_register_v1 (QC_EDITOR); reference_work_create, reference_alias_draft_create, reference_portal_mapping_draft_create, capture_portal_vocabulary (TERMINOLOGY_EDITOR); first-save ensure added to the Product Details/actions/portal-text/dossier-field writes and document registration; open-revision exemption added to the approved-formulation guard in reopen_line_review, correct_working_source_line, set_source_reference_bulk_v1; `eaushadhi_error_class_v1` (new codes classify as permission); composition snapshot (reason `COMPOSITION_REVISION_OPEN`).
+**New internal functions (`regulatory.*`, not client-callable):** `eaushadhi_responsibility_enforced_v1`, `eaushadhi_require_responsibility_v1`, `eaushadhi_storage_write_allowed_v1`, `eaushadhi_working_scope_check_v1`, `eaushadhi_ensure_working_rows_v1` / `_detail_v1` / `_soft_v1`, `eaushadhi_line_key_v1`, `eaushadhi_composition_edit_guard_v1`, `eaushadhi_composition_touch_workflow_v1`, `eaushadhi_guard_evidenced_source_line`; **service-role-only backfill:** `regulatory.eaushadhi_backfill_composition_v1`, `regulatory.eaushadhi_backfill_product_details_v1`.
+**View:** `regulatory.v_eaushadhi_server_readiness_v1` replaced (same columns, same order), transformed from the live definition by exact-once anchor replacement.
+**Storage policies:** `eaushadhi_evidence_insert/update/delete` on `storage.objects` additionally require `eaushadhi_storage_write_allowed_v1()` (true for everyone while enforcement is off); applied only when the policies exist.
+**Not touched:** `rpc_eaushadhi_worklist_v1`, worker RPCs (they read the readiness view/snapshot), `anon` grants, any production row.
+
+## 5. Test evidence (this environment)
+
+* **Local PostgreSQL 19.0 only.** Full regression: 27 steps (fixture, 4 earlier candidate migrations, baseline, native migration, suites 01–20), **645 assertions, 0 failures**, all pre-gates passed.
+* **PostgreSQL 16 and 17 have NOT been run here** (not installed). The existing workflow runs them on pull request / `workflow_dispatch`; PG16/17 results must come from CI and are **not claimed**.
+* Data preservation (`scripts/eaushadhi-server-data-preservation.mjs`, PG19): 24 pre-existing tables fingerprinted row by row before and after the migration — all unchanged; all existing source lines `IMPORT`; the migration creates no responsibility grant; enforcement is off.
+* New suites cover: viewing creates nothing; empty/partial/newly-licensed (no dossier) products; HOLD/ambiguous/unknown products refused with nothing created; rollback of a failed first write; first-save versions; duplicate lines; evidenced-line replacement; shared-identity create/search duplicate-safety; legacy bulk compatibility; responsibility defaults, grant rules, enforcement refusal without holders, document-only denial across Product Details/classification/actions/portal text/composition/legacy line review/QC/terminology/ingredient identity/bulk path, storage-policy wrapping (idempotent), role-specific success; service-role-only backfill, dry run, partial population, identical replay, conflict, ambiguity, protected and removed lines, never overwriting manual/verified/approved data; controlled revision (approver-only, stale version, entry-started refusal, immediate readiness invalidation, byte-identical approved version/evidence, evidence immutability, replacement, atomic retire-and-approve, single approved version); true two-session concurrent first saves.
+
+### Existing assertions changed on purpose (nothing was loosened silently)
+
+| Suite | Change | Why |
+|---|---|---|
+| 01 | stand-ins conditional; replay list ends with the native migration | baseline provides the real RPCs; replay must end in the final state |
+| 02 (E3) | `NO_SOURCE` → `NOT_STARTED`; blockers `COMPOSITION_NOT_ENTERED` present, `SOURCE_RESOLUTION_MISSING`/`COMPOSITION_SOURCE_MISSING` absent | source no longer a precondition |
+| 03 | next action `ENTER_PRODUCT_INFORMATION`; bulk: 313 now eligible (3 created), no line seeding (`line_review` 0), composition `NOT_STARTED` | bulk no longer source-gated nor seeds membership from imports |
+| 09 | bulk race counts workflow rows, not seeded lines | same |
+| 11 | blocker `COMPOSITION_NOT_ENTERED` | vocabulary |
+| 14 | "exactly the deployed set" → the 9 historical RPCs still present + exactly the new set | catalog now carries the production RPC surface plus the new RPCs |
+
+## 6. Client integration contract (additive; for the UI branch, which stays independent)
+
+* **Start of preparation:** call `rpc_eaushadhi_preparation_state_v1(product)` (read-only). `workflow.row_version` is `0` when no working rows exist; send that value as the expected version of the first write. Returns lines (origin, identity, status), revision state and `can` flags.
+* **Add a line:** `rpc_eaushadhi_composition_line_save_v1(product, null, workflow_version, name, scientific, part, qty_text, qty_value, unit, reference, reason)`. **Edit:** pass `line_id` and the **line review's** `row_version` (reason required). Evidenced lines are replaced (response carries the new `line_id`). Errors: `40001 STALE_ROW_VERSION`, `23505 DUPLICATE_LINE`, `22023 INVALID_INPUT`, `55000 PRODUCT_NOT_IN_SCOPE|IDENTITY_CONFLICT|PORTAL_ENTRY_STARTED|FORMULATION_APPROVED`, `42501 RESPONSIBILITY_ROLE_REQUIRED`.
+* **Remove:** `rpc_eaushadhi_composition_line_remove_v1`. **Pick identity:** `rpc_eaushadhi_line_identity_set_v1` (proposal; verification stays four-eyes). **Search/create identity:** `…_search_v1` (read-only), `…_create_v1` (TERMINOLOGY_EDITOR; returns existing on duplicate).
+* **Revision:** Approver calls `rpc_eaushadhi_formulation_revision_open_v1`; the product shows `PENDING_VERIFICATION:COMPOSITION_REVISION_OPEN`; completion = reopen/edit/verify then the existing promote.
+* **Roles:** `rpc_eaushadhi_my_roles_v1` adds `responsibility_enforced`, `is_administrator`, `is_*_editor`; `rpc_eaushadhi_role_grant_set_v1` / `rpc_eaushadhi_responsibility_enforcement_set_v1` for administration.
+* **Readiness vocabulary:** `NO_SOURCE` → `NOT_STARTED`; blocker `COMPOSITION_NOT_ENTERED`; `SOURCE_RESOLUTION_MISSING`/`COMPOSITION_SOURCE_MISSING` removed; next action `PREPARE_SOURCE_DATA` → `ENTER_PRODUCT_INFORMATION`; `has_resolution`/`src_lines` deprecated.
+* **Edge Functions:** byte verification needs DOCUMENT_EDITOR / QC_EDITOR once enforcement is on (403 `FORBIDDEN`).
+
+## 7. PWA / Electron transition strategy
+
+1. Deploy the migration (owner-controlled) with enforcement **off**: deployed PWA/Electron builds keep working — no RPC is dropped, signatures and ACLs are unchanged, the readiness view keeps its columns. A deployed client that does not know the new vocabulary shows unknown strings as plain text and treats `NOT_STARTED` as an unprepared state; the legacy Bulk-prepare button still works (it now creates working rows only and never seeds lines).
+2. Ship the UI branch against the new RPCs (no Electron release is part of this work). Remove the Bulk-prepare button and the source-first copy in that branch, **after** the server is settled.
+3. Assign responsibilities and switch enforcement on per `NATIVE_PREPARATION_ROLE_TRANSITION_20261223.md`.
+4. Retire legacy paths (`rpc_eaushadhi_prepare_stage_rows_v1`, `worklist_v1`) only once no supported client calls them.
+
+## 8. Open items / limits (stated, not hidden)
+
+* PG16/17 evidence pending CI; Edge Function changes and the migration are not deployed; role assignment not done.
+* No revision cancel; `worklist_v1` and the two deprecated readiness columns remain.
+* Backfill is a service-role procedure (no employee-facing import, scheduler or Sheets sync). A real backfill run needs the owner's go-ahead and, per product, a dry run first.
+* Product 262 was **not** altered; its workflow (`VERIFIED/PORTAL_VERIFIED`, row_version 11, 3 lines, 1 approved version) cannot open a revision because portal entry has started, and its execution restrictions are untouched. A production dry-run of the migration against a copy of production data was not possible without a paid branch (parked by the owner).

@@ -53,6 +53,14 @@ jobs:
         run: |
           set -eo pipefail
           node scripts/eaushadhi-server-final-regression.mjs 2>&1 | tee "$RUNNER_TEMP/regression.txt"
+      - name: Data preservation (pre-existing rows unchanged by the native-preparation migration; disposable database only)
+        env:
+          PGPASSWORD: fixture_only
+          EAUSHADHI_TEST_PG_URL: postgres://postgres:fixture_only@127.0.0.1:5432/postgres
+        shell: bash
+        run: |
+          set -eo pipefail
+          node scripts/eaushadhi-server-data-preservation.mjs 2>&1 | tee "$RUNNER_TEMP/preservation.txt"
       - name: Evidence summary
         if: always()
-        run: grep -E "pre-gate|suites executed|RESULT|^FAIL|perf:" "$RUNNER_TEMP/regression.txt" || true
+        run: grep -E "pre-gate|suites executed|RESULT|^FAIL|perf:" "$RUNNER_TEMP/regression.txt" "$RUNNER_TEMP/preservation.txt" || true

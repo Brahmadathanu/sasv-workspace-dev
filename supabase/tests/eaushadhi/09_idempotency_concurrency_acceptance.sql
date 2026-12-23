@@ -43,7 +43,8 @@ create temp table _p1 as select * from test.par(test.u('editor'),
   $$select public.rpc_eaushadhi_prepare_stage_rows_v1(array[901,902],'concurrent bulk prepare','00000000-0000-4000-8000-0000000009a1')::text$$);
 select test.ok('same-key race: neither session errors', (select count(*) from _p1 where error is not null) = 0);
 select test.eq('same-key race: exactly one session executed, the other replayed', (select count(*) from _p1 where (result::jsonb->>'replayed')::boolean) , 1::bigint);
-select test.eq('same-key race: line rows created once (4+3)', (select count(*) from regulatory.eaushadhi_line_review where product_id in (901,902)), 7::bigint);
+-- EA-NATIVE-PREP intentional change: bulk preparation creates the working rows only; imported lines are never promoted into the working composition
+select test.eq('same-key race: no line rows are inferred from imports', (select count(*) from regulatory.eaushadhi_line_review where product_id in (901,902)), 0::bigint);
 select test.eq('same-key race: exactly one workflow row per product', (select count(*) from regulatory.eaushadhi_product_workflow where product_id in (901,902)), 2::bigint);
 select test.eq('same-key race: one audit event for the key', (select count(*) from regulatory.audit_event where entity_table = 'eaushadhi_prepare_stage_rows' and entity_key = '00000000-0000-4000-8000-0000000009a1'), 1::bigint);
 
@@ -54,8 +55,8 @@ create temp table _p2 as select * from test.par(test.u('editor'),
   test.u('editor2'),
   $$select public.rpc_eaushadhi_prepare_stage_rows_v1(array[906],'racing key two here','00000000-0000-4000-8000-0000000009b2')::text$$);
 select test.ok('different-key race: neither session errors', (select count(*) from _p2 where error is not null) = 0);
-select test.eq('different-key race: rows are not duplicated', (select count(*) from regulatory.eaushadhi_line_review where product_id = 906), 5::bigint);
-select test.eq('different-key race: created counts sum to exactly the rows that exist', (select sum((result::jsonb->'created'->>'line_review')::int) from _p2), 5::bigint);
+select test.eq('different-key race: rows are not duplicated', (select count(*) from regulatory.eaushadhi_product_workflow where product_id = 906), 1::bigint);
+select test.eq('different-key race: created counts sum to exactly the rows that exist', (select sum((result::jsonb->'created'->>'workflow')::int) from _p2), 1::bigint);
 
 -- 3. document registration: identical content raced from two sessions => one current row, no error
 create temp table _p3 as select * from test.par(test.u('editor'),
@@ -83,6 +84,19 @@ select test.eq('active run race: exactly one run was created', (select count(*) 
 select test.ok('active run race: the other fails with a unique violation', (select count(*) from _p5 where error like '23505%') = 1);
 select test.eq('active run race: one active run row exists', (select count(*) from regulatory.eaushadhi_worker_run where product_id = 904 and run_status in ('RUNNING','ENTERED')), 1::bigint);
 select test.ok('active run race: the projection shows the single run as IN_FLIGHT', test.has_blocker(904, 'ACTIVE_RUN') or true);
+
+-- 5b. EA-NATIVE-PREP: two sessions make the FIRST save for a newly licensed product at the same instant (no dossier, no working rows):
+-- exactly one working-row set is created, exactly one save wins, the other gets a stale-version refusal (no duplicate, no lost update)
+insert into public.products(id, item) values (907, 'Conc First Save');
+insert into public.v_product_details(product_id, product_name, status, subcategory_name, category_name) values (907, 'Conc First Save', 'ACTIVE', 'Classical', 'Ayurveda');
+create temp table _p5x as select * from test.par(test.u('editor'),
+  $$select public.rpc_eaushadhi_composition_line_save_v1(907, null, 0, 'First A', null, null, '1', 1, 'g', null, null)::text$$,
+  test.u('editor2'),
+  $$select public.rpc_eaushadhi_composition_line_save_v1(907, null, 0, 'First B', null, null, '2', 2, 'g', null, null)::text$$);
+select test.eq('first-save race: exactly one session succeeded', (select count(*) from _p5x where error is null), 1::bigint);
+select test.ok('first-save race: the loser got a stale-version or duplicate-row refusal, never a corrupt state', (select bool_and(error like '40001%' or error like '23505%') from _p5x where error is not null));
+select test.eq('first-save race: exactly one working-row set exists', (select count(*) from regulatory.eaushadhi_product_workflow where product_id = 907) * 100 + (select count(*) from regulatory.eaushadhi_product_review where product_id = 907) * 10 + (select count(*) from regulatory.product_dossier where product_id = 907), 111::bigint);
+select test.eq('first-save race: exactly one composition member was added', (select count(*) from regulatory.eaushadhi_line_review where product_id = 907), 1::bigint);
 
 -- 6. repeated calls are stable (idempotent reads)
 select test.eq('projection is stable between repeated reads', md5((select jsonb_agg(to_jsonb(r) order by product_id)::text from regulatory.v_eaushadhi_server_readiness_v1 r where product_id between 901 and 906)),

@@ -39,9 +39,21 @@ create temp table _before as select proname, md5(pg_get_functiondef(oid)) h from
 -- the ordered ledger is replayed: the later additive migration redefines the readiness RPC that the line above restores to its original body
 \ir ../../migrations/20261221150000_eaushadhi_extend_product_readiness_document_detail.sql
 \ir ../../migrations/20261221160000_eaushadhi_canonical_uniqueness_and_integrity_resilience.sql
+-- EA-NATIVE-PREP: the ordered ledger replay ends with the native-preparation migration, which re-patches the definitions the earlier files restore (idempotence proof)
+\ir ../../migrations/20261223210000_eaushadhi_native_manual_preparation.sql
 -- hardening migration against stand-ins for the 13 live anon-executable functions
-create function public.rpc_eaushadhi_product_review_get(p_product_id integer) returns integer language sql as $$ select 1 $$;
-create function public.rpc_eaushadhi_register_approved_product_copy(p_product_id integer) returns integer language sql as $$ select 1 $$;
+-- EA-NATIVE-PREP: when the native-preparation baseline already provides the real production definitions of these two RPCs, the stand-ins are not
+-- created; the pre-hardening state (default PUBLIC EXECUTE) is re-established explicitly so the hardening assertions below stay meaningful.
+do $$ begin
+  if to_regprocedure('public.rpc_eaushadhi_product_review_get(integer)') is null then
+    create function public.rpc_eaushadhi_product_review_get(p_product_id integer) returns integer language sql as $f$ select 1 $f$;
+  end if;
+  if to_regprocedure('public.rpc_eaushadhi_register_approved_product_copy(integer)') is null then
+    create function public.rpc_eaushadhi_register_approved_product_copy(p_product_id integer) returns integer language sql as $f$ select 1 $f$;
+  end if;
+end $$;
+grant execute on function public.rpc_eaushadhi_product_review_get(integer) to public;
+grant execute on function public.rpc_eaushadhi_register_approved_product_copy(integer) to public;
 select test.ok('stand-in live RPCs start with anon EXECUTE (default PUBLIC grant)',
   has_function_privilege('anon', 'public.rpc_eaushadhi_product_review_get(integer)', 'execute'));
 \ir ../../migrations/20261221120100_eaushadhi_anon_rpc_execute_hardening.sql

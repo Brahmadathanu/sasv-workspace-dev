@@ -49,6 +49,9 @@ Deno.serve(async (req: Request) => {
   if (permError || typeof actor !== "string" || !UUID_RE.test(actor)) {
     return json(403, { ok: false, code: "FORBIDDEN" });
   }
+  // 1b. Responsibility (EA-NATIVE-PREP): once the owner switches enforcement on, byte verification needs the QC_EDITOR responsibility. No-op while it is off.
+  const { error: respError } = await asCaller.rpc("rpc_eaushadhi_require_responsibility_v1", { p_role: "QC_EDITOR" });
+  if (respError) return json(403, { ok: false, code: "FORBIDDEN" });
 
   // 2. Resolve the reservation server-side (client never supplies bucket/path/object).
   const svc = createClient(SUPABASE_URL, SERVICE_KEY, {

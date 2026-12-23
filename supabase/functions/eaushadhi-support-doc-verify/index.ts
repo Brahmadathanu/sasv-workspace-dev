@@ -90,6 +90,9 @@ async function handle(req: Request): Promise<Response> {
   });
   const { data: actor, error: permError } = await asCaller.rpc("rpc_eaushadhi_require_permission", { p_edit: true });
   if (permError || typeof actor !== "string" || !UUID_RE.test(actor)) return json(403, { ok: false, code: "FORBIDDEN" });
+  // 1b. Responsibility (EA-NATIVE-PREP): once the owner switches enforcement on, byte verification needs the DOCUMENT_EDITOR responsibility. No-op while it is off.
+  const { error: respError } = await asCaller.rpc("rpc_eaushadhi_require_responsibility_v1", { p_role: "DOCUMENT_EDITOR" });
+  if (respError) return json(403, { ok: false, code: "FORBIDDEN" });
 
   // 2. Resolve the governed asset server-side; it must be the CURRENT supporting document of exactly this product.
   const svc = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
