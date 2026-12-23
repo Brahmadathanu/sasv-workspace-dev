@@ -2,6 +2,7 @@
 # Disposable-database harness for the IND canonical cutover (#641). Refuses anything but a local fixture cluster.
 # Usage: PGHOST=127.0.0.1 PGPORT=.. PGUSER=postgres ind-canonical-641-run.sh [dbname]
 set -euo pipefail
+export PGCLIENTENCODING=UTF8
 cd "$(dirname "$0")"
 HOST="${PGHOST:-/var/run/postgresql}"
 case "$HOST" in /*|localhost|127.0.0.1|::1) ;; *) echo "REFUSED: PGHOST '$HOST' is not a local socket/loopback" >&2; exit 2;; esac
@@ -16,7 +17,8 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 sed '/-- BEGIN PREIMAGE GUARD/,/-- END PREIMAGE GUARD/d' $MIG > "$T/mig.sql"
 # the two IND functions of the evidence-correction candidate, verbatim (the rest of that candidate is outside this cutover)
 sed -n '/^CREATE FUNCTION app_private.ind_history_months_v1/,/^END \$fn\$;/p' $CAND > "$T/candidate_ind_functions.sql"
-test "$(grep -c '^CREATE FUNCTION' "$T/candidate_ind_functions.sql")" = 2
+sed -n '/^CREATE FUNCTION periodic_private.exception_diagnostics_v1/,/^END \$f\$;/p' $CAND >> "$T/candidate_ind_functions.sql"
+test "$(grep -c '^CREATE FUNCTION' "$T/candidate_ind_functions.sql")" = 3
 build() {
   if [ "$(psql -X -d postgres -Atc "select count(*) from pg_database where datname='$1'")" = 1 ]; then
     test "$(psql -X -d "$1" -Atc "select coalesce(to_regclass('public.fixture_marker')::text,'')")" = "fixture_marker" || { echo "REFUSED: $1 has no fixture marker" >&2; exit 2; }
@@ -35,6 +37,14 @@ $P -1 -f "$T/mig.sql"
 $P -f ind-canonical-641-acceptance.sql
 $P -Atc "select p.oid::regprocedure||'='||md5(pg_get_functiondef(p.oid)) from pg_proc p where p.proname in ('proc_pec_s5_unified_plan') order by 1" > "$T/planner.post"
 diff "$T/planner.pre" "$T/planner.post" && echo IND_CANONICAL_641_PLANNER_UNCHANGED
+# ---- signed HTTP (PostgREST, real JWT verification) against the migrated fixture; CI always sets POSTGREST ------------------------------------------
+if [ -n "${POSTGREST:-}" ]; then
+  $P -f ind-canonical-641-api-setup.sql
+  case "$HOST" in /*) URIHOST="localhost:${PGPORT:-5432}"; URIQ="?host=$HOST";; *) URIHOST="${HOST}:${PGPORT:-5432}"; URIQ="";; esac
+  PGRST_DB_URI="postgresql://fixture_api_ind641:fixture-only@${URIHOST}/${DB}${URIQ}" python3 ind-canonical-641-api.py "$POSTGREST"
+else
+  echo "NOTE: POSTGREST not set; signed-HTTP step skipped"
+fi
 # ---- concurrency: two real sessions. Stock publications for one date serialise; the second waits and neither loses data -------------------------
 CD="$($P -Atc "select (now() AT TIME ZONE 'Asia/Kolkata')::date-5")"
 CO="$($P -Atc "select 'SASV '||extract(year from app_private.ind_fy_start_v1('$CD'))::int||'-'||(extract(year from app_private.ind_fy_start_v1('$CD'))::int+1)")"

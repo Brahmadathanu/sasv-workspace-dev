@@ -65,9 +65,34 @@ SELECT pg_temp.expect_fail($$DELETE FROM public.tally_ind_stock_snapshot$$,'IND_
 SELECT pg_temp.expect_fail($$TRUNCATE public.tally_ind_stock_snapshot$$,'IND_CANONICAL_WRITE_REFUSED');
 SELECT pg_temp.expect_fail($$UPDATE public.tally_ind_monthly_consumption SET out_qty_value=0$$,'IND_CANONICAL_WRITE_REFUSED');
 SELECT pg_temp.expect_fail($$DELETE FROM public.tally_ind_monthly_consumption$$,'IND_CANONICAL_WRITE_REFUSED');
-SELECT pg_temp.expect_fail($$INSERT INTO public.tally_ind_stock_snapshot(as_of_date,tally_item_name,qty_value,source_group) VALUES ('2026-01-01','x',1,'FUEL')$$,'','service_role');
-SELECT pg_temp.expect_fail($$UPDATE public.tally_ind_monthly_consumption SET out_qty_value=0$$,'IND_CANONICAL_WRITE_REFUSED','service_role');
-SELECT pg_temp.expect_fail($$WITH d AS (DELETE FROM public.tally_ind_stock_snapshot RETURNING 1) SELECT 1/(SELECT count(*) FROM d)$$,'','authenticated');   -- RLS leaves nothing to delete (or the guard refuses)
+-- publication-only ownership (#641 review): no API role holds direct DML on a canonical table, and a caller-set setting never opens the guard
+DO $$ DECLARE r text; t text; op text; BEGIN
+ FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+  FOREACH t IN ARRAY ARRAY['public.tally_ind_stock_snapshot','public.tally_ind_monthly_consumption'] LOOP
+   FOREACH op IN ARRAY ARRAY['INSERT','UPDATE','DELETE','TRUNCATE'] LOOP
+    PERFORM pg_temp.fail_if(has_table_privilege(r,t,op),format('%s must not hold direct %s on %s',r,op,t));
+   END LOOP;
+   PERFORM pg_temp.fail_if(NOT has_table_privilege(r,t,'SELECT') AND r='authenticated','authenticated keeps read on '||t);
+  END LOOP;
+  PERFORM pg_temp.fail_if(has_sequence_privilege(r,'public.tally_ind_stock_snapshot_id_seq','USAGE') OR has_sequence_privilege(r,'public.tally_ind_monthly_consumption_id_seq','USAGE'),r||' must not hold a canonical id sequence');
+ END LOOP;
+END $$;
+SELECT pg_temp.expect_fail($q$DO $x$ BEGIN PERFORM set_config('app.ind_publication_run','migration-641',true); INSERT INTO public.tally_ind_stock_snapshot(as_of_date,tally_item_name,qty_value,source_group) VALUES ('2026-01-01','x',1,'FUEL'); END $x$$q$,'permission denied','service_role');
+SELECT pg_temp.expect_fail($q$DO $x$ BEGIN PERFORM set_config('app.ind_publication_run','migration-641',true); DELETE FROM public.tally_ind_monthly_consumption; END $x$$q$,'permission denied','service_role');
+SELECT pg_temp.expect_fail($q$DO $x$ BEGIN PERFORM set_config('app.ind_publication_run','migration-641',true); UPDATE public.tally_ind_stock_snapshot SET qty_value=0; END $x$$q$,'permission denied','authenticated');
+SELECT pg_temp.expect_fail($q$DO $x$ BEGIN PERFORM set_config('app.ind_publication_run','migration-641',true); TRUNCATE public.tally_ind_stock_snapshot; END $x$$q$,'permission denied','anon');
+SELECT pg_temp.expect_fail($$INSERT INTO public.tally_ind_stock_snapshot(as_of_date,tally_item_name,qty_value,source_group) VALUES ('2026-01-01','x',1,'FUEL')$$,'permission denied','service_role');
+-- defence in depth: even a role that WAS granted DML (a future mistaken GRANT) is refused by the trigger, with any spoofed run identity
+DROP ROLE IF EXISTS ind_probe_641;
+CREATE ROLE ind_probe_641 NOLOGIN;
+GRANT INSERT, UPDATE, DELETE ON public.tally_ind_stock_snapshot TO ind_probe_641;
+GRANT USAGE ON SEQUENCE public.tally_ind_stock_snapshot_id_seq TO ind_probe_641;
+GRANT USAGE ON SCHEMA app_private TO ind_probe_641;
+SELECT pg_temp.expect_fail($q$DO $x$ BEGIN PERFORM set_config('app.ind_publication_run','migration-641',true); INSERT INTO public.tally_ind_stock_snapshot(as_of_date,tally_item_name,qty_value,source_group) VALUES ('2026-01-01','x',1,'FUEL'); END $x$$q$,'IND_CANONICAL_WRITE_REFUSED','ind_probe_641');
+SELECT pg_temp.expect_fail($q$DO $x$ BEGIN PERFORM set_config('app.ind_publication_run',gen_random_uuid()::text,true); INSERT INTO public.tally_ind_stock_snapshot(as_of_date,tally_item_name,qty_value,source_group) VALUES ('2026-01-01','x',1,'FUEL'); END $x$$q$,'IND_CANONICAL_WRITE_REFUSED','ind_probe_641');
+-- the owner too is refused outside a publication, with an unregistered run identity
+SELECT pg_temp.expect_fail($q$DO $x$ BEGIN PERFORM set_config('app.ind_publication_run',gen_random_uuid()::text,true); INSERT INTO public.tally_ind_monthly_consumption(fy_start_date,month_start_date,month_label,tally_item_name,source_group,qty_state,observation_state,provenance) VALUES ('2025-04-01','2025-04-01','x','x','FUEL','REPORTED','PLACEHOLDER','X'); END $x$$q$,'IND_CANONICAL_WRITE_REFUSED');
+DROP OWNED BY ind_probe_641; DROP ROLE ind_probe_641;
 SELECT pg_temp.expect_fail($$SELECT 1 FROM app_private.ind_publication_run$$,'permission denied','authenticated');
 SELECT pg_temp.expect_fail($$SELECT 1 FROM app_private.ind_publication_run$$,'permission denied','anon');
 DO $$ BEGIN
@@ -189,7 +214,7 @@ DO $$ DECLARE b text; BEGIN
 END $$;
 CREATE TRIGGER zz_boom BEFORE INSERT ON public.tally_ind_monthly_consumption FOR EACH ROW EXECUTE FUNCTION public.zz_boom();
 DO $$ DECLARE b text; r uuid:=gen_random_uuid(); BEGIN
- PERFORM set_config('app.ind_publication_run','acceptance-setup',true);
+ PERFORM set_config('app.ind_publication_run','migration-641',true);
  DELETE FROM public.tally_ind_monthly_consumption WHERE tally_item_name='Gloves' AND month_start_date='2026-03-01';
  PERFORM set_config('app.ind_publication_run','',true);
  SELECT md5(string_agg(month_start_date||'|'||out_qty_value||'|'||coalesce(run_id::text,''),';' ORDER BY id)) INTO b FROM public.tally_ind_monthly_consumption WHERE tally_item_name='Gloves';
@@ -289,7 +314,7 @@ END $$;
 DO $$ DECLARE d date:=pg_temp.today(); m date:=date_trunc('month',pg_temp.today())::date; j jsonb; mis jsonb; BEGIN
  mis:=public.get_mis_inventory_scope_analytics('a','b','c',1,2,3);
  PERFORM pg_temp.fail_if((mis->>'consumable')::date<>d OR (mis->>'fuel')::date<>d,'MIS freshness dates must come from the canonical table by group');
- PERFORM set_config('app.ind_publication_run','acceptance-setup',true);
+ PERFORM set_config('app.ind_publication_run','migration-641',true);
  INSERT INTO public.tally_ind_monthly_consumption(fy_start_date,month_start_date,month_label,tally_item_name,source_group,out_qty_value,in_qty_value,qty_state,observation_state,inserted_at,provenance)
   VALUES ('2025-04-01','2026-01-01','Jan 2026','Tape Roll','INDIRECT MATERIALS AND UTILITIES',50,0,'REPORTED','PLACEHOLDER','2026-01-05 10:00+05:30','TEST_PLACEHOLDER');
  PERFORM set_config('app.ind_publication_run','',true);
@@ -304,5 +329,63 @@ DO $$ DECLARE d date:=pg_temp.today(); m date:=date_trunc('month',pg_temp.today(
  PERFORM pg_temp.fail_if((SELECT count(*) FROM app_private.ind_requirement_core_v1(m,(m+interval '1 month - 1 day')::date,'hybrid',false))<2,'shared IND core returned no rows');
  PERFORM pg_temp.fail_if(pg_get_functiondef('app_private.ind_history_months_v1(date,date)'::regprocedure) !~ 'tally_ind_monthly_consumption' OR pg_get_functiondef('app_private.ind_requirement_core_v1(date,date,text,boolean)'::regprocedure) ~ 'tally_consumables|tally_fuel_stock','evidence functions still use retired sources');
  RAISE NOTICE 'OK 6 dependents and the shared IND planning core read the canonical model';
+END $$;
+-- ======================= 7. publication through the API roles; zero is never confused with missing ====================================================
+-- 7a. only service_role may call the publishers (a real role switch, not a catalogue check); the publisher then writes as its owner
+DO $$ DECLARE d date:=pg_temp.today(); rn uuid:=gen_random_uuid(); a jsonb; b jsonb; res jsonb; BEGIN
+ a:=pg_temp.srun(rn,'INDIRECT MATERIALS AND UTILITIES',d,3,pg_temp.h('z1'));
+ b:=jsonb_build_array(pg_temp.row_('Cotton Waste',0,'REPORTED',40,'Kg'),pg_temp.row_('Gloves',NULL,'NOT_REPORTED',NULL,'Nos'),pg_temp.row_('CW Alias Two',NULL,'NOT_REPORTED',NULL,'Kg'));
+ PERFORM pg_temp.expect_fail(format($q$SELECT public.ind_publish_stock_snapshot_v1(%L::jsonb,%L::jsonb)$q$,a,b),'permission denied','anon');
+ PERFORM pg_temp.expect_fail(format($q$SELECT public.ind_publish_stock_snapshot_v1(%L::jsonb,%L::jsonb)$q$,a,b),'permission denied','authenticated');
+ PERFORM pg_temp.expect_fail(format($q$SELECT public.ind_publish_monthly_consumption_v1(%L::jsonb,'[]'::jsonb)$q$,a),'permission denied','authenticated');
+ PERFORM pg_temp.expect_fail(format($q$SELECT public.ind_publish_monthly_consumption_v1(%L::jsonb,'[]'::jsonb)$q$,a),'permission denied','anon');
+ SET LOCAL ROLE service_role;
+ res:=public.ind_publish_stock_snapshot_v1(a,b);
+ RESET ROLE;
+ PERFORM pg_temp.fail_if(res->>'status'<>'PUBLISHED','service_role publication through the governed writer');
+ PERFORM pg_temp.fail_if((SELECT count(*) FROM public.tally_ind_stock_snapshot WHERE run_id=rn)<>3,'service_role publication row count');
+ RAISE NOTICE 'OK 7a publishers: service_role succeeds, anon/authenticated denied';
+END $$;
+-- 7b. explicit zero stock, unreported stock, missing stock and mixed aliases through the stock view, the shared core (PEC and EI use it) and the gates
+INSERT INTO public.inv_stock_item_alias VALUES (1,'CW Alias Two','tally','mapped','consumable',public.normalise_alias_key('CW Alias Two'));
+DO $$ DECLARE d date:=pg_temp.today(); m date:=date_trunc('month',pg_temp.today())::date; j jsonb; seen text:=''; rn uuid:=gen_random_uuid(); BEGIN
+ -- Cotton Waste has two mapped stock names now (0 reported + 3 reported): mixed evidence
+ FOR j IN SELECT * FROM app_private.ind_requirement_core_v1(m,(m+interval '1 month - 1 day')::date,'hybrid',false) LOOP
+  IF j->>'stock_item_name'='Cotton Waste' THEN seen:=seen||'C'; PERFORM pg_temp.fail_if(j->>'gate'<>'STOCK_MAPPING_REVIEW','two mapped stock names for one item must be reviewed, got '||(j->>'gate')); END IF;
+  IF j->>'stock_item_name'='Gloves' THEN seen:=seen||'G'; PERFORM pg_temp.fail_if(j->>'stock_qty' IS NOT NULL OR j->>'gate'<>'STOCK_MAPPING_REVIEW','unreported stock must be NULL and reviewed, never 0; got '||coalesce(j->>'stock_qty','NULL')||'/'||(j->>'gate')); END IF;
+  IF j->>'stock_item_name'='Tape Roll' THEN seen:=seen||'T'; PERFORM pg_temp.fail_if(j->>'stock_qty' IS NOT NULL OR j->>'gate'<>'STOCK_MAPPING_REVIEW','a missing stock row must be NULL and reviewed, never 0'); END IF;
+ END LOOP;
+ PERFORM pg_temp.fail_if(seen NOT LIKE '%C%' OR seen NOT LIKE '%G%','core rows missing: '||seen);
+ PERFORM pg_temp.fail_if((SELECT count(*) FROM public.v_stock_current_by_item WHERE inv_stock_item_id=2 AND qty_value IS NOT NULL)<>0,'unreported Gloves stock leaked as a quantity');
+ -- the alias evidence collapses: drop the second name -> the explicit zero is a genuine zero, accepted as stock evidence (not a review reason)
+ DELETE FROM public.inv_stock_item_alias WHERE tally_item_name='CW Alias Two';
+ FOR j IN SELECT * FROM app_private.ind_requirement_core_v1(m,(m+interval '1 month - 1 day')::date,'hybrid',false) LOOP
+  IF j->>'stock_item_name'='Cotton Waste' THEN
+   PERFORM pg_temp.fail_if(j->>'gate'='STOCK_MAPPING_REVIEW' OR (j->>'stock_qty')::numeric<>0 OR (j->>'stock_as_of')::date<>d,'an explicit zero is stock evidence, got '||coalesce(j->>'stock_qty','NULL')||'/'||(j->>'gate')); seen:=seen||'Z'; END IF;
+ END LOOP;
+ PERFORM pg_temp.fail_if(seen NOT LIKE '%Z%','explicit-zero item not planned');
+ RAISE NOTICE 'OK 7b zero vs unreported vs missing vs mixed stock evidence through the canonical view and the shared core';
+END $$;
+-- 7c. monthly consumption: a listed month without an outward figure is NOT_REPORTED, never a zero; an observed month is never downgraded
+DO $$ DECLARE rn uuid:=gen_random_uuid(); res jsonb; hist int; BEGIN
+ res:=public.ind_publish_monthly_consumption_v1(pg_temp.mrun(rn,'INDIRECT MATERIALS AND UTILITIES','Tape Roll','2024-12-01','2025-03-31',4,pg_temp.h('nr1'),'SASV 2024-2025'),
+   jsonb_build_array(pg_temp.mrow('2024-12-01',NULL,5,'REPORTED','Nos'),pg_temp.mrow('2025-01-01',NULL,NULL,'NOT_REPORTED','Nos'),
+                     pg_temp.mrow('2025-02-01',2,0,'REPORTED','Nos'),pg_temp.mrow('2025-03-01',NULL,NULL,'NOT_REPORTED','Nos')));
+ PERFORM pg_temp.fail_if(res->>'status'<>'PUBLISHED','monthly publication with unreported months');
+ PERFORM pg_temp.fail_if((SELECT count(*) FROM public.tally_ind_monthly_consumption WHERE tally_item_name='Tape Roll' AND fy_start_date='2024-04-01' AND observation_state='NOT_REPORTED' AND out_qty_value IS NULL AND observed_at IS NULL)<>2,'unreported months stored as NOT_REPORTED with no quantity');
+ PERFORM pg_temp.fail_if((SELECT count(*) FROM public.tally_ind_monthly_consumption WHERE tally_item_name='Tape Roll' AND fy_start_date='2024-04-01' AND out_qty_value=0)<>1,'only the printed zero is zero');
+ PERFORM pg_temp.fail_if((SELECT count(*) FROM public.v_item_consumption_ind_monthly WHERE name='Tape Roll' AND month_start_date BETWEEN '2024-12-01' AND '2025-03-01')<>2,'unreported months leaked into consumption');
+ PERFORM pg_temp.fail_if((SELECT coalesce(sum(consumable_out_qty),-1) FROM public.v_item_consumption_ind_monthly WHERE name='Tape Roll' AND month_start_date BETWEEN '2024-12-01' AND '2025-03-01')<>5,'consumption total from observed months only');
+ SELECT count(*) INTO hist FROM app_private.ind_history_months_v1('2024-04-01','2025-04-01') WHERE item_id=5;
+ PERFORM pg_temp.fail_if(hist<>2,'history months must count observed months only, got '||hist);
+ PERFORM pg_temp.fail_if((SELECT items_observed FROM public.ind_monthly_coverage_v1('2025-03-01','2025-03-01'))<>0 OR (SELECT items_missing FROM public.ind_monthly_coverage_v1('2025-03-01','2025-03-01'))<>(SELECT items_expected FROM public.ind_monthly_coverage_v1('2025-03-01','2025-03-01')),'an unreported month is still missing for coverage');
+ -- validation matrix: an outward figure exactly when the month is reported
+ PERFORM pg_temp.expect_fail(format($q$SELECT public.ind_publish_monthly_consumption_v1(pg_temp.mrun(gen_random_uuid(),'INDIRECT MATERIALS AND UTILITIES','Tape Roll','2025-01-01','2025-01-31',1,pg_temp.h('nr2'),'SASV 2024-2025'),jsonb_build_array(pg_temp.mrow('2025-01-01',NULL,3,'NOT_REPORTED','Nos')))$q$),'IND_PUBLISH_QTY_STATE');
+ PERFORM pg_temp.expect_fail(format($q$SELECT public.ind_publish_monthly_consumption_v1(pg_temp.mrun(gen_random_uuid(),'INDIRECT MATERIALS AND UTILITIES','Tape Roll','2025-01-01','2025-01-31',1,pg_temp.h('nr3'),'SASV 2024-2025'),jsonb_build_array(pg_temp.mrow('2025-01-01',NULL,NULL,'REPORTED','Nos')))$q$),'IND_PUBLISH_QTY_STATE');
+ -- the unreported month later gets a real figure: it becomes observed; then it can never be downgraded again
+ res:=public.ind_publish_monthly_consumption_v1(pg_temp.mrun(gen_random_uuid(),'INDIRECT MATERIALS AND UTILITIES','Tape Roll','2025-01-01','2025-01-31',1,pg_temp.h('nr4'),'SASV 2024-2025'),jsonb_build_array(pg_temp.mrow('2025-01-01',NULL,7,'REPORTED','Nos')));
+ PERFORM pg_temp.fail_if((SELECT observation_state||out_qty_value FROM public.tally_ind_monthly_consumption WHERE tally_item_name='Tape Roll' AND month_start_date='2025-01-01')<>'OBSERVED7','a later figure replaces the unreported month');
+ PERFORM pg_temp.expect_fail(format($q$SELECT public.ind_publish_monthly_consumption_v1(pg_temp.mrun(gen_random_uuid(),'INDIRECT MATERIALS AND UTILITIES','Tape Roll','2025-01-01','2025-01-31',1,pg_temp.h('nr5'),'SASV 2024-2025'),jsonb_build_array(pg_temp.mrow('2025-01-01',NULL,NULL,'NOT_REPORTED','Nos')))$q$),'IND_PUBLISH_OBSERVATION_REGRESSION');
+ RAISE NOTICE 'OK 7c monthly NOT_REPORTED is never zero, never counted, never downgrades observed evidence';
 END $$;
 DO $$ BEGIN RAISE NOTICE 'IND_CANONICAL_641_ACCEPTANCE_PASS'; END $$;

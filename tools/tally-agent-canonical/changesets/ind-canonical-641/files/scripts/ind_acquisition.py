@@ -236,6 +236,21 @@ def _put_immutable(key: str, data: bytes, content_type: str, content_encoding: s
         log(f"IND acquisition: {key} already present with identical content (retry)")
 
 
+def _is_not_found_error(e: Exception) -> bool:
+    msg = str(e).lower()
+    return "not found" in msg or "404" in msg or "does not exist" in msg or "no such object" in msg
+
+
+def _get_optional(key: str) -> bytes | None:
+    """The stored object, or None when the key does not exist.  Any other storage failure propagates (retryable)."""
+    try:
+        return _download_bytes(key)
+    except Exception as e:  # supabase-py raises StorageApiError; the text carries the status
+        if _is_not_found_error(e):
+            return None
+        raise
+
+
 def build_manifest(**kw) -> dict:
     m = {"contract": IND_CONTRACT}
     m.update(kw)
@@ -316,6 +331,21 @@ def fetch_ind_report(request_path: str, save_key: str, tokens: dict | None, *, n
                                  f"tokens.SOURCE_GROUP must be one of {sorted(SOURCE_GROUPS)}, got {group!r}")
         manifest_ident = {"kind": "MONTHLY", "item_name": item, "source_group": group}
 
+    identity = dict(run_id=run_id, object_key=save_key, company=company, request_template=Path(request_path).name,
+                    template_sha256=sha256_hex(template_bytes), period_from=d_from.isoformat(), period_to=d_to.isoformat(),
+                    **manifest_ident)
+
+    # Immutable retry.  The run id names one acquisition for ever: a COMPLETE stored pair (body + manifest) is verified and reused
+    # (no new Tally request, no new clock in the manifest); a partial pair is never overwritten.
+    stored_manifest = _get_optional(save_key + MANIFEST_SUFFIX)
+    stored_body = _get_optional(save_key)
+    if stored_manifest is not None and stored_body is None:
+        raise IndSourceError("RUN_OBJECT_PARTIAL", f"{save_key}: manifest exists but the body is missing; evidence is never replaced, investigate")
+    if stored_manifest is not None:
+        _body, manifest = load_verified_object(save_key, identity)   # identity or hash conflict raises; nothing is written
+        log(f"IND acquisition {manifest_ident['kind']} run={run_id}: complete immutable pair already stored, reused (no new fetch)")
+        return manifest
+
     profile = resolve_report_profile(str(template_path), request_path)
     log(f"IND acquisition {manifest_ident['kind']} run={run_id} template={Path(request_path).name} "
         f"company={company!r} {toks['FROM']}..{toks['TO']} profile={profile}")
@@ -341,10 +371,17 @@ def fetch_ind_report(request_path: str, save_key: str, tokens: dict | None, *, n
         summary=summary, fetched_at=(now or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
         **manifest_ident,
     )
+    assert all(manifest.get(k) == v for k, v in identity.items())
     gz = io.BytesIO()
     with gzip.GzipFile(fileobj=gz, mode="wb", mtime=0) as f:
         f.write(body)
-    _put_immutable(save_key, gz.getvalue(), "application/gzip", "gzip", compare=body)
+    if stored_body is not None:
+        # body uploaded by an interrupted attempt: it must be byte-identical to what Tally returns now; it is never replaced
+        if _gunzip_if_needed(stored_body) != body:
+            raise IndSourceError("RUN_OBJECT_CONFLICT", f"{save_key} already exists with different content")
+        log(f"IND acquisition: {save_key} body already present with identical content; completing the manifest")
+    else:
+        _put_immutable(save_key, gz.getvalue(), "application/gzip", "gzip", compare=body)
     man_bytes = json.dumps(manifest, sort_keys=True, ensure_ascii=False).encode("utf-8")
     _put_immutable(save_key + MANIFEST_SUFFIX, man_bytes, "application/json", None, compare=man_bytes)
     log(f"IND acquisition stored {save_key} sha256={manifest['sha256'][:12]} bytes={manifest['bytes']}")

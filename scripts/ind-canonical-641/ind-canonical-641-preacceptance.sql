@@ -21,7 +21,9 @@ CREATE TABLE public.fx_defs AS
 UNION ALL SELECT 'view', c.oid::regclass::text, md5(pg_get_viewdef(c.oid)), coalesce(c.reloptions::text,'')||'|'||coalesce(c.relacl::text,'')
  FROM pg_class c WHERE c.relkind='v' AND c.relnamespace='public'::regnamespace
 UNION ALL SELECT 'tableacl', c.oid::regclass::text, '', coalesce(c.relacl::text,'')
- FROM pg_class c WHERE c.oid IN ('public.tally_consumables_stock_snapshot'::regclass,'public.tally_fuel_stock_snapshot'::regclass,'public.tally_consumables_monthly_snapshot'::regclass);
+ FROM pg_class c WHERE c.oid IN ('public.tally_consumables_stock_snapshot'::regclass,'public.tally_fuel_stock_snapshot'::regclass,'public.tally_consumables_monthly_snapshot'::regclass)
+UNION ALL SELECT 'seqacl', c.oid::regclass::text, '', coalesce(c.relacl::text,'')
+ FROM pg_class c WHERE c.oid IN ('public.tally_consumables_stock_snapshot_id_seq'::regclass,'public.tally_fuel_stock_snapshot_id_seq'::regclass,'public.tally_consumables_monthly_snapshot_id_seq'::regclass);
 CREATE TABLE public.fx_struct AS
  SELECT c.relname t,'col' k,a.attname n,format_type(a.atttypid,a.atttypmod)||' nn='||a.attnotnull||' def='||coalesce(pg_get_expr(d.adbin,d.adrelid),'') d
  FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum

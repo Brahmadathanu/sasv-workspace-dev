@@ -8,8 +8,10 @@ Differences from the retired parser (each is covered by a test):
   the report must list exactly those months (a missing, extra or repeated month rejects the whole report -- nothing is
   published, nothing is deleted);
 * months that are not yet closed are refused here and again by the database RPC (no future or partial months);
-* a month listed with no inward/outward figure is recorded as an explicit "no movement listed" zero; a month the report
-  does not list is never invented;
+* a month listed WITHOUT an outward figure is recorded as NOT_REPORTED (no quantity, never zero) and is not evidence of
+  consumption; zero exists only where Tally printed an explicit zero.  Whether Tally ever prints a blank for "no movement" is
+  to be validated by the production pilot; only then may BLANK_MONTH_POLICY be changed (a reviewed code change).  A month the
+  report does not list is never invented;
 * publication is an UPSERT through one RPC (no delete-then-insert), other months and other items are untouched, the
   replaced values are archived by the database, and observation freshness (`observed_at`) is genuinely refreshed.
 """
@@ -39,6 +41,9 @@ from .ind_acquisition import (
 from .tally_source_validate import sanitize_tally_xml_bytes
 
 PUBLISH_RPC = "ind_publish_monthly_consumption_v1"
+# A month without an outward figure is NOT_REPORTED.  "ZERO_LISTED" (blank = no movement) stays disabled until the production pilot
+# has shown, against a Tally export, that Tally really prints a blank for a month without movement.
+BLANK_MONTH_POLICY = "NOT_REPORTED"
 _MONTH_NUM = {m: i + 1 for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"])}
 
@@ -87,7 +92,7 @@ def parse_monthly_report(xml_bytes: bytes, d_from: date, d_to: date) -> tuple[li
 
     rows: list[dict] = []
     units: set[str] = set()
-    s = {"months": len(expected), "no_movement_months": 0, "negative_values": 0, "zero_out_months": 0}
+    s = {"months": len(expected), "no_movement_months": 0, "not_reported_months": 0, "negative_values": 0, "zero_out_months": 0}
     uom_raw = None
     for d, (_num, _label, stk) in zip(expected, periods):
         in_t = out_t = None
@@ -100,15 +105,19 @@ def parse_monthly_report(xml_bytes: bytes, d_from: date, d_to: date) -> tuple[li
             if u and normalize_uom(u):
                 units.add(normalize_uom(u))
                 uom_raw = uom_raw or u
-        if in_v is None and out_v is None:
-            state = "NO_MOVEMENT_LISTED"
-            s["no_movement_months"] += 1
+        if out_v is None:
+            if BLANK_MONTH_POLICY == "ZERO_LISTED" and in_v is None:
+                state, ov = "NO_MOVEMENT_LISTED", Decimal(0)     # only after the pilot validated this Tally representation
+                s["no_movement_months"] += 1
+            else:
+                state, ov = "NOT_REPORTED", None                  # unknown: never zero, never evidence of consumption
+                s["not_reported_months"] += 1
         else:
-            state = "REPORTED"
-        iv, ov = (in_v if in_v is not None else Decimal(0)), (out_v if out_v is not None else Decimal(0))
-        if iv < 0 or ov < 0:
+            state, ov = "REPORTED", out_v
+        iv = in_v                                                 # inward is informational; absent stays absent
+        if (iv is not None and iv < 0) or (ov is not None and ov < 0):
             s["negative_values"] += 1
-        if ov == 0:
+        if ov is not None and ov == 0:
             s["zero_out_months"] += 1
         rows.append({"month_start_date": d.isoformat(), "in_qty_value": dec_str(iv),
                      "out_qty_value": dec_str(ov), "qty_state": state, "uom_text": None})

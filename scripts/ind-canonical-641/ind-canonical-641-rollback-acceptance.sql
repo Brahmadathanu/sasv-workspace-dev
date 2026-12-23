@@ -17,6 +17,10 @@ DO $$ DECLARE r record; e public.rb_expect; a text; cnt bigint; BEGIN
  FOR r IN SELECT * FROM public.fx_defs WHERE k='tableacl' LOOP
   PERFORM pg_temp.fail_if(coalesce((SELECT relacl::text FROM pg_class WHERE oid=to_regclass(r.n)),'')<>r.acl,'table ACL differs after rollback: '||r.n);
  END LOOP;
+ FOR r IN SELECT * FROM public.fx_defs WHERE k='seqacl' LOOP
+  PERFORM pg_temp.fail_if(coalesce((SELECT relacl::text FROM pg_class WHERE oid=to_regclass(r.n)),'')<>r.acl,'sequence ACL differs after rollback: '||r.n);
+ END LOOP;
+ PERFORM pg_temp.fail_if((SELECT count(*) FROM public.fx_defs WHERE k='seqacl')<>3 OR (SELECT count(*) FROM public.fx_defs WHERE k='tableacl' AND acl NOT LIKE '%service_role=arwdDxt%/%')<>0,'ACL baseline must carry the production-shaped grants');
  PERFORM pg_temp.fail_if((SELECT count(*) FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'app_private'::regnamespace) AND p.prokind='f' AND p.oid::regprocedure::text NOT IN (SELECT x.n FROM public.fx_defs x WHERE x.k='fn'))<>0,'functions left behind by the cutover');
  PERFORM pg_temp.fail_if(EXISTS (SELECT 1 FROM public.fx_struct s WHERE NOT EXISTS (SELECT 1 FROM (
    SELECT c.relname t,'col' k,a.attname n,format_type(a.atttypid,a.atttypmod)||' nn='||a.attnotnull||' def='||coalesce(pg_get_expr(d.adbin,d.adrelid),'') d

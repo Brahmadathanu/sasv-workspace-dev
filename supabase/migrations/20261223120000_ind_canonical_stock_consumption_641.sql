@@ -12,6 +12,9 @@
 -- Requires the evidence-correction candidate (20261222190036) to be applied first/in the same push: its IND functions are re-pointed here.
 -- Rollback: scripts/ind-canonical-641/ind-canonical-641-rollback.sql (data and history preserved, definitions and ACLs restored, or fail closed).
 
+-- pg_get_viewdef / pg_get_functiondef print names relative to the search path: the pinned hashes and the captured definitions assume the default one
+SET search_path TO public, pg_catalog;
+
 -- BEGIN PREIMAGE GUARD
 DO $guard$
 DECLARE r record; n integer;
@@ -28,9 +31,11 @@ BEGIN
   ('public.enqueue_daily_fuel_snapshot_jobs(date,text)','5ec4215ff5cad73841fd861bf752f008'),
   ('public.get_mis_inventory_scope_analytics(text,text,text,bigint,bigint,bigint)','696cb685cc36640e33a759c32fb44941'),
   ('app_private.ei_alerts_reporting_signals(timestamp with time zone)','75929733275cbb768b4ddb0357dbb714'),
-  ('public.proc_pec_s5_unified_plan(date,date,integer,text,text,boolean)','ad06a1eb9790a84101a4a53752bea7f4'),
+  -- the planner AS REWRITTEN BY the evidence candidate 20261222190036 (production pre-image was ad06a1eb9790a84101a4a53752bea7f4; this migration never changes it)
+  ('public.proc_pec_s5_unified_plan(date,date,integer,text,text,boolean)','16eee2702ba4eb246e5284d58bad7ef8'),
   ('app_private.ind_history_months_v1(date,date)','e0a3c96776ac315430367832c8fb5ee6'),
-  ('app_private.ind_requirement_core_v1(date,date,text,boolean)','e1c78e3eec8a9ea492dbdb9f36485808')
+  ('app_private.ind_requirement_core_v1(date,date,text,boolean)','e1c78e3eec8a9ea492dbdb9f36485808'),
+  ('periodic_private.exception_diagnostics_v1(boolean)','8727d4b91f10502fb1c5a7c338fd49f3')
  ) v(fn,hash) LOOP
   IF to_regprocedure(r.fn) IS NULL THEN
    RAISE EXCEPTION 'preimage missing: % (the evidence-correction candidate 20261222190036 must be applied first)', r.fn USING ERRCODE='object_not_in_prerequisite_state';
@@ -78,7 +83,7 @@ END $h$;
 
 -- ---- 0. rollback store and publication evidence ------------------------------------------------------------------------------------------
 CREATE TABLE app_private.ind_canonical_rollback_defs(
- name text PRIMARY KEY, kind text NOT NULL CHECK (kind IN ('function','view','table')), definition text NOT NULL, definition_md5 text NOT NULL,
+ name text PRIMARY KEY, kind text NOT NULL CHECK (kind IN ('function','view','table','sequence')), definition text NOT NULL, definition_md5 text NOT NULL,
  reloptions text[], acl text[], captured_at timestamptz NOT NULL DEFAULT now());
 REVOKE ALL ON app_private.ind_canonical_rollback_defs FROM PUBLIC, anon, authenticated;
 
@@ -91,7 +96,7 @@ FROM (VALUES
  ('public.enqueue_consumables_monthly_jobs(date,text)'),('public.enqueue_daily_consumables_snapshot_jobs(date,text)'),
  ('public.enqueue_daily_fuel_snapshot_jobs(date,text)'),('public.get_mis_inventory_scope_analytics(text,text,text,bigint,bigint,bigint)'),
  ('app_private.ei_alerts_reporting_signals(timestamp with time zone)'),
- ('app_private.ind_history_months_v1(date,date)'),('app_private.ind_requirement_core_v1(date,date,text,boolean)')) v(fn);
+ ('app_private.ind_history_months_v1(date,date)'),('app_private.ind_requirement_core_v1(date,date,text,boolean)'),('periodic_private.exception_diagnostics_v1(boolean)')) v(fn);
 INSERT INTO app_private.ind_canonical_rollback_defs(name,kind,definition,definition_md5,reloptions,acl)
 SELECT v.vw,'view',pg_get_viewdef(v.vw::regclass),md5(pg_get_viewdef(v.vw::regclass)),
        (SELECT c.reloptions FROM pg_class c WHERE c.oid=v.vw::regclass),(SELECT c.relacl::text[] FROM pg_class c WHERE c.oid=v.vw::regclass)
@@ -101,6 +106,9 @@ FROM (VALUES ('public.v_stock_current_by_item'),('public.v_inv_snapshot_union'),
 INSERT INTO app_private.ind_canonical_rollback_defs(name,kind,definition,definition_md5,reloptions,acl)
 SELECT v.t,'table','',md5(''),(SELECT c.reloptions FROM pg_class c WHERE c.oid=v.t::regclass),(SELECT c.relacl::text[] FROM pg_class c WHERE c.oid=v.t::regclass)
 FROM (VALUES ('public.tally_consumables_stock_snapshot'),('public.tally_fuel_stock_snapshot'),('public.tally_consumables_monthly_snapshot')) v(t);
+INSERT INTO app_private.ind_canonical_rollback_defs(name,kind,definition,definition_md5,acl)
+SELECT v.t,'sequence','',md5(''),(SELECT c.relacl::text[] FROM pg_class c WHERE c.oid=v.t::regclass)
+FROM (VALUES ('public.tally_consumables_stock_snapshot_id_seq'),('public.tally_fuel_stock_snapshot_id_seq'),('public.tally_consumables_monthly_snapshot_id_seq')) v(t);
 
 CREATE TABLE app_private.ind_publication_run(
  run_id uuid PRIMARY KEY,
@@ -111,6 +119,7 @@ CREATE TABLE app_private.ind_publication_run(
  source_bytes bigint, request_template text, row_count integer NOT NULL CHECK (row_count>0),
  summary jsonb NOT NULL DEFAULT '{}'::jsonb, previous_row_count integer, fetched_at timestamptz, agent_version text,
  published_at timestamptz NOT NULL DEFAULT now(),
+ txid bigint NOT NULL DEFAULT txid_current(),   -- the publishing transaction: the write guard accepts a row only inside the transaction that registered its run
  CHECK ((kind='STOCK' AND as_of_date IS NOT NULL AND item_name IS NULL AND period_from IS NULL)
      OR (kind='MONTHLY' AND as_of_date IS NULL AND item_name IS NOT NULL AND period_from IS NOT NULL AND period_to IS NOT NULL)));
 CREATE INDEX ind_publication_run_stock_idx ON app_private.ind_publication_run(source_group,as_of_date DESC) WHERE kind='STOCK';
@@ -172,9 +181,9 @@ UPDATE public.tally_ind_monthly_consumption SET
 ALTER TABLE public.tally_ind_monthly_consumption
  ALTER COLUMN source_group SET NOT NULL, ALTER COLUMN observation_state SET NOT NULL, ALTER COLUMN qty_state SET NOT NULL, ALTER COLUMN qty_state SET DEFAULT 'REPORTED',
  ADD CONSTRAINT tally_ind_monthly_group_chk CHECK (source_group IN ('INDIRECT MATERIALS AND UTILITIES','FUEL')),
- ADD CONSTRAINT tally_ind_monthly_obs_chk CHECK (observation_state IN ('OBSERVED','PLACEHOLDER')
-   AND (observation_state='PLACEHOLDER' OR observed_at IS NOT NULL)),
- ADD CONSTRAINT tally_ind_monthly_qty_state_chk CHECK (qty_state IN ('REPORTED','NO_MOVEMENT_LISTED')),
+ ADD CONSTRAINT tally_ind_monthly_obs_chk CHECK (observation_state IN ('OBSERVED','PLACEHOLDER','NOT_REPORTED')
+   AND (observation_state<>'OBSERVED' OR observed_at IS NOT NULL)),
+ ADD CONSTRAINT tally_ind_monthly_qty_state_chk CHECK (qty_state IN ('REPORTED','NO_MOVEMENT_LISTED','NOT_REPORTED')),
  ADD CONSTRAINT tally_ind_monthly_run_fk FOREIGN KEY (run_id) REFERENCES app_private.ind_publication_run(run_id);
 CREATE INDEX tally_ind_monthly_item_month_idx ON public.tally_ind_monthly_consumption(tally_item_name,month_start_date) WHERE observation_state='OBSERVED';
 COMMENT ON TABLE public.tally_ind_monthly_consumption IS 'Canonical IND monthly consumption (#641). A row exists only for a month the source report listed; observation_state OBSERVED = written after the month closed, PLACEHOLDER = legacy zero row for a month not yet ended (history only, never evidence). Written ONLY by public.ind_publish_monthly_consumption_v1. group_name was renamed legacy_group_name (the RM/PLM Consumable labels were false categories).';
@@ -193,6 +202,12 @@ BEGIN
    'max(i.as_of_date) AS as_of_date FROM tally_ind_stock_snapshot i WHERE i.source_group = ''FUEL'')');
  d:=pg_temp.ind_rx(d,'FROM \(tally_fuel_stock_snapshot s\s+JOIN latest_fuel d USING \(as_of_date\)\)',
    'FROM (tally_ind_stock_snapshot s JOIN latest_fuel d USING (as_of_date)) WHERE s.source_group = ''FUEL''');
+ -- stock evidence is all-or-nothing per item: an unreported quantity (NULL) or a mapped Tally name that the report does not list makes the item's stock UNKNOWN
+ -- (NULL, so the planning core sends it to STOCK_MAPPING_REVIEW); a partial sum is never presented as the item's stock, and a zero is only ever a reported zero
+ d:=pg_temp.ind_rx(d,'sum\(c\.qty_value\) AS qty_value',
+   'CASE WHEN bool_or(c.qty_value IS NULL) OR count(*) < (SELECT count(*) FROM inv_stock_item_alias x WHERE x.inv_stock_item_id = sic.stock_item_id AND x.source_system = ''tally''::text AND x.source_kind = ''consumable''::text AND x.status = ''mapped''::text) THEN NULL::numeric ELSE sum(c.qty_value) END AS qty_value');
+ d:=pg_temp.ind_rx(d,'sum\(f\.qty_value\) AS qty_value',
+   'CASE WHEN bool_or(f.qty_value IS NULL) OR count(*) < (SELECT count(*) FROM inv_stock_item_alias x WHERE x.inv_stock_item_id = sic.stock_item_id AND x.source_system = ''tally''::text AND x.source_kind = ''fuel''::text AND x.status = ''mapped''::text) THEN NULL::numeric ELSE sum(f.qty_value) END AS qty_value');
  IF d ~ 'tally_consumables_stock_snapshot|tally_fuel_stock_snapshot' THEN RAISE EXCEPTION 'v_stock_current_by_item still names a legacy table'; END IF;
  EXECUTE 'CREATE OR REPLACE VIEW public.v_stock_current_by_item AS '||rtrim(d,E'; \n\r');
 END $views$;
@@ -363,8 +378,13 @@ BEGIN
  IF (SELECT count(DISTINCT month_start_date) FROM pg_temp._ind_in)<>v_n
     OR EXISTS (SELECT 1 FROM pg_temp._ind_in WHERE month_start_date IS NULL OR month_start_date<>date_trunc('month',month_start_date)::date OR month_start_date<v_from OR month_start_date>v_to) THEN
   RAISE EXCEPTION 'IND_PUBLISH_COVERAGE: month rows must be exactly the whole months of the period, once each' USING ERRCODE='data_exception'; END IF;
- IF EXISTS (SELECT 1 FROM pg_temp._ind_in WHERE in_qty_value IS NULL OR out_qty_value IS NULL OR qty_state NOT IN ('REPORTED','NO_MOVEMENT_LISTED')) THEN
-  RAISE EXCEPTION 'IND_PUBLISH_QTY_STATE: every listed month needs explicit quantities and a state' USING ERRCODE='data_exception'; END IF;
+ -- zero is only ever an explicit reported figure; a month without an outward figure is NOT_REPORTED (unknown), never consumption of zero
+ IF EXISTS (SELECT 1 FROM pg_temp._ind_in WHERE qty_state IS NULL OR qty_state NOT IN ('REPORTED','NO_MOVEMENT_LISTED','NOT_REPORTED')
+                 OR (qty_state='NOT_REPORTED' AND out_qty_value IS NOT NULL) OR (qty_state<>'NOT_REPORTED' AND out_qty_value IS NULL)) THEN
+  RAISE EXCEPTION 'IND_PUBLISH_QTY_STATE: an outward quantity must be present exactly when the month is REPORTED (absent = NOT_REPORTED, never zero)' USING ERRCODE='data_exception'; END IF;
+ IF EXISTS (SELECT 1 FROM public.tally_ind_monthly_consumption m JOIN pg_temp._ind_in u ON u.month_start_date=m.month_start_date
+            WHERE m.tally_item_name=v_item AND m.observation_state='OBSERVED' AND m.qty_state<>'NOT_REPORTED' AND u.qty_state='NOT_REPORTED') THEN
+  RAISE EXCEPTION 'IND_PUBLISH_OBSERVATION_REGRESSION: a month already observed for % cannot be replaced by an unreported month',v_item USING ERRCODE='data_exception'; END IF;
  SELECT string_agg(DISTINCT lower(rtrim(btrim(uom_text),'.')),', ') INTO v_bad FROM pg_temp._ind_in WHERE uom_text IS NOT NULL;
  IF v_bad LIKE '%, %' THEN RAISE EXCEPTION 'IND_PUBLISH_UOM_MISMATCH: mixed units %',v_bad USING ERRCODE='data_exception'; END IF;
  SELECT string_agg(DISTINCT m.uom_text,', ') INTO v_bad FROM public.tally_ind_monthly_consumption m
@@ -384,19 +404,27 @@ BEGIN
  INSERT INTO public.tally_ind_monthly_consumption(fy_start_date,month_start_date,month_label,tally_item_name,source_key,source_group,out_qty_value,in_qty_value,qty_state,uom_text,company,
    run_id,source_hash,observation_state,observed_at,inserted_at,provenance)
   SELECT v_fy,u.month_start_date,to_char(u.month_start_date,'Mon YYYY'),v_item,p_run->>'source_key',v_group,u.out_qty_value,u.in_qty_value,u.qty_state,u.uom_text,p_run->>'company',
-         v_run,v_hash,'OBSERVED',now(),now(),'PUBLICATION_V1'
+         v_run,v_hash,CASE WHEN u.qty_state='NOT_REPORTED' THEN 'NOT_REPORTED' ELSE 'OBSERVED' END,CASE WHEN u.qty_state<>'NOT_REPORTED' THEN now() END,now(),'PUBLICATION_V1'
   FROM pg_temp._ind_in u
   ON CONFLICT (fy_start_date,tally_item_name,month_start_date) DO UPDATE SET
    month_label=EXCLUDED.month_label, source_key=EXCLUDED.source_key, source_group=EXCLUDED.source_group, out_qty_value=EXCLUDED.out_qty_value, in_qty_value=EXCLUDED.in_qty_value,
    qty_state=EXCLUDED.qty_state, uom_text=EXCLUDED.uom_text, company=EXCLUDED.company, run_id=EXCLUDED.run_id, source_hash=EXCLUDED.source_hash,
-   observation_state='OBSERVED', observed_at=now(), inserted_at=now(), provenance='PUBLICATION_V1';
+   observation_state=EXCLUDED.observation_state, observed_at=EXCLUDED.observed_at, inserted_at=now(), provenance='PUBLICATION_V1';
  RETURN jsonb_build_object('status','PUBLISHED','run_id',v_run,'rows',v_n,'replaced_rows',v_replaced,'item_name',v_item,'period_from',v_from,'period_to',v_to);
 END $f$;
 
 -- ---- 5. dual-writer guard and retired archive ---------------------------------------------------------------------------------------------
 CREATE FUNCTION app_private.ind_canonical_write_guard_v1() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $f$
+DECLARE v_run text := coalesce(current_setting('app.ind_publication_run',true),''); v_owner name;
 BEGIN
- IF coalesce(current_setting('app.ind_publication_run',true),'')='' THEN
+ SELECT pg_get_userbyid(c.relowner) INTO v_owner FROM pg_class c WHERE c.oid=TG_RELID;
+ -- 1. only the table owner may write: the SECURITY DEFINER publishers run as it, and so does this migration.  An API role (anon,
+ --    authenticated, service_role) can never pass, whatever custom setting it sets for itself.
+ -- 2. and only inside a publication: the owner-only migration/rollback sentinel, or a run row registered by THIS transaction in app_private (no API role can write there).
+ IF current_user<>v_owner THEN
+  RAISE EXCEPTION 'IND_CANONICAL_WRITE_REFUSED: % on % is only allowed through public.ind_publish_stock_snapshot_v1 / ind_publish_monthly_consumption_v1',TG_OP,TG_TABLE_NAME USING ERRCODE='insufficient_privilege';
+ END IF;
+ IF v_run NOT IN ('migration-641','rollback-641') AND NOT EXISTS (SELECT 1 FROM app_private.ind_publication_run r WHERE r.run_id::text=v_run AND r.txid=txid_current()) THEN
   RAISE EXCEPTION 'IND_CANONICAL_WRITE_REFUSED: % on % is only allowed through public.ind_publish_stock_snapshot_v1 / ind_publish_monthly_consumption_v1',TG_OP,TG_TABLE_NAME USING ERRCODE='insufficient_privilege';
  END IF;
  IF TG_LEVEL='STATEMENT' THEN RETURN NULL; END IF;
@@ -407,6 +435,11 @@ CREATE TRIGGER ind_canonical_write_guard BEFORE INSERT OR UPDATE OR DELETE ON pu
 CREATE TRIGGER ind_canonical_truncate_guard BEFORE TRUNCATE ON public.tally_ind_stock_snapshot FOR EACH STATEMENT EXECUTE FUNCTION app_private.ind_canonical_write_guard_v1();
 CREATE TRIGGER ind_canonical_write_guard BEFORE INSERT OR UPDATE OR DELETE ON public.tally_ind_monthly_consumption FOR EACH ROW EXECUTE FUNCTION app_private.ind_canonical_write_guard_v1();
 CREATE TRIGGER ind_canonical_truncate_guard BEFORE TRUNCATE ON public.tally_ind_monthly_consumption FOR EACH STATEMENT EXECUTE FUNCTION app_private.ind_canonical_write_guard_v1();
+
+-- publication-only ownership: no API role keeps direct write privilege on a canonical table or its id sequence (reads stay; the etl-admin write
+-- policies renamed above become inert and are kept only so the rollback restores the exact pre-cutover policy set)
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.tally_ind_stock_snapshot, public.tally_ind_monthly_consumption FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON SEQUENCE public.tally_ind_stock_snapshot_id_seq, public.tally_ind_monthly_consumption_id_seq, public.tally_fuel_stock_snapshot_id_seq FROM PUBLIC, anon, authenticated, service_role;
 
 -- the fuel table is now a frozen provenance archive (rows were copied above with legacy_origin/legacy_id); no active reader or writer remains
 ALTER TABLE public.tally_fuel_stock_snapshot RENAME TO tally_fuel_stock_snapshot_retired_641;
@@ -605,6 +638,11 @@ BEGIN
  d:=pg_get_functiondef('app_private.ind_requirement_core_v1(date,date,text,boolean)'::regprocedure);
  d:=pg_temp.ind_rx(d,'\(SELECT max\(as_of_date\) FROM public\.tally_fuel_stock_snapshot\)','(SELECT max(as_of_date) FROM public.tally_ind_stock_snapshot WHERE source_group = ''FUEL'')');
  d:=pg_temp.ind_rx(d,'\(SELECT max\(as_of_date\) FROM public\.tally_consumables_stock_snapshot\)','(SELECT max(as_of_date) FROM public.tally_ind_stock_snapshot WHERE source_group <> ''FUEL'')');
+ EXECUTE d;
+ -- the candidate's exception diagnostics read the two legacy stock tables for their staleness check
+ d:=pg_get_functiondef('periodic_private.exception_diagnostics_v1(boolean)'::regprocedure);
+ d:=pg_temp.ind_rx(d,'\(SELECT max\(as_of_date\) FROM public\.tally_consumables_stock_snapshot\) d','(SELECT max(as_of_date) FROM public.tally_ind_stock_snapshot WHERE source_group <> ''FUEL'') d');
+ d:=pg_temp.ind_rx(d,'\(SELECT max\(as_of_date\) FROM public\.tally_fuel_stock_snapshot\)\) s','(SELECT max(as_of_date) FROM public.tally_ind_stock_snapshot WHERE source_group = ''FUEL'')) s');
  EXECUTE d;
 END $ev$;
 

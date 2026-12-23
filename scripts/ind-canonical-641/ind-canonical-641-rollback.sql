@@ -4,6 +4,9 @@
 --   * re-creates the pre-cutover table names, views, functions and ACLs from the definitions captured by the migration (hash-checked)
 --   * the publication evidence stays in app_private under a timestamped name; nothing is dropped except the cutover's own helper functions
 -- After rollback run the OLD agent only (the v5.14-ind641 agent would reject the retired job types).
+-- the captured definitions were printed relative to the default search path
+SET search_path TO public, pg_catalog;
+
 -- BEGIN PREIMAGE VERIFY
 DO $verify$
 DECLARE n integer; r record;
@@ -27,7 +30,7 @@ LOCK TABLE public.tally_ind_stock_snapshot, public.tally_ind_monthly_consumption
 
 -- 1. archive everything (complete canonical history incl. post-cutover provenance, unknown quantities, replaced-row evidence)
 DO $arch$
-DECLARE ts text := to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYYMMDD"T"HH24MISS'); i record;
+DECLARE ts text := to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYYMMDD"T"HH24MISSUS'); i record;
 BEGIN
  EXECUTE format('CREATE TABLE app_private.%I AS TABLE public.tally_ind_stock_snapshot','ind_stock_snapshot_rollback_archive_'||ts);
  EXECUTE format('CREATE TABLE app_private.%I AS TABLE public.tally_ind_monthly_consumption','ind_monthly_consumption_rollback_archive_'||ts);
@@ -122,13 +125,33 @@ BEGIN
     list:=NULL;
     FOREACH p IN ARRAY string_to_array(regexp_replace(privs,'(.)','\1,','g'),',') LOOP
      CONTINUE WHEN p='';
-     list:=concat_ws(', ',list,CASE p WHEN 'r' THEN 'SELECT' WHEN 'a' THEN 'INSERT' WHEN 'w' THEN 'UPDATE' WHEN 'd' THEN 'DELETE' WHEN 'D' THEN 'TRUNCATE' WHEN 'x' THEN 'REFERENCES' WHEN 't' THEN 'TRIGGER' END);
+     list:=concat_ws(', ',list,CASE p WHEN 'r' THEN 'SELECT' WHEN 'a' THEN 'INSERT' WHEN 'w' THEN 'UPDATE' WHEN 'd' THEN 'DELETE' WHEN 'D' THEN 'TRUNCATE' WHEN 'x' THEN 'REFERENCES' WHEN 't' THEN 'TRIGGER' WHEN 'm' THEN 'MAINTAIN' END);
     END LOOP;
     IF list IS NOT NULL THEN EXECUTE format('GRANT %s ON %s TO %s',list,r.name,CASE WHEN g='' THEN 'PUBLIC' ELSE quote_ident(g) END); END IF;
    END LOOP;
   END IF;
  END LOOP;
 END $acl$;
+
+DO $seqacl$
+DECLARE defs text := current_setting('app.ind_rollback_defs'); r record; a text; g text; privs text; p text; list text;
+BEGIN
+ FOR r IN EXECUTE format($q$SELECT name,acl FROM app_private.%I WHERE kind='sequence'$q$,defs) LOOP
+  EXECUTE format('REVOKE ALL ON SEQUENCE %s FROM PUBLIC, anon, authenticated, service_role',r.name);
+  IF r.acl IS NOT NULL THEN
+   FOREACH a IN ARRAY r.acl LOOP
+    g:=split_part(a,'=',1); privs:=split_part(split_part(a,'=',2),'/',1);
+    CONTINUE WHEN g IN ('postgres','supabase_admin');
+    list:=NULL;
+    FOREACH p IN ARRAY string_to_array(regexp_replace(privs,'(.)','\1,','g'),',') LOOP
+     CONTINUE WHEN p='';
+     list:=concat_ws(', ',list,CASE p WHEN 'r' THEN 'SELECT' WHEN 'w' THEN 'UPDATE' WHEN 'U' THEN 'USAGE' END);
+    END LOOP;
+    IF list IS NOT NULL THEN EXECUTE format('GRANT %s ON SEQUENCE %s TO %s',list,r.name,CASE WHEN g='' THEN 'PUBLIC' ELSE quote_ident(g) END); END IF;
+   END LOOP;
+  END IF;
+ END LOOP;
+END $seqacl$;
 
 -- 6. the cutover's own helpers go (history and evidence stay in app_private under timestamped names)
 DROP FUNCTION public.ind_publish_stock_snapshot_v1(jsonb,jsonb);

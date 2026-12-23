@@ -298,15 +298,28 @@ class TestStockParser:
 class TestMonthlyParser:
     D = staticmethod(lambda y, m, d: __import__("datetime").date(y, m, d))
 
-    def test_exact_months_and_explicit_zero_vs_no_movement(self):
+    def test_exact_months_and_explicit_zero_vs_unreported(self):
         rows, s = pmo.parse_monthly_report(monthly_xml([
             ("October", "10 Kg.", "0 Kg."), ("November", None, None), ("December", "5 Kg.", "7.5 Kg.")]),
             self.D(2026, 10, 1), self.D(2026, 12, 31))
         assert [r["month_start_date"] for r in rows] == ["2026-10-01", "2026-11-01", "2026-12-01"]
-        assert rows[0]["out_qty_value"] == "0" and rows[0]["qty_state"] == "REPORTED"          # true zero
-        assert rows[1]["qty_state"] == "NO_MOVEMENT_LISTED"                                      # listed, no figure
+        assert rows[0]["out_qty_value"] == "0" and rows[0]["qty_state"] == "REPORTED"          # printed zero is real zero
+        assert rows[1]["qty_state"] == "NOT_REPORTED" and rows[1]["out_qty_value"] is None      # listed, no figure: unknown, NOT zero
+        assert rows[1]["in_qty_value"] is None
         assert rows[2]["out_qty_value"] == "7.5" and rows[2]["uom_text"] == "Kg."
-        assert s["months"] == 3 and s["no_movement_months"] == 1
+        assert s["months"] == 3 and s["not_reported_months"] == 1 and s["no_movement_months"] == 0 and s["zero_out_months"] == 1
+
+    def test_inward_only_month_is_not_a_zero_outward(self):
+        rows, _s = pmo.parse_monthly_report(monthly_xml([("November", "4 Kg.", None)]), self.D(2026, 11, 1), self.D(2026, 11, 30))
+        assert rows[0]["qty_state"] == "NOT_REPORTED" and rows[0]["out_qty_value"] is None and rows[0]["in_qty_value"] == "4"
+
+    def test_blank_as_zero_needs_the_reviewed_policy_switch(self, monkeypatch):
+        monkeypatch.setattr(pmo, "BLANK_MONTH_POLICY", "ZERO_LISTED")
+        rows, s = pmo.parse_monthly_report(monthly_xml([("November", None, None)]), self.D(2026, 11, 1), self.D(2026, 11, 30))
+        assert rows[0]["qty_state"] == "NO_MOVEMENT_LISTED" and rows[0]["out_qty_value"] == "0" and s["no_movement_months"] == 1
+        assert pmo.BLANK_MONTH_POLICY == "ZERO_LISTED"
+    def test_default_policy_never_invents_zero(self):
+        assert pmo.BLANK_MONTH_POLICY == "NOT_REPORTED"
 
     @pytest.mark.parametrize("months", [
         [("October", "1", "1")],                                              # December missing / November missing
@@ -462,6 +475,52 @@ class TestAcquisition:
         with pytest.raises(ia.IndSourceError, match="RUN_OBJECT_CONFLICT"):
             ia.fetch_ind_report(IND_TPL, key, self.toks(), now=NOW)
 
+    # ---- immutable retry (same run identity) ----------------------------------------------------------------------------
+    LATER = NOW + __import__("datetime").timedelta(hours=7)
+
+    def _stored(self, sb, tally):
+        tally["body"] = self.BODY
+        key, run = stock_key()
+        m1 = ia.fetch_ind_report(IND_TPL, key, self.toks(), now=NOW)
+        return key, run, m1
+
+    def test_same_run_retry_with_a_different_clock_reuses_the_complete_pair(self, sb, tally):
+        key, _run, m1 = self._stored(sb, tally)
+        posts, uploads, before = len(tally["posts"]), len(sb.storage.uploads), dict(sb.storage.objects)
+        tally["body"] = stock_xml(("Other", [("9 Kg", "")]))                    # Tally would answer differently now
+        m2 = ia.fetch_ind_report(IND_TPL, key, self.toks(), now=self.LATER)
+        assert m2 == m1 and m2["fetched_at"] == m1["fetched_at"]                 # original evidence, original clock
+        assert len(tally["posts"]) == posts and len(sb.storage.uploads) == uploads and sb.storage.objects == before
+
+    def test_partial_upload_is_completed_without_replacing_the_body(self, sb, tally):
+        key, _run, m1 = self._stored(sb, tally)
+        body_obj = sb.storage.objects[key]
+        del sb.storage.objects[key + ".manifest.json"]                           # crash between body and manifest
+        posts = len(tally["posts"])
+        m2 = ia.fetch_ind_report(IND_TPL, key, self.toks(), now=self.LATER)      # identical bytes, later clock
+        assert len(tally["posts"]) == posts + 1                                  # a partial pair needs the source again to prove the body
+        assert sb.storage.objects[key] is body_obj                               # the stored body object was never rewritten
+        assert m2["sha256"] == m1["sha256"] and m2["fetched_at"] != m1["fetched_at"]
+        assert [p for p, _o in sb.storage.uploads].count(key) == 1               # body uploaded exactly once overall
+        m3 = ia.fetch_ind_report(IND_TPL, key, self.toks(), now=NOW)             # and now it is a complete pair again: reused
+        assert m3 == m2
+
+    def test_manifest_without_body_is_never_repaired_by_overwriting(self, sb, tally):
+        key, _run, _m = self._stored(sb, tally)
+        del sb.storage.objects[key]
+        with pytest.raises(ia.IndSourceError, match="RUN_OBJECT_PARTIAL"):
+            ia.fetch_ind_report(IND_TPL, key, self.toks(), now=self.LATER)
+        assert key not in sb.storage.objects
+
+    def test_stored_pair_for_another_identity_or_with_a_damaged_body_is_rejected(self, sb, tally):
+        key, _run, _m = self._stored(sb, tally)
+        other = dict(self.toks(), COMPANY=CO_2526)
+        with pytest.raises(ia.IndSourceError):                                   # FY/company contract fails before storage is consulted
+            ia.fetch_ind_report(IND_TPL, key, other, now=self.LATER)
+        sb.storage.objects[key] = gzip.compress(stock_xml(("Tampered", [("1 Kg", "")])))
+        with pytest.raises(ia.IndSourceError, match="OBJECT_HASH_MISMATCH"):
+            ia.fetch_ind_report(IND_TPL, key, self.toks(), now=self.LATER)
+
 
 # ===================================================================================== 6. parse + governed publication
 class TestPublication:
@@ -546,7 +605,8 @@ class TestPublication:
         ev = pmo.parse_and_load_ind_monthly(key, run, "Gum", "2026-10-01", "2026-11-30", ia.GROUP_IND, CO_2627, sb=sb, now=NOW)
         name, args = sb.rpc_calls[-1]
         assert name == "ind_publish_monthly_consumption_v1" and len(args["p_rows"]) == 2
-        assert [r["qty_state"] for r in args["p_rows"]] == ["REPORTED", "NO_MOVEMENT_LISTED"]
+        assert [r["qty_state"] for r in args["p_rows"]] == ["REPORTED", "NOT_REPORTED"]
+        assert args["p_rows"][1]["out_qty_value"] is None
         assert ev["ind_publication"]["rows"] == 2
         with pytest.raises(ia.IndSourceError, match="PERIOD_NOT_CLOSED"):
             pmo.parse_and_load_ind_monthly(key, run, "Gum", "2026-10-01", "2026-11-30", ia.GROUP_IND, sb=sb,

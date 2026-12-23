@@ -37,8 +37,8 @@
   "new": [
     {
       "path": "scripts/ind_acquisition.py",
-      "new_sha256": "8e63f695a0d4e19080b470fcb4ba0611842dd52fcf1ce5cafeb9e8ba0b1becc9",
-      "bytes": 16288
+      "new_sha256": "922f234d3e8675d1a7421b72a7890d689daad1df552ade7153a3d50ab870e0af",
+      "bytes": 18523
     },
     {
       "path": "scripts/parse_ind_stock_snapshot.py",
@@ -47,13 +47,13 @@
     },
     {
       "path": "scripts/parse_ind_monthly_consumption.py",
-      "new_sha256": "b8940d571e888fa7e096876bdcd66ac8f7f569c9d587cd51751b92a4ce8ef6d8",
-      "bytes": 7249
+      "new_sha256": "2c44808b84b76cd82a5be9535dd3946173522ba06173db473da8da19968c6f62",
+      "bytes": 8203
     },
     {
       "path": "scripts/tests/test_ind_canonical_641.py",
-      "new_sha256": "11b5aa46f594ce6ea4ef3520df799a05a6fe40531233f15be51725e3ae51c03e",
-      "bytes": 36318
+      "new_sha256": "b46d741a4e93e4245a326dccc4f1a0edb5f6b1c6438d7bae821d78190c3e30a8",
+      "bytes": 40591
     }
   ],
   "retire": [

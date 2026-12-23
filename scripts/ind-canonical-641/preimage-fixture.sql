@@ -31,71 +31,41 @@ CREATE INDEX idx_fuel_snapshot_item ON public.tally_fuel_stock_snapshot(tally_it
 CREATE TABLE public.tally_consumables_monthly_snapshot(id bigserial PRIMARY KEY, fy_start_date date NOT NULL, month_start_date date NOT NULL, month_label text NOT NULL,
   tally_item_name text NOT NULL, source_key text, group_name text, out_qty_value numeric, in_qty_value numeric, inserted_at timestamptz NOT NULL DEFAULT now());
 CREATE UNIQUE INDEX uq_consumables_monthly_item_month ON public.tally_consumables_monthly_snapshot(fy_start_date,tally_item_name,month_start_date);
-CREATE TABLE public.tally_rm_stock_snapshot(as_of_date date, tally_item_name text, qty_value numeric);
+CREATE TABLE public.tally_rm_stock_snapshot(id bigint, as_of_date date, tally_item_name text, qty_value numeric, rate_value numeric, source_key text, inserted_at timestamptz);
 CREATE TABLE public.tally_rm_rms_stock_snapshot(as_of_date date, tally_item_name text, qty_value numeric);
-CREATE TABLE public.tally_plm_stock_snapshot(as_of_date date, tally_item_name text, qty_value numeric);
+CREATE TABLE public.tally_plm_stock_snapshot(id bigint, as_of_date date, tally_item_name text, qty_value numeric, rate_value numeric, source_key text, inserted_at timestamptz);
+CREATE TABLE public.tally_rm_pm_issues_snapshot(voucher_date date, material_item_name text, material_qty_value numeric);
 DO $$ DECLARE t text; BEGIN
  FOREACH t IN ARRAY ARRAY['tally_consumables_stock_snapshot','tally_fuel_stock_snapshot','tally_consumables_monthly_snapshot'] LOOP
   EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t);
   EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING (true)',t||'_authenticated_read',t);
   EXECUTE format('CREATE POLICY %I ON public.%I FOR ALL TO authenticated USING (false) WITH CHECK (false)',t||'_etl_admin_write',t);
   EXECUTE format('CREATE POLICY external_reviewer_quarantine ON public.%I AS RESTRICTIVE FOR ALL USING (true)',t);
-  EXECUTE format('GRANT SELECT,INSERT,UPDATE,DELETE ON public.%I TO authenticated, service_role',t);
+  EXECUTE format('GRANT SELECT,INSERT,UPDATE,DELETE ON public.%I TO authenticated',t);
+  EXECUTE format('GRANT ALL ON public.%I TO service_role',t);                                   -- production: service_role=arwdDxtm
+  EXECUTE format('GRANT ALL ON SEQUENCE public.%I TO anon, authenticated, service_role',t||'_id_seq');  -- production: anon/authenticated/service_role=rwU
  END LOOP;
 END $$;
 
 -- inventory mapping used by the consumption and requirement views ------------------------------------------------------------------------
 CREATE TABLE public.inv_uom(id bigint PRIMARY KEY, code text);
 CREATE TABLE public.inv_stock_item(id bigint PRIMARY KEY, code text, name text, default_uom_id bigint, active boolean DEFAULT true);
-CREATE TABLE public.inv_stock_item_alias(inv_stock_item_id bigint, tally_item_name text, source_system text, status text);
+CREATE TABLE public.inv_stock_item_alias(inv_stock_item_id bigint, tally_item_name text, source_system text, status text, source_kind text, alias_key text);
+CREATE FUNCTION public.normalise_alias_key(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $f$ SELECT lower(regexp_replace(btrim(t),'\s+',' ','g')) $f$;
+CREATE FUNCTION app_private.ei_read_material_stock() RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT true $f$;
 CREATE TABLE public.inv_class_category(id bigint PRIMARY KEY, code text, label text);
 CREATE TABLE public.inv_class_subcategory(id bigint PRIMARY KEY, code text, label text);
 CREATE TABLE public.inv_class_group(id bigint PRIMARY KEY, code text, label text);
 CREATE TABLE public.inv_class_subgroup(id bigint PRIMARY KEY, code text, label text);
 CREATE TABLE public.inv_stock_item_class_map(stock_item_id bigint, category_id bigint, subcategory_id bigint, group_id bigint, subgroup_id bigint);
-CREATE TABLE public.v_inv_stock_item_with_class(stock_item_id bigint, category_id bigint, active boolean, subcategory_code text);
+CREATE TABLE public.v_inv_stock_item_with_class(stock_item_id bigint, code text, name text, category_id bigint, category_code text, category_label text, subcategory_id bigint,
+  subcategory_code text, subcategory_label text, group_id bigint, group_code text, group_label text, subgroup_id bigint, subgroup_code text, subgroup_label text, active boolean);
 CREATE TABLE public.v_mrp_material_gross_requirement_ind(stock_item_id bigint, uom_id bigint, month_start date, gross_required_qty numeric);
 CREATE TABLE public.v_proc_indent_line_balance(material_class_id bigint, stock_item_id bigint, uom_id bigint, remaining_qty numeric);
 CREATE TABLE public.inv_stock_item_moq_policy(stock_item_id bigint, uom_id bigint, moq_qty numeric, is_active boolean, effective_from date, effective_to date);
 
--- views (production definitions, same anchor text) -----------------------------------------------------------------------------------------
-CREATE VIEW public.v_stock_current_by_item WITH (security_barrier=true, security_invoker=true) AS
- WITH latest_cons AS (SELECT max(tally_consumables_stock_snapshot.as_of_date) AS as_of_date FROM tally_consumables_stock_snapshot),
-      latest_fuel AS (SELECT max(tally_fuel_stock_snapshot.as_of_date) AS as_of_date FROM tally_fuel_stock_snapshot),
-      cons AS (SELECT s.tally_item_name, s.qty_value, s.rate_value FROM tally_consumables_stock_snapshot s JOIN latest_cons d USING (as_of_date)),
-      fuel AS (SELECT s.tally_item_name, s.qty_value, s.rate_value FROM tally_fuel_stock_snapshot s JOIN latest_fuel d USING (as_of_date))
- SELECT 'consumable'::text AS source_kind, a.inv_stock_item_id, c.qty_value, c.rate_value AS avg_rate_value
-   FROM cons c JOIN inv_stock_item_alias a ON a.tally_item_name=c.tally_item_name AND a.source_system='tally'
- UNION ALL
- SELECT 'fuel'::text, a.inv_stock_item_id, f.qty_value, f.rate_value
-   FROM fuel f JOIN inv_stock_item_alias a ON a.tally_item_name=f.tally_item_name AND a.source_system='tally';
-CREATE VIEW public.v_inv_snapshot_union AS
- SELECT 'rm_ready'::text AS source, as_of_date, tally_item_name, qty_value FROM tally_rm_stock_snapshot
- UNION ALL SELECT 'rm_rms'::text, as_of_date, tally_item_name, qty_value FROM tally_rm_rms_stock_snapshot
- UNION ALL SELECT 'plm'::text, as_of_date, tally_item_name, qty_value FROM tally_plm_stock_snapshot
- UNION ALL SELECT 'fuel'::text, as_of_date, tally_item_name, qty_value FROM tally_fuel_stock_snapshot
- UNION ALL SELECT 'consumables'::text, as_of_date, tally_item_name, qty_value FROM tally_consumables_stock_snapshot;
-CREATE VIEW public.v_tally_stock_items_distinct AS
- SELECT 'rm'::text AS source_kind, tally_item_name, min(as_of_date) AS first_seen, max(as_of_date) AS last_seen FROM tally_rm_stock_snapshot GROUP BY tally_item_name
- UNION ALL SELECT 'plm'::text, tally_item_name, min(as_of_date), max(as_of_date) FROM tally_plm_stock_snapshot GROUP BY tally_item_name
- UNION ALL SELECT 'consumable'::text, tally_item_name, min(as_of_date), max(as_of_date) FROM tally_consumables_stock_snapshot GROUP BY tally_item_name
- UNION ALL SELECT 'fuel'::text, tally_item_name, min(as_of_date), max(as_of_date) FROM tally_fuel_stock_snapshot GROUP BY tally_item_name;
-CREATE VIEW public.v_item_consumption_consumables_monthly WITH (security_invoker=true) AS
- WITH base AS (
-   SELECT t.month_start_date, t.fy_start_date, t.month_label, t.tally_item_name, t.out_qty_value, a.inv_stock_item_id
-   FROM (tally_consumables_monthly_snapshot t
-     JOIN inv_stock_item_alias a ON (((a.tally_item_name = t.tally_item_name) AND (a.source_system = 'tally'::text) AND (a.inv_stock_item_id IS NOT NULL) AND (COALESCE(a.status, 'unmapped'::text) <> 'ignored'::text)))))
- SELECT s.id AS inv_stock_item_id, s.code, s.name, cm.category_id, cat.code AS category_code, cat.label AS category_label, cm.subcategory_id, subcat.code AS subcategory_code, subcat.label AS subcategory_label,
-    cm.group_id, grp.code AS group_code, grp.label AS group_label, cm.subgroup_id, sgr.code AS subgroup_code, sgr.label AS subgroup_label,
-    CASE WHEN (grp.id = 40) THEN 'fuel'::text ELSE 'consumable'::text END AS source_kind,
-    b.fy_start_date, b.month_start_date, b.month_label, (0)::numeric AS rm_pm_issue_qty, sum(b.out_qty_value) AS consumable_out_qty
-   FROM ((((((base b JOIN inv_stock_item s ON ((s.id = b.inv_stock_item_id)))
-     LEFT JOIN inv_stock_item_class_map cm ON ((cm.stock_item_id = s.id))) LEFT JOIN inv_class_category cat ON ((cat.id = cm.category_id)))
-     LEFT JOIN inv_class_subcategory subcat ON ((subcat.id = cm.subcategory_id))) LEFT JOIN inv_class_group grp ON ((grp.id = cm.group_id))) LEFT JOIN inv_class_subgroup sgr ON ((sgr.id = cm.subgroup_id)))
-  GROUP BY s.id, s.code, s.name, cm.category_id, cat.code, cat.label, cm.subcategory_id, subcat.code, subcat.label, cm.group_id, grp.code, grp.label, cm.subgroup_id, sgr.code, sgr.label,
-    CASE WHEN (grp.id = 40) THEN 'fuel'::text ELSE 'consumable'::text END, b.fy_start_date, b.month_start_date, b.month_label;
-CREATE VIEW public.v_item_consumption_monthly_by_item AS
- SELECT inv_stock_item_id, source_kind, month_start_date, consumable_out_qty AS total_consumed_qty FROM public.v_item_consumption_consumables_monthly;
+-- views: the production definitions (text as pg_get_viewdef returns it; md5 verified by the cutover guard in the coupled test)
+\ir production-views-641.sql
 
 -- dependent functions (anchor text as in production; bodies converted to CRLF below) -------------------------------------------------------
 CREATE FUNCTION public.compute_idempotency_key(p_job_type text, p_params jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $f$
@@ -232,9 +202,9 @@ INSERT INTO public.inv_uom VALUES (1,'Kg'),(2,'Nos'),(3,'Ltr');
 INSERT INTO public.inv_class_category VALUES (5,'IND','Indirect');
 INSERT INTO public.inv_class_group VALUES (40,'FUEL','Fuel'),(41,'GEN','General');
 INSERT INTO public.inv_stock_item(id,code,name,default_uom_id) VALUES (1,'C1','Cotton Waste',1),(2,'C2','Gloves',2),(3,'F1','Diesel',3),(4,'F2','Firewood',1),(5,'C3','Tape Roll',2);
-INSERT INTO public.inv_stock_item_alias SELECT id,name,'tally','mapped' FROM public.inv_stock_item;
+INSERT INTO public.inv_stock_item_alias SELECT id,name,'tally','mapped',CASE WHEN id IN (3,4) THEN 'fuel' ELSE 'consumable' END,public.normalise_alias_key(name) FROM public.inv_stock_item;
 INSERT INTO public.inv_stock_item_class_map VALUES (1,5,NULL,41,NULL),(2,5,NULL,41,NULL),(3,5,NULL,40,NULL),(4,5,NULL,40,NULL),(5,5,NULL,41,NULL);
-INSERT INTO public.v_inv_stock_item_with_class SELECT id,5,true,NULL FROM public.inv_stock_item;
+INSERT INTO public.v_inv_stock_item_with_class SELECT id,code,name,5,'IND','Indirect',NULL,NULL,NULL,CASE WHEN id IN (3,4) THEN 40 ELSE 41 END,CASE WHEN id IN (3,4) THEN 'FUEL' ELSE 'GEN' END,NULL,NULL,NULL,NULL,true FROM public.inv_stock_item;
 INSERT INTO public.tally_consumables_stock_snapshot(as_of_date,tally_item_name,qty_value,rate_value,source_key,inserted_at) VALUES
  ('2026-12-21','Cotton Waste',12.5,40.00,'raw/2026-12-21/consumables_stock_and_rate.xml','2026-12-21 10:00+05:30'),
  ('2026-12-21','Gloves',0,12.00,'raw/2026-12-21/consumables_stock_and_rate.xml','2026-12-21 10:00+05:30'),

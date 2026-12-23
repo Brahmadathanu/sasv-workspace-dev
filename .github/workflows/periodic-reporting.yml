@@ -19,7 +19,7 @@ permissions:
 jobs:
   isolated:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -102,6 +102,18 @@ jobs:
           PGPORT: ${{ job.services.postgres.ports[5432] }}
           PGUSER: postgres
           PGPASSWORD: fixture-only
+          POSTGREST: ${{ github.workspace }}/scripts/periodic-reporting/postgrest
         run: |
           set -euo pipefail
+          test -x "$POSTGREST"
           bash scripts/ind-canonical-641/ind-canonical-641-run.sh
+
+      - name: IND canonical cutover applied AFTER the real evidence-correction candidate - coupled apply, rollback, re-apply (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          bash scripts/ind-canonical-641/ind-canonical-641-coupled-run.sh
