@@ -3095,7 +3095,8 @@ body.sasv-eaushadhi-review.ea-mode-programme #referenceDictionaryPanel {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding-bottom: var(--sasv-space-6);
+  padding: 8px 12px var(--sasv-space-6);
+  background: var(--sasv-bg);
 }
 html.eap-scroll-lock,
 html.eap-scroll-lock body {
@@ -3248,12 +3249,12 @@ html.eap-scroll-lock body {
   color: var(--sasv-link);
   font: inherit;
   text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration: none;
   cursor: pointer;
 }
 .eap-link:hover {
   color: var(--sasv-link-hover);
+  text-decoration: none;
 }
 .eap-icon-btn {
   display: inline-flex;
@@ -3741,7 +3742,7 @@ html.eap-scroll-lock body {
   overflow-wrap: anywhere;
 }
 .eap-product-link:hover .eap-product-name {
-  text-decoration: underline;
+  color: var(--sasv-link-hover);
 }
 .eap-why {
   display: block;
@@ -4424,8 +4425,16 @@ body.sasv-eaushadhi-review .ea-worker-trigger {
   margin: 0;
 }
 .eap-insights--bare {
-  padding: 0 !important;
-  margin: 0 0 var(--sasv-space-3) !important;
+  padding: 8px !important;
+  margin: 0 0 var(--sasv-space-2) !important;
+  border: 1px solid var(--sasv-action-primary-soft-border);
+  border-radius: var(--sasv-radius-lg);
+  background: color-mix(in srgb, var(--sasv-action-primary-soft) 38%, var(--sasv-surface));
+  box-shadow: var(--sasv-shadow-sm);
+}
+.eap-insights--bare .eap-ins {
+  min-height: 52px;
+  align-content: center;
 }
 .eap-ins-line {
   display: flex;
@@ -4520,7 +4529,7 @@ button.eap-ins-link::after {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
   gap: 0 var(--sasv-space-3);
-  align-items: start;
+  align-items: stretch;
 }
 .eap-view .eap-group {
   display: flex;
@@ -4569,54 +4578,85 @@ button.eap-ins-link::after {
   color: var(--sasv-text);
   font-variant-numeric: tabular-nums;
 }
+.eap-seg {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin: 10px 12px 0;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--sasv-neutral-100);
+}
+.eap-seg > span {
+  min-width: 3px;
+  border-radius: 2px;
+  background: var(--tone, var(--sasv-text-muted));
+}
+.eap-seg > [data-tone="warning"], .eap-k[data-tone="warning"] { --tone: var(--sasv-warning); }
+.eap-seg > [data-tone="info"], .eap-k[data-tone="info"] { --tone: var(--sasv-info, var(--sasv-action-primary)); }
+.eap-seg > [data-tone="success"], .eap-k[data-tone="success"] { --tone: var(--sasv-success); }
+.eap-seg > [data-tone="danger"], .eap-k[data-tone="danger"] { --tone: var(--sasv-danger); }
+.eap-seg > [data-tone="neutral"], .eap-k[data-tone="neutral"] { --tone: var(--sasv-text-muted); }
 .eap-kgrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
-  gap: 6px;
-  padding: 8px 12px 10px;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 8px;
+  padding: 10px 12px 12px;
 }
 .eap-k {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
   display: grid;
-  gap: 1px;
+  grid-template-rows: auto 1fr auto;
+  gap: 2px;
   min-width: 0;
-  padding: 6px 9px 7px;
-  border: 1px solid var(--sasv-border);
-  border-left: 3px solid var(--sasv-action-primary);
+  min-height: 84px;
+  padding: 9px 10px 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--tone, var(--sasv-border)) 28%, var(--sasv-border));
   border-radius: var(--sasv-radius-md);
-  background: var(--sasv-surface);
+  background: color-mix(in srgb, var(--tone, var(--sasv-surface)) 7%, var(--sasv-surface));
 }
-.eap-k-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.eap-k::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--tone, var(--sasv-border));
+}
+button.eap-k {
+  cursor: pointer;
+}
+button.eap-k:hover {
+  border-color: var(--tone);
+  box-shadow: var(--sasv-shadow-md);
+}
+button.eap-k:focus-visible {
+  outline: 2px solid var(--sasv-focus-ring-strong-raw, var(--sasv-action-primary));
+  outline-offset: 1px;
+}
+.eap-k-label {
+  color: var(--sasv-text-secondary);
   font-size: var(--sasv-text-xs);
   font-weight: 600;
   line-height: 1.25;
 }
 .eap-k-value {
-  font-size: var(--sasv-text-lg, 1rem);
-  font-weight: var(--sasv-fw-semibold);
-  line-height: 1.2;
+  align-self: end;
+  color: var(--sasv-text);
+  font-size: 1.375rem;
+  font-weight: var(--sasv-fw-bold);
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
-.eap-dbar {
-  display: block;
-  height: 4px;
-  margin-top: 3px;
-  border-radius: 2px;
-  background: var(--sasv-neutral-100);
-  overflow: hidden;
+.eap-k-pct {
+  color: var(--sasv-text-muted);
+  font-size: var(--sasv-text-xs);
 }
-.eap-dbar > span {
-  display: block;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--sasv-text-muted);
-}
-.eap-dbar.eap-tone-warning > span { background: var(--sasv-warning); }
-.eap-dbar.eap-tone-info > span { background: var(--sasv-info, var(--sasv-action-primary)); }
-.eap-dbar.eap-tone-success > span { background: var(--sasv-success); }
-.eap-dbar.eap-tone-danger > span { background: var(--sasv-danger); }
 .eap-group-list {
   margin: 0;
   padding: 0 12px;
@@ -4652,6 +4692,82 @@ button.eap-ins-link::after {
 .eap-group .eap-table-scroll,
 .eap-group > table {
   margin: 0;
+}
+
+
+
+@media (max-width: 760px) {
+  .eap-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .eap-insights {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .eap-insights--bare .eap-ins {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "tag" "link";
+    min-height: 0;
+    padding: 8px 10px;
+  }
+  .eap-insights--bare .eap-ins-chip {
+    display: none;
+  }
+  .eap-insights--bare .eap-ins-figure {
+    font-size: 1.25rem;
+  }
+  .eap-kgrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .eap-k {
+    min-height: 76px;
+  }
+}
+@media (max-width: 760px) {
+  #programmeView {
+    padding: 6px 6px var(--sasv-space-5);
+  }
+  .eap-insights--bare {
+    padding: 6px !important;
+    gap: 6px;
+  }
+  .eap-insights--bare .eap-ins-line {
+    display: grid;
+    gap: 0;
+  }
+  .eap-view .eap-group > .eap-group-head {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+  }
+  .eap-view .eap-group .eap-group-title {
+    font-size: var(--sasv-text-sm);
+  }
+  .eap-asof {
+    display: none;
+  }
+  .eap-kgrid {
+    gap: 6px;
+    padding: 8px;
+  }
+  .eap-k {
+    min-height: 70px;
+    padding: 7px 8px 7px 10px;
+  }
+  .eap-k:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    min-height: 0;
+  }
+  .eap-k-value {
+    font-size: 1.2rem;
+  }
+  .eap-seg {
+    margin: 8px 8px 0;
+  }
+}
+@media (max-width: 300px) {
+  .eap-insights,
+  .eap-kgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* UX-6.2: readable locked controls; enabled fields and buttons keep their styles. */
