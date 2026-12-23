@@ -387,7 +387,7 @@ export function createProgrammeUi(host) {
       insight({ tone: attention > 0 ? "danger" : "muted", icon: "alert-triangle", tag: "Needs attention", figure: String(attention), cap: attentionCap, filters: attention > 0 ? M.partitionDrilldown(attentionStatus) : null }),
     ].join("");
     const statuses = [["MISSING_DATA", "Information missing"], ["PENDING_VERIFICATION", "Awaiting verification"], ["PENDING_APPROVAL", "Awaiting approval"], ["PORTAL_ENTRY_PENDING", "Ready for portal entry"], ["EXECUTION_BLOCKED", "Portal outcome to reconcile"], ["IDENTITY_CONFLICT", "Identity to resolve"], ["COMPLETE", "Completed on portal"]];
-    const tileTone = (k) => M.describeOverallStatus(k).tone;
+    const tileTone = (k) => (k === "MISSING_DATA" ? "neutral" : M.describeOverallStatus(k).tone);
     const statusCards = statuses.map(([k, label]) => {
       const n = num(k);
       const inner = `<span class="eap-k-label">${esc(label)}</span><span class="eap-k-value">${esc(n)}</span>`;
@@ -395,19 +395,17 @@ export function createProgrammeUi(host) {
         ? `<button type="button" class="eap-k" data-tone="${tileTone(k)}" data-eap-drill='${esc(JSON.stringify(M.partitionDrilldown(k)))}' aria-label="${esc(`${label}: ${n} products. Show these products`)}">${inner}</button>`
         : `<div class="eap-k" data-tone="${tileTone(k)}" aria-label="${esc(`${label}: 0 products`)}" role="group">${inner}</div>`;
     }).join("");
-    const segBar = total > 0 ? `<div class="eap-seg" role="img" aria-label="${esc(statuses.filter(([k]) => num(k) > 0).map(([k, l]) => `${l}: ${num(k)}`).join(", "))}">${statuses.filter(([k]) => num(k) > 0).map(([k, l]) => `<span data-tone="${tileTone(k)}" style="flex:${num(k)} 1 0" title="${esc(`${l}: ${num(k)}`)}"></span>`).join("")}</div>` : "";
     const stageRows = [["Product Details", data.stagePortalReady.product_details, c.product_details_verified_count, M.SUMMARY_DRILLDOWNS.product_details_verified_count],
       ["Composition", data.stagePortalReady.composition, c.composition_verified_count, M.SUMMARY_DRILLDOWNS.composition_verified_count],
       ["QC Register", data.stagePortalReady.qc_register, c.qc_register_verified_count, M.SUMMARY_DRILLDOWNS.qc_register_verified_count]];
     const group = (id, title, asof, link, inner) => `<section class="eap-group" aria-labelledby="${id}"><header class="eap-group-head"><h3 class="eap-group-title" id="${id}">${esc(title)}</h3>${asof ? `<span class="eap-asof">${esc(asof)}</span>` : ""}${link || ""}</header>${inner}</section>`;
     body.innerHTML = `${summaryStaleHtml()}${error ? errorBlockHtml(error, "refresh-summary", "") : ""}${unknown}
       <ul class="eap-insights eap-insights--bare" aria-label="Programme summary">${summary}</ul>
-      ${group("eapPartT", "Where every licensed product stands", `${total} products, each counted once`, "", `${segBar}<div class="eap-kgrid">${statusCards}</div>`)}
+      ${group("eapPartT", "Where every licensed product stands", `${total} products, each counted once`, "", `<div class="eap-kgrid">${statusCards}</div>`)}
       <div class="eap-panels">
-      ${group("eapProgT", "Progress by portal step", "overlapping counts", "", `<table class="eap-table eap-table--stack eap-table--compact"><thead><tr><th scope="col">Step</th><th scope="col" class="eap-r">Ready for entry</th><th scope="col" class="eap-r">Verified on portal</th></tr></thead><tbody>${stageRows.map(([l, ready, done, f]) => `<tr><td data-label="Step">${esc(l)}</td><td class="eap-r" data-label="Ready for entry">${esc(ready)}</td><td class="eap-r" data-label="Verified on portal">${done > 0 ? drill(String(done), f, done) : esc(done)}</td></tr>`).join("")}</tbody></table>
-        <p class="eap-group-foot">Source data complete <strong>${esc(c.source_complete_count)}</strong> \u00b7 Verified <strong>${esc(c.verification_complete_count)}</strong> \u00b7 Approved <strong>${esc(c.approval_complete_count)}</strong></p>`)}
+      ${group("eapProgT", "Progress by portal step", "overlapping counts", "", `<ul class="eap-group-list">${stageRows.map(([l, ready, done, f]) => `<li class="eap-rowitem"><span class="eap-rowitem-main">${esc(l)}<span class="eap-rowitem-sub">Ready for entry ${esc(ready)}</span></span><span class="eap-rowitem-value">${done > 0 ? drill(`${done} verified`, f, done) : "0 verified"}</span></li>`).join("")}</ul>
+        <p class="eap-group-foot">Source data complete ${esc(c.source_complete_count)} \u00b7 Verified ${esc(c.verification_complete_count)} \u00b7 Approved ${esc(c.approval_complete_count)}</p>`)}
       ${group("eapTopT", "Biggest outstanding requirements", "products affected", topBlockers.length ? `<button type="button" class="eap-link" data-nav="outstanding">All requirements<span aria-hidden="true"> \u203a</span></button>` : "", topBlockers.length ? `<ul class="eap-group-list">${topBlockers.map((b) => { const d = M.describeBlocker(b); return `<li class="eap-rowitem"><span class="eap-rowitem-main">${drill(d.label, M.blockerDrilldown(b.code), b.products)}<span class="eap-rowitem-sub">${esc(d.categoryLabel)}</span></span><strong class="eap-rowitem-value">${esc(b.products)}</strong></li>`; }).join("")}</ul>` : `<p class="eap-group-foot">Nothing is outstanding.</p>`)}
-      ${group("eapClassT", "By system and class", "", "", `<table class="eap-table eap-table--stack eap-table--compact"><thead><tr><th scope="col">System</th><th scope="col">Class</th><th scope="col" class="eap-r">Products</th><th scope="col" class="eap-r">Complete</th></tr></thead><tbody>${data.classificationBreakdown.map((r) => `<tr><td data-label="System">${esc(r.system_of_medicine)}</td><td data-label="Class">${esc(r.classification)}</td><td class="eap-r" data-label="Products">${esc(r.total)}</td><td class="eap-r" data-label="Complete">${esc(r.fully_complete)}</td></tr>`).join("")}</tbody></table>`)}
       </div>`;
   }
 

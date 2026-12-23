@@ -4648,8 +4648,8 @@ button.eap-k:focus-visible {
 .eap-k-value {
   align-self: end;
   color: var(--sasv-text);
-  font-size: 1.375rem;
-  font-weight: var(--sasv-fw-bold);
+  font-size: var(--sasv-text-lg, 1rem);
+  font-weight: 500;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
@@ -4756,9 +4756,6 @@ button.eap-k:focus-visible {
     grid-column: 1 / -1;
     min-height: 0;
   }
-  .eap-k-value {
-    font-size: 1.2rem;
-  }
   .eap-seg {
     margin: 8px 8px 0;
   }
@@ -4768,6 +4765,19 @@ button.eap-k:focus-visible {
   .eap-kgrid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Overview: medium weight only, no bold. */
+.eap-view strong,
+.eap-view b,
+.eap-view .eap-ins-figure,
+.eap-view .eap-k-label,
+.eap-view .eap-group-title,
+.eap-view .eap-rowitem-value {
+  font-weight: 500;
+}
+.eap-panels {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
 }
 
 /* UX-6.2: readable locked controls; enabled fields and buttons keep their styles. */
