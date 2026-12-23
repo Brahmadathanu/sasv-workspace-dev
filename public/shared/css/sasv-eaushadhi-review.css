@@ -4599,8 +4599,7 @@ button.eap-ins-link::after {
 .eap-seg > [data-tone="neutral"], .eap-k[data-tone="neutral"] { --tone: var(--sasv-text-muted); }
 .eap-kgrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  grid-auto-rows: 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
   gap: 8px;
   padding: 10px 12px 12px;
 }
@@ -4608,12 +4607,13 @@ button.eap-ins-link::after {
   all: unset;
   box-sizing: border-box;
   position: relative;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  gap: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
-  min-height: 64px;
-  padding: 9px 10px 9px 12px;
+  min-height: 34px;
+  padding: 6px 10px 6px 12px;
   border: 1px solid color-mix(in srgb, var(--tone, var(--sasv-border)) 28%, var(--sasv-border));
   border-radius: var(--sasv-radius-md);
   background: color-mix(in srgb, var(--tone, var(--sasv-surface)) 7%, var(--sasv-surface));
@@ -4622,8 +4622,8 @@ button.eap-ins-link::after {
   content: "";
   position: absolute;
   left: 0;
-  top: 9px;
-  bottom: 9px;
+  top: 6px;
+  bottom: 6px;
   width: 3px;
   border-radius: 0 2px 2px 0;
   background: var(--tone, var(--sasv-border));
@@ -4646,7 +4646,6 @@ button.eap-k:focus-visible {
   line-height: 1.25;
 }
 .eap-k-value {
-  align-self: end;
   color: var(--sasv-text);
   font-size: var(--sasv-text-lg, 1rem);
   font-weight: 500;
@@ -4716,10 +4715,7 @@ button.eap-k:focus-visible {
     font-size: 1.25rem;
   }
   .eap-kgrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .eap-k {
-    min-height: 76px;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 760px) {
@@ -4749,12 +4745,8 @@ button.eap-k:focus-visible {
     padding: 8px;
   }
   .eap-k {
-    min-height: 70px;
-    padding: 7px 8px 7px 10px;
-  }
-  .eap-k:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-    min-height: 0;
+    min-height: 32px;
+    padding: 5px 8px 5px 10px;
   }
   .eap-seg {
     margin: 8px 8px 0;

@@ -387,7 +387,7 @@ export function createProgrammeUi(host) {
       insight({ tone: attention > 0 ? "danger" : "muted", icon: "alert-triangle", tag: "Needs attention", figure: String(attention), cap: attentionCap, filters: attention > 0 ? M.partitionDrilldown(attentionStatus) : null }),
     ].join("");
     const statuses = [["MISSING_DATA", "Information missing"], ["PENDING_VERIFICATION", "Awaiting verification"], ["PENDING_APPROVAL", "Awaiting approval"], ["PORTAL_ENTRY_PENDING", "Ready for portal entry"], ["EXECUTION_BLOCKED", "Portal outcome to reconcile"], ["IDENTITY_CONFLICT", "Identity to resolve"], ["COMPLETE", "Completed on portal"]];
-    const tileTone = (k) => (k === "MISSING_DATA" ? "neutral" : M.describeOverallStatus(k).tone);
+    const tileTone = (k) => M.describeOverallStatus(k).tone;
     const statusCards = statuses.map(([k, label]) => {
       const n = num(k);
       const inner = `<span class="eap-k-label">${esc(label)}</span><span class="eap-k-value">${esc(n)}</span>`;

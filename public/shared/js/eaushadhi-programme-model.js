@@ -11,7 +11,7 @@ export const OVERALL_STATUS_COPY = Object.freeze({
   IDENTITY_CONFLICT: { label: "Identity to resolve", tone: "danger", help: "The product record needs to be matched to the licence before anything else can proceed." },
   COMPLETE: { label: "Complete", tone: "success", help: "Every required step is verified on the portal and nothing is outstanding." },
   EXECUTION_BLOCKED: { label: "Portal outcome to reconcile", tone: "danger", help: "A portal save has an unreconciled or conflicting outcome. Stop and reconcile before any further entry." },
-  MISSING_DATA: { label: "Information missing", tone: "warning", help: "Required source data, documents or terminology are not yet in place." },
+  MISSING_DATA: { label: "Information missing", tone: "neutral", help: "Required source data, documents or terminology are not yet in place." },
   PENDING_VERIFICATION: { label: "Awaiting verification", tone: "info", help: "Data is in place and needs a person to verify it." },
   PENDING_APPROVAL: { label: "Awaiting approval", tone: "info", help: "Verified data needs approval from a different approver." },
   PORTAL_ENTRY_PENDING: { label: "Ready for portal entry", tone: "info", help: "Approved and waiting for portal entry or portal verification." },
@@ -72,7 +72,7 @@ export function humanizeCode(code) {
 
 export const BLOCKER_CATEGORY_COPY = Object.freeze({
   IDENTITY: { label: "Identity", tone: "danger" },
-  MISSING_DATA: { label: "Missing information", tone: "warning" },
+  MISSING_DATA: { label: "Missing information", tone: "neutral" },
   PENDING_VERIFICATION: { label: "Needs verification", tone: "info" },
   PENDING_APPROVAL: { label: "Needs approval", tone: "info" },
   STALE: { label: "Changed since approval", tone: "warning" },
