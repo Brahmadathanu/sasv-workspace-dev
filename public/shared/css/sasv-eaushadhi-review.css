@@ -2458,7 +2458,7 @@ body.sasv-eaushadhi-review .sasv-modal select {
 
 body.sasv-eaushadhi-review .form-field textarea,
 body.sasv-eaushadhi-review .sasv-modal textarea {
-  min-height: 84px;
+  min-height: 64px;
   height: auto;
   resize: vertical;
 }
@@ -4612,7 +4612,7 @@ button.eap-ins-link::after {
   grid-template-rows: auto 1fr auto;
   gap: 2px;
   min-width: 0;
-  min-height: 84px;
+  min-height: 64px;
   padding: 9px 10px 9px 12px;
   border: 1px solid color-mix(in srgb, var(--tone, var(--sasv-border)) 28%, var(--sasv-border));
   border-radius: var(--sasv-radius-md);

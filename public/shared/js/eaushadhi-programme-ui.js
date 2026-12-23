@@ -390,9 +390,7 @@ export function createProgrammeUi(host) {
     const tileTone = (k) => M.describeOverallStatus(k).tone;
     const statusCards = statuses.map(([k, label]) => {
       const n = num(k);
-      const share = total > 0 ? ((n / total) * 100) : 0;
-      const pctText = n === 0 ? "0%" : share < 1 ? "<1%" : `${Math.round(share)}%`;
-      const inner = `<span class="eap-k-label">${esc(label)}</span><span class="eap-k-value">${esc(n)}</span><span class="eap-k-pct">${esc(pctText)} of products</span>`;
+      const inner = `<span class="eap-k-label">${esc(label)}</span><span class="eap-k-value">${esc(n)}</span>`;
       return n > 0
         ? `<button type="button" class="eap-k" data-tone="${tileTone(k)}" data-eap-drill='${esc(JSON.stringify(M.partitionDrilldown(k)))}' aria-label="${esc(`${label}: ${n} products. Show these products`)}">${inner}</button>`
         : `<div class="eap-k" data-tone="${tileTone(k)}" aria-label="${esc(`${label}: 0 products`)}" role="group">${inner}</div>`;
