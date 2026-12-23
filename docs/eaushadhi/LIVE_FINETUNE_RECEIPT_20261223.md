@@ -26,10 +26,33 @@ Orientation, acceptance recording, a signed-in READ-ONLY live review of the PWA 
 ## Viewer account pass (read-only, same day, 10:53-10:58 IST)
 Header "Signed in as View only"; banner "Read-only access... save, verify, and promote actions are disabled". Programme counts identical to the editor view. Licensed Products: no "Select products to prepare" button. Product 262 dialog: "Who can act: an editor. You cannot do this. You have view-only access."; Your access: Viewer (read-only). Product Details (17 controls), Composition and Pharmacological Action (46) all disabled; Documents: "You have view-only access, so documents cannot be added or checked" with upload/verify disabled, only read actions (Open copy, Copy) enabled; Readiness: 5 disabled; Reference Dictionary: read-only. Documents tab for 262: approved product copy Registered (digest, "not a trusted byte check"), shelf-life support document Missing, "1 of 2 required documents complete" - consistent with the list. Not re-run live: real verifier 401/403/404 (owner recorded these on 21 Dec; no call was made from this session, to avoid using the session token outside the page).
 
+## Operational acceptance steps (second owner directive, 23 Dec 2026)
+
+### 1. Product 262 read-only portal reconciliation: prepared, not performed
+The portal needs the owner's own sign-in, which this session cannot use, and no read-only portal-list probe exists in the worker (the QC read probes only read server lists). The runbook procedure stands. `wp07/PRODUCT_262_OWNER_RECONCILIATION_GUIDE_20261223.md` adds the exact frozen values to compare (read from the server with SELECT-only queries) and a record sheet. Save, Update and Submit are not armed; the app must not be started with `EAUSHADHI_QC_NATIVE_SAVE`.
+
+### 2. Supporting document required for Product 262
+Owner decision A1 (contract section 10): one current `SUPPORTING_DOCUMENT` (shelf-life support) for the Proprietary product, in addition to the approved product copy. Form: PDF with `%PDF-` header, at most 20 MiB, file name 5-150 characters (letters, digits, dot, dash, underscore) ending `.pdf`; an editor registers it, then an editor runs the trusted byte check (the Edge function downloads the object and computes the SHA-256 itself); until `VERIFIED_BYTES` the product stays blocked. Server state now: approved product copy present (one asset, claimed digest only); supporting document none. The repository does **not** define the regulatory content of this document, so this session does not name one: it must be the genuine shelf-life evidence the owner holds for Karpooradi Thailam. Provenance to record: issuer, date, the shelf life it supports, where the original is kept. It is not the NUPAL QC test report (separate lane, already byte-verified, SHA-256 0795de1d...). The frozen QC payload states shelf life 36 months.
+
+### 3. Disposable changed-object test
+Done in isolation as far as is safe: the server regression (`eaushadhi-server-final-regression.mjs`) ran against a throwaway local PostgreSQL cluster from origin/main `2a7428d2`: 21 suites, **490 assertions, 0 failures**, including suite 12 (a replaced object after verification is OBJECT_CHANGED and blocks completion again) and suite 15 (another object id, or a missing object version: OBJECT_CHANGED, no verified provenance). The cluster and a temporary baseline worktree were deleted; production was not touched by this test. The runner's pre-gate refuses branches with client file changes, so it ran from a clean origin/main worktree; this branch changes no server file. An isolated database cannot cover the real storage-object replacement and the Edge verifier. That half needs a disposable Supabase environment (a branch costs money and needs your approval) or a clearly named disposable test product on production. Both need your authorisation; no fabricated document will be registered against a genuine licensed product. Proposed: Supabase branch, one locally generated test PDF, register, verify, replace the storage object, re-read readiness (expect OBJECT_CHANGED), delete the branch.
+
+### 4. Representative products: what the data holds (read-only, 23 Dec 2026)
+- Only **Product 262** has any verified record: 1 product review VERIFIED (490 of 491 PENDING), 1 composition stage PORTAL_VERIFIED, 1 QC preparation (VERIFIED), 0 QC stage rows, and a **single** governed document in the whole system (262's approved product copy). No supporting documents, no other approved copies, no QC records for any other product. The QC lane is server-limited to Product 262 in this release, so no other product can have QC preparation yet.
+- Products with any preparation (all unverified). Classical: 1 Abhayarishtam (15 lines, 1 selection), 626 Agasthya Rasayanam (27 lines, 2 selections), 1020 Agasthyar Kuzhambu, Siddha (12 lines, 1 selection). Proprietary: 148 7D Powder (13 lines, 2 saved, composition title set), 270 Strobilanthes Oil (11 lines, 1 saved, title set), 31 Hridayasanthi (list shows Composition "Partly approved").
+- Suggested pair for the lifecycle trial: Classical **626 Agasthya Rasayanam**, Proprietary **148 7D Powder**. Gaps for both: no approved product copy, approved formulation, diseases and conditions, pharmacological action, classification review or QC data (QC lane closed to them); 626 also lacks a composition title; 148 also lacks the shelf-life support document. The owner supplies the genuine information; nothing is invented. Product Details and Composition can be trialled; QC cannot until the QC lane is widened (a server change needing its own reviewed decision).
+
+### 5. Live verifier authorisation checks: not completed
+The verifier's CORS allow-list is `https://sasv-utilities-hub.netlify.app` and `http://localhost:3000`, so the browser refuses the call from the 127.0.0.1 preview (the app maps it to UNKNOWN_OUTCOME; nothing recorded). The app's own `verifySupportingDocument` uses the session token inside the module (never read, printed or stored). A second preview is running at `http://localhost:3000/public/shared/e-aushadhi-review-control.html`; it needs one sign-in there (viewer first, then editor). Expected: viewer 403 FORBIDDEN; editor 404 SUPPORT_DOCUMENT_NOT_CURRENT for nonexistent product/asset 999999999; no session: SIGN_IN_REQUIRED with no request sent.
+
+### 6. Ordinary-employee review
+Clear: overview wording and the "not complete yet" statements, outstanding requirements (all 22 live codes now described), viewer messages, document states, Product 262 treatment, narrow-screen behaviour, QC message in the web version. Findings left unchanged are O-1 to O-4 below.
+
 ## Observations not changed
 - O-1 (usability, deferred): Portal Worklist chips (To verify 435, Awaiting approval 4, ...) come from the older review checklist and differ from programme status (awaiting verification 0). The page labels them as reference only. Consider hiding or renaming in a later pass.
 - O-2 (cosmetic, deferred): the server returns both ACTIONS_MISSING and PHARMACOLOGICAL_ACTION_MISSING, so "Pharmacological action missing" appears twice per product. Server-side duplication; not altered in the client.
 - O-3: Product dialog shows Product 262 execution panels (Start/Resume Product Details) inside Technical details; disabled in the PWA. Acceptable.
+- O-4 (usability, deferred): in the product dialog for a partly prepared product (for example 148) the server next step is "Prepare the source data" although review rows already exist; the server text does not mention the missing approved copy. Server wording, not changed.
 - Screenshots: the pane's screenshot lagged by one action during the review, so no before/after image files are attached; before/after is evidenced by the extracted text above.
 
 ## Done
@@ -63,11 +86,11 @@ Remaining ~50 worker smokes, the full EI/PMR/Fill Planner suites and ESLint were
 No usability, permission, performance or cosmetic defect has been identified, because no live review occurred. None is claimed absent.
 
 ## Owner-action register (single list)
-1. Viewer-account and editor passes are done. Optional: repeat the verifier 401/403/404 check on a real or disposable document when item 2 or 3 is authorised.
-2. Supply a genuine supporting-document PDF with its true provenance, and authorise registration plus byte verification for a named product.
-3. Authorise a disposable fixture (name the product/asset) for the changed-object test.
-4. Provide the Product 262 portal read-only evidence and authorise the read-only reconciliation run.
-5. Name representative Classical and Proprietary products for the data-preparation and approval lifecycle, with the genuine QC facts (not invented).
+1. **Product 262 portal reconciliation:** follow `wp07/PRODUCT_262_OWNER_RECONCILIATION_GUIDE_20261223.md` in your own portal session (read-only) and return the record sheet.
+2. **Supporting document for 262:** arrange the genuine shelf-life support PDF; tell us issuer, date and shelf-life it supports; authorise registration and byte verification for Product 262.
+3. **Verifier checks:** sign in on `http://localhost:3000/public/shared/e-aushadhi-review-control.html` as viewer, then as editor (once each); the 401/403/404 checks then run through the app's own function.
+4. **Changed-object test:** choose Supabase branch (cost approval) or a named disposable production test product, and authorise it.
+5. **Representative products:** confirm 626 Agasthya Rasayanam and 148 7D Powder (or name others) and supply the genuine product information for the gaps listed above; decide whether the QC lane may be opened beyond Product 262 (separate reviewed server decision).
 No production mutation, portal Save or Submit has been performed or is assumed.
 
 ## WP09 recommendation
