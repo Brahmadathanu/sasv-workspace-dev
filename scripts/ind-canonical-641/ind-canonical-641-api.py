@@ -97,7 +97,7 @@ def main(postgrest):
         http("POST", "/rpc/ind_publish_stock_snapshot_v1", {"p_run": stock_run(GROUP_IND, d, 1, "http-stock-bad3"), "p_rows": [srow("Dup", None, "REPORTED")]}, "service_role", (400, 409, 422))
         fuel = stock_run(GROUP_FUEL, d, 1, "http-fuel-1")
         assert http("POST", "/rpc/ind_publish_stock_snapshot_v1", {"p_run": fuel, "p_rows": [srow("Http Diesel", 450, uom="Ltr")]}, "service_role")["status"] == "PUBLISHED"
-        ind_after = http("GET", f"/tally_ind_stock_snapshot?as_of_date=eq.{d}&source_group=eq.{GROUP_IND}&select=tally_item_name", None, "service_role")
+        ind_after = http("GET", f"/tally_ind_stock_snapshot?as_of_date=eq.{d}&source_group=eq.{GROUP_IND.replace(" ", "%20")}&select=tally_item_name", None, "service_role")
         assert len(ind_after) == 3, ind_after                                                                          # publishing FUEL left IND alone
         # -- monthly: unreported is NOT_REPORTED (never zero); a printed zero is a zero ----------------------------------------------------
         mr = monthly_run("Http Item", "2025-12-01", "2026-01-31", 2, "http-month-1")
