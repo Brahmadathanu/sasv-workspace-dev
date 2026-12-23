@@ -290,24 +290,13 @@ async function r3Refresh() {
   } finally {
     await h.close();
   }
-  // b) a failed summary is never read as "zero stale products"
-  let fail = true;
+  // b) the old stale lane is retired: Licensed Products is one filterable list with no lanes
   h = await launchHarness();
-  const realSummary = h.table.rpc_eaushadhi_programme_summary_v1;
-  h.table.rpc_eaushadhi_programme_summary_v1 = () => { if (fail) throw new Error("network down"); return realSummary(); };
   try {
     await h.open();
     await h.page.click('#eaRailList [data-nav="products"]');
-    await h.page.click('.eap-viewtabs [data-nav="review"]');
-    await h.page.waitForSelector("#eapLane-stale");
-    await h.page.click("#eapLane-stale");
-    await h.page.waitForSelector("#eapStaleLane .eap-error", { timeout: 8000 });
-    const t = await h.page.innerText("#eapStaleLane");
-    check(!/No product has changed since approval/.test(t) && /not the same as/i.test(t), "R3 a failed summary is not shown as zero stale products", t);
-    fail = false;
-    await h.page.click('#eapStaleLane [data-eap-act="retry-stale"]');
-    await h.page.waitForFunction(() => !document.querySelector("#eapStaleLane .eap-error"), null, { timeout: 8000 });
-    check(!/network down/.test(await h.page.innerText("#eapStaleLane")), "R3 the stale lane recovers when the server answers");
+    await h.page.waitForSelector(".eap-table--products");
+    check((await h.page.locator("[data-lane], #eapStaleLane, .eap-viewtabs").count()) === 0, "R3 Licensed Products has no review lanes or view tabs");
   } finally {
     await h.close();
   }

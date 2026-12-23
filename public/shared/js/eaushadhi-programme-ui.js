@@ -30,7 +30,6 @@ export const NAV_ITEMS = Object.freeze([
   { id: "overview", label: "Overview", icon: "chart", kind: "programme" },
   { id: "products", label: "Licensed Products", icon: "package", kind: "programme" },
   { id: "terminology", label: "Terminology", icon: "layers", kind: "terminology" },
-  { id: "review", label: "Review", icon: "shield-check", kind: "programme", parent: "products", tab: "Needs review" },
   { id: "portal", label: "Portal Worklist", icon: "factory", kind: "worklist", parent: "products" },
   { id: "outstanding", label: "Outstanding Requirements", short: "Outstanding", icon: "alert-triangle", kind: "programme", parent: "products", tab: "By requirement" },
   { id: "activity", label: "Activity", icon: "activity", kind: "programme" },
@@ -39,9 +38,8 @@ export const NAV_ITEMS = Object.freeze([
 /** The left rail lists top-level sections only. Review and By requirement are views of Licensed Products (shown as tabs there);
  *  the retired legacy Portal Worklist has no rail entry. */
 const RAIL_ITEMS = Object.freeze(NAV_ITEMS.filter((n) => !n.parent));
-const PRODUCT_VIEW_TABS = Object.freeze([{ id: "products", tab: "All products" }, ...NAV_ITEMS.filter((n) => n.parent === "products" && n.tab)]);
 
-const PAGE_SIZES = [25, 50, 100];
+const LIST_PAGE_SIZE = 50; // rows fetched per scroll step (the server allows up to 200)
 const SEARCH_DEBOUNCE_MS = 300;
 
 function makeApi() {
@@ -81,7 +79,7 @@ export function createProgrammeUi(host) {
     view: "overview",
     origin: null,
     summary: { status: "idle", data: null, error: null },
-    list: { filters: M.emptyFilters(), draft: null, pageSize: 50, cursors: [null], page: 0, status: "idle", data: null, error: null, selected: new Map(), selectMode: false, scroll: 0, focusId: null, mode: "products" },
+    list: { filters: M.emptyFilters(), draft: null, pageSize: LIST_PAGE_SIZE, more: "idle", restoreLimit: null, status: "idle", data: null, error: null, selected: new Map(), selectMode: false, scroll: 0, focusId: null, mode: "products" },
     reviewLane: "verification",
     outstanding: { category: "", text: "" },
     activity: { status: "idle", data: null, error: null },
@@ -247,6 +245,7 @@ export function createProgrammeUi(host) {
   }
 
   async function navigate(id, opts = {}) {
+    if (id === "review") id = "products"; // the Needs review lanes are filters of Licensed Products
     const item = NAV_ITEMS.find((n) => n.id === id);
     if (!item) return;
     if (S.navOpen) setNavOpen(S.navOpen, false, { restoreFocus: false });
@@ -290,7 +289,7 @@ export function createProgrammeUi(host) {
     const host_ = view();
     if (!host_) return;
     if (S.view === "overview") renderOverviewShell();
-    else if (S.view === "products" || S.view === "review") renderListShell(S.view);
+    else if (S.view === "products") renderListShell();
     else if (S.view === "outstanding") renderOutstandingShell();
     else if (S.view === "activity") renderActivityShell();
     if (focus) {
@@ -418,32 +417,19 @@ export function createProgrammeUi(host) {
     ];
   }
 
-  function viewTabsHtml(active) {
-    return `<div class="eap-tabs eap-viewtabs" role="tablist" aria-label="Licensed products views">${PRODUCT_VIEW_TABS.map((t) => `<button type="button" class="eap-tab${t.id === active ? " active" : ""}" role="tab" data-nav="${t.id}" aria-selected="${t.id === active}" tabindex="${t.id === active ? 0 : -1}">${esc(t.tab)}</button>`).join("")}</div>`;
-  }
-
-  function renderListShell(which) {
+  function renderListShell() {
     const L = S.list;
-    L.mode = which;
-    const isReview = which === "review";
-    const lanes = laneDefs();
-    const lane = lanes.find((l) => l.id === S.reviewLane) || lanes[0];
-    if (isReview && lane.filters) L.filters = { ...M.emptyFilters(), search: L.filters.search, ...lane.filters };
-    view().innerHTML = `<div class="eap-view" data-view="${which}">
-      <h2 id="eapViewTitle" class="visually-hidden">${isReview ? "Review" : "Licensed products"}</h2>
-      ${viewTabsHtml(which)}
-      ${isReview ? `<div class="eap-tabs" role="tablist" aria-label="Review lane">${lanes.map((l) => `<button type="button" class="eap-tab${l.id === lane.id ? " active" : ""}" role="tab" id="eapLane-${l.id}" data-lane="${l.id}" aria-selected="${l.id === lane.id}" tabindex="${l.id === lane.id ? 0 : -1}">${esc(l.label)}</button>`).join("")}</div>
-        <p class="eap-muted" id="eapLaneHelp">${esc(lane.help)}</p><div id="eapStaleLane" ${lane.id === "stale" ? "" : "hidden"}></div>` : ""}
+    L.mode = "products";
+    view().innerHTML = `<div class="eap-view eap-view--list" data-view="products">
+      <h2 id="eapViewTitle" class="visually-hidden">Licensed products</h2>
       <div class="eap-toolbar" role="search">
-        <button type="button" class="eap-btn eap-btn--secondary eap-filter-btn" id="eapFilterBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="eapFilterPanel" data-eap-act="open-filters">${iconHtml("filter", 16)}<span>Filters</span><span class="eap-count" id="eapFilterCount" hidden></span></button>
+        <button type="button" class="eap-filter-btn" id="eapFilterBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="eapFilterPanel" aria-label="Filters" title="Filters" data-eap-act="open-filters">${iconHtml("filter", 16)}<span class="eap-count" id="eapFilterCount" hidden></span></button>
         <div class="eap-search"><label class="eap-sr-only" for="eapSearch">Search by product name or ID</label>${iconHtml("search", 16)}<input id="eapSearch" type="search" inputmode="search" autocomplete="off" placeholder="Search name or ID" value="${esc(L.filters.search)}" /><button type="button" class="eap-icon-btn" id="eapSearchClear" aria-label="Clear search" ${L.filters.search ? "" : "hidden"}>\u2715</button></div>
         <div class="eap-toolbar-actions" id="eapToolbarActions"></div>
         <div id="eapFilterPanel" class="eap-filter-panel" role="dialog" aria-labelledby="eapFilterTitle" aria-modal="false" tabindex="-1" hidden></div></div>
       <div id="eapChips" class="eap-chips" aria-label="Active filters"></div>
       <div id="eapSelectionBar" class="eap-selection" hidden></div>
-      <p id="eapCountLine" class="eap-count-line" role="status" aria-live="polite"></p>
-      <div class="eap-list-wrap" id="eapListWrap"><div id="eapListBody"></div></div>
-      <nav class="eap-pager" id="eapPager" aria-label="Pages"></nav>
+      <div class="eap-list-card" id="eapListWrap"><div class="eap-list-body" id="eapListBody"></div></div>
       </div>`;
     paintToolbarActions();
     paintChips();
@@ -459,7 +445,7 @@ export function createProgrammeUi(host) {
       host_.innerHTML = `<span class="eap-muted eap-viewer-note">View-only access</span>`;
       return;
     }
-    host_.innerHTML = `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="toggle-select" aria-pressed="${L.selectMode}">${L.selectMode ? "Done selecting" : "Select products to prepare"}</button>`;
+    host_.innerHTML = `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="toggle-select" aria-pressed="${L.selectMode}" title="Tick several products and create their pending review rows in one step. Nothing is verified or approved.">${L.selectMode ? "Done selecting" : "Bulk prepare"}</button>`;
   }
 
   function paintChips() {
@@ -492,23 +478,19 @@ export function createProgrammeUi(host) {
   function paintFilterPanel() {
     const panel = $("eapFilterPanel");
     if (!panel) return;
-    const f = S.list.draft || S.list.filters;
+    const f = S.list.filters;
     const o = optionsFromSummary();
     const sel = (id, label, opts, val) => `<label class="eap-field"><span>${esc(label)}</span><select id="${id}" class="eap-control"><option value="">Any</option>${opts.map(([v, t]) => `<option value="${esc(v)}"${String(val) === String(v) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
     const status = [...OVERALL_STATUSES.map((k) => [k, M.describeOverallStatus(k).label]), ["PORTAL_READY", "Ready for portal entry (all steps)"]];
     const stageOpts = [["PRODUCT_DETAILS", "Product Details"], ["COMPOSITION", "Composition"], ["QC_REGISTER", "QC Register"]];
-    panel.innerHTML = `<div class="eap-filter-inner"><div class="eap-filter-head"><h3 id="eapFilterTitle">Filters</h3><button type="button" class="eap-icon-btn eap-icon-btn--lg" data-eap-act="close-filters" aria-label="Close filters">\u2715</button></div>
-      <div class="eap-filter-fields">
-        ${sel("eapFStatus", "Status", status, f.readiness)}
-        ${sel("eapFStage", "Portal stage", stageOpts, f.portalStage)}
-        ${sel("eapFStageState", "Portal stage state", [["VERIFIED", "Verified on portal"], ["NOT_VERIFIED", "Not verified"]], f.portalStageState)}
-        ${sel("eapFSystem", "System of medicine", o.systems.map((s) => [s, s]), f.system)}
-        ${sel("eapFClass", "Class", o.classes.map((s) => [s, s]), f.classification)}
-        ${o.blockers.length ? sel("eapFBlocker", "Outstanding requirement", o.blockers.map((b) => [b.code, `${M.describeBlocker(b).label} (${b.products})`]), f.blocker) : `<label class="eap-field"><span>Outstanding requirement (code)</span><input id="eapFBlocker" class="eap-control" value="${esc(f.blocker)}" autocomplete="off" /></label>`}
-        <label class="eap-field"><span>Product ID</span><input id="eapFProductId" class="eap-control" inputmode="numeric" pattern="[0-9]*" value="${esc(f.productId)}" autocomplete="off" /></label>
-      </div>
-      <p class="eap-muted eap-note" id="eapFilterNote">${S.list.mode === "review" ? "In Review, the lane chosen above decides the status." : ""}</p>
-      <div class="eap-filter-foot"><button type="button" class="eap-btn eap-btn--quiet" data-eap-act="reset-filters-panel">Reset</button><button type="button" class="eap-btn eap-btn--primary" data-eap-act="apply-filters">Done</button></div></div>`;
+    const blockerField = o.blockers.length
+      ? sel("eapFBlocker", "Outstanding requirement", o.blockers.map((b) => [b.code, `${M.describeBlocker(b).label} (${b.products})`]), f.blocker)
+      : `<label class="eap-field"><span>Outstanding requirement (code)</span><input id="eapFBlocker" class="eap-control" value="${esc(f.blocker)}" autocomplete="off" /></label>`;
+    panel.innerHTML = `<div class="eap-filter-inner"><div class="eap-filter-head"><span class="eap-filter-title" id="eapFilterTitle">Filters</span><button type="button" class="eap-icon-btn" data-eap-act="close-filters" aria-label="Close filters" title="Close">\u2715</button></div>
+      <div class="eap-fsec"><div class="eap-fsec-title">Progress</div><div class="eap-fgrid">${sel("eapFStatus", "Status", status, f.readiness)}${blockerField}</div></div>
+      <div class="eap-fsec"><div class="eap-fsec-title">Portal step</div><div class="eap-fgrid">${sel("eapFStage", "Step", stageOpts, f.portalStage)}${sel("eapFStageState", "State of that step", [["VERIFIED", "Verified on portal"], ["NOT_VERIFIED", "Not verified"]], f.portalStageState)}</div></div>
+      <div class="eap-fsec"><div class="eap-fsec-title">Product</div><div class="eap-fgrid">${sel("eapFSystem", "System of medicine", o.systems.map((x) => [x, x]), f.system)}${sel("eapFClass", "Class", o.classes.map((x) => [x, x]), f.classification)}<label class="eap-field"><span>Product ID</span><input id="eapFProductId" class="eap-control" inputmode="numeric" pattern="[0-9]*" value="${esc(f.productId)}" autocomplete="off" /></label></div></div>
+      <div class="eap-filter-foot"><button type="button" class="eap-btn eap-btn--quiet" data-eap-act="reset-filters-panel">Clear all</button></div></div>`;
   }
 
   const filterLayer = { el: null, trap: false, close: (o) => closeFilters(o) };
@@ -519,7 +501,7 @@ export function createProgrammeUi(host) {
   function openFilters() {
     const panel = $("eapFilterPanel");
     if (!panel) return;
-    S.list.draft = { ...S.list.filters };
+    S.list.draft = null;
     S.filterTrigger = document.activeElement;
     paintFilterPanel();
     panel.hidden = false;
@@ -561,7 +543,7 @@ export function createProgrammeUi(host) {
   function readFilterPanel() {
     const v = (id) => ($(id) ? String($(id).value || "").trim() : "");
     const d = { ...(S.list.draft || S.list.filters) };
-    d.readiness = S.list.mode === "review" && laneDefs().find((l) => l.id === S.reviewLane)?.filters ? d.readiness : v("eapFStatus");
+    d.readiness = v("eapFStatus");
     d.portalStage = v("eapFStage");
     d.portalStageState = d.portalStage ? v("eapFStageState") : "";
     d.system = v("eapFSystem");
@@ -579,9 +561,17 @@ export function createProgrammeUi(host) {
     void loadList();
   }
 
+  /** Filters in the drawer apply as soon as they change; the drawer stays open. */
+  function applyFiltersLive() {
+    S.list.filters = { ...M.emptyFilters(), ...readFilterPanel(), search: S.list.filters.search };
+    resetPaging();
+    paintChips();
+    void loadList();
+  }
+
   function resetPaging() {
-    S.list.cursors = [null];
-    S.list.page = 0;
+    S.list.data = null;
+    S.list.more = "idle";
     S.list.scroll = 0;
   }
 
@@ -590,17 +580,17 @@ export function createProgrammeUi(host) {
     syncSession();
     const op = beginOp("inventory");
     L.status = "loading";
+    L.more = "idle";
     L.error = null;
     paintList();
-    const cursor = L.cursors[L.page] ?? null;
+    const limit = Math.min(200, L.restoreLimit || L.pageSize);
+    L.restoreLimit = null;
     try {
-      const out = await listRunner.run((signal) => api.fetchInventory(L.filters, { limit: L.pageSize, afterProductId: cursor }, { signal }));
+      const out = await listRunner.run((signal) => api.fetchInventory(L.filters, { limit, afterProductId: null }, { signal }));
       if (out === STALE || !sameSession(op)) return;
       L.data = out;
       L.status = "ready";
       for (const it of out.items) S.serverStatus.set(it.product_id, { overall: it.overall_status, next: it.next_required_action, asOf: out.asOf });
-      if (L.page + 1 < L.cursors.length) L.cursors.length = L.page + 1;
-      if (out.nextCursor != null) L.cursors[L.page + 1] = out.nextCursor;
     } catch (err) {
       const info = await describeError(err, "inventory");
       if (!sameSession(op)) return;
@@ -614,41 +604,80 @@ export function createProgrammeUi(host) {
       L.restoreFocus = null;
     }
     announce(L.status === "ready" ? `${L.data.total} products match` : "The product list could not be loaded");
+    requestAnimationFrame(maybeLoadMore);
+  }
+
+  /** Infinite scroll: fetch the next step when the table is scrolled near its end. */
+  function maybeLoadMore() {
+    const L = S.list;
+    if (S.view !== "products" || L.status !== "ready" || L.more === "loading" || !L.data || L.data.nextCursor == null) return;
+    const sc = $("eapListScroll");
+    if (!sc || sc.scrollHeight - sc.scrollTop - sc.clientHeight > 240) return;
+    void loadMore();
+  }
+
+  async function loadMore() {
+    const L = S.list;
+    const cursor = L.data?.nextCursor;
+    if (cursor == null || L.more === "loading") return;
+    L.more = "loading";
+    paintMore();
+    const op = beginOp("inventory");
+    try {
+      const out = await listRunner.run((signal) => api.fetchInventory(L.filters, { limit: L.pageSize, afterProductId: cursor }, { signal }));
+      if (out === STALE || !sameSession(op) || !L.data) return;
+      const seen = new Set(L.data.items.map((i) => i.product_id));
+      const fresh = out.items.filter((i) => !seen.has(i.product_id));
+      for (const it of out.items) S.serverStatus.set(it.product_id, { overall: it.overall_status, next: it.next_required_action, asOf: out.asOf });
+      L.data = { ...out, items: [...L.data.items, ...fresh], returned: L.data.items.length + fresh.length };
+      L.more = "idle";
+      const tbody = $("eapListScroll")?.querySelector("tbody");
+      const sel = L.selectMode && canEdit();
+      if (tbody) tbody.insertAdjacentHTML("beforeend", fresh.map((it) => productRowHtml(it, sel)).join(""));
+      paintMore();
+      requestAnimationFrame(maybeLoadMore);
+    } catch (err) {
+      if (!sameSession(op)) return;
+      L.more = "error";
+      paintMore();
+    }
+  }
+
+  function paintMore() {
+    const el = $("eapListMore");
+    if (!el) return;
+    const L = S.list;
+    el.innerHTML = L.more === "loading" ? "Loading more\u2026" : L.more === "error" ? `Could not load more products. <button type="button" class="eap-link" data-eap-act="retry-more">Try again</button>` : "";
   }
 
   function paintList() {
     const L = S.list;
     const body = $("eapListBody");
     if (!body) return;
-    const count = $("eapCountLine");
     $("eapListWrap")?.setAttribute("aria-busy", L.status === "loading" ? "true" : "false");
     if (L.status === "loading" && !L.data) {
-      body.innerHTML = `<table class="eap-table"><tbody>${skeletonRows(6, 5)}</tbody></table>`;
-      if (count) count.textContent = "Loading\u2026";
+      body.innerHTML = `<div class="eap-table-scroll eap-table-scroll--list"><table class="eap-table"><tbody>${skeletonRows(8, 5)}</tbody></table></div>`;
       return;
     }
     if (L.status === "error") {
       body.innerHTML = errorBlockHtml(L.error, "retry-list");
-      if (count) count.textContent = "";
-      paintPager();
       return;
     }
     const data = L.data;
     if (!data) return;
-    const start = L.page * L.pageSize;
-    if (count) count.textContent = data.total === 0 ? "No products match these filters." : `Showing ${start + 1}\u2013${start + data.returned} of ${data.total} matching products`;
     if (!data.items.length) {
-      body.innerHTML = `<div class="eap-empty"><p><strong>No products match.</strong></p><p class="eap-muted">Try removing a filter or searching by a different name or ID.</p>${M.activeFilterCount(L.filters) || L.filters.search ? `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="reset-filters">Clear filters and search</button>` : ""}</div>`;
-      paintPager();
+      body.innerHTML = `<div class="eap-empty"><p>No products match.</p><p class="eap-muted">Try removing a filter or searching by a different name or ID.</p>${M.activeFilterCount(L.filters) || L.filters.search ? `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="reset-filters">Clear filters and search</button>` : ""}</div>`;
       return;
     }
+    const prevScroll = $("eapListScroll")?.scrollTop || 0;
     const sel = L.selectMode && canEdit();
     const rows = data.items.map((it) => productRowHtml(it, sel)).join("");
-    body.innerHTML = `${L.status === "loading" ? '<div class="eap-loading eap-loading--inline" role="status">Updating\u2026</div>' : ""}<div class="eap-table-scroll eap-table-scroll--list" id="eapListScroll"><table class="eap-table eap-table--stack eap-table--products" aria-label="Licensed products">
-      <thead><tr>${sel ? `<th scope="col" class="eap-check"><input type="checkbox" id="eapSelectPage" aria-label="Select all products on this page" ${data.items.every((i) => L.selected.has(i.product_id)) ? "checked" : ""}></th>` : ""}<th scope="col">Product</th><th scope="col">Status</th><th scope="col">Product Details</th><th scope="col">Composition</th><th scope="col">QC Register</th><th scope="col">Documents</th><th scope="col">Next step</th></tr></thead>
-      <tbody>${rows}</tbody></table></div>${data.unknownFields.length ? `<p class="eap-muted eap-note">The server sent extra fields that are not shown (${esc(data.unknownFields.join(", "))}).</p>` : ""}`;
+    body.innerHTML = `<div class="eap-table-scroll eap-table-scroll--list" id="eapListScroll"><table class="eap-table eap-table--stack eap-table--products" aria-label="Licensed products">
+      <thead><tr>${sel ? `<th scope="col" class="eap-check"><input type="checkbox" id="eapSelectPage" aria-label="Select all loaded products" ${data.items.every((i) => L.selected.has(i.product_id)) ? "checked" : ""}></th>` : ""}<th scope="col">Product</th><th scope="col">Status</th><th scope="col">Product Details</th><th scope="col">Composition</th><th scope="col">QC Register</th><th scope="col">Documents</th><th scope="col">Next step</th></tr></thead>
+      <tbody>${rows}</tbody></table>${data.unknownFields.length ? `<p class="eap-muted eap-note">The server sent extra fields that are not shown (${esc(data.unknownFields.join(", "))}).</p>` : ""}<div class="eap-list-more" id="eapListMore" role="status" aria-live="polite"></div></div>`;
+    if (prevScroll) $("eapListScroll").scrollTop = prevScroll;
+    paintMore();
     paintSelectionBar();
-    paintPager();
     if (L.focusId) {
       $("eapListBody")?.querySelector(`[data-open-product="${L.focusId}"]`)?.focus({ preventScroll: true });
       L.focusId = null;
@@ -688,24 +717,6 @@ export function createProgrammeUi(host) {
     const tab = /^PRODUCT_DETAILS/.test(blocker.code) ? "details" : /^COMPOSITION/.test(blocker.code) ? "composition" : /^QC/.test(blocker.code) ? "qc" : "overview";
     const names = { details: "Product Details", composition: "Composition", qc: "QC Register", overview: "Overview" };
     return `<button type="button" class="eap-btn eap-btn--primary eap-btn--sm" data-open-product="${it.product_id}" data-open-tab="${tab}">Open ${esc(names[tab])}</button>`;
-  }
-
-  function paintPager() {
-    const L = S.list;
-    const el = $("eapPager");
-    if (!el) return;
-    const d = L.data;
-    if (!d || L.status === "error" || d.total <= L.pageSize) {
-      el.innerHTML = d && d.total > 0 ? "" : "";
-      if (d && d.total > 0) el.innerHTML = `<label class="eap-field eap-inline"><span>Per page</span><select id="eapPageSize" class="eap-control">${PAGE_SIZES.map((n) => `<option value="${n}"${n === L.pageSize ? " selected" : ""}>${n}</option>`).join("")}</select></label>`;
-      return;
-    }
-    const pages = Math.max(1, Math.ceil(d.total / L.pageSize));
-    const hasNext = L.cursors[L.page + 1] != null && (L.page + 1) * L.pageSize < d.total;
-    el.innerHTML = `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="prev-page" ${L.page === 0 ? "disabled" : ""}>Previous</button>
-      <span class="eap-muted" aria-live="polite">Page ${L.page + 1} of ${pages}</span>
-      <button type="button" class="eap-btn eap-btn--secondary" data-eap-act="next-page" ${hasNext ? "" : "disabled"}>Next</button>
-      <label class="eap-field eap-inline"><span>Per page</span><select id="eapPageSize" class="eap-control">${PAGE_SIZES.map((n) => `<option value="${n}"${n === L.pageSize ? " selected" : ""}>${n}</option>`).join("")}</select></label>`;
   }
 
   /* ---- selection + bulk preparation ---- */
@@ -870,8 +881,8 @@ export function createProgrammeUi(host) {
   /* ---- open product ---- */
   async function openProductFromUi(productId, { tab = null, trigger = null } = {}) {
     const wrap = $("eapListScroll");
-    S.origin = { view: S.view, scroll: wrap ? wrap.scrollTop : 0, focusId: productId, page: S.list.page };
-    host.setBackLabel?.(S.view === "review" ? "Back to review" : S.view === "outstanding" ? "Back to requirements" : "Back to licensed products");
+    S.origin = { view: S.view, scroll: wrap ? wrap.scrollTop : 0, focusId: productId, loaded: S.list.data?.items?.length || 0 };
+    host.setBackLabel?.(S.view === "outstanding" ? "Back to requirements" : "Back to licensed products");
     await host.openProduct(productId, trigger);
     if (!host.isProductMode?.() || Number(host.selectedProductId?.()) !== Number(productId)) {
       S.origin = null;
@@ -897,8 +908,9 @@ export function createProgrammeUi(host) {
   }
 
   function renderListShellIfNeeded(origin) {
-    if (origin.view === "products" || origin.view === "review") {
-      renderListShell(origin.view);
+    if (origin.view === "products") {
+      renderListShell();
+      S.list.restoreLimit = origin.loaded || null;
       S.list.focusId = origin.focusId;
       S.list.restoreFocus = origin.focusId;
       paintList();
@@ -916,7 +928,7 @@ export function createProgrammeUi(host) {
     const cats = Object.keys(M.BLOCKER_CATEGORY_COPY);
     view().innerHTML = `<div class="eap-view" data-view="outstanding">
       <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Outstanding requirements</h2><p class="eap-muted">Every requirement that is stopping products from being complete, with what to do about it. A product can have several, so counts overlap.</p></div></div>
-      ${viewTabsHtml("outstanding")}
+      <button type="button" class="eap-link eap-back" data-nav="products"><span aria-hidden="true">\u2039</span> Licensed products</button>
       <div class="eap-toolbar"><label class="eap-field eap-inline"><span>Area</span><select id="eapOutCat" class="eap-control"><option value="">All areas</option>${cats.map((c) => `<option value="${c}"${S.outstanding.category === c ? " selected" : ""}>${esc(M.BLOCKER_CATEGORY_COPY[c].label)}</option>`).join("")}</select></label>
         <div class="eap-search"><label class="eap-sr-only" for="eapOutSearch">Search requirements</label>${iconHtml("search", 16)}<input id="eapOutSearch" type="search" placeholder="Search requirements" value="${esc(S.outstanding.text)}" autocomplete="off" /></div></div>
       <div id="eapOutBody" aria-live="polite">${loadingHtml("Loading requirements\u2026")}</div></div>`;
@@ -1664,8 +1676,8 @@ export function createProgrammeUi(host) {
     note.hidden = false;
     const sm = S.summary;
     $("eapListBody").innerHTML = "";
-    $("eapCountLine").textContent = "";
-    $("eapPager").innerHTML = "";
+    if ($("eapCountLine")) $("eapCountLine").textContent = "";
+
     if (!sm.data && (sm.status === "loading" || sm.status === "idle")) {
       note.innerHTML = loadingHtml("Reading what changed since approval\u2026");
       return;
@@ -1700,12 +1712,15 @@ export function createProgrammeUi(host) {
     else if (name === "open-filters") (S.filtersOpen ? closeFilters() : openFilters());
     else if (name === "close-filters") closeFilters();
     else if (name === "apply-filters") applyFilters(readFilterPanel());
+    else if (name === "retry-more") { S.list.more = "idle"; void loadMore(); }
     else if (name === "reset-filters-panel") {
-      S.list.draft = { ...M.emptyFilters(), search: S.list.filters.search, readiness: S.list.mode === "review" ? S.list.filters.readiness : "" };
+      S.list.filters = { ...M.emptyFilters(), search: S.list.filters.search };
+      resetPaging();
+      paintChips();
       paintFilterPanel();
+      void loadList();
     } else if (name === "reset-filters") {
-      const keep = S.list.mode === "review" ? laneDefs().find((l) => l.id === S.reviewLane)?.filters || {} : {};
-      S.list.filters = { ...M.emptyFilters(), ...keep };
+      S.list.filters = M.emptyFilters();
       const s = $("eapSearch");
       if (s) s.value = "";
       closeFilters({ restoreFocus: false });
@@ -1713,16 +1728,6 @@ export function createProgrammeUi(host) {
       paintChips();
       $("eapSearchClear")?.setAttribute("hidden", "");
       void loadList();
-    } else if (name === "prev-page") {
-      if (S.list.page > 0) {
-        S.list.page -= 1;
-        void loadList();
-      }
-    } else if (name === "next-page") {
-      if (S.list.cursors[S.list.page + 1] != null) {
-        S.list.page += 1;
-        void loadList();
-      }
     } else if (name === "toggle-select") {
       if (!S.list.selectMode && !requireEditor("selecting products to prepare")) return;
       S.list.selectMode = !S.list.selectMode;
@@ -1774,10 +1779,11 @@ export function createProgrammeUi(host) {
   function onChange(event) {
     const t = event.target;
     if (!(t instanceof Element)) return;
-    if (t.id === "eapPageSize") {
-      S.list.pageSize = Number(t.value) || 50;
-      resetPaging();
-      void loadList();
+    if (t.closest("#eapFilterPanel") && t.matches("select, input")) {
+      const id = t.id;
+      applyFiltersLive();
+      paintFilterPanel();
+      $(id)?.focus({ preventScroll: true });
     } else if (t.id === "eapOutCat") {
       S.outstanding.category = t.value;
       paintOutstanding();
@@ -1863,6 +1869,7 @@ export function createProgrammeUi(host) {
     wireLayerKeys();
     $("eaShell")?.addEventListener("click", onClick);
     document.addEventListener("click", onDocumentClick, true);
+    document.addEventListener("scroll", (e) => { if (e.target instanceof Element && e.target.id === "eapListScroll") maybeLoadMore(); }, true);
     document.addEventListener("input", onInput);
     document.addEventListener("change", onChange);
     document.addEventListener("keydown", onKeydown);
@@ -1897,8 +1904,7 @@ export function createProgrammeUi(host) {
     S.list.data = null;
     S.list.status = "idle";
     S.list.selected.clear();
-    S.list.cursors = [null];
-    S.list.page = 0;
+    S.list.more = "idle";
     S.activity = { status: "idle", data: null, error: null };
     S.staleLane = { status: "idle", error: null };
     S.serverStatus.clear();

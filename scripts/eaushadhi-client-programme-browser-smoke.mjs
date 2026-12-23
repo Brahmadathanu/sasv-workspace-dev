@@ -74,15 +74,18 @@ async function viewportMatrix() {
       if (w >= 1100) check(vis.rail && !vis.sel && !vis.toggle && vis.label === "block", `${label}: labelled left rail`);
       else if (w >= 700) check(vis.rail && vis.toggle && !vis.sel && vis.label === "none", `${label}: icon rail with drawer toggle`);
       else check(!vis.rail && vis.sel, `${label}: section selector replaces rail`);
-      for (const view of ["products", "review", "outstanding", "activity"]) {
-        const nested = view === "review" || view === "outstanding";
-        const railView = nested ? "products" : view;
+      for (const view of ["products", "outstanding", "activity"]) {
+        const nested = view === "outstanding";
+        const railView = nested ? "overview" : view;
         if (w >= 700) await h.page.click(`#eaRailList [data-nav="${railView}"]`);
         else {
           await h.page.click("#eaNavSelBtn");
           await h.page.click(`#eaNavSheetList [data-nav="${railView}"]`);
         }
-        if (nested) await h.page.click(`.eap-viewtabs [data-nav="${view}"]`);
+        if (nested) {
+          await h.page.waitForSelector('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
+          await h.page.click('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
+        }
         await h.page.waitForSelector(`#programmeView [data-view="${view}"]`);
         if (view === "products") await h.page.waitForSelector(".eap-table--products");
         if (view === "outstanding") await h.page.waitForSelector("#eapOutBody table, #eapOutBody .eap-empty");
@@ -147,33 +150,33 @@ async function productsInteractions() {
     await h.page.keyboard.press("Escape");
     await h.page.waitForSelector("#eapFilterPanel", { state: "hidden" });
     check(await h.page.evaluate(() => document.activeElement?.id === "eapFilterBtn"), "Escape closes the filter panel and returns focus to Filters");
-    // apply filters on Done only
+    // filters in the drawer apply as soon as they change
     await h.page.click("#eapFilterBtn");
-    await h.page.selectOption("#eapFStatus", "PENDING_APPROVAL");
     const before = rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").length;
-    await h.page.waitForTimeout(200);
-    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").length === before, "changing a filter does not fire a request until Done");
-    await h.page.click('[data-eap-act="apply-filters"]');
+    await h.page.selectOption("#eapFStatus", "PENDING_APPROVAL");
     await h.page.waitForFunction(() => /Status: Awaiting approval/.test(document.getElementById("eapChips").innerText));
-    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_readiness === "PENDING_APPROVAL", "Done applies the status filter");
-    // keyset paging
-    const total = Number((await h.page.innerText("#eapCountLine")).match(/of (\d+)/)?.[1]);
-    check(total === 20, "count line reports the server total for the filter", String(total));
-    await h.page.click('[data-eap-act="reset-filters"]');
-    await h.page.waitForSelector(".eap-table--products");
-    await h.page.click('[data-eap-act="next-page"]');
-    await h.page.waitForFunction(() => /Showing 51/.test(document.getElementById("eapCountLine").innerText));
+    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").length > before && rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_readiness === "PENDING_APPROVAL", "changing a drawer filter applies it at once");
+    check(await h.page.evaluate(() => !document.getElementById("eapFilterPanel").hidden), "the drawer stays open while filters change");
+    await h.page.waitForFunction(() => document.querySelectorAll("#eapListScroll tbody tr").length === 20);
+    check((await h.page.locator("#eapListScroll tbody tr").count()) === 20, "the list shows the server total for the filter");
+    await h.page.keyboard.press("Escape");
+    await h.page.click('[data-eap-act="reset-filters"]').catch(() => {});
+    await h.page.evaluate(() => document.querySelector('[data-eap-clear-filter="readiness"]')?.click());
+    await h.page.waitForFunction(() => document.querySelectorAll("#eapListScroll tbody tr").length >= 50);
+    // infinite scroll with the keyset cursor
+    check((await h.page.locator("#eapListScroll tbody tr").count()) === 50, "the first step loads 50 rows");
+    await h.page.evaluate(() => { const sc = document.getElementById("eapListScroll"); sc.scrollTop = sc.scrollHeight; });
+    await h.page.waitForFunction(() => document.querySelectorAll("#eapListScroll tbody tr").length > 50);
     const paged = rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1);
-    check(paged.args.p_after_product_id === 50 && paged.args.p_offset === 0, "next page uses the keyset cursor with offset 0", JSON.stringify(paged.args));
-    await h.page.click('[data-eap-act="prev-page"]');
-    await h.page.waitForFunction(() => /Showing 1[^0-9]/.test(document.getElementById("eapCountLine").innerText));
-    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_after_product_id === null, "previous page returns to the first page");
+    check(paged.args.p_after_product_id === 50 && paged.args.p_offset === 0, "scrolling to the end loads the next rows with the keyset cursor", JSON.stringify(paged.args));
+    check(await h.page.evaluate(() => { const sc = document.getElementById("eapListScroll"); const th = sc.querySelector("thead th").getBoundingClientRect().top; return Math.abs(th - sc.getBoundingClientRect().top) < 2; }), "the table header stays frozen while the table scrolls");
+    check((await h.page.locator("#eapPager, #eapCountLine, #eapPageSize").count()) === 0, "there is no pager, page-size picker or count line");
     // select across pages, bulk prepare
     await h.page.click('[data-eap-act="toggle-select"]');
     check(await h.page.evaluate(() => document.querySelector('[data-eap-act="open-prepare"]').disabled), "Prepare is disabled with nothing selected");
     await h.page.check('[data-select-product="1"]');
-    await h.page.click('[data-eap-act="next-page"]');
-    await h.page.waitForFunction(() => /Showing 51/.test(document.getElementById("eapCountLine").innerText));
+    await h.page.evaluate(() => { const sc = document.getElementById("eapListScroll"); sc.scrollTop = sc.scrollHeight; });
+    await h.page.waitForSelector('[data-select-product="51"]');
     await h.page.check('[data-select-product="51"]');
     check(/2<\/strong> products selected|<strong>2<\/strong>/.test(await h.page.innerHTML("#eapSelectionBar")), "selection persists across pages and counts only ticked products");
     await h.page.click('[data-eap-act="open-prepare"]');
@@ -319,21 +322,14 @@ async function lanesRailAndViews() {
     await h.page.waitForSelector(".eap-table--products");
     await h.page.keyboard.press("End");
     check(await h.page.evaluate(() => document.activeElement?.dataset.nav === "activity" || document.activeElement?.classList.contains("eap-rail-item") === false), "End moves to the last section");
-    // Review lanes
+    // The old Review lanes are plain filters now
     await h.page.click('#eaRailList [data-nav="products"]');
-    await h.page.click('.eap-viewtabs [data-nav="review"]');
-    await h.page.waitForSelector("#eapLane-verification");
     await h.page.waitForSelector(".eap-table--products");
-    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_readiness === "PENDING_VERIFICATION", "Review opens on the awaiting-verification lane");
-    await h.page.click("#eapLane-approval");
-    await h.page.waitForFunction(() => /Status: Awaiting approval/.test(document.getElementById("eapChips")?.innerText || ""));
-    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_readiness === "PENDING_APPROVAL", "Awaiting approval lane filters on the server");
-    check(await h.page.evaluate(() => document.getElementById("eapLane-approval").getAttribute("aria-selected") === "true"), "selected lane is exposed with aria-selected");
-    await h.page.click("#eapLane-stale");
-    await h.page.waitForSelector("#eapStaleLane:not([hidden])");
-    check(/Content changed after it was approved/.test(await h.page.innerText("#eapLaneHelp")), "stale lane explains what it means");
-    // Outstanding requirements
-    await h.page.click('.eap-viewtabs [data-nav="outstanding"]');
+    check((await h.page.locator("[data-lane], .eap-viewtabs").count()) === 0, "Licensed Products has no review lanes or view tabs");
+    // Outstanding requirements (reached from the Overview)
+    await h.page.click('#eaRailList [data-nav="overview"]');
+    await h.page.waitForSelector('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
+    await h.page.click('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
     await h.page.waitForSelector("#eapOutBody table");
     check(/products can have several|overlap/i.test(await h.page.innerText('[data-view="outstanding"]')), "outstanding view warns that counts overlap");
     const rowsBefore = await h.page.locator("#eapOutBody tbody tr").count();
@@ -416,8 +412,9 @@ async function railIsTopLevelOnly() {
     await h.open();
     const ids = await h.page.evaluate(() => [...document.querySelectorAll("#eaRailList [data-nav]")].map((e) => e.dataset.nav));
     check(JSON.stringify(ids) === JSON.stringify(["overview", "products", "terminology", "activity"]), "rail lists top-level sections only (Review, Outstanding and the retired Portal Worklist are not rail entries)", ids.join(","));
-    await h.page.click('#eaRailList [data-nav="products"]');
-    await h.page.click('.eap-viewtabs [data-nav="outstanding"]');
+    await h.page.click('#eaRailList [data-nav="overview"]');
+    await h.page.waitForSelector('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
+    await h.page.click('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
     await h.page.waitForSelector("#eapOutBody table");
     check(await h.page.evaluate(() => document.querySelector('#eaRailList [data-nav="products"]').classList.contains("active")), "Licensed Products stays selected in the rail while a nested view is open");
   } finally {
