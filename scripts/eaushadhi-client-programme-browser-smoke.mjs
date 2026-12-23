@@ -67,12 +67,12 @@ async function viewportMatrix() {
       if (w === 1440 || w === 390 || w === 1093) await shot(h.page, `overview-${w}x${hgt}`, { w, h: hgt });
       const vis = await h.page.evaluate(() => ({
         rail: getComputedStyle(document.getElementById("eaRail")).display !== "none",
-        sel: getComputedStyle(document.getElementById("eaNavSelBtn")).display !== "none",
+        sel: getComputedStyle(document.getElementById("eaNavSelBtn").parentElement).display !== "none",
         toggle: getComputedStyle(document.getElementById("eaRailToggle")).display !== "none",
-        label: getComputedStyle(document.querySelector(".eap-rail-label")).position,
+        label: getComputedStyle(document.querySelector(".eap-rail-label")).display,
       }));
-      if (w >= 1100) check(vis.rail && !vis.sel && !vis.toggle && vis.label === "static", `${label}: labelled left rail`);
-      else if (w >= 700) check(vis.rail && vis.toggle && !vis.sel && vis.label === "absolute", `${label}: icon rail with drawer toggle`);
+      if (w >= 1100) check(vis.rail && !vis.sel && !vis.toggle && vis.label === "block", `${label}: labelled left rail`);
+      else if (w >= 700) check(vis.rail && vis.toggle && !vis.sel && vis.label === "none", `${label}: icon rail with drawer toggle`);
       else check(!vis.rail && vis.sel, `${label}: section selector replaces rail`);
       for (const view of ["products", "review", "outstanding", "activity"]) {
         if (w >= 700) await h.page.click(`#eaRailList [data-nav="${view}"]`);

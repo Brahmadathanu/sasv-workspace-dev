@@ -143,7 +143,6 @@ export const NAV_IDS = new Set([
   "homeBtn",
   "worklistRefresh",
   "worklistClear",
-  "openReferenceDictionaryBtn",
 ]);
 
 export const SECRET_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|\b[0-9a-f]{64}\b|UI build|\bsha-?256\b|\bfingerprint\b|\brow_version\b|hub-cache-v\d+/i;

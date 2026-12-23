@@ -608,12 +608,6 @@ function setAppMode(mode) {
   };
   if (!Object.hasOwn(surfaces, mode)) throw new Error(`Unknown application surface: ${mode}`);
   state.surface = mode;
-  const dictionaryButton = $("openReferenceDictionaryBtn");
-  if (dictionaryButton) {
-    const dictionaryActive = mode === "reference-dictionary";
-    dictionaryButton.disabled = dictionaryActive;
-    dictionaryButton.setAttribute("aria-disabled", String(dictionaryActive));
-  }
   if (mode !== "reference-dictionary") closeReferenceDictionaryFilterMenu();
   document.body.classList.toggle("ea-mode-programme", mode === "programme");
   document.body.classList.toggle("ea-mode-queue", mode === "queue");
@@ -3017,7 +3011,7 @@ async function loadReferenceDictionary({ force = false } = {}) {
 
 async function openReferenceDictionary() {
   if (isProductMode()) {
-    if (!(await confirmLeaveDirty("openReferenceDictionaryBtn"))) return;
+    if (!(await confirmLeaveDirty("eaNav-terminology"))) return;
     await flushAllLineAutosaves();
     await flushDetailsAutosave();
     await flushClassificationAutosave();
@@ -12167,7 +12161,6 @@ function wireEvents() {
     }
   });
   $("backToQueueBtn")?.addEventListener("click", backToQueue);
-  $("openReferenceDictionaryBtn")?.addEventListener("click", () => void openReferenceDictionary().catch(toastError));
   $("backFromReferenceDictionaryBtn")?.addEventListener("click", () => {
     closeWorkerMenu();
     void programme?.navigate("overview");

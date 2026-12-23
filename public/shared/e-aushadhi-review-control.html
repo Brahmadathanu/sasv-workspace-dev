@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SASV WORKSPACE | e-Aushadhi Review &amp; Control</title>
     <link rel="stylesheet" href="css/style.css" />
+    <link rel="stylesheet" href="css/sasv-module-rail.css" />
     <link rel="stylesheet" href="css/sasv-eaushadhi-review.css" />
   </head>
   <body class="sasv-module sasv-module--app sasv-eaushadhi-review ea-mode-programme" data-theme="system">
@@ -17,7 +18,6 @@
         <p id="signedInRole" class="page-sub"></p>
       </div>
       <div class="header-actions">
-        <button id="openReferenceDictionaryBtn" type="button" class="icon-btn with-label">Reference Dictionary</button>
         <div id="eaWorkerToolbar" class="ea-worker-toolbar">
           <button type="button" class="ea-worker-trigger" id="btnWorkerMenuTrigger" title="Portal browser controls" aria-label="Portal browser controls" aria-haspopup="menu" aria-controls="eaWorkerMenu" aria-expanded="false">
             <span class="ea-worker-status-copy">Browser: <span id="workerBrowserStatus">Disconnected</span></span>
@@ -46,16 +46,16 @@
     </div>
     <div id="statusArea" role="status" aria-live="polite" hidden></div>
 
-    <div id="eaShell" class="ea-shell">
-      <button type="button" id="eaNavSelBtn" class="eap-nav-select" aria-haspopup="listbox" aria-expanded="false" aria-controls="eaNavSheet"></button>
-      <div id="eaNavScrim" class="eap-scrim" hidden></div>
-      <nav id="eaRail" class="eap-rail" aria-label="e-Aushadhi sections">
-        <button type="button" id="eaRailToggle" class="eap-rail-toggle" aria-expanded="false" aria-controls="eaRail" aria-label="Show section names"></button>
-        <div id="eaRailList" role="tablist" aria-orientation="vertical" aria-label="Sections"></div>
+    <div id="eaShell" class="ea-shell sasv-rail-shell">
+      <div class="sasv-rail-select"><button type="button" id="eaNavSelBtn" class="sasv-rail-select-btn eap-nav-select" aria-haspopup="listbox" aria-expanded="false" aria-controls="eaNavSheet"></button></div>
+      <div id="eaNavScrim" class="sasv-rail-scrim eap-scrim" hidden></div>
+      <nav id="eaRail" class="sasv-rail eap-rail" aria-label="e-Aushadhi sections">
+        <button type="button" id="eaRailToggle" class="sasv-rail-toggle eap-rail-toggle" aria-expanded="false" aria-controls="eaRail" aria-label="Show section names"></button>
+        <div id="eaRailList" class="sasv-rail-list" role="tablist" aria-orientation="vertical" aria-label="Sections"></div>
       </nav>
-      <div id="eaNavSheet" class="eap-nav-sheet" role="dialog" aria-modal="true" aria-label="Choose a section" hidden>
-        <div class="eap-nav-sheet-head"><strong>Go to</strong><button type="button" id="eaNavSheetClose" class="eap-icon-btn eap-icon-btn--lg" aria-label="Close">&#10005;</button></div>
-        <ul id="eaNavSheetList" role="listbox" aria-label="Sections"></ul>
+      <div id="eaNavSheet" class="sasv-rail-sheet eap-nav-sheet" role="dialog" aria-modal="true" aria-label="Choose a section" hidden>
+        <div class="sasv-rail-sheet-head"><strong>Go to</strong><button type="button" id="eaNavSheetClose" class="eap-icon-btn eap-icon-btn--lg" aria-label="Close">&#10005;</button></div>
+        <ul id="eaNavSheetList" class="sasv-rail-sheet-list" role="listbox" aria-label="Sections"></ul>
       </div>
       <div id="eaMain" class="ea-main">
     <div id="mainPanel">

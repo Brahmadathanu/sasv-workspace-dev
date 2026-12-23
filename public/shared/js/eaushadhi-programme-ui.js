@@ -32,7 +32,7 @@ export const NAV_ITEMS = Object.freeze([
   { id: "terminology", label: "Terminology", icon: "layers", kind: "terminology" },
   { id: "review", label: "Review", icon: "shield-check", kind: "programme" },
   { id: "portal", label: "Portal Worklist", icon: "factory", kind: "worklist" },
-  { id: "outstanding", label: "Outstanding Requirements", icon: "alert-triangle", kind: "programme" },
+  { id: "outstanding", label: "Outstanding Requirements", short: "Outstanding", icon: "alert-triangle", kind: "programme" },
   { id: "activity", label: "Activity", icon: "activity", kind: "programme" },
 ]);
 
@@ -184,13 +184,13 @@ export function createProgrammeUi(host) {
     const rail = $("eaRailList");
     if (rail) {
       rail.innerHTML = NAV_ITEMS.map(
-        (n) => `<button type="button" class="eap-rail-item${n.id === cur ? " active" : ""}" role="tab" id="eaNav-${n.id}" data-nav="${n.id}" aria-selected="${n.id === cur}" aria-controls="eaMain" tabindex="${n.id === cur ? 0 : -1}"${n.id === cur ? ' aria-current="page"' : ""} aria-label="${esc(n.label)}" title="${esc(n.label)}">${iconHtml(n.icon, 20)}<span class="eap-rail-label">${esc(n.label)}</span></button>`,
+        (n) => `<button type="button" class="sasv-rail-item eap-rail-item${n.id === cur ? " active" : ""}" role="tab" id="eaNav-${n.id}" data-nav="${n.id}" aria-selected="${n.id === cur}" aria-controls="eaMain" tabindex="${n.id === cur ? 0 : -1}"${n.id === cur ? ' aria-current="page"' : ""} aria-label="${esc(n.label)}" title="${esc(n.label)}">${iconHtml(n.icon, 20)}<span class="sasv-rail-lb eap-rail-label">${esc(n.short || n.label)}</span></button>`,
       ).join("");
     }
     const current = NAV_ITEMS.find((n) => n.id === cur) || NAV_ITEMS[0];
     const selBtn = $("eaNavSelBtn");
     if (selBtn) {
-      selBtn.innerHTML = `${iconHtml(current.icon, 18)}<span class="eap-sel-name">${esc(current.label)}</span>${iconHtml("chevron-down", 16)}`;
+      selBtn.innerHTML = `${iconHtml(current.icon, 18)}<span class="sasv-rail-select-name eap-sel-name">${esc(current.label)}</span>${iconHtml("chevron-down", 16)}`;
       selBtn.setAttribute("aria-label", `Section: ${current.label}, ${NAV_ITEMS.indexOf(current) + 1} of ${NAV_ITEMS.length}. Change section`);
     }
     const sheet = $("eaNavSheetList");
@@ -340,7 +340,7 @@ export function createProgrammeUi(host) {
 
   function renderOverviewShell() {
     view().innerHTML = `<div class="eap-view" data-view="overview">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle">Programme overview</h2><p class="eap-muted" id="eapOverviewAsOf"></p></div>
+      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Programme overview</h2><p class="eap-muted" id="eapOverviewAsOf"></p></div>
         <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-summary">${iconHtml("refresh", 16)} Refresh</button></div></div>
       <div id="eapOverviewBody" aria-live="polite" aria-busy="true">${loadingHtml("Loading the programme overview\u2026")}</div></div>`;
   }
@@ -424,7 +424,7 @@ export function createProgrammeUi(host) {
     const lane = lanes.find((l) => l.id === S.reviewLane) || lanes[0];
     if (isReview && lane.filters) L.filters = { ...M.emptyFilters(), search: L.filters.search, ...lane.filters };
     view().innerHTML = `<div class="eap-view" data-view="${which}">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle">${isReview ? "Review" : "Licensed products"}</h2>
+      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">${isReview ? "Review" : "Licensed products"}</h2>
         <p class="eap-muted" id="eapListSub">${isReview ? "Products that need a person to verify or approve something. Open one to go straight to the section." : "Every licensed product, with its status, three portal stages and next step."}</p></div>
         <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-list">${iconHtml("refresh", 16)} Refresh</button></div></div>
       ${isReview ? `<div class="eap-tabs" role="tablist" aria-label="Review lane">${lanes.map((l) => `<button type="button" class="eap-tab${l.id === lane.id ? " active" : ""}" role="tab" id="eapLane-${l.id}" data-lane="${l.id}" aria-selected="${l.id === lane.id}" tabindex="${l.id === lane.id ? 0 : -1}">${esc(l.label)}</button>`).join("")}</div>
@@ -910,7 +910,7 @@ export function createProgrammeUi(host) {
   function renderOutstandingShell() {
     const cats = Object.keys(M.BLOCKER_CATEGORY_COPY);
     view().innerHTML = `<div class="eap-view" data-view="outstanding">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle">Outstanding requirements</h2><p class="eap-muted">Every requirement that is stopping products from being complete, with what to do about it. A product can have several, so counts overlap.</p></div>
+      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Outstanding requirements</h2><p class="eap-muted">Every requirement that is stopping products from being complete, with what to do about it. A product can have several, so counts overlap.</p></div>
         <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-summary">${iconHtml("refresh", 16)} Refresh</button></div></div>
       <div class="eap-toolbar"><label class="eap-field eap-inline"><span>Area</span><select id="eapOutCat" class="eap-control"><option value="">All areas</option>${cats.map((c) => `<option value="${c}"${S.outstanding.category === c ? " selected" : ""}>${esc(M.BLOCKER_CATEGORY_COPY[c].label)}</option>`).join("")}</select></label>
         <div class="eap-search"><label class="eap-sr-only" for="eapOutSearch">Search requirements</label>${iconHtml("search", 16)}<input id="eapOutSearch" type="search" placeholder="Search requirements" value="${esc(S.outstanding.text)}" autocomplete="off" /></div></div>
@@ -941,7 +941,7 @@ export function createProgrammeUi(host) {
   /* ---- activity ---- */
   function renderActivityShell() {
     view().innerHTML = `<div class="eap-view" data-view="activity">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle">Activity</h2><p class="eap-muted">Recent changes you are allowed to read. Read-only.</p></div>
+      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Activity</h2><p class="eap-muted">Recent changes you are allowed to read. Read-only.</p></div>
         <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-activity">${iconHtml("refresh", 16)} Refresh</button></div></div>
       <div id="eapActivityBody" aria-live="polite">${loadingHtml("Loading activity\u2026")}</div></div>`;
   }

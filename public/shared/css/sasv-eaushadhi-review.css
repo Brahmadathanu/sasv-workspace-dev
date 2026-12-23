@@ -3071,214 +3071,18 @@ body.sasv-eaushadhi-review #tab-composition .line-notes-row textarea {
    Tokens only (css/design-tokens.css). Reference modules (Executive Intelligence, Stock & Purchase Explorer) are not modified. */
 
 /* ------------------------------ shell + navigation ------------------------------ */
+/* The rail itself is the shared module rail (css/sasv-module-rail.css, Executive Intelligence design). Only the page wiring is here. */
 body.sasv-eaushadhi-review .ea-shell {
   position: relative;
-  flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
-  gap: var(--sasv-space-4);
-  align-items: stretch;
 }
 body.sasv-eaushadhi-review .ea-main {
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   overflow: hidden;
-}
-body.sasv-eaushadhi-review .eap-rail {
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--sasv-space-2);
-  border: 1px solid var(--sasv-border);
-  border-radius: var(--sasv-radius-lg);
-  background: var(--sasv-surface);
-}
-.eap-rail-toggle,
-.eap-nav-select {
-  display: none;
-}
-#eaRailList {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.eap-rail-item {
-  display: flex;
-  align-items: center;
-  gap: var(--sasv-space-3);
-  width: 100%;
-  min-height: 44px;
-  padding: 0 var(--sasv-space-3);
-  border: 1px solid transparent;
-  border-radius: var(--sasv-radius-md);
-  background: transparent;
-  color: var(--sasv-text-secondary);
-  font: inherit;
-  font-size: var(--sasv-text-md);
-  font-weight: var(--sasv-fw-medium);
-  text-align: left;
-  cursor: pointer;
-}
-.eap-rail-item:hover {
-  background: var(--sasv-primary-50);
-  color: var(--sasv-text);
-}
-.eap-rail-item.active {
-  background: var(--sasv-action-primary-soft);
-  border-color: var(--sasv-action-primary-soft-border);
-  color: var(--sasv-action-primary);
-  font-weight: var(--sasv-fw-semibold);
-}
-.eap-rail-item svg {
-  flex: none;
-}
-.eap-rail-label {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.eap-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgb(15 23 42 / 0.4);
-}
-.eap-nav-sheet {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 50;
-  max-height: 80vh;
-  overflow: auto;
-  padding: var(--sasv-space-3) var(--sasv-space-4) var(--sasv-space-6);
-  border-radius: var(--sasv-radius-xl) var(--sasv-radius-xl) 0 0;
-  background: var(--sasv-surface);
-  box-shadow: 0 -8px 32px rgb(15 23 42 / 0.25);
-}
-.eap-nav-sheet[hidden],
-.eap-scrim[hidden] {
-  display: none;
-}
-.eap-nav-sheet-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--sasv-space-2);
-}
-#eaNavSheetList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-#eaNavSheetList li {
-  display: flex;
-  align-items: center;
-  gap: var(--sasv-space-3);
-  min-height: 48px;
-  padding: 0 var(--sasv-space-3);
-  border-radius: var(--sasv-radius-md);
-  cursor: pointer;
-}
-#eaNavSheetList li[aria-selected="true"] {
-  background: var(--sasv-action-primary-soft);
-  color: var(--sasv-action-primary);
-  font-weight: var(--sasv-fw-semibold);
-}
-
-/* Icon rail with drawer (700px to 1099px) */
-@media (max-width: 1099px) and (min-width: 700px) {
-  body.sasv-eaushadhi-review .ea-shell {
-    grid-template-columns: 56px minmax(0, 1fr);
-    gap: var(--sasv-space-3);
-  }
-  body.sasv-eaushadhi-review .eap-rail {
-    position: relative;
-    z-index: 45;
-    width: 56px;
-    padding: var(--sasv-space-2) 6px;
-    transition: width 0.15s ease;
-  }
-  .eap-rail-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    min-height: 44px;
-    margin-bottom: var(--sasv-space-1);
-    border: 1px solid var(--sasv-border);
-    border-radius: var(--sasv-radius-md);
-    background: var(--sasv-surface);
-    color: var(--sasv-text);
-    cursor: pointer;
-  }
-  .eap-rail-item {
-    justify-content: center;
-    padding: 0;
-  }
-  .eap-rail-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-  body.sasv-eaushadhi-review .eap-rail.is-open {
-    position: absolute;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    width: 240px;
-    box-shadow: 0 12px 32px rgb(15 23 42 / 0.25);
-  }
-  .eap-rail.is-open .eap-rail-item {
-    justify-content: flex-start;
-    padding: 0 var(--sasv-space-3);
-  }
-  .eap-rail.is-open .eap-rail-label {
-    position: static;
-    width: auto;
-    height: auto;
-    clip: auto;
-    white-space: normal;
-  }
-}
-
-/* Selector + bottom sheet (<700px) */
-@media (max-width: 699px) {
-  body.sasv-eaushadhi-review .ea-shell {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: var(--sasv-space-2);
-  }
-  body.sasv-eaushadhi-review .eap-rail {
-    display: none;
-  }
-  .eap-nav-select {
-    display: flex;
-    align-items: center;
-    gap: var(--sasv-space-2);
-    width: 100%;
-    min-height: 44px;
-    padding: 0 var(--sasv-space-3);
-    border: 1px solid var(--sasv-control-border);
-    border-radius: var(--sasv-radius-md);
-    background: var(--sasv-control-bg);
-    color: var(--sasv-text);
-    font: inherit;
-    font-weight: var(--sasv-fw-semibold);
-    cursor: pointer;
-  }
-  .eap-sel-name {
-    flex: 1;
-    min-width: 0;
-    text-align: left;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 }
 
 /* ------------------------------ mode switching ------------------------------ */
@@ -3482,7 +3286,6 @@ html.eap-scroll-lock body {
   background: var(--sasv-neutral-100);
   color: var(--sasv-text);
 }
-.eap-rail-item:focus-visible,
 .eap-btn:focus-visible,
 .eap-link:focus-visible,
 .eap-icon-btn:focus-visible,
@@ -3491,9 +3294,6 @@ html.eap-scroll-lock body {
 .eap-product-link:focus-visible,
 .eap-control:focus-visible,
 .eap-search input:focus-visible,
-.eap-nav-select:focus-visible,
-.eap-rail-toggle:focus-visible,
-#eaNavSheetList li:focus-visible,
 .eap-dialog:focus-visible,
 .eap-pre:focus-visible,
 .eap-filter-panel:focus-visible {
