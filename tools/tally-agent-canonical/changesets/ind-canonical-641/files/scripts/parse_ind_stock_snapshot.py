@@ -7,10 +7,8 @@ Differences from the retired parsers (each is covered by a test):
 * reads exactly the run-scoped object named by the job, verified against its manifest and sha256 -- no legacy key
   fallback, no "latest covering chunk";
 * a report without recognisable items/closing structure is rejected; it never deletes anything and never succeeds;
-* an explicit zero (or negative) closing quantity is kept as-is.  A closing block that Tally lists with a BLANK quantity is
-  a genuine zero stock (owner-verified Tally semantics, #641 correction) and is stored as REPORTED 0 and counted
-  (`blank_zero_items`).  An item with no closing block at all, and any rate Tally leaves blank, stay UNKNOWN (NULL); a report in
-  which no item carries a printed quantity is rejected (NO_QUANTITIES), so an empty or broken report can never become zeros;
+* an explicit zero (or negative) closing quantity is kept as-is; a blank/absent quantity stays UNKNOWN (NULL) and is
+  counted -- it is never turned into zero;
 * duplicated item rows and mixed units are refused, not silently summed;
 * publication is ONE database RPC (one transaction) scoped to (as_of_date, source group): a failure leaves the
   previous snapshot untouched, and the other source group is never touched.
@@ -90,23 +88,16 @@ def parse_stock_report(xml_bytes: bytes) -> tuple[list[dict], dict]:
 
     rows: list[dict] = []
     s = {"items": 0, "zero_qty_items": 0, "negative_qty_items": 0, "positive_qty_items": 0,
-         "unknown_qty_items": 0, "unknown_rate_items": 0, "multi_block_items": 0, "no_block_items": 0,
-         "blank_zero_items": 0, "printed_qty_items": 0}
+         "unknown_qty_items": 0, "unknown_rate_items": 0, "multi_block_items": 0, "no_block_items": 0}
     for name in order:
         it = items[name]
         blocks = it["blocks"]
         qtys: list[Decimal | None] = []
-        blank_blocks = printed_blocks = 0
         rates: list[Decimal | None] = []
         units: set[str] = set()
         for b in blocks:
             q, qu = parse_number_with_unit(b["qty"], what=f"closing qty of {name!r}")
             r, _ru = parse_number_with_unit(b["rate"], what=f"closing rate of {name!r}")
-            if q is None:
-                q = Decimal(0)          # structurally listed closing block with a blank quantity = zero stock
-                blank_blocks += 1
-            else:
-                printed_blocks += 1
             qtys.append(q)
             rates.append(r if (r is not None and r > 0) else None)
             if qu and normalize_uom(qu):
@@ -123,14 +114,12 @@ def parse_stock_report(xml_bytes: bytes) -> tuple[list[dict], dict]:
         if not blocks:
             qty = None
             s["no_block_items"] += 1
+        elif any(q is None for q in qtys):
+            qty = None  # a partly unknown total is unknown, not a smaller number
         else:
-            qty = sum(qtys, Decimal(0))      # blank blocks already counted as zero
+            qty = sum(qtys, Decimal(0))
         if len(blocks) > 1:
             s["multi_block_items"] += 1
-        if blank_blocks:
-            s["blank_zero_items"] += 1
-        if printed_blocks:
-            s["printed_qty_items"] += 1
 
         positive = [(q, r) for q, r in zip(qtys, rates) if r is not None]
         rate: Decimal | None = None
@@ -164,8 +153,8 @@ def parse_stock_report(xml_bytes: bytes) -> tuple[list[dict], dict]:
             "rate_value": dec_str(rate),
             "uom_text": uom_raw,
         })
-    if s["printed_qty_items"] == 0:
-        raise IndSourceError("NO_QUANTITIES", "no item carries a printed closing quantity; report is unusable")
+    if s["unknown_qty_items"] == s["items"]:
+        raise IndSourceError("NO_QUANTITIES", "no item carries a closing quantity; report is unusable")
     return rows, s
 
 
