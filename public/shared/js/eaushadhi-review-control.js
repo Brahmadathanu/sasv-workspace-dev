@@ -1525,6 +1525,8 @@ function stageCtx() {
 function workflowStagesWithQc() {
   const stages = [];
   for (const stage of WORKFLOW_STAGES) {
+    // Pharmacological Action is part of the portal's Product Details form, so it is shown inside the Product Details tab (it keeps its own verify and approve).
+    if (stage.id === "actions") continue;
     if (stage.id === "evidence") stages.push({ id: "qc", label: "QC Register" });
     stages.push(stage);
   }
@@ -1636,7 +1638,7 @@ function renderWorkflowNav() {
   const ctx = stageCtx();
   host.innerHTML = workflowStagesWithQc().map((stage) => {
     const selected = state.tab === stage.id;
-    const complete = stage.id === "qc" ? false : workflowStageComplete(stage.id, ctx);
+    const complete = stage.id === "qc" ? false : workflowStageComplete(stage.id, ctx) && (stage.id !== "details" || workflowStageComplete("actions", ctx));
     const compositionHint = stage.id === "composition"
       ? ' aria-describedby="compositionActionHint"'
       : "";
@@ -9910,7 +9912,7 @@ async function openWorklistProduct(productId, stage) {
 function renderActiveTab() {
   const tab = state.tab;
   document.querySelectorAll("[data-tab-panel]").forEach((panel) => {
-    panel.hidden = panel.dataset.tabPanel !== tab;
+    panel.hidden = !(panel.dataset.tabPanel === tab || (tab === "details" && panel.dataset.tabPanel === "actions"));
   });
   renderWorkflowNav();
   const filters = $("compositionFilters");
@@ -9918,9 +9920,8 @@ function renderActiveTab() {
   if (tab !== "composition" && $("compositionFilterDrawer")?.hidden === false) setCompositionFiltersOpen(false, { restoreFocus: false });
   if (tab === "composition") renderCompositionFilterLenses();
   if (tab === "overview") renderOverview();
-  else if (tab === "details") renderDetails();
+  else if (tab === "details") { renderDetails(); renderActions(); }
   else if (tab === "composition") renderComposition();
-  else if (tab === "actions") renderActions();
   else if (tab === "qc") renderQc();
   else if (tab === "evidence") renderEvidence();
   else if (tab === "history") programme?.paintWorkspace();
@@ -9939,9 +9940,12 @@ function selectWorkflowTab(next, { focusTab = false } = {}) {
     void flushClassificationAutosave();
   }
   if (state.tab === "composition") void flushAllLineAutosaves();
-  if (state.tab === "actions") void flushActionsAutosave();
+  if (state.tab === "details") void flushActionsAutosave();
+  const toActions = next === "actions";
+  if (toActions) next = "details";
   state.tab = next;
   renderActiveTab();
+  if (toActions) $("tab-actions")?.scrollIntoView?.({ block: "start" });
   if (focusTab) {
     $("workspaceTabs")?.querySelector(`[data-tab="${next}"]`)?.focus();
   }

@@ -955,10 +955,10 @@ await withUtcYear(2026, async () => {
 });
 
 const htmlSrc = readFileSync(join(root, "public/shared/e-aushadhi-review-control.html"), "utf8");
-const actionsTabAt = htmlSrc.indexOf('id="wf-tab-actions"');
+const actionsTabAt = htmlSrc.indexOf('id="wf-tab-composition"');
 const qcTabAt = htmlSrc.indexOf('id="wf-tab-qc"');
 const evidenceTabAt = htmlSrc.indexOf('id="wf-tab-evidence"');
-assert(actionsTabAt >= 0 && qcTabAt > actionsTabAt && evidenceTabAt > qcTabAt, "QC Register tab sits between Pharmacological Action and Evidence");
+assert(actionsTabAt >= 0 && qcTabAt > actionsTabAt && evidenceTabAt > qcTabAt, "QC Register tab sits between Composition and Evidence (Pharmacological Action lives inside Product Details)");
 assert(htmlSrc.includes('id="tab-qc"') && htmlSrc.includes('aria-controls="tab-qc"'), "the QC panel and its tab control exist");
 assert(controlSrc.includes('else if (tab === "qc") renderQc();'), "renderActiveTab routes the qc tab");
 assert(controlSrc.includes('if (stage.id === "evidence") stages.push({ id: "qc", label: "QC Register" })'), "keyboard stage order inserts QC Register before Evidence");
