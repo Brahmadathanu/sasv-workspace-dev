@@ -8,10 +8,9 @@ Differences from the retired parser (each is covered by a test):
   the report must list exactly those months (a missing, extra or repeated month rejects the whole report -- nothing is
   published, nothing is deleted);
 * months that are not yet closed are refused here and again by the database RPC (no future or partial months);
-* a month listed WITHOUT an outward figure is recorded as NOT_REPORTED (no quantity, never zero) and is not evidence of
-  consumption; zero exists only where Tally printed an explicit zero.  Whether Tally ever prints a blank for "no movement" is
-  to be validated by the production pilot; only then may BLANK_MONTH_POLICY be changed (a reviewed code change).  A month the
-  report does not list is never invented;
+* a month the report LISTS without an outward figure is NO_MOVEMENT_LISTED with outward 0 (owner-verified Tally semantics, #641
+  correction: a blank outward quantity is zero consumption).  A month the report does not list is never invented and rejects
+  the whole report (MONTH_COVERAGE_MISMATCH); an invalid report publishes nothing;
 * publication is an UPSERT through one RPC (no delete-then-insert), other months and other items are untouched, the
   replaced values are archived by the database, and observation freshness (`observed_at`) is genuinely refreshed.
 """
@@ -41,9 +40,9 @@ from .ind_acquisition import (
 from .tally_source_validate import sanitize_tally_xml_bytes
 
 PUBLISH_RPC = "ind_publish_monthly_consumption_v1"
-# A month without an outward figure is NOT_REPORTED.  "ZERO_LISTED" (blank = no movement) stays disabled until the production pilot
-# has shown, against a Tally export, that Tally really prints a blank for a month without movement.
-BLANK_MONTH_POLICY = "NOT_REPORTED"
+# A listed month without an outward figure is zero consumption (owner verified Tally on 2026-12-23).  "NOT_REPORTED" remains a
+# supported policy value only so a regression can be switched back by a reviewed change.
+BLANK_MONTH_POLICY = "ZERO_LISTED"
 _MONTH_NUM = {m: i + 1 for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"])}
 
@@ -106,8 +105,8 @@ def parse_monthly_report(xml_bytes: bytes, d_from: date, d_to: date) -> tuple[li
                 units.add(normalize_uom(u))
                 uom_raw = uom_raw or u
         if out_v is None:
-            if BLANK_MONTH_POLICY == "ZERO_LISTED" and in_v is None:
-                state, ov = "NO_MOVEMENT_LISTED", Decimal(0)     # only after the pilot validated this Tally representation
+            if BLANK_MONTH_POLICY == "ZERO_LISTED":
+                state, ov = "NO_MOVEMENT_LISTED", Decimal(0)     # listed month, blank outward = zero consumption (inward is irrelevant)
                 s["no_movement_months"] += 1
             else:
                 state, ov = "NOT_REPORTED", None                  # unknown: never zero, never evidence of consumption

@@ -259,17 +259,18 @@ class TestStockParser:
         assert by["Pos"]["qty_value"] == "1236.250" and by["Pos"]["rate_value"] == "52.00" and by["Pos"]["uom_text"] == "Kg."
         assert (s["zero_qty_items"], s["negative_qty_items"], s["positive_qty_items"]) == (1, 1, 1)
 
-    def test_absent_quantity_is_unknown_not_zero(self):
+    def test_listed_blank_quantity_is_zero_stock_and_missing_rate_stays_unknown(self):
         rows, s = pst.parse_stock_report(stock_xml(("Blank", [("", "")]), ("Real", [("4 Nos", "")])))
         blank = next(r for r in rows if r["tally_item_name"] == "Blank")
-        assert blank["qty_value"] is None and blank["qty_state"] == "NOT_REPORTED"
-        assert s["unknown_qty_items"] == 1 and s["zero_qty_items"] == 0
+        assert blank["qty_value"] == "0" and blank["qty_state"] == "REPORTED" and blank["rate_value"] is None
+        assert s["blank_zero_items"] == 1 and s["zero_qty_items"] == 1 and s["unknown_qty_items"] == 0 and s["unknown_rate_items"] == 2
 
     def test_item_without_closing_block_is_unknown(self):
         body = b"<ENVELOPE><DSPACCNAME><DSPDISPNAME>Lonely</DSPDISPNAME></DSPACCNAME>" + stock_xml(("Real", [("2 Nos", "")]))[len(b"<ENVELOPE>"):]
         rows, s = pst.parse_stock_report(body)
-        assert next(r for r in rows if r["tally_item_name"] == "Lonely")["qty_state"] == "NOT_REPORTED"
-        assert s["no_block_items"] == 1
+        lonely = next(r for r in rows if r["tally_item_name"] == "Lonely")
+        assert lonely["qty_state"] == "NOT_REPORTED" and lonely["qty_value"] is None      # absent item structure stays unknown, never zero
+        assert s["no_block_items"] == 1 and s["unknown_qty_items"] == 1
 
     @pytest.mark.parametrize("body,code", [
         (b"<ENVELOPE></ENVELOPE>", "NO_ITEMS"),
@@ -289,9 +290,10 @@ class TestStockParser:
         rows, s = pst.parse_stock_report(stock_xml(("A", [("10 Kg", "5"), ("30 Kg", "9")])))
         assert rows[0]["qty_value"] == "40" and rows[0]["rate_value"] == "8.00" and s["multi_block_items"] == 1
 
-    def test_partly_unknown_blocks_make_the_total_unknown(self):
+    def test_blank_block_among_printed_blocks_adds_zero(self):
         rows, _ = pst.parse_stock_report(stock_xml(("A", [("10 Kg", ""), ("", "")]), ("B", [("1", "")])))
-        assert next(r for r in rows if r["tally_item_name"] == "A")["qty_state"] == "NOT_REPORTED"
+        a = next(r for r in rows if r["tally_item_name"] == "A")
+        assert a["qty_state"] == "REPORTED" and a["qty_value"] == "10"
 
 
 # ==================================================================================================== 4. monthly parser
@@ -304,22 +306,20 @@ class TestMonthlyParser:
             self.D(2026, 10, 1), self.D(2026, 12, 31))
         assert [r["month_start_date"] for r in rows] == ["2026-10-01", "2026-11-01", "2026-12-01"]
         assert rows[0]["out_qty_value"] == "0" and rows[0]["qty_state"] == "REPORTED"          # printed zero is real zero
-        assert rows[1]["qty_state"] == "NOT_REPORTED" and rows[1]["out_qty_value"] is None      # listed, no figure: unknown, NOT zero
+        assert rows[1]["qty_state"] == "NO_MOVEMENT_LISTED" and rows[1]["out_qty_value"] == "0"  # listed, blank outward = zero consumption
         assert rows[1]["in_qty_value"] is None
         assert rows[2]["out_qty_value"] == "7.5" and rows[2]["uom_text"] == "Kg."
-        assert s["months"] == 3 and s["not_reported_months"] == 1 and s["no_movement_months"] == 0 and s["zero_out_months"] == 1
+        assert s["months"] == 3 and s["not_reported_months"] == 0 and s["no_movement_months"] == 1 and s["zero_out_months"] == 2
 
-    def test_inward_only_month_is_not_a_zero_outward(self):
+    def test_inward_only_month_has_zero_outward(self):
         rows, _s = pmo.parse_monthly_report(monthly_xml([("November", "4 Kg.", None)]), self.D(2026, 11, 1), self.D(2026, 11, 30))
-        assert rows[0]["qty_state"] == "NOT_REPORTED" and rows[0]["out_qty_value"] is None and rows[0]["in_qty_value"] == "4"
+        assert rows[0]["qty_state"] == "NO_MOVEMENT_LISTED" and rows[0]["out_qty_value"] == "0" and rows[0]["in_qty_value"] == "4"
 
-    def test_blank_as_zero_needs_the_reviewed_policy_switch(self, monkeypatch):
-        monkeypatch.setattr(pmo, "BLANK_MONTH_POLICY", "ZERO_LISTED")
-        rows, s = pmo.parse_monthly_report(monthly_xml([("November", None, None)]), self.D(2026, 11, 1), self.D(2026, 11, 30))
-        assert rows[0]["qty_state"] == "NO_MOVEMENT_LISTED" and rows[0]["out_qty_value"] == "0" and s["no_movement_months"] == 1
+    def test_policy_is_zero_listed_and_can_be_reverted_by_a_reviewed_switch(self, monkeypatch):
         assert pmo.BLANK_MONTH_POLICY == "ZERO_LISTED"
-    def test_default_policy_never_invents_zero(self):
-        assert pmo.BLANK_MONTH_POLICY == "NOT_REPORTED"
+        monkeypatch.setattr(pmo, "BLANK_MONTH_POLICY", "NOT_REPORTED")
+        rows, s = pmo.parse_monthly_report(monthly_xml([("November", None, None)]), self.D(2026, 11, 1), self.D(2026, 11, 30))
+        assert rows[0]["qty_state"] == "NOT_REPORTED" and rows[0]["out_qty_value"] is None and s["not_reported_months"] == 1
 
     @pytest.mark.parametrize("months", [
         [("October", "1", "1")],                                              # December missing / November missing
@@ -605,8 +605,8 @@ class TestPublication:
         ev = pmo.parse_and_load_ind_monthly(key, run, "Gum", "2026-10-01", "2026-11-30", ia.GROUP_IND, CO_2627, sb=sb, now=NOW)
         name, args = sb.rpc_calls[-1]
         assert name == "ind_publish_monthly_consumption_v1" and len(args["p_rows"]) == 2
-        assert [r["qty_state"] for r in args["p_rows"]] == ["REPORTED", "NOT_REPORTED"]
-        assert args["p_rows"][1]["out_qty_value"] is None
+        assert [r["qty_state"] for r in args["p_rows"]] == ["REPORTED", "NO_MOVEMENT_LISTED"]
+        assert args["p_rows"][1]["out_qty_value"] == "0"
         assert ev["ind_publication"]["rows"] == 2
         with pytest.raises(ia.IndSourceError, match="PERIOD_NOT_CLOSED"):
             pmo.parse_and_load_ind_monthly(key, run, "Gum", "2026-10-01", "2026-11-30", ia.GROUP_IND, sb=sb,
