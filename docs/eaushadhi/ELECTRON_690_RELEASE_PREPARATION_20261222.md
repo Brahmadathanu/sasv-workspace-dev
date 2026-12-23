@@ -52,3 +52,13 @@ Published stable Latest `v6.9.0` (not draft, not prerelease). Assets and SHA-256
 - Install-over-existing upgrade on the developer PC, with authenticated launch, module navigation and settings-preservation checks: needs the owner's own signed-in session (see the developer PC steps in the release hand-over). Not claimed.
 - E-Aushadhi PWA acceptance remains **provisional**. Open and unclaimed: signed-in viewer and editor PWA checks (including mobile), real verifier checks, real PDF registration and byte verification, changed-object lifecycle fixture, Product 262 reconciliation (Product 262 remains incomplete), portal reconciliation and any portal or evidence mutation, WP09 operational rollout, and wider staff installation. Native Save and Submit restrictions remain enforced.
 - No database migration, permission change, evidence creation or portal write occurred in this release.
+
+---
+
+# Owner acceptance of the v6.9.0 Electron upgrade (23 Dec 2026)
+
+The owner confirms that SASV Workspace v6.9.0 is installed over the existing installation and that all six upgrade acceptance checks passed: authentication, settings preservation, E-Aushadhi, Executive Intelligence, Periodic Reporting and Fill Planner. This closes the "install-over-existing upgrade" item listed above as not done. It is recorded here on the owner's statement; no separate machine evidence was captured by the client session.
+
+Unchanged by this acceptance: the E-Aushadhi PWA remains provisionally accepted, and the operational evidence gates (real PDF registration and byte verification, changed-object lifecycle fixture, Product 262 read-only reconciliation, portal reconciliation, WP09 rollout) remain open. Native Save and Submit restrictions remain enforced. Product 262 remains incomplete.
+
+The Windows URL-path portability defect in `peq-pwa.test.mjs` disclosed above is corrected in the live fine-tuning branch (`fileURLToPath` instead of a URL pathname; the `public/sw.js` unchanged-against-origin/main assertion is untouched).
