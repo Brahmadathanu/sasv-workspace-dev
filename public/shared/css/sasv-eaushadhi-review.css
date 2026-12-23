@@ -4806,9 +4806,32 @@ body.sasv-eaushadhi-review #homeBtn {
   .eap-view .eap-tabs .eap-tab {
     flex: none;
     white-space: nowrap;
-    padding-left: 8px;
-    padding-right: 8px;
-    font-size: var(--sasv-text-sm);
+    padding-left: 6px;
+    padding-right: 6px;
+    font-size: var(--sasv-text-xs);
+  }
+}
+
+@media (max-width: 720px) {
+  body.sasv-eaushadhi-review .page-header {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+  body.sasv-eaushadhi-review .page-header > div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  body.sasv-eaushadhi-review .page-header h1 {
+    font-size: 0.9375rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  body.sasv-eaushadhi-review .header-actions {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 4px;
   }
 }
 
