@@ -139,7 +139,6 @@ export const TECHNICAL_LABELS = new Set([
 
 export const NAV_IDS = new Set([
   "backToQueueBtn",
-  "refreshBtn",
   "homeBtn",
   "worklistRefresh",
   "worklistClear",

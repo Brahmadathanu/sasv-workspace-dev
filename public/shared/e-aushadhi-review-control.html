@@ -12,16 +12,15 @@
     <div class="page-header" id="eaPageHeader">
       <div>
         <h1>e-Aushadhi Review &amp; Control</h1>
-        <div class="page-sub">
-          Review, verify, and ready licensed-product data. Portal entry is not part of this module.
-        </div>
-        <p id="signedInRole" class="page-sub"></p>
+        <div class="page-sub">Review, verify, and ready licensed-product data for the government portal</div>
       </div>
       <div class="header-actions">
+        <span id="signedInRole" class="ea-user" role="status"><svg class="sasv-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg><span class="ea-user-label" id="signedInRoleLabel"></span></span>
         <div id="eaWorkerToolbar" class="ea-worker-toolbar">
           <button type="button" class="ea-worker-trigger" id="btnWorkerMenuTrigger" title="Portal browser controls" aria-label="Portal browser controls" aria-haspopup="menu" aria-controls="eaWorkerMenu" aria-expanded="false">
+            <svg class="sasv-icon ea-worker-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 9h18M8 21h8M12 18v3"/></svg>
             <span class="ea-worker-status-copy">Browser: <span id="workerBrowserStatus">Disconnected</span></span>
-            <span class="ea-worker-trigger-caret" aria-hidden="true">&#9662;</span>
+            <svg class="sasv-icon ea-worker-trigger-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
           <div id="eaWorkerMenu" class="ea-worker-menu" role="menu" hidden>
             <div class="ea-worker-menu-status" role="presentation">Portal browser actions</div>
@@ -32,7 +31,6 @@
             <button type="button" class="ea-worker-menuitem" id="btnWorkerOpenCapture" role="menuitem" title="Open Capture Folder" aria-label="Open Capture Folder" data-edit-action="true">Open Capture Folder</button>
           </div>
         </div>
-        <button id="refreshBtn" type="button" class="icon-btn" title="Refresh" aria-label="Refresh"></button>
         <button id="homeBtn" type="button" class="icon-btn" title="HOME" aria-label="HOME"></button>
       </div>
     </div>

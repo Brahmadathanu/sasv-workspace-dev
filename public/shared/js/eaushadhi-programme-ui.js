@@ -300,7 +300,7 @@ export function createProgrammeUi(host) {
         h.focus({ preventScroll: true });
       }
     }
-    if (S.view === "overview") await loadSummary();
+    if (S.view === "overview") { await loadSummary(); void loadBoard(); }
     else if (S.view === "products" || S.view === "review") {
       if (!S.summary.data && S.summary.status !== "loading") void loadSummary({ quiet: true });
       await loadList();
@@ -308,6 +308,25 @@ export function createProgrammeUi(host) {
       if (!S.summary.data) await loadSummary();
       else paintOutstanding();
     } else if (S.view === "activity") await loadActivity();
+  }
+
+  /* ---- overview board: a few example products per status (existing inventory read, no new endpoint) ---- */
+  async function loadBoard() {
+    const op = beginOp("board");
+    S.board = { status: "loading", cols: S.board?.cols || {} };
+    const kinds = ["MISSING_DATA", "PENDING_VERIFICATION", "PENDING_APPROVAL", "PORTAL_ENTRY_PENDING", "EXECUTION_BLOCKED", "IDENTITY_CONFLICT", "COMPLETE"];
+    try {
+      const wanted = kinds.filter((k) => (S.summary.data?.partition?.[k] || 0) > 0);
+      const outs = await Promise.all(wanted.map((k) => api.fetchInventory({ ...M.emptyFilters(), readiness: k }, { limit: 3, afterProductId: null }, {})));
+      if (!sameSession(op)) return;
+      const cols = {};
+      wanted.forEach((k, i) => { cols[k] = outs[i].items; });
+      S.board = { status: "ready", cols };
+    } catch {
+      if (!sameSession(op)) return;
+      S.board = { status: "error", cols: S.board?.cols || {} };
+    }
+    if (S.view === "overview") paintOverview();
   }
 
   /* ---- summary ---- */
@@ -346,8 +365,7 @@ export function createProgrammeUi(host) {
 
   function renderOverviewShell() {
     view().innerHTML = `<div class="eap-view" data-view="overview">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Programme overview</h2><p class="eap-muted" id="eapOverviewAsOf"></p></div>
-        <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-summary">${iconHtml("refresh", 16)} Refresh</button></div></div>
+      <div class="eap-view-head eap-view-head--sr"><h2 id="eapViewTitle" class="visually-hidden">Programme overview</h2></div>
       <div id="eapOverviewBody" aria-live="polite" aria-busy="true">${loadingHtml("Loading the programme overview\u2026")}</div></div>`;
   }
 
@@ -368,7 +386,6 @@ export function createProgrammeUi(host) {
       body.innerHTML = error ? errorBlockHtml(error, "refresh-summary") : "";
       return;
     }
-    $("eapOverviewAsOf").textContent = `Server data as of ${M.formatIst(data.asOf)}`;
     const c = data.counts;
     const total = c.total_licensed_products;
     const order = ["COMPLETE", "PORTAL_ENTRY_PENDING", "PENDING_APPROVAL", "PENDING_VERIFICATION", "MISSING_DATA", "EXECUTION_BLOCKED", "IDENTITY_CONFLICT"];
@@ -377,42 +394,63 @@ export function createProgrammeUi(host) {
       ? `<div class="eap-bar" role="img" aria-label="${esc(segs.filter((s) => s.n > 0).map((s) => `${s.info.label}: ${s.n}`).join(", ") || "No products")}">${segs.filter((s) => s.n > 0).map((s) => `<span class="eap-bar-seg eap-tone-${s.info.tone}" style="flex:${s.n} 1 0"></span>`).join("")}</div>`
       : `<p class="eap-muted">There are no licensed products to show.</p>`;
     const pct = (k) => M.formatPercent(data.percentages[k]);
-    const card = (label, n, { filters, percent, hint } = {}) => `<div class="eap-stat">
-        <span class="eap-stat-label">${filters ? drill(label, filters, n) : esc(label)}</span>
-        <span class="eap-stat-value">${esc(n)}<span class="eap-stat-of"> of ${esc(total)}</span></span>
-        ${percent ? `<span class="eap-stat-pct">${esc(percent)}</span>` : ""}${hint ? `<span class="eap-muted">${esc(hint)}</span>` : ""}</div>`;
     const topBlockers = data.blockerBreakdown.slice(0, 5);
     const unknown = data.unknownFields.length ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The server sent fields this page does not display (${esc(data.unknownFields.join(", "))}). They were ignored.</p>` : "";
-    const tile = (k) => {
-      const n = data.partition[k];
+    const num = (k) => data.partition[k] || 0;
+    const attention = num("EXECUTION_BLOCKED") + num("IDENTITY_CONFLICT");
+    const attentionStatus = num("EXECUTION_BLOCKED") > 0 ? "EXECUTION_BLOCKED" : "IDENTITY_CONFLICT";
+    const pctDone = total > 0 ? `${((c.fully_complete_count / total) * 100).toFixed(1)}%` : "0%";
+    const chip = (icon) => `<span class="eap-ins-chip" aria-hidden="true">${iconHtml(icon, 18)}</span>`;
+    const insight = ({ tone, icon, tag, figure, cap, meta, filters }) => `<li class="eap-ins eap-ins--${tone}">${chip(icon)}<span class="eap-ins-tag">${esc(tag)}</span>
+        ${filters ? `<button type="button" class="eap-ins-link" data-eap-drill='${esc(JSON.stringify(filters))}' aria-label="${esc(`${tag}: ${figure}. ${cap}. Show these products`)}">` : `<span class="eap-ins-link">`}<strong class="eap-ins-figure">${esc(figure)}</strong><span class="eap-ins-cap">${esc(cap)}</span>${meta ? `<span class="eap-ins-meta">${esc(meta)}</span>` : ""}${filters ? "</button>" : "</span>"}</li>`;
+    const summary = [
+      insight({ tone: "info", icon: "package", tag: "Licensed products", figure: String(total), cap: "In the programme", filters: {} }),
+      insight({ tone: "success", icon: "check", tag: "Completed on portal", figure: String(c.fully_complete_count), cap: `of ${total} \u00b7 ${pctDone}`, meta: "Product Details, Composition and QC Register all verified on the portal", filters: c.fully_complete_count > 0 ? { readiness: "COMPLETE" } : null }),
+      insight({ tone: "accent", icon: "factory", tag: "Ready for portal entry", figure: String(num("PORTAL_ENTRY_PENDING")), cap: "Prepared and approved", meta: "Not yet entered on the portal", filters: num("PORTAL_ENTRY_PENDING") > 0 ? M.partitionDrilldown("PORTAL_ENTRY_PENDING") : null }),
+      insight({ tone: attention > 0 ? "danger" : "muted", icon: "alert-triangle", tag: "Needs attention", figure: String(attention), cap: attention > 0 ? `${num("EXECUTION_BLOCKED")} portal outcome to reconcile \u00b7 ${num("IDENTITY_CONFLICT")} identity to resolve` : "Nothing needs attention", filters: attention > 0 ? M.partitionDrilldown(attentionStatus) : null }),
+    ].join("");
+    const cols = [
+      ["MISSING_DATA", "Information missing", "Being prepared"],
+      ["PENDING_VERIFICATION", "Awaiting verification", "A reviewer must verify"],
+      ["PENDING_APPROVAL", "Awaiting approval", "A different approver"],
+      ["PORTAL_ENTRY_PENDING", "Ready for portal entry", "Approved, not yet entered"],
+      ["EXECUTION_BLOCKED", "Portal outcome to reconcile", "Compare with the portal"],
+      ["IDENTITY_CONFLICT", "Identity to resolve", "Product identity unclear"],
+      ["COMPLETE", "Completed on portal", "Verified on the portal"],
+    ];
+    S.board = S.board || { status: "idle", cols: {} };
+    const kcard = (it) => { const nx = M.describeNextAction(it.next_required_action, it); return `<li><button type="button" class="eap-kcard" data-open-product="${it.product_id}"><span class="eap-kcard-name">${esc(it.canonical_product_name || `Product ${it.product_id}`)}</span><span class="eap-kcard-sub">ID ${esc(it.product_id)} \u00b7 ${esc(it.system_of_medicine || "")} ${esc(it.classification || "")}</span><span class="eap-kcard-next">${esc(nx.label)}</span></button></li>`; };
+    const board = cols.map(([k, label, help]) => {
+      const n = num(k);
       const info = M.describeOverallStatus(k);
-      return `<div class="eap-stat eap-kpi"><span class="eap-stat-label"><span class="eap-swatch eap-tone-${info.tone}" aria-hidden="true"></span>${n > 0 ? drill(info.label, M.partitionDrilldown(k), n) : esc(info.label)}</span>
-        <span class="eap-stat-value">${esc(n)}</span></div>`;
-    };
+      const items = S.board.cols[k] || [];
+      const inner = n === 0 ? `<li class="eap-kempty">None</li>` : items.length ? items.map(kcard).join("") : `<li class="eap-kempty">${S.board.status === "error" ? "Could not load examples" : "Loading\u2026"}</li>`;
+      return `<section class="eap-kcol eap-tone-${info.tone}" aria-label="${esc(`${label}: ${n}`)}"><header class="eap-kcol-head"><span class="eap-kcol-title"><span class="eap-swatch eap-tone-${info.tone}" aria-hidden="true"></span>${esc(label)}</span><span class="eap-kcol-count">${esc(n)}</span></header>
+        <p class="eap-kcol-help">${esc(help)}</p><ul class="eap-kcol-list">${inner}</ul>
+        ${n > items.length && n > 0 ? `<div class="eap-kcol-foot">${drill(`Show all ${n}`, M.partitionDrilldown(k), n)} <span aria-hidden="true">\u203a</span></div>` : ""}</section>`;
+    }).join("");
     const stageRows = [["Product Details", data.stagePortalReady.product_details, c.product_details_verified_count, M.SUMMARY_DRILLDOWNS.product_details_verified_count],
       ["Composition", data.stagePortalReady.composition, c.composition_verified_count, M.SUMMARY_DRILLDOWNS.composition_verified_count],
       ["QC Register", data.stagePortalReady.qc_register, c.qc_register_verified_count, M.SUMMARY_DRILLDOWNS.qc_register_verified_count]];
     body.innerHTML = `${summaryStaleHtml()}${error ? errorBlockHtml(error, "refresh-summary", "") : ""}${unknown}
-      <section class="eap-card" aria-labelledby="eapPartT"><h3 id="eapPartT">Where every licensed product stands</h3>
-        <p class="eap-muted">${esc(total)} licensed products. Each product is counted once, in exactly one status below.</p>${bar}
-        <div class="eap-stat-grid eap-kpis">${["MISSING_DATA", "PENDING_VERIFICATION", "PENDING_APPROVAL", "PORTAL_ENTRY_PENDING", "EXECUTION_BLOCKED", "IDENTITY_CONFLICT", "COMPLETE"].map(tile).join("")}</div>
-        ${c.fully_complete_count === 0 ? `<p class="eap-muted">No product is complete yet. A product is complete only when Product Details, Composition and QC Register are all verified on the portal, with nothing outstanding.</p>` : ""}
-        <p class="eap-muted">Ready for portal entry means the data is prepared and approved. It is not the same as entered on the portal.</p></section>
-      <section class="eap-card" aria-labelledby="eapProgT"><h3 id="eapProgT">Progress by portal step</h3>
-        <p class="eap-muted">A product can count in several rows here, so these numbers must not be added together.</p>
-        <div class="eap-table-scroll"><table class="eap-table eap-table--stack"><thead><tr><th scope="col">Portal step</th><th scope="col" class="eap-r">Ready for portal entry</th><th scope="col" class="eap-r">Entered and verified on the portal</th></tr></thead><tbody>${stageRows.map(([l, ready, done, f]) => `<tr><td data-label="Portal step">${esc(l)}</td><td class="eap-r" data-label="Ready for portal entry">${esc(ready)}</td><td class="eap-r" data-label="Entered and verified on the portal">${done > 0 ? drill(String(done), f, done) : esc(done)}</td></tr>`).join("")}</tbody></table></div>
-        <div class="eap-stat-grid">
-          ${card("Source data complete", c.source_complete_count, { percent: pct("source_complete") })}
-          ${card("Verified by a reviewer", c.verification_complete_count, { percent: pct("verification_complete") })}
-          ${card("Approved", c.approval_complete_count, { percent: pct("approval_complete") })}
-          ${card("Ready for portal entry (all steps)", c.portal_ready_count, { filters: { readiness: "PORTAL_READY" } })}
-        </div></section>
-      <section class="eap-card" aria-labelledby="eapTopT"><h3 id="eapTopT">Biggest outstanding requirements</h3>
+      <section class="eap-exec" aria-labelledby="eapExecT"><h3 class="eap-exec-title" id="eapExecT">Programme summary</h3><ul class="eap-insights">${summary}</ul></section>
+      <section class="eap-panel" aria-labelledby="eapPartT"><h3 class="eap-panel-title" id="eapPartT">Where every licensed product stands</h3>
+        <p class="eap-muted eap-panel-note">${esc(total)} licensed products. Each product is in exactly one column. ${c.fully_complete_count === 0 ? "No product is complete yet: a product is complete only when Product Details, Composition and QC Register are all verified on the portal." : ""}</p>
+        <div class="eap-board">${board}</div></section>
+      <div class="eap-panels">
+      <section class="eap-panel" aria-labelledby="eapProgT"><h3 class="eap-panel-title" id="eapProgT">Progress by portal step</h3>
+        <p class="eap-muted eap-panel-note">A product can count in several rows here, so these numbers must not be added together.</p>
+        <div class="eap-table-scroll"><table class="eap-table eap-table--stack"><thead><tr><th scope="col">Portal step</th><th scope="col" class="eap-r">Ready for portal entry</th><th scope="col" class="eap-r">Verified on the portal</th></tr></thead><tbody>${stageRows.map(([l, ready, done, f]) => `<tr><td data-label="Portal step">${esc(l)}</td><td class="eap-r" data-label="Ready for portal entry">${esc(ready)}</td><td class="eap-r" data-label="Verified on the portal">${done > 0 ? drill(String(done), f, done) : esc(done)}</td></tr>`).join("")}</tbody></table></div>
+        <ul class="eap-plain"><li><span>Source data complete</span><strong class="eap-num">${esc(c.source_complete_count)} <span class="eap-muted">${esc(pct("source_complete"))}</span></strong></li>
+          <li><span>Verified by a reviewer</span><strong class="eap-num">${esc(c.verification_complete_count)} <span class="eap-muted">${esc(pct("verification_complete"))}</span></strong></li>
+          <li><span>Approved</span><strong class="eap-num">${esc(c.approval_complete_count)} <span class="eap-muted">${esc(pct("approval_complete"))}</span></strong></li></ul></section>
+      <section class="eap-panel" aria-labelledby="eapTopT"><h3 class="eap-panel-title" id="eapTopT">Biggest outstanding requirements</h3>
         <p class="eap-muted">Products can have several requirements, so counts overlap.</p>
         ${topBlockers.length ? `<ul class="eap-plain">${topBlockers.map((b) => { const d = M.describeBlocker(b); return `<li><span>${drill(d.label, M.blockerDrilldown(b.code), b.products)}<span class="eap-sub">${esc(d.categoryLabel)}</span></span><strong class="eap-num">${esc(b.products)}</strong></li>`; }).join("")}</ul>
         <button type="button" class="eap-btn eap-btn--secondary" data-nav="outstanding">See all requirements</button>` : `<p class="eap-muted">Nothing is outstanding.</p>`}</section>
-      <section class="eap-card" aria-labelledby="eapClassT"><h3 id="eapClassT">By system and class</h3>
+      <section class="eap-panel" aria-labelledby="eapClassT"><h3 class="eap-panel-title" id="eapClassT">By system and class</h3>
         <div class="eap-table-scroll"><table class="eap-table eap-table--stack"><thead><tr><th scope="col">System</th><th scope="col">Class</th><th scope="col" class="eap-r">Products</th><th scope="col" class="eap-r">Fully complete</th></tr></thead><tbody>${data.classificationBreakdown.map((r) => `<tr><td data-label="System">${esc(r.system_of_medicine)}</td><td data-label="Class">${esc(r.classification)}</td><td class="eap-r" data-label="Products">${esc(r.total)}</td><td class="eap-r" data-label="Fully complete">${esc(r.fully_complete)}</td></tr>`).join("")}</tbody></table></div></section>
+      </div>
       <p class="eap-muted eap-note">These figures are operational completion read from the server. Programme engineering milestones are tracked separately and are not shown here.</p>`;
   }
 
@@ -438,8 +476,7 @@ export function createProgrammeUi(host) {
     if (isReview && lane.filters) L.filters = { ...M.emptyFilters(), search: L.filters.search, ...lane.filters };
     view().innerHTML = `<div class="eap-view" data-view="${which}">
       <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">${isReview ? "Review" : "Licensed products"}</h2>
-        <p class="eap-muted" id="eapListSub">${isReview ? "Products that need a person to verify or approve something. Open one to go straight to the section." : "Every licensed product, with its status, three portal stages and next step."}</p></div>
-        <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-list">${iconHtml("refresh", 16)} Refresh</button></div></div>
+        <p class="eap-muted" id="eapListSub">${isReview ? "Products that need a person to verify or approve something. Open one to go straight to the section." : "Every licensed product, with its status, three portal stages and next step."}</p></div></div>
       ${viewTabsHtml(which)}
       ${isReview ? `<div class="eap-tabs" role="tablist" aria-label="Review lane">${lanes.map((l) => `<button type="button" class="eap-tab${l.id === lane.id ? " active" : ""}" role="tab" id="eapLane-${l.id}" data-lane="${l.id}" aria-selected="${l.id === lane.id}" tabindex="${l.id === lane.id ? 0 : -1}">${esc(l.label)}</button>`).join("")}</div>
         <p class="eap-muted" id="eapLaneHelp">${esc(lane.help)}</p><div id="eapStaleLane" ${lane.id === "stale" ? "" : "hidden"}></div>` : ""}
@@ -924,8 +961,7 @@ export function createProgrammeUi(host) {
   function renderOutstandingShell() {
     const cats = Object.keys(M.BLOCKER_CATEGORY_COPY);
     view().innerHTML = `<div class="eap-view" data-view="outstanding">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Outstanding requirements</h2><p class="eap-muted">Every requirement that is stopping products from being complete, with what to do about it. A product can have several, so counts overlap.</p></div>
-        <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-summary">${iconHtml("refresh", 16)} Refresh</button></div></div>
+      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Outstanding requirements</h2><p class="eap-muted">Every requirement that is stopping products from being complete, with what to do about it. A product can have several, so counts overlap.</p></div></div>
       ${viewTabsHtml("outstanding")}
       <div class="eap-toolbar"><label class="eap-field eap-inline"><span>Area</span><select id="eapOutCat" class="eap-control"><option value="">All areas</option>${cats.map((c) => `<option value="${c}"${S.outstanding.category === c ? " selected" : ""}>${esc(M.BLOCKER_CATEGORY_COPY[c].label)}</option>`).join("")}</select></label>
         <div class="eap-search"><label class="eap-sr-only" for="eapOutSearch">Search requirements</label>${iconHtml("search", 16)}<input id="eapOutSearch" type="search" placeholder="Search requirements" value="${esc(S.outstanding.text)}" autocomplete="off" /></div></div>
@@ -956,8 +992,7 @@ export function createProgrammeUi(host) {
   /* ---- activity ---- */
   function renderActivityShell() {
     view().innerHTML = `<div class="eap-view" data-view="activity">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Activity</h2><p class="eap-muted">Recent changes you are allowed to read. Read-only.</p></div>
-        <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-activity">${iconHtml("refresh", 16)} Refresh</button></div></div>
+      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Activity</h2><p class="eap-muted">Recent changes you are allowed to read. Read-only.</p></div></div>
       <div id="eapActivityBody" aria-live="polite">${loadingHtml("Loading activity\u2026")}</div></div>`;
   }
 
@@ -1103,7 +1138,8 @@ export function createProgrammeUi(host) {
     if (want.has("workspace") && productOpen && S.ws.productId) jobs.push(loadWorkspaceReadiness());
     if (!productOpen) {
       if (surface === "programme") {
-        if (S.view === "overview" || S.view === "outstanding") jobs.push(loadSummary({ quiet: true }));
+        if (S.view === "overview") jobs.push(loadSummary({ quiet: true }).then(() => loadBoard()));
+        else if (S.view === "outstanding") jobs.push(loadSummary({ quiet: true }));
         else if (S.view === "products" || S.view === "review") {
           if (want.has("summary") || want.has("stale")) jobs.push(loadSummary({ quiet: true }));
           if (S.view === "review" && S.reviewLane === "stale") jobs.push(loadStaleLane());

@@ -9279,7 +9279,11 @@ function applyWorkspaceChrome() {
 function renderSignedInRole() {
   const node = $("signedInRole");
   if (!node) return;
-  node.textContent = signedInRoleLabel(state.myRoles);
+  const full = signedInRoleLabel(state.myRoles);
+  const label = $("signedInRoleLabel");
+  if (label) label.textContent = full.replace(/^Signed in as /, "");
+  node.title = full;
+  node.setAttribute("aria-label", full);
 }
 
 function showWorklistMode(on) {
@@ -11937,7 +11941,6 @@ function handleCompositionLineClick(event) {
 function wireEvents() {
   mountModuleActionIcons({
     home: $("homeBtn"),
-    refresh: $("refreshBtn"),
   });
   onWorkerStatus((status) => {
     state.workerStatus = status;
@@ -12046,20 +12049,6 @@ function wireEvents() {
     await flushActionsAutosave();
     programme?.clearOnSignOut();
     Platform.goHome();
-  });
-  $("refreshBtn")?.addEventListener("click", async () => {
-    try {
-      if (state.surface === "reference-dictionary") await loadReferenceDictionary({ force: true });
-      else if (state.selectedProductId) {
-        await reloadSelected({ preserveDrafts: true });
-        await programme?.refreshWorkspace();
-      } else {
-        await loadReviewHome();
-        if (state.surface === "programme") await programme?.navigate(programme.state.view, { focus: false });
-      }
-    } catch (err) {
-      toastError(err);
-    }
   });
   $("worklistRefresh")?.addEventListener("click", () => void loadReviewHome().then(() => programme?.onWorklistShown()).catch(toastError));
   $("worklistTabs")?.addEventListener("click", (event) => {
@@ -12209,7 +12198,7 @@ function wireEvents() {
     }
     $("queueSearch").blur();
     const firstLens = $("reviewLenses")?.querySelector('button[tabindex="0"]');
-    (firstLens || visibleQueueRowEls()[0] || $("refreshBtn"))?.focus();
+    (firstLens || visibleQueueRowEls()[0] || $("homeBtn"))?.focus();
   });
   $("queueSearchClear")?.addEventListener("click", () => {
     $("queueSearch").value = "";

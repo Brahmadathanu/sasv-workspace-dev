@@ -47,7 +47,7 @@ try {
   const bridge = await win.evaluate(() => ({ worker: typeof window.eaushadhiWorker, api: Object.keys(window).filter((k) => /eaushadhi/i.test(k)), leak: `${typeof window.require}/${typeof window.process}` }));
   check(bridge.leak === "undefined/undefined", "context isolation keeps Node globals out of the page", bridge.leak);
   await win.goto(`${origin}/public/shared/e-aushadhi-review-control.html`, { waitUntil: "load" });
-  try { await win.waitForSelector("#programmeView .eap-view .eap-stat-grid", { timeout: 20000 }); } catch (e) { console.error("DEBUG", win.url(), JSON.stringify(m.consoleErrors), JSON.stringify(m.blocked), m.calls.map((c) => c.name).join(","), (await win.evaluate(() => document.body.className + " | " + (document.getElementById("programmeView")?.innerHTML || "").slice(0, 200)))); throw e; }
+  try { await win.waitForSelector("#programmeView .eap-view .eap-insights", { timeout: 20000 }); } catch (e) { console.error("DEBUG", win.url(), JSON.stringify(m.consoleErrors), JSON.stringify(m.blocked), m.calls.map((c) => c.name).join(","), (await win.evaluate(() => document.body.className + " | " + (document.getElementById("programmeView")?.innerHTML || "").slice(0, 200)))); throw e; }
   check((await win.innerText("#programmeView")).includes("931 licensed products"), "programme overview renders inside Electron");
   const nav = await win.evaluate(() => ({ rail: getComputedStyle(document.getElementById("eaRail")).display !== "none", items: document.querySelectorAll("#eaRailList .eap-rail-item").length, ow: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 }));
   check(nav.items === 7, "all seven sections are in the navigation", String(nav.items));

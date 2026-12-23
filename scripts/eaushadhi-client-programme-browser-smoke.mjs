@@ -62,7 +62,7 @@ async function viewportMatrix() {
     const h = await launchHarness({ viewport: { width: w, height: hgt } });
     try {
       await h.open();
-      await h.page.waitForSelector(".eap-stat-grid");
+      await h.page.waitForSelector(".eap-insights");
       await noOverflow(h.page, `${label} overview`);
       if (w === 1440 || w === 390 || w === 1093) await shot(h.page, `overview-${w}x${hgt}`, { w, h: hgt });
       const vis = await h.page.evaluate(() => ({
@@ -104,16 +104,16 @@ async function overviewAndDrilldown() {
   const h = await launchHarness();
   try {
     await h.open();
-    await h.page.waitForSelector(".eap-stat-grid");
+    await h.page.waitForSelector(".eap-insights");
     check(rpcCalls(h, "rpc_eaushadhi_programme_summary_v1").length === 1, "overview loads the summary exactly once");
-    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").length === 0, "overview does not load the product list");
+    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").every((c) => c.args.p_limit <= 3), "overview reads only a few example products per status, never the product list");
     const text = await h.page.innerText("#eapOverviewBody");
     check(/931 licensed products/.test(text) && /No product is complete yet/.test(text), "overview reports the partition total and the zero-complete truth");
     check(/must not be added together/.test(text), "overlapping counts are labelled as overlapping");
     check((text.match(/\d+(?:\.\d+)?%/g) || []).length <= 4, "only the four server-supplied percentages appear");
     check(!/46\s*%/.test(text), "engineering baseline percentage is not shown as operational data");
     // drill-down parity: clicking a status uses the server filter and the list total equals the summary count
-    await h.page.click('#eapOverviewBody .eap-kpis [data-eap-drill]');
+    await h.page.click('#eapOverviewBody .eap-kcol-foot [data-eap-drill]');
     await h.page.waitForSelector(".eap-table--products");
     const inv = rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1);
     check(inv && inv.args.p_readiness === "MISSING_DATA", "drill-down sends p_readiness=MISSING_DATA", JSON.stringify(inv?.args));

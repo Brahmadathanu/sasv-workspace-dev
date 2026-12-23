@@ -41,10 +41,15 @@ const worklistRows = () => [
 
 async function openWorklist(h) {
   await h.open();
-  if (await h.page.locator("#eaNavSelBtn").isVisible()) {
-    await h.page.click("#eaNavSelBtn");
-    await h.page.click("#eaOpt-portal");
-  } else await h.page.click('#eaRailList [data-nav="portal"]');
+  // The legacy Portal Worklist no longer has a navigation entry; this regression still exercises its code through the same data-nav hook.
+  await h.page.evaluate(() => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.nav = "portal";
+    b.id = "testOpenLegacyWorklist";
+    document.getElementById("eaRail").append(b);
+    b.click();
+  });
   await h.page.waitForSelector("#worklistTabs [data-worklist-queue]");
   await h.page.click('#worklistTabs [data-worklist-queue="DONE"]');
   await h.page.waitForSelector("#worklistBody tr[data-product-id]");
@@ -292,7 +297,8 @@ async function r3Refresh() {
   h.table.rpc_eaushadhi_programme_summary_v1 = () => { if (fail) throw new Error("network down"); return realSummary(); };
   try {
     await h.open();
-    await h.page.click('#eaRailList [data-nav="review"]');
+    await h.page.click('#eaRailList [data-nav="products"]');
+    await h.page.click('.eap-viewtabs [data-nav="review"]');
     await h.page.waitForSelector("#eapLane-stale");
     await h.page.click("#eapLane-stale");
     await h.page.waitForSelector("#eapStaleLane .eap-error", { timeout: 8000 });
@@ -312,9 +318,10 @@ async function r3Refresh() {
   h.table.rpc_eaushadhi_programme_summary_v1 = () => { if (broken) throw new Error("network down"); return realSum(); };
   try {
     await h.open();
-    await h.page.waitForSelector(".eap-stat-grid");
+    await h.page.waitForSelector(".eap-insights");
     broken = true;
-    await h.page.click('[data-eap-act="refresh-summary"]');
+    await h.page.click('#eaRailList [data-nav="products"]');
+    await h.page.click('#eaRailList [data-nav="overview"]');
     await h.page.waitForSelector("#eapOverviewBody .eap-error", { timeout: 8000 });
     check(/Not refreshed/.test(await h.page.innerText("#eapOverviewBody")), "R3 retained figures say they were not refreshed");
   } finally {
