@@ -9,6 +9,8 @@
 BEGIN;
 SET LOCAL lock_timeout = '15s';
 SET LOCAL statement_timeout = '15min';
+-- pre-state planner ACL, asserted unchanged after the migrations (production carries service_role=X/postgres; the fixture does not)
+CREATE TEMP TABLE _c641_pre_acl ON COMMIT DROP AS SELECT proacl::text AS acl FROM pg_proc WHERE oid='public.proc_pec_s5_unified_plan(date,date,integer,text,text,boolean)'::regprocedure;
 DO $pre$
 BEGIN
  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version IN ('20261222190036','20261223120000')) THEN
@@ -33,7 +35,7 @@ BEGIN
  IF md5(pg_get_functiondef('public.proc_pec_s5_unified_plan(date,date,integer,text,text,boolean)'::regprocedure))<>'16eee2702ba4eb246e5284d58bad7ef8' THEN
   RAISE EXCEPTION 'planner definition is not the one the candidate installs';
  END IF;
- IF (SELECT proacl::text FROM pg_proc WHERE oid='public.proc_pec_s5_unified_plan(date,date,integer,text,text,boolean)'::regprocedure)<>'{postgres=X/postgres,authenticated=X/postgres}' THEN
+ IF (SELECT proacl::text FROM pg_proc WHERE oid='public.proc_pec_s5_unified_plan(date,date,integer,text,text,boolean)'::regprocedure) IS DISTINCT FROM (SELECT acl FROM _c641_pre_acl) THEN
   RAISE EXCEPTION 'planner ACL changed';
  END IF;
  IF (SELECT count(*) FROM (VALUES ('anon'),('authenticated'),('service_role')) r(x), (VALUES ('public.tally_ind_stock_snapshot'),('public.tally_ind_monthly_consumption')) t(y),
