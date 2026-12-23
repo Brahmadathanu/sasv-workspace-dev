@@ -419,15 +419,17 @@ export function createProgrammeUi(host) {
       ["COMPLETE", "Completed on portal", "Verified on the portal"],
     ];
     S.board = S.board || { status: "idle", cols: {} };
-    const kcard = (it) => { const nx = M.describeNextAction(it.next_required_action, it); return `<li><button type="button" class="eap-kcard" data-open-product="${it.product_id}"><span class="eap-kcard-name">${esc(it.canonical_product_name || `Product ${it.product_id}`)}</span><span class="eap-kcard-sub">ID ${esc(it.product_id)} \u00b7 ${esc(it.system_of_medicine || "")} ${esc(it.classification || "")}</span><span class="eap-kcard-next">${esc(nx.label)}</span></button></li>`; };
+    const kcard = (it) => { const nx = M.describeNextAction(it.next_required_action, it); return `<li><button type="button" class="eap-krow" data-open-product="${it.product_id}"><span class="eap-krow-title">${esc(it.canonical_product_name || `Product ${it.product_id}`)}</span><span class="eap-krow-basis">${esc(nx.label)}</span><span class="eap-krow-value">ID ${esc(it.product_id)}</span></button></li>`; };
     const board = cols.map(([k, label, help]) => {
       const n = num(k);
       const info = M.describeOverallStatus(k);
       const items = S.board.cols[k] || [];
+      const share = total > 0 ? Math.max(n > 0 ? 2 : 0, Math.round((n / total) * 100)) : 0;
       const inner = n === 0 ? `<li class="eap-kempty">None</li>` : items.length ? items.map(kcard).join("") : `<li class="eap-kempty">${S.board.status === "error" ? "Could not load examples" : "Loading\u2026"}</li>`;
-      return `<section class="eap-kcol eap-tone-${info.tone}" aria-label="${esc(`${label}: ${n}`)}"><header class="eap-kcol-head"><span class="eap-kcol-title"><span class="eap-swatch eap-tone-${info.tone}" aria-hidden="true"></span>${esc(label)}</span><span class="eap-kcol-count">${esc(n)}</span></header>
-        <p class="eap-kcol-help">${esc(help)}</p><ul class="eap-kcol-list">${inner}</ul>
-        ${n > items.length && n > 0 ? `<div class="eap-kcol-foot">${drill(`Show all ${n}`, M.partitionDrilldown(k), n)} <span aria-hidden="true">\u203a</span></div>` : ""}</section>`;
+      return `<section class="eap-group" aria-label="${esc(`${label}: ${n}`)}"><header class="eap-group-head"><h4 class="eap-group-title"><span class="eap-swatch eap-tone-${info.tone}" aria-hidden="true"></span>${esc(label)}</h4><span class="eap-group-count">${esc(n)}</span></header>
+        <div class="eap-group-meta"><span class="eap-asof">${esc(help)}</span>${n > items.length && n > 0 ? drill(`Show all ${n}`, M.partitionDrilldown(k), n) + '<span class="eap-link-arrow" aria-hidden="true"> \u203a</span>' : ""}</div>
+        <span class="eap-dbar eap-tone-${info.tone}" role="img" aria-label="${esc(`${n} of ${total} products`)}"><span style="width:${share}%"></span></span>
+        <ul class="eap-group-list">${inner}</ul></section>`;
     }).join("");
     const stageRows = [["Product Details", data.stagePortalReady.product_details, c.product_details_verified_count, M.SUMMARY_DRILLDOWNS.product_details_verified_count],
       ["Composition", data.stagePortalReady.composition, c.composition_verified_count, M.SUMMARY_DRILLDOWNS.composition_verified_count],

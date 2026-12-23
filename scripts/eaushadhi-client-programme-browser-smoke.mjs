@@ -113,7 +113,7 @@ async function overviewAndDrilldown() {
     check((text.match(/\d+(?:\.\d+)?%/g) || []).length <= 4, "only the four server-supplied percentages appear");
     check(!/46\s*%/.test(text), "engineering baseline percentage is not shown as operational data");
     // drill-down parity: clicking a status uses the server filter and the list total equals the summary count
-    await h.page.click('#eapOverviewBody .eap-kcol-foot [data-eap-drill]');
+    await h.page.click('#eapOverviewBody .eap-group-meta [data-eap-drill]');
     await h.page.waitForSelector(".eap-table--products");
     const inv = rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1);
     check(inv && inv.args.p_readiness === "MISSING_DATA", "drill-down sends p_readiness=MISSING_DATA", JSON.stringify(inv?.args));
