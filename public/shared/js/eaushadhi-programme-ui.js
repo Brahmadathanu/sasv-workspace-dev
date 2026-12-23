@@ -430,8 +430,7 @@ export function createProgrammeUi(host) {
     const lane = lanes.find((l) => l.id === S.reviewLane) || lanes[0];
     if (isReview && lane.filters) L.filters = { ...M.emptyFilters(), search: L.filters.search, ...lane.filters };
     view().innerHTML = `<div class="eap-view" data-view="${which}">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">${isReview ? "Review" : "Licensed products"}</h2>
-        <p class="eap-muted" id="eapListSub">${isReview ? "Products that need a person to verify or approve something. Open one to go straight to the section." : "Every licensed product, with its status, three portal stages and next step."}</p></div></div>
+      <h2 id="eapViewTitle" class="visually-hidden">${isReview ? "Review" : "Licensed products"}</h2>
       ${viewTabsHtml(which)}
       ${isReview ? `<div class="eap-tabs" role="tablist" aria-label="Review lane">${lanes.map((l) => `<button type="button" class="eap-tab${l.id === lane.id ? " active" : ""}" role="tab" id="eapLane-${l.id}" data-lane="${l.id}" aria-selected="${l.id === lane.id}" tabindex="${l.id === lane.id ? 0 : -1}">${esc(l.label)}</button>`).join("")}</div>
         <p class="eap-muted" id="eapLaneHelp">${esc(lane.help)}</p><div id="eapStaleLane" ${lane.id === "stale" ? "" : "hidden"}></div>` : ""}
@@ -637,7 +636,7 @@ export function createProgrammeUi(host) {
     const data = L.data;
     if (!data) return;
     const start = L.page * L.pageSize;
-    if (count) count.textContent = data.total === 0 ? "No products match these filters." : `Showing ${start + 1}\u2013${start + data.returned} of ${data.total} matching products as of ${M.formatIst(data.asOf)}`;
+    if (count) count.textContent = data.total === 0 ? "No products match these filters." : `Showing ${start + 1}\u2013${start + data.returned} of ${data.total} matching products`;
     if (!data.items.length) {
       body.innerHTML = `<div class="eap-empty"><p><strong>No products match.</strong></p><p class="eap-muted">Try removing a filter or searching by a different name or ID.</p>${M.activeFilterCount(L.filters) || L.filters.search ? `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="reset-filters">Clear filters and search</button>` : ""}</div>`;
       paintPager();
@@ -939,7 +938,7 @@ export function createProgrammeUi(host) {
       body.innerHTML = `<div class="eap-empty"><p><strong>${data.blockerBreakdown.length ? "No requirements match." : "Nothing is outstanding."}</strong></p></div>`;
       return;
     }
-    body.innerHTML = `${summaryStaleHtml()}<p class="eap-muted" role="status">${rows.length} ${rows.length === 1 ? "requirement" : "requirements"} \u00b7 as of ${esc(M.formatIst(data.asOf))}</p>
+    body.innerHTML = `${summaryStaleHtml()}<p class="eap-muted" role="status">${rows.length} ${rows.length === 1 ? "requirement" : "requirements"}</p>
       <div class="eap-table-scroll"><table class="eap-table eap-table--stack"><thead><tr><th scope="col">Area</th><th scope="col">Requirement</th><th scope="col">What to do</th><th scope="col" class="eap-r">Products</th><th scope="col"><span class="eap-sr-only">Action</span></th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td data-label="Area">${badge(r.d.categoryLabel, r.d.tone)}</td><th scope="row" data-label="Requirement">${esc(r.d.label)}<code class="eap-code">${esc(r.category)}:${esc(r.code)}</code></th><td data-label="What to do">${esc(r.d.action)}</td><td class="eap-r" data-label="Products"><strong>${esc(r.products)}</strong></td><td><button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-drill='${esc(JSON.stringify(M.blockerDrilldown(r.code)))}'>View products</button></td></tr>`).join("")}</tbody></table></div>`;
   }
@@ -1680,7 +1679,7 @@ export function createProgrammeUi(host) {
     const staleNote = sm.status === "error" || sm.dirty ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. This is from ${esc(M.formatIst(sm.data.asOf))} and may be out of date. <button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-act="retry-stale">Try again</button></p>` : "";
     note.innerHTML = `${staleNote}${codes.length
       ? `<p class="eap-muted">Choose what changed:</p><div class="eap-chips">${codes.map((b) => `<button type="button" class="eap-chip eap-chip--action" data-eap-drill='${esc(JSON.stringify(M.blockerDrilldown(b.code)))}'>${esc(M.describeBlocker(b).label)} (${esc(b.products)})</button>`).join("")}</div>`
-      : `<p class="eap-muted">No product has changed since approval (server data as of ${esc(M.formatIst(sm.data.asOf))}).</p>`}`;
+      : `<p class="eap-muted">No product has changed since approval.</p>`}`;
   }
 
   async function loadStaleLane() {

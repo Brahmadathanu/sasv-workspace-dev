@@ -3736,7 +3736,7 @@ html.eap-scroll-lock body {
   background: none;
   color: var(--sasv-link);
   font: inherit;
-  font-weight: var(--sasv-fw-semibold);
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
   overflow-wrap: anywhere;
@@ -4771,6 +4771,45 @@ button.eap-k:focus-visible {
 }
 .eap-panels {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+
+.eap-view .eap-badge,
+.eap-view .eap-badge-mark,
+.eap-view .eap-tab {
+  font-weight: 500;
+}
+.eap-table .eap-badge:not(.eap-badge--success):not(.eap-badge--warning):not(.eap-badge--danger):not(.eap-badge--info) {
+  padding-left: 0;
+  padding-right: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.eap-view button,
+.eap-view .eap-btn,
+body.sasv-eaushadhi-review .ea-worker-trigger,
+body.sasv-eaushadhi-review #homeBtn {
+  font-weight: 500;
+}
+@media (max-width: 760px) {
+  .eap-viewtabs,
+  .eap-view .eap-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .eap-viewtabs::-webkit-scrollbar,
+  .eap-view .eap-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .eap-viewtabs .eap-tab,
+  .eap-view .eap-tabs .eap-tab {
+    flex: none;
+    white-space: nowrap;
+    padding-left: 8px;
+    padding-right: 8px;
+    font-size: var(--sasv-text-sm);
+  }
 }
 
 /* UX-6.2: readable locked controls; enabled fields and buttons keep their styles. */
