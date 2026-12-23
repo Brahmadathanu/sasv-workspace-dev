@@ -30,11 +30,16 @@ export const NAV_ITEMS = Object.freeze([
   { id: "overview", label: "Overview", icon: "chart", kind: "programme" },
   { id: "products", label: "Licensed Products", icon: "package", kind: "programme" },
   { id: "terminology", label: "Terminology", icon: "layers", kind: "terminology" },
-  { id: "review", label: "Review", icon: "shield-check", kind: "programme" },
-  { id: "portal", label: "Portal Worklist", icon: "factory", kind: "worklist" },
-  { id: "outstanding", label: "Outstanding Requirements", short: "Outstanding", icon: "alert-triangle", kind: "programme" },
+  { id: "review", label: "Review", icon: "shield-check", kind: "programme", parent: "products", tab: "Needs review" },
+  { id: "portal", label: "Portal Worklist", icon: "factory", kind: "worklist", parent: "products" },
+  { id: "outstanding", label: "Outstanding Requirements", short: "Outstanding", icon: "alert-triangle", kind: "programme", parent: "products", tab: "By requirement" },
   { id: "activity", label: "Activity", icon: "activity", kind: "programme" },
 ]);
+
+/** The left rail lists top-level sections only. Review and By requirement are views of Licensed Products (shown as tabs there);
+ *  the retired legacy Portal Worklist has no rail entry. */
+const RAIL_ITEMS = Object.freeze(NAV_ITEMS.filter((n) => !n.parent));
+const PRODUCT_VIEW_TABS = Object.freeze([{ id: "products", tab: "All products" }, ...NAV_ITEMS.filter((n) => n.parent === "products" && n.tab)]);
 
 const PAGE_SIZES = [25, 50, 100];
 const SEARCH_DEBOUNCE_MS = 300;
@@ -180,22 +185,23 @@ export function createProgrammeUi(host) {
   }
 
   function renderNav() {
-    const cur = activeNavId();
+    const curId = activeNavId();
+    const cur = NAV_ITEMS.find((n) => n.id === curId)?.parent || curId;
     const rail = $("eaRailList");
     if (rail) {
-      rail.innerHTML = NAV_ITEMS.map(
+      rail.innerHTML = RAIL_ITEMS.map(
         (n) => `<button type="button" class="sasv-rail-item eap-rail-item${n.id === cur ? " active" : ""}" role="tab" id="eaNav-${n.id}" data-nav="${n.id}" aria-selected="${n.id === cur}" aria-controls="eaMain" tabindex="${n.id === cur ? 0 : -1}"${n.id === cur ? ' aria-current="page"' : ""} aria-label="${esc(n.label)}" title="${esc(n.label)}">${iconHtml(n.icon, 20)}<span class="sasv-rail-lb eap-rail-label">${esc(n.short || n.label)}</span></button>`,
       ).join("");
     }
-    const current = NAV_ITEMS.find((n) => n.id === cur) || NAV_ITEMS[0];
+    const current = RAIL_ITEMS.find((n) => n.id === cur) || RAIL_ITEMS[0];
     const selBtn = $("eaNavSelBtn");
     if (selBtn) {
       selBtn.innerHTML = `${iconHtml(current.icon, 18)}<span class="sasv-rail-select-name eap-sel-name">${esc(current.label)}</span>${iconHtml("chevron-down", 16)}`;
-      selBtn.setAttribute("aria-label", `Section: ${current.label}, ${NAV_ITEMS.indexOf(current) + 1} of ${NAV_ITEMS.length}. Change section`);
+      selBtn.setAttribute("aria-label", `Section: ${current.label}, ${RAIL_ITEMS.indexOf(current) + 1} of ${RAIL_ITEMS.length}. Change section`);
     }
     const sheet = $("eaNavSheetList");
     if (sheet) {
-      sheet.innerHTML = NAV_ITEMS.map((n) => `<li role="option" id="eaOpt-${n.id}" data-nav="${n.id}" aria-selected="${n.id === cur}" tabindex="-1">${iconHtml(n.icon, 18)}<span>${esc(n.label)}</span></li>`).join("");
+      sheet.innerHTML = RAIL_ITEMS.map((n) => `<li role="option" id="eaOpt-${n.id}" data-nav="${n.id}" aria-selected="${n.id === cur}" tabindex="-1">${iconHtml(n.icon, 18)}<span>${esc(n.label)}</span></li>`).join("");
     }
     const toggle = $("eaRailToggle");
     if (toggle && !toggle.firstChild) toggle.innerHTML = '<svg class="sasv-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
@@ -416,6 +422,10 @@ export function createProgrammeUi(host) {
     ];
   }
 
+  function viewTabsHtml(active) {
+    return `<div class="eap-tabs eap-viewtabs" role="tablist" aria-label="Licensed products views">${PRODUCT_VIEW_TABS.map((t) => `<button type="button" class="eap-tab${t.id === active ? " active" : ""}" role="tab" data-nav="${t.id}" aria-selected="${t.id === active}" tabindex="${t.id === active ? 0 : -1}">${esc(t.tab)}</button>`).join("")}</div>`;
+  }
+
   function renderListShell(which) {
     const L = S.list;
     L.mode = which;
@@ -427,6 +437,7 @@ export function createProgrammeUi(host) {
       <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">${isReview ? "Review" : "Licensed products"}</h2>
         <p class="eap-muted" id="eapListSub">${isReview ? "Products that need a person to verify or approve something. Open one to go straight to the section." : "Every licensed product, with its status, three portal stages and next step."}</p></div>
         <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-list">${iconHtml("refresh", 16)} Refresh</button></div></div>
+      ${viewTabsHtml(which)}
       ${isReview ? `<div class="eap-tabs" role="tablist" aria-label="Review lane">${lanes.map((l) => `<button type="button" class="eap-tab${l.id === lane.id ? " active" : ""}" role="tab" id="eapLane-${l.id}" data-lane="${l.id}" aria-selected="${l.id === lane.id}" tabindex="${l.id === lane.id ? 0 : -1}">${esc(l.label)}</button>`).join("")}</div>
         <p class="eap-muted" id="eapLaneHelp">${esc(lane.help)}</p><div id="eapStaleLane" ${lane.id === "stale" ? "" : "hidden"}></div>` : ""}
       <div class="eap-toolbar" role="search">
@@ -660,7 +671,7 @@ export function createProgrammeUi(host) {
 
   function productRowHtml(it, selectMode) {
     const overall = M.describeOverallStatus(it.overall_status);
-    const next = M.describeNextAction(it.next_required_action);
+    const next = M.describeNextAction(it.next_required_action, it);
     const doc = W.documentsStateOf(it);
     const checked = S.list.selected.has(it.product_id);
     const docBadge = doc.supportRequired ? badge(doc.support.label === "Verified" ? "Documents verified" : doc.support.label, doc.support.tone) : badge(doc.approved.label, doc.approved.tone);
@@ -828,7 +839,7 @@ export function createProgrammeUi(host) {
       if (item === STALE) return;
       S.serverStatus.set(item.product_id, { overall: item.overall_status, next: item.next_required_action, asOf: item.asOf });
       ctx.q(".eap-dialog-title").textContent = item.canonical_product_name || `Product ${item.product_id}`;
-      const next = M.describeNextAction(item.next_required_action);
+      const next = M.describeNextAction(item.next_required_action, item);
       ctx.body.innerHTML = `${W.statusSummaryHtml(item, { roles: roles(), portalAvailable: portalAvailable(), freshness: `As of ${M.formatIst(item.asOf)}` })}
         <h4>Outstanding</h4>${W.blockersHtml(item)}<h4>Portal stages</h4>${W.stageMatrixHtml(item, { portalAvailable: portalAvailable() })}${W.techDrawerHtml(item)}`;
       const foot = ctx.el.querySelector(".eap-dialog-foot");
@@ -912,6 +923,7 @@ export function createProgrammeUi(host) {
     view().innerHTML = `<div class="eap-view" data-view="outstanding">
       <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Outstanding requirements</h2><p class="eap-muted">Every requirement that is stopping products from being complete, with what to do about it. A product can have several, so counts overlap.</p></div>
         <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-summary">${iconHtml("refresh", 16)} Refresh</button></div></div>
+      ${viewTabsHtml("outstanding")}
       <div class="eap-toolbar"><label class="eap-field eap-inline"><span>Area</span><select id="eapOutCat" class="eap-control"><option value="">All areas</option>${cats.map((c) => `<option value="${c}"${S.outstanding.category === c ? " selected" : ""}>${esc(M.BLOCKER_CATEGORY_COPY[c].label)}</option>`).join("")}</select></label>
         <div class="eap-search"><label class="eap-sr-only" for="eapOutSearch">Search requirements</label>${iconHtml("search", 16)}<input id="eapOutSearch" type="search" placeholder="Search requirements" value="${esc(S.outstanding.text)}" autocomplete="off" /></div></div>
       <div id="eapOutBody" aria-live="polite">${loadingHtml("Loading requirements\u2026")}</div></div>`;
@@ -1185,7 +1197,7 @@ export function createProgrammeUi(host) {
     if (badges && id) {
       badges.querySelector("#eapHeaderStatus")?.remove();
       const o = data ? M.describeOverallStatus(data.overall_status) : null;
-      const next = data ? M.describeNextAction(data.next_required_action) : null;
+      const next = data ? M.describeNextAction(data.next_required_action, data) : null;
       badges.insertAdjacentHTML("afterbegin", `<span id="eapHeaderStatus" class="eap-header-status">${o ? badge(o.label, o.tone, { title: o.help }) : status === "error" ? badge("Server status unavailable", "neutral") : badge("Checking server status\u2026", "neutral")}${next ? `<span class="eap-header-next">Next: ${esc(next.label)}</span>` : ""}</span>`);
     }
   }

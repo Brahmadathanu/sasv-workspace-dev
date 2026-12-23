@@ -574,3 +574,19 @@ test("every blocker code seen in the live programme has plain staff guidance (li
     assert.ok(!/not described by this version/.test(b.action), code);
   }
 });
+
+test("prepare-data next step names the open part and does not pretend nothing exists (Product 148, live fine-tune 2026-12-23)", async () => {
+  const M = await import("../public/shared/js/eaushadhi-programme-model.js");
+  const started = M.describeNextAction("PREPARE_SOURCE_DATA", {
+    product_details: { preparation_status: "IN_PREPARATION" },
+    composition: { preparation_status: "IN_PREPARATION" },
+    qc_register: { preparation_status: "NO_SOURCE" },
+  });
+  assert.equal(started.label, "Complete the data preparation");
+  assert.match(started.detail, /Product Details: in preparation/);
+  assert.match(started.detail, /QC Register: no source data yet/);
+  const fresh = M.describeNextAction("PREPARE_SOURCE_DATA", { product_details: { preparation_status: "NOT_STARTED" }, composition: { preparation_status: "NOT_STARTED" }, qc_register: { preparation_status: "NO_SOURCE" } });
+  assert.equal(fresh.label, "Prepare the source data");
+  assert.equal(M.describeNextAction("PREPARE_SOURCE_DATA").label, "Prepare the source data");
+  assert.equal(M.describeNextAction("PREPARE_SOURCE_DATA", { product_details: { preparation_status: "PREPARED" }, composition: { preparation_status: "PREPARED" }, qc_register: { preparation_status: "PREPARED" } }).detail, M.NEXT_ACTION_COPY.PREPARE_SOURCE_DATA.detail);
+});

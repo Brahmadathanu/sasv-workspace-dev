@@ -36,7 +36,22 @@ export const NEXT_ACTION_COPY = Object.freeze({
   NONE: { label: "Nothing outstanding", detail: "No further action is required.", tab: "overview", needs: null },
 });
 
-export function describeNextAction(code) {
+const PREP_WORDS = { NO_SOURCE: "no source data yet", NOT_STARTED: "not started", IN_PREPARATION: "in preparation" };
+
+/** When the server's next step is to prepare data, say which part is still open (read from the server's own stage preparation states). */
+function prepareDetail(item) {
+  const parts = [["Product Details", item?.product_details], ["Composition", item?.composition], ["QC Register", item?.qc_register]]
+    .filter(([, st]) => st && PREP_WORDS[st.preparation_status])
+    .map(([label, st]) => ({ text: `${label}: ${PREP_WORDS[st.preparation_status]}`, started: st.preparation_status === "IN_PREPARATION" }));
+  if (!parts.length) return null;
+  return { label: parts.some((p) => p.started) ? "Complete the data preparation" : "Prepare the source data", detail: parts.map((p) => p.text).join(" \u00b7 ") };
+}
+
+export function describeNextAction(code, item = null) {
+  if (code === "PREPARE_SOURCE_DATA") {
+    const extra = prepareDetail(item);
+    if (extra) return { ...NEXT_ACTION_COPY.PREPARE_SOURCE_DATA, ...extra, known: true, code };
+  }
   if (code == null) return { label: "Not available", detail: "The server did not report a next step.", tab: "overview", needs: null, known: false, code: null };
   const hit = NEXT_ACTION_COPY[code];
   if (hit) return { ...hit, known: true, code };

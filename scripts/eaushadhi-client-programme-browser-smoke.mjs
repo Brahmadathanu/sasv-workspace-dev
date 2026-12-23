@@ -75,11 +75,14 @@ async function viewportMatrix() {
       else if (w >= 700) check(vis.rail && vis.toggle && !vis.sel && vis.label === "none", `${label}: icon rail with drawer toggle`);
       else check(!vis.rail && vis.sel, `${label}: section selector replaces rail`);
       for (const view of ["products", "review", "outstanding", "activity"]) {
-        if (w >= 700) await h.page.click(`#eaRailList [data-nav="${view}"]`);
+        const nested = view === "review" || view === "outstanding";
+        const railView = nested ? "products" : view;
+        if (w >= 700) await h.page.click(`#eaRailList [data-nav="${railView}"]`);
         else {
           await h.page.click("#eaNavSelBtn");
-          await h.page.click(`#eaNavSheetList [data-nav="${view}"]`);
+          await h.page.click(`#eaNavSheetList [data-nav="${railView}"]`);
         }
+        if (nested) await h.page.click(`.eap-viewtabs [data-nav="${view}"]`);
         await h.page.waitForSelector(`#programmeView [data-view="${view}"]`);
         if (view === "products") await h.page.waitForSelector(".eap-table--products");
         if (view === "outstanding") await h.page.waitForSelector("#eapOutBody table, #eapOutBody .eap-empty");
@@ -317,7 +320,8 @@ async function lanesRailAndViews() {
     await h.page.keyboard.press("End");
     check(await h.page.evaluate(() => document.activeElement?.dataset.nav === "activity" || document.activeElement?.classList.contains("eap-rail-item") === false), "End moves to the last section");
     // Review lanes
-    await h.page.click('#eaRailList [data-nav="review"]');
+    await h.page.click('#eaRailList [data-nav="products"]');
+    await h.page.click('.eap-viewtabs [data-nav="review"]');
     await h.page.waitForSelector("#eapLane-verification");
     await h.page.waitForSelector(".eap-table--products");
     check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_readiness === "PENDING_VERIFICATION", "Review opens on the awaiting-verification lane");
@@ -329,7 +333,7 @@ async function lanesRailAndViews() {
     await h.page.waitForSelector("#eapStaleLane:not([hidden])");
     check(/Content changed after it was approved/.test(await h.page.innerText("#eapLaneHelp")), "stale lane explains what it means");
     // Outstanding requirements
-    await h.page.click('#eaRailList [data-nav="outstanding"]');
+    await h.page.click('.eap-viewtabs [data-nav="outstanding"]');
     await h.page.waitForSelector("#eapOutBody table");
     check(/products can have several|overlap/i.test(await h.page.innerText('[data-view="outstanding"]')), "outstanding view warns that counts overlap");
     const rowsBefore = await h.page.locator("#eapOutBody tbody tr").count();
@@ -406,19 +410,16 @@ async function phoneInteractions() {
   }
 }
 
-async function portalWorklist262() {
+async function railIsTopLevelOnly() {
   const h = await launchHarness();
   try {
     await h.open();
-    await h.page.click('#eaRailList [data-nav="portal"]');
-    await h.page.waitForSelector("#worklistTabs [data-worklist-queue]");
-    await h.page.click('#worklistTabs [data-worklist-queue="DONE"]');
-    await h.page.waitForSelector("#worklistBody tr[data-product-id]");
-    await h.page.waitForSelector('#worklistBody tr[data-product-id="262"] td.eap-wl-cell .eap-badge', { timeout: 8000 });
-    const row = await h.page.innerText('#worklistBody tr[data-product-id="262"]');
-    check(/Portal outcome to reconcile/.test(row), "Product 262 shows the server status next to the legacy worklist row", row);
-    check(!/Server: Complete/.test(row), "Product 262 is never shown as server-complete");
-    await shot(h.page, "portal-worklist-262-1440x900", { w: 1440, h: 900 });
+    const ids = await h.page.evaluate(() => [...document.querySelectorAll("#eaRailList [data-nav]")].map((e) => e.dataset.nav));
+    check(JSON.stringify(ids) === JSON.stringify(["overview", "products", "terminology", "activity"]), "rail lists top-level sections only (Review, Outstanding and the retired Portal Worklist are not rail entries)", ids.join(","));
+    await h.page.click('#eaRailList [data-nav="products"]');
+    await h.page.click('.eap-viewtabs [data-nav="outstanding"]');
+    await h.page.waitForSelector("#eapOutBody table");
+    check(await h.page.evaluate(() => document.querySelector('#eaRailList [data-nav="products"]').classList.contains("active")), "Licensed Products stays selected in the rail while a nested view is open");
   } finally {
     await h.close();
   }
@@ -447,7 +448,7 @@ async function reducedMotionAndNetwork() {
   }
 }
 
-const steps = [viewportMatrix, overviewAndDrilldown, productsInteractions, workspaceAndDocuments, lanesRailAndViews, viewOnlyAndErrors, phoneInteractions, portalWorklist262, reducedMotionAndNetwork];
+const steps = [viewportMatrix, overviewAndDrilldown, productsInteractions, workspaceAndDocuments, lanesRailAndViews, viewOnlyAndErrors, phoneInteractions, railIsTopLevelOnly, reducedMotionAndNetwork];
 for (const step of steps) {
   try {
     await step();

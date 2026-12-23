@@ -68,7 +68,7 @@ export function actorLine(actionInfo, roles, { portalAvailable }) {
 
 export function statusSummaryHtml(item, { roles = null, portalAvailable = false, freshness = "" } = {}) {
   const overall = describeOverallStatus(item.overall_status);
-  const next = describeNextAction(item.next_required_action);
+  const next = describeNextAction(item.next_required_action, item);
   const id = item.licence_identity || {};
   return `<div class="eap-status-card" data-testid="server-status">
     <div class="eap-status-top">
