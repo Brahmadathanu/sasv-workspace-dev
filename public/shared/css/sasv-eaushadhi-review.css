@@ -4364,14 +4364,15 @@ body.sasv-eaushadhi-review .ea-user {
   gap: 6px;
   box-sizing: border-box;
   min-height: var(--sasv-control-md, 36px);
-  padding: 0 10px;
-  border: 1px solid var(--sasv-control-border);
-  border-radius: var(--sasv-radius-sm, 6px);
-  background: var(--sasv-control-bg, var(--sasv-surface));
-  color: var(--sasv-text);
+  padding: 0 4px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--sasv-text-secondary);
   font-size: var(--sasv-text-sm, 0.8125rem);
-  font-weight: var(--sasv-fw-semibold);
+  font-weight: 500;
   white-space: nowrap;
+  cursor: default;
 }
 body.sasv-eaushadhi-review .ea-user .sasv-icon {
   flex: none;
