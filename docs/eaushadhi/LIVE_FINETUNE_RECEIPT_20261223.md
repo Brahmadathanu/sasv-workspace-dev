@@ -21,6 +21,11 @@ Orientation, acceptance recording, a signed-in READ-ONLY live review of the PWA 
 | U-1 | Usability | Outstanding Requirements and product dialogs showed "This requirement is not described by this version of the page" for 10 of 22 live codes (up to 930 products each), including the top-five items | Plain guidance added to the existing `BLOCKER_CODE_COPY` table in `eaushadhi-programme-model.js` (no new layer; server codes unchanged). Verified live: 0 of 22 unresolved. Test added |
 | U-2 | Usability/status consistency | Product 262 Overview/Readiness said "No QC preparation saved yet" while the server stage table says QC prepared 1/1 and approved (the PWA never reads the Electron-only QC preparation) | In the web version the line now says QC preparation is read in the SASV desktop app and that the stage status above is the server record. `eaushadhi-review-control.js` |
 
+| C-1 | Cosmetic / responsive | Product workspace header kept one row until the narrow breakpoint, so at ~800 px the title column collapsed and the category path stacked one word per line | `.product-header` wraps; `.product-identity` basis 18rem (`sasv-eaushadhi-review.css`). Verified live: header 72 px, title column 578 px. Before: stacked column (screenshot taken in session, not stored) |
+
+## Viewer account pass (read-only, same day, 10:53-10:58 IST)
+Header "Signed in as View only"; banner "Read-only access... save, verify, and promote actions are disabled". Programme counts identical to the editor view. Licensed Products: no "Select products to prepare" button. Product 262 dialog: "Who can act: an editor. You cannot do this. You have view-only access."; Your access: Viewer (read-only). Product Details (17 controls), Composition and Pharmacological Action (46) all disabled; Documents: "You have view-only access, so documents cannot be added or checked" with upload/verify disabled, only read actions (Open copy, Copy) enabled; Readiness: 5 disabled; Reference Dictionary: read-only. Documents tab for 262: approved product copy Registered (digest, "not a trusted byte check"), shelf-life support document Missing, "1 of 2 required documents complete" - consistent with the list. Not re-run live: real verifier 401/403/404 (owner recorded these on 21 Dec; no call was made from this session, to avoid using the session token outside the page).
+
 ## Observations not changed
 - O-1 (usability, deferred): Portal Worklist chips (To verify 435, Awaiting approval 4, ...) come from the older review checklist and differ from programme status (awaiting verification 0). The page labels them as reference only. Consider hiding or renaming in a later pass.
 - O-2 (cosmetic, deferred): the server returns both ACTIONS_MISSING and PHARMACOLOGICAL_ACTION_MISSING, so "Pharmacological action missing" appears twice per product. Server-side duplication; not altered in the client.
@@ -58,7 +63,7 @@ Remaining ~50 worker smokes, the full EI/PMR/Fill Planner suites and ESLint were
 No usability, permission, performance or cosmetic defect has been identified, because no live review occurred. None is claimed absent.
 
 ## Owner-action register (single list)
-1. Viewer-account pass: sign in as a viewer (no edit right) so viewer/editor separation and the verifier 401/403/404 responses can be reviewed live. The editor pass is done.
+1. Viewer-account and editor passes are done. Optional: repeat the verifier 401/403/404 check on a real or disposable document when item 2 or 3 is authorised.
 2. Supply a genuine supporting-document PDF with its true provenance, and authorise registration plus byte verification for a named product.
 3. Authorise a disposable fixture (name the product/asset) for the changed-object test.
 4. Provide the Product 262 portal read-only evidence and authorise the read-only reconciliation run.

@@ -489,14 +489,15 @@ body.sasv-eaushadhi-review tbody tr.queue-row:focus-visible {
 
 body.sasv-eaushadhi-review .product-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 12px;
   margin-bottom: 8px;
 }
 
 body.sasv-eaushadhi-review .product-identity {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 18rem;
+  min-width: min(18rem, 100%);
 }
 
 body.sasv-eaushadhi-review .product-identity h2 {
