@@ -115,6 +115,16 @@ export const BLOCKER_CODE_COPY = Object.freeze({
   DOCUMENT_MISMATCH: ["Portal document differs", "Reconcile the attached document."],
   ACTIVE_RUN: ["A portal run is in progress", "Wait for the active run, or open it to resume."],
   QC_PORTAL_VERIFICATION_PENDING: ["QC portal verification pending", "Verify the QC Register on the portal."],
+  APPROVED_FORMULATION_MISSING: ["Approved formulation missing", "Open the product and approve its formulation."],
+  COMPOSITION_TITLE_MISSING: ["Composition title missing", "Open the product and enter the composition title."],
+  CONTROLLED_DECLARATION_UNVERIFIED: ["Controlled declaration unverified", "Open the product and have the controlled declaration verified."],
+  DISEASES_CONDITIONS_MISSING: ["Diseases and conditions missing", "Open the product and add the diseases and conditions."],
+  PHARMACOLOGICAL_ACTION_MISSING: ["Pharmacological action missing", "Open the product and add the pharmacological action."],
+  DOSAGE_FORM_MISSING: ["Dosage form missing", "Open the product and choose the dosage form."],
+  MEDICINE_CLASS_MISSING: ["Medicine class missing", "Open the product and choose the medicine class."],
+  SUBTYPE_MISSING: ["Subtype missing", "Open the product and choose the subtype."],
+  SYSTEM_MISSING: ["System of medicine missing", "Open the product and choose the system of medicine."],
+  BLOCKING_RECONCILIATION_ISSUE: ["Blocking reconciliation issue", "Open the product and resolve the reconciliation issue before any further entry."],
 });
 
 export function describeBlocker(blocker) {

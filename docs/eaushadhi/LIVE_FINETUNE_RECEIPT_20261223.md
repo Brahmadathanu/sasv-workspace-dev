@@ -3,7 +3,29 @@
 Branch `claude/eaushadhi-live-finetune`, cut from origin/main `2a7428d2`. One isolated worktree; unrelated worktrees untouched. Server and client development remain closed; no RPC, server contract, migration or architecture change.
 
 ## Status in one line
-Pass 0 (orientation, acceptance recording, regression baseline, test fix) is complete. **The live authenticated review (sections 2-4 of the assignment) has NOT been performed**: the built-in browser has no signed-in session, and signing in requires the owner's credentials, which the client session must not enter. Nothing below claims live results.
+Orientation, acceptance recording, a signed-in READ-ONLY live review of the PWA surface (owner session, editor/verifier/approver account), two client corrections and regression are complete. No production mutation, portal action, upload or approval was performed. Viewer-account checks, real verifier calls, Electron-only surfaces and the evidence gates remain open (below).
+
+## Live checks performed (23 Dec 2026, 10:31-10:35 IST, server data as read)
+- **Overview:** 931 licensed products. Complete 0, Ready 0, Awaiting approval 0, Awaiting verification 0, Information missing 930, Portal outcome to reconcile 1 (=931). Class split 551+248 Classical, 96+36 Proprietary = 931. Step table consistent (Product Details/Composition verified on portal 1, QC Register 0, fully complete 0). "No product is complete yet" statement correct.
+- **Licensed products:** 50 per page, 19 pages, search by ID, active-filter chips, per-page control, card layout in the narrow pane. Rows consistent with overview.
+- **Product 262 Karpooradi Thailam (Proprietary):** Product Details and Composition verified on portal, QC Register Approved (not portal verified), Documents Missing, next step "Reconcile the portal outcome", 2 outstanding (AMBIGUOUS_SAVE_UNRECONCILED; SHELF_LIFE_SUPPORT_DOCUMENT_MISSING). Not shown as complete anywhere. Missing data, pending portal verification and ambiguous outcome are visibly distinct.
+- **Classical example (ID 1 Abhayarishtam):** 16 outstanding, no shelf-life support-document requirement (correct for Classical); Proprietary 262 has it (correct).
+- **Other sections opened:** Terminology (33 source references, mapping required), Review (0 awaiting verification, consistent with overview), Portal Worklist, Outstanding Requirements (22), Activity (honest note that no audit read endpoint exists).
+- **Narrow screen:** 375x812 overview: no horizontal overflow, controls reachable. Automated 10-viewport smoke (1440x900 to 320x640, 125%/200% zoom) 221/221.
+- **Electron-only surfaces** (QC Register, worker, Foundation Check) correctly report "available only in the SASV Electron app" in the PWA.
+
+## Corrections made
+| ID | Class | Finding | Fix |
+|---|---|---|---|
+| F-1 | Functional (test portability) | peq-pwa.test.mjs Windows path | `fileURLToPath`; assertion unchanged |
+| U-1 | Usability | Outstanding Requirements and product dialogs showed "This requirement is not described by this version of the page" for 10 of 22 live codes (up to 930 products each), including the top-five items | Plain guidance added to the existing `BLOCKER_CODE_COPY` table in `eaushadhi-programme-model.js` (no new layer; server codes unchanged). Verified live: 0 of 22 unresolved. Test added |
+| U-2 | Usability/status consistency | Product 262 Overview/Readiness said "No QC preparation saved yet" while the server stage table says QC prepared 1/1 and approved (the PWA never reads the Electron-only QC preparation) | In the web version the line now says QC preparation is read in the SASV desktop app and that the stage status above is the server record. `eaushadhi-review-control.js` |
+
+## Observations not changed
+- O-1 (usability, deferred): Portal Worklist chips (To verify 435, Awaiting approval 4, ...) come from the older review checklist and differ from programme status (awaiting verification 0). The page labels them as reference only. Consider hiding or renaming in a later pass.
+- O-2 (cosmetic, deferred): the server returns both ACTIONS_MISSING and PHARMACOLOGICAL_ACTION_MISSING, so "Pharmacological action missing" appears twice per product. Server-side duplication; not altered in the client.
+- O-3: Product dialog shows Product 262 execution panels (Start/Resume Product Details) inside Technical details; disabled in the PWA. Acceptable.
+- Screenshots: the pane's screenshot lagged by one action during the review, so no before/after image files are attached; before/after is evidenced by the extracted text above.
 
 ## Done
 - Owner acceptance of v6.9.0 (six upgrade checks) recorded in `ELECTRON_690_RELEASE_PREPARATION_20261222.md`, `MASTER_PROGRAMME.md`, `CHANGELOG_DECISIONS.md`. Recorded on the owner's statement; no separate machine evidence.
@@ -36,7 +58,7 @@ Remaining ~50 worker smokes, the full EI/PMR/Fill Planner suites and ESLint were
 No usability, permission, performance or cosmetic defect has been identified, because no live review occurred. None is claimed absent.
 
 ## Owner-action register (single list)
-1. **Sign in** to the preview at `http://127.0.0.1:5230/public/shared/e-aushadhi-review-control.html` (static server of this worktree, real Supabase) in the browser pane, as editor; later as viewer. Then the live read-only pass (counts, readiness, Classical/Proprietary requirements, viewer/editor separation, verifier 401/403/404, narrow screens, Electron worker panel) can run in one session.
+1. Viewer-account pass: sign in as a viewer (no edit right) so viewer/editor separation and the verifier 401/403/404 responses can be reviewed live. The editor pass is done.
 2. Supply a genuine supporting-document PDF with its true provenance, and authorise registration plus byte verification for a named product.
 3. Authorise a disposable fixture (name the product/asset) for the changed-object test.
 4. Provide the Product 262 portal read-only evidence and authorise the read-only reconciliation run.

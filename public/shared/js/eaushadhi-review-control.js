@@ -8976,6 +8976,7 @@ function qcReadinessSummaryText() {
   if (!isFirstControlledEntryProduct(state.selectedProductId)) {
     return "QC Register entry is available for Product 262 only in this release.";
   }
+  if (!state.qcPrepServer && !state.qcPrepLoading && !workerApiAvailable()) return "QC preparation is read in the SASV desktop app. The QC Register stage status above is the server record.";
   if (!state.qcPrepServer && !state.qcPrepLoading) return "No QC preparation saved yet.";
   const openChecks = qcPrepLocalHints(qcPrepForm()).length;
   const registered = qcRegisteredReport(state.qcPrepServer?.preparation_id);

@@ -564,3 +564,13 @@ test("proprietary fixture: missing support document is a document blocker with t
   assert.equal(describeNextAction(p.next_required_action).tab, "documents");
   assert.equal(describeDocumentState(p.attachment_status.shelf_life_support_document).label, "Missing");
 });
+
+test("every blocker code seen in the live programme has plain staff guidance (live acceptance 2026-12-23)", () => {
+  const liveCodes = ["APPROVED_FORMULATION_MISSING", "COMPOSITION_TITLE_MISSING", "CONTROLLED_DECLARATION_UNVERIFIED", "DISEASES_CONDITIONS_MISSING",
+    "PHARMACOLOGICAL_ACTION_MISSING", "DOSAGE_FORM_MISSING", "MEDICINE_CLASS_MISSING", "SUBTYPE_MISSING", "SYSTEM_MISSING", "BLOCKING_RECONCILIATION_ISSUE"];
+  for (const code of liveCodes) {
+    const b = describeBlocker({ category: "MISSING_DATA", code });
+    assert.equal(b.known, true, code);
+    assert.ok(!/not described by this version/.test(b.action), code);
+  }
+});
