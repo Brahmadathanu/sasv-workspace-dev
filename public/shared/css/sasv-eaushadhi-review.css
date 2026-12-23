@@ -4359,3 +4359,20 @@ body.sasv-eaushadhi-review select.sasv-control:disabled {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* Overview dashboard: status tiles (exclusive statuses) */
+.eap-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  margin-top: var(--sasv-space-3);
+}
+.eap-kpi .eap-stat-label {
+  display: flex;
+  align-items: center;
+  gap: var(--sasv-space-2);
+}
+.eap-kpi .eap-stat-value {
+  font-size: var(--sasv-text-xl, 1.5rem);
+}
+.eap-table thead th.eap-r {
+  text-align: right;
+}

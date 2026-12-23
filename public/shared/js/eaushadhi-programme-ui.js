@@ -376,7 +376,6 @@ export function createProgrammeUi(host) {
     const bar = total > 0
       ? `<div class="eap-bar" role="img" aria-label="${esc(segs.filter((s) => s.n > 0).map((s) => `${s.info.label}: ${s.n}`).join(", ") || "No products")}">${segs.filter((s) => s.n > 0).map((s) => `<span class="eap-bar-seg eap-tone-${s.info.tone}" style="flex:${s.n} 1 0"></span>`).join("")}</div>`
       : `<p class="eap-muted">There are no licensed products to show.</p>`;
-    const partitionRows = segs.map((s) => `<li><span class="eap-swatch eap-tone-${s.info.tone}" aria-hidden="true"></span><span class="eap-part-label">${s.n > 0 ? drill(s.info.label, M.partitionDrilldown(s.k), s.n) : esc(s.info.label)}</span><span class="eap-num">${esc(s.n)}</span></li>`).join("");
     const pct = (k) => M.formatPercent(data.percentages[k]);
     const card = (label, n, { filters, percent, hint } = {}) => `<div class="eap-stat">
         <span class="eap-stat-label">${filters ? drill(label, filters, n) : esc(label)}</span>
@@ -384,26 +383,30 @@ export function createProgrammeUi(host) {
         ${percent ? `<span class="eap-stat-pct">${esc(percent)}</span>` : ""}${hint ? `<span class="eap-muted">${esc(hint)}</span>` : ""}</div>`;
     const topBlockers = data.blockerBreakdown.slice(0, 5);
     const unknown = data.unknownFields.length ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The server sent fields this page does not display (${esc(data.unknownFields.join(", "))}). They were ignored.</p>` : "";
+    const tile = (k) => {
+      const n = data.partition[k];
+      const info = M.describeOverallStatus(k);
+      return `<div class="eap-stat eap-kpi"><span class="eap-stat-label"><span class="eap-swatch eap-tone-${info.tone}" aria-hidden="true"></span>${n > 0 ? drill(info.label, M.partitionDrilldown(k), n) : esc(info.label)}</span>
+        <span class="eap-stat-value">${esc(n)}</span></div>`;
+    };
+    const stageRows = [["Product Details", data.stagePortalReady.product_details, c.product_details_verified_count, M.SUMMARY_DRILLDOWNS.product_details_verified_count],
+      ["Composition", data.stagePortalReady.composition, c.composition_verified_count, M.SUMMARY_DRILLDOWNS.composition_verified_count],
+      ["QC Register", data.stagePortalReady.qc_register, c.qc_register_verified_count, M.SUMMARY_DRILLDOWNS.qc_register_verified_count]];
     body.innerHTML = `${summaryStaleHtml()}${error ? errorBlockHtml(error, "refresh-summary", "") : ""}${unknown}
       <section class="eap-card" aria-labelledby="eapPartT"><h3 id="eapPartT">Where every licensed product stands</h3>
-        <p class="eap-muted">${esc(total)} licensed products. Each product is counted once.</p>${bar}<ul class="eap-partition">${partitionRows}</ul>
-        ${c.fully_complete_count === 0 ? `<p class="eap-muted">No product is complete yet. A product is complete only when Product Details, Composition and QC Register are all verified on the portal, with nothing outstanding.</p>` : ""}</section>
-      <section class="eap-card" aria-labelledby="eapProgT"><h3 id="eapProgT">Progress by step</h3>
+        <p class="eap-muted">${esc(total)} licensed products. Each product is counted once, in exactly one status below.</p>${bar}
+        <div class="eap-stat-grid eap-kpis">${["MISSING_DATA", "PENDING_VERIFICATION", "PENDING_APPROVAL", "PORTAL_ENTRY_PENDING", "EXECUTION_BLOCKED", "IDENTITY_CONFLICT", "COMPLETE"].map(tile).join("")}</div>
+        ${c.fully_complete_count === 0 ? `<p class="eap-muted">No product is complete yet. A product is complete only when Product Details, Composition and QC Register are all verified on the portal, with nothing outstanding.</p>` : ""}
+        <p class="eap-muted">Ready for portal entry means the data is prepared and approved. It is not the same as entered on the portal.</p></section>
+      <section class="eap-card" aria-labelledby="eapProgT"><h3 id="eapProgT">Progress by portal step</h3>
         <p class="eap-muted">A product can count in several rows here, so these numbers must not be added together.</p>
+        <div class="eap-table-scroll"><table class="eap-table eap-table--stack"><thead><tr><th scope="col">Portal step</th><th scope="col" class="eap-r">Ready for portal entry</th><th scope="col" class="eap-r">Entered and verified on the portal</th></tr></thead><tbody>${stageRows.map(([l, ready, done, f]) => `<tr><td data-label="Portal step">${esc(l)}</td><td class="eap-r" data-label="Ready for portal entry">${esc(ready)}</td><td class="eap-r" data-label="Entered and verified on the portal">${done > 0 ? drill(String(done), f, done) : esc(done)}</td></tr>`).join("")}</tbody></table></div>
         <div class="eap-stat-grid">
           ${card("Source data complete", c.source_complete_count, { percent: pct("source_complete") })}
           ${card("Verified by a reviewer", c.verification_complete_count, { percent: pct("verification_complete") })}
           ${card("Approved", c.approval_complete_count, { percent: pct("approval_complete") })}
           ${card("Ready for portal entry (all steps)", c.portal_ready_count, { filters: { readiness: "PORTAL_READY" } })}
-          ${card("Product Details verified on portal", c.product_details_verified_count, { filters: M.SUMMARY_DRILLDOWNS.product_details_verified_count })}
-          ${card("Composition verified on portal", c.composition_verified_count, { filters: M.SUMMARY_DRILLDOWNS.composition_verified_count })}
-          ${card("QC Register verified on portal", c.qc_register_verified_count, { filters: M.SUMMARY_DRILLDOWNS.qc_register_verified_count })}
-          ${card("Fully complete", c.fully_complete_count, { filters: { readiness: "COMPLETE" }, percent: pct("fully_complete") })}
         </div></section>
-      <section class="eap-card" aria-labelledby="eapReadyT"><h3 id="eapReadyT">Data ready for portal entry, by stage</h3>
-        <p class="eap-muted">Ready means the data is prepared and approved. It does not mean entry is authorised.</p>
-        <ul class="eap-plain">${[["Product Details", data.stagePortalReady.product_details], ["Composition", data.stagePortalReady.composition], ["QC Register", data.stagePortalReady.qc_register]].map(([l, n]) => `<li><span>${esc(l)}</span><strong class="eap-num">${esc(n)}</strong></li>`).join("")}
-        <li><span>Products with a portal run in progress</span><strong class="eap-num">${esc(c.active_run_product_count)}</strong></li></ul></section>
       <section class="eap-card" aria-labelledby="eapTopT"><h3 id="eapTopT">Biggest outstanding requirements</h3>
         <p class="eap-muted">Products can have several requirements, so counts overlap.</p>
         ${topBlockers.length ? `<ul class="eap-plain">${topBlockers.map((b) => { const d = M.describeBlocker(b); return `<li><span>${drill(d.label, M.blockerDrilldown(b.code), b.products)}<span class="eap-sub">${esc(d.categoryLabel)}</span></span><strong class="eap-num">${esc(b.products)}</strong></li>`; }).join("")}</ul>
