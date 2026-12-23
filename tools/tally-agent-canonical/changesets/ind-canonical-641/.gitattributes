@@ -1,0 +1,4 @@
+# agent files are shipped byte-for-byte (their line endings are part of the SHA-256 contract)
+files/** -text
+*.json -text
+PREIMAGE_SHA256.txt -text
