@@ -44,9 +44,13 @@ Server-side file type check (including whether non-PDF test reports are accepted
 
 ## Layer 2 - Statutory / regulatory
 
-**None supplied yet.** Required from the owner or regulatory affairs before A1 is superseded: the rule or notification text and source establishing (a) whether a stability study/test report is required for Classical products, for Proprietary products, or both, and (b) whether any additional shelf-life document beyond that report is required for Proprietary products. Portal behaviour in Layer 1 is not offered as regulatory proof.
+**Statutory source: none supplied yet.** Superseding A1 rests on the owner determination below (Layer 3) pending the citation. Required from the owner or regulatory affairs, as audit trail: the rule or notification text and source establishing (a) whether a stability study/test report is required for Classical products, for Proprietary products, or both, and (b) whether any additional shelf-life document beyond that report is required for Proprietary products. Portal behaviour in Layer 1 is not offered as regulatory proof.
 
-## Layer 3 - Internal decisions (context)
+## Layer 3 - Internal decisions
+
+**Owner determination, 2026-12-24 (stated in the working session): only Proprietary products require a stability report.** Consistent with, but not proved by, the Layer 1 observations (accelerated protocols hidden for Classical; `N/A` protocol offered). Supersedes A1; see plan section 16.
+
+Context:
 
 A1 (Proprietary: approved copy + separate byte-verified shelf-life support document; Classical not blocked), A2 (Product Details, Composition and QC Register mandatory for every licensed product, no NOT_APPLICABLE), and the 23 Dec owner correction (the portal's Test Report is the shelf-life evidence).
 
