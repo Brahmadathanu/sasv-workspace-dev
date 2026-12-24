@@ -310,14 +310,14 @@ CREATE VIEW app_private.v_ind_item_month_evidence WITH (security_invoker=true) A
  WITH al AS MATERIALIZED (   -- the mapped Tally aliases with the number of CURRENT names of their item and kind, counted once by a window over the alias set (never a per-row subquery or join)
   SELECT x.id, x.inv_stock_item_id, x.source_kind, x.alias_key, x.is_current_stock_alias,
          (count(*) FILTER (WHERE x.is_current_stock_alias) OVER (PARTITION BY x.inv_stock_item_id, x.source_kind))::integer n_current
-  FROM public.inv_stock_item_alias x WHERE x.source_system='tally' AND x.status='mapped' AND x.inv_stock_item_id IS NOT NULL
+  FROM public.inv_stock_item_alias x WHERE x.source_system='tally' AND x.status='mapped'   -- (an item id that is NULL is excluded by the join below, not here: three correlated filters here made the planner underestimate this set tenfold and pick a nested loop)
  ), j AS (
   SELECT a.inv_stock_item_id item_id, a.id alias_id, a.is_current_stock_alias cur, a.source_kind, t.fy_start_date, t.month_start_date, t.month_label,
          public.normalise_alias_key(t.tally_item_name) nkey, t.tally_item_name, t.out_qty_value, t.uom_text, t.provenance, s.default_uom_id,
          app_private.ind_source_uom_v1(a.inv_stock_item_id,t.uom_text) src_uom, a.n_current
   FROM public.tally_ind_monthly_consumption t
   JOIN al a ON a.alias_key=public.normalise_alias_key(t.tally_item_name)
-    AND a.source_kind=CASE WHEN t.source_group='FUEL' THEN 'fuel' ELSE 'consumable' END
+    AND a.source_kind=CASE WHEN t.source_group='FUEL' THEN 'fuel' ELSE 'consumable' END AND a.inv_stock_item_id IS NOT NULL
   JOIN public.inv_stock_item s ON s.id=a.inv_stock_item_id
   WHERE t.observation_state='OBSERVED'
  ), g AS (

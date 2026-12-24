@@ -25,7 +25,7 @@ BEGIN
   IF to_regprocedure(r.o) IS NULL OR md5(pg_get_functiondef(to_regprocedure(r.o)))<>r.h THEN RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: % differs from the migration post-image; refusing to overwrite it',r.o; END IF;
  END LOOP;
  FOR r IN SELECT * FROM (VALUES
-  ('app_private.v_ind_item_month_evidence','9b0518e1645a7197ac2bb505f40ce2b0'),
+  ('app_private.v_ind_item_month_evidence','8e133c4a70981fd21637b0aec6c6b37d'),
   ('public.v_item_consumption_ind_monthly','0bd9ed1ebe05fd138309026d534683f6'),
   ('public.v_stock_current_by_item','9d4a14d0226784f701ae44d42c77cf01')
  ) v(o,h) LOOP

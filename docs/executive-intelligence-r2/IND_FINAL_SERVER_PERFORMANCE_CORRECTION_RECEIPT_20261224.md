@@ -35,7 +35,7 @@ Preserved exactly (the whole functional acceptance is unchanged and green on PG1
 
 Every consumer of the evidence layer and every per-row construct of the new objects was reviewed: `ind_history_months_v1` (now a plain filter), `v_item_consumption_ind_monthly` and therefore `v_item_consumption_monthly_by_item` (full outer join on item and month; unchanged), `ind_requirement_core_v1` (`obs_months`, `mo`, `run`, `history`, `evrev` use the window flag and are evaluated once; the 12-month run is a join, not a per-item `EXISTS`), `ind_priority_v1` (one core call, `MATERIALIZED`), `exception_diagnostics_v1` (missing months per item by `array_agg`; latest snapshot by join), `ind_fy_close_readiness_v1` (close-month reads are `MATERIALIZED` once), and `proc_pec_s5_review_plan` through the shared core. No correlated reference to an aggregated relation remains in the changed objects. Remaining per-row work is index lookups by primary key (stock item and classification) and the SECURITY DEFINER unit lookup `ind_source_uom_v1` (one row per consumption row, constant cost).
 
-Known limits, stated plainly: (a) plans for some PL/pgSQL-internal statements are estimate-driven; the acceptance measures end-to-end time, plans and loops rather than pinning a plan; (b) `ind_fy_close_readiness_v1` at 20x takes 1.2 s on PG17 but 56 ms on PG16 (a plan difference); it is bounded by the same absolute limit and is the least scalable path; (c) the stock view and `v_item_consumption_monthly_by_item` still read the legacy movement paths, whose cost (about 0.5 s on the live project today) is outside this change.
+Known limits, stated plainly: (a) plans for some PL/pgSQL-internal statements are estimate-driven; the acceptance measures end-to-end time, plans and loops rather than pinning a plan; (b) plan choice still depends on row estimates: a first revision of this correction let the planner underestimate the alias set tenfold (three correlated filters) and pick a nested loop, which made `ind_fy_close_readiness_v1` take 1.2 s at 20x on PG17 (56 ms on PG16) and diagnostics 4.9 s; moving the `inv_stock_item_id IS NOT NULL` test from the alias CTE into the join corrected the estimate (readiness 47 ms, diagnostics 2.6 s on PG17). The acceptance therefore measures end-to-end time on both majors and the deployment probe is the final guard; (c) the stock view and `v_item_consumption_monthly_by_item` still read the legacy movement paths, whose cost (about 0.5 s on the live project today) is outside this change.
 
 ## 4. Production-scale acceptance (new, in CI on PG16 and PG17)
 
@@ -55,18 +55,18 @@ Results, PG17 (production is PG 17.4), pre-correction baseline vs corrected, mil
 
 | call | S1 base | S1 now | S2 base | S2 now | S3 base | S3 now |
 |---|---:|---:|---:|---:|---:|---:|
-| ind_history_months_v1 | 1.3 | 126* | 6.7 | 68 | 15.8 | 205 |
-| v_item_consumption_ind_monthly | 4.0 | 20 | 103 | 234 | 179 | 1,154 |
-| v_stock_current_by_item | 11.7 | 5.0 | 166 | 25 | 1,401 | 30 |
-| ind_requirement_core_v1 | 31 | 225 | 427 | 462 | > 60,000 | 2,850 |
-| ind_priority_v1 | 29 | 216 | 421 | 476 | n/m | 2,960 |
-| exception_diagnostics_v1 | 28 | 716 | 459 | 754 | n/m | 4,949 |
-| proc_pec_s5_review_plan | 26 | 212 | 414 | 476 | 241,171 | 2,927 |
-| ind_fy_close_readiness_v1 | - | 4.2 | - | 13.8 | - | 1,243 |
+| ind_history_months_v1 | 1.6 | 122* | 5.9 | 69 | 15.4 | 210 |
+| v_item_consumption_ind_monthly | 5.0 | 20 | 94 | 235 | 168 | 1,274 |
+| v_stock_current_by_item | 14.6 | 5.2 | 148 | 28 | 1,395 | 29 |
+| ind_requirement_core_v1 | 39 | 237 | 382 | 479 | > 60,000 | 1,800 |
+| ind_priority_v1 | 31 | 206 | 389 | 460 | n/m | 1,822 |
+| exception_diagnostics_v1 | 36 | 711 | 405 | 785 | n/m | 2,599 |
+| proc_pec_s5_review_plan | 34 | 208 | 390 | 493 | 241,171 | 1,845 |
+| ind_fy_close_readiness_v1 | - | 4.3 | - | 15 | - | 47 |
 
-\* first call of a cold session; 15 ms on PG16 and on a warm session. S1 values were taken with PG16 and PG17 running concurrently on one workstation, so they are an upper bound. Baseline S3 core/PEC were measured once (core exceeded 60 s; PEC 241 s) and are not re-run on every acceptance. The pre-correction functions grow superlinearly by themselves; the corrected implementation is linear to sub-linear (S3 core 2.9 s for 13.6x the S1 item count).
+\* first call of a cold session; 15 ms on PG16 and on a warm session. S1 values were taken with PG16 and PG17 running concurrently on one workstation, so they are an upper bound. Baseline S3 core/PEC were measured once (core exceeded 60 s; PEC 241 s) and are not re-run on every acceptance. The pre-correction functions grow superlinearly by themselves; the corrected implementation is linear to sub-linear (S3 core 1.8 s for 14x the S1 item count).
 
-PG16 results (`final55416`) are equivalent (S3: consumption view 1.5 s, core 3.8 s, diagnostics 4.7 s, readiness 56 ms; S1 diagnostics 149 ms).
+PG16 results are equivalent (S3: consumption view 1.3 s, core 3.5 s, diagnostics 4.1 s, readiness 56 ms; S1 diagnostics 186 ms). Both runs were made concurrently on one workstation; the hosted CI values are in the PR closing comment.
 
 ## 5. Storage, workload, source of truth
 
@@ -76,11 +76,11 @@ No table, index, cache, materialised view, job or cron entry is added; the evide
 
 | Path | git blob | SHA-256 |
 |---|---|---|
-| supabase/migrations/20261224100000_ind_final_planning_correction_641.sql | 63f5152efb072c0b034e8893a5f6e512785bc10f | 90510021567856d0047794f41301fbe7914dd45ba9b28e6cfaffc1fe1b7dcd93 |
-| scripts/ind-canonical-641/ind-final-correction-641-rollback.sql | c4841e4982b2621ae3750a60a1bc102fcf1b6236 | bf19f7d8785973c0588dbc74c5d978d3ff3e771a2a02517ff0a8450c2251f79e |
+| supabase/migrations/20261224100000_ind_final_planning_correction_641.sql | 5e26cb017d22d3173579d05acaa26467dc96c678 | 7c81bee362d146eff2e8b1abad10227abc6f798141aabbb4932894834e9eba63 |
+| scripts/ind-canonical-641/ind-final-correction-641-rollback.sql | 46851352272543cf45138b451c626dd9528b8f0c | 6b8117a46adf10d9e24685f17809c6c0b3c3ea96522857b9a2727dda113840ea |
 | scripts/ind-canonical-641/failed-head-3288c769/migration.sql (regression input only, never deployed again) | f588fc8f16973543dade9529a21c9358fa20f628 | e090c042ffcee73edca78ced6dd26bb0ebded71d85210c42378deecba749d65f |
 
-Post-image hashes pinned by the rollback guard (identical on PG16 and PG17): ind_fy_close_readiness_v1 `ea2b87a42181730acac210a7cbaddd56`; ind_history_months_v1 `6881efffcc76ed4c1d4b7922d5e0f242`; ind_requirement_core_v1 `2ca5f8e0e0209013123a745452677472`; ind_source_uom_v1 `0465f79edaa18b406fcf98812c508a96`; inv_alias_lifecycle_guard_v1 `661d9bbf4496fb07c02dd673fdc522f3`; exception_diagnostics_v1 `3147b48a723912e372b99a80471d3d60`; ind_priority_v1 `0d88e6a79aa6df166fff9dec206c4166`; v_ind_item_month_evidence `9b0518e1645a7197ac2bb505f40ce2b0`; v_item_consumption_ind_monthly `0bd9ed1ebe05fd138309026d534683f6`; v_stock_current_by_item `9d4a14d0226784f701ae44d42c77cf01`. Pre-image (production, unchanged and re-verified after the rollback): v_stock_current_by_item `3745ce177ff4a24c45ea8da2d5ec35b9`, v_item_consumption_ind_monthly `281ab2ae6a44263997ed6442d9414982`, v_item_consumption_monthly_by_item `c9810a5356f82a296c43312c93cb8c5e`, ind_history_months_v1 `9f5098de098a69984465b2f14dc0c64c`, ind_requirement_core_v1 `f35d347390fb6d746435712976f15548`, ind_priority_v1 `5ba5bef1598ed6490890eb0b8490aa91`, exception_diagnostics_v1 `85f7bfe80767823d1775b8408d269e83`; planner `16eee270...`, enqueuer `f6e18218...`, job 86 function `672ad87c...` untouched.
+Post-image hashes pinned by the rollback guard (identical on PG16 and PG17): ind_fy_close_readiness_v1 `ea2b87a42181730acac210a7cbaddd56`; ind_history_months_v1 `6881efffcc76ed4c1d4b7922d5e0f242`; ind_requirement_core_v1 `2ca5f8e0e0209013123a745452677472`; ind_source_uom_v1 `0465f79edaa18b406fcf98812c508a96`; inv_alias_lifecycle_guard_v1 `661d9bbf4496fb07c02dd673fdc522f3`; exception_diagnostics_v1 `3147b48a723912e372b99a80471d3d60`; ind_priority_v1 `0d88e6a79aa6df166fff9dec206c4166`; v_ind_item_month_evidence `8e133c4a70981fd21637b0aec6c6b37d`; v_item_consumption_ind_monthly `0bd9ed1ebe05fd138309026d534683f6`; v_stock_current_by_item `9d4a14d0226784f701ae44d42c77cf01`. Pre-image (production, unchanged and re-verified after the rollback): v_stock_current_by_item `3745ce177ff4a24c45ea8da2d5ec35b9`, v_item_consumption_ind_monthly `281ab2ae6a44263997ed6442d9414982`, v_item_consumption_monthly_by_item `c9810a5356f82a296c43312c93cb8c5e`, ind_history_months_v1 `9f5098de098a69984465b2f14dc0c64c`, ind_requirement_core_v1 `f35d347390fb6d746435712976f15548`, ind_priority_v1 `5ba5bef1598ed6490890eb0b8490aa91`, exception_diagnostics_v1 `85f7bfe80767823d1775b8408d269e83`; planner `16eee270...`, enqueuer `f6e18218...`, job 86 function `672ad87c...` untouched.
 
 Verified locally on PG16 and PG17: functional acceptance (A1-D3, R1-R7: atomic apply, rollback, re-apply, refusal cases) `IND_FINAL_641_PASS`, `IND_CANONICAL_641_COUPLED_PASS`, `EI_EVIDENCE_641_ROLLBACK_PASS`; signed HTTP (PG17, local PostgREST stand-in; the real PostgREST runs in CI) `IND_FINAL_641_SIGNED_HTTP_PASS`; scale acceptance `IND_FINAL_641_SCALE_PASS` on both; failed-head rejection `SCALE_ACCEPTANCE_FAIL`.
 

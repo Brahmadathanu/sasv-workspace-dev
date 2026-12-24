@@ -92,7 +92,7 @@ BEGIN
    ('exception_diagnostics_v1','SELECT 1 WHERE periodic_private.exception_diagnostics_v1(false) IS NOT NULL',false,false),
    ('proc_pec_s5_review_plan','SELECT * FROM public.proc_pec_s5_review_plan(pg_temp.m(0),pg_temp.m(0),5,''normal'',''hybrid'',true)',false,false);
  END IF;
- IF post THEN RETURN QUERY SELECT 'ind_fy_close_readiness_v1'::text,('SELECT 1 WHERE app_private.ind_fy_close_readiness_v1('''||a1||'''::date) IS NOT NULL')::text,false,false; END IF;
+ IF post THEN RETURN QUERY SELECT 'ind_fy_close_readiness_v1'::text,('SELECT 1 WHERE app_private.ind_fy_close_readiness_v1('''||a1||'''::date) IS NOT NULL')::text,false,coalesce(current_setting('scale.debug',true),'')='1'; END IF;
 END $$;
 \if :{?only_scn}
 \else
