@@ -72,3 +72,28 @@ The verified preparation payload for 262 embeds `report_filename = EAUSHADHI_P02
 ## E11. Portal evidence (pending)
 
 Fresh read-only observations (G-0, plan section 13) are not yet recorded. Prior observations (22–23 Dec, `FINETUNE_PORTAL_WORKFLOW_MAP_20261223.md`): Product Details form's only upload is the Approved Product Copy; "Shelf Life in Month" is a radio of two options described as "used for official information, not for verification"; the QC Register has a mandatory Test Report file per row. These remain *portal behaviour* only.
+
+## E12 - Regulatory stability-study tables and dependencies (read-only, 2026-12-25)
+
+- Rows: `stability_study` 0, `stability_study_batch` 0, `stability_study_document` 0, `eaushadhi_qc_run` 0.
+- Foreign keys: `eaushadhi_qc_run.target_stability_study_id -> stability_study(id)` (RESTRICT); batch and document `study_id -> stability_study(id)` (CASCADE); `stability_study_document.document_asset_id -> document_asset(id)` (RESTRICT); study -> `product_dossier`, `approved_laboratory`, `controlled_term` (RESTRICT).
+- Functions referencing the tables: `eaushadhi_qc_snapshot_v1` (builds its records from all three tables), `rpc_eaushadhi_qc_run_arm`, `rpc_eaushadhi_qc_execution_preflight`, `rpc_eaushadhi_qc_run_verify_row`, `rpc_eaushadhi_qc_stage_mark_portal_verified` (all take or return a study id), trigger functions `trg_validate_stability_study_qc_contract` and `trg_validate_stability_study_term`. The only callers of `eaushadhi_qc_snapshot_v1` are those four RPCs.
+- Other: audit triggers, reject-DML triggers, deny-by-default RLS, `service_role`-only grants. No view depends on them.
+- Repository use (origin/main and the working branches): no client or Electron code; one read-probe smoke script and documentation only.
+
+## E13 - Approved-copy registration (read-only)
+
+`rpc_eaushadhi_register_approved_product_copy` inserts into `document_asset` with client-supplied size and `lower(content_sha256)`, then `on conflict(storage_bucket, storage_path) do update set ... file_size_bytes = coalesce(excluded..., existing), content_sha256 = coalesce(excluded..., existing)` (overwrites digest and size of a registered row without a byte check), and upserts `product_document` on `(product_id, document_asset_id, document_purpose)`. `document_asset` has triggers `document_asset_audit` and `external_reviewer_reject_dml` only; there is no immutability guard.
+
+## E14 - Reservation and preparation structure (read-only)
+
+Reservation columns include `preparation_id` and `preparation_row_version` (both NOT NULL) and `product_id`; constraints include `qc_report_prep_version_uk (preparation_id, version_no)`, `expected_file_name` CHECK `^EAUSHADHI_P[0-9]+_[A-Z0-9_]+_QC_TEST_REPORT_V[0-9]+[.]pdf$`, status `{RESERVED, REGISTERED, REVOKED}`, integrity `{UNVERIFIED_BYTES, VERIFIED_BYTES, BYTES_MISMATCH}`. Preparation: `unique (product_id, source_key)` only, status `{PREPARING, REVIEW_REQUIRED, VERIFIED}`; no constraint limits preparations per product. `QC_PROTOCOL` terms: 11, 12, 13, 14 and 161 `NOT_APPLICABLE` (active); no QC function references 161.
+
+## E15 - Migration ledger (2026-12-25)
+
+Production head `20261224150000` (`periodic_pipeline_gate_alias_fix_641`), preceded by `20261224100000` (`ind_final_planning_correction_641`); last E-Aushadhi migration `20261223210000` on both production and `main` (HEAD `9e241a0e`, newest migration `20261223210000`). Production-only versions 145, `main`-only 51 (all modules); E-Aushadhi-named versions 59 in production and 32 on `main`, identical names in the matched pairs. Five 641 migrations (`20261222190036`, `20261223120000`, `20261223183000`, `20261223190000`, `20261223193000`) plus the two above are in production and not on `main`.
+
+## E16 - Portal date handling in page code (read-only)
+
+`addQCRegister` script, edit loader (two code paths, lines ~1359-1400 and ~1489-1586): `startDate.setDate(startDate.getDate()+1)`, `endDate1.setDate(endDate1.getDate()+1)`, `reportDate1.setDate(reportDate1.getDate()+1)`, each followed by `toISOString().split('T')[0]`. The loader is invoked by the row's Edit action (OK on the "Are You Sure You Want to Update This Data?" prompt calls `GetQCData`, a read). Observed on the existing row: form 2021-10-03 / 2025-01-06 / 2025-01-06 against table 02-10-2021 / 05-01-2025 / 05-01-2025. Earlier the same day the table showed 01-10-2021 / 04-01-2025 / 04-01-2025; cause unconfirmed.
+
