@@ -45,7 +45,7 @@ Known limits, stated plainly: (a) plans for some PL/pgSQL-internal statements ar
 |---|---:|---:|---:|---:|---:|
 | S1 production | 70 | 11 | ~1,100 (live: 780 + current year growth) | ~2.2k (live 2,234) | 2.4k items |
 | S2 5x growth | 350 | 36 | ~12.9k | ~5.4k (every fifth item carries 2 retired names) | 2.4k + |
-| S3 20x growth | 1,400 | 60 | ~84.3k | ~16k | 2.4k + |
+| S3 20x growth | 1,400 | 60 | ~84.3k | ~14k | 2.4k + |
 
 Thresholds (justification in the checker): per call S1 1.5 s, S2 3.0 s, S3 6.0 s (live API roles: `authenticated` 8 s, `anon` 3 s; live baseline of these paths 0.9-1.2 s); linear growth bound `time(S_n) <= 1.5 x rows ratio x max(time(S1), 20 ms)`; temp written 0 blocks at S1/S2 and at most 10,000 (~80 MB) at S3; no timeouts. Statement timeouts were NOT raised.
 
