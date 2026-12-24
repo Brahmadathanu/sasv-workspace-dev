@@ -85,3 +85,23 @@ select p.oid::regprocedure::text as function, has_function_privilege('anon', p.o
 
 -- 5. Storage policies relied on by documents/QC (read-only listing; the migration does not alter them).
 select policyname, cmd from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname ilike '%aushadhi%' order by 1;
+
+-- 6. Closure review (2026-12-24): the preimages of the two verifier service wrappers and the readiness view that the migration REPLACES, captured read-only from production.
+--    Every row must read MATCH before the cutover; DIFFERENT or MISSING stops it.
+--    IMPORTANT (corrects the earlier A7 statement): the migration AMENDS these recorder policies (an actor responsibility check at the recording step), and the
+--    LIVE Edge sources (QC verifier v1, support-document verifier v2, verify_jwt = true) do NOT call rpc_eaushadhi_require_responsibility_v1.
+--    BOTH Edge functions must therefore be deployed after the SQL wrapper exists and before enforcement is switched on.
+with exp(what, h) as (values
+  ('public.rpc_eaushadhi_qc_report_record_byte_check_v1 prosrc', '47c056dd9e293f00f566bac1b2f8ee7f'),
+  ('public.rpc_eaushadhi_support_doc_record_byte_check_v1 prosrc', '9015f9a47f65a11f14027e351c630d26'),
+  ('regulatory.v_eaushadhi_server_readiness_v1 viewdef', '452eabf63896200f2126374e4548c3cf')),
+live(what, h) as (
+  select 'public.rpc_eaushadhi_qc_report_record_byte_check_v1 prosrc', md5(prosrc) from pg_proc where oid = to_regprocedure('public.rpc_eaushadhi_qc_report_record_byte_check_v1(uuid,uuid,uuid,text,text,bigint,boolean)')
+  union all select 'public.rpc_eaushadhi_support_doc_record_byte_check_v1 prosrc', md5(prosrc) from pg_proc where oid = to_regprocedure('public.rpc_eaushadhi_support_doc_record_byte_check_v1(integer,bigint,uuid,uuid,text,text,bigint)')
+  union all select 'regulatory.v_eaushadhi_server_readiness_v1 viewdef', md5(pg_get_viewdef('regulatory.v_eaushadhi_server_readiness_v1'::regclass)))
+select e.what, case when l.h is null then 'MISSING' when l.h = e.h then 'MATCH' else 'DIFFERENT' end as state from exp e left join live l on l.what = e.what order by 1;
+
+-- 7. The ACL of both recorder wrappers must be exactly postgres + service_role (no client grant), and the responsibility wrapper must not exist yet.
+select p.oid::regprocedure::text as function, p.proacl::text as acl from pg_proc p
+ where p.proname in ('rpc_eaushadhi_qc_report_record_byte_check_v1','rpc_eaushadhi_support_doc_record_byte_check_v1','rpc_eaushadhi_qc_report_byte_check_target_v1') order by 1;
+select count(*) as responsibility_wrapper_exists_before_migration from pg_proc where proname = 'rpc_eaushadhi_require_responsibility_v1';

@@ -97,6 +97,8 @@ Deno.serve(async (req: Request) => {
     p_pdf_header_ok: header,
   });
   if (recordError) {
+    // The recorder re-checks the actor's QC_EDITOR responsibility at the moment of recording (a revocation after the pre-check above is honoured).
+    if (recordError.code === "42501") return json(403, { ok: false, code: "FORBIDDEN" });
     const code = recordError.code === "40001" ? "OBJECT_CHANGED" : "RECORD_FAILED";
     return json(409, { ok: false, code, sqlstate: recordError.code ?? null });
   }

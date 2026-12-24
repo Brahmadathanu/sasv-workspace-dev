@@ -74,3 +74,9 @@ No role assignment, no enforcement switch, no production read-write of any kind.
 
 - **One rule** (`regulatory.eaushadhi_responsibility_allows_v1`): with enforcement ON, a preparation action needs the matching editor role; ADMINISTRATOR does not imply preparation. The former "verifying" APPROVER bypass is removed, so a verify flag on a row-level save does not authorise preparation. A VERIFIER-only user can verify through `rpc_eaushadhi_verify_product` without any preparation role; four-eyes (approver ≠ preparer, `granted_by <> user_id`) is unchanged.
 - **Transition (bounded):** enforcement OFF is only the pre-assignment state for PWA/Electron 6.9.0. Final operating state is **ON, permanently**. After roles are assigned and the owner switches it on, a later migration removes the OFF branch so there is no standing alternative permission model. Nothing is assigned or switched on by this branch.
+
+## 6. Closure review (2026-12-24) — ordering and final state
+
+- Ordering is fixed: **migration -> BOTH Edge functions (`eaushadhi-qc-report-verify`, `eaushadhi-support-doc-verify`) -> owner-named role assignment -> enforcement ON.** The live Edge sources do not call the responsibility wrapper; the SQL recorders now check the actor's responsibility at the recording step too (QC_EDITOR for the QC report recorder, DOCUMENT_EDITOR for the document recorder), so a revocation between the pre-check and the record is honoured.
+- Role assignment is a separate, owner-named operation (one grant per person and role, audited). Enforcement can only be switched on when every responsibility has at least one holder.
+- **Enforcement OFF is a bounded compatibility state** for PWA and Electron 6.9.0 until roles are assigned. The permanent operating state is ON. The complete step list, deployment route and rollback plan are in `NATIVE_PREPARATION_CUTOVER_AND_ROLLBACK_20261224.md`.

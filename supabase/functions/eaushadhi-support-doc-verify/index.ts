@@ -138,6 +138,8 @@ async function handle(req: Request): Promise<Response> {
     p_computed_size: bytes.length,
   });
   if (recordError) {
+    // The recorder re-checks the actor's DOCUMENT_EDITOR responsibility at the moment of recording (a revocation after the pre-check above is honoured).
+    if (recordError.code === "42501") return json(403, { ok: false, code: "FORBIDDEN" });
     const msg = String(recordError.message ?? "");
     const code = /OBJECT_CHANGED/.test(msg) ? "OBJECT_CHANGED" : /INVALID_TRANSITION/.test(msg) ? "INVALID_TRANSITION" : "RECORD_FAILED";
     return json(409, { ok: false, code, sqlstate: recordError.code ?? null });

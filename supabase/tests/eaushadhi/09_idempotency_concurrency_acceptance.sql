@@ -163,6 +163,18 @@ select test.eq('A3c the other ingredient was inserted', (select (other_result::j
 select test.eq('A3c exactly one Race Ing line exists and it is the manual one', (select count(*) from regulatory.source_composition_line s join regulatory.eaushadhi_line_review lr on lr.source_composition_line_id = s.id where lr.product_id = 909 and s.raw_ingredient_name = 'Race Ing' and s.line_origin = 'MANUAL'), 1::bigint);
 select test.eq('A3c the composition has exactly two working members', (select count(*) from regulatory.eaushadhi_line_review where product_id = 909), 2::bigint);
 
+-- 5d. Closure review (correction 2): the shared composition guards take the SAME per-product lock as the native writes BEFORE they check membership, duplicates
+-- and revision state (the legacy guards were STABLE and ran before any lock). Session A is a native line save in flight; session B is the legacy/shared guard.
+select test.seed_product(911, 'Conc Lock'); select test.seed_resolution(911); select test.seed_composition(911, 2, 'PENDING', 'NONE', false);
+select regulatory.eaushadhi_ensure_working_rows_v1(911, test.u('editor'));
+select row_version as w911 from regulatory.eaushadhi_product_workflow where product_id = 911 \gset
+create temp table _r5d as select * from test.hold_then(test.u('editor'),
+  format($$select public.rpc_eaushadhi_composition_line_save_v1(911, null, %s, 'Lock Ing', 'Lock sp', 'Root', '3', 3, 'g', null, null)::text$$, :w911), null,
+  $$select regulatory.eaushadhi_composition_edit_guard_v1(911)::text$$);
+select test.ok('A3d the shared composition guard WAITED for the in-flight native save (the same lock, taken before the checks)', (select other_blocked from _r5d));
+select test.ok('A3d ... and completed after it committed, seeing the committed state', (select other_error is null from _r5d));
+select test.eq('A3d the three shared guards and the legacy correction guard are no longer STABLE', (select count(*) from pg_proc p where p.pronamespace = 'regulatory'::regnamespace and p.proname like 'eaushadhi_composition%guard_v1' and p.provolatile = 's'), 0::bigint);
+
 -- 6. repeated calls are stable (idempotent reads)
 select test.eq('projection is stable between repeated reads', md5((select jsonb_agg(to_jsonb(r) order by product_id)::text from regulatory.v_eaushadhi_server_readiness_v1 r where product_id between 901 and 906)),
                                                              md5((select jsonb_agg(to_jsonb(r) order by product_id)::text from regulatory.v_eaushadhi_server_readiness_v1 r where product_id between 901 and 906)));

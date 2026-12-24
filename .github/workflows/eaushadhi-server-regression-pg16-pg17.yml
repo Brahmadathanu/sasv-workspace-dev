@@ -39,7 +39,7 @@ jobs:
         with:
           node-version: "22"
       - name: Runner safety and verifier tests (no database)
-        run: node --test scripts/eaushadhi-server-runner-safety.test.mjs scripts/eaushadhi-server-support-doc-verify.test.mjs
+        run: node --test scripts/eaushadhi-server-runner-safety.test.mjs scripts/eaushadhi-server-support-doc-verify.test.mjs scripts/eaushadhi-server-qc-report-verify.test.mjs
       - name: Server version
         env:
           PGPASSWORD: fixture_only

@@ -234,3 +234,10 @@ test("CORS: verify_jwt stays true and the function never reads or bypasses the J
   const src = readFileSync(FN, "utf8");
   assert.ok(!/Allow-Origin["']?\s*:\s*["']\*/.test(src));
 });
+
+test("closure review: a DOCUMENT_EDITOR responsibility revoked between the pre-check and the record is refused by the recorder and reported as 403", async () => {
+  const { handler } = await load({ target: goodTarget(), record: { data: null, error: { code: "42501", message: "RESPONSIBILITY_ROLE_REQUIRED: this action needs the DOCUMENT_EDITOR responsibility" } } });
+  const r = await handler(req({ product_id: 320, asset_id: 9 }));
+  assert.equal(r.status, 403);
+  assert.equal((await r.json()).code, "FORBIDDEN");
+});

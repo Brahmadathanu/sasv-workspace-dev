@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // EA-NATIVE-PREP data-preservation check. On a DISPOSABLE cluster (EAUSHADHI_TEST_PG_URL, same refusal rules as the regression runner) it builds the
 // pre-migration catalog, seeds representative data, takes a row-level SHA-256 per table and a per-row fingerprint, applies the native-preparation
-// migration, then proves every pre-existing row is unchanged (the only permitted differences are the new column `line_origin`, which must be 'IMPORT'
+// migration, then proves every pre-existing row is unchanged (the only permitted differences are the new columns `line_origin` and the four `selected_*_term_id` draft columns (empty on every existing row), which must be 'IMPORT'
 // on every existing source line, and the intentionally rewritten readiness vocabulary). Never touches production.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -38,7 +38,7 @@ create temp table _tables as select n.nspname s, c.relname t from pg_class c joi
   where c.relkind = 'r' and n.nspname in ('regulatory','public') and c.relname not like 'pg\\_%' and c.relname <> 'audit_event' order by 1, 2;
 create or replace function pg_temp.fp(p_s text, p_t text) returns table(k text, h text) language plpgsql as $f$
 begin
-  return query execute format('select ctid::text, md5((to_jsonb(x) - ''line_origin'')::text) from %I.%I x', p_s, p_t);
+  return query execute format('select ctid::text, md5((to_jsonb(x) - ''line_origin'' - ''selected_system_term_id'' - ''selected_medicine_class_term_id'' - ''selected_dosage_form_term_id'' - ''selected_subtype_term_id'')::text) from %I.%I x', p_s, p_t);
 end $f$;
 select s || '.' || t || E'\\t' || count(*) || E'\\t' || coalesce(md5(string_agg(h, ',' order by h)), '') from _tables, lateral pg_temp.fp(s, t) group by s, t order by 1;`;
 const snap = () => { const r = psql(url, ['-At', '-c', FP]); if (r.status !== 0) { console.error(r.stderr); process.exit(1); } return new Map(r.stdout.trim().split('\n').filter(Boolean).map((l) => { const [t, n, h] = l.split('\t'); return [t, { n: +n, h }]; })); };
@@ -57,6 +57,9 @@ for (const [t] of after) if (!before.has(t)) console.log(`NEW table (by design):
 const lo = psql(url, ['-At', '-c', `select count(*) filter (where line_origin = 'IMPORT'), count(*) from regulatory.source_composition_line`]).stdout.trim();
 const [imp, tot] = lo.split('|').map(Number);
 if (imp !== tot) { console.error(`line_origin: ${imp}/${tot} existing lines are IMPORT`); bad++; }
+// the four draft classification columns are new and must be empty on every existing Product Details row (nothing is derived for existing data)
+const tc = psql(url, ['-At', '-c', `select count(*) filter (where selected_system_term_id is not null or selected_medicine_class_term_id is not null or selected_dosage_form_term_id is not null or selected_subtype_term_id is not null) from regulatory.eaushadhi_product_review`]).stdout.trim();
+if (tc !== '0') { console.error(`draft classification columns: ${tc} existing rows are not empty`); bad++; }
 const grants = psql(url, ['-At', '-c', `select count(*) from regulatory.eaushadhi_role_grant where role in ('ADMINISTRATOR','PRODUCT_DETAILS_EDITOR','COMPOSITION_EDITOR','DOCUMENT_EDITOR','QC_EDITOR','TERMINOLOGY_EDITOR')`]).stdout.trim();
 if (grants !== '0') { console.error('the migration created responsibility grants: ' + grants); bad++; }
 const enforced = psql(url, ['-At', '-c', 'select enforced from regulatory.eaushadhi_responsibility_setting']).stdout.trim();

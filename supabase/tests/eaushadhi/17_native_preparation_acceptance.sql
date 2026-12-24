@@ -116,7 +116,7 @@ select test.eq('N5 the working rows exist and the dossier was not duplicated', (
 -- N6 scope and identity decisions are never overridden; nothing is created on refusal ---------------------------------------------------
 select test.login(test.u('editor'));
 select test.raises('N6 an explicit HOLD dossier refuses preparation', $q$select public.rpc_eaushadhi_composition_line_save_v1(1703, null, 0, 'Anything', null, null, '1', 1, 'g', null, null)$q$, '55000', 'PRODUCT_NOT_IN_SCOPE%');
-select test.raises('N6 an ambiguous licensed classification refuses preparation', $q$select public.rpc_eaushadhi_composition_line_save_v1(1704, null, 0, 'Anything', null, null, '1', 1, 'g', null, null)$q$, '55000', 'IDENTITY_CONFLICT%');
+select test.raises('N6 an ambiguous licensed classification refuses preparation', $q$select public.rpc_eaushadhi_composition_line_save_v1(1704, null, 0, 'Anything', null, null, '1', 1, 'g', null, null)$q$, '22023', 'INVALID_INPUT: product identity or licensed classification is unresolved%');
 select test.raises('N6 an unknown product is refused', $q$select public.rpc_eaushadhi_composition_line_save_v1(999001, null, 0, 'Anything', null, null, '1', 1, 'g', null, null)$q$, 'P0002', 'NOT_FOUND%');
 select test.logout();
 select test.eq('N6 no row of any kind was created for the refused products', (select count(*) from regulatory.eaushadhi_product_workflow where product_id in (1703, 1704, 999001))

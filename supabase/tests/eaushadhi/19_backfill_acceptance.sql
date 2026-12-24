@@ -87,5 +87,6 @@ create temp table _p1 as select regulatory.eaushadhi_backfill_product_details_v1
 select test.eq('B9 both gaps were filled', (select r->'counts'->>'filled' from _p1), '2');
 create temp table _p2 as select regulatory.eaushadhi_backfill_product_details_v1(1904, '{"composition_title":"Another title","diseases_conditions_text":"backfilled conditions","remarks":"New remark"}'::jsonb, (select p from _prov), 'second details backfill with differences', false, test.u('approver')) r;
 select test.ok('B9 a different title is a conflict, equal text is identical, the empty field is filled', (select r->'counts' = '{"filled":1,"identical":1,"conflicts":1,"protected":0}'::jsonb from _p2));
-select test.eq('B9 the existing title was not overwritten', (select composition_title from regulatory.product_dossier where product_id = 1904), 'Backfilled title');
+select test.eq('B9 the existing working title (the draft the employee sees) was not overwritten', (select selected_composition_title from regulatory.eaushadhi_product_review where product_id = 1904), 'Backfilled title');
+select test.ok('B9 the backfill wrote the draft, not the dossier (verification commits it)', (select composition_title is null from regulatory.product_dossier where product_id = 1904));
 rollback;

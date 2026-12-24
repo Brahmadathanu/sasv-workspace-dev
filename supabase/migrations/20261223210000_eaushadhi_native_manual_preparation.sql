@@ -239,14 +239,69 @@ create trigger source_composition_line_evidence_guard before update or delete on
 -- 3. ENSURE WORKING ROWS (internal) ------------------------------------------------------------------------------------------------
 -- The scope rule is shared by the writes and by the backfill dry run. A licensed product with no dossier is acceptable (the dossier is created
 -- on the first authorised write); an explicit OUT_OF_SCOPE/HOLD decision or an ambiguous licensed classification is never silently overridden.
--- ONE definition of the licensed-product universe and of an ambiguous licence classification (also read by the preparation state).
+-- ONE definition of the licensed-product universe, of an ambiguous licence classification and of an ambiguous product name. The production readiness
+-- view is rebuilt below to read these same columns (it no longer carries its own copy), and every eligibility check reads them through the helper.
+create or replace view regulatory.v_eaushadhi_product_identity_v1 as
+ with univ as (
+   select d.product_id from regulatory.product_dossier d where d.scope_decision = 'IN_SCOPE'
+   union
+   select l.product_id from regulatory.licensed_product_scope l
+ ), lic as (
+   select l.product_id,
+          count(distinct coalesce(lower(btrim(l.subcategory_name)), '')) > 1 as class_conflict,
+          count(distinct coalesce(lower(btrim(l.category_name)), '')) > 1 as system_conflict,
+          min(l.subcategory_name) as classification,
+          min(l.category_name) as system_of_medicine
+     from regulatory.licensed_product_scope l group by l.product_id
+ )
+ select u.product_id,
+        l.product_id is not null as in_licensed_scope,
+        coalesce(l.class_conflict, false) as class_conflict,
+        coalesce(l.system_conflict, false) as system_conflict,
+        l.classification, l.system_of_medicine,
+        p.id is not null as product_exists,
+        p.item as product_item,
+        count(*) filter (where p.id is not null) over (partition by lower(btrim(p.item))) as name_count
+   from univ u left join lic l on l.product_id = u.product_id left join public.products p on p.id = u.product_id;
+revoke all on regulatory.v_eaushadhi_product_identity_v1 from public, anon, authenticated;
+
 create or replace function regulatory.eaushadhi_licensed_scope_state_v1(p_product_id integer, out licensed boolean, out identity_conflict boolean) returns record
 language sql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
-  select count(*) > 0,
-         coalesce(count(distinct coalesce(lower(btrim(l.subcategory_name)), '')) > 1 or count(distinct coalesce(lower(btrim(l.category_name)), '')) > 1, false)
-    from regulatory.licensed_product_scope l where l.product_id = p_product_id
+  select coalesce(bool_or(i.in_licensed_scope), false),
+         coalesce(bool_or(i.class_conflict or i.system_conflict or i.name_count > 1), false)
+    from regulatory.v_eaushadhi_product_identity_v1 i where i.product_id = p_product_id
 $f$;
 revoke all on function regulatory.eaushadhi_licensed_scope_state_v1(integer) from public, anon, authenticated;
+
+-- Confirmed master mappings only: the licensed system / medicine class name must match exactly one active controlled term. No match (or several) = no
+-- derivation; the employee then selects the term explicitly in Product Details.
+create or replace function regulatory.eaushadhi_derive_dossier_terms_v1(p_product_id integer, out system_term_id bigint, out medicine_class_term_id bigint) returns record
+language plpgsql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
+declare v_sys text; v_cls text; v_n integer; v_id bigint; v_conf boolean;
+begin
+  select i.system_of_medicine, i.classification, (i.class_conflict or i.system_conflict) into v_sys, v_cls, v_conf
+    from regulatory.v_eaushadhi_product_identity_v1 i where i.product_id = p_product_id;
+  if coalesce(v_conf, true) then return; end if;
+  if nullif(btrim(coalesce(v_sys, '')), '') is not null then
+    select count(*), min(t.id) into v_n, v_id from regulatory.controlled_term t
+     where t.domain_code = 'SYSTEM' and t.is_active and (upper(t.code) = upper(btrim(v_sys)) or lower(t.label) = lower(btrim(v_sys)));
+    if v_n = 1 then system_term_id := v_id; end if;
+  end if;
+  if nullif(btrim(coalesce(v_cls, '')), '') is not null then
+    select count(*), min(t.id) into v_n, v_id from regulatory.controlled_term t
+     where t.domain_code = 'MEDICINE_CLASS' and t.is_active
+       and (upper(t.code) = upper(btrim(v_cls)) or lower(t.label) in (lower(btrim(v_cls)), lower(btrim(v_cls)) || ' medicine'));
+    if v_n = 1 then medicine_class_term_id := v_id; end if;
+  end if;
+end $f$;
+revoke all on function regulatory.eaushadhi_derive_dossier_terms_v1(integer) from public, anon, authenticated;
+
+-- Working draft of the four classification terms of the dossier. They are committed to the dossier only by the Product Details verification (the same
+-- lifecycle as the permission purpose, composition title and diseases text), never written to the dossier by a draft save or a backfill.
+alter table regulatory.eaushadhi_product_review add column if not exists selected_system_term_id bigint references regulatory.controlled_term(id) on delete restrict;
+alter table regulatory.eaushadhi_product_review add column if not exists selected_medicine_class_term_id bigint references regulatory.controlled_term(id) on delete restrict;
+alter table regulatory.eaushadhi_product_review add column if not exists selected_dosage_form_term_id bigint references regulatory.controlled_term(id) on delete restrict;
+alter table regulatory.eaushadhi_product_review add column if not exists selected_subtype_term_id bigint references regulatory.controlled_term(id) on delete restrict;
 
 -- Operational eligibility. A product that is not in the licensed-product universe can never be prepared, whatever an existing dossier says: an
 -- IN_SCOPE dossier is a historical record, not an authorisation. Reads, readiness and audit access are unaffected (they never call this check).
@@ -265,25 +320,40 @@ begin
     raise exception using errcode = '55000', message = format('PRODUCT_NOT_IN_SCOPE: the dossier decision for product %s is %s', p_product_id, v_scope),
       hint = 'The explicit scope decision is respected; change it deliberately before preparing the product.'; end if;
   if v_conflict then
-    raise exception using errcode = '55000', message = 'IDENTITY_CONFLICT: the licensed classification of this product is ambiguous; resolve it before preparing the product'; end if;
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: product identity or licensed classification is unresolved (identity conflict); resolve it before preparing the product'; end if;
 end $f$;
 revoke all on function regulatory.eaushadhi_working_scope_check_v1(integer) from public, anon, authenticated;
 
+-- The QC writes address a preparation or a report reservation, not a product: resolve the product, then apply the SAME check.
+create or replace function regulatory.eaushadhi_working_scope_check_for_qc_prep_v1(p_preparation_id uuid) returns void
+language plpgsql stable security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
+declare v_product integer;
+begin
+  select q.product_id into v_product from regulatory.eaushadhi_qc_preparation q where q.preparation_id = p_preparation_id;
+  if v_product is not null then perform regulatory.eaushadhi_working_scope_check_v1(v_product); end if;   -- an unknown id is refused by the RPC's own validation
+end $f$;
+revoke all on function regulatory.eaushadhi_working_scope_check_for_qc_prep_v1(uuid) from public, anon, authenticated;
+create or replace function regulatory.eaushadhi_working_scope_check_for_qc_reservation_v1(p_reservation_id uuid) returns void
+language plpgsql stable security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
+declare v_product integer;
+begin
+  select r.product_id into v_product from regulatory.eaushadhi_qc_report_reservation r where r.reservation_id = p_reservation_id;
+  if v_product is not null then perform regulatory.eaushadhi_working_scope_check_v1(v_product); end if;
+end $f$;
+revoke all on function regulatory.eaushadhi_working_scope_check_for_qc_reservation_v1(uuid) from public, anon, authenticated;
+
 -- Creates only what is missing and reports exactly what THIS call created (ON CONFLICT DO NOTHING keeps concurrent first writes exact).
+-- Every target is checked on every call (a workflow that exists never implies that the product review, classification review or dossier exist).
 create or replace function regulatory.eaushadhi_ensure_working_rows_detail_v1(p_product_id integer, p_actor uuid) returns jsonb
 language plpgsql security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
-declare v_wf integer := 0; v_pr integer := 0; v_cr integer := 0; v_dossier integer := 0;
+declare v_wf integer := 0; v_pr integer := 0; v_cr integer := 0; v_dossier integer := 0; v_sys bigint; v_cls bigint;
 begin
   perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);
   -- every manual first write and every backfill takes this per-product lock first, so they are strictly ordered and never interleave
   perform pg_advisory_xact_lock(hashtextextended('eaushadhi:backfill:' || p_product_id::text, 0));
-  if exists (select 1 from regulatory.eaushadhi_product_workflow w where w.product_id = p_product_id)
-     and exists (select 1 from regulatory.eaushadhi_product_review r where r.product_id = p_product_id)
-     and exists (select 1 from regulatory.eaushadhi_product_classification_review c where c.product_id = p_product_id) then
-    return jsonb_build_object('dossier', 0, 'workflow', 0, 'product_review', 0, 'classification_review', 0);
-  end if;
-  insert into regulatory.product_dossier(product_id, scope_decision, scope_reason, dossier_status, created_by, updated_by)
-  values (p_product_id, 'IN_SCOPE', 'Licensed product prepared natively (no import record is needed)', 'DISCOVERED', p_actor, p_actor)
+  select d.system_term_id, d.medicine_class_term_id into v_sys, v_cls from regulatory.eaushadhi_derive_dossier_terms_v1(p_product_id) d;
+  insert into regulatory.product_dossier(product_id, scope_decision, scope_reason, dossier_status, system_term_id, medicine_class_term_id, created_by, updated_by)
+  values (p_product_id, 'IN_SCOPE', 'Licensed product prepared natively (no import record is needed)', 'DISCOVERED', v_sys, v_cls, p_actor, p_actor)
   on conflict (product_id) do nothing;
   get diagnostics v_dossier = row_count;
   insert into regulatory.eaushadhi_product_workflow(product_id, created_by) values (p_product_id, p_actor) on conflict (product_id) do nothing;
@@ -298,27 +368,21 @@ begin
 end $f$;
 revoke all on function regulatory.eaushadhi_ensure_working_rows_detail_v1(integer, uuid) from public, anon, authenticated;
 
--- Returns true when this call created the workflow row. Never called by a read.
-create or replace function regulatory.eaushadhi_ensure_working_rows_v1(p_product_id integer, p_actor uuid) returns boolean
+-- Returns true when this call created the named target row ('workflow' by default; 'dossier', 'product_review' or 'classification_review').
+-- The version handshake of a first save uses the flag of the row ITS version belongs to. Never called by a read.
+drop function if exists regulatory.eaushadhi_ensure_working_rows_v1(integer, uuid);
+create or replace function regulatory.eaushadhi_ensure_working_rows_v1(p_product_id integer, p_actor uuid, p_target text default 'workflow') returns boolean
 language sql security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
-  select (regulatory.eaushadhi_ensure_working_rows_detail_v1(p_product_id, p_actor)->>'workflow')::integer > 0
+  select coalesce((regulatory.eaushadhi_ensure_working_rows_detail_v1(p_product_id, p_actor)->>p_target)::integer, 0) > 0
 $f$;
-revoke all on function regulatory.eaushadhi_ensure_working_rows_v1(integer, uuid) from public, anon, authenticated;
+revoke all on function regulatory.eaushadhi_ensure_working_rows_v1(integer, uuid, text) from public, anon, authenticated;
 
 -- 4. RESPONSIBILITY + FIRST-WRITE PATCHES FOR THE EXISTING RPCs (exact-anchor, idempotent, fail closed) ------------------------------
--- Soft variant for writes that do not need a version handshake (document registration): an unresolved scope or identity must be reported by the
--- write's OWN validation (unchanged historical error), so the ensure step never raises there.
-create or replace function regulatory.eaushadhi_ensure_working_rows_soft_v1(p_product_id integer, p_actor uuid) returns boolean
-language plpgsql security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
-begin
-  return regulatory.eaushadhi_ensure_working_rows_v1(p_product_id, p_actor);
-exception when sqlstate '55000' or sqlstate 'P0002' then return false;
-end $f$;
-revoke all on function regulatory.eaushadhi_ensure_working_rows_soft_v1(integer, uuid) from public, anon, authenticated;
+-- (No soft variant: an ineligible product is refused by every mutation; a scope or identity error is never swallowed.)
 
 -- Each target body is read from the catalog and the single permission call is wrapped; nothing else in the body changes,
 -- so the signature, ACL, owner, search_path and every other behaviour are exactly what is deployed.
-create or replace function pg_temp.ea_patch(p_ident text, p_role text, p_ensure_product text, p_expected text, p_required boolean default true) returns void
+create or replace function pg_temp.ea_patch(p_ident text, p_role text, p_ensure_product text, p_expected text, p_required boolean default true, p_target text default 'workflow') returns void
 language plpgsql as $f$
 declare
   v_oid oid; v_def text; v_new text; v_n integer; v_anchor constant text := 'public.rpc_eaushadhi_require_permission(true)'; v_call text; v_ens text;
@@ -339,14 +403,14 @@ begin
     -- the actor variable is the one assigned from the (now wrapped) permission call; a bare PERFORM form uses the caller identity
     if v_new ~ '\m(v_\w+)\s*:=\s*regulatory\.eaushadhi_require_responsibility_v1\(' then
       v_ens := case when p_expected is not null
-        then format('if regulatory.eaushadhi_ensure_working_rows_v1(%s, \2) and %s = 0 then %s := 1; end if;', p_ensure_product, p_expected, p_expected)
-        else format('perform regulatory.eaushadhi_ensure_working_rows_soft_v1(%s, \2);', p_ensure_product) end;
+        then format('if regulatory.eaushadhi_ensure_working_rows_v1(%s, \2, %L) and %s = 0 then %s := 1; end if;', p_ensure_product, p_target, p_expected, p_expected)
+        else format('perform regulatory.eaushadhi_ensure_working_rows_v1(%s, \2);', p_ensure_product) end;
       v_def := v_new;
       v_new := regexp_replace(v_def, '(\m(v_\w+)\s*:=\s*regulatory\.eaushadhi_require_responsibility_v1\([^;]*\);)', '\1' || E'\n  ' || v_ens);
     else
       v_ens := case when p_expected is not null
-        then format('if regulatory.eaushadhi_ensure_working_rows_v1(%s, auth.uid()) and %s = 0 then %s := 1; end if;', p_ensure_product, p_expected, p_expected)
-        else format('perform regulatory.eaushadhi_ensure_working_rows_soft_v1(%s, auth.uid());', p_ensure_product) end;
+        then format('if regulatory.eaushadhi_ensure_working_rows_v1(%s, auth.uid(), %L) and %s = 0 then %s := 1; end if;', p_ensure_product, p_target, p_expected, p_expected)
+        else format('perform regulatory.eaushadhi_ensure_working_rows_v1(%s, auth.uid());', p_ensure_product) end;
       v_def := v_new;
       v_new := regexp_replace(v_def, '(\mperform\s+regulatory\.eaushadhi_require_responsibility_v1\([^;]*\);)', '\1' || E'\n  ' || v_ens);
     end if;
@@ -364,19 +428,22 @@ begin
   if v_oid is null then raise exception 'native-prep guard target missing: %', p_ident; end if;
   v_def := pg_get_functiondef(v_oid);
   if position(p_call in v_def) > 0 then return; end if;
-  if v_def !~ 'eaushadhi_require_responsibility_v1\([^;]*;' then raise exception 'native-prep guard anchor not found in %', p_ident; end if;
-  v_new := regexp_replace(v_def, '(eaushadhi_require_responsibility_v1\([^;]*;)', '\1' || E'\n  ' || p_call);
+  if v_def ~ 'eaushadhi_require_responsibility_v1\([^;]*;' then
+    v_new := regexp_replace(v_def, '(eaushadhi_require_responsibility_v1\([^;]*;)', '\1' || E'\n  ' || p_call);
+  elsif v_def ~ 'rpc_eaushadhi_require_permission\(true\)[^;]*;' then
+    v_new := regexp_replace(v_def, '(rpc_eaushadhi_require_permission\(true\)[^;]*;)', '\1' || E'\n  ' || p_call);
+  else raise exception 'native-prep guard anchor not found in %', p_ident; end if;
   if v_new = v_def then raise exception 'native-prep guard did not change %', p_ident; end if;
   execute v_new;
 end $f$;
 
 do $$ begin
 -- Product Details responsibility (information, classification, pharmacological action, portal text, remarks / shelf-life route)
-perform pg_temp.ea_patch('public.rpc_eaushadhi_product_review_save',                    'PRODUCT_DETAILS_EDITOR', 'p_product_id', 'p_expected_row_version');
-perform pg_temp.ea_patch('public.rpc_eaushadhi_product_classification_review_save',     'PRODUCT_DETAILS_EDITOR', 'p_product_id', 'p_expected_row_version');
-perform pg_temp.ea_patch('public.rpc_eaushadhi_product_actions_save',                   'PRODUCT_DETAILS_EDITOR', 'p_product_id', 'p_expected_workflow_row_version');
-perform pg_temp.ea_patch('public.rpc_eaushadhi_product_portal_text_save',               'PRODUCT_DETAILS_EDITOR', 'p_product_id', 'p_expected_row_version');
-perform pg_temp.ea_patch('public.rpc_eaushadhi_product_dossier_portal_fields_save',     'PRODUCT_DETAILS_EDITOR', 'p_product_id', 'p_expected_row_version');
+-- rpc_eaushadhi_product_review_save is recreated in full in the Product Details section below (new optional classification-term arguments).
+perform pg_temp.ea_patch('public.rpc_eaushadhi_product_classification_review_save',     'PRODUCT_DETAILS_EDITOR', 'p_product_id', 'p_expected_row_version', true, 'classification_review');
+perform pg_temp.ea_patch('public.rpc_eaushadhi_product_actions_save',                   'PRODUCT_DETAILS_EDITOR', 'p_product_id', 'p_expected_workflow_row_version', true, 'workflow');
+perform pg_temp.ea_patch('public.rpc_eaushadhi_product_portal_text_save',               'PRODUCT_DETAILS_EDITOR', 'p_product_id', 'p_expected_row_version', true, 'product_review');
+perform pg_temp.ea_patch('public.rpc_eaushadhi_product_dossier_portal_fields_save',     'PRODUCT_DETAILS_EDITOR', 'p_product_id', 'p_expected_row_version', true, 'dossier');
 perform pg_temp.ea_patch('public.rpc_eaushadhi_reopen_product_review',                  'PRODUCT_DETAILS_EDITOR', null, null);
 perform pg_temp.ea_patch('public.rpc_eaushadhi_reopen_product_classification',          'PRODUCT_DETAILS_EDITOR', null, null);
 perform pg_temp.ea_patch('public.rpc_eaushadhi_reopen_product_actions',                 'PRODUCT_DETAILS_EDITOR', null, null);
@@ -405,6 +472,17 @@ perform pg_temp.ea_guard('public.rpc_eaushadhi_resolve_source_issue',        'pe
 perform pg_temp.ea_guard('public.rpc_eaushadhi_save_line_review',            'perform regulatory.eaushadhi_composition_line_guard_v1(p_source_composition_line_id, false);');
 perform pg_temp.ea_guard('public.rpc_eaushadhi_reopen_line_review',          'perform regulatory.eaushadhi_composition_line_guard_v1(p_source_composition_line_id, false);');
 perform pg_temp.ea_guard('public.rpc_eaushadhi_set_source_reference_bulk_v1', 'perform regulatory.eaushadhi_composition_product_guard_v1(p_product_id);');
+
+-- Eligibility: the SAME canonical scope/identity check guards every other product mutation (reopen, verification, promotion, QC). Reads are never guarded.
+perform pg_temp.ea_guard('public.rpc_eaushadhi_reopen_product_review',         'perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);');
+perform pg_temp.ea_guard('public.rpc_eaushadhi_reopen_product_classification', 'perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);');
+perform pg_temp.ea_guard('public.rpc_eaushadhi_reopen_product_actions',        'perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);');
+perform pg_temp.ea_guard('public.rpc_eaushadhi_verify_product',                'perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);');
+perform pg_temp.ea_guard('public.rpc_eaushadhi_qc_preparation_save_v1',        'perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);');
+perform pg_temp.ea_guard('public.rpc_eaushadhi_qc_report_reserve_v1',          'perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);');
+perform pg_temp.ea_guard('public.rpc_eaushadhi_qc_preparation_reopen_v1',      'perform regulatory.eaushadhi_working_scope_check_for_qc_prep_v1(p_preparation_id);');
+perform pg_temp.ea_guard('public.rpc_eaushadhi_qc_preparation_verify_v2',      'perform regulatory.eaushadhi_working_scope_check_for_qc_prep_v1(p_preparation_id);');
+perform pg_temp.ea_guard('public.rpc_eaushadhi_qc_report_register_v1',         'perform regulatory.eaushadhi_working_scope_check_for_qc_reservation_v1(p_reservation_id);');
 end $$;
 
 -- Document byte check (service wrapper): the actor is passed by the Edge Function; fail closed on the same responsibility
@@ -416,6 +494,19 @@ do $$ begin
       -- a missing actor is rejected by the recorder's own validation (error precedence unchanged); a present actor must hold the responsibility
       if p_actor is not null then perform regulatory.eaushadhi_require_responsibility_v1(p_actor, 'DOCUMENT_EDITOR'); end if;
       return regulatory.eaushadhi_support_doc_record_byte_check_v1(p_asset_id, p_object_id, p_object_version, p_computed_sha256, p_computed_size, p_product_id, p_actor);
+    end $g$;
+  end if;
+end $$;
+
+-- QC report byte check (service wrapper): same discipline as the supporting-document wrapper. The Edge Function passes the caller's actor; a present actor must
+-- hold QC_EDITOR at the moment of recording (so a revocation between the Edge pre-check and the record is honoured). The wrapper is still service-role only.
+do $$ begin
+  if to_regprocedure('public.rpc_eaushadhi_qc_report_record_byte_check_v1(uuid,uuid,uuid,text,text,bigint,boolean)') is not null then
+    create or replace function public.rpc_eaushadhi_qc_report_record_byte_check_v1(p_reservation_id uuid, p_actor uuid, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_computed_size bigint, p_pdf_header_ok boolean)
+      returns jsonb language plpgsql security definer set search_path to 'public', 'pg_temp' as $g$
+    begin
+      if p_actor is not null then perform regulatory.eaushadhi_require_responsibility_v1(p_actor, 'QC_EDITOR'); end if;
+      return regulatory.eaushadhi_qc_report_record_byte_check_v1(p_reservation_id, p_actor, p_object_id, p_object_version, p_computed_sha256, p_computed_size, p_pdf_header_ok);
     end $g$;
   end if;
 end $$;
@@ -530,10 +621,19 @@ begin
 end $f$;
 revoke all on function regulatory.eaushadhi_composition_edit_state_v1(integer) from public, anon, authenticated;
 
+-- ONE per-product serialisation lock (the same key the backfills and every first write take): composition mutations, revision open/cancel/promotion and the
+-- backfills are strictly ordered per product. Always taken BEFORE any row lock so there is a single lock order. Re-entrant within a transaction.
+create or replace function regulatory.eaushadhi_product_lock_v1(p_product_id integer) returns void
+language sql security definer set search_path to 'regulatory', 'pg_temp' as $f$
+  select pg_advisory_xact_lock(hashtextextended('eaushadhi:backfill:' || p_product_id::text, 0))
+$f$;
+revoke all on function regulatory.eaushadhi_product_lock_v1(integer) from public, anon, authenticated;
+
 create or replace function regulatory.eaushadhi_composition_edit_guard_v1(p_product_id integer) returns void
-language plpgsql stable security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
+language plpgsql security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
 declare v_state text;
 begin
+  perform regulatory.eaushadhi_product_lock_v1(p_product_id);   -- serialise first: membership, duplicate and revision state are read only after this
   perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);   -- the licensed-scope rule applies to every composition write (detailed refusals)
   v_state := regulatory.eaushadhi_composition_edit_state_v1(p_product_id);
   if v_state = 'PORTAL_ENTRY_STARTED' then
@@ -582,9 +682,14 @@ revoke all on function regulatory.eaushadhi_line_conflict_v1(integer, bigint, te
 -- member, the product must still be licensed and in scope, portal entry must not have started, an approved formulation needs an open revision,
 -- and (for the paths that change identity or source text) evidence lines are immutable.
 create or replace function regulatory.eaushadhi_composition_line_guard_v1(p_line_id bigint, p_block_evidenced boolean default false) returns integer
-language plpgsql stable security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
+language plpgsql security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
 declare v_product integer;
 begin
+  select lr.product_id into v_product from regulatory.eaushadhi_line_review lr where lr.source_composition_line_id = p_line_id;
+  if v_product is null then
+    raise exception using errcode = 'P0002', message = 'NOT_FOUND: this source line is not part of a working composition'; end if;
+  perform regulatory.eaushadhi_product_lock_v1(v_product);
+  -- membership is re-read under the lock: a racing removal or cancellation is seen, never overtaken
   select lr.product_id into v_product from regulatory.eaushadhi_line_review lr where lr.source_composition_line_id = p_line_id;
   if v_product is null then
     raise exception using errcode = 'P0002', message = 'NOT_FOUND: this source line is not part of a working composition'; end if;
@@ -597,7 +702,7 @@ end $f$;
 revoke all on function regulatory.eaushadhi_composition_line_guard_v1(bigint, boolean) from public, anon, authenticated;
 
 create or replace function regulatory.eaushadhi_composition_product_guard_v1(p_product_id integer) returns void
-language plpgsql stable security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
+language plpgsql security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
 begin
   perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);
   perform regulatory.eaushadhi_composition_edit_guard_v1(p_product_id);
@@ -606,7 +711,7 @@ revoke all on function regulatory.eaushadhi_composition_product_guard_v1(integer
 
 -- legacy in-place correction: the shared guard plus the shared duplicate rule (no new SAME_INGREDIENT pair may be created through this path)
 create or replace function regulatory.eaushadhi_composition_legacy_correct_guard_v1(p_line_id bigint, p_name text, p_sci text, p_part text, p_qtext text, p_qvalue numeric, p_unit text) returns void
-language plpgsql stable security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
+language plpgsql security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
 declare v_product integer; v_line regulatory.source_composition_line%rowtype; v_c text;
 begin
   v_product := regulatory.eaushadhi_composition_line_guard_v1(p_line_id, true);
@@ -753,6 +858,7 @@ language plpgsql security definer set search_path to 'public', 'regulatory', 'pg
 declare v_actor uuid; v_review regulatory.eaushadhi_line_review%rowtype; v_name text; v_wf_rv bigint; v_evidenced boolean;
 begin
   v_actor := regulatory.eaushadhi_require_responsibility_v1(public.rpc_eaushadhi_require_permission(true), 'COMPOSITION_EDITOR');
+  perform regulatory.eaushadhi_product_lock_v1(p_product_id);
   if p_product_id is null or p_line_id is null or length(btrim(coalesce(p_reason, ''))) < 3 then
     raise exception using errcode = '22023', message = 'INVALID_INPUT: product, line and a reason are required'; end if;
   perform 1 from regulatory.eaushadhi_product_workflow w where w.product_id = p_product_id for update;
@@ -778,6 +884,7 @@ language plpgsql security definer set search_path to 'public', 'regulatory', 'pg
 declare v_actor uuid; v_review regulatory.eaushadhi_line_review%rowtype; v_latest regulatory.source_line_resolution%rowtype; v_id bigint; v_wf_rv bigint; v_rv bigint;
 begin
   v_actor := regulatory.eaushadhi_require_responsibility_v1(public.rpc_eaushadhi_require_permission(true), 'COMPOSITION_EDITOR');
+  perform regulatory.eaushadhi_product_lock_v1(p_product_id);
   if p_product_id is null or p_line_id is null or p_ingredient_identity_id is null or length(btrim(coalesce(p_reason, ''))) < 3 then
     raise exception using errcode = '22023', message = 'INVALID_INPUT: product, line, an existing ingredient identity and a reason are required'; end if;
   if not exists (select 1 from regulatory.ingredient_identity i where i.id = p_ingredient_identity_id and i.is_active) then
@@ -879,6 +986,8 @@ declare
   v_actor uuid; v_wf regulatory.eaushadhi_product_workflow%rowtype; v_app regulatory.formulation_version%rowtype; v_title text; v_new_id bigint; v_audit bigint; v_gate boolean;
 begin
   v_actor := public.rpc_eaushadhi_require_permission(true);
+  perform regulatory.eaushadhi_product_lock_v1(p_product_id);
+  perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);
   if not regulatory.eaushadhi_has_role_v1(v_actor, 'APPROVER') then
     raise exception using errcode = '42501', message = 'APPROVER_ROLE_REQUIRED', hint = 'Only an Approver can open a controlled revision.'; end if;
   if p_product_id is null or p_expected_workflow_row_version is null or length(btrim(coalesce(p_reason, ''))) < 10 then
@@ -933,6 +1042,8 @@ declare
   v_audit bigint; v_extra integer; v_missing integer; v_changed integer; v_title_changed boolean; v_gate boolean;
 begin
   v_actor := public.rpc_eaushadhi_require_permission(true);
+  perform regulatory.eaushadhi_product_lock_v1(p_product_id);
+  perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);
   if not regulatory.eaushadhi_has_role_v1(v_actor, 'APPROVER') then
     raise exception using errcode = '42501', message = 'APPROVER_ROLE_REQUIRED', hint = 'Only an Approver can cancel a controlled revision.'; end if;
   if p_product_id is null or p_expected_workflow_row_version is null or length(btrim(coalesce(p_reason, ''))) < 10 then
@@ -1001,6 +1112,8 @@ declare
   v_measure_term bigint; v_qmode text; v_qvalue numeric; v_approval_notes text; v_draft regulatory.formulation_version%rowtype; v_old_id bigint; v_line_no integer := 0;
 begin
   v_user := regulatory.eaushadhi_require_responsibility_v1(public.rpc_eaushadhi_require_permission(true), 'APPROVER');
+  perform regulatory.eaushadhi_product_lock_v1(p_product_id);
+  perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);
   select * into v_wf from regulatory.eaushadhi_product_workflow w where w.product_id = p_product_id for update;
   if not found then raise exception 'e-Aushadhi workflow not found for product %', p_product_id; end if;
   if v_wf.row_version <> p_expected_workflow_row_version then
@@ -1090,7 +1203,158 @@ begin
   execute v_new;
 end $$;
 
--- 7. PREPARATION STATE (read-only: a view of a product never creates a record) ----------------------------------------------------------
+-- 6b. PRODUCT DETAILS: governed native path for the classification terms the dossier needs ----------------------------------------------------
+-- One definition of "the value that counts": an incoming value, else the employee's draft, else the dossier value, else (system and medicine class
+-- only) the confirmed master mapping of the licensed classification. Dosage form and subtype have no derivation: they must be selected.
+create or replace function regulatory.eaushadhi_effective_dossier_terms_v1(p_product_id integer, p_system bigint default null, p_class bigint default null, p_form bigint default null, p_subtype bigint default null,
+  out system_term_id bigint, out medicine_class_term_id bigint, out dosage_form_term_id bigint, out subtype_term_id bigint) returns record
+language plpgsql stable security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
+declare v_d regulatory.product_dossier%rowtype; v_r regulatory.eaushadhi_product_review%rowtype; v_dv record;
+begin
+  select * into v_d from regulatory.product_dossier d where d.product_id = p_product_id;
+  select * into v_r from regulatory.eaushadhi_product_review r where r.product_id = p_product_id;
+  select * into v_dv from regulatory.eaushadhi_derive_dossier_terms_v1(p_product_id);
+  system_term_id := coalesce(p_system, v_r.selected_system_term_id, v_d.system_term_id, v_dv.system_term_id);
+  medicine_class_term_id := coalesce(p_class, v_r.selected_medicine_class_term_id, v_d.medicine_class_term_id, v_dv.medicine_class_term_id);
+  dosage_form_term_id := coalesce(p_form, v_r.selected_dosage_form_term_id, v_d.dosage_form_term_id);
+  subtype_term_id := coalesce(p_subtype, v_r.selected_subtype_term_id, v_d.subtype_term_id);
+end $f$;
+revoke all on function regulatory.eaushadhi_effective_dossier_terms_v1(integer, bigint, bigint, bigint, bigint) from public, anon, authenticated;
+
+-- The old 12-argument signature is replaced (never kept beside the new one): the new arguments are optional and NULL means "leave the draft as it is", so
+-- deployed clients that do not send them keep working unchanged.
+drop function if exists public.rpc_eaushadhi_product_review_save(integer, bigint, bigint, text, text, boolean, boolean, boolean, boolean, boolean, text, boolean);
+create or replace function public.rpc_eaushadhi_product_review_save(
+  p_product_id integer, p_expected_row_version bigint, p_permission_purpose_term_id bigint, p_composition_title text, p_diseases_conditions_text text,
+  p_contains_bhang boolean, p_contains_opium boolean, p_contains_other_narcotic boolean, p_contains_schedule_e1 boolean, p_contains_self_generated_alcohol boolean,
+  p_review_notes text default null::text, p_verify boolean default false,
+  p_system_term_id bigint default null, p_medicine_class_term_id bigint default null, p_dosage_form_term_id bigint default null, p_subtype_term_id bigint default null)
+returns regulatory.eaushadhi_product_review
+language plpgsql security definer set search_path to 'public', 'regulatory', 'auth', 'pg_temp' as $f$
+declare
+  v_user uuid; v_row regulatory.eaushadhi_product_review%rowtype; v_expected bigint := p_expected_row_version; v_t record; v_missing text[];
+begin
+  v_user := regulatory.eaushadhi_require_responsibility_v1(public.rpc_eaushadhi_require_permission(true), 'PRODUCT_DETAILS_EDITOR');
+  if regulatory.eaushadhi_ensure_working_rows_v1(p_product_id, v_user, 'product_review') and v_expected = 0 then v_expected := 1; end if;
+
+  select * into v_row from regulatory.eaushadhi_product_review where product_id = p_product_id for update;
+  if not found then raise exception 'Product review row not found: %', p_product_id; end if;
+  if v_row.row_version <> v_expected then
+    raise exception using errcode='40001', message=format('Product review row changed; expected version %s, current version %s', p_expected_row_version, v_row.row_version);
+  end if;
+  if v_row.review_status = 'VERIFIED' then
+    raise exception using errcode='55000', message='Verified Product Details are locked. Reopen Product Details for correction before editing.';
+  end if;
+
+  perform regulatory.assert_term_domain(p_permission_purpose_term_id, 'PERMISSION_PURPOSE');
+  perform regulatory.assert_term_domain(p_system_term_id, 'SYSTEM');
+  perform regulatory.assert_term_domain(p_medicine_class_term_id, 'MEDICINE_CLASS');
+  perform regulatory.assert_term_domain(p_dosage_form_term_id, 'DOSAGE_FORM');
+  perform regulatory.assert_term_domain(p_subtype_term_id, 'PRODUCT_SUBTYPE');
+
+  if p_verify and (
+    p_permission_purpose_term_id is null or
+    nullif(btrim(p_composition_title),'') is null or
+    nullif(btrim(p_diseases_conditions_text),'') is null or
+    p_contains_bhang is null or p_contains_opium is null or
+    p_contains_other_narcotic is null or p_contains_schedule_e1 is null or
+    p_contains_self_generated_alcohol is null
+  ) then
+    raise exception 'All product review fields are required before verification';
+  end if;
+  select * into v_t from regulatory.eaushadhi_effective_dossier_terms_v1(p_product_id, p_system_term_id, p_medicine_class_term_id, p_dosage_form_term_id, p_subtype_term_id);
+  if p_verify then
+    select array_remove(array[case when v_t.system_term_id is null then 'system of medicine' end, case when v_t.medicine_class_term_id is null then 'medicine class' end,
+                              case when v_t.dosage_form_term_id is null then 'dosage form' end, case when v_t.subtype_term_id is null then 'dosage subtype' end], null) into v_missing;
+    if cardinality(v_missing) > 0 then
+      raise exception using errcode='22023', message='DOSSIER_TERMS_REQUIRED: select ' || array_to_string(v_missing, ', ') || ' before verification',
+        hint='These are the product classification terms the portal preparation needs. They are never filled with placeholders.';
+    end if;
+  end if;
+
+  update regulatory.eaushadhi_product_review
+  set selected_permission_purpose_term_id=p_permission_purpose_term_id,
+      selected_composition_title=nullif(btrim(p_composition_title),''),
+      selected_diseases_conditions_text=nullif(btrim(p_diseases_conditions_text),''),
+      selected_contains_bhang=p_contains_bhang,
+      selected_contains_opium=p_contains_opium,
+      selected_contains_other_narcotic=p_contains_other_narcotic,
+      selected_contains_schedule_e1=p_contains_schedule_e1,
+      selected_contains_self_generated_alcohol=p_contains_self_generated_alcohol,
+      selected_system_term_id=coalesce(p_system_term_id, selected_system_term_id),
+      selected_medicine_class_term_id=coalesce(p_medicine_class_term_id, selected_medicine_class_term_id),
+      selected_dosage_form_term_id=coalesce(p_dosage_form_term_id, selected_dosage_form_term_id),
+      selected_subtype_term_id=coalesce(p_subtype_term_id, selected_subtype_term_id),
+      review_status=case when p_verify then 'VERIFIED' else 'IN_REVIEW' end,
+      review_notes=nullif(btrim(p_review_notes),''),
+      row_version=row_version+1,
+      reviewed_by=case when p_verify then v_user else reviewed_by end,
+      reviewed_at=case when p_verify then now() else reviewed_at end,
+      updated_at=now(),updated_by=v_user
+  where product_id=p_product_id
+  returning * into v_row;
+
+  if p_verify then
+    update regulatory.product_dossier
+    set permission_purpose_term_id=p_permission_purpose_term_id,
+        composition_title=nullif(btrim(p_composition_title),''),
+        diseases_conditions_text=nullif(btrim(p_diseases_conditions_text),''),
+        system_term_id=v_t.system_term_id, medicine_class_term_id=v_t.medicine_class_term_id,
+        dosage_form_term_id=v_t.dosage_form_term_id, subtype_term_id=v_t.subtype_term_id,
+        reviewed_by=v_user,reviewed_at=now(),row_version=row_version+1,updated_at=now(),updated_by=v_user
+    where product_id=p_product_id;
+
+    insert into regulatory.product_controlled_declaration(
+      product_id,contains_bhang,contains_opium,contains_other_narcotic,contains_schedule_e1,contains_self_generated_alcohol,
+      verification_status,evidence_notes,verified_by,verified_at,created_by,updated_by
+    ) values(
+      p_product_id,p_contains_bhang,p_contains_opium,p_contains_other_narcotic,p_contains_schedule_e1,p_contains_self_generated_alcohol,
+      'VERIFIED',nullif(btrim(p_review_notes),''),v_user,now(),v_user,v_user
+    )
+    on conflict (product_id) do update set
+      contains_bhang=excluded.contains_bhang,
+      contains_opium=excluded.contains_opium,
+      contains_other_narcotic=excluded.contains_other_narcotic,
+      contains_schedule_e1=excluded.contains_schedule_e1,
+      contains_self_generated_alcohol=excluded.contains_self_generated_alcohol,
+      verification_status='VERIFIED',evidence_notes=excluded.evidence_notes,
+      verified_by=v_user,verified_at=now(),updated_at=now(),updated_by=v_user;
+  end if;
+  return v_row;
+end $f$;
+revoke all on function public.rpc_eaushadhi_product_review_save(integer, bigint, bigint, text, text, boolean, boolean, boolean, boolean, boolean, text, boolean, bigint, bigint, bigint, bigint) from public, anon;
+grant execute on function public.rpc_eaushadhi_product_review_save(integer, bigint, bigint, text, text, boolean, boolean, boolean, boolean, boolean, text, boolean, bigint, bigint, bigint, bigint) to authenticated, service_role;
+
+-- 7. PREPARATION STATE (read-only: a view of a product never creates a record)
+-- (7a) The classification terms Product Details needs, with where each value comes from (the employee's draft, the dossier, or a confirmed master mapping).
+create or replace function regulatory.eaushadhi_dossier_terms_state_v1(p_product_id integer) returns jsonb
+language plpgsql stable security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
+declare v_t record; v_d regulatory.product_dossier%rowtype; v_r regulatory.eaushadhi_product_review%rowtype; v_dv record; v_out jsonb := '{}'::jsonb; k text; v_id bigint; v_src text; v_lbl text;
+begin
+  select * into v_d from regulatory.product_dossier d where d.product_id = p_product_id;
+  select * into v_r from regulatory.eaushadhi_product_review r where r.product_id = p_product_id;
+  select * into v_dv from regulatory.eaushadhi_derive_dossier_terms_v1(p_product_id);
+  select * into v_t from regulatory.eaushadhi_effective_dossier_terms_v1(p_product_id);
+  foreach k in array array['system','medicine_class','dosage_form','subtype'] loop
+    v_id := case k when 'system' then v_t.system_term_id when 'medicine_class' then v_t.medicine_class_term_id when 'dosage_form' then v_t.dosage_form_term_id else v_t.subtype_term_id end;
+    v_src := case when v_id is null then null
+      when v_id = case k when 'system' then v_r.selected_system_term_id when 'medicine_class' then v_r.selected_medicine_class_term_id when 'dosage_form' then v_r.selected_dosage_form_term_id else v_r.selected_subtype_term_id end then 'SELECTED'
+      when v_id = case k when 'system' then v_d.system_term_id when 'medicine_class' then v_d.medicine_class_term_id when 'dosage_form' then v_d.dosage_form_term_id else v_d.subtype_term_id end then 'DOSSIER'
+      else 'DERIVED' end;
+    select t.label into v_lbl from regulatory.controlled_term t where t.id = v_id;
+    v_out := v_out || jsonb_build_object(k, jsonb_build_object('term_id', v_id, 'label', v_lbl, 'source', v_src, 'required', true));
+  end loop;
+  return jsonb_build_object('terms', v_out,
+    'complete', (v_t.system_term_id is not null and v_t.medicine_class_term_id is not null and v_t.dosage_form_term_id is not null and v_t.subtype_term_id is not null),
+    'options', jsonb_build_object(
+      'system', (select coalesce(jsonb_agg(jsonb_build_object('term_id', t.id, 'code', t.code, 'label', t.label) order by t.label), '[]'::jsonb) from regulatory.controlled_term t where t.domain_code = 'SYSTEM' and t.is_active),
+      'medicine_class', (select coalesce(jsonb_agg(jsonb_build_object('term_id', t.id, 'code', t.code, 'label', t.label) order by t.label), '[]'::jsonb) from regulatory.controlled_term t where t.domain_code = 'MEDICINE_CLASS' and t.is_active),
+      'dosage_form', (select coalesce(jsonb_agg(jsonb_build_object('term_id', t.id, 'code', t.code, 'label', t.label) order by t.label), '[]'::jsonb) from regulatory.controlled_term t where t.domain_code = 'DOSAGE_FORM' and t.is_active),
+      'subtype', (select coalesce(jsonb_agg(jsonb_build_object('term_id', t.id, 'code', t.code, 'label', t.label) order by t.label), '[]'::jsonb) from regulatory.controlled_term t where t.domain_code = 'PRODUCT_SUBTYPE' and t.is_active)));
+end $f$;
+revoke all on function regulatory.eaushadhi_dossier_terms_state_v1(integer) from public, anon, authenticated;
+
+ ----------------------------------------------------------
 create or replace function public.rpc_eaushadhi_preparation_state_v1(p_product_id integer) returns jsonb
 language plpgsql stable security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
 declare
@@ -1130,6 +1394,7 @@ begin
     'working_rows_exist', v_wf.product_id is not null,
     'workflow', jsonb_build_object('row_version', coalesce(v_wf.row_version, 0), 'review_status', coalesce(v_wf.review_status, 'PENDING'), 'entry_status', coalesce(v_wf.entry_status, 'NOT_STARTED')),
     'product_review_row_version', coalesce(v_pr, 0), 'classification_review_row_version', coalesce(v_cr, 0),
+    'details', regulatory.eaushadhi_dossier_terms_state_v1(p_product_id),
     'composition', jsonb_build_object('line_count', jsonb_array_length(v_lines), 'lines', v_lines),
     'revision', jsonb_build_object('approved_version_id', v_app.id, 'approved_version_no', v_app.version_no, 'open', v_draft is not null, 'draft_version_id', v_draft,
                                    'edit_allowed', v_edit_state is null, 'edit_blocked_reason', v_edit_state),
@@ -1279,11 +1544,13 @@ begin
     'lines', v_report);
 end $f$;
 
--- Product Details backfill: fills only empty fields; a different non-empty value is reported, never overwritten.
+-- Product Details backfill: the value that counts is the employee's working draft (eaushadhi_product_review), else the dossier value. It fills only fields that are
+-- empty in BOTH, writes composition title / diseases text into the DRAFT (the dossier is committed only by the Product Details verification, exactly like a manual
+-- save), bumps the draft's row version so a form opened before the backfill is refused as stale, and reports a different non-empty value as a CONFLICT.
 create or replace function regulatory.eaushadhi_backfill_product_details_v1(p_product_id integer, p_details jsonb, p_provenance jsonb, p_reason text, p_dry_run boolean, p_actor uuid) returns jsonb
 language plpgsql security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
 declare
-  v_d regulatory.product_dossier%rowtype; v_pr regulatory.eaushadhi_product_review%rowtype; v_f text; v_in text; v_cur text; v_report jsonb := '[]'::jsonb; v_outcome text;
+  v_d regulatory.product_dossier%rowtype; v_pr regulatory.eaushadhi_product_review%rowtype; v_f text; v_in text; v_cur text; v_src text; v_report jsonb := '[]'::jsonb; v_outcome text;
   v_filled integer := 0; v_identical integer := 0; v_conflict integer := 0; v_protected integer := 0; v_prot text; v_sets text[] := array[]::text[]; v_audit bigint;
 begin
   if p_actor is null or p_product_id is null or p_product_id <= 0 or p_dry_run is null or p_details is null or jsonb_typeof(p_details) <> 'object' then
@@ -1291,32 +1558,46 @@ begin
   if p_provenance is null or jsonb_typeof(p_provenance) <> 'object' or nullif(btrim(p_provenance->>'source_system'), '') is null or length(btrim(coalesce(p_reason, ''))) < 10 then
     raise exception using errcode = '22023', message = 'INVALID_INPUT: provenance (source_system) and a reason of at least 10 characters are required'; end if;
   perform regulatory.eaushadhi_working_scope_check_v1(p_product_id);
-  perform pg_advisory_xact_lock(hashtextextended('eaushadhi:backfill:' || p_product_id::text, 0));
+  perform regulatory.eaushadhi_product_lock_v1(p_product_id);
   select * into v_pr from regulatory.eaushadhi_product_review r where r.product_id = p_product_id for update;
   v_prot := case when found and v_pr.review_status = 'VERIFIED' then 'PRODUCT_DETAILS_VERIFIED'
                  when exists (select 1 from regulatory.eaushadhi_product_workflow w where w.product_id = p_product_id and w.entry_status <> 'NOT_STARTED') then 'PORTAL_ENTRY_STARTED' end;
-  select * into v_d from regulatory.product_dossier d where d.product_id = p_product_id for update;   -- same lock the manual saves take; the decision below is made on locked data
+  select * into v_d from regulatory.product_dossier d where d.product_id = p_product_id for update;   -- same row locks the manual saves take; the decision below is made on locked data
   foreach v_f in array array['composition_title', 'diseases_conditions_text', 'remarks'] loop
     if not (p_details ? v_f) then continue; end if;
     v_in := nullif(btrim(coalesce(p_details->>v_f, '')), '');
     if v_in is null then continue; end if;
-    v_cur := case v_f when 'composition_title' then v_d.composition_title when 'diseases_conditions_text' then v_d.diseases_conditions_text else v_d.remarks end;
-    v_cur := nullif(btrim(coalesce(v_cur, '')), '');
+    -- the working value: the employee's draft first, then the dossier (remarks has no draft: the manual save writes it straight to the dossier)
+    v_cur := case v_f when 'composition_title' then nullif(btrim(coalesce(v_pr.selected_composition_title, '')), '')
+                      when 'diseases_conditions_text' then nullif(btrim(coalesce(v_pr.selected_diseases_conditions_text, '')), '') end;
+    v_src := case when v_cur is not null then 'DRAFT' end;
+    if v_cur is null then
+      v_cur := nullif(btrim(coalesce(case v_f when 'composition_title' then v_d.composition_title when 'diseases_conditions_text' then v_d.diseases_conditions_text else v_d.remarks end, '')), '');
+      v_src := case when v_cur is not null then 'DOSSIER' end;
+    end if;
     if v_prot is not null then v_outcome := 'PROTECTED'; v_protected := v_protected + 1;
     elsif v_cur is null then v_outcome := 'FILLED'; v_filled := v_filled + 1; v_sets := array_append(v_sets, v_f);
     elsif lower(v_cur) = lower(v_in) then v_outcome := 'IDENTICAL'; v_identical := v_identical + 1;
     else v_outcome := 'CONFLICT'; v_conflict := v_conflict + 1; end if;
     v_report := v_report || jsonb_build_array(jsonb_build_object('field', v_f, 'outcome', v_outcome, 'why', case when v_outcome = 'PROTECTED' then v_prot end,
-                  'existing', case when v_outcome = 'CONFLICT' then v_cur end, 'incoming', case when v_outcome = 'CONFLICT' then v_in end));
+                  'existing_source', v_src, 'existing', case when v_outcome = 'CONFLICT' then v_cur end, 'incoming', case when v_outcome = 'CONFLICT' then v_in end));
   end loop;
   if not p_dry_run and cardinality(v_sets) > 0 then
     perform regulatory.eaushadhi_ensure_working_rows_v1(p_product_id, p_actor);
-    update regulatory.product_dossier d set
-      composition_title = case when 'composition_title' = any (v_sets) and nullif(btrim(coalesce(d.composition_title, '')), '') is null then btrim(p_details->>'composition_title') else d.composition_title end,
-      diseases_conditions_text = case when 'diseases_conditions_text' = any (v_sets) and nullif(btrim(coalesce(d.diseases_conditions_text, '')), '') is null then btrim(p_details->>'diseases_conditions_text') else d.diseases_conditions_text end,
-      remarks = case when 'remarks' = any (v_sets) and nullif(btrim(coalesce(d.remarks, '')), '') is null then btrim(p_details->>'remarks') else d.remarks end,
-      row_version = d.row_version + 1, updated_by = p_actor
-     where d.product_id = p_product_id;
+    if 'composition_title' = any (v_sets) or 'diseases_conditions_text' = any (v_sets) then
+      update regulatory.eaushadhi_product_review r set
+        selected_composition_title = case when 'composition_title' = any (v_sets) and nullif(btrim(coalesce(r.selected_composition_title, '')), '') is null then btrim(p_details->>'composition_title') else r.selected_composition_title end,
+        selected_diseases_conditions_text = case when 'diseases_conditions_text' = any (v_sets) and nullif(btrim(coalesce(r.selected_diseases_conditions_text, '')), '') is null then btrim(p_details->>'diseases_conditions_text') else r.selected_diseases_conditions_text end,
+        review_status = case when r.review_status = 'PENDING' then 'IN_REVIEW' else r.review_status end,
+        row_version = r.row_version + 1, updated_at = now(), updated_by = p_actor
+       where r.product_id = p_product_id;
+    end if;
+    if 'remarks' = any (v_sets) then
+      update regulatory.product_dossier d set
+        remarks = case when nullif(btrim(coalesce(d.remarks, '')), '') is null then btrim(p_details->>'remarks') else d.remarks end,
+        row_version = d.row_version + 1, updated_by = p_actor
+       where d.product_id = p_product_id;
+    end if;
   end if;
   if not p_dry_run then
     insert into regulatory.audit_event(entity_schema, entity_table, entity_key, action, new_data, actor_user_id, application_name)
@@ -1366,11 +1647,11 @@ begin
       v_d := regulatory.eaushadhi_ensure_working_rows_detail_v1(v_id, v_actor);
       v_wf := v_wf + (v_d->>'workflow')::int; v_pr := v_pr + (v_d->>'product_review')::int; v_cr := v_cr + (v_d->>'classification_review')::int;
       v_eligible := array_append(v_eligible, v_id);
-    exception when sqlstate '55000' or sqlstate 'P0002' then
+    exception when sqlstate '55000' or sqlstate 'P0002' or sqlstate '22023' then
       get stacked diagnostics v_msg = message_text;
       v_skipped := v_skipped || jsonb_build_array(jsonb_build_object('product_id', v_id, 'reason',
         case when not exists (select 1 from public.products p where p.id = v_id) then 'PRODUCT_NOT_FOUND'
-             when v_msg like 'IDENTITY_CONFLICT%' then 'IDENTITY_CONFLICT' else 'NOT_IN_SCOPE' end));
+             when v_msg like '%identity conflict%' then 'IDENTITY_CONFLICT' else 'NOT_IN_SCOPE' end));
     end;
   end loop;
   v_resp := jsonb_build_object(
@@ -1405,6 +1686,36 @@ declare v_def text;
 begin
   v_def := pg_get_viewdef('regulatory.v_eaushadhi_server_readiness_v1'::regclass, true);
   if position('COMPOSITION_REVISION_OPEN' in v_def) > 0 then return; end if;
+  v_def := pg_temp.ea_rep(v_def, $a$ WITH univ AS (
+         SELECT product_dossier.product_id
+           FROM regulatory.product_dossier
+          WHERE product_dossier.scope_decision = 'IN_SCOPE'::text
+        UNION
+         SELECT licensed_product_scope.product_id
+           FROM regulatory.licensed_product_scope
+        ), lic AS (
+         SELECT l.product_id,
+            count(DISTINCT COALESCE(lower(btrim(l.subcategory_name)), ''::text)) > 1 AS class_conflict,
+            count(DISTINCT COALESCE(lower(btrim(l.category_name)), ''::text)) > 1 AS system_conflict,
+            min(l.subcategory_name) AS classification,
+            min(l.category_name) AS system_of_medicine
+           FROM regulatory.licensed_product_scope l
+          GROUP BY l.product_id$a$, $a$ WITH univ AS (
+         SELECT i.product_id
+           FROM regulatory.v_eaushadhi_product_identity_v1 i
+        ), lic AS (
+         SELECT i.product_id,
+            i.class_conflict,
+            i.system_conflict,
+            i.classification,
+            i.system_of_medicine
+           FROM regulatory.v_eaushadhi_product_identity_v1 i
+          WHERE i.in_licensed_scope$a$, 'identity_univ_lic');
+  v_def := pg_temp.ea_rep(v_def, $a$count(*) FILTER (WHERE p.id IS NOT NULL) OVER (PARTITION BY (lower(btrim(p.item)))) AS name_count$a$, $a$idv.name_count AS name_count$a$, 'identity_name_count');
+  v_def := pg_temp.ea_rep(v_def, $a$             LEFT JOIN products p ON p.id = u.product_id
+        ), dr AS ($a$, $a$             LEFT JOIN products p ON p.id = u.product_id
+             LEFT JOIN regulatory.v_eaushadhi_product_identity_v1 idv ON idv.product_id = u.product_id
+        ), dr AS ($a$, 'identity_join');
   v_def := pg_temp.ea_rep(v_def, $a$d.product_id IS NOT NULL AND d.scope_decision = 'IN_SCOPE'::text AS in_dossier_scope,$a$, $a$(d.product_id IS NULL OR d.scope_decision = 'IN_SCOPE'::text) AS in_dossier_scope,$a$, 'in_dossier_scope');
   v_def := pg_temp.ea_rep(v_def, $a$        ), srcres AS (
          SELECT DISTINCT source_product_resolution.product_id
