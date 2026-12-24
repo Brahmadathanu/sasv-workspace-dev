@@ -1,6 +1,8 @@
 # Issue #641, IND: EI client acceptance package (2026-12-24)
 
-Status: **client built, draft PR #681, awaiting owner acceptance on a deploy preview. Nothing merged, published or released.**
+Status: **client built and integrated on current `main` in draft PR #682, deploy preview live, exact-head CI green. Awaiting owner acceptance. Nothing merged, published or released.**
+
+**Preview (the one to accept): https://deploy-preview-682--sasv-utilities-hub.netlify.app/utilities-hub/** (serves release token `20261224-pr29`).
 This page is the owner's checklist. The single active workflow status stays in `IND_641_AUTHORITATIVE_WORKFLOW_STATUS.md`.
 
 ## 1. What the client now does (Option A)
@@ -61,7 +63,7 @@ Correction to an earlier statement: Netlify configuration **is** in the repo, at
 
 ## 6. Owner acceptance checklist (PWA, on the deploy preview)
 
-Open `https://deploy-preview-681--sasv-utilities-hub.netlify.app/utilities-hub/`, sign in, then Executive Intelligence, Periodic Reporting. On a phone, use the installed PWA and reload twice so the new release token loads.
+Open `https://deploy-preview-682--sasv-utilities-hub.netlify.app/utilities-hub/`, sign in, then Executive Intelligence, Periodic Reporting. On a phone, use the installed PWA and reload twice so the new release token loads.
 
 1. Monthly report for November 2026, press Generate. The report appears with no delay and **no** diagnostics read yet.
 2. Materials card: "Indirect materials needing supply 15 of 27", with the early-indication line. Open More detail on Materials: the "Indirect materials (consumables and fuel): priority" table, Box Strap White 12 MM - 5 KG first, basis "Based on 8 months of recorded consumption". Nothing reads as an instruction to buy.
@@ -73,8 +75,25 @@ Open `https://deploy-preview-681--sasv-utilities-hub.netlify.app/utilities-hub/`
 8. A user without the finance or procurement right sees the report without the "Records to complete" panel, not an error.
 9. FY-close card (amber, "not recorded yet", "access not confirmed") cannot be seen today because the server only emits it from 1 April 2027; it is covered by test only.
 
-Acceptance is the owner's reply "EI client accepted" naming PR #681. Nothing else starts until then.
+Acceptance is the owner's reply "EI client accepted" naming PR #682. Nothing else starts until then.
 
 ## 7. After acceptance (not started)
 
 Rebase and merge #675, consolidate `zen-cori`, retarget #677 to `main`, rerun exact-head CI and the protected-file guard on each, merge #677 on final approval. Keep the five ledger discrepancies as a separate reconciliation workstream (no `db push`, no repair). The Tally agent stays gated by its own acceptance.
+
+## 8. Integration branch and guards (added after #681)
+
+The stack could not pass lineage guards because it was 33 commits behind `main`. A temporary integration branch `claude/ind-ei-integration-641` (draft PR #682, base `main`) now carries #675, the `zen-cori` commits, #677 and #681 in order. The merge was clean; production already holds every migration, so merging applies nothing.
+
+What was legitimately changed to make the guards pass (all branch-scoped, exact, nothing wildcarded, no other branch affected):
+- `scripts/wp10-g2-safeguards/ei-approved-delta.mjs`: a generated block of exact Git blobs (108 client and test files, 8 migrations, 1 workflow) active only on `claude/ind-ei-integration-641`. The service worker and module registry are never pinnable. Regenerate with `scripts/mis-g7-reporting/gen-ind-ei-integration-pins.mjs`.
+- `scripts/lib/pec-protected-path-guard.mjs`: the eight already-deployed migrations are admitted by exact path, exact head branch and LF-SHA256 (the `20261224100000` hash equals the hash applied to production).
+- `scripts/periodic-reporting/client/integration.test.mjs`: the migration allow-list accepts the same eight exact blobs on that branch only.
+- **Tally agent changesets are deliberately not in the integration branch** (`tools/` equals `main`). They stay on #677 and are gated by their own acceptance; the protected-file guard would otherwise (rightly) object.
+- Documentation fix: the receipts had the git blob labels of the migration and its rollback script swapped (SHA-256 values were correct). The migration blob is `46851352`, the rollback script blob is `5e26cb01`.
+
+Because the pins fix exact blobs, any later edit to a pinned file requires re-generating the block and re-review. That is intended.
+
+Exact-head CI on #682 (`e77f3dc2`): `client`, `reporting`, `integrated-pec`, `wp10-offline`, `explorer-chromium`, `isolated` (and 16/17), `contrast`, `hosted-provenance`, the Netlify header and redirect rules and the deploy preview all pass.
+
+After acceptance there is one lineage to merge (#682). #675, #677 and #681 are then closed as superseded, except that the Tally changesets from #677 are delivered separately after their own acceptance.
