@@ -34,6 +34,10 @@ const NATIVE_PREP_MIGRATIONS = [
   '20261223210000_eaushadhi_native_manual_preparation.sql',
 ];
 const ALLOWED = [
+  // Independently approved S6 integration files only; no directory-wide exception.
+  /^scripts\/wp10-g2-safeguards\/eaushadhi-native-prep-lane\.mjs$/,
+  /^scripts\/wp10-g2-safeguards\/eaushadhi-native-prep-lane\.test\.mjs$/,
+  /^scripts\/wp10-g2-safeguards\/source\.test\.mjs$/,
   /^supabase\/migrations\/[^/]*_eaushadhi_[^/]*\.sql$/, /^supabase\/migrations\/[^/]*_wp07_[^/]*\.sql$/,
   /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/functions\/eaushadhi-support-doc-verify\/index\.ts$/, /^supabase\/tests\/eaushadhi\//,
   /^supabase\/migrations\/20260901144223_create_regulatory_foundation\.sql$/,
