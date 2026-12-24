@@ -253,7 +253,12 @@ async function d3Unavailable() {
     await openProduct(h, "Synthetic Proprietary 10", 10);
     check(/system of medicine conflict/i.test(await card(h)) && (await mutating(h)).length === 0 && !(await has(h, "#eapSupportFile")), "identity conflict blocks registration and replacement and says why");
     await h.page.click("#wf-tab-overview").catch(() => {});
-    check(/Licensed system of medicine conflict/.test(await h.page.innerText("#eapWsStatus")), "the blocker has plain wording on the status view");
+    {
+      const idRow = h.page.locator('#eapWsStatus .eap-lane[data-lane-key="licence"] .eap-chk[data-state="bad"]', { hasText: "Licence identity" });
+      await idRow.locator(".eap-info-btn").click();
+      check((await idRow.count()) === 1 && /Licensed system of medicine conflict/.test(await h.page.locator(".eap-info-pop").innerText()), "the identity conflict crosses Licence identity and its plain wording sits behind the info button");
+      await h.page.keyboard.press("Escape");
+    }
   });
   // history 0 / 20 / history-only
   await withHarness({}, async (h) => {
