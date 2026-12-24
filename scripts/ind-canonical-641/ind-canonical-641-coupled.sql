@@ -203,6 +203,7 @@ DO $$ DECLARE m date:=date_trunc('month',now() AT TIME ZONE 'Asia/Kolkata')::dat
  RAISE NOTICE 'OK 5d monthly NOT_REPORTED is not consumption';
 END $$;
 
+\ir ind-final-641-acceptance.sql
 -- ================= 6. reverse-order rollback: this cutover first (candidate stays applied), exact restoration ==========================================================
 CREATE TEMP TABLE c641_posts AS SELECT count(*) n FROM public.tally_ind_stock_snapshot WHERE run_id IS NOT NULL;
 \ir ind-canonical-641-rollback.sql

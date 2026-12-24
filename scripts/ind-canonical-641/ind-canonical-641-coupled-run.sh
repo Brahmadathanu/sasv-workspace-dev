@@ -16,7 +16,9 @@ cp -r "$ROOT/scripts/ind-canonical-641" "$T/scripts/ind-canonical-641"
 cp -r "$ROOT/supabase" "$T/supabase"
 cp -r "$ROOT/docs/executive-intelligence-r2" "$T/docs/executive-intelligence-r2"
 # the ledger insert and the post-conditions of the atomic deployment script are exercised on the applied state
-sed -n '/^INSERT INTO supabase_migrations/,/^END \$post\$;/p' "$ROOT/scripts/ind-canonical-641/deploy-atomic-641.sql" > "$T/scripts/ind-canonical-641/deploy-tail-641.sql"
+# the wrapper captures the planner ACL before the migrations; the fixture's pinned ACL stands in for that capture here
+{ echo "CREATE TEMP TABLE IF NOT EXISTS _c641_pre_acl AS SELECT '{postgres=X/postgres,authenticated=X/postgres}'::text AS acl;"
+  sed -n '/^INSERT INTO supabase_migrations/,/^END \$post\$;/p' "$ROOT/scripts/ind-canonical-641/deploy-atomic-641.sql"; } > "$T/scripts/ind-canonical-641/deploy-tail-641.sql"
 test "$(grep -c 'END \$post\$;' "$T/scripts/ind-canonical-641/deploy-tail-641.sql")" = 1
 ACC="$T/scripts/periodic-reporting/ei-final-closure-evidence-641-acceptance.sql"
 test "$(grep -c '^\\ir ei-final-closure-evidence-641-rollback.sql' "$ACC")" = 1
@@ -34,6 +36,6 @@ PY
 psql -X -d postgres -v ON_ERROR_STOP=1 -qc "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB"
 export PGDATABASE=$DB
 psql -X -v ON_ERROR_STOP=1 -q -f fixture.sql -f candidate_v1.sql -f context_acceptance.sql -f authenticated_acceptance.sql -f scale_acceptance.sql -f benchmark.sql -f on_demand_acceptance.sql -f api.sql > "$T/out" 2>&1 || { tail -30 "$T/out"; exit 1; }
-grep -E 'IND_CANONICAL_641_COUPLED_PASS|OK [0-9]|EI_EVIDENCE_641_ROLLBACK_PASS' "$T/out" | sed 's/^[^N]*NOTICE:  //'
-for m in IND_CANONICAL_641_COUPLED_PASS EI_EVIDENCE_641_ROLLBACK_PASS; do grep -q "$m" "$T/out" || { echo "MISSING $m"; exit 1; }; done
+grep -E 'IND_CANONICAL_641_COUPLED_PASS|IND_FINAL_641_PASS|OK [0-9A-Z][0-9a-z]* |EI_EVIDENCE_641_ROLLBACK_PASS' "$T/out" | sed 's/^[^N]*NOTICE:  //'
+for m in IND_CANONICAL_641_COUPLED_PASS IND_FINAL_641_PASS EI_EVIDENCE_641_ROLLBACK_PASS; do grep -q "$m" "$T/out" || { echo "MISSING $m"; exit 1; }; done
 echo IND_CANONICAL_641_COUPLED_DONE
