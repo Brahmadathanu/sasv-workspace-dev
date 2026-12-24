@@ -61,3 +61,30 @@ A1 (Proprietary: approved copy + separate byte-verified shelf-life support docum
 3. **Classical vs Proprietary:** the portal itself distinguishes them (shelf-life radio for Classical; accelerated protocols hidden for Classical). It offers `N/A` protocol (no study, no report) to both. A2 is stricter than the portal; whether `N/A` is lawful for either class is a regulatory matter (Layer 2). Therefore no Classical requirement is added and no shelf-life blocker is removed yet.
 4. **Multiple studies:** the portal row holds several batches of one study, and one row per product is suggested. The module's multiple preparations per product remain valid internally; how several internal studies map to one portal row needs the owner's rule and, ideally, confirmation on a licence with several products.
 5. **Filename:** the canonical `EAUSHADHI_P..._..._V..` names contain underscores. The portal helper (not used on these pages) would reject them if applied server-side. Recommend a controlled, owner-authorised check before the first live upload; the module should upload under a portal-safe name only if the portal is shown to require it.
+
+## Addendum A - Edit view of an existing QC row (read-only, 2026-12-24, second session)
+
+Opened the Edit (pencil) action of the Karpooradi Thailam row. The portal asks "Are You Sure You Want to Update This Data?"; the handler's OK only calls `GetQCData` (POST `GetqcData`, a read that fills the form). No Update/Submit was pressed, no file chosen; the page was left without saving.
+
+| Field | Prefilled value |
+|---|---|
+| Product | Karpooradi Thailam |
+| Testing Protocol | Others (with an "Other Testing Protocol" text box) |
+| Study Start / End / Report date | form 2021-10-03 / 2025-01-06 / 2025-01-06 |
+| Shelf Life of Product In Month | 36 (field disabled in Edit) |
+| Batch No | `3369,4896,2434,3250,3738,4601,5201` (one field, comma-separated, no spaces) |
+| Quality Control | Out; Approved Laboratory (Form 48): NEW UDAYA PHARMACY AND AYURVEDIC LABORATORIES |
+| Test Report | file input empty (`files = 0`, no `accept`); the stored report is reachable through a download link beside the control (no filename is shown) |
+
+Observations:
+
+1. **The attachment is replace-optional in Edit.** The "Please Upload Test Report" check runs only when the action is `add`; in Edit the control is blank and a new file is optional.
+2. **The portal does not show the stored file's name** (download icon only), so a name cannot be verified on the portal side; our own record is the only filename evidence.
+3. **Dates are displayed one day later in the form than in the table** (table 02-10-2021 and 05-01-2025; form 2021-10-03 and 2025-01-06), and the earlier table view in this audit showed 01-10-2021 and 04-01-2025. The portal appears to shift dates by one day on display/round-trip. The module must treat the entered dates as authoritative and not re-read them from the portal, and the owner should be aware that opening and re-saving a row may move its dates.
+4. The product picker lists no products in Add mode because the licence's only product already has its row (consistent with one QC row per product).
+
+## Addendum B - Owner answers (2026-12-24)
+
+- D-7: **only one attachment is possible per QC row**; several batch numbers go in the single batch field separated by commas.
+- D-8: filename portability not expected to be a problem; no controlled upload test requested.
+- D-9 confirmed (Classical: portal N/A entry). D-10 approved (N/A rejected for Proprietary). D-11: **only one attachment is possible** (a Classical product with a real study has the same single report).

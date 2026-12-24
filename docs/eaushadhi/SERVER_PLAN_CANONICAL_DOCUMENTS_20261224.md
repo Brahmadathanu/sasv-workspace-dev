@@ -1,6 +1,6 @@
 # E-Aushadhi — Consolidated Server Correction Plan: Canonical Document Model
 
-Status: **PLAN FOR INDEPENDENT REVIEW (revision 4: owner refinements, the G-0 portal observations and the owner determination on applicability of 2026-12-24 incorporated). Nothing in this document has been applied.** No production change, migration, Edge deployment, storage operation or portal action was made. All production access for this plan was SELECT-only (project `qhmoqtxpeasamtlxaoak`, audit date 2026-12-24, migration ledger head `20261224100000`). The Composition tab remains on hold.
+Status: **PLAN FOR INDEPENDENT REVIEW (revision 5: owner refinements, G-0 portal observations, the applicability determination and the owner answers to D-7 to D-11 of 2026-12-24 incorporated). Nothing in this document has been applied.** No production change, migration, Edge deployment, storage operation or portal action was made. All production access for this plan was SELECT-only (project `qhmoqtxpeasamtlxaoak`, audit date 2026-12-24, migration ledger head `20261224100000`). The Composition tab remains on hold.
 
 Authority: owner instruction of 2026-12-24 (two canonical document types; narrowly scoped server reopening).
 
@@ -336,3 +336,30 @@ This is an extension of the existing QC lifecycle, not a parallel one: one prepa
 - **D-10** Confirm that `N/A` must be rejected for Proprietary products.
 - **D-11** Confirm that a Classical product with a genuine study (Real Time / Others) may attach a report that is validated like a Proprietary report but is not required.
 - **D-7 / D-8** as in section 15 (mapping several internal studies to the portal's single row; the controlled filename-portability upload check).
+
+## 17. Owner answers (2026-12-24) and the single-report consequence
+
+| Decision | Answer | Effect on the plan |
+|---|---|---|
+| D-9 | Confirmed | Classical QC entry is the portal `N/A` protocol (16.2). |
+| D-10 | Approved | `N/A` rejected for Proprietary products (16.2). |
+| D-11 | Only one attachment is possible | One stability report per portal QC row, for Classical (when a real study is entered) and Proprietary alike. |
+| D-7 | Only one attachment is possible; several batches in the batch field, comma-separated | See 17.1. |
+| D-8 | Not expected to be a problem | No upload test; the canonical name is also the portal upload name. If the portal ever refuses a name, a deterministic derived name is added then, not now. |
+
+### 17.1 Study model simplified by D-7
+
+The portal holds **one QC row, one report, many batches** per product. The module's multiple-preparation capability therefore does not map to additional portal rows. Consequences (these replace the multi-study allowances of sections 3-4 where they conflict):
+
+1. **One governed stability report per product** is what portal entry consumes. The study identity table and per-product counter remain (immutable ordinal, never reused) so history, supersession and corrections are traceable, but at most **one preparation per product is the portal-entry study** at any time; a new preparation supersedes it rather than adding a row. The filename keeps the study ordinal (`S<ss>`), which makes a replacement report distinguishable and keeps Product 262's report as study 1.
+2. **Batch numbers:** one comma-separated value, no spaces, matching the portal's own format (`3369,4896,...`). The module stores the batch list as an ordered set and renders the comma-separated form for entry.
+3. The Documents lane lists exactly one "Stability report" item for a Proprietary product (and none for Classical, unless a real study exists).
+
+### 17.2 Portal date display and attachment replace (from the evidence addendum)
+
+- The portal shows dates one day later in the Edit form than in its table. The module's entered dates stay authoritative; entry verification (the later portal-reading step) must tolerate a one-day display shift rather than treat it as a mismatch, and the entry runbook must not re-save an existing row merely to view it.
+- In Edit the report is optional (replace-only), which matches the rule that a registered, verified report is immutable evidence and a replacement is a new version.
+
+### 17.3 Status
+
+All gate questions are answered. The plan is ready for the independent review; **no phase is authorised** until the reviewer has reported and you approve Phase 1 (additive) explicitly.
