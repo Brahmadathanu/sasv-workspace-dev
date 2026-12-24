@@ -3006,6 +3006,21 @@ body.sasv-eaushadhi-review #tab-details .ux6-section-actions {
   flex: 0 1 420px;
   min-width: 0;
   max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+}
+/* EI design parity: one medium weight for every heading, label, chip and button on the Product Details tab (no bold). */
+body.sasv-eaushadhi-review #tab-details h3,
+body.sasv-eaushadhi-review #tab-details label,
+body.sasv-eaushadhi-review #tab-details .meta-label,
+body.sasv-eaushadhi-review #tab-details .chip,
+body.sasv-eaushadhi-review #tab-details .status-chip,
+body.sasv-eaushadhi-review #tab-details button,
+body.sasv-eaushadhi-review #tab-details summary,
+body.sasv-eaushadhi-review #tab-details .section-title {
+  font-weight: 500;
 }
 body.sasv-eaushadhi-review #tab-details .ux6-section-actions .action-row {
   margin-top: 4px;
@@ -3050,6 +3065,8 @@ body.sasv-eaushadhi-review #tab-composition .line-notes-row textarea {
   body.sasv-eaushadhi-review #tab-details .ux6-section-actions {
     flex-basis: auto;
     width: 100%;
+    align-items: flex-start;
+    text-align: left;
   }
 }
 

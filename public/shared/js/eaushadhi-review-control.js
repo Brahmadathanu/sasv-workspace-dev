@@ -1713,7 +1713,7 @@ function combinedDeclarationControl(draft) {
           ([val, text, blocked]) =>
             `<button type="button" data-edit-action="true" role="radio" data-bool-value="${escapeHtml(val)}" aria-checked="${current === (val === "true" ? "yes" : val === "false" ? "no" : "unreviewed") ? "true" : "false"}" tabindex="${value === val ? "0" : "-1"}"${
               blocked
-                ? ` disabled data-force-disabled="true" title="${escapeHtml(COMBINED_RESTRICTED_YES_UNAVAILABLE_COPY)}"`
+                ? ` disabled data-force-disabled="true" data-reason-elsewhere="true" title="${escapeHtml(COMBINED_RESTRICTED_YES_UNAVAILABLE_COPY)}"`
                 : ""
             }>${escapeHtml(text)}</button>`,
         )
@@ -1994,10 +1994,10 @@ function renderDetails() {
       ${portalTextAvailable ? `<div class="ux6-section-actions">
       ${autosaveHtml(state.portalTextSaveStatus, "portalTextAutosave")}
       <div class="action-row">
-        <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyPortalDiseases" data-edit-action="true"${
+        <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyPortalDiseases" data-edit-action="true" data-reason-elsewhere="true"${
           portalTextHint ? ` data-force-disabled="true" title="${escapeHtml(portalTextHint)}"` : ""
         }>Accept &amp; Verify Portal Text</button>
-        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnSavePortalDiseases" data-edit-action="true"${
+        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnSavePortalDiseases" data-edit-action="true" data-reason-elsewhere="true"${
           portalTextHint ? ` data-force-disabled="true" title="${escapeHtml(portalTextHint)}"` : ""
         }>Save for Review</button>
       </div>
@@ -2011,13 +2011,13 @@ function renderDetails() {
       <div class="form-field">
         <label for="fldPortalDiseases">Portal Diseases / Conditions</label>
         <textarea id="fldPortalDiseases" class="sasv-control" rows="3" data-edit-action="true" placeholder="Portal-safe text">${escapeHtml(portalTextDraft.editableText || "")}</textarea>
-        <span class="muted-note">Canonical: ${escapeHtml(displayText(portalTextDraft.canonicalText || draft.diseasesConditions))}</span>
+        ${safeText(portalTextDraft.canonicalText || draft.diseasesConditions) ? `<span class="muted-note">Entered Diseases / Conditions: ${escapeHtml(displayText(portalTextDraft.canonicalText || draft.diseasesConditions))}</span>` : ""}
         ${
           safeText(portalTextDraft.suggestedPortalText)
             ? `<span class="muted-note">Suggested: ${escapeHtml(portalTextDraft.suggestedPortalText)}</span>`
             : ""
         }
-        <span class="muted-note">Generation version: ${escapeHtml(displayText(portalTextDraft.generationVersion))}</span>
+        ${safeText(portalTextDraft.generationVersion) ? `<span class="muted-note">Generation version: ${escapeHtml(displayText(portalTextDraft.generationVersion))}</span>` : ""}
       </div>
       <div class="form-field">
         <label for="fldPortalDiseasesReason">Reason${portalReasonRequired ? " (required)" : ""}</label>
@@ -2029,7 +2029,7 @@ function renderDetails() {
     </div>
     <div class="section-card${portalTextEntryLocked() ? " is-locked" : ""}">
       <h3 class="section-title">Portal entry fields</h3>
-      <p class="muted-note">Governed portal remarks and shelf-life route for Product Details execution. Saved to the product dossier; worker reads these via content_get.</p>
+      <p class="muted-note">The remarks and shelf-life route that are typed into the Government portal for this product. They are saved with the product and can be changed until portal entry begins.</p>
       ${
         portalEditable
           ? ""

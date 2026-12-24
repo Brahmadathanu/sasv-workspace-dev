@@ -546,6 +546,8 @@ export function setActionState(button, { enabled, reason } = {}) {
   button.disabled = true;
   button.setAttribute("aria-disabled", "true");
   button.title = reason || "";
+  // The reason for this control is already shown once, elsewhere on the screen (a section hint or a note), so no second line is added.
+  if (button.hasAttribute?.("data-reason-elsewhere")) return;
   if (existing?.classList?.contains("disabled-reason")) {
     existing.hidden = false;
     existing.textContent = reason || "";

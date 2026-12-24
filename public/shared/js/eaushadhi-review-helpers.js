@@ -1500,7 +1500,7 @@ export const COMBINED_RESTRICTED_DECLARATION_LABEL =
   "Contains Bhang / Apheem (Opium) / Other Narcotics Ingredients / Schedule E-1 Ingredients / Self Generated Alcohol?";
 
 export const COMBINED_RESTRICTED_YES_UNAVAILABLE_COPY =
-  "Yes cannot be selected here. A generic Yes would require identifying which restricted ingredient applies, and this screen does not invent that detail.";
+  "Yes cannot be recorded on this screen. It would need the specific restricted ingredient to be identified, which this screen does not capture.";
 
 export function combinedRestrictedDeclarationState(draft) {
   const values = PRODUCT_DETAILS_DECLARATION_FIELDS.map((item) => draft?.[item.key]);
