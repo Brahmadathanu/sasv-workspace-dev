@@ -297,7 +297,7 @@ export function queueCoverageFixture(pipe) {
     pipeline_observed_at: "2026-12-17T11:40:00+05:30", queue_month: "2026-12-01", oldest_queue_refresh: "2026-12-17T11:40:00+05:30", newest_queue_refresh: "2026-12-17T11:40:00+05:30", physical_stoppage_count: null, physical_stoppage_status: "NOT_ESTABLISHED", coverage_rows: [...cov.values()] };
 }
 const NEW_ASSESSMENT = { PHYSICAL_SHORTAGE: "BOOK_STOCK_DEFICIT", RESERVATION_OR_EVIDENCE_REVIEW: "RESERVATION_CONSTRAINT", STOCK_GAP_RECEIVING_UNKNOWN: "RECEIVING_BACKED" };
-export function buildSections(kind, end, { withheld = [], withoutCosting = false, gates = "full", categoryEvidence = false, namedSku = false, blockers = "full", contract = "new", evidence = "full", queue = true, final = false, activity = null } = {}) {
+export function buildSections(kind, end, { withheld = [], withoutCosting = false, gates = "full", categoryEvidence = false, namedSku = false, blockers = "full", contract = "new", evidence = "full", queue = true, final = false, ind = false, activity = null } = {}) {
   const c = ctxFor(kind, end), k = kFor(kind), scale = { daily: 697234.34, weekly: 3372072.23, monthly: 14084965.1 }[kind];
   const S = {};
   const put = (key, extra) => { S[key] = extra; return S[key]; };
@@ -348,7 +348,7 @@ export function buildSections(kind, end, { withheld = [], withoutCosting = false
     else put("production_value", pageable(c, "production_value", valueData(c), { source: "get_mis_production_value_summary", status: "PARTIAL", reason: "PARTIAL_COVERAGE", from: c.mtd_from }));
     put("profitability", withoutCosting ? envelope(c, "profitability", { status: "WITHHELD", data: null }) : envelope(c, "profitability", { status: "COMING_SOON", reason: "SOURCE_INTEGRATION_PENDING", data: null }));
   }
-  if (final) finalServer(S, kind, activity);
+  if (final) finalServer(S, kind, activity, ind ? c : null);
   for (const w of withheld) if (S[w]) S[w] = envelope(c, w, { status: "WITHHELD", data: null });
   return { c, S };
 }
@@ -371,7 +371,32 @@ export function priorityV1Fixture() {
       rm_batches_by_category: { STOCK_RECORD_EXCEPTION: 117, ROUTINE_STORAGE_RM_NOT_ESTABLISHED: 60, HISTORICAL_RM_NOT_APPLICABLE_TO_CURRENT_STAGE: 59, CURRENT_OPERATION_RM_NOT_ESTABLISHED: 42, RECORDED_STOCK_DEFICIT: 28, COMPETING_DEMAND: 28, PRIOR_STAGE_EVIDENCE_REQUIRED: 14, INTERNAL_SEMI_ROUTE: 12, NO_DEFICIT_OBSERVED: 6, ISSUE_DISCREPANCY: 2, MISSING_STOCK_LINE_EVIDENCE: 1, OTHER_EVIDENCE_EXCEPTION: 0 },
       pm_batches_by_stage_and_source_status: {}, rm_batches_by_stage_and_source_status: {}, note: "Counts are distinct active batches from the existing readiness evidence; recorded in book stock, not a physical shortage." } };
 }
-function finalServer(S, kind, activity) {
+// The deployed IND contracts of 24 Dec 2026 (live read-back: 27 items assessed, all on 8 months of recorded use; 15 need supply). Shapes as returned by the server.
+const indItem = (rank, name, uom, net, months) => ({ rank, name, uom, stock_qty: 0, basis_text: months ? `Based on ${months} months of recorded consumption` : "Based on 12 months of recorded consumption", demand_qty: net, cover_ratio: 0, source_kind: "consumable", stock_as_of: "2026-12-24", basis_months: months, demand_source: "historical_forecast", stock_item_id: 2600 + rank, evidence_state: months ? "PROVISIONAL" : "ESTABLISHED", recommended_qty: null, net_requirement_qty: net, outstanding_indent_qty: 0 });
+export function indPriorityFixture(state = "PROVISIONAL") {
+  const prov = state !== "ESTABLISHED";
+  const items = [indItem(1, "Box Strap White 12 MM - 5 KG", "Nos", 6, prov ? 8 : 0), indItem(2, "Dish Wash Liquid", "L", 1.25, prov ? 8 : 0), indItem(3, "Engine Oil (SAE 20W-40)", "L", 0.625, prov ? 8 : 0)];
+  if (state === "MIXED") items[2] = indItem(3, "Engine Oil (SAE 20W-40)", "L", 0.625, 0);
+  return { contract: "IND_REQUIREMENT_PRIORITY_V1", category: "IND", basis: "PEC_S5_PLAN_PLUS_CONSUMPTION_NET_OF_STOCK_AND_OPEN_INDENT_NOT_PHYSICAL_SHORTAGE", planning_month: "2026-12-01", horizon_months: 1, physical_shortage_verified: false,
+    state, evidence: state, reason: null, partial_coverage: false, assessed_items: 27, ranked_items: 15, provisional_items: state === "ESTABLISHED" ? 0 : state === "MIXED" ? 20 : 27, provisional_ranked_items: state === "ESTABLISHED" ? 0 : state === "MIXED" ? 9 : 15, items };
+}
+const dGroup = (code, kind, title, remedy, item_type, items, extra = {}) => ({ code, kind, title, remedy, item_type, item_count: items.length, items, navigation_module: null, responsibility: null, ...extra });
+export function diagnosticsFixture({ fy = false, retired = false } = {}) {
+  const groups = [
+    dGroup("IND_CONSUMPTION_MONTHS_MISSING", "INGESTION", "Indirect-material consumption months not imported", "Export each closed month from Tally and import it after the month has ended.", "MONTH", ["2025-12", "2026-01", "2026-02", "2026-03"].map((m) => ({ key: "month:" + m, month: m })), { responsibility: "Tally sync agent operator" }),
+    dGroup("IND_CONSUMPTION_EVIDENCE_CONFLICT", "DATA_QUALITY", "Indirect-material consumption records that cannot be used", "Correct the stock-name mapping or the unit of the item in Tally so that each month has one consistent record.", "STOCK_ITEM",
+      [{ key: "stock:2811", stock_item_id: 2811, name: "Carbon Paper", conflicts: Array.from({ length: 8 }, (_, i) => ({ month: `2026-${String(i + 4).padStart(2, "0")}`, review: "UOM_MISMATCH", source_names: ["Carbon Paper"] })) }]),
+    dGroup("IND_IND_DEMAND_SOURCE_REVIEW", "DATA_QUALITY", "Indirect materials without a complete plan or consumption history", "Enter the monthly plan, or complete the consumption import.", "STOCK_ITEM",
+      [{ key: "stock:2664", stock_item_id: 2664, name: "Box Strap White 12 MM - 5 KG", uom: "Nos", history_observed_months: 8, stock_as_of: "2026-12-24", forecast_state: "PROVISIONAL", history_basis_months: 8, missing_months: ["2025-12", "2026-01", "2026-02", "2026-03"] }]),
+  ];
+  if (retired) groups.push(dGroup("IND_RETIRED_NAME_REAPPEARED", "INTEGRITY", "A retired Tally stock name appears in the current stock source", "Rename or remove the stock item in Tally, or reactivate the alias with an explicit approval; the item is withheld until then.", "STOCK_ITEM", [{ key: "stock:2663:1868", stock_item_id: 2663, name: "Copier Paper - A5 (80 GSM)", source_name: "A5 Paper Bundle", qty: 12 }]));
+  if (fy) groups.push(dGroup("IND_FY_CLOSE_PENDING", "INGESTION", "Indirect-material consumption of the closed financial year is not complete", "The owner confirms that the SASV 2026-2027 company is open and reachable in Tally; then, in a controlled close, enqueue Mar 2027 with exactly that company name, 1 to 10 items per call.", "MONTH",
+    [{ key: "fy-close:2027-03", month: "2027-03", company: "SASV 2026-2027", missing_items: 70, expected_items: 70, conflict_items: 0, active_jobs: 0, company_reachability: "UNVERIFIED" }], { responsibility: "Tally sync agent operator" }));
+  return { contract: "EI_EXCEPTION_DIAGNOSTICS_V1", audience: "ON_SCREEN_ONLY", include_in_documents: false, batch_evidence_included: false, observed_at: "2026-12-24T19:25:00+05:30", group_count: groups.length, groups };
+}
+function finalServer(S, kind, activity, c) {
+  if (c && S.material_shortages?.data) S.material_shortages.data.ind_requirement_priority = indPriorityFixture();
+  if (c) S.exception_diagnostics = envelope(c, "exception_diagnostics", { status: "PARTIAL", scope: "CURRENT_POSITION", reason: "ON_SCREEN_DIAGNOSTICS_ONLY", source: "existing_material_queue_and_planning_evidence", from: null, to: null, data: diagnosticsFixture() });
   if (S.material_shortages?.data) S.material_shortages.data.material_priority_v1 = priorityV1Fixture();
   if (S.sales_coverage?.data) { const u = { contract: "SALES_RAW_UNMAPPED_V1", state: "ESTABLISHED", from: S.sales_coverage.data.anchor.slice(0, 7) + "-01", to: S.sales_coverage.data.anchor, raw_rows: 5400, unmapped_rows: 312, raw_value: 21500000, unmapped_value: 1830000, unmapped_value_share_pct: 8.5, causes: [{ cause: "SKU_ALIAS_MISSING", rows: 300, value: 1700000, items: 41 }, { cause: "GODOWN_ALIAS_MISSING", rows: 12, value: 130000, items: 3 }], top_items: [{ item: "Dhanwantharam Thailam 200 ml", cause: "SKU_ALIAS_MISSING", rows: 40, value: 410000 }, { item: "Ksheerabala 100 ml", cause: "SKU_ALIAS_MISSING", rows: 22, value: 190000 }] }; S.sales_coverage.data.report_period_raw_unmapped = u; S.sales_coverage.data.raw_unmapped = u; }
   if (S.materials?.data) S.materials.data.source_dates = { ...(S.materials.data.source_dates || {}), consumable: "2026-12-12" }; S.materials.data.source_freshness = { basis: "DAILY_SNAPSHOT_AGE_DAYS", stale_after_days: 1, as_of: "2026-12-20", sources: [{ source_kind: "consumable", source_as_at: "2026-12-12", age_days: 8, state: "STALE" }, { source_kind: "fuel", source_as_at: "2026-12-20", age_days: 0, state: "CURRENT" }, { source_kind: "plm", source_as_at: "2026-12-20", age_days: 0, state: "CURRENT" }, { source_kind: "rm", source_as_at: "2026-12-20", age_days: 0, state: "CURRENT" }] };

@@ -5,15 +5,16 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261222-pr28";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261222-pr28";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261222-pr28";
-import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261222-pr28";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261222-pr28";
-import * as ST from "./periodic-reporting-statement.js?v=20261222-pr28";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261222-pr28";
-import * as X from "./periodic-reporting-export.js?v=20261222-pr28";
-import { resolveExporter } from "./periodic-reporting-footer.js?v=20261222-pr28";
+import * as C from "./periodic-reporting-contract.js?v=20261224-pr29";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261224-pr29";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261224-pr29";
+import { DIAGNOSTICS_SECTION } from "./periodic-reporting-diagnostics.js?v=20261224-pr29";
+import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261224-pr29";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261224-pr29";
+import * as ST from "./periodic-reporting-statement.js?v=20261224-pr29";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261224-pr29";
+import * as X from "./periodic-reporting-export.js?v=20261224-pr29";
+import { resolveExporter } from "./periodic-reporting-footer.js?v=20261224-pr29";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()
@@ -27,14 +28,14 @@ const S = {
   doc: null, abort: null, // the complete on-demand document, in memory only
   ctx: null, ctxError: null, live: {}, loading: new Set(), liveErrors: {}, full: new Set(), // the restricted preview (section reads)
   gen: { state: "idle", done: 0, total: 0, at: null }, // idle | loading | ready | partial
-  busy: null, notice: null, epoch: 0, annexLimit: 200, inflight: false,
+  busy: null, notice: null, epoch: 0, annexLimit: 200, inflight: false, diag: null, // diag: the on-screen list of records to complete (never part of a document)
   stages: [...ST.DEFAULT_STAGES], docStages: null, refusal: null, // the manufacturing statement: selected stages (all three by default), the stages of the held document, and a refusal (55000 / 42501)
 };
 const LOCK = () => (S.gen.state === "loading" ? " disabled" : ""); // period and stage controls rest while a report is being prepared
 const IDLE = () => ({ state: "idle", done: 0, total: 0, at: null });
 function dropReport() {
   try { S.abort?.abort(); } catch { /* ignore */ }
-  S.abort = null; S.inflight = false; S.doc = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; annexCache = { key: "", list: [] }; S.docStages = null; S.refusal = null;
+  S.abort = null; S.inflight = false; S.doc = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; annexCache = { key: "", list: [] }; S.docStages = null; S.refusal = null; S.diag = null;
 }
 function clearSensitive(reason) { S.epoch++; dropReport(); closeDialog({ restore: false }); S.notice = reason ? { tone: "warn", text: reason } : null; }
 
@@ -144,6 +145,24 @@ async function generateDocument(epoch, stages, keep = false) {
   S.doc = { ...r.doc, generated_at: r.doc.generated_at || new Date().toISOString() }; S.docStages = kind === "wip" ? stages : null;
   S.gen = { ...IDLE(), state: "ready", at: S.doc.generated_at };
   render();
+  S.diag = { state: "idle" }; schedule();
+}
+// One read of the server's list of records to complete, only when the reader asks for it (the report itself stays a single document read). Not part of the document; a failure never affects the report.
+async function loadDiagnostics(epoch) {
+  const kind = S.kind, end = S.end;
+  if (kind === "wip" || S.diag?.state === "loading") return;
+  S.diag = { state: "loading" }; schedule();
+  try {
+    const { data } = await api.section(kind, end, DIAGNOSTICS_SECTION, 200, 0);
+    if (epoch !== S.epoch) return;
+    S.diag = { state: "done", section: data };
+  } catch (e) {
+    if (epoch !== S.epoch) return;
+    const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
+    if (info.clearState) return handleError(info);
+    S.diag = info.kind === "denied" ? { state: "done", section: { status: "WITHHELD" } } : { state: "error", message: "The list of records to complete could not be read just now. The report above is not affected." };
+  }
+  schedule();
 }
 // ---- manufacturing statement: stage selection (seven non-empty combinations, all three by default) is part of the toolbar, not a dialog ----------------------------
 function stageControls() {
@@ -194,6 +213,7 @@ async function generateReport(epoch) {
   if (epoch !== S.epoch) return;
   S.gen = { ...S.gen, state: Object.keys(S.liveErrors).length ? "partial" : "ready", at: new Date().toISOString() };
   render();
+  S.diag = { state: "idle" }; schedule();
 }
 function loadingHtml() {
   const g = S.gen, title = K().title, when = C.periodLabel(S.kind, S.end);
@@ -378,7 +398,7 @@ function body() {
   if (S.kind === "wip") return wipStage();
   if (!d && S.gen.state === "idle" && !S.ctx) return idleHtml();
   if (!d) return loadingHtml();
-  const ctx = { live: !S.doc, loading: S.loading };
+  const ctx = { live: !S.doc, loading: S.loading, diag: S.kind === "wip" ? null : S.diag };
   const ann = buildAnnexuresCached(d);
   const annexAll = `<div class="pr-annexes"><p class="pr-note">Complete detail behind the report, read from the source for this period. Every row is included in the PDF.</p>${annexIndexHtml(ann)}${ann.map((a) => annexSectionHtml(a, S.annexLimit)).join("")}</div>`;
   return `${viewBar()}<div class="pr-scroll${S.view === "report" ? "" : " ps-fit"}">${genBar()}<div class="pr-reportview" ${S.view === "report" ? "" : "hidden"}>${screenHtml(d, ctx)}</div><div class="pr-annexview${S.view === "annex" ? "" : " pr-print-only"}">${S.view === "annex" ? annexScreen(ann) : S.gen.state === "ready" ? annexAll : ""}</div><div class="pr-notesview" ${S.view === "notes" ? "" : "hidden"}>${S.view === "notes" ? sourceNotesHtml(d) : ""}</div></div>`;
@@ -494,6 +514,7 @@ const onClick = async (ev) => {
   else if (a === "nav") { S.nav = S.nav === el.dataset.n ? null : el.dataset.n; render(); }
   else if (a === "kind") { if (S.kind !== el.dataset.k) { S.kind = el.dataset.k; S.end = C.defaultEnd(S.kind); resetReport(); } }
   else if (a === "run" || a === "reload") await run();
+  else if (a === "diag") { loadDiagnostics(S.epoch); }
   else if (a === "annex") { S.annex = el.dataset.id; S.annexLimit = 200; S.nav = null; render(); }
   else if (a === "view") { S.view = el.dataset.v; S.detail = null; render(); }
   else if (a === "row") { openRow(el); }
