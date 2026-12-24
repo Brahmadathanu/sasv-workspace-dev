@@ -75,10 +75,9 @@ export function statusSummaryHtml(item, { roles = null, portalAvailable = false 
   const verdict = next.needs == null ? null : actorCanAct(next.needs, roles, { portalAvailable });
   const note = verdict && verdict.allowed !== true ? `${verdict.allowed === false ? "You cannot do this" : "Your role could not be checked"}${verdict.reason ? `: ${verdict.reason}` : ""}` : "";
   const action = goName ? `<button type="button" class="eap-btn eap-btn--primary" data-eap-open-tab="${esc(next.tab)}">Open ${esc(goName)}</button>` : "";
-  return `<section class="eap-group eap-status-card" data-testid="server-status" aria-labelledby="eapNextT">
-    <header class="eap-group-head"><h3 class="eap-group-title" id="eapNextT">Next step</h3></header>
+  return `<section class="eap-group eap-status-card" data-testid="server-status" aria-label="Next step">
     <div class="eap-next-row">
-      <p class="eap-next-label"${next.detail ? ` title="${esc(next.detail)}"` : ""}>${esc(next.label)}</p>
+      <p class="eap-next-label"${next.detail ? ` title="${esc(next.detail)}"` : ""}><span class="eap-visually-hidden">Next step: </span>${esc(next.label)}</p>
       ${note ? `<span class="eap-next-note">${esc(note)}</span>` : ""}
       ${action ? `<span class="eap-next-actions">${action}</span>` : ""}
     </div>
