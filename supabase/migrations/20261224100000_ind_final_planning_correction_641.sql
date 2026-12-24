@@ -10,6 +10,9 @@
 --     months, never auto eligible, no recommended quantity); periodic_private.ind_priority_v1 ranks it with an explicit basis.
 --  D. app_private.ind_fy_close_readiness_v1 derives FY_CLOSE_PENDING from the existing observation, job and publication evidence.
 -- The PEC planner proc_pec_s5_unified_plan, public.enqueue_ind_monthly_jobs and cron job 86 are not changed.
+-- Query shape (revision 2, after the first deployment attempt of 2026-12-24 was rolled back for a quadratic plan): nothing is re-evaluated per row.  The one-review-blocks-the-item-month
+-- rule is a WINDOW column of the evidence view (month_blocked), the current-alias count is a window over the (small) alias set, the stock view reads its per-item alias facts from
+-- two MATERIALIZED per-item CTEs, and the consumption view sums the evidence once and joins the classification 1:1.  Timed acceptance: ind-final-641-scale-run.sh (PG16 and PG17).
 -- Rollback: scripts/ind-canonical-641/ind-final-correction-641-rollback.sql (exact definitions restored, or fail closed).
 
 -- pg_get_viewdef / pg_get_functiondef print names relative to the search path: the pinned hashes assume the default one
@@ -231,15 +234,18 @@ CREATE OR REPLACE VIEW public.v_stock_current_by_item WITH (security_barrier=tru
                 ), cons_rows AS (
                  SELECT s.id, s.as_of_date, s.tally_item_name, s.qty_value, s.rate_value, s.source_key, s.inserted_at, s.uom_text
                    FROM tally_ind_stock_snapshot s JOIN latest_cons d USING (as_of_date) WHERE s.source_group <> 'FUEL'::text
+                ), cons_cur AS MATERIALIZED (   -- per item, computed once: the current mapped names, and whether a retired name carries a non-zero stock row
+                 SELECT x.inv_stock_item_id, count(*)::integer AS n FROM inv_stock_item_alias x
+                  WHERE x.source_system = 'tally'::text AND x.source_kind = 'consumable'::text AND x.status = 'mapped'::text AND x.is_current_stock_alias GROUP BY x.inv_stock_item_id
+                ), cons_ret AS MATERIALIZED (
+                 SELECT DISTINCT ra.inv_stock_item_id FROM cons_rows rc JOIN inv_stock_item_alias ra ON ra.alias_key = normalise_alias_key(rc.tally_item_name) AND ra.source_system = 'tally'::text AND ra.source_kind = 'consumable'::text AND ra.status = 'mapped'::text AND NOT ra.is_current_stock_alias
+                  WHERE rc.qty_value IS NULL OR rc.qty_value <> 0::numeric
                 ), cons_stock AS (
                  SELECT a.source_kind, sic.stock_item_id AS inv_stock_item_id, sic.code, sic.name,
                         CASE
                             WHEN bool_or(c.qty_value IS NULL OR (c.qty_value <> 0::numeric AND (c.uom_text IS NULL OR app_private.ind_source_uom_v1(a.inv_stock_item_id, c.uom_text) IS DISTINCT FROM (SELECT z.default_uom_id FROM inv_stock_item z WHERE z.id = a.inv_stock_item_id)))) OR count(*) <> count(DISTINCT a.alias_key)
-                              OR count(DISTINCT a.alias_key) <> (( SELECT count(*) AS count
-                               FROM inv_stock_item_alias x
-                              WHERE x.inv_stock_item_id = sic.stock_item_id AND x.source_system = 'tally'::text AND x.source_kind = 'consumable'::text AND x.status = 'mapped'::text AND x.is_current_stock_alias))
-                              OR EXISTS ( SELECT 1 FROM cons_rows rc JOIN inv_stock_item_alias ra ON ra.alias_key = normalise_alias_key(rc.tally_item_name) AND ra.source_system = 'tally'::text AND ra.source_kind = 'consumable'::text AND ra.status = 'mapped'::text AND NOT ra.is_current_stock_alias
-                                 WHERE ra.inv_stock_item_id = sic.stock_item_id AND (rc.qty_value IS NULL OR rc.qty_value <> 0::numeric)) THEN NULL::numeric
+                              OR count(DISTINCT a.alias_key) <> coalesce(max(cc.n), 0)
+                              OR bool_or(rr.inv_stock_item_id IS NOT NULL) THEN NULL::numeric
                             ELSE sum(c.qty_value)
                         END AS qty_value,
                     avg(c.rate_value) FILTER (WHERE c.rate_value IS NOT NULL) AS avg_rate_value,
@@ -248,21 +254,26 @@ CREATE OR REPLACE VIEW public.v_stock_current_by_item WITH (security_barrier=tru
                    FROM cons_rows c
                      JOIN inv_stock_item_alias a ON a.source_system = 'tally'::text AND a.source_kind = 'consumable'::text AND a.status = 'mapped'::text AND a.is_current_stock_alias AND a.alias_key = normalise_alias_key(c.tally_item_name)
                      JOIN v_inv_stock_item_with_class sic ON sic.stock_item_id = a.inv_stock_item_id
+                     LEFT JOIN cons_cur cc ON cc.inv_stock_item_id = sic.stock_item_id
+                     LEFT JOIN cons_ret rr ON rr.inv_stock_item_id = sic.stock_item_id
                   GROUP BY a.source_kind, sic.stock_item_id, sic.code, sic.name, sic.category_id, sic.category_code, sic.category_label, sic.subcategory_id, sic.subcategory_code, sic.subcategory_label, sic.group_id, sic.group_code, sic.group_label, sic.subgroup_id, sic.subgroup_code, sic.subgroup_label
                 ), latest_fuel AS (
                  SELECT max(i.as_of_date) AS as_of_date FROM tally_ind_stock_snapshot i WHERE i.source_group = 'FUEL'::text
                 ), fuel_rows AS (
                  SELECT s.id, s.as_of_date, s.tally_item_name, s.qty_value, s.rate_value, s.source_key, s.inserted_at, s.uom_text
                    FROM tally_ind_stock_snapshot s JOIN latest_fuel d USING (as_of_date) WHERE s.source_group = 'FUEL'::text
+                ), fuel_cur AS MATERIALIZED (
+                 SELECT x.inv_stock_item_id, count(*)::integer AS n FROM inv_stock_item_alias x
+                  WHERE x.source_system = 'tally'::text AND x.source_kind = 'fuel'::text AND x.status = 'mapped'::text AND x.is_current_stock_alias GROUP BY x.inv_stock_item_id
+                ), fuel_ret AS MATERIALIZED (
+                 SELECT DISTINCT ra.inv_stock_item_id FROM fuel_rows rf JOIN inv_stock_item_alias ra ON ra.alias_key = normalise_alias_key(rf.tally_item_name) AND ra.source_system = 'tally'::text AND ra.source_kind = 'fuel'::text AND ra.status = 'mapped'::text AND NOT ra.is_current_stock_alias
+                  WHERE rf.qty_value IS NULL OR rf.qty_value <> 0::numeric
                 ), fuel_stock AS (
                  SELECT a.source_kind, sic.stock_item_id AS inv_stock_item_id, sic.code, sic.name,
                         CASE
                             WHEN bool_or(f.qty_value IS NULL OR (f.qty_value <> 0::numeric AND (f.uom_text IS NULL OR app_private.ind_source_uom_v1(a.inv_stock_item_id, f.uom_text) IS DISTINCT FROM (SELECT z.default_uom_id FROM inv_stock_item z WHERE z.id = a.inv_stock_item_id)))) OR count(*) <> count(DISTINCT a.alias_key)
-                              OR count(DISTINCT a.alias_key) <> (( SELECT count(*) AS count
-                               FROM inv_stock_item_alias x
-                              WHERE x.inv_stock_item_id = sic.stock_item_id AND x.source_system = 'tally'::text AND x.source_kind = 'fuel'::text AND x.status = 'mapped'::text AND x.is_current_stock_alias))
-                              OR EXISTS ( SELECT 1 FROM fuel_rows rf JOIN inv_stock_item_alias ra ON ra.alias_key = normalise_alias_key(rf.tally_item_name) AND ra.source_system = 'tally'::text AND ra.source_kind = 'fuel'::text AND ra.status = 'mapped'::text AND NOT ra.is_current_stock_alias
-                                 WHERE ra.inv_stock_item_id = sic.stock_item_id AND (rf.qty_value IS NULL OR rf.qty_value <> 0::numeric)) THEN NULL::numeric
+                              OR count(DISTINCT a.alias_key) <> coalesce(max(cc.n), 0)
+                              OR bool_or(rr.inv_stock_item_id IS NOT NULL) THEN NULL::numeric
                             ELSE sum(f.qty_value)
                         END AS qty_value,
                     avg(f.rate_value) FILTER (WHERE f.rate_value IS NOT NULL) AS avg_rate_value,
@@ -271,6 +282,8 @@ CREATE OR REPLACE VIEW public.v_stock_current_by_item WITH (security_barrier=tru
                    FROM fuel_rows f
                      JOIN inv_stock_item_alias a ON a.source_system = 'tally'::text AND a.source_kind = 'fuel'::text AND a.status = 'mapped'::text AND a.is_current_stock_alias AND a.alias_key = normalise_alias_key(f.tally_item_name)
                      JOIN v_inv_stock_item_with_class sic ON sic.stock_item_id = a.inv_stock_item_id
+                     LEFT JOIN fuel_cur cc ON cc.inv_stock_item_id = sic.stock_item_id
+                     LEFT JOIN fuel_ret rr ON rr.inv_stock_item_id = sic.stock_item_id
                   GROUP BY a.source_kind, sic.stock_item_id, sic.code, sic.name, sic.category_id, sic.category_code, sic.category_label, sic.subcategory_id, sic.subcategory_code, sic.subcategory_label, sic.group_id, sic.group_code, sic.group_label, sic.subgroup_id, sic.subgroup_code, sic.subgroup_label
                 )
          SELECT rm_stock.source_kind, rm_stock.inv_stock_item_id, rm_stock.code, rm_stock.name, rm_stock.qty_value, rm_stock.avg_rate_value, rm_stock.category_id, rm_stock.category_code, rm_stock.category_label,
@@ -294,28 +307,32 @@ CREATE OR REPLACE VIEW public.v_stock_current_by_item WITH (security_barrier=tru
 -- B. one canonical item-month evidence aggregation
 -- =====================================================================================================================================================
 CREATE VIEW app_private.v_ind_item_month_evidence WITH (security_invoker=true) AS
- WITH j AS (
+ WITH al AS MATERIALIZED (   -- the mapped Tally aliases with the number of CURRENT names of their item and kind, counted once by a window over the alias set (never a per-row subquery or join)
+  SELECT x.id, x.inv_stock_item_id, x.source_kind, x.alias_key, x.is_current_stock_alias,
+         (count(*) FILTER (WHERE x.is_current_stock_alias) OVER (PARTITION BY x.inv_stock_item_id, x.source_kind))::integer n_current
+  FROM public.inv_stock_item_alias x WHERE x.source_system='tally' AND x.status='mapped' AND x.inv_stock_item_id IS NOT NULL
+ ), j AS (
   SELECT a.inv_stock_item_id item_id, a.id alias_id, a.is_current_stock_alias cur, a.source_kind, t.fy_start_date, t.month_start_date, t.month_label,
          public.normalise_alias_key(t.tally_item_name) nkey, t.tally_item_name, t.out_qty_value, t.uom_text, t.provenance, s.default_uom_id,
-         app_private.ind_source_uom_v1(a.inv_stock_item_id,t.uom_text) src_uom,
-         (SELECT count(*) FROM public.inv_stock_item_alias x WHERE x.inv_stock_item_id=a.inv_stock_item_id AND x.source_system='tally' AND x.source_kind=a.source_kind
-            AND x.status='mapped' AND x.is_current_stock_alias)::integer n_current
+         app_private.ind_source_uom_v1(a.inv_stock_item_id,t.uom_text) src_uom, a.n_current
   FROM public.tally_ind_monthly_consumption t
-  JOIN public.inv_stock_item_alias a ON a.alias_key=public.normalise_alias_key(t.tally_item_name) AND a.source_system='tally'
-    AND a.source_kind=CASE WHEN t.source_group='FUEL' THEN 'fuel' ELSE 'consumable' END AND a.status='mapped' AND a.inv_stock_item_id IS NOT NULL
+  JOIN al a ON a.alias_key=public.normalise_alias_key(t.tally_item_name)
+    AND a.source_kind=CASE WHEN t.source_group='FUEL' THEN 'fuel' ELSE 'consumable' END
   JOIN public.inv_stock_item s ON s.id=a.inv_stock_item_id
   WHERE t.observation_state='OBSERVED'
  ), g AS (
   SELECT item_id, source_kind, fy_start_date, month_start_date, min(month_label) month_label,
     count(*)::integer n_rows, count(DISTINCT nkey)::integer n_names, count(DISTINCT alias_id) FILTER (WHERE cur)::integer n_cur_seen,
     bool_or(cur) has_cur, bool_or(NOT cur) has_ret, max(n_current) n_current,
-    bool_or(CASE WHEN uom_text IS NULL THEN (provenance IS NOT DISTINCT FROM 'PUBLICATION_V1' AND coalesce(out_qty_value,0)<>0) ELSE (src_uom IS NULL OR src_uom IS DISTINCT FROM default_uom_id) END) uom_bad,
+    bool_or(CASE WHEN uom_text IS NULL THEN (provenance IS NOT DISTINCT FROM 'PUBLICATION_V1' AND coalesce(out_qty_value,0)<>0) ELSE NOT coalesce(src_uom=default_uom_id,false) END) uom_bad,
     bool_or(out_qty_value IS NULL) qty_missing, sum(out_qty_value) qty,
     array_agg(DISTINCT tally_item_name ORDER BY tally_item_name) names
   FROM j GROUP BY item_id, source_kind, fy_start_date, month_start_date
  )
  SELECT item_id, source_kind, fy_start_date, month_start_date, month_label,
-   CASE WHEN review IS NULL THEN qty END out_qty, review, names
+   CASE WHEN review IS NULL THEN qty END out_qty, review, names,
+   -- one review in ANY source kind of an item-month excludes the whole item-month: decided in one pass (a window), never by re-reading this view per row
+   bool_or(review IS NOT NULL) OVER (PARTITION BY item_id, month_start_date) month_blocked
  FROM (SELECT g.*, CASE WHEN n_rows>n_names THEN 'DUPLICATE_IDENTITY'
                         WHEN uom_bad THEN 'UOM_MISMATCH'
                         WHEN has_cur AND has_ret THEN 'ALIAS_OVERLAP'
@@ -325,27 +342,25 @@ REVOKE ALL ON TABLE app_private.v_ind_item_month_evidence FROM PUBLIC, anon;
 GRANT SELECT ON TABLE app_private.v_ind_item_month_evidence TO authenticated, service_role;
 
 CREATE OR REPLACE VIEW public.v_item_consumption_ind_monthly WITH (security_invoker=true) AS
+ WITH ev AS (   -- the unreviewed item-months, summed once; the classification is then joined 1:1 (no wide GROUP BY over every classification column)
+  SELECT b.item_id, b.fy_start_date, b.month_start_date, b.month_label, sum(b.out_qty) out_qty
+  FROM app_private.v_ind_item_month_evidence b WHERE NOT b.month_blocked
+  GROUP BY b.item_id, b.fy_start_date, b.month_start_date, b.month_label
+ )
  SELECT s.id AS inv_stock_item_id, s.code, s.name, cm.category_id, cat.code AS category_code, cat.label AS category_label, cm.subcategory_id, subcat.code AS subcategory_code,
     subcat.label AS subcategory_label, cm.group_id, grp.code AS group_code, grp.label AS group_label, cm.subgroup_id, sgr.code AS subgroup_code, sgr.label AS subgroup_label,
         CASE
             WHEN grp.id = 40 THEN 'fuel'::text
             ELSE 'consumable'::text
         END AS source_kind,
-    b.fy_start_date, b.month_start_date, b.month_label, 0::numeric AS rm_pm_issue_qty, sum(b.out_qty) AS consumable_out_qty
-   FROM app_private.v_ind_item_month_evidence b
-     JOIN inv_stock_item s ON s.id = b.item_id
+    ev.fy_start_date, ev.month_start_date, ev.month_label, 0::numeric AS rm_pm_issue_qty, ev.out_qty AS consumable_out_qty
+   FROM ev
+     JOIN inv_stock_item s ON s.id = ev.item_id
      LEFT JOIN inv_stock_item_class_map cm ON cm.stock_item_id = s.id
      LEFT JOIN inv_class_category cat ON cat.id = cm.category_id
      LEFT JOIN inv_class_subcategory subcat ON subcat.id = cm.subcategory_id
      LEFT JOIN inv_class_group grp ON grp.id = cm.group_id
-     LEFT JOIN inv_class_subgroup sgr ON sgr.id = cm.subgroup_id
-  WHERE b.review IS NULL
-    AND NOT EXISTS (SELECT 1 FROM app_private.v_ind_item_month_evidence r WHERE r.item_id=b.item_id AND r.month_start_date=b.month_start_date AND r.review IS NOT NULL)
-  GROUP BY s.id, s.code, s.name, cm.category_id, cat.code, cat.label, cm.subcategory_id, subcat.code, subcat.label, cm.group_id, grp.code, grp.label, cm.subgroup_id, sgr.code, sgr.label, (
-        CASE
-            WHEN grp.id = 40 THEN 'fuel'::text
-            ELSE 'consumable'::text
-        END), b.fy_start_date, b.month_start_date, b.month_label;
+     LEFT JOIN inv_class_subgroup sgr ON sgr.id = cm.subgroup_id;
 
 
 -- CREATE OR REPLACE VIEW replaces the option list: the exact stored option text (for example security_invoker=t) is put back unchanged
@@ -366,8 +381,7 @@ CREATE OR REPLACE FUNCTION app_private.ind_history_months_v1(p_from date, p_befo
 AS $function$
  SELECT DISTINCT e.item_id::bigint,e.month_start_date::date
  FROM app_private.v_ind_item_month_evidence e
- WHERE e.month_start_date>=p_from AND e.month_start_date<p_before AND e.review IS NULL
-   AND NOT EXISTS (SELECT 1 FROM app_private.v_ind_item_month_evidence r WHERE r.item_id=e.item_id AND r.month_start_date=e.month_start_date AND r.review IS NOT NULL)
+ WHERE e.month_start_date>=p_from AND e.month_start_date<p_before AND NOT e.month_blocked
 $function$;
 
 -- =====================================================================================================================================================
@@ -406,9 +420,9 @@ BEGIN
     ), observed AS MATERIALIZED (
       SELECT o.item_id,count(*)::integer observed_months FROM obs_months o GROUP BY 1
     ), mo AS MATERIALIZED (
-      SELECT c.item_id,g.k,EXISTS (SELECT 1 FROM obs_months om WHERE om.item_id=c.item_id
-                                    AND om.month_start=(v_month-make_interval(months=>g.k))::date) ok
+      SELECT c.item_id,g.k,(om.item_id IS NOT NULL) ok
       FROM candidates c CROSS JOIN generate_series(1,12) g(k)
+      LEFT JOIN obs_months om ON om.item_id=c.item_id AND om.month_start=(v_month-make_interval(months=>g.k))::date
     ), run AS MATERIALIZED (
       SELECT m.item_id,coalesce(min(m.k) FILTER (WHERE NOT m.ok)-1,12) run_len FROM mo m GROUP BY 1
     ), history AS MATERIALIZED (
@@ -620,17 +634,19 @@ BEGIN
                WHERE s.as_of_date<v_fy AND s.as_of_date>=v_pfy GROUP BY 1),
  roster AS (SELECT DISTINCT public.normalise_alias_key(s.tally_item_name) nkey,n.kind
             FROM public.tally_ind_stock_snapshot s JOIN snap n ON n.d=s.as_of_date AND n.kind=CASE WHEN s.source_group='FUEL' THEN 'fuel' ELSE 'consumable' END),
+ cm AS MATERIALIZED (   -- the observations of the close month, read once
+  SELECT public.normalise_alias_key(m.tally_item_name) nkey,CASE WHEN m.source_group='FUEL' THEN 'fuel' ELSE 'consumable' END kind,m.company,m.out_qty_value
+  FROM public.tally_ind_monthly_consumption m WHERE m.month_start_date=v_close AND m.observation_state='OBSERVED'),
+ blk AS MATERIALIZED (SELECT DISTINCT e.item_id FROM app_private.v_ind_item_month_evidence e WHERE e.month_start_date=v_close AND e.month_blocked),
  chk AS (
   SELECT r.nkey,r.kind,
-   EXISTS (SELECT 1 FROM public.tally_ind_monthly_consumption m JOIN public.inv_stock_item_alias a ON a.alias_key=public.normalise_alias_key(m.tally_item_name)
-             AND a.source_system='tally' AND a.source_kind=r.kind AND a.status='mapped'
-           WHERE public.normalise_alias_key(m.tally_item_name)=r.nkey AND m.month_start_date=v_close AND m.observation_state='OBSERVED'
-             AND (CASE WHEN m.source_group='FUEL' THEN 'fuel' ELSE 'consumable' END)=r.kind
-             AND m.company=v_company AND m.out_qty_value IS NOT NULL
-             AND NOT EXISTS (SELECT 1 FROM app_private.v_ind_item_month_evidence e WHERE e.item_id=a.inv_stock_item_id AND e.month_start_date=v_close AND e.review IS NOT NULL)) ok,
-   EXISTS (SELECT 1 FROM public.tally_ind_monthly_consumption m
-           WHERE public.normalise_alias_key(m.tally_item_name)=r.nkey AND m.month_start_date=v_close AND m.observation_state='OBSERVED') any_obs
-  FROM roster r)
+   coalesce(bool_or(c.kind=r.kind AND c.company=v_company AND c.out_qty_value IS NOT NULL AND al.inv_stock_item_id IS NOT NULL AND b.item_id IS NULL),false) ok,
+   count(c.nkey)>0 any_obs
+  FROM roster r
+  LEFT JOIN cm c ON c.nkey=r.nkey
+  LEFT JOIN public.inv_stock_item_alias al ON al.alias_key=r.nkey AND al.source_system='tally' AND al.source_kind=r.kind AND al.status='mapped'
+  LEFT JOIN blk b ON b.item_id=al.inv_stock_item_id
+  GROUP BY r.nkey,r.kind)
  SELECT count(*)::integer,count(*) FILTER (WHERE ok)::integer,count(*) FILTER (WHERE any_obs AND NOT ok)::integer,
         (SELECT coalesce(jsonb_object_agg(CASE WHEN s2.kind='fuel' THEN 'fuel' ELSE 'consumables' END,s2.d),'{}') FROM snap s2),(SELECT count(*)::integer FROM snap)
    INTO v_exp,v_obs,v_conf,v_rost,v_grp FROM chk;
@@ -779,19 +795,19 @@ BEGIN
        FROM public.tally_ind_stock_snapshot s
        JOIN public.inv_stock_item_alias a ON a.alias_key=public.normalise_alias_key(s.tally_item_name) AND a.source_system='tally' AND a.status='mapped' AND NOT a.is_current_stock_alias
        JOIN public.inv_stock_item i ON i.id=a.inv_stock_item_id
-       WHERE s.as_of_date=(SELECT max(z.as_of_date) FROM public.tally_ind_stock_snapshot z WHERE (z.source_group='FUEL')=(s.source_group='FUEL'))
-         AND (s.qty_value IS NULL OR s.qty_value<>0)) c;
+       JOIN (SELECT (z.source_group='FUEL') is_fuel,max(z.as_of_date) d FROM public.tally_ind_stock_snapshot z GROUP BY 1) lt ON lt.is_fuel=(s.source_group='FUEL') AND lt.d=s.as_of_date
+       WHERE (s.qty_value IS NULL OR s.qty_value<>0)) c;
  groups:=groups||part;
  WITH r AS (SELECT x FROM app_private.ind_requirement_core_v1(v_month,v_month,'hybrid',true) x
             WHERE x->>'gate' IN ('STOCK_MAPPING_REVIEW','NEGATIVE_STOCK_REVIEW','UOM_REVIEW','MOQ_POLICY_REVIEW','IND_DEMAND_SOURCE_REVIEW')),
- obs AS MATERIALIZED (SELECT o.item_id,o.month_start FROM app_private.ind_history_months_v1((v_month-interval '12 months')::date,v_month) o),
+ obs AS MATERIALIZED (SELECT o.item_id,array_agg(o.month_start) ms FROM app_private.ind_history_months_v1((v_month-interval '12 months')::date,v_month) o GROUP BY 1),
  g AS (SELECT x->>'gate' code,count(*) n,jsonb_agg(jsonb_build_object('key','stock:'||(x->>'stock_item_id'),'stock_item_id',(x->>'stock_item_id')::bigint,
         'name',x->>'stock_item_name','uom',x->>'uom_code','history_observed_months',(x->>'history_observed_months')::int,'stock_as_of',x->>'stock_as_of',
         'forecast_state',x->>'forecast_state','history_basis_months',(x->>'history_basis_months')::int,
         'missing_months',(SELECT coalesce(jsonb_agg(to_char(gm.m,'YYYY-MM') ORDER BY gm.m),'[]')
             FROM generate_series((v_month-interval '12 months')::timestamp,(v_month-interval '1 month')::timestamp,interval '1 month') gm(m)
-            WHERE NOT EXISTS (SELECT 1 FROM obs o WHERE o.item_id=(x->>'stock_item_id')::bigint AND o.month_start=gm.m::date)))
-        ORDER BY x->>'stock_item_name',(x->>'stock_item_id')::bigint) items FROM r GROUP BY 1)
+            WHERE NOT (gm.m::date=ANY(coalesce(o.ms,'{}'::date[])))))
+        ORDER BY x->>'stock_item_name',(x->>'stock_item_id')::bigint) items FROM r LEFT JOIN obs o ON o.item_id=(x->>'stock_item_id')::bigint GROUP BY 1)
  SELECT coalesce(jsonb_agg(jsonb_build_object('code','IND_'||g.code,'kind',m.kind,'title',m.title,'remedy',m.remedy,
     'navigation_module',nav->>m.module,'responsibility',NULL,'item_type','STOCK_ITEM','item_count',g.n,'items',g.items) ORDER BY g.code),'[]') INTO part
  FROM g JOIN (VALUES

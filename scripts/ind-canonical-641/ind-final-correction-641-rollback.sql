@@ -14,20 +14,20 @@ BEGIN
   RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: the PEC planner changed; refusing'; END IF;
  -- the post-image must be exactly what the migration produced: a later change is reviewed by a person, never overwritten
  FOR r IN SELECT * FROM (VALUES
-  ('app_private.ind_fy_close_readiness_v1(date)','96695abaa3079b9cb650dc49deab3578'),
-  ('app_private.ind_history_months_v1(date,date)','fe98d6a781337bade833ce01c3c1a047'),
-  ('app_private.ind_requirement_core_v1(date,date,text,boolean)','9587d4ef04907bee4c3e78cafb88b583'),
+  ('app_private.ind_fy_close_readiness_v1(date)','ea2b87a42181730acac210a7cbaddd56'),
+  ('app_private.ind_history_months_v1(date,date)','6881efffcc76ed4c1d4b7922d5e0f242'),
+  ('app_private.ind_requirement_core_v1(date,date,text,boolean)','2ca5f8e0e0209013123a745452677472'),
   ('app_private.ind_source_uom_v1(bigint,text)','0465f79edaa18b406fcf98812c508a96'),
   ('app_private.inv_alias_lifecycle_guard_v1()','661d9bbf4496fb07c02dd673fdc522f3'),
-  ('periodic_private.exception_diagnostics_v1(boolean)','d41d039e9e49f05b1d90cb12bed7ca45'),
+  ('periodic_private.exception_diagnostics_v1(boolean)','3147b48a723912e372b99a80471d3d60'),
   ('periodic_private.ind_priority_v1(boolean)','0d88e6a79aa6df166fff9dec206c4166')
  ) v(o,h) LOOP
   IF to_regprocedure(r.o) IS NULL OR md5(pg_get_functiondef(to_regprocedure(r.o)))<>r.h THEN RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: % differs from the migration post-image; refusing to overwrite it',r.o; END IF;
  END LOOP;
  FOR r IN SELECT * FROM (VALUES
-  ('app_private.v_ind_item_month_evidence','79fee48eea660e634ba3a274f19d016c'),
-  ('public.v_item_consumption_ind_monthly','67ddd1b02c21e73da0f773032aa2d6b5'),
-  ('public.v_stock_current_by_item','ace46c5e812ed0d735204aace436a033')
+  ('app_private.v_ind_item_month_evidence','9b0518e1645a7197ac2bb505f40ce2b0'),
+  ('public.v_item_consumption_ind_monthly','0bd9ed1ebe05fd138309026d534683f6'),
+  ('public.v_stock_current_by_item','9d4a14d0226784f701ae44d42c77cf01')
  ) v(o,h) LOOP
   IF to_regclass(r.o) IS NULL OR md5(pg_get_viewdef(to_regclass(r.o),true))<>r.h THEN RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: % differs from the migration post-image; refusing to overwrite it',r.o; END IF;
  END LOOP;

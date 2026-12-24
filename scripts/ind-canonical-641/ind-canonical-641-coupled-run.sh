@@ -24,6 +24,8 @@ ACC="$T/scripts/periodic-reporting/ei-final-closure-evidence-641-acceptance.sql"
 test "$(grep -c '^\\ir ei-final-closure-evidence-641-rollback.sql' "$ACC")" = 1
 # the coupled block runs inside the candidate's own acceptance: candidate applied, before its rollback is exercised
 sed -i 's#^\\ir ei-final-closure-evidence-641-rollback.sql#\\ir ../ind-canonical-641/ind-canonical-641-coupled.sql\n&#' "$ACC"
+# regression aid: replace the migration under test (used to prove the scale acceptance rejects the failed first correction)
+[ -z "${IND_641_MIGRATION_FILE:-}" ] || cp "$IND_641_MIGRATION_FILE" "$T/supabase/migrations/20261224100000_ind_final_planning_correction_641.sql"
 cd "$T/scripts/periodic-reporting"
 # the chain creates its roles unguarded; on a shared cluster (CI) they may already exist from an earlier step
 "${PYTHON:-$(command -v python3 || command -v python)}" - <<'PY'
@@ -35,7 +37,8 @@ for f in ("fixture.sql","authenticated_acceptance.sql","api.sql"):
 PY
 psql -X -d postgres -v ON_ERROR_STOP=1 -qc "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB"
 export PGDATABASE=$DB
-psql -X -v ON_ERROR_STOP=1 -q -f fixture.sql -f candidate_v1.sql -f context_acceptance.sql -f authenticated_acceptance.sql -f scale_acceptance.sql -f benchmark.sql -f on_demand_acceptance.sql -f api.sql > "$T/out" 2>&1 || { tail -30 "$T/out"; exit 1; }
+psql -X -v ON_ERROR_STOP=1 -q ${IND_641_PSQL_ARGS:-} -f fixture.sql -f candidate_v1.sql -f context_acceptance.sql -f authenticated_acceptance.sql -f scale_acceptance.sql -f benchmark.sql -f on_demand_acceptance.sql -f api.sql > "$T/out" 2>&1 || { [ -z "${IND_641_LOG:-}" ] || cp "$T/out" "$IND_641_LOG"; if [ -n "${IND_641_SCALE_ONLY:-}" ] && grep -q SCALE_ONLY_DONE "$T/out"; then echo "SCALE_RUN_DONE"; exit 0; fi; tail -30 "$T/out"; exit 1; }
+[ -z "${IND_641_LOG:-}" ] || cp "$T/out" "$IND_641_LOG"
 grep -E 'IND_CANONICAL_641_COUPLED_PASS|IND_FINAL_641_PASS|OK [0-9A-Z][0-9a-z]* |EI_EVIDENCE_641_ROLLBACK_PASS' "$T/out" | sed 's/^[^N]*NOTICE:  //'
 for m in IND_CANONICAL_641_COUPLED_PASS IND_FINAL_641_PASS EI_EVIDENCE_641_ROLLBACK_PASS; do grep -q "$m" "$T/out" || { echo "MISSING $m"; exit 1; }; done
 echo IND_CANONICAL_641_COUPLED_DONE

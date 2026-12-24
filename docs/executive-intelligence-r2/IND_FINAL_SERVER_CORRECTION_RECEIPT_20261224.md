@@ -1,5 +1,7 @@
 # IND final server correction - production-readiness receipt (#641, PR #677)
 
+> **SUPERSEDED for deployment (2026-12-24).** The head described below (`3288c769`) was deployed once, failed production-scale verification and was rolled back (see `IND_FINAL_SERVER_DEPLOYMENT_ATTEMPT_RECEIPT_20261224.md`). Its artifact hashes below are those of the FAILED migration and must never be deployed. The corrected implementation, performance evidence and revised runbook are in `IND_FINAL_SERVER_PERFORMANCE_CORRECTION_RECEIPT_20261224.md`.
+
 Status: CANDIDATE (second pass, answers ChatGPT review 8019176309 on 7dc4f8b8). Nothing applied to production. No merge, client, Electron, PN41, agent or module-registry change. Issue #641 stays open. Production deployment is NOT authorised. The exact head SHA and the hosted CI evidence are in the PR comment that accompanies this file (a commit cannot contain its own SHA).
 
 ## Artifacts

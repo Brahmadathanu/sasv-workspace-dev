@@ -33,6 +33,11 @@ DO $$ BEGIN
  RAISE NOTICE 'OK F1 pre-image reproduces the production defect (6 withheld stocks, A5 unmapped, case-variant consumption lost)';
 END $$;
 TRUNCATE app_private.fx_projection_log;
+-- production baseline: the pre-correction implementation on the production-scale populations (measured, never asserted: it is the comparison)
+\if :{?scale_baseline}
+\set scale_phase baseline
+\ir ind-final-641-scale.sql
+\endif
 
 -- ================= M. the real migration, preimage guard intact ======================================================================================================
 \ir ../../supabase/migrations/20261224100000_ind_final_planning_correction_641.sql
@@ -463,6 +468,21 @@ BEGIN
  RAISE NOTICE 'OK D3 publication completion is visible; job 86 unchanged and current-FY only';
 END $$;
 
+-- production scale on the corrected implementation (timed; ind-final-641-scale-run.sh runs it once per population in a clean database and asserts the thresholds)
+\if :{?scale_post}
+\set scale_phase post
+\ir ind-final-641-scale.sql
+\endif
+\if :{?scale_only}
+DO $$ BEGIN RAISE EXCEPTION 'SCALE_ONLY_DONE'; END $$;
+\endif
+-- the post-image fingerprints of the applied migration (they are what the rollback guard pins)
+DO $$ DECLARE r record; BEGIN
+ FOR r IN SELECT 'fn' k,p.oid::regprocedure::text n,md5(pg_get_functiondef(p.oid)) h FROM pg_proc p WHERE p.oid IN ('app_private.ind_history_months_v1(date,date)'::regprocedure,
+   'app_private.ind_requirement_core_v1(date,date,text,boolean)'::regprocedure,'periodic_private.ind_priority_v1(boolean)'::regprocedure,'periodic_private.exception_diagnostics_v1(boolean)'::regprocedure,
+   'app_private.ind_fy_close_readiness_v1(date)'::regprocedure,'app_private.inv_alias_lifecycle_guard_v1()'::regprocedure,'app_private.ind_source_uom_v1(bigint,text)'::regprocedure)
+  UNION ALL SELECT 'view',c.oid::regclass::text,md5(pg_get_viewdef(c.oid,true)) FROM pg_class c WHERE c.oid IN ('app_private.v_ind_item_month_evidence'::regclass,'public.v_item_consumption_ind_monthly'::regclass,'public.v_stock_current_by_item'::regclass) ORDER BY 1,2
+ LOOP RAISE NOTICE 'POSTIMAGE|%|%|%',r.k,r.n,r.h; END LOOP; END $$;
 -- ================= R. rollback: exact restoration, re-apply, A5 idempotency and refusal ==============================================================================
 \ir ind-final-correction-641-rollback.sql
 SET search_path TO public;
