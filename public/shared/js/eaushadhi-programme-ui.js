@@ -1508,6 +1508,12 @@ export function createProgrammeUi(host) {
       $("eapLane-" + S.reviewLane)?.focus();
       return;
     }
+    const infoBtn = t.closest("[data-eap-info]");
+    if (infoBtn) {
+      toggleInfo(infoBtn);
+      return;
+    }
+    closeInfo();
     const tabBtn = t.closest("[data-eap-open-tab]");
     if (tabBtn) {
       host.selectTab(tabBtn.dataset.eapOpenTab === "documents" ? "evidence" : tabBtn.dataset.eapOpenTab); // the workspace names its documents tab "evidence"
@@ -1698,6 +1704,47 @@ export function createProgrammeUi(host) {
   }
 
   /* ---------------------------------- worklist banner (legacy panel) ---------------------------------- */
+  /* ---- row details popover (the small "i" next to a checklist row) ---- */
+  let infoPop = null;
+  let infoBtnEl = null;
+  function closeInfo() {
+    if (!infoPop) return;
+    infoPop.remove();
+    infoPop = null;
+    if (infoBtnEl) infoBtnEl.setAttribute("aria-expanded", "false");
+    infoBtnEl = null;
+  }
+  function toggleInfo(btn) {
+    const same = infoBtnEl === btn;
+    closeInfo();
+    if (same) return;
+    const d = btn.dataset;
+    const pop = document.createElement("div");
+    pop.className = "eap-info-pop";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", d.infoTitle || "Details");
+    pop.innerHTML = `<div class="eap-info-pop-title">${esc(d.infoTitle || "")}</div>${d.infoArea ? `<div class="eap-info-pop-area">${esc(d.infoArea)}</div>` : ""}<p>${esc(d.infoAction || "No further detail.")}</p>${d.infoCode ? `<div class="eap-info-pop-code">${esc(d.infoCode)}</div>` : ""}`;
+    document.body.appendChild(pop);
+    const r = btn.getBoundingClientRect();
+    const w = pop.offsetWidth;
+    pop.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))}px`;
+    const below = r.bottom + 6;
+    pop.style.top = `${below + pop.offsetHeight > window.innerHeight - 8 ? Math.max(8, r.top - pop.offsetHeight - 6) : below}px`;
+    btn.setAttribute("aria-expanded", "true");
+    infoPop = pop;
+    infoBtnEl = btn;
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && infoPop) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      const b = infoBtnEl;
+      closeInfo();
+      b?.focus();
+    }
+  }, true);
+  window.addEventListener("scroll", closeInfo, true);
+
   function wireShell() {
     wireLayerKeys();
     // The product workspace is a full-page modal: Escape closes it through the same guarded button as the close control (unsaved changes still ask first).

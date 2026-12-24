@@ -5482,8 +5482,20 @@ body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-step { flex
 
 /* ---- R18: summary cards (Next step, Licence and portal) read differently from the three data cards ---- */
 #tab-overview .eap-status-card,
-#tab-overview .eap-lane[data-lane-key="licence"] { background: var(--sasv-info-bg); border-color: var(--sasv-info-border); }
+#tab-overview .eap-lane[data-lane-key="licence"] { background: var(--sasv-primary-50); border-color: var(--sasv-primary-soft-border-raw); }
 #tab-overview .eap-status-card .eap-group-head,
-#tab-overview .eap-lane[data-lane-key="licence"] .eap-group-head { background: transparent; border-bottom-color: var(--sasv-info-border); }
+#tab-overview .eap-lane[data-lane-key="licence"] .eap-group-head { background: transparent; border-bottom-color: var(--sasv-primary-soft-border-raw); }
 #tab-overview .eap-status-card .eap-next-row { background: transparent; }
 #tab-overview .eap-lane[data-lane-key="licence"] .eap-box--ok rect { fill: var(--sasv-surface); }
+#tab-overview .eap-lane[data-lane-key="licence"] .eap-chk + .eap-chk { border-top-color: var(--sasv-primary-soft-border-raw); }
+
+/* ---- R19: row details behind a small info button (same idea as the EI info icons) ---- */
+.eap-info-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; margin: -2px 0 -2px auto; padding: 0; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--sasv-text-muted); cursor: pointer; }
+.eap-chk-main + .eap-info-btn, .eap-chk-state + .eap-info-btn { margin-left: auto; }
+.eap-info-btn:hover, .eap-info-btn:focus-visible, .eap-info-btn[aria-expanded="true"] { border-color: var(--sasv-border); background: var(--sasv-surface-soft); color: var(--sasv-info); outline: none; }
+.eap-chklist--grid .eap-chk--c { min-width: 0; }
+.eap-info-pop { position: fixed; z-index: calc(var(--sasv-z-modal) + 5); width: min(280px, calc(100vw - 16px)); padding: 10px 12px; border: 1px solid var(--sasv-border); border-radius: 8px; background: var(--sasv-surface); box-shadow: var(--sasv-shadow-lg); color: var(--sasv-text); font-size: var(--sasv-text-xs); line-height: 1.45; }
+.eap-info-pop-title { font-weight: var(--sasv-fw-medium); font-size: var(--sasv-text-sm); }
+.eap-info-pop-area { margin-top: 2px; color: var(--sasv-text-muted); font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; }
+.eap-info-pop p { margin: 6px 0 0; }
+.eap-info-pop-code { margin-top: 6px; color: var(--sasv-text-muted); font-size: 10px; word-break: break-all; }

@@ -109,13 +109,19 @@ function boxIcon(kind) {
   return `<svg class="eap-box eap-box--${kind}" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x=".75" y=".75" width="14.5" height="14.5" rx="3.5"/>${mark}</svg>`;
 }
 
-/** A checklist row: a ticked box when the item is in place, a crossed box when it is outstanding. */
-function itemRow({ kind, label, sub = "", state = "", title = "", hidden = "", compact = false }) {
-  return `<li class="eap-chk${compact ? " eap-chk--c" : ""}" data-state="${kind}"${title ? ` title="${esc(title)}"` : ""}>${boxIcon(kind)}${hidden ? `<span class="eap-visually-hidden">${esc(hidden)}</span>` : ""}<span class="eap-chk-main">${esc(label)}${sub ? `<span class="eap-rowitem-sub">${esc(sub)}</span>` : ""}</span>${state ? `<span class="eap-chk-state">${esc(state)}</span>` : ""}</li>`;
+/** Small round "i" button. The details live behind it (opened by the page), not in the row text. */
+function infoButton(label, info) {
+  if (!info) return "";
+  return `<button type="button" class="eap-info-btn" aria-label="${esc(`Details: ${label}`)}" aria-expanded="false" data-eap-info data-info-title="${esc(label)}" data-info-action="${esc(info.action || "")}" data-info-area="${esc(info.area || "")}" data-info-code="${esc(info.code || "")}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/><circle cx="8" cy="5" r=".9" fill="currentColor"/></svg></button>`;
+}
+
+/** A checklist row: a ticked box when the item is in place, a crossed box when it is outstanding. Just the name; details sit behind the info button. */
+function itemRow({ kind, label, sub = "", state = "", info = null, hidden = "", compact = false }) {
+  return `<li class="eap-chk${compact ? " eap-chk--c" : ""}" data-state="${kind}">${boxIcon(kind)}${hidden ? `<span class="eap-visually-hidden">${esc(hidden)}</span>` : ""}<span class="eap-chk-main">${esc(label)}${sub ? `<span class="eap-rowitem-sub">${esc(sub)}</span>` : ""}</span>${state ? `<span class="eap-chk-state">${esc(state)}</span>` : ""}${infoButton(label, info)}</li>`;
 }
 
 function requirementRow(b) {
-  return itemRow({ kind: b.tone === "danger" ? "bad" : "warn", label: b.label, sub: b.action, title: `${b.category}:${b.code}`, hidden: "Outstanding: " });
+  return itemRow({ kind: b.tone === "danger" ? "bad" : "warn", label: b.label, info: { action: b.action, area: b.categoryLabel, code: b.code }, hidden: "Outstanding: " });
 }
 
 /** What each stage needs, in plain short names, and the server requirement codes that mean it is not in place yet. */
@@ -154,15 +160,16 @@ const STAGE_ITEMS = {
  */
 function itemRowsFor(defs, reqs, { compact = true } = {}) {
   const used = new Set();
-  const rows = defs.map(([label, codes, ok, state = ""]) => {
+  const rows = defs.map(([label, codes, ok]) => {
     const hit = reqs.filter((b) => codes.includes(b.code));
     hit.forEach((b) => used.add(b));
     const kind = hit.length ? (hit.some((b) => b.tone === "danger") ? "bad" : "warn") : ok ? "ok" : "warn";
-    // A requirement that matches an item is shown by that item's cross (its wording goes to the hover and, if the item has none, a short note).
-    const sub = kind !== "ok" && hit[0] && hit[0].label.toLowerCase() !== `${label} missing`.toLowerCase() && !hit[0].label.toLowerCase().startsWith(label.toLowerCase()) ? hit[0].label : "";
-    return itemRow({ kind, label, sub, state: kind === "ok" ? state : state, title: hit[0] ? `${hit[0].action} (${hit[0].category}:${hit[0].code})` : "", hidden: kind === "ok" ? "In place: " : "Outstanding: ", compact });
+    const info = hit.length
+      ? { action: hit.map((b) => `${b.label}. ${b.action}`).join(" "), area: hit[0].categoryLabel, code: hit.map((b) => b.code).join(", ") }
+      : kind === "warn" ? { action: "Nothing is reported against this item, but this stage has not been marked prepared yet, so it is not counted as in place.", area: "Not confirmed", code: "" } : null;
+    return itemRow({ kind, label, info, hidden: kind === "ok" ? "In place: " : "Outstanding: ", compact });
   });
-  const rest = reqs.filter((b) => !used.has(b)).map((b) => itemRow({ kind: b.tone === "danger" ? "bad" : "warn", label: b.label, title: `${b.action} (${b.category}:${b.code})`, hidden: "Outstanding: ", compact }));
+  const rest = reqs.filter((b) => !used.has(b)).map((b) => itemRow({ kind: b.tone === "danger" ? "bad" : "warn", label: b.label, info: { action: b.action, area: b.categoryLabel, code: b.code }, hidden: "Outstanding: ", compact }));
   return [...rows, ...rest];
 }
 

@@ -225,6 +225,17 @@ async function workspaceAndDocuments() {
     const header = await h.page.innerText("#eapHeaderStatus");
     check(/Information missing/.test(header) && !/READY/.test(await h.page.innerText("#workspaceBadges")), "header shows the server status, not the local READY chip");
     check(!/Draft progress|What is this product|Review Progress/.test(await h.page.innerText("#tab-overview")), "overview no longer carries the draft-progress or product-summary cards");
+    {
+      const rowText = await h.page.locator("#eapWsStatus .eap-lane .eap-chk").allInnerTexts();
+      check(!rowText.some((t) => /\bmissing\b/i.test(t) && /^(Subtype|Title|Approved product copy)/i.test(t)), "checklist rows carry only the item name, no repeated detail text");
+      const btn = h.page.locator("#eapWsStatus .eap-info-btn").first();
+      if (await btn.count()) {
+        await btn.click();
+        check((await h.page.locator(".eap-info-pop").count()) === 1 && (await btn.getAttribute("aria-expanded")) === "true", "the info button opens the row details");
+        await h.page.keyboard.press("Escape");
+        check((await h.page.locator(".eap-info-pop").count()) === 0 && (await h.page.locator("#workspacePanel").isVisible()), "Escape closes the details and leaves the product open");
+      }
+    }
     check(/Product Details/.test(await h.page.innerText("#eapWsStatus")) && (await h.page.locator("#eapWsStatus .eap-board .eap-lane").count()) >= 4, "overview shows the server stage board: one lane per stage plus Documents");
     check(/Being ready is not permission to enter/.test(await h.page.innerText("#eapWsStatus")), "stage matrix separates ready from authorised");
     check(/This web version shows status only/.test(await h.page.innerText("#eapWsStatus")), "web version explains that portal entry needs the desktop app");
