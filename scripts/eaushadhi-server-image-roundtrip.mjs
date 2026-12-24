@@ -2,7 +2,8 @@
 // EA-NATIVE-PREP image verification and rollback round trip. On a DISPOSABLE cluster only (EAUSHADHI_TEST_PG_URL, same refusal rules as the regression runner):
 //   1. builds the PRE image (reduced catalog + production baseline fixture) and the POST image (PRE + the native-preparation migration);
 //   2. fingerprints both with scripts/eaushadhi-sql/native-preparation-image-fingerprint.sql and compares them with the committed manifest
-//      docs/eaushadhi/native-preparation-rollback/image_manifest.tsv (view lines are compared only on PostgreSQL 17, the production major version);
+//      docs/eaushadhi/native-preparation-rollback/image_manifest.tsv. The BASE lines (PRE/POST) are the PostgreSQL 17 values (production is 17.4);
+//      lines tagged PRE@N / POST@N override single objects for another major version N whose catalog deparse differs (16 in CI, 19 for local authoring);
 //   3. proves the committed pre-data-state rollback script returns the POST image to the exact PRE image fingerprints;
 //   4. proves the rollback REFUSES to run once native data exists (enforcement on, a native composition line, a granted responsibility role).
 // Never touches production. `--write-manifest` rewrites the manifest from the PRE/POST fingerprints (used only when preparing the receipt).
@@ -46,7 +47,20 @@ const build = (withMigration) => {
   return url;
 };
 const fingerprint = (url) => { const r = psql(url, ['-At', '-f', fpSql]); if (r.status !== 0) { console.error(r.stderr); process.exit(1); } return r.stdout.split('\n').map((l) => l.replace(/\r$/, '')).filter(Boolean); };
-const comparable = (lines) => lines.filter((l) => major === 17 || !l.startsWith('view|'));
+const keyOf = (line) => { const i = line.indexOf('|'); const j = line.lastIndexOf('|'); return line.slice(0, i) + '|' + line.slice(i + 1, j); };
+const readManifest = () => {
+  const out = { base: { PRE: new Map(), POST: new Map() }, over: {} };
+  if (!fs.existsSync(manifestPath)) return out;
+  for (const l of fs.readFileSync(manifestPath, 'utf8').split('\n').filter(Boolean)) {
+    const t = l.indexOf('\t'); const tag = l.slice(0, t); const line = l.slice(t + 1);
+    const [mode, ver] = tag.split('@');
+    if (ver === undefined) out.base[mode].set(keyOf(line), line);
+    else { out.over[ver] ??= { PRE: new Map(), POST: new Map() }; out.over[ver][mode].set(keyOf(line), line); }
+  }
+  return out;
+};
+const effective = (man, mode) => { const m = new Map(man.base[mode]); for (const [k, v] of (man.over[String(major)]?.[mode] ?? [])) m.set(k, v); return m; };
+const comparable = (lines) => lines;
 
 const preUrl = build(false);
 const postUrl = build(true);
@@ -57,17 +71,30 @@ let bad = 0;
 const fail = (msg) => { console.error('FAIL: ' + msg); bad++; };
 
 if (writeManifest) {
-  const preMap = new Set(pre); const postMap = new Set(post);
-  const out = [...pre.map((l) => 'PRE\t' + l), ...post.map((l) => 'POST\t' + l)];
-  fs.writeFileSync(manifestPath, out.join('\n') + '\n');
-  console.log(`manifest written: ${out.length} lines (${[...preMap].length} pre, ${[...postMap].length} post)`);
+  // major 17 (production) rewrites the BASE lines; any other major rewrites only its own PRE@N / POST@N overrides (objects whose line differs from the base)
+  const man = readManifest();
+  const existing = fs.existsSync(manifestPath) ? fs.readFileSync(manifestPath, 'utf8').split('\n').filter(Boolean) : [];
+  let kept; const added = [];
+  if (major === 17) {
+    kept = existing.filter((l) => l.split('\t')[0].includes('@'));
+    for (const [mode, got] of [['PRE', pre], ['POST', post]]) for (const l of got) added.push(`${mode}\t${l}`);
+  } else {
+    kept = existing.filter((l) => { const t = l.split('\t')[0]; return t !== `PRE@${major}` && t !== `POST@${major}`; });
+    for (const [mode, got] of [['PRE', pre], ['POST', post]]) for (const l of got) if (man.base[mode].get(keyOf(l)) !== l) added.push(`${mode}@${major}\t${l}`);
+  }
+  const order = (l) => { const t = l.split('\t')[0]; return t.includes('@') ? 2 : t === 'PRE' ? 0 : 1; };
+  fs.writeFileSync(manifestPath, [...kept, ...added].sort((x, y) => order(x) - order(y)).join('\n') + '\n');
+  console.log(`manifest written for PostgreSQL ${major}: ${added.length} lines`);
 } else {
-  const lines = fs.readFileSync(manifestPath, 'utf8').split('\n').filter(Boolean);
-  const wantPre = lines.filter((l) => l.startsWith('PRE\t')).map((l) => l.slice(4));
-  const wantPost = lines.filter((l) => l.startsWith('POST\t')).map((l) => l.slice(5));
-  const same = (name, got, want) => { const g = new Set(comparable(got)); const w = new Set(comparable(want)); for (const x of w) if (!g.has(x)) fail(`${name}: expected ${x}`); for (const x of g) if (!w.has(x)) fail(`${name}: unexpected ${x}`); };
-  same('PRE image vs committed manifest', pre, wantPre);
-  same('POST image vs committed manifest', post, wantPost);
+  const man = readManifest();
+  if (!man.base.PRE.size) { fail('image manifest is empty'); }
+  const same = (name, got, want) => {
+    const g = new Map(got.map((l) => [keyOf(l), l]));
+    for (const [k, l] of want) if (g.get(k) !== l) fail(`${name}: expected ${l}`);
+    for (const [k, l] of g) if (!want.has(k)) fail(`${name}: unexpected ${l}`);
+  };
+  same('PRE image vs committed manifest', pre, effective(man, 'PRE'));
+  same('POST image vs committed manifest', post, effective(man, 'POST'));
 }
 
 // rollback round trip on the POST database

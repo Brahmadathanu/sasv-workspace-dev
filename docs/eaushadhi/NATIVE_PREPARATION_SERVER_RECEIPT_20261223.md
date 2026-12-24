@@ -236,24 +236,38 @@ Code head for this pass: `55efe73b` (corrections; `53b2339c` was the first attem
 * PG16/PG17 CI on the final head: see §15.5.
 * Read-only production preimage recheck (2026-12-24, SELECT only): ledger tip `20261223193000` (four entries from 20261223, none after); `rpc_eaushadhi_require_responsibility_v1` absent (created by the migration); QC recorder wrapper md5 `47c056dd9e293f00f566bac1b2f8ee7f`, support-document recorder wrapper md5 `9015f9a47f65a11f14027e351c630d26`, readiness view md5 `452eabf63896200f2126374e4548c3cf` (no reloptions); Edge: QC verifier ACTIVE v1, support-document verifier ACTIVE v2, both `verify_jwt = true`; 931 dossiers (798 without classification terms) unchanged.
 
-### 15.4 S6 pin manifest (exact blobs; no wildcard; to be pinned by the owner lane, not self-approved)
+### 15.4 S6 protected-path manifest (COMPLETE; supersedes the earlier partial table)
 
-`scripts/eaushadhi-server-pins.mjs` and the existing closure lane cannot express this branch (the generator refuses modified paths; the lane constants name other branches), so the owner/independent reviewer adds the entries. Exact values at the code head (`git rev-parse HEAD:<path>`); "previous" is the blob on `origin/main` for modified paths, and the blob at `79fd1fa5` is given for reference.
+Every `supabase/` path the branch changes against current `origin/main` (`2a7428d221a4365e9109902448d430e55916259c`), by `git diff --no-renames --name-status origin/main HEAD -- supabase`: **22 paths** (1 migration, 2 Edge functions and 19 server test files; no deletions, no renames, no `supabase/config.toml`, no other `supabase/functions` path). `supabase/` tree object at the accepted head: `5227c4c51b9b6877bf28f949bcdad4f7357bca3c` (it identifies the whole protected set at once; documentation, scripts and workflow commits after the code freeze do not change it). Machine-readable copy: `docs/eaushadhi/NATIVE_PREPARATION_S6_MANIFEST_20261224.json`; regenerate and verify with `node scripts/eaushadhi-native-prep-s6-manifest.mjs json|markdown|pins|check <file>`.
 
-| Path | Status vs main | main blob | Final blob | Blob at 79fd1fa5 |
-|---|---|---|---|---|
-| supabase/migrations/20261223210000_eaushadhi_native_manual_preparation.sql | A | – | 59f396b29ee21243b79f7948960743c2bcb9ac56 | b3af0e501e23c7828a59239c258aae2dbed98d69 |
-| supabase/tests/eaushadhi/23_closure_review_corrections_acceptance.sql | A | – | 753056ca9c45ca0f8abd5359549a23a6df7363eb | – |
-| supabase/tests/eaushadhi/17_native_preparation_acceptance.sql | A | – | 76ad35f3a7eebc90db2a97dfd96ace18db5b77ec | f993b7cf669ab6e6b8cacef90afbf71816c86424 |
-| supabase/tests/eaushadhi/19_backfill_acceptance.sql | A | – | 12dbd0dab7f667c0751e69137de7c439349b2b6b | 6a749d21b5b1f448723da9aa3b1dd65750aec67d |
-| supabase/tests/eaushadhi/09_idempotency_concurrency_acceptance.sql | M | bd6b3565efc196759f2ce94856c682798a4f833b | f2a0ccff84b798fc0b9488b64128b65b9f9fe6d1 | 61d5e675cc3538c29b1ca81bff0efdc418cd5a20 |
-| supabase/tests/eaushadhi/fixtures/native_prep_baseline_20261223.sql | A | – | d62227bda094f9f9d5fe7d0b5fe429ff9458e306 | 64c726e26b4985e3bb3fa36dd590a9c1953c5b98 |
-| supabase/tests/eaushadhi/fixtures/preservation_seed_20261223.sql | A | – | fa4c77daa5f3ee961418e0eed2aef8f24ee47f58 | (unchanged) |
-| supabase/tests/eaushadhi/preflight/eaushadhi_native_preparation_production_compat_readonly.sql | A | – | 6d3857a383f2126dfca7c41acb1ee133dd954a29 | 311495a365e98f88178a0ae73aead92ab652d984 |
-| supabase/functions/eaushadhi-qc-report-verify/index.ts | M | 142999f50236b6afe4885a703b09d5de710a77b3 | b19814bc1fc55f3ed5efd5944e4a9228b8da8ae3 | 38d15fb35486cd86de5c00e4ac28328431011f69 |
-| supabase/functions/eaushadhi-support-doc-verify/index.ts | M | 41b060435d76ba8d13c508b8244988d6bcd84093 | 20f6698aa4dd5ed4591832b9a523516808c901b1 | 1e4a5dd4d5ebe8487129fdc16d44b13fb8308ad2 |
+| # | Status | Type | Path | Previous blob (main) | Final blob | Bytes |
+|---|---|---|---|---|---|---|
+| 1 | M | EDGE_FUNCTION | `supabase/functions/eaushadhi-qc-report-verify/index.ts` | `142999f50236b6afe4885a703b09d5de710a77b3` | `b19814bc1fc55f3ed5efd5944e4a9228b8da8ae3` | 5177 |
+| 2 | M | EDGE_FUNCTION | `supabase/functions/eaushadhi-support-doc-verify/index.ts` | `41b060435d76ba8d13c508b8244988d6bcd84093` | `20f6698aa4dd5ed4591832b9a523516808c901b1` | 8552 |
+| 3 | A | NEW_MIGRATION | `supabase/migrations/20261223210000_eaushadhi_native_manual_preparation.sql` | - | `5257fda7a2fdfd6c93a18339d533fb294fc9469e` | 158505 |
+| 4 | M | SERVER_TEST | `supabase/tests/eaushadhi/00_fixture.sql` | `3b79a9e961492136e053c3c7eb78eb2b59243df0` | `dd4c6d283a89592d71278c64d3548c7b4dfb5750` | 12435 |
+| 5 | M | SERVER_TEST | `supabase/tests/eaushadhi/01_migration_acceptance.sql` | `c04f5ef08b55f186a73a9dedf9d6f5d2ddead38b` | `bf55a1d29fedfcf1cec5f9021e5721ff1ad8b699` | 7056 |
+| 6 | M | SERVER_TEST | `supabase/tests/eaushadhi/02_inventory_source_acceptance.sql` | `e2a9a7c03274b684fc2e0633a72a45ebc97068c6` | `5eb1065b8de419c01c571c7195822180732030ff` | 9412 |
+| 7 | M | SERVER_TEST | `supabase/tests/eaushadhi/03_preparation_validation_acceptance.sql` | `114d72a7b07dcf6cf7bfea65103ac71d774a87c4` | `734908b5b7371b9d8eb24c32e26666e1b9d0ef40` | 23595 |
+| 8 | M | SERVER_TEST | `supabase/tests/eaushadhi/09_idempotency_concurrency_acceptance.sql` | `bd6b3565efc196759f2ce94856c682798a4f833b` | `f2a0ccff84b798fc0b9488b64128b65b9f9fe6d1` | 21072 |
+| 9 | M | SERVER_TEST | `supabase/tests/eaushadhi/11_closure_semantics_acceptance.sql` | `a5cbf1c6774ff2731579cd1838fa6a579c3f0073` | `a3a12ca49ed6bd3507700978dc66bc3b42d92cef` | 10154 |
+| 10 | M | SERVER_TEST | `supabase/tests/eaushadhi/14_support_document_read.sql` | `c1ac980f30d6259a85291f530b65f1b1db92f4ca` | `99bee3ef2ec533ee0c016c0b55c090a4a16ea741` | 43692 |
+| 11 | A | SERVER_TEST | `supabase/tests/eaushadhi/17_native_preparation_acceptance.sql` | - | `76ad35f3a7eebc90db2a97dfd96ace18db5b77ec` | 17477 |
+| 12 | A | SERVER_TEST | `supabase/tests/eaushadhi/18_responsibility_acceptance.sql` | - | `b1ce456a9086a8147def38d0f250641f73078497` | 16499 |
+| 13 | A | SERVER_TEST | `supabase/tests/eaushadhi/19_backfill_acceptance.sql` | - | `12dbd0dab7f667c0751e69137de7c439349b2b6b` | 12910 |
+| 14 | A | SERVER_TEST | `supabase/tests/eaushadhi/20_controlled_revision_acceptance.sql` | - | `5a2792c0fca22a6dcd538df57776d1e373354620` | 20047 |
+| 15 | A | SERVER_TEST | `supabase/tests/eaushadhi/21_review_findings_acceptance.sql` | - | `33c459dc0a1451a35aa65994b917a551488a27b3` | 9185 |
+| 16 | A | SERVER_TEST | `supabase/tests/eaushadhi/22_audit_corrections_acceptance.sql` | - | `8d50ec40b1d8fbce7b61f7acbf489457d82b8359` | 37161 |
+| 17 | A | SERVER_TEST | `supabase/tests/eaushadhi/23_closure_review_corrections_acceptance.sql` | - | `4d210b5f313d37442f4ed4e7fbba17490bc54e55` | 48642 |
+| 18 | M | SERVER_TEST | `supabase/tests/eaushadhi/catalog/10_catalog_functions.sql` | `3f832c97290eaf7bcfd81647768d40f305645461` | `6bbce6282168f3a79470019bb1c7b95ab13300dc` | 33914 |
+| 19 | M | SERVER_TEST | `supabase/tests/eaushadhi/catalog/11_catalog_tables.sql` | `d8e66b579abc1ad75ae79307c280134f3205609a` | `c8c753d60f3b1d5592825d2ba62b680a90b1cbdd` | 83910 |
+| 20 | A | SERVER_TEST | `supabase/tests/eaushadhi/fixtures/native_prep_baseline_20261223.sql` | - | `7f1f90bd084a5ea77da76ae6eca29bf768e4758f` | 255634 |
+| 21 | A | SERVER_TEST | `supabase/tests/eaushadhi/fixtures/preservation_seed_20261223.sql` | - | `fa4c77daa5f3ee961418e0eed2aef8f24ee47f58` | 1285 |
+| 22 | A | SERVER_TEST | `supabase/tests/eaushadhi/preflight/eaushadhi_native_preparation_production_compat_readonly.sql` | - | `6d3857a383f2126dfca7c41acb1ee133dd954a29` | 15137 |
 
-Local WP10 `source.test.mjs`: 37 of 38 pass; the single failure is S6, which is expected to fail until the owner lane pins these exact blobs (the other suites in that file, including EA1–EA11, pass).
+Counts: 1 added migration; 2 modified Edge functions; 10 added and 9 modified server test files. The migration is **new**; no previously applied migration is modified.
+
+**Safeguard amendment (proposal only; NOT applied to the branch, NOT self-approved).** `docs/eaushadhi/s6-amendment/` contains: (a) `eaushadhi-native-prep-lane.mjs` — a new additive lane keyed to the exact branch `claude/eaushadhi-native-preparation-server`, pinning each path by status (`A`/`M`), exact final blob and, for `M`, the exact previous (main) blob; admitting exactly one added migration, added/modified server tests under `supabase/tests/eaushadhi/**`, and the two existing Edge `index.ts` files as modifications only; refusing `config.toml`, any other function path, deletions, renames, wildcards, unused pins and untracked `supabase/` files; (b) `eaushadhi-native-prep-lane.test.mjs` — 10 tests (NP1–NP10) including one that proves the pin block equals the live diff; (c) `source.test.mjs.patch` — the 4-line wiring into S6 (import, scope evaluation and approval short-circuit), leaving every existing lane and its prohibitions untouched. Verified in a scratch worktree at the branch head with `GITHUB_HEAD_REF=claude/eaushadhi-native-preparation-server`: the 10 new tests pass and the full `source.test.mjs` S6 passes with the amendment applied. On the branch as committed (amendment not installed) S6 keeps failing by design until an independent reviewer installs it; the amendment's pins are valid only for the exact blobs above, so any later change to a `supabase/` file requires regenerating them (`node scripts/eaushadhi-native-prep-s6-manifest.mjs pins`).
 
 ### 15.5 Main reconciliation and cutover
 
