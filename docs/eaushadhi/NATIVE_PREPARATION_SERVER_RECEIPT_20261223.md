@@ -272,3 +272,48 @@ Counts: 1 added migration; 2 modified Edge functions; 10 added and 9 modified se
 ### 15.5 Main reconciliation and cutover
 
 `origin/main` = `2a7428d221a4365e9109902448d430e55916259c`; this branch is 0 behind main (rebase/merge not needed). The coordinated deployment sequence, exact-version Supabase CLI route (isolated linked workspace, live ledger fetch, dry run containing only `20261223210000`), post-deployment verification list, and the rollback plan that preserves native manual rows are in `NATIVE_PREPARATION_CUTOVER_AND_ROLLBACK_20261224.md`. CI evidence (workflow `e-Aushadhi server regression (isolated PostgreSQL 16 and 17)`, `workflow_dispatch`): run **51568967290** on head `a7c458271a9b733f9cd166abb06e3b56f7c6d4b7` (identical `supabase/`, scripts and workflow content to the final head, which differs only by this documentation line): PostgreSQL 16.16 and 17.12 both **30 suites/fixtures, 808 assertions, 0 failures**, data preservation PASS on both, runner-safety and both verifier suites (48 tests) pass, scale suite at 4000 products: single-product read 50.7 ms, full view 33 ms. The earlier run 51562986157 (first attempt with a separate identity view) failed the scale suite and is superseded (see §15.1 row 2).
+
+## 16. Final acceptance package — consolidated receipt (2026-12-24)
+
+Scope: the bounded closure pass requested after the independent production preflight and service-recorder ACL verification. No new RPC version, no second store, no alternative readiness logic, no unrelated refactoring. **Not merged, not deployed; no role assigned; enforcement not enabled; no production backfill; no portal Save/Submit.** Production access in this pass was `SELECT` only.
+
+### 16.1 Heads
+
+| Item | Value |
+|---|---|
+| Branch | `claude/eaushadhi-native-preparation-server` |
+| Previous parked head | `6beda5c5b1bf73f19861e950d1b2592adf9e9355` |
+| **Tested code head** (CI run below ran on it) | `5a618b3bfee301d80f6a228bdea3dd584f22c35f` |
+| Final head | the documentation-only commit that contains this section (it adds no `supabase/`, script or workflow change; the report returned with this receipt names it and the CI run dispatched on it) |
+| `supabase/` tree object (identical at the tested and final head) | `5227c4c51b9b6877bf28f949bcdad4f7357bca3c` |
+| `origin/main` | `2a7428d221a4365e9109902448d430e55916259c` (fetched; branch is 0 behind, 20 ahead; no reconciliation needed) |
+
+### 16.2 Item-by-item disposition
+
+1. **New licensed product, continuous lifecycle (Suite 23, 61 → 93 assertions).** One disposable product ("Lifecycle Churna") is taken from no rows to final approval only through the legitimate RPCs, with enforcement ON and distinct maker/checker users holding the real responsibility grants: Product Details save (draft with governed term ids) and independent verification (the maker is refused `APPROVER_ROLE_REQUIRED`); portal text; classification (three captured portal options, category and subtype as children of the type); pharmacological actions; approved-copy upload contract → storage object → registration; composition line, identity creation and assignment; terminology (reference work, alias draft, portal-mapping draft, then independent alias and mapping verification, `terminology_status` MISSING_MAPPING → VERIFIED); line review save/verify; promotion of the verified formulation (the maker refused, the checker approves); QC preparation save, report reservation, storage object, registration, service byte-check recorded for the actor, re-save with the report facts, verify_v2 (incomplete fact evidence refused first); and `rpc_eaushadhi_verify_product`. After each transition the **canonical readiness row** (`v_eaushadhi_server_readiness_v1`) is read and asserted (`pd_prep/cp_prep/qc_prep`, `source/verification/approval_status`, `blockers`, `next_required_action`, `overall_status`), ending at PREPARED/PREPARED/PREPARED, COMPLETE/COMPLETE/COMPLETE, no blockers, next action `ENTER_PORTAL_PRODUCT_DETAILS`, workflow `entry_status` NOT_STARTED. No fixture row is written to bypass a workflow rule; test data inserted directly is limited to the user/role grants, the captured portal-option reference rows and the storage objects, exactly as the earlier suites do. Section (6) of the same suite adds three guard assertions found in this pass: **a defect fixed** — in the QC reserve/register service wrappers the licensed-scope guard was positioned after the `return` and therefore never executed; it now precedes it (migration regenerated; catalog-position and behavioural checks G1–G3, including a HOLD product refused with 55000 `PRODUCT_NOT_IN_SCOPE` and nothing reserved).
+2. **Complete S6 manifest and safeguard amendment** — §15.4 now lists all 22 protected paths with status, exact previous blob (modifications) and exact final blob; `docs/eaushadhi/NATIVE_PREPARATION_S6_MANIFEST_20261224.json` is the machine-readable copy (`node scripts/eaushadhi-native-prep-s6-manifest.mjs check …` verifies it). The narrowly scoped amendment (new additive lane, tests NP1–NP10, 4-line wiring patch) is in `docs/eaushadhi/s6-amendment/` and is **proposed only**: it is not applied to `scripts/wp10-g2-safeguards/*` on this branch, no existing lane or prohibition was touched, modifying any applied migration remains impossible under it. Verified in a scratch worktree: NP1–NP10 pass and S6 passes with the amendment installed; of the 249 tests in the WP10 safeguard directory 245 pass and the other 4 files report "PostgreSQL unavailable — SKIPPED" (they need a database, unrelated to this change). **On the branch as committed, S6 still fails by design until an independent reviewer installs the amendment** — this is the one open gate and is not self-approved.
+3. **Cutover document completed** (`NATIVE_PREPARATION_CUTOVER_AND_ROLLBACK_20261224.md`, sections 5–8): exact Supabase CLI **2.48.3**; migration blob `5257fda7…`, SHA-256 `6b7b5409…`, 158 505 bytes; Edge source blobs/SHA-256/sizes and the live bundle hashes/versions; the PRE/POST image manifest (CI-generated, PostgreSQL 17 base with 16/19 overrides) and the two executable verification SELECTs; the production pre-image result and capture; the executable pre-data rollback script (SHA-256 `73236e243c1001e04c3b2a34d0e347e149600c3187c2aff2a04fb0e3fa424c0b`), the roll-forward path once native data exists, the Edge redeploy commands for the previous sources, and the post-rollback verification.
+4. **Regression, preservation, round trip, main reconciliation** — see 16.3. `origin/main` unchanged since the last fetch (0 behind).
+5. **Architecture** — unchanged: one readiness view row is the eligibility/readiness authority, no new RPC names or versions, no duplicate store; new tooling is read-only SQL, a generator and CI scripts.
+
+### 16.3 CI evidence on the tested code head (workflow run [51582351471](https://github.com/Brahmadathanu/sasv-workspace-dev/actions/runs/51582351471), `workflow_dispatch`, both jobs success)
+
+| Check | PostgreSQL 16.16 | PostgreSQL 17.12 |
+|---|---|---|
+| Offline runner-safety and verifier tests | pass | pass |
+| Pre-gates (historical SQL parity 16/16, path allow-list, no applied migration edited) | pass | pass |
+| Full regression | **30 suites/fixtures, 840 assertions, 0 failures** | **30 suites/fixtures, 840 assertions, 0 failures** |
+| Data preservation (pre-existing rows unchanged by the migration) | PASS | PASS |
+| Image manifest, rollback round trip (PRE/POST fingerprints equal the manifest; the committed rollback returns POST to the exact PRE fingerprints; the rollback refuses with enforcement on, with a granted responsibility role and with a native composition line) | PASS | PASS |
+
+Local PostgreSQL 19 (authoring): the same 30/840/0, the round trip (194 PRE objects restored exactly) and the refusal checks pass. Earlier CI attempts on this branch failed for reasons fixed in this pass and are not hidden: the runner's path allow-list did not yet list the new closure scripts (pre-gate), and the first manifest was recorded on a single PostgreSQL major (the 16/19 overrides were added).
+
+### 16.4 Production read-only findings of this pass
+
+* All 39 objects the migration changes or removes exist in production; all 34 functions and `eaushadhi_product_review` match the reviewed pre-image byte for byte; the 3 other modified tables and the readiness view differ from the reduced test catalog by production-only columns/indexes and deparse (section 6.1 of the cutover document), the migration alters them surgically with asserted anchors and the rollback restores them from reviewed text.
+* Test-fixture fidelity: the reproduced `rpc_eaushadhi_reopen_line_review` and `rpc_eaushadhi_reopen_product_actions` carried a single-escaped newline literal where production holds `E'\\n'`; corrected so both now equal production byte for byte (md5 `f762fb4d…` and `d63dfc6e…`). Twelve unmodified reproduced functions differ from production only by comments, whitespace or ACL and are not touched by the migration.
+* Capture for cutover step 0 and any rollback: `docs/eaushadhi/native-preparation-rollback/production_pre_image_capture_20261224.tsv`.
+
+### 16.5 Deployment readiness
+
+**Ready for independent acceptance; not authorised for deployment.** Open items, all outside this pass: (a) independent installation of the S6 amendment (the branch's S6 test stays red until then); (b) the owner's decisions on role holders before enforcement; (c) the cutover window itself (steps 0–7), including re-running the step-0 capture, which must equal the committed capture. Any later change to a `supabase/` file invalidates the pins and requires regenerating the manifest.
