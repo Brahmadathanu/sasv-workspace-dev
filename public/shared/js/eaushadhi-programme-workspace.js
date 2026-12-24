@@ -6,7 +6,7 @@
  * Authority: every status here is read from the server projection. Preparation readiness is never presented as
  * permission to execute; execution_authorized and the trusted preflight are shown separately.
  */
-import { esc, badge } from "./eaushadhi-programme-dom.js";
+import { esc, badge, pill } from "./eaushadhi-programme-dom.js";
 import {
   actorCanAct,
   describeBlocker,
@@ -67,10 +67,18 @@ export function actorLine(actionInfo, roles, { portalAvailable }) {
   return `<p class="eap-who"><strong>Who can act:</strong> ${esc(who)}. <span>${esc(you)}${verdict.reason ? ` ${esc(verdict.reason)}` : ""}</span></p>`;
 }
 
+const TAB_NAME = { details: "Product Details", composition: "Composition", qc: "QC Register", documents: "Documents", evidence: "Documents", readiness: "Readiness", history: "History" };
+
 export function statusSummaryHtml(item, { roles = null, portalAvailable = false, freshness = "" } = {}) {
   const overall = describeOverallStatus(item.overall_status);
   const next = describeNextAction(item.next_required_action, item);
   const id = item.licence_identity || {};
+  const goName = TAB_NAME[next.tab];
+  const canEdit = actorCanAct("edit", roles, { portalAvailable }).allowed === true;
+  const actions = [
+    goName ? `<button type="button" class="eap-btn eap-btn--primary" data-eap-open-tab="${esc(next.tab)}">Open ${esc(goName)}</button>` : "",
+    next.code === "PREPARE_SOURCE_DATA" && canEdit ? `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="prepare-this" data-product-id="${esc(item.product_id)}" data-product-name="${esc(item.canonical_product_name || "")}">Prepare review rows\u2026</button>` : "",
+  ].join("");
   return `<div class="eap-status-card" data-testid="server-status">
     <div class="eap-status-top">
       <div>${badge(overall.label, overall.tone, { title: overall.help })}<p class="eap-muted eap-status-help">${esc(overall.help)}</p></div>
@@ -81,6 +89,7 @@ export function statusSummaryHtml(item, { roles = null, portalAvailable = false,
       <p class="eap-next-label">${esc(next.label)}</p>
       <p class="eap-muted">${esc(next.detail)}</p>
       ${actorLine(next, roles, { portalAvailable })}
+      ${actions ? `<div class="eap-next-actions">${actions}</div>` : ""}
     </div>
     <dl class="eap-facts">
       <div><dt>Product ID</dt><dd>${esc(item.product_id)}</dd></div>
@@ -93,8 +102,24 @@ export function statusSummaryHtml(item, { roles = null, portalAvailable = false,
   </div>`;
 }
 
+/** Four at-a-glance tiles (the three portal stages and the documents): one state each, one click to the tab. */
+export function stageTilesHtml(item) {
+  const tiles = stageList(item).map((s) => {
+    const tone = s.portalVerified ? "success" : s.approval.code === "STALE" ? "warning" : s.approval.code === "APPROVED" ? "info" : "neutral";
+    const label = s.portalVerified ? "Verified on portal" : s.approval.code === "APPROVED" ? "Approved" : s.approval.label;
+    const req = Number(s.counts.required) || 0;
+    const done = Number(s.counts.complete) || 0;
+    const pct = req > 0 ? Math.max(0, Math.min(100, Math.round((done / req) * 100))) : 0;
+    return `<button type="button" class="eap-tile" data-eap-open-tab="${esc(s.tab)}" data-tone="${tone}"><span class="eap-tile-name">${esc(s.label)}</span>${pill(label, tone)}<span class="eap-tile-meter" role="img" aria-label="${esc(done)} of ${esc(req)} items prepared"><i style="width:${pct}%"></i></span><span class="eap-tile-sub">${esc(done)} of ${esc(req)} items prepared \u00b7 ${esc(s.portal.label)}</span></button>`;
+  });
+  const d = documentsStateOf(item);
+  const dc = d.supportRequired ? d.support : d.approved;
+  tiles.push(`<button type="button" class="eap-tile" data-eap-open-tab="documents" data-tone="${esc(dc.tone)}"><span class="eap-tile-name">Documents</span>${pill(d.supportRequired && d.support.label === "Verified" ? "Documents verified" : dc.label, dc.tone)}<span class="eap-tile-meter" aria-hidden="true"><i style="width:${dc.tone === "success" ? 100 : dc.tone === "info" ? 66 : dc.tone === "warning" ? 33 : 0}%"></i></span><span class="eap-tile-sub">${d.supportRequired ? "Approved copy and shelf-life support" : "Approved product copy"}</span></button>`);
+  return `<div class="eap-tiles" role="group" aria-label="Where this product stands">${tiles.join("")}</div>`;
+}
+
 function stageCell(info) {
-  return `${badge(info.label, info.tone)}`;
+  return pill(info.label, info.tone);
 }
 
 export function stageMatrixHtml(item, { portalAvailable = false } = {}) {
@@ -108,7 +133,7 @@ export function stageMatrixHtml(item, { portalAvailable = false } = {}) {
       <td data-label="Validation">${stageCell(s.validation)}</td>
       <td data-label="Approval">${stageCell(s.approval)}${s.counts.inReview ? `<span class="eap-sub">${esc(s.counts.inReview)} in review</span>` : ""}</td>
       <td data-label="Portal">${stageCell(s.portal)}${s.portalVerifiedAt ? `<span class="eap-sub">${esc(formatIst(s.portalVerifiedAt))}</span>` : ""}${s.activeRunId ? `<span class="eap-sub">Run in progress</span>` : ""}</td>
-      <td data-label="Portal entry">${s.dataReady ? badge("Data ready", "info") : badge("Not ready", "neutral")} ${s.authorized ? badge("Authorised", "success") : badge("Not authorised", "warning")}<span class="eap-sub">${esc(s.entryNote)}</span>${s.provisionalLaboratory ? `<span class="eap-sub">Laboratory selection is provisional: ready for filling only.</span>` : ""}</td>
+      <td data-label="Portal entry">${s.dataReady ? pill("Data ready", "info") : pill("Not ready", "neutral")} ${s.authorized ? pill("Authorised", "success") : pill("Not authorised", "warning")}<span class="eap-sub">${esc(s.entryNote)}</span>${s.provisionalLaboratory ? `<span class="eap-sub">Laboratory selection is provisional: ready for filling only.</span>` : ""}</td>
     </tr>`,
     )
     .join("");

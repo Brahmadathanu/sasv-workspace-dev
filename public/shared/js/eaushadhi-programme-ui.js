@@ -21,7 +21,7 @@ import {
   issueReference,
 } from "./eaushadhi-programme-api.js";
 import * as M from "./eaushadhi-programme-model.js";
-import { announce, badge, confirmDialog, esc, openDialog, pushLayer, removeLayer, skeletonRows, wireLayerKeys } from "./eaushadhi-programme-dom.js";
+import { announce, badge, pill, confirmDialog, esc, layerDepth, openDialog, pushLayer, removeLayer, skeletonRows, wireLayerKeys } from "./eaushadhi-programme-dom.js";
 import * as W from "./eaushadhi-programme-workspace.js";
 import { emptyWorklistStatus, readServerStatusMap, rowAuthority, rowNote } from "./eaushadhi-programme-worklist.js";
 import { onReviewWrite, uploadApprovedProductCopyObject } from "./eaushadhi-review-api.js";
@@ -424,7 +424,7 @@ export function createProgrammeUi(host) {
       <h2 id="eapViewTitle" class="visually-hidden">Licensed products</h2>
       <div class="eap-toolbar" role="search">
         <button type="button" class="eap-filter-btn" id="eapFilterBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="eapFilterPanel" aria-label="Filters" title="Filters" data-eap-act="open-filters">${iconHtml("filter", 16)}<span class="eap-count" id="eapFilterCount" hidden></span></button>
-        <div class="eap-search"><label class="eap-sr-only" for="eapSearch">Search by product name or ID</label>${iconHtml("search", 16)}<input id="eapSearch" type="search" inputmode="search" autocomplete="off" placeholder="Search name or ID" value="${esc(L.filters.search)}" /><button type="button" class="eap-icon-btn" id="eapSearchClear" aria-label="Clear search" ${L.filters.search ? "" : "hidden"}>\u2715</button></div>
+        <div class="eap-search"><label class="eap-sr-only" for="eapSearch">Search by product name or ID</label>${iconHtml("search", 16)}<input id="eapSearch" type="search" inputmode="search" autocomplete="off" placeholder="Search name or ID" value="${esc(L.filters.search)}" /><button type="button" class="eap-icon-btn" id="eapSearchClear" aria-label="Clear search" ${L.filters.search ? "" : "hidden"}>\u2715</button><span id="eapRowCount" class="eap-searchcount" role="status" aria-live="polite"></span></div>
         <div class="eap-toolbar-actions" id="eapToolbarActions"></div>
         <div id="eapFilterPanel" class="eap-filter-panel" role="dialog" aria-labelledby="eapFilterTitle" aria-modal="false" tabindex="-1" hidden></div></div>
       <div id="eapChips" class="eap-chips" aria-label="Active filters"></div>
@@ -656,7 +656,7 @@ export function createProgrammeUi(host) {
     if (!body) return;
     $("eapListWrap")?.setAttribute("aria-busy", L.status === "loading" ? "true" : "false");
     if (L.status === "loading" && !L.data) {
-      body.innerHTML = `<div class="eap-table-scroll eap-table-scroll--list"><table class="eap-table"><tbody>${skeletonRows(8, 5)}</tbody></table></div>`;
+      body.innerHTML = `<div class="eap-table-scroll eap-table-scroll--list"><table class="eap-table"><tbody>${skeletonRows(8, 7)}</tbody></table></div>`;
       return;
     }
     if (L.status === "error") {
@@ -665,6 +665,7 @@ export function createProgrammeUi(host) {
     }
     const data = L.data;
     if (!data) return;
+    paintRowCount();
     if (!data.items.length) {
       body.innerHTML = `<div class="eap-empty"><p>No products match.</p><p class="eap-muted">Try removing a filter or searching by a different name or ID.</p>${M.activeFilterCount(L.filters) || L.filters.search ? `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="reset-filters">Clear filters and search</button>` : ""}</div>`;
       return;
@@ -673,7 +674,7 @@ export function createProgrammeUi(host) {
     const sel = L.selectMode && canEdit();
     const rows = data.items.map((it) => productRowHtml(it, sel)).join("");
     body.innerHTML = `<div class="eap-table-scroll eap-table-scroll--list" id="eapListScroll"><table class="eap-table eap-table--stack eap-table--products" aria-label="Licensed products">
-      <thead><tr>${sel ? `<th scope="col" class="eap-check"><input type="checkbox" id="eapSelectPage" aria-label="Select all loaded products" ${data.items.every((i) => L.selected.has(i.product_id)) ? "checked" : ""}></th>` : ""}<th scope="col">Product</th><th scope="col">Status</th><th scope="col">Product Details</th><th scope="col">Composition</th><th scope="col">QC Register</th><th scope="col">Documents</th><th scope="col">Next step</th></tr></thead>
+      <thead><tr>${sel ? `<th scope="col" class="eap-check"><input type="checkbox" id="eapSelectPage" aria-label="Select all loaded products" ${data.items.every((i) => L.selected.has(i.product_id)) ? "checked" : ""}></th>` : ""}<th scope="col" class="eap-col-id">ID</th><th scope="col">Product</th><th scope="col">Status</th><th scope="col">Product Details</th><th scope="col">Composition</th><th scope="col">QC Register</th><th scope="col">Documents</th></tr></thead>
       <tbody>${rows}</tbody></table>${data.unknownFields.length ? `<p class="eap-muted eap-note">The server sent extra fields that are not shown (${esc(data.unknownFields.join(", "))}).</p>` : ""}<div class="eap-list-more" id="eapListMore" role="status" aria-live="polite"></div></div>`;
     if (prevScroll) $("eapListScroll").scrollTop = prevScroll;
     paintMore();
@@ -684,39 +685,39 @@ export function createProgrammeUi(host) {
     }
   }
 
+  /** "25 of 931" inside the search field, like the EI registers: rows loaded of rows that match. */
+  function paintRowCount() {
+    const el = $("eapRowCount");
+    if (!el) return;
+    const d = S.list.data;
+    el.textContent = d ? `${d.items.length} of ${d.total}` : "";
+    if (d) el.title = `${d.items.length} products loaded of ${d.total} that match. More load as you scroll.`;
+  }
+
   function stageChip(stage) {
     const s = M.describeStage(stage);
     if (!s) return "";
     const tone = s.portalVerified ? "success" : s.approval.code === "STALE" ? "warning" : s.approval.code === "APPROVED" ? "info" : "neutral";
     const label = s.portalVerified ? "Verified on portal" : s.approval.code === "APPROVED" ? "Approved" : s.approval.label;
-    return `${badge(label, tone)}`;
+    return pill(label, tone);
   }
 
   function productRowHtml(it, selectMode) {
     const overall = M.describeOverallStatus(it.overall_status);
-    const next = M.describeNextAction(it.next_required_action, it);
     const doc = W.documentsStateOf(it);
     const checked = S.list.selected.has(it.product_id);
-    const docBadge = doc.supportRequired ? badge(doc.support.label === "Verified" ? "Documents verified" : doc.support.label, doc.support.tone) : badge(doc.approved.label, doc.approved.tone);
+    const docChip = doc.supportRequired ? pill(doc.support.label === "Verified" ? "Documents verified" : doc.support.label, doc.support.tone) : pill(doc.approved.label, doc.approved.tone);
+    const name = it.canonical_product_name || `Product ${it.product_id}`;
     return `<tr class="eap-row${checked ? " is-selected" : ""}" data-product="${it.product_id}">
-      ${selectMode ? `<td class="eap-check" data-label="Select"><input type="checkbox" data-select-product="${it.product_id}" data-select-name="${esc(it.canonical_product_name)}" aria-label="Select ${esc(it.canonical_product_name)}" ${checked ? "checked" : ""}></td>` : ""}
-      <th scope="row" data-label="Product"><button type="button" class="eap-product-link" data-open-product="${it.product_id}"><span class="eap-product-name">${esc(it.canonical_product_name || `Product ${it.product_id}`)}</span></button><span class="eap-sub">ID ${esc(it.product_id)} \u00b7 ${esc(it.system_of_medicine || "System not recorded")} \u00b7 ${esc(it.classification || "Class not recorded")}</span></th>
-      <td data-label="Status">${badge(overall.label, overall.tone, { title: overall.help })}</td>
+      ${selectMode ? `<td class="eap-check" data-label="Select"><input type="checkbox" data-select-product="${it.product_id}" data-select-name="${esc(it.canonical_product_name)}" aria-label="Select ${esc(name)}" ${checked ? "checked" : ""}></td>` : ""}
+      <td class="eap-col-id" data-label="ID"><span class="eap-id">${esc(it.product_id)}</span></td>
+      <th scope="row" data-label="Product"><button type="button" class="eap-product-link" data-open-product="${it.product_id}"><span class="eap-product-name">${esc(name)}</span></button></th>
+      <td data-label="Status">${pill(overall.label, overall.tone, { title: overall.help })}</td>
       <td data-label="Product Details">${stageChip(it.product_details)}</td>
       <td data-label="Composition">${stageChip(it.composition)}</td>
       <td data-label="QC Register">${stageChip(it.qc_register)}</td>
-      <td data-label="Documents">${docBadge}</td>
-      <td data-label="Next step"><span class="eap-next-cell">${esc(next.label)}</span>${it.blockers.length ? `<button type="button" class="eap-link eap-why" data-eap-status="${it.product_id}">${esc(it.blockers.length)} outstanding \u2013 why?</button>` : ""}${reviewSectionLink(it)}</td>
+      <td data-label="Documents">${docChip}</td>
     </tr>`;
-  }
-
-  function reviewSectionLink(it) {
-    if (S.list.mode !== "review") return "";
-    const blocker = it.blockers.find((b) => /AWAITING|STALE|CHANGED/.test(b.code));
-    if (!blocker) return "";
-    const tab = /^PRODUCT_DETAILS/.test(blocker.code) ? "details" : /^COMPOSITION/.test(blocker.code) ? "composition" : /^QC/.test(blocker.code) ? "qc" : "overview";
-    const names = { details: "Product Details", composition: "Composition", qc: "QC Register", overview: "Overview" };
-    return `<button type="button" class="eap-btn eap-btn--primary eap-btn--sm" data-open-product="${it.product_id}" data-open-tab="${tab}">Open ${esc(names[tab])}</button>`;
   }
 
   /* ---- selection + bulk preparation ---- */
@@ -1184,9 +1185,9 @@ export function createProgrammeUi(host) {
       stat.setAttribute("aria-busy", status === "loading" ? "true" : "false");
       if (status === "loading" && !data) stat.innerHTML = loadingHtml("Loading the server status\u2026");
       else if (!data) stat.innerHTML = error ? errorBlockHtml(error, "retry-workspace") : "";
-      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools, freshness: `As of ${M.formatIst(data.asOf)}${status === "loading" ? " \u2013 refreshing\u2026" : error ? " \u2013 NOT refreshed" : S.ws.dirty ? " \u2013 a change was just made; refreshing\u2026" : ""}` })}
-        <section class="eap-card"><h3>Outstanding for this product</h3>${W.blockersHtml(data)}</section>
-        <section class="eap-card"><h3>Portal stages</h3>${W.stageMatrixHtml(data, tools)}</section>${W.techDrawerHtml(data)}`;
+      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools, freshness: `As of ${M.formatIst(data.asOf)}${status === "loading" ? " \u2013 refreshing\u2026" : error ? " \u2013 NOT refreshed" : S.ws.dirty ? " \u2013 a change was just made; refreshing\u2026" : ""}` })}${W.stageTilesHtml(data)}
+        <section class="eap-card eap-card--outstanding"><h3>Outstanding for this product</h3>${W.blockersHtml(data)}</section>
+        <section class="eap-card eap-card--stages"><h3>Portal stages</h3>${W.stageMatrixHtml(data, tools)}</section>${W.techDrawerHtml(data)}`;
     }
     const docs = $("eapWsDocs");
     if (docs) {
@@ -1607,6 +1608,13 @@ export function createProgrammeUi(host) {
       void openProductFromUi(Number(open.dataset.openProduct), { tab: open.dataset.openTab || null, trigger: open });
       return;
     }
+    const rowEl = t.closest("#eapListBody tr.eap-row[data-product]");
+    if (rowEl && !t.closest("a, button, input, select, textarea, label, summary")) {
+      const cb = rowEl.querySelector("[data-select-product]");
+      if (cb) cb.click();
+      else void openProductFromUi(Number(rowEl.dataset.product), { trigger: rowEl.querySelector("[data-open-product]") });
+      return;
+    }
     const st = t.closest("[data-eap-status]");
     if (st) {
       void openStatusDialog(Number(st.dataset.eapStatus), st);
@@ -1707,6 +1715,9 @@ export function createProgrammeUi(host) {
     else if (name === "refresh-list" || name === "retry-list") void loadList();
     else if (name === "refresh-activity") void loadActivity();
     else if (name === "retry-workspace") void loadWorkspaceReadiness();
+    else if (name === "prepare-this") {
+      if (requireEditor("preparing review rows")) prepareDialog([Number(el.dataset.productId)], { returnFocus: el, names: [el.dataset.productName || ""] });
+    }
     else if (name === "retry-stale") void loadStaleLane();
     else if (name === "refresh-worklist-status") void loadWorklistStatus();
     else if (name === "open-filters") (S.filtersOpen ? closeFilters() : openFilters());
@@ -1867,6 +1878,16 @@ export function createProgrammeUi(host) {
   /* ---------------------------------- worklist banner (legacy panel) ---------------------------------- */
   function wireShell() {
     wireLayerKeys();
+    // The product workspace is a full-page modal: Escape closes it through the same guarded button as the close control (unsaved changes still ask first).
+    let escHintWasOpen = false; // the composition helper closes itself on Escape; that press must not also close the product
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") escHintWasOpen = !!document.querySelector("#workspacePanel .is-open, #workspacePanel [aria-expanded='true']"); }, true);
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented || escHintWasOpen || !document.body.classList.contains("ea-mode-product") || layerDepth() > 0) return;
+      const t = e.target instanceof Element ? e.target : null;
+      if (t && t.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (document.querySelector(".sasv-modal-backdrop:not([hidden]), #workspacePanel [aria-expanded='true']")) return;
+      document.getElementById("backToQueueBtn")?.click();
+    });
     $("eaShell")?.addEventListener("click", onClick);
     document.addEventListener("click", onDocumentClick, true);
     document.addEventListener("scroll", (e) => { if (e.target instanceof Element && e.target.id === "eapListScroll") maybeLoadMore(); }, true);

@@ -171,6 +171,19 @@ async function productsInteractions() {
     check(paged.args.p_after_product_id === 50 && paged.args.p_offset === 0, "scrolling to the end loads the next rows with the keyset cursor", JSON.stringify(paged.args));
     check(await h.page.evaluate(() => { const sc = document.getElementById("eapListScroll"); const th = sc.querySelector("thead th").getBoundingClientRect().top; return Math.abs(th - sc.getBoundingClientRect().top) < 2; }), "the table header stays frozen while the table scrolls");
     check((await h.page.locator("#eapPager, #eapCountLine, #eapPageSize").count()) === 0, "there is no pager, page-size picker or count line");
+    // R9: register pattern, row counter, whole-row click and the full-page product modal
+    const heads = await h.page.$$eval("#eapListScroll thead th", (els) => els.map((e) => e.textContent.trim()));
+    check(heads.join("|") === "ID|Product|Status|Product Details|Composition|QC Register|Documents", "columns are ID, Product, Status, the three stages and Documents (no Next step column)", heads.join("|"));
+    check((await h.page.locator("#eapListScroll .eap-why, #eapListScroll [data-eap-status]").count()) === 0, "no per-row action links remain in the table");
+    check(await h.page.evaluate(() => { const r = [...document.querySelectorAll("#eapListScroll tbody tr")]; const bg = (i) => getComputedStyle(r[i].querySelector("td")).backgroundColor; return bg(0) !== bg(1) && r[0].querySelector(".eap-sub") === null; }), "rows are zebra-shaded and a product takes one line (no second sub-line)");
+    check(await h.page.evaluate(() => !/^\s*[\u2013\u2014-]/.test(document.querySelector("#eapListScroll tbody tr td:nth-child(3)").innerText) && !document.querySelector("#eapListScroll .eap-badge-mark")), "status cells carry no leading hyphen or glyph mark");
+    check(/^\d+ of \d+$/.test((await h.page.innerText("#eapRowCount")).trim()), "the search field shows a row counter like 50 of 121", await h.page.innerText("#eapRowCount"));
+    await h.page.locator("#eapListScroll tbody tr").nth(2).locator("td").nth(2).click();
+    await h.page.waitForSelector("body.ea-mode-product #workspacePanel:not([hidden])");
+    check(await h.page.evaluate(() => { const p = document.getElementById("workspacePanel"); const r = p.getBoundingClientRect(); return getComputedStyle(p).position === "fixed" && r.width >= innerWidth - 1 && r.height >= innerHeight - 1; }), "clicking anywhere on a row opens the product as a full-page modal");
+    await h.page.keyboard.press("Escape");
+    await h.page.waitForSelector("body.ea-mode-programme #eapListScroll");
+    check(true, "Escape closes the product modal and returns to the list");
     // select across pages, bulk prepare
     await h.page.click('[data-eap-act="toggle-select"]');
     check(await h.page.evaluate(() => document.querySelector('[data-eap-act="open-prepare"]').disabled), "Prepare is disabled with nothing selected");
