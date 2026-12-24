@@ -19,7 +19,7 @@ revised through a controlled, approver-opened revision that keeps the approved v
 |---|---|
 | Migration package (one additive, idempotent migration, no explicit BEGIN/COMMIT) | `supabase/migrations/20261223210000_eaushadhi_native_manual_preparation.sql` |
 | Test baseline (reduced-catalog extension: 51 live production function bodies, lineage tables; **never deployed**) | `supabase/tests/eaushadhi/fixtures/native_prep_baseline_20261223.sql` |
-| New suites 17–20 | `supabase/tests/eaushadhi/17_native_preparation_acceptance.sql`, `18_responsibility_acceptance.sql`, `19_backfill_acceptance.sql`, `20_controlled_revision_acceptance.sql` |
+| New suites 17–21 | `supabase/tests/eaushadhi/17_native_preparation_acceptance.sql`, `18_responsibility_acceptance.sql`, `19_backfill_acceptance.sql`, `20_controlled_revision_acceptance.sql` |
 | Data-preservation check (row-level fingerprints before/after the migration) | `scripts/eaushadhi-server-data-preservation.mjs` + `fixtures/preservation_seed_20261223.sql` |
 | Runner changes (baseline + native migration + suites 17–20) | `scripts/eaushadhi-server-final-regression.mjs` |
 | CI: preservation step added to the PG16/17 workflow | `.github/workflows/eaushadhi-server-regression-pg16-pg17.yml` |
@@ -56,9 +56,9 @@ The migration version `20261223210000` follows the production ledger's latest en
 
 ## 5. Test evidence (this environment)
 
-* **Local PostgreSQL 19.0 only.** Full regression: 27 steps (fixture, 4 earlier candidate migrations, baseline, native migration, suites 01–20), **645 assertions, 0 failures**, all pre-gates passed.
+* **Local PostgreSQL 19.0 only.** Full regression: 28 steps (fixture, 4 earlier candidate migrations, baseline, native migration, suites 01–21), **671 assertions, 0 failures** (after the review fixes; 645 before), all pre-gates passed.
 * Node tests: `eaushadhi-server-support-doc-verify.test.mjs` 15/15 (one new test for the DOCUMENT_EDITOR refusal). `eaushadhi-server-runner-safety.test.mjs` has Windows-only failures (it uses a Unix-socket cluster stand-in: "Network is down"); it touches no file changed here and runs on Linux in CI — **not claimed as passing locally**.
-* **PostgreSQL 16 and 17 have NOT been run here** (not installed). The existing workflow runs them on pull request / `workflow_dispatch`; PG16/17 results must come from CI and are **not claimed**.
+* PostgreSQL 16 and 17 are **not installed locally**; their results are the CI results in section 9.
 * Data preservation (`scripts/eaushadhi-server-data-preservation.mjs`, PG19): 24 pre-existing tables fingerprinted row by row before and after the migration — all unchanged; all existing source lines `IMPORT`; the migration creates no responsibility grant; enforcement is off.
 * New suites cover: viewing creates nothing; empty/partial/newly-licensed (no dossier) products; HOLD/ambiguous/unknown products refused with nothing created; rollback of a failed first write; first-save versions; duplicate lines; evidenced-line replacement; shared-identity create/search duplicate-safety; legacy bulk compatibility; responsibility defaults, grant rules, enforcement refusal without holders, document-only denial across Product Details/classification/actions/portal text/composition/legacy line review/QC/terminology/ingredient identity/bulk path, storage-policy wrapping (idempotent), role-specific success; service-role-only backfill, dry run, partial population, identical replay, conflict, ambiguity, protected and removed lines, never overwriting manual/verified/approved data; controlled revision (approver-only, stale version, entry-started refusal, immediate readiness invalidation, byte-identical approved version/evidence, evidence immutability, replacement, atomic retire-and-approve, single approved version); true two-session concurrent first saves.
 
@@ -92,14 +92,29 @@ The migration version `20261223210000` follows the production ledger's latest en
 
 ## 8. Open items / limits (stated, not hidden)
 
-* PG16/17 evidence pending CI; Edge Function changes and the migration are not deployed; role assignment not done.
+* Edge Function changes and the migration are not deployed; role assignment not done.
 * `worklist_v1` (legacy review client) and the two deprecated readiness columns remain until the client is retired.
 * Backfill is a service-role procedure (no employee-facing import, scheduler or Sheets sync). A real backfill run needs the owner's go-ahead and, per product, a dry run first.
 * Product 262 was **not** altered; its workflow (`VERIFIED/PORTAL_VERIFIED`, row_version 11, 3 lines, 1 approved version) cannot open a revision because portal entry has started, and its execution restrictions are untouched. A production dry-run of the migration against a copy of production data was not possible without a paid branch (parked by the owner).
 
-## 9. CI evidence
+## 9. CI evidence (GitHub Actions, workflow `e-Aushadhi server regression (isolated PostgreSQL 16 and 17)`, `workflow_dispatch`)
 
-See section 11 (filled from the GitHub Actions runs on the final head).
+**Tested commit: `bdabd5c457e8996e606a51d99785249998e3f3a9`** — run **51495457328** — <https://github.com/Brahmadathanu/sasv-workspace-dev/actions/runs/51495457328> — conclusion **success**. The final head differs from the tested commit only by this receipt (documentation; the workflow's path filter does not cover `docs/`).
+
+| | PostgreSQL 16.16 (job 159141188420) | PostgreSQL 17.12 (job 159141188817) |
+|---|---|---|
+| Runner-safety + support-doc verifier tests (Linux, `node --test`) | 24 tests, 24 pass, 0 fail, 0 skipped | 24 tests, 24 pass, 0 fail, 0 skipped |
+| Pre-gates (historical SQL parity / path allow-list / no existing migration edited) | pass / pass / pass (16/16 historical files byte-identical) | pass / pass / pass |
+| Full regression | 28 steps, **671 assertions, 0 failures** | 28 steps, **671 assertions, 0 failures** |
+| Data preservation | PASS: 24 pre-existing tables unchanged row by row; 11/11 existing source lines `IMPORT`; 0 responsibility grants created; enforcement off | identical |
+
+Job URLs: `…/runs/51495457328/job/159141188420` (PG16), `…/runs/51495457328/job/159141188817` (PG17). Local PostgreSQL 19.0 also passes the identical 671 assertions.
+
+Earlier runs on this branch, reported rather than hidden:
+* Run 51492990721 (head `46b43394`): **failed on both versions at the first step** — the Linux runner-safety test hard-coded the runner's step count (21; the runner now has 27). A genuine test-maintenance defect, corrected (count updated to the real number of steps; no assertion weakened); the regression itself had not started.
+* Run 51495146742 (head `18499d03`): PG16 and PG17 passed everything through suite 20; **suite 21 failed on PG16** because PostgreSQL 16 reports a RESTRICT refusal as SQLSTATE 23503 while PostgreSQL 19 reports 23001. The suite-21 assertions now require the named `eaushadhi_line_review_source_composition_line_id_fkey` constraint in the message regardless of SQLSTATE (still strictly proving the refusal). Not an implementation defect.
+
+Limitations: CI uses the reduced fixture catalog plus the production-derived baseline (not a copy of production data); the migration itself has not been executed against production or a production copy (paid branch parked by the owner); Edge Functions and the migration are not deployed.
 
 ## 10. Findings from the first receipt review — evidence-backed conclusions
 
