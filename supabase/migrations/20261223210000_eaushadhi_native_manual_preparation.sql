@@ -239,38 +239,18 @@ create trigger source_composition_line_evidence_guard before update or delete on
 -- 3. ENSURE WORKING ROWS (internal) ------------------------------------------------------------------------------------------------
 -- The scope rule is shared by the writes and by the backfill dry run. A licensed product with no dossier is acceptable (the dossier is created
 -- on the first authorised write); an explicit OUT_OF_SCOPE/HOLD decision or an ambiguous licensed classification is never silently overridden.
--- ONE definition of the licensed-product universe, of an ambiguous licence classification and of an ambiguous product name. The production readiness
--- view is rebuilt below to read these same columns (it no longer carries its own copy), and every eligibility check reads them through the helper.
-create or replace view regulatory.v_eaushadhi_product_identity_v1 as
- with univ as (
-   select d.product_id from regulatory.product_dossier d where d.scope_decision = 'IN_SCOPE'
-   union
-   select l.product_id from regulatory.licensed_product_scope l
- ), lic as (
-   select l.product_id,
-          count(distinct coalesce(lower(btrim(l.subcategory_name)), '')) > 1 as class_conflict,
-          count(distinct coalesce(lower(btrim(l.category_name)), '')) > 1 as system_conflict,
-          min(l.subcategory_name) as classification,
-          min(l.category_name) as system_of_medicine
-     from regulatory.licensed_product_scope l group by l.product_id
- )
- select u.product_id,
-        l.product_id is not null as in_licensed_scope,
-        coalesce(l.class_conflict, false) as class_conflict,
-        coalesce(l.system_conflict, false) as system_conflict,
-        l.classification, l.system_of_medicine,
-        p.id is not null as product_exists,
-        p.item as product_item,
-        count(*) filter (where p.id is not null) over (partition by lower(btrim(p.item))) as name_count
-   from univ u left join lic l on l.product_id = u.product_id left join public.products p on p.id = u.product_id;
-revoke all on regulatory.v_eaushadhi_product_identity_v1 from public, anon, authenticated;
-
+-- ONE definition of the licensed-product universe, of an ambiguous licence classification and of an ambiguous product name: the readiness view (the canonical
+-- identity/readiness inputs). Eligibility reads that same row instead of recomputing the classification or name check (the closure review found a duplicated copy
+-- that omitted the duplicate-name conflict). A product absent from the view is not in the universe. A blocker code is matched the way the inventory filter does.
 create or replace function regulatory.eaushadhi_licensed_scope_state_v1(p_product_id integer, out licensed boolean, out identity_conflict boolean) returns record
-language sql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
-  select coalesce(bool_or(i.in_licensed_scope), false),
-         coalesce(bool_or(i.class_conflict or i.system_conflict or i.name_count > 1), false)
-    from regulatory.v_eaushadhi_product_identity_v1 i where i.product_id = p_product_id
-$f$;
+language plpgsql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
+begin
+  select coalesce(r.in_licensed_scope, false),
+         coalesce(r.name_count > 1, false) or exists (select 1 from unnest(r.blockers) b where substr(b, position(':' in b) + 1) in ('LICENSED_CLASSIFICATION_CONFLICT', 'LICENSED_SYSTEM_OF_MEDICINE_CONFLICT'))
+    into licensed, identity_conflict
+    from regulatory.v_eaushadhi_server_readiness_v1 r where r.product_id = p_product_id;
+  licensed := coalesce(licensed, false); identity_conflict := coalesce(identity_conflict, false);
+end $f$;
 revoke all on function regulatory.eaushadhi_licensed_scope_state_v1(integer) from public, anon, authenticated;
 
 -- Confirmed master mappings only: the licensed system / medicine class name must match exactly one active controlled term. No match (or several) = no
@@ -279,9 +259,9 @@ create or replace function regulatory.eaushadhi_derive_dossier_terms_v1(p_produc
 language plpgsql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
 declare v_sys text; v_cls text; v_n integer; v_id bigint; v_conf boolean;
 begin
-  select i.system_of_medicine, i.classification, (i.class_conflict or i.system_conflict) into v_sys, v_cls, v_conf
-    from regulatory.v_eaushadhi_product_identity_v1 i where i.product_id = p_product_id;
-  if coalesce(v_conf, true) then return; end if;
+  -- the readiness view leaves a conflicting classification or system NULL, so a conflict derives nothing
+  select r.system_of_medicine, r.classification into v_sys, v_cls from regulatory.v_eaushadhi_server_readiness_v1 r where r.product_id = p_product_id;
+  if not found then return; end if;
   if nullif(btrim(coalesce(v_sys, '')), '') is not null then
     select count(*), min(t.id) into v_n, v_id from regulatory.controlled_term t
      where t.domain_code = 'SYSTEM' and t.is_active and (upper(t.code) = upper(btrim(v_sys)) or lower(t.label) = lower(btrim(v_sys)));
@@ -1686,36 +1666,6 @@ declare v_def text;
 begin
   v_def := pg_get_viewdef('regulatory.v_eaushadhi_server_readiness_v1'::regclass, true);
   if position('COMPOSITION_REVISION_OPEN' in v_def) > 0 then return; end if;
-  v_def := pg_temp.ea_rep(v_def, $a$ WITH univ AS (
-         SELECT product_dossier.product_id
-           FROM regulatory.product_dossier
-          WHERE product_dossier.scope_decision = 'IN_SCOPE'::text
-        UNION
-         SELECT licensed_product_scope.product_id
-           FROM regulatory.licensed_product_scope
-        ), lic AS (
-         SELECT l.product_id,
-            count(DISTINCT COALESCE(lower(btrim(l.subcategory_name)), ''::text)) > 1 AS class_conflict,
-            count(DISTINCT COALESCE(lower(btrim(l.category_name)), ''::text)) > 1 AS system_conflict,
-            min(l.subcategory_name) AS classification,
-            min(l.category_name) AS system_of_medicine
-           FROM regulatory.licensed_product_scope l
-          GROUP BY l.product_id$a$, $a$ WITH univ AS (
-         SELECT i.product_id
-           FROM regulatory.v_eaushadhi_product_identity_v1 i
-        ), lic AS (
-         SELECT i.product_id,
-            i.class_conflict,
-            i.system_conflict,
-            i.classification,
-            i.system_of_medicine
-           FROM regulatory.v_eaushadhi_product_identity_v1 i
-          WHERE i.in_licensed_scope$a$, 'identity_univ_lic');
-  v_def := pg_temp.ea_rep(v_def, $a$count(*) FILTER (WHERE p.id IS NOT NULL) OVER (PARTITION BY (lower(btrim(p.item)))) AS name_count$a$, $a$idv.name_count AS name_count$a$, 'identity_name_count');
-  v_def := pg_temp.ea_rep(v_def, $a$             LEFT JOIN products p ON p.id = u.product_id
-        ), dr AS ($a$, $a$             LEFT JOIN products p ON p.id = u.product_id
-             LEFT JOIN regulatory.v_eaushadhi_product_identity_v1 idv ON idv.product_id = u.product_id
-        ), dr AS ($a$, 'identity_join');
   v_def := pg_temp.ea_rep(v_def, $a$d.product_id IS NOT NULL AND d.scope_decision = 'IN_SCOPE'::text AS in_dossier_scope,$a$, $a$(d.product_id IS NULL OR d.scope_decision = 'IN_SCOPE'::text) AS in_dossier_scope,$a$, 'in_dossier_scope');
   v_def := pg_temp.ea_rep(v_def, $a$        ), srcres AS (
          SELECT DISTINCT source_product_resolution.product_id
