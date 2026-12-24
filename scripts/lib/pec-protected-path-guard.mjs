@@ -492,11 +492,23 @@ const REVIEWED_EI_FINAL_CLOSURE = Object.freeze({
   "supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql": Object.freeze({ sha256: "31842ec622f23f0c6578b42f6f47b4cead956abf27f4a2aea0a7b0d39acb3221", heads: Object.freeze(["claude/fervent-curie-9js68j"]) }),
 });
 
+// IND/EI integration lane (#641): the eight already-deployed EI final closure and IND migrations, exact path + exact head branch + LF-SHA256 (the 20261224100000 hash equals the hash applied to production). Any edit, rename, other branch or other migration is still rejected.
+const REVIEWED_IND_EI_INTEGRATION = Object.freeze({
+  "supabase/migrations/20261222110046_ei_final_closure_traded_products_641.sql": Object.freeze({ sha256: "464950df9673548f3784cdcb9a5652f7d1924d20759a920c4016393286998c34", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  "supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql": Object.freeze({ sha256: "31842ec622f23f0c6578b42f6f47b4cead956abf27f4a2aea0a7b0d39acb3221", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  "supabase/migrations/20261222190036_ei_final_closure_evidence_correction_641.sql": Object.freeze({ sha256: "49dc9f100f3c8e01e6c5dd6cbc6dce7efb65e85e6e12949d1add0426a580e2bd", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  "supabase/migrations/20261223120000_ind_canonical_stock_consumption_641.sql": Object.freeze({ sha256: "3f35fceb55c6ea91f4ab14c347621946c32ed23ae3eb2c8d24df005e75f984f8", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  "supabase/migrations/20261223183000_ind_monthly_recurring_acquisition_641.sql": Object.freeze({ sha256: "746ccb34233b0394e76190e6d9235876896392f538392650346b96a2e0c73390", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  "supabase/migrations/20261223190000_ind_monthly_recurring_current_fy_only_641.sql": Object.freeze({ sha256: "d815e99df5a8f992d874f1100da03ea00d11ef964f16a5ca00e49ca7932e4064", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  "supabase/migrations/20261223193000_ind_fy_recovery_driver_641.sql": Object.freeze({ sha256: "b7fd2f1c58ab071c77128cf54454a61bf3548b8cafcf80486bd9e91380340ecd", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  "supabase/migrations/20261224100000_ind_final_planning_correction_641.sql": Object.freeze({ sha256: "7c81bee362d146eff2e8b1abad10227abc6f798141aabbb4932894834e9eba63", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+});
+
 const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");
 
 function reviewedServerException(path, ctx) {
   if (!ctx || typeof ctx.readText !== "function") return false;
-  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_FILL_PLANNER_SW_PINS[path], REVIEWED_RUNTIME_RELIABILITY_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path], REVIEWED_EI_DEBTOR_KYC_FINAL[path], REVIEWED_EI_KYC_OVERVIEW[path], REVIEWED_EI_FG_PRIORITY[path], REVIEWED_EI_PERIODIC_EVIDENCE[path], REVIEWED_EI_PERIODIC_BLOCKER[path], REVIEWED_EI_FINAL_CLOSURE[path]].some((entry) => {
+  return [REVIEWED_SERVER_MIGRATIONS[path], REVIEWED_WP08_G2_1_PINS[path], REVIEWED_WP09_G2_PINS[path], REVIEWED_WP11_V394_PINS[path], REVIEWED_PEC_V650_PINS[path], REVIEWED_PEC_V651_PINS[path], REVIEWED_INVENTORY_CANONICAL_SW_PINS[path], REVIEWED_FILL_PLANNER_SW_PINS[path], REVIEWED_RUNTIME_RELIABILITY_SW_PINS[path], REVIEWED_INVENTORY_CANONICAL_MIGRATION_PINS[path], REVIEWED_SASV_RECEIPT_30_MIGRATION_PINS[path], REVIEWED_SASV_STOCK_POSTING_PINS[path], REVIEWED_MIS_G7_FILES[path], REVIEWED_EI_DEBTOR_KYC_TESTS[path], REVIEWED_EI_STATE_SORTING_FILES[path], REVIEWED_COSTING_RETENTION_FILES[path], REVIEWED_EXTERNAL_REPORTING_SQL[path], REVIEWED_EI_R8_ALERTS_RECOVERY_SQL[path], REVIEWED_EI_DEBTOR_KYC_FINAL[path], REVIEWED_EI_KYC_OVERVIEW[path], REVIEWED_EI_FG_PRIORITY[path], REVIEWED_EI_PERIODIC_EVIDENCE[path], REVIEWED_EI_PERIODIC_BLOCKER[path], REVIEWED_EI_FINAL_CLOSURE[path], REVIEWED_IND_EI_INTEGRATION[path]].some((entry) => {
     if (!entry || !entry.heads.includes(ctx.headBranch)) return false;
     try { return lfSha256(ctx.readText(path)) === entry.sha256; } catch { return false; }
   });
