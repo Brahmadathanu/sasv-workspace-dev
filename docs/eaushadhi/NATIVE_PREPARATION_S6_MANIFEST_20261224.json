@@ -1,0 +1,208 @@
+{
+  "base": "origin/main",
+  "baseCommit": "2a7428d221a4365e9109902448d430e55916259c",
+  "head": "HEAD",
+  "headCommit": "cf4fa50e3fb3c74aad0a9f9e2a061950d02e7d62",
+  "supabaseHeadTree": "5227c4c51b9b6877bf28f949bcdad4f7357bca3c",
+  "count": 22,
+  "entries": [
+    {
+      "path": "supabase/functions/eaushadhi-qc-report-verify/index.ts",
+      "status": "M",
+      "type": "EDGE_FUNCTION",
+      "previousBlob": "142999f50236b6afe4885a703b09d5de710a77b3",
+      "finalBlob": "b19814bc1fc55f3ed5efd5944e4a9228b8da8ae3",
+      "size": 5177,
+      "sha256": "2509399bba08f5957e4cc3b954b600c1273f008a187d47e011cb4afb0ff87bbe"
+    },
+    {
+      "path": "supabase/functions/eaushadhi-support-doc-verify/index.ts",
+      "status": "M",
+      "type": "EDGE_FUNCTION",
+      "previousBlob": "41b060435d76ba8d13c508b8244988d6bcd84093",
+      "finalBlob": "20f6698aa4dd5ed4591832b9a523516808c901b1",
+      "size": 8552,
+      "sha256": "f2d9ec32b31abd278eba820b4c0009bbc5104ccae3b09f729378710cee824d7e"
+    },
+    {
+      "path": "supabase/migrations/20261223210000_eaushadhi_native_manual_preparation.sql",
+      "status": "A",
+      "type": "NEW_MIGRATION",
+      "previousBlob": null,
+      "finalBlob": "5257fda7a2fdfd6c93a18339d533fb294fc9469e",
+      "size": 158505,
+      "sha256": "6b7b54094c4dcc7a0e456919143e8d8b5755a48dc049582e1fa36c83c66fd18f"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/00_fixture.sql",
+      "status": "M",
+      "type": "SERVER_TEST",
+      "previousBlob": "3b79a9e961492136e053c3c7eb78eb2b59243df0",
+      "finalBlob": "dd4c6d283a89592d71278c64d3548c7b4dfb5750",
+      "size": 12435,
+      "sha256": "1af455ba754fbc621a33c70646ad7f44e8faf9a26970dcb0955b5d78f1512ed2"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/01_migration_acceptance.sql",
+      "status": "M",
+      "type": "SERVER_TEST",
+      "previousBlob": "c04f5ef08b55f186a73a9dedf9d6f5d2ddead38b",
+      "finalBlob": "bf55a1d29fedfcf1cec5f9021e5721ff1ad8b699",
+      "size": 7056,
+      "sha256": "73a77bec1e8b45281deb28c186fe45c363fc9c36ba7b0c05151528bd10946350"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/02_inventory_source_acceptance.sql",
+      "status": "M",
+      "type": "SERVER_TEST",
+      "previousBlob": "e2a9a7c03274b684fc2e0633a72a45ebc97068c6",
+      "finalBlob": "5eb1065b8de419c01c571c7195822180732030ff",
+      "size": 9412,
+      "sha256": "94338eeadbf270c8d21838c420a5c9d581ae5fbaeefc947bd2d6b106079fcedd"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/03_preparation_validation_acceptance.sql",
+      "status": "M",
+      "type": "SERVER_TEST",
+      "previousBlob": "114d72a7b07dcf6cf7bfea65103ac71d774a87c4",
+      "finalBlob": "734908b5b7371b9d8eb24c32e26666e1b9d0ef40",
+      "size": 23595,
+      "sha256": "89a21cb05e58ef5d22a927d0f75092d502e93fcabe644640c0793c077c44e14a"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/09_idempotency_concurrency_acceptance.sql",
+      "status": "M",
+      "type": "SERVER_TEST",
+      "previousBlob": "bd6b3565efc196759f2ce94856c682798a4f833b",
+      "finalBlob": "f2a0ccff84b798fc0b9488b64128b65b9f9fe6d1",
+      "size": 21072,
+      "sha256": "1870bf21676b35c981d9ecfc1ed15b416930c0191e4134bdbd5294a19aed08a5"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/11_closure_semantics_acceptance.sql",
+      "status": "M",
+      "type": "SERVER_TEST",
+      "previousBlob": "a5cbf1c6774ff2731579cd1838fa6a579c3f0073",
+      "finalBlob": "a3a12ca49ed6bd3507700978dc66bc3b42d92cef",
+      "size": 10154,
+      "sha256": "fdcf07deeb732bcf0cccef7c52b4831f3c13c9ff9f61e2b5b70c967ffdc248be"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/14_support_document_read.sql",
+      "status": "M",
+      "type": "SERVER_TEST",
+      "previousBlob": "c1ac980f30d6259a85291f530b65f1b1db92f4ca",
+      "finalBlob": "99bee3ef2ec533ee0c016c0b55c090a4a16ea741",
+      "size": 43692,
+      "sha256": "1d310e2f4949e241e5d7614d460f03da1c3c7c21a0fc4e36fb8344a6fb2b91ef"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/17_native_preparation_acceptance.sql",
+      "status": "A",
+      "type": "SERVER_TEST",
+      "previousBlob": null,
+      "finalBlob": "76ad35f3a7eebc90db2a97dfd96ace18db5b77ec",
+      "size": 17477,
+      "sha256": "12a0a85317e253896ec6507cc3becab5cfcbb3c78229ff4583f7878c6e0a0c65"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/18_responsibility_acceptance.sql",
+      "status": "A",
+      "type": "SERVER_TEST",
+      "previousBlob": null,
+      "finalBlob": "b1ce456a9086a8147def38d0f250641f73078497",
+      "size": 16499,
+      "sha256": "ca75b07d9b8cff87b1f9a4186ecf87a9d56048d31d70f6f3a8034d423856fdcb"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/19_backfill_acceptance.sql",
+      "status": "A",
+      "type": "SERVER_TEST",
+      "previousBlob": null,
+      "finalBlob": "12dbd0dab7f667c0751e69137de7c439349b2b6b",
+      "size": 12910,
+      "sha256": "facdbbdddf4132ea28d2b279eea471717d762ed82e9a3e757bb083f06c91eb21"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/20_controlled_revision_acceptance.sql",
+      "status": "A",
+      "type": "SERVER_TEST",
+      "previousBlob": null,
+      "finalBlob": "5a2792c0fca22a6dcd538df57776d1e373354620",
+      "size": 20047,
+      "sha256": "597e27c33faaa055361c7ffea147760fb53d0415048ea372cc7e8daf25053573"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/21_review_findings_acceptance.sql",
+      "status": "A",
+      "type": "SERVER_TEST",
+      "previousBlob": null,
+      "finalBlob": "33c459dc0a1451a35aa65994b917a551488a27b3",
+      "size": 9185,
+      "sha256": "fd92ebf019a694e5405ad595a3902d5afba4ce57bdf42d53775dcec8ce5d6ba6"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/22_audit_corrections_acceptance.sql",
+      "status": "A",
+      "type": "SERVER_TEST",
+      "previousBlob": null,
+      "finalBlob": "8d50ec40b1d8fbce7b61f7acbf489457d82b8359",
+      "size": 37161,
+      "sha256": "4b63b5b2264a6c848ff71843589b2807eef06bfeee3a0c924dd2798c0c1009ca"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/23_closure_review_corrections_acceptance.sql",
+      "status": "A",
+      "type": "SERVER_TEST",
+      "previousBlob": null,
+      "finalBlob": "4d210b5f313d37442f4ed4e7fbba17490bc54e55",
+      "size": 48642,
+      "sha256": "385137e0f754df2f72c9e719cd3f8b3a674c328d2994fe469da7869aaeca7920"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/catalog/10_catalog_functions.sql",
+      "status": "M",
+      "type": "SERVER_TEST",
+      "previousBlob": "3f832c97290eaf7bcfd81647768d40f305645461",
+      "finalBlob": "6bbce6282168f3a79470019bb1c7b95ab13300dc",
+      "size": 33914,
+      "sha256": "a36a48da43da744a43bfc6527003e464897515b6985978bbd7275bfeb5d16273"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/catalog/11_catalog_tables.sql",
+      "status": "M",
+      "type": "SERVER_TEST",
+      "previousBlob": "d8e66b579abc1ad75ae79307c280134f3205609a",
+      "finalBlob": "c8c753d60f3b1d5592825d2ba62b680a90b1cbdd",
+      "size": 83910,
+      "sha256": "95c71985c90091a0968e5d8822eeb9c5abb9d491d30a353ee25eee90d624edbb"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/fixtures/native_prep_baseline_20261223.sql",
+      "status": "A",
+      "type": "SERVER_TEST",
+      "previousBlob": null,
+      "finalBlob": "7f1f90bd084a5ea77da76ae6eca29bf768e4758f",
+      "size": 255634,
+      "sha256": "093172d044e2e9c59eff7d919525494b35949a7e706d7082491e30f629661f05"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/fixtures/preservation_seed_20261223.sql",
+      "status": "A",
+      "type": "SERVER_TEST",
+      "previousBlob": null,
+      "finalBlob": "fa4c77daa5f3ee961418e0eed2aef8f24ee47f58",
+      "size": 1285,
+      "sha256": "5bcba74a3050c852803d1d0c0bc37241a2edea741c089d22ec897ed5fccaa343"
+    },
+    {
+      "path": "supabase/tests/eaushadhi/preflight/eaushadhi_native_preparation_production_compat_readonly.sql",
+      "status": "A",
+      "type": "SERVER_TEST",
+      "previousBlob": null,
+      "finalBlob": "6d3857a383f2126dfca7c41acb1ee133dd954a29",
+      "size": 15137,
+      "sha256": "08a9dc8bb0ad2509445a62026015504e66054015e82e4550b0df2b852971a92e"
+    }
+  ]
+}

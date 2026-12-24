@@ -12,7 +12,7 @@ select test.seed_dossier_complete(301, false);
 select test.ok('E5 missing approved copy is a named blocker', test.has_blocker(301,'APPROVED_PRODUCT_COPY_MISSING'));
 select test.eq('E5 attachment counts 0/1 for classical', (test.row(301)->>'att_complete')||'/'||(test.row(301)->>'att_required'), '0/1');
 select test.eq('E5 next action is document registration once source is otherwise prepared',
-  (select next_required_action from regulatory.v_eaushadhi_server_readiness_v1 where product_id = 301), 'PREPARE_SOURCE_DATA');
+  (select next_required_action from regulatory.v_eaushadhi_server_readiness_v1 where product_id = 301), 'ENTER_PRODUCT_INFORMATION');  -- EA-NATIVE-PREP: was PREPARE_SOURCE_DATA
 -- proprietary requires the shelf-life support document as well (assumption A1)
 select test.seed_product(302, 'Proprietary No Support', 'Siddha', 'Proprietary');
 select test.seed_dossier_complete(302, true);
@@ -64,15 +64,16 @@ select test.seed_product(314, 'Bulk Held', 'Ayurveda', 'Classical', false); sele
 select test.login(test.u('editor'));
 create temp table _r1 as select public.rpc_eaushadhi_prepare_stage_rows_v1(array[310,311,312,313,314,315,310], 'bulk seed for acceptance', '00000000-0000-4000-8000-0000000000a1') r;
 select test.logout();
-select test.eq('bulk: workflow/review/classification created for the two fresh products', (select r->'created'->>'workflow' from _r1), '2');
-select test.eq('bulk: composition lines seeded (3+2)', (select r->'created'->>'line_review' from _r1), '5');
+select test.eq('bulk: workflow/review/classification created for the three fresh in-scope products (the sourceless 313 is now preparable)', (select r->'created'->>'workflow' from _r1), '3');
+-- EA-NATIVE-PREP intentional changes (legacy bulk preparation): it no longer needs a verified source resolution and never promotes imported lines
+-- into the working composition (membership is an explicit act, never inferred from an import).
+select test.eq('bulk: no composition line is seeded from imports', (select r->'created'->>'line_review' from _r1), '0');
 select test.eq('bulk: the verified product is not touched', (select count(*) from regulatory.eaushadhi_line_review where product_id = 312 and review_status = 'VERIFIED'), 2::bigint);
 select test.ok('E15 bulk: existing verified rows are preserved and reported', (select (r->>'preserved_verified_rows')::int >= 2 and (r->>'preserved_verified_rows')::int = (select count(*) from regulatory.eaushadhi_line_review where product_id = 312 and review_status='VERIFIED') + (select count(*) from regulatory.eaushadhi_product_review where product_id = 312 and review_status='VERIFIED') + (select count(*) from regulatory.eaushadhi_product_classification_review where product_id = 312 and review_status='VERIFIED') from _r1));
-select test.ok('bulk: skipped products carry explicit reasons', (select r->'skipped' @> '[{"product_id":313,"reason":"NO_VERIFIED_SOURCE"},{"product_id":314,"reason":"NOT_IN_SCOPE"},{"product_id":315,"reason":"PRODUCT_NOT_FOUND"}]'::jsonb from _r1));
-select test.ok('bulk: seeded rows are PENDING and provenance-tagged', not exists (
-  select 1 from regulatory.eaushadhi_line_review where product_id in (310,311) and (review_status <> 'PENDING' or suggestion_basis->>'seeded_from' is distinct from 'rpc_eaushadhi_prepare_stage_rows_v1')));
+select test.ok('bulk: skipped products carry explicit reasons (a licensed product without a source is now preparable)', (select r->'skipped' @> '[{"product_id":314,"reason":"NOT_IN_SCOPE"},{"product_id":315,"reason":"PRODUCT_NOT_FOUND"}]'::jsonb and not (r->'skipped' @> '[{"product_id":313}]'::jsonb) from _r1));
+select test.ok('bulk: imported lines were not turned into working-composition members', not exists (select 1 from regulatory.eaushadhi_line_review where product_id in (310,311)));
 select test.ok('bulk: created_by is the authenticated actor, not caller supplied', not exists (
-  select 1 from regulatory.eaushadhi_line_review where product_id in (310,311) and created_by is distinct from test.u('editor')));
+  select 1 from regulatory.eaushadhi_product_workflow where product_id in (310,311) and created_by is distinct from test.u('editor')));
 select test.ok('bulk: audit event written with the actor', exists (select 1 from regulatory.audit_event where entity_table = 'eaushadhi_prepare_stage_rows'
    and entity_key = '00000000-0000-4000-8000-0000000000a1' and actor_user_id = test.u('editor')));
 -- E14: repeated bulk preparation is idempotent (same key => replay; new key => nothing new)
@@ -82,7 +83,7 @@ create temp table _r3 as select public.rpc_eaushadhi_prepare_stage_rows_v1(array
 select test.logout();
 select test.ok('E14 same key replays the stored response', (select (r->>'replayed')::boolean and r->'created' = (select r->'created' from _r1) from _r2));
 select test.eq('E14 a new key re-run creates nothing', (select (r->'created'->>'workflow')::int + (r->'created'->>'line_review')::int + (r->'created'->>'product_review')::int from _r3), 0);
-select test.eq('E14 line rows are not duplicated', (select count(*) from regulatory.eaushadhi_line_review where product_id in (310,311)), 5::bigint);
+select test.eq('E14 no line rows are created by repeated bulk preparation (membership is never inferred from imports)', (select count(*) from regulatory.eaushadhi_line_review where product_id in (310,311)), 0::bigint);
 select test.eq('E14 only one audit event for the replayed key', (select count(*) from regulatory.audit_event where entity_table = 'eaushadhi_prepare_stage_rows' and entity_key = '00000000-0000-4000-8000-0000000000a1'), 1::bigint);
 select test.login(test.u('editor'));
 select test.raises('idempotency key reuse with a different request is rejected', $q$select public.rpc_eaushadhi_prepare_stage_rows_v1(array[310], 'different request same key', '00000000-0000-4000-8000-0000000000a1')$q$, '22023', 'INVALID_INPUT%');
@@ -91,7 +92,7 @@ select test.raises('more than 500 ids rejected', $q$select public.rpc_eaushadhi_
 select test.raises('short reason rejected', $q$select public.rpc_eaushadhi_prepare_stage_rows_v1(array[310], 'x', gen_random_uuid())$q$, '22023', 'INVALID_INPUT%');
 select test.raises('missing idempotency key rejected', $q$select public.rpc_eaushadhi_prepare_stage_rows_v1(array[310], 'valid reason here', null)$q$, '22023', 'INVALID_INPUT%');
 select test.logout();
-select test.eq('seeded products now show a prepared-but-unreviewed composition', test.row(310)->>'cp_prep', 'IN_PREPARATION');
+select test.eq('prepared products with imported lines but no working composition show the composition as not started', test.row(310)->>'cp_prep', 'NOT_STARTED');
 
 -- governed supporting document registration (A1: proprietary shelf-life support; bytes must be trusted-verified)
 select test.seed_product(320, 'Support Proprietary', 'Ayurveda', 'Proprietary');

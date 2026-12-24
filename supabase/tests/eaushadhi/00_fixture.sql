@@ -55,6 +55,13 @@ begin
   else raise exception 'ASSERT_FAIL|%', p_name; end if;
 end $f$;
 
+-- diagnostic form: the detail is shown only when the assertion fails
+create or replace function test.ok(p_name text, p_cond boolean, p_detail text) returns void language plpgsql as $f$
+begin
+  if p_cond is true then raise notice 'ASSERT_PASS|%', p_name;
+  else raise exception 'ASSERT_FAIL|% [%]', p_name, p_detail; end if;
+end $f$;
+
 create or replace function test.eq(p_name text, p_actual anyelement, p_expected anyelement) returns void language plpgsql as $f$
 begin
   if p_actual is not distinct from p_expected then raise notice 'ASSERT_PASS|%', p_name;

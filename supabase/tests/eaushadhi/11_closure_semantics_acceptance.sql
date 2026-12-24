@@ -19,7 +19,7 @@ select test.ok('A2 no stage is ever reported NOT_APPLICABLE', not exists (select
 select test.seed_product(1102, 'A2 No QC Record'); select test.seed_dossier_complete(1102); select test.seed_resolution(1102); select test.seed_pd(1102, 'VERIFIED'); select test.seed_composition(1102, 1, 'VERIFIED');
 select test.ok('A2 missing QC Register record is a MISSING_DATA blocker and blocks completion', test.has_blocker(1102, 'QC_PREPARATION_MISSING') and not (test.row(1102)->>'is_complete')::boolean);
 select test.seed_product(1103, 'A2 No Composition'); select test.seed_dossier_complete(1103); select test.seed_pd(1103, 'VERIFIED');
-select test.ok('A2 missing composition source is a blocker, not NOT_APPLICABLE', test.has_blocker(1103, 'COMPOSITION_SOURCE_MISSING'));
+select test.ok('A2 missing composition source is a blocker, not NOT_APPLICABLE', test.has_blocker(1103, 'COMPOSITION_NOT_ENTERED'));
 select test.seed_product(1104, 'A2 No Product Details');
 select test.ok('A2 absent Product Details source is a blocker', test.has_blocker(1104, 'DETAILS_REVIEW_INCOMPLETE') and test.has_blocker(1104, 'CLASSIFICATION_REVIEW_INCOMPLETE'));
 

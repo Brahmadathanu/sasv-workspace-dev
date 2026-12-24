@@ -29,6 +29,7 @@ async function load(scenario) {
       rpc: async (name, args) => {
         log.rpcs.push({ key, name, args });
         if (name === "rpc_eaushadhi_require_permission") return scenario.permission ?? { data: ACTOR, error: null };
+        if (name === "rpc_eaushadhi_require_responsibility_v1") return scenario.responsibility ?? { data: ACTOR, error: null };
         if (name === "rpc_eaushadhi_support_doc_byte_check_target_v1") return scenario.target ?? { data: null, error: null };
         if (name === "rpc_eaushadhi_support_doc_record_byte_check_v1") return scenario.record ?? { data: { success: true, integrity_status: "VERIFIED_BYTES" }, error: null };
         throw new Error("unexpected rpc " + name);
@@ -61,6 +62,16 @@ test("caller permission is evaluated first, as the caller (anon key + caller JWT
   assert.equal(log.clients.length, 1);
   assert.equal(log.clients[0].key, "anon-key");
   assert.equal(log.clients[0].opts.global.headers.Authorization, "Bearer user-jwt");
+  assert.ok(!log.rpcs.some((x) => x.key === "service-key"));
+});
+
+test("EA-NATIVE-PREP: a caller without the DOCUMENT_EDITOR responsibility is refused (403) before the service role is used", async () => {
+  const { handler, log } = await load({ responsibility: { data: null, error: { message: "RESPONSIBILITY_ROLE_REQUIRED" } } });
+  const r = await handler(req({ product_id: 320, asset_id: 9 }));
+  assert.equal(r.status, 403);
+  const call = log.rpcs.find((x) => x.name === "rpc_eaushadhi_require_responsibility_v1");
+  assert.equal(call.key, "anon-key");
+  assert.deepEqual(call.args, { p_role: "DOCUMENT_EDITOR" });
   assert.ok(!log.rpcs.some((x) => x.key === "service-key"));
 });
 
@@ -222,4 +233,11 @@ test("CORS: verify_jwt stays true and the function never reads or bypasses the J
   assert.match(block, /^verify_jwt = true$/m);
   const src = readFileSync(FN, "utf8");
   assert.ok(!/Allow-Origin["']?\s*:\s*["']\*/.test(src));
+});
+
+test("closure review: a DOCUMENT_EDITOR responsibility revoked between the pre-check and the record is refused by the recorder and reported as 403", async () => {
+  const { handler } = await load({ target: goodTarget(), record: { data: null, error: { code: "42501", message: "RESPONSIBILITY_ROLE_REQUIRED: this action needs the DOCUMENT_EDITOR responsibility" } } });
+  const r = await handler(req({ product_id: 320, asset_id: 9 }));
+  assert.equal(r.status, 403);
+  assert.equal((await r.json()).code, "FORBIDDEN");
 });

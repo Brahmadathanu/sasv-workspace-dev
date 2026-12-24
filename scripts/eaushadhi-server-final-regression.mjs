@@ -22,7 +22,7 @@ const SUITES = [
   '00_fixture.sql', '01_migration_acceptance.sql', '02_inventory_source_acceptance.sql',
   '03_preparation_validation_acceptance.sql', '04_permissions_four_eyes_acceptance.sql',
   '05_version_hash_audit_acceptance.sql', '06_qc_evidence_acceptance.sql', '07_portal_lifecycle_acceptance.sql',
-  '08_completeness_acceptance.sql', '09_idempotency_concurrency_acceptance.sql', '10_scale_acceptance.sql', '11_closure_semantics_acceptance.sql', '12_support_doc_verifier_acceptance.sql', '13_production_authorization_compat.sql', '14_support_document_read.sql', '15_support_document_fail_closed.sql', '16_canonical_uniqueness_and_integrity_resilience.sql',
+  '08_completeness_acceptance.sql', '09_idempotency_concurrency_acceptance.sql', '10_scale_acceptance.sql', '11_closure_semantics_acceptance.sql', '12_support_doc_verifier_acceptance.sql', '13_production_authorization_compat.sql', '14_support_document_read.sql', '15_support_document_fail_closed.sql', '16_canonical_uniqueness_and_integrity_resilience.sql', '17_native_preparation_acceptance.sql', '18_responsibility_acceptance.sql', '19_backfill_acceptance.sql', '20_controlled_revision_acceptance.sql', '21_review_findings_acceptance.sql', '22_audit_corrections_acceptance.sql', '23_closure_review_corrections_acceptance.sql',
 ];
 const CANDIDATE_MIGRATIONS = [
   '20261221120000_eaushadhi_server_final_projection.sql',
@@ -30,14 +30,20 @@ const CANDIDATE_MIGRATIONS = [
   '20261221150000_eaushadhi_extend_product_readiness_document_detail.sql',
   '20261221160000_eaushadhi_canonical_uniqueness_and_integrity_resilience.sql',
 ];
+const NATIVE_PREP_MIGRATIONS = [
+  '20261223210000_eaushadhi_native_manual_preparation.sql',
+];
 const ALLOWED = [
+  // Independently approved S6 integration files only; no directory-wide exception.
+  /^scripts\/wp10-g2-safeguards\/eaushadhi-native-prep-lane\.mjs$/,
+  /^scripts\/wp10-g2-safeguards\/eaushadhi-native-prep-lane\.test\.mjs$/,
+  /^scripts\/wp10-g2-safeguards\/source\.test\.mjs$/,
   /^supabase\/migrations\/[^/]*_eaushadhi_[^/]*\.sql$/, /^supabase\/migrations\/[^/]*_wp07_[^/]*\.sql$/,
-  /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/functions\/eaushadhi-support-doc-verify\/index\.ts$/, /^supabase\/config\.toml$/, /^supabase\/tests\/eaushadhi\//,
+  /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/functions\/eaushadhi-support-doc-verify\/index\.ts$/, /^supabase\/tests\/eaushadhi\//,
   /^supabase\/migrations\/20260901144223_create_regulatory_foundation\.sql$/,
   /^supabase\/migrations\/20260901150723_add_immutable_source_capture_and_relational_resolution\.sql$/,
-  /^scripts\/eaushadhi-server-[^/]*\.mjs$/, /^docs\/eaushadhi\//,
+  /^scripts\/eaushadhi-server-[^/]*\.mjs$/, /^scripts\/eaushadhi-native-prep-s6-manifest\.mjs$/, /^scripts\/eaushadhi-sql\//, /^docs\/eaushadhi\//,
   /^\.github\/workflows\/eaushadhi-server-regression-pg16-pg17\.yml$/,
-  /^scripts\/wp10-g2-safeguards\/(ei-approved-delta|source\.test)\.mjs$/,
 ];
 
 let failures = 0, totalAsserts = 0;
@@ -133,6 +139,10 @@ function runFile(label, file, extra = []) {
 
 let proceed = runFile('00_fixture.sql', path.join(testDir, '00_fixture.sql'));
 for (const m of CANDIDATE_MIGRATIONS) { if (proceed) proceed = runFile('migration ' + m, path.join(migDir, m)); }
+// EA-NATIVE-PREP: the baseline adds the legacy lineage tables and older production RPCs the reduced catalog omits (test infrastructure only),
+// then the native-manual-preparation migration is applied on top of the four historical candidate migrations.
+if (proceed) proceed = runFile('baseline fixtures/native_prep_baseline_20261223.sql', path.join(testDir, 'fixtures', 'native_prep_baseline_20261223.sql'));
+for (const m of NATIVE_PREP_MIGRATIONS) { if (proceed) proceed = runFile('migration ' + m, path.join(migDir, m)); }
 for (const s of SUITES.slice(1)) { if (!proceed) break; proceed = runFile(s, path.join(testDir, s)); }
 
 log('\n--- summary ---');
