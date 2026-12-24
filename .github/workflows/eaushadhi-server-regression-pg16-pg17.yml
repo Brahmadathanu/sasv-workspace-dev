@@ -5,6 +5,8 @@ on:
       - "supabase/migrations/*eaushadhi*"
       - "supabase/tests/eaushadhi/**"
       - "scripts/eaushadhi-server-*.mjs"
+      - "scripts/eaushadhi-sql/**"
+      - "docs/eaushadhi/native-preparation-rollback/**"
       - ".github/workflows/eaushadhi-server-regression-pg16-pg17.yml"
   workflow_dispatch:
 permissions:
@@ -61,6 +63,14 @@ jobs:
         run: |
           set -eo pipefail
           node scripts/eaushadhi-server-data-preservation.mjs 2>&1 | tee "$RUNNER_TEMP/preservation.txt"
+      - name: Image manifest and executable rollback round trip (disposable database only)
+        env:
+          PGPASSWORD: fixture_only
+          EAUSHADHI_TEST_PG_URL: postgres://postgres:fixture_only@127.0.0.1:5432/postgres
+        shell: bash
+        run: |
+          set -eo pipefail
+          node scripts/eaushadhi-server-image-roundtrip.mjs 2>&1 | tee "$RUNNER_TEMP/roundtrip.txt"
       - name: Evidence summary
         if: always()
-        run: grep -E "pre-gate|suites executed|RESULT|^FAIL|perf:" "$RUNNER_TEMP/regression.txt" "$RUNNER_TEMP/preservation.txt" || true
+        run: grep -E "pre-gate|suites executed|RESULT|^FAIL|perf:" "$RUNNER_TEMP/regression.txt" "$RUNNER_TEMP/preservation.txt" "$RUNNER_TEMP/roundtrip.txt" || true

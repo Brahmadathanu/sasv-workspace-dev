@@ -95,7 +95,7 @@ CREATE INDEX eaushadhi_worker_run_product_started_idx ON regulatory.eaushadhi_wo
 CREATE INDEX formulation_version_basis_uom_idx ON regulatory.formulation_version USING btree (basis_uom_id) WHERE (basis_uom_id IS NOT NULL);
 CREATE INDEX formulation_version_product_status_idx ON regulatory.formulation_version USING btree (product_id, status, version_no DESC);
 CREATE INDEX ix_controlled_term_alias_domain_key ON regulatory.controlled_term_alias USING btree (domain_code, alias_key);
-CREATE INDEX ix_controlled_term_alias_key_trgm ON regulatory.controlled_term_alias USING gin (alias_key public.gin_trgm_ops);
+CREATE INDEX ix_controlled_term_alias_key_trgm ON regulatory.controlled_term_alias USING gin (alias_key extensions.gin_trgm_ops);
 CREATE INDEX ix_controlled_term_alias_term_status ON regulatory.controlled_term_alias USING btree (controlled_term_id, mapping_status);
 CREATE INDEX portal_option_active_domain_idx ON regulatory.portal_option USING btree (portal_code, domain_code, label) WHERE is_active;
 CREATE INDEX portal_option_snapshot_idx ON regulatory.portal_option USING btree (snapshot_id);

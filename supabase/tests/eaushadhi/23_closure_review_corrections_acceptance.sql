@@ -197,4 +197,208 @@ select test.ok('V5 QC: the current holder records the byte check', (select r->>'
 select test.ok('V5 documents: the current holder records the byte check', (select (r->>'integrity_status') = 'VERIFIED_BYTES' from (select public.rpc_eaushadhi_support_doc_record_byte_check_v1(2330, :sasset, (select id from _v where n='admin'), :'sobj', 'v1', :'ssha', 1000) r) q));
 select test.raises('V6 a missing actor is rejected by the recorder itself', format($q$select public.rpc_eaushadhi_qc_report_record_byte_check_v1(%L, null, %L, 'v1', %L, 1000, true)$q$, :'qres', :'qobj', :'qsha'), null, null);
 
+-- ====================================================================================================================================================
+-- (5) ONE GENUINELY NEW LICENSED PRODUCT, START TO FINISH, THROUGH THE LEGITIMATE RPC LIFECYCLE ONLY (responsibility enforcement ON, four-eyes respected)
+--     Product Details -> classification -> pharmacological actions -> approved product copy -> composition mapping and verification -> formulation approval
+--     -> QC preparation, report reservation, registration, trusted byte check, source verification -> product verification.
+--     Disposable fixtures are limited to what a person or the platform supplies from outside the RPC surface: the licensed-product row, the captured
+--     portal vocabulary, the client's storage upload, and the Edge verifier's computed digest. Every workflow state change is an RPC. Canonical readiness
+--     (regulatory.v_eaushadhi_server_readiness_v1) is asserted at each transition.
+-- ====================================================================================================================================================
+create temp table _lc as select * from (values ('maker','00000000-0000-4000-8000-000000002341'::uuid), ('checker','00000000-0000-4000-8000-000000002342'::uuid)) x(n, id);
+grant select on _lc to authenticated;
+insert into public.user_permissions_canonical(user_id, target, can_view, can_edit) select id, 'module:e-aushadhi-automation', true, true from _lc on conflict do nothing;
+insert into regulatory.eaushadhi_role_grant(user_id, role, granted_by) select id, r, test.u('approver') from (values
+  ((select id from _lc where n='maker'), 'PRODUCT_DETAILS_EDITOR'), ((select id from _lc where n='maker'), 'COMPOSITION_EDITOR'),
+  ((select id from _lc where n='maker'), 'QC_EDITOR'), ((select id from _lc where n='maker'), 'DOCUMENT_EDITOR'), ((select id from _lc where n='maker'), 'TERMINOLOGY_EDITOR'),
+  ((select id from _lc where n='checker'), 'PRODUCT_DETAILS_EDITOR'), ((select id from _lc where n='checker'), 'COMPOSITION_EDITOR'),
+  ((select id from _lc where n='checker'), 'VERIFIER'), ((select id from _lc where n='checker'), 'APPROVER')) g(id, r);
+
+-- the licensed product exists (platform data) and nothing about it exists in the e-Aushadhi tables
+insert into public.products(id, item) values (2400, 'Lifecycle Churna');
+insert into public.v_product_details(product_id, product_name, status, subcategory_name, category_name) values (2400, 'Lifecycle Churna', 'ACTIVE', 'Classical', 'Ayurveda');
+insert into regulatory.portal_option(portal_code, domain_code, external_id, label) values ('E_AUSHADHI','PRODUCT_TYPE','LC-PT','Life Type') returning id as lc_pt \gset
+insert into regulatory.portal_option(portal_code, domain_code, external_id, label, parent_domain_code, parent_external_id) values ('E_AUSHADHI','PRODUCT_CATEGORY','LC-PC','Life Category','PRODUCT_TYPE','LC-PT') returning id as lc_pc \gset
+insert into regulatory.portal_option(portal_code, domain_code, external_id, label, parent_domain_code, parent_external_id) values ('E_AUSHADHI','PRODUCT_SUBTYPE','LC-PS','Life Subtype','PRODUCT_TYPE','LC-PT') returning id as lc_ps \gset
+select test.opt('INGREDIENT_TYPE','LC-IT') as o_it \gset
+select test.opt('INGREDIENT_FORM','LC-IF') as o_if \gset
+select test.opt('PART_USED','LC-PU') as o_pu \gset
+select test.opt('MEASUREMENT_UNIT','LC-MU') as o_mu \gset
+insert into regulatory.controlled_term(domain_code, code, label) values ('QC_PROTOCOL','LC-PROTO','Real time stability') returning id as lc_proto \gset
+select id as lc_maker from _lc where n='maker' \gset
+select id as lc_checker from _lc where n='checker' \gset
+
+select test.eq('L0 the product starts with no e-Aushadhi rows at all', (select count(*) from regulatory.product_dossier where product_id = 2400) + (select count(*) from regulatory.eaushadhi_product_workflow where product_id = 2400), 0::bigint);
+select test.ok('L0 readiness: licensed, resolvable, nothing prepared', (test.row(2400)->>'id_ok')::boolean and test.row(2400)->>'overall_status' = 'MISSING_DATA' and test.row(2400)->>'pd_prep' = 'NOT_STARTED', test.row(2400)->>'overall_status'||' '||(test.row(2400)->>'pd_prep'));
+
+-- Product Details: the maker drafts, a different person verifies; the governed classification terms are chosen explicitly -----------------------------
+select test.login(:'lc_maker');
+select (r).row_version as l1 from (select public.rpc_eaushadhi_product_review_save(2400, 0, :pp, 'Lifecycle Churna', 'Digestive disorders', false, false, false, false, false, 'maker draft', false, :sys_ay, :cls_cl, :df, :st) r) q \gset
+select test.logout();
+select test.ok('L1 Product Details draft is IN_PREPARATION and the chosen terms sit on the draft, not yet committed by a verifier', test.row(2400)->>'pd_prep' = 'IN_PREPARATION'
+  and (select selected_dosage_form_term_id = :df and selected_subtype_term_id = :st and review_status = 'IN_REVIEW' from regulatory.eaushadhi_product_review where product_id = 2400)
+  and (select dosage_form_term_id is null and subtype_term_id is null from regulatory.product_dossier where product_id = 2400), test.row(2400)->>'pd_prep');
+select test.login(:'lc_maker');
+select test.raises('L1 the maker cannot verify without the verifier responsibility', format($q$select public.rpc_eaushadhi_product_review_save(2400, %s, %s, 'Lifecycle Churna', 'Digestive disorders', false, false, false, false, false, 'self verify', true, %s, %s, %s, %s)$q$, :l1, :pp, :sys_ay, :cls_cl, :df, :st), '42501', '%ROLE_REQUIRED%');
+select test.logout();
+select test.login(:'lc_checker');
+select (r).row_version as l2 from (select public.rpc_eaushadhi_product_review_save(2400, :l1, :pp, 'Lifecycle Churna', 'Digestive disorders', false, false, false, false, false, 'checked against the licence', true, :sys_ay, :cls_cl, :df, :st) r) q \gset
+select test.logout();
+select test.ok('L2 Product Details VERIFIED: terms committed to the dossier by verification only', (select medicine_class_term_id = :cls_cl and system_term_id = :sys_ay from regulatory.product_dossier where product_id = 2400)
+  and (select review_status from regulatory.eaushadhi_product_review where product_id = 2400) = 'VERIFIED');
+
+-- portal-compatible Diseases and Conditions wording
+select test.login(:'lc_maker');
+select (r).row_version as l3 from (select public.rpc_eaushadhi_product_portal_text_save(2400, :l2, 'Digestive disorders', false, 'portal wording draft') r) q \gset
+select test.logout();
+select test.login(:'lc_checker');
+select (r).diseases_conditions_portal_review_status as l3s from (select public.rpc_eaushadhi_product_portal_text_save(2400, :l3, 'Digestive disorders', true, 'portal wording verified') r) q \gset
+select test.logout();
+select test.eq('L3 portal-compatible wording VERIFIED', :'l3s'::text, 'VERIFIED');
+
+-- classification
+select row_version as lc0 from regulatory.eaushadhi_product_classification_review where product_id = 2400 \gset
+select test.login(:'lc_maker');
+select (r).row_version as lc1 from (select public.rpc_eaushadhi_product_classification_review_save(2400, :lc0, :lc_pt, :lc_pc, :lc_ps, 'OPTION', 'classification draft', false) r) q \gset
+select test.logout();
+select test.login(:'lc_checker');
+select (r).review_status as lcs from (select public.rpc_eaushadhi_product_classification_review_save(2400, :lc1, :lc_pt, :lc_pc, :lc_ps, 'OPTION', 'classification verified', true) r) q \gset
+select test.logout();
+select test.eq('L4 portal classification VERIFIED', :'lcs'::text, 'VERIFIED');
+
+-- pharmacological actions
+select row_version as lw0 from regulatory.eaushadhi_product_workflow where product_id = 2400 \gset
+select test.login(:'lc_maker');
+select q.workflow_row_version as lw1 from public.rpc_eaushadhi_product_actions_save(2400, :lw0, array['Digestive'], false) q \gset
+select test.logout();
+select test.login(:'lc_checker');
+select q.review_status as las from public.rpc_eaushadhi_product_actions_save(2400, :lw1, array['Digestive'], true) q \gset
+select test.logout();
+select test.eq('L5 pharmacological actions VERIFIED', :'las'::text, 'VERIFIED');
+select test.ok('L5 Product Details no longer blocks readiness', not test.has_blocker(2400, 'ACTIONS_MISSING') and not test.has_blocker(2400, 'CLASSIFICATION_REVIEW_INCOMPLETE'),
+  test.row(2400)->>'blockers');
+
+-- approved product copy through the governed upload contract, after the client's storage upload
+select test.login(:'lc_maker');
+select expected_file_name as cfile, expected_storage_path as cpath from public.rpc_eaushadhi_document_upload_contract(2400, 'APPROVED_PRODUCT_COPY', 'pdf') \gset
+select test.logout();
+select test.put_object(:'cpath', 1000, 'v1') \gset
+select test.login(:'lc_maker');
+select public.rpc_eaushadhi_register_approved_product_copy(2400, 'eaushadhi-evidence', :'cpath', :'cfile', 'application/pdf', 1000, encode(extensions.digest(convert_to('copy-2400','UTF8'),'sha256'),'hex'), 'approved copy') as lcopy \gset
+select test.logout();
+select test.ok('L6 the approved product copy is registered and counted by readiness', not test.has_blocker(2400, 'APPROVED_PRODUCT_COPY_MISSING'), test.row(2400)->>'blockers');
+
+-- composition: line entry, shared identity, four portal selections, verification, formulation approval ------------------------------------------------
+select row_version as lcw from regulatory.eaushadhi_product_workflow where product_id = 2400 \gset
+select test.login(:'lc_maker');
+create temp table _lcl as select public.rpc_eaushadhi_composition_line_save_v1(2400, null, :lcw, 'Haritaki', 'Terminalia chebula', 'Fruit', '100', 100, 'mg', 'Ayurvedic Formulary', null) r;
+grant select on _lcl to authenticated;
+create temp table _lci as select public.rpc_eaushadhi_ingredient_identity_create_v1('Haritaki', 'Terminalia chebula', 'PLANT', null) r;
+grant select on _lci to authenticated;
+create temp table _lcs as select public.rpc_eaushadhi_line_identity_set_v1(2400, (select (r->>'line_id')::bigint from _lcl), (select (r->>'row_version')::bigint from _lcl), (select (r->>'ingredient_identity_id')::bigint from _lci), 'matches the label') r;
+grant select on _lcs to authenticated;
+select test.logout();
+select test.ok('L7 composition is IN_PREPARATION and not yet approvable', test.row(2400)->>'cp_prep' = 'IN_PREPARATION' and not (test.row(2400)->>'cp_complete')::boolean, test.row(2400)->>'cp_prep');
+-- terminology: the reference text on the line must resolve through a verified alias to a reference work with a verified portal mapping
+select test.ok('L7 readiness names the missing terminology mapping', test.has_blocker(2400, 'TERMINOLOGY_MAPPING_MISSING') and test.row(2400)->>'terminology_status' = 'MISSING_MAPPING', test.row(2400)->>'terminology_status');
+insert into regulatory.portal_option(portal_code, domain_code, external_id, label) values ('E_AUSHADHI','REFERENCE','LC-REF','Ayurvedic Formulary of India') returning id as lc_ref \gset
+select test.login(:'lc_maker');
+select q.controlled_term_id as lc_rt from public.rpc_eaushadhi_reference_work_create('Ayurvedic Formulary of India') q \gset
+select q.alias_mapping_id as lc_al from public.rpc_eaushadhi_reference_alias_draft_create('Ayurvedic Formulary', :lc_rt) q \gset
+select q.mapping_id as lc_pm from public.rpc_eaushadhi_reference_portal_mapping_draft_create(:lc_rt, :lc_ref) q \gset
+select test.logout();
+select test.ok('L7 a drafted mapping is only a candidate, never verified automatically', test.row(2400)->>'terminology_status' in ('CANDIDATE_ONLY','MISSING_MAPPING') and test.has_blocker(2400, 'TERMINOLOGY_MAPPING_MISSING') or test.has_blocker(2400, 'PENDING_VERIFICATION:TERMINOLOGY_MAPPING_CANDIDATE_ONLY'), test.row(2400)->>'terminology_status');
+select test.login(:'lc_checker');
+select q.mapping_status as lc_as from public.rpc_eaushadhi_reference_alias_verify(:lc_al, 'DRAFT', :lc_rt) q \gset
+select q.mapping_status as lc_ms from public.rpc_eaushadhi_reference_mapping_verify(:lc_pm, 'DRAFT', :lc_ref, 'verified against the portal list') q \gset
+select test.logout();
+select test.ok('L7 alias and mapping VERIFIED by a person: terminology is complete', :'lc_as' = 'VERIFIED' and :'lc_ms' = 'VERIFIED' and test.row(2400)->>'terminology_status' = 'VERIFIED' and not test.has_blocker(2400, 'TERMINOLOGY_MAPPING_MISSING'),
+  test.row(2400)->>'terminology_status');
+select (r->>'line_id') as lline from _lcl \gset
+select row_version as llv0 from regulatory.eaushadhi_line_review where source_composition_line_id = :lline::bigint \gset
+select test.login(:'lc_maker');
+select q.review_status as lr1 from public.rpc_eaushadhi_save_line_review(:lline::bigint, :llv0, :o_it, :o_if, :o_pu, :o_mu, false, 'selections drafted') q \gset
+select test.logout();
+select row_version as llv1 from regulatory.eaushadhi_line_review where source_composition_line_id = :lline::bigint \gset
+select test.login(:'lc_checker');
+select q.review_status as lr2 from public.rpc_eaushadhi_save_line_review(:lline::bigint, :llv1, :o_it, :o_if, :o_pu, :o_mu, true, 'line verified') q \gset
+select test.logout();
+select test.eq('L8 the only line is VERIFIED', :'lr2'::text, 'VERIFIED');
+select test.ok('L8 composition is verified but the formulation is not yet approved', test.has_blocker(2400, 'APPROVED_FORMULATION_MISSING') and not test.has_blocker(2400, 'COMPOSITION_NOT_ENTERED'), test.row(2400)->>'blockers');
+select row_version as lpw from regulatory.eaushadhi_product_workflow where product_id = 2400 \gset
+select test.login(:'lc_maker');
+select test.raises('L9 the maker cannot approve the formulation', format($q$select public.rpc_eaushadhi_promote_verified_formulation(2400, %s, 'self approve')$q$, :lpw), '42501', '%ROLE_REQUIRED%');
+select test.logout();
+select test.login(:'lc_checker');
+select public.rpc_eaushadhi_promote_verified_formulation(2400, :lpw, 'approved after verification') as lform \gset
+select test.logout();
+select test.ok('L9 the formulation is APPROVED with immutable line evidence', (select status from regulatory.formulation_version where id = :lform) = 'APPROVED'
+  and exists (select 1 from regulatory.formulation_line_evidence e join regulatory.formulation_line l on l.id = e.formulation_line_id where l.formulation_version_id = :lform) and not test.has_blocker(2400, 'APPROVED_FORMULATION_MISSING'), test.row(2400)->>'blockers');
+
+-- QC: draft -> reserve -> client upload -> register -> trusted byte check -> source verification ---------------------------------------------------------
+select test.login(:'lc_maker');
+create temp table _lq as select public.rpc_eaushadhi_qc_preparation_save_v1(null, 2400, 'S1', 0, jsonb_build_object('testing_protocol_term_id', :lc_proto, 'shelf_life_months', 36, 'batches', jsonb_build_array(jsonb_build_object('batch_no','LC-B1')),
+  'quality_control_mode', 'IN', 'study_start_date', '2022-01-10', 'study_end_date', '2025-01-10', 'report_date', '2025-01-12', 'date_basis', 'OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN',
+  'date_evidence_note', 'dates read from the report front page', 'report_date_evidence_note', 'report date confirmed on the signature page')) r;
+grant select on _lq to authenticated;
+select test.logout();
+select test.ok('L10 the QC draft exists and is not verified', test.row(2400)->>'qc_prep' in ('IN_PREPARATION','PREPARED') and not (test.row(2400)->>'qc_verified')::boolean, test.row(2400)->>'qc_prep');
+select (r->>'preparation_id') as lprep, (r->>'row_version') as lprv from _lq \gset
+select test.login(:'lc_maker');
+create temp table _lr as select public.rpc_eaushadhi_qc_report_reserve_v1(2400, :'lprep'::uuid, :lprv::bigint) r;
+grant select on _lr to authenticated;
+select test.logout();
+select (r->>'reservation_id') as lres, (r->>'expected_storage_path') as lpath, (r->>'expected_file_name') as lfile from _lr \gset
+select test.eq('L11 the reservation uses the governed file name', :'lfile'::text, 'EAUSHADHI_P2400_LIFECYCLE_CHURNA_QC_TEST_REPORT_V01.pdf');
+select test.put_object(:'lpath', 1500, 'v1') as lobj \gset
+select encode(extensions.digest(convert_to('lifecycle report bytes','UTF8'),'sha256'),'hex') as lsha \gset
+select test.login(:'lc_maker');
+select public.rpc_eaushadhi_qc_report_register_v1(:'lres'::uuid, :lprv::bigint, :'lobj'::uuid, 'report.pdf', :'lsha') as lreg \gset
+select test.logout();
+select test.ok('L12 registration records an UNVERIFIED claim only', (select integrity_status from regulatory.eaushadhi_qc_report_reservation where reservation_id = :'lres'::uuid) = 'UNVERIFIED_BYTES');
+-- the Edge verifier recomputes the digest from the stored bytes and records it through the service-only recorder, on behalf of the QC editor
+select test.ok('L13 the trusted recorder verifies the bytes for the QC editor', (select (r->>'integrity_status') = 'VERIFIED_BYTES' from (select public.rpc_eaushadhi_qc_report_record_byte_check_v1(:'lres'::uuid, :'lc_maker'::uuid, :'lobj'::uuid, 'v1', :'lsha', 1500, true) r) q));
+select draft_payload::text as lpay from regulatory.eaushadhi_qc_preparation where preparation_id = :'lprep'::uuid \gset
+select test.login(:'lc_maker');
+create temp table _lq2 as select public.rpc_eaushadhi_qc_preparation_save_v1(:'lprep'::uuid, 2400, 'S1', :lprv::bigint, (:'lpay')::jsonb
+  || jsonb_build_object('report_filename', :'lfile', 'report_sha256', :'lsha', 'report_evidence_note', 'report read against the stored copy')) r;
+grant select on _lq2 to authenticated;
+select test.logout();
+select (r->>'row_version') as lprv2 from _lq2 \gset
+select test.login(:'lc_checker');
+select test.raises('L14 incomplete fact evidence is refused', format($q$select public.rpc_eaushadhi_qc_preparation_verify_v2(%L::uuid, %s, true, '{}'::jsonb)$q$, :'lprep', :lprv2), '23514', 'FACT_EVIDENCE_INCOMPLETE%');
+select public.rpc_eaushadhi_qc_preparation_verify_v2(:'lprep'::uuid, :lprv2::bigint, true, (select jsonb_object_agg(f, jsonb_build_object('supported_by_report', true, 'source_reference', 'Report p.1 '||f))
+  from unnest(array['study_start_date','study_end_date','report_date','testing_protocol','batches','shelf_life_months']) f)) as lver \gset
+select test.logout();
+select test.ok('L15 QC source verified, bound to the checked bytes', (select preparation_status from regulatory.eaushadhi_qc_preparation where preparation_id = :'lprep'::uuid) = 'VERIFIED'
+  and exists (select 1 from regulatory.eaushadhi_qc_evidence_binding where preparation_id = :'lprep'::uuid and verified_sha256 = :'lsha'));
+select test.ok('L15 canonical readiness agrees: QC verified and ready', (test.row(2400)->>'qc_verified')::boolean and test.row(2400)->>'qc_readiness_status' in ('READY','READY_PROVISIONAL'), coalesce(test.row(2400)->>'qc_readiness_status','null'));
+
+-- product verification and final state ----------------------------------------------------------------------------------------------------------------
+select row_version as lpr from regulatory.eaushadhi_product_workflow where product_id = 2400 \gset
+select test.login(:'lc_checker');
+select q.review_status as lpv from public.rpc_eaushadhi_verify_product(2400, :lpr, 'verified end to end') q \gset
+select test.logout();
+select test.eq('L16 product verification accepted', :'lpv'::text, 'VERIFIED');
+select test.ok('L17 canonical readiness at the end: all three stages PREPARED, source, verification and approval COMPLETE, no blockers, next action is the first portal step (nothing entered or submitted)',
+  test.row(2400)->>'pd_prep' = 'PREPARED' and test.row(2400)->>'cp_prep' = 'PREPARED' and test.row(2400)->>'qc_prep' = 'PREPARED'
+  and test.row(2400)->>'source_status' = 'COMPLETE' and test.row(2400)->>'verification_status' = 'COMPLETE' and test.row(2400)->>'approval_status' = 'COMPLETE'
+  and jsonb_array_length(test.row(2400)->'blockers') = 0 and test.row(2400)->>'next_required_action' = 'ENTER_PORTAL_PRODUCT_DETAILS',
+  test.row(2400)->>'overall_status'||' '||(test.row(2400)->>'blockers')||' '||(test.row(2400)->>'next_required_action'));
+select test.eq('L17 no portal entry was made', (select entry_status from regulatory.eaushadhi_product_workflow where product_id = 2400), 'NOT_STARTED');
+
+-- (6) the eligibility guard runs BEFORE the work in every guarded QC wrapper (a guard placed after the return statement would be dead code) ------------
+select test.eq('G1 no public RPC places the working-scope guard after its return statement', (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'rpc_eaushadhi%'
+  and position('working_scope_check' in p.prosrc) > 0 and position('working_scope_check' in p.prosrc) > position('return ' in p.prosrc)), 0::bigint);
+select test.ok('G2 the report reserve and register wrappers are guarded at all', (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('rpc_eaushadhi_qc_report_reserve_v1','rpc_eaushadhi_qc_report_register_v1')
+  and position('working_scope_check' in p.prosrc) > 0) = 2);
+select test.seed_product(2410, 'Held QC Product');
+update regulatory.product_dossier set scope_decision = 'HOLD' where product_id = 2410;
+select test.seed_qc(2410, 'PREPARING') as hprep \gset
+select row_version as hprv from regulatory.eaushadhi_qc_preparation where preparation_id = :'hprep'::uuid \gset
+select test.login(:'lc_maker');
+select test.raises('G3 report reservation is refused for a product on HOLD', format($q$select public.rpc_eaushadhi_qc_report_reserve_v1(2410, %L::uuid, %s)$q$, :'hprep', :hprv), '55000', 'PRODUCT_NOT_IN_SCOPE%');
+select test.logout();
+select test.eq('G3 nothing was reserved for the held product', (select count(*) from regulatory.eaushadhi_qc_report_reservation where product_id = 2410), 0::bigint);
+
 rollback;

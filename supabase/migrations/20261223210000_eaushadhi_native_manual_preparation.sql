@@ -402,13 +402,19 @@ end $f$;
 -- Inserts one canonical guard statement straight after the responsibility check of a legacy RPC (same exact-anchor, idempotent, fail-closed discipline).
 create or replace function pg_temp.ea_guard(p_ident text, p_call text) returns void
 language plpgsql as $f$
-declare v_oid oid; v_def text; v_new text;
+declare v_oid oid; v_def text; v_new text; v_expr text;
 begin
   select p.oid into v_oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname || '.' || p.proname = p_ident;
   if v_oid is null then raise exception 'native-prep guard target missing: %', p_ident; end if;
   v_def := pg_get_functiondef(v_oid);
   if position(p_call in v_def) > 0 then return; end if;
-  if v_def ~ 'eaushadhi_require_responsibility_v1\([^;]*;' then
+  v_expr := (regexp_match(v_def, '(regulatory\.eaushadhi_require_responsibility_v1\(public\.rpc_eaushadhi_require_permission\(true\), ''[A-Z_]+''\))'))[1];
+  if v_expr is not null and v_def ~ 'begin\s+return ' then
+    -- the wrapper is a single RETURN whose argument holds the responsibility call: a statement placed after it would be unreachable. Resolve the actor first, run the
+    -- guard, then return with the same actor (error precedence: permission, responsibility, eligibility, then the work).
+    v_new := replace(v_def, v_expr, 'v_actor');
+    v_new := regexp_replace(v_new, '\mbegin\M(\s+return )', 'declare v_actor uuid;' || E'\nbegin\n  v_actor := ' || v_expr || E';\n  ' || p_call || E'\n  return ');
+  elsif v_def ~ 'eaushadhi_require_responsibility_v1\([^;]*;' then
     v_new := regexp_replace(v_def, '(eaushadhi_require_responsibility_v1\([^;]*;)', '\1' || E'\n  ' || p_call);
   elsif v_def ~ 'rpc_eaushadhi_require_permission\(true\)[^;]*;' then
     v_new := regexp_replace(v_def, '(rpc_eaushadhi_require_permission\(true\)[^;]*;)', '\1' || E'\n  ' || p_call);

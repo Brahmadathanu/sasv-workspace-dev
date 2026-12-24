@@ -2524,7 +2524,7 @@ begin
   set review_status = 'IN_REVIEW',
       reviewed_by = null,
       reviewed_at = null,
-      review_notes = concat_ws(E'\n', nullif(btrim(r.review_notes),''), '[REOPENED] ' || btrim(p_reason)),
+      review_notes = concat_ws(E'\\n', nullif(btrim(r.review_notes),''), '[REOPENED] ' || btrim(p_reason)),
       row_version = r.row_version + 1,
       updated_by = v_user
   where r.source_composition_line_id = p_source_composition_line_id
@@ -2536,7 +2536,7 @@ begin
         verified_by = null,
         verified_at = null,
         row_version = w.row_version + 1,
-        workflow_notes = concat_ws(E'\n', nullif(btrim(w.workflow_notes),''), '[LINE REOPENED] Source line ' || p_source_composition_line_id || ': ' || btrim(p_reason)),
+        workflow_notes = concat_ws(E'\\n', nullif(btrim(w.workflow_notes),''), '[LINE REOPENED] Source line ' || p_source_composition_line_id || ': ' || btrim(p_reason)),
         updated_by = v_user
     where w.product_id = v_row.product_id;
   end if;
@@ -2608,7 +2608,7 @@ begin
       verified_by=case when w.review_status='VERIFIED' then null else w.verified_by end,
       verified_at=case when w.review_status='VERIFIED' then null else w.verified_at end,
       row_version=w.row_version+1,
-      workflow_notes=concat_ws(E'\n',nullif(btrim(w.workflow_notes),''),'[PHARMACOLOGICAL ACTIONS REOPENED] '||btrim(p_reason)),
+      workflow_notes=concat_ws(E'\\n',nullif(btrim(w.workflow_notes),''),'[PHARMACOLOGICAL ACTIONS REOPENED] '||btrim(p_reason)),
       updated_at=now(),
       updated_by=v_user
   where w.product_id=p_product_id
@@ -4640,3 +4640,373 @@ revoke all on function public.rpc_eaushadhi_qc_report_byte_check_target_v1(uuid)
 grant execute on function regulatory.eaushadhi_qc_report_record_byte_check_v1(uuid, uuid, uuid, text, text, bigint, boolean) to service_role;
 grant execute on function public.rpc_eaushadhi_qc_report_record_byte_check_v1(uuid, uuid, uuid, text, text, bigint, boolean) to service_role;
 grant execute on function public.rpc_eaushadhi_qc_report_byte_check_target_v1(uuid) to service_role;
+
+-- ---------------------------------------------------------------------------------------------------------------------------------------------------------
+-- QC preparation / report lifecycle (production definitions captured read-only with pg_get_functiondef on 2026-12-24). The reduced catalog did not carry the
+-- report reserve/register and source-verification functions, nor the preparation event table, so the end-to-end lifecycle test (suite 23) could not drive the
+-- legitimate RPC chain. ACL in production: postgres + service_role only.
+create table if not exists regulatory.eaushadhi_qc_preparation_event (
+  event_id bigint generated always as identity primary key,
+  preparation_id uuid not null references regulatory.eaushadhi_qc_preparation(preparation_id) on delete restrict,
+  event_type text not null check (event_type in ('DRAFT_CREATED','DRAFT_SAVED','SOURCE_VERIFIED','SOURCE_REOPENED')),
+  from_row_version bigint, to_row_version bigint not null, previous_payload jsonb, next_payload jsonb not null, actor uuid not null,
+  recorded_at timestamptz not null default now(),
+  binding_id bigint references regulatory.eaushadhi_qc_evidence_binding(binding_id) on delete restrict);
+
+create or replace function regulatory.eaushadhi_document_filename_slug(p_value text) returns text language sql immutable set search_path to '' as $function$
+  select trim(both '_' from regexp_replace(upper(coalesce(btrim(p_value),'')), '[^A-Z0-9]+', '_', 'g'));
+$function$;
+
+create or replace function regulatory.eaushadhi_qc_preparation_review_v1(p_payload jsonb) returns jsonb
+ language plpgsql stable security definer set search_path to 'public', 'regulatory', 'extensions', 'pg_temp' as $function$
+declare
+  v_reasons text[]:=array[]::text[]; v_key text; v_date text; v_date_value date; v_start date; v_end date; v_report date; v_term_code text; v_batch jsonb;
+  v_seen text[]:=array[]::text[]; v_number text;
+begin
+  if p_payload is null or jsonb_typeof(p_payload)<>'object' then
+    return jsonb_build_object('source_verified_eligible',false,'reasons',jsonb_build_array('PAYLOAD_NOT_OBJECT'));
+  end if;
+  for v_key in select jsonb_object_keys(p_payload) loop
+    if v_key <> all(array['testing_protocol_term_id','other_testing_protocol_text','study_start_date','study_end_date','date_basis','date_evidence_note','shelf_life_months','batches','report_date','report_date_evidence_note','quality_control_mode','source_report_issuer','source_report_approval_no','portal_laboratory_candidate','report_filename','report_sha256','report_evidence_note']) then
+      v_reasons:=array_append(v_reasons,'UNSUPPORTED_KEY_'||v_key);
+    end if;
+  end loop;
+  if nullif(btrim(p_payload->>'testing_protocol_term_id'),'') is null or (p_payload->>'testing_protocol_term_id') !~ '^[0-9]+$' then
+    v_reasons:=array_append(v_reasons,'PROTOCOL_REQUIRED');
+  else
+    select code into v_term_code from regulatory.controlled_term
+    where id=(p_payload->>'testing_protocol_term_id')::bigint and domain_code='QC_PROTOCOL' and is_active;
+    if v_term_code is null then v_reasons:=array_append(v_reasons,'PROTOCOL_INVALID'); end if;
+  end if;
+  if v_term_code='OTHER' and nullif(btrim(p_payload->>'other_testing_protocol_text'),'') is null then
+    v_reasons:=array_append(v_reasons,'OTHER_PROTOCOL_TEXT_REQUIRED');
+  elsif v_term_code is not null and v_term_code<>'OTHER' and nullif(btrim(p_payload->>'other_testing_protocol_text'),'') is not null then
+    v_reasons:=array_append(v_reasons,'OTHER_PROTOCOL_TEXT_UNEXPECTED');
+  end if;
+  for v_key in select unnest(array['study_start_date','study_end_date','report_date']) loop
+    v_date:=p_payload->>v_key;
+    if v_date is null or v_date !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+      v_reasons:=array_append(v_reasons,upper(v_key)||'_REQUIRED_OR_INVALID');
+    else
+      begin
+        v_date_value:=to_date(v_date,'YYYY-MM-DD');
+        if to_char(v_date_value,'YYYY-MM-DD')<>v_date then v_reasons:=array_append(v_reasons,upper(v_key)||'_INVALID');
+        elsif v_key='study_start_date' then v_start:=v_date_value;
+        elsif v_key='study_end_date' then v_end:=v_date_value;
+        else v_report:=v_date_value;
+        end if;
+      exception when others then v_reasons:=array_append(v_reasons,upper(v_key)||'_INVALID');
+      end;
+    end if;
+  end loop;
+  if v_start is not null and v_end is not null and v_end<v_start then v_reasons:=array_append(v_reasons,'STUDY_DATE_ORDER_INVALID'); end if;
+  if v_start is not null and v_report is not null and v_report<v_start then v_reasons:=array_append(v_reasons,'REPORT_DATE_BEFORE_STUDY_START'); end if;
+  if p_payload->>'date_basis' is distinct from 'OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN'
+    and v_term_code='OTHER' and lower(coalesce(p_payload->>'other_testing_protocol_text','')) like '%cross sectional%' then
+    v_reasons:=array_append(v_reasons,'CROSS_SECTIONAL_DATE_BASIS_REQUIRED');
+  end if;
+  if nullif(btrim(p_payload->>'date_evidence_note'),'') is null then v_reasons:=array_append(v_reasons,'MANUAL_DATE_EVIDENCE_REQUIRED'); end if;
+  if nullif(btrim(p_payload->>'report_date_evidence_note'),'') is null then v_reasons:=array_append(v_reasons,'REPORT_DATE_CONFIRMATION_REQUIRED'); end if;
+  if (p_payload->>'shelf_life_months') is null or (p_payload->>'shelf_life_months') !~ '^[0-9]{1,4}$' or (p_payload->>'shelf_life_months')::integer=0 then
+    v_reasons:=array_append(v_reasons,'SHELF_LIFE_REQUIRED');
+  end if;
+  if jsonb_typeof(p_payload->'batches') is distinct from 'array' or jsonb_array_length(coalesce(p_payload->'batches','[]'::jsonb))=0 then
+    v_reasons:=array_append(v_reasons,'BATCHES_REQUIRED');
+  else
+    for v_batch in select value from jsonb_array_elements(p_payload->'batches') loop
+      if jsonb_typeof(v_batch)<>'object' or nullif(btrim(v_batch->>'batch_no'),'') is null then
+        v_reasons:=array_append(v_reasons,'BATCH_NUMBER_REQUIRED');
+      else
+        v_number:=btrim(v_batch->>'batch_no');
+        if v_number=any(v_seen) then v_reasons:=array_append(v_reasons,'DUPLICATE_BATCH_NUMBER'); end if;
+        v_seen:=array_append(v_seen,v_number);
+      end if;
+    end loop;
+  end if;
+  if p_payload->>'quality_control_mode' not in ('IN','OUT') or p_payload->>'quality_control_mode' is null then
+    v_reasons:=array_append(v_reasons,'QC_MODE_REQUIRED');
+  elsif p_payload->>'quality_control_mode'='OUT' and nullif(btrim(p_payload->>'source_report_issuer'),'') is null then
+    v_reasons:=array_append(v_reasons,'SOURCE_REPORT_ISSUER_REQUIRED');
+  end if;
+  if nullif(btrim(p_payload->>'report_filename'),'') is null then v_reasons:=array_append(v_reasons,'REPORT_FILENAME_REQUIRED'); end if;
+  if coalesce(p_payload->>'report_sha256','') !~ '^[0-9a-f]{64}$' then v_reasons:=array_append(v_reasons,'REPORT_SHA256_REQUIRED'); end if;
+  if nullif(btrim(p_payload->>'report_evidence_note'),'') is null then v_reasons:=array_append(v_reasons,'REPORT_EVIDENCE_REQUIRED'); end if;
+  return jsonb_build_object('source_verified_eligible',coalesce(array_length(v_reasons,1),0)=0,'reasons',to_jsonb(v_reasons));
+end $function$;
+
+create or replace function regulatory.eaushadhi_qc_report_reserve_v1(p_product_id integer, p_preparation_id uuid, p_expected_row_version bigint, p_actor uuid) returns jsonb
+ language plpgsql security definer set search_path to 'public', 'regulatory', 'extensions', 'pg_temp' as $function$
+declare v_prep regulatory.eaushadhi_qc_preparation%rowtype;
+ v_name text;v_slug text;v_version integer;v_file text;v_path text;v_new regulatory.eaushadhi_qc_report_reservation%rowtype;
+begin
+ if p_actor is null or p_preparation_id is null or p_expected_row_version is null then
+   raise exception using errcode='22023',message='QC reservation identity required';
+ end if;
+ select * into v_prep from regulatory.eaushadhi_qc_preparation where preparation_id=p_preparation_id for update;
+ if not found or v_prep.product_id is distinct from p_product_id then
+   raise exception using errcode='P0002',message='QC preparation not found for product';
+ end if;
+ if v_prep.row_version is distinct from p_expected_row_version then
+   raise exception using errcode='40001',message='Stale QC preparation version';
+ end if;
+ if not exists(select 1 from regulatory.product_dossier where product_id=p_product_id and scope_decision='IN_SCOPE') then
+   raise exception using errcode='23514',message='Product is not in scope';
+ end if;
+ select coalesce(nullif(btrim(d.portal_product_name),''),p.item) into v_name from regulatory.product_dossier d join public.products p on p.id=d.product_id where d.product_id=p_product_id;
+ v_slug:=regulatory.eaushadhi_document_filename_slug(v_name);
+ if nullif(v_slug,'') is null then v_slug:='PRODUCT'; end if;
+ if v_slug !~ '^[A-Z0-9_]+$' then raise exception using errcode='23514',message='Invalid governed QC report filename slug'; end if;
+ -- Serialize reservations for one preparation, including concurrent callers.
+ perform pg_advisory_xact_lock(hashtextextended('eaushadhi:qc-report:'||p_preparation_id::text,0));
+ select coalesce(max(version_no),0)+1 into v_version from regulatory.eaushadhi_qc_report_reservation where preparation_id=p_preparation_id;
+ v_file:=format('EAUSHADHI_P%s_%s_QC_TEST_REPORT_V%s.pdf',lpad(p_product_id::text,4,'0'),v_slug,lpad(v_version::text,2,'0'));
+ v_path:=format('qc-test-report/%s/%s/%s',p_product_id,p_preparation_id,v_file);
+ insert into regulatory.eaushadhi_qc_report_reservation(preparation_id,product_id,version_no,preparation_row_version,expected_storage_path,expected_file_name,reserved_by)
+ values(p_preparation_id,p_product_id,v_version,p_expected_row_version,v_path,v_file,p_actor) returning * into v_new;
+ insert into regulatory.eaushadhi_qc_report_event(reservation_id,event_type,event_payload,actor)
+ values(v_new.reservation_id,'RESERVED',jsonb_build_object('product_id',p_product_id,'version_no',v_version,'path',v_path),p_actor);
+ return jsonb_build_object('reservation_id',v_new.reservation_id,'product_id',p_product_id,'preparation_id',p_preparation_id,'version_no',v_version,'bucket','eaushadhi-evidence',
+ 'expected_file_name',v_file,'expected_storage_path',v_path,'extension','pdf','integrity_status','UNVERIFIED_BYTES','preparation_row_version',p_expected_row_version);
+end $function$;
+
+create or replace function regulatory.eaushadhi_qc_report_register_v1(p_reservation_id uuid, p_expected_row_version bigint, p_object_id uuid, p_original_upload_file_name text, p_claimed_sha256 text, p_actor uuid) returns jsonb
+ language plpgsql security definer set search_path to 'public', 'regulatory', 'storage', 'extensions', 'pg_temp' as $function$
+declare v_res regulatory.eaushadhi_qc_report_reservation%rowtype; v_prep regulatory.eaushadhi_qc_preparation%rowtype;
+ v_object storage.objects%rowtype;v_asset_id bigint; v_size bigint;v_mime text;v_prep_id uuid;
+begin
+ if p_actor is null or p_reservation_id is null or p_object_id is null or p_expected_row_version is null or nullif(btrim(p_original_upload_file_name),'') is null
+   or p_claimed_sha256 !~ '^[0-9a-f]{64}$' or p_claimed_sha256 is null then
+   raise exception using errcode='22023',message='Invalid QC report registration arguments';
+ end if;
+ select r.preparation_id into v_prep_id from regulatory.eaushadhi_qc_report_reservation r where r.reservation_id=p_reservation_id;
+ if not found then raise exception using errcode='P0002',message='QC report reservation missing'; end if;
+ select * into v_prep from regulatory.eaushadhi_qc_preparation where preparation_id=v_prep_id for update;
+ select * into v_res from regulatory.eaushadhi_qc_report_reservation where reservation_id=p_reservation_id for update;
+ if not found then raise exception using errcode='P0002',message='QC report reservation missing'; end if;
+ if v_res.preparation_id is distinct from v_prep_id or v_prep.product_id<>v_res.product_id or v_prep.row_version is distinct from p_expected_row_version or
+   v_res.preparation_row_version is distinct from p_expected_row_version then
+   raise exception using errcode='40001',message='Stale or mismatched QC preparation';
+ end if;
+ select * into v_object from storage.objects where id=p_object_id and bucket_id=v_res.expected_bucket and name=v_res.expected_storage_path and archived_at is null and coalesce(is_delete_marker,false)=false;
+ if not found then raise exception using errcode='23514',message='Reserved QC storage object missing'; end if;
+ v_mime:=lower(coalesce(v_object.metadata->>'mimetype',''));
+ if v_mime<>'application/pdf' then raise exception using errcode='23514',message='QC report must be PDF'; end if;
+ if coalesce(v_object.metadata->>'size','') !~ '^[0-9]+$' then raise exception using errcode='23514',message='QC report object size is unavailable'; end if;
+ v_size:=(v_object.metadata->>'size')::bigint;
+ if v_size<=0 or v_size>2097152 then raise exception using errcode='23514',message='QC PDF must be 2 MB or smaller'; end if;
+ if v_res.status='REGISTERED' then
+   if v_res.storage_object_id=p_object_id and v_res.claimed_sha256=p_claimed_sha256 and v_res.original_upload_file_name=p_original_upload_file_name
+     and v_res.storage_object_version is not distinct from v_object.version
+     and exists(select 1 from regulatory.document_asset da where da.id=v_res.document_asset_id and da.is_active and da.document_type='QC_TEST_REPORT' and da.file_size_bytes=v_size
+       and da.mime_type='application/pdf' and da.storage_bucket=v_res.expected_bucket and da.storage_path=v_res.expected_storage_path and da.content_sha256=p_claimed_sha256) then
+     return jsonb_build_object('reservation_id',v_res.reservation_id,'document_asset_id',v_res.document_asset_id,'integrity_status',v_res.integrity_status,'idempotent',true);
+   end if;
+   raise exception using errcode='23505',message='Conflicting QC report registration';
+ end if;
+ if v_res.status<>'RESERVED' then raise exception using errcode='23514',message='QC reservation is not active'; end if;
+ -- Important: this is unverified caller-supplied SHA, NOT a hash of stored bytes.
+ insert into regulatory.document_asset(document_type,storage_bucket,storage_path,original_file_name,mime_type,file_size_bytes,content_sha256,generation_status,is_active,metadata_json,created_by)
+ values('QC_TEST_REPORT',v_res.expected_bucket,v_res.expected_storage_path,v_res.expected_file_name,'application/pdf',v_size,p_claimed_sha256,'PENDING',true,
+ jsonb_build_object('qc_preparation_id',v_res.preparation_id,'qc_reservation_id',v_res.reservation_id,'original_upload_file_name',p_original_upload_file_name,
+ 'storage_object_id',v_object.id,'storage_object_version',v_object.version,'integrity_status','UNVERIFIED_BYTES'),p_actor) returning id into v_asset_id;
+ update regulatory.eaushadhi_qc_report_reservation set status='REGISTERED',document_asset_id=v_asset_id,storage_object_id=v_object.id,storage_object_version=v_object.version,
+ original_upload_file_name=p_original_upload_file_name,claimed_sha256=p_claimed_sha256,registered_by=p_actor,registered_at=now() where reservation_id=p_reservation_id;
+ insert into regulatory.eaushadhi_qc_report_event(reservation_id,event_type,event_payload,actor)
+ values(p_reservation_id,'REGISTERED',jsonb_build_object('document_asset_id',v_asset_id,'storage_object_id',v_object.id,'storage_object_version',v_object.version,'integrity_status','UNVERIFIED_BYTES'),p_actor);
+ return jsonb_build_object('reservation_id',p_reservation_id,'document_asset_id',v_asset_id,'integrity_status','UNVERIFIED_BYTES','idempotent',false);
+end $function$;
+
+create or replace function regulatory.eaushadhi_qc_preparation_verify_v2(p_preparation_id uuid, p_expected_row_version bigint, p_attest boolean, p_fact_evidence jsonb, p_actor uuid) returns jsonb
+ language plpgsql security definer set search_path to 'public', 'regulatory', 'extensions', 'pg_temp' as $function$
+declare v_row regulatory.eaushadhi_qc_preparation%rowtype; r regulatory.eaushadhi_qc_report_reservation%rowtype;
+  v_review jsonb; v_hash text; v_evt bigint; v_binding bigint; v_fact text[]; v_obj_ok boolean;
+begin
+  if p_actor is null or p_preparation_id is null or p_expected_row_version is null then raise exception using errcode='22023', message='Actor, draft ID and version required'; end if;
+  select * into v_row from regulatory.eaushadhi_qc_preparation where preparation_id=p_preparation_id for update;
+  if not found then raise exception using errcode='P0002', message='QC draft missing'; end if;
+  if v_row.row_version is distinct from p_expected_row_version then raise exception using errcode='40001', message='Stale QC draft version'; end if;
+  if v_row.preparation_status='VERIFIED' then raise exception using errcode='23514', message='QC draft already source verified'; end if;
+  v_review := regulatory.eaushadhi_qc_preparation_review_v1(v_row.draft_payload);
+  if (v_review->>'source_verified_eligible')::boolean is distinct from true then raise exception using errcode='23514', message='QC draft source verification requires complete human-entered fields'; end if;
+  if p_attest is distinct from true then raise exception using errcode='23514', message='ATTESTATION_REQUIRED'; end if;
+  v_fact := regulatory.eaushadhi_qc_fact_evidence_reasons_v1(p_fact_evidence);
+  if cardinality(v_fact) > 0 then raise exception using errcode='23514', message='FACT_EVIDENCE_INCOMPLETE: '||array_to_string(v_fact, ','); end if;
+  select * into r from regulatory.eaushadhi_qc_report_reservation where preparation_id=v_row.preparation_id and status='REGISTERED' order by version_no desc limit 1 for share;
+  if not found then raise exception using errcode='23514', message='REPORT_NOT_REGISTERED'; end if;
+  if r.product_id <> v_row.product_id then raise exception using errcode='23514', message='REPORT_PRODUCT_MISMATCH'; end if;
+  if r.integrity_status <> 'VERIFIED_BYTES' then raise exception using errcode='23514', message='REPORT_BYTES_NOT_VERIFIED'; end if;
+  if (v_row.draft_payload->>'report_sha256') is distinct from r.verified_sha256 then raise exception using errcode='23514', message='PAYLOAD_SHA_NOT_VERIFIED_BYTES'; end if;
+  if (v_row.draft_payload->>'report_filename') is distinct from r.expected_file_name then raise exception using errcode='23514', message='PAYLOAD_FILENAME_MISMATCH'; end if;
+  select exists(select 1 from storage.objects o where o.id=r.storage_object_id and o.bucket_id=r.expected_bucket and o.name=r.expected_storage_path
+       and o.version=r.storage_object_version and o.archived_at is null and coalesce(o.is_delete_marker,false)=false and (o.metadata->>'size') = r.verified_size_bytes::text) into v_obj_ok;
+  if not v_obj_ok then raise exception using errcode='40001', message='OBJECT_CHANGED_OR_MISSING'; end if;
+  if not exists(select 1 from regulatory.document_asset da where da.id=r.document_asset_id and da.is_active and da.generation_status='VERIFIED' and da.metadata_json->>'verified_sha256'=r.verified_sha256) then
+    raise exception using errcode='23514', message='ASSET_NOT_VERIFIED'; end if;
+  select event_id into v_evt from regulatory.eaushadhi_qc_report_event where reservation_id=r.reservation_id and event_type='BYTES_VERIFIED' order by event_id desc limit 1;
+  if v_evt is null then raise exception using errcode='23514', message='BYTE_EVENT_MISSING'; end if;
+  v_hash := encode(extensions.digest(convert_to(v_row.draft_payload::text,'UTF8'),'sha256'),'hex');
+  update regulatory.eaushadhi_qc_preparation set preparation_status='VERIFIED', verified_payload_hash=v_hash, verified_by=p_actor, verified_at=now(), row_version=row_version+1, updated_at=now(), updated_by=p_actor
+   where preparation_id=p_preparation_id returning * into v_row;
+  insert into regulatory.eaushadhi_qc_evidence_binding(preparation_id, preparation_row_version, verified_payload_hash, reservation_id, report_version_no, document_asset_id, storage_bucket, storage_path, storage_object_id,
+     storage_object_version, verified_sha256, verified_size_bytes, bytes_checked_at, byte_event_id, attested_reviewed_against_report, fact_evidence, bound_by)
+  values (v_row.preparation_id, v_row.row_version, v_hash, r.reservation_id, r.version_no, r.document_asset_id, r.expected_bucket, r.expected_storage_path, r.storage_object_id, r.storage_object_version, r.verified_sha256,
+     r.verified_size_bytes, r.bytes_checked_at, v_evt, true, p_fact_evidence, p_actor) returning binding_id into v_binding;
+  insert into regulatory.eaushadhi_qc_preparation_event(preparation_id, event_type, from_row_version, to_row_version, previous_payload, next_payload, actor, binding_id)
+  values (v_row.preparation_id, 'SOURCE_VERIFIED', v_row.row_version-1, v_row.row_version, v_row.draft_payload, v_row.draft_payload, p_actor, v_binding);
+  return jsonb_build_object('preparation_id', v_row.preparation_id, 'row_version', v_row.row_version, 'preparation_status', v_row.preparation_status, 'verified_payload_hash', v_hash, 'binding_id', v_binding,
+     'reservation_id', r.reservation_id, 'verified_sha256', r.verified_sha256);
+end $function$;
+
+revoke all on function regulatory.eaushadhi_qc_report_reserve_v1(integer, uuid, bigint, uuid) from public, anon, authenticated;
+revoke all on function regulatory.eaushadhi_qc_report_register_v1(uuid, bigint, uuid, text, text, uuid) from public, anon, authenticated;
+revoke all on function regulatory.eaushadhi_qc_preparation_verify_v2(uuid, bigint, boolean, jsonb, uuid) from public, anon, authenticated;
+revoke all on function regulatory.eaushadhi_qc_preparation_review_v1(jsonb) from public, anon, authenticated;
+grant execute on function regulatory.eaushadhi_qc_report_reserve_v1(integer, uuid, bigint, uuid) to service_role;
+grant execute on function regulatory.eaushadhi_qc_report_register_v1(uuid, bigint, uuid, text, text, uuid) to service_role;
+grant execute on function regulatory.eaushadhi_qc_preparation_verify_v2(uuid, bigint, boolean, jsonb, uuid) to service_role;
+grant execute on function regulatory.eaushadhi_qc_preparation_review_v1(jsonb) to service_role;
+
+-- Governed document upload contract (production definition captured read-only 2026-12-24; ACL postgres, authenticated, service_role).
+create or replace function public.rpc_eaushadhi_document_upload_contract(p_product_id integer, p_document_purpose text, p_extension text default 'pdf')
+ returns table(product_id integer, document_purpose text, version_no integer, expected_file_name text, expected_storage_path text, extension text)
+ language plpgsql security definer set search_path to 'public', 'regulatory', 'pg_temp' as $function$
+declare v_name text; v_slug text; v_ext text; v_version integer; v_purpose text;
+begin
+  perform public.rpc_eaushadhi_require_permission(false);
+  v_purpose := upper(btrim(coalesce(p_document_purpose,'')));
+  if v_purpose <> 'APPROVED_PRODUCT_COPY' then raise exception 'Unsupported governed e-Aushadhi document purpose: %', p_document_purpose; end if;
+  v_ext := lower(ltrim(btrim(coalesce(p_extension,'pdf')), '.'));
+  if v_ext not in ('pdf','jpg','jpeg','png') then raise exception 'Unsupported evidence file extension: %', p_extension; end if;
+  select coalesce(nullif(btrim(d.portal_product_name),''), p.item) into v_name from regulatory.product_dossier d join public.products p on p.id=d.product_id
+   where d.product_id=p_product_id and d.scope_decision='IN_SCOPE';
+  if v_name is null then raise exception 'In-scope e-Aushadhi product not found: %', p_product_id; end if;
+  v_slug := regulatory.eaushadhi_document_filename_slug(v_name);
+  if nullif(v_slug,'') is null then v_slug := 'PRODUCT'; end if;
+  select count(*)::integer + 1 into v_version from regulatory.product_document pd where pd.product_id=p_product_id and pd.document_purpose=v_purpose;
+  return query select p_product_id, v_purpose, v_version,
+    format('EAUSHADHI_P%s_%s_APPROVED_PRODUCT_COPY_V%s.%s', lpad(p_product_id::text,4,'0'), v_slug, lpad(v_version::text,2,'0'), v_ext),
+    format('approved-product-copy/%s/%s', p_product_id, format('EAUSHADHI_P%s_%s_APPROVED_PRODUCT_COPY_V%s.%s', lpad(p_product_id::text,4,'0'), v_slug, lpad(v_version::text,2,'0'), v_ext)),
+    v_ext;
+end; $function$;
+revoke all on function public.rpc_eaushadhi_document_upload_contract(integer,text,text) from public, anon;
+grant execute on function public.rpc_eaushadhi_document_upload_contract(integer,text,text) to authenticated, service_role;
+
+-- Legacy product-verification chain (production definitions captured read-only 2026-12-24). rpc_eaushadhi_verify_product delegates to the legacy function,
+-- which reads the legacy readiness view; both were absent from the reduced catalog. ACL in production: legacy function postgres only.
+create or replace view regulatory.v_eaushadhi_product_readiness as
+ WITH lr AS (
+         SELECT eaushadhi_line_review.product_id,
+            (count(*))::integer AS composition_lines,
+            (count(*) FILTER (WHERE (eaushadhi_line_review.review_status = 'VERIFIED'::text)))::integer AS verified_lines,
+            (count(*) FILTER (WHERE (eaushadhi_line_review.review_status <> 'VERIFIED'::text)))::integer AS pending_lines
+           FROM regulatory.eaushadhi_line_review
+          GROUP BY eaushadhi_line_review.product_id
+        ), issues AS (
+         SELECT reconciliation_issue.product_id,
+            (count(*) FILTER (WHERE ((reconciliation_issue.status = ANY (ARRAY['OPEN'::text, 'IN_REVIEW'::text])) AND (reconciliation_issue.severity = 'BLOCKER'::text))))::integer AS open_blockers,
+            (count(*) FILTER (WHERE ((reconciliation_issue.status = ANY (ARRAY['OPEN'::text, 'IN_REVIEW'::text])) AND (reconciliation_issue.issue_code ~~ 'PORTAL_%'::text))))::integer AS open_portal_issues
+           FROM regulatory.reconciliation_issue
+          GROUP BY reconciliation_issue.product_id
+        ), classif AS (
+         SELECT cr.product_id, cr.review_status, cr.selected_product_type_option_id, cr.selected_product_category_option_id, cr.selected_product_subtype_option_id, cr.selected_subtype_mode,
+            ((cr.review_status = 'VERIFIED'::text) AND (cr.selected_product_type_option_id IS NOT NULL) AND (cr.selected_product_category_option_id IS NOT NULL) AND (cr.selected_subtype_mode = ANY (ARRAY['OPTION'::text, 'BLANK'::text])) AND (((cr.selected_subtype_mode = 'OPTION'::text) AND (cr.selected_product_subtype_option_id IS NOT NULL)) OR ((cr.selected_subtype_mode = 'BLANK'::text) AND (cr.selected_product_subtype_option_id IS NULL)))) AS classification_review_complete
+           FROM regulatory.eaushadhi_product_classification_review cr
+        ), portal_text AS (
+         SELECT pr.product_id,
+            ((pr.diseases_conditions_portal_review_status = 'VERIFIED'::text) AND (NULLIF(btrim(pr.selected_diseases_conditions_portal_text), ''::text) IS NOT NULL)) AS portal_text_review_complete
+           FROM regulatory.eaushadhi_product_review pr
+        )
+ SELECT w.product_id, p.item AS product_name, w.review_status, w.entry_status,
+    COALESCE(lr.composition_lines, 0) AS composition_lines, COALESCE(lr.verified_lines, 0) AS verified_lines, COALESCE(lr.pending_lines, 0) AS pending_lines,
+    COALESCE(i.open_blockers, 0) AS open_blockers, COALESCE(i.open_portal_issues, 0) AS open_portal_issues,
+    COALESCE(dr.is_ready_for_product_entry, false) AS dossier_ready,
+    ((COALESCE(lr.composition_lines, 0) > 0) AND (COALESCE(lr.pending_lines, 0) = 0)) AS composition_review_complete,
+    ((w.review_status = 'VERIFIED'::text) AND (COALESCE(lr.composition_lines, 0) > 0) AND (COALESCE(lr.pending_lines, 0) = 0) AND (COALESCE(i.open_blockers, 0) = 0) AND COALESCE(dr.is_ready_for_product_entry, false) AND COALESCE(classif.classification_review_complete, false) AND COALESCE(portal_text.portal_text_review_complete, false) AND (w.entry_status = 'NOT_STARTED'::text)) AS is_ready_for_entry,
+    COALESCE(classif.classification_review_complete, false) AS classification_review_complete,
+    COALESCE(classif.review_status, 'PENDING'::text) AS classification_review_status,
+    COALESCE(portal_text.portal_text_review_complete, false) AS portal_text_review_complete
+   FROM ((((((regulatory.eaushadhi_product_workflow w
+     JOIN public.products p ON ((p.id = w.product_id)))
+     LEFT JOIN lr ON ((lr.product_id = w.product_id)))
+     LEFT JOIN issues i ON ((i.product_id = w.product_id)))
+     LEFT JOIN regulatory.v_product_dossier_readiness dr ON ((dr.product_id = w.product_id)))
+     LEFT JOIN classif ON ((classif.product_id = w.product_id)))
+     LEFT JOIN portal_text ON ((portal_text.product_id = w.product_id)));
+
+create or replace function public.rpc_eaushadhi_verify_product_legacy_v1(p_product_id integer, p_expected_row_version bigint, p_notes text default null)
+ returns table(product_id integer, review_status text, row_version bigint, verified_at timestamp with time zone)
+ language plpgsql security definer set search_path to 'public', 'regulatory', 'pg_temp' as $function$
+declare v_user uuid; v_w regulatory.eaushadhi_product_workflow%rowtype; v_ready regulatory.v_eaushadhi_product_readiness%rowtype; v_total int; v_pending int; v_blockers int;
+begin
+  v_user := public.rpc_eaushadhi_require_permission(true);
+  select w.* into v_w from regulatory.eaushadhi_product_workflow w where w.product_id = p_product_id for update;
+  if not found then raise exception 'e-Aushadhi workflow product not found: %', p_product_id; end if;
+  if v_w.row_version <> p_expected_row_version then
+    raise exception using errcode = '40001', message = format('Product workflow changed; expected version %s, current version %s', p_expected_row_version, v_w.row_version); end if;
+  if coalesce(v_w.entry_status, 'NOT_STARTED') <> 'NOT_STARTED' then
+    raise exception using errcode='55000', message='Portal entry has already started. Internal product verification must be completed before portal entry.'; end if;
+  select r.* into v_ready from regulatory.v_eaushadhi_product_readiness r where r.product_id = p_product_id;
+  if not found then raise exception 'e-Aushadhi readiness row not found for product %', p_product_id; end if;
+  if coalesce(v_ready.dossier_ready, false) is not true then raise exception 'Product dossier is not complete for internal verification'; end if;
+  select count(*)::int, count(*) filter (where lr.review_status <> 'VERIFIED')::int into v_total, v_pending from regulatory.eaushadhi_line_review lr where lr.product_id = p_product_id;
+  if v_total = 0 then raise exception 'Product has no composition review lines'; end if;
+  if v_pending > 0 then raise exception 'Product still has % unverified composition line(s)', v_pending; end if;
+  select count(*)::int into v_blockers from regulatory.reconciliation_issue ri where ri.product_id = p_product_id and ri.status in ('OPEN','IN_REVIEW') and ri.severity = 'BLOCKER';
+  if v_blockers > 0 then raise exception 'Product still has % open blocker issue(s)', v_blockers; end if;
+  update regulatory.eaushadhi_product_workflow w set review_status = 'VERIFIED', verified_by = v_user, verified_at = now(), workflow_notes = nullif(btrim(p_notes),''),
+      row_version = w.row_version + 1, updated_by = v_user where w.product_id = p_product_id returning w.* into v_w;
+  return query select v_w.product_id, v_w.review_status, v_w.row_version, v_w.verified_at;
+end; $function$;
+revoke all on function public.rpc_eaushadhi_verify_product_legacy_v1(integer,bigint,text) from public, anon, authenticated;
+
+-- Reference terminology verification RPCs (production definitions captured read-only 2026-12-24; ACL postgres, authenticated, service_role).
+create or replace function public.rpc_eaushadhi_reference_mapping_verify(p_mapping_id bigint, p_expected_status text, p_portal_option_id bigint, p_mapping_reason text default null)
+ returns table(mapping_id bigint, mapping_status text, portal_option_id bigint, portal_external_id text, portal_label text, verified_by uuid, verified_at timestamp with time zone)
+ language plpgsql security definer set search_path to 'public', 'regulatory', 'extensions', 'pg_temp' as $function$
+declare v_actor uuid; v_mapping regulatory.term_portal_mapping%rowtype; v_original_option regulatory.portal_option%rowtype; v_option regulatory.portal_option%rowtype;
+begin
+  v_actor := public.rpc_eaushadhi_require_permission(true);
+  select * into strict v_mapping from regulatory.term_portal_mapping where id = p_mapping_id for update;
+  if v_mapping.mapping_status is distinct from upper(btrim(coalesce(p_expected_status, ''))) then raise exception 'Reference mapping state changed; reload before verifying' using errcode = '40001'; end if;
+  if v_mapping.mapping_status <> 'DRAFT' then raise exception 'Only a DRAFT reference mapping may transition to VERIFIED' using errcode = '22023'; end if;
+  if v_mapping.portal_code <> 'E_AUSHADHI' or (v_mapping.effective_from is not null and v_mapping.effective_from > now()) or (v_mapping.effective_to is not null and v_mapping.effective_to <= now()) then
+    raise exception 'Mapping is not a current E_AUSHADHI mapping' using errcode = '22023'; end if;
+  if not exists (select 1 from regulatory.controlled_term ct where ct.id = v_mapping.controlled_term_id and ct.domain_code = 'REFERENCE_WORK' and ct.is_active = true) then
+    raise exception 'Mapping controlled term must be an active REFERENCE_WORK term' using errcode = '22023'; end if;
+  select * into v_original_option from regulatory.portal_option where id = v_mapping.portal_option_id;
+  select * into strict v_option from regulatory.portal_option where id = p_portal_option_id;
+  if v_option.portal_code <> 'E_AUSHADHI' or v_option.domain_code <> 'REFERENCE' or not v_option.is_active or v_option.external_id = '-1' then
+    raise exception 'Selected portal option must be an active E_AUSHADHI REFERENCE option' using errcode = '22023'; end if;
+  update regulatory.term_portal_mapping m set portal_option_id = v_option.id, mapping_status = 'VERIFIED', mapping_reason = coalesce(nullif(btrim(p_mapping_reason), ''), m.mapping_reason),
+      match_basis = case when v_option.id = v_mapping.portal_option_id then m.match_basis else 'MANUAL' end,
+      comparison_evidence = case when v_option.id = v_mapping.portal_option_id then m.comparison_evidence else coalesce(m.comparison_evidence, '{}'::jsonb) || jsonb_build_object(
+          'original_suggested_portal_option_id', v_original_option.id, 'original_suggested_external_id', v_original_option.external_id, 'original_suggested_label', v_original_option.label,
+          'verified_portal_option_id', v_option.id, 'verified_external_id', v_option.external_id, 'verified_label', v_option.label, 'verification_mode', 'MANUAL_SELECTION') end,
+      verified_by = v_actor, verified_at = now()
+  where m.id = v_mapping.id;
+  return query select v_mapping.id, 'VERIFIED'::text, v_option.id, v_option.external_id, v_option.label, v_actor, now();
+end $function$;
+
+create or replace function public.rpc_eaushadhi_reference_alias_verify(p_alias_mapping_id bigint, p_expected_status text, p_controlled_term_id bigint)
+ returns table(alias_mapping_id bigint, mapping_status text, canonical_term_id bigint, canonical_code text, canonical_label text, match_basis text, verified_by uuid, verified_at timestamp with time zone)
+ language plpgsql security definer set search_path to '' as $function$
+declare v_actor uuid; v_alias regulatory.controlled_term_alias%rowtype; v_original_term regulatory.controlled_term%rowtype; v_selected_term regulatory.controlled_term%rowtype;
+  v_now timestamptz := now(); v_basis text; v_evidence jsonb;
+begin
+  v_actor := public.rpc_eaushadhi_require_permission(true);
+  select * into strict v_alias from regulatory.controlled_term_alias where id=p_alias_mapping_id for update;
+  if v_alias.mapping_status is distinct from upper(btrim(coalesce(p_expected_status,''))) then raise exception 'Reference alias state changed; reload before verifying' using errcode='40001'; end if;
+  if v_alias.mapping_status <> 'DRAFT' then raise exception 'Only a DRAFT reference alias may transition to VERIFIED' using errcode='22023'; end if;
+  if (v_alias.effective_from is not null and v_alias.effective_from > v_now) or (v_alias.effective_to is not null and v_alias.effective_to <= v_now) then
+    raise exception 'Reference alias is not currently effective' using errcode='22023'; end if;
+  select * into strict v_original_term from regulatory.controlled_term where id=v_alias.controlled_term_id and domain_code='REFERENCE_WORK' and is_active=true;
+  select * into strict v_selected_term from regulatory.controlled_term where id=p_controlled_term_id and domain_code='REFERENCE_WORK' and is_active=true;
+  if v_selected_term.id=v_original_term.id then v_basis := v_alias.match_basis; v_evidence := v_alias.comparison_evidence;
+  else v_basis := 'MANUAL'; v_evidence := coalesce(v_alias.comparison_evidence,'{}'::jsonb) || jsonb_build_object('original_suggested_term_id', v_original_term.id, 'original_suggested_code', v_original_term.code,
+        'original_suggested_label', v_original_term.label, 'verified_term_id', v_selected_term.id, 'verified_code', v_selected_term.code, 'verified_label', v_selected_term.label, 'verification_mode', 'MANUAL_SELECTION'); end if;
+  update regulatory.controlled_term_alias a set controlled_term_id=v_selected_term.id, mapping_status='VERIFIED', match_basis=v_basis, comparison_evidence=v_evidence, verified_by=v_actor, verified_at=v_now, updated_by=v_actor
+   where a.id=v_alias.id;
+  return query select v_alias.id, 'VERIFIED'::text, v_selected_term.id, v_selected_term.code, v_selected_term.label, v_basis, v_actor, v_now;
+end $function$;
+grant execute on function public.rpc_eaushadhi_reference_mapping_verify(bigint,text,bigint,text) to authenticated, service_role;
+grant execute on function public.rpc_eaushadhi_reference_alias_verify(bigint,text,bigint) to authenticated, service_role;
