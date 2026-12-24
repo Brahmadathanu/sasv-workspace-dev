@@ -156,19 +156,18 @@ export function boardHtml(item, { portalAvailable = false } = {}) {
     key: s.tab,
     name: s.label,
     tab: s.tab,
-    summary: s.portalVerified ? "Verified on portal" : s.approval.label,
+    summary: "",
     steps: stepsHtml(s),
     rows: [],
     reqs: buckets[s.tab] || [],
   }));
   const d = documentsStateOf(item);
-  const dc = d.supportRequired ? d.support : d.approved;
   const docRow = (label, info, ok) => itemRow({ kind: ok ? "ok" : info.tone === "danger" ? "bad" : "warn", label, state: info.label, hidden: `${label}: ` });
   lanes.push({
     key: "documents",
     name: "Documents",
     tab: "documents",
-    summary: d.supportRequired && d.support.label === "Verified" ? "Documents verified" : dc.label,
+    summary: "",
     steps: "",
     rows: [docRow("Approved product copy", d.approved, d.approved.tone === "success" || d.approved.code === "REGISTERED"), ...(d.supportRequired ? [docRow("Shelf-life support", d.support, d.support.tone === "success")] : [])],
     reqs: buckets.documents,
