@@ -663,5 +663,37 @@ BEGIN
 END $$;
 \ir ../../supabase/migrations/20261224150000_periodic_pipeline_gate_alias_fix_641.sql
 DO $$ BEGIN RAISE NOTICE 'OK S5 the correction is idempotent'; END $$;
+-- S6 permission matrix: both queue rights, either right alone, neither, and restricted reporting access.  The failure above was reachable only with BOTH rights, so every
+-- combination is exercised for every kind and every section that reads the queue evidence, and the VISIBILITY (who receives the gate enrichment) is asserted, not only success.
+DO $$
+DECLARE k text; sec text; cs text; os text; ops jsonb; caps jsonb; c jsonb; r jsonb; enrich boolean; both_rights boolean; mat boolean; n int:=0;
+BEGIN
+ FOREACH k IN ARRAY ARRAY['daily','weekly','monthly'] LOOP
+  FOREACH os IN ARRAY ARRAY['both','queue','board','neither'] LOOP
+   FOREACH cs IN ARRAY ARRAY['materials+production','production','none'] LOOP
+    ops:=CASE os WHEN 'both' THEN '{"production-execution-queue":true,"mrp-material-board":true}'::jsonb WHEN 'queue' THEN '{"production-execution-queue":true}'::jsonb
+         WHEN 'board' THEN '{"mrp-material-board":true}'::jsonb ELSE '{}'::jsonb END;
+    caps:=CASE cs WHEN 'materials+production' THEN '{"lenses":{"materials":{"view":true},"production":{"view":true}}}'::jsonb WHEN 'production' THEN '{"lenses":{"production":{"view":true}}}'::jsonb
+          ELSE '{"lenses":{}}'::jsonb END;
+    c:=jsonb_build_object('report_id','fx','kind',k,'from',current_date,'to',current_date,'mtd_from',date_trunc('month',current_date)::date,'capabilities',caps);
+    both_rights:=os='both'; mat:=cs='materials+production';
+    FOREACH sec IN ARRAY ARRAY['pipeline','material_shortages','exception_diagnostics'] LOOP
+     r:=periodic_private.section_v1(c,ops,sec,200,0,true);   -- must never raise, whatever the rights
+     PERFORM pg_temp.fail_if(r->>'section'<>sec,'S6 envelope '||k||'/'||os||'/'||cs||'/'||sec);
+     n:=n+1;
+    END LOOP;
+    r:=periodic_private.section_v1(c,ops,'pipeline',200,0,true);
+    enrich:=(r#>'{data,queue_gate_evidence}') IS NOT NULL;
+    PERFORM pg_temp.fail_if(enrich IS DISTINCT FROM (both_rights AND mat),format('S6 visibility: gate enrichment for ops=%s caps=%s kind=%s is %s',os,cs,k,enrich));
+    PERFORM pg_temp.fail_if(NOT both_rights AND (r#>'{data,active_queue_coverage}') IS NOT NULL,'S6 coverage leaked to '||os||'/'||cs);
+    -- restricted reporting access: with no lens at all no row-level data may be returned
+    IF cs='none' THEN
+     PERFORM pg_temp.fail_if(coalesce(jsonb_array_length(r#>'{data,rows}'),0)>0 AND r->>'status'<>'WITHHELD','S6 restricted access must not return rows ('||os||'/'||k||'): '||left(r::text,200));
+    END IF;
+   END LOOP;
+  END LOOP;
+ END LOOP;
+ RAISE NOTICE 'OK S6 permission matrix: % section calls over 3 kinds x 4 right combinations x 3 lens sets; enrichment only with both rights plus the materials lens; nothing raised', n;
+END $$;
 DO $$ BEGIN RAISE NOTICE 'IND_FINAL_641_PASS'; END $$;
 ROLLBACK TO SAVEPOINT ind_final_641;

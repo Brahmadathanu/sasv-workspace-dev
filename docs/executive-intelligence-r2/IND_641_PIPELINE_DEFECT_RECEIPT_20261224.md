@@ -1,6 +1,6 @@
 # Issue #641: report generation failure found at owner acceptance of PR #682 (2026-12-24)
 
-Result: **server defect, not a client defect. Production database untouched. A correction is proposed below and needs your approval before any apply.**
+Result: **server defect, not a client defect.** Originally written before any production change; the owner then authorised the correction, which is now **applied**: see `IND_641_PIPELINE_FIX_DEPLOYMENT_RECEIPT_20261224.md`.
 
 ## 1. The actual error (production, read-only, as the owner probe account, rolled back)
 
