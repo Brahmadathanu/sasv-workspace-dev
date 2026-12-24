@@ -7,7 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { startServer, launch, openApp } from "./harness.mjs";
-import { IND_EI_INTEGRATION_BRANCH, IND_EI_INTEGRATION_SERVER_BLOBS } from "../../wp10-g2-safeguards/ind-ei-integration-641-pins.mjs";
+import { IND_EI_INTEGRATION_BRANCH, IND_EI_INTEGRATION_SERVER_BLOBS } from "../../wp10-g2-safeguards/ei-approved-delta.mjs";
 
 const root = new URL("../../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8");

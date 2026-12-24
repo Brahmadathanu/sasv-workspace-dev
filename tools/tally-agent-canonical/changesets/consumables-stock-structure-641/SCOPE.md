@@ -25,5 +25,3 @@ A stock/DSP response with no items is a confirmed-empty success only if it carri
 
 ## Install and rollback
 Install: apply the patch to the agent files and reinstall with the existing `install_agent_files.py`. Rollback: reinstall the previous `tally_source_validate.py`. Regression: `TALLY_VALIDATOR_PATH=<patched> pytest tests/test_validator_patch.py changesets/consumables-stock-structure-641/test_stock_dsp_structure.py`.
-
-> **SUPERSEDED (23 Dec 2026):** replaced by `changesets/ind-canonical-641/`. Do not install this patch; the live validator differs from the base it targets.
