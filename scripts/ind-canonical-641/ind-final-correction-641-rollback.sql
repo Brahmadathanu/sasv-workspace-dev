@@ -14,11 +14,11 @@ BEGIN
   RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: the PEC planner changed; refusing'; END IF;
  -- the post-image must be exactly what the migration produced: a later change is reviewed by a person, never overwritten
  FOR r IN SELECT * FROM (VALUES
-  ('app_private.ind_fy_close_readiness_v1(date)','c58114e5df31a021e0056fdea89ea4a5'),
+  ('app_private.ind_fy_close_readiness_v1(date)','96695abaa3079b9cb650dc49deab3578'),
   ('app_private.ind_history_months_v1(date,date)','fe98d6a781337bade833ce01c3c1a047'),
   ('app_private.ind_requirement_core_v1(date,date,text,boolean)','9587d4ef04907bee4c3e78cafb88b583'),
   ('app_private.ind_source_uom_v1(bigint,text)','0465f79edaa18b406fcf98812c508a96'),
-  ('app_private.inv_alias_lifecycle_guard_v1()','a7eab7070812acf212939e8fdedf1c92'),
+  ('app_private.inv_alias_lifecycle_guard_v1()','661d9bbf4496fb07c02dd673fdc522f3'),
   ('periodic_private.exception_diagnostics_v1(boolean)','d41d039e9e49f05b1d90cb12bed7ca45'),
   ('periodic_private.ind_priority_v1(boolean)','0d88e6a79aa6df166fff9dec206c4166')
  ) v(o,h) LOOP

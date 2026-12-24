@@ -107,6 +107,29 @@ DO $$ DECLARE r text; BEGIN
  UPDATE public.inv_stock_item_alias SET is_current_stock_alias=false WHERE id=1868;
  PERFORM set_config('app.ind_alias_reactivation','',true); PERFORM set_config('app.ind_alias_change_reason','',true);
  PERFORM pg_temp.fail_if(pg_temp.stock(2663)<>7,'restored after the approved cycle');
+ -- INSERT: the default (current) stays ordinary; an explicitly retired insert needs the same authority, approval and reason (an API caller can never create one, spoof or not)
+ FOREACH r IN ARRAY ARRAY['authenticated','service_role'] LOOP
+  EXECUTE format('SET LOCAL ROLE %I',r);
+  BEGIN INSERT INTO public.inv_stock_item_alias(inv_stock_item_id,tally_item_name,source_system,status,source_kind,alias_key,is_current_stock_alias) VALUES (2663,'Fx Retired Insert','tally','mapped','consumable','fx retired insert',false); RAISE EXCEPTION 'INSERT-NOT-REFUSED'; EXCEPTION WHEN check_violation THEN NULL; END;
+  PERFORM set_config('app.ind_alias_reactivation','approved',true); PERFORM set_config('app.ind_alias_change_reason','spoofed by an API caller',true);
+  BEGIN INSERT INTO public.inv_stock_item_alias(inv_stock_item_id,tally_item_name,source_system,status,source_kind,alias_key,is_current_stock_alias) VALUES (2663,'Fx Retired Insert','tally','mapped','consumable','fx retired insert',false); RAISE EXCEPTION 'INSERT-NOT-REFUSED'; EXCEPTION WHEN check_violation THEN NULL; END;
+  PERFORM set_config('app.ind_alias_reactivation','',true); PERFORM set_config('app.ind_alias_change_reason','',true);
+  RESET ROLE;
+ END LOOP;
+ PERFORM pg_temp.fail_if(EXISTS (SELECT 1 FROM public.inv_stock_item_alias WHERE alias_key='fx retired insert'),'refused retired inserts created nothing');
+ SET LOCAL ROLE authenticated;
+ INSERT INTO public.inv_stock_item_alias(inv_stock_item_id,tally_item_name,source_system,status,source_kind,alias_key) VALUES (2663,'Fx Default Insert','tally','mapped','consumable','fx default insert');
+ INSERT INTO public.inv_stock_item_alias(inv_stock_item_id,tally_item_name,source_system,status,source_kind,alias_key,is_current_stock_alias) VALUES (2663,'Fx True Insert','tally','mapped','consumable','fx true insert',true);
+ RESET ROLE;
+ PERFORM pg_temp.fail_if((SELECT count(*) FROM public.inv_stock_item_alias WHERE alias_key IN ('fx default insert','fx true insert') AND is_current_stock_alias)<>2,'default and explicit true inserts are ordinary');
+ DELETE FROM public.inv_stock_item_alias WHERE alias_key IN ('fx default insert','fx true insert');
+ BEGIN PERFORM set_config('app.ind_alias_reactivation','approved',true);
+  INSERT INTO public.inv_stock_item_alias(inv_stock_item_id,tally_item_name,source_system,status,source_kind,alias_key,is_current_stock_alias) VALUES (2663,'Fx Retired Insert','tally','mapped','consumable','fx retired insert',false); RAISE EXCEPTION 'NOT-REFUSED';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ PERFORM set_config('app.ind_alias_reactivation','approved',true); PERFORM set_config('app.ind_alias_change_reason','owner-approved insert of a retired name',true);
+ INSERT INTO public.inv_stock_item_alias(inv_stock_item_id,tally_item_name,source_system,status,source_kind,alias_key,is_current_stock_alias) VALUES (2663,'Fx Retired Insert','tally','mapped','consumable','fx retired insert',false);
+ DELETE FROM public.inv_stock_item_alias WHERE alias_key='fx retired insert';
+ PERFORM set_config('app.ind_alias_reactivation','',true); PERFORM set_config('app.ind_alias_change_reason','',true);
  RAISE NOTICE 'OK A2 retired aliases: spoofed approval, delete, truncate and re-point refused for API roles; only an authorised role with approval and reason may change them; unrelated rows unaffected';
 END $$;
 -- an old name that reappears in the current source withholds the item (positive, null or conflicting), a zero does not
@@ -351,6 +374,29 @@ BEGIN
  r:=app_private.ind_fy_close_readiness_v1(a1);
  PERFORM pg_temp.fail_if((r->>'conflict_items')::int<>1 OR (r->>'observed_items')::int<>n_items/2 OR r->>'state'<>'FY_CLOSE_PENDING','wrong-company March row is a conflict, not an observation: '||r::text);
  DELETE FROM public.tally_ind_monthly_consumption WHERE tally_item_name=wrong_nm AND month_start_date=c;
+ -- a snapshot taken exactly on 1 April is the NEW year's roster: it never changes the closed year's readiness
+ DECLARE r0 jsonb:=app_private.ind_fy_close_readiness_v1(a1); BEGIN
+  INSERT INTO public.tally_ind_stock_snapshot(as_of_date,tally_item_name,qty_value,source_group,qty_state,uom_text) VALUES (a1,'Fx April First New Name',1,'INDIRECT MATERIALS AND UTILITIES','REPORTED','Nos');
+  r:=app_private.ind_fy_close_readiness_v1(a1);
+  PERFORM pg_temp.fail_if(r IS DISTINCT FROM r0,'an exact 1 April snapshot does not change the close: '||r::text||' vs '||r0::text);
+  DELETE FROM public.tally_ind_stock_snapshot WHERE tally_item_name='Fx April First New Name';
+ END;
+ -- both group rosters are required: a missing fuel (or consumables) roster inside the closing year is not assessable, never silently smaller
+ BEGIN
+  BEGIN
+   DELETE FROM public.tally_ind_stock_snapshot WHERE source_group='FUEL' AND as_of_date<a1 AND as_of_date>=v_fyr;
+   r:=app_private.ind_fy_close_readiness_v1(a1);
+   PERFORM pg_temp.fail_if(r->>'state'<>'NOT_ASSESSABLE' OR r->>'reason' NOT LIKE 'ROSTER_GROUP_MISSING%','a missing fuel roster is not assessable: '||r::text);
+   RAISE EXCEPTION 'undo-fuel-delete';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'undo-fuel-delete' THEN RAISE; END IF; END;
+  BEGIN
+   DELETE FROM public.tally_ind_stock_snapshot WHERE source_group<>'FUEL' AND as_of_date<a1 AND as_of_date>=v_fyr;
+   r:=app_private.ind_fy_close_readiness_v1(a1);
+   PERFORM pg_temp.fail_if(r->>'state'<>'NOT_ASSESSABLE' OR r->>'reason' NOT LIKE 'ROSTER_GROUP_MISSING%','a missing consumables roster is not assessable: '||r::text);
+   RAISE EXCEPTION 'undo-cons-delete';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'undo-cons-delete' THEN RAISE; END IF; END;
+ END;
+ PERFORM pg_temp.fail_if((app_private.ind_fy_close_readiness_v1(a1)->>'expected_items')::int<>n_items,'the rosters are back after the undone deletions');
  -- a roster change after the close does not alter the closed year's status
  INSERT INTO public.tally_ind_stock_snapshot(as_of_date,tally_item_name,qty_value,source_group,qty_state,uom_text) VALUES (a1+3,'Fx Added After Close',1,'INDIRECT MATERIALS AND UTILITIES','REPORTED','Nos');
  r:=app_private.ind_fy_close_readiness_v1(a1);
@@ -397,9 +443,9 @@ END $$;
 DO $$ DECLARE v_apr date:=app_private.ind_fy_start_v1(pg_temp.today()); v_close date:=(app_private.ind_fy_start_v1(pg_temp.today())-interval '1 month')::date; v_to date; v_pco text; before jsonb; after jsonb; res jsonb; uomt text; nm text:=current_setting('test.close_item');
 BEGIN
  v_to:=(v_close+interval '1 month - 1 day')::date; v_pco:=format('SASV %s-%s',extract(year FROM v_apr)::int-1,extract(year FROM v_apr)::int);
- -- the roster of that close: a stock snapshot dated at the close date
+ -- the roster of that close: a stock snapshot of the closing year (31 March; a snapshot dated 1 April belongs to the new year)
  INSERT INTO public.tally_ind_stock_snapshot(as_of_date,tally_item_name,qty_value,source_group,qty_state,uom_text)
-  SELECT v_apr,tally_item_name,qty_value,source_group,qty_state,uom_text FROM public.tally_ind_stock_snapshot WHERE as_of_date=pg_temp.today();
+  SELECT v_apr-1,tally_item_name,qty_value,source_group,qty_state,uom_text FROM public.tally_ind_stock_snapshot WHERE as_of_date=pg_temp.today();
  before:=app_private.ind_fy_close_readiness_v1(v_apr);
  SELECT u.code INTO uomt FROM public.inv_stock_item_alias a JOIN public.inv_stock_item i ON i.id=a.inv_stock_item_id JOIN public.inv_uom u ON u.id=i.default_uom_id WHERE a.alias_key=public.normalise_alias_key(nm) AND a.source_system='tally' ORDER BY a.id LIMIT 1;
  SET LOCAL ROLE service_role;

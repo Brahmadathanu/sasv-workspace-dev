@@ -36,4 +36,4 @@ CREATE OR REPLACE FUNCTION public.ei_capabilities() RETURNS jsonb LANGUAGE sql S
 -- table reads of the invoker (production: authenticated reads the inventory tables under RLS); the two unit maps stay unreadable to the API roles, as in production
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated, service_role;
 REVOKE ALL ON public.inv_tally_uom_alias, public.inv_item_tally_uom_map FROM authenticated;
-GRANT SELECT,UPDATE,DELETE ON public.inv_stock_item_alias TO authenticated, service_role;
+GRANT SELECT,INSERT,UPDATE,DELETE ON public.inv_stock_item_alias TO authenticated, service_role;

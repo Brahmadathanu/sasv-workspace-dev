@@ -126,6 +126,12 @@ BEGIN
    RAISE EXCEPTION 'IND_ALIAS_RETIRED_DELETE: retired stock-name aliases cannot be truncated' USING ERRCODE='check_violation'; END IF;
   RETURN NULL;
  END IF;
+ IF TG_OP='INSERT' THEN
+  -- a new alias is an ordinary current name (the default); creating one already retired is a lifecycle decision and needs the same authority, approval and reason
+  IF NEW.is_current_stock_alias IS DISTINCT FROM true AND NOT v_ok THEN
+   RAISE EXCEPTION 'IND_ALIAS_REACTIVATION: an alias cannot be created as retired without an authorised role, an explicit approval and a reason (%)',NEW.tally_item_name USING ERRCODE='check_violation'; END IF;
+  RETURN NEW;
+ END IF;
  IF TG_OP='DELETE' THEN
   IF OLD.is_current_stock_alias IS FALSE AND NOT v_ok THEN
    RAISE EXCEPTION 'IND_ALIAS_RETIRED_DELETE: retired alias % (%) cannot be deleted; its history is preserved',OLD.id,OLD.tally_item_name USING ERRCODE='check_violation'; END IF;
@@ -170,7 +176,7 @@ BEGIN
  VALUES ('Copier Paper - A5 (80 GSM)','consumable','tally',v_key,2663,'mapped','Current Tally name of the A5 copier paper (#641 final correction, 2026-12-24).',v_d,v_d,now());
 END $a5$;
 
-CREATE TRIGGER inv_stock_item_alias_lifecycle_guard_641 BEFORE UPDATE OR DELETE ON public.inv_stock_item_alias
+CREATE TRIGGER inv_stock_item_alias_lifecycle_guard_641 BEFORE INSERT OR UPDATE OR DELETE ON public.inv_stock_item_alias
  FOR EACH ROW EXECUTE FUNCTION app_private.inv_alias_lifecycle_guard_v1();
 CREATE TRIGGER inv_stock_item_alias_lifecycle_truncate_641 BEFORE TRUNCATE ON public.inv_stock_item_alias
  FOR EACH STATEMENT EXECUTE FUNCTION app_private.inv_alias_lifecycle_guard_v1();
@@ -604,14 +610,16 @@ DECLARE
  v_close date:=(v_fy-interval '1 month')::date;                 -- March of the year that just closed (closed on 1 April IST)
  v_pfy date:=(v_fy-interval '12 months')::date;
  v_company text:=format('SASV %s-%s',extract(year FROM v_pfy)::int,extract(year FROM v_pfy)::int+1);
- v_acquired boolean; v_exp integer; v_obs integer; v_conf integer; v_active integer; v_err integer; v_next date; v_rost jsonb;
+ v_acquired boolean; v_exp integer; v_obs integer; v_conf integer; v_active integer; v_err integer; v_next date; v_rost jsonb; v_grp integer;
 BEGIN
  -- a financial year is only assessable when its consumption was ever acquired: the older, inaccessible year is a historical gap, not a pending close
  SELECT EXISTS (SELECT 1 FROM public.tally_ind_monthly_consumption m WHERE m.fy_start_date=v_pfy AND m.observation_state='OBSERVED' AND m.company=v_company) INTO v_acquired;
- -- the expected roster is the last stock snapshot at or before the close date (per source group): later additions belong to the new year
- WITH snap AS (SELECT s.source_group,max(s.as_of_date) d FROM public.tally_ind_stock_snapshot s WHERE s.as_of_date<=v_fy GROUP BY 1),
- roster AS (SELECT DISTINCT public.normalise_alias_key(s.tally_item_name) nkey,CASE WHEN s.source_group='FUEL' THEN 'fuel' ELSE 'consumable' END kind
-            FROM public.tally_ind_stock_snapshot s JOIN snap n ON n.source_group=s.source_group AND n.d=s.as_of_date),
+ -- the expected roster is the last governed stock snapshot STRICTLY BEFORE the new year (an April 1 snapshot is the new year's roster) and inside the closing year,
+ -- per group (consumables and fuel); later additions belong to the new year, and both groups must exist or the close is not assessable
+ WITH snap AS (SELECT CASE WHEN s.source_group='FUEL' THEN 'fuel' ELSE 'consumable' END kind,max(s.as_of_date) d FROM public.tally_ind_stock_snapshot s
+               WHERE s.as_of_date<v_fy AND s.as_of_date>=v_pfy GROUP BY 1),
+ roster AS (SELECT DISTINCT public.normalise_alias_key(s.tally_item_name) nkey,n.kind
+            FROM public.tally_ind_stock_snapshot s JOIN snap n ON n.d=s.as_of_date AND n.kind=CASE WHEN s.source_group='FUEL' THEN 'fuel' ELSE 'consumable' END),
  chk AS (
   SELECT r.nkey,r.kind,
    EXISTS (SELECT 1 FROM public.tally_ind_monthly_consumption m JOIN public.inv_stock_item_alias a ON a.alias_key=public.normalise_alias_key(m.tally_item_name)
@@ -624,8 +632,8 @@ BEGIN
            WHERE public.normalise_alias_key(m.tally_item_name)=r.nkey AND m.month_start_date=v_close AND m.observation_state='OBSERVED') any_obs
   FROM roster r)
  SELECT count(*)::integer,count(*) FILTER (WHERE ok)::integer,count(*) FILTER (WHERE any_obs AND NOT ok)::integer,
-        (SELECT coalesce(jsonb_object_agg(CASE WHEN s2.source_group='FUEL' THEN 'fuel' ELSE 'consumables' END,s2.d),'{}') FROM (SELECT source_group,max(as_of_date) d FROM public.tally_ind_stock_snapshot WHERE as_of_date<=v_fy GROUP BY 1) s2)
-   INTO v_exp,v_obs,v_conf,v_rost FROM chk;
+        (SELECT coalesce(jsonb_object_agg(CASE WHEN s2.kind='fuel' THEN 'fuel' ELSE 'consumables' END,s2.d),'{}') FROM snap s2),(SELECT count(*)::integer FROM snap)
+   INTO v_exp,v_obs,v_conf,v_rost,v_grp FROM chk;
  SELECT count(*) FILTER (WHERE j.status IN ('queued','in_progress')),count(*) FILTER (WHERE j.status='error' AND j.created_at>now()-interval '14 days')
    INTO v_active,v_err FROM public.etl_jobs j WHERE j.job_type='PARSE_IND_MONTHLY' AND j.params->>'period_from'=v_close::text;
  v_next:=CASE WHEN extract(month FROM p_today)=3 THEN make_date(extract(year FROM p_today)::int,4,1) ELSE make_date(extract(year FROM p_today)::int+(CASE WHEN extract(month FROM p_today)>3 THEN 1 ELSE 0 END),4,1) END;
@@ -635,8 +643,9 @@ BEGIN
    'expected_items',v_exp,'observed_items',v_obs,'missing_items',greatest(v_exp-v_obs,0),'conflict_items',v_conf,
    'active_jobs',v_active,'recent_failed_jobs',v_err,'next_close_month',(v_next-interval '1 month')::date,'next_close_due_on',v_next,
    'reason',CASE WHEN NOT v_acquired THEN 'FY_NOT_ACQUIRED: no governed observation of this financial year under its company name exists (historical gap, not a pending close)'
+                 WHEN v_grp<2 THEN 'ROSTER_GROUP_MISSING: a closing-year stock snapshot before the new year is required for both consumables and fuel'
                  WHEN v_exp=0 THEN 'NO_ROSTER_SNAPSHOT' END,
-   'state',CASE WHEN NOT v_acquired OR v_exp=0 THEN 'NOT_ASSESSABLE' WHEN v_obs>=v_exp THEN 'READY' ELSE 'FY_CLOSE_PENDING' END);
+   'state',CASE WHEN NOT v_acquired OR v_exp=0 OR v_grp<2 THEN 'NOT_ASSESSABLE' WHEN v_obs>=v_exp THEN 'READY' ELSE 'FY_CLOSE_PENDING' END);
 END $f$;
 REVOKE ALL ON FUNCTION app_private.ind_fy_close_readiness_v1(date) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION app_private.ind_fy_close_readiness_v1(date) TO authenticated, service_role;

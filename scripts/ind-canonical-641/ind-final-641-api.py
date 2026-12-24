@@ -145,6 +145,14 @@ def main():
             http("PATCH", "/inv_stock_item_alias?id=eq.1868", {"inv_stock_item_id": 2673}, who, 400, code="23514", frag="IND_ALIAS_RETIRED_IDENTITY")
             http("DELETE", "/inv_stock_item_alias?id=eq.1868", None, who, 400, code="23514", frag="IND_ALIAS_RETIRED_DELETE")
             http("PATCH", "/inv_stock_item_alias?id=eq.2154", {"is_current_stock_alias": False}, who, 400, code="23514", frag="IND_ALIAS_REACTIVATION")
+        # a new alias is an ordinary current name by default; creating one already retired needs the privileged transition, which an API caller can never pass
+        ins = {"inv_stock_item_id": 2663, "tally_item_name": "Http Insert Probe", "source_system": "tally", "status": "mapped", "source_kind": "consumable", "alias_key": "http insert probe"}
+        for who in ("editor", "service"):
+            http("POST", "/inv_stock_item_alias", dict(ins, is_current_stock_alias=False), who, 400, code="23514", frag="IND_ALIAS_REACTIVATION")
+            http("POST", "/inv_stock_item_alias", dict(ins, is_current_stock_alias=False), who, 400, code="23514", frag="IND_ALIAS_REACTIVATION", headers={"Prefer": "return=minimal"})
+        http("POST", "/inv_stock_item_alias", ins, "editor", (201, 204))
+        assert [x["is_current_stock_alias"] for x in http("GET", "/inv_stock_item_alias?alias_key=eq.http%20insert%20probe&select=is_current_stock_alias", None, "service")] == [True]
+        http("DELETE", "/inv_stock_item_alias?alias_key=eq.http%20insert%20probe", None, "editor", (200, 204))
         retired = http("GET", "/inv_stock_item_alias?is_current_stock_alias=eq.false&select=id", None, "service")
         assert sorted(x["id"] for x in retired) == [1862, 1863, 1867, 1868, 1875, 1892, 2121, 2129], retired
         # ---- rollback, then the old behaviour is exactly back; re-apply, then the new behaviour again --------------------------------------------------------

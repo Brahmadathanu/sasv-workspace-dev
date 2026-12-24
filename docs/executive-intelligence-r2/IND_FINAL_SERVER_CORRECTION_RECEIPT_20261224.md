@@ -1,4 +1,4 @@
-# IND final server correction - corrected candidate receipt (#641, PR #677)
+# IND final server correction - production-readiness receipt (#641, PR #677)
 
 Status: CANDIDATE (second pass, answers ChatGPT review 8019176309 on 7dc4f8b8). Nothing applied to production. No merge, client, Electron, PN41, agent or module-registry change. Issue #641 stays open. Production deployment is NOT authorised. The exact head SHA and the hosted CI evidence are in the PR comment that accompanies this file (a commit cannot contain its own SHA).
 
@@ -6,8 +6,8 @@ Status: CANDIDATE (second pass, answers ChatGPT review 8019176309 on 7dc4f8b8). 
 
 | Path | git blob | SHA-256 |
 |---|---|---|
-| supabase/migrations/20261224100000_ind_final_planning_correction_641.sql | cbba57dcc4406b305d6f3491488fe98b8c17701b | 662ad1e8d7948875401935c07364e1781cb3bb3a0c893dcfb5e611bc18b42ff9 |
-| scripts/ind-canonical-641/ind-final-correction-641-rollback.sql | 775d94bb3f87f2be00c258aa2d9c66c2db1866de | ee574258216f1d7674c47651b2d965bacf593b323ed9afd2904204f153bb983b |
+| supabase/migrations/20261224100000_ind_final_planning_correction_641.sql | f588fc8f16973543dade9529a21c9358fa20f628 | e090c042ffcee73edca78ced6dd26bb0ebded71d85210c42378deecba749d65f |
+| scripts/ind-canonical-641/ind-final-correction-641-rollback.sql | fff36cb2334924e4e3e2224384077941c19caeb3 | ee86fcb399570eaa473625a648f9bf351f51a71cb59b8abd95b77ce89e66b243 |
 
 New harness files: `ind-final-641-seed.sql` (seed shared by the acceptance and HTTP), `ind-final-641-http-prep.sql`, `ind-final-641-http-setup.sql`, `ind-final-641-api.py`, `ind-final-641-http-run.sh`; the acceptance gained B3, R6 and R7; the coupled run selects the acceptance or the HTTP prep.
 
@@ -33,6 +33,11 @@ New harness files: `ind-final-641-seed.sql` (seed shared by the acceptance and H
 ## Production read-only simulation (2026-12-24)
 
 Live: 70 identities, 560 FY26-27 rows, 4 purchase rows = 3,447.24 (unchanged). Plan rows: 0. Active MOQ rows for the 13 items below: 0. Open indent quantity for them: 0. So plan, MOQ and indent do not change the ranks. Simulation (not deployed; 1-month horizon, all cover 0, name order): Box Strap White 12 MM - 5 KG (2664), Dish Wash Liquid (2823), Engine Oil (SAE 20W-40) (2817), Finger Grip (2803), Highlighter Pen (2810), Marker (Permanent) (2812), Marker (White Board) (2800), Note Book - College / A4 Size (2674), Note Book - School Size (2673), Plastic Gunny Bag (2677), Plastic Sutli Roll (2834), Stapler Pin 24/6 - 1M (2819), Whitener Pen (2809). All 13 are provisional review rows with no automatic quantity.
+
+## Boundary corrections (review 8020904250)
+
+1. **Alias INSERT.** The lifecycle trigger is now BEFORE INSERT OR UPDATE OR DELETE. A default or explicit-true insert stays ordinary; an insert with is_current_stock_alias false needs the same privileged owner role, approval setting and reason (spoofing the settings as authenticated or service_role is refused). Acceptance A2 and the signed-HTTP step (editor and service_role POST false refused with IND_ALIAS_REACTIVATION, default POST permitted) cover it, plus the authorised path as the owner role.
+2. **FY close roster.** The roster is the last governed snapshot STRICTLY BEFORE the new year's 1 April and inside the closing year (as_of_date >= prior FY start), per group. Both consumables and fuel are required, otherwise NOT_ASSESSABLE with reason ROSTER_GROUP_MISSING; the historical gap and the company/provenance checks are unchanged and no automatic prior-company enqueue was added. D1 proves an exact 1 April snapshot with a new name leaves the readiness unchanged, and that a missing fuel or consumables roster is not assessable. Post-images changed: ind_fy_close_readiness_v1 96695abaa3079b9cb650dc49deab3578, inv_alias_lifecycle_guard_v1 661d9bbf4496fb07c02dd673fdc522f3 (the rollback guard and checksums are updated; all other post-images unchanged).
 
 ## Known notes
 
