@@ -6,11 +6,11 @@ Project `qhmoqtxpeasamtlxaoak` (PG 17.4). PR #677, head `04880f98` (documentatio
 ## 1. What was applied
 
 - Exactly one write: the pinned migration `20261224100000_ind_final_planning_correction_641.sql`
-  (git blob `5e26cb017d22d3173579d05acaa26467dc96c678`, SHA-256 `7c81bee3...eba63`, unchanged), inside one transaction:
+  (git blob `46851352272543cf45138b451c626dd9528b8f0c`, SHA-256 `7c81bee3...eba63`, unchanged), inside one transaction:
   `lock_timeout 15s`, `statement_timeout 5min`, ledger guard, the migration text verbatim, ledger insert, installed-image check (7 functions, 3 views,
   2 triggers, ledger row, e-Aushadhi row), `COMMIT`. No `db push`, no ledger repair.
 - Authorised through the application permission layer in Manual mode (two earlier attempts were blocked by Auto mode before execution; nothing ran).
-- The rollback script (blob `46851352...`, SHA-256 `6b8117a4...840ea`) was kept ready and was **not needed**.
+- The rollback script (blob `5e26cb01...`, SHA-256 `6b8117a4...840ea`) was kept ready and was **not needed**.
 - Intervening migration `20261223210000 eaushadhi_native_manual_preparation` (other workstream): present before, checked inside the transaction, present after. Untouched.
   A rollback would delete only version `20261224100000`.
 
