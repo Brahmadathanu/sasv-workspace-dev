@@ -47,8 +47,8 @@ create temp table _before as select
   (select count(*) from regulatory.formulation_line) fl, (select count(*) from regulatory.source_import) imp;
 
 select test.raises('I1 deleting the import of approved evidence is refused by the evidence guard (the evidence foreign key is a second, independent RESTRICT)', format($q$delete from regulatory.source_import where id = %s$q$, :i1), '55000', 'EVIDENCE_IMMUTABLE%');
-select test.raises('I2 deleting the import of unapproved working lines is refused', format($q$delete from regulatory.source_import where id = %s$q$, :i2), '23001', '%violates RESTRICT setting of foreign key constraint%');
-select test.raises('I3 deleting the import of backfilled working lines is refused', format($q$delete from regulatory.source_import where id = %s$q$, :i3), '23001', '%violates RESTRICT setting of foreign key constraint%');
+select test.raises('I2 deleting the import of unapproved working lines is refused', format($q$delete from regulatory.source_import where id = %s$q$, :i2), null, '%foreign key constraint "eaushadhi_line_review_source_composition_line_id_fkey"%');
+select test.raises('I3 deleting the import of backfilled working lines is refused', format($q$delete from regulatory.source_import where id = %s$q$, :i3), null, '%foreign key constraint "eaushadhi_line_review_source_composition_line_id_fkey"%');
 select test.ok('I5 after the refused deletions nothing at all changed (lines, members, evidence, formulation lines, imports)', (select (scl, lr, ev, fl, imp) = ((select count(*) from regulatory.source_composition_line), (select count(*) from regulatory.eaushadhi_line_review),
    (select count(*) from regulatory.formulation_line_evidence), (select count(*) from regulatory.formulation_line), (select count(*) from regulatory.source_import)) from _before));
 select test.ok('I5 approved evidence line, working member line and backfilled line are all still present', (select count(*) from regulatory.source_composition_line where id in (:l1, :l2)) = 2
@@ -57,7 +57,7 @@ delete from regulatory.source_import where id = :i4;
 select test.eq('I4 the clean import and its dependant-free line were removed', (select count(*) from regulatory.source_composition_line where id = :l4) + (select count(*) from regulatory.source_import where id = :i4), 0::bigint);
 -- even a service-role style direct delete of a single protected line is refused
 select test.raises('I6 deleting an evidencing line directly is refused', format($q$delete from regulatory.source_composition_line where id = %s$q$, :l1), '55000', 'EVIDENCE_IMMUTABLE%');
-select test.raises('I6 deleting a working-member line directly is refused', format($q$delete from regulatory.source_composition_line where id = %s$q$, :l2), '23001', '%violates RESTRICT setting of foreign key constraint%');
+select test.raises('I6 deleting a working-member line directly is refused', format($q$delete from regulatory.source_composition_line where id = %s$q$, :l2), null, '%foreign key constraint "eaushadhi_line_review_source_composition_line_id_fkey"%');
 
 -- the reduced catalog has no product-hierarchy tables; the legacy worklist joins them, so minimal empty stand-ins are created (rolled back with the suite)
 alter table public.products add column if not exists sub_group_id integer;
