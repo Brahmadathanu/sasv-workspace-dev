@@ -69,3 +69,8 @@ Every change of the switch and of any grant is recorded in `regulatory.audit_eve
 ## 4. What I did not do
 
 No role assignment, no enforcement switch, no production read-write of any kind. Production was read with SELECT only (earlier contexts) to confirm shape.
+
+## 5. Audit addendum — separation rule and final operating state
+
+- **One rule** (`regulatory.eaushadhi_responsibility_allows_v1`): with enforcement ON, a preparation action needs the matching editor role; ADMINISTRATOR does not imply preparation. The former "verifying" APPROVER bypass is removed, so a verify flag on a row-level save does not authorise preparation. A VERIFIER-only user can verify through `rpc_eaushadhi_verify_product` without any preparation role; four-eyes (approver ≠ preparer, `granted_by <> user_id`) is unchanged.
+- **Transition (bounded):** enforcement OFF is only the pre-assignment state for PWA/Electron 6.9.0. Final operating state is **ON, permanently**. After roles are assigned and the owner switches it on, a later migration removes the OFF branch so there is no standing alternative permission model. Nothing is assigned or switched on by this branch.

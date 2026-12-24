@@ -28,6 +28,12 @@ insert into regulatory.formulation_line(formulation_version_id, line_no, ingredi
   from _sl s join regulatory.ingredient_identity i on i.canonical_name = 'Ingredient ' || s.source_row_no;
 insert into regulatory.formulation_line_evidence(formulation_line_id, source_line_id, evidence_role, comparison_result, is_authoritative)
   select fl.id, s.id, 'STRUCTURED_SOURCE', 'NORMALIZED_MATCH', true from _sl s join regulatory.formulation_line fl on fl.formulation_version_id = :fv and fl.line_no = s.source_row_no;
+-- write the approved lines exactly as promotion would (from the canonical approval-content projection), so cancel's content comparison is meaningful
+update regulatory.formulation_line l set ingredient_id = w.ingredient_identity_id, ingredient_type_term_id = w.ingredient_type_term_id, ingredient_form_term_id = w.ingredient_form_term_id,
+       part_used_term_id = w.part_used_term_id, measurement_term_id = w.measurement_term_id, reference_publication_id = w.reference_publication_id, reference_text = w.reference_text,
+       quantity_mode = w.quantity_mode, quantity_value = w.quantity_value, declared_quantity_text = w.declared_quantity_text
+  from regulatory.formulation_line_evidence e join regulatory.eaushadhi_working_composition_lines_v1(2001) w on w.source_line_id = e.source_line_id
+ where e.formulation_line_id = l.id and l.formulation_version_id = :fv;
 update regulatory.formulation_version set status = 'APPROVED', approved_by = test.u('approver'), approved_at = now() where id = :fv;
 select test.eq('V0 setup: product 2001 has one approved version with two evidenced lines', (select count(*) from regulatory.formulation_line_evidence e join regulatory.formulation_line l on l.id = e.formulation_line_id where l.formulation_version_id = :fv), 2::bigint);
 create function test.fhash(p_product integer, p_version bigint) returns text language sql stable as $f$

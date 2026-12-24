@@ -64,7 +64,7 @@ select test.ok('N3 the composition is now in preparation, still blocked from app
 -- N4 line rules --------------------------------------------------------------------------------------------------------------------
 select test.login(test.u('editor'));
 select test.raises('N4 a stale workflow version is refused', $q$select public.rpc_eaushadhi_composition_line_save_v1(1701, null, 0, 'Shatavari', null, 'Root', '5', 5, 'g', null, null)$q$, '40001', 'STALE_ROW_VERSION%');
-select test.raises('N4 a duplicate line (same name, scientific name and part) is refused, case and spacing insensitive', $q$select public.rpc_eaushadhi_composition_line_save_v1(1701, null, 2, '  ASHWAGANDHA ', 'withania  somnifera', 'root', '9', 9, 'g', null, null)$q$, '23505', 'DUPLICATE_LINE%');
+select test.raises('N4 an accidental duplicate (same ingredient, part, quantity, unit and reference) is refused, case and spacing insensitive', $q$select public.rpc_eaushadhi_composition_line_save_v1(1701, null, 2, '  ASHWAGANDHA ', 'withania  somnifera', 'root', '10', 10, 'G', 'ayurvedic  formulary', null)$q$, '23505', 'DUPLICATE_LINE%');
 select test.raises('N4 a blank name is refused', $q$select public.rpc_eaushadhi_composition_line_save_v1(1701, null, 2, '  ', null, null, '1', 1, 'g', null, null)$q$, '22023', 'INVALID_INPUT%');
 select test.raises('N4 a negative quantity is refused', $q$select public.rpc_eaushadhi_composition_line_save_v1(1701, null, 2, 'Negative', null, null, '-1', -1, 'g', null, null)$q$, '22023', 'INVALID_INPUT%');
 create temp table _l2 as select public.rpc_eaushadhi_composition_line_save_v1(1701, null, 2, 'Shatavari', 'Asparagus racemosus', 'Root', '5', 5, 'g', null, null) r;
