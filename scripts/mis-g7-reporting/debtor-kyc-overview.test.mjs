@@ -1,5 +1,6 @@
 // Debtor KYC Overview: pure model contract, source integrity, and browser acceptance against the in-page fixture (FIXTURE DATA, not production).
 import { normaliseApprovedSwDelta } from "../wp10-g2-safeguards/wp11-approved-delta.mjs";
+import { eiFinalClosureMigrationApproved } from "../wp10-g2-safeguards/ei-approved-delta.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
@@ -206,7 +207,10 @@ test("source: one coherent cache version on every Debtor KYC URL; the previous k
   assert.match(read("public/shared/js/debtor-kyc.js"), /debtor-kyc-workbench\.js\?v=20261215-kyc11/);
   // Every URL a module imports resolves to a file, and the entry module's own URL changed with its content.
   for (const f of files) for (const m of read(f).matchAll(/from "\.\/([a-z0-9-]+\.js)(?:\?[^"]*)?"/g)) assert.ok(fs.existsSync(path.join(root, "public/shared/js", m[1])), `${f} imports ${m[1]}`);
-  const sw = execFileSync("git", ["diff", "--stat", "--ignore-space-at-eol", "origin/main", "--", "supabase", "electron", "package.json", "package-lock.json"], { cwd: root, encoding: "utf8" }).trim();
+  // EI final closure #641: only the exact approved migration additions (branch + path + status A + blob) are excluded; every other change still counts.
+  const headBranch = process.env.GITHUB_HEAD_REF || execFileSync("git", ["branch", "--show-current"], { cwd: root, encoding: "utf8" }).trim();
+  const approvedAdds = execFileSync("git", ["diff", "--name-status", "--no-renames", "origin/main", "--", "supabase/migrations"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean).map((l) => l.split("\t")).filter(([st, p]) => eiFinalClosureMigrationApproved(p, headBranch, st, execFileSync("git", ["hash-object", p], { cwd: root, encoding: "utf8" }).trim())).map(([, p]) => `:(exclude)${p}`);
+  const sw = execFileSync("git", ["diff", "--stat", "--ignore-space-at-eol", "origin/main", "--", "supabase", "electron", "package.json", "package-lock.json", ...approvedAdds], { cwd: root, encoding: "utf8" }).trim();
   assert.equal(sw, "", "no server, Electron, package or version change");
   // The service worker may differ from main ONLY by the exact owner-reviewed approved delta (Fill Planner network-first rule and cache generation,
   // canonical normaliseApprovedSwDelta); after normalising it the file must be byte-identical to main, so any other drift still fails.

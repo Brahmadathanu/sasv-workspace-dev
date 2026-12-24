@@ -1,7 +1,7 @@
 // Periodic Management Reporting — presentation model (pure, DOM-free).
 // Arranges server section payloads for display. It never derives a business figure: no growth, no totals across incompatible units,
 // no completion, no plan attainment. Counts are counts of rows the server returned; quantities stay in their own unit.
-import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261222-pr26";
+import { hasPayload, num, statusInfo, fmtInrFull } from "./periodic-reporting-contract.js?v=20261224-pr29";
 import { summaryModel, groupBatches, pipelineRow, skuRowModel, exceptionModel, pipelineStateLabel, evidenceLabel, measureLabel, humanise, productLabel } from "./ei-production-model.js?ei-r8=24";
 
 export const sec = (doc, key) => (doc?.sections && doc.sections[key]) || null;
@@ -480,6 +480,18 @@ export function fgCoverage(doc) {
   const sum = known ? all.reduce((a, r) => a + r.skus, 0) : null;
   const valueKnown = all.every((r) => r.skus === 0 || r.value !== null);
   return { rows: all, complete: known && by.size >= FG_STATUSES.length, zero: get("ZERO_STOCK"), negative: get("NEGATIVE_STOCK"), below1: get("BELOW_1_MONTH"), unavailable: get("COVER_UNAVAILABLE"), sum, valueSum: known && valueKnown ? all.reduce((a, r) => a + Math.round((r.value || 0) * 100), 0) / 100 : null, valueExact: known && valueKnown ? all.reduce((a, r) => a + (r.value || 0), 0) : null };
+}
+// Origin split of the commercial finished-goods position, exactly as the scope analytics state it (stock_value_by_origin, skus_traded). Traded stock is
+// bought-in goods held for resale: it is part of the commercial stock value and has no manufacturing cover. Absent fields are unavailable, never zero.
+export function fgOrigin(doc) {
+  const f = dataOf(doc, "finished_goods") ? inventoryVm(doc, "finished_goods") : null;
+  const s = f && obj(f.scope) ? f.scope : null;
+  if (!s) return null;
+  const bo = obj(s.stock_value_by_origin) ? s.stock_value_by_origin : null;
+  const traded = bo ? num(bo.traded) : null, manufactured = bo ? num(bo.manufactured) : null, skus = num(s.skus_traded);
+  if (traded === null && skus === null) return null; // the server did not report an origin split
+  if (skus === 0 && (traded === null || traded === 0)) return null; // nothing traded is held: nothing to add
+  return { traded, manufactured, skus };
 }
 // Named SKU evidence comes only from the governed FG alert rows already in the document (zero_demand_stock: positive forecast and explicitly recorded zero
 // stock; low_demand_cover: positive stock under one month of forecast), via their server-listed affected entities, which are SKU-and-godown positions.

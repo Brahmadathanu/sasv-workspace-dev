@@ -1,14 +1,15 @@
 // Periodic Management Reporting — management report composition (daily, weekly, monthly).
 // Builds HTML strings from a document of sections (the complete on-demand report or the restricted preview). One composition feeds three outputs:
 // the screen/A4 report, the portrait share cards and the annexures. It displays server figures; it derives none.
-import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261222-pr26";
-import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261222-pr26";
-import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261222-pr26";
-import { story, planCountsHtml, exceptionPair } from "./periodic-reporting-story.js?v=20261222-pr26";
-import * as M from "./periodic-reporting-model.js?v=20261222-pr26";
-import * as E from "./periodic-reporting-evidence.js?v=20261222-pr26";
+import { KINDS, SECTION_LABELS, CHAPTERS, hasPayload, statusInfo, reasonLabel, scopeLabel, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPct, fmtInr, fmtInrFull, fmtDec, periodLabel, num, NO_PAYLOAD, fiscalLabel } from "./periodic-reporting-contract.js?v=20261224-pr29";
+import { esc, dumbbell, flow, chip, compare3, rankBars, stackBar, ring, columns, bullet, heat, TONES, MOTIF } from "./periodic-reporting-charts.js?v=20261224-pr29";
+import { briefingHtml, briefingCards, dashboardHtml, ORG_NAME, briefingDate } from "./periodic-reporting-brief.js?v=20261224-pr29";
+import { story, planCountsHtml, exceptionPair } from "./periodic-reporting-story.js?v=20261224-pr29";
+import * as M from "./periodic-reporting-model.js?v=20261224-pr29";
+import * as E from "./periodic-reporting-evidence.js?v=20261224-pr29";
 import { yieldText, pipelineTotals, exceptionReason, humanise, pipelineStateLabel, evidenceLabel, measureLabel } from "./ei-production-model.js?ei-r8=24";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261222-pr26";
+import { diagnosticsModel, diagnosticsHtml, DIAGNOSTICS_SECTION } from "./periodic-reporting-diagnostics.js?v=20261224-pr29";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261224-pr29";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -442,13 +443,20 @@ export function composeManagement(doc, ctx = {}) {
 
 // The on-screen report: the same briefing cards as the share image (at a glance), what needs attention, then each lens's supporting visuals folded
 // under one heading, then the source notes. Restricted previews keep the gated areas, under the same header.
+// "Records to complete": the server's own diagnostic groups, on screen only. Present only when the screen asks for it (ctx.diag); documents, PDFs and share images never do.
+export function diagnosticsCard(ctx) {
+  if (!ctx || !ctx.diag) return "";
+  const d = ctx.diag, model = d.state === "done" ? diagnosticsModel(d.section) : null;
+  if (model && model.state === "withheld") return "";
+  return `<section class="ps-card ps-c-diag pr-screen-only" data-panel="diag" data-section="${DIAGNOSTICS_SECTION}"><header class="ps-ch"><h2>Records to complete</h2></header><div class="ps-cb">${diagnosticsHtml(model || { state: "unavailable", groups: [] }, { idle: d.state === "idle", loading: d.state === "loading", error: d.state === "error" ? d.message : null })}</div></section>`;
+}
 export function screenHtml(doc, ctx = {}) {
-  const v = story(doc, ctx);
+  const v = story(doc, ctx), diag = diagnosticsCard(ctx);
   const wrap = (cls, inner) => `<article class="pr-doc pr-story ps-screen pr-kind-${esc(doc.kind)} ${cls}" data-report="${esc(doc.report_id || "")}">${inner}</article>`;
   const cards = briefingCards(doc);
-  if (doc.generation_state === "PREVIEW" || !cards.length) return wrap("ps-gated", v.areas.join(""));
+  if (doc.generation_state === "PREVIEW" || !cards.length) return wrap("ps-gated", v.areas.join("") + (diag ? `<div class="ps-cards">${diag}</div>` : ""));
   const det = {}; for (const id of ["sales", "production", "fg", "materials", "finance"]) if (detailHtml(doc, id)) det[id] = true;
-  return wrap("", dashboardHtml(doc, det, ""));
+  return wrap("", dashboardHtml(doc, det, diag));
 }
 // Source notes and data status: a reference view for the report's preparers, after the annexures. It is not part of the report or any export.
 export function sourceNotesHtml(doc) {

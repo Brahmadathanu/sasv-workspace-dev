@@ -26,11 +26,35 @@ test("not a standalone module: no page, no registration artefacts, no header but
   assert.equal(fs.readdirSync(new URL("supabase/migrations/", root)).some((f) => /periodic_reporting.*regist|module_regist.*periodic/i.test(f)), false);
 });
 
-test("existing wiring is untouched: service worker, module registry and migrations unchanged", async () => {
-  const { execFileSync } = await import("node:child_process");
+// The only migration additions this branch may carry (EI final closure #641, already deployed): exact path AND exact blob. Everything else must fail.
+const APPROVED_MIGRATION_ADDITIONS = Object.freeze({
+  "supabase/migrations/20261222110046_ei_final_closure_traded_products_641.sql": "f4e19a393d4e90ecf49975dad7bc8e98ccb83eef",
+  "supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql": "a5abd467d655a09e839a7c27b476b920fbf46b97",
+});
+// entries: [{ status, path, blob }] from `git diff --name-status --no-renames`. Any modification, deletion, rename (reported as delete + add), unapproved addition or blob mismatch is a violation.
+export function migrationViolations(entries, approved = APPROVED_MIGRATION_ADDITIONS) {
+  return entries.filter((e) => !(e.status === "A" && Object.hasOwn(approved, e.path) && approved[e.path] === e.blob)).map((e) => `${e.status} ${e.path}`);
+}
+
+test("existing wiring is untouched: service worker and module registry unchanged; migrations unchanged except the two exact approved additions", async () => {
   const { fileURLToPath } = await import("node:url");
-  const diff = execFileSync("git", ["diff", "--stat", "--ignore-space-at-eol", "origin/main", "--", "public/sw.js", "public/shared/js/module-registry.js", "supabase/migrations"], { cwd: fileURLToPath(new URL(".", root)) }).toString().trim();
-  assert.equal(diff, "");
+  const cwd = fileURLToPath(new URL(".", root));
+  const git = (...a) => execFileSync("git", a, { cwd }).toString().trim();
+  assert.equal(git("diff", "--stat", "--ignore-space-at-eol", "origin/main", "--", "public/sw.js", "public/shared/js/module-registry.js"), "");
+  const entries = git("diff", "--name-status", "--no-renames", "origin/main", "--", "supabase/migrations").split("\n").filter(Boolean).map((l) => { const [status, p] = l.split("\t"); return { status, path: p, blob: status === "D" ? null : git("hash-object", p) }; });
+  assert.deepEqual(migrationViolations(entries), []);
+});
+
+test("migration guard negative regression: any other addition, modification, deletion, rename or wrong blob is a violation", () => {
+  const [p1, p2] = Object.keys(APPROVED_MIGRATION_ADDITIONS), [b1, b2] = Object.values(APPROVED_MIGRATION_ADDITIONS);
+  assert.deepEqual(migrationViolations([{ status: "A", path: p1, blob: b1 }, { status: "A", path: p2, blob: b2 }]), [], "the two exact additions pass");
+  assert.equal(migrationViolations([{ status: "A", path: "supabase/migrations/20270101000000_other.sql", blob: b1 }]).length, 1, "an unapproved addition fails");
+  assert.equal(migrationViolations([{ status: "A", path: p1, blob: "0".repeat(40) }]).length, 1, "an approved path with a different blob fails");
+  assert.equal(migrationViolations([{ status: "M", path: p1, blob: b1 }]).length, 1, "a modification fails, even of an approved path");
+  assert.equal(migrationViolations([{ status: "M", path: "supabase/migrations/20261220060311_ei_periodic_final_operational_641.sql", blob: b1 }]).length, 1, "the applied CRLF migration cannot be modified");
+  assert.equal(migrationViolations([{ status: "D", path: "supabase/migrations/20261001000000_x.sql", blob: null }]).length, 1, "a deletion fails");
+  assert.equal(migrationViolations([{ status: "D", path: "supabase/migrations/20261001000000_x.sql", blob: null }, { status: "A", path: "supabase/migrations/20261001000000_y.sql", blob: b1 }]).length, 2, "a rename (delete + add) fails");
+  assert.equal(migrationViolations([{ status: "A", path: p1, blob: b1 }, { status: "A", path: "supabase/migrations/extra.sql", blob: b2 }]).length, 1, "one approved addition does not excuse another");
 });
 
 test("issuer: Periodic Reporting is the eighth lens at full width; Generate Report makes one on-demand read and stores nothing; leaving the lens clears it", async () => {

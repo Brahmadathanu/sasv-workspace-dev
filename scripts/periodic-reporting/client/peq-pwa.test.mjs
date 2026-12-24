@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 
 const root = new URL("../../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8");
-const ORIGIN = "https://hub.test", TOKEN = "20261222-pr26";
+const ORIGIN = "https://hub.test", TOKEN = "20261224-pr29";
 const PEQ = "/shared/js/production-execution-queue.js", GATE = (t) => `/shared/js/peq-gate-state.js?v=${t}`;
 
 function sandbox() {

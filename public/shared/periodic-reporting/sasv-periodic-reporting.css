@@ -1040,3 +1040,13 @@
 .pw-notes { margin: 10px 0 0; } .pw-notes .pr-note { margin: 0 0 4px; font-size: .8rem; color: #55606e; }
 .pw-foot p[data-export-footer] { margin: 8px 0 0; font-size: .8rem; color: #55606e; }
 @media print { .pw-stmt tr.pw-sub { break-before: avoid; } .pw-stmt tr { break-inside: avoid; } }
+/* ---- Records to complete (on screen only; the IND final correction, #641) ---- */
+.pr-diag-h { margin: 12px 0 6px; font-size: var(--fs-sm, .82rem); color: var(--ink2, #3b4a4d); } .pr-diag-h:first-child { margin-top: 0; }
+.pr-diag-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+.pr-diag { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; min-width: 0; }
+.pr-diag > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; } .pr-diag h4 { margin: 0; font-size: var(--fs-sm, .82rem); overflow-wrap: anywhere; }
+.pr-diag-items { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 5px; font-size: var(--fs-sm, .82rem); } .pr-diag-items li { overflow-wrap: anywhere; padding-left: 10px; border-left: 3px solid var(--line); }
+.pr-diag-fix { margin: 8px 0 0; font-size: var(--fs-xs, .72rem); color: var(--muted, #5b6b6e); }
+.pr-diag-fy { background: var(--ambersoft); border-color: #f3d9a4; } .pr-diag-fy .pr-diag-items li { border-left-color: var(--amber); }
+@media (max-width: 640px) { .pr-diag-grid { grid-template-columns: 1fr; } }
+@media print { .pr-screen-only { display: none !important; } }

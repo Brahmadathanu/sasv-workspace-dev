@@ -45,6 +45,16 @@ test("authorised user sees the module; products load through the existing picker
   await context.close();
 });
 
+test("traded products are never offered: the picker asks for an explicit false flag and shows no traded product", async () => {
+  const { page, errors, context } = await open();
+  const opts = await page.locator("#fp-product option").allTextContents();
+  assert.equal(opts.some((t) => /Traded Test Honey/.test(t)), false, "a traded product is not in the picker");
+  const calls = await page.evaluate(() => window.__fp.calls.filter((c) => c.type === "from" && c.table === "products"));
+  assert.ok(calls.length >= 1 && calls.every((c) => String(c.filters.is_traded_product) === "false"), "the products read filters on is_traded_product = false");
+  noErrors(errors);
+  await context.close();
+});
+
 test("denied user: module hidden, no product or calculation traffic", async () => {
   const { page, context } = await open({ allowed: false });
   assert.equal(await page.locator("#fp-main").isVisible(), false);
@@ -181,6 +191,7 @@ for (const [name, handler, expect] of [
   ["transport failure", `async () => { throw new TypeError("Failed to fetch"); }`, /Could not reach the server/],
   ["server error", `async () => ({ data: null, error: { code: "XX000", message: "boom <img src=x onerror=window.__xss=1>" } })`, /Calculation failed: boom/],
   ["invalid request (22023)", `async () => ({ data: null, error: { code: "22023", message: "Urgent orders exceed the available bulk" } })`, /Urgent orders exceed the available bulk/],
+  ["stale traded or inactive product", `async () => ({ data: null, error: { code: "22023", message: "Unknown/inactive product or invalid conversion" } })`, /not available for fill planning[\s\S]*Nothing was calculated\. Choose another product\./],
   ["legacy array response", `async () => ({ data: [{ sku_id: 1, region_code: "IK", units_to_fill: 3 }], error: null })`, /could not be used/],
   ["empty object response", `async () => ({ data: {}, error: null })`, /could not be used/],
   ["null response", `async () => ({ data: null, error: null })`, /could not be used/],

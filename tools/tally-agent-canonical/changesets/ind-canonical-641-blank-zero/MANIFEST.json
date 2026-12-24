@@ -1,0 +1,62 @@
+{
+  "contract": "IND_CANONICAL_641_BLANK_ZERO",
+  "agent_version": "v5.14-ind641",
+  "runtime_path": "D:\\tally-agent",
+  "replace": [
+    {
+      "path": "scripts/parse_ind_stock_snapshot.py",
+      "preimage_sha256": "a19e929c458bb5abd78fa1efda1db572718792c5c2212a0859fed20755a4d1a0",
+      "new_sha256": "e6deb05269066e5f7cb096a0965c69f704e82ccce972a17ee973625a4edac6c3",
+      "bytes": 9498
+    },
+    {
+      "path": "scripts/parse_ind_monthly_consumption.py",
+      "preimage_sha256": "2c44808b84b76cd82a5be9535dd3946173522ba06173db473da8da19968c6f62",
+      "new_sha256": "be73ebf261c329009bdf0095373a46ea3d129d01fd480797dce825195dce1733",
+      "bytes": 8104
+    },
+    {
+      "path": "scripts/tests/test_ind_canonical_641.py",
+      "preimage_sha256": "b46d741a4e93e4245a326dccc4f1a0edb5f6b1c6438d7bae821d78190c3e30a8",
+      "new_sha256": "2d01d16fd16c0c265d8e2cdab5ef5098f2541f0ad031ada48e39f2f087b1dbcd",
+      "bytes": 40804
+    }
+  ],
+  "new": [],
+  "retire": [],
+  "verify_unchanged": [
+    {
+      "path": "scripts/agent.py",
+      "sha256": "e00120e9135125d6cf137ac4c846fbb0346165fc13b85d1c7d6a6feaadde605b"
+    },
+    {
+      "path": "scripts/ind_acquisition.py",
+      "sha256": "922f234d3e8675d1a7421b72a7890d689daad1df552ade7153a3d50ab870e0af"
+    },
+    {
+      "path": "scripts/tally_fetch_generic.py",
+      "sha256": "d5a18654984909ad7107b3b9b9c8f5968811f671b6df2d1ccc8445c445bec83d"
+    },
+    {
+      "path": "scripts/fetch_xml_worker.py",
+      "sha256": "2330fd890506395b4b162a9266f594e685fd8f6b99a4a0515ff15416ac575a71"
+    },
+    {
+      "path": "scripts/fetch_xml_guard.py",
+      "sha256": "67fb728618cc684b75badff5528ac3ec97a743e8ee39421ea0b8448a52805b2c"
+    },
+    {
+      "path": "scripts/tally_source_validate.py",
+      "sha256": "37c0282f2fa2b3c6def56b7672e089236d45324142433783ebde196a6318e4da"
+    },
+    {
+      "path": "config/requests/ind_stock_and_rate_request.xml",
+      "sha256": "dc46c4c7d13f290a726cc9e3463c62527b977613aac8cef9121202f36b3c3196"
+    },
+    {
+      "path": "config/requests/item_monthly_summary_request.xml",
+      "sha256": "12d35303f21740f2bf15ca38c12367e3a0b7ad80dc29843719a385f7817561b7"
+    }
+  ],
+  "must_not_change": []
+}
