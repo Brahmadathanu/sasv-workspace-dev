@@ -29,7 +29,7 @@ Retirement of the unsafe optional row-version interfaces and the source-first co
 
 * Ledger tip is `20261223210000`; `after` set contains exactly the four earlier entries plus the new one.
 * Hashes of every object the migration replaces equal the reviewed post-image; ACLs equal the reviewed list (no client grant on either byte-check recorder wrapper; `rpc_eaushadhi_require_responsibility_v1` executable by authenticated and service_role only).
-* `v_eaushadhi_server_readiness_v1` definition, options and grants match the reviewed image; the new `v_eaushadhi_product_identity_v1` has no client grant.
+* `v_eaushadhi_server_readiness_v1` definition, options and grants match the reviewed image; no new view is created.
 * **Row preservation:** per-table row counts and row-level SHA-256 of every pre-existing regulatory table equal the pre-deployment capture (the data-preservation script defines the comparison); 931 dossiers remain (of which 798 still lack classification terms and are reported as blockers, not altered).
 * Product 262: its blockers and restrictions are unchanged.
 * Edge: both functions ACTIVE, `verify_jwt` true, deployed source hash equals the repo blob.
