@@ -38,10 +38,10 @@ Nothing deprecated or dead was found in the changed regions. No `console.log` wa
 |---|---|
 | Periodic client suite (`scripts/periodic-reporting/client/*.test.mjs`, local, Chromium) | **278 of 280 pass** |
 | New: `ind-client-641.test.mjs` (10) and `ind-client-641-browser.test.mjs` (4 widths) | all pass |
-| The two local non-passes | `existing wiring is untouched` compares migrations with `origin/main`, so it lists the #677 migrations on a stacked branch (passes against the PR base in CI); `protected service worker unchanged` needs `git` on the test's PATH (environment). Neither is a defect. |
+| The two local non-passes | The same `existing wiring is untouched` lineage guard (see next row) and `protected service worker unchanged`, which needs `git` on the test's PATH (local environment only; it passed in CI). |
 | Explorer EI suite | its output was inconclusive locally (3 pass, 0 fail of 48 counted); hosted CI is the evidence |
 | `mis-g7-reporting` and `mis-c1` suites | need PostgreSQL and Chromium in CI; **hosted CI is the evidence** |
-| Hosted exact-head CI on #681 | pending at the time of writing; see the PR |
+| Hosted CI on #681, head `82c09b9d` | `integrated-pec`, `isolated (16)` and `isolated (17)` pass. `client` and `reporting` fail on **three lineage guards only**, all other tests in both jobs pass: `existing wiring is untouched` (integration.test), `one coherent cache version on every Debtor KYC URL` (debtor-kyc-overview.test) and `protected files ... untouched` (executive-intelligence-live.test). They compare against current `origin/main` (and per-branch exact-blob pins), and this stack is 33 commits behind `main`, so they see main's e-Aushadhi migration `20261223210000` as deleted and the whole #675 client lane as unapproved. They are resolved by the agreed consolidation sequence (rebase onto `main`, then re-run), not by changing guards or adding pins now. |
 
 ## 4. Responsive and export verification (done by test, owner to confirm by eye)
 
