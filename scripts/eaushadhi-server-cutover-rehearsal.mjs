@@ -17,6 +17,7 @@ const migDir = path.join(root, 'supabase', 'migrations');
 const applySql = path.join(root, 'scripts', 'eaushadhi-sql', 'native-preparation-atomic-apply.sql');
 const fpSql = path.join(root, 'scripts', 'eaushadhi-sql', 'native-preparation-image-fingerprint.sql');
 const MIG = '20261223210000_eaushadhi_native_manual_preparation.sql';
+const rollbackSql = path.join(root, 'docs', 'eaushadhi', 'native-preparation-rollback', 'rollback_to_pre_image_pre_data_only.sql');
 const adminUrl = process.env.EAUSHADHI_TEST_PG_URL;
 const refuse = (m) => { console.error('REFUSED: ' + m); process.exit(2); };
 { const t = classifyTarget(adminUrl, process.env); if (!t.ok) refuse(t.reason); }
@@ -109,6 +110,33 @@ const applied = (url) => sh(url, `select (to_regclass('regulatory.eaushadhi_resp
   const r = apply(url, d);
   check('ledger-registration failure: error surfaced', r.status !== 0 && /ledger write refused/.test(r.stderr || ''), r.stderr);
   check('ledger-registration failure: the already-applied migration is rolled back', applied(url) === 'false,false' && ledger(url) === '4:20261223193000', `${applied(url)} ${ledger(url)}`);
+}
+// 6 the historical ledger must be exactly unchanged: a write to any other ledger row during the transaction is refused and everything rolls back
+{
+  const url = build(); const d = digests(url);
+  sh(url, `create function public.ea_touch_history() returns trigger language plpgsql as $$ begin update supabase_migrations.schema_migrations set name = 'tampered' where version = '20261223120000'; return new; end $$`);
+  sh(url, `create trigger ea_touch_history after insert on supabase_migrations.schema_migrations for each row when (new.version = '20261223210000') execute function public.ea_touch_history()`);
+  const r = apply(url, d);
+  check('historical ledger tamper: refused by the postcondition', r.status !== 0 && /the historical ledger changed/.test(r.stderr || ''), r.stderr);
+  check('historical ledger tamper: migration, new row and the tamper all rolled back', applied(url) === 'false,false' && ledger(url) === '4:20261223193000' && sh(url, `select name from supabase_migrations.schema_migrations where version='20261223120000'`) === 'x2');
+}
+// 7 rollback is atomic with the removal of the one ledger row, and returns the exact pre-image
+{
+  const url = build(); const d = digests(url);
+  check('rollback case: apply succeeds', apply(url, d).status === 0);
+  const hist = sh(url, `select md5(string_agg(version||coalesce(name,''), ',' order by version)) from supabase_migrations.schema_migrations where version <> '20261223210000'`);
+  const rb = psql(url, ['-v', 'ON_ERROR_STOP=1', '-f', rollbackSql]);
+  check('rollback: exit 0', rb.status === 0, rb.stderr);
+  const dd = digests(url);
+  check('rollback: every object kind digest equals the pre-image', JSON.stringify(dd) === JSON.stringify(d), JSON.stringify(dd));
+  check('rollback: the one new ledger row is removed and nothing else', ledger(url) === '4:20261223193000' && hist === sh(url, `select md5(string_agg(version||coalesce(name,''), ',' order by version)) from supabase_migrations.schema_migrations`));
+  // rollback must roll back the object changes too when the ledger deletion cannot happen
+  const url2 = build(); const d2 = digests(url2);
+  apply(url2, d2);
+  sh(url2, `create function public.ea_keep() returns trigger language plpgsql as $$ begin return null; end $$`);
+  sh(url2, `create trigger ea_keep before delete on supabase_migrations.schema_migrations for each row execute function public.ea_keep()`);
+  const rb2 = psql(url2, ['-v', 'ON_ERROR_STOP=1', '-f', rollbackSql]);
+  check('rollback: a ledger deletion that does not happen aborts the whole rollback', rb2.status !== 0 && /ROLLBACK_LEDGER/.test(rb2.stderr || '') && applied(url2) === 'true,true' && ledger(url2) === '5:20261223210000', `${rb2.stderr} ${applied(url2)} ${ledger(url2)}`);
 }
 if (bad) { console.error(`RESULT: FAIL (${bad})`); process.exit(1); }
 console.log('RESULT: PASS (atomic apply: success, duplicate refusal, drift refusals and both rollback paths)');

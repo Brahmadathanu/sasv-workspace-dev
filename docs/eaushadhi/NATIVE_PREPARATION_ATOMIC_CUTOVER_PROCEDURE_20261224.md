@@ -26,7 +26,7 @@ Migration source check (approved blob `5257fda7…`, SHA-256 `6b7b5409…`, 158 
 
 ## 4. Rehearsal evidence (disposable PostgreSQL only)
 
-`scripts/eaushadhi-server-cutover-rehearsal.mjs` builds the production-faithful pre-image and a ledger with production's exact table shape, then (17 checks, all pass locally on PostgreSQL 19; CI wiring on 16 and 17 in the workflow):
+`scripts/eaushadhi-server-cutover-rehearsal.mjs` builds the production-faithful pre-image and a ledger with production's exact table shape, then (25 checks incl. historical-ledger tamper refusal and the atomic rollback; CI on PostgreSQL 16 and 17):
 
 | Case | Result |
 |---|---|
@@ -39,22 +39,21 @@ Migration source check (approved blob `5257fda7…`, SHA-256 `6b7b5409…`, 158 
 
 ## 5. Execution procedure (after independent approval and the owner's written freeze confirmation)
 
-All production statements before step 4 are single read-only SELECTs through the existing connector.
+All production statements before step 3 are single read-only SELECTs through the existing connector.
 
-1. **Freeze.** The owner confirms the e-Aushadhi preparation write freeze is in effect.
-2. **Re-verify immediately before applying (assistant, read-only):** `origin/main` and the three approved blobs/SHA-256 in the workspace; the five production digests; ledger tip and absence of `20261223210000`; the row-preservation capture (`scripts/eaushadhi-sql/native-preparation-production-row-fingerprint.sql`, 59 tables) as the pre-image; Edge versions/bundle hashes. Any difference stops the cutover.
-3. **Apply (owner, own terminal; the password is typed into psql only):**
-   `powershell -File <path>\run-native-preparation-cutover.ps1 -Workspace D:\claude-sessions\ea-cutover-ws -ApplyScript <path>\native-preparation-atomic-apply.sql -ApplySha256 <hash in section 7> -ConfirmFreezeInEffect`
-   The runner re-hashes the migration and both Edge sources, hashes the apply script, then runs it. On any refusal it prints `NOTHING WAS COMMITTED`.
-4. **Post-image (assistant, read-only):** ledger row, `verify_production_post_image_readonly.sql`, digest capture (changed objects only; every other object unchanged), row-preservation capture equals the pre-image, enforcement OFF and zero new role grants, security advisors/ACL checks, readiness smoke (the licensed products' readiness rows still resolve; product 262 unchanged), client-shape compatibility (legacy 12-argument call shape resolves to the 16-argument function with defaults).
-5. **Edge (assistant, CLI 2.48.3, JWT verification stays on):** from the workspace, with no Docker on the machine, `supabase functions deploy eaushadhi-qc-report-verify --project-ref qhmoqtxpeasamtlxaoak --use-api` and the same for `eaushadhi-support-doc-verify`. **Never** `--prune` (it would delete other projects' functions) and never `--no-verify-jwt`. Verify both ACTIVE with `verify_jwt` true and new bundle hashes.
-6. **Receipt:** consolidated production acceptance receipt committed.
+1. **Freeze.** The owner confirms the e-Aushadhi preparation write freeze is in effect. **It stays in effect until both Edge deployments and every production acceptance check are complete**, and is lifted only by the owner after the receipt.
+2. **Re-verify immediately before applying (assistant, read-only):** `origin/main` and the three approved blobs/SHA-256 in the workspace; the five production digests; ledger tip, row count and a **complete-ledger digest** (every row: version, name, statements, created_by, idempotency_key, rollback), and absence of `20261223210000`; the row-preservation capture (`native-preparation-production-row-fingerprint.sql`, 59 tables) as the pre-image; Edge versions/bundle hashes. Any difference stops the cutover.
+3. **Apply (owner, own terminal; the password is typed into psql only)** with `run-native-preparation-cutover.ps1` (command supplied at execution time with the verified hashes). The runner re-hashes the migration and both Edge sources and the apply script before connecting.
+4. **Interpret the outcome by production state, never by exit code alone.** `ATOMIC_APPLY_REFUSED` / `ATOMIC_APPLY_POST` errors occur before COMMIT and leave production unchanged. A **non-zero exit without such a message, a lost connection, or a hung session is ambiguous** (the connection may have dropped around COMMIT): do **not** retry; the assistant verifies read-only whether the ledger row `20261223210000` exists and whether the migration objects exist. Exactly one of the two without the other is impossible by construction (single transaction); both present = committed (continue with step 5), both absent = not committed (diagnose, then a fresh full pre-check and a new run).
+5. **Post-image (assistant, read-only):** the ledger now equals the pre-image ledger plus exactly the one new row (complete-ledger digest over every other row identical; 959 → 960 rows); `verify_production_post_image_readonly.sql`; digest capture (changed objects only; every other object unchanged); row-preservation capture equals the pre-image; enforcement OFF and no new role grants; security advisors and ACL checks; readiness smoke (licensed products' readiness rows resolve; product 262 unchanged); client call-shape compatibility (the legacy 12-argument call shape resolves to the 16-argument function through its defaults).
+6. **Edge (assistant, CLI 2.48.3, JWT verification stays on):** from the workspace, no Docker on the machine: `supabase functions deploy eaushadhi-qc-report-verify --project-ref qhmoqtxpeasamtlxaoak --use-api`, same for `eaushadhi-support-doc-verify`. Never `--prune`, never `--no-verify-jwt`. Verify both ACTIVE, `verify_jwt` true, new bundle hashes.
+7. **Receipt and canonical source.** The consolidated production acceptance receipt and the reviewed tooling are committed on `claude/eaushadhi-native-cutover-tooling` and enter `main` only through the normal reviewed pull request (the tooling is not copied anywhere else; the workspace holds only the approved migration and Edge sources).
 
-**Stop rules.** Any unexpected migration, hash/fingerprint mismatch, production drift, refusal, deployment failure or failed post-check stops the cutover at that step. Before the apply commits, a refusal leaves production exactly as it was. After a commit, a failed post-check is handled by the rollback plan (pre-data rollback script, then Edge redeploy of the previous sources), with the owner's decision.
+**Stop rules.** Any unexpected migration, hash/fingerprint mismatch, production drift, refusal, deployment failure or failed post-check stops the cutover at that step. After a commit, a failed post-check is handled by the rollback plan with the owner's decision.
 
-## 6. Rollback of this route
+## 6. Rollback of this route (atomic)
 
-The pre-data rollback script (`docs/eaushadhi/native-preparation-rollback/rollback_to_pre_image_pre_data_only.sql`) reverses the objects; its companion ledger step is one reviewed statement run in the same transaction by the owner: `delete from supabase_migrations.schema_migrations where version = '20261223210000';` (the only ledger row this cutover ever creates). No historical row is ever modified.
+`docs/eaushadhi/native-preparation-rollback/rollback_to_pre_image_pre_data_only.sql` is one transaction that (after its native-data guards) restores every object **and deletes the one ledger row** `20261223210000` in the same transaction; the deletion raises `ROLLBACK_LEDGER` unless exactly that one row is deleted, which aborts the whole rollback including the object restoration. It is generated by `generate-native-preparation-rollback.py` and rehearsed in CI (`eaushadhi-server-cutover-rehearsal.mjs` cases 6 and 7: object digests return to the pre-image, the ledger returns to its pre-image, and a blocked ledger deletion leaves the migration fully in place). Historical rows are never modified; the CLI-style repair is never used. Run it only after the owner decides to roll back, with the same exit-code discipline as step 4.
 
 ## 7. Fingerprints of the executable tooling
 

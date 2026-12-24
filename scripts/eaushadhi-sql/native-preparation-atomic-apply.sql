@@ -40,6 +40,9 @@ begin
   if v_tip >= current_setting('ea.mig_version') then
     raise exception 'ATOMIC_APPLY_REFUSED: ledger tip % is not older than %', v_tip, current_setting('ea.mig_version');
   end if;
+  -- the complete historical ledger, fingerprinted inside the lock, must be exactly the same after the single new row is added
+  perform set_config('ea.ledger_n', (select count(*) from supabase_migrations.schema_migrations)::text, true);
+  perform set_config('ea.ledger_digest', (select coalesce(md5(string_agg(version || '|' || coalesce(name, '') || '|' || coalesce(statements::text, '') || '|' || coalesce(created_by, '') || '|' || coalesce(idempotency_key, '') || '|' || coalesce(rollback::text, ''), E'\n' order by version)), '') from supabase_migrations.schema_migrations), true);
   -- exact pre-image: per-kind digests over every in-scope object equal the reviewed production capture
   v_n := 0;
   for r in
@@ -95,6 +98,11 @@ do $post$
 begin
   if (select count(*) from supabase_migrations.schema_migrations where version = current_setting('ea.mig_version')) <> 1 then
     raise exception 'ATOMIC_APPLY_POST: ledger row missing';
+  end if;
+  if (select count(*) from supabase_migrations.schema_migrations) <> current_setting('ea.ledger_n')::integer + 1
+     or (select coalesce(md5(string_agg(version || '|' || coalesce(name, '') || '|' || coalesce(statements::text, '') || '|' || coalesce(created_by, '') || '|' || coalesce(idempotency_key, '') || '|' || coalesce(rollback::text, ''), E'\n' order by version)), '')
+           from supabase_migrations.schema_migrations where version <> current_setting('ea.mig_version')) is distinct from current_setting('ea.ledger_digest') then
+    raise exception 'ATOMIC_APPLY_POST: the historical ledger changed';
   end if;
   if (select max(version) from supabase_migrations.schema_migrations) is distinct from current_setting('ea.mig_version') then
     raise exception 'ATOMIC_APPLY_POST: ledger tip is not the new migration';

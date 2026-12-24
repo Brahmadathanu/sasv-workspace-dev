@@ -3470,4 +3470,14 @@ $function$;
 revoke all on function rpc_eaushadhi_product_review_save(integer,bigint,bigint,text,text,boolean,boolean,boolean,boolean,boolean,text,boolean) from public, anon, authenticated, service_role;
 grant EXECUTE on function rpc_eaushadhi_product_review_save(integer,bigint,bigint,text,text,boolean,boolean,boolean,boolean,boolean,text,boolean) to authenticated;
 grant EXECUTE on function rpc_eaushadhi_product_review_save(integer,bigint,bigint,text,text,boolean,boolean,boolean,boolean,boolean,text,boolean) to service_role;
+do $ledger$
+declare n integer;
+begin
+  if to_regclass('supabase_migrations.schema_migrations') is not null then
+    delete from supabase_migrations.schema_migrations where version = '20261223210000';
+    get diagnostics n = row_count;
+    if n <> 1 then raise exception 'ROLLBACK_LEDGER: expected to delete exactly the one 20261223210000 ledger row, deleted %', n; end if;
+  end if;
+end
+$ledger$;
 commit;

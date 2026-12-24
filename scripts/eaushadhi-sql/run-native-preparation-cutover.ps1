@@ -24,7 +24,11 @@ if ($a -ne $ApplySha256.ToLower()) { throw "Refusing: apply script hashes to $a,
 Write-Host "verified apply script $a"
 Set-Location $Workspace
 $conn = 'host=aws-0-ap-south-1.pooler.supabase.com port=5432 dbname=postgres user=postgres.qhmoqtxpeasamtlxaoak sslmode=require'
-Write-Host 'Connecting (session pooler, port 5432). Enter the database password when psql asks. Nothing is committed unless every check and the migration succeed.'
+Write-Host 'Connecting (session pooler, port 5432). Enter the database password when psql asks. The transaction commits only if every check and the migration succeed.'
 & psql $conn -X -v ON_ERROR_STOP=1 -f $ApplyScript
-if ($LASTEXITCODE -ne 0) { Write-Host "psql exit code $LASTEXITCODE - NOTHING WAS COMMITTED."; exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "psql exit code $LASTEXITCODE. DO NOT RETRY and do not assume anything either way: the connection may have been lost around COMMIT."
+  Write-Host 'Tell the assistant; the actual production ledger and object state are verified read-only first. A refusal printed as ATOMIC_APPLY_REFUSED happened before any change.'
+  exit $LASTEXITCODE
+}
 Write-Host 'psql finished with exit code 0.'

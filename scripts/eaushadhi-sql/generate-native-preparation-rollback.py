@@ -141,6 +141,17 @@ def main():
     for ko in removed:
         if ko[0] == "function":
             restore(ko)
+    # atomic with the object rollback: remove the ONE ledger row this cutover created (only where a migration ledger exists, i.e. never in the disposable catalog)
+    w("do $ledger$")
+    w("declare n integer;")
+    w("begin")
+    w("  if to_regclass('supabase_migrations.schema_migrations') is not null then")
+    w("    delete from supabase_migrations.schema_migrations where version = '20261223210000';")
+    w("    get diagnostics n = row_count;")
+    w("    if n <> 1 then raise exception 'ROLLBACK_LEDGER: expected to delete exactly the one 20261223210000 ledger row, deleted %', n; end if;")
+    w("  end if;")
+    w("end")
+    w("$ledger$;")
     w("commit;")
     Path(out_path).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print(f"modified={len(modified)} new={len(new)} removed={len(removed)} statements={len(lines)}")
