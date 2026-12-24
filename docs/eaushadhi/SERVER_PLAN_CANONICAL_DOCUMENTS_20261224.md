@@ -1,6 +1,6 @@
 # E-Aushadhi — Consolidated Server Correction Plan: Canonical Document Model
 
-Status: **PLAN FOR INDEPENDENT REVIEW (revision 3: owner refinements and the G-0 portal observations of 2026-12-24 incorporated). Nothing in this document has been applied.** No production change, migration, Edge deployment, storage operation or portal action was made. All production access for this plan was SELECT-only (project `qhmoqtxpeasamtlxaoak`, audit date 2026-12-24, migration ledger head `20261224100000`). The Composition tab remains on hold.
+Status: **PLAN FOR INDEPENDENT REVIEW (revision 4: owner refinements, the G-0 portal observations and the owner determination on applicability of 2026-12-24 incorporated). Nothing in this document has been applied.** No production change, migration, Edge deployment, storage operation or portal action was made. All production access for this plan was SELECT-only (project `qhmoqtxpeasamtlxaoak`, audit date 2026-12-24, migration ledger head `20261224100000`). The Composition tab remains on hold.
 
 Authority: owner instruction of 2026-12-24 (two canonical document types; narrowly scoped server reopening).
 
@@ -220,7 +220,7 @@ New or rewritten SQL acceptance: name generator (all kinds, padding, slug edge c
 | D-2 | Study ordinal `S<ss>` in the name | **Approved by the owner**, as an allocated immutable identifier (4.3). |
 | D-3 | Byte-verify the approved copy | Assessed in section 14: reuse is safe only by generalising the existing reservation, not by adding a second verifier. Recommended as a separately gated Phase 4; **no new verification architecture is created.** |
 | D-4 | Size cap | **Resolved by G-0 (client-side, both portal uploads): 2 MiB = 2 097 152 B.** One constant for stability reports **and** approved copies in client, registration RPC, byte-check/binding, Edge and storage validation, with a test asserting every layer agrees. Server-side portal enforcement remains unobservable (P-U). |
-| D-5 | Requirements for Classical products | **No new Classical requirement is imposed**, and the 132 shelf-life blockers are not removed, until regulatory applicability is established in G-0. |
+| D-5 | Requirements for Classical products | **Resolved by the owner determination (section 16):** a stability report is required for Proprietary products only. Classical products are not required to have one. |
 | D-6 | `stability_study_document` future role | Leave unused; if populated later it must reference the same asset id. |
 | R-1 | A stability report larger than 2 MiB cannot be bound today | Resolve with D-4 before the first real second report. |
 | R-2 | Epoch-1 file names differ from the epoch-2 pattern | Accepted: the general preservation rule (section 5); renaming would break verified evidence. |
@@ -270,7 +270,7 @@ Superseding A1 is recorded in `CHANGELOG_DECISIONS.md` only when a statutory/reg
 
 ## 15. G-0 status (2026-12-24)
 
-Portal observation is complete for what is observable read-only; it is recorded in `evidence/PORTAL_DOCUMENT_REQUIREMENTS_G0_20261224.md`. **G-0 is not closed**: the statutory/regulatory layer has not been supplied, so A1 is not superseded and nothing is removed or imposed.
+Portal observation is complete for what is observable read-only; it is recorded in `evidence/PORTAL_DOCUMENT_REQUIREMENTS_G0_20261224.md`. **At the time of the observation G-0 was open**; it was closed on the owner determination in section 16.
 
 What the portal evidence establishes (portal behaviour only):
 
@@ -285,4 +285,54 @@ Consequences for this plan (each additive to, not a replacement of, sections 4-1
 2. **A2 versus the portal's `N/A`:** the module forbids a not-applicable QC Register; the portal permits `N/A`. Which products may lawfully use it is a Layer-2 question, so the plan keeps A2 untouched until answered and defines the stability-report requirement as parameterised by that answer (section 4.4).
 3. **Multiple studies:** internal preparations remain multiple; a mapping rule from several internal studies to the single portal row (probably one "portal-entry study" per product) must be specified before the first second study is created. New open decision **D-7**.
 4. **Filename portability (D-8):** whether the portal rejects underscores server-side is unknown. A controlled, owner-authorised upload check is required before the first live upload; if it fails, the canonical name remains the internal evidence name and a deterministic portal-safe upload name is derived from it (no second stored name).
-5. **Gate G-0 remains open** until the owner supplies the statutory/regulatory source (evidence file, Layer 2). Phases 1-2 may be built and reviewed meanwhile; **Phase 3 (retirement) cannot start before G-0 closes.**
+5. **Gate G-0 was then closed on the owner determination (section 16).** The statutory/regulatory citation remains to be appended to the evidence log.
+
+## 16. Owner determination on applicability (2026-12-24) and its consequences
+
+**Determination (owner, 2026-12-24): only Proprietary products require a stability report.** Recorded as an internal decision (Layer 3). It is consistent with the portal behaviour in the evidence log (the accelerated-stability protocols are hidden for Classical products; the portal offers an `N/A` protocol that disables the study fields and the Test Report), but that portal behaviour is not offered as regulatory proof. The statutory/regulatory citation (Layer 2) is to be appended to the evidence log by the owner or regulatory affairs. **G-0 is closed on the owner determination**; I recommend the citation is on file before Phase 3 is applied, as audit trail, and it does not gate Phases 1 and 2.
+
+**A1 superseded.** Draft entry for `CHANGELOG_DECISIONS.md`: *A1 (Proprietary: approved copy plus a separate byte-verified shelf-life support document) is superseded. Proprietary products require the approved copy and a stability report (the portal Test Report); Classical products require the approved copy only. The separate shelf-life support document is retired.* A2 is clarified, not weakened: every product has a QC Register entry; for Classical products that entry is the portal's `N/A` protocol (see 16.2).
+
+### 16.1 Applicability rule
+
+| Class | Approved product copy | Stability report |
+|---|---|---|
+| Proprietary | Required | **Required**, one per study |
+| Classical | Required | **Not required.** If a Classical product has a real study (Real Time / Others), the portal itself then requires the Test Report, so a report attached to such a study is validated and governed identically; it is simply not a requirement for the product to be complete. |
+
+`att_required` therefore stays 1 for Classical and 2 for Proprietary: the **counts do not change**; for Proprietary the second document becomes the stability report instead of the shelf-life support document. The class is read from the existing `classification` logic (no new source).
+
+### 16.2 Classical QC Register: the `N/A` path (server work this determination creates)
+
+Production already holds the controlled term `QC_PROTOCOL` id 161 `NOT_APPLICABLE` ("N/A", active), but **no QC function handles it**: QC readiness, snapshot and the `QC_FIELDS_INCOMPLETE` / `QC_DATES_INVALID_OR_MISSING` / `QC_OUT_LAB_EVIDENCE_MISSING` blockers would demand dates, batches, laboratory and a report from any prepared row. Without a change a Classical product could never reach a ready QC stage. Required:
+
+- A preparation whose protocol is `NOT_APPLICABLE` is complete without study dates, duration, batches, QC mode, laboratory or report (matching the portal, which disables all of those for `N/A`). It is still prepared, verified and approved under the existing four-eyes controls and still has a payload hash and binding to its row version (the binding for an `N/A` row records **no** report: the report-specific columns become conditional on protocol rather than a second table).
+- The report blockers (`QC_REPORT_EVIDENCE_NOT_BOUND`, `QC_OUT_LAB_EVIDENCE_MISSING`, `QC_DATES_INVALID_OR_MISSING`, `QC_DATE_BASIS_MISSING_OR_NOT_ALLOWED`) do not fire for an `N/A` preparation.
+- **`N/A` is rejected for Proprietary products** (a Proprietary product needs a real study and report). This is enforced server-side in preparation save and in readiness (D-10).
+- The portal-entry payload for an `N/A` row carries protocol `N/A` only.
+
+This is an extension of the existing QC lifecycle, not a parallel one: one preparation model, one binding rule, one readiness function, with protocol-conditional requirements. It touches `eaushadhi_qc_prep_projection_v1`, `eaushadhi_qc_readiness_v1`, `eaushadhi_qc_snapshot_v1`, the readiness view's QC columns and the preparation save/verify functions, plus their tests. It is sequenced as **Phase 1b**, before the client switch, because the Documents and QC stage projections depend on it.
+
+### 16.3 Readiness impact (replaces the earlier baseline expectations)
+
+- **132 `SHELF_LIFE_SUPPORT_DOCUMENT_MISSING` blockers retire** (131 Proprietary products with no documents and Product 262). For the 131 Proprietary products the document-level gap is carried by the stability-report requirement (via the existing `QC_REPORT_EVIDENCE_NOT_BOUND` code, whose trigger widens from "a prepared row has no bound report" to "a Proprietary product has no bound stability report"; the code itself is not renamed). For Product 262 the gap clears: its approved copy and verified report are both present.
+- Classical documents requirement unchanged (approved copy only). The 799 Classical products' QC stage changes from an unreachable "full study plus report" to the reachable `N/A` entry.
+- Overall status for all 930 `MISSING_DATA` products does not change (each still lacks the approved copy and Product Details/Composition work); Product 262 stays `EXECUTION_BLOCKED` on the ambiguous Save, unrelated to documents.
+- A snapshot test compares the full 931-row blocker multiset before and after and asserts exactly these differences.
+
+### 16.4 Updated phase map
+
+| Phase | Content |
+|---|---|
+| 1 | Additive: type/label, naming epoch, immutable study identity and allocator, name generator, path-lock by record, `stability_reports` projection (informational), 2 MiB constant, approved-copy PDF-only. **No change to any requirement or blocker.** |
+| 1b | QC `N/A` path (16.2) and Proprietary `N/A` rejection, behind the existing preparation functions. |
+| 2 | Client switch: Documents card from the new projection; QC screen handles `N/A`; support-document UI removed. |
+| 3 | Retirement and requirement change: remove the shelf-life chain, retire the 132 blockers, apply 16.1 to `att_required`/blockers, delete Edge `eaushadhi-support-doc-verify`. Mandatory; the workstream is not complete until the closing audit script shows no redundant mechanism. |
+| 4 | Optional, separately gated: approved-copy byte verification by generalising the one reservation (section 14). |
+
+### 16.5 New decisions needed from the owner
+
+- **D-9** Confirm that a Classical product's QC Register entry is the portal `N/A` protocol (no study, no report), approved under the same four-eyes controls as other QC data.
+- **D-10** Confirm that `N/A` must be rejected for Proprietary products.
+- **D-11** Confirm that a Classical product with a genuine study (Real Time / Others) may attach a report that is validated like a Proprietary report but is not required.
+- **D-7 / D-8** as in section 15 (mapping several internal studies to the portal's single row; the controlled filename-portability upload check).
