@@ -243,6 +243,13 @@
             </div>
             <div id="workspaceBadges" class="product-badges"></div>
           </div>
+          <div id="eapProductStrip" class="eap-strip" role="group" aria-label="Product summary">
+            <span class="eap-strip-item"><span class="eap-strip-k">Product ID</span><span id="eapStripId" class="eap-strip-v"></span></span>
+            <span class="eap-strip-item"><span class="eap-strip-k">System › Class</span><span id="eapStripClass" class="eap-strip-v"></span></span>
+            <span class="eap-strip-item"><span class="eap-strip-k">Identity</span><span id="eapStripIdentity" class="eap-strip-v"></span></span>
+            <span class="eap-strip-item"><span class="eap-strip-k">Status</span><span id="eapStripStatus" class="eap-strip-v"></span></span>
+            <button type="button" id="eapStripRefresh" class="eap-btn eap-btn--quiet eap-strip-refresh" data-eap-act="retry-workspace" title="Read the latest status from the server">Refresh</button>
+          </div>
 
           <div id="workspaceTabs" class="workflow-nav" role="tablist" aria-label="Review workflow">
             <button type="button" class="workflow-step" role="tab" id="wf-tab-overview" data-tab="overview" aria-controls="tab-overview" aria-selected="true">Overview</button>

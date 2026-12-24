@@ -20,6 +20,7 @@ export const OVERALL_STATUS_COPY = Object.freeze({
 export const NEXT_ACTION_COPY = Object.freeze({
   RESOLVE_PRODUCT_IDENTITY: { label: "Resolve the product identity", detail: "Match this product to its licence record.", tab: "overview", needs: "edit" },
   RECONCILE_PORTAL_OUTCOME: { label: "Reconcile the portal outcome", detail: "A portal save was ambiguous or conflicting. Check the portal read-only and reconcile before any retry.", tab: "readiness", needs: "edit" },
+  ENTER_PRODUCT_INFORMATION: { label: "Enter product information", detail: "Fill in Product Details, Composition and the QC Register for this product.", tab: "details", needs: "edit" },
   PREPARE_SOURCE_DATA: { label: "Prepare the source data", detail: "Create the review rows for this product from its verified source.", tab: "overview", needs: "edit" },
   REGISTER_REQUIRED_DOCUMENT: { label: "Add the required document", detail: "Upload and register the missing approved copy or shelf-life support document.", tab: "documents", needs: "edit" },
   VERIFY_DOCUMENT_INTEGRITY: { label: "Check the document bytes", detail: "The shelf-life support document is registered. Run the byte check so the server can confirm it.", tab: "documents", needs: "edit" },
@@ -48,14 +49,14 @@ function prepareDetail(item) {
 }
 
 export function describeNextAction(code, item = null) {
-  if (code === "PREPARE_SOURCE_DATA") {
+  if (code === "PREPARE_SOURCE_DATA" || code === "ENTER_PRODUCT_INFORMATION") {
     const extra = prepareDetail(item);
-    if (extra) return { ...NEXT_ACTION_COPY.PREPARE_SOURCE_DATA, ...extra, known: true, code };
+    if (extra) return { ...NEXT_ACTION_COPY[code], ...extra, ...(code === "ENTER_PRODUCT_INFORMATION" ? { label: NEXT_ACTION_COPY[code].label } : {}), known: true, code };
   }
   if (code == null) return { label: "Not available", detail: "The server did not report a next step.", tab: "overview", needs: null, known: false, code: null };
   const hit = NEXT_ACTION_COPY[code];
   if (hit) return { ...hit, known: true, code };
-  return { label: `Next step: ${humanizeCode(code)}`, detail: "This step is not described by this version of the page.", tab: "overview", needs: null, known: false, code };
+  return { label: humanizeCode(code), detail: "", tab: "overview", needs: null, known: false, code };
 }
 
 export function describeOverallStatus(code) {

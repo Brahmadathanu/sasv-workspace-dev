@@ -5319,31 +5319,17 @@ body.sasv-eaushadhi-review #tab-overview:not([hidden]) {
 #tab-overview .eap-status-card {
   grid-column: 1 / -1;
   order: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  grid-template-areas: "top facts" "next facts";
-  column-gap: 28px;
-  row-gap: 12px;
-  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 20px;
   border: 1px solid var(--sasv-border);
   border-radius: var(--sasv-radius-lg);
   background: var(--sasv-surface);
 }
-#tab-overview .eap-status-top { grid-area: top; align-items: flex-start; }
-#tab-overview .eap-next { grid-area: next; }
+#tab-overview .eap-status-help { margin: 0; color: var(--sasv-text-secondary); font-size: var(--sasv-text-sm); }
 #tab-overview .eap-next-label { margin: 2px 0 4px; font-size: var(--sasv-text-lg); font-weight: var(--sasv-fw-medium); }
 #tab-overview .eap-next-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-#tab-overview .eap-facts {
-  grid-area: facts;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px 20px;
-  align-content: start;
-  margin: 0;
-  padding: 0 0 0 24px;
-  border-left: 1px solid var(--sasv-divider);
-}
-#tab-overview .eap-facts dd { margin: 2px 0 0; font-weight: var(--sasv-fw-medium); }
 
 .eap-board {
   grid-column: 1 / -1;
@@ -5439,10 +5425,39 @@ button.eap-lane-title:hover { color: var(--sasv-action-primary-active); }
 /* the legacy "suggested next step" repeats the server Next step shown in the hero above */
 #tab-overview > .section-card:nth-of-type(4) { display: none; }
 #tab-overview > .section-card > .section-title { margin: 0 0 8px; font-size: var(--sasv-text-md); font-weight: var(--sasv-fw-medium); }
-#tab-overview > .eap-ws-status > .eap-tech { grid-column: 1 / -1; order: 7; }
-.eap-tech:not([open]) > :not(summary) { display: none; }
 @media (max-width: 1100px) {
-  #tab-overview .eap-status-card { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "next" "facts"; }
-  #tab-overview .eap-facts { padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--sasv-divider); }
   #tab-overview > .section-card:nth-of-type(n) { grid-column: 1 / -1; }
 }
+
+/* ---- R11: calmer modal header, product strip, and the narrow list without a second white card ---- */
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-badges,
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-meta { display: none; }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel #backToQueueBtn { width: 30px; height: 30px; }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel #backToQueueBtn::before { font-size: 13px; }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-header { margin-bottom: 8px; }
+.eap-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 28px;
+  margin: 0 0 10px;
+  padding: 7px 12px;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-md);
+  background: var(--sasv-surface-soft);
+}
+.eap-strip-item { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.eap-strip-k { color: var(--sasv-text-muted); font-size: var(--sasv-text-xs); font-weight: var(--sasv-fw-medium); letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+.eap-strip-v { color: var(--sasv-text); font-size: var(--sasv-text-sm); font-weight: var(--sasv-fw-medium); overflow-wrap: anywhere; }
+.eap-strip-refresh { margin-left: auto; }
+body.sasv-eaushadhi-review:not(.ea-mode-product) .eap-strip { display: none; }
+@media (max-width: 1180px) {
+  body.sasv-eaushadhi-review #programmePanel:has(.eap-view--list) {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+}
+
+.eap-tech:not([open]) > :not(summary) { display: none; }

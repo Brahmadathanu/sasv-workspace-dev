@@ -723,8 +723,8 @@ export function createProgrammeUi(host) {
       S.serverStatus.set(item.product_id, { overall: item.overall_status, next: item.next_required_action, asOf: item.asOf });
       ctx.q(".eap-dialog-title").textContent = item.canonical_product_name || `Product ${item.product_id}`;
       const next = M.describeNextAction(item.next_required_action, item);
-      ctx.body.innerHTML = `${W.statusSummaryHtml(item, { roles: roles(), portalAvailable: portalAvailable(), freshness: `As of ${M.formatIst(item.asOf)}` })}
-        <h4>Outstanding</h4>${W.blockersHtml(item)}<h4>Portal stages</h4>${W.stageMatrixHtml(item, { portalAvailable: portalAvailable() })}${W.techDrawerHtml(item)}`;
+      ctx.body.innerHTML = `${W.statusSummaryHtml(item, { roles: roles(), portalAvailable: portalAvailable() })}
+        <h4>Outstanding</h4>${W.blockersHtml(item)}<h4>Portal stages</h4>${W.stageMatrixHtml(item, { portalAvailable: portalAvailable() })}`;
       const foot = ctx.el.querySelector(".eap-dialog-foot");
       foot.innerHTML = `<button type="button" class="eap-btn eap-btn--secondary" data-dlg-action="close">Close</button>
         <button type="button" class="eap-btn eap-btn--primary" data-dlg-action="open">Open product${next.tab && next.tab !== "overview" ? ` \u2013 ${esc(next.label)}` : ""}</button>`;
@@ -733,19 +733,9 @@ export function createProgrammeUi(host) {
         ctx.close({ restoreFocus: false });
         void openProductFromUi(productId, { tab: next.tab, trigger });
       });
-      ctx.body.querySelector("[data-eap-copy-tech]")?.addEventListener("click", () => copyTech(item));
     } catch (err) {
       const info = await describeError(err, "readiness");
       ctx.body.innerHTML = errorBlockHtml(info, "", "");
-    }
-  }
-
-  async function copyTech(item) {
-    try {
-      await navigator.clipboard.writeText(W.techDetailsText(item));
-      host.toast?.("Technical details copied.", "success");
-    } catch {
-      host.toast?.("Could not copy. Select the text and copy it by hand.", "warning");
     }
   }
 
@@ -1055,7 +1045,7 @@ export function createProgrammeUi(host) {
       stat.setAttribute("aria-busy", status === "loading" ? "true" : "false");
       if (status === "loading" && !data) stat.innerHTML = loadingHtml("Loading the server status\u2026");
       else if (!data) stat.innerHTML = error ? errorBlockHtml(error, "retry-workspace") : "";
-      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools, freshness: `As of ${M.formatIst(data.asOf)}${status === "loading" ? " \u2013 refreshing\u2026" : error ? " \u2013 NOT refreshed" : S.ws.dirty ? " \u2013 a change was just made; refreshing\u2026" : ""}` })}${W.boardHtml(data, tools)}${W.techDrawerHtml(data)}`;
+      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools })}${W.boardHtml(data, tools)}`;
     }
     const docs = $("eapWsDocs");
     if (docs) {
@@ -1066,12 +1056,16 @@ export function createProgrammeUi(host) {
     if (hist && !hist.hidden) {
       hist.innerHTML = data ? `<div class="section-card">${W.historyHtml(data, { stageReview: host.getStageReview?.() || [], userId: currentUserId() })}</div>` : status === "loading" ? loadingHtml("Loading history\u2026") : error ? errorBlockHtml(error, "retry-workspace") : "";
     }
-    const badges = $("workspaceBadges");
-    if (badges && id) {
-      badges.querySelector("#eapHeaderStatus")?.remove();
+    if (id) {
+      const set = (el, html) => { const e = $(el); if (e) e.innerHTML = html; };
       const o = data ? M.describeOverallStatus(data.overall_status) : null;
-      const next = data ? M.describeNextAction(data.next_required_action, data) : null;
-      badges.insertAdjacentHTML("afterbegin", `<span id="eapHeaderStatus" class="eap-header-status">${o ? badge(o.label, o.tone, { title: o.help }) : status === "error" ? badge("Server status unavailable", "neutral") : badge("Checking server status\u2026", "neutral")}${next ? `<span class="eap-header-next">Next: ${esc(next.label)}</span>` : ""}</span>`);
+      const v = W.productStripValues(data);
+      set("eapStripId", esc(v.id) || "\u2013");
+      set("eapStripClass", esc(v.hierarchy) || "\u2013");
+      set("eapStripIdentity", data ? pill(v.identity, v.identityTone) : "");
+      set("eapStripStatus", `<span id="eapHeaderStatus" class="eap-header-status">${o ? badge(o.label, o.tone, { title: o.help }) : status === "error" ? badge("Server status unavailable", "neutral") : badge("Checking server status\u2026", "neutral")}</span>`);
+      const rf = $("eapStripRefresh");
+      if (rf) { rf.disabled = status === "loading"; rf.textContent = status === "loading" ? "Refreshing\u2026" : "Refresh"; }
     }
   }
 
@@ -1530,10 +1524,6 @@ export function createProgrammeUi(host) {
       else if (k === "reconcile") void reconcileAttempt();
       else if (k === "close-attempt") closeAttempt();
       else if (k === "verify") void verifyFlow(docBtn);
-      return;
-    }
-    if (t.closest("[data-eap-copy-tech]") && S.ws.data && !t.closest(".eap-dialog")) {
-      void copyTech(S.ws.data);
       return;
     }
     if (t.closest("#eapSearchClear")) {

@@ -129,7 +129,8 @@ test("the programme UI has no identify-by-registration path and checks the edito
   const ws = src("public/shared/js/eaushadhi-programme-workspace.js");
   assert.doesNotMatch(ui, /identifyOnly|"identify"/);
   assert.doesNotMatch(ws, /data-eap-doc="identify"|Identify registered file/);
-  for (const fn of ["registerFlow", "verifyFlow", "prepareDialog"]) {
+  assert.doesNotMatch(ui, /prepareDialog|open-prepare|toggle-select/, "Bulk prepare and the preparation dialog are retired");
+  for (const fn of ["registerFlow", "verifyFlow"]) {
     const body = ui.slice(ui.indexOf(`function ${fn}`), ui.indexOf(`function ${fn}`) + 700);
     assert.match(body, /requireEditor\(/, `${fn} must check the editor itself`);
   }

@@ -69,36 +69,33 @@ export function actorLine(actionInfo, roles, { portalAvailable }) {
 
 const TAB_NAME = { details: "Product Details", composition: "Composition", qc: "QC Register", documents: "Documents", evidence: "Documents", readiness: "Readiness", history: "History" };
 
-export function statusSummaryHtml(item, { roles = null, portalAvailable = false, freshness = "" } = {}) {
+export function statusSummaryHtml(item, { roles = null, portalAvailable = false } = {}) {
   const overall = describeOverallStatus(item.overall_status);
   const next = describeNextAction(item.next_required_action, item);
-  const id = item.licence_identity || {};
   const goName = TAB_NAME[next.tab];
-  const canEdit = actorCanAct("edit", roles, { portalAvailable }).allowed === true;
-  const actions = [
-    goName ? `<button type="button" class="eap-btn eap-btn--primary" data-eap-open-tab="${esc(next.tab)}">Open ${esc(goName)}</button>` : "",
-  ].join("");
+  const actions = goName ? `<button type="button" class="eap-btn eap-btn--primary" data-eap-open-tab="${esc(next.tab)}">Open ${esc(goName)}</button>` : "";
   return `<div class="eap-status-card" data-testid="server-status">
-    <div class="eap-status-top">
-      <div>${badge(overall.label, overall.tone, { title: overall.help })}<p class="eap-muted eap-status-help">${esc(overall.help)}</p></div>
-      <div class="eap-fresh" aria-live="polite">${esc(freshness)}</div>
-    </div>
+    <p class="eap-status-help">${esc(overall.help)}</p>
     <div class="eap-next">
       <span class="eap-eyebrow">Next step</span>
       <p class="eap-next-label">${esc(next.label)}</p>
-      <p class="eap-muted">${esc(next.detail)}</p>
+      ${next.detail ? `<p class="eap-muted">${esc(next.detail)}</p>` : ""}
       ${actorLine(next, roles, { portalAvailable })}
       ${actions ? `<div class="eap-next-actions">${actions}</div>` : ""}
     </div>
-    <dl class="eap-facts">
-      <div><dt>Product ID</dt><dd>${esc(item.product_id)}</dd></div>
-      <div><dt>System</dt><dd>${esc(item.system_of_medicine || "Not recorded")}</dd></div>
-      <div><dt>Class</dt><dd>${esc(item.classification || "Not recorded")}</dd></div>
-      <div><dt>Licence number</dt><dd>Not recorded in this system</dd></div>
-      <div><dt>Identity</dt><dd>${id.identity_ok === true ? "Matches the licence record" : id.identity_ok === false ? "Needs resolving" : "Not available"}</dd></div>
-      <div><dt>Your access</dt><dd>${esc(rolesSummary(roles))}</dd></div>
-    </dl>
   </div>`;
+}
+
+/** The product-level strip under the title: ID, system and class, identity and status. Server projection only. */
+export function productStripValues(item) {
+  const id = item?.licence_identity || {};
+  const hierarchy = [item?.system_of_medicine, item?.classification].filter(Boolean).join(" \u203a ");
+  return {
+    id: item ? String(item.product_id) : "",
+    hierarchy: hierarchy || (item ? "Not recorded" : ""),
+    identity: !item ? "" : id.identity_ok === true ? "Matches the licence record" : id.identity_ok === false ? "Needs resolving" : "Not available",
+    identityTone: id.identity_ok === true ? "success" : id.identity_ok === false ? "danger" : "neutral",
+  };
 }
 
 /**
@@ -188,33 +185,6 @@ export function stageMatrixHtml(item, { portalAvailable = false } = {}) {
     .join("");
   return `<div class="eap-table-scroll"><table class="eap-table eap-table--stack" aria-label="Portal stages"><thead><tr><th scope="col">Stage</th><th scope="col">Preparation</th><th scope="col">Validation</th><th scope="col">Approval</th><th scope="col">Portal</th><th scope="col">Portal entry</th></tr></thead><tbody>${rows}</tbody></table></div>
   <p class="eap-muted eap-note">Being ready is not permission to enter. Entry also needs authorisation for this product, a trusted preflight, and the SASV desktop app.${portalAvailable ? "" : " This web version shows status only: open the product in the SASV desktop app (Windows) to enter data on the portal."}</p>`;
-}
-
-export function techDetailsText(item) {
-  const stage = (s) => ({ stage: s.stage, row_version: s.row_version, content_hash: s.content_hash, active_run_id: s.active_run_id, last_outcome: s.last_outcome, portal_status: s.portal_status, portal_verified_at: s.portal_verified_at, evidence_reference: s.evidence_reference });
-  return JSON.stringify(
-    {
-      product_id: item.product_id,
-      as_of: item.asOf ?? null,
-      overall_status: item.overall_status,
-      next_required_action: item.next_required_action,
-      row_version: item.row_version,
-      content_hash: item.content_hash,
-      evidence_timestamps: item.evidence_timestamps,
-      stages: [stage(item.product_details), stage(item.composition), stage(item.qc_register)],
-      blockers: (item.blockers || []).map((b) => `${b.category}:${b.code}`),
-      attachment_status: { approved_product_copy: item.attachment_status?.approved_product_copy, shelf_life_support_document: item.attachment_status?.shelf_life_support_document },
-    },
-    null,
-    2,
-  );
-}
-
-export function techDrawerHtml(item) {
-  return `<details class="eap-tech"><summary>Technical details (for support)</summary>
-    <p class="eap-muted">Run ids, row versions, hashes and raw codes. These do not include sign-in tokens or document contents.</p>
-    <pre class="eap-pre" tabindex="0">${esc(techDetailsText(item))}</pre>
-    <button type="button" class="eap-btn eap-btn--quiet" data-eap-copy-tech>Copy technical details</button></details>`;
 }
 
 /* ---------------------------------- documents ---------------------------------- */

@@ -184,6 +184,16 @@ async function productsInteractions() {
     await h.page.keyboard.press("Escape");
     await h.page.waitForSelector("body.ea-mode-programme #eapListScroll");
     check(true, "Escape closes the product modal and returns to the list");
+    // R11: product strip, no technical drawer, no access or as-of lines, unambiguous next step
+    await h.page.locator("#eapListScroll tbody tr").nth(2).locator("td").nth(2).click();
+    await h.page.waitForSelector("#eapProductStrip #eapHeaderStatus .eap-badge");
+    const strip = await h.page.innerText("#eapProductStrip");
+    check(/Product ID\s*3/i.test(strip) && /System/i.test(strip) && /Status/i.test(strip), "a narrow strip under the title shows product ID, system and class, identity and status", strip.replace(/\s+/g, " "));
+    const hero = await h.page.innerText("#eapWsStatus");
+    check(!/Technical details|Your access|As of \d|not described by this version/i.test(hero), "no technical drawer, access line, as-of line or undescribed-step text on the Overview");
+    check(await h.page.evaluate(() => getComputedStyle(document.getElementById("workspaceBadges")).display === "none"), "the redundant header badges are gone");
+    await h.page.keyboard.press("Escape");
+    await h.page.waitForSelector("body.ea-mode-programme #eapListScroll");
     // Bulk prepare and the Prepare review rows dialog are retired: rows are created by the first authorised write
     check((await h.page.locator('[data-eap-act="toggle-select"], [data-eap-act="open-prepare"], [data-select-product], #eapSelectionBar').count()) === 0, "there is no Bulk prepare button, selection checkbox or selection bar");
     check(!/Bulk prepare|Prepare review rows/.test(await h.page.innerText("#eapListBody")), "no Bulk prepare or Prepare review rows wording in the list");
