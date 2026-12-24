@@ -271,7 +271,7 @@ async function r3Refresh() {
   try {
     await h.open();
     await openProduct(h, "Synthetic Product 3", 3);
-    await h.page.waitForSelector("#eapWsStatus .eap-card");
+    await h.page.waitForSelector("#eapWsStatus .eap-board");
     const r0 = rpc(h, "rpc_eaushadhi_product_readiness_v1").length;
     await h.page.evaluate(async () => {
       const api = await import("/shared/js/eaushadhi-review-api.js");
@@ -316,25 +316,6 @@ async function r3Refresh() {
   } finally {
     await h.close();
   }
-  // d) preparation refreshes summary and inventory once
-  h = await launchHarness();
-  try {
-    await h.open();
-    await h.page.click('#eaRailList [data-nav="products"]');
-    await h.page.waitForSelector(".eap-table--products");
-    await h.page.click('[data-eap-act="toggle-select"]');
-    await h.page.check("#eapSelectPage");
-    await h.page.click('[data-eap-act="open-prepare"]');
-    await h.page.fill("#eapPrepReason", "Prepare for the review cycle");
-    const s0 = rpc(h, "rpc_eaushadhi_programme_summary_v1").length;
-    const i0 = rpc(h, "rpc_eaushadhi_product_inventory_v1").length;
-    await h.page.click('[data-dlg-action="go"]');
-    await h.page.waitForFunction(() => /Preparation finished|Already prepared/.test(document.querySelector(".eap-dialog-title")?.textContent || ""), null, { timeout: 8000 });
-    await sleep(900);
-    check(rpc(h, "rpc_eaushadhi_programme_summary_v1").length === s0 + 1 && rpc(h, "rpc_eaushadhi_product_inventory_v1").length === i0 + 1, "R3 preparation refreshes summary and list once each", `summary +${rpc(h, "rpc_eaushadhi_programme_summary_v1").length - s0}, inventory +${rpc(h, "rpc_eaushadhi_product_inventory_v1").length - i0}`);
-  } finally {
-    await h.close();
-  }
 }
 
 async function r4Safety() {
@@ -358,22 +339,6 @@ async function r4Safety() {
     await openProduct(h, "Synthetic Proprietary 10", 10);
     await docsTab(h);
     check(/No document is registered/.test(await h.page.innerText('[data-testid="doc-identity"]')), "R4 the product it belongs to shows only what the server reports (the late response is not promoted to identity)");
-  } finally {
-    await h.close();
-  }
-  // b) double click: one preparation request only
-  h = await launchHarness({ handlers: { rpc_eaushadhi_prepare_stage_rows_v1: async (args) => { await sleep(600); return { success: true, product_ids: args.p_product_ids }; } } });
-  try {
-    await h.open();
-    await h.page.click('#eaRailList [data-nav="products"]');
-    await h.page.waitForSelector(".eap-table--products");
-    await h.page.click('[data-eap-act="toggle-select"]');
-    await h.page.check("#eapSelectPage");
-    await h.page.click('[data-eap-act="open-prepare"]');
-    await h.page.fill("#eapPrepReason", "Prepare for the review cycle");
-    await h.page.dblclick('[data-dlg-action="go"]');
-    await sleep(1500);
-    check(rpc(h, "rpc_eaushadhi_prepare_stage_rows_v1").length === 1, "R4 a double click sends one preparation request", String(rpc(h, "rpc_eaushadhi_prepare_stage_rows_v1").length));
   } finally {
     await h.close();
   }

@@ -15,7 +15,6 @@ import {
   createLatestRunner,
   createProgrammeApi,
   inspectSupportPdf,
-  prepareFingerprint,
   registerFingerprint,
   supportDocumentStoragePath,
   issueReference,
@@ -79,7 +78,7 @@ export function createProgrammeUi(host) {
     view: "overview",
     origin: null,
     summary: { status: "idle", data: null, error: null },
-    list: { filters: M.emptyFilters(), draft: null, pageSize: LIST_PAGE_SIZE, more: "idle", restoreLimit: null, status: "idle", data: null, error: null, selected: new Map(), selectMode: false, scroll: 0, focusId: null, mode: "products" },
+    list: { filters: M.emptyFilters(), draft: null, pageSize: LIST_PAGE_SIZE, more: "idle", restoreLimit: null, status: "idle", data: null, error: null, scroll: 0, focusId: null, mode: "products" },
     reviewLane: "verification",
     outstanding: { category: "", text: "" },
     activity: { status: "idle", data: null, error: null },
@@ -428,12 +427,10 @@ export function createProgrammeUi(host) {
         <div class="eap-toolbar-actions" id="eapToolbarActions"></div>
         <div id="eapFilterPanel" class="eap-filter-panel" role="dialog" aria-labelledby="eapFilterTitle" aria-modal="false" tabindex="-1" hidden></div></div>
       <div id="eapChips" class="eap-chips" aria-label="Active filters"></div>
-      <div id="eapSelectionBar" class="eap-selection" hidden></div>
       <div class="eap-list-card" id="eapListWrap"><div class="eap-list-body" id="eapListBody"></div></div>
       </div>`;
     paintToolbarActions();
     paintChips();
-    paintSelectionBar();
     paintFilterOptions();
   }
 
@@ -441,11 +438,7 @@ export function createProgrammeUi(host) {
     const host_ = $("eapToolbarActions");
     if (!host_) return;
     const L = S.list;
-    if (!canEdit()) {
-      host_.innerHTML = `<span class="eap-muted eap-viewer-note">View-only access</span>`;
-      return;
-    }
-    host_.innerHTML = `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="toggle-select" aria-pressed="${L.selectMode}" title="Tick several products and create their pending review rows in one step. Nothing is verified or approved.">${L.selectMode ? "Done selecting" : "Bulk prepare"}</button>`;
+    host_.innerHTML = canEdit() ? "" : `<span class="eap-muted eap-viewer-note">View-only access</span>`;
   }
 
   function paintChips() {
@@ -632,8 +625,7 @@ export function createProgrammeUi(host) {
       L.data = { ...out, items: [...L.data.items, ...fresh], returned: L.data.items.length + fresh.length };
       L.more = "idle";
       const tbody = $("eapListScroll")?.querySelector("tbody");
-      const sel = L.selectMode && canEdit();
-      if (tbody) tbody.insertAdjacentHTML("beforeend", fresh.map((it) => productRowHtml(it, sel)).join(""));
+      if (tbody) tbody.insertAdjacentHTML("beforeend", fresh.map((it) => productRowHtml(it)).join(""));
       paintMore();
       requestAnimationFrame(maybeLoadMore);
     } catch (err) {
@@ -671,14 +663,12 @@ export function createProgrammeUi(host) {
       return;
     }
     const prevScroll = $("eapListScroll")?.scrollTop || 0;
-    const sel = L.selectMode && canEdit();
-    const rows = data.items.map((it) => productRowHtml(it, sel)).join("");
+    const rows = data.items.map((it) => productRowHtml(it)).join("");
     body.innerHTML = `<div class="eap-table-scroll eap-table-scroll--list" id="eapListScroll"><table class="eap-table eap-table--stack eap-table--products" aria-label="Licensed products">
-      <thead><tr>${sel ? `<th scope="col" class="eap-check"><input type="checkbox" id="eapSelectPage" aria-label="Select all loaded products" ${data.items.every((i) => L.selected.has(i.product_id)) ? "checked" : ""}></th>` : ""}<th scope="col" class="eap-col-id">ID</th><th scope="col">Product</th><th scope="col">Status</th><th scope="col">Product Details</th><th scope="col">Composition</th><th scope="col">QC Register</th><th scope="col">Documents</th></tr></thead>
+      <thead><tr><th scope="col" class="eap-col-id">ID</th><th scope="col">Product</th><th scope="col">Status</th><th scope="col">Product Details</th><th scope="col">Composition</th><th scope="col">QC Register</th><th scope="col">Documents</th></tr></thead>
       <tbody>${rows}</tbody></table>${data.unknownFields.length ? `<p class="eap-muted eap-note">The server sent extra fields that are not shown (${esc(data.unknownFields.join(", "))}).</p>` : ""}<div class="eap-list-more" id="eapListMore" role="status" aria-live="polite"></div></div>`;
     if (prevScroll) $("eapListScroll").scrollTop = prevScroll;
     paintMore();
-    paintSelectionBar();
     if (L.focusId) {
       $("eapListBody")?.querySelector(`[data-open-product="${L.focusId}"]`)?.focus({ preventScroll: true });
       L.focusId = null;
@@ -702,14 +692,12 @@ export function createProgrammeUi(host) {
     return pill(label, tone);
   }
 
-  function productRowHtml(it, selectMode) {
+  function productRowHtml(it) {
     const overall = M.describeOverallStatus(it.overall_status);
     const doc = W.documentsStateOf(it);
-    const checked = S.list.selected.has(it.product_id);
     const docChip = doc.supportRequired ? pill(doc.support.label === "Verified" ? "Documents verified" : doc.support.label, doc.support.tone) : pill(doc.approved.label, doc.approved.tone);
     const name = it.canonical_product_name || `Product ${it.product_id}`;
-    return `<tr class="eap-row${checked ? " is-selected" : ""}" data-product="${it.product_id}">
-      ${selectMode ? `<td class="eap-check" data-label="Select"><input type="checkbox" data-select-product="${it.product_id}" data-select-name="${esc(it.canonical_product_name)}" aria-label="Select ${esc(name)}" ${checked ? "checked" : ""}></td>` : ""}
+    return `<tr class="eap-row" data-product="${it.product_id}" data-tone="${esc(overall.tone)}">
       <td class="eap-col-id" data-label="ID"><span class="eap-id">${esc(it.product_id)}</span></td>
       <th scope="row" data-label="Product"><button type="button" class="eap-product-link" data-open-product="${it.product_id}"><span class="eap-product-name">${esc(name)}</span></button></th>
       <td data-label="Status">${pill(overall.label, overall.tone, { title: overall.help })}</td>
@@ -718,117 +706,6 @@ export function createProgrammeUi(host) {
       <td data-label="QC Register">${stageChip(it.qc_register)}</td>
       <td data-label="Documents">${docChip}</td>
     </tr>`;
-  }
-
-  /* ---- selection + bulk preparation ---- */
-  function paintSelectionBar() {
-    const bar = $("eapSelectionBar");
-    if (!bar) return;
-    const L = S.list;
-    if (!L.selectMode || !canEdit()) {
-      bar.hidden = true;
-      return;
-    }
-    const n = L.selected.size;
-    bar.hidden = false;
-    bar.innerHTML = `<span><strong>${n}</strong> ${n === 1 ? "product" : "products"} selected${n ? " (kept as you change pages)" : ""}. Only the products you tick are used.</span>
-      <span class="eap-actions"><button type="button" class="eap-btn eap-btn--quiet" data-eap-act="clear-selection" ${n ? "" : "disabled"}>Clear selection</button>
-      <button type="button" class="eap-btn eap-btn--primary" data-eap-act="open-prepare" ${n >= 1 && n <= 500 ? "" : "disabled"} aria-describedby="eapSelNeed">Prepare review rows\u2026</button></span>
-      <span id="eapSelNeed" class="eap-disabled-reason">${n === 0 ? "Tick at least one product." : n > 500 ? "Select at most 500 products per request." : ""}</span>`;
-  }
-
-  function prepareDialog(ids, { returnFocus, names = [] } = {}) {
-    if (!requireEditor("preparing review rows")) return;
-    const n = ids.length;
-    const sample = names.slice(0, 6);
-    openDialog({
-      title: `Prepare review rows for ${n} ${n === 1 ? "product" : "products"}`,
-      returnFocus,
-      initialFocus: "#eapPrepReason",
-      bodyHtml: `<p>This creates empty <strong>pending</strong> review rows for the ${n === 1 ? "product" : `<strong>${n}</strong> products`} you selected, so they can be reviewed. It does <strong>not</strong> verify, approve or enter anything, and it never changes a row that already exists.</p>
-        ${sample.length ? `<p class="eap-muted">${esc(sample.join(", "))}${n > sample.length ? ` and ${n - sample.length} more` : ""}.</p>` : ""}
-        <label class="eap-field"><span>Why are you preparing these? (at least 10 characters)</span><textarea id="eapPrepReason" rows="3" maxlength="500" data-autofocus></textarea></label>
-        <p id="eapPrepNeed" class="eap-disabled-reason">Enter a reason of at least 10 characters.</p><div id="eapPrepOut" aria-live="polite"></div>`,
-      actions: [
-        { id: "cancel", label: "Cancel", onClick: (c) => c.close({ restoreFocus: true }) },
-        {
-          id: "go",
-          label: `Prepare ${n} ${n === 1 ? "product" : "products"}`,
-          primary: true,
-          disabled: true,
-          onClick: async (c) => {
-            if (!requireEditor("preparing review rows")) {
-              c.close({ restoreFocus: true });
-              return;
-            }
-            if (isBusy()) return; // a double click must not start a second request
-            const op = beginOp("prepare");
-            const reason = c.q("#eapPrepReason").value;
-            const fingerprint = prepareFingerprint(ids, reason);
-            const unlock = acquireLock(op);
-            if (!unlock) return;
-            const key = keys.keyFor(fingerprint);
-            c.setBusy(true);
-            c.q("#eapPrepOut").innerHTML = loadingHtml("Preparing\u2026 please wait.");
-            try {
-              const res = await api.prepareStageRows({ productIds: ids, reason, idempotencyKey: key });
-              releaseKey(op, fingerprint);
-              if (!sameSession(op)) {
-                c.close({ restoreFocus: false });
-                return;
-              }
-              for (const id of res.eligible) S.list.selected.delete(id);
-              c.setBusy(false);
-              showPrepareResult(c, res);
-              invalidate({ scopes: ALL_SCOPES });
-              void flushRefresh({ now: true });
-            } catch (err) {
-              if (!sameSession(op)) {
-                c.close({ restoreFocus: false });
-                return;
-              }
-              c.setBusy(false);
-              const info = await describeError(err, "prepare");
-              if (!sameSession(op)) {
-                c.close({ restoreFocus: false });
-                return;
-              }
-              const unknown = !err?.sqlstate && err?.name === "ProgrammeRequestError";
-              if (!unknown) releaseKey(op, fingerprint);
-              c.q("#eapPrepOut").innerHTML = errorBlockHtml(info, "", unknown ? `<p class="eap-muted">The outcome is unknown. Pressing the button again repeats exactly this request with the same key, so it cannot create duplicates.</p>` : "");
-              if (unknown) invalidate({ scopes: ALL_SCOPES });
-            } finally {
-              unlock();
-            }
-          },
-        },
-      ],
-      onOpen: (c) => {
-        const ta = c.q("#eapPrepReason");
-        ta.addEventListener("input", () => {
-          const ok = ta.value.trim().length >= 10;
-          c.action("go").disabled = !ok;
-          c.q("#eapPrepNeed").textContent = ok ? "" : "Enter a reason of at least 10 characters.";
-        });
-      },
-    });
-  }
-
-  function showPrepareResult(c, res) {
-    const created = res.created;
-    c.q(".eap-dialog-title").textContent = res.replayed ? "Already prepared (same request replayed)" : "Preparation finished";
-    c.body.innerHTML = `${res.replayed ? `<p class="eap-inline-msg eap-inline-msg--info">This exact request was already applied earlier. Nothing new was created now.</p>` : ""}
-      <ul class="eap-plain"><li><span>Products requested</span><strong class="eap-num">${esc(res.requested.length)}</strong></li>
-      <li><span>Products prepared</span><strong class="eap-num">${esc(res.eligible.length)}</strong></li>
-      <li><span>Products skipped</span><strong class="eap-num">${esc(res.skipped.length)}</strong></li></ul>
-      <h4>New rows created</h4><ul class="eap-plain"><li><span>Workflow rows</span><strong class="eap-num">${esc(created.workflow)}</strong></li><li><span>Product Details review rows</span><strong class="eap-num">${esc(created.product_review)}</strong></li><li><span>Classification review rows</span><strong class="eap-num">${esc(created.classification_review)}</strong></li><li><span>Composition line review rows</span><strong class="eap-num">${esc(created.line_review)}</strong></li></ul>
-      <p>${esc(res.preservedVerifiedRows)} already-verified rows were left untouched.</p>
-      ${res.skipped.length ? `<h4>Skipped products</h4><div class="eap-table-scroll"><table class="eap-table"><thead><tr><th scope="col">Product ID</th><th scope="col">Reason</th></tr></thead><tbody>${res.skipped.map((s) => `<tr><td>${esc(s.product_id)}</td><td>${esc(M.describeSkipReason(s.reason))}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      <p class="eap-muted">Nothing was verified, approved or entered on the portal.</p>`;
-    const foot = c.el.querySelector(".eap-dialog-foot");
-    foot.innerHTML = `<button type="button" class="eap-btn eap-btn--primary" data-dlg-action="done">Close</button>`;
-    foot.querySelector("button").addEventListener("click", () => c.close({ restoreFocus: true }));
-    foot.querySelector("button").focus();
   }
 
   /* ---- quick status dialog ---- */
@@ -849,19 +726,12 @@ export function createProgrammeUi(host) {
       ctx.body.innerHTML = `${W.statusSummaryHtml(item, { roles: roles(), portalAvailable: portalAvailable(), freshness: `As of ${M.formatIst(item.asOf)}` })}
         <h4>Outstanding</h4>${W.blockersHtml(item)}<h4>Portal stages</h4>${W.stageMatrixHtml(item, { portalAvailable: portalAvailable() })}${W.techDrawerHtml(item)}`;
       const foot = ctx.el.querySelector(".eap-dialog-foot");
-      const prepare = item.next_required_action === "PREPARE_SOURCE_DATA" && canEdit();
       foot.innerHTML = `<button type="button" class="eap-btn eap-btn--secondary" data-dlg-action="close">Close</button>
-        ${prepare ? `<button type="button" class="eap-btn eap-btn--secondary" data-dlg-action="prepare">Prepare review rows\u2026</button>` : ""}
         <button type="button" class="eap-btn eap-btn--primary" data-dlg-action="open">Open product${next.tab && next.tab !== "overview" ? ` \u2013 ${esc(next.label)}` : ""}</button>`;
       foot.querySelector('[data-dlg-action="close"]').addEventListener("click", () => ctx.close({ restoreFocus: true }));
       foot.querySelector('[data-dlg-action="open"]').addEventListener("click", () => {
         ctx.close({ restoreFocus: false });
         void openProductFromUi(productId, { tab: next.tab, trigger });
-      });
-      foot.querySelector('[data-dlg-action="prepare"]')?.addEventListener("click", () => {
-        if (!requireEditor("preparing review rows")) return;
-        ctx.close({ restoreFocus: false });
-        prepareDialog([productId], { returnFocus: trigger, names: [item.canonical_product_name] });
       });
       ctx.body.querySelector("[data-eap-copy-tech]")?.addEventListener("click", () => copyTech(item));
     } catch (err) {
@@ -1185,9 +1055,7 @@ export function createProgrammeUi(host) {
       stat.setAttribute("aria-busy", status === "loading" ? "true" : "false");
       if (status === "loading" && !data) stat.innerHTML = loadingHtml("Loading the server status\u2026");
       else if (!data) stat.innerHTML = error ? errorBlockHtml(error, "retry-workspace") : "";
-      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools, freshness: `As of ${M.formatIst(data.asOf)}${status === "loading" ? " \u2013 refreshing\u2026" : error ? " \u2013 NOT refreshed" : S.ws.dirty ? " \u2013 a change was just made; refreshing\u2026" : ""}` })}${W.stageTilesHtml(data)}
-        <section class="eap-card eap-card--outstanding"><h3>Outstanding for this product</h3>${W.blockersHtml(data)}</section>
-        <section class="eap-card eap-card--stages"><h3>Portal stages</h3>${W.stageMatrixHtml(data, tools)}</section>${W.techDrawerHtml(data)}`;
+      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools, freshness: `As of ${M.formatIst(data.asOf)}${status === "loading" ? " \u2013 refreshing\u2026" : error ? " \u2013 NOT refreshed" : S.ws.dirty ? " \u2013 a change was just made; refreshing\u2026" : ""}` })}${W.boardHtml(data, tools)}${W.techDrawerHtml(data)}`;
     }
     const docs = $("eapWsDocs");
     if (docs) {
@@ -1610,9 +1478,7 @@ export function createProgrammeUi(host) {
     }
     const rowEl = t.closest("#eapListBody tr.eap-row[data-product]");
     if (rowEl && !t.closest("a, button, input, select, textarea, label, summary")) {
-      const cb = rowEl.querySelector("[data-select-product]");
-      if (cb) cb.click();
-      else void openProductFromUi(Number(rowEl.dataset.product), { trigger: rowEl.querySelector("[data-open-product]") });
+      void openProductFromUi(Number(rowEl.dataset.product), { trigger: rowEl.querySelector("[data-open-product]") });
       return;
     }
     const st = t.closest("[data-eap-status]");
@@ -1715,9 +1581,6 @@ export function createProgrammeUi(host) {
     else if (name === "refresh-list" || name === "retry-list") void loadList();
     else if (name === "refresh-activity") void loadActivity();
     else if (name === "retry-workspace") void loadWorkspaceReadiness();
-    else if (name === "prepare-this") {
-      if (requireEditor("preparing review rows")) prepareDialog([Number(el.dataset.productId)], { returnFocus: el, names: [el.dataset.productName || ""] });
-    }
     else if (name === "retry-stale") void loadStaleLane();
     else if (name === "refresh-worklist-status") void loadWorklistStatus();
     else if (name === "open-filters") (S.filtersOpen ? closeFilters() : openFilters());
@@ -1739,20 +1602,6 @@ export function createProgrammeUi(host) {
       paintChips();
       $("eapSearchClear")?.setAttribute("hidden", "");
       void loadList();
-    } else if (name === "toggle-select") {
-      if (!S.list.selectMode && !requireEditor("selecting products to prepare")) return;
-      S.list.selectMode = !S.list.selectMode;
-      if (!S.list.selectMode) S.list.selected.clear();
-      paintToolbarActions();
-      paintList();
-    } else if (name === "clear-selection") {
-      S.list.selected.clear();
-      paintSelectionBar();
-      paintList();
-    } else if (name === "open-prepare") {
-      if (!requireEditor("preparing review rows")) return;
-      const ids = [...S.list.selected.keys()];
-      prepareDialog(ids, { returnFocus: el, names: [...S.list.selected.values()] });
     }
   }
 
@@ -1800,20 +1649,6 @@ export function createProgrammeUi(host) {
       paintOutstanding();
     } else if (t.id === "eapSupportFile") {
       void onFileChosen(t.files?.[0] || null);
-    } else if (t.matches("[data-select-product]")) {
-      const id = Number(t.dataset.selectProduct);
-      if (t.checked) S.list.selected.set(id, t.dataset.selectName || `Product ${id}`);
-      else S.list.selected.delete(id);
-      t.closest("tr")?.classList.toggle("is-selected", t.checked);
-      paintSelectionBar();
-      const all = $("eapSelectPage");
-      if (all) all.checked = (S.list.data?.items || []).every((i) => S.list.selected.has(i.product_id));
-    } else if (t.id === "eapSelectPage") {
-      for (const it of S.list.data?.items || []) {
-        if (t.checked) S.list.selected.set(it.product_id, it.canonical_product_name);
-        else S.list.selected.delete(it.product_id);
-      }
-      paintList();
     }
   }
 
@@ -1924,7 +1759,6 @@ export function createProgrammeUi(host) {
     S.summary = { status: "idle", data: null, error: null };
     S.list.data = null;
     S.list.status = "idle";
-    S.list.selected.clear();
     S.list.more = "idle";
     S.activity = { status: "idle", data: null, error: null };
     S.staleLane = { status: "idle", error: null };

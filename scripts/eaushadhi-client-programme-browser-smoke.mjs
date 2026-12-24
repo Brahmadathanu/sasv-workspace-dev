@@ -184,42 +184,10 @@ async function productsInteractions() {
     await h.page.keyboard.press("Escape");
     await h.page.waitForSelector("body.ea-mode-programme #eapListScroll");
     check(true, "Escape closes the product modal and returns to the list");
-    // select across pages, bulk prepare
-    await h.page.click('[data-eap-act="toggle-select"]');
-    check(await h.page.evaluate(() => document.querySelector('[data-eap-act="open-prepare"]').disabled), "Prepare is disabled with nothing selected");
-    await h.page.check('[data-select-product="1"]');
-    await h.page.evaluate(() => { const sc = document.getElementById("eapListScroll"); sc.scrollTop = sc.scrollHeight; });
-    await h.page.waitForSelector('[data-select-product="51"]');
-    await h.page.check('[data-select-product="51"]');
-    check(/2<\/strong> products selected|<strong>2<\/strong>/.test(await h.page.innerHTML("#eapSelectionBar")), "selection persists across pages and counts only ticked products");
-    await h.page.click('[data-eap-act="open-prepare"]');
-    await h.page.waitForSelector(".eap-dialog");
-    check(await h.page.evaluate(() => document.querySelector('[data-dlg-action="go"]').disabled), "Prepare stays disabled until a reason of 10+ characters is entered");
-    check(/2 products/.test(await h.page.innerText(".eap-dialog-title")), "confirmation names the real number of products");
-    await h.page.fill("#eapPrepReason", "too short");
-    check(await h.page.evaluate(() => document.querySelector('[data-dlg-action="go"]').disabled), "9 characters is still too short");
-    // focus trap: Tab cycles inside the dialog
-    for (let i = 0; i < 12; i += 1) await h.page.keyboard.press("Tab");
-    check(await h.page.evaluate(() => document.querySelector(".eap-dialog").contains(document.activeElement)), "Tab never leaves the dialog");
-    check(await h.page.evaluate(() => document.getElementById("eaShell").inert === true), "background is inert while the dialog is open");
-    // first attempt fails with an unknown outcome; retry must reuse the same key
-    let attempts = 0;
-    h.table.rpc_eaushadhi_prepare_stage_rows_v1 = (args) => {
-      attempts += 1;
-      if (attempts === 1) throw Object.assign(new Error("network hiccup"), { code: null });
-      return { success: true, product_id: null, stage: "ALL", resulting_row_version: null, validation_result: { valid: true }, blockers: [], resulting_status: "PREPARED", actor_user_id: "u", replayed: attempts > 2, audit_event_id: 1, requested_product_ids: [...new Set(args.p_product_ids)].sort((a, b) => a - b), eligible_product_ids: [...new Set(args.p_product_ids)].sort((a, b) => a - b), skipped: [], created: { workflow: 2, product_review: 2, classification_review: 2, line_review: 4 }, preserved_verified_rows: 0, idempotency_key: args.p_idempotency_key };
-    };
-    await h.page.fill("#eapPrepReason", "Seed pending rows for review");
-    await h.page.click('[data-dlg-action="go"]');
-    await h.page.waitForFunction(() => document.querySelector("#eapPrepOut .eap-error"));
-    await h.page.click('[data-dlg-action="go"]');
-    await h.page.waitForFunction(() => /Preparation finished|Already prepared/.test(document.querySelector(".eap-dialog-title")?.textContent || ""));
-    const prep = rpcCalls(h, "rpc_eaushadhi_prepare_stage_rows_v1");
-    check(prep.length === 2 && prep[0].args.p_idempotency_key === prep[1].args.p_idempotency_key, "retry after an unknown outcome reuses the same idempotency key");
-    check(JSON.stringify(prep[0].args.p_product_ids) === "[1,51]", "only the explicitly ticked products were sent");
-    check(/Nothing was verified, approved or entered on the portal/.test(await h.page.innerText(".eap-dialog-body")), "result states that nothing was verified, approved or entered");
-    await h.page.keyboard.press("Escape");
-    check(await h.page.evaluate(() => !document.querySelector(".eap-dialog") && document.getElementById("eaShell").inert !== true), "Escape closes the dialog and releases the background");
+    // Bulk prepare and the Prepare review rows dialog are retired: rows are created by the first authorised write
+    check((await h.page.locator('[data-eap-act="toggle-select"], [data-eap-act="open-prepare"], [data-select-product], #eapSelectionBar').count()) === 0, "there is no Bulk prepare button, selection checkbox or selection bar");
+    check(!/Bulk prepare|Prepare review rows/.test(await h.page.innerText("#eapListBody")), "no Bulk prepare or Prepare review rows wording in the list");
+    check(rpcCalls(h, "rpc_eaushadhi_prepare_stage_rows_v1").length === 0, "the retired prepare RPC is never called");
     check(!h.calls.some((c) => FORBIDDEN.test(c.name)), "no forbidden operation was requested");
   } finally {
     await h.close();
@@ -241,7 +209,7 @@ async function workspaceAndDocuments() {
     const header = await h.page.innerText("#eapHeaderStatus");
     check(/Information missing/.test(header) && !/READY/.test(await h.page.innerText("#workspaceBadges")), "header shows the server status, not the local READY chip");
     check(/Draft progress on this page/.test(await h.page.innerText("#tab-overview")) && !/Review Progress/.test(await h.page.innerText("#tab-overview")), "local progress is labelled as a draft view");
-    check(/Product Details/.test(await h.page.innerText("#eapWsStatus")) && (await h.page.locator("#eapWsStatus table").count()) === 1, "overview shows the server stage matrix");
+    check(/Product Details/.test(await h.page.innerText("#eapWsStatus")) && (await h.page.locator("#eapWsStatus .eap-board .eap-lane").count()) >= 4, "overview shows the server stage board: one lane per stage plus Documents");
     check(/Being ready is not permission to enter/.test(await h.page.innerText("#eapWsStatus")), "stage matrix separates ready from authorised");
     check(/This web version shows status only/.test(await h.page.innerText("#eapWsStatus")), "web version explains that portal entry needs the desktop app");
     await shot(h.page, "workspace-overview-1440x900", { w: 1440, h: 900 });
@@ -387,11 +355,8 @@ async function phoneInteractions() {
     await shot(h.page, "filters-390x844", { w: 390, h: 844 });
     await h.page.keyboard.press("Escape");
     await h.page.waitForSelector("#eapFilterPanel", { state: "hidden" });
-    await h.page.click('[data-eap-act="toggle-select"]');
-    await h.page.check('[data-select-product="3"]');
-    await shot(h.page, "select-390x844", { w: 390, h: 844 });
-    await noOverflow(h.page, "390 selection mode");
-    await h.page.click('[data-eap-act="toggle-select"]');
+    await shot(h.page, "list-390x844", { w: 390, h: 844 });
+    await noOverflow(h.page, "390 product cards");
     await h.page.click('[data-open-product="3"]');
     await h.page.waitForSelector("#eapHeaderStatus .eap-badge");
     await noOverflow(h.page, "390 product overview");
