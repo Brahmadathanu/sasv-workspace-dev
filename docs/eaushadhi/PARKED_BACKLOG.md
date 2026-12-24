@@ -23,3 +23,5 @@ An item may leave this backlog only when ChatGPT documents:
 2. why it has become required for that work-pack acceptance;
 3. dependency/contract impact;
 4. updated MASTER_PROGRAMME gate if material.
+
+- Database maintenance (not part of any work pack, no remediation authorised yet): 143 production migration-ledger versions have no repository file, which blocks `supabase db push --dry-run`. See [NATIVE_PREPARATION_LEDGER_DISCREPANCY_MAINTENANCE_ISSUE_20261224.md](NATIVE_PREPARATION_LEDGER_DISCREPANCY_MAINTENANCE_ISSUE_20261224.md). Do not repair, revert, pull or add placeholder migrations as a shortcut.

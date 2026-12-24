@@ -456,3 +456,6 @@ Server pre-gate: independently completed on Linux (detached baseline `2a1fb1e6`)
 
 ## Electron v6.9.0 stable publication — 22 December 2026
 Owner authorised publication of exactly main `7aebde9d`, run 51016538964, installer SHA-256 `929df4f1e8cccded10bcc29be6ffb6790bda57aac6fed0fe36ebb1a6214abc59`. Published and independently verified; previous assets unchanged. Windows test-portability issue in `peq-pwa.test.mjs` disclosed and deferred. Developer-PC upgrade check pending the owner; PWA acceptance still provisional.
+
+## Native Preparation server production acceptance — 24 December 2026
+Owner approved the atomic psql cutover route (the CLI `db push` is blocked by 143 historical ledger versions with no repository file; repair/`db pull`/placeholder migrations forbidden). Applied `20261223210000` with its ledger row in one transaction under `ON_ERROR_STOP`; both Edge functions deployed (JWT on, no prune). Production acceptance approved; write freeze lifted; server workstream closed. Enforcement stays OFF; client work on hold pending UI/UX requirements; ledger discrepancies kept as a separate maintenance item. See the acceptance receipt.
