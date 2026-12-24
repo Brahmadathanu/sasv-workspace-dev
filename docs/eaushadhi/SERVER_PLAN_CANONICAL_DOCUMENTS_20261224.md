@@ -1,365 +1,287 @@
-# E-Aushadhi — Consolidated Server Correction Plan: Canonical Document Model
+# E-Aushadhi — Canonical Document Model: Final Consolidated Specification
 
-Status: **PLAN FOR INDEPENDENT REVIEW (revision 5: owner refinements, G-0 portal observations, the applicability determination and the owner answers to D-7 to D-11 of 2026-12-24 incorporated). Nothing in this document has been applied.** No production change, migration, Edge deployment, storage operation or portal action was made. All production access for this plan was SELECT-only (project `qhmoqtxpeasamtlxaoak`, audit date 2026-12-24, migration ledger head `20261224100000`). The Composition tab remains on hold.
+Status: **FINAL SPECIFICATION FOR REVIEW (revision 6, supersedes revisions 1–5). Nothing in it has been applied.** No production change, migration, Edge deployment, storage operation or portal write is authorised. Production access was SELECT-only (project `qhmoqtxpeasamtlxaoak`). Evidence: `evidence/CANONICAL_DOCUMENTS_PRODUCTION_AUDIT_20261224.md` (E1–E15) and `evidence/PORTAL_DOCUMENT_REQUIREMENTS_G0_20261224.md`. The Composition tab remains on hold.
 
-Authority: owner instruction of 2026-12-24 (two canonical document types; narrowly scoped server reopening).
+Objective: a clean, secure, permanent canonical document model — not a prolonged server programme. Scope is limited to what the model needs; everything else stays frozen.
 
 ---
 
-## 1. Decision requested
+## 1. The model in one page
 
-Establish **one** canonical document model with exactly two document kinds:
+**Two canonical document types**
 
-| Canonical type | Meaning | Portal field it feeds |
+| Type | Portal field it feeds | One per |
 |---|---|---|
-| `APPROVED_PRODUCT_COPY` | Approved product copy | Product Details → *Approved Product Copy* (the form's only upload) |
-| `STABILITY_REPORT` | Stability study report | QC Register → *Test Report* (mandatory file per QC row) |
+| `APPROVED_PRODUCT_COPY` | Product Details → Approved Product Copy | Product (current version) |
+| `STABILITY_REPORT` | QC Register → Test Report | Portal-entry study of a Proprietary product |
 
-and retire the separate "shelf-life support document" (`SUPPORTING_DOCUMENT`) chain, **conditional on gate G-0 (section 4)**.
+**Applicability (owner's confirmed internal decision, 2026-12-24).** Approved product copy: every product. Stability report: **Proprietary products only**. A Classical product's QC Register entry is the portal's `N/A` protocol, which carries no report. This is an internal governance decision; it is **not** claimed as independently established statutory evidence. The statutory or regulatory citation is outstanding and is tracked as record R-REG (section 12); the decision does not wait on it, and the citation does not change the decision.
+
+**One mechanism for every governed file.** A document is: reservation → upload → byte verification by the one Edge verifier → registration of the asset → (for a report) binding to a preparation row version. Registration never trusts a client-supplied digest. A registered, byte-verified document is immutable evidence.
+
+**One designated portal-entry preparation per product**, enforced by the server (section 5).
+
+**One constant per limit**, defined once on the server and pinned in the client by a test: maximum file size 2 MiB (2 097 152 bytes, the portal's client-side limit for both uploads) and PDF only (the portal's Approved Product Copy control is `.pdf`; the Test Report control has no filter; the module governs both as PDF).
+
+**Removed:** the shelf-life support document chain, the digest-on-trust approved-copy registration, the three unused regulatory stability-study tables, and every 20 MiB / JPEG / PNG allowance. Closure requires all of it (section 11).
 
 ---
 
-## 2. Audit findings (production, read-only)
+## 2. Evidence base
 
-### 2.1 Records that exist today
+### 2.1 Production facts (read-only, 2026-12-24/25)
 
 | Object | Finding |
 |---|---|
-| `regulatory.document_asset` | **2 rows**. id 1 `APPROVED_PRODUCT_COPY` (SOURCE, active, 904 982 B, sha `2e85e006…`); id 2 `QC_TEST_REPORT` (VERIFIED, active, 1 723 549 B, sha `0795de1d…`). Both Product 262. |
-| `regulatory.product_document` | 1 row: product 262, asset 1, purpose `APPROVED_PRODUCT_COPY`, current. **No `SUPPORTING_DOCUMENT` row exists for any product.** |
-| `regulatory.stability_study`, `stability_study_batch`, `stability_study_document` | **0 rows each.** (Designed as canonical QC source authority; never populated; not linked to the live QC path.) |
-| `eaushadhi_qc_preparation` | 1 row: `manual-qc:262:primary`, VERIFIED, row_version 7, 7 batches, shelf life 36 months, QC mode OUT. Its verified `draft_payload` embeds `report_filename` and `report_sha256`. |
-| `eaushadhi_qc_report_reservation` | 1 row: v1, REGISTERED, `VERIFIED_BYTES`, asset 2. |
-| `eaushadhi_qc_report_event` | 3 events: RESERVED, REGISTERED, BYTES_VERIFIED (method `edge:eaushadhi-qc-report-verify`, computed sha = claimed sha, size 1 723 549, object version `306b7fc8…`). |
-| `eaushadhi_qc_evidence_binding` | 2 rows (ids 1 and 3; prep row versions 5 and 7) → same asset 2, same reservation, same byte event 3. |
-| Storage `eaushadhi-evidence` | Private; 20 MiB limit; PDF/JPEG/PNG. **2 objects only**: the approved copy and the QC report. **Zero objects under `supporting-document/`.** |
-| Audit trail | `document_asset`: 2 INSERT + 1 UPDATE; `product_document`: 1 INSERT; **no `eaushadhi_supporting_document` audit event has ever been written** (the support-document register and verify RPCs have never been used). |
-| Responsibility enforcement | OFF (`eaushadhi_responsibility_enforced_v1() = false`). |
+| `document_asset` | 2 rows, both Product 262: id 1 `APPROVED_PRODUCT_COPY` (SOURCE, 904 982 B, sha `2e85e006…`, registered by digest on trust); id 2 `QC_TEST_REPORT` (VERIFIED, 1 723 549 B, sha `0795de1d…`). |
+| `product_document` | 1 row (262, approved copy). **No `SUPPORTING_DOCUMENT` row for any product.** |
+| Support chain | No storage object, no audit event, no use, ever. |
+| `eaushadhi_qc_preparation` | 1 row: `manual-qc:262:primary`, VERIFIED, row_version 7. `source_key` is free text chosen by the client; the server enforces only `unique (product_id, source_key)`, so **today nothing limits a product to one preparation**. The verified `draft_payload` embeds `report_filename` and `report_sha256` and is covered by `verified_payload_hash`. |
+| Reservation / events / bindings | 1 reservation (REGISTERED, `VERIFIED_BYTES`, asset 2); events RESERVED, REGISTERED, BYTES_VERIFIED; bindings ids 1 and 3. |
+| Storage `eaushadhi-evidence` | Private; 20 MiB; PDF/JPEG/PNG; exactly 2 objects (approved copy; QC report, id `5ebc41c6…`, version `306b7fc8…`). |
+| `stability_study`, `stability_study_batch`, `stability_study_document`, `eaushadhi_qc_run` | **0 rows each.** |
+| Readiness baseline | 931 products (799 Classical, 132 Proprietary); 930 `MISSING_DATA`, 1 `EXECUTION_BLOCKED` (262, `RECONCILE_PORTAL_OUTCOME`); blockers: `APPROVED_PRODUCT_COPY_MISSING` 930, `SHELF_LIFE_SUPPORT_DOCUMENT_MISSING` 132. `att_required/att_complete`: (1,0)×799, (2,0)×131, (2,1)×1. |
+| Responsibility enforcement | OFF (`eaushadhi_responsibility_enforced_v1() = false`). Unchanged by this work. |
 
-### 2.2 Three document mechanisms, one real-world file
+### 2.2 Portal facts (client-side behaviour only; server-side limits are not observable without submitting)
 
-| Mechanism | Storage convention | File name rule | Verification | Role |
-|---|---|---|---|---|
-| Approved copy | `approved-product-copy/<pid>/…` | `EAUSHADHI_P<pid4>_<SLUG>_APPROVED_PRODUCT_COPY_V<nn>.<ext>` generated by `rpc_eaushadhi_document_upload_contract` | Digest registered only; **no byte check** (documented behaviour) | `DOCUMENT_EDITOR` |
-| QC test report (= stability report) | `qc-test-report/<pid>/<prep>/…` | `EAUSHADHI_P<pid4>_<SLUG>_QC_TEST_REPORT_V<nn>.pdf`, enforced by a CHECK constraint; generated by `eaushadhi_qc_report_reserve_v1` | Reservation → asset → byte event (Edge `eaushadhi-qc-report-verify`) → binding to a preparation row version | `QC_EDITOR` |
-| Shelf-life support (Proprietary only) | `supporting-document/<pid>/…` | Free-form `^[A-Za-z0-9_.-]{5,150}\.pdf$` | Own verifier: Edge `eaushadhi-support-doc-verify` + asset-metadata state function | `DOCUMENT_EDITOR` |
+Approved Product Copy: PDF only, 2 MB limit, mandatory, no filename rule applied. Test Report: no type filter, 2 MB limit, mandatory on add (replace-optional on edit), disabled when protocol is `N/A`, one attachment per QC row, batch numbers in one comma-separated field, one QC row per product suggested by the product picker. Classical products lose the 3- and 6-month accelerated protocols and get a mandatory shelf-life radio on Product Details; Proprietary products have no shelf-life field there. The portal has no shelf-life support document. Details: the portal evidence log.
 
-Inconsistencies: two path prefixes and two roles for what is one portal upload; the support document has no governed file name at all; the report version number `Vnn` is per **preparation**, so two studies of one product would both generate `…_V01.pdf`; verification state lives in three different places.
+### 2.3 Portal date handling (finding, no normalisation)
 
-### 2.3 Where the shelf-life support document is wired in
+The portal's Q.C Register edit loader (`addQCRegister.js`, two code paths) **adds one day** to the study start, study end and report date when it fills the Edit form (`setDate(getDate()+1)` before `toISOString`). On the existing row the form showed 2021-10-03 / 2025-01-06 / 2025-01-06 against table values 02-10-2021 / 05-01-2025 / 05-01-2025, consistent with that code. The table values themselves moved by one day between two views on 2026-12-24 (01-10-2021 → 02-10-2021; 04-01-2025 → 05-01-2025); the cause is unconfirmed (an edit-and-save by the owner is the likely explanation, but it is not established).
 
-- Table/constraint: `product_document_purpose_check` allows `SUPPORTING_DOCUMENT`; `stability_study_document` also lists it.
-- View `regulatory.v_eaushadhi_server_readiness_v1`: `support_present`, `support_ok`, `support_state`, `is_proprietary`, `att_required` (2 for Proprietary), `att_complete`, `att_blockers` (`SHELF_LIFE_SUPPORT_DOCUMENT_MISSING`, `…_BYTES_UNVERIFIED`, `…_INTEGRITY_FAILED`, plus `ATTACHMENT_INTEGRITY_UNVERIFIED` when inactive), next action `VERIFY_DOCUMENT_INTEGRITY`.
-- Functions: `public.rpc_eaushadhi_register_supporting_document_v1` (**granted to `authenticated`**), `rpc_eaushadhi_support_doc_byte_check_target_v1`, `rpc_eaushadhi_support_doc_record_byte_check_v1`, `regulatory.eaushadhi_support_doc_state_v1`, `regulatory.eaushadhi_support_doc_record_byte_check_v1`, `regulatory.eaushadhi_readiness_json_v1`, `public.rpc_eaushadhi_product_readiness_v1` (the `supporting_document_detail` object).
-- Edge function `eaushadhi-support-doc-verify` (v4, verify_jwt true).
-- QC readiness (`eaushadhi_qc_readiness_v1`, QC snapshot) does **not** consult the support document; it never gates QC.
+Rules that follow (these are the whole rule; no tolerance window is introduced):
 
-### 2.4 Functions and objects that carry the QC report type literal
-
-`QC_TEST_REPORT` appears in: `regulatory.eaushadhi_qc_report_reserve_v1`, `eaushadhi_qc_report_register_v1`, `eaushadhi_qc_evidence_recheck_v1`, the CHECK `document_asset_type_check`, and the reservation `expected_file_name` CHECK. `qc-test-report/` appears in: `public.eaushadhi_qc_report_path_locked` (storage lock), `regulatory.eaushadhi_storage_write_allowed_v1` (role selection), and the reserve function.
-
-### 2.5 Facts that constrain the transition
-
-1. **The verified QC payload embeds the report file name and sha** and is covered by `verified_payload_hash`. Renaming or moving the stored 262 object would change the payload, invalidate verification and break the binding recheck. **The 262 object must not be renamed or moved.**
-2. FKs `RESTRICT` onto `document_asset` from the binding, lab-basis, reservation, `product_document` and `stability_study_document` tables; asset id 2 therefore stays put.
-3. The upload size cap is **2 MiB** in three places (Electron uploader, review client, byte-check/binding constraint `verified_size_bytes <= 2097152`) while the bucket allows 20 MiB and the support-document verifier allows 20 MiB. A stability report over 2 MiB cannot currently be bound. Whether the portal itself caps Test Report size is **unknown** (decision D-4).
-4. Multiple studies per product are already modelled: `eaushadhi_qc_preparation` is unique on `(product_id, source_key)`, reservations are unique on `(preparation_id, version_no)`, bindings on `(preparation_id, preparation_row_version)`. One QC row (study) ↔ one preparation ↔ versioned reports. This must be preserved.
-5. Every Proprietary and Classical product is already expected to have a QC Register (owner decision A2), so a stability report is already required through the QC stage for **all** products via `QC_REPORT_EVIDENCE_NOT_BOUND`; the shelf-life support document is an **additional** requirement for Proprietary only (owner decision A1, which the repository records as an owner-confirmed assumption).
-
-### 2.6 Readiness baseline (to compare after any change)
-
-931 licensed products: 799 Classical / 132 Proprietary. 930 `MISSING_DATA` (next action `ENTER_PRODUCT_INFORMATION`), 1 `EXECUTION_BLOCKED` (262, `RECONCILE_PORTAL_OUTCOME`). Attachment blockers: 930 × `APPROVED_PRODUCT_COPY_MISSING`, **132 × `SHELF_LIFE_SUPPORT_DOCUMENT_MISSING`** (131 Proprietary with no documents + 262). `att_required/att_complete`: 799 × (1,0); 131 × (2,0); 1 × (2,1). QC: 930 `NOT_STARTED`, 1 `PREPARED`.
-
-### 2.7 Client and test dependencies (origin/main)
-
-- Client: `eaushadhi-programme-api.js`, `-model.js`, `-ui.js`, `-workspace.js` (support-document registration, byte-check call, `supportDocumentView`, document drawer, Documents lane); `eaushadhi-review-control.js` (271 QC-report references: Electron-driven reserve/upload/verify flow), `eaushadhi-review-api.js`, `eaushadhi-review-worker-client.js`, `eaushadhi-review-worklist.js`; Electron `electron/eaushadhi-worker/qc-report-upload.js`, `qc-report-read.js`, `ipc.js`, `qc-preparation-workspace.js`, `preload.js`.
-- Server tests and tooling: SQL acceptance `01,03,04,05,08,09,11,12,13,14,15,16,23` reference support documents; `06,11,13,18,23` and the catalog/grants fingerprints reference the QC report; `scripts/eaushadhi-server-pins.mjs`, `eaushadhi-server-final-regression.mjs`, support/QC verifier unit tests, `scripts/eaushadhi-qc-*-smoke.mjs`, the PG16/PG17 regression workflow `.github/workflows/eaushadhi-server-regression-pg16-pg17.yml`, and the cutover/rollback tooling under `scripts/eaushadhi-sql/`.
+1. **Our verified source dates are authoritative.** The module never derives a source date from what the portal displays.
+2. **A portal discrepancy is recorded, not absorbed.** Any difference between an entered date and what the portal displays is stored in the portal-verification report as an explicit `PORTAL_DATE_DISCREPANCY` observation (field, source value, observed value, surface observed) and keeps the row unresolved until the owner decides.
+3. **The read surface for verification is the QC Register table, never the Edit form.** The Edit form's +1 is a loader artefact; the runbook must never open Edit and re-save a row merely to inspect it.
+4. **No deterministic normalisation rule is introduced** until the behaviour has been characterised: at least the first two real entries are observed on the table surface, discrepancies recorded, and the owner approves a named rule (separate, later, out of scope here).
 
 ---
 
-## 3. Is the shelf-life support document redundant?
+## 3. Target data model
 
-**For portal entry: yes, on current evidence.** The portal has no field for it. The Product Details form's only upload is the Approved Product Copy; the *Shelf Life in Month* control there is a two-option choice ("Regular as per clause" / "Apply for access of shelf life") described by the portal as "used for official information, not for verification". The QC Register has a mandatory *Test Report* upload per study (observed read-only 22–23 Dec on Karpooradi Thailam, whose row carries one), and the owner correction of 23 Dec recorded that this report is the shelf-life evidence the portal takes.
+### 3.1 Records (single source of truth)
 
-**For data and operations: yes.** No record, object or audit event of the support-document chain has ever existed in production; removal destroys no evidence.
-
-**For regulatory purposes: not yet proven.** Whether an additional internal/regulatory shelf-life document is needed beyond the portal's Test Report for Proprietary products is a regulatory judgement that this audit cannot establish from the repository. Decision A1 (the extra document) was an assumption flagged "owner to confirm" and later confirmed; the owner now supersedes it. That supersession must be recorded with its basis (gate G-0) rather than inferred.
-
-### Gate G-0 — evidence required before any implementation
-
-1. **Portal re-verification (read-only, owner logs in):** for a **Classical** type and a **Proprietary** type product: the Product Details form (upload fields, shelf-life control) and the QC Register form (Test Report mandatory? file type and size limit?). Selecting a drop-down value is the only interaction needed; nothing is saved or submitted.
-2. **Regulatory confirmation in writing** (owner or regulatory affairs): that for Proprietary products the portal Test Report (stability report) satisfies the shelf-life evidence requirement, and that Classical products also attach a stability report where the portal requires one.
-3. **Recorded supersession** of decision A1 in `CHANGELOG_DECISIONS.md`.
-
-If G-0 shows a Proprietary-only additional document is genuinely required, the correct outcome is **not** to keep a second document model: it would be a further *stability study* (another `STABILITY_REPORT` record under the same governance), never an independent chain. If G-0 cannot be satisfied, the plan stops and nothing is removed.
-
----
-
-## 4. Target canonical model
-
-### 4.1 Records
-
-| Document | Canonical record (single source of truth) | Verification state lives in |
+| Document | Records | Verification state |
 |---|---|---|
-| Approved product copy | `document_asset` (type `APPROVED_PRODUCT_COPY`) + `product_document` (purpose `APPROVED_PRODUCT_COPY`, one current per product) | Unchanged: registered digest. See decision D-3 for byte-check parity. |
-| Stability report | One per **study** (QC preparation): `eaushadhi_qc_report_reservation` → `document_asset` (type **`STABILITY_REPORT`**) → `eaushadhi_qc_report_event` (BYTES_VERIFIED) → `eaushadhi_qc_evidence_binding` | The existing reservation integrity status and byte event, exactly as today. |
+| Approved product copy | Reservation (kind `APPROVED_PRODUCT_COPY`, per product) → `document_asset` (type `APPROVED_PRODUCT_COPY`) → `product_document` (purpose `APPROVED_PRODUCT_COPY`, one current) | The reservation's integrity status and byte event. |
+| Stability report | Reservation (kind `STABILITY_REPORT`, per preparation) → `document_asset` (type `STABILITY_REPORT`) → byte event → `eaushadhi_qc_evidence_binding` to a preparation row version | Same. |
 
-No shelf-life support document exists in the target model. No duplicate upload and no second verifier remain: one Edge verifier (`eaushadhi-qc-report-verify`) serves the only byte-verified type. `stability_study_document` is untouched and unused; when a study is later promoted into `stability_study`, any `TEST_REPORT` link must reference the **same** `document_asset` id (the FK already guarantees a single asset row) and must never carry its own copy or verification state.
+The **existing reservation table, event table, recorder and Edge verifier are generalised, not duplicated.** Table and function names are not renamed for cosmetic reasons.
 
-### 4.2 Multiple studies and "current"
+### 3.2 Reservation generalisation (approved copy as the second kind)
 
-Each study is a QC preparation (unique `(product_id, source_key)`); each has its own reservation versions. The **current stability report of a study** is the highest-version `REGISTERED` reservation not `REVOKED`, and it counts as complete only when its integrity status is `VERIFIED_BYTES` and it is bound to the preparation's current verified row version (the existing binding rule). A product's Documents state is derived from these records by one projection (4.4); nothing is stored twice.
+- Add `document_kind text not null default 'STABILITY_REPORT'` (metadata-only default: existing rows take it without being rewritten), CHECK in `{APPROVED_PRODUCT_COPY, STABILITY_REPORT}`.
+- `preparation_id` and `preparation_row_version` become nullable, and a CHECK ties them to the kind: a stability report requires both; an approved copy requires both NULL. `product_id` (already present) carries the approved copy's scope.
+- Version uniqueness stays `(preparation_id, version_no)` for reports; add a partial unique `(product_id, version_no) where document_kind = 'APPROVED_PRODUCT_COPY'`.
+- File-name and path rules are kind-conditional (3.3). Integrity, status and registered-consistency CHECKs are unchanged.
+- The Edge function `eaushadhi-qc-report-verify` becomes kind-aware: role by kind (`QC_EDITOR` for reports, `DOCUMENT_EDITOR` for approved copies), PDF `%PDF-` check for both, size ≤ the single server constant. Its name stays (a rename is a separate cosmetic decision; the name is documented as historical).
+- **Registration becomes verification-gated.** The approved-copy registration RPC is rewritten so that it (a) accepts only a reservation, never a free path; (b) recomputes nothing client-side-trusted: the asset is created `INSERT`-only and is only marked verified by the recorder after the Edge byte check; (c) has no `ON CONFLICT … DO UPDATE` on `(bucket, path)` and no `coalesce(excluded…)` overwrite of name, size or digest.
+- **Evidence metadata is immutable once registered.** A trigger on `document_asset` rejects any UPDATE of `document_type`, `storage_bucket`, `storage_path`, `original_file_name`, `mime_type`, `file_size_bytes`, `content_sha256` and `is_active` after the asset is registered, except through the recorder's single permitted verification transition and the one audited re-label of section 4. Deactivation or replacement of an approved copy is a new reservation and a new current `product_document`, never an edit.
 
-### 4.3 Naming, versioning, storage (one generator, immutable study identity)
+### 3.3 Naming, versions, identity
 
-One governed generator, `regulatory.eaushadhi_document_name_v1(kind, product_id, study_no, version_no, ext)`, used by both the approved-copy upload contract and the report reservation:
+One generator, `regulatory.eaushadhi_document_name_v1(kind, product_id, study_no, version_no)`, used by both kinds:
 
-- Approved copy (unchanged): `EAUSHADHI_P<pid4>_<SLUG>_APPROVED_PRODUCT_COPY_V<nn>.<ext>`, path `approved-product-copy/<pid>/<file>`.
-- Stability report (new): `EAUSHADHI_P<pid4>_<SLUG>_STABILITY_REPORT_S<ss>_V<nn>.pdf`, path `stability-report/<pid>/<preparation_id>/<file>`. `V<nn>` is the report version within its study.
+- Approved copy: `EAUSHADHI_P<pid4>_<SLUG>_APPROVED_PRODUCT_COPY_V<nn>.pdf`, path `approved-product-copy/<pid>/<file>`.
+- Stability report: `EAUSHADHI_P<pid4>_<SLUG>_STABILITY_REPORT_S<ss>_V<nn>.pdf`, path `stability-report/<pid>/<preparation_id>/<file>`.
 
-**Study identifier (approved by the owner; immutable, unique within the product, independent of display order, deletion or supersession).** It is *allocated*, never derived: not a rank, not a count, not `max+1`.
+**Study identifier** (approved: immutable, unique within the product, independent of display order, deletion or supersession) is allocated, never derived: table `eaushadhi_qc_study_identity(preparation_id pk, product_id, study_no > 0, allocated_at, allocated_by, unique(product_id, study_no))`, immutable by a trigger that rejects UPDATE and DELETE; per-product monotonic counter `eaushadhi_product_study_counter`, advanced under the reservation's advisory lock so a number is never reused. Allocated on the preparation's first reservation, read thereafter. Product 262's preparation receives `study_no = 1` by inserting one identity row; the verified preparation row is not modified.
 
-- New table `regulatory.eaushadhi_qc_study_identity(preparation_id uuid primary key references eaushadhi_qc_preparation, product_id int not null, study_no int not null check (study_no > 0), allocated_at, allocated_by, unique (product_id, study_no))`. One row per study, written once, with a trigger that rejects UPDATE and DELETE.
-- A per-product monotonic allocator `regulatory.eaushadhi_product_study_counter(product_id primary key, last_study_no)`, advanced under the same advisory lock as the reservation, so a number is never reused even if a study is later superseded or an unreserved preparation is removed.
-- The identity is allocated on the study's **first** reservation and read (never recomputed) by every later reservation of that study.
-- Product 262's existing preparation is assigned `study_no = 1` by inserting one identity row. **The verified preparation row itself is not modified** (this is why the identity lives in its own table and not as a column on the verified row), so its row version, `verified_payload_hash` and bindings are untouched.
-- The name generator takes the stored `study_no`; display order, list position or the number of other studies never enters the name.
+### 3.4 Retained historical names
 
-### 4.4 Documents state in the readiness projection
-
-`attachment_status` (the Documents card source) is rebuilt from the canonical records:
-
-- `approved_product_copy`: unchanged states.
-- `stability_reports`: array, one entry per study: `{study_key, preparation_id, version_no, state}` with `state ∈ MISSING | RESERVED | REGISTERED_UNVERIFIED | VERIFIED | BYTES_MISMATCH | NOT_BOUND_TO_CURRENT_VERSION`.
-- Requirement applicability is **parameterised, not decided here**. Phase 1 leaves `required_count`, `complete_count`, `is_proprietary` handling and every existing blocker (including the 132 `SHELF_LIFE_SUPPORT_DOCUMENT_MISSING`) exactly as they are today; `stability_reports` is informational. No new requirement is imposed on Classical products. The applicability rule (which classes count a verified stability report toward `required_count`) is set in Phase 3 from the regulatory outcome of G-0, and nothing else changes until then.
-- Removed in Phase 3 only, and only after G-0 closes: `shelf_life_support_document*`, `supporting_document_detail`, and the `is_proprietary` branch of the document logic.
-
-Retirement of the `SHELF_LIFE_*` blocker codes is part of Phase 3 and is conditional on the G-0 regulatory determination. Blocker codes that remain are **kept**, not renamed (no cosmetic renames): `APPROVED_PRODUCT_COPY_MISSING`, `ATTACHMENT_INTEGRITY_UNVERIFIED`, `QC_REPORT_EVIDENCE_NOT_BOUND` (client copy changes to "Stability report not attached"). Retired codes: `SHELF_LIFE_SUPPORT_DOCUMENT_MISSING`, `…_BYTES_UNVERIFIED`, `…_INTEGRITY_FAILED`; next action `VERIFY_DOCUMENT_INTEGRITY` stays only if it still applies to the approved copy or reports.
-
-### 4.5 What is deliberately not renamed
-
-Tables `eaushadhi_qc_report_*`, `eaushadhi_qc_evidence_binding`; RPCs `rpc_eaushadhi_qc_report_*`; Edge `eaushadhi-qc-report-verify`; blocker `QC_REPORT_EVIDENCE_NOT_BOUND`; bucket name. Only these change, each justified by canonicalisation: the `document_type` value `QC_TEST_REPORT` → `STABILITY_REPORT` (the owner-specified canonical identity), the file-name pattern and the storage prefix for **new** objects.
+`naming_epoch smallint not null` on the reservation (`DEFAULT 1` for existing rows, then default 2) with the CHECK `(epoch 1 and legacy pattern) or (epoch 2 and kind-conditional new pattern)`; a trigger refuses epoch 1 on any new insert. This is one model with a dated history. It contains no product identifier.
 
 ---
 
-## 5. Historical-evidence preservation (Product 262 is the first case, not an exception)
+## 4. Historical-evidence preservation (general rule; Product 262 is the first case)
 
-**General rule, applied by code not by identifier:** *Evidence content of a registered and byte-verified document is immutable. Its object, path, name, size, checksum, object version, reservation, events and bindings are never rewritten, renamed or moved by any migration or any later change of convention. Only its classification label may be re-labelled, by an audited migration, when the canonical vocabulary changes. A convention that changes the naming rules applies to new reservations only.*
+**Rule.** The content of registered, byte-verified evidence is immutable: object, path, name, size, checksum, object version, reservation, events and bindings are never rewritten, renamed or moved by any migration or later convention change. Only the classification label may be re-labelled, by one audited migration keyed by `document_type` (never by id), when the vocabulary changes.
 
-Mechanisms:
-
-1. **Naming epoch.** `eaushadhi_qc_report_reservation.naming_epoch smallint not null` is added with `DEFAULT 1` (existing rows take epoch 1 with no row rewrite and no trigger firing), then the default is changed to 2. The file-name CHECK becomes `(naming_epoch = 1 and name ~ <legacy pattern>) or (naming_epoch = 2 and name ~ <new pattern>)`. A trigger refuses any INSERT with `naming_epoch < current`, so epoch 1 can never be created again. This is one canonical model with a dated history, not a second model, and it contains no product id.
-2. **Re-label.** `document_asset.document_type` for registered stability evidence changes `QC_TEST_REPORT` → `STABILITY_REPORT` in a single audited UPDATE keyed by `document_type`, not by id. No other column is written.
-3. **Path lock by record.** Locking and write permission are derived from the reservation table (`expected_storage_path` with `status = REGISTERED`), not from a path prefix, so legacy and new locations are governed identically.
-4. **Study identity** for the existing preparation is added in its own immutable table (4.3), leaving the verified row untouched.
-
-Treatment of Product 262's records:
+**Applied to Product 262** (mechanisms in 3.3/3.4; no product-specific code or identifier):
 
 | Item | Treatment |
 |---|---|
-| `document_asset` id 2 | Kept. Only `document_type` re-labelled (rule 2). All other columns, `generation_status`, metadata untouched. |
-| Storage object `5ebc41c6…` (version `306b7fc8…`) | Not moved, renamed or rewritten. The hashed QC payload records its name. |
-| Reservation `7e9bdf61…`, events 1–3, bindings 1 and 3 | Untouched (the reservation receives `naming_epoch = 1` by column default). |
-| Preparation `d5b425c3…` (rv 7, `verified_payload_hash`) | Untouched. |
-| Proof | Pre/post fingerprint of every record above (all columns except the re-labelled `document_type`), the object's id/version/size/sha, and the QC recheck/readiness outputs for 262. All must be byte-identical. |
+| Asset 2 | Only `document_type` `QC_TEST_REPORT` → `STABILITY_REPORT`; all other columns untouched. |
+| Storage object `5ebc41c6…` (version `306b7fc8…`) | Never moved, renamed or rewritten (the hashed payload records its name). |
+| Reservation, events 1–3, bindings 1 and 3 | Untouched; reservation takes epoch 1 and kind `STABILITY_REPORT` by column default. |
+| Preparation (rv 7, `verified_payload_hash`) | Untouched; gains `study_no = 1` and designation seq 1 only through new rows in separate tables. |
+| Approved copy asset 1 | Content untouched. It is **verified, not rewritten**: a migration inserts one reservation row (kind approved, REGISTERED, `UNVERIFIED_BYTES`, existing asset) and the standard Edge verification then records its first byte event. A mismatch surfaces as `BYTES_MISMATCH`; nothing is altered. |
+| Unresolved portal reconciliation (`EXECUTION_BLOCKED`, `RECONCILE_PORTAL_OUTCOME`) | Preserved exactly; this work does not read, write or resolve it. |
+| Proof | Pre/post fingerprint of every 262 record above (all columns except the re-labelled `document_type` and the additive new columns), object id/version/size/sha, and 262's QC recheck and readiness output: byte-identical. |
 
 ---
 
-## 6. Migration strategy
+## 5. Exactly one designated portal-entry preparation per product
 
-One new migration, versioned after ledger head `20261224100000`, applied by the repository's psql runner pattern (not `apply_migration`, per `SERVER_FINAL_CONTRACT_20261220.md`), in three **phases** so that no deployed client ever meets a contract it cannot read:
+**Why.** The portal takes one QC row, one report and many batches per product. The server today allows any number of preparations per product (section 2.1), so the single-row fact must be enforced, not assumed.
 
-**Phase 1 — additive and naming (server only; client unchanged; no change to any requirement or blocker).**
-1. Pre-flight assertions that abort the transaction if production differs from this audit (asset count 2, support rows 0, support objects 0, reservation/binding/event counts, 262 hashes).
-2. Replace `document_asset_type_check` with `{CONSOLIDATED_LICENSE_SCAN, APPROVED_PRODUCT_COPY, STABILITY_REPORT, PORTAL_UPLOAD_ARTIFACT, OTHER}` after updating asset 2 in the same transaction.
-3. Add the immutable study identity and allocator (4.3) and the reservation `naming_epoch` with its CHECK and trigger (section 5); create the name generator; update `eaushadhi_qc_report_reserve_v1`, `_register_v1`, `eaushadhi_qc_evidence_recheck_v1`, `eaushadhi_qc_report_path_locked`, `eaushadhi_storage_write_allowed_v1` to the new type/prefix/lookup.
-4. Add the new `stability_reports` array and counts to the readiness projection **in addition to** the existing keys.
+### 5.1 Records
 
-**Phase 2 — client switch (separate release).** The Documents card, model and verifier calls read the new fields only; support-document UI, API calls and tests are deleted; blocker copy updated; PWA cache and client pins refreshed; Electron build unaffected except display strings. Verified against production read-only before Phase 3.
+- `regulatory.eaushadhi_qc_entry_head(product_id pk, preparation_id not null unique, designation_seq int not null, updated_at, updated_by)`. The primary key makes "exactly one designated preparation per product" a structural fact; `unique(preparation_id)` stops one preparation heading two products.
+- `regulatory.eaushadhi_qc_entry_designation_log(log_id, product_id, designation_seq, preparation_id, supersedes_preparation_id null, reason not null, designated_at, designated_by)` — append-only (UPDATE/DELETE rejected), `unique(product_id, designation_seq)`.
+- Both are written only by the functions below (no direct client grant; `service_role` and SECURITY DEFINER functions only, RLS deny-by-default like the neighbouring QC tables).
 
-**Phase 3 — retirement (server; entered only when G-0 has closed with a regulatory determination).** Remove `shelf_life_support_document*`/`supporting_document_detail` from the projection; drop the three support-document RPCs and the two state/record functions (including the `authenticated` grant); tighten `product_document_purpose_check` to `{APPROVED_PRODUCT_COPY, LICENSE_SOURCE}`; recreate the readiness view without `support_*`/`is_proprietary` document logic; delete Edge `eaushadhi-support-doc-verify` and its `config.toml` entry; retire the `12/14/15` SQL acceptance files and `eaushadhi-server-support-doc-verify.test.mjs`. **Exit rule:** the phased rollout is a temporary compatibility arrangement only. Phase 3 is mandatory and is scheduled before Phase 1 is accepted; the workstream is **not complete**, and may not be reported complete, while any redundant document mechanism remains (support-document RPCs, state/record functions, Edge verifier, `SUPPORTING_DOCUMENT` purposes, projection keys, client code, retired tests). A closing audit script proves their absence.
+### 5.2 Operations
 
----
+1. **First designation** is created in the same transaction as a product's first preparation (seq 1). Product 262's existing preparation receives seq 1 by migration.
+2. **Supersession** is the single RPC `rpc_eaushadhi_qc_designate_entry_preparation_v1(product, new_preparation, expected_seq, reason)`:
+   - takes the per-product advisory lock (the same lock the reservation uses) and `SELECT … FOR UPDATE` on the head row; fails with `DESIGNATION_SEQ_CONFLICT` if `expected_seq` is stale (optimistic concurrency, so two simultaneous supersessions cannot both succeed; the primary key and the log's unique key are the backstop if the lock were ever bypassed);
+   - requires the new preparation to belong to the product and to differ from the current head;
+   - requires the caller's existing `QC_EDITOR` responsibility (through the existing responsibility helper; enforcement stays OFF);
+   - refuses with `DESIGNATION_LOCKED_BY_PORTAL_ENTRY` while the current head has portal entry in progress or confirmed (section 5.3);
+   - updates the head, appends the log row (`supersedes_preparation_id` = old head), and writes the existing audit event.
+3. **No delete path** for a head or a log row exists. A preparation that has been designated can never be deleted (the head's foreign key is `RESTRICT`).
 
-## 7. Storage transition
+### 5.3 Internal approval versus confirmed portal entry
 
-No object moves. New stability reports are written under `stability-report/<pid>/<preparation>/…`; the existing object stays at its legacy path, locked by the reservation lookup. Bucket, size/MIME limits and RLS policy names are unchanged; `eaushadhi_storage_write_allowed_v1` selects `QC_EDITOR` for `stability-report/%`. Orphan check: after Phase 3, a read-only query confirms zero storage objects under `supporting-document/` and zero unreferenced assets.
+These stay two distinct facts on two distinct records, and the head records neither:
 
----
-
-## 8. Compatibility requirements
-
-- Readiness RPC and view names unchanged; payload changes are additive (Phase 1) then subtractive (Phase 3), with the client switching in between. The server pin set (`scripts/eaushadhi-server-pins.mjs`), catalog and grants fingerprints are regenerated and reviewed.
-- Anonymous execution stays denied; the retired `authenticated` support-document grant disappears; no new grants beyond those of the functions replaced.
-- Responsibility controls: report writes keep `QC_EDITOR`, approved-copy writes `DOCUMENT_EDITOR`; enforcement stays OFF and is not altered.
-- Audit: no history rewritten; the single UPDATE of asset 2 is itself audited.
-- The Electron worker obtains names and paths from the reserve RPC, so it needs no logic change; displayed names and size messages are updated.
-
----
-
-## 9. Regression coverage
-
-New or rewritten SQL acceptance: name generator (all kinds, padding, slug edge cases, collisions); multi-study naming and versioning (two preparations, same product); reserve/register/verify/bind lifecycle under the new type; path lock and write policy for new and legacy paths; readiness impact snapshot against section 2.6 (expected: `SHELF_LIFE_*` blockers 132 → 0; counts for 931 products reconciled line by line); Product 262 preservation fingerprint (section 5); `NOT VALID` constraint behaviour (legacy row survives updates, new rows must conform); idempotent re-application; permissions and anon-deny; responsibility on/off parity; catalog and grants fingerprints. Retired: files `12`, `14`, `15`, support portions of `01,03,04,05,08,09,11,13,16,23`. Edge: `eaushadhi-qc-report-verify` tests unchanged and re-run. Client: contract tests, programme/support-document/review smokes rewritten around the two-document model, UX-10/UX-1 smokes, Electron QC upload smokes. CI: the PG16/PG17 regression workflow runs the full set; a disposable-database rehearsal of the whole migration against a restored copy of the production catalog precedes any apply.
-
----
-
-## 10. Deployment and rollback
-
-**Deployment:** G-0 closed → rehearsal on disposable PG16/17 → independent review sign-off → read-only production pre-flight (the audit queries in section 2 as a script) → apply Phase 1 → fingerprint comparison → client release (Phase 2) → verification → apply Phase 3 → delete Edge function → post-fingerprint. Each phase is a separate approval.
-
-**Rollback:** a pre-image of every replaced function and view definition and constraint is captured before each phase (the `generate-native-preparation-rollback.py` pattern); data rollback is one statement (asset 2 `document_type` back to `QC_TEST_REPORT`) plus constraint restoration; dropped RPCs are re-creatable from the pre-image because no data depends on them; the Edge function can be redeployed from version 4's recorded source SHA (`83be2d82…`). Rollback after Phase 2 requires the previous client build to be re-served, so Phase 3 is not started until Phase 2 is accepted. Nothing is irreversibly deleted: the only data change is a single column value.
-
----
-
-## 11. Risks and open decisions
-
-| # | Item | Recommendation |
+| Fact | Where it lives today | Meaning |
 |---|---|---|
-| G-0 | Evidence and recorded supersession of A1 (section 3) | **Blocking.** |
-| D-1 | Keep blocker code `QC_REPORT_EVIDENCE_NOT_BOUND` (no rename) | Keep. |
-| D-2 | Study ordinal `S<ss>` in the name | **Approved by the owner**, as an allocated immutable identifier (4.3). |
-| D-3 | Byte-verify the approved copy | Assessed in section 14: reuse is safe only by generalising the existing reservation, not by adding a second verifier. Recommended as a separately gated Phase 4; **no new verification architecture is created.** |
-| D-4 | Size cap | **Resolved by G-0 (client-side, both portal uploads): 2 MiB = 2 097 152 B.** One constant for stability reports **and** approved copies in client, registration RPC, byte-check/binding, Edge and storage validation, with a test asserting every layer agrees. Server-side portal enforcement remains unobservable (P-U). |
-| D-5 | Requirements for Classical products | **Resolved by the owner determination (section 16):** a stability report is required for Proprietary products only. Classical products are not required to have one. |
-| D-6 | `stability_study_document` future role | Leave unused; if populated later it must reference the same asset id. |
-| R-1 | A stability report larger than 2 MiB cannot be bound today | Resolve with D-4 before the first real second report. |
-| R-2 | Epoch-1 file names differ from the epoch-2 pattern | Accepted: the general preservation rule (section 5); renaming would break verified evidence. |
-| R-3 | Client/server skew during Phase 2 | Additive-first phasing; client never reads a removed key. |
+| Internally approved | `eaushadhi_qc_preparation.preparation_status = VERIFIED` (maker-checker, `verified_payload_hash`) | The content was checked by a second person. It does not mean the portal has it. |
+| Portal entry in progress / confirmed | `eaushadhi_qc_run` (`SAVE_ARMED … ROW_VERIFIED`) and the stage mark `rpc_eaushadhi_qc_stage_mark_portal_verified` | The row exists on the portal and was read back. |
 
-## 12. Out of scope
+Supersession is allowed only while the current head has **no** `eaushadhi_qc_run` in a non-terminal or `ROW_VERIFIED` state and its stage is not portal-verified. After portal confirmation, replacing the row is a portal amendment, outside this work, and the server refuses it.
 
-Composition tab and its work; responsibility enforcement; role assignments; the 143 historical ledger discrepancies; Product 262 reconciliation; any portal operation; any production data backfill. No migration, Edge deployment, storage change or role change is made by this plan.
+### 5.4 Effect on everything else
+
+- Readiness, the Documents state, the QC stage, report reservation and run arming read **only the designated preparation**. Reserving a report against a non-designated preparation is refused (`PREPARATION_NOT_DESIGNATED`).
+- Non-designated preparations are historical evidence: their registered reports, bindings and events stay intact and readable; they are never counted as the product's current report.
+- Historical evidence preservation (section 4) applies to every preparation that was ever verified.
 
 ---
 
-## 13. Gate G-0 — portal evidence protocol (read-only)
+## 6. Protocol-conditional evidence (Classical `N/A`, Proprietary report)
 
-Performed with the owner logged in, in the built-in browser. **No Save, Submit, Update, Delete, Refer Back or upload; no file chosen in any file control; no password or token handled.** Only page reading and, where unavoidable, opening drop-downs and choosing a *Type* value to reveal dependent fields (an in-page selection that is never saved); anything that would require entering data is skipped and recorded as "not observable without submitting".
+Production already holds `QC_PROTOCOL` terms 11 `ACCELERATED_3_MONTH`, 12 `ACCELERATED_6_MONTH`, 13 `REAL_TIME_STABILITY`, 14 `OTHER`, 161 `NOT_APPLICABLE`. No QC function handles 161. The requirement is made explicit as one matrix, enforced in one helper `eaushadhi_qc_protocol_requirements_v1(class, protocol)` used by the preparation save, the maker-checker verify, the report reservation and the readiness projection.
 
-For **Classical** and for **Proprietary** (Type values in the Add Product form) record:
+| Protocol | Allowed for | Study dates, shelf life, batches, QC mode | Laboratory (QC Out) | Report and binding |
+|---|---|---|---|---|
+| `NOT_APPLICABLE` | **Classical only**; rejected for Proprietary (`QC_PROTOCOL_NA_NOT_ALLOWED_FOR_PROPRIETARY`) | Not required, not entered | Not required | **None.** No reservation is accepted, **no binding is created or manufactured.** |
+| `ACCELERATED_3/6_MONTH`, `REAL_TIME_STABILITY`, `OTHER` (`OTHER` also needs its free-text protocol) | Proprietary (required); Classical only if the owner enters a genuine study, in which case the report is validated identically but is not required for completeness | Required (existing rules) | Required when QC mode is Out | Required for Proprietary; bound to the current verified row version |
 
-1. Add Product (`/admin/addproductforlegacy`): every file control (label, mandatory marker, accepted types from the `accept` attribute and visible hint, stated size limit, any filename guidance), and the Shelf Life control (options and wording).
-2. Q.C Register (`/admin/addQCRegister`): the Test Report control (mandatory marker, accept/type, size limit, filename guidance), and whether several QC rows for one product (several studies) are permitted by the form and the listing (read the table of existing rows only).
-3. Any text on either page that states a rule (hints, notes, red notices), quoted exactly with its location.
-4. Anything not observable, listed explicitly.
+What an `N/A` preparation **keeps**: the same maker-checker lifecycle (PREPARING → REVIEW_REQUIRED → VERIFIED), a verified payload and `verified_payload_hash` (protocol `N/A` and class), row versioning and the audit trail. What it does **not** have: a report, a reservation or a binding. The report blockers (`QC_REPORT_EVIDENCE_NOT_BOUND`, `QC_OUT_LAB_EVIDENCE_MISSING`, `QC_DATES_INVALID_OR_MISSING`, `QC_DATE_BASIS_MISSING_OR_NOT_ALLOWED`) are evaluated through the matrix and do not fire for an `N/A` preparation.
 
-Evidence is recorded in `docs/eaushadhi/evidence/` as an observation log kept strictly apart into three layers:
+**Enforcement is layered and server-side:** the save and verify functions reject violations; the reservation function refuses a report for `N/A`; and the readiness projection independently raises `QC_PROTOCOL_CLASS_INVALID` for any verified row that violates the matrix (defence in depth, including rows that predate the rule). The portal's own hiding of accelerated protocols for Classical products is observed portal behaviour and is **not** imposed by this work.
 
-| Layer | Content | Weight |
+---
+
+## 7. Readiness and requirements (the single change of requirement)
+
+After the client switch, the requirement change is one coherent step:
+
+| Class | Approved copy | Stability report |
 |---|---|---|
-| Portal behaviour | What the form does and states | Shows how entry works; **not** by itself regulatory proof |
-| Statutory / regulatory | Rule or notification text and its source, supplied by the owner or regulatory affairs | Needed to decide whether Classical or Proprietary products require a stability report or any additional shelf-life document |
-| Internal decisions | A1, A2, the 23 Dec owner correction | Governance only |
+| Proprietary | Required, byte-verified | Required, byte-verified and bound, on the designated preparation |
+| Classical | Required, byte-verified | Not required (QC entry is `N/A`) |
 
-Superseding A1 is recorded in `CHANGELOG_DECISIONS.md` only when a statutory/regulatory source for the determination is attached. If the regulatory layer is silent, A1 stays in force and nothing is removed.
+- `att_required` stays 1 (Classical) / 2 (Proprietary); for Proprietary the second item is the stability report instead of the shelf-life support document. The class is read from the existing classification logic (no new source).
+- **The 132 `SHELF_LIFE_SUPPORT_DOCUMENT_MISSING` blockers retire** only in this step, with the client already switched; none is removed or imposed earlier. For the 131 Proprietary products without documents the gap is carried by the existing `QC_REPORT_EVIDENCE_NOT_BOUND` (its trigger widens from "a prepared row has no bound report" to "a Proprietary product's designated preparation has no bound report"); for 262 the gap closes (it has both documents). Blocker codes that remain are not renamed.
+- Approved-copy integrity (`ATTACHMENT_INTEGRITY_UNVERIFIED`, next action `VERIFY_DOCUMENT_INTEGRITY`) now applies to the approved copy through the common verifier.
+- A snapshot test compares the 931-row blocker multiset before and after and asserts exactly these differences and no others.
 
-## 14. Assessment: can approved product copies reuse the byte-verification infrastructure?
+---
 
-**Today.** The approved copy is registered by `rpc_eaushadhi_register_approved_product_copy`: the client uploads, then supplies size and SHA-256 that the server **takes on trust** (no byte check). Accepted types: PDF, JPEG, PNG. The same RPC upserts on `(bucket, path)` and, on conflict, **overwrites** the asset's name, size and digest and re-activates it: a registered approved copy's recorded digest can therefore be changed without any byte check or event. This is an integrity weakness independent of this correction, recorded here as a finding.
+## 8. The three unused regulatory stability-study tables
 
-**What the existing verifier is made of.** (a) The Edge function `eaushadhi-qc-report-verify`: authenticate, check permission and responsibility, resolve the target server-side, download, hash, check the `%PDF-` header, call a recorder. (b) A reservation-keyed SQL recorder with a single-shot rule, object id/version re-check under a row lock, an event row and a binding. (c) State tables: `eaushadhi_qc_report_reservation` (+ events), asset `generation_status`/metadata.
+**Audit result (E12).** `stability_study`, `stability_study_batch`, `stability_study_document`: 0 rows each, no client or Electron use, no view, no RLS-reachable access (deny-by-default, `service_role` only). They are **not** dead in the schema, however. `stability_study` is the source of the older QC execution chain:
 
-**Findings.**
+- `eaushadhi_qc_run.target_stability_study_id` is a foreign key to `stability_study(id)` (`RESTRICT`), and `eaushadhi_qc_run` is empty;
+- `eaushadhi_qc_snapshot_v1` builds its records from the three tables;
+- `rpc_eaushadhi_qc_run_arm`, `rpc_eaushadhi_qc_execution_preflight`, `rpc_eaushadhi_qc_run_verify_row` and `rpc_eaushadhi_qc_stage_mark_portal_verified` take or return a `stability_study_id`;
+- trigger functions `trg_validate_stability_study_qc_contract` and `trg_validate_stability_study_term`, plus audit and reject-DML triggers, hang off the tables.
 
-- (a) is generic and reusable as is, with the role chosen by document kind (`QC_EDITOR` vs `DOCUMENT_EDITOR`) and a kind-specific magic-byte check (PDF `%PDF-`, JPEG `FFD8FF`, PNG `89504E47`).
-- (b) and (c) are not reusable for the approved copy today: they are keyed on a QC preparation and bound to QC evidence tables. Building a second recorder for assets (the support-document design) would be exactly the parallel architecture to avoid, and that design is being retired.
-- Safe and economical reuse therefore means **generalising the one reservation**: add `document_kind` (`APPROVED_PRODUCT_COPY | STABILITY_REPORT`) to the existing reservation, make `preparation_id` kind-conditional, route the approved-copy upload through reserve → upload → register → verify, and delete the digest-on-trust registration path and its upsert. The recorder, event table and Edge function stay single, kind-aware. No new table family, no new function family, one verification state per document.
-- Cost is moderate (one column and a few conditional branches in four functions, one client flow change, tests) and carries risk to the 262 evidence only if the existing reservation rows were rewritten, which the preservation rule (section 5) forbids; adding a nullable-safe column is additive.
+None of those RPCs is called by the client or Electron worker in the repository (the only reference is a read probe smoke); `eaushadhi_qc_run` has never held a row. The live QC model is the native preparation (`eaushadhi_qc_preparation`), which the QC stage, readiness and the report evidence already use.
 
-**Recommendation.** Do not include it in Phases 1–3. Schedule it as a separately gated **Phase 4**, designed now so that nothing in Phases 1–3 blocks it (single reservation, kind-ready file naming, one role-by-kind rule). Whether the Edge function keeps its present name or is renamed once it verifies both kinds is decided then; a rename is justified only because the name would otherwise be inaccurate. Permitted approved-copy file types (PDF/JPEG/PNG today) must first be confirmed against the portal in G-0.
+**Decision: retire them. No alternative future canonical QC model is retained.** The native preparation is the one model; keeping an empty parallel "regulatory study" model has no justified purpose (the proprietary/classical rules and the portal's one-row-per-product form fit the preparation and its designation). Retirement requires re-keying the execution chain, which is the only coupling:
 
-## 15. G-0 status (2026-12-24)
+1. `eaushadhi_qc_run`: replace `target_stability_study_id` with `target_preparation_id uuid` (FK to `eaushadhi_qc_preparation`, `RESTRICT`); the table is empty so this is a clean structural change.
+2. `eaushadhi_qc_snapshot_v1` is rebuilt over the **designated preparation** (it already has the equivalent projection `eaushadhi_qc_prep_projection_v1`; the snapshot becomes a thin wrapper of it or is removed if the four RPCs call the projection directly).
+3. The four RPCs take `p_target_preparation_id` instead of a study id and verify that it is the product's designated preparation (section 5).
+4. Drop `stability_study_document`, `stability_study_batch`, `stability_study` (with their triggers, policies and the two trigger functions) once steps 1–3 pass the rehearsal.
+5. Document type value `TEST_REPORT` links disappear with the tables; no asset reference is lost (the three tables hold no rows).
 
-Portal observation is complete for what is observable read-only; it is recorded in `evidence/PORTAL_DOCUMENT_REQUIREMENTS_G0_20261224.md`. **At the time of the observation G-0 was open**; it was closed on the owner determination in section 16.
+This is the single place where retiring dead schema touches live functions, so it is gated by the rehearsal and the regression files covering the run chain; it is part of closure (section 11).
 
-What the portal evidence establishes (portal behaviour only):
+---
 
-- The portal takes exactly two product files: the Approved Product Copy (Add Product) and the QC Test Report (QC Register). It has no shelf-life support document for the Proprietary product examined.
-- Both uploads are limited to **2 MiB** client-side; the approved copy control accepts **PDF only**; the Test Report control has no client type filter; no filename rule is applied on either page (an unused helper would allow only alphanumerics and dots).
-- The portal distinguishes the classes itself: Classical gets a mandatory shelf-life radio on Product Details and loses the 3- and 6-month accelerated protocols in the QC Register; Proprietary has no shelf-life field on Product Details and all protocols. Both can choose `N/A`, which disables the study fields and the Test Report.
-- The product picker suggests one QC row per product; several batches go in one row.
+## 9. Migration sequence
 
-Consequences for this plan (each additive to, not a replacement of, sections 4-11):
+One migration file per stage, each applied through the repository's psql runner pattern (not `apply_migration`), each versioned later than the production head **read immediately before apply** (see section 10), each with pre-flight assertions that abort if production no longer matches the audit. The stages are a **temporary compatibility arrangement**; the workstream is complete only when stage 3 is done (section 11).
 
-1. **Size and type become governed constants:** 2 MiB for both document kinds in every layer; approved copies restricted to PDF (the module currently also accepts JPEG/PNG, which the portal control would refuse).
-2. **A2 versus the portal's `N/A`:** the module forbids a not-applicable QC Register; the portal permits `N/A`. Which products may lawfully use it is a Layer-2 question, so the plan keeps A2 untouched until answered and defines the stability-report requirement as parameterised by that answer (section 4.4).
-3. **Multiple studies:** internal preparations remain multiple; a mapping rule from several internal studies to the single portal row (probably one "portal-entry study" per product) must be specified before the first second study is created. New open decision **D-7**.
-4. **Filename portability (D-8):** whether the portal rejects underscores server-side is unknown. A controlled, owner-authorised upload check is required before the first live upload; if it fails, the canonical name remains the internal evidence name and a deterministic portal-safe upload name is derived from it (no second stored name).
-5. **Gate G-0 was then closed on the owner determination (section 16).** The statutory/regulatory citation remains to be appended to the evidence log.
+**Stage 1 — server, additive plus new enforcement (client unchanged, no requirement or blocker changed).**
+1. Pre-flight: asset count 2, support rows 0, support objects 0, study tables 0 rows, `eaushadhi_qc_run` 0 rows, 262 fingerprints.
+2. Document type vocabulary: replace `document_asset_type_check` with `{CONSOLIDATED_LICENSE_SCAN, APPROVED_PRODUCT_COPY, STABILITY_REPORT, PORTAL_UPLOAD_ARTIFACT, OTHER}` after the single keyed re-label.
+3. Reservation generalisation (3.2), naming epoch (3.4), study identity and counter (3.3), name generator, kind-aware Edge verifier and recorder, verification-gated approved-copy registration, `document_asset` immutability trigger, the single size and type constants (functions `eaushadhi_document_max_bytes_v1()` and the allowed type), `binding` CHECK referencing the constant, storage path lock and write policy derived from the reservation table.
+4. Designation tables and the supersession RPC (section 5), with 262's seq 1 and `study_no = 1`.
+5. Protocol-conditional helper and `N/A` handling (section 6).
+6. Insert the approved-copy reservation row for existing asset 1 (4) so it can be byte-verified.
+7. Readiness projection: new `stability_report` and approved-copy verification fields **added**, every existing key and blocker unchanged.
+8. Bucket limits: change `eaushadhi-evidence` `file_size_limit` to 2 097 152 and `allowed_mime_types` to `application/pdf` (a storage configuration change, separately approved when applied).
 
-## 16. Owner determination on applicability (2026-12-24) and its consequences
+**Stage 2 — client switch (separate release).** Documents card, QC screen (including `N/A` and designation), approved-copy upload flow (reserve → upload → verify), size/type messages, the single constants pinned by a test; support-document UI, API calls and tests removed; PWA cache version and client pins refreshed; Electron display strings updated. Verified read-only against production before stage 3.
 
-**Determination (owner, 2026-12-24): only Proprietary products require a stability report.** Recorded as an internal decision (Layer 3). It is consistent with the portal behaviour in the evidence log (the accelerated-stability protocols are hidden for Classical products; the portal offers an `N/A` protocol that disables the study fields and the Test Report), but that portal behaviour is not offered as regulatory proof. The statutory/regulatory citation (Layer 2) is to be appended to the evidence log by the owner or regulatory affairs. **G-0 is closed on the owner determination**; I recommend the citation is on file before Phase 3 is applied, as audit trail, and it does not gate Phases 1 and 2.
+**Stage 3 — retirement and requirement switch (mandatory).** Apply the section 7 requirement change; retire the 132 blockers; drop the support-document RPCs, state and record functions (including the `authenticated` grant), the `SUPPORTING_DOCUMENT` purpose (tighten `product_document_purpose_check` to `{APPROVED_PRODUCT_COPY, LICENSE_SOURCE}`), the readiness projection keys `shelf_life_support_document*` / `supporting_document_detail`; delete Edge `eaushadhi-support-doc-verify` and its `config.toml` entry; retire the digest-on-trust registration RPC and its grants; re-key the run chain and drop the study tables (section 8); remove retired SQL acceptance files and tests; run the closing audit script.
 
-**A1 superseded.** Draft entry for `CHANGELOG_DECISIONS.md`: *A1 (Proprietary: approved copy plus a separate byte-verified shelf-life support document) is superseded. Proprietary products require the approved copy and a stability report (the portal Test Report); Classical products require the approved copy only. The separate shelf-life support document is retired.* A2 is clarified, not weakened: every product has a QC Register entry; for Classical products that entry is the portal's `N/A` protocol (see 16.2).
+---
 
-### 16.1 Applicability rule
+## 10. Migration ledger reconciliation (2026-12-25)
 
-| Class | Approved product copy | Stability report |
-|---|---|---|
-| Proprietary | Required | **Required**, one per study |
-| Classical | Required | **Not required.** If a Classical product has a real study (Real Time / Others), the portal itself then requires the Test Report, so a report attached to such a study is validated and governed identically; it is simply not a requirement for the product to be complete. |
-
-`att_required` therefore stays 1 for Classical and 2 for Proprietary: the **counts do not change**; for Proprietary the second document becomes the stability report instead of the shelf-life support document. The class is read from the existing `classification` logic (no new source).
-
-### 16.2 Classical QC Register: the `N/A` path (server work this determination creates)
-
-Production already holds the controlled term `QC_PROTOCOL` id 161 `NOT_APPLICABLE` ("N/A", active), but **no QC function handles it**: QC readiness, snapshot and the `QC_FIELDS_INCOMPLETE` / `QC_DATES_INVALID_OR_MISSING` / `QC_OUT_LAB_EVIDENCE_MISSING` blockers would demand dates, batches, laboratory and a report from any prepared row. Without a change a Classical product could never reach a ready QC stage. Required:
-
-- A preparation whose protocol is `NOT_APPLICABLE` is complete without study dates, duration, batches, QC mode, laboratory or report (matching the portal, which disables all of those for `N/A`). It is still prepared, verified and approved under the existing four-eyes controls and still has a payload hash and binding to its row version (the binding for an `N/A` row records **no** report: the report-specific columns become conditional on protocol rather than a second table).
-- The report blockers (`QC_REPORT_EVIDENCE_NOT_BOUND`, `QC_OUT_LAB_EVIDENCE_MISSING`, `QC_DATES_INVALID_OR_MISSING`, `QC_DATE_BASIS_MISSING_OR_NOT_ALLOWED`) do not fire for an `N/A` preparation.
-- **`N/A` is rejected for Proprietary products** (a Proprietary product needs a real study and report). This is enforced server-side in preparation save and in readiness (D-10).
-- The portal-entry payload for an `N/A` row carries protocol `N/A` only.
-
-This is an extension of the existing QC lifecycle, not a parallel one: one preparation model, one binding rule, one readiness function, with protocol-conditional requirements. It touches `eaushadhi_qc_prep_projection_v1`, `eaushadhi_qc_readiness_v1`, `eaushadhi_qc_snapshot_v1`, the readiness view's QC columns and the preparation save/verify functions, plus their tests. It is sequenced as **Phase 1b**, before the client switch, because the Documents and QC stage projections depend on it.
-
-### 16.3 Readiness impact (replaces the earlier baseline expectations)
-
-- **132 `SHELF_LIFE_SUPPORT_DOCUMENT_MISSING` blockers retire** (131 Proprietary products with no documents and Product 262). For the 131 Proprietary products the document-level gap is carried by the stability-report requirement (via the existing `QC_REPORT_EVIDENCE_NOT_BOUND` code, whose trigger widens from "a prepared row has no bound report" to "a Proprietary product has no bound stability report"; the code itself is not renamed). For Product 262 the gap clears: its approved copy and verified report are both present.
-- Classical documents requirement unchanged (approved copy only). The 799 Classical products' QC stage changes from an unreachable "full study plus report" to the reachable `N/A` entry.
-- Overall status for all 930 `MISSING_DATA` products does not change (each still lacks the approved copy and Product Details/Composition work); Product 262 stays `EXECUTION_BLOCKED` on the ambiguous Save, unrelated to documents.
-- A snapshot test compares the full 931-row blocker multiset before and after and asserts exactly these differences.
-
-### 16.4 Updated phase map
-
-| Phase | Content |
+| Item | Finding |
 |---|---|
-| 1 | Additive: type/label, naming epoch, immutable study identity and allocator, name generator, path-lock by record, `stability_reports` projection (informational), 2 MiB constant, approved-copy PDF-only. **No change to any requirement or blocker.** |
-| 1b | QC `N/A` path (16.2) and Proprietary `N/A` rejection, behind the existing preparation functions. |
-| 2 | Client switch: Documents card from the new projection; QC screen handles `N/A`; support-document UI removed. |
-| 3 | Retirement and requirement change: remove the shelf-life chain, retire the 132 blockers, apply 16.1 to `att_required`/blockers, delete Edge `eaushadhi-support-doc-verify`. Mandatory; the workstream is not complete until the closing audit script shows no redundant mechanism. |
-| 4 | Optional, separately gated: approved-copy byte verification by generalising the one reservation (section 14). |
+| Production head | **`20261224150000` `periodic_pipeline_gate_alias_fix_641`** (the earlier-reported head was `20261224100000` `ind_final_planning_correction_641`; both are 641 workstream migrations owned by other sessions). |
+| E-Aushadhi's last production migration | `20261223210000` `eaushadhi_native_manual_preparation` — present on both production and `main`. |
+| `main` | HEAD `9e241a0e`; its newest migration is `20261223210000`. No migration after it. |
+| Production-only versions | 145 across all modules, including the five 641 migrations from `20261222190036` to `20261224150000` (applied to production from the 641 branches, not yet on `main`). |
+| `main`-only versions | 51 across all modules. |
+| E-Aushadhi divergence | 59 E-Aushadhi-named versions in production against 32 on `main`: the pre-existing timestamp/name divergence (the same migrations recorded under different timestamps, plus some recorded on one side only). No E-Aushadhi migration is missing from production that `main` expects, and the native-preparation migration matches. This is the standing maintenance item and is **not touched** by this work. |
 
-### 16.5 New decisions needed from the owner
+**Rules for this workstream:** (1) re-read the production ledger head immediately before preparing and again immediately before each apply; a new migration must be versioned later than whatever the head is at that moment (today later than `20261224150000`); (2) the repository file name must equal the version recorded by the runner so the file and the ledger agree from the start; (3) pre-flight assertions guard the objects the stage touches, not the ledger order, so another module's later migration cannot invalidate a stage; (4) no migration of another session is staged in the E-Aushadhi worktrees; (5) the 641 migrations reaching `main` later does not require any change here.
 
-- **D-9** Confirm that a Classical product's QC Register entry is the portal `N/A` protocol (no study, no report), approved under the same four-eyes controls as other QC data.
-- **D-10** Confirm that `N/A` must be rejected for Proprietary products.
-- **D-11** Confirm that a Classical product with a genuine study (Real Time / Others) may attach a report that is validated like a Proprietary report but is not required.
-- **D-7 / D-8** as in section 15 (mapping several internal studies to the portal's single row; the controlled filename-portability upload check).
+---
 
-## 17. Owner answers (2026-12-24) and the single-report consequence
+## 11. Closure criteria (all mandatory; the workstream cannot be reported complete otherwise)
 
-| Decision | Answer | Effect on the plan |
-|---|---|---|
-| D-9 | Confirmed | Classical QC entry is the portal `N/A` protocol (16.2). |
-| D-10 | Approved | `N/A` rejected for Proprietary products (16.2). |
-| D-11 | Only one attachment is possible | One stability report per portal QC row, for Classical (when a real study is entered) and Proprietary alike. |
-| D-7 | Only one attachment is possible; several batches in the batch field, comma-separated | See 17.1. |
-| D-8 | Not expected to be a problem | No upload test; the canonical name is also the portal upload name. If the portal ever refuses a name, a deterministic derived name is added then, not now. |
+A closing audit script (read-only, repeatable) must show **all** of the following, with its output committed as evidence:
 
-### 17.1 Study model simplified by D-7
+1. No `SUPPORTING_DOCUMENT` purpose, no support-document RPC, state or record function, no `eaushadhi-support-doc-verify` Edge function or `config.toml` entry, no `shelf_life_support_document*` / `supporting_document_detail` projection key, no `SHELF_LIFE_*` blocker code in the server, client or tests.
+2. **Approved-copy verification:** every registered approved copy has a reservation with a byte event; the digest-on-trust registration RPC and its grants are gone; no `ON CONFLICT … DO UPDATE` writes registered evidence metadata anywhere; the `document_asset` immutability trigger is present and tested.
+3. A single verifier path: one Edge function, one recorder, one reservation table serving both kinds; no second verifier family.
+4. One size constant (2 097 152) and one type rule, equal across client, registration/reservation RPCs, the recorder, the binding CHECK, the Edge function and the bucket configuration, asserted by one test.
+5. `stability_study`, `stability_study_batch`, `stability_study_document` do not exist; `eaushadhi_qc_run` references a preparation; no function references a study id.
+6. Exactly one head row per product with a preparation; the concurrency test (two simultaneous supersessions) passes with one winner.
+7. Product 262 fingerprint identical to its pre-change fingerprint (section 4); its `EXECUTION_BLOCKED` / `RECONCILE_PORTAL_OUTCOME` state unchanged.
+8. The 931-row readiness snapshot differs from the baseline only as section 7 states.
+9. Catalog and grants fingerprints regenerated and reviewed; the PG16/PG17 regression workflow green; client smokes green on the two-document model.
 
-The portal holds **one QC row, one report, many batches** per product. The module's multiple-preparation capability therefore does not map to additional portal rows. Consequences (these replace the multi-study allowances of sections 3-4 where they conflict):
+---
 
-1. **One governed stability report per product** is what portal entry consumes. The study identity table and per-product counter remain (immutable ordinal, never reused) so history, supersession and corrections are traceable, but at most **one preparation per product is the portal-entry study** at any time; a new preparation supersedes it rather than adding a row. The filename keeps the study ordinal (`S<ss>`), which makes a replacement report distinguishable and keeps Product 262's report as study 1.
-2. **Batch numbers:** one comma-separated value, no spaces, matching the portal's own format (`3369,4896,...`). The module stores the batch list as an ordered set and renders the comma-separated form for entry.
-3. The Documents lane lists exactly one "Stability report" item for a Proprietary product (and none for Classical, unless a real study exists).
+## 12. Decisions of record and outstanding records
 
-### 17.2 Portal date display and attachment replace (from the evidence addendum)
+| Ref | Record |
+|---|---|
+| A1 | **Superseded** by the owner's confirmed internal applicability decision (2026-12-24): stability report for Proprietary only; the separate shelf-life support document is retired. Draft `CHANGELOG_DECISIONS.md` entry in the evidence log. |
+| A2 | Clarified: every product has a QC Register entry; for Classical products that entry is the portal `N/A` protocol. |
+| A3 | Unchanged: the 262 reconciliation stays read-only and out of scope. |
+| D-2 | Study ordinal `S<ss>` in the report name: approved; immutable, allocated identity (3.3). |
+| D-4 | 2 MiB, PDF only, one constant (section 1). |
+| D-7 | One attachment per portal QC row; several batches in one comma-separated field; one designated preparation per product (section 5). |
+| D-8 | Filename portability: owner does not expect a problem; the canonical name is also the upload name; no test. |
+| D-9 / D-10 | Classical entry is `N/A`; `N/A` rejected for Proprietary (section 6). |
+| D-11 | One attachment only; a Classical study report, if entered, is validated identically and is not required. |
+| Approved-copy verification and retirement | In scope and mandatory (sections 3.2, 8, 9, 11). |
+| **R-REG (outstanding)** | The statutory or regulatory citation for the applicability decision is not yet supplied. Recorded explicitly in the evidence log; it neither gates nor alters the decision. |
+| R-DATE (outstanding) | Characterisation of portal date handling and any later normalisation rule need two real entries and an owner decision (section 2.3). |
 
-- The portal shows dates one day later in the Edit form than in its table. The module's entered dates stay authoritative; entry verification (the later portal-reading step) must tolerate a one-day display shift rather than treat it as a mismatch, and the entry runbook must not re-save an existing row merely to view it.
-- In Edit the report is optional (replace-only), which matches the rule that a registered, verified report is immutable evidence and a replacement is a new version.
+**Risks accepted:** a legacy-epoch file name differs from the new pattern (the preservation rule forbids renaming verified evidence); the run-chain re-key touches functions that have never run in production (mitigated by the rehearsal and the closure test); the bucket configuration change is a storage write approved separately at apply time.
 
-### 17.3 Status
+## 13. Out of scope
 
-All gate questions are answered. The plan is ready for the independent review; **no phase is authorised** until the reviewer has reported and you approve Phase 1 (additive) explicitly.
+Composition tab; responsibility enforcement and role assignments; the historical ledger divergence; Product 262 reconciliation; any portal operation or automation; any production backfill beyond the specific rows named above; renaming tables, RPCs or the Edge function for cosmetic consistency.
+
+## 14. Deployment and rollback
+
+Review sign-off → disposable PG16/PG17 rehearsal against a restored catalog copy → read-only pre-flight → each stage applied only on its own approval, with a pre-image of every replaced function, view, constraint and the bucket configuration (the `generate-native-preparation-rollback.py` pattern). Data change is bounded: one keyed `document_type` value, additive rows (study identity 262, head and log 262, one reservation for asset 1), and its reversal is one statement per item; dropped RPCs and tables are re-creatable from the pre-image because they hold no data. Rollback after stage 2 requires the previous client build re-served, so stage 3 starts only after stage 2 is accepted. The Edge verifier is redeployed from the recorded prior version if reverted.
