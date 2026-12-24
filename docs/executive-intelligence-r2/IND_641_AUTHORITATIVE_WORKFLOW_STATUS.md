@@ -1,0 +1,43 @@
+# Issue #641, IND workflow: authoritative status (2026-12-24)
+
+This is the **single active status document** for the IND (Indirect Materials and Utilities plus Fuel) workflow of issue #641.
+All other `IND_*` documents in this folder are **historical evidence** and carry no active instructions. Where one of them disagrees with this page, this page wins.
+Issue #641 remains **open**.
+
+## 1. State in one table
+
+| Area | State | Evidence |
+|---|---|---|
+| Server: canonical IND stock and consumption (`20261223120000`) | DEPLOYED, accepted | `IND_CANONICAL_PRODUCTION_ACCEPTANCE_RECEIPT_20261223.md` |
+| Server: recurring acquisition, current-FY-only, FY recovery driver (`20261223183000`, `190000`, `193000`) | DEPLOYED, accepted; recovery cron finished and unscheduled | same receipt, section 11 |
+| Server: final planning correction (`20261224100000`) | **DEPLOYED and ACCEPTED 2026-12-24** | `IND_FINAL_SERVER_PRODUCTION_ACCEPTANCE_RECEIPT_20261224.md` |
+| Tally agent on PN41 (`v5.14-ind641` plus blank-zero parser) | Installed by the owner on PN41, running; **formal acceptance of the changeset files pending** (see remaining-work package) | receipt section 5 and 11 |
+| EI client (public/shared) | **Not accepted, not released.** Present on the #675 / `zen-cori` lineage only | section 3 below |
+| Historical consumption FY 2025-26 | Not acquired (company `SASV 2025-2026` not confirmed reachable) | receipt `20261224` section 7 |
+| Carbon Paper (item 2811) | Unresolved UOM review, no factor assumed | same |
+| Merge of #677 / #675 / `zen-cori` | **Not done; awaiting independent review and approval** | `IND_641_MERGE_READINESS_RECEIPT_20261224.md` |
+
+## 2. Which document to use for what
+
+| Need | Document |
+|---|---|
+| Current status | this page |
+| What is left to do | `IND_641_REMAINING_WORK_PACKAGE_20261224.md` |
+| Merge order, pins, classification, ledger reconciliation | `IND_641_MERGE_READINESS_RECEIPT_20261224.md` |
+| Deployment runbook and rollback (kept for reference; already executed) | `IND_FINAL_SERVER_DEPLOYMENT_SAFETY_RECEIPT_20261224.md` (runbook v3) |
+| Historical evidence only | `IND_CANONICAL_CUTOVER_PACKAGE_20261223.md`, `IND_CANONICAL_PRODUCTION_ACCEPTANCE_RECEIPT_20261223.md`, `IND_FINAL_SERVER_CORRECTION_PACKAGE_20261224.md`, `..._CORRECTION_RECEIPT_...`, `..._DEPLOYMENT_ATTEMPT_RECEIPT_...` (first attempt, rolled back), `..._PERFORMANCE_CORRECTION_RECEIPT_...` |
+
+The deployment procedures in the historical documents (apply, rollback, probe) were **executed once and are closed**. They must not be re-run: the migration is recorded in the ledger and its pre-image guard refuses a second application.
+
+## 3. What is and is not deployed
+
+- **Production database:** everything in the IND server stream is applied (ledger through `20261224100000`).
+- **Repository `main`:** does **not** yet contain any IND migration or script. The files exist only on the PR #677 branch (and the EI server files on #675 / `zen-cori`).
+  Merging is a paperwork step for the server files: it must never cause an application.
+- **Client:** `public/shared` changes (22 files) live on the #675 lineage. They are an EI client stream that has not been accepted by the owner. They are not part of the IND server acceptance.
+- **Agent:** the changeset files under `tools/tally-agent-canonical/changesets/` are inert in the repository (packaging excludes `tools/`; installation is a manual, hash-checked, agent-stopped procedure on PN41).
+
+## 4. Diagnostics code naming (cosmetic)
+
+`exception_diagnostics_v1` emits the group code `IND_IND_DEMAND_SOURCE_REVIEW` (prefix `IND_` added to a gate that already begins with `IND_`). The same code is asserted by two acceptance suites and already existed in production before this correction; no client file references it.
+**Decision: leave as is.** A later correction, only if the owner wants it, is a forward migration that emits `IND_DEMAND_SOURCE_REVIEW`, changes the two acceptance assertions in the same commit, and is released together with the client that reads codes. The accepted production implementation is not to be edited for this alone.
