@@ -2,6 +2,8 @@
 
 Status: CANDIDATE for ChatGPT review. **Nothing is applied to production by this change. No merge, no deployment** until ChatGPT has reviewed the corrected head and the owner has given a fresh authorisation. No client, Electron, PN41, agent, module-registry, cron or unrelated database change. Issue #641 stays open.
 
+> **Update (deployment-safety pass).** Section 4's harness and section 7's runbook are superseded by `IND_FINAL_SERVER_DEPLOYMENT_SAFETY_RECEIPT_20261224.md` (legacy movement data in the fixture, the automatic-enforcement probe `ind-final-641-prod-probe.sql` that replaces `ind-final-641-prod-probe.sql`, authenticated-role measurement, the performance-only rejection gate, merge sequence, runbook v3). The SQL, the hashes in section 6 and the numbers below, taken on the lighter fixture, are unchanged; the new fixture's numbers are in the safety receipt.
+
 The exact head SHA, the hosted run ids and the pinned artifact hashes of the final push are in the closing comment on PR #677 (a file cannot contain its own commit id).
 
 ## 1. What failed, and why it was root-caused as a query shape (not tuning)
