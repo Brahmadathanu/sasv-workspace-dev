@@ -7,6 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { startServer, launch, openApp } from "./harness.mjs";
+import { IND_EI_INTEGRATION_BRANCH, IND_EI_INTEGRATION_SERVER_BLOBS } from "../../wp10-g2-safeguards/ind-ei-integration-641-pins.mjs";
 
 const root = new URL("../../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8");
@@ -42,7 +43,9 @@ test("existing wiring is untouched: service worker and module registry unchanged
   const git = (...a) => execFileSync("git", a, { cwd }).toString().trim();
   assert.equal(git("diff", "--stat", "--ignore-space-at-eol", "origin/main", "--", "public/sw.js", "public/shared/js/module-registry.js"), "");
   const entries = git("diff", "--name-status", "--no-renames", "origin/main", "--", "supabase/migrations").split("\n").filter(Boolean).map((l) => { const [status, p] = l.split("\t"); return { status, path: p, blob: status === "D" ? null : git("hash-object", p) }; });
-  assert.deepEqual(migrationViolations(entries), []);
+  // The integration branch (issue #641) additionally carries the already-deployed IND and evidence migrations, each admitted by exact path AND exact blob, on that head branch only.
+  const headBranch = process.env.GITHUB_HEAD_REF || git("branch", "--show-current");
+  assert.deepEqual(migrationViolations(entries, headBranch === IND_EI_INTEGRATION_BRANCH ? { ...APPROVED_MIGRATION_ADDITIONS, ...IND_EI_INTEGRATION_SERVER_BLOBS } : APPROVED_MIGRATION_ADDITIONS), []);
 });
 
 test("migration guard negative regression: any other addition, modification, deletion, rename or wrong blob is a violation", () => {
