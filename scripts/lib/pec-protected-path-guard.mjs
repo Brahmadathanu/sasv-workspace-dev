@@ -502,6 +502,8 @@ const REVIEWED_IND_EI_INTEGRATION = Object.freeze({
   "supabase/migrations/20261223190000_ind_monthly_recurring_current_fy_only_641.sql": Object.freeze({ sha256: "d815e99df5a8f992d874f1100da03ea00d11ef964f16a5ca00e49ca7932e4064", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
   "supabase/migrations/20261223193000_ind_fy_recovery_driver_641.sql": Object.freeze({ sha256: "b7fd2f1c58ab071c77128cf54454a61bf3548b8cafcf80486bd9e91380340ecd", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
   "supabase/migrations/20261224100000_ind_final_planning_correction_641.sql": Object.freeze({ sha256: "7c81bee362d146eff2e8b1abad10227abc6f798141aabbb4932894834e9eba63", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  // PROPOSED, NOT YET APPLIED TO PRODUCTION: forward-only correction of the pipeline alias collision (owner approval required before any apply).
+  "supabase/migrations/20261224150000_periodic_pipeline_gate_alias_fix_641.sql": Object.freeze({ sha256: "2159b1ebd52373a75e5432ba2170da0dd6ccc483bb36f0cfb92c95292dbfe1fe", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
 });
 
 const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");

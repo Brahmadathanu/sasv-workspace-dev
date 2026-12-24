@@ -629,5 +629,39 @@ END $$;
 \ir ind-final-correction-641-rollback.sql
 SET search_path TO public;
 SELECT pg_temp.assert_restored('rollback 3');
+-- ================= S. pipeline section for a caller with the queue AND the material board (production defect found at owner acceptance of #682) =================================
+-- The candidate 20261222190036 aliased the snapshot table s inside section_v1, which declares a PL/pgSQL variable s: SQLSTATE 42702 for every caller that holds
+-- production-execution-queue AND mrp-material-board, so every report document failed for them.  The earlier acceptance never called the pipeline section with both rights.
+SET search_path TO public;
+DO $$
+DECLARE c jsonb; ops jsonb:='{"production-execution-queue":true,"mrp-material-board":true}'; hit boolean:=false;
+BEGIN
+ c:=jsonb_build_object('report_id','fx','kind','daily','from',current_date,'to',current_date,'mtd_from',date_trunc('month',current_date)::date,
+   'capabilities','{"lenses":{"materials":{"view":true},"production":{"view":true}}}'::jsonb);
+ BEGIN PERFORM periodic_private.section_v1(c,ops,'pipeline',200,0,true);
+ EXCEPTION WHEN SQLSTATE '42702' THEN hit:=true; END;
+ PERFORM pg_temp.fail_if(NOT hit,'S1 the harness reproduces the production defect (42702) on the uncorrected candidate');
+ RAISE NOTICE 'OK S1 defect reproduced: pipeline section with both rights fails with 42702 before the correction';
+END $$;
+\ir ../../supabase/migrations/20261224150000_periodic_pipeline_gate_alias_fix_641.sql
+SET search_path TO public;
+DO $$
+DECLARE c jsonb; ops jsonb:='{"production-execution-queue":true,"mrp-material-board":true}'; r jsonb; k text;
+BEGIN
+ FOREACH k IN ARRAY ARRAY['daily','weekly','monthly'] LOOP
+  c:=jsonb_build_object('report_id','fx','kind',k,'from',current_date,'to',current_date,'mtd_from',date_trunc('month',current_date)::date,
+    'capabilities','{"lenses":{"materials":{"view":true},"production":{"view":true}}}'::jsonb);
+  r:=periodic_private.section_v1(c,ops,'pipeline',200,0,true);
+  PERFORM pg_temp.fail_if(r->>'section'<>'pipeline' OR jsonb_typeof(r#>'{data,rows}')<>'array' OR r#>'{data,queue_gate_evidence}' IS NULL,'S2 pipeline section with the gate enrichment ('||k||'): '||left(r::text,300));
+ END LOOP;
+ -- without the queue modules the enrichment is not attempted and the section still reads
+ c:=jsonb_build_object('report_id','fx','kind','daily','from',current_date,'to',current_date,'mtd_from',date_trunc('month',current_date)::date,
+   'capabilities','{"lenses":{"production":{"view":true}}}'::jsonb);
+ PERFORM pg_temp.fail_if(periodic_private.section_v1(c,'{}','pipeline',200,0,true)#>'{data,queue_gate_evidence}' IS NOT NULL,'S3 no gate enrichment without both rights');
+ PERFORM pg_temp.fail_if(position('to_jsonb(s)' in pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure))>0,'S4 the ambiguous alias is gone');
+ RAISE NOTICE 'OK S2 pipeline section works for a caller with both rights on daily, weekly and monthly; no enrichment without them; alias corrected';
+END $$;
+\ir ../../supabase/migrations/20261224150000_periodic_pipeline_gate_alias_fix_641.sql
+DO $$ BEGIN RAISE NOTICE 'OK S5 the correction is idempotent'; END $$;
 DO $$ BEGIN RAISE NOTICE 'IND_FINAL_641_PASS'; END $$;
 ROLLBACK TO SAVEPOINT ind_final_641;
