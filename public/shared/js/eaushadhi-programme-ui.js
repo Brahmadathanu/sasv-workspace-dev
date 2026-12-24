@@ -1645,7 +1645,7 @@ export function createProgrammeUi(host) {
     }
     const tabBtn = t.closest("[data-eap-open-tab]");
     if (tabBtn) {
-      host.selectTab(tabBtn.dataset.eapOpenTab);
+      host.selectTab(tabBtn.dataset.eapOpenTab === "documents" ? "evidence" : tabBtn.dataset.eapOpenTab); // the workspace names its documents tab "evidence"
       return;
     }
     const docBtn = t.closest("[data-eap-doc]");

@@ -14,6 +14,7 @@ import {
   describeHistoryState,
   describeNextAction,
   describeOverallStatus,
+  WORKSPACE_TAB_LABEL,
   formatIst,
   humanizeCode,
   rolesSummary,
@@ -51,7 +52,7 @@ export function blockersHtml(item, { empty = "Nothing is outstanding for this pr
       (g) => `<section class="eap-blocker-group" aria-label="${esc(g.label)}">
         <h4 class="eap-blocker-head">${badge(g.label, g.tone)}<span class="eap-muted">${g.items.length} ${g.items.length === 1 ? "requirement" : "requirements"}</span></h4>
         <ul class="eap-blocker-list">${g.items
-          .map((b) => `<li><span class="eap-blocker-name">${esc(b.label)}</span><span class="eap-blocker-action">${esc(b.action)}</span><code class="eap-code" title="Technical code">${esc(b.category)}:${esc(b.code)}</code></li>`)
+          .map((b) => `<li><span class="eap-blocker-name">${esc(b.label)}</span><span class="eap-blocker-action">${esc(b.action)}</span>${b.tab && WORKSPACE_TAB_LABEL[b.tab] ? `<button type="button" class="eap-link eap-blocker-go" data-eap-open-tab="${esc(b.tab)}">Go to ${esc(WORKSPACE_TAB_LABEL[b.tab])}</button>` : ""}<code class="eap-code" title="Technical code">${esc(b.category)}:${esc(b.code)}</code></li>`)
           .join("")}</ul>
       </section>`,
     )

@@ -554,14 +554,14 @@ body.sasv-eaushadhi-review .workflow-step .step-no {
   background: var(--sasv-border);
   color: var(--sasv-text);
   font-size: var(--sasv-text-xs);
-  font-weight: var(--sasv-fw-semibold);
+  font-weight: 500;
 }
 
 body.sasv-eaushadhi-review .workflow-step[aria-selected="true"] {
   background: var(--sasv-surface);
   border-color: var(--sasv-action-primary-soft-border);
   color: var(--sasv-text);
-  font-weight: var(--sasv-fw-semibold);
+  font-weight: 500;
   box-shadow: inset 0 -2px 0 var(--sasv-action-primary);
 }
 
@@ -4104,7 +4104,14 @@ html.eap-scroll-lock body {
   border-bottom: 1px solid var(--sasv-divider);
 }
 .eap-blocker-name {
-  font-weight: var(--sasv-fw-semibold);
+  font-weight: 500;
+}
+.eap-blocker-go {
+  display: inline-block;
+  margin: 2px 12px 0 0;
+  font-size: var(--sasv-text-sm);
+  font-weight: 500;
+  white-space: nowrap;
 }
 .eap-blocker-action {
   display: block;

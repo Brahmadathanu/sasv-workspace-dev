@@ -142,6 +142,30 @@ export const BLOCKER_CODE_COPY = Object.freeze({
   BLOCKING_RECONCILIATION_ISSUE: ["Blocking reconciliation issue", "Open the product and resolve the reconciliation issue before any further entry."],
 });
 
+/** Where in the product workspace a requirement is worked on. Unknown or identity-level codes have no destination (nothing is guessed). */
+const BLOCKER_TAB_EXPLICIT = Object.freeze({
+  QC_PORTAL_VERIFICATION_PENDING: "readiness", QC_PAYLOAD_CHANGED_AFTER_VERIFICATION: "qc", QC_AWAITING_REVIEW: "qc", QC_AWAITING_APPROVER: "qc",
+  APPROVED_FORMULATION_MISSING: "composition", SOURCE_CHANGED_AFTER_PORTAL_VERIFICATION: "readiness", SOURCE_RESOLUTION_MISSING: "composition",
+  APPROVED_PRODUCT_COPY_MISSING: "documents", ATTACHMENT_INTEGRITY_UNVERIFIED: "documents",
+  ACTIONS_MISSING: "details", PHARMACOLOGICAL_ACTION_MISSING: "details", CONTROLLED_DECLARATION_UNVERIFIED: "details",
+  DETAILS_REVIEW_INCOMPLETE: "details", CLASSIFICATION_REVIEW_INCOMPLETE: "details", DISEASES_CONDITIONS_MISSING: "details",
+  DOSAGE_FORM_MISSING: "details", MEDICINE_CLASS_MISSING: "details", SUBTYPE_MISSING: "details",
+  TERMINOLOGY_MAPPING_MISSING: "composition", TERMINOLOGY_MAPPING_CANDIDATE_ONLY: "composition",
+  AMBIGUOUS_SAVE_UNRECONCILED: "readiness", DUPLICATE_PORTAL_ROW: "readiness", PORTAL_ROW_CONFLICT: "readiness", FINAL_SUBMIT_NOT_AUTHORIZED: "readiness",
+  SAVE_UNAUTHORIZED: "readiness", SAVE_FOUND_UNAUTHORIZED: "readiness", ROW_MISMATCH: "readiness", DOCUMENT_MISMATCH: "readiness", ACTIVE_RUN: "readiness",
+});
+export const WORKSPACE_TAB_LABEL = Object.freeze({ details: "Product Details", composition: "Composition", qc: "QC Register", documents: "Documents", readiness: "Readiness" });
+
+export function blockerTab(code) {
+  const c = String(code ?? "");
+  if (BLOCKER_TAB_EXPLICIT[c]) return BLOCKER_TAB_EXPLICIT[c];
+  if (c.startsWith("QC_")) return "qc";
+  if (c.startsWith("PRODUCT_DETAILS_")) return "details";
+  if (c.startsWith("COMPOSITION_")) return "composition";
+  if (c.startsWith("SHELF_LIFE_")) return "documents";
+  return null;
+}
+
 export function describeBlocker(blocker) {
   const category = String(blocker?.category ?? "");
   const code = String(blocker?.code ?? "");
@@ -155,6 +179,7 @@ export function describeBlocker(blocker) {
     label: hit ? hit[0] : humanizeCode(code),
     action: hit ? hit[1] : "This requirement is not described by this version of the page. Open the product and check the technical details.",
     known: Boolean(hit) && category in BLOCKER_CATEGORY_COPY,
+    tab: blockerTab(code),
   };
 }
 
