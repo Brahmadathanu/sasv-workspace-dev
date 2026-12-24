@@ -154,3 +154,15 @@ jobs:
           bash scripts/ind-canonical-641/ind-final-641-scale-reject.sh "$RUNNER_TEMP/ind-scale-failed" | tee "$RUNNER_TEMP/ind-scale-failed.out"
           grep -q IND_FINAL_641_SCALE_REJECTS_FAILED_HEAD_BY_PERFORMANCE "$RUNNER_TEMP/ind-scale-failed.out"
           cat "$RUNNER_TEMP/ind-scale-failed/scale-report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: IND final correction - the deployment probe fails closed (missing baseline, malformed token, unreachable server) (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+          PGDATABASE: postgres
+        run: |
+          set -euo pipefail
+          bash scripts/ind-canonical-641/ind-final-641-probe-selftest.sh | tee "$RUNNER_TEMP/probe-selftest.out"
+          grep -q IND_FINAL_641_PROBE_SELFTEST_PASS "$RUNNER_TEMP/probe-selftest.out"

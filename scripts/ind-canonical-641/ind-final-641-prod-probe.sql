@@ -10,6 +10,8 @@
 -- Rollback thresholds, enforced per call: (1) more than 4,000 ms (half the 8 s statement timeout of the authenticated role);
 --   (2) more than 4 x its baseline + 1,000 ms (post mode, baseline of the same call);  (3) any error whatsoever, including a permission error or a timeout;
 --   (4) a result with no rows where the baseline had rows.  The statement_timeout of each call is set to the applicable limit, so a runaway call is cancelled at the threshold, not after it.
+-- Fail closed: the post run refuses to start unless the baseline token holds all eight baseline calls (see pg_temp.probe_validate_baseline); the wrapper ind-final-641-probe-run.sh turns ANY non-zero exit
+-- (connection failure, script error, ROLLBACK_NOW) or a missing completion line into ROLLBACK_NOW.
 -- The only tolerated absence: in baseline mode the objects that this migration creates (evidence view, readiness) are reported ABSENT_EXPECTED; in post mode they must exist.
 \set ON_ERROR_STOP on
 \if :{?probe_mode}
@@ -45,7 +47,8 @@ BEGIN
   EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) SELECT sum(length(q::text)) FROM ('||p_sql||') q' INTO j;
   ms:=(j->0->>'Execution Time')::numeric; n:=(SELECT max((x)::bigint) FROM jsonb_path_query(j->0->'Plan'->'Plans'->0,'$.**."Actual Rows"') x);
   n:=coalesce((j->0->'Plan'->'Plans'->0->>'Actual Rows')::bigint,n);
-  IF ms>4000 THEN v:='ROLLBACK_NOW over 4000 ms';
+  IF current_setting('probe.mode')='baseline' AND coalesce(n,0)=0 THEN v:='ROLLBACK_NOW empty result in the baseline';
+  ELSIF ms>4000 THEN v:='ROLLBACK_NOW over 4000 ms';
   ELSIF base IS NOT NULL AND ms>4*base[1]+1000 THEN v:='ROLLBACK_NOW over 4 x baseline + 1000 ms';
   ELSIF base IS NOT NULL AND base[2]>0 AND coalesce(n,0)=0 THEN v:='ROLLBACK_NOW empty result (baseline had rows)'; END IF;
   RAISE NOTICE 'PROBE|%|%|ms=%|rows=%|limit=%|%',current_setting('probe.mode'),p_label,round(ms,1),n,lim,v;
@@ -61,6 +64,18 @@ BEGIN
 END $$;
 CREATE OR REPLACE FUNCTION pg_temp.probe_assert() RETURNS void LANGUAGE plpgsql AS $$
 BEGIN IF coalesce(current_setting('probe.failed',true),'')<>'' THEN RAISE EXCEPTION 'ROLLBACK_NOW: %',current_setting('probe.failed') USING ERRCODE='P0001'; END IF; END $$;
+-- fail closed: in post mode the baseline token must hold EXACTLY the eight baseline calls, each once and well formed (label=ms:rows, rows > 0); a missing, duplicate, unknown or malformed entry is
+-- ROLLBACK_NOW before any call is made - a missing baseline can never fall back silently to the absolute limit alone
+CREATE OR REPLACE FUNCTION pg_temp.probe_validate_baseline() RETURNS void LANGUAGE plpgsql AS $$
+DECLARE req text[]:=ARRAY['ind_history_months_v1','v_item_consumption_ind_monthly','v_item_consumption_monthly_by_item','v_stock_current_by_item','ind_requirement_core_v1','ind_priority_v1','exception_diagnostics_v1','proc_pec_s5_review_plan'];
+ e text[]:=string_to_array(current_setting('probe.baseline'),';'); l text; n integer;
+BEGIN
+ IF coalesce(array_length(e,1),0)<>array_length(req,1) THEN RAISE EXCEPTION 'ROLLBACK_NOW: baseline token has % entries, % required',coalesce(array_length(e,1),0),array_length(req,1); END IF;
+ FOREACH l IN ARRAY req LOOP
+  SELECT count(*) INTO n FROM unnest(e) x WHERE x ~ ('^'||l||'=[0-9]+(\.[0-9]+)?:[1-9][0-9]*$');
+  IF n<>1 THEN RAISE EXCEPTION 'ROLLBACK_NOW: baseline entry missing, duplicated or malformed for %',l; END IF;
+ END LOOP;
+END $$;
 -- the calls; role: 'svc' = the connecting role (cron / service paths), 'api' = role authenticated with the JWT claims of probe_uid
 CREATE OR REPLACE FUNCTION pg_temp.probe_calls() RETURNS TABLE(label text, q text, role text, absent_ok boolean) LANGUAGE plpgsql AS $$
 DECLARE m date:=date_trunc('month',now() AT TIME ZONE 'Asia/Kolkata')::date; fy date:=CASE WHEN extract(month FROM now() AT TIME ZONE 'Asia/Kolkata')>=4 THEN make_date(extract(year FROM now() AT TIME ZONE 'Asia/Kolkata')::int,4,1) ELSE make_date(extract(year FROM now() AT TIME ZONE 'Asia/Kolkata')::int-1,4,1) END;
@@ -81,7 +96,7 @@ CREATE OR REPLACE FUNCTION pg_temp.probe_drive() RETURNS SETOF text LANGUAGE plp
 DECLARE c record; claims text;
 BEGIN
  IF current_setting('probe.mode') NOT IN ('baseline','post') THEN RAISE EXCEPTION 'probe_mode must be baseline or post'; END IF;
- IF current_setting('probe.mode')='post' AND current_setting('probe.baseline')='' THEN RAISE EXCEPTION 'post mode needs probe_baseline (the PROBE_BASELINE line of the baseline run)'; END IF;
+ IF current_setting('probe.mode')='post' THEN PERFORM pg_temp.probe_validate_baseline(); END IF;
  IF current_setting('probe.uid')='' AND current_setting('probe.fixture')<>'1' THEN RAISE EXCEPTION 'probe_uid (an application user that may use the PEC planner) is required: the authenticated calls are never skipped'; END IF;
  claims:=format('{"sub":"%s","role":"authenticated"}',current_setting('probe.uid'));
  FOR c IN SELECT * FROM pg_temp.probe_calls() LOOP
@@ -100,6 +115,8 @@ SELECT set_config('probe.failed','',false), set_config('probe.baseline_out','',f
 SET default_transaction_read_only=on;
 SELECT * FROM pg_temp.probe_drive() \gexec
 RESET default_transaction_read_only;
+-- a baseline run is complete only if every one of the eight calls was OK with rows (the two new objects are absent by design)
+DO $$ BEGIN IF current_setting('probe.mode')='baseline' AND coalesce(array_length(string_to_array(current_setting('probe.baseline_out'),';'),1),0)<>8 THEN RAISE EXCEPTION 'ROLLBACK_NOW: the baseline is incomplete (% of 8 calls OK)',coalesce(array_length(string_to_array(current_setting('probe.baseline_out'),';'),1),0); END IF; END $$;
 SELECT 'PROBE_BASELINE|'||current_setting('probe.baseline_out') AS probe_baseline_out \gset
 \echo :probe_baseline_out
 \echo PROBE_ALL_OK :probe_mode
