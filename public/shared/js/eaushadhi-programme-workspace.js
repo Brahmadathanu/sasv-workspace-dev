@@ -85,18 +85,11 @@ export function statusSummaryHtml(item, { roles = null, portalAvailable = false 
   </section>`;
 }
 
-/** The product-level line under the title: ID, the product's classification path, identity (only when it needs attention). */
-export function productStripValues(item, row = null) {
+/** The product-level line under the title: ID and identity (only when it needs attention). */
+export function productStripValues(item) {
   const id = item?.licence_identity || {};
-  const seen = new Set();
-  const path = [row?.category_name, row?.subcategory_name, row?.group_name || row?.family, row?.sub_group_name]
-    .map((v) => String(v ?? "").trim())
-    .filter((v) => v && !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()));
-  const fallback = [item?.system_of_medicine, item?.classification].filter(Boolean);
-  const parts = path.length ? path : fallback;
   return {
     id: item ? String(item.product_id) : "",
-    hierarchy: parts.join(" \u203a "),
     identity: item && id.identity_ok !== true ? (id.identity_ok === false ? "Identity needs resolving" : "Identity not available") : "",
     identityTone: id.identity_ok === false ? "danger" : "neutral",
   };

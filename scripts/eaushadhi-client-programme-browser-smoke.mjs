@@ -194,7 +194,7 @@ async function productsInteractions() {
     await h.page.locator("#eapListScroll tbody tr").nth(2).locator("td").nth(2).click();
     await h.page.waitForSelector("#eapProductStrip #eapHeaderStatus .eap-badge");
     const strip = await h.page.innerText("#eapProductStrip");
-    check(/ID\s*3/.test(strip) && /Ayurveda|Siddha|Unani/.test(strip) && /Awaiting|Information|Ready|Complete|Identity/.test(strip), "one compact line under the title shows the ID, the classification path and the status", strip.replace(/\s+/g, " "));
+    check(/ID\s*3/.test(strip) && /Awaiting|Information|Ready|Complete|Identity/.test(strip), "one compact line under the title shows the ID and the status (the classification lives on the Product Details tab)", strip.replace(/\s+/g, " "));
     const hero = await h.page.innerText("#eapWsStatus");
     check(!/Technical details|Your access|As of \d|not described by this version/i.test(hero), "no technical drawer, access line, as-of line or undescribed-step text on the Overview");
     check(await h.page.evaluate(() => getComputedStyle(document.getElementById("workspaceBadges")).display === "none"), "the redundant header badges are gone");

@@ -1059,9 +1059,8 @@ export function createProgrammeUi(host) {
     if (id) {
       const set = (el, html) => { const e = $(el); if (e) e.innerHTML = html; };
       const o = data ? M.describeOverallStatus(data.overall_status) : null;
-      const v = W.productStripValues(data, host.getWorklistRow?.(id));
+      const v = W.productStripValues(data);
       set("eapStripId", v.id ? `ID ${esc(v.id)}` : "");
-      set("eapStripClass", esc(v.hierarchy));
       set("eapStripIdentity", v.identity ? pill(v.identity, v.identityTone) : "");
       set("eapStripStatus", `<span id="eapHeaderStatus" class="eap-header-status">${o ? badge(o.label, o.tone, { title: o.help }) : status === "error" ? badge("Server status unavailable", "neutral") : badge("Checking server status\u2026", "neutral")}</span>`);
     }

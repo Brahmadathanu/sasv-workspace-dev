@@ -1661,6 +1661,19 @@ function renderWorkflowNav() {
   if (compositionTab && (stillHovered || (wasOpen && document.activeElement === compositionTab))) showCompositionActionHint();
 }
 
+/** The product's licensed classification path (category > sub-category > group > sub-group), for context beside the portal's own Type / Category / Sub Type fields. */
+function licensedClassificationHtml() {
+  const id = Number(state.selectedProductId);
+  const wl = Array.isArray(state.worklist) ? state.worklist.find((r) => Number(r?.product_id) === id) : null;
+  const q = state.queueRow || {};
+  const seen = new Set();
+  const parts = [wl?.category_name, wl?.subcategory_name, wl?.group_name || wl?.family, wl?.sub_group_name, wl ? "" : q.system_label, wl ? "" : q.medicine_class_label]
+    .map((v) => String(v ?? "").trim())
+    .filter((v) => v && !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()));
+  if (!parts.length) return "";
+  return `<p class="muted-note ux6-class-context" data-testid="licensed-classification"><strong>Licensed classification:</strong> ${parts.map(escapeHtml).join(" \u203a ")}. The portal asks for its own Type, Category and Sub Type below.</p>`;
+}
+
 function renderProductHeader() {
   const row = state.queueRow || {};
   const review = state.review || {};
@@ -1913,6 +1926,7 @@ function renderDetails() {
       </div>
       </div>
       ${classLocked ? lockNoteHtml() : ""}
+      ${licensedClassificationHtml()}
       <div class="form-grid ux6-classification-grid">
       <div class="form-field">
         <label for="fldClassProductType">Product Type</label>
