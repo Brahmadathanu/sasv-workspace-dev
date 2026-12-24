@@ -72,6 +72,25 @@ select test.ok('V2 the audit trail records the opening', exists (select 1 from r
 select test.raises('V3 the evidencing source line of an approved version cannot be edited', $q$update regulatory.source_composition_line set raw_quantity_value = 99 where id = (select id from _sl limit 1)$q$, null, '%');
 select test.raises('V3 ... nor deleted', $q$delete from regulatory.source_composition_line where id = (select id from _sl limit 1)$q$, null, '%');
 
+-- V3b cancelling an accidentally opened revision: allowed while nothing has diverged, approver-only, and it leaves the product IN_REVIEW (re-verification needed)
+select test.login(test.u('editor'));
+select test.raises('V3b a non-approver cannot cancel', $q$select public.rpc_eaushadhi_formulation_revision_cancel_v1(2001, (select rv + 1 from _wf0), 'opened by mistake on this product')$q$, '42501', 'APPROVER_ROLE_REQUIRED%');
+select test.logout();
+select test.login(test.u('approver'));
+select test.raises('V3b a stale version is refused', $q$select public.rpc_eaushadhi_formulation_revision_cancel_v1(2001, 999, 'opened by mistake on this product')$q$, '40001', 'STALE_ROW_VERSION%');
+select test.raises('V3b a reason is mandatory', $q$select public.rpc_eaushadhi_formulation_revision_cancel_v1(2001, (select rv + 1 from _wf0), 'x')$q$, '22023', 'INVALID_INPUT%');
+create temp table _c as select public.rpc_eaushadhi_formulation_revision_cancel_v1(2001, (select rv + 1 from _wf0), 'opened by mistake on this product') r;
+select test.logout();
+select test.ok('V3b cancelled: the draft is gone, the approved version is byte-identical, the product needs re-verification', (select (r->>'requires_reverification')::boolean from _c)
+  and not exists (select 1 from regulatory.formulation_version where product_id = 2001 and status = 'DRAFT') and test.fhash(2001, :fv) = (select h from _fp)
+  and (select review_status from regulatory.eaushadhi_product_workflow where product_id = 2001) <> 'VERIFIED');
+select test.eq('V3b the cancellation is audited', (select count(*) from regulatory.audit_event where entity_table = 'eaushadhi_formulation_revision' and new_data->>'event' = 'REVISION_CANCELLED'), 1::bigint);
+select test.login(test.u('approver'));
+select test.raises('V3b nothing is left to cancel', $q$select public.rpc_eaushadhi_formulation_revision_cancel_v1(2001, (select rv + 2 from _wf0), 'second cancel attempt here')$q$, '55000', 'INVALID_TRANSITION%');
+create temp table _o2 as select public.rpc_eaushadhi_formulation_revision_open_v1(2001, (select rv + 2 from _wf0), 'reopened for the real label correction') r;
+select test.logout();
+select test.eq('V3b a revision can be opened again afterwards', (select count(*) from regulatory.formulation_version where product_id = 2001 and status = 'DRAFT'), 1::bigint);
+
 -- V4 working changes during the revision --------------------------------------------------------------------------------------------------------------
 create temp table _g as select lr.source_composition_line_id sid, lr.row_version rv, s.source_row_no rn from regulatory.eaushadhi_line_review lr join regulatory.source_composition_line s on s.id = lr.source_composition_line_id where lr.product_id = 2001;
 create temp table _g2 as select row_version rv from regulatory.eaushadhi_product_workflow where product_id = 2001;
@@ -90,6 +109,12 @@ select test.ok('V4 correcting an evidenced line replaced it with a new manual co
    and (select match_status from regulatory.source_composition_line where id = (select sid from _g where rn = 1)) in ('REJECTED','AUTO_MATCHED','MANUAL_MATCHED','CONFIRMED','DIRECT_ENTRY') );
 select test.eq('V4 membership is the same three-way: line reviews, readiness count, and the replacement', (select count(*) from regulatory.eaushadhi_line_review where product_id = 2001), (select (test.row(2001)->>'cp_required')::bigint));
 select test.eq('V4 the working composition still has two members (old line replaced, not added)', (select count(*) from regulatory.eaushadhi_line_review where product_id = 2001), 2::bigint);
+
+create temp table _wfc as select row_version rv from regulatory.eaushadhi_product_workflow where product_id = 2001;
+grant select on _wfc to authenticated;
+select test.login(test.u('approver'));
+select test.raises('V4 a revision with working changes cannot be cancelled', $q$select public.rpc_eaushadhi_formulation_revision_cancel_v1(2001, (select rv from _wfc), 'cancel after real working changes')$q$, '55000', 'REVISION_HAS_WORKING_CHANGES%');
+select test.logout();
 
 -- V5 re-verification (test fixture shortcut for the four-eyes reviews, which are covered by suites 04/07) and promotion -----------------------------------------
 update regulatory.eaushadhi_line_review lr set review_status = 'VERIFIED', reviewed_by = test.u('approver'), reviewed_at = now(), saved_for_review_by = test.u('editor'),

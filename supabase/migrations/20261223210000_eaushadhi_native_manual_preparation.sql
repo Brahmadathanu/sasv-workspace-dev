@@ -377,14 +377,15 @@ do $$ begin
 end $$;
 
 -- Storage: object writes into the evidence bucket also need a document or QC responsibility once enforcement is on.
-create or replace function regulatory.eaushadhi_storage_write_allowed_v1() returns boolean
+-- Storage writes are category-specific once enforcement is on: QC test reports (path prefix qc-test-report/) need QC_EDITOR; every other evidence object
+-- (supporting documents, approved product copies, anything else in the bucket) needs DOCUMENT_EDITOR. Both are a no-op while enforcement is off.
+create or replace function regulatory.eaushadhi_storage_write_allowed_v1(p_name text) returns boolean
 language sql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
   select not regulatory.eaushadhi_responsibility_enforced_v1()
-      or regulatory.eaushadhi_has_role_v1(auth.uid(), 'DOCUMENT_EDITOR')
-      or regulatory.eaushadhi_has_role_v1(auth.uid(), 'QC_EDITOR')
+      or regulatory.eaushadhi_has_role_v1(auth.uid(), case when p_name like 'qc-test-report/%' then 'QC_EDITOR' else 'DOCUMENT_EDITOR' end)
 $f$;
-revoke all on function regulatory.eaushadhi_storage_write_allowed_v1() from public, anon;
-grant execute on function regulatory.eaushadhi_storage_write_allowed_v1() to authenticated, service_role;
+revoke all on function regulatory.eaushadhi_storage_write_allowed_v1(text) from public, anon;
+grant execute on function regulatory.eaushadhi_storage_write_allowed_v1(text) to authenticated, service_role;
 do $$
 declare r record; v_using text; v_check text;
 begin
@@ -393,8 +394,8 @@ begin
              from pg_policy p where p.polrelid = 'storage.objects'::regclass and p.polname in ('eaushadhi_evidence_insert','eaushadhi_evidence_update','eaushadhi_evidence_delete')
   loop
     if coalesce(r.q, '') like '%eaushadhi_storage_write_allowed_v1%' or coalesce(r.wc, '') like '%eaushadhi_storage_write_allowed_v1%' then continue; end if;
-    v_using := case when r.q is not null then format('(%s) and regulatory.eaushadhi_storage_write_allowed_v1()', r.q) end;
-    v_check := case when r.wc is not null then format('(%s) and regulatory.eaushadhi_storage_write_allowed_v1()', r.wc) end;
+    v_using := case when r.q is not null then format('(%s) and regulatory.eaushadhi_storage_write_allowed_v1(name)', r.q) end;
+    v_check := case when r.wc is not null then format('(%s) and regulatory.eaushadhi_storage_write_allowed_v1(name)', r.wc) end;
     execute format('alter policy %I on storage.objects%s%s', r.polname,
       case when v_using is not null then ' using (' || v_using || ')' else '' end,
       case when v_check is not null then ' with check (' || v_check || ')' else '' end);
@@ -730,6 +731,48 @@ begin
 end $f$;
 
 -- Promotion: a first approval, or the atomic replacement of the previous approved version inside an open revision.
+-- Cancelling an accidentally opened revision. Safe only while the working composition has not diverged from the approved version's evidence:
+-- the draft is removed, the approved version is untouched, and the product stays IN_REVIEW so it must be re-verified (four-eyes) before execution.
+create or replace function public.rpc_eaushadhi_formulation_revision_cancel_v1(p_product_id integer, p_expected_workflow_row_version bigint, p_reason text) returns jsonb
+language plpgsql security definer set search_path to 'public', 'regulatory', 'pg_temp' as $f$
+declare
+  v_actor uuid; v_wf regulatory.eaushadhi_product_workflow%rowtype; v_draft regulatory.formulation_version%rowtype; v_app_id bigint; v_audit bigint; v_extra integer; v_missing integer;
+begin
+  v_actor := public.rpc_eaushadhi_require_permission(true);
+  if not regulatory.eaushadhi_has_role_v1(v_actor, 'APPROVER') then
+    raise exception using errcode = '42501', message = 'APPROVER_ROLE_REQUIRED', hint = 'Only an Approver can cancel a controlled revision.'; end if;
+  if p_product_id is null or p_expected_workflow_row_version is null or length(btrim(coalesce(p_reason, ''))) < 10 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: product, expected workflow version and a reason of at least 10 characters are required'; end if;
+  select * into v_wf from regulatory.eaushadhi_product_workflow w where w.product_id = p_product_id for update;
+  if not found then raise exception using errcode = 'P0002', message = 'NOT_FOUND: product workflow not found'; end if;
+  if v_wf.row_version <> p_expected_workflow_row_version then
+    raise exception using errcode = '40001', message = format('STALE_ROW_VERSION: workflow changed; expected version %s, current version %s', p_expected_workflow_row_version, v_wf.row_version); end if;
+  select * into v_draft from regulatory.formulation_version f where f.product_id = p_product_id and f.status = 'DRAFT' and f.authority_type = 'WORKING_DRAFT' for update;
+  if not found then raise exception using errcode = '55000', message = 'INVALID_TRANSITION: there is no open revision to cancel'; end if;
+  select f.id into v_app_id from regulatory.formulation_version f where f.product_id = p_product_id and f.status = 'APPROVED' and f.effective_to is null;
+  if v_app_id is null or exists (select 1 from regulatory.formulation_line l where l.formulation_version_id = v_draft.id) then
+    raise exception using errcode = '55000', message = 'INVALID_TRANSITION: the revision cannot be cancelled in its current state'; end if;
+  -- divergence = working members that are not evidence of the approved version, or approved evidence that is no longer a working member
+  select count(*) into v_extra from regulatory.eaushadhi_line_review r
+   where r.product_id = p_product_id and not exists (select 1 from regulatory.formulation_line_evidence e join regulatory.formulation_line l on l.id = e.formulation_line_id
+                                                       where l.formulation_version_id = v_app_id and e.source_line_id = r.source_composition_line_id);
+  select count(*) into v_missing from regulatory.formulation_line_evidence e join regulatory.formulation_line l on l.id = e.formulation_line_id
+   where l.formulation_version_id = v_app_id and not exists (select 1 from regulatory.eaushadhi_line_review r where r.product_id = p_product_id and r.source_composition_line_id = e.source_line_id);
+  if v_extra > 0 or v_missing > 0 then
+    raise exception using errcode = '55000', message = format('REVISION_HAS_WORKING_CHANGES: %s line(s) added or replaced and %s approved line(s) removed since the revision was opened', v_extra, v_missing),
+      hint = 'Complete the revision through re-verification and promotion, or have the changes reconciled; a revision with working changes cannot be cancelled.'; end if;
+  delete from regulatory.formulation_version where id = v_draft.id;
+  update regulatory.eaushadhi_product_workflow w
+     set row_version = w.row_version + 1, workflow_notes = concat_ws(E'\n', nullif(btrim(w.workflow_notes), ''), '[REVISION CANCELLED] ' || btrim(p_reason)), updated_by = v_actor
+   where w.product_id = p_product_id;
+  insert into regulatory.audit_event(entity_schema, entity_table, entity_key, action, new_data, actor_user_id, application_name)
+  values ('public', 'eaushadhi_formulation_revision', p_product_id::text || ':' || v_draft.id::text, 'DELETE',
+          jsonb_build_object('event', 'REVISION_CANCELLED', 'product_id', p_product_id, 'cancelled_draft_version_id', v_draft.id, 'approved_version_id', v_app_id, 'reason', btrim(p_reason)),
+          v_actor, current_setting('application_name', true)) returning id into v_audit;
+  return jsonb_build_object('ok', true, 'product_id', p_product_id, 'approved_version_id', v_app_id, 'workflow_row_version', p_expected_workflow_row_version + 1,
+    'requires_reverification', true, 'audit_event_id', v_audit);
+end $f$;
+
 create or replace function public.rpc_eaushadhi_promote_verified_formulation(p_product_id integer, p_expected_workflow_row_version bigint, p_approval_notes text default null::text) returns bigint
 language plpgsql security definer set search_path to 'public', 'regulatory', 'auth', 'pg_temp' as $f$
 declare
@@ -1135,6 +1178,18 @@ begin
   return v_resp || jsonb_build_object('audit_event_id', v_audit);
 end $f$;
 
+-- Legacy worklist compatibility: a product prepared natively (working rows or manual lines, no sheet link) must not be shown as "No sheet data".
+-- Only the has_src expression changes; the function stays in place for the deployed review client until it is retired.
+do $$
+declare v_def text; v_new text;
+begin
+  if to_regprocedure('public.rpc_eaushadhi_worklist_v1()') is null then return; end if;
+  v_def := pg_get_functiondef('public.rpc_eaushadhi_worklist_v1()'::regprocedure);
+  if position('has_src' in v_def) = 0 or position('or w.product_id is not null' in v_def) > 0 then return; end if;
+  v_new := pg_temp.ea_rep(v_def, 'coalesce(src.matched,false) or coalesce(scl.n,0)>0 has_src', 'coalesce(src.matched,false) or coalesce(scl.n,0)>0 or w.product_id is not null or coalesce(lr.n,0)>0 has_src', 'worklist_has_src');
+  execute v_new;
+end $$;
+
 -- 10. READINESS: no import or verified source resolution is needed (same columns, same order) ---------------------------------------------
 do $$
 declare v_def text;
@@ -1197,7 +1252,7 @@ declare r record;
 begin
   for r in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'public' and p.proname in ('rpc_eaushadhi_composition_line_save_v1','rpc_eaushadhi_composition_line_remove_v1','rpc_eaushadhi_line_identity_set_v1',
-              'rpc_eaushadhi_ingredient_identity_create_v1','rpc_eaushadhi_ingredient_identity_search_v1','rpc_eaushadhi_formulation_revision_open_v1','rpc_eaushadhi_preparation_state_v1')
+              'rpc_eaushadhi_ingredient_identity_create_v1','rpc_eaushadhi_ingredient_identity_search_v1','rpc_eaushadhi_formulation_revision_open_v1','rpc_eaushadhi_formulation_revision_cancel_v1','rpc_eaushadhi_preparation_state_v1')
   loop
     execute format('revoke all on function %s from public, anon', r.sig);
     execute format('grant execute on function %s to authenticated, service_role', r.sig);

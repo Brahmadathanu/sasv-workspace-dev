@@ -73,13 +73,18 @@ select test.eq('R3 every evidence write policy consults the responsibility exact
 select test.eq('R3 no Product Details content was written by any denied attempt', (select count(*) from regulatory.eaushadhi_product_review where product_id = 1801 and (selected_composition_title is not null or row_version <> 1)), 0::bigint);
 select test.eq('R3 no composition line was added by any denied attempt', (select count(*) from regulatory.eaushadhi_line_review where product_id = 1801), 1::bigint);
 -- storage helper decides by role (called through a definer wrapper because the policies run it under the caller's own privileges)
-create function test.storage_ok() returns boolean language sql security definer as $f$ select regulatory.eaushadhi_storage_write_allowed_v1() $f$;
-grant execute on function test.storage_ok() to authenticated;
+create function test.storage_ok(p_name text) returns boolean language sql security definer as $f$ select regulatory.eaushadhi_storage_write_allowed_v1(p_name) $f$;
+grant execute on function test.storage_ok(text) to authenticated;
 select test.login((select id from _u where n = 'doc'));
-select test.eq('R3 the storage write helper is true for the document editor', test.storage_ok(), true);
+select test.eq('R3 storage: a document editor may write supporting documents', test.storage_ok('supporting-document/1801/a.pdf'), true);
+select test.eq('R3 storage: a document editor may NOT write QC test reports', test.storage_ok('qc-test-report/1801/a.pdf'), false);
+select test.logout();
+select test.login((select id from _u where n = 'qc'));
+select test.eq('R3 storage: a QC editor may write QC test reports', test.storage_ok('qc-test-report/1801/a.pdf'), true);
+select test.eq('R3 storage: a QC editor may NOT write supporting documents', test.storage_ok('supporting-document/1801/a.pdf'), false);
 select test.logout();
 select test.login((select id from _u where n = 'comp'));
-select test.eq('R3 the storage write helper is false for a composition-only editor', test.storage_ok(), false);
+select test.eq('R3 storage: a composition-only editor may write neither', test.storage_ok('supporting-document/1801/a.pdf') or test.storage_ok('qc-test-report/1801/a.pdf'), false);
 select test.logout();
 
 -- R4 the right holder succeeds; sharing is by responsibility, not by module access --------------------------------------------------------
@@ -107,6 +112,16 @@ select test.logout();
 select test.login(test.u('editor'));
 select test.raises('R5 a module editor with only the verifier role cannot prepare any more once enforcement is on', $q$select public.rpc_eaushadhi_composition_line_save_v1(1801, null, 1, 'Nope', null, null, '1', 1, 'g', null, null)$q$, '42501', 'RESPONSIBILITY_ROLE_REQUIRED%');
 select test.logout();
+
+-- the switch itself: only an administrator, never directly on the table, never by an approver or a holder of an editor role
+select test.login(test.u('approver'));
+select test.raises('R5 an approver who is not an administrator cannot switch enforcement', $q$select public.rpc_eaushadhi_responsibility_enforcement_set_v1(false, 'approver trying to switch it off')$q$, '42501', 'ADMINISTRATOR_ROLE_REQUIRED%');
+select test.raises('R5 nobody can edit the switch table directly', $q$update regulatory.eaushadhi_responsibility_setting set enforced = false$q$, '42501', '%permission denied%');
+select test.logout();
+select test.login((select id from _u where n = 'pd'));
+select test.raises('R5 a Product Details editor cannot switch enforcement', $q$select public.rpc_eaushadhi_responsibility_enforcement_set_v1(false, 'editor trying to switch it off')$q$, '42501', 'ADMINISTRATOR_ROLE_REQUIRED%');
+select test.logout();
+select test.ok('R5 the switch is still on after every refused attempt', regulatory.eaushadhi_responsibility_enforced_v1());
 
 -- R6 revoking: switching enforcement off restores the transition behaviour, and the audit trail records the change -------------------------
 select test.login((select id from _u where n = 'admin'));
