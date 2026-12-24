@@ -15,3 +15,9 @@ Companion of `IND_641_AUTHORITATIVE_WORKFLOW_STATUS.md`. Nothing here is authori
 ## Standing constraints (unchanged)
 
 No automatic enqueue of any prior-year company; no agent install, Electron release, cron change or unrelated database change without an explicit instruction; no `supabase db push` and no migration-ledger repair; the e-Aushadhi migration `20261223210000` belongs to another workstream and stays untouched.
+
+## Update 2026-12-24 (Option A)
+
+- EI client: **done on draft PR #681**, awaiting owner acceptance. Checklist and review in `IND_641_CLIENT_ACCEPTANCE_PACKAGE_20261224.md`.
+- Correction: Netlify configuration is `public/netlify.toml` (static publish of `public`, no build). The production branch must still be confirmed in the Netlify dashboard.
+- Unchanged: ledger discrepancies are a separate workstream; the Tally agent is separately gated; `IND_IND_DEMAND_SOURCE_REVIEW` is kept as is.

@@ -12,10 +12,11 @@ Issue #641 remains **open**.
 | Server: recurring acquisition, current-FY-only, FY recovery driver (`20261223183000`, `190000`, `193000`) | DEPLOYED, accepted; recovery cron finished and unscheduled | same receipt, section 11 |
 | Server: final planning correction (`20261224100000`) | **DEPLOYED and ACCEPTED 2026-12-24** | `IND_FINAL_SERVER_PRODUCTION_ACCEPTANCE_RECEIPT_20261224.md` |
 | Tally agent on PN41 (`v5.14-ind641` plus blank-zero parser) | Installed by the owner on PN41, running; **formal acceptance of the changeset files pending** (see remaining-work package) | receipt section 5 and 11 |
-| EI client (public/shared) | **Not accepted, not released.** Present on the #675 / `zen-cori` lineage only | section 3 below |
+| EI client (public/shared) | **Option A chosen 2026-12-24.** Built on draft PR #681 (stacked on #677, branch `claude/ei-client-ind-641`): provisional-priority basis, on-request "Records to complete", FY-close card, retired-name and evidence-conflict groups. **Awaiting owner acceptance on a deploy preview. Not merged, not published.** | `IND_641_CLIENT_ACCEPTANCE_PACKAGE_20261224.md` |
 | Historical consumption FY 2025-26 | Not acquired (company `SASV 2025-2026` not confirmed reachable) | receipt `20261224` section 7 |
 | Carbon Paper (item 2811) | Unresolved UOM review, no factor assumed | same |
-| Merge of #677 / #675 / `zen-cori` | **Not done; awaiting independent review and approval** | `IND_641_MERGE_READINESS_RECEIPT_20261224.md` |
+| Netlify | Config is `public/netlify.toml` (static, no build). Production branch assumed `main`; any merge to `main` publishes. Preview URL form `deploy-preview-<PR>--sasv-utilities-hub.netlify.app` | acceptance package section 5 |
+| Merge of #677 / #675 / `zen-cori` | **Not done; sequence starts only after client acceptance** | `IND_641_MERGE_READINESS_RECEIPT_20261224.md` |
 
 ## 2. Which document to use for what
 
