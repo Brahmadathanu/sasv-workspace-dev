@@ -5,17 +5,47 @@
 SET search_path TO public, pg_catalog;
 
 DO $guard$
+DECLARE r record;
 BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.inv_stock_item_alias'::regclass AND attname='is_current_stock_alias' AND NOT attisdropped)
     OR to_regclass('app_private.v_ind_item_month_evidence') IS NULL THEN
   RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: the correction is not applied; nothing to roll back'; END IF;
  IF md5(pg_get_functiondef('public.proc_pec_s5_unified_plan(date,date,integer,text,text,boolean)'::regprocedure))<>'16eee2702ba4eb246e5284d58bad7ef8' THEN
   RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: the PEC planner changed; refusing'; END IF;
+ -- the post-image must be exactly what the migration produced: a later change is reviewed by a person, never overwritten
+ FOR r IN SELECT * FROM (VALUES
+  ('app_private.ind_fy_close_readiness_v1(date)','c58114e5df31a021e0056fdea89ea4a5'),
+  ('app_private.ind_history_months_v1(date,date)','fe98d6a781337bade833ce01c3c1a047'),
+  ('app_private.ind_requirement_core_v1(date,date,text,boolean)','9587d4ef04907bee4c3e78cafb88b583'),
+  ('app_private.ind_source_uom_v1(bigint,text)','0465f79edaa18b406fcf98812c508a96'),
+  ('app_private.inv_alias_lifecycle_guard_v1()','a7eab7070812acf212939e8fdedf1c92'),
+  ('periodic_private.exception_diagnostics_v1(boolean)','d41d039e9e49f05b1d90cb12bed7ca45'),
+  ('periodic_private.ind_priority_v1(boolean)','0d88e6a79aa6df166fff9dec206c4166')
+ ) v(o,h) LOOP
+  IF to_regprocedure(r.o) IS NULL OR md5(pg_get_functiondef(to_regprocedure(r.o)))<>r.h THEN RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: % differs from the migration post-image; refusing to overwrite it',r.o; END IF;
+ END LOOP;
+ FOR r IN SELECT * FROM (VALUES
+  ('app_private.v_ind_item_month_evidence','79fee48eea660e634ba3a274f19d016c'),
+  ('public.v_item_consumption_ind_monthly','67ddd1b02c21e73da0f773032aa2d6b5'),
+  ('public.v_stock_current_by_item','ace46c5e812ed0d735204aace436a033')
+ ) v(o,h) LOOP
+  IF to_regclass(r.o) IS NULL OR md5(pg_get_viewdef(to_regclass(r.o),true))<>r.h THEN RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: % differs from the migration post-image; refusing to overwrite it',r.o; END IF;
+ END LOOP;
+ -- lifecycle state: exactly the eight retirements, nothing else retired, identities and audit untouched, both guards in place
+ IF (SELECT count(*) FROM public.inv_stock_item_alias WHERE NOT is_current_stock_alias)<>8
+    OR EXISTS (SELECT 1 FROM public.inv_stock_item_alias WHERE NOT is_current_stock_alias AND id NOT IN (1868,1867,1862,1875,1892,2121,2129,1863)) THEN
+  RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: the set of retired aliases is not exactly the eight the migration retired'; END IF;
+ IF EXISTS (SELECT 1 FROM public.inv_stock_item_alias a WHERE NOT a.is_current_stock_alias AND (a.status<>'mapped' OR a.source_system<>'tally' OR a.source_kind<>'consumable'
+      OR a.last_updated_by IS NOT NULL OR a.alias_key<>public.normalise_alias_key(a.tally_item_name))) THEN
+  RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: a retired alias identity or audit field changed since the migration'; END IF;
+ IF (SELECT count(*) FROM pg_trigger WHERE tgrelid='public.inv_stock_item_alias'::regclass AND tgname LIKE 'inv_stock_item_alias_lifecycle%' AND tgenabled='O')<>2 THEN
+  RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: the lifecycle triggers are not as the migration left them'; END IF;
 END $guard$;
 
 CREATE TEMP TABLE _ind_final_rb AS
  SELECT 'view' k, c.oid::regclass::text n, pg_get_userbyid(c.relowner)||'|'||coalesce(c.relacl::text,'')||'|'||coalesce(c.reloptions::text,'') v FROM pg_class c
    WHERE c.oid IN ('public.v_stock_current_by_item'::regclass,'public.v_item_consumption_ind_monthly'::regclass)
+ UNION ALL SELECT 'relopt', c.oid::regclass::text, c.reloptions::text FROM pg_class c WHERE c.oid IN ('public.v_stock_current_by_item'::regclass,'public.v_item_consumption_ind_monthly'::regclass) AND c.reloptions IS NOT NULL
  UNION ALL SELECT 'fn', p.oid::regprocedure::text, pg_get_userbyid(p.proowner)||'|'||coalesce(p.proacl::text,'')||'|'||p.prosecdef||'|'||coalesce(p.proconfig::text,'')||'|'||p.provolatile::text FROM pg_proc p
    WHERE p.oid IN ('app_private.ind_history_months_v1(date,date)'::regprocedure,'app_private.ind_requirement_core_v1(date,date,text,boolean)'::regprocedure,
                    'periodic_private.ind_priority_v1(boolean)'::regprocedure,'periodic_private.exception_diagnostics_v1(boolean)'::regprocedure);
@@ -621,6 +651,15 @@ CREATE OR REPLACE VIEW public.v_stock_current_by_item WITH (security_barrier=tru
             fuel_stock.subgroup_label
            FROM fuel_stock) source
   WHERE ( SELECT app_private.ei_read_material_stock() AS ei_read_material_stock);
+-- CREATE OR REPLACE VIEW replaces the option list: the exact stored option text is put back unchanged
+DO $opt$
+DECLARE r record; s text;
+BEGIN
+ FOR r IN SELECT n,v FROM _ind_final_rb WHERE k='relopt' LOOP
+  SELECT string_agg(split_part(x,'=',1)||'='||quote_literal(split_part(x,'=',2)),', ') INTO s FROM unnest(r.v::text[]) x;
+  EXECUTE format('ALTER VIEW %s SET (%s)',r.n,s);
+ END LOOP;
+END $opt$;
 -- END PREIMAGE DEFS
 
 -- 2. the additions
@@ -628,6 +667,7 @@ DROP VIEW app_private.v_ind_item_month_evidence;
 DROP FUNCTION app_private.ind_source_uom_v1(bigint,text);
 DROP FUNCTION app_private.ind_fy_close_readiness_v1(date);
 DROP TRIGGER inv_stock_item_alias_lifecycle_guard_641 ON public.inv_stock_item_alias;
+DROP TRIGGER inv_stock_item_alias_lifecycle_truncate_641 ON public.inv_stock_item_alias;
 DROP FUNCTION app_private.inv_alias_lifecycle_guard_v1();
 
 -- 3. the eight aliases back to their production preimage (only while the migration's own note is still the last word)
@@ -646,7 +686,8 @@ BEGIN
  ) v(id,name,note,lua,cur) LOOP
   v_txt:=concat_ws(E'\n',r.note,'Retired as a current stock name by the IND final correction (#641, 2026-12-24); replaced by "'||r.cur||'". Historical resolution is preserved.');
   UPDATE public.inv_stock_item_alias a SET is_current_stock_alias=true, note=r.note, last_updated_at=r.lua
-   WHERE a.id=r.id AND a.tally_item_name=r.name AND NOT a.is_current_stock_alias AND a.note IS NOT DISTINCT FROM v_txt;
+   WHERE a.id=r.id AND a.tally_item_name=r.name AND NOT a.is_current_stock_alias AND a.note IS NOT DISTINCT FROM v_txt
+     AND a.status='mapped' AND a.source_system='tally' AND a.source_kind='consumable' AND a.last_updated_by IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'IND_FINAL_641_ROLLBACK: alias % is not in the state the migration left it (changed since, or not retired); review manually',r.id; END IF;
   n:=n+1;
  END LOOP;
@@ -662,6 +703,9 @@ BEGIN
  IF v_id IS NULL THEN RAISE NOTICE 'IND_FINAL_641_ROLLBACK: the A5 mapping is absent or has been changed since; it is kept'; RETURN; END IF;
  IF to_regclass('public.inv_movement_line') IS NOT NULL THEN
   EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.inv_movement_line l WHERE public.normalise_alias_key(l.tally_item_name)=$1 AND l.inv_stock_item_id IS NOT NULL)' INTO v_dep USING v_key;
+ END IF;
+ IF NOT v_dep AND to_regclass('public.tally_purchases_vreg_snapshot') IS NOT NULL THEN
+  EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.tally_purchases_vreg_snapshot p WHERE public.normalise_alias_key(p.tally_item_name)=$1)' INTO v_dep USING v_key;
  END IF;
  IF v_dep THEN RAISE NOTICE 'IND_FINAL_641_ROLLBACK: movement records now depend on the A5 mapping; it is kept'; RETURN; END IF;
  DELETE FROM public.inv_stock_item_alias WHERE id=v_id;

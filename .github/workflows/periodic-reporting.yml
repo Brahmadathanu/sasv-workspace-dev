@@ -8,7 +8,8 @@ on:
       - 'supabase/migrations/20261222153000_ei_final_closure_stock_origin_split_641.sql'
       - 'supabase/migrations/20261222190036_ei_final_closure_evidence_correction_641.sql'
       - 'supabase/migrations/20261223120000_ind_canonical_stock_consumption_641.sql'
-      - 'supabase/migrations/20261224100000_ind_final_planning_correction_641.sql'      - 'scripts/ind-canonical-641/**'
+      - 'supabase/migrations/20261224100000_ind_final_planning_correction_641.sql'
+      - 'scripts/ind-canonical-641/**'
       - 'docs/executive-intelligence-r2/IND_CANONICAL_CUTOVER_PACKAGE_20261223.md'
       - 'docs/executive-intelligence-r2/IND_FINAL_SERVER_CORRECTION_*'
       - 'public/shared/js/peq-gate-state.js'
@@ -118,3 +119,15 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/ind-canonical-641/ind-canonical-641-coupled-run.sh
+
+      - name: IND final correction - signed HTTP against the APPLIED migration, rollback and re-apply (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+          POSTGREST: ${{ github.workspace }}/scripts/periodic-reporting/postgrest
+        run: |
+          set -euo pipefail
+          test -x "$POSTGREST"
+          bash scripts/ind-canonical-641/ind-final-641-http-run.sh
