@@ -75,8 +75,8 @@ export function statusSummaryHtml(item, { roles = null, portalAvailable = false 
   const verdict = next.needs == null ? null : actorCanAct(next.needs, roles, { portalAvailable });
   const note = verdict && verdict.allowed !== true ? `${verdict.allowed === false ? "You cannot do this" : "Your role could not be checked"}${verdict.reason ? `: ${verdict.reason}` : ""}` : "";
   const action = goName ? `<button type="button" class="eap-btn eap-btn--primary" data-eap-open-tab="${esc(next.tab)}">Open ${esc(goName)}</button>` : "";
-  return `<section class="eap-card eap-status-card" data-testid="server-status" aria-label="Next step">
-    <h3 class="eap-card-title">Next step</h3>
+  return `<section class="eap-group eap-status-card" data-testid="server-status" aria-labelledby="eapNextT">
+    <header class="eap-group-head"><h3 class="eap-group-title" id="eapNextT">Next step</h3></header>
     <div class="eap-next-row">
       <p class="eap-next-label"${next.detail ? ` title="${esc(next.detail)}"` : ""}>${esc(next.label)}</p>
       ${note ? `<span class="eap-next-note">${esc(note)}</span>` : ""}
@@ -110,26 +110,25 @@ export function productStripValues(item, row = null) {
  */
 const LANE_OF_TAB = { details: "details", composition: "composition", qc: "qc", documents: "documents", evidence: "documents" };
 
-function stepCard(label, info, sub = "") {
-  return `<li class="eap-kcard" data-tone="${esc(info.tone)}"><span class="eap-kcard-row"><span class="eap-kcard-k">${esc(label)}${sub ? `<span class="eap-kcard-sub"> ${sub}</span>` : ""}</span>${pill(info.label, info.tone)}</span></li>`;
+const CHK_STATE = { success: "done", warning: "warn", danger: "bad" };
+
+/** One checklist row: a tick when the step is done, a ring when it is still to do, "!" or a cross when it needs attention. */
+function checkRow(label, info, { done = null, sub = "", title = "", state = null } = {}) {
+  const st = done == null ? CHK_STATE[info.tone] || "todo" : done ? "done" : CHK_STATE[info.tone] || "todo";
+  return `<li class="eap-chk" data-state="${st}"${title ? ` title="${esc(title)}"` : ""}><span class="eap-chk-ic" aria-hidden="true"></span><span class="eap-chk-main">${esc(label)}${sub ? `<span class="eap-rowitem-sub">${sub}</span>` : ""}</span><span class="eap-chk-state">${esc(state ?? info.label)}</span></li>`;
 }
 
-function requirementCard(b) {
-  const go = b.tab && WORKSPACE_TAB_LABEL[b.tab] ? `<button type="button" class="eap-link eap-blocker-go" data-eap-open-tab="${esc(b.tab)}">Go to ${esc(WORKSPACE_TAB_LABEL[b.tab])}</button>` : "";
-  return `<li class="eap-kcard eap-kcard--req" data-tone="${esc(b.tone)}"><span class="eap-kcard-row"><span class="eap-kcard-title">${esc(b.label)}</span>${pill(b.categoryLabel, b.tone)}</span><span class="eap-kcard-sub">${esc(b.action)}</span><span class="eap-kcard-foot">${go}<code class="eap-code" title="Technical code">${esc(b.category)}:${esc(b.code)}</code></span></li>`;
+function requirementRow(b) {
+  const go = b.tab && WORKSPACE_TAB_LABEL[b.tab] ? `<button type="button" class="eap-link eap-blocker-go" data-eap-open-tab="${esc(b.tab)}">${esc(WORKSPACE_TAB_LABEL[b.tab])}<span aria-hidden="true"> \u203a</span></button>` : "";
+  return `<li class="eap-chk eap-chk--req" data-state="${b.tone === "danger" ? "bad" : "warn"}" title="${esc(`${b.category}:${b.code}`)}"><span class="eap-chk-ic" aria-hidden="true"></span><span class="eap-chk-main">${esc(b.label)}<span class="eap-rowitem-sub">${esc(b.action)}</span></span>${go}</li>`;
 }
 
-function laneHtml({ key, name, tab, state, pct, steps, reqs }) {
-  const attention = reqs.length
-    ? `<h4 class="eap-lane-sub">Needs attention <span class="eap-lane-count">${reqs.length}</span></h4><ul class="eap-klist">${reqs.map(requirementCard).join("")}</ul>`
-    : `<p class="eap-lane-empty">Nothing outstanding</p>`;
-  const head = tab
-    ? `<button type="button" class="eap-lane-title" data-eap-open-tab="${esc(tab)}">${esc(name)}<span aria-hidden="true"> \u203a</span></button>`
-    : `<span class="eap-lane-title">${esc(name)}</span>`;
-  return `<section class="eap-lane" data-lane-key="${esc(key)}" aria-label="${esc(name)}">
-    <header class="eap-lane-head">${head}${state ? pill(state.label, state.tone) : ""}</header>
-    ${pct == null ? "" : `<span class="eap-tile-meter" role="img" aria-label="${esc(pct)} percent prepared"><i style="width:${pct}%"></i></span>`}
-    ${steps.length ? `<ul class="eap-klist">${steps.join("")}</ul>` : ""}${attention}
+function laneHtml({ key, name, tab, summary, rows, reqs }) {
+  const link = tab ? `<button type="button" class="eap-link" data-eap-open-tab="${esc(tab)}">Open<span aria-hidden="true"> \u203a</span></button>` : "";
+  const todo = reqs.length ? `<h4 class="eap-chk-head">Needs attention <span class="eap-lane-count">${reqs.length}</span></h4><ul class="eap-chklist">${reqs.map(requirementRow).join("")}</ul>` : "";
+  return `<section class="eap-group eap-lane" data-lane-key="${esc(key)}" aria-labelledby="eapLane-${esc(key)}">
+    <header class="eap-group-head"><h3 class="eap-group-title" id="eapLane-${esc(key)}">${esc(name)}</h3>${summary ? `<span class="eap-asof">${esc(summary)}</span>` : ""}${link}</header>
+    <div class="eap-lane-body">${rows.length ? `<ul class="eap-chklist">${rows.join("")}</ul>` : ""}${todo}${!reqs.length && !rows.length ? `<p class="eap-lane-empty">Nothing outstanding</p>` : ""}</div>
   </section>`;
 }
 
@@ -137,33 +136,30 @@ export function boardHtml(item, { portalAvailable = false } = {}) {
   const buckets = { details: [], composition: [], qc: [], documents: [], other: [] };
   for (const b of allBlockers(item)) (buckets[LANE_OF_TAB[b.tab]] || buckets.other).push(b);
   const lanes = stageList(item).map((s) => {
-    const tone = s.portalVerified ? "success" : s.approval.code === "STALE" ? "warning" : s.approval.code === "APPROVED" ? "info" : "neutral";
-    const label = s.portalVerified ? "Verified on portal" : s.approval.code === "APPROVED" ? "Approved" : s.approval.label;
     const req = Number(s.counts.required) || 0;
     const done = Number(s.counts.complete) || 0;
-    const steps = [
-      stepCard("Preparation", s.preparation, `${esc(done)}/${esc(req)} items`),
-      stepCard("Validation", s.validation),
-      stepCard("Approval", s.approval, s.counts.inReview ? `${esc(s.counts.inReview)} in review` : ""),
-      stepCard("Portal", s.portal, `${s.portalVerifiedAt ? esc(formatIst(s.portalVerifiedAt)) : ""}${s.activeRunId ? " Run in progress" : ""}`.trim()),
-      `<li class="eap-kcard" data-tone="${s.authorized && s.dataReady ? "success" : "neutral"}"><span class="eap-kcard-row"><span class="eap-kcard-k">Portal entry</span>${s.dataReady ? pill("Data ready", "info") : pill("Not ready", "neutral")}${s.authorized ? pill("Authorised", "success") : pill("Not authorised", "warning")}</span><span class="eap-kcard-sub">${esc(s.entryNote)}</span></li>`,
+    const entryOk = s.dataReady && s.authorized;
+    const rows = [
+      checkRow("Preparation", s.preparation, { sub: `${esc(done)}/${esc(req)} items` }),
+      checkRow("Validation", s.validation),
+      checkRow("Approval", s.approval, { sub: s.counts.inReview ? `${esc(s.counts.inReview)} in review` : "" }),
+      checkRow("Verified on portal", s.portal, { done: s.portalVerified, sub: `${s.portalVerifiedAt ? esc(formatIst(s.portalVerifiedAt)) : ""}${s.activeRunId ? " Run in progress" : ""}`.trim() }),
+      checkRow("Portal entry", { tone: s.dataReady && !s.authorized ? "warning" : "neutral" }, { done: entryOk, title: s.entryNote, state: `${s.dataReady ? "Data ready" : "Not ready"} \u00b7 ${s.authorized ? "Authorised" : "Not authorised"}` }),
     ];
-    return { key: s.tab, name: s.label, tab: s.tab, state: { label, tone }, pct: req > 0 ? Math.max(0, Math.min(100, Math.round((done / req) * 100))) : 0, steps, reqs: buckets[s.tab] || [] };
+    const label = s.portalVerified ? "Verified on portal" : s.approval.label;
+    return { key: s.tab, name: s.label, tab: s.tab, summary: label, rows, reqs: buckets[s.tab] || [] };
   });
   const d = documentsStateOf(item);
   const dc = d.supportRequired ? d.support : d.approved;
-  const dreq = Number(d.required) || 0;
-  const ddone = Number(d.complete) || 0;
   lanes.push({
     key: "documents",
     name: "Documents",
     tab: "documents",
-    state: { label: d.supportRequired && d.support.label === "Verified" ? "Documents verified" : dc.label, tone: dc.tone },
-    pct: dreq > 0 ? Math.max(0, Math.min(100, Math.round((ddone / dreq) * 100))) : null,
-    steps: [stepCard("Approved product copy", d.approved), ...(d.supportRequired ? [stepCard("Shelf-life support", d.support)] : [])],
+    summary: d.supportRequired && d.support.label === "Verified" ? "Documents verified" : dc.label,
+    rows: [checkRow("Approved product copy", d.approved, { done: d.approved.tone === "success" || d.approved.code === "REGISTERED" }), ...(d.supportRequired ? [checkRow("Shelf-life support", d.support, { done: d.support.tone === "success" })] : [])],
     reqs: buckets.documents,
   });
-  if (buckets.other.length) lanes.push({ key: "other", name: "Readiness and identity", tab: null, state: null, pct: null, steps: [], reqs: buckets.other });
+  if (buckets.other.length) lanes.push({ key: "other", name: "Readiness and identity", tab: null, summary: "", rows: [], reqs: buckets.other });
   return `<div class="eap-board" role="group" aria-label="Where this product stands and what is outstanding">${lanes.map(laneHtml).join("")}</div>
   <p class="eap-muted eap-note eap-board-note">Being ready is not permission to enter. Entry also needs authorisation for this product, a trusted preflight, and the SASV desktop app.${portalAvailable ? "" : " This web version shows status only: open the product in the SASV desktop app (Windows) to enter data on the portal."}</p>`;
 }
