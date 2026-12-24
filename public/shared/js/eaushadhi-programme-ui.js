@@ -1059,13 +1059,11 @@ export function createProgrammeUi(host) {
     if (id) {
       const set = (el, html) => { const e = $(el); if (e) e.innerHTML = html; };
       const o = data ? M.describeOverallStatus(data.overall_status) : null;
-      const v = W.productStripValues(data);
-      set("eapStripId", esc(v.id) || "\u2013");
-      set("eapStripClass", esc(v.hierarchy) || "\u2013");
-      set("eapStripIdentity", data ? pill(v.identity, v.identityTone) : "");
+      const v = W.productStripValues(data, host.getWorklistRow?.(id));
+      set("eapStripId", v.id ? `ID ${esc(v.id)}` : "");
+      set("eapStripClass", esc(v.hierarchy));
+      set("eapStripIdentity", v.identity ? pill(v.identity, v.identityTone) : "");
       set("eapStripStatus", `<span id="eapHeaderStatus" class="eap-header-status">${o ? badge(o.label, o.tone, { title: o.help }) : status === "error" ? badge("Server status unavailable", "neutral") : badge("Checking server status\u2026", "neutral")}</span>`);
-      const rf = $("eapStripRefresh");
-      if (rf) { rf.disabled = status === "loading"; rf.textContent = status === "loading" ? "Refreshing\u2026" : "Refresh"; }
     }
   }
 
@@ -1714,6 +1712,13 @@ export function createProgrammeUi(host) {
       document.getElementById("backToQueueBtn")?.click();
     });
     $("eaShell")?.addEventListener("click", onClick);
+    // narrow screens: the workflow tabs become a drop-down that drives the same tab buttons
+    const tabSel = $("eapTabSelect");
+    const tabBar = $("workspaceTabs");
+    if (tabSel && tabBar) {
+      tabSel.addEventListener("change", () => $(`wf-tab-${tabSel.value}`)?.click());
+      new MutationObserver(() => { const cur = tabBar.querySelector('[aria-selected="true"]'); if (cur?.dataset.tab) tabSel.value = cur.dataset.tab; }).observe(tabBar, { subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
+    }
     document.addEventListener("click", onDocumentClick, true);
     document.addEventListener("scroll", (e) => { if (e.target instanceof Element && e.target.id === "eapListScroll") maybeLoadMore(); }, true);
     document.addEventListener("input", onInput);

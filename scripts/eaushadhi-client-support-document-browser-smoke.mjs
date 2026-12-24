@@ -30,6 +30,12 @@ const READ = "rpc_eaushadhi_product_readiness_v1";
 const PDF = { name: "shelf-life-study.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nfixture body\n%%EOF") };
 const LONG = `${"very-long-supporting-document-name-".repeat(4)}final.pdf`;
 
+/** On a phone the section tabs are a drop-down; on wider screens they are buttons. */
+async function gotoTab(page, tab) {
+  if (await page.locator("#eapTabSelect").isVisible()) await page.selectOption("#eapTabSelect", tab);
+  else await page.click(`#wf-tab-${tab}`);
+}
+
 async function shot(page, name, vp) {
   if (!SHOTS) return;
   await page.screenshot({ path: join(SHOTS, `${name}.png`) });
@@ -64,7 +70,7 @@ async function openProduct(h, search, id) {
   await h.page.waitForSelector(`[data-open-product="${id}"]`);
   await h.page.click(`[data-open-product="${id}"]`);
   await h.page.waitForSelector("#eapHeaderStatus .eap-badge");
-  await h.page.click("#wf-tab-evidence");
+  await gotoTab(h.page, "evidence");
   await h.page.waitForSelector('[data-testid="support-card"]');
 }
 async function back(h) {

@@ -240,17 +240,15 @@
             <div class="product-identity">
               <h2 id="workspaceTitle">Product</h2>
               <div id="workspaceMeta" class="product-meta"></div>
+              <div id="eapProductStrip" class="eap-strip" role="group" aria-label="Product summary">
+                <span id="eapStripId" class="eap-strip-id"></span>
+                <span id="eapStripClass" class="eap-strip-class"></span>
+                <span id="eapStripIdentity"></span>
+                <span id="eapStripStatus"></span>
+              </div>
             </div>
             <div id="workspaceBadges" class="product-badges"></div>
           </div>
-          <div id="eapProductStrip" class="eap-strip" role="group" aria-label="Product summary">
-            <span class="eap-strip-item"><span class="eap-strip-k">Product ID</span><span id="eapStripId" class="eap-strip-v"></span></span>
-            <span class="eap-strip-item"><span class="eap-strip-k">System › Class</span><span id="eapStripClass" class="eap-strip-v"></span></span>
-            <span class="eap-strip-item"><span class="eap-strip-k">Identity</span><span id="eapStripIdentity" class="eap-strip-v"></span></span>
-            <span class="eap-strip-item"><span class="eap-strip-k">Status</span><span id="eapStripStatus" class="eap-strip-v"></span></span>
-            <button type="button" id="eapStripRefresh" class="eap-btn eap-btn--quiet eap-strip-refresh" data-eap-act="retry-workspace" title="Read the latest status from the server">Refresh</button>
-          </div>
-
           <div id="workspaceTabs" class="workflow-nav" role="tablist" aria-label="Review workflow">
             <button type="button" class="workflow-step" role="tab" id="wf-tab-overview" data-tab="overview" aria-controls="tab-overview" aria-selected="true">Overview</button>
             <button type="button" class="workflow-step" role="tab" id="wf-tab-details" data-tab="details" aria-controls="tab-details" aria-selected="false">Product Details</button>
@@ -260,6 +258,15 @@
             <button type="button" class="workflow-step" role="tab" id="wf-tab-history" data-tab="history" aria-controls="tab-history" aria-selected="false">History</button>
             <button type="button" class="workflow-step" role="tab" id="wf-tab-readiness" data-tab="readiness" aria-controls="tab-readiness" aria-selected="false">Readiness</button>
           </div>
+          <div class="eap-tabselect-wrap"><select id="eapTabSelect" class="eap-tabselect" aria-label="Section of this product">
+            <option value="overview">Overview</option>
+            <option value="details">Product Details</option>
+            <option value="composition">Composition</option>
+            <option value="qc">QC Register</option>
+            <option value="evidence">Documents</option>
+            <option value="history">History</option>
+            <option value="readiness">Readiness</option>
+          </select></div>
           <span id="compositionActionHint" class="composition-info-tooltip" role="tooltip">Changes save automatically. Verify when the section is correct.</span>
           <p id="productKeyboardHint" class="keyboard-hint">Keyboard: Left/Right workflow stages, Tab fields</p>
           <div id="compositionFilters" class="composition-filters" hidden>

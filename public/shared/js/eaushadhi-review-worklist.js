@@ -650,6 +650,7 @@ export function placeTechnicalDrawer(root, { isApprover = false, cacheName = CAC
     });
     return;
   }
+  if (!top.length) return; // nothing technical on this tab: no empty drawer
   const doc = root.ownerDocument || globalThis.document;
   const details = doc.createElement("details");
   details.id = "techDrawer";

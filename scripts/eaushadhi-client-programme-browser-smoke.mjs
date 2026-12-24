@@ -37,6 +37,12 @@ const MATRIX = [
   [320, 640, "320x640"],
 ];
 
+/** On a phone the section tabs are a drop-down; on wider screens they are buttons. */
+async function gotoTab(page, tab) {
+  if (await page.locator("#eapTabSelect").isVisible()) await page.selectOption("#eapTabSelect", tab);
+  else await page.click(`#wf-tab-${tab}`);
+}
+
 async function noOverflow(page, label) {
   const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, bw: document.body.scrollWidth }));
   check(m.sw <= m.cw + 1 && m.bw <= m.cw + 1, `${label}: no page-level horizontal overflow`, JSON.stringify(m));
@@ -188,7 +194,7 @@ async function productsInteractions() {
     await h.page.locator("#eapListScroll tbody tr").nth(2).locator("td").nth(2).click();
     await h.page.waitForSelector("#eapProductStrip #eapHeaderStatus .eap-badge");
     const strip = await h.page.innerText("#eapProductStrip");
-    check(/Product ID\s*3/i.test(strip) && /System/i.test(strip) && /Status/i.test(strip), "a narrow strip under the title shows product ID, system and class, identity and status", strip.replace(/\s+/g, " "));
+    check(/ID\s*3/.test(strip) && /Ayurveda|Siddha|Unani/.test(strip) && /Awaiting|Information|Ready|Complete|Identity/.test(strip), "one compact line under the title shows the ID, the classification path and the status", strip.replace(/\s+/g, " "));
     const hero = await h.page.innerText("#eapWsStatus");
     check(!/Technical details|Your access|As of \d|not described by this version/i.test(hero), "no technical drawer, access line, as-of line or undescribed-step text on the Overview");
     check(await h.page.evaluate(() => getComputedStyle(document.getElementById("workspaceBadges")).display === "none"), "the redundant header badges are gone");
@@ -371,9 +377,9 @@ async function phoneInteractions() {
     await h.page.waitForSelector("#eapHeaderStatus .eap-badge");
     await noOverflow(h.page, "390 product overview");
     await shot(h.page, "workspace-overview-390x844", { w: 390, h: 844 });
-    await h.page.click("#wf-tab-evidence");
+    await gotoTab(h.page, "evidence");
     await noOverflow(h.page, "390 documents tab");
-    await h.page.click("#wf-tab-history");
+    await gotoTab(h.page, "history");
     await noOverflow(h.page, "390 history tab");
   } finally {
     await h.close();

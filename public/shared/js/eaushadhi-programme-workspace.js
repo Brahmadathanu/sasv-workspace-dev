@@ -70,31 +70,35 @@ export function actorLine(actionInfo, roles, { portalAvailable }) {
 const TAB_NAME = { details: "Product Details", composition: "Composition", qc: "QC Register", documents: "Documents", evidence: "Documents", readiness: "Readiness", history: "History" };
 
 export function statusSummaryHtml(item, { roles = null, portalAvailable = false } = {}) {
-  const overall = describeOverallStatus(item.overall_status);
   const next = describeNextAction(item.next_required_action, item);
   const goName = TAB_NAME[next.tab];
-  const actions = goName ? `<button type="button" class="eap-btn eap-btn--primary" data-eap-open-tab="${esc(next.tab)}">Open ${esc(goName)}</button>` : "";
-  return `<div class="eap-status-card" data-testid="server-status">
-    <p class="eap-status-help">${esc(overall.help)}</p>
-    <div class="eap-next">
-      <span class="eap-eyebrow">Next step</span>
-      <p class="eap-next-label">${esc(next.label)}</p>
-      ${next.detail ? `<p class="eap-muted">${esc(next.detail)}</p>` : ""}
-      ${actorLine(next, roles, { portalAvailable })}
-      ${actions ? `<div class="eap-next-actions">${actions}</div>` : ""}
+  const verdict = next.needs == null ? null : actorCanAct(next.needs, roles, { portalAvailable });
+  const note = verdict && verdict.allowed !== true ? `${verdict.allowed === false ? "You cannot do this" : "Your role could not be checked"}${verdict.reason ? `: ${verdict.reason}` : ""}` : "";
+  const action = goName ? `<button type="button" class="eap-btn eap-btn--primary" data-eap-open-tab="${esc(next.tab)}">Open ${esc(goName)}</button>` : "";
+  return `<section class="eap-card eap-status-card" data-testid="server-status" aria-label="Next step">
+    <h3 class="eap-card-title">Next step</h3>
+    <div class="eap-next-row">
+      <p class="eap-next-label"${next.detail ? ` title="${esc(next.detail)}"` : ""}>${esc(next.label)}</p>
+      ${note ? `<span class="eap-next-note">${esc(note)}</span>` : ""}
+      ${action ? `<span class="eap-next-actions">${action}</span>` : ""}
     </div>
-  </div>`;
+  </section>`;
 }
 
-/** The product-level strip under the title: ID, system and class, identity and status. Server projection only. */
-export function productStripValues(item) {
+/** The product-level line under the title: ID, the product's classification path, identity (only when it needs attention). */
+export function productStripValues(item, row = null) {
   const id = item?.licence_identity || {};
-  const hierarchy = [item?.system_of_medicine, item?.classification].filter(Boolean).join(" \u203a ");
+  const seen = new Set();
+  const path = [row?.category_name, row?.subcategory_name, row?.group_name || row?.family, row?.sub_group_name]
+    .map((v) => String(v ?? "").trim())
+    .filter((v) => v && !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()));
+  const fallback = [item?.system_of_medicine, item?.classification].filter(Boolean);
+  const parts = path.length ? path : fallback;
   return {
     id: item ? String(item.product_id) : "",
-    hierarchy: hierarchy || (item ? "Not recorded" : ""),
-    identity: !item ? "" : id.identity_ok === true ? "Matches the licence record" : id.identity_ok === false ? "Needs resolving" : "Not available",
-    identityTone: id.identity_ok === true ? "success" : id.identity_ok === false ? "danger" : "neutral",
+    hierarchy: parts.join(" \u203a "),
+    identity: item && id.identity_ok !== true ? (id.identity_ok === false ? "Identity needs resolving" : "Identity not available") : "",
+    identityTone: id.identity_ok === false ? "danger" : "neutral",
   };
 }
 

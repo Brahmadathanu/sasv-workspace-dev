@@ -5316,20 +5316,7 @@ body.sasv-eaushadhi-review #tab-overview:not([hidden]) {
 #tab-overview > .eap-ws-status { display: contents; }
 #tab-overview > .eap-ws-status > *,
 #tab-overview > .section-card { margin: 0; min-width: 0; }
-#tab-overview .eap-status-card {
-  grid-column: 1 / -1;
-  order: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 20px;
-  border: 1px solid var(--sasv-border);
-  border-radius: var(--sasv-radius-lg);
-  background: var(--sasv-surface);
-}
 #tab-overview .eap-status-help { margin: 0; color: var(--sasv-text-secondary); font-size: var(--sasv-text-sm); }
-#tab-overview .eap-next-label { margin: 2px 0 4px; font-size: var(--sasv-text-lg); font-weight: var(--sasv-fw-medium); }
-#tab-overview .eap-next-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
 .eap-board {
   grid-column: 1 / -1;
@@ -5435,21 +5422,6 @@ body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-meta { displ
 body.sasv-eaushadhi-review.ea-mode-product #workspacePanel #backToQueueBtn { width: 30px; height: 30px; }
 body.sasv-eaushadhi-review.ea-mode-product #workspacePanel #backToQueueBtn::before { font-size: 13px; }
 body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-header { margin-bottom: 8px; }
-.eap-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 28px;
-  margin: 0 0 10px;
-  padding: 7px 12px;
-  border: 1px solid var(--sasv-border);
-  border-radius: var(--sasv-radius-md);
-  background: var(--sasv-surface-soft);
-}
-.eap-strip-item { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.eap-strip-k { color: var(--sasv-text-muted); font-size: var(--sasv-text-xs); font-weight: var(--sasv-fw-medium); letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
-.eap-strip-v { color: var(--sasv-text); font-size: var(--sasv-text-sm); font-weight: var(--sasv-fw-medium); overflow-wrap: anywhere; }
-.eap-strip-refresh { margin-left: auto; }
 body.sasv-eaushadhi-review:not(.ea-mode-product) .eap-strip { display: none; }
 @media (max-width: 1180px) {
   body.sasv-eaushadhi-review #programmePanel:has(.eap-view--list) {
@@ -5461,3 +5433,67 @@ body.sasv-eaushadhi-review:not(.ea-mode-product) .eap-strip { display: none; }
 }
 
 .eap-tech:not([open]) > :not(summary) { display: none; }
+
+/* ---- R12: one compact line under the title, full-width section tabs (drop-down on narrow screens), executive-summary next step, titled cards ---- */
+.eap-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 2px 0 0; color: var(--sasv-text-secondary); font-size: var(--sasv-text-sm); }
+.eap-strip > span:empty { display: none; }
+.eap-strip-id { color: var(--sasv-text-muted); font-variant-numeric: tabular-nums; }
+.eap-strip-class { color: var(--sasv-text); font-weight: var(--sasv-fw-medium); overflow-wrap: anywhere; }
+.eap-strip > span + span:not(:empty)::before { content: none; }
+body.sasv-eaushadhi-review .eap-badge { gap: 6px; padding: 2px 10px 2px 8px; font-weight: var(--sasv-fw-medium); }
+body.sasv-eaushadhi-review .eap-badge-mark { display: none; }
+body.sasv-eaushadhi-review .eap-badge::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+body.sasv-eaushadhi-review .eap-badge:not(.eap-badge--success):not(.eap-badge--warning):not(.eap-badge--danger):not(.eap-badge--info)::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--sasv-neutral-400); }
+
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-nav { display: flex; width: 100%; }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-step { flex: 1 1 0; justify-content: center; text-align: center; }
+.eap-tabselect-wrap { display: none; }
+@media (max-width: 640px) {
+  body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-nav { display: none; }
+  .eap-tabselect-wrap { display: block; position: relative; margin: 0 0 12px; }
+  .eap-tabselect-wrap::after { content: ""; position: absolute; right: 14px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border: solid currentColor; border-width: 0 2px 2px 0; color: var(--sasv-text-secondary); transform: rotate(45deg); pointer-events: none; }
+  .eap-tabselect {
+    width: 100%;
+    min-height: 38px;
+    padding: 0 36px 0 12px;
+    border: 1px solid color-mix(in srgb, var(--sasv-action-primary) 32%, var(--sasv-surface));
+    border-radius: var(--sasv-radius-md);
+    background: color-mix(in srgb, var(--sasv-action-primary) 14%, var(--sasv-surface));
+    color: var(--sasv-text);
+    font: inherit;
+    font-size: var(--sasv-text-sm);
+    font-weight: var(--sasv-fw-medium);
+    appearance: none;
+    -webkit-appearance: none;
+  }
+  .eap-tabselect:focus-visible { outline: 2px solid var(--sasv-action-primary); outline-offset: 2px; }
+}
+
+/* the Overview cards share the module card language: white surface, hairline border, radius lg, a titled head */
+#tab-overview .eap-card,
+#tab-overview > .section-card,
+#tab-overview .eap-lane {
+  padding: var(--sasv-space-4);
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-lg);
+  background: var(--sasv-surface);
+}
+#tab-overview .eap-card-title,
+#tab-overview > .section-card > .section-title,
+#tab-overview .eap-lane-title {
+  margin: 0 0 var(--sasv-space-2);
+  color: var(--sasv-text);
+  font-size: var(--sasv-text-lg);
+  font-weight: var(--sasv-fw-medium);
+  line-height: 1.3;
+}
+#tab-overview .eap-lane-head { margin-bottom: 0; }
+#tab-overview .eap-lane-title { margin: 0; }
+#tab-overview .eap-lane .eap-kcard { background: color-mix(in srgb, var(--sasv-action-primary) 5%, var(--sasv-surface)); box-shadow: none; }
+#tab-overview .eap-lane .eap-kcard--req { background: color-mix(in srgb, var(--rc-tone) 7%, var(--sasv-surface)); }
+#tab-overview .eap-status-card { grid-column: 1 / -1; order: 1; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding-block: 12px; }
+#tab-overview .eap-status-card .eap-card-title { margin: 0; padding-right: 18px; border-right: 1px solid var(--sasv-divider); }
+.eap-next-row { display: flex; flex: 1 1 280px; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
+.eap-next-row .eap-next-label { margin: 0; font-size: var(--sasv-text-lg); font-weight: var(--sasv-fw-medium); color: var(--sasv-text); overflow-wrap: anywhere; }
+.eap-next-note { color: var(--sasv-text-muted); font-size: var(--sasv-text-sm); }
+.eap-next-row .eap-next-actions { margin: 0 0 0 auto; }

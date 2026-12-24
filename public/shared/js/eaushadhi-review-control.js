@@ -9272,7 +9272,7 @@ function applyWorkspaceChrome() {
   decorateWorkspace(panel, workspaceActionContext());
   placeTechnicalDrawer(panel, {
     isApprover: state.myRoles?.is_approver === true,
-    cacheName: CACHE_NAME_UX1,
+    cacheName: null,
   });
 }
 
