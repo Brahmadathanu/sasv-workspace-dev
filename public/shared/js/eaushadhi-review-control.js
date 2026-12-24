@@ -1754,58 +1754,18 @@ function applyDeclarationChoice(value) {
 
 function renderOverview() {
   const host = $("tab-overview");
-  const row = state.queueRow || {};
-  const review = state.review || {};
-  const evidence = state.evidence || {};
-  const ctx = stageCtx();
-  const next = nextRequiredAction({
-    reviewStatus: review.review_status || row.review_status,
-    queueRow: row,
-    evidence,
-    pharmacologicalActionPresent: evidence.pharmacological_action_present,
-  });
-  const progress = [
-    ["Product Details", "details"],
-    ["Composition", "composition"],
-    ["Pharmacological Action", "actions"],
-    ["Evidence", "evidence"],
-    ["Readiness", "readiness"],
-  ];
+  // The status card and the stage board are painted by the programme layer. Open review issues still surface here, but only when there are some.
+  const open = (Array.isArray(state.issues) ? state.issues : []).filter((issue) => !issue?.status || issue.status === "OPEN");
   host.innerHTML = `
-    <div id="eapWsStatus" class="eap-ws-status" aria-live="polite"></div>
-    <div class="section-card">
-      <h3 class="section-title">What is this product?</h3>
-      <div class="meta-grid">
-        <div class="meta-item"><span class="meta-label">Product Name</span><span class="meta-value">${escapeHtml(displayText(review.product_name || row.product_name))}</span></div>
-        <div class="meta-item"><span class="meta-label">System</span><span class="meta-value">${escapeHtml(displayText(row.system_label))}</span></div>
-        <div class="meta-item"><span class="meta-label">Medicine Class</span><span class="meta-value">${escapeHtml(displayText(row.medicine_class_label))}</span></div>
-        <div class="meta-item"><span class="meta-label">Dosage / Subtype</span><span class="meta-value">${escapeHtml(displayText(row.dosage_form_label))} / ${escapeHtml(displayText(row.subtype_label))}</span></div>
-      </div>
-    </div>
-    <div class="section-card">
-      <h3 class="section-title">Draft progress on this page</h3>
-      <p class="muted-note">Shows what has been filled in here. The status above, read from the server, decides what is complete.</p>
-      <div class="progress-list">
-        ${progress
-          .map(
-            ([label, id]) =>
-              `<div class="progress-row"><span>${escapeHtml(label)}</span>${
-                workflowStageComplete(id, ctx)
-                  ? chip("success", "Draft complete")
-                  : chip("neutral", "Draft incomplete")
-              }</div>`,
-          )
-          .join("")}
-      </div>
-    </div>
-    <div class="section-card">
-      <h3 class="section-title">Suggested next step on this page</h3>
-      <div class="next-action">${escapeHtml(next.label)}</div>
-    </div>
+    <div id="eapWsStatus" class="eap-ws-status" aria-live="polite"></div>${
+      open.length
+        ? `
     <div class="section-card">
       <h3 class="section-title">Attention required</h3>
       ${renderIssues(state.issues, "No open issues for this product.")}
-    </div>`;
+    </div>`
+        : ""
+    }`;
   programme?.paintWorkspace();
 }
 

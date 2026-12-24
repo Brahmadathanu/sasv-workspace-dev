@@ -224,7 +224,7 @@ async function workspaceAndDocuments() {
     check(await h.page.evaluate(() => !!document.getElementById("wf-tab-history")), "History tab exists");
     const header = await h.page.innerText("#eapHeaderStatus");
     check(/Information missing/.test(header) && !/READY/.test(await h.page.innerText("#workspaceBadges")), "header shows the server status, not the local READY chip");
-    check(/Draft progress on this page/.test(await h.page.innerText("#tab-overview")) && !/Review Progress/.test(await h.page.innerText("#tab-overview")), "local progress is labelled as a draft view");
+    check(!/Draft progress|What is this product|Review Progress/.test(await h.page.innerText("#tab-overview")), "overview no longer carries the draft-progress or product-summary cards");
     check(/Product Details/.test(await h.page.innerText("#eapWsStatus")) && (await h.page.locator("#eapWsStatus .eap-board .eap-lane").count()) >= 4, "overview shows the server stage board: one lane per stage plus Documents");
     check(/Being ready is not permission to enter/.test(await h.page.innerText("#eapWsStatus")), "stage matrix separates ready from authorised");
     check(/This web version shows status only/.test(await h.page.innerText("#eapWsStatus")), "web version explains that portal entry needs the desktop app");

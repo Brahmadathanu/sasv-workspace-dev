@@ -110,39 +110,86 @@ function boxIcon(kind) {
 }
 
 /** A checklist row: a ticked box when the item is in place, a crossed box when it is outstanding. */
-function itemRow({ kind, label, sub = "", state = "", title = "", hidden = "" }) {
-  return `<li class="eap-chk" data-state="${kind}"${title ? ` title="${esc(title)}"` : ""}>${boxIcon(kind)}${hidden ? `<span class="eap-visually-hidden">${esc(hidden)}</span>` : ""}<span class="eap-chk-main">${esc(label)}${sub ? `<span class="eap-rowitem-sub">${esc(sub)}</span>` : ""}</span>${state ? `<span class="eap-chk-state">${esc(state)}</span>` : ""}</li>`;
+function itemRow({ kind, label, sub = "", state = "", title = "", hidden = "", compact = false }) {
+  return `<li class="eap-chk${compact ? " eap-chk--c" : ""}" data-state="${kind}"${title ? ` title="${esc(title)}"` : ""}>${boxIcon(kind)}${hidden ? `<span class="eap-visually-hidden">${esc(hidden)}</span>` : ""}<span class="eap-chk-main">${esc(label)}${sub ? `<span class="eap-rowitem-sub">${esc(sub)}</span>` : ""}</span>${state ? `<span class="eap-chk-state">${esc(state)}</span>` : ""}</li>`;
 }
 
 function requirementRow(b) {
   return itemRow({ kind: b.tone === "danger" ? "bad" : "warn", label: b.label, sub: b.action, title: `${b.category}:${b.code}`, hidden: "Outstanding: " });
 }
 
+/** What each stage needs, in plain short names, and the server requirement codes that mean it is not in place yet. */
+const STAGE_ITEMS = {
+  details: [
+    ["Pharmacological action", ["ACTIONS_MISSING", "PHARMACOLOGICAL_ACTION_MISSING"]],
+    ["Diseases and conditions", ["DISEASES_CONDITIONS_MISSING"]],
+    ["Dosage form", ["DOSAGE_FORM_MISSING"]],
+    ["Medicine class", ["MEDICINE_CLASS_MISSING"]],
+    ["Sub type", ["SUBTYPE_MISSING"]],
+    ["Classification", ["CLASSIFICATION_REVIEW_INCOMPLETE"]],
+    ["Controlled declaration", ["CONTROLLED_DECLARATION_UNVERIFIED"]],
+    ["Details review", ["DETAILS_REVIEW_INCOMPLETE"]],
+  ],
+  composition: [
+    ["Source", ["SOURCE_RESOLUTION_MISSING", "COMPOSITION_SOURCE_MISSING"]],
+    ["Formulation", ["APPROVED_FORMULATION_MISSING"]],
+    ["Title", ["COMPOSITION_TITLE_MISSING"]],
+    ["Lines", ["COMPOSITION_LINES_NOT_SEEDED", "COMPOSITION_REVIEW_NOT_SEEDED", "COMPOSITION_LINE_OPTIONS_INCOMPLETE"]],
+    ["Terminology", ["TERMINOLOGY_MAPPING_MISSING", "TERMINOLOGY_MAPPING_CANDIDATE_ONLY"]],
+  ],
+  qc: [
+    ["QC preparation", ["QC_PREPARATION_MISSING"]],
+    ["QC fields", ["QC_FIELDS_INCOMPLETE"]],
+    ["Dates", ["QC_DATES_INVALID_OR_MISSING", "QC_DATE_BASIS_MISSING_OR_NOT_ALLOWED"]],
+    ["Laboratory evidence", ["QC_OUT_LAB_EVIDENCE_MISSING"]],
+    ["Test report", ["QC_REPORT_EVIDENCE_NOT_BOUND"]],
+    ["QC readiness", ["QC_READINESS_NOT_MET"]],
+  ],
+};
+
+/**
+ * Compact tick list for a stage. A box is ticked only when the server reports no requirement against that item AND the stage
+ * data is prepared; until then it stays crossed, because "nothing reported" is not "filled in". Requirements that match no
+ * item (awaiting verification, stale approval and so on) are listed after them by name, so nothing the server reports is hidden.
+ */
+function stageItemRows(tab, prepared, reqs) {
+  const used = new Set();
+  const rows = (STAGE_ITEMS[tab] || []).map(([label, codes]) => {
+    const hit = reqs.filter((b) => codes.includes(b.code));
+    hit.forEach((b) => used.add(b));
+    const kind = hit.length ? (hit.some((b) => b.tone === "danger") ? "bad" : "warn") : prepared ? "ok" : "warn";
+    return itemRow({ kind, label, title: hit[0] ? `${hit[0].action} (${hit[0].category}:${hit[0].code})` : "", hidden: kind === "ok" ? "In place: " : "Outstanding: ", compact: true });
+  });
+  const rest = reqs.filter((b) => !used.has(b)).map((b) => itemRow({ kind: b.tone === "danger" ? "bad" : "warn", label: b.label, title: `${b.action} (${b.category}:${b.code})`, hidden: "Outstanding: ", compact: true }));
+  return [...rows, ...rest];
+}
+
 /** Narrow pipeline: one segment per step, in the order the work happens. */
-function stepsHtml(s) {
+function stepsHtml(s, entryRule = "") {
   const entryOk = s.dataReady && s.authorized;
   const kind = (info, done) => (done ? "done" : info.tone === "danger" ? "bad" : info.tone === "warning" ? "warn" : "todo");
   const steps = [
     ["Prepare", "Preparation", kind(s.preparation, s.preparation.tone === "success"), `${s.preparation.label} (${s.counts.complete ?? 0}/${s.counts.required ?? 0} items)`],
     ["Validate", "Validation", kind(s.validation, s.validation.tone === "success"), s.validation.label],
     ["Approve", "Approval", kind(s.approval, s.approval.tone === "success"), s.approval.label],
-    ["Enter", "Portal entry", kind({ tone: s.dataReady && !s.authorized ? "warning" : "neutral" }, entryOk), `${s.dataReady ? "Data ready" : "Not ready"}, ${s.authorized ? "authorised" : "not authorised"}. ${s.entryNote}`],
+    ["Enter", "Portal entry", kind({ tone: s.dataReady && !s.authorized ? "warning" : "neutral" }, entryOk), `${s.dataReady ? "Data ready" : "Not ready"}, ${s.authorized ? "authorised" : "not authorised"}. ${s.entryNote}${entryRule}`],
     ["Verify", "Verified on portal", kind(s.portal, s.portalVerified), s.portal.label],
   ];
   return `<ol class="eap-steps">${steps.map(([short, full, st, text]) => `<li class="eap-step" data-state="${st}" title="${esc(`${full}: ${text}`)}"><span class="eap-step-bar" aria-hidden="true"></span><span class="eap-step-name" aria-hidden="true">${esc(short)}</span><span class="eap-visually-hidden">${esc(`${full}: ${text}`)}</span></li>`).join("")}</ol>`;
 }
 
-function laneHtml({ key, name, tab, summary, steps, rows, reqs }) {
+function laneHtml({ key, name, tab, summary, steps, rows, reqs, stageRows = null }) {
   const link = tab ? `<button type="button" class="eap-link" data-eap-open-tab="${esc(tab)}">Open<span aria-hidden="true"> \u203a</span></button>` : "";
-  const list = [...rows, ...reqs.map(requirementRow)];
+  const list = stageRows ? stageRows : [...rows, ...reqs.map(requirementRow)];
   const body = list.length ? list.join("") : itemRow({ kind: "ok", label: "Nothing outstanding" });
   return `<section class="eap-group eap-lane" data-lane-key="${esc(key)}" aria-labelledby="eapLane-${esc(key)}">
     <header class="eap-group-head"><h3 class="eap-group-title" id="eapLane-${esc(key)}">${esc(name)}</h3>${summary ? `<span class="eap-asof">${esc(summary)}</span>` : ""}${link}</header>
-    <div class="eap-lane-body">${steps || ""}<ul class="eap-chklist">${body}</ul></div>
+    <div class="eap-lane-body">${steps || ""}<ul class="eap-chklist${stageRows ? " eap-chklist--grid" : ""}">${body}</ul></div>
   </section>`;
 }
 
 export function boardHtml(item, { portalAvailable = false } = {}) {
+  const entryRule = ` Being ready is not permission to enter: entry also needs authorisation for this product, a trusted preflight and the SASV desktop app.${portalAvailable ? "" : " This web version shows status only."}`;
   const buckets = { details: [], composition: [], qc: [], documents: [], other: [] };
   for (const b of allBlockers(item)) (buckets[LANE_OF_TAB[b.tab]] || buckets.other).push(b);
   const lanes = stageList(item).map((s) => ({
@@ -150,9 +197,10 @@ export function boardHtml(item, { portalAvailable = false } = {}) {
     name: s.label,
     tab: s.tab,
     summary: "",
-    steps: stepsHtml(s),
+    steps: stepsHtml(s, entryRule),
     rows: [],
     reqs: buckets[s.tab] || [],
+    stageRows: stageItemRows(s.tab, s.preparation.tone === "success", buckets[s.tab] || []),
   }));
   const d = documentsStateOf(item);
   const docRow = (label, info, ok) => itemRow({ kind: ok ? "ok" : info.tone === "danger" ? "bad" : "warn", label, state: info.label, hidden: `${label}: ` });
@@ -166,8 +214,7 @@ export function boardHtml(item, { portalAvailable = false } = {}) {
     reqs: buckets.documents,
   });
   if (buckets.other.length) lanes.push({ key: "other", name: "Readiness and identity", tab: null, summary: "", steps: "", rows: [], reqs: buckets.other });
-  return `<div class="eap-board" role="group" aria-label="Where this product stands and what is outstanding">${lanes.map(laneHtml).join("")}</div>
-  <p class="eap-muted eap-note eap-board-note">Being ready is not permission to enter. Entry also needs authorisation for this product, a trusted preflight, and the SASV desktop app.${portalAvailable ? "" : " This web version shows status only: open the product in the SASV desktop app (Windows) to enter data on the portal."}</p>`;
+  return `<div class="eap-board" role="group" aria-label="Where this product stands and what is outstanding">${lanes.map(laneHtml).join("")}</div>`;
 }
 
 function stageCell(info) {
