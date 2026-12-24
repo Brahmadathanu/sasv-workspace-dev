@@ -90,7 +90,7 @@ if (writeManifest) {
   if (!man.base.PRE.size) { fail('image manifest is empty'); }
   const same = (name, got, want) => {
     const g = new Map(got.map((l) => [keyOf(l), l]));
-    for (const [k, l] of want) if (g.get(k) !== l) fail(`${name}: expected ${l}`);
+    for (const [k, l] of want) if (g.get(k) !== l) { fail(`${name}: expected ${l}`); if (g.has(k)) console.error(`ACTUAL ${name}: ${g.get(k)}`); }
     for (const [k, l] of g) if (!want.has(k)) fail(`${name}: unexpected ${l}`);
   };
   same('PRE image vs committed manifest', pre, effective(man, 'PRE'));
