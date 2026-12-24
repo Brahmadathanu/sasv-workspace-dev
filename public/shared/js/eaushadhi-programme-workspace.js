@@ -152,16 +152,22 @@ const STAGE_ITEMS = {
  * data is prepared; until then it stays crossed, because "nothing reported" is not "filled in". Requirements that match no
  * item (awaiting verification, stale approval and so on) are listed after them by name, so nothing the server reports is hidden.
  */
-function stageItemRows(tab, prepared, reqs) {
+function itemRowsFor(defs, reqs, { compact = true } = {}) {
   const used = new Set();
-  const rows = (STAGE_ITEMS[tab] || []).map(([label, codes]) => {
+  const rows = defs.map(([label, codes, ok, state = ""]) => {
     const hit = reqs.filter((b) => codes.includes(b.code));
     hit.forEach((b) => used.add(b));
-    const kind = hit.length ? (hit.some((b) => b.tone === "danger") ? "bad" : "warn") : prepared ? "ok" : "warn";
-    return itemRow({ kind, label, title: hit[0] ? `${hit[0].action} (${hit[0].category}:${hit[0].code})` : "", hidden: kind === "ok" ? "In place: " : "Outstanding: ", compact: true });
+    const kind = hit.length ? (hit.some((b) => b.tone === "danger") ? "bad" : "warn") : ok ? "ok" : "warn";
+    // A requirement that matches an item is shown by that item's cross (its wording goes to the hover and, if the item has none, a short note).
+    const sub = kind !== "ok" && hit[0] && hit[0].label.toLowerCase() !== `${label} missing`.toLowerCase() && !hit[0].label.toLowerCase().startsWith(label.toLowerCase()) ? hit[0].label : "";
+    return itemRow({ kind, label, sub, state: kind === "ok" ? state : state, title: hit[0] ? `${hit[0].action} (${hit[0].category}:${hit[0].code})` : "", hidden: kind === "ok" ? "In place: " : "Outstanding: ", compact });
   });
-  const rest = reqs.filter((b) => !used.has(b)).map((b) => itemRow({ kind: b.tone === "danger" ? "bad" : "warn", label: b.label, title: `${b.action} (${b.category}:${b.code})`, hidden: "Outstanding: ", compact: true }));
+  const rest = reqs.filter((b) => !used.has(b)).map((b) => itemRow({ kind: b.tone === "danger" ? "bad" : "warn", label: b.label, title: `${b.action} (${b.category}:${b.code})`, hidden: "Outstanding: ", compact }));
   return [...rows, ...rest];
+}
+
+function stageItemRows(tab, prepared, reqs) {
+  return itemRowsFor((STAGE_ITEMS[tab] || []).map(([label, codes]) => [label, codes, prepared]), reqs);
 }
 
 /** Narrow pipeline: one segment per step, in the order the work happens. */
@@ -178,13 +184,13 @@ function stepsHtml(s, entryRule = "") {
   return `<ol class="eap-steps">${steps.map(([short, full, st, text]) => `<li class="eap-step" data-state="${st}" title="${esc(`${full}: ${text}`)}"><span class="eap-step-bar" aria-hidden="true"></span><span class="eap-step-name" aria-hidden="true">${esc(short)}</span><span class="eap-visually-hidden">${esc(`${full}: ${text}`)}</span></li>`).join("")}</ol>`;
 }
 
-function laneHtml({ key, name, tab, summary, steps, rows, reqs, stageRows = null }) {
+function laneHtml({ key, name, tab, summary, steps, rows, reqs, stageRows = null, grid = true }) {
   const link = tab ? `<button type="button" class="eap-link" data-eap-open-tab="${esc(tab)}">Open<span aria-hidden="true"> \u203a</span></button>` : "";
   const list = stageRows ? stageRows : [...rows, ...reqs.map(requirementRow)];
   const body = list.length ? list.join("") : itemRow({ kind: "ok", label: "Nothing outstanding" });
   return `<section class="eap-group eap-lane" data-lane-key="${esc(key)}" aria-labelledby="eapLane-${esc(key)}">
     <header class="eap-group-head"><h3 class="eap-group-title" id="eapLane-${esc(key)}">${esc(name)}</h3>${summary ? `<span class="eap-asof">${esc(summary)}</span>` : ""}${link}</header>
-    <div class="eap-lane-body">${steps || ""}<ul class="eap-chklist${stageRows ? " eap-chklist--grid" : ""}">${body}</ul></div>
+    <div class="eap-lane-body">${steps || ""}<ul class="eap-chklist${stageRows && grid ? " eap-chklist--grid" : ""}">${body}</ul></div>
   </section>`;
 }
 
@@ -203,17 +209,18 @@ export function boardHtml(item, { portalAvailable = false } = {}) {
     stageRows: stageItemRows(s.tab, s.preparation.tone === "success", buckets[s.tab] || []),
   }));
   const d = documentsStateOf(item);
-  const docRow = (label, info, ok) => itemRow({ kind: ok ? "ok" : info.tone === "danger" ? "bad" : "warn", label, state: info.label, hidden: `${label}: ` });
-  lanes.push({
-    key: "documents",
-    name: "Documents",
-    tab: "documents",
-    summary: "",
-    steps: "",
-    rows: [docRow("Approved product copy", d.approved, d.approved.tone === "success" || d.approved.code === "REGISTERED"), ...(d.supportRequired ? [docRow("Shelf-life support", d.support, d.support.tone === "success")] : [])],
-    reqs: buckets.documents,
-  });
-  if (buckets.other.length) lanes.push({ key: "other", name: "Readiness and identity", tab: null, summary: "", steps: "", rows: [], reqs: buckets.other });
+  const docDefs = [["Approved product copy", ["APPROVED_PRODUCT_COPY_MISSING", "ATTACHMENT_INTEGRITY_UNVERIFIED"], d.approved.tone === "success" || d.approved.code === "REGISTERED", d.approved.label]];
+  if (d.supportRequired) docDefs.push(["Shelf-life support", ["SHELF_LIFE_SUPPORT_DOCUMENT_MISSING", "SHELF_LIFE_SUPPORT_DOCUMENT_INTEGRITY_FAILED", "SHELF_LIFE_SUPPORT_DOCUMENT_BYTES_UNVERIFIED"], d.support.tone === "success", d.support.label]);
+  lanes.push({ key: "documents", name: "Documents", tab: "documents", summary: "", steps: "", rows: [], reqs: [], stageRows: itemRowsFor(docDefs, buckets.documents, { compact: false }), grid: false });
+  // Licence and portal: the things that sit around the three data stages. Each row ticks when nothing is reported against it.
+  const o = buckets.other;
+  const licenceDefs = [
+    ["Licence identity", o.filter((b) => b.category === "IDENTITY").map((b) => b.code), true],
+    ["Portal outcome reconciled", o.filter((b) => b.category === "EXECUTION").map((b) => b.code), true],
+    ["Portal check up to date", o.filter((b) => ["SOURCE_CHANGED_AFTER_PORTAL_VERIFICATION", "QC_PORTAL_VERIFICATION_PENDING"].includes(b.code) || b.category === "STALE").map((b) => b.code), true],
+    ["No portal run in progress", o.filter((b) => b.category === "IN_FLIGHT" || b.code === "ACTIVE_RUN").map((b) => b.code), true],
+  ];
+  lanes.push({ key: "licence", name: "Licence and portal", tab: "readiness", summary: "", steps: "", rows: [], reqs: [], stageRows: itemRowsFor(licenceDefs, o, { compact: false }), grid: false });
   return `<div class="eap-board" role="group" aria-label="Where this product stands and what is outstanding">${lanes.map(laneHtml).join("")}</div>`;
 }
 

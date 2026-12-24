@@ -5479,3 +5479,11 @@ body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-step { flex
 .eap-chklist--grid .eap-chk + .eap-chk { border-top: 0; }
 .eap-chk--c { align-items: center; padding: 3px 0; }
 .eap-chk--c .eap-box { margin-top: 0; }
+
+/* ---- R18: summary cards (Next step, Licence and portal) read differently from the three data cards ---- */
+#tab-overview .eap-status-card,
+#tab-overview .eap-lane[data-lane-key="licence"] { background: var(--sasv-info-bg); border-color: var(--sasv-info-border); }
+#tab-overview .eap-status-card .eap-group-head,
+#tab-overview .eap-lane[data-lane-key="licence"] .eap-group-head { background: transparent; border-bottom-color: var(--sasv-info-border); }
+#tab-overview .eap-status-card .eap-next-row { background: transparent; }
+#tab-overview .eap-lane[data-lane-key="licence"] .eap-box--ok rect { fill: var(--sasv-surface); }
