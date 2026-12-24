@@ -2,7 +2,7 @@
 
 Date: 2026-12-23. Reviewed head: `1e1cfea33aa99d99a67f00d76e85c41229313422` (PR #677, accepted in comment 7988247627). Production project `qhmoqtxpeasamtlxaoak`.
 
-**Status: PARTIAL. Deployed and acquiring; blank-quantity policy decision outstanding. Bulk consumption recovery is paused on purpose.**
+**Status: COMPLETE for acquisition and recovery of the current financial year (see section 11); two genuine data exceptions remain (section 12). Sections 1 to 10 are the first-pass receipt of 2026-12-23; sections 11 onward record the owner-approved correction and recovery.**
 
 ## 1. Preflight (before the agent stop)
 0 queued or in-progress `etl_jobs`, 0 waiting locks, 0 applied versions, planner md5 `ad06a1eb9790a84101a4a53752bea7f4`, latest ledger `20261222153000`, agent `v5.13`.
@@ -48,3 +48,40 @@ Last 3 hours: 26 jobs, all done. No failed jobs, no waiting locks, no slow activ
 
 ## 10. Not done, by instruction
 No merge of stacked PRs, no client, SW or Electron change, #641 stays open pending ChatGPT's verification.
+
+## 11. Blank-quantity correction, recovery and recurring acquisition (2026-12-23 to 2026-12-24)
+
+**Owner decision (verified in Tally by the owner):** reported stock quantities are correct; a blank closing quantity is genuine zero stock; a blank monthly outward quantity is zero consumption.
+
+**Parser correction** (changeset `tools/tally-agent-canonical/changesets/ind-canonical-641-blank-zero`, 3 files; the reviewed v1 changeset is unchanged):
+- Stock: a listed closing block with a blank quantity is stored REPORTED 0 (`blank_zero_items` counted). An item with no closing block, a blank rate, an invalid report stay unknown or rejected; a report with no printed quantity at all is still rejected (`NO_QUANTITIES`).
+- Monthly: `BLANK_MONTH_POLICY = "ZERO_LISTED"`; a listed month with a blank outward quantity is `NO_MOVEMENT_LISTED` with outward 0. Unlisted months still reject the whole report.
+- 71 focused tests pass. Installed with the agent stopped (backup `_ind641_backup_20261223T161537Z`), verified UP_TO_DATE, heartbeat afterwards `v5.14-ind641`. No migration applied earlier was edited.
+
+**Reprocessing through the governed publishers:** today's stock re-fetched and republished (new runs; IND 64 of 64 REPORTED: 60 zero, 4 positive, rates unknown for the 60 zero items; FUEL 6 of 6), and the 11 previously acquired items re-acquired with replace. Replaced rows are archived by the database.
+
+**Scope limit (owner instruction):** current financial year only (company `SASV 2026-2027`, April to November 2026). FY2025-26 was not requested: the group rename is days old and the previous year's company is not reachable through the XML API.
+
+**Recovery result (checked 2026-12-24 02:35 UTC):** `ind_monthly_coverage_v1` for 2026-04 to 2026-11 shows 70 expected, 70 observed, 0 missing for every month (560 rows: 68 REPORTED, 492 NO_MOVEMENT_LISTED, all OBSERVED, 0 negative, 0 legacy rows). 81 monthly publication runs, 0 rejected. The recovery driver finished and removed itself.
+
+**Migrations (new, forward-only, applied atomically per statement and ledgered):**
+- `20261223183000_ind_monthly_recurring_acquisition_641`: wrapper `app_private.ind_enqueue_closed_months_v1()` and cron `ind_monthly_consumption_closed_months_daily` (21:50 UTC, last 3 closed months, 10 items per month per run, reviewed enqueuer, backlog guard).
+- `20261223190000_ind_monthly_recurring_current_fy_only_641`: restricts the wrapper to the current financial year (never an earlier company).
+- `20261223193000_ind_fy_recovery_driver_641`: self-terminating bounded recovery cron (`*/10`), finished and unscheduled.
+Cron interplay checked: the recurring job runs at 21:50 UTC, clear of the daily preflight enqueues (00:00, 02:00, 02:30 UTC) and the stock push (03:00 to 04:00 UTC); monthly jobs run at agent priority 20 and 25 against 1 for daily jobs. Its first scheduled run (2026-12-23 21:50 UTC) succeeded. Rollback: `scripts/ind-canonical-641/ind-monthly-recurring-641-rollback.sql`.
+**Known limit:** March closes on 1 April, when the new financial year is already current, so March is not requested automatically; it needs a deliberate request while the old company is reachable.
+
+## 12. Verification and remaining genuine exceptions
+
+Verified: stock for 2026-12-24 is 70 of 70 items, none unknown; latest and current-position rows use the canonical table only; no retired job types created in 24 hours; scheduled daily preflight jobs produce `PARSE_IND_STOCK_SNAPSHOT`; no stuck jobs, waiting locks or slow queries; 0 cron failures in 24 hours; canonical tables 11 MB and 624 kB. Two older `FETCH_XML` error jobs (2026-12-17 and 2026-12-19) pre-date the cutover and are unrelated.
+
+Planner (shared core, 2026-12): 29 items assessed, **0 AUTO_ELIGIBLE**; EI indirect-material priority is **NOT_ESTABLISHED**. Two causes, both outside the code:
+
+1. **Mapping master (6 items gated STOCK_MAPPING_REVIEW, plus 2 unmapped Tally items).** Six inventory items still carry an old Tally name as a second mapped alias that the current report no longer lists (Absorbent Cotton Wool IP: `Surgical Cotton - 300 G (400 G)`, `Absorbent Surgical Cotton`; Copier Paper - A4: `A4 Paper Bundle`; Finger Grip: `Finger Cap`; Note Book - College / A4: `Note Book School Size`; Note Book - School: `Note Book College Size`; Stapler Pin No. 10: `Stapler Pin No. 10`). By the reviewed all-or-nothing rule their stock is therefore unknown. Two items in today's report have no mapping: `Copier Paper - A5 (80 GSM)` and `Bleaching powder`. Resolving these is a mapping-master decision (retire or ignore the stale aliases, map the two items) and was not made here.
+2. **Demand source (23 items gated IND_DEMAND_SOURCE_REVIEW).** The reviewed rule needs 12 observed closed months of history, or an operator plan, for the 12-month window. Only April to November 2026 (8 months) can be acquired; December 2025 to March 2026 is not reachable. No operator plan exists for these items. The window reaches 12 observed months only after March 2027 is captured (see the known limit above). Options for the owner: enter operator plans for the IND items, or approve a reviewed change to the 12-month rule. Neither was changed.
+
+PEC was checked through the shared core (`app_private.ind_requirement_core_v1`), the same calculation `proc_pec_s5_unified_plan` and the EI section call; the public function itself needs an authenticated PEC reader and was not exercised.
+
+## 13. Closure
+
+Not merged, no client, service worker, module registry or Electron change, #641 stays open pending ChatGPT's verification of this receipt.
