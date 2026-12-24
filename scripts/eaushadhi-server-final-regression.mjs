@@ -35,12 +35,11 @@ const NATIVE_PREP_MIGRATIONS = [
 ];
 const ALLOWED = [
   /^supabase\/migrations\/[^/]*_eaushadhi_[^/]*\.sql$/, /^supabase\/migrations\/[^/]*_wp07_[^/]*\.sql$/,
-  /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/functions\/eaushadhi-support-doc-verify\/index\.ts$/, /^supabase\/config\.toml$/, /^supabase\/tests\/eaushadhi\//,
+  /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/functions\/eaushadhi-support-doc-verify\/index\.ts$/, /^supabase\/tests\/eaushadhi\//,
   /^supabase\/migrations\/20260901144223_create_regulatory_foundation\.sql$/,
   /^supabase\/migrations\/20260901150723_add_immutable_source_capture_and_relational_resolution\.sql$/,
-  /^scripts\/eaushadhi-server-[^/]*\.mjs$/, /^docs\/eaushadhi\//,
+  /^scripts\/eaushadhi-server-[^/]*\.mjs$/, /^scripts\/eaushadhi-native-prep-s6-manifest\.mjs$/, /^scripts\/eaushadhi-sql\//, /^docs\/eaushadhi\//,
   /^\.github\/workflows\/eaushadhi-server-regression-pg16-pg17\.yml$/,
-  /^scripts\/wp10-g2-safeguards\/(ei-approved-delta|source\.test)\.mjs$/,
 ];
 
 let failures = 0, totalAsserts = 0;
