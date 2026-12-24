@@ -1,6 +1,6 @@
 # E-Aushadhi — Consolidated Server Correction Plan: Canonical Document Model
 
-Status: **PLAN FOR INDEPENDENT REVIEW (revision 2, incorporating the owner refinements of 2026-12-24). Nothing in this document has been applied.** No production change, migration, Edge deployment, storage operation or portal action was made. All production access for this plan was SELECT-only (project `qhmoqtxpeasamtlxaoak`, audit date 2026-12-24, migration ledger head `20261224100000`). The Composition tab remains on hold.
+Status: **PLAN FOR INDEPENDENT REVIEW (revision 3: owner refinements and the G-0 portal observations of 2026-12-24 incorporated). Nothing in this document has been applied.** No production change, migration, Edge deployment, storage operation or portal action was made. All production access for this plan was SELECT-only (project `qhmoqtxpeasamtlxaoak`, audit date 2026-12-24, migration ledger head `20261224100000`). The Composition tab remains on hold.
 
 Authority: owner instruction of 2026-12-24 (two canonical document types; narrowly scoped server reopening).
 
@@ -219,7 +219,7 @@ New or rewritten SQL acceptance: name generator (all kinds, padding, slug edge c
 | D-1 | Keep blocker code `QC_REPORT_EVIDENCE_NOT_BOUND` (no rename) | Keep. |
 | D-2 | Study ordinal `S<ss>` in the name | **Approved by the owner**, as an allocated immutable identifier (4.3). |
 | D-3 | Byte-verify the approved copy | Assessed in section 14: reuse is safe only by generalising the existing reservation, not by adding a second verifier. Recommended as a separately gated Phase 4; **no new verification architecture is created.** |
-| D-4 | Report size cap (2 MiB enforced vs 20 MiB bucket) | **Determined from the portal limit measured in G-0 (section 13)**, then one constant is applied to client, RPC, Edge and storage, with a test asserting all layers agree. |
+| D-4 | Size cap | **Resolved by G-0 (client-side, both portal uploads): 2 MiB = 2 097 152 B.** One constant for stability reports **and** approved copies in client, registration RPC, byte-check/binding, Edge and storage validation, with a test asserting every layer agrees. Server-side portal enforcement remains unobservable (P-U). |
 | D-5 | Requirements for Classical products | **No new Classical requirement is imposed**, and the 132 shelf-life blockers are not removed, until regulatory applicability is established in G-0. |
 | D-6 | `stability_study_document` future role | Leave unused; if populated later it must reference the same asset id. |
 | R-1 | A stability report larger than 2 MiB cannot be bound today | Resolve with D-4 before the first real second report. |
@@ -267,3 +267,22 @@ Superseding A1 is recorded in `CHANGELOG_DECISIONS.md` only when a statutory/reg
 - Cost is moderate (one column and a few conditional branches in four functions, one client flow change, tests) and carries risk to the 262 evidence only if the existing reservation rows were rewritten, which the preservation rule (section 5) forbids; adding a nullable-safe column is additive.
 
 **Recommendation.** Do not include it in Phases 1–3. Schedule it as a separately gated **Phase 4**, designed now so that nothing in Phases 1–3 blocks it (single reservation, kind-ready file naming, one role-by-kind rule). Whether the Edge function keeps its present name or is renamed once it verifies both kinds is decided then; a rename is justified only because the name would otherwise be inaccurate. Permitted approved-copy file types (PDF/JPEG/PNG today) must first be confirmed against the portal in G-0.
+
+## 15. G-0 status (2026-12-24)
+
+Portal observation is complete for what is observable read-only; it is recorded in `evidence/PORTAL_DOCUMENT_REQUIREMENTS_G0_20261224.md`. **G-0 is not closed**: the statutory/regulatory layer has not been supplied, so A1 is not superseded and nothing is removed or imposed.
+
+What the portal evidence establishes (portal behaviour only):
+
+- The portal takes exactly two product files: the Approved Product Copy (Add Product) and the QC Test Report (QC Register). It has no shelf-life support document for the Proprietary product examined.
+- Both uploads are limited to **2 MiB** client-side; the approved copy control accepts **PDF only**; the Test Report control has no client type filter; no filename rule is applied on either page (an unused helper would allow only alphanumerics and dots).
+- The portal distinguishes the classes itself: Classical gets a mandatory shelf-life radio on Product Details and loses the 3- and 6-month accelerated protocols in the QC Register; Proprietary has no shelf-life field on Product Details and all protocols. Both can choose `N/A`, which disables the study fields and the Test Report.
+- The product picker suggests one QC row per product; several batches go in one row.
+
+Consequences for this plan (each additive to, not a replacement of, sections 4-11):
+
+1. **Size and type become governed constants:** 2 MiB for both document kinds in every layer; approved copies restricted to PDF (the module currently also accepts JPEG/PNG, which the portal control would refuse).
+2. **A2 versus the portal's `N/A`:** the module forbids a not-applicable QC Register; the portal permits `N/A`. Which products may lawfully use it is a Layer-2 question, so the plan keeps A2 untouched until answered and defines the stability-report requirement as parameterised by that answer (section 4.4).
+3. **Multiple studies:** internal preparations remain multiple; a mapping rule from several internal studies to the single portal row (probably one "portal-entry study" per product) must be specified before the first second study is created. New open decision **D-7**.
+4. **Filename portability (D-8):** whether the portal rejects underscores server-side is unknown. A controlled, owner-authorised upload check is required before the first live upload; if it fails, the canonical name remains the internal evidence name and a deterministic portal-safe upload name is derived from it (no second stored name).
+5. **Gate G-0 remains open** until the owner supplies the statutory/regulatory source (evidence file, Layer 2). Phases 1-2 may be built and reviewed meanwhile; **Phase 3 (retirement) cannot start before G-0 closes.**
