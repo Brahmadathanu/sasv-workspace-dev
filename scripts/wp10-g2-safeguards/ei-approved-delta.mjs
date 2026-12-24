@@ -740,7 +740,7 @@ export const IND_EI_INTEGRATION_CLIENT_BLOBS = Object.freeze({
   "scripts/ind-canonical-641/ind-canonical-641-rollback-prepare.sql": "82d61acdbc6e9bf7d579100519f11d84793286bf",
   "scripts/ind-canonical-641/ind-canonical-641-rollback.sql": "53598dfb7e47aa8070387ba07f308dbb6becff87",
   "scripts/ind-canonical-641/ind-canonical-641-run.sh": "2af4c57e3cd6056af5543ac8540f662201232b50",
-  "scripts/ind-canonical-641/ind-final-641-acceptance.sql": "946d15ee67abded0dc97c57ae30637eea437b490",
+  "scripts/ind-canonical-641/ind-final-641-acceptance.sql": "e216d2b9206db8bc1e38bd70fcee0d9ceed6836e",
   "scripts/ind-canonical-641/ind-final-641-api.py": "1742122a3df79e698019ad58605a55d695c70bcb",
   "scripts/ind-canonical-641/ind-final-641-deployed-ledger.txt": "a0d504512b322d7e5e9b4f06334c9606470c5b9b",
   "scripts/ind-canonical-641/ind-final-641-http-prep.sql": "127c45ec92fc50f72d54d8d5a268b77374c41334",
@@ -761,7 +761,7 @@ export const IND_EI_INTEGRATION_CLIENT_BLOBS = Object.freeze({
   "scripts/ind-canonical-641/production-views-641.sql": "e32608968a5532986776e0801c78009812c57046",
   "scripts/ind-canonical-641/rollback-atomic-641.sql": "53c652378f5c99e34158df32083324eaf2b7fe14",
   "scripts/ind-canonical-641/verify-merge-sequence-641.sh": "92ef7f1f9d1a39cdce3be80f97f6297a7b36d07b",
-  "scripts/lib/pec-protected-path-guard.mjs": "74d4d742caaff71a8061a8f645c5286f44501b23",
+  "scripts/lib/pec-protected-path-guard.mjs": "ce3074808c3004873cb87f05e814e106cde2cd9a",
   "scripts/mis-c1/ei-stock-fixture.mjs": "e42485e24366e2dcbd7ea5a0751b63bbaceccafb",
   "scripts/mis-g7-reporting/debtor-kyc-overview.test.mjs": "74124dbb828caebd3dd9fc156c2a20e5bfa0be32",
   "scripts/mis-g7-reporting/executive-intelligence-live.test.mjs": "95ba9a2e6d373ebc896408402e5590e14eafa46a",
@@ -815,7 +815,8 @@ export const IND_EI_INTEGRATION_SERVER_BLOBS = Object.freeze({
   "supabase/migrations/20261223183000_ind_monthly_recurring_acquisition_641.sql": "3b0e0eb11b043eb3ab8c30cd7240aa6ff98c5f75",
   "supabase/migrations/20261223190000_ind_monthly_recurring_current_fy_only_641.sql": "66e0e88e343b90db3c911bf073fedb5a553de3cb",
   "supabase/migrations/20261223193000_ind_fy_recovery_driver_641.sql": "09a6ab3106f906dde9a653899e376d672d4ff908",
-  "supabase/migrations/20261224100000_ind_final_planning_correction_641.sql": "46851352272543cf45138b451c626dd9528b8f0c"
+  "supabase/migrations/20261224100000_ind_final_planning_correction_641.sql": "46851352272543cf45138b451c626dd9528b8f0c",
+  "supabase/migrations/20261224150000_periodic_pipeline_gate_alias_fix_641.sql": "2f16bad482d21a47cf8bb00a76cc205fcd6e3de3"
 });
 export const IND_EI_INTEGRATION_CI_BLOBS = Object.freeze({
   ".github/workflows/periodic-reporting.yml": "bb58d1050b27f56f72a0f32ebec2d0d2494d4268"
