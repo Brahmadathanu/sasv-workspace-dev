@@ -2,7 +2,8 @@
 // It only arranges what the server supplied (priorityView): ranks, batch counts, cause distinctions and, where the server supplied them, requirement quantities
 // (gross requirement, stock, eligible open indents, net requirement). Nothing is calculated, estimated or defaulted here: a quantity the server did not supply is
 // a dash with a stated reason, never zero. Physical deficits and allocation conflicts (batch counts) are never presented as procurement requirements.
-import { fmtInt, fmtQty, fmtDate } from "./periodic-reporting-contract.js?v=20261225-pr30";
+import { fmtInt, fmtQty, fmtDate } from "./periodic-reporting-contract.js?v=20261225-pr31";
+import { QTY_STATES } from "./periodic-reporting-evidence.js?v=20261225-pr31";
 
 const q = (v, uom) => (v === null || v === undefined ? "—" : `${fmtQty(v)}${uom ? ` ${uom}` : ""}`);
 export const BASIS = Object.freeze({
@@ -12,22 +13,29 @@ export const BASIS = Object.freeze({
 });
 const NO_QTY = "Requirement quantities for this material kind are not supplied by the server yet, so none are shown. A dash is never a zero.";
 
+const MONTH = (d) => { try { return new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" }); } catch { return d; } };
+/** One scope line for every surface: the planning month and stock date once, then what each unusual state means. */
+function qtyNote(qs, items) {
+  if (!qs || !qs.month) return "";
+  const states = [...new Set(items.map((i) => i.q?.state).filter((x) => x && QTY_STATES[x]))];
+  return `Quantities: procurement plan for ${MONTH(qs.month)}${qs.stockAsOf ? `, stock as of ${fmtDate(qs.stockAsOf)}` : ""}, normal plan. Net of stock and open indents, rounded to the minimum order quantity. Queue allocation deficits are a separate measure and are not added.${states.length ? ` ${states.map((x) => QTY_STATES[x].charAt(0).toUpperCase() + QTY_STATES[x].slice(1)).join(". ")}.` : ""}`;
+}
 /** pv = E.priorityView(doc, n). Returns { kinds: [...] } with one entry per material kind that has a reading, or null. */
 export function matrixModel(pv) {
   if (!pv) return null;
   const kinds = [];
   for (const k of pv.kinds || []) {
-    const hasQty = k.items.some((i) => i.q);
+    const hasQty = k.items.some((i) => i.q && i.q.gross !== null), qs = pv.quantities || null;
     kinds.push({ kind: k.kind, name: k.name, tag: k.kind, basis: BASIS[k.kind], hasQty, shown: k.shown, ranked: k.ranked, complete: k.complete,
       lead: `${fmtInt(k.actionable)} of ${fmtInt(k.assessed)} batches need attention: ${fmtInt(k.deficit)} with a recorded stock deficit, ${fmtInt(k.competing)} competing for the same stock.`,
       cols: hasQty ? ["#", "Material", "Unit", "Batches", "Deficit", "Competing", "Gross requirement", "In stock", "On open indents", "Still to procure"] : ["#", "Material", "Unit", "Batches", "Deficit", "Competing"],
-      rows: k.items.map((i) => ({ rank: i.rank, name: i.name, uom: i.uom || "", provisional: false,
-        cells: [fmtInt(i.rank), i.name, i.uom || "mixed", fmtInt(i.affected), fmtInt(i.deficit), fmtInt(i.competing),
+      rows: k.items.map((i) => ({ rank: i.rank, name: i.name, uom: i.uom || "", provisional: i.q?.state === "PROVISIONAL",
+        cells: [fmtInt(i.rank), i.q?.state === "PROVISIONAL" ? `${i.name} (provisional)` : i.name, i.uom || "mixed", fmtInt(i.affected), fmtInt(i.deficit), fmtInt(i.competing),
           ...(hasQty ? [q(i.q?.gross), q(i.q?.stock), q(i.q?.open), q(i.q?.net)] : [])],
         // the compact line: batch causes first, then the quantities if the server supplied them
-        compact: `${fmtInt(i.affected)} batch${i.affected === 1 ? "" : "es"} · ${fmtInt(i.deficit)} deficit · ${fmtInt(i.competing)} competing${i.q ? ` · ${fmtQty(i.q.net)}${i.uom ? ` ${i.uom}` : ""} to procure` : ""}`,
+        compact: `${fmtInt(i.affected)} batch${i.affected === 1 ? "" : "es"} · ${fmtInt(i.deficit)} deficit · ${fmtInt(i.competing)} competing${i.q?.net !== null && i.q?.net !== undefined ? ` · ${fmtQty(i.q.net)}${i.uom ? ` ${i.uom}` : ""} to procure${i.q.state === "PROVISIONAL" ? " (provisional)" : ""}` : i.q && QTY_STATES[i.q.state] ? ` · ${QTY_STATES[i.q.state]}` : ""}`,
         qty: i.q || null })),
-      note: hasQty ? "" : NO_QTY });
+      note: hasQty ? qtyNote(qs, k.items) : (qs?.note || NO_QTY) });
   }
   const iv = pv.indView;
   if (iv) kinds.push({ kind: "IND", name: "Indirect materials (consumables and fuel)", tag: "IND", basis: BASIS.IND, hasQty: true, shown: iv.shown, ranked: iv.ranked, complete: iv.complete,

@@ -9,6 +9,9 @@ on:
       - 'supabase/migrations/20261222190036_ei_final_closure_evidence_correction_641.sql'
       - 'supabase/migrations/20261223120000_ind_canonical_stock_consumption_641.sql'
       - 'supabase/migrations/20261224100000_ind_final_planning_correction_641.sql'
+      - 'supabase/migrations/20261225100000_material_readiness_content_aware_641.sql'
+      - 'supabase/migrations/20261225110000_material_requirement_quantities_641.sql'
+      - 'supabase/migrations/20261225120000_periodic_report_payload_compaction_641.sql'
       - 'scripts/ind-canonical-641/**'
       - 'docs/executive-intelligence-r2/IND_CANONICAL_CUTOVER_PACKAGE_20261223.md'
       - 'docs/executive-intelligence-r2/IND_FINAL_SERVER_CORRECTION_*'
@@ -166,3 +169,19 @@ jobs:
           set -euo pipefail
           bash scripts/ind-canonical-641/ind-final-641-probe-selftest.sh | tee "$RUNNER_TEMP/probe-selftest.out"
           grep -q IND_FINAL_641_PROBE_SELFTEST_PASS "$RUNNER_TEMP/probe-selftest.out"
+
+      - name: R3 server package - readiness, quantities and payload compaction acceptance with rollbacks (#641)
+        env:
+          PGHOST: localhost
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: fixture-only
+        run: |
+          set -euo pipefail
+          for part in readiness quantities compaction; do
+            bash scripts/ind-canonical-641/r3-${part}-641-run.sh | tee "$RUNNER_TEMP/r3-${part}.out"
+          done
+          grep -q R3_P1_READINESS_PASS "$RUNNER_TEMP/r3-readiness.out"
+          grep -q R3_P1_ROLLBACK_PASS "$RUNNER_TEMP/r3-readiness.out"
+          grep -q R3_P2_QUANTITIES_PASS "$RUNNER_TEMP/r3-quantities.out"
+          grep -q R3_P3_COMPACTION_PASS "$RUNNER_TEMP/r3-compaction.out"

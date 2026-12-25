@@ -60,6 +60,17 @@ test("migration guard negative regression: any other addition, modification, del
   assert.equal(migrationViolations([{ status: "A", path: p1, blob: b1 }, { status: "A", path: "supabase/migrations/extra.sql", blob: b2 }]).length, 1, "one approved addition does not excuse another");
 });
 
+test("R3: after the report, the one requirement-quantities read is made once and exports are available after it", async () => {
+  const blocks = { 901: { state: "ESTABLISHED", gate: "AUTO_ELIGIBLE", uom: "Kg", gross_required_qty: 123, stock_qty: 45, mrp_net_qty: 78, outstanding_indent_qty: 30, net_requirement_qty: 48, moq_qty: 25 }, 902: { state: "REVIEW_REQUIRED", gate: "STOCK_MAPPING_REVIEW", gross_required_qty: 31 } };
+  const quantities = { section: "material_quantities", status: "PARTIAL", reason: "PLANNING_EVIDENCE_NOT_PHYSICAL_SHORTAGE", data: { contract: "MATERIAL_REQUIREMENT_QUANTITIES_V1", state: "PARTIAL", planning_month: "2026-12-01", stock_as_of: "2026-12-25", scope: "NORMAL_PROCUREMENT_PLAN", method: "plan", basis: "x", counts: {}, items: { RM: blocks, PM: {} } } };
+  const app = await open({ open: true, mockOptions: { final: true, ind: true, quantities } });
+  const p = app.page;
+  await p.click('.pr-lens [data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc"); await p.waitForTimeout(500);
+  const calls = app.mock.st.calls.filter((c) => /^ei_periodic_/.test(c.name));
+  assert.deepEqual(calls.map((c) => c.name), ["ei_periodic_report_document_v1", "ei_periodic_report_section_v1"]); assert.equal(calls[1].args.p_section, "material_quantities");
+  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isEnabled(), true, "exports are available once the quantities have been read");
+  await app.close();
+});
 test("issuer: Periodic Reporting is the eighth lens at full width; Generate Report makes one on-demand read and stores nothing; leaving the lens clears it", async () => {
   const app = await open({ open: true });
   const p = app.page;
@@ -71,7 +82,8 @@ test("issuer: Periodic Reporting is the eighth lens at full width; Generate Repo
   await p.click('[data-act="run"]');
   await p.waitForSelector(".pr-lens .pr-doc");
   await p.waitForSelector(".pr-lens .pr-gen", { state: "detached", timeout: 40000 });
-  assert.deepEqual(app.mock.st.calls.filter((c) => /^ei_periodic_/.test(c.name)).map((c) => c.name), ["ei_periodic_report_document_v1"], "one complete non-persistent document read; no snapshot, page, section or publication call");
+  assert.deepEqual(app.mock.st.calls.filter((c) => /^ei_periodic_/.test(c.name)).map((c) => c.name), ["ei_periodic_report_document_v1", "ei_periodic_report_section_v1"], "one complete non-persistent document read, then the one on-demand requirement-quantities read; no snapshot, page or publication call");
+  assert.equal(app.mock.st.calls.filter((c) => c.name === "ei_periodic_report_section_v1").every((c) => c.args.p_section === "material_quantities"), true);
   assert.equal(app.mock.st.snapshots.size, 0);
   const w = await p.evaluate(() => ({ doc: document.querySelector(".pr-lens .pr-doc").getBoundingClientRect().width, card: document.querySelector(".ei-shell .detail-section").getBoundingClientRect().width }));
   assert.ok(w.doc > w.card * 0.9, `report uses the available width (${Math.round(w.doc)} of ${Math.round(w.card)})`);
@@ -103,7 +115,7 @@ test("no saved copies, archive, frozen or publication surface; no browser storag
   const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 120000 }), p.click('.pr-lens [data-act="pdf"]')]);
   assert.match(dl.suggestedFilename(), /^SASV-weekly-\d{4}-\d{2}-\d{2}\.pdf$/);
   const server = app.mock.st.calls.filter((c) => /^ei_periodic_/.test(c.name));
-  assert.deepEqual(server.map((c) => c.name), ["ei_periodic_report_document_v1"], "the same in-memory document served the screen, the image and the PDF");
+  assert.deepEqual(server.map((c) => c.name), ["ei_periodic_report_document_v1", "ei_periodic_report_section_v1"], "the same in-memory document (and its one requirement-quantities read) served the screen, the image and the PDF");
   const stored = await p.evaluate(async () => ({ local: Object.keys(localStorage).filter((k) => /periodic|report/i.test(k)), session: Object.keys(sessionStorage).filter((k) => /periodic|report/i.test(k)), idb: (indexedDB.databases ? (await indexedDB.databases()).map((d) => d.name).filter((n) => /periodic|report/i.test(n || "")) : []) }));
   assert.deepEqual(stored, { local: [], session: [], idb: [] }, "nothing about the report is persisted in the browser");
   await app.close();

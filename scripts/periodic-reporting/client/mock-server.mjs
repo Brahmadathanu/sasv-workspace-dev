@@ -11,7 +11,7 @@ const err = (status, code, message) => ({ status, text: JSON.stringify({ code, m
 const ok = (body) => ({ status: 200, text: toText(body) });
 
 export function createMock(opts = {}) {
-  const st = { caps: opts.caps || "issuer", generateDelayMs: opts.generateDelayMs ?? 0, calls: [], snapshots: new Map(), seq: 0, wipState: opts.wipState || "none", failGenerate: null, failDocument: null, documentDelayMs: opts.documentDelayMs ?? 0, withheld: opts.withheld || [], withoutCosting: !!opts.withoutCosting, now: opts.now || "2026-12-15T23:13:45+05:30", pageFailAt: null, staleEvidence: opts.staleEvidence || null, readiness: opts.readiness || null, noRequestRight: !!opts.noRequestRight };
+  const st = { quantities: opts.quantities || null, caps: opts.caps || "issuer", generateDelayMs: opts.generateDelayMs ?? 0, calls: [], snapshots: new Map(), seq: 0, wipState: opts.wipState || "none", failGenerate: null, failDocument: null, documentDelayMs: opts.documentDelayMs ?? 0, withheld: opts.withheld || [], withoutCosting: !!opts.withoutCosting, now: opts.now || "2026-12-15T23:13:45+05:30", pageFailAt: null, staleEvidence: opts.staleEvidence || null, readiness: opts.readiness || null, noRequestRight: !!opts.noRequestRight };
   const clock = () => new Date().toISOString();
   const kindOk = (kind, end) => {
     if (!["daily", "weekly", "monthly", "wip"].includes(kind) || !isDate(end)) return false;
@@ -43,6 +43,7 @@ export function createMock(opts = {}) {
     if (name === "ei_periodic_report_section_v1") {
       if (!kindOk(args.p_kind, args.p_end)) return err(400, "22023", "Invalid closed reporting period");
       if (!(args.p_limit >= 1 && args.p_limit <= 200) || args.p_offset < 0 || args.p_offset > 20000) return err(400, "22023", "Invalid page");
+      if (args.p_section === "material_quantities" && st.quantities) return ok(st.quantities); // the on-demand requirement quantities (R3); absent = an older server
       const { S } = sectionsFor(args.p_kind, args.p_end);
       if ((args.p_kind === "wip") !== (args.p_section === "wip") || !S[args.p_section]) return err(400, "22023", "Invalid section");
       return ok(slice(S[args.p_section], args.p_limit, args.p_offset));

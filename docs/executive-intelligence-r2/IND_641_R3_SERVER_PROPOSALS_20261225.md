@@ -1,5 +1,7 @@
 # IND #641 · PR #682 refinement round: server findings and proposals (25 Dec 2026)
 
+> **Update 2026-12-25:** P1, P2 and P3 were approved and implemented (not applied). See `IND_641_R3_SERVER_DEPLOYMENT_RECEIPT_20261225.md`. P2 is served as an on-demand section rather than inside the report document.
+
 **Status: PROPOSAL ONLY. Nothing here has been applied to production. No migration file exists for it.** The SQL below is proposed text kept under `docs/` on purpose, so it cannot be picked up by `db push`. It needs owner approval, a reviewed migration, a rollback script and the same atomic apply as the pipeline alias fix.
 
 All findings were read-only (production `qhmoqtxpeasamtlxaoak`, owner probe account, 25 Dec 2026 about 08:40–08:55 IST).

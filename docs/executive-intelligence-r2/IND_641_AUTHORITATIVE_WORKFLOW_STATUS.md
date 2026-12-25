@@ -4,6 +4,10 @@ This is the **single active status document** for the IND (Indirect Materials an
 All other `IND_*` documents in this folder are **historical evidence** and carry no active instructions. Where one of them disagrees with this page, this page wins.
 Issue #641 remains **open**.
 
+## 0. R3 server package (25 Dec 2026): prepared, NOT applied
+
+P1 (content-aware readiness), P2 (on-demand canonical requirement quantities) and P3 (lossless payload compaction) are implemented as three ordered migrations `20261225100000`, `20261225110000`, `20261225120000` with rollbacks and PostgreSQL 16 and 17 acceptance, and dry-run against production in rolled-back transactions only. **Nothing is applied.** Read `IND_641_R3_SERVER_DEPLOYMENT_RECEIPT_20261225.md` (pins, measurements, deployment order, rollback thresholds, decisions). Another owner PWA acceptance is not requested until the server changes have been reviewed, deployed under separate authorisation and verified.
+
 ## 1. State in one table
 
 | Area | State | Evidence |

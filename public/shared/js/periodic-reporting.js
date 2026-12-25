@@ -5,17 +5,17 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261225-pr30";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261225-pr30";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261225-pr30";
-import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261225-pr30";
-import { readinessOf } from "./periodic-reporting-readiness.js?v=20261225-pr30";
-import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261225-pr30";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261225-pr30";
-import * as ST from "./periodic-reporting-statement.js?v=20261225-pr30";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261225-pr30";
-import * as X from "./periodic-reporting-export.js?v=20261225-pr30";
-import { resolveExporter } from "./periodic-reporting-footer.js?v=20261225-pr30";
+import * as C from "./periodic-reporting-contract.js?v=20261225-pr31";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261225-pr31";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261225-pr31";
+import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261225-pr31";
+import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261225-pr31";
+import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261225-pr31";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261225-pr31";
+import * as ST from "./periodic-reporting-statement.js?v=20261225-pr31";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261225-pr31";
+import * as X from "./periodic-reporting-export.js?v=20261225-pr31";
+import { resolveExporter } from "./periodic-reporting-footer.js?v=20261225-pr31";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()
@@ -36,7 +36,7 @@ const LOCK = () => (S.gen.state === "loading" ? " disabled" : ""); // period and
 const IDLE = () => ({ state: "idle", done: 0, total: 0, at: null });
 function dropReport() {
   try { S.abort?.abort(); } catch { /* ignore */ }
-  S.abort = null; S.inflight = false; S.doc = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; S.diag = null; setDiagOpen(false, false); S.ready = { checking: false, reading: null, until: 0, supported: true, canRequest: true }; annexCache = { key: "", list: [] }; S.docStages = null; S.refusal = null; S.diag = null;
+  S.abort = null; S.inflight = false; S.qtyLoading = false; S.doc = null; S.ctx = null; S.ctxError = null; S.live = {}; S.loading = new Set(); S.liveErrors = {}; S.full = new Set(); S.gen = IDLE(); S.detail = null; S.diag = null; setDiagOpen(false, false); S.ready = { checking: false, reading: null, until: 0, supported: true, canRequest: true }; annexCache = { key: "", list: [] }; S.docStages = null; S.refusal = null; S.diag = null;
 }
 function clearSensitive(reason) { S.epoch++; dropReport(); closeDialog({ restore: false }); S.notice = reason ? { tone: "warn", text: reason } : null; }
 
@@ -147,6 +147,25 @@ async function generateDocument(epoch, stages, keep = false) {
   S.gen = { ...IDLE(), state: "ready", at: S.doc.generated_at };
   render();
   S.diag = { state: "idle" }; schedule();
+  loadQuantities(epoch, kind, end);
+}
+// The requirement quantities (R3): one read after the report, from the procurement planner (never part of the document, which keeps its time budget). Exports wait for it so the screen, the PDF and
+// the infographic all carry the same authoritative values. A failed read is stated as unavailable; it is never presented as zero.
+async function loadQuantities(epoch, kind, end) {
+  const ms = S.doc?.sections?.material_shortages;
+  if (kind === "wip" || !C.hasPayload(ms)) { S.qtyLoading = false; return; }
+  S.qtyLoading = true; render();
+  let sec;
+  try { sec = (await api.materialQuantities(kind, end)).data; }
+  catch (e) {
+    if (epoch !== S.epoch) return;
+    const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
+    if (info.clearState) { S.qtyLoading = false; return handleError(info); }
+    sec = { section: "material_quantities", status: info.kind === "denied" ? "WITHHELD" : "UNAVAILABLE", data: null, client_error: info.kind !== "denied" };
+  }
+  if (epoch !== S.epoch || !S.doc) return;
+  S.doc = { ...S.doc, sections: { ...S.doc.sections, material_quantities: sec } };
+  S.qtyLoading = false; render();
 }
 // One read of the server's list of records to complete, only when the reader asks for it (the report itself stays a single document read). Not part of the document; a failure never affects the report.
 async function loadDiagnostics(epoch) {
@@ -221,6 +240,7 @@ async function checkReadiness(request = false) {
     const { data } = request ? await api.requestRefresh("REPORT_READER_REQUEST") : await api.readiness();
     if (epoch !== S.epoch) return;
     S.ready = { ...S.ready, checking: false, reading: readinessOf(data), until: Date.now() + READY_COOLDOWN_MS, supported: true, canRequest: S.ready.canRequest };
+    if (request) { const o = requestOutcome(data); if (o) S.notice = { tone: o.tone, text: o.text, retry: false }; }
   } catch (e) {
     if (epoch !== S.epoch) return;
     const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);
@@ -360,6 +380,7 @@ const exportRight = (caps = S.access.caps) => caps?.specialized?.export?.view ==
 const stmtReady = () => ST.statementOf(S.doc, S.docStages).state === "OK";
 function exportWhy() {
   if (S.gen.state === "loading") return "Available when the report is ready";
+  if (S.qtyLoading) return "Available when the requirement quantities are ready";
   if (!S.doc) { const m = issuer().missing; return m.length ? `Needs ${m.join(", ")}` : S.gen.state === "ready" ? "Needs full reporting rights" : "Generate the report first"; }
   if (!exportRight()) return "Needs the Finance export right";
   if (S.kind === "wip" && !stmtReady()) return "The statement is not available";

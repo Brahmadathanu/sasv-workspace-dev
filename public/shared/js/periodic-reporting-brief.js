@@ -2,13 +2,13 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261225-pr30";
-import { esc } from "./periodic-reporting-charts.js?v=20261225-pr30";
-import * as M from "./periodic-reporting-model.js?v=20261225-pr30";
-import * as E from "./periodic-reporting-evidence.js?v=20261225-pr30";
-import { footerText } from "./periodic-reporting-footer.js?v=20261225-pr30";
-import { matrixModel } from "./periodic-reporting-matrix.js?v=20261225-pr30";
-import { readinessNote } from "./periodic-reporting-readiness.js?v=20261225-pr30";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261225-pr31";
+import { esc } from "./periodic-reporting-charts.js?v=20261225-pr31";
+import * as M from "./periodic-reporting-model.js?v=20261225-pr31";
+import * as E from "./periodic-reporting-evidence.js?v=20261225-pr31";
+import { footerText } from "./periodic-reporting-footer.js?v=20261225-pr31";
+import { matrixModel } from "./periodic-reporting-matrix.js?v=20261225-pr31";
+import { readinessNote } from "./periodic-reporting-readiness.js?v=20261225-pr31";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -376,7 +376,8 @@ export function dashboardHtml(doc, details = {}, extra = "", matExtra = "") {
 // The briefing as one self-contained block.
 export function briefingHtml(doc, { header = true, footer = true, cls = "", exporter = null } = {}) {
   const cards = infographicCards(doc), by = Object.fromEntries(cards.map((c) => [c.id, c]));
-  const head = header ? `<header class="pb-head"><span class="pb-org">${esc(ORG_NAME)}</span><h1>${esc(KINDS[doc.kind].title)}</h1><p>${esc(briefingDate(doc))}</p></header>` : "";
+  const im = E.interimStatus(doc);
+  const head = header ? `<header class="pb-head"><span class="pb-org">${esc(ORG_NAME)}</span><h1>${esc(KINDS[doc.kind].title)}</h1><p>${esc(briefingDate(doc))}</p>${im.interim ? `<p class="pb-interim" role="note"><b>${esc(im.label)}.</b> ${esc(im.reason)}</p>` : ""}</header>` : "";
   // An exported image carries the verified exporter and the export time; the on-screen briefing keeps the report's own preparation time.
   const foot = footer ? `<footer class="pb-foot">${exporter ? esc(footerText(exporter)) : `Prepared ${esc(fmtInstant(doc.generated_at))}`}</footer>` : "";
   return `<div class="pr-card pr-brief ${cls}" data-card="infographic">${head}${["sales", "production", "fg", "materials", "finance"].map((id) => (by[id] ? cardHtml(by[id]) : "")).join("")}${foot}</div>`;

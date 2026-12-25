@@ -504,6 +504,10 @@ const REVIEWED_IND_EI_INTEGRATION = Object.freeze({
   "supabase/migrations/20261224100000_ind_final_planning_correction_641.sql": Object.freeze({ sha256: "7c81bee362d146eff2e8b1abad10227abc6f798141aabbb4932894834e9eba63", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
   // PROPOSED, NOT YET APPLIED TO PRODUCTION: forward-only correction of the pipeline alias collision (owner approval required before any apply).
   "supabase/migrations/20261224150000_periodic_pipeline_gate_alias_fix_641.sql": Object.freeze({ sha256: "2159b1ebd52373a75e5432ba2170da0dd6ccc483bb36f0cfb92c95292dbfe1fe", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  // PROPOSED, NOT YET APPLIED TO PRODUCTION: R3 server package (readiness content-awareness, requirement quantities, payload compaction); applied only under separate owner authorization, in this order.
+  "supabase/migrations/20261225100000_material_readiness_content_aware_641.sql": Object.freeze({ sha256: "ffe1cafbf8c0ac311a85f1467851ace14bf294e00f3fb052b2bf4c81f60278ba", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  "supabase/migrations/20261225110000_material_requirement_quantities_641.sql": Object.freeze({ sha256: "e565a2e5c608f6ef61f717087b683fbdf7b729bf5a56101bf387dd92277a40ab", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
+  "supabase/migrations/20261225120000_periodic_report_payload_compaction_641.sql": Object.freeze({ sha256: "9ad4977a2c3b2e2be8518a101f6d17cead208b28b5e0f452216d1d1a23182b73", heads: Object.freeze(["claude/ind-ei-integration-641"]) }),
 });
 
 const lfSha256 = (text) => createHash("sha256").update(String(text).replace(/\r\n/g, "\n")).digest("hex");

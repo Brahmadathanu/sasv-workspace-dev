@@ -4,9 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createMock } from "./mock-server.mjs";
-import { createReportApi } from "../../../public/shared/js/periodic-reporting-api.js";
+import { createReportApi, expandSectionData } from "../../../public/shared/js/periodic-reporting-api.js";
 import * as E from "../../../public/shared/js/periodic-reporting-evidence.js";
-import { readinessOf, readinessNote, readinessHtml } from "../../../public/shared/js/periodic-reporting-readiness.js";
+import { readinessOf, readinessNote, readinessHtml, requestOutcome } from "../../../public/shared/js/periodic-reporting-readiness.js";
 import { matrixModel } from "../../../public/shared/js/periodic-reporting-matrix.js";
 import { story } from "../../../public/shared/js/periodic-reporting-story.js";
 import { detailHtml } from "../../../public/shared/js/periodic-reporting-detail.js";
@@ -85,22 +85,62 @@ test("priority matrix: IND shows gross, stock, open indents and net as supplied;
   assert.equal(r0.cells[3], "—"); assert.equal(r0.cells[4], "—"); assert.equal(r0.cells[5], "—", "unavailable evidence is a dash, never 0");
   for (const kind of ["daily", "monthly"]) { const s = surfaces(await get(kind)); assert.match(s.screen, /Gross requirement/); assert.match(s.pdf, /Gross requirement/); assert.match(s.pdf, /On open indents/); assert.match(s.info, /to procure|needed/); }
 });
-test("priority matrix: RM and PM carry quantities only when the server supplies the requirement quantities block", async () => {
+const QS = (items, o = {}) => ({ section: "material_quantities", status: "PARTIAL", reason: "PLANNING_EVIDENCE_NOT_PHYSICAL_SHORTAGE", data: { contract: "MATERIAL_REQUIREMENT_QUANTITIES_V1", state: "PARTIAL", planning_month: "2026-12-01", stock_as_of: "2026-12-25", scope: "NORMAL_PROCUREMENT_PLAN", method: "plan", basis: "x", counts: {}, items, ...o } });
+test("priority matrix: RM and PM carry quantities only from the on-demand requirement quantities section, each with its explicit state", async () => {
   const doc = await get();
   const bare = matrixModel(E.priorityView(doc, 8)).kinds.filter((k) => k.kind !== "IND");
   assert.ok(bare.length, "RM/PM kinds are present"); for (const k of bare) { assert.equal(k.hasQty, false); assert.deepEqual(k.cols, ["#", "Material", "Unit", "Batches", "Deficit", "Competing"]); assert.match(k.note, /not supplied by the server yet/); }
-  const mp = doc.sections.material_shortages.data.material_priority_v1;
-  const kinds = Array.isArray(mp.kinds) ? mp.kinds : Object.values(mp.kinds || mp.categories || {});
-  assert.ok(kinds.length);
-  const d = plain(doc); const k2 = (Array.isArray(d.sections.material_shortages.data.material_priority_v1.kinds) ? d.sections.material_shortages.data.material_priority_v1.kinds : Object.values(d.sections.material_shortages.data.material_priority_v1.kinds || d.sections.material_shortages.data.material_priority_v1.categories));
-  const first = k2[0].items[0]; first.requirement_quantities = Q();
-  const m = matrixModel(E.priorityView(d, 8)).kinds.find((k) => k.hasQty && k.kind !== "IND");
-  assert.ok(m, "a kind with quantities gains the quantity columns"); assert.deepEqual(m.cols.slice(6), ["Gross requirement", "In stock", "On open indents", "Still to procure"]);
+  const d = plain(doc);
+  const blocks = { 901: { state: "ESTABLISHED", gate: "AUTO_ELIGIBLE", uom: "Kg", gross_required_qty: 120, stock_qty: 45, mrp_net_qty: 75, outstanding_indent_qty: 30, net_requirement_qty: 45, moq_qty: 25, queue_basis: { required_from_stock_qty: 70, uncovered_qty: 20 } },
+    902: { state: "REVIEW_REQUIRED", gate: "STOCK_MAPPING_REVIEW", uom: "Kg", gross_required_qty: 30 }, 903: { state: "PROVISIONAL", gate: "MOQ_POLICY_REVIEW", uom: "Kg", gross_required_qty: 70, stock_qty: 41, mrp_net_qty: 29, outstanding_indent_qty: 0, net_requirement_qty: 29 },
+    904: { state: "NOT_IN_PROCUREMENT_PLAN" } };
+  d.sections.material_quantities = QS({ RM: blocks, PM: { 901: blocks[901], 902: blocks[904] } });
+  const mm = matrixModel(E.priorityView(d, 8)), m = mm.kinds.find((k) => k.kind === "RM"), pm = mm.kinds.find((k) => k.kind === "PM");
+  assert.ok(m.hasQty, "a kind with quantities gains the quantity columns"); assert.deepEqual(m.cols.slice(6), ["Gross requirement", "In stock", "On open indents", "Still to procure"]);
   assert.deepEqual(m.rows[0].cells.slice(6), ["120", "45", "30", "45"]);
-  assert.match(m.rows[1]?.cells[6] ?? "—", /—/, "an item without the block shows a dash, not zero");
-  first.requirement_quantities = Q({ net_requirement_qty: -1 }); assert.equal(matrixModel(E.priorityView(d, 8)).kinds.some((k) => k.hasQty && k.kind !== "IND"), false, "a block that does not reconcile is refused whole");
-  first.requirement_quantities = Q({ contract: "OTHER" }); assert.equal(matrixModel(E.priorityView(d, 8)).kinds.some((k) => k.hasQty && k.kind !== "IND"), false, "an unknown contract is ignored");
+  assert.deepEqual(m.rows[1].cells.slice(6), ["30", "—", "—", "—"], "a review state shows only the gross requirement; the rest is a dash, never zero");
+  assert.match(m.rows[2].cells[1], /\(provisional\)/); assert.equal(m.rows[2].provisional, true);
+  assert.deepEqual(pm.rows[1].cells.slice(6), ["—", "—", "—", "—"], "not in the procurement plan: no quantity");
+  assert.match(m.rows[1].compact, /requirement under review/); assert.match(pm.rows[1].compact, /not in the procurement plan/);
+  assert.match(m.note, /procurement plan for December 2026, stock as of/); assert.match(m.note, /not added/);
+  assert.equal(m.rows[0].qty.queue.uncovered, 20, "the queue basis is carried separately and never added to the requirement");
+  // an inconsistent block is refused whole; an unknown contract is not shown; a withheld, failed or unavailable section is stated, never zero
+  d.sections.material_quantities = QS({ RM: { 901: { ...blocks[901], net_requirement_qty: -1 } } });
+  assert.equal(matrixModel(E.priorityView(d, 8)).kinds.find((k) => k.kind === "RM").rows[0].cells.slice(6).join("|"), "", "no quantity columns when the only block does not reconcile");
+  d.sections.material_quantities = QS({}, { contract: "OTHER" }); assert.match(matrixModel(E.priorityView(d, 8)).kinds.find((k) => k.kind === "RM").note, /not in the expected form/);
+  d.sections.material_quantities = { section: "material_quantities", status: "WITHHELD", data: null }; assert.match(matrixModel(E.priorityView(d, 8)).kinds.find((k) => k.kind === "RM").note, /procurement access/);
+  d.sections.material_quantities = { section: "material_quantities", status: "UNAVAILABLE", data: null, client_error: true }; assert.match(matrixModel(E.priorityView(d, 8)).kinds.find((k) => k.kind === "RM").note, /could not be read just now/);
+  d.sections.material_quantities = QS({}, { state: "UNAVAILABLE" }); assert.match(matrixModel(E.priorityView(d, 8)).kinds.find((k) => k.kind === "RM").note, /procurement plan could not be read/);
   assert.match(read("public/shared/js/periodic-reporting-matrix.js"), /never zero|not a zero|dash/);
+});
+test("interim report: exports say so when the material evidence is not current, and only then", async () => {
+  const cur = await get(), stale = plain(cur);
+  assert.equal(E.interimStatus(cur).interim, false);
+  const ev = stale.sections.material_shortages.data.independent_material_evidence; ev.state = "STALE_SOURCE_CHANGED"; ev.freshness = { freshness_state: "STALE_SOURCE_CHANGED", evidence_current: false, calculated_at: "2026-12-24T01:00:00+05:30", source_changed_at: "2026-12-24T09:00:00+05:30", source_changed_detail: { changed_inputs: ["snapshots.public.tally_rm_stock_snapshot"] }, next_eligible_attempt_at: "2026-12-24T09:10:00+05:30" };
+  const im = E.interimStatus(stale); assert.equal(im.interim, true); assert.match(im.label, /^Interim report/); assert.match(im.reason, /not current/);
+  assert.match(text(briefingHtml(stale, { exporter })), /Interim report: material evidence not current/); assert.doesNotMatch(text(briefingHtml(cur, { exporter })), /Interim report/);
+  assert.match(pdfOf(buildReportPdf({ doc: stale, annexures: buildAnnexures(stale), exporter })), /INTERIM REPORT: MATERIAL EVIDENCE NOT CURRENT/); assert.doesNotMatch(pdfOf(buildReportPdf({ doc: cur, annexures: buildAnnexures(cur), exporter })), /INTERIM REPORT/);
+  const r = readinessOf(ev.freshness); assert.match(r.detail, /Changed: raw-material stock\./); assert.match(r.detail, /The next refresh can start at/);
+});
+test("server request outcomes are reported as the server states them", () => {
+  const o = (request_state, extra = {}) => requestOutcome({ request_state, ...extra });
+  assert.match(o("QUEUED_FOR_NEXT_MINUTE_TICK").text, /starts within about a minute/); assert.match(o("ALREADY_QUEUED").text, /already queued/); assert.match(o("REFRESH_RUNNING").text, /running now/);
+  assert.match(o("ALREADY_CURRENT").text, /already current/); const t = o("TOO_SOON", { request_next_eligible_at: "2026-12-25T10:00:00+05:30" }); assert.equal(t.tone, "warn"); assert.match(t.text, /cannot be requested yet/);
+  assert.equal(requestOutcome({}), null); assert.equal(requestOutcome(null), null);
+  const r = readinessOf({ freshness_state: "STALE_AGE", evidence_current: false, refresh_in_progress: true, refresh_running_since: "2026-12-25T09:54:07+05:30", last_success_at: "2026-12-24T01:00:00+05:30" }); assert.equal(r.kind, "RUNNING"); assert.match(r.detail, /started at/);
+});
+test("compacted rows (DEFAULTS_V1) are restored exactly where the response is received", () => {
+  const d = { p: { primary_state: "WIP", cost: { a: 1 } }, n: { ref: { p: { status: "UNAVAILABLE", basis: "B" }, n: { RM: { p: { value: null, unit: "Kg" }, n: {} } } } } };
+  const rows = [{ id: 1, ref: { RM: {} } }, { id: 2, primary_state: "FG_BULK", ref: { status: "PARTIAL", RM: { value: 5 } } }, { id: 3, cost: { a: 2 }, ref: { RM: { unit: "g" } } }];
+  const got = expandSectionData({ rows, row_defaults: d, rows_encoding: "DEFAULTS_V1", total_rows: 3, other: 1 });
+  assert.equal(got.rows_encoding, undefined); assert.equal(got.row_defaults, undefined); assert.equal(got.total_rows, 3);
+  assert.deepEqual(got.rows[0], { id: 1, primary_state: "WIP", cost: { a: 1 }, ref: { status: "UNAVAILABLE", basis: "B", RM: { value: null, unit: "Kg" } } });
+  assert.deepEqual(got.rows[1], { id: 2, primary_state: "FG_BULK", cost: { a: 1 }, ref: { status: "PARTIAL", basis: "B", RM: { value: 5, unit: "Kg" } } });
+  assert.deepEqual(got.rows[2], { id: 3, primary_state: "WIP", cost: { a: 2 }, ref: { status: "UNAVAILABLE", basis: "B", RM: { value: null, unit: "g" } } });
+  const nested = expandSectionData({ rows: [], blocker_evidence: { rows, row_defaults: d, rows_encoding: "DEFAULTS_V1" } }); assert.equal(nested.blocker_evidence.rows.length, 3);
+  const plainData = { rows: [{ a: 1 }], x: 1 }; assert.equal(expandSectionData(plainData), plainData, "uncompacted data is returned untouched");
+  assert.throws(() => expandSectionData({ rows: [{}], rows_encoding: "SOMETHING_ELSE" }), /unknown compact form/);
+  assert.throws(() => expandSectionData({ rows: "x", row_defaults: {}, rows_encoding: "DEFAULTS_V1" }), /unknown compact form/);
 });
 test("infographic keeps the leading three per category; screen and PDF carry the detailed matrix", async () => {
   const doc = await get();

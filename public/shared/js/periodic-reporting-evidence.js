@@ -3,9 +3,9 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261225-pr30";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261225-pr30";
-import { readinessOf } from "./periodic-reporting-readiness.js?v=20261225-pr30";
+import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261225-pr31";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261225-pr31";
+import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261225-pr31";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -347,14 +347,50 @@ export { fmtInstant };
 // ---- final server package (deployed 20 Dec 2026): distinct-batch material priority, requirement exceptions, source freshness ----------------------------
 // All three are read from the server's own counts. A block that is internally inconsistent is refused whole ({ invalid }), never partly shown, and nothing is derived from legacy flags.
 export const PRIORITY_CONTRACT = "MATERIAL_PRIORITY_V1";
-/** Requirement quantities of one raw or packing material, from the server's procurement planning basis (PEC plan net of stock and open indents). Read as supplied; null when the server supplied none or the block does not reconcile. */
+/** Whether the report as a whole is an INTERIM report: its material evidence is not current, so the material statements rest on an earlier assessment. One reading for the screen, the PDF and the infographic;
+ *  a report whose assessments are current (or that makes no material statement) is not marked. */
+export function interimStatus(doc) {
+  const ev = independentEvidence(doc);
+  if (ev.status !== "STALE") return { interim: false, label: "", reason: "" };
+  return { interim: true, label: "Interim report: material evidence not current", reason: readinessNote(ev.readiness) || "Material evidence is not current." };
+}
+/** Requirement quantities (R3): the on-demand section "material_quantities", read once per report. Every block is the procurement planner's own reading for one material (gross requirement,
+ *  stock, mrp net, outstanding indents, net after indents, MOQ) with an explicit state; the queue basis is a separate measure and is never added to or netted against it. A quantity the server
+ *  did not supply is null (shown as a dash), never zero. */
 export const QUANTITIES_CONTRACT = "MATERIAL_REQUIREMENT_QUANTITIES_V1";
+export const QTY_STATES = Object.freeze({
+  ESTABLISHED: "", PROVISIONAL: "provisional: purchase rounding is under review",
+  REVIEW_REQUIRED: "requirement under review: the stock or mapping record needs attention, so only the gross requirement is shown",
+  NOT_IN_PROCUREMENT_PLAN: "not in the procurement plan (made in-house or bought just in time)",
+  UNIT_MISMATCH: "the queue unit differs from the plan unit, so no quantity is shown",
+});
+/** One material's block -> { state, gate, uom, gross, stock, mrp, open, net, moq, queue } or null when the block is absent or inconsistent (refused whole, never partly shown). */
 export function parseQuantities(q) {
   const x = obj(q);
-  if (!x || x.contract !== QUANTITIES_CONTRACT) return null;
-  const gross = num(x.gross_required_qty), stock = num(x.stock_qty), open = num(x.outstanding_indent_qty), net = num(x.net_requirement_qty);
-  if ([gross, net].some((v) => v === null || v < 0) || (open !== null && open < 0)) return null;
-  return { gross, stock, open, net, stockAsOf: ymd(x.stock_as_of), month: ymd(x.planning_month), basis: x.basis_text ? String(x.basis_text) : "", queue: obj(x.queue_basis) ? { required: num(x.queue_basis.required_from_stock_qty), uncovered: num(x.queue_basis.uncovered_qty) } : null };
+  if (!x || !Object.hasOwn(QTY_STATES, x.state)) return null;
+  const out = { state: x.state, gate: x.gate ? String(x.gate) : "", uom: x.uom ? String(x.uom) : "", gross: null, stock: null, mrp: null, open: null, net: null, moq: null, queue: null };
+  if (x.state === "NOT_IN_PROCUREMENT_PLAN" || x.state === "UNIT_MISMATCH") return out;
+  const gross = num(x.gross_required_qty);
+  if (gross === null || gross < 0) return null;
+  out.gross = gross;
+  if (x.state === "REVIEW_REQUIRED") return out;
+  const stock = num(x.stock_qty), mrp = num(x.mrp_net_qty), open = num(x.outstanding_indent_qty), net = num(x.net_requirement_qty), moq = num(x.moq_qty);
+  if (net === null || net < 0 || (open !== null && open < 0) || (mrp !== null && mrp < 0)) return null;
+  Object.assign(out, { stock, mrp, open, net, moq });
+  if (obj(x.queue_basis)) out.queue = { required: num(x.queue_basis.required_from_stock_qty), uncovered: num(x.queue_basis.uncovered_qty) };
+  return out;
+}
+/** The section as a whole: { state, note, month, stockAsOf, basis, counts, items } or null when the server (or the read) supplied none. */
+export function quantitySection(doc) {
+  const s = sec(doc, "material_quantities");
+  if (!s) return null;
+  if (s.status === "WITHHELD") return { state: "WITHHELD", note: "Requirement quantities are shown only to readers with procurement access.", items: null };
+  const d = hasPayload(s) ? obj(s.data) : null;
+  if (s.client_error || !d) return { state: "UNAVAILABLE", note: "Requirement quantities could not be read just now, so none are shown. A dash is never a zero.", items: null };
+  if (d.contract !== QUANTITIES_CONTRACT) return { state: "UNAVAILABLE", note: "The requirement quantities were not in the expected form, so none are shown.", items: null };
+  if (d.state === "UNAVAILABLE") return { state: "UNAVAILABLE", note: "The procurement plan could not be read just now, so no requirement quantity is shown. A dash is never a zero.", items: null };
+  const items = obj(d.items) || {};
+  return { state: String(d.state || ""), note: "", month: ymd(d.planning_month), stockAsOf: ymd(d.stock_as_of), basis: d.basis ? String(d.basis) : "", counts: obj(d.counts) || {}, items };
 }
 export const EXCEPTIONS_CONTRACT = "REQUIREMENT_EXCEPTIONS_V1";
 export const PRIORITY_CLASS = Object.freeze({ RECORDED_STOCK_DEFICIT: "Recorded stock deficit", COMPETING_DEMAND: "Competing demand", RECEIVING_BACKED: "Receiving backed", ISSUE_PENDING_STOCK_AVAILABLE: "Issue pending, stock available", EVIDENCE_REVIEW: "Evidence review" });
@@ -367,7 +403,7 @@ const priorityData = (doc) => { const s = sec(doc, "material_shortages"), d = ha
 
 /** Distinct-batch material priority (RM and PM). null when the server did not supply the contract (older server); { invalid } when it is inconsistent. Never a physical shortage. */
 export function materialPriority(doc) {
-  const d = priorityData(doc), p = d ? obj(d.material_priority_v1) : null;
+  const d = priorityData(doc), p = d ? obj(d.material_priority_v1) : null, qs = quantitySection(doc);
   if (!p) return null;
   if (p.contract !== PRIORITY_CONTRACT || !Array.isArray(p.kinds)) return { invalid: "The material priority block was not in the expected form, so it is not shown." };
   const kinds = {};
@@ -375,7 +411,7 @@ export function materialPriority(doc) {
     if (!obj(k) || !["RM", "PM"].includes(k.kind) || kinds[k.kind]) return { invalid: "The material priority block repeated or misnamed a material kind, so it is not shown." };
     const assessed = int(k.assessed_batches), actionable = int(k.actionable_batches), sum = int(k.sum_of_item_batches), ranked = int(k.ranked_items), included = int(k.items_included);
     if ([assessed, actionable, sum, ranked, included].some((x) => x === null) || actionable > assessed || sum < actionable || !Array.isArray(k.items) || k.items.length !== included || included > ranked) return { invalid: "The material priority counts do not reconcile, so the block is not shown." };
-    const items = k.items.map((x) => obj(x) ? { rank: int(x.rank), name: String(x.material || ""), uom: x.uom ? String(x.uom) : "", deficit: int(x.deficit_batches), competing: int(x.competing_demand_batches), affected: int(x.affected_batches), lines: int(x.requirement_lines), q: parseQuantities(x.requirement_quantities) } : null);
+    const items = k.items.map((x) => obj(x) ? { rank: int(x.rank), name: String(x.material || ""), uom: x.uom ? String(x.uom) : "", deficit: int(x.deficit_batches), competing: int(x.competing_demand_batches), affected: int(x.affected_batches), lines: int(x.requirement_lines), q: qs?.items ? parseQuantities(qs.items[k.kind]?.[String(x.material_id)]) : null } : null);
     if (items.some((x) => !x || x.rank === null || !x.name || x.affected === null || x.deficit === null || x.competing === null || x.affected < x.deficit || x.affected < x.competing)) return { invalid: "A ranked material in the priority block is malformed, so the block is not shown." };
     kinds[k.kind] = { assessed, actionable, sum, ranked, included, complete: included === ranked, items, classes: countMap(k.distinct_batches_by_class, PRIORITY_CLASS), queue: countMap(k.actionable_batches_by_queue_state, {}) };
   }
@@ -450,7 +486,7 @@ export const RM_ACTION = Object.freeze({ STOCK_RECORD_EXCEPTION: "Correct the st
 export function priorityView(doc, nItems = 5) {
   const p = materialPriority(doc), x = requirementExceptionsV1(doc), fr = sourceFreshness(doc);
   if (!p && !x && !fr) return null;
-  const out = { invalid: [], kinds: [], ind: null, records: [], exc: null, freshness: freshnessNotes(fr), freshnessRows: fr?.sources || [], wording: "Recorded in book stock; not a verified physical shortage." };
+  const out = { invalid: [], quantities: quantitySection(doc), kinds: [], ind: null, records: [], exc: null, freshness: freshnessNotes(fr), freshnessRows: fr?.sources || [], wording: "Recorded in book stock; not a verified physical shortage." };
   if (p?.invalid) out.invalid.push(p.invalid);
   else if (p) {
     for (const [k, name] of [["rm", "Raw materials"], ["pm", "Packing materials"]]) {

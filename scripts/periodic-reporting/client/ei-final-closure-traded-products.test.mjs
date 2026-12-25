@@ -74,9 +74,9 @@ test("readiness wording: updating vs unavailable vs not yet assessed, each with 
   const doc = await get("daily");
   const mk = (state) => { const d = plain(doc); const e = d.sections.material_shortages.data.independent_material_evidence; e.state = state; e.freshness = { calculated_at: "2026-12-20T04:30:00+05:30" }; return d; };
   const whys = Object.fromEntries(["STALE_SOURCE_CHANGED", "STALE_REFRESH_FAILED", "STALE_AGED", "NOT_ESTABLISHED"].map((s) => [s, E.independentEvidence(mk(s))]));
-  assert.match(whys.STALE_SOURCE_CHANGED.why, /^Material assessment updating: /);
-  assert.match(whys.STALE_REFRESH_FAILED.why, /^Assessment unavailable: /);
-  assert.match(whys.STALE_AGED.why, /^Assessment unavailable: /);
+  assert.match(whys.STALE_SOURCE_CHANGED.why, /^Source records changed after the last material assessment/);
+  assert.match(whys.STALE_REFRESH_FAILED.why, /did not complete/);
+  assert.match(whys.STALE_AGED.why, /could not be read/); // not a server state: never read as current
   assert.match(whys.NOT_ESTABLISHED.why, /not been assessed yet/);
   for (const e of Object.values(whys)) { assert.ok(["STALE", "NOT_ESTABLISHED"].includes(e.status) || e.status === "STALE"); assert.doesNotMatch(e.why, /\b0 batches|ready batch(es)? \d/i); }
   assert.match(whys.STALE_SOURCE_CHANGED.why, /\(\d{1,2} \w{3} 2026\)|20 Dec/, "the as-of date is part of the message");
