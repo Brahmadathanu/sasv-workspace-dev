@@ -1,27 +1,24 @@
 name: Electron Windows release candidate (smoke + NSIS/ZIP, unpublished)
 
+# Built when the version or dependencies change. For a release from any other main commit, run it by hand on that commit.
 on:
   pull_request:
     paths:
       - '.github/workflows/electron-release-candidate.yml'
-      - '.github/workflows/pec-integrated-browser-acceptance.yml'
       - 'package.json'
       - 'package-lock.json'
-      - 'public/shared/js/procurement-execution-console.js'
-      - 'public/shared/procurement-execution-console.html'
   push:
     branches: [main]
     paths:
       - '.github/workflows/electron-release-candidate.yml'
-      - '.github/workflows/pec-integrated-browser-acceptance.yml'
       - 'package.json'
       - 'package-lock.json'
-      - 'public/shared/js/module-registry.js'
-      - 'public/shared/executive-mis-dashboard.html'
-      - 'public/shared/js/executive-mis-dashboard.js'
-      - 'public/shared/js/executive-intelligence-model.js'
   workflow_dispatch:
 
+# A newer push to the same pull request cancels the older run. Runs on main and manual runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 
@@ -100,5 +97,5 @@ jobs:
         with:
           name: sasv-windows-release-${{ env.RELEASE_VERSION }}
           path: release/*
-          retention-days: 7
+          retention-days: 3
           if-no-files-found: error

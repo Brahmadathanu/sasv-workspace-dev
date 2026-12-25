@@ -12,6 +12,10 @@ on:
       - "supabase/migrations/*_inv_operational_stock.sql"
       - "public/shared/js/stock-purchase-explorer.js"
       - "supabase/migrations/*_sasv_*.sql"
+# A newer push to the same pull request cancels the older run. Runs on main and manual runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

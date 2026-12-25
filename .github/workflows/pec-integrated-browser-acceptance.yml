@@ -1,22 +1,59 @@
 name: PEC Integrated Browser Acceptance
+# Runs for the PEC page, the shared files that page loads, and the PEC tests. If the page starts loading another shared file, add it here.
 on:
   pull_request:
     paths:
       - 'supabase/migrations/20261211125141_ei_r8_management_alerts_evidence_metadata.sql'
       - 'docs/executive-intelligence-r2/candidates/management-alerts-r8/**'
-      - "public/shared/**"
+      - "public/shared/procurement-execution-console.html"
+      - "public/shared/js/procurement-execution-console.js"
+      - "public/shared/js/pec-*.js"
+      - "public/shared/js/sasv-module-chrome.js"
+      - "public/shared/js/module-registry.js"
+      - "public/shared/js/launcher-presentation*.js"
+      - "public/shared/js/platform.js"
+      - "public/shared/js/supabaseClient.js"
+      - "public/shared/js/ui-icons.js"
+      - "public/shared/css/design-tokens.css"
+      - "public/shared/css/sasv-fonts.css"
+      - "public/shared/css/sasv-module.css"
+      - "public/shared/css/sasv-primitives.css"
+      - "public/shared/css/sasv-procurement-execution-console.css"
+      - "public/shared/css/style.css"
+      - "public/shared/css/themes/**"
+      - "public/utilities-hub/js/hub-auth.js"
       - "scripts/pec-*.mjs"
       - "scripts/lib/pec-*.mjs"
       - ".github/workflows/pec-integrated-browser-acceptance.yml"
   push:
     branches: [main]
     paths:
-      - "public/shared/**"
+      - "public/shared/procurement-execution-console.html"
+      - "public/shared/js/procurement-execution-console.js"
+      - "public/shared/js/pec-*.js"
+      - "public/shared/js/sasv-module-chrome.js"
+      - "public/shared/js/module-registry.js"
+      - "public/shared/js/launcher-presentation*.js"
+      - "public/shared/js/platform.js"
+      - "public/shared/js/supabaseClient.js"
+      - "public/shared/js/ui-icons.js"
+      - "public/shared/css/design-tokens.css"
+      - "public/shared/css/sasv-fonts.css"
+      - "public/shared/css/sasv-module.css"
+      - "public/shared/css/sasv-primitives.css"
+      - "public/shared/css/sasv-procurement-execution-console.css"
+      - "public/shared/css/style.css"
+      - "public/shared/css/themes/**"
+      - "public/utilities-hub/js/hub-auth.js"
       - "scripts/pec-*.mjs"
       - "scripts/lib/pec-*.mjs"
       - ".github/workflows/pec-integrated-browser-acceptance.yml"
   workflow_dispatch:
 
+# A newer push to the same pull request cancels the older run. Runs on main and manual runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 

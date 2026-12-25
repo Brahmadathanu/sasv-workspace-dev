@@ -9,6 +9,10 @@ on:
       - 'scripts/mis-c1/**'
       - 'scripts/mis-g7-reporting/**'
       - '.github/workflows/ei-client-regression.yml'
+# A newer push to the same pull request cancels the older run. Runs on main and manual runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -23,11 +27,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      # The read-only job token is used for this fetch only and is not stored, so it also works when the repository is private.
       - name: Fetch main for protected-file comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
           if [ "$GITHUB_HEAD_REF" = "docs/post-c1-closure-evidence" ]; then
-            git fetch --no-tags --depth=1 origin bc7ceff5ae46a2b822d78616ec935af36de4edbb
+            git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' fetch --no-tags --depth=1 origin bc7ceff5ae46a2b822d78616ec935af36de4edbb
           fi
       - name: Isolated Chromium and WebKit dependencies
         run: |
@@ -61,3 +68,4 @@ jobs:
             ${{ runner.temp }}/ei-kyc-screenshots/
             ${{ runner.temp }}/ei-r8-review/
           if-no-files-found: warn
+          retention-days: 7

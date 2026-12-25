@@ -5,8 +5,13 @@ on:
       - 'supabase/migrations/20261215174138_ei_periodic_reporting_v1.sql'
       - 'supabase/migrations/20261216105254_ei_periodic_report_on_demand_v1.sql'
       - 'scripts/periodic-reporting/**'
+      - '!scripts/periodic-reporting/client/**'
       - 'docs/executive-intelligence-r2/PERIODIC_REPORTING_*'
       - '.github/workflows/periodic-reporting.yml'
+# A newer push to the same pull request cancels the older run. Runs on main and manual runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
