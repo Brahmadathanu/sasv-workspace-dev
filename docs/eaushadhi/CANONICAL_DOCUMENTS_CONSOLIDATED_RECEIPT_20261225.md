@@ -336,3 +336,32 @@ Each is a separate approval; stop after any failed checkpoint.
 - Approver-grant count was not re-read in this pass (the role tables were not queried); it is a step 3 read-only checkpoint.
 - The deployed Edge `source_sha256` reported by the platform (`986707d9…`) is the platform's own hash of its bundle and is not comparable with the file SHA; the identity of v3 rests on the retained fixture and the `main` file (both `2509399b…`).
 - Hosted-Supabase behaviour (PostgREST, Storage policies, Edge runtime, Auth) is still untested until steps 4 to 6; the integration harness is emulated.
+
+## 19. Cutover preparation after the merges (2026-12-25; read-only production preflight, nothing applied)
+
+### 19.1 Merges
+#685 merged (`2b882232`), #683 (`cb2c96fd`), #684 (`a4b39817`, a specification-only merge; one add/add conflict resolved by keeping the revision 8 specification). The production PWA serves the merged client files byte-for-byte. Legacy-server compatibility is the client's tested fallback (`PGRST202` on the document-state read selects today's flows; 69 client tests on the merged `main`); production has no such RPC yet. A signed-in check of the live screen is the owner's.
+
+### 19.2 Final read-only preflight
+| Check | Result |
+|---|---|
+| Ledger | 965 rows, head `20261225120000`, nothing at or above `20261226100000` |
+| Approver grants | 4 grant rows, **2 active APPROVER** (the two seeded users) |
+| Drift guard | 18 of 18 audited function bodies and the readiness view match |
+| Active runs / reservations | none active (worker `PORTAL_VERIFIED`, composition `ROW_VERIFIED`/`SAVE_REJECTED` only); 1 reservation, 0 `RESERVED`, 0 outside the legacy name pattern |
+| Support-document retirement | 0 links, 0 `supporting-document/%` objects |
+| Product 262 evidence | asset 1 approved copy `SOURCE` `2e85e006cc9e…` 904,982 bytes; asset 2 QC report `VERIFIED` `0795de1d0e18…` 1,723,549 bytes; 2 objects |
+| State | no freeze table, no document-state RPC, responsibility enforcement `false`, 0 other active sessions, 0 ungranted locks |
+| Edge | verifier v3 and support-document verifier v4 ACTIVE, unchanged |
+
+### 19.3 Deployment lock
+The lock is an agreement, not a database object: from the apply authorisation until the freeze is lifted, no other migration or Edge deployment runs on this project (open PRs that carry migrations or Edge sources include #677, #675, #662, #654, #652, #651, #572, #554, #520, #518, #477). The apply script also refuses if the ledger head is not `20261225120000`.
+
+### 19.4 Rollback sequence (reconciled)
+**Restore the Edge verifier first, then run the SQL rollback.** The order is fixed by the tested SQL/Edge states: new SQL with the old verifier v3 (S1) works (`state S1` contract test); old SQL with the new verifier (S2) fails closed (`state S2` contract test). SQL-first would pass through S2. An instruction giving SQL first and Edge second is wrong for this migration (the merged documents already say Edge first). If the new verifier was never deployed, run only the SQL rollback. Edge restoration means deploying `supabase/tests/eaushadhi/fixtures/edge_verifier_v3_deployed_20261225.ts` (SHA-256 `2509399b…87bbe`) as `eaushadhi-qc-report-verify/index.ts`, `verify_jwt` on. The rollback refuses after the Product 262 byte check or any canonical record; then recovery is roll-forward.
+
+### 19.5 Production apply operation (prepared, rehearsed, not run)
+- Route: the atomic psql route used for the native-preparation cutover (`supabase db push` cannot be used against this ledger). One transaction: preconditions, the unmodified migration, the ledger row, postconditions (freeze on, acceptance predicate false, document-state RPC present, support functions gone, evidence digests and paths untouched, enforcement off). The owner runs it and types the database password into psql only.
+- `scripts/eaushadhi-sql/canonical-documents-atomic-apply.sql` SHA-256 `004f0e57c2995789537beea7f5cbc6c0d813ed18cfd4a203a8878387e83ab605`
+- `scripts/eaushadhi-sql/run-canonical-documents-cutover.ps1` SHA-256 `8019c87543d8283dc042ca500f444adc905d7e5e8ecaa9e566a3e2a4ba251076` (verifies the migration, rollback, both Edge sources and the apply script before connecting)
+- Rehearsal (in `eaushadhi-server-canonical-rollback.mjs`, whose forward step is now this script), PG16 and PG17: refuses a moved ledger head; a failing migration leaves neither objects nor ledger row; a second apply is refused; rollback then restores the exact pre-image.
