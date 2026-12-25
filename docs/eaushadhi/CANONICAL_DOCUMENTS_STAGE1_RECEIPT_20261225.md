@@ -4,12 +4,12 @@
 
 Specification: revision 7, `docs/eaushadhi/SERVER_PLAN_CANONICAL_DOCUMENTS_20261224.md` on `claude/eaushadhi-canonical-documents-plan-review` (rev 6 `b4d8a622` as approved, plus the owner-approved scope adjustment of 2026-12-25: Classical N/A readiness is Stage 1 work and no longer a Stage 3 item).
 Branch: `claude/eaushadhi-canonical-documents-server`, based on `origin/main` `9e241a0e`. The exact head is recorded in the consolidated receipt `CANONICAL_DOCUMENTS_CONSOLIDATED_RECEIPT_20261225.md`.
-**Nothing in this receipt has been applied to production.** No migration, Edge deployment, storage change, role change, portal operation or production evidence verification was performed. The migration is unapplied everywhere that matters: production ledger head `20261224150000` (re-read 2026-12-25), `origin/main` `9e241a0e` contains no `20261225*` file, and no other branch carries that version. It was therefore corrected in place rather than followed by a second migration.
+**Nothing in this receipt has been applied to production.** No migration, Edge deployment, storage change, role change, portal operation or production evidence verification was performed. The migration is unapplied everywhere that matters: production ledger head `20261225120000` (re-read 2026-12-25 before cutover; at the earlier read it was `20261224150000`). The ledger already holds `20261225100000`, `20261225110000` and `20261225120000` from another workstream, so this migration was renumbered to `20261226100000` (content byte-identical, SHA-256 unchanged); `origin/main` `9e241a0e` carries no `20261226*` file. It was therefore corrected in place rather than followed by a second migration.
 
 ## 1. Fingerprints (SHA-256 unless stated)
 | Artifact | Fingerprint |
 |---|---|
-| `supabase/migrations/20261225100000_eaushadhi_canonical_documents_stage1.sql` | `aa8e06e92e46d6dbc29d2d60d0467032945ccc5827bfcf50106bbf40a71073d4` (md5 `2c8a87980a177f77ca0596e7439e6adb`) |
+| `supabase/migrations/20261226100000_eaushadhi_canonical_documents_stage1.sql` | `aa8e06e92e46d6dbc29d2d60d0467032945ccc5827bfcf50106bbf40a71073d4` (md5 `2c8a87980a177f77ca0596e7439e6adb`) |
 | `supabase/functions/eaushadhi-qc-report-verify/index.ts` | `b5b4bf2c42d9eaddd11a790a1288abb61e7ee35b95aa0a3860152c8b2ebddf24` (unchanged) |
 | `supabase/tests/eaushadhi/24_canonical_documents_stage1_acceptance.sql` (166 assertions) | `0d967825cb74ebf6644159cabc1b9fb514b60a0b2420e27b2b7d605ec54fd033` |
 | `supabase/tests/eaushadhi/25_classical_na_programme_readiness.sql` (36 assertions) | `a6d714f960cb641b54ed5ec626a719ce0495bb91d07bcd63a742b479841c73bf` |

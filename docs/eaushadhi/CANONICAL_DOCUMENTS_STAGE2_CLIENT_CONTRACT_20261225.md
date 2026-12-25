@@ -1,7 +1,7 @@
 # Canonical documents — Stage 2 client contract and implementation approach (2026-12-25)
 
 Status: **plan only.** No client restructuring begins until the independent audit of the Stage 1 server branch is complete. The R9–R20 local commits in `D:\claude-sessions\sasv-wt-ea-finetune` (branch `claude/eaushadhi-live-finetune`, unpushed) are preserved untouched.
-Server source of truth: `supabase/migrations/20261225100000_eaushadhi_canonical_documents_stage1.sql` on `claude/eaushadhi-canonical-documents-server`.
+Server source of truth: `supabase/migrations/20261226100000_eaushadhi_canonical_documents_stage1.sql` on `claude/eaushadhi-canonical-documents-server`.
 
 ## 1. Server surface the client will use (all `authenticated`; none callable by `anon`)
 | Purpose | Call | Notes |

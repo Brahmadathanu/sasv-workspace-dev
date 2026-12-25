@@ -63,7 +63,7 @@ const asset1Before = kv(`select to_jsonb(a)::text from regulatory.document_asset
 const typeBefore = kv(`select string_agg(id||':'||document_type, ',' order by id) from regulatory.document_asset`);
 const storageBefore = kv(`select md5(string_agg(to_jsonb(o)::text, ',' order by name)) from storage.objects o`);
 
-run(path.join(migDir, '20261225100000_eaushadhi_canonical_documents_stage1.sql'));
+run(path.join(migDir, '20261226100000_eaushadhi_canonical_documents_stage1.sql'));
 const after = snap();
 let bad = 0;
 const fail = (s) => { console.error('FAIL: ' + s); bad++; };
@@ -152,7 +152,7 @@ eq('byte verification changes only status and metadata of the asset', changed.jo
 eq('...from SOURCE to VERIFIED', `${asset1Orig.generation_status}->${asset1After.generation_status}`, 'SOURCE->VERIFIED');
 for (const k of Object.keys(asset1Orig.metadata_json || {})) if (JSON.stringify(asset1After.metadata_json[k]) !== JSON.stringify(asset1Orig.metadata_json[k])) fail(`metadata key ${k} was altered`);
 // (4) the migration cannot be applied twice
-const again = psql(url, ['-v', 'ON_ERROR_STOP=1', '-f', path.join(migDir, '20261225100000_eaushadhi_canonical_documents_stage1.sql')]);
+const again = psql(url, ['-v', 'ON_ERROR_STOP=1', '-f', path.join(migDir, '20261226100000_eaushadhi_canonical_documents_stage1.sql')]);
 if (again.status === 0) fail('a second application of the migration was NOT refused');
 else if (!/ALREADY_APPLIED/.test(again.stderr || '')) fail('second application failed for another reason: ' + (again.stderr || '').slice(0, 300));
 // (5) readiness view unchanged for every product whose requirements did not change. The retired shelf-life support columns are dropped from the comparison, and Proprietary products are

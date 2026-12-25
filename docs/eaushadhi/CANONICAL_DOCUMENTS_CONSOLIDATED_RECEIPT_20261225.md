@@ -92,8 +92,8 @@ Client commits on top of R9–R20: `4b3019eb` documents web, `f9808b2d` Electron
 
 ## 2. Fingerprints
 
-- Migration `supabase/migrations/20261225100000_eaushadhi_canonical_documents_stage1.sql`: SHA-256 `60ded043ba32835d6437fda31133c4c27ebb7aad08d3d3f3cb3207aab23917f8` (revision 5: retires the shelf-life support document with a no-data guard; revision 4 was `89113a7e…`; revision 4: the lift now positively requires the verified Product 262 acceptance copy; one shared check-eligibility rule; earlier in revision 3 the byte-check exception was narrowed to Product 262's backfilled copy and freeze triggers refuse new Product Details and Composition run rows; previous SHA `9fadebde…`). It is unapplied everywhere: production ledger head is `20261224150000`, `origin/main` is still `9e241a0e`, and no other branch carries a `2026122[5-9]` migration. Correcting it in place was therefore allowed.
-- Rollback `docs/eaushadhi/canonical-documents-rollback/rollback_stage1_pre_data_only.sql`: SHA-256 `f1fb34853e26acdadadfa4ee69b9520ca32d1155dbfabc8688982796a52858f2` (revision 5, restores the retired objects; revision 4 was `536bf7a1…`; regenerated twice since `0ccd667d…`: it drops the two freeze triggers and the two new functions; rehearsal proves exact pre-image restoration).
+- Migration `supabase/migrations/20261226100000_eaushadhi_canonical_documents_stage1.sql`: SHA-256 `60ded043ba32835d6437fda31133c4c27ebb7aad08d3d3f3cb3207aab23917f8` (revision 5: retires the shelf-life support document with a no-data guard; revision 4 was `89113a7e…`; revision 4: the lift now positively requires the verified Product 262 acceptance copy; one shared check-eligibility rule; earlier in revision 3 the byte-check exception was narrowed to Product 262's backfilled copy and freeze triggers refuse new Product Details and Composition run rows; previous SHA `9fadebde…`). It is unapplied everywhere: production ledger head is `20261224150000`, `origin/main` is still `9e241a0e`, and no other branch carries a `2026122[5-9]` migration. Correcting it in place was therefore allowed.
+- Rollback `docs/eaushadhi/canonical-documents-rollback/rollback_stage1_pre_data_only.sql`: SHA-256 `db35c53f9d94cc697614a94627750c255a80d46ee698a83573adf276e0c07ead` (revision 5, restores the retired objects; revision 4 was `536bf7a1…`; regenerated twice since `0ccd667d…`: it drops the two freeze triggers and the two new functions; rehearsal proves exact pre-image restoration).
 - Acceptance suites: 24 (188 assertions: K11a/K11b, K12a–K12j, K12c2/c3, R1–R7) and 25 (36). Full regression 1064 assertions (revision 5; 1057 in revision 4).
 - Edge verifier source on this branch: SHA-256 `b5b4bf2c42d9eaddd11a790a1288abb61e7ee35b95aa0a3860152c8b2ebddf24` (one verifier for both document kinds). It differs from the currently deployed v3 source (`2509399bba08f5957e4c…`, which is what `main` holds); v3 is retained as a fixture and works on the new SQL (state S1).
 - Drift guard (strict where `supabase_migrations` exists): 18 function bodies by `md5(pg_get_functiondef)` plus the readiness view `32b5b709be580feb9397ade7ceb450fd` (production). Production values confirmed read-only this session: view `32b5b709…`, worklist `b103621ac673cf65e985190fea021baa`.
@@ -167,7 +167,7 @@ Client commits on top of R9–R20: `4b3019eb` documents web, `f9808b2d` Electron
 **What this does not prove (remains untested):** PostgREST schema exposure and caching, real Storage policy evaluation and object versioning, the Edge runtime's limits and `verify_jwt`, real JWTs and Auth, and any hosted-environment behaviour. It also loads three production-verbatim read functions the disposable baseline lacks (`rpc_eaushadhi_qc_protocol_options_v1`, `rpc_eaushadhi_qc_preparation_read_v1` and its regulatory body): production holds them (and the first is in the migration ledger) but the repository has no file for them, which is the known gap of historical ledger versions without repository files. **Mocks and this harness are not production acceptance.**
 
 **Controlled production acceptance sequence (minimises irreversible exposure).** Nothing is authorised yet.
-1. *Read-only checkpoints (no change):* ledger head `20261224150000`; no `RESERVED` reservation; **no active worker run or composition run**; two active approver grants; bucket config; deployed Edge is v3; readiness-view fingerprint.
+1. *Read-only checkpoints (no change):* ledger head `20261225120000` at the 2026-12-25 read (the migration is numbered `20261226100000`, above every existing row; re-read the head immediately before applying); no `RESERVED` reservation; **no active worker run or composition run**; two active approver grants; bucket config; deployed Edge is v3; readiness-view fingerprint.
 2. *Apply the migration.* The database is frozen from that transaction on. Checkpoint: freeze state, the 262 document state, readiness fingerprint unchanged, a gated call with an unusable argument returns `CANONICAL_FREEZE_ACTIVE`. **Rollback is still available here**; this is the last point from which it is.
 3. *Deploy the Edge verifier.* Checkpoint: a verify call for a non-existent reservation returns the documented 404 and records nothing.
 4. *Owner PWA acceptance while frozen* (everything is read-only by construction): the checklist in §10, columns for the migrated server.
@@ -284,3 +284,52 @@ Isolation: a content-security-policy with `connect-src 'none'`, `fetch`/`XMLHttp
 **Fixture preview (owner review aid, private artifact, updated).** https://claude.ai/artifact/6tBfk6dsLMNUBwVCubRPoc : the Documents tab's **Stability report** card and the QC Register in one page, built from the application's own modules (section 16). Verified in the built-in browser before handover (product 903 shows *Uploaded, not yet checked* with *Check file* and *Replace report*) and by the preview smoke (desktop and phone, zero network requests). The production-connected Netlify preview of #685 is unchanged.
 
 **Non-mutation.** No migration, Edge deployment, storage write, bucket change, role change, freeze lift, Electron publication, merge or portal Save/Submit occurred; every production query was a SELECT. Local test clusters on ports 55426 and 55427 were stopped (only those this work started). One untracked folder, `dist-ea-stage2-candidate` (client worktree), still cannot be deleted while Windows holds `app.asar`; delete it after a restart.
+
+## 18. Coordinated cutover receipt (pre-deployment reconciliation, 2026-12-25, read-only)
+
+**Nothing below has been done.** This section is the execution-ready summary; sections 0 to 17 remain the evidence.
+
+### 18.1 Findings of the reconciliation
+| Item | Result |
+|---|---|
+| `main` | `9e241a0e` (unchanged). #683, #684, #685 all open, mergeable, clean, based on `main`; no merge dependency between them beyond the order in 18.3. |
+| Hosted CI | #683: regression (16) and (17) green on the head `d` below (the earlier docs-only head is now confirmed too). #685: smoke, integrated-pec, client, isolated (16), isolated (17) green. #684: Netlify checks only (documents). |
+| **Ledger collision (found and fixed)** | Production's ledger already holds `20261225100000 material_readiness_content_aware_641`, `…110000`, `…120000`. The migration was numbered `20261225100000`: applying it would have collided, and its rollback would have counted the two later rows as "later migrations" and refused. **Renumbered to `20261226100000`** (migration bytes unchanged, SHA-256 unchanged). Rollback script regenerated, rehearsal ledger fixture now mirrors production's tail, and the "later migration" refusal test uses `20261227090000`. |
+| Production health | 1 active connection (mine), 0 ungranted locks. Ledger 965 rows, head `20261225120000`. |
+| Drift guard | All 18 audited function bodies and the readiness view `32b5b709…` match production **today** (re-computed read-only). Worklist `b103621a…`. |
+| Product 262 evidence | `document_asset` 1 = approved copy, `SOURCE`, sha `2e85e006cc9e90f8bda991664fc77e52561c99fa9ba8e88dd14c6ee160a51a04`, 904,982 bytes; asset 2 = QC test report, `VERIFIED`/`VERIFIED_BYTES`, sha `0795de1d0e186cec278040cd16f1431e7422ceeaf7b48f7b6a50ca9bdba60ee9`, 1,723,549 bytes; one `product_document` row (262, approved copy); one preparation; 2 objects in `eaushadhi-evidence`. |
+| Retirement prerequisites | `SUPPORTING_DOCUMENT` links **0**; `supporting-document/%` objects **0** (guard `RETIREMENT_REFUSED` will not fire). No `RESERVED` reservation. Worker runs: 1 `PORTAL_VERIFIED`; composition runs: 2 `ROW_VERIFIED`, 3 `SAVE_REJECTED`; **none active**. Responsibility enforcement `false`. |
+| State not yet migrated | No freeze table; bucket `eaushadhi-evidence` private, limit 20 MiB, mimes pdf/jpeg/png (unchanged until the separately approved bucket step). Four `eaushadhi_evidence_*` storage policies. |
+| Edge functions in production | `eaushadhi-qc-report-verify` v3 (matches the retained fixture `2509399b…`; works against the new SQL, state S1); `eaushadhi-support-doc-verify` v4 ACTIVE (to be retired). New verifier on the branch: `b5b4bf2c…`. |
+| Architecture in the instructions | The deployment sequence (18.3) and sections 0 to 17 already describe the single Documents-tab report collection, the retirement of the support document and the study/designation model; nothing in them refers to a separate support document or a QC Register upload. |
+
+### 18.2 Fingerprints (the owner approves exactly these)
+- Migration `supabase/migrations/20261226100000_eaushadhi_canonical_documents_stage1.sql`: SHA-256 `60ded043ba32835d6437fda31133c4c27ebb7aad08d3d3f3cb3207aab23917f8`.
+- Rollback `docs/eaushadhi/canonical-documents-rollback/rollback_stage1_pre_data_only.sql`: SHA-256 `db35c53f9d94cc697614a94627750c255a80d46ee698a83573adf276e0c07ead`.
+- Edge verifier `supabase/functions/eaushadhi-qc-report-verify/index.ts`: SHA-256 `b5b4bf2c42d9eaddd11a790a1288abb61e7ee35b95aa0a3860152c8b2ebddf24`; retained v3 copy `2509399b…87bbe`.
+- Heads: server, client and spec as printed in 18.4.
+
+### 18.3 Actions that need the owner's separate authorisation, in order
+Each is a separate approval; stop after any failed checkpoint.
+1. **Merge #685 (client, dual mode)** to `main`; Netlify deploys the PWA. Checkpoint: every screen behaves as today against the old server (the client detects the old server and keeps today's flows).
+2. **Merge #683 (server) and #684 (spec)** to `main`. This applies nothing: no workflow in the repository applies migrations or deploys Edge functions.
+3. **Deployment lock** (no other migration or Edge deployment for this project until step 8), stated by the owner. Then re-read read-only: ledger head (must still be below `20261226100000`), no `RESERVED` reservation, no active run, drift guard, approver grants, deployed Edge v3.
+4. **Apply the migration** to production (one transaction; the freeze starts inside it). Checkpoints: freeze state `true`; a gated call with an unusable argument returns `CANONICAL_FREEZE_ACTIVE`; Product 262 document state and the readiness fingerprint unchanged. Rollback is still available.
+5. **Deploy the Edge verifier** `eaushadhi-qc-report-verify` (`b5b4bf2c…`). Checkpoint: new version and source hash listed; a verify call for a non-existent reservation returns the documented 404.
+6. **Owner-supervised acceptance (the irreversible boundary):** after the owner confirms the local original's SHA-256 equals `2e85e006…a51a04`, an approver presses **Check file** on Product 262's approved copy. Expected: asset 1 `VERIFIED`, one `BYTES_VERIFIED` event, sha/size unchanged. From here the rollback refuses; recovery is roll-forward only.
+7. **Lift the freeze** (`eaushadhi_canonical_freeze_lift_v1`, service role, note carries the step 6 evidence). The database itself refuses unless `eaushadhi_canonical_acceptance_verified_v1()` is true (exact backfilled reservation `VERIFIED_BYTES`, asset, digest, object and evidence agree). Release the deployment lock.
+8. **Retire the support-document Edge function** `eaushadhi-support-doc-verify` (after step 7 it has nothing to call). The connected Supabase tooling can deploy but cannot delete functions, so this is an owner action by the Supabase CLI (`supabase functions delete eaushadhi-support-doc-verify --project-ref qhmoqtxpeasamtlxaoak`) or the dashboard.
+9. Separately approved later: bucket limits (PDF only, 2 MiB), Electron update (deferred until the live UI/UX is accepted), the post-cutover cleanup commit (legacy branch of `probeDocumentMode`, Product 262 Electron pilot workspace), Stage 3.
+
+**Old clients and stale clients.** Before step 4, an old web or Electron client simply keeps working. During the freeze every mutating path refuses with `CANONICAL_FREEZE_ACTIVE` for every caller (including stale clients); after the lift a stale client's row-version check refuses its write. The legacy upload and registration RPCs refuse permanently. Electron stays on today's behaviour for reads; its report reservation route was removed on the client branch, so the Electron update is needed before Electron users upload reports (they use the web Documents tab meanwhile).
+
+**If step 6 fails (BYTES_MISMATCH):** the rollback script and the lift both refuse by design; the system stays paused and read-only (safe). Recovery is a reviewed forward migration, approved by the owner; the lift function is never edited.
+**If something fails before step 6:** restore Edge first (if step 5 had run), then run the rollback script (it restores the exact pre-image; rehearsed forward, rollback and re-application on PG16 and PG17).
+
+### 18.4 Heads and results after this reconciliation
+(See the final lines of this section once filled in: server head, hosted CI run for it, client and spec heads unchanged.)
+
+### 18.5 Residual points
+- Approver-grant count was not re-read in this pass (the role tables were not queried); it is a step 3 read-only checkpoint.
+- The deployed Edge `source_sha256` reported by the platform (`986707d9…`) is the platform's own hash of its bundle and is not comparable with the file SHA; the identity of v3 rests on the retained fixture and the `main` file (both `2509399b…`).
+- Hosted-Supabase behaviour (PostgREST, Storage policies, Edge runtime, Auth) is still untested until steps 4 to 6; the integration harness is emulated.

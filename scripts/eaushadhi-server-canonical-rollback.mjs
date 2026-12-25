@@ -19,8 +19,8 @@ import { classifyTarget, CATALOG_MARKER_SQL, isDisposableCatalog, DB_NAME_RE } f
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const testDir = path.join(root, 'supabase', 'tests', 'eaushadhi');
 const migDir = path.join(root, 'supabase', 'migrations');
-const MIG = '20261225100000_eaushadhi_canonical_documents_stage1.sql';
-const VER = '20261225100000';
+const MIG = '20261226100000_eaushadhi_canonical_documents_stage1.sql';
+const VER = '20261226100000';
 const outFile = path.join(root, 'docs', 'eaushadhi', 'canonical-documents-rollback', 'rollback_stage1_pre_data_only.sql');
 const write = process.argv.includes('--write');
 const adminUrl = process.env.EAUSHADHI_TEST_PG_URL;
@@ -92,7 +92,7 @@ const build = () => {
   run(url, path.join(testDir, 'fixtures', 'canonical_preservation_seed_20261225.sql'));
   q(url, `create schema supabase_migrations; create table supabase_migrations.schema_migrations(version text primary key, statements text[], name text, created_by text, idempotency_key text);
     insert into supabase_migrations.schema_migrations(version, name) values ('20261221120000','server_final_projection'),('20261221120100','anon_rpc_execute_hardening'),('20261221150000','extend_product_readiness'),
-      ('20261221160000','canonical_uniqueness'),('20261223210000','native_manual_preparation'),('20261224150000','periodic_pipeline_gate_alias_fix_641')`);
+      ('20261221160000','canonical_uniqueness'),('20261223210000','native_manual_preparation'),('20261224100000','ind_final_planning_correction_641'),('20261224150000','periodic_pipeline_gate_alias_fix_641'),('20261225100000','material_readiness_content_aware_641'),('20261225110000','material_requirement_quantities_641'),('20261225120000','periodic_report_payload_compaction_641')`);
   return url;
 };
 const forward = (url) => {
@@ -263,7 +263,7 @@ refusal('a new report reservation exists', `select preparation_id as pid, row_ve
 refusal('a new approved-copy reservation exists', `${editor}\nselect public.rpc_eaushadhi_approved_copy_reserve_v1(301, 0);`, 'beyond the migration backfill');
 refusal('an approved copy has been verified', `select regulatory.eaushadhi_qc_report_record_byte_check_v1((select reservation_id from regulatory.eaushadhi_qc_report_reservation where document_kind = 'APPROVED_PRODUCT_COPY' limit 1), test.u('editor'),
   (select o.id from storage.objects o join regulatory.document_asset a on a.storage_path = o.name where a.storage_path like 'approved-product-copy/262/%'), 'v-approved', (select content_sha256 from regulatory.document_asset where storage_path like 'approved-product-copy/262/%'), 904982, true);`, 'has been verified');
-refusal('a later migration is in the ledger', `insert into supabase_migrations.schema_migrations(version, name) values ('20261226090000', 'someone_elses_later_migration');`, 'later migrations are registered');
+refusal('a later migration is in the ledger', `insert into supabase_migrations.schema_migrations(version, name) values ('20261227090000', 'someone_elses_later_migration');`, 'later migrations are registered');
 
 // rollback proper
 const r1 = rb(pre);

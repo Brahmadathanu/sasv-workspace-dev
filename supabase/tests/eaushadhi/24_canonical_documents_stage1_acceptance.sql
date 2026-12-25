@@ -1,4 +1,4 @@
--- 24 — canonical documents, STAGE 1 (EA-CANON). Runs on the state AFTER 20261225100000_eaushadhi_canonical_documents_stage1.sql.
+-- 24 — canonical documents, STAGE 1 (EA-CANON). Runs on the state AFTER 20261226100000_eaushadhi_canonical_documents_stage1.sql.
 -- Proves: one limit and one name generator; the document-type vocabulary; reservation generalisation by kind; the one mechanism for both
 -- governed documents; evidence immutability; study identity and the single designated preparation (DB-level identity consistency, deletion
 -- protection, stale-version protection, true two-session concurrency); the protocol matrix (N/A for Classical only, no manufactured report);

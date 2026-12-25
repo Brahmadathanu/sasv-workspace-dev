@@ -1,5 +1,5 @@
 -- 25 — Classical N/A satisfies the QC requirement through the ONE canonical readiness determination (Stage 1 scope, EA-CANON).
--- Runs after suite 24 (state after 20261225100000_eaushadhi_canonical_documents_stage1.sql). Product 301 is Classical (the N/A scenario),
+-- Runs after suite 24 (state after 20261226100000_eaushadhi_canonical_documents_stage1.sql). Product 301 is Classical (the N/A scenario),
 -- product 302 is Proprietary and product 303 is a Classical product with a genuine study (the negative controls).
 -- Every consumer is asserted against the same determination: the preparation RPCs, the programme view, the overview counts, the product
 -- list / product readiness RPCs and the worklist. Nothing here touches a live product record; the whole run is a disposable database.

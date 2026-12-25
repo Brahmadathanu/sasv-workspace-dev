@@ -33,7 +33,7 @@ const CANDIDATE_MIGRATIONS = [
 const NATIVE_PREP_MIGRATIONS = [
   '20261223210000_eaushadhi_native_manual_preparation.sql',
 ];
-const CANONICAL_STAGE1 = { fixture: 'canonical_documents_prod_objects_20261225.sql', migration: '20261225100000_eaushadhi_canonical_documents_stage1.sql' };
+const CANONICAL_STAGE1 = { fixture: 'canonical_documents_prod_objects_20261225.sql', migration: '20261226100000_eaushadhi_canonical_documents_stage1.sql' };
 const ALLOWED = [
   // Independently approved S6 integration files only; no directory-wide exception.
   /^scripts\/wp10-g2-safeguards\/eaushadhi-native-prep-lane\.mjs$/,
