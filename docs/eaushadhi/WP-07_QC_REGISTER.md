@@ -1,5 +1,7 @@
 # WP-07 — QC Register Preparation & Portal Execution
 
+> **Current status (canonical documents, Stage 1 and 2):** `CANONICAL_DOCUMENTS_CONSOLIDATED_RECEIPT_20261225.md`. The QC Register now covers every licensed product (Classical "Not applicable", study list and portal-entry designation, report upload and check), pending separate approval of the production cutover. Text below describes the earlier Product-262 Electron pilot and is retained as history.
+
 **Architecture state:** YELLOW  
 **Progress:** 50%
 

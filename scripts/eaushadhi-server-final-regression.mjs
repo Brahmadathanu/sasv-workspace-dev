@@ -22,7 +22,7 @@ const SUITES = [
   '00_fixture.sql', '01_migration_acceptance.sql', '02_inventory_source_acceptance.sql',
   '03_preparation_validation_acceptance.sql', '04_permissions_four_eyes_acceptance.sql',
   '05_version_hash_audit_acceptance.sql', '06_qc_evidence_acceptance.sql', '07_portal_lifecycle_acceptance.sql',
-  '08_completeness_acceptance.sql', '09_idempotency_concurrency_acceptance.sql', '10_scale_acceptance.sql', '11_closure_semantics_acceptance.sql', '12_support_doc_verifier_acceptance.sql', '13_production_authorization_compat.sql', '14_support_document_read.sql', '15_support_document_fail_closed.sql', '16_canonical_uniqueness_and_integrity_resilience.sql', '17_native_preparation_acceptance.sql', '18_responsibility_acceptance.sql', '19_backfill_acceptance.sql', '20_controlled_revision_acceptance.sql', '21_review_findings_acceptance.sql', '22_audit_corrections_acceptance.sql', '23_closure_review_corrections_acceptance.sql',
+  '08_completeness_acceptance.sql', '09_idempotency_concurrency_acceptance.sql', '10_scale_acceptance.sql', '11_closure_semantics_acceptance.sql', '12_support_doc_verifier_acceptance.sql', '13_production_authorization_compat.sql', '14_support_document_read.sql', '15_support_document_fail_closed.sql', '16_canonical_uniqueness_and_integrity_resilience.sql', '17_native_preparation_acceptance.sql', '18_responsibility_acceptance.sql', '19_backfill_acceptance.sql', '20_controlled_revision_acceptance.sql', '21_review_findings_acceptance.sql', '22_audit_corrections_acceptance.sql', '23_closure_review_corrections_acceptance.sql', '24_canonical_documents_stage1_acceptance.sql', '25_classical_na_programme_readiness.sql',
 ];
 const CANDIDATE_MIGRATIONS = [
   '20261221120000_eaushadhi_server_final_projection.sql',
@@ -33,13 +33,14 @@ const CANDIDATE_MIGRATIONS = [
 const NATIVE_PREP_MIGRATIONS = [
   '20261223210000_eaushadhi_native_manual_preparation.sql',
 ];
+const CANONICAL_STAGE1 = { fixture: 'canonical_documents_prod_objects_20261225.sql', migration: '20261226100000_eaushadhi_canonical_documents_stage1.sql' };
 const ALLOWED = [
   // Independently approved S6 integration files only; no directory-wide exception.
   /^scripts\/wp10-g2-safeguards\/eaushadhi-native-prep-lane\.mjs$/,
   /^scripts\/wp10-g2-safeguards\/eaushadhi-native-prep-lane\.test\.mjs$/,
   /^scripts\/wp10-g2-safeguards\/source\.test\.mjs$/,
   /^supabase\/migrations\/[^/]*_eaushadhi_[^/]*\.sql$/, /^supabase\/migrations\/[^/]*_wp07_[^/]*\.sql$/,
-  /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/functions\/eaushadhi-support-doc-verify\/index\.ts$/, /^supabase\/tests\/eaushadhi\//,
+  /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/functions\/eaushadhi-support-doc-verify\/index\.ts$/, /* authorised DELETION: the shelf-life support document is retired (receipt section 0) */ /^supabase\/tests\/eaushadhi\//,
   /^supabase\/migrations\/20260901144223_create_regulatory_foundation\.sql$/,
   /^supabase\/migrations\/20260901150723_add_immutable_source_capture_and_relational_resolution\.sql$/,
   /^scripts\/eaushadhi-server-[^/]*\.mjs$/, /^scripts\/eaushadhi-native-prep-s6-manifest\.mjs$/, /^scripts\/eaushadhi-sql\//, /^docs\/eaushadhi\//,
@@ -143,7 +144,22 @@ for (const m of CANDIDATE_MIGRATIONS) { if (proceed) proceed = runFile('migratio
 // then the native-manual-preparation migration is applied on top of the four historical candidate migrations.
 if (proceed) proceed = runFile('baseline fixtures/native_prep_baseline_20261223.sql', path.join(testDir, 'fixtures', 'native_prep_baseline_20261223.sql'));
 for (const m of NATIVE_PREP_MIGRATIONS) { if (proceed) proceed = runFile('migration ' + m, path.join(migDir, m)); }
-for (const s of SUITES.slice(1)) { if (!proceed) break; proceed = runFile(s, path.join(testDir, s)); }
+// EA-CANON Stage 1 is applied AFTER suites 01-23: those prove the historical ledger (replay, hashes, behaviour) on the pre-Stage-1 state, which is exactly what
+// production holds before this migration. The two production-only objects the reduced catalog omits (test infrastructure, md5-asserted) and the canonical-documents
+// migration are applied immediately before suite 24, which proves Stage 1 and re-proves the core evidence flow on the new code.
+for (const s of SUITES.slice(1)) {
+  if (!proceed) break;
+  if (s.startsWith('24_')) {
+    // suites 12/14/15 exercise the historical support-document mechanism and leave its rows behind. Production holds none (audited read-only 2026-12-25), and the migration's guard refuses
+    // to retire the mechanism if any exist, so the runner restores production's state here (test infrastructure only; the guard's refusal itself is proved in suite 24).
+    { const pr = psql(url, ['-c', "delete from regulatory.product_document where document_purpose = 'SUPPORTING_DOCUMENT'; delete from storage.objects where bucket_id = 'eaushadhi-evidence' and name like 'supporting-document/%';"]);
+      if (pr.status !== 0) { fail('cannot restore the production support-document state: ' + (pr.stderr || '').slice(0, 300)); break; } }
+    proceed = runFile('fixtures/' + CANONICAL_STAGE1.fixture, path.join(testDir, 'fixtures', CANONICAL_STAGE1.fixture));
+    if (proceed) proceed = runFile('migration ' + CANONICAL_STAGE1.migration, path.join(migDir, CANONICAL_STAGE1.migration));
+    if (!proceed) break;
+  }
+  proceed = runFile(s, path.join(testDir, s));
+}
 
 log('\n--- summary ---');
 log(`suites executed: ${results.length}   assertions passed: ${totalAsserts}   failures: ${failures}`);

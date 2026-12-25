@@ -15,9 +15,9 @@ const RES = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const OBJ = "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const PDF = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.from("qc test report")]);
 
-async function load(scenario) {
+async function load(scenario, fnPath = FN) {
   const log = { clients: [], rpcs: [], downloads: [] };
-  const src = readFileSync(FN, "utf8").replace(/^import \{ createClient \} from "jsr:[^"]+";\n/m, "const createClient = globalThis.__createClient;\n");
+  const src = readFileSync(fnPath, "utf8").replace(/^import \{ createClient \} from "jsr:[^"]+";\n/m, "const createClient = globalThis.__createClient;\n");
   const js = stripTypeScriptTypes(src);
   let handler;
   const env = { SUPABASE_URL: "https://x.invalid", SUPABASE_ANON_KEY: "anon-key", SUPABASE_SERVICE_ROLE_KEY: "service-key" };
@@ -28,7 +28,10 @@ async function load(scenario) {
       rpc: async (name, args) => {
         log.rpcs.push({ key, name, args });
         if (name === "rpc_eaushadhi_require_permission") return scenario.permission ?? { data: ACTOR, error: null };
-        if (name === "rpc_eaushadhi_require_responsibility_v1") return scenario.responsibility ?? { data: ACTOR, error: null };
+        if (name === "rpc_eaushadhi_require_responsibility_v1") {
+          if (scenario.rolesHeld) return scenario.rolesHeld.includes(args.p_role) ? { data: ACTOR, error: null } : { data: null, error: { message: "RESPONSIBILITY_ROLE_REQUIRED" } };
+          return scenario.responsibility ?? { data: ACTOR, error: null };
+        }
         if (name === "rpc_eaushadhi_qc_report_byte_check_target_v1") return scenario.target ?? { data: null, error: null };
         if (name === "rpc_eaushadhi_qc_report_record_byte_check_v1") return scenario.record ?? { data: { integrity_status: "VERIFIED_BYTES" }, error: null };
         throw new Error("unexpected rpc " + name);
@@ -41,7 +44,7 @@ async function load(scenario) {
 }
 const req = (body, { method = "POST", auth = "Bearer user-jwt" } = {}) =>
   new Request("https://f.invalid/", { method, headers: auth ? { Authorization: auth, "content-type": "application/json" } : {}, body: method === "POST" ? JSON.stringify(body) : undefined });
-const goodTarget = (over = {}) => ({ data: { reservation_id: RES, product_id: 320, status: "REGISTERED", integrity_status: "UNVERIFIED_BYTES", bucket: "eaushadhi-evidence",
+const goodTarget = (over = {}) => ({ data: { reservation_id: RES, document_kind: "STABILITY_REPORT", product_id: 320, status: "REGISTERED", integrity_status: "UNVERIFIED_BYTES", bucket: "eaushadhi-evidence",
   path: "qc-reports/320/EAUSHADHI_P320_S1_QC_TEST_REPORT_V1.pdf", storage_object_id: OBJ, storage_object_version: "v1", document_asset_id: 5, ...over }, error: null });
 
 test("rejects non-POST, missing bearer, malformed ids before any client is created", async () => {
@@ -62,9 +65,9 @@ test("a caller without module edit permission never reaches the service role", a
 test("closure review: a caller without the QC_EDITOR responsibility is refused (403) before the service role is used", async () => {
   const { handler, log } = await load({ responsibility: { data: null, error: { message: "RESPONSIBILITY_ROLE_REQUIRED" } } });
   assert.equal((await handler(req({ product_id: 320, reservation_id: RES }))).status, 403);
-  const call = log.rpcs.find((x) => x.name === "rpc_eaushadhi_require_responsibility_v1");
-  assert.equal(call.key, "anon-key");
-  assert.deepEqual(call.args, { p_role: "QC_EDITOR" });
+  const calls = log.rpcs.filter((x) => x.name === "rpc_eaushadhi_require_responsibility_v1");
+  assert.ok(calls.every((c) => c.key === "anon-key"));
+  assert.deepEqual(calls.map((c) => c.args.p_role).sort(), ["DOCUMENT_EDITOR", "QC_EDITOR"]);
   assert.ok(!log.rpcs.some((x) => x.key === "service-key"));
   assert.equal(log.downloads.length, 0);
 });
@@ -77,7 +80,7 @@ test("the recorder is called only by the service client and carries the caller's
   assert.equal(rec.key, "service-key");
   assert.equal(rec.args.p_actor, ACTOR);
   assert.equal(rec.args.p_reservation_id, RES);
-  assert.equal(log.rpcs.filter((x) => x.key === "anon-key").map((x) => x.name).join(","), "rpc_eaushadhi_require_permission,rpc_eaushadhi_require_responsibility_v1");
+  assert.equal(log.rpcs.filter((x) => x.key === "anon-key").map((x) => x.name).join(","), "rpc_eaushadhi_require_permission,rpc_eaushadhi_require_responsibility_v1,rpc_eaushadhi_require_responsibility_v1");
 });
 
 test("closure review: a responsibility revoked between the pre-check and the record is refused by the recorder and reported as 403, never as a recorded result", async () => {
@@ -103,4 +106,62 @@ test("an object that changed since registration is reported as OBJECT_CHANGED (4
   const r = await handler(req({ product_id: 320, reservation_id: RES }));
   assert.equal(r.status, 409);
   assert.equal((await r.json()).code, "OBJECT_CHANGED");
+});
+
+// EA-CANON Stage 1: one verifier for both governed document kinds; the responsibility follows the kind.
+const APPROVED = { document_kind: "APPROVED_PRODUCT_COPY", path: "approved-product-copy/320/EAUSHADHI_P0320_X_APPROVED_PRODUCT_COPY_V01.pdf" };
+
+test("an approved product copy is verified by the same verifier for a DOCUMENT_EDITOR holder", async () => {
+  const { handler, log } = await load({ rolesHeld: ["DOCUMENT_EDITOR"], target: goodTarget(APPROVED) });
+  const r = await handler(req({ product_id: 320, reservation_id: RES }));
+  assert.equal(r.status, 200);
+  assert.equal(log.downloads.length, 1);
+  assert.equal(log.rpcs.find((x) => x.name === "rpc_eaushadhi_qc_report_record_byte_check_v1").key, "service-key");
+});
+
+test("a QC_EDITOR-only holder cannot verify an approved product copy, and a DOCUMENT_EDITOR-only holder cannot verify a stability report (403 before any download)", async () => {
+  let { handler, log } = await load({ rolesHeld: ["QC_EDITOR"], target: goodTarget(APPROVED) });
+  assert.equal((await handler(req({ product_id: 320, reservation_id: RES }))).status, 403);
+  assert.equal(log.downloads.length, 0);
+  assert.ok(!log.rpcs.some((x) => x.name === "rpc_eaushadhi_qc_report_record_byte_check_v1"));
+  ({ handler, log } = await load({ rolesHeld: ["DOCUMENT_EDITOR"], target: goodTarget() }));
+  assert.equal((await handler(req({ product_id: 320, reservation_id: RES }))).status, 403);
+  assert.equal(log.downloads.length, 0);
+});
+
+test("an unknown document kind is refused (409) and never downloaded", async () => {
+  const { handler, log } = await load({ target: goodTarget({ document_kind: "OTHER" }) });
+  const r = await handler(req({ product_id: 320, reservation_id: RES }));
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).code, "DOCUMENT_KIND_UNSUPPORTED");
+  assert.equal(log.downloads.length, 0);
+});
+
+test("a holder of neither role is refused before the service role is used", async () => {
+  const { handler, log } = await load({ rolesHeld: [], target: goodTarget() });
+  assert.equal((await handler(req({ product_id: 320, reservation_id: RES }))).status, 403);
+  assert.ok(!log.rpcs.some((x) => x.key === "service-key"));
+});
+
+// ---- intermediate SQL/Edge states of the coordinated deployment (see CANONICAL_DOCUMENTS_DEPLOYMENT_PLAN) -------------------------------------
+const V3 = path.join(root, "supabase/tests/eaushadhi/fixtures/edge_verifier_v3_deployed_20261225.ts");
+const V3_SHA = "2509399bba08f5957e4cc3b954b600c1273f008a187d47e011cb4afb0ff87bbe";   // origin/main source of the Edge version 3 deployed on production
+test("the retained copy of the deployed verifier (Edge version 3) is byte-identical to the audited production source", () => {
+  assert.equal(createHash("sha256").update(readFileSync(V3, "utf8").replace(/\r\n/g, "\n")).digest("hex"), V3_SHA);
+});
+test("state S1 (new SQL, old Edge v3): the old verifier reads every field it needs from the new target shape and records through the new recorder", async () => {
+  const { handler, log } = await load({ target: goodTarget() }, V3);
+  const r = await handler(req({ product_id: 320, reservation_id: RES }));
+  assert.equal(r.status, 200);
+  assert.equal(log.downloads.length, 1);
+  const rec = log.rpcs.find((x) => x.name === "rpc_eaushadhi_qc_report_record_byte_check_v1");
+  assert.equal(rec.key, "service-key");           // the recorder (SQL) remains the single authority on size, header, hash and object identity
+});
+test("state S2 (old SQL, new Edge): a target without document_kind is refused and never downloaded (fails closed, so the new Edge must follow the migration)", async () => {
+  const { document_kind, ...legacy } = goodTarget().data;
+  const { handler, log } = await load({ target: { data: legacy, error: null } });
+  const r = await handler(req({ product_id: 320, reservation_id: RES }));
+  assert.equal(r.status, 409);
+  assert.equal(log.downloads.length, 0);
+  assert.equal(log.rpcs.some((x) => x.name === "rpc_eaushadhi_qc_report_record_byte_check_v1"), false);
 });

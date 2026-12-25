@@ -1,10 +1,10 @@
 /**
  * e-Aushadhi programme adapter (client integration of the deployed EA-SERVER-FINAL contract).
  *
- * Thin, DOM-free, dependency-injected adapter for exactly six deployed app RPCs and one Edge Function:
+ * Thin, DOM-free, dependency-injected adapter for exactly five deployed app RPCs (reads and bulk preparation). It collects no document: documents
+ * (approved copy, stability report) are collected once, in the Documents tab, through eaushadhi-documents.js.
  *   rpc_eaushadhi_product_inventory_v1, rpc_eaushadhi_product_readiness_v1, rpc_eaushadhi_programme_summary_v1,
- *   rpc_eaushadhi_error_classify_v1, rpc_eaushadhi_prepare_stage_rows_v1, rpc_eaushadhi_register_supporting_document_v1,
- *   POST eaushadhi-support-doc-verify.
+ *   rpc_eaushadhi_error_classify_v1, rpc_eaushadhi_prepare_stage_rows_v1.
  *
  * Contract rules enforced here (docs/eaushadhi/SERVER_FINAL_CONTRACT_20261220.md):
  *  - exact named parameters, no direct table/view access, no service-role call, no invented endpoint;
@@ -52,15 +52,6 @@ export const BLOCKER_CATEGORIES = Object.freeze([
   "EXECUTION",
   "IN_FLIGHT",
 ]);
-export const SUPPORT_DOCUMENT_STATES = Object.freeze([
-  "MISSING",
-  "INACTIVE",
-  "BYTES_MISMATCH",
-  "OBJECT_MISSING",
-  "OBJECT_CHANGED",
-  "VERIFIED",
-  "REGISTERED_UNVERIFIED",
-]);
 export const ERROR_CLASSES = Object.freeze([
   "PERMISSION_DENIED",
   "INVALID_INPUT",
@@ -81,9 +72,6 @@ export const MAX_PAGE_SIZE = 200;
 export const MIN_BULK_PRODUCTS = 1;
 export const MAX_BULK_PRODUCTS = 500;
 export const MIN_REASON_LENGTH = 10;
-export const MAX_SUPPORT_PDF_BYTES = 20 * 1024 * 1024;
-export const SUPPORT_DOCUMENT_FILE_NAME = /^[A-Za-z0-9_.-]{5,150}\.pdf$/i;
-export const SUPPORT_VERIFY_FUNCTION = "eaushadhi-support-doc-verify";
 
 export class ProgrammeContractError extends Error {
   constructor(where, detail) {
@@ -118,7 +106,6 @@ export class ProgrammeRequestError extends Error {
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isPositiveInt = (v) => Number.isInteger(v) && v > 0;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SHA256_RE = /^[0-9a-f]{64}$/i;
 
 function need(cond, where, detail) {
   if (!cond) throw new ProgrammeContractError(where, detail);
@@ -264,68 +251,12 @@ export function validateInventory(resp, request = {}) {
   };
 }
 
-/* ---- attachment_status.supporting_document_detail (deployed 22 Dec 2026, migration 20261221150000) ----
- * Required on the FULL product readiness response only. Inventory and summary deliberately do not carry it, so
- * validateReadinessItem (shared with inventory) does not ask for it. Structure is validated strictly and fails closed;
- * agreement with the canonical document state is judged separately by the model (supportDocumentView). */
-const SUPPORT_DETAIL_KEYS = ["applies", "available", "unavailable_reason", "current", "history"];
-const SUPPORT_CURRENT_KEYS = ["asset_id", "original_file_name", "file_size_bytes", "claimed_sha256", "registered_at", "registered_by_user_id", "verified_at", "verified_by_user_id", "verified_sha256", "verified_size_bytes"];
-const SUPPORT_HISTORY_KEYS = ["asset_id", "original_file_name", "registered_at", "superseded_at", "last_state"];
-export const SUPPORT_HISTORY_LIMIT = 20;
-const isSafePositiveInt = (v) => Number.isSafeInteger(v) && v > 0;
-const isSafeNonNegInt = (v) => Number.isSafeInteger(v) && v >= 0;
-const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
-const isTimestamp = (v) => typeof v === "string" && TIMESTAMP_RE.test(v) && !Number.isNaN(Date.parse(v));
-
-function exactKeys(obj, keys, where, label) {
-  need(isPlainObject(obj), where, `${label} must be an object`);
-  for (const k of keys) need(k in obj, where, `${label}.${k} missing`);
-  const extra = keysOf(obj).filter((k) => !keys.includes(k));
-  need(extra.length === 0, where, `${label} has unexpected field ${extra[0]}`);
-}
-const nullOr = (v, test) => v === null || test(v);
-
-export function validateSupportingDocumentDetail(detail, where = "supporting document detail") {
-  exactKeys(detail, SUPPORT_DETAIL_KEYS, where, "supporting_document_detail");
-  need(detail.applies === true || detail.applies === false || detail.applies === null, where, "applies must be true, false or null");
-  need(typeof detail.available === "boolean", where, "available must be a boolean");
-  need(detail.unavailable_reason === null || typeof detail.unavailable_reason === "string", where, "unavailable_reason must be null or text");
-  let current = null;
-  if (detail.current !== null) {
-    const c = detail.current;
-    exactKeys(c, SUPPORT_CURRENT_KEYS, where, "current");
-    need(isSafePositiveInt(c.asset_id), where, "current.asset_id must be a positive safe integer");
-    need(nullOr(c.original_file_name, (v) => typeof v === "string"), where, "current.original_file_name must be text or null");
-    need(nullOr(c.file_size_bytes, isSafeNonNegInt), where, "current.file_size_bytes must be a non-negative integer or null");
-    need(nullOr(c.claimed_sha256, (v) => typeof v === "string" && SHA256_RE.test(v)), where, "current.claimed_sha256 must be a SHA-256 digest or null");
-    need(nullOr(c.verified_sha256, (v) => typeof v === "string" && SHA256_RE.test(v)), where, "current.verified_sha256 must be a SHA-256 digest or null");
-    need(nullOr(c.verified_size_bytes, isSafeNonNegInt), where, "current.verified_size_bytes must be a non-negative integer or null");
-    for (const k of ["registered_at", "verified_at"]) need(nullOr(c[k], isTimestamp), where, `current.${k} must be a timestamp or null`);
-    for (const k of ["registered_by_user_id", "verified_by_user_id"]) need(nullOr(c[k], (v) => typeof v === "string" && UUID_RE.test(v)), where, `current.${k} must be an id or null`);
-    current = { ...c };
-  }
-  need(Array.isArray(detail.history), where, "history must be an array");
-  need(detail.history.length <= SUPPORT_HISTORY_LIMIT, where, `history has more than ${SUPPORT_HISTORY_LIMIT} entries`);
-  const history = detail.history.map((h, i) => {
-    const label = `history[${i}]`;
-    exactKeys(h, SUPPORT_HISTORY_KEYS, where, label);
-    need(isSafePositiveInt(h.asset_id), where, `${label}.asset_id must be a positive safe integer`);
-    need(nullOr(h.original_file_name, (v) => typeof v === "string"), where, `${label}.original_file_name must be text or null`);
-    for (const k of ["registered_at", "superseded_at"]) need(nullOr(h[k], isTimestamp), where, `${label}.${k} must be a timestamp or null`);
-    need(nullOr(h.last_state, (v) => typeof v === "string"), where, `${label}.last_state must be text or null`);
-    return { ...h };
-  });
-  return { applies: detail.applies, available: detail.available, unavailable_reason: detail.unavailable_reason, current, history };
-}
-
 export function validateReadiness(resp, requestedProductId) {
   const where = "product readiness";
   const item = validateReadinessItem(resp, where);
   need("as_of" in resp, where, "as_of missing");
   need(item.product_id === Number(requestedProductId), where, `response is for product ${item.product_id}, requested ${requestedProductId}`);
-  need("supporting_document_detail" in item.attachment_status, where, "attachment_status.supporting_document_detail missing");
-  const detail = validateSupportingDocumentDetail(item.attachment_status.supporting_document_detail, where);
-  return { ...item, attachment_status: { ...item.attachment_status, supporting_document_detail: detail }, asOf: resp.as_of };
+  return { ...item, asOf: resp.as_of };
 }
 
 const SUMMARY_COUNT_KEYS = [
@@ -443,25 +374,6 @@ export function validatePrepareResult(resp, request) {
   };
 }
 
-export function validateRegisterResult(resp, request) {
-  const where = "register supporting document";
-  validateMutationEnvelope(resp, where);
-  need(resp.success === true && resp.validation_result.valid === true, where, "server did not report a valid success");
-  need(typeof resp.resulting_status === "string", where, "resulting_status missing");
-  need(isPositiveInt(resp.document_asset_id), where, "document_asset_id missing");
-  if (request?.productId) need(resp.product_id === request.productId, where, "response is for a different product");
-  return {
-    productId: resp.product_id,
-    assetId: resp.document_asset_id,
-    replacedAssetId: resp.replaced_asset_id ?? null,
-    resultingStatus: resp.resulting_status,
-    integrityState: resp.integrity_state ?? resp.resulting_status,
-    replayed: resp.replayed,
-    auditEventId: resp.audit_event_id ?? null,
-    actorUserId: resp.actor_user_id ?? null,
-  };
-}
-
 /* -------------------------------------------------------------------------------------------- *
  * Request builders / input validation
  * -------------------------------------------------------------------------------------------- */
@@ -531,71 +443,6 @@ export function validatePrepareInput({ productIds, reason, idempotencyKey }) {
   return { productIds: ids, reason: text, idempotencyKey: String(idempotencyKey).toLowerCase() };
 }
 
-export function supportDocumentStoragePath(productId, fileName) {
-  return `supporting-document/${productId}/${fileName}`;
-}
-
-export function validateRegisterInput(input) {
-  const productId = Number(input.productId);
-  if (!isPositiveInt(productId)) throw new ProgrammeInputError("Invalid product.", "productId");
-  const fileName = String(input.originalFileName ?? "");
-  if (!SUPPORT_DOCUMENT_FILE_NAME.test(fileName)) {
-    throw new ProgrammeInputError("File name must be 5-150 characters of letters, digits, dot, dash or underscore, ending in .pdf.", "originalFileName");
-  }
-  const path = String(input.storagePath ?? supportDocumentStoragePath(productId, fileName));
-  if (path !== supportDocumentStoragePath(productId, fileName)) throw new ProgrammeInputError("Storage path does not match the governed location.", "storagePath");
-  if (String(input.mimeType ?? "").toLowerCase().trim() !== "application/pdf") throw new ProgrammeInputError("Only PDF files are accepted.", "mimeType");
-  const size = Number(input.fileSizeBytes);
-  if (!Number.isInteger(size) || size <= 0) throw new ProgrammeInputError("The file is empty.", "fileSizeBytes");
-  if (size > MAX_SUPPORT_PDF_BYTES) throw new ProgrammeInputError("The file is larger than 20 MiB.", "fileSizeBytes");
-  if (!SHA256_RE.test(String(input.contentSha256 ?? ""))) throw new ProgrammeInputError("The file digest could not be computed.", "contentSha256");
-  const expected = input.expectedCurrentAssetId ?? null;
-  if (expected !== null && !isPositiveInt(Number(expected))) throw new ProgrammeInputError("Invalid current document reference.", "expectedCurrentAssetId");
-  const reason = String(input.reason ?? "").trim();
-  if (reason.length < MIN_REASON_LENGTH) throw new ProgrammeInputError(`Give a reason of at least ${MIN_REASON_LENGTH} characters.`, "reason");
-  if (!UUID_RE.test(String(input.idempotencyKey ?? ""))) throw new ProgrammeInputError("A request key is required.", "idempotencyKey");
-  return {
-    productId,
-    storagePath: path,
-    originalFileName: fileName,
-    mimeType: "application/pdf",
-    fileSizeBytes: size,
-    contentSha256: String(input.contentSha256).toLowerCase(),
-    expectedCurrentAssetId: expected === null ? null : Number(expected),
-    reason,
-    idempotencyKey: String(input.idempotencyKey).toLowerCase(),
-  };
-}
-
-/**
- * Client-side PDF screen (convenience only; the server and the Edge verifier re-check everything and the digest here
- * is a claim, never authority). `file` is a File/Blob-like { name, type, size, slice(a,b).arrayBuffer(), arrayBuffer() }.
- */
-export async function inspectSupportPdf(file, { digest } = {}) {
-  const problems = [];
-  if (!file) return { ok: false, problems: ["No file chosen."] };
-  const name = String(file.name || "");
-  if (!SUPPORT_DOCUMENT_FILE_NAME.test(name)) problems.push("File name must be 5-150 characters of letters, digits, dot, dash or underscore and end in .pdf.");
-  if (String(file.type || "").toLowerCase() !== "application/pdf") problems.push("The file type must be PDF.");
-  if (!(file.size > 0)) problems.push("The file is empty.");
-  if (file.size > MAX_SUPPORT_PDF_BYTES) problems.push("The file is larger than 20 MiB.");
-  let headerOk = false;
-  if (file.size > 0) {
-    const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
-    headerOk = head.length === 5 && head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46 && head[4] === 0x2d;
-    if (!headerOk) problems.push("The file does not start with a PDF header.");
-  }
-  if (problems.length) return { ok: false, problems, name, size: file.size };
-  const sha256 = await (digest || sha256Hex)(file);
-  return { ok: true, problems: [], name, size: file.size, sha256 };
-}
-
-export async function sha256Hex(file) {
-  const bytes = await file.arrayBuffer();
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 /* -------------------------------------------------------------------------------------------- *
  * Idempotency intents: one stable UUID per user intent/payload. Released only after a definitive outcome,
  * kept across an unknown outcome so a retry replays the SAME request; a changed payload gets a new key.
@@ -622,10 +469,6 @@ export function createIdempotencyRegistry(uuid = () => globalThis.crypto.randomU
 
 export function prepareFingerprint(productIds, reason) {
   return `prepare:${normalizeProductIds(productIds).join(",")}:${String(reason ?? "").trim()}`;
-}
-
-export function registerFingerprint(input) {
-  return `register:${input.productId}:${input.originalFileName}:${input.contentSha256}:${input.fileSizeBytes}:${input.expectedCurrentAssetId ?? "none"}:${String(input.reason ?? "").trim()}`;
 }
 
 /* -------------------------------------------------------------------------------------------- *
@@ -666,61 +509,15 @@ export function issueReference(operation, now = new Date(), rand = Math.random) 
 }
 
 /* -------------------------------------------------------------------------------------------- *
- * Edge verifier result mapping
- * -------------------------------------------------------------------------------------------- */
-const EDGE_409 = new Set([
-  "SUPPORT_DOCUMENT_INACTIVE",
-  "OBJECT_MISSING",
-  "OBJECT_CHANGED",
-  "ASSET_NOT_VERIFIABLE",
-  "INVALID_TRANSITION",
-  "RECORD_FAILED",
-]);
-
-/**
- * Map an Edge response to a UI outcome. `refresh` tells the page to re-read readiness: the server, not this client,
- * decides what counts as verified. `recordedOutcome` is only set from what the server reports it recorded.
- */
-export function mapVerifyResponse(httpStatus, body) {
-  const code = isPlainObject(body) && typeof body.code === "string" ? body.code : null;
-  const ok = isPlainObject(body) && body.ok === true;
-  if (httpStatus === 200 && ok) {
-    const status = body.integrity_status;
-    if (body.already_checked === true) {
-      return { kind: "ALREADY_CHECKED", integrityStatus: status ?? null, state: body.state ?? null, refresh: true, recordedOutcome: status === "VERIFIED_BYTES" ? "VERIFIED" : status === "BYTES_MISMATCH" ? "MISMATCH" : "UNKNOWN" };
-    }
-    if (status === "VERIFIED_BYTES") return { kind: "VERIFIED_BYTES", integrityStatus: status, replayed: body.replayed === true, refresh: true, recordedOutcome: "VERIFIED" };
-    if (status === "BYTES_MISMATCH") return { kind: "BYTES_MISMATCH", integrityStatus: status, refresh: true, recordedOutcome: "MISMATCH" };
-    return { kind: "UNKNOWN_RESULT", httpStatus, code, refresh: true, recordedOutcome: "UNKNOWN" };
-  }
-  if (httpStatus === 401) return { kind: "SIGN_IN_REQUIRED", httpStatus, code, refresh: false, recordedOutcome: "NONE" };
-  if (httpStatus === 403) return { kind: "FORBIDDEN", httpStatus, code: code || "FORBIDDEN", refresh: false, recordedOutcome: "NONE" };
-  if (httpStatus === 404) {
-    if (code === "SUPPORT_DOCUMENT_NOT_CURRENT") return { kind: "NOT_CURRENT", httpStatus, code, refresh: true, recordedOutcome: "NONE" };
-    if (code === "OBJECT_MISSING") return { kind: "OBJECT_MISSING", httpStatus, code, refresh: true, recordedOutcome: "NONE" };
-    return { kind: "NOT_FOUND", httpStatus, code, refresh: true, recordedOutcome: "NONE" };
-  }
-  if (httpStatus === 409) return { kind: EDGE_409.has(code) ? code : "CONFLICT", httpStatus, code, refresh: true, recordedOutcome: "NONE" };
-  if (httpStatus === 422) return { kind: code === "NOT_A_PDF" ? "NOT_A_PDF" : "UNPROCESSABLE", httpStatus, code, refresh: false, recordedOutcome: "NONE" };
-  if (httpStatus === 400 || httpStatus === 405) return { kind: "BAD_REQUEST", httpStatus, code, refresh: false, recordedOutcome: "NONE" };
-  return { kind: "UNKNOWN_OUTCOME", httpStatus, code, refresh: true, recordedOutcome: "UNKNOWN" };
-}
-
-/* -------------------------------------------------------------------------------------------- *
  * The adapter
  * -------------------------------------------------------------------------------------------- */
 
 /**
  * @param {object} deps
  * @param {(name:string,args:object,opts?:{signal?:AbortSignal})=>Promise<{data:any,error:any}>} deps.rpc
- * @param {(expectedUserId?:string|null)=>Promise<string|null>} deps.getAccessToken  resolves the JWT of the signed-in user, or null when signed out or when the signed-in user is not expectedUserId
- * @param {string} deps.functionsBaseUrl  e.g. https://<ref>.supabase.co/functions/v1
- * @param {string} deps.anonKey           the public anon key (apikey header)
- * @param {typeof fetch} [deps.fetch]
  */
 export function createProgrammeApi(deps) {
-  const { rpc, getAccessToken, functionsBaseUrl, anonKey } = deps;
-  const doFetch = deps.fetch || ((...a) => globalThis.fetch(...a));
+  const { rpc } = deps;
   let classifying = false;
 
   async function call(name, args, opts) {
@@ -776,54 +573,6 @@ export function createProgrammeApi(deps) {
         p_idempotency_key: v.idempotencyKey,
       });
       return validatePrepareResult(data, v);
-    },
-    async registerSupportingDocument(input) {
-      const v = validateRegisterInput(input);
-      const data = await call("rpc_eaushadhi_register_supporting_document_v1", {
-        p_product_id: v.productId,
-        p_storage_path: v.storagePath,
-        p_original_file_name: v.originalFileName,
-        p_mime_type: v.mimeType,
-        p_file_size_bytes: v.fileSizeBytes,
-        p_content_sha256: v.contentSha256,
-        p_expected_current_asset_id: v.expectedCurrentAssetId,
-        p_reason: v.reason,
-        p_idempotency_key: v.idempotencyKey,
-      });
-      return validateRegisterResult(data, v);
-    },
-    /**
-     * POST eaushadhi-support-doc-verify {product_id, asset_id} with the user's JWT. Resolves to a mapped outcome;
-     * never throws for HTTP status. Rejects only for invalid input or when there is no session (no request is sent).
-     */
-    async verifySupportingDocument({ productId, assetId, signal, expectedUserId = null, authorize = null } = {}) {
-      const p = Number(productId);
-      const a = Number(assetId);
-      if (!isPositiveInt(p) || !isPositiveInt(a)) throw new ProgrammeInputError("Invalid product or document.", "ids");
-      // The token is looked up for the actor who started the check, and the caller may refuse the send after the lookup returns
-      // (the account may have been switched while it was pending). Neither a token of another user nor a refused send reaches the network.
-      const token = await getAccessToken(expectedUserId);
-      if (!token) return { kind: "SIGN_IN_REQUIRED", httpStatus: null, code: "NO_SESSION", refresh: false, recordedOutcome: "NONE" };
-      if (typeof authorize === "function" && !(await authorize(token))) return { kind: "SESSION_CHANGED", httpStatus: null, code: "SESSION_CHANGED", refresh: false, recordedOutcome: "NONE" };
-      let res;
-      try {
-        res = await doFetch(`${functionsBaseUrl}/${SUPPORT_VERIFY_FUNCTION}`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}`, apikey: anonKey, "Content-Type": "application/json" },
-          body: JSON.stringify({ product_id: p, asset_id: a }),
-          credentials: "omit",
-          signal,
-        });
-      } catch (err) {
-        return { kind: "UNKNOWN_OUTCOME", httpStatus: null, code: err?.name === "AbortError" ? "ABORTED" : "NETWORK", refresh: true, recordedOutcome: "UNKNOWN" };
-      }
-      let body = null;
-      try {
-        body = await res.json();
-      } catch {
-        body = null;
-      }
-      return mapVerifyResponse(res.status, body);
     },
   };
 }

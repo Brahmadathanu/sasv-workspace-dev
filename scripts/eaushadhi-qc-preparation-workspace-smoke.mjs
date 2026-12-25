@@ -369,7 +369,7 @@ assert(controlSrc.includes("Expected to report a non-empty list after the first 
 const ui = controlSrc.slice(controlSrc.indexOf("function emptyQcPrepForm"), controlSrc.indexOf("function workerFoundationSummary"));
 for (const name of forbidden) assert(!ui.includes(name), `workspace UI does not reference ${name}`);
 assert(ui.includes("request !== qcPrepCurrent() || state.selectedProductId !== productId"), "late workspace result is discarded after a product switch");
-assert(ui.includes("QC preparation is available only in the SASV Electron app."), "PWA has no writable QC preparation form");
+assert(controlSrc.includes("qcRegisterUi.mount(") && controlSrc.includes("createQcRegisterUi"), "outside the desktop pilot every client uses the shared QC Register module");
 assert(ui.includes('study_start_date: ""') && ui.includes('report_date: ""'), "form dates start empty");
 assert(!ui.includes("qc_preparation_verify_v1"), "UI does not call source verify");
 const saveFn = ui.slice(ui.indexOf("async function submitQcPreparationSave"), ui.indexOf("function workerFoundationSummary"));
@@ -955,10 +955,10 @@ await withUtcYear(2026, async () => {
 });
 
 const htmlSrc = readFileSync(join(root, "public/shared/e-aushadhi-review-control.html"), "utf8");
-const actionsTabAt = htmlSrc.indexOf('id="wf-tab-actions"');
+const actionsTabAt = htmlSrc.indexOf('id="wf-tab-composition"');
 const qcTabAt = htmlSrc.indexOf('id="wf-tab-qc"');
 const evidenceTabAt = htmlSrc.indexOf('id="wf-tab-evidence"');
-assert(actionsTabAt >= 0 && qcTabAt > actionsTabAt && evidenceTabAt > qcTabAt, "QC Register tab sits between Pharmacological Action and Evidence");
+assert(actionsTabAt >= 0 && qcTabAt > actionsTabAt && evidenceTabAt > qcTabAt, "QC Register tab sits between Composition and Evidence (Pharmacological Action lives inside Product Details)");
 assert(htmlSrc.includes('id="tab-qc"') && htmlSrc.includes('aria-controls="tab-qc"'), "the QC panel and its tab control exist");
 assert(controlSrc.includes('else if (tab === "qc") renderQc();'), "renderActiveTab routes the qc tab");
 assert(controlSrc.includes('if (stage.id === "evidence") stages.push({ id: "qc", label: "QC Register" })'), "keyboard stage order inserts QC Register before Evidence");
@@ -990,7 +990,8 @@ assert(cardHtml.includes('id="qcPrepPortalLab" class="form-span-2 qc-prep-lab-se
 const fileAt = cardHtml.indexOf('id="qcPrepFileName"');
 const shaAt = cardHtml.indexOf('id="qcPrepShaView"');
 assert(fileAt >= 0 && shaAt > fileAt, "the filename and SHA rows are separate blocks");
-assert(cardHtml.includes("File name: EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf"), "the filename row shows the canonical name");
+assert(cardHtml.includes("File name: assigned by the system at upload"), "the filename row says the system assigns the name (the client never builds one)");
+assert(!cardHtml.includes("btnQcPrepCopyName"), "there is no copy button for a name the client does not own");
 assert(cardHtml.includes("SHA-256: computed at upload (D2)"), "an empty hash says it is computed at upload");
 assert(!cardHtml.includes('id="qcPrepSha"'), "the SHA-256 text input is gone");
 const shaHtml = renderQc({ open: true, sha: "ab".repeat(32), labs: [], lab: "" });
@@ -998,6 +999,8 @@ assert(shaHtml.includes(`SHA-256: ${"ab".repeat(32)}`), "a saved hash is shown r
 
 const notesApi = new Function(
   `const QC_PREP_BATCH_TEXT_RE = /^[A-Za-z0-9.\\/_-]+(?:,[A-Za-z0-9.\\/_-]+)*$/;
+   const QC_REPORT_SERVER_FILENAME_RE = /^(?:EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}|EAUSHADHI_P[0-9]{1,6}_[A-Z0-9_]{1,80}_STABILITY_REPORT_S[0-9]{2}_V[0-9]{2})\\.pdf$/;
+   const QC_PREP_CANONICAL_REPORT_FILENAME = "EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf";
    ${extractFunction("qcPrepDateYearImplausible")}
    ${extractFunction("qcPrepBatchTextInvalid")}
    ${extractFunction("qcPrepFmtDate")}
@@ -1047,6 +1050,7 @@ const savedSha = "fedcba9876543210".repeat(4);
 const payloadApi = new Function(
   `const QC_PREP_DATE_BASIS = "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN";
    const QC_PREP_CANONICAL_REPORT_FILENAME = "EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf";
+   const QC_REPORT_SERVER_FILENAME_RE = /^(?:EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}|EAUSHADHI_P[0-9]{1,6}_[A-Z0-9_]{1,80}_STABILITY_REPORT_S[0-9]{2}_V[0-9]{2})\\.pdf$/;
    const state = { qcPrepOptions: ${JSON.stringify(noteOptions)} };
    ${extractFunction("qcPrepProtocolCode")}
    ${extractFunction("qcPrepPayloadFromForm")}
@@ -1298,14 +1302,13 @@ assert(confirmReturn > 0 && verifyFn.includes("openQcConfirm") && !verifyFn.slic
 assert(verifyFn.slice(confirmReturn).includes("verifyQcPreparationSource"), "verify runs only after confirm OK");
 assert(!extractCallable("loadQcPreparationWorkspace").includes("verifyQcPreparationSource"), "load does not call source verify");
 assert(!extractCallable("submitQcPreparationSave").includes("verifyQcPreparationSource"), "save does not call source verify");
-assert(!extractCallable("executeQcReportUpload").includes("verifyQcPreparationSource"), "upload does not call source verify");
-assert(!extractCallable("submitQcReportUpload").includes("verifyQcPreparationSource"), "register does not call source verify");
+assert(!/function (executeQcReportUpload|submitQcReportUpload)\b/.test(controlSrc), "the pilot workspace no longer collects a report (it is collected once, in the Documents tab)");
 const verifyUses = [...controlSrc.matchAll(/verifyQcPreparationSource/g)];
 assert(verifyUses.length === 2, "verifyQcPreparationSource appears only as the import and the confirm-OK call");
 const qcFlow = controlSrc.slice(controlSrc.indexOf("function qcReportByteCheckWarning"), controlSrc.indexOf("function workerFoundationSummary"));
 assert(!qcFlow.includes("window.confirm"), "the QC and verify flow does not use window.confirm");
 assert(!controlSrc.includes("qc_preparation_verify_v1"), "the client does not reference verify_v1");
-assert(controlSrc.includes("Bytes verified ✓") && controlSrc.includes("<details") && controlSrc.includes("Bytes not yet verified") && controlSrc.includes("Bytes mismatch"), "the byte readout is a badge plus details");
+assert(controlSrc.includes("createStabilityReportUi") && !controlSrc.includes("qcTestReportCardHtml") && !controlSrc.includes("btnQcReportUpload"), "the report is one canonical card in the Documents tab; the duplicate QC Test Report card is gone");
 assert(preloadSrc.includes("eaushadhi-worker:qc-preparation-verify-source") && preloadSrc.includes("eaushadhi-worker:qc-evidence-recheck"), "preload maps verify and recheck");
 assert(ipcSrc.includes("CHANNELS.QC_PREPARATION_VERIFY_SOURCE") && ipcSrc.includes("CHANNELS.QC_EVIDENCE_RECHECK"), "ipc registers verify and recheck");
 
@@ -1630,7 +1633,7 @@ const reopenFn = extractCallable("submitQcReopen");
 assert(reopenFn.includes("openQcConfirm.showing === true") && reopenFn.includes("state.qcReopenRunning === true"), "reopen guards a second dialog and a double click");
 assert(reopenFn.includes('if (accepted?.ok !== true) return;') && reopenFn.indexOf("reopenQcPreparation") > reopenFn.indexOf("accepted?.ok"), "reopen runs only after confirm OK");
 assert(!extractCallable("loadQcPreparationWorkspace").includes("reopenQcPreparation") && !extractCallable("submitQcPreparationSave").includes("reopenQcPreparation") && !extractCallable("submitQcSourceVerify").includes("reopenQcPreparation"), "load, save, and verify do not reopen");
-assert(!extractCallable("executeQcReportUpload").includes("reopenQcPreparation") && !extractCallable("submitQcReportUpload").includes("reopenQcPreparation"), "upload and register do not reopen");
+assert(!controlSrc.includes("reopenQcPreparation(") || !/function (executeQcReportUpload|submitQcReportUpload)\b/.test(controlSrc), "report collection is not in the pilot workspace, so it cannot reopen a preparation");
 assert((controlSrc.match(/reopenQcPreparation\(/g) || []).length === 1, "reopenQcPreparation is called from one place");
 assert(preloadSrc.includes("reopenQcPreparation") && preloadSrc.includes("eaushadhi-worker:qc-preparation-reopen"), "preload exposes reopenQcPreparation");
 assert(ipcSrc.includes("CHANNELS.QC_PREPARATION_REOPEN") && ipcSrc.includes("eaushadhi-worker:qc-preparation-reopen"), "ipc registers the reopen channel");

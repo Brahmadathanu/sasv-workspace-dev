@@ -20,6 +20,12 @@ export function badge(label, tone = "neutral", { title = "" } = {}) {
   return `<span class="eap-badge eap-badge--${t}"${title ? ` title="${esc(title)}"` : ""}><span class="eap-badge-mark" aria-hidden="true">${mark}</span><span class="eap-badge-text">${esc(label)}</span></span>`;
 }
 
+/** Register chip: a tinted pill led by a status dot (no glyph marks). The label is always visible text, never colour alone. */
+export function pill(label, tone = "neutral", { title = "" } = {}) {
+  const t = ["success", "info", "warning", "danger", "neutral"].includes(tone) ? tone : "neutral";
+  return `<span class="eap-pill eap-pill--${t}"${title ? ` title="${esc(title)}"` : ""}><i class="eap-pill-dot" aria-hidden="true"></i><span class="eap-pill-text">${esc(label)}</span></span>`;
+}
+
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function focusables(root) {

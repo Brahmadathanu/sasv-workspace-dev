@@ -1,5 +1,6 @@
 <!-- Latest acceptance checkpoint -->
 
+> 2026-12-23 — Owner confirms SASV Workspace v6.9.0 (Electron) installed and all six upgrade acceptance checks passed (authentication, settings preservation, E-Aushadhi, Executive Intelligence, Periodic Reporting, Fill Planner). PWA remains provisionally accepted; operational evidence gates, Product 262 reconciliation and WP09 remain open and unclaimed. Server and client development closed; consolidated live fine-tuning branch `claude/eaushadhi-live-finetune` opened for genuine client defects only. See ELECTRON_690_RELEASE_PREPARATION_20261222.md.
 > 2026-12-21 — Owner-reported live PWA acceptance on deployed support verifier v2: viewer balublablee@gmail.com HTTP 403 FORBIDDEN pass=true; editor drbrahmadathanu@gmail.com HTTP 404 SUPPORT_DOCUMENT_NOT_CURRENT pass=true, using nonexistent product/asset 999999999. Both browser requests completed, establishing effective CORS access; standalone OPTIONS status not separately captured. JWT remains enabled. Server development freeze recommended; real current PDF byte verification and replaced-object acceptance remain open, to be separately authorized and conducted with genuine evidence or disposable fixture. No portal writes or client implementation authorized by these receipts. See SERVER_PRODUCTION_RECEIPT_20261221.md.
 
 # E-AUSHADHI AUTOMATION — MASTER PROGRAMME

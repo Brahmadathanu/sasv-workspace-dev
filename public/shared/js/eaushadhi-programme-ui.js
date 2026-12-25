@@ -11,51 +11,38 @@ import { iconHtml } from "./ui-icons.js";
 import {
   OVERALL_STATUSES,
   STALE,
-  createIdempotencyRegistry,
   createLatestRunner,
   createProgrammeApi,
-  inspectSupportPdf,
-  prepareFingerprint,
-  registerFingerprint,
-  supportDocumentStoragePath,
   issueReference,
 } from "./eaushadhi-programme-api.js";
 import * as M from "./eaushadhi-programme-model.js";
-import { announce, badge, confirmDialog, esc, openDialog, pushLayer, removeLayer, skeletonRows, wireLayerKeys } from "./eaushadhi-programme-dom.js";
+import { announce, badge, pill, esc, layerDepth, openDialog, pushLayer, removeLayer, skeletonRows, wireLayerKeys } from "./eaushadhi-programme-dom.js";
 import * as W from "./eaushadhi-programme-workspace.js";
 import { emptyWorklistStatus, readServerStatusMap, rowAuthority, rowNote } from "./eaushadhi-programme-worklist.js";
-import { onReviewWrite, uploadApprovedProductCopyObject } from "./eaushadhi-review-api.js";
+import { onReviewWrite } from "./eaushadhi-review-api.js";
 
 export const NAV_ITEMS = Object.freeze([
   { id: "overview", label: "Overview", icon: "chart", kind: "programme" },
   { id: "products", label: "Licensed Products", icon: "package", kind: "programme" },
   { id: "terminology", label: "Terminology", icon: "layers", kind: "terminology" },
-  { id: "review", label: "Review", icon: "shield-check", kind: "programme" },
-  { id: "portal", label: "Portal Worklist", icon: "factory", kind: "worklist" },
-  { id: "outstanding", label: "Outstanding Requirements", icon: "alert-triangle", kind: "programme" },
+  { id: "portal", label: "Portal Worklist", icon: "factory", kind: "worklist", parent: "products" },
+  { id: "outstanding", label: "Outstanding Requirements", short: "Outstanding", icon: "alert-triangle", kind: "programme", parent: "products", tab: "By requirement" },
   { id: "activity", label: "Activity", icon: "activity", kind: "programme" },
 ]);
 
-const PAGE_SIZES = [25, 50, 100];
+/** The left rail lists top-level sections only. Review and By requirement are views of Licensed Products (shown as tabs there);
+ *  the retired legacy Portal Worklist has no rail entry. */
+const RAIL_ITEMS = Object.freeze(NAV_ITEMS.filter((n) => !n.parent));
+
+const LIST_PAGE_SIZE = 50; // rows fetched per scroll step (the server allows up to 200)
 const SEARCH_DEBOUNCE_MS = 300;
 
 function makeApi() {
-  const base = String(supabase.supabaseUrl || "").replace(/\/$/, "");
   return createProgrammeApi({
     rpc: (name, args, opts) => {
       const q = args === undefined ? supabase.rpc(name) : supabase.rpc(name, args);
       return opts?.signal && typeof q.abortSignal === "function" ? q.abortSignal(opts.signal) : q;
     },
-    getAccessToken: async (expectedUserId = null) => {
-      const { data } = await supabase.auth.getSession();
-      const session = data?.session;
-      if (!session?.access_token) return null;
-      // A token that belongs to someone else than the actor who started the operation is never handed over.
-      if (expectedUserId && session.user?.id !== expectedUserId) return null;
-      return session.access_token;
-    },
-    functionsBaseUrl: `${base}/functions/v1`,
-    anonKey: String(supabase.supabaseKey || ""),
   });
 }
 
@@ -65,7 +52,6 @@ function makeApi() {
 export function createProgrammeUi(host) {
   const $ = (id) => document.getElementById(id);
   const api = host.api || makeApi();
-  const keys = createIdempotencyRegistry();
   const summaryRunner = createLatestRunner();
   const listRunner = createLatestRunner();
   const readinessRunner = createLatestRunner();
@@ -76,19 +62,18 @@ export function createProgrammeUi(host) {
     view: "overview",
     origin: null,
     summary: { status: "idle", data: null, error: null },
-    list: { filters: M.emptyFilters(), draft: null, pageSize: 50, cursors: [null], page: 0, status: "idle", data: null, error: null, selected: new Map(), selectMode: false, scroll: 0, focusId: null, mode: "products" },
+    list: { filters: M.emptyFilters(), draft: null, pageSize: LIST_PAGE_SIZE, more: "idle", restoreLimit: null, status: "idle", data: null, error: null, scroll: 0, focusId: null, mode: "products" },
     reviewLane: "verification",
     outstanding: { category: "", text: "" },
     activity: { status: "idle", data: null, error: null },
     serverStatus: new Map(),
-    ws: { productId: null, status: "idle", data: null, error: null, doc: { phase: "idle", reason: "", file: null, inspect: null, message: "", messageTone: "info", knownUploads: [], attempt: null } },
+    ws: { productId: null, status: "idle", data: null, error: null },
     wl: emptyWorklistStatus(),
     staleLane: { status: "idle", error: null },
     sessionUser: null,
     gen: 0,
     dirty: new Set(),
     refreshTimer: null,
-    lock: null,
     navOpen: "",
     navTrigger: null,
     filtersOpen: false,
@@ -119,37 +104,11 @@ export function createProgrammeUi(host) {
     return sameSession(op) && op.token === S.ws.token && op.productId === S.ws.productId;
   }
 
-  /* One document or prepare operation at a time. The lock belongs to the lease that took it: the late finish of an operation that
-   * was abandoned (sign-out, account switch) can neither unlock nor cancel the operation that is current now. */
-  const isBusy = () => S.lock !== null;
-  function acquireLock(op) {
-    if (S.lock) return null;
-    const lease = { op };
-    S.lock = lease;
-    return () => {
-      if (S.lock === lease) S.lock = null;
-    };
-  }
-  /** An idempotency key is released only by the session that owns it (the registry is emptied on sign-out). */
-  const releaseKey = (op, fingerprint) => {
-    if (sameSession(op)) keys.release(fingerprint);
-  };
-
   /** A different person on the same page must never inherit the previous person's server data or half-finished work. */
   function syncSession() {
     const now = currentUserId();
     if (S.sessionUser && now && S.sessionUser !== now) clearOnSignOut();
     if (now) S.sessionUser = now;
-  }
-
-  /** The server enforces authorization; this only stops the client from starting a request it knows will be refused. */
-  function requireEditor(what) {
-    syncSession();
-    if (canEdit() && currentUserId()) return true;
-    const msg = `You have view-only access, so ${what} is not available.`;
-    host.toast?.(msg, "warning");
-    announce(msg);
-    return false;
   }
 
   async function describeError(err, operation) {
@@ -180,22 +139,23 @@ export function createProgrammeUi(host) {
   }
 
   function renderNav() {
-    const cur = activeNavId();
+    const curId = activeNavId();
+    const cur = NAV_ITEMS.find((n) => n.id === curId)?.parent || curId;
     const rail = $("eaRailList");
     if (rail) {
-      rail.innerHTML = NAV_ITEMS.map(
-        (n) => `<button type="button" class="eap-rail-item${n.id === cur ? " active" : ""}" role="tab" id="eaNav-${n.id}" data-nav="${n.id}" aria-selected="${n.id === cur}" aria-controls="eaMain" tabindex="${n.id === cur ? 0 : -1}"${n.id === cur ? ' aria-current="page"' : ""} aria-label="${esc(n.label)}" title="${esc(n.label)}">${iconHtml(n.icon, 20)}<span class="eap-rail-label">${esc(n.label)}</span></button>`,
+      rail.innerHTML = RAIL_ITEMS.map(
+        (n) => `<button type="button" class="sasv-rail-item eap-rail-item${n.id === cur ? " active" : ""}" role="tab" id="eaNav-${n.id}" data-nav="${n.id}" aria-selected="${n.id === cur}" aria-controls="eaMain" tabindex="${n.id === cur ? 0 : -1}"${n.id === cur ? ' aria-current="page"' : ""} aria-label="${esc(n.label)}" title="${esc(n.label)}">${iconHtml(n.icon, 20)}<span class="sasv-rail-lb eap-rail-label">${esc(n.short || n.label)}</span></button>`,
       ).join("");
     }
-    const current = NAV_ITEMS.find((n) => n.id === cur) || NAV_ITEMS[0];
+    const current = RAIL_ITEMS.find((n) => n.id === cur) || RAIL_ITEMS[0];
     const selBtn = $("eaNavSelBtn");
     if (selBtn) {
-      selBtn.innerHTML = `${iconHtml(current.icon, 18)}<span class="eap-sel-name">${esc(current.label)}</span>${iconHtml("chevron-down", 16)}`;
-      selBtn.setAttribute("aria-label", `Section: ${current.label}, ${NAV_ITEMS.indexOf(current) + 1} of ${NAV_ITEMS.length}. Change section`);
+      selBtn.innerHTML = `${iconHtml(current.icon, 18)}<span class="sasv-rail-select-name eap-sel-name">${esc(current.label)}</span>${iconHtml("chevron-down", 16)}`;
+      selBtn.setAttribute("aria-label", `Section: ${current.label}, ${RAIL_ITEMS.indexOf(current) + 1} of ${RAIL_ITEMS.length}. Change section`);
     }
     const sheet = $("eaNavSheetList");
     if (sheet) {
-      sheet.innerHTML = NAV_ITEMS.map((n) => `<li role="option" id="eaOpt-${n.id}" data-nav="${n.id}" aria-selected="${n.id === cur}" tabindex="-1">${iconHtml(n.icon, 18)}<span>${esc(n.label)}</span></li>`).join("");
+      sheet.innerHTML = RAIL_ITEMS.map((n) => `<li role="option" id="eaOpt-${n.id}" data-nav="${n.id}" aria-selected="${n.id === cur}" tabindex="-1">${iconHtml(n.icon, 18)}<span>${esc(n.label)}</span></li>`).join("");
     }
     const toggle = $("eaRailToggle");
     if (toggle && !toggle.firstChild) toggle.innerHTML = '<svg class="sasv-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
@@ -241,6 +201,7 @@ export function createProgrammeUi(host) {
   }
 
   async function navigate(id, opts = {}) {
+    if (id === "review") id = "products"; // the Needs review lanes are filters of Licensed Products
     const item = NAV_ITEMS.find((n) => n.id === id);
     if (!item) return;
     if (S.navOpen) setNavOpen(S.navOpen, false, { restoreFocus: false });
@@ -284,7 +245,7 @@ export function createProgrammeUi(host) {
     const host_ = view();
     if (!host_) return;
     if (S.view === "overview") renderOverviewShell();
-    else if (S.view === "products" || S.view === "review") renderListShell(S.view);
+    else if (S.view === "products") renderListShell();
     else if (S.view === "outstanding") renderOutstandingShell();
     else if (S.view === "activity") renderActivityShell();
     if (focus) {
@@ -340,8 +301,7 @@ export function createProgrammeUi(host) {
 
   function renderOverviewShell() {
     view().innerHTML = `<div class="eap-view" data-view="overview">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle">Programme overview</h2><p class="eap-muted" id="eapOverviewAsOf"></p></div>
-        <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-summary">${iconHtml("refresh", 16)} Refresh</button></div></div>
+      <div class="eap-view-head eap-view-head--sr"><h2 id="eapViewTitle" class="visually-hidden">Programme overview</h2></div>
       <div id="eapOverviewBody" aria-live="polite" aria-busy="true">${loadingHtml("Loading the programme overview\u2026")}</div></div>`;
   }
 
@@ -362,49 +322,46 @@ export function createProgrammeUi(host) {
       body.innerHTML = error ? errorBlockHtml(error, "refresh-summary") : "";
       return;
     }
-    $("eapOverviewAsOf").textContent = `Server data as of ${M.formatIst(data.asOf)}`;
     const c = data.counts;
     const total = c.total_licensed_products;
     const order = ["COMPLETE", "PORTAL_ENTRY_PENDING", "PENDING_APPROVAL", "PENDING_VERIFICATION", "MISSING_DATA", "EXECUTION_BLOCKED", "IDENTITY_CONFLICT"];
     const segs = order.map((k) => ({ k, n: data.partition[k], info: M.describeOverallStatus(k) }));
-    const bar = total > 0
-      ? `<div class="eap-bar" role="img" aria-label="${esc(segs.filter((s) => s.n > 0).map((s) => `${s.info.label}: ${s.n}`).join(", ") || "No products")}">${segs.filter((s) => s.n > 0).map((s) => `<span class="eap-bar-seg eap-tone-${s.info.tone}" style="flex:${s.n} 1 0"></span>`).join("")}</div>`
-      : `<p class="eap-muted">There are no licensed products to show.</p>`;
-    const partitionRows = segs.map((s) => `<li><span class="eap-swatch eap-tone-${s.info.tone}" aria-hidden="true"></span><span class="eap-part-label">${s.n > 0 ? drill(s.info.label, M.partitionDrilldown(s.k), s.n) : esc(s.info.label)}</span><span class="eap-num">${esc(s.n)}</span></li>`).join("");
     const pct = (k) => M.formatPercent(data.percentages[k]);
-    const card = (label, n, { filters, percent, hint } = {}) => `<div class="eap-stat">
-        <span class="eap-stat-label">${filters ? drill(label, filters, n) : esc(label)}</span>
-        <span class="eap-stat-value">${esc(n)}<span class="eap-stat-of"> of ${esc(total)}</span></span>
-        ${percent ? `<span class="eap-stat-pct">${esc(percent)}</span>` : ""}${hint ? `<span class="eap-muted">${esc(hint)}</span>` : ""}</div>`;
     const topBlockers = data.blockerBreakdown.slice(0, 5);
     const unknown = data.unknownFields.length ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The server sent fields this page does not display (${esc(data.unknownFields.join(", "))}). They were ignored.</p>` : "";
+    const num = (k) => data.partition[k] || 0;
+    const attention = num("EXECUTION_BLOCKED") + num("IDENTITY_CONFLICT");
+    const attentionStatus = num("EXECUTION_BLOCKED") > 0 ? "EXECUTION_BLOCKED" : "IDENTITY_CONFLICT";
+    const attentionCap = [num("EXECUTION_BLOCKED") > 0 ? `${num("EXECUTION_BLOCKED")} portal outcome to reconcile` : "", num("IDENTITY_CONFLICT") > 0 ? `${num("IDENTITY_CONFLICT")} identity to resolve` : ""].filter(Boolean).join(" \u00b7 ") || "Nothing needs attention";
+    const insight = ({ tone, icon, tag, figure, cap, filters }) => `<li class="eap-ins eap-ins--${tone}"><span class="eap-ins-chip" aria-hidden="true">${iconHtml(icon, 18)}</span><span class="eap-ins-tag">${esc(tag)}</span>
+        ${filters ? `<button type="button" class="eap-ins-link" data-eap-drill='${esc(JSON.stringify(filters))}' aria-label="${esc(`${tag}: ${figure}. ${cap}. Show these products`)}">` : `<span class="eap-ins-link">`}<span class="eap-ins-line"><strong class="eap-ins-figure">${esc(figure)}</strong><span class="eap-ins-cap">${esc(cap)}</span></span>${filters ? "</button>" : "</span>"}</li>`;
+    const summary = [
+      insight({ tone: "info", icon: "package", tag: "Licensed products", figure: String(total), cap: "in the programme", filters: {} }),
+      insight({ tone: "success", icon: "check", tag: "Completed on portal", figure: String(c.fully_complete_count), cap: `of ${total}`, filters: c.fully_complete_count > 0 ? { readiness: "COMPLETE" } : null }),
+      insight({ tone: "accent", icon: "factory", tag: "Ready for portal entry", figure: String(num("PORTAL_ENTRY_PENDING")), cap: "approved, not yet entered", filters: num("PORTAL_ENTRY_PENDING") > 0 ? M.partitionDrilldown("PORTAL_ENTRY_PENDING") : null }),
+      insight({ tone: attention > 0 ? "danger" : "muted", icon: "alert-triangle", tag: "Needs attention", figure: String(attention), cap: attentionCap, filters: attention > 0 ? M.partitionDrilldown(attentionStatus) : null }),
+    ].join("");
+    const statuses = [["MISSING_DATA", "Information missing"], ["PENDING_VERIFICATION", "Awaiting verification"], ["PENDING_APPROVAL", "Awaiting approval"], ["PORTAL_ENTRY_PENDING", "Ready for portal entry"], ["EXECUTION_BLOCKED", "Portal outcome to reconcile"], ["IDENTITY_CONFLICT", "Identity to resolve"], ["COMPLETE", "Completed on portal"]];
+    const tileTone = (k) => M.describeOverallStatus(k).tone;
+    const statusCards = statuses.map(([k, label]) => {
+      const n = num(k);
+      const inner = `<span class="eap-k-label">${esc(label)}</span><span class="eap-k-value">${esc(n)}</span>`;
+      return n > 0
+        ? `<button type="button" class="eap-k" data-tone="${tileTone(k)}" data-eap-drill='${esc(JSON.stringify(M.partitionDrilldown(k)))}' aria-label="${esc(`${label}: ${n} products. Show these products`)}">${inner}</button>`
+        : `<div class="eap-k" data-tone="${tileTone(k)}" aria-label="${esc(`${label}: 0 products`)}" role="group">${inner}</div>`;
+    }).join("");
+    const stageRows = [["Product Details", data.stagePortalReady.product_details, c.product_details_verified_count, M.SUMMARY_DRILLDOWNS.product_details_verified_count],
+      ["Composition", data.stagePortalReady.composition, c.composition_verified_count, M.SUMMARY_DRILLDOWNS.composition_verified_count],
+      ["QC Register", data.stagePortalReady.qc_register, c.qc_register_verified_count, M.SUMMARY_DRILLDOWNS.qc_register_verified_count]];
+    const group = (id, title, asof, link, inner) => `<section class="eap-group" aria-labelledby="${id}"><header class="eap-group-head"><h3 class="eap-group-title" id="${id}">${esc(title)}</h3>${asof ? `<span class="eap-asof">${esc(asof)}</span>` : ""}${link || ""}</header>${inner}</section>`;
     body.innerHTML = `${summaryStaleHtml()}${error ? errorBlockHtml(error, "refresh-summary", "") : ""}${unknown}
-      <section class="eap-card" aria-labelledby="eapPartT"><h3 id="eapPartT">Where every licensed product stands</h3>
-        <p class="eap-muted">${esc(total)} licensed products. Each product is counted once.</p>${bar}<ul class="eap-partition">${partitionRows}</ul>
-        ${c.fully_complete_count === 0 ? `<p class="eap-muted">No product is complete yet. A product is complete only when Product Details, Composition and QC Register are all verified on the portal, with nothing outstanding.</p>` : ""}</section>
-      <section class="eap-card" aria-labelledby="eapProgT"><h3 id="eapProgT">Progress by step</h3>
-        <p class="eap-muted">A product can count in several rows here, so these numbers must not be added together.</p>
-        <div class="eap-stat-grid">
-          ${card("Source data complete", c.source_complete_count, { percent: pct("source_complete") })}
-          ${card("Verified by a reviewer", c.verification_complete_count, { percent: pct("verification_complete") })}
-          ${card("Approved", c.approval_complete_count, { percent: pct("approval_complete") })}
-          ${card("Ready for portal entry (all steps)", c.portal_ready_count, { filters: { readiness: "PORTAL_READY" } })}
-          ${card("Product Details verified on portal", c.product_details_verified_count, { filters: M.SUMMARY_DRILLDOWNS.product_details_verified_count })}
-          ${card("Composition verified on portal", c.composition_verified_count, { filters: M.SUMMARY_DRILLDOWNS.composition_verified_count })}
-          ${card("QC Register verified on portal", c.qc_register_verified_count, { filters: M.SUMMARY_DRILLDOWNS.qc_register_verified_count })}
-          ${card("Fully complete", c.fully_complete_count, { filters: { readiness: "COMPLETE" }, percent: pct("fully_complete") })}
-        </div></section>
-      <section class="eap-card" aria-labelledby="eapReadyT"><h3 id="eapReadyT">Data ready for portal entry, by stage</h3>
-        <p class="eap-muted">Ready means the data is prepared and approved. It does not mean entry is authorised.</p>
-        <ul class="eap-plain">${[["Product Details", data.stagePortalReady.product_details], ["Composition", data.stagePortalReady.composition], ["QC Register", data.stagePortalReady.qc_register]].map(([l, n]) => `<li><span>${esc(l)}</span><strong class="eap-num">${esc(n)}</strong></li>`).join("")}
-        <li><span>Products with a portal run in progress</span><strong class="eap-num">${esc(c.active_run_product_count)}</strong></li></ul></section>
-      <section class="eap-card" aria-labelledby="eapTopT"><h3 id="eapTopT">Biggest outstanding requirements</h3>
-        <p class="eap-muted">Products can have several requirements, so counts overlap.</p>
-        ${topBlockers.length ? `<ul class="eap-plain">${topBlockers.map((b) => { const d = M.describeBlocker(b); return `<li><span>${drill(d.label, M.blockerDrilldown(b.code), b.products)}<span class="eap-sub">${esc(d.categoryLabel)}</span></span><strong class="eap-num">${esc(b.products)}</strong></li>`; }).join("")}</ul>
-        <button type="button" class="eap-btn eap-btn--secondary" data-nav="outstanding">See all requirements</button>` : `<p class="eap-muted">Nothing is outstanding.</p>`}</section>
-      <section class="eap-card" aria-labelledby="eapClassT"><h3 id="eapClassT">By system and class</h3>
-        <div class="eap-table-scroll"><table class="eap-table eap-table--stack"><thead><tr><th scope="col">System</th><th scope="col">Class</th><th scope="col" class="eap-r">Products</th><th scope="col" class="eap-r">Fully complete</th></tr></thead><tbody>${data.classificationBreakdown.map((r) => `<tr><td data-label="System">${esc(r.system_of_medicine)}</td><td data-label="Class">${esc(r.classification)}</td><td class="eap-r" data-label="Products">${esc(r.total)}</td><td class="eap-r" data-label="Fully complete">${esc(r.fully_complete)}</td></tr>`).join("")}</tbody></table></div></section>
-      <p class="eap-muted eap-note">These figures are operational completion read from the server. Programme engineering milestones are tracked separately and are not shown here.</p>`;
+      <ul class="eap-insights eap-insights--bare" aria-label="Programme summary">${summary}</ul>
+      ${group("eapPartT", "Where every licensed product stands", `${total} products, each counted once`, "", `<div class="eap-kgrid">${statusCards}</div>`)}
+      <div class="eap-panels">
+      ${group("eapProgT", "Progress by portal step", "overlapping counts", "", `<ul class="eap-group-list">${stageRows.map(([l, ready, done, f]) => `<li class="eap-rowitem"><span class="eap-rowitem-main">${esc(l)}<span class="eap-rowitem-sub">Ready for entry ${esc(ready)}</span></span><span class="eap-rowitem-value">${done > 0 ? drill(`${done} verified`, f, done) : "0 verified"}</span></li>`).join("")}</ul>
+        <p class="eap-group-foot">Source data complete ${esc(c.source_complete_count)} \u00b7 Verified ${esc(c.verification_complete_count)} \u00b7 Approved ${esc(c.approval_complete_count)}</p>`)}
+      ${group("eapTopT", "Biggest outstanding requirements", "products affected", topBlockers.length ? `<button type="button" class="eap-link" data-nav="outstanding">All requirements<span aria-hidden="true"> \u203a</span></button>` : "", topBlockers.length ? `<ul class="eap-group-list">${topBlockers.map((b) => { const d = M.describeBlocker(b); return `<li class="eap-rowitem"><span class="eap-rowitem-main">${drill(d.label, M.blockerDrilldown(b.code), b.products)}<span class="eap-rowitem-sub">${esc(d.categoryLabel)}</span></span><strong class="eap-rowitem-value">${esc(b.products)}</strong></li>`; }).join("")}</ul>` : `<p class="eap-group-foot">Nothing is outstanding.</p>`)}
+      </div>`;
   }
 
   /* ---- product list (Licensed Products / Review) ---- */
@@ -416,33 +373,21 @@ export function createProgrammeUi(host) {
     ];
   }
 
-  function renderListShell(which) {
+  function renderListShell() {
     const L = S.list;
-    L.mode = which;
-    const isReview = which === "review";
-    const lanes = laneDefs();
-    const lane = lanes.find((l) => l.id === S.reviewLane) || lanes[0];
-    if (isReview && lane.filters) L.filters = { ...M.emptyFilters(), search: L.filters.search, ...lane.filters };
-    view().innerHTML = `<div class="eap-view" data-view="${which}">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle">${isReview ? "Review" : "Licensed products"}</h2>
-        <p class="eap-muted" id="eapListSub">${isReview ? "Products that need a person to verify or approve something. Open one to go straight to the section." : "Every licensed product, with its status, three portal stages and next step."}</p></div>
-        <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-list">${iconHtml("refresh", 16)} Refresh</button></div></div>
-      ${isReview ? `<div class="eap-tabs" role="tablist" aria-label="Review lane">${lanes.map((l) => `<button type="button" class="eap-tab${l.id === lane.id ? " active" : ""}" role="tab" id="eapLane-${l.id}" data-lane="${l.id}" aria-selected="${l.id === lane.id}" tabindex="${l.id === lane.id ? 0 : -1}">${esc(l.label)}</button>`).join("")}</div>
-        <p class="eap-muted" id="eapLaneHelp">${esc(lane.help)}</p><div id="eapStaleLane" ${lane.id === "stale" ? "" : "hidden"}></div>` : ""}
+    L.mode = "products";
+    view().innerHTML = `<div class="eap-view eap-view--list" data-view="products">
+      <h2 id="eapViewTitle" class="visually-hidden">Licensed products</h2>
       <div class="eap-toolbar" role="search">
-        <button type="button" class="eap-btn eap-btn--secondary eap-filter-btn" id="eapFilterBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="eapFilterPanel" data-eap-act="open-filters">${iconHtml("filter", 16)}<span>Filters</span><span class="eap-count" id="eapFilterCount" hidden></span></button>
-        <div class="eap-search"><label class="eap-sr-only" for="eapSearch">Search by product name or ID</label>${iconHtml("search", 16)}<input id="eapSearch" type="search" inputmode="search" autocomplete="off" placeholder="Search name or ID" value="${esc(L.filters.search)}" /><button type="button" class="eap-icon-btn" id="eapSearchClear" aria-label="Clear search" ${L.filters.search ? "" : "hidden"}>\u2715</button></div>
+        <button type="button" class="eap-filter-btn" id="eapFilterBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="eapFilterPanel" aria-label="Filters" title="Filters" data-eap-act="open-filters">${iconHtml("filter", 16)}<span class="eap-count" id="eapFilterCount" hidden></span></button>
+        <div class="eap-search"><label class="eap-sr-only" for="eapSearch">Search by product name or ID</label>${iconHtml("search", 16)}<input id="eapSearch" type="search" inputmode="search" autocomplete="off" placeholder="Search name or ID" value="${esc(L.filters.search)}" /><button type="button" class="eap-icon-btn" id="eapSearchClear" aria-label="Clear search" ${L.filters.search ? "" : "hidden"}>\u2715</button><span id="eapRowCount" class="eap-searchcount" role="status" aria-live="polite"></span></div>
         <div class="eap-toolbar-actions" id="eapToolbarActions"></div>
         <div id="eapFilterPanel" class="eap-filter-panel" role="dialog" aria-labelledby="eapFilterTitle" aria-modal="false" tabindex="-1" hidden></div></div>
       <div id="eapChips" class="eap-chips" aria-label="Active filters"></div>
-      <div id="eapSelectionBar" class="eap-selection" hidden></div>
-      <p id="eapCountLine" class="eap-count-line" role="status" aria-live="polite"></p>
-      <div class="eap-list-wrap" id="eapListWrap"><div id="eapListBody"></div></div>
-      <nav class="eap-pager" id="eapPager" aria-label="Pages"></nav>
+      <div class="eap-list-card" id="eapListWrap"><div class="eap-list-body" id="eapListBody"></div></div>
       </div>`;
     paintToolbarActions();
     paintChips();
-    paintSelectionBar();
     paintFilterOptions();
   }
 
@@ -450,11 +395,7 @@ export function createProgrammeUi(host) {
     const host_ = $("eapToolbarActions");
     if (!host_) return;
     const L = S.list;
-    if (!canEdit()) {
-      host_.innerHTML = `<span class="eap-muted eap-viewer-note">View-only access</span>`;
-      return;
-    }
-    host_.innerHTML = `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="toggle-select" aria-pressed="${L.selectMode}">${L.selectMode ? "Done selecting" : "Select products to prepare"}</button>`;
+    host_.innerHTML = canEdit() ? "" : `<span class="eap-muted eap-viewer-note">View-only access</span>`;
   }
 
   function paintChips() {
@@ -487,23 +428,19 @@ export function createProgrammeUi(host) {
   function paintFilterPanel() {
     const panel = $("eapFilterPanel");
     if (!panel) return;
-    const f = S.list.draft || S.list.filters;
+    const f = S.list.filters;
     const o = optionsFromSummary();
     const sel = (id, label, opts, val) => `<label class="eap-field"><span>${esc(label)}</span><select id="${id}" class="eap-control"><option value="">Any</option>${opts.map(([v, t]) => `<option value="${esc(v)}"${String(val) === String(v) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
     const status = [...OVERALL_STATUSES.map((k) => [k, M.describeOverallStatus(k).label]), ["PORTAL_READY", "Ready for portal entry (all steps)"]];
     const stageOpts = [["PRODUCT_DETAILS", "Product Details"], ["COMPOSITION", "Composition"], ["QC_REGISTER", "QC Register"]];
-    panel.innerHTML = `<div class="eap-filter-inner"><div class="eap-filter-head"><h3 id="eapFilterTitle">Filters</h3><button type="button" class="eap-icon-btn eap-icon-btn--lg" data-eap-act="close-filters" aria-label="Close filters">\u2715</button></div>
-      <div class="eap-filter-fields">
-        ${sel("eapFStatus", "Status", status, f.readiness)}
-        ${sel("eapFStage", "Portal stage", stageOpts, f.portalStage)}
-        ${sel("eapFStageState", "Portal stage state", [["VERIFIED", "Verified on portal"], ["NOT_VERIFIED", "Not verified"]], f.portalStageState)}
-        ${sel("eapFSystem", "System of medicine", o.systems.map((s) => [s, s]), f.system)}
-        ${sel("eapFClass", "Class", o.classes.map((s) => [s, s]), f.classification)}
-        ${o.blockers.length ? sel("eapFBlocker", "Outstanding requirement", o.blockers.map((b) => [b.code, `${M.describeBlocker(b).label} (${b.products})`]), f.blocker) : `<label class="eap-field"><span>Outstanding requirement (code)</span><input id="eapFBlocker" class="eap-control" value="${esc(f.blocker)}" autocomplete="off" /></label>`}
-        <label class="eap-field"><span>Product ID</span><input id="eapFProductId" class="eap-control" inputmode="numeric" pattern="[0-9]*" value="${esc(f.productId)}" autocomplete="off" /></label>
-      </div>
-      <p class="eap-muted eap-note" id="eapFilterNote">${S.list.mode === "review" ? "In Review, the lane chosen above decides the status." : ""}</p>
-      <div class="eap-filter-foot"><button type="button" class="eap-btn eap-btn--quiet" data-eap-act="reset-filters-panel">Reset</button><button type="button" class="eap-btn eap-btn--primary" data-eap-act="apply-filters">Done</button></div></div>`;
+    const blockerField = o.blockers.length
+      ? sel("eapFBlocker", "Outstanding requirement", o.blockers.map((b) => [b.code, `${M.describeBlocker(b).label} (${b.products})`]), f.blocker)
+      : `<label class="eap-field"><span>Outstanding requirement (code)</span><input id="eapFBlocker" class="eap-control" value="${esc(f.blocker)}" autocomplete="off" /></label>`;
+    panel.innerHTML = `<div class="eap-filter-inner"><div class="eap-filter-head"><span class="eap-filter-title" id="eapFilterTitle">Filters</span><button type="button" class="eap-icon-btn" data-eap-act="close-filters" aria-label="Close filters" title="Close">\u2715</button></div>
+      <div class="eap-fsec"><div class="eap-fsec-title">Progress</div><div class="eap-fgrid">${sel("eapFStatus", "Status", status, f.readiness)}${blockerField}</div></div>
+      <div class="eap-fsec"><div class="eap-fsec-title">Portal step</div><div class="eap-fgrid">${sel("eapFStage", "Step", stageOpts, f.portalStage)}${sel("eapFStageState", "State of that step", [["VERIFIED", "Verified on portal"], ["NOT_VERIFIED", "Not verified"]], f.portalStageState)}</div></div>
+      <div class="eap-fsec"><div class="eap-fsec-title">Product</div><div class="eap-fgrid">${sel("eapFSystem", "System of medicine", o.systems.map((x) => [x, x]), f.system)}${sel("eapFClass", "Class", o.classes.map((x) => [x, x]), f.classification)}<label class="eap-field"><span>Product ID</span><input id="eapFProductId" class="eap-control" inputmode="numeric" pattern="[0-9]*" value="${esc(f.productId)}" autocomplete="off" /></label></div></div>
+      <div class="eap-filter-foot"><button type="button" class="eap-btn eap-btn--quiet" data-eap-act="reset-filters-panel">Clear all</button></div></div>`;
   }
 
   const filterLayer = { el: null, trap: false, close: (o) => closeFilters(o) };
@@ -514,7 +451,7 @@ export function createProgrammeUi(host) {
   function openFilters() {
     const panel = $("eapFilterPanel");
     if (!panel) return;
-    S.list.draft = { ...S.list.filters };
+    S.list.draft = null;
     S.filterTrigger = document.activeElement;
     paintFilterPanel();
     panel.hidden = false;
@@ -556,7 +493,7 @@ export function createProgrammeUi(host) {
   function readFilterPanel() {
     const v = (id) => ($(id) ? String($(id).value || "").trim() : "");
     const d = { ...(S.list.draft || S.list.filters) };
-    d.readiness = S.list.mode === "review" && laneDefs().find((l) => l.id === S.reviewLane)?.filters ? d.readiness : v("eapFStatus");
+    d.readiness = v("eapFStatus");
     d.portalStage = v("eapFStage");
     d.portalStageState = d.portalStage ? v("eapFStageState") : "";
     d.system = v("eapFSystem");
@@ -574,9 +511,17 @@ export function createProgrammeUi(host) {
     void loadList();
   }
 
+  /** Filters in the drawer apply as soon as they change; the drawer stays open. */
+  function applyFiltersLive() {
+    S.list.filters = { ...M.emptyFilters(), ...readFilterPanel(), search: S.list.filters.search };
+    resetPaging();
+    paintChips();
+    void loadList();
+  }
+
   function resetPaging() {
-    S.list.cursors = [null];
-    S.list.page = 0;
+    S.list.data = null;
+    S.list.more = "idle";
     S.list.scroll = 0;
   }
 
@@ -585,17 +530,17 @@ export function createProgrammeUi(host) {
     syncSession();
     const op = beginOp("inventory");
     L.status = "loading";
+    L.more = "idle";
     L.error = null;
     paintList();
-    const cursor = L.cursors[L.page] ?? null;
+    const limit = Math.min(200, L.restoreLimit || L.pageSize);
+    L.restoreLimit = null;
     try {
-      const out = await listRunner.run((signal) => api.fetchInventory(L.filters, { limit: L.pageSize, afterProductId: cursor }, { signal }));
+      const out = await listRunner.run((signal) => api.fetchInventory(L.filters, { limit, afterProductId: null }, { signal }));
       if (out === STALE || !sameSession(op)) return;
       L.data = out;
       L.status = "ready";
       for (const it of out.items) S.serverStatus.set(it.product_id, { overall: it.overall_status, next: it.next_required_action, asOf: out.asOf });
-      if (L.page + 1 < L.cursors.length) L.cursors.length = L.page + 1;
-      if (out.nextCursor != null) L.cursors[L.page + 1] = out.nextCursor;
     } catch (err) {
       const info = await describeError(err, "inventory");
       if (!sameSession(op)) return;
@@ -609,45 +554,91 @@ export function createProgrammeUi(host) {
       L.restoreFocus = null;
     }
     announce(L.status === "ready" ? `${L.data.total} products match` : "The product list could not be loaded");
+    requestAnimationFrame(maybeLoadMore);
+  }
+
+  /** Infinite scroll: fetch the next step when the table is scrolled near its end. */
+  function maybeLoadMore() {
+    const L = S.list;
+    if (S.view !== "products" || L.status !== "ready" || L.more === "loading" || !L.data || L.data.nextCursor == null) return;
+    const sc = $("eapListScroll");
+    if (!sc || sc.scrollHeight - sc.scrollTop - sc.clientHeight > 240) return;
+    void loadMore();
+  }
+
+  async function loadMore() {
+    const L = S.list;
+    const cursor = L.data?.nextCursor;
+    if (cursor == null || L.more === "loading") return;
+    L.more = "loading";
+    paintMore();
+    const op = beginOp("inventory");
+    try {
+      const out = await listRunner.run((signal) => api.fetchInventory(L.filters, { limit: L.pageSize, afterProductId: cursor }, { signal }));
+      if (out === STALE || !sameSession(op) || !L.data) return;
+      const seen = new Set(L.data.items.map((i) => i.product_id));
+      const fresh = out.items.filter((i) => !seen.has(i.product_id));
+      for (const it of out.items) S.serverStatus.set(it.product_id, { overall: it.overall_status, next: it.next_required_action, asOf: out.asOf });
+      L.data = { ...out, items: [...L.data.items, ...fresh], returned: L.data.items.length + fresh.length };
+      L.more = "idle";
+      const tbody = $("eapListScroll")?.querySelector("tbody");
+      if (tbody) tbody.insertAdjacentHTML("beforeend", fresh.map((it) => productRowHtml(it)).join(""));
+      paintMore();
+      requestAnimationFrame(maybeLoadMore);
+    } catch (err) {
+      if (!sameSession(op)) return;
+      L.more = "error";
+      paintMore();
+    }
+  }
+
+  function paintMore() {
+    const el = $("eapListMore");
+    if (!el) return;
+    const L = S.list;
+    el.innerHTML = L.more === "loading" ? "Loading more\u2026" : L.more === "error" ? `Could not load more products. <button type="button" class="eap-link" data-eap-act="retry-more">Try again</button>` : "";
   }
 
   function paintList() {
     const L = S.list;
     const body = $("eapListBody");
     if (!body) return;
-    const count = $("eapCountLine");
     $("eapListWrap")?.setAttribute("aria-busy", L.status === "loading" ? "true" : "false");
     if (L.status === "loading" && !L.data) {
-      body.innerHTML = `<table class="eap-table"><tbody>${skeletonRows(6, 5)}</tbody></table>`;
-      if (count) count.textContent = "Loading\u2026";
+      body.innerHTML = `<div class="eap-table-scroll eap-table-scroll--list"><table class="eap-table"><tbody>${skeletonRows(8, 7)}</tbody></table></div>`;
       return;
     }
     if (L.status === "error") {
       body.innerHTML = errorBlockHtml(L.error, "retry-list");
-      if (count) count.textContent = "";
-      paintPager();
       return;
     }
     const data = L.data;
     if (!data) return;
-    const start = L.page * L.pageSize;
-    if (count) count.textContent = data.total === 0 ? "No products match these filters." : `Showing ${start + 1}\u2013${start + data.returned} of ${data.total} matching products as of ${M.formatIst(data.asOf)}`;
+    paintRowCount();
     if (!data.items.length) {
-      body.innerHTML = `<div class="eap-empty"><p><strong>No products match.</strong></p><p class="eap-muted">Try removing a filter or searching by a different name or ID.</p>${M.activeFilterCount(L.filters) || L.filters.search ? `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="reset-filters">Clear filters and search</button>` : ""}</div>`;
-      paintPager();
+      body.innerHTML = `<div class="eap-empty"><p>No products match.</p><p class="eap-muted">Try removing a filter or searching by a different name or ID.</p>${M.activeFilterCount(L.filters) || L.filters.search ? `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="reset-filters">Clear filters and search</button>` : ""}</div>`;
       return;
     }
-    const sel = L.selectMode && canEdit();
-    const rows = data.items.map((it) => productRowHtml(it, sel)).join("");
-    body.innerHTML = `${L.status === "loading" ? '<div class="eap-loading eap-loading--inline" role="status">Updating\u2026</div>' : ""}<div class="eap-table-scroll eap-table-scroll--list" id="eapListScroll"><table class="eap-table eap-table--stack eap-table--products" aria-label="Licensed products">
-      <thead><tr>${sel ? `<th scope="col" class="eap-check"><input type="checkbox" id="eapSelectPage" aria-label="Select all products on this page" ${data.items.every((i) => L.selected.has(i.product_id)) ? "checked" : ""}></th>` : ""}<th scope="col">Product</th><th scope="col">Status</th><th scope="col">Product Details</th><th scope="col">Composition</th><th scope="col">QC Register</th><th scope="col">Documents</th><th scope="col">Next step</th></tr></thead>
-      <tbody>${rows}</tbody></table></div>${data.unknownFields.length ? `<p class="eap-muted eap-note">The server sent extra fields that are not shown (${esc(data.unknownFields.join(", "))}).</p>` : ""}`;
-    paintSelectionBar();
-    paintPager();
+    const prevScroll = $("eapListScroll")?.scrollTop || 0;
+    const rows = data.items.map((it) => productRowHtml(it)).join("");
+    body.innerHTML = `<div class="eap-table-scroll eap-table-scroll--list" id="eapListScroll"><table class="eap-table eap-table--stack eap-table--products" aria-label="Licensed products">
+      <thead><tr><th scope="col" class="eap-col-id">ID</th><th scope="col">Product</th><th scope="col">Status</th><th scope="col">Product Details</th><th scope="col">Composition</th><th scope="col">QC Register</th><th scope="col">Documents</th></tr></thead>
+      <tbody>${rows}</tbody></table>${data.unknownFields.length ? `<p class="eap-muted eap-note">The server sent extra fields that are not shown (${esc(data.unknownFields.join(", "))}).</p>` : ""}<div class="eap-list-more" id="eapListMore" role="status" aria-live="polite"></div></div>`;
+    if (prevScroll) $("eapListScroll").scrollTop = prevScroll;
+    paintMore();
     if (L.focusId) {
       $("eapListBody")?.querySelector(`[data-open-product="${L.focusId}"]`)?.focus({ preventScroll: true });
       L.focusId = null;
     }
+  }
+
+  /** "25 of 931" inside the search field, like the EI registers: rows loaded of rows that match. */
+  function paintRowCount() {
+    const el = $("eapRowCount");
+    if (!el) return;
+    const d = S.list.data;
+    el.textContent = d ? `${d.items.length} of ${d.total}` : "";
+    if (d) el.title = `${d.items.length} products loaded of ${d.total} that match. More load as you scroll.`;
   }
 
   function stageChip(stage) {
@@ -655,163 +646,23 @@ export function createProgrammeUi(host) {
     if (!s) return "";
     const tone = s.portalVerified ? "success" : s.approval.code === "STALE" ? "warning" : s.approval.code === "APPROVED" ? "info" : "neutral";
     const label = s.portalVerified ? "Verified on portal" : s.approval.code === "APPROVED" ? "Approved" : s.approval.label;
-    return `${badge(label, tone)}`;
+    return pill(label, tone);
   }
 
-  function productRowHtml(it, selectMode) {
+  function productRowHtml(it) {
     const overall = M.describeOverallStatus(it.overall_status);
-    const next = M.describeNextAction(it.next_required_action);
     const doc = W.documentsStateOf(it);
-    const checked = S.list.selected.has(it.product_id);
-    const docBadge = doc.supportRequired ? badge(doc.support.label === "Verified" ? "Documents verified" : doc.support.label, doc.support.tone) : badge(doc.approved.label, doc.approved.tone);
-    return `<tr class="eap-row${checked ? " is-selected" : ""}" data-product="${it.product_id}">
-      ${selectMode ? `<td class="eap-check" data-label="Select"><input type="checkbox" data-select-product="${it.product_id}" data-select-name="${esc(it.canonical_product_name)}" aria-label="Select ${esc(it.canonical_product_name)}" ${checked ? "checked" : ""}></td>` : ""}
-      <th scope="row" data-label="Product"><button type="button" class="eap-product-link" data-open-product="${it.product_id}"><span class="eap-product-name">${esc(it.canonical_product_name || `Product ${it.product_id}`)}</span></button><span class="eap-sub">ID ${esc(it.product_id)} \u00b7 ${esc(it.system_of_medicine || "System not recorded")} \u00b7 ${esc(it.classification || "Class not recorded")}</span></th>
-      <td data-label="Status">${badge(overall.label, overall.tone, { title: overall.help })}</td>
+    const docChip = doc.supportRequired ? pill(doc.support.label === "Verified" ? "Documents verified" : doc.support.label, doc.support.tone) : pill(doc.approved.label, doc.approved.tone);
+    const name = it.canonical_product_name || `Product ${it.product_id}`;
+    return `<tr class="eap-row" data-product="${it.product_id}" data-tone="${esc(overall.tone)}">
+      <td class="eap-col-id" data-label="ID"><span class="eap-id">${esc(it.product_id)}</span></td>
+      <th scope="row" data-label="Product"><button type="button" class="eap-product-link" data-open-product="${it.product_id}"><span class="eap-product-name">${esc(name)}</span></button></th>
+      <td data-label="Status">${pill(overall.label, overall.tone, { title: overall.help })}</td>
       <td data-label="Product Details">${stageChip(it.product_details)}</td>
       <td data-label="Composition">${stageChip(it.composition)}</td>
       <td data-label="QC Register">${stageChip(it.qc_register)}</td>
-      <td data-label="Documents">${docBadge}</td>
-      <td data-label="Next step"><span class="eap-next-cell">${esc(next.label)}</span>${it.blockers.length ? `<button type="button" class="eap-link eap-why" data-eap-status="${it.product_id}">${esc(it.blockers.length)} outstanding \u2013 why?</button>` : ""}${reviewSectionLink(it)}</td>
+      <td data-label="Documents">${docChip}</td>
     </tr>`;
-  }
-
-  function reviewSectionLink(it) {
-    if (S.list.mode !== "review") return "";
-    const blocker = it.blockers.find((b) => /AWAITING|STALE|CHANGED/.test(b.code));
-    if (!blocker) return "";
-    const tab = /^PRODUCT_DETAILS/.test(blocker.code) ? "details" : /^COMPOSITION/.test(blocker.code) ? "composition" : /^QC/.test(blocker.code) ? "qc" : "overview";
-    const names = { details: "Product Details", composition: "Composition", qc: "QC Register", overview: "Overview" };
-    return `<button type="button" class="eap-btn eap-btn--primary eap-btn--sm" data-open-product="${it.product_id}" data-open-tab="${tab}">Open ${esc(names[tab])}</button>`;
-  }
-
-  function paintPager() {
-    const L = S.list;
-    const el = $("eapPager");
-    if (!el) return;
-    const d = L.data;
-    if (!d || L.status === "error" || d.total <= L.pageSize) {
-      el.innerHTML = d && d.total > 0 ? "" : "";
-      if (d && d.total > 0) el.innerHTML = `<label class="eap-field eap-inline"><span>Per page</span><select id="eapPageSize" class="eap-control">${PAGE_SIZES.map((n) => `<option value="${n}"${n === L.pageSize ? " selected" : ""}>${n}</option>`).join("")}</select></label>`;
-      return;
-    }
-    const pages = Math.max(1, Math.ceil(d.total / L.pageSize));
-    const hasNext = L.cursors[L.page + 1] != null && (L.page + 1) * L.pageSize < d.total;
-    el.innerHTML = `<button type="button" class="eap-btn eap-btn--secondary" data-eap-act="prev-page" ${L.page === 0 ? "disabled" : ""}>Previous</button>
-      <span class="eap-muted" aria-live="polite">Page ${L.page + 1} of ${pages}</span>
-      <button type="button" class="eap-btn eap-btn--secondary" data-eap-act="next-page" ${hasNext ? "" : "disabled"}>Next</button>
-      <label class="eap-field eap-inline"><span>Per page</span><select id="eapPageSize" class="eap-control">${PAGE_SIZES.map((n) => `<option value="${n}"${n === L.pageSize ? " selected" : ""}>${n}</option>`).join("")}</select></label>`;
-  }
-
-  /* ---- selection + bulk preparation ---- */
-  function paintSelectionBar() {
-    const bar = $("eapSelectionBar");
-    if (!bar) return;
-    const L = S.list;
-    if (!L.selectMode || !canEdit()) {
-      bar.hidden = true;
-      return;
-    }
-    const n = L.selected.size;
-    bar.hidden = false;
-    bar.innerHTML = `<span><strong>${n}</strong> ${n === 1 ? "product" : "products"} selected${n ? " (kept as you change pages)" : ""}. Only the products you tick are used.</span>
-      <span class="eap-actions"><button type="button" class="eap-btn eap-btn--quiet" data-eap-act="clear-selection" ${n ? "" : "disabled"}>Clear selection</button>
-      <button type="button" class="eap-btn eap-btn--primary" data-eap-act="open-prepare" ${n >= 1 && n <= 500 ? "" : "disabled"} aria-describedby="eapSelNeed">Prepare review rows\u2026</button></span>
-      <span id="eapSelNeed" class="eap-disabled-reason">${n === 0 ? "Tick at least one product." : n > 500 ? "Select at most 500 products per request." : ""}</span>`;
-  }
-
-  function prepareDialog(ids, { returnFocus, names = [] } = {}) {
-    if (!requireEditor("preparing review rows")) return;
-    const n = ids.length;
-    const sample = names.slice(0, 6);
-    openDialog({
-      title: `Prepare review rows for ${n} ${n === 1 ? "product" : "products"}`,
-      returnFocus,
-      initialFocus: "#eapPrepReason",
-      bodyHtml: `<p>This creates empty <strong>pending</strong> review rows for the ${n === 1 ? "product" : `<strong>${n}</strong> products`} you selected, so they can be reviewed. It does <strong>not</strong> verify, approve or enter anything, and it never changes a row that already exists.</p>
-        ${sample.length ? `<p class="eap-muted">${esc(sample.join(", "))}${n > sample.length ? ` and ${n - sample.length} more` : ""}.</p>` : ""}
-        <label class="eap-field"><span>Why are you preparing these? (at least 10 characters)</span><textarea id="eapPrepReason" rows="3" maxlength="500" data-autofocus></textarea></label>
-        <p id="eapPrepNeed" class="eap-disabled-reason">Enter a reason of at least 10 characters.</p><div id="eapPrepOut" aria-live="polite"></div>`,
-      actions: [
-        { id: "cancel", label: "Cancel", onClick: (c) => c.close({ restoreFocus: true }) },
-        {
-          id: "go",
-          label: `Prepare ${n} ${n === 1 ? "product" : "products"}`,
-          primary: true,
-          disabled: true,
-          onClick: async (c) => {
-            if (!requireEditor("preparing review rows")) {
-              c.close({ restoreFocus: true });
-              return;
-            }
-            if (isBusy()) return; // a double click must not start a second request
-            const op = beginOp("prepare");
-            const reason = c.q("#eapPrepReason").value;
-            const fingerprint = prepareFingerprint(ids, reason);
-            const unlock = acquireLock(op);
-            if (!unlock) return;
-            const key = keys.keyFor(fingerprint);
-            c.setBusy(true);
-            c.q("#eapPrepOut").innerHTML = loadingHtml("Preparing\u2026 please wait.");
-            try {
-              const res = await api.prepareStageRows({ productIds: ids, reason, idempotencyKey: key });
-              releaseKey(op, fingerprint);
-              if (!sameSession(op)) {
-                c.close({ restoreFocus: false });
-                return;
-              }
-              for (const id of res.eligible) S.list.selected.delete(id);
-              c.setBusy(false);
-              showPrepareResult(c, res);
-              invalidate({ scopes: ALL_SCOPES });
-              void flushRefresh({ now: true });
-            } catch (err) {
-              if (!sameSession(op)) {
-                c.close({ restoreFocus: false });
-                return;
-              }
-              c.setBusy(false);
-              const info = await describeError(err, "prepare");
-              if (!sameSession(op)) {
-                c.close({ restoreFocus: false });
-                return;
-              }
-              const unknown = !err?.sqlstate && err?.name === "ProgrammeRequestError";
-              if (!unknown) releaseKey(op, fingerprint);
-              c.q("#eapPrepOut").innerHTML = errorBlockHtml(info, "", unknown ? `<p class="eap-muted">The outcome is unknown. Pressing the button again repeats exactly this request with the same key, so it cannot create duplicates.</p>` : "");
-              if (unknown) invalidate({ scopes: ALL_SCOPES });
-            } finally {
-              unlock();
-            }
-          },
-        },
-      ],
-      onOpen: (c) => {
-        const ta = c.q("#eapPrepReason");
-        ta.addEventListener("input", () => {
-          const ok = ta.value.trim().length >= 10;
-          c.action("go").disabled = !ok;
-          c.q("#eapPrepNeed").textContent = ok ? "" : "Enter a reason of at least 10 characters.";
-        });
-      },
-    });
-  }
-
-  function showPrepareResult(c, res) {
-    const created = res.created;
-    c.q(".eap-dialog-title").textContent = res.replayed ? "Already prepared (same request replayed)" : "Preparation finished";
-    c.body.innerHTML = `${res.replayed ? `<p class="eap-inline-msg eap-inline-msg--info">This exact request was already applied earlier. Nothing new was created now.</p>` : ""}
-      <ul class="eap-plain"><li><span>Products requested</span><strong class="eap-num">${esc(res.requested.length)}</strong></li>
-      <li><span>Products prepared</span><strong class="eap-num">${esc(res.eligible.length)}</strong></li>
-      <li><span>Products skipped</span><strong class="eap-num">${esc(res.skipped.length)}</strong></li></ul>
-      <h4>New rows created</h4><ul class="eap-plain"><li><span>Workflow rows</span><strong class="eap-num">${esc(created.workflow)}</strong></li><li><span>Product Details review rows</span><strong class="eap-num">${esc(created.product_review)}</strong></li><li><span>Classification review rows</span><strong class="eap-num">${esc(created.classification_review)}</strong></li><li><span>Composition line review rows</span><strong class="eap-num">${esc(created.line_review)}</strong></li></ul>
-      <p>${esc(res.preservedVerifiedRows)} already-verified rows were left untouched.</p>
-      ${res.skipped.length ? `<h4>Skipped products</h4><div class="eap-table-scroll"><table class="eap-table"><thead><tr><th scope="col">Product ID</th><th scope="col">Reason</th></tr></thead><tbody>${res.skipped.map((s) => `<tr><td>${esc(s.product_id)}</td><td>${esc(M.describeSkipReason(s.reason))}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      <p class="eap-muted">Nothing was verified, approved or entered on the portal.</p>`;
-    const foot = c.el.querySelector(".eap-dialog-foot");
-    foot.innerHTML = `<button type="button" class="eap-btn eap-btn--primary" data-dlg-action="done">Close</button>`;
-    foot.querySelector("button").addEventListener("click", () => c.close({ restoreFocus: true }));
-    foot.querySelector("button").focus();
   }
 
   /* ---- quick status dialog ---- */
@@ -828,45 +679,28 @@ export function createProgrammeUi(host) {
       if (item === STALE) return;
       S.serverStatus.set(item.product_id, { overall: item.overall_status, next: item.next_required_action, asOf: item.asOf });
       ctx.q(".eap-dialog-title").textContent = item.canonical_product_name || `Product ${item.product_id}`;
-      const next = M.describeNextAction(item.next_required_action);
-      ctx.body.innerHTML = `${W.statusSummaryHtml(item, { roles: roles(), portalAvailable: portalAvailable(), freshness: `As of ${M.formatIst(item.asOf)}` })}
-        <h4>Outstanding</h4>${W.blockersHtml(item)}<h4>Portal stages</h4>${W.stageMatrixHtml(item, { portalAvailable: portalAvailable() })}${W.techDrawerHtml(item)}`;
+      const next = M.describeNextAction(item.next_required_action, item);
+      ctx.body.innerHTML = `${W.statusSummaryHtml(item, { roles: roles(), portalAvailable: portalAvailable() })}
+        <h4>Outstanding</h4>${W.blockersHtml(item)}<h4>Portal stages</h4>${W.stageMatrixHtml(item, { portalAvailable: portalAvailable() })}`;
       const foot = ctx.el.querySelector(".eap-dialog-foot");
-      const prepare = item.next_required_action === "PREPARE_SOURCE_DATA" && canEdit();
       foot.innerHTML = `<button type="button" class="eap-btn eap-btn--secondary" data-dlg-action="close">Close</button>
-        ${prepare ? `<button type="button" class="eap-btn eap-btn--secondary" data-dlg-action="prepare">Prepare review rows\u2026</button>` : ""}
         <button type="button" class="eap-btn eap-btn--primary" data-dlg-action="open">Open product${next.tab && next.tab !== "overview" ? ` \u2013 ${esc(next.label)}` : ""}</button>`;
       foot.querySelector('[data-dlg-action="close"]').addEventListener("click", () => ctx.close({ restoreFocus: true }));
       foot.querySelector('[data-dlg-action="open"]').addEventListener("click", () => {
         ctx.close({ restoreFocus: false });
         void openProductFromUi(productId, { tab: next.tab, trigger });
       });
-      foot.querySelector('[data-dlg-action="prepare"]')?.addEventListener("click", () => {
-        if (!requireEditor("preparing review rows")) return;
-        ctx.close({ restoreFocus: false });
-        prepareDialog([productId], { returnFocus: trigger, names: [item.canonical_product_name] });
-      });
-      ctx.body.querySelector("[data-eap-copy-tech]")?.addEventListener("click", () => copyTech(item));
     } catch (err) {
       const info = await describeError(err, "readiness");
       ctx.body.innerHTML = errorBlockHtml(info, "", "");
     }
   }
 
-  async function copyTech(item) {
-    try {
-      await navigator.clipboard.writeText(W.techDetailsText(item));
-      host.toast?.("Technical details copied.", "success");
-    } catch {
-      host.toast?.("Could not copy. Select the text and copy it by hand.", "warning");
-    }
-  }
-
   /* ---- open product ---- */
   async function openProductFromUi(productId, { tab = null, trigger = null } = {}) {
     const wrap = $("eapListScroll");
-    S.origin = { view: S.view, scroll: wrap ? wrap.scrollTop : 0, focusId: productId, page: S.list.page };
-    host.setBackLabel?.(S.view === "review" ? "Back to review" : S.view === "outstanding" ? "Back to requirements" : "Back to licensed products");
+    S.origin = { view: S.view, scroll: wrap ? wrap.scrollTop : 0, focusId: productId, loaded: S.list.data?.items?.length || 0 };
+    host.setBackLabel?.(S.view === "outstanding" ? "Back to requirements" : "Back to licensed products");
     await host.openProduct(productId, trigger);
     if (!host.isProductMode?.() || Number(host.selectedProductId?.()) !== Number(productId)) {
       S.origin = null;
@@ -892,8 +726,9 @@ export function createProgrammeUi(host) {
   }
 
   function renderListShellIfNeeded(origin) {
-    if (origin.view === "products" || origin.view === "review") {
-      renderListShell(origin.view);
+    if (origin.view === "products") {
+      renderListShell();
+      S.list.restoreLimit = origin.loaded || null;
       S.list.focusId = origin.focusId;
       S.list.restoreFocus = origin.focusId;
       paintList();
@@ -910,8 +745,8 @@ export function createProgrammeUi(host) {
   function renderOutstandingShell() {
     const cats = Object.keys(M.BLOCKER_CATEGORY_COPY);
     view().innerHTML = `<div class="eap-view" data-view="outstanding">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle">Outstanding requirements</h2><p class="eap-muted">Every requirement that is stopping products from being complete, with what to do about it. A product can have several, so counts overlap.</p></div>
-        <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-summary">${iconHtml("refresh", 16)} Refresh</button></div></div>
+      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Outstanding requirements</h2><p class="eap-muted">Every requirement that is stopping products from being complete, with what to do about it. A product can have several, so counts overlap.</p></div></div>
+      <button type="button" class="eap-link eap-back" data-nav="products"><span aria-hidden="true">\u2039</span> Licensed products</button>
       <div class="eap-toolbar"><label class="eap-field eap-inline"><span>Area</span><select id="eapOutCat" class="eap-control"><option value="">All areas</option>${cats.map((c) => `<option value="${c}"${S.outstanding.category === c ? " selected" : ""}>${esc(M.BLOCKER_CATEGORY_COPY[c].label)}</option>`).join("")}</select></label>
         <div class="eap-search"><label class="eap-sr-only" for="eapOutSearch">Search requirements</label>${iconHtml("search", 16)}<input id="eapOutSearch" type="search" placeholder="Search requirements" value="${esc(S.outstanding.text)}" autocomplete="off" /></div></div>
       <div id="eapOutBody" aria-live="polite">${loadingHtml("Loading requirements\u2026")}</div></div>`;
@@ -933,7 +768,7 @@ export function createProgrammeUi(host) {
       body.innerHTML = `<div class="eap-empty"><p><strong>${data.blockerBreakdown.length ? "No requirements match." : "Nothing is outstanding."}</strong></p></div>`;
       return;
     }
-    body.innerHTML = `${summaryStaleHtml()}<p class="eap-muted" role="status">${rows.length} ${rows.length === 1 ? "requirement" : "requirements"} \u00b7 as of ${esc(M.formatIst(data.asOf))}</p>
+    body.innerHTML = `${summaryStaleHtml()}<p class="eap-muted" role="status">${rows.length} ${rows.length === 1 ? "requirement" : "requirements"}</p>
       <div class="eap-table-scroll"><table class="eap-table eap-table--stack"><thead><tr><th scope="col">Area</th><th scope="col">Requirement</th><th scope="col">What to do</th><th scope="col" class="eap-r">Products</th><th scope="col"><span class="eap-sr-only">Action</span></th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td data-label="Area">${badge(r.d.categoryLabel, r.d.tone)}</td><th scope="row" data-label="Requirement">${esc(r.d.label)}<code class="eap-code">${esc(r.category)}:${esc(r.code)}</code></th><td data-label="What to do">${esc(r.d.action)}</td><td class="eap-r" data-label="Products"><strong>${esc(r.products)}</strong></td><td><button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-drill='${esc(JSON.stringify(M.blockerDrilldown(r.code)))}'>View products</button></td></tr>`).join("")}</tbody></table></div>`;
   }
@@ -941,8 +776,7 @@ export function createProgrammeUi(host) {
   /* ---- activity ---- */
   function renderActivityShell() {
     view().innerHTML = `<div class="eap-view" data-view="activity">
-      <div class="eap-view-head"><div><h2 id="eapViewTitle">Activity</h2><p class="eap-muted">Recent changes you are allowed to read. Read-only.</p></div>
-        <div class="eap-view-tools"><button type="button" class="eap-btn eap-btn--secondary" data-eap-act="refresh-activity">${iconHtml("refresh", 16)} Refresh</button></div></div>
+      <div class="eap-view-head"><div><h2 id="eapViewTitle" class="visually-hidden">Activity</h2><p class="eap-muted">Recent changes you are allowed to read. Read-only.</p></div></div>
       <div id="eapActivityBody" aria-live="polite">${loadingHtml("Loading activity\u2026")}</div></div>`;
   }
 
@@ -1116,7 +950,7 @@ export function createProgrammeUi(host) {
 
   /* ---------------------------------- workspace integration ---------------------------------- */
   function resetWorkspace() {
-    S.ws = { productId: null, token: ++wsToken, status: "idle", data: null, error: null, dirty: false, doc: newDocState() };
+    S.ws = { productId: null, token: ++wsToken, status: "idle", data: null, error: null, dirty: false };
     readinessRunner.cancel();
   }
 
@@ -1155,7 +989,6 @@ export function createProgrammeUi(host) {
       S.ws.error = info;
     }
     // A request that was waiting for an answer is judged again against every new read, so a stale verdict can never be acted on.
-    if (S.ws.doc?.attempt?.outcome && (!S.lock || S.lock.op.kind === "reconcile-support-document")) reclassifyAttempt();
     paintWorkspace();
   }
 
@@ -1168,410 +1001,24 @@ export function createProgrammeUi(host) {
       stat.setAttribute("aria-busy", status === "loading" ? "true" : "false");
       if (status === "loading" && !data) stat.innerHTML = loadingHtml("Loading the server status\u2026");
       else if (!data) stat.innerHTML = error ? errorBlockHtml(error, "retry-workspace") : "";
-      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools, freshness: `As of ${M.formatIst(data.asOf)}${status === "loading" ? " \u2013 refreshing\u2026" : error ? " \u2013 NOT refreshed" : S.ws.dirty ? " \u2013 a change was just made; refreshing\u2026" : ""}` })}
-        <section class="eap-card"><h3>Outstanding for this product</h3>${W.blockersHtml(data)}</section>
-        <section class="eap-card"><h3>Portal stages</h3>${W.stageMatrixHtml(data, tools)}</section>${W.techDrawerHtml(data)}`;
+      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools })}${W.boardHtml(data, tools)}`;
     }
     const docs = $("eapWsDocs");
     if (docs) {
       if (!data) docs.innerHTML = status === "loading" ? loadingHtml("Loading documents\u2026") : error ? errorBlockHtml(error, "retry-workspace") : "";
-      else docs.innerHTML = W.documentsHtml(data, docUi());
+      else docs.innerHTML = W.documentsHtml(data);
     }
     const hist = $("tab-history");
     if (hist && !hist.hidden) {
       hist.innerHTML = data ? `<div class="section-card">${W.historyHtml(data, { stageReview: host.getStageReview?.() || [], userId: currentUserId() })}</div>` : status === "loading" ? loadingHtml("Loading history\u2026") : error ? errorBlockHtml(error, "retry-workspace") : "";
     }
-    const badges = $("workspaceBadges");
-    if (badges && id) {
-      badges.querySelector("#eapHeaderStatus")?.remove();
+    if (id) {
+      const set = (el, html) => { const e = $(el); if (e) e.innerHTML = html; };
       const o = data ? M.describeOverallStatus(data.overall_status) : null;
-      const next = data ? M.describeNextAction(data.next_required_action) : null;
-      badges.insertAdjacentHTML("afterbegin", `<span id="eapHeaderStatus" class="eap-header-status">${o ? badge(o.label, o.tone, { title: o.help }) : status === "error" ? badge("Server status unavailable", "neutral") : badge("Checking server status\u2026", "neutral")}${next ? `<span class="eap-header-next">Next: ${esc(next.label)}</span>` : ""}</span>`);
-    }
-  }
-
-  /* ---- documents controller ----
-   * The single canonical source of document identity is the latest authenticated product readiness response:
-   * attachment_status.shelf_life_support_document (state) with attachment_status.supporting_document_detail (identity and
-   * provenance). Every action is decided from that in-memory snapshot (which is a view of the response, not an alternate
-   * authority) and re-decided at the moment it is dispatched. Nothing is remembered between page loads and no document
-   * identity is ever guessed. The server re-checks every verify and replacement (SUPPORT_DOCUMENT_NOT_CURRENT /
-   * STALE_ROW_VERSION), so a stale view can only be refused, never applied. */
-  const LEGACY_KEY_PREFIX = "eaushadhi.supportDocHint.v1";
-
-  /** Older versions of this page kept a per-tab hint in sessionStorage. It is deleted on sight and never read. */
-  function purgeLegacyHintKeys() {
-    try {
-      for (const k of Object.keys(window.sessionStorage)) if (k.startsWith(LEGACY_KEY_PREFIX)) window.sessionStorage.removeItem(k);
-    } catch {
-      /* storage may be unavailable; there is nothing to read from it either way */
-    }
-  }
-
-  function newDocState() {
-    return { phase: "idle", reason: "", file: null, inspect: null, message: "", messageTone: "info", knownUploads: [], attempt: null };
-  }
-
-  function docUi() {
-    const fresh = S.ws.status === "ready" && !S.ws.error && !S.ws.dirty;
-    return { roles: roles(), canEdit: canEdit(), fresh, userId: currentUserId(), doc: S.ws.doc, busy: isBusy() };
-  }
-
-  /**
-   * The single dispatch-time gate for every document mutation. Markup is never trusted: a hidden or stale button that
-   * reaches a handler is refused here for the same reasons the page would not have drawn it.
-   */
-  function documentGate(op, action) {
-    syncSession();
-    if (!sameWorkspace(op)) return { ok: false, why: "The product changed, so nothing was sent." };
-    if (!(canEdit() && currentUserId())) return { ok: false, why: "You have view-only access, so nothing was sent." };
-    if (!S.ws.data || !docUi().fresh) return { ok: false, why: "The server status on this page is not up to date, so nothing was sent. Refresh the status and try again." };
-    const view = M.supportDocumentView(S.ws.data);
-    if (action === "register" && !view.canRegister) {
-      const why = view.identityConflict
-        ? "This product has a licence identity conflict, so no document can be registered or replaced until it is resolved. Nothing was sent."
-        : view.mode === "unavailable"
-          ? "The document details are unavailable or do not agree with the status, so nothing was sent. Refresh the status."
-          : "A document cannot be registered for this product, so nothing was sent.";
-      return { ok: false, why };
-    }
-    if (action === "verify" && !view.canVerify) return { ok: false, why: "The current document cannot be byte-checked in its present state, so nothing was sent. Refresh the status." };
-    return { ok: true, view };
-  }
-
-  function setDocMessage(d, tone, message, phase) {
-    if (!d) return;
-    d.messageTone = tone;
-    d.message = message;
-    if (phase) d.phase = phase;
-  }
-
-  async function onFileChosen(file) {
-    const doc = S.ws.doc;
-    const tok = S.ws.token;
-    if (doc.attempt) return; // the request under way must not be edited
-    doc.file = file || null;
-    doc.inspect = null;
-    doc.message = "";
-    doc.phase = "idle";
-    paintWorkspace();
-    if (!file) return;
-    const inspect = await inspectSupportPdf(file);
-    if (tok !== S.ws.token || doc.file !== file) return; // another product or another file was chosen meanwhile
-    doc.inspect = inspect;
-    paintWorkspace();
-  }
-
-  function isExistsError(err) {
-    const o = err?.original || {};
-    const text = `${err?.message || ""} ${o.message || ""} ${o.error || ""}`;
-    return /already exists|duplicate|resource already exists/i.test(text) || [err?.status, err?.statusCode, o.status, o.statusCode].some((v) => String(v) === "409");
-  }
-
-  /** What the page may conclude from a fresh read about a registration request whose answer was lost. Evidence only. */
-  function classifyAttempt(input, view) {
-    if (!view || view.mode === "unavailable") return { kind: "UNAVAILABLE" };
-    if (view.identityConflict) return { kind: "BLOCKED" };
-    const cur = view.mode === "current" ? view.current : null;
-    if (cur && cur.asset_id !== input.expectedCurrentAssetId && cur.original_file_name === input.originalFileName && cur.claimed_sha256 === input.contentSha256 && cur.file_size_bytes === input.fileSizeBytes) {
-      return { kind: "OBSERVED", assetId: cur.asset_id };
-    }
-    const sameBase = input.expectedCurrentAssetId == null ? view.mode === "missing" : cur?.asset_id === input.expectedCurrentAssetId;
-    return sameBase ? { kind: "REPLAYABLE" } : { kind: "COMPETING" };
-  }
-
-  /** Judge the frozen request again against the latest read. A failed, stale or dirty read is "unavailable": nothing may be sent on it. */
-  function reclassifyAttempt() {
-    const att = S.ws.doc?.attempt;
-    if (!att) return;
-    const readOk = S.ws.status === "ready" && !S.ws.error && S.ws.data && !S.ws.dirty;
-    att.outcome = classifyAttempt(att.input, readOk ? M.supportDocumentView(S.ws.data) : null);
-    if (att.outcome.kind === "OBSERVED") keys.release(att.fingerprint);
-  }
-
-  async function reconcileAttempt() {
-    const doc = S.ws.doc;
-    const att = doc.attempt;
-    if (!att || isBusy()) return;
-    const op = beginOp("reconcile-support-document");
-    const unlock = acquireLock(op);
-    if (!unlock) return;
-    paintWorkspace();
-    try {
-      await loadWorkspaceReadiness();
-    } finally {
-      unlock();
-    }
-    if (!sameWorkspace(op) || S.ws.doc.attempt !== att) return;
-    reclassifyAttempt();
-    paintWorkspace();
-  }
-
-  function closeAttempt() {
-    const doc = S.ws.doc;
-    const att = doc.attempt;
-    if (!att || !att.outcome || att.outcome.kind === "REPLAYABLE" || att.outcome.kind === "UNAVAILABLE") return;
-    keys.release(att.fingerprint);
-    doc.attempt = null;
-    setDocMessage(doc, "info", "The request was closed. Nothing further will be sent for it.", "idle");
-    paintWorkspace();
-  }
-
-  const REPLAY_REFUSAL = Object.freeze({
-    OBSERVED: "The server already shows this file as the current document, so the request was not sent again. You can close it.",
-    COMPETING: "The current document is no longer the one this request was prepared for, so it was not sent again. Close the request and start again from the document the server shows now.",
-    BLOCKED: "This product has a licence identity conflict, so the request was not sent again.",
-    UNAVAILABLE: "The status could not be read cleanly, so the request was not sent again. Refresh the status first.",
-  });
-
-  const statusIsClean = () => S.ws.status === "ready" && !S.ws.error && !!S.ws.data && !S.ws.dirty;
-
-  async function registerFlow({ replay = false } = {}) {
-    if (!requireEditor("adding a document")) return;
-    const doc = S.ws.doc;
-    if (isBusy()) return;
-    const op = beginOp("register-support-document");
-    const productId = op.productId;
-    const gate = documentGate(op, "register");
-    if (!gate.ok) {
-      setDocMessage(doc, "warning", gate.why, "error");
-      paintWorkspace();
-      return;
-    }
-    let att = doc.attempt;
-    if (replay) {
-      if (!att) return;
-      // The verdict stored when the request was frozen is not trusted: judge it again against the latest clean read, now.
-      att.outcome = classifyAttempt(att.input, gate.view);
-      if (att.outcome.kind === "OBSERVED") releaseKey(op, att.fingerprint);
-      if (att.outcome.kind !== "REPLAYABLE") {
-        setDocMessage(doc, "warning", REPLAY_REFUSAL[att.outcome.kind] || REPLAY_REFUSAL.UNAVAILABLE, "error");
-        paintWorkspace();
-        return;
-      }
-    } else {
-      if (att) return; // a request is waiting for an answer: it must be resolved, not duplicated
-      if (!doc.file || !doc.inspect?.ok || String(doc.reason || "").trim().length < 10) return;
-      const input = Object.freeze({
-        productId,
-        originalFileName: doc.file.name,
-        mimeType: "application/pdf",
-        fileSizeBytes: doc.file.size,
-        contentSha256: doc.inspect.sha256,
-        expectedCurrentAssetId: gate.view.expectedAssetId, // null ONLY for a proven first registration, otherwise the exact current id
-        reason: String(doc.reason).trim(),
-      });
-      const fingerprint = registerFingerprint(input);
-      att = { input, path: supportDocumentStoragePath(productId, input.originalFileName), fingerprint, key: keys.keyFor(fingerprint), outcome: null, file: doc.file };
-    }
-    const input = att.input;
-    const mine = () => (sameWorkspace(op) ? S.ws.doc : null);
-    const known = (doc.knownUploads || []).some((k) => k.path === att.path && k.sha256 === input.contentSha256 && k.size === input.fileSizeBytes);
-    const unlock = acquireLock(op);
-    if (!unlock) return;
-    try {
-      if (!replay && !known) {
-        Object.assign(doc, { phase: "uploading", message: "Uploading the file\u2026", messageTone: "info" });
-        paintWorkspace();
-        try {
-          await uploadApprovedProductCopyObject(att.path, att.file, "application/pdf"); // governed bucket call; upsert is false so nothing is overwritten
-          const d = mine();
-          if (d) d.knownUploads = [...(d.knownUploads || []), { path: att.path, sha256: input.contentSha256, size: input.fileSizeBytes }];
-        } catch (err) {
-          releaseKey(op, att.fingerprint);
-          const d = mine();
-          if (!d) return;
-          d.phase = "error";
-          d.messageTone = isExistsError(err) ? "warning" : "danger";
-          d.message = isExistsError(err)
-            ? "A file with this name is already stored for this product. It was not replaced and was not used, because this page cannot tell whose file it is and will not register something it did not upload. Rename your file and choose it again."
-            : "The file could not be uploaded, so nothing was registered. Check the connection and try again.";
-          return;
-        }
-        if (!sameSession(op)) return;
-      }
-      // The upload took time. Re-decide from the latest snapshot; the request is only sent against the exact document it was prepared for.
-      if (!replay) {
-        const g2 = documentGate(op, "register");
-        if (!g2.ok || g2.view.expectedAssetId !== input.expectedCurrentAssetId) {
-          releaseKey(op, att.fingerprint);
-          const d = mine();
-          if (d) setDocMessage(d, "warning", `${g2.ok ? "The current document changed while the file was uploading." : g2.why} The file is stored but nothing was registered. Check the status and choose \u201cRegister the stored file\u201d if it is still wanted.`, "error");
-          return;
-        }
-      }
-      const d1 = mine();
-      if (d1) Object.assign(d1, { phase: "registering", message: replay ? "Sending the same request again\u2026" : "Registering the file\u2026", messageTone: "info", attempt: replay ? d1.attempt : null });
-      paintWorkspace();
-      let res;
-      try {
-        res = await api.registerSupportingDocument({ ...input, storagePath: att.path, idempotencyKey: att.key });
-      } catch (err) {
-        if (!sameSession(op)) return;
-        const info = await describeError(err, "register-support-document");
-        if (!sameSession(op)) return; // the account changed while the error was being classified: nothing of it may reach the new user
-        const unknown = err?.name !== "ProgrammeInputError" && (err?.name === "ProgrammeContractError" || (!err?.sqlstate && err?.name === "ProgrammeRequestError"));
-        const d = mine();
-        if (unknown) {
-          // The answer was lost or malformed. Freeze exactly what was asked; nothing about it may change.
-          if (d) {
-            d.attempt = att;
-            att.outcome = null;
-            setDocMessage(d, "warning", `${info.title}. The outcome is not known: the file may or may not have been registered. The status is being re-read. Do not choose the file again.${info.reference ? ` Reference: ${info.reference}.` : ""}`, "error");
-          }
-          unlock(); // hand the lock to the reconciliation that follows, which takes its own lease
-          await reconcileAttempt();
-          return;
-        }
-        releaseKey(op, att.fingerprint);
-        if (d) {
-          d.attempt = null;
-          setDocMessage(d, "danger", `${info.title}. ${info.action}${info.reference ? ` Reference: ${info.reference}.` : ""}${info.class === "STALE_ROW_VERSION" ? " The current document changed since this page last read it. The status is being reloaded; check it before registering again." : ""}`, "error");
-        }
-        if (info.class === "STALE_ROW_VERSION" && sameWorkspace(op)) {
-          invalidate({ productId, scopes: ["workspace"] });
-          await flushRefresh({ now: true });
-        }
-        return;
-      }
-      releaseKey(op, att.fingerprint);
-      if (!sameSession(op)) return;
-      const d = mine();
-      if (d) {
-        d.attempt = null;
-        d.file = null;
-        d.inspect = null;
-        setDocMessage(d, "info", "The server accepted the registration. Reading the current document\u2026", "registered");
-      }
-      // The response is not an authority for which document is current: re-read the canonical product readiness.
-      invalidate({ productId, scopes: ["workspace", "summary", "inventory", "worklist", "outstanding", "activity", "stale"] });
-      await flushRefresh({ now: true });
-      const d2 = mine();
-      if (d2) {
-        const v2 = statusIsClean() ? M.supportDocumentView(S.ws.data) : null;
-        const cur = v2?.mode === "current" ? v2.current : null;
-        const sameAsset = !!cur && cur.asset_id === res.assetId;
-        const sameMeta = sameAsset && cur.original_file_name === input.originalFileName && cur.claimed_sha256 === input.contentSha256 && cur.file_size_bytes === input.fileSizeBytes;
-        if (sameMeta) {
-          // Worded from the canonical state the server reports now, never from an assumption about what a new registration is.
-          const tail = v2.stateCode === "REGISTERED_UNVERIFIED" ? " It does not count as verified until the byte check succeeds." : "";
-          setDocMessage(d2, v2.stateCode === "REGISTERED_UNVERIFIED" || v2.stateCode === "VERIFIED" ? "success" : "warning", `${res.replayed ? "The server already had this exact request. " : ""}The server shows ${cur.original_file_name || "the file"} (document ${cur.asset_id}) as the current document. Its status is \u201c${v2.state.label}\u201d.${tail}`, "registered");
-        } else if (sameAsset) {
-          setDocMessage(d2, "warning", `The registration was accepted for document ${res.assetId}, but the server shows a different file name, size or fingerprint for it than the one that was sent. Check the current document before doing anything else.`, "registered");
-        } else if (cur) {
-          setDocMessage(d2, "warning", `The registration was accepted for document ${res.assetId}, but the server now shows document ${cur.asset_id} as current. Check the current document before doing anything else.`, "registered");
-        } else {
-          setDocMessage(d2, "warning", "The registration was accepted, but a clean re-read of the status could not confirm which document is current. Refresh the status before relying on it.", "registered");
-        }
-      }
-    } finally {
-      unlock();
-      paintWorkspace();
-    }
-  }
-
-  async function verifyFlow(trigger) {
-    if (!requireEditor("the byte check")) return;
-    if (isBusy()) return;
-    const op = beginOp("verify-support-document");
-    const productId = op.productId;
-    const gate = documentGate(op, "verify");
-    if (!gate.ok) {
-      setDocMessage(S.ws.doc, "warning", gate.why, "error");
-      paintWorkspace();
-      return;
-    }
-    const target = { assetId: gate.view.current.asset_id, name: gate.view.current.original_file_name, claimed: gate.view.current.claimed_sha256, size: gate.view.current.file_size_bytes };
-    const ok = await confirmDialog({
-      title: "Run byte check?",
-      returnFocus: trigger,
-      confirmLabel: "Run byte check",
-      bodyHtml: `<p>The server will download <strong>${esc(target.name || `document ${target.assetId}`)}</strong>, confirm it is a PDF, and compare its size and fingerprint with what was registered. You do not need the original file on this computer.</p><p>The result is recorded permanently and attributed to you. It does not enter anything on the portal.</p>`,
-    });
-    if (!ok || !sameSession(op) || isBusy()) return;
-    // The dialog can outlive the workspace, the permission or the document. Decide again, against the same exact document.
-    const g2 = documentGate(op, "verify");
-    if (!g2.ok || g2.view.current.asset_id !== target.assetId) {
-      if (sameWorkspace(op)) {
-        setDocMessage(S.ws.doc, "warning", `${g2.ok ? "The current document changed while the confirmation was open." : g2.why} The byte check was not started.`, "error");
-        paintWorkspace();
-      }
-      return;
-    }
-    const mine = () => (sameWorkspace(op) ? S.ws.doc : null);
-    const unlock = acquireLock(op);
-    if (!unlock) return;
-    const d0 = mine();
-    if (d0) Object.assign(d0, { phase: "verifying", message: "Checking the stored file\u2026", messageTone: "info" });
-    paintWorkspace();
-    let message = "";
-    let announceIt = false;
-    try {
-      let out;
-      let threw = false;
-      try {
-        out = await api.verifySupportingDocument({
-          productId,
-          assetId: target.assetId,
-          expectedUserId: op.userId, // the token is looked up for the actor who started the check
-          // Revalidated after the token lookup returns and immediately before the request leaves: the account, the product and the
-          // exact document must still be the ones the user confirmed.
-          authorize: async () => {
-            const g3 = documentGate(op, "verify");
-            return g3.ok && g3.view.current.asset_id === target.assetId;
-          },
-        });
-      } catch (err) {
-        threw = err?.name !== "ProgrammeInputError" ? "unknown" : "input";
-        out = { kind: threw === "input" ? "BAD_REQUEST" : "UNKNOWN_OUTCOME", refresh: threw === "unknown", recordedOutcome: threw === "input" ? "NONE" : "UNKNOWN" };
-      }
-      if (!sameSession(op)) return;
-      const copy = M.describeVerifyOutcome(out);
-      const recordedVerified = (out.kind === "VERIFIED_BYTES" || out.kind === "ALREADY_CHECKED") && out.integrityStatus === "VERIFIED_BYTES";
-      if (out.refresh) {
-        invalidate({ productId, scopes: ["workspace", "summary", "inventory", "worklist", "outstanding", "stale"] });
-        await flushRefresh({ now: true });
-      }
-      let tone = copy.tone;
-      message = `${copy.title}. ${copy.message}`;
-      let success = false;
-      if (sameWorkspace(op) && out.refresh) {
-        const readOk = statusIsClean();
-        const v2 = readOk ? M.supportDocumentView(S.ws.data) : null;
-        if (recordedVerified) {
-          const same = v2?.mode === "current" && v2.current.asset_id === target.assetId;
-          if (!readOk) {
-            tone = "warning";
-            message = "The check reported success, but the status could not be cleanly re-read, so it is not confirmed. Refresh the status before relying on it.";
-          } else if (!same) {
-            tone = "warning";
-            message = v2?.mode === "current" ? `The check applied to document ${target.assetId}, which has since been replaced by document ${v2.current.asset_id}. The current document has not been verified by this check.` : "The check reported success, but the refreshed status does not show that document as current. It is not confirmed.";
-          } else if (v2.stateCode !== "VERIFIED") {
-            tone = "warning";
-            message = "The check reported success, but the refreshed server status does not confirm this document as verified. Refresh the status before relying on it.";
-          } else if (v2.provenance !== "trusted") {
-            // The server status says verified, but there is no matching record of the check to attribute to this request.
-            tone = "warning";
-            message = `${copy.title}. The server shows this document as verified, but the record of the check is not available to this page, so this page cannot confirm that this request produced it. The status is shown as the server reports it.`;
-          } else {
-            success = true;
-            tone = "success";
-            message = `${copy.title}. The server now shows ${v2.current.original_file_name || `document ${target.assetId}`} as verified, with the check recorded by ${W.actorLabel(v2.verified.byUserId, currentUserId())}.`;
-          }
-        } else if (out.kind === "UNKNOWN_OUTCOME" || threw === "unknown") {
-          tone = "warning";
-          message = `The byte check request did not return a result, so it is not known whether it was recorded. The status was re-read${readOk ? ` and now reads ${v2?.state?.label || "unavailable"} for the current document` : ", but that read also failed"}. Do not assume it passed or failed.`;
-        }
-      }
-      const d = mine();
-      if (d) {
-        setDocMessage(d, tone, message, success ? "registered" : "error");
-        announceIt = true; // only a result that belongs to the product still on screen is announced
-      }
-    } finally {
-      unlock();
-      paintWorkspace();
-      if (message && announceIt) announce(message);
+      const v = W.productStripValues(data);
+      set("eapStripId", v.id ? `ID ${esc(v.id)}` : "");
+      set("eapStripIdentity", v.identity ? pill(v.identity, v.identityTone) : "");
+      set("eapStripStatus", `<span id="eapHeaderStatus" class="eap-header-status">${o ? badge(o.label, o.tone, { title: o.help }) : status === "error" ? badge("Server status unavailable", "neutral") : badge("Checking server status\u2026", "neutral")}</span>`);
     }
   }
 
@@ -1589,6 +1036,11 @@ export function createProgrammeUi(host) {
     if (open && (open.closest("#programmeView") || open.closest("#eapActivityBody"))) {
       event.preventDefault();
       void openProductFromUi(Number(open.dataset.openProduct), { tab: open.dataset.openTab || null, trigger: open });
+      return;
+    }
+    const rowEl = t.closest("#eapListBody tr.eap-row[data-product]");
+    if (rowEl && !t.closest("a, button, input, select, textarea, label, summary")) {
+      void openProductFromUi(Number(rowEl.dataset.product), { trigger: rowEl.querySelector("[data-open-product]") });
       return;
     }
     const st = t.closest("[data-eap-status]");
@@ -1627,23 +1079,15 @@ export function createProgrammeUi(host) {
       $("eapLane-" + S.reviewLane)?.focus();
       return;
     }
+    const infoBtn = t.closest("[data-eap-info]");
+    if (infoBtn) {
+      toggleInfo(infoBtn);
+      return;
+    }
+    closeInfo();
     const tabBtn = t.closest("[data-eap-open-tab]");
     if (tabBtn) {
-      host.selectTab(tabBtn.dataset.eapOpenTab);
-      return;
-    }
-    const docBtn = t.closest("[data-eap-doc]");
-    if (docBtn && !docBtn.disabled) {
-      const k = docBtn.dataset.eapDoc;
-      if (k === "register") void registerFlow();
-      else if (k === "replay") void registerFlow({ replay: true });
-      else if (k === "reconcile") void reconcileAttempt();
-      else if (k === "close-attempt") closeAttempt();
-      else if (k === "verify") void verifyFlow(docBtn);
-      return;
-    }
-    if (t.closest("[data-eap-copy-tech]") && S.ws.data && !t.closest(".eap-dialog")) {
-      void copyTech(S.ws.data);
+      host.selectTab(tabBtn.dataset.eapOpenTab === "documents" ? "evidence" : tabBtn.dataset.eapOpenTab); // the workspace names its documents tab "evidence"
       return;
     }
     if (t.closest("#eapSearchClear")) {
@@ -1660,8 +1104,8 @@ export function createProgrammeUi(host) {
     note.hidden = false;
     const sm = S.summary;
     $("eapListBody").innerHTML = "";
-    $("eapCountLine").textContent = "";
-    $("eapPager").innerHTML = "";
+    if ($("eapCountLine")) $("eapCountLine").textContent = "";
+
     if (!sm.data && (sm.status === "loading" || sm.status === "idle")) {
       note.innerHTML = loadingHtml("Reading what changed since approval\u2026");
       return;
@@ -1675,7 +1119,7 @@ export function createProgrammeUi(host) {
     const staleNote = sm.status === "error" || sm.dirty ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. This is from ${esc(M.formatIst(sm.data.asOf))} and may be out of date. <button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-act="retry-stale">Try again</button></p>` : "";
     note.innerHTML = `${staleNote}${codes.length
       ? `<p class="eap-muted">Choose what changed:</p><div class="eap-chips">${codes.map((b) => `<button type="button" class="eap-chip eap-chip--action" data-eap-drill='${esc(JSON.stringify(M.blockerDrilldown(b.code)))}'>${esc(M.describeBlocker(b).label)} (${esc(b.products)})</button>`).join("")}</div>`
-      : `<p class="eap-muted">No product has changed since approval (server data as of ${esc(M.formatIst(sm.data.asOf))}).</p>`}`;
+      : `<p class="eap-muted">No product has changed since approval.</p>`}`;
   }
 
   async function loadStaleLane() {
@@ -1696,12 +1140,15 @@ export function createProgrammeUi(host) {
     else if (name === "open-filters") (S.filtersOpen ? closeFilters() : openFilters());
     else if (name === "close-filters") closeFilters();
     else if (name === "apply-filters") applyFilters(readFilterPanel());
+    else if (name === "retry-more") { S.list.more = "idle"; void loadMore(); }
     else if (name === "reset-filters-panel") {
-      S.list.draft = { ...M.emptyFilters(), search: S.list.filters.search, readiness: S.list.mode === "review" ? S.list.filters.readiness : "" };
+      S.list.filters = { ...M.emptyFilters(), search: S.list.filters.search };
+      resetPaging();
+      paintChips();
       paintFilterPanel();
+      void loadList();
     } else if (name === "reset-filters") {
-      const keep = S.list.mode === "review" ? laneDefs().find((l) => l.id === S.reviewLane)?.filters || {} : {};
-      S.list.filters = { ...M.emptyFilters(), ...keep };
+      S.list.filters = M.emptyFilters();
       const s = $("eapSearch");
       if (s) s.value = "";
       closeFilters({ restoreFocus: false });
@@ -1709,30 +1156,6 @@ export function createProgrammeUi(host) {
       paintChips();
       $("eapSearchClear")?.setAttribute("hidden", "");
       void loadList();
-    } else if (name === "prev-page") {
-      if (S.list.page > 0) {
-        S.list.page -= 1;
-        void loadList();
-      }
-    } else if (name === "next-page") {
-      if (S.list.cursors[S.list.page + 1] != null) {
-        S.list.page += 1;
-        void loadList();
-      }
-    } else if (name === "toggle-select") {
-      if (!S.list.selectMode && !requireEditor("selecting products to prepare")) return;
-      S.list.selectMode = !S.list.selectMode;
-      if (!S.list.selectMode) S.list.selected.clear();
-      paintToolbarActions();
-      paintList();
-    } else if (name === "clear-selection") {
-      S.list.selected.clear();
-      paintSelectionBar();
-      paintList();
-    } else if (name === "open-prepare") {
-      if (!requireEditor("preparing review rows")) return;
-      const ids = [...S.list.selected.keys()];
-      prepareDialog(ids, { returnFocus: el, names: [...S.list.selected.values()] });
     }
   }
 
@@ -1756,43 +1179,20 @@ export function createProgrammeUi(host) {
     } else if (t.id === "eapOutSearch") {
       S.outstanding.text = t.value;
       paintOutstanding();
-    } else if (t.id === "eapSupportReason") {
-      if (S.ws.doc.attempt) return; // the request under way is frozen
-      S.ws.doc.reason = t.value;
-      const need = $("eapSupportNeed");
-      const btn = document.querySelector('[data-eap-doc="register"]');
-      const ok = S.ws.doc.file && S.ws.doc.inspect?.ok && t.value.trim().length >= 10;
-      if (btn) btn.disabled = !ok;
-      if (need) need.textContent = ok ? "" : !S.ws.doc.file ? "Choose a PDF first." : !S.ws.doc.inspect?.ok ? "The chosen file cannot be used." : "Enter a reason of at least 10 characters.";
     }
   }
 
   function onChange(event) {
     const t = event.target;
     if (!(t instanceof Element)) return;
-    if (t.id === "eapPageSize") {
-      S.list.pageSize = Number(t.value) || 50;
-      resetPaging();
-      void loadList();
+    if (t.closest("#eapFilterPanel") && t.matches("select, input")) {
+      const id = t.id;
+      applyFiltersLive();
+      paintFilterPanel();
+      $(id)?.focus({ preventScroll: true });
     } else if (t.id === "eapOutCat") {
       S.outstanding.category = t.value;
       paintOutstanding();
-    } else if (t.id === "eapSupportFile") {
-      void onFileChosen(t.files?.[0] || null);
-    } else if (t.matches("[data-select-product]")) {
-      const id = Number(t.dataset.selectProduct);
-      if (t.checked) S.list.selected.set(id, t.dataset.selectName || `Product ${id}`);
-      else S.list.selected.delete(id);
-      t.closest("tr")?.classList.toggle("is-selected", t.checked);
-      paintSelectionBar();
-      const all = $("eapSelectPage");
-      if (all) all.checked = (S.list.data?.items || []).every((i) => S.list.selected.has(i.product_id));
-    } else if (t.id === "eapSelectPage") {
-      for (const it of S.list.data?.items || []) {
-        if (t.checked) S.list.selected.set(it.product_id, it.canonical_product_name);
-        else S.list.selected.delete(it.product_id);
-      }
-      paintList();
     }
   }
 
@@ -1855,10 +1255,69 @@ export function createProgrammeUi(host) {
   }
 
   /* ---------------------------------- worklist banner (legacy panel) ---------------------------------- */
+  /* ---- row details popover (the small "i" next to a checklist row) ---- */
+  let infoPop = null;
+  let infoBtnEl = null;
+  function closeInfo() {
+    if (!infoPop) return;
+    infoPop.remove();
+    infoPop = null;
+    if (infoBtnEl) infoBtnEl.setAttribute("aria-expanded", "false");
+    infoBtnEl = null;
+  }
+  function toggleInfo(btn) {
+    const same = infoBtnEl === btn;
+    closeInfo();
+    if (same) return;
+    const d = btn.dataset;
+    const pop = document.createElement("div");
+    pop.className = "eap-info-pop";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", d.infoTitle || "Details");
+    pop.innerHTML = `<div class="eap-info-pop-title">${esc(d.infoTitle || "")}</div>${d.infoArea ? `<div class="eap-info-pop-area">${esc(d.infoArea)}</div>` : ""}<p>${esc(d.infoAction || "No further detail.")}</p>${d.infoCode ? `<div class="eap-info-pop-code">${esc(d.infoCode)}</div>` : ""}`;
+    document.body.appendChild(pop);
+    const r = btn.getBoundingClientRect();
+    const w = pop.offsetWidth;
+    pop.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))}px`;
+    const below = r.bottom + 6;
+    pop.style.top = `${below + pop.offsetHeight > window.innerHeight - 8 ? Math.max(8, r.top - pop.offsetHeight - 6) : below}px`;
+    btn.setAttribute("aria-expanded", "true");
+    infoPop = pop;
+    infoBtnEl = btn;
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && infoPop) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      const b = infoBtnEl;
+      closeInfo();
+      b?.focus();
+    }
+  }, true);
+  window.addEventListener("scroll", closeInfo, true);
+
   function wireShell() {
     wireLayerKeys();
+    // The product workspace is a full-page modal: Escape closes it through the same guarded button as the close control (unsaved changes still ask first).
+    let escHintWasOpen = false; // the composition helper closes itself on Escape; that press must not also close the product
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") escHintWasOpen = !!document.querySelector("#workspacePanel .is-open, #workspacePanel [aria-expanded='true']"); }, true);
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented || escHintWasOpen || !document.body.classList.contains("ea-mode-product") || layerDepth() > 0) return;
+      const t = e.target instanceof Element ? e.target : null;
+      if (t && t.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (document.querySelector(".sasv-modal-backdrop:not([hidden]), #workspacePanel [aria-expanded='true']")) return;
+      document.getElementById("backToQueueBtn")?.click();
+    });
     $("eaShell")?.addEventListener("click", onClick);
+    // narrow screens: the workflow tabs become a drop-down that drives the same tab buttons
+    const tabSel = $("eapTabSelect");
+    const tabBar = $("workspaceTabs");
+    if (tabSel && tabBar) {
+      tabSel.addEventListener("change", () => $(`wf-tab-${tabSel.value}`)?.click());
+      new MutationObserver(() => { const cur = tabBar.querySelector('[aria-selected="true"]'); if (cur?.dataset.tab) tabSel.value = cur.dataset.tab; }).observe(tabBar, { subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
+    }
     document.addEventListener("click", onDocumentClick, true);
+    document.addEventListener("scroll", (e) => { if (e.target instanceof Element && e.target.id === "eapListScroll") maybeLoadMore(); }, true);
     document.addEventListener("input", onInput);
     document.addEventListener("change", onChange);
     document.addEventListener("keydown", onKeydown);
@@ -1876,8 +1335,6 @@ export function createProgrammeUi(host) {
   }
 
   function resetSensitive() {
-    S.ws.doc = newDocState();
-    keys.clear();
   }
 
   /** Logout / account switch: drop every in-memory server result, selection, file and idempotency key. */
@@ -1892,19 +1349,14 @@ export function createProgrammeUi(host) {
     S.summary = { status: "idle", data: null, error: null };
     S.list.data = null;
     S.list.status = "idle";
-    S.list.selected.clear();
-    S.list.cursors = [null];
-    S.list.page = 0;
+    S.list.more = "idle";
     S.activity = { status: "idle", data: null, error: null };
     S.staleLane = { status: "idle", error: null };
     S.serverStatus.clear();
     S.wl = emptyWorklistStatus();
     S.dirty.clear();
-    S.lock = null;
     S.sessionUser = currentUserId();
-    purgeLegacyHintKeys();
     resetWorkspace();
-    keys.clear();
     paintWorkspace();
     annotateWorklist();
   }
@@ -1912,7 +1364,6 @@ export function createProgrammeUi(host) {
   async function start() {
     if (S.started) return;
     S.started = true;
-    purgeLegacyHintKeys();
     wireShell();
     renderNav();
     onReviewWrite((event) => onLegacyWrite(event)); // every successful existing write re-reads what it can affect

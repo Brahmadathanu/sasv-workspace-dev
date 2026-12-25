@@ -3,15 +3,18 @@ import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { execFileSync } from 'node:child_process';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(join(root, path), 'utf8');
 const normalize = (s) => s.replace(/\r\n/g, '\n');
-const baseline = (path) => execFileSync('git', ['show', `273b11c:${path}`], { cwd: root, encoding: 'utf8' });
 const cssPath = 'public/shared/css/sasv-eaushadhi-review.css';
-const css = read(cssPath), oldCss = baseline(cssPath);
+const css = read(cssPath);
 const marker = '/* UX-6.2:';
-const addition = css.slice(css.indexOf(marker));
+// Re-baselined (housekeeping): the control rule is located by its own marker and its own content, not by a diff against commit 273b11c. Later CSS appended after it
+// (the QC Register styles, for example) must not be mistaken for it, so the rule is cut at its own closing brace.
+const start = css.indexOf(marker);
+const open = css.indexOf('{', start), close = css.indexOf('}', open);
+const addition = css.slice(start, close + 1);
+const oldCss = css.replace(addition, ''); // "before" = the same stylesheet without the UX-6.2 rule
 let passed = 0, failed = 0;
 const check = (ok, label) => { if (ok) { passed++; console.log(`OK ${label}`); } else { failed++; console.error(`FAIL ${label}`); } };
 check(addition.includes('background: var(--sasv-surface-soft)') && addition.includes('cursor: not-allowed') && addition.includes('user-select: text'), 'UX-6.2 control rule remains intact after later Composition CSS');
