@@ -78,7 +78,7 @@ Release token `20261225-pr31` (second-token `pr32`). New reads and wording: the 
 ## 6. Local and hosted verification
 
 - PostgreSQL 16 and 17: `R3_P1_READINESS_PASS`, `R3_P1_ROLLBACK_PASS`, `R3_P2_QUANTITIES_PASS`, `R3_P3_COMPACTION_PASS` (also wired into `.github/workflows/periodic-reporting.yml`).
-- Client suite: see the hosted result below; locally 24 test files, with the single local-only exception `peq-pwa.test.mjs` (git ENOENT, environmental).
+- Client suite: 293 of 294 tests pass locally; the one local failure is `peq-pwa.test.mjs` (git ENOENT, environmental), which passes in hosted CI.
 - Hosted CI at the exact head: recorded in section 10 after the push.
 
 ## 7. Controlled deployment sequence (each step needs its own authorisation)
@@ -103,4 +103,4 @@ New persistent objects: `app_private.material_readiness_event` (about 1.2 MB at 
 
 ## 10. Hosted CI at the exact head
 
-Recorded here after the push of this branch (see the PR #682 checks).
+Head `8cfbdd04bcdb2a2de01a9c11b17ea32cbea44043` (code, migrations, pins): **all hosted checks passed** on the first run: client, contrast, explorer-chromium, hosted-provenance, integrated-pec, isolated, isolated (16), isolated (17) (these run the R3 acceptance and rollback scripts on PostgreSQL 16 and 17), reporting, wp10-offline, and the Netlify preview. The only later commit is this receipt (documentation only, no pinned file).
