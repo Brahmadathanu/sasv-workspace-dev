@@ -202,7 +202,7 @@ test("a verifier refusal delivered as an HTTP error (403/409) is read from the r
 });
 
 test("the client reads exactly the fields the server's state function returns (pinned against the Stage 1 migration when it is checked out beside it)", () => {
-  const candidates = [join(here, "..", "..", "sasv-wt-ea-canon", "supabase", "migrations", "20261225100000_eaushadhi_canonical_documents_stage1.sql")];
+  const candidates = [join(here, "..", "..", "sasv-wt-ea-canon", "supabase", "migrations", "20261226100000_eaushadhi_canonical_documents_stage1.sql")];
   const file = candidates.find((c) => { try { readFileSync(c); return true; } catch { return false; } });
   if (!file) return;   // not available in CI for this branch: the server branch's own suite 24 pins the same shape
   const sql = readFileSync(file, "utf8");
