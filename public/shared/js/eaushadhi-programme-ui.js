@@ -1001,7 +1001,7 @@ export function createProgrammeUi(host) {
       stat.setAttribute("aria-busy", status === "loading" ? "true" : "false");
       if (status === "loading" && !data) stat.innerHTML = loadingHtml("Loading the server status\u2026");
       else if (!data) stat.innerHTML = error ? errorBlockHtml(error, "retry-workspace") : "";
-      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools })}${W.boardHtml(data, tools)}`;
+      else stat.innerHTML = `${error ? `<p class="eap-inline-msg eap-inline-msg--warning" role="status">The latest read failed. What is shown below is from ${esc(M.formatIst(data.asOf))} and may be out of date. Actions that depend on it are switched off until it is refreshed.</p>` : ""}${error ? errorBlockHtml(error, "retry-workspace") : ""}${W.statusSummaryHtml(data, { ...tools })}${W.boardHtml(data, { ...tools, detailsCards: host.getDetailsCards?.() || null })}`;
     }
     const docs = $("eapWsDocs");
     if (docs) {
@@ -1017,6 +1017,7 @@ export function createProgrammeUi(host) {
       const o = data ? M.describeOverallStatus(data.overall_status) : null;
       const v = W.productStripValues(data);
       set("eapStripId", v.id ? `ID ${esc(v.id)}` : "");
+      set("eapStripClass", esc(host.getLicensedClassification?.() || ""));
       set("eapStripIdentity", v.identity ? pill(v.identity, v.identityTone) : "");
       set("eapStripStatus", `<span id="eapHeaderStatus" class="eap-header-status">${o ? badge(o.label, o.tone, { title: o.help }) : status === "error" ? badge("Server status unavailable", "neutral") : badge("Checking server status\u2026", "neutral")}</span>`);
     }
@@ -1295,6 +1296,13 @@ export function createProgrammeUi(host) {
     }
   }, true);
   window.addEventListener("scroll", closeInfo, true);
+  // the explanation closes when attention moves away from it
+  document.addEventListener("pointerdown", (e) => {
+    if (infoPop && !infoPop.contains(e.target) && !infoBtnEl?.contains(e.target)) closeInfo();
+  }, true);
+  document.addEventListener("focusin", (e) => {
+    if (infoPop && !infoPop.contains(e.target) && !infoBtnEl?.contains(e.target)) closeInfo();
+  }, true);
 
   function wireShell() {
     wireLayerKeys();

@@ -5588,6 +5588,8 @@ body.sasv-eaushadhi-review .ea-combo-source {
   padding: 0 !important;
   border: 0 !important;
   opacity: 0 !important;
+  overflow: hidden !important;
+  margin: 0 !important;
   pointer-events: none;
 }
 body.sasv-eaushadhi-review .ea-combo-list {
@@ -5749,3 +5751,108 @@ body.sasv-eaushadhi-review #tab-details .action-vocab-list { gap: 2px 12px; }
   body.sasv-eaushadhi-review #tab-details .ux6-section-actions { flex: 1 1 100%; justify-content: flex-start; margin-left: 0; }
   body.sasv-eaushadhi-review #tab-details .ux6-section-actions p { order: 1; flex: 1 1 100%; text-align: left; }
 }
+
+/* ---- Product Details, second pass: quick buttons, filled fields, spacing, pills, icon buttons ---- */
+body.sasv-eaushadhi-review #tab-details > .ea-steps-bar { gap: 8px; padding: 6px 0 8px; margin-bottom: 4px; }
+body.sasv-eaushadhi-review .ea-step-pill {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: var(--sasv-radius-md);
+  border-bottom-width: 3px;
+  box-shadow: var(--sasv-shadow-sm);
+  font-weight: var(--sasv-fw-medium);
+  transition: transform .08s ease, box-shadow .12s ease;
+}
+body.sasv-eaushadhi-review .ea-step-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.sasv-eaushadhi-review .ea-step-mark { flex: none; background: var(--sasv-surface); }
+body.sasv-eaushadhi-review .ea-step-pill:hover { box-shadow: var(--sasv-shadow-lg); transform: translateY(-1px); }
+body.sasv-eaushadhi-review .ea-step-pill:active { transform: translateY(1px); box-shadow: none; }
+body.sasv-eaushadhi-review .ea-step-pill.is-todo { background: var(--sasv-surface-soft); border-color: var(--sasv-neutral-400); }
+body.sasv-eaushadhi-review .ea-step-pill.is-waiting { background: var(--sasv-warning-bg); border-color: var(--sasv-warning); }
+body.sasv-eaushadhi-review .ea-step-pill.is-done { background: var(--sasv-success-bg); border-color: var(--sasv-success); }
+body.sasv-eaushadhi-review .ea-step-pill.is-done .ea-step-mark { background: var(--sasv-success); color: var(--sasv-surface); }
+body.sasv-eaushadhi-review .ea-step-pill.is-attention { background: var(--sasv-danger-bg, var(--sasv-warning-bg)); border-color: var(--sasv-danger); }
+body.sasv-eaushadhi-review .ea-step-pill.is-next { outline: 2px solid var(--sasv-action-primary); outline-offset: 1px; }
+
+body.sasv-eaushadhi-review #tab-details .section-card { padding-inline: 14px; padding-bottom: 12px; margin-bottom: 12px; }
+body.sasv-eaushadhi-review #tab-details .section-card > .ux6-section-head,
+body.sasv-eaushadhi-review #tab-details .section-card > .section-title { margin: 0 -14px 12px; padding-inline: 14px; }
+body.sasv-eaushadhi-review #tab-details .ux6-details-pair { gap: 12px; margin-bottom: 12px; }
+body.sasv-eaushadhi-review #tab-details .ux6-details-pair > .section-card { margin-bottom: 0; }
+body.sasv-eaushadhi-review #tab-details .form-field { display: flex; flex-direction: column; gap: 6px; }
+body.sasv-eaushadhi-review #tab-details .form-field + .form-field { margin-top: 12px; }
+body.sasv-eaushadhi-review #tab-details .form-grid { gap: 12px 14px; margin-bottom: 12px; }
+body.sasv-eaushadhi-review #tab-details .form-grid .form-field + .form-field { margin-top: 0; }
+body.sasv-eaushadhi-review #tab-details .form-grid:last-child { margin-bottom: 0; }
+body.sasv-eaushadhi-review #tab-details .ea-tags { margin: 0; }
+body.sasv-eaushadhi-review #tab-details .ea-tags:empty { display: none; }
+body.sasv-eaushadhi-review #tab-actions .ea-tags { margin-bottom: 10px; }
+
+body.sasv-eaushadhi-review #tab-details input.sasv-control,
+body.sasv-eaushadhi-review #tab-details select.sasv-control,
+body.sasv-eaushadhi-review #tab-details textarea.sasv-control {
+  background: color-mix(in srgb, var(--sasv-action-primary) 6%, var(--sasv-surface));
+}
+body.sasv-eaushadhi-review #tab-details .sasv-control:focus { background: var(--sasv-surface); }
+body.sasv-eaushadhi-review #tab-details .sasv-control:disabled { background: var(--sasv-surface-soft); }
+body.sasv-eaushadhi-review .ea-combo-hint { display: block; color: var(--sasv-text-muted); font-size: var(--sasv-text-xs); }
+body.sasv-eaushadhi-review .ea-card-info { margin: 0; }
+
+body.sasv-eaushadhi-review .ea-picker { position: relative; }
+body.sasv-eaushadhi-review .ea-picker .ea-action-search { margin: 0; }
+body.sasv-eaushadhi-review #tab-actions .ea-picker .action-vocab-list {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  max-height: 260px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow-y: auto;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-md);
+  background: var(--sasv-surface);
+  box-shadow: var(--sasv-shadow-lg);
+}
+body.sasv-eaushadhi-review #tab-actions .ea-picker .action-vocab-list[hidden] { display: none; }
+
+/* save messages arrive as toasts; reasons and "saved by" sit behind the buttons */
+body.sasv-eaushadhi-review #tab-details.ea-enhanced [id$="Autosave"],
+body.sasv-eaushadhi-review .ea-enhanced [id^="stageSaver-"],
+body.sasv-eaushadhi-review .ea-enhanced .ux6-section-actions .disabled-reason,
+body.sasv-eaushadhi-review .ea-enhanced .ea-lock-note { display: none !important; }
+body.sasv-eaushadhi-review .ea-btn-wrap { display: inline-flex; }
+body.sasv-eaushadhi-review .ea-btn-wrap > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+body.sasv-eaushadhi-review .ea-btn-wrap > button:disabled { pointer-events: none; }
+body.sasv-eaushadhi-review .ea-btn-icon { flex: none; }
+
+body.sasv-eaushadhi-review .ea-note-closed > :not(.ea-note-toggle) { display: none !important; }
+body.sasv-eaushadhi-review .ea-note-toggle {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border: 1px dashed var(--sasv-border);
+  border-radius: var(--sasv-radius-pill);
+  background: transparent;
+  color: var(--sasv-text-secondary);
+  font: inherit;
+  font-size: var(--sasv-text-xs);
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  body.sasv-eaushadhi-review #tab-details > .ea-steps-bar { display: none; }
+  body.sasv-eaushadhi-review #tab-details .ux6-section-head > .section-title-row { flex: 1 1 0; }
+  body.sasv-eaushadhi-review #tab-details .ux6-section-actions { flex: 0 0 auto; margin-left: auto; }
+  body.sasv-eaushadhi-review .ea-enhanced .ea-btn-text { display: none; }
+  body.sasv-eaushadhi-review .ea-enhanced .ea-btn-wrap > button { min-width: 40px; min-height: 36px; padding: 0; }
+}
+
+/* overview: the card name keeps its room beside the status words */
+#tab-overview .eap-lane-body .eap-chk-state { white-space: nowrap; }
+#tab-overview .eap-lane-body .eap-chk-main { overflow-wrap: anywhere; }

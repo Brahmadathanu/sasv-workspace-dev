@@ -198,7 +198,14 @@ function laneHtml({ key, name, tab, summary, steps, rows, reqs, stageRows = null
   </section>`;
 }
 
-export function boardHtml(item, { portalAvailable = false } = {}) {
+/** The Product Details lane lists the same seven cards, with the same standing, as the Product Details tab. */
+function cardRows(cards, reqs) {
+  const kind = { done: "ok", waiting: "warn", todo: "warn", attention: "bad" };
+  const rows = cards.map((c) => itemRow({ kind: kind[c.state] || "warn", label: c.title, state: c.label, hidden: c.state === "done" ? "In place: " : "Outstanding: " }));
+  return [...rows, ...reqs.map(requirementRow)];
+}
+
+export function boardHtml(item, { portalAvailable = false, detailsCards = null } = {}) {
   const entryRule = ` Being ready is not permission to enter: entry also needs authorisation for this product, a trusted preflight and the SASV desktop app.${portalAvailable ? "" : " This web version shows status only."}`;
   const buckets = { details: [], composition: [], qc: [], documents: [], other: [] };
   for (const b of allBlockers(item)) (buckets[LANE_OF_TAB[b.tab]] || buckets.other).push(b);
@@ -210,7 +217,11 @@ export function boardHtml(item, { portalAvailable = false } = {}) {
     steps: stepsHtml(s, entryRule),
     rows: [],
     reqs: buckets[s.tab] || [],
-    stageRows: stageItemRows(s.tab, s.preparation.tone === "success", buckets[s.tab] || []),
+    stageRows: s.tab === "details" && detailsCards
+      // requirements the seven cards already show are not repeated; anything else the server reports is still listed
+      ? cardRows(detailsCards, (buckets.details || []).filter((b) => !STAGE_ITEMS.details.some(([, codes]) => codes.includes(b.code))))
+      : stageItemRows(s.tab, s.preparation.tone === "success", buckets[s.tab] || []),
+    grid: !(s.tab === "details" && detailsCards),
   }));
   const d = documentsStateOf(item);
   const docDefs = [["Approved product copy", ["APPROVED_PRODUCT_COPY_MISSING", "ATTACHMENT_INTEGRITY_UNVERIFIED"], d.approved.tone === "success" || d.approved.code === "REGISTERED", d.approved.label]];
