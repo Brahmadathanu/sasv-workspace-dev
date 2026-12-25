@@ -46,7 +46,9 @@ Raw (uncompressed) reduction meets the 40 to 50% target for all three; every doc
 
 ## 5. Release token
 
-Exact release token for the later, separately authorised client publication: head **`87cb24ed08df8b99c04c827923edc713833e837f`** of `claude/ind-ei-integration-641` (this receipt is the only later commit and changes documentation and one read-only script). PR #682 stays unmerged. The server is already backward compatible, so the old client and the preview client both work against production now.
+Exact release token for the later, separately authorised client publication: **`a2756fafe84488c2f5ed4968ab964b0b317dab5a`** on `claude/ind-ei-integration-641`. Every hosted check passed on it. Compared with the authorised head `87cb24ed…` it adds only documentation, the read-only ETL script and that script's guard pin; no client, migration, rollback or verifier file changed. Any later commit changes documentation only. PR #682 stays unmerged.
+
+CI note: on the intermediate head `3406eb59…` two jobs failed. `reporting` failed because the new script was not yet pinned in the protected-files guard (fixed by the pin commit). `isolated (16)` failed once in the P1 rollback acceptance test (`restored tick sees no change after re-baseline`: `SOURCE_CHANGED_THROTTLED`); that file was not changed and the job passed on `a2756faf…`. It is recorded as an intermittent test with an unestablished cause, outside this package.
 
 ## 6. Remaining acceptance
 
