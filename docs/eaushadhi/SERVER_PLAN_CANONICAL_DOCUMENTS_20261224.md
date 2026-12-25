@@ -6,6 +6,8 @@ Objective: a clean, secure, permanent canonical document model — not a prolong
 
 ---
 
+> **Implementation status (2026-12-25):** Stage 1 (server) and Stage 2 (client, including Classical N/A, study designation and the QC Register for every product) are implemented on `claude/eaushadhi-canonical-documents-server` and `claude/eaushadhi-canonical-documents-client`, unmerged and unapplied. The single authoritative current status, heads, evidence and owner actions are in `CANONICAL_DOCUMENTS_CONSOLIDATED_RECEIPT_20261225.md` on the server branch. One refinement to this specification arose in implementation: while the cutover freeze is active the byte-check recorder accepts only an approved product copy and only from an approver.
+
 ## 1. The model in one page
 
 **Two canonical document types**
