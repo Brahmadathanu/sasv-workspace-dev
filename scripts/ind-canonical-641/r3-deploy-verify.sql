@@ -150,12 +150,13 @@ CREATE FUNCTION pg_temp.recon_all(d jsonb) RETURNS jsonb LANGUAGE sql AS $$
 CREATE FUNCTION pg_temp.baseline_end() RETURNS date LANGUAGE sql AS $$
  SELECT coalesce((SELECT CASE WHEN v ~ '^\d{4}-\d{2}-\d{2}\|' THEN split_part(v,'|',1)::date END FROM inp WHERE k='baseline'),((now() AT TIME ZONE 'Asia/Kolkata')::date-1)) $$;
 CREATE FUNCTION pg_temp.bl(n int) RETURNS text LANGUAGE sql AS $$ SELECT split_part(v,'|',n) FROM inp WHERE k='baseline' $$;
--- DYNAMIC REPORT METADATA (investigated 2026-12-25 on production, P3 absent).  Exactly two paths change between transactions without any change of the readiness run or of the stable report content:
---   pipeline.active_queue_coverage.pipeline_observed_at   = statement_timestamp() of the read (wall clock of the request);
---   material_shortages.independent_material_evidence.freshness.upstream  = last status and end time of the upstream scheduled jobs, which run all day (the run id next to it is stable).
--- norm() removes ONLY those two paths, and only for the comparison with the earlier baseline.  Every byte of both blocks (and of the whole document) is still compared in ONE snapshot by P3C (compact
--- reconstruction equals the original) and P3H (the new function equals the captured pre-image run in the same statement), and the blocks' own semantics are asserted by P3G.
-CREATE FUNCTION pg_temp.norm(d jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$ SELECT d #- '{active_queue_coverage,pipeline_observed_at}' #- '{independent_material_evidence,freshness,upstream}' $$;
+-- DYNAMIC REPORT METADATA (investigated 2026-12-25 on production, P3 absent; rehearsal on production found the third source).  Two blocks change between transactions without any change of the readiness run or of the stable report content:
+--   pipeline.active_queue_coverage.pipeline_observed_at = statement_timestamp() of the read (wall clock of the request);
+--   material_shortages.independent_material_evidence.freshness = the LIVE readiness status (app_private.material_readiness_status_v1(), proven byte-equal on production in one snapshot): upstream job end times, age_seconds and
+--     operational_health.checked_at / cron last_ok / tick times change every minute, while run_id, fingerprint and source_changed_at stay fixed for a run (they are compared in the baseline token).
+-- norm() removes ONLY those paths and ONLY for the comparison with the earlier baseline.  Every byte of both blocks (and of the whole document) is still compared in ONE snapshot by P3C (compact reconstruction equals the
+-- original) and P3H (the new function equals the captured pre-image run in the same statement), and the blocks own semantics are asserted by P3G (the freshness block must EQUAL the live readiness status of the same snapshot).
+CREATE FUNCTION pg_temp.norm(d jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$ SELECT d #- '{active_queue_coverage,pipeline_observed_at}' #- '{independent_material_evidence,freshness}' $$;
 -- source markers of the two sections beyond the readiness run: the queue snapshot refresh times (pipeline) and the constraint snapshot refresh times (material_shortages)
 CREATE FUNCTION pg_temp.qmark(d jsonb, sec text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
  SELECT md5(CASE WHEN sec='pipeline' THEN coalesce(d->'active_queue_coverage'->>'newest_queue_refresh','')||'|'||coalesce(d->'active_queue_coverage'->>'oldest_queue_refresh','')
@@ -175,7 +176,8 @@ CREATE FUNCTION pg_temp.mev_ok(d jsonb) RETURNS boolean LANGUAGE sql STABLE AS $
    AND (SELECT sum((s->>'batches')::numeric) FROM jsonb_array_elements(m->'stages') s)=(m->>'active_batches')::numeric
    AND (m->'freshness'->>'run_id')::bigint=(SELECT run_id FROM app_private.material_readiness_control WHERE singleton)
    AND jsonb_typeof(m->'freshness'->'upstream')='object' AND (SELECT count(*) FROM jsonb_each(m->'freshness'->'upstream'))>0
-   AND NOT EXISTS (SELECT 1 FROM jsonb_each(m->'freshness'->'upstream') u WHERE jsonb_typeof(u.value)<>'object' OR NOT (u.value ? 'status') OR NOT (u.value ? 'ended_at'))
+   AND NOT EXISTS (SELECT 1 FROM jsonb_each(m->'freshness'->'upstream') u WHERE jsonb_typeof(u.value)<>'object' OR jsonb_typeof(u.value->'status')<>'string' OR jsonb_typeof(u.value->'ended_at')<>'string')
+   AND m->'freshness'=app_private.material_readiness_status_v1()
    AND ((m->>'rows_included')='false' AND jsonb_typeof(m->'rows')='null' OR (m->>'rows_included')='true' AND jsonb_typeof(m->'rows')='array'),false) FROM (SELECT d->'independent_material_evidence' m) x $$;
 -- the captured pre-image of section_v1 (rollback definition part 3) installed under a temporary name, so that it can be run in the SAME statement and snapshot as the deployed function
 CREATE FUNCTION pg_temp.mk_orig() RETURNS boolean LANGUAGE plpgsql AS $$

@@ -47,7 +47,10 @@ const r1Bodies = (v) => `
 CREATE OR REPLACE FUNCTION app_private.material_readiness_source_fingerprint() RETURNS jsonb LANGUAGE sql STABLE AS $f$ SELECT '${v === 0 ? '{"x":0}' : '{"version":2,"x":1}'}'::jsonb $f$;
 CREATE OR REPLACE FUNCTION app_private.material_readiness_tick(p_check_sources boolean DEFAULT false) RETURNS jsonb LANGUAGE sql AS $f$ SELECT '{"outcome":"NO_CHANGE","v":${v}}'::jsonb $f$;
 CREATE OR REPLACE FUNCTION app_private.refresh_material_readiness_current(p_reason text DEFAULT 'MANUAL') RETURNS jsonb LANGUAGE sql AS $f$ SELECT '{"outcome":"SUCCESS","v":${v}}'::jsonb $f$;
-CREATE OR REPLACE FUNCTION app_private.material_readiness_status_v1() RETURNS jsonb LANGUAGE sql STABLE AS $f$ SELECT '${STATUS_JSON}'::jsonb || '{"v":${v}}'::jsonb - 'v' $f$;
+CREATE OR REPLACE FUNCTION app_private.material_readiness_status_v1() RETURNS jsonb LANGUAGE plpgsql STABLE AS $f$
+DECLARE up jsonb:='{}'::jsonb; BEGIN
+ IF to_regclass('app_private.fx_upstream') IS NOT NULL THEN SELECT coalesce(jsonb_object_agg(id,jsonb_build_object('status',status,'ended_at',ended_at)),'{}'::jsonb) INTO up FROM app_private.fx_upstream; END IF;
+ RETURN ('${STATUS_JSON}'::jsonb || '{"v":${v}}'::jsonb || jsonb_build_object('upstream',up,'run_id',(SELECT run_id FROM app_private.material_readiness_control WHERE singleton),'age_seconds',floor(extract(epoch from now()-'2026-12-25 02:00+00'::timestamptz)),'operational_health',jsonb_build_object('checked_at',now()))) - 'v'; END $f$;
 CREATE OR REPLACE FUNCTION public.ei_material_readiness_request_refresh_v1(p_reason text DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $f$ SELECT '{"request_state":"ALREADY_CURRENT","v":${v}}'::jsonb $f$;`;
 const COMMON = (() => { const l = fs.readFileSync(path.join(HERE, "r3-compaction-641-acceptance.sql"), "utf8").replace(/\r/g, "").split("\n"); const a = l.findIndex((x) => x.includes("pg_temp.gen_pipeline(n int)")); const b = l.findIndex((x) => x.startsWith("-- section stub")); return l.slice(a, b).join("\n").replace(/pg_temp\.gen_/g, "app_private.gen_"); })();
 
@@ -78,7 +81,7 @@ CREATE FUNCTION app_private.mev_stub() RETURNS jsonb LANGUAGE sql STABLE AS $f$ 
  'scope','CURRENT_ACTIVE_BATCHES','state','PLANNING_EVIDENCE_ONLY','rows',NULL,'rows_included',false,'active_batches',10,
  'stages',jsonb_build_array(jsonb_build_object('primary_state','A','batches',6),jsonb_build_object('primary_state','B','batches',4)),
  'physical_shortage_count',NULL,'work_stoppage_count',NULL,'ready_batch_count',NULL,
- 'freshness',jsonb_build_object('run_id',(SELECT run_id FROM app_private.material_readiness_control WHERE singleton),'upstream',(SELECT jsonb_object_agg(id,jsonb_build_object('status',status,'ended_at',ended_at)) FROM app_private.fx_upstream))) $f$;
+ 'freshness',app_private.material_readiness_status_v1()) $f$;
 CREATE FUNCTION periodic_private.render(a jsonb, b jsonb) RETURNS jsonb LANGUAGE sql AS $f$ SELECT '{"r":1}'::jsonb $f$;
 CREATE FUNCTION periodic_private.access_v1() RETURNS jsonb LANGUAGE sql STABLE AS $f$ SELECT '{}'::jsonb $f$;
 CREATE FUNCTION public.ei_periodic_report_context_v1(p_kind text, p_end date) RETURNS jsonb LANGUAGE sql STABLE AS $f$ SELECT jsonb_build_object('n',60,'to',p_end) $f$;
@@ -342,9 +345,10 @@ BEGIN RETURN CASE WHEN p_data ? 'rows' AND periodic_private.accepts_defaults_v1(
   mutate(`UPDATE app_private.fx_queue SET bothg=2`, `UPDATE app_private.fx_queue SET bothg=1`, () => expectNotOk("corruption of the dynamic block semantics (both-gate count inconsistent)", T, "post3", baseline));
   const MEV = psql(`SELECT pg_get_functiondef('app_private.mev_stub()'::regprocedure)`), AQC = psql(`SELECT pg_get_functiondef('app_private.aqc_stub()'::regprocedure)`);
   const mevBad = (from, to, name) => { if (!MEV.includes(from)) note(false, name + ": anchor"); mutate(MEV.replace(from, to), MEV, () => expectNotOk(name, T, "post3", baseline)); };
-  mevBad("jsonb_object_agg(id,jsonb_build_object('status',status,'ended_at',ended_at)) FROM app_private.fx_upstream", "'{}'::jsonb", "corruption of the independent evidence: the upstream freshness block is empty");
-  mevBad("jsonb_build_object('status',status,'ended_at',ended_at)", "jsonb_build_object('status',status)", "corruption of the independent evidence: an upstream entry lacks its end time");
-  mevBad("(SELECT run_id FROM app_private.material_readiness_control WHERE singleton),'upstream'", "-1,'upstream'", "corruption of the independent evidence: freshness run id differs from the readiness run");
+  mutate(`DELETE FROM app_private.fx_upstream`, `INSERT INTO app_private.fx_upstream VALUES ('8','succeeded','2026-12-25 04:37:00+00'),('9','succeeded','2026-12-24 18:25:00+00'),('23','succeeded','2026-12-25 03:40:06+00')`, () => expectNotOk("corruption of the independent evidence: the upstream freshness block is empty", T, "post3", baseline));
+  mutate(`UPDATE app_private.fx_upstream SET ended_at=NULL WHERE id='9'`, `UPDATE app_private.fx_upstream SET ended_at='2026-12-24 18:25:00+00' WHERE id='9'`, () => expectNotOk("corruption of the independent evidence: an upstream entry lacks its end time", T, "post3", baseline));
+  mevBad("'freshness',app_private.material_readiness_status_v1()", "'freshness',app_private.material_readiness_status_v1()||'{\"run_id\":-1}'::jsonb", "corruption of the independent evidence: freshness run id differs from the readiness run");
+  mevBad("'freshness',app_private.material_readiness_status_v1()", "'freshness',app_private.material_readiness_status_v1()||'{\"age_seconds\":1}'::jsonb", "corruption of the independent evidence: the freshness block differs from the live readiness status in the same snapshot");
   mevBad("'active_batches',10", "'active_batches',11", "corruption of the independent evidence: stage batches do not add up to the active batches");
   mevBad("'physical_shortage_count',NULL", "'physical_shortage_count',0", "corruption of the independent evidence: a physical shortage count appears (never zero for unavailable)");
   // the observed-at timestamp is excluded from the baseline hash, so a corrupt value must still be caught by the one-snapshot semantic check
