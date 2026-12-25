@@ -12,6 +12,7 @@ BEGIN
  IF md5(pg_get_functiondef(fn)) IS DISTINCT FROM r.def_md5 THEN RAISE EXCEPTION 'restored section_v1 is not the captured pre-image'; END IF;
  IF (SELECT proacl::text FROM pg_proc WHERE oid=fn) IS DISTINCT FROM r.acl THEN RAISE EXCEPTION 'section_v1 ACL changed'; END IF;
  DROP FUNCTION IF EXISTS periodic_private.compact_section_v1(text,jsonb);
+ DROP FUNCTION IF EXISTS periodic_private.accepts_defaults_v1();
  DROP FUNCTION IF EXISTS periodic_private.compact_rows_v1(jsonb,text[],text[],jsonb);
  DROP FUNCTION IF EXISTS periodic_private.trim_numbers_v1(jsonb,text[]);
  DROP FUNCTION IF EXISTS periodic_private.unfactor_v1(jsonb,jsonb);

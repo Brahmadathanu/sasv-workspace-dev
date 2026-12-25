@@ -262,6 +262,52 @@ BEGIN
  h:=app_private.material_readiness_table_digest_v2(oid_,'public.rm_bom_line'); ASSERT h ~ '^[0-9a-f]{32}$', h;
  RAISE NOTICE 'OK I large undeclared tables fall back to counters';
 END $t$;
+-- I2. a NEW dependency (a definition now reading a new table) is picked up by the refresh that the definition change triggers, and then watched; a dependency that
+--     no longer exists is a detected change, never an error that stops the check
+DO $t$
+DECLARE r jsonb; v text; ctl app_private.material_readiness_control;
+BEGIN
+ UPDATE app_private.material_readiness_control SET refresh_requested_at=NULL;
+ CREATE TABLE public.fx_new_dep(id int, v int); INSERT INTO public.fx_new_dep VALUES(1,1);
+ v:=pg_get_viewdef('periodic_private.v_independent_stage_material_evidence'::regclass);
+ ASSERT position('OR true' IN v)>0, 'view text '||v;
+ EXECUTE 'CREATE OR REPLACE VIEW periodic_private.v_independent_stage_material_evidence AS '||replace(rtrim(v,';'),'OR true','OR (EXISTS (SELECT 1 FROM public.fx_new_dep)) OR true');
+ UPDATE app_private.material_readiness_control SET last_attempt_at=now()-interval '11 minutes';
+ r:=app_private.material_readiness_tick(true);
+ ASSERT r->>'outcome'='SUCCESS', 'definition change not refreshed '||r::text;
+ SELECT * INTO ctl FROM app_private.material_readiness_control;
+ ASSERT ctl.dependency_set->'tables' @> '[{"name":"public.fx_new_dep"}]'::jsonb, 'new dependency not in the stored set '||left(ctl.dependency_set::text,300);
+ COMMIT;
+ UPDATE public.fx_new_dep SET v=2;
+ UPDATE app_private.material_readiness_control SET last_attempt_at=now()-interval '2 minutes';
+ r:=app_private.material_readiness_tick(true);
+ ASSERT r->>'outcome'='SOURCE_CHANGED_THROTTLED', 'new dependency not watched '||r::text;
+ ASSERT (SELECT source_changed_detail->'changed_inputs' FROM app_private.material_readiness_control) ? 'master', 'attribution';
+ UPDATE app_private.material_readiness_control SET last_attempt_at=now()-interval '11 minutes';
+ r:=app_private.material_readiness_tick(true); ASSERT r->>'outcome'='SUCCESS', 'not refreshed '||r::text;
+ COMMIT;
+ -- a stored dependency whose table has gone
+ ASSERT app_private.material_readiness_table_digest_v2(4294967000::oid,'public.ghost')='MISSING', 'missing table digest';
+ UPDATE app_private.material_readiness_control SET dependency_set=jsonb_set(dependency_set,'{tables}',(dependency_set->'tables')||'[{"oid":4294967000,"name":"public.ghost"}]'::jsonb);
+ UPDATE app_private.material_readiness_control SET last_attempt_at=now()-interval '11 minutes';
+ r:=app_private.material_readiness_tick(true);
+ ASSERT r->>'outcome'='SUCCESS', 'missing dependency not handled '||r::text;
+ ASSERT NOT (SELECT dependency_set->'tables' @> '[{"name":"public.ghost"}]'::jsonb FROM app_private.material_readiness_control), 'ghost still in the set';
+ COMMIT;
+ r:=app_private.material_readiness_tick(true); ASSERT r->>'outcome'='NO_CHANGE', 'settled '||r::text;
+ RAISE NOTICE 'OK I2 new dependencies are discovered and watched; a vanished dependency is a detected change, not a failure';
+END $t$;
+-- K. access controls: the rollback definitions and the event history are reachable by no API role
+DO $t$ DECLARE r text; t text; n int:=0; BEGIN
+ FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+  IF to_regrole(r) IS NULL THEN CONTINUE; END IF;
+  FOREACH t IN ARRAY ARRAY['app_private.r3_rollback_defs','app_private.material_readiness_event','app_private.material_readiness_control'] LOOP
+   ASSERT NOT has_table_privilege(r,t,'SELECT,INSERT,UPDATE,DELETE'), r||' can reach '||t; n:=n+1;
+  END LOOP;
+ END LOOP;
+ ASSERT NOT has_table_privilege('public','app_private.r3_rollback_defs','SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('public','app_private.material_readiness_event','SELECT,INSERT,UPDATE,DELETE'), 'PUBLIC reaches the R3 tables';
+ RAISE NOTICE 'OK K rollback definitions and event history are closed to API roles (% role/table pairs checked)',n;
+END $t$;
 SELECT 'R3_P1_READINESS_PASS' AS result;
 
 -- J. rollback restores the production pre-image exactly, removes everything added, and the restored tick works

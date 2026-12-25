@@ -2,13 +2,13 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261225-pr31";
-import * as M from "./periodic-reporting-model.js?v=20261225-pr31";
-import * as E from "./periodic-reporting-evidence.js?v=20261225-pr31";
-import { footerText } from "./periodic-reporting-footer.js?v=20261225-pr31";
-import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261225-pr31";
-import { matrixModel, pdfWidths, numericCol } from "./periodic-reporting-matrix.js?v=20261225-pr31";
-import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261225-pr31";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261225-pr33";
+import * as M from "./periodic-reporting-model.js?v=20261225-pr33";
+import * as E from "./periodic-reporting-evidence.js?v=20261225-pr33";
+import { footerText } from "./periodic-reporting-footer.js?v=20261225-pr33";
+import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261225-pr33";
+import { matrixModel, pdfWidths, numericCol } from "./periodic-reporting-matrix.js?v=20261225-pr33";
+import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261225-pr33";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";

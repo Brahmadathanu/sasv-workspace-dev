@@ -4,15 +4,46 @@
 
 The three proposals in `IND_641_R3_SERVER_PROPOSALS_20261225.md` (P1 freshness and readiness, P2 requirement quantities, P3 payload) are implemented as three separate, ordered migrations with their own rollback scripts and acceptance scripts. Every production figure below came from **read-only queries or transactions that were rolled back** (the project's own SQL tool, as the owner probe account).
 
+## 0. Revision 2: closure of the owner's targeted requirements (2026-12-25)
+
+The owner accepted the three refinements in principle (all eight hosted workflows at `64dd10ee` were green) and required targeted closure. Sections 1 to 10 below are the consolidated, current receipt; this section lists what changed and the new evidence. Nothing is applied; read-only queries and rolled-back transactions only.
+
+**P1 workload (retained 10-minute throttle and 90-day history).**
+- Correction of the premise: the cron tick runs every minute, but the content fingerprint runs only when `minute % 5 = 0` (cron job 82), i.e. 288 times a day. The other 1,152 ticks only read the control row.
+- Measured on production, three repeated runs, owner probe, rolled back (buffer counts from `pg_stat_get_xact_blocks_*`): **old tick fingerprint 2,114 to 2,137 ms and 62,730 to 68,600 buffer fetches; new content fingerprint (stored dependency set) 1,368 to 1,473 ms and 32,510 buffer fetches; zero physical reads in both.** That is 35 percent less time and 48 percent fewer buffers per check: about 395 s a day instead of 609 s. The 806 ms dependency catalogue is now paid once per refresh (about 23 s), not every check.
+- The cost is read-only MVCC work (ACCESS SHARE only); it takes no lock an ETL writer waits for and holds no advisory lock. Largest items: `tally_rm_pm_issues_snapshot` (47,443 rows, about 4,600 rows a month, whole-table digest) 851 ms, then `sku_forecast_monthly_base` 201 ms and `daily_work_log` 167 ms.
+- **Evidence-supported optimisation, no loss of detection:** the metadata-excluded digest used a jsonb conversion; replaced by the row text of exactly the same columns (`ROW(...)::text`, metadata columns left out). On the issues snapshot this is **919 ms to 289 ms** (3.2 times), identical content semantics (every non-metadata column, NULL distinct from a value, a column added or dropped changes the digest and is detected). Nothing else was weakened.
+- **Growth:** the issues snapshot grows about 55,000 rows a year; the digest costs about 6 microseconds a row, so the check grows by roughly 0.3 s a year; at about 150,000 rows (about two years) the owner should review a declared slice for that table. Undeclared tables above 200,000 rows already fall back to counters, so nothing is ever ignored.
+- **Detection review:** excluded fields are only the run metadata columns of the six declared snapshot tables (`id, inserted_at, source_key`, and for IND `run_id, source_hash, legacy_origin, legacy_id`); every business column is digested. The latest slice is selected by `max(as_of_date)` exactly as the views read it (the SKU slice also bounded by `current_date`); a new date moves the slice and is detected. View and function definitions are digested over the stored set, so a changed definition triggers a refresh, and the refresh re-resolves the set, which picks up a **new dependency**. Two gaps found and closed in this pass: (1) a stored dependency whose table had been dropped would have raised inside the digest and stopped every later check; it is now the digest `MISSING` (a detected change), and the tick also treats an unreadable stored set as a change; (2) both are covered by the new acceptance block I2 (a new table read by a changed definition is added to the set and then watched; a vanished dependency is detected and re-resolved), on PostgreSQL 16 and 17.
+
+**P2 final reconciliation (final on-demand implementation, production, rolled back, owner probe).** All 873 queue materials were reconciled, not a sample: 702 quantity-bearing (RM 318 established and 2 provisional; PM 382 established), plus 8 review-required and 163 not in the procurement plan. Against the canonical planner `proc_pec_s5_unified_plan` (called again independently for RM and PM), `v_mrp_procurement_plan` and the reservation snapshots: **0 mismatches** in unit, gate, state, gross requirement, stock, MRP net, outstanding indents, net requirement after indents and MOQ (tolerance 0.0006); **0 mismatches** in the queue-basis figures (required from stock, uncovered); **0 withheld quantity fields leaked** on review-required rows; 0 quantities on not-in-plan or unit-mismatch rows; planning month 2026-12-01, stock as of 2026-12-25, readiness run 106 on both sides. 416 planner rows are for materials that are not in the queue and are intentionally not in this section. The section took about 4.8 s and 222 KB.
+- **Source consistency (new).** The section now states `readiness_run_id`, `readiness_calculated_at`, `readiness_assessment_date` and `computed_at`. The client compares the run id with the one in the document it accompanies; a difference means a refresh happened between the two reads, and the quantities are then shown as unavailable with the sentence "refreshed while this report was being prepared; generate the report again". They are never combined. Acceptance covers the stated run.
+- **Perceived time.** The report appears when the document read ends (monthly 17.6 to 18.2 s, daily 13.7 to 13.9 s, measured); exports become available after the one quantity read (about 4.8 s more, so about 22 to 23 s monthly and about 18.5 s daily). The read is bounded by the existing 20 s read timeout; on failure or timeout the quantities are shown as unavailable ("a dash is never a zero"), the interim marker applies and exports are **not** blocked (new integration test). No timeout was increased.
+
+**P3 backward compatibility (the unconditional form is withdrawn).** Compaction is now a capability negotiation. The client sends the request header `X-Report-Encoding: defaults-v1` (the production API accepts the custom header in a cross-origin request; verified from the preview origin). `periodic_private.accepts_defaults_v1()` reads `request.headers`; only a caller that sends it receives DEFAULTS_V1 and the trimmed numbers. **Every other caller, including cached PWA clients, already-open sessions, existing Electron installations and scripts, receives the original representation byte for byte** (acceptance asserts equal JSON text; an unknown or unreadable header also means the original). Same RPC, same signature, so no PostgREST overload; permissions and semantics unchanged; one canonical calculation, the compaction is the transport representation applied at the end of the same function. Payload and time were measured for both representations (section 4: original 11.9 MB and 10.4 MB, compact 6.2 MB and 4.7 MB). Compatibility matrix:
+
+| Combination | Result | Proof |
+|---|---|---|
+| old client, new server | original rows, no marker | acceptance (header absent, unknown, unreadable); `post3` verify check with a recorded baseline md5 |
+| new client, old server | header ignored; rows arrive plain; the decoder passes plain data through untouched; the quantities read fails safely and is shown unavailable | client tests (R3 negotiation test, quantities-failure integration test) |
+| new client, new server | DEFAULTS_V1 restored exactly | acceptance; Node decoder against real PostgreSQL output, exact equality for 2,688 and 5,944 rows |
+| rollback of P3 / P2 / P1 with the new client live | original rows again; quantities unavailable after P2 rollback; readiness works with either status shape | rollback scripts on PostgreSQL 16 and 17; client tests |
+| existing Electron installations | send no header, receive the original form; no client release needed | by construction and acceptance |
+
+**Revised deployment sequence (section 7).** The server corrections are now safe **without publishing an unaccepted client**, so they are deployed and verified first; the client is published only after the final integrated owner acceptance.
+
+**Other closures.** Version check: the ledger's latest version is `20261224150000`; the three new versions (`20261225100000`, `110000`, `120000`) are later than every applied and every repository migration, and there is no intervening production deployment (re-checked 2026-12-25: all six pre-image md5s still equal the pins). Rollback definitions: `app_private.r3_rollback_defs` is closed to PUBLIC, anon and authenticated (asserted in acceptance for that table, the event history and the control row); about 7 definitions, under 100 KB; retained 30 days after final owner acceptance and then retired by `scripts/ind-canonical-641/r3-rollback-defs-cleanup.sql` (refuses before 30 days or without an explicit acknowledgement; separate authorisation). New fail-closed verification script `scripts/ind-canonical-641/r3-deploy-verify.sql` (see section 7).
+
+
 ## 1. Migrations, rollbacks and exact pins
 
 Apply strictly in this order. Roll back in the reverse order (the P2 rollback refuses while P3 is applied).
 
 | Part | Migration (new, not applied) | LF SHA-256 | Rollback script | LF SHA-256 |
 |---|---|---|---|---|
-| P1 | `supabase/migrations/20261225100000_material_readiness_content_aware_641.sql` | `ffe1cafbf8c0ac311a85f1467851ace14bf294e00f3fb052b2bf4c81f60278ba` | `scripts/ind-canonical-641/r3-readiness-641-rollback.sql` | `651ab60e75e9061476963b1f9e693a989dc828d75e67934139045f73ab763d57` |
-| P2 | `supabase/migrations/20261225110000_material_requirement_quantities_641.sql` | `e565a2e5c608f6ef61f717087b683fbdf7b729bf5a56101bf387dd92277a40ab` | `scripts/ind-canonical-641/r3-quantities-641-rollback.sql` | `434167a0e5bcbd99676f40d2f263b133c2bc819fe45adf90925eacd562b464ad` |
-| P3 | `supabase/migrations/20261225120000_periodic_report_payload_compaction_641.sql` | `9ad4977a2c3b2e2be8518a101f6d17cead208b28b5e0f452216d1d1a23182b73` | `scripts/ind-canonical-641/r3-compaction-641-rollback.sql` | `06d5ef721405efc7c9f68e4afad32f9a30818b76b30ac307d90df53d6b9b67ba` |
+| P1 | `supabase/migrations/20261225100000_material_readiness_content_aware_641.sql` | `810cf7f3cb7d511d3c2b540905def95b0b616304bc7bd0acfbdde9f88c95c5bd` | `scripts/ind-canonical-641/r3-readiness-641-rollback.sql` | `651ab60e75e9061476963b1f9e693a989dc828d75e67934139045f73ab763d57` |
+| P2 | `supabase/migrations/20261225110000_material_requirement_quantities_641.sql` | `aa0105131a110cb7e236da27737f745d6d88332e605e337d379b84bd1a1d6eea` | `scripts/ind-canonical-641/r3-quantities-641-rollback.sql` | `434167a0e5bcbd99676f40d2f263b133c2bc819fe45adf90925eacd562b464ad` |
+| P3 | `supabase/migrations/20261225120000_periodic_report_payload_compaction_641.sql` | `1efe13af0ce036d78a704c8de86ebd995f4224f5e69731394d93a17dcce63af0` | `scripts/ind-canonical-641/r3-compaction-641-rollback.sql` | `5d83b2c244c0b4283ca6bfa0644c08694acc130fd5b7517ce3ef3e4366f84e11` |
 
 Each migration is guarded by the exact production pre-image (pg_get_functiondef md5, measured read-only on 2026-12-25) and captures that pre-image into `app_private.r3_rollback_defs(part, signature, definition, def_md5, acl)` inside the same transaction. The rollback restores the captured definitions, verifies md5 and ACL, removes everything added, and deletes the ledger row. All three are idempotent and are registered as reviewed protected-path entries (`REVIEWED_IND_EI_INTEGRATION`, head `claude/ind-ei-integration-641`).
 
@@ -52,7 +83,7 @@ Production pre-image pins: `section_v1` `4deba97365d13ff50d718b973df7689f`; `mat
 
 **What was proved redundant (production, monthly).** In `pipeline` (2,688 rows, 4.99 MB) the issue-reference block is 2.03 MB: the cost reference is identical in all 2,688 rows, 2,616 rows share an UNAVAILABLE issue status, the packed-stock reference has 9 distinct values, and one numeric carries about 100 trailing zeros. In `material_shortages` (5,944 constraint lines, 3.67 MB) the per-row refresh timestamps are single-valued, numerics carry long scales, and the evidence blocks repeat enums.
 
-**What it does.** Two lossless steps at the end of `section_v1` for those two sections only: `trim_scale` on the long numerics (the same values), and a **defaults-and-residuals encoding** (`rows_encoding: "DEFAULTS_V1"`, `row_defaults`) of any row array of 20 rows or more. Nothing is truncated, no unavailable state is dropped, section totals and `has_more` are untouched, and any failure returns the section exactly as before. The client restores the exact rows once where the response is received (`expandDocument` / `expandSection` in `periodic-reporting-api.js`), so the screen, detail, briefing, PDF, infographic and exports read ordinary rows. Exception diagnostics were already **not** part of the document (`render` never calls that section) and stay on demand; no new table, cache or snapshot is added; no timeout is changed.
+**What it does.** (Revision 2: only for a caller that sends the header `X-Report-Encoding: defaults-v1`; all others receive the original form.) Two lossless steps at the end of `section_v1` for those two sections only: `trim_scale` on the long numerics (the same values), and a **defaults-and-residuals encoding** (`rows_encoding: "DEFAULTS_V1"`, `row_defaults`) of any row array of 20 rows or more. Nothing is truncated, no unavailable state is dropped, section totals and `has_more` are untouched, and any failure returns the section exactly as before. The client restores the exact rows once where the response is received (`expandDocument` / `expandSection` in `periodic-reporting-api.js`), so the screen, detail, briefing, PDF, infographic and exports read ordinary rows. Exception diagnostics were already **not** part of the document (`render` never calls that section) and stay on demand; no new table, cache or snapshot is added; no timeout is changed.
 
 **Measured on production (rolled-back transaction, owner probe, same period and account):**
 
@@ -81,15 +112,22 @@ Release token `20261225-pr31` (second-token `pr32`). New reads and wording: the 
 - Client suite: 293 of 294 tests pass locally; the one local failure is `peq-pwa.test.mjs` (git ENOENT, environmental), which passes in hosted CI.
 - Hosted CI at the exact head: recorded in section 10 after the push.
 
-## 7. Controlled deployment sequence (each step needs its own authorisation)
+## 7. Revised controlled deployment sequence (each step needs its own authorisation)
 
-1. **Client first.** Publish the PR #682 client to production (the new `expandSection` must be live before P3, and the new reads must tolerate the old server). A cached older client reads `DEFAULTS_V1` rows as ordinary rows and would break, so P3 must not be applied until the client token `20261225-pr31` is the one being served.
-2. **P1.** Apply `20261225100000`; the pre-image guard aborts on any drift. Within two minutes the first tick runs the version-2 baseline (one refresh, about 23 s). Verify: status keys; `FINGERPRINT_V2_BASELINE` event; two consecutive `NO_CHANGE` ticks; no refresh outside real changes over the next 24 hours.
-3. **P2.** Apply `20261225110000`. Verify with the owner probe: the section answers PARTIAL or ESTABLISHED in about 5 s; a non-procurement account receives WITHHELD; sample 20 materials against the procurement console.
-4. **P3.** Apply `20261225120000`. Verify: daily, weekly and monthly document sizes, server time, and (with `PRM`) compressed transfer; screen, PDF and PNG parity for one report of each kind.
+The server package is backward compatible, so it is deployed and verified **before** the integrated owner acceptance and **before** any client is published. Nothing in this sequence requires the unaccepted client.
 
-**Rollback thresholds (any one triggers the reverse-order rollback of the step just applied):**
-P1: any refresh failure that repeats 3 times, any `NO_CHANGE` expected tick that triggers a refresh with no source change, or a status RPC error. P2: planner section above 12 s, any block that disagrees with the procurement console, or a WITHHELD check that leaks a quantity. P3: monthly document above 25 s server time on two consecutive runs, any size increase, or any client parse error on a restored section.
+**Fail-closed rule for every step:** run `scripts/ind-canonical-641/r3-deploy-verify.sql` (`-v phase=preN`) before and (`-v phase=postN`) after. The step is accepted only if the last line is exactly `R3_VERIFY_ALL_OK`. A failed check, an error, a missing line, an unrun check, or a failure to record the pre3 baseline is a failure: stop and roll back the step (reverse order). The `pre1` phase was executed against production read-only on 2026-12-25 and returned `R3_VERIFY_ALL_OK`; the `post` phases and `pre2/pre3` run only at deployment (their logic was exercised in the rolled-back dry runs, not as a script).
+
+1. **P1** (`20261225100000`). pre1 verify, apply, post1 verify. Within two minutes the first tick runs one `FINGERPRINT_V2_BASELINE` refresh (about 23 s). Then watch 30 minutes: status keys present; two consecutive `NO_CHANGE` checks; no refresh without a source change.
+   *Rollback thresholds:* any refresh failure repeated 3 times; a refresh with no source change; any status RPC error; a check above 4 s; a refresh above 60 s; a permission leak on the event or rollback tables.
+2. **P2** (`20261225110000`). pre2 verify, apply, post2 verify (owner reads quantities; a non-procurement account receives WITHHELD and no data; run id equals the control row). Compare 20 materials with the procurement console.
+   *Rollback thresholds:* any quantity leaked to a non-procurement account; any disagreement with the planner or the console; the section above 12 s; a section that returns a zero for an unavailable quantity; the readiness run id missing or different from the control row.
+3. **P3** (`20261225120000`). pre3 verify (records the baseline md5 of the original representation; run post3 immediately afterwards so the data has not changed between them; if the readiness run id changed, record again), apply, post3 verify with `-v baseline_md5=<value>`. The old-client check (no header gives the identical original JSON) must pass before anything else. Also measure daily, weekly and monthly document size and server time for both representations.
+   *Rollback thresholds:* a caller without the header receives anything but the original bytes (an old-client incompatibility is an immediate rollback); monthly document above 24 s (the existing 30 s timeout is unchanged); compaction not lossless in any comparison.
+4. **Integrated owner acceptance** on the PR #682 preview against the deployed server (daily, weekly, monthly; timed; screen, PDF, PNG parity; permission matrix). Only then:
+5. **Client publication** (separate authorisation), with the final merge decision. Until then production clients keep the original representation and the original behaviour.
+
+**Incomplete verification.** If any step cannot be fully verified (for example a probe account is unavailable or a check does not run), the step is treated as failed and rolled back; it is never accepted on partial evidence.
 
 ## 8. Storage and retention
 
@@ -97,9 +135,10 @@ New persistent objects: `app_private.material_readiness_event` (about 1.2 MB at 
 
 ## 9. Decisions that are genuinely yours
 
-1. **Throttle.** Keep the 10-minute refresh interval (recommended; it is a database setting that can be changed without a migration within 60 to 3600 s).
-2. **Quantities as an on-demand section** (recommended) instead of inside the document. This is the one design change from the proposal text and is why the document keeps its time margin.
-3. **Order and authorisation** of the four deployment steps above, including publishing the client to production first.
+1. **Throttle.** Keep the 10-minute refresh interval (accepted; a database setting that can change within 60 to 3600 s without a migration).
+2. **Quantities as an on-demand section** (accepted).
+3. **Authorise the deployment** of the three server steps one at a time, under the sequence above, and decide separately about the client publication after the integrated acceptance.
+4. **Issues-snapshot growth:** review a declared slice for `tally_rm_pm_issues_snapshot` at about 150,000 rows (about two years); no action now.
 
 ## 10. Hosted CI at the exact head
 

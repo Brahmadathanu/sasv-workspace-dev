@@ -10,14 +10,15 @@
 -- WHAT.  Two additive, lossless steps applied by periodic_private.compact_section_v1(key, data) at the end of section_v1, for the pipeline and material_shortages sections only:
 --   1. trim_scale on the four long numerics (the same numbers; JSON number text without trailing zeros);
 --   2. defaults-and-residuals encoding of row arrays with 20 rows or more: each key present in EVERY row whose most common value occurs at least twice moves to
---      `row_defaults` once, and a row keeps the key only when its value differs.  Nested objects named in the specification (the issue reference and its RM/PM parts, the packed
---      stock reference) are factored the same way.  Marked `rows_encoding: "DEFAULTS_V1"`.  The client restores the exact original rows once, where the response is received
---      (public/shared/js/periodic-reporting-api.js), so the screen, detail, briefing, PDF, infographic and exports all read unchanged row objects.
--- Nothing is truncated, no evidence state is removed, UNAVAILABLE blocks are kept (as defaults or overrides).  A section with fewer than 20 rows, or any failure of the
--- compaction, is returned exactly as before (no marker).  Exception diagnostics are not in the report document (verified: periodic_private.render never calls that
--- section); they stay on demand through the section RPC.  No table, cache or snapshot is added; no timeout is changed.
+--      `row_defaults` once, and a row keeps the key only when its value differs.  Marked `rows_encoding: "DEFAULTS_V1"`.
+-- CAPABILITY NEGOTIATION.  The compact form is a TRANSPORT representation of the one canonical calculation, sent ONLY to a caller that asks for it with the request header
+-- `X-Report-Encoding: defaults-v1` (PostgREST exposes it as request.headers; the header passes browser CORS on the production API, verified).  Every other caller (cached PWA clients,
+-- already-open sessions, existing Electron installations, any script) sends no such header and receives byte-for-byte the representation it always received: both steps above are skipped
+-- entirely for it (trim_scale included).  No RPC signature changes, so there is no PostgREST overload.  An unreadable or unknown header value means the original representation.
+-- Nothing is truncated, no evidence state is removed, UNAVAILABLE blocks are kept.  A section with fewer than 20 rows, or any failure of the compaction, is returned exactly as before.
+-- Exception diagnostics are not in the report document (periodic_private.render never calls that section); no table, cache or snapshot is added; no timeout is changed.
 --
--- DEPLOYMENT ORDER.  The client that decodes DEFAULTS_V1 must be live before this migration is applied (a client that does not know the marker would read the residual rows).
+-- DEPLOYMENT ORDER.  Safe before any client is published: callers without the header are unaffected.  The new client sends the header and restores the rows once on receipt.
 -- Rollback restores section_v1 from the pre-image captured here (app_private.r3_rollback_defs part 3), in reverse order: this part before part 2.
 SET LOCAL lock_timeout='15s'; SET LOCAL statement_timeout='5min';
 
@@ -98,11 +99,18 @@ BEGIN
  RETURN CASE WHEN cardinality(p_path)=1 THEN holder ELSE jsonb_set(p_obj,p_path[1:cardinality(p_path)-1],holder) END;
 END $f$;
 
+CREATE OR REPLACE FUNCTION periodic_private.accepts_defaults_v1() RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog','pg_temp' AS $f$
+BEGIN
+ RETURN lower(coalesce(nullif(current_setting('request.headers',true),'')::jsonb->>'x-report-encoding','')) = 'defaults-v1';
+EXCEPTION WHEN OTHERS THEN RETURN false;
+END $f$;
+
 CREATE OR REPLACE FUNCTION periodic_private.compact_section_v1(p_key text, p_data jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog','pg_temp' AS $f$
 DECLARE v jsonb:=p_data;
 BEGIN
- IF v IS NULL OR jsonb_typeof(v)<>'object' OR v ? 'rows_encoding' THEN RETURN p_data; END IF;
+ IF NOT periodic_private.accepts_defaults_v1() OR v IS NULL OR jsonb_typeof(v)<>'object' OR v ? 'rows_encoding' THEN RETURN p_data; END IF;
  BEGIN
   IF p_key='pipeline' THEN
    v:=periodic_private.compact_rows_v1(v,ARRAY['rows'],ARRAY['remaining_bulk_reference_value'],
@@ -117,6 +125,7 @@ BEGIN
   RETURN p_data; -- lossless fallback: the uncompacted section, unchanged
  END;
 END $f$;
+REVOKE ALL ON FUNCTION periodic_private.accepts_defaults_v1() FROM PUBLIC;
 REVOKE ALL ON FUNCTION periodic_private.factor_v1(jsonb,jsonb), periodic_private.unfactor_v1(jsonb,jsonb), periodic_private.trim_numbers_v1(jsonb,text[]),
   periodic_private.compact_rows_v1(jsonb,text[],text[],jsonb), periodic_private.compact_section_v1(text,jsonb) FROM PUBLIC;
 

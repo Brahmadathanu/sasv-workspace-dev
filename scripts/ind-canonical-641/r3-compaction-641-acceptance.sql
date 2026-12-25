@@ -48,6 +48,22 @@ BEGIN
  END LOOP;
  RETURN out;
 END $$;
+-- CAPABILITY NEGOTIATION: a caller without the header (old PWA, Electron, scripts) gets exactly the original representation
+DO $t$ DECLARE kn text; b jsonb; BEGIN
+ FOREACH kn IN ARRAY ARRAY['pipeline','material_shortages','alerts'] LOOP
+  PERFORM set_config('request.headers','',false);
+  b:=periodic_private.section_v1(jsonb_build_object('n',2500),'{}',kn,200,0,true);
+  ASSERT b->'data'=(SELECT r->'data' FROM _before WHERE _before.k=kn), kn||': no header -> identical to the original representation';
+  ASSERT (b->'data')::text=(SELECT (r->'data')::text FROM _before WHERE _before.k=kn), kn||': no header -> identical text (no trim_scale, no marker)';
+ END LOOP;
+ PERFORM set_config('request.headers','{"x-report-encoding":"other"}',false);
+ ASSERT NOT (periodic_private.section_v1(jsonb_build_object('n',2500),'{}','pipeline',200,0,true)->'data') ? 'rows_encoding', 'unknown value -> original';
+ PERFORM set_config('request.headers','not json',false);
+ ASSERT NOT (periodic_private.section_v1(jsonb_build_object('n',2500),'{}','pipeline',200,0,true)->'data') ? 'rows_encoding', 'unreadable header -> original, no error';
+ PERFORM set_config('request.headers','{"X-Report-Encoding":"DEFAULTS-V1"}',false);
+ RAISE NOTICE 'OK negotiation: absent, unknown and unreadable headers receive the original representation byte for byte';
+END $t$;
+SELECT set_config('request.headers','{"x-report-encoding":"defaults-v1"}',false);
 DO $t$
 DECLARE a jsonb; b jsonb; kn text; n int; ok boolean; raw int; cmp int;
 BEGIN
@@ -83,9 +99,9 @@ BEGIN;
 COMMIT;
 DO $t$ BEGIN
  ASSERT md5(pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure))=(SELECT pre FROM _md5), 'pre-image restored exactly';
- ASSERT to_regprocedure('periodic_private.factor_v1(jsonb,jsonb)') IS NULL AND to_regprocedure('periodic_private.compact_section_v1(text,jsonb)') IS NULL AND to_regclass('app_private.r3_rollback_defs') IS NULL, 'objects removed';
+ ASSERT to_regprocedure('periodic_private.accepts_defaults_v1()') IS NULL AND to_regprocedure('periodic_private.factor_v1(jsonb,jsonb)') IS NULL AND to_regprocedure('periodic_private.compact_section_v1(text,jsonb)') IS NULL AND to_regclass('app_private.r3_rollback_defs') IS NULL, 'objects removed';
  ASSERT NOT EXISTS(SELECT 1 FROM supabase_migrations.schema_migrations WHERE version='20261225120000'), 'ledger row removed';
- ASSERT NOT (periodic_private.section_v1(jsonb_build_object('n',2500),'{}','pipeline',200,0,true)->'data') ? 'rows_encoding', 'after rollback the report is uncompacted again';
+ ASSERT NOT (periodic_private.section_v1(jsonb_build_object('n',2500),'{}','pipeline',200,0,true)->'data') ? 'rows_encoding', 'after rollback the report is uncompacted again, even for a caller that asks for the compact form';
  RAISE NOTICE 'OK rollback restores the pre-image; the report is uncompacted again';
 END $t$;
 SELECT 'R3_P3_COMPACTION_PASS' AS result;

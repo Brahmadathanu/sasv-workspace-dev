@@ -5,17 +5,17 @@
 // (context and section reads) and no exports. Closing the lens, changing report or period, an access change or sign-out discards the document.
 import { supabase } from "./supabaseClient.js";
 import { normalizeCapabilities, capabilitiesFromResponse, capabilitySignature } from "./ei-capabilities.js?ei-r8=2";
-import * as C from "./periodic-reporting-contract.js?v=20261225-pr31";
-import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261225-pr31";
-import { detailHtml } from "./periodic-reporting-detail.js?v=20261225-pr31";
-import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261225-pr31";
-import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261225-pr31";
-import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261225-pr31";
-import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261225-pr31";
-import * as ST from "./periodic-reporting-statement.js?v=20261225-pr31";
-import { esc, chip } from "./periodic-reporting-charts.js?v=20261225-pr31";
-import * as X from "./periodic-reporting-export.js?v=20261225-pr31";
-import { resolveExporter } from "./periodic-reporting-footer.js?v=20261225-pr31";
+import * as C from "./periodic-reporting-contract.js?v=20261225-pr33";
+import { liveApi, ReportError } from "./periodic-reporting-api.js?v=20261225-pr33";
+import { detailHtml } from "./periodic-reporting-detail.js?v=20261225-pr33";
+import { DIAGNOSTICS_SECTION, diagnosticsModel, diagnosticsDialogHtml } from "./periodic-reporting-diagnostics.js?v=20261225-pr33";
+import { readinessOf, requestOutcome } from "./periodic-reporting-readiness.js?v=20261225-pr33";
+import { screenHtml, dossierHtml, infographicCard, sourceNotesHtml } from "./periodic-reporting-view.js?v=20261225-pr33";
+import { buildAnnexures, annexSectionHtml, annexTableHtml, annexRowsHtml, annexGroup, annexIndexHtml } from "./periodic-reporting-annex.js?v=20261225-pr33";
+import * as ST from "./periodic-reporting-statement.js?v=20261225-pr33";
+import { esc, chip } from "./periodic-reporting-charts.js?v=20261225-pr33";
+import * as X from "./periodic-reporting-export.js?v=20261225-pr33";
+import { resolveExporter } from "./periodic-reporting-footer.js?v=20261225-pr33";
 
 
 let host = null, root = null, maskEl = null; // the Periodic Reporting lens, mounted into the EI details card by mountPeriodicLens()
@@ -156,7 +156,12 @@ async function loadQuantities(epoch, kind, end) {
   if (kind === "wip" || !C.hasPayload(ms)) { S.qtyLoading = false; return; }
   S.qtyLoading = true; render();
   let sec;
-  try { sec = (await api.materialQuantities(kind, end)).data; }
+  try {
+    sec = (await api.materialQuantities(kind, end)).data;
+    // The quantities must come from the same material assessment as the report they accompany; a refresh between the two reads is identified, never combined.
+    const docRun = ms?.data?.independent_material_evidence?.freshness?.run_id, qRun = sec?.data?.readiness_run_id;
+    if (docRun != null && qRun != null && String(docRun) !== String(qRun)) sec = { section: "material_quantities", status: "UNAVAILABLE", data: null, source_changed: true, client_error: false };
+  }
   catch (e) {
     if (epoch !== S.epoch) return;
     const info = e instanceof ReportError ? e : new ReportError(C.classifyError(e), e);

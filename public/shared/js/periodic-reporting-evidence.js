@@ -3,9 +3,9 @@
 // the CURRENT active batches: it never states a physical shortage, a work stoppage, a ready batch or a readiness percentage. physical_shortage_count,
 // work_stoppage_count and ready_batch_count are deliberately null on the server and are never shown as zero. A missing, withheld, old or conflicting
 // contract fails closed: the report says the evidence is not available and prints no readiness reading from legacy flags.
-import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261225-pr31";
-import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261225-pr31";
-import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261225-pr31";
+import { hasPayload, num, fmtInt, fmtQty, fmtDate, fmtInstant } from "./periodic-reporting-contract.js?v=20261225-pr33";
+import { sec, pipelineVm, PIPELINE_ORDER, deficitInsight, LEGACY_ASSESSMENTS } from "./periodic-reporting-model.js?v=20261225-pr33";
+import { readinessOf, readinessNote } from "./periodic-reporting-readiness.js?v=20261225-pr33";
 
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -386,6 +386,7 @@ export function quantitySection(doc) {
   if (!s) return null;
   if (s.status === "WITHHELD") return { state: "WITHHELD", note: "Requirement quantities are shown only to readers with procurement access.", items: null };
   const d = hasPayload(s) ? obj(s.data) : null;
+  if (s.source_changed) return { state: "UNAVAILABLE", note: "The material evidence was refreshed while this report was being prepared, so the requirement quantities were not combined with it. Generate the report again.", items: null };
   if (s.client_error || !d) return { state: "UNAVAILABLE", note: "Requirement quantities could not be read just now, so none are shown. A dash is never a zero.", items: null };
   if (d.contract !== QUANTITIES_CONTRACT) return { state: "UNAVAILABLE", note: "The requirement quantities were not in the expected form, so none are shown.", items: null };
   if (d.state === "UNAVAILABLE") return { state: "UNAVAILABLE", note: "The procurement plan could not be read just now, so no requirement quantity is shown. A dash is never a zero.", items: null };

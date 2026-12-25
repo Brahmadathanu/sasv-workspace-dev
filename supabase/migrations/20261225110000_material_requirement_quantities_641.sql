@@ -19,6 +19,9 @@
 -- mapping, stale or negative stock, unit, horizon or quantity review: only the gross requirement is given, stock-dependent quantities are omitted) | NOT_IN_PROCUREMENT_PLAN
 -- (just-in-time or semi-finished route: no quantity) | UNIT_MISMATCH (queue unit differs from plan unit: no quantity).  A quantity that is not available is ABSENT, never zero.
 --
+-- SOURCE CONSISTENCY.  The section states which material assessment it was read against (readiness_run_id, readiness_calculated_at, readiness_assessment_date) so that the client can compare it
+-- with the report document it accompanies (the document's evidence carries the same run id).  A mismatch means a refresh happened between the two reads: the client then does not combine them.
+--
 -- ACCESS.  Requires VIEW on module:procurement-execution-console (the planner's own gate) and the same queue-module and production-lens rights as material_shortages.
 -- Anyone else receives the section status WITHHELD with no data (the existing mechanism); the planner is never called for them.
 --
@@ -98,6 +101,10 @@ BEGIN
      'state',CASE WHEN (SELECT coalesce(sum(n),0) FROM perkind)=0 THEN 'NO_QUEUE_MATERIALS' WHEN (SELECT sum(ok)=sum(n) FROM perkind) THEN 'ESTABLISHED' ELSE 'PARTIAL' END,
      'planning_month',mth,'stock_as_of',(SELECT max((x->>'stock_as_of')::date) FROM pl),'scope','NORMAL_PROCUREMENT_PLAN','method','plan','horizon_months',1,
      'source','proc_pec_s5_unified_plan',
+     'computed_at',statement_timestamp(),
+     'readiness_run_id',(SELECT run_id FROM app_private.material_readiness_control WHERE singleton),
+     'readiness_calculated_at',(SELECT calculated_at FROM app_private.material_readiness_control WHERE singleton),
+     'readiness_assessment_date',(SELECT assessment_date FROM app_private.material_readiness_control WHERE singleton),
      'basis','Required quantities come from the procurement planner for the planning month: gross requirement, then net requirement after recorded stock and outstanding indents, with purchase rounding. Queue basis is the queue allocation evidence and is a separate measure; it is not a procurement requirement.',
      'counts',coalesce((SELECT jsonb_object_agg(kind,cnt) FROM perkind),'{}'::jsonb),
      'items',coalesce((SELECT jsonb_object_agg(kind,items) FROM perkind),'{}'::jsonb))

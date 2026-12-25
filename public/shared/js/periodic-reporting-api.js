@@ -2,7 +2,7 @@
 // Only deployed ei_periodic_* read RPCs (context, section, on-demand document), ei_capabilities and the two deployed material-readiness RPCs
 // (ei_material_readiness_status_v1: a 2.7 KB read; ei_material_readiness_request_refresh_v1: only when the reader asks for it) are called, always with the signed-in user's session.
 // No service credential exists here. Nothing is created, stored or published on the server.
-import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261225-pr31";
+import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261225-pr33";
 
 // R3 payload compaction (DEFAULTS_V1): the server sends each repeated row value once as a default and only the differing values per row. This restores the exact original rows,
 // once, where the response is received, so every consumer (screen, detail, briefing, PDF, infographic, exports) reads ordinary rows. Nothing is dropped; a block that is not in the
@@ -38,12 +38,13 @@ export class ReportError extends Error {
   constructor(info, cause) { super(info.message); this.name = "ReportError"; Object.assign(this, info); this.cause = cause; }
 }
 
+// This client restores DEFAULTS_V1 rows, so it asks for them with X-Report-Encoding. A caller without the header (older cached clients, Electron installations, scripts) is served the original representation.
 // transport({ name, args, token, signal, lossless }) -> { status, text }  (injectable for tests)
 export function browserTransport({ url, key }) {
   return async ({ name, args, token, signal }) => {
     const res = await fetch(`${url}/rest/v1/rpc/${name}`, {
       method: "POST", signal,
-      headers: { apikey: key, Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json", "Content-Profile": "public", "Accept-Profile": "public" },
+      headers: { apikey: key, Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json", "Content-Profile": "public", "Accept-Profile": "public", "X-Report-Encoding": "defaults-v1" },
       body: JSON.stringify(args || {}),
     });
     return { status: res.status, text: await res.text() };

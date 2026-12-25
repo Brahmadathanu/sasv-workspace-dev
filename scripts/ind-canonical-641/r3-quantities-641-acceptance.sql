@@ -28,6 +28,8 @@ CREATE TABLE public.v_mrp_procurement_plan(material_kind text, stock_item_id big
 CREATE TABLE public.rm_reservation_snapshot_current_month(month_start date, rm_stock_item_id bigint, rm_uom text, required_from_stock_qty numeric, uncovered_qty numeric);
 CREATE TABLE public.pm_reservation_snapshot_current_month(month_start date, pm_stock_item_id bigint, pm_uom text, required_from_stock_qty numeric, uncovered_qty numeric);
 \ir prepared-planner-only.sql
+CREATE TABLE app_private.material_readiness_control(singleton boolean PRIMARY KEY DEFAULT true, run_id bigint, calculated_at timestamptz, assessment_date date);
+INSERT INTO app_private.material_readiness_control VALUES(true,106,now(),current_date);
 CREATE TABLE public.rm_blockers_snapshot_current_month(month_start date, rm_stock_item_id bigint);
 CREATE TABLE public.pm_blockers_snapshot_current_month(month_start date, pm_stock_item_id bigint);
 -- the report section stub carries the production anchor texts verbatim (the migration replaces each exactly once)
@@ -119,6 +121,7 @@ BEGIN
   END LOOP;
  END LOOP;
  ASSERT cnt=9 AND NOT (d->'items'->'RM' ? '999'), 'queue materials checked '||cnt;
+ ASSERT (d->>'readiness_run_id')::bigint=106 AND (d->>'readiness_assessment_date')::date=current_date AND d->>'computed_at' IS NOT NULL AND d->>'readiness_calculated_at' IS NOT NULL, 'the section states which assessment it was read against';
  RAISE NOTICE 'OK C reconciliation: % queue materials equal the PEC planner for the same month, scope and unit', cnt;
 
  -- D. named semantics

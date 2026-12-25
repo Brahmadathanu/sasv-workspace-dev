@@ -155,3 +155,19 @@ test("the client holds no arithmetic on the quantities and calls only the deploy
   const api = read("public/shared/js/periodic-reporting-api.js"); assert.match(api, /ei_material_readiness_status_v1/); assert.match(api, /ei_material_readiness_request_refresh_v1/);
   const ctl = read("public/shared/js/periodic-reporting.js"); assert.doesNotMatch(ctl, /setInterval\([^)]*checkReadiness/, "no automatic polling of readiness"); assert.match(ctl, /READY_COOLDOWN_MS/);
 });
+
+test("capability negotiation: the client asks for DEFAULTS_V1 with a header and still reads a server that ignores it (old server)", async () => {
+  const { browserTransport, expandSectionData: ex } = await import("../../../public/shared/js/periodic-reporting-api.js");
+  const seen = []; const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { seen.push(o.headers); return { status: 200, text: async () => "{}" }; };
+  try { await browserTransport({ url: "https://x.test", key: "k" })({ name: "ei_periodic_report_section_v1", args: {}, token: "t" }); } finally { globalThis.fetch = realFetch; }
+  assert.equal(seen[0]["X-Report-Encoding"], "defaults-v1");
+  const plain = { rows: [{ a: 1 }, { a: 2 }], total_rows: 2 };
+  assert.equal(ex(plain), plain, "new client / old server: original rows are used as they are");
+});
+
+test("quantities read against a different material assessment than the report are identified, not combined", () => {
+  const doc = { sections: { material_quantities: { section: "material_quantities", status: "UNAVAILABLE", data: null, source_changed: true, client_error: false } } };
+  const q = E.quantitySection(doc);
+  assert.equal(q.state, "UNAVAILABLE"); assert.match(q.note, /refreshed while this report was being prepared/); assert.equal(q.items, null);
+});

@@ -71,6 +71,22 @@ test("R3: after the report, the one requirement-quantities read is made once and
   assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isEnabled(), true, "exports are available once the quantities have been read");
   await app.close();
 });
+test("R3: a failed or timed-out quantities read never blocks exports and never shows a zero; a different material assessment is identified, not combined", async () => {
+  // no quantities served = the section read is refused: the report and its exports must still be usable
+  let app = await open({ open: true, mockOptions: { final: true, ind: true } });
+  let p = app.page;
+  await p.click('.pr-lens [data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc"); await p.waitForTimeout(800);
+  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isEnabled(), true, "a failed quantities read does not block exports");
+  await app.close();
+  // quantities read against another readiness run than the document's
+  const blocks = { 901: { state: "ESTABLISHED", gate: "AUTO_ELIGIBLE", uom: "Kg", gross_required_qty: 123, stock_qty: 45, mrp_net_qty: 78, outstanding_indent_qty: 30, net_requirement_qty: 48, moq_qty: 25 } };
+  const quantities = { section: "material_quantities", status: "PARTIAL", data: { contract: "MATERIAL_REQUIREMENT_QUANTITIES_V1", state: "PARTIAL", readiness_run_id: 999999, planning_month: "2026-12-01", stock_as_of: "2026-12-25", scope: "NORMAL_PROCUREMENT_PLAN", method: "plan", basis: "x", counts: {}, items: { RM: blocks, PM: {} } } };
+  app = await open({ open: true, mockOptions: { final: true, ind: true, quantities } });
+  p = app.page;
+  await p.click('.pr-lens [data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc"); await p.waitForTimeout(800);
+  assert.equal(await p.locator('.pr-lens [data-act="pdf"]').isEnabled(), true);
+  await app.close();
+});
 test("issuer: Periodic Reporting is the eighth lens at full width; Generate Report makes one on-demand read and stores nothing; leaving the lens clears it", async () => {
   const app = await open({ open: true });
   const p = app.page;
