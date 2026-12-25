@@ -72,3 +72,30 @@ Read-only script `scripts/ind-canonical-641/r3-p1-etl-observe.sql` (no write, ru
 
 ### 6.4 Rollback readiness (unused)
 `scripts/ind-canonical-641/r3-compaction-641-rollback.sql` (sha-256 above) restores `section_v1` `e6ab6b3b…` and removes the P3 functions and the ledger row; it remains available if the owner acceptance finds a P3 defect.
+
+## 7. Browser-side technical checks (2026-12-25 about 19:00 IST, owner signed in to the built-in browser; preview at the release token code)
+
+No file was saved to the owner's computer and nothing was shared: the PDF bytes were captured in the page, the infographic was shown in the preview dialog only.
+
+| Check | Result |
+|---|---|
+| Negotiation over HTTP | No header: original form (no `rows_encoding`); `x-report-encoding: defaults-v1`: compact form. All six calls HTTP 200, `content-encoding: gzip` |
+| Decoded document equals original (client decoder `expandDocument`, separate calls) | Daily and weekly: no difference; monthly: one, `sections.kyc.data.as_of` (the read time, shown to change between two consecutive calls). Read-time fields excluded: `generated_at`, `retrieved_at`, `served_at`, `pipeline_observed_at`, `freshness` |
+| Compressed size | The wire size is not readable from the page (no Timing-Allow-Origin). Local gzip of the received bodies, an ESTIMATE: daily 453 to 387 KB (-14%), weekly 530 to 464 KB (-12%), monthly 629 to 564 KB (-10%) |
+| Decode cost in the browser (parse plus restore) | 23 to 107 ms compact, 16 to 19 ms original |
+| Report generation on screen | Daily, weekly and monthly render; weekly 24 s and monthly 28 s until the export buttons enable (they wait for the on-demand material quantities) |
+| PDF | Daily 8, weekly 10, monthly 9 pages; no encoding marker, `undefined` or `NaN`. Daily and monthly key figures agree with the screen (monthly: every screen amount present, some as full rupee figures). Weekly amounts missing in short form were not individually traced to full figures. The daily screen line "580 book-stock deficit lines" is not printed in the concise PDF |
+| Infographic | Daily: 1080 x 3764 px, renders, headline figures agree with the screen |
+| Records to complete | Opens and closes, desktop and 375 px width |
+| Narrow screen | Daily at 375 px: no unclipped overflow, readable |
+| Console | Only the preview service-worker error (section 5 of the readiness receipt). One HTTP 400 came from this session's own probe with a non-existent section name |
+
+**Reading of the size result:** the 40 to 50% reduction holds for uncompressed bytes (and therefore for what the browser must hold and parse); on the compressed transfer the estimated saving is only about 10 to 14%. This is a limit of the package, not a defect.
+
+**For owner judgement:** "0 to procure" appears beside materials with recorded deficit batches. These are the procurement planner's figures: open indents already cover the month (for example Elakka: gross requirement 107.8 Kg, open indents 1,147 Kg). Whether those open indents are still live is a records question for the owner.
+
+**Not exercised:** an interim (month not complete) report, weekly and monthly infographics, a non-procurement account in the browser (verified server-side only), a real phone.
+
+## 8. CI after the last documentation commit
+
+On `a7fcb401…` one job failed: `integrated-pec`, check "no unauthorized new SQL/SW paths", naming e-Aushadhi files that this branch does not touch. `main` advanced during the session (pull requests #683 to #686). Every check passed on the release token `a2756faf…`. Before publication the branch must be brought up to date with `main` and the hosted checks re-run, which will produce a new release head.
