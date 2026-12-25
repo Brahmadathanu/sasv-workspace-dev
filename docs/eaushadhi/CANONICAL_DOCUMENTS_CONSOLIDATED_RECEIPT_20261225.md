@@ -327,7 +327,10 @@ Each is a separate approval; stop after any failed checkpoint.
 **If something fails before step 6:** restore Edge first (if step 5 had run), then run the rollback script (it restores the exact pre-image; rehearsed forward, rollback and re-application on PG16 and PG17).
 
 ### 18.4 Heads and results after this reconciliation
-(See the final lines of this section once filled in: server head, hosted CI run for it, client and spec heads unchanged.)
+- **Server code head `cf86a2b4`** (renumbering, rollback regeneration, receipt): hosted regression PG16 and PG17 [run 51788814288](https://github.com/Brahmadathanu/sasv-workspace-dev/actions/runs/51788814288) **success**. (A docs-only commit recording this section follows it.)
+- **Client head `f525bd0c`** (the test follows the new file name; no product code change since `ebb3c9ac`): smoke, periodic reporting server acceptance, client suite green; PEC integrated browser acceptance run 51788938177 was still running when this was written.
+- **Spec head** `11a1afb5` unchanged.
+- Local, after the renumbering: regression 34 suites / 1064 assertions / 0 failures on PG16 and PG17; rollback rehearsal PASS on both; preservation PASS on both; integration harness 34 checks on both (emulated stack); client documents tests 26/26.
 
 ### 18.5 Residual points
 - Approver-grant count was not re-read in this pass (the role tables were not queried); it is a step 3 read-only checkpoint.
