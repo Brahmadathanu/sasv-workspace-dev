@@ -5943,3 +5943,22 @@ body.sasv-eaushadhi-review .ea-btn-wrap[hidden] { display: none; }
   body.sasv-eaushadhi-review #tab-details .ux6-details-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 }
 body.sasv-eaushadhi-review #tab-details .ea-portal-text { margin-top: 10px; }
+
+/* hover messages drawn by the page, always inside the window */
+body.sasv-eaushadhi-review .ea-hover-hint {
+  position: fixed;
+  z-index: calc(var(--sasv-z-modal) + 20);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 6px 9px;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-sm);
+  background: var(--sasv-surface);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+  color: var(--sasv-text);
+  font-size: var(--sasv-text-xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}

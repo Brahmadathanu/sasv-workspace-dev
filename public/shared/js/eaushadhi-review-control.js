@@ -5,7 +5,7 @@ import { showToast } from "./toast.js";
 import { createProgrammeUi } from "./eaushadhi-programme-ui.js";
 import { createDocumentApi, describeApprovedCopy, validateDocumentFile, TONE_CLASS } from "./eaushadhi-documents.js";
 import { createStabilityReportUi } from "./eaushadhi-documents-ui.js";
-import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText } from "./eaushadhi-details-enhance.js";
+import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints } from "./eaushadhi-details-enhance.js";
 import { createQcRegisterApi } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import {
@@ -11740,6 +11740,7 @@ function handleCompositionLineClick(event) {
 }
 
 function wireEvents() {
+  installHoverHints(document);
   mountModuleActionIcons({
     home: $("homeBtn"),
   });

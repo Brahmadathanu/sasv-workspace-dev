@@ -483,3 +483,47 @@ function closePickers(target) {
     picker.querySelector("input").setAttribute("aria-expanded", "false");
   }
 }
+
+// ---- hover messages: the browser's own tooltip can run past the window edge, so the page draws them itself ----
+export function installHoverHints(doc = document) {
+  const view = doc.defaultView;
+  let anchor = null;
+  let bubble = null;
+  const hide = () => {
+    bubble?.remove();
+    bubble = null;
+    // put the text back unless the page has since written a newer one
+    if (anchor && !anchor.getAttribute("title")) anchor.setAttribute("title", anchor.dataset.hint || "");
+    if (anchor) delete anchor.dataset.hint;
+    anchor = null;
+  };
+  const show = (target) => {
+    const next = target?.closest?.("[title]") || (anchor?.contains(target) ? anchor : null);
+    if (next === anchor) return;
+    hide();
+    const text = next?.getAttribute("title")?.trim();
+    if (!text || next.tagName === "IFRAME") return;
+    anchor = next;
+    anchor.dataset.hint = text;
+    anchor.removeAttribute("title");
+    bubble = doc.createElement("div");
+    bubble.className = "ea-hover-hint";
+    bubble.setAttribute("role", "tooltip");
+    bubble.textContent = text;
+    doc.body.append(bubble);
+    const r = anchor.getBoundingClientRect();
+    const { width, height } = bubble.getBoundingClientRect();
+    const edge = 8;
+    const room = doc.documentElement.clientWidth;
+    bubble.style.left = `${Math.max(edge, Math.min(r.left + r.width / 2 - width / 2, room - width - edge))}px`;
+    const below = r.bottom + 6;
+    bubble.style.top = `${below + height > view.innerHeight - edge ? Math.max(edge, r.top - height - 6) : below}px`;
+  };
+  doc.addEventListener("pointerover", (e) => { if (e.pointerType !== "touch") show(e.target); });
+  doc.addEventListener("pointerout", (e) => { if (anchor && !anchor.contains(e.relatedTarget)) hide(); });
+  doc.addEventListener("focusin", (e) => { if (e.target.matches?.(":focus-visible")) show(e.target); });
+  doc.addEventListener("focusout", hide);
+  doc.addEventListener("pointerdown", hide, true);
+  doc.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); }, true);
+  doc.addEventListener("scroll", hide, true);
+}
