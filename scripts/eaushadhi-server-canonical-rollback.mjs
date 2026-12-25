@@ -109,7 +109,8 @@ const FUNCS = `select p.oid::regprocedure::text as sig, pg_get_function_identity
   from pg_proc p where p.pronamespace in ('public'::regnamespace, 'regulatory'::regnamespace) and p.prokind = 'f' order by 1`;
 const funcs = (url) => {
   const out = q(url, `select jsonb_agg(to_jsonb(f)) from (${FUNCS}) f`);
-  return new Map(JSON.parse(out).map((f) => [f.sig, f]));
+  // code-point order, independent of the server's collation (the hosted PostgreSQL containers use a different locale from the local ones)
+  return new Map(JSON.parse(out).sort((a, b) => (a.sig < b.sig ? -1 : a.sig > b.sig ? 1 : 0)).map((f) => [f.sig, f]));
 };
 const gen = (pre, post, oldDefs) => {
   const restore = [], drop = [];
@@ -222,7 +223,7 @@ const generated = gen(preFuncs, postFuncs, oldDefs);
 if (write) { fs.mkdirSync(path.dirname(outFile), { recursive: true }); fs.writeFileSync(outFile, generated); console.log(`wrote ${path.relative(root, outFile)} (${generated.length} bytes, sha256 ${createHash('sha256').update(generated).digest('hex')})`); }
 if (!fs.existsSync(outFile)) { console.error('rollback script missing: run with --write'); process.exit(1); }
 const committed = fs.readFileSync(outFile, 'utf8');
-if (major === 17) { if (committed.replace(/\r\n/g, '\n') === generated) ok('committed rollback script equals the regenerated script (PostgreSQL 17 deparse)'); else fail('committed rollback script differs from the regenerated script; run --write'); }
+if (major === 17) { if (committed.replace(/\r\n/g, '\n') === generated) ok('committed rollback script equals the regenerated script (PostgreSQL 17 deparse)'); else { fail('committed rollback script differs from the regenerated script; run --write'); const a = committed.replace(/\r\n/g, '\n').split('\n'), b = generated.split('\n'); const k = a.findIndex((l, i) => l !== b[i]); console.error(`    first difference at line ${k + 1}:\n    committed: ${(a[k] || '').slice(0, 200)}\n    generated: ${(b[k] || '').slice(0, 200)}`); } }
 else console.log(`note: script/regeneration equality is checked on PostgreSQL 17 only (this server is ${major}); the committed script is executed below`);
 const rb = (url) => tryRun(url, outFile);
 
