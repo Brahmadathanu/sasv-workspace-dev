@@ -164,7 +164,7 @@ export function createProgrammeUi(host) {
   function setNavOpen(kind, open, { restoreFocus = true } = {}) {
     const rail = $("eaRail");
     const sheet = $("eaNavSheet");
-    const scrim = $("eaNavScrim");
+    const scrim = $(kind === "tabs" ? "eapTabScrim" : "eaNavScrim");
     if (!open && !S.navOpen) return;
     if (open && S.navOpen && S.navOpen !== kind) setNavOpen(S.navOpen, false, { restoreFocus: false });
     const drawer = kind === "drawer";
@@ -177,16 +177,18 @@ export function createProgrammeUi(host) {
       $("eaRailToggle")?.setAttribute("aria-expanded", String(!!open));
       $("eaRailToggle")?.setAttribute("aria-label", open ? "Hide section names" : "Show section names");
     } else {
-      if (sheet) sheet.hidden = !open;
-      $("eaNavSelBtn")?.setAttribute("aria-expanded", String(!!open));
+      const panel = kind === "tabs" ? $("eapTabSheet") : sheet;
+      if (panel) panel.hidden = !open;
+      $(kind === "tabs" ? "eapTabBtn" : "eaNavSelBtn")?.setAttribute("aria-expanded", String(!!open));
     }
     if (scrim) scrim.hidden = !open;
     if (open) {
-      const el = drawer ? rail?.querySelector(".eap-rail-item.active, .eap-rail-item") : $("eaNavSheetList")?.querySelector('[aria-selected="true"], [role="option"]');
+      const list = $(kind === "tabs" ? "eapTabSheetList" : "eaNavSheetList");
+      const el = drawer ? rail?.querySelector(".eap-rail-item.active, .eap-rail-item") : list?.querySelector('[aria-selected="true"], [role="option"]');
       el?.focus?.({ preventScroll: true });
-      if (!drawer && el) $("eaNavSheetList").querySelectorAll("[role=option]").forEach((o) => o.setAttribute("tabindex", o === el ? "0" : "-1"));
+      if (!drawer && el) list.querySelectorAll("[role=option]").forEach((o) => o.setAttribute("tabindex", o === el ? "0" : "-1"));
     } else if (restoreFocus) {
-      const back = drawer ? $("eaRailToggle") : $("eaNavSelBtn");
+      const back = drawer ? $("eaRailToggle") : $(kind === "tabs" ? "eapTabBtn" : "eaNavSelBtn");
       (back && back.offsetParent !== null ? back : S.navTrigger)?.focus?.({ preventScroll: true });
     }
   }
@@ -195,7 +197,7 @@ export function createProgrammeUi(host) {
   function syncNavLayer() {
     removeLayer(navLayer);
     if (S.navOpen) {
-      navLayer.el = S.navOpen === "drawer" ? $("eaRail") : $("eaNavSheet");
+      navLayer.el = S.navOpen === "drawer" ? $("eaRail") : $(S.navOpen === "tabs" ? "eapTabSheet" : "eaNavSheet");
       pushLayer(navLayer);
     }
   }
@@ -1210,15 +1212,16 @@ export function createProgrammeUi(host) {
       tabs[next].focus();
       return;
     }
-    if (S.navOpen === "sheet" && t.closest("#eaNavSheet")) {
-      const opts = [...$("eaNavSheetList").querySelectorAll("[role=option]")];
+    const openList = S.navOpen === "sheet" && t.closest("#eaNavSheet") ? $("eaNavSheetList") : S.navOpen === "tabs" && t.closest("#eapTabSheet") ? $("eapTabSheetList") : null;
+    if (openList) {
+      const opts = [...openList.querySelectorAll("[role=option]")];
       const i = opts.indexOf(document.activeElement);
       const go = (n) => { opts.forEach((o, k) => o.setAttribute("tabindex", k === n ? "0" : "-1")); opts[n]?.focus(); };
       if (event.key === "ArrowDown") { event.preventDefault(); go(i < 0 ? 0 : (i + 1) % opts.length); }
       else if (event.key === "ArrowUp") { event.preventDefault(); go(i <= 0 ? opts.length - 1 : i - 1); }
       else if (event.key === "Home") { event.preventDefault(); go(0); }
       else if (event.key === "End") { event.preventDefault(); go(opts.length - 1); }
-      else if ((event.key === "Enter" || event.key === " ") && i >= 0) { event.preventDefault(); void navigate(opts[i].dataset.nav); }
+      else if ((event.key === "Enter" || event.key === " ") && i >= 0) { event.preventDefault(); if (opts[i].dataset.tabpick) opts[i].click(); else void navigate(opts[i].dataset.nav); }
       return;
     }
     if (t.matches("[data-lane]") && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
@@ -1317,12 +1320,30 @@ export function createProgrammeUi(host) {
       document.getElementById("backToQueueBtn")?.click();
     });
     $("eaShell")?.addEventListener("click", onClick);
-    // narrow screens: the workflow tabs become a drop-down that drives the same tab buttons
-    const tabSel = $("eapTabSelect");
+    // narrow screens: the workflow tabs become the same pick-from-a-sheet menu as the module sections; it drives the same tab buttons
     const tabBar = $("workspaceTabs");
-    if (tabSel && tabBar) {
-      tabSel.addEventListener("change", () => $(`wf-tab-${tabSel.value}`)?.click());
-      new MutationObserver(() => { const cur = tabBar.querySelector('[aria-selected="true"]'); if (cur?.dataset.tab) tabSel.value = cur.dataset.tab; }).observe(tabBar, { subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
+    const tabBtn = $("eapTabBtn");
+    if (tabBar && tabBtn) {
+      const tabName = (b) => (b.querySelector("span:not(.step-no):not(.composition-info-icon)")?.textContent || b.childNodes[0].textContent).trim();
+      const paintTabMenu = () => {
+        const tabs = [...tabBar.querySelectorAll("[data-tab]")];
+        const current = tabs.find((b) => b.getAttribute("aria-selected") === "true") || tabs[0];
+        tabBtn.innerHTML = `<span class="sasv-rail-select-name">${esc(tabName(current))}</span>${iconHtml("chevron-down", 16)}`;
+        tabBtn.setAttribute("aria-label", `Section: ${tabName(current)}. Change section`);
+        $("eapTabSheetList").innerHTML = tabs.map((b) => `<li role="option" data-tabpick="${b.dataset.tab}" aria-selected="${b === current}" tabindex="-1"><span>${esc(tabName(b))}</span></li>`).join("");
+      };
+      paintTabMenu();
+      new MutationObserver(paintTabMenu).observe(tabBar, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
+      const openTabs = (open) => { setNavOpen("tabs", open); syncNavLayer(); };
+      tabBtn.addEventListener("click", () => openTabs(S.navOpen !== "tabs"));
+      $("eapTabSheetClose").addEventListener("click", () => openTabs(false));
+      $("eapTabScrim").addEventListener("click", () => openTabs(false));
+      $("eapTabSheetList").addEventListener("click", (e) => {
+        const pick = e.target.closest("[data-tabpick]");
+        if (!pick) return;
+        openTabs(false);
+        $(`wf-tab-${pick.dataset.tabpick}`)?.click();
+      });
     }
     document.addEventListener("click", onDocumentClick, true);
     document.addEventListener("scroll", (e) => { if (e.target instanceof Element && e.target.id === "eapListScroll") maybeLoadMore(); }, true);

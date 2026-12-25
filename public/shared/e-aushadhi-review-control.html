@@ -258,15 +258,12 @@
             <button type="button" class="workflow-step" role="tab" id="wf-tab-history" data-tab="history" aria-controls="tab-history" aria-selected="false">History</button>
             <button type="button" class="workflow-step" role="tab" id="wf-tab-readiness" data-tab="readiness" aria-controls="tab-readiness" aria-selected="false">Readiness</button>
           </div>
-          <div class="eap-tabselect-wrap"><select id="eapTabSelect" class="eap-tabselect" aria-label="Section of this product">
-            <option value="overview">Overview</option>
-            <option value="details">Product Details</option>
-            <option value="composition">Composition</option>
-            <option value="qc">QC Register</option>
-            <option value="evidence">Documents</option>
-            <option value="history">History</option>
-            <option value="readiness">Readiness</option>
-          </select></div>
+          <div class="sasv-rail-select eap-tabmenu"><button type="button" id="eapTabBtn" class="sasv-rail-select-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="eapTabSheet"></button></div>
+          <div id="eapTabScrim" class="sasv-rail-scrim" hidden></div>
+          <div id="eapTabSheet" class="sasv-rail-sheet eap-nav-sheet" role="dialog" aria-modal="true" aria-label="Choose a section of this product" hidden>
+            <div class="sasv-rail-sheet-head"><strong>Go to</strong><button type="button" id="eapTabSheetClose" class="eap-icon-btn eap-icon-btn--lg" aria-label="Close">&#10005;</button></div>
+            <ul id="eapTabSheetList" class="sasv-rail-sheet-list" role="listbox" aria-label="Sections of this product"></ul>
+          </div>
           <span id="compositionActionHint" class="composition-info-tooltip" role="tooltip">Changes save automatically. Verify when the section is correct.</span>
           <p id="productKeyboardHint" class="keyboard-hint">Keyboard: Left/Right workflow stages, Tab fields</p>
           <div id="compositionFilters" class="composition-filters" hidden>

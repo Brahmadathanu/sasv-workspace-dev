@@ -39,7 +39,7 @@ const MATRIX = [
 
 /** On a phone the section tabs are a drop-down; on wider screens they are buttons. */
 async function gotoTab(page, tab) {
-  if (await page.locator("#eapTabSelect").isVisible()) await page.selectOption("#eapTabSelect", tab);
+  if (await page.locator("#eapTabBtn").isVisible()) { await page.click("#eapTabBtn"); await page.click(`#eapTabSheetList [data-tabpick="${tab}"]`); }
   else await page.click(`#wf-tab-${tab}`);
 }
 
