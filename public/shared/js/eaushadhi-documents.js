@@ -106,13 +106,15 @@ export function validateDocumentFile(file, limits = FALLBACK_LIMITS) {
 export function describeApprovedCopy(documentState) {
   const frozen = documentState?.canonical_freeze?.frozen === true;
   const copy = documentState?.approved_copy || {};
-  // the byte check is never frozen (it is the one operation the cutover freeze exists to protect); uploads are
-  const base = { frozen, canUpload: !frozen, canVerify: false };
+  // Whether the file check is offered comes from the server alone (copy.latest.can_check): while the switch-over is in progress the server allows it
+  // only for the one carried-over copy and only for an approver. The screen does not work that out itself.
+  const checkAllowed = copy.latest?.can_check === true;
+  const base = { frozen, canUpload: !frozen, canVerify: false, checkAllowed };
   switch (copy.state) {
     case "VERIFIED_BYTES":
       return { ...base, code: "VERIFIED", label: "Uploaded and checked", tone: "success", detail: "The file has been checked and matches what was uploaded." };
     case "REGISTERED_UNVERIFIED":
-      return { ...base, code: "UNCHECKED", label: "Uploaded, not yet checked", tone: "warning", detail: "The file is stored. Run the file check to finish.", canVerify: true };
+      return { ...base, code: "UNCHECKED", label: "Uploaded, not yet checked", tone: "warning", detail: checkAllowed ? "The file is stored. Run the file check to finish." : frozen ? "The file is stored. It will be checked once the switch-over is finished." : "The file is stored. It still needs its file check.", canVerify: checkAllowed };
     case "BYTES_MISMATCH":
       return { ...base, code: "FAILED", label: "File check failed", tone: "danger", detail: "The stored file could not be confirmed. Upload the file again." };
     case "RESERVED":

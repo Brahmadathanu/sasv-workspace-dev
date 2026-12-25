@@ -18,8 +18,9 @@ import { fakeServer } from "/scripts/fixtures/qc-register-fake-server.mjs";
 import { createQcRegisterApi } from "/public/shared/js/eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "/public/shared/js/eaushadhi-qc-register-ui.js";
 const server = fakeServer({ klass: "${klass}" }); window.__server = server;
-const api = createQcRegisterApi({ rpc: server.rpc, invokeFunction: async () => ({}), storage: {}, sha256: async () => "" });
-window.__ui = createQcRegisterUi({ api, host: () => document.getElementById("tab-qc"), canWrite: () => true, toast: () => {} });
+window.__invoked = []; window.__verifyBody = { ok: true, integrity_status: "VERIFIED_BYTES", reasons: [] }; window.__toasts = []; window.__discards = 0; window.__discardAnswer = true;
+const api = createQcRegisterApi({ rpc: server.rpc, invokeFunction: async (n, b) => { window.__invoked.push([n, b]); return { data: window.__verifyBody }; }, storage: {}, sha256: async () => "" });
+window.__ui = createQcRegisterUi({ api, host: () => document.getElementById("tab-qc"), canWrite: () => true, toast: (m, k) => window.__toasts.push([m, k]), confirmDiscard: async () => { window.__discards += 1; return window.__discardAnswer; } });
 window.__ui.mount(301); window.__ready = true;
 </script></body></html>`;
 const srv = http.createServer((req, res) => {
@@ -64,10 +65,58 @@ try {
     await page.click('[data-qcr="save"]');
     await page.waitForFunction(() => document.querySelectorAll(".qcr-study").length === 2);
     await page.click('.qcr-study:nth-child(2) [data-qcr="select"]');
-    ok(await page.locator('[data-qcr="designate"]').count() === 1, `${name}: a non-designated study offers 'Use this study for portal entry'`);
-    await page.click('[data-qcr="designate"]'); await page.waitForTimeout(400); if (process.env.DBG) console.log("ERR", errors, "NOTICE", await page.evaluate(() => window.__ui.state.notice));
+    ok(await page.locator('[data-qcr="designate-open"]').count() === 1, `${name}: a non-designated study offers 'Use this study for portal entry'`);
+    await page.click('[data-qcr="designate-open"]');
+    ok(await page.locator('[data-qcr="designate"]').isDisabled(), `${name}: designation needs an operator-written reason (button disabled while empty)`);
+    await page.fill("[data-qcr-designate-reason]", "too short");
+    ok(await page.locator('[data-qcr="designate"]').isDisabled(), `${name}: a reason under 10 characters is not enough`);
+    await page.fill("[data-qcr-designate-reason]", "Second study matches the portal-entry report");
+    await page.click('[data-qcr="designate"]');
     await page.waitForFunction(() => window.__server.state().head === "p2");
+    ok(await page.evaluate(() => window.__server.log.filter((l) => l[0] === "rpc_eaushadhi_qc_designate_entry_preparation_v1").pop()[1].p_reason) === "Second study matches the portal-entry report", `${name}: the operator's own reason is what is recorded`);
     ok(/Used for portal entry/.test(await page.textContent(".qcr-study:nth-child(2)")), `${name}: designation moves to the chosen study`);
+    // unsaved changes are protected when moving to another study or adding one
+    await page.click('.qcr-study:nth-child(1) [data-qcr="select"]');
+    await page.click('.qcr-study:nth-child(2) [data-qcr="select"]');
+    await page.fill('[data-qcr-field="shelf_life_months"]', "36");
+    await page.evaluate(() => { window.__discardAnswer = false; window.__discards = 0; });
+    await page.click('.qcr-study:nth-child(1) [data-qcr="select"]');
+    ok(await page.evaluate(() => window.__discards) === 1 && await page.inputValue('[data-qcr-field="shelf_life_months"]') === "36", `${name}: choosing another study with unsaved changes asks first and Keep editing keeps them`);
+    await page.click('[data-qcr="add-study"]');
+    ok(await page.evaluate(() => window.__discards) === 2 && await page.inputValue('[data-qcr-field="shelf_life_months"]') === "36", `${name}: adding a study with unsaved changes asks first`);
+    ok(await page.evaluate(() => window.__ui.hasUnsaved()), `${name}: the screen reports unsaved changes (used for product switching and leaving the page)`);
+    await page.evaluate(() => { window.__discardAnswer = true; });
+    await page.click('.qcr-study:nth-child(1) [data-qcr="select"]');
+    ok(!(await page.evaluate(() => window.__ui.hasUnsaved())), `${name}: Discard moves on and clears the unsaved state`);
+    // laboratory lookup: failed is not the same as empty
+    await page.click('.qcr-study:nth-child(2) [data-qcr="select"]');
+    ok((await page.locator('[data-qcr-field="portal_laboratory_candidate"] option').allTextContents()).includes("Test Laboratory"), `${name}: laboratories load from the server`);
+    await page.evaluate(() => { window.__server.cfg.labsFail = true; return window.__ui.reload(); });
+    await page.waitForFunction(() => /could not be loaded/.test(document.getElementById("tab-qc").textContent));
+    ok(await page.locator('[data-qcr="reload-labs"]').count() === 1, `${name}: a failed laboratory lookup says so and offers Try again`);
+    await page.evaluate(() => { window.__server.cfg.labsFail = false; });
+    await page.click('[data-qcr="reload-labs"]');
+    await page.waitForFunction(() => !/could not be loaded/.test(document.getElementById("tab-qc").textContent));
+    ok(await page.locator('[data-qcr="reload-labs"]').count() === 0, `${name}: Try again recovers the list`);
+    await page.evaluate(() => { window.__server.cfg.labsEmpty = true; return window.__ui.reload(); });
+    await page.waitForFunction(() => /No laboratories are set up/.test(document.getElementById("tab-qc").textContent));
+    ok(!/could not be loaded/.test(await page.textContent("#tab-qc")), `${name}: a genuinely empty list is described differently from a failure`);
+    await page.evaluate(() => { window.__server.cfg.labsEmpty = false; return window.__ui.reload(); });
+    // report check: the real outcome is shown, never a generic success
+    await page.evaluate(() => { Object.assign(window.__server.cfg, { reportState: "REGISTERED_UNVERIFIED", canCheck: true }); return window.__ui.reload(); });
+    await page.waitForSelector('[data-qcr="check-report"]');
+    await page.evaluate(() => { window.__verifyBody = { ok: true, integrity_status: "BYTES_MISMATCH", reasons: ["SHA256_MISMATCH"] }; window.__toasts = []; window.__server.cfg.reportState = "BYTES_MISMATCH"; });
+    await page.click('[data-qcr="check-report"]');
+    await page.waitForFunction(() => /check failed/i.test(document.getElementById("tab-qc").textContent));
+    ok(await page.evaluate(() => window.__toasts.some((t) => t[1] === "error") && !window.__toasts.some((t) => t[1] === "success")), `${name}: a failed byte check is reported as a failure, not a success`);
+    ok(await page.locator('[data-qcr="check-report"]').count() === 0 && /Report check failed/.test(await page.textContent("#tab-qc")), `${name}: the evidence state is re-read and shows the failed check`);
+    // cutover pause: one calm banner, no actions the server would refuse
+    await page.evaluate(() => { Object.assign(window.__server.cfg, { frozen: true, reportState: "REGISTERED_UNVERIFIED", canCheck: false }); return window.__ui.reload(); });
+    await page.waitForFunction(() => /paused for a few minutes/.test(document.getElementById("tab-qc").textContent));
+    const paused = await page.evaluate(() => ["save", "verify-open", "reopen-open", "add-study", "designate-open", "choose-report", "check-report"].filter((n) => document.querySelector(`[data-qcr="${n}"]`)));
+    ok(paused.length === 0, `${name}: while changes are paused no editing, checking or designation actions are offered (${paused.join(",") || "none"})`);
+    await page.evaluate(() => { Object.assign(window.__server.cfg, { frozen: false, reportState: null }); return window.__ui.reload(); });
+    await page.waitForFunction(() => !/paused for a few minutes/.test(document.getElementById("tab-qc").textContent));
     // switching the genuine study to N/A with details requires an acknowledgement
     const txt = await page.textContent("#tab-qc");
     ok(!/row_version|SQLSTATE|[0-9a-f]{8}-[0-9a-f]{4}-/.test(txt), `${name}: no technical identifiers on screen`);

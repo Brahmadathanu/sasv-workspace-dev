@@ -75,7 +75,7 @@ test("the fallback limit is the server constant (2 MiB, PDF) and is not duplicat
   assert.equal(control.includes("createDocumentApi"), true, "the review screen uses the one lifecycle module");
 });
 
-test("the freeze: uploads are refused with a plain message and nothing is sent; the byte check is still available", async () => {
+test("the freeze: uploads are refused with a plain message and nothing is sent; the byte check is offered only when the server says this user may do it", async () => {
   const { api, calls } = harness();
   const st = okState({ canonical_freeze: { frozen: true }, approved_copy: { state: "REGISTERED_UNVERIFIED", latest_registered_version: 1 } });
   const r = await api.uploadApprovedCopy({ productId: 262, file: pdf(), documentState: st });
@@ -84,8 +84,13 @@ test("the freeze: uploads are refused with a plain message and nothing is sent; 
   assert.equal(calls.length, 0);
   const d = describeApprovedCopy(st);
   assert.equal(d.canUpload, false);
-  assert.equal(d.canVerify, true);
+  assert.equal(d.canVerify, false, "no server permission recorded: no check button is drawn, the screen invents no rule");
   assert.equal(d.frozen, true);
+  const allowed = describeApprovedCopy(okState({ canonical_freeze: { frozen: true }, approved_copy: { state: "REGISTERED_UNVERIFIED", latest: { can_check: true }, latest_registered_version: 1 } }));
+  assert.equal(allowed.canVerify, true, "the server says the carried-over copy may be checked by this approver");
+  const refused = describeApprovedCopy(okState({ canonical_freeze: { frozen: true }, approved_copy: { state: "REGISTERED_UNVERIFIED", latest: { can_check: false }, latest_registered_version: 1 } }));
+  assert.equal(refused.canVerify, false);
+  assert.match(refused.detail, /switch-over is finished/);
 });
 
 test("a server freeze refusal that arrives anyway (stale page) is shown as the same plain message", async () => {
@@ -160,7 +165,8 @@ test("each approved-copy state has one plain description and the right actions",
   const s = (state) => describeApprovedCopy(okState({ approved_copy: { state } }));
   assert.deepEqual([s("MISSING").label, s("MISSING").canUpload, s("MISSING").canVerify], ["Not uploaded", true, false]);
   assert.deepEqual([s("RESERVED").label, s("RESERVED").canUpload], ["Upload not finished", true]);
-  assert.deepEqual([s("REGISTERED_UNVERIFIED").label, s("REGISTERED_UNVERIFIED").canVerify], ["Uploaded, not yet checked", true]);
+  assert.deepEqual([s("REGISTERED_UNVERIFIED").label, s("REGISTERED_UNVERIFIED").canVerify], ["Uploaded, not yet checked", false]);
+  assert.equal(describeApprovedCopy(okState({ approved_copy: { state: "REGISTERED_UNVERIFIED", latest: { can_check: true } } })).canVerify, true);
   assert.deepEqual([s("VERIFIED_BYTES").label, s("VERIFIED_BYTES").tone, s("VERIFIED_BYTES").canVerify], ["Uploaded and checked", "success", false]);
   assert.deepEqual([s("BYTES_MISMATCH").label, s("BYTES_MISMATCH").tone], ["File check failed", "danger"]);
 });

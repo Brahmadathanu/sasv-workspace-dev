@@ -183,6 +183,11 @@ export function createQcRegisterApi({ rpc, invokeFunction, storage, sha256 }) {
     if (error) throw Object.assign(new Error(String(error.message || error)), { original: error, code: error.code });
     return data;
   };
+  /** A failed lookup is reported as failed; it is never shown as an empty list. */
+  async function loadLabs() {
+    try { const labs = await call(RPC.labs, {}); return { labs: Array.isArray(labs) ? labs : [], failed: !Array.isArray(labs) }; }
+    catch { return { labs: [], failed: true }; }
+  }
   return {
     docs,
     async load(productId) {
@@ -192,10 +197,10 @@ export function createQcRegisterApi({ rpc, invokeFunction, storage, sha256 }) {
       if (probe.mode !== "canonical") throw probe.error;
       const state = probe.state;
       const [options, preparations] = await Promise.all([call(RPC.options, {}), call(RPC.read, { p_product_id: productId })]);
-      let labs = [];
-      try { labs = await call(RPC.labs, {}); } catch { labs = []; }
-      return { options: Array.isArray(options) ? options : [], preparations: Array.isArray(preparations) ? preparations : [], state, labs: Array.isArray(labs) ? labs : [] };
+      const labResult = await loadLabs();
+      return { options: Array.isArray(options) ? options : [], preparations: Array.isArray(preparations) ? preparations : [], state, labs: labResult.labs, labsFailed: labResult.failed };
     },
+    loadLabs,
     review: (payload) => call(RPC.review, { p_payload: payload }),
     save: ({ productId, preparationId, sourceKey, rowVersion, payload }) => call(RPC.save, {
       p_preparation_id: preparationId || null, p_product_id: productId, p_source_key: sourceKey, p_expected_row_version: preparationId ? Number(rowVersion) : 0, p_payload: payload }),
@@ -209,7 +214,9 @@ export function createQcRegisterApi({ rpc, invokeFunction, storage, sha256 }) {
       if (note.length < 10) throw new Error("Write a reason of at least 10 characters.");
       return call(RPC.reopen, { p_preparation_id: preparationId, p_expected_row_version: Number(rowVersion), p_attest: true, p_reason_note: note });
     },
-    designate: ({ productId, preparationId, designationSeq, reason }) => docs.designateEntryStudy({ productId, preparationId, expectedDesignationSeq: designationSeq, reason }),
+    designate: ({ productId, preparationId, designationSeq, reason }) => String(reason || "").trim().length < 10
+      ? Promise.resolve({ ok: false, message: "Write the reason for the change (at least 10 characters)." })
+      : docs.designateEntryStudy({ productId, preparationId, expectedDesignationSeq: designationSeq, reason }),
     /** reserve -> upload -> register -> byte check for a stability report of one study. */
     async uploadReport({ productId, preparationId, rowVersion, file, limits = FALLBACK_LIMITS }) {
       const invalid = validateDocumentFile(file, limits);

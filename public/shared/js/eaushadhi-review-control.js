@@ -1103,6 +1103,7 @@ function toastError(err) {
 
 function workspaceIsDirty() {
   if (!state.selectedProductId) return false;
+  if (qcRegisterUi.hasUnsaved()) return true;
   if (detailsDirty(state.detailsDraft, state.detailsBaseline)) return true;
   if (portalFieldsDirty(state.portalFieldsDraft, state.portalFieldsBaseline)) return true;
   if (classificationDirty(state.classificationDraft, state.classificationBaseline)) return true;
@@ -11880,6 +11881,7 @@ const qcRegisterUi = createQcRegisterUi({
   canWrite: () => canWrite(),
   toast: (message, kind) => showToast(message, kind),
   onChanged: () => { state.docLoadedFor = null; },
+  confirmDiscard: () => openQcConfirm({ title: "Unsaved study changes", message: "You have unsaved changes to this study. Discard them?", okLabel: "Discard changes", cancelLabel: "Keep editing", returnFocus: "qcRegister", idPrefix: "qcDiscardConfirm" }),
 });
 
 function pendingCopyCardHtml() {
@@ -11898,7 +11900,7 @@ function canonicalCopyCardHtml({ copy, pick, desc, copyChip, canUpload, hasCopy 
       ? `${displayText(copy.original_file_name)} / ${formatFileSize(copy.file_size_bytes)}`
       : `PDF only, up to ${maxMb} MB`;
   const frozenNote = desc.frozen
-    ? `<p class="ea-copy-sub muted-note" aria-live="polite">Uploads are paused for a few minutes while the document system is being switched over. You can still check an uploaded file.</p>`
+    ? `<p class="ea-copy-sub muted-note" aria-live="polite">Uploads are paused for a few minutes while the document system is being switched over.${desc.canVerify ? " You can check this file now." : ""}</p>`
     : "";
   let actions;
   if (pick?.file) {
