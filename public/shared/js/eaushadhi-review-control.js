@@ -8111,9 +8111,6 @@ function workerDryRunSummary(result) {
     .join(" ");
 }
 
-const PRODUCT_DETAILS_APPROVED_COPY_V01 =
-  "EAUSHADHI_P0262_KARPOORADI_THAILAM_APPROVED_PRODUCT_COPY_V01.pdf";
-
 function productDetailsConfirmBodyHtml(mode) {
   if (mode === "recover") {
     return `<p><strong>Karpooradi Thailam</strong> already exists in e-Aushadhi.</p>
@@ -8131,7 +8128,7 @@ function productDetailsConfirmBodyHtml(mode) {
       <li>Product Details only - will write to the Government e-Aushadhi portal</li>
       <li>Will NOT add Composition</li>
       <li>Will NOT final-submit the product</li>
-      <li>Will attach governed approved copy: ${escapeHtml(PRODUCT_DETAILS_APPROVED_COPY_V01)}</li>
+      <li>Will attach the checked approved product copy held in the system</li>
     </ul>`;
 }
 

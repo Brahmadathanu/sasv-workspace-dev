@@ -12,7 +12,7 @@ const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").
 const chip = (tone, label) => `<span class="status-chip ${esc(TONE_CLASS[tone] || "gray")}">${esc(label)}</span>`;
 
 export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () => {} }) {
-  const S = { productId: null, loading: false, error: "", data: null, selected: null, draft: {}, ack: false, verifyOpen: false, facts: emptyFactEvidence(),
+  const S = { notYet: false, productId: null, loading: false, error: "", data: null, selected: null, draft: {}, ack: false, verifyOpen: false, facts: emptyFactEvidence(),
     attest: false, reopenOpen: false, reopenReason: "", designateReason: "", busy: false, notice: "", dirty: false, token: 0 };
 
   const study = () => (S.data?.state?.studies || []).find((x) => x.preparation_id === S.selected) || null;
@@ -42,7 +42,8 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
       const keep = keepSelection && S.selected && (S.selected === "new" || ids.includes(S.selected));
       if (!keep) pick(designated || ids[0] || "new"); else if (S.selected !== "new" && !S.dirty) pick(S.selected);
     } catch (e) {
-      if (token === S.token) S.error = qcMessage(e, "The QC Register could not be loaded. Reload the page.");
+      console.warn("[eaushadhi] QC Register load failed", e?.message || e);
+      if (token === S.token) { S.error = qcMessage(e, "The QC Register could not be loaded. Reload the page."); S.notYet = e?.notYet === true; }
     } finally {
       if (token === S.token) { S.loading = false; paint(); }
     }
@@ -125,7 +126,7 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     return `<ul class="qcr-studies" role="list">${studies.map((st) => {
       const d = describeStudy(st, des);
       const sel = st.preparation_id === S.selected;
-      const protoLabel = options().find((o) => o.code === st.protocol)?.label || (st.protocol ? st.protocol : "No protocol chosen");
+      const protoLabel = st.protocol === NA_CODE ? "Not applicable" : options().find((o) => o.code === st.protocol)?.label || "No protocol chosen";
       return `<li class="qcr-study${sel ? " is-selected" : ""}">
         <button type="button" class="qcr-study-main" data-qcr="select" data-id="${esc(st.preparation_id)}" aria-pressed="${sel}">
           <span class="qcr-study-title">${esc(d.title)}${d.designated ? ` ${chip("success", "Used for portal entry")}` : ""}</span>
@@ -213,7 +214,7 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     const el = host();
     if (!el) return;
     if (S.loading && !S.data) { el.innerHTML = `<section class="section-card"><h3 class="section-title">QC Register</h3><p class="muted-note">Loading\u2026</p></section>`; return; }
-    if (S.error && !S.data) { el.innerHTML = `<section class="section-card"><h3 class="section-title">QC Register</h3><p class="muted-note">${esc(S.error)}</p><button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" data-qcr="reload">Try again</button></section>`; return; }
+    if (S.error && !S.data) { el.innerHTML = `<section class="section-card"><h3 class="section-title">QC Register</h3><p class="muted-note">${esc(S.error)}</p>${S.notYet ? "" : `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" data-qcr="reload">Try again</button>`}</section>`; return; }
     if (!S.data) return;
     const frozen = S.data.state.canonical_freeze?.frozen === true;
     el.innerHTML = `<section class="section-card qcr" id="qcRegister"><h3 class="section-title">QC Register</h3>
@@ -264,6 +265,7 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     state: S,
     mount(productId) {
       const el = host();
+      if (!Number.isInteger(productId) || productId <= 0) { if (el) el.innerHTML = ""; return; }
       if (el && bound !== el) { el.addEventListener("click", onClick); el.addEventListener("input", onInput); el.addEventListener("change", onInput); bound = el; }
       if (S.productId !== productId) { Object.assign(S, { data: null, selected: null, notice: "", draft: {}, dirty: false }); void load(productId, { keepSelection: false }); }
       else paint();

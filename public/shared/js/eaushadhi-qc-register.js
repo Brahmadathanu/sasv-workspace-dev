@@ -50,6 +50,7 @@ const MESSAGES = Object.freeze({
 });
 
 export function qcMessage(error, fallback) {
+  if (error?.notYet) return NOT_YET_MESSAGE;
   const raw = String(error?.message || error?.original?.message || error || "");
   const key = raw.match(/^([A-Z][A-Z0-9_]{3,}):?/)?.[1];
   if (key && MESSAGES[key]) return MESSAGES[key];
@@ -59,6 +60,8 @@ export function qcMessage(error, fallback) {
   if (/source verification requires complete/i.test(raw)) return "Some required fields are still empty or invalid. Fix the highlighted items, save and try again.";
   return documentMessage(error, fallback || "The action could not be completed. Reload the page and try again.");
 }
+
+export const NOT_YET_MESSAGE = "The QC Register for every product becomes available after the document system switch-over.";
 
 export function isStale(error) {
   return String(error?.code || error?.original?.code) === "40001" || /Stale QC|STALE|DESIGNATION_SEQ_CONFLICT/.test(String(error?.message || ""));
@@ -183,7 +186,12 @@ export function createQcRegisterApi({ rpc, invokeFunction, storage, sha256 }) {
   return {
     docs,
     async load(productId) {
-      const [options, preparations, state] = await Promise.all([call(RPC.options, {}), call(RPC.read, { p_product_id: productId }), docs.readState(productId)]);
+      // The state function only exists once the Stage 1 server migration is applied. Before that, say so plainly instead of failing.
+      const probe = await docs.probeDocumentMode(productId);
+      if (probe.mode === "legacy") throw Object.assign(new Error("QC_REGISTER_NOT_YET_AVAILABLE"), { notYet: true });
+      if (probe.mode !== "canonical") throw probe.error;
+      const state = probe.state;
+      const [options, preparations] = await Promise.all([call(RPC.options, {}), call(RPC.read, { p_product_id: productId })]);
       let labs = [];
       try { labs = await call(RPC.labs, {}); } catch { labs = []; }
       return { options: Array.isArray(options) ? options : [], preparations: Array.isArray(preparations) ? preparations : [], state, labs: Array.isArray(labs) ? labs : [] };

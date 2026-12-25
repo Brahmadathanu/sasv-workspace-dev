@@ -136,3 +136,11 @@ test("raw database wording never reaches the operator", () => {
   }
   assert.match(qcMessage(new Error("PREPARATION_LOCKED_BY_PORTAL_ENTRY: a portal entry has started")), /can no longer be changed/);
 });
+
+test("against a server that has not been migrated the register says so plainly and makes no QC call", async () => {
+  const calls = [];
+  const api = createQcRegisterApi({ rpc: async (name) => { calls.push(name); return { data: null, error: { code: "PGRST202", message: "Could not find the function public.rpc_eaushadhi_document_state_v1" } }; },
+    invokeFunction: async () => ({}), storage: {}, sha256: async () => "" });
+  await assert.rejects(api.load(301), (e) => { assert.match(qcMessage(e), /after the document system switch-over/); return true; });
+  assert.deepEqual(calls, ["rpc_eaushadhi_document_state_v1"], "only the capability probe was sent");
+});
