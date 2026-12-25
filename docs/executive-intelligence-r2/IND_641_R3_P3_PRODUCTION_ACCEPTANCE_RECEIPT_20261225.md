@@ -146,3 +146,4 @@ Compressed-transfer savings (about 10 to 14%) are ESTIMATES from local gzip, not
 ### 9.8 Decision for the owner
 Are the older open indent balances still live? Recommendation: publish with the figures as recorded, since they match the planner, and review the 18 materials and older indents in the procurement console afterwards. Closing or cancelling an indent is the owner's records action.
 
+**Owner decision (25 December 2026):** quantities accepted as recorded, including approved open indent balances. Indent validity and the purchase-order snapshot are a separate procurement-record integrity follow-up (see the authoritative workflow status).
