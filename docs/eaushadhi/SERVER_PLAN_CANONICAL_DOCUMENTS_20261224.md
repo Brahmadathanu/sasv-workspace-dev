@@ -1,6 +1,6 @@
 # E-Aushadhi — Canonical Document Model: Final Consolidated Specification
 
-Status: **FINAL SPECIFICATION FOR REVIEW (revision 6, supersedes revisions 1–5). Nothing in it has been applied.** No production change, migration, Edge deployment, storage operation or portal write is authorised. Production access was SELECT-only (project `qhmoqtxpeasamtlxaoak`). Evidence: `evidence/CANONICAL_DOCUMENTS_PRODUCTION_AUDIT_20261224.md` (E1–E15) and `evidence/PORTAL_DOCUMENT_REQUIREMENTS_G0_20261224.md`. The Composition tab remains on hold.
+Status: **FINAL SPECIFICATION (revision 7 = revision 6 plus the owner-approved scope adjustment of 2026-12-25, section 7.1; supersedes revisions 1–6). Nothing in it has been applied.** No production change, migration, Edge deployment, storage operation or portal write is authorised. Production access was SELECT-only (project `qhmoqtxpeasamtlxaoak`). Evidence: `evidence/CANONICAL_DOCUMENTS_PRODUCTION_AUDIT_20261224.md` (E1–E15) and `evidence/PORTAL_DOCUMENT_REQUIREMENTS_G0_20261224.md`. The Composition tab remains on hold.
 
 Objective: a clean, secure, permanent canonical document model — not a prolonged server programme. Scope is limited to what the model needs; everything else stays frozen.
 
@@ -171,6 +171,18 @@ What an `N/A` preparation **keeps**: the same maker-checker lifecycle (PREPARING
 
 ## 7. Readiness and requirements (the single change of requirement)
 
+### 7.1 Scope adjustment of 2026-12-25 (owner-approved): Classical `N/A` readiness moves into Stage 1 and is NOT a Stage 3 item
+
+One canonical source of truth: the preparation RPC, the programme overview, the product list, the product readiness RPC and the worklist read the same determination. **A verified Classical `N/A` preparation satisfies the QC requirement without a report or evidence binding, in every consumer, from Stage 1.** The implementation (migration section 17e) reuses the existing readiness view, with no parallel view, no compatibility version and no duplicated logic:
+
+- `eaushadhi_qc_is_na_v1(class, payload)` is the one N/A determination (Classical + the `NOT_APPLICABLE` protocol, derived from the protocol matrix of section 6); `eaushadhi_qc_na_payload_valid_v1` is the one N/A payload check; `eaushadhi_product_class_v1` reads the licensed classification once (identical to the view's own classification for all 931 production products, verified read-only).
+- The readiness view calls the one readiness dispatcher (N/A or study) instead of reconstructing readiness; its fields, dates, basis, evidence-binding and readiness clauses treat a valid Classical `N/A` as complete and unbound-free. A Proprietary product, a genuine study, or a Classical product reclassified to Proprietary keeps every mandatory evidence requirement.
+- The worklist's "report requirement met" test reads the same determination (a verified valid N/A, or a bound report).
+- All other independent product-readiness requirements (details, composition, actions, portal stages) are unchanged. Running the portal for an `N/A` preparation stays refused (`NA_PORTAL_RUN_NOT_SUPPORTED_V1`) until a separately approved portal-execution release.
+- Therefore Stage 3 contains **no** `N/A` readiness work; the item must not be implemented again.
+
+### 7.2 The requirement change that remains in Stage 3
+
 After the client switch, the requirement change is one coherent step:
 
 | Class | Approved copy | Stability report |
@@ -219,7 +231,7 @@ One migration file per stage, each applied through the repository's psql runner 
 4. Designation tables and the supersession RPC (section 5), with 262's seq 1 and `study_no = 1`.
 5. Protocol-conditional helper and `N/A` handling (section 6).
 6. Insert the approved-copy reservation row for existing asset 1 (4) so it can be byte-verified.
-7. Readiness projection: new `stability_report` and approved-copy verification fields **added**, every existing key and blocker unchanged.
+7. Readiness projection: new `stability_report` and approved-copy verification fields **added**, every existing key and blocker unchanged; **plus (section 7.1) the Classical `N/A` reading of the QC requirement in the readiness view and the worklist.**
 8. Bucket limits: change `eaushadhi-evidence` `file_size_limit` to 2 097 152 and `allowed_mime_types` to `application/pdf` (a storage configuration change, separately approved when applied).
 
 **Stage 2 — client switch (separate release).** Documents card, QC screen (including `N/A` and designation), approved-copy upload flow (reserve → upload → verify), size/type messages, the single constants pinned by a test; support-document UI, API calls and tests removed; PWA cache version and client pins refreshed; Electron display strings updated. Verified read-only against production before stage 3.
