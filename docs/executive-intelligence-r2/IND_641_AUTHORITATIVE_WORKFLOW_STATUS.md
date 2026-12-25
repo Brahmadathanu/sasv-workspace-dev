@@ -4,7 +4,9 @@ This is the **single active status document** for the IND (Indirect Materials an
 All other `IND_*` documents in this folder are **historical evidence** and carry no active instructions. Where one of them disagrees with this page, this page wins.
 Issue #641 remains **open**.
 
-## 0. R3 server package (25 Dec 2026): P1 and P2 DEPLOYED; P3 prepared, NOT applied
+## 0. R3 (25 Dec 2026): P1, P2 and P3 DEPLOYED; awaiting final owner acceptance
+
+**Current state (supersedes the older paragraphs below):** P1, P2 and P3 are in production and server acceptance is approved; feature freeze. PR #682 is draft and unmerged, up to date with `main` `341b619d`; release token `2ce249fe574cc29b065482d3f76dce35b4cc4096`, all hosted checks passed. Open: the P1 ETL-window observation (26 December after 09:30 IST), the owner's view on older open indent balances, final owner acceptance, then separately authorised merge and client publication. Package: section 9 of `IND_641_R3_P3_PRODUCTION_ACCEPTANCE_RECEIPT_20261225.md`. Issue #641 stays open.
 
 **P3 DEPLOYED (2026-12-25, final attempt): `20261225120000` is in production and passed `pre3` 22 of 22 and `post3` 35 of 35 (`R3_VERIFY_ALL_OK`); no rollback.** Ledger 965; whole-document lossless equivalence EQUAL for daily, weekly and monthly (raw size -54.8%, -52.2%, -47.8%); old-client behaviour unchanged. Receipt: `IND_641_R3_P3_PRODUCTION_ACCEPTANCE_RECEIPT_20261225.md`. Remaining: browser-side technical checks (need the owner to sign in once in the browser pane), consolidated owner acceptance, the P1 ETL-window observation on 2026-12-26 (read-only script `scripts/ind-canonical-641/r3-p1-etl-observe.sql`), and the separate merge and client-publication decisions. Issue #641 stays open.
 

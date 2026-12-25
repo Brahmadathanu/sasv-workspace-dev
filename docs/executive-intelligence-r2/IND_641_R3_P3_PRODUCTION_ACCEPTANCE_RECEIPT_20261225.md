@@ -99,3 +99,50 @@ No file was saved to the owner's computer and nothing was shared: the PDF bytes 
 ## 8. CI after the last documentation commit
 
 On `a7fcb401…` one job failed: `integrated-pec`, check "no unauthorized new SQL/SW paths", naming e-Aushadhi files that this branch does not touch. `main` advanced during the session (pull requests #683 to #686). Every check passed on the release token `a2756faf…`. Before publication the branch must be brought up to date with `main` and the hosted checks re-run, which will produce a new release head.
+
+## 9. Consolidated final acceptance package (25 December 2026, supersedes sections 5, 6.2 and 8)
+
+**Preview:** https://deploy-preview-682--sasv-utilities-hub.netlify.app/shared/executive-mis-dashboard.html#periodic
+**Release token:** `2ce249fe574cc29b065482d3f76dce35b4cc4096` (PR #682, draft, mergeable; includes `main` at `341b619d`). Later commits change documentation only.
+
+### 9.1 What changed since the previous token `a2756faf`
+- `main` merged in (e-Aushadhi pull requests #683 to #686). No conflict. One protected pin refreshed for `peq-pwa.test.mjs`; the guard is unchanged in strength.
+- Infographic priority line now names the indent cover: "1,147 Kg on open indents · 0 Kg still to procure". The figures are the server's.
+- "Interim report: material evidence not current" is now "Interim material position: material evidence not current". The period pickers offer only closed periods, so the marker concerns material evidence, never an unfinished week or month. Verified with the stale-evidence test fixture on screen, briefing and PDF; not triggered live.
+- ETL script window fixed at "from 05:00 IST on 26 December", so a late run still covers the window.
+
+### 9.2 Hosted checks on the release token
+Passed: `client`, `contrast`, `explorer-chromium`, `hosted-provenance`, `integrated-pec`, `isolated`, `isolated (16)`, `isolated (17)`, `reporting`, `wp10-offline`, Netlify deploy preview, header rules, redirect rules. `Pages changed` skipped.
+
+### 9.3 Preview reconfirmation
+Daily report generates; PDF and infographic render with the separate indent and procurement figures; e-Aushadhi overview and product list load with no failed request. The e-Aushadhi canonical documents migration in `main` is not applied to production (ledger 965). Weekly, monthly, dialog and narrow-screen checks of section 7 were not repeated.
+
+### 9.4 Zero procurement despite recorded deficits (read-only, December 2026 plan)
+- 185 materials have a recorded queue deficit (RM 116, PM 69). 161 show nothing further to procure (RM 107, PM 54):
+  - 49: the planner finds no monthly requirement left after stock;
+  - 94: covered by indent balances approved on or after 1 September 2026;
+  - 18 (RM 13, PM 5): covered only with help from balances approved before 1 September 2026. Two of them (Irumbu Podi, Rasa Karpooram) rest wholly on a February 2026 balance.
+- **The 18:** Thamara Alli (D), Champa Pachari, Thina, Ragi, Njavara Nellu, Aval, Irumbu Podi, Malaru, Muthira, Rasa Karpooram, Meera (D), Malli, Paruthi Kuru (D); Printed Cover Roll - Meninokki, Mailanchi Podi - Dangler, 450 ML PET Bottle Ribbed Amber, 450 ML PET Bottle Ribbed Natural, 100 ML PET Bottle Natural.
+- **Elakka:** 1,147.03 Kg = indent 84 (27 Oct 2025) 48.82 of 750, 118 (17 Feb 2026) 250, 156 (13 Jun) 312, 191 (17 Sep) 536.21. Receipts since October 2025 total 701.18 Kg, all allocated, last on 23 December. Indent 191 alone exceeds the 107.8 Kg requirement.
+- **Canonical status:** the planner's outstanding quantity equals the indent balance view for every assessed material. All 73 indents are `approved`; none is closed or cancelled; there is no age limit. Receipts are matched first-in first-out, net of returns, on or after approval. Of 1,047 open RM and PM lines, 146 were approved before April 2026 and 733 have no receipt allocated.
+- **Not verifiable:** whether an open indent has actually been ordered. The purchase-order snapshot was last loaded on 4 November 2025.
+- No indent or procurement record was changed.
+
+### 9.5 Deficit count in the PDF
+The concise PDF omits the material-by-batch line count (580). It reports batches with a recorded stock deficit (RM 207, PM 101), the number of priority materials and each listed material's deficit batches. Retained as is.
+
+### 9.6 Performance
+Compressed-transfer savings (about 10 to 14%) are ESTIMATES from local gzip, not measured wire bytes. Current performance is accepted; no further optimisation.
+
+### 9.7 Owner checklist
+1. Daily, weekly and monthly reports open and read correctly.
+2. A few RM and PM materials agree with the planner and procurement console.
+3. Screen, PDF and infographic agree.
+4. Records-to-complete dialog, and use on a real phone.
+5. Optional: an account without procurement access sees no requirement quantities (verified server-side only).
+6. ETL observation on 26 December after 09:30 IST passes (section 6.3).
+7. Decide on the open-indent question, then separately authorise merge and publication of the release token.
+
+### 9.8 Decision for the owner
+Are the older open indent balances still live? Recommendation: publish with the figures as recorded, since they match the planner, and review the 18 materials and older indents in the procurement console afterwards. Closing or cancelling an indent is the owner's records action.
+
