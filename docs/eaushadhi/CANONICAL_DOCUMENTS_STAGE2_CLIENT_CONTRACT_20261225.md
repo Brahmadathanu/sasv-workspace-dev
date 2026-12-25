@@ -38,3 +38,47 @@ Rules for the client: it **never computes** a file name, storage path, version o
 
 ## 5. Open items for the owner before Stage 2 starts
 Electron distribution: confirm who runs the Electron worker and how updates reach them (determines the compatibility gap in the deployment plan). Confirm that approved-copy images (jpg/png) are not needed for any product.
+
+---
+
+## 6. Implementation status (revision 2) — client branch `claude/eaushadhi-canonical-documents-client`, head `f9808b2db426ec87ae9b3074127b65ec6b365e58`
+
+Cut from the R9–R20 tip `de55b8b8` with no rebase; two commits on top (`4b3019eb` web client, `f9808b2d` Electron worker). Nothing is published.
+
+**Done**
+- `public/shared/js/eaushadhi-documents.js` (new, pure logic, no Supabase import): the one document lifecycle (state → reserve → upload to the reserved path → register → byte check), the freeze notice, PDF and size validation from the server's `limits`, plain-language messages for every refusal, and the capability probe. Verifier refusals delivered as HTTP errors are read from the response body.
+- Approved Product Copy card (Documents tab): canonical screen with states Not uploaded / Upload not finished / Uploaded, not yet checked / Uploaded and checked / File check failed; a **Check file** action for the "uploaded, not yet checked" state (this is the owner-supervised step 6 for Product 262); no expected-filename step and no filename match; PDF only; uploads disabled with a plain notice while the cutover freeze is active (checking a file stays available).
+- The legacy approved-copy contract is requested only when the probe says the server is not migrated; on a migrated server the workspace loader no longer calls the frozen legacy RPC.
+- The web client no longer builds any report file name or path: the name is assigned by the server at reservation; the QC preparation card says "assigned by the system at upload"; the dead "Copy name" button and the fabricated next-name are gone. The preparation payload's `report_filename` accepts the server's canonical name.
+- Electron worker (`qc-report-upload.js`, `qc-preparation-workspace.js`): accepts the canonical `EAUSHADHI_P<id>_…_STABILITY_REPORT_S<ss>_V<vv>.pdf` name and `stability-report/<product>/<prep>/<file>` path; the pre-migration form is still accepted, marked temporary. Not published.
+- Tests: `scripts/eaushadhi-client-documents.test.mjs` (18 tests, mocked transport, plus a pin of the fields the client reads against the Stage 1 migration when checked out beside it); all five existing node:test client suites pass (101 tests total); the QC preparation, QC report upload and RPC contract smokes pass. The failures that remain in other smoke scripts (`ux6`, `ux61`, `ux62`, packaging, anything needing Playwright) are identical on the untouched R9–R20 tip and are environmental or pre-existing.
+- Read-only check in the signed-in preview (production data): the probe returns `legacy` and the old Documents screen is unchanged, as required for an unmigrated server. No mutation was performed.
+
+**Not done in this pass (stated precisely, not hidden)**
+1. Classical "Not applicable" protocol UI (hide study and report fields, minimal payload, "Report: not required" panel). The server already accepts, verifies, reopens and counts it (suite 25). Until the UI ships, a Classical product cannot be set to N/A from the screen.
+2. Study list and "Make this the portal-entry study" action (designation). The wrapper `designateEntryStudy` and its contract tests exist; the screen does not call it yet. Product 262 has exactly one study, so it is not needed for the 262 acceptance operation.
+3. Stability-report upload from the PWA stays read-only (it is an Electron-worker flow today, and no Electron release is authorised).
+4. The programme support-document UI stays until Stage 3 (132 blockers remain until then).
+5. Product Details automation text (`PRODUCT_DETAILS_APPROVED_COPY_V01`, `product-details-field-map.js`) still names the pre-migration approved-copy file. It is a display string and a worker field-map constant used only by owner-supervised portal runs, which are server-gated; it must be generalised in the same Electron release that is eventually published.
+
+## 7. Client compatibility matrix (what happens in each pairing)
+
+| Client | Server not migrated | Server migrated, freeze active | Server migrated, freeze lifted |
+|---|---|---|---|
+| **Existing PWA** (R9–R20 tip, cached) | Unchanged. | Reads work. Preparation save, verify, reopen, designation, report reservation, approved-copy reservation and live-run arming are refused by the database with `CANONICAL_FREEZE_ACTIVE`. The old approved-copy upload is refused with `APPROVED_COPY_CONTRACT_FROZEN` / `APPROVED_COPY_REGISTRATION_FROZEN` (55000). Report names/paths it assumes no longer match: it fails closed. | Same refusals for the legacy approved-copy upload; the old report flow fails closed on naming. Everything else works. The service worker replaces the cached shell at next load; staff are told to reload. |
+| **New PWA** (this branch) | Probe says `legacy`: the old screens are drawn, and the server enforces the old rules, so behaviour is unchanged. | Probe says `canonical`: uploads show the pause notice, **Check file** works. | Full canonical flow. |
+| **Existing Electron worker** (installed, not updated) | Unchanged. | Cannot arm or run: arming is gated by the database freeze (17c) and every write path is gated or frozen. Its P0262 name/path assertions would also reject the new reservations (`CONTRACT_INCOMPLETE`). | Same: it fails closed on naming; it can not write a document. Nothing it can do changes business truth. |
+| **New Electron worker** (this branch, unpublished) | Works (legacy form still accepted). | Gated by the freeze like any client. | Full. |
+
+The capability probe is not a safety mechanism. Every row of the "existing client" column is safe because the server refuses, not because the client behaves.
+
+## 8. Temporary mechanisms (purpose, removal condition, retirement)
+
+| Mechanism | Purpose | Removal condition | Retirement |
+|---|---|---|---|
+| Server cutover freeze (`eaushadhi_canonical_freeze`, assert calls, `canonical_freeze` in state) | Stop any mutation that would break the pre-data rollback, and stop outdated clients from writing during the switch | Owner-supervised 262 acceptance done, byte check recorded, and `eaushadhi_canonical_freeze_lift_v1` applied (one way) | Stage 3 migration drops the table and the assert calls |
+| Legacy approved-copy RPC stubs (raise 55000) | Make stale clients fail with a clear message | All PWA caches replaced and Electron updated | Stage 3 drops them |
+| Client capability probe and the `legacy` screen branch | Let one deployed web client run before and after the server migration | Server migrated in production | Post-cutover cleanup commit removes the legacy branch, `fetchDocumentUploadContract`, `registerApprovedProductCopy` and the legacy filename constants |
+| Electron legacy-name acceptance | Run against an unmigrated server | Same | Same commit |
+
+None of them stores or derives business truth: the database (reservations, ledger, designation head) is the only source.
