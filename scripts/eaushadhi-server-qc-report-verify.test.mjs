@@ -165,3 +165,33 @@ test("state S2 (old SQL, new Edge): a target without document_kind is refused an
   assert.equal(log.downloads.length, 0);
   assert.equal(log.rpcs.some((x) => x.name === "rpc_eaushadhi_qc_report_record_byte_check_v1"), false);
 });
+
+// ---- browser access: the PWA and the Electron app call this function cross-origin, so the preflight and the response headers are part of the contract ----
+const PWA = "https://sasv-utilities-hub.netlify.app";
+const withOrigin = (r, origin) => { const h = new Headers(r.headers); h.set("Origin", origin); return new Request(r, { headers: h }); };
+test("preflight is answered for the PWA and Electron origins only, without creating any client", async () => {
+  const { handler, log } = await load({});
+  for (const origin of [PWA, "http://localhost:3000"]) {
+    const r = await handler(new Request("https://f.invalid/", { method: "OPTIONS", headers: { Origin: origin } }));
+    assert.equal(r.status, 204);
+    assert.equal(r.headers.get("access-control-allow-origin"), origin);
+    assert.equal(r.headers.get("access-control-allow-methods"), "POST, OPTIONS");
+    assert.equal(r.headers.get("access-control-allow-headers"), "authorization, apikey, content-type, x-client-info");
+  }
+  const r = await handler(new Request("https://f.invalid/", { method: "OPTIONS", headers: { Origin: "https://evil.invalid" } }));
+  assert.equal(r.status, 403);
+  assert.equal(r.headers.get("access-control-allow-origin"), null);
+  assert.equal(log.clients.length, 0);
+});
+test("success and refusal responses carry the allow-origin header for an allowed origin only", async () => {
+  const { handler } = await load({ target: goodTarget() });
+  const body = { product_id: 320, reservation_id: RES };
+  const ok = await handler(withOrigin(req(body), PWA));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("access-control-allow-origin"), PWA);
+  const refused = await handler(withOrigin(req(body, { auth: "" }), PWA));
+  assert.equal(refused.status, 401);
+  assert.equal(refused.headers.get("access-control-allow-origin"), PWA);
+  const foreign = await handler(withOrigin(req(body), "https://evil.invalid"));
+  assert.equal(foreign.headers.get("access-control-allow-origin"), null);
+});
