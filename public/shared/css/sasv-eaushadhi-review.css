@@ -6001,3 +6001,64 @@ body.sasv-eaushadhi-review.ea-mode-product #workspacePanel #backToQueueBtn { ali
   body.sasv-eaushadhi-review #tab-details .ux6-section-head .status-chip { white-space: nowrap; }
   body.sasv-eaushadhi-review #tab-details .ea-chip-prefix { display: none; }
 }
+
+/* ---- product title card and section tabs: a soft teal band, with the module's teal for what is selected ---- */
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-controls {
+  --ea-teal: var(--sasv-action-primary-active, var(--sasv-action-primary));
+  border-top: 4px solid var(--ea-teal);
+  border-bottom: 1px solid color-mix(in srgb, var(--sasv-action-primary) 30%, var(--sasv-surface));
+  background: linear-gradient(118deg,
+    color-mix(in srgb, var(--sasv-action-primary) 20%, var(--sasv-surface)),
+    color-mix(in srgb, var(--sasv-action-primary) 7%, var(--sasv-surface)) 55%,
+    color-mix(in srgb, var(--sasv-info) 12%, var(--sasv-surface)));
+}
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-header { background: transparent; border: 0; }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-identity h2 { color: var(--ea-teal); font-weight: var(--sasv-fw-semibold); }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-strip { align-items: center; margin-top: 4px; }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-strip-id {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--ea-teal);
+  color: var(--sasv-text-on-primary);
+  font-size: var(--sasv-text-xs);
+  line-height: 18px;
+}
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-strip-class { color: color-mix(in srgb, var(--ea-teal) 70%, var(--sasv-text)); }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-strip .eap-badge { background: var(--sasv-surface); box-shadow: 0 1px 3px rgba(15, 40, 42, 0.12); }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel #backToQueueBtn {
+  border: 0;
+  border-radius: 999px;
+  background: var(--sasv-surface);
+  box-shadow: 0 1px 4px rgba(15, 40, 42, 0.18);
+  color: var(--ea-teal);
+}
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel #backToQueueBtn:hover { background: var(--ea-teal); color: var(--sasv-text-on-primary); }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-nav {
+  gap: 4px;
+  margin-bottom: 10px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sasv-surface) 82%, transparent);
+  box-shadow: 0 2px 8px rgba(15, 40, 42, 0.1);
+}
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-step { border-radius: 999px; color: color-mix(in srgb, var(--ea-teal) 75%, var(--sasv-text)); }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-step:hover { background: color-mix(in srgb, var(--sasv-action-primary) 12%, var(--sasv-surface)); }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-step[aria-selected="true"] {
+  border: 0;
+  background: var(--ea-teal);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--sasv-action-primary) 40%, transparent);
+  color: var(--sasv-text-on-primary);
+}
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-step[aria-selected="true"] .composition-info-icon { color: inherit; border-color: currentColor; }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-tabmenu .sasv-rail-select-btn {
+  border: 1px solid color-mix(in srgb, var(--sasv-action-primary) 45%, var(--sasv-surface));
+  border-radius: 999px;
+  background: var(--sasv-surface);
+  box-shadow: 0 2px 8px rgba(15, 40, 42, 0.1);
+  padding-inline: 16px;
+  color: var(--ea-teal);
+  font-weight: var(--sasv-fw-semibold);
+}
+
+/* the section rail ends level with the card beside it */
+body.sasv-eaushadhi-review .ea-shell #mainPanel > section { margin-bottom: 0; }
