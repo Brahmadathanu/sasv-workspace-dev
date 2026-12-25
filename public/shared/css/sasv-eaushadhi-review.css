@@ -5962,3 +5962,57 @@ body.sasv-eaushadhi-review .ea-hover-hint {
   overflow-wrap: anywhere;
   pointer-events: none;
 }
+
+/* ---- product window header: grey section switcher, close at the top right, compact on narrow screens ---- */
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-nav,
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-tabselect {
+  border-color: color-mix(in srgb, var(--sasv-neutral-500) 28%, var(--sasv-surface));
+  background: color-mix(in srgb, var(--sasv-neutral-500) 14%, var(--sasv-surface));
+}
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-header { align-items: flex-start; }
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel #backToQueueBtn { align-self: flex-start; margin: 0 0 0 auto; }
+
+@media (max-width: 640px) {
+  /* the title block is its own white band; the section drop-down sits below it on the page */
+  body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-controls { padding: 0; border: 0; background: transparent; }
+  body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-header {
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin: 0;
+    padding: 8px 10px 8px 14px;
+    border-bottom: 1px solid var(--sasv-border);
+    background: var(--sasv-surface);
+  }
+  body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-identity { flex: 1 1 0; min-width: 0; }
+  body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .product-identity h2 {
+    overflow: hidden;
+    font-size: 16px;
+    line-height: 30px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-strip { gap: 3px 8px; margin: 0; }
+  /* classification on one line: swipe to read the rest */
+  body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-strip-class {
+    order: -1;
+    flex: 1 0 100%;
+    min-width: 0;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    padding-right: 20px;
+  }
+  body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-strip .eap-badge { padding-block: 0; font-size: 10px; }
+  body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-tabselect-wrap { margin: 8px 12px 0; }
+  body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-tabselect { font-size: var(--sasv-text-md, 14px); font-weight: var(--sasv-fw-medium); }
+  body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .composition-filters { margin: 8px 12px 0; }
+  body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workspace-scroll { padding-top: 10px; }
+}
+@media (max-width: 760px) {
+  body.sasv-eaushadhi-review #tab-details .section-card > .ux6-section-head > .section-title-row { flex-wrap: nowrap; }
+  body.sasv-eaushadhi-review #tab-details .ux6-section-head .section-title { min-width: 0; }
+  body.sasv-eaushadhi-review #tab-details .ux6-section-head .status-chip { white-space: nowrap; }
+  body.sasv-eaushadhi-review #tab-details .ea-chip-prefix { display: none; }
+}

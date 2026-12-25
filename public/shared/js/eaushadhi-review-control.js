@@ -5,7 +5,7 @@ import { showToast } from "./toast.js";
 import { createProgrammeUi } from "./eaushadhi-programme-ui.js";
 import { createDocumentApi, describeApprovedCopy, validateDocumentFile, TONE_CLASS } from "./eaushadhi-documents.js";
 import { createStabilityReportUi } from "./eaushadhi-documents-ui.js";
-import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints } from "./eaushadhi-details-enhance.js";
+import { enhancePharmActions, enhanceProductDetails, refreshQuickButtons, PORTAL_DISEASES_MAX, STANDARD_WORDING, toPortalText, installHoverHints, portalChip } from "./eaushadhi-details-enhance.js";
 import { createQcRegisterApi } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import {
@@ -10433,7 +10433,10 @@ async function persistPortalText(verify, rowVersion) {
   if (!verify) {
     // saved on the way, without a re-render: the chip and quick buttons catch up here
     const chipEl = $("portalDiseasesCard")?.closest(".section-card")?.querySelector(".section-title-row .status-chip");
-    if (chipEl) chipEl.textContent = window.matchMedia("(max-width: 760px)").matches ? humanStatus("IN_REVIEW") : `Portal text: ${humanStatus("IN_REVIEW").toLowerCase()}`;
+    if (chipEl) {
+      chipEl.replaceChildren();
+      portalChip(chipEl, humanStatus("IN_REVIEW"));
+    }
     paintQuickButtons();
   }
   return result;

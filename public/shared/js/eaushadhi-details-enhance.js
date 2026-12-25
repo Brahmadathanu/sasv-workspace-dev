@@ -301,6 +301,10 @@ function portalText(details) {
   sync();
 }
 
+export function portalChip(chip, label) {
+  if (!chip.querySelector(".ea-chip-prefix")) chip.replaceChildren(el("span", "ea-chip-prefix", "Portal text: "), label);
+}
+
 // ---- action buttons: an icon, and the reason on hover or tap instead of a line of text -------------------------
 const ICONS = {
   approve: '<path d="M3 8.4l3.2 3.2L13 4.8"/>',
@@ -404,7 +408,7 @@ export function enhanceProductDetails({ details, actions, productId, states = []
   portalText(details);
   // the chip in Product description speaks for the portal text only; say so where there is room
   const chip = details.querySelector("#portalDiseasesCard")?.closest(".section-card")?.querySelector(".section-title-row .status-chip");
-  if (chip && !window.matchMedia(NARROW).matches && !chip.textContent.startsWith("Portal text")) chip.textContent = `Portal text: ${chip.textContent.trim().toLowerCase()}`;
+  if (chip) portalChip(chip, chip.textContent.trim());
   refreshQuickButtons({ details, actions, states });
 }
 
