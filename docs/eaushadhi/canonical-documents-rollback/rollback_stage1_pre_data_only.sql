@@ -46,6 +46,8 @@ end $guard$;
 -- 1. triggers on existing tables
 drop trigger if exists eaushadhi_document_asset_evidence_guard on regulatory.document_asset;
 drop trigger if exists eaushadhi_qc_report_reservation_epoch_guard on regulatory.eaushadhi_qc_report_reservation;
+drop trigger if exists eaushadhi_canonical_freeze_worker_run_guard on regulatory.eaushadhi_worker_run;
+drop trigger if exists eaushadhi_canonical_freeze_composition_run_guard on regulatory.eaushadhi_composition_run;
 -- 2. the migration's own approved-copy backfill rows (events first), then restore the vocabulary and constraints from the pre-image
 delete from regulatory.eaushadhi_qc_report_event where reservation_id in (select reservation_id from regulatory.eaushadhi_qc_report_reservation where document_kind = 'APPROVED_PRODUCT_COPY');
 delete from regulatory.eaushadhi_qc_report_reservation where document_kind = 'APPROVED_PRODUCT_COPY';
@@ -1591,6 +1593,7 @@ drop function regulatory.eaushadhi_approved_copy_reserve_v1(p_product_id integer
 drop function regulatory.eaushadhi_canonical_freeze_assert_v1(p_what text);
 drop function regulatory.eaushadhi_canonical_freeze_guard();
 drop function regulatory.eaushadhi_canonical_freeze_lift_v1(p_note text);
+drop function regulatory.eaushadhi_canonical_freeze_run_guard_v1();
 drop function regulatory.eaushadhi_canonical_freeze_state_v1();
 drop function regulatory.eaushadhi_class_code_v1(p_classification text);
 drop function regulatory.eaushadhi_document_asset_evidence_guard();

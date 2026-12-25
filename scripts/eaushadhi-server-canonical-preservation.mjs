@@ -109,6 +109,21 @@ const refusedNonApprover = psql(url, ['-At', '-c', `select regulatory.eaushadhi_
 if (refusedNonApprover.status === 0 || !/CANONICAL_FREEZE_ACTIVE/.test(refusedNonApprover.stderr || '')) fail('a non-approver could record the approved-copy byte check while the freeze was active');
 else console.log('ok   a non-approver cannot record the byte check while the freeze is active');
 eq('...and the refused attempt left the copy unverified', kv(`select integrity_status from regulatory.eaushadhi_qc_report_reservation where reservation_id = '${resv}'`), 'UNVERIFIED_BYTES');
+// Integration hand-off (disposable cluster only): stop with the database kept, after the migration and the freeze checks, before the byte check, so the integration harness
+// (scripts/eaushadhi-server-integration-harness.mjs) can drive the acceptance operation through the real Edge verifier.
+if (process.env.EAUSHADHI_STOP_BEFORE_BYTE_CHECK) { console.log(`STOPPED_BEFORE_BYTE_CHECK db=${dbName}`); process.exit(0); }
+// The exception is narrower than "an approver": only the exact backfilled approved copy of Product 262. Each variant below is applied inside a transaction that is
+// ROLLED BACK (triggers bypassed for the test mutation only), so the real rows are never touched; the approver's call must still be refused.
+const callApprover = `select regulatory.eaushadhi_qc_report_record_byte_check_v1('${resv}'::uuid, '00000000-0000-4000-8000-0000000000e1'::uuid, '${asset[3]}'::uuid, '${asset[4]}', '${asset[2]}', ${asset[1]}, true)`;
+for (const [label, mutation] of [
+  ['a reservation of another product', `update regulatory.eaushadhi_qc_report_reservation set product_id = (select min(product_id) from regulatory.product_dossier where product_id <> 262) where reservation_id = '${resv}'`],
+  ['a reservation without the migration backfill marker', `update regulatory.eaushadhi_qc_report_event set event_payload = jsonb_set(event_payload, '{source}', '"other"') where reservation_id = '${resv}'`],
+]) {
+  const r = psql(url, ['-At', '-c', `begin; set local session_replication_role = replica; ${mutation}; set local session_replication_role = origin; ${callApprover}; rollback;`]);
+  if (r.status === 0 || !/CANONICAL_FREEZE_ACTIVE/.test(r.stderr || '')) fail(`an approver could check ${label} while the freeze was active: ` + (r.stderr || r.stdout || '').slice(0, 200));
+  else console.log(`ok   an approver cannot check ${label} while the freeze is active`);
+}
+eq('...and the refused attempts left the copy unverified', kv(`select integrity_status from regulatory.eaushadhi_qc_report_reservation where reservation_id = '${resv}'`), 'UNVERIFIED_BYTES');
 const rc = psql(url, ['-At', '-c', `select regulatory.eaushadhi_qc_report_record_byte_check_v1('${resv}'::uuid, '00000000-0000-4000-8000-0000000000e1'::uuid, '${asset[3]}'::uuid, '${asset[4]}', '${asset[2]}', ${asset[1]}, true)->>'integrity_status'`]);
 if (rc.status !== 0) fail('byte check rehearsal: ' + rc.stderr);
 else console.log('ok   the owner-supervised byte verification (an approver) works while the freeze is active');

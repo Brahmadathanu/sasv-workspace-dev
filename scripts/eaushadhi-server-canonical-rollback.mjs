@@ -162,7 +162,7 @@ begin
     if v_n <> 1 then raise exception 'ROLLBACK_REFUSED: the ledger does not carry exactly one row for ${VER}' using errcode = '55000'; end if;
   end if;
 end $guard$;`);
-  lines.push(`-- 1. triggers on existing tables`, `drop trigger if exists eaushadhi_document_asset_evidence_guard on regulatory.document_asset;`, `drop trigger if exists eaushadhi_qc_report_reservation_epoch_guard on regulatory.eaushadhi_qc_report_reservation;`);
+  lines.push(`-- 1. triggers on existing tables`, `drop trigger if exists eaushadhi_document_asset_evidence_guard on regulatory.document_asset;`, `drop trigger if exists eaushadhi_qc_report_reservation_epoch_guard on regulatory.eaushadhi_qc_report_reservation;`, `drop trigger if exists eaushadhi_canonical_freeze_worker_run_guard on regulatory.eaushadhi_worker_run;`, `drop trigger if exists eaushadhi_canonical_freeze_composition_run_guard on regulatory.eaushadhi_composition_run;`);
   lines.push(`-- 2. the migration's own approved-copy backfill rows (events first), then restore the vocabulary and constraints from the pre-image`);
   lines.push(`delete from regulatory.eaushadhi_qc_report_event where reservation_id in (select reservation_id from regulatory.eaushadhi_qc_report_reservation where document_kind = 'APPROVED_PRODUCT_COPY');`);
   lines.push(`delete from regulatory.eaushadhi_qc_report_reservation where document_kind = 'APPROVED_PRODUCT_COPY';`);

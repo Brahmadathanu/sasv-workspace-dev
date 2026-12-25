@@ -411,6 +411,21 @@ begin
     raise exception using errcode = '55000', message = format('CANONICAL_FREEZE_ACTIVE: %s is paused while the document system is being switched over; please try again shortly', p_what); end if;
 end $f$;
 
+-- Portal automation does not change any rollback-relevant row, but a new Product Details or Composition run must not START during the switch-over
+-- (an unattended or old-client portal workflow would act on a document whose bytes are not yet checked). The freeze therefore also refuses the creation of
+-- a worker run row. Running or finished runs are untouched; the deployment checkpoint requires that none is active before the migration. Leaves with the freeze.
+create or replace function regulatory.eaushadhi_canonical_freeze_run_guard_v1() returns trigger
+language plpgsql security definer set search_path to 'regulatory', 'pg_temp' as $f$
+begin
+  perform regulatory.eaushadhi_canonical_freeze_assert_v1('starting a portal entry run');
+  return new;
+end $f$;
+revoke all on function regulatory.eaushadhi_canonical_freeze_run_guard_v1() from public, anon, authenticated;
+create trigger eaushadhi_canonical_freeze_worker_run_guard before insert on regulatory.eaushadhi_worker_run
+  for each row execute function regulatory.eaushadhi_canonical_freeze_run_guard_v1();
+create trigger eaushadhi_canonical_freeze_composition_run_guard before insert on regulatory.eaushadhi_composition_run
+  for each row execute function regulatory.eaushadhi_canonical_freeze_run_guard_v1();
+
 create or replace function regulatory.eaushadhi_canonical_freeze_state_v1() returns jsonb
 language sql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
   select coalesce((select jsonb_build_object('frozen', f.frozen, 'frozen_at', f.frozen_at, 'lifted_at', f.lifted_at) from regulatory.eaushadhi_canonical_freeze f),
@@ -1096,11 +1111,16 @@ begin
     return jsonb_build_object('reservation_id',r.reservation_id,'integrity_status',r.integrity_status,
       'document_asset_id',r.document_asset_id,'already_checked',true,'verified_sha256',r.verified_sha256,
       'verified_size_bytes',r.verified_size_bytes); end if;
-  -- Cutover freeze: the byte check is the one operation that must stay possible while the freeze is active (it is the owner-supervised acceptance step),
-  -- but only for an approved product copy and only by an approver. No other check can exist yet: reservations cannot be created while frozen.
+  -- Cutover freeze: while it is active the byte check is possible for exactly one thing, the owner-supervised acceptance operation:
+  -- the approved copy of Product 262 that THIS migration backfilled (document kind approved copy, no preparation, and its only REGISTERED event
+  -- carries the backfill source marker), checked by an approver. Any other reservation, any other product, a report, or a non-approver is refused
+  -- and nothing changes, so no accidental early crossing of the rollback boundary is possible. The exception leaves with the freeze.
   if coalesce((select f.frozen from regulatory.eaushadhi_canonical_freeze f), false)
-     and not (r.document_kind = 'APPROVED_PRODUCT_COPY' and coalesce(regulatory.eaushadhi_has_role_v1(p_actor, 'APPROVER'), false)) then
-    raise exception using errcode='55000', message='CANONICAL_FREEZE_ACTIVE: during the switch-over only an approver may check the approved product copy; please try again shortly'; end if;
+     and not (r.document_kind = 'APPROVED_PRODUCT_COPY' and r.product_id = 262 and r.preparation_id is null
+              and exists (select 1 from regulatory.eaushadhi_qc_report_event e where e.reservation_id = r.reservation_id and e.event_type = 'REGISTERED'
+                             and e.event_payload->>'source' = 'canonical-documents-stage1-backfill')
+              and coalesce(regulatory.eaushadhi_has_role_v1(p_actor, 'APPROVER'), false)) then
+    raise exception using errcode='55000', message='CANONICAL_FREEZE_ACTIVE: during the switch-over only an approver may check the approved copy that the migration carried over; please try again shortly'; end if;
   if p_object_id is distinct from r.storage_object_id then
     raise exception 'object id differs from registered object' using errcode='40001'; end if;
   select (o.metadata->>'size')::bigint, o.version into v_obj_size, v_obj_version

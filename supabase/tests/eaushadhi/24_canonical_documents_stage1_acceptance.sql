@@ -56,6 +56,8 @@ select test.ok('K9 the document state tells the client the freeze is active (fri
 select test.logout();
 select test.raises('K10 lifting needs the acceptance note', $q$select regulatory.eaushadhi_canonical_freeze_lift_v1('short')$q$, '22023', 'INVALID_INPUT%');
 select test.ok('K11 nothing was created while frozen', not exists (select 1 from regulatory.eaushadhi_qc_preparation) and not exists (select 1 from regulatory.eaushadhi_qc_report_reservation));
+select test.raises('K11a starting a Product Details run is refused while frozen', $q$insert into regulatory.eaushadhi_worker_run default values$q$, '55000', 'CANONICAL_FREEZE_ACTIVE%');
+select test.raises('K11b starting a Composition run is refused while frozen', $q$insert into regulatory.eaushadhi_composition_run default values$q$, '55000', 'CANONICAL_FREEZE_ACTIVE%');
 select test.ok('K12 the one-way lift succeeds when no approved copy awaits byte verification', not (regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 acceptance: no approved copy awaits verification')->>'frozen')::boolean);
 select test.raises('K13 a second lift is refused', $q$select regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 second lift attempt')$q$, '55000', 'FREEZE_NOT_ACTIVE%');
 select test.raises('K14 the freeze cannot be re-imposed', $q$update regulatory.eaushadhi_canonical_freeze set frozen = true, lifted_at = null, lifted_note = null$q$, '55000', 'FREEZE_IMMUTABLE%');
