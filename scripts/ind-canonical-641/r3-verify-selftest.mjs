@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { renderVerifier, runVerifierSql, VERIFY_FILE } from "./r3-verify-run.mjs";
+import { buildRehearsal, MIGRATION_FILE } from "./r3-rehearse.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, "../..");
 if (!/^(\/|localhost$|127\.0\.0\.1$|::1$)/.test(process.env.PGHOST || "")) { console.error("REFUSED: PGHOST is not a local socket/loopback"); process.exit(2); }
@@ -31,10 +32,10 @@ const sectionStub = (withQuantities) => `
 CREATE OR REPLACE FUNCTION periodic_private.section_v1(c jsonb, ops jsonb, k text, lim integer, offn integer, complete boolean) RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog' AS $f$
 DECLARE v jsonb; s text:='PROVISIONAL'; scope text:='CURRENT_POSITION'; f date; d date; src text:='x'; reason text; envelope jsonb:=jsonb_build_object('section',k);
 BEGIN
- IF k='pipeline' THEN v:=jsonb_build_object('rows',app_private.gen_pipeline((c->>'n')::int),'total_rows',(c->>'n')::int,'queue_gate_evidence','{"scope":"X"}'::jsonb);
+ IF k='pipeline' THEN v:=jsonb_build_object('rows',app_private.gen_pipeline((c->>'n')::int),'total_rows',(c->>'n')::int,'queue_gate_evidence','{"scope":"X"}'::jsonb,'active_queue_coverage',app_private.aqc_stub());
  ELSIF k='material_shortages' THEN v:=jsonb_build_object('rows',app_private.gen_ms((c->>'n')::int),'total_rows',(c->>'n')::int,
      'blocker_evidence',jsonb_build_object('rows',app_private.gen_ms(((c->>'n')::int)/2),'line_count',1),
-     'independent_material_evidence',jsonb_build_object('rows',app_private.gen_pipeline(30)),'material_priority_v1','{"contract":"MATERIAL_PRIORITY_V1"}'::jsonb);
+     'independent_material_evidence',app_private.mev_stub(),'newest_refresh',(SELECT newest FROM app_private.fx_queue WHERE id=1),'oldest_refresh',(SELECT newest FROM app_private.fx_queue WHERE id=1),'material_priority_v1','{"contract":"MATERIAL_PRIORITY_V1"}'::jsonb);
 ${withQuantities ? ` ELSIF k='material_quantities' THEN
   IF coalesce(current_setting('request.jwt.claims',true)::jsonb->>'sub','') IS DISTINCT FROM '${OWNER}' THEN RETURN envelope||jsonb_build_object('status','WITHHELD','data',NULL); END IF;
   v:=periodic_private.material_quantities_v1(); s:='PARTIAL'; reason:='PLANNING_EVIDENCE_NOT_PHYSICAL_SHORTAGE';
@@ -64,6 +65,20 @@ CREATE TABLE app_private.material_readiness_control(singleton boolean PRIMARY KE
 INSERT INTO app_private.material_readiness_control(run_id,source_fingerprint) VALUES (108,'{"x":0}');
 ${COMMON}
 ${r1Bodies(0)}
+CREATE TABLE app_private.fx_queue(id int PRIMARY KEY, matched int, unmatched int, rm int, pm int, either_ int, bothg int, newest timestamptz);
+INSERT INTO app_private.fx_queue VALUES (1,6,4,3,2,4,1,'2026-12-25 06:10:00+00');
+CREATE TABLE app_private.fx_upstream(id text PRIMARY KEY, status text, ended_at timestamptz);
+INSERT INTO app_private.fx_upstream VALUES ('8','succeeded','2026-12-25 04:37:00+00'),('9','succeeded','2026-12-24 18:25:00+00'),('23','succeeded','2026-12-25 03:40:06+00');
+CREATE FUNCTION app_private.aqc_stub() RETURNS jsonb LANGUAGE sql STABLE AS $f$ SELECT jsonb_build_object('contract','PIPELINE_QUEUE_READINESS_V1','basis','EXACT_CURRENT_QUEUE_MATCH_NOT_PHYSICAL_STOPPAGE',
+ 'pipeline_observed_at',statement_timestamp(),'queue_month','2026-12-01','active_pipeline_rows',matched+unmatched,'matched_queue_rows',matched,'unmatched_rows',unmatched,'rm_gate_flagged',rm,'pm_gate_flagged',pm,
+ 'either_gate_flagged',either_,'both_gate_flagged',bothg,'newest_queue_refresh',newest,'oldest_queue_refresh',newest,
+ 'coverage_rows',jsonb_build_array(jsonb_build_object('primary_state','A','coverage','MATCHED_QUEUE_GATES','batches',matched),jsonb_build_object('primary_state','A','coverage','ABSENT_OTHER_OR_SNAPSHOT_LAG','batches',unmatched)),
+ 'physical_stoppage_count',NULL,'physical_stoppage_status','NOT_ESTABLISHED') FROM app_private.fx_queue WHERE id=1 $f$;
+CREATE FUNCTION app_private.mev_stub() RETURNS jsonb LANGUAGE sql STABLE AS $f$ SELECT jsonb_build_object('contract','INDEPENDENT_STAGE_MATERIAL_EVIDENCE_V1','serving_contract','MATERIAL_READINESS_SERVING_V1',
+ 'scope','CURRENT_ACTIVE_BATCHES','state','PLANNING_EVIDENCE_ONLY','rows',NULL,'rows_included',false,'active_batches',10,
+ 'stages',jsonb_build_array(jsonb_build_object('primary_state','A','batches',6),jsonb_build_object('primary_state','B','batches',4)),
+ 'physical_shortage_count',NULL,'work_stoppage_count',NULL,'ready_batch_count',NULL,
+ 'freshness',jsonb_build_object('run_id',(SELECT run_id FROM app_private.material_readiness_control WHERE singleton),'upstream',(SELECT jsonb_object_agg(id,jsonb_build_object('status',status,'ended_at',ended_at)) FROM app_private.fx_upstream))) $f$;
 CREATE FUNCTION periodic_private.render(a jsonb, b jsonb) RETURNS jsonb LANGUAGE sql AS $f$ SELECT '{"r":1}'::jsonb $f$;
 CREATE FUNCTION periodic_private.access_v1() RETURNS jsonb LANGUAGE sql STABLE AS $f$ SELECT '{}'::jsonb $f$;
 CREATE FUNCTION public.ei_periodic_report_context_v1(p_kind text, p_end date) RETURNS jsonb LANGUAGE sql STABLE AS $f$ SELECT jsonb_build_object('n',60,'to',p_end) $f$;
@@ -152,6 +167,33 @@ function expectNotOk(name, t, phase, baseline, rawSql) {
 }
 const mutate = (sql, undo, fn) => { psql(sql); try { fn(); } finally { psql(undo); } };
 
+// ---- the production rehearsal harness (pre3 + apply + post3 in one transaction that is rolled back) ------------------------------------------------------------------------
+function runRehearsal(t, migration, bl) {
+  let sql; try { sql = buildRehearsal(t, migration, bl, { compact: true }); } catch (e) { return { status: 99, j: null, stderr: String(e) }; }
+  const r = spawnSync("psql", ["-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-d", DB], { input: sql, encoding: "utf8", env });
+  const last = String(r.stdout).split(/\r?\n/).filter((l) => l.trim()).pop() || "";
+  let j = null; try { j = JSON.parse(last); } catch { /* not json */ }
+  return { status: r.status, j, stderr: r.stderr };
+}
+const rehOk = (r) => r.status === 0 && r.j && r.j.rehearsal.length === 3 && r.j.rehearsal.filter((x) => x.step !== "apply").every((x) => x.verdict === "R3_VERIFY_ALL_OK" && x.checks_run === x.checks_required)
+  && r.j.rehearsal.find((x) => x.step === "pre3").checks_run === 22 && r.j.rehearsal.find((x) => x.step === "post3").checks_run === 35;
+const persisted = () => psql("SELECT (to_regprocedure('periodic_private.compact_section_v1(text,jsonb)') IS NOT NULL)::text||'|'||(SELECT count(*) FROM supabase_migrations.schema_migrations)||'|'||(SELECT count(*) FROM app_private.r3_rollback_defs)").trim();
+function rehearsalCases(bl, applied) {
+  const mig = fs.readFileSync(MIGRATION_FILE, "utf8");
+  const before = persisted();
+  const same = (name) => note(persisted() === before, name + ": nothing committed (" + before + ")");
+  if (applied) { const r = runRehearsal(T, mig, ""); note(!rehOk(r), "rehearsal against a system where P3 is already applied does not succeed"); same("rehearsal on applied system"); return; }
+  const r1 = runRehearsal(T, mig, ""); note(rehOk(r1), "REHEARSAL pre3 + apply + post3 in one rolled-back transaction: both verdicts R3_VERIFY_ALL_OK (22 and 35 checks)", rehOk(r1) ? "" : JSON.stringify(r1.j || r1.stderr).slice(0, 400)); same("rehearsal 1");
+  const r2 = runRehearsal(T, mig, bl); note(rehOk(r2), "REHEARSAL with the baseline taken in an EARLIER transaction (the real cross-transaction condition)", rehOk(r2) ? "" : JSON.stringify(r2.j || r2.stderr).slice(0, 400)); same("rehearsal 2");
+  const b = bl.split("|"); const badBl = [b[0], b[1], b[2], "0".repeat(32), b[4], b[5], b[6]].join("|");
+  const r3 = runRehearsal(T, mig, badBl); note(!rehOk(r3), "rehearsal with an unexplained baseline difference does not succeed"); same("rehearsal 3");
+  const anchor = " RETURN envelope||jsonb_build_object(''status'',s,";
+  const r4 = runRehearsal(T, mig.replace(anchor, " RETURN envelope||jsonb_build_object(''status2'',s,"), ""); note(!rehOk(r4), "rehearsal with a migration whose patch anchor is missing does not succeed"); same("rehearsal 4");
+  const r5 = runRehearsal(T.replace("('P3E',5,5)", "('P3E',5,4)"), mig, ""); note(!rehOk(r5), "rehearsal with a tampered verifier manifest does not succeed"); same("rehearsal 5");
+  const r6 = runRehearsal(T.replace("DO $assert$", "DO $assert$"), mig.replace("RETURN lower(coalesce(nullif(current_setting('request.headers',true),'')", "RETURN true OR lower(coalesce(nullif(current_setting('request.headers',true),'')"), "");
+  note(!rehOk(r6), "rehearsal with a migration whose function text differs from the pinned image does not succeed (pin drift)"); same("rehearsal 6");
+}
+
 // pass 1: collect the ladder; pass 2: run the verifier on every state
 const snaps = {};
 buildStates(DB, (s) => { snaps[s] = snapshot(); });
@@ -168,9 +210,10 @@ buildStates(DB, (s) => {
       expectOk(`golden ${ph} (state ${st})`, T, ph, baseline);
     } else {
       const r = expectOk(`golden ${ph} (state ${st})`, T, ph);
-      if (ph === "pre3") { const m = (r.verdict?.line || "").match(/\d{4}-\d{2}-\d{2}\|\d+\|[0-9a-f]{32}\|[0-9a-f]{32}\|[0-9a-f]{32}/); baseline = m ? m[0] : ""; note(!!m, "pre3 prints a well-formed BASELINE line", baseline); }
+      if (ph === "pre3") { const m = (r.verdict?.line || "").match(/\d{4}-\d{2}-\d{2}\|\d+(\|[0-9a-f]{32}){5}/); baseline = m ? m[0] : ""; note(!!m, "pre3 prints a well-formed BASELINE line", baseline); }
     }
   }
+  if (s === 3) rehearsalCases(baseline, false);
   if (s === 5) runMutations();
 });
 
@@ -181,7 +224,7 @@ function runMutations() {
   expectNotOk("wrong response path: wrong contract key", T.replace("r->'data'->>'contract'='MATERIAL_REQUIREMENT_QUANTITIES_V1'", "r->>'contract'='MATERIAL_REQUIREMENT_QUANTITIES_V1'"), "post3", baseline);
   expectNotOk("wrong response path in the P3 check (mistyped section key)", T.replace(/pg_temp\.sect\(pg_temp\.baseline_end\(\),'pipeline','\{"x-report-encoding":"defaults-v1"\}'\)->'data' c\) x\$q\$\);\nSELECT pg_temp\.run\('P3C_material_shortages'/, "pg_temp.sect(pg_temp.baseline_end(),'pipeline','{\"x-report-encoding\":\"defaults-v1\"}')->'dat' c) x$q$);\nSELECT pg_temp.run('P3C_material_shortages'"), "post3", baseline);
   // 2. omitted checks
-  for (const id of ["F13", "K02", "I02", "R01", "P3C_pipeline", "P3D_material_shortages", "P3E", "T01"]) {
+  for (const id of ["F13", "K02", "I02", "R01", "P3C_pipeline", "P3D_material_shortages", "P3G_pipeline", "P3G_material_shortages", "P3H_pipeline", "P3H_material_shortages", "P3E", "T01"]) {
     const re = new RegExp(`SELECT pg_temp\\.run\\('${id}',[\\s\\S]*?\\);\\n+(?=SELECT pg_temp\\.run|-- )`);
     if (!re.test(T)) { note(false, `omitted ${id}: pattern`); continue; }
     expectNotOk(`omitted check ${id}`, T.replace(re, ""), "post3", baseline);
@@ -197,12 +240,12 @@ function runMutations() {
   expectNotOk("post3 without a baseline", T, "post3", "");
   expectNotOk("post3 with an unreplaced baseline token", null, null, null, T.replace("'@@PHASE@@'", "'post3'"));
   expectNotOk("post3 with a malformed baseline", null, null, null, T.replace("'@@PHASE@@'", "'post3'").replace("'@@BASELINE@@'", "'not-a-baseline'"));
-  { const b = baseline.split("|"); const wrong = [b[0], b[1], b[2], "0".repeat(32), b[4]].join("|"); expectNotOk("post3 with a baseline hash that differs without any source change (pipeline)", T, "post3", wrong);
-    const wrong2 = [b[0], b[1], b[2], b[3], "f".repeat(32)].join("|"); expectNotOk("post3 with a baseline hash that differs without any source change (material_shortages)", T, "post3", wrong2);
+  { const b = baseline.split("|"); const wrong = [b[0], b[1], b[2], "0".repeat(32), b[4], b[5], b[6]].join("|"); expectNotOk("post3 with a baseline hash that differs without any source change (pipeline)", T, "post3", wrong);
+    const wrong2 = [b[0], b[1], b[2], b[3], "f".repeat(32), b[5], b[6]].join("|"); expectNotOk("post3 with a baseline hash that differs without any source change (material_shortages)", T, "post3", wrong2);
     // a legitimate source change between baseline and post: the run id moved on => not comparable by hash, still proven lossless in-snapshot => accepted
-    const moved = [b[0], String(Number(b[1]) - 1), b[2], "0".repeat(32), "f".repeat(32)].join("|");
+    const moved = [b[0], String(Number(b[1]) - 1), b[2], "0".repeat(32), "f".repeat(32), b[5], b[6]].join("|");
     expectOk("post3 accepts a differing baseline ONLY when the source demonstrably changed since (run id moved)", T, "post3", moved);
-    const movedFp = [b[0], b[1], "e".repeat(32), "0".repeat(32), "f".repeat(32)].join("|");
+    const movedFp = [b[0], b[1], "e".repeat(32), "0".repeat(32), "f".repeat(32), b[5], b[6]].join("|");
     expectOk("post3 accepts a differing baseline when the live content fingerprint moved", T, "post3", movedFp);
   }
   expectNotOk("unknown phase", null, null, null, T.replace("'@@PHASE@@'", "'post9'").replace("'@@BASELINE@@'", "''"));
@@ -286,7 +329,40 @@ BEGIN RETURN CASE WHEN p_data ? 'rows' AND periodic_private.accepts_defaults_v1(
   mutate(`CREATE OR REPLACE FUNCTION periodic_private.accepts_defaults_v1() RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT coalesce(nullif(current_setting('request.headers',true),''),'x') <> '' $f$`, ad, () => expectNotOk("behaviour: a malformed or unknown header selects the compact form (pins re-derived)", derive(), "post3", baseline));
   // 12. source change versus unexplained difference
   mutate(`UPDATE app_private.material_readiness_control SET source_changed_at=now()`, `UPDATE app_private.material_readiness_control SET source_changed_at=NULL`, () => {
-    const b = baseline.split("|"); expectOk("a recorded source change makes a differing baseline not comparable (still proven in-snapshot)", T, "post3", [b[0], b[1], b[2], "0".repeat(32), "f".repeat(32)].join("|")); });
+    const b = baseline.split("|"); expectOk("a recorded source change makes a differing baseline not comparable (still proven in-snapshot)", T, "post3", [b[0], b[1], b[2], "0".repeat(32), "f".repeat(32), b[5], b[6]].join("|")); });
+  // 12b. the PRODUCTION conditions found on 2026-12-25: dynamic report metadata and live queue evidence
+  const bb = baseline.split("|");
+  mutate(`UPDATE app_private.fx_upstream SET ended_at=ended_at+interval '7 minutes', status='succeeded'`, `UPDATE app_private.fx_upstream SET ended_at=ended_at-interval '7 minutes'`,
+    () => expectOk("LEGITIMATE dynamic change: upstream job end times moved and the read time differs (the failure seen on production)", T, "post3", baseline));
+  mutate(`UPDATE app_private.fx_queue SET matched=5, unmatched=5, rm=2, pm=3, either_=4, bothg=1`, `UPDATE app_private.fx_queue SET matched=6, unmatched=4, rm=3, pm=2, either_=4, bothg=1`,
+    () => expectNotOk("live queue content changed with NO queue refresh and no run change: unexplained, fails", T, "post3", baseline));
+  mutate(`UPDATE app_private.fx_queue SET matched=5, unmatched=5, rm=2, pm=3, either_=4, bothg=1, newest=newest+interval '10 minutes'`, `UPDATE app_private.fx_queue SET matched=6, unmatched=4, rm=3, pm=2, either_=4, bothg=1, newest=newest-interval '10 minutes'`,
+    () => expectOk("live queue content changed WITH a queue refresh: explained source change, still proven in one snapshot", T, "post3", baseline));
+  mutate(`UPDATE app_private.fx_queue SET unmatched=3`, `UPDATE app_private.fx_queue SET unmatched=4`, () => expectNotOk("corruption of the dynamic block semantics (active rows not equal to the coverage rows)", T, "post3", baseline));
+  mutate(`UPDATE app_private.fx_queue SET bothg=2`, `UPDATE app_private.fx_queue SET bothg=1`, () => expectNotOk("corruption of the dynamic block semantics (both-gate count inconsistent)", T, "post3", baseline));
+  const MEV = psql(`SELECT pg_get_functiondef('app_private.mev_stub()'::regprocedure)`), AQC = psql(`SELECT pg_get_functiondef('app_private.aqc_stub()'::regprocedure)`);
+  const mevBad = (from, to, name) => { if (!MEV.includes(from)) note(false, name + ": anchor"); mutate(MEV.replace(from, to), MEV, () => expectNotOk(name, T, "post3", baseline)); };
+  mevBad("jsonb_object_agg(id,jsonb_build_object('status',status,'ended_at',ended_at)) FROM app_private.fx_upstream", "'{}'::jsonb", "corruption of the independent evidence: the upstream freshness block is empty");
+  mevBad("jsonb_build_object('status',status,'ended_at',ended_at)", "jsonb_build_object('status',status)", "corruption of the independent evidence: an upstream entry lacks its end time");
+  mevBad("(SELECT run_id FROM app_private.material_readiness_control WHERE singleton),'upstream'", "-1,'upstream'", "corruption of the independent evidence: freshness run id differs from the readiness run");
+  mevBad("'active_batches',10", "'active_batches',11", "corruption of the independent evidence: stage batches do not add up to the active batches");
+  mevBad("'physical_shortage_count',NULL", "'physical_shortage_count',0", "corruption of the independent evidence: a physical shortage count appears (never zero for unavailable)");
+  // the observed-at timestamp is excluded from the baseline hash, so a corrupt value must still be caught by the one-snapshot semantic check
+  mutate(AQC.replace("'pipeline_observed_at',statement_timestamp()", "'pipeline_observed_at','not a time'"), AQC, () => expectNotOk("corruption of the excluded observed-at field is still caught", T, "post3", baseline));
+  // corruption confined to the dynamic block, in the compact path only (pins re-derived: only the behavioural checks can catch it)
+  { const csd = psql(`SELECT pg_get_functiondef('periodic_private.compact_section_v1(text,jsonb)'::regprocedure)`).replace(/\r/g, "");
+    mutate(csd.replace("  RETURN v;\n EXCEPTION", "  IF v ? 'active_queue_coverage' THEN v:=jsonb_set(v,'{active_queue_coverage,unmatched_rows}','999'::jsonb); END IF;\n  RETURN v;\n EXCEPTION"), csd,
+      () => expectNotOk("corruption of active_queue_coverage in the compact form only (pins re-derived)", derive(), "post3", baseline)); }
+  // corruption confined to the dynamic block in the NO-HEADER path (the deployed function differs from the captured pre-image; pins re-derived)
+  { const sd = psql(`SELECT pg_get_functiondef('periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)'::regprocedure)`).replace(/\r/g, "");
+    const anchor = " RETURN envelope||jsonb_build_object('status',s";
+    if (!sd.includes(anchor)) note(false, "anchor for the no-header corruption");
+    mutate(sd.replace(anchor, " IF k='pipeline' THEN v:=jsonb_set(v,'{active_queue_coverage,matched_queue_rows}','1'::jsonb); END IF;\n" + anchor), sd,
+      () => expectNotOk("corruption of active_queue_coverage in the no-header (original) path (pins re-derived)", derive(), "post3", baseline)); }
+  mutate(`DELETE FROM app_private.r3_rollback_defs WHERE part=3`, `INSERT INTO app_private.r3_rollback_defs(part,signature,definition,def_md5,acl) SELECT 3,'periodic_private.section_v1(jsonb,jsonb,text,integer,integer,boolean)',definition,def_md5,acl FROM app_private.r3_rollback_defs WHERE part=2`,
+    () => expectNotOk("the captured pre-image is missing (no one-snapshot reference): fails", T, "post3", baseline));
+  // 12c. the production rehearsal harness itself
+  rehearsalCases(baseline, true);
   // 13. truncated verifier: the verdict row never appears
   expectNotOk("truncated script (verdict statements removed)", null, null, null, renderVerifier(T, "post3", baseline).split("-- ================================ verdict")[0] + "ROLLBACK;\n");
   // 14. every other phase also fails closed on a wrong state

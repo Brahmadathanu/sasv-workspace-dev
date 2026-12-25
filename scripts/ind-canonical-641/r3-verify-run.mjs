@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runner for scripts/ind-canonical-641/r3-deploy-verify.sql (#641 R3).  It only fills the two input tokens and refuses anything that is not a plain phase name or a baseline line.
 //   node r3-verify-run.mjs --phase post2                       -> prints the ready-to-run SQL (for an SQL API)
-//   node r3-verify-run.mjs --phase post3 --baseline "2026-12-24|108|<md5>|<md5>|<md5>" --exec   -> runs it through psql (PG* environment) and exits 0 only on R3_VERIFY_ALL_OK
+//   node r3-verify-run.mjs --phase post3 --baseline "2026-12-24|108|<fp md5>|<pipeline md5>|<material_shortages md5>|<pipeline marker>|<material_shortages marker>" --exec   -> runs it through psql (PG* environment) and exits 0 only on R3_VERIFY_ALL_OK
 // The baseline is the `baseline` column printed by the pre3 run.  Exit code 0 means the LAST row said exactly R3_VERIFY_ALL_OK; every other outcome (error, missing row, other text) is non-zero.
 import fs from "node:fs";
 import path from "node:path";
@@ -14,9 +14,9 @@ export const VERIFY_FILE = path.join(HERE, "r3-deploy-verify.sql");
 
 export function renderVerifier(text, phase, baseline = "") {
   if (!PHASES.includes(phase)) throw new Error(`unknown phase ${JSON.stringify(phase)}`);
-  if (baseline !== "" && !/^\d{4}-\d{2}-\d{2}\|\d+\|[0-9a-f]{32}\|[0-9a-f]{32}\|[0-9a-f]{32}$/.test(baseline)) throw new Error("the baseline is not in the expected format");
+  if (baseline !== "" && !/^\d{4}-\d{2}-\d{2}\|\d+(\|[0-9a-f]{32}){5}$/.test(baseline)) throw new Error("the baseline is not in the expected format");
   if (!text.includes("'@@PHASE@@'") || !text.includes("'@@BASELINE@@'")) throw new Error("the verifier does not contain both input tokens");
-  return text.replace("'@@PHASE@@'", `'${phase}'`).replace("'@@BASELINE@@'", `'${baseline}'`);
+  return text.replace("'@@PHASE@@'", () => `'${phase}'`).replace("'@@BASELINE@@'", () => `'${baseline}'`);
 }
 
 // parse psql -A -t output (tab separated); the final row is the verdict row: phase, verdict, ...
