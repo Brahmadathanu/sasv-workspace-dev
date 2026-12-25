@@ -21,7 +21,7 @@ const {
   recordQcLabDecision,
 } = require("./qc-preparation-workspace");
 const { readQcReport } = require("./qc-report-read");
-const { listQcReports, reserveQcReport, registerQcReport, verifyQcReportBytes } = require("./qc-report-upload");
+const { listQcReports } = require("./qc-report-upload");
 const { validateProductId, validateAccessToken, publicStatus } = require("./validate");
 const {
   assertAllowedEaushadhiRenderer,
@@ -68,9 +68,6 @@ const CHANNELS = Object.freeze({
   QC_PREP_RUN: "eaushadhi-worker:qc-prep-run",
   QC_LAB_DECISION: "eaushadhi-worker:qc-lab-decision",
   QC_REPORT_LIST: "eaushadhi-worker:qc-report-list",
-  QC_REPORT_RESERVE: "eaushadhi-worker:qc-report-reserve",
-  QC_REPORT_REGISTER: "eaushadhi-worker:qc-report-register",
-  QC_REPORT_VERIFY_BYTES: "eaushadhi-worker:qc-report-verify-bytes",
 });
 
 function errorPayload(error) {
@@ -394,42 +391,6 @@ function registerEaushadhiWorkerIpc({ app, ipcMain, BrowserWindow, shell }) {
   );
 
   ipcMain.handle(
-    CHANNELS.QC_REPORT_RESERVE,
-    withRendererGuard(async (_event, payload) => {
-      const productId = validateProductId(payload?.productId);
-      const accessToken = validateAccessToken(payload?.accessToken);
-      return reserveQcReport({
-        productId,
-        accessToken,
-        preparationId: payload?.preparationId,
-        expectedRowVersion: payload?.expectedRowVersion,
-        forceNew: payload?.forceNew === true,
-        fileSize: payload?.fileSize,
-        callRpc: callWorkerRpc,
-      });
-    }),
-  );
-
-  ipcMain.handle(
-    CHANNELS.QC_REPORT_REGISTER,
-    withRendererGuard(async (_event, payload) => {
-      const productId = validateProductId(payload?.productId);
-      const accessToken = validateAccessToken(payload?.accessToken);
-      return registerQcReport({
-        productId,
-        accessToken,
-        reservationId: payload?.reservationId,
-        expectedRowVersion: payload?.expectedRowVersion,
-        objectId: payload?.objectId,
-        originalFileName: payload?.originalFileName,
-        sha256: payload?.sha256,
-        fileSize: payload?.fileSize,
-        callRpc: callWorkerRpc,
-      });
-    }),
-  );
-
-  ipcMain.handle(
     CHANNELS.QC_PREPARATION_VERIFY_SOURCE,
     withRendererGuard(async (_event, payload) => {
       const productId = validateProductId(payload?.productId);
@@ -603,19 +564,6 @@ function registerEaushadhiWorkerIpc({ app, ipcMain, BrowserWindow, shell }) {
         rationale: payload?.rationale,
         attest: payload?.attest === true,
         callRpc: callWorkerRpc,
-      });
-    }),
-  );
-
-  ipcMain.handle(
-    CHANNELS.QC_REPORT_VERIFY_BYTES,
-    withRendererGuard(async (_event, payload) => {
-      const productId = validateProductId(payload?.productId);
-      const accessToken = validateAccessToken(payload?.accessToken);
-      return verifyQcReportBytes({
-        productId,
-        accessToken,
-        reservationId: payload?.reservationId,
       });
     }),
   );

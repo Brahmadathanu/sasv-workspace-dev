@@ -16,6 +16,10 @@ const FIELD_CLASS = Object.freeze({
 });
 
 const EXPECTED_PORTAL_PRODUCT_NAME = "Karpooradi Thailam";
+// Deliberate pilot safeguard (kept, not obsolete): Product 262 automation attaches exactly this governed file.
+// The canonical server naming (EA-CANON Stage 1, P%04d + product slug + V%02d) produces the identical string for Product 262's existing
+// approved copy, and the Stage 1 backfill registers that copy under it, so the lock holds before and after the migration.
+// A later approved-copy version (V02 ...) is intentionally NOT accepted by automation until the pilot lock is re-approved.
 const EXPECTED_APPROVED_COPY_NAME =
   "EAUSHADHI_P0262_KARPOORADI_THAILAM_APPROVED_PRODUCT_COPY_V01.pdf";
 

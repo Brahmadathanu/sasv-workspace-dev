@@ -17,14 +17,10 @@ import {
   createLatestRunner,
   createProgrammeApi,
   fallbackClassify,
-  inspectSupportPdf,
   issueReference,
-  mapVerifyResponse,
   prepareFingerprint,
-  registerFingerprint,
   validateInventory,
   validatePrepareInput,
-  validateRegisterInput,
   validateSummary,
 } from "../public/shared/js/eaushadhi-programme-api.js";
 import {
@@ -37,7 +33,6 @@ import {
   describeNextAction,
   describeOverallStatus,
   describeStage,
-  describeVerifyOutcome,
   formatIst,
   formatPercent,
   partitionDrilldown,
@@ -46,14 +41,10 @@ import {
   LEGACY_WORKLIST_262,
   inventoryPage,
   item,
-  pdfFile,
   prepareResponse,
   product262,
-  proprietaryMissingSupport,
-  readinessWithDetail,
-  registerResponse,
+  proprietaryMissingCopy,
   summary,
-  supportDetail,
 } from "./eaushadhi-client-fixtures.mjs";
 
 const KEY = "11111111-2222-4333-8444-555555555555";
@@ -123,7 +114,7 @@ test("cursor and offset are never mixed; limit and filters are validated before 
 
 test("readiness, summary, classify use exact parameter names", async () => {
   const { api, calls } = harness(async (name) => {
-    if (name === "rpc_eaushadhi_product_readiness_v1") return { data: readinessWithDetail(item(7), supportDetail({ applies: false }), {}) };
+    if (name === "rpc_eaushadhi_product_readiness_v1") return { data: { ...item(7), as_of: "2026-12-25T09:00:00+00:00" } };
     if (name === "rpc_eaushadhi_programme_summary_v1") return { data: summary() };
     return { data: { class: "STALE_ROW_VERSION", retryable: true } };
   });
@@ -223,7 +214,7 @@ test("every blocker category and every known next-action has readable copy", () 
   for (const c of ["IDENTITY", "MISSING_DATA", "PENDING_VERIFICATION", "PENDING_APPROVAL", "STALE", "EXECUTION", "IN_FLIGHT"]) {
     assert.ok(describeBlocker({ category: c, code: "X" }).categoryLabel.length > 0);
   }
-  for (const code of ["RESOLVE_PRODUCT_IDENTITY", "RECONCILE_PORTAL_OUTCOME", "PREPARE_SOURCE_DATA", "REGISTER_REQUIRED_DOCUMENT", "VERIFY_DOCUMENT_INTEGRITY", "VERIFY_TERMINOLOGY_MAPPING", "REVERIFY_CHANGED_CONTENT", "SAVE_FOR_REVIEW", "APPROVE_BY_DIFFERENT_APPROVER", "ENTER_PORTAL_PRODUCT_DETAILS", "VERIFY_PORTAL_PRODUCT_DETAILS", "ENTER_PORTAL_COMPOSITION", "VERIFY_PORTAL_COMPOSITION", "ENTER_PORTAL_QC_REGISTER", "VERIFY_PORTAL_QC_REGISTER", "NONE"]) {
+  for (const code of ["RESOLVE_PRODUCT_IDENTITY", "RECONCILE_PORTAL_OUTCOME", "PREPARE_SOURCE_DATA", "REGISTER_REQUIRED_DOCUMENT", "VERIFY_TERMINOLOGY_MAPPING", "REVERIFY_CHANGED_CONTENT", "SAVE_FOR_REVIEW", "APPROVE_BY_DIFFERENT_APPROVER", "ENTER_PORTAL_PRODUCT_DETAILS", "VERIFY_PORTAL_PRODUCT_DETAILS", "ENTER_PORTAL_COMPOSITION", "VERIFY_PORTAL_COMPOSITION", "ENTER_PORTAL_QC_REGISTER", "VERIFY_PORTAL_QC_REGISTER", "NONE"]) {
     assert.equal(describeNextAction(code).known, true, code);
   }
   assert.ok(!Object.keys(describeNextAction("NONE")).includes("submit"));
@@ -244,7 +235,7 @@ test("Product 262: legacy worklist DONE never overrides the server EXECUTION_BLO
   assert.equal(qc.portalVerified, false);
   assert.equal(describeStage(p.product_details).portalVerified, true);
   assert.ok(p.blockers.some((b) => b.code === "AMBIGUOUS_SAVE_UNRECONCILED"));
-  assert.ok(p.blockers.some((b) => b.code === "SHELF_LIFE_SUPPORT_DOCUMENT_MISSING"), "document and QC blockers are both reported");
+  assert.equal(p.blockers.length, 1, "only the portal-outcome blocker is reported; there is no support-document blocker any more");
 });
 
 test("stage readiness is not execution authority", () => {
@@ -386,118 +377,6 @@ const REG = {
   idempotencyKey: KEY,
 };
 
-test("register sends exactly the nine deployed named parameters on the governed path", async () => {
-  const { api, calls } = harness(async () => ({ data: registerResponse({ productId: 262 }) }));
-  const res = await api.registerSupportingDocument(REG);
-  assert.deepEqual(Object.keys(calls[0].args), ["p_product_id", "p_storage_path", "p_original_file_name", "p_mime_type", "p_file_size_bytes", "p_content_sha256", "p_expected_current_asset_id", "p_reason", "p_idempotency_key"]);
-  assert.equal(calls[0].args.p_storage_path, "supporting-document/262/karpooradi-shelf-life.pdf");
-  assert.equal(calls[0].args.p_expected_current_asset_id, null);
-  assert.equal(res.resultingStatus, "REGISTERED_UNVERIFIED");
-});
-
-test("register input is refused client-side for wrong type, name, size, digest, path, reason", () => {
-  assert.throws(() => validateRegisterInput({ ...REG, mimeType: "image/png" }), /Only PDF/);
-  assert.throws(() => validateRegisterInput({ ...REG, originalFileName: "notes.txt" }), /ending in \.pdf/);
-  assert.throws(() => validateRegisterInput({ ...REG, originalFileName: "a b.pdf" }), ProgrammeInputError);
-  assert.throws(() => validateRegisterInput({ ...REG, fileSizeBytes: 0 }), /empty/);
-  assert.throws(() => validateRegisterInput({ ...REG, fileSizeBytes: 20 * 1024 * 1024 + 1 }), /20 MiB/);
-  assert.throws(() => validateRegisterInput({ ...REG, contentSha256: "xyz" }), /digest/);
-  assert.throws(() => validateRegisterInput({ ...REG, storagePath: "supporting-document/1/karpooradi-shelf-life.pdf" }), /governed location/);
-  assert.throws(() => validateRegisterInput({ ...REG, reason: "short" }), /at least 10/);
-  assert.throws(() => validateRegisterInput({ ...REG, expectedCurrentAssetId: 0 }), /current document reference/);
-  assert.equal(validateRegisterInput({ ...REG, fileSizeBytes: 20 * 1024 * 1024 }).fileSizeBytes, 20 * 1024 * 1024);
-});
-
-test("stale current asset (409 / P0001 STALE_ROW_VERSION) is surfaced as an error carrying the SQLSTATE, never overwritten", async () => {
-  const { api } = harness(async () => ({ error: { code: "P0001", message: "STALE_ROW_VERSION: the current supporting document changed; reload and retry" } }));
-  await assert.rejects(api.registerSupportingDocument({ ...REG, expectedCurrentAssetId: 41 }), (e) => {
-    assert.equal(e.sqlstate, "P0001");
-    assert.equal(fallbackClassify(e.message, e.sqlstate).class, "STALE_ROW_VERSION");
-    return true;
-  });
-});
-
-test("same intent registers with the same key; a changed file or reason is a different intent", () => {
-  assert.equal(registerFingerprint(REG), registerFingerprint({ ...REG }));
-  assert.notEqual(registerFingerprint(REG), registerFingerprint({ ...REG, contentSha256: "b".repeat(64) }));
-  assert.notEqual(registerFingerprint(REG), registerFingerprint({ ...REG, expectedCurrentAssetId: 5 }));
-});
-
-test("PDF screening: wrong type, bad header, empty, oversize and bad name are all refused before upload", async () => {
-  assert.equal((await inspectSupportPdf(pdfFile("good-file.pdf"))).ok, true);
-  assert.match((await inspectSupportPdf(pdfFile("good-file.pdf", { type: "image/png" }))).problems.join(" "), /PDF/);
-  assert.match((await inspectSupportPdf(pdfFile("good-file.pdf", { body: "NOTAPDF-CONTENT" }))).problems.join(" "), /PDF header/);
-  assert.match((await inspectSupportPdf(pdfFile("bad name.pdf"))).problems.join(" "), /File name/);
-  assert.match((await inspectSupportPdf(pdfFile("good-file.pdf", { body: "" }))).problems.join(" "), /empty/);
-  const big = { ...pdfFile("big-file.pdf"), size: 20 * 1024 * 1024 + 1 };
-  assert.match((await inspectSupportPdf(big)).problems.join(" "), /20 MiB/);
-  assert.equal((await inspectSupportPdf(null)).ok, false);
-});
-
-/* ---------------------------------- Edge verifier ---------------------------------- */
-
-test("Edge verify: exact method, URL, headers, body, credentials; JWT never persisted", async () => {
-  const h = harness(async () => ({ data: null }));
-  harness.nextFetch = async () => new Response(JSON.stringify({ ok: true, success: true, asset_id: 5, integrity_status: "VERIFIED_BYTES" }), { status: 200 });
-  const out = await h.api.verifySupportingDocument({ productId: 262, assetId: 5 });
-  assert.equal(h.fetches.length, 1);
-  const { url, init } = h.fetches[0];
-  assert.equal(url, "https://example.test/functions/v1/eaushadhi-support-doc-verify");
-  assert.equal(init.method, "POST");
-  assert.deepEqual(init.headers, { Authorization: "Bearer user-jwt", apikey: "anon-public-key", "Content-Type": "application/json" });
-  assert.equal(init.body, JSON.stringify({ product_id: 262, asset_id: 5 }));
-  assert.equal(init.credentials, "omit");
-  assert.equal(out.kind, "VERIFIED_BYTES");
-  assert.equal(out.recordedOutcome, "VERIFIED");
-  assert.doesNotMatch(JSON.stringify(out), /user-jwt/);
-});
-
-test("Edge verify: no token sends no request", async () => {
-  const h = harness(async () => ({ data: null }), { token: null });
-  const out = await h.api.verifySupportingDocument({ productId: 1, assetId: 2 });
-  assert.equal(out.kind, "SIGN_IN_REQUIRED");
-  assert.equal(h.fetches.length, 0);
-  await assert.rejects(h.api.verifySupportingDocument({ productId: 0, assetId: 2 }), ProgrammeInputError);
-});
-
-test("Edge verify: every documented status maps to the exact server result name and a refresh decision", () => {
-  const cases = [
-    [200, { ok: true, already_checked: true, integrity_status: "VERIFIED_BYTES", state: "VERIFIED" }, "ALREADY_CHECKED", "VERIFIED", true],
-    [200, { ok: true, integrity_status: "VERIFIED_BYTES" }, "VERIFIED_BYTES", "VERIFIED", true],
-    [200, { ok: true, integrity_status: "BYTES_MISMATCH" }, "BYTES_MISMATCH", "MISMATCH", true],
-    [401, { code: "UNAUTHENTICATED" }, "SIGN_IN_REQUIRED", "NONE", false],
-    [403, { ok: false, code: "FORBIDDEN" }, "FORBIDDEN", "NONE", false],
-    [404, { ok: false, code: "SUPPORT_DOCUMENT_NOT_CURRENT" }, "NOT_CURRENT", "NONE", true],
-    [404, { ok: false, code: "OBJECT_MISSING" }, "OBJECT_MISSING", "NONE", true],
-    [409, { ok: false, code: "SUPPORT_DOCUMENT_INACTIVE" }, "SUPPORT_DOCUMENT_INACTIVE", "NONE", true],
-    [409, { ok: false, code: "OBJECT_MISSING", state: "OBJECT_MISSING" }, "OBJECT_MISSING", "NONE", true],
-    [409, { ok: false, code: "OBJECT_CHANGED" }, "OBJECT_CHANGED", "NONE", true],
-    [409, { ok: false, code: "ASSET_NOT_VERIFIABLE" }, "ASSET_NOT_VERIFIABLE", "NONE", true],
-    [409, { ok: false, code: "INVALID_TRANSITION" }, "INVALID_TRANSITION", "NONE", true],
-    [409, { ok: false, code: "RECORD_FAILED" }, "RECORD_FAILED", "NONE", true],
-    [422, { ok: false, code: "NOT_A_PDF" }, "NOT_A_PDF", "NONE", false],
-    [500, { ok: false, code: "INTERNAL_ERROR" }, "UNKNOWN_OUTCOME", "UNKNOWN", true],
-    [502, null, "UNKNOWN_OUTCOME", "UNKNOWN", true],
-  ];
-  for (const [status, body, kind, recorded, refresh] of cases) {
-    const m = mapVerifyResponse(status, body);
-    assert.equal(m.kind, kind, `${status} ${JSON.stringify(body)}`);
-    assert.equal(m.recordedOutcome, recorded, `${status} recorded`);
-    assert.equal(m.refresh, refresh, `${status} refresh`);
-    assert.ok(describeVerifyOutcome(m).title.length > 0);
-  }
-  assert.equal(mapVerifyResponse(404, { code: "OBJECT_MISSING" }).kind, "OBJECT_MISSING");
-  assert.notEqual(mapVerifyResponse(200, { ok: true, integrity_status: "BYTES_MISMATCH" }).recordedOutcome, "VERIFIED", "a recorded mismatch is not success");
-});
-
-test("Edge verify: a network failure is an unknown outcome that forces a refresh, never success", async () => {
-  const api = createProgrammeApi({ rpc: async () => ({}), getAccessToken: async () => "t", functionsBaseUrl: "https://x.test/f", anonKey: "k", fetch: async () => { throw new TypeError("network"); } });
-  const out = await api.verifySupportingDocument({ productId: 1, assetId: 2 });
-  assert.deepEqual([out.kind, out.refresh, out.recordedOutcome], ["UNKNOWN_OUTCOME", true, "UNKNOWN"]);
-});
-
-/* ---------------------------------- errors / roles ---------------------------------- */
-
 test("error classification: server class used; failure falls back safely, never recurses, never throws", async () => {
   let classifyCalls = 0;
   const { api } = harness(async (name) => {
@@ -522,7 +401,7 @@ test("error classification: server class used; failure falls back safely, never 
 test("retryable never means automatic retry: the adapter never calls a mutation twice", async () => {
   let n = 0;
   const { api } = harness(async () => { n += 1; return { error: { code: "P0001", message: "STALE_ROW_VERSION: x" } }; });
-  await assert.rejects(api.registerSupportingDocument(REG));
+  await assert.rejects(api.prepareStageRows({ productIds: [1], reason: "A reason that is long enough", idempotencyKey: KEY }));
   assert.equal(n, 1);
 });
 
@@ -555,12 +434,41 @@ test("dates are shown in IST and never fabricated", () => {
 test("the adapter has no path to forbidden actions: no submit, service role, direct table or native-save naming", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../public/shared/js/eaushadhi-programme-api.js", import.meta.url), "utf8");
-  assert.doesNotMatch(src, /service_role|SERVICE_ROLE|supabase\.from\(|\.from\(["\x27]|rpc_eaushadhi_support_doc_(record|byte_check)|SaveData|SUBMIT\b/);
-  assert.equal([...src.matchAll(/"(rpc_eaushadhi_[a-z_0-9]+)"/g)].map((m) => m[1]).sort().join(), ["rpc_eaushadhi_error_classify_v1", "rpc_eaushadhi_prepare_stage_rows_v1", "rpc_eaushadhi_product_inventory_v1", "rpc_eaushadhi_product_readiness_v1", "rpc_eaushadhi_programme_summary_v1", "rpc_eaushadhi_register_supporting_document_v1"].join());
+  assert.doesNotMatch(src, /service_role|SERVICE_ROLE|supabase\.from\(|\.from\(["\x27]|rpc_eaushadhi_support|SaveData|SUBMIT\b/);
+  assert.equal([...src.matchAll(/"(rpc_eaushadhi_[a-z_0-9]+)"/g)].map((m) => m[1]).sort().join(), ["rpc_eaushadhi_error_classify_v1", "rpc_eaushadhi_prepare_stage_rows_v1", "rpc_eaushadhi_product_inventory_v1", "rpc_eaushadhi_product_readiness_v1", "rpc_eaushadhi_programme_summary_v1"].join());
 });
 
-test("proprietary fixture: missing support document is a document blocker with the document next action", () => {
-  const p = validateInventory(inventoryPage([proprietaryMissingSupport(77)])).items[0];
+test("a Proprietary product needs exactly one product attachment (the approved copy); there is no shelf-life support document requirement", () => {
+  const p = validateInventory(inventoryPage([proprietaryMissingCopy(77)])).items[0];
   assert.equal(describeNextAction(p.next_required_action).tab, "documents");
-  assert.equal(describeDocumentState(p.attachment_status.shelf_life_support_document).label, "Missing");
+  assert.equal(p.attachment_status.required_count, 1);
+  assert.equal(describeDocumentState(p.attachment_status.approved_product_copy).label, "Missing");
+  assert.ok(!("shelf_life_support_document" in p.attachment_status) && !("supporting_document_detail" in p.attachment_status), "the retired support fields are not part of the contract");
+  assert.equal(describeBlocker({ category: "MISSING_DATA", code: "SHELF_LIFE_SUPPORT_DOCUMENT_MISSING" }).known, false, "the retired blocker has no copy");
+});
+
+test("every blocker code seen in the live programme has plain staff guidance (live acceptance 2026-12-23)", () => {
+  const liveCodes = ["APPROVED_FORMULATION_MISSING", "COMPOSITION_TITLE_MISSING", "CONTROLLED_DECLARATION_UNVERIFIED", "DISEASES_CONDITIONS_MISSING",
+    "PHARMACOLOGICAL_ACTION_MISSING", "DOSAGE_FORM_MISSING", "MEDICINE_CLASS_MISSING", "SUBTYPE_MISSING", "SYSTEM_MISSING", "BLOCKING_RECONCILIATION_ISSUE"];
+  for (const code of liveCodes) {
+    const b = describeBlocker({ category: "MISSING_DATA", code });
+    assert.equal(b.known, true, code);
+    assert.ok(!/not described by this version/.test(b.action), code);
+  }
+});
+
+test("prepare-data next step names the open part and does not pretend nothing exists (Product 148, live fine-tune 2026-12-23)", async () => {
+  const M = await import("../public/shared/js/eaushadhi-programme-model.js");
+  const started = M.describeNextAction("PREPARE_SOURCE_DATA", {
+    product_details: { preparation_status: "IN_PREPARATION" },
+    composition: { preparation_status: "IN_PREPARATION" },
+    qc_register: { preparation_status: "NO_SOURCE" },
+  });
+  assert.equal(started.label, "Complete the data preparation");
+  assert.match(started.detail, /Product Details: in preparation/);
+  assert.match(started.detail, /QC Register: no source data yet/);
+  const fresh = M.describeNextAction("PREPARE_SOURCE_DATA", { product_details: { preparation_status: "NOT_STARTED" }, composition: { preparation_status: "NOT_STARTED" }, qc_register: { preparation_status: "NO_SOURCE" } });
+  assert.equal(fresh.label, "Prepare the source data");
+  assert.equal(M.describeNextAction("PREPARE_SOURCE_DATA").label, "Prepare the source data");
+  assert.equal(M.describeNextAction("PREPARE_SOURCE_DATA", { product_details: { preparation_status: "PREPARED" }, composition: { preparation_status: "PREPARED" }, qc_register: { preparation_status: "PREPARED" } }).detail, M.NEXT_ACTION_COPY.PREPARE_SOURCE_DATA.detail);
 });

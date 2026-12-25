@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const root = new URL("../../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8");
@@ -41,7 +42,7 @@ function sandbox() {
 }
 
 test("the protected service worker is unchanged and the queue module is network-first while its child module is cache-first", () => {
-  const diff = execFileSync("git", ["diff", "--name-only", "origin/main", "--", "public/sw.js"], { cwd: new URL(".", root).pathname }).toString().trim();
+  const diff = execFileSync("git", ["diff", "--name-only", "origin/main", "--", "public/sw.js"], { cwd: fileURLToPath(new URL(".", root)) }).toString().trim();
   assert.equal(diff, "", "public/sw.js is protected and not edited");
   const sw = read("public/sw.js");
   assert.match(sw, /\|production-execution-queue\|/, "the queue module is in the network-first list");

@@ -38,7 +38,8 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
 const PAGE = `${base}/shared/e-aushadhi-review-control.html`;
-const MARK = "validateSupportingDocumentDetail";
+// Markers present only in the NEW tree: the shared report card module and the reference-only report block of the QC Register.
+const MARK = "createStabilityReportUi";
 
 const browser = await chromium.launch({ executablePath: exe, headless: true });
 try {
@@ -48,8 +49,8 @@ try {
   await page.route("**/*", (route) => (route.request().url().startsWith(base) ? route.continue() : route.abort()));
   const text = (p) => page.evaluate(async (u) => (await fetch(u)).text(), p);
   const sig = async () => ({
-    api: (await text("/shared/js/eaushadhi-programme-api.js")).includes(MARK),
-    ui: !(await text("/shared/js/eaushadhi-programme-ui.js")).includes("sessionStorage.getItem(`${HINT_PREFIX}") && (await text("/shared/js/eaushadhi-programme-ui.js")).includes("purgeLegacyHintKeys"),
+    api: (await text("/shared/js/eaushadhi-documents-ui.js")).includes(MARK),
+    ui: (await text("/shared/js/eaushadhi-qc-register-ui.js")).includes("qcr-report-reference"),
     css: (await text("/shared/css/sasv-eaushadhi-review.css")).includes("eap-facts--doc"),
   });
 

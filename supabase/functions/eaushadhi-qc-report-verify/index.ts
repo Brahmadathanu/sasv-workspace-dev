@@ -1,4 +1,5 @@
-// WP-07 B2: server-side byte verification of a registered QC test report.
+// WP-07 B2 / EA-CANON Stage 1: the ONE server-side byte verifier for every governed e-Aushadhi document (stability report or approved product copy).
+// The role follows the document kind: QC_EDITOR for a stability report, DOCUMENT_EDITOR for an approved product copy.
 // Deploy with verify_jwt = true. Service role is used only inside this function.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -49,9 +50,15 @@ Deno.serve(async (req: Request) => {
   if (permError || typeof actor !== "string" || !UUID_RE.test(actor)) {
     return json(403, { ok: false, code: "FORBIDDEN" });
   }
-  // 1b. Responsibility (EA-NATIVE-PREP): once the owner switches enforcement on, byte verification needs the QC_EDITOR responsibility. No-op while it is off.
-  const { error: respError } = await asCaller.rpc("rpc_eaushadhi_require_responsibility_v1", { p_role: "QC_EDITOR" });
-  if (respError) return json(403, { ok: false, code: "FORBIDDEN" });
+  // 1b. Responsibility (EA-NATIVE-PREP): once the owner switches enforcement on, byte verification needs the responsibility of the document kind.
+  //     The kind is only known after the server-side lookup, so this pre-check admits a holder of either role; step 2b then enforces the exact one.
+  //     No-op while enforcement is off.
+  const [qcResp, docResp] = await Promise.all([
+    asCaller.rpc("rpc_eaushadhi_require_responsibility_v1", { p_role: "QC_EDITOR" }),
+    asCaller.rpc("rpc_eaushadhi_require_responsibility_v1", { p_role: "DOCUMENT_EDITOR" }),
+  ]);
+  const mayVerify: Record<string, boolean> = { STABILITY_REPORT: !qcResp.error, APPROVED_PRODUCT_COPY: !docResp.error };
+  if (!mayVerify.STABILITY_REPORT && !mayVerify.APPROVED_PRODUCT_COPY) return json(403, { ok: false, code: "FORBIDDEN" });
 
   // 2. Resolve the reservation server-side (client never supplies bucket/path/object).
   const svc = createClient(SUPABASE_URL, SERVICE_KEY, {
@@ -62,6 +69,11 @@ Deno.serve(async (req: Request) => {
   });
   if (targetError) return json(500, { ok: false, code: "TARGET_LOOKUP_FAILED" });
   if (!target || target.product_id !== productId) return json(404, { ok: false, code: "RESERVATION_NOT_FOUND" });
+  // 2b. The exact responsibility for this document kind (the recorder re-checks it again at the moment of recording).
+  if (target.document_kind !== "STABILITY_REPORT" && target.document_kind !== "APPROVED_PRODUCT_COPY") {
+    return json(409, { ok: false, code: "DOCUMENT_KIND_UNSUPPORTED" });
+  }
+  if (!mayVerify[target.document_kind as string]) return json(403, { ok: false, code: "FORBIDDEN" });
   if (target.status !== "REGISTERED") {
     return json(409, { ok: false, code: "RESERVATION_NOT_REGISTERED", status: target.status });
   }
@@ -71,6 +83,7 @@ Deno.serve(async (req: Request) => {
       ok: true,
       already_checked: true,
       reservation_id: target.reservation_id,
+      document_kind: target.document_kind,
       integrity_status: target.integrity_status,
       document_asset_id: target.document_asset_id,
       verified_sha256: target.verified_sha256,
@@ -86,7 +99,7 @@ Deno.serve(async (req: Request) => {
   const header = bytes.length >= 5 &&
     bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d; // "%PDF-"
 
-  // 4. Record outcome atomically (object id/version re-checked under row lock; 2 MB enforced there).
+  // 4. Record outcome atomically (object id/version re-checked under row lock; the single server size constant, 2 MiB, enforced there).
   const { data: result, error: recordError } = await svc.rpc("rpc_eaushadhi_qc_report_record_byte_check_v1", {
     p_reservation_id: reservationId,
     p_actor: actor,
@@ -97,7 +110,7 @@ Deno.serve(async (req: Request) => {
     p_pdf_header_ok: header,
   });
   if (recordError) {
-    // The recorder re-checks the actor's QC_EDITOR responsibility at the moment of recording (a revocation after the pre-check above is honoured).
+    // The recorder re-checks the actor's responsibility for the document kind at the moment of recording (a revocation after the pre-check above is honoured).
     if (recordError.code === "42501") return json(403, { ok: false, code: "FORBIDDEN" });
     const code = recordError.code === "40001" ? "OBJECT_CHANGED" : "RECORD_FAILED";
     return json(409, { ok: false, code, sqlstate: recordError.code ?? null });

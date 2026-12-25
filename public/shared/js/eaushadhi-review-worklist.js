@@ -139,11 +139,9 @@ export const TECHNICAL_LABELS = new Set([
 
 export const NAV_IDS = new Set([
   "backToQueueBtn",
-  "refreshBtn",
   "homeBtn",
   "worklistRefresh",
   "worklistClear",
-  "openReferenceDictionaryBtn",
 ]);
 
 export const SECRET_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|\b[0-9a-f]{64}\b|UI build|\bsha-?256\b|\bfingerprint\b|\brow_version\b|hub-cache-v\d+/i;
@@ -548,6 +546,8 @@ export function setActionState(button, { enabled, reason } = {}) {
   button.disabled = true;
   button.setAttribute("aria-disabled", "true");
   button.title = reason || "";
+  // The reason for this control is already shown once, elsewhere on the screen (a section hint or a note), so no second line is added.
+  if (button.hasAttribute?.("data-reason-elsewhere")) return;
   if (existing?.classList?.contains("disabled-reason")) {
     existing.hidden = false;
     existing.textContent = reason || "";
@@ -650,6 +650,7 @@ export function placeTechnicalDrawer(root, { isApprover = false, cacheName = CAC
     });
     return;
   }
+  if (!top.length) return; // nothing technical on this tab: no empty drawer
   const doc = root.ownerDocument || globalThis.document;
   const details = doc.createElement("details");
   details.id = "techDrawer";

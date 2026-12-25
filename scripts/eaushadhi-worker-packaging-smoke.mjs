@@ -205,8 +205,8 @@ if (existsSync(asarPath)) {
         assert(reviewHtml.includes('id="btnWorkerRecheckLogin"'), "packaged Review HTML has Recheck Login");
         assert(reviewHtml.includes("Recheck Login"), "packaged Recheck Login copy is present");
         assert(reviewHtml.includes('id="eaWorkerMenu"'), "packaged Review HTML has worker overflow menu");
-        assert(reviewHtml.indexOf('id="eaWorkerToolbar"') < reviewHtml.indexOf('id="refreshBtn"'), "packaged worker toolbar is left of Refresh");
-        assert(reviewHtml.indexOf('id="eaWorkerMenu"') < reviewHtml.indexOf('id="refreshBtn"'), "packaged worker menu is left of Refresh");
+        assert(reviewHtml.indexOf('id="eaWorkerToolbar"') < reviewHtml.indexOf('id="homeBtn"'), "packaged worker toolbar is left of HOME");
+        assert(reviewHtml.indexOf('id="eaWorkerMenu"') < reviewHtml.indexOf('id="homeBtn"'), "packaged worker menu is left of HOME");
       }
     } catch (error) {
       console.warn("preload extract skipped:", error.message);

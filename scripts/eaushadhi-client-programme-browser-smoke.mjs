@@ -37,6 +37,12 @@ const MATRIX = [
   [320, 640, "320x640"],
 ];
 
+/** On a phone the section tabs are a drop-down; on wider screens they are buttons. */
+async function gotoTab(page, tab) {
+  if (await page.locator("#eapTabSelect").isVisible()) await page.selectOption("#eapTabSelect", tab);
+  else await page.click(`#wf-tab-${tab}`);
+}
+
 async function noOverflow(page, label) {
   const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, bw: document.body.scrollWidth }));
   check(m.sw <= m.cw + 1 && m.bw <= m.cw + 1, `${label}: no page-level horizontal overflow`, JSON.stringify(m));
@@ -62,23 +68,29 @@ async function viewportMatrix() {
     const h = await launchHarness({ viewport: { width: w, height: hgt } });
     try {
       await h.open();
-      await h.page.waitForSelector(".eap-stat-grid");
+      await h.page.waitForSelector(".eap-insights");
       await noOverflow(h.page, `${label} overview`);
       if (w === 1440 || w === 390 || w === 1093) await shot(h.page, `overview-${w}x${hgt}`, { w, h: hgt });
       const vis = await h.page.evaluate(() => ({
         rail: getComputedStyle(document.getElementById("eaRail")).display !== "none",
-        sel: getComputedStyle(document.getElementById("eaNavSelBtn")).display !== "none",
+        sel: getComputedStyle(document.getElementById("eaNavSelBtn").parentElement).display !== "none",
         toggle: getComputedStyle(document.getElementById("eaRailToggle")).display !== "none",
-        label: getComputedStyle(document.querySelector(".eap-rail-label")).position,
+        label: getComputedStyle(document.querySelector(".eap-rail-label")).display,
       }));
-      if (w >= 1100) check(vis.rail && !vis.sel && !vis.toggle && vis.label === "static", `${label}: labelled left rail`);
-      else if (w >= 700) check(vis.rail && vis.toggle && !vis.sel && vis.label === "absolute", `${label}: icon rail with drawer toggle`);
+      if (w >= 1100) check(vis.rail && !vis.sel && !vis.toggle && vis.label === "block", `${label}: labelled left rail`);
+      else if (w >= 700) check(vis.rail && vis.toggle && !vis.sel && vis.label === "none", `${label}: icon rail with drawer toggle`);
       else check(!vis.rail && vis.sel, `${label}: section selector replaces rail`);
-      for (const view of ["products", "review", "outstanding", "activity"]) {
-        if (w >= 700) await h.page.click(`#eaRailList [data-nav="${view}"]`);
+      for (const view of ["products", "outstanding", "activity"]) {
+        const nested = view === "outstanding";
+        const railView = nested ? "overview" : view;
+        if (w >= 700) await h.page.click(`#eaRailList [data-nav="${railView}"]`);
         else {
           await h.page.click("#eaNavSelBtn");
-          await h.page.click(`#eaNavSheetList [data-nav="${view}"]`);
+          await h.page.click(`#eaNavSheetList [data-nav="${railView}"]`);
+        }
+        if (nested) {
+          await h.page.waitForSelector('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
+          await h.page.click('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
         }
         await h.page.waitForSelector(`#programmeView [data-view="${view}"]`);
         if (view === "products") await h.page.waitForSelector(".eap-table--products");
@@ -101,16 +113,16 @@ async function overviewAndDrilldown() {
   const h = await launchHarness();
   try {
     await h.open();
-    await h.page.waitForSelector(".eap-stat-grid");
+    await h.page.waitForSelector(".eap-insights");
     check(rpcCalls(h, "rpc_eaushadhi_programme_summary_v1").length === 1, "overview loads the summary exactly once");
-    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").length === 0, "overview does not load the product list");
+    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").every((c) => c.args.p_limit <= 3), "overview reads only a few example products per status, never the product list");
     const text = await h.page.innerText("#eapOverviewBody");
-    check(/931 licensed products/.test(text) && /No product is complete yet/.test(text), "overview reports the partition total and the zero-complete truth");
-    check(/must not be added together/.test(text), "overlapping counts are labelled as overlapping");
+    check(/931 products, each counted once/.test(text) && /Completed on portal\s*0\b/.test(text.replace(/\s+/g, " ")) , "overview reports the partition total and the zero-complete truth");
+    check(/overlapping counts/.test(text), "overlapping counts are labelled as overlapping");
     check((text.match(/\d+(?:\.\d+)?%/g) || []).length <= 4, "only the four server-supplied percentages appear");
     check(!/46\s*%/.test(text), "engineering baseline percentage is not shown as operational data");
     // drill-down parity: clicking a status uses the server filter and the list total equals the summary count
-    await h.page.click('#eapOverviewBody .eap-partition [data-eap-drill]');
+    await h.page.click('#eapOverviewBody .eap-kgrid [data-eap-drill]');
     await h.page.waitForSelector(".eap-table--products");
     const inv = rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1);
     check(inv && inv.args.p_readiness === "MISSING_DATA", "drill-down sends p_readiness=MISSING_DATA", JSON.stringify(inv?.args));
@@ -144,63 +156,54 @@ async function productsInteractions() {
     await h.page.keyboard.press("Escape");
     await h.page.waitForSelector("#eapFilterPanel", { state: "hidden" });
     check(await h.page.evaluate(() => document.activeElement?.id === "eapFilterBtn"), "Escape closes the filter panel and returns focus to Filters");
-    // apply filters on Done only
+    // filters in the drawer apply as soon as they change
     await h.page.click("#eapFilterBtn");
-    await h.page.selectOption("#eapFStatus", "PENDING_APPROVAL");
     const before = rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").length;
-    await h.page.waitForTimeout(200);
-    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").length === before, "changing a filter does not fire a request until Done");
-    await h.page.click('[data-eap-act="apply-filters"]');
+    await h.page.selectOption("#eapFStatus", "PENDING_APPROVAL");
     await h.page.waitForFunction(() => /Status: Awaiting approval/.test(document.getElementById("eapChips").innerText));
-    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_readiness === "PENDING_APPROVAL", "Done applies the status filter");
-    // keyset paging
-    const total = Number((await h.page.innerText("#eapCountLine")).match(/of (\d+)/)?.[1]);
-    check(total === 20, "count line reports the server total for the filter", String(total));
-    await h.page.click('[data-eap-act="reset-filters"]');
-    await h.page.waitForSelector(".eap-table--products");
-    await h.page.click('[data-eap-act="next-page"]');
-    await h.page.waitForFunction(() => /Showing 51/.test(document.getElementById("eapCountLine").innerText));
-    const paged = rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1);
-    check(paged.args.p_after_product_id === 50 && paged.args.p_offset === 0, "next page uses the keyset cursor with offset 0", JSON.stringify(paged.args));
-    await h.page.click('[data-eap-act="prev-page"]');
-    await h.page.waitForFunction(() => /Showing 1[^0-9]/.test(document.getElementById("eapCountLine").innerText));
-    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_after_product_id === null, "previous page returns to the first page");
-    // select across pages, bulk prepare
-    await h.page.click('[data-eap-act="toggle-select"]');
-    check(await h.page.evaluate(() => document.querySelector('[data-eap-act="open-prepare"]').disabled), "Prepare is disabled with nothing selected");
-    await h.page.check('[data-select-product="1"]');
-    await h.page.click('[data-eap-act="next-page"]');
-    await h.page.waitForFunction(() => /Showing 51/.test(document.getElementById("eapCountLine").innerText));
-    await h.page.check('[data-select-product="51"]');
-    check(/2<\/strong> products selected|<strong>2<\/strong>/.test(await h.page.innerHTML("#eapSelectionBar")), "selection persists across pages and counts only ticked products");
-    await h.page.click('[data-eap-act="open-prepare"]');
-    await h.page.waitForSelector(".eap-dialog");
-    check(await h.page.evaluate(() => document.querySelector('[data-dlg-action="go"]').disabled), "Prepare stays disabled until a reason of 10+ characters is entered");
-    check(/2 products/.test(await h.page.innerText(".eap-dialog-title")), "confirmation names the real number of products");
-    await h.page.fill("#eapPrepReason", "too short");
-    check(await h.page.evaluate(() => document.querySelector('[data-dlg-action="go"]').disabled), "9 characters is still too short");
-    // focus trap: Tab cycles inside the dialog
-    for (let i = 0; i < 12; i += 1) await h.page.keyboard.press("Tab");
-    check(await h.page.evaluate(() => document.querySelector(".eap-dialog").contains(document.activeElement)), "Tab never leaves the dialog");
-    check(await h.page.evaluate(() => document.getElementById("eaShell").inert === true), "background is inert while the dialog is open");
-    // first attempt fails with an unknown outcome; retry must reuse the same key
-    let attempts = 0;
-    h.table.rpc_eaushadhi_prepare_stage_rows_v1 = (args) => {
-      attempts += 1;
-      if (attempts === 1) throw Object.assign(new Error("network hiccup"), { code: null });
-      return { success: true, product_id: null, stage: "ALL", resulting_row_version: null, validation_result: { valid: true }, blockers: [], resulting_status: "PREPARED", actor_user_id: "u", replayed: attempts > 2, audit_event_id: 1, requested_product_ids: [...new Set(args.p_product_ids)].sort((a, b) => a - b), eligible_product_ids: [...new Set(args.p_product_ids)].sort((a, b) => a - b), skipped: [], created: { workflow: 2, product_review: 2, classification_review: 2, line_review: 4 }, preserved_verified_rows: 0, idempotency_key: args.p_idempotency_key };
-    };
-    await h.page.fill("#eapPrepReason", "Seed pending rows for review");
-    await h.page.click('[data-dlg-action="go"]');
-    await h.page.waitForFunction(() => document.querySelector("#eapPrepOut .eap-error"));
-    await h.page.click('[data-dlg-action="go"]');
-    await h.page.waitForFunction(() => /Preparation finished|Already prepared/.test(document.querySelector(".eap-dialog-title")?.textContent || ""));
-    const prep = rpcCalls(h, "rpc_eaushadhi_prepare_stage_rows_v1");
-    check(prep.length === 2 && prep[0].args.p_idempotency_key === prep[1].args.p_idempotency_key, "retry after an unknown outcome reuses the same idempotency key");
-    check(JSON.stringify(prep[0].args.p_product_ids) === "[1,51]", "only the explicitly ticked products were sent");
-    check(/Nothing was verified, approved or entered on the portal/.test(await h.page.innerText(".eap-dialog-body")), "result states that nothing was verified, approved or entered");
+    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").length > before && rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_readiness === "PENDING_APPROVAL", "changing a drawer filter applies it at once");
+    check(await h.page.evaluate(() => !document.getElementById("eapFilterPanel").hidden), "the drawer stays open while filters change");
+    await h.page.waitForFunction(() => document.querySelectorAll("#eapListScroll tbody tr").length === 20);
+    check((await h.page.locator("#eapListScroll tbody tr").count()) === 20, "the list shows the server total for the filter");
     await h.page.keyboard.press("Escape");
-    check(await h.page.evaluate(() => !document.querySelector(".eap-dialog") && document.getElementById("eaShell").inert !== true), "Escape closes the dialog and releases the background");
+    await h.page.click('[data-eap-act="reset-filters"]').catch(() => {});
+    await h.page.evaluate(() => document.querySelector('[data-eap-clear-filter="readiness"]')?.click());
+    await h.page.waitForFunction(() => document.querySelectorAll("#eapListScroll tbody tr").length >= 50);
+    // infinite scroll with the keyset cursor
+    check((await h.page.locator("#eapListScroll tbody tr").count()) === 50, "the first step loads 50 rows");
+    await h.page.evaluate(() => { const sc = document.getElementById("eapListScroll"); sc.scrollTop = sc.scrollHeight; });
+    await h.page.waitForFunction(() => document.querySelectorAll("#eapListScroll tbody tr").length > 50);
+    const paged = rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1);
+    check(paged.args.p_after_product_id === 50 && paged.args.p_offset === 0, "scrolling to the end loads the next rows with the keyset cursor", JSON.stringify(paged.args));
+    check(await h.page.evaluate(() => { const sc = document.getElementById("eapListScroll"); const th = sc.querySelector("thead th").getBoundingClientRect().top; return Math.abs(th - sc.getBoundingClientRect().top) < 2; }), "the table header stays frozen while the table scrolls");
+    check((await h.page.locator("#eapPager, #eapCountLine, #eapPageSize").count()) === 0, "there is no pager, page-size picker or count line");
+    // R9: register pattern, row counter, whole-row click and the full-page product modal
+    const heads = await h.page.$$eval("#eapListScroll thead th", (els) => els.map((e) => e.textContent.trim()));
+    check(heads.join("|") === "ID|Product|Status|Product Details|Composition|QC Register|Documents", "columns are ID, Product, Status, the three stages and Documents (no Next step column)", heads.join("|"));
+    check((await h.page.locator("#eapListScroll .eap-why, #eapListScroll [data-eap-status]").count()) === 0, "no per-row action links remain in the table");
+    check(await h.page.evaluate(() => { const r = [...document.querySelectorAll("#eapListScroll tbody tr")]; const bg = (i) => getComputedStyle(r[i].querySelector("td")).backgroundColor; return bg(0) !== bg(1) && r[0].querySelector(".eap-sub") === null; }), "rows are zebra-shaded and a product takes one line (no second sub-line)");
+    check(await h.page.evaluate(() => !/^\s*[\u2013\u2014-]/.test(document.querySelector("#eapListScroll tbody tr td:nth-child(3)").innerText) && !document.querySelector("#eapListScroll .eap-badge-mark")), "status cells carry no leading hyphen or glyph mark");
+    check(/^\d+ of \d+$/.test((await h.page.innerText("#eapRowCount")).trim()), "the search field shows a row counter like 50 of 121", await h.page.innerText("#eapRowCount"));
+    await h.page.locator("#eapListScroll tbody tr").nth(2).locator("td").nth(2).click();
+    await h.page.waitForSelector("body.ea-mode-product #workspacePanel:not([hidden])");
+    check(await h.page.evaluate(() => { const p = document.getElementById("workspacePanel"); const r = p.getBoundingClientRect(); return getComputedStyle(p).position === "fixed" && r.width >= innerWidth - 1 && r.height >= innerHeight - 1; }), "clicking anywhere on a row opens the product as a full-page modal");
+    await h.page.keyboard.press("Escape");
+    await h.page.waitForSelector("body.ea-mode-programme #eapListScroll");
+    check(true, "Escape closes the product modal and returns to the list");
+    // R11: product strip, no technical drawer, no access or as-of lines, unambiguous next step
+    await h.page.locator("#eapListScroll tbody tr").nth(2).locator("td").nth(2).click();
+    await h.page.waitForSelector("#eapProductStrip #eapHeaderStatus .eap-badge");
+    const strip = await h.page.innerText("#eapProductStrip");
+    check(/ID\s*3/.test(strip) && /Awaiting|Information|Ready|Complete|Identity/.test(strip), "one compact line under the title shows the ID and the status (the classification lives on the Product Details tab)", strip.replace(/\s+/g, " "));
+    const hero = await h.page.innerText("#eapWsStatus");
+    check(!/Technical details|Your access|As of \d|not described by this version/i.test(hero), "no technical drawer, access line, as-of line or undescribed-step text on the Overview");
+    check(await h.page.evaluate(() => getComputedStyle(document.getElementById("workspaceBadges")).display === "none"), "the redundant header badges are gone");
+    await h.page.keyboard.press("Escape");
+    await h.page.waitForSelector("body.ea-mode-programme #eapListScroll");
+    // Bulk prepare and the Prepare review rows dialog are retired: rows are created by the first authorised write
+    check((await h.page.locator('[data-eap-act="toggle-select"], [data-eap-act="open-prepare"], [data-select-product], #eapSelectionBar').count()) === 0, "there is no Bulk prepare button, selection checkbox or selection bar");
+    check(!/Bulk prepare|Prepare review rows/.test(await h.page.innerText("#eapListBody")), "no Bulk prepare or Prepare review rows wording in the list");
+    check(rpcCalls(h, "rpc_eaushadhi_prepare_stage_rows_v1").length === 0, "the retired prepare RPC is never called");
     check(!h.calls.some((c) => FORBIDDEN.test(c.name)), "no forbidden operation was requested");
   } finally {
     await h.close();
@@ -221,38 +224,34 @@ async function workspaceAndDocuments() {
     check(await h.page.evaluate(() => !!document.getElementById("wf-tab-history")), "History tab exists");
     const header = await h.page.innerText("#eapHeaderStatus");
     check(/Information missing/.test(header) && !/READY/.test(await h.page.innerText("#workspaceBadges")), "header shows the server status, not the local READY chip");
-    check(/Draft progress on this page/.test(await h.page.innerText("#tab-overview")) && !/Review Progress/.test(await h.page.innerText("#tab-overview")), "local progress is labelled as a draft view");
-    check(/Product Details/.test(await h.page.innerText("#eapWsStatus")) && (await h.page.locator("#eapWsStatus table").count()) === 1, "overview shows the server stage matrix");
+    check(!/Draft progress|What is this product|Review Progress/.test(await h.page.innerText("#tab-overview")), "overview no longer carries the draft-progress or product-summary cards");
+    {
+      const rowText = await h.page.locator("#eapWsStatus .eap-lane .eap-chk").allInnerTexts();
+      check(!rowText.some((t) => /\bmissing\b/i.test(t) && /^(Subtype|Title|Approved product copy)/i.test(t)), "checklist rows carry only the item name, no repeated detail text");
+      const btn = h.page.locator("#eapWsStatus .eap-info-btn").first();
+      if (await btn.count()) {
+        await btn.click();
+        check((await h.page.locator(".eap-info-pop").count()) === 1 && (await btn.getAttribute("aria-expanded")) === "true", "the info button opens the row details");
+        await h.page.keyboard.press("Escape");
+        check((await h.page.locator(".eap-info-pop").count()) === 0 && (await h.page.locator("#workspacePanel").isVisible()), "Escape closes the details and leaves the product open");
+      }
+    }
+    check(/Product Details/.test(await h.page.innerText("#eapWsStatus")) && (await h.page.locator("#eapWsStatus .eap-board .eap-lane").count()) >= 4, "overview shows the server stage board: one lane per stage plus Documents");
     check(/Being ready is not permission to enter/.test(await h.page.innerText("#eapWsStatus")), "stage matrix separates ready from authorised");
     check(/This web version shows status only/.test(await h.page.innerText("#eapWsStatus")), "web version explains that portal entry needs the desktop app");
     await shot(h.page, "workspace-overview-1440x900", { w: 1440, h: 900 });
     // Documents tab
     await h.page.click("#wf-tab-evidence");
-    await h.page.waitForSelector('[data-testid="support-card"]');
+    await h.page.waitForSelector('[data-testid="documents"]');
     await shot(h.page, "documents-1440x900", { w: 1440, h: 900 });
-    check(/Missing|Not added/i.test(await h.page.innerText('[data-testid="support-card"]')), "Proprietary support card shows the server document state");
-    check(await h.page.evaluate(() => document.querySelector('[data-eap-doc="register"]').disabled), "register is disabled until a PDF and reason exist");
-    await h.page.setInputFiles("#eapSupportFile", { name: "shelf-life-study.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nfixture body\n%%EOF") });
-    await h.page.waitForSelector('[data-testid="chosen-file"]');
-    await h.page.fill("#eapSupportReason", "Stability study for shelf life");
-    check(!(await h.page.evaluate(() => document.querySelector('[data-eap-doc="register"]').disabled)), "register enables with a valid PDF and reason");
-    await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForFunction(() => /registered/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
-    const up = h.calls.find((c) => c.name === "storage.upload");
-    check(up && up.args.path === "supporting-document/10/shelf-life-study.pdf" && up.args.opts.upsert === false, "upload targets the governed path with upsert disabled", JSON.stringify(up?.args));
-    const reg = rpcCalls(h, "rpc_eaushadhi_register_supporting_document_v1")[0];
-    check(reg && Object.keys(reg.args).length === 9 && reg.args.p_mime_type === "application/pdf" && /^[0-9a-f]{64}$/.test(reg.args.p_content_sha256), "registration sends nine named parameters with a SHA-256", JSON.stringify(reg && Object.keys(reg.args)));
-    check(!h.calls.some((c) => c.name === "storage.remove"), "no storage object was deleted");
-    check(!/verified/i.test((await h.page.innerText("#eapWsDocs .eap-inline-msg")).replace(/(not counted|does not count) as verified/i, "")), "registration does not claim the file is verified");
-    // byte check requires explicit confirmation
-    await h.page.click('[data-eap-doc="verify"]');
-    await h.page.waitForSelector(".eap-dialog");
-    check(h.calls.every((c) => c.name !== "edge.verify"), "byte check does not run before confirmation");
-    await h.page.click('[data-dlg-action="ok"]');
-    await h.page.waitForFunction(() => /Byte check passed|verified|matches/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
-    const verify = h.calls.find((c) => c.name === "edge.verify");
-    check(verify && verify.args.product_id === 10 && verify.args.asset_id === 5001 && verify.headers.authorization === "Bearer mock-token" && !!verify.headers.apikey, "Edge verifier receives {product_id, asset_id} with bearer and apikey");
-    await shot(h.page, "documents-registered-1440x900", { w: 1440, h: 900 });
+    const docText = await h.page.innerText('[data-testid="documents"]');
+    check(/Approved product copy/.test(docText) && !/shelf-life support/i.test(docText), "the programme workspace shows the document status only; the retired shelf-life support document is gone");
+    check((await h.page.locator('[data-testid="support-card"], #eapSupportFile, #eapSupportReason, [data-eap-doc]').count()) === 0, "the programme workspace has no upload, register or byte-check control");
+    check(!h.calls.some((c) => /support|edge\.verify|storage\.upload/.test(c.name)), "no document request is made from the programme workspace");
+    // the one place the report is collected: the Documents tab's own card, drawn from the server's document state
+    await h.page.waitForSelector('[data-testid="stability-card"][data-mode="canonical"]');
+    check((await h.page.getAttribute('[data-testid="stability-card"]', "data-state")) === "NO_STUDY" && /QC Register/.test(await h.page.innerText('[data-testid="stability-card"]')), "Proprietary without a study: the Documents tab says a study is needed first");
+    check((await h.page.locator('[data-testid="stability-card"] input[type=file]').count()) === 1 && (await h.page.locator('[data-testid="stability-card"] #btnChooseReport').count()) === 0, "no report can be chosen until a study exists");
     // History tab
     await h.page.click("#wf-tab-history");
     check(/not available yet|no read endpoint/i.test(await h.page.innerText("#tab-history")), "History states the audit read gap honestly");
@@ -280,8 +279,8 @@ async function viewOnlyAndErrors() {
     await h.page.click('[data-open-product="10"]');
     await h.page.waitForSelector("#eapHeaderStatus .eap-badge");
     await h.page.click("#wf-tab-evidence");
-    await h.page.waitForSelector('[data-testid="support-card"]');
-    check(/view-only access/i.test(await h.page.innerText('[data-testid="support-card"]')) && (await h.page.locator("#eapSupportFile").count()) === 0, "view-only users cannot upload documents");
+    await h.page.waitForSelector('[data-testid="documents"]');
+    check((await h.page.locator("#eapSupportFile, [data-eap-doc]").count()) === 0, "view-only users are offered no document control by the programme workspace");
   } finally {
     await h.close();
   }
@@ -316,20 +315,14 @@ async function lanesRailAndViews() {
     await h.page.waitForSelector(".eap-table--products");
     await h.page.keyboard.press("End");
     check(await h.page.evaluate(() => document.activeElement?.dataset.nav === "activity" || document.activeElement?.classList.contains("eap-rail-item") === false), "End moves to the last section");
-    // Review lanes
-    await h.page.click('#eaRailList [data-nav="review"]');
-    await h.page.waitForSelector("#eapLane-verification");
+    // The old Review lanes are plain filters now
+    await h.page.click('#eaRailList [data-nav="products"]');
     await h.page.waitForSelector(".eap-table--products");
-    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_readiness === "PENDING_VERIFICATION", "Review opens on the awaiting-verification lane");
-    await h.page.click("#eapLane-approval");
-    await h.page.waitForFunction(() => /Status: Awaiting approval/.test(document.getElementById("eapChips")?.innerText || ""));
-    check(rpcCalls(h, "rpc_eaushadhi_product_inventory_v1").at(-1).args.p_readiness === "PENDING_APPROVAL", "Awaiting approval lane filters on the server");
-    check(await h.page.evaluate(() => document.getElementById("eapLane-approval").getAttribute("aria-selected") === "true"), "selected lane is exposed with aria-selected");
-    await h.page.click("#eapLane-stale");
-    await h.page.waitForSelector("#eapStaleLane:not([hidden])");
-    check(/Content changed after it was approved/.test(await h.page.innerText("#eapLaneHelp")), "stale lane explains what it means");
-    // Outstanding requirements
-    await h.page.click('#eaRailList [data-nav="outstanding"]');
+    check((await h.page.locator("[data-lane], .eap-viewtabs").count()) === 0, "Licensed Products has no review lanes or view tabs");
+    // Outstanding requirements (reached from the Overview)
+    await h.page.click('#eaRailList [data-nav="overview"]');
+    await h.page.waitForSelector('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
+    await h.page.click('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
     await h.page.waitForSelector("#eapOutBody table");
     check(/products can have several|overlap/i.test(await h.page.innerText('[data-view="outstanding"]')), "outstanding view warns that counts overlap");
     const rowsBefore = await h.page.locator("#eapOutBody tbody tr").count();
@@ -374,18 +367,15 @@ async function phoneInteractions() {
     await shot(h.page, "filters-390x844", { w: 390, h: 844 });
     await h.page.keyboard.press("Escape");
     await h.page.waitForSelector("#eapFilterPanel", { state: "hidden" });
-    await h.page.click('[data-eap-act="toggle-select"]');
-    await h.page.check('[data-select-product="3"]');
-    await shot(h.page, "select-390x844", { w: 390, h: 844 });
-    await noOverflow(h.page, "390 selection mode");
-    await h.page.click('[data-eap-act="toggle-select"]');
+    await shot(h.page, "list-390x844", { w: 390, h: 844 });
+    await noOverflow(h.page, "390 product cards");
     await h.page.click('[data-open-product="3"]');
     await h.page.waitForSelector("#eapHeaderStatus .eap-badge");
     await noOverflow(h.page, "390 product overview");
     await shot(h.page, "workspace-overview-390x844", { w: 390, h: 844 });
-    await h.page.click("#wf-tab-evidence");
+    await gotoTab(h.page, "evidence");
     await noOverflow(h.page, "390 documents tab");
-    await h.page.click("#wf-tab-history");
+    await gotoTab(h.page, "history");
     await noOverflow(h.page, "390 history tab");
   } finally {
     await h.close();
@@ -406,19 +396,17 @@ async function phoneInteractions() {
   }
 }
 
-async function portalWorklist262() {
+async function railIsTopLevelOnly() {
   const h = await launchHarness();
   try {
     await h.open();
-    await h.page.click('#eaRailList [data-nav="portal"]');
-    await h.page.waitForSelector("#worklistTabs [data-worklist-queue]");
-    await h.page.click('#worklistTabs [data-worklist-queue="DONE"]');
-    await h.page.waitForSelector("#worklistBody tr[data-product-id]");
-    await h.page.waitForSelector('#worklistBody tr[data-product-id="262"] td.eap-wl-cell .eap-badge', { timeout: 8000 });
-    const row = await h.page.innerText('#worklistBody tr[data-product-id="262"]');
-    check(/Portal outcome to reconcile/.test(row), "Product 262 shows the server status next to the legacy worklist row", row);
-    check(!/Server: Complete/.test(row), "Product 262 is never shown as server-complete");
-    await shot(h.page, "portal-worklist-262-1440x900", { w: 1440, h: 900 });
+    const ids = await h.page.evaluate(() => [...document.querySelectorAll("#eaRailList [data-nav]")].map((e) => e.dataset.nav));
+    check(JSON.stringify(ids) === JSON.stringify(["overview", "products", "terminology", "activity"]), "rail lists top-level sections only (Review, Outstanding and the retired Portal Worklist are not rail entries)", ids.join(","));
+    await h.page.click('#eaRailList [data-nav="overview"]');
+    await h.page.waitForSelector('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
+    await h.page.click('[aria-labelledby="eapTopT"] [data-nav="outstanding"]');
+    await h.page.waitForSelector("#eapOutBody table");
+    check(await h.page.evaluate(() => document.querySelector('#eaRailList [data-nav="products"]').classList.contains("active")), "Licensed Products stays selected in the rail while a nested view is open");
   } finally {
     await h.close();
   }
@@ -447,7 +435,7 @@ async function reducedMotionAndNetwork() {
   }
 }
 
-const steps = [viewportMatrix, overviewAndDrilldown, productsInteractions, workspaceAndDocuments, lanesRailAndViews, viewOnlyAndErrors, phoneInteractions, portalWorklist262, reducedMotionAndNetwork];
+const steps = [viewportMatrix, overviewAndDrilldown, productsInteractions, workspaceAndDocuments, lanesRailAndViews, viewOnlyAndErrors, phoneInteractions, railIsTopLevelOnly, reducedMotionAndNetwork];
 for (const step of steps) {
   try {
     await step();

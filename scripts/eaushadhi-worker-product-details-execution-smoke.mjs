@@ -5398,8 +5398,8 @@ assert(concurrentSecond?.code === "SAVE_MUTEX_BUSY", "save mutex blocks concurre
     "UI confirm mentions Product 262 via FIRST_CONTROLLED_PRODUCT_ID",
   );
   assert(
-    controlSrcPhaseA.includes("APPROVED_PRODUCT_COPY_V01"),
-    "UI confirm mentions governed V01 approved copy attachment",
+    controlSrcPhaseA.includes("Will attach the checked approved product copy held in the system") && !controlSrcPhaseA.includes("PRODUCT_DETAILS_APPROVED_COPY_V01"),
+    "UI confirm mentions the governed approved copy attachment without a hard-coded file name",
   );
   assert(
     controlSrcPhaseA.includes("openProductDetailsConfirmModal"),
