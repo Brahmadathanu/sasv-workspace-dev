@@ -142,4 +142,4 @@ New persistent objects: `app_private.material_readiness_event` (about 1.2 MB at 
 
 ## 10. Hosted CI at the exact head
 
-Head `8cfbdd04bcdb2a2de01a9c11b17ea32cbea44043` (code, migrations, pins): **all hosted checks passed** on the first run: client, contrast, explorer-chromium, hosted-provenance, integrated-pec, isolated, isolated (16), isolated (17) (these run the R3 acceptance and rollback scripts on PostgreSQL 16 and 17), reporting, wp10-offline, and the Netlify preview. The only later commit is this receipt (documentation only, no pinned file).
+Head `ebb1320ee822c69b4ec3602d5576d5ae1ca976fe` (code, migrations, pins, release token `20261225-pr33`): **all hosted checks passed**: client, contrast, explorer-chromium, hosted-provenance, integrated-pec, isolated, isolated (16), isolated (17) (these run the P1, P2 and P3 acceptance and rollback scripts on PostgreSQL 16 and 17), reporting, wp10-offline, and the Netlify preview. Later commits, if any, change documentation only. The earlier head `8cfbdd04` (before this review closure) was also green.
