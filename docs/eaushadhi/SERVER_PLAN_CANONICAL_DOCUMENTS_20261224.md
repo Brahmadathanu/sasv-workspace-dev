@@ -2,6 +2,8 @@
 
 Status: **FINAL SPECIFICATION (revision 7 = revision 6 plus the owner-approved scope adjustment of 2026-12-25, section 7.1; supersedes revisions 1–6). Nothing in it has been applied.** No production change, migration, Edge deployment, storage operation or portal write is authorised. Production access was SELECT-only (project `qhmoqtxpeasamtlxaoak`). Evidence: `evidence/CANONICAL_DOCUMENTS_PRODUCTION_AUDIT_20261224.md` (E1–E15) and `evidence/PORTAL_DOCUMENT_REQUIREMENTS_G0_20261224.md`. The Composition tab remains on hold.
 
+> **Revision 8 implementation clarification (2026-12-25, QC report collection closure).** (1) The shelf-life support document is retired **inside the Stage 1 migration** (not deferred): production holds none, and the migration refuses to run if any support link or object exists. (2) The stability report is **one** requirement (the portal's QC Test Report): it is collected **once, in the Documents tab**, through the same lifecycle as the approved copy; the QC Register collects structured data only and references the report. (3) Section 195's `att_required` is implemented as **1 for every product** (the approved copy); the stability report enters through QC readiness (the verified study bound to its checked report), so there is one readiness and no second attachment counter. (4) The Electron report-upload route is removed; only the read side remains. Authority: `CANONICAL_DOCUMENTS_CONSOLIDATED_RECEIPT_20261225.md` (server branch, PR #683), section 0.
+
 Objective: a clean, secure, permanent canonical document model — not a prolonged server programme. Scope is limited to what the model needs; everything else stays frozen.
 
 ---
