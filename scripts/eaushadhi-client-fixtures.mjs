@@ -59,8 +59,6 @@ export function item(id, over = {}) {
       complete_count: 1,
       approved_product_copy: "REGISTERED",
       approved_product_copy_integrity: "CLAIMED_DIGEST_ONLY_NOT_BYTE_VERIFIED",
-      shelf_life_support_document: "NOT_REQUIRED",
-      shelf_life_support_document_integrity: null,
       blockers: [],
     },
     terminology_status: "VERIFIED",
@@ -81,21 +79,20 @@ export function item(id, over = {}) {
   return { ...base, ...over };
 }
 
-export function proprietaryMissingSupport(id) {
+/** A Proprietary product whose approved copy is missing: the one attachment every product needs (the stability report is a study document, not a product attachment). */
+export function proprietaryMissingCopy(id) {
   return item(id, {
     classification: "Proprietary",
     system_of_medicine: "Siddha",
     attachment_status: {
-      required_count: 2,
-      complete_count: 1,
-      approved_product_copy: "REGISTERED",
-      approved_product_copy_integrity: "CLAIMED_DIGEST_ONLY_NOT_BYTE_VERIFIED",
-      shelf_life_support_document: "MISSING",
-      shelf_life_support_document_integrity: "MISSING",
-      blockers: [b("MISSING_DATA", "SHELF_LIFE_SUPPORT_DOCUMENT_MISSING")],
+      required_count: 1,
+      complete_count: 0,
+      approved_product_copy: "MISSING",
+      approved_product_copy_integrity: null,
+      blockers: [b("MISSING_DATA", "APPROVED_PRODUCT_COPY_MISSING")],
     },
     overall_status: "MISSING_DATA",
-    blockers: [b("MISSING_DATA", "SHELF_LIFE_SUPPORT_DOCUMENT_MISSING")],
+    blockers: [b("MISSING_DATA", "APPROVED_PRODUCT_COPY_MISSING")],
     next_required_action: "REGISTER_REQUIRED_DOCUMENT",
   });
 }
@@ -105,51 +102,22 @@ export const OTHER_ACTOR = "00000000-0000-4000-8000-000000000002";
 export const DIGEST_A = "a".repeat(64);
 export const DIGEST_B = "b".repeat(64);
 
-/** attachment_status.supporting_document_detail exactly as the deployed server emits it (migration 20261221150000). */
-export function supportDetail(over = {}) {
-  return { applies: true, available: true, unavailable_reason: null, current: null, history: [], ...over };
-}
-export function supportCurrent(over = {}) {
-  return {
-    asset_id: 5001,
-    original_file_name: "support-document.pdf",
-    file_size_bytes: 22,
-    claimed_sha256: DIGEST_A,
-    registered_at: "2026-12-21T08:00:00+00:00",
-    registered_by_user_id: ACTOR,
-    verified_at: null,
-    verified_by_user_id: null,
-    verified_sha256: null,
-    verified_size_bytes: null,
-    ...over,
-  };
-}
-export function supportHistory(over = {}) {
-  return { asset_id: 4001, original_file_name: "older-study.pdf", registered_at: "2026-12-10T08:00:00+00:00", superseded_at: "2026-12-15T08:00:00+00:00", last_state: "VERIFIED", ...over };
-}
-/** Full product readiness (the only response that carries the detail) from an inventory-shaped item. */
-export function readinessWithDetail(it, detail, over = {}) {
-  return { ...it, attachment_status: { ...it.attachment_status, supporting_document_detail: detail, ...(over.attachment || {}) }, as_of: "2026-12-21T09:00:00+00:00" };
-}
-
 export function product262() {
   return item(262, {
     canonical_product_name: "Karpooradi Thailam",
     classification: "Proprietary",
     attachment_status: {
-      required_count: 2,
+      required_count: 1,
       complete_count: 1,
       approved_product_copy: "REGISTERED",
       approved_product_copy_integrity: "CLAIMED_DIGEST_ONLY_NOT_BYTE_VERIFIED",
-      shelf_life_support_document: "MISSING",
-      shelf_life_support_document_integrity: "MISSING",
-      blockers: [b("MISSING_DATA", "SHELF_LIFE_SUPPORT_DOCUMENT_MISSING")],
+      blockers: [],
     },
     product_details: stage("PRODUCT_DETAILS", { approval_status: "APPROVED", portal_status: "PORTAL_VERIFIED", verified_count: 1, complete_count: 1 }),
     composition: stage("COMPOSITION", { approval_status: "APPROVED", portal_status: "PORTAL_VERIFIED", verified_count: 3, complete_count: 3, portal_match_count: 3 }),
     qc_register: stage("QC_REGISTER", { approval_status: "APPROVED", portal_status: "SAVE_CONFIRMED_PENDING_VERIFICATION", last_outcome: "SAVE_AMBIGUOUS" }),
     overall_status: "EXECUTION_BLOCKED",
-    blockers: [b("EXECUTION", "AMBIGUOUS_SAVE_UNRECONCILED"), b("MISSING_DATA", "SHELF_LIFE_SUPPORT_DOCUMENT_MISSING")],
+    blockers: [b("EXECUTION", "AMBIGUOUS_SAVE_UNRECONCILED")],
     next_required_action: "RECONCILE_PORTAL_OUTCOME",
   });
 }
@@ -183,7 +151,7 @@ export function summary(over = {}) {
     fully_complete_count: 0,
     blocked_count: 1,
     blocker_breakdown: [
-      { category: "MISSING_DATA", code: "SHELF_LIFE_SUPPORT_DOCUMENT_MISSING", products: 132 },
+      { category: "MISSING_DATA", code: "APPROVED_PRODUCT_COPY_MISSING", products: 40 },
       { category: "MISSING_DATA", code: "TERMINOLOGY_MAPPING_MISSING", products: 700 },
       { category: "EXECUTION", code: "AMBIGUOUS_SAVE_UNRECONCILED", products: 1 },
     ],
@@ -235,28 +203,4 @@ export function prepareResponse({ ids, eligible = ids, skipped = [], key, replay
     replayed,
     audit_event_id: replayed ? undefined : 9001,
   };
-}
-
-export function registerResponse({ productId, assetId = 5001, replayed = false }) {
-  return {
-    success: true,
-    product_id: productId,
-    stage: "ATTACHMENTS",
-    resulting_row_version: null,
-    validation_result: { valid: true },
-    blockers: [],
-    resulting_status: "REGISTERED_UNVERIFIED",
-    integrity_state: "REGISTERED_UNVERIFIED",
-    document_asset_id: assetId,
-    replaced_asset_id: null,
-    actor_user_id: "00000000-0000-4000-8000-000000000001",
-    replayed,
-    audit_event_id: replayed ? null : 9002,
-  };
-}
-
-/** A tiny File-like for Node tests (Blob-compatible slice().arrayBuffer()). */
-export function pdfFile(name = "support-document.pdf", { type = "application/pdf", body = "%PDF-1.7\nfixture\n%%EOF" } = {}) {
-  const blob = new Blob([body], { type });
-  return { name, type, size: blob.size, slice: (a, z) => blob.slice(a, z), arrayBuffer: () => blob.arrayBuffer() };
 }

@@ -66,7 +66,7 @@ try {
   console.log("worker bridge:", JSON.stringify(bridgeNow));
   check(!/This web version shows status only/.test(statusText), "inside Electron the page no longer says portal entry is unavailable in this version");
   await win.click("#wf-tab-evidence");
-  await win.waitForSelector('[data-testid="support-card"]');
+  await win.waitForSelector('[data-testid="documents"]');
   check(true, "Documents tab renders inside Electron");
   await win.click("#backToQueueBtn");
   await win.waitForSelector(".eap-table--products");

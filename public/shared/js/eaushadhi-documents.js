@@ -1,7 +1,8 @@
 /**
  * e-Aushadhi canonical document lifecycle (client side of EA-CANON Stage 2).
  *
- * ONE lifecycle for every governed document (approved product copy, stability report):
+ * ONE lifecycle for every governed document (approved product copy, stability report). This module is the only place a document is collected;
+ * the QC Register only displays the report state it is given:
  *   state -> reserve -> upload to the reserved path -> register -> byte check by the one server verifier.
  * The client never computes a file name, storage path, version or limit: it uses what the server returns. No Supabase import here:
  * the caller injects the transport, so the whole lifecycle is testable offline (scripts/eaushadhi-client-documents.test.mjs).
@@ -23,6 +24,8 @@ export const TONE_CLASS = Object.freeze({ success: "green", warning: "amber", da
 export const DOCUMENT_STATE_RPC = "rpc_eaushadhi_document_state_v1";
 export const APPROVED_COPY_RESERVE_RPC = "rpc_eaushadhi_approved_copy_reserve_v1";
 export const APPROVED_COPY_REGISTER_RPC = "rpc_eaushadhi_approved_copy_register_v1";
+export const REPORT_RESERVE_RPC = "rpc_eaushadhi_qc_report_reserve_v1";
+export const REPORT_REGISTER_RPC = "rpc_eaushadhi_qc_report_register_v1";
 export const DESIGNATE_RPC = "rpc_eaushadhi_qc_designate_entry_preparation_v1";
 export const VERIFY_FUNCTION = "eaushadhi-qc-report-verify";
 
@@ -138,6 +141,41 @@ export function describeStudies(documentState) {
   }));
 }
 
+/**
+ * The stability report for the product, from the server's document state alone. ONE report requirement: the portal's QC Test Report is the stability report.
+ * Which study the report belongs to: the portal-entry study (or the only study). A selector is offered only when there is more than one study.
+ * Returns { applies, studies, target, needsSelector, code, label, tone, detail, canUpload, canVerify, reservationId }.
+ */
+export function describeStabilityReport(documentState, selectedPreparationId = null) {
+  const frozen = documentState?.canonical_freeze?.frozen === true;
+  const cls = String(documentState?.product_class || "").toUpperCase();
+  const studies = describeStudies(documentState);
+  const rows = Array.isArray(documentState?.studies) ? documentState.studies : [];
+  const needsSelector = studies.length > 1;
+  const chosen = studies.find((s) => s.preparationId === selectedPreparationId) || studies.find((s) => s.designated) || studies[0] || null;
+  const row = chosen ? rows.find((r) => r.preparation_id === chosen.preparationId) : null;
+  const base = { studies, target: chosen, needsSelector, frozen, applies: null, canUpload: false, canVerify: false, reservationId: null };
+  if (!chosen) {
+    if (cls === "CLASSICAL") return { ...base, applies: false, code: "NOT_REQUIRED", label: "Not required", tone: "neutral", detail: "A Classical product needs no stability report when the portal's QC Register is marked 'Not applicable'. If you enter a study with a protocol, its report is added here." };
+    return { ...base, applies: cls === "PROPRIETARY" ? true : null, code: "NO_STUDY", label: "Enter the study first", tone: "neutral", detail: cls === "PROPRIETARY" ? "A Proprietary product needs a stability study and its report. Enter the study in the QC Register, then add the report here." : "The product type must be confirmed before the report requirement is known." };
+  }
+  if (chosen.notApplicable) return { ...base, applies: false, code: "NOT_REQUIRED", label: "Not required", tone: "neutral", detail: "This study is 'Not applicable', so the portal needs no stability report." };
+  const latest = row?.latest_report || null;
+  const locked = chosen.status === "VERIFIED";
+  const canUpload = !frozen && !locked;
+  const common = { ...base, applies: true, canUpload, reservationId: latest?.reservation_id || null };
+  switch (chosen.reportState) {
+    case "VERIFIED_BYTES": return { ...common, code: "VERIFIED", label: "Uploaded and checked", tone: "success", detail: "The report has been checked and matches what was uploaded." };
+    case "REGISTERED_UNVERIFIED": {
+      const canVerify = latest?.can_check === true;
+      return { ...common, canVerify, code: "UNCHECKED", label: "Uploaded, not yet checked", tone: "warning", detail: canVerify ? "The report is stored. Run the file check to finish." : frozen ? "The report is stored. It can be checked after the document switch-over." : "The report is stored and waiting for its file check." };
+    }
+    case "BYTES_MISMATCH": return { ...common, code: "FAILED", label: "File check failed", tone: "danger", detail: "The stored report could not be confirmed. Upload it again." };
+    case "RESERVED": return { ...common, code: "STARTED", label: "Upload not finished", tone: "warning", detail: "An earlier upload was started but not completed. Choose the file again to finish." };
+    default: return { ...common, code: "MISSING", label: "Not uploaded", tone: "neutral", detail: "Upload the stability report as a PDF." };
+  }
+}
+
 export function createDocumentApi({ rpc, invokeFunction, storage, sha256 } = {}) {
   if (typeof rpc !== "function" || typeof invokeFunction !== "function") throw new Error("createDocumentApi needs rpc and invokeFunction");
 
@@ -186,21 +224,23 @@ export function createDocumentApi({ rpc, invokeFunction, storage, sha256 } = {})
     };
   }
 
-  /** reserve -> upload -> register -> verify, for the approved product copy. Never throws for expected refusals. */
-  async function uploadApprovedCopy({ productId, file, documentState, isCurrent = () => true }) {
+  /**
+   * The one collection lifecycle: reserve -> upload to the reserved path -> register -> byte check. The two kinds differ only in the reserve and register calls
+   * (and the name shown to the operator). Never throws for expected refusals.
+   */
+  async function collect({ noun, productId, file, documentState, isCurrent, reserve, register, stale: staleCode }) {
     const steps = [];
     const limits = documentState?.limits || FALLBACK_LIMITS;
     const invalid = validateDocumentFile(file, limits);
     if (invalid) return { ok: false, message: invalid, steps };
     if (documentState?.canonical_freeze?.frozen === true) return { ok: false, message: MESSAGES.CANONICAL_FREEZE_ACTIVE, steps };
-    const expectedVersion = Number(documentState?.approved_copy?.latest_registered_version ?? 0);
     let reservation;
     try {
-      const { data, error } = await rpc(APPROVED_COPY_RESERVE_RPC, { p_product_id: Number(productId), p_expected_latest_version: expectedVersion });
+      const { data, error } = await rpc(reserve.name, reserve.args);
       if (error) throw Object.assign(new Error(messageOf(error)), { original: error, code: codeOf(error) });
       reservation = Array.isArray(data) ? data[0] : data;
     } catch (error) {
-      return { ok: false, message: documentMessage(error), steps, stale: codeOf(error) === "40001" };
+      return { ok: false, message: documentMessage(error), steps, stale: codeOf(error) === "40001" || staleCode?.test(messageOf(error)) === true };
     }
     steps.push("reserve");
     if (!reservation?.reservation_id || !reservation?.expected_storage_path) return { ok: false, message: "The upload could not be prepared. Reload the page and try again.", steps };
@@ -219,17 +259,11 @@ export function createDocumentApi({ rpc, invokeFunction, storage, sha256 } = {})
     if (!objectId) { await cleanup(); return { ok: false, steps, message: "The upload could not be completed. Nothing was saved." }; }
     const claimed = typeof sha256 === "function" ? await sha256(file) : "";
     try {
-      const { data, error } = await rpc(APPROVED_COPY_REGISTER_RPC, {
-        p_reservation_id: reservation.reservation_id,
-        p_object_id: objectId,
-        p_original_upload_file_name: file.name,
-        p_claimed_sha256: claimed,
-      });
+      const { error } = await rpc(register.name, register.args(reservation.reservation_id, objectId, file.name, claimed));
       if (error) throw Object.assign(new Error(messageOf(error)), { original: error, code: codeOf(error) });
-      void data;
     } catch (error) {
       await cleanup();
-      return { ok: false, steps, message: documentMessage(error) };
+      return { ok: false, steps, message: documentMessage(error), stale: codeOf(error) === "40001" || staleCode?.test(messageOf(error)) === true };
     }
     steps.push("register");
     if (!isCurrent()) return { ok: false, abandoned: true, steps, reservationId: reservation.reservation_id };
@@ -241,11 +275,32 @@ export function createDocumentApi({ rpc, invokeFunction, storage, sha256 } = {})
       reservationId: reservation.reservation_id,
       verification,
       message: verification.ok && verification.verified
-        ? "Approved product copy uploaded and checked."
+        ? `${noun} uploaded and checked.`
         : verification.ok
           ? verification.message
-          : "Approved product copy uploaded. The file check did not finish; use \"Check file\" to complete it.",
+          : `${noun} uploaded. The file check did not finish; use "Check file" to complete it.`,
     };
+  }
+
+  /** The approved product copy. */
+  function uploadApprovedCopy({ productId, file, documentState, isCurrent = () => true }) {
+    return collect({
+      noun: "Approved product copy", productId, file, documentState, isCurrent,
+      reserve: { name: APPROVED_COPY_RESERVE_RPC, args: { p_product_id: Number(productId), p_expected_latest_version: Number(documentState?.approved_copy?.latest_registered_version ?? 0) } },
+      register: { name: APPROVED_COPY_REGISTER_RPC, args: (rid, oid, fname, sha) => ({ p_reservation_id: rid, p_object_id: oid, p_original_upload_file_name: fname, p_claimed_sha256: sha }) },
+    });
+  }
+
+  /** The stability report, bound to one study. The study's row version comes from the server's document state (stale clients are refused by the server). */
+  function uploadStabilityReport({ productId, preparationId, file, documentState, isCurrent = () => true }) {
+    const row = (documentState?.studies || []).find((s) => s.preparation_id === preparationId);
+    if (!row) return Promise.resolve({ ok: false, message: "Choose the study this report belongs to.", steps: [] });
+    const rowVersion = Number(row.row_version);
+    return collect({
+      noun: "Stability report", productId, file, documentState, isCurrent, stale: /Stale QC|STALE|row version/i,
+      reserve: { name: REPORT_RESERVE_RPC, args: { p_product_id: Number(productId), p_preparation_id: preparationId, p_expected_row_version: rowVersion } },
+      register: { name: REPORT_REGISTER_RPC, args: (rid, oid, fname, sha) => ({ p_reservation_id: rid, p_expected_row_version: rowVersion, p_object_id: oid, p_original_upload_file_name: fname, p_claimed_sha256: sha }) },
+    });
   }
 
   async function designateEntryStudy({ productId, preparationId, expectedDesignationSeq, reason }) {
@@ -261,5 +316,5 @@ export function createDocumentApi({ rpc, invokeFunction, storage, sha256 } = {})
     }
   }
 
-  return { readState, probeDocumentMode, verifyDocument, uploadApprovedCopy, designateEntryStudy };
+  return { readState, probeDocumentMode, verifyDocument, uploadApprovedCopy, uploadStabilityReport, designateEntryStudy };
 }

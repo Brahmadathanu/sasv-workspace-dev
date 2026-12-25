@@ -11,7 +11,6 @@ import {
   actorCanAct,
   describeBlocker,
   describeDocumentState,
-  describeHistoryState,
   describeNextAction,
   describeOverallStatus,
   WORKSPACE_TAB_LABEL,
@@ -19,7 +18,6 @@ import {
   humanizeCode,
   rolesSummary,
   stageList,
-  supportDocumentView,
 } from "./eaushadhi-programme-model.js";
 
 const AREA_ORDER = ["IDENTITY", "EXECUTION", "MISSING_DATA", "STALE", "PENDING_VERIFICATION", "PENDING_APPROVAL", "IN_FLIGHT"];
@@ -216,7 +214,6 @@ export function boardHtml(item, { portalAvailable = false } = {}) {
   }));
   const d = documentsStateOf(item);
   const docDefs = [["Approved product copy", ["APPROVED_PRODUCT_COPY_MISSING", "ATTACHMENT_INTEGRITY_UNVERIFIED"], d.approved.tone === "success" || d.approved.code === "REGISTERED", d.approved.label]];
-  if (d.supportRequired) docDefs.push(["Shelf-life support", ["SHELF_LIFE_SUPPORT_DOCUMENT_MISSING", "SHELF_LIFE_SUPPORT_DOCUMENT_INTEGRITY_FAILED", "SHELF_LIFE_SUPPORT_DOCUMENT_BYTES_UNVERIFIED"], d.support.tone === "success", d.support.label]);
   lanes.push({ key: "documents", name: "Documents", tab: "documents", summary: "", steps: "", rows: [], reqs: [], stageRows: itemRowsFor(docDefs, buckets.documents, { compact: false }), grid: false });
   // Licence and portal: the things that sit around the three data stages. Each row ticks when nothing is reported against it.
   const o = buckets.other;
@@ -261,11 +258,6 @@ export function documentsStateOf(item) {
     required: a.required_count,
     complete: a.complete_count,
     approved: describeDocumentState(a.approved_product_copy === "REGISTERED" ? "REGISTERED" : a.approved_product_copy === "INTEGRITY_UNVERIFIED" ? "INTEGRITY_UNVERIFIED" : a.approved_product_copy === "MISSING" ? "MISSING" : a.approved_product_copy),
-    supportCode: a.shelf_life_support_document,
-    support: describeDocumentState(a.shelf_life_support_document),
-    // The server's own document state decides whether a support document is part of the requirement. Nothing is derived
-    // from the classification text (an unknown classification must never read as Classical).
-    supportRequired: a.shelf_life_support_document != null && a.shelf_life_support_document !== "NOT_REQUIRED",
   };
 }
 
@@ -283,194 +275,20 @@ export function actorLabel(userId, currentUserId) {
   return currentUserId && userId === currentUserId ? "you" : "a colleague";
 }
 
-const shortDigest = (v) => (v ? `${String(v).slice(0, 12)}\u2026` : "Not recorded");
-
-function evidenceHtml(v, ui) {
-  const c = v.current;
-  const me = ui.userId || null;
-  const when = (x) => (x ? esc(formatIst(x)) : "Not recorded");
-  const registered = c.registered_by_user_id || c.registered_at
-    ? `${esc(actorLabel(c.registered_by_user_id, me))}${c.registered_at ? `, ${when(c.registered_at)}` : ""}`
-    : "Not recorded";
-  let verification;
-  if (v.stateCode === "VERIFIED" && v.provenance === "trusted") {
-    verification = `${badge("Verified", "success")} by ${esc(actorLabel(v.verified.byUserId, me))}, ${when(v.verified.at)}. Checked size ${esc(formatBytes(v.verified.sizeBytes))}, digest ${esc(shortDigest(v.verified.sha256))}.`;
-  } else if (v.stateCode === "VERIFIED") {
-    verification = `${badge("Verified (server status)", "success")} The server reports this document as verified, but the evidence of who checked it, when, and the checked size and digest is not available. This page does not fill it in.`;
-  } else {
-    verification = `${badge("Not verified", "neutral")} No trusted byte check is recorded for this file.`;
-  }
-  const tech = JSON.stringify(
-    {
-      asset_id: c.asset_id,
-      claimed_sha256: c.claimed_sha256,
-      registered_by_user_id: c.registered_by_user_id,
-      verified_by_user_id: v.stateCode === "VERIFIED" ? c.verified_by_user_id : null,
-      verified_sha256: v.stateCode === "VERIFIED" ? c.verified_sha256 : null,
-      verified_size_bytes: v.stateCode === "VERIFIED" ? c.verified_size_bytes : null,
-    },
-    null,
-    2,
-  );
-  return `<div class="eap-doc-evidence" data-testid="doc-identity">
-    <dl class="eap-facts eap-facts--doc">
-      <div><dt>Current file</dt><dd data-testid="doc-name">${c.original_file_name ? esc(c.original_file_name) : "Name not recorded"}</dd></div>
-      <div><dt>Size</dt><dd>${c.file_size_bytes == null ? "Not recorded" : esc(formatBytes(c.file_size_bytes))}</dd></div>
-      <div><dt>Fingerprint (SHA-256)</dt><dd><code class="eap-code" title="First 12 characters; the full value is under technical details">${esc(shortDigest(c.claimed_sha256))}</code></dd></div>
-      <div><dt>Registered</dt><dd>${registered}</dd></div>
-      <div><dt>Byte check</dt><dd>${verification}</dd></div>
-    </dl>
-    <details class="eap-tech" data-testid="doc-tech"><summary>Technical details for this document</summary>
-      <p class="eap-muted">Document ${esc(c.asset_id)}. Audit ids and full digests as the server recorded them.</p>
-      <pre class="eap-pre" tabindex="0">${esc(tech)}</pre></details>
-  </div>`;
-}
-
-function historyListHtml(v) {
-  const rows = v.history || [];
-  const body = rows.length
-    ? `<ul class="eap-timeline" data-testid="doc-history-list">${rows
-        .map(
-          (h) => `<li><span>${h.original_file_name ? esc(h.original_file_name) : "Name not recorded"} <span class="eap-muted">(document ${esc(h.asset_id)})</span></span><span>${esc(describeHistoryState(h.last_state))} \u00b7 registered ${h.registered_at ? esc(formatIst(h.registered_at)) : "not recorded"}${h.superseded_at ? ` \u00b7 replaced ${esc(formatIst(h.superseded_at))}` : " \u00b7 replacement date not recorded"}</span></li>`,
-        )
-        .join("")}</ul>`
-    : `<p class="eap-muted" data-testid="doc-history-empty">No earlier versions of this document are recorded.</p>`;
-  return `<section class="eap-doc-history" aria-label="Earlier versions" data-testid="doc-history"><h5>Earlier versions</h5>${body}
-    <p class="eap-muted eap-note">Up to the 20 most recent earlier versions are listed. They are history only: they cannot be checked, replaced or reopened here, and they are never deleted.</p></section>`;
-}
-
-function conflictHtml(item) {
-  const kinds = identityConflictKinds(item);
-  const what = kinds.length ? `${kinds.join(" and ")} conflict in the licence records` : "an identity conflict";
-  return `<div class="eap-inline-msg eap-inline-msg--danger" role="alert" data-testid="doc-identity-conflict"><strong>New documents cannot be registered for this product.</strong> The server reports ${esc(what)}. Correct the licensed product record so it has exactly one classification and one system of medicine, then refresh. Nothing is lost; any existing document stays as it is.</div>`;
-}
-
 /**
+ * The programme workspace shows the document STATUS only. Documents are collected once, in the Documents tab (approved product copy and stability
+ * report cards beside this summary); nothing here uploads, registers or checks a file.
  * @param {object} item  validated readiness (full product readiness only)
- * @param {object} ui    { roles, canEdit, fresh, userId, doc:{file,inspect,reason,phase,message,messageTone,knownUploads,attempt}, busy }
  */
-export function documentsHtml(item, ui = {}) {
+export function documentsHtml(item) {
   const d = documentsStateOf(item);
-  const v = supportDocumentView(item);
-  const qcReport = (item.qc_register?.blockers || []).some((b) => b.code === "QC_REPORT_EVIDENCE_NOT_BOUND");
-  let supportCard;
-  const heading = `<h4 id="eapDocSupportT">Shelf-life support document</h4>`;
-  if (v.mode === "not-required") {
-    supportCard = `<section class="eap-doc-card" aria-labelledby="eapDocSupportT" data-testid="support-card" data-support-mode="not-required">${heading}${badge("Not required", "neutral")}<p class="eap-muted">The server reports that this product does not need a shelf-life support document (Classical).</p>${v.history.length ? historyListHtml(v) : ""}</section>`;
-  } else if (v.mode === "unavailable") {
-    supportCard = `<section class="eap-doc-card" aria-labelledby="eapDocSupportT" data-testid="support-card" data-support-mode="unavailable" data-support-reason="${esc(v.reason)}">${heading}
-      <p>${badge("Details unavailable", "warning")} ${v.stateCode ? badge(v.state.label, v.state.tone, { title: "Document status as the server reports it" }) : ""}</p>
-      <div class="eap-inline-msg eap-inline-msg--warning" role="status" data-testid="support-unavailable"><strong>${esc(v.copy.title)}.</strong> ${esc(v.copy.help)}${v.applies === null ? "" : ""} No document can be added or checked from here until this is resolved.
-        <button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-act="retry-workspace">Refresh the status</button></div></section>`;
-  } else {
-    supportCard = `<section class="eap-doc-card" aria-labelledby="eapDocSupportT" data-testid="support-card" data-support-mode="${esc(v.mode)}">
-        <h4 id="eapDocSupportT">Shelf-life support document <span class="eap-muted">(required for Proprietary products)</span></h4>
-        <p>${badge(d.support.label, d.support.tone)}</p>
-        <p class="eap-muted">${esc(d.support.help)}</p>
-        ${v.mode === "current" ? evidenceHtml(v, ui) : `<p class="eap-muted" data-testid="doc-identity">No document is registered for this product.</p>`}
-        ${supportActionsHtml(item, v, d, ui)}
-        ${historyListHtml(v)}
-      </section>`;
-  }
   return `<div class="eap-docs" data-testid="documents">
     <p class="eap-muted">${esc(d.complete ?? "?")} of ${esc(d.required ?? "?")} required documents are complete according to the server.</p>
     <section class="eap-doc-card" aria-labelledby="eapDocApprovedT"><h4 id="eapDocApprovedT">Approved product copy</h4>
       <p>${badge(d.approved.label, d.approved.tone)}</p>
-      <p class="eap-muted">${esc(d.approved.help)} A registered digest is not a trusted byte check.</p>
-      <p class="eap-muted eap-note">Choose, upload and open the approved copy with the controls further down this tab.</p></section>
-    ${supportCard}
-    <section class="eap-doc-card" aria-labelledby="eapDocQcT"><h4 id="eapDocQcT">QC test report</h4>
-      <p>${qcReport ? badge("Not bound yet", "warning") : badge("No report blocker reported", "neutral")}</p>
-      <p class="eap-muted">The QC test report is a separate document, reserved, registered and byte-checked in the QC Register tab.</p>
-      <button type="button" class="eap-btn eap-btn--secondary" data-eap-open-tab="qc">Open QC Register</button></section>
+      <p class="eap-muted">${esc(d.approved.help)}</p></section>
+    <p class="eap-muted eap-note">The stability report (the portal's QC Test Report) is added and checked in its own card below, and only where the product needs one.</p>
   </div>`;
-}
-
-function attemptHtml(att, ui) {
-  const i = att.input;
-  const o = att.outcome;
-  const exp = i.expectedCurrentAssetId == null ? "no current document" : `current document ${i.expectedCurrentAssetId}`;
-  const verdict = !o
-    ? "The server's answer to this request is not known yet. Check the server status; do not choose the file again."
-    : o.kind === "OBSERVED"
-      ? "The server now shows this exact file (same name, size and fingerprint) as the current document. It is registered but not verified."
-      : o.kind === "REPLAYABLE"
-        ? "The server does not show this file as current and the current document is still the one this request was made against, so the exact same request can be sent again. It cannot create a duplicate."
-        : o.kind === "BLOCKED"
-          ? "This product now has a licence identity conflict, so this request cannot be sent. Close it; nothing was changed."
-        : o.kind === "COMPETING"
-          ? "A different document is now current. This request will not be sent again. Close it and start a new attempt if you still want to replace the current document."
-          : "The server status could not be read, so this request cannot be resolved yet. Check the server status again.";
-  const canReplay = Boolean(o && o.kind === "REPLAYABLE") && ui.fresh !== false && ui.canEdit === true && !ui.busy;
-  const canClose = Boolean(o && o.kind !== "REPLAYABLE" && o.kind !== "UNAVAILABLE");
-  return `<div class="eap-inline-msg eap-inline-msg--warning" role="status" data-testid="doc-attempt">
-    <strong>A registration request is waiting for an answer.</strong>
-    <ul class="eap-problems"><li>File: ${esc(i.originalFileName)} (${esc(formatBytes(i.fileSizeBytes))}, fingerprint ${esc(shortDigest(i.contentSha256))})</li><li>Made against: ${esc(exp)}</li><li>Reason: ${esc(i.reason)}</li></ul>
-    <p>${esc(verdict)}</p>
-    <div class="eap-actions">
-      <button type="button" class="eap-btn eap-btn--secondary" data-eap-doc="reconcile" ${ui.busy ? "disabled" : ""}>Check the server status</button>
-      <button type="button" class="eap-btn eap-btn--primary" data-eap-doc="replay" ${canReplay ? "" : "disabled"}>Send the same request again</button>
-      ${canClose ? `<button type="button" class="eap-btn eap-btn--quiet" data-eap-doc="close-attempt">Close this request</button>` : ""}
-    </div></div>`;
-}
-
-function supportActionsHtml(item, v, d, ui) {
-  const doc = ui.doc || {};
-  const parts = [];
-  const canEdit = ui.canEdit === true;
-  const fresh = ui.fresh !== false;
-  const busy = Boolean(ui.busy) || (doc.phase && !["idle", "registered", "error"].includes(doc.phase));
-  if (v.identityConflict) parts.push(conflictHtml(item));
-  if (!canEdit) {
-    parts.push(`<p class="eap-disabled-reason" role="note">You have view-only access, so documents cannot be added or checked. Ask an editor to do this.</p>`);
-    if (doc.message) parts.push(messageHtml(doc));
-    return parts.join("");
-  }
-  if (!fresh) {
-    parts.push(`<p class="eap-inline-msg eap-inline-msg--warning" role="status">The server status above is not up to date, so documents cannot be changed or checked until it is refreshed. <button type="button" class="eap-btn eap-btn--secondary eap-btn--sm" data-eap-act="retry-workspace">Refresh the status</button></p>`);
-  }
-  if (doc.attempt) parts.push(attemptHtml(doc.attempt, ui));
-  if (v.stateCode === "VERIFIED") parts.push(`<p class="eap-muted">This document is the current one. To replace it, choose a new file below; the current file stays as history.</p>`);
-  const locked = Boolean(doc.attempt);
-  const regAllowed = v.canRegister && fresh && !locked;
-  if (v.canRegister) {
-    const insp = doc.inspect;
-    const known = doc.file && insp?.ok && (doc.knownUploads || []).some((k) => k.path === `supporting-document/${item.product_id}/${doc.file.name}` && k.sha256 === insp.sha256 && k.size === doc.file.size);
-    const fileLine = doc.file
-      ? `<p class="eap-file" data-testid="chosen-file"><strong>${esc(doc.file.name)}</strong> \u00b7 ${esc(formatBytes(doc.file.size))}${insp?.ok ? ` \u00b7 fingerprint ${esc(insp.sha256.slice(0, 12))}\u2026` : ""}</p>${insp && !insp.ok ? `<ul class="eap-problems" role="alert">${insp.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}`
-      : `<p class="eap-muted">No file chosen.</p>`;
-    const reason = String(doc.reason || "");
-    const reasonOk = reason.trim().length >= 10;
-    const ready = Boolean(doc.file && insp?.ok && reasonOk && regAllowed);
-    const need = locked ? "A registration request is waiting for an answer (above)." : !fresh ? "Refresh the server status first." : !doc.file ? "Choose a PDF first." : !insp?.ok ? "The chosen file cannot be used." : !reasonOk ? "Enter a reason of at least 10 characters." : "";
-    parts.push(`<div class="eap-upload">
-    <label class="eap-btn eap-btn--secondary eap-file-btn" for="eapSupportFile">Choose PDF\u2026</label>
-    <input id="eapSupportFile" class="eap-sr-only" type="file" accept="application/pdf,.pdf" ${busy || !regAllowed ? "disabled" : ""} />
-    ${fileLine}
-    <label class="eap-field"><span>Why is this document being ${v.mode === "current" ? "replaced" : "added"}? (at least 10 characters)</span>
-      <textarea id="eapSupportReason" rows="2" maxlength="500" ${busy || locked ? "disabled" : ""}>${esc(reason)}</textarea></label>
-    <div class="eap-actions">
-      <button type="button" class="eap-btn eap-btn--primary" data-eap-doc="register" ${ready && !busy ? "" : "disabled"} aria-describedby="eapSupportNeed">${busy ? "Working\u2026" : known ? "Register the stored file" : v.mode === "current" ? "Upload and replace" : "Upload and register"}</button>
-    </div>
-    <p id="eapSupportNeed" class="eap-disabled-reason">${esc(ready ? "" : need)}</p>
-    <p class="eap-muted eap-note">Uploading and registering are two steps. A new file is stored under its own name and never replaces an existing one; it is only registered after the upload succeeds. Registering does not verify it.${v.mode === "current" ? " Replacing keeps the current file as history and is refused by the server if the current document changed meanwhile." : ""}</p>
-  </div>`);
-  }
-  if (v.canVerify) {
-    const canCheck = fresh && !busy && !locked;
-    parts.push(`<div class="eap-verify">
-      <h5>Byte check</h5>
-      <p class="eap-muted">The server downloads the stored file, confirms it is a PDF, and records its size and fingerprint against your name. You do not need the original file. A registered file alone does not count until this check succeeds.</p>
-      <button type="button" class="eap-btn eap-btn--primary" data-eap-doc="verify" ${canCheck ? "" : "disabled"} aria-describedby="eapVerifyNeed">Run byte check\u2026</button>
-      <p id="eapVerifyNeed" class="eap-disabled-reason">${esc(canCheck ? "" : !fresh ? "Refresh the server status first." : locked ? "A registration request is waiting for an answer." : "")}</p>
-    </div>`);
-  }
-  if (doc.message) parts.push(messageHtml(doc));
-  return parts.join("");
-}
-
-function messageHtml(doc) {
-  return `<div class="eap-inline-msg eap-inline-msg--${esc(doc.messageTone || "info")}" role="${doc.messageTone === "danger" ? "alert" : "status"}" data-testid="doc-message">${doc.messageHtml || esc(doc.message)}</div>`;
 }
 
 export function formatBytes(n) {
@@ -484,14 +302,6 @@ export function formatBytes(n) {
 /* ---------------------------------- history ---------------------------------- */
 
 export function historyHtml(item, { stageReview = [], serverGap = true, userId = null } = {}) {
-  const sv = supportDocumentView(item);
-  const supportLines = [];
-  if (sv.mode === "current") {
-    const c = sv.current;
-    supportLines.push([`Current: ${c.original_file_name || "name not recorded"} registered`, `${actorLabel(c.registered_by_user_id, userId)}${c.registered_at ? `, ${formatIst(c.registered_at)}` : ""}`]);
-    supportLines.push(["Byte check", sv.provenance === "trusted" ? `by ${actorLabel(sv.verified.byUserId, userId)}, ${formatIst(sv.verified.at)}` : sv.stateCode === "VERIFIED" ? "Verified according to the server; evidence not available" : "Not verified"]);
-  }
-  for (const h of sv.history || []) supportLines.push([`Earlier: ${h.original_file_name || "name not recorded"} (${describeHistoryState(h.last_state)})`, h.registered_at ? formatIst(h.registered_at) : "Date not recorded"]);
   const stampRows = [
     ["Product Details verified on portal", item.evidence_timestamps?.product_details_portal_verified_at],
     ["Composition verified on portal", item.evidence_timestamps?.composition_portal_verified_at],
@@ -508,8 +318,6 @@ export function historyHtml(item, { stageReview = [], serverGap = true, userId =
       <ul class="eap-timeline">${stampRows.map(([label, at]) => `<li><span>${esc(label)}</span><span>${at ? esc(formatIst(at)) : "Not verified"}</span></li>`).join("")}</ul></section>
     <section class="eap-card"><h4>Latest portal run outcome</h4>
       <ul class="eap-timeline">${stages.map((s) => `<li><span>${esc(s.label)}</span><span>${s.lastOutcome ? esc(humanizeCode(s.lastOutcome)) : "No portal run recorded"}${s.activeRunId ? " (run in progress)" : ""}</span></li>`).join("")}</ul></section>
-    <section class="eap-card" data-testid="history-support"><h4>Shelf-life support document</h4>
-      ${sv.mode === "unavailable" ? `<p class="eap-muted">${esc(sv.copy.title)}: document evidence is unavailable right now.</p>` : supportLines.length ? `<ul class="eap-timeline">${supportLines.map(([a, b]) => `<li><span>${esc(a)}</span><span>${esc(b)}</span></li>`).join("")}</ul>` : `<p class="eap-muted">${sv.mode === "not-required" ? "Not required for this product." : "No document has been registered."}</p>`}</section>
     <section class="eap-card"><h4>Saved for review</h4>
       ${reviews.length ? `<ul class="eap-timeline">${reviews.map((r) => `<li><span>${esc(r.stage)}${r.item} \u2013 ${esc(r.status)}</span><span>by ${esc(r.by)}${r.at ? `, ${esc(formatIst(r.at))}` : ""}</span></li>`).join("")}</ul>` : `<p class="eap-muted">No sections have been saved for review.</p>`}</section>
     ${serverGap ? `<p class="eap-muted eap-note">A complete audit log is not available yet: the server has no read endpoint for the audit trail. The entries above are the per-product evidence you are authorised to read today (portal times, saved sections and the supporting-document versions), not a full history. Audit records are never edited or removed.</p>` : ""}

@@ -109,7 +109,7 @@ test("a genuine study cannot be verified without a checked report: the server's 
   const server = fakeServer({ klass: "CLASSICAL" }); const api = apiFor(server);
   const s = await api.save({ productId: 303, preparationId: null, sourceKey: "manual-qc:303:primary", rowVersion: 0, payload: { testing_protocol_term_id: "1" } });
   const facts = emptyFactEvidence(); for (const k of Object.keys(facts)) facts[k] = { supported_by_report: true, source_reference: "page 3" };
-  await assert.rejects(api.verify({ preparationId: s.preparation_id, rowVersion: 1, attest: true, naStudy: false, facts }), (e) => { assert.match(qcMessage(e), /Upload the stability report/); return true; });
+  await assert.rejects(api.verify({ preparationId: s.preparation_id, rowVersion: 1, attest: true, naStudy: false, facts }), (e) => { assert.match(qcMessage(e), /stability report in the Documents tab/); return true; });
   await assert.rejects(api.verify({ preparationId: s.preparation_id, rowVersion: 1, attest: false, naStudy: true, facts: {} }), /ATTESTATION_REQUIRED/);
 });
 

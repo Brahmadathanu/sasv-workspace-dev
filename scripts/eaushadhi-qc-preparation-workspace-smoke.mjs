@@ -1302,14 +1302,13 @@ assert(confirmReturn > 0 && verifyFn.includes("openQcConfirm") && !verifyFn.slic
 assert(verifyFn.slice(confirmReturn).includes("verifyQcPreparationSource"), "verify runs only after confirm OK");
 assert(!extractCallable("loadQcPreparationWorkspace").includes("verifyQcPreparationSource"), "load does not call source verify");
 assert(!extractCallable("submitQcPreparationSave").includes("verifyQcPreparationSource"), "save does not call source verify");
-assert(!extractCallable("executeQcReportUpload").includes("verifyQcPreparationSource"), "upload does not call source verify");
-assert(!extractCallable("submitQcReportUpload").includes("verifyQcPreparationSource"), "register does not call source verify");
+assert(!/function (executeQcReportUpload|submitQcReportUpload)\b/.test(controlSrc), "the pilot workspace no longer collects a report (it is collected once, in the Documents tab)");
 const verifyUses = [...controlSrc.matchAll(/verifyQcPreparationSource/g)];
 assert(verifyUses.length === 2, "verifyQcPreparationSource appears only as the import and the confirm-OK call");
 const qcFlow = controlSrc.slice(controlSrc.indexOf("function qcReportByteCheckWarning"), controlSrc.indexOf("function workerFoundationSummary"));
 assert(!qcFlow.includes("window.confirm"), "the QC and verify flow does not use window.confirm");
 assert(!controlSrc.includes("qc_preparation_verify_v1"), "the client does not reference verify_v1");
-assert(controlSrc.includes("Bytes verified ✓") && controlSrc.includes("<details") && controlSrc.includes("Bytes not yet verified") && controlSrc.includes("Bytes mismatch"), "the byte readout is a badge plus details");
+assert(controlSrc.includes("createStabilityReportUi") && !controlSrc.includes("qcTestReportCardHtml") && !controlSrc.includes("btnQcReportUpload"), "the report is one canonical card in the Documents tab; the duplicate QC Test Report card is gone");
 assert(preloadSrc.includes("eaushadhi-worker:qc-preparation-verify-source") && preloadSrc.includes("eaushadhi-worker:qc-evidence-recheck"), "preload maps verify and recheck");
 assert(ipcSrc.includes("CHANNELS.QC_PREPARATION_VERIFY_SOURCE") && ipcSrc.includes("CHANNELS.QC_EVIDENCE_RECHECK"), "ipc registers verify and recheck");
 
@@ -1634,7 +1633,7 @@ const reopenFn = extractCallable("submitQcReopen");
 assert(reopenFn.includes("openQcConfirm.showing === true") && reopenFn.includes("state.qcReopenRunning === true"), "reopen guards a second dialog and a double click");
 assert(reopenFn.includes('if (accepted?.ok !== true) return;') && reopenFn.indexOf("reopenQcPreparation") > reopenFn.indexOf("accepted?.ok"), "reopen runs only after confirm OK");
 assert(!extractCallable("loadQcPreparationWorkspace").includes("reopenQcPreparation") && !extractCallable("submitQcPreparationSave").includes("reopenQcPreparation") && !extractCallable("submitQcSourceVerify").includes("reopenQcPreparation"), "load, save, and verify do not reopen");
-assert(!extractCallable("executeQcReportUpload").includes("reopenQcPreparation") && !extractCallable("submitQcReportUpload").includes("reopenQcPreparation"), "upload and register do not reopen");
+assert(!controlSrc.includes("reopenQcPreparation(") || !/function (executeQcReportUpload|submitQcReportUpload)\b/.test(controlSrc), "report collection is not in the pilot workspace, so it cannot reopen a preparation");
 assert((controlSrc.match(/reopenQcPreparation\(/g) || []).length === 1, "reopenQcPreparation is called from one place");
 assert(preloadSrc.includes("reopenQcPreparation") && preloadSrc.includes("eaushadhi-worker:qc-preparation-reopen"), "preload exposes reopenQcPreparation");
 assert(ipcSrc.includes("CHANNELS.QC_PREPARATION_REOPEN") && ipcSrc.includes("eaushadhi-worker:qc-preparation-reopen"), "ipc registers the reopen channel");

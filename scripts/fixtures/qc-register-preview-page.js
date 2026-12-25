@@ -1,5 +1,6 @@
 /**
- * FIXTURE PREVIEW of the Stage 2 QC Register. Same screen code (eaushadhi-qc-register-ui.js / eaushadhi-qc-register.js / eaushadhi-documents.js) as production,
+ * FIXTURE PREVIEW of the Documents tab's stability report card TOGETHER WITH the QC Register. Same screen code as production
+ * (eaushadhi-documents-ui.js / eaushadhi-qc-register-ui.js / eaushadhi-qc-register.js / eaushadhi-documents.js), nothing re-implemented here,
  * driven by the same mock server the contract tests use (qc-register-fake-server.mjs). The data below is invented and says nothing about any real product.
  * Nothing here can reach Supabase, the network or the e-Aushadhi portal: fetch, XMLHttpRequest, WebSocket and sendBeacon are replaced by refusals and the
  * page declares a content-security-policy that forbids connections.
@@ -7,6 +8,7 @@
 import { fakeServer, OPTIONS } from "./qc-register-fake-server.mjs";
 import { createQcRegisterApi } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
+import { createStabilityReportUi } from "./eaushadhi-documents-ui.js";
 
 const blocked = () => { throw new Error("Fixture preview: network access is disabled."); };
 try { window.fetch = async () => blocked(); window.XMLHttpRequest = function () { blocked(); }; window.WebSocket = function () { blocked(); }; navigator.sendBeacon = () => blocked(); } catch { /* read-only environment: the CSP still forbids connections */ }
@@ -42,18 +44,45 @@ const confirmDiscard = () => new Promise((resolve) => {
   const done = (v) => { d.hidden = true; resolve(v); };
   $("fxKeep").onclick = () => done(false); $("fxDiscard").onclick = () => done(true);
 });
-const ui = createQcRegisterUi({ api, host: () => $("tab-qc"), canWrite: () => canWriteNow, toast, confirmDiscard });
+// The two screens share ONE source of truth: the document state the (mock) server returns. The Documents card collects the report; the QC Register
+// only shows its state and links to the Documents tab, exactly as in the application.
+const docCtx = { mode: "canonical", state: null, productId: null };
+let tab = "docs";
+const showTab = async (name) => {
+  tab = name;
+  $("panelDocs").hidden = name !== "docs"; $("tab-qc").hidden = name !== "qc";
+  $("fxTabDocs").setAttribute("aria-selected", String(name === "docs")); $("fxTabQc").setAttribute("aria-selected", String(name === "qc"));
+  if (name === "docs") await refreshDocs(); else await ui.reload();
+};
+const docUi = createStabilityReportUi({
+  api: api.docs, host: () => $("stabilityReportHost"), canWrite: () => canWriteNow, toast,
+  getContext: () => docCtx,
+  onChanged: async () => { await refreshDocs(); },
+  onOpenQcRegister: () => showTab("qc"),
+});
+async function refreshDocs() {
+  docCtx.productId = current;
+  try { docCtx.state = await api.docs.readState(current); docCtx.mode = "canonical"; } catch { docCtx.mode = "unavailable"; }
+  const p = PRODUCTS.find((x) => x.id === current);
+  $("fxHeading").textContent = `Product ${current} \u00b7 ${p.klass === "CLASSICAL" ? "Classical" : "Proprietary"}`;
+  docUi.mount(current);
+}
+const ui = createQcRegisterUi({ api, host: () => $("tab-qc"), canWrite: () => canWriteNow, toast, confirmDiscard, onOpenDocuments: () => showTab("docs") });
 
 $("fxProduct").innerHTML = PRODUCTS.map((p) => `<option value="${p.id}">${p.label}</option>`).join("");
 $("fxProduct").onchange = async (e) => {
   const next = Number(e.target.value);
   if (ui.hasUnsaved() && !(await confirmDiscard())) { e.target.value = String(current); return; }
-  current = next; ui.state.dirty = false; ui.mount(current);
+  current = next; ui.state.dirty = false; docUi.reset(); ui.mount(current); await refreshDocs();
 };
-$("fxPause").onchange = (e) => { cfg.frozen = e.target.checked; ui.reload(); };
+$("fxPause").onchange = async (e) => { cfg.frozen = e.target.checked; await ui.reload(); await refreshDocs(); };
 $("fxCheck").onchange = (e) => { nextCheckPasses = e.target.value === "pass"; };
 $("fxLabs").onchange = (e) => { cfg.labsFail = e.target.value === "fail"; cfg.labsEmpty = e.target.value === "empty"; ui.reload(); };
-$("fxRole").onchange = (e) => { canWriteNow = e.target.value === "edit"; ui.reload(); };
-$("fxReset").onclick = () => { build(); ui.state.dirty = false; ui.state.productId = null; ui.mount(current); toast("Fixture data reset.", "success"); };
+$("fxRole").onchange = async (e) => { canWriteNow = e.target.value === "edit"; await ui.reload(); await refreshDocs(); };
+$("fxReset").onclick = async () => { build(); ui.state.dirty = false; ui.state.productId = null; docUi.reset(); ui.mount(current); await refreshDocs(); toast("Fixture data reset.", "success"); };
+$("fxTabDocs").onclick = () => showTab("docs");
+$("fxTabQc").onclick = async () => { if (tab === "qc") return; await showTab("qc"); };
 ui.mount(current);
-window.__fx = { ui, cfg, servers: () => servers };
+$("panelDocs").hidden = false; $("tab-qc").hidden = true;
+void refreshDocs();
+window.__fx = { ui, docUi, cfg, servers: () => servers, showTab, refreshDocs };

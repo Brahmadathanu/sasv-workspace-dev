@@ -11,19 +11,15 @@ import { iconHtml } from "./ui-icons.js";
 import {
   OVERALL_STATUSES,
   STALE,
-  createIdempotencyRegistry,
   createLatestRunner,
   createProgrammeApi,
-  inspectSupportPdf,
-  registerFingerprint,
-  supportDocumentStoragePath,
   issueReference,
 } from "./eaushadhi-programme-api.js";
 import * as M from "./eaushadhi-programme-model.js";
-import { announce, badge, pill, confirmDialog, esc, layerDepth, openDialog, pushLayer, removeLayer, skeletonRows, wireLayerKeys } from "./eaushadhi-programme-dom.js";
+import { announce, badge, pill, esc, layerDepth, openDialog, pushLayer, removeLayer, skeletonRows, wireLayerKeys } from "./eaushadhi-programme-dom.js";
 import * as W from "./eaushadhi-programme-workspace.js";
 import { emptyWorklistStatus, readServerStatusMap, rowAuthority, rowNote } from "./eaushadhi-programme-worklist.js";
-import { onReviewWrite, uploadApprovedProductCopyObject } from "./eaushadhi-review-api.js";
+import { onReviewWrite } from "./eaushadhi-review-api.js";
 
 export const NAV_ITEMS = Object.freeze([
   { id: "overview", label: "Overview", icon: "chart", kind: "programme" },
@@ -42,22 +38,11 @@ const LIST_PAGE_SIZE = 50; // rows fetched per scroll step (the server allows up
 const SEARCH_DEBOUNCE_MS = 300;
 
 function makeApi() {
-  const base = String(supabase.supabaseUrl || "").replace(/\/$/, "");
   return createProgrammeApi({
     rpc: (name, args, opts) => {
       const q = args === undefined ? supabase.rpc(name) : supabase.rpc(name, args);
       return opts?.signal && typeof q.abortSignal === "function" ? q.abortSignal(opts.signal) : q;
     },
-    getAccessToken: async (expectedUserId = null) => {
-      const { data } = await supabase.auth.getSession();
-      const session = data?.session;
-      if (!session?.access_token) return null;
-      // A token that belongs to someone else than the actor who started the operation is never handed over.
-      if (expectedUserId && session.user?.id !== expectedUserId) return null;
-      return session.access_token;
-    },
-    functionsBaseUrl: `${base}/functions/v1`,
-    anonKey: String(supabase.supabaseKey || ""),
   });
 }
 
@@ -67,7 +52,6 @@ function makeApi() {
 export function createProgrammeUi(host) {
   const $ = (id) => document.getElementById(id);
   const api = host.api || makeApi();
-  const keys = createIdempotencyRegistry();
   const summaryRunner = createLatestRunner();
   const listRunner = createLatestRunner();
   const readinessRunner = createLatestRunner();
@@ -83,14 +67,13 @@ export function createProgrammeUi(host) {
     outstanding: { category: "", text: "" },
     activity: { status: "idle", data: null, error: null },
     serverStatus: new Map(),
-    ws: { productId: null, status: "idle", data: null, error: null, doc: { phase: "idle", reason: "", file: null, inspect: null, message: "", messageTone: "info", knownUploads: [], attempt: null } },
+    ws: { productId: null, status: "idle", data: null, error: null },
     wl: emptyWorklistStatus(),
     staleLane: { status: "idle", error: null },
     sessionUser: null,
     gen: 0,
     dirty: new Set(),
     refreshTimer: null,
-    lock: null,
     navOpen: "",
     navTrigger: null,
     filtersOpen: false,
@@ -121,37 +104,11 @@ export function createProgrammeUi(host) {
     return sameSession(op) && op.token === S.ws.token && op.productId === S.ws.productId;
   }
 
-  /* One document or prepare operation at a time. The lock belongs to the lease that took it: the late finish of an operation that
-   * was abandoned (sign-out, account switch) can neither unlock nor cancel the operation that is current now. */
-  const isBusy = () => S.lock !== null;
-  function acquireLock(op) {
-    if (S.lock) return null;
-    const lease = { op };
-    S.lock = lease;
-    return () => {
-      if (S.lock === lease) S.lock = null;
-    };
-  }
-  /** An idempotency key is released only by the session that owns it (the registry is emptied on sign-out). */
-  const releaseKey = (op, fingerprint) => {
-    if (sameSession(op)) keys.release(fingerprint);
-  };
-
   /** A different person on the same page must never inherit the previous person's server data or half-finished work. */
   function syncSession() {
     const now = currentUserId();
     if (S.sessionUser && now && S.sessionUser !== now) clearOnSignOut();
     if (now) S.sessionUser = now;
-  }
-
-  /** The server enforces authorization; this only stops the client from starting a request it knows will be refused. */
-  function requireEditor(what) {
-    syncSession();
-    if (canEdit() && currentUserId()) return true;
-    const msg = `You have view-only access, so ${what} is not available.`;
-    host.toast?.(msg, "warning");
-    announce(msg);
-    return false;
   }
 
   async function describeError(err, operation) {
@@ -993,7 +950,7 @@ export function createProgrammeUi(host) {
 
   /* ---------------------------------- workspace integration ---------------------------------- */
   function resetWorkspace() {
-    S.ws = { productId: null, token: ++wsToken, status: "idle", data: null, error: null, dirty: false, doc: newDocState() };
+    S.ws = { productId: null, token: ++wsToken, status: "idle", data: null, error: null, dirty: false };
     readinessRunner.cancel();
   }
 
@@ -1032,7 +989,6 @@ export function createProgrammeUi(host) {
       S.ws.error = info;
     }
     // A request that was waiting for an answer is judged again against every new read, so a stale verdict can never be acted on.
-    if (S.ws.doc?.attempt?.outcome && (!S.lock || S.lock.op.kind === "reconcile-support-document")) reclassifyAttempt();
     paintWorkspace();
   }
 
@@ -1050,7 +1006,7 @@ export function createProgrammeUi(host) {
     const docs = $("eapWsDocs");
     if (docs) {
       if (!data) docs.innerHTML = status === "loading" ? loadingHtml("Loading documents\u2026") : error ? errorBlockHtml(error, "retry-workspace") : "";
-      else docs.innerHTML = W.documentsHtml(data, docUi());
+      else docs.innerHTML = W.documentsHtml(data);
     }
     const hist = $("tab-history");
     if (hist && !hist.hidden) {
@@ -1063,391 +1019,6 @@ export function createProgrammeUi(host) {
       set("eapStripId", v.id ? `ID ${esc(v.id)}` : "");
       set("eapStripIdentity", v.identity ? pill(v.identity, v.identityTone) : "");
       set("eapStripStatus", `<span id="eapHeaderStatus" class="eap-header-status">${o ? badge(o.label, o.tone, { title: o.help }) : status === "error" ? badge("Server status unavailable", "neutral") : badge("Checking server status\u2026", "neutral")}</span>`);
-    }
-  }
-
-  /* ---- documents controller ----
-   * The single canonical source of document identity is the latest authenticated product readiness response:
-   * attachment_status.shelf_life_support_document (state) with attachment_status.supporting_document_detail (identity and
-   * provenance). Every action is decided from that in-memory snapshot (which is a view of the response, not an alternate
-   * authority) and re-decided at the moment it is dispatched. Nothing is remembered between page loads and no document
-   * identity is ever guessed. The server re-checks every verify and replacement (SUPPORT_DOCUMENT_NOT_CURRENT /
-   * STALE_ROW_VERSION), so a stale view can only be refused, never applied. */
-  const LEGACY_KEY_PREFIX = "eaushadhi.supportDocHint.v1";
-
-  /** Older versions of this page kept a per-tab hint in sessionStorage. It is deleted on sight and never read. */
-  function purgeLegacyHintKeys() {
-    try {
-      for (const k of Object.keys(window.sessionStorage)) if (k.startsWith(LEGACY_KEY_PREFIX)) window.sessionStorage.removeItem(k);
-    } catch {
-      /* storage may be unavailable; there is nothing to read from it either way */
-    }
-  }
-
-  function newDocState() {
-    return { phase: "idle", reason: "", file: null, inspect: null, message: "", messageTone: "info", knownUploads: [], attempt: null };
-  }
-
-  function docUi() {
-    const fresh = S.ws.status === "ready" && !S.ws.error && !S.ws.dirty;
-    return { roles: roles(), canEdit: canEdit(), fresh, userId: currentUserId(), doc: S.ws.doc, busy: isBusy() };
-  }
-
-  /**
-   * The single dispatch-time gate for every document mutation. Markup is never trusted: a hidden or stale button that
-   * reaches a handler is refused here for the same reasons the page would not have drawn it.
-   */
-  function documentGate(op, action) {
-    syncSession();
-    if (!sameWorkspace(op)) return { ok: false, why: "The product changed, so nothing was sent." };
-    if (!(canEdit() && currentUserId())) return { ok: false, why: "You have view-only access, so nothing was sent." };
-    if (!S.ws.data || !docUi().fresh) return { ok: false, why: "The server status on this page is not up to date, so nothing was sent. Refresh the status and try again." };
-    const view = M.supportDocumentView(S.ws.data);
-    if (action === "register" && !view.canRegister) {
-      const why = view.identityConflict
-        ? "This product has a licence identity conflict, so no document can be registered or replaced until it is resolved. Nothing was sent."
-        : view.mode === "unavailable"
-          ? "The document details are unavailable or do not agree with the status, so nothing was sent. Refresh the status."
-          : "A document cannot be registered for this product, so nothing was sent.";
-      return { ok: false, why };
-    }
-    if (action === "verify" && !view.canVerify) return { ok: false, why: "The current document cannot be byte-checked in its present state, so nothing was sent. Refresh the status." };
-    return { ok: true, view };
-  }
-
-  function setDocMessage(d, tone, message, phase) {
-    if (!d) return;
-    d.messageTone = tone;
-    d.message = message;
-    if (phase) d.phase = phase;
-  }
-
-  async function onFileChosen(file) {
-    const doc = S.ws.doc;
-    const tok = S.ws.token;
-    if (doc.attempt) return; // the request under way must not be edited
-    doc.file = file || null;
-    doc.inspect = null;
-    doc.message = "";
-    doc.phase = "idle";
-    paintWorkspace();
-    if (!file) return;
-    const inspect = await inspectSupportPdf(file);
-    if (tok !== S.ws.token || doc.file !== file) return; // another product or another file was chosen meanwhile
-    doc.inspect = inspect;
-    paintWorkspace();
-  }
-
-  function isExistsError(err) {
-    const o = err?.original || {};
-    const text = `${err?.message || ""} ${o.message || ""} ${o.error || ""}`;
-    return /already exists|duplicate|resource already exists/i.test(text) || [err?.status, err?.statusCode, o.status, o.statusCode].some((v) => String(v) === "409");
-  }
-
-  /** What the page may conclude from a fresh read about a registration request whose answer was lost. Evidence only. */
-  function classifyAttempt(input, view) {
-    if (!view || view.mode === "unavailable") return { kind: "UNAVAILABLE" };
-    if (view.identityConflict) return { kind: "BLOCKED" };
-    const cur = view.mode === "current" ? view.current : null;
-    if (cur && cur.asset_id !== input.expectedCurrentAssetId && cur.original_file_name === input.originalFileName && cur.claimed_sha256 === input.contentSha256 && cur.file_size_bytes === input.fileSizeBytes) {
-      return { kind: "OBSERVED", assetId: cur.asset_id };
-    }
-    const sameBase = input.expectedCurrentAssetId == null ? view.mode === "missing" : cur?.asset_id === input.expectedCurrentAssetId;
-    return sameBase ? { kind: "REPLAYABLE" } : { kind: "COMPETING" };
-  }
-
-  /** Judge the frozen request again against the latest read. A failed, stale or dirty read is "unavailable": nothing may be sent on it. */
-  function reclassifyAttempt() {
-    const att = S.ws.doc?.attempt;
-    if (!att) return;
-    const readOk = S.ws.status === "ready" && !S.ws.error && S.ws.data && !S.ws.dirty;
-    att.outcome = classifyAttempt(att.input, readOk ? M.supportDocumentView(S.ws.data) : null);
-    if (att.outcome.kind === "OBSERVED") keys.release(att.fingerprint);
-  }
-
-  async function reconcileAttempt() {
-    const doc = S.ws.doc;
-    const att = doc.attempt;
-    if (!att || isBusy()) return;
-    const op = beginOp("reconcile-support-document");
-    const unlock = acquireLock(op);
-    if (!unlock) return;
-    paintWorkspace();
-    try {
-      await loadWorkspaceReadiness();
-    } finally {
-      unlock();
-    }
-    if (!sameWorkspace(op) || S.ws.doc.attempt !== att) return;
-    reclassifyAttempt();
-    paintWorkspace();
-  }
-
-  function closeAttempt() {
-    const doc = S.ws.doc;
-    const att = doc.attempt;
-    if (!att || !att.outcome || att.outcome.kind === "REPLAYABLE" || att.outcome.kind === "UNAVAILABLE") return;
-    keys.release(att.fingerprint);
-    doc.attempt = null;
-    setDocMessage(doc, "info", "The request was closed. Nothing further will be sent for it.", "idle");
-    paintWorkspace();
-  }
-
-  const REPLAY_REFUSAL = Object.freeze({
-    OBSERVED: "The server already shows this file as the current document, so the request was not sent again. You can close it.",
-    COMPETING: "The current document is no longer the one this request was prepared for, so it was not sent again. Close the request and start again from the document the server shows now.",
-    BLOCKED: "This product has a licence identity conflict, so the request was not sent again.",
-    UNAVAILABLE: "The status could not be read cleanly, so the request was not sent again. Refresh the status first.",
-  });
-
-  const statusIsClean = () => S.ws.status === "ready" && !S.ws.error && !!S.ws.data && !S.ws.dirty;
-
-  async function registerFlow({ replay = false } = {}) {
-    if (!requireEditor("adding a document")) return;
-    const doc = S.ws.doc;
-    if (isBusy()) return;
-    const op = beginOp("register-support-document");
-    const productId = op.productId;
-    const gate = documentGate(op, "register");
-    if (!gate.ok) {
-      setDocMessage(doc, "warning", gate.why, "error");
-      paintWorkspace();
-      return;
-    }
-    let att = doc.attempt;
-    if (replay) {
-      if (!att) return;
-      // The verdict stored when the request was frozen is not trusted: judge it again against the latest clean read, now.
-      att.outcome = classifyAttempt(att.input, gate.view);
-      if (att.outcome.kind === "OBSERVED") releaseKey(op, att.fingerprint);
-      if (att.outcome.kind !== "REPLAYABLE") {
-        setDocMessage(doc, "warning", REPLAY_REFUSAL[att.outcome.kind] || REPLAY_REFUSAL.UNAVAILABLE, "error");
-        paintWorkspace();
-        return;
-      }
-    } else {
-      if (att) return; // a request is waiting for an answer: it must be resolved, not duplicated
-      if (!doc.file || !doc.inspect?.ok || String(doc.reason || "").trim().length < 10) return;
-      const input = Object.freeze({
-        productId,
-        originalFileName: doc.file.name,
-        mimeType: "application/pdf",
-        fileSizeBytes: doc.file.size,
-        contentSha256: doc.inspect.sha256,
-        expectedCurrentAssetId: gate.view.expectedAssetId, // null ONLY for a proven first registration, otherwise the exact current id
-        reason: String(doc.reason).trim(),
-      });
-      const fingerprint = registerFingerprint(input);
-      att = { input, path: supportDocumentStoragePath(productId, input.originalFileName), fingerprint, key: keys.keyFor(fingerprint), outcome: null, file: doc.file };
-    }
-    const input = att.input;
-    const mine = () => (sameWorkspace(op) ? S.ws.doc : null);
-    const known = (doc.knownUploads || []).some((k) => k.path === att.path && k.sha256 === input.contentSha256 && k.size === input.fileSizeBytes);
-    const unlock = acquireLock(op);
-    if (!unlock) return;
-    try {
-      if (!replay && !known) {
-        Object.assign(doc, { phase: "uploading", message: "Uploading the file\u2026", messageTone: "info" });
-        paintWorkspace();
-        try {
-          await uploadApprovedProductCopyObject(att.path, att.file, "application/pdf"); // governed bucket call; upsert is false so nothing is overwritten
-          const d = mine();
-          if (d) d.knownUploads = [...(d.knownUploads || []), { path: att.path, sha256: input.contentSha256, size: input.fileSizeBytes }];
-        } catch (err) {
-          releaseKey(op, att.fingerprint);
-          const d = mine();
-          if (!d) return;
-          d.phase = "error";
-          d.messageTone = isExistsError(err) ? "warning" : "danger";
-          d.message = isExistsError(err)
-            ? "A file with this name is already stored for this product. It was not replaced and was not used, because this page cannot tell whose file it is and will not register something it did not upload. Rename your file and choose it again."
-            : "The file could not be uploaded, so nothing was registered. Check the connection and try again.";
-          return;
-        }
-        if (!sameSession(op)) return;
-      }
-      // The upload took time. Re-decide from the latest snapshot; the request is only sent against the exact document it was prepared for.
-      if (!replay) {
-        const g2 = documentGate(op, "register");
-        if (!g2.ok || g2.view.expectedAssetId !== input.expectedCurrentAssetId) {
-          releaseKey(op, att.fingerprint);
-          const d = mine();
-          if (d) setDocMessage(d, "warning", `${g2.ok ? "The current document changed while the file was uploading." : g2.why} The file is stored but nothing was registered. Check the status and choose \u201cRegister the stored file\u201d if it is still wanted.`, "error");
-          return;
-        }
-      }
-      const d1 = mine();
-      if (d1) Object.assign(d1, { phase: "registering", message: replay ? "Sending the same request again\u2026" : "Registering the file\u2026", messageTone: "info", attempt: replay ? d1.attempt : null });
-      paintWorkspace();
-      let res;
-      try {
-        res = await api.registerSupportingDocument({ ...input, storagePath: att.path, idempotencyKey: att.key });
-      } catch (err) {
-        if (!sameSession(op)) return;
-        const info = await describeError(err, "register-support-document");
-        if (!sameSession(op)) return; // the account changed while the error was being classified: nothing of it may reach the new user
-        const unknown = err?.name !== "ProgrammeInputError" && (err?.name === "ProgrammeContractError" || (!err?.sqlstate && err?.name === "ProgrammeRequestError"));
-        const d = mine();
-        if (unknown) {
-          // The answer was lost or malformed. Freeze exactly what was asked; nothing about it may change.
-          if (d) {
-            d.attempt = att;
-            att.outcome = null;
-            setDocMessage(d, "warning", `${info.title}. The outcome is not known: the file may or may not have been registered. The status is being re-read. Do not choose the file again.${info.reference ? ` Reference: ${info.reference}.` : ""}`, "error");
-          }
-          unlock(); // hand the lock to the reconciliation that follows, which takes its own lease
-          await reconcileAttempt();
-          return;
-        }
-        releaseKey(op, att.fingerprint);
-        if (d) {
-          d.attempt = null;
-          setDocMessage(d, "danger", `${info.title}. ${info.action}${info.reference ? ` Reference: ${info.reference}.` : ""}${info.class === "STALE_ROW_VERSION" ? " The current document changed since this page last read it. The status is being reloaded; check it before registering again." : ""}`, "error");
-        }
-        if (info.class === "STALE_ROW_VERSION" && sameWorkspace(op)) {
-          invalidate({ productId, scopes: ["workspace"] });
-          await flushRefresh({ now: true });
-        }
-        return;
-      }
-      releaseKey(op, att.fingerprint);
-      if (!sameSession(op)) return;
-      const d = mine();
-      if (d) {
-        d.attempt = null;
-        d.file = null;
-        d.inspect = null;
-        setDocMessage(d, "info", "The server accepted the registration. Reading the current document\u2026", "registered");
-      }
-      // The response is not an authority for which document is current: re-read the canonical product readiness.
-      invalidate({ productId, scopes: ["workspace", "summary", "inventory", "worklist", "outstanding", "activity", "stale"] });
-      await flushRefresh({ now: true });
-      const d2 = mine();
-      if (d2) {
-        const v2 = statusIsClean() ? M.supportDocumentView(S.ws.data) : null;
-        const cur = v2?.mode === "current" ? v2.current : null;
-        const sameAsset = !!cur && cur.asset_id === res.assetId;
-        const sameMeta = sameAsset && cur.original_file_name === input.originalFileName && cur.claimed_sha256 === input.contentSha256 && cur.file_size_bytes === input.fileSizeBytes;
-        if (sameMeta) {
-          // Worded from the canonical state the server reports now, never from an assumption about what a new registration is.
-          const tail = v2.stateCode === "REGISTERED_UNVERIFIED" ? " It does not count as verified until the byte check succeeds." : "";
-          setDocMessage(d2, v2.stateCode === "REGISTERED_UNVERIFIED" || v2.stateCode === "VERIFIED" ? "success" : "warning", `${res.replayed ? "The server already had this exact request. " : ""}The server shows ${cur.original_file_name || "the file"} (document ${cur.asset_id}) as the current document. Its status is \u201c${v2.state.label}\u201d.${tail}`, "registered");
-        } else if (sameAsset) {
-          setDocMessage(d2, "warning", `The registration was accepted for document ${res.assetId}, but the server shows a different file name, size or fingerprint for it than the one that was sent. Check the current document before doing anything else.`, "registered");
-        } else if (cur) {
-          setDocMessage(d2, "warning", `The registration was accepted for document ${res.assetId}, but the server now shows document ${cur.asset_id} as current. Check the current document before doing anything else.`, "registered");
-        } else {
-          setDocMessage(d2, "warning", "The registration was accepted, but a clean re-read of the status could not confirm which document is current. Refresh the status before relying on it.", "registered");
-        }
-      }
-    } finally {
-      unlock();
-      paintWorkspace();
-    }
-  }
-
-  async function verifyFlow(trigger) {
-    if (!requireEditor("the byte check")) return;
-    if (isBusy()) return;
-    const op = beginOp("verify-support-document");
-    const productId = op.productId;
-    const gate = documentGate(op, "verify");
-    if (!gate.ok) {
-      setDocMessage(S.ws.doc, "warning", gate.why, "error");
-      paintWorkspace();
-      return;
-    }
-    const target = { assetId: gate.view.current.asset_id, name: gate.view.current.original_file_name, claimed: gate.view.current.claimed_sha256, size: gate.view.current.file_size_bytes };
-    const ok = await confirmDialog({
-      title: "Run byte check?",
-      returnFocus: trigger,
-      confirmLabel: "Run byte check",
-      bodyHtml: `<p>The server will download <strong>${esc(target.name || `document ${target.assetId}`)}</strong>, confirm it is a PDF, and compare its size and fingerprint with what was registered. You do not need the original file on this computer.</p><p>The result is recorded permanently and attributed to you. It does not enter anything on the portal.</p>`,
-    });
-    if (!ok || !sameSession(op) || isBusy()) return;
-    // The dialog can outlive the workspace, the permission or the document. Decide again, against the same exact document.
-    const g2 = documentGate(op, "verify");
-    if (!g2.ok || g2.view.current.asset_id !== target.assetId) {
-      if (sameWorkspace(op)) {
-        setDocMessage(S.ws.doc, "warning", `${g2.ok ? "The current document changed while the confirmation was open." : g2.why} The byte check was not started.`, "error");
-        paintWorkspace();
-      }
-      return;
-    }
-    const mine = () => (sameWorkspace(op) ? S.ws.doc : null);
-    const unlock = acquireLock(op);
-    if (!unlock) return;
-    const d0 = mine();
-    if (d0) Object.assign(d0, { phase: "verifying", message: "Checking the stored file\u2026", messageTone: "info" });
-    paintWorkspace();
-    let message = "";
-    let announceIt = false;
-    try {
-      let out;
-      let threw = false;
-      try {
-        out = await api.verifySupportingDocument({
-          productId,
-          assetId: target.assetId,
-          expectedUserId: op.userId, // the token is looked up for the actor who started the check
-          // Revalidated after the token lookup returns and immediately before the request leaves: the account, the product and the
-          // exact document must still be the ones the user confirmed.
-          authorize: async () => {
-            const g3 = documentGate(op, "verify");
-            return g3.ok && g3.view.current.asset_id === target.assetId;
-          },
-        });
-      } catch (err) {
-        threw = err?.name !== "ProgrammeInputError" ? "unknown" : "input";
-        out = { kind: threw === "input" ? "BAD_REQUEST" : "UNKNOWN_OUTCOME", refresh: threw === "unknown", recordedOutcome: threw === "input" ? "NONE" : "UNKNOWN" };
-      }
-      if (!sameSession(op)) return;
-      const copy = M.describeVerifyOutcome(out);
-      const recordedVerified = (out.kind === "VERIFIED_BYTES" || out.kind === "ALREADY_CHECKED") && out.integrityStatus === "VERIFIED_BYTES";
-      if (out.refresh) {
-        invalidate({ productId, scopes: ["workspace", "summary", "inventory", "worklist", "outstanding", "stale"] });
-        await flushRefresh({ now: true });
-      }
-      let tone = copy.tone;
-      message = `${copy.title}. ${copy.message}`;
-      let success = false;
-      if (sameWorkspace(op) && out.refresh) {
-        const readOk = statusIsClean();
-        const v2 = readOk ? M.supportDocumentView(S.ws.data) : null;
-        if (recordedVerified) {
-          const same = v2?.mode === "current" && v2.current.asset_id === target.assetId;
-          if (!readOk) {
-            tone = "warning";
-            message = "The check reported success, but the status could not be cleanly re-read, so it is not confirmed. Refresh the status before relying on it.";
-          } else if (!same) {
-            tone = "warning";
-            message = v2?.mode === "current" ? `The check applied to document ${target.assetId}, which has since been replaced by document ${v2.current.asset_id}. The current document has not been verified by this check.` : "The check reported success, but the refreshed status does not show that document as current. It is not confirmed.";
-          } else if (v2.stateCode !== "VERIFIED") {
-            tone = "warning";
-            message = "The check reported success, but the refreshed server status does not confirm this document as verified. Refresh the status before relying on it.";
-          } else if (v2.provenance !== "trusted") {
-            // The server status says verified, but there is no matching record of the check to attribute to this request.
-            tone = "warning";
-            message = `${copy.title}. The server shows this document as verified, but the record of the check is not available to this page, so this page cannot confirm that this request produced it. The status is shown as the server reports it.`;
-          } else {
-            success = true;
-            tone = "success";
-            message = `${copy.title}. The server now shows ${v2.current.original_file_name || `document ${target.assetId}`} as verified, with the check recorded by ${W.actorLabel(v2.verified.byUserId, currentUserId())}.`;
-          }
-        } else if (out.kind === "UNKNOWN_OUTCOME" || threw === "unknown") {
-          tone = "warning";
-          message = `The byte check request did not return a result, so it is not known whether it was recorded. The status was re-read${readOk ? ` and now reads ${v2?.state?.label || "unavailable"} for the current document` : ", but that read also failed"}. Do not assume it passed or failed.`;
-        }
-      }
-      const d = mine();
-      if (d) {
-        setDocMessage(d, tone, message, success ? "registered" : "error");
-        announceIt = true; // only a result that belongs to the product still on screen is announced
-      }
-    } finally {
-      unlock();
-      paintWorkspace();
-      if (message && announceIt) announce(message);
     }
   }
 
@@ -1517,16 +1088,6 @@ export function createProgrammeUi(host) {
     const tabBtn = t.closest("[data-eap-open-tab]");
     if (tabBtn) {
       host.selectTab(tabBtn.dataset.eapOpenTab === "documents" ? "evidence" : tabBtn.dataset.eapOpenTab); // the workspace names its documents tab "evidence"
-      return;
-    }
-    const docBtn = t.closest("[data-eap-doc]");
-    if (docBtn && !docBtn.disabled) {
-      const k = docBtn.dataset.eapDoc;
-      if (k === "register") void registerFlow();
-      else if (k === "replay") void registerFlow({ replay: true });
-      else if (k === "reconcile") void reconcileAttempt();
-      else if (k === "close-attempt") closeAttempt();
-      else if (k === "verify") void verifyFlow(docBtn);
       return;
     }
     if (t.closest("#eapSearchClear")) {
@@ -1618,14 +1179,6 @@ export function createProgrammeUi(host) {
     } else if (t.id === "eapOutSearch") {
       S.outstanding.text = t.value;
       paintOutstanding();
-    } else if (t.id === "eapSupportReason") {
-      if (S.ws.doc.attempt) return; // the request under way is frozen
-      S.ws.doc.reason = t.value;
-      const need = $("eapSupportNeed");
-      const btn = document.querySelector('[data-eap-doc="register"]');
-      const ok = S.ws.doc.file && S.ws.doc.inspect?.ok && t.value.trim().length >= 10;
-      if (btn) btn.disabled = !ok;
-      if (need) need.textContent = ok ? "" : !S.ws.doc.file ? "Choose a PDF first." : !S.ws.doc.inspect?.ok ? "The chosen file cannot be used." : "Enter a reason of at least 10 characters.";
     }
   }
 
@@ -1640,8 +1193,6 @@ export function createProgrammeUi(host) {
     } else if (t.id === "eapOutCat") {
       S.outstanding.category = t.value;
       paintOutstanding();
-    } else if (t.id === "eapSupportFile") {
-      void onFileChosen(t.files?.[0] || null);
     }
   }
 
@@ -1784,8 +1335,6 @@ export function createProgrammeUi(host) {
   }
 
   function resetSensitive() {
-    S.ws.doc = newDocState();
-    keys.clear();
   }
 
   /** Logout / account switch: drop every in-memory server result, selection, file and idempotency key. */
@@ -1806,11 +1355,8 @@ export function createProgrammeUi(host) {
     S.serverStatus.clear();
     S.wl = emptyWorklistStatus();
     S.dirty.clear();
-    S.lock = null;
     S.sessionUser = currentUserId();
-    purgeLegacyHintKeys();
     resetWorkspace();
-    keys.clear();
     paintWorkspace();
     annotateWorklist();
   }
@@ -1818,7 +1364,6 @@ export function createProgrammeUi(host) {
   async function start() {
     if (S.started) return;
     S.started = true;
-    purgeLegacyHintKeys();
     wireShell();
     renderNav();
     onReviewWrite((event) => onLegacyWrite(event)); // every successful existing write re-reads what it can affect

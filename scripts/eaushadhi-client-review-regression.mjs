@@ -2,7 +2,7 @@
  * Regression acceptance for the independent review of PR #665 (mocked network only, no live probe, no portal action).
  * Each section reproduces a reviewed defect and asserts the corrected behaviour. Run it against the review baseline
  * (EAUSHADHI_PUBLIC_DIR=<baseline>/public) to see the defects, and against this branch to see them corrected.
- *   R1  authoritative worklist status        R2  supporting-document lifecycle
+ *   R1  authoritative worklist status        R2  one collection point for documents (the support-document lifecycle is retired)
  *   R3  refresh and stale-data honesty        R4  asynchronous identity and permission safety
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -123,145 +123,28 @@ async function openProduct(h, search, id) {
 }
 async function docsTab(h) {
   await h.page.click("#wf-tab-evidence");
-  await h.page.waitForSelector('[data-testid="support-card"]');
-}
-async function chooseAndRegister(h, reason = "Stability study for shelf life") {
-  await h.page.setInputFiles("#eapSupportFile", PDF);
-  await h.page.waitForSelector('[data-testid="chosen-file"]');
-  await h.page.fill("#eapSupportReason", reason);
+  await h.page.waitForSelector('[data-testid="documents"]');
 }
 
 async function r2Documents() {
-  // a) after a reload nothing identifies the registered file: no mutating registration may be used to find out
-  let h = await launchHarness();
-  h.supportState.set(10, "REGISTERED_UNVERIFIED");
-  try {
-    await h.open();
-    await openProduct(h, "Synthetic Proprietary 10", 10);
-    await docsTab(h);
-    const t = await h.page.innerText('[data-testid="support-card"]');
-    check(!/Identify registered file/i.test(t), "R2 there is no identify-by-registration control");
-    check(!(await h.page.evaluate(() => document.querySelector('[data-eap-doc="verify"]').disabled)), "R2 a document registered earlier (fresh tab, nothing remembered) can be byte-checked: the server reports which file is current");
-    const idText = await h.page.innerText('[data-testid="doc-identity"]');
-    check(/support-document.pdf/.test(idText) && /aaaaaaaaaaaa/.test(idText), "R2 the current file name and fingerprint come from the server read");
-    check(!(await h.page.evaluate(() => document.getElementById("eapSupportFile").disabled)), "R2 replacing is available and will carry the server-reported current document id");
-    check(rpc(h, "rpc_eaushadhi_register_supporting_document_v1").length === 0, "R2 nothing was registered to look something up");
-  } finally {
-    await h.close();
-  }
-  // b) register, reload the page, then byte-check without the original file; replacement sends the current asset id
-  h = await launchHarness();
-  try {
-    await h.open();
-    await openProduct(h, "Synthetic Proprietary 10", 10);
-    await docsTab(h);
-    await chooseAndRegister(h);
-    await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForFunction(() => /as the current document/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
-    const reg1 = rpc(h, "rpc_eaushadhi_register_supporting_document_v1")[0];
-    check(reg1.args.p_expected_current_asset_id === null, "R2 first registration expects no current document", String(reg1.args.p_expected_current_asset_id));
-    await h.page.reload({ waitUntil: "load" });
-    await h.page.waitForSelector("#programmeView .eap-view");
-    await openProduct(h, "Synthetic Proprietary 10", 10);
-    await docsTab(h);
-    check(!(await h.page.evaluate(() => document.querySelector('[data-eap-doc="verify"]').disabled)), "R2 after a reload the byte check can still be run (no original PDF needed)");
-    await h.page.click('[data-eap-doc="verify"]');
-    await h.page.waitForSelector(".eap-dialog");
-    await h.page.click('[data-dlg-action="ok"]');
-    await h.page.waitForFunction(() => /verified/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
-    check(rpc(h, "rpc_eaushadhi_register_supporting_document_v1").length === 1 && h.calls.some((c) => c.name === "edge.verify" && c.args.asset_id === 5001), "R2 verification used the remembered asset id, with no second registration");
-    // replacement of a verified document must send the current asset id for optimistic concurrency
-    await chooseAndRegister(h, "Replacement study after a reformulation");
-    await h.page.click('[data-eap-doc="register"]');
-    await sleep(500);
-    const reg2 = rpc(h, "rpc_eaushadhi_register_supporting_document_v1")[1];
-    check(reg2 && reg2.args.p_expected_current_asset_id === 5001, "R2 replacement sends the current asset id for optimistic concurrency", JSON.stringify(reg2 && reg2.args.p_expected_current_asset_id));
-  } finally {
-    await h.close();
-  }
-  // c) a stored object with the same name is never overwritten and nothing is registered
-  h = await launchHarness({ handlers: { "storage.upload": () => { throw Object.assign(new Error("The resource already exists"), { statusCode: "409" }); } } });
-  try {
-    await h.open();
-    await openProduct(h, "Synthetic Proprietary 10", 10);
-    await docsTab(h);
-    await chooseAndRegister(h);
-    await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForFunction(() => /not replaced/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
-    check(rpc(h, "rpc_eaushadhi_register_supporting_document_v1").length === 0, "R2 an existing storage object is not overwritten and nothing is registered");
-    check(!(await h.page.$('[data-eap-doc="register-stored"]')) && /Rename your file/i.test(await h.page.innerText("#eapWsDocs .eap-inline-msg")), "R2 an object this page did not upload is never adopted: the user is told to rename the file");
-  } finally {
-    await h.close();
-  }
-  // d) verification that fails, or that the server does not confirm, never reads as success
-  h = await launchHarness({ handlers: { "edge.verify": () => ({ status: 500, body: { ok: false, code: "INTERNAL" } }) } });
-  try {
-    await h.open();
-    await openProduct(h, "Synthetic Proprietary 10", 10);
-    await docsTab(h);
-    await chooseAndRegister(h);
-    await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForFunction(() => /as the current document/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
-    await h.page.click('[data-eap-doc="verify"]');
-    await h.page.click('[data-dlg-action="ok"]');
-    await h.page.waitForFunction(() => /unknown|could not|rejected|failed/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""), null, { timeout: 8000 });
-    const m = await h.page.innerText("#eapWsDocs .eap-inline-msg");
-    check(!/Document verified/i.test(m) && /Registered, bytes not checked/.test(await h.page.innerText('[data-testid="support-card"]')), "R2 a failed byte check never shows as verified", m);
-  } finally {
-    await h.close();
-  }
-  h = await launchHarness({ handlers: { "edge.verify": () => ({ status: 200, body: { ok: true, integrity_status: "VERIFIED_BYTES" } }) } });
-  try {
-    await h.open();
-    await openProduct(h, "Synthetic Proprietary 10", 10);
-    await docsTab(h);
-    await chooseAndRegister(h);
-    await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForFunction(() => /as the current document/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
-    await h.page.click('[data-eap-doc="verify"]');
-    await h.page.click('[data-dlg-action="ok"]');
-    await h.page.waitForFunction(() => /does not confirm this document as verified/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""), null, { timeout: 8000 });
-    check(true, "R2 success is only claimed once the server status re-read says verified");
-  } finally {
-    await h.close();
-  }
-  // e) concurrent replacement by another editor: the server refuses the stale expectation and the page reloads it
-  h = await launchHarness({ handlers: { rpc_eaushadhi_register_supporting_document_v1: () => { throw Object.assign(new Error("STALE_ROW_VERSION: the current supporting document changed; reload and retry"), { code: "P0001" }); } } });
-  try {
-    await h.open();
-    await openProduct(h, "Synthetic Proprietary 10", 10);
-    await docsTab(h);
-    await chooseAndRegister(h);
-    const before = rpc(h, "rpc_eaushadhi_product_readiness_v1").length;
-    await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForFunction(() => /changed/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""), null, { timeout: 8000 });
-    await sleep(300);
-    check(rpc(h, "rpc_eaushadhi_product_readiness_v1").length > before, "R2 a concurrent replacement reloads the current status");
-  } finally {
-    await h.close();
-  }
-  // f) an ambiguous registration outcome freezes the exact request; the page reads the server first and only then repeats the same request
-  let n = 0;
-  h = await launchHarness();
-  const realRegister = h.table.rpc_eaushadhi_register_supporting_document_v1;
-  h.table.rpc_eaushadhi_register_supporting_document_v1 = (args) => { n += 1; if (n === 1) throw new Error("fetch failed"); return realRegister(args); };
-  try {
-    await h.open();
-    await openProduct(h, "Synthetic Proprietary 10", 10);
-    await docsTab(h);
-    await chooseAndRegister(h);
-    await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForSelector('[data-testid="doc-attempt"]', { timeout: 8000 });
-    await h.page.waitForFunction(() => !document.querySelector('[data-eap-doc="replay"]')?.disabled, null, { timeout: 8000 });
-    check(/not known/i.test(await h.page.innerText("#eapWsDocs")) && !!(await h.page.$('[data-eap-doc="reconcile"]')), "R2 an ambiguous outcome says so and offers a status check first");
-    check(await h.page.evaluate(() => document.getElementById("eapSupportReason").disabled && document.getElementById("eapSupportFile").disabled), "R2 the frozen request cannot be edited while it is unresolved");
-    await h.page.click('[data-eap-doc="replay"]');
-    await h.page.waitForFunction(() => /as the current document/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""), null, { timeout: 8000 });
-    const regs = rpc(h, "rpc_eaushadhi_register_supporting_document_v1");
-    check(regs.length === 2 && JSON.stringify(regs[0].args) === JSON.stringify(regs[1].args), "R2 the replay repeats the exact same request, key and expected document", regs.map((r) => r.args.p_idempotency_key).join(" / "));
-    check(h.calls.filter((c) => c.name === "storage.upload").length === 1, "R2 the replay does not upload the file again");
-  } finally {
-    await h.close();
+  // The programme workspace shows document STATUS only. Nothing in it uploads, registers or byte-checks a file (that is the Documents tab's canonical cards),
+  // and the retired shelf-life support document has no card, control, request or stored hint anywhere on the page.
+  for (const [name, id] of [["Synthetic Proprietary 10", 10], ["Synthetic Product 3", 3]]) {
+    const h = await launchHarness();
+    try {
+      await h.open();
+      await openProduct(h, name, id);
+      await docsTab(h);
+      const text = await h.page.innerText('[data-testid="documents"]');
+      check(!/shelf-life support/i.test(text), `R2 (${id}) no shelf-life support document is shown`);
+      check((await h.page.locator('[data-testid="support-card"], #eapSupportFile, #eapSupportReason, [data-eap-doc]').count()) === 0, `R2 (${id}) the programme workspace has no document upload, register or check control`);
+      check(/Approved product copy/.test(text), `R2 (${id}) the approved product copy status is shown`);
+      check(!h.calls.some((c) => /support|edge\.verify/.test(c.name)), `R2 (${id}) no support-document request was made`);
+      const stored = await h.page.evaluate(() => Object.keys(sessionStorage).filter((k) => /supportDocHint/.test(k)));
+      check(stored.length === 0, `R2 (${id}) nothing is remembered in the browser tab`);
+    } finally {
+      await h.close();
+    }
   }
 }
 
@@ -319,31 +202,8 @@ async function r3Refresh() {
 }
 
 async function r4Safety() {
-  // a) a registration still running when the user opens another product never touches that other workspace
-  let h = await launchHarness({ handlers: { rpc_eaushadhi_register_supporting_document_v1: async (args) => { await sleep(1500); return { success: true, product_id: args.p_product_id, stage: "ATTACHMENTS", resulting_row_version: null, validation_result: { valid: true }, blockers: [], resulting_status: "REGISTERED_UNVERIFIED", integrity_state: "REGISTERED_UNVERIFIED", document_asset_id: 7777, replaced_asset_id: null, actor_user_id: "u1", replayed: false, audit_event_id: 1 }; } } });
-  try {
-    await h.open();
-    await openProduct(h, "Synthetic Proprietary 10", 10);
-    await docsTab(h);
-    await chooseAndRegister(h);
-    await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForFunction(() => /Registering/.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
-    await h.page.click("#backToQueueBtn");
-    await openProduct(h, "Synthetic Product 3", 3);
-    await sleep(2200);
-    const state = await h.page.evaluate(() => ({ msg: document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || "", pid: document.getElementById("workspaceBadges") ? 1 : 0 }));
-    check(!/registered/i.test(state.msg), "R4 a late registration result does not appear on another product's workspace", state.msg);
-    const hint = await h.page.evaluate(() => Object.entries(sessionStorage).filter(([k]) => k.startsWith("eaushadhi.supportDocHint")).map(([k]) => k));
-    check(hint.length === 0, "R4 nothing about the late result is remembered in the browser tab (the server read is the only identity)", hint.join(","));
-    await h.page.click("#backToQueueBtn");
-    await openProduct(h, "Synthetic Proprietary 10", 10);
-    await docsTab(h);
-    check(/No document is registered/.test(await h.page.innerText('[data-testid="doc-identity"]')), "R4 the product it belongs to shows only what the server reports (the late response is not promoted to identity)");
-  } finally {
-    await h.close();
-  }
   // c) sign-out while a request is in flight: the late answer is dropped and nothing sensitive is painted
-  h = await launchHarness();
+  let h = await launchHarness();
   const realSummary = h.table.rpc_eaushadhi_programme_summary_v1;
   h.table.rpc_eaushadhi_programme_summary_v1 = async () => { await sleep(1200); return realSummary(); };
   try {
@@ -368,16 +228,10 @@ async function r4Safety() {
         b.id = `forged-${a}`;
         document.querySelector("#eaMain").append(b);
       }
-      for (const a of ["register", "verify", "register-stored"]) {
-        const b = document.createElement("button");
-        b.dataset.eapDoc = a;
-        b.id = `forged-doc-${a}`;
-        document.querySelector("#eaMain").append(b);
-      }
     });
-    for (const id of ["forged-open-prepare", "forged-toggle-select", "forged-doc-register", "forged-doc-verify", "forged-doc-register-stored"]) await h.page.click(`#${id}`, { force: true });
+    for (const id of ["forged-open-prepare", "forged-toggle-select"]) await h.page.click(`#${id}`, { force: true });
     await sleep(500);
-    check(!(await h.page.$(".eap-dialog")), "R4 a view-only user cannot open the preparation or byte-check dialogs by any route");
+    check(!(await h.page.$(".eap-dialog")), "R4 a view-only user cannot open the preparation dialog by any route");
     check(!h.calls.some((c) => /prepare_stage|register_supporting|edge\.verify|storage\.upload/.test(c.name)), "R4 no mutation request leaves the client for a view-only user");
   } finally {
     await h.close();
@@ -403,12 +257,11 @@ async function uxScreens() {
   }
   // documents showing the current file reported by the server, and the not-refreshed workspace
   const h = await launchHarness({ viewport: { width: 1440, height: 900 } });
-  h.supportState.set(10, "REGISTERED_UNVERIFIED");
   try {
     await h.open();
     await openProduct(h, "Synthetic Proprietary 10", 10);
     await docsTab(h);
-    await shot(h.page, "documents-current-from-server-1440x900", { w: 1440, h: 900 });
+    await shot(h.page, "documents-status-1440x900", { w: 1440, h: 900 });
     h.table.rpc_eaushadhi_product_readiness_v1 = () => { throw new Error("network down"); };
     await h.page.click('[data-eap-act="retry-workspace"]').catch(() => {});
   } finally {

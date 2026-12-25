@@ -4,6 +4,7 @@ import { mountModuleActionIcons } from "./sasv-module-chrome.js";
 import { showToast } from "./toast.js";
 import { createProgrammeUi } from "./eaushadhi-programme-ui.js";
 import { createDocumentApi, describeApprovedCopy, validateDocumentFile, TONE_CLASS } from "./eaushadhi-documents.js";
+import { createStabilityReportUi } from "./eaushadhi-documents-ui.js";
 import { createQcRegisterApi } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import {
@@ -204,8 +205,6 @@ import {
   setSourceReferenceBulk,
   signedApprovedProductCopyUrl,
   uploadApprovedProductCopyObject,
-  uploadQcReportObject,
-  removeQcReportObject,
   verifyProduct,
 } from "./eaushadhi-review-api.js";
 import {
@@ -254,9 +253,6 @@ import {
   executeQcPrepRun,
   recordQcLabDecision,
   listQcReports,
-  reserveQcReport,
-  registerQcReport,
-  verifyQcReportBytes,
   runWorkerFoundationCheck,
   runWorkerEntryDryRun,
   previewWorkerProductDetails,
@@ -430,21 +426,10 @@ const state = {
     report_evidence_note: false,
   },
   qcReportRequest: 0,
-  qcReportUploadRequest: 0,
   qcReportLoading: false,
   qcReportLoadedFor: null,
   qcReports: [],
   qcReportNotice: "",
-  qcReportWarning: "",
-  qcReportFile: null,
-  qcReportFileProductId: null,
-  qcReportFilePreparationId: null,
-  qcReportSha: "",
-  qcReportFileError: "",
-  qcReportLastSize: null,
-  qcReportVerifyRequest: 0,
-  qcReportVerifying: false,
-  qcReportConfirmOpen: false,
   qcReportByteResult: null,
   qcFactScope: "",
   qcFactRows: null,
@@ -504,9 +489,6 @@ const state = {
   qcNativeSaveStatus: { buildAuthorized: false, tag: "D7.3" },
   qcNativeSaveReport: null,
   qcPrepRunBusy: false,
-  qcReportVerifyError: "",
-  qcReportVerifyCode: "",
-  qcReportOfferNewVersion: false,
   workerDryRunResult: null,
   workerProductDetailsPreview: null,
   workerProductDetailsResult: null,
@@ -3782,45 +3764,6 @@ function copyCardActions(hasCopy, pick, canUpload) {
   return `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnChooseCopy" data-edit-action="true" aria-label="Choose approved product copy file" title="PDF, JPG, or PNG. Max 20 MB.">Choose file</button>`;
 }
 
-const QC_REPORT_MAX_BYTES = 2 * 1024 * 1024;
-
-function qcReportTooLargeMessage(size) {
-  const mb = (Number(size) / (1024 * 1024)).toFixed(2);
-  return `PDF is larger than 2 MB (${mb} MB). Reduce it before uploading.`;
-}
-
-function qcReportFileProblem(file, header) {
-  const name = String(file?.name || "");
-  if (!/\.pdf$/i.test(name) || file?.type !== "application/pdf") return "Choose a PDF file.";
-  const bytes = header instanceof Uint8Array ? header : Uint8Array.from(header || []);
-  const pdf = bytes.length >= 5
-    && bytes[0] === 0x25
-    && bytes[1] === 0x50
-    && bytes[2] === 0x44
-    && bytes[3] === 0x46
-    && bytes[4] === 0x2d;
-  if (!pdf) return "The file does not start with %PDF-.";
-  const size = Number(file?.size);
-  if (!(size > 0)) return "The PDF is empty.";
-  if (size > QC_REPORT_MAX_BYTES) return qcReportTooLargeMessage(size);
-  return "";
-}
-
-function qcReportObjectId(value) {
-  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
-    ? value
-    : "";
-}
-
-function qcReportStorageExists(error) {
-  const status = Number(error?.status || error?.statusCode || error?.original?.status || error?.original?.statusCode || 0);
-  const message = String(error?.message || error?.original?.message || "");
-  return status === 409 || /exists/i.test(message);
-}
-
-function qcReportRemovalWarning(path) {
-  return `Uploaded file could not be removed after a failed registration: ${path}. Tell Jarvis/support.`;
-}
 
 function qcRegisteredReport(preparationId) {
   const rows = (state.qcReports || []).filter((row) => (
@@ -3828,157 +3771,6 @@ function qcRegisteredReport(preparationId) {
   ));
   rows.sort((left, right) => Number(right.version_no) - Number(left.version_no));
   return rows[0] || null;
-}
-
-function qcReportNextFile(reports, preparationId) {
-  const rows = (Array.isArray(reports) ? reports : []).filter((row) => String(row?.preparation_id) === String(preparationId || ""));
-  const reserved = rows.filter((row) => row.status === "RESERVED").sort((left, right) => Number(right.version_no) - Number(left.version_no));
-  if (reserved[0]?.expected_file_name) {
-    return { fileName: reserved[0].expected_file_name, label: reserved[0].expected_file_name };
-  }
-  const max = rows.reduce((highest, row) => Math.max(highest, Number(row.version_no) || 0), 0);
-  const nn = String(max + 1).padStart(2, "0");
-  // the server assigns the name when the upload is reserved; the client never builds one
-  return { fileName: "", label: `assigned at upload (next: V${nn})` };
-}
-
-async function executeQcReportUpload(input) {
-  const steps = [];
-  if (input?.busy === true) return { ok: false, blocked: true, steps };
-  if (input?.dirty === true) return { ok: false, inline: "Save or reload the QC form first.", steps };
-  const size = Number(input.file?.size);
-  if (!Number.isInteger(size) || size <= 0) return { ok: false, message: "The PDF is empty.", steps };
-  if (size > QC_REPORT_MAX_BYTES) return { ok: false, message: qcReportTooLargeMessage(size), steps };
-  const preparation = input.preparation;
-  const reserved = await input.reserve({
-    preparationId: preparation.preparation_id,
-    expectedRowVersion: preparation.row_version,
-    forceNew: input.forceNew === true,
-    fileSize: size,
-  });
-  steps.push("reserve");
-  if (!input.isCurrent()) return { ok: false, abandoned: true, steps };
-  if (reserved?.ok === false) return { ok: false, message: reserved.message || "QC test report upload failed.", steps };
-  const reservation = reserved.reservation;
-  const path = reservation.expected_storage_path;
-  let uploaded;
-  try {
-    uploaded = await input.upload(path, input.file, { upsert: false, contentType: "application/pdf" });
-  } catch (error) {
-    if (qcReportStorageExists(error)) {
-      return {
-        ok: false,
-        inline: "A file already exists at the reserved path. Reload; contact support if it persists.",
-        steps,
-      };
-    }
-    return { ok: false, message: error?.message || "QC test report upload failed.", steps };
-  }
-  steps.push("upload");
-  if (!input.isCurrent()) {
-    let removed = false;
-    try {
-      removed = await input.remove(path) !== false;
-    } catch {
-      removed = false;
-    }
-    return {
-      ok: false,
-      abandoned: true,
-      warning: removed ? "" : qcReportRemovalWarning(path),
-      steps,
-    };
-  }
-  const objectId = qcReportObjectId(uploaded?.id);
-  if (!objectId) {
-    let removed = false;
-    try {
-      removed = await input.remove(path) !== false;
-    } catch {
-      removed = false;
-    }
-    return {
-      ok: false,
-      inline: "Upload could not be registered (no object id). Nothing was registered.",
-      warning: removed ? "" : qcReportRemovalWarning(path),
-      steps,
-    };
-  }
-  const registered = await input.register({
-    reservationId: reservation.reservation_id,
-    expectedRowVersion: preparation.row_version,
-    objectId,
-    originalFileName: input.file.name,
-    sha256: input.sha256,
-    fileSize: size,
-  });
-  steps.push("register");
-  if (!input.isCurrent()) return { ok: false, abandoned: true, steps };
-  if (registered?.ok === false) {
-    let removed = false;
-    try {
-      removed = await input.remove(path) !== false;
-    } catch {
-      removed = false;
-    }
-    return {
-      ok: false,
-      message: registered.message || "QC test report upload failed.",
-      warning: removed ? "" : qcReportRemovalWarning(path),
-      offerNewVersion: reserved.reused === true
-        && String(registered.message || "").startsWith("Stale reservation")
-        && String(registered.message || "").includes("reload and retry"),
-      steps,
-    };
-  }
-  const form = {
-    ...(input.form || {}),
-    report_filename: reservation.expected_file_name,
-    report_sha256: input.sha256,
-  };
-  if (input.overrides?.report_evidence_note !== true) {
-    form.report_evidence_note = input.generatedNotes(form, input.protocolOptions).report_evidence_note;
-  }
-  const saved = await input.save({
-    preparationId: preparation.preparation_id,
-    expectedRowVersion: preparation.row_version,
-    payload: input.payloadFromForm(form),
-    lastReadStatus: preparation.preparation_status,
-  });
-  steps.push("save");
-  if (!input.isCurrent()) return { ok: false, abandoned: true, steps };
-  if (saved?.ok === false) {
-    return {
-      ok: false,
-      message: "Report registered, but the QC draft could not be updated. Open QC Register, Reload, then Save.",
-      steps,
-    };
-  }
-  const version = String(reservation.version_no).padStart(2, "0");
-  let verification = null;
-  if (typeof input.verify === "function") {
-    if (typeof input.onVerifyStart === "function") input.onVerifyStart();
-    verification = await input.verify({ reservationId: reservation.reservation_id });
-    steps.push("verify");
-    if (!input.isCurrent()) return { ok: false, abandoned: true, steps, verification };
-  }
-  return {
-    ok: true,
-    steps,
-    reservationId: reservation.reservation_id,
-    fileName: reservation.expected_file_name,
-    sha256: input.sha256,
-    verification,
-    toast: `QC test report V${version} registered; draft saved (version ${saved.row_version}).`,
-  };
-}
-
-function qcReportSizeText(size) {
-  const bytes = Number(size);
-  const count = Number.isFinite(bytes) ? bytes : 0;
-  const kb = (count / 1024).toFixed(1);
-  const mb = (count / 1048576).toFixed(2);
-  return `${count} bytes (${kb} KB / ${mb} MB)`;
 }
 
 function qcReportByteReasonText(code) {
@@ -3996,30 +3788,6 @@ function qcReportByteLabel(report, session) {
   if (status === "VERIFIED_BYTES") return "verified";
   if (status === "BYTES_MISMATCH") return "mismatch";
   return "pending";
-}
-
-function qcReportShowByteCheck(model) {
-  if (model?.electron !== true || model?.canWrite !== true) return false;
-  if (model?.verifying === true || model?.confirmOpen === true) return true;
-  if (model.verifyCode === "OBJECT_CHANGED" || model.verifyCode === "NETWORK") return true;
-  return model.integrityStatus === "UNVERIFIED_BYTES" && Boolean(model.latestRegistered);
-}
-
-function clearQcReportSelectionIfScopeChanged(productId, preparationId) {
-  if (!state.qcReportFile) return false;
-  const sameProduct = state.qcReportFileProductId === productId;
-  const samePreparation = String(state.qcReportFilePreparationId || "") === String(preparationId || "");
-  if (sameProduct && samePreparation) return false;
-  state.qcReportFile = null;
-  state.qcReportSha = "";
-  state.qcReportFileError = "";
-  state.qcReportFileProductId = null;
-  state.qcReportFilePreparationId = null;
-  return true;
-}
-
-function qcReportByteCheckWarning(version) {
-  return `The server will read the stored PDF and compute its SHA-256. If the checksum does not match, the file is not a valid PDF, or it is over 2 MB, this version (V${version}) is permanently marked BYTES_MISMATCH and cannot be re-checked. You would need to upload a new version. Continue?`;
 }
 
 function resolveReturnFocus(returnFocus, returnFocusId) {
@@ -4178,79 +3946,6 @@ function openQcConfirm(options) {
   });
 }
 
-function openQcByteCheckConfirm(message) {
-  return openQcConfirm({
-    title: "Check bytes on server",
-    message,
-    okLabel: "OK, check bytes",
-    returnFocusId: "btnQcReportCheckBytes",
-    idPrefix: "qcByteCheckConfirm",
-  });
-}
-
-async function runConfirmedQcReportByteCheck(version, confirm, verify) {
-  const msg = qcReportByteCheckWarning(version);
-  if ((await confirm(msg)) !== true) return false;
-  await verify();
-  return true;
-}
-
-function qcTestReportCardModel() {
-  const preparation = state.qcPrepServer;
-  clearQcReportSelectionIfScopeChanged(state.selectedProductId, preparation?.preparation_id || "");
-  const activeFile = state.qcReportFile;
-  const next = qcReportNextFile(state.qcReports, preparation?.preparation_id);
-  const latest = qcRegisteredReport(preparation?.preparation_id);
-  const sessionReport = latest || (state.qcReportByteResult
-    ? { reservation_id: state.qcReportByteResult.reservation_id, integrity_status: state.qcReportByteResult.integrity_status }
-    : null);
-  const electron = workerApiAvailable();
-  const allowed = isFirstControlledEntryProduct(state.selectedProductId);
-  const uploadDisabled = !canWrite()
-    || !electron
-    || !preparation
-    || preparation.preparation_status === "VERIFIED"
-    || state.qcPrepDirty === true
-    || state.busy === true
-    || !activeFile
-    || !state.qcReportSha
-    || Boolean(state.qcReportFileError);
-  const sessionMatches = Boolean(latest) && Boolean(state.qcReportByteResult)
-    && String(state.qcReportByteResult.reservation_id) === String(latest.reservation_id);
-  const activeSession = sessionMatches || !latest ? state.qcReportByteResult : null;
-  return {
-    electron,
-    productAllowed: allowed,
-    canWrite: canWrite(),
-    status: preparation
-      ? qcPrepStatusText(preparation, state.qcPrepLoading)
-      : "No QC preparation saved yet.",
-    reports: state.qcReports,
-    latestRegistered: latest,
-    integrityStatus: latest?.integrity_status || "",
-    byteCheck: qcReportByteLabel(sessionReport, state.qcReportByteResult),
-    reasons: Array.isArray(activeSession?.reasons) ? activeSession.reasons : [],
-    verifiedSha: activeSession?.verified_sha256 || "",
-    verifiedSize: activeSession?.verified_size_bytes ?? null,
-    verifying: state.qcReportVerifying === true,
-    confirmOpen: state.qcReportConfirmOpen === true,
-    verifyError: state.qcReportVerifyError,
-    verifyCode: state.qcReportVerifyCode,
-    offerNewVersion: state.qcReportOfferNewVersion === true,
-    sha: preparation ? qcPrepForm().report_sha256 : "",
-    lastSize: state.qcReportLastSize,
-    nextLabel: next.label,
-    nextFileName: next.fileName,
-    chosenName: activeFile?.name || "",
-    chosenSizeText: activeFile ? qcReportSizeText(activeFile.size) : "",
-    shaPreview: state.qcReportSha,
-    fileError: state.qcPrepDirty ? "Save or reload the QC form first." : state.qcReportFileError,
-    warning: state.qcReportWarning,
-    notice: state.qcReportNotice,
-    uploadDisabled,
-  };
-}
-
 function queueQcReportLoad() {
   if (!workerApiAvailable() || !isFirstControlledEntryProduct(state.selectedProductId)) return;
   if (access.canView !== true || state.qcReportLoading || state.qcReportLoadedFor === state.selectedProductId) return;
@@ -4287,275 +3982,6 @@ async function loadQcReportList(productId, request) {
       if (state.tab === "qc") renderQc();
     }
   }
-}
-
-async function pickQcReportFile(file) {
-  state.qcReportFile = file;
-  state.qcReportSha = "";
-  state.qcReportFileError = "";
-  try {
-    const header = new Uint8Array(await file.slice(0, 5).arrayBuffer());
-    const problem = qcReportFileProblem(file, header);
-    if (problem) {
-      state.qcReportFileError = problem;
-      state.qcReportFile = null;
-      state.qcReportFileProductId = null;
-      state.qcReportFilePreparationId = null;
-    } else {
-      state.qcReportFileProductId = state.selectedProductId;
-      state.qcReportFilePreparationId = state.qcPrepServer?.preparation_id || "";
-      state.qcReportSha = await hashFileSha256(file) || "";
-      if (!state.qcReportSha) state.qcReportFileError = "SHA-256 could not be computed.";
-    }
-  } catch (error) {
-    state.qcReportFileError = userMessageForError(error);
-    state.qcReportFile = null;
-    state.qcReportFileProductId = null;
-    state.qcReportFilePreparationId = null;
-  }
-  if (state.tab === "evidence") renderEvidence();
-}
-
-async function submitQcReportUpload() {
-  if (state.busy || !workerApiAvailable() || !canWrite()) return;
-  if (!isFirstControlledEntryProduct(state.selectedProductId)) return;
-  const preparation = state.qcPrepServer;
-  if (!preparation || preparation.preparation_status === "VERIFIED" || !state.qcReportFile || !state.qcReportSha) return;
-  if (state.qcPrepDirty) {
-    state.qcReportFileError = "Save or reload the QC form first.";
-    if (state.tab === "evidence") renderEvidence();
-    return;
-  }
-  const productId = state.selectedProductId;
-  const request = ++state.qcReportUploadRequest;
-  state.busy = true;
-  state.qcReportWarning = "";
-  try {
-    const token = await sessionAccessToken();
-    const result = await executeQcReportUpload({
-      dirty: state.qcPrepDirty,
-      busy: false,
-      preparation,
-      file: state.qcReportFile,
-      sha256: state.qcReportSha,
-      form: qcPrepForm(),
-      overrides: state.qcPrepNoteOverrides,
-      protocolOptions: state.qcPrepOptions,
-      generatedNotes: qcPrepGeneratedNotes,
-      payloadFromForm: qcPrepPayloadFromForm,
-      isCurrent: () => state.qcReportUploadRequest === request && state.selectedProductId === productId,
-      reserve: (draft) => reserveQcReport(productId, token, draft),
-      upload: (path, file) => uploadQcReportObject(path, file),
-      remove: (path) => removeQcReportObject(path),
-      register: (draft) => registerQcReport(productId, token, draft),
-      save: (draft) => saveQcPreparation(productId, token, draft),
-    });
-    if (result.warning && state.qcReportUploadRequest === request && state.selectedProductId === productId) {
-      state.qcReportWarning = result.warning;
-    }
-    if (state.qcReportUploadRequest !== request || state.selectedProductId !== productId) return;
-    state.qcReportVerifying = false;
-    state.qcReportOfferNewVersion = result.offerNewVersion === true;
-    if (result.ok === true) {
-      state.qcReportLastSize = state.qcReportFile?.size || null;
-      state.qcReportFile = null;
-      state.qcReportFileProductId = null;
-      state.qcReportFilePreparationId = null;
-      state.qcReportSha = "";
-      state.qcReportFileError = "";
-      showToast(result.toast, "success");
-      state.busy = false;
-      state.qcReportLoadedFor = null;
-      state.qcEvidenceLoadedFor = null;
-      state.qcEvidenceLoading = false;
-      reloadQcPreparationWorkspace();
-      queueQcReportLoad();
-      return;
-    }
-    if (result.offerNewVersion === true) {
-      state.qcReportFileError = "This reservation is out of date. Reserve a new version";
-      showToast(state.qcReportFileError, "error");
-    } else {
-      state.qcReportFileError = result.inline || result.message || "";
-      if (result.message && !result.inline) showToast(result.message, "error");
-    }
-  } catch (error) {
-    if (state.qcReportUploadRequest !== request || state.selectedProductId !== productId) return;
-    state.qcReportFileError = userMessageForError(error);
-    showToast(state.qcReportFileError, "error");
-  } finally {
-    if (state.qcReportUploadRequest === request) {
-      state.busy = false;
-      state.qcReportVerifying = false;
-    }
-    if (state.selectedProductId === productId && state.tab === "evidence") renderEvidence();
-  }
-}
-
-function clearQcReportFile() {
-  state.qcReportFile = null;
-  state.qcReportFileProductId = null;
-  state.qcReportFilePreparationId = null;
-  state.qcReportSha = "";
-  state.qcReportFileError = "";
-  if (state.tab === "evidence") renderEvidence();
-}
-
-async function submitQcReportByteCheck() {
-  if (state.qcReportVerifying === true || state.qcReportConfirmOpen === true) return;
-  if (state.busy || !workerApiAvailable() || !canWrite()) return;
-  if (!isFirstControlledEntryProduct(state.selectedProductId)) return;
-  const latest = qcRegisteredReport(state.qcPrepServer?.preparation_id);
-  if (!latest?.reservation_id) return;
-  const productId = state.selectedProductId;
-  const version = String(latest.version_no).padStart(2, "0");
-  let request = state.qcReportVerifyRequest;
-  let checked = null;
-  state.qcReportConfirmOpen = true;
-  try {
-    const ran = await runConfirmedQcReportByteCheck(version, openQcByteCheckConfirm, async () => {
-      if (state.qcReportVerifying || state.selectedProductId !== productId) return;
-      request = ++state.qcReportVerifyRequest;
-      state.qcReportVerifying = true;
-      state.qcReportVerifyError = "";
-      state.qcReportVerifyCode = "";
-      if (state.tab === "evidence") renderEvidence();
-      const token = await sessionAccessToken();
-      if (state.qcReportVerifyRequest !== request || state.selectedProductId !== productId) return;
-      checked = await verifyQcReportBytes(productId, token, { reservationId: latest.reservation_id });
-    });
-    if (ran !== true) return;
-    if (checked == null) return;
-    if (state.qcReportVerifyRequest !== request || state.selectedProductId !== productId) return;
-    if (checked?.ok === true) {
-      state.qcReportByteResult = {
-        reservation_id: latest.reservation_id,
-        integrity_status: checked.integrity_status,
-        reasons: checked.reasons || [],
-        verified_sha256: checked.verified_sha256 || "",
-        verified_size_bytes: checked.verified_size_bytes ?? null,
-      };
-      state.qcReportVerifyError = "";
-      state.qcReportVerifyCode = "";
-      state.qcReportLoadedFor = null;
-      state.qcEvidenceLoadedFor = null;
-      state.qcEvidenceLoading = false;
-      queueQcReportLoad();
-    } else {
-      state.qcReportVerifyError = checked?.message || "QC test report byte check failed.";
-      state.qcReportVerifyCode = checked?.code || "";
-    }
-  } catch (error) {
-    if (state.qcReportVerifyRequest !== request || state.selectedProductId !== productId) return;
-    state.qcReportVerifyError = userMessageForError(error);
-    state.qcReportVerifyCode = "NETWORK";
-  } finally {
-    state.qcReportConfirmOpen = false;
-    if (state.qcReportVerifyRequest === request) state.qcReportVerifying = false;
-    if (state.selectedProductId === productId && state.tab === "evidence") renderEvidence();
-    const button = document.getElementById("btnQcReportCheckBytes");
-    if (button && typeof button.focus === "function") button.focus();
-  }
-}
-
-async function reserveNewQcReportVersion() {
-  if (state.busy || state.qcReportOfferNewVersion !== true || !workerApiAvailable() || !canWrite()) return;
-  const preparation = state.qcPrepServer;
-  if (!preparation || !isFirstControlledEntryProduct(state.selectedProductId)) return;
-  const productId = state.selectedProductId;
-  const request = ++state.qcReportUploadRequest;
-  state.busy = true;
-  try {
-    const token = await sessionAccessToken();
-    const reserved = await reserveQcReport(productId, token, {
-      preparationId: preparation.preparation_id,
-      expectedRowVersion: preparation.row_version,
-      forceNew: true,
-      fileSize: state.qcReportFile?.size,
-    });
-    if (state.qcReportUploadRequest !== request || state.selectedProductId !== productId) return;
-    if (reserved?.ok === false) {
-      state.qcReportFileError = reserved.message || "QC test report upload failed.";
-      return;
-    }
-    state.qcReportOfferNewVersion = false;
-    state.qcReportLoadedFor = null;
-    queueQcReportLoad();
-  } catch (error) {
-    if (state.qcReportUploadRequest !== request || state.selectedProductId !== productId) return;
-    state.qcReportFileError = userMessageForError(error);
-  } finally {
-    if (state.qcReportUploadRequest === request) state.busy = false;
-    if (state.selectedProductId === productId && state.tab === "evidence") renderEvidence();
-  }
-}
-
-function qcTestReportCardHtml(model) {
-  const esc = (value) => String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-  if (model.electron !== true) {
-    return `<section class="section-card" id="qcTestReportCard"><h3 class="section-title">Stability report</h3><p class="muted-note">Stability reports are uploaded and checked from the QC Register tab.</p></section>`;
-  }
-  if (model.productAllowed !== true) {
-    return `<section class="section-card" id="qcTestReportCard"><h3 class="section-title">Stability report</h3><p class="muted-note">Stability reports are uploaded and checked from the QC Register tab.</p></section>`;
-  }
-  const reports = Array.isArray(model.reports) ? model.reports : [];
-  const rows = reports.map((row) => `<li>V${esc(String(row.version_no).padStart(2, "0"))} ${esc(row.status)} ${esc(row.expected_file_name)}</li>`).join("");
-  const latest = model.latestRegistered;
-  const version = latest ? String(latest.version_no).padStart(2, "0") : "";
-  const b1 = version ? `B1: Report registered (V${version})` : "B1: Report registered";
-  const b2 = `B2: Server byte check: ${model.byteCheck || "pending"}`;
-  const reasons = (Array.isArray(model.reasons) ? model.reasons : [])
-    .map((code) => qcReportByteReasonText(code))
-    .filter(Boolean);
-  const detailSha = model.byteCheck === "verified" ? (model.verifiedSha || "") : (model.sha || "");
-  const detailSize = model.byteCheck === "verified" && model.verifiedSize != null
-    ? `${model.verifiedSize} bytes`
-    : (model.lastSize ? `${model.lastSize} bytes` : "");
-  const details = latest
-    ? `<details id="qcReportByteDetails"><summary>Details</summary><p>File name: ${esc(latest.expected_file_name || "")}</p><p>SHA-256 ${esc(detailSha)}</p><p>Size ${esc(detailSize)}</p>${model.bytesCheckedAt ? `<p>Checked ${esc(model.bytesCheckedAt)}</p>` : ""}</details>`
-    : "";
-  let latestLine = `<p class="muted-note">No report uploaded.</p>`;
-  if (model.verifying) {
-    latestLine = `<p class="muted-note" id="qcReportByteStatus">Verifying bytes on server...</p>`;
-  } else if (latest && model.byteCheck === "verified") {
-    latestLine = `<p class="muted-note ea-autosave is-verified" id="qcReportByteStatus">Bytes verified ✓</p>${details}<p class="muted-note">${esc(b1)}. ${esc(b2)}</p>`;
-  } else if (latest && model.byteCheck === "mismatch") {
-    const reasonLine = reasons.length ? `${reasons.join("; ")}. ` : "";
-    latestLine = `<p class="muted-note ea-autosave is-failed" id="qcReportByteStatus">Bytes mismatch</p>${details}<p class="muted-note">${esc(reasonLine)}This version is final. Upload a corrected file as a new version. ${esc(b1)}. ${esc(b2)}</p>`;
-  } else if (latest) {
-    latestLine = `<p class="muted-note" id="qcReportByteStatus">Bytes not yet verified</p>${details}<p class="muted-note">${esc(b1)}. ${esc(b2)}</p>`;
-  }
-  const checkButton = qcReportShowByteCheck(model)
-    ? `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnQcReportCheckBytes"${model.verifying || model.confirmOpen ? " disabled" : ""}>Check bytes on server</button>`
-    : "";
-  const newVersionButton = model.offerNewVersion && model.electron === true && model.canWrite === true
-    ? `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnQcReportReserveNew">Reserve a new version</button>`
-    : "";
-  const chosen = model.chosenName
-    ? `<div id="qcReportChosenFile"><p class="muted-note" id="qcReportSelectedFile">Selected: ${esc(model.chosenName)} (${esc(model.chosenSizeText)})</p><p class="muted-note qc-report-sha" id="qcReportShaPreview">SHA-256 ${esc(model.shaPreview || "")}</p><button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnQcReportClearFile">Clear</button></div>`
-    : "";
-  return `<section class="section-card" id="qcTestReportCard">
-    <h3 class="section-title">QC Test Report (Product 262)</h3>
-    <p class="muted-note">${esc(model.status || "")}</p>
-    ${latestLine}
-    <ul class="progress-list">${rows}</ul>
-    <p class="muted-note" id="qcReportNextName">Next file name: ${esc(model.nextLabel)}</p>
-    ${model.nextFileName ? `<p class="muted-note qc-prep-block">${esc(model.nextFileName)}</p>
-    <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnQcReportCopyName">Copy name</button>` : ""}
-    ${chosen}
-    ${model.fileError ? `<p class="muted-note ea-autosave is-failed" id="qcReportFileError">${esc(model.fileError)}</p>` : ""}
-    ${model.verifyError ? `<p class="muted-note ea-autosave is-failed" id="qcReportVerifyError">${esc(model.verifyError)}</p>` : ""}
-    ${checkButton}
-    ${newVersionButton}
-    ${model.warning ? `<p class="muted-note ea-autosave is-failed" id="qcReportWarning">${esc(model.warning)}</p>` : ""}
-    ${model.notice ? `<p class="muted-note" id="qcReportNotice">${esc(model.notice)}</p>` : ""}
-    <input id="fldQcReportFile" type="file" accept="application/pdf,.pdf" />
-    <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnQcReportUpload"${model.uploadDisabled ? " disabled" : ""}>Upload</button>
-  </section>`;
 }
 
 function renderEvidence() {
@@ -4603,7 +4029,7 @@ function renderEvidence() {
   host.innerHTML = `
     <div id="eapWsDocs" class="eap-ws-docs" aria-live="polite"></div>
     ${copyCard}
-    ${qcTestReportCardHtml(qcTestReportCardModel())}
+    <div id="stabilityReportHost" data-testid="stability-host"></div>
     <div class="section-card">
       <h3 class="section-title">Evidence status</h3>
       <div class="evidence-list">
@@ -4635,6 +4061,7 @@ function renderEvidence() {
         </div>
       </div>
     </div>`;
+  stabilityReportUi.mount(Number(state.selectedProductId));
   applyPermissionUi();
   programme?.paintWorkspace();
 }
@@ -5160,25 +4587,11 @@ function resetQcPreparationWorkspace() {
   };
   state.qcPrepOpen = true;
   state.qcReportRequest += 1;
-  state.qcReportUploadRequest += 1;
   state.qcReportLoading = false;
   state.qcReportLoadedFor = null;
   state.qcReports = [];
   state.qcReportNotice = "";
-  state.qcReportWarning = "";
-  state.qcReportFile = null;
-  state.qcReportFileProductId = null;
-  state.qcReportFilePreparationId = null;
-  state.qcReportSha = "";
-  state.qcReportFileError = "";
-  state.qcReportLastSize = null;
-  state.qcReportVerifyRequest += 1;
-  state.qcReportVerifying = false;
-  state.qcReportConfirmOpen = false;
   state.qcReportByteResult = null;
-  state.qcReportVerifyError = "";
-  state.qcReportVerifyCode = "";
-  state.qcReportOfferNewVersion = false;
   state.qcFactScope = "";
   state.qcFactRows = null;
   state.qcFactAttest = false;
@@ -10109,6 +9522,7 @@ function applyWorkspacePayload(payload, { preserveDrafts = false } = {}) {
     state.classificationSaveStatus = "";
     state.actionsSaveStatus = "";
     state.copyPick = null;
+    stabilityReportUi.reset();
     lineHalted.clear();
     detailsHalted = false;
     portalFieldsHalted = false;
@@ -10374,6 +9788,7 @@ async function leaveProduct(returnFocus = "backToQueueBtn") {
   state.copyContract = null;
   state.copyContractError = "";
   state.copyPick = null;
+  stabilityReportUi.reset();
   state.docMode = "probing";
   state.docState = null;
   state.docLoadedFor = null;
@@ -11667,12 +11082,6 @@ async function copyExpectedFilename() {
   await copyTextWithToast(text);
 }
 
-async function copyQcReportNextName() {
-  const next = qcReportNextFile(state.qcReports, state.qcPrepServer?.preparation_id);
-  if (!next.fileName) return;
-  await copyTextWithToast(next.fileName);
-}
-
 async function copyTextWithToast(text) {
   try {
     if (navigator?.clipboard?.writeText) {
@@ -11881,7 +11290,23 @@ const qcRegisterUi = createQcRegisterUi({
   canWrite: () => canWrite(),
   toast: (message, kind) => showToast(message, kind),
   onChanged: () => { state.docLoadedFor = null; },
+  onOpenDocuments: () => selectWorkflowTab("evidence", { focusTab: true }),
   confirmDiscard: () => openQcConfirm({ title: "Unsaved study changes", message: "You have unsaved changes to this study. Discard them?", okLabel: "Discard changes", cancelLabel: "Keep editing", returnFocus: "qcRegister", idPrefix: "qcDiscardConfirm" }),
+});
+
+const stabilityReportUi = createStabilityReportUi({
+  api: documentApi,
+  host: () => $("stabilityReportHost"),
+  canWrite: () => canWrite(),
+  toast: (message, kind) => showToast(message, kind),
+  getContext: () => ({ mode: state.docMode, state: state.docState, productId: state.selectedProductId }),
+  run: (fn) => runMutation(fn),
+  onChanged: async (productId) => {
+    state.docLoadedFor = null;
+    if (qcRegisterUi.state.productId === productId) void qcRegisterUi.reload();
+    await reloadSelected();
+  },
+  onOpenQcRegister: () => selectWorkflowTab("qc", { focusTab: true }),
 });
 
 function pendingCopyCardHtml() {
@@ -12890,17 +12315,6 @@ function wireEvents() {
       renderEvidence();
       requestAnimationFrame(() => $("fldCopyFile")?.click());
     }
-    if (btn.id === "btnQcReportCopyName") void copyQcReportNextName();
-    if (btn.id === "btnQcReportUpload") void submitQcReportUpload();
-    if (btn.id === "btnQcReportClearFile") clearQcReportFile();
-    if (btn.id === "btnQcReportCheckBytes") void submitQcReportByteCheck();
-    if (btn.id === "btnQcReportReserveNew") void reserveNewQcReportVersion();
-  });
-  $("tab-evidence")?.addEventListener("change", (event) => {
-    if (event.target.id !== "fldQcReportFile") return;
-    const file = event.target.files?.[0];
-    if (!file) return;
-    void pickQcReportFile(file);
   });
 
   $("tab-readiness")?.addEventListener("click", (event) => {

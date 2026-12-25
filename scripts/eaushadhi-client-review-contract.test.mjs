@@ -9,8 +9,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { WORKLIST_MAX_PAGES, WORKLIST_PAGE_SIZE, emptyWorklistStatus, readServerStatusMap, rowAuthority, rowNote } from "../public/shared/js/eaushadhi-programme-worklist.js";
-import { describeVerifyOutcome } from "../public/shared/js/eaushadhi-programme-model.js";
-import { createProgrammeApi, validateRegisterInput } from "../public/shared/js/eaushadhi-programme-api.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (rel) => readFileSync(join(here, "..", rel), "utf8");
@@ -87,29 +85,6 @@ test("worklist status stops at the last page and propagates a failure instead of
   await assert.rejects(() => readServerStatusMap(bad, {}), /down/);
 });
 
-test("an 'already checked' byte check that recorded a mismatch never reads as a pass", () => {
-  assert.equal(describeVerifyOutcome({ kind: "ALREADY_CHECKED", integrityStatus: "BYTES_MISMATCH" }).tone, "danger");
-  assert.equal(describeVerifyOutcome({ kind: "ALREADY_CHECKED", integrityStatus: null }).tone, "warning");
-  assert.equal(describeVerifyOutcome({ kind: "ALREADY_CHECKED", integrityStatus: "VERIFIED_BYTES" }).tone, "info");
-  assert.equal(describeVerifyOutcome({ kind: "VERIFIED_BYTES" }).tone, "success");
-});
-
-test("registration requires an explicit expected current asset, and a malformed one is rejected before any request", () => {
-  const base = { productId: 10, originalFileName: "shelf-life.pdf", mimeType: "application/pdf", fileSizeBytes: 100, contentSha256: "a".repeat(64), reason: "At least ten chars", idempotencyKey: "3f6b4e8e-2b0e-4b52-9a39-2f8f0d5d2f11" };
-  assert.equal(validateRegisterInput({ ...base, expectedCurrentAssetId: null }).expectedCurrentAssetId, null);
-  assert.equal(validateRegisterInput({ ...base, expectedCurrentAssetId: 5001 }).expectedCurrentAssetId, 5001);
-  assert.throws(() => validateRegisterInput({ ...base, expectedCurrentAssetId: "abc" }), /current document/);
-  assert.throws(() => validateRegisterInput({ ...base, expectedCurrentAssetId: -3 }), /current document/);
-});
-
-test("verification is addressed by ids only: no PDF, path or digest is ever sent to the verifier", async () => {
-  const sent = [];
-  const api = createProgrammeApi({ rpc: async () => ({ data: null, error: null }), getAccessToken: async () => "jwt", functionsBaseUrl: "https://x.invalid/functions/v1", anonKey: "anon", fetch: async (url, init) => { sent.push({ url, init }); return { status: 200, json: async () => ({ ok: true, integrity_status: "VERIFIED_BYTES" }) }; } });
-  await api.verifySupportingDocument({ productId: 10, assetId: 5001 });
-  assert.deepEqual(JSON.parse(sent[0].init.body), { product_id: 10, asset_id: 5001 });
-  assert.equal(sent[0].init.credentials, "omit");
-});
-
 test("write announcements cover the existing write RPCs and no read RPC", () => {
   const text = src("public/shared/js/eaushadhi-review-api.js");
   const block = text.slice(text.indexOf("REVIEW_WRITE_RPCS"), text.indexOf("const writeListeners"));
@@ -124,18 +99,14 @@ test("write announcements cover the existing write RPCs and no read RPC", () => 
   }
 });
 
-test("the programme UI has no identify-by-registration path and checks the editor at every mutation entry", () => {
+test("the programme page has no document controller: it shows status only, and the retired support-document route is gone everywhere", () => {
   const ui = src("public/shared/js/eaushadhi-programme-ui.js");
   const ws = src("public/shared/js/eaushadhi-programme-workspace.js");
-  assert.doesNotMatch(ui, /identifyOnly|"identify"/);
-  assert.doesNotMatch(ws, /data-eap-doc="identify"|Identify registered file/);
+  const api = src("public/shared/js/eaushadhi-programme-api.js");
+  assert.doesNotMatch(ui, /registerFlow|verifyFlow|requireEditor|data-eap-doc|eapSupport|supportDocHint/);
+  assert.doesNotMatch(ws, /data-eap-doc|Identify registered file|support-card|eapSupportFile/);
+  assert.doesNotMatch(api, /register_supporting_document|support-doc-verify|supporting-document\//);
   assert.doesNotMatch(ui, /prepareDialog|open-prepare|toggle-select/, "Bulk prepare and the preparation dialog are retired");
-  for (const fn of ["registerFlow", "verifyFlow"]) {
-    const body = ui.slice(ui.indexOf(`function ${fn}`), ui.indexOf(`function ${fn}`) + 700);
-    assert.match(body, /requireEditor\(/, `${fn} must check the editor itself`);
-  }
-  assert.match(ui, /sameSession\(op\)/);
-  assert.match(ui, /sameWorkspace\(op\)/);
 });
 
 test("a failed summary read cannot be interpreted as zero stale products", () => {

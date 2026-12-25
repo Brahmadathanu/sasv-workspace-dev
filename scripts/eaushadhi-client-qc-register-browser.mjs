@@ -20,7 +20,7 @@ import { createQcRegisterUi } from "/public/shared/js/eaushadhi-qc-register-ui.j
 const server = fakeServer({ klass: "${klass}" }); window.__server = server;
 window.__invoked = []; window.__verifyBody = { ok: true, integrity_status: "VERIFIED_BYTES", reasons: [] }; window.__toasts = []; window.__discards = 0; window.__discardAnswer = true;
 const api = createQcRegisterApi({ rpc: server.rpc, invokeFunction: async (n, b) => { window.__invoked.push([n, b]); return { data: window.__verifyBody }; }, storage: {}, sha256: async () => "" });
-window.__ui = createQcRegisterUi({ api, host: () => document.getElementById("tab-qc"), canWrite: () => true, toast: (m, k) => window.__toasts.push([m, k]), confirmDiscard: async () => { window.__discards += 1; return window.__discardAnswer; } });
+window.__ui = createQcRegisterUi({ api, host: () => document.getElementById("tab-qc"), canWrite: () => true, toast: (m, k) => window.__toasts.push([m, k]), onOpenDocuments: (pid) => { window.__openedDocs = (window.__openedDocs || []).concat([pid]); }, confirmDiscard: async () => { window.__discards += 1; return window.__discardAnswer; } });
 window.__ui.mount(301); window.__ready = true;
 </script></body></html>`;
 const srv = http.createServer((req, res) => {
@@ -102,18 +102,20 @@ try {
     await page.waitForFunction(() => /No laboratories are set up/.test(document.getElementById("tab-qc").textContent));
     ok(!/could not be loaded/.test(await page.textContent("#tab-qc")), `${name}: a genuinely empty list is described differently from a failure`);
     await page.evaluate(() => { window.__server.cfg.labsEmpty = false; return window.__ui.reload(); });
-    // report check: the real outcome is shown, never a generic success
+    // the report is REFERENCED here, never collected: its server state is shown, and the only action is to open the Documents tab
     await page.evaluate(() => { Object.assign(window.__server.cfg, { reportState: "REGISTERED_UNVERIFIED", canCheck: true }); return window.__ui.reload(); });
-    await page.waitForSelector('[data-qcr="check-report"]');
-    await page.evaluate(() => { window.__verifyBody = { ok: true, integrity_status: "BYTES_MISMATCH", reasons: ["SHA256_MISMATCH"] }; window.__toasts = []; window.__server.cfg.reportState = "BYTES_MISMATCH"; });
-    await page.click('[data-qcr="check-report"]');
-    await page.waitForFunction(() => /check failed/i.test(document.getElementById("tab-qc").textContent));
-    ok(await page.evaluate(() => window.__toasts.some((t) => t[1] === "error") && !window.__toasts.some((t) => t[1] === "success")), `${name}: a failed byte check is reported as a failure, not a success`);
-    ok(await page.locator('[data-qcr="check-report"]').count() === 0 && /Report check failed/.test(await page.textContent("#tab-qc")), `${name}: the evidence state is re-read and shows the failed check`);
+    await page.waitForSelector('[data-testid="qcr-report-reference"]');
+    ok(await page.locator('[data-qcr="choose-report"], [data-qcr="check-report"], [data-qcr-file], input[type=file]').count() === 0, `${name}: the QC Register has no report upload or check control`);
+    ok(/uploaded, not yet checked|not checked/i.test(await page.textContent('[data-testid="qcr-report-reference"]')), `${name}: the register shows the report state the server reports`);
+    await page.click('[data-qcr="open-documents"]');
+    ok(await page.evaluate(() => (window.__openedDocs || []).length === 1 && window.__openedDocs[0] === 301), `${name}: Open Documents hands over to the Documents tab for this product`);
+    await page.evaluate(() => { window.__server.cfg.reportState = "BYTES_MISMATCH"; return window.__ui.reload(); });
+    await page.waitForFunction(() => /check failed/i.test(document.querySelector('[data-testid="qcr-report-reference"]')?.textContent || ""));
+    ok(true, `${name}: a failed byte check is shown as a failure on the register (state re-read from the server)`);
     // cutover pause: one calm banner, no actions the server would refuse
     await page.evaluate(() => { Object.assign(window.__server.cfg, { frozen: true, reportState: "REGISTERED_UNVERIFIED", canCheck: false }); return window.__ui.reload(); });
     await page.waitForFunction(() => /paused for a few minutes/.test(document.getElementById("tab-qc").textContent));
-    const paused = await page.evaluate(() => ["save", "verify-open", "reopen-open", "add-study", "designate-open", "choose-report", "check-report"].filter((n) => document.querySelector(`[data-qcr="${n}"]`)));
+    const paused = await page.evaluate(() => ["save", "verify-open", "reopen-open", "add-study", "designate-open"].filter((n) => document.querySelector(`[data-qcr="${n}"]`)));
     ok(paused.length === 0, `${name}: while changes are paused no editing, checking or designation actions are offered (${paused.join(",") || "none"})`);
     await page.evaluate(() => { Object.assign(window.__server.cfg, { frozen: false, reportState: null }); return window.__ui.reload(); });
     await page.waitForFunction(() => !/paused for a few minutes/.test(document.getElementById("tab-qc").textContent));

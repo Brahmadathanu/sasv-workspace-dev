@@ -242,31 +242,16 @@ async function workspaceAndDocuments() {
     await shot(h.page, "workspace-overview-1440x900", { w: 1440, h: 900 });
     // Documents tab
     await h.page.click("#wf-tab-evidence");
-    await h.page.waitForSelector('[data-testid="support-card"]');
+    await h.page.waitForSelector('[data-testid="documents"]');
     await shot(h.page, "documents-1440x900", { w: 1440, h: 900 });
-    check(/Missing|Not added/i.test(await h.page.innerText('[data-testid="support-card"]')), "Proprietary support card shows the server document state");
-    check(await h.page.evaluate(() => document.querySelector('[data-eap-doc="register"]').disabled), "register is disabled until a PDF and reason exist");
-    await h.page.setInputFiles("#eapSupportFile", { name: "shelf-life-study.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nfixture body\n%%EOF") });
-    await h.page.waitForSelector('[data-testid="chosen-file"]');
-    await h.page.fill("#eapSupportReason", "Stability study for shelf life");
-    check(!(await h.page.evaluate(() => document.querySelector('[data-eap-doc="register"]').disabled)), "register enables with a valid PDF and reason");
-    await h.page.click('[data-eap-doc="register"]');
-    await h.page.waitForFunction(() => /registered/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
-    const up = h.calls.find((c) => c.name === "storage.upload");
-    check(up && up.args.path === "supporting-document/10/shelf-life-study.pdf" && up.args.opts.upsert === false, "upload targets the governed path with upsert disabled", JSON.stringify(up?.args));
-    const reg = rpcCalls(h, "rpc_eaushadhi_register_supporting_document_v1")[0];
-    check(reg && Object.keys(reg.args).length === 9 && reg.args.p_mime_type === "application/pdf" && /^[0-9a-f]{64}$/.test(reg.args.p_content_sha256), "registration sends nine named parameters with a SHA-256", JSON.stringify(reg && Object.keys(reg.args)));
-    check(!h.calls.some((c) => c.name === "storage.remove"), "no storage object was deleted");
-    check(!/verified/i.test((await h.page.innerText("#eapWsDocs .eap-inline-msg")).replace(/(not counted|does not count) as verified/i, "")), "registration does not claim the file is verified");
-    // byte check requires explicit confirmation
-    await h.page.click('[data-eap-doc="verify"]');
-    await h.page.waitForSelector(".eap-dialog");
-    check(h.calls.every((c) => c.name !== "edge.verify"), "byte check does not run before confirmation");
-    await h.page.click('[data-dlg-action="ok"]');
-    await h.page.waitForFunction(() => /Byte check passed|verified|matches/i.test(document.querySelector("#eapWsDocs .eap-inline-msg")?.textContent || ""));
-    const verify = h.calls.find((c) => c.name === "edge.verify");
-    check(verify && verify.args.product_id === 10 && verify.args.asset_id === 5001 && verify.headers.authorization === "Bearer mock-token" && !!verify.headers.apikey, "Edge verifier receives {product_id, asset_id} with bearer and apikey");
-    await shot(h.page, "documents-registered-1440x900", { w: 1440, h: 900 });
+    const docText = await h.page.innerText('[data-testid="documents"]');
+    check(/Approved product copy/.test(docText) && !/shelf-life support/i.test(docText), "the programme workspace shows the document status only; the retired shelf-life support document is gone");
+    check((await h.page.locator('[data-testid="support-card"], #eapSupportFile, #eapSupportReason, [data-eap-doc]').count()) === 0, "the programme workspace has no upload, register or byte-check control");
+    check(!h.calls.some((c) => /support|edge\.verify|storage\.upload/.test(c.name)), "no document request is made from the programme workspace");
+    // the one place the report is collected: the Documents tab's own card, drawn from the server's document state
+    await h.page.waitForSelector('[data-testid="stability-card"][data-mode="canonical"]');
+    check((await h.page.getAttribute('[data-testid="stability-card"]', "data-state")) === "NO_STUDY" && /QC Register/.test(await h.page.innerText('[data-testid="stability-card"]')), "Proprietary without a study: the Documents tab says a study is needed first");
+    check((await h.page.locator('[data-testid="stability-card"] input[type=file]').count()) === 1 && (await h.page.locator('[data-testid="stability-card"] #btnChooseReport').count()) === 0, "no report can be chosen until a study exists");
     // History tab
     await h.page.click("#wf-tab-history");
     check(/not available yet|no read endpoint/i.test(await h.page.innerText("#tab-history")), "History states the audit read gap honestly");
@@ -294,8 +279,8 @@ async function viewOnlyAndErrors() {
     await h.page.click('[data-open-product="10"]');
     await h.page.waitForSelector("#eapHeaderStatus .eap-badge");
     await h.page.click("#wf-tab-evidence");
-    await h.page.waitForSelector('[data-testid="support-card"]');
-    check(/view-only access/i.test(await h.page.innerText('[data-testid="support-card"]')) && (await h.page.locator("#eapSupportFile").count()) === 0, "view-only users cannot upload documents");
+    await h.page.waitForSelector('[data-testid="documents"]');
+    check((await h.page.locator("#eapSupportFile, [data-eap-doc]").count()) === 0, "view-only users are offered no document control by the programme workspace");
   } finally {
     await h.close();
   }

@@ -11,7 +11,7 @@ import {
 const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const chip = (tone, label) => `<span class="status-chip ${esc(TONE_CLASS[tone] || "gray")}">${esc(label)}</span>`;
 
-export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () => {}, confirmDiscard = async () => true }) {
+export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () => {}, confirmDiscard = async () => true, onOpenDocuments = () => {} }) {
   const S = { notYet: false, productId: null, loading: false, error: "", data: null, selected: null, draft: {}, ack: false, verifyOpen: false, facts: emptyFactEvidence(),
     attest: false, reopenOpen: false, reopenReason: "", designateOpen: false, designateReason: "", busy: false, notice: "", dirty: false, token: 0, labsFailed: false, labsBusy: false };
 
@@ -121,27 +121,6 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     },
   };
 
-  async function onFile(file) {
-    await guarded(async () => {
-      const p = prep();
-      const r = await api.uploadReport({ productId: S.productId, preparationId: S.selected, rowVersion: p.row_version, file, limits: S.data.state.limits });
-      if (!r.ok) return r;
-      // uploaded: success only if the byte check really succeeded; otherwise show the verifier's outcome and re-read the evidence state
-      return r.verification?.ok && r.verification?.verified ? { ok: true, message: r.message } : { ok: false, refresh: true, message: r.message };
-    });
-  }
-  async function checkReport() {
-    // eligibility comes from the server (latest_report.can_check); the button is only drawn when it is true, this guards a stale screen
-    const id = study()?.latest_report?.reservation_id;
-    const canCheck = study()?.latest_report?.can_check === true;
-    await guarded(async () => {
-      if (!id || !canCheck) return { ok: false, refresh: true, message: "There is no uploaded report that can be checked right now." };
-      const r = await api.docs.verifyDocument({ productId: S.productId, reservationId: id });
-      if (r.ok && r.verified) return { ok: true, message: r.message };
-      return { ok: false, refresh: true, message: r.message };
-    });
-  }
-
   function field(label, id, value, extra = "", span = "") {
     return `<label class="form-field ${span}">${esc(label)}<input data-qcr-field="${id}" value="${esc(value)}"${extra}${writable() && !verified() ? "" : " disabled"}></label>`;
   }
@@ -206,12 +185,10 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
           <label class="form-field form-span-2">Notes on the report date<textarea data-qcr-field="report_date_evidence_note"${dis}>${esc(S.draft.report_date_evidence_note)}</textarea></label>
           <label class="form-field form-span-2">Other notes on the report<textarea data-qcr-field="report_evidence_note"${dis}>${esc(S.draft.report_evidence_note)}</textarea></label>
         </div>`;
-    const reportBlock = na || isNew ? "" : frozen() ? `<div class="qcr-report"><h4 class="section-title">Stability report</h4><p class="muted-note">${esc(describeStudy(st, S.data.state.designation).report.label)}.</p></div>` : `<div class="qcr-report"><h4 class="section-title">Stability report</h4>
-        <p class="muted-note">${esc(describeStudy(st, S.data.state.designation).report.label)}. PDF only, up to ${Math.floor((S.data.state.limits?.max_bytes || 2097152) / 1048576)} MB. Save the study first, then upload.</p>
-        <div class="action-row">
-          <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" data-qcr="choose-report" data-edit-action="true"${writable() && !verified() ? "" : " disabled"}>${st?.latest_report ? "Replace report" : "Choose report"}</button>
-          ${st?.report_state === "REGISTERED_UNVERIFIED" && st?.latest_report?.can_check === true ? `<button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" data-qcr="check-report" data-edit-action="true"${writable() ? "" : " disabled"}>Check file</button>` : ""}
-        </div><input type="file" accept="application/pdf,.pdf" hidden data-qcr-file></div>`;
+    // The report is collected ONCE, in the Documents tab. This register only shows what the server says about it and points there.
+    const reportBlock = na || isNew ? "" : `<div class="qcr-report" data-testid="qcr-report-reference"><h4 class="section-title">Stability report</h4>
+        <p class="muted-note">${esc(describeStudy(st, S.data.state.designation).report.label)}. The report file is added and checked in the Documents tab; this study is saved with whichever report is current when you save.</p>
+        <div class="action-row"><button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" data-qcr="open-documents">Open Documents</button></div></div>`;
     const verifyPanel = S.verifyOpen ? `<div class="qcr-panel"><h4 class="section-title">Verify this study</h4>
         ${na ? `<p class="muted-note">Confirms that 'Not applicable' is correct for this Classical product.</p>`
           : `<p class="muted-note">For each fact, give the page of the report that supports it, or say why it is not in the report.</p>${FACT_KEYS.map((k) => {
@@ -275,8 +252,7 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     const btn = event.target.closest("[data-qcr]");
     if (!btn || !host()?.contains(btn)) return;
     const name = btn.dataset.qcr;
-    if (name === "choose-report") { host().querySelector("[data-qcr-file]")?.click(); return; }
-    if (name === "check-report") { void checkReport(); return; }
+    if (name === "open-documents") { onOpenDocuments(S.productId); return; }
     const fn = actions[name];
     if (fn) void fn(btn.dataset.id);
   }
@@ -294,7 +270,6 @@ export function createQcRegisterUi({ api, host, canWrite, toast, onChanged = () 
     else if (t.dataset?.qcrAck !== undefined) { S.ack = t.checked; paint(); }
     else if (t.dataset?.qcrDesignateReason !== undefined) { S.designateReason = t.value; syncButtons(); }
     else if (t.dataset?.qcrReason !== undefined) { S.reopenReason = t.value; syncButtons(); }
-    else if (t.hasAttribute?.("data-qcr-file") && event.type === "change") { const f = t.files?.[0]; t.value = ""; if (f) void onFile(f); }
   }
 
   let bound = null;

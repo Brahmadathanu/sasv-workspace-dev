@@ -5,7 +5,7 @@
  * file name or path. It only (a) shapes what the operator typed into the payload the server expects and (b) explains
  * the server's answers in plain words.
  */
-import { createDocumentApi, documentMessage, validateDocumentFile, FALLBACK_LIMITS } from "./eaushadhi-documents.js";
+import { createDocumentApi, documentMessage } from "./eaushadhi-documents.js";
 
 export const NA_CODE = "NOT_APPLICABLE";
 export const DATE_BASIS = "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN";
@@ -26,8 +26,6 @@ export const RPC = Object.freeze({
   save: "rpc_eaushadhi_qc_preparation_save_v1",
   verify: "rpc_eaushadhi_qc_preparation_verify_v2",
   reopen: "rpc_eaushadhi_qc_preparation_reopen_v1",
-  reportReserve: "rpc_eaushadhi_qc_report_reserve_v1",
-  reportRegister: "rpc_eaushadhi_qc_report_register_v1",
   designate: "rpc_eaushadhi_qc_designate_entry_preparation_v1",
 });
 
@@ -38,7 +36,7 @@ const MESSAGES = Object.freeze({
   DESIGNATION_LOCKED_BY_PORTAL_ENTRY: "Portal entry has already started for the current study, so the study used for portal entry can no longer be changed.",
   DESIGNATION_SEQ_CONFLICT: "Someone else changed the portal-entry study. The latest information is shown.",
   ALREADY_DESIGNATED: "This study is already the one used for portal entry.",
-  REPORT_NOT_REGISTERED: "Upload the stability report and check it before verifying this study.",
+  REPORT_NOT_REGISTERED: "Add the stability report in the Documents tab and check it before verifying this study.",
   REPORT_BYTES_NOT_VERIFIED: "The stability report has been uploaded but not checked yet. Check the file first.",
   PAYLOAD_SHA_NOT_VERIFIED_BYTES: "The saved study does not match the checked report. Save the study again, then verify.",
   PAYLOAD_FILENAME_MISMATCH: "The saved study does not match the checked report. Save the study again, then verify.",
@@ -217,25 +215,5 @@ export function createQcRegisterApi({ rpc, invokeFunction, storage, sha256 }) {
     designate: ({ productId, preparationId, designationSeq, reason }) => String(reason || "").trim().length < 10
       ? Promise.resolve({ ok: false, message: "Write the reason for the change (at least 10 characters)." })
       : docs.designateEntryStudy({ productId, preparationId, expectedDesignationSeq: designationSeq, reason }),
-    /** reserve -> upload -> register -> byte check for a stability report of one study. */
-    async uploadReport({ productId, preparationId, rowVersion, file, limits = FALLBACK_LIMITS }) {
-      const invalid = validateDocumentFile(file, limits);
-      if (invalid) return { ok: false, message: invalid };
-      let reservation;
-      try { reservation = await call(RPC.reportReserve, { p_product_id: productId, p_preparation_id: preparationId, p_expected_row_version: Number(rowVersion) }); }
-      catch (e) { return { ok: false, message: qcMessage(e), stale: isStale(e) }; }
-      reservation = Array.isArray(reservation) ? reservation[0] : reservation;
-      if (!reservation?.reservation_id || !reservation?.expected_storage_path) return { ok: false, message: "The upload could not be prepared. Reload the page and try again." };
-      let uploaded;
-      try { uploaded = await storage.upload(reservation.expected_storage_path, file, { upsert: false, contentType: "application/pdf" }); }
-      catch { return { ok: false, message: "The file could not be uploaded. Try again." }; }
-      if (!uploaded?.id) { try { await storage.remove(reservation.expected_storage_path); } catch { /* path lock keeps it unusable */ } return { ok: false, message: "The upload could not be completed. Nothing was saved." }; }
-      const sha = typeof sha256 === "function" ? await sha256(file) : "";
-      try {
-        await call(RPC.reportRegister, { p_reservation_id: reservation.reservation_id, p_expected_row_version: Number(rowVersion), p_object_id: uploaded.id, p_original_upload_file_name: file.name, p_claimed_sha256: sha });
-      } catch (e) { try { await storage.remove(reservation.expected_storage_path); } catch { /* best effort */ } return { ok: false, message: qcMessage(e), stale: isStale(e) }; }
-      const verification = await docs.verifyDocument({ productId, reservationId: reservation.reservation_id });
-      return { ok: true, reservationId: reservation.reservation_id, verification, message: verification.ok && verification.verified ? "Report uploaded and checked." : verification.ok ? verification.message : "Report uploaded. The file check did not finish; use \"Check file\"." };
-    },
   };
 }

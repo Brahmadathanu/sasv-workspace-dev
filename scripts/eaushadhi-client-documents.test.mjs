@@ -211,3 +211,91 @@ test("the client reads exactly the fields the server's state function returns (p
   }
   assert.ok(sql.includes("'expected_storage_path'") && sql.includes("p_expected_latest_version"), "reserve contract");
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// The stability report: collected ONCE, here, through the same lifecycle (the QC Register only displays its state).
+// ---------------------------------------------------------------------------------------------------------------------------------------
+import { describeStabilityReport } from "../public/shared/js/eaushadhi-documents.js";
+
+const study = (n, over = {}) => ({ preparation_id: `p${n}`, study_no: n, designated: n === 1, preparation_status: "REVIEW_REQUIRED", row_version: 4 + n, protocol: "ACCEPTED", requirements: { report_required: true }, report_state: "MISSING", latest_report: null, ...over });
+const reportState = (studies, over = {}) => okState({ studies, ...over });
+
+test("one study: no selection step; the report belongs to that study and only a PDF is asked for", () => {
+  const d = describeStabilityReport(reportState([study(1)]));
+  assert.equal(d.needsSelector, false);
+  assert.equal(d.target.preparationId, "p1");
+  assert.equal(d.code, "MISSING");
+  assert.equal(d.canUpload, true);
+  assert.equal(d.applies, true);
+});
+
+test("several studies: the portal-entry study is the default and a selector is offered; another study can be chosen", () => {
+  const st = reportState([study(1, { designated: false }), study(2, { designated: true }), study(3, { designated: false })]);
+  const d = describeStabilityReport(st);
+  assert.equal(d.needsSelector, true);
+  assert.equal(d.target.preparationId, "p2");
+  assert.equal(describeStabilityReport(st, "p3").target.preparationId, "p3");
+  assert.equal(describeStabilityReport(st, "unknown").target.preparationId, "p2", "an unknown choice falls back to the portal-entry study");
+});
+
+test("Classical N/A needs no report: nothing to upload and no requirement is invented", () => {
+  const na = reportState([study(1, { protocol: "NOT_APPLICABLE", requirements: { report_required: false }, report_state: "NOT_REQUIRED" })], { product_class: "CLASSICAL" });
+  const d = describeStabilityReport(na);
+  assert.deepEqual([d.code, d.applies, d.canUpload, d.canVerify], ["NOT_REQUIRED", false, false, false]);
+  const none = describeStabilityReport(reportState([], { product_class: "CLASSICAL" }));
+  assert.deepEqual([none.code, none.applies, none.canUpload], ["NOT_REQUIRED", false, false]);
+});
+
+test("Proprietary without a study: the report cannot be added yet and the operator is sent to the QC Register", () => {
+  const d = describeStabilityReport(reportState([], { product_class: "PROPRIETARY" }));
+  assert.deepEqual([d.code, d.applies, d.canUpload], ["NO_STUDY", true, false]);
+  assert.match(d.detail, /QC Register/);
+  assert.equal(describeStabilityReport(reportState([], { product_class: null })).applies, null, "an unconfirmed class is neither required nor exempt");
+});
+
+test("every report state has one plain description; the file check is offered only when the server says it may be run", () => {
+  const states = { MISSING: ["Not uploaded", false], RESERVED: ["Upload not finished", false], REGISTERED_UNVERIFIED: ["Uploaded, not yet checked", false], BYTES_MISMATCH: ["File check failed", false], VERIFIED_BYTES: ["Uploaded and checked", false] };
+  for (const [s, [label]] of Object.entries(states)) assert.equal(describeStabilityReport(reportState([study(1, { report_state: s })])).label, label, s);
+  const unchecked = (can) => describeStabilityReport(reportState([study(1, { report_state: "REGISTERED_UNVERIFIED", latest_report: { reservation_id: "r9", can_check: can } })]));
+  assert.equal(unchecked(true).canVerify, true);
+  assert.equal(unchecked(true).reservationId, "r9");
+  assert.equal(unchecked(false).canVerify, false);
+});
+
+test("a verified study must be reopened before its report is replaced; the cutover pause blocks uploads", () => {
+  assert.equal(describeStabilityReport(reportState([study(1, { preparation_status: "VERIFIED", report_state: "VERIFIED_BYTES" })])).canUpload, false);
+  assert.equal(describeStabilityReport(reportState([study(1)], { canonical_freeze: { frozen: true } })).canUpload, false);
+});
+
+test("the report is collected by the same lifecycle: server-assigned path, the study's own row version, no client-built name", async () => {
+  const calls = [];
+  const rpc = async (name, args) => {
+    calls.push([name, args]);
+    if (name === "rpc_eaushadhi_qc_report_reserve_v1") return { data: { reservation_id: "res-9", expected_storage_path: "stability-report/262/p1/EAUSHADHI_P0262_X_STABILITY_REPORT_S01_V01.pdf" }, error: null };
+    if (name === "rpc_eaushadhi_qc_report_register_v1") return { data: { document_asset_id: 11 }, error: null };
+    throw new Error("unexpected rpc " + name);
+  };
+  const storage = { upload: async (path, file, opts) => { calls.push(["storage.upload", path, opts]); return { id: "obj-9" }; }, remove: async () => {} };
+  const api = createDocumentApi({ rpc, invokeFunction: async (n, b) => { calls.push([n, b]); return { data: { ok: true, integrity_status: "VERIFIED_BYTES", reasons: [] }, error: null }; }, storage, sha256: async () => "c".repeat(64) });
+  const st = reportState([study(1)]);
+  const r = await api.uploadStabilityReport({ productId: 262, preparationId: "p1", file: pdf({ name: "my own name.pdf" }), documentState: st });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.steps, ["reserve", "upload", "register", "verify"]);
+  assert.deepEqual(calls.map((c) => c[0]), ["rpc_eaushadhi_qc_report_reserve_v1", "storage.upload", "rpc_eaushadhi_qc_report_register_v1", "eaushadhi-qc-report-verify"]);
+  assert.deepEqual(calls[0][1], { p_product_id: 262, p_preparation_id: "p1", p_expected_row_version: 5 });
+  assert.equal(calls[1][1], "stability-report/262/p1/EAUSHADHI_P0262_X_STABILITY_REPORT_S01_V01.pdf");
+  assert.equal(calls[2][1].p_expected_row_version, 5);
+  assert.equal(calls[2][1].p_original_upload_file_name, "my own name.pdf", "the operator's file name is only provenance; the server names the document");
+  assert.match(r.message, /Stability report uploaded and checked/);
+});
+
+test("a stale study (row version moved) is refused by the server and reported as stale; an unknown study is never sent", async () => {
+  const rpc = async (name) => { if (name === "rpc_eaushadhi_qc_report_reserve_v1") return { data: null, error: { code: "40001", message: "Stale QC draft version" } }; throw new Error("unexpected " + name); };
+  const api = createDocumentApi({ rpc, invokeFunction: async () => ({}), storage: {}, sha256: async () => "" });
+  const stale = await api.uploadStabilityReport({ productId: 262, preparationId: "p1", file: pdf(), documentState: reportState([study(1)]) });
+  assert.equal(stale.ok, false);
+  assert.equal(stale.stale, true);
+  const unknown = await api.uploadStabilityReport({ productId: 262, preparationId: "nope", file: pdf(), documentState: reportState([study(1)]) });
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.message, /study/i);
+});
