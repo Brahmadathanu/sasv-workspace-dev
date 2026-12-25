@@ -7,4 +7,4 @@ create policy therapeutic_indication_staff_read
   on public.therapeutic_indication
   for select
   to authenticated
-  using (true);
+  using ((select auth.uid()) is not null); -- the same rule as products_authenticated_read
