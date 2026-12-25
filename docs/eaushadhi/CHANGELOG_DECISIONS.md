@@ -459,3 +459,7 @@ Owner authorised publication of exactly main `7aebde9d`, run 51016538964, instal
 
 ## Native Preparation server production acceptance — 24 December 2026
 Owner approved the atomic psql cutover route (the CLI `db push` is blocked by 143 historical ledger versions with no repository file; repair/`db pull`/placeholder migrations forbidden). Applied `20261223210000` with its ledger row in one transaction under `ON_ERROR_STOP`; both Edge functions deployed (JWT on, no prune). Production acceptance approved; write freeze lifted; server workstream closed. Enforcement stays OFF; client work on hold pending UI/UX requirements; ledger discrepancies kept as a separate maintenance item. See the acceptance receipt.
+## 2026-12-23 — v6.9.0 Electron acceptance; live operational fine-tuning opened
+- Owner confirmed all six v6.9.0 upgrade acceptance checks passed (authentication, settings preservation, E-Aushadhi, Executive Intelligence, Periodic Reporting, Fill Planner). Recorded in `ELECTRON_690_RELEASE_PREPARATION_20261222.md`.
+- PWA acceptance remains provisional. Server and client development remain closed; one consolidated fine-tuning branch (`claude/eaushadhi-live-finetune`) handles genuine client defects only. No server contract, RPC or architecture change.
+- `peq-pwa.test.mjs` Windows path defect corrected without weakening its assertion.

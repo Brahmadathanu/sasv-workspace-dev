@@ -308,7 +308,7 @@ assert(apiSrc.includes("p_content_sha256:"), "copy register uses p_content_sha25
 assert(apiSrc.includes("fetchDocumentUploadContract"), "document contract wrapper exists");
 assert(apiSrc.includes("p_document_purpose:"), "document contract uses p_document_purpose");
 assert(apiSrc.includes("p_extension:"), "document contract uses p_extension");
-assert(apiSrc.includes("DOCUMENT_PURPOSE.APPROVED_PRODUCT_COPY"), "document contract requests Approved Product Copy");
+assert(controlSrc.includes("DOCUMENT_PURPOSE.APPROVED_PRODUCT_COPY"), "legacy document contract (pre-migration server only) requests Approved Product Copy");
 assert(helpersSrc.includes("eaushadhi-evidence"), "private evidence bucket is used");
 assert(controlSrc.includes("expected_storage_path"), "governed upload uses server storage path");
 assert(controlSrc.includes("evidenceFileTypeMatchesExtension"), "controller requires MIME/extension coherence");
@@ -621,8 +621,8 @@ assert(htmlSrc.includes('role="menu"'), "overflow uses role=menu");
 assert(htmlSrc.includes('role="menuitem"'), "overflow actions use menuitem semantics");
 assert(
   htmlSrc.indexOf('id="eaWorkerMenu"') < htmlSrc.indexOf('id="btnWorkerCapture"') &&
-    htmlSrc.indexOf('id="btnWorkerCapture"') < htmlSrc.indexOf('id="refreshBtn"'),
-  "Capture and Folder live in overflow before Refresh",
+    htmlSrc.indexOf('id="btnWorkerCapture"') < htmlSrc.indexOf('id="homeBtn"'),
+  "Capture and Folder live in overflow before HOME",
 );
 assert(controlSrc.includes("isConnectPrimaryState"), "Connect vs Stop visibility is state-dependent");
 assert(controlSrc.includes('"FAILED"'), "FAILED keeps Connect as the primary header action");
@@ -632,9 +632,9 @@ assert(controlSrc.includes('event.key !== "Escape"') || controlSrc.includes('eve
 assert(controlSrc.includes("toolbar.contains"), "outside click closes the overflow menu");
 assert(controlSrc.includes('restoreFocus: true'), "Escape returns focus to the compact worker trigger");
 assert((htmlSrc.match(/id="btnWorkerFoundation"/g) || []).length === 0, "Foundation Check is not in static header HTML");
-assert(htmlSrc.indexOf('id="eaWorkerToolbar"') < htmlSrc.indexOf('id="refreshBtn"'), "worker toolbar is left of Refresh");
-assert(htmlSrc.indexOf('id="eaWorkerMenu"') < htmlSrc.indexOf('id="refreshBtn"'), "worker menu is left of Refresh");
-assert(htmlSrc.indexOf('id="refreshBtn"') < htmlSrc.indexOf('id="homeBtn"'), "Refresh remains before HOME");
+assert(htmlSrc.indexOf('id="eaWorkerToolbar"') < htmlSrc.indexOf('id="homeBtn"'), "worker toolbar is left of HOME");
+assert(htmlSrc.indexOf('id="eaWorkerMenu"') < htmlSrc.indexOf('id="homeBtn"'), "worker menu is left of HOME");
+assert(!htmlSrc.includes('id="refreshBtn"'), "the header Refresh button is retired (views re-read the server when opened)");
 assert(htmlSrc.includes('data-edit-action="true"'), "header worker controls keep data-edit-action");
 assert(
   /id="btnWorkerConnect"[^>]*data-edit-action="true"/.test(htmlSrc) &&

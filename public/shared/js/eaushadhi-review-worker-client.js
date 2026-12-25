@@ -266,24 +266,6 @@ export async function listQcReports(productId, accessToken) {
   return window.eaushadhiWorkerAPI.listQcReports(productId, accessToken);
 }
 
-export async function reserveQcReport(productId, accessToken, draft) {
-  if (!workerApiAvailable()) return unsupported();
-  if (typeof window.eaushadhiWorkerAPI.reserveQcReport !== "function") return unsupported();
-  return window.eaushadhiWorkerAPI.reserveQcReport(productId, accessToken, draft);
-}
-
-export async function registerQcReport(productId, accessToken, draft) {
-  if (!workerApiAvailable()) return unsupported();
-  if (typeof window.eaushadhiWorkerAPI.registerQcReport !== "function") return unsupported();
-  return window.eaushadhiWorkerAPI.registerQcReport(productId, accessToken, draft);
-}
-
-export async function verifyQcReportBytes(productId, accessToken, draft) {
-  if (!workerApiAvailable()) return unsupported();
-  if (typeof window.eaushadhiWorkerAPI.verifyQcReportBytes !== "function") return unsupported();
-  return window.eaushadhiWorkerAPI.verifyQcReportBytes(productId, accessToken, draft);
-}
-
 export function onWorkerStatus(callback) {
   if (!workerApiAvailable() || typeof window.eaushadhiWorkerAPI.onStatus !== "function") {
     return () => {};

@@ -85,7 +85,7 @@ export function makeCatalog() {
     const long = i === 7 ? " with an exceptionally long registered name for wrapping checks across every viewport size" : "";
     items.push(F.item(i, { canonical_product_name: `Synthetic Product ${i}${long}`, overall_status: overall, next_required_action: next, classification: i % 5 === 0 ? "Proprietary" : "Classical" }));
   }
-  items[9] = { ...F.proprietaryMissingSupport(10), canonical_product_name: "Synthetic Proprietary 10" };
+  items[9] = { ...F.proprietaryMissingCopy(10), canonical_product_name: "Synthetic Proprietary 10" };
   items.push(F.product262());
   return items;
 }
@@ -121,41 +121,9 @@ export async function attachMocks(page, origin, { handlers = {}, roles = { is_ve
   const catalog = makeCatalog();
   const readinessById = new Map(catalog.map((c) => [c.product_id, c]));
   const summaryData = F.summary();
-  // Mock of the canonical server document model (mapping + asset + audit). The readiness RPC reports it as the deployed
-  // server does: the state in attachment_status.shelf_life_support_document and identity/provenance in
-  // attachment_status.supporting_document_detail (full product readiness only). Inventory carries the state, never the detail.
-  const docs = new Map(); // productId -> { state, current, history }
-  const detailOverrides = new Map(); // productId -> (readiness) => readiness, applied last (tests inject malformed/unavailable detail)
-  const registrations = new Map(); // idempotency key -> response
-  let assetSeq = 5000;
-  const seedCurrent = (over = {}) => F.supportCurrent({ asset_id: ++assetSeq, ...over });
-  const supportState = {
-    set(pid, st) {
-      if (st === "MISSING" || st === "NOT_REQUIRED") { docs.delete(pid); return; }
-      const d = docs.get(pid) || { state: st, current: seedCurrent(), history: [] };
-      d.state = st;
-      if (st === "VERIFIED" && !d.current.verified_at) Object.assign(d.current, { verified_at: "2026-12-21T09:30:00+00:00", verified_by_user_id: F.ACTOR, verified_sha256: d.current.claimed_sha256, verified_size_bytes: d.current.file_size_bytes });
-      docs.set(pid, d);
-    },
-    get: (pid) => docs.get(pid)?.state,
-  };
-  const withState = (r, st) => ({ ...r, attachment_status: { ...r.attachment_status, shelf_life_support_document: st, shelf_life_support_document_integrity: st } });
-  const overlay = (r) => {
-    const d = docs.get(r.product_id);
-    return d ? withState(r, d.state) : r;
-  };
-  const readiness = (pid) => {
-    const r0 = readinessById.get(pid) || F.item(pid);
-    const d = docs.get(pid);
-    const code = r0.attachment_status.shelf_life_support_document;
-    const detail = d
-      ? F.supportDetail({ current: { ...d.current }, history: d.history.slice(0, 20) })
-      : code === "NOT_REQUIRED" ? F.supportDetail({ applies: false }) : code === "MISSING" ? F.supportDetail({}) : F.supportDetail({ available: false, unavailable_reason: "ASSET_UNAVAILABLE" });
-    let r = F.readinessWithDetail(overlay(r0), detail);
-    const o = detailOverrides.get(pid);
-    if (o) r = o(r);
-    return r;
-  };
+  // The product readiness read is the server's projection as is. There is no support-document model any more: the programme page shows document STATUS only
+  // and documents are collected in the Documents tab (covered by the QC Register / Documents browser test and the fixture preview smoke).
+  const readiness = (pid) => ({ ...(readinessById.get(pid) || F.item(pid)), as_of: "2026-12-25T09:00:00+00:00" });
   const base = {
     get_user_permissions: () => [{ target: "module:e-aushadhi-automation", can_view: true, can_edit: canEdit }],
     rpc_eaushadhi_my_roles_v1: () => [{ user_id: F.ACTOR, ...roles }],
@@ -173,25 +141,18 @@ export async function attachMocks(page, origin, { handlers = {}, roles = { is_ve
       const total = rows.length;
       const after = args.p_after_product_id || 0;
       const start = after ? rows.findIndex((r) => r.product_id > after) : args.p_offset || 0;
-      const slice = (start < 0 ? [] : rows.slice(start, start + args.p_limit)).map(overlay);
+      const slice = start < 0 ? [] : rows.slice(start, start + args.p_limit);
       const next = start >= 0 && start + args.p_limit < rows.length ? slice[slice.length - 1].product_id : null;
       return { ...F.inventoryPage(slice, { total, limit: args.p_limit, offset: after ? 0 : args.p_offset || 0, afterProductId: after || null }), next_cursor: next };
+    },
+    // The canonical document state the Documents tab reads (the single source for the approved copy and the stability report cards).
+    rpc_eaushadhi_document_state_v1: (args) => {
+      const cls = (readinessById.get(args.p_product_id) || F.item(args.p_product_id)).classification === "Proprietary" ? "PROPRIETARY" : "CLASSICAL";
+      return { product_id: args.p_product_id, product_class: cls, limits: { max_bytes: 2097152, mime_type: "application/pdf" }, approved_copy: { state: "MISSING", latest_registered_version: 0 }, studies: [], designation: null, canonical_freeze: { frozen: false } };
     },
     rpc_eaushadhi_product_readiness_v1: (args) => readiness(args.p_product_id),
     rpc_eaushadhi_error_classify_v1: (args) => (/^STALE_ROW_VERSION/.test(String(args.p_message || "")) ? { class: "STALE_ROW_VERSION", retryable: false } : { class: "UNCLASSIFIED", retryable: false }),
     rpc_eaushadhi_prepare_stage_rows_v1: (args) => F.prepareResponse({ ids: [...new Set(args.p_product_ids)].sort((a, b) => a - b), key: args.p_idempotency_key }),
-    rpc_eaushadhi_register_supporting_document_v1: (args) => {
-      const pid = args.p_product_id;
-      if (registrations.has(args.p_idempotency_key)) return { ...registrations.get(args.p_idempotency_key), replayed: true, audit_event_id: null };
-      const d = docs.get(pid);
-      if ((args.p_expected_current_asset_id ?? null) !== (d ? d.current.asset_id : null)) throw Object.assign(new Error("STALE_ROW_VERSION: the current supporting document changed; reload and retry"), { code: "P0001" });
-      const cur = seedCurrent({ original_file_name: args.p_original_file_name, file_size_bytes: args.p_file_size_bytes, claimed_sha256: args.p_content_sha256, registered_at: "2026-12-22T05:00:00+00:00" });
-      const history = d ? [F.supportHistory({ asset_id: d.current.asset_id, original_file_name: d.current.original_file_name, registered_at: d.current.registered_at, superseded_at: cur.registered_at, last_state: d.state === "VERIFIED" ? "VERIFIED" : d.state === "BYTES_MISMATCH" ? "BYTES_MISMATCH" : "REGISTERED_UNVERIFIED" }), ...d.history] : [];
-      docs.set(pid, { state: "REGISTERED_UNVERIFIED", current: cur, history });
-      const out = F.registerResponse({ productId: pid, assetId: cur.asset_id });
-      registrations.set(args.p_idempotency_key, out);
-      return out;
-    },
   };
   const table = { ...base, ...handlers };
   await page.exposeFunction("__rpc", async (name, args) => {
@@ -214,21 +175,10 @@ export async function attachMocks(page, origin, { handlers = {}, roles = { is_ve
     const url = new URL(route.request().url());
     if (url.origin === origin) return route.continue();
     if (url.hostname === "esm.sh" && url.pathname.includes("supabase-js")) return route.fulfill({ status: 200, contentType: "text/javascript", body: STUB, headers: { "access-control-allow-origin": "*" } });
-    if (url.pathname.includes("/functions/v1/eaushadhi-support-doc-verify")) {
-      const sent = JSON.parse(route.request().postData() || "{}");
-      calls.push({ name: "edge.verify", args: sent, headers: route.request().headers() });
-      const h = table["edge.verify"];
-      const d = docs.get(sent.product_id);
-      let out;
-      if (h) out = await h(sent);
-      else if (!d || d.current.asset_id !== sent.asset_id) out = { status: 404, body: { ok: false, code: "SUPPORT_DOCUMENT_NOT_CURRENT" } };
-      else { supportState.set(sent.product_id, "VERIFIED"); Object.assign(d.current, { verified_at: "2026-12-22T05:30:00+00:00", verified_by_user_id: F.ACTOR, verified_sha256: d.current.claimed_sha256, verified_size_bytes: d.current.file_size_bytes }); out = { status: 200, body: { ok: true, integrity_status: "VERIFIED_BYTES" } }; }
-      return route.fulfill({ status: out.status, contentType: "application/json", body: JSON.stringify(out.body), headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "*" } });
-    }
     blocked.push(route.request().url());
     return route.abort();
   });
   page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
   page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${e.message}`));
-  return { calls, blocked, consoleErrors, catalog, table, supportState, docs, detailOverrides, readiness };
+  return { calls, blocked, consoleErrors, catalog, table, readiness };
 }

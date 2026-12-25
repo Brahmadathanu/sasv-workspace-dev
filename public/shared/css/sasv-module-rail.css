@@ -1,0 +1,47 @@
+/* SASV module rail: the primary left navigation of a module.
+   Extracted unchanged (values, states, breakpoints) from the Executive Intelligence lens rail so a module can share one rail design.
+   Tokens only. Executive Intelligence keeps its own inline copy until its owner approves switching it to this file. */
+.sasv-rail-shell { display: flex; align-items: stretch; gap: var(--sasv-space-3, 12px); margin-top: var(--sasv-space-2, 8px); min-width: 0; flex: 1 1 auto; min-height: 0; }
+.sasv-rail { --rail-bg: var(--sasv-action-primary-active, var(--sasv-action-primary)); --rail-fg: var(--sasv-text-on-primary);
+  flex: 0 0 auto; width: 104px; box-sizing: border-box; padding: 8px 6px; border-radius: var(--sasv-radius-md, 8px); background: var(--rail-bg); color: var(--rail-fg);
+  border: 1px solid color-mix(in srgb, var(--rail-fg) 14%, var(--rail-bg)); box-shadow: var(--sasv-shadow-sm); align-self: stretch; max-height: none; overflow-x: hidden; overflow-y: auto; z-index: 5; }
+.sasv-rail-list { display: flex; flex-direction: column; gap: 2px; }
+.sasv-rail .sasv-rail-item { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px; width: 100%; min-height: 58px; padding: 8px 2px 6px; border-radius: var(--sasv-radius-sm, 6px); text-align: center;
+  color: color-mix(in srgb, var(--rail-fg) 82%, transparent); font-size: var(--sasv-text-sm, 0.8125rem); font-weight: 500; line-height: 1.15; cursor: pointer; border: 1px solid transparent; position: relative; }
+.sasv-rail .sasv-rail-item .sasv-icon { flex: none; }
+.sasv-rail .sasv-rail-lb { display: block; max-width: 100%; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.sasv-rail .sasv-rail-item:hover:not(.active) { background: color-mix(in srgb, var(--rail-fg) 12%, transparent); color: var(--rail-fg); }
+.sasv-rail .sasv-rail-item.active { background: color-mix(in srgb, var(--rail-fg) 24%, transparent); color: var(--rail-fg); font-weight: 600; border-color: color-mix(in srgb, var(--rail-fg) 28%, transparent); }
+.sasv-rail .sasv-rail-item.active::before { content: ""; position: absolute; left: -7px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--rail-fg); }
+.sasv-rail .sasv-rail-item:focus-visible, .sasv-rail-toggle:focus-visible { outline: 2px solid var(--rail-fg); outline-offset: 2px; }
+.sasv-rail-toggle { all: unset; box-sizing: border-box; display: none; align-items: center; justify-content: center; width: 100%; min-height: 36px; margin-bottom: 4px; border-radius: var(--sasv-radius-sm, 6px); color: var(--rail-fg); cursor: pointer; }
+.sasv-rail-toggle:hover { background: color-mix(in srgb, var(--rail-fg) 12%, transparent); }
+.sasv-rail-scrim { position: fixed; inset: 0; background: color-mix(in srgb, var(--sasv-text) 40%, transparent); z-index: 40; }
+.sasv-rail-scrim[hidden], .sasv-rail-sheet[hidden] { display: none; }
+.sasv-rail-select { display: none; margin-bottom: var(--sasv-space-2, 8px); }
+.sasv-rail-select-btn { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 12px; border-radius: var(--sasv-radius-md, 8px); cursor: pointer;
+  background: var(--sasv-action-primary-active, var(--sasv-action-primary)); color: var(--sasv-text-on-primary); font-size: var(--sasv-text-md, 0.875rem); font-weight: 600; }
+.sasv-rail-select-btn .sasv-rail-select-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sasv-rail-select-btn:focus-visible { outline: 2px solid var(--sasv-focus-ring, currentColor); outline-offset: 2px; }
+.sasv-rail-sheet { position: fixed; left: 8px; right: 8px; bottom: 8px; max-height: calc(100dvh - 16px); overflow: auto; z-index: 50; padding: 8px; border-radius: var(--sasv-radius-lg, 12px);
+  background: var(--sasv-surface); color: var(--sasv-text); border: 1px solid var(--sasv-border); box-shadow: var(--sasv-shadow-lg); }
+.sasv-rail-sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 8px; }
+.sasv-rail-sheet-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.sasv-rail-sheet-list [role="option"] { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 12px; border-radius: var(--sasv-radius-sm, 6px); cursor: pointer; color: var(--sasv-text-secondary, var(--sasv-text)); font-weight: 500; }
+.sasv-rail-sheet-list [role="option"][aria-selected="true"] { background: var(--sasv-action-primary-active, var(--sasv-action-primary)); color: var(--sasv-text-on-primary); font-weight: 600; }
+.sasv-rail-sheet-list [role="option"]:focus-visible { outline: 2px solid var(--sasv-focus-ring, currentColor); outline-offset: 1px; }
+@media (min-width: 700px) and (max-width: 1099px) {
+  .sasv-rail { width: 52px; padding: 6px; }
+  .sasv-rail-toggle { display: flex; }
+  .sasv-rail .sasv-rail-item { justify-content: center; min-height: 38px; padding: 6px; }
+  .sasv-rail .sasv-rail-item .sasv-rail-lb { display: none; }
+  .sasv-rail.is-open { position: fixed; top: 8px; left: 8px; bottom: 8px; width: 244px; z-index: 50; overflow: auto; box-shadow: 0 10px 30px color-mix(in srgb, var(--sasv-text) 35%, transparent); }
+  .sasv-rail.is-open .sasv-rail-item { flex-direction: row; justify-content: flex-start; gap: 10px; min-height: 38px; padding: 6px 10px; font-size: var(--sasv-text-sm, 0.8125rem); text-align: left; }
+  .sasv-rail.is-open .sasv-rail-item .sasv-rail-lb { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sasv-rail.is-open .sasv-rail-item.active::before { left: -9px; }
+}
+@media (max-width: 699px) {
+  .sasv-rail { display: none; }
+  .sasv-rail-shell { flex-direction: column; margin-top: 0; gap: 0; }
+  .sasv-rail-select { display: block; }
+}
