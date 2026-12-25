@@ -99,7 +99,7 @@ test('runner uses only its own randomly named database: creates exactly one, run
   const drops = calls.filter((c) => /^drop database/i.test(c[c.indexOf('-c') + 1] || ''));
   assert.equal(drops.length, 1); assert.ok(drops[0][drops[0].indexOf('-c') + 1].includes(name));
   const fileCalls = calls.filter((c) => c.includes('-f'));
-  assert.equal(fileCalls.length, 30, 'fixture + 4 candidate migrations + test baseline + native-preparation migration + 23 suites');
+  assert.equal(fileCalls.length, 33, 'fixture + 4 candidate migrations + test baseline + native-preparation migration + 23 suites + canonical-documents prod-objects fixture + Stage 1 migration + suite 24');
   assert.ok(fileCalls.every((c) => c[0].includes(name)), 'every SQL file is executed against the throw-away database only');
   assert.ok(fileCalls.every((c) => !/qhmoq|supabase\.co/.test(c.join(' '))));
 });
