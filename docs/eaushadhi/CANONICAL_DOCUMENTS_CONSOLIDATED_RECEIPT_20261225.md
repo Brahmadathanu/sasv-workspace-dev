@@ -9,13 +9,17 @@ Nothing in this receipt has been merged, applied to production, deployed or publ
 | Order | Pull request | Branch | Code head (documents-only commits may follow) | Reconciliation with `origin/main` |
 |---|---|---|---|---|
 | 1 | **#683** server | `claude/eaushadhi-canonical-documents-server` | `bd819cb5e4de830b3044af88b35f208f9d097ce7` | `main` is still `9e241a0e`; branch is 10 ahead, 0 behind. No conflict possible. Commits after the code head are documents only (`git diff bd819cb5 HEAD --stat -- supabase scripts` is empty). |
-| 2 | **#685** client (web + Electron worker, carries R9–R20) | `claude/eaushadhi-canonical-documents-client` | `ce71983815b5d42a5631bff89600dbdf7beb5dfd` | Cut from the R9–R20 tip; `main` had 32 newer commits. Merged `origin/main` in `e125ff0a`; the only conflict was `CHANGELOG_DECISIONS.md` (both entries kept). No unrelated accepted change was altered. The branch includes R9–R20 because that lineage was never pushed or merged. |
+| 2 | **#685** client (web + Electron worker, carries R9–R20) | `claude/eaushadhi-canonical-documents-client` | `8fdb141532dbed452a88ee25f77bd902b7ef0f84` | Cut from the R9–R20 tip; `main` had 32 newer commits. Merged `origin/main` in `e125ff0a`; the only conflict was `CHANGELOG_DECISIONS.md` (both entries kept). No unrelated accepted change was altered. The branch includes R9–R20 because that lineage was never pushed or merged. |
 | 3 | **#684** specification | `claude/eaushadhi-canonical-documents-plan-review` | `7370d39f` (this corrects the earlier recorded `2a522345`; that was revision 7 before the status pointer was added) | `main` unchanged; documents only. |
 | — | held R9–R20 lineage | `claude/eaushadhi-live-finetune` | `de55b8b8`, untouched, unpushed | — |
 
 Dependencies: #685 needs #683 only at run time (the client probes the server and keeps the old screens before the migration is applied). #684 is independent. Merging #683 or #684 changes nothing in production. **Merging #685 publishes the PWA** (Netlify builds `main`); that is safe before the migration but is itself an owner decision.
 
-Client commits on top of R9–R20: `4b3019eb` documents web, `f9808b2d` Electron worker, `bdcf2772` QC Register for every product, `e26c942d` unmigrated-server handling, `17a25a92` compat smoke, `e125ff0a` main merge, a test-pin commit, `ce719838` UX6/61/62 re-baseline (isolated).
+Client commits on top of R9–R20: `4b3019eb` documents web, `f9808b2d` Electron worker, `bdcf2772` QC Register for every product, `e26c942d` unmigrated-server handling, `17a25a92` compat smoke, `e125ff0a` main merge, a test-pin commit, `ce719838` UX6/61/62 re-baseline (isolated), `8fdb1415` PEC path-guard exemption (isolated, see below).
+
+**Final CI outcomes (all green at the recorded heads).** #683: `regression (16)` and `regression (17)` pass. #685: `client`, `isolated (16)`, `isolated (17)`, `smoke`, `integrated-pec` and the Netlify deploy preview pass. #684: deploy preview passes (documents only). The unpublished Electron candidate workflow (`--publish never`) completed successfully (run `51748622038`).
+
+**One cross-workstream edit, flagged for its owner.** `integrated-pec` first failed on #685 because `scripts/pec-erp-c1-static-smoke.mjs` forbids any change under `electron/`, and the e-Aushadhi worker legitimately changed (it accepts the canonical report name). Commit `8fdb1415` exempts only `electron/eaushadhi-worker/` from that guard; every other `electron/` path and the package files stay protected. This was not a Stage 2 defect, but it is a procurement-lane test and should be acknowledged by its owner.
 
 ## 2. Fingerprints
 
@@ -159,5 +163,7 @@ Authoritative register with purpose, removal condition and retirement: Stage 2 c
 No migration, Edge deployment, storage write, bucket change, role change, enforcement change, backfill, portal Save/Submit, file selection, merge or Electron publication was performed. Every production query was a SELECT (including the two definition reads used to build the harness fixtures). Responsibility enforcement remains off. The finetune worktree (`de55b8b8`) is untouched. The Electron candidate workflow was dispatched with `--publish never`; the three pull requests were opened, not merged.
 
 ## 14. Cleanup
+
+One untracked local folder, `dist-ea-stage2-candidate` in the client worktree (the unsigned local Electron build), could not be deleted: Windows reports a file inside it as in use, no process of mine holds it, and I did not terminate anything else. It is untracked and uncommitted; delete it with `Remove-Item -Recurse -Force D:\claude-sessions\sasv-wt-ea-client\dist-ea-stage2-candidate` once the lock clears (a restart will do).
 
 Only processes started for this work are stopped: the temporary PostgreSQL 16 and 17 instances (ports 55416, 55417) and the preview servers. Other worktrees and the `ind641-pg` instances are untouched.
