@@ -796,7 +796,7 @@ export const IND_EI_INTEGRATION_CLIENT_BLOBS = Object.freeze({
   "scripts/periodic-reporting/client/integration.test.mjs": "3ff2c2cd012a6c9a8f5815cd6108ea39d216e346",
   "scripts/periodic-reporting/client/management-reconciliation.test.mjs": "56a5354926b03f35fa41744de49498db02fed9a7",
   "scripts/periodic-reporting/client/mock-server.mjs": "f67cfeeb38d2b69bc37d5460be78996eb44f44c8",
-  "scripts/periodic-reporting/client/peq-pwa.test.mjs": "9ad5afcdfdd90d1e05adbb9d21d0f96cf22da451",
+  "scripts/periodic-reporting/client/peq-pwa.test.mjs": "7fbf05d21c9be7b40a35097b105162b36babe5b8",
   "scripts/periodic-reporting/client/r3-refinements-browser.test.mjs": "2a6dd2de4caac336a7666ceaa81faca1f9699f64",
   "scripts/periodic-reporting/client/r3-refinements.test.mjs": "78900b54d830faba7e2974427e337814ca092568",
   "scripts/periodic-reporting/client/refinement.test.mjs": "df5e0197149965b8652d5df2ae8c4791c739c11d",
