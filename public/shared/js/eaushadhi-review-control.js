@@ -3,6 +3,7 @@ import { Platform } from "./platform.js";
 import { mountModuleActionIcons } from "./sasv-module-chrome.js";
 import { showToast } from "./toast.js";
 import { createProgrammeUi } from "./eaushadhi-programme-ui.js";
+import { createDocumentApi, describeApprovedCopy, validateDocumentFile } from "./eaushadhi-documents.js";
 import {
   AUTOSAVE_DEBOUNCE_MS,
   CLASS_LENSES,
@@ -564,6 +565,13 @@ const state = {
   copyPick: null,
   copyContract: null,
   copyContractError: "",
+  // canonical document lifecycle (EA-CANON Stage 2): mode is decided per product by the server's own document state
+  docMode: "probing",
+  docState: null,
+  docLoadedFor: null,
+  docLoading: false,
+  docRequest: 0,
+  docNotice: "",
 };
 
 let searchTimer = null;
@@ -3827,8 +3835,8 @@ function qcReportNextFile(reports, preparationId) {
   }
   const max = rows.reduce((highest, row) => Math.max(highest, Number(row.version_no) || 0), 0);
   const nn = String(max + 1).padStart(2, "0");
-  const fileName = `EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V${nn}.pdf`;
-  return { fileName, label: `assigned at upload (next: V${nn})` };
+  // the server assigns the name when the upload is reserved; the client never builds one
+  return { fileName: "", label: `assigned at upload (next: V${nn})` };
 }
 
 async function executeQcReportUpload(input) {
@@ -4533,8 +4541,8 @@ function qcTestReportCardHtml(model) {
     ${latestLine}
     <ul class="progress-list">${rows}</ul>
     <p class="muted-note" id="qcReportNextName">Next file name: ${esc(model.nextLabel)}</p>
-    <p class="muted-note qc-prep-block">${esc(model.nextFileName)}</p>
-    <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnQcReportCopyName">Copy name</button>
+    ${model.nextFileName ? `<p class="muted-note qc-prep-block">${esc(model.nextFileName)}</p>
+    <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnQcReportCopyName">Copy name</button>` : ""}
     ${chosen}
     ${model.fileError ? `<p class="muted-note ea-autosave is-failed" id="qcReportFileError">${esc(model.fileError)}</p>` : ""}
     ${model.verifyError ? `<p class="muted-note ea-autosave is-failed" id="qcReportVerifyError">${esc(model.verifyError)}</p>` : ""}
@@ -4549,6 +4557,7 @@ function qcTestReportCardHtml(model) {
 
 function renderEvidence() {
   const host = $("tab-evidence");
+  queueDocumentStateLoad();
   queueQcPreparationLoad();
   queueQcReportLoad();
   queueQcEvidenceRecheck();
@@ -4559,10 +4568,15 @@ function renderEvidence() {
   const pick = state.copyPick;
   const hasCopy = Boolean(copy?.storage_path) || evidence.approved_product_copy_present === true;
   const expectedName = state.copyContract?.expected_file_name || "";
-  const canUpload = governedCopyUploadReady({ file: pick?.file, contract: state.copyContract }) && !pick?.error;
-  const copyChip = pick?.file || !hasCopy ? chip("neutral", "Pending") : chip("success", "Present");
-  host.innerHTML = `
-    <div id="eapWsDocs" class="eap-ws-docs" aria-live="polite"></div>
+  const canonicalCopy = state.docMode === "canonical";
+  const desc = canonicalCopy ? describeApprovedCopy(state.docState) : null;
+  const canUpload = canonicalCopy
+    ? Boolean(pick?.file) && !pick?.error && desc.canUpload
+    : governedCopyUploadReady({ file: pick?.file, contract: state.copyContract }) && !pick?.error;
+  const copyChip = canonicalCopy
+    ? chip(desc.tone, desc.label)
+    : pick?.file || !hasCopy ? chip("neutral", "Pending") : chip("success", "Present");
+  const copyCard = canonicalCopy ? canonicalCopyCardHtml({ copy, pick, desc, copyChip, canUpload, hasCopy }) : state.docMode !== "legacy" ? pendingCopyCardHtml() : `
     <div class="section-card ea-copy-card">
       <div class="ea-copy-head">
         <div class="ea-copy-title-group">
@@ -4582,7 +4596,10 @@ function renderEvidence() {
       </div>
       ${state.copyContractError ? `<p class="muted-note ea-autosave is-failed ea-copy-contract-error" aria-live="polite">${escapeHtml(state.copyContractError)}</p>` : ""}
       <input id="fldCopyFile" class="ea-copy-file" type="file" accept="application/pdf,image/jpeg,image/png" hidden data-edit-action="true" />
-    </div>
+    </div>`;
+  host.innerHTML = `
+    <div id="eapWsDocs" class="eap-ws-docs" aria-live="polite"></div>
+    ${copyCard}
     ${qcTestReportCardHtml(qcTestReportCardModel())}
     <div class="section-card">
       <h3 class="section-title">Evidence status</h3>
@@ -4767,7 +4784,9 @@ function refreshReadinessIfActive() {
 }
 
 const QC_PREP_DATE_BASIS = "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN";
+// TEMPORARY placeholder for a server that has not been migrated yet; on the migrated server the name is bound from the registered report (removed in the post-cutover cleanup).
 const QC_PREP_CANONICAL_REPORT_FILENAME = "EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf";
+const QC_REPORT_SERVER_FILENAME_RE = /^(?:EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}|EAUSHADHI_P[0-9]{1,6}_[A-Z0-9_]{1,80}_STABILITY_REPORT_S[0-9]{2}_V[0-9]{2})\.pdf$/;
 const QC_PREP_OTHER_TEXT_RE = /^[a-zA-Z0-9()-_ .]*$/;
 const QC_PREP_BATCH_TEXT_RE = /^[A-Za-z0-9./_-]+(,[A-Za-z0-9./_-]+)*$/;
 const QC_PREP_REASON_LABELS = {
@@ -4892,9 +4911,7 @@ function qcPrepGeneratedNotes(form, options) {
   const issuer = String(form?.source_report_issuer || "").trim();
   const sha = String(form?.report_sha256 || "").trim();
   const reportName = String(form?.report_filename || "");
-  const filename = /^EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}\.pdf$/.test(reportName)
-    ? reportName
-    : "EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf";
+  const filename = QC_REPORT_SERVER_FILENAME_RE.test(reportName) ? reportName : QC_PREP_CANONICAL_REPORT_FILENAME;
   const dateNote = dateOk(start) && dateOk(end) && batchesOk && protocolText
     ? `Study period ${qcPrepFmtDate(start)} to ${qcPrepFmtDate(end)} entered manually by the operator on the operator-reviewed cross-sectional manufacturing-span basis for batch(es) ${batchList}; testing protocol: ${protocolText}. Dates are not derived automatically.`
     : "";
@@ -4982,7 +4999,7 @@ function qcPrepPayloadFromForm(form) {
   const laboratory = String(form.portal_laboratory_candidate ?? "");
   if (laboratory.length > 0) payload.portal_laboratory_candidate = laboratory;
   payload.report_filename = QC_PREP_CANONICAL_REPORT_FILENAME;
-  if (/^EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}\.pdf$/.test(String(form.report_filename || ""))) {
+  if (QC_REPORT_SERVER_FILENAME_RE.test(String(form.report_filename || ""))) {
     payload.report_filename = String(form.report_filename);
   }
   if (String(form.shelf_life_months || "").trim()) payload.shelf_life_months = String(form.shelf_life_months).trim();
@@ -5423,8 +5440,7 @@ function qcPrepWorkspaceHtml(model) {
       </section>
       <section class="section-card">
         <h4 class="section-title">Test report</h4>
-        <p class="muted-note qc-prep-block" id="qcPrepFileName">File name: EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf</p>
-        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnQcPrepCopyName">Copy name</button>
+        <p class="muted-note qc-prep-block" id="qcPrepFileName">File name: assigned by the system at upload</p>
         <p class="muted-note qc-prep-block" id="qcPrepShaView">SHA-256: ${model.sha ? esc(model.sha) : "computed at upload (D2)"}</p>
         ${model.reportRegistered ? `<p class="muted-note qc-prep-block" id="qcPrepRegisteredReport">Test report: V${esc(model.reportVersion)} registered \u2013 ${esc(model.reportFileName)}; SHA-256 ${esc(model.sha)}. ${esc(b1Text)}. ${esc(b2Text)}</p><button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnOpenEvidenceFromQc">Open Evidence tab</button>` : `<p class="muted-note qc-prep-block" id="qcPrepRegisteredReport">No report uploaded. Upload in the Evidence tab.</p>`}
         <p class="muted-note qc-prep-block">Portal upload limit: PDF ≤ 2 MB. Upload is in the Evidence tab.</p>
@@ -10359,6 +10375,10 @@ async function leaveProduct(returnFocus = "backToQueueBtn") {
   state.copyContract = null;
   state.copyContractError = "";
   state.copyPick = null;
+  state.docMode = "probing";
+  state.docState = null;
+  state.docLoadedFor = null;
+  state.docNotice = "";
   state.queueRow = null;
   state.review = null;
   state.classification = null;
@@ -11648,10 +11668,6 @@ async function copyExpectedFilename() {
   await copyTextWithToast(text);
 }
 
-async function copyQcPrepReportFilename() {
-  await copyTextWithToast("EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf");
-}
-
 async function copyQcReportNextName() {
   const next = qcReportNextFile(state.qcReports, state.qcPrepServer?.preparation_id);
   if (!next.fileName) return;
@@ -11712,6 +11728,8 @@ async function ensureCopyContract(extension) {
 }
 
 async function syncCopyContractAfterWorkspace() {
+  // the legacy upload contract is only ever asked for by the legacy screen (a server that has not been migrated); the migrated server refuses it
+  if (state.docMode !== "legacy") return;
   const file = state.copyPick?.file;
   if (file) {
     const ext = evidenceFileExtension(file);
@@ -11725,6 +11743,8 @@ async function syncCopyContractAfterWorkspace() {
 
 async function pickCopyFile(file) {
   if (!file) return;
+  if (state.docMode === "canonical") { await pickCanonicalCopyFile(file); return; }
+  if (state.docMode !== "legacy") return;
   const check = validateEvidenceFile(file);
   if (!check.ok) {
     state.copyPick = { file: null, error: check.error };
@@ -11761,6 +11781,8 @@ async function pickCopyFile(file) {
 }
 
 async function uploadSelectedCopy() {
+  if (state.docMode === "canonical") { await uploadCanonicalCopy(); return; }
+  if (state.docMode !== "legacy") return;
   const file = state.copyPick?.file;
   const check = validateEvidenceFile(file);
   if (!check.ok) {
@@ -11827,6 +11849,122 @@ async function openCurrentCopy() {
   } catch (err) {
     toastError(err);
   }
+}
+
+// ---- canonical approved product copy (EA-CANON Stage 2). The lifecycle itself lives in eaushadhi-documents.js; this is only the screen. ----
+const documentApi = createDocumentApi({
+  rpc: (name, args) => supabase.rpc(name, args),
+  invokeFunction: (name, body) => supabase.functions.invoke(name, { body }),
+  storage: {
+    upload: async (path, file, opts) => {
+      const { data, error } = await supabase.storage.from(EVIDENCE_BUCKET).upload(path, file, opts);
+      if (error) throw error;
+      return data;
+    },
+    remove: (path) => supabase.storage.from(EVIDENCE_BUCKET).remove([path]),
+  },
+  sha256: (file) => hashFileSha256(file),
+});
+
+function pendingCopyCardHtml() {
+  const failed = state.docMode === "unavailable";
+  return `<div class="section-card ea-copy-card">
+      <div class="ea-copy-head"><div class="ea-copy-title-group"><h3 class="section-title">Approved Product Copy</h3>${chip("neutral", failed ? "Unavailable" : "Checking")}</div></div>
+      <p class="ea-copy-sub muted-note" aria-live="polite">${escapeHtml(failed ? (state.docNotice || "The document status could not be loaded. Reload the page.") : "Checking the document status\u2026")}</p>
+    </div>`;
+}
+
+function canonicalCopyCardHtml({ copy, pick, desc, copyChip, canUpload, hasCopy }) {
+  const maxMb = Math.floor((Number(state.docState?.limits?.max_bytes) || 2097152) / 1048576);
+  const sub = pick?.file
+    ? `${hasCopy ? "Replace with" : "Selected"} ${displayText(pick.file.name)} / ${formatFileSize(pick.file.size)}`
+    : hasCopy && copy
+      ? `${displayText(copy.original_file_name)} / ${formatFileSize(copy.file_size_bytes)}`
+      : `PDF only, up to ${maxMb} MB`;
+  const frozenNote = desc.frozen
+    ? `<p class="ea-copy-sub muted-note" aria-live="polite">Uploads are paused for a few minutes while the document system is being switched over. You can still check an uploaded file.</p>`
+    : "";
+  let actions;
+  if (pick?.file) {
+    actions = `<button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnUploadCopy" data-edit-action="true"${canUpload ? "" : ` data-force-disabled="true"`}>Upload copy</button>
+        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnCancelCopy">Cancel</button>`;
+  } else {
+    const checkBtn = desc.canVerify ? `<button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnCheckCopy" data-edit-action="true">Check file</button>` : "";
+    const openBtn = hasCopy ? `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnOpenCopy">Open copy</button>` : "";
+    const chooseLabel = hasCopy ? "Replace copy" : "Choose file";
+    const chooseBtn = `<button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnChooseCopy" data-edit-action="true"${desc.canUpload ? "" : ` data-force-disabled="true"`}>${chooseLabel}</button>`;
+    actions = `${checkBtn}${openBtn}${chooseBtn}`;
+  }
+  return `<div class="section-card ea-copy-card">
+      <div class="ea-copy-head">
+        <div class="ea-copy-title-group"><h3 class="section-title">Approved Product Copy</h3>${copyChip}</div>
+        <div class="ea-copy-actions">${actions}</div>
+      </div>
+      <p class="ea-copy-sub muted-note">${escapeHtml(sub)}</p>
+      <p class="ea-copy-sub muted-note">${escapeHtml(desc.detail)}</p>
+      ${frozenNote}
+      ${pick?.error ? `<p class="ea-copy-sub muted-note ea-autosave is-failed" aria-live="polite">${escapeHtml(pick.error)}</p>` : ""}
+      ${state.docNotice ? `<p class="ea-copy-sub muted-note" aria-live="polite">${escapeHtml(state.docNotice)}</p>` : ""}
+      <input id="fldCopyFile" class="ea-copy-file" type="file" accept="application/pdf,.pdf" hidden data-edit-action="true" />
+    </div>`;
+}
+
+function queueDocumentStateLoad() {
+  const productId = state.selectedProductId;
+  if (!productId || access.canView !== true || state.docLoading || state.docLoadedFor === productId) return;
+  state.docLoading = true;
+  const request = ++state.docRequest;
+  queueMicrotask(() => { void loadDocumentState(productId, request); });
+}
+
+async function loadDocumentState(productId, request) {
+  try {
+    const probe = await documentApi.probeDocumentMode(productId);
+    if (request !== state.docRequest || state.selectedProductId !== productId) return;
+    state.docMode = probe.mode;
+    state.docState = probe.state || null;
+    state.docNotice = probe.mode === "unavailable" ? "The document status could not be loaded. Reload the page." : "";
+    state.docLoadedFor = productId;
+    if (probe.mode === "legacy") await ensureCopyContract("pdf");
+  } finally {
+    if (request === state.docRequest) state.docLoading = false;
+    if (state.selectedProductId === productId && state.tab === "evidence") renderEvidence();
+  }
+}
+
+async function pickCanonicalCopyFile(file) {
+  const error = validateDocumentFile(file, state.docState?.limits);
+  state.copyPick = { file: error ? null : file, error };
+  renderEvidence();
+}
+
+async function uploadCanonicalCopy() {
+  const file = state.copyPick?.file;
+  const productId = state.selectedProductId;
+  const error = validateDocumentFile(file, state.docState?.limits);
+  if (error) { state.copyPick = { file: null, error }; renderEvidence(); return; }
+  await runMutation(async () => {
+    const result = await documentApi.uploadApprovedCopy({ productId, file, documentState: state.docState, isCurrent: () => state.selectedProductId === productId });
+    if (result.abandoned) return;
+    state.docNotice = result.message || "";
+    if (result.ok) state.copyPick = null;
+    showToast(result.message || "Done.", result.ok ? "success" : "error");
+    state.docLoadedFor = null;
+    await reloadSelected();
+  });
+}
+
+async function checkCanonicalCopy() {
+  const productId = state.selectedProductId;
+  const reservationId = state.docState?.approved_copy?.latest?.reservation_id;
+  if (!reservationId) return;
+  await runMutation(async () => {
+    const result = await documentApi.verifyDocument({ productId, reservationId });
+    state.docNotice = result.message || "";
+    showToast(result.message || "Done.", result.ok && result.verified ? "success" : "error");
+    state.docLoadedFor = null;
+    await reloadSelected();
+  });
 }
 
 function applyQueueFilterChange() {
@@ -12723,6 +12861,7 @@ function wireEvents() {
       $("fldCopyFile")?.click();
     }
     if (btn.id === "btnUploadCopy") void uploadSelectedCopy();
+    if (btn.id === "btnCheckCopy") void checkCanonicalCopy();
     if (btn.id === "btnCancelCopy") {
       state.copyPick = null;
       renderEvidence();
@@ -12799,7 +12938,6 @@ function wireEvents() {
     if (event.target.id === "btnQcPrepReview") void submitQcPreparationReview();
     if (event.target.id === "btnQcPrepSave") void submitQcPreparationSave();
     if (event.target.id === "btnQcPrepReload") reloadQcPreparationWorkspace({ feedback: true });
-    if (event.target.id === "btnQcPrepCopyName") void copyQcPrepReportFilename();
     if (event.target.id === "btnOpenEvidenceFromQc") selectWorkflowTab("evidence");
     if (event.target.id === "btnQcVerifySourceFacts") void submitQcSourceVerify();
     if (event.target.id === "btnQcReopenSourceFacts") void submitQcReopen();

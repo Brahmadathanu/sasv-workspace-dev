@@ -990,7 +990,8 @@ assert(cardHtml.includes('id="qcPrepPortalLab" class="form-span-2 qc-prep-lab-se
 const fileAt = cardHtml.indexOf('id="qcPrepFileName"');
 const shaAt = cardHtml.indexOf('id="qcPrepShaView"');
 assert(fileAt >= 0 && shaAt > fileAt, "the filename and SHA rows are separate blocks");
-assert(cardHtml.includes("File name: EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf"), "the filename row shows the canonical name");
+assert(cardHtml.includes("File name: assigned by the system at upload"), "the filename row says the system assigns the name (the client never builds one)");
+assert(!cardHtml.includes("btnQcPrepCopyName"), "there is no copy button for a name the client does not own");
 assert(cardHtml.includes("SHA-256: computed at upload (D2)"), "an empty hash says it is computed at upload");
 assert(!cardHtml.includes('id="qcPrepSha"'), "the SHA-256 text input is gone");
 const shaHtml = renderQc({ open: true, sha: "ab".repeat(32), labs: [], lab: "" });
@@ -998,6 +999,8 @@ assert(shaHtml.includes(`SHA-256: ${"ab".repeat(32)}`), "a saved hash is shown r
 
 const notesApi = new Function(
   `const QC_PREP_BATCH_TEXT_RE = /^[A-Za-z0-9.\\/_-]+(?:,[A-Za-z0-9.\\/_-]+)*$/;
+   const QC_REPORT_SERVER_FILENAME_RE = /^(?:EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}|EAUSHADHI_P[0-9]{1,6}_[A-Z0-9_]{1,80}_STABILITY_REPORT_S[0-9]{2}_V[0-9]{2})\\.pdf$/;
+   const QC_PREP_CANONICAL_REPORT_FILENAME = "EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf";
    ${extractFunction("qcPrepDateYearImplausible")}
    ${extractFunction("qcPrepBatchTextInvalid")}
    ${extractFunction("qcPrepFmtDate")}
@@ -1047,6 +1050,7 @@ const savedSha = "fedcba9876543210".repeat(4);
 const payloadApi = new Function(
   `const QC_PREP_DATE_BASIS = "OPERATOR_REVIEWED_CROSS_SECTIONAL_MANUFACTURING_SPAN";
    const QC_PREP_CANONICAL_REPORT_FILENAME = "EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V01.pdf";
+   const QC_REPORT_SERVER_FILENAME_RE = /^(?:EAUSHADHI_P0262_KARPOORADI_THAILAM_QC_TEST_REPORT_V[0-9]{2}|EAUSHADHI_P[0-9]{1,6}_[A-Z0-9_]{1,80}_STABILITY_REPORT_S[0-9]{2}_V[0-9]{2})\\.pdf$/;
    const state = { qcPrepOptions: ${JSON.stringify(noteOptions)} };
    ${extractFunction("qcPrepProtocolCode")}
    ${extractFunction("qcPrepPayloadFromForm")}

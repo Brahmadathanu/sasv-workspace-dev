@@ -308,7 +308,7 @@ assert(apiSrc.includes("p_content_sha256:"), "copy register uses p_content_sha25
 assert(apiSrc.includes("fetchDocumentUploadContract"), "document contract wrapper exists");
 assert(apiSrc.includes("p_document_purpose:"), "document contract uses p_document_purpose");
 assert(apiSrc.includes("p_extension:"), "document contract uses p_extension");
-assert(apiSrc.includes("DOCUMENT_PURPOSE.APPROVED_PRODUCT_COPY"), "document contract requests Approved Product Copy");
+assert(controlSrc.includes("DOCUMENT_PURPOSE.APPROVED_PRODUCT_COPY"), "legacy document contract (pre-migration server only) requests Approved Product Copy");
 assert(helpersSrc.includes("eaushadhi-evidence"), "private evidence bucket is used");
 assert(controlSrc.includes("expected_storage_path"), "governed upload uses server storage path");
 assert(controlSrc.includes("evidenceFileTypeMatchesExtension"), "controller requires MIME/extension coherence");
