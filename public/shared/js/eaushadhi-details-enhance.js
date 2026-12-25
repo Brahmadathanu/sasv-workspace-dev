@@ -1,6 +1,6 @@
 /**
  * Product Details presentation layer: progress bar, type-to-search lists, pharmacological action search and tags,
- * standard wording, portal text counter and narrow-screen folding. It only decorates what the page has rendered:
+ * portal text counter and narrow-screen folding. It only decorates what the page has rendered:
  * every value is still read from, and every change still raised on, the original controls.
  */
 
@@ -129,31 +129,6 @@ function searchableSelect(select) {
   sync();
 }
 
-// ---- standard wording: offered for empty, editable boxes; saved only once the user accepts it -----------------
-function standardWording(host) {
-  for (const [id, wording] of Object.entries(STANDARD_WORDING)) {
-    const box = host.querySelector(`#${id}`);
-    if (!box || box.dataset.wording === "true") continue;
-    box.dataset.wording = "true";
-    box.placeholder = wording;
-    const button = el("button", "ea-wording-btn", "Use this wording");
-    button.type = "button";
-    const sync = () => { button.hidden = box.value.trim() !== "" || box.disabled || box.readOnly; };
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      box.value = wording;
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-      box.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-      sync();
-      box.focus();
-    });
-    box.after(button);
-    box.addEventListener("input", sync);
-    new MutationObserver(sync).observe(box, { attributes: true, attributeFilter: ["disabled", "readonly"] });
-    sync();
-  }
-}
-
 function portalCounter(host) {
   const box = host.querySelector("#fldPortalDiseases");
   if (!box || box.dataset.counter === "true") return;
@@ -236,7 +211,6 @@ export function enhanceProductDetails({ details, actions, productId }) {
     actionQuery = "";
   }
   details.querySelectorAll("select").forEach(searchableSelect);
-  standardWording(details);
   portalCounter(details);
   progressBar(details, actions);
 }

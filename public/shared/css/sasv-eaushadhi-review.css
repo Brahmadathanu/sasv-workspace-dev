@@ -5615,23 +5615,10 @@ body.sasv-eaushadhi-review .ea-combo-option:hover,
 body.sasv-eaushadhi-review .ea-combo-option.is-active { background: var(--sasv-action-primary-soft); }
 body.sasv-eaushadhi-review .ea-combo-empty { color: var(--sasv-text-muted); }
 
-body.sasv-eaushadhi-review .ea-wording-btn {
-  align-self: flex-start;
-  margin-top: 4px;
-  padding: 3px 10px;
-  border: 1px dashed var(--sasv-border);
-  border-radius: var(--sasv-radius-pill);
-  background: var(--sasv-action-primary-soft);
-  color: var(--sasv-text);
-  font: inherit;
-  font-size: var(--sasv-text-xs);
-  cursor: pointer;
-}
-body.sasv-eaushadhi-review .ea-wording-btn[hidden] { display: none; }
 body.sasv-eaushadhi-review .ea-counter { display: block; color: var(--sasv-text-muted); font-size: var(--sasv-text-xs); text-align: right; }
 body.sasv-eaushadhi-review .ea-counter.is-over { color: var(--sasv-danger); }
 
-body.sasv-eaushadhi-review .ea-tip { margin: 0 0 6px; font-size: var(--sasv-text-xs); }
+body.sasv-eaushadhi-review .ea-tip { position: relative; margin: 0; font-size: var(--sasv-text-xs); }
 body.sasv-eaushadhi-review .ea-tip > summary {
   display: inline-grid;
   place-items: center;
@@ -5644,7 +5631,21 @@ body.sasv-eaushadhi-review .ea-tip > summary {
   cursor: pointer;
 }
 body.sasv-eaushadhi-review .ea-tip > summary::-webkit-details-marker { display: none; }
-body.sasv-eaushadhi-review .ea-tip > p { margin: 4px 0 0; }
+body.sasv-eaushadhi-review .ea-tip > p {
+  position: absolute;
+  z-index: 7;
+  top: calc(100% + 4px);
+  left: 0;
+  width: min(280px, 70vw);
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--sasv-border);
+  border-radius: var(--sasv-radius-md);
+  background: var(--sasv-surface);
+  box-shadow: var(--sasv-shadow-sm);
+  color: var(--sasv-text);
+  font-weight: 400;
+}
 
 body.sasv-eaushadhi-review .ea-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 body.sasv-eaushadhi-review .ea-tag {
@@ -5684,4 +5685,67 @@ body.sasv-eaushadhi-review #tab-details .section-card.is-folded > .ux6-section-h
 @media (max-width: 760px) {
   body.sasv-eaushadhi-review #tab-details .ea-step-pill { min-height: 32px; }
   body.sasv-eaushadhi-review #tab-details .section-card > .ux6-section-head { align-items: flex-start; }
+}
+
+/* ---- Product Details, compact: one title band per card, facts as chips, two columns where there is room ---- */
+body.sasv-eaushadhi-review #tab-details .section-card { padding-bottom: 8px; margin-bottom: 8px; }
+body.sasv-eaushadhi-review #tab-details .section-card > .ux6-section-head {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-block: 4px;
+}
+body.sasv-eaushadhi-review #tab-details .ux6-section-head > .section-title-row {
+  display: flex;
+  flex: 1 1 260px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+body.sasv-eaushadhi-review #tab-details .ux6-section-head .section-title { margin: 0; }
+body.sasv-eaushadhi-review #tab-details .ux6-class-context {
+  flex: 1 0 100%;
+  color: var(--sasv-text-secondary);
+  font-size: var(--sasv-text-xs);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+body.sasv-eaushadhi-review #tab-details .ux6-section-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 10px;
+  margin-left: auto;
+  max-width: 100%;
+}
+body.sasv-eaushadhi-review #tab-details .ux6-section-actions p { order: -1; margin: 0; font-size: var(--sasv-text-xs); text-align: right; }
+body.sasv-eaushadhi-review #tab-details .ux6-section-actions .action-row { margin: 0; }
+body.sasv-eaushadhi-review #tab-details .form-field { gap: 2px; margin-bottom: 0; }
+body.sasv-eaushadhi-review #tab-details .form-grid { gap: 6px 10px; margin-bottom: 6px; }
+body.sasv-eaushadhi-review #tab-details .form-grid:last-child,
+body.sasv-eaushadhi-review #tab-details .section-card > .form-field:last-child { margin-bottom: 0; }
+body.sasv-eaushadhi-review #tab-details textarea.sasv-control { min-height: 34px; field-sizing: content; }
+body.sasv-eaushadhi-review .ea-fact {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: var(--sasv-radius-pill);
+  background: var(--sasv-action-primary-soft);
+  color: var(--sasv-text);
+  font-size: var(--sasv-text-xs);
+  overflow-wrap: anywhere;
+}
+body.sasv-eaushadhi-review .ea-fact--warn { background: var(--sasv-warning-bg); color: var(--sasv-warning); }
+body.sasv-eaushadhi-review #tab-details .ea-tags { margin-block: 8px 6px; }
+body.sasv-eaushadhi-review #tab-details .ea-action-search { margin-bottom: 6px; }
+body.sasv-eaushadhi-review #tab-details .action-vocab-list { gap: 2px 12px; }
+@media (max-width: 760px) {
+  body.sasv-eaushadhi-review #tab-details .ux6-section-actions { flex: 1 1 100%; justify-content: flex-start; margin-left: 0; }
+  body.sasv-eaushadhi-review #tab-details .ux6-section-actions p { order: 1; flex: 1 1 100%; text-align: left; }
 }

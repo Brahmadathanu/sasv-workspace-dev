@@ -5,7 +5,7 @@ import { showToast } from "./toast.js";
 import { createProgrammeUi } from "./eaushadhi-programme-ui.js";
 import { createDocumentApi, describeApprovedCopy, validateDocumentFile, TONE_CLASS } from "./eaushadhi-documents.js";
 import { createStabilityReportUi } from "./eaushadhi-documents-ui.js";
-import { enhancePharmActions, enhanceProductDetails, PORTAL_DISEASES_MAX } from "./eaushadhi-details-enhance.js";
+import { enhancePharmActions, enhanceProductDetails, PORTAL_DISEASES_MAX, STANDARD_WORDING } from "./eaushadhi-details-enhance.js";
 import { createQcRegisterApi } from "./eaushadhi-qc-register.js";
 import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import {
@@ -764,7 +764,9 @@ function newPortalTextDraft(row) {
     editableText: portalTextEditableValue(fresh),
     reason:
       safeText(fresh.portalReviewNotes) ||
-      (portalTextReasonRequired() ? DEFAULT_IN_PROGRESS_PORTAL_REASON : ""),
+      (portalTextReasonRequired()
+        ? DEFAULT_IN_PROGRESS_PORTAL_REASON
+        : (fresh.portalReviewStatus || "PENDING") === "PENDING" ? STANDARD_WORDING.fldPortalDiseasesReason : ""),
   };
 }
 
@@ -1668,7 +1670,7 @@ function licensedClassificationHtml() {
     .map((v) => String(v ?? "").trim())
     .filter((v) => v && !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()));
   if (!parts.length) return "";
-  return `<p class="muted-note ux6-class-context" data-testid="licensed-classification"><strong>Licensed classification:</strong> ${parts.map(escapeHtml).join(" \u203a ")}. The portal asks for its own Type, Category and Sub Type below.</p>`;
+  return `<span class="ux6-class-context" data-testid="licensed-classification" title="Licensed classification">Licensed: ${parts.map(escapeHtml).join(" \u203a ")}</span>`;
 }
 
 function renderProductHeader() {
@@ -1731,8 +1733,8 @@ function combinedDeclarationControl(draft) {
     </div>
     ${
       yesUnavailable
-        ? `<p class="muted-note">${escapeHtml(COMBINED_RESTRICTED_YES_UNAVAILABLE_COPY)}</p>`
-        : `<p class="muted-note">At least one stored restricted-ingredient declaration is Yes. Choose No only when all five underlying declarations are confirmed No.</p>`
+        ? ""
+        : factHtml("A stored declaration is Yes: choose No only when all five are confirmed No", { tone: "warn" })
     }
   </div>`;
 }
@@ -1764,6 +1766,36 @@ function renderOverview() {
         : ""
     }`;
   programme?.paintWorkspace();
+}
+
+/**
+ * Standard wording shows in an empty box by default. It goes into the draft and its baseline alike, so opening a product
+ * saves nothing; it is written with the next save or approval of that card.
+ */
+function applyStandardWording(draft, baseline, key, wording, allowed) {
+  if (!allowed || !draft || safeText(draft[key]) || safeText(baseline?.[key])) return;
+  draft[key] = wording;
+  if (baseline) baseline[key] = wording;
+}
+
+/** Changing a step that another person saved for review would block its approval, so it is left exactly as saved. */
+function wordingAllowed(stage, status) {
+  if (isVerifiedStatus(status)) return false;
+  if (normalizeReviewStatus(status) !== "IN_REVIEW") return true;
+  return stageRow(stage)?.saved_by_me === true;
+}
+
+/** A small fact beside a field label; nothing is shown when there is nothing to say. */
+function factHtml(text, { tone = "info", title = "", id = "" } = {}) {
+  if (!safeText(text)) return "";
+  return `<span class="ea-fact ea-fact--${tone}"${id ? ` id="${id}"` : ""}${title ? ` title="${escapeHtml(title)}"` : ""}>${escapeHtml(text)}</span>`;
+}
+
+/** The suggestion is worth showing only when it differs from what is selected. */
+function suggestionFact(label, suggestedId, selectedId) {
+  if (!safeText(label) || safeText(label) === "-" || /^no suggestion/i.test(label)) return "";
+  if (suggestedId != null && optionId(suggestedId) === optionId(selectedId)) return "";
+  return factHtml(`Suggested: ${label}`);
 }
 
 /** A short explanation behind a small "i", so the cards are not crowded with text. */
@@ -1823,9 +1855,6 @@ function renderDetails() {
   const portalTextHint = portalTextBlockingReason();
   const portalReasonRequired = portalTextReasonRequired();
   const portalTextAvailable = state.portalTextRow != null;
-  const suggested = review.suggested_permission_purpose_label
-    ? `Suggested: ${review.suggested_permission_purpose_label}`
-    : "";
   const disable = locked
     ? ' disabled aria-disabled="true" data-force-disabled="true"'
     : "";
@@ -1873,6 +1902,12 @@ function renderDetails() {
   const classStatus = normalizeReviewStatus(
     state.classification?.review_status ?? classDraft.reviewStatus,
   ) || "PENDING";
+  applyStandardWording(state.classificationDraft, state.classificationBaseline, "reviewNotes",
+    STANDARD_WORDING.fldClassNotes, wordingAllowed("classification", state.classification?.review_status));
+  applyStandardWording(state.detailsDraft, state.detailsBaseline, "reviewNotes",
+    STANDARD_WORDING.fldReviewNotes, wordingAllowed("details", review.review_status));
+  applyStandardWording(state.portalFieldsDraft, state.portalFieldsBaseline, "remarks",
+    STANDARD_WORDING.fldPortalRemarks, portalEditable);
   detachActionsPanel();
   host.innerHTML = `
     <div class="section-card${classLocked ? " is-verified" : ""}" id="portalClassificationCard">
@@ -1880,6 +1915,8 @@ function renderDetails() {
       <div class="section-title-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <h3 class="section-title" style="margin:0">Portal Classification</h3>
         ${chip(reviewStatusChipClass(classStatus), displayText(classStatus, "PENDING"))}
+        ${tipHtml(CLASSIFICATION_SUBTYPE_INDEPENDENCE_NOTE)}
+        ${licensedClassificationHtml()}
       </div>
       <div class="ux6-section-actions">
       ${autosaveHtml(state.classificationSaveStatus, "classificationAutosave")}
@@ -1911,14 +1948,13 @@ function renderDetails() {
       </div>
       </div>
       ${classLocked ? lockNoteHtml() : ""}
-      ${licensedClassificationHtml()}
       <div class="form-grid ux6-classification-grid">
       <div class="form-field">
         <label for="fldClassProductType">Product Type</label>
         <select id="fldClassProductType" class="sasv-control" data-edit-action="true" data-classification-field="type"${classDisable}>
           ${classificationOptionHtml(state.classificationOptions.PRODUCT_TYPE, classDraft.productTypeOptionId)}
         </select>
-        <span class="muted-note">Suggested Product Type: ${escapeHtml(classSuggestions.productType)}</span>
+        ${suggestionFact(classSuggestions.productType, state.classification?.suggested_product_type_option_id, classDraft.productTypeOptionId)}
       </div>
       <div class="form-field">
         <label for="fldClassCategory">Category / Dosage Form</label>
@@ -1928,10 +1964,10 @@ function renderDetails() {
             domain: "PRODUCT_CATEGORY",
           })}
         </select>
-        <span class="muted-note">Suggested Category: ${escapeHtml(classSuggestions.productCategory)}</span>
+        ${suggestionFact(classSuggestions.productCategory, state.classification?.suggested_product_category_option_id, classDraft.productCategoryOptionId)}
         ${
           categoryUnloaded
-            ? `<span class="muted-note" id="classCategoryUnloadedNote">${escapeHtml(CLASSIFICATION_OPTIONS_UNLOADED_COPY)}</span>`
+            ? factHtml(CLASSIFICATION_OPTIONS_UNLOADED_COPY, { tone: "warn", id: "classCategoryUnloadedNote" })
             : ""
         }
       </div>
@@ -1940,18 +1976,17 @@ function renderDetails() {
         <select id="fldClassSubtype" class="sasv-control" data-edit-action="true" data-classification-field="subtype"${childDisable}>
           ${classificationSubtypeOptionHtml(classDraft, { optionsUnloaded: subtypeUnloaded })}
         </select>
-        <span class="muted-note">Portal Sub Type: ${escapeHtml(classSuggestions.productSubtype)}</span>
-        ${tipHtml(CLASSIFICATION_SUBTYPE_INDEPENDENCE_NOTE)}
+        ${suggestionFact(classSuggestions.productSubtype, state.classification?.suggested_product_subtype_option_id, classDraft.productSubtypeOptionId)}
         ${
           subtypeUnloaded
-            ? `<span class="muted-note" id="classSubtypeUnloadedNote">${escapeHtml(CLASSIFICATION_OPTIONS_UNLOADED_COPY)}</span>`
+            ? factHtml(CLASSIFICATION_OPTIONS_UNLOADED_COPY, { tone: "warn", id: "classSubtypeUnloadedNote" })
             : ""
         }
       </div>
       </div>
       <div class="form-field">
         <label for="fldClassNotes">Review Notes</label>
-        <textarea id="fldClassNotes" class="sasv-control" rows="2" data-edit-action="true" data-classification-field="notes"${classDisable}>${escapeHtml(classDraft.reviewNotes || "")}</textarea>
+        <textarea id="fldClassNotes" class="sasv-control" rows="1" data-edit-action="true" data-classification-field="notes"${classDisable}>${escapeHtml(classDraft.reviewNotes || "")}</textarea>
       </div>
 
     </div>
@@ -1962,7 +1997,7 @@ function renderDetails() {
       <div class="form-field">
         <label for="fldPurpose">Permission Purpose</label>
         <select id="fldPurpose" class="sasv-control" data-edit-action="true"${disable}>${optionHtml(state.catalogs.permissionPurposeOptions, draft.permissionPurposeTermId)}</select>
-        <span class="muted-note">${escapeHtml(suggested)}</span>
+        ${suggestionFact(review.suggested_permission_purpose_label, review.suggested_permission_purpose_term_id, draft.permissionPurposeTermId)}
       </div>
     </div>
     <div class="section-card${locked ? " is-verified" : ""}">
@@ -1973,12 +2008,12 @@ function renderDetails() {
       </div>
       <div class="form-field">
         <label for="fldDiseases">Diseases / Conditions</label>
-        <textarea id="fldDiseases" class="sasv-control" rows="3" data-edit-action="true"${disable}${
+        <textarea id="fldDiseases" class="sasv-control" rows="2" data-edit-action="true"${disable}${
           canonicalLocked ? " readonly" : ""
         }>${escapeHtml(draft.diseasesConditions || "")}</textarea>
         ${
           canonicalLocked
-            ? `<span class="muted-note">Canonical text is locked after portal entry began (${escapeHtml(normalizeEntryStatus(state.queueRow?.entry_status))}). Correct the portal projection below instead.</span>`
+            ? factHtml("Locked: correct the portal text below", { tone: "warn", title: `Portal entry has begun (${normalizeEntryStatus(state.queueRow?.entry_status)}).` })
             : ""
         }
       </div>
@@ -1990,6 +2025,7 @@ function renderDetails() {
       <div class="section-title-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <h3 class="section-title" style="margin:0">e-Aushadhi Portal Text</h3>
         ${chip(portalTextChipClass, displayText(portalTextStatus, "PENDING"))}
+        ${tipHtml("Only this version is typed into the government portal, which accepts up to 100 characters. The entered Diseases / Conditions text is kept as it is.")}
       </div>
       ${portalTextAvailable ? `<div class="ux6-section-actions">
       ${autosaveHtml(state.portalTextSaveStatus, "portalTextAutosave")}
@@ -2004,64 +2040,63 @@ function renderDetails() {
       <p class="disabled-reason" id="portalDiseasesHint"${portalTextHint ? "" : " hidden"}>${escapeHtml(portalTextHint)}</p>
       </div>` : ""}
       </div>
-      ${tipHtml("Only this version is typed into the government portal, which accepts up to 100 characters. The entered Diseases / Conditions text is kept as it is.")}
       ${
         portalTextAvailable
           ? `
+      <div class="form-grid ux6-entry-grid">
       <div class="form-field">
         <label for="fldPortalDiseases">Portal Diseases / Conditions</label>
-        <textarea id="fldPortalDiseases" class="sasv-control" rows="3" data-edit-action="true" placeholder="Portal-safe text">${escapeHtml(portalTextDraft.editableText || "")}</textarea>
-        ${safeText(portalTextDraft.canonicalText || draft.diseasesConditions) ? `<span class="muted-note">Entered Diseases / Conditions: ${escapeHtml(displayText(portalTextDraft.canonicalText || draft.diseasesConditions))}</span>` : ""}
+        <textarea id="fldPortalDiseases" class="sasv-control" rows="2" data-edit-action="true" placeholder="Portal-safe text">${escapeHtml(portalTextDraft.editableText || "")}</textarea>
         ${
-          safeText(portalTextDraft.suggestedPortalText)
-            ? `<span class="muted-note">Suggested: ${escapeHtml(portalTextDraft.suggestedPortalText)}</span>`
+          safeText(portalTextDraft.canonicalText || draft.diseasesConditions) !== safeText(portalTextDraft.editableText)
+            ? factHtml(`Entered text: ${safeText(portalTextDraft.canonicalText || draft.diseasesConditions)}`)
             : ""
         }
-        ${safeText(portalTextDraft.generationVersion) ? `<span class="muted-note">Generation version: ${escapeHtml(displayText(portalTextDraft.generationVersion))}</span>` : ""}
+        ${
+          safeText(portalTextDraft.suggestedPortalText) !== safeText(portalTextDraft.editableText)
+            ? factHtml(safeText(portalTextDraft.suggestedPortalText) ? `Suggested: ${portalTextDraft.suggestedPortalText}` : "")
+            : ""
+        }
       </div>
       <div class="form-field">
         <label for="fldPortalDiseasesReason">Reason${portalReasonRequired ? " (required)" : ""}</label>
         <textarea id="fldPortalDiseasesReason" class="sasv-control" rows="2" data-edit-action="true">${escapeHtml(portalTextDraft.reason || "")}</textarea>
       </div>
+      </div>
 `
-          : `<p class="muted-note">Portal projection is not available for this product yet.</p>`
+          : factHtml("Portal text is not available for this product yet", { tone: "warn" })
       }
     </div>
     <div class="section-card${portalTextEntryLocked() ? " is-locked" : ""}">
-      <h3 class="section-title">Portal entry fields</h3>
-      ${tipHtml("These are typed into the government portal. They can be changed until portal entry begins.")}
-      ${
-        portalEditable
-          ? ""
-          : `<p class="muted-note">Portal dossier fields lock once entry has begun (${escapeHtml(normalizeEntryStatus(state.queueRow?.entry_status))}).</p>`
-      }
+      <div class="ux6-section-head">
+        <div class="section-title-row">
+          <h3 class="section-title">Portal entry fields</h3>
+          ${tipHtml("These are typed into the government portal. They can be changed until portal entry begins, and are saved once both are filled.")}
+          ${portalEditable ? "" : factHtml("Locked: portal entry has begun", { tone: "warn" })}
+        </div>
+        ${autosaveHtml(state.portalFieldsSaveStatus, "portalFieldsAutosave")}
+      </div>
       <div class="form-grid ux6-entry-grid">
       <div class="form-field">
         <label for="fldPortalRemarks">Portal Remarks</label>
         <textarea id="fldPortalRemarks" class="sasv-control" rows="2" data-edit-action="true" placeholder="Required before portal entry"${portalDisable}>${escapeHtml(portalDraft.remarks || "")}</textarea>
-        ${
-          safeText(portalDraft.remarks)
-            ? ""
-            : `<span class="muted-note">Unresolved: portal remarks are required.</span>`
-        }
+        ${safeText(portalDraft.remarks) ? "" : factHtml("Needed", { tone: "warn" })}
       </div>
       <div class="form-field">
         <label for="fldPortalShelfmonthRoute">Shelf-life Route</label>
         <select id="fldPortalShelfmonthRoute" class="sasv-control" data-edit-action="true"${portalDisable}>
           ${portalShelfmonthOptionsHtml(portalDraft.portalShelfmonthRoute)}
         </select>
-        ${
-          safeText(portalDraft.portalShelfmonthRoute)
-            ? ""
-            : `<span class="muted-note">Unresolved: choose the exact portal shelf-life route.</span>`
-        }
+        ${safeText(portalDraft.portalShelfmonthRoute) ? "" : factHtml("Needed", { tone: "warn" })}
       </div>
       </div>
-      ${autosaveHtml(state.portalFieldsSaveStatus, "portalFieldsAutosave")}
     </div>
     <div class="section-card${locked ? " is-verified" : ""}">
       <div class="ux6-section-head">
-      <h3 class="section-title">Controlled declarations</h3>
+      <div class="section-title-row">
+        <h3 class="section-title">Controlled declarations</h3>
+        ${tipHtml("SASV in-scope products are recorded as No. An unanswered item stays Not reviewed. Changes save automatically; approve when correct.")}
+      </div>
       <div class="ux6-section-actions">
       ${autosaveHtml(state.detailsSaveStatus, "detailsAutosave")}
       ${stageSaverHtml("details")}
@@ -2091,11 +2126,12 @@ function renderDetails() {
       }
       </div>
       </div>
-      ${tipHtml("SASV in-scope products are recorded as No. An unanswered item stays Not reviewed. Changes save automatically; approve when correct.")}
+      <div class="form-grid ux6-entry-grid">
       ${combinedDeclarationControl(draft)}
-      <div class="form-field" style="margin-top:10px">
+      <div class="form-field">
         <label for="fldReviewNotes">Review notes</label>
-        <textarea id="fldReviewNotes" class="sasv-control" rows="2" data-edit-action="true"${disable}>${escapeHtml(draft.reviewNotes || "")}</textarea>
+        <textarea id="fldReviewNotes" class="sasv-control" rows="1" data-edit-action="true"${disable}>${escapeHtml(draft.reviewNotes || "")}</textarea>
+      </div>
       </div>
 
     </div>`;
@@ -3694,10 +3730,42 @@ function renderActions() {
   const actionsDecision = combineApproval(actionsVerifyOk, actionsVerifyHint, "actions");
   host.innerHTML = `
     <div class="section-card${locked ? " is-verified" : ""}">
-      <h3 class="section-title">Pharmacological action</h3>
-      ${locked ? lockNoteHtml() : tipHtml("Tick every action that applies, from the portal's own list. Changes save automatically; approve when the set is complete.")}
+      <div class="ux6-section-head">
+      <div class="section-title-row">
+        <h3 class="section-title">Pharmacological action</h3>
+        ${chip(reviewStatusChipClass(state.actionsReviewStatus), displayText(state.actionsReviewStatus, "PENDING"))}
+        ${tipHtml("Tick every action that applies, from the portal's own list. Changes save automatically; approve when the set is complete.")}
+      </div>
+      <div class="ux6-section-actions">
       ${autosaveHtml(state.actionsSaveStatus, "actionsAutosave")}
       ${stageSaverHtml("actions")}
+      <div class="action-row">
+        ${
+          locked
+            ? `${chip("success", "Verified")}
+        ${
+          preEntryReopenButton({
+            kind: "actions",
+            id: "btnReopenActions",
+            label: "Reopen Actions",
+          })
+        }`
+            : `<button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyActions" data-edit-action="true"${
+          actionsDecision.ok ? "" : " data-force-disabled=\"true\""
+        }${actionsDecision.code ? ` data-block-code="${escapeHtml(actionsDecision.code)}"` : ""}${
+          actionsDecision.reason ? ` title="${escapeHtml(actionsDecision.reason)}"` : ""
+        }>Approve</button>`
+        }
+      </div>
+      ${approvalNoticeHtml("actions")}
+      ${
+        locked
+          ? ""
+          : `<p class="disabled-reason" id="actionsVerifyHint"${actionsDecision.reason ? "" : " hidden"}>${escapeHtml(actionsDecision.reason)}</p>`
+      }
+      </div>
+      </div>
+      ${locked ? lockNoteHtml() : ""}
       ${
         vocab.length
           ? `<div class="action-vocab-list" role="group" aria-label="Pharmacological action vocabulary">
@@ -3733,30 +3801,6 @@ function renderActions() {
           .join("")}
       </div>`
           : ""
-      }
-      <div class="action-row">
-        ${
-          locked
-            ? `${chip("success", "Verified")}
-        ${
-          preEntryReopenButton({
-            kind: "actions",
-            id: "btnReopenActions",
-            label: "Reopen Actions",
-          })
-        }`
-            : `<button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyActions" data-edit-action="true"${
-          actionsDecision.ok ? "" : " data-force-disabled=\"true\""
-        }${actionsDecision.code ? ` data-block-code="${escapeHtml(actionsDecision.code)}"` : ""}${
-          actionsDecision.reason ? ` title="${escapeHtml(actionsDecision.reason)}"` : ""
-        }>Approve</button>`
-        }
-      </div>
-      ${approvalNoticeHtml("actions")}
-      ${
-        locked
-          ? ""
-          : `<p class="disabled-reason" id="actionsVerifyHint"${actionsDecision.reason ? "" : " hidden"}>${escapeHtml(actionsDecision.reason)}</p>`
       }
     </div>`;
   applyPermissionUi();
