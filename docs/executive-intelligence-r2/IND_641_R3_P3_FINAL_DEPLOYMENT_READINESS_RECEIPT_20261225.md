@@ -64,4 +64,4 @@ Known limit: the platform service worker registration fails on deploy previews (
 
 ## 6. Hosted CI at the exact head
 
-Recorded in the authoritative status page and the PR after the last push (see `IND_641_AUTHORITATIVE_WORKFLOW_STATUS.md` section 0).
+Code head `a731cc7eafeb71b2a164421d83395851f4563930` and documentation head `a532c583f6a397f5b3ad8a954ec0c6ea473ea94b` (the commit that added this receipt): every hosted check passed (client, isolated on Node and PostgreSQL 16 and 17, reporting, integrated-pec, wp10-offline, explorer-chromium, contrast, hosted-provenance, header and redirect rules, Netlify deploy preview). The only later commit changes this section of this document.
