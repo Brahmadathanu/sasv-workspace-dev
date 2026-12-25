@@ -16,3 +16,4 @@ begin
 end $s$;
 select test.seed_qc(262, 'VERIFIED');
 select test.seed_qc(301, 'PREPARING');
+select test.seed_qc(301, 'PREPARING', null, true, false, 'S2');

@@ -47,6 +47,7 @@ begin
       ('regulatory','eaushadhi_qc_preparation_verify_v2','516629d2fb4c31187d3e72d671c37f5e'),
       ('regulatory','eaushadhi_qc_evidence_recheck_v1','c7d42e1e405c39c6053d1b5d9c1abdf7'),
       ('regulatory','eaushadhi_qc_readiness_v1','007278e660b437958e5ec3ba5a4b880e'),
+      ('regulatory','eaushadhi_qc_preparation_reopen_v1','1e768b2c1f1057af9cf6530919fbe061'),
       ('regulatory','eaushadhi_qc_preparation_save_v1','9f189656ed938d2eedb46e4c309a6f22'),
       ('regulatory','eaushadhi_qc_report_record_byte_check_v1','0fc43a18a16a65fda8da14b005605e6b'),
       ('regulatory','eaushadhi_qc_prep_projection_v1','8766d1950b9b3a3d2362a4805ec962cc'),
@@ -1119,6 +1120,57 @@ begin
     'provisional_lab',v_prov,'provisional_ack_note',p_provisional_ack_note,'derived_facts',v_derived,'derived_fact_ack_note',p_derived_fact_ack_note,'projection_sha256',v_hash,'fill_fields',pj->'fill_fields'),v_actor);
   return jsonb_build_object('run_id',v_run,'run_status','SAVE_ARMED','fill_fields',pj->'fill_fields','projection_sha256',v_hash,
     'provisional_lab',v_prov,'qualification',v_qual,'portal_action','SAVE_ONLY_SUBMIT_OUT_OF_SCOPE');
+end $function$;
+
+-- 17d. reopen: a verified N/A preparation has no binding to supersede
+CREATE OR REPLACE FUNCTION regulatory.eaushadhi_qc_preparation_reopen_v1(p_preparation_id uuid, p_expected_row_version bigint, p_attest boolean, p_reason_note text, p_actor uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'regulatory', 'pg_temp'
+AS $function$
+declare v_row regulatory.eaushadhi_qc_preparation%rowtype; b regulatory.eaushadhi_qc_evidence_binding%rowtype;
+  v_sup bigint; v_note text := btrim(coalesce(p_reason_note,'')); v_na boolean;
+begin
+  if p_actor is null or p_preparation_id is null or p_expected_row_version is null then
+    raise exception using errcode='22023', message='Actor, draft ID and version required'; end if;
+  select * into v_row from regulatory.eaushadhi_qc_preparation where preparation_id=p_preparation_id for update;
+  if not found then raise exception using errcode='P0002', message='QC draft missing'; end if;
+  if v_row.row_version is distinct from p_expected_row_version then
+    raise exception using errcode='40001', message='Stale QC draft version'; end if;
+  if v_row.preparation_status <> 'VERIFIED' then
+    raise exception using errcode='23514', message='REOPEN_NOT_VERIFIED'; end if;
+  if p_attest is distinct from true then
+    raise exception using errcode='23514', message='ATTESTATION_REQUIRED'; end if;
+  if length(v_note) < 10 or length(v_note) > 2000 then
+    raise exception using errcode='23514', message='REOPEN_REASON_REQUIRED'; end if;
+  v_na := regulatory.eaushadhi_qc_protocol_code_v1(v_row.draft_payload) = 'NOT_APPLICABLE';   -- an N/A preparation has no report and therefore no binding
+  if not v_na then
+  select * into b from regulatory.eaushadhi_qc_evidence_binding
+   where preparation_id=v_row.preparation_id order by preparation_row_version desc limit 1;
+  if not found or b.preparation_row_version <> v_row.row_version then
+    raise exception using errcode='23514', message='REOPEN_BINDING_MISSING'; end if;
+  if exists(select 1 from regulatory.eaushadhi_qc_evidence_supersession s where s.binding_id=b.binding_id) then
+    raise exception using errcode='23514', message='REOPEN_ALREADY_SUPERSEDED'; end if;
+  end if;
+
+  update regulatory.eaushadhi_qc_preparation
+     set preparation_status='REVIEW_REQUIRED', verified_payload_hash=null, verified_by=null, verified_at=null,
+         row_version=row_version+1, updated_at=now(), updated_by=p_actor
+   where preparation_id=p_preparation_id returning * into v_row;
+  if not v_na then
+  insert into regulatory.eaushadhi_qc_evidence_supersession(binding_id, preparation_id, from_row_version,
+     to_row_version, reason_note, attested, superseded_by)
+  values (b.binding_id, v_row.preparation_id, v_row.row_version-1, v_row.row_version, v_note, true, p_actor)
+  returning supersession_id into v_sup;
+  end if;
+  insert into regulatory.eaushadhi_qc_preparation_event(preparation_id, event_type, from_row_version, to_row_version,
+     previous_payload, next_payload, actor, binding_id)
+  values (v_row.preparation_id, 'SOURCE_REOPENED', v_row.row_version-1, v_row.row_version,
+     v_row.draft_payload, v_row.draft_payload, p_actor, b.binding_id);
+  return jsonb_build_object('preparation_id', v_row.preparation_id, 'row_version', v_row.row_version,
+     'preparation_status', v_row.preparation_status, 'superseded_binding_id', b.binding_id,
+     'supersession_id', v_sup);
 end $function$;
 
 

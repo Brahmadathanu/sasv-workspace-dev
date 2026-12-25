@@ -128,6 +128,23 @@ select test.eq('C19 no reservation was manufactured', (select count(*) from regu
 select test.eq('C20 readiness is READY on the verified payload hash', regulatory.eaushadhi_qc_readiness_v1(:'pna')->>'status', 'READY');
 select test.ok('C21 the verified N/A event carries no binding', (select binding_id is null from regulatory.eaushadhi_qc_preparation_event where preparation_id = :'pna' and event_type = 'SOURCE_VERIFIED'));
 select test.eq('C22 the portal fill for N/A carries only the protocol selection', (select array_agg(k order by k) from jsonb_object_keys(regulatory.eaushadhi_qc_prep_projection_v1(:'pna')->'fill_fields') k), array['typeOfStudy']);
+-- the complete N/A lifecycle through the public RPCs: review, reopen (no binding to supersede), save, re-verify
+select test.login(test.u('editor'));
+select test.ok('C22a public review accepts the N/A payload', (public.rpc_eaushadhi_qc_preparation_review_v1(jsonb_build_object('testing_protocol_term_id', :t_na))->>'source_verified_eligible')::boolean);
+select test.logout();
+select test.login(test.u('approver'));
+select test.eq('C22b a verified N/A preparation can be reopened', public.rpc_eaushadhi_qc_preparation_reopen_v1(:'pna', 2, true, 'reopening the N/A preparation for correction')->>'preparation_status', 'REVIEW_REQUIRED');
+select test.logout();
+select test.eq('C22c reopening an N/A preparation creates no supersession record', (select count(*) from regulatory.eaushadhi_qc_evidence_supersession where preparation_id = :'pna'), 0::bigint);
+select test.ok('C22d the reopen event carries no binding', (select binding_id is null from regulatory.eaushadhi_qc_preparation_event where preparation_id = :'pna' and event_type = 'SOURCE_REOPENED'));
+select test.eq('C22e the reopened N/A preparation is NOT_READY', regulatory.eaushadhi_qc_readiness_v1(:'pna')->>'status', 'NOT_READY');
+select test.login(test.u('editor'));
+select test.ok('C22f it can be saved again', (public.rpc_eaushadhi_qc_preparation_save_v1(:'pna', 2403, 'NA', 3, jsonb_build_object('testing_protocol_term_id', :t_na))->>'row_version')::bigint = 4);
+select test.logout();
+select test.login(test.u('approver'));
+select test.ok('C22g and verified again', public.rpc_eaushadhi_qc_preparation_verify_v2(:'pna', 4, true, '{}'::jsonb)->>'preparation_status' = 'VERIFIED');
+select test.logout();
+select test.eq('C22h readiness is READY again', regulatory.eaushadhi_qc_readiness_v1(:'pna')->>'status', 'READY');
 update public.v_product_details set subcategory_name = 'Proprietary' where product_id = 2403;
 select test.ok('C23 a product that becomes Proprietary no longer has a valid N/A (layered enforcement at readiness)', regulatory.eaushadhi_qc_readiness_v1(:'pna')->>'status' = 'NOT_READY' and regulatory.eaushadhi_qc_readiness_v1(:'pna')->'reasons' ? 'QC_PROTOCOL_NA_NOT_ALLOWED_FOR_PROPRIETARY');
 update public.v_product_details set subcategory_name = 'Classical' where product_id = 2403;

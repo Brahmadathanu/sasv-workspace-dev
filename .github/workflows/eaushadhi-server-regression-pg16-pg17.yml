@@ -7,6 +7,7 @@ on:
       - "scripts/eaushadhi-server-*.mjs"
       - "scripts/eaushadhi-sql/**"
       - "docs/eaushadhi/native-preparation-rollback/**"
+      - "docs/eaushadhi/canonical-documents-rollback/**"
       - ".github/workflows/eaushadhi-server-regression-pg16-pg17.yml"
   workflow_dispatch:
 permissions:
@@ -71,6 +72,14 @@ jobs:
         run: |
           set -eo pipefail
           node scripts/eaushadhi-server-canonical-preservation.mjs 2>&1 | tee "$RUNNER_TEMP/canon-preservation.txt"
+      - name: Canonical documents Stage 1 pre-data rollback rehearsal (forward, rollback, exact pre-image, re-apply, boundary refusals; disposable database only)
+        env:
+          PGPASSWORD: fixture_only
+          EAUSHADHI_TEST_PG_URL: postgres://postgres:fixture_only@127.0.0.1:5432/postgres
+        shell: bash
+        run: |
+          set -eo pipefail
+          node scripts/eaushadhi-server-canonical-rollback.mjs 2>&1 | tee "$RUNNER_TEMP/canon-rollback.txt"
       - name: Image manifest and executable rollback round trip (disposable database only)
         env:
           PGPASSWORD: fixture_only
@@ -89,4 +98,4 @@ jobs:
           node scripts/eaushadhi-server-cutover-rehearsal.mjs 2>&1 | tee "$RUNNER_TEMP/rehearsal.txt"
       - name: Evidence summary
         if: always()
-        run: grep -E "pre-gate|suites executed|RESULT|^FAIL|perf:" "$RUNNER_TEMP/regression.txt" "$RUNNER_TEMP/preservation.txt" "$RUNNER_TEMP/canon-preservation.txt" "$RUNNER_TEMP/roundtrip.txt" "$RUNNER_TEMP/rehearsal.txt" || true
+        run: grep -E "pre-gate|suites executed|RESULT|^FAIL|perf:" "$RUNNER_TEMP/regression.txt" "$RUNNER_TEMP/preservation.txt" "$RUNNER_TEMP/canon-preservation.txt" "$RUNNER_TEMP/canon-rollback.txt" "$RUNNER_TEMP/roundtrip.txt" "$RUNNER_TEMP/rehearsal.txt" || true
