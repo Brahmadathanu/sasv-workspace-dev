@@ -95,8 +95,11 @@ const build = () => {
       ('20261221160000','canonical_uniqueness'),('20261223210000','native_manual_preparation'),('20261224100000','ind_final_planning_correction_641'),('20261224150000','periodic_pipeline_gate_alias_fix_641'),('20261225100000','material_readiness_content_aware_641'),('20261225110000','material_requirement_quantities_641'),('20261225120000','periodic_report_payload_compaction_641')`);
   return url;
 };
+// The forward step is the PRODUCTION apply script itself (ledger row and postconditions inside the migration transaction).
+const APPLY = path.join(root, 'scripts', 'eaushadhi-sql', 'canonical-documents-atomic-apply.sql');
+const apply = (url, extra = []) => psql(url, ['-X', '-v', 'ON_ERROR_STOP=1', '-v', `conn=${url}`, '-v', `mig_file=${path.join(migDir, MIG).replaceAll('\\', '/')}`, ...extra, '-f', APPLY]);
 const forward = (url) => {
-  const r = psql(url, ['--single-transaction', '-v', `conn=${url}`, '-f', path.join(migDir, MIG), '-c', `insert into supabase_migrations.schema_migrations(version, name) values ('${VER}', 'eaushadhi_canonical_documents_stage1')`]);
+  const r = apply(url);
   if (r.status !== 0) { console.error((r.stderr || '') + (r.stdout || '')); process.exit(1); }
 };
 
@@ -233,7 +236,19 @@ const oldDefs = {
   fname: q(pre, `select pg_get_constraintdef(oid) from pg_constraint where conname = 'eaushadhi_qc_report_reservation_expected_file_name_check'`),
   view: q(pre, `select pg_get_viewdef('regulatory.v_eaushadhi_server_readiness_v1'::regclass)`).replace(/\r\n/g, '\n'),
 };
+{ // the apply script refuses before any change: a moved ledger tip, and (after the first success below) a second apply
+  const before = q(pre, LEDGER_FP);
+  const r = apply(pre, ['-v', 'expected_tip=20261224150000']);
+  if (r.status !== 0 && (r.stderr || '').includes('ATOMIC_APPLY_REFUSED: ledger tip') && q(pre, LEDGER_FP) === before && q(pre, `select to_regclass('regulatory.eaushadhi_canonical_freeze') is null`) === 't') ok('apply refused on a moved ledger tip, nothing changed'); else fail('apply did not refuse a moved ledger tip');
+}
+{ // a failing migration leaves neither the objects nor the ledger row
+  const broken = sqlFile(fs.readFileSync(path.join(migDir, MIG), 'utf8') + '\nselect 1/0;\n');
+  const before = q(pre, LEDGER_FP);
+  const r = apply(pre, ['-v', `mig_file=${broken.replaceAll('\\', '/')}`]);
+  if (r.status !== 0 && (r.stderr || '').includes('division by zero') && q(pre, LEDGER_FP) === before && q(pre, `select to_regclass('regulatory.eaushadhi_canonical_freeze') is null`) === 't') ok('a failing migration rolls back atomically with its ledger row'); else fail('a failing migration was not atomic');
+}
 forward(pre);
+{ const r = apply(pre, ['-v', 'expected_tip=20261226100000']); if (r.status !== 0 && (r.stderr || '').includes('already registered')) ok('a second apply is refused'); else fail('a second apply was not refused'); }
 const post1 = snapshot(pre);
 const postFuncs = funcs(pre);
 if (post1.catalog === preSnap.catalog) fail('forward migration changed nothing');
