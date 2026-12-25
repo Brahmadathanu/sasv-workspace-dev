@@ -6062,3 +6062,8 @@ body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-tabmenu .sasv-ra
 
 /* the section rail ends level with the card beside it */
 body.sasv-eaushadhi-review .ea-shell #mainPanel > section { margin-bottom: 0; }
+
+/* owner: no shadow behind the section tabs or the narrow selector */
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-nav,
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-step[aria-selected="true"],
+body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .eap-tabmenu .sasv-rail-select-btn { box-shadow: none; }
