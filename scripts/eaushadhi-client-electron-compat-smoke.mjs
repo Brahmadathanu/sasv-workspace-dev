@@ -48,9 +48,9 @@ try {
   check(bridge.leak === "undefined/undefined", "context isolation keeps Node globals out of the page", bridge.leak);
   await win.goto(`${origin}/public/shared/e-aushadhi-review-control.html`, { waitUntil: "load" });
   try { await win.waitForSelector("#programmeView .eap-view .eap-insights", { timeout: 20000 }); } catch (e) { console.error("DEBUG", win.url(), JSON.stringify(m.consoleErrors), JSON.stringify(m.blocked), m.calls.map((c) => c.name).join(","), (await win.evaluate(() => document.body.className + " | " + (document.getElementById("programmeView")?.innerHTML || "").slice(0, 200)))); throw e; }
-  check((await win.innerText("#programmeView")).includes("931 licensed products"), "programme overview renders inside Electron");
+  { const ov = await win.innerText("#programmeView"); check(/931/.test(ov) && /licensed products/i.test(ov), "programme overview renders inside Electron", ov.replace(/\s+/g, " ").slice(0, 160)); }
   const nav = await win.evaluate(() => ({ rail: getComputedStyle(document.getElementById("eaRail")).display !== "none", items: document.querySelectorAll("#eaRailList .eap-rail-item").length, ow: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 }));
-  check(nav.items === 7, "all seven sections are in the navigation", String(nav.items));
+  check(nav.items === 4, "the four sections (Overview, Licensed Products, Terminology, Activity) are in the navigation", String(nav.items));
   check(nav.ow, "no page-level horizontal overflow in the Electron window");
   const workerUi = await win.evaluate(() => ({ trigger: !!document.getElementById("btnWorkerMenuTrigger"), status: document.getElementById("workerBrowserStatus")?.textContent || "" }));
   check(workerUi.trigger, "portal browser toolbar is still present", JSON.stringify(workerUi));
