@@ -130,7 +130,7 @@ try {
     check(await page.locator('.ux6-classification-grid').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length) === (width <= 760 ? 1 : 3), `${label}: Classification responsive column count`);
     check(await page.locator('.ux6-details-pair').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length) === (width <= 760 ? 1 : 2), `${label}: Details pair responsive column count`);
     check(await page.locator('#fldClassNotes').evaluate((el) => !el.closest('.ux6-classification-grid')), `${label}: Classification notes remain below grid`);
-    for (const id of ['btnVerifyClassification', 'btnVerifyPortalDiseases', 'btnSavePortalDiseases', 'btnVerifyDetails']) {
+    for (const id of ['btnVerifyClassification', 'btnVerifyPortalDiseases', 'btnVerifyDetails']) {
       const button = page.locator(`#${id}`);
       await button.scrollIntoViewIfNeeded();
       check(await button.evaluate((el) => {

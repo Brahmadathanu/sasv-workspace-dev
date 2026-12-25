@@ -21,7 +21,7 @@ class Element {
 }
 class Button extends Element {}
 class Textarea extends Element {}
-const buttons = ['btnVerifyPortalDiseases', 'btnSavePortalDiseases'];
+const buttons = ['btnVerifyPortalDiseases'];
 const fields = ['fldPortalDiseases', 'fldPortalDiseasesReason'];
 let elements;
 const render = () => { elements = Object.fromEntries([...buttons.map((id) => [id, new Button()]), ...fields.map((id) => [id, new Textarea()]), ['portalDiseasesHint', new Element()]]); };

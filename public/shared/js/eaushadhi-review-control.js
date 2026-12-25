@@ -817,7 +817,7 @@ function syncPortalTextUi() {
   });
   const hint = portalTextBlockingReason();
   const ok = !hint && canWrite();
-  ["btnVerifyPortalDiseases", "btnSavePortalDiseases"].forEach((id) => {
+  ["btnVerifyPortalDiseases"].forEach((id) => {
     const btn = $(id);
     if (!btn) return;
     btn.disabled = !ok || state.busy;
@@ -1158,7 +1158,7 @@ function patchAutosaveEl(id, status) {
   } else if (status === "failed" || status === "stale") el.setAttribute("aria-live", "polite");
   else el.removeAttribute("aria-live");
   if (status === "saved" && /^(details|classification|actions|portalFields|portalText)Autosave$/.test(String(id))) {
-    showToast("Saved.", "success", 1800);
+    if (!document.querySelector(".sasv-toast")) showToast("Saved.", "success", 1800);
     paintStageChip(id);
     paintQuickButtons();
   }
@@ -1843,7 +1843,7 @@ function detailsCardStates() {
     // one card, two approvals: it shows whichever of the two is further from done
     [
       stage("Product description", review.review_status, Boolean(safeText(draft.compositionTitle) && safeText(draft.diseasesConditions))),
-      stage("Product description", portalStatus, Boolean(safeText(state.portalTextRow?.selected_portal_text))),
+      stage("Product description", portalStatus === "REVIEW_REQUIRED" ? "IN_REVIEW" : portalStatus, Boolean(safeText(state.portalTextRow?.selected_portal_text))),
     ].sort((a, b) => ["attention", "todo", "waiting", "done"].indexOf(a.state) - ["attention", "todo", "waiting", "done"].indexOf(b.state))[0],
     stage("Pharmacological action", state.actionsReviewStatus, (state.actionsDraft || []).some((a) => safeText(a))),
     safeText(fields.remarks) && safeText(fields.portal_shelfmonth_route)
@@ -1919,7 +1919,6 @@ function decorateDetails() {
     productId: state.selectedProductId,
     states: detailsCardStates(),
     terms: state.indicationTerms || [],
-    savedPortalText: state.portalTextRow?.selected_portal_text || "",
     notify: (message) => showToast(message, "info", 5200),
   });
   void loadIndicationTerms();
@@ -2114,7 +2113,7 @@ function renderDetails() {
       <div class="ux6-section-head">
       <div class="section-title-row">
         <h3 class="section-title">Product description</h3>
-        ${chip(portalTextChipClass, humanStatus(portalTextStatus))}
+        ${chip(portalTextChipClass, humanStatus(portalTextStatus === "REVIEW_REQUIRED" ? "IN_REVIEW" : portalTextStatus))}
         ${tipHtml("Portal text", "It fills itself from Diseases / Conditions, and approving it approves only this text. Only this version is typed into the government portal, which accepts up to 100 characters. The entered Diseases / Conditions text is kept as it is.")}
       </div>
       ${portalTextAvailable ? `<div class="ux6-section-actions">
@@ -2123,9 +2122,6 @@ function renderDetails() {
         <button type="button" class="icon-btn with-label primary ea-btn ea-btn--primary" id="btnVerifyPortalDiseases" data-edit-action="true" data-reason-elsewhere="true"${
           portalTextHint ? ` data-force-disabled="true" title="${escapeHtml(portalTextHint)}"` : ""
         }>Accept &amp; Verify Portal Text</button>
-        <button type="button" class="icon-btn with-label ea-btn ea-btn--secondary" id="btnSavePortalDiseases" data-edit-action="true" data-reason-elsewhere="true"${
-          portalTextHint ? ` data-force-disabled="true" title="${escapeHtml(portalTextHint)}"` : ""
-        }>Save for Review</button>
       </div>
       <p class="disabled-reason" id="portalDiseasesHint"${portalTextHint ? "" : " hidden"}>${escapeHtml(portalTextHint)}</p>
       </div>` : ""}
@@ -10249,7 +10245,8 @@ async function autosaveDetails() {
   }
   detailsInflight = true;
   try {
-    await persistDetails(false);
+    await onReviewRow(() => persistDetails(false));
+    await autosavePortalText();
   } catch (err) {
     handleAutosaveError(err, "details");
   } finally {
@@ -10274,6 +10271,49 @@ function queueDetailsAutosave(immediate) {
 
 async function flushDetailsAutosave() {
   if (flushDebounced(autosaveTimers, "details")) await autosaveDetails();
+}
+
+// Details and portal text are two saves of one database row, so they are made one after the other.
+let reviewRowChain = Promise.resolve();
+function onReviewRow(save) {
+  const next = reviewRowChain.then(save);
+  reviewRowChain = next.catch(() => {});
+  return next;
+}
+
+/** Saves the portal text by itself once it differs from what is stored. Approval stays a separate, deliberate step. */
+function autosavePortalText() {
+  const productId = state.selectedProductId;
+  return onReviewRow(async () => {
+    if (productId !== state.selectedProductId || !canWrite()) return;
+    // once portal entry has begun, a correction is made only by approving it
+    if (normalizeEntryStatus(state.queueRow?.entry_status) !== "NOT_STARTED") return;
+    syncPortalTextDraftFromForm();
+    const draft = state.portalTextDraft;
+    const details = state.detailsDraft;
+    if (!draft || !details || portalTextBlockingReason()) return;
+    const diseases = safeText(state.detailsBaseline?.diseasesConditions);
+    if (!diseases || diseases !== safeText(details.diseasesConditions)) return; // Diseases is saved first
+    if (safeText(draft.editableText) === safeText(state.portalTextRow?.selected_portal_text)) return;
+    try {
+      // saving Diseases moves the shared row on, so read where it stands now
+      const fresh = await fetchProductPortalText(productId);
+      await persistPortalText(false, fresh?.row_version);
+    } catch (err) {
+      handleAutosaveError(err, "portalText");
+    }
+  });
+}
+
+function queuePortalTextAutosave(immediate) {
+  if (immediate) {
+    flushDebounced(autosaveTimers, "portalText");
+    void autosavePortalText();
+    return;
+  }
+  scheduleDebounced(autosaveTimers, "portalText", AUTOSAVE_DEBOUNCE_MS, () => {
+    void autosavePortalText();
+  });
 }
 
 async function persistPortalFields() {
@@ -10370,21 +10410,32 @@ async function refreshPortalTextFromServer(result) {
   state.portalTextDraft = newPortalTextDraft(state.portalTextRow);
 }
 
-async function persistPortalText(verify) {
+async function persistPortalText(verify, rowVersion) {
   const draft = state.portalTextDraft;
   if (!draft) return null;
   state.portalTextSaveStatus = "saving";
   patchAutosaveEl("portalTextAutosave", "saving");
   const result = await saveProductPortalText({
     productId: state.selectedProductId,
-    expectedRowVersion: draft.rowVersion,
+    expectedRowVersion: rowVersion ?? draft.rowVersion,
     portalText: safeText(draft.editableText),
     verify,
     reason: safeText(draft.reason) || null,
   });
   await refreshPortalTextFromServer(result);
+  // the next Details save must start from the row as it is now
+  if (result?.row_version != null) {
+    if (state.detailsDraft) state.detailsDraft.rowVersion = result.row_version;
+    if (state.detailsBaseline) state.detailsBaseline.rowVersion = result.row_version;
+  }
   state.portalTextSaveStatus = "saved";
   patchAutosaveEl("portalTextAutosave", "saved");
+  if (!verify) {
+    // saved on the way, without a re-render: the chip and quick buttons catch up here
+    const chipEl = $("portalDiseasesCard")?.closest(".section-card")?.querySelector(".section-title-row .status-chip");
+    if (chipEl) chipEl.textContent = window.matchMedia("(max-width: 760px)").matches ? humanStatus("IN_REVIEW") : `Portal text: ${humanStatus("IN_REVIEW").toLowerCase()}`;
+    paintQuickButtons();
+  }
   return result;
 }
 
@@ -10397,7 +10448,11 @@ async function submitPortalText(verify) {
   }
   await runMutation(async () => {
     try {
-      await persistPortalText(verify);
+      flushDebounced(autosaveTimers, "portalText");
+      await reviewRowChain;
+      syncPortalTextDraftFromForm();
+      const fresh = await fetchProductPortalText(state.selectedProductId);
+      await persistPortalText(verify, fresh?.row_version);
     } catch (err) {
       const stale = err instanceof EaushadhiRpcError && err.kind === ERROR_KIND.STALE;
       state.portalTextSaveStatus = stale ? "stale" : "failed";
@@ -12147,7 +12202,6 @@ function wireEvents() {
     if (event.target.id === "btnVerifyDetails") submitDetails(true);
     if (event.target.id === "btnReopenDetails") openReopen("details", event.target);
     if (event.target.id === "btnVerifyPortalDiseases") void submitPortalText(true);
-    if (event.target.id === "btnSavePortalDiseases") void submitPortalText(false);
     if (event.target.id === "btnVerifyClassification") void submitClassification(true);
     if (event.target.id === "btnReopenClassification") openReopen("classification", event.target);
     const boolBtn = event.target.closest("[data-bool-value]");
@@ -12223,8 +12277,8 @@ function wireEvents() {
       return;
     }
     if (["fldPortalDiseases", "fldPortalDiseasesReason"].includes(event.target.id)) {
-      // Portal projection has no autosave: it is saved only by its explicit buttons.
       syncPortalTextDraftFromForm();
+      if (event.target.id === "fldPortalDiseases") queuePortalTextAutosave(false);
       return;
     }
     if (isVerifiedStatus(state.review?.review_status)) {

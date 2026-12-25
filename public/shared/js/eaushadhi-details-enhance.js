@@ -272,20 +272,17 @@ export function toPortalText(text) {
   return { text: out, omitted };
 }
 
-function portalText(details, saved) {
+function portalText(details) {
   const source = details.querySelector("#fldDiseases");
   const box = details.querySelector("#fldPortalDiseases");
   if (!box || box.dataset.linked === "true") return;
   box.dataset.linked = "true";
   const note = el("span", "ea-fact ea-fact--warn");
   box.after(note);
-  const draftButton = details.querySelector("#btnSavePortalDiseases")?.closest(".ea-btn-wrap");
   const sync = () => {
     const { omitted } = toPortalText(source?.value);
     note.textContent = omitted ? `${omitted} left out to fit ${PORTAL_DISEASES_MAX} characters` : "";
     note.hidden = !omitted;
-    // "Save draft" is offered only when there is something that is not yet saved
-    if (draftButton) draftButton.hidden = !box.value.trim() || box.value.trim() === saved.trim();
   };
   let auto = toPortalText(source?.value).text;
   const fill = () => {
@@ -301,7 +298,6 @@ function portalText(details, saved) {
     source.addEventListener("input", fill);
     if (!box.value.trim() && source.value.trim()) fill();
   }
-  box.addEventListener("input", sync);
   sync();
 }
 
@@ -318,7 +314,7 @@ function actionButtons(host, notify) {
   for (const button of host.querySelectorAll(".ux6-section-actions .action-row button")) {
     if (button.dataset.enhanced === "true") continue;
     button.dataset.enhanced = "true";
-    const name = { btnVerifyPortalDiseases: "Approve portal text", btnSavePortalDiseases: "Save draft" }[button.id] || button.textContent.trim();
+    const name = { btnVerifyPortalDiseases: "Approve portal text" }[button.id] || button.textContent.trim();
     // the reason is on the button itself; no second line is added under it
     button.dataset.reasonElsewhere = "true";
     for (const line of button.parentElement.querySelectorAll(".why-disabled")) line.remove();
@@ -396,7 +392,7 @@ export function refreshQuickButtons({ details, actions, states = [] }) {
   details.prepend(bar);
 }
 
-export function enhanceProductDetails({ details, actions, productId, states = [], terms = [], savedPortalText = "", notify = () => {} }) {
+export function enhanceProductDetails({ details, actions, productId, states = [], terms = [], notify = () => {} }) {
   if (!details?.querySelector || typeof document === "undefined") return;
   forgetIfOtherProduct(productId);
   details.classList.add("ea-enhanced");
@@ -405,7 +401,7 @@ export function enhanceProductDetails({ details, actions, productId, states = []
   termPills(details.querySelector("#fldDiseases"), terms);
   portalCounter(details);
   actionButtons(details, notify);
-  portalText(details, savedPortalText);
+  portalText(details);
   // the chip in Product description speaks for the portal text only; say so where there is room
   const chip = details.querySelector("#portalDiseasesCard")?.closest(".section-card")?.querySelector(".section-title-row .status-chip");
   if (chip && !window.matchMedia(NARROW).matches && !chip.textContent.startsWith("Portal text")) chip.textContent = `Portal text: ${chip.textContent.trim().toLowerCase()}`;

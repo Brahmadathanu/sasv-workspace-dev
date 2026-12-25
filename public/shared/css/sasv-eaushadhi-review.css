@@ -5898,15 +5898,16 @@ body.sasv-eaushadhi-review .ea-fact[hidden] { display: none !important; }
 body.sasv-eaushadhi-review #tab-details .form-grid:has(> .ea-hidden) > .form-field:first-child { grid-column: 1 / -1; }
 
 body.sasv-eaushadhi-review .sasv-toast {
-  border: 0;
+  border: 1px solid var(--sasv-border);
   border-left: 3px solid var(--sasv-action-primary);
-  background: #25313c;
-  color: #fff;
+  background: var(--sasv-surface);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+  color: var(--sasv-text);
 }
 body.sasv-eaushadhi-review .sasv-toast * { color: inherit; }
-body.sasv-eaushadhi-review .sasv-toast--danger { border-left-color: #f08a80; }
-body.sasv-eaushadhi-review .sasv-toast--warning { border-left-color: #f0b860; }
-body.sasv-eaushadhi-review .sasv-toast--success { border-left-color: #6fcf97; }
+body.sasv-eaushadhi-review .sasv-toast--danger { border-left-color: var(--sasv-danger); background: color-mix(in srgb, var(--sasv-danger) 7%, var(--sasv-surface)); }
+body.sasv-eaushadhi-review .sasv-toast--warning { border-left-color: var(--sasv-warning); background: var(--sasv-warning-bg); }
+body.sasv-eaushadhi-review .sasv-toast--success { border-left-color: var(--sasv-success); background: var(--sasv-success-bg); }
 
 @media (max-width: 760px) {
   body.sasv-eaushadhi-review #workspacePanel .product-header h2 { font-size: 16px; }
