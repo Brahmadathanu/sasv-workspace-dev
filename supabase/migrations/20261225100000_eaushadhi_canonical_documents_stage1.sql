@@ -284,8 +284,8 @@ create trigger eaushadhi_qc_entry_head_no_truncate before truncate on regulatory
 -- 4b. THE CONTROLLED TEMPORARY WRITE FREEZE ---------------------------------------------------------------------------------------------------
 -- Purpose: from the instant this migration commits until the owner-supervised byte verification of the existing approved copy (the commit point of the
 -- rollback boundary), every mutation that could cross the pre-data rollback boundary (a new preparation, a changed designation, a new reservation, a portal run)
--- is refused by the database itself, whatever client sends it. The byte verification (recorder) is deliberately NOT gated: it is the one operation the freeze
--- exists to protect. Removal condition: lifted once by eaushadhi_canonical_freeze_lift_v1 (one-way, refused while any approved copy awaits byte verification);
+-- is refused by the database itself, whatever client sends it. The byte verification (recorder) is the one operation the freeze exists to protect, so it is NOT closed
+-- but narrowed: while frozen it records only the migration-backfilled approved copy of Product 262, and only for an approver (see the recorder). Removal condition: lifted once by eaushadhi_canonical_freeze_lift_v1 (one-way, and refused unless the exact Product 262 acceptance asset is positively verified);
 -- the table, its three functions and their gate calls are removed in Stage 3. It carries no business truth.
 create table regulatory.eaushadhi_canonical_freeze (
   singleton boolean primary key default true check (singleton),
@@ -432,6 +432,53 @@ language sql stable security definer set search_path to 'regulatory', 'pg_temp' 
                   jsonb_build_object('frozen', false, 'frozen_at', null, 'lifted_at', null))
 $f$;
 
+-- Who may byte-check which reservation RIGHT NOW. The one rule shared by the recorder (enforcement) and the document state (what the client shows), so a screen can never
+-- invent its own permission logic. Not frozen: any reservation. Frozen: only the migration-backfilled approved copy of Product 262, and only by an approver.
+create or replace function regulatory.eaushadhi_canonical_check_allowed_v1(p_reservation_id uuid, p_actor uuid) returns boolean
+language plpgsql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
+begin
+  if not coalesce((select f.frozen from regulatory.eaushadhi_canonical_freeze f), false) then return true; end if;
+  return exists (select 1 from regulatory.eaushadhi_qc_report_reservation r
+                  where r.reservation_id = p_reservation_id and r.document_kind = 'APPROVED_PRODUCT_COPY' and r.product_id = 262 and r.preparation_id is null
+                    and exists (select 1 from regulatory.eaushadhi_qc_report_event e where e.reservation_id = r.reservation_id and e.event_type = 'REGISTERED'
+                                   and e.event_payload->>'source' = 'canonical-documents-stage1-backfill'))
+         and coalesce(regulatory.eaushadhi_has_role_v1(p_actor, 'APPROVER'), false);
+end $f$;
+revoke all on function regulatory.eaushadhi_canonical_check_allowed_v1(uuid, uuid) from public, anon, authenticated;
+
+-- The ONE positive acceptance predicate for the lift: the exact approved copy of Product 262 that this migration backfilled has been byte-verified successfully,
+-- and its asset, digest, storage identity and verification evidence all agree. Missing, unchecked, failed (BYTES_MISMATCH), changed or inconsistent => false.
+create or replace function regulatory.eaushadhi_canonical_acceptance_verified_v1() returns boolean
+language sql stable security definer set search_path to 'regulatory', 'pg_temp' as $f$
+  select (select count(*) from regulatory.eaushadhi_qc_report_reservation r0
+           where r0.document_kind = 'APPROVED_PRODUCT_COPY' and r0.product_id = 262 and r0.preparation_id is null
+             and exists (select 1 from regulatory.eaushadhi_qc_report_event e0 where e0.reservation_id = r0.reservation_id and e0.event_type = 'REGISTERED'
+                            and e0.event_payload->>'source' = 'canonical-documents-stage1-backfill')) = 1
+     and exists (
+       select 1
+         from regulatory.eaushadhi_qc_report_reservation r
+         join regulatory.document_asset a on a.id = r.document_asset_id
+         join regulatory.product_document pd on pd.document_asset_id = a.id and pd.document_purpose = 'APPROVED_PRODUCT_COPY'
+         join storage.objects o on o.id = r.storage_object_id
+        where r.document_kind = 'APPROVED_PRODUCT_COPY' and r.product_id = 262 and r.preparation_id is null
+          and r.status = 'REGISTERED' and r.integrity_status = 'VERIFIED_BYTES'
+          and exists (select 1 from regulatory.eaushadhi_qc_report_event e where e.reservation_id = r.reservation_id and e.event_type = 'REGISTERED'
+                         and e.event_payload->>'source' = 'canonical-documents-stage1-backfill')
+          and exists (select 1 from regulatory.eaushadhi_qc_report_event e where e.reservation_id = r.reservation_id and e.event_type = 'BYTES_VERIFIED'
+                         and e.event_payload->>'computed_sha256' = r.verified_sha256)
+          and not exists (select 1 from regulatory.eaushadhi_qc_report_event e where e.reservation_id = r.reservation_id and e.event_type = 'BYTES_MISMATCH')
+          and r.verified_sha256 is not null and r.verified_sha256 = r.claimed_sha256 and r.verified_size_bytes is not null
+          and a.document_type = 'APPROVED_PRODUCT_COPY' and a.generation_status = 'VERIFIED' and a.is_active
+          and a.storage_bucket = r.expected_bucket and a.storage_path = r.expected_storage_path
+          and lower(a.content_sha256) = r.verified_sha256
+          and (a.file_size_bytes is null or a.file_size_bytes = r.verified_size_bytes)
+          and a.metadata_json->>'integrity_status' = 'VERIFIED_BYTES' and a.metadata_json->>'verified_sha256' = r.verified_sha256
+          and pd.product_id = 262 and pd.is_current
+          and o.bucket_id = r.expected_bucket and o.name = r.expected_storage_path and o.version = r.storage_object_version
+          and (o.metadata->>'size')::bigint = r.verified_size_bytes)
+$f$;
+revoke all on function regulatory.eaushadhi_canonical_acceptance_verified_v1() from public, anon, authenticated;
+
 create or replace function regulatory.eaushadhi_canonical_freeze_lift_v1(p_note text) returns jsonb
 language plpgsql security definer set search_path to 'regulatory', 'pg_temp' as $f$
 declare f regulatory.eaushadhi_canonical_freeze%rowtype;
@@ -439,6 +486,9 @@ begin
   if length(btrim(coalesce(p_note, ''))) < 10 then raise exception using errcode = '22023', message = 'INVALID_INPUT: a lift note of at least 10 characters (the acceptance evidence) is required'; end if;
   select * into f from regulatory.eaushadhi_canonical_freeze where singleton for update;
   if not found or not f.frozen then raise exception using errcode = '55000', message = 'FREEZE_NOT_ACTIVE: there is no active freeze to lift'; end if;
+  -- positive acceptance (revision 4): a failed or missing check must never satisfy the lift, so "nothing is waiting" is not enough
+  if not regulatory.eaushadhi_canonical_acceptance_verified_v1() then
+    raise exception using errcode = '55000', message = 'FREEZE_LIFT_REFUSED: the approved copy of Product 262 has not been successfully verified (missing, unchecked, failed or changed); the owner-supervised acceptance is not complete'; end if;
   if exists (select 1 from regulatory.eaushadhi_qc_report_reservation r where r.document_kind = 'APPROVED_PRODUCT_COPY' and r.status = 'REGISTERED' and r.integrity_status = 'UNVERIFIED_BYTES') then
     raise exception using errcode = '55000', message = 'FREEZE_LIFT_REFUSED: an approved copy still awaits byte verification (the owner-supervised acceptance is not complete)'; end if;
   update regulatory.eaushadhi_canonical_freeze set frozen = false, lifted_at = now(), lifted_note = btrim(p_note) where singleton;
@@ -1115,11 +1165,7 @@ begin
   -- the approved copy of Product 262 that THIS migration backfilled (document kind approved copy, no preparation, and its only REGISTERED event
   -- carries the backfill source marker), checked by an approver. Any other reservation, any other product, a report, or a non-approver is refused
   -- and nothing changes, so no accidental early crossing of the rollback boundary is possible. The exception leaves with the freeze.
-  if coalesce((select f.frozen from regulatory.eaushadhi_canonical_freeze f), false)
-     and not (r.document_kind = 'APPROVED_PRODUCT_COPY' and r.product_id = 262 and r.preparation_id is null
-              and exists (select 1 from regulatory.eaushadhi_qc_report_event e where e.reservation_id = r.reservation_id and e.event_type = 'REGISTERED'
-                             and e.event_payload->>'source' = 'canonical-documents-stage1-backfill')
-              and coalesce(regulatory.eaushadhi_has_role_v1(p_actor, 'APPROVER'), false)) then
+  if not regulatory.eaushadhi_canonical_check_allowed_v1(r.reservation_id, p_actor) then
     raise exception using errcode='55000', message='CANONICAL_FREEZE_ACTIVE: during the switch-over only an approver may check the approved copy that the migration carried over; please try again shortly'; end if;
   if p_object_id is distinct from r.storage_object_id then
     raise exception 'object id differs from registered object' using errcode='40001'; end if;
@@ -2940,7 +2986,8 @@ begin
                          order by r.version_no desc limit 1), 'MISSING'),
       'latest', (select jsonb_build_object('reservation_id', r.reservation_id, 'version_no', r.version_no, 'status', r.status, 'integrity_status', r.integrity_status,
                          'expected_file_name', r.expected_file_name, 'expected_storage_path', r.expected_storage_path, 'document_asset_id', r.document_asset_id,
-                         'verified_sha256', r.verified_sha256, 'verified_size_bytes', r.verified_size_bytes)
+                         'verified_sha256', r.verified_sha256, 'verified_size_bytes', r.verified_size_bytes,
+                         'can_check', (r.status = 'REGISTERED' and r.integrity_status = 'UNVERIFIED_BYTES' and regulatory.eaushadhi_canonical_check_allowed_v1(r.reservation_id, auth.uid())))
                    from regulatory.eaushadhi_qc_report_reservation r
                   where r.product_id = p_product_id and r.document_kind = 'APPROVED_PRODUCT_COPY' and r.status in ('RESERVED', 'REGISTERED')
                   order by r.version_no desc limit 1),
@@ -2958,7 +3005,8 @@ begin
                                             from regulatory.eaushadhi_qc_report_reservation r
                                            where r.preparation_id = p.preparation_id and r.status in ('RESERVED', 'REGISTERED') order by r.version_no desc limit 1), 'MISSING') end,
       'latest_report', (select jsonb_build_object('reservation_id', r.reservation_id, 'version_no', r.version_no, 'status', r.status, 'integrity_status', r.integrity_status,
-                               'expected_file_name', r.expected_file_name, 'document_asset_id', r.document_asset_id, 'verified_sha256', r.verified_sha256)
+                               'expected_file_name', r.expected_file_name, 'document_asset_id', r.document_asset_id, 'verified_sha256', r.verified_sha256,
+                               'can_check', (r.status = 'REGISTERED' and r.integrity_status = 'UNVERIFIED_BYTES' and regulatory.eaushadhi_canonical_check_allowed_v1(r.reservation_id, auth.uid())))
                           from regulatory.eaushadhi_qc_report_reservation r
                          where r.preparation_id = p.preparation_id and r.status in ('RESERVED', 'REGISTERED') order by r.version_no desc limit 1)
     ) order by i.study_no), '[]'::jsonb)

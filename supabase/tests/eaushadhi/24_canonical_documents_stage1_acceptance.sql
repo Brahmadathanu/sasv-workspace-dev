@@ -58,7 +58,80 @@ select test.raises('K10 lifting needs the acceptance note', $q$select regulatory
 select test.ok('K11 nothing was created while frozen', not exists (select 1 from regulatory.eaushadhi_qc_preparation) and not exists (select 1 from regulatory.eaushadhi_qc_report_reservation));
 select test.raises('K11a starting a Product Details run is refused while frozen', $q$insert into regulatory.eaushadhi_worker_run default values$q$, '55000', 'CANONICAL_FREEZE_ACTIVE%');
 select test.raises('K11b starting a Composition run is refused while frozen', $q$insert into regulatory.eaushadhi_composition_run default values$q$, '55000', 'CANONICAL_FREEZE_ACTIVE%');
-select test.ok('K12 the one-way lift succeeds when no approved copy awaits byte verification', not (regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 acceptance: no approved copy awaits verification')->>'frozen')::boolean);
+-- K12 (revision 4). The lift needs the POSITIVE acceptance: the exact approved copy of Product 262 that the migration backfilled, successfully byte-verified.
+-- A fixture that mimics the migration's own backfill rows (asset, product document, REGISTERED reservation with the backfill marker) is created inside savepoints.
+create or replace function test.seed_acceptance(p_label text, p_product integer default 262) returns uuid language plpgsql security definer set search_path to 'public', 'regulatory', 'test', 'pg_temp' as $f$
+declare v_name text := format('EAUSHADHI_P%s_CANON_ARM_PRODUCT_APPROVED_PRODUCT_COPY_V01.pdf', lpad(p_product::text, 4, '0')); v_path text := format('approved-product-copy/%s/%s', p_product, v_name);
+        v_sha text := encode(extensions.digest(convert_to(p_label, 'UTF8'), 'sha256'), 'hex'); v_obj uuid; v_a bigint; v_r uuid;
+begin
+  v_obj := test.put_obj(v_path, 1000, 'v-acc');
+  insert into regulatory.document_asset(document_type, storage_bucket, storage_path, original_file_name, mime_type, file_size_bytes, content_sha256, generation_status, is_active, metadata_json, created_by)
+    values ('APPROVED_PRODUCT_COPY', 'eaushadhi-evidence', v_path, v_name, 'application/pdf', 1000, v_sha, 'SOURCE', true, '{}'::jsonb, test.u('editor')) returning id into v_a;
+  insert into regulatory.product_document(product_id, document_asset_id, document_purpose) values (p_product, v_a, 'APPROVED_PRODUCT_COPY');
+  insert into regulatory.eaushadhi_qc_report_reservation(document_kind, naming_epoch, preparation_id, preparation_row_version, product_id, version_no, expected_bucket, expected_storage_path, expected_file_name,
+       status, document_asset_id, storage_object_id, storage_object_version, original_upload_file_name, claimed_sha256, integrity_status, reserved_by, reserved_at, registered_by, registered_at)
+    values ('APPROVED_PRODUCT_COPY', 2, null, null, p_product, 1, 'eaushadhi-evidence', v_path, v_name, 'REGISTERED', v_a, v_obj, 'v-acc', v_name, v_sha, 'UNVERIFIED_BYTES',
+       test.u('editor'), now(), test.u('editor'), now()) returning reservation_id into v_r;
+  insert into regulatory.eaushadhi_qc_report_event(reservation_id, event_type, event_payload, actor)
+    values (v_r, 'REGISTERED', jsonb_build_object('document_asset_id', v_a, 'integrity_status', 'UNVERIFIED_BYTES', 'source', 'canonical-documents-stage1-backfill'), test.u('editor'));
+  return v_r;
+end $f$;
+create or replace function test.acc_check(p_resv uuid, p_label text, p_size bigint default 1000) returns jsonb language plpgsql security definer set search_path to 'public', 'regulatory', 'test', 'pg_temp' as $f$
+declare r regulatory.eaushadhi_qc_report_reservation%rowtype;
+begin
+  select * into r from regulatory.eaushadhi_qc_report_reservation where reservation_id = p_resv;
+  return regulatory.eaushadhi_qc_report_record_byte_check_v1(p_resv, test.u('approver'), r.storage_object_id, r.storage_object_version,
+    encode(extensions.digest(convert_to(p_label, 'UTF8'), 'sha256'), 'hex'), p_size, true);
+end $f$;
+select test.raises('K12a a missing acceptance asset refuses the lift', $q$select regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 lift without any acceptance asset')$q$, '55000', 'FREEZE_LIFT_REFUSED%');
+savepoint k12b;
+  select test.seed_acceptance('acc-other-product', 2401) as acc_other \gset
+  select test.raises('K12b the freeze exception does not let an approver check another product''s copy', $q$select test.acc_check((select reservation_id from regulatory.eaushadhi_qc_report_reservation where product_id = 2401 and document_kind = 'APPROVED_PRODUCT_COPY'), 'acc-other-product')$q$, '55000', 'CANONICAL_FREEZE_ACTIVE%');
+  select test.raises('K12b2 ...and another product''s copy does not satisfy the lift', $q$select regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 lift with another products copy')$q$, '55000', 'FREEZE_LIFT_REFUSED%');
+rollback to savepoint k12b;
+savepoint k12c;
+  select test.seed_acceptance('acc-unchecked') as acc1 \gset
+  select test.raises('K12c an unchecked acceptance asset refuses the lift', $q$select regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 lift with an unchecked copy')$q$, '55000', 'FREEZE_LIFT_REFUSED%');
+  select test.login(test.u('approver'));
+  select (public.rpc_eaushadhi_document_state_v1(262)->'approved_copy'->'latest'->>'can_check')::boolean as cc_appr \gset
+  select test.login(test.u('editor'));
+  select (public.rpc_eaushadhi_document_state_v1(262)->'approved_copy'->'latest'->>'can_check')::boolean as cc_edit \gset
+  select test.logout();
+  select test.ok('K12c2 while frozen the state tells an approver the acceptance copy can be checked', :'cc_appr'::boolean);
+  select test.ok('K12c3 ...and tells a non-approver it cannot (the screen never invents the rule)', not :'cc_edit'::boolean);
+rollback to savepoint k12c;
+savepoint k12d;
+  select test.seed_acceptance('acc-failed') as acc2 \gset
+  select test.ok('K12d a failed byte check is recorded as BYTES_MISMATCH', test.acc_check(:'acc2'::uuid, 'a-different-file')->>'integrity_status' = 'BYTES_MISMATCH');
+  select test.raises('K12e a FAILED byte check refuses the lift (it is no longer "awaiting", but it is not verified)', $q$select regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 lift after a failed check')$q$, '55000', 'FREEZE_LIFT_REFUSED%');
+  select test.ok('K12f ...and the freeze is still active and still refuses everything it refused before', (regulatory.eaushadhi_canonical_freeze_state_v1()->>'frozen')::boolean);
+rollback to savepoint k12d;
+savepoint k12g;
+  select test.seed_acceptance('acc-tamper-sha') as acc3 \gset
+  select test.acc_check(:'acc3'::uuid, 'acc-tamper-sha');
+  select test.ok('K12g the exact acceptance asset, once verified, satisfies the predicate', regulatory.eaushadhi_canonical_acceptance_verified_v1());
+  set local session_replication_role = replica;
+  update regulatory.document_asset set content_sha256 = repeat('a', 64) where id = (select document_asset_id from regulatory.eaushadhi_qc_report_reservation where reservation_id = :'acc3'::uuid);
+  set local session_replication_role = origin;
+  select test.raises('K12h a changed asset digest refuses the lift', $q$select regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 lift with a changed digest')$q$, '55000', 'FREEZE_LIFT_REFUSED%');
+rollback to savepoint k12g;
+savepoint k12i;
+  select test.seed_acceptance('acc-tamper-obj') as acc4 \gset
+  select test.acc_check(:'acc4'::uuid, 'acc-tamper-obj');
+  set local session_replication_role = replica;
+  update storage.objects set version = 'replaced' where id = (select storage_object_id from regulatory.eaushadhi_qc_report_reservation where reservation_id = :'acc4'::uuid);
+  set local session_replication_role = origin;
+  select test.raises('K12i a replaced storage object refuses the lift', $q$select regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 lift with a replaced object')$q$, '55000', 'FREEZE_LIFT_REFUSED%');
+rollback to savepoint k12i;
+savepoint k12j;
+  select test.seed_acceptance('acc-not-current') as acc5 \gset
+  select test.acc_check(:'acc5'::uuid, 'acc-not-current');
+  update regulatory.product_document set is_current = false where document_asset_id = (select document_asset_id from regulatory.eaushadhi_qc_report_reservation where reservation_id = :'acc5'::uuid);
+  select test.raises('K12j an approved copy that is no longer current refuses the lift', $q$select regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 lift with a non-current copy')$q$, '55000', 'FREEZE_LIFT_REFUSED%');
+rollback to savepoint k12j;
+select test.seed_acceptance('acc-final') as acc_final \gset
+select test.acc_check(:'acc_final'::uuid, 'acc-final');
+select test.ok('K12 the one-way lift succeeds once the exact Product 262 acceptance copy is verified', not (regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 acceptance: the approved copy of Product 262 was byte-verified')->>'frozen')::boolean);
 select test.raises('K13 a second lift is refused', $q$select regulatory.eaushadhi_canonical_freeze_lift_v1('suite 24 second lift attempt')$q$, '55000', 'FREEZE_NOT_ACTIVE%');
 select test.raises('K14 the freeze cannot be re-imposed', $q$update regulatory.eaushadhi_canonical_freeze set frozen = true, lifted_at = null, lifted_note = null$q$, '55000', 'FREEZE_IMMUTABLE%');
 select test.raises('K15 the freeze record cannot be deleted', $q$delete from regulatory.eaushadhi_canonical_freeze$q$, '55000', 'FREEZE_IMMUTABLE%');

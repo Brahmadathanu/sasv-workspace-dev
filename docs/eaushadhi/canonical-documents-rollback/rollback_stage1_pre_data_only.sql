@@ -1590,6 +1590,8 @@ drop function regulatory.eaushadhi_qc_prep_projection_v1(p_preparation_id uuid);
 alter function regulatory.eaushadhi_qc_prep_projection_study_v1(p_preparation_id uuid) rename to eaushadhi_qc_prep_projection_v1;
 drop function regulatory.eaushadhi_approved_copy_register_v1(p_reservation_id uuid, p_object_id uuid, p_original_upload_file_name text, p_claimed_sha256 text, p_actor uuid);
 drop function regulatory.eaushadhi_approved_copy_reserve_v1(p_product_id integer, p_expected_latest_version integer, p_actor uuid);
+drop function regulatory.eaushadhi_canonical_acceptance_verified_v1();
+drop function regulatory.eaushadhi_canonical_check_allowed_v1(p_reservation_id uuid, p_actor uuid);
 drop function regulatory.eaushadhi_canonical_freeze_assert_v1(p_what text);
 drop function regulatory.eaushadhi_canonical_freeze_guard();
 drop function regulatory.eaushadhi_canonical_freeze_lift_v1(p_note text);

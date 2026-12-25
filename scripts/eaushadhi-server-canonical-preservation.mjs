@@ -9,7 +9,7 @@
 //       approved copy (UNVERIFIED_BYTES, epoch 2), the asset row itself is untouched, and the first byte check is the only later change to it
 //       (generation_status SOURCE -> VERIFIED and added metadata keys; no other column);
 //   (4) a second application of the migration is refused; (5) the readiness view is unchanged.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -97,7 +97,7 @@ if (!objv) {
   q(`insert into storage.objects(bucket_id, name, version, metadata) select 'eaushadhi-evidence', storage_path, 'v1', jsonb_build_object('size', coalesce(file_size_bytes, 1000), 'mimetype', 'application/pdf') from regulatory.document_asset where storage_path like 'approved-product-copy/262/%'`);
 }
 const asset = kv(`select a.id||'|'||coalesce(a.file_size_bytes, 1000)||'|'||a.content_sha256||'|'||o.id||'|'||o.version from regulatory.document_asset a join storage.objects o on o.name = a.storage_path where a.storage_path like 'approved-product-copy/262/%'`).split('|');
-// the freeze (section 4b of the migration): active after the migration, the lift is refused while the approved copy awaits verification, and the verification itself is NOT gated
+// the freeze (section 4b of the migration): active after the migration; the lift is refused until the exact Product 262 acceptance copy is positively verified; the byte check itself is narrowed (only that reservation, only an approver)
 eq('the migration leaves the write freeze active', kv(`select (regulatory.eaushadhi_canonical_freeze_state_v1()->>'frozen')`), 'true');
 const liftEarly = psql(url, ['-At', '-c', `select regulatory.eaushadhi_canonical_freeze_lift_v1('premature lift attempt in the rehearsal')`]);
 if (liftEarly.status === 0 || !/FREEZE_LIFT_REFUSED/.test(liftEarly.stderr || '')) fail('the freeze lift was NOT refused while an approved copy awaits byte verification');
@@ -124,12 +124,27 @@ for (const [label, mutation] of [
   else console.log(`ok   an approver cannot check ${label} while the freeze is active`);
 }
 eq('...and the refused attempts left the copy unverified', kv(`select integrity_status from regulatory.eaushadhi_qc_report_reservation where reservation_id = '${resv}'`), 'UNVERIFIED_BYTES');
+// A FAILED byte check on the real backfilled copy: recorded as BYTES_MISMATCH inside a transaction that is rolled back (the real row is not touched). It must NOT satisfy the lift,
+// and the freeze keeps holding; the documented recovery is a reviewed forward migration, never a bypass of the lift.
+{
+  const bad = psql(url, ['-At', '-c', `begin; select regulatory.eaushadhi_qc_report_record_byte_check_v1('${resv}'::uuid, '00000000-0000-4000-8000-0000000000e1'::uuid, '${asset[3]}'::uuid, '${asset[4]}', '${'0'.repeat(64)}', ${asset[1]}, true)->>'integrity_status'; select regulatory.eaushadhi_canonical_freeze_lift_v1('lift attempt after a failed check in the rehearsal'); rollback;`]);
+  if (bad.status === 0 || !/FREEZE_LIFT_REFUSED/.test(bad.stderr || '') ) fail('a FAILED byte check did not refuse the lift: ' + (bad.stderr || bad.stdout || '').slice(0, 200));
+  else console.log('ok   a failed byte check (BYTES_MISMATCH) on the real acceptance copy refuses the lift');
+  eq('...and the rehearsal left the real copy unverified', kv(`select integrity_status from regulatory.eaushadhi_qc_report_reservation where reservation_id = '${resv}'`), 'UNVERIFIED_BYTES');
+}
 const rc = psql(url, ['-At', '-c', `select regulatory.eaushadhi_qc_report_record_byte_check_v1('${resv}'::uuid, '00000000-0000-4000-8000-0000000000e1'::uuid, '${asset[3]}'::uuid, '${asset[4]}', '${asset[2]}', ${asset[1]}, true)->>'integrity_status'`]);
 if (rc.status !== 0) fail('byte check rehearsal: ' + rc.stderr);
 else console.log('ok   the owner-supervised byte verification (an approver) works while the freeze is active');
-const liftOk = psql(url, ['-At', '-c', `select regulatory.eaushadhi_canonical_freeze_lift_v1('rehearsal acceptance: approved copy verified')->>'frozen'`]);
-if (liftOk.status !== 0 || (liftOk.stdout || '').trim() !== 'false') fail('the freeze could not be lifted after the byte verification: ' + (liftOk.stderr || ''));
-else console.log('ok   the freeze lifts exactly once, after the byte verification');
+// two lifts at the same instant: exactly one succeeds, the other is refused as "not active"; the freeze ends lifted once
+const liftSql = (n) => `select regulatory.eaushadhi_canonical_freeze_lift_v1('rehearsal acceptance ${n}: approved copy verified')->>'frozen'`;
+const racers = await Promise.all([1, 2].map((n) => new Promise((resolve) => {
+  const child = spawn('psql', [url, '-X', '-At', '-v', 'ON_ERROR_STOP=1', '-q', '-c', liftSql(n)], { cwd: testDir });
+  let out = '', err = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { err += d; });
+  child.on('close', (code) => resolve({ code, out: out.trim(), err }));
+})));
+const wins = racers.filter((r) => r.code === 0 && r.out === 'false'), refused = racers.filter((r) => r.code !== 0 && /FREEZE_NOT_ACTIVE/.test(r.err));
+if (wins.length !== 1 || refused.length !== 1) fail('concurrent lifts: expected exactly one success and one FREEZE_NOT_ACTIVE, got ' + JSON.stringify(racers.map((r) => [r.code, r.out, r.err.slice(0, 80)])));
+else console.log('ok   concurrent lift attempts: exactly one succeeds, the other is refused; the freeze lifts exactly once, after the byte verification');
 const asset1After = JSON.parse(kv(`select to_jsonb(a)::text from regulatory.document_asset a where id = ${asset[0]}`));
 const asset1Orig = JSON.parse(asset1Before);
 const changed = Object.keys(asset1After).filter((k) => JSON.stringify(asset1After[k]) !== JSON.stringify(asset1Orig[k])).sort();
