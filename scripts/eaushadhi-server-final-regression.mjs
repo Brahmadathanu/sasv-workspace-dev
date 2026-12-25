@@ -40,7 +40,7 @@ const ALLOWED = [
   /^scripts\/wp10-g2-safeguards\/eaushadhi-native-prep-lane\.test\.mjs$/,
   /^scripts\/wp10-g2-safeguards\/source\.test\.mjs$/,
   /^supabase\/migrations\/[^/]*_eaushadhi_[^/]*\.sql$/, /^supabase\/migrations\/[^/]*_wp07_[^/]*\.sql$/,
-  /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/functions\/eaushadhi-support-doc-verify\/index\.ts$/, /^supabase\/tests\/eaushadhi\//,
+  /^supabase\/functions\/eaushadhi-qc-report-verify\/index\.ts$/, /^supabase\/tests\/eaushadhi\//,
   /^supabase\/migrations\/20260901144223_create_regulatory_foundation\.sql$/,
   /^supabase\/migrations\/20260901150723_add_immutable_source_capture_and_relational_resolution\.sql$/,
   /^scripts\/eaushadhi-server-[^/]*\.mjs$/, /^scripts\/eaushadhi-native-prep-s6-manifest\.mjs$/, /^scripts\/eaushadhi-sql\//, /^docs\/eaushadhi\//,
@@ -150,6 +150,10 @@ for (const m of NATIVE_PREP_MIGRATIONS) { if (proceed) proceed = runFile('migrat
 for (const s of SUITES.slice(1)) {
   if (!proceed) break;
   if (s.startsWith('24_')) {
+    // suites 12/14/15 exercise the historical support-document mechanism and leave its rows behind. Production holds none (audited read-only 2026-12-25), and the migration's guard refuses
+    // to retire the mechanism if any exist, so the runner restores production's state here (test infrastructure only; the guard's refusal itself is proved in suite 24).
+    { const pr = psql(url, ['-c', "delete from regulatory.product_document where document_purpose = 'SUPPORTING_DOCUMENT'; delete from storage.objects where bucket_id = 'eaushadhi-evidence' and name like 'supporting-document/%';"]);
+      if (pr.status !== 0) { fail('cannot restore the production support-document state: ' + (pr.stderr || '').slice(0, 300)); break; } }
     proceed = runFile('fixtures/' + CANONICAL_STAGE1.fixture, path.join(testDir, 'fixtures', CANONICAL_STAGE1.fixture));
     if (proceed) proceed = runFile('migration ' + CANONICAL_STAGE1.migration, path.join(migDir, CANONICAL_STAGE1.migration));
     if (!proceed) break;

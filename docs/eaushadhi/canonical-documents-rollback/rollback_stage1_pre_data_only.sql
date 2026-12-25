@@ -54,6 +54,8 @@ delete from regulatory.eaushadhi_qc_report_reservation where document_kind = 'AP
 alter table regulatory.document_asset drop constraint document_asset_type_check;
 update regulatory.document_asset set document_type = 'QC_TEST_REPORT' where document_type = 'STABILITY_REPORT';
 alter table regulatory.document_asset add constraint document_asset_type_check CHECK ((document_type = ANY (ARRAY['CONSOLIDATED_LICENSE_SCAN'::text, 'APPROVED_PRODUCT_COPY'::text, 'QC_TEST_REPORT'::text, 'PORTAL_UPLOAD_ARTIFACT'::text, 'OTHER'::text])));
+alter table regulatory.product_document drop constraint product_document_purpose_check;
+alter table regulatory.product_document add constraint product_document_purpose_check CHECK ((document_purpose = ANY (ARRAY['APPROVED_PRODUCT_COPY'::text, 'LICENSE_SOURCE'::text, 'SUPPORTING_DOCUMENT'::text])));
 alter table regulatory.eaushadhi_qc_evidence_binding drop constraint eaushadhi_qc_evidence_binding_verified_size_bytes_check;
 alter table regulatory.eaushadhi_qc_evidence_binding add constraint eaushadhi_qc_evidence_binding_verified_size_bytes_check CHECK (((verified_size_bytes > 0) AND (verified_size_bytes <= 2097152)));
 drop index regulatory.qc_doc_approved_copy_version_uk;
@@ -72,7 +74,247 @@ drop table regulatory.eaushadhi_product_study_counter;
 drop table regulatory.eaushadhi_canonical_freeze;
 alter table regulatory.eaushadhi_qc_preparation drop constraint eaushadhi_qc_preparation_id_product_uk;
 -- 3b. the programme readiness view returns to its production definition (bound to the original readiness function, which is renamed back in step 4)
-create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
+set local check_function_bodies = off;
+CREATE OR REPLACE FUNCTION regulatory.eaushadhi_support_doc_record_byte_check_v1(p_asset_id bigint, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_size_bytes bigint, p_product_id integer DEFAULT NULL::integer, p_actor uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'regulatory', 'storage', 'public', 'pg_temp'
+AS $function$
+declare
+  a regulatory.document_asset%rowtype; o record; v_ok boolean; v_sha text := lower(coalesce(p_computed_sha256, '')); v_audit bigint; v_prior text;
+begin
+  if p_asset_id is null or p_object_id is null or p_object_version is null or v_sha !~ '^[0-9a-f]{64}$' or p_size_bytes is null or p_size_bytes <= 0 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: asset, object id, object version, computed digest and size are required';
+  end if;
+  select * into a from regulatory.document_asset where id = p_asset_id for update;
+  if not found or not exists (select 1 from regulatory.product_document pd where pd.document_asset_id = a.id and pd.document_purpose = 'SUPPORTING_DOCUMENT') then
+    raise exception using errcode = 'P0002', message = 'NOT_FOUND: supporting document asset not found';
+  end if;
+  if not a.is_active then
+    raise exception using errcode = 'P0001', message = 'INVALID_TRANSITION: the asset is not active';
+  end if;
+  -- bind the check to the exact CURRENT supporting document (and, when supplied, the exact product)
+  if not exists (select 1 from regulatory.product_document pd
+                  where pd.document_asset_id = a.id and pd.document_purpose = 'SUPPORTING_DOCUMENT' and pd.is_current
+                    and (p_product_id is null or pd.product_id = p_product_id)) then
+    raise exception using errcode = 'P0001', message = 'INVALID_TRANSITION: the asset is not the current supporting document of this product';
+  end if;
+  select so.id, so.bucket_id, so.name, so.version, so.metadata->>'size' as sz, so.archived_at, coalesce(so.is_delete_marker, false) as del
+    into o from storage.objects so where so.id = p_object_id;
+  if not found or o.del or o.archived_at is not null then
+    raise exception using errcode = 'P0001', message = 'OBJECT_CHANGED: the storage object no longer exists';
+  end if;
+  if o.id is distinct from nullif(a.metadata_json->>'storage_object_id','')::uuid or o.bucket_id is distinct from a.storage_bucket
+     or o.name is distinct from a.storage_path or o.version is distinct from p_object_version
+     or o.version is distinct from a.metadata_json->>'storage_object_version'
+     or o.sz is distinct from p_size_bytes::text or p_size_bytes is distinct from a.file_size_bytes then
+    raise exception using errcode = 'P0001', message = 'OBJECT_CHANGED: the object differs from the registered object';
+  end if;
+  v_prior := a.metadata_json->>'integrity_status';
+  if v_prior in ('VERIFIED_BYTES', 'BYTES_MISMATCH') then
+    if (v_prior = 'VERIFIED_BYTES') = (v_sha = a.content_sha256) and coalesce(a.metadata_json->>'computed_sha256', a.metadata_json->>'verified_sha256') = v_sha then
+      return jsonb_build_object('success', true, 'asset_id', a.id, 'integrity_status', v_prior, 'replayed', true);
+    end if;
+    raise exception using errcode = 'P0001', message = 'INVALID_TRANSITION: the byte check was already recorded with a different result';
+  end if;
+  v_ok := (v_sha = a.content_sha256);
+  update regulatory.document_asset set
+      generation_status = case when v_ok then 'VERIFIED' else 'FAILED' end,
+      metadata_json = metadata_json || jsonb_build_object(
+        'integrity_status', case when v_ok then 'VERIFIED_BYTES' else 'BYTES_MISMATCH' end,
+        'computed_sha256', v_sha, 'bytes_checked_at', now(),
+        'verified_sha256', case when v_ok then v_sha else null end,
+        'verified_size_bytes', case when v_ok then p_size_bytes else null end,
+        'verified_object_id', case when v_ok then o.id else null end,
+        'verified_object_version', case when v_ok then o.version else null end)
+    where id = a.id;
+  insert into regulatory.audit_event(entity_schema, entity_table, entity_key, action, new_data, actor_user_id, application_name)
+  values ('public', 'eaushadhi_supporting_document', a.id::text, 'UPDATE',
+          jsonb_build_object('event', case when v_ok then 'SUPPORT_DOC_BYTES_VERIFIED' else 'SUPPORT_DOC_BYTES_MISMATCH' end,
+                             'asset_id', a.id, 'claimed_sha256', a.content_sha256, 'computed_sha256', v_sha, 'size_bytes', p_size_bytes,
+                             'object_id', o.id, 'object_version', o.version, 'product_id', p_product_id),
+          p_actor, current_setting('application_name', true))
+  returning id into v_audit;
+  return jsonb_build_object('success', true, 'asset_id', a.id, 'integrity_status', case when v_ok then 'VERIFIED_BYTES' else 'BYTES_MISMATCH' end,
+                            'replayed', false, 'audit_event_id', v_audit);
+end
+$function$;
+revoke all on function regulatory.eaushadhi_support_doc_record_byte_check_v1(p_asset_id bigint, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_size_bytes bigint, p_product_id integer, p_actor uuid) from public, anon, authenticated, service_role;
+grant execute on function regulatory.eaushadhi_support_doc_record_byte_check_v1(p_asset_id bigint, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_size_bytes bigint, p_product_id integer, p_actor uuid) to service_role;
+CREATE OR REPLACE FUNCTION regulatory.eaushadhi_support_doc_state_v1(p_asset_id bigint)
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'regulatory', 'storage', 'pg_temp'
+AS $function$
+  select case
+    when a.id is null then 'MISSING'
+    when not a.is_active or a.content_sha256 is null then 'INACTIVE'
+    when a.generation_status = 'FAILED' then 'BYTES_MISMATCH'
+    when o.id is null or coalesce(o.is_delete_marker, false) or o.archived_at is not null then 'OBJECT_MISSING'
+    when o.bucket_id is distinct from a.storage_bucket or o.name is distinct from a.storage_path
+      or o.version is distinct from a.metadata_json->>'storage_object_version'
+      or (o.metadata->>'size') is distinct from a.file_size_bytes::text then 'OBJECT_CHANGED'
+    when a.generation_status = 'VERIFIED'
+      and a.metadata_json->>'verified_sha256' = a.content_sha256
+      and a.metadata_json->>'verified_size_bytes' = a.file_size_bytes::text
+      and a.metadata_json->>'verified_object_version' = o.version then 'VERIFIED'
+    else 'REGISTERED_UNVERIFIED' end
+  from (select 1) one
+  left join regulatory.document_asset a on a.id = p_asset_id
+  left join storage.objects o on o.id = case when a.metadata_json->>'storage_object_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                           then (a.metadata_json->>'storage_object_id')::uuid end
+$function$;
+revoke all on function regulatory.eaushadhi_support_doc_state_v1(p_asset_id bigint) from public, anon, authenticated, service_role;
+grant execute on function regulatory.eaushadhi_support_doc_state_v1(p_asset_id bigint) to service_role;
+CREATE OR REPLACE FUNCTION public.rpc_eaushadhi_register_supporting_document_v1(p_product_id integer, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_expected_current_asset_id bigint, p_reason text, p_idempotency_key uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'regulatory', 'pg_temp'
+AS $function$
+declare
+  v_actor uuid; v_class text; v_path text; v_current bigint; v_existing record; v_asset bigint; v_audit bigint; v_resp jsonb;
+  v_obj record; v_id_ok boolean;
+begin
+  v_actor := regulatory.eaushadhi_require_responsibility_v1(public.rpc_eaushadhi_require_permission(true), 'DOCUMENT_EDITOR');
+  perform regulatory.eaushadhi_ensure_working_rows_v1(p_product_id, v_actor);
+  if p_product_id is null or p_product_id <= 0 or p_idempotency_key is null then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: product id and idempotency key are required';
+  end if;
+  if p_reason is null or length(btrim(p_reason)) < 10 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: a reason of at least 10 characters is required';
+  end if;
+  if not exists (select 1 from regulatory.product_dossier d where d.product_id = p_product_id and d.scope_decision = 'IN_SCOPE') then
+    raise exception using errcode = 'P0002', message = 'NOT_FOUND: product is not an in-scope licensed product';
+  end if;
+  -- the canonical readiness projection is the only classification authority: a product whose identity or licensed
+  -- classification is unresolved (conflicting or ambiguous source records) is refused, never registered arbitrarily
+  select r.classification, r.id_ok into v_class, v_id_ok from regulatory.v_eaushadhi_server_readiness_v1 r where r.product_id = p_product_id;
+  if not found or v_id_ok is not true then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: product identity or licensed classification is unresolved (identity conflict); resolve it before registering evidence';
+  end if;
+  if lower(btrim(coalesce(v_class, ''))) <> 'proprietary' then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: a shelf-life support document applies to proprietary products only';
+  end if;
+  if p_original_file_name is null or p_original_file_name !~* '^[A-Za-z0-9_.-]{5,150}\.pdf$' then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: file name must be a governed .pdf name';
+  end if;
+  v_path := format('supporting-document/%s/%s', p_product_id, p_original_file_name);
+  if p_storage_path is distinct from v_path then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: storage path must equal ' || v_path;
+  end if;
+  if lower(btrim(coalesce(p_mime_type, ''))) <> 'application/pdf' then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: MIME type must be application/pdf';
+  end if;
+  if p_file_size_bytes is null or p_file_size_bytes <= 0 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: file size must be positive';
+  end if;
+  if p_content_sha256 is null or p_content_sha256 !~ '^[0-9a-fA-F]{64}$' then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: a SHA-256 digest is required';
+  end if;
+  if p_file_size_bytes > 20971520 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: file exceeds the 20 MiB bucket limit';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('eaushadhi:supporting-document:' || p_product_id::text, 0));
+  -- the object must actually exist at the governed location, with the stated size and type, before anything is recorded
+  select so.id, so.version, so.metadata->>'size' as sz, so.metadata->>'mimetype' as mt, so.archived_at, coalesce(so.is_delete_marker, false) as del
+    into v_obj from storage.objects so where so.bucket_id = 'eaushadhi-evidence' and so.name = v_path;
+  if not found or v_obj.del or v_obj.archived_at is not null then
+    raise exception using errcode = 'P0002', message = 'MISSING_EVIDENCE: no uploaded storage object exists at ' || v_path;
+  end if;
+  if v_obj.sz is distinct from p_file_size_bytes::text then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: stated file size does not match the stored object';
+  end if;
+  if lower(btrim(coalesce(v_obj.mt, ''))) <> 'application/pdf' then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: the stored object is not application/pdf';
+  end if;
+  select a.id, a.content_sha256, a.is_active,
+         exists (select 1 from regulatory.product_document pd where pd.product_id = p_product_id
+                  and pd.document_asset_id = a.id and pd.document_purpose = 'SUPPORTING_DOCUMENT' and pd.is_current) as is_current
+    into v_existing from regulatory.document_asset a where a.storage_bucket = 'eaushadhi-evidence' and a.storage_path = v_path;
+  if found then
+    if v_existing.content_sha256 is distinct from lower(p_content_sha256) then
+      raise exception using errcode = 'P0001', message = 'INVALID_TRANSITION: this storage path is already registered with different content';
+    end if;
+    if v_existing.is_current and v_existing.is_active then
+      return jsonb_build_object('success', true, 'product_id', p_product_id, 'stage', 'ATTACHMENTS', 'resulting_row_version', null,
+        'validation_result', jsonb_build_object('valid', true), 'blockers', '[]'::jsonb,
+        'resulting_status', regulatory.eaushadhi_support_doc_state_v1(v_existing.id),
+        'integrity_state', regulatory.eaushadhi_support_doc_state_v1(v_existing.id),
+        'document_asset_id', v_existing.id, 'replayed', true, 'audit_event_id', null);
+    end if;
+  end if;
+
+  select pd.document_asset_id into v_current from regulatory.product_document pd
+   where pd.product_id = p_product_id and pd.document_purpose = 'SUPPORTING_DOCUMENT' and pd.is_current;
+  if v_current is distinct from p_expected_current_asset_id then
+    raise exception using errcode = 'P0001', message = 'STALE_ROW_VERSION: the current supporting document changed; reload and retry';
+  end if;
+
+  insert into regulatory.document_asset(document_type, storage_bucket, storage_path, original_file_name, mime_type,
+        file_size_bytes, content_sha256, generation_status, is_active, metadata_json, created_by)
+  values ('OTHER', 'eaushadhi-evidence', v_path, p_original_file_name, 'application/pdf', p_file_size_bytes,
+          lower(p_content_sha256), 'SOURCE', true,
+          jsonb_build_object('registered_via', 'rpc_eaushadhi_register_supporting_document_v1', 'support_kind', 'SHELF_LIFE',
+                             'integrity_status', 'UNVERIFIED_BYTES', 'claimed_sha256', lower(p_content_sha256),
+                             'storage_object_id', v_obj.id, 'storage_object_version', v_obj.version,
+                             'idempotency_key', p_idempotency_key, 'reason', btrim(p_reason)), v_actor)
+  on conflict (storage_bucket, storage_path) do update set is_active = true
+  returning id into v_asset;
+  update regulatory.product_document set is_current = false
+   where product_id = p_product_id and document_purpose = 'SUPPORTING_DOCUMENT' and is_current and document_asset_id <> v_asset;
+  insert into regulatory.product_document(product_id, document_asset_id, document_purpose, is_current, mapping_notes, created_by)
+  values (p_product_id, v_asset, 'SUPPORTING_DOCUMENT', true, btrim(p_reason), v_actor)
+  on conflict (product_id, document_asset_id, document_purpose) do update set is_current = true, mapping_notes = excluded.mapping_notes;
+
+  v_resp := jsonb_build_object('success', true, 'product_id', p_product_id, 'stage', 'ATTACHMENTS', 'resulting_row_version', null,
+    'validation_result', jsonb_build_object('valid', true), 'blockers', '[]'::jsonb,
+    'resulting_status', 'REGISTERED_UNVERIFIED', 'integrity_state', regulatory.eaushadhi_support_doc_state_v1(v_asset),
+    'document_asset_id', v_asset, 'replaced_asset_id', v_current, 'actor_user_id', v_actor, 'replayed', false);
+  insert into regulatory.audit_event(entity_schema, entity_table, entity_key, action, new_data, actor_user_id, application_name)
+  values ('public', 'eaushadhi_supporting_document', p_product_id::text, 'INSERT', v_resp || jsonb_build_object('event', 'REGISTER_SUPPORTING_DOCUMENT'), v_actor, current_setting('application_name', true))
+  returning id into v_audit;
+  return v_resp || jsonb_build_object('audit_event_id', v_audit);
+end
+$function$;
+revoke all on function public.rpc_eaushadhi_register_supporting_document_v1(p_product_id integer, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_expected_current_asset_id bigint, p_reason text, p_idempotency_key uuid) from public, anon, authenticated, service_role;
+grant execute on function public.rpc_eaushadhi_register_supporting_document_v1(p_product_id integer, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_expected_current_asset_id bigint, p_reason text, p_idempotency_key uuid) to authenticated;
+grant execute on function public.rpc_eaushadhi_register_supporting_document_v1(p_product_id integer, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_expected_current_asset_id bigint, p_reason text, p_idempotency_key uuid) to service_role;
+CREATE OR REPLACE FUNCTION public.rpc_eaushadhi_support_doc_byte_check_target_v1(p_product_id integer, p_asset_id bigint)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'regulatory', 'storage', 'public', 'pg_temp'
+AS $function$
+  select jsonb_build_object('product_id', pd.product_id, 'asset_id', a.id, 'bucket', a.storage_bucket, 'path', a.storage_path,
+    'storage_object_id', a.metadata_json->>'storage_object_id', 'storage_object_version', a.metadata_json->>'storage_object_version',
+    'file_size_bytes', a.file_size_bytes, 'claimed_sha256', a.content_sha256, 'is_active', a.is_active,
+    'integrity_status', coalesce(a.metadata_json->>'integrity_status', 'UNVERIFIED_BYTES'),
+    'state', regulatory.eaushadhi_support_doc_state_v1(a.id))
+  from regulatory.product_document pd join regulatory.document_asset a on a.id = pd.document_asset_id
+  where pd.product_id = p_product_id and pd.document_asset_id = p_asset_id and pd.document_purpose = 'SUPPORTING_DOCUMENT' and pd.is_current
+$function$;
+revoke all on function public.rpc_eaushadhi_support_doc_byte_check_target_v1(p_product_id integer, p_asset_id bigint) from public, anon, authenticated, service_role;
+grant execute on function public.rpc_eaushadhi_support_doc_byte_check_target_v1(p_product_id integer, p_asset_id bigint) to service_role;
+CREATE OR REPLACE FUNCTION public.rpc_eaushadhi_support_doc_record_byte_check_v1(p_product_id integer, p_asset_id bigint, p_actor uuid, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_computed_size bigint)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    begin
+      -- a missing actor is rejected by the recorder's own validation (error precedence unchanged); a present actor must hold the responsibility
+      if p_actor is not null then perform regulatory.eaushadhi_require_responsibility_v1(p_actor, 'DOCUMENT_EDITOR'); end if;
+      return regulatory.eaushadhi_support_doc_record_byte_check_v1(p_asset_id, p_object_id, p_object_version, p_computed_sha256, p_computed_size, p_product_id, p_actor);
+    end $function$;
+revoke all on function public.rpc_eaushadhi_support_doc_record_byte_check_v1(p_product_id integer, p_asset_id bigint, p_actor uuid, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_computed_size bigint) from public, anon, authenticated, service_role;
+grant execute on function public.rpc_eaushadhi_support_doc_record_byte_check_v1(p_product_id integer, p_asset_id bigint, p_actor uuid, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_computed_size bigint) to service_role;
+drop function regulatory.eaushadhi_readiness_json_v1(regulatory.v_eaushadhi_server_readiness_v1);
+drop view regulatory.v_eaushadhi_server_readiness_v1;
+create view regulatory.v_eaushadhi_server_readiness_v1 as
 WITH univ AS (
          SELECT product_dossier.product_id
            FROM regulatory.product_dossier
@@ -1581,6 +1823,9 @@ WITH univ AS (
             END
         END AS next_required_action
    FROM w;
+revoke all on regulatory.v_eaushadhi_server_readiness_v1 from public, anon, authenticated;
+grant all on regulatory.v_eaushadhi_server_readiness_v1 to postgres;
+grant select, insert, update, delete on regulatory.v_eaushadhi_server_readiness_v1 to service_role;
 -- 4. functions the migration added. The three renamed originals are renamed BACK (not dropped and recreated): the readiness view holds a dependency on the renamed function by identity.
 drop function regulatory.eaushadhi_qc_preparation_review_v1(p_payload jsonb);
 alter function regulatory.eaushadhi_qc_preparation_review_study_v1(p_payload jsonb) rename to eaushadhi_qc_preparation_review_v1;
@@ -2342,6 +2587,81 @@ begin
 end $function$;
 revoke all on function regulatory.eaushadhi_qc_report_reserve_v1(p_product_id integer, p_preparation_id uuid, p_expected_row_version bigint, p_actor uuid) from public, anon, authenticated, service_role;
 grant execute on function regulatory.eaushadhi_qc_report_reserve_v1(p_product_id integer, p_preparation_id uuid, p_expected_row_version bigint, p_actor uuid) to service_role;
+CREATE OR REPLACE FUNCTION regulatory.eaushadhi_readiness_json_v1(r regulatory.v_eaushadhi_server_readiness_v1)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'regulatory', 'public', 'pg_temp'
+AS $function$
+  select jsonb_build_object(
+    'product_id', r.product_id,
+    'canonical_product_name', r.canonical_product_name,
+    'licence_identity', jsonb_build_object(
+        'product_id', r.product_id, 'portal_product_name', r.portal_product_name,
+        'in_dossier_scope', r.in_dossier_scope, 'in_licensed_scope', r.in_licensed_scope,
+        'product_record_exists', r.product_exists, 'duplicate_name_count', r.name_count,
+        'identity_ok', r.id_ok, 'dossier_status', r.dossier_status,
+        'approved_product_copy_current', r.copy_present, 'licence_number_source', 'NOT_MODELLED_IN_SCHEMA'),
+    'system_of_medicine', r.system_of_medicine,
+    'classification', r.classification,
+    'source_status', r.source_status,
+    'attachment_status', jsonb_build_object(
+        'required_count', r.att_required, 'complete_count', r.att_complete,
+        'approved_product_copy', case when r.copy_ok then 'REGISTERED' when r.copy_present then 'INTEGRITY_UNVERIFIED' else 'MISSING' end,
+        'approved_product_copy_integrity', case when r.copy_ok then 'CLAIMED_DIGEST_ONLY_NOT_BYTE_VERIFIED' else null end,
+        'shelf_life_support_document', case when not r.is_proprietary then 'NOT_REQUIRED'
+              when r.support_present then r.support_state else 'MISSING' end,
+        'shelf_life_support_document_integrity', case when not r.is_proprietary then null when r.support_present then r.support_state else 'MISSING' end,
+        'blockers', regulatory.eaushadhi_blockers_json_v1(r.att_blockers)),
+    'terminology_status', r.terminology_status,
+    'terminology_detail', jsonb_build_object('lines', r.line_count, 'verified', r.terminology_verified_lines,
+        'candidate_only', r.terminology_candidate_lines, 'missing', r.terminology_missing_lines),
+    'verification_status', r.verification_status,
+    'approval_status', r.approval_status,
+    'product_details', jsonb_build_object(
+        'stage', 'PRODUCT_DETAILS', 'applicable', true, 'preparation_status', r.pd_prep,
+        'validation_status', r.pd_validation, 'approval_status', r.pd_approval, 'portal_ready', r.pd_portal_ready,
+        'portal_status', r.pd_portal_status, 'required_count', r.pd_required, 'complete_count', r.pd_complete,
+        'verified_count', r.pd_verified, 'in_review_count', r.pd_in_review,
+        'blockers', regulatory.eaushadhi_blockers_json_v1(r.pd_blockers),
+        'active_run_id', r.pd_active_run_id, 'last_outcome', r.pd_last_outcome,
+        'portal_verified_at', r.pd_portal_verified_at, 'evidence_reference', r.pd_evidence_reference,
+        'row_version', r.pd_row_version, 'content_hash', null,
+        'data_ready', r.pd_portal_ready, 'execution_authorized', r.gate_enabled, 'executable', (r.pd_portal_ready and r.gate_enabled)),
+    'composition', jsonb_build_object(
+        'stage', 'COMPOSITION', 'applicable', true, 'preparation_status', r.cp_prep,
+        'validation_status', r.cp_validation, 'approval_status', r.cp_approval, 'portal_ready', r.cp_portal_ready,
+        'portal_status', r.cp_portal_status, 'required_count', r.cp_required, 'complete_count', r.cp_complete,
+        'verified_count', r.cp_verified, 'in_review_count', r.cp_in_review,
+        'blockers', regulatory.eaushadhi_blockers_json_v1(r.cp_blockers),
+        'active_run_id', r.cp_active_run_id, 'last_outcome', r.cp_last_outcome,
+        'portal_verified_at', r.cp_portal_verified_at, 'evidence_reference', r.cp_evidence_reference,
+        'row_version', r.cp_row_version, 'content_hash', r.cp_content_hash,
+        'governed_line_count', r.cp_governed_line_count, 'portal_match_count', r.cp_portal_match_count,
+        'data_ready', r.cp_portal_ready, 'execution_authorized', r.gate_enabled, 'executable', (r.cp_portal_ready and r.gate_enabled)),
+    'qc_register', jsonb_build_object(
+        'stage', 'QC_REGISTER', 'applicable', true, 'preparation_status', r.qc_prep,
+        'validation_status', r.qc_validation, 'approval_status', r.qc_approval, 'portal_ready', r.qc_portal_ready,
+        'portal_status', r.qc_portal_status, 'required_count', r.qc_required, 'complete_count', r.qc_complete,
+        'verified_count', r.qc_verified, 'in_review_count', r.qc_in_review,
+        'blockers', regulatory.eaushadhi_blockers_json_v1(r.qc_blockers),
+        'active_run_id', r.qc_active_run_id, 'last_outcome', r.qc_last_outcome,
+        'portal_verified_at', r.qc_portal_verified_at, 'evidence_reference', r.qc_evidence_reference,
+        'row_version', r.qc_row_version, 'content_hash', r.qc_content_hash,
+        'readiness_status', r.qc_readiness_status, 'provisional_laboratory', r.qc_provisional_lab,
+        'data_ready', r.qc_portal_ready, 'execution_authorized', r.gate_enabled, 'executable', (r.qc_portal_ready and r.gate_enabled)),
+    'overall_status', r.overall_status,
+    'portal_ready', r.portal_ready,
+    'blockers', regulatory.eaushadhi_blockers_json_v1(r.blockers),
+    'next_required_action', r.next_required_action,
+    'row_version', r.wf_rv,
+    'content_hash', jsonb_build_object('product_details', null, 'composition', r.cp_content_hash, 'qc_register', r.qc_content_hash),
+    'evidence_timestamps', jsonb_build_object('product_details_portal_verified_at', r.pd_portal_verified_at,
+        'composition_portal_verified_at', r.cp_portal_verified_at, 'qc_register_portal_verified_at', r.qc_portal_verified_at)
+  )
+$function$;
+revoke all on function regulatory.eaushadhi_readiness_json_v1(r regulatory.v_eaushadhi_server_readiness_v1) from public, anon, authenticated, service_role;
+grant execute on function regulatory.eaushadhi_readiness_json_v1(r regulatory.v_eaushadhi_server_readiness_v1) to service_role;
 CREATE OR REPLACE FUNCTION regulatory.eaushadhi_storage_write_allowed_v1(p_name text)
  RETURNS boolean
  LANGUAGE sql
@@ -2354,6 +2674,99 @@ $function$;
 revoke all on function regulatory.eaushadhi_storage_write_allowed_v1(p_name text) from public, anon, authenticated, service_role;
 grant execute on function regulatory.eaushadhi_storage_write_allowed_v1(p_name text) to authenticated;
 grant execute on function regulatory.eaushadhi_storage_write_allowed_v1(p_name text) to service_role;
+CREATE OR REPLACE FUNCTION regulatory.eaushadhi_support_doc_record_byte_check_v1(p_asset_id bigint, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_size_bytes bigint, p_product_id integer DEFAULT NULL::integer, p_actor uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'regulatory', 'storage', 'public', 'pg_temp'
+AS $function$
+declare
+  a regulatory.document_asset%rowtype; o record; v_ok boolean; v_sha text := lower(coalesce(p_computed_sha256, '')); v_audit bigint; v_prior text;
+begin
+  if p_asset_id is null or p_object_id is null or p_object_version is null or v_sha !~ '^[0-9a-f]{64}$' or p_size_bytes is null or p_size_bytes <= 0 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: asset, object id, object version, computed digest and size are required';
+  end if;
+  select * into a from regulatory.document_asset where id = p_asset_id for update;
+  if not found or not exists (select 1 from regulatory.product_document pd where pd.document_asset_id = a.id and pd.document_purpose = 'SUPPORTING_DOCUMENT') then
+    raise exception using errcode = 'P0002', message = 'NOT_FOUND: supporting document asset not found';
+  end if;
+  if not a.is_active then
+    raise exception using errcode = 'P0001', message = 'INVALID_TRANSITION: the asset is not active';
+  end if;
+  -- bind the check to the exact CURRENT supporting document (and, when supplied, the exact product)
+  if not exists (select 1 from regulatory.product_document pd
+                  where pd.document_asset_id = a.id and pd.document_purpose = 'SUPPORTING_DOCUMENT' and pd.is_current
+                    and (p_product_id is null or pd.product_id = p_product_id)) then
+    raise exception using errcode = 'P0001', message = 'INVALID_TRANSITION: the asset is not the current supporting document of this product';
+  end if;
+  select so.id, so.bucket_id, so.name, so.version, so.metadata->>'size' as sz, so.archived_at, coalesce(so.is_delete_marker, false) as del
+    into o from storage.objects so where so.id = p_object_id;
+  if not found or o.del or o.archived_at is not null then
+    raise exception using errcode = 'P0001', message = 'OBJECT_CHANGED: the storage object no longer exists';
+  end if;
+  if o.id is distinct from nullif(a.metadata_json->>'storage_object_id','')::uuid or o.bucket_id is distinct from a.storage_bucket
+     or o.name is distinct from a.storage_path or o.version is distinct from p_object_version
+     or o.version is distinct from a.metadata_json->>'storage_object_version'
+     or o.sz is distinct from p_size_bytes::text or p_size_bytes is distinct from a.file_size_bytes then
+    raise exception using errcode = 'P0001', message = 'OBJECT_CHANGED: the object differs from the registered object';
+  end if;
+  v_prior := a.metadata_json->>'integrity_status';
+  if v_prior in ('VERIFIED_BYTES', 'BYTES_MISMATCH') then
+    if (v_prior = 'VERIFIED_BYTES') = (v_sha = a.content_sha256) and coalesce(a.metadata_json->>'computed_sha256', a.metadata_json->>'verified_sha256') = v_sha then
+      return jsonb_build_object('success', true, 'asset_id', a.id, 'integrity_status', v_prior, 'replayed', true);
+    end if;
+    raise exception using errcode = 'P0001', message = 'INVALID_TRANSITION: the byte check was already recorded with a different result';
+  end if;
+  v_ok := (v_sha = a.content_sha256);
+  update regulatory.document_asset set
+      generation_status = case when v_ok then 'VERIFIED' else 'FAILED' end,
+      metadata_json = metadata_json || jsonb_build_object(
+        'integrity_status', case when v_ok then 'VERIFIED_BYTES' else 'BYTES_MISMATCH' end,
+        'computed_sha256', v_sha, 'bytes_checked_at', now(),
+        'verified_sha256', case when v_ok then v_sha else null end,
+        'verified_size_bytes', case when v_ok then p_size_bytes else null end,
+        'verified_object_id', case when v_ok then o.id else null end,
+        'verified_object_version', case when v_ok then o.version else null end)
+    where id = a.id;
+  insert into regulatory.audit_event(entity_schema, entity_table, entity_key, action, new_data, actor_user_id, application_name)
+  values ('public', 'eaushadhi_supporting_document', a.id::text, 'UPDATE',
+          jsonb_build_object('event', case when v_ok then 'SUPPORT_DOC_BYTES_VERIFIED' else 'SUPPORT_DOC_BYTES_MISMATCH' end,
+                             'asset_id', a.id, 'claimed_sha256', a.content_sha256, 'computed_sha256', v_sha, 'size_bytes', p_size_bytes,
+                             'object_id', o.id, 'object_version', o.version, 'product_id', p_product_id),
+          p_actor, current_setting('application_name', true))
+  returning id into v_audit;
+  return jsonb_build_object('success', true, 'asset_id', a.id, 'integrity_status', case when v_ok then 'VERIFIED_BYTES' else 'BYTES_MISMATCH' end,
+                            'replayed', false, 'audit_event_id', v_audit);
+end
+$function$;
+revoke all on function regulatory.eaushadhi_support_doc_record_byte_check_v1(p_asset_id bigint, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_size_bytes bigint, p_product_id integer, p_actor uuid) from public, anon, authenticated, service_role;
+grant execute on function regulatory.eaushadhi_support_doc_record_byte_check_v1(p_asset_id bigint, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_size_bytes bigint, p_product_id integer, p_actor uuid) to service_role;
+CREATE OR REPLACE FUNCTION regulatory.eaushadhi_support_doc_state_v1(p_asset_id bigint)
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'regulatory', 'storage', 'pg_temp'
+AS $function$
+  select case
+    when a.id is null then 'MISSING'
+    when not a.is_active or a.content_sha256 is null then 'INACTIVE'
+    when a.generation_status = 'FAILED' then 'BYTES_MISMATCH'
+    when o.id is null or coalesce(o.is_delete_marker, false) or o.archived_at is not null then 'OBJECT_MISSING'
+    when o.bucket_id is distinct from a.storage_bucket or o.name is distinct from a.storage_path
+      or o.version is distinct from a.metadata_json->>'storage_object_version'
+      or (o.metadata->>'size') is distinct from a.file_size_bytes::text then 'OBJECT_CHANGED'
+    when a.generation_status = 'VERIFIED'
+      and a.metadata_json->>'verified_sha256' = a.content_sha256
+      and a.metadata_json->>'verified_size_bytes' = a.file_size_bytes::text
+      and a.metadata_json->>'verified_object_version' = o.version then 'VERIFIED'
+    else 'REGISTERED_UNVERIFIED' end
+  from (select 1) one
+  left join regulatory.document_asset a on a.id = p_asset_id
+  left join storage.objects o on o.id = case when a.metadata_json->>'storage_object_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                           then (a.metadata_json->>'storage_object_id')::uuid end
+$function$;
+revoke all on function regulatory.eaushadhi_support_doc_state_v1(p_asset_id bigint) from public, anon, authenticated, service_role;
+grant execute on function regulatory.eaushadhi_support_doc_state_v1(p_asset_id bigint) to service_role;
 CREATE OR REPLACE FUNCTION public.rpc_eaushadhi_document_upload_contract(p_product_id integer, p_document_purpose text, p_extension text DEFAULT 'pdf'::text)
  RETURNS TABLE(product_id integer, document_purpose text, version_no integer, expected_file_name text, expected_storage_path text, extension text)
  LANGUAGE plpgsql
@@ -2423,6 +2836,124 @@ $function$;
 revoke all on function public.rpc_eaushadhi_document_upload_contract(p_product_id integer, p_document_purpose text, p_extension text) from public, anon, authenticated, service_role;
 grant execute on function public.rpc_eaushadhi_document_upload_contract(p_product_id integer, p_document_purpose text, p_extension text) to authenticated;
 grant execute on function public.rpc_eaushadhi_document_upload_contract(p_product_id integer, p_document_purpose text, p_extension text) to service_role;
+CREATE OR REPLACE FUNCTION public.rpc_eaushadhi_product_readiness_v1(p_product_id integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'regulatory', 'extensions', 'pg_temp'
+AS $function$
+declare v jsonb;
+begin
+  perform public.rpc_eaushadhi_require_permission(false);
+  if p_product_id is null or p_product_id <= 0 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: p_product_id must be a positive integer';
+  end if;
+  -- one statement = one snapshot for readiness and document identity
+  with
+  r as materialized (
+    select r0.product_id, r0.in_dossier_scope, r0.support_present, r0.support_state,
+           regulatory.eaushadhi_readiness_json_v1(r0) as j,
+           -- more than one readiness row for the product means the licensed classification is ambiguous: applicability stays unknown (fail closed)
+           case when count(*) over () > 1 then null else
+             case lower(btrim(coalesce(r0.classification, ''))) when 'proprietary' then true when 'classical' then false end end as applies
+      from regulatory.v_eaushadhi_server_readiness_v1 r0
+     where r0.product_id = p_product_id),
+  -- document actions exist only for an in-scope (registration-eligible) Proprietary product
+  maps as materialized (
+    select pd.document_asset_id as asset_id, pd.is_current
+      from r join regulatory.product_document pd on pd.product_id = r.product_id and pd.document_purpose = 'SUPPORTING_DOCUMENT'
+     where r.in_dossier_scope and r.applies is true),
+  cur as materialized (
+    select m.asset_id, a.id as aid, a.original_file_name, a.file_size_bytes, a.content_sha256, a.metadata_json,
+           regulatory.eaushadhi_support_doc_state_v1(m.asset_id) as live_state
+      from maps m left join regulatory.document_asset a on a.id = m.asset_id
+     where m.is_current),
+  reg as materialized (
+    select e.id, e.occurred_at, e.actor_user_id, e.new_data->>'document_asset_id' as asset_txt, e.new_data->>'replaced_asset_id' as replaced_txt
+      from r join regulatory.audit_event e
+        on e.entity_schema = 'public' and e.entity_table = 'eaushadhi_supporting_document' and e.entity_key = r.product_id::text
+     where r.in_dossier_scope and r.applies is true and e.new_data->>'event' = 'REGISTER_SUPPORTING_DOCUMENT'),
+  hist_all as (
+    select m.asset_id, a.original_file_name, lr.occurred_at as registered_at,
+           (select min(x.occurred_at) from reg x
+             where lr.id is not null and x.replaced_txt = m.asset_id::text and (x.occurred_at, x.id) > (lr.occurred_at, lr.id)) as superseded_at
+      from maps m
+      join regulatory.document_asset a on a.id = m.asset_id
+      left join lateral (select g.id, g.occurred_at from reg g where g.asset_txt = m.asset_id::text
+                          order by g.occurred_at desc, g.id desc limit 1) lr on true
+     where not m.is_current),
+  hist as materialized (
+    select * from hist_all order by superseded_at desc nulls last, registered_at desc nulls last, asset_id desc limit 20),
+  ver as materialized (
+    select e.id, e.occurred_at, e.actor_user_id, e.entity_key, e.new_data
+      from regulatory.audit_event e
+     where e.entity_schema = 'public' and e.entity_table = 'eaushadhi_supporting_document'
+       and e.entity_key = any (array(select asset_id::text from hist union all select asset_id::text from cur))
+       and e.new_data->>'event' in ('SUPPORT_DOC_BYTES_VERIFIED', 'SUPPORT_DOC_BYTES_MISMATCH')
+       and e.new_data->>'asset_id' = e.entity_key and e.new_data->>'product_id' = p_product_id::text),
+  rs as (
+    select r.*,
+      case
+        when not r.in_dossier_scope then 'SCOPE_UNCONFIRMED'
+        when r.applies is null then 'CLASSIFICATION_UNCONFIRMED'
+        when r.applies is false then null
+        when (select count(*) from cur) > 1 then 'CURRENT_MAPPING_CONFLICT'
+        when exists (select 1 from cur where aid is null) then 'ASSET_UNAVAILABLE'
+        when (select count(*) from cur) = 0 and r.support_present then 'CURRENT_MAPPING_CONFLICT'
+        when (select count(*) from cur) = 1 and not r.support_present then 'CURRENT_MAPPING_CONFLICT'
+        when exists (select 1 from cur c where c.live_state is distinct from r.support_state
+                       or (c.content_sha256 is not null and c.content_sha256 !~* '^[0-9a-f]{64}$')
+                       or c.file_size_bytes < 0 or jsonb_typeof(c.metadata_json) is distinct from 'object') then 'INTEGRITY_UNAVAILABLE'
+      end as reason
+      from r)
+  select jsonb_set(rs.j, '{attachment_status,supporting_document_detail}', jsonb_build_object(
+           'applies', rs.applies,
+           'available', rs.reason is null,
+           'unavailable_reason', rs.reason,
+           'current', case when rs.reason is null and rs.applies is true then
+             (select jsonb_build_object(
+                'asset_id', c.aid, 'original_file_name', c.original_file_name, 'file_size_bytes', c.file_size_bytes,
+                'claimed_sha256', c.content_sha256,
+                'registered_at', lr.occurred_at, 'registered_by_user_id', lr.actor_user_id,
+                'verified_at', vv.occurred_at, 'verified_by_user_id', vv.actor_user_id,
+                'verified_sha256', case when vv.id is not null then c.content_sha256 end,
+                'verified_size_bytes', case when vv.id is not null then c.file_size_bytes end)
+                from cur c
+                left join lateral (select g.occurred_at, g.actor_user_id from reg g where g.asset_txt = c.aid::text
+                                    order by g.occurred_at desc, g.id desc limit 1) lr on true
+                left join lateral (select e.id, e.occurred_at, e.actor_user_id from ver e
+                                    where rs.support_state = 'VERIFIED' and e.entity_key = c.aid::text
+                                      and e.new_data->>'event' = 'SUPPORT_DOC_BYTES_VERIFIED'
+                                      and c.metadata_json->>'bytes_checked_at' is not null
+                                      and c.metadata_json->>'verified_sha256' = c.content_sha256
+                                      and e.new_data->>'computed_sha256' = c.content_sha256
+                                      and c.metadata_json->>'verified_size_bytes' = c.file_size_bytes::text
+                                      and e.new_data->>'size_bytes' = c.file_size_bytes::text
+                                      and e.new_data->>'object_id' = c.metadata_json->>'verified_object_id'
+                                      and e.new_data->>'object_version' = c.metadata_json->>'verified_object_version'
+                                    order by e.occurred_at desc, e.id desc limit 1) vv on true
+                limit 1) end,
+           'history', case when rs.reason is null and rs.applies is true then
+             coalesce((select jsonb_agg(jsonb_build_object(
+                  'asset_id', h.asset_id, 'original_file_name', h.original_file_name,
+                  'registered_at', h.registered_at, 'superseded_at', h.superseded_at,
+                  'last_state', coalesce(
+                     (select case e.new_data->>'event' when 'SUPPORT_DOC_BYTES_VERIFIED' then 'VERIFIED' when 'SUPPORT_DOC_BYTES_MISMATCH' then 'BYTES_MISMATCH' end
+                        from ver e where e.entity_key = h.asset_id::text order by e.occurred_at desc, e.id desc limit 1),
+                     case when h.registered_at is not null then 'REGISTERED_UNVERIFIED' end))
+                  order by h.superseded_at desc nulls last, h.registered_at desc nulls last, h.asset_id desc) from hist h), '[]'::jsonb)
+             else '[]'::jsonb end))
+         || jsonb_build_object('as_of', now())
+    into v from rs;
+  if v is null then
+    raise exception using errcode = 'P0002', message = 'NOT_FOUND: product is not part of the licensed product population';
+  end if;
+  return v;
+end
+$function$;
+revoke all on function public.rpc_eaushadhi_product_readiness_v1(p_product_id integer) from public, anon, authenticated, service_role;
+grant execute on function public.rpc_eaushadhi_product_readiness_v1(p_product_id integer) to authenticated;
+grant execute on function public.rpc_eaushadhi_product_readiness_v1(p_product_id integer) to service_role;
 CREATE OR REPLACE FUNCTION public.rpc_eaushadhi_qc_prep_run_arm_v1(p_product_id integer, p_preparation_id uuid, p_expected_readiness_tuple text, p_provisional_lab_ack boolean, p_provisional_ack_note text, p_page_identity_evidence jsonb, p_before_list_evidence jsonb, p_derived_fact_ack boolean, p_derived_fact_ack_note text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -2680,6 +3211,150 @@ $function$;
 revoke all on function public.rpc_eaushadhi_register_approved_product_copy(p_product_id integer, p_storage_bucket text, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_mapping_notes text) from public, anon, authenticated, service_role;
 grant execute on function public.rpc_eaushadhi_register_approved_product_copy(p_product_id integer, p_storage_bucket text, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_mapping_notes text) to authenticated;
 grant execute on function public.rpc_eaushadhi_register_approved_product_copy(p_product_id integer, p_storage_bucket text, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_mapping_notes text) to service_role;
+CREATE OR REPLACE FUNCTION public.rpc_eaushadhi_register_supporting_document_v1(p_product_id integer, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_expected_current_asset_id bigint, p_reason text, p_idempotency_key uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'regulatory', 'pg_temp'
+AS $function$
+declare
+  v_actor uuid; v_class text; v_path text; v_current bigint; v_existing record; v_asset bigint; v_audit bigint; v_resp jsonb;
+  v_obj record; v_id_ok boolean;
+begin
+  v_actor := regulatory.eaushadhi_require_responsibility_v1(public.rpc_eaushadhi_require_permission(true), 'DOCUMENT_EDITOR');
+  perform regulatory.eaushadhi_ensure_working_rows_v1(p_product_id, v_actor);
+  if p_product_id is null or p_product_id <= 0 or p_idempotency_key is null then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: product id and idempotency key are required';
+  end if;
+  if p_reason is null or length(btrim(p_reason)) < 10 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: a reason of at least 10 characters is required';
+  end if;
+  if not exists (select 1 from regulatory.product_dossier d where d.product_id = p_product_id and d.scope_decision = 'IN_SCOPE') then
+    raise exception using errcode = 'P0002', message = 'NOT_FOUND: product is not an in-scope licensed product';
+  end if;
+  -- the canonical readiness projection is the only classification authority: a product whose identity or licensed
+  -- classification is unresolved (conflicting or ambiguous source records) is refused, never registered arbitrarily
+  select r.classification, r.id_ok into v_class, v_id_ok from regulatory.v_eaushadhi_server_readiness_v1 r where r.product_id = p_product_id;
+  if not found or v_id_ok is not true then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: product identity or licensed classification is unresolved (identity conflict); resolve it before registering evidence';
+  end if;
+  if lower(btrim(coalesce(v_class, ''))) <> 'proprietary' then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: a shelf-life support document applies to proprietary products only';
+  end if;
+  if p_original_file_name is null or p_original_file_name !~* '^[A-Za-z0-9_.-]{5,150}\.pdf$' then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: file name must be a governed .pdf name';
+  end if;
+  v_path := format('supporting-document/%s/%s', p_product_id, p_original_file_name);
+  if p_storage_path is distinct from v_path then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: storage path must equal ' || v_path;
+  end if;
+  if lower(btrim(coalesce(p_mime_type, ''))) <> 'application/pdf' then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: MIME type must be application/pdf';
+  end if;
+  if p_file_size_bytes is null or p_file_size_bytes <= 0 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: file size must be positive';
+  end if;
+  if p_content_sha256 is null or p_content_sha256 !~ '^[0-9a-fA-F]{64}$' then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: a SHA-256 digest is required';
+  end if;
+  if p_file_size_bytes > 20971520 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: file exceeds the 20 MiB bucket limit';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('eaushadhi:supporting-document:' || p_product_id::text, 0));
+  -- the object must actually exist at the governed location, with the stated size and type, before anything is recorded
+  select so.id, so.version, so.metadata->>'size' as sz, so.metadata->>'mimetype' as mt, so.archived_at, coalesce(so.is_delete_marker, false) as del
+    into v_obj from storage.objects so where so.bucket_id = 'eaushadhi-evidence' and so.name = v_path;
+  if not found or v_obj.del or v_obj.archived_at is not null then
+    raise exception using errcode = 'P0002', message = 'MISSING_EVIDENCE: no uploaded storage object exists at ' || v_path;
+  end if;
+  if v_obj.sz is distinct from p_file_size_bytes::text then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: stated file size does not match the stored object';
+  end if;
+  if lower(btrim(coalesce(v_obj.mt, ''))) <> 'application/pdf' then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: the stored object is not application/pdf';
+  end if;
+  select a.id, a.content_sha256, a.is_active,
+         exists (select 1 from regulatory.product_document pd where pd.product_id = p_product_id
+                  and pd.document_asset_id = a.id and pd.document_purpose = 'SUPPORTING_DOCUMENT' and pd.is_current) as is_current
+    into v_existing from regulatory.document_asset a where a.storage_bucket = 'eaushadhi-evidence' and a.storage_path = v_path;
+  if found then
+    if v_existing.content_sha256 is distinct from lower(p_content_sha256) then
+      raise exception using errcode = 'P0001', message = 'INVALID_TRANSITION: this storage path is already registered with different content';
+    end if;
+    if v_existing.is_current and v_existing.is_active then
+      return jsonb_build_object('success', true, 'product_id', p_product_id, 'stage', 'ATTACHMENTS', 'resulting_row_version', null,
+        'validation_result', jsonb_build_object('valid', true), 'blockers', '[]'::jsonb,
+        'resulting_status', regulatory.eaushadhi_support_doc_state_v1(v_existing.id),
+        'integrity_state', regulatory.eaushadhi_support_doc_state_v1(v_existing.id),
+        'document_asset_id', v_existing.id, 'replayed', true, 'audit_event_id', null);
+    end if;
+  end if;
+
+  select pd.document_asset_id into v_current from regulatory.product_document pd
+   where pd.product_id = p_product_id and pd.document_purpose = 'SUPPORTING_DOCUMENT' and pd.is_current;
+  if v_current is distinct from p_expected_current_asset_id then
+    raise exception using errcode = 'P0001', message = 'STALE_ROW_VERSION: the current supporting document changed; reload and retry';
+  end if;
+
+  insert into regulatory.document_asset(document_type, storage_bucket, storage_path, original_file_name, mime_type,
+        file_size_bytes, content_sha256, generation_status, is_active, metadata_json, created_by)
+  values ('OTHER', 'eaushadhi-evidence', v_path, p_original_file_name, 'application/pdf', p_file_size_bytes,
+          lower(p_content_sha256), 'SOURCE', true,
+          jsonb_build_object('registered_via', 'rpc_eaushadhi_register_supporting_document_v1', 'support_kind', 'SHELF_LIFE',
+                             'integrity_status', 'UNVERIFIED_BYTES', 'claimed_sha256', lower(p_content_sha256),
+                             'storage_object_id', v_obj.id, 'storage_object_version', v_obj.version,
+                             'idempotency_key', p_idempotency_key, 'reason', btrim(p_reason)), v_actor)
+  on conflict (storage_bucket, storage_path) do update set is_active = true
+  returning id into v_asset;
+  update regulatory.product_document set is_current = false
+   where product_id = p_product_id and document_purpose = 'SUPPORTING_DOCUMENT' and is_current and document_asset_id <> v_asset;
+  insert into regulatory.product_document(product_id, document_asset_id, document_purpose, is_current, mapping_notes, created_by)
+  values (p_product_id, v_asset, 'SUPPORTING_DOCUMENT', true, btrim(p_reason), v_actor)
+  on conflict (product_id, document_asset_id, document_purpose) do update set is_current = true, mapping_notes = excluded.mapping_notes;
+
+  v_resp := jsonb_build_object('success', true, 'product_id', p_product_id, 'stage', 'ATTACHMENTS', 'resulting_row_version', null,
+    'validation_result', jsonb_build_object('valid', true), 'blockers', '[]'::jsonb,
+    'resulting_status', 'REGISTERED_UNVERIFIED', 'integrity_state', regulatory.eaushadhi_support_doc_state_v1(v_asset),
+    'document_asset_id', v_asset, 'replaced_asset_id', v_current, 'actor_user_id', v_actor, 'replayed', false);
+  insert into regulatory.audit_event(entity_schema, entity_table, entity_key, action, new_data, actor_user_id, application_name)
+  values ('public', 'eaushadhi_supporting_document', p_product_id::text, 'INSERT', v_resp || jsonb_build_object('event', 'REGISTER_SUPPORTING_DOCUMENT'), v_actor, current_setting('application_name', true))
+  returning id into v_audit;
+  return v_resp || jsonb_build_object('audit_event_id', v_audit);
+end
+$function$;
+revoke all on function public.rpc_eaushadhi_register_supporting_document_v1(p_product_id integer, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_expected_current_asset_id bigint, p_reason text, p_idempotency_key uuid) from public, anon, authenticated, service_role;
+grant execute on function public.rpc_eaushadhi_register_supporting_document_v1(p_product_id integer, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_expected_current_asset_id bigint, p_reason text, p_idempotency_key uuid) to authenticated;
+grant execute on function public.rpc_eaushadhi_register_supporting_document_v1(p_product_id integer, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_expected_current_asset_id bigint, p_reason text, p_idempotency_key uuid) to service_role;
+CREATE OR REPLACE FUNCTION public.rpc_eaushadhi_support_doc_byte_check_target_v1(p_product_id integer, p_asset_id bigint)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'regulatory', 'storage', 'public', 'pg_temp'
+AS $function$
+  select jsonb_build_object('product_id', pd.product_id, 'asset_id', a.id, 'bucket', a.storage_bucket, 'path', a.storage_path,
+    'storage_object_id', a.metadata_json->>'storage_object_id', 'storage_object_version', a.metadata_json->>'storage_object_version',
+    'file_size_bytes', a.file_size_bytes, 'claimed_sha256', a.content_sha256, 'is_active', a.is_active,
+    'integrity_status', coalesce(a.metadata_json->>'integrity_status', 'UNVERIFIED_BYTES'),
+    'state', regulatory.eaushadhi_support_doc_state_v1(a.id))
+  from regulatory.product_document pd join regulatory.document_asset a on a.id = pd.document_asset_id
+  where pd.product_id = p_product_id and pd.document_asset_id = p_asset_id and pd.document_purpose = 'SUPPORTING_DOCUMENT' and pd.is_current
+$function$;
+revoke all on function public.rpc_eaushadhi_support_doc_byte_check_target_v1(p_product_id integer, p_asset_id bigint) from public, anon, authenticated, service_role;
+grant execute on function public.rpc_eaushadhi_support_doc_byte_check_target_v1(p_product_id integer, p_asset_id bigint) to service_role;
+CREATE OR REPLACE FUNCTION public.rpc_eaushadhi_support_doc_record_byte_check_v1(p_product_id integer, p_asset_id bigint, p_actor uuid, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_computed_size bigint)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+    begin
+      -- a missing actor is rejected by the recorder's own validation (error precedence unchanged); a present actor must hold the responsibility
+      if p_actor is not null then perform regulatory.eaushadhi_require_responsibility_v1(p_actor, 'DOCUMENT_EDITOR'); end if;
+      return regulatory.eaushadhi_support_doc_record_byte_check_v1(p_asset_id, p_object_id, p_object_version, p_computed_sha256, p_computed_size, p_product_id, p_actor);
+    end $function$;
+revoke all on function public.rpc_eaushadhi_support_doc_record_byte_check_v1(p_product_id integer, p_asset_id bigint, p_actor uuid, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_computed_size bigint) from public, anon, authenticated, service_role;
+grant execute on function public.rpc_eaushadhi_support_doc_record_byte_check_v1(p_product_id integer, p_asset_id bigint, p_actor uuid, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_computed_size bigint) to service_role;
 CREATE OR REPLACE FUNCTION public.rpc_eaushadhi_worklist_v1()
  RETURNS TABLE(product_id integer, product_name text, family text, medicine_class text, queue text, stage_overview text, stage_details text, stage_composition text, stage_actions text, stage_qc text, stage_evidence text, stage_readiness text, stage_portal text, stages_done integer, next_action text, next_stage text, blocking_reason text, composition_lines integer, composition_verified integer, open_issues integer, therapeutic_links integer, last_changed_at timestamp with time zone, last_changed_by uuid, category_name text, subcategory_name text, group_name text, sub_group_name text, source_sheet text)
  LANGUAGE plpgsql
@@ -2813,12 +3488,19 @@ do $post$ declare r record; begin
     ('regulatory', 'eaushadhi_qc_report_record_byte_check_v1', 'p_reservation_id uuid, p_actor uuid, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_computed_size bigint, p_pdf_header_ok boolean', '9d1558a6918234f3f8ebb8b2f9e6371f'),
     ('regulatory', 'eaushadhi_qc_report_register_v1', 'p_reservation_id uuid, p_expected_row_version bigint, p_object_id uuid, p_original_upload_file_name text, p_claimed_sha256 text, p_actor uuid', '374c52b8c35fbe78da30dfab8c2cd785'),
     ('regulatory', 'eaushadhi_qc_report_reserve_v1', 'p_product_id integer, p_preparation_id uuid, p_expected_row_version bigint, p_actor uuid', '638045b8b74b896aedffb480d20f6202'),
+    ('regulatory', 'eaushadhi_readiness_json_v1', 'r regulatory.v_eaushadhi_server_readiness_v1', '9a3b204117414ba4ba6e52b33d5b8567'),
     ('regulatory', 'eaushadhi_storage_write_allowed_v1', 'p_name text', 'b582ed76469cc39eeb23e1e0c63999b8'),
+    ('regulatory', 'eaushadhi_support_doc_record_byte_check_v1', 'p_asset_id bigint, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_size_bytes bigint, p_product_id integer, p_actor uuid', '92a0435779af317bcab8bc351a064493'),
+    ('regulatory', 'eaushadhi_support_doc_state_v1', 'p_asset_id bigint', 'f8c2eb865e0e9c8fc54125680c8c0ad3'),
     ('public', 'rpc_eaushadhi_document_upload_contract', 'p_product_id integer, p_document_purpose text, p_extension text', '8f96bf98faec8f71c721b3bcbbd75c23'),
+    ('public', 'rpc_eaushadhi_product_readiness_v1', 'p_product_id integer', '56e84cd80a1fd2194beea125c5dfd953'),
     ('public', 'rpc_eaushadhi_qc_prep_run_arm_v1', 'p_product_id integer, p_preparation_id uuid, p_expected_readiness_tuple text, p_provisional_lab_ack boolean, p_provisional_ack_note text, p_page_identity_evidence jsonb, p_before_list_evidence jsonb, p_derived_fact_ack boolean, p_derived_fact_ack_note text', '5c8114f37e3354d14e1a0122d4d885bd'),
     ('public', 'rpc_eaushadhi_qc_report_byte_check_target_v1', 'p_reservation_id uuid', 'a60967683efb2242947b36d909e4a093'),
     ('public', 'rpc_eaushadhi_qc_report_record_byte_check_v1', 'p_reservation_id uuid, p_actor uuid, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_computed_size bigint, p_pdf_header_ok boolean', 'b8244b6fa79214ae312482582cdbacf4'),
     ('public', 'rpc_eaushadhi_register_approved_product_copy', 'p_product_id integer, p_storage_bucket text, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_mapping_notes text', 'cc3b73d8a2586e7aef9d7ca7070463de'),
+    ('public', 'rpc_eaushadhi_register_supporting_document_v1', 'p_product_id integer, p_storage_path text, p_original_file_name text, p_mime_type text, p_file_size_bytes bigint, p_content_sha256 text, p_expected_current_asset_id bigint, p_reason text, p_idempotency_key uuid', '8d8063296e22d456cbae48d8a8a7adf5'),
+    ('public', 'rpc_eaushadhi_support_doc_byte_check_target_v1', 'p_product_id integer, p_asset_id bigint', 'b5f1e8d355a64743353eeb2c76ca71a4'),
+    ('public', 'rpc_eaushadhi_support_doc_record_byte_check_v1', 'p_product_id integer, p_asset_id bigint, p_actor uuid, p_object_id uuid, p_object_version text, p_computed_sha256 text, p_computed_size bigint', '84a5738c0570eaa22fffda20acd25d73'),
     ('public', 'rpc_eaushadhi_worklist_v1', '', '462e44d2e1646943a701c1f602a1a9a0')) t(ns, fn, idargs, src_md5) loop
     if not exists (select 1 from pg_proc p where p.pronamespace = r.ns::regnamespace and p.proname = r.fn and pg_get_function_identity_arguments(p.oid) = r.idargs and md5(p.prosrc) = r.src_md5) then
       raise exception 'ROLLBACK_POSTCONDITION: % % does not equal the pre-image', r.ns, r.fn; end if; end loop;

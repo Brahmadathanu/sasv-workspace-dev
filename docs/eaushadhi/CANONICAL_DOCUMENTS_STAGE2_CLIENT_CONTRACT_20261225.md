@@ -59,8 +59,8 @@ Cut from the R9–R20 tip `de55b8b8` with no rebase; two commits on top (`4b3019
 **Not done in this pass (stated precisely, not hidden)**
 1. Classical "Not applicable" protocol UI (hide study and report fields, minimal payload, "Report: not required" panel). The server already accepts, verifies, reopens and counts it (suite 25). Until the UI ships, a Classical product cannot be set to N/A from the screen.
 2. Study list and "Make this the portal-entry study" action (designation). The wrapper `designateEntryStudy` and its contract tests exist; the screen does not call it yet. Product 262 has exactly one study, so it is not needed for the 262 acceptance operation.
-3. Stability-report upload from the PWA stays read-only (it is an Electron-worker flow today, and no Electron release is authorised).
-4. The programme support-document UI stays until Stage 3 (132 blockers remain until then).
+3. ~~Stability-report upload from the PWA stays read-only.~~ **Superseded (revision 5): the Documents tab collects the report through the canonical lifecycle; the Electron report-upload route is removed.**
+4. ~~The programme support-document UI stays until Stage 3.~~ **Superseded (revision 5): the support document is obsolete and retired in Stage 1 and Stage 2; the stability report is collected once, in the Documents tab (consolidated receipt, section 0).**
 5. Product Details automation text (`PRODUCT_DETAILS_APPROVED_COPY_V01`, `product-details-field-map.js`) still names the pre-migration approved-copy file. It is a display string and a worker field-map constant used only by owner-supervised portal runs, which are server-gated; it must be generalised in the same Electron release that is eventually published.
 
 ## 7. Client compatibility matrix (what happens in each pairing)

@@ -169,6 +169,7 @@ end $guard$;`);
   lines.push(`alter table regulatory.document_asset drop constraint document_asset_type_check;`);
   lines.push(`update regulatory.document_asset set document_type = 'QC_TEST_REPORT' where document_type = 'STABILITY_REPORT';`);
   lines.push(`alter table regulatory.document_asset add constraint document_asset_type_check ${oldDefs.type};`);
+  lines.push(`alter table regulatory.product_document drop constraint product_document_purpose_check;`, `alter table regulatory.product_document add constraint product_document_purpose_check ${oldDefs.purpose};`);
   lines.push(`alter table regulatory.eaushadhi_qc_evidence_binding drop constraint eaushadhi_qc_evidence_binding_verified_size_bytes_check;`);
   lines.push(`alter table regulatory.eaushadhi_qc_evidence_binding add constraint eaushadhi_qc_evidence_binding_verified_size_bytes_check ${oldDefs.size};`);
   lines.push(`drop index regulatory.qc_doc_approved_copy_version_uk;`);
@@ -185,7 +186,17 @@ end $guard$;`);
   const vname = 'regulatory.eaushadhi_qc_readiness_v1(';
   if (oldDefs.view.split(vname).length !== 2) throw new Error('pre-image view does not call the readiness function exactly once');
   lines.push(`-- 3b. the programme readiness view returns to its production definition (bound to the original readiness function, which is renamed back in step 4)`);
-  lines.push(`create or replace view regulatory.v_eaushadhi_server_readiness_v1 as\n${oldDefs.view.trim().replace(vname, 'regulatory.eaushadhi_qc_readiness_study_v1(').replace(/;?\s*$/, ';')}`);
+  // the migration dropped the support-document functions and the view's support columns: the dropped functions return FIRST (the old view calls one of them), then the view is
+  // dropped and recreated (a view cannot regain columns in the middle), its one row-typed dependent function being dropped and restored with the other replaced functions below
+  const missing = restore.filter((f) => !post.has(f.sig)); const missingSigs = new Set(missing.map((f) => f.sig));
+  lines.push(`set local check_function_bodies = off;`);
+  for (const f of missing) {
+    lines.push(f.def.trim().replace(/;?\s*$/, ';'), `revoke all on function ${f.ns}.${f.proname}(${f.idargs}) from public, anon, authenticated, service_role;`);
+    for (const g of f.grantees.split(',').filter(Boolean)) lines.push(`grant execute on function ${f.ns}.${f.proname}(${f.idargs}) to ${g === '-' ? 'public' : g};`);
+  }
+  lines.push(`drop function regulatory.eaushadhi_readiness_json_v1(regulatory.v_eaushadhi_server_readiness_v1);`, `drop view regulatory.v_eaushadhi_server_readiness_v1;`);
+  lines.push(`create view regulatory.v_eaushadhi_server_readiness_v1 as\n${oldDefs.view.trim().replace(vname, 'regulatory.eaushadhi_qc_readiness_study_v1(').replace(/;?\s*$/, ';')}`);
+  lines.push(`revoke all on regulatory.v_eaushadhi_server_readiness_v1 from public, anon, authenticated;`, `grant all on regulatory.v_eaushadhi_server_readiness_v1 to postgres;`, `grant select, insert, update, delete on regulatory.v_eaushadhi_server_readiness_v1 to service_role;`);
   lines.push(`-- 4. functions the migration added. The three renamed originals are renamed BACK (not dropped and recreated): the readiness view holds a dependency on the renamed function by identity.`);
   for (const b of PAIRS) { const o = pre.get([...pre.keys()].find((k) => pre.get(k).proname === b + '_v1')); lines.push(`drop function ${o.ns}.${o.proname}(${o.idargs});`, `alter function ${o.ns}.${b}_study_v1(${o.idargs}) rename to ${o.proname};`); }
   for (const f of drop) lines.push(`drop function ${f.ns}.${f.proname}(${f.idargs});`);
@@ -217,6 +228,7 @@ const preSnap = snapshot(pre);
 const preFuncs = funcs(pre);
 const oldDefs = {
   type: q(pre, `select pg_get_constraintdef(oid) from pg_constraint where conname = 'document_asset_type_check'`),
+  purpose: q(pre, `select pg_get_constraintdef(oid) from pg_constraint where conname = 'product_document_purpose_check'`),
   size: q(pre, `select pg_get_constraintdef(oid) from pg_constraint where conname = 'eaushadhi_qc_evidence_binding_verified_size_bytes_check'`),
   fname: q(pre, `select pg_get_constraintdef(oid) from pg_constraint where conname = 'eaushadhi_qc_report_reservation_expected_file_name_check'`),
   view: q(pre, `select pg_get_viewdef('regulatory.v_eaushadhi_server_readiness_v1'::regclass)`).replace(/\r\n/g, '\n'),
@@ -278,36 +290,5 @@ else {
   if (r2.status === 0) same('second rollback also restores the pre-image exactly', snapshot(pre).catalog + snapshot(pre).rows, preSnap.catalog + preSnap.rows); else fail('second rollback failed: ' + (r2.stderr || '').slice(0, 400));
 }
 
-// ---- unrelated evidence recorded DURING the freeze must survive the rollback -----------------------------------------------------------------
-// Support-document registration and its byte check are not frozen (they write no table the rollback removes). Rehearsed: re-apply, register and byte-verify a
-// support document for another product while the freeze is active, then roll back. The rollback must succeed and keep that evidence untouched.
-{
-  forward(pre);
-  const sup = 'supporting-document/301/SUPPORT_P0301_V01.pdf';
-  const s = tryRun(pre, sqlFile(`begin;
-insert into storage.objects(bucket_id, name, version, metadata) values ('eaushadhi-evidence', '${sup}', 'v-sup', jsonb_build_object('size', 70, 'mimetype', 'application/pdf'));
-update regulatory.licensed_product_scope set subcategory_name = 'Proprietary' where product_id = 301;
-select test.login(test.u('editor'));
-select public.rpc_eaushadhi_register_supporting_document_v1(301, '${sup}', 'SUPPORT_P0301_V01.pdf', 'application/pdf', 70, repeat('7',64), null, 'support document registered during the freeze', gen_random_uuid());
-select test.logout();
-select public.rpc_eaushadhi_support_doc_record_byte_check_v1(301, (select document_asset_id from regulatory.product_document where product_id = 301 and document_purpose = 'SUPPORTING_DOCUMENT' and is_current),
-   test.u('editor'), (select id from storage.objects where name = '${sup}'), 'v-sup', repeat('7',64), 70);
-commit;\n`));
-  if (s.status !== 0) fail('support document during the freeze could not be registered and checked: ' + ((s.stderr || '') + (s.stdout || '')).slice(0, 500));
-  else {
-    ok('while the freeze is active a support document can be registered and byte-checked (a different product; it is not frozen)');
-    const supRows = `select md5(string_agg(to_jsonb(a)::text || to_jsonb(pd)::text, ',' order by a.id)) from regulatory.document_asset a join regulatory.product_document pd on pd.document_asset_id = a.id where a.storage_path = '${sup}'`;
-    const supBefore = q(pre, supRows);
-    const r3 = rb(pre);
-    if (r3.status !== 0) fail('rollback refused or failed with legitimate support evidence present: ' + (r3.stderr || '').slice(0, 500));
-    else {
-      ok('rollback succeeds with unrelated support-document evidence recorded during the freeze');
-      same('the support document, its link and its verification are byte-identical after the rollback', q(pre, supRows), supBefore);
-      const st = q(pre, `select a.generation_status || ':' || pd.is_current::text from regulatory.document_asset a join regulatory.product_document pd on pd.document_asset_id = a.id where a.storage_path = '${sup}'`);
-      if (st === 'VERIFIED:true') ok('...and it is still VERIFIED and current'); else fail('support evidence state after rollback: ' + st);
-      same('catalog after this rollback again equals the pre-image', snapshot(pre).catalog, preSnap.catalog);
-    }
-  }
-}
 if (bad) { console.error(`RESULT: FAIL (${bad})`); process.exit(1); }
 console.log(`RESULT: PASS (PostgreSQL ${major}: forward, rollback, exact pre-image restoration, re-application, boundary refusals)`);

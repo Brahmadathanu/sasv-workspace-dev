@@ -1337,7 +1337,20 @@ begin
 end $function$;
 
 -- 17e. the programme readiness view and the worklist read the one canonical N/A determination (a verified Classical N/A satisfies the QC requirement without a report or binding)
-create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
+-- RETIREMENT OF THE SHELF-LIFE SUPPORTING DOCUMENT (evidence-backed; see the consolidated receipt, section "Requirements"). The portal has no such upload (the only files it takes
+-- for a product are the Approved Product Copy and the QC Test Report); the owner's determination of 2026-12-24 supersedes the earlier A1 rule (a separate support document for Proprietary
+-- products): the stability report IS the shelf-life evidence. Nothing is lost: the guard below refuses to continue if any support-document row or stored object exists.
+do $retire_guard$
+begin
+  if exists (select 1 from regulatory.product_document where document_purpose = 'SUPPORTING_DOCUMENT')
+     or exists (select 1 from storage.objects where bucket_id = 'eaushadhi-evidence' and name like 'supporting-document/%') then
+    raise exception using errcode = '55000', message = 'RETIREMENT_REFUSED: support-document evidence exists; it must be reviewed and preserved before the support-document requirement is retired';
+  end if;
+end $retire_guard$;
+-- the readiness view loses its three support columns; the one function typed on the view row is dropped first and recreated below
+drop function regulatory.eaushadhi_readiness_json_v1(regulatory.v_eaushadhi_server_readiness_v1);
+drop view regulatory.v_eaushadhi_server_readiness_v1;
+create view regulatory.v_eaushadhi_server_readiness_v1 as
  WITH univ AS (
          SELECT product_dossier.product_id
            FROM regulatory.product_dossier
@@ -1410,9 +1423,7 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
         ), doc AS (
          SELECT pd.product_id,
             bool_or((pd.document_purpose = 'APPROVED_PRODUCT_COPY'::text)) AS copy_present,
-            bool_or(((pd.document_purpose = 'APPROVED_PRODUCT_COPY'::text) AND a.is_active AND (a.content_sha256 IS NOT NULL))) AS copy_ok,
-            bool_or((pd.document_purpose = 'SUPPORTING_DOCUMENT'::text)) AS support_present,
-            (array_agg(regulatory.eaushadhi_support_doc_state_v1(a.id) ORDER BY a.id DESC) FILTER (WHERE (pd.document_purpose = 'SUPPORTING_DOCUMENT'::text)))[1] AS support_state
+            bool_or(((pd.document_purpose = 'APPROVED_PRODUCT_COPY'::text) AND a.is_active AND (a.content_sha256 IS NOT NULL))) AS copy_ok
            FROM (regulatory.product_document pd
              JOIN regulatory.document_asset a ON ((a.id = pd.document_asset_id)))
           WHERE pd.is_current
@@ -1647,9 +1658,6 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
             COALESCE(g.enabled, false) AS gate_enabled,
             COALESCE(doc.copy_present, false) AS copy_present,
             COALESCE(doc.copy_ok, false) AS copy_ok,
-            COALESCE(doc.support_present, false) AS support_present,
-            ((doc.support_state = 'VERIFIED'::text) IS TRUE) AS support_ok,
-            COALESCE(doc.support_state, 'MISSING'::text) AS support_state,
             (lower(btrim(COALESCE(b.classification, ''::text))) = 'proprietary'::text) AS is_proprietary,
             pdc.details_prepared,
             pdc.class_prepared,
@@ -1756,9 +1764,6 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
             s.gate_enabled,
             s.copy_present,
             s.copy_ok,
-            s.support_present,
-            s.support_ok,
-            s.support_state,
             s.is_proprietary,
             s.details_prepared,
             s.class_prepared,
@@ -1862,19 +1867,11 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
             ((COALESCE(s.qs_status, ''::text) = 'PORTAL_VERIFIED'::text) OR s.qr_fully_verified) AS qc_pv,
             (COALESCE(s.wf_entry, ''::text) = ANY (ARRAY['PORTAL_VERIFIED'::text, 'SUBMITTED'::text])) AS pd_pv,
             (s.product_exists AND s.in_dossier_scope AND s.in_licensed_scope AND (s.name_count <= 1) AND (NOT s.lic_class_conflict) AND (NOT s.lic_system_conflict)) AS id_ok,
-            (
-                CASE
-                    WHEN s.copy_ok THEN 1
-                    ELSE 0
-                END +
-                CASE
-                    WHEN (s.is_proprietary AND s.support_ok) THEN 1
-                    ELSE 0
-                END) AS att_complete,
-                CASE
-                    WHEN s.is_proprietary THEN 2
-                    ELSE 1
-                END AS att_required,
+            CASE
+                WHEN s.copy_ok THEN 1
+                ELSE 0
+            END AS att_complete,
+            1 AS att_required,
             s.l_n AS cp_required
            FROM s
         ), y AS (
@@ -1902,9 +1899,6 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
             x.gate_enabled,
             x.copy_present,
             x.copy_ok,
-            x.support_present,
-            x.support_ok,
-            x.support_state,
             x.is_proprietary,
             x.details_prepared,
             x.class_prepared,
@@ -2014,9 +2008,6 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
             y.gate_enabled,
             y.copy_present,
             y.copy_ok,
-            y.support_present,
-            y.support_ok,
-            y.support_state,
             y.is_proprietary,
             y.details_prepared,
             y.class_prepared,
@@ -2165,9 +2156,6 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
             y2.gate_enabled,
             y2.copy_present,
             y2.copy_ok,
-            y2.support_present,
-            y2.support_ok,
-            y2.support_state,
             y2.is_proprietary,
             y2.details_prepared,
             y2.class_prepared,
@@ -2288,22 +2276,6 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
                         END,
                         CASE
                             WHEN (y2.copy_present AND (NOT y2.copy_ok)) THEN 'MISSING_DATA:ATTACHMENT_INTEGRITY_UNVERIFIED'::text
-                            ELSE NULL::text
-                        END,
-                        CASE
-                            WHEN (y2.is_proprietary AND (NOT y2.support_present)) THEN 'MISSING_DATA:SHELF_LIFE_SUPPORT_DOCUMENT_MISSING'::text
-                            ELSE NULL::text
-                        END,
-                        CASE
-                            WHEN (y2.is_proprietary AND y2.support_present AND (y2.support_state = 'INACTIVE'::text)) THEN 'MISSING_DATA:ATTACHMENT_INTEGRITY_UNVERIFIED'::text
-                            ELSE NULL::text
-                        END,
-                        CASE
-                            WHEN (y2.is_proprietary AND y2.support_present AND (y2.support_state = 'REGISTERED_UNVERIFIED'::text)) THEN 'PENDING_VERIFICATION:SHELF_LIFE_SUPPORT_DOCUMENT_BYTES_UNVERIFIED'::text
-                            ELSE NULL::text
-                        END,
-                        CASE
-                            WHEN (y2.is_proprietary AND y2.support_present AND (y2.support_state = ANY (ARRAY['BYTES_MISMATCH'::text, 'OBJECT_MISSING'::text, 'OBJECT_CHANGED'::text]))) THEN 'MISSING_DATA:SHELF_LIFE_SUPPORT_DOCUMENT_INTEGRITY_FAILED'::text
                             ELSE NULL::text
                         END]) c(c)
                   WHERE (c.c IS NOT NULL)
@@ -2451,9 +2423,6 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
             z.gate_enabled,
             z.copy_present,
             z.copy_ok,
-            z.support_present,
-            z.support_ok,
-            z.support_state,
             z.is_proprietary,
             z.details_prepared,
             z.class_prepared,
@@ -2575,9 +2544,6 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
             w0.gate_enabled,
             w0.copy_present,
             w0.copy_ok,
-            w0.support_present,
-            w0.support_ok,
-            w0.support_state,
             w0.is_proprietary,
             w0.details_prepared,
             w0.class_prepared,
@@ -2691,9 +2657,6 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
     att_complete,
     copy_present,
     copy_ok,
-    support_present,
-    support_ok,
-    support_state,
     is_proprietary,
     terminology_status,
     l_n AS line_count,
@@ -2825,7 +2788,6 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
                FROM unnest(w.all_blockers) b(b)
               WHERE ((b.b ~~ 'EXECUTION:%'::text) OR (b.b = 'STALE:SOURCE_CHANGED_AFTER_PORTAL_VERIFICATION'::text)))) THEN 'RECONCILE_PORTAL_OUTCOME'::text
             WHEN ((pd_prep <> 'PREPARED'::text) OR (cp_prep <> 'PREPARED'::text) OR (qc_prep <> 'PREPARED'::text)) THEN 'ENTER_PRODUCT_INFORMATION'::text
-            WHEN ((att_complete < att_required) AND copy_ok AND (support_state = 'REGISTERED_UNVERIFIED'::text)) THEN 'VERIFY_DOCUMENT_INTEGRITY'::text
             WHEN (att_complete < att_required) THEN 'REGISTER_REQUIRED_DOCUMENT'::text
             WHEN (terminology_status = ANY (ARRAY['MISSING_MAPPING'::text, 'CANDIDATE_ONLY'::text])) THEN 'VERIFY_TERMINOLOGY_MAPPING'::text
             WHEN (('STALE'::text = pd_approval) OR ('STALE'::text = cp_approval) OR ('STALE'::text = qc_approval)) THEN 'REVERIFY_CHANGED_CONTENT'::text
@@ -2848,6 +2810,101 @@ create or replace view regulatory.v_eaushadhi_server_readiness_v1 as
             END
         END AS next_required_action
    FROM w;
+revoke all on regulatory.v_eaushadhi_server_readiness_v1 from public, anon, authenticated;
+grant all on regulatory.v_eaushadhi_server_readiness_v1 to postgres;
+grant select, insert, update, delete on regulatory.v_eaushadhi_server_readiness_v1 to service_role;
+
+create function regulatory.eaushadhi_readiness_json_v1(r regulatory.v_eaushadhi_server_readiness_v1) returns jsonb
+language sql stable set search_path to 'regulatory', 'public', 'pg_temp' as $f$
+  select jsonb_build_object(
+    'product_id', r.product_id,
+    'canonical_product_name', r.canonical_product_name,
+    'licence_identity', jsonb_build_object(
+        'product_id', r.product_id, 'portal_product_name', r.portal_product_name,
+        'in_dossier_scope', r.in_dossier_scope, 'in_licensed_scope', r.in_licensed_scope,
+        'product_record_exists', r.product_exists, 'duplicate_name_count', r.name_count,
+        'identity_ok', r.id_ok, 'dossier_status', r.dossier_status,
+        'approved_product_copy_current', r.copy_present, 'licence_number_source', 'NOT_MODELLED_IN_SCHEMA'),
+    'system_of_medicine', r.system_of_medicine,
+    'classification', r.classification,
+    'source_status', r.source_status,
+    'attachment_status', jsonb_build_object(
+        'required_count', r.att_required, 'complete_count', r.att_complete,
+        'approved_product_copy', case when r.copy_ok then 'REGISTERED' when r.copy_present then 'INTEGRITY_UNVERIFIED' else 'MISSING' end,
+        'approved_product_copy_integrity', case when r.copy_ok then 'CLAIMED_DIGEST_ONLY_NOT_BYTE_VERIFIED' else null end,
+        'blockers', regulatory.eaushadhi_blockers_json_v1(r.att_blockers)),
+    'terminology_status', r.terminology_status,
+    'terminology_detail', jsonb_build_object('lines', r.line_count, 'verified', r.terminology_verified_lines,
+        'candidate_only', r.terminology_candidate_lines, 'missing', r.terminology_missing_lines),
+    'verification_status', r.verification_status,
+    'approval_status', r.approval_status,
+    'product_details', jsonb_build_object(
+        'stage', 'PRODUCT_DETAILS', 'applicable', true, 'preparation_status', r.pd_prep,
+        'validation_status', r.pd_validation, 'approval_status', r.pd_approval, 'portal_ready', r.pd_portal_ready,
+        'portal_status', r.pd_portal_status, 'required_count', r.pd_required, 'complete_count', r.pd_complete,
+        'verified_count', r.pd_verified, 'in_review_count', r.pd_in_review,
+        'blockers', regulatory.eaushadhi_blockers_json_v1(r.pd_blockers),
+        'active_run_id', r.pd_active_run_id, 'last_outcome', r.pd_last_outcome,
+        'portal_verified_at', r.pd_portal_verified_at, 'evidence_reference', r.pd_evidence_reference,
+        'row_version', r.pd_row_version, 'content_hash', null,
+        'data_ready', r.pd_portal_ready, 'execution_authorized', r.gate_enabled, 'executable', (r.pd_portal_ready and r.gate_enabled)),
+    'composition', jsonb_build_object(
+        'stage', 'COMPOSITION', 'applicable', true, 'preparation_status', r.cp_prep,
+        'validation_status', r.cp_validation, 'approval_status', r.cp_approval, 'portal_ready', r.cp_portal_ready,
+        'portal_status', r.cp_portal_status, 'required_count', r.cp_required, 'complete_count', r.cp_complete,
+        'verified_count', r.cp_verified, 'in_review_count', r.cp_in_review,
+        'blockers', regulatory.eaushadhi_blockers_json_v1(r.cp_blockers),
+        'active_run_id', r.cp_active_run_id, 'last_outcome', r.cp_last_outcome,
+        'portal_verified_at', r.cp_portal_verified_at, 'evidence_reference', r.cp_evidence_reference,
+        'row_version', r.cp_row_version, 'content_hash', r.cp_content_hash,
+        'governed_line_count', r.cp_governed_line_count, 'portal_match_count', r.cp_portal_match_count,
+        'data_ready', r.cp_portal_ready, 'execution_authorized', r.gate_enabled, 'executable', (r.cp_portal_ready and r.gate_enabled)),
+    'qc_register', jsonb_build_object(
+        'stage', 'QC_REGISTER', 'applicable', true, 'preparation_status', r.qc_prep,
+        'validation_status', r.qc_validation, 'approval_status', r.qc_approval, 'portal_ready', r.qc_portal_ready,
+        'portal_status', r.qc_portal_status, 'required_count', r.qc_required, 'complete_count', r.qc_complete,
+        'verified_count', r.qc_verified, 'in_review_count', r.qc_in_review,
+        'blockers', regulatory.eaushadhi_blockers_json_v1(r.qc_blockers),
+        'active_run_id', r.qc_active_run_id, 'last_outcome', r.qc_last_outcome,
+        'portal_verified_at', r.qc_portal_verified_at, 'evidence_reference', r.qc_evidence_reference,
+        'row_version', r.qc_row_version, 'content_hash', r.qc_content_hash,
+        'readiness_status', r.qc_readiness_status, 'provisional_laboratory', r.qc_provisional_lab,
+        'data_ready', r.qc_portal_ready, 'execution_authorized', r.gate_enabled, 'executable', (r.qc_portal_ready and r.gate_enabled)),
+    'overall_status', r.overall_status,
+    'portal_ready', r.portal_ready,
+    'blockers', regulatory.eaushadhi_blockers_json_v1(r.blockers),
+    'next_required_action', r.next_required_action,
+    'row_version', r.wf_rv,
+    'content_hash', jsonb_build_object('product_details', null, 'composition', r.cp_content_hash, 'qc_register', r.qc_content_hash),
+    'evidence_timestamps', jsonb_build_object('product_details_portal_verified_at', r.pd_portal_verified_at,
+        'composition_portal_verified_at', r.cp_portal_verified_at, 'qc_register_portal_verified_at', r.qc_portal_verified_at)
+  )
+$f$;
+
+-- the product readiness read is now a thin projection of the one readiness view (the document-detail block belonged to the retired support document)
+create or replace function public.rpc_eaushadhi_product_readiness_v1(p_product_id integer) returns jsonb
+language plpgsql stable security definer set search_path to 'public', 'regulatory', 'extensions', 'pg_temp' as $f$
+declare v jsonb;
+begin
+  perform public.rpc_eaushadhi_require_permission(false);
+  if p_product_id is null or p_product_id <= 0 then
+    raise exception using errcode = '22023', message = 'INVALID_INPUT: p_product_id must be a positive integer'; end if;
+  select regulatory.eaushadhi_readiness_json_v1(r0) || jsonb_build_object('as_of', now()) into v
+    from regulatory.v_eaushadhi_server_readiness_v1 r0 where r0.product_id = p_product_id;
+  if v is null then
+    raise exception using errcode = 'P0002', message = 'NOT_FOUND: product is not part of the licensed product population'; end if;
+  return v;
+end $f$;
+
+-- the retired support-document functions (production holds them from the 20261221 server release; no data was ever registered through them)
+drop function public.rpc_eaushadhi_register_supporting_document_v1(integer, text, text, text, bigint, text, bigint, text, uuid);
+drop function public.rpc_eaushadhi_support_doc_byte_check_target_v1(integer, bigint);
+drop function public.rpc_eaushadhi_support_doc_record_byte_check_v1(integer, bigint, uuid, uuid, text, text, bigint);
+drop function regulatory.eaushadhi_support_doc_record_byte_check_v1(bigint, uuid, text, text, bigint, integer, uuid);
+drop function regulatory.eaushadhi_support_doc_state_v1(bigint);
+-- and the category: a document purpose that no requirement uses is not kept (the guard above proved there is no row of it)
+alter table regulatory.product_document drop constraint product_document_purpose_check;
+alter table regulatory.product_document add constraint product_document_purpose_check check (document_purpose = any (array['APPROVED_PRODUCT_COPY'::text, 'LICENSE_SOURCE'::text]));
 
 CREATE OR REPLACE FUNCTION public.rpc_eaushadhi_worklist_v1()
  RETURNS TABLE(product_id integer, product_name text, family text, medicine_class text, queue text, stage_overview text, stage_details text, stage_composition text, stage_actions text, stage_qc text, stage_evidence text, stage_readiness text, stage_portal text, stages_done integer, next_action text, next_stage text, blocking_reason text, composition_lines integer, composition_verified integer, open_issues integer, therapeutic_links integer, last_changed_at timestamp with time zone, last_changed_by uuid, category_name text, subcategory_name text, group_name text, sub_group_name text, source_sheet text)

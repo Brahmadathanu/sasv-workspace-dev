@@ -56,7 +56,7 @@ select s || '.' || t || E'\\t' || count(*) || E'\\t' || coalesce(md5(string_agg(
 const snap = () => new Map(q(FP).split('\n').filter(Boolean).map((l) => { const [t, n, h] = l.split('\t'); return [t, { n: +n, h }]; }));
 const kv = (sql) => q(sql);
 
-const readinessBefore = kv(`select md5(string_agg(to_jsonb(v)::text, ',' order by (to_jsonb(v)->>'product_id'))) from regulatory.v_eaushadhi_server_readiness_v1 v`);
+const readinessBefore = kv(`select md5(string_agg((to_jsonb(v) - 'support_present' - 'support_ok' - 'support_state')::text, ',' order by (to_jsonb(v)->>'product_id'))) from regulatory.v_eaushadhi_server_readiness_v1 v where lower(coalesce(v.classification, '')) <> 'proprietary'`);
 const before = snap();
 const eventsBefore = kv(`select md5(string_agg(to_jsonb(e)::text, ',' order by event_id)) from regulatory.eaushadhi_qc_report_event e`);
 const asset1Before = kv(`select to_jsonb(a)::text from regulatory.document_asset a where document_type = 'APPROVED_PRODUCT_COPY' and storage_path like 'approved-product-copy/262/%'`);
@@ -155,8 +155,9 @@ for (const k of Object.keys(asset1Orig.metadata_json || {})) if (JSON.stringify(
 const again = psql(url, ['-v', 'ON_ERROR_STOP=1', '-f', path.join(migDir, '20261225100000_eaushadhi_canonical_documents_stage1.sql')]);
 if (again.status === 0) fail('a second application of the migration was NOT refused');
 else if (!/ALREADY_APPLIED/.test(again.stderr || '')) fail('second application failed for another reason: ' + (again.stderr || '').slice(0, 300));
-// (5) readiness view unchanged
-eq('readiness view unchanged', kv(`select md5(string_agg(to_jsonb(v)::text, ',' order by (to_jsonb(v)->>'product_id'))) from regulatory.v_eaushadhi_server_readiness_v1 v`), readinessBefore);
+// (5) readiness view unchanged for every product whose requirements did not change. The retired shelf-life support columns are dropped from the comparison, and Proprietary products are
+// excluded: by design they no longer carry a support-document requirement (their readiness is asserted in suite 24, R1-R7).
+eq('readiness view unchanged', kv(`select md5(string_agg((to_jsonb(v) - 'support_present' - 'support_ok' - 'support_state')::text, ',' order by (to_jsonb(v)->>'product_id'))) from regulatory.v_eaushadhi_server_readiness_v1 v where lower(coalesce(v.classification, '')) <> 'proprietary'`), readinessBefore);
 console.log(`tables compared: ${before.size}; authorised differences only: document_type relabel, document_kind/naming_epoch columns, ${asset[0] ? 'approved-copy reservation rows' : ''}`);
 if (bad) { console.error(`RESULT: FAIL (${bad})`); process.exit(1); }
 console.log('RESULT: PASS (every pre-existing row is unchanged except the authorised relabel and new columns; 262 evidence preserved)');

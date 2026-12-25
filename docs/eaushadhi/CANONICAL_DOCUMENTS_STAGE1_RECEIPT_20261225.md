@@ -58,7 +58,7 @@ After (migration section 17e), one determination everywhere:
 
 ## 6. Known limits and open items
 - Portal runs for N/A preparations are not supported in this release.
-- `rpc_eaushadhi_register_supporting_document_v1` (type `OTHER`, 20 MiB, unused in production) is untouched and retired in Stage 3.
+- **Superseded (revision 5, 2026-12-25): the shelf-life support document is retired inside this same unapplied migration**, not in Stage 3. Production holds zero support-document links and assets; the migration refuses to run (`RETIREMENT_REFUSED`) if any exist. The consolidated receipt, section 0, is authoritative.
 - Temporary mechanisms, each with purpose and removal: the write freeze (cutover window; lifted once, removed in Stage 3); the legacy approved-copy RPC stubs (block the old flow; dropped in Stage 3); the client's dual-mode capability probe (removed in the post-cutover cleanup commit). The renamed `*_study_v1` functions and the dispatcher are permanent layering, not a second truth: the dispatcher delegates to the study function.
 - Outstanding specification records: R-REG (regulatory citation for Proprietary-only applicability) and R-DATE.
 

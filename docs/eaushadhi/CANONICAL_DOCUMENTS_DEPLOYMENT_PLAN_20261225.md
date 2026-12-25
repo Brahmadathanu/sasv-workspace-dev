@@ -1,5 +1,7 @@
 # Coordinated Stage 1 deployment, Stage 2 client switch and rollback boundary (2026-12-25, revision 3)
 
+> **Revision 5 note (2026-12-25).** The migration SHA-256 is now `60ded043ba32835d6437fda31133c4c27ebb7aad08d3d3f3cb3207aab23917f8` and the rollback script SHA-256 `f1fb34853e26acdadadfa4ee69b9520ca32d1155dbfabc8688982796a52858f2`. The migration also retires the shelf-life support document (refusing to run if any support link or object exists; production has none) and the Edge function `eaushadhi-support-doc-verify` is no longer part of the deployment: only `eaushadhi-qc-report-verify` is deployed. Read-only check 1 gains: zero `SUPPORTING_DOCUMENT` links and zero `supporting-document/%` objects. Where this plan mentions support documents, the consolidated receipt, section 0, wins.
+
 > Supporting document. The single authoritative current status is `CANONICAL_DOCUMENTS_CONSOLIDATED_RECEIPT_20261225.md`; if the two ever differ, the receipt wins.
 
 **No step below is authorised.** Each numbered step needs its own explicit approval; the 30-minute figure is a target for the freeze, never a reason to skip a checkpoint.

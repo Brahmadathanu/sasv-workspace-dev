@@ -480,6 +480,18 @@ select test.ok('I12 the reservation either preceded it (version 3) or was refuse
   (select count(*) from _i4 where session_no = 2 and (result is not null or error like '23514: PREPARATION_NOT_DESIGNATED%')) = 1);
 select test.eq('I13 the head moved to the raced preparation', (select preparation_id from regulatory.eaushadhi_qc_entry_head where product_id = 2404), :'r1p'::uuid);
 
+-- ---- retirement of the shelf-life support document: one requirement (the stability report), no competing mechanism ----
+select test.ok('R1 the support-document functions are gone', not exists (select 1 from pg_proc where pronamespace::regnamespace::text in ('public','regulatory') and proname ~ 'support(ing)?_doc'));
+select test.ok('R2 no function or view still reads a support-document state', not exists (select 1 from pg_proc where pronamespace::regnamespace::text in ('public','regulatory') and prosrc ~* 'support_(ok|state|present)|shelf_life_support|SUPPORTING_DOCUMENT'));
+select test.ok('R3 the readiness view has no support column', not exists (select 1 from pg_attribute where attrelid = 'regulatory.v_eaushadhi_server_readiness_v1'::regclass and attnum > 0 and attname ~ 'support'));
+select test.raises('R4 a product document can no longer carry the retired purpose', $q$insert into regulatory.product_document(product_id, document_asset_id, document_purpose, is_current) values (2401, 1, 'SUPPORTING_DOCUMENT', false)$q$, '23514', '%product_document_purpose_check%');
+select test.eq('R5 one attachment is required for every product, Classical or Proprietary (the approved copy)', (select count(*) from regulatory.v_eaushadhi_server_readiness_v1 where att_required <> 1), 0::bigint);
+select test.ok('R6 the readiness payload no longer mentions a support document', not exists (select 1 from regulatory.v_eaushadhi_server_readiness_v1 r where regulatory.eaushadhi_readiness_json_v1(r)::text ~* 'support'));
+begin;
+select test.login(test.u('editor'));
+select test.ok('R7 the product readiness read returns the same single projection', (select public.rpc_eaushadhi_product_readiness_v1(2401) ? 'attachment_status') and not (select public.rpc_eaushadhi_product_readiness_v1(2401)::text ~* 'support'));
+commit;
+
 -- cleanup of the committed fixture rows (the runner also drops the database)
 set session_replication_role = replica;
 truncate regulatory.eaushadhi_qc_entry_head, regulatory.eaushadhi_qc_entry_designation_log, regulatory.eaushadhi_qc_study_identity, regulatory.eaushadhi_product_study_counter,
