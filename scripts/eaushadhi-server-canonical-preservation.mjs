@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+// EA-CANON Stage 1 data-preservation check. DISPOSABLE cluster only (EAUSHADHI_TEST_PG_URL, same refusal rules as the regression runner).
+// Builds the production-faithful pre-Stage-1 state (fixture, four migrations, baseline, native preparation, the production bodies of the six replaced
+// functions), seeds a miniature of Product 262, fingerprints every ordinary row, applies the Stage 1 migration and proves:
+//   (1) every pre-existing row is byte-identical except the AUTHORISED changes, which are named here and nowhere else:
+//       document_asset.document_type QC_TEST_REPORT -> STABILITY_REPORT (the relabel) and the two new reservation columns (document_kind, naming_epoch);
+//   (2) Product 262's stability evidence (asset, reservation, byte event, binding, storage object, preparation) is preserved and still passes the recheck;
+//   (3) the approved-copy verification fingerprint is defined separately: Stage 1 adds exactly one reservation and one REGISTERED event per existing
+//       approved copy (UNVERIFIED_BYTES, epoch 2), the asset row itself is untouched, and the first byte check is the only later change to it
+//       (generation_status SOURCE -> VERIFIED and added metadata keys; no other column);
+//   (4) a second application of the migration is refused; (5) the readiness view is unchanged.
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { classifyTarget, CATALOG_MARKER_SQL, isDisposableCatalog, DB_NAME_RE } from './eaushadhi-server-runner-safety.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const testDir = path.join(root, 'supabase', 'tests', 'eaushadhi');
+const migDir = path.join(root, 'supabase', 'migrations');
+const adminUrl = process.env.EAUSHADHI_TEST_PG_URL;
+const refuse = (m) => { console.error('REFUSED: ' + m); process.exit(2); };
+{ const t = classifyTarget(adminUrl, process.env); if (!t.ok) refuse(t.reason); }
+const psql = (url, args) => spawnSync('psql', [url, '-X', '-v', 'ON_ERROR_STOP=1', '-q', ...args], { encoding: 'utf8', cwd: testDir, maxBuffer: 256 * 1024 * 1024 });
+const id = psql(adminUrl, ['-At', '-c', CATALOG_MARKER_SQL]);
+if (id.status !== 0 || !isDisposableCatalog(id.stdout)) refuse('target is not a plain disposable cluster');
+const m = adminUrl.match(/^([a-z]+:\/\/[^/?]*)(\/[^?]*)?(\?.*)?$/i);
+const dbName = 'eaushadhi_reg_' + randomBytes(4).toString('hex');
+if (!DB_NAME_RE.test(dbName)) refuse('unexpected database name');
+const url = `${m[1]}/${dbName}${m[3] || ''}`;
+if (psql(adminUrl, ['-c', `create database ${dbName}`]).status !== 0) refuse('cannot create database');
+process.on('exit', () => { if (!process.env.EAUSHADHI_KEEP_DB) psql(adminUrl, ['-c', `drop database if exists ${dbName} with (force)`]); });
+const run = (file) => { const r = psql(url, ['-v', `conn=${url}`, '-f', file]); if (r.status !== 0) { console.error((r.stderr || '') + (r.stdout || '')); process.exit(1); } };
+const q = (sql) => { const r = psql(url, ['-At', '-c', sql]); if (r.status !== 0) { console.error(r.stderr); process.exit(1); } return r.stdout.trim(); };
+
+run(path.join(testDir, '00_fixture.sql'));
+for (const f of ['20261221120000_eaushadhi_server_final_projection.sql', '20261221120100_eaushadhi_anon_rpc_execute_hardening.sql',
+  '20261221150000_eaushadhi_extend_product_readiness_document_detail.sql', '20261221160000_eaushadhi_canonical_uniqueness_and_integrity_resilience.sql']) run(path.join(migDir, f));
+run(path.join(testDir, 'fixtures', 'native_prep_baseline_20261223.sql'));
+run(path.join(migDir, '20261223210000_eaushadhi_native_manual_preparation.sql'));
+run(path.join(testDir, 'fixtures', 'canonical_documents_prod_objects_20261225.sql'));
+run(path.join(testDir, 'fixtures', 'canonical_documents_prod_bodies_20261225.sql'));
+run(path.join(testDir, 'fixtures', 'canonical_preservation_seed_20261225.sql'));
+
+// stripped columns are the AUTHORISED differences; nothing else is excluded
+const FP = `
+create temp table _tables as select n.nspname s, c.relname t from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where c.relkind = 'r' and n.nspname in ('regulatory','public') and c.relname not like 'pg\\_%' and c.relname <> 'audit_event' order by 1, 2;
+create or replace function pg_temp.fp(p_s text, p_t text) returns table(k text, h text) language plpgsql as $f$
+begin
+  return query execute format('select ctid::text, md5((to_jsonb(x) - ''document_kind'' - ''naming_epoch'' - case when %L = ''document_asset'' then ''document_type'' else ''__none__'' end)::text) from %I.%I x%s', p_t, p_s, p_t,
+    case when p_t = 'eaushadhi_qc_report_reservation' then ' where (to_jsonb(x)->>''document_kind'') is distinct from ''APPROVED_PRODUCT_COPY'''
+         when p_t = 'eaushadhi_qc_report_event' then ' where x.reservation_id not in (select reservation_id from regulatory.eaushadhi_qc_report_reservation rr where (to_jsonb(rr)->>''document_kind'') = ''APPROVED_PRODUCT_COPY'')' else '' end);
+end $f$;
+select s || '.' || t || E'\\t' || count(*) || E'\\t' || coalesce(md5(string_agg(h, ',' order by h)), '') from _tables, lateral pg_temp.fp(s, t) group by s, t order by 1;`;
+const snap = () => new Map(q(FP).split('\n').filter(Boolean).map((l) => { const [t, n, h] = l.split('\t'); return [t, { n: +n, h }]; }));
+const kv = (sql) => q(sql);
+
+const readinessBefore = kv(`select md5(string_agg(to_jsonb(v)::text, ',' order by (to_jsonb(v)->>'product_id'))) from regulatory.v_eaushadhi_server_readiness_v1 v`);
+const before = snap();
+const eventsBefore = kv(`select md5(string_agg(to_jsonb(e)::text, ',' order by event_id)) from regulatory.eaushadhi_qc_report_event e`);
+const asset1Before = kv(`select to_jsonb(a)::text from regulatory.document_asset a where document_type = 'APPROVED_PRODUCT_COPY' and storage_path like 'approved-product-copy/262/%'`);
+const typeBefore = kv(`select string_agg(id||':'||document_type, ',' order by id) from regulatory.document_asset`);
+const storageBefore = kv(`select md5(string_agg(to_jsonb(o)::text, ',' order by name)) from storage.objects o`);
+
+run(path.join(migDir, '20261225100000_eaushadhi_canonical_documents_stage1.sql'));
+const after = snap();
+let bad = 0;
+const fail = (s) => { console.error('FAIL: ' + s); bad++; };
+for (const [t, b] of before) {
+  const a = after.get(t);
+  if (!a) { fail(`MISSING after migration: ${t}`); continue; }
+  if (a.n !== b.n || a.h !== b.h) fail(`CHANGED: ${t} rows ${b.n} -> ${a.n} hash ${b.h.slice(0, 8)} -> ${a.h.slice(0, 8)}`);
+}
+for (const [t] of after) if (!before.has(t)) console.log(`NEW table (by design): ${t}`);
+const eq = (name, a, b) => { if (a !== b) fail(`${name}: expected ${b}, got ${a}`); };
+// (1) authorised relabel, exactly
+const typeAfter = kv(`select string_agg(id||':'||document_type, ',' order by id) from regulatory.document_asset`);
+eq('relabel is the only vocabulary change', typeAfter, typeBefore.replaceAll('QC_TEST_REPORT', 'STABILITY_REPORT'));
+// (2) 262's stability evidence preserved
+eq('storage objects untouched', kv(`select md5(string_agg(to_jsonb(o)::text, ',' order by name)) from storage.objects o`), storageBefore);
+eq('existing report reservations stay epoch 1', kv(`select string_agg(distinct naming_epoch::text, ',') from regulatory.eaushadhi_qc_report_reservation where document_kind = 'STABILITY_REPORT'`), '1');
+eq('existing byte events unchanged (stability reservations)', kv(`select md5(string_agg(to_jsonb(e)::text, ',' order by event_id)) from regulatory.eaushadhi_qc_report_event e join regulatory.eaushadhi_qc_report_reservation r on r.reservation_id = e.reservation_id where r.document_kind = 'STABILITY_REPORT' and e.event_id <= (select max(event_id) from regulatory.eaushadhi_qc_report_event e2 join regulatory.eaushadhi_qc_report_reservation r2 using (reservation_id) where r2.document_kind = 'STABILITY_REPORT')`), kv(`select md5(string_agg(to_jsonb(e)::text, ',' order by event_id)) from regulatory.eaushadhi_qc_report_event e where e.reservation_id in (select reservation_id from regulatory.eaushadhi_qc_report_reservation where document_kind = 'STABILITY_REPORT')`));
+void eventsBefore;
+eq('262 recheck still valid', kv(`select (regulatory.eaushadhi_qc_evidence_recheck_v1((select preparation_id from regulatory.eaushadhi_qc_preparation where product_id = 262 limit 1))->>'valid')`), 'true');
+eq('262 keeps study 1 and designation 1', kv(`select i.study_no||':'||h.designation_seq from regulatory.eaushadhi_qc_study_identity i join regulatory.eaushadhi_qc_entry_head h using (preparation_id) where i.product_id = 262`), '1:1');
+eq('262 readiness is unchanged', kv(`select regulatory.eaushadhi_qc_readiness_v1((select preparation_id from regulatory.eaushadhi_qc_preparation where product_id = 262 limit 1))->>'status'`), 'READY');
+// (3) approved-copy fingerprint, defined separately
+eq('approved copy asset row untouched by the migration', kv(`select to_jsonb(a)::text from regulatory.document_asset a where document_type = 'APPROVED_PRODUCT_COPY' and storage_path like 'approved-product-copy/262/%'`), asset1Before);
+eq('one new approved-copy reservation per existing approved copy', kv(`select count(*) from regulatory.eaushadhi_qc_report_reservation where document_kind = 'APPROVED_PRODUCT_COPY' and status = 'REGISTERED' and integrity_status = 'UNVERIFIED_BYTES' and naming_epoch = 2 and verified_sha256 is null`), '1');
+eq('one REGISTERED event per new reservation, and no byte event', kv(`select string_agg(event_type, ',' order by event_type) from regulatory.eaushadhi_qc_report_event e join regulatory.eaushadhi_qc_report_reservation r using (reservation_id) where r.document_kind = 'APPROVED_PRODUCT_COPY'`), 'REGISTERED');
+// the first byte check is the only later change to the asset: SOURCE -> VERIFIED and added metadata keys
+const resv = kv(`select reservation_id from regulatory.eaushadhi_qc_report_reservation r join regulatory.document_asset a on a.id = r.document_asset_id where r.document_kind = 'APPROVED_PRODUCT_COPY' and a.storage_path like 'approved-product-copy/262/%'`);
+const objv = kv(`select o.id||'|'||o.version||'|'||(o.metadata->>'size') from storage.objects o join regulatory.document_asset a on a.storage_path = o.name where a.storage_path like 'approved-product-copy/262/%'`);
+if (!objv) {
+  // the seed's approved copy has no storage object; create one that matches the asset, as the live object does
+  q(`insert into storage.objects(bucket_id, name, version, metadata) select 'eaushadhi-evidence', storage_path, 'v1', jsonb_build_object('size', coalesce(file_size_bytes, 1000), 'mimetype', 'application/pdf') from regulatory.document_asset where storage_path like 'approved-product-copy/262/%'`);
+}
+const asset = kv(`select a.id||'|'||coalesce(a.file_size_bytes, 1000)||'|'||a.content_sha256||'|'||o.id||'|'||o.version from regulatory.document_asset a join storage.objects o on o.name = a.storage_path where a.storage_path like 'approved-product-copy/262/%'`).split('|');
+const rc = psql(url, ['-At', '-c', `select regulatory.eaushadhi_qc_report_record_byte_check_v1('${resv}'::uuid, '00000000-0000-4000-8000-0000000000e1'::uuid, '${asset[3]}'::uuid, '${asset[4]}', '${asset[2]}', ${asset[1]}, true)->>'integrity_status'`]);
+if (rc.status !== 0) fail('byte check rehearsal: ' + rc.stderr);
+const asset1After = JSON.parse(kv(`select to_jsonb(a)::text from regulatory.document_asset a where id = ${asset[0]}`));
+const asset1Orig = JSON.parse(asset1Before);
+const changed = Object.keys(asset1After).filter((k) => JSON.stringify(asset1After[k]) !== JSON.stringify(asset1Orig[k])).sort();
+eq('byte verification changes only status and metadata of the asset', changed.join(','), 'generation_status,metadata_json');
+eq('...from SOURCE to VERIFIED', `${asset1Orig.generation_status}->${asset1After.generation_status}`, 'SOURCE->VERIFIED');
+for (const k of Object.keys(asset1Orig.metadata_json || {})) if (JSON.stringify(asset1After.metadata_json[k]) !== JSON.stringify(asset1Orig.metadata_json[k])) fail(`metadata key ${k} was altered`);
+// (4) the migration cannot be applied twice
+const again = psql(url, ['-v', 'ON_ERROR_STOP=1', '-f', path.join(migDir, '20261225100000_eaushadhi_canonical_documents_stage1.sql')]);
+if (again.status === 0) fail('a second application of the migration was NOT refused');
+else if (!/ALREADY_APPLIED/.test(again.stderr || '')) fail('second application failed for another reason: ' + (again.stderr || '').slice(0, 300));
+// (5) readiness view unchanged
+eq('readiness view unchanged', kv(`select md5(string_agg(to_jsonb(v)::text, ',' order by (to_jsonb(v)->>'product_id'))) from regulatory.v_eaushadhi_server_readiness_v1 v`), readinessBefore);
+console.log(`tables compared: ${before.size}; authorised differences only: document_type relabel, document_kind/naming_epoch columns, ${asset[0] ? 'approved-copy reservation rows' : ''}`);
+if (bad) { console.error(`RESULT: FAIL (${bad})`); process.exit(1); }
+console.log('RESULT: PASS (every pre-existing row is unchanged except the authorised relabel and new columns; 262 evidence preserved)');

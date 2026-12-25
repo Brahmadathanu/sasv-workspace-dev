@@ -63,6 +63,14 @@ jobs:
         run: |
           set -eo pipefail
           node scripts/eaushadhi-server-data-preservation.mjs 2>&1 | tee "$RUNNER_TEMP/preservation.txt"
+      - name: Canonical documents Stage 1 data preservation (Product 262 evidence, approved-copy fingerprint, second-apply refusal; disposable database only)
+        env:
+          PGPASSWORD: fixture_only
+          EAUSHADHI_TEST_PG_URL: postgres://postgres:fixture_only@127.0.0.1:5432/postgres
+        shell: bash
+        run: |
+          set -eo pipefail
+          node scripts/eaushadhi-server-canonical-preservation.mjs 2>&1 | tee "$RUNNER_TEMP/canon-preservation.txt"
       - name: Image manifest and executable rollback round trip (disposable database only)
         env:
           PGPASSWORD: fixture_only
@@ -81,4 +89,4 @@ jobs:
           node scripts/eaushadhi-server-cutover-rehearsal.mjs 2>&1 | tee "$RUNNER_TEMP/rehearsal.txt"
       - name: Evidence summary
         if: always()
-        run: grep -E "pre-gate|suites executed|RESULT|^FAIL|perf:" "$RUNNER_TEMP/regression.txt" "$RUNNER_TEMP/preservation.txt" "$RUNNER_TEMP/roundtrip.txt" "$RUNNER_TEMP/rehearsal.txt" || true
+        run: grep -E "pre-gate|suites executed|RESULT|^FAIL|perf:" "$RUNNER_TEMP/regression.txt" "$RUNNER_TEMP/preservation.txt" "$RUNNER_TEMP/canon-preservation.txt" "$RUNNER_TEMP/roundtrip.txt" "$RUNNER_TEMP/rehearsal.txt" || true
