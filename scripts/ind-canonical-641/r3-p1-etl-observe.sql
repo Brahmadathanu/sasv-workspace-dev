@@ -1,6 +1,6 @@
 -- #641 R3 P1 operational acceptance: READ-ONLY observation of the ETL window (about 05:50 to 09:20 IST on 2026-12-26).
 -- Run once after about 09:30 IST (and optionally once at 06:30 IST). Changes nothing: no INSERT, UPDATE, DELETE, no function that writes.
--- Any ordinary SQL API or psql session can run it. The window defaults to the last 6 hours and can be changed in the first CTE.
+-- Any ordinary SQL API or psql session can run it. The window is fixed: from 05:00 IST on 2026-12-26 up to the time of the run, so a late run still covers it.
 -- Interpretation (all must hold):
 --   A. every SOURCE_CHANGED_DETECTED row names its inputs (detail.changed_inputs not empty);
 --   B. refreshes are at most one per 10 minutes (min_gap_s >= 600 for automatic refreshes);
@@ -8,7 +8,7 @@
 --   D. no failures (failed_refreshes = 0, consecutive_failures < 3); every refresh under 60 s (max_refresh_ms < 60000);
 --   E. the control row is current: run_id equals the latest successful refresh, freshness_state is not stale.
 -- If the ETL rewrote identical data, A and C simply show zero rows: that is the "identical rewrite caused no refresh" proof.
-WITH w AS (SELECT now() - interval '6 hours' AS t0, now() AS t1),
+WITH w AS (SELECT timestamptz '2026-12-26 05:00+05:30' AS t0, now() AS t1),
 ev AS (SELECT e.* FROM app_private.material_readiness_event e, w WHERE e.at >= w.t0 AND e.at <= w.t1),
 ref AS (SELECT *, at - lag(at) OVER (ORDER BY at) AS gap FROM ev WHERE event = 'REFRESH'),
 chg AS (SELECT * FROM ev WHERE event = 'SOURCE_CHANGED_DETECTED')
@@ -28,4 +28,4 @@ SELECT
 -- Detail rows (what changed, when, and the refresh that followed):
 SELECT at, event, reason, outcome, duration_ms, left(detail::text, 300) AS detail
 FROM app_private.material_readiness_event
-WHERE at >= now() - interval '6 hours' ORDER BY at;
+WHERE at >= timestamptz '2026-12-26 05:00+05:30' ORDER BY at;
