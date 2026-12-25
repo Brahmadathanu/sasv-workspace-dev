@@ -773,7 +773,7 @@ export const IND_EI_INTEGRATION_CLIENT_BLOBS = Object.freeze({
   "scripts/ind-canonical-641/r3-readiness-641-rollback.sql": "ad9cfe9613498db974ba4df9c975767708858a60",
   "scripts/ind-canonical-641/r3-readiness-641-run.sh": "2a1f7ffce66da5a3634f446967a9622f5bf827b0",
   "scripts/ind-canonical-641/r3-readiness-preimage.sql": "e336d97fbbfbd81eceb8b4cefa8de018d7e4e970",
-  "scripts/ind-canonical-641/r3-rehearse.mjs": "c029195311d66c052f69545fd3270f5bc1667c4d",
+  "scripts/ind-canonical-641/r3-rehearse.mjs": "b4ba5dd5c176401c2dfdc9339a3a5164691bb31e",
   "scripts/ind-canonical-641/r3-rollback-defs-cleanup.sql": "e1895fe07dabb01ccfd79aab2086f728b7367831",
   "scripts/ind-canonical-641/r3-verify-run.mjs": "82fcfb5f0f277a2d844144b94497adc648b8aac0",
   "scripts/ind-canonical-641/r3-verify-selftest.mjs": "ad96c53e78f4d95c6d072a3cef1f87334577df5f",
