@@ -84,8 +84,8 @@ No file was saved to the owner's computer and nothing was shared: the PDF bytes 
 | Compressed size | The wire size is not readable from the page (no Timing-Allow-Origin). Local gzip of the received bodies, an ESTIMATE: daily 453 to 387 KB (-14%), weekly 530 to 464 KB (-12%), monthly 629 to 564 KB (-10%) |
 | Decode cost in the browser (parse plus restore) | 23 to 107 ms compact, 16 to 19 ms original |
 | Report generation on screen | Daily, weekly and monthly render; weekly 24 s and monthly 28 s until the export buttons enable (they wait for the on-demand material quantities) |
-| PDF | Daily 8, weekly 10, monthly 9 pages; no encoding marker, `undefined` or `NaN`. Daily and monthly key figures agree with the screen (monthly: every screen amount present, some as full rupee figures). Weekly amounts missing in short form were not individually traced to full figures. The daily screen line "580 book-stock deficit lines" is not printed in the concise PDF |
-| Infographic | Daily: 1080 x 3764 px, renders, headline figures agree with the screen |
+| PDF | Daily 8, weekly 10, monthly 9 pages; no encoding marker, `undefined` or `NaN`. Daily and monthly key figures agree with the screen (monthly: every screen amount present, some as full rupee figures). Weekly: every screen amount present, some as full rupee figures. The daily screen line "580 book-stock deficit lines" is not printed in the concise PDF |
+| Infographic | Daily 1080 x 3764, weekly and monthly 1080 x 4016 px, all render; daily and weekly headline figures viewed and agree with the screen |
 | Records to complete | Opens and closes, desktop and 375 px width |
 | Narrow screen | Daily at 375 px: no unclipped overflow, readable |
 | Console | Only the preview service-worker error (section 5 of the readiness receipt). One HTTP 400 came from this session's own probe with a non-existent section name |
@@ -94,7 +94,7 @@ No file was saved to the owner's computer and nothing was shared: the PDF bytes 
 
 **For owner judgement:** "0 to procure" appears beside materials with recorded deficit batches. These are the procurement planner's figures: open indents already cover the month (for example Elakka: gross requirement 107.8 Kg, open indents 1,147 Kg). Whether those open indents are still live is a records question for the owner.
 
-**Not exercised:** an interim (month not complete) report, weekly and monthly infographics, a non-procurement account in the browser (verified server-side only), a real phone.
+**Not exercised:** an interim report (the period pickers offer only closed periods: yesterday, the last complete week, the last complete month), a non-procurement account in the browser (verified server-side only), a real phone.
 
 ## 8. CI after the last documentation commit
 
