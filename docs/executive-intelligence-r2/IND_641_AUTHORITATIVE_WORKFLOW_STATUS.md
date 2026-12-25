@@ -16,6 +16,7 @@ Issue #641 remains **open**.
 | Historical consumption FY 2025-26 | Not acquired (company `SASV 2025-2026` not confirmed reachable) | receipt `20261224` section 7 |
 | Carbon Paper (item 2811) | Unresolved UOM review, no factor assumed | same |
 | **Pipeline defect found at owner acceptance of #682: FIXED IN PRODUCTION** | Server alias collision (42702) from `20261222190036`. Migration `20261224150000` applied 2026-12-24 (blob `2f16bad4`), ledger row added, daily/weekly/monthly/WIP/diagnostics verified as the owner probe identity. Client unchanged. Awaiting owner acceptance of the #682 preview. | `IND_641_PIPELINE_DEFECT_RECEIPT_20261224.md`, `IND_641_PIPELINE_FIX_DEPLOYMENT_RECEIPT_20261224.md` |
+| **Owner acceptance refinements A–D (25 Dec 2026)** | Client work on PR #682 (token `20261225-pr30`): priority matrix, readiness wording and Check again, Records to complete dialog. Server proposals P1–P3 are **awaiting owner approval; nothing applied to production**. See `IND_641_R3_REFINEMENT_PACKAGE_20261225.md` and `IND_641_R3_SERVER_PROPOSALS_20261225.md`. |
 | Netlify | Config is `public/netlify.toml` (static, no build). Production branch assumed `main`; any merge to `main` publishes. Preview URL form `deploy-preview-<PR>--sasv-utilities-hub.netlify.app` | acceptance package section 5 |
 | Merge of #677 / #675 / `zen-cori` | **Not done.** One integration lineage (#682) will be merged after owner acceptance; Tally changesets are excluded from it and stay on #677 | `IND_641_MERGE_READINESS_RECEIPT_20261224.md` |
 

@@ -2,11 +2,13 @@
 // A compact, plain-language one-page summary: one small card per Executive Intelligence lens (Sales Performance, Production Performance, Finished Goods,
 // Materials Inventory, Finance). Management Alerts are deliberately not part of it. Every figure carries its description and unit; nothing here is
 // derived beyond what the server returned. The same briefing is the WhatsApp infographic and the opening page of the PDF.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261224-pr29";
-import { esc } from "./periodic-reporting-charts.js?v=20261224-pr29";
-import * as M from "./periodic-reporting-model.js?v=20261224-pr29";
-import * as E from "./periodic-reporting-evidence.js?v=20261224-pr29";
-import { footerText } from "./periodic-reporting-footer.js?v=20261224-pr29";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInstant, fmtDate, fmtDateShort, num } from "./periodic-reporting-contract.js?v=20261225-pr30";
+import { esc } from "./periodic-reporting-charts.js?v=20261225-pr30";
+import * as M from "./periodic-reporting-model.js?v=20261225-pr30";
+import * as E from "./periodic-reporting-evidence.js?v=20261225-pr30";
+import { footerText } from "./periodic-reporting-footer.js?v=20261225-pr30";
+import { matrixModel } from "./periodic-reporting-matrix.js?v=20261225-pr30";
+import { readinessNote } from "./periodic-reporting-readiness.js?v=20261225-pr30";
 
 export const ORG_NAME = "Santhigiri Ayurveda Siddha Vaidyasala";
 const hasV = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v));
@@ -176,14 +178,14 @@ function materialsCard(doc, mk) {
     const rp0 = E.rmPriority(doc);
     act.push(row("Batches with a material requirement exception", fmtInt(ev0.missingEither), ev0.missingEither ? "warn" : "", "requirement evidence to review; listed with corrective actions in the annexure"));
     act.push(row("Batches with a stock-record exception", rp0?.established ? fmtInt(rp0.exceptionBatches) : "not established", rp0?.established && rp0.exceptionBatches ? "warn" : "", "a raw-material book record to correct; not a measured shortage")); }
-  else act.push(row("Material evidence", "not available", "", E.evidenceUnavailable(ev0) || ""));
+  else act.push(ev0.status === "STALE" && ev0.readiness ? row("Material evidence", ev0.readiness.short.toLowerCase(), "warn", E.evidenceUnavailable(ev0) || "") : row("Material evidence", "not available", "", E.evidenceUnavailable(ev0) || ""));
   { const pv = E.priorityView(doc, 3);
     if (pv) {
       for (const k of pv.kinds) act.push(row(`${k.name}: batches needing attention`, `${fmtInt(k.actionable)} of ${fmtInt(k.assessed)}`, k.actionable ? "warn" : "", `${fmtInt(k.deficit)} recorded deficit, ${fmtInt(k.competing)} competing for the same stock; recorded in book stock, not a verified physical shortage`));
       if (pv.exc) { act.push(row("Batches with no recorded recipe", fmtInt(pv.exc.recipe), pv.exc.recipe ? "warn" : "", "corrective action: record the recipe")); act.push(row("Batches with no packing-material basis", fmtInt(pv.exc.pack), pv.exc.pack ? "warn" : "", "corrective action: record the packing requirement and route")); }
       if (pv.ind) act.push(row("Indirect materials priority", pv.indHead || "Priority data unavailable", "", pv.ind));
       if (pv.indView) act.push(row("Indirect materials needing supply", `${fmtInt(pv.indView.ranked)} of ${fmtInt(pv.indView.assessed)}`, pv.indView.ranked ? "warn" : "", pv.indView.note || "after stock and open indents"));
-      for (const t of pv.invalid) act.push(/^Requirement exception causes/.test(t) ? row("Requirement exception causes", "not available", "", t) : row("Material priorities", "not shown", "", t));
+      for (const t of pv.invalid) act.push(/^Requirement exception causes/.test(t) ? row("Requirement exception causes", ev0.status === "STALE" && ev0.readiness ? "waiting for assessment" : "not available", "", t) : row("Material priorities", "not shown", "", t));
     } }
   const prio = [];
   { const pv1 = E.priorityView(doc, 1);
@@ -310,7 +312,11 @@ export function infographicCards(doc) {
   if (mcard?.groups) {
     const blocks = [];
     if (mc) blocks.push({ type: "cats", items: categoryBands(mc) });
-    { const pr = ["Raw materials: batches needing attention", "Packing materials: batches needing attention", "Batches with no recorded recipe", "Batches with no packing-material basis", "Indirect materials priority"].map((l) => mcard.rows.find((r) => r.label === l)).filter(Boolean);
+    { const mm = matrixModel(E.priorityView(doc, 3));
+      if (mm) blocks.push({ type: "mtx", items: mm.kinds.filter((x) => x.rows.length).map((x) => ({ tag: x.tag, name: x.name, complete: x.complete, ranked: x.ranked, rows: x.rows.slice(0, 3).map((r) => ({ rank: r.rank, name: r.name, line: r.compact, prov: r.provisional })) })) });
+      const evq = E.independentEvidence(doc); if (evq.status === "STALE") blocks.push({ type: "cap", text: readinessNote(evq.readiness) });
+    }
+    { const pr = ["Raw materials: batches needing attention", "Packing materials: batches needing attention", "Batches with no recorded recipe", "Batches with no packing-material basis", ...(matrixModel(E.priorityView(doc, 3))?.kinds.some((x) => x.kind === "IND") ? [] : ["Indirect materials priority"])].map((l) => mcard.rows.find((r) => r.label === l)).filter(Boolean);
       if (pr.length) { blocks.push({ type: "rows", rows: pr }); if (pr.some((r) => /needing attention/.test(r.label))) blocks.push({ type: "cap", text: "Recorded in book stock; not a verified physical shortage." }); } }
     const sd = M.sourceDates(doc).materials, dates = sd.asOf ? [`Stock as at ${dated(sd.asOf)}.`] : sd.per.length ? [`Stock as at ${sd.per.map((x) => `${x.label} ${shortDated(x.date)}`).join(" · ")}.`] : sd.read ? [`Read on ${dated(sd.read)}.`] : [];
     out.push({ id: "materials", title: mcard.title, lead: mcard.lead, blocks, dates: [...dates, ...E.freshnessNotes(E.sourceFreshness(doc))] });
@@ -333,6 +339,7 @@ const blockHtml = (b) => {
   }
   if (b.type === "cats") return `<div class="pb-cats">${b.items.map((x) => `<div class="pb-cat pb-cat-${x.code.toLowerCase()}"><p class="pb-cat-h"><i>${esc(x.tag)}</i><span>${esc(x.label)}</span><b>${esc(x.value)}</b></p><p class="pb-cat-s">${x.stats.map((t) => `<span${t.warn ? ' class="pb-w"' : ""}>${esc(t.t)}</span>`).join("")}</p><p class="pb-cat-p">${x.name ? `<b>${esc(x.name)}</b>` : ""}<span${x.warn ? ' class="pb-w"' : ""}>${esc(x.metric)}</span></p></div>`).join("")}</div>`;
   if (b.type === "prio") return `<div class="pb-prios">${b.items.map((x) => `<div class="pb-prio">${x.tag ? `<i>${esc(x.tag)}</i>` : ""}<span>${esc(x.label)}</span>${x.name ? `<b>${esc(x.name)}</b>` : ""}<em>${esc(x.line)}</em></div>`).join("")}</div>`;
+  if (b.type === "mtx") return `<div class="pb-mtx">${b.items.map((x) => `<div class="pb-mtx-k"><p class="pb-mtx-h"><i>${esc(x.tag)}</i><span>${esc(x.name)}</span></p><ol>${x.rows.map((r) => `<li><b>${esc(r.rank)}. ${esc(r.name)}</b><small>${esc(r.line)}</small></li>`).join("")}</ol>${x.complete ? "" : `<p class="pb-mtx-m">Top ${x.rows.length} of ${esc(x.ranked)}</p>`}</div>`).join("")}</div>`;
   if (b.type === "cap") return `<p class="pb-cap">${esc(b.text)}</p>`;
   return "";
 };
@@ -347,7 +354,7 @@ export const cardHtml = (c) => {
 
 // The on-screen dashboard: a compact key-figures strip (the executive-summary pattern of the Overview), then one filled card per lens holding its rows and,
 // folded inside the card, its supporting visuals (details[id] is that lens's pre-built markup).
-export function dashboardHtml(doc, details = {}, extra = "") {
+export function dashboardHtml(doc, details = {}, extra = "", matExtra = "") {
   const cards = briefingCards(doc), by = Object.fromEntries(cards.map((c) => [c.id, c]));
   const tiles = [];
   const AREA = { sales: "Sales", production: "Production", fg: "Finished goods", materials: "Materials" };
@@ -361,7 +368,7 @@ export function dashboardHtml(doc, details = {}, extra = "") {
     const more = details[c.id] ? `<button type="button" class="ps-more" data-act="detail" data-d="${c.id}">Details<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>` : "";
     const body = c.groups ? groupsHtml(c, "ps") : c.rows?.length ? `<dl class="ps-rows">${c.rows.filter((r) => !dropLead(r)).map((r) => rowHtml(r, "ps")).join("")}</dl>` : "";
     const lead = c.actionFirst && c.lead ? `<dl class="ps-rows ps-lead"><div><dt>${esc(c.lead.label)}</dt><dd>${esc(c.lead.value)}</dd></div></dl>` : "";
-    return `<section class="ps-card ps-c-${c.id}"><header class="ps-ch"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[c.id]}</svg>${esc(c.title)}</h2>${markerHtml(c.marker, "ps-mk")}${more}</header><div class="ps-cb">${c.actionFirst ? `${body}${lead}` : body}${c.note ? `<p class="ps-note">${esc(c.note)}</p>` : ""}${datesHtml(c, "ps-asof")}</div></section>`;
+    return `<section class="ps-card ps-c-${c.id}"><header class="ps-ch"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[c.id]}</svg>${esc(c.title)}</h2>${markerHtml(c.marker, "ps-mk")}${more}</header><div class="ps-cb">${c.actionFirst ? `${body}${lead}` : body}${c.note ? `<p class="ps-note">${esc(c.note)}</p>` : ""}${datesHtml(c, "ps-asof")}${c.id === "materials" ? matExtra : ""}</div></section>`;
   };
   return `${sum}<div class="ps-cards">${["sales", "production", "finance", "fg", "materials"].map((id) => card(by[id])).join("")}${extra}</div>`;
 }

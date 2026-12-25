@@ -15,7 +15,7 @@ import { briefingHtml, briefingCards } from "../../../public/shared/js/periodic-
 import { buildReportPdf } from "../../../public/shared/js/periodic-reporting-report.js";
 import { buildAnnexures } from "../../../public/shared/js/periodic-reporting-annex.js";
 import { screenHtml, dossierHtml } from "../../../public/shared/js/periodic-reporting-view.js";
-import { diagnosticsModel, diagnosticsHtml, itemLine, REVIEW_TEXT } from "../../../public/shared/js/periodic-reporting-diagnostics.js";
+import { diagnosticsModel, diagnosticsHtml, diagnosticsDialogHtml, gapCount, itemLine, REVIEW_TEXT } from "../../../public/shared/js/periodic-reporting-diagnostics.js";
 
 const root = new URL("../../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), "utf8").replace(/\r\n/g, "\n");
@@ -87,7 +87,7 @@ test("no second source of truth: changing only the server's numbers changes ever
   const src = read("public/shared/js/periodic-reporting-evidence.js"), a = src.indexOf("export function indRequirementPriority"), b = src.indexOf("export const PM_ACTION");
   const code = src.slice(a, b);
   assert.doesNotMatch(code, /\.sort\(|\breduce\(|Math\.(max|min)/, "the ranking is never re-sorted or re-aggregated on the client");
-  assert.doesNotMatch(code, /cover_ratio|demand_qty|recommended_qty/, "the client does not read the figures the server keeps internal");
+  assert.doesNotMatch(code, /cover_ratio|recommended_qty/, "the client does not read the cover ratio or the rounded recommendation (the gross requirement is read as supplied)");
 });
 
 // ------------------------------------------------------------------------------------------------ Records to complete
@@ -130,19 +130,34 @@ test("diagnostics model: refusals, withheld and empty states never break the rep
   assert.equal(Object.keys(REVIEW_TEXT).length, 5);
   assert.match(itemLine({ code: "IND_CONSUMPTION_EVIDENCE_CONFLICT" }, { name: "X", conflicts: [{ review: "SOMETHING_NEW" }] }), /the record needs review/, "an unknown review kind gets a safe sentence, not a raw code");
 });
-test("on screen only: the panel appears in the screen composition and in no document, infographic or PDF", async () => {
+test("on screen only: a compact button ends the Materials Inventory card; the list opens in a dialog; no document, infographic or PDF carries it", async () => {
   const doc = await get();
   const ctx = { live: false, loading: new Set(), diag: { state: "done", section: full({ fy: true }) } };
   const scr = screenHtml(doc, ctx);
-  assert.match(scr, /data-panel="diag"/); assert.match(scr, /pr-screen-only/); assert.match(text(scr), /Records to complete/);
-  assert.doesNotMatch(screenHtml(doc, { live: false, loading: new Set() }), /data-panel="diag"/, "no diag state, no panel");
-  assert.match(screenHtml(doc, { ...ctx, diag: { state: "loading" } }), /aria-busy/);
-  assert.match(screenHtml(doc, { ...ctx, diag: { state: "idle" } }), /data-act="diag"/, "before the reader asks, the panel offers a button and nothing is read");
-  assert.match(text(screenHtml(doc, { ...ctx, diag: { state: "error", message: "The list could not be read." } })), /The list could not be read/);
-  assert.equal(screenHtml(doc, { ...ctx, diag: { state: "done", section: { status: "WITHHELD", data: null } } }).includes('data-panel="diag"'), false, "a reader without access sees no panel");
-  assert.doesNotMatch(dossierHtml(doc, {}), /Records to complete|data-panel="diag"/);
+  assert.match(scr, /id="prDiagBtn"[^>]*data-act="diag"|data-act="diag"[^>]*id="prDiagBtn"/); assert.match(scr, /pr-screen-only/);
+  assert.doesNotMatch(scr, /data-panel="diag"/, "there is no separate card: every diagnostic group concerns materials or their planning records");
+  const at = scr.indexOf('ps-c-materials'), nextCard = scr.indexOf('<section class="ps-card', at + 10), btn = scr.indexOf('id="prDiagBtn"');
+  assert.ok(at > 0 && btn > at && (nextCard < 0 || btn < nextCard), "the button is inside the Materials Inventory card, at its end");
+  assert.match(text(scr), /Records to complete/);
+  assert.doesNotMatch(screenHtml(doc, { live: false, loading: new Set() }), /prDiagBtn/, "no diag state, no button");
+  assert.equal(screenHtml(doc, { ...ctx, diag: { state: "done", section: { status: "WITHHELD", data: null } } }).includes("prDiagBtn"), false, "a reader without access sees no button");
+  assert.match(diagnosticsDialogHtml(null, { loading: true }), /role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="prDiagTitle"/);
+  assert.match(diagnosticsDialogHtml(null, { loading: true }), /aria-busy/);
+  assert.match(diagnosticsDialogHtml(null, { error: "The list could not be read." }), /The list could not be read/);
+  const dlg = diagnosticsDialogHtml(diagnosticsModel(full({ fy: true })), {});
+  assert.match(dlg, /data-act="ov-close"[^>]*data-ov="diag"/, "backdrop closes"); assert.match(dlg, /data-ov-x="1"[^>]*aria-label="Close"/, "top-right cross"); assert.match(dlg, /ps-ov-full/, "full-screen on narrow screens");
+  assert.doesNotMatch(dossierHtml(doc, {}), /Records to complete|prDiagBtn/);
   const s = await surfaces(doc);
   for (const t of Object.values(s)) assert.doesNotMatch(t, /Records to complete|Not imported:|Access to that Tally company/);
+});
+test("temporary processing is told apart from genuine gaps", () => {
+  const sec = { status: "AVAILABLE", data: { contract: "EI_EXCEPTION_DIAGNOSTICS_V1", group_count: 2, groups: [
+    { code: "MATERIAL_EVIDENCE_UNAVAILABLE", kind: "INTEGRITY", title: "Material evidence is being refreshed", item_count: 1, items: [{}], remedy: "refresh" },
+    { code: "RM_STOCK_RECORD", kind: "MASTER", title: "Stock records to correct", item_count: 1, items: [{ name: "Item A" }], remedy: "Correct the record." }] } };
+  const m = diagnosticsModel(sec), h = diagnosticsHtml(m, {});
+  assert.match(h, /Still being updated \(no action needed\)/); assert.match(h, /Wait for the update to finish/);
+  assert.equal(gapCount(m), 1, "only the genuine gap is counted on the button");
+  assert.doesNotMatch(text(h), /MATERIAL_EVIDENCE_UNAVAILABLE|RM_STOCK_RECORD/, "no internal code is shown");
 });
 test("one request, on request only: the controller reads the section once, when asked, and never for the manufacturing statement", () => {
   const src = read("public/shared/js/periodic-reporting.js");
@@ -158,5 +173,5 @@ test("module tokens: every periodic-reporting import carries the one release tok
   const files = fs.readdirSync(new URL("public/shared/js/", root)).filter((f) => /^periodic-reporting.*\.js$/.test(f));
   const toks = new Set();
   for (const f of files) for (const m of read(`public/shared/js/${f}`).matchAll(/\?v=(\d{8}-pr\d+)/g)) toks.add(m[1]);
-  assert.deepEqual([...toks], ["20261224-pr29"]);
+  assert.deepEqual([...toks], ["20261225-pr30"]);
 });

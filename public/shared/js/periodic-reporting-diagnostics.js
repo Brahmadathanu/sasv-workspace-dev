@@ -1,8 +1,8 @@
 // Periodic Management Reporting: "Records to complete" (on screen only).
 // Renders the server's own diagnostic groups (EI_EXCEPTION_DIAGNOSTICS_V1) in plain words. The server decides which groups exist, their titles, remedies and counts;
 // this module only validates the shape and presents it. It derives no figure, calls nothing and is never part of a document, a PDF or a share image.
-import { esc } from "./periodic-reporting-charts.js?v=20261224-pr29";
-import { hasPayload, num, fmtInt, fmtDate } from "./periodic-reporting-contract.js?v=20261224-pr29";
+import { esc } from "./periodic-reporting-charts.js?v=20261225-pr30";
+import { hasPayload, num, fmtInt, fmtDate } from "./periodic-reporting-contract.js?v=20261225-pr30";
 
 export const DIAGNOSTICS_SECTION = "exception_diagnostics";
 export const DIAGNOSTICS_CONTRACT = "EI_EXCEPTION_DIAGNOSTICS_V1";
@@ -36,9 +36,9 @@ export function diagnosticsModel(section) {
     const n = obj(g) ? num(g.item_count) : null;
     if (!obj(g) || !g.code || !g.title || n === null || !Array.isArray(g.items)) return { state: "unavailable", groups: [], reason: "A group in the list was incomplete, so the list is not shown." };
     groups.push({ code: String(g.code), kind: String(g.kind || ""), title: String(g.title), remedy: g.remedy ? String(g.remedy) : "", responsibility: g.responsibility ? String(g.responsibility) : "", count: n,
-      indirect: /^IND_/.test(String(g.code)), fy: g.code === "IND_FY_CLOSE_PENDING", items: g.items.filter(obj) });
+      processing: g.code === "MATERIAL_EVIDENCE_UNAVAILABLE", indirect: /^IND_/.test(String(g.code)), fy: g.code === "IND_FY_CLOSE_PENDING", items: g.items.filter(obj) });
   }
-  groups.sort((a, b) => Number(b.indirect) - Number(a.indirect)); // stable: the server's order is kept inside each part
+  groups.sort((a, b) => Number(b.processing) - Number(a.processing) || Number(b.indirect) - Number(a.indirect)); // stable: the server's order is kept inside each part
   return { state: groups.length ? "ok" : "none", groups };
 }
 
@@ -79,7 +79,7 @@ function groupHtml(g) {
   const more = g.code !== "IND_CONSUMPTION_MONTHS_MISSING" && g.count > lines.length ? `<p class="pr-fine">Showing ${fmtInt(lines.length)} of ${fmtInt(g.count)}.</p>` : "";
   return `<article class="pr-diag${g.fy ? " pr-diag-fy" : ""}" data-diag-group="${esc(g.code)}"><header><h4>${esc(g.title)}</h4><span class="pr-chip">${esc(fmtInt(g.count))}</span></header>`
     + (lines.length ? `<ul class="pr-diag-items">${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>${more}` : "")
-    + (g.remedy ? `<p class="pr-diag-fix"><b>What to do:</b> ${esc(g.remedy)}</p>` : "")
+    + (g.processing ? `<p class="pr-diag-fix"><b>What to do:</b> Nothing is missing. Wait for the update to finish, then generate the report again.</p>` : g.remedy ? `<p class="pr-diag-fix"><b>What to do:</b> ${esc(g.remedy)}</p>` : "")
     + (g.responsibility ? `<p class="pr-fine">Responsible: ${esc(g.responsibility)}</p>` : "") + `</article>`;
 }
 
@@ -91,8 +91,24 @@ export function diagnosticsHtml(model, { loading = false, error = null, idle = f
   if (model.state === "withheld") return "";
   if (model.state === "unavailable") return `<p class="pr-state pr-state-unavail"><b>Unavailable.</b> ${esc(model.reason || "The list of records to complete could not be read just now.")}</p>`;
   if (model.state === "none") return `<p class="pr-state pr-state-ok">Nothing needs completing right now.</p>`;
-  const ind = model.groups.filter((g) => g.indirect), rest = model.groups.filter((g) => !g.indirect);
-  return `${ind.length ? `<h4 class="pr-diag-h">Indirect materials (consumables and fuel)</h4><div class="pr-diag-grid">${ind.map(groupHtml).join("")}</div>` : ""}`
+  const proc = model.groups.filter((g) => g.processing), ind = model.groups.filter((g) => g.indirect && !g.processing), rest = model.groups.filter((g) => !g.indirect && !g.processing);
+  return `${proc.length ? `<h4 class="pr-diag-h">Still being updated (no action needed)</h4><div class="pr-diag-grid">${proc.map(groupHtml).join("")}</div>` : ""}${ind.length ? `<h4 class="pr-diag-h">Indirect materials (consumables and fuel)</h4><div class="pr-diag-grid">${ind.map(groupHtml).join("")}</div>` : ""}`
     + `${rest.length ? `<h4 class="pr-diag-h">Production and planning records</h4><div class="pr-diag-grid">${rest.map(groupHtml).join("")}</div>` : ""}`
     + `<p class="pr-note">These are records to complete as they stand today, not results for the report period. They are shown on screen only and are not part of the report, the PDF or the share image.</p>`;
+}
+
+/** The number of genuine gaps (still-processing groups are not gaps), or null when the list has not been read. */
+export const gapCount = (model) => (model && model.state === "ok" ? model.groups.filter((g) => !g.processing).length : model && model.state === "none" ? 0 : null);
+
+/** The compact button at the end of the Materials Inventory card (screen only). */
+export function diagnosticsButton(diag, model) {
+  if (!diag || (model && model.state === "withheld")) return "";
+  const n = gapCount(model);
+  return `<div class="pr-diag-open pr-screen-only"><button type="button" class="pr-btn" data-act="diag" aria-haspopup="dialog" id="prDiagBtn">Records to complete${n ? ` <span class="pr-chip">${esc(fmtInt(n))}</span>` : ""}</button></div>`;
+}
+
+/** The accessible in-page dialog (a full-screen sheet on narrow devices). Closed by the cross, Escape or the backdrop (the controller wires them). */
+export function diagnosticsDialogHtml(model, opts = {}) {
+  const body = diagnosticsHtml(model || { state: "unavailable", groups: [] }, { loading: opts.loading, error: opts.error });
+  return `<div class="ps-ov ps-ov-full" data-act="ov-close" data-ov="diag"><section class="ps-dlg ps-dlg-diag" role="dialog" aria-modal="true" aria-labelledby="prDiagTitle" tabindex="-1"><header class="ps-dh"><div><h2 id="prDiagTitle">Records to complete</h2><p>Materials · as the system holds them today</p></div><button type="button" class="pr-btn pr-ic" data-act="ov-close" data-ov-x="1" aria-label="Close" title="Close"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg><span class="pr-bl">Close</span></button></header><div class="ps-db">${body}</div></section></div>`;
 }

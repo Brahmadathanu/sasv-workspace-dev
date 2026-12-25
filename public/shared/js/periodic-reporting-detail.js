@@ -1,10 +1,11 @@
 // Periodic Management Reporting — the "More detail" overlay of each on-screen card.
 // Compact ERP tables and plain figures only (no charts, no tiles). Every number is a server figure; nothing is derived beyond shares the server returned.
-import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261224-pr29";
-import { esc } from "./periodic-reporting-charts.js?v=20261224-pr29";
-import * as M from "./periodic-reporting-model.js?v=20261224-pr29";
-import * as E from "./periodic-reporting-evidence.js?v=20261224-pr29";
-import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261224-pr29";
+import { KINDS, fmtInt, fmtQty, fmtPkg, fmtPct, fmtDate, fmtDateShort, periodLabel } from "./periodic-reporting-contract.js?v=20261225-pr30";
+import { esc } from "./periodic-reporting-charts.js?v=20261225-pr30";
+import * as M from "./periodic-reporting-model.js?v=20261225-pr30";
+import * as E from "./periodic-reporting-evidence.js?v=20261225-pr30";
+import { matrixModel, numericCol } from "./periodic-reporting-matrix.js?v=20261225-pr30";
+import { inrWords, STAGE_LABEL, longDate, pipelineTable, gateNote, coverStatus, materialsMatrix, priorityMaterialLine } from "./periodic-reporting-brief.js?v=20261225-pr30";
 import { alertsViewModel } from "./executive-intelligence-model.js?ei-r8=24";
 import { alertsPresentation, STATUS_TEXT } from "./ei-alerts-model.js?ei-r8=24";
 
@@ -127,10 +128,15 @@ function materials(doc) {
       for (const t of pv.invalid) out.push(note(t));
       for (const k of pv.kinds) {
         out.push(kv([["Batches assessed", esc(fmtInt(k.assessed))], ["Batches needing attention", esc(fmtInt(k.actionable))], ["With a recorded stock deficit", esc(fmtInt(k.deficit))], ["Competing for the same stock", esc(fmtInt(k.competing))], ["Evidence to review", esc(fmtInt(k.review))]], `${k.name}: batches (counted once each)`));
-        if (k.items.length) out.push(table(["#", "Material", "Unit", { h: "Batches affected", n: 1 }, { h: "Recorded deficit", n: 1 }, { h: "Competing", n: 1 }], k.items.map((i) => [esc(fmtInt(i.rank)), esc(i.name), esc(i.uom || "mixed"), esc(fmtInt(i.affected)), esc(fmtInt(i.deficit)), esc(fmtInt(i.competing))]), `${k.name}: priority materials${k.complete ? "" : ` (top ${fmtInt(k.shown)} of ${fmtInt(k.ranked)})`}`));
+      }
+      // the priority matrix: one model for the screen, the PDF and the infographic (quantities only where the server supplied them)
+      for (const m of matrixModel(pv)?.kinds || []) {
+        if (!m.rows.length) continue;
+        out.push(table(m.cols.map((c) => (numericCol(c) ? { h: c, n: 1 } : c)), m.rows.map((r) => r.cells.map((c) => esc(c))), `${m.name}: priority materials${m.complete ? "" : ` (top ${fmtInt(m.shown)} of ${fmtInt(m.ranked)})`}`));
+        out.push(note(m.kind === "IND" ? m.basis : `${m.basis}${m.note ? " " + m.note : ""}`));
       }
       if (pv.kinds.length) out.push(note(`${pv.wording} A batch short of several materials is counted once in the batch totals and appears under each material.`));
-      if (pv.indView) { const iv = pv.indView; out.push(note(`${iv.headline}${iv.note ? ` ${iv.note}` : ""}`)); if (iv.items.length) out.push(table(["#", "Item", "Unit", { h: "Still needed", n: 1 }, { h: "In stock", n: 1 }, "Basis"], iv.items.map((i) => [esc(fmtInt(i.rank)), esc(i.provisional ? `${i.name} (early indication)` : i.name), esc(i.uom || "—"), esc(fmtQty(i.net)), esc(i.stock === null ? "—" : fmtQty(i.stock)), esc(i.basis || "—")]), `Indirect materials (consumables and fuel): priority${iv.complete ? "" : ` (top ${fmtInt(iv.shown)} of ${fmtInt(iv.ranked)})`}`)); }
+      if (pv.indView) out.push(note(`${pv.indView.headline}${pv.indView.note ? ` ${pv.indView.note}` : ""}`));
       if (pv.records.length) out.push(table(["Raw material", "Unit", { h: "Batches", n: 1 }, "Stock-record issue"], pv.records.slice(0, 12).map((r) => [esc(r.name), esc(r.uom || "—"), esc(r.batches === null ? "—" : fmtInt(r.batches)), esc(r.label)]), "Stock records to correct before the material can be judged"));
       if (pv.ind) out.push(note(`Indirect materials: ${pv.indHead}. ${pv.ind}`));
       if (pv.exc) {

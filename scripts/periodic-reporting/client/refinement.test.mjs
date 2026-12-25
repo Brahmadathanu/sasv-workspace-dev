@@ -196,7 +196,7 @@ test("independent evidence: it does not depend on the queue gates; a legacy or c
   assert.doesNotMatch(text(briefingHtml(bad)), /recorded stock and the recorded requirement of each batch|ready/i);
   const mism = await getWith({ evidence: "mismatch" }); assert.equal(E.independentEvidence(mism).status, "CONFLICT");
   // serving-layer freshness: stale, failed and not-yet-assessed evidence is never presented as current
-  for (const [state, re] of [["STALE_AGE", /older than the freshness limit/], ["STALE_DATE", /older than the freshness limit/], ["STALE_REFRESH_FAILED", /did not complete/], ["STALE_SOURCE_CHANGED", /changed after/], ["NOT_ESTABLISHED", /not been assessed yet/]]) {
+  for (const [state, re] of [["STALE_AGE", /more than a day old/], ["STALE_DATE", /earlier day/], ["STALE_REFRESH_FAILED", /did not complete/], ["STALE_SOURCE_CHANGED", /changed after/], ["NOT_ESTABLISHED", /not been assessed yet/]]) {
     const st = await get("daily"), ev0 = st.sections.material_shortages.data.independent_material_evidence;
     ev0.state = state; ev0.evidence_current = false; ev0.freshness = { freshness_state: state, calculated_at: "2026-12-17T06:00:00+00:00" };
     const es = E.independentEvidence(st); assert.equal(es.status, "STALE", state); assert.match(E.evidenceUnavailable(es), re, state);

@@ -2,12 +2,13 @@
 // A concise, designed management report built entirely as vector graphics and text: headline tiles, charts, short narratives and selected schedules.
 // It is not an extract: exhaustive evidence stays in the on-screen report. The only arithmetic here is adding or counting rows already in the document,
 // used for an internal reconciliation that is reported as a short note (and any difference), never as pages of assertions.
-import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261224-pr29";
-import * as M from "./periodic-reporting-model.js?v=20261224-pr29";
-import * as E from "./periodic-reporting-evidence.js?v=20261224-pr29";
-import { footerText } from "./periodic-reporting-footer.js?v=20261224-pr29";
-import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261224-pr29";
-import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261224-pr29";
+import { PdfDoc, textWidth, fitText } from "./periodic-reporting-pdf.js?v=20261225-pr30";
+import * as M from "./periodic-reporting-model.js?v=20261225-pr30";
+import * as E from "./periodic-reporting-evidence.js?v=20261225-pr30";
+import { footerText } from "./periodic-reporting-footer.js?v=20261225-pr30";
+import { KINDS, fmtDate, fmtDateShort, fmtInstant, fmtInt, fmtQty, fmtPkg, fmtPct, fmtInrFull, periodLabel } from "./periodic-reporting-contract.js?v=20261225-pr30";
+import { matrixModel, pdfWidths, numericCol } from "./periodic-reporting-matrix.js?v=20261225-pr30";
+import { briefingCards, briefingDate, longDate, ORG_NAME, narrative, inrWords, pipelineTable, materialsMatrix, priorityMaterialLine, criticalLine } from "./periodic-reporting-brief.js?v=20261225-pr30";
 
 const PW = 595.28, PH = 841.89, ML = 36, W = PW - 2 * ML, TOP = 62, BOT = PH - 48;
 const INK = "#1b2428", MUTE = "#5d6b70", RULE = "#b9c4c7", HAIR = "#dde4e6", HEAD = "#eceff0", ZEBRA = "#f6f8f8", ACC = "#0f5f54";
@@ -285,7 +286,7 @@ export function buildReportPdf({ doc, annexures = [], onStep, exporter = null })
   f.h2("Headline figures", { keep: 120 });
   f.tiles([
     sT?.current?.amount != null && { label: `Sales for ${pnoun}`, value: inrWords(sT.current.amount), sub: "observed, mapped billed amounts" },
-    mx && { label: "Active batches in production", value: fmtInt(mx.total), sub: (() => { const ev = E.independentEvidence(doc); return ev.status === "OK" ? (ev.missingEither ? `${fmtInt(ev.missingEither)} with a material requirement exception` : "planning evidence only") : "material evidence not available"; })(), warn: E.independentEvidence(doc).status === "OK" && E.independentEvidence(doc).missingEither > 0 },
+    mx && { label: "Active batches in production", value: fmtInt(mx.total), sub: (() => { const ev = E.independentEvidence(doc); return ev.status === "OK" ? (ev.missingEither ? `${fmtInt(ev.missingEither)} with a material requirement exception` : "planning evidence only") : ev.status === "STALE" && ev.readiness ? `material evidence: ${ev.readiness.short.toLowerCase()}` : "material evidence not available"; })(), warn: E.independentEvidence(doc).status === "OK" && E.independentEvidence(doc).missingEither > 0 },
     fgv?.scope?.stock_value?.overall != null && { label: "Finished goods stock value", value: inrWords(fgv.scope.stock_value.overall), sub: fgv.scope.skus != null ? `${fmtInt(fgv.scope.skus)} SKUs` : "" },
     matv?.scope?.known_value != null && { label: "Materials stock value", value: inrWords(matv.scope.known_value), sub: "at known rates" },
     pay && { label: "Payables outstanding", value: inrWords(pay.total), sub: fin.asOf ? `as at ${fmtDate(fin.asOf)}` : "" },
@@ -464,11 +465,11 @@ export function buildReportPdf({ doc, annexures = [], onStep, exporter = null })
           for (const t of pv.invalid) f.note(t);
           if (pv.kinds.length) {
             f.table({ cols: [{ h: "Reading (distinct batches)" }, ...pv.kinds.map((k) => ({ h: k.name, n: 1 }))], rows: [["Batches assessed", ...pv.kinds.map((k) => fmtInt(k.assessed))], ["Batches needing attention", ...pv.kinds.map((k) => fmtInt(k.actionable))], ["With a recorded stock deficit", ...pv.kinds.map((k) => fmtInt(k.deficit))], ["Competing for the same stock", ...pv.kinds.map((k) => fmtInt(k.competing))], ["Evidence to review", ...pv.kinds.map((k) => fmtInt(k.review))]], widths: [230, 130, 130], size: 8 });
-            for (const k of pv.kinds) if (k.items.length) { f.h2(`${k.name}: priority materials${k.complete ? "" : ` (top ${fmtInt(k.shown)} of ${fmtInt(k.ranked)})`}`); f.table({ cols: [{ h: "#", n: 1 }, { h: "Material" }, { h: "Unit" }, { h: "Batches", n: 1 }, { h: "Deficit", n: 1 }, { h: "Competing", n: 1 }], rows: k.items.map((i) => [fmtInt(i.rank), i.name, i.uom || "mixed", fmtInt(i.affected), fmtInt(i.deficit), fmtInt(i.competing)]), widths: [24, 220, 50, 60, 60, 66], size: 7.8, maxLines: 2 }); }
+            for (const m of (matrixModel(pv)?.kinds || []).filter((x) => x.kind !== "IND")) if (m.rows.length) { f.h2(`${m.name}: priority materials${m.complete ? "" : ` (top ${fmtInt(m.shown)} of ${fmtInt(m.ranked)})`}`); f.table({ cols: m.cols.map((c, ci) => ({ h: c, n: ci === 0 || numericCol(c) ? 1 : 0 })), rows: m.rows.map((r) => r.cells), widths: pdfWidths(m.cols), size: m.cols.length > 6 ? 7.2 : 7.8, maxLines: 2 }); f.note(`${m.basis}${m.note ? " " + m.note : ""}`); }
             f.note("A batch short of several materials is counted once in the batch totals and appears under each material, so the material rows do not add up to the batch totals.");
           }
-          if (pv.indView) { const iv = pv.indView; f.h2("Indirect materials (consumables and fuel): priority"); f.note(`${iv.headline}${iv.note ? ` ${iv.note}` : ""}`);
-            if (iv.items.length) f.table({ cols: [{ h: "#", n: 1 }, { h: "Item" }, { h: "Unit" }, { h: "Still needed", n: 1 }, { h: "In stock", n: 1 }, { h: "Basis" }], rows: iv.items.map((i) => [fmtInt(i.rank), i.provisional ? `${i.name} (early indication)` : i.name, i.uom || "—", fmtQty(i.net), i.stock === null ? "—" : fmtQty(i.stock), i.basis ? i.basis.replace(/^Based on/, "Based on") : "—"]), widths: [24, 190, 40, 70, 60, 110], size: 7.8, maxLines: 2 }); }
+          if (pv.indView) { const iv = pv.indView, m = (matrixModel(pv)?.kinds || []).find((x) => x.kind === "IND"); f.h2(`Indirect materials (consumables and fuel): priority${iv.complete ? "" : ` (top ${fmtInt(iv.shown)} of ${fmtInt(iv.ranked)})`}`); f.note(`${iv.headline}${iv.note ? ` ${iv.note}` : ""}`);
+            if (m?.rows.length) { f.table({ cols: m.cols.map((c, ci) => ({ h: c, n: ci === 0 || numericCol(c) ? 1 : 0 })), rows: m.rows.map((r) => r.cells), widths: pdfWidths(m.cols), size: 7.2, maxLines: 2 }); f.note(m.basis); } }
           if (pv.records.length) { f.h2("Stock records to correct before the material can be judged"); f.table({ cols: [{ h: "Raw material" }, { h: "Unit" }, { h: "Batches", n: 1 }, { h: "Stock-record issue" }], rows: pv.records.slice(0, 10).map((r) => [r.name, r.uom || "—", r.batches === null ? "—" : fmtInt(r.batches), r.label]), widths: [210, 50, 60, 170], size: 7.8, maxLines: 2 }); }
           if (pv.ind) f.note(`Indirect materials: ${pv.indHead}. ${pv.ind}`);
           if (pv.exc) {

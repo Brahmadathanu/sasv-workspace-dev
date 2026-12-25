@@ -16,21 +16,33 @@ for (const [w, h] of [[320, 640], [390, 844], [768, 1024], [1280, 900]]) {
     await p.locator('.pr-lens .xs-tabs [data-act="kind"][data-k="monthly"]').dispatchEvent("click");
     await p.click('[data-act="run"]'); await p.waitForSelector(".pr-lens .pr-doc");
     assert.equal(app.mock.st.calls.filter((c) => c.args?.p_section === "exception_diagnostics").length, 0, "generating the report reads no diagnostics");
-    await p.click('.pr-lens [data-panel="diag"] [data-act="diag"]');
-    await p.waitForSelector('.pr-lens [data-panel="diag"] [data-diag-group]', { timeout: 20000 });
-    const info = await p.evaluate(() => ({ overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".pr-lens .pr-doc").innerText, diag: document.querySelector('.pr-lens [data-panel="diag"]').innerText, wide: [...document.querySelectorAll('.pr-lens [data-panel="diag"] *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length }));
-    assert.equal(info.overflow, 0); assert.equal(info.wide, 0, "nothing in the panel runs past the viewport");
+    // the compact button ends the Materials Inventory card; the list opens in an accessible dialog
+    await p.click('.pr-lens .ps-c-materials #prDiagBtn');
+    await p.waitForSelector('#prOv .ps-dlg[role="dialog"] [data-diag-group]', { timeout: 20000 });
+    const info = await p.evaluate(() => { const d = document.querySelector("#prOv .ps-dlg"), r = d.getBoundingClientRect(); return { overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".pr-lens .pr-doc").innerText, diag: d.innerText, modal: d.getAttribute("aria-modal"), focusIn: d.contains(document.activeElement) || document.activeElement === d, locked: document.body.classList.contains("pr-modal-open"), full: Math.round(r.width) >= innerWidth - 1 && Math.round(r.height) >= innerHeight - 1, wide: [...d.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length, wideNames: [...d.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 3).map((e) => e.tagName + "." + e.className + ":" + Math.round(e.getBoundingClientRect().right)).join(","), panelCard: !!document.querySelector('.pr-lens [data-panel="diag"]') }; });
+    assert.equal(info.overflow, 0, `page overflow at ${w}`); assert.equal(info.wide, 0, `nothing in the dialog runs past the viewport at ${w}: ${info.wideNames}`); assert.equal(info.panelCard, false, "no separate card");
+    assert.equal(info.modal, "true"); assert.ok(info.focusIn, "focus moves into the dialog"); assert.ok(info.locked, "the page behind does not scroll");
+    if (w <= 700) assert.ok(info.full, "full-screen sheet on a narrow device");
     assert.match(info.diag, /Records to complete/); assert.match(info.diag, /Not imported: Dec 2025/); assert.match(info.diag, /Carbon Paper: 8 months/);
-    assert.doesNotMatch(info.diag, /UOM_MISMATCH|IND_[A-Z_]+|EI_EXCEPTION/);
+    assert.doesNotMatch(info.diag, /UOM_MISMATCH|IND_[A-Z_]+|EI_EXCEPTION|MATERIAL_EVIDENCE/);
     assert.match(info.text, /Indirect materials needing supply\s+15 of 27/);
-    const reads = app.mock.st.calls.filter((c) => c.args?.p_section === "exception_diagnostics").length;
-    assert.equal(reads, 1, "exactly one diagnostics read per report");
+    assert.equal(app.mock.st.calls.filter((c) => c.args?.p_section === "exception_diagnostics").length, 1, "exactly one diagnostics read per report");
+    // Tab stays inside; Escape closes and returns focus to the button
+    for (let i = 0; i < 12; i++) await p.keyboard.press("Tab");
+    assert.ok(await p.evaluate(() => !!document.activeElement.closest("#prOv .ps-dlg")), "Tab never leaves the dialog");
+    if (SHOTS) await p.screenshot({ path: `${SHOTS}/diag-dialog-${w}.png`, fullPage: false });
+    await p.keyboard.press("Escape");
+    assert.equal(await p.locator("#prOv .ps-dlg").count(), 0, "Escape closes"); await p.waitForFunction(() => document.activeElement?.id === "prDiagBtn", null, { timeout: 3000 }); // focus returns to the button
+    assert.equal(await p.evaluate(() => document.body.classList.contains("pr-modal-open")), false);
+    // the cross closes; the backdrop closes; reopening reads nothing again
+    await p.click("#prDiagBtn"); await p.waitForSelector("#prOv .ps-dlg"); await p.click('#prOv .ps-dlg [data-ov-x="1"]'); assert.equal(await p.locator("#prOv .ps-dlg").count(), 0, "the cross closes");
+    if (w > 700) { await p.click("#prDiagBtn"); await p.waitForSelector("#prOv .ps-dlg"); await p.mouse.click(2, 2); assert.equal(await p.locator("#prOv .ps-dlg").count(), 0, "the backdrop closes"); } // a narrow device shows a full-screen sheet: there is no backdrop to click
+    assert.equal(app.mock.st.calls.filter((c) => c.args?.p_section === "exception_diagnostics").length, 1, "reopening does not read again");
     await p.click("[data-d=materials]"); await p.waitForSelector(".ps-dlg");
     const dlg = await p.evaluate(() => ({ overflow: document.documentElement.scrollWidth - innerWidth, text: document.querySelector(".ps-dlg").innerText }));
-    assert.equal(dlg.overflow, 0); assert.match(dlg.text, /Indirect materials \(consumables and fuel\): priority/); assert.match(dlg.text, /Box Strap White 12 MM - 5 KG/); assert.match(dlg.text, /early indications?, not purchase recommendations/i);
+    assert.equal(dlg.overflow, 0); assert.match(dlg.text, /Indirect materials \(consumables and fuel\): priority/); assert.match(dlg.text, /Box Strap White 12 MM - 5 KG/); assert.match(dlg.text, /Gross requirement/); assert.match(dlg.text, /On open indents/); assert.match(dlg.text, /early indications?, not purchase recommendations/i);
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/ind-detail-${w}.png`, fullPage: false });
     await p.keyboard.press("Escape");
-    if (SHOTS) { await p.locator('.pr-lens [data-panel="diag"]').scrollIntoViewIfNeeded(); await p.screenshot({ path: `${SHOTS}/ind-diag-${w}.png`, fullPage: false }); }
     await app.close();
   });
 }

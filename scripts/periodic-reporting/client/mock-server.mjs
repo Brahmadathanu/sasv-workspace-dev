@@ -11,7 +11,7 @@ const err = (status, code, message) => ({ status, text: JSON.stringify({ code, m
 const ok = (body) => ({ status: 200, text: toText(body) });
 
 export function createMock(opts = {}) {
-  const st = { caps: opts.caps || "issuer", generateDelayMs: opts.generateDelayMs ?? 0, calls: [], snapshots: new Map(), seq: 0, wipState: opts.wipState || "none", failGenerate: null, failDocument: null, documentDelayMs: opts.documentDelayMs ?? 0, withheld: opts.withheld || [], withoutCosting: !!opts.withoutCosting, now: opts.now || "2026-12-15T23:13:45+05:30", pageFailAt: null };
+  const st = { caps: opts.caps || "issuer", generateDelayMs: opts.generateDelayMs ?? 0, calls: [], snapshots: new Map(), seq: 0, wipState: opts.wipState || "none", failGenerate: null, failDocument: null, documentDelayMs: opts.documentDelayMs ?? 0, withheld: opts.withheld || [], withoutCosting: !!opts.withoutCosting, now: opts.now || "2026-12-15T23:13:45+05:30", pageFailAt: null, staleEvidence: opts.staleEvidence || null, readiness: opts.readiness || null, noRequestRight: !!opts.noRequestRight };
   const clock = () => new Date().toISOString();
   const kindOk = (kind, end) => {
     if (!["daily", "weekly", "monthly", "wip"].includes(kind) || !isDate(end)) return false;
@@ -31,6 +31,9 @@ export function createMock(opts = {}) {
     st.calls.push({ name, args, at: Date.now() });
     const caps = capsPreset(st.caps);
     if (name === "ei_capabilities") return ok(st.eiCaps ? capsPreset(st.eiCaps) : caps); // eiCaps: what the lens saw at mount, when it differs from the server context read
+    // the two deployed material-readiness RPCs (small status read; explicit refresh request). st.readiness is the status the server would return; absent = not deployed.
+    if (name === "ei_material_readiness_status_v1") return st.readiness ? ok(st.readiness) : err(404, "42883", "function does not exist");
+    if (name === "ei_material_readiness_request_refresh_v1") return st.readiness && !st.noRequestRight ? ok({ ...st.readiness, refresh_requested_at: clock(), request_state: "QUEUED_FOR_NEXT_MINUTE_TICK" }) : err(403, "42501", "Edit right required");
     if (!name.startsWith("ei_periodic_")) return err(404, "42883", `function ${name} does not exist`);
     if (st.caps === "denied" || (!caps.entry.view)) return err(403, "42501", "Reporting access denied");
     if (name === "ei_periodic_report_context_v1") {
@@ -66,6 +69,7 @@ export function createMock(opts = {}) {
       if (st.documentDelayMs) await new Promise((r) => setTimeout(r, st.documentDelayMs));
       const { c, S } = sectionsFor(args.p_kind, args.p_end, args.p_stages);
       const { publication_state: _p, ...cc } = c;
+      if (st.staleEvidence) { const ev = S.material_shortages?.data?.independent_material_evidence; if (ev) { ev.state = st.staleEvidence; ev.freshness = { ...(ev.freshness || {}), freshness_state: st.staleEvidence, evidence_current: false, calculated_at: "2026-12-25T02:50:00+00:00", source_changed_at: "2026-12-25T03:10:00+00:00", operational_health: { tick_ok: true, scheduled_refresh_ok: true } }; } }
       return ok({ ...cc, sections: S, generation_state: "ON_DEMAND", audience: "REQUESTER_ONLY", generated_at: clock() });
     }
     const doc = st.snapshots.get(args.p_snapshot);

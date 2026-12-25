@@ -1,7 +1,8 @@
 // Periodic Management Reporting — authenticated RPC layer.
-// Only deployed ei_periodic_* read RPCs (context, section, on-demand document) and ei_capabilities are called, always with the signed-in user's session.
+// Only deployed ei_periodic_* read RPCs (context, section, on-demand document), ei_capabilities and the two deployed material-readiness RPCs
+// (ei_material_readiness_status_v1: a 2.7 KB read; ei_material_readiness_request_refresh_v1: only when the reader asks for it) are called, always with the signed-in user's session.
 // No service credential exists here. Nothing is created, stored or published on the server.
-import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261224-pr29";
+import { GENERATION_CLIENT_TIMEOUT_MS as DOCUMENT_CLIENT_TIMEOUT_MS, READ_TIMEOUT_MS, classifyError, parseLossless, DecimalToken } from "./periodic-reporting-contract.js?v=20261225-pr30";
 
 export class ReportError extends Error {
   constructor(info, cause) { super(info.message); this.name = "ReportError"; Object.assign(this, info); this.cause = cause; }
@@ -84,7 +85,10 @@ export function createReportApi({ getToken, transport, now = () => Date.now() })
     const { data, ms, bytes } = await call("ei_periodic_report_document_v1", args, { timeoutMs: DOCUMENT_CLIENT_TIMEOUT_MS, lossless: kind === "wip", signal });
     return { doc: withoutOverdueAlerts(data), ms, bytes };
   }
-  return { call, context, section, sectionAll, document };
+  // The material evidence's own status (small, cheap): lets a reader re-check readiness without reading the report again. The request is an explicit user action; the server rate-limits it.
+  const readiness = (o) => call("ei_material_readiness_status_v1", {}, o);
+  const requestRefresh = (reason = "REPORT_READER_REQUEST", o) => call("ei_material_readiness_request_refresh_v1", { p_reason: reason }, o);
+  return { call, context, section, sectionAll, document, readiness, requestRefresh };
 }
 
 // Build the live transport/token pair from the shared Supabase client.
