@@ -3,7 +3,9 @@ import { Platform } from "./platform.js";
 import { mountModuleActionIcons } from "./sasv-module-chrome.js";
 import { showToast } from "./toast.js";
 import { createProgrammeUi } from "./eaushadhi-programme-ui.js";
-import { createDocumentApi, describeApprovedCopy, validateDocumentFile } from "./eaushadhi-documents.js";
+import { createDocumentApi, describeApprovedCopy, validateDocumentFile, TONE_CLASS } from "./eaushadhi-documents.js";
+import { createQcRegisterApi } from "./eaushadhi-qc-register.js";
+import { createQcRegisterUi } from "./eaushadhi-qc-register-ui.js";
 import {
   AUTOSAVE_DEBOUNCE_MS,
   CLASS_LENSES,
@@ -4494,10 +4496,10 @@ function qcTestReportCardHtml(model) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
   if (model.electron !== true) {
-    return `<section class="section-card" id="qcTestReportCard"><h3 class="section-title">QC Test Report (Product 262)</h3><p class="muted-note">QC test report upload is available only in the SASV Electron app.</p></section>`;
+    return `<section class="section-card" id="qcTestReportCard"><h3 class="section-title">Stability report</h3><p class="muted-note">Stability reports are uploaded and checked from the QC Register tab.</p></section>`;
   }
   if (model.productAllowed !== true) {
-    return `<section class="section-card" id="qcTestReportCard"><h3 class="section-title">QC Test Report (Product 262)</h3><p class="muted-note">QC test report upload is available for Product 262 only in this release.</p></section>`;
+    return `<section class="section-card" id="qcTestReportCard"><h3 class="section-title">Stability report</h3><p class="muted-note">Stability reports are uploaded and checked from the QC Register tab.</p></section>`;
   }
   const reports = Array.isArray(model.reports) ? model.reports : [];
   const rows = reports.map((row) => `<li>V${esc(String(row.version_no).padStart(2, "0"))} ${esc(row.status)} ${esc(row.expected_file_name)}</li>`).join("");
@@ -4574,7 +4576,7 @@ function renderEvidence() {
     ? Boolean(pick?.file) && !pick?.error && desc.canUpload
     : governedCopyUploadReady({ file: pick?.file, contract: state.copyContract }) && !pick?.error;
   const copyChip = canonicalCopy
-    ? chip(desc.tone, desc.label)
+    ? chip(TONE_CLASS[desc.tone] || "gray", desc.label)
     : pick?.file || !hasCopy ? chip("neutral", "Pending") : chip("success", "Present");
   const copyCard = canonicalCopy ? canonicalCopyCardHtml({ copy, pick, desc, copyChip, canUpload, hasCopy }) : state.docMode !== "legacy" ? pendingCopyCardHtml() : `
     <div class="section-card ea-copy-card">
@@ -8960,7 +8962,7 @@ function renderQcSurface() {
 
 function qcReadinessSummaryText() {
   if (!isFirstControlledEntryProduct(state.selectedProductId)) {
-    return "QC Register entry is available for Product 262 only in this release.";
+    return "The QC Register tab shows each study and whether its report is checked or not required.";
   }
   if (!state.qcPrepServer && !state.qcPrepLoading && !workerApiAvailable()) return "QC preparation is read in the SASV desktop app. The QC Register stage status above is the server record.";
   if (!state.qcPrepServer && !state.qcPrepLoading) return "No QC preparation saved yet.";
@@ -8976,19 +8978,18 @@ function qcReadinessSummaryText() {
 function renderQc() {
   const host = $("tab-qc");
   if (!host) return;
+  // Every product uses the one QC Register. The desktop pilot workspace below is kept only for Product 262 inside the SASV desktop app,
+  // where it also carries the portal-entry preparation cards; it is retired when the desktop release is published (see the Stage 2 contract).
+  if (!(workerApiAvailable() && isFirstControlledEntryProduct(state.selectedProductId))) {
+    qcRegisterUi.mount(Number(state.selectedProductId));
+    applyPermissionUi();
+    return;
+  }
   queueQcPreparationLoad();
   queueQcReportLoad();
   queueQcEvidenceRecheck();
   queueQcReadinessLoad();
   queueQcFillPreflight();
-  if (!workerApiAvailable()) {
-    host.innerHTML = `<section class="section-card qc-prep-workspace"><h3 class="section-title">QC Register</h3><p class="muted-note">QC preparation is available only in the SASV Electron app.</p></section>`;
-    return;
-  }
-  if (!isFirstControlledEntryProduct(state.selectedProductId)) {
-    host.innerHTML = `<section class="section-card qc-prep-workspace"><h3 class="section-title">QC Register</h3><p class="muted-note">QC Register entry is available for Product 262 only in this release.</p></section>`;
-    return;
-  }
   host.innerHTML = qcPreparationWorkspaceMarkup();
   applyPermissionUi();
 }
@@ -11852,18 +11853,36 @@ async function openCurrentCopy() {
 }
 
 // ---- canonical approved product copy (EA-CANON Stage 2). The lifecycle itself lives in eaushadhi-documents.js; this is only the screen. ----
-const documentApi = createDocumentApi({
-  rpc: (name, args) => supabase.rpc(name, args),
-  invokeFunction: (name, body) => supabase.functions.invoke(name, { body }),
-  storage: {
+function documentApi_storage() {
+  return {
     upload: async (path, file, opts) => {
       const { data, error } = await supabase.storage.from(EVIDENCE_BUCKET).upload(path, file, opts);
       if (error) throw error;
       return data;
     },
     remove: (path) => supabase.storage.from(EVIDENCE_BUCKET).remove([path]),
-  },
+  };
+}
+
+const documentApi = createDocumentApi({
+  rpc: (name, args) => supabase.rpc(name, args),
+  invokeFunction: (name, body) => supabase.functions.invoke(name, { body }),
+  storage: documentApi_storage(),
   sha256: (file) => hashFileSha256(file),
+});
+
+const qcRegisterApi = createQcRegisterApi({
+  rpc: (name, args) => supabase.rpc(name, args),
+  invokeFunction: (name, body) => supabase.functions.invoke(name, { body }),
+  storage: documentApi_storage(),
+  sha256: (file) => hashFileSha256(file),
+});
+const qcRegisterUi = createQcRegisterUi({
+  api: qcRegisterApi,
+  host: () => $("tab-qc"),
+  canWrite: () => canWrite(),
+  toast: (message, kind) => showToast(message, kind),
+  onChanged: () => { state.docLoadedFor = null; },
 });
 
 function pendingCopyCardHtml() {

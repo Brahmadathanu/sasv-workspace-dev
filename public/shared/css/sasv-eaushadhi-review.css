@@ -2433,6 +2433,7 @@ body.sasv-eaushadhi-review .ea-confirm-row input {
 body.sasv-eaushadhi-review .form-field input[type="text"],
 body.sasv-eaushadhi-review .form-field input[type="search"],
 body.sasv-eaushadhi-review .form-field input:not([type]),
+body.sasv-eaushadhi-review #tab-qc .form-field input[type="date"],
 body.sasv-eaushadhi-review .form-field select,
 body.sasv-eaushadhi-review .form-field textarea,
 body.sasv-eaushadhi-review .portal-field select,
@@ -5499,3 +5500,20 @@ body.sasv-eaushadhi-review.ea-mode-product #workspacePanel .workflow-step { flex
 .eap-info-pop-area { margin-top: 2px; color: var(--sasv-text-muted); font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; }
 .eap-info-pop p { margin: 6px 0 0; }
 .eap-info-pop-code { margin-top: 6px; color: var(--sasv-text-muted); font-size: 10px; word-break: break-all; }
+
+/* QC Register (EA-CANON Stage 2): studies list and editor. Uses the module's existing tokens and the shared form/section patterns. */
+body.sasv-eaushadhi-review .qcr-studies { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+body.sasv-eaushadhi-review .qcr-study { border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-md); background: var(--sasv-surface); padding: 8px 10px; display: grid; gap: 6px; }
+body.sasv-eaushadhi-review .qcr-study.is-selected { border-color: var(--sasv-border-strong); background: var(--sasv-surface-soft); }
+body.sasv-eaushadhi-review .qcr-study-main { all: unset; box-sizing: border-box; display: grid; gap: 4px; cursor: pointer; width: 100%; }
+body.sasv-eaushadhi-review .qcr-study-main:focus-visible { outline: 2px solid var(--sasv-border-strong); outline-offset: 2px; }
+body.sasv-eaushadhi-review .qcr-study-title { font-weight: var(--sasv-fw-semibold); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+body.sasv-eaushadhi-review .qcr-study-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+body.sasv-eaushadhi-review .qcr-na, body.sasv-eaushadhi-review .qcr-panel, body.sasv-eaushadhi-review .qcr-report { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--sasv-border); border-radius: var(--sasv-radius-md); background: var(--sasv-surface-soft); }
+body.sasv-eaushadhi-review .qcr-na p, body.sasv-eaushadhi-review .qcr-switch { margin: 0 0 4px; }
+body.sasv-eaushadhi-review .qcr-fact { display: grid; grid-template-columns: minmax(120px, 1fr) auto minmax(160px, 2fr); gap: 8px; align-items: center; margin-bottom: 6px; }
+body.sasv-eaushadhi-review .qcr .action-row, body.sasv-eaushadhi-review #tab-qc .action-row { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+body.sasv-eaushadhi-review #tab-qc .form-field textarea { min-height: 60px; }
+@media (max-width: 640px) {
+  body.sasv-eaushadhi-review .qcr-fact { grid-template-columns: 1fr; }
+}

@@ -369,7 +369,7 @@ assert(controlSrc.includes("Expected to report a non-empty list after the first 
 const ui = controlSrc.slice(controlSrc.indexOf("function emptyQcPrepForm"), controlSrc.indexOf("function workerFoundationSummary"));
 for (const name of forbidden) assert(!ui.includes(name), `workspace UI does not reference ${name}`);
 assert(ui.includes("request !== qcPrepCurrent() || state.selectedProductId !== productId"), "late workspace result is discarded after a product switch");
-assert(ui.includes("QC preparation is available only in the SASV Electron app."), "PWA has no writable QC preparation form");
+assert(controlSrc.includes("qcRegisterUi.mount(") && controlSrc.includes("createQcRegisterUi"), "outside the desktop pilot every client uses the shared QC Register module");
 assert(ui.includes('study_start_date: ""') && ui.includes('report_date: ""'), "form dates start empty");
 assert(!ui.includes("qc_preparation_verify_v1"), "UI does not call source verify");
 const saveFn = ui.slice(ui.indexOf("async function submitQcPreparationSave"), ui.indexOf("function workerFoundationSummary"));

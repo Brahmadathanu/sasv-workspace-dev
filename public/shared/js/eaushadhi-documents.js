@@ -17,6 +17,9 @@ export const DOCUMENT_KIND = Object.freeze({
   STABILITY_REPORT: "STABILITY_REPORT",
 });
 
+/** The established SASV chip colours (sasv-primitives.css). */
+export const TONE_CLASS = Object.freeze({ success: "green", warning: "amber", danger: "red", neutral: "gray" });
+
 export const DOCUMENT_STATE_RPC = "rpc_eaushadhi_document_state_v1";
 export const APPROVED_COPY_RESERVE_RPC = "rpc_eaushadhi_approved_copy_reserve_v1";
 export const APPROVED_COPY_REGISTER_RPC = "rpc_eaushadhi_approved_copy_register_v1";
